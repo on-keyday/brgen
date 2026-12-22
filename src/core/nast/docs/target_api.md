@@ -232,7 +232,7 @@ ADR 0049 のとおり、構文は Go、IO とエラーは C の形 (呼ぶ側の
 
 ## 未決 (決めてもらうこと)
 
-残っているのは 4 (C の確保) だけ。1 / 2 / 3 / 5 は上の「決めたこと」に移した。
+残っているのは 4 (C の確保) と 6 (失敗の分類) 。1 / 2 / 3 / 5 は上の「決めたこと」に移した。
 記録として元の問いは残す。
 
 
@@ -247,3 +247,30 @@ ADR 0049 のとおり、構文は Go、IO とエラーは C の形 (呼ぶ側の
    置き場所が無い。呼ぶ側の allocator を渡すか、要素数を先に数える 2 段にするか
 5. **不変 (Scala / Java record)** を既定にするか。encode 前に値を組み立てる側には
    可変のほうが書きやすい
+6. **呼ぶ側が失敗の種類を見分けられるか** (案のみ、2026-11-24)。
+   - 発端: ebm2go (go3) で BGP-4 speaker を書いている peer からの要望。
+     RFC 4271 6.1 では、壊れたメッセージに NOTIFICATION で答え、何が悪かったかを
+     code/subcode で返す。
+     - marker 不一致は 1/1
+     - 長さ不正は 1/2
+     - 未知の type は 1/3
+     - UPDATE 本体の不正は 3/x
+   - 現状: 生成された `Read` が先に検査で失敗し、呼ぶ側には型の無い error しか届かない。
+     - marker の assertion は `"Assertion failed"`
+     - `.. => error("unknown BGP message type")` の arm はその文字列
+     - ebm2go の visitor で `errors.New` / `fmt.Errorf` を出す箇所は 21 (2026-11-24 の grep)
+     - 呼ぶ側に残る手段は、文字列を照合するか、header を Go で手で読み直すか、
+       検査を .bgn から外して Go でやり直すか
+   - 案 A (backend だけで済む): 失敗に種類と場所を持たせた型付きの error を返す。
+     - 種類: assertion / `error()` / enum の範囲外 / 長さ・subrange の超過 / 入力の EOF
+     - 場所: format 名と field 名 (例: `BGPHeader.marker`)
+     - IO の error は wrap して `errors.Is(err, io.ErrUnexpectedEOF)` を効かせる
+     - 上の Go の節の `*DecodeError{Field; Err}` の延長になる
+     - 弱点: 呼ぶ側が field 名で分けると、.bgn で rename したときに対応が黙って壊れる
+   - 案 B (言語仕様に入る): `error("bad type", code)` や名前を付けた検査のように、
+     分類を .bgn の作者が書く。
+     - 分類を決めるのが format の作者になり、spec 言語の方向に合う
+     - 範囲: 構文 (assertion になる定数 field に付ける書き方も要る) → src2json →
+       ebmgen → 全 backend
+   - 両立案: 案 A の型に、作者が付けた code を入れる欄を最初から用意しておく。
+     案 B は後から足せる
