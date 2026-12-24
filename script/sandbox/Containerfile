@@ -1,0 +1,213 @@
+# brgen / rebrgen の開発用サンドボックスイメージ。
+# 実行時は外部通信なし・uid 1000 で動く前提なので、依存はすべてここで取得する。
+# build context はリポジトリルート:
+#   podman build -f script/sandbox/Containerfile -t <tag> .
+# 言語の版は rebrgen/src/ebmcg/*/mise.toml に合わせる。
+FROM localhost/harness-agent-sandbox:latest
+
+# 処理系は /opt に置く。PATH が差し替えられても見つかるよう /usr/local/bin にもリンクする。
+ENV GOROOT=/opt/go \
+    GOPATH=/opt/gopath \
+    GOCACHE=/opt/cache/go-build \
+    GOTOOLCHAIN=local \
+    CARGO_HOME=/opt/cargo \
+    JAVA_HOME=/opt/jdk \
+    DOTNET_ROOT=/opt/dotnet \
+    DOTNET_CLI_HOME=/opt/cache/dotnet-home \
+    DOTNET_CLI_TELEMETRY_OPTOUT=1 \
+    DOTNET_NOLOGO=1 \
+    MSBUILDDISABLENODEREUSE=1 \
+    NUGET_PACKAGES=/opt/cache/nuget \
+    COURSIER_CACHE=/opt/cache/coursier \
+    ZIG_GLOBAL_CACHE_DIR=/opt/cache/zig \
+    FUTILS_DIR=/opt/futils \
+    WUFFS_ROOT=/opt/wuffs \
+    HIKE_ROOT=/opt/hike-lang \
+    GOOGLETEST_ROOT=/opt/googletest
+ENV PATH=/usr/lib/llvm-22/bin:/opt/go/bin:/opt/gopath/bin:/opt/rust/bin:/opt/jdk/bin:/opt/ruby/bin:/opt/cmake/bin:$PATH
+
+# --- C++ の土台 ---
+# libstdc++ も要る: ebm2cpp の unictest は -stdlib を付けずに clang++ を呼ぶ。
+# apt.llvm.org は古い版を残さないので、固定できるのはメジャー版まで。
+# pin は必須: bookworm-security にも llvm 22 があり、版の比較では apt.llvm.org
+# のものより新しい。そちらの libc++-22-dev は libc++1-19 に依存し、22 のヘッダ
+# が参照するシンボル (__hash_memory 等) がリンク時に見つからない。
+RUN set -eux; \
+    apt-get update; \
+    apt-get install -y --no-install-recommends ca-certificates curl; \
+    install -d /etc/apt/keyrings; \
+    curl -fsSL -o /etc/apt/keyrings/llvm.asc https://apt.llvm.org/llvm-snapshot.gpg.key; \
+    echo "8b2a587ffd672c4687e7581dad4b2f6c1bb2ad6b480cd9771ba2ff48e0b8c75d  /etc/apt/keyrings/llvm.asc" | sha256sum -c -; \
+    echo "deb [signed-by=/etc/apt/keyrings/llvm.asc] https://apt.llvm.org/bookworm/ llvm-toolchain-bookworm-22 main" > /etc/apt/sources.list.d/llvm.list; \
+    printf 'Package: *\nPin: origin apt.llvm.org\nPin-Priority: 900\n' > /etc/apt/preferences.d/llvm; \
+    apt-get update; \
+    apt-get install -y --no-install-recommends \
+        clang-22 lld-22 llvm-22 libclang-rt-22-dev libc++-22-dev libc++abi-22-dev libunwind-22-dev \
+        g++ libc6-dev ninja-build ccache unzip xz-utils libicu72; \
+    rm -rf /var/lib/apt/lists/*; \
+    for t in clang clang++ lld ld.lld llvm-ar llvm-objcopy llvm-symbolizer; do \
+        ln -sf "/usr/lib/llvm-22/bin/$t" "/usr/local/bin/$t"; \
+    done; \
+    if ! command -v python >/dev/null; then ln -s "$(command -v python3)" /usr/local/bin/python; fi; \
+    install -d -m 0777 /opt/cache
+
+RUN set -eux; \
+    cd /tmp; \
+    curl -fsSL -o cmake.tgz https://github.com/Kitware/CMake/releases/download/v4.5.2/cmake-4.5.2-linux-x86_64.tar.gz; \
+    echo "0a00a79ae6bf9f829d9b88a9b1a770db7a5d6fc188cc18cdec698916ec9c257a  cmake.tgz" | sha256sum -c -; \
+    mkdir -p /opt/cmake; \
+    tar -xzf cmake.tgz -C /opt/cmake --strip-components=1 --no-same-owner; \
+    rm cmake.tgz; \
+    ln -s /opt/cmake/bin/cmake /opt/cmake/bin/ctest /usr/local/bin/
+
+# --- futils (Debug / Release の両方。build は source される前提のスクリプト) ---
+RUN set -eux; \
+    git init -q /opt/futils; \
+    cd /opt/futils; \
+    git fetch -q --depth 1 https://github.com/on-keyday/utils d20c33690f90fab44a5e345d92fa2b4602fa1df1; \
+    git checkout -q FETCH_HEAD; \
+    bash -c 'set -e; . ./build shared Debug futils; . ./build shared Release futils'; \
+    test -f built/shared/Debug/lib/libfutils.so; \
+    test -f built/shared/Release/lib/libfutils.so; \
+    chmod -R a+rwX /opt/futils
+
+# --- googletest (CMake の configure 時に取得されるもの) ---
+RUN set -eux; \
+    mkdir -p /opt/googletest; \
+    cd /opt/googletest; \
+    curl -fsSL -o 1.14.0.zip https://github.com/google/googletest/archive/refs/tags/v1.14.0.zip; \
+    echo "1f357c27ca988c3f7c6b4bf68a9395005ac6761f034046e9dde0896e3aba00e4  1.14.0.zip" | sha256sum -c -; \
+    curl -fsSL -o 1.17.0.zip https://github.com/google/googletest/archive/refs/tags/v1.17.0.zip; \
+    echo "40d4ec942217dcc84a9ebe2a68584ada7d4a33a8ee958755763278ea1c5e18ff  1.17.0.zip" | sha256sum -c -; \
+    unzip -q 1.14.0.zip; \
+    unzip -q 1.17.0.zip; \
+    rm 1.14.0.zip 1.17.0.zip; \
+    chmod -R a+rX /opt/googletest
+COPY script/sandbox/googletest-offline.cmake /opt/googletest/offline.cmake
+
+# --- Go / wuffs / hike ---
+COPY go.mod go.sum /tmp/gomod/
+RUN set -eux; \
+    cd /tmp; \
+    curl -fsSL -o go.tgz https://go.dev/dl/go1.27.3.linux-amd64.tar.gz; \
+    echo "65efbc80fdc1fa2cd2631cad5b481777a68e8725f34e89f50fc6ac714e379b40  go.tgz" | sha256sum -c -; \
+    tar -xzf go.tgz -C /opt --no-same-owner; \
+    rm go.tgz; \
+    ln -s /opt/go/bin/go /opt/go/bin/gofmt /usr/local/bin/; \
+    cd /tmp/gomod; \
+    go mod download; \
+    go build std; \
+    git init -q "$WUFFS_ROOT"; \
+    cd "$WUFFS_ROOT"; \
+    git fetch -q --depth 1 https://github.com/google/wuffs f2828ab7f9c1df8ae4a0494ca623e69e0d99ef1e; \
+    git checkout -q FETCH_HEAD; \
+    go install ./cmd/wuffsfmt ./cmd/wuffs ./cmd/wuffs-c; \
+    ln -s "$GOPATH/bin/wuffsfmt" "$GOPATH/bin/wuffs" "$GOPATH/bin/wuffs-c" /usr/local/bin/; \
+    git init -q "$HIKE_ROOT"; \
+    cd "$HIKE_ROOT"; \
+    git fetch -q --depth 1 https://github.com/kanryu/hike-lang f66c294ff2bbb68b8d83b903d0bdfb5ef0f99b5d; \
+    git checkout -q FETCH_HEAD; \
+    go build -o hikec ./cmd/hikec; \
+    chmod -R a+rwX "$GOPATH" "$GOCACHE" "$WUFFS_ROOT" "$HIKE_ROOT"; \
+    rm -rf /tmp/gomod
+
+# --- Rust ---
+# json2rust / cmptest / unictest は brgen の native ビルドが cargo build する。
+# 末尾の tokio は ebm2rust の async テストが lock なしで要求するもの。
+COPY astlib/ast2rust /tmp/brgen/astlib/ast2rust
+COPY src/tool/json2rust /tmp/brgen/src/tool/json2rust
+COPY src/tool/cmptest /tmp/brgen/src/tool/cmptest
+COPY src/tool/unictest /tmp/brgen/src/tool/unictest
+RUN set -eux; \
+    mkdir /tmp/rust; \
+    cd /tmp/rust; \
+    curl -fsSL -o rust.txz https://static.rust-lang.org/dist/rust-1.99.1-x86_64-unknown-linux-gnu.tar.xz; \
+    echo "231fcae47ee950621374725b5fc3b5441d2fbda2955ac45dd7dc816d8876cfe7  rust.txz" | sha256sum -c -; \
+    tar -xJf rust.txz --strip-components=1; \
+    ./install.sh --prefix=/opt/rust --disable-ldconfig \
+        --components=rustc,cargo,rust-std-x86_64-unknown-linux-gnu,rustfmt-preview,clippy-preview; \
+    ln -s /opt/rust/bin/* /usr/local/bin/; \
+    for d in json2rust cmptest unictest; do \
+        (cd "/tmp/brgen/src/tool/$d" && cargo fetch --locked); \
+    done; \
+    mkdir -p /tmp/tokio/src; \
+    cd /tmp/tokio; \
+    printf '%s\n' '[package]' 'name = "warm"' 'version = "0.1.0"' 'edition = "2021"' '[dependencies]' \
+        'tokio = { version = "1", default-features = false, features = ["rt", "macros", "io-util"] }' > Cargo.toml; \
+    echo 'fn main() {}' > src/main.rs; \
+    cargo fetch; \
+    chmod -R a+rwX "$CARGO_HOME"; \
+    rm -rf /tmp/rust /tmp/brgen /tmp/tokio
+
+# --- Zig / Ruby ---
+RUN set -eux; \
+    cd /tmp; \
+    curl -fsSL -o zig.txz https://ziglang.org/download/0.15.2/zig-x86_64-linux-0.15.2.tar.xz; \
+    echo "02aa270f183da276e5b5920b1dac44a63f1a49e55050ebde3aecc9eb82f93239  zig.txz" | sha256sum -c -; \
+    curl -fsSL -o ruby.tgz https://github.com/jdx/ruby/releases/download/4.0.9/ruby-4.0.9.x86_64_linux.tar.gz; \
+    echo "d3efe508b2d221a7c0ebb8a35546f0a7456d64c3f763ea7ff239849035c30c6d  ruby.tgz" | sha256sum -c -; \
+    mkdir -p /opt/zig /opt/ruby; \
+    tar -xJf zig.txz -C /opt/zig --strip-components=1 --no-same-owner; \
+    tar -xzf ruby.tgz -C /opt/ruby --strip-components=1 --no-same-owner; \
+    rm zig.txz ruby.tgz; \
+    chmod -R a+rX /opt/zig /opt/ruby; \
+    ln -s /opt/zig/zig /opt/ruby/bin/ruby /usr/local/bin/
+
+# --- JDK / scala-cli ---
+# scala-cli はコンパイラを初回に取得するので、unictest と同じ引数で一度動かして貯める。
+RUN set -eux; \
+    cd /tmp; \
+    curl -fsSL -o jdk.tgz 'https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.13.1%2B2/OpenJDK21U-jdk_x64_linux_hotspot_21.0.13.1_2.tar.gz'; \
+    echo "bb8a93f9ae6e7a693b2b721e85dbeff26ae1a77447985a8d7afcdd9c7cf6222e  jdk.tgz" | sha256sum -c -; \
+    curl -fsSL -o scala-cli.gz https://github.com/VirtusLab/scala-cli/releases/download/v1.18.0/scala-cli-x86_64-pc-linux-static.gz; \
+    echo "8a800ea7064e72ceaa8a2cf16007522e266a8073796a8d624081fb5e418545b3  scala-cli.gz" | sha256sum -c -; \
+    mkdir -p /opt/jdk; \
+    tar -xzf jdk.tgz -C /opt/jdk --strip-components=1 --no-same-owner; \
+    gzip -dc scala-cli.gz > /usr/local/bin/scala-cli; \
+    chmod 0755 /usr/local/bin/scala-cli; \
+    rm jdk.tgz scala-cli.gz; \
+    ln -s /opt/jdk/bin/java /opt/jdk/bin/javac /usr/local/bin/; \
+    mkdir /tmp/scala; \
+    cd /tmp/scala; \
+    echo 'object Main { def main(args: Array[String]): Unit = println("ok") }' > Main.scala; \
+    scala-cli --power compile --server=false .; \
+    scala-cli --power run --server=false . --main-class Main --; \
+    chmod -R a+rwX "$COURSIER_CACHE"; \
+    rm -rf /tmp/scala
+
+# --- .NET SDK 8 ---
+RUN set -eux; \
+    cd /tmp; \
+    curl -fsSL -o dotnet.tgz https://builds.dotnet.microsoft.com/dotnet/Sdk/8.0.428/dotnet-sdk-8.0.428-linux-x64.tar.gz; \
+    echo "33212bb99a2bf003973d41106c7e8fe94208a12958ff601d4a476be379403c85a7dc9183a6ec64dfb44ded7102965be09f35add1758e68e9251bae7891d7b7bf  dotnet.tgz" | sha512sum -c -; \
+    mkdir -p /opt/dotnet "$NUGET_PACKAGES" "$DOTNET_CLI_HOME"; \
+    tar -xzf dotnet.tgz -C /opt/dotnet --no-same-owner; \
+    rm dotnet.tgz; \
+    ln -s /opt/dotnet/dotnet /usr/local/bin/dotnet; \
+    chmod -R a+rX /opt/dotnet; \
+    chmod -R a+rwX "$NUGET_PACKAGES" "$DOTNET_CLI_HOME"
+
+# --- Python 3.13 ---
+# Debian 12 の python3 は 3.11。rebrgen の ebm2go/unictest.py などは f-string の式の中に
+# バックスラッシュを書いており、3.12 以降でないと SyntaxError になる。
+RUN set -eux; \
+    cd /tmp; \
+    curl -fsSL -o python.tgz https://github.com/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.13.18%2B20261215-x86_64-unknown-linux-gnu-install_only_stripped.tar.gz; \
+    echo "ff74eb4cbfedf13968cb04545b4626bbcd1c05bf976f7dbaa625cb5143ef44b7  python.tgz" | sha256sum -c -; \
+    tar -xzf python.tgz -C /opt --no-same-owner; \
+    rm python.tgz; \
+    ln -sf /opt/python/bin/python3 /usr/local/bin/python; \
+    chmod -R a+rX /opt/python
+ENV PATH=/opt/python/bin:$PATH
+
+# ここから先は実行時と同じオフライン設定。
+ENV CMAKE_TOOLCHAIN_FILE=/opt/googletest/offline.cmake \
+    GOPROXY=off \
+    CARGO_NET_OFFLINE=true \
+    COURSIER_MODE=offline
+
+# uid 1000 で各処理系を一度ずつ動かし、権限と取得漏れをビルド時に見つける。
+COPY script/sandbox/smoke.sh /opt/sandbox-smoke.sh
+RUN set -eux; \
+    setpriv --reuid=1000 --regid=1000 --clear-groups bash /opt/sandbox-smoke.sh; \
+    find /tmp -mindepth 1 -maxdepth 1 \( -name 'MSBuildTemp*' -o -name 'NuGetScratch*' -o -name '.dotnet' \) -exec rm -rf {} +
