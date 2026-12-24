@@ -1043,14 +1043,30 @@ namespace {
             out.k = Repr::K::num;
             return Val{norm(std::format("{}{}", minus ? "-" : "~", place(inner, to_num(inner), after_unary())), want.bits, want.sign), out, std::nullopt, want.bits == 0 || want.bits > 32};
         }
+        // 変換: `T(x)` / `<T>(x)` (Cast) と `Enum(x)` (Call。typer の call_to_cast が呼び出しの
+        // 型を enum にしている)。値の範囲は確かめない。
+        Node<Type> cast_type;
+        Node<Arguments> cast_args;
         if (auto c = e.as_any<Cast>()) {
-            auto args = c.ref(a)->arguments.ref(a);
+            cast_type = c.ref(a)->type;
+            cast_args = c.ref(a)->arguments;
+        }
+        else if (auto c = e.as_any<Call>()) {
+            auto ref = strip_paren(a, c.ref(a)->callee).as_any<Reference>();
+            auto* res = ref ? tables.table<Resolution>().get(ref.ref(a)->name) : nullptr;
+            if (res && res->target.as_any<Enum>() && e.ref(a)->type) {
+                cast_type = e.ref(a)->type;
+                cast_args = c.ref(a)->arguments;
+            }
+        }
+        if (cast_type) {
+            auto args = cast_args.ref(a);
             if (!args || args->arguments.size() != 1) {
                 return unexpect_loc_error(e, "conversion with other than one argument");
             }
             auto value = args->arguments[0].ref(a)->value;
             MAYBE(v, expr(value));
-            if (auto tt = strip_wrappers(a, c.ref(a)->type); tt.as_any<ArrayType>() || tt.as_any<StructType>()) {
+            if (auto tt = strip_wrappers(a, cast_type); tt.as_any<ArrayType>() || tt.as_any<StructType>()) {
                 // 配列 / format への変換は、TS で同じ型になるもの (`<[]u8>(固定長の u8 配列)`、
                 // `<Chunk>(c)`) だけ。値はそのまま。
                 MAYBE(want, type_name(tt));
@@ -1061,7 +1077,7 @@ namespace {
                 }
                 return v;
             }
-            auto to = repr_of_type(c.ref(a)->type);
+            auto to = repr_of_type(cast_type);
             to.enum_name.clear();  // 綴りは number のまま。enum の型へは代入の所で as を付ける
             if (to.k == Repr::K::bool_) {
                 if (v.r.k == Repr::K::big) {
@@ -1073,7 +1089,7 @@ namespace {
                 return Val{v.text, to, v.top, v.unary};
             }
             if (!to.is_int() || to.k == Repr::K::lit) {
-                return unexpect_loc_error(e, "conversion to {} is not supported in TypeScript yet", to_string(strip_wrappers(a, c.ref(a)->type).type()));
+                return unexpect_loc_error(e, "conversion to {} is not supported in TypeScript yet", to_string(strip_wrappers(a, cast_type).type()));
             }
             if (v.r.k == Repr::K::bool_) {
                 Repr out = to;
