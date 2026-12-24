@@ -16,6 +16,36 @@ namespace ebmgen {
         bool primitive = false;
     };
 
+    // Whether a union arm is at most one integer. Only then can the arm be read and
+    // written as one number, which is what packing the union into a storage word means.
+    // Several fields would all map to the same whole word, and an array or a nested
+    // struct cannot be cast to and from an integer.
+    expected<bool> is_single_integer_arm(TransformContext& tctx, ebm::TypeRef arm) {
+        MAYBE(arm_type, tctx.type_repository().get(arm));
+        auto id = arm_type.body.id();
+        if (!id) {
+            return false;
+        }
+        MAYBE(arm_stmt, tctx.statement_repository().get(from_weak(*id)));
+        auto decl = arm_stmt.body.struct_decl();
+        if (!decl || decl->fields.container.size() > 1) {
+            return false;
+        }
+        for (auto& field : decl->fields.container) {
+            MAYBE(field_stmt, tctx.statement_repository().get(field));
+            auto field_decl = field_stmt.body.field_decl();
+            if (!field_decl) {
+                return false;
+            }
+            MAYBE(field_type, tctx.type_repository().get(field_decl->field_type));
+            auto kind = field_type.body.kind;
+            if (kind != ebm::TypeKind::UINT && kind != ebm::TypeKind::INT && kind != ebm::TypeKind::ENUM) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     expected<std::optional<SizeofResult>> sizeof_type(TransformContext& tctx, ebm::TypeRef type) {
         MAYBE(field_type, tctx.type_repository().get(type));
         if (auto size = field_type.body.size()) {
@@ -26,12 +56,13 @@ namespace ebmgen {
         }
         else if (auto desc = field_type.body.struct_union_desc(); desc) {  // for STRUCT_UNION
             std::uint64_t size = 0;
-            bool primitive = false;
+            bool primitive = true;
             for (const auto& member : desc->variant_desc.members.container) {
                 MAYBE(member_size, sizeof_type(tctx, member));
                 if (member_size) {
                     size = std::max(size, member_size->size);
-                    primitive = primitive || member_size->primitive;
+                    MAYBE(single, is_single_integer_arm(tctx, member));
+                    primitive = primitive && single;
                 }
                 else {
                     return std::nullopt;
@@ -165,6 +196,9 @@ namespace ebmgen {
         bool is_composite = false;
         size_t i = 0;
         for (; i < fixed_map.size(); i++) {
+            if (!fixed_map[i].primitive) {
+                is_composite = true;
+            }
             if (!fixed_map[i].fixed) {
                 kind = is_composite ? ebm::CompositeFieldKind::PREFIXED_UNION_COMPOSITE : ebm::CompositeFieldKind::PREFIXED_UNION_PRIMITIVE;
                 i++;
@@ -172,7 +206,6 @@ namespace ebmgen {
             }
             if (!fixed_map[i].primitive) {
                 kind = ebm::CompositeFieldKind::BULK_COMPOSITE;
-                is_composite = true;
             }
         }
         if (i == fixed_map.size()) {

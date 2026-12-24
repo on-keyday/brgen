@@ -61,10 +61,26 @@ DEFINE_VISITOR(Statement_READ_DATA) {
             return rctx.visit(low->io_statement.id);
         }
     }
-    if (is_single_byte_io(ctx, ctx.read_data) && ctx.config().io_strategy.is_std_io()) {  // currently, only for u8
+    // a field inside a bit group is not on a byte boundary: neither the single-byte
+    // path nor the bytes path below may touch the stream for it
+    MAYBE(bit_shift, get_bit_shift_lowering(ctx, ctx.read_data));
+    if (!is_nil(bit_shift)) {
+        return ctx.visit(bit_shift);
+    }
+    // a packed field cannot take the byte directly; its lowered form reads into a
+    // temporary and goes through the setter
+    const bool packed_target = ctx.read_data.lowered_statement() && is_packed_bit_field(ctx, ctx.read_data.target);
+    if (!packed_target && is_single_byte_io(ctx, ctx.read_data) && ctx.config().io_strategy.is_std_io()) {  // currently, only for u8
         MAYBE(target, rctx.visit(rctx.read_data.target));
         if (ctx.is(ebm::TypeKind::ARRAY, rctx.read_data.data_type)) {
-            target = CODE(target.to_writer(), "[0]");  // for single-byte array, read into the first element
+            // for a byte array, read into the element at the offset (the buffer of a bit
+            // group is filled piece by piece; a plain single-byte array has no offset)
+            auto index = CODE("0");
+            if (auto offset = rctx.read_data.offset()) {
+                MAYBE(offset_str, get_size_str(rctx, *offset));
+                index = offset_str;
+            }
+            target = CODE(target.to_writer(), "[", index, "]");
         }
         auto io_ = rctx.identifier(rctx.read_data.io_ref);
         MAYBE(layer_str, get_identifier_layer_str(rctx, from_weak(rctx.read_data.field)));
@@ -134,7 +150,9 @@ DEFINE_VISITOR(Statement_READ_DATA) {
                     direct_allocate.writeln(target.to_writer(), " = make([]byte,", size_str, ")");
                 }
                 if (ctx.config().io_strategy.is_bytes_io()) {
-                    direct_allocate.writeln("if n, err := ", io_, ".Read(", target.to_writer(), "[:]); err != nil {");
+                    // the buffer of a bit group is filled piece by piece
+                    auto range = rctx.read_data.offset() ? CODE("[", offset_val, ":", offset_val, "+", size_str, "]") : CODE("[:]");
+                    direct_allocate.writeln("if n, err := ", io_, ".Read(", target.to_writer(), range, "); err != nil {");
                     if (ctx.config().on_until_eof_loop) {
                         auto scope = direct_allocate.indent_scope();
                         direct_allocate.writeln("if n == 0 && err == io.EOF {");
@@ -166,7 +184,7 @@ DEFINE_VISITOR(Statement_READ_DATA) {
                             auto scope = direct_allocate.indent_scope();
                             // use ReadByte
                             direct_allocate.writeln("var err error");
-                            direct_allocate.writeln(target.to_writer(), "[0], err = ", byte_io_ref(io_), ".ReadByte()");
+                            direct_allocate.writeln(target.to_writer(), "[", offset_val, "], err = ", byte_io_ref(io_), ".ReadByte()");
                             direct_allocate.writeln("if err != nil {");
                             if (ctx.config().on_until_eof_loop) {
                                 auto scope = direct_allocate.indent_scope();

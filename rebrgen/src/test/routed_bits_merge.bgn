@@ -1,0 +1,18 @@
+# Bit group that starts before a branch and ends inside its arms.
+# The arms end in the middle of a byte and `t`, after the branch, closes the group.
+# The values are constants so that decoding checks each field; comparing the encoded
+# bytes alone would miss a decoder and an encoder that are wrong in the same way.
+# The list form puts more data behind each element: a decoder that takes one byte
+# too many then reads the next element from the wrong place.
+format RoutedBitsMerge:
+    sel :u4
+    if sel == 0:
+        a :u2(0x3)
+    else:
+        b :u10(0x2a7)
+    t :u2(0x1)
+    c :u8(0x96)
+
+format RoutedBitsMergeList:
+    count :u8
+    items :[count]RoutedBitsMerge

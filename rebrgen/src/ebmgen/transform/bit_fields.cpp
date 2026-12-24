@@ -160,7 +160,15 @@ namespace ebmgen {
             data.attribute.has_lowered_statement(true);
             data.lowered_statement(make_lowered_statement(ebm::LoweringIOType::ARRAY_FOR_EACH, loop));
             EBM_READ_DATA(read_data, std::move(data));
-            return read_data;
+            // The loop above is only one way to render the read: a backend that reads the
+            // bytes at once never runs its increment. Advance read_offset here too, or the
+            // next field reads the same bytes again. After the loop this changes nothing.
+            EBM_ASSIGNMENT(advance, read_offset, new_size);
+            ebm::Block read_and_advance;
+            append(read_and_advance, read_data);
+            append(read_and_advance, advance);
+            EBM_BLOCK(read_and_advance_ref, std::move(read_and_advance));
+            return read_and_advance_ref;
         };
         auto flush_buffer = [&](ebm::StatementRef field) -> expected<ebm::StatementRef> {
             EBMU_INT_LITERAL(eight, 8);
