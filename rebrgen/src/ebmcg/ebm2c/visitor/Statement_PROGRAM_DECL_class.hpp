@@ -771,6 +771,18 @@ DEFINE_VISITOR_CLASS(Statement_PROGRAM_DECL) {
                     w.writeln(prop.to_writer());
                 }
             }
+            auto write_decode_function = [&](auto& s) -> expected<void> {
+                if (s.decode_function) {
+                    MAYBE(func, ctx.visit(*s.decode_function));
+                    w.writeln(func.to_writer());
+                    // if decode_impl has a wrapper, also emit the plain decode function
+                    if (auto wrapper_fn = ctx.get_field<"func_decl.wrapper_function">(*s.decode_function)) {
+                        MAYBE(wrapper_func, ctx.visit(*wrapper_fn));
+                        w.writeln(wrapper_func.to_writer());
+                    }
+                }
+                return {};
+            };
             // write encoding/decoding functions if any
             for (auto& s : c_ctx.structs) {
                 if (s.encode_function) {
@@ -792,6 +804,8 @@ DEFINE_VISITOR_CLASS(Statement_PROGRAM_DECL) {
                             w.write("int ", struct_name, "_free(", struct_name, "* self,", ctx.config().encoder_input_type, " input)");
                             if (ctx.config().forward_decl) {
                                 w.writeln(";");
+                                const auto _decode = ctx.config().on_destructor_generation.set(false);
+                                MAYBE_VOID(decode_ok, write_decode_function(s));
                                 continue;
                             }
                             w.writeln(" {");
@@ -861,15 +875,7 @@ DEFINE_VISITOR_CLASS(Statement_PROGRAM_DECL) {
                         }
                     }
                 }
-                if (s.decode_function) {
-                    MAYBE(func, ctx.visit(*s.decode_function));
-                    w.writeln(func.to_writer());
-                    // if decode_impl has a wrapper, also emit the plain decode function
-                    if (auto wrapper_fn = ctx.get_field<"func_decl.wrapper_function">(*s.decode_function)) {
-                        MAYBE(wrapper_func, ctx.visit(*wrapper_fn));
-                        w.writeln(wrapper_func.to_writer());
-                    }
-                }
+                MAYBE_VOID(decode_ok, write_decode_function(s));
             }
             return {};
         };
