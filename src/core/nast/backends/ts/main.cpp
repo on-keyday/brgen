@@ -651,6 +651,14 @@ namespace {
                 if (auto it = locals.find(local_name(ident_text(a, r.ref(a)->name))); it != locals.end()) {
                     return it->second;
                 }
+                // 局所変数でない = トップレベルの定数。畳めた値なら値として扱う (定数は
+                // 2^53 以上なら bigint で出すので、型だけを見ると number と bigint を比べてしまう)。
+                if (auto v = const_uint(a, tables, s)) {
+                    Repr lit;
+                    lit.k = Repr::K::lit;
+                    lit.value = *v;
+                    return lit;
+                }
             }
         }
         if (auto w = s.as_any<WithReceiver>()) {
@@ -663,7 +671,18 @@ namespace {
                 return repr_of_type(arr.ref(a)->element_type);
             }
         }
-        return repr_of_type(e.ref(a)->type);
+        auto r = repr_of_type(e.ref(a)->type);
+        if (r.k == Repr::K::lit) {
+            // 型の無い整数: 値は畳めたものだけ。畳めなければ 64 ビットの符号なしとして持つ
+            // (値の分からない lit を綴ると 0 になる)。
+            if (auto v = const_uint(a, tables, s)) {
+                r.value = *v;
+            }
+            else {
+                r = int_repr(64, false);
+            }
+        }
+        return r;
     }
 
     bool is_compare(BinaryOp op) {
@@ -1310,7 +1329,7 @@ namespace {
             w.writeln("}");
             return {};
         }
-        if (auto loop = s.as_any<Loop>(); loop && !loop.ref(a)->init && !loop.ref(a)->step) {
+        if (auto loop = s.as_any<Loop>(); loop && !codec::loop_init(a, loop) && !loop.ref(a)->step) {
             if (auto cond = loop.ref(a)->condition) {
                 MAYBE(c, expr(cond));
                 w.writeln("while (", c.text, ") {");
