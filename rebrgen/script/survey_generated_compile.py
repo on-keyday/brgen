@@ -7,7 +7,8 @@ does this only for the formats that have wire data. The compile errors are sorte
 into causes (``CAUSES`` below), as one cause usually breaks many formats.
 
 ``test/survey/`` holds a minimal ``.bgn`` for each cause. ``--minimal`` runs these
-instead of the real formats, which is a quick check of a fix.
+instead of the real formats, which is a quick check of a fix. It also runs every
+generator, not only the languages above, on the ones in ``MUST_BE_REFUSED``.
 
 What the numbers do not say:
 
@@ -57,6 +58,12 @@ LANGS = {
     "python": "gen.py",
     "ruby": "gen.rb",
 }
+
+# Minimal formats without a defined meaning. Every generator has to refuse them, also one
+# that does not use the common hooks.
+MUST_BE_REFUSED = ["minimal/array_max_length", "minimal/array_min_length"]
+# These draw the format or dump the EBM, and generate no code.
+NOT_CODE = {"ebm2ascii", "ebm2json"}
 
 ENV = dict(os.environ, DOTNET_CLI_TELEMETRY_OPTOUT="1")
 ENV["LD_LIBRARY_PATH"] = os.pathsep.join(
@@ -230,6 +237,21 @@ class Survey:
             return None
 
         return self.each(one, names)
+
+    def accepted(self, names):
+        """{name: the generators that give output for it}, for the names that all have to refuse"""
+        generators = sorted(
+            g for g in map(os.path.basename, glob.glob(os.path.join(ROOT, "src", "ebm[ci][gp]", "ebm2*")))
+            if g not in NOT_CODE and os.path.exists(os.path.join(ROOT, "tool", g))
+        )
+
+        def gives_output(item):
+            name, generator = item
+            entry = ["--entry-point", "M"] if generator == "ebm2rmw" else []
+            return run([os.path.join(ROOT, "tool", generator), "-i", self.ebm(name), *entry]).returncode == 0
+
+        done = self.each(gives_output, [(n, g) for n in names for g in generators])
+        return {n: [g for g in generators if done[n, g]] for n in names}
 
     # ---- compilers: {name: [(line number, message)]}
 
@@ -414,6 +436,7 @@ test {
         refused = self.convert(found)
         result = {"ebmgen": {n: {"status": "refused", "errors": [[0, refused[n], ""]]} for n in refused}}
         names = [n for n in found if n not in refused]
+        result["accepted"] = self.accepted([n for n in MUST_BE_REFUSED if n in names])
         for lang in langs:
             check_disk()
             print("surveying {}...".format(lang), file=sys.stderr, flush=True)
@@ -476,6 +499,8 @@ def report(result, verbose):
         if lang in result:
             count = collections.Counter(r["status"] for r in result[lang].values())
             print("{:8} {:>10} {:>8} {:>5}".format(lang, count["generation"], count["compile"], count["ok"]))
+    for name, generators in result.get("accepted", {}).items():
+        print("{} has to be refused: {}".format(name, "NOT by " + " ".join(generators) if generators else "ok"))
     table, unknown = causes(result)
     print("=== causes (formats in each language; a format can have several) ===")
     for cause in sorted(table, key=lambda c: -sum(len(v) for v in table[c].values())):
