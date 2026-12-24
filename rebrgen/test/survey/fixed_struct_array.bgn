@@ -1,0 +1,7 @@
+# the elements of a fixed array of structs that own memory; c[1] ends in its data
+format N:
+    n :u8
+    data :[n]u16
+
+format M:
+    c :[3]N

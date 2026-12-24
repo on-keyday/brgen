@@ -226,7 +226,13 @@ namespace ebm2c {
             return std::nullopt;
         }
         auto id = target->body.id();
-        if (!id || !ctx.template get_field<"var_decl">(from_weak(*id))) {
+        if (!id) {
+            return std::nullopt;
+        }
+        auto var = ctx.template get_field<"var_decl">(from_weak(*id));
+        // A reference is another name of a field of the struct being decoded (an element of
+        // a fixed array): its <format>_free reaches it, so freeing it here would free it twice.
+        if (!var || var->is_reference()) {
             return std::nullopt;
         }
         auto type = ctx.get(io.data_type);
