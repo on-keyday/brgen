@@ -147,4 +147,17 @@ namespace ebm2c {
         return ebmgen::unexpect_error("name collision: {} and {} both become {}; rename one of them", first, second, name);
     }
 
+    // In a free function: the vectors that the statement frees are freed at its end (see deferred_frees).
+    ebmgen::expected<void> mark_free_scope(auto&& ctx, ebm::StatementRef body) {
+        const auto kind = ctx.get_kind(body);
+        if (kind == ebm::StatementKind::ERROR_RETURN) {
+            return {};  // frees nothing
+        }
+        if (kind != ebm::StatementKind::BLOCK && kind != ebm::StatementKind::WRITE_DATA) {
+            return ebmgen::unexpect_error("unsupported body of a function, an if or a loop in a free function: {}", kind ? to_string(*kind) : "unknown");
+        }
+        ctx.config().free_scopes.insert(get_id(body));
+        return {};
+    }
+
 }  // namespace ebm2c

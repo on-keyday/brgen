@@ -148,6 +148,9 @@ DEFINE_VISITOR(Statement_FUNCTION_DECL) {
         if (ctx.config().is_on_encode_decode) {
             w.writeln("EBM_FUNCTION_PROLOGUE();");
         }
+        if (ctx.config().on_destructor_generation()) {
+            MAYBE_VOID(marked, mark_free_scope(ctx, ctx.func_decl.body));
+        }
         MAYBE(body, ctx.visit(ctx.func_decl.body));
         w.write(body.to_writer());
     }

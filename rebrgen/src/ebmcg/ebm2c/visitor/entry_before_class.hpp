@@ -249,7 +249,7 @@ DEFINE_VISITOR(entry_before) {
         if (is_vector) {
             // free applies to vectors only; fixed arrays are plain C arrays
             MAYBE(target, ctx.visit(ctx.write_data.target));
-            vec_elem_free.to_writer().writeln("EBM_FREE_VECTOR(", target.to_writer(), ", sizeof(", target.to_writer(), ".data[0])", ");");
+            ctx.config().deferred_frees.writeln("EBM_FREE_VECTOR(", target.to_writer(), ", sizeof(", target.to_writer(), ".data[0])", ");");
         }
         return vec_elem_free;
     };
@@ -257,7 +257,7 @@ DEFINE_VISITOR(entry_before) {
         using namespace CODEGEN_NAMESPACE;
         if (ctx.config().on_destructor_generation()) {
             if (cand == BytesType::vector) {
-                return CODELINE("EBM_FREE_VECTOR(", target.to_writer(), ",1);");
+                ctx.config().deferred_frees.writeln("EBM_FREE_VECTOR(", target.to_writer(), ",1);");
             }
             return {};  // no need to free for array in free function
         }

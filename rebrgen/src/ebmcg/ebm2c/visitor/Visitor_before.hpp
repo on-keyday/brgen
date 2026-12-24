@@ -12,6 +12,11 @@ bool forward_decl = false;
 futils::helper::Scoped<bool> on_destructor_generation = false;
 // in a free function: the condition of a loop over a vector -> the size of the vector
 std::unordered_map<std::uint64_t, std::string> free_loop_ends;
+// In a free function: the EBM_FREE_VECTOR lines of the current scope. A later condition may
+// read the vector, so it is freed at the end of the scope.
+CodeWriter deferred_frees;
+// In a free function: the blocks that are a scope, i.e. the bodies of functions, `if` and loops
+std::unordered_set<std::uint64_t> free_scopes;
 bool is_on_encode_decode = false;
 std::unordered_set<std::uint64_t> ptr_to_optional_targets;
 std::unordered_set<std::uint64_t> float_cast_map;
