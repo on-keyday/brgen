@@ -31,7 +31,24 @@
 // する言語 (Rust の debug、Zig など) は、wrapping の演算と切り詰める変換で綴る
 // (この文の形のまま素直に綴ると panic する)。
 
+//
+// 定数個の bit の配列 `[N]uK` (K < 8、要素は整数か enum) は、N 個の field が並んで
+// いるのと同じに扱う。BitGroup の fields と targets では 1 つのままで、読み書きの材料
+// (BitGroupMember / RoutedBitField) が要素ごとに 1 つになり、書き先が `arr[i]` になる。
+
 namespace brgen::nast::lowering {
+
+    // field が定数個の bit の配列なら、その形。
+    // 要素を 1 つずつ展開するので、要素が多いと出力が要素の数に比例して膨らむ
+    // (`[1024]u1` は nast2go で 6000 行を超えた)。これを超える数は理由つきで断る。
+    inline constexpr std::size_t max_bit_array_elements = 64;
+
+    struct BitArray {
+        Node<ArrayType> type;
+        std::size_t count = 0;
+        std::size_t element_bits = 0;
+    };
+    std::optional<BitArray> bit_array(Context& c, Node<Field> f);
 
     struct BitGroup {
         enum class Close {
@@ -96,6 +113,8 @@ namespace brgen::nast::lowering {
     // 手前の field がその位置まで読み (書き) 終えているので、位置だけで決まる。
     struct RoutedBitField {
         Node<Field> field;
+        std::optional<std::size_t> element;  // bit の配列の要素の番号
+        std::size_t field_offset = 0;        // field の先頭の位置 (配列でなければ offset と同じ)
         std::size_t offset = 0;  // 群の先頭からのビット位置
         std::size_t bits = 0;
         std::size_t fetch_from = 0, fetch_to = 0;  // 読む前に揃えておくバイト
@@ -172,7 +191,8 @@ namespace brgen::nast::lowering {
     // byte_order で)、各 field を (値 >> shift) & mask で切り出す。
     struct BitGroupMember {
         Node<Field> field;
-        Node<Type> type;  // field の型 (enum ならその enum)
+        std::optional<std::size_t> element;  // bit の配列の要素の番号
+        Node<Type> type;  // field (配列なら要素) の型 (enum ならその enum)
         bool is_enum = false;
         bool is_signed = false;  // 切り出した後に sign_bit で符号拡張する (冒頭の注記)
         std::size_t bits = 0;

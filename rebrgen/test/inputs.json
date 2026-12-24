@@ -1014,5 +1014,77 @@
         "source": "$WORK_DIR/src/test/native_bits.bgn",
         "failure_case": false,
         "hex": true
+    },
+    {
+        "name": "bit_array_flat",
+        "binary": "$WORK_DIR/test/binary_data/bit_array/flat.dat",
+        "format_name": "BitArray",
+        "source": "$WORK_DIR/src/test/bit_array.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "bit_array_flat_ones",
+        "binary": "$WORK_DIR/test/binary_data/bit_array/flat_ones.dat",
+        "format_name": "BitArray",
+        "source": "$WORK_DIR/src/test/bit_array.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "bit_array_flat_reserved",
+        "binary": "$WORK_DIR/test/binary_data/bit_array/flat_reserved.dat",
+        "format_name": "BitArray",
+        "source": "$WORK_DIR/src/test/bit_array.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "bit_array_flat_cut",
+        "binary": "$WORK_DIR/test/binary_data/bit_array/flat_cut.dat",
+        "format_name": "BitArray",
+        "source": "$WORK_DIR/src/test/bit_array.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "bit_array_routed_arm0",
+        "binary": "$WORK_DIR/test/binary_data/bit_array/routed_arm0.dat",
+        "format_name": "BitArrayRouted",
+        "source": "$WORK_DIR/src/test/bit_array.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "bit_array_routed_arm1",
+        "binary": "$WORK_DIR/test/binary_data/bit_array/routed_arm1.dat",
+        "format_name": "BitArrayRouted",
+        "source": "$WORK_DIR/src/test/bit_array.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "bit_array_routed_arm1_cut",
+        "binary": "$WORK_DIR/test/binary_data/bit_array/routed_arm1_cut.dat",
+        "format_name": "BitArrayRouted",
+        "source": "$WORK_DIR/src/test/bit_array.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "bit_array_wide",
+        "binary": "$WORK_DIR/test/binary_data/bit_array/wide.dat",
+        "format_name": "BitArrayWide",
+        "source": "$WORK_DIR/src/test/bit_array.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "bit_array_wide_cut",
+        "binary": "$WORK_DIR/test/binary_data/bit_array/wide_cut.dat",
+        "format_name": "BitArrayWide",
+        "source": "$WORK_DIR/src/test/bit_array.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]

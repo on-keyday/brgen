@@ -201,6 +201,25 @@ format NativeOneByte:
     a :u3
     b :u5
 
+# 定数個の bit の配列は、要素の数だけ field が並ぶのと同じ。
+format BitArray:
+    a :u2
+    xs :[3]u2
+    whole :[8]u1
+
+# 分岐を跨ぐ群の中の配列。xs は経路で 6 か 14 から始まる。
+format BitArrayRouted:
+    sel :u4
+    if sel == 0:
+        a :[2]u1
+    else:
+        b :[2]u5
+    xs :[5]u2
+
+# 展開する要素の数の上限 (max_bit_array_elements) を超える。
+format BitArrayTooLong:
+    xs :[72]u1
+
 # 2 バイト以上ではバイト順が決まらないので組まない。
 format NativeTwoBytes:
     input.endian = config.endian.native

@@ -12,3 +12,49 @@ format NativeExpected:
     input.endian = config.endian.native
     a :u3(5)
     b :u5
+
+# 定数個の bit の配列。要素を並びの順に展開する。先頭の要素が msb から (big) / lsb から (little)。
+format BitArrayFlat:
+    a :u2
+    xs :[6]u1
+    ys :[2]u4
+    zs :[4]i6
+
+format BitArrayLittle:
+    input.endian = config.endian.little
+    a :u3
+    xs :[7]u3
+    b :u8
+
+# 全体が byte 境界に乗っていても、要素は byte 単位で読めない。
+format BitArrayAligned:
+    xs :[16]u1
+    b :u8
+
+# 64 ビットを超える群 (field ごとに byte を読む形)。
+format BitArrayWide:
+    prefix :u10
+    xs :[54]u1
+    ys :[16]u5
+    b :u16
+
+# 要素ごとの期待値。
+format BitArrayExpected:
+    a :u4
+    zeros :[4]u1(0)
+    b :[2]i4(3)
+
+# bit 順が実行する環境のバイト順に従う。
+format BitArrayNative:
+    input.endian = config.endian.native
+    xs :[2]u3
+    b :u2
+
+# 分岐を跨ぐ群の中の配列。xs は経路で 6 か 14 から始まる。
+format BitArrayRouted:
+    sel :u4
+    if sel == 0:
+        a :[2]u1
+    else:
+        b :[2]u5
+    xs :[5]u2

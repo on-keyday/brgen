@@ -21,8 +21,23 @@ NATIVE = sys.byteorder
 FORMATS = {
     "NativeOne": (NATIVE, [("a", 3, False, None, None), ("b", 5, False, None, None)]),
     "NativeExpected": (NATIVE, [("a", 3, False, None, 5), ("b", 5, False, None, None)]),
+    "BitArrayFlat": ("big", [("a", 2, False, None, None), ("xs", 1, False, 6, None), ("ys", 4, False, 2, None),
+                             ("zs", 6, True, 4, None)]),
+    "BitArrayLittle": ("little", [("a", 3, False, None, None), ("xs", 3, False, 7, None), ("b", 8, False, None, None)]),
+    "BitArrayAligned": ("big", [("xs", 1, False, 16, None), ("b", 8, False, None, None)]),
+    "BitArrayWide": ("big", [("prefix", 10, False, None, None), ("xs", 1, False, 54, None), ("ys", 5, False, 16, None),
+                             ("b", 16, False, None, None)]),
+    "BitArrayExpected": ("big", [("a", 4, False, None, None), ("zeros", 1, False, 4, 0), ("b", 4, True, 2, 3)]),
+    "BitArrayNative": (NATIVE, [("xs", 3, False, 2, None), ("b", 2, False, None, None)]),
 }
 RANDOM_INPUTS = 60
+
+# 分岐を跨ぐ群。先頭の 4 bit (sel) が 0 かどうかで並びが変わる。名前 -> (sel == 0 の並び, それ以外の並び)。
+# nast2ts は分岐の中の field をまだ出せないので、go だけで比べる。
+ROUTED = {
+    "BitArrayRouted": ([("sel", 4, False, None, None), ("a", 1, False, 2, None), ("xs", 2, False, 5, None)],
+                       [("sel", 4, False, None, None), ("b", 5, False, 2, None), ("xs", 2, False, 5, None)]),
+}
 
 
 def cells(fields):
@@ -65,6 +80,19 @@ def satisfy(order, fields, data):
         if expected is not None:
             values[name] = expected if count is None else [expected] * count
     return pack(order, fields, values)
+
+
+def make_routed_cases():
+    rng = random.Random(20261226)
+    out = []
+    for name, arms in ROUTED.items():
+        for arm, fields in enumerate(arms):
+            bits = sum(b for _, _, b, _, _ in cells(fields))
+            assert bits % 8 == 0, name
+            for d in [(1 << k).to_bytes(bits // 8, "big") for k in range(bits)] + [rng.randbytes(bits // 8) for _ in range(300)]:
+                if (d[0] >> 4 == 0) == (arm == 0):
+                    out.append({"format": name, "data": d.hex(), "bad": False, "value": unpack("big", fields, d)})
+    return out
 
 
 def make_cases():
@@ -179,12 +207,14 @@ def execute(lang, tool, source, cases):
         d = pathlib.Path(tmp)
         gen = d / f"gen.{lang}"
         r = run([tool, "-i", source, "-o", gen] + (["--package", "main"] if lang == "go" else []))
-        if "skipped " in r.stderr:
+        # ts は分岐を跨ぐ形を出せない (ROUTED)。それ以外が飛ばされたら失敗にする。
+        missing = [l for l in r.stderr.splitlines() if "skipped " in l and not (lang == "ts" and any(f"skipped {n}:" in l for n in ROUTED))]
+        if missing:
             sys.exit("a format was not generated:\n" + r.stderr)
         payload = json.dumps(cases)
         if lang == "go":
             (d / "go.mod").write_text("module bitvalues\n\ngo 1.22\n")
-            arms = "".join(f'\t\tcase "{n}":\n\t\t\tout = append(out, one(&{n}{{}}, data))\n' for n in FORMATS)
+            arms = "".join(f'\t\tcase "{n}":\n\t\t\tout = append(out, one(&{n}{{}}, data))\n' for n in [*FORMATS, *ROUTED])
             (d / "main.go").write_text(GO_MAIN.replace("@CASES@", arms))
             r = run(["go", "run", "."], cwd=d, input=payload)
         else:
@@ -201,6 +231,8 @@ def main():
     for c in cases:
         order, fields = FORMATS[c["format"]]
         c["value"] = unpack(order, fields, bytes.fromhex(c["data"]))
+    if lang == "go":
+        cases += make_routed_cases()
     results = execute(lang, tool, source, cases)
     if len(results) != len(cases):
         sys.exit(f"{len(cases)} inputs but {len(results)} results")
@@ -217,6 +249,8 @@ def main():
                     problems.append(f"{k}: {r[k]}")
             got = {k.lower().replace("_", ""): v for k, v in (r["Value"] or {}).items()}
             want = {k.lower().replace("_", ""): v for k, v in c["value"].items()}
+            if c["format"] in ROUTED:
+                got = {k: v for k, v in got.items() if k in want}  # 通らない腕の field も 0 で出てくる
             if got != want:
                 problems.append(f"value: got {got}, want {want}")
             n = len(c["data"]) // 2

@@ -10,6 +10,7 @@
 #include "../node/util.h"
 #include "../parse/unparse.h"
 
+#include <map>
 #include <set>
 
 // format の Body を「読み書きの並び」として歩く、言語に依らない部分。
@@ -476,10 +477,45 @@ namespace brgen::nast::backend::codec {
             return out;
         }
 
+        // bit の配列の書き先を、要素を読み書きする前に整える口。既定は何もしない
+        // (固定長の配列が値として最初から在る言語)。配列が長さを型に持たない言語は、
+        // decode で入れ物を作り、encode で長さを確かめる。
+        expected<void> prepare_bit_array(Node<Field>, const lowering::BitArray&, Node<Expr>) {
+            return {};
+        }
+
+        expected<void> prepare_bits(Node<Field> f, Node<Expr> target) {
+            auto array = lowering::bit_array(lc, f);
+            if (!array || !target) {
+                return {};
+            }
+            auto saved = current_field;
+            current_field = f;
+            auto r = d().prepare_bit_array(f, *array, target);
+            current_field = saved;
+            return r;
+        }
+
+        // 群の一員 (名前のある field) の値を指す式。
+        Node<Expr> member_ref(const lowering::BitGroupMember& m) {
+            auto ref = lowering::field_ref(lc, m.field);
+            if (!m.element) {
+                return ref;
+            }
+            auto b = builder(m.field);
+            return b.index(ref, b.lit(*m.element), m.type);
+        }
+
         expected<void> flat_group(const lowering::BitGroup& g) {
             auto first = g.fields.front();
             auto n = g.bits / 8;
             auto targets = group_targets(g);
+            for (std::size_t i = 0; i < g.fields.size(); i++) {
+                auto r = prepare_bits(g.fields[i], targets[i]);
+                if (!r) {
+                    return r;
+                }
+            }
             if (decode) {
                 auto buf = d().acquire(first, nullref, n);
                 if (!buf) {
@@ -550,47 +586,68 @@ namespace brgen::nast::backend::codec {
         // 載せた位置のどれかを選ぶ (位置ごとの形は静的)。
         expected<void> routed(std::size_t group, std::size_t member) {
             auto& g = layout.routed[group];
-            std::vector<std::size_t> places;
+            auto f = g.fields[member].field;
+            // 載せた位置ごとに 1 組。bit の配列は 1 組に要素の数だけ入る。
+            std::map<std::size_t, std::vector<std::size_t>> places;
             for (std::size_t i = 0; i < g.fields.size(); i++) {
-                if (g.fields[i].field == g.fields[member].field) {
-                    places.push_back(i);
+                if (g.fields[i].field == f) {
+                    places[g.fields[i].field_offset].push_back(i);
                 }
             }
-            if (places.size() == 1) {
-                return routed_at(group, places[0]);
+            auto target = target_of(f);
+            auto prepared = prepare_bits(f, target);
+            if (!prepared) {
+                return prepared;
             }
-            auto b = builder(g.fields[member].field);
-            for (std::size_t k = 0; k < places.size(); k++) {
+            if (places.size() == 1) {
+                return routed_at(group, places.begin()->second, target);
+            }
+            auto b = builder(f);
+            std::size_t k = 0;
+            for (auto& [offset, members] : places) {
                 Node<Expr> cond;
                 if (k + 1 < places.size()) {
-                    cond = b.bin(BinaryOp::equal, routed_position(group), b.lit(g.fields[places[k]].offset), b.bool_type());
+                    cond = b.bin(BinaryOp::equal, routed_position(group), b.lit(offset), b.bool_type());
                 }
                 auto r = d().branch_arm(cond, k == 0);
                 if (!r) {
                     return r;
                 }
-                r = routed_at(group, places[k]);
+                r = routed_at(group, members, target);
                 if (!r) {
                     return r;
                 }
+                k++;
             }
             return d().branch_end();
         }
 
-        expected<void> routed_at(std::size_t group, std::size_t member) {
+        // members は 1 つの field の、1 つの位置での並び (bit の配列なら要素の順)。
+        expected<void> routed_at(std::size_t group, const std::vector<std::size_t>& members, Node<Expr> target) {
             auto& g = layout.routed[group];
-            auto& f = g.fields[member];
             if (g.dynamic) {
                 // 読み書きの前に位置を進めておく (この後に分岐を出て合流する field が使う)。
-                auto b = builder(f.field);
-                auto r = d().emit_body(b.body(b.assign(routed_position(group), b.cast(b.int_type(64), b.lit(f.offset + f.bits)))));
+                auto& last = g.fields[members.back()];
+                auto b = builder(last.field);
+                auto r = d().emit_body(b.body(b.assign(routed_position(group), b.cast(b.int_type(64), b.lit(last.offset + last.bits)))));
                 if (!r) {
                     return r;
                 }
             }
+            for (auto m : members) {
+                auto r = routed_member(group, m, target);
+                if (!r) {
+                    return r;
+                }
+            }
+            return {};
+        }
+
+        expected<void> routed_member(std::size_t group, std::size_t member, Node<Expr> target) {
+            auto& g = layout.routed[group];
+            auto& f = g.fields[member];
             auto b = builder(f.field);
             auto buf = routed_buffer(group);
-            auto target = target_of(f.field);
             if (decode) {
                 if (f.fetch_to > f.fetch_from) {
                     auto r = d().fetch_into(buf, f.fetch_from, f.fetch_to - f.fetch_from);

@@ -1820,6 +1820,9 @@ namespace {
             if (rep.k == Repr::K::bool_) {
                 init = "false";
             }
+            if (strip_wrappers(a, f.ref(a)->type).as_any<ArrayType>()) {
+                init = "[]";
+            }
             if (!rep.enum_name.empty()) {
                 init = std::format("{} as {}", init, rep.enum_name);
             }
@@ -2454,6 +2457,19 @@ namespace {
             return {};
         }
 
+        // 配列は長さを型に持たない。decode は入れ物を作り、encode は長さを確かめる
+        // (短い配列の足りない要素は undefined で、黙って 0 を書いてしまう)。
+        expected<void> prepare_bit_array(Node<Field> f, const lowering::BitArray& array, Node<Expr> target) {
+            if (name_of(a, f).empty()) {
+                return {};  // temp_target が空の配列で作っている
+            }
+            auto count = builder(f).lit(array.count);
+            if (decode) {
+                return allocate(target, array.type, count);
+            }
+            return check_count(target, count);
+        }
+
         // 平らなビット群: 群を 1 つの整数として読み、shift と mask で切り出す。
         // 32 ビット以下は number、それより広い群は bigint で組む。
         expected<void> flat_group(const lowering::BitGroup& g) {
@@ -2464,6 +2480,11 @@ namespace {
             }
             if (!native_width(shape->bytes) || shape->follows_byte_order) {
                 return Walker::flat_group(g);  // lowering の文の形 (bit 順が決まらなければ IsLittleEndian で分ける)
+            }
+            for (auto f : g.fields) {
+                if (!name_of(a, f).empty()) {
+                    MAYBE_VOID(r, prepare_bits(f, lowering::field_ref(lc, f)));
+                }
             }
             auto first = g.fields.front();
             auto little = little_arg(shape->byte_order, false);
@@ -2498,7 +2519,7 @@ namespace {
                         }
                         continue;
                     }
-                    auto target = lowering::field_ref(lc, m.field);
+                    auto target = member_ref(m);
                     MAYBE(t, p.expr(target));
                     w.writeln(t.text, " = ", p.convert(pv, p.repr_of(target)), ";");
                     if (m.expected) {
@@ -2513,7 +2534,7 @@ namespace {
             for (auto& m : shape->members) {
                 Node<Expr> value;
                 if (!name_of(a, m.field).empty()) {
-                    value = lowering::field_ref(lc, m.field);
+                    value = member_ref(m);
                     if (m.expected) {
                         MAYBE_VOID(r, check_equal(m.field, value, m.expected));
                     }

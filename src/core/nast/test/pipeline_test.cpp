@@ -356,6 +356,20 @@ namespace {
             }
         }
         {
+            auto gs = groups_of("BitArray");
+            check(gs.size() == 2 && gs[0].bits == 8 && gs[0].fields.size() == 2 && gs[1].bits == 8, "BitArray: a と xs の群、whole だけの群");
+            if (gs.size() == 2) {
+                auto r = build(gs[0]);
+                auto v = bits_name(gs[0]);
+                check_eq(r.why, "", "定数個の bit の配列は組める");
+                check(r.dec.size() == 5, "BitArray: 値の定義 + a + xs の 3 要素");
+                if (r.dec.size() == 5) {
+                    check_eq(r.dec[2], std::format("xs[0] = <u2>(({} >> 4) & 3)", v), "先頭の要素が上位");
+                    check_eq(r.dec[4], std::format("xs[2] = <u2>({} & 3)", v), "最後の要素が下位");
+                }
+            }
+        }
+        {
             auto gs = groups_of("SignedLittle");
             check(gs.size() == 1 && gs[0].close == Close::flat && gs[0].bits == 32, "SignedLittle: 32 bit の平らな群");
             if (gs.size() == 1) {
@@ -888,6 +902,15 @@ namespace {
         check(complete, "ArmThenTail: 全部載る");
         check_eq(layout_of("Wide72", &complete), "a:routed0.0 b:routed0.1 c:-", "Wide72: 64 ビットを超える平らな群は経路 1 本の群");
         check(complete, "Wide72: 全部載る");
+        check_eq(layout_of("BitArray", &complete), "a:flat0.0 xs:flat0.1 whole:flat1.0",
+                 "BitArray: 配列は群の中では 1 つ。byte 境界に乗る [8]u1 も群になる");
+        check(complete, "BitArray: 全部載る");
+        // 位置 0:sel 4:a[0] 4:b[0] 5:a[1] 6:xs[0] 8:xs[1] ... の順。xs は 2 つの位置に 5 要素ずつ載る。
+        check_eq(layout_of("BitArrayRouted", &complete), "sel:routed0.0 a:routed0.1 b:routed0.2 xs:routed0.4",
+                 "BitArrayRouted: 配列は先頭の要素で引く");
+        check(complete, "BitArrayRouted: 全部載る");
+        check_eq(layout_of("BitArrayTooLong", nullptr), "xs:bit array has more elements than are expanded one by one",
+                 "BitArrayTooLong: 上限を超える配列は断る");
         check_eq(layout_of("WideSpan", nullptr),
                  "a:a field spans more than 8 bytes b:a field spans more than 8 bytes c:a field spans more than 8 bytes",
                  "WideSpan: 8 バイトを跨ぐ field があれば組めない");

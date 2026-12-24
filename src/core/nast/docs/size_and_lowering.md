@@ -1204,7 +1204,7 @@ example/ と rebrgen/src/test の nast2go で、前者 43 行 / 後者 11 行。
   決めるならユーザーの判断
 - ~~R3~~ 実装済み (下)
 - ~~R4~~ 実装済み (下)
-- R6: `[N]uK` (N は定数、K < 8) を N 個の要素に展開し、target を `arr[i]` にする
+- ~~R6~~ 実装済み (下)
 - F: 子が平らな field だけなら親の群に展開する
 
 ### 経路で位置が変わる群 (R1、2026-12-24)
@@ -1260,6 +1260,38 @@ routed_bits_merge (main の 974d086c と同じ入力) が nast2go で通る。
   little の版と、条件を true / false に固定した版がそれぞれ little / big の版と同じ値を
   読み、書き戻すことを確かめた (この host で通らない腕も)
 - nast2go の corpus で増えたのは bpf の Instruction と test_cases の NativeBitField
+
+### 定数個の bit の配列 (R6、2026-12-25)
+
+`[N]uK` (N は定数、K < 8、要素は整数か enum) は、N 個の field が並んでいるのと同じに
+組む。`BitGroup` の fields と targets では 1 つのままで、読み書きの材料 (`BitGroupMember` /
+`RoutedBitField`) が要素ごとに 1 つになり、書き先が `arr[i]` になる。平らな群、64 ビットを
+超える群、分岐を跨ぐ群 (位置が経路で変わるものも) の全部で使える。
+
+- 全体がバイト境界に乗る配列 (`[64]u1`) も群として組む。前は「要素が固定のバイト幅を
+  持たない」で断っていた
+- 期待値 (`[4]u1(0)`) は要素ごとに比べる (field_io の配列と同じ)。配列全体との比較は断る
+- 配列が長さを型に持たない言語は `Walker::prepare_bit_array` で、decode の前に入れ物を作り、
+  encode の前に長さを確かめる (nast2ts)
+- 展開は 64 要素まで (`max_bit_array_elements`)。超えたら理由つきで断る。出力が要素の数に
+  比例するため。format 1 つ (`[N]uK` と、揃える field) の出力の行数の実測:
+
+  | 配列 | nast2go | nast2ts |
+  |---|---|---|
+  | 無し (`:u8` 1 つ) | 72 | 157 |
+  | `[6]u1` | 95 | 180 |
+  | `[54]u1` | 195 | 230 |
+  | `[64]u1` | 266 | 293 |
+  | `[64]u7` | 1007 | 799 |
+  | `[126]u1` (上限を入れる前) | 861 | 653 |
+  | `[1024]u1` (上限を入れる前) | 6465 | 4127 |
+
+  64 ビットまでの群は 1 つの整数から切り出すので 1 要素が 1 方向 1 行で済む。それより
+  広い群は、encode が要素ごとに定義と OR の 2〜3 行になる
+- 上限を超える数を loop で読み書きする形は未実装 (example/ と rebrgen/src/test には無い)
+- 試験: pipeline の BitArray / BitArrayRouted / BitArrayTooLong、ctest の bit_values
+  (参照実装との値の比較。1 bit だけ立てた入力を全 bit ぶん含む)、unictest の bit_array_*
+- corpus で増えたのは ipv6addr の LinkLocalUnicast と UniqueLocalUnicast (nast2go と nast2ts)
 
 ### nast2go (2026-11-18 作り直し、`backends/go` + `backend/codec.hpp`)
 

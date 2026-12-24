@@ -2222,7 +2222,7 @@ namespace {
                         }
                         continue;
                     }
-                    auto target = lowering::field_ref(lc, m.field);
+                    auto target = member_ref(m);
                     MAYBE(t, p.expr(target));
                     w.writeln(t, " = ", convert(value, tn, p.type_of(target)));
                     if (m.expected) {
@@ -2237,7 +2237,7 @@ namespace {
             for (auto& m : shape->members) {
                 Node<Expr> value;
                 if (!name_of(a, m.field).empty()) {
-                    value = lowering::field_ref(lc, m.field);
+                    value = member_ref(m);
                     if (m.expected) {
                         MAYBE_VOID(r, check_equal(m.field, value, m.expected));
                     }
@@ -2252,7 +2252,7 @@ namespace {
                 if (m.is_signed && name_of(a, m.field).empty()) {
                     // 負の定数は符号なしへ直に変換できないので、field の型の変数を挟む。
                     MAYBE(tn, p.type_name(m.type));
-                    auto name = derived_name("value", m.field);
+                    auto name = derived_name(m.element ? std::format("value{}_", *m.element) : "value", m.field);
                     w.writeln("var ", name, " ", tn, " = ", convert(text, p.type_of(value), tn));
                     text = name;
                 }
