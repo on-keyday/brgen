@@ -1,0 +1,4 @@
+for i in 10:
+    y ::= i + 1
+format M:
+    a :u8

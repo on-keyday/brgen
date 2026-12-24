@@ -1,0 +1,4 @@
+format M:
+    y :u6
+    a :format:
+        x :u2

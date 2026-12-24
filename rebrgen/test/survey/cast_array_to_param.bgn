@@ -1,0 +1,5 @@
+fn total(d :[]u8) -> u64:
+    return d.length
+format M:
+    a :[4]u8
+    b :[total(<[]u8>(a))]u8

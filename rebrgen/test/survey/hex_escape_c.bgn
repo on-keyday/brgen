@@ -1,0 +1,3 @@
+K ::= "\x4d\x12\x45\x1b"
+format M:
+    a :u8

@@ -1,0 +1,6 @@
+format M:
+    a :u8
+    fn f() -> u8:
+        return match a:
+            1 => 2
+            .. => 3

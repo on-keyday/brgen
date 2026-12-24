@@ -1,0 +1,6 @@
+format M:
+    k :u8
+    if k == 0:
+        a :[4]u8
+    else:
+        a :[16]u8

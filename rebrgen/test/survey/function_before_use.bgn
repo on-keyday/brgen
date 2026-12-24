@@ -1,0 +1,6 @@
+format M:
+    a :u8
+    b :[twice(a)]u8
+
+fn twice(v :u8) -> u64:
+    return v * 2

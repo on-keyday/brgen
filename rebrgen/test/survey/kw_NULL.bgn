@@ -1,0 +1,5 @@
+enum E:
+    :u8
+    NULL = 1
+format M:
+    e :E
