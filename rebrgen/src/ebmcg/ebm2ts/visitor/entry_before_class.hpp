@@ -171,7 +171,8 @@ namespace CODEGEN_NAMESPACE {
             MAYBE_VOID(_walk, handle_fields(ctx, sd->fields, true,
                 [&](ebm::StatementRef field_stmt, const ebm::Statement& decl) -> expected<void> {
                     MAYBE(fd, decl.body.field_decl());
-                    if (fd.is_state_variable() || is_nil(fd.name)) {
+                    // a union stays unset until an arm is selected
+                    if (fd.is_state_variable() || (is_nil(fd.name) && ctx.is(ebm::TypeKind::STRUCT_UNION, fd.field_type))) {
                         return {};
                     }
                     auto field_name = ctx.identifier(field_stmt);
