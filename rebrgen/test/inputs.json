@@ -2190,5 +2190,21 @@
         "source": "$WORK_DIR/src/test/reserved_names.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "constant_names_body",
+        "binary": "$WORK_DIR/test/binary_data/constant_names/body.dat",
+        "format_name": "Constants",
+        "source": "$WORK_DIR/src/test/constant_names.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "constant_names_short",
+        "binary": "$WORK_DIR/test/binary_data/constant_names/short.dat",
+        "format_name": "Constants",
+        "source": "$WORK_DIR/src/test/constant_names.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]
