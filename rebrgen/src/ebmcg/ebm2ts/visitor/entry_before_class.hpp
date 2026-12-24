@@ -36,6 +36,62 @@ namespace CODEGEN_NAMESPACE {
         return "{view: DataView, offset: number, resizeLimit?: number}";
     }
 
+    // A literal with a value for every field of a struct of integers, enums and
+    // structs of those. Nothing if the struct has a field of another kind.
+    // A struct without encode and decode holds a `state`. The value of one that is used
+    // before it is set stays undefined unless it has only integers (the RuntimeState
+    // companion of ADR 0039 counts from 0): decoding by an enum or a header nobody has
+    // set would go on as if it were the first member or a length of 0.
+    inline expected<std::optional<std::string>> ts_struct_literal(auto& ctx, ebm::TypeRef struct_type, bool use_bigint) {
+        MAYBE(type, ctx.get(struct_type));
+        auto decl_ref = type.body.id();
+        auto* decl = decl_ref ? ctx.template get_field<"struct_decl">(from_weak(*decl_ref)) : nullptr;
+        if (!decl || decl->fields.container.empty()) {
+            return std::nullopt;
+        }
+        const bool is_state = !decl->has_encode_decode();
+        std::string fields;
+        bool complete = true;
+        MAYBE_VOID(all_fields, ebmcodegen::util::handle_fields(ctx, decl->fields, true, [&](ebm::StatementRef field_ref, const ebm::Statement& stmt) -> expected<void> {
+            auto field = stmt.body.field_decl();
+            if (!field || !complete) {
+                complete = false;
+                return {};
+            }
+            std::string value;
+            const auto kind = ctx.get_kind(field->field_type);
+            if (kind == ebm::TypeKind::INT || kind == ebm::TypeKind::UINT || kind == ebm::TypeKind::USIZE) {
+                value = use_bigint && ts_is_bigint_type(ctx, field->field_type) ? "0n" : "0";
+            }
+            else if (is_state) {
+                complete = false;
+                return {};
+            }
+            else if (kind == ebm::TypeKind::ENUM) {
+                MAYBE(enum_names, first_enum_name(ctx, field->field_type));
+                value = std::format("{}.{}", enum_names.first, enum_names.second);
+            }
+            else if (kind == ebm::TypeKind::STRUCT) {
+                MAYBE(nested, ts_struct_literal(ctx, field->field_type, use_bigint));
+                if (!nested) {
+                    complete = false;
+                    return {};
+                }
+                value = *nested;
+            }
+            else {
+                complete = false;
+                return {};
+            }
+            fields += std::format("{}{}: {}", fields.empty() ? "" : ", ", ctx.identifier(field_ref), value);
+            return {};
+        }));
+        if (!complete) {
+            return std::nullopt;
+        }
+        return std::format("{{{}}}", fields);
+    }
+
     // Pick the DataView accessor (Uint8 / Uint16 / Float32 / BigUint64 etc.)
     // appropriate for the EBM data type. Returns the suffix appended to
     // `get`/`set` (e.g. "Uint16", "BigInt64").
@@ -1716,33 +1772,11 @@ DEFINE_VISITOR(entry_before) {
                 return Result("null");
             case ebm::TypeKind::STRUCT:
             case ebm::TypeKind::RECURSIVE_STRUCT: {
-                // All-numeric structs (e.g. the ADR 0039 RuntimeState companion)
-                // get a fully-initialized literal; `{} as T` would leave the
-                // fields undefined and `undefined + n` is NaN.
-                auto decl_ref = t.body.id();
-                if (auto* decl = decl_ref ? dctx.template get_field<"struct_decl">(from_weak(*decl_ref)) : nullptr) {
-                    CodeWriter fields;
-                    bool all_numeric = true;
-                    bool first = true;
-                    for (auto& field_ref : decl->fields.container) {
-                        auto fd = dctx.template get_field<"field_decl">(field_ref);
-                        if (!fd) {
-                            all_numeric = false;
-                            break;
-                        }
-                        auto kind = dctx.get_kind(fd->field_type);
-                        if (kind != ebm::TypeKind::INT && kind != ebm::TypeKind::UINT &&
-                            kind != ebm::TypeKind::USIZE) {
-                            all_numeric = false;
-                            break;
-                        }
-                        const bool is_bigint = use_bigint && ts_is_bigint_type(dctx, fd->field_type);
-                        fields.write(first ? "" : ", ", dctx.identifier(field_ref), is_bigint ? ": 0n" : ": 0");
-                        first = false;
-                    }
-                    if (all_numeric && !first) {
-                        return CODE("{", std::move(fields), "}");
-                    }
+                // `{} as T` would leave the fields undefined: `undefined + n` is NaN,
+                // and setting a field of a nested struct throws.
+                MAYBE(complete, ts_struct_literal(dctx, dctx.type, use_bigint));
+                if (complete) {
+                    return CODE(*complete);
                 }
                 if (is_js) {
                     return Result("{}");
