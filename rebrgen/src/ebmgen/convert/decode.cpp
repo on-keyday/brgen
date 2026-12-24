@@ -338,10 +338,11 @@ namespace ebmgen {
 
                         ebm::ExpressionRef cond;
                         EBMU_BOOL_TYPE(bool_type);
+                        EBMU_U8(u8_t);
                         for (size_t i = 0; i < candidate.size(); i++) {
                             EBMU_INT_LITERAL(i_ref, i);
                             EBMU_INT_LITERAL(literal, static_cast<unsigned char>(candidate[i]));
-                            EBM_INDEX(array_index, array_type, temporary_read_buffer, i_ref);
+                            EBM_INDEX(array_index, u8_t, temporary_read_buffer, i_ref);
                             EBM_BINARY_OP(check, ebm::BinaryOp::equal, bool_type, array_index, literal);
                             if (i == 0) {
                                 cond = check;
