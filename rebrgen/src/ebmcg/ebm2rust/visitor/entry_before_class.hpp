@@ -427,7 +427,7 @@ DEFINE_VISITOR(entry_before) {
         }
         vctx.config().declared_variants.insert(vctx.item_id);
         CodeWriter w;
-        w.writeln("#[derive(Debug, Clone, PartialEq, Eq, Default)]");
+        w.writeln("#[derive(Debug, Clone, PartialEq,", ebm2rust::derive_eq(vctx, vctx.variant_desc.members.container), " Default)]");
         w.writeln("pub enum ", enum_name, lifetime, " {");
         {
             auto scope = w.indent_scope();

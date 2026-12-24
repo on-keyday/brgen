@@ -132,14 +132,14 @@ DEFINE_VISITOR(Statement_STRUCT_DECL) {
         return {};
     };
     MAYBE_VOID(collected, collect_field_defaults(ctx.struct_decl.fields));
-    const std::string default_derive = needs_manual_default ? "" : ", Default";
+    std::vector<ebm::TypeRef> field_types;
+    for (auto& field_ref : ctx.struct_decl.fields.container) {
+        if (auto field_type = ctx.get_field<"field_decl.field_type">(field_ref)) {
+            field_types.push_back(*field_type);
+        }
+    }
     CodeWriter w;
-    if (can_derive_copy) {
-        w.writeln("#[derive(Debug, Clone, Copy, PartialEq, Eq", default_derive, ")]");
-    }
-    else {
-        w.writeln("#[derive(Debug, Clone, PartialEq, Eq", default_derive, ")]");
-    }
+    w.writeln("#[derive(Debug, Clone,", can_derive_copy ? " Copy," : "", " PartialEq,", ebm2rust::derive_eq(ctx, field_types), needs_manual_default ? ")]" : " Default)]");
     w.writeln("pub struct ", name, lifetime, " {");
     {
         auto scope = w.indent_scope();

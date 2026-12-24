@@ -6,9 +6,55 @@
   Available variables:
 */
 /*DO NOT EDIT ABOVE SECTION MANUALLY*/
+#include <algorithm>
 #include <format>
+#include <string_view>
+#include <unordered_set>
 
 namespace ebm2rust {
+    // Whether a value of the type holds a floating point number, directly or in a member.
+    bool contains_float(auto&& ctx, ebm::TypeRef type_ref, std::unordered_set<ebm::TypeRef>& visited) {
+        if (is_nil(type_ref) || !visited.insert(type_ref).second) {
+            return false;
+        }
+        auto type = ctx.get(type_ref);
+        if (!type) {
+            return false;
+        }
+        if (type->body.kind == ebm::TypeKind::FLOAT) {
+            return true;
+        }
+        auto any = [&](auto& members) {
+            return std::ranges::any_of(members.container, [&](auto& member) { return contains_float(ctx, member, visited); });
+        };
+        if (auto variant = type->body.variant_desc()) {
+            return any(variant->members);
+        }
+        if (auto struct_union = type->body.struct_union_desc()) {
+            return any(struct_union->variant_desc.members);
+        }
+        for (auto* inner : {type->body.element_type(), type->body.inner_type(), type->body.pointee_type()}) {
+            if (inner) {
+                return contains_float(ctx, *inner, visited);
+            }
+        }
+        if (type->body.kind != ebm::TypeKind::STRUCT && type->body.kind != ebm::TypeKind::RECURSIVE_STRUCT) {
+            return false;
+        }
+        auto decl = ctx.template get_field<"struct_decl">(*type->body.id());
+        return decl && std::ranges::any_of(decl->fields.container, [&](auto& field) {
+                   auto field_type = ctx.template get_field<"field_decl.field_type">(field);
+                   return field_type && contains_float(ctx, *field_type, visited);
+               });
+    }
+
+    // f32 and f64 are not Eq (a NaN is not equal to itself), so nothing that holds one is.
+    std::string_view derive_eq(auto&& ctx, const auto& types) {
+        std::unordered_set<ebm::TypeRef> visited;
+        const bool has_float = std::ranges::any_of(types, [&](auto& type) { return contains_float(ctx, type, visited); });
+        return has_float ? "" : " Eq,";
+    }
+
     enum class FunctionFlags : std::uint64_t {
         HasFillBuf = 1 << 0,
     };

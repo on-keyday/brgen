@@ -50,7 +50,7 @@ DEFINE_VISITOR(Statement_FIELD_DECL) {
         const std::string lifetime = zero_copy ? "<'a>" : "";
 
         CodeWriter w;
-        w.writeln("#[derive(Debug, Clone, PartialEq, Eq, Default)]");  // Add common derives including Default
+        w.writeln("#[derive(Debug, Clone, PartialEq,", ebm2rust::derive_eq(ctx, std::array{ctx.field_decl.field_type}), " Default)]");
         w.writeln("pub enum ", enum_name, lifetime, " {");
         auto scope = w.indent_scope();
         int i = 0;
