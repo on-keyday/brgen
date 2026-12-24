@@ -141,7 +141,8 @@ DEFINE_VISITOR(entry_before) {
             return CODE(std::format("({} & 0x{:x})", source.to_string(), ~std::uint64_t(0) >> (64 - unsigned_size->value())));
         }
         MAYBE(target_type, ctx.get(ctx.type));
-        if (target_type.body.kind == ebm::TypeKind::ENUM) {
+        // The members of a union field are not converted: the value is the object itself
+        if (target_type.body.kind == ebm::TypeKind::ENUM || variant_cast_of(ctx) != VariantCast::none) {
             return ctx.visit(ctx.type_cast_desc.source_expr);
         }
         return pass;

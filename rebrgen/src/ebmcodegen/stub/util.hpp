@@ -952,6 +952,28 @@ namespace ebmcodegen::util {
         return out;
     }
 
+    // The getter of a union field casts the member to the variant, the setter casts the variant
+    // to the member. Only the variants without a common type count: the others are that type.
+    enum class VariantCast {
+        none,
+        to_variant,
+        from_variant,
+    };
+
+    VariantCast variant_cast_of(auto&& ctx) {
+        auto is_variant = [&](ebm::TypeRef ref) {
+            auto type = ctx.get(ref);
+            auto desc = type ? type->body.variant_desc() : nullptr;
+            return desc && type->body.kind == ebm::TypeKind::VARIANT && is_nil(desc->common_type);
+        };
+        const bool to = is_variant(ctx.type);
+        const bool from = is_variant(ctx.type_cast_desc.from_type);
+        if (to == from) {
+            return VariantCast::none;
+        }
+        return to ? VariantCast::to_variant : VariantCast::from_variant;
+    }
+
     // How to get the value of a cast to iN in a language whose cast only knows the integers it
     // stores a value in.
     struct SignExtension {
