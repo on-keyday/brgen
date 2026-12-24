@@ -30,6 +30,24 @@ DEFINE_VISITOR(Statement_PROGRAM_DECL_before) {
     write_generated_banner(ctx, w);
     w.writeln("const std = @import(\"std\");");
     w.writeln();
+    if (ctx.config().use_remaining_bytes_helper) {
+        // The number of unread bytes is only known for readers over a seekable context
+        // (std.io.FixedBufferStream, std.fs.File, ...); reject others at compile time
+        // instead of misreading the end of the stream at run time.
+        w.writeln("fn brgen_remaining_bytes(reader: anytype) !usize {");
+        {
+            auto scope = w.indent_scope();
+            w.writeln("const Context = @TypeOf(reader.context);");
+            w.writeln("if (comptime !(std.meta.hasMethod(Context, \"getPos\") and std.meta.hasMethod(Context, \"getEndPos\"))) {");
+            w.indent_writeln("@compileError(\"this format needs a reader whose context has getPos and getEndPos, found \" ++ @typeName(Context));");
+            w.writeln("}");
+            w.writeln("const pos = try reader.context.getPos();");
+            w.writeln("const end = try reader.context.getEndPos();");
+            w.writeln("return if (end > pos) @intCast(end - pos) else 0;");
+        }
+        w.writeln("}");
+        w.writeln();
+    }
     w.write(main.to_writer());
     return w;
 }

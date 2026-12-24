@@ -76,24 +76,6 @@ DEFINE_VISITOR(entry_before) {
     config.conditional_loop_keyword = "while";
     config.infinity_loop_keyword = "";  // empty => default visitor generates `while (true) {`
 
-    // CAN_READ_STREAM: Zig's anytype reader has no peek/available.
-    // Set on_can_read_stream_loop flag before loop body so that DECODER_RETURN
-    // variable decls generate catch-break pattern instead of `try`.
-    config.before_loop_wrapper = [&](Context_Statement_LOOP_STATEMENT& lctx) -> expected<Result> {
-        auto cond = lctx.loop.condition();
-        if (cond && lctx.is(ebm::ExpressionKind::CAN_READ_STREAM, cond->cond)) {
-            lctx.config().on_can_read_stream_loop = true;
-        }
-        return CodeWriter{};
-    };
-    config.after_loop_body_wrapper = [&](Context_Statement_LOOP_STATEMENT& lctx) -> expected<Result> {
-        auto cond = lctx.loop.condition();
-        if (cond && lctx.is(ebm::ExpressionKind::CAN_READ_STREAM, cond->cond)) {
-            lctx.config().on_can_read_stream_loop = false;
-        }
-        return CodeWriter{};
-    };
-
     // Append: ArrayListUnmanaged requires allocator
     config.append_visitor = [&](Context_Statement_APPEND& actx) -> expected<Result> {
         MAYBE(target, ctx.visit(actx.target));
@@ -136,10 +118,80 @@ DEFINE_VISITOR(entry_before) {
     config.alt_binary_op[ebm::BinaryOp::logical_and] = "and";
     config.alt_binary_op[ebm::BinaryOp::logical_or] = "or";
 
+    // A sub-byte int (u4, ...) is a real type in Zig, so `u8(a_u4 * 4)`, whose product the
+    // IR types as u4, would overflow before the cast widens it. The other backends hold such
+    // values in the enclosing 8/16/32/64 bit int and calculate there; do the same wherever the
+    // result is not required to have the narrow type (cast source, comparison operand).
+    auto visit_widened = [&](auto&& self, ebm::ExpressionRef ref) -> expected<Result> {
+        MAYBE(expr, ctx.get(ref));
+        auto bop = expr.body.bop();
+        auto type_kind = ctx.get_kind(expr.body.type);
+        if (!bop || (type_kind != ebm::TypeKind::UINT && type_kind != ebm::TypeKind::INT)) {
+            return ctx.visit(ref);
+        }
+        if (*bop != ebm::BinaryOp::add && *bop != ebm::BinaryOp::sub && *bop != ebm::BinaryOp::mul) {
+            return ctx.visit(ref);
+        }
+        MAYBE(bits, get_type_size_bit(ctx, expr.body.type));
+        size_t container = 8;
+        while (container < bits) {
+            container *= 2;
+        }
+        if (container == bits || container > 64) {
+            return ctx.visit(ref);
+        }
+        MAYBE(left_ref, expr.body.left());
+        MAYBE(right_ref, expr.body.right());
+        MAYBE(left, self(self, left_ref));
+        MAYBE(right, self(self, right_ref));
+        auto prefix = type_kind == ebm::TypeKind::UINT ? "u" : "i";
+        return CODE("(@as(", std::format("{}{}", prefix, container), ", ", left.to_writer(), ") ", to_string(*bop), " ", right.to_writer(), ")");
+    };
+
     // Zig shift operators require RHS to be the log2 type of LHS (e.g. u6 for u64)
     // ebmgen inserts TYPE_CAST on the RHS to match LHS type, but Zig needs a different type.
     // Strip the outer TYPE_CAST and use @intCast to let Zig infer the correct shift amount type.
-    config.binary_op_custom = [&](Context_Expression_BINARY_OP& bctx) -> expected<Result> {
+    auto is_sequence = [&](ebm::ExpressionRef ref) {
+        auto expr = ctx.get(ref);
+        return expr && (ctx.is(ebm::TypeKind::VECTOR, expr->body.type) || ctx.is(ebm::TypeKind::ARRAY, expr->body.type));
+    };
+    auto visit_as_slice = [&](ebm::ExpressionRef ref) -> expected<Result> {
+        MAYBE(expr, ctx.get(ref));
+        MAYBE(str, ctx.visit(ref));
+        if (expr.body.kind == ebm::ExpressionKind::LITERAL_STRING) {
+            return str;
+        }
+        if (ctx.is(ebm::TypeKind::VECTOR, expr.body.type)) {
+            return CODE(str.to_writer(), ".items");
+        }
+        return CODE(str.to_writer(), "[0..]");
+    };
+
+    config.binary_op_custom = [&, visit_widened, is_sequence, visit_as_slice](Context_Expression_BINARY_OP& bctx) -> expected<Result> {
+        // Zig has no == on arrays, slices or strings: compare the elements
+        if ((bctx.bop == ebm::BinaryOp::equal || bctx.bop == ebm::BinaryOp::not_equal) && is_sequence(bctx.left) && is_sequence(bctx.right)) {
+            MAYBE(left_expr, ctx.get(bctx.left));
+            MAYBE(element_type_ref, ctx.get_field<"element_type">(left_expr.body.type));
+            MAYBE(element_type, ctx.visit(element_type_ref));
+            MAYBE(left, visit_as_slice(bctx.left));
+            MAYBE(right, visit_as_slice(bctx.right));
+            auto negate = bctx.bop == ebm::BinaryOp::not_equal ? "!" : "";
+            return CODE("(", negate, "std.mem.eql(", element_type.to_writer(), ", ", left.to_writer(), ", ", right.to_writer(), "))");
+        }
+        switch (bctx.bop) {
+            case ebm::BinaryOp::equal:
+            case ebm::BinaryOp::not_equal:
+            case ebm::BinaryOp::less:
+            case ebm::BinaryOp::less_or_eq:
+            case ebm::BinaryOp::greater:
+            case ebm::BinaryOp::greater_or_eq: {
+                MAYBE(left, visit_widened(visit_widened, bctx.left));
+                MAYBE(right, visit_widened(visit_widened, bctx.right));
+                return CODE("(", left.to_writer(), " ", to_string(bctx.bop), " ", right.to_writer(), ")");
+            }
+            default:
+                break;
+        }
         if (bctx.bop != ebm::BinaryOp::left_shift && bctx.bop != ebm::BinaryOp::right_shift) {
             return pass;
         }
@@ -481,20 +533,27 @@ DEFINE_VISITOR(entry_before) {
 
     // === Type cast ===
     // Zig requires explicit builtins for type conversions
-    config.type_cast_custom = [&](Context_Expression_TYPE_CAST& tctx) -> expected<Result> {
-        MAYBE(source_expr, ctx.visit(tctx.type_cast_desc.source_expr));
+    config.type_cast_custom = [&, visit_widened](Context_Expression_TYPE_CAST& tctx) -> expected<Result> {
+        MAYBE(source_expr, visit_widened(visit_widened, tctx.type_cast_desc.source_expr));
         if (is_int_literal(ctx.get_kind(tctx.type_cast_desc.source_expr))) {
             return source_expr;  // for int literals, just return the literal without a cast (Zig can infer the type)
         }
         MAYBE(target_type, ctx.visit(tctx.type));
         auto cast_kind = tctx.type_cast_desc.cast_kind;
+        // Decided by the types: the converter classifies this cast as OTHER, not ARRAY_TO_VECTOR
+        if (ctx.is(ebm::TypeKind::VECTOR, tctx.type) && ctx.is(ebm::TypeKind::ARRAY, tctx.type_cast_desc.from_type)) {
+            // Borrow the array as a full list (no allocation, so nothing to free)
+            auto array = source_expr.to_string();
+            return CODE(target_type.to_writer(), "{ .items = @constCast(", array, "[0..]), .capacity = ", array, ".len }");
+        }
         switch (cast_kind) {
             case ebm::CastType::ENUM_TO_INT:
                 // Zig: @intFromEnum(expr)
                 return CODE("@intFromEnum(", source_expr.to_writer(), ")");
             case ebm::CastType::INT_TO_ENUM:
-                // Zig: @enumFromInt(expr)
-                return CODE("@enumFromInt(", source_expr.to_writer(), ")");
+                // @enumFromInt takes its target from the result type, which e.g. a
+                // comparison operand does not provide
+                return CODE("@as(", target_type.to_writer(), ", @enumFromInt(", source_expr.to_writer(), "))");
             case ebm::CastType::SMALL_INT_TO_LARGE_INT:
             case ebm::CastType::USIZE_TO_INT:
             case ebm::CastType::INT_TO_USIZE:
@@ -509,8 +568,9 @@ DEFINE_VISITOR(entry_before) {
                 return CODE("@as(", target_type.to_writer(), ", @bitCast(", source_expr.to_writer(), "))");
             case ebm::CastType::FLOAT_TO_INT_BIT:
             case ebm::CastType::INT_TO_FLOAT_BIT:
-                // Zig: @bitCast(expr) for reinterpret casts
-                return CODE("@bitCast(", source_expr.to_writer(), ")");
+                // Reinterpret cast. @bitCast takes its target from the result type, which
+                // e.g. a `const x = ...` or an arithmetic operand does not provide
+                return CODE("@as(", target_type.to_writer(), ", @bitCast(", source_expr.to_writer(), "))");
             case ebm::CastType::BOOL_TO_INT:
                 // Zig: @intFromBool(expr)
                 return CODE("@intFromBool(", source_expr.to_writer(), ")");
@@ -529,7 +589,11 @@ DEFINE_VISITOR(entry_before) {
         MAYBE(cond_str, ctx.visit(cctx.condition));
         MAYBE(then_str, ctx.visit(cctx.then));
         MAYBE(else_str, ctx.visit(cctx.else_));
-        return CODE("if (", cond_str.to_writer(), ") ", then_str.to_writer(), " else ", else_str.to_writer());
+        // @as gives the branches a result type: two int literals would otherwise make the
+        // whole expression a comptime_int, which cannot depend on a run-time condition.
+        // It also delimits the expression, whose else branch would swallow a following operator.
+        MAYBE(type_str, ctx.visit(cctx.type));
+        return CODE("@as(", type_str.to_writer(), ", if (", tidy_condition_brace(cond_str.to_string()), ") ", then_str.to_writer(), " else ", else_str.to_writer(), ")");
     };
 
     // === Default value ===
@@ -558,11 +622,18 @@ DEFINE_VISITOR(entry_before) {
         return CODE(array.to_writer(), ".len");
     };
 
-    // === CAN_READ_STREAM ===
-    // For io.Reader based streams, we can't check remaining bytes; always return true
-    // and let readNoEof fail with an error on EOF
+    // === CAN_READ_STREAM / GET_REMAINING_BYTES ===
+    // Neither can be answered through the anytype reader interface itself, so both
+    // go through the brgen_remaining_bytes helper (see Statement_PROGRAM_DECL_before),
+    // which asks the reader's underlying seekable context for end - pos.
     config.can_read_stream_visitor = [&](Context_Expression_CAN_READ_STREAM& cctx) -> expected<Result> {
-        return CODE("true");
+        MAYBE(size_str, get_size_str(cctx, cctx.num_bytes));
+        cctx.config().use_remaining_bytes_helper = true;
+        return CODE("((try brgen_remaining_bytes(", cctx.identifier(cctx.io_ref), ")) >= ", size_str, ")");
+    };
+    config.get_remaining_bytes_custom = [&](Context_Expression_GET_REMAINING_BYTES& gctx) -> expected<Result> {
+        gctx.config().use_remaining_bytes_helper = true;
+        return CODE("(try brgen_remaining_bytes(", gctx.identifier(gctx.io_ref), "))");
     };
 
     // === Error handling ===
@@ -658,11 +729,6 @@ DEFINE_VISITOR(entry_before) {
     // ADR 0039: GET_STREAM_OFFSET is emitted from lowered_expr (the RuntimeState
     // companion member access) by the default visitor; the increments live in
     // read_data_bytes_io_wrapper / write_data_bytes_io_wrapper.
-
-    // === GET_REMAINING_BYTES ===
-    // For read_data_bytes_io_wrapper, when size references GET_REMAINING_BYTES,
-    // we need to read all remaining data from the stream.
-    // Handle this by checking if size.ref() is GET_REMAINING_BYTES in read_data_bytes_io_wrapper.
 
     // === SUB_BYTE_RANGE ===
     // Creates a sub-stream of fixed length for IO operations.
