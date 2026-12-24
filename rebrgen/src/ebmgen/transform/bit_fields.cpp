@@ -15,6 +15,7 @@ namespace ebmgen {
 
     struct Route {
         std::vector<std::shared_ptr<CFG>> route;
+        std::vector<size_t> bit_size_at;  // bits up to and including each node of route
         size_t bit_size = 0;
     };
 
@@ -22,27 +23,54 @@ namespace ebmgen {
         return write ? stmt.body.write_data() : stmt.body.read_data();
     }
 
+    // Whether a route that has no statement after `last` is known to fail. ERROR_REPORT
+    // and ERROR_RETURN lead to the end of the function and nothing is read or written
+    // after them. A RETURN, the last statement of the function, and the end of a lowered
+    // statement (a graph of its own) say nothing of the kind.
+    bool ends_in_error(CFGContext& tctx, const std::shared_ptr<CFG>& last) {
+        auto stmt = tctx.tctx.statement_repository().get(last->original_node);
+        return stmt && (stmt->body.kind == ebm::StatementKind::ERROR_RETURN ||
+                        stmt->body.kind == ebm::StatementKind::ERROR_REPORT);
+    }
+
+    // The routes from `root` to the statements where the bits read or written add up to
+    // whole bytes. Empty, that is no group, unless every route gets there or ends in an
+    // error: a group is formed for all routes or for none, because the IO before a
+    // branch is the same statement for all of its arms. If the group left a route out,
+    // the bits on that route would be lost without an error.
     std::vector<Route> search_byte_aligned_route(CFGContext& tctx, const std::shared_ptr<CFG>& root, size_t root_size, bool write) {
         std::vector<Route> finalized_routes;
         std::queue<Route> candidates;
         candidates.push({
             .route = {root},
+            .bit_size_at = {root_size},
             .bit_size = root_size,
         });  // first route
         while (!candidates.empty()) {
             auto r = candidates.front();
             candidates.pop();
+            if (r.route.back()->next.empty() && !ends_in_error(tctx, r.route.back())) {
+                return {};
+            }
             for (auto& n : r.route.back()->next) {
-                if (std::ranges::find(r.route, n) != r.route.end()) {
+                if (auto found = std::ranges::find(r.route, n); found != r.route.end()) {
                     // Back at a statement of this route: the route goes round a loop.
-                    // A group has each statement once, so there is nothing more to find.
-                    continue;
+                    // A group has each statement once. If the round has no IO, leaving
+                    // the loop is the only way on; otherwise the number of bits depends
+                    // on the number of rounds.
+                    if (r.bit_size_at[found - r.route.begin()] == r.bit_size) {
+                        continue;
+                    }
+                    return {};
                 }
                 auto copy = r;
                 copy.route.push_back(n);
                 auto stmt = tctx.tctx.statement_repository().get(n->original_node);
-                if (!stmt) {
-                    continue;  // drop route
+                if (!stmt) {  // end of the function
+                    if (ends_in_error(tctx, r.route.back())) {
+                        continue;
+                    }
+                    return {};
                 }
                 if (auto io_ = get_io(*stmt, write)) {
                     if (io_->size.unit == ebm::SizeUnit::BIT_FIXED || io_->size.unit == ebm::SizeUnit::BYTE_FIXED) {
@@ -57,9 +85,10 @@ namespace ebmgen {
                         }
                     }
                     else {
-                        continue;  // drop route
+                        return {};  // the size is not known here
                     }
                 }
+                copy.bit_size_at.push_back(copy.bit_size);
                 candidates.push(std::move(copy));
             }
         }
