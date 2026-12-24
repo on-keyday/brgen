@@ -2646,5 +2646,21 @@
         "source": "$WORK_DIR/src/test/literal_in_function.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "member_of_conditional_struct_there",
+        "binary": "$WORK_DIR/test/binary_data/member_of_conditional_struct/there.dat",
+        "format_name": "MemberOfConditionalStruct",
+        "source": "$WORK_DIR/src/test/member_of_conditional_struct.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "member_of_conditional_struct_absent",
+        "binary": "$WORK_DIR/test/binary_data/member_of_conditional_struct/absent.dat",
+        "format_name": "MemberOfConditionalStruct",
+        "source": "$WORK_DIR/src/test/member_of_conditional_struct.bgn",
+        "failure_case": false,
+        "hex": true
     }
 ]
