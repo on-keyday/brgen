@@ -1296,11 +1296,7 @@ DEFINE_VISITOR(entry_before) {
         if (is_nil(le_ctx.endian_expr)) {
             return CODE("binary.NativeEndian.Uint16(append(make([]byte, 0, 2), 1, 0)) == 1");
         }
-        // Dynamic endian variable holds an integer (1 = little, 0 = big).
-        auto var_name = le_ctx.identifier(le_ctx.endian_expr);
-        CodeWriter w;
-        w.write(var_name, " == 1");
-        return w;
+        return pass;
     };
     // ADR 0039: GET_STREAM_OFFSET is emitted from lowered_expr (the RuntimeState
     // companion member access) by the default visitor; no custom hook needed.

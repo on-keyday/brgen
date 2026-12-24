@@ -862,14 +862,6 @@ DEFINE_VISITOR(entry_before) {
     };
 
     // Endian
-    config.is_little_endian_visitor = [](Context_Expression_IS_LITTLE_ENDIAN& lctx) -> expected<Result> {
-        using namespace CODEGEN_NAMESPACE;
-        if (is_nil(lctx.endian_expr)) {
-            return Result("(java.nio.ByteOrder.nativeOrder() == java.nio.ByteOrder.LITTLE_ENDIAN)");
-        }
-        auto var = lctx.identifier(lctx.endian_expr);
-        return CODE(var, " == 1");
-    };
     config.native_endian_check = "(java.nio.ByteOrder.nativeOrder() == java.nio.ByteOrder.LITTLE_ENDIAN)";
     config.little_endian_value = "1";
 
