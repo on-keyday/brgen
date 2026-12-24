@@ -193,14 +193,14 @@ public static final class BgnInput {
     public int offset;
     public BgnInput(byte[] buf) { this.buf = buf; }
     public int remaining() { return buf.length - offset; }
-    private void require(int n) {
-        if (n < 0 || offset + n > buf.length) {
+    private void require(long n) {
+        if (n < 0 || n > buf.length - offset) {
             throw new BgnError("unexpected EOF: need " + n + " bytes at offset " + offset);
         }
     }
     public byte[] readBytes(long n) {
+        require(n);
         int len = (int) n;
-        require(len);
         byte[] r = java.util.Arrays.copyOfRange(buf, offset, offset + len);
         offset += len;
         return r;
