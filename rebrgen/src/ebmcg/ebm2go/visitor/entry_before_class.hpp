@@ -719,7 +719,17 @@ DEFINE_VISITOR(entry_before) {
         }
         if (!is_nil(fctx.func_decl.parent_format)) {
             auto struct_name = ctx.identifier(fctx.func_decl.parent_format);
-            ctx.config().self_value = std::string(1, std::tolower(struct_name[0]));
+            // The receiver is the lower-cased first letter of the type name. A name that
+            // starts with something else (a byte of a multi-byte UTF-8 character, `_`)
+            // gives no valid name that way; the first character itself would hide the
+            // type in its own methods, so such a receiver is called self_.
+            const auto first = static_cast<unsigned char>(struct_name[0]);
+            if (first < 0x80 && std::isalpha(first)) {
+                ctx.config().self_value = std::string(1, static_cast<char>(std::tolower(first)));
+            }
+            else {
+                ctx.config().self_value = "self_";
+            }
             // Property accessors on inner anonymous structs share Limits as
             // their receiver but must not collide. When parent_struct of the
             // PropertyDecl differs from parent_format, prepend the inner
