@@ -11,6 +11,7 @@
 #include "helper.hpp"
 #include <fnet/util/base64.h>
 #include <core/ast/traverse.h>
+#include <functional>
 #include <memory>
 #include <type_traits>
 
@@ -1270,7 +1271,9 @@ namespace ebmgen {
         EBM_BOOL_LITERAL(true_, true);
         EBM_BOOL_LITERAL(false_, false);
         if (auto typ = ast::as<ast::UnionType>(node->target->expr_type)) {
-            auto make_lowered_expr = [&]() -> expected<void> {
+            // A branch whose field is the field of another match (or if) in it has the
+            // field only if that one has it.
+            std::function<expected<ebm::ExpressionRef>(const std::shared_ptr<ast::UnionType>&)> lower_union = [&](const std::shared_ptr<ast::UnionType>& typ) -> expected<ebm::ExpressionRef> {
                 ebm::ExpressionRef base_cond;
                 if (auto b = typ->cond.lock()) {
                     EBMA_CONVERT_EXPRESSION(cond, b);
@@ -1293,7 +1296,15 @@ namespace ebmgen {
                         MAYBE(joined, convert_condition_without_target(cond));
                         cond = joined;
                     }
-                    conds.push_back(LCond{cond, c->field.lock() != nullptr ? true_ : false_});
+                    auto then = false_;
+                    if (auto field = ast::as<ast::Field>(c->field.lock())) {
+                        then = true_;
+                        if (ast::as<ast::UnionType>(field->field_type)) {
+                            MAYBE(nested_expr, lower_union(ast::cast_to<ast::UnionType>(field->field_type)));
+                            then = nested_expr;
+                        }
+                    }
+                    conds.push_back(LCond{cond, then});
                 }
                 ebm::ExpressionRef else_ = false_;
                 for (auto& cond : conds | std::views::reverse) {
@@ -1301,7 +1312,11 @@ namespace ebmgen {
                     EBMA_ADD_EXPR(ref, std::move(conditional));
                     else_ = ref;
                 }
-                body.lowered_expr(ebm::LoweredExpressionRef{else_});
+                return else_;
+            };
+            auto make_lowered_expr = [&]() -> expected<void> {
+                MAYBE(lowered, lower_union(ast::cast_to<ast::UnionType>(node->target->expr_type)));
+                body.lowered_expr(ebm::LoweredExpressionRef{lowered});
                 return {};
             };
             if (!is_nil(additional_base)) {
