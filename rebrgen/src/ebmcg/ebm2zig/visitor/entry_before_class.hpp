@@ -700,8 +700,11 @@ DEFINE_VISITOR(entry_before) {
             }
         }
         auto cast_kind = tctx.type_cast_desc.cast_kind;
-        // Decided by the types: the converter classifies this cast as OTHER, not ARRAY_TO_VECTOR
-        if (ctx.is(ebm::TypeKind::VECTOR, tctx.type) && ctx.is(ebm::TypeKind::ARRAY, tctx.type_cast_desc.from_type)) {
+        MAYBE(vector_cast, vector_cast_of(tctx));
+        if (vector_cast == VectorCast::from_vector) {
+            return source_expr;
+        }
+        if (vector_cast == VectorCast::from_array) {
             // Borrow the array as a full list (no allocation, so nothing to free)
             auto array = source_expr.to_string();
             return CODE(target_type.to_writer(), "{ .items = @constCast(", array, "[0..]), .capacity = ", array, ".len }");

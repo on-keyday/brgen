@@ -141,6 +141,12 @@ DEFINE_VISITOR(entry_before) {
             MAYBE(source, ctx.visit(ctx.type_cast_desc.source_expr));
             return CODE(std::format("({} & 0x{:x})", source.to_string(), ~std::uint64_t(0) >> (64 - unsigned_size->value())));
         }
+        MAYBE(vector_cast, vector_cast_of(ctx));
+        if (vector_cast != VectorCast::none) {
+            // An array and a vector are both an Array. The cast makes a new value
+            MAYBE(source, ctx.visit(ctx.type_cast_desc.source_expr));
+            return CODE(source.to_writer(), ".dup");
+        }
         MAYBE(target_type, ctx.get(ctx.type));
         // The members of a union field are not converted: the value is the object itself
         if (target_type.body.kind == ebm::TypeKind::ENUM || variant_cast_of(ctx) != VariantCast::none) {

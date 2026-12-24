@@ -1357,6 +1357,32 @@ namespace ebmcodegen::util {
         return unwraps;
     }
 
+    enum class VectorCast {
+        none,
+        from_vector,  // the types are the same
+        from_array,
+    };
+
+    // Is the cast one of an array or a vector to a vector of the same elements, like `<[]u8>(x)`?
+    // The converter gives both the kind OTHER, so the types decide.
+    ebmgen::expected<VectorCast> vector_cast_of(auto&& ctx) {
+        if (is_nil(ctx.type_cast_desc.from_type)) {
+            return VectorCast::none;
+        }
+        MAYBE(target, ctx.get(ctx.type));
+        MAYBE(source, ctx.get(ctx.type_cast_desc.from_type));
+        const bool is_vector = source.body.kind == ebm::TypeKind::VECTOR;
+        if (target.body.kind != ebm::TypeKind::VECTOR || (!is_vector && source.body.kind != ebm::TypeKind::ARRAY)) {
+            return VectorCast::none;
+        }
+        MAYBE(target_element, target.body.element_type());
+        MAYBE(source_element, source.body.element_type());
+        if (get_id(target_element) != get_id(source_element)) {
+            return ebmgen::unexpect_error("unsupported cast to a vector with another type of element");
+        }
+        return is_vector ? VectorCast::from_vector : VectorCast::from_array;
+    }
+
     struct UnwrapIndexResult {
         std::vector<ebm::ExpressionRef> index_layers;  // first element is the most outer, last element is the most inner
         std::vector<ebm::ExpressionRef> index;         // first element is the most outer, last element is the most inner

@@ -550,6 +550,12 @@ DEFINE_VISITOR(entry_before) {
         if (is_nil(from_type)) {
             return pass;
         }
+        MAYBE(vector_cast, vector_cast_of(ctx));
+        if (vector_cast == VectorCast::from_array) {
+            MAYBE(source, ctx.visit(ctx.type_cast_desc.source_expr));
+            MAYBE(vector_type, ctx.visit(ctx.type));
+            return CODE("[](const auto& array) { return ", vector_type.to_writer(), "(array.begin(), array.end()); }(", source.to_writer(), ")");
+        }
         MAYBE(from_type_full, ctx.get(from_type));
         if (from_type_full.body.kind != ebm::TypeKind::VARIANT) {
             return pass;

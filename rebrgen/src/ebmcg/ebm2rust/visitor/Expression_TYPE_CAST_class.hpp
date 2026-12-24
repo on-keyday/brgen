@@ -45,6 +45,16 @@ DEFINE_VISITOR(Expression_TYPE_CAST) {
     auto from_type = ctx.type_cast_desc.from_type;
     auto cast_kind = ctx.type_cast_desc.cast_kind;
     MAYBE(source_expr_str, ctx.visit(source_expr));
+    MAYBE(vector_cast, vector_cast_of(ctx));
+    if (vector_cast != VectorCast::none) {
+        // `as` casts primitive types only
+        if (ctx.flags().zero_copy) {
+            MAYBE(element_type, ctx.get_field<"element_type">(ctx.type));
+            MAYBE(element, ctx.visit(element_type));
+            return CODE("std::borrow::Cow::<[", element.to_writer(), "]>::Owned(", source_expr_str.to_writer(), ".to_vec())");
+        }
+        return CODE(source_expr_str.to_writer(), ".to_vec()");
+    }
     MAYBE(target_type_str, ctx.visit(ctx.type));
     // Casts that touch a pure VARIANT type (common_type=nil → emitted as
     // Rust enum Variant{id}) cannot use `as`; emit the enum constructor
