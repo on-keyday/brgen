@@ -281,6 +281,12 @@ target_link_libraries(nast_test PRIVATE futils_imported)
 target_compile_definitions(nast_test PRIVATE NAST_TEST_WITH_JSON NAST_TEST_WITH_JSON_PARSE)
 add_dependencies(nast_test nast_generate)
 
+# backend/precedence.hpp の判定。ヘッダだけを使う (nodes.h の生成は要る)。
+add_executable(nast_precedence_test "test/precedence_test.cpp")
+target_include_directories(nast_precedence_test PRIVATE "${NAST_DIR}" "${REPO_ROOT}/src")
+target_link_libraries(nast_precedence_test PRIVATE futils_imported)
+add_dependencies(nast_precedence_test nast_generate)
+
 foreach(t unparse_test wire_test pipeline_test)
     add_executable(nast_${t} "test/${t}.cpp")
     target_link_libraries(nast_${t} PRIVATE nast_core)
@@ -288,6 +294,7 @@ endforeach()
 
 enable_testing()
 add_test(NAME nast_unit COMMAND nast_test)
+add_test(NAME nast_precedence COMMAND nast_precedence_test)
 
 # example/ の実フォーマットに加えて、testdata/ の確認用も往復に乗せる。
 # あちらは「この構文がこう解けること」を目で見るために書いたものだが、
