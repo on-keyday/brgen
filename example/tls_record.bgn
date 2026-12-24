@@ -136,6 +136,7 @@ format Cookie:
 
 format SignatureSchemeList:
     supported_signature_algorithms :Vector[SignatureScheme]
+    supported_signature_algorithms.length >= 2
 
 format DistinguishedName:
     length :u16
