@@ -1191,7 +1191,13 @@ DEFINE_VISITOR(entry_before) {
                 auto endian = ctx.config().on_native_endian()                       ? "NativeEndian"
                               : i2a_ctx.endian_convert.endian() == ebm::Endian::big ? "BigEndian"
                                                                                     : "LittleEndian";
-                MAYBE(target, i2a_ctx.visit(i2a_ctx.endian_convert.target));
+                // a field sharing its storage word has no address: assign through its setter
+                const bool packed_target = is_packed_bit_field(i2a_ctx, i2a_ctx.endian_convert.target);
+                Result target;
+                if (!packed_target) {
+                    MAYBE(target_str, i2a_ctx.visit(i2a_ctx.endian_convert.target));
+                    target = std::move(target_str);
+                }
                 MAYBE(value_str, i2a_ctx.visit(i2a_ctx.endian_convert.source));
                 MAYBE(target_type, ctx.get_field<"type">(i2a_ctx.endian_convert.target));
                 MAYBE(target_type_str, ctx.visit(target_type));
@@ -1210,6 +1216,14 @@ DEFINE_VISITOR(entry_before) {
                         // for other int types, just cast
                         to = CODE(target_type_str.to_writer(), "(", to, ")");
                     }
+                }
+                if (packed_target) {
+                    MAYBE(assigned, setter_assignment(i2a_ctx, i2a_ctx.endian_convert.target, [&]() -> expected<Result> { return CODE(to); }));
+                    if (assigned) {
+                        return std::move(*assigned);
+                    }
+                    MAYBE(target_str, i2a_ctx.visit(i2a_ctx.endian_convert.target));
+                    target = std::move(target_str);
                 }
                 return CODELINE(target.to_writer(), " = ", to);
             }
