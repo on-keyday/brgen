@@ -1936,6 +1936,14 @@
         "hex": true
     },
     {
+        "name": "vec2_float",
+        "binary": "$WORK_DIR/test/binary_data/vec2_float.dat",
+        "format_name": "M",
+        "source": "$WORK_DIR/test/survey/vec2_float.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
         "name": "union_property_cast_arrays_4",
         "binary": "$WORK_DIR/test/binary_data/union_property_cast/arrays_4.dat",
         "format_name": "UnionOfArrays",

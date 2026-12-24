@@ -19,6 +19,7 @@
 */
 /*DO NOT EDIT ABOVE SECTION MANUALLY*/
 
+#include <functional>
 #include <unordered_map>
 #include "../codegen.hpp"
 #include "ebm/extended_binary_module.hpp"
@@ -367,12 +368,23 @@ DEFINE_VISITOR_CLASS(Statement_PROGRAM_DECL) {
             return {};
         };
         std::set<std::string> defined_vector_types;
-        auto write_vector_type = [&](const ebm2c::VectorType& v) -> expected<void> {
+        std::function<expected<void>(const ebm2c::VectorType&)> write_vector_type = [&](const ebm2c::VectorType& v) -> expected<void> {
             MAYBE(self_type, ctx.visit(v.self_type));
             if (defined_vector_types.insert(self_type.to_string()).second == false) {
                 return {};
             }
             MAYBE(elem_type, ctx.visit(v.elem_type));
+            // A vector of vectors ([n][n]T) needs the typedef of its element first, which the
+            // order of vector_types does not give
+            for (auto& e : c_ctx.vector_types) {
+                if (array_element_struct(ctx, e.elem_type)) {
+                    continue;  // written after the struct
+                }
+                MAYBE(e_type, ctx.visit(e.self_type));
+                if (e_type.to_string() == elem_type.to_string()) {
+                    MAYBE_VOID(ok, write_vector_type(e));
+                }
+            }
             w.writeln("typedef struct {");
             {
                 auto scope = w.indent_scope();

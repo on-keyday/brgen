@@ -199,8 +199,8 @@ CAUSES = [
     ("name of an accessor used twice", "cpp", r"did you mean to use '->'|requires pointer operand", ANY),
     # (cast_same_struct)
     ("cast of a struct to its own type", "c", r"used type '\w+' \(aka 'struct", ANY),
-    # (vec2_float)
-    ("vector of float", "c", r"float", ANY),
+    # a vector of vectors before the vector that is its element (vec2_float)
+    ("vector of vectors before its element", "c", r"unknown type name '\w+_vector'", ANY),
     # (kw_*)
     ("name not allowed: reserved", "java csharp zig cpp c python",
      r"expected identifier|function specifier|storage class|cannot combine|long type-name|invalid syntax", ANY),
