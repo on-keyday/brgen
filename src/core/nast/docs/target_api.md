@@ -133,6 +133,19 @@
 - 並べて置く: ES module (ファイルが名前空間)
 - 今の ebm2ts との差: `{view, offset, resizeLimit}` の入れ物を渡す形、union の field が
   `field688`
+- nast2ts (2026-12-24) で**仮に**決めたこと。ユーザーの確認前なので、変わりうる:
+  - 事前のサイズは `encodedSizeX(v: X): number` として公開する (決めたこと 4 の TS 版)
+  - `encodeXInto` は書いた後の offset を返す (decodeX が offset を返すのに合わせた)
+  - unictest は `--unictest-compat` を付けたときだけ ebm2ts のハーネスが呼ぶ
+    `X_decode({view, offset})` / `X_encode({view, offset}, v)` を足す。既定の公開面には出さない
+  - encode の失敗は `EncodeError extends Error { field }` (DecodeError と対)。number で正確に
+    表せない整数は `RangeError`
+  - enum の field の型は閉じた literal の union (ebm2ts と同じ)。知らない値も decode はするが、
+    型の上では表れない
+  - 「既存の値に読む」形 (決めたこと 3) は TS では出さない
+  - field の名前は .bgn のまま (`field_name` 1 か所で決める)。camelCase にするかは確認中
+  - 期待値が定数の名前つき field のリテラル型 (`reserved: 0`) は未実装 (今は number)
+  - 分岐の中の field (union) と、その判別子は未実装。判別子の property の名前は確認中
 
 ### Python
 

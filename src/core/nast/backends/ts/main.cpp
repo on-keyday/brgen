@@ -1,0 +1,2418 @@
+/*license*/
+// TypeScript のバックエンド。
+//
+//   ./nast2ts -i input.bgn                 標準出力へ
+//   ./nast2ts -i input.bgn --use-bigint    33 ビット以上の整数を bigint で持つ
+//
+// 公開 API は docs/target_api.md の TypeScript の節 (format X ごと):
+//
+//   decodeX(buf: Uint8Array, offset = 0): { value: X; offset: number }
+//   decodeXExact(buf: Uint8Array): X                     余りはエラー
+//   encodeX(v: X): Uint8Array                            ちょうどの長さで確保する
+//   encodeXInto(v: X, buf: Uint8Array, offset: number): number
+//                                                        書いた後の offset を返す
+//   encodedSizeX(v: X): number                           書かずに数える
+//
+// 値は `export interface X`、enum は frozen な object と同名の型 (node の型の除去は
+// TS の enum を通さない。ebm2ts と同じ)。失敗は DecodeError / EncodeError を throw
+// し、どの field かを field に持つ。
+//
+// 本体は backend/codec.hpp の Walker が歩き、read / write / count の 3 つに展開する
+// (decodeX が read、encodeXInto が write、encodedSizeX が count)。補助は module の
+// 中に閉じる (ES module がファイルごとに名前空間なので、生成物を並べても衝突しない)。
+//
+// 整数 (ebm2ts と同じ意味):
+//   32 ビット以下      number。演算は int32 のまま行い、最後に型へ合わせる
+//                      (u32 は >>> 0、i32 は | 0、uN は & mask、iN は << k >> k)
+//   33 から 64 ビット  --use-bigint なら bigint。無ければ number で持ち、
+//                      2^53-1 を超える値は toNumber が throw する。ビット演算と
+//                      桁あふれしうる演算は bigint で計算し、最後に number へ戻す
+//
+// --unictest-compat を付けると、unictest の ebm2ts のハーネスが呼ぶ
+// X_decode({view, offset}) / X_encode({view, offset}, v) を足す。
+#include "../../backend/codec.hpp"
+#include "../../backend/entry.hpp"
+#include "../../lowering/available.hpp"
+#include "../../lowering/predicate.hpp"
+
+#include <fnet/util/base64.h>
+#include "../../parse/unparse.h"
+
+#include <format>
+#include <map>
+#include <bit>
+#include <set>
+
+using namespace brgen::nast;
+using namespace brgen::nast::backend;
+
+#define MAYBE_VOID(x, v)                                                 \
+    auto x##_nast_maybe = (v);                                           \
+    if (!x##_nast_maybe) {                                               \
+        return brgen::nast::unexpect(std::move(x##_nast_maybe.error())); \
+    }
+
+struct TsConfig {
+    static constexpr auto lang_name = "ts";
+    static constexpr auto file_extension = ".ts";
+
+    bool use_bigint = false;
+    bool unictest_compat = false;
+
+    void bind(futils::cmdline::option::Context& ctx) {
+        ctx.VarBool(&use_bigint, "use-bigint", "hold integers wider than 32 bits as bigint (otherwise number, which fails above 2^53-1)");
+        ctx.VarBool(&unictest_compat, "unictest-compat", "also export X_decode / X_encode taking {view, offset} (the unictest harness of ebm2ts)");
+    }
+};
+
+namespace {
+
+    // --- 名前 --------------------------------------------------------------
+
+    // JavaScript の識別子に使えない字 (ASCII 以外) は X と 16 進のバイト列にする。
+    std::string sanitize(std::string_view name) {
+        std::string out;
+        for (auto ch : name) {
+            auto u = static_cast<unsigned char>(ch);
+            if (u < 0x80) {
+                out += ch;
+                continue;
+            }
+            out += std::format("X{:02X}", u);
+        }
+        if (out.empty()) {
+            out = "X";
+        }
+        return out;
+    }
+
+    // 公開する property の名前。field の名前を決めるのはここだけ (今は .bgn の名前のまま。
+    // camelCase にするかは未決 — docs/target_api.md の TypeScript の節)。
+    std::string field_name(std::string_view raw) {
+        return sanitize(raw);
+    }
+
+    // 型の名前 (format / enum / state)。.bgn の名前のまま。
+    std::string type_name_of(std::string_view raw) {
+        return sanitize(raw);
+    }
+
+    // 公開する関数の名前の接尾 (decode<X>)。型の名前の先頭を大文字にする。
+    std::string fn_suffix(std::string_view type) {
+        std::string out(type);
+        if (!out.empty()) {
+            out[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(out[0])));
+        }
+        return out;
+    }
+
+    // 局所変数の名前。予約語と、生成した関数の引数の名前を避ける。
+    std::string local_name(std::string_view raw) {
+        auto name = sanitize(raw);
+        static const std::set<std::string_view> reserved = {
+            "break", "case", "catch", "class", "const", "continue", "debugger", "default", "delete", "do",
+            "else", "enum", "export", "extends", "false", "finally", "for", "function", "if", "import", "in",
+            "instanceof", "new", "null", "return", "super", "switch", "this", "throw", "true", "try", "typeof",
+            "var", "void", "while", "with", "yield", "let", "static", "implements", "interface", "package",
+            "private", "protected", "public", "await", "async", "of", "arguments", "eval", "undefined", "NaN",
+            "Infinity", "Number", "BigInt", "Math", "Error", "Uint8Array", "DataView", "Array",
+            "r", "w", "c", "v", "buf", "offset", "need", "room", "toNumber"};
+        if (reserved.contains(name)) {
+            return name + "_";
+        }
+        return name;
+    }
+
+    std::string js_string(std::string_view s) {
+        std::string out = "\"";
+        for (auto ch : s) {
+            auto u = static_cast<unsigned char>(ch);
+            if (ch == '"' || ch == '\\') {
+                out += '\\';
+                out += ch;
+            }
+            else if (ch == '\n') {
+                out += "\\n";
+            }
+            else if (u < 0x20 || u == 0x7f) {
+                out += std::format("\\x{:02x}", u);
+            }
+            else {
+                out += ch;
+            }
+        }
+        return out + "\"";
+    }
+
+    // バイト列の綴り (new Uint8Array([...]))。
+    std::string js_bytes(std::string_view s) {
+        std::string out = "new Uint8Array([";
+        for (std::size_t i = 0; i < s.size(); i++) {
+            if (i) {
+                out += ", ";
+            }
+            out += std::to_string(static_cast<unsigned char>(s[i]));
+        }
+        return out + "])";
+    }
+
+    constexpr std::uint64_t max_safe = (std::uint64_t(1) << 53) - 1;
+
+    // --- 値の表し方 ----------------------------------------------------------
+
+    // 式の綴りがどの JavaScript の値か。
+    struct Repr {
+        enum class K : std::uint8_t {
+            num,    // number (整数の値。正確に表せる範囲)
+            big,    // bigint
+            lit,    // 型の無い整数の定数 (value に値)
+            bool_,  // boolean
+            bytes,  // Uint8Array
+            other,  // 配列 / object / 浮動小数点 / 分からないもの
+        };
+        K k = K::other;
+        std::size_t bits = 0;  // 整数の幅 (num / big)。0 は分からない
+        bool sign = false;
+        std::uint64_t value = 0;  // lit の値
+        std::string enum_name;    // enum の値なら、その型の名前 (代入で as を付ける)
+
+        bool is_int() const {
+            return k == K::num || k == K::big || k == K::lit;
+        }
+    };
+
+    struct Val {
+        std::string text;
+        Repr r;
+    };
+
+    enum class Mode : std::uint8_t {
+        read,   // function readX(r: Reader): X
+        write,  // function writeX(w: Writer, v: X): void
+        count,  // function countX(c: Counter, v: X): void
+    };
+
+    // --- 式と文 ------------------------------------------------------------
+
+    struct TsPrinter {
+        Arena& a;
+        SideTables& tables;
+        lowering::Context lc;
+        bool use_bigint = false;
+        // 局所変数。名前から表し方へ。
+        std::map<std::string, Repr> locals;
+        // 文の前に出した式 (input.get()) の代わりに読む名前。
+        std::map<std::uint32_t, Val> replaced;
+        // WithReceiver が積むレシーバの綴り。空なら v。
+        std::vector<std::string> receivers;
+        Mode mode = Mode::read;
+        // 今どこを読み書きしているか (Walker::where() を写す)。
+        std::function<std::string()> where;
+        // toNumber を使ったか (使ったときだけ補助を出す)。
+        bool* used_to_number = nullptr;
+        // safeInt を使ったか。
+        bool* used_safe_int = nullptr;
+
+        std::string error_class() const {
+            return mode == Mode::read ? "DecodeError" : "EncodeError";
+        }
+
+        // エラーを投げる文。
+        std::string fail(std::string_view msg) const {
+            return std::format("throw new {}({}, {});", error_class(), js_string(where ? where() : ""), js_string(msg));
+        }
+
+        Repr int_repr(std::size_t bits, bool sign) const {
+            Repr r;
+            r.k = bits > 32 && use_bigint ? Repr::K::big : Repr::K::num;
+            r.bits = bits;
+            r.sign = sign;
+            return r;
+        }
+
+        // 型の値を持つときの表し方。
+        Repr repr_of_type(Node<Type> t) {
+            Repr r;
+            if (!t) {
+                return r;
+            }
+            t = strip_wrappers(a, t);
+            if (auto i = t.as_any<IntType>()) {
+                return int_repr(i.ref(a)->bit_size, i.ref(a)->is_signed);
+            }
+            if (auto e = t.as_any<EnumType>()) {
+                auto en = e.ref(a)->base;
+                auto base = en ? en.ref(a)->base_type : Node<Type>{};
+                if (base) {
+                    r = repr_of_type(base);
+                }
+                else {
+                    r.k = Repr::K::num;
+                    r.bits = 32;
+                }
+                r.enum_name = type_name_of(name_of(a, en));
+                return r;
+            }
+            if (t.as_any<IntLiteralType>()) {
+                r.k = Repr::K::lit;
+                return r;
+            }
+            if (t.as_any<BoolType>()) {
+                r.k = Repr::K::bool_;
+                return r;
+            }
+            if (auto arr = t.as_any<ArrayType>()) {
+                auto it = strip_wrappers(a, arr.ref(a)->element_type).as_any<IntType>();
+                if (it && it.ref(a)->bit_size == 8 && !it.ref(a)->is_signed) {
+                    r.k = Repr::K::bytes;
+                }
+                return r;
+            }
+            if (lowering::literal_bytes(lc, t)) {
+                r.k = Repr::K::bytes;
+            }
+            return r;
+        }
+
+        expected<std::string> type_name(Node<Type> t);
+        Repr repr_of(Node<Expr> e);
+        expected<Val> expr(Node<Expr> e);
+        expected<void> stmt(CodeWriter& w, Node<Statement> s);
+        expected<void> body(CodeWriter& w, Node<Body> b);
+
+        // number の演算結果が正確な整数 (符号なしなら 0 以上) であることを確かめる。
+        std::string safe_int(std::string_view text, bool sign) {
+            if (used_safe_int) {
+                *used_safe_int = true;
+            }
+            return std::format("safeInt({}, {}, {})", text, sign ? "true" : "false", js_string(where ? where() : ""));
+        }
+
+        std::string to_number_call(std::string_view big) {
+            if (used_to_number) {
+                *used_to_number = true;
+            }
+            return std::format("toNumber({}, {})", big, js_string(where ? where() : ""));
+        }
+
+        // bigint の綴りにする。
+        std::string to_big(const Val& v) {
+            switch (v.r.k) {
+                case Repr::K::big:
+                    return v.text;
+                case Repr::K::lit:
+                    return std::format("{}n", v.r.value);
+                case Repr::K::bool_:
+                    return std::format("({} ? 1n : 0n)", v.text);
+                default:
+                    return std::format("BigInt({})", v.text);
+            }
+        }
+
+        // number の綴りにする。bigint は正確に表せなければ throw する。
+        std::string to_num(const Val& v) {
+            switch (v.r.k) {
+                case Repr::K::big:
+                    if (v.r.bits && v.r.bits <= 32) {
+                        return std::format("Number({})", v.text);
+                    }
+                    return to_number_call(v.text);
+                case Repr::K::lit:
+                    if (v.r.value > max_safe) {
+                        return to_number_call(std::format("{}n", v.r.value));
+                    }
+                    return std::to_string(v.r.value);
+                case Repr::K::bool_:
+                    return std::format("({} ? 1 : 0)", v.text);
+                default:
+                    return v.text;
+            }
+        }
+
+        // 表し方 want の値として綴る (代入や引数)。
+        std::string convert(const Val& v, const Repr& want) {
+            std::string text;
+            if (want.k == Repr::K::big) {
+                text = to_big(v);
+            }
+            else if (want.k == Repr::K::num) {
+                text = to_num(v);
+            }
+            else if (want.k == Repr::K::bool_ && v.r.is_int()) {
+                text = v.r.k == Repr::K::big ? std::format("({} !== 0n)", v.text) : std::format("({} !== 0)", to_num(v));
+            }
+            else {
+                text = v.text;
+            }
+            if (!want.enum_name.empty() && v.r.enum_name != want.enum_name) {
+                return std::format("({} as {})", text, want.enum_name);
+            }
+            return text;
+        }
+
+        // 32 ビット以下の number の演算結果を型に合わせる。
+        static std::string norm(std::string_view text, std::size_t bits, bool sign) {
+            if (bits == 0 || bits > 32) {
+                return std::string(text);
+            }
+            if (bits == 32) {
+                return sign ? std::format("(({}) | 0)", text) : std::format("(({}) >>> 0)", text);
+            }
+            if (sign) {
+                auto k = 32 - bits;
+                return std::format("((({}) << {}) >> {})", text, k, k);
+            }
+            return std::format("(({}) & {})", text, (std::uint64_t(1) << bits) - 1);
+        }
+
+        // 二項 / 単項の被演算子を括弧で包む。JS は & ^ | が比較より弱い (.bgn と違う) ので、
+        // 木をそのまま綴ると黙って誤る。backend/precedence.hpp (gen/nast-go-fn) が入るまで、
+        // 名前・数・メンバ参照・添字・呼び出し以外は常に包む。
+        static std::string operand(std::string_view text) {
+            bool simple = !text.empty();
+            int depth = 0;
+            for (auto ch : text) {
+                if (ch == '(' || ch == '[') {
+                    depth++;
+                }
+                else if (ch == ')' || ch == ']') {
+                    depth--;
+                }
+                else if (depth == 0 && !(std::isalnum(static_cast<unsigned char>(ch)) || ch == '_' || ch == '.' || ch == '$')) {
+                    simple = false;
+                }
+            }
+            if (simple && (text.front() == '-' || text.front() == '!' || text.front() == '~')) {
+                simple = false;
+            }
+            return simple ? std::string(text) : "(" + std::string(text) + ")";
+        }
+
+        static std::string wrap_big(std::string_view text, std::size_t bits, bool sign) {
+            return std::format("BigInt.as{}intN({}, {})", sign ? "I" : "U", bits ? bits : 64, text);
+        }
+    };
+
+    expected<std::string> TsPrinter::type_name(Node<Type> t) {
+        if (!t) {
+            return unexpect_loc_error(t, "missing type");
+        }
+        t = strip_wrappers(a, t);
+        if (auto i = t.as_any<IntType>()) {
+            auto bits = i.ref(a)->bit_size;
+            if (bits == 0 || bits > 64) {
+                return unexpect_loc_error(t, "{}-bit integer has no TypeScript type", bits);
+            }
+            return std::string(bits > 32 && use_bigint ? "bigint" : "number");
+        }
+        if (t.as_any<FloatType>()) {
+            return std::string("number");
+        }
+        if (t.as_any<BoolType>()) {
+            return std::string("boolean");
+        }
+        if (auto arr = t.as_any<ArrayType>()) {
+            auto r = arr.ref(a);
+            auto it = strip_wrappers(a, r->element_type).as_any<IntType>();
+            if (it && it.ref(a)->bit_size == 8 && !it.ref(a)->is_signed) {
+                return std::string("Uint8Array");
+            }
+            MAYBE(elem, type_name(r->element_type));
+            return elem + "[]";
+        }
+        if (auto s = t.as_any<StructType>()) {
+            if (auto f = s.ref(a)->base.as_any<Format>()) {
+                return type_name_of(name_of(a, f));
+            }
+            if (auto st = s.ref(a)->base.as_any<State>()) {
+                return type_name_of(name_of(a, st));
+            }
+        }
+        if (auto e = t.as_any<EnumType>()) {
+            return type_name_of(name_of(a, e.ref(a)->base));
+        }
+        if (lowering::literal_bytes(lc, t)) {
+            return std::string("Uint8Array");  // 文字列の期待値
+        }
+        return unexpect_loc_error(t, "no TypeScript type for {} yet", to_string(t.type()));
+    }
+
+    // 式の値の表し方 (綴らずに)。型の付いていない合成した名前は locals から。
+    Repr TsPrinter::repr_of(Node<Expr> e) {
+        if (!e) {
+            return {};
+        }
+        if (auto it = replaced.find(strip_paren(a, e).id()); it != replaced.end()) {
+            return it->second.r;
+        }
+        auto s = strip_paren(a, e);
+        if (auto r = s.as_any<Reference>()) {
+            auto* res = tables.table<Resolution>().get(r.ref(a)->name);
+            if (!res) {
+                if (auto it = locals.find(local_name(ident_text(a, r.ref(a)->name))); it != locals.end()) {
+                    return it->second;
+                }
+            }
+            else if (auto f = res->target.as_any<Field>()) {
+                return repr_of_type(f.ref(a)->type);
+            }
+            else if (res->target.as_any<VariableDefinition>()) {
+                if (auto it = locals.find(local_name(ident_text(a, r.ref(a)->name))); it != locals.end()) {
+                    return it->second;
+                }
+            }
+        }
+        if (auto w = s.as_any<WithReceiver>()) {
+            return repr_of(w.ref(a)->expr);
+        }
+        return repr_of_type(e.ref(a)->type);
+    }
+
+    bool is_compare(BinaryOp op) {
+        switch (op) {
+            case BinaryOp::equal:
+            case BinaryOp::not_equal:
+            case BinaryOp::less:
+            case BinaryOp::less_or_eq:
+            case BinaryOp::grater:
+            case BinaryOp::grater_or_eq:
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    bool is_shift(BinaryOp op) {
+        return op == BinaryOp::left_logical_shift || op == BinaryOp::right_logical_shift ||
+               op == BinaryOp::left_arithmetic_shift || op == BinaryOp::right_arithmetic_shift;
+    }
+
+    expected<Val> TsPrinter::expr(Node<Expr> e) {
+        if (!e) {
+            return unexpect_loc_error(e, "missing expression");
+        }
+        if (auto it = replaced.find(strip_paren(a, e).id()); it != replaced.end()) {
+            return it->second;
+        }
+        if (auto p = e.as_any<Paren>()) {
+            MAYBE(inner, expr(p.ref(a)->expr));
+            if (inner.r.k == Repr::K::lit) {
+                return inner;
+            }
+            return Val{"(" + inner.text + ")", inner.r};
+        }
+        if (e.as_any<IntLiteral>() || e.as_any<CharLiteral>()) {
+            std::uint64_t v = 0;
+            if (auto c = const_uint(a, tables, e)) {
+                v = *c;
+            }
+            else if (auto ch = e.as_any<CharLiteral>()) {
+                v = ch.ref(a)->code;
+            }
+            else {
+                return unexpect_loc_error(e, "integer literal that does not fit in 64 bits");
+            }
+            Repr r;
+            r.k = Repr::K::lit;
+            r.value = v;
+            return Val{std::to_string(v), r};
+        }
+        if (auto lit = e.as_any<BoolLiteral>()) {
+            Repr r;
+            r.k = Repr::K::bool_;
+            return Val{lit.ref(a)->value ? "true" : "false", r};
+        }
+        if (e.as_any<Self>()) {
+            return Val{receivers.empty() ? std::string("v") : receivers.back(), {}};
+        }
+        if (auto w = e.as_any<WithReceiver>()) {
+            MAYBE(recv, expr(w.ref(a)->receiver));
+            receivers.push_back(recv.text);
+            auto r = expr(w.ref(a)->expr);
+            receivers.pop_back();
+            return r;
+        }
+        if (auto r = e.as_any<Reference>()) {
+            auto name = ident_text(a, r.ref(a)->name);
+            auto* res = tables.table<Resolution>().get(r.ref(a)->name);
+            if (!res) {
+                return Val{local_name(name), repr_of(e)};  // lowering が合成した名前
+            }
+            auto target = res->target;
+            if (auto f = target.as_any<Field>()) {
+                auto recv = receivers.empty() ? std::string("v") : receivers.back();
+                return Val{recv + "." + field_name(name), repr_of_type(f.ref(a)->type)};
+            }
+            if (target.as_any<VariableDefinition>() || target.as_any<Parameter>() || target.as_any<StateVariable>()) {
+                return Val{local_name(name), repr_of(e)};
+            }
+            if (auto def = target.as_any<VariableDefinition>()) {
+                return Val{local_name(name), repr_of(e)};
+            }
+            return unexpect_loc_error(e, "name referring to {}", to_string(target.type()));
+        }
+        if (auto m = e.as_any<MemberAccess>()) {
+            auto mr = m.ref(a);
+            auto base = strip_paren(a, mr->base);
+            auto member = ident_text(a, mr->member);
+            if (auto br = base.as_any<Reference>()) {
+                auto* res = tables.table<Resolution>().get(br.ref(a)->name);
+                if (res && res->target.as_any<Enum>()) {
+                    return Val{type_name_of(name_of(a, res->target)) + "." + sanitize(member), repr_of_type(e.ref(a)->type)};
+                }
+            }
+            if (base.as_any<SpecialLiteral>()) {
+                return unexpect_loc_error(e, "member {} of input / output", member);
+            }
+            MAYBE(b, expr(mr->base));
+            auto bt = strip_wrappers(a, mr->base.ref(a)->type);
+            if (member == "length" && (bt.as_any<ArrayType>() || b.r.k == Repr::K::bytes)) {
+                Repr r = repr_of_type(e.ref(a)->type);
+                if (!r.is_int() || r.k == Repr::K::lit) {
+                    r = int_repr(64, false);
+                }
+                if (r.k == Repr::K::big) {
+                    return Val{std::format("BigInt({}.length)", b.text), r};
+                }
+                r.k = Repr::K::num;
+                return Val{b.text + ".length", r};
+            }
+            return Val{b.text + "." + field_name(member), repr_of_type(e.ref(a)->type)};
+        }
+        if (auto bin = e.as_any<Binary>()) {
+            auto br = bin.ref(a);
+            if (br->op == BinaryOp::equal || br->op == BinaryOp::not_equal) {
+                if (auto lowered = lowering::lower_range_compare(lc, bin)) {
+                    return expr(lowered);
+                }
+            }
+            MAYBE(l, expr(br->left));
+            MAYBE(r, expr(br->right));
+            Repr boolr;
+            boolr.k = Repr::K::bool_;
+            if (br->op == BinaryOp::logical_and || br->op == BinaryOp::logical_or) {
+                return Val{operand(l.text) + (br->op == BinaryOp::logical_and ? " && " : " || ") + operand(r.text), boolr};
+            }
+            if (is_compare(br->op)) {
+                std::string op = to_string(br->op, 1);
+                if (br->op == BinaryOp::equal) {
+                    op = "===";
+                }
+                else if (br->op == BinaryOp::not_equal) {
+                    op = "!==";
+                }
+                if (l.r.k == Repr::K::bool_ || r.r.k == Repr::K::bool_ || !l.r.is_int() || !r.r.is_int()) {
+                    return Val{operand(l.text) + " " + op + " " + operand(r.text), boolr};
+                }
+                if (l.r.k == Repr::K::big || r.r.k == Repr::K::big) {
+                    return Val{operand(to_big(l)) + " " + op + " " + operand(to_big(r)), boolr};
+                }
+                return Val{operand(to_num(l)) + " " + op + " " + operand(to_num(r)), boolr};
+            }
+            // 算術とビット演算。結果の型は typer が付けたもの。型の無い定数どうしなら
+            // 畳めているはずだが、畳めていなければ 64 ビットの符号なしとして扱う。
+            Repr want = repr_of_type(e.ref(a)->type);
+            if (!want.is_int() || want.k == Repr::K::lit) {
+                if (l.r.is_int() && l.r.k != Repr::K::lit) {
+                    want = l.r;
+                }
+                else if (r.r.is_int() && r.r.k != Repr::K::lit) {
+                    want = r.r;
+                }
+                else if (auto v = const_uint(a, tables, e)) {
+                    Repr lr;
+                    lr.k = Repr::K::lit;
+                    lr.value = *v;
+                    return Val{std::to_string(*v), lr};
+                }
+                else {
+                    want = int_repr(64, false);
+                }
+            }
+            want.enum_name.clear();
+            auto op = br->op;
+            bool wide = want.bits > 32 || l.r.k == Repr::K::big || r.r.k == Repr::K::big;
+            if (wide && !use_bigint && l.r.k != Repr::K::big && r.r.k != Repr::K::big &&
+                (op == BinaryOp::add || op == BinaryOp::sub || op == BinaryOp::mul || op == BinaryOp::mod)) {
+                // number で持つ型の + - * %。両辺は正確な整数なので、number の演算の
+                // 結果が正確に表せる範囲 (と符号なしなら 0 以上) にあれば、それが
+                // 64 ビットの演算の結果と同じ。外れたら正しい値は number で表せないか、
+                // 桁あふれで回った値なので throw する (safeInt)。
+                auto bits_of = [](const Val& x) -> std::size_t {
+                    if (x.r.k == Repr::K::lit) {
+                        return std::bit_width(x.r.value);
+                    }
+                    return x.r.bits ? x.r.bits : 64;
+                };
+                auto L = operand(to_num(l));
+                auto R = operand(to_num(r));
+                Repr out = want;
+                out.k = Repr::K::num;
+                if (op == BinaryOp::mod) {
+                    return Val{std::format("({} % {})", L, R), out};
+                }
+                auto text = std::format("{} {} {}", L, op == BinaryOp::mul ? "*" : to_string(op, 1), R);
+                bool small = std::max(bits_of(l), bits_of(r)) <= 52 && !l.r.sign && !r.r.sign;
+                if (op == BinaryOp::add && small && !want.sign) {
+                    return Val{"(" + text + ")", out};  // 2^53 未満の 0 以上で、回らない
+                }
+                return Val{safe_int(text, want.sign), out};
+            }
+            if (wide) {
+                // bigint で正確に計算する。number で持つ型 (--use-bigint なし) でも
+                // ここでは bigint のまま返し、number が要る所で toNumber を通す。
+                auto L = operand(to_big(l));
+                auto R = operand(to_big(r));
+                std::string text;
+                switch (op) {
+                    case BinaryOp::add:
+                    case BinaryOp::sub:
+                    case BinaryOp::mul:
+                    case BinaryOp::left_logical_shift:
+                    case BinaryOp::left_arithmetic_shift:
+                        text = wrap_big(std::format("{} {} {}", L, op == BinaryOp::left_arithmetic_shift ? "<<" : to_string(op, 1), R), want.bits, want.sign);
+                        break;
+                    case BinaryOp::right_logical_shift:
+                    case BinaryOp::right_arithmetic_shift:
+                        text = std::format("({} >> {})", L, R);
+                        break;
+                    case BinaryOp::div:
+                    case BinaryOp::mod:
+                    case BinaryOp::bit_and:
+                    case BinaryOp::bit_or:
+                    case BinaryOp::bit_xor:
+                        text = std::format("({} {} {})", L, to_string(op, 1), R);
+                        break;
+                    default:
+                        return unexpect_loc_error(e, "operator {} is not supported in TypeScript yet", to_string(op, 1));
+                }
+                Repr out = want;
+                out.k = Repr::K::big;
+                if (want.bits && want.bits <= 32) {
+                    // 32 ビット以下の結果を bigint の値から作った: number に戻す
+                    out.k = Repr::K::num;
+                    return Val{std::format("Number({})", wrap_big(text, want.bits, want.sign)), out};
+                }
+                return Val{text, out};
+            }
+            auto L = operand(to_num(l));
+            auto R = operand(to_num(r));
+            std::string text;
+            switch (op) {
+                case BinaryOp::add:
+                case BinaryOp::sub:
+                    text = norm(std::format("{} {} {}", L, to_string(op, 1), R), want.bits, want.sign);
+                    break;
+                case BinaryOp::mul:
+                    text = norm(std::format("Math.imul({}, {})", L, R), want.bits, want.sign);
+                    break;
+                case BinaryOp::div:
+                    text = norm(std::format("Math.trunc({} / {})", L, R), want.bits, want.sign);
+                    break;
+                case BinaryOp::mod:
+                    text = std::format("({} % {})", L, R);
+                    break;
+                case BinaryOp::bit_and:
+                case BinaryOp::bit_or:
+                case BinaryOp::bit_xor:
+                    text = want.bits == 32 ? norm(std::format("{} {} {}", L, to_string(op, 1), R), 32, want.sign)
+                                           : std::format("({} {} {})", L, to_string(op, 1), R);
+                    break;
+                case BinaryOp::left_logical_shift:
+                case BinaryOp::left_arithmetic_shift:
+                    text = norm(std::format("{} << {}", L, R), want.bits, want.sign);
+                    break;
+                case BinaryOp::right_logical_shift:
+                case BinaryOp::right_arithmetic_shift:
+                    text = std::format("({} {} {})", L, want.sign ? ">>" : ">>>", R);
+                    break;
+                default:
+                    return unexpect_loc_error(e, "operator {} is not supported in TypeScript yet", to_string(op, 1));
+            }
+            Repr out = want;
+            out.k = Repr::K::num;
+            return Val{text, out};
+        }
+        if (auto u = e.as_any<Unary>()) {
+            MAYBE(inner, expr(u.ref(a)->target));
+            if (inner.r.k == Repr::K::bool_) {
+                return Val{"!" + operand(inner.text), inner.r};
+            }
+            Repr want = repr_of_type(e.ref(a)->type);
+            if (!want.is_int() || want.k == Repr::K::lit) {
+                want = inner.r.k == Repr::K::lit ? int_repr(64, false) : inner.r;
+            }
+            want.enum_name.clear();
+            bool minus = u.ref(a)->op == UnaryOp::minus_sign;
+            if (want.bits > 32 || inner.r.k == Repr::K::big) {
+                Repr out = want;
+                out.k = Repr::K::big;
+                return Val{wrap_big(std::format("{}{}", minus ? "-" : "~", operand(to_big(inner))), want.bits, want.sign), out};
+            }
+            Repr out = want;
+            out.k = Repr::K::num;
+            return Val{norm(std::format("{}{}", minus ? "-" : "~", operand(to_num(inner))), want.bits, want.sign), out};
+        }
+        if (auto c = e.as_any<Cast>()) {
+            auto args = c.ref(a)->arguments.ref(a);
+            if (!args || args->arguments.size() != 1) {
+                return unexpect_loc_error(e, "conversion with other than one argument");
+            }
+            auto value = args->arguments[0].ref(a)->value;
+            MAYBE(v, expr(value));
+            auto to = repr_of_type(c.ref(a)->type);
+            if (to.k == Repr::K::bool_) {
+                if (v.r.k == Repr::K::big) {
+                    return Val{std::format("({} !== 0n)", v.text), to};
+                }
+                if (v.r.is_int()) {
+                    return Val{std::format("({} !== 0)", to_num(v)), to};
+                }
+                return Val{v.text, to};
+            }
+            if (!to.is_int() || to.k == Repr::K::lit) {
+                return unexpect_loc_error(e, "conversion to {} is not supported in TypeScript yet", to_string(strip_wrappers(a, c.ref(a)->type).type()));
+            }
+            if (v.r.k == Repr::K::bool_) {
+                Repr out = to;
+                out.k = Repr::K::num;
+                return Val{std::format("({} ? 1 : 0)", v.text), out};
+            }
+            if (v.r.k == Repr::K::lit) {
+                Repr out = v.r;
+                out.enum_name = to.enum_name;
+                return Val{v.text, out};
+            }
+            if (!v.r.is_int()) {
+                return unexpect_loc_error(e, "conversion from a non-integer to an integer");
+            }
+            // 値が変わりうるか (狭める / 符号が変わる)。
+            bool changes = v.r.bits == 0 || v.r.bits > to.bits || (v.r.sign != to.sign);
+            if (!v.r.sign && !to.sign && v.r.bits <= to.bits) {
+                changes = false;
+            }
+            if (v.r.sign && to.sign && v.r.bits <= to.bits) {
+                changes = false;
+            }
+            if (to.bits > 32) {
+                if (!changes) {
+                    Repr out = v.r;
+                    out.bits = to.bits;
+                    out.sign = to.sign;
+                    out.enum_name = to.enum_name;
+                    if (to.k == Repr::K::big && v.r.k != Repr::K::big) {
+                        out.k = Repr::K::big;
+                        return Val{to_big(v), out};
+                    }
+                    return Val{v.text, out};
+                }
+                Repr out = to;
+                out.k = Repr::K::big;
+                return Val{wrap_big(to_big(v), to.bits, to.sign), out};
+            }
+            Repr out = to;
+            out.k = Repr::K::num;
+            if (v.r.k == Repr::K::big) {
+                return Val{std::format("Number({})", wrap_big(v.text, to.bits, to.sign)), out};
+            }
+            if (!changes) {
+                return Val{v.text, out};
+            }
+            return Val{norm(v.text, to.bits, to.sign), out};
+        }
+        if (auto av = e.as_any<Available>()) {
+            auto lowered = lowering::lower_available(lc, av);
+            if (!lowered) {
+                return unexpect_loc_error(e, "cannot lower available()");
+            }
+            return expr(lowered);
+        }
+        if (auto sz = e.as_any<Sizeof>()) {
+            auto target = strip_paren(a, sz.ref(a)->target);
+            Node<Type> t;
+            if (auto r = target.as_any<Reference>()) {
+                auto* res = tables.table<Resolution>().get(r.ref(a)->name);
+                if (auto f = res ? res->target.as_any<Format>() : Node<Format>{}) {
+                    t = f.ref(a)->struct_type;
+                }
+            }
+            if (!t && target) {
+                t = target.ref(a)->type;
+            }
+            auto* size = t ? tables.table<TypeSize>().get(t) : nullptr;
+            if (!size || size->kind != SizeKind::fixed || size->bits % 8 != 0) {
+                return unexpect_loc_error(e, "sizeof of a type without a fixed byte size");
+            }
+            Repr r;
+            r.k = Repr::K::lit;
+            r.value = size->bits / 8;
+            return Val{std::to_string(r.value), r};
+        }
+        if (auto ix = e.as_any<Index>()) {
+            MAYBE(b, expr(ix.ref(a)->base));
+            MAYBE(i, expr(ix.ref(a)->index));
+            Repr r = repr_of_type(e.ref(a)->type);
+            if (b.r.k == Repr::K::bytes) {
+                r = int_repr(8, false);
+            }
+            if (r.k == Repr::K::lit || r.k == Repr::K::other) {
+                r = int_repr(8, false);
+            }
+            return Val{b.text + "[" + to_num(i) + "]", r};
+        }
+        if (auto c = e.as_any<Cond>()) {
+            auto cr = c.ref(a);
+            MAYBE(cond, expr(cr->cond));
+            MAYBE(then, expr(cr->then));
+            MAYBE(els, expr(cr->els));
+            Repr want = repr_of_type(e.ref(a)->type);
+            if (then.r.k == Repr::K::big || els.r.k == Repr::K::big) {
+                want.k = Repr::K::big;
+            }
+            else if (!want.is_int() || want.k == Repr::K::lit) {
+                want = then.r.k != Repr::K::lit ? then.r : els.r;
+            }
+            if (want.k == Repr::K::big || want.k == Repr::K::num) {
+                return Val{std::format("({} ? {} : {})", cond.text, convert(then, want), convert(els, want)), want};
+            }
+            return Val{std::format("({} ? {} : {})", cond.text, then.text, els.text), want};
+        }
+        return unexpect_loc_error(e, "{} is not supported as a TypeScript expression yet", to_string(e.type()));
+    }
+
+    expected<void> TsPrinter::body(CodeWriter& w, Node<Body> b) {
+        if (!b) {
+            return unexpect_loc_error(b, "missing body");
+        }
+        for (auto& s : b.ref(a)->statements) {
+            MAYBE_VOID(r, stmt(w, s));
+        }
+        return {};
+    }
+
+    expected<void> TsPrinter::stmt(CodeWriter& w, Node<Statement> s) {
+        if (auto as = s.as_any<Assign>()) {
+            auto r = as.ref(a);
+            MAYBE(lhs, expr(r->assignee));
+            Node<Expr> value = r->value;
+            if (r->op != BinaryOp::assign) {
+                // `x |= y` は `x = x | y` として綴る (整数の規則を通すため)。
+                Builder b{a, s.ref(a).loc()};
+                auto op = r->op;
+                switch (r->op) {
+                    case BinaryOp::add_assign:
+                        op = BinaryOp::add;
+                        break;
+                    case BinaryOp::sub_assign:
+                        op = BinaryOp::sub;
+                        break;
+                    case BinaryOp::mul_assign:
+                        op = BinaryOp::mul;
+                        break;
+                    case BinaryOp::div_assign:
+                        op = BinaryOp::div;
+                        break;
+                    case BinaryOp::mod_assign:
+                        op = BinaryOp::mod;
+                        break;
+                    case BinaryOp::left_logical_shift_assign:
+                        op = BinaryOp::left_logical_shift;
+                        break;
+                    case BinaryOp::right_logical_shift_assign:
+                        op = BinaryOp::right_logical_shift;
+                        break;
+                    case BinaryOp::left_arithmetic_shift_assign:
+                        op = BinaryOp::left_arithmetic_shift;
+                        break;
+                    case BinaryOp::right_arithmetic_shift_assign:
+                        op = BinaryOp::right_arithmetic_shift;
+                        break;
+                    case BinaryOp::bit_and_assign:
+                        op = BinaryOp::bit_and;
+                        break;
+                    case BinaryOp::bit_or_assign:
+                        op = BinaryOp::bit_or;
+                        break;
+                    case BinaryOp::bit_xor_assign:
+                        op = BinaryOp::bit_xor;
+                        break;
+                    default:
+                        return unexpect_loc_error(s, "assignment operator {} is not supported yet", to_string(r->op, 1));
+                }
+                value = b.bin(op, r->assignee, r->value, r->assignee.ref(a)->type);
+            }
+            MAYBE(rhs, expr(value));
+            auto want = repr_of(r->assignee);
+            if (want.k == Repr::K::lit) {
+                want = int_repr(64, false);
+            }
+            w.writeln(lhs.text, " = ", convert(rhs, want), ";");
+            return {};
+        }
+        if (auto def = s.as_any<VariableDefinition>()) {
+            auto r = def.ref(a);
+            auto name = local_name(ident_text(a, r->name));
+            MAYBE(v, expr(r->value));
+            auto rep = v.r;
+            std::string text = v.text;
+            if (rep.k == Repr::K::lit) {
+                // 型の無い定数: 型が付いていればそれ、無ければ 64 ビットの符号なし
+                auto t = repr_of_type(r->value.ref(a)->type);
+                rep = t.is_int() && t.k != Repr::K::lit ? t : int_repr(64, false);
+                text = convert(v, rep);
+            }
+            else if (rep.k == Repr::K::big && !use_bigint && rep.bits > 32) {
+                // number で持つ型を bigint で計算した: 変数は bigint のまま持つ
+                // (後の演算が bigint に乗る。number が要る所で toNumber を通す)
+            }
+            locals[name] = rep;
+            w.writeln("let ", name, " = ", text, ";");
+            return {};
+        }
+        if (auto as = s.as_any<Assert>()) {
+            auto cond = as.ref(a)->expr;
+            MAYBE(c, expr(cond));
+            w.writeln("if (!(", c.text, ")) {");
+            {
+                auto sc = w.indent_scope();
+                w.writeln(fail("assertion failed: " + unparse_node(a, cond)));
+            }
+            w.writeln("}");
+            return {};
+        }
+        if (auto loop = s.as_any<Loop>()) {
+            auto r = loop.ref(a);
+            auto init = r->init.as_any<VariableDefinition>();
+            auto step = r->step.as_any<Assign>();
+            if (!init || !step || !r->condition) {
+                return unexpect_loc_error(s, "only counting loops are supported");
+            }
+            auto name = local_name(ident_text(a, init.ref(a)->name));
+            MAYBE(v, expr(init.ref(a)->value));
+            locals[name] = int_repr(53, false);
+            locals[name].k = Repr::K::num;
+            MAYBE(cond, expr(r->condition));
+            MAYBE(sl, expr(step.ref(a)->assignee));
+            MAYBE(sr, expr(step.ref(a)->value));
+            w.writeln("for (let ", name, " = ", to_num(v), "; ", cond.text, "; ", sl.text, " = ", to_num(sr), ") {");
+            {
+                auto sc = w.indent_scope();
+                MAYBE_VOID(b, body(w, r->body));
+            }
+            w.writeln("}");
+            return {};
+        }
+        if (auto ee = s.as_any<ExplicitError>()) {
+            std::string msg = "error";
+            if (auto lit = ee.ref(a)->message) {
+                std::string decoded;
+                if (futils::base64::decode(lit.ref(a)->binary_value, decoded)) {
+                    msg = decoded;
+                }
+            }
+            w.writeln(fail(msg));
+            return {};
+        }
+        return unexpect_loc_error(s, "{} is not supported as a TypeScript statement yet", to_string(s.type()));
+    }
+
+    // --- codec -------------------------------------------------------------
+
+    // TODO(on-keyday): 以下 4 つは backends/go/main.cpp と同じもの。gen/nast-go-fn が
+    // 入った後に backend/ へ上げる。
+    std::vector<Node<StateVariable>> state_params(SideTables& tables, Node<Format> fmt, bool decode) {
+        std::vector<Node<StateVariable>> out;
+        auto* req = fmt ? tables.table<Requirements>().get(fmt) : nullptr;
+        if (!req) {
+            return out;
+        }
+        for (auto* v : {decode ? &req->decode_state_read : &req->encode_state_read,
+                        decode ? &req->decode_state_write : &req->encode_state_write}) {
+            for (auto sv : *v) {
+                if (std::find(out.begin(), out.end(), sv) == out.end()) {
+                    out.push_back(sv);
+                }
+            }
+        }
+        std::ranges::sort(out, [](auto l, auto r) { return l.id() < r.id(); });
+        return out;
+    }
+
+    bool needs_position(SideTables& tables, Node<Format> fmt, bool decode) {
+        auto* req = fmt ? tables.table<Requirements>().get(fmt) : nullptr;
+        return req && (decode ? req->decode_offset : req->encode_offset);
+    }
+
+    bool ends_terminal(Arena& a, Node<Body> b) {
+        if (!b || b.ref(a)->statements.empty()) {
+            return false;
+        }
+        auto last = b.ref(a)->statements.back();
+        if (last.as_any<Return>()) {
+            return true;
+        }
+        auto loop = last.as_any<Loop>();
+        if (!loop || loop.ref(a)->condition) {
+            return false;
+        }
+        bool breaks = false;
+        visit_all(a, loop.ref(a)->body, [&](NodeAny n) {
+            if (n.as_any<Loop>() || n.as_any<RangeLoop>()) {
+                return false;
+            }
+            if (n.as_any<Break>()) {
+                breaks = true;
+            }
+            return !breaks;
+        });
+        return !breaks;
+    }
+
+    Node<Format> format_of(Arena& a, Node<Type> t) {
+        auto s = strip_wrappers(a, t).as_any<StructType>();
+        return s ? s.ref(a)->base.as_any<Format>() : Node<Format>{};
+    }
+
+    using Walker = codec::Walker<struct TsCodec>;
+
+    // 本体を 1 つの口に展開する。
+    struct TsCodec : Walker {
+        TsPrinter& p;
+        CodeWriter& w;
+        Mode mode;
+        IndentStack ind;
+        // 読む口の Reader の名前 (subrange の中では子の Reader)。
+        std::string rd = "r";
+
+        TsCodec(TsPrinter& p, CodeWriter& w, Mode m)
+            : Walker(p.a, p.tables), p(p), w(w), mode(m), ind(w) {
+            counting = m == Mode::count;
+            p.where = [this]() { return where(); };
+        }
+
+        // ---- 小道具 ----
+
+        void block(std::string_view head, std::string_view line) {
+            w.writeln(head, " {");
+            {
+                auto s = w.indent_scope();
+                w.writeln(line);
+            }
+            w.writeln("}");
+        }
+
+        std::string here() {
+            return js_string(where());
+        }
+
+        // 読む口: 残りが n バイト以上あること。
+        void need(std::string_view n) {
+            w.writeln("need(", rd, ", ", n, ", ", here(), ");");
+        }
+
+        // 書く口: バッファに n バイトの余地があること。
+        void room(std::string_view n) {
+            w.writeln("room(w, ", n, ", ", here(), ");");
+        }
+
+        // 読む口: n バイトを切り出す (入力を借りる)。
+        std::string take_bytes(NodeAny origin, std::string_view n) {
+            auto name = derived_name("in", origin);
+            need(n);
+            w.writeln("const ", name, " = ", rd, ".buf.subarray(", rd, ".off, ", rd, ".off + ", n, ");");
+            w.writeln(rd, ".off += ", n, ";");
+            Repr r;
+            r.k = Repr::K::bytes;
+            p.locals[name] = r;
+            return name;
+        }
+
+        // 書く口: バイト列 (Uint8Array の綴り) を足す。count の口では長さだけ足す。
+        void put_bytes(std::string_view bytes) {
+            if (mode == Mode::count) {
+                w.writeln("c.n += ", bytes, ".length;");
+                return;
+            }
+            w.writeln("{");
+            {
+                auto s = w.indent_scope();
+                w.writeln("const b = ", bytes, ";");
+                room("b.length");
+                w.writeln("w.buf.set(b, w.off);");
+                w.writeln("w.off += b.length;");
+            }
+            w.writeln("}");
+        }
+
+        // ここまでに書いた (数えた) バイト数の綴り。
+        std::string written() const {
+            return mode == Mode::count ? "c.n" : "w.off";
+        }
+
+        // ---- Walker の既定の無い口 ----
+
+        expected<void> emit_statement(Node<Statement> s) {
+            return p.stmt(w, s);
+        }
+
+        expected<void> emit_body(Node<Body> b) {
+            return p.body(w, b);
+        }
+
+        Node<Expr> temp_target(Node<Field> f) {
+            auto name = derived_name("pad", f);
+            auto t = p.type_name(f.ref(a)->type);
+            auto rep = p.repr_of_type(f.ref(a)->type);
+            std::string init = rep.k == Repr::K::big ? "0n" : rep.k == Repr::K::bytes ? "new Uint8Array(0)" : "0";
+            if (rep.k == Repr::K::bool_) {
+                init = "false";
+            }
+            if (!rep.enum_name.empty()) {
+                init = std::format("{} as {}", init, rep.enum_name);
+            }
+            w.writeln("let ", name, ": ", t ? *t : "number", " = ", init, ";");
+            p.locals[name] = rep;
+            return builder(f).ref(name, f.ref(a)->type);
+        }
+
+        // encode で名前の無い field の値。期待値があればそれ、無ければ 0。
+        Node<Expr> preset_target(Node<Field> f) {
+            auto ref = temp_target(f);
+            if (auto ex = field_args(a, f).expected) {
+                if (auto v = p.expr(ex)) {
+                    auto name = derived_name("pad", f);
+                    w.writeln(name, " = ", p.convert(*v, p.locals[name]), ";");
+                }
+            }
+            return ref;
+        }
+
+        // decode: nbytes (式) か fixed (定数) バイトを手元に揃え、その名前を返す。
+        expected<Node<Expr>> acquire(Node<Field> f, Node<Expr> nbytes, std::size_t fixed) {
+            std::string n = std::to_string(fixed);
+            if (nbytes) {
+                MAYBE(text, p.expr(nbytes));
+                n = derived_name("n", f);
+                w.writeln("const ", n, " = ", p.to_num(text), ";");
+            }
+            auto name = take_bytes(f, n);
+            return builder(f).ref(name);
+        }
+
+        // encode: 書くバイトの置き場所。
+        expected<Node<Expr>> declare_out(Node<Field> f, Node<Expr> nbytes, std::size_t fixed) {
+            auto name = derived_name("out", f);
+            std::string n = std::to_string(fixed);
+            if (nbytes) {
+                MAYBE(text, p.expr(nbytes));
+                n = p.to_num(text);
+            }
+            w.writeln("const ", name, " = new Uint8Array(", n, ");");
+            Repr r;
+            r.k = Repr::K::bytes;
+            p.locals[name] = r;
+            return builder(f).ref(name);
+        }
+
+        expected<void> flush(Node<Expr> buf, std::size_t from, Node<Expr> count) {
+            MAYBE(b, p.expr(buf));
+            MAYBE(c, p.expr(count));
+            auto n = p.to_num(c);
+            room(n);
+            w.writeln("w.buf.set(", b.text, ".subarray(", std::to_string(from), ", ", std::to_string(from), " + ", n, "), w.off);");
+            w.writeln("w.off += ", n, ";");
+            return {};
+        }
+
+        expected<void> count_bytes(Node<Expr> n) {
+            MAYBE(text, p.expr(n));
+            w.writeln("c.n += ", p.to_num(text), ";");
+            return {};
+        }
+
+        expected<void> declare_group_buffer(Node<Expr> buf, std::size_t max_bytes) {
+            MAYBE(b, p.expr(buf));
+            w.writeln("const ", b.text, " = new Uint8Array(", std::to_string(max_bytes), ");");
+            Repr r;
+            r.k = Repr::K::bytes;
+            p.locals[b.text] = r;
+            return {};
+        }
+
+        expected<void> fetch_into(Node<Expr> buf, std::size_t from, std::size_t n) {
+            MAYBE(b, p.expr(buf));
+            need(std::to_string(n));
+            w.writeln(b.text, ".set(", rd, ".buf.subarray(", rd, ".off, ", rd, ".off + ", std::to_string(n), "), ", std::to_string(from), ");");
+            w.writeln(rd, ".off += ", std::to_string(n), ";");
+            return {};
+        }
+
+        expected<void> allocate(Node<Expr> target, Node<ArrayType> arr, Node<Expr> count) {
+            MAYBE(t, p.expr(target));
+            MAYBE(n, p.expr(count));
+            auto rep = p.repr_of_type(arr);
+            if (rep.k == Repr::K::bytes) {
+                w.writeln(t.text, " = new Uint8Array(", p.to_num(n), ");");
+                return {};
+            }
+            auto elem = p.repr_of_type(arr.ref(a)->element_type);
+            MAYBE(et, p.type_name(arr.ref(a)->element_type));
+            w.writeln(t.text, " = new Array<", et, ">(", p.to_num(n), ").fill(", elem.k == Repr::K::big ? "0n" : "0", ");");
+            return {};
+        }
+
+        expected<void> check_count(Node<Expr> target, Node<Expr> count) {
+            MAYBE(t, p.expr(target));
+            MAYBE(n, p.expr(count));
+            block(std::format("if ({}.length !== {})", t.text, p.to_num(n)),
+                  p.fail("length of " + std::string(name_of(a, current_field)) + " does not match " + unparse_node(a, count)));
+            return {};
+        }
+
+        // 入れ子 format を読む / 書く (本体を直に呼ぶ)。
+        expected<void> call_nested(NodeAny origin, std::string_view target, Node<Format> callee, bool define = false) {
+            if (!state_params(tables, callee, decode).empty() || needs_position(tables, callee, decode)) {
+                return unexpect_loc_error(origin, "nested format with state or position is not supported in TypeScript yet");
+            }
+            auto name = fn_suffix(type_name_of(name_of(a, callee)));
+            switch (mode) {
+                case Mode::read:
+                    w.writeln(define ? "const " : "", target, " = read", name, "(", rd, ");");
+                    break;
+                case Mode::write:
+                    w.writeln("write", name, "(w, ", target, ");");
+                    break;
+                case Mode::count:
+                    w.writeln("count", name, "(c, ", target, ");");
+                    break;
+            }
+            return {};
+        }
+
+        expected<void> nested(Node<Field> f, Node<Expr> target) {
+            auto callee = format_of(a, f.ref(a)->type);
+            if (!target) {
+                if (decode) {
+                    auto name = derived_name("pad", f);
+                    return call_nested(f, name, callee, true);
+                }
+                return unexpect_loc_error(f, "unnamed nested format in encode");
+            }
+            MAYBE(t, p.expr(target));
+            return call_nested(f, t.text, callee);
+        }
+
+        expected<void> nested_array(Node<Field> f, Node<ArrayType> arr, Node<Expr> target) {
+            if (!target) {
+                return unexpect_loc_error(f, "unnamed array of formats");
+            }
+            MAYBE(t, p.expr(target));
+            auto len = arr.ref(a)->length;
+            auto callee = format_of(a, arr.ref(a)->element_type);
+            if (!decode) {
+                MAYBE_VOID(r, check_count(target, len));
+                auto e = derived_name("e", f);
+                w.writeln("for (const ", e, " of ", t.text, ") {");
+                {
+                    auto s = w.indent_scope();
+                    MAYBE_VOID(r2, call_nested(f, e, callee));
+                }
+                w.writeln("}");
+                return {};
+            }
+            MAYBE(n, p.expr(len));
+            // 入力から来た数で先に確保しない。読めた分だけ足す。
+            auto i = derived_name("i", f);
+            auto e = derived_name("e", f);
+            w.writeln(t.text, " = [];");
+            w.writeln("for (let ", i, " = 0; ", i, " < ", p.to_num(n), "; ", i, "++) {");
+            {
+                auto s = w.indent_scope();
+                MAYBE_VOID(r, call_nested(f, e, callee, true));
+                w.writeln(t.text, ".push(", e, ");");
+            }
+            w.writeln("}");
+            return {};
+        }
+
+        // `input = input.subrange(n)`: 読む口は n バイトの子の Reader を作り、その中で
+        // inner を綴る。書く口 / 数える口は書いた長さが n と合うかを確かめる。
+        template <class Inner>
+        expected<void> subrange(Node<Field> f, Node<Expr> len, Inner&& inner) {
+            MAYBE(n, p.expr(len));
+            w.writeln("{");
+            ind.enter();
+            if (!decode) {
+                auto start = derived_name("start", f);
+                w.writeln("const ", start, " = ", written(), ";");
+                MAYBE_VOID(r, inner());
+                block(std::format("if ({} - {} !== {})", written(), start, p.to_num(n)),
+                      p.fail("length of " + std::string(name_of(a, f)) + " does not match " + unparse_node(a, len)));
+                ind.leave();
+                w.writeln("}");
+                return {};
+            }
+            auto nv = derived_name("subLen", f);
+            auto sub = derived_name("sub", f);
+            w.writeln("const ", nv, " = ", p.to_num(n), ";");
+            need(nv);
+            w.writeln("const ", sub, ": Reader = { buf: ", rd, ".buf, view: ", rd, ".view, off: ", rd, ".off, end: ", rd, ".off + ", nv, " };");
+            auto saved = rd;
+            rd = sub;
+            auto r = inner();
+            rd = saved;
+            if (!r) {
+                return r;
+            }
+            w.writeln(rd, ".off += ", nv, ";");
+            ind.leave();
+            w.writeln("}");
+            return {};
+        }
+
+        // 長さの無い配列で、要素がバイトでないもの (入れ子 format / 整数)。
+        expected<void> elements_until_end(Node<Field> f, Node<ArrayType> arr, Node<Expr> target,
+                                          const lowering::FieldFollow& follow) {
+            using Kind = lowering::FieldFollow::Kind;
+            auto elem_type = arr.ref(a)->element_type;
+            auto elem = strip_wrappers(a, elem_type);
+            bool is_format = elem.as_any<StructType>() && elem.as_any<StructType>().ref(a)->base.as_any<Format>();
+            auto shape = is_format ? std::nullopt : lowering::scalar_shape(lc, f, elem_type);
+            if (!is_format && !shape) {
+                return unexpect_loc_error(f, "array without length of {} elements", to_string(elem.type()));
+            }
+            if (!target) {
+                return unexpect_loc_error(f, "unnamed array without length");
+            }
+            MAYBE(t, p.expr(target));
+            auto b = builder(f);
+            auto e_name = derived_name("e", f);
+            auto e_ref = b.ref(e_name, elem_type);
+            p.locals[e_name] = p.repr_of_type(elem_type);
+            auto one = [&]() -> expected<void> {
+                if (is_format) {
+                    return call_nested(f, e_name, format_of(a, elem_type), decode);
+                }
+                if (decode) {
+                    MAYBE(et, p.type_name(elem_type));
+                    auto rep = p.repr_of_type(elem_type);
+                    w.writeln("let ", e_name, ": ", et, " = ", rep.k == Repr::K::big ? "0n" : "0", rep.enum_name.empty() ? "" : " as " + rep.enum_name, ";");
+                }
+                return scalar(f, *shape, e_ref);
+            };
+            if (mode == Mode::count && !is_format) {
+                w.writeln("c.n += ", t.text, ".length * ", std::to_string(shape->bytes), ";");
+                return {};
+            }
+            if (!decode) {
+                w.writeln("for (const ", e_name, " of ", t.text, ") {");
+                ind.enter();
+                MAYBE_VOID(r, one());
+                ind.leave();
+                w.writeln("}");
+                return {};
+            }
+            auto loop = [&](std::string_view cond) -> expected<void> {
+                w.writeln(t.text, " = [];");
+                w.writeln("while (", cond, ") {");
+                ind.enter();
+                MAYBE_VOID(r, one());
+                w.writeln(t.text, ".push(", e_name, ");");
+                ind.leave();
+                w.writeln("}");
+                return {};
+            };
+            if (follow.kind == Kind::end) {
+                return loop(std::format("{}.off < {}.end", rd, rd));
+            }
+            if (follow.kind == Kind::fixed && follow.eventual == Kind::end && follow.tail_bits && *follow.tail_bits % 8 == 0) {
+                return loop(std::format("{}.end - {}.off > {}", rd, rd, *follow.tail_bits / 8));
+            }
+            return unexpect_loc_error(f, "array without length followed by a variable-width or constant field");
+        }
+
+        // 長さの無いバイト列。どこまで読むかは後ろに何が来るか (follow) で決まる。
+        expected<void> array_until_end(Node<Field> f, Node<ArrayType> arr, Node<Expr> target,
+                                       const lowering::FieldFollow& follow) {
+            using Kind = lowering::FieldFollow::Kind;
+            if (field_args(a, f).positional || named_args(f)) {
+                return unexpect_loc_error(f, "array without length with arguments");
+            }
+            auto it = strip_wrappers(a, arr.ref(a)->element_type).as_any<IntType>();
+            if (!it || it.ref(a)->bit_size != 8 || it.ref(a)->is_signed) {
+                return elements_until_end(f, arr, target, follow);
+            }
+            if (!decode) {
+                if (target) {
+                    MAYBE(t, p.expr(target));
+                    put_bytes(t.text);
+                }
+                return {};
+            }
+            if (!target) {
+                return unexpect_loc_error(f, "unnamed array without length");
+            }
+            MAYBE(t, p.expr(target));
+            if (follow.kind == Kind::end) {
+                w.writeln(t.text, " = ", rd, ".buf.subarray(", rd, ".off, ", rd, ".end);");
+                w.writeln(rd, ".off = ", rd, ".end;");
+                return {};
+            }
+            if (follow.kind == Kind::fixed && follow.eventual == Kind::end && follow.tail_bits && *follow.tail_bits % 8 == 0) {
+                auto n = derived_name("n", f);
+                w.writeln("const ", n, " = ", rd, ".end - ", rd, ".off - ", std::to_string(*follow.tail_bits / 8), ";");
+                need(n);
+                w.writeln(t.text, " = ", rd, ".buf.subarray(", rd, ".off, ", rd, ".off + ", n, ");");
+                w.writeln(rd, ".off += ", n, ";");
+                return {};
+            }
+            if (follow.kind == Kind::constant && follow.next) {
+                auto term = lowering::literal_bytes(lc, follow.next.ref(a)->type);
+                if (!term || term->empty()) {
+                    return unexpect_loc_error(f, "terminator is not a byte string");
+                }
+                // 終端の手前まで切り出す。終端そのものは後ろの field が読んで比べる。
+                auto n = derived_name("n", f);
+                w.writeln("const ", n, " = findBytes(", rd, ", ", js_bytes(*term), ");");
+                block(std::format("if ({} < 0)", n), std::format("throw new DecodeError({}, \"terminator not found\");", here()));
+                w.writeln(t.text, " = ", rd, ".buf.subarray(", rd, ".off, ", rd, ".off + ", n, ");");
+                w.writeln(rd, ".off += ", n, ";");
+                return {};
+            }
+            return unexpect_loc_error(f, "array without length followed by a variable-width field");
+        }
+
+        expected<void> align_padding(Node<Field> f, std::uint64_t) {
+            return unexpect_loc_error(f, "input.align is not supported in TypeScript yet");
+        }
+
+        // 文字列の期待値。読んで比べる / そのまま書く。
+        expected<void> literal_field(Node<Field> f, const std::string& bytes, Node<Expr> target) {
+            auto lit = js_bytes(bytes);
+            if (!decode) {
+                if (mode == Mode::count) {
+                    w.writeln("c.n += ", std::to_string(bytes.size()), ";");
+                    return {};
+                }
+                put_bytes(lit);
+                return {};
+            }
+            auto src = take_bytes(f, std::to_string(bytes.size()));
+            block(std::format("if (!sameBytes({}, {}))", src, lit),
+                  std::format("throw new DecodeError({}, {});", here(), js_string("expected " + unparse_node(a, f.ref(a)->type))));
+            if (target && !name_of(a, f).empty()) {
+                MAYBE(t, p.expr(target));
+                w.writeln(t.text, " = ", src, ";");
+            }
+            return {};
+        }
+
+        expected<void> branch_arm(Node<Expr> cond, bool first) {
+            if (!first) {
+                ind.leave();
+            }
+            if (cond) {
+                MAYBE(c, p.expr(cond));
+                w.writeln(first ? "if (" : "} else if (", c.text, ") {");
+            }
+            else {
+                w.writeln(first ? "{" : "} else {");
+            }
+            ind.enter();
+            return {};
+        }
+
+        expected<void> branch_end() {
+            ind.leave();
+            w.writeln("}");
+            return {};
+        }
+
+        // ---- 手書きの fn の口 ----
+
+        expected<void> stream_get(Node<Call> call) {
+            auto name = derived_name("g", call);
+            auto args = call.ref(a)->arguments.ref(a);
+            Node<Type> fmt_type;
+            if (args && !args->arguments.empty()) {
+                auto t = strip_wrappers(a, call.ref(a)->type);
+                auto st = t.as_any<StructType>();
+                auto it = t.as_any<IntType>();
+                if (it && it.ref(a)->bit_size == 8) {
+                    // input.get(u8) は引数なしと同じ 1 バイト
+                }
+                else if (!st || !st.ref(a)->base.as_any<Format>()) {
+                    return unexpect_loc_error(call, "input.get with a type argument other than a format or a byte");
+                }
+                else {
+                    fmt_type = t;
+                }
+            }
+            Repr rep;
+            if (fmt_type) {
+                MAYBE_VOID(r, call_nested(call, name, format_of(a, fmt_type), true));
+            }
+            else {
+                need("1");
+                w.writeln("const ", name, " = ", rd, ".buf[", rd, ".off++];");
+                rep = p.int_repr(8, false);
+            }
+            p.locals[name] = rep;
+            p.replaced[call.id()] = Val{name, rep};
+            return {};
+        }
+
+        expected<void> stream_put(Node<Call> call) {
+            auto args = call.ref(a)->arguments.ref(a);
+            if (!args || args->arguments.size() != 1) {
+                return unexpect_loc_error(call, "output.put with other than one argument");
+            }
+            auto v = args->arguments[0].ref(a)->value;
+            MAYBE(text, p.expr(v));
+            auto t = strip_wrappers(a, v.ref(a)->type);
+            if (auto st = t.as_any<StructType>(); st && st.ref(a)->base.as_any<Format>()) {
+                return call_nested(call, text.text, format_of(a, t));
+            }
+            if (text.r.is_int() && text.r.bits > 8) {
+                return unexpect_loc_error(call, "output.put of a {}-bit integer (only bytes and formats)", text.r.bits);
+            }
+            if (mode == Mode::count) {
+                w.writeln("c.n += 1;");
+                return {};
+            }
+            room("1");
+            w.writeln("w.buf[w.off++] = ", p.to_num(text), ";");
+            return {};
+        }
+
+        expected<void> append_element(Node<Expr> base, Node<Expr> value) {
+            MAYBE(b, p.expr(base));
+            MAYBE(v, p.expr(value));
+            if (b.r.k == Repr::K::bytes) {
+                w.writeln(b.text, " = appendByte(", b.text, ", ", p.to_num(v), ");");
+                return {};
+            }
+            auto elem = p.repr_of_type(strip_wrappers(a, base.ref(a)->type).as_any<ArrayType>() ? strip_wrappers(a, base.ref(a)->type).as_any<ArrayType>().ref(a)->element_type : Node<Type>{});
+            w.writeln(b.text, ".push(", p.convert(v, elem), ");");
+            return {};
+        }
+
+        expected<void> loop_begin(Node<Expr> cond) {
+            if (cond) {
+                MAYBE(c, p.expr(cond));
+                w.writeln("while (", c.text, ") {");
+            }
+            else {
+                w.writeln("for (;;) {");
+            }
+            ind.enter();
+            return {};
+        }
+
+        expected<void> range_begin(Node<VariableDefinition> binding) {
+            auto r = binding.ref(a);
+            auto name = local_name(ident_text(a, r->name));
+            MAYBE(n, p.expr(r->value));
+            auto rep = n.r;
+            if (rep.k == Repr::K::lit) {
+                rep = p.int_repr(64, false);
+            }
+            if (rep.k == Repr::K::big) {
+                p.locals[name] = rep;
+                w.writeln("for (let ", name, " = 0n; ", name, " < ", p.to_big(n), "; ", name, "++) {");
+            }
+            else {
+                rep.k = Repr::K::num;
+                p.locals[name] = rep;
+                w.writeln("for (let ", name, " = 0; ", name, " < ", p.to_num(n), "; ", name, "++) {");
+            }
+            ind.enter();
+            return {};
+        }
+
+        expected<void> loop_end() {
+            ind.leave();
+            w.writeln("}");
+            return {};
+        }
+
+        expected<void> flow(Node<Statement> s) {
+            if (s.as_any<Break>()) {
+                w.writeln("break;");
+            }
+            else if (s.as_any<Continue>()) {
+                w.writeln("continue;");
+            }
+            else {
+                if (s.as_any<Return>().ref(a)->expr) {
+                    return unexpect_loc_error(s, "return with a value in encode / decode");
+                }
+                w.writeln(mode == Mode::read ? "return v;" : "return;");
+            }
+            return {};
+        }
+
+        // ---- Walker の既定のある口: DataView で書けるものだけ上書き ----
+
+        static bool native_width(std::size_t bytes) {
+            return bytes == 1 || bytes == 2 || bytes == 4 || bytes == 8;
+        }
+
+        static std::string little_arg(Endian e, bool native) {
+            if (native) {
+                return "nativeLittle";
+            }
+            return e == Endian::little ? "true" : "false";
+        }
+
+        // DataView の get / set の名前 (Uint16、BigInt64、Float32 ...)。
+        static std::string view_kind(const lowering::ScalarShape& s) {
+            auto bits = s.bytes * 8;
+            if (s.kind == lowering::ScalarShape::Kind::float_) {
+                return std::format("Float{}", bits);
+            }
+            if (bits == 64) {
+                return s.is_signed ? "BigInt64" : "BigUint64";
+            }
+            return std::format("{}{}", s.is_signed ? "Int" : "Uint", bits);
+        }
+
+        expected<void> check_equal(Node<Field> f, Node<Expr> target, Node<Expr> ex) {
+            auto b = builder(f);
+            return p.stmt(w, b.assert_(b.bin(BinaryOp::equal, target, ex, b.bool_type())));
+        }
+
+        expected<void> scalar(Node<Field> f, const lowering::ScalarShape& s, Node<Expr> target) {
+            bool order_known = s.order != Endian::unspec || s.native_order;
+            if (!native_width(s.bytes) || !order_known) {
+                return Walker::scalar(f, s, target);  // lowering の文の形
+            }
+            auto kind = view_kind(s);
+            auto little = little_arg(s.order, s.native_order);
+            auto n = std::to_string(s.bytes);
+            auto ex = field_args(a, f).expected;
+            bool is_float = s.kind == lowering::ScalarShape::Kind::float_;
+            Repr raw;
+            if (is_float) {
+                raw.k = Repr::K::other;
+            }
+            else {
+                raw.k = s.bytes == 8 ? Repr::K::big : Repr::K::num;
+                raw.bits = s.bytes * 8;
+                raw.sign = s.is_signed;
+            }
+            if (decode) {
+                need(n);
+                std::string get = s.bytes == 1 ? std::format("{}.view.get{}({}.off)", rd, kind, rd)
+                                               : std::format("{}.view.get{}({}.off, {})", rd, kind, rd, little);
+                MAYBE(t, p.expr(target));
+                auto want = p.repr_of(target);
+                if (is_float) {
+                    w.writeln(t.text, " = ", get, ";");
+                }
+                else {
+                    w.writeln(t.text, " = ", p.convert(Val{get, raw}, want), ";");
+                }
+                w.writeln(rd, ".off += ", n, ";");
+                if (ex) {
+                    MAYBE_VOID(r, check_equal(f, target, ex));
+                }
+                return {};
+            }
+            if (target && ex) {
+                MAYBE_VOID(r, check_equal(f, target, ex));
+            }
+            if (mode == Mode::count) {
+                w.writeln("c.n += ", n, ";");
+                return {};
+            }
+            Node<Expr> v = target ? target : ex;
+            std::string text = s.bytes == 8 && !is_float ? "0n" : "0";
+            if (v) {
+                MAYBE(val, p.expr(v));
+                if (is_float) {
+                    text = val.text;
+                }
+                else if (s.bytes == 8) {
+                    text = p.to_big(val);
+                }
+                else {
+                    text = p.to_num(val);
+                }
+            }
+            room(n);
+            if (s.bytes == 1) {
+                w.writeln("w.view.set", kind, "(w.off, ", text, ");");
+            }
+            else {
+                w.writeln("w.view.set", kind, "(w.off, ", text, ", ", little, ");");
+            }
+            w.writeln("w.off += ", n, ";");
+            return {};
+        }
+
+        // 平らなビット群: 群を 1 つの整数として読み、shift と mask で切り出す。
+        // 32 ビット以下は number、それより広い群は bigint で組む。
+        expected<void> flat_group(const lowering::BitGroup& g) {
+            const char* why = nullptr;
+            auto shape = lowering::bit_group_shape(lc, g, &why);
+            if (!shape) {
+                return unexpect_loc_error(g.fields.front(), "bit group: {}", why ? why : "refused");
+            }
+            if (!native_width(shape->bytes)) {
+                return Walker::flat_group(g);  // lowering の文の形
+            }
+            auto first = g.fields.front();
+            auto little = little_arg(shape->byte_order, false);
+            bool big = shape->bytes == 8;
+            auto kind = big ? std::string("BigUint64") : std::format("Uint{}", shape->bytes * 8);
+            auto vname = derived_name("bits", first);
+            auto lit = [&](std::uint64_t x) { return big ? std::format("{}n", x) : std::to_string(x); };
+            auto n = std::to_string(shape->bytes);
+            if (decode) {
+                need(n);
+                w.writeln("const ", vname, " = ", rd, ".view.get", kind, "(", rd, ".off", shape->bytes == 1 ? "" : std::string(", ") + little, ");");
+                w.writeln(rd, ".off += ", n, ";");
+                for (auto& m : shape->members) {
+                    auto part = big ? std::format("(({} >> {}n) & {}n)", vname, m.shift, m.mask)
+                                    : std::format("(({} >>> {}) & {})", vname, m.shift, m.mask);
+                    Repr pr;
+                    pr.k = big ? Repr::K::big : Repr::K::num;
+                    pr.bits = m.bits;
+                    std::string value = part;
+                    if (m.is_signed) {
+                        auto sign = lowering::sign_bit(m.bits);
+                        value = big ? std::format("BigInt.asIntN({}, ({} ^ {}) - {})", m.bits, part, lit(sign), lit(sign))
+                                    : TsPrinter::norm(std::format("({} ^ {}) - {}", part, sign, sign), m.bits, true);
+                        pr.sign = true;
+                    }
+                    Val pv{value, pr};
+                    if (name_of(a, m.field).empty()) {
+                        if (m.expected) {
+                            MAYBE(e, p.expr(m.expected));
+                            auto cmp = big ? std::format("{} !== {}", value, p.to_big(e)) : std::format("{} !== {}", value, p.to_num(e));
+                            block(std::format("if ({})", cmp), p.fail("assertion failed: " + unparse_node(a, m.expected)));
+                        }
+                        continue;
+                    }
+                    auto target = lowering::field_ref(lc, m.field);
+                    MAYBE(t, p.expr(target));
+                    w.writeln(t.text, " = ", p.convert(pv, p.repr_of(target)), ";");
+                    if (m.expected) {
+                        MAYBE_VOID(r, check_equal(m.field, target, m.expected));
+                    }
+                }
+                return {};
+            }
+            if (mode != Mode::count) {
+                w.writeln("let ", vname, " = ", big ? "0n" : "0", ";");
+            }
+            for (auto& m : shape->members) {
+                Node<Expr> value;
+                if (!name_of(a, m.field).empty()) {
+                    value = lowering::field_ref(lc, m.field);
+                    if (m.expected) {
+                        MAYBE_VOID(r, check_equal(m.field, value, m.expected));
+                    }
+                }
+                else {
+                    value = m.expected;  // 無ければ 0 のまま
+                }
+                if (!value || mode == Mode::count) {
+                    continue;
+                }
+                MAYBE(text, p.expr(value));
+                if (big) {
+                    w.writeln(vname, " |= (BigInt.asUintN(64, ", p.to_big(text), ") & ", std::to_string(m.mask), "n) << ", std::to_string(m.shift), "n;");
+                }
+                else {
+                    w.writeln(vname, " |= (", p.to_num(text), " & ", std::to_string(m.mask), ") << ", std::to_string(m.shift), ";");
+                }
+            }
+            if (mode == Mode::count) {
+                w.writeln("c.n += ", n, ";");
+                return {};
+            }
+            room(n);
+            if (shape->bytes == 1) {
+                w.writeln("w.view.set", kind, "(w.off, ", vname, ");");
+            }
+            else {
+                w.writeln("w.view.set", kind, "(w.off, ", big ? vname : vname + " >>> 0", ", ", little, ");");
+            }
+            w.writeln("w.off += ", n, ";");
+            return {};
+        }
+
+        // u8 の配列は Uint8Array のまま切り出す (入力を借りる) / 足す。それ以外は lowering の文の形。
+        expected<void> array(Node<Field> f, Node<ArrayType> arr) {
+            auto it = strip_wrappers(a, arr.ref(a)->element_type).as_any<IntType>();
+            auto len = arr.ref(a)->length;
+            auto args = field_args(a, f);
+            bool bytes = it && it.ref(a)->bit_size == 8 && !it.ref(a)->is_signed;
+            if (!bytes || args.positional || named_args(f) || !len || len.as_any<Range>() || name_of(a, f).empty()) {
+                // 定数の長さの配列は、Walker の既定 (要素ごとの代入) の前に入れ物を作る
+                // (Go の固定長配列と違い、TS の配列は値として最初から在るわけではない)。
+                auto elem = strip_wrappers(a, arr.ref(a)->element_type);
+                bool is_format = elem.as_any<StructType>() && elem.as_any<StructType>().ref(a)->base.as_any<Format>();
+                if (decode && len && !len.as_any<Range>() && !is_format && !name_of(a, f).empty()) {
+                    if (auto n = const_uint(a, tables, len)) {
+                        MAYBE_VOID(r, allocate(lowering::field_ref(lc, f), arr, builder(f).lit(*n)));
+                    }
+                }
+                return Walker::array(f, arr);
+            }
+            if (lowering::xor_key(lc, f)) {
+                return unexpect_loc_error(f, "input.xor is not supported in TypeScript yet");
+            }
+            auto target = lowering::field_ref(lc, f);
+            MAYBE(t, p.expr(target));
+            MAYBE(nv, p.expr(len));
+            auto n = p.to_num(nv);
+            if (decode) {
+                auto name = derived_name("n", f);
+                w.writeln("const ", name, " = ", n, ";");
+                need(name);
+                w.writeln(t.text, " = ", rd, ".buf.subarray(", rd, ".off, ", rd, ".off + ", name, ");");
+                w.writeln(rd, ".off += ", name, ";");
+                return {};
+            }
+            MAYBE_VOID(r, check_count(target, len));
+            put_bytes(t.text);
+            return {};
+        }
+    };
+
+    // struct のメンバを並び順に集める。分岐の腕の中の field はまだ組めない
+    // (判別子つきの union の形が未決)。
+    struct Member {
+        std::string name;
+        std::string type;
+        bool optional = false;
+    };
+
+    expected<void> collect_members(TsPrinter& g, Node<Body> b, std::vector<Member>& order) {
+        auto& a = g.a;
+        for (auto& s : b.ref(a)->statements) {
+            if (auto f = s.as_any<Field>()) {
+                if (!is_layout_field(a, f) || strip_wrappers(a, f.ref(a)->type).as_any<StructUnionType>()) {
+                    continue;
+                }
+                auto name = std::string(name_of(a, f));
+                if (name.empty()) {
+                    continue;
+                }
+                MAYBE(t, g.type_name(f.ref(a)->type));
+                if (std::ranges::any_of(order, [&](auto& m) { return m.name == name; })) {
+                    return unexpect_loc_error(f, "field {} is declared twice", name);
+                }
+                order.push_back(Member{.name = name, .type = t});
+                continue;
+            }
+            if (auto c = s.as_any<ConditionalExpr>()) {
+                for (auto& blk : c.ref(a)->blocks) {
+                    std::vector<Member> inner;
+                    MAYBE_VOID(r, collect_members(g, blk.ref(a)->body, inner));
+                    if (!inner.empty()) {
+                        return unexpect_loc_error(c, "fields inside a branch (a union) are not supported in TypeScript yet");
+                    }
+                }
+            }
+        }
+        return {};
+    }
+
+    // 使ったときだけ出す補助。
+    struct Helpers {
+        bool to_number = false;
+        bool safe_int = false;
+    };
+
+    struct Emitted {
+        CodeWriter w;
+        std::set<std::string> uses;
+    };
+
+    void names_in(std::string_view type, std::set<std::string>& out) {
+        std::string cur;
+        for (std::size_t i = 0; i <= type.size(); i++) {
+            char ch = i < type.size() ? type[i] : ' ';
+            if (std::isalnum(static_cast<unsigned char>(ch)) || ch == '_') {
+                cur += ch;
+                continue;
+            }
+            static const std::set<std::string> builtin = {"number", "bigint", "boolean", "Uint8Array"};
+            if (!cur.empty() && !builtin.contains(cur)) {
+                out.insert(cur);
+            }
+            cur.clear();
+        }
+    }
+
+    expected<Emitted> emit_format(Arena& a, SideTables& tables, Node<Format> fmt, const TsConfig& conf, Helpers& used) {
+        TsPrinter p{.a = a, .tables = tables, .lc = lowering::Context{a, tables}, .use_bigint = conf.use_bigint, .used_to_number = &used.to_number, .used_safe_int = &used.safe_int};
+        auto* state = tables.table<FormatState>().get(fmt);
+        Node<Function> custom_decode = state && state->decode_kind == FormatKind::custom ? state->decode_custom : nullref;
+        Node<Function> custom_encode = state && state->encode_kind == FormatKind::custom ? state->encode_custom : nullref;
+        if ((state && state->decode_kind == FormatKind::custom && !custom_decode) ||
+            (state && state->encode_kind == FormatKind::custom && !custom_encode)) {
+            return unexpect_loc_error(fmt, "custom encode / decode without its function");
+        }
+        for (bool dec : {true, false}) {
+            if (!state_params(tables, fmt, dec).empty()) {
+                return unexpect_loc_error(fmt, "state variables are not supported in TypeScript yet");
+            }
+            if (needs_position(tables, fmt, dec)) {
+                return unexpect_loc_error(fmt, "the stream position (input.align) is not supported in TypeScript yet");
+            }
+        }
+        auto name = type_name_of(name_of(a, fmt));
+        auto fn = fn_suffix(name);
+        std::vector<Member> order;
+        MAYBE_VOID(m, collect_members(p, fmt.ref(a)->body, order));
+
+        auto expand = [&](Mode mode) -> expected<CodeWriter> {
+            CodeWriter w;
+            p.locals.clear();
+            p.replaced.clear();
+            p.mode = mode;
+            TsCodec g{p, w, mode};
+            bool decode = mode == Mode::read;
+            auto custom = decode ? custom_decode : custom_encode;
+            if (custom) {
+                MAYBE_VOID(r, g.run_custom(custom, decode));
+            }
+            else {
+                MAYBE_VOID(r, g.run(fmt, decode));
+            }
+            p.where = nullptr;
+            return w;
+        };
+        MAYBE(read, expand(Mode::read));
+        MAYBE(write, expand(Mode::write));
+        MAYBE(count, expand(Mode::count));
+
+        CodeWriter w;
+        w.writeln("export interface ", name, " {");
+        {
+            auto s = w.indent_scope();
+            for (auto& m : order) {
+                w.writeln(field_name(m.name), m.optional ? "?: " : ": ", m.type, ";");
+            }
+        }
+        w.writeln("}");
+        bool dec_terminal = ends_terminal(a, custom_decode ? custom_decode.ref(a)->body : fmt.ref(a)->body);
+        bool enc_terminal = ends_terminal(a, custom_encode ? custom_encode.ref(a)->body : fmt.ref(a)->body);
+        auto func = [&](std::string_view sig, CodeWriter&& b, std::initializer_list<std::string_view> head, std::string_view tail) {
+            w.writeln();
+            w.writeln("function ", sig, " {");
+            {
+                auto s = w.indent_scope();
+                for (auto h : head) {
+                    w.writeln(h);
+                }
+                w.write(std::move(b));
+                if (!tail.empty()) {
+                    w.writeln(tail);
+                }
+            }
+            w.writeln("}");
+        };
+        func(std::format("read{}(r: Reader): {}", fn, name), std::move(read), {std::format("const v = {{}} as {};", name)}, dec_terminal ? "" : "return v;");
+        func(std::format("write{}(w: Writer, v: {}): void", fn, name), std::move(write), {}, "");
+        func(std::format("count{}(c: Counter, v: {}): void", fn, name), std::move(count), {}, "");
+        (void)enc_terminal;
+
+        auto pub = [&](std::string_view sig, std::initializer_list<std::string_view> lines) {
+            w.writeln();
+            w.writeln("export function ", sig, " {");
+            {
+                auto s = w.indent_scope();
+                for (auto l : lines) {
+                    w.writeln(l);
+                }
+            }
+            w.writeln("}");
+        };
+        auto q = js_string(name);
+        pub(std::format("decode{}(buf: Uint8Array, offset = 0): {{ value: {}; offset: number }}", fn, name),
+            {"const r = reader(buf, offset);", std::format("const value = read{}(r);", fn), "return { value, offset: r.off };"});
+        pub(std::format("decode{}Exact(buf: Uint8Array): {}", fn, name),
+            {"const r = reader(buf, 0);", std::format("const value = read{}(r);", fn),
+             "if (r.off !== buf.length) {", std::format("    throw new DecodeError({}, `${{buf.length - r.off}} bytes left over`);", q), "}", "return value;"});
+        pub(std::format("encodedSize{}(v: {}): number", fn, name),
+            {"const c: Counter = { n: 0 };", std::format("count{}(c, v);", fn), "return c.n;"});
+        pub(std::format("encode{}(v: {}): Uint8Array", fn, name),
+            {std::format("const buf = new Uint8Array(encodedSize{}(v));", fn), "const w = writer(buf, 0);", std::format("write{}(w, v);", fn),
+             "if (w.off !== buf.length) {", std::format("    throw new EncodeError({}, `wrote ${{w.off}} bytes but counted ${{buf.length}}`);", q), "}", "return buf;"});
+        pub(std::format("encode{}Into(v: {}, buf: Uint8Array, offset: number): number", fn, name),
+            {"const w = writer(buf, offset);", std::format("write{}(w, v);", fn), "return w.off;"});
+        if (conf.unictest_compat) {
+            pub(std::format("{}_decode(io: {{ view: DataView; offset: number }}): {}", name, name),
+                {"const buf = new Uint8Array(io.view.buffer, io.view.byteOffset, io.view.byteLength);",
+                 std::format("const r = decode{}(buf, io.offset);", fn), "io.offset = r.offset;", "return r.value;"});
+            pub(std::format("{}_encode(io: {{ view: DataView; offset: number }}, v: {}): void", name, name),
+                {"const buf = new Uint8Array(io.view.buffer, io.view.byteOffset, io.view.byteLength);",
+                 std::format("io.offset = encode{}Into(v, buf, io.offset);", fn)});
+        }
+
+        Emitted out{.w = std::move(w)};
+        for (auto& m : order) {
+            names_in(m.type, out.uses);
+        }
+        return out;
+    }
+
+    expected<CodeWriter> emit_enum(Arena& a, SideTables& tables, Node<Enum> en, const TsConfig& conf) {
+        TsPrinter p{.a = a, .tables = tables, .lc = lowering::Context{a, tables}, .use_bigint = conf.use_bigint};
+        auto r = en.ref(a);
+        bool big = false;
+        std::size_t bits = 64;
+        if (r->base_type) {
+            auto rep = p.repr_of_type(r->base_type);
+            big = rep.k == Repr::K::big;
+            bits = rep.bits;
+        }
+        auto name = type_name_of(name_of(a, en));
+        CodeWriter w;
+        w.writeln("export const ", name, " = {");
+        {
+            auto s = w.indent_scope();
+            for (auto& m : r->members) {
+                auto v = const_uint(a, tables, m.ref(a)->value);
+                if (!v) {
+                    return unexpect_loc_error(m, "enum member whose value is not a constant");
+                }
+                if (bits > 0 && bits < 64 && *v >> bits) {
+                    return unexpect_loc_error(m, "enum member value {} does not fit in {} bits", *v, bits);
+                }
+                if (!big && *v > max_safe) {
+                    return unexpect_loc_error(m, "enum member value {} is above 2^53-1 (generate with --use-bigint)", *v);
+                }
+                w.writeln(sanitize(name_of(a, m)), ": ", std::to_string(*v), big ? "n" : "", ",");
+            }
+        }
+        w.writeln("} as const;");
+        w.writeln("export type ", name, " = (typeof ", name, ")[keyof typeof ", name, "];");
+        return w;
+    }
+
+    // module の中に閉じた補助。export するのはエラーの型だけ (呼ぶ側が instanceof で見分ける)。
+    constexpr std::string_view prelude = R"(export class DecodeError extends Error {
+    field: string;
+    constructor(field: string, message: string) {
+        super(`${field}: ${message}`);
+        this.name = "DecodeError";
+        this.field = field;
+    }
+}
+
+export class EncodeError extends Error {
+    field: string;
+    constructor(field: string, message: string) {
+        super(`${field}: ${message}`);
+        this.name = "EncodeError";
+        this.field = field;
+    }
+}
+
+interface Reader {
+    buf: Uint8Array;
+    view: DataView;
+    off: number;
+    end: number;
+}
+
+interface Writer {
+    buf: Uint8Array;
+    view: DataView;
+    off: number;
+}
+
+interface Counter {
+    n: number;
+}
+
+const nativeLittle = new Uint8Array(new Uint16Array([1]).buffer)[0] === 1;
+
+function reader(buf: Uint8Array, offset: number): Reader {
+    return { buf, view: new DataView(buf.buffer, buf.byteOffset, buf.byteLength), off: offset, end: buf.length };
+}
+
+function writer(buf: Uint8Array, offset: number): Writer {
+    return { buf, view: new DataView(buf.buffer, buf.byteOffset, buf.byteLength), off: offset };
+}
+
+function need(r: Reader, n: number, field: string): void {
+    if (!(n >= 0) || r.end - r.off < n) {
+        throw new DecodeError(field, `not enough data: need ${n} bytes, have ${r.end - r.off}`);
+    }
+}
+
+function room(w: Writer, n: number, field: string): void {
+    if (w.buf.length - w.off < n) {
+        throw new EncodeError(field, `buffer too small: need ${n} bytes, have ${w.buf.length - w.off}`);
+    }
+}
+
+function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
+    if (a.length !== b.length) {
+        return false;
+    }
+    for (let i = 0; i < a.length; i++) {
+        if (a[i] !== b[i]) {
+            return false;
+        }
+    }
+    return true;
+}
+
+function findBytes(r: Reader, term: Uint8Array): number {
+    for (let i = r.off; i + term.length <= r.end; i++) {
+        if (sameBytes(r.buf.subarray(i, i + term.length), term)) {
+            return i - r.off;
+        }
+    }
+    return -1;
+}
+
+function appendByte(a: Uint8Array, b: number): Uint8Array {
+    const out = new Uint8Array(a.length + 1);
+    out.set(a);
+    out[a.length] = b;
+    return out;
+}
+)";
+
+    constexpr std::string_view to_number_helper = R"(
+function toNumber(value: bigint, field: string): number {
+    if (value > 9007199254740991n || value < -9007199254740991n) {
+        throw new RangeError(`${field}: integer ${value} is out of the range a number represents exactly; generate with --use-bigint to handle it`);
+    }
+    return Number(value);
+}
+)";
+
+    constexpr std::string_view safe_int_helper = R"(
+function safeInt(value: number, signed: boolean, field: string): number {
+    if (!Number.isSafeInteger(value) || (!signed && value < 0)) {
+        throw new RangeError(`${field}: integer result ${value} is out of the range a number represents exactly (or wrapped around); generate with --use-bigint to handle it`);
+    }
+    return value;
+}
+)";
+
+    void report(std::string_view msg) {
+        futils::wrap::cerr_wrap() << "nast2ts: " << msg << '\n';
+    }
+
+}  // namespace
+
+NAST_BACKEND_ENTRY(TsConfig) {
+    knobs.bind_Module(ctx, [](LangContext& c, Node<Module> n) -> expected<CodeWriter> {
+        auto& a = c.arena();
+        auto& tables = c.tables();
+        auto& conf = c.lang_config();
+        Helpers used;
+        // TODO(on-keyday): 宣言の集め方と、飛ばした宣言を使うものを落とす所は
+        // backends/go/main.cpp と同じ。gen/nast-go-fn が入った後に backend/ へ上げる。
+        struct Decl {
+            std::string name;
+            std::optional<Emitted> out;
+            std::string skipped;
+        };
+        std::vector<Decl> decls;
+        std::set<std::string> seen;
+        std::vector<std::string> skipped;
+        auto skip = [&](std::string msg) {
+            report(msg);
+            skipped.push_back(std::move(msg));
+        };
+        auto each_decl = [&](auto&& self, Node<Body> b) -> void {
+            for (auto& s : b.ref(a)->statements) {
+                std::string name(name_of(a, s));
+                auto f = s.as_any<Format>();
+                auto en = s.as_any<Enum>();
+                if (auto st = s.as_any<State>()) {
+                    if (!seen.insert(type_name_of(name)).second) {
+                        continue;
+                    }
+                    Decl d{.name = type_name_of(name)};
+                    TsPrinter sp{.a = a, .tables = tables, .lc = lowering::Context{a, tables}, .use_bigint = conf.use_bigint};
+                    std::vector<Member> order;
+                    if (auto r = collect_members(sp, st.ref(a)->body, order); !r) {
+                        d.skipped = r.error().message;
+                    }
+                    else {
+                        Emitted e;
+                        e.w.writeln("export interface ", type_name_of(name), " {");
+                        {
+                            auto ind = e.w.indent_scope();
+                            for (auto& m : order) {
+                                e.w.writeln(field_name(m.name), ": ", m.type, ";");
+                                names_in(m.type, e.uses);
+                            }
+                        }
+                        e.w.writeln("}");
+                        d.out = std::move(e);
+                    }
+                    decls.push_back(std::move(d));
+                    continue;
+                }
+                if (!f && !en) {
+                    continue;
+                }
+                if (!seen.insert(type_name_of(name)).second) {
+                    continue;
+                }
+                Decl d{.name = type_name_of(name)};
+                if (f) {
+                    auto r = emit_format(a, tables, f, conf, used);
+                    if (r) {
+                        d.out = std::move(*r);
+                    }
+                    else {
+                        auto loc = r.error().node.ref(a).loc();
+                        d.skipped = std::format("{}:{}: {}", loc.line + 1, loc.col + 1, r.error().message);
+                    }
+                }
+                else {
+                    auto r = emit_enum(a, tables, en, conf);
+                    if (r) {
+                        d.out = Emitted{.w = std::move(*r)};
+                    }
+                    else {
+                        d.skipped = r.error().message;
+                    }
+                }
+                decls.push_back(std::move(d));
+                if (f) {
+                    self(self, f.ref(a)->body);
+                }
+            }
+        };
+        std::vector<Node<Module>> modules{n};
+        each_node<Import>(a, [&](Node<Import> imp) {
+            if (auto* res = tables.table<ImportResolution>().get(imp); res && res->module) {
+                if (std::find(modules.begin(), modules.end(), res->module) == modules.end()) {
+                    modules.push_back(res->module);
+                }
+            }
+        });
+        for (auto m : modules) {
+            auto top = a.make<Body>(m.ref(a).loc());
+            top->statements = m.ref(a)->statements;
+            each_decl(each_decl, top);
+        }
+        std::map<std::string, Decl*> by_name;
+        for (auto& d : decls) {
+            by_name[d.name] = &d;
+        }
+        // 飛ばした宣言を使うものを落とす。落とすと次が出るので止まるまで。
+        for (bool changed = true; changed;) {
+            changed = false;
+            for (auto& d : decls) {
+                if (!d.out) {
+                    continue;
+                }
+                for (auto& u : d.out->uses) {
+                    auto it = by_name.find(u);
+                    if (it == by_name.end() || !it->second->out) {
+                        d.skipped = it == by_name.end() ? std::format("uses undeclared type {}", u)
+                                                        : std::format("uses skipped {}", u);
+                        d.out.reset();
+                        changed = true;
+                        break;
+                    }
+                }
+            }
+        }
+        CodeWriter body;
+        // トップレベルの定数 (`MAGIC ::= 0x...`)。
+        std::set<std::string> seen_consts;
+        for (auto m : modules) {
+            for (auto& s : m.ref(a)->statements) {
+                auto def = s.as_any<VariableDefinition>();
+                if (!def || strip_paren(a, def.ref(a)->value).as_any<Import>()) {
+                    continue;
+                }
+                auto name = local_name(name_of(a, def));
+                if (!seen_consts.insert(name).second) {
+                    continue;
+                }
+                if (auto v = const_uint(a, tables, def.ref(a)->value)) {
+                    body.writeln();
+                    if (*v > max_safe) {
+                        body.writeln("export const ", name, " = ", std::to_string(*v), "n;");
+                    }
+                    else {
+                        body.writeln("export const ", name, " = ", std::to_string(*v), ";");
+                    }
+                    continue;
+                }
+                TsPrinter p{.a = a, .tables = tables, .lc = lowering::Context{a, tables}, .use_bigint = conf.use_bigint, .used_to_number = &used.to_number, .used_safe_int = &used.safe_int};
+                auto text = p.expr(def.ref(a)->value);
+                // 定数どうしの参照が自分へ戻るものは初期化できない (Go と同じく外す)。
+                bool cyclic = false;
+                std::set<std::uint32_t> visited;
+                std::vector<NodeAny> stack{def.ref(a)->value};
+                while (!stack.empty() && !cyclic) {
+                    auto cur = stack.back();
+                    stack.pop_back();
+                    visit_all(a, cur, [&](NodeAny x) {
+                        if (auto r = x.as_any<Reference>()) {
+                            auto* res = tables.table<Resolution>().get(r.ref(a)->name);
+                            if (auto d2 = res ? res->target.as_any<VariableDefinition>() : Node<VariableDefinition>{}) {
+                                if (d2 == def) {
+                                    cyclic = true;
+                                }
+                                else if (visited.insert(d2.id()).second) {
+                                    stack.push_back(d2.ref(a)->value);
+                                }
+                            }
+                        }
+                        return !cyclic;
+                    });
+                }
+                if (cyclic) {
+                    skip(std::format("skipped constant {}: refers to itself", name));
+                    continue;
+                }
+                if (!text) {
+                    skip(std::format("skipped constant {}: {}", name, text.error().message));
+                    continue;
+                }
+                body.writeln();
+                body.writeln("export const ", name, " = ", text->text, ";");
+            }
+        }
+        for (auto& d : decls) {
+            body.writeln();
+            if (d.out) {
+                body.write(std::move(d.out->w));
+                continue;
+            }
+            auto msg = std::format("skipped {}: {}", d.name, d.skipped);
+            skip(msg);
+            if (c.config().unhandled_mode == UnhandledMode::dummy) {
+                body.writeln("// nast2ts: ", msg);
+            }
+        }
+        if (c.config().unhandled_mode == UnhandledMode::error && !skipped.empty()) {
+            return unexpect_loc_error(n, "{} declaration(s) could not be generated; the first: {}", skipped.size(), skipped.front());
+        }
+        CodeWriter w;
+        w.writeln("// Code generated by nast2ts. DO NOT EDIT.");
+        w.writeln();
+        w.write_unformatted(std::string(prelude));
+        if (used.to_number) {
+            w.write_unformatted(std::string(to_number_helper));
+        }
+        if (used.safe_int) {
+            w.write_unformatted(std::string(safe_int_helper));
+        }
+        w.write(std::move(body));
+        return w;
+    });
+    return {};
+}

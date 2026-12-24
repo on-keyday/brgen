@@ -1264,6 +1264,28 @@ example/ 全体の `go vet` (`measure.py -j 4`) は 190 本が全 format を生�
 通過。落ちる 2 本は .bgn 側 (bpf の `magic != A || magic != B` は常に真、
 feature_test/recurse_defs は定数の循環)。
 
+### nast2ts (2026-12-24 開始、`backends/ts`)
+
+2 つ目の言語。Walker (`backend/codec.hpp`) をそのまま使い、本体を read / write / count の
+3 つに展開する (`decodeX` / `encodeXInto` / `encodedSizeX` の本体)。Go の reader の口
+(ストリーム) は TS の API に無いので展開しない。入れ子は本体 (`readX(r)`) を直に呼ぶ。
+
+整数は ebm2ts と同じ意味にした (number / `--use-bigint`)。nast2ts で足したのは、
+number で持つ 33〜64 ビットの `+ - *` を number のまま計算し、`safeInt` で「正確な整数で、
+符号なしなら 0 以上」を確かめる形。lowering が添字や長さを u64 で組むので、全部を bigint に
+すると読み書きの度に BigInt が出る。number の演算の結果が正確な範囲にあれば 64 ビットの
+演算と同じ値で、外れたら正しい値が number で表せないか桁あふれで回ったかのどちらかなので throw する。
+ビット演算とシフトは ebm2ts と同じく bigint で計算して最後に戻す。
+
+二項 / 単項の被演算子は、名前・数・メンバ参照・添字・呼び出し以外は常に括弧で包む
+(JS は `& ^ |` が比較より弱い)。`backend/precedence.hpp` が入ったら置き換える。
+
+最初の段 (分岐の中の field を持たない format) の unictest (67 本 × typescript /
+typescript-bigint): 33/134。落ちる 101 のうち 100 は生成できない format (union 未実装 /
+state / input.align)、1 は number の leb128 で 2^56-1 が number で表せない (設計どおり)。
+example/ と rebrgen/src/test/ の 352 本はどれも出力を出し、node で読み込めないのは
+feature_test/recurse_defs (定数の循環、.bgn 側) だけ。型の検査 (tsc) はこの環境に無い。
+
 ## 5. EBM との差 (訂正を含む)
 
 「置く側が違う」と書きかけたが誤り。EBM も emit 時にホイストしている:
