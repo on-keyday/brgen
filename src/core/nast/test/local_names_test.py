@@ -26,6 +26,9 @@ CASES = [
     ("SameName", "01" "1234", {"k": 1, "v": 0x1234}),
     ("SameName", "02" "12345678", {"k": 2, "v": 0x12345678}),
     ("UserLocals", "010002000300", {"a": 1, "b": 2, "c": 3}),
+    ("Underscores", "0a27", {"x": 10, "y": 39}),  # 10 + (11 + 3 * 2 + 4 * 3)
+    ("MethodNames", "01010203040506", {"decode": 1, "read": 1, "encode": 2, "write": 3, "append": 4,
+                                       "encoded_size": 5, "decode_slice": 6}),
 ]
 # nast2ts は分岐の中の field をまだ出せない
 TS_SKIPS = {"SameName"}

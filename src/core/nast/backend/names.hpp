@@ -47,6 +47,13 @@ namespace brgen::nast {
         return out;
     }
 
+    // 末尾の `_` を除いた名前。避ける名前に `_` を足す時は、これで判定する。`len` だけでなく
+    // `len_` にも足すので、利用者の書いた 2 つの名前が同じ綴りになることは無い。
+    inline std::string_view trim_underscores(std::string_view name) {
+        auto end = name.find_last_not_of('_');
+        return end == std::string_view::npos ? name : name.substr(0, end + 1);
+    }
+
     struct LocalNames {
         using Spell = std::string (*)(std::string_view);
         using Set = std::set<std::string, std::less<>>;

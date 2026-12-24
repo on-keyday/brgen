@@ -158,7 +158,8 @@ namespace {
     // 合成した変数の名前も含めて決めるのは LocalNames で、本体を綴る所はそちらに聞く。
     std::string local_name(std::string_view raw) {
         auto name = sanitize(raw);
-        return reserved_names().contains(name) || helper_names().contains(name) ? name + "_" : name;
+        auto base = trim_underscores(name);
+        return reserved_names().contains(base) || helper_names().contains(base) ? name + "_" : name;
     }
 
     std::string js_string(std::string_view s) {

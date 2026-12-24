@@ -122,7 +122,17 @@ namespace {
     // 合成した変数の名前も含めて決めるのは LocalNames で、本体を綴る所はそちらに聞く。
     std::string local_name(std::string_view raw) {
         auto name = ascii_identifier(raw);
-        return reserved_names().contains(name) || predeclared_names().contains(name) ? name + "_" : name;
+        auto base = trim_underscores(name);
+        return reserved_names().contains(base) || predeclared_names().contains(base) ? name + "_" : name;
+    }
+
+    // struct の field の Go での名前。生成する method と重なるものだけ `_` を足す
+    // (Go では field と method の同名はコンパイルエラーになる)。
+    std::string field_name(std::string_view raw) {
+        static const std::set<std::string_view> methods = {
+            "DecodeSlice", "Read", "Append", "EncodedSize", "Decode", "Encode", "Write"};
+        auto name = camel(raw);
+        return methods.contains(name) ? name + "_" : name;
     }
 
     std::string go_string(std::string_view s) {
@@ -332,7 +342,7 @@ namespace {
         std::set<std::string> fields;
         visit_all(a, owner.ref(a)->body, [&](NodeAny n) {
             if (auto f = n.as_any<Field>(); f && f.ref(a)->belong == owner) {
-                fields.insert(camel(name_of(a, f)));
+                fields.insert(field_name(name_of(a, f)));
             }
             return !n.as_any<Format>() || n == owner;
         });
@@ -605,10 +615,10 @@ namespace {
             auto target = res->target;
             if (target.as_any<Field>()) {
                 if (!receivers.empty()) {
-                    return receivers.back() + "." + camel(name);
+                    return receivers.back() + "." + field_name(name);
                 }
                 if (members.contains(std::string(name))) {
-                    return "t." + camel(name);
+                    return "t." + field_name(name);
                 }
                 return unexpect_loc_error(e, "field {} does not belong to this format", name);
             }
@@ -642,7 +652,7 @@ namespace {
                 auto t = type_of(e);
                 return std::format("{}(len({}))", known(t) ? t : "uint64", b);
             }
-            return b + "." + camel(member);
+            return b + "." + field_name(member);
         }
         if (auto bin = e.as_any<Binary>()) {
             auto br = bin.ref(a);
@@ -2575,6 +2585,11 @@ namespace {
                     g.paddings.insert(name);
                 }
                 if (fresh) {
+                    for (auto& other : order) {
+                        if (field_name(other) == field_name(name)) {
+                            return unexpect_loc_error(f, "fields {} and {} have the same Go name {}", other, name, field_name(name));
+                        }
+                    }
                     order.push_back(name);
                 }
                 else if (padding && it->second != t) {
@@ -2695,7 +2710,7 @@ namespace {
         {
             auto s = w.indent_scope();
             for (auto& n : order) {
-                w.writeln(camel(n), " ", p.members[n]);
+                w.writeln(field_name(n), " ", p.members[n]);
             }
         }
         w.writeln("}");
@@ -3017,7 +3032,7 @@ NAST_BACKEND_ENTRY(GoConfig) {
                         {
                             auto ind = e.w.indent_scope();
                             for (auto& m : order) {
-                                e.w.writeln(camel(m), " ", sp.members[m]);
+                                e.w.writeln(field_name(m), " ", sp.members[m]);
                             }
                         }
                         e.w.writeln("}");
