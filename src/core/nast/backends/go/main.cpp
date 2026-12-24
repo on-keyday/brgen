@@ -2603,13 +2603,13 @@ namespace {
         GoPrinter p{.a = a, .tables = tables, .lc = lowering::Context{a, tables}};
         auto r = fn.ref(a);
         if (owner) {
-            MAYBE_VOID(ok, check_method(a, tables, fn));
+            MAYBE_VOID(ok, check_method(a, tables, fn, true));
             std::vector<std::string> order;
             MAYBE_VOID(m, collect_members(p, owner.ref(a)->body, order));
             p.self_format = owner;
         }
         else {
-            MAYBE_VOID(ok, check_plain_function(a, tables, fn));
+            MAYBE_VOID(ok, check_plain_function(a, tables, fn, true));
         }
         std::string params;
         for (auto& prm : r->parameters) {

@@ -1308,7 +1308,7 @@ format のメソッドと、format の値を整数として読む所 (暗黙の�
   | 添字 | `tbl[len]` | index by a value of format F | 通す |
   | enum への変換 | `E(len)` | conversion of F to E | 通す |
 
-  同じ format への変換 (`Chunk(c)`) と、format 型の引数 (その fn は別の理由で断る) は
+  同じ format への変換 (`Chunk(c)`) と、同じ format の型の引数 (nast2go は format 型の引数を値で受け取る) は
   対象外。example/ と rebrgen/src/test の 356 file で出力が変わったのは quic_frame の
   StreamFrame / DatagramFrame の skip の理由だけ (`u8(hdr.type)`、hdr.type :VarInt。
   前から別の理由で断っていた)

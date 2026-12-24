@@ -69,7 +69,8 @@ namespace brgen::nast::backend {
     }
 
     // 読み書きの無い、失敗しない fn か。そうでなければ断る理由。
-    inline expected<void> check_plain_function(Arena& a, SideTables& tables, Node<Function> fn) {
+    // format_parameters: format 型の引数を値として受け取れる言語 (nast2go) は true。
+    inline expected<void> check_plain_function(Arena& a, SideTables& tables, Node<Function> fn, bool format_parameters = false) {
         auto r = fn.ref(a);
         if (auto* req = tables.table<Requirements>().get(fn)) {
             if (req->decode_peek || req->decode_backward || req->decode_remain || req->decode_offset ||
@@ -91,7 +92,7 @@ namespace brgen::nast::backend {
             return std::move(*bad);
         }
         for (auto& prm : r->parameters) {
-            if (format_of(a, prm.ref(a)->type)) {
+            if (!format_parameters && format_of(a, prm.ref(a)->type)) {
                 return unexpect_loc_error(prm, "fn parameter of a format type");
             }
         }
@@ -217,11 +218,11 @@ namespace brgen::nast::backend {
 
     // メソッドとして綴れるか。check_plain_function の条件に加えて、値を読むだけであること
     // (field に代入すると、呼ぶたびに値が変わる)。
-    inline expected<void> check_method(Arena& a, SideTables& tables, Node<Function> fn) {
+    inline expected<void> check_method(Arena& a, SideTables& tables, Node<Function> fn, bool format_parameters = false) {
         if (auto bad = assigns_own_field(a, tables, fn.ref(a)->body)) {
             return unexpect_loc_error(bad, "method {} assigns to a field", name_of(a, fn));
         }
-        return check_plain_function(a, tables, fn);
+        return check_plain_function(a, tables, fn, format_parameters);
     }
 
 }  // namespace brgen::nast::backend
