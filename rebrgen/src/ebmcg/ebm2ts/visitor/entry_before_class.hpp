@@ -1321,9 +1321,40 @@ DEFINE_VISITOR(entry_before) {
     };
 
     // Bitwise operations on ints of up to 32 bits (see ts_render_int32)
-    // and, without --use-bigint, on wider ones (see ts_render_bigint)
+    // and, without --use-bigint, on wider ones (see ts_render_bigint).
+    // `==` on arrays compares the identity in JS, so byte arrays go through a helper.
     config.binary_op_custom = [use_bigint](Context_Expression_BINARY_OP& bctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
+        if (bctx.bop == ebm::BinaryOp::equal || bctx.bop == ebm::BinaryOp::not_equal) {
+            // The peek of a terminator gives `buffer[0]` the type of the buffer, so an
+            // element takes its type from the array it is read from.
+            auto operand_type = [&](ebm::ExpressionRef ref) -> expected<ebm::TypeRef> {
+                MAYBE(expr, bctx.get(ref));
+                if (auto base = expr.body.base(); base && expr.body.kind == ebm::ExpressionKind::INDEX_ACCESS) {
+                    MAYBE(base_expr, bctx.get(*base));
+                    MAYBE(base_type, bctx.get(base_expr.body.type));
+                    if (auto element = base_type.body.element_type()) {
+                        return *element;
+                    }
+                }
+                return expr.body.type;
+            };
+            auto is_array = [&](ebm::TypeRef type) {
+                auto kind = bctx.get_kind(type);
+                return kind == ebm::TypeKind::ARRAY || kind == ebm::TypeKind::VECTOR;
+            };
+            MAYBE(left_type, operand_type(bctx.left));
+            MAYBE(right_type, operand_type(bctx.right));
+            if (is_array(left_type) || is_array(right_type)) {
+                if (!is_bytes_type(bctx, left_type) || !is_bytes_type(bctx, right_type)) {
+                    return unexpect_error("unsupported comparison of arrays that are not both byte arrays");
+                }
+                bctx.config().use_bytes_equal_helper = true;
+                MAYBE(left, bctx.visit(bctx.left));
+                MAYBE(right, bctx.visit(bctx.right));
+                return CODE(bctx.bop == ebm::BinaryOp::not_equal ? "!" : "", "brgen_bytes_equal(", left.to_writer(), ", ", right.to_writer(), ")");
+            }
+        }
         auto info = ts_int_info(bctx, bctx.type);
         if (!ts_is_bitwise(bctx.bop) || !info) {
             return pass;
@@ -1783,6 +1814,12 @@ DEFINE_VISITOR(entry_before) {
                 w.writeln("}");
                 w.writeln("return BigInt(value);");
             }
+            w.writeln("}");
+            w.writeln();
+        }
+        if (pctx.config().use_bytes_equal_helper) {
+            w.writeln("function brgen_bytes_equal(a", is_js ? "" : ": Uint8Array", ", b", is_js ? "" : ": Uint8Array", ")", is_js ? "" : ": boolean", " {");
+            w.indent_writeln("return a.length === b.length && a.every((value, i) => value === b[i]);");
             w.writeln("}");
             w.writeln();
         }
