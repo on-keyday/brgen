@@ -111,6 +111,36 @@ namespace CODEGEN_NAMESPACE {
         return fn->kind == ebm::FunctionKind::ENCODE;
     }
 
+    // Interfaces of the arms of every union field of the struct, innermost first.
+    // No STRUCT_DECL visit reaches these structs, so the enclosing struct emits them.
+    // Not exported: their names carry IR ids, which are not public API (ADR 0044).
+    inline expected<void> ts_write_variant_interfaces(auto& ctx, const ebm::StructDecl& decl, CodeWriter& w) {
+        return handle_fields(ctx, decl.fields, true, [&](ebm::StatementRef, const ebm::Statement& field) -> expected<void> {
+            auto field_decl = field.body.field_decl();
+            if (!field_decl) {
+                return {};
+            }
+            MAYBE(field_type, ctx.get(field_decl->field_type));
+            auto desc = field_type.body.struct_union_desc();
+            if (!desc) {
+                return {};
+            }
+            for (auto& member : desc->variant_desc.members.container) {
+                MAYBE(arm, ctx.template get_field<"body.id.struct_decl">(member));
+                MAYBE_VOID(nested, ts_write_variant_interfaces(ctx, arm, w));
+                MAYBE(name, ctx.visit(member));
+                MAYBE(fields, ctx.visit(arm.fields));
+                w.writeln("interface ", name.to_writer(), " {");
+                {
+                    auto scope = w.indent_scope();
+                    w.write(fields.to_writer());
+                }
+                w.writeln("}");
+            }
+            return {};
+        });
+    }
+
     // `{a: 0, b: [], ...}`: an object literal with every stored field of the
     // struct at its default value.
     inline expected<CodeWriter> ts_struct_init_literal(auto& ctx, const auto& struct_ref) {
@@ -660,7 +690,31 @@ DEFINE_VISITOR(entry_before) {
             return Result{};
         }
         MAYBE(type, fctx.visit(fctx.field_decl.field_type));
-        return CODELINE(name, ": ", type.to_writer(), ";");
+        // A union field stays unset until the decoder or a setter selects an arm.
+        const bool optional = fctx.get_kind(fctx.field_decl.field_type) == ebm::TypeKind::STRUCT_UNION;
+        return CODELINE(name, optional ? "?: " : ": ", type.to_writer(), ";");
+    };
+    // A field of a union arm: the static type of the base is the whole union, so
+    // narrow it to the arm. The arm was checked before by the surrounding condition.
+    config.member_access_custom = [is_js](Context_Expression_MEMBER_ACCESS& mctx) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        if (is_js) {
+            return pass;
+        }
+        auto field = mctx.get_field<"body.id.field_decl">(mctx.member);
+        if (!field) {
+            return pass;
+        }
+        auto parent = mctx.get_field<"struct_decl">(from_weak(field->parent_struct));
+        if (!parent || !parent->has_related_variant()) {
+            return pass;
+        }
+        MAYBE(field_id, mctx.get_field<"body.id">(mctx.member));
+        MAYBE(arm_type, get_struct_union_member_from_field(mctx, from_weak(field_id)));
+        MAYBE(arm, mctx.visit(arm_type));
+        MAYBE(base, mctx.visit(mctx.base));
+        MAYBE(name, mctx.identifier(mctx.member));
+        return CODE("(", base.to_writer(), " as ", arm.to_writer(), ").", name);
     };
 
     // Struct definition. In TS we emit an interface; in JS we skip the
@@ -687,6 +741,7 @@ DEFINE_VISITOR(entry_before) {
         using namespace CODEGEN_NAMESPACE;
         auto name = sctx.identifier();
         CodeWriter w;
+        MAYBE_VOID(arms, ts_write_variant_interfaces(sctx, sctx.struct_decl, w));
         w.writeln("export interface ", name, " {");
         return w;
     };
