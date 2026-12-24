@@ -663,6 +663,7 @@ DEFINE_VISITOR(entry_before) {
                 if (size->value() == 1) {
                     tmp_buffer = std::string(name);
                     tmp_buffer[0] = std::tolower(tmp_buffer[0]);
+                    tmp_buffer = escape_go_keyword(std::move(tmp_buffer));
                     w.writeln("func (", ctx.config().self_value, " *", ctx.identifier(fctx.func_decl.parent_format), ") ", name, "() ", ctx.config().function_return_type_separator, " bool ", ctx.config().begin_block);
                     {
                         auto scope = w.indent_scope();

@@ -42,6 +42,7 @@ DEFINE_VISITOR(Expression_MEMBER_ACCESS_before) {
             ident = prop_info->parent_struct_ident + ident;
             base = CODE(ctx.config().self_value);
         }
+        ident = escape_go_keyword(std::move(ident));
         if (prop_info->merge_mode != ebm::MergeMode::STRICT_TYPE) {
             return CODE(base.to_writer(), ".", ident, "(", args, ")");
         }
@@ -66,7 +67,7 @@ DEFINE_VISITOR(Expression_MEMBER_ACCESS_before) {
             if (ctx.config().bool_mapped_func.contains(get_id(comp->id)) || is_bool_mapped_getter(ctx, comp->id)) {
                 member_ident[0] = std::tolower(member_ident[0]);
             }
-            return CODE(base_, ".", member_ident, "(", args, ")");
+            return CODE(base_, ".", escape_go_keyword(std::move(member_ident)), "(", args, ")");
         }
     }
     MAYBE(member, ctx.get_field<"body.id">(ctx.member));

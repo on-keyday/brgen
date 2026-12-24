@@ -120,6 +120,22 @@ namespace ebm2go {
                (kind == ebm::TypeKind::UINT || kind == ebm::TypeKind::ARRAY);
     }
 
+    // The lower-cased (unexported) name of a method can be a Go keyword (`type()` of a
+    // field `type :u1`); such a name gets a trailing underscore. Exported names never
+    // collide with keywords, so the public API does not change.
+    inline std::string escape_go_keyword(std::string name) {
+        static constexpr std::string_view keywords[] = {
+            "break", "case", "chan", "const", "continue", "default", "defer", "else", "fallthrough",
+            "for", "func", "go", "goto", "if", "import", "interface", "map", "package", "range",
+            "return", "select", "struct", "switch", "type", "var"};
+        for (auto k : keywords) {
+            if (name == k) {
+                return name + "_";
+            }
+        }
+        return name;
+    }
+
     // Whether the getter returning a 1-bit value is emitted as a bool wrapper (exported)
     // plus the original under a lower-cased name (function_definition_start_wrapper).
     // Decided from the declaration itself, not from bool_mapped_func, which is filled only
