@@ -194,3 +194,15 @@ format WideSpan:
     a :u4
     b :u62
     c :u54
+
+# bit 順が target のバイト順に従う 1 バイトの群。lsb / msb の両方の形を IsLittleEndian で分ける。
+format NativeOneByte:
+    input.endian = config.endian.native
+    a :u3
+    b :u5
+
+# 2 バイト以上ではバイト順が決まらないので組まない。
+format NativeTwoBytes:
+    input.endian = config.endian.native
+    a :u4
+    b :u12

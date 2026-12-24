@@ -285,6 +285,8 @@ namespace {
         expected<void> stmt(CodeWriter& w, Node<Statement> s);
         expected<void> body(CodeWriter& w, Node<Body> b);
         expected<void> fn_stmt(CodeWriter& w, Node<Statement> s);
+        // if / else if / else の連なり (Match は先に If に直しておく)。
+        expected<void> if_chain(CodeWriter& w, Node<ConditionalExpr> c);
         expected<void> check_or_return(CodeWriter& w, Node<Expr> cond);
     };
 
@@ -521,6 +523,14 @@ namespace {
             auto r = expr(conv);
             implicit_open.erase(e.id());
             return r;
+        }
+        if (auto il = e.as_any<IsLittleEndian>()) {
+            if (il.ref(a)->order) {
+                // 実行時に決まるバイト順は Go ではまだ綴らない (前と同じ文で断る)。
+                return unexpect_loc_error(e, "{} is not supported as a Go expression yet", to_string(e.type()));
+            }
+            // target のバイト順。binary.NativeEndian が 1 を下位のバイトに置くか。
+            return std::string("(binary.NativeEndian.Uint16([]byte{1, 0}) == 1)");
         }
         if (auto p = e.as_any<Paren>()) {
             MAYBE(inner, expr(p.ref(a)->expr));
@@ -880,7 +890,32 @@ namespace {
         return n && known(*n) && is_go_int(*n) ? *n : "uint64";
     }
 
+    expected<void> GoPrinter::if_chain(CodeWriter& w, Node<ConditionalExpr> c) {
+        bool first = true;
+        for (auto& blk : c.ref(a)->blocks) {
+            auto cs = blk.as_any<ConditionalStatement>();
+            if (cs && !is_default_cond(a, cs.ref(a)->condition)) {
+                MAYBE(cond, expr(cs.ref(a)->condition));
+                w.writeln(first ? "if " : "} else if ", cond, " {");
+            }
+            else {
+                w.writeln(first ? "{" : "} else {");
+            }
+            first = false;
+            auto sc = w.indent_scope();
+            MAYBE_VOID(r, body(w, blk.ref(a)->body));
+        }
+        if (!first) {
+            w.writeln("}");
+        }
+        return {};
+    }
+
     expected<void> GoPrinter::stmt(CodeWriter& w, Node<Statement> s) {
+        if (auto c = s.as_any<If>()) {
+            // lowering が組んだ分岐 (bit 順を target のバイト順で選ぶ群など)。
+            return if_chain(w, c);
+        }
         if (auto as = s.as_any<Assign>()) {
             auto r = as.ref(a);
             if (auto f = format_value(r->value); f && (!r->assignee.ref(a)->type || format_of(a, r->assignee.ref(a)->type) != f)) {
@@ -1023,24 +1058,7 @@ namespace {
                 }
                 c = lowered;
             }
-            bool first = true;
-            for (auto& blk : c.ref(a)->blocks) {
-                auto cs = blk.as_any<ConditionalStatement>();
-                if (cs && !is_default_cond(a, cs.ref(a)->condition)) {
-                    MAYBE(cond, expr(cs.ref(a)->condition));
-                    w.writeln(first ? "if " : "} else if ", cond, " {");
-                }
-                else {
-                    w.writeln(first ? "{" : "} else {");
-                }
-                first = false;
-                auto sc = w.indent_scope();
-                MAYBE_VOID(r, body(w, blk.ref(a)->body));
-            }
-            if (!first) {
-                w.writeln("}");
-            }
-            return {};
+            return if_chain(w, c);
         }
         if (auto rl = s.as_any<RangeLoop>()) {
             // `for i in n:` は 0 から n - 1 まで。`for x in xs:` (配列) は要素を順に。
@@ -2175,8 +2193,8 @@ namespace {
             if (!shape) {
                 return unexpect_loc_error(g.fields.front(), "{}", lowering::bit_refusal_message(why));
             }
-            if (!native_width(shape->bytes)) {
-                return Walker::flat_group(g);  // lowering の文の形
+            if (!native_width(shape->bytes) || shape->follows_byte_order) {
+                return Walker::flat_group(g);  // lowering の文の形 (bit 順が決まらなければ IsLittleEndian で分ける)
             }
             auto first = g.fields.front();
             auto order = order_of(shape->byte_order, false);

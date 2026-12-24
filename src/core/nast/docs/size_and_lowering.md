@@ -1202,7 +1202,7 @@ example/ と rebrgen/src/test の nast2go で、前者 43 行 / 後者 11 行。
 - ~~R1~~ 実装済み (下)
 - R2: 意味を ebmgen の transform/bit_fields.cpp に合わせる。象限の意味を nast で新しく
   決めるならユーザーの判断
-- R3: lsb / msb の両方で組み、`IsLittleEndian(order=null)` の If の 2 つの腕にする
+- ~~R3~~ 実装済み (下)
 - ~~R4~~ 実装済み (下)
 - R6: `[N]uK` (N は定数、K < 8) を N 個の要素に展開し、target を `arr[i]` にする
 - F: 子が平らな field だけなら親の群に展開する
@@ -1240,6 +1240,26 @@ routed_bits_merge (main の 974d086c と同じ入力) が nast2go で通る。
   ちょうど 8 バイトに載る形を big / little で、15 field の 120 ビット。全 bit 1 / 0 / 交互 /
   field ごとに違う値 / 途中で切れる入力)。Go で各形の 20 万組の乱数の値を参照の pack と比べた
 - nast2go の corpus で増えたのは feature_test/bit_fields の BitFields だけ
+
+### bit 順が target / 実行時のバイト順に従う 1 バイトの群 (R3、2026-12-24)
+
+`input.endian = config.endian.native` (または実行時に決まる順) で input.bit_order の無い
+1 バイトの群は、bit 順がバイト順に従うので静的に決まらない。order_of は断らずに follow を
+立て、lower_bit_group_decode / encode が lsb の形と msb の形を組んで
+`if IsLittleEndian(order) { lsb } else { msb }` にする (order が null なら target の順)。
+2 バイト以上はバイト順も決まらないので、前と同じく断る。分岐を跨ぐ群も断ったまま
+(位置ごとの形の両方を組むのは未着手)。
+
+- BitGroupShape::follows_byte_order: nast2go の flat_group (1 つの整数を読む native な形) は
+  これが立てば lowering の文の形に落とす
+- nast2go: lowering が組んだ If を stmt で綴る (fn の本体の if 連なりと同じ if_chain)。
+  IsLittleEndian は target の順だけ `(binary.NativeEndian.Uint16([]byte{1, 0}) == 1)`、
+  実行時の順は前と同じ文で断る
+- 試験: pipeline の NativeOneByte / NativeTwoBytes、unictest の native_bits (往復のみ。
+  どの bit を取るかは target で変わる)。Go で 2 バイトの全入力について、native の版が
+  little の版と、条件を true / false に固定した版がそれぞれ little / big の版と同じ値を
+  読み、書き戻すことを確かめた (この host で通らない腕も)
+- nast2go の corpus で増えたのは bpf の Instruction と test_cases の NativeBitField
 
 ### nast2go (2026-11-18 作り直し、`backends/go` + `backend/codec.hpp`)
 

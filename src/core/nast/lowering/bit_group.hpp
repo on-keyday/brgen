@@ -188,6 +188,9 @@ namespace brgen::nast::lowering {
         std::size_t bytes = 0;
         Endian byte_order = Endian::big;
         bool lsb = false;
+        // bit 順が実行時か target で決まるバイト順に従う 1 バイトの群。lsb / shift は
+        // msb の形で、読み書きの文 (lower_bit_group_*) は IsLittleEndian で両方に分ける。
+        bool follows_byte_order = false;
         std::vector<BitGroupMember> members;
     };
 

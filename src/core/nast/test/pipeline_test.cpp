@@ -460,6 +460,22 @@ namespace {
             }
         }
         {
+            auto gs = groups_of("NativeOneByte");
+            check(gs.size() == 1, "NativeOneByte: 群が 1 つ");
+            if (gs.size() == 1) {
+                auto r = build(gs[0]);
+                check_eq(r.why, "", "1 バイトなら target のバイト順に従う bit 順も組める");
+                check(r.dec.size() == 1 && r.dec[0].starts_with("if ") && r.enc.size() == 1 && r.enc[0].starts_with("if "),
+                      "NativeOneByte: 読み書きは IsLittleEndian の if 1 つ");
+                const char* why = nullptr;
+                auto shape = lowering::bit_group_shape(c, gs[0], &why);
+                check(shape && shape->follows_byte_order, "NativeOneByte: shape は bit 順が決まらないことを示す");
+            }
+            auto two = groups_of("NativeTwoBytes");
+            check(two.size() == 1 && build(two[0]).why == "multi-byte group whose byte order is decided at run time or by the target",
+                  "NativeTwoBytes: 2 バイトは組めない");
+        }
+        {
             auto gs = groups_of("DynamicBitOrder");
             check(gs.size() == 1, "DynamicBitOrder: 群が 1 つ");
             if (gs.size() == 1) {

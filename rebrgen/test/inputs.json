@@ -966,5 +966,53 @@
         "source": "$WORK_DIR/src/test/wide_bits.bgn",
         "failure_case": false,
         "hex": true
+    },
+    {
+        "name": "native_bits_alt",
+        "binary": "$WORK_DIR/test/binary_data/native_bits/alt.dat",
+        "format_name": "NativeBits",
+        "source": "$WORK_DIR/src/test/native_bits.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "native_bits_cut",
+        "binary": "$WORK_DIR/test/binary_data/native_bits/cut.dat",
+        "format_name": "NativeBits",
+        "source": "$WORK_DIR/src/test/native_bits.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "native_bits_edges",
+        "binary": "$WORK_DIR/test/binary_data/native_bits/edges.dat",
+        "format_name": "NativeBits",
+        "source": "$WORK_DIR/src/test/native_bits.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "native_bits_inner",
+        "binary": "$WORK_DIR/test/binary_data/native_bits/inner.dat",
+        "format_name": "NativeBits",
+        "source": "$WORK_DIR/src/test/native_bits.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "native_bits_ones",
+        "binary": "$WORK_DIR/test/binary_data/native_bits/ones.dat",
+        "format_name": "NativeBits",
+        "source": "$WORK_DIR/src/test/native_bits.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "native_bits_zeros",
+        "binary": "$WORK_DIR/test/binary_data/native_bits/zeros.dat",
+        "format_name": "NativeBits",
+        "source": "$WORK_DIR/src/test/native_bits.bgn",
+        "failure_case": false,
+        "hex": true
     }
 ]
