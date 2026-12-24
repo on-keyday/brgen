@@ -542,6 +542,30 @@ namespace {
                     need_here = need;  // 差し替えた木を、元の式の置き場所に綴る
                     return expr(lowered);
                 }
+                // バイト列と文字列リテラルの比較 (`magic == "CDF\x01"`)。Go では
+                // string(b) == "..." (比較だけなら確保しない)。
+                auto str = strip_paren(a, br->left).as_any<StrLiteral>();
+                auto other = br->right;
+                if (!str) {
+                    str = strip_paren(a, br->right).as_any<StrLiteral>();
+                    other = br->left;
+                }
+                if (str) {
+                    std::string bytes;
+                    if (!futils::base64::decode(str.ref(a)->binary_value, bytes)) {
+                        return unexpect_loc_error(str, "string literal that cannot be decoded");
+                    }
+                    auto t = type_of(other);
+                    if (!t.starts_with("[") || t.substr(t.find(']') + 1) != "uint8") {
+                        return unexpect_loc_error(e, "comparing {} with a string literal", t);
+                    }
+                    MAYBE(o, as_type(other, "[]uint8"));
+                    auto text = std::format("string({}) {} {}", o, br->op == BinaryOp::equal ? "==" : "!=", go_bytes(bytes));
+                    if (precedence::wrap<GoPrec>(need, br->op)) {
+                        return "(" + text + ")";
+                    }
+                    return text;
+                }
             }
             MAYBE(text, ([&]() -> expected<std::string> {
             MAYBE(l, sub(br->left, precedence::operand_need<GoPrec>(br->op, precedence::Side::left)));
