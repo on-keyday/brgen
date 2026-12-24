@@ -487,7 +487,10 @@ DEFINE_VISITOR(entry_before) {
             if (!is_nil(rctx.value)) {
                 auto vexpr = rctx.get(rctx.value);
                 if (vexpr && vexpr->body.kind == ebm::ExpressionKind::CALL) {
+                    auto add = rctx.add_writer();
                     MAYBE(val, rctx.visit(rctx.value));
+                    MAYBE(got, rctx.get_writer());
+                    w.merge(std::move(got.get()));
                     w.writeln(val.to_string(), ";");
                 }
             }
@@ -498,7 +501,11 @@ DEFINE_VISITOR(entry_before) {
             w.writeln("return;");
             return w;
         }
+        // a value such as `if`/`match` writes statements before the return through the added writer
+        auto add = rctx.add_writer();
         MAYBE(val, rctx.visit(rctx.value));
+        MAYBE(got, rctx.get_writer());
+        w.merge(std::move(got.get()));
         auto txt = val.to_string();
         if (txt.empty()) {
             w.writeln("return;");
