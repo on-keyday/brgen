@@ -21,10 +21,27 @@
 #include "io_helpers.hpp"
 DEFINE_VISITOR(entry_before) {
     using namespace CODEGEN_NAMESPACE;
+    for (const auto& stmt : ctx.module().module().statements) {
+        if (stmt.body.kind != ebm::StatementKind::PROGRAM_DECL) {
+            continue;
+        }
+        for (const auto& ref : stmt.body.block()->container) {
+            MAYBE(declaration, ctx.get(ref));  // the reference can be an alias, too
+            if (declaration.body.kind == ebm::StatementKind::VARIABLE_DECL) {
+                ctx.config().global_variables.insert(get_id(declaration.id));
+            }
+        }
+    }
+    // An expression can name the variable by an alias of its declaration
+    for (const auto& alias : ctx.module().module().aliases) {
+        if (alias.hint == ebm::AliasHint::STATEMENT && ctx.config().global_variables.contains(alias.to.id.value())) {
+            ctx.config().global_variables.insert(alias.from.id.value());
+        }
+    }
     // Two classes of the same name would silently become one
     std::unordered_map<std::string, std::string> original_names;
     for (const auto& stmt : ctx.module().module().statements) {
-        if (stmt.body.kind != ebm::StatementKind::ENUM_DECL && stmt.body.kind != ebm::StatementKind::STRUCT_DECL) {
+        if (stmt.body.kind != ebm::StatementKind::ENUM_DECL && stmt.body.kind != ebm::StatementKind::STRUCT_DECL && !ctx.config().global_variables.contains(get_id(stmt.id))) {
             continue;
         }
         const auto* original = ctx.module().get_identifier(stmt.id);

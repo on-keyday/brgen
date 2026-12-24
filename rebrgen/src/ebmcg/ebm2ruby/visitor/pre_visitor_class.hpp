@@ -46,20 +46,29 @@ inline bool is_ruby_builtin_constant(std::string_view name) {
 
 DEFINE_VISITOR(pre_visitor) {
     using namespace CODEGEN_NAMESPACE;
-    // Ruby treats lowercase identifiers as locals/methods. Enum members, classes and the
-    // modules of enums must be constants (uppercase first letter).
+    // Ruby treats lowercase identifiers as locals/methods. Enum members, classes, the modules
+    // of enums and the variables outside of all functions, which methods read, must be
+    // constants (uppercase first letter).
     ctx.module().set_identifier_modifier(
         [&visitor = ctx.visitor](ebm::StatementRef ref, std::string& name) {
             InitialContext ictx{.visitor = visitor};
             const auto kind = ictx.get_kind(ref);
+            const bool is_variable = kind == ebm::StatementKind::VARIABLE_DECL || kind == ebm::StatementKind::PARAMETER_DECL;
+            if (is_variable && !ictx.config().global_variables.contains(get_id(ref))) {
+                // A method cannot assign a constant, and a parameter cannot be one
+                if (!name.empty() && std::isupper(static_cast<unsigned char>(name[0]))) {
+                    name.insert(0, "_");
+                }
+                return;
+            }
             const bool is_class = kind == ebm::StatementKind::ENUM_DECL || kind == ebm::StatementKind::STRUCT_DECL;
-            if (!is_class && kind != ebm::StatementKind::ENUM_MEMBER_DECL) {
+            if (!is_variable && !is_class && kind != ebm::StatementKind::ENUM_MEMBER_DECL) {
                 return;
             }
             if (!name.empty() && std::islower(static_cast<unsigned char>(name[0]))) {
                 name[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(name[0])));
             }
-            if (is_class && is_ruby_builtin_constant(name)) {
+            if ((is_class || is_variable) && is_ruby_builtin_constant(name)) {
                 name += "_ebm";
             }
         });
