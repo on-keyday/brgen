@@ -1486,6 +1486,12 @@ DEFINE_VISITOR(entry_before) {
             MAYBE(call_expr, tctx.get(src_expr_id));
             source_type = call_expr.body.type;
         }
+        if (auto source_kind = tctx.get_kind(source_type); source_kind == ebm::TypeKind::STRUCT || source_kind == ebm::TypeKind::RECURSIVE_STRUCT) {
+            if (target_int || target_t.body.kind == ebm::TypeKind::ENUM) {
+                // Rendered as is, it would compare an object with a number: always false
+                return unexpect_error("unsupported cast of a format to an integer or enum: the format has no function that converts it");
+            }
+        }
         auto source_int = ts_int_info(tctx, source_type);
         if (!source_int && target_int && target_int->bits <= 32 && tctx.is(ebm::TypeKind::USIZE, source_type)) {
             source_int = TsIntInfo{.is_signed = false, .bits = 64};
