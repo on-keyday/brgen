@@ -70,6 +70,10 @@ namespace ebmgen {
             if (timer) {
                 timer("derive very slow bit ops");
             }
+            MAYBE_VOID(unsupported, replace_unsupported_byte_io(ctx));
+            if (timer) {
+                timer("replace unsupported byte io");
+            }
         }
         if (!debug) {
             MAYBE_VOID(remove_unused, remove_unused_object(ctx, timer));

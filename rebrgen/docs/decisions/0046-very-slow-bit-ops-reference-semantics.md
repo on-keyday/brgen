@@ -100,6 +100,20 @@ very_slow_bit_ops (bit 単位 IO の dual 実装) を、brgen 言語の 3 軸ビ
   `current_byte` を companion に seed する。encode 終了後の端数 bit の flush は
   最上位呼び出し側の責務 (ADR 0046 原則 5)。
 
+## 追記 (2026-12-24): byte 版が生成できないとき
+
+byte 境界に揃う group を作れない端数 bit の IO には byte 版の表現が無く、各
+バックエンドは生成時に error にする (黙って落とさない)。`--very-slow-bit-ops` を
+付けたときは、その format の byte 版の encode / decode の本体を ERROR_REPORT に
+差し替え、呼ぶと実行時に error になるようにする
+(`transform/unsupported_byte_io.cpp`)。bit 版だけで表現できる format も、flag 付き
+なら全体を生成できるようにするためである。
+
+- 片方だけが未対応でも encode と decode を対で差し替える。片方だけが動く状態を
+  作らない。
+- それを呼ぶ側の format は差し替えない。呼ばれた側の error がそのまま伝わる。
+- flag が無いときは何もしない。byte 版を生成できない format は生成 error のまま。
+
 ## 段階計画
 
 1. v1: 参照マシンを 3 軸パラメータ付きで実装、配線はデフォルト

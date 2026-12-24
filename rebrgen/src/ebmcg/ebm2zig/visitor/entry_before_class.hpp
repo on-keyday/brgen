@@ -470,6 +470,15 @@ DEFINE_VISITOR(entry_before) {
             if (fctx.func_decl.kind == ebm::FunctionKind::DECODE) {
                 w.writeln("_ = &allocator;");
             }
+            // A body that only reports an error (ebmgen: replace_unsupported_byte_io) uses
+            // neither the value nor the stream
+            if (auto body = fctx.get_field<"block">(fctx.func_decl.body);
+                body && body->container.size() == 1 && fctx.get_kind(body->container[0]) == ebm::StatementKind::ERROR_REPORT) {
+                w.writeln("_ = &self;");
+                if (!fctx.func_decl.params.container.empty()) {
+                    w.writeln("_ = &", ctx.identifier(fctx.func_decl.params.container[0]), ";");
+                }
+            }
             // Suppress unused parameter warnings for state variables and the
             // RuntimeState companion (zig errors on unused parameters)
             for (auto& param_ref : fctx.func_decl.params.container) {
