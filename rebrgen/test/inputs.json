@@ -2590,5 +2590,29 @@
         "source": "$WORK_DIR/../example/tor.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "vector_of_vector_square",
+        "binary": "$WORK_DIR/test/binary_data/vector_of_vector/square.dat",
+        "format_name": "VecVec",
+        "source": "$WORK_DIR/src/test/vector_of_vector.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "vector_of_vector_empty",
+        "binary": "$WORK_DIR/test/binary_data/vector_of_vector/empty.dat",
+        "format_name": "VecVec",
+        "source": "$WORK_DIR/src/test/vector_of_vector.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "vector_of_vector_short",
+        "binary": "$WORK_DIR/test/binary_data/vector_of_vector/short.dat",
+        "format_name": "VecVec",
+        "source": "$WORK_DIR/src/test/vector_of_vector.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]

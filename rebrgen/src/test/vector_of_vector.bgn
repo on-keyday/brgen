@@ -1,0 +1,5 @@
+# a vector whose elements are vectors of the same length
+
+format VecVec:
+    n :u8
+    rows :[n][n]u16
