@@ -216,9 +216,18 @@ namespace CODEGEN_NAMESPACE {
         return bop == ebm::BinaryOp::bit_and && (small_literal(left) || small_literal(right));
     }
 
-    // Convert the int32 `value` to the value it stands for in a 32 bit type.
+    // Reduce the int32 `value` to the value its low bits stand for in a type of
+    // up to 32 bits.
     inline Result ts_int32_to_value(const TsIntInfo& to, Result value) {
-        return CODE("(", value.to_writer(), to.is_signed ? " | 0)" : " >>> 0)");
+        if (to.bits == 32) {
+            return CODE("(", value.to_writer(), to.is_signed ? " | 0)" : " >>> 0)");
+        }
+        if (to.is_signed) {
+            // Move the sign bit to bit 31 and shift it back down
+            auto unused = std::to_string(32 - to.bits);
+            return CODE("((", value.to_writer(), " << ", unused, ") >> ", unused, ")");
+        }
+        return CODE("(", value.to_writer(), " & ", std::to_string((std::uint64_t(1) << to.bits) - 1), ")");
     }
 
     // --- Integers of more than 32 bits ---------------------------------------
@@ -1297,8 +1306,10 @@ DEFINE_VISITOR(entry_before) {
         if (source_bigint && !target_bigint) {
             return CODE("Number(", src.to_writer(), ")");
         }
-        if (target_int && source_int && target_int->bits == 32 && source_int->bits == 32 &&
-            target_int->is_signed != source_int->is_signed) {
+        // Conversions from or to a signed type of up to 32 bits
+        if (target_int && source_int && target_int->bits <= 32 && source_int->bits <= 32 &&
+            (target_int->is_signed || source_int->is_signed) &&
+            ts_cast_may_change_value(*source_int, *target_int)) {
             MAYBE(bits, ts_render_int32(tctx, src_expr_id));
             return ts_int32_to_value(*target_int, bits);
         }
