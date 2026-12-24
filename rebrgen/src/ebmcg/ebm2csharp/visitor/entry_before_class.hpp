@@ -163,6 +163,7 @@ public sealed class BgnOutput {
     }
     public byte[] ToBytes() { byte[] r = new byte[offset]; System.Array.Copy(buf, 0, r, 0, offset); return r; }
 }
+static T[] FillArray<T>(T[] a, System.Func<T> f) { for (int i = 0; i < a.Length; i++) { a[i] = f(); } return a; }
 static T[] Append<T>(T[] a, T v) { T[] r = new T[a.Length + 1]; System.Array.Copy(a, 0, r, 0, a.Length); r[a.Length] = v; return r; }
 )";
     }
@@ -555,6 +556,23 @@ DEFINE_VISITOR(entry_before) {
                     return Result("new byte[" + len + "]");
                 }
                 MAYBE(elem_txt, dctx.visit(elem));
+                // The elements of a fixed length array exist from the start: decode reads into
+                // items[i], and a value that was never decoded can be encoded.
+                // `new T[N]` alone leaves null in every slot.
+                if (t.body.kind == ebm::TypeKind::ARRAY && len != "0") {
+                    MAYBE(elem_type, dctx.get(elem));
+                    switch (elem_type.body.kind) {
+                        case ebm::TypeKind::STRUCT:
+                        case ebm::TypeKind::RECURSIVE_STRUCT:
+                        case ebm::TypeKind::ARRAY:
+                        case ebm::TypeKind::VECTOR: {
+                            MAYBE(elem_default, as_DEFAULT_VALUE(dctx, elem));
+                            return CODE("FillArray(", csharp_new_array(elem_txt.to_string(), len), ", () => ", elem_default.to_writer(), ")");
+                        }
+                        default:
+                            break;
+                    }
+                }
                 return Result(csharp_new_array(elem_txt.to_string(), len));
             }
             case ebm::TypeKind::STRUCT:

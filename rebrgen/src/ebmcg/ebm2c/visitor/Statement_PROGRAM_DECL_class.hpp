@@ -214,6 +214,28 @@ DEFINE_VISITOR_CLASS(Statement_PROGRAM_DECL) {
 )a");
     }
 
+    // An array holds its elements by value, so C accepts the array type only where
+    // the element type is complete. Returns the struct whose definition the type has
+    // to wait for, or nullopt when it can be declared before all structs.
+    static std::optional<std::uint64_t> array_element_struct(Context & ctx, ebm::TypeRef type_ref) {
+        bool in_array = false;
+        for (;;) {
+            auto type = ctx.get(type_ref);
+            if (!type) {
+                return std::nullopt;
+            }
+            if (type->body.kind == ebm::TypeKind::ARRAY) {
+                in_array = true;
+                type_ref = *type->body.element_type();
+                continue;
+            }
+            if (in_array && type->body.kind == ebm::TypeKind::STRUCT) {
+                return get_id(*type->body.id());
+            }
+            return std::nullopt;
+        }
+    }
+
     DEFINE_VISITOR_FUNCTION(Statement_PROGRAM_DECL) {
         using namespace CODEGEN_NAMESPACE;
         C_Context c_ctx;
@@ -304,6 +326,66 @@ DEFINE_VISITOR_CLASS(Statement_PROGRAM_DECL) {
             w.writeln("#endif");
         };
 
+        auto write_array_type = [&](const ebm2c::ArrayType& a) -> expected<void> {
+            MAYBE(elem_type, ctx.visit(a.elem_type));
+            MAYBE(self_type, ctx.visit(a.self_type));
+            w.writeln("typedef ", elem_type.to_writer(), " ", self_type.to_writer(), "[", std::to_string(a.size), "];");
+            w.writeln("");
+            return {};
+        };
+        std::set<std::string> defined_vector_types;
+        auto write_vector_type = [&](const ebm2c::VectorType& v) -> expected<void> {
+            MAYBE(self_type, ctx.visit(v.self_type));
+            if (defined_vector_types.insert(self_type.to_string()).second == false) {
+                return {};
+            }
+            MAYBE(elem_type, ctx.visit(v.elem_type));
+            w.writeln("typedef struct {");
+            {
+                auto scope = w.indent_scope();
+                w.writeln(elem_type.to_writer(), "* data;");
+                w.writeln(ctx.config().usize_type_name, " size;");
+                w.writeln(ctx.config().usize_type_name, " capacity;");
+            }
+            w.writeln("} ", self_type.to_writer(), ";");
+            w.writeln("");
+            return {};
+        };
+        // Array types over a struct, and vectors of such arrays, follow the definition
+        // of that struct. ARRAY_OF / VECTOR_OF can be supplied by the user, in which
+        // case the generated typedefs are left out, here as in the prologue.
+        auto write_types_after_struct = [&](std::uint64_t struct_id) -> expected<void> {
+            bool any = false;
+            for (auto& a : c_ctx.array_types) {
+                if (array_element_struct(ctx, a.self_type) != struct_id) {
+                    continue;
+                }
+                if (!any) {
+                    w.writeln("#ifdef EBM_DEFINE_ARRAY_TYPES");
+                    any = true;
+                }
+                MAYBE_VOID(ok, write_array_type(a));
+            }
+            if (any) {
+                w.writeln("#endif");
+            }
+            any = false;
+            for (auto& v : c_ctx.vector_types) {
+                if (array_element_struct(ctx, v.elem_type) != struct_id) {
+                    continue;
+                }
+                if (!any) {
+                    w.writeln("#ifdef EBM_DEFINE_VECTOR_TYPES");
+                    any = true;
+                }
+                MAYBE_VOID(ok, write_vector_type(v));
+            }
+            if (any) {
+                w.writeln("#endif");
+            }
+            return {};
+        };
+
         auto header_prologue = [&]() -> expected<void> {
             w.writeln("#pragma once");
             if (!ctx.flags().no_std_header) {
@@ -339,12 +421,12 @@ DEFINE_VISITOR_CLASS(Statement_PROGRAM_DECL) {
                 w.writeln("// Array type definitions");
                 w.writeln("#ifndef ARRAY_OF");
                 w.writeln("#define ARRAY_OF(type, size) ArrayOf_##type##_##size");
+                w.writeln("#define EBM_DEFINE_ARRAY_TYPES");
                 for (auto& a : c_ctx.array_types) {
-                    MAYBE(elem_type, ctx.visit(a.elem_type));
-                    MAYBE(self_type, ctx.visit(a.self_type));
-                    auto size_str = std::to_string(a.size);
-                    w.writeln("typedef ", elem_type.to_writer(), " ", self_type.to_writer(), "[", size_str, "];");
-                    w.writeln("");
+                    if (array_element_struct(ctx, a.self_type)) {
+                        continue;  // written after the struct
+                    }
+                    MAYBE_VOID(ok, write_array_type(a));
                 }
                 w.writeln("#endif");
             }
@@ -352,6 +434,7 @@ DEFINE_VISITOR_CLASS(Statement_PROGRAM_DECL) {
                 w.writeln("// Vector type definitions");
                 w.writeln("#ifndef VECTOR_OF");
                 w.writeln("#define VECTOR_OF(type) type##_vector");
+                w.writeln("#define EBM_DEFINE_VECTOR_TYPES");
                 w.writeln("typedef struct {");
                 {
                     auto scope = w.indent_scope();
@@ -360,14 +443,13 @@ DEFINE_VISITOR_CLASS(Statement_PROGRAM_DECL) {
                     w.writeln("size_t capacity;");
                 }
                 w.writeln("} VECTOR_OF(void);");
-                std::set<std::string> defined_vector_types;
                 // The EncoderInput.emit handler signature references
                 // VECTOR_OF(uint8_t) unconditionally, so always define it even
                 // when no format uses a u8 vector.
                 {
                     auto u8_name = ctx.config().uint_prefix + "8" + ctx.config().uint_suffix;
                     // key must match ctx.visit(v.self_type)'s output form used by
-                    // the dedupe loop below
+                    // write_vector_type
                     defined_vector_types.insert("VECTOR_OF(" + u8_name + ")");
                     w.writeln("typedef struct {");
                     {
@@ -380,20 +462,10 @@ DEFINE_VISITOR_CLASS(Statement_PROGRAM_DECL) {
                     w.writeln("");
                 }
                 for (auto& v : c_ctx.vector_types) {
-                    MAYBE(self_type, ctx.visit(v.self_type));
-                    if (defined_vector_types.insert(self_type.to_string()).second == false) {
-                        continue;
+                    if (array_element_struct(ctx, v.elem_type)) {
+                        continue;  // written after the struct
                     }
-                    MAYBE(elem_type, ctx.visit(v.elem_type));
-                    w.writeln("typedef struct {");
-                    {
-                        auto scope = w.indent_scope();
-                        w.writeln(elem_type.to_writer(), "* data;");
-                        w.writeln(ctx.config().usize_type_name, " size;");
-                        w.writeln(ctx.config().usize_type_name, " capacity;");
-                    }
-                    w.writeln("} ", self_type.to_writer(), ";");
-                    w.writeln("");
+                    MAYBE_VOID(ok, write_vector_type(v));
                 }
                 w.writeln("#endif");
                 w.writeln("");
@@ -591,6 +663,7 @@ DEFINE_VISITOR_CLASS(Statement_PROGRAM_DECL) {
                 scope.execute();
                 w.writeln("};");
                 w.writeln("");
+                MAYBE_VOID(types_ok, write_types_after_struct(get_id(s.id)));
 
                 for (auto& prop_ref : s.properties) {
                     auto prop = ctx.get_field<"property_decl">(prop_ref);
