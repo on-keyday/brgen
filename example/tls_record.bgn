@@ -288,6 +288,9 @@ format QUICVarint:
         2 => value :u30
         3 => value :u62
 
+    fn u64() -> u64:
+        return value
+
 format TransportParameter:
     id :QUICVarint
     length :QUICVarint
