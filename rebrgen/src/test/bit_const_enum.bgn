@@ -1,0 +1,18 @@
+# The constant that opens the group is an enum member.
+# The values after the constants are asserted at the end so that decoding checks each
+# field; comparing the encoded bytes alone would miss a decoder and an encoder that
+# are wrong in the same way.
+enum BitConstKind:
+    :u4
+    first = 4
+    second = 5
+
+format BitConstEnum:
+    v :BitConstKind(BitConstKind.first)
+    a :u4
+    b :u4
+    c :u4
+    d :u8(0xb4)
+    a == 0x7
+    b == 0x3
+    c == 0x6

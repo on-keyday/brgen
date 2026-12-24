@@ -3,6 +3,7 @@
 #include "ebmgen/convert/helper.hpp"
 #include "transform.hpp"
 #include <testutil/timer.h>
+#include <algorithm>
 #include <cstddef>
 #include <queue>
 #include "../convert/helper.hpp"
@@ -553,37 +554,81 @@ namespace ebmgen {
         return {};
     }
 
-    expected<void> lowered_dynamic_bit_io(CFGContext& tctx, bool write) {
-        auto& ctx = tctx.tctx.context();
-        auto& all_statements = tctx.tctx.statement_repository().get_all();
-        auto current_added = all_statements.size();
+    // Every node of the control flow graph, each one after all nodes that lead to it
+    // (loop back edges aside).
+    std::vector<std::shared_ptr<CFG>> nodes_in_control_flow_order(const CFGStack& stack) {
+        std::vector<std::shared_ptr<CFG>> order;
+        std::vector<std::shared_ptr<CFG>> post_order;
+        std::set<std::shared_ptr<CFG>> visited;
+        auto visit = [&](auto&& self, const std::shared_ptr<CFG>& node) -> void {
+            if (!visited.insert(node).second) {
+                return;
+            }
+            for (auto& next : node->next) {
+                self(self, next);
+            }
+            post_order.push_back(node);
+        };
+        auto visit_from = [&](const std::shared_ptr<CFG>& entry) {
+            visit(visit, entry);
+            order.insert(order.end(), post_order.rbegin(), post_order.rend());
+            post_order.clear();
+        };
+        // A lowered statement is a graph of its own. If it is a loop, its entry has the
+        // back edge as a predecessor.
+        std::set<std::shared_ptr<CFG>> lowered_entries;
+        for (auto& [id, node] : stack.cfg_map) {
+            for (auto& lowered : node->lowered) {
+                lowered_entries.insert(lowered.start);
+            }
+        }
+        for (auto& [id, node] : stack.cfg_map) {
+            if (lowered_entries.contains(node) || std::ranges::all_of(node->prev, [](auto& prev) { return prev.expired(); })) {
+                visit_from(node);
+            }
+        }
+        for (auto& [id, node] : stack.cfg_map) {
+            visit_from(node);  // whatever no entry leads to
+        }
+        return order;
+    }
 
-        for (size_t i = 0; i < current_added; ++i) {
-            auto block = get_block(all_statements[i].body);
-            if (!block) {
+    expected<void> lowered_dynamic_bit_io(CFGContext& tctx, bool write) {
+        // A bit field belongs to the group that the fields before it have opened, so a
+        // group must be found from its first field, and its fields must not open another
+        // one. The first field may be in a nested block (a field with a constant is
+        // wrapped together with its assertion) and later ones in the arms of a branch:
+        // going through the statements block by block gets both the order and the
+        // extent of the groups wrong.
+        //
+        // Only a statement of a block opens a group. A field that is the whole body of a
+        // loop, the element of `[n]u1`, is not: its group would consist of the same
+        // statement several times over.
+        std::unordered_set<std::uint64_t> in_block;
+        for (auto& stmt : tctx.tctx.statement_repository().get_all()) {
+            if (auto block = get_block(stmt.body)) {
+                for (auto& ref : block->container) {
+                    in_block.insert(get_id(ref));
+                }
+            }
+        }
+        std::set<std::shared_ptr<CFG>> handled;
+        for (auto& node : nodes_in_control_flow_order(tctx.stack)) {
+            if (!in_block.contains(get_id(node->original_node)) || handled.contains(node)) {
                 continue;
             }
-            std::set<std::shared_ptr<CFG>> handled;
-            for (auto& ref : block->container) {
-                MAYBE(stmt, tctx.tctx.statement_repository().get(ref));
-                if (auto r = get_io(stmt, write); r && r->size.unit == ebm::SizeUnit::BIT_FIXED) {
-                    auto found = tctx.stack.cfg_map.find(get_id(stmt.id));
-                    if (found == tctx.stack.cfg_map.end()) {
-                        return unexpect_error("no cfg found for {}:{}", get_id(stmt.id), to_string(stmt.body.kind));
-                    }
-                    if (handled.contains(found->second)) {
-                        continue;
-                    }
-                    auto finalized_routes = search_byte_aligned_route(tctx, found->second, r->size.size()->value(), write);
-                    if (finalized_routes.size()) {
-                        MAYBE_VOID(added, add_lowered_bit_io(tctx, r->io_ref, finalized_routes, write));
-                        for (auto& fin : finalized_routes) {
-                            for (auto& node : fin.route) {
-                                handled.insert(node);
-                            }
-                        }
-                    }
-                }
+            MAYBE(stmt, tctx.tctx.statement_repository().get(node->original_node));
+            auto r = get_io(stmt, write);
+            if (!r || r->size.unit != ebm::SizeUnit::BIT_FIXED) {
+                continue;
+            }
+            auto finalized_routes = search_byte_aligned_route(tctx, node, r->size.size()->value(), write);
+            if (finalized_routes.empty()) {
+                continue;
+            }
+            MAYBE_VOID(added, add_lowered_bit_io(tctx, r->io_ref, finalized_routes, write));
+            for (auto& fin : finalized_routes) {
+                handled.insert(fin.route.begin(), fin.route.end());
             }
         }
         return {};

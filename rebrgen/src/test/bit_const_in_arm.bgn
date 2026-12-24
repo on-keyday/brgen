@@ -1,0 +1,15 @@
+# The group with the constant lies inside one arm of a branch.
+# The values after the constants are asserted at the end so that decoding checks each
+# field; comparing the encoded bytes alone would miss a decoder and an encoder that
+# are wrong in the same way.
+format BitConstInArm:
+    k :u8
+    if k == 0:
+        v :u4(0x4)
+        a :u4
+        b :u4
+        c :u4
+        a == 0x7
+        b == 0x3
+        c == 0x6
+    d :u8(0xb4)
