@@ -58,6 +58,17 @@ DEFINE_VISITOR(entry_before) {
 
     // Conditions use parentheses in Zig while loops: while (cond)
     config.use_brace_for_condition = true;
+    // `-` is not defined for unsigned integers; `-%` wraps around
+    config.unary_op_wrapper = [](Context_Expression_UNARY_OP& uctx, Result& operand) -> expected<Result> {
+        if (uctx.uop != ebm::UnaryOp::minus_sign || ebmcodegen::util::is_int_literal(uctx.get_kind(uctx.operand))) {
+            return pass;
+        }
+        MAYBE(type, uctx.get(uctx.type));
+        if (type.body.kind != ebm::TypeKind::UINT) {
+            return pass;
+        }
+        return CODE("(-% ", operand.to_writer(), ")");
+    };
 
     // Zig methods must be inside struct body
     config.methods_inner_class = true;
