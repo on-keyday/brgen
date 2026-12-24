@@ -7,3 +7,4 @@
 */
 /*DO NOT EDIT ABOVE SECTION MANUALLY*/
 #include <escape/escape.h>
+#include "ebmcodegen/stub/remaining_length.hpp"

@@ -34,7 +34,8 @@ DEFINE_VISITOR(Expression_CAN_READ_STREAM) {
     auto result = std::format("result_{}", tmp_id);
 
     MAYBE(got_writer, ctx.get_writer());
-    got_writer.get().writeln(result, " = (", io_val, ".size - ", io_val, ".pos) >= ", size_str);
+    got_writer.get().writeln(result, " = _bgn_can_read(", io_val, ", ", size_str, ")");
+    ctx.config().needs_can_read_helper = true;
 
     return CODE(result);
 }
