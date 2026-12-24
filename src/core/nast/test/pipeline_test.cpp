@@ -340,7 +340,49 @@ namespace {
             auto gs = groups_of("Signed");
             check(gs.size() == 1 && gs[0].close == Close::flat, "Signed: 平らな群");
             if (gs.size() == 1) {
-                check_eq(build(gs[0]).why, "signed field (sign extension is not supported yet)", "符号つきは組めない");
+                auto r = build(gs[0]);
+                auto v = bits_name(gs[0]);
+                check_eq(r.why, "", "符号つきは組める");
+                check(r.dec.size() == 3 && r.enc.size() == 2, "Signed: decode 3 行 / encode 2 行");
+                if (r.dec.size() == 3) {
+                    check_eq(r.dec[1], std::format("s = <i4>(((({} >> 4) & 15) ^ 8) - 8)", v), "切り出してから符号拡張する");
+                    check_eq(r.dec[2], std::format("u = <u4>({} & 15)", v), "符号なしは今までどおり");
+                }
+                if (r.enc.size() == 2) {
+                    check_eq(r.enc[0], std::format("{} := ((u8(s) & 15) << 4) | (u8(u) & 15)", v), "書く側は mask で上位を落とす");
+                }
+            }
+        }
+        {
+            auto gs = groups_of("SignedLittle");
+            check(gs.size() == 1 && gs[0].close == Close::flat && gs[0].bits == 32, "SignedLittle: 32 bit の平らな群");
+            if (gs.size() == 1) {
+                auto r = build(gs[0]);
+                if (r.dec.size() == 3) {
+                    check_eq(r.dec[2],
+                             std::format("offset = <i30>(((({} >> 2) & 1073741823) ^ 536870912) - 536870912)", bits_name(gs[0])),
+                             "i30 の符号ビットは 1 << 29");
+                }
+                else {
+                    check(false, "SignedLittle: decode 3 行");
+                }
+            }
+        }
+        {
+            auto gs = groups_of("SignedExpected");
+            check(gs.size() == 1, "SignedExpected: 群 1 つ");
+            if (gs.size() == 1) {
+                // 名前の無い field は書き先を持たない (null)。
+                std::vector<Node<Expr>> targets{nullref, lowering::field_ref(c, gs[0].fields[1])};
+                Builder b{a, gs[0].fields[0].ref(a).loc()};
+                auto enc = lines_of(lowering::lower_bit_group_encode(c, gs[0], targets, b.ref("buf"), b.ref("o")));
+                auto value = derived_name("value", gs[0].fields[0]);
+                check(enc.size() == 3, "SignedExpected: encode 3 行");
+                if (enc.size() == 3) {
+                    check_eq(enc[0], value + " := <i4>(-1)", "負の期待値は field の型を経由する");
+                    check_eq(enc[1], std::format("{} := ((u8({}) & 15) << 4) | (u8(u) & 15)", bits_name(gs[0]), value),
+                             "その値を mask して重ねる");
+                }
             }
         }
         {
@@ -558,6 +600,25 @@ namespace {
         else {
             check(false, "RoutedLittle が組める: " + why);
         }
+        if (auto g = routed("RoutedSigned", why)) {
+            check(g->fields.size() == 3, "RoutedSigned: sel / a / b");
+            if (g->fields.size() == 3) {
+                auto dec = lower(*g, 1, true);
+                check(dec.size() == 1, "RoutedSigned: a の decode 1 行");
+                if (dec.size() == 1) {
+                    check_eq(dec[0], "a = <i4>(((u8(buf[o]) & 15) ^ 8) - 8)", "routed の i4 も符号拡張する");
+                }
+                dec = lower(*g, 2, true);
+                check(dec.size() == 1, "RoutedSigned: b の decode 1 行");
+                if (dec.size() == 1) {
+                    check_eq(dec[0], "b = <i12>(((((u16(buf[o]) << 8) | u16(buf[o + 1])) & 4095) ^ 2048) - 2048)",
+                             "routed の i12 も符号拡張する");
+                }
+            }
+        }
+        else {
+            check(false, "RoutedSigned が組める: " + why);
+        }
     }
 
     // field と群の対応表。
@@ -609,8 +670,10 @@ namespace {
         bool complete = false;
         check_eq(layout_of("Straddle", &complete), "hi:flat0.0 mid:flat0.1 lo:flat0.2", "Straddle: 1 つの平らな群");
         check(complete, "Straddle: 全部載る");
-        check_eq(layout_of("Signed", &complete), "s:signed field (sign extension is not supported yet) u:signed field (sign extension is not supported yet)", "Signed: 群ごと組めない");
-        check(!complete, "Signed: 組めない field がある");
+        check_eq(layout_of("Signed", &complete), "s:flat0.0 u:flat0.1", "Signed: 1 つの平らな群");
+        check(complete, "Signed: 全部載る");
+        check_eq(layout_of("RoutedSigned", &complete), "sel:routed0.0 a:routed0.1 b:routed0.2", "RoutedSigned: 分岐を跨ぐ群");
+        check(complete, "RoutedSigned: 全部載る");
         // 腕の中の field も、分岐の後の field も、分岐の前で始まった群の一員。
         check_eq(layout_of("ArmThenTail", &complete), "flag:routed0.0 x:routed0.1 y:routed0.2 tail:routed0.3",
                  "ArmThenTail: 腕と分岐の後も 1 つの群");

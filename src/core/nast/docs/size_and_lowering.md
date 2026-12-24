@@ -1107,7 +1107,7 @@ value = <u62>((((u64(buf[o]) << 56) | … | u64(buf[o + 7])) & 46116860184273879
 いたので、閉じない群の後をバイト境界から始め直していた。表は「位置が
 分からない」を Body の残りと囲む Body の残りへ持ち越し、その間の field は
 バイト幅でも「手前の群が閉じない」で載せる。分岐を跨ぐ群が組めないときも
-同じ。平らな群が組めないだけ (符号つきなど) なら閉じてはいるので持ち越さない。
+同じ。平らな群が組めないだけ (64 ビット超など) なら閉じてはいるので持ち越さない。
 
 `bit_groups` で組めていた平らな群 338 のうち 4 が表では外れた。どちらも
 以前の数え方が誤り:
@@ -1177,8 +1177,13 @@ lowering の文の形を**無条件に**使い、ebm2go より劣化した出力
 - 本体は 1 つで、口ごとに展開する (slice / reader / append)。1 つの本体を
   口の分岐で共有すると、interface に渡すバッファがエスケープ解析でスライスの
   口までヒープに逃げる (udp で測定、`rebrgen/save/cmp/bench`)
-- API は ebm2go と同じ (`DecodeSlice` / `Read` / `Append` と `Decode` /
-  `Encode` / `Write`)。unictest の Go のハーネスがそのまま使える
+- API は ebm2go と同じ (`DecodeSlice` / `Read` / `Append` / `EncodedSize` と
+  `Decode` / `Encode` / `Write`)。unictest の Go のハーネスがそのまま使える
+- 数えるだけの口 (2026-12-24): `EncodedSize()` の本体 `encodedSize(out int)
+  (int, error)` は、encode の本体をもう 1 度、書く代わりにバイト数を足す形に
+  展開したもの。`Walker::counting` を立てると、lowering の文の形からは検査だけを
+  残し (`checks_of`)、バイト数を `count_bytes` に渡す。バッファを作らないので
+  確保は無く、encode が断る値はここでも同じ error で断る
 
 検証は unictest。`rebrgen/test/unictest_nast.json` (CI の `test/unictest.json`
 とは別) と `unictest_setup.py` の nast2 の分岐で、nast の実行ファイルに .bgn を
@@ -1204,7 +1209,7 @@ subrange_align_test / wasm_src2json。止まる理由:
 
 | format | 要るもの |
 | --- | --- |
-| capnproto | 符号つきのビット群 (符号拡張) |
+| ~~capnproto~~ | 符号つきのビット群 (符号拡張)。2026-12-24 に対応、下記 |
 | generics_basic | generics の実体化 (前段に段が無い) |
 | netlink / subrange_align | `input.align` (絶対 offset = 実行時の位置が要る、ADR 0038) |
 | wasm | 普通の fn (メソッド `u32()` と、それを使った暗黙の変換)、腕ごとに型の違う field |
@@ -1222,6 +1227,22 @@ subrange_align_test / wasm_src2json。止まる理由:
 - `input.xor` (websocket)
 - state 変数 (Requirements が伝播させた state を *Impl の引数で渡す。ebm2go の
   *_impl と同じ形) と format の途中の return
+
+2026-12-24: ハーネスが `EncodedSize()` を必ず呼ぶようになり (bd08b200)、nast2go は
+0/201 に落ちていた (180 は `EncodedSize` が無いためのコンパイルエラー、21 は format を
+生成できていない)。数えるだけの口を足して 180/201 (67 本 × 3 つの口)。残る 21 は
+capnproto / generics_uses_foo / native_endian (netlink) / subrange_align / tar /
+softether / wasm の 7 本で、理由は上の表のとおり。example/ から生成できた 1736 format に
+乱数の入力から組んだ値 (壊した値も含む) を渡し、`Append(nil)` と長さも error も
+同じことを確かめた。合わなかったのは minecraft の `Varint` を使うものだけ: 手書きの
+`fn encode` が自分の field を書き換えるので、何度目の encode かで結果が変わる
+(`Append` を 2 度呼んでも同じことが起きる)。
+
+続けて符号つきのビット群に対応し、capnproto の 3 件が通って 183/201 (残り 18 は
+上の 6 本)。符号拡張は整数の合成 (`int_bytes`) と同じく lowering が持つ:
+切り出した値を符号なしのまま `(part ^ S) - S` (S は符号ビット) にして型へ cast する。
+引き算の桁借りが前提なので、桁借りをエラーにする言語は wrapping の演算で綴ること
+(`lowering/bit_group.hpp` の冒頭)。下地が符号つきの enum はまだ断る。
 
 example/ 全体の `go vet` (`measure.py -j 4`) は 190 本が全 format を生成して
 通過。落ちる 2 本は .bgn 側 (bpf の `magic != A || magic != B` は常に真、

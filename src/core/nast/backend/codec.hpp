@@ -33,6 +33,12 @@
 // 既定の無い口で、ここが入出力の口 (スライス / reader / append など) ごとに
 // 変わる。本体を 1 つにして口ごとに展開するのは Derived の側。
 //
+// 数えるだけの口 (counting): encode と同じ道を歩き、書く代わりに書くはずの
+// バイト数を数える (事前のサイズの API、docs/target_api.md)。lowering の文の形
+// からは検査だけを残す — encode が断る値は、ここでも同じ理由で断る。
+// バッファは作らないので、declare_out / declare_group_buffer / flush は呼ばない。
+// 代わりに count_bytes (式の表すバイト数を足す) を呼ぶ。
+//
 // EBM は全部の形を IR に先に載せて言語に選ばせた。ここは形を組むのを
 // 呼ばれたときまで遅らせ、どの形を使うかを口ごとに言語が決める。
 
@@ -44,6 +50,8 @@ namespace brgen::nast::backend::codec {
         SideTables& tables;
         lowering::Context lc;
         bool decode = true;
+        // encode を書かずに数える。decode が false のときだけ意味を持つ。
+        bool counting = false;
         lowering::BitLayout layout;
         std::set<std::size_t> routed_started;
         // 今歩いている文の場所 (配列の後ろに何が来るかを引くため)。
@@ -321,6 +329,37 @@ namespace brgen::nast::backend::codec {
             return d().emit_body(lowered);
         }
 
+        // lowering が組んだ encode の並びから、書く文を除いて検査だけを残す。
+        // 書く文 (バッファへの代入と、その値の定義) は失敗しない。
+        Node<Body> checks_of(Node<Body> b) {
+            auto out = a.make<Body>(b.ref(a).loc());
+            for (std::size_t i = 0; i < b.ref(a)->statements.size(); i++) {
+                auto s = b.ref(a)->statements[i];
+                if (codec_role(s.type()) == CodecRole::check) {
+                    out->statements.push_back(s);
+                    continue;
+                }
+                if (auto loop = s.as_any<Loop>()) {  // 要素ごとの検査 (`[20]u8(0)`)
+                    auto inner = checks_of(loop.ref(a)->body);
+                    if (!inner.ref(a)->statements.empty()) {
+                        auto src = loop.ref(a);
+                        auto l = a.make<Loop>(src.loc());
+                        l->init = src->init;
+                        l->condition = src->condition;
+                        l->step = src->step;
+                        l->body = inner;
+                        out->statements.push_back(l);
+                    }
+                }
+            }
+            return out;
+        }
+
+        // counting のときに書く文が指すバッファ。文ごと捨てるので綴られない。
+        Node<Expr> uncounted_buffer(Node<Field> f) {
+            return builder(f).ref(derived_name("out", f));
+        }
+
         // nbytes (式) か fixed_bytes (定数) のどちらか。
         expected<void> lowered_field(Node<Field> f, Node<Expr> target, Node<Expr> nbytes, std::size_t fixed_bytes) {
             if (decode) {
@@ -333,6 +372,20 @@ namespace brgen::nast::backend::codec {
                     return unexpect_loc_error(f, "field_io cannot lower this field");
                 }
                 return d().emit_body(lowered);
+            }
+            if (counting) {
+                if (target) {
+                    auto lowered = lowering::lower_field_encode(lc, f, target, uncounted_buffer(f), nullref);
+                    if (!lowered) {
+                        return unexpect_loc_error(f, "field_io cannot lower this field");
+                    }
+                    auto r = d().emit_body(checks_of(lowered));
+                    if (!r) {
+                        return r;
+                    }
+                }
+                // 名前の無い field は期待値か 0 を書くので、検査するものが無い。
+                return d().count_bytes(nbytes ? nbytes : builder(f).lit(fixed_bytes));
             }
             auto buf = d().declare_out(f, nbytes, fixed_bytes);
             if (!buf) {
@@ -376,6 +429,17 @@ namespace brgen::nast::backend::codec {
                 }
                 return d().emit_body(lowered);
             }
+            if (counting) {
+                auto lowered = lowering::lower_bit_group_encode(lc, g, targets, uncounted_buffer(first), nullref);
+                if (!lowered) {
+                    return unexpect_loc_error(first, "cannot lower the bit group");
+                }
+                auto r = d().emit_body(checks_of(lowered));
+                if (!r) {
+                    return r;
+                }
+                return d().count_bytes(builder(first).lit(n));
+            }
             auto buf = d().declare_out(first, nullref, n);
             if (!buf) {
                 return unexpect(std::move(buf.error()));
@@ -400,6 +464,9 @@ namespace brgen::nast::backend::codec {
 
         expected<void> routed_begin(std::size_t group) {
             auto& g = layout.routed[group];
+            if (counting) {
+                return {};
+            }
             return d().declare_group_buffer(routed_buffer(group), g.max_bytes);
         }
 
@@ -426,11 +493,14 @@ namespace brgen::nast::backend::codec {
             if (!lowered) {
                 return unexpect_loc_error(f.field, "cannot lower the bit group across a branch");
             }
-            auto r = d().emit_body(lowered);
+            auto r = d().emit_body(counting ? checks_of(lowered) : lowered);
             if (!r) {
                 return r;
             }
             if (f.flush_to > f.flush_from) {
+                if (counting) {
+                    return d().count_bytes(b.lit(f.flush_to - f.flush_from));
+                }
                 return d().flush(buf, f.flush_from, b.lit(f.flush_to - f.flush_from));
             }
             return {};

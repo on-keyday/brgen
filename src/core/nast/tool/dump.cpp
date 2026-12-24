@@ -28,10 +28,10 @@
 #ifdef _WIN32
 #include <fcntl.h>
 #include <io.h>
+#endif
 
 using brgen::nast::print_line;
 using brgen::nast::print_text;
-#endif
 
 namespace {
 

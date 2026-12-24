@@ -23,6 +23,13 @@
 // 群の途中にある読み書きしない文 (assert / 定義 / config) は群を閉じない。
 // 群はまとめて読むので、それらは群全体を読んだ後 (書く側は書く前) に置く
 // ことになる。置くのは呼ぶ側。
+//
+// 符号つきの field は、切り出した値 part (符号なし、群の整数の幅) の符号ビット
+// S = 1 << (bits - 1) を使って `<T>((part ^ S) - S)` で符号拡張する。
+// **引き算は桁借りする** (負の値のとき)。符号なし型の剰余演算で計算し、T への
+// cast は下位ビットを T として読み直すこと。桁借りや収まらない変換をエラーに
+// する言語 (Rust の debug、Zig など) は、wrapping の演算と切り詰める変換で綴る
+// (この文の形のまま素直に綴ると panic する)。
 
 namespace brgen::nast::lowering {
 
@@ -120,7 +127,7 @@ namespace brgen::nast::lowering {
     // 組めない群の field は理由つきで載る。群が閉じないと、その後の位置は
     // 静的に分からない — 同じ Body の残りと、それを囲む Body の残りの field は
     // (バイト幅でも) 「手前の群が閉じない」で載る。平らな群が組めないだけ
-    // (符号つきなど) なら閉じてはいるので、後ろの位置は分かる。
+    // (64 ビット超など) なら閉じてはいるので、後ろの位置は分かる。
     //
     // 載らない field はバイト境界から読む普通の field。
     struct BitPlace {
@@ -161,11 +168,16 @@ namespace brgen::nast::lowering {
         Node<Field> field;
         Node<Type> type;  // field の型 (enum ならその enum)
         bool is_enum = false;
+        bool is_signed = false;  // 切り出した後に sign_bit で符号拡張する (冒頭の注記)
         std::size_t bits = 0;
         std::size_t shift = 0;
         std::uint64_t mask = 0;
         Node<Expr> expected;  // `f :u3(0)` の期待値。無ければ null
     };
+    // 符号ビット (切り出した値の中の位置)。bits は 1..64。
+    constexpr std::uint64_t sign_bit(std::size_t bits) {
+        return std::uint64_t(1) << (bits - 1);
+    }
     struct BitGroupShape {
         std::size_t bytes = 0;
         Endian byte_order = Endian::big;
