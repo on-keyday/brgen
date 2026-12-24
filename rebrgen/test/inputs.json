@@ -862,5 +862,21 @@
         "source": "$WORK_DIR/src/test/method_call.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "endian_bool_little",
+        "binary": "$WORK_DIR/test/binary_data/endian_bool/little.dat",
+        "format_name": "EndianBoolTest",
+        "source": "$WORK_DIR/src/test/endian_bool.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "endian_bool_big",
+        "binary": "$WORK_DIR/test/binary_data/endian_bool/big.dat",
+        "format_name": "EndianBoolTest",
+        "source": "$WORK_DIR/src/test/endian_bool.bgn",
+        "failure_case": false,
+        "hex": true
     }
 ]
