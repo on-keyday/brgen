@@ -953,7 +953,18 @@ DEFINE_VISITOR(entry_before) {
             auto name = prop_info->inner_anon
                             ? prop_info->parent_struct_ident + "_" + std::string(mctx.identifier(prop_info->getter_ref))
                             : std::string(mctx.identifier(prop_info->getter_ref));
-            return emit_getter_call(name, prop_info->getter_params.state_args, prop_info->inner_anon);
+            MAYBE(call, emit_getter_call(name, prop_info->getter_params.state_args, prop_info->inner_anon));
+            // The member access reads the property as a value of its own type,
+            // but a getter of a value type returns its nullable form (`uint?`,
+            // see csharp_nullable_type). Unwrap it; when the property is absent
+            // this throws InvalidOperationException, as other backends
+            // dereference the getter result. Class types already admit null and
+            // are returned as they are.
+            MAYBE(ret_type, mctx.visit(prop_info->getter->return_type));
+            if (ret_type.to_string().ends_with("?")) {
+                return CODE(call.to_writer(), ".Value");
+            }
+            return call;
         }
         auto member_stmt = mctx.template get_field<"member.body.id.instance">();
         if (!member_stmt) {
