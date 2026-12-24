@@ -1342,6 +1342,15 @@ fn は組めなくても黙って外す。組めない fn を呼ぶ format は�
 number の fn の中でも演算は safeInt を通るので、正確でない値は RangeError で止まる (失敗しない
 fn という前提の例外。number の設計どおり)。
 
+点検: `python src/core/nast/backends/ts/audit.py [--compare-go]` が corpus を nast2ts (number /
+bigint) と nast2go で生成し、.bgn に書かれた値 (assert の原文・リテラルの field・固定長・定数・
+enum) と綴られた値の照合、skip の理由の集計 (根と連鎖。`--compare-go` で nast2go も出せない
+宣言を除く) を出す。トップレベルの定数が `=== 0` に化けていた誤りは、これで修正前の出力から
+39 件拾える。
+
+`Enum(x)` (typer が呼び出しの型を enum にした Call) は Cast と同じ変換として綴る (nast2go の
+67fce6f5 と同じ。値の範囲は確かめない)。
+
 ## 5. EBM との差 (訂正を含む)
 
 「置く側が違う」と書きかけたが誤り。EBM も emit 時にホイストしている:
