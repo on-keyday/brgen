@@ -3302,5 +3302,37 @@
         "source": "$WORK_DIR/../example/archive/deflate_block.bgn",
         "failure_case": false,
         "hex": true
+    },
+    {
+        "name": "real_gif_global_table",
+        "binary": "$WORK_DIR/test/binary_data/real_files/gif_global_table.dat",
+        "format_name": "Gif",
+        "source": "$WORK_DIR/../example/gif.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "real_gif_two_frames",
+        "binary": "$WORK_DIR/test/binary_data/real_files/gif_two_frames.dat",
+        "format_name": "Gif",
+        "source": "$WORK_DIR/../example/gif.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "real_gif_cut",
+        "binary": "$WORK_DIR/test/binary_data/real_files/gif_cut.dat",
+        "format_name": "Gif",
+        "source": "$WORK_DIR/../example/gif.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "real_gif_no_trailer",
+        "binary": "$WORK_DIR/test/binary_data/real_files/gif_no_trailer.dat",
+        "format_name": "Gif",
+        "source": "$WORK_DIR/../example/gif.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]

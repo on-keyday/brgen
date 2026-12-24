@@ -30,6 +30,13 @@ def main():
         make_all(tmp)
         r = lambda n: open(os.path.join(tmp, n), "rb").read()
 
+        gif1 = r("global_4x4.gif")
+        write_dat("gif_global_table.dat", gif1, "goimg/main.go: image/gif of a 4x4 image with a global color table of 4 colors")
+        gif2 = r("two_frames.gif")
+        write_dat("gif_two_frames.dat", gif2, "goimg/main.go: image/gif EncodeAll of two frames: no global color table, a local table on each\nimage, Graphic Control Extensions and a NETSCAPE2.0 Application Extension")
+        write_dat("gif_cut.dat", gif2[:60], "goimg/main.go: the two frames, cut after 60 bytes (in the first image)")
+        write_dat("gif_no_trailer.dat", gif1[:-1], "goimg/main.go: the 4x4 image without its last byte, the trailer ';'")
+
         write_dat("png_palette_4x4.dat", r("palette_4x4.png"), "goimg/main.go: image/png of a 4x4 image with a palette of 4 colors")
         write_dat("png_rgba_3x2.dat", r("rgba_3x2.png"), "goimg/main.go: image/png of a 3x2 RGBA image")
         write_dat("gzip_name.dat", r("hello_name.gz"), "py_make.py: gzip.GzipFile with the file name hello.txt (FNAME) and mtime 1700000000")

@@ -1,32 +1,84 @@
+# source: GIF89a specification (CompuServe, 1990)
+# note: All multi-byte integers are little-endian (ul16).
 
 format GifHeader:
+    # §17 Header
     gif :"GIF"
     version :[3]u8
 
 format LogicalScreen:
+    # §18 Logical Screen Descriptor
     width :ul16
     height :ul16
-    flags :u8
+    flags :u8                        # bit 7: a global color table follows; bits 0-2: its size
     backgroundColorIndex :u8
     pixelAspectRatio :u8
+
+    fn hasGlobalColorTable() -> bool:
+        return flags & 0x80 != 0
+
+    fn globalColorTableSize() -> u16:
+        # §18 vi): raise 2 to [the value of the field + 1]
+        return u16(2) << (flags & 0x7)
 
 format Gif:
     header :GifHeader
     logicalScreen :LogicalScreen
-    globalColorTable :[256]ColorTable
+    if logicalScreen.hasGlobalColorTable():
+        # §19 Global Color Table
+        globalColorTable :[logicalScreen.globalColorTableSize()]ColorTable
     blocks :[..]Block
+    # §27 Trailer
     :";"
 
 format ColorTable:
     colors :[3]u8
 
-format Block:
-    blockType :u8
-    data :[..]u8
+format SubBlock:
+    # §15 Data Sub-blocks: a block size of 0 is the block terminator (§16)
+    size :u8
+    size != 0
+    data :[size]u8
+
+format SubBlocks:
+    blocks :[..]SubBlock
+    # §16 Block Terminator
+    :"\0"
 
 format ImageDescriptor:
+    # §20 Image Descriptor, after the Image Separator (0x2C)
     left :ul16
     top :ul16
     width :ul16
     height :ul16
-    flags :u8
+    flags :u8                        # bit 7: a local color table follows; bits 0-2: its size
+
+    fn hasLocalColorTable() -> bool:
+        return flags & 0x80 != 0
+
+    fn localColorTableSize() -> u16:
+        # §20 vi): raise 2 to the value of the field + 1
+        return u16(2) << (flags & 0x7)
+
+format ImageBlock:
+    descriptor :ImageDescriptor
+    if descriptor.hasLocalColorTable():
+        # §21 Local Color Table
+        localColorTable :[descriptor.localColorTableSize()]ColorTable
+    # §22 Table Based Image Data
+    lzwMinimumCodeSize :u8
+    data :SubBlocks
+
+format Extension:
+    # §23 - §26: the Extension Introducer (0x21), then the label and data sub-blocks.
+    # The block of a Graphic Control (0xF9), Comment (0xFE), Plain Text (0x01) or
+    # Application (0xFF) Extension is the first sub-block.
+    label :u8
+    data :SubBlocks
+
+format Block:
+    blockType :u8
+    match blockType:
+        0x2C => image :ImageBlock
+        0x21 => extension :Extension
+        .. => error("unknown block type")
