@@ -246,8 +246,23 @@ DEFINE_VISITOR(entry_before) {
     config.use_brace_for_condition = true;
     // `-` of a uint is a long, but for a ulong it is not defined
     config.unary_op_wrapper = [](Context_Expression_UNARY_OP& uctx, Result& operand) -> expected<Result> {
-        if (uctx.uop != ebm::UnaryOp::minus_sign || ebmcodegen::util::is_int_literal(uctx.get_kind(uctx.operand))) {
+        if (uctx.uop != ebm::UnaryOp::minus_sign) {
             return pass;
+        }
+        MAYBE(operand_expr, uctx.get(uctx.operand));
+        std::optional<std::uint64_t> literal;
+        if (auto small = operand_expr.body.int_value()) {
+            literal = small->value();
+        }
+        else if (auto large = operand_expr.body.int64_value()) {
+            literal = *large;
+        }
+        const auto operand_size = uctx.get(operand_expr.body.type)->body.size();
+        const bool is_ulong = !uctx.is(ebm::TypeKind::INT, operand_expr.body.type) && operand_size && operand_size->value() > 32;
+        if (literal && is_ulong && *literal <= (std::uint64_t(1) << 63)) {
+            // A negative constant is a long, as `- 8u` is: C# has no `-` for ulong. The
+            // minimum of long is only written as the literal with its sign.
+            return CODE("(-", std::to_string(*literal), "L)");
         }
         MAYBE(type, uctx.get(uctx.type));
         if (type.body.kind != ebm::TypeKind::UINT || type.body.size()->value() <= 32) {
