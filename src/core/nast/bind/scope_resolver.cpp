@@ -226,6 +226,13 @@ namespace brgen::nast::bind {
             return;
         }
 
+        // test の本体。中の名前は外から見えない。
+        if (auto test = n.as_any<Test>()) {
+            Env inner{&env, position, false, {}};
+            run_block(inner, test.ref(a)->body, 0);
+            return;
+        }
+
         // for。init の宣言が cond / step / 本体から見える。
         if (auto loop = n.as_any<Loop>()) {
             auto d = loop.ref(a);

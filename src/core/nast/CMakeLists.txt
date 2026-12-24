@@ -200,6 +200,7 @@ add_library(nast_core STATIC
     "bind/receiver.cpp"
     "bind/requires.cpp"
     "bind/scope_resolver.cpp"
+    "bind/test_check.cpp"
     "bind/type_size.cpp"
     "bind/typer.cpp"
     "bind/union_layout.cpp"
@@ -346,6 +347,9 @@ if(NAST_GO)
     add_test(NAME nast2go_nested_fields
              COMMAND Python3::Interpreter ${NAST_DIR}/test/nested_field_test.py $<TARGET_FILE:nast2go>
                      ${REPO_ROOT}/rebrgen/src/test/nested_match_field.bgn ${REPO_ROOT}/rebrgen/src/test/match_range_union.bgn)
+    add_test(NAME nast2go_in_language_test
+             COMMAND Python3::Interpreter ${NAST_DIR}/test/in_language_test.py $<TARGET_FILE:nast2go>
+                     ${NAST_DIR}/testdata/tests)
 else()
     message(WARNING "nast: go not found; the nast2go value tests are not registered")
 endif()

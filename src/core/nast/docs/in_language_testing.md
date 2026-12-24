@@ -1,6 +1,65 @@
 # 言語内テストとエラー処理
 
-2026-08-27 の議論のメモ。結論は出ていない。測ったものと、測っていないものを分けて残す。
+前半が決まった形 (2026-12)、後半が 2026-08-27 の議論のメモ。
+
+## 決まった形
+
+```
+test "KeyUpdate":
+    r := KeyUpdate.decode("\x01")
+    r.request_update == KeyUpdateRequest.update_requested
+
+test "KeyUpdate too short":
+    r := KeyUpdate.decode("")
+    is_error(r)
+```
+
+- `test`、`decode`、`is_error` は予約語ではない。`test` は top level で直後が文字列の時だけ
+  block の始まりになる (`test :u8` は field、`fn decode():` も今までどおり)。
+- `K.decode(bytes)` の型は「K、または失敗」(`FallibleType`)。`bytes` は文字列か u8 の配列。
+- `is_error(x)` は組み込みで bool。名前の一致だけで決まるので、同名の fn があっても
+  組み込みのほうになる (`available` と同じ)。
+- 失敗しうる値をそのまま K として使うと (`.field`、`==`、`!=`)、失敗ならその test が失敗する。
+  取り出す記号は無い。
+- 失敗しうる値を置けるのは `:=` の local だけ。引数、代入、`::=` は error。
+- `K.decode` を書けるのは test の中だけ。
+- 失敗の理由は区別しない。値を組み立てる構文 (`Foo{...}`) と encode は範囲外。
+- test の名前は module の中で 1 つだけ。
+
+試作でそうしてあるだけで、まだ決まっていないもの:
+
+| | 今の動き |
+| --- | --- |
+| 余った byte | 全部読まずに成功しても、成功のまま |
+| state の要る format | 理由の分かる error |
+| test の中の文 | `:=` / `::=` の定義と bool の検査だけ。`if` / `for` / 代入は error |
+| 検査が偽の時 | 記録して次の文へ進む。失敗した値を使った時だけ、そこで test が終わる |
+
+### 段ごとの担当
+
+| 段 | すること |
+| --- | --- |
+| `parse/` | `Test` (名前と本体)、`IsError` |
+| `bind/scope_resolver` | 本体は 1 つのスコープ。外からは見えない |
+| `bind/typer` | `K.decode(..)` に `FallibleType` を付ける。包みなので `.field` は K として引ける |
+| `bind/test_check` | 上の決まりの検査。error は `Program::err` に積み、数を `stats.test_errors` に置く |
+| `backend/entry.hpp` | 検査の error で止める。test を出さない時は、いくつ出さなかったかを stderr に書く |
+| nast2go `--test-output FILE` | test を `FILE` (`*_test.go`) に出す。普通の出力は変わらない |
+
+nast2go は 1 つの .bgn を 1 つの `func Test<file 名>` にし、test はその subtest になる。
+失敗は `udp.bgn:18: check failed: ...` のように .bgn の行で出る。
+出せない test (使う format を nast2go が飛ばした時など) は、消さずに必ず失敗する test にする。
+例は `testdata/tests/`、試験は `test/in_language_test.py`。
+
+### 書く時の注意
+
+`"\x34abc"` は `\x34` と `abc` にならない。`\x` の後ろは 16 進の字を 4 つまで読むので、
+0x34ab が 1 byte に収まらず error になる。`"\x00ab"` は **0xab の 1 byte** になる。
+これは文字列リテラルの前からの性質で、元の parser (src/core) も同じ。
+
+---
+
+以下は 2026-08-27 のメモ。測ったものと、測っていないものを分けて残す。
 
 ## 出発点
 
@@ -114,40 +173,9 @@ fn 203 個
 局所判定で 37/39 を拾える。伝播の実装コスト (呼び出しグラフ + 固定点 +
 相互再帰の停止) に見合わない。ただしこれはコーパスの性質であって言語の性質ではない。
 
-## 次に着手するなら
+## 入出力の型付け (実装済み)
 
-**IO 操作の型付けが最初。** 理由は 2 つ:
-
-- 型カバレッジの最大の塊。`SpecialLiteral 671` (0%) と `Call 701` (10.5%) が
-  ほぼこれ。`input.subrange` 209 / `config.endian` 149 / `output.put` 67 /
-  `input.get` 59 など、コーパスで 550 件超
-- 言語内テストの 2 (encode/decode を呼ぶ) の土台になる
-
-木は既にその形になっている:
-
-```
-Call
-  callee: MemberAccess
-    base:   SpecialLiteral(input_)
-    member: Ident("get")
-  arguments[0]: TypeLiteral { type: MetaType, literal: IntType(u8) }
-```
-
-`u8` は既に `TypeLiteral` で `literal` に実体が入っているので、
-**「戻り値は引数 0 が名指す型」という規則 1 つ**で書ける。型パラメータは要らない。
-
-組み込みメンバ表の戻り値規則:
-
-| メンバ | 戻り値 |
-| --- | --- |
-| `get` / `peek` | 引数 0 の TypeLiteral が名指す型 |
-| `offset` / `bit_offset` / `remain` / `scope_length` | u64 |
-| `subrange` | 同じストリーム型 |
-| `backward` | void |
-| `output.put` | void |
-
-副産物として `input.foo` のような未定義メンバがエラーになる (今は静かに何も起きない)。
-
-判断が要るのは `input` 自身の型。`StreamType` を新設するか、既存で代用するか。
-`config.endian = "big"` はメンバアクセスへの代入で形が違い、元の実装では
-`Metadata` になる。別扱いが要る。
+このメモの時点では「IO 操作の型付けが最初」としていた。今は `bind/typer.cpp` にある:
+`input` / `output` は `StreamType`、`input.get` / `peek` は引数の型リテラル、
+`offset` / `remain` などは u64、`subrange` は `StreamType` (`type_of_stream_call`)。
+`input.foo` のような未定義のメンバは、まだ error にならず型なしのまま。

@@ -8,6 +8,7 @@
 #include "receiver.hpp"
 #include "requires.hpp"
 #include "scope_resolver.hpp"
+#include "test_check.hpp"
 #include "type_size.hpp"
 #include "typer.hpp"
 #include "union_layout.hpp"
@@ -163,6 +164,9 @@ namespace brgen::nast {
         }
         bind::RequiresInference requires_{p.arena, p.tables, typer};
         requires_.run(p.modules);
+        bind::TestCheck tests{p.arena, p.tables, p.err};
+        tests.run(p.modules);
+        p.stats.test_errors = tests.errors;
         done(opt, Stage::require);
 
         if (!wants(opt, Stage::layout)) {

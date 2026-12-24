@@ -59,9 +59,14 @@ struct GoConfig {
     static constexpr auto file_extension = ".go";
 
     std::string_view package = "main";
+    // 言語内テスト (backend/entry.hpp の HasTestOutput)。
+    std::string_view test_output;
+    std::string_view input_path;
+    std::string test_text;
 
     void bind(futils::cmdline::option::Context& ctx) {
         ctx.VarString<true>(&package, "package", "package name of the generated file", "NAME");
+        ctx.VarString<true>(&test_output, "test-output", "also write the test blocks of the input as a Go test (name it *_test.go)", "FILE");
     }
 
     IndentStyle indent_style() {
@@ -225,6 +230,12 @@ namespace {
     // lowering が組んだ nast のノード (と .bgn に書かれた式) を Go に綴る。
     // Go は暗黙の型変換が無いので、型の違う演算と代入には変換を挟む。
 
+    // 言語内テストを綴る間の名前。
+    struct TestNames {
+        std::string file;    // 失敗の表示に出す .bgn の名前
+        std::string prefix;  // file ごとの補助の宣言の頭 (同じ package の別の生成物と重ねない)
+    };
+
     struct GoPrinter {
         Arena& a;
         SideTables& tables;
@@ -258,6 +269,8 @@ namespace {
         // .bgn と同じ層なので、効くのは別の木に差し替えて綴る所 (available /
         // 範囲との比較の lowering) だけ。
         precedence::Need need_here;
+        // 言語内テストの本体を綴っている間だけ。
+        const TestNames* test = nullptr;
 
         // エラーを返す文。Append と encodedSize は値も返す。
         std::string fail(std::string_view err) const {
@@ -290,6 +303,12 @@ namespace {
         // if / else if / else の連なり (Match は先に If に直しておく)。
         expected<void> if_chain(CodeWriter& w, Node<ConditionalExpr> c);
         expected<void> check_or_return(CodeWriter& w, Node<Expr> cond);
+        // 言語内テスト。
+        std::string position(NodeAny n) const;
+        std::string test_member_type(Node<MemberAccess> m);
+        expected<std::string> fallible(Node<Expr> e);
+        expected<std::string> test_equal(Node<Binary> b);
+        expected<void> test_stmt(CodeWriter& w, Node<Statement> s);
     };
 
     // .bgn の fn の Go での名前。名前を決めるのはここだけ (今は .bgn の綴りのまま、
@@ -421,6 +440,11 @@ namespace {
             }
         }
         if (auto m = e.as_any<MemberAccess>()) {
+            if (test) {
+                if (auto t = test_member_type(m); !t.empty()) {
+                    return t;
+                }
+            }
             if (strip_paren(a, m.ref(a)->base).as_any<Self>()) {
                 if (auto it = members.find(std::string(ident_text(a, m.ref(a)->member))); it != members.end()) {
                     return it->second;
@@ -496,6 +520,8 @@ namespace {
     };
     static_assert(precedence::Table<GoPrec>);
 
+    expected<void> collect_members(GoPrinter& g, Node<Body> b, std::vector<std::string>& order);
+
     expected<std::string> GoPrinter::expr(Node<Expr> e) {
         auto need = std::exchange(need_here, precedence::Need{});
         if (!e) {
@@ -503,6 +529,28 @@ namespace {
         }
         if (auto it = replaced.find(strip_paren(a, e).id()); it != replaced.end()) {
             return it->second;
+        }
+        if (test) {
+            if (e.ref(a)->type.as_any<FallibleType>()) {
+                // 失敗しうる値をそのまま使う所。失敗していれば、その test はここで失敗する。
+                MAYBE(v, fallible(e));
+                return std::format("{}.use(t, {})", v, position(e));
+            }
+            if (auto ie = e.as_any<IsError>()) {
+                MAYBE(v, fallible(ie.ref(a)->target));
+                return v + ".failed()";
+            }
+            if (auto lit = e.as_any<StrLiteral>()) {
+                std::string bytes;
+                if (!futils::base64::decode(lit.ref(a)->binary_value, bytes)) {
+                    return unexpect_loc_error(e, "string literal that cannot be decoded");
+                }
+                std::string out = std::format("[{}]uint8{{", bytes.size());
+                for (std::size_t i = 0; i < bytes.size(); i++) {
+                    out += std::format("{}0x{:02x}", i ? ", " : "", static_cast<unsigned char>(bytes[i]));
+                }
+                return out + "}";
+            }
         }
         if (auto conv = implicit_int(e)) {
             // format 型の値を整数として読む所 (lowering/implicit_int)。呼び出しの
@@ -637,6 +685,16 @@ namespace {
                     }
                     return text;
                 }
+                if (test) {
+                    MAYBE(eq, test_equal(bin));
+                    if (!eq.empty()) {
+                        return eq;
+                    }
+                }
+            }
+            if (test && is_compare(br->op) && (format_value(br->left) || format_value(br->right)) &&
+                !(br->op == BinaryOp::equal || br->op == BinaryOp::not_equal)) {
+                return unexpect_loc_error(e, "`{}` between values of a format", to_string(br->op, 1));
             }
             MAYBE(text, ([&]() -> expected<std::string> {
             MAYBE(l, sub(br->left, precedence::operand_need<GoPrec>(br->op, precedence::Side::left)));
@@ -1116,6 +1174,141 @@ namespace {
             return check_or_return(w, e);
         }
         return stmt(w, s);
+    }
+
+    // --- 言語内テスト ------------------------------------------------------
+    //
+    // 1 つの .bgn の test は、1 つの Go の関数の中の subtest になる (名前は .bgn のまま)。
+    // 失敗しうる値は {prefix}Value[T] で持つ。
+
+    std::string GoPrinter::position(NodeAny n) const {
+        return go_string(std::format("{}:{}", test->file, a.header_at(n.id())->loc.line));
+    }
+
+    // format の値の field の Go の型。腕ごとに幅の違う field は struct の宣言と同じ幅になる。
+    std::string GoPrinter::test_member_type(Node<MemberAccess> m) {
+        auto base = m.ref(a)->base;
+        auto fmt = base && base.ref(a)->type ? format_of(a, base.ref(a)->type) : Node<Format>{};
+        if (!fmt) {
+            return {};
+        }
+        GoPrinter g{.a = a, .tables = tables, .lc = lowering::Context{a, tables}};
+        std::vector<std::string> order;
+        if (!collect_members(g, fmt.ref(a)->body, order)) {
+            return {};
+        }
+        auto it = g.members.find(std::string(ident_text(a, m.ref(a)->member)));
+        return it == g.members.end() ? std::string{} : it->second;
+    }
+
+    // 失敗しうる値を、失敗したかどうかを見ずに綴る。
+    expected<std::string> GoPrinter::fallible(Node<Expr> e) {
+        e = strip_paren(a, e);
+        if (auto r = e.as_any<Reference>()) {
+            return names.of(ident_text(a, r.ref(a)->name));
+        }
+        auto c = e.as_any<Call>();
+        auto args = c ? c.ref(a)->arguments.ref(a) : decltype(c.ref(a)->arguments.ref(a)){};
+        if (!args || args->arguments.size() != 1) {
+            return unexpect_loc_error(e, "{} as a value that may fail", to_string(e.type()));
+        }
+        MAYBE(format, type_name(e.ref(a)->type));
+        auto arg = strip_paren(a, args->arguments[0].ref(a)->value);
+        std::string bytes;
+        if (auto lit = arg.as_any<StrLiteral>()) {
+            if (!futils::base64::decode(lit.ref(a)->binary_value, bytes)) {
+                return unexpect_loc_error(arg, "string literal that cannot be decoded");
+            }
+            bytes = "[]byte(" + go_bytes(bytes) + ")";
+        }
+        else {
+            MAYBE(v, as_type(arg, "[]uint8"));
+            bytes = std::move(v);
+        }
+        return std::format("{}Decode((*{}).DecodeSlice, {})", test->prefix, format, bytes);
+    }
+
+    // Go の `==` で比べられない値の比較。普通の比較でよければ空。
+    expected<std::string> GoPrinter::test_equal(Node<Binary> b) {
+        auto r = b.ref(a);
+        std::string_view no = r->op == BinaryOp::equal ? "" : "!";
+        auto lf = format_value(r->left);
+        auto rf = format_value(r->right);
+        if (lf || rf) {
+            if (lf != rf) {
+                return unexpect_loc_error(b, "comparing a value of format {} with something else", name_of(a, lf ? lf : rf));
+            }
+            auto value = [&](Node<Expr> e) -> expected<std::string> {
+                MAYBE(v, sub(e, precedence::unary_operand<GoPrec>()));
+                return (e.ref(a)->type.as_any<FallibleType>() ? "*" : "") + v;
+            };
+            MAYBE(l, value(r->left));
+            MAYBE(rt, value(r->right));
+            return std::format("{}reflect.DeepEqual({}, {})", no, l, rt);
+        }
+        auto lt = type_of(r->left);
+        auto rt = type_of(r->right);
+        if (!lt.starts_with("[") && !rt.starts_with("[")) {
+            return std::string{};
+        }
+        auto elem = [](std::string_view t) { return t.starts_with("[") ? t.substr(t.find(']') + 1) : std::string_view{}; };
+        if (elem(lt) == "uint8" && elem(rt) == "uint8") {
+            MAYBE(l, as_type(r->left, "[]uint8"));
+            MAYBE(rv, as_type(r->right, "[]uint8"));
+            return std::format("{}bytes.Equal({}, {})", no, l, rv);
+        }
+        if (lt == rt && !lt.starts_with("[]")) {
+            MAYBE(l, expr(r->left));
+            MAYBE(rv, expr(r->right));
+            return std::format("{}reflect.DeepEqual({}, {})", no, l, rv);
+        }
+        return unexpect_loc_error(b, "comparing {} with {}", lt, rt);
+    }
+
+    expected<void> GoPrinter::test_stmt(CodeWriter& w, Node<Statement> s) {
+        if (auto def = s.as_any<VariableDefinition>()) {
+            auto r = def.ref(a);
+            auto name = names.of(ident_text(a, r->name));
+            if (locals.contains(name)) {
+                return unexpect_loc_error(s, "variable {} is defined more than once in a test", ident_text(a, r->name));
+            }
+            if (!r->value.ref(a)->type.as_any<FallibleType>()) {
+                MAYBE_VOID(ok, stmt(w, s));
+                locals.try_emplace(name, unknown_type);
+                return {};
+            }
+            MAYBE(v, fallible(r->value));
+            locals[name] = type_of(r->value);
+            w.writeln(name, " := ", v);
+            w.writeln("_ = ", name);
+            return {};
+        }
+        auto as = s.as_any<Assert>();
+        auto cond = as ? as.ref(a)->expr : s.as_any<Expr>();
+        if (!cond) {
+            return unexpect_loc_error(s, "{} in a test", to_string(s.type()));
+        }
+        MAYBE(c, expr(cond));
+        w.writeln("if !(", c, ") {");
+        {
+            auto sc = w.indent_scope();
+            std::string format = "%s: check failed: %s";
+            std::string args = position(cond) + ", " + go_string(unparse_node(a, cond));
+            // 比較なら両辺の値も出す。両辺とももう評価した後なので、ここで新しく失敗することはない。
+            if (auto b = strip_paren(a, cond).as_any<Binary>(); b && is_compare(b.ref(a)->op)) {
+                for (auto side : {b.ref(a)->left, b.ref(a)->right}) {
+                    if (strip_paren(a, side).as_any<Literal>() || const_uint(a, tables, side) || !known(type_of(side)) || type_of(side).empty()) {
+                        continue;
+                    }
+                    MAYBE(v, expr(side));
+                    format += "\n\t%s = %v";
+                    args += ", " + go_string(unparse_node(a, side)) + ", " + v;
+                }
+            }
+            w.writeln("t.Errorf(", go_string(format), ", ", args, ")");
+        }
+        w.writeln("}");
+        return {};
     }
 
     // --- codec -------------------------------------------------------------
@@ -2714,6 +2907,10 @@ namespace {
         return w;
     }
 
+    // 生成物が使いうるパッケージ (綴る名前と import の path)。最後の 2 つは言語内テストだけが使う。
+    constexpr std::pair<std::string_view, std::string_view> go_packages[] = {
+        {"bytes", "bytes"}, {"binary", "encoding/binary"}, {"errors", "errors"}, {"fmt", "fmt"}, {"io", "io"}, {"math", "math"}, {"reflect", "reflect"}, {"testing", "testing"}};
+
     // pkg の公開名 (`pkg.Upper`) を使っているか。使っていない import は Go のコンパイル
     // エラーなので、本体を組んでから import を決める。
     bool uses_pkg(std::string_view text, std::string_view pkg) {
@@ -2748,6 +2945,8 @@ NAST_BACKEND_ENTRY(GoConfig) {
             // (組めない理由は呼ぶ側の format の理由に載せる)。
             bool is_fn = false;
             bool silent = false;
+            // 呼ばれないので外した fn。言語内テストが使うなら、そちらの file に出す。
+            std::optional<Emitted> unused = {};
         };
         std::vector<Decl> decls;
         auto globals = module_names(a, [&](Node<Function> fn) { return fn_name(a, fn); }, local_name);
@@ -2967,7 +3166,7 @@ NAST_BACKEND_ENTRY(GoConfig) {
             }
             for (auto& d : decls) {
                 if (d.is_fn && !reached.contains(d.name)) {
-                    d.out.reset();
+                    d.unused = std::exchange(d.out, std::nullopt);
                     d.silent = true;
                 }
             }
@@ -2976,6 +3175,7 @@ NAST_BACKEND_ENTRY(GoConfig) {
         // トップレベルの定数 (`MAGIC ::= 0x...`)。整数に畳めたものは型を付けない
         // Go の定数にして、使う側の型に合わせさせる。
         std::set<std::string> seen_consts;
+        std::set<std::string> skipped_consts;
         std::vector<Node<Statement>> top_statements;
         for (auto m : modules) {
             for (auto& s : m.ref(a)->statements) {
@@ -3022,9 +3222,11 @@ NAST_BACKEND_ENTRY(GoConfig) {
                 });
             }
             if (cyclic) {
+                skipped_consts.insert(name);
                 skip(std::format("skipped constant {}: refers to itself", name));
             }
             else if (!text) {
+                skipped_consts.insert(name);
                 skip(std::format("skipped constant {}: {}", name, text.error().message));
             }
             else {
@@ -3048,6 +3250,191 @@ NAST_BACKEND_ENTRY(GoConfig) {
                 body.writeln("// nast2go: ", msg);
             }
         }
+        if (!c.lang_config().test_output.empty()) {
+            auto& lang = c.lang_config();
+            std::vector<Node<Test>> tests;
+            for (auto& s : n.ref(a)->statements) {
+                if (auto t = s.as_any<Test>()) {
+                    tests.push_back(t);
+                }
+            }
+            CodeWriter helpers;
+            std::set<std::string> written;
+            // 出した宣言だけで test が compile できるか。できなければその理由。
+            // 普通の出力に無い fn は helpers に足す。
+            auto need_fn = [&](auto&& self, const std::string& fn) -> std::string {
+                auto it = by_name.find("fn:" + fn);
+                if (it == by_name.end()) {
+                    return std::format("calls undeclared fn {}", fn);
+                }
+                auto& d = *it->second;
+                if (d.out || written.contains(d.name)) {
+                    return {};
+                }
+                if (!d.unused) {
+                    return std::format("calls fn {}, which was skipped: {}", fn, d.skipped);
+                }
+                written.insert(d.name);
+                for (auto& f : d.unused->fns) {
+                    if (auto why = self(self, f); !why.empty()) {
+                        return why;
+                    }
+                }
+                helpers.writeln();
+                helpers.write(std::move(d.unused->w));
+                return {};
+            };
+            auto missing = [&](Node<Test> t, const std::set<std::string>& fns) -> std::string {
+                std::string why;
+                visit_all(a, t.ref(a)->body, [&](NodeAny x) {
+                    Node<Statement> target;
+                    if (auto e = x.as_any<Expr>(); e && e.ref(a)->type) {
+                        if (auto f = format_of(a, e.ref(a)->type)) {
+                            target = f;
+                        }
+                    }
+                    if (auto r = x.as_any<Reference>()) {
+                        if (auto* res = tables.table<Resolution>().get(r.ref(a)->name)) {
+                            target = res->target;
+                        }
+                    }
+                    if (target.as_any<Format>() || target.as_any<Enum>()) {
+                        auto it = by_name.find(camel(name_of(a, target)));
+                        if (why.empty() && (it == by_name.end() || !it->second->out)) {
+                            why = std::format("uses {}, which was skipped{}", name_of(a, target),
+                                              it == by_name.end() ? "" : ": " + it->second->skipped);
+                        }
+                    }
+                    else if (target.as_any<VariableDefinition>() && why.empty() && skipped_consts.contains(local_name(name_of(a, target)))) {
+                        why = std::format("uses constant {}, which was skipped", name_of(a, target));
+                    }
+                    return true;
+                });
+                for (auto& f : fns) {
+                    if (why.empty()) {
+                        why = need_fn(need_fn, f);
+                    }
+                }
+                return why;
+            };
+            auto slash = lang.input_path.find_last_of("/\\");
+            auto file = std::string(lang.input_path.substr(slash == std::string_view::npos ? 0 : slash + 1));
+            auto stem = file.substr(0, file.find('.'));
+            for (auto& ch : stem) {
+                if (!std::isalnum(static_cast<unsigned char>(ch)) && static_cast<unsigned char>(ch) < 0x80) {
+                    ch = '_';
+                }
+            }
+            // 補助の宣言は、test の中の名前と module 直下の名前のどれとも重ねない。
+            LocalNames::Set used = globals;
+            for (auto& d : decls) {
+                used.insert(d.name);
+            }
+            for (auto t : tests) {
+                visit_all(a, t.ref(a)->body, [&](NodeAny x) {
+                    if (auto def = x.as_any<VariableDefinition>()) {
+                        used.insert(local_name(name_of(a, def)));
+                    }
+                    return true;
+                });
+            }
+            for (auto pkg : {"testing", "reflect"}) {
+                if (!tests.empty() && used.contains(pkg)) {
+                    return unexpect_loc_error(tests[0], "the name `{}` hides the Go package that the generated test uses", pkg);
+                }
+            }
+            TestNames info{.file = file, .prefix = "test" + camel(stem)};
+            while (used.contains(info.prefix + "Value") || used.contains(info.prefix + "Decode")) {
+                info.prefix += "_";
+            }
+            auto entry = "Test" + camel(stem);
+            while (used.contains(entry)) {
+                entry += "_";
+            }
+
+            CodeWriter cases;
+            for (auto t : tests) {
+                auto name = t.ref(a)->name;
+                std::string text;
+                if (!futils::base64::decode(name.ref(a)->binary_value, text)) {
+                    return unexpect_loc_error(t, "test name that cannot be decoded");
+                }
+                GoPrinter p{.a = a, .tables = tables, .lc = lowering::Context{a, tables}, .test = &info};
+                p.names.begin(globals, t.ref(a)->body);
+                CodeWriter w;
+                std::string why;
+                for (auto& s : t.ref(a)->body.ref(a)->statements) {
+                    if (auto r = p.test_stmt(w, s); !r) {
+                        auto loc = r.error().node.ref(a).loc();
+                        why = std::format("{}:{}: {}", loc.line, loc.col, r.error().message);
+                        break;
+                    }
+                }
+                if (why.empty()) {
+                    why = missing(t, p.called);
+                }
+                cases.writeln("t.Run(", go_string(text), ", func(t *testing.T) {");
+                {
+                    auto ind = cases.indent_scope();
+                    if (why.empty()) {
+                        cases.write(std::move(w));
+                    }
+                    else {
+                        // 出せなかった test は、黙って消さずに失敗させる。
+                        skip(std::format("cannot generate test {}: {}", name.ref(a)->value, why));
+                        cases.writeln("t.Fatalf(\"%s: %s\", ", p.position(t), ", ", go_string("this test could not be generated: " + why), ")");
+                    }
+                }
+                cases.writeln("})");
+            }
+
+            CodeWriter all;
+            if (!tests.empty()) {
+                auto type = info.prefix + "Value";
+                all.writeln();
+                all.writeln("// ", type, " is the result of decoding: a value, or a failure.");
+                all.writeln("type ", type, "[T any] struct {");
+                all.writeln("\tvalue *T");
+                all.writeln("\terr   error");
+                all.writeln("}");
+                all.writeln();
+                all.writeln("func ", info.prefix, "Decode[T any](decode func(*T, []byte, *int) error, data []byte) ", type, "[T] {");
+                all.writeln("\tv, off := new(T), 0");
+                all.writeln("\terr := decode(v, data, &off)");
+                all.writeln("\treturn ", type, "[T]{v, err}");
+                all.writeln("}");
+                all.writeln();
+                all.writeln("func (v ", type, "[T]) failed() bool { return v.err != nil }");
+                all.writeln();
+                all.writeln("// use returns the value. A failure ends the test.");
+                all.writeln("func (v ", type, "[T]) use(t *testing.T, at string) *T {");
+                all.writeln("\tt.Helper()");
+                all.writeln("\tif v.err != nil {");
+                all.writeln("\t\tt.Fatalf(\"%s: decoding failed: %v\", at, v.err)");
+                all.writeln("\t}");
+                all.writeln("\treturn v.value");
+                all.writeln("}");
+                all.write(std::move(helpers));
+                all.writeln();
+                all.writeln("func ", entry, "(t *testing.T) {");
+                {
+                    auto ind = all.indent_scope();
+                    all.write(std::move(cases));
+                }
+                all.writeln("}");
+            }
+            auto text = all.to_string("\t");
+            CodeWriter head;
+            head.writeln("// Code generated by nast2go. DO NOT EDIT.");
+            head.writeln("package ", lang.package);
+            head.writeln();
+            for (auto [pkg, path] : go_packages) {
+                if (uses_pkg(text, pkg)) {
+                    head.writeln("import \"", path, "\"");
+                }
+            }
+            lang.test_text = head.to_string("\t") + text;
+        }
         // 書けなかった宣言は丸ごと外す (書きかけを 1 つ混ぜると Go はパッケージ
         // ごとコンパイルできなくなり、書けた宣言まで使えなくなる)。外したことの
         // 扱いは --unhandled に従う: dummy は出力に理由を残す、ignore は残さない、
@@ -3064,12 +3451,7 @@ NAST_BACKEND_ENTRY(GoConfig) {
         w.writeln("// Code generated by nast2go. DO NOT EDIT.");
         w.writeln("package ", c.lang_config().package);
         std::vector<std::string_view> imports;
-        for (auto [pkg, path] : {std::pair<std::string_view, std::string_view>{"bytes", "bytes"},
-                                 {"binary", "encoding/binary"},
-                                 {"errors", "errors"},
-                                 {"fmt", "fmt"},
-                                 {"io", "io"},
-                                 {"math", "math"}}) {
+        for (auto [pkg, path] : go_packages) {
             if (uses_pkg(text, pkg)) {
                 imports.push_back(path);
             }

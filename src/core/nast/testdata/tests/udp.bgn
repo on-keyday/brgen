@@ -1,0 +1,29 @@
+# example/udp.bgn に test を付けたもの。
+
+format UDPHeader:
+    src_port :u16
+    dst_port :u16
+    length  :u16
+    checksum :u16
+
+format UDPDatagram:
+    header :UDPHeader
+    data :[header.length-8]u8
+
+test "DNS query":
+    packet := "\xc0\x00\x00\x35\x00\x0b\x12\x34xyz"
+    d := UDPDatagram.decode(packet)
+    d.header.src_port == 49152
+    d.header.dst_port == 53
+    d.data.length == 3
+    d.data == "xyz"
+    d.data != "xyw"
+    d.header == UDPHeader.decode(packet)
+
+test "the length says more than there is":
+    r := UDPDatagram.decode("\xc0\x00\x00\x35\x00\x0c\x12\x34xyz")
+    is_error(r)
+
+test "bytes after the datagram are not an error for now":
+    r := UDPDatagram.decode("\x00\x01\x00\x02\x00\x08\x00\x00rest")
+    !is_error(r) && r.data.length == 0

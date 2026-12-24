@@ -1,0 +1,24 @@
+# 1 byte のビット群。ビット順は target のバイト順に従うので、どちらの順でも同じ値になる
+# byte だけを期待値に書く (rebrgen/src/test/native_bits.bgn から)。
+
+format NativeBits:
+    input.endian = config.endian.native
+    a :u1
+    b :u6
+    c :u1
+    d :u3
+    e :u5
+
+test "all ones, then zeros":
+    v := NativeBits.decode("\xff\x00")
+    v.a == 1 && v.b == 63 && v.c == 1
+    v.d == 0 && v.e == 0
+
+test "both ends":
+    v := NativeBits.decode("\x81\x00")
+    v.a == 1
+    v.b == 0
+    v.c == 1
+
+test "one byte is not enough":
+    is_error(NativeBits.decode("\xff"))

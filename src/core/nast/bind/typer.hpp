@@ -35,6 +35,8 @@
 //   UnionType     候補 field の共通型を要求時に埋める (typing_union_type)
 //   Sizeof        u64
 //   Available     bool
+//   IsError       bool
+//   K.decode(..)  FallibleType (K、または失敗)。置ける場所は bind/test_check が見る
 //
 //   SpecialLiteral input / output は StreamType。素のものは length 無し
 //                 (どの実体で呼ばれるかは format からは決まらない)。
@@ -114,6 +116,9 @@ namespace brgen::nast::bind {
         Node<Type> substitute_type_params(Node<Type> t, const std::map<std::uint32_t, Node<Type>>& env);
         // input.get(u8) などストリームの組み込みメソッド。該当しなければ nullref。
         Node<Type> type_of_stream_call(Node<Call> call);
+        // K.decode(bytes)。K が format の名前なら「K、または失敗」(FallibleType)。
+        // K の値の `.decode` や、format でない物の名前は nullref。
+        Node<Type> type_of_decode_call(Node<Call> call);
         Node<Type> type_of_binary(Node<Binary> b);
         Node<Type> type_of_conditional(Node<ConditionalExpr> c);
         // ブロックの値。最後の文が式ならその型。

@@ -93,6 +93,17 @@ namespace brgen::nast::backend {
     template <class T>
     concept HasExtraFlags = requires(T& t, futils::cmdline::option::Context& c) { t.bind(c); };
 
+    // 言語内テスト (`test "名前":`) を実行する file を、普通の出力とは別に出せる言語。
+    //   std::string_view test_output  書き出し先 (空なら出さない)
+    //   std::string_view input_path   入口が入れる。失敗の表示に使う .bgn の path
+    //   std::string test_text         木を辿る間に言語側が入れる中身
+    template <class T>
+    concept HasTestOutput = requires(T& t) {
+        t.test_output;
+        t.input_path;
+        t.test_text;
+    };
+
     // 戻り値の型。既定は CodeWriter だが、LangConfig が result_type を宣言
     // すればそれで木を辿る。核 (Knobs / DefaultHandler / BaseContext) は元から
     // R で書いてあり、既定の実装も ON_CODEGEN() で「文字列を組む型のときだけ
@@ -161,7 +172,7 @@ namespace brgen::nast::backend {
             }
             auto ui_lang_name = std::format("nast-{}", lang_name);
             auto webworker_name = std::format("nast2{}", lang_name);
-            constexpr std::string_view web_filtered[] = {"help", "input", "output", "show-flags", "survey"};
+            constexpr std::string_view web_filtered[] = {"help", "input", "output", "show-flags", "survey", "test-output"};
             futils::json::Stringer<> str;
             str.set_indent("  ");
             auto root = str.object();
@@ -284,6 +295,27 @@ namespace brgen::nast::backend {
                 res.status = RunOne::Status::analyze_failed;
                 return res;
             }
+            if (program.stats.test_errors != 0) {
+                to_source_error(program.files)(program.err).for_each_error([&](auto& m, bool warn) {
+                    if (!warn) {
+                        futils::wrap::cerr_wrap() << m << '\n';
+                    }
+                });
+                res.status = RunOne::Status::analyze_failed;
+                return res;
+            }
+            bool with_tests = false;
+            if constexpr (HasTestOutput<Lang>) {
+                with_tests = !lang.test_output.empty();
+                lang.input_path = path;
+                lang.test_text.clear();
+            }
+            if (auto n = std::ranges::count_if(program.root.ref(program.arena)->statements,
+                                               [](Node<Statement> s) { return bool(s.as_any<Test>()); });
+                n != 0 && !with_tests && !flags.survey) {
+                futils::wrap::cerr_wrap() << flags.program_name << ": " << path << ": " << n << " test block(s) not generated"
+                                          << (HasTestOutput<Lang> ? " (use --test-output FILE)" : " (this backend cannot generate tests)") << '\n';
+            }
             Knobs<R> knobs;
             BaseContext<R> base{.a = program.arena, .t = program.tables, .n = knobs};
             base.config().unhandled_mode = mode;
@@ -391,6 +423,19 @@ namespace brgen::nast::backend {
                 futils::wrap::cerr_wrap() << flags.program_name << ": -o takes one input; got " << inputs.size() << '\n';
                 return 1;
             }
+            if constexpr (HasTestOutput<Lang>) {
+                auto to_stdout = [](std::string_view p) { return p.empty() || p == "-"; };
+                if (!lang.test_output.empty()) {
+                    if (inputs.size() > 1) {
+                        futils::wrap::cerr_wrap() << flags.program_name << ": --test-output takes one input; got " << inputs.size() << '\n';
+                        return 1;
+                    }
+                    if (lang.test_output == flags.output || (to_stdout(lang.test_output) && to_stdout(flags.output))) {
+                        futils::wrap::cerr_wrap() << flags.program_name << ": --test-output and --output must be different files\n";
+                        return 1;
+                    }
+                }
+            }
             int status = 0;
             for (auto path : inputs) {
                 auto r = run_one<R>(path, mode, flags, lang, setup);
@@ -400,6 +445,11 @@ namespace brgen::nast::backend {
                 }
                 if (write_out(flags.output, r.text) != 0) {
                     status = 1;
+                }
+                if constexpr (HasTestOutput<Lang>) {
+                    if (!lang.test_output.empty() && write_out(lang.test_output, lang.test_text) != 0) {
+                        status = 1;
+                    }
                 }
             }
             return status;

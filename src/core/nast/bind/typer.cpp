@@ -835,6 +835,40 @@ namespace brgen::nast::bind {
         return result;
     }
 
+    Node<Type> Typer::type_of_decode_call(Node<Call> call) {
+        auto callee = call.ref(a)->callee.as_any<MemberAccess>();
+        if (!callee) {
+            return nullref;
+        }
+        auto d = callee.ref(a);
+        if (!d->member || d->member.ref(a)->identifier != "decode") {
+            return nullref;
+        }
+        // import した module の format (`mod.K.decode`) は、K のメンバアクセスに型を
+        // 付けた時に解決先が入る。
+        auto type = type_of_expr(d->base);
+        Node<Ident> name;
+        if (auto ref = d->base.as_any<Reference>()) {
+            name = ref.ref(a)->name;
+        }
+        else if (auto ma = d->base.as_any<MemberAccess>()) {
+            name = ma.ref(a)->member;
+        }
+        auto* r = name ? tables.table<Resolution>().get(name) : nullptr;
+        if (!type || !r || !r->target.as_any<Format>()) {
+            return nullref;
+        }
+        auto loc = a.header_at(call.id())->loc;
+        auto result = a.make<FallibleType>(loc);
+        result->base = type;
+        if (!d->type) {
+            auto ft = a.make<FunctionType>(loc);
+            ft->return_type = result;
+            d->type = ft;
+        }
+        return result;
+    }
+
     Node<Type> Typer::type_of_expr(Node<Expr> e) {
         if (!e) {
             return nullref;
@@ -988,6 +1022,9 @@ namespace brgen::nast::bind {
             }
             result = type_of_stream_call(call);
             if (!result) {
+                result = type_of_decode_call(call);
+            }
+            if (!result) {
                 auto ct = type_of_expr(d->callee);
                 if (auto ft = ct.as_any<FunctionType>()) {
                     result = ft.ref(a)->return_type;
@@ -1028,6 +1065,10 @@ namespace brgen::nast::bind {
             d->is_signed = false;
             d->endian = Endian::unspec;
             result = t;
+        }
+        else if (auto ie = e.as_any<IsError>()) {
+            type_of_expr(ie.ref(a)->target);
+            result = a.make<BoolType>(loc);
         }
         else if (auto av = e.as_any<Available>()) {
             type_of_expr(av.ref(a)->target);

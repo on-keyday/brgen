@@ -911,9 +911,18 @@ namespace brgen::nast {
                 import_->path = std::move(*path);
                 return import_;
             }
-            // available(x) / sizeof(x) / bit_sizeof(x) は名前の文字列一致だけで
+            // available(x) / sizeof(x) / bit_sizeof(x) / is_error(x) は名前の文字列一致だけで
             // 決まる。同名の fn を定義しても奪われないのは元の実装と同じ。
             auto name = callee_name(call.ref(a)->callee);
+            if (name == "is_error") {
+                auto args = call.ref(a)->arguments.ref(a);
+                if (!args || args->arguments.size() != 1) {
+                    s.report_error(call.ref(a).loc(), "is_error() takes exactly one argument");
+                }
+                auto is_error = a.make<IsError>(call.ref(a).loc());
+                is_error->target = first_argument(call.ref(a)->arguments);
+                return is_error;
+            }
             if (name == "available" || name == "sizeof" || name == "bit_sizeof") {
                 auto target = first_argument(call.ref(a)->arguments);
                 if (!target) {
@@ -2103,6 +2112,35 @@ namespace brgen::nast {
             return node;
         }
 
+        // `test "名前":` の始まりなら `test` を消費して返す。`test` は予約語ではないので、
+        // 直後が文字列でなければ何も消費しない (`test :u8` という field がある)。
+        std::optional<lexer::LiteToken> consume_test_head() {
+            auto token = s.consume_token("test");
+            if (!token) {
+                return std::nullopt;
+            }
+            s.set_regex_mode(false);  // 識別子の後ろ。parse_post と同じ
+            std::size_t consumed = 1;
+            while (s.consume_token(lexer::Tag::space)) {
+                consumed++;
+            }
+            if (s.expect_token(lexer::Tag::str_literal)) {
+                return token;
+            }
+            for (; consumed > 0; consumed--) {
+                s.backward();
+            }
+            return std::nullopt;
+        }
+
+        Node<Test> parse_test(lexer::LiteToken&& token) {
+            auto test = a.make<Test>(token.loc);
+            test->name = parse_str_literal(s.must_consume_token(lexer::Tag::str_literal, "test name expected"));
+            s.set_regex_mode(true);
+            test->body = parse_indent_block(test, "to start `test` body");
+            return test;
+        }
+
         /*
             <statement> ::= <for> | <if> | <format> | <fn> | <return> | <break> | <continue> | <expr or field>
             <expr or field> ::= <expr>? <field type>
@@ -2135,6 +2173,13 @@ namespace brgen::nast {
                     set_skip();
                 }
             };
+
+            if (top_level) {
+                if (auto test = consume_test_head()) {
+                    set_skip();
+                    return parse_test(std::move(*test));
+                }
+            }
 
             if (auto loop = s.consume_token("for")) {
                 set_skip();
