@@ -1,0 +1,16 @@
+# Arrays that end at a constant. Unless it is a single byte in front of bytes, the
+# decoder has to look at the next bytes without taking them before each element.
+
+format PeekPoint:
+    kind :u8
+    value :u16
+
+format PeekCrlf:
+    points :[..]PeekPoint
+    :"\r\n"
+    trailer :u8
+
+format PeekMark:
+    points :[..]PeekPoint
+    :"\xff"
+    trailer :u8
