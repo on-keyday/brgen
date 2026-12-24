@@ -107,7 +107,7 @@ namespace ebmgen {
     }
 
     expected<void> EncoderConverter::encode_int_type(ebm::IOData& io_desc, const std::shared_ptr<ast::IntType>& ity, ebm::ExpressionRef base_ref) {
-        MAYBE(attr, ctx.state().get_io_attribute(ebm::Endian(ity->endian), ity->is_signed));
+        MAYBE(attr, ctx.state().get_io_attribute(ebm::Endian(ity->endian), ity->is_signed, *ity->bit_size));
         io_desc.attribute = attr;
         io_desc.size = get_size(*ity->bit_size);
         if (io_desc.size.unit == ebm::SizeUnit::BYTE_FIXED) {
@@ -119,7 +119,7 @@ namespace ebmgen {
     }
 
     expected<void> EncoderConverter::encode_float_type(ebm::IOData& io_desc, const std::shared_ptr<ast::FloatType>& fty, ebm::ExpressionRef base_ref) {
-        MAYBE(attr, ctx.state().get_io_attribute(ebm::Endian(fty->endian), false));
+        MAYBE(attr, ctx.state().get_io_attribute(ebm::Endian(fty->endian), false, *fty->bit_size));
         io_desc.attribute = attr;
         io_desc.size = get_size(*fty->bit_size);
         if (io_desc.size.unit == ebm::SizeUnit::BYTE_FIXED) {
@@ -447,7 +447,7 @@ namespace ebmgen {
         // merges into a bit run to add_endian_specific(), which rejects unspec. That is
         // reachable: `format Outer: flag :ub1  inner :Inner` with Inner made of bit fields
         // puts a struct-typed IOData in the middle of a bit run.
-        MAYBE(ambient_attr, ctx.state().get_io_attribute(ebm::Endian::unspec, false));
+        MAYBE(ambient_attr, ctx.state().get_io_attribute(ebm::Endian::unspec, false, typ->bit_size.value_or(0)));
         ebm::IOData io_desc = make_io_data(cur_encdec.encoder_input_def, field_ref, base_ref, typ_ref, ambient_attr, ebm::Size{});
         std::vector<ebm::StatementRef> pre_statements;
 

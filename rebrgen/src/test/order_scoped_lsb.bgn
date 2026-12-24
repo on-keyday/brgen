@@ -1,0 +1,18 @@
+# input.bit_order in a format ends with the format, and leaves the default big endian as it is
+format OrderInner:
+    input.bit_order = config.bit_order.lsb
+    x :u16
+    x == 0x0102
+    a :u3
+    b :u5
+    a == 5
+    b == 22
+
+format OrderScopedLsb:
+    inner :OrderInner
+    a :u3
+    b :u5
+    a == 5
+    b == 21
+    y :u16
+    y == 0x0304
