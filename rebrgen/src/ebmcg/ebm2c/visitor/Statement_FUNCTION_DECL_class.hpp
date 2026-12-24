@@ -38,6 +38,51 @@
 #include "ebm/extended_binary_module.hpp"
 #include "ebmcodegen/stub/util.hpp"
 #include "ebmcodegen/stub/make_visitor.hpp"
+#include "includes.hpp"
+
+namespace ebm2c {
+    // The getter or setter of a field of a bit group wider than 64 bits.
+    // The field is a plain member; the setter returns failure and leaves the member unchanged
+    // when the value does not fit in the width of the field.
+    ebmgen::expected<CodeWriter> write_wide_composite_accessor(auto& ctx, ebm::StatementRef field_ref) {
+        CodeWriter w;
+        auto field_ident = ctx.identifier(field_ref);
+        if (!is_setter_func(ctx.func_decl.kind)) {
+            w.writeln("return (*self).", field_ident, ctx.config().endof_statement);
+            return w;
+        }
+        if (ctx.func_decl.params.container.size() != 1) {
+            return unexpect_error("the setter of a field of a bit group wider than 64 bits must have one parameter");
+        }
+        auto param_ident = ctx.identifier(ctx.func_decl.params.container[0]);
+        MAYBE(field_type_ref, ctx.template get_field<"field_decl.field_type">(field_ref));
+        MAYBE(field_type, ctx.module().get_type(field_type_ref));
+        if (field_type.body.kind != ebm::TypeKind::UINT && field_type.body.kind != ebm::TypeKind::INT) {
+            return unexpect_error("unsupported field type in a bit group wider than 64 bits: {}", to_string(field_type.body.kind));
+        }
+        MAYBE(size_, field_type.body.size());
+        auto size = size_.value();
+        // a field as wide as its C type always fits
+        bool always_fits = size == 8 || size == 16 || size == 32 || size == 64;
+        if (!always_fits) {
+            if (field_type.body.kind == ebm::TypeKind::UINT) {
+                w.writeln("if (", param_ident, " > UINT64_C(", std::format("{:#x}", (std::uint64_t(1) << size) - 1), ")) ", ctx.config().begin_block);
+            }
+            else {
+                auto max = (std::int64_t(1) << (size - 1)) - 1;
+                w.writeln("if (", param_ident, " < INT64_C(", std::format("{}", -max), ") - 1 || ", param_ident, " > INT64_C(", std::format("{}", max), ")) ", ctx.config().begin_block);
+            }
+            {
+                auto scope = w.indent_scope();
+                w.writeln("return ", ctx.config().bool_false, ctx.config().endof_statement);
+            }
+            w.writeln(ctx.config().end_block);
+        }
+        w.writeln("(*self).", field_ident, " = ", param_ident, ctx.config().endof_statement);
+        w.writeln("return ", ctx.config().bool_true, ctx.config().endof_statement);
+        return w;
+    }
+}  // namespace ebm2c
 
 DEFINE_VISITOR(Statement_FUNCTION_DECL) {
     using namespace CODEGEN_NAMESPACE;
@@ -150,6 +195,13 @@ DEFINE_VISITOR(Statement_FUNCTION_DECL) {
         }
         if (ctx.config().on_destructor_generation()) {
             MAYBE_VOID(marked, mark_free_scope(ctx, ctx.func_decl.body));
+        }
+        if (auto found = ctx.config().wide_composite_accessors.find(get_id(ctx.item_id)); found != ctx.config().wide_composite_accessors.end()) {
+            MAYBE(body, write_wide_composite_accessor(ctx, found->second));
+            w.write(body);
+            scope.execute();
+            w.writeln(ctx.config().end_block);
+            return w;
         }
         ctx.config().in_property_setter = is_setter_func(ctx.func_decl.kind);
         ctx.config().function_without_allocator = std::nullopt;

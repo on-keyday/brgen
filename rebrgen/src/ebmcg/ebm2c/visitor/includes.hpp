@@ -71,14 +71,37 @@ namespace ebm2c {
         return std::format("{} {}{}", base, variable, rest);
     }
 
+    // C has no integer wider than 64 bits to store such a bit group in,
+    // so the fields of the group are plain members of the struct.
+    bool is_wide_composite(auto&& ctx, const ebm::CompositeFieldDecl& comp) {
+        ebmgen::MappingTable& mapping = get_visitor(ctx).module_;
+        auto type = mapping.get_type(comp.composite_type);
+        if (!type) {
+            return false;
+        }
+        auto size = type->body.size();
+        return size && size->value() > 64;
+    }
+
+    // the bit group stored in one integer that the field is in, if any
+    const ebm::CompositeFieldDecl* get_stored_composite(auto&& ctx, const ebm::FieldDecl& field) {
+        ebmgen::MappingTable& mapping = get_visitor(ctx).module_;
+        auto comp_type = ebmgen::access_field<"composite_field_decl">(mapping, field.composite_field());
+        if (comp_type && comp_type->kind == ebm::CompositeFieldKind::BULK_PRIMITIVE) {
+            return comp_type;
+        }
+        return nullptr;
+    }
+
+    // the field if it is in a bit group stored in one integer and is accessed through its getter and setter
     const ebm::FieldDecl* get_composite_field(auto&& ctx, auto target) {
         ebmgen::MappingTable& mapping = get_visitor(ctx).module_;
         const ebm::FieldDecl* comp = ebmgen::access_field<"body.id.field_decl">(mapping, target);
         if (!comp) {
             return nullptr;
         }
-        auto comp_type = ebmgen::access_field<"composite_field_decl">(mapping, comp->composite_field());
-        if (comp_type && comp_type->kind == ebm::CompositeFieldKind::BULK_PRIMITIVE) {
+        auto comp_type = get_stored_composite(ctx, *comp);
+        if (comp_type && !is_wide_composite(ctx, *comp_type)) {
             return comp;
         }
         return nullptr;

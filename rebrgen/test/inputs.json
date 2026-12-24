@@ -2494,5 +2494,37 @@
         "source": "$WORK_DIR/src/test/nested_match_mixed.bgn",
         "failure_case": false,
         "hex": true
+    },
+    {
+        "name": "bit_group_over_64",
+        "binary": "$WORK_DIR/test/binary_data/bit_group_over_64.dat",
+        "format_name": "B",
+        "source": "$WORK_DIR/test/survey/bit_group_over_64.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "flac_streaminfo",
+        "binary": "$WORK_DIR/test/binary_data/flac_streaminfo.dat",
+        "format_name": "FlacStreaminfo",
+        "source": "$WORK_DIR/../example/media/flac.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "webp_anmf_payload",
+        "binary": "$WORK_DIR/test/binary_data/webp_anmf_payload.dat",
+        "format_name": "WebPAnmfPayload",
+        "source": "$WORK_DIR/../example/media/webp.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "bit_fields",
+        "binary": "$WORK_DIR/test/binary_data/bit_fields.dat",
+        "format_name": "BitFields",
+        "source": "$WORK_DIR/../example/feature_test/bit_fields.bgn",
+        "failure_case": false,
+        "hex": true
     }
 ]
