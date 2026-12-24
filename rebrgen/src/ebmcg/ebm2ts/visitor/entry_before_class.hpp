@@ -1658,6 +1658,10 @@ DEFINE_VISITOR(entry_before) {
     // READ_DATA / WRITE_DATA: inline DataView accessors (json2ts style). -------
     config.read_data_custom = [](Context_Statement_READ_DATA& rctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
+        if (rctx.read_data.attribute.is_peek() && rctx.read_data.lowered_statement()) {
+            // the reads it is lowered to do not know that they peek
+            return unexpect_error("peek is supported only for a byte array of fixed size");
+        }
         if (rctx.read_data.lowered_statement()) {
             return pass;
         }
@@ -1688,8 +1692,8 @@ DEFINE_VISITOR(entry_before) {
         else {
             w.writeln(target.to_writer(), " = ", io_, ".view.get", kind, "(", io_, ".offset, ", le ? "true" : "false", ");");
         }
-        w.writeln(io_, ".offset += ", std::to_string(bytes), ";");
         if (!rctx.read_data.attribute.is_peek()) {
+            w.writeln(io_, ".offset += ", std::to_string(bytes), ";");
             ebmcodegen::util::append_runtime_offset(rctx, rctx.read_data.io_ref, w, std::to_string(bytes));
         }
         return w;
@@ -1726,9 +1730,10 @@ DEFINE_VISITOR(entry_before) {
         w.indent_writeln("    throw new Error(\"unexpected EOF: need \" + _n + \" bytes\");");
         w.indent_writeln("}");
         w.indent_writeln(target.to_writer(), " = new Uint8Array(", io_, ".view.buffer.slice(", io_, ".view.byteOffset + ", io_, ".offset, ", io_, ".view.byteOffset + ", io_, ".offset + _n));");
-        w.indent_writeln(io_, ".offset += _n;");
+        // a peek takes nothing
         if (track_offset) {
             auto s = w.indent_scope();
+            w.writeln(io_, ".offset += _n;");
             ebmcodegen::util::append_runtime_offset(rctx, rctx.read_data.io_ref, w, "_n");
         }
         w.writeln("}");
