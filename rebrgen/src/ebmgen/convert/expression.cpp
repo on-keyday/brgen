@@ -767,14 +767,16 @@ namespace ebmgen {
                 body.kind = ebm::ExpressionKind::GET_REMAINING_BYTES;
                 body.stream_type(ebm::StreamType::INPUT);
                 MAYBE(current_encdec, ctx.state().get_format_encode_decode(ctx.state().get_current_node()));
-                if (ctx.state().get_current_generate_type() != GenerateType::Encode) {
-                    body.io_ref(current_encdec.encoder_input_def);
+                if (ctx.state().get_current_generate_type() == GenerateType::Decode) {
+                    // decoding reads its own input
+                    body.io_ref(current_encdec.decoder_input_def);
                 }
-                else if (ctx.state().get_current_generate_type() != GenerateType::Decode) {
+                else if (ctx.state().get_current_generate_type() == GenerateType::Encode) {
                     body.io_ref(current_encdec.decoder_input_def);
                 }
                 else {
-                    return unexpect_error("input.remain can be used only inside encode/decode function");
+                    // other generate types keep the encoder's stream, as before
+                    body.io_ref(current_encdec.encoder_input_def);
                 }
                 break;
             }
