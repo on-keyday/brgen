@@ -89,7 +89,7 @@ VSLOW_SHIFTED_SECTION = """	// shifted round-trip: decode/encode each python-shi
 			fmt.Fprintf(os.Stderr, "vslow decode(k=%d) error: %v\\n", k, err)
 			os.Exit(30)
 		}
-		if !reflect.DeepEqual(target, st) {
+		if !sameValue(reflect.ValueOf(target), reflect.ValueOf(st)) {
 			fmt.Fprintf(os.Stderr, "vslow decode(k=%d) struct mismatch\\n byte-IO: %+v\\n bit    : %+v\\n", k, target, st)
 			os.Exit(30)
 		}
@@ -117,6 +117,7 @@ VSLOW_HARNESS_TEMPLATE = """package main
 import (
 	"bytes"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -129,6 +130,59 @@ var _ = filepath.Join // keep import used even without the shifted section
 // this error in the place of the byte IO code (transform/unsupported_byte_io.cpp).
 func noByteIO(err error, side string) bool {
 	return err != nil && strings.HasPrefix(err.Error(), "byte aligned "+side+" is not supported (")
+}
+
+// sameValue is reflect.DeepEqual with floats compared by their bits: a NaN is equal to
+// itself, and 0.0 is not equal to -0.0.
+func sameValue(a, b reflect.Value) bool {
+	if a.IsValid() != b.IsValid() {
+		return false
+	}
+	if !a.IsValid() {
+		return true
+	}
+	if a.Type() != b.Type() {
+		return false
+	}
+	switch a.Kind() {
+	case reflect.Float32, reflect.Float64:
+		return math.Float64bits(a.Float()) == math.Float64bits(b.Float())
+	case reflect.Pointer, reflect.Interface:
+		if a.IsNil() || b.IsNil() {
+			return a.IsNil() == b.IsNil()
+		}
+		return sameValue(a.Elem(), b.Elem())
+	case reflect.Struct:
+		for i := 0; i < a.NumField(); i++ {
+			if !sameValue(a.Field(i), b.Field(i)) {
+				return false
+			}
+		}
+		return true
+	case reflect.Slice, reflect.Array:
+		if a.Kind() == reflect.Slice && a.IsNil() != b.IsNil() {
+			return false
+		}
+		if a.Len() != b.Len() {
+			return false
+		}
+		for i := 0; i < a.Len(); i++ {
+			if !sameValue(a.Index(i), b.Index(i)) {
+				return false
+			}
+		}
+		return true
+	case reflect.Bool:
+		return a.Bool() == b.Bool()
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+		return a.Int() == b.Int()
+	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr:
+		return a.Uint() == b.Uint()
+	case reflect.String:
+		return a.String() == b.String()
+	default:
+		panic("sameValue: unsupported kind " + a.Kind().String())
+	}
 }
 
 func main() {
@@ -198,7 +252,7 @@ func main() {
 			fmt.Fprintf(os.Stderr, "vslow decode(k=0) error: %v\\n", err)
 			os.Exit(30)
 		}
-		if !reflect.DeepEqual(target, bitTarget) {
+		if !sameValue(reflect.ValueOf(target), reflect.ValueOf(bitTarget)) {
 			fmt.Fprintf(os.Stderr, "vslow decode(k=0) struct mismatch\\n byte-IO: %+v\\n bit    : %+v\\n", target, bitTarget)
 			os.Exit(30)
 		}
