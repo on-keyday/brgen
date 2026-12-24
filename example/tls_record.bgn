@@ -213,7 +213,7 @@ pstate :PointState
 
 format UncompressedPointRepresentation:
     legacy_form :u8(4)
-    if pstate.group == NamedGroup.x25519:
+    if pstate.group == NamedGroup.secp256r1:
         x :[32]u8
         y :[32]u8
     elif pstate.group == NamedGroup.secp384r1:
