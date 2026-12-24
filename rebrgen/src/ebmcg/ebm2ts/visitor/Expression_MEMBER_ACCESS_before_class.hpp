@@ -73,6 +73,12 @@ DEFINE_VISITOR(Expression_MEMBER_ACCESS_before) {
     auto struct_name = std::string(ctx.identifier(parent_format));
     auto member_name = std::string(ctx.identifier(getter_ref));
     MAYBE(base_str, ctx.visit(ctx.base));
+    if (prop_info && prop_info->inner_anon) {
+        // Accessor of an anonymous variant struct, hoisted onto the outer
+        // struct: it takes the outer object and carries the variant's name.
+        member_name = prop_info->hoisted_method_name();
+        base_str = Result(ctx.config().self_value);
+    }
     // The getter may declare extra "state variable" parameters beyond `self`
     // (e.g. HTTP/2's `header_state`). The EBM resolves a property access as
     // a bare MEMBER_ACCESS without surfacing those args, so we look the

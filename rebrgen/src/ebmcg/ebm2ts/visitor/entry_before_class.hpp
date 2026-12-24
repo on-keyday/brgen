@@ -110,6 +110,34 @@ namespace CODEGEN_NAMESPACE {
         return fn->kind == ebm::FunctionKind::ENCODE;
     }
 
+    // `{a: 0, b: [], ...}`: an object literal with every stored field of the
+    // struct at its default value.
+    inline expected<CodeWriter> ts_struct_init_literal(auto& ctx, const auto& struct_ref) {
+        CodeWriter init;
+        init.write("{");
+        bool first = true;
+        MAYBE(struct_stmt, ctx.get(struct_ref));
+        if (auto sd = struct_stmt.body.struct_decl()) {
+            MAYBE_VOID(_walk, handle_fields(ctx, sd->fields, true,
+                [&](ebm::StatementRef field_stmt, const ebm::Statement& decl) -> expected<void> {
+                    MAYBE(fd, decl.body.field_decl());
+                    if (fd.is_state_variable() || is_nil(fd.name)) {
+                        return {};
+                    }
+                    auto field_name = ctx.identifier(field_stmt);
+                    MAYBE(default_, as_DEFAULT_VALUE(ctx, fd.field_type));
+                    if (!first) {
+                        init.write(", ");
+                    }
+                    first = false;
+                    init.write(field_name, ": ", default_.to_writer());
+                    return {};
+                }));
+        }
+        init.write("}");
+        return init;
+    }
+
 }  // namespace CODEGEN_NAMESPACE
 
 DEFINE_VISITOR(entry_before) {
@@ -140,6 +168,9 @@ DEFINE_VISITOR(entry_before) {
     // Struct = TS interface, with encode/decode emitted as standalone functions.
     config.struct_keyword = "interface";
     config.methods_inner_class = false;  // encode/decode live outside the interface
+    // Accessors of an anonymous variant struct take the outer object, as
+    // `Foo_get_Struct12_x(obj: Foo)`: their bodies refer to the outer fields.
+    config.relocate_anon_inner_properties = true;
 
     // Variable / function
     config.variable_define_keyword = "let";
@@ -158,7 +189,18 @@ DEFINE_VISITOR(entry_before) {
     // Enums / arrays
     config.enum_member_separator = ",";
     config.enum_member_accessor = ".";
-    config.append_function = "push";
+    config.append_visitor = [](Context_Statement_APPEND& actx) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        MAYBE(target, actx.visit(actx.target));
+        MAYBE(value, actx.visit(actx.value));
+        MAYBE(target_expr, actx.get(actx.target));
+        MAYBE(element_type, actx.get_field<"element_type.instance">(target_expr.body.type));
+        if (element_type.body.kind == ebm::TypeKind::UINT && element_type.body.size() && element_type.body.size()->value() == 8) {
+            // u8 lists are Uint8Array, which has a fixed length and no push
+            return CODELINE(target.to_writer(), " = new Uint8Array([...", target.to_writer(), ", ", value.to_writer(), "]);");
+        }
+        return CODELINE(target.to_writer(), ".push(", value.to_writer(), ");");
+    };
     config.array_size_visitor = [](Context_Expression_ARRAY_SIZE& actx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         MAYBE(arr, actx.visit(actx.array_expr));
@@ -321,7 +363,14 @@ DEFINE_VISITOR(entry_before) {
         }
         CodeWriter w;
         w.writeln("// struct ", sctx.identifier());
+        // Same split as the default Statement_STRUCT_DECL (relocate_anon_inner_properties)
+        if (sctx.struct_decl.has_related_variant()) {
+            MAYBE_VOID(_c, emit_struct_codec(sctx, w));
+            MAYBE_VOID(_u, emit_struct_user_methods(sctx, w));
+            return w;
+        }
         MAYBE_VOID(_m, emit_struct_methods(sctx, w));
+        MAYBE_VOID(_i, emit_anon_inner_properties(sctx, w));
         return w;
     };
     config.struct_definition_start_wrapper = [](Context_Statement_STRUCT_DECL& sctx) -> expected<Result> {
@@ -378,31 +427,7 @@ DEFINE_VISITOR(entry_before) {
             // init for wrappers; declare with `const` (with the proper
             // per-field default) for the underlying impl/non-wrapper form.
             const bool is_wrapper = fctx.func_decl.attribute.is_wrapper();
-            CodeWriter init;
-            init.write("{");
-            bool first = true;
-            MAYBE(parent_stmt, fctx.get(fctx.func_decl.parent_format));
-            if (auto sd = parent_stmt.body.struct_decl()) {
-                MAYBE_VOID(_walk, handle_fields(fctx, sd->fields, true,
-                    [&](ebm::StatementRef field_stmt, const ebm::Statement& decl) -> expected<void> {
-                        MAYBE(fd, decl.body.field_decl());
-                        if (fd.is_state_variable()) {
-                            return {};
-                        }
-                        if (is_nil(fd.name)) {
-                            return {};
-                        }
-                        auto field_name = fctx.identifier(field_stmt);
-                        MAYBE(default_, as_DEFAULT_VALUE(fctx, fd.field_type));
-                        if (!first) {
-                            init.write(", ");
-                        }
-                        first = false;
-                        init.write(field_name, ": ", default_.to_writer());
-                        return {};
-                    }));
-            }
-            init.write("}");
+            MAYBE(init, ts_struct_init_literal(fctx, fctx.func_decl.parent_format));
             const char* let_or_const = is_wrapper ? "let" : "const";
             if (is_js) {
                 w.writeln("export function ", fname, "(", params, ") {");
@@ -431,6 +456,9 @@ DEFINE_VISITOR(entry_before) {
                 break;
             default:
                 break;
+        }
+        if (auto inner = hoisted_accessor_inner_ident(fctx)) {
+            name_prefix += *inner + "_";
         }
         CodeWriter combined_params;
         if (has_parent) {
@@ -491,10 +519,18 @@ DEFINE_VISITOR(entry_before) {
             return Result{};
         }
         else {
-            // union_init_decode / union_set: assign a fresh default.
-            MAYBE(default_, as_DEFAULT_VALUE(ictx, expect_expr.body.type));
+            // union_init_decode / union_set: assign a fresh variant. No decode function
+            // initializes a variant struct, so its fields need their defaults here
+            // (`{}` would leave a list undefined, and appending to it throws).
+            MAYBE(variant, ictx.get_field<"body.id">(expect_expr.body.type));
+            MAYBE(init, ts_struct_init_literal(ictx, from_weak(variant)));
             w.writeln("if (", field_txt.to_writer(), " == null) {");
-            w.indent_writeln(field_txt.to_writer(), " = ", default_.to_writer(), ";");
+            if (is_js) {
+                w.indent_writeln(field_txt.to_writer(), " = ", init, ";");
+            }
+            else {
+                w.indent_writeln(field_txt.to_writer(), " = ", init, " as ", expect_type.to_writer(), ";");
+            }
             w.writeln("}");
         }
         return w;
@@ -571,7 +607,11 @@ DEFINE_VISITOR(entry_before) {
         // need to execute that CALL even though we discard its return.
         if (from_decode || from_encode) {
             if (!is_nil(rctx.value)) {
+                // The value may need statements before it (CONDITIONAL_STATEMENT)
+                auto add = rctx.add_writer();
                 MAYBE(val, rctx.visit(rctx.value));
+                MAYBE(before, rctx.get_writer());
+                w.merge(std::move(before.get()));
                 auto val_text = val.to_string();
                 if (!val_text.empty() && val_text != "undefined" && val_text != "null") {
                     w.writeln(val_text, ";");
@@ -589,7 +629,10 @@ DEFINE_VISITOR(entry_before) {
             w.writeln("return;");
             return w;
         }
+        auto add = rctx.add_writer();
         MAYBE(val, rctx.visit(rctx.value));
+        MAYBE(before, rctx.get_writer());
+        w.merge(std::move(before.get()));
         w.writeln("return ", val.to_writer(), ";");
         return w;
     };
@@ -756,6 +799,11 @@ DEFINE_VISITOR(entry_before) {
                 auto member_name = std::string(actx.identifier(setter_ref));
                 MAYBE(base_str, actx.visit(base_ref));
                 MAYBE(value_str, actx.visit(actx.value));
+                if (is_inner_anon_property(*prop_opt)) {
+                    // Hoisted accessor: takes the outer object, not the variant
+                    member_name = std::string(actx.identifier(prop_opt->parent_struct)) + "_" + member_name;
+                    base_str = Result(actx.config().self_value);
+                }
                 CodeWriter w;
                 w.write(struct_name, "_set_", member_name, "(", base_str.to_writer(), ", ", value_str.to_writer());
                 for (auto& p : fd_opt->params.container) {
@@ -874,10 +922,10 @@ DEFINE_VISITOR(entry_before) {
     // wrapping in type_cast_custom above.
     config.binary_op_wrapper = [use_bigint](Context_Expression_BINARY_OP& bctx, Result& left, Result& right) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
-        if (!use_bigint) {
-            return pass;
-        }
-        auto renders_as_bigint = [](const ebm::TypeBody& tb) {
+        auto renders_as_bigint = [use_bigint](const ebm::TypeBody& tb) {
+            if (!use_bigint) {
+                return false;
+            }
             if (tb.kind != ebm::TypeKind::INT && tb.kind != ebm::TypeKind::UINT) {
                 return false;
             }
@@ -892,6 +940,12 @@ DEFINE_VISITOR(entry_before) {
         MAYBE(right_t, bctx.get(right_expr.body.type));
         const bool left_bigint = renders_as_bigint(left_t.body);
         const bool right_bigint = renders_as_bigint(right_t.body);
+        // `/` on numbers is a float division; the EBM means an integer one
+        // (bigint division already truncates).
+        if (bctx.bop == ebm::BinaryOp::div && !left_bigint && !right_bigint &&
+            left_t.body.kind != ebm::TypeKind::FLOAT && right_t.body.kind != ebm::TypeKind::FLOAT) {
+            return CODE("Math.trunc(", left.to_writer(), " / ", right.to_writer(), ")");
+        }
         if (left_bigint && !right_bigint) {
             right = CODE("BigInt(", right.to_writer(), ")");
         }
