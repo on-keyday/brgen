@@ -386,6 +386,14 @@ DEFINE_VISITOR(entry_before) {
     ctx.config().int_prefix = "int";
     ctx.config().uint_prefix = "uint";
     ctx.config().float_prefix = "float";
+    // Go has float32 and float64 only; there is no float16 type nor a conversion from its bits.
+    // Refuse other widths instead of emitting Go that does not compile.
+    ctx.config().make_float_type = [](size_t bit_size) -> expected<Result> {
+        if (bit_size != 32 && bit_size != 64) {
+            return unexpect_error("f{} is not supported: Go has no {}-bit floating-point type", bit_size, bit_size);
+        }
+        return Result(std::format("float{}", bit_size));
+    };
     ctx.config().struct_definition_start_wrapper = [&](Context_Statement_STRUCT_DECL& sctx) -> expected<Result> {
         CodeWriter w;
         auto name = sctx.identifier();
