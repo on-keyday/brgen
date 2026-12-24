@@ -1283,6 +1283,11 @@ number で持つ 33〜64 ビットの `+ - *` を number のまま計算し、`s
 最初の段 (分岐の中の field を持たない format) の unictest (67 本 × typescript /
 typescript-bigint): 33/134。落ちる 101 のうち 100 は生成できない format (union 未実装 /
 state / input.align)、1 は number の leb128 で 2^56-1 が number で表せない (設計どおり)。
+
+続けて input.align / state / input.xor を足して 35/134 (subrange_align が通る)。位置は
+Reader / Writer の `off - start` で、start は公開の関数を呼んだ時点の off (subrange の子にも
+引き継ぐ)。Go と違い、位置を引数で渡す形 (`Requirements` の `decode_offset`) は要らない。
+state は本体の引数で受け、公開の関数が `{} as State` を作って渡す。
 example/ と rebrgen/src/test/ の 352 本はどれも出力を出し、node で読み込めないのは
 feature_test/recurse_defs (定数の循環、.bgn 側) だけ。型の検査 (tsc) はこの環境に無い。
 
