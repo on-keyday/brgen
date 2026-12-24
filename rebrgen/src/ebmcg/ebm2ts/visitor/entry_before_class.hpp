@@ -168,6 +168,9 @@ DEFINE_VISITOR(entry_before) {
     // Struct = TS interface, with encode/decode emitted as standalone functions.
     config.struct_keyword = "interface";
     config.methods_inner_class = false;  // encode/decode live outside the interface
+    // Accessors of an anonymous variant struct take the outer object, as
+    // `Foo_get_Struct12_x(obj: Foo)`: their bodies refer to the outer fields.
+    config.relocate_anon_inner_properties = true;
 
     // Variable / function
     config.variable_define_keyword = "let";
@@ -360,7 +363,14 @@ DEFINE_VISITOR(entry_before) {
         }
         CodeWriter w;
         w.writeln("// struct ", sctx.identifier());
+        // Same split as the default Statement_STRUCT_DECL (relocate_anon_inner_properties)
+        if (sctx.struct_decl.has_related_variant()) {
+            MAYBE_VOID(_c, emit_struct_codec(sctx, w));
+            MAYBE_VOID(_u, emit_struct_user_methods(sctx, w));
+            return w;
+        }
         MAYBE_VOID(_m, emit_struct_methods(sctx, w));
+        MAYBE_VOID(_i, emit_anon_inner_properties(sctx, w));
         return w;
     };
     config.struct_definition_start_wrapper = [](Context_Statement_STRUCT_DECL& sctx) -> expected<Result> {
@@ -446,6 +456,9 @@ DEFINE_VISITOR(entry_before) {
                 break;
             default:
                 break;
+        }
+        if (auto inner = hoisted_accessor_inner_ident(fctx)) {
+            name_prefix += *inner + "_";
         }
         CodeWriter combined_params;
         if (has_parent) {
@@ -786,6 +799,11 @@ DEFINE_VISITOR(entry_before) {
                 auto member_name = std::string(actx.identifier(setter_ref));
                 MAYBE(base_str, actx.visit(base_ref));
                 MAYBE(value_str, actx.visit(actx.value));
+                if (is_inner_anon_property(*prop_opt)) {
+                    // Hoisted accessor: takes the outer object, not the variant
+                    member_name = std::string(actx.identifier(prop_opt->parent_struct)) + "_" + member_name;
+                    base_str = Result(actx.config().self_value);
+                }
                 CodeWriter w;
                 w.write(struct_name, "_set_", member_name, "(", base_str.to_writer(), ", ", value_str.to_writer());
                 for (auto& p : fd_opt->params.container) {
