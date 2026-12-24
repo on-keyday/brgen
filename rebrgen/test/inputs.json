@@ -1310,5 +1310,45 @@
         "source": "$WORK_DIR/src/test/length_subrange.bgn",
         "failure_case": false,
         "hex": true
+    },
+    {
+        "name": "length_subrange_cut",
+        "binary": "$WORK_DIR/test/binary_data/length_subrange_cut.dat",
+        "format_name": "SubNeg",
+        "source": "$WORK_DIR/src/test/length_subrange.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "length_subrange_nested_ok",
+        "binary": "$WORK_DIR/test/binary_data/length_subrange_nested_ok.dat",
+        "format_name": "SubOuter",
+        "source": "$WORK_DIR/src/test/length_subrange.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "length_subrange_nested_over",
+        "binary": "$WORK_DIR/test/binary_data/length_subrange_nested_over.dat",
+        "format_name": "SubOuter",
+        "source": "$WORK_DIR/src/test/length_subrange.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "length_unsigned_fixed_cut",
+        "binary": "$WORK_DIR/test/binary_data/length_unsigned_fixed_cut.dat",
+        "format_name": "ArrFixed",
+        "source": "$WORK_DIR/src/test/length_unsigned.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "length_unsigned_u32_max_int",
+        "binary": "$WORK_DIR/test/binary_data/length_unsigned_u32_max_int.dat",
+        "format_name": "ArrU32",
+        "source": "$WORK_DIR/src/test/length_unsigned.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]

@@ -7,3 +7,13 @@ format SubNeg:
 format SubU64:
     n :u64
     x :[..]u8(input = input.subrange(n))
+
+format SubInner:
+    n :u8
+    x :[..]u8(input = input.subrange(n))
+
+# the inner range must not reach past the outer one, even if the input goes on
+format SubOuter:
+    n :u8
+    inner :SubInner(input = input.subrange(n))
+    rest :[2]u8

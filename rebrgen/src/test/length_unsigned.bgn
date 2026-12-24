@@ -24,3 +24,6 @@ format ArrStU64:
 format ArrUnder:
     n :u8
     x :[n - 5]u8
+
+format ArrFixed:
+    x :[4]u8
