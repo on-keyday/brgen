@@ -313,7 +313,7 @@ struct MemoizationConfig {
     }
 
     void try_memoize(std::uint64_t id, Kind kind, const CodeWriter& result) {
-        if (!enable) {
+        if (!enable || id == 0) {  // an expression made by the generator has no id
             return;
         }
         if (target_kind_as_exclusive) {
