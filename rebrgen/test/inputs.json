@@ -2462,5 +2462,69 @@
         "source": "$WORK_DIR/src/test/nested_match_mixed.bgn",
         "failure_case": false,
         "hex": true
+    },
+    {
+        "name": "field_arguments",
+        "binary": "$WORK_DIR/test/binary_data/field_arguments/field_arguments.dat",
+        "format_name": "FieldArgumentsList",
+        "source": "$WORK_DIR/src/test/field_arguments.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "field_arguments_other_value",
+        "binary": "$WORK_DIR/test/binary_data/field_arguments/field_arguments_other_value.dat",
+        "format_name": "FieldArguments",
+        "source": "$WORK_DIR/src/test/field_arguments.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "field_arguments_other_range",
+        "binary": "$WORK_DIR/test/binary_data/field_arguments/field_arguments_other_range.dat",
+        "format_name": "FieldArguments",
+        "source": "$WORK_DIR/src/test/field_arguments.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "field_arguments_other_ranges",
+        "binary": "$WORK_DIR/test/binary_data/field_arguments/field_arguments_other_ranges.dat",
+        "format_name": "FieldArguments",
+        "source": "$WORK_DIR/src/test/field_arguments.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "field_arguments_other_enum",
+        "binary": "$WORK_DIR/test/binary_data/field_arguments/field_arguments_other_enum.dat",
+        "format_name": "FieldArguments",
+        "source": "$WORK_DIR/src/test/field_arguments.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "tor_created_fast",
+        "binary": "$WORK_DIR/test/binary_data/tor/tor_created_fast.dat",
+        "format_name": "CreatedFastCell",
+        "source": "$WORK_DIR/../example/tor.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "tor_relay",
+        "binary": "$WORK_DIR/test/binary_data/tor/tor_relay.dat",
+        "format_name": "RelayCellBody",
+        "source": "$WORK_DIR/../example/tor.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "tor_relay_too_long",
+        "binary": "$WORK_DIR/test/binary_data/tor/tor_relay_too_long.dat",
+        "format_name": "RelayCellBody",
+        "source": "$WORK_DIR/../example/tor.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]

@@ -1,0 +1,18 @@
+# A field with more than one argument is one of them.
+
+enum FieldArgumentKind:
+    :u8
+    none = 0
+    small = 1
+    large = 200
+
+format FieldArguments:
+    values :u8(7,9)
+    value_and_range :u8(7,128..=255)
+    ranges :u16(256..259,512..=65535)
+    kind :FieldArgumentKind(FieldArgumentKind.none,FieldArgumentKind.large)
+
+format FieldArgumentsList:
+    count :u8
+    items :[count]FieldArguments
+    end :u8(0xEE)
