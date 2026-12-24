@@ -1105,6 +1105,55 @@ namespace ebmgen {
         return body;
     }
 
+    // `x :T(a, b)`: x is one of them, as in a branch of a match.
+    // `x :[n]T(a, b)`: every element of x is one of them if they are values for an element.
+    // Arrays and strings are compared with the whole of x.
+    expected<ebm::StatementRef> assert_field_arguments(ConverterContext& ctx, ast::Field& node, ebm::ExpressionRef field_ref) {
+        auto one_of = [&](ebm::ExpressionRef target) -> expected<ebm::StatementRef> {
+            ebm::ExpressionRef eq;
+            for (auto& argument : node.arguments->arguments) {
+                EBMA_CONVERT_EXPRESSION(cond, argument);
+                MAYBE(one, ctx.get_expression_converter().convert_equal(target, cond));
+                if (is_nil(eq)) {
+                    eq = one;
+                }
+                else {
+                    EBMU_BOOL_TYPE(bool_type);
+                    EBM_BINARY_OP(ored, ebm::BinaryOp::logical_or, bool_type, eq, one);
+                    eq = ored;
+                }
+            }
+            return assert_statement(ctx, eq);
+        };
+        auto array = ast::as<ast::ArrayType>(node.field_type);
+        if (!array) {
+            return one_of(field_ref);
+        }
+        size_t whole = 0;
+        for (auto& argument : node.arguments->arguments) {
+            auto type = argument->expr_type;
+            if (auto range = ast::as<ast::RangeType>(type)) {
+                type = range->base_type;
+            }
+            if (ast::as<ast::ArrayType>(type) || ast::as<ast::StrLiteralType>(type) || ast::as<ast::RegexLiteralType>(type)) {
+                whole++;
+            }
+        }
+        if (whole == node.arguments->arguments.size()) {
+            return one_of(field_ref);
+        }
+        if (whole != 0) {
+            return unexpect_error("field {}: values for an element and values for the whole array cannot be used together as arguments", node.ident ? node.ident->ident : "(no name)");
+        }
+        EBMA_CONVERT_TYPE(element_type, array->element_type);
+        EBM_ARRAY_SIZE(array_size, field_ref);
+        EBM_COUNTER_LOOP_START(i);
+        EBM_INDEX(element, element_type, field_ref, i);
+        MAYBE(check, one_of(element));
+        EBM_COUNTER_LOOP_END(loop_stmt, i, array_size, check);
+        return loop_stmt;
+    }
+
     expected<ebm::StatementBody> convert_field_serialize(ConverterContext& ctx, const std::shared_ptr<ast::Field>& node, ebm::StatementRef id) {
         // Reading such a field as an ordinary one would move the position without telling.
         // A constant 0 (or false) means no peek.
@@ -1140,21 +1189,7 @@ namespace ebmgen {
             }
         };
         if (node->arguments && node->arguments->arguments.size()) {
-            // `x :u8(a, b)`: x is one of them, as in a branch of a match
-            ebm::ExpressionRef eq;
-            for (auto& argument : node->arguments->arguments) {
-                EBMA_CONVERT_EXPRESSION(cond, argument);
-                MAYBE(one, ctx.get_expression_converter().convert_equal(def_id, cond));
-                if (is_nil(eq)) {
-                    eq = one;
-                }
-                else {
-                    EBMU_BOOL_TYPE(bool_type);
-                    EBM_BINARY_OP(ored, ebm::BinaryOp::logical_or, bool_type, eq, one);
-                    eq = ored;
-                }
-            }
-            MAYBE(assert_, assert_statement(ctx, eq));
+            MAYBE(assert_, assert_field_arguments(ctx, *node, def_id));
             assert_stmt = assert_;
         }
         if (node->arguments && (node->arguments->sub_byte_length || node->arguments->sub_byte_expr)) {
