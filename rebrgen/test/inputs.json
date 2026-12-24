@@ -1766,5 +1766,13 @@
         "source": "$WORK_DIR/../example/ether.bgn",
         "failure_case": false,
         "hex": true
+    },
+    {
+        "name": "state_argument",
+        "binary": "$WORK_DIR/test/binary_data/state_argument.dat",
+        "format_name": "StateArgument",
+        "source": "$WORK_DIR/src/test/state_argument.bgn",
+        "failure_case": false,
+        "hex": true
     }
 ]

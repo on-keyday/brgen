@@ -13,6 +13,7 @@
 #include "helper.hpp"
 #include "../access.hpp"
 #include <core/ast/traverse.h>
+#include <algorithm>
 #include <memory>
 #include <vector>
 
@@ -529,6 +530,28 @@ namespace ebmgen {
         return handle_variant_alternative(ctx, alt_type, ctx.state().get_current_generate_type() == ebm::GenerateType::Encode ? ebm::InitCheckType::union_init_encode : ebm::InitCheckType::union_init_decode, func);
     }
 
+    // `x :T(state.n = expr)`: the assignments go before the read or write of the field, as if
+    // they were written as statements on the lines before it.
+    expected<void> append_field_argument_assigns(ConverterContext& ctx, ebm::Block& block, const std::shared_ptr<ast::Node>& element) {
+        if (ctx.state().get_current_generate_type() == ebm::GenerateType::Normal) {
+            return {};
+        }
+        auto field = ast::as<ast::Field>(element);
+        if (!field || !field->arguments) {
+            return {};
+        }
+        auto& assigns = field->arguments->assigns;
+        for (auto it = assigns.begin(); it != assigns.end(); it++) {
+            // the typing pass adds the same node again each time it visits the field
+            if (std::find(assigns.begin(), it, *it) != it) {
+                continue;
+            }
+            EBMA_CONVERT_STATEMENT(assign_ref, *it);
+            append(block, assign_ref);
+        }
+        return {};
+    }
+
     expected<void> StatementConverter::convert_statement_impl(const std::shared_ptr<ast::IndentBlock>& node, ebm::StatementRef id, ebm::StatementBody& body) {
         body.kind = ebm::StatementKind::BLOCK;
         ebm::Block block_body;
@@ -555,6 +578,7 @@ namespace ebmgen {
                     ctx.state().is_decode_read_skipped(element)) {
                     continue;
                 }
+                MAYBE_VOID(assigned, append_field_argument_assigns(ctx, block_body, element));
                 EBMA_CONVERT_STATEMENT(stmt_ref, element);
                 append(block_body, stmt_ref);
             }
@@ -1022,6 +1046,7 @@ namespace ebmgen {
             ebm::Block block_body;
             append(block_body, variant_alt->first);
             auto set_self = ctx.state().set_self_ref(variant_alt->second);
+            MAYBE_VOID(assigned, append_field_argument_assigns(ctx, block_body, node->statement));
             EBMA_CONVERT_STATEMENT(stmt_ref, node->statement);
             append(block_body, stmt_ref);
             body.kind = ebm::StatementKind::BLOCK;
