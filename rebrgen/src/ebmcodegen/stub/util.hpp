@@ -705,6 +705,32 @@ namespace ebmcodegen::util {
                                       operation, bits->value(), field_name ? *field_name : "(unnamed)");
     }
 
+    // `[1..]T` and `[..24]T` have no defined meaning. Without this a generator that does not
+    // look at the length would read the rest of the input.
+    ebmgen::expected<void> check_no_range_as_length(auto&& ctx) {
+        for (auto& stmt : ctx.module().module().statements) {
+            const ebm::IOData* io = stmt.body.read_data();
+            if (!io) {
+                io = stmt.body.write_data();
+            }
+            const ebm::ExpressionRef* size = io ? io->size.ref() : nullptr;
+            if (!size) {
+                continue;
+            }
+            auto expr = ctx.get(*size);
+            while (expr && expr->body.type_cast_desc()) {
+                expr = ctx.get(expr->body.type_cast_desc()->source_expr);
+            }
+            if (!expr || expr->body.kind != ebm::ExpressionKind::RANGE) {
+                continue;
+            }
+            auto field_name = get_identifier_layer_str(ctx, from_weak(io->field));
+            return ebmgen::unexpect_error("unsupported array length with a bound in {}: `[1..]` and `[..24]` have no defined meaning; use `[..]` or a length",
+                                          field_name ? *field_name : "(unnamed)");
+        }
+        return {};
+    }
+
     ebmgen::expected<std::pair<std::string, std::string>> first_enum_name(auto&& visitor, ebm::TypeRef enum_type) {
         const ebmgen::MappingTable& module_ = get_visitor(visitor).module_;
         MAYBE(type, module_.get_type(enum_type));

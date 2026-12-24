@@ -18,6 +18,7 @@
 DEFINE_VISITOR(entry) {
     using namespace CODEGEN_NAMESPACE;
     /*here to write the hook*/
+    MAYBE_VOID(no_range, ebmcodegen::util::check_no_range_as_length(ctx));
     MAYBE(entry, ctx.get_entry_point());
     return ctx.visit(entry);
 }
