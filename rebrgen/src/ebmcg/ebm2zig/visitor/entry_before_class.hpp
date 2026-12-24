@@ -178,7 +178,10 @@ DEFINE_VISITOR(entry_before) {
         return CODE(str.to_writer(), "[0..]");
     };
 
-    config.binary_op_custom = [&, visit_widened, is_sequence, visit_as_slice](Context_Expression_BINARY_OP& bctx) -> expected<Result> {
+    // The value of an enum member is known at compile time. `1 << 8` has the type u8 in the
+    // EBM, but the tag type of the enum decides whether the value fits.
+    auto in_enum_member = std::make_shared<bool>(false);
+    config.binary_op_custom = [&, visit_widened, is_sequence, visit_as_slice, in_enum_member](Context_Expression_BINARY_OP& bctx) -> expected<Result> {
         // Zig has no == on arrays, slices or strings: compare the elements
         if ((bctx.bop == ebm::BinaryOp::equal || bctx.bop == ebm::BinaryOp::not_equal) && is_sequence(bctx.left) && is_sequence(bctx.right)) {
             MAYBE(left_expr, ctx.get(bctx.left));
@@ -214,7 +217,7 @@ DEFINE_VISITOR(entry_before) {
             MAYBE(source, bctx.get_field<"type_cast_desc.source_expr">(left_ref));
             left_ref = source;
         }
-        if (is_int_literal(bctx.get_kind(left_ref))) {
+        if (is_int_literal(bctx.get_kind(left_ref)) && !*in_enum_member) {
             MAYBE(type, ctx.visit(bctx.type));
             left = CODE("@as(", type.to_writer(), ", ", left.to_writer(), ")");
         }
@@ -288,7 +291,9 @@ DEFINE_VISITOR(entry_before) {
         auto name = ectx.identifier();
         bool has_base = !is_nil(ectx.enum_decl.base_type);
         if (!has_base) {
-            w.writeln("pub const ", name, " = enum {");
+            // The members have values of their own, and an integer of any width is converted
+            // to the enum: an inferred tag type holds neither
+            w.writeln("pub const ", name, " = enum(u64) {");
         }
         else {
             MAYBE(type, ctx.visit(ectx.enum_decl.base_type));
@@ -310,24 +315,25 @@ DEFINE_VISITOR(entry_before) {
                     w.writeln("_,");
                 }
             }
+            else {
+                w.writeln("_,");
+            }
         }
         w.writeln("};");
         return w;
     };
 
-    // Enum member: name = value, (only when base type exists; otherwise just name,)
-    config.enum_member_decl_visitor = [&](Context_Statement_ENUM_MEMBER_DECL& mctx) -> expected<Result> {
+    // Enum member: name = value,
+    config.enum_member_decl_visitor = [&, in_enum_member](Context_Statement_ENUM_MEMBER_DECL& mctx) -> expected<Result> {
         auto member_name = mctx.identifier();
         if (is_nil(mctx.enum_member_decl.value)) {
             return CODELINE(member_name, ",");
         }
+        *in_enum_member = true;
+        const auto leave = futils::helper::defer([&] {
+            *in_enum_member = false;
+        });
         MAYBE(value_expr, ctx.visit(mctx.enum_member_decl.value));
-        // Check if the parent enum has a base type
-        MAYBE(parent_enum, mctx.get_field<"enum_decl">(mctx.enum_member_decl.enum_decl));
-        if (is_nil(parent_enum.base_type)) {
-            // No base type: Zig inferred enums cannot have explicit values
-            return CODELINE(member_name, ",");
-        }
         return CODELINE(member_name, " = ", value_expr.to_writer(), ",");
     };
 
@@ -620,6 +626,10 @@ DEFINE_VISITOR(entry_before) {
         switch (cast_kind) {
             case ebm::CastType::ENUM_TO_INT:
                 // Zig: @intFromEnum(expr)
+                if (auto base = ctx.template get_field<"base_type">(tctx.type_cast_desc.from_type); !base || is_nil(*base)) {
+                    // The tag type of an enum without a base type is u64
+                    return CODE("@as(", target_type.to_writer(), ", @intCast(@intFromEnum(", source_expr.to_writer(), ")))");
+                }
                 return CODE("@intFromEnum(", source_expr.to_writer(), ")");
             case ebm::CastType::INT_TO_ENUM:
                 // @enumFromInt takes its target from the result type, which e.g. a
