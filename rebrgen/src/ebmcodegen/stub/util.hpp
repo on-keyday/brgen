@@ -1712,6 +1712,32 @@ namespace ebmcodegen::util {
         return {};
     }
 
+    // The functions declared outside of all formats. A function of an imported module can be a
+    // method of the struct of that module; such a function is written with the struct, so it is
+    // not in the list.
+    inline std::vector<ebm::StatementRef> functions_outside_of_structs(auto&& ctx) {
+        std::unordered_set<std::uint64_t> methods;
+        for (const auto& stmt : ctx.module().module().statements) {
+            auto decl = stmt.body.struct_decl();
+            if (!decl) {
+                continue;
+            }
+            if (auto refs = decl->methods()) {
+                for (const auto& ref : refs->container) {
+                    methods.insert(get_id(ref));
+                }
+            }
+        }
+        std::vector<ebm::StatementRef> result;
+        for (const auto& stmt : ctx.module().module().statements) {
+            auto decl = stmt.body.func_decl();
+            if (decl && decl->kind == ebm::FunctionKind::NORMAL && is_nil(decl->parent_format) && !methods.contains(get_id(stmt.id))) {
+                result.push_back(stmt.id);
+            }
+        }
+        return result;
+    }
+
     // Walk the variant containment chain from a struct's fields outward
     // (depth-first) and collect every anon inner STRUCT_DECL reachable
     // through STRUCT_UNION-typed fields. Used by backends that need to

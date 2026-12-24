@@ -646,10 +646,22 @@ DEFINE_VISITOR(entry_before) {
             ctx.config().decl_toplevel.clear();
             w.writeln(struct_code.to_writer());
         }
+        const auto outside_functions = ebmcodegen::util::functions_outside_of_structs(ctx);
+        for (auto& func_ref : outside_functions) {
+            MAYBE_VOID(func_decl, ctx.visit(func_ref));
+            for (auto& toplevel : ctx.config().decl_toplevel) {
+                w.writeln(toplevel);
+            }
+            ctx.config().decl_toplevel.clear();
+        }
         w.writeln("");
 
         // Phase 3: Out-of-class method definitions (full bodies)
         ctx.config().output_phase = OutputPhase::FunctionBodyOnly;
+        for (auto& func_ref : outside_functions) {
+            MAYBE(func_code, ctx.visit(func_ref));
+            w.writeln(func_code.to_writer());
+        }
         for (auto& stmt_ref : sorted) {
             MAYBE(func_code, ctx.visit(stmt_ref));
             auto code = func_code.to_writer();
@@ -910,13 +922,14 @@ DEFINE_VISITOR(entry_before) {
         if (is_nil(ctx.func_decl.parent_format)) {
             if (phase == OutputPhase::DeclarationOnly) {
                 CodeWriter decl;
-                decl.write(ret_type.to_writer(), " ", name, "(", params, ");");
+                // the output is a header, which several translation units can include
+                decl.write("inline ", ret_type.to_writer(), " ", name, "(", params, ");");
                 ctx.config().decl_toplevel.push_back(std::move(decl));
                 return CodeWriter{};  // nothing goes inside the struct body
             }
             // FunctionBodyOnly: free function definition (no struct scope, no const)
             CodeWriter w;
-            w.writeln(ret_type.to_writer(), " ", name, "(", params, ") {");
+            w.writeln("inline ", ret_type.to_writer(), " ", name, "(", params, ") {");
             {
                 auto scope = w.indent_scope();
                 MAYBE(body, ctx.visit(ctx.func_decl.body));

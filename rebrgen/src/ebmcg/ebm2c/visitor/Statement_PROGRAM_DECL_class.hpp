@@ -258,6 +258,15 @@ DEFINE_VISITOR_CLASS(Statement_PROGRAM_DECL) {
         }
     }
 
+    // Writes the prototypes or, without forward_decl, the definitions.
+    static ebmgen::expected<void> write_functions_outside_of_structs(Context & ctx, CodeWriter & w) {
+        for (auto& func_ref : functions_outside_of_structs(ctx)) {
+            MAYBE(func, ctx.visit(func_ref));
+            w.writeln(func.to_writer());
+        }
+        return {};
+    }
+
     DEFINE_VISITOR_FUNCTION(Statement_PROGRAM_DECL) {
         using namespace CODEGEN_NAMESPACE;
         C_Context c_ctx;
@@ -750,6 +759,7 @@ DEFINE_VISITOR_CLASS(Statement_PROGRAM_DECL) {
             return {};
         };
         auto foreach_function = [&] -> expected<void> {
+            MAYBE_VOID(outside_ok, write_functions_outside_of_structs(ctx, w));
             for (auto& composite_fn_ref : composite_fns) {
                 MAYBE(func, ctx.visit(composite_fn_ref));
                 w.writeln(func.to_writer());
