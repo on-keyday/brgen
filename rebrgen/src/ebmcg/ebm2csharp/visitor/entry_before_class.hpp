@@ -292,9 +292,17 @@ DEFINE_VISITOR(entry_before) {
     // private (top-level-class scoped), C# private is containing-class
     // scoped, and generated references cross nested-class boundaries --
     // internal is the tightest level that spans them.
+    // An unnamed nested format (`inner :format:`) is the exception (ADR 0044): it
+    // is the type of a field the author named, and C# does not let a field's
+    // type be less accessible than the field, so its class is public.
     config.struct_definition_start_wrapper = [](Context_Statement_STRUCT_DECL& sctx) -> expected<Result> {
         CodeWriter w;
-        const char* visibility = is_nil(sctx.struct_decl.name) ? "internal" : "public";
+        const bool unnamed = is_nil(sctx.struct_decl.name);
+        const bool unnamed_nested_format = unnamed && !sctx.struct_decl.has_related_variant();
+        if (unnamed_nested_format) {
+            w.writeln("// The name of this class is a generated number and may change.");
+        }
+        const char* visibility = unnamed && !unnamed_nested_format ? "internal" : "public";
         w.writeln(visibility, " class ", sctx.identifier(), " {");
         return w;
     };
