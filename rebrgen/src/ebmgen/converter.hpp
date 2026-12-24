@@ -294,6 +294,7 @@ namespace ebmgen {
         bool on_function = false;
         std::shared_ptr<ast::Node> current_node;
         GenerateType current_generate_type = GenerateType::Normal;
+        std::vector<std::string> source_files;
         std::unordered_map<VisitedKey, ebm::StatementRef> visited_nodes;
         std::unordered_map<std::shared_ptr<ast::Node>, FormatEncodeDecode> format_encode_decode;
         std::unordered_map<std::uint64_t, FormatEncodeDecode*> format_encode_decode_cache;
@@ -489,6 +490,14 @@ namespace ebmgen {
         }
         void set_bit_order(ebm::Endian e, ebm::StatementRef id = ebm::StatementRef{}) {
             bit_order = std::make_pair(e, id);
+        }
+        // The repository gets the names after the conversion; messages need them during it
+        void set_source_files(const std::vector<std::string>& files) {
+            source_files = files;
+        }
+        // file: 1-based index as in brgen::lexer::Loc. Empty if there is no such file.
+        std::string_view get_source_file(size_t file) const {
+            return file == 0 || file > source_files.size() ? std::string_view{} : source_files[file - 1];
         }
         bool set_endian(ebm::Endian e, ebm::StatementRef id = ebm::StatementRef{});
 

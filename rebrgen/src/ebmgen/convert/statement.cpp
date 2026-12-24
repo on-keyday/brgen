@@ -1230,7 +1230,7 @@ namespace ebmgen {
     }
 
     // A named argument that changes nothing in the generated code must not pass in silence
-    void warn_ignored_field_arguments(const ast::Field& field) {
+    void warn_ignored_field_arguments(ConverterContext& ctx, const ast::Field& field) {
         if (!field.arguments) {
             return;
         }
@@ -1238,15 +1238,16 @@ namespace ebmgen {
         if (auto belong = field.belong.lock(); belong && belong->ident) {
             name = belong->ident->ident + "." + name;
         }
+        const auto at = std::format("{}:{}", ctx.state().get_source_file(field.loc.file), field.loc.line);
         auto& cerr = futils::wrap::cerr_wrap();
         std::set<std::string_view> warned;  // the typing pass adds an argument each time it visits the field
         for (auto& meta : field.arguments->metadata) {
             if (warned.insert(meta->name).second) {
-                cerr << std::format("ebmgen: warning: unknown argument \"{}\" of field \"{}\" at line {} is ignored\n", meta->name, name, field.loc.line);
+                cerr << std::format("{}: warning: unknown argument \"{}\" of field \"{}\" is ignored\n", at, meta->name, name);
             }
         }
         if (field.arguments->type_map) {
-            cerr << std::format("ebmgen: warning: argument \"config.type\" of field \"{}\" at line {} is known but not supported yet, the field keeps its own type\n", name, field.loc.line);
+            cerr << std::format("{}: warning: argument \"config.type\" of field \"{}\" is known but not supported yet, the field keeps its own type\n", at, name);
         }
     }
 
@@ -1302,7 +1303,7 @@ namespace ebmgen {
                 MAYBE(parent_member_ref, ctx.get_statement_converter().convert_struct_decl(locked));
                 field_decl.parent_struct = to_weak(parent_member_ref);
             }
-            warn_ignored_field_arguments(*node);
+            warn_ignored_field_arguments(ctx, *node);
             body.field_decl(std::move(field_decl));
             temporary.execute();
             MAYBE_VOID(ok, set_self_ref(self_ref, type_ref));
