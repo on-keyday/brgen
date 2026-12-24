@@ -5,11 +5,12 @@
 #include <string>
 #include <vector>
 
-// format 型の値を整数として読む所 (暗黙の変換)。段階 1 は 2 か所だけ拾う:
+// format 型の値を整数として読む所 (暗黙の変換)。段階 1 は配列の長さだけ拾う:
 //
-//   配列の長さ        length :VarInt / data :[length]u8   ->  [length.u64()]u8
-//   整数との比較      length == 0                          ->  length.u64() == 0
+//   length :VarInt / data :[length]u8   ->  [length.u64()]u8
 //
+// 整数との比較 (`length == 0`) は拾わない。元の front end (src/core/middle の
+// typing) が型の誤りとして拒否する形で、nast の拡張にはしない。
 // 変換に使うのはその format の cast method。元の parse.cpp の is_cast と同じく、
 // 引数が無く、名前が整数型の名前で、戻り値がその名前と同じ符号と幅の整数型の
 // fn (`fn u64() -> u64`)。選び方は ebmgen の add_cast_func.cpp に合わせる:
@@ -31,7 +32,7 @@ namespace brgen::nast::lowering {
     // (無ければ null)。表に置いて返す。選べなければ null で、why に理由を入れる。
     Node<Expr> lower_implicit_int(Context& c, Node<Expr> e, Node<Type> want, std::string* why = nullptr);
 
-    // root の下の配列の長さと、整数との比較を拾って表に置く。
+    // root の下の配列の長さを拾って表に置く。
     void pick_implicit_ints(Context& c, NodeAny root);
 
 }  // namespace brgen::nast::lowering

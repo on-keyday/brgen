@@ -22,6 +22,6 @@ format Uses:
     two :Two
     by_two :[two]u8
     narrow :u32
-    two == narrow
+    two == narrow   # 拾わない (元の front end は拒否する)
     nc :NotCast
     by_nc :[nc]u8

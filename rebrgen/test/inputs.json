@@ -662,21 +662,5 @@
         "source": "$WORK_DIR/src/test/method_call.bgn",
         "failure_case": true,
         "hex": true
-    },
-    {
-        "name": "implicit_cmp_2",
-        "binary": "$WORK_DIR/test/binary_data/method_call/cmp_2.dat",
-        "format_name": "ImplicitCmp",
-        "source": "$WORK_DIR/src/test/implicit_cmp.bgn",
-        "failure_case": false,
-        "hex": true
-    },
-    {
-        "name": "implicit_cmp_3",
-        "binary": "$WORK_DIR/test/binary_data/method_call/cmp_3.dat",
-        "format_name": "ImplicitCmp",
-        "source": "$WORK_DIR/src/test/implicit_cmp.bgn",
-        "failure_case": true,
-        "hex": true
     }
 ]

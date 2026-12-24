@@ -18,20 +18,6 @@ namespace brgen::nast::lowering {
         Node<IntType> int_type(Context& c, Node<Type> t) {
             return t ? strip_wrappers(c.a, t).as_any<IntType>() : Node<IntType>{};
         }
-
-        bool is_compare(BinaryOp op) {
-            switch (op) {
-                case BinaryOp::equal:
-                case BinaryOp::not_equal:
-                case BinaryOp::less:
-                case BinaryOp::less_or_eq:
-                case BinaryOp::grater:
-                case BinaryOp::grater_or_eq:
-                    return true;
-                default:
-                    return false;
-            }
-        }
     }  // namespace
 
     std::vector<Node<Function>> cast_methods(Context& c, Node<Format> fmt) {
@@ -112,13 +98,9 @@ namespace brgen::nast::lowering {
     void pick_implicit_ints(Context& c, NodeAny root) {
         auto& a = c.a;
         std::vector<Node<ArrayType>> arrays;
-        std::vector<Node<Binary>> compares;
         visit_all(a, root, [&](NodeAny n) {
             if (auto arr = n.as_any<ArrayType>()) {
                 arrays.push_back(arr);
-            }
-            else if (auto bin = n.as_any<Binary>(); bin && is_compare(bin.ref(a)->op)) {
-                compares.push_back(bin);
             }
             return true;
         });
@@ -127,21 +109,6 @@ namespace brgen::nast::lowering {
             auto len = arr.ref(a)->length;
             if (len && !len.as_any<Range>()) {
                 lower_implicit_int(c, len, nullref);
-            }
-        }
-        for (auto bin : compares) {
-            auto l = bin.ref(a)->left;
-            auto r = bin.ref(a)->right;
-            auto lt = l ? strip_wrappers(a, l.ref(a)->type) : Node<Type>{};
-            auto rt = r ? strip_wrappers(a, r.ref(a)->type) : Node<Type>{};
-            auto is_int = [&](Node<Type> t) {
-                return t && (t.as_any<IntType>() || t.as_any<IntLiteralType>());
-            };
-            if (format_of_type(c, lt) && is_int(rt)) {
-                lower_implicit_int(c, l, rt);
-            }
-            else if (format_of_type(c, rt) && is_int(lt)) {
-                lower_implicit_int(c, r, lt);
             }
         }
     }

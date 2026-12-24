@@ -706,14 +706,14 @@ namespace {
         check(why.find("2 cast methods") != std::string::npos, "拾わない理由に候補の数が出る (" + why + ")");
         // 名前と戻り値の幅が合わない fn は cast method ではない (元の is_cast)。
         check_eq(lowered(length_of("by_nc")), "(なし)", "名前と戻り値の型が違う fn は候補にならない");
-        // 比較は相手の型 (u32) と同じ戻り値の候補を選ぶ。
+        // 比較は拾わない (元の front end が型の誤りとして拒否する形)。
         std::string cmp;
         each<Binary>(p, [&](Node<Binary> b) {
             if (b.ref(a)->op == BinaryOp::equal) {
                 cmp = lowered(b.ref(a)->left);
             }
         });
-        check_eq(cmp, "two.u32()", "比較は相手の型と同じ戻り値の候補");
+        check_eq(cmp, "(なし)", "整数との比較は拾わない");
     }
 
     // input.align: 揃える単位と、それを使う format が位置を要ること。

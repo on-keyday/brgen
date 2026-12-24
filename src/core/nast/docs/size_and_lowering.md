@@ -1282,6 +1282,18 @@ feature_test/recurse_defs は定数の循環)。
   rebrgen/src/test の 356 file で変更前と出力を比べ、既に生成できていた宣言は 1 行も
   変わらないことを確かめた (変わったのは 11 file で、消えた行は skip の注記だけ)
 
+format のメソッドと、format の値を整数として読む所 (暗黙の変換の段階 1):
+
+- format の中の fn (手書きの encode / decode を除く) は `func (t *Fmt) name()`。条件は
+  トップレベルの fn と同じで、自分の field に代入するものも断る。名前は `method_name`
+  (fn_name に加えて、生成する口と field の Go の名前を避ける)
+- 配列の長さが format の値 (`data :[length]u8`、length :VarInt) なら、その format の
+  cast method (元の is_cast) を呼ぶ (`length.u64()`)。拾うのは lowering/implicit_int、
+  結果は LoweredImplicitInt 表。候補が 2 つ以上で決まらなければ断る
+- 整数との比較 (`length != 3`) は拾わずに断る。元の front end が型の誤りとして拒否する形
+- 未決: nast の typer は format と整数の比較を拒否しない (元の typing は拒否する)。
+  typer でも拒否するか
+
 ## 5. EBM との差 (訂正を含む)
 
 「置く側が違う」と書きかけたが誤り。EBM も emit 時にホイストしている:

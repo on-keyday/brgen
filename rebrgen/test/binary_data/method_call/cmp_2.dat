@@ -1,3 +1,0 @@
-# ImplicitCmp: len=2 (!= 3 holds)
-02 # len
-aa bb # data

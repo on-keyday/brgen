@@ -634,6 +634,16 @@ namespace {
         }
         if (auto bin = e.as_any<Binary>()) {
             auto br = bin.ref(a);
+            // format の値と整数の演算 (`len != 3` で len :VarInt)。元の front end は型の
+            // 誤りとして拒否する。暗黙の変換は配列の長さだけ (lowering/implicit_int)。
+            for (auto [side, other] : {std::pair{br->left, br->right}, std::pair{br->right, br->left}}) {
+                auto st = side && side.ref(a)->type ? strip_wrappers(a, side.ref(a)->type).as_any<StructType>() : Node<StructType>{};
+                auto ot = other && other.ref(a)->type ? strip_wrappers(a, other.ref(a)->type) : Node<Type>{};
+                if (st && st.ref(a)->base.as_any<Format>() && !implicit_int(side) &&
+                    ot && (ot.as_any<IntType>() || ot.as_any<IntLiteralType>())) {
+                    return unexpect_loc_error(e, "`{}` between a value of format {} and an integer", to_string(br->op, 1), name_of(a, st.ref(a)->base));
+                }
+            }
             if (br->op == BinaryOp::equal || br->op == BinaryOp::not_equal) {
                 if (auto lowered = lowering::lower_range_compare(lc, bin)) {
                     need_here = need;  // 差し替えた木を、元の式の置き場所に綴る
