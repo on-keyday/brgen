@@ -388,12 +388,15 @@ DEFINE_VISITOR(entry_before) {
             MAYBE(type, ctx.get_field<"body.type.instance">(ctx.init_check.target_field));
             if (type.body.kind == ebm::TypeKind::RECURSIVE_STRUCT) {
                 MAYBE(target_txt, ctx.visit(ctx.init_check.target_field));
-                MAYBE(type_txt, ctx.visit(type.id));
+                // make_shared of the struct itself; the type of the field is the
+                // std::shared_ptr that holds it.
+                MAYBE(struct_id, type.body.id());
+                auto struct_name = ctx.identifier(from_weak(struct_id));
                 CodeWriter w;
                 w.writeln("if (!", target_txt.to_writer(), ") {");
                 {
                     auto scope = w.indent_scope();
-                    w.writeln(target_txt.to_writer(), " = std::make_shared<", type_txt.to_writer(), ">();");
+                    w.writeln(target_txt.to_writer(), " = std::make_shared<", struct_name, ">();");
                 }
                 w.writeln("}");
                 return w;
