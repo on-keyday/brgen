@@ -766,5 +766,21 @@
         "source": "$WORK_DIR/../example/feature_test/utf8_test.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "stl_triangle",
+        "binary": "$WORK_DIR/test/binary_data/stl/triangle.dat",
+        "format_name": "Triangle",
+        "source": "$WORK_DIR/../example/stl.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "stl_triangle_cut",
+        "binary": "$WORK_DIR/test/binary_data/stl/triangle_cut.dat",
+        "format_name": "Triangle",
+        "source": "$WORK_DIR/../example/stl.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]

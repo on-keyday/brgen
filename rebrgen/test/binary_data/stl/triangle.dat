@@ -1,0 +1,14 @@
+# Triangle: 12 IEEE 754 single floats, big endian (stl.bgn sets no byte order), then attr
+3f 80 00 00 # normal 1.0
+c0 20 00 00 # normal -2.5
+3d cc cc cd # normal 0.1
+7f 80 00 00 # vertex inf
+7f 61 b1 e6 # vertex 3e+38
+80 00 00 00 # vertex -0.0
+00 01 16 c2 # vertex 1e-40
+42 28 00 00 # vertex 42
+40 e0 00 00 # vertex 7
+41 00 00 00 # vertex 8
+41 10 00 00 # vertex 9
+41 20 00 00 # vertex 10
+12 34 # attr

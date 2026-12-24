@@ -743,6 +743,22 @@ namespace {
                 return camel(name_of(a, en)) + "(" + v + ")";
             }
         }
+        if (auto bc = e.as_any<BitCast>()) {
+            // 同じ幅の整数と浮動小数点のビット列の読み替え (lowering が浮動小数点の
+            // 配列の要素に置く)。Go では math.FloatNNfrombits / math.FloatNNbits。
+            MAYBE(to, type_name(e.ref(a)->type));
+            auto from = type_of(bc.ref(a)->target);
+            MAYBE(v, expr(bc.ref(a)->target));
+            for (auto bits : {"32", "64"}) {
+                if (to == std::string("float") + bits && is_go_int(from)) {
+                    return std::format("math.Float{}frombits({})", bits, convert(v, from, std::string("uint") + bits));
+                }
+                if (from == std::string("float") + bits && is_go_int(to)) {
+                    return convert(std::format("math.Float{}bits({})", bits, v), std::string("uint") + bits, to);
+                }
+            }
+            return unexpect_loc_error(e, "bit cast from {} to {}", from, to);
+        }
         if (auto le = e.as_any<IsLittleEndian>()) {
             // 実行時の順は directive が置いた ByteOrder の変数、無ければターゲットの順。
             // どちらも 1 の 16 bit を読んで判定する。
