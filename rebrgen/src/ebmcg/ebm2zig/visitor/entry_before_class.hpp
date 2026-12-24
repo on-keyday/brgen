@@ -824,10 +824,11 @@ DEFINE_VISITOR(entry_before) {
             {
                 auto scope = w.indent_scope();
                 w.writeln("const sub_len = @as(usize, @intCast(", length_str.to_writer(), "));");
-                w.writeln("const sub_buf = try ", alloc_name, ".alloc(u8, sub_len);");
-                w.writeln("defer ", alloc_name, ".free(sub_buf);");
-                w.writeln("try ", parent_io_, ".readNoEof(sub_buf);");
-                w.writeln("var sub_stream = std.io.fixedBufferStream(sub_buf);");
+                sctx.config().use_read_list_helper = true;
+                w.writeln("var sub_buf: std.ArrayListUnmanaged(u8) = .{};");
+                w.writeln("defer sub_buf.deinit(", alloc_name, ");");
+                w.writeln("try brgen_read_list(", parent_io_, ", &sub_buf, ", alloc_name, ", sub_len);");
+                w.writeln("var sub_stream = std.io.fixedBufferStream(sub_buf.items);");
                 w.writeln("var ", io_, " = sub_stream.reader();");
                 w.writeln("_ = &", io_, ";");
                 if (track_offset) {
@@ -931,10 +932,10 @@ DEFINE_VISITOR(entry_before) {
                 ebmcodegen::util::append_runtime_offset(rctx, rctx.read_data.io_ref, w, target.to_string() + ".items.len");
             }
             else {
-                // ArrayListUnmanaged: resize then read into items
+                // ArrayListUnmanaged
                 MAYBE(size_str, get_size_str(rctx, rctx.read_data.size));
-                w.writeln("try ", target.to_writer(), ".resize(allocator, ", size_str, ");");
-                w.writeln("try ", io_, ".readNoEof(", target.to_writer(), ".items);");
+                rctx.config().use_read_list_helper = true;
+                w.writeln("try brgen_read_list(", io_, ", &", target.to_writer(), ", allocator, ", size_str, ");");
                 ebmcodegen::util::append_runtime_offset(rctx, rctx.read_data.io_ref, w, size_str);
             }
         }

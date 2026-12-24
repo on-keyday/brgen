@@ -18,3 +18,4 @@ std::uint64_t peek_size = 0;
 // the function being emitted peeks: its reader parameter is renamed, and the body reads
 // from a reader that can take bytes back
 bool function_peeks = false;
+bool use_read_list_helper = false;
