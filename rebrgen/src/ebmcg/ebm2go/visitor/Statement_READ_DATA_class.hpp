@@ -67,6 +67,39 @@ DEFINE_VISITOR(Statement_READ_DATA) {
     // a packed field cannot take the byte directly; its lowered form reads into a
     // temporary and goes through the setter
     const bool packed_target = ctx.read_data.lowered_statement() && is_packed_bit_field(ctx, ctx.read_data.target);
+    if (ctx.read_data.attribute.is_peek()) {
+        // a peek of anything but bytes is lowered to reads that do not know they peek
+        if (is_bytes_type(rctx, rctx.read_data.data_type) != BytesType::array || !ctx.read_data.size.size()) {
+            return unexpect_error("peek is supported only for a byte array of fixed size");
+        }
+        MAYBE(target, rctx.visit(rctx.read_data.target));
+        auto io_ = std::string(rctx.identifier(rctx.read_data.io_ref));
+        const auto size = ctx.read_data.size.size()->value();
+        CodeWriter w;
+        if (ctx.config().io_strategy.is_reader_writer()) {
+            ctx.config().imports.insert("io");
+            std::string base;
+            if (ctx.config().io_strategy.is_std_io()) {
+                auto found = ctx.config().peek_base.find(get_id(ctx.item_id));
+                if (found == ctx.config().peek_base.end()) {
+                    return unexpect_error("peek is supported only in front of the elements of an array that ends with a constant");
+                }
+                base = found->second;
+            }
+            w.writeln("if _, err := io.ReadFull(", io_, ", ", target.to_writer(), "[:]); err != nil {");
+            MAYBE_VOID(returned, error_return(w));
+            w.writeln("}");
+            write_unread(ctx, w, io_, target.to_string(), size, base);
+            return w;
+        }
+        MAYBE(layer_str, get_identifier_layer_str(rctx, from_weak(rctx.read_data.field)));
+        ctx.config().imports.insert("errors");
+        w.writeln("if len(", io_, ") - ", offset_ref(io_), " < ", std::to_string(size), " {");
+        w.indent_writeln("return errors.New(\"not enough data to read for field \\\"", layer_str, "\\\"\")");
+        w.writeln("}");
+        w.writeln(target.to_writer(), " = ", io_, "[", offset_ref(io_), ":", offset_ref(io_), "+", std::to_string(size), "]");
+        return w;
+    }
     if (!packed_target && is_single_byte_io(ctx, ctx.read_data) && ctx.config().io_strategy.is_std_io()) {  // currently, only for u8
         MAYBE(target, rctx.visit(rctx.read_data.target));
         if (ctx.is(ebm::TypeKind::ARRAY, rctx.read_data.data_type)) {

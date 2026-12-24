@@ -437,6 +437,61 @@ namespace ebm2go {
         return {};
     }
 
+    // The READ_DATA that looks for the terminator of `xs :[..]P  :"\r\n"` in front of each
+    // element, if `loop` is such a loop.
+    ebmgen::expected<ebm::StatementRef> get_terminator_peek(auto&& ctx, const ebm::LoopStatement& loop) {
+        if (loop.loop_type == ebm::LoopType::INFINITE) {
+            if (auto block = ctx.template get_field<"block">(loop.body)) {
+                for (auto& child : block->container) {
+                    if (auto io = ctx.template get_field<"read_data">(child); io && io->attribute.is_peek()) {
+                        return child;
+                    }
+                }
+            }
+        }
+        return ebm::StatementRef{};
+    }
+
+    // Gives the `size` bytes just read into the array `buffer` back to `io`. A reader that
+    // cannot take them back is replaced by one that starts with them. The read of the
+    // terminator, or of the next element, takes them; until then only this function knows
+    // of them. `base` is the reader as it was in front of the loop: chaining from it keeps
+    // the readers from nesting deeper with every element.
+    void write_unread(auto&& ctx, auto& w, const std::string& io, const std::string& buffer, std::uint64_t size, const std::string& base) {
+        ctx.config().imports.insert("io");
+        if (ctx.config().io_strategy.is_bytes_io()) {
+            w.writeln("if _, err := ", io, ".Seek(-", std::to_string(size), ", io.SeekCurrent); err != nil {");
+            w.indent_writeln("return err");
+            w.writeln("}");
+            return;
+        }
+        ctx.config().imports.insert("bytes");
+        w.writeln("{");
+        {
+            auto scope = w.indent_scope();
+            w.writeln("unread := false");
+            if (size == 1) {
+                w.writeln("if scanner, ok := ", io, ".(io.ByteScanner); ok {");
+                w.indent_writeln("unread = scanner.UnreadByte() == nil");
+                w.writeln("}");
+            }
+            w.writeln("if seeker, ok := ", io, ".(io.Seeker); ok && !unread {");
+            w.indent_writeln("_, err := seeker.Seek(-", std::to_string(size), ", io.SeekCurrent)");
+            w.indent_writeln("unread = err == nil");
+            w.writeln("}");
+            w.writeln("if !unread {");
+            {
+                auto scope = w.indent_scope();
+                w.writeln(io, " = io.MultiReader(bytes.NewReader(", buffer, "[:]), ", base, ")");
+                if (ctx.config().has_byte_io) {
+                    w.writeln(byte_io_ref(io), ", _ = ", io, ".(io.ByteReader)");
+                }
+            }
+            w.writeln("}");
+        }
+        w.writeln("}");
+    }
+
     // Makes `io`, the reader of the function, one that can tell its remaining length.
     void write_known_length(auto&& ctx, auto& w, const std::string& io) {
         ctx.config().imports.insert("io");
@@ -765,6 +820,9 @@ namespace ebm2go {
             std::optional<ReadProgress> out;
             if (one_byte || ebmcodegen::util::is_bytes_type(ctx, io.data_type)) {
                 add_site(ref, in);
+                if (io.attribute.is_peek()) {
+                    return in;  // nothing is taken; the read after it finds these bytes
+                }
                 bool reads = io.size.size() && io.size.size()->value() > 0;
                 if (auto size = io.size.ref()) {
                     reads = is_positive_literal(*size);
