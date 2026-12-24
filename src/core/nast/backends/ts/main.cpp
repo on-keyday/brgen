@@ -42,6 +42,7 @@
 #include <map>
 #include <bit>
 #include <set>
+#include <tuple>
 
 using namespace brgen::nast;
 using namespace brgen::nast::backend;
@@ -1102,7 +1103,7 @@ namespace {
 
     // --- codec -------------------------------------------------------------
 
-    // TODO(on-keyday): 以下 4 つは backends/go/main.cpp と同じもの。gen/nast-go-fn が
+    // TODO(on-keyday): 以下 3 つは backends/go/main.cpp と同じもの。gen/nast-go-fn が
     // 入った後に backend/ へ上げる。
     std::vector<Node<StateVariable>> state_params(SideTables& tables, Node<Format> fmt, bool decode) {
         std::vector<Node<StateVariable>> out;
@@ -1120,11 +1121,6 @@ namespace {
         }
         std::ranges::sort(out, [](auto l, auto r) { return l.id() < r.id(); });
         return out;
-    }
-
-    bool needs_position(SideTables& tables, Node<Format> fmt, bool decode) {
-        auto* req = fmt ? tables.table<Requirements>().get(fmt) : nullptr;
-        return req && (decode ? req->decode_offset : req->encode_offset);
     }
 
     bool ends_terminal(Arena& a, Node<Body> b) {
@@ -1357,19 +1353,22 @@ namespace {
 
         // 入れ子 format を読む / 書く (本体を直に呼ぶ)。
         expected<void> call_nested(NodeAny origin, std::string_view target, Node<Format> callee, bool define = false) {
-            if (!state_params(tables, callee, decode).empty() || needs_position(tables, callee, decode)) {
-                return unexpect_loc_error(origin, "nested format with state or position is not supported in TypeScript yet");
+            // 呼ぶ先が state を受け取るなら、自分が受け取ったものをそのまま渡す
+            // (Requirements が親へ伝播させてある)。
+            std::string states;
+            for (auto sv : state_params(tables, callee, decode)) {
+                states += ", " + local_name(name_of(a, sv));
             }
             auto name = fn_suffix(type_name_of(name_of(a, callee)));
             switch (mode) {
                 case Mode::read:
-                    w.writeln(define ? "const " : "", target, " = read", name, "(", rd, ");");
+                    w.writeln(define ? "const " : "", target, " = read", name, "(", rd, states, ");");
                     break;
                 case Mode::write:
-                    w.writeln("write", name, "(w, ", target, ");");
+                    w.writeln("write", name, "(w, ", target, states, ");");
                     break;
                 case Mode::count:
-                    w.writeln("count", name, "(c, ", target, ");");
+                    w.writeln("count", name, "(c, ", target, states, ");");
                     break;
             }
             return {};
@@ -1442,7 +1441,7 @@ namespace {
             auto sub = derived_name("sub", f);
             w.writeln("const ", nv, " = ", p.to_num(n), ";");
             need(nv);
-            w.writeln("const ", sub, ": Reader = { buf: ", rd, ".buf, view: ", rd, ".view, off: ", rd, ".off, end: ", rd, ".off + ", nv, " };");
+            w.writeln("const ", sub, ": Reader = { buf: ", rd, ".buf, view: ", rd, ".view, off: ", rd, ".off, end: ", rd, ".off + ", nv, ", start: ", rd, ".start };");
             auto saved = rd;
             rd = sub;
             auto r = inner();
@@ -1568,8 +1567,47 @@ namespace {
             return unexpect_loc_error(f, "array without length followed by a variable-width field");
         }
 
-        expected<void> align_padding(Node<Field> f, std::uint64_t) {
-            return unexpect_loc_error(f, "input.align is not supported in TypeScript yet");
+        // 今の位置 (公開の関数を呼んだ時点が 0)。
+        std::string position() const {
+            switch (mode) {
+                case Mode::read:
+                    return std::format("({}.off - {}.start)", rd, rd);
+                case Mode::write:
+                    return "(w.off - w.start)";
+                case Mode::count:
+                    return "c.n";
+            }
+            return "0";
+        }
+
+        // `input.align`: 次の境界までの padding を読む / 書く。field は読んだ padding の
+        // バイト列 (長さは位置で決まる)。書くときは field の先頭から padding の長さだけ
+        // 書き、足りない分は 0 で埋める (呼ぶ側は padding の長さを知らなくてよい)。
+        expected<void> align_padding(Node<Field> f, std::uint64_t unit) {
+            auto pad = derived_name("pad", f);
+            w.writeln("const ", pad, " = (", std::to_string(unit), " - ", position(), " % ", std::to_string(unit), ") % ", std::to_string(unit), ";");
+            if (mode == Mode::count) {
+                w.writeln("c.n += ", pad, ";");
+                return {};
+            }
+            bool named = !name_of(a, f).empty();
+            if (mode == Mode::write) {
+                room(pad);
+                w.writeln("w.buf.fill(0, w.off, w.off + ", pad, ");");
+                if (named) {
+                    MAYBE(t, p.expr(lowering::field_ref(lc, f)));
+                    w.writeln("w.buf.set(", t.text, ".subarray(0, ", pad, "), w.off);");
+                }
+                w.writeln("w.off += ", pad, ";");
+                return {};
+            }
+            need(pad);
+            if (named) {
+                MAYBE(t, p.expr(lowering::field_ref(lc, f)));
+                w.writeln(t.text, " = ", rd, ".buf.subarray(", rd, ".off, ", rd, ".off + ", pad, ");");
+            }
+            w.writeln(rd, ".off += ", pad, ";");
+            return {};
         }
 
         // 文字列の期待値。読んで比べる / そのまま書く。
@@ -1965,13 +2003,26 @@ namespace {
                 }
                 return Walker::array(f, arr);
             }
-            if (lowering::xor_key(lc, f)) {
-                return unexpect_loc_error(f, "input.xor is not supported in TypeScript yet");
-            }
             auto target = lowering::field_ref(lc, f);
             MAYBE(t, p.expr(target));
             MAYBE(nv, p.int_expr(len));
             auto n = p.to_num(nv);
+            if (auto key = lowering::xor_key(lc, f)) {
+                // `input.xor = key`: 読んだバイト列を key で XOR したものが値 (書くときも同じ)。
+                // 入力を書き換えないよう、新しい Uint8Array に入れる。
+                MAYBE(k, p.expr(key));
+                if (decode) {
+                    auto name = derived_name("n", f);
+                    w.writeln("const ", name, " = ", n, ";");
+                    need(name);
+                    w.writeln(t.text, " = xorBytes(", rd, ".buf.subarray(", rd, ".off, ", rd, ".off + ", name, "), ", k.text, ");");
+                    w.writeln(rd, ".off += ", name, ";");
+                    return {};
+                }
+                MAYBE_VOID(r, check_count(target, len));
+                put_bytes(mode == Mode::count ? t.text : "xorBytes(" + t.text + ", " + k.text + ")");
+                return {};
+            }
             if (decode) {
                 auto name = derived_name("n", f);
                 w.writeln("const ", name, " = ", n, ";");
@@ -2061,14 +2112,31 @@ namespace {
             (state && state->encode_kind == FormatKind::custom && !custom_encode)) {
             return unexpect_loc_error(fmt, "custom encode / decode without its function");
         }
-        for (bool dec : {true, false}) {
-            if (!state_params(tables, fmt, dec).empty()) {
-                return unexpect_loc_error(fmt, "state variables are not supported in TypeScript yet");
-            }
-            if (needs_position(tables, fmt, dec)) {
-                return unexpect_loc_error(fmt, "the stream position (input.align) is not supported in TypeScript yet");
+        // state 変数 (Requirements が伝播させたもの) は本体の引数で受け、公開の関数は
+        // 新しい state を作って渡す (nast2go の *Impl と同じ形)。
+        auto dec_states = state_params(tables, fmt, true);
+        auto enc_states = state_params(tables, fmt, false);
+        std::string dec_params, enc_params, dec_args, enc_args, dec_fresh, enc_fresh;
+        for (auto [v, params, args, fresh] : {std::tuple{&dec_states, &dec_params, &dec_args, &dec_fresh},
+                                              std::tuple{&enc_states, &enc_params, &enc_args, &enc_fresh}}) {
+            for (auto sv : *v) {
+                MAYBE(t, p.type_name(sv.ref(a)->type));
+                auto n = local_name(name_of(a, sv));
+                *params += std::format(", {}: {}", n, t);
+                *args += ", " + n;
+                *fresh += std::format("const {} = {{}} as {};\n", n, t);
             }
         }
+        auto split = [](const std::string& lines) {
+            std::vector<std::string> out;
+            std::size_t pos = 0;
+            while (pos < lines.size()) {
+                auto e = lines.find('\n', pos);
+                out.push_back(lines.substr(pos, e - pos));
+                pos = e + 1;
+            }
+            return out;
+        };
         auto name = type_name_of(name_of(a, fmt));
         auto fn = fn_suffix(name);
         std::vector<Member> order;
@@ -2121,35 +2189,40 @@ namespace {
             }
             w.writeln("}");
         };
-        func(std::format("read{}(r: Reader): {}", fn, name), std::move(read), {std::format("const v = {{}} as {};", name)}, dec_terminal ? "" : "return v;");
-        func(std::format("write{}(w: Writer, v: {}): void", fn, name), std::move(write), {}, "");
-        func(std::format("count{}(c: Counter, v: {}): void", fn, name), std::move(count), {}, "");
+        func(std::format("read{}(r: Reader{}): {}", fn, dec_params, name), std::move(read), {std::format("const v = {{}} as {};", name)}, dec_terminal ? "" : "return v;");
+        func(std::format("write{}(w: Writer, v: {}{}): void", fn, name, enc_params), std::move(write), {}, "");
+        func(std::format("count{}(c: Counter, v: {}{}): void", fn, name, enc_params), std::move(count), {}, "");
         (void)enc_terminal;
 
-        auto pub = [&](std::string_view sig, std::initializer_list<std::string_view> lines) {
+        auto pub = [&](std::string_view sig, std::vector<std::string> lines) {
             w.writeln();
             w.writeln("export function ", sig, " {");
             {
                 auto s = w.indent_scope();
-                for (auto l : lines) {
+                for (auto& l : lines) {
                     w.writeln(l);
                 }
             }
             w.writeln("}");
         };
+        auto with = [&](const std::string& fresh, std::vector<std::string> lines) {
+            auto out = split(fresh);
+            out.insert(out.end(), lines.begin(), lines.end());
+            return out;
+        };
         auto q = js_string(name);
         pub(std::format("decode{}(buf: Uint8Array, offset = 0): {{ value: {}; offset: number }}", fn, name),
-            {"const r = reader(buf, offset);", std::format("const value = read{}(r);", fn), "return { value, offset: r.off };"});
+            with(dec_fresh, {"const r = reader(buf, offset);", std::format("const value = read{}(r{});", fn, dec_args), "return { value, offset: r.off };"}));
         pub(std::format("decode{}Exact(buf: Uint8Array): {}", fn, name),
-            {"const r = reader(buf, 0);", std::format("const value = read{}(r);", fn),
-             "if (r.off !== buf.length) {", std::format("    throw new DecodeError({}, `${{buf.length - r.off}} bytes left over`);", q), "}", "return value;"});
+            with(dec_fresh, {"const r = reader(buf, 0);", std::format("const value = read{}(r{});", fn, dec_args),
+             "if (r.off !== buf.length) {", std::format("    throw new DecodeError({}, `${{buf.length - r.off}} bytes left over`);", q), "}", "return value;"}));
         pub(std::format("encodedSize{}(v: {}): number", fn, name),
-            {"const c: Counter = { n: 0 };", std::format("count{}(c, v);", fn), "return c.n;"});
+            with(enc_fresh, {"const c: Counter = { n: 0 };", std::format("count{}(c, v{});", fn, enc_args), "return c.n;"}));
         pub(std::format("encode{}(v: {}): Uint8Array", fn, name),
-            {std::format("const buf = new Uint8Array(encodedSize{}(v));", fn), "const w = writer(buf, 0);", std::format("write{}(w, v);", fn),
-             "if (w.off !== buf.length) {", std::format("    throw new EncodeError({}, `wrote ${{w.off}} bytes but counted ${{buf.length}}`);", q), "}", "return buf;"});
+            with(enc_fresh, {std::format("const buf = new Uint8Array(encodedSize{}(v));", fn), "const w = writer(buf, 0);", std::format("write{}(w, v{});", fn, enc_args),
+             "if (w.off !== buf.length) {", std::format("    throw new EncodeError({}, `wrote ${{w.off}} bytes but counted ${{buf.length}}`);", q), "}", "return buf;"}));
         pub(std::format("encode{}Into(v: {}, buf: Uint8Array, offset: number): number", fn, name),
-            {"const w = writer(buf, offset);", std::format("write{}(w, v);", fn), "return w.off;"});
+            with(enc_fresh, {"const w = writer(buf, offset);", std::format("write{}(w, v{});", fn, enc_args), "return w.off;"}));
         if (conf.unictest_compat) {
             pub(std::format("{}_decode(io: {{ view: DataView; offset: number }}): {}", name, name),
                 {"const buf = new Uint8Array(io.view.buffer, io.view.byteOffset, io.view.byteLength);",
@@ -2219,17 +2292,21 @@ export class EncodeError extends Error {
     }
 }
 
+// start は公開の関数を呼んだ時点の off。input.align の位置は off - start で、
+// subrange の中でも 0 に戻さない (ADR 0038)。
 interface Reader {
     buf: Uint8Array;
     view: DataView;
     off: number;
     end: number;
+    start: number;
 }
 
 interface Writer {
     buf: Uint8Array;
     view: DataView;
     off: number;
+    start: number;
 }
 
 interface Counter {
@@ -2239,11 +2316,11 @@ interface Counter {
 const nativeLittle = new Uint8Array(new Uint16Array([1]).buffer)[0] === 1;
 
 function reader(buf: Uint8Array, offset: number): Reader {
-    return { buf, view: new DataView(buf.buffer, buf.byteOffset, buf.byteLength), off: offset, end: buf.length };
+    return { buf, view: new DataView(buf.buffer, buf.byteOffset, buf.byteLength), off: offset, end: buf.length, start: offset };
 }
 
 function writer(buf: Uint8Array, offset: number): Writer {
-    return { buf, view: new DataView(buf.buffer, buf.byteOffset, buf.byteLength), off: offset };
+    return { buf, view: new DataView(buf.buffer, buf.byteOffset, buf.byteLength), off: offset, start: offset };
 }
 
 function need(r: Reader, n: number, field: string): void {
@@ -2277,6 +2354,14 @@ function findBytes(r: Reader, term: Uint8Array): number {
         }
     }
     return -1;
+}
+
+function xorBytes(src: Uint8Array, key: Uint8Array): Uint8Array {
+    const out = new Uint8Array(src.length);
+    for (let i = 0; i < src.length; i++) {
+        out[i] = key.length > 0 ? src[i] ^ key[i % key.length] : src[i];
+    }
+    return out;
 }
 
 function appendByte(a: Uint8Array, b: number): Uint8Array {
