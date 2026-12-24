@@ -297,29 +297,41 @@ namespace {
     }
 
     // メソッドの TS での名前 `X_name` (X は format の型名)。モジュール直下の function なので、
-    // fn_name と同じ予約に加えて、トップレベルの fn と型の名前とぶつかれば `_` を足す
-    // (`fn Leb_u64()` があれば `Leb_u64_`)。
-    std::string method_name(Arena& a, Node<Function> fn, Node<Format> owner) {
-        std::set<std::string> others;
+    // トップレベルの fn と型の名前とぶつかれば `_` を足す (`fn Leb_u64()` があれば `Leb_u64_`)。
+    // メソッドどうし (format `X_a` の `b` と format `X` の `a_b`) は、ノードの順で先のものが
+    // 名前を取り、後のものが `_` を足す (黙って二重に定義しない)。
+    std::string method_name(Arena& a, SideTables& tables, Node<Function> fn, Node<Format> owner) {
+        std::set<std::string> taken;
         each_node<Function>(a, [&](Node<Function> f) {
             if (callable_fn(a, f)) {
-                others.insert(fn_name(a, f));
+                taken.insert(fn_name(a, f));
             }
         });
         each_node<Format>(a, [&](Node<Format> f) {
-            others.insert(type_name_of(name_of(a, f)));
+            taken.insert(type_name_of(name_of(a, f)));
         });
         each_node<Enum>(a, [&](Node<Enum> en) {
-            others.insert(type_name_of(name_of(a, en)));
+            taken.insert(type_name_of(name_of(a, en)));
         });
         each_node<State>(a, [&](Node<State> st) {
-            others.insert(type_name_of(name_of(a, st)));
+            taken.insert(type_name_of(name_of(a, st)));
         });
-        auto name = type_name_of(name_of(a, owner)) + "_" + sanitize(name_of(a, fn));
-        while (others.contains(name)) {
-            name += "_";
-        }
-        return name;
+        std::string mine;
+        each_node<Function>(a, [&](Node<Function> f) {
+            auto o = mine.empty() ? method_owner(a, tables, f) : Node<Format>{};
+            if (!o) {
+                return;
+            }
+            auto name = type_name_of(name_of(a, o)) + "_" + sanitize(name_of(a, f));
+            while (taken.contains(name)) {
+                name += "_";
+            }
+            taken.insert(name);
+            if (f == fn) {
+                mine = name;
+            }
+        });
+        return mine;
     }
 
     // --- 式と文 ------------------------------------------------------------
@@ -1335,7 +1347,7 @@ namespace {
             else {
                 return unexpect_loc_error(c, "method {} of {} called without a value of that format", name_of(a, fn), name_of(a, m->owner));
             }
-            name = method_name(a, fn, m->owner);
+            name = method_name(a, tables, fn, m->owner);
         }
         else {
             return unexpect_loc_error(c, "call of something that is not a fn");
@@ -2817,7 +2829,7 @@ namespace {
     // (案 A)。値を読むだけのもの (check_method)。
     expected<Emitted> emit_function(Arena& a, SideTables& tables, Node<Function> fn, const TsConfig& conf, Helpers& used, Node<Format> owner = {}) {
         TsPrinter p{.a = a, .tables = tables, .lc = lowering::Context{a, tables}, .use_bigint = conf.use_bigint, .used_to_number = &used.to_number, .used_safe_int = &used.safe_int};
-        auto name = owner ? method_name(a, fn, owner) : fn_name(a, fn);
+        auto name = owner ? method_name(a, tables, fn, owner) : fn_name(a, fn);
         p.where = [name] { return name; };
         std::string params;
         Emitted out;
@@ -3076,7 +3088,7 @@ NAST_BACKEND_ENTRY(TsConfig) {
                     if (!owner) {
                         continue;
                     }
-                    auto key = "fn:" + method_name(a, fn, owner);
+                    auto key = "fn:" + method_name(a, tables, fn, owner);
                     if (!seen.insert(key).second) {
                         continue;
                     }

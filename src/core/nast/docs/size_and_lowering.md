@@ -1412,7 +1412,8 @@ format のメソッドと暗黙の変換の段階 1 (2026-12-24、gen/nast-go-me
 - メソッドは export しないモジュール直下の `function X_name(v: X, ...)` (案 A)。`x.m()` は
   `X_m(x)`、format の中の裸の `m()` はその format の値 (v か、WithReceiver のレシーバ)。
   呼ばれたものだけを出す。名前はトップレベルの fn と型の名前とぶつかれば `_` を足す
-  (`fn Leb_u64()` があれば `Leb_u64_`)
+  (`fn Leb_u64()` があれば `Leb_u64_`)。メソッドどうし (format `X_a` の `b` と format `X` の
+  `a_b`) は、ノードの順で先のものが名前を取り、後のものに `_` を足す
 - 配列の長さに来た format の値は LoweredImplicitInt の呼び出し (`Leb_u64(v.len)`) にする。
   整数との演算 / 比較、明示の変換、fn の引数、戻り値、代入、添字、enum への変換に来た
   format の値は nast2go と同じ文で断る (型の名前だけが TS の綴り: `to number`)。確認は
