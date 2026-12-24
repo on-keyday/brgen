@@ -1238,5 +1238,21 @@
         "source": "$WORK_DIR/src/test/format_to_enum.bgn",
         "failure_case": false,
         "hex": true
+    },
+    {
+        "name": "bit_group_struct",
+        "binary": "$WORK_DIR/test/binary_data/bit_group_struct/msb.dat",
+        "format_name": "BitGroupStruct",
+        "source": "$WORK_DIR/src/test/bit_group_struct.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "bit_group_struct_lsb",
+        "binary": "$WORK_DIR/test/binary_data/bit_group_struct/lsb.dat",
+        "format_name": "BitGroupStructLsb",
+        "source": "$WORK_DIR/src/test/bit_group_struct_lsb.bgn",
+        "failure_case": false,
+        "hex": true
     }
 ]
