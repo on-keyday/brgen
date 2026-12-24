@@ -2296,6 +2296,41 @@ namespace {
             (state && state->encode_kind == FormatKind::custom && !custom_encode)) {
             return unexpect_loc_error(fmt, "custom encode / decode without its function");
         }
+        // encode は値を変えない。fn encode の中で自分の field に代入すると、
+        // Append / EncodedSize を呼ぶたびに値が変わる (EncodedSize の後の Encode が違うバイトを出す)。
+        if (custom_encode) {
+            std::optional<expected<Emitted>> bad;
+            visit_all(a, custom_encode.ref(a)->body, [&](NodeAny n) {
+                auto as = n.as_any<Assign>();
+                if (!as) {
+                    return true;
+                }
+                auto root = strip_paren(a, as.ref(a)->assignee);
+                for (;;) {
+                    if (auto m = root.as_any<MemberAccess>()) {
+                        root = strip_paren(a, m.ref(a)->base);
+                    }
+                    else if (auto ix = root.as_any<Index>()) {
+                        root = strip_paren(a, ix.ref(a)->base);
+                    }
+                    else {
+                        break;
+                    }
+                }
+                bool field = static_cast<bool>(root.as_any<Self>());
+                if (auto ref = root.as_any<Reference>()) {
+                    auto* res = tables.table<Resolution>().get(ref.ref(a)->name);
+                    field = res && res->target.as_any<Field>();
+                }
+                if (field) {
+                    bad = unexpect_loc_error(n, "fn encode assigns to a field of the value being encoded");
+                }
+                return !bad;
+            });
+            if (bad) {
+                return std::move(*bad);
+            }
+        }
         auto name = camel(name_of(a, fmt));
         std::vector<std::string> order;
         MAYBE_VOID(m, collect_members(p, fmt.ref(a)->body, order));
