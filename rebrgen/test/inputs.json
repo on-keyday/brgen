@@ -2070,5 +2070,77 @@
         "source": "$WORK_DIR/src/test/own_codec_with_state.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "byte_array_cast_array",
+        "binary": "$WORK_DIR/test/binary_data/byte_array_cast/array.dat",
+        "format_name": "OfArray",
+        "source": "$WORK_DIR/src/test/byte_array_cast.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "byte_array_cast_array_two_digits",
+        "binary": "$WORK_DIR/test/binary_data/byte_array_cast/array_two_digits.dat",
+        "format_name": "OfArray",
+        "source": "$WORK_DIR/src/test/byte_array_cast.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "byte_array_cast_array_short",
+        "binary": "$WORK_DIR/test/binary_data/byte_array_cast/array_short.dat",
+        "format_name": "OfArray",
+        "source": "$WORK_DIR/src/test/byte_array_cast.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "byte_array_cast_vector",
+        "binary": "$WORK_DIR/test/binary_data/byte_array_cast/vector.dat",
+        "format_name": "OfVector",
+        "source": "$WORK_DIR/src/test/byte_array_cast.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "byte_array_cast_vector_empty",
+        "binary": "$WORK_DIR/test/binary_data/byte_array_cast/vector_empty.dat",
+        "format_name": "OfVector",
+        "source": "$WORK_DIR/src/test/byte_array_cast.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "byte_array_cast_vector_short",
+        "binary": "$WORK_DIR/test/binary_data/byte_array_cast/vector_short.dat",
+        "format_name": "OfVector",
+        "source": "$WORK_DIR/src/test/byte_array_cast.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "byte_array_cast_union_long",
+        "binary": "$WORK_DIR/test/binary_data/byte_array_cast/union_long.dat",
+        "format_name": "OfUnionField",
+        "source": "$WORK_DIR/src/test/byte_array_cast.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "byte_array_cast_union_first",
+        "binary": "$WORK_DIR/test/binary_data/byte_array_cast/union_first.dat",
+        "format_name": "OfUnionField",
+        "source": "$WORK_DIR/src/test/byte_array_cast.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "byte_array_cast_union_short",
+        "binary": "$WORK_DIR/test/binary_data/byte_array_cast/union_short.dat",
+        "format_name": "OfUnionField",
+        "source": "$WORK_DIR/src/test/byte_array_cast.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]
