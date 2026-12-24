@@ -26,6 +26,18 @@ DEFINE_VISITOR(entry_before) {
     auto& config = ctx.config();
 
     ctx.module().register_default_prefix(ebm::StatementKind::STRUCT_DECL, "Struct");
+    MAYBE(globals, global_variables_of(ctx));
+    config.global_variables = std::move(globals);
+    for (const auto& stmt : ctx.module().module().statements) {
+        std::uint64_t scope = 0;
+        if (auto func = stmt.body.func_decl()) {
+            scope = is_nil(func->parent_format) ? 0 : get_id(func->parent_format);
+        }
+        else if (stmt.body.kind != ebm::StatementKind::STRUCT_DECL && stmt.body.kind != ebm::StatementKind::ENUM_DECL && !config.global_variables.contains(get_id(stmt.id))) {
+            continue;
+        }
+        config.declared_names[scope].insert(std::string(ctx.identifier(stmt.id)));
+    }
 
     // === Scalar configuration fields ===
 
@@ -453,6 +465,7 @@ DEFINE_VISITOR(entry_before) {
         return w;
     };
     config.function_decl_custom = [](Context_Statement_FUNCTION_DECL& ctx) -> expected<Result> {
+        ctx.config().function_parent = is_nil(ctx.func_decl.parent_format) ? 0 : get_id(ctx.func_decl.parent_format);
         ctx.config().function_peeks = false;
         ctx.config().current_function_kind = ctx.func_decl.kind;
         if (ctx.func_decl.kind == ebm::FunctionKind::DECODE) {

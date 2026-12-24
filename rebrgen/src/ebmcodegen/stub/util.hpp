@@ -1855,6 +1855,29 @@ namespace ebmcodegen::util {
         return result;
     }
 
+    // The variables outside of all functions, with the aliases of their declarations: an expression
+    // can name the variable by one.
+    ebmgen::expected<std::unordered_set<std::uint64_t>> global_variables_of(auto&& ctx) {
+        std::unordered_set<std::uint64_t> result;
+        for (const auto& stmt : ctx.module().module().statements) {
+            if (stmt.body.kind != ebm::StatementKind::PROGRAM_DECL) {
+                continue;
+            }
+            for (const auto& ref : stmt.body.block()->container) {
+                MAYBE(declaration, ctx.get(ref));  // the reference can be an alias, too
+                if (declaration.body.kind == ebm::StatementKind::VARIABLE_DECL) {
+                    result.insert(get_id(declaration.id));
+                }
+            }
+        }
+        for (const auto& alias : ctx.module().module().aliases) {
+            if (alias.hint == ebm::AliasHint::STATEMENT && result.contains(alias.to.id.value())) {
+                result.insert(alias.from.id.value());
+            }
+        }
+        return result;
+    }
+
     // In C and C++ `main` is the entry point of the program, with a type of its own, so a function
     // of a format file cannot have that name. It gets the suffix that reserved words get.
     inline void rename_main_function(auto&& ctx) {

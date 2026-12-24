@@ -2702,5 +2702,13 @@
         "source": "$WORK_DIR/src/test/enum_member_alias.bgn",
         "failure_case": false,
         "hex": true
+    },
+    {
+        "name": "local_named_like_declaration_three",
+        "binary": "$WORK_DIR/test/binary_data/local_named_like_declaration/three.dat",
+        "format_name": "LocalNamedLikeDeclaration",
+        "source": "$WORK_DIR/src/test/local_named_like_declaration.bgn",
+        "failure_case": false,
+        "hex": true
     }
 ]

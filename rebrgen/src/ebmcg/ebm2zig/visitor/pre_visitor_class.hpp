@@ -59,7 +59,19 @@ DEFINE_VISITOR(pre_visitor) {
     using namespace CODEGEN_NAMESPACE;
 
     ctx.module().set_identifier_modifier(
-        [](ebm::StatementRef ref, std::string& name) {
+        [&visitor = ctx.visitor](ebm::StatementRef ref, std::string& name) {
+            InitialContext ictx{.visitor = visitor};
+            const auto kind = ictx.get_kind(ref);
+            if ((kind == ebm::StatementKind::VARIABLE_DECL || kind == ebm::StatementKind::PARAMETER_DECL) && !ictx.config().global_variables.contains(get_id(ref))) {
+                // A local cannot have the name of a declaration around the function
+                const auto& declared = ictx.config().declared_names;
+                for (const auto scope : {std::uint64_t(0), ictx.config().function_parent}) {
+                    if (auto found = declared.find(scope); found != declared.end() && found->second.contains(name)) {
+                        name += "_";
+                        return;
+                    }
+                }
+            }
             if (is_zig_primitive(name)) {
                 name = "@\"" + name + "\"";
             }
