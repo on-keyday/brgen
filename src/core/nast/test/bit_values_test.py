@@ -28,6 +28,8 @@ FORMATS = {
     "BitArrayWide": ("big", [("prefix", 10, False, None, None), ("xs", 1, False, 54, None), ("ys", 5, False, 16, None),
                              ("b", 16, False, None, None)]),
     "BitArrayExpected": ("big", [("a", 4, False, None, None), ("zeros", 1, False, 4, 0), ("b", 4, True, 2, 3)]),
+    "SignedWidths": ("big", [("a", 24, True, None, None), ("b", 24, True, 2, None), ("c", 40, True, None, None)]),
+    "SignedWidthsLittle": ("little", [("a", 24, True, None, None), ("c", 48, True, None, None)]),
     "BitArrayNative": (NATIVE, [("xs", 3, False, 2, None), ("b", 2, False, None, None)]),
 }
 RANDOM_INPUTS = 60

@@ -622,7 +622,7 @@ namespace {
         }
 
         static std::string wrap_big(std::string_view text, std::size_t bits, bool sign) {
-            return std::format("BigInt.as{}intN({}, {})", sign ? "I" : "U", bits ? bits : 64, text);
+            return std::format("BigInt.as{}ntN({}, {})", sign ? "I" : "Ui", bits ? bits : 64, text);
         }
     };
 

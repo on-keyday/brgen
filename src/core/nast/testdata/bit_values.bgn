@@ -58,3 +58,14 @@ format BitArrayRouted:
     else:
         b :[2]u5
     xs :[5]u2
+
+# 言語が元から持つ幅でない符号つき整数。1 つ上の幅で持つので、符号拡張が要る。
+format SignedWidths:
+    a :i24
+    b :[2]i24
+    c :i40
+
+format SignedWidthsLittle:
+    input.endian = config.endian.little
+    a :i24
+    c :i48
