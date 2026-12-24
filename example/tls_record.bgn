@@ -121,7 +121,7 @@ format ServerNameList:
     server_name_list :[..]ServerName(input = input.subrange(length))
 
 format ClientSupportedVersions:
-    length :u16
+    length :u8
     length % 2 == 0
     length >= 2 && length <= 254
     versions :[length/2]TLSVersion
@@ -473,7 +473,7 @@ format Label:
     label :[length]u8
 
 format Context:
-    length :u16
+    length :u8
     context :[length]u8
 
 format HKDFLabelDetail:
