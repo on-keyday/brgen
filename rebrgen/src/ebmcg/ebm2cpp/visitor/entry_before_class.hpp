@@ -546,6 +546,16 @@ DEFINE_VISITOR(entry_before) {
             // The left shift of a negative integer is undefined before C++20, so it is unsigned
             return CODE(std::format("std::int{0}_t(std::int{0}_t(std::uint{0}_t(std::uint{0}_t({1}) << {2})) >> {2})", extension->storage, source.to_string(), extension->shift()));
         }
+        MAYBE(float_bits, float_field_bits(ctx));
+        if (float_bits) {
+            MAYBE(source, ctx.visit(ctx.type_cast_desc.source_expr));
+            MAYBE(target, ctx.visit(ctx.type));
+            if (float_bits->to_float) {
+                // bit_cast takes the size of what it gets, which an integer promotion can change
+                return CODE("std::bit_cast<", target.to_writer(), ">(std::uint", std::to_string(float_bits->bits), "_t(", source.to_writer(), "))");
+            }
+            return CODE("std::bit_cast<", target.to_writer(), ">(", source.to_writer(), ")");
+        }
         auto from_type = ctx.type_cast_desc.from_type;
         if (is_nil(from_type)) {
             return pass;
@@ -602,6 +612,7 @@ DEFINE_VISITOR(entry_before) {
         w.writeln("#include <algorithm>");
         w.writeln("#include <cstdint>");
         w.writeln("#include <cstddef>");
+        w.writeln("#include <bit>");
         w.writeln("#include <vector>");
         w.writeln("#include <array>");
         w.writeln("#include <optional>");
