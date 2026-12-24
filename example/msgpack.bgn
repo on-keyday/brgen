@@ -50,10 +50,10 @@ format MsgPack:
         Type.nil => ..
         Type.true_ => ..
         Type.false_ => ..
-        Type(0x00)..Type(0x7f):
+        Type(0x00)..=Type(0x7f):
             fn value() -> u8:
                 return u8(type)
-        Type(0x80)..Type(0x8f):
+        Type(0x80)..=Type(0x8f):
             fn value() -> i8:
                 return i8(type)
         Type.u8 => value :u8
@@ -66,7 +66,7 @@ format MsgPack:
         Type.s64 => value :i64
         Type.f32 => value :f32
         Type.f64 => value :f64
-        Type(0xa0)..Type(0xbf):
+        Type(0xa0)..=Type(0xbf):
             value :[u8(type)&0x1f]u8
         Type.str8:
             length :u8
@@ -86,7 +86,7 @@ format MsgPack:
         Type.bin32:
             length :u32
             value :[length]u8
-        Type(0x90)..Type(0x9f):
+        Type(0x90)..=Type(0x9f):
             value :[u8(type)&0x0f]MsgPack
         Type.array16:
             length :u16
@@ -94,7 +94,7 @@ format MsgPack:
         Type.array32:
             length :u32
             value :[length]MsgPack
-        Type(0x80)..Type(0x8f):
+        Type(0x80)..=Type(0x8f):
             value :[u8(type)&0x0f]MapPair
         Type.map16:
             length :u16

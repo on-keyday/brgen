@@ -6,7 +6,7 @@ format EstablishIntroCellExtension:
     data :[len]u8
 
 format EstablishIntroCell:
-    auth_key_type :u8(2..254)
+    auth_key_type :u8(2..=254)
     auth_key_len :u8
     auth_key :[auth_key_len]u8
     n_exts :u8
@@ -16,7 +16,7 @@ format EstablishIntroCell:
     signature :[siglen]u8
 
 format OldEstablishIntroCell:
-    key_length :u16(0..511)
+    key_length :u16(0..=511)
     key :[key_length]u8
     handshake_auth :[20]u8
     signature :[..]u8

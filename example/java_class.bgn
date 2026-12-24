@@ -199,7 +199,7 @@ format VerificationTypeInfo:
 
 enum StackMapFrameType:
     :u8
-    Same = 0..63
+    Same = 0..=63
     SameLocals1StackItem = 64..=127
     SameLocals1StackItemExtended = 247
     Chop = 248..=250
