@@ -731,6 +731,20 @@ DEFINE_VISITOR(entry_before) {
         else {
             w.writeln(ctx.config().function_define_keyword, " ", name_prefix, name, "(", params, ") ", ctx.config().function_return_type_separator, return_type.to_writer(), " ", ctx.config().begin_block);
         }
+        if (auto& positions = ctx.config().read_positions; ctx.config().io_strategy.is_reader_writer() && positions && positions->needs_started_variable) {
+            auto scope = w.indent_scope();
+            MAYBE(param0, ctx.get_field<"container.0">(&fctx.func_decl.params));
+            auto original = ctx.identifier(param0);
+            auto started = started_var(original);
+            if (positions->measures_position) {
+                write_position_probe(ctx, w, original, started);
+                ctx.config().read_started = started + "()";
+            }
+            else {
+                w.writeln(started, " := false");
+                ctx.config().read_started = started;
+            }
+        }
         if (fctx.func_decl.kind == ebm::FunctionKind::DECODE && ctx.config().has_byte_io && ctx.config().decoder_input_type == "io.Reader") {
             auto scope = w.indent_scope();
             fctx.config().imports.insert("io");
@@ -804,10 +818,9 @@ DEFINE_VISITOR(entry_before) {
     ctx.config().error_return_visitor = [&](Context_Statement_ERROR_RETURN& rctx) -> expected<Result> {
         MAYBE(err_expr, ctx.visit(rctx.value));
         CodeWriter w;
-        if (rctx.config().io_strategy.is_reader_writer() && rctx.config().on_until_eof_loop) {
-            w.writeln("if ", err_expr.to_writer(), " == io.EOF {");
-            w.writeln("break");
-            w.writeln("}");
+        if (rctx.config().io_strategy.is_reader_writer() && rctx.config().read_positions) {
+            MAYBE_VOID(written, write_read_error_return(rctx, w, rctx.item_id, err_expr.to_string()));
+            return w;
         }
         w.writeln("return ", ctx.config().io_strategy.error_return_prefix(), err_expr.to_writer());
         return w;
@@ -964,6 +977,37 @@ DEFINE_VISITOR(entry_before) {
         MAYBE(target, actx.visit(actx.target));
         MAYBE(value, actx.visit(actx.value));
         return CODELINE(target.to_writer(), " = append(", target.to_writer(), ", ", value.to_writer(), ")");
+    };
+    ctx.config().before_loop_body_wrapper = [&](Context_Statement_LOOP_STATEMENT& lctx) -> expected<Result> {
+        CodeWriter w;
+        auto lookahead = get_eof_lookahead(lctx, lctx.item_id);
+        if (!lookahead) {
+            return w;
+        }
+        std::string io(lctx.identifier(*until_eof_loop_io(lctx, lctx.loop)));
+        if (lctx.config().io_strategy.is_reader_writer()) {
+            write_eof_lookahead(lctx, w, io, *lookahead);
+        }
+        else if (lookahead->may_be_empty) {
+            w.writeln("elementFrom := ", offset_ref(io));
+        }
+        return w;
+    };
+    ctx.config().after_loop_body_wrapper = [&](Context_Statement_LOOP_STATEMENT& lctx) -> expected<Result> {
+        CodeWriter w;
+        if (auto lookahead = get_eof_lookahead(lctx, lctx.item_id); lookahead && lookahead->may_be_empty) {
+            // the same input would give empty elements forever
+            lctx.config().imports.insert("errors");
+            if (lctx.config().io_strategy.is_reader_writer()) {
+                w.writeln("if !elementStarted() {");
+            }
+            else {
+                w.writeln("if ", offset_ref(std::string(lctx.identifier(*until_eof_loop_io(lctx, lctx.loop)))), " == elementFrom {");
+            }
+            w.indent_writeln("return errors.New(\"an element read until the end of the input took no byte\")");
+            w.writeln("}");
+        }
+        return w;
     };
     ctx.config().can_read_stream_visitor = [&](Context_Expression_CAN_READ_STREAM& cctx) -> expected<Result> {
         auto stream = cctx.identifier(cctx.io_ref);
