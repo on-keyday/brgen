@@ -664,6 +664,22 @@ DEFINE_VISITOR(entry_before) {
     };
 
     config.type_cast_custom = [&, visit_widened](Context_Expression_TYPE_CAST& tctx) -> expected<Result> {
+        const auto is_integer = [&](ebm::TypeRef type) {
+            return ctx.is(ebm::TypeKind::INT, type) || ctx.is(ebm::TypeKind::UINT, type) || ctx.is(ebm::TypeKind::USIZE, type);
+        };
+        if (auto cast_call = tctx.type_cast_desc.cast_call()) {
+            // The value of a struct as an integer is the result of its method (e.g. VarInt.u64)
+            MAYBE(value, tctx.visit(cast_call->id));
+            MAYBE(call, tctx.get(cast_call->id));
+            if (get_id(call.body.type) == get_id(tctx.type)) {
+                return value;
+            }
+            if (!is_integer(call.body.type) || !is_integer(tctx.type)) {
+                return unexpect_error("unsupported cast of the result of a method that is not an integer");
+            }
+            MAYBE(integer_type, tctx.visit(tctx.type));
+            return CODE("@as(", integer_type.to_writer(), ", @intCast(", value.to_writer(), "))");
+        }
         MAYBE(source_expr, visit_widened(visit_widened, tctx.type_cast_desc.source_expr));
         if (is_int_literal(ctx.get_kind(tctx.type_cast_desc.source_expr))) {
             return source_expr;  // for int literals, just return the literal without a cast (Zig can infer the type)
