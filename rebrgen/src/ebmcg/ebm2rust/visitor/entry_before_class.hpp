@@ -888,7 +888,23 @@ DEFINE_VISITOR(entry_before) {
         using namespace CODEGEN_NAMESPACE;
         return CODE("Some(", elem.to_writer(), ")");
     };
-    config.get_remaining_bytes_custom = [](Context_Expression_GET_REMAINING_BYTES& gctx) -> expected<Result> {
+    // `input.offset` is typed u64 in the IR, while the RuntimeState companion
+    // it is lowered to keeps the offset as usize; Rust does not convert
+    // between them implicitly (`let off: u64 = runtime_state.offset;`).
+    config.get_stream_offset_custom = [](Context_Expression_GET_STREAM_OFFSET& gctx) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        if (is_nil(gctx.lowered_expr.id)) {
+            return pass;
+        }
+        MAYBE(lowered, gctx.visit(gctx.lowered_expr.id));
+        MAYBE(lowered_expr, gctx.get(gctx.lowered_expr.id));
+        if (get_id(lowered_expr.body.type) == get_id(gctx.type)) {
+            return lowered;
+        }
+        MAYBE(type_str, gctx.visit(gctx.type));
+        return CODE("(", lowered.to_writer(), " as ", type_str.to_writer(), ")");
+    };
+    config.get_remaining_bytes_custom =[](Context_Expression_GET_REMAINING_BYTES& gctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         auto io_ = gctx.identifier(gctx.io_ref);
         if (gctx.config().in_direct_decode) {
