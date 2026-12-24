@@ -978,6 +978,17 @@ DEFINE_VISITOR(entry_before) {
         MAYBE(value, actx.visit(actx.value));
         return CODELINE(target.to_writer(), " = append(", target.to_writer(), ", ", value.to_writer(), ")");
     };
+    ctx.config().before_loop_wrapper = [&](Context_Statement_LOOP_STATEMENT& lctx) -> expected<Result> {
+        CodeWriter w;
+        MAYBE(peek, get_terminator_peek(lctx, lctx.loop));
+        if (!is_nil(peek) && lctx.config().io_strategy.is_std_io()) {
+            MAYBE(io_ref, lctx.get_field<"read_data.io_ref">(peek));
+            auto base = std::format("{}Base{}", std::string(lctx.identifier(io_ref)), get_id(lctx.item_id));
+            w.writeln(base, " := ", lctx.identifier(io_ref));
+            lctx.config().peek_base[get_id(peek)] = base;
+        }
+        return w;
+    };
     ctx.config().before_loop_body_wrapper = [&](Context_Statement_LOOP_STATEMENT& lctx) -> expected<Result> {
         CodeWriter w;
         auto lookahead = get_eof_lookahead(lctx, lctx.item_id);
