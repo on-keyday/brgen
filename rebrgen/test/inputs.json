@@ -1910,5 +1910,109 @@
         "source": "$WORK_DIR/test/survey/recursive_array.bgn",
         "failure_case": false,
         "hex": true
+    },
+    {
+        "name": "union_property_cast_arrays_4",
+        "binary": "$WORK_DIR/test/binary_data/union_property_cast/arrays_4.dat",
+        "format_name": "UnionOfArrays",
+        "source": "$WORK_DIR/src/test/union_property_cast.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "union_property_cast_arrays_16",
+        "binary": "$WORK_DIR/test/binary_data/union_property_cast/arrays_16.dat",
+        "format_name": "UnionOfArrays",
+        "source": "$WORK_DIR/src/test/union_property_cast.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "union_property_cast_vectors_0",
+        "binary": "$WORK_DIR/test/binary_data/union_property_cast/vectors_0.dat",
+        "format_name": "UnionOfVectors",
+        "source": "$WORK_DIR/src/test/union_property_cast.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "union_property_cast_vectors_2",
+        "binary": "$WORK_DIR/test/binary_data/union_property_cast/vectors_2.dat",
+        "format_name": "UnionOfVectors",
+        "source": "$WORK_DIR/src/test/union_property_cast.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "union_property_cast_vectors_rest",
+        "binary": "$WORK_DIR/test/binary_data/union_property_cast/vectors_rest.dat",
+        "format_name": "UnionOfVectors",
+        "source": "$WORK_DIR/src/test/union_property_cast.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "union_property_cast_structs_small",
+        "binary": "$WORK_DIR/test/binary_data/union_property_cast/structs_small.dat",
+        "format_name": "UnionOfStructs",
+        "source": "$WORK_DIR/src/test/union_property_cast.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "union_property_cast_structs_large",
+        "binary": "$WORK_DIR/test/binary_data/union_property_cast/structs_large.dat",
+        "format_name": "UnionOfStructs",
+        "source": "$WORK_DIR/src/test/union_property_cast.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "union_property_cast_struct_vectors_small",
+        "binary": "$WORK_DIR/test/binary_data/union_property_cast/struct_vectors_small.dat",
+        "format_name": "UnionOfStructVectors",
+        "source": "$WORK_DIR/src/test/union_property_cast.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "union_property_cast_struct_vectors_large",
+        "binary": "$WORK_DIR/test/binary_data/union_property_cast/struct_vectors_large.dat",
+        "format_name": "UnionOfStructVectors",
+        "source": "$WORK_DIR/src/test/union_property_cast.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "union_property_cast_other_int",
+        "binary": "$WORK_DIR/test/binary_data/union_property_cast/other_int.dat",
+        "format_name": "UnionOfOther",
+        "source": "$WORK_DIR/src/test/union_property_cast.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "union_property_cast_other_struct",
+        "binary": "$WORK_DIR/test/binary_data/union_property_cast/other_struct.dat",
+        "format_name": "UnionOfOther",
+        "source": "$WORK_DIR/src/test/union_property_cast.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "union_property_cast_other_array",
+        "binary": "$WORK_DIR/test/binary_data/union_property_cast/other_array.dat",
+        "format_name": "UnionOfOther",
+        "source": "$WORK_DIR/src/test/union_property_cast.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "union_property_cast_other_vector",
+        "binary": "$WORK_DIR/test/binary_data/union_property_cast/other_vector.dat",
+        "format_name": "UnionOfOther",
+        "source": "$WORK_DIR/src/test/union_property_cast.bgn",
+        "failure_case": false,
+        "hex": true
     }
 ]
