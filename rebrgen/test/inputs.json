@@ -1230,5 +1230,13 @@
         "source": "$WORK_DIR/src/test/endian_bool.bgn",
         "failure_case": false,
         "hex": true
+    },
+    {
+        "name": "input_offset_encode",
+        "binary": "$WORK_DIR/test/binary_data/input_offset_encode.dat",
+        "format_name": "InputOffsetCheck",
+        "source": "$WORK_DIR/src/test/input_offset_encode.bgn",
+        "failure_case": false,
+        "hex": true
     }
 ]

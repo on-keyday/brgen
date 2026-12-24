@@ -736,16 +736,22 @@ namespace ebmgen {
             case ast::IOMethod::input_bit_offset: {
                 body.kind = ebm::ExpressionKind::GET_STREAM_OFFSET;
                 MAYBE(current_encdec, ctx.state().get_format_encode_decode(ctx.state().get_current_node()));
-                if (ctx.state().get_current_generate_type() != GenerateType::Encode) {
-                    body.io_ref(current_encdec.encoder_input_def);
-                    body.stream_type(ebm::StreamType::OUTPUT);
-                }
-                else if (ctx.state().get_current_generate_type() != GenerateType::Decode) {
+                if (ctx.state().get_current_generate_type() == GenerateType::Decode) {
+                    // decoding reads its own input
                     body.io_ref(current_encdec.decoder_input_def);
                     body.stream_type(ebm::StreamType::INPUT);
                 }
+                else if (ctx.state().get_current_generate_type() == GenerateType::Encode) {
+                    // What input.offset means while encoding is not decided. The position in
+                    // the encoder's own output is what the backends already produce (they
+                    // use the stream of the function they are in), so keep that.
+                    body.io_ref(current_encdec.encoder_input_def);
+                    body.stream_type(ebm::StreamType::OUTPUT);
+                }
                 else {
-                    return unexpect_error("input.offset/input.bit_offset can be used only inside encode/decode function");
+                    // other generate types keep the encoder's stream, as before
+                    body.io_ref(current_encdec.encoder_input_def);
+                    body.stream_type(ebm::StreamType::OUTPUT);
                 }
                 body.unit(node->method == ast::IOMethod::input_bit_offset ? ebm::SizeUnit::BIT_FIXED : ebm::SizeUnit::BYTE_FIXED);
                 if (node->method == ast::IOMethod::input_offset) {
