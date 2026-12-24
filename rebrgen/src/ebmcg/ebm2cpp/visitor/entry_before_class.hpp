@@ -458,12 +458,19 @@ DEFINE_VISITOR(entry_before) {
         // std::monostate is prepended so the variant is always default-constructible,
         // regardless of whether the first alternative is. Access is type-based
         // (std::holds_alternative<T> / std::get<T>), so the index shift is harmless.
+        // Members of one C++ type (`[a]u8` and `[b]u8`) are listed once, as the access by type
+        // needs. The condition of the union field says which of them the value is.
         CodeWriter w;
         w.write("std::variant<std::monostate");
+        std::vector<std::string> types;
         for (auto& m : ctx.variant_desc.members.container) {
-            w.write(", ");
             MAYBE(type, ctx.visit(m));
-            w.write(type.to_writer());
+            auto name = type.to_string();
+            if (std::find(types.begin(), types.end(), name) != types.end()) {
+                continue;
+            }
+            w.write(", ", name);
+            types.push_back(std::move(name));
         }
         w.write(">");
         return Result(std::move(w));
