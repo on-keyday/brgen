@@ -534,5 +534,45 @@
         "source": "$WORK_DIR/../example/bgp.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "available_precedence_and_invalid",
+        "binary": "$WORK_DIR/test/binary_data/available_precedence/and_kind2_flag1.dat",
+        "format_name": "AvailableAnd",
+        "source": "$WORK_DIR/src/test/available_precedence.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "available_precedence_and_valid",
+        "binary": "$WORK_DIR/test/binary_data/available_precedence/and_kind2_flag0.dat",
+        "format_name": "AvailableAnd",
+        "source": "$WORK_DIR/src/test/available_precedence.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "available_precedence_and_absent",
+        "binary": "$WORK_DIR/test/binary_data/available_precedence/and_kind3_flag0.dat",
+        "format_name": "AvailableAnd",
+        "source": "$WORK_DIR/src/test/available_precedence.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "available_precedence_not_invalid",
+        "binary": "$WORK_DIR/test/binary_data/available_precedence/not_kind2_flag1.dat",
+        "format_name": "AvailableNot",
+        "source": "$WORK_DIR/src/test/available_precedence.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "available_precedence_not_valid",
+        "binary": "$WORK_DIR/test/binary_data/available_precedence/not_kind3_flag1.dat",
+        "format_name": "AvailableNot",
+        "source": "$WORK_DIR/src/test/available_precedence.bgn",
+        "failure_case": false,
+        "hex": true
     }
 ]

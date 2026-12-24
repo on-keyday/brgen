@@ -1,0 +1,19 @@
+# available() of a field declared in two arms lowers to `kind == 1 || kind == 2`.
+# Printed in place of the call, the `||` must stay grouped under `&&` and `!`
+# (nast2go once printed `flag == 0 && kind == 1 || kind == 2`, accepting kind=2 flag=1).
+
+format AvailableAnd:
+    kind :u8
+    match kind:
+        1 => v :u8
+        2 => v :u16
+    flag :u8
+    flag == 0 && available(v)
+
+format AvailableNot:
+    kind :u8
+    match kind:
+        1 => v :u8
+        2 => v :u16
+    flag :u8
+    flag == 0 || !available(v)

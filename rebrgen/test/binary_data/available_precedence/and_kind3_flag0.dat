@@ -1,0 +1,3 @@
+# AvailableAnd: kind=3 (no v), flag=0. available(v) is false, so the check fails
+03 # kind
+00 # flag
