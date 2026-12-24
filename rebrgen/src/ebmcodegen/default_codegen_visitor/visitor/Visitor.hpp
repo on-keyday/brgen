@@ -333,3 +333,6 @@ struct MemoizationConfig {
 // experimental
 MemoizationConfig<ebm::ExpressionKind> expression_memoization_config;
 MemoizationConfig<ebm::TypeKind> type_memoization_config;
+
+// generated function name -> its declaration (claim_function_name)
+std::unordered_map<std::string, ebm::StatementRef> function_names;
