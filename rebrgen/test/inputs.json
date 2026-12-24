@@ -2193,7 +2193,7 @@
     },
     {
         "name": "enum_vector_short",
-        "binary": "$WORK_DIR/test/binary_data/enum_vector/short.dat",
+        "binary": "$WORK_DIR/test/binary_data/enum_vector/enum_vector_short.dat",
         "format_name": "Kinds",
         "source": "$WORK_DIR/src/test/enum_vector.bgn",
         "failure_case": true,
@@ -2217,7 +2217,7 @@
     },
     {
         "name": "reserved_names_short",
-        "binary": "$WORK_DIR/test/binary_data/reserved_names/short.dat",
+        "binary": "$WORK_DIR/test/binary_data/reserved_names/reserved_names_short.dat",
         "format_name": "Names",
         "source": "$WORK_DIR/src/test/reserved_names.bgn",
         "failure_case": true,
@@ -2233,7 +2233,7 @@
     },
     {
         "name": "constant_names_short",
-        "binary": "$WORK_DIR/test/binary_data/constant_names/short.dat",
+        "binary": "$WORK_DIR/test/binary_data/constant_names/constant_names_short.dat",
         "format_name": "Constants",
         "source": "$WORK_DIR/src/test/constant_names.bgn",
         "failure_case": true,
@@ -2313,7 +2313,7 @@
     },
     {
         "name": "cast_own_type_short",
-        "binary": "$WORK_DIR/test/binary_data/cast_own_type/short.dat",
+        "binary": "$WORK_DIR/test/binary_data/cast_own_type/cast_own_type_short.dat",
         "format_name": "Casts",
         "source": "$WORK_DIR/src/test/cast_own_type.bgn",
         "failure_case": true,
@@ -2613,6 +2613,366 @@
         "format_name": "VecVec",
         "source": "$WORK_DIR/src/test/vector_of_vector.bgn",
         "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "literal_in_function",
+        "binary": "$WORK_DIR/test/binary_data/literal_in_function/literal_in_function.dat",
+        "format_name": "LiteralInFunction",
+        "source": "$WORK_DIR/src/test/literal_in_function.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "literal_in_function_first_differs",
+        "binary": "$WORK_DIR/test/binary_data/literal_in_function/literal_in_function_first_differs.dat",
+        "format_name": "LiteralInFunction",
+        "source": "$WORK_DIR/src/test/literal_in_function.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "literal_in_function_last_differs",
+        "binary": "$WORK_DIR/test/binary_data/literal_in_function/literal_in_function_last_differs.dat",
+        "format_name": "LiteralInFunction",
+        "source": "$WORK_DIR/src/test/literal_in_function.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "literal_in_function_cut",
+        "binary": "$WORK_DIR/test/binary_data/literal_in_function/literal_in_function_cut.dat",
+        "format_name": "LiteralInFunction",
+        "source": "$WORK_DIR/src/test/literal_in_function.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "member_of_conditional_struct_there",
+        "binary": "$WORK_DIR/test/binary_data/member_of_conditional_struct/there.dat",
+        "format_name": "MemberOfConditionalStruct",
+        "source": "$WORK_DIR/src/test/member_of_conditional_struct.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "member_of_conditional_struct_absent",
+        "binary": "$WORK_DIR/test/binary_data/member_of_conditional_struct/absent.dat",
+        "format_name": "MemberOfConditionalStruct",
+        "source": "$WORK_DIR/src/test/member_of_conditional_struct.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "not_zero_few",
+        "binary": "$WORK_DIR/test/binary_data/not_zero/few.dat",
+        "format_name": "NotZero",
+        "source": "$WORK_DIR/src/test/not_zero.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "not_zero_top",
+        "binary": "$WORK_DIR/test/binary_data/not_zero/top.dat",
+        "format_name": "NotZero",
+        "source": "$WORK_DIR/src/test/not_zero.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "enum_member_alias_same",
+        "binary": "$WORK_DIR/test/binary_data/enum_member_alias/same.dat",
+        "format_name": "EnumMemberAlias",
+        "source": "$WORK_DIR/src/test/enum_member_alias.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "enum_member_alias_after",
+        "binary": "$WORK_DIR/test/binary_data/enum_member_alias/after.dat",
+        "format_name": "EnumMemberAlias",
+        "source": "$WORK_DIR/src/test/enum_member_alias.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "enum_member_alias_other",
+        "binary": "$WORK_DIR/test/binary_data/enum_member_alias/other_kind.dat",
+        "format_name": "EnumMemberAlias",
+        "source": "$WORK_DIR/src/test/enum_member_alias.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "local_named_like_declaration_three",
+        "binary": "$WORK_DIR/test/binary_data/local_named_like_declaration/three.dat",
+        "format_name": "LocalNamedLikeDeclaration",
+        "source": "$WORK_DIR/src/test/local_named_like_declaration.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "nested_branch_inner",
+        "binary": "$WORK_DIR/test/binary_data/nested_branch/nested_branch_inner.dat",
+        "format_name": "Nested",
+        "source": "$WORK_DIR/src/test/nested_branch.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "nested_branch_outer",
+        "binary": "$WORK_DIR/test/binary_data/nested_branch/nested_branch_outer.dat",
+        "format_name": "Nested",
+        "source": "$WORK_DIR/src/test/nested_branch.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "nested_branch_none",
+        "binary": "$WORK_DIR/test/binary_data/nested_branch/nested_branch_none.dat",
+        "format_name": "Nested",
+        "source": "$WORK_DIR/src/test/nested_branch.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "nested_branch_cut",
+        "binary": "$WORK_DIR/test/binary_data/nested_branch/nested_branch_cut.dat",
+        "format_name": "Nested",
+        "source": "$WORK_DIR/src/test/nested_branch.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "huge_length_over_2p63",
+        "binary": "$WORK_DIR/test/binary_data/huge_length/huge_length_over_2p63.dat",
+        "format_name": "HugeLength",
+        "source": "$WORK_DIR/src/test/huge_length.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "huge_length_over_2p40",
+        "binary": "$WORK_DIR/test/binary_data/huge_length/huge_length_over_2p40.dat",
+        "format_name": "HugeLength",
+        "source": "$WORK_DIR/src/test/huge_length.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "huge_length_small",
+        "binary": "$WORK_DIR/test/binary_data/huge_length/huge_length_small.dat",
+        "format_name": "HugeLength",
+        "source": "$WORK_DIR/src/test/huge_length.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "recursive_field_leaf",
+        "binary": "$WORK_DIR/test/binary_data/recursive_field/recursive_field_leaf.dat",
+        "format_name": "Chain",
+        "source": "$WORK_DIR/src/test/recursive_field.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "recursive_field_chain",
+        "binary": "$WORK_DIR/test/binary_data/recursive_field/recursive_field_chain.dat",
+        "format_name": "Chain",
+        "source": "$WORK_DIR/src/test/recursive_field.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "recursive_field_pair",
+        "binary": "$WORK_DIR/test/binary_data/recursive_field/recursive_field_pair.dat",
+        "format_name": "Chain",
+        "source": "$WORK_DIR/src/test/recursive_field.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "recursive_field_cut",
+        "binary": "$WORK_DIR/test/binary_data/recursive_field/recursive_field_cut.dat",
+        "format_name": "Chain",
+        "source": "$WORK_DIR/src/test/recursive_field.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "recursive_vector_tree",
+        "binary": "$WORK_DIR/test/binary_data/recursive_vector/recursive_vector_tree.dat",
+        "format_name": "Tree",
+        "source": "$WORK_DIR/src/test/recursive_vector.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "recursive_vector_leaf",
+        "binary": "$WORK_DIR/test/binary_data/recursive_vector/recursive_vector_leaf.dat",
+        "format_name": "Tree",
+        "source": "$WORK_DIR/src/test/recursive_vector.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "recursive_vector_cut",
+        "binary": "$WORK_DIR/test/binary_data/recursive_vector/recursive_vector_cut.dat",
+        "format_name": "Tree",
+        "source": "$WORK_DIR/src/test/recursive_vector.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "tls_client_hello",
+        "binary": "$WORK_DIR/test/binary_data/tls/client_hello.dat",
+        "format_name": "ClientHello",
+        "source": "$WORK_DIR/../example/tls_record.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "tls_server_hello",
+        "binary": "$WORK_DIR/test/binary_data/tls/server_hello.dat",
+        "format_name": "ServerHello",
+        "source": "$WORK_DIR/../example/tls_record.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "tls_encrypted_extensions",
+        "binary": "$WORK_DIR/test/binary_data/tls/encrypted_extensions.dat",
+        "format_name": "EncryptedExtensions",
+        "source": "$WORK_DIR/../example/tls_record.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "tls_certificate",
+        "binary": "$WORK_DIR/test/binary_data/tls/certificate.dat",
+        "format_name": "Certificate",
+        "source": "$WORK_DIR/../example/tls_record.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "tls_certificate_verify",
+        "binary": "$WORK_DIR/test/binary_data/tls/certificate_verify.dat",
+        "format_name": "CertificateVerify",
+        "source": "$WORK_DIR/../example/tls_record.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "tls_finished",
+        "binary": "$WORK_DIR/test/binary_data/tls/finished.dat",
+        "format_name": "Finished",
+        "source": "$WORK_DIR/../example/tls_record.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "tls_new_session_ticket",
+        "binary": "$WORK_DIR/test/binary_data/tls/new_session_ticket.dat",
+        "format_name": "NewSessionTicket",
+        "source": "$WORK_DIR/../example/tls_record.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "tls_key_update",
+        "binary": "$WORK_DIR/test/binary_data/tls/key_update.dat",
+        "format_name": "KeyUpdate",
+        "source": "$WORK_DIR/../example/tls_record.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "tls_alert",
+        "binary": "$WORK_DIR/test/binary_data/tls/alert.dat",
+        "format_name": "Alert",
+        "source": "$WORK_DIR/../example/tls_record.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "tls_record",
+        "binary": "$WORK_DIR/test/binary_data/tls/record.dat",
+        "format_name": "TLSRecord",
+        "source": "$WORK_DIR/../example/tls_record.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "tls_client_hello_short",
+        "binary": "$WORK_DIR/test/binary_data/tls/client_hello_short.dat",
+        "format_name": "ClientHello",
+        "source": "$WORK_DIR/../example/tls_record.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "tls_client_hello_extensions_too_long",
+        "binary": "$WORK_DIR/test/binary_data/tls/client_hello_extensions_too_long.dat",
+        "format_name": "ClientHello",
+        "source": "$WORK_DIR/../example/tls_record.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "tls_client_hello_extensions_too_short",
+        "binary": "$WORK_DIR/test/binary_data/tls/client_hello_extensions_too_short.dat",
+        "format_name": "ClientHello",
+        "source": "$WORK_DIR/../example/tls_record.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "tls_record_short",
+        "binary": "$WORK_DIR/test/binary_data/tls/record_short.dat",
+        "format_name": "TLSRecord",
+        "source": "$WORK_DIR/../example/tls_record.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "dtls_alert_record",
+        "binary": "$WORK_DIR/test/binary_data/dtls/alert_record.dat",
+        "format_name": "DTLSPlaintext",
+        "source": "$WORK_DIR/../example/dtls_record.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "dtls_alert_record_short",
+        "binary": "$WORK_DIR/test/binary_data/dtls/alert_record_short.dat",
+        "format_name": "DTLSPlaintext",
+        "source": "$WORK_DIR/../example/dtls_record.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "tls_ech_config",
+        "binary": "$WORK_DIR/test/binary_data/tls_ech/ech_config.dat",
+        "format_name": "ECHConfig",
+        "source": "$WORK_DIR/../example/tls_ech.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "tls_ech_config_length",
+        "binary": "$WORK_DIR/test/binary_data/tls_ech/ech_config_length.dat",
+        "format_name": "ECHConfig",
+        "source": "$WORK_DIR/../example/tls_ech.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "tls_ech_client_hello_outer",
+        "binary": "$WORK_DIR/test/binary_data/tls_ech/ech_client_hello_outer.dat",
+        "format_name": "ECHClientHello",
+        "source": "$WORK_DIR/../example/tls_ech.bgn",
+        "failure_case": false,
         "hex": true
     }
 ]

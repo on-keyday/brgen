@@ -313,7 +313,7 @@ struct MemoizationConfig {
     }
 
     void try_memoize(std::uint64_t id, Kind kind, const CodeWriter& result) {
-        if (!enable) {
+        if (!enable || id == 0) {  // an expression made by the generator has no id
             return;
         }
         if (target_kind_as_exclusive) {
@@ -333,3 +333,9 @@ struct MemoizationConfig {
 // experimental
 MemoizationConfig<ebm::ExpressionKind> expression_memoization_config;
 MemoizationConfig<ebm::TypeKind> type_memoization_config;
+
+// generated function name -> its declaration (claim_function_name)
+std::unordered_map<std::string, ebm::StatementRef> function_names;
+
+// inside of the value of an enum member, where `B = A` names the member A without its enum
+bool in_enum_member_value = false;

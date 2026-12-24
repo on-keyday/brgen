@@ -1,0 +1,15 @@
+# A member of a struct that is only there in one branch.
+format Length:
+    size :u8
+
+format MemberOfConditionalStruct:
+    flag :u1
+    reserved :u7
+    if flag == 1:
+        length :Length
+        data :[length.size]u8
+    fn data_size() -> u8:
+        if available(length):
+            return length.size
+        return 0
+    tail :[data_size()]u8

@@ -113,6 +113,14 @@ DEFINE_VISITOR(entry_before) {
     ctx.config().default_value_option.vector_init = "{}";
     ctx.config().default_value_option.bytes_init = "{}";
     ctx.config().func_style_cast = false;
+    ctx.config().identifier_custom = [](Context_Expression_IDENTIFIER& ictx) -> expected<Result> {
+        if (ictx.config().in_enum_member_value) {
+            if (auto member = ictx.get_field<"enum_member_decl">(ictx.id)) {
+                return CODE(ictx.identifier(member->enum_decl), "_", ictx.identifier(ictx.id));
+            }
+        }
+        return pass;
+    };
     ctx.config().usize_type_name = "size_t";
     ctx.config().endof_statement = ";";
     ctx.config().encoder_return_type = "int";

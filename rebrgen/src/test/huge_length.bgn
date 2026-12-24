@@ -1,0 +1,4 @@
+# A length that no buffer can have is an error of the input like any other length.
+format HugeLength:
+    n :u64
+    data :[n]u8
