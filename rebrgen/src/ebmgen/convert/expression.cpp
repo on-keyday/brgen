@@ -1127,10 +1127,7 @@ namespace ebmgen {
                 auto end = *end_;
                 const auto end_op = *A.body.is_inclusive() ? ebm::BinaryOp::less_or_eq : ebm::BinaryOp::less;
                 if (is_nil(start) && is_nil(end)) {
-                    ebm::ExpressionBody body;
-                    body.kind = ebm::ExpressionKind::LITERAL_BOOL;
-                    body.bool_value(1);
-                    EBMA_ADD_EXPR(true_, std::move(body));
+                    EBM_BOOL_LITERAL(true_, true);
                     return true_;
                 }
                 ebm::ExpressionRef ref;
