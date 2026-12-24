@@ -560,9 +560,33 @@ DEFINE_VISITOR(entry_before) {
         return w;
     };
 
+    // The elements of an array of structs start with the defaults of their fields.
+    // std.mem.zeroes cannot fill a struct that holds a union.
+    auto array_default = [&](auto&& self, ebm::TypeRef array_type) -> expected<std::string> {
+        MAYBE(type, ctx.get(array_type));
+        MAYBE(type_str, ctx.visit(array_type));
+        MAYBE(element_type, type.body.element_type());
+        MAYBE(length, type.body.length());
+        const auto element_kind = ctx.get_kind(element_type);
+        const bool is_struct = element_kind == ebm::TypeKind::STRUCT || element_kind == ebm::TypeKind::RECURSIVE_STRUCT;
+        if (!is_struct && element_kind != ebm::TypeKind::ARRAY) {
+            return std::format("std.mem.zeroes({})", type_str.to_string());
+        }
+        MAYBE(element_str, ctx.visit(element_type));
+        std::string element = ".{}";
+        if (!is_struct) {
+            MAYBE(nested, self(self, element_type));
+            if (nested.starts_with("std.mem.zeroes")) {
+                return std::format("std.mem.zeroes({})", type_str.to_string());
+            }
+            element = nested;
+        }
+        return std::format("[_]{}{{{}}} ** {}", element_str.to_string(), element, length.value());
+    };
+
     // === Field declaration ===
     // Zig struct fields: name: Type = default,
-    config.field_decl_custom = [&](Context_Statement_FIELD_DECL& fctx) -> expected<Result> {
+    config.field_decl_custom = [&, array_default](Context_Statement_FIELD_DECL& fctx) -> expected<Result> {
         if (fctx.field_decl.is_state_variable()) {
             return CodeWriter{};
         }
@@ -587,9 +611,11 @@ DEFINE_VISITOR(entry_before) {
                 case ebm::TypeKind::VECTOR:
                     default_val = " = .{}";
                     break;
-                case ebm::TypeKind::ARRAY:
-                    default_val = " = std.mem.zeroes(" + type.to_string() + ")";
+                case ebm::TypeKind::ARRAY: {
+                    MAYBE(array_value, array_default(array_default, fctx.field_decl.field_type));
+                    default_val = " = " + array_value;
                     break;
+                }
                 case ebm::TypeKind::STRUCT:
                     default_val = " = .{}";
                     break;
@@ -689,14 +715,13 @@ DEFINE_VISITOR(entry_before) {
     };
 
     // === Default value ===
-    // Zig arrays: [N]T needs `.{0} ** N` or `std.mem.zeroes([N]T)`, but simplest is to use undefined
+    // Zig arrays: [N]T is filled by array_default
     // Zig vectors/slices: &.{} is fine
-    config.default_value_custom = [&](Context_Expression_DEFAULT_VALUE& dctx) -> expected<Result> {
+    config.default_value_custom = [&, array_default](Context_Expression_DEFAULT_VALUE& dctx) -> expected<Result> {
         MAYBE(type, dctx.get(dctx.type));
         if (type.body.kind == ebm::TypeKind::ARRAY) {
-            // For arrays, use std.mem.zeroes which works for any array type
-            MAYBE(typ_txt, dctx.visit(dctx.type));
-            return CODE("std.mem.zeroes(", typ_txt.to_writer(), ")");
+            MAYBE(value, array_default(array_default, dctx.type));
+            return Result(value);
         }
         return pass;
     };
