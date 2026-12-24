@@ -2742,5 +2742,29 @@
         "source": "$WORK_DIR/src/test/nested_branch.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "huge_length_over_2p63",
+        "binary": "$WORK_DIR/test/binary_data/huge_length/huge_length_over_2p63.dat",
+        "format_name": "HugeLength",
+        "source": "$WORK_DIR/src/test/huge_length.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "huge_length_over_2p40",
+        "binary": "$WORK_DIR/test/binary_data/huge_length/huge_length_over_2p40.dat",
+        "format_name": "HugeLength",
+        "source": "$WORK_DIR/src/test/huge_length.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "huge_length_small",
+        "binary": "$WORK_DIR/test/binary_data/huge_length/huge_length_small.dat",
+        "format_name": "HugeLength",
+        "source": "$WORK_DIR/src/test/huge_length.bgn",
+        "failure_case": false,
+        "hex": true
     }
 ]

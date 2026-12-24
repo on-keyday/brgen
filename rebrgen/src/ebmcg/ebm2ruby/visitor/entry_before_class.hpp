@@ -338,13 +338,21 @@ DEFINE_VISITOR(entry_before) {
         }
         w.writeln();
         // read() of a stream returns what is left if that is less
-        w.writeln("def _bgn_read_exact(stream, size)");
-        w.indent_writeln("data = stream.read(size) || \"\"");
-        w.indent_writeln("if data.bytesize != size");
-        w.indent_writeln("    raise EOFError, \"unexpected EOF: need #{size} bytes but got #{data.bytesize}\"");
-        w.indent_writeln("end");
-        w.indent_writeln("return data");
-        w.writeln("end");
+        w.write_unformatted(R"(def _bgn_read_exact(stream, size)
+    # A size from the input can be larger than the memory, or than what read takes
+    limit = 1 << 24
+    data = stream.read([size, limit].min) || ""
+    while data.bytesize < size
+        part = stream.read([size - data.bytesize, limit].min)
+        break if part.nil?
+        data << part
+    end
+    if data.bytesize != size
+        raise EOFError, "unexpected EOF: need #{size} bytes but got #{data.bytesize}"
+    end
+    return data
+end
+)");
         w.writeln();
         CodeWriter body;
         for (auto& stmt_ref : ctx.block.container) {
