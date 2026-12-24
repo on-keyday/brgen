@@ -273,6 +273,7 @@ namespace {
         std::string type_of(Node<Expr> e);
         std::string literal_local_type(Node<Expr> value);
         Node<Expr> implicit_int(Node<Expr> e);
+        Node<Format> format_value(Node<Expr> e);
         expected<std::string> expr(Node<Expr> e);
         // need の場所に e を綴る。
         expected<std::string> sub(Node<Expr> e, precedence::Need need) {
@@ -391,6 +392,16 @@ namespace {
         }
         auto* got = tables.table<LoweredImplicitInt>().get(e);
         return got ? got->expr : nullref;
+    }
+
+    // e が format の値で、lowering/implicit_int が整数として読む所に拾っていなければ、その
+    // format。整数の要る所 (変換、fn の引数、戻り値、代入、添字) に来ると Go の型の誤りに
+    // なるので、そこで断る。暗黙の変換は配列の長さだけ (docs/size_and_lowering.md)。
+    Node<Format> GoPrinter::format_value(Node<Expr> e) {
+        if (!e || !e.ref(a)->type || implicit_int(e)) {
+            return nullref;
+        }
+        return format_of(a, e.ref(a)->type);
     }
 
     std::string GoPrinter::type_of(Node<Expr> e) {
@@ -681,6 +692,9 @@ namespace {
             }
             auto value = args->arguments[0].ref(a)->value;
             MAYBE(to, type_name(c.ref(a)->type));
+            if (auto f = format_value(value); f && format_of(a, c.ref(a)->type) != f) {
+                return unexpect_loc_error(e, "conversion of a value of format {} to {}", name_of(a, f), to);
+            }
             MAYBE(v, expr(value));
             auto have = type_of(value);
             if (to == "bool" && is_go_int(have)) {
@@ -746,6 +760,9 @@ namespace {
             return std::format("{}", size->bits / 8);
         }
         if (auto ix = e.as_any<Index>()) {
+            if (auto f = format_value(ix.ref(a)->index)) {
+                return unexpect_loc_error(e, "index by a value of format {}", name_of(a, f));
+            }
             MAYBE(b, sub(ix.ref(a)->base, precedence::postfix_base<GoPrec>()));
             MAYBE(i, expr(ix.ref(a)->index));
             return b + "[" + i + "]";
@@ -831,8 +848,13 @@ namespace {
         }
         std::string out = head + "(";
         for (std::size_t i = 0; i < n; i++) {
+            auto arg = args->arguments[i].ref(a)->value;
+            // format 型の引数を取る fn は emit_function が断る (その理由を先に出す)。
+            if (auto f = format_value(arg); f && format_of(a, params[i].ref(a)->type) != f) {
+                return unexpect_loc_error(arg, "argument {} of {} is a value of format {}", i + 1, name_of(a, fn), name_of(a, f));
+            }
             MAYBE(pt, type_name(params[i].ref(a)->type));
-            MAYBE(v, as_type(args->arguments[i].ref(a)->value, pt));
+            MAYBE(v, as_type(arg, pt));
             out += (i ? ", " : "") + v;
         }
         called.insert(key);
@@ -861,6 +883,9 @@ namespace {
     expected<void> GoPrinter::stmt(CodeWriter& w, Node<Statement> s) {
         if (auto as = s.as_any<Assign>()) {
             auto r = as.ref(a);
+            if (auto f = format_value(r->value); f && (!r->assignee.ref(a)->type || format_of(a, r->assignee.ref(a)->type) != f)) {
+                return unexpect_loc_error(s, "assignment of a value of format {} to a variable of another type", name_of(a, f));
+            }
             MAYBE(lhs, expr(r->assignee));
             MAYBE(rhs, expr(r->value));
             std::string op = r->op == BinaryOp::assign ? "=" : to_string(r->op, 1);
@@ -974,6 +999,9 @@ namespace {
             }
             if (fn_return.empty()) {
                 return unexpect_loc_error(s, "return with a value in a fn without a return type");
+            }
+            if (auto f = format_value(e)) {
+                return unexpect_loc_error(s, "return of a value of format {} from a fn that returns {}", name_of(a, f), fn_return);
             }
             MAYBE(v, as_type(e, fn_return));
             w.writeln("return ", v);
