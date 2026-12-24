@@ -179,6 +179,31 @@ namespace ebmgen {
 
         EBM_ASSIGNMENT(assigned, composite_expr, updated_composite);
         ebm::Block setter_block;
+        // A value that does not fit in the field is not written: the setter fails.
+        // A field of 8, 16, 32 or 64 bits takes every value of its type, so it has no check.
+        if (current_size != 8 && current_size != 16 && current_size != 32 && current_size != 64) {
+            EBMU_BOOL_TYPE(bool_type);
+            ebm::ExpressionRef out_of_range;
+            if (original_field_type_decl.body.kind == ebm::TypeKind::INT) {
+                // -2^(n-1) <= value <= 2^(n-1)-1, compared in the signed type of the field
+                auto half = std::uint64_t(1) << (current_size - 1);
+                EBMA_ADD_EXPR(min_abs, get_int_literal_body(original_field_type, half));
+                EBM_UNARY_OP(min_value, ebm::UnaryOp::minus_sign, original_field_type, min_abs);
+                EBMA_ADD_EXPR(max_value, get_int_literal_body(original_field_type, half - 1));
+                EBM_BINARY_OP(below, ebm::BinaryOp::less, bool_type, input_param, min_value);
+                EBM_BINARY_OP(above, ebm::BinaryOp::greater, bool_type, input_param, max_value);
+                EBM_BINARY_OP(either, ebm::BinaryOp::logical_or, bool_type, below, above);
+                out_of_range = either;
+            }
+            else {
+                EBM_BINARY_OP(above, ebm::BinaryOp::greater, bool_type, input_casted, mask);
+                out_of_range = above;
+            }
+            EBM_SETTER_STATUS(status_failed, setter_return_type, ebm::SetterStatus::FAILED);
+            EBM_RETURN(failed_return, status_failed, setter_id);
+            EBM_IF_STATEMENT(range_check, out_of_range, failed_return, {});
+            append(setter_block, range_check);
+        }
         append(setter_block, assigned);
         EBM_SETTER_STATUS(status_ok, setter_return_type, ebm::SetterStatus::SUCCESS);
         EBM_RETURN(setter_return, status_ok, setter_id);
