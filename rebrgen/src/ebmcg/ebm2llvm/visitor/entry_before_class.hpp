@@ -1091,6 +1091,10 @@ DEFINE_VISITOR(entry_before) {
     };
 
     config.identifier_custom = [](Context_Expression_IDENTIFIER& ctx) -> expected<Result> {
+        // `B = A` in an enum: the value of A
+        if (auto member = ctx.get_field<"enum_member_decl">(ctx.id); member && !is_nil(member->value)) {
+            return ctx.visit(member->value);
+        }
         if (ctx.is(ebm::StatementKind::PARAMETER_DECL, ctx.id)) {
             auto pd = ctx.get_field<"param_decl">(ctx.id);
             // scalar inout params are pointers: load through them for rvalue use
