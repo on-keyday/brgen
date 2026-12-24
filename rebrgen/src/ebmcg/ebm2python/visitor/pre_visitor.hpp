@@ -37,6 +37,18 @@ ebm2python::modify_keyword_identifier(
              "raise",
              "del",
              "property",
+             "False",
+             "None",
+             "True",
+             "and",
+             "async",
+             "await",
+             "break",
+             "continue",
+             "is",
+             "not",
+             "or",
+             "pass",
          },
     [](auto&& kw) {
         return kw + "_ebm";
