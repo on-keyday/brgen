@@ -579,6 +579,16 @@ namespace {
             r.value = v;
             return Val{std::to_string(v), r};
         }
+        if (auto lit = e.as_any<StrLiteral>()) {
+            // 文字列はバイト列 (Uint8Array) として扱う (`end_magic == "\x60\n"`)。
+            std::string decoded;
+            if (!futils::base64::decode(lit.ref(a)->binary_value, decoded)) {
+                return unexpect_loc_error(e, "string literal that cannot be decoded");
+            }
+            Repr r;
+            r.k = Repr::K::bytes;
+            return Val{js_bytes(decoded), r};
+        }
         if (auto lit = e.as_any<BoolLiteral>()) {
             Repr r;
             r.k = Repr::K::bool_;
@@ -684,6 +694,11 @@ namespace {
                         default: v = x >= y; break;
                     }
                     return Val{v ? "true" : "false", boolr};
+                }
+                if ((l.r.k == Repr::K::bytes || r.r.k == Repr::K::bytes) &&
+                    (br->op == BinaryOp::equal || br->op == BinaryOp::not_equal)) {
+                    // バイト列の比較は中身で (=== は同じ object かどうかになる)
+                    return Val{std::format("{}sameBytes({}, {})", br->op == BinaryOp::not_equal ? "!" : "", l.text, r.text), boolr};
                 }
                 if (l.r.k == Repr::K::bool_ || r.r.k == Repr::K::bool_ || !l.r.is_int() || !r.r.is_int()) {
                     return Val{operand(l.text) + " " + op + " " + operand(r.text), boolr};
