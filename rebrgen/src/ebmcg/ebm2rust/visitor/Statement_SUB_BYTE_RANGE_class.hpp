@@ -84,6 +84,11 @@ DEFINE_VISITOR(Statement_SUB_BYTE_RANGE) {
 
     MAYBE(do_io, ctx.visit(ctx.sub_byte_range.io_statement));
 
+    if (!ctx.flags().use_async) {
+        // the child is a std::io::Cursor, not a type parameter bounded by the trait
+        ctx.config().imports.insert(ctx.sub_byte_range.stream_type == ebm::StreamType::INPUT ? "use std::io::Read as _;" : "use std::io::Write as _;");
+    }
+
     if (ctx.sub_byte_range.stream_type == ebm::StreamType::INPUT) {
         w.writeln("let mut ", io_, " = Vec::<u8>::new();");
         w.writeln("{");
