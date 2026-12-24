@@ -1078,6 +1078,33 @@ namespace ebmgen {
         return do_io();
     }
 
+    // `:"<"` in `fn decode()` or `fn encode()`: read and compare it, or write it. It is not a
+    // field of the format, so the bytes that are read go to a local buffer.
+    expected<ebm::StatementBody> convert_literal_in_function(ConverterContext& ctx, const std::shared_ptr<ast::Field>& node, bool is_enc) {
+        auto literal = ast::as<ast::StrLiteralType>(node->field_type);
+        if (!literal || node->ident || node->arguments) {
+            return unexpect_error("field {}: a field in a function is not supported, except for a string literal without a name and arguments", node->ident ? node->ident->ident : "(no name)");
+        }
+        if (is_enc) {
+            return ctx.get_encoder_converter().encode_field_type(node->field_type, {}, nullptr, ctx.state().get_current_function_id());
+        }
+        if (ctx.state().get_current_generate_type() != GenerateType::Decode) {
+            return unexpect_error("a string literal is read or written only in a function for decode or encode");
+        }
+        EBMA_CONVERT_TYPE(buffer_type, node->field_type);
+        EBM_DEFAULT_VALUE(empty, buffer_type);
+        EBM_DEFINE_ANONYMOUS_VARIABLE(buffer, buffer_type, empty);
+        MAYBE(read, ctx.get_decoder_converter().decode_field_type(node->field_type, buffer, nullptr, ctx.state().get_current_function_id()));
+        EBMA_ADD_STATEMENT(read_ref, std::move(read));
+        ebm::Block block;
+        append(block, buffer_def);
+        append(block, read_ref);
+        ebm::StatementBody body;
+        body.kind = ebm::StatementKind::BLOCK;
+        body.block(std::move(block));
+        return body;
+    }
+
     expected<ebm::StatementBody> convert_field_serialize(ConverterContext& ctx, const std::shared_ptr<ast::Field>& node, ebm::StatementRef id) {
         // Reading such a field as an ordinary one would move the position without telling.
         // A constant 0 (or false) means no peek.
@@ -1093,6 +1120,9 @@ namespace ebmgen {
         const bool decidable = node->bit_alignment != ast::BitAlignment::not_target &&
                                node->bit_alignment != ast::BitAlignment::not_decidable;
         const auto field_bits = ctx.state().enter_field_bits(decidable ? size_t(node->bit_alignment) : 0);
+        if (ast::as<ast::Function>(node->belong.lock())) {
+            return convert_literal_in_function(ctx, node, is_enc);
+        }
         MAYBE(def_ref, ctx.state().is_visited(node, GenerateType::Normal));
         MAYBE(def_id, ctx.state().get_self_ref_for_id(def_ref));
         std::optional<ebm::StatementRef> assert_stmt;
