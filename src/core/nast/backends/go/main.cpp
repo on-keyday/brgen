@@ -942,7 +942,7 @@ namespace {
             w.writeln("}");
             return {};
         }
-        if (auto loop = s.as_any<Loop>(); loop && !loop.ref(a)->init && !loop.ref(a)->step) {
+        if (auto loop = s.as_any<Loop>(); loop && !codec::loop_init(a, loop) && !loop.ref(a)->step) {
             if (auto cond = loop.ref(a)->condition) {
                 MAYBE(c, expr(cond));
                 w.writeln("for ", c, " {");
