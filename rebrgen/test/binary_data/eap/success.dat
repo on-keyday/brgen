@@ -1,0 +1,4 @@
+# EAPPacket: Success (code 3, RFC 3748 4.2), id 7, length 4, no data
+03 # code Success
+07 # identifier
+00 04 # length

@@ -782,5 +782,21 @@
         "source": "$WORK_DIR/../example/stl.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "eap_success",
+        "binary": "$WORK_DIR/test/binary_data/eap/success.dat",
+        "format_name": "EAPPacket",
+        "source": "$WORK_DIR/src/test/complex_case.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "eap_undefined_code",
+        "binary": "$WORK_DIR/test/binary_data/eap/undefined_code.dat",
+        "format_name": "EAPPacket",
+        "source": "$WORK_DIR/src/test/complex_case.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]

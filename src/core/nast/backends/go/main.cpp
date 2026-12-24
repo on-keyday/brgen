@@ -33,6 +33,7 @@
 #include "../../bind/typer.hpp"
 #include "../../lowering/available.hpp"
 #include "../../lowering/endian_variable.hpp"
+#include "../../lowering/enum_defined.hpp"
 #include "../../lowering/implicit_int.hpp"
 #include "../../lowering/predicate.hpp"
 
@@ -576,6 +577,11 @@ namespace {
             return unexpect_loc_error(e, "name referring to {}", to_string(target.type()));
         }
         if (auto m = e.as_any<MemberAccess>()) {
+            // `x.is_defined`: 列挙に並ぶ値のどれかか (lowering/enum_defined)。
+            if (auto lowered = lowering::lower_enum_is_defined(lc, m)) {
+                need_here = need;  // 差し替えた木を、元の式の置き場所に綴る
+                return expr(lowered);
+            }
             auto mr = m.ref(a);
             auto base = strip_paren(a, mr->base);
             auto member = ident_text(a, mr->member);

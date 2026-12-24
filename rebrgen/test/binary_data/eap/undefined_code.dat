@@ -1,0 +1,4 @@
+# EAPPacket: code 5 is not one of the defined codes 1..4
+05 # code
+07 # identifier
+00 04 # length
