@@ -166,6 +166,15 @@ DEFINE_VISITOR(entry_before) {
             const std::uint64_t sign = std::uint64_t(1) << (extension->bits - 1);
             return CODE(std::format("((({} & 0x{:x}) ^ 0x{:x}) - 0x{:x})", source.to_string(), sign | (sign - 1), sign, sign));
         }
+        MAYBE(float_bits, float_field_bits(ctx));
+        if (float_bits) {
+            MAYBE(source, ctx.visit(ctx.type_cast_desc.source_expr));
+            ctx.config().converts_f32_bits = ctx.config().converts_f32_bits || float_bits->bits == 32;
+            const std::string_view integer = float_bits->bits == 32 ? "N" : "Q>";
+            const std::string_view floating = float_bits->bits == 32 ? "g" : "G";
+            return CODE(std::format("[{}].pack(\"{}\").unpack1(\"{}\")", tidy_condition_brace(source.to_string()),
+                                    float_bits->to_float ? integer : floating, float_bits->to_float ? floating : integer));
+        }
         // The way back: a negative integer is its low bits as an unsigned one
         MAYBE(cast_type, ctx.get(ctx.type));
         const auto unsigned_size = cast_type.body.size();
@@ -353,6 +362,11 @@ DEFINE_VISITOR(entry_before) {
         for (auto& stmt_ref : ctx.block.container) {
             MAYBE(d, ctx.visit(stmt_ref));
             body.writeln(d.to_writer());
+        }
+        if (ctx.config().converts_f32_bits) {
+            // unpack and pack convert between f32 and the f64 that a Float is
+            w.writeln("# A NaN in an f32 field loses its sign and payload: encode writes 0x7fc00000.");
+            w.writeln();
         }
         if (ctx.config().needs_can_read_helper) {
             w.write_unformatted(R"(def _bgn_can_read(stream, size)

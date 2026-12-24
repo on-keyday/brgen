@@ -13,3 +13,6 @@ bool needs_remaining_helper = false;
 std::unordered_map<std::uint64_t, ebmcodegen::util::RemainingLengthUses> remaining_length_uses;
 // the variables declared outside of all functions
 std::unordered_set<std::uint64_t> global_variables;
+
+// a value of an f32 field is converted from or to its bits
+bool converts_f32_bits = false;
