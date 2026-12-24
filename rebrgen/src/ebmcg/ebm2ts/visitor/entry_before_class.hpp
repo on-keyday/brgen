@@ -1700,6 +1700,14 @@ DEFINE_VISITOR(entry_before) {
                 }
                 if (t.body.kind == ebm::TypeKind::ARRAY) {
                     if (auto len = t.body.length(); len && len->value()) {
+                        if (auto elem = t.body.element_type(); elem && dctx.is(ebm::TypeKind::ARRAY, *elem)) {
+                            // The elements of an inner array are set one by one: it has to exist
+                            ebm::Expression inner;
+                            inner.body.kind = ebm::ExpressionKind::DEFAULT_VALUE;
+                            inner.body.type = *elem;
+                            MAYBE(inner_value, dctx.visit(inner));
+                            return CODE("Array.from({length: ", std::to_string(len->value()), "}, () => ", inner_value.to_writer(), ")");
+                        }
                         return Result(std::format("new Array({})", len->value()));
                     }
                 }
