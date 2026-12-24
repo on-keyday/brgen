@@ -181,6 +181,12 @@ DEFINE_VISITOR(entry_before) {
     // The value of an enum member is known at compile time. `1 << 8` has the type u8 in the
     // EBM, but the tag type of the enum decides whether the value fits.
     auto in_enum_member = std::make_shared<bool>(false);
+    // A string literal is a pointer to an array, a variable of [N]u8 is the array itself.
+    config.byte_array_literal_wrapper = [](Context_Statement_VARIABLE_DECL& vctx, std::string_view name, size_t length, const std::string& bytes) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        const auto& keyword = vctx.var_decl.decl_kind() == ebm::VariableDeclKind::MUTABLE ? vctx.config().variable_define_keyword : vctx.config().constant_define_keyword;
+        return CODELINE(keyword, " ", name, ": [", std::format("{}", length), "]u8 = \"", escape_bytes_as_hex(bytes), "\".*;");
+    };
     config.binary_op_custom = [&, visit_widened, is_sequence, visit_as_slice, in_enum_member](Context_Expression_BINARY_OP& bctx) -> expected<Result> {
         // Zig has no == on arrays, slices or strings: compare the elements
         if ((bctx.bop == ebm::BinaryOp::equal || bctx.bop == ebm::BinaryOp::not_equal) && is_sequence(bctx.left) && is_sequence(bctx.right)) {
