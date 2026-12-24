@@ -1019,10 +1019,14 @@ DEFINE_VISITOR(entry_before) {
             w.writeln("}");
         }
         else if (ictx.init_check.init_check_type == ebm::InitCheckType::union_get) {
-            // Property getter: bail out as null when union not in expected variant.
-            // We rely on caller's surrounding `if (obj.prefix == ...)` to imply
-            // safety; emit nothing here, the cast below handles types.
-            return Result{};
+            // Property getter: the variant is absent when nothing has set it
+            // (a value built by hand, or an inner variant whose condition was
+            // false when decoding), so the getter returns null instead of
+            // reading a field of undefined. The surrounding condition of the
+            // property does not imply the variant exists.
+            w.writeln("if (", field_txt.to_writer(), " == null) {");
+            w.indent_writeln("return null;");
+            w.writeln("}");
         }
         else {
             // union_init_decode / union_set: assign a fresh variant. No decode function
