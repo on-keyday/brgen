@@ -131,10 +131,11 @@ def main():
         if (elem_size == 1 && vector->data && (uint8_t*)vector->data >= input_begin && (uint8_t*)vector->data <= input_end) {{
             return;
         }}
+        /* the vector is left as it is: a free callback of a user need not clear it, so a
+           vector that the generated code frees twice has to be a double free here too */
         if (vector->data) {{
             free(vector->data);
         }}
-        memset(vector, 0, sizeof(GenericVector));
     }}
     #endif
     #endif
