@@ -206,8 +206,9 @@ namespace ebm2go {
                 MAYBE(comp_field, (ctx.template get_field<physical_field>(*type_ref)));
                 MAYBE(setter, comp_field.composite_setter());
                 auto setter_func_name = std::format("set{}", ctx.identifier(setter.id));
-                MAYBE(comp_field_type, ctx.template get_field<"composite_field_decl">(comp_field.composite_field()));
-                MAYBE(cast_str, ctx.visit(comp_field_type.composite_type));
+                // The setter takes the integer all arms fit in, not the whole storage word.
+                MAYBE(union_desc, ctx.template get_field<"struct_union_desc">(comp_field.field_type));
+                MAYBE(cast_str, ctx.visit(union_desc.variant_desc.common_type));
                 Writer w;
                 w.writeln(std::move(base_str.to_writer()), ".", setter_func_name, "(", std::move(cast_str.to_writer()), "(", value.to_writer(), "))");
                 return w;

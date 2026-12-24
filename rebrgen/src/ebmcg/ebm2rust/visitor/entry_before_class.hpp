@@ -202,7 +202,7 @@ DEFINE_VISITOR(entry_before) {
 
         MAYBE(target_expr, actx.get(actx.target));
         // common_type union arm write folded into a single composite storage word:
-        // flatten `self.union.arm.value = x` → `self.set_<setter>((x) as <storage>)?`
+        // flatten `self.union.arm.value = x` → `self.set_<setter>((x) as <common type>)?`
         // (ebm2go: v.settmp92(uint64(x))). The arm was registered in bulk_primitive
         // by Statement_INIT_CHECK; the VariantNN construct/matches machinery is elided.
         if (target_expr.body.kind == ebm::ExpressionKind::MEMBER_ACCESS) {
@@ -219,8 +219,9 @@ DEFINE_VISITOR(entry_before) {
                                     MAYBE(comp_field, (actx.get_field<ebm2rust::physical_field>(*arm_type)));
                                     MAYBE(setter, comp_field.composite_setter());
                                     auto setter_name = actx.identifier(setter.id);
-                                    MAYBE(comp_fd, actx.get_field<"composite_field_decl">(comp_field.composite_field()));
-                                    MAYBE(cast_w, actx.visit(comp_fd.composite_type));
+                                    // The setter takes the integer all arms fit in, not the whole storage word.
+                                    MAYBE(union_desc, actx.get_field<"struct_union_desc">(comp_field.field_type));
+                                    MAYBE(cast_w, actx.visit(union_desc.variant_desc.common_type));
                                     return CODELINE(recv_w.to_string(), ".set_", setter_name, "((", value_w.to_string(), ") as ", cast_w.to_string(), ")?", actx.config().endof_statement);
                                 }
                             }
