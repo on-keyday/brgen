@@ -1,0 +1,35 @@
+# A field whose types are formats and more than one integer: the integers are one
+# alternative of the type the getter gives, and the formats are others.
+
+format MixedLeft:
+    x :u8
+
+format MixedRight:
+    y :u16
+
+format MixedFlat:
+    k :u8
+    match k:
+        1 => data :MixedLeft
+        2 => data :u16
+        3 => data :MixedRight
+        4 => data :u8
+
+format MixedNested:
+    k :u8
+    match k:
+        1 => data :MixedLeft
+        2 => data :u16
+        .. :
+            match k:
+                3 => data :MixedLeft
+                4 => data :MixedRight
+                5 => data :u8
+                6 => data :u32
+
+format NestedMatchMixed:
+    flat_count :u8
+    flat :[flat_count]MixedFlat
+    nested_count :u8
+    nested :[nested_count]MixedNested
+    end :u8(0xEE)
