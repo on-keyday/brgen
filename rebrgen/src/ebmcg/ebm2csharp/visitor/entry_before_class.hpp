@@ -128,14 +128,14 @@ public sealed class BgnInput {
     public int offset;
     public BgnInput(byte[] buf) { this.buf = buf; }
     public int Remaining() { return buf.Length - offset; }
-    private void Require(int n) {
-        if (n < 0 || offset + n > buf.Length) {
+    private void Require(ulong n) {
+        if (n > (ulong) (buf.Length - offset)) {
             throw new BgnError("unexpected EOF: need " + n + " bytes at offset " + offset);
         }
     }
     public byte[] ReadBytes(ulong n) {
+        Require(n);
         int len = (int) n;
-        Require(len);
         byte[] r = new byte[len];
         System.Array.Copy(buf, offset, r, 0, len);
         offset += len;
