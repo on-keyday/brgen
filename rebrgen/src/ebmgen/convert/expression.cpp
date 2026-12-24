@@ -1130,13 +1130,35 @@ namespace ebmgen {
                     EBM_BOOL_LITERAL(true_, true);
                     return true_;
                 }
+                // Not every language has an order for the values of an enum, so compare
+                // the integers.
+                auto compared = b;
+                MAYBE(value_type, ctx.repository().get_type(B.body.type));
+                if (auto enum_base = value_type.body.base_type(); enum_base && value_type.body.kind == ebm::TypeKind::ENUM && !is_nil(*enum_base)) {
+                    const ebm::TypeRef int_type = *enum_base;
+                    auto to_int = [&](ebm::ExpressionRef expr) -> expected<ebm::ExpressionRef> {
+                        MAYBE(source, ctx.repository().get_expression(expr));
+                        EBM_CAST(casted, int_type, source.body.type, expr);
+                        return casted;
+                    };
+                    MAYBE(int_value, to_int(b));
+                    compared = int_value;
+                    if (!is_nil(start)) {
+                        MAYBE(int_start, to_int(start));
+                        start = int_start;
+                    }
+                    if (!is_nil(end)) {
+                        MAYBE(int_end, to_int(end));
+                        end = int_end;
+                    }
+                }
                 ebm::ExpressionRef ref;
                 if (!is_nil(start)) {
-                    EBM_BINARY_OP(greater, ebm::BinaryOp::less_or_eq, bool_type, start, b);
+                    EBM_BINARY_OP(greater, ebm::BinaryOp::less_or_eq, bool_type, start, compared);
                     ref = greater;
                 }
                 if (!is_nil(end)) {
-                    EBM_BINARY_OP(greater, end_op, bool_type, b, end);
+                    EBM_BINARY_OP(greater, end_op, bool_type, compared, end);
                     if (!is_nil(ref)) {
                         EBM_BINARY_OP(and_, ebm::BinaryOp::logical_and, bool_type, ref, greater);
                         ref = and_;
