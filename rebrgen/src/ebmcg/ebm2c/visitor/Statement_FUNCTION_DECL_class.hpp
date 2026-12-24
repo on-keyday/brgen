@@ -134,6 +134,7 @@ DEFINE_VISITOR(Statement_FUNCTION_DECL) {
 
     MAYBE(ret_type, ctx.visit(ctx.func_decl.return_type));
 
+    MAYBE_VOID(claimed, claim_function_name(ctx, func_prefix + std::string(name)));
     w.write(inline_prefix, ret_type.to_writer(), " ", func_prefix, name, "(", params, ")");
     if (ctx.config().forward_decl) {
         w.writeln(ctx.config().endof_statement);
