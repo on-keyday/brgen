@@ -225,6 +225,34 @@ namespace ebmgen {
         return {};
     }
 
+    // The type of a condition that is one of a, b. A range is compared with a value of its
+    // base type, so the common type of a value and a range is that of the value and the base
+    // type (the same rule as OrCond_common_type in src/core/ast/tool/compare.h). This is not a
+    // part of get_common_type, which decides whether fields can share a property.
+    expected<std::optional<ebm::TypeRef>> get_common_cond_type(ConverterContext& ctx, ebm::TypeRef a, ebm::TypeRef b) {
+        MAYBE(common, get_common_type(ctx, a, b));
+        if (common) {
+            return common;
+        }
+        auto compared_type = [&](ebm::TypeRef ref) -> expected<ebm::TypeRef> {
+            MAYBE(type, ctx.repository().get_type(ref));
+            if (type.body.kind == ebm::TypeKind::RANGE) {
+                return *type.body.base_type();
+            }
+            return ref;
+        };
+        MAYBE(compared_a, compared_type(a));
+        MAYBE(compared_b, compared_type(b));
+        // `..` has no base type: it is compared with a value of any type
+        if (is_nil(compared_a)) {
+            return compared_b;
+        }
+        if (is_nil(compared_b)) {
+            return compared_a;
+        }
+        return get_common_type(ctx, compared_a, compared_b);
+    }
+
     expected<ebm::ExpressionRef> derive_cond(ConverterContext& ctx, ebm::Expressions& without_field_conds) {
         ebm::TypeRef common_type;
         for (auto& expr : without_field_conds.container) {
@@ -233,7 +261,7 @@ namespace ebmgen {
                 common_type = got.body.type;
             }
             else {
-                MAYBE(ct, get_common_type(ctx, common_type, got.body.type));
+                MAYBE(ct, get_common_cond_type(ctx, common_type, got.body.type));
                 if (!ct) {
                     MAYBE(prev, ctx.repository().get_type(common_type));
                     MAYBE(current, ctx.repository().get_type(got.body.type));
