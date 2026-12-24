@@ -1254,5 +1254,29 @@
         "source": "$WORK_DIR/src/test/nested_union_property.bgn",
         "failure_case": false,
         "hex": true
+    },
+    {
+        "name": "ether_no_vlan",
+        "binary": "$WORK_DIR/test/binary_data/ether/no_vlan.dat",
+        "format_name": "EthernetFrame",
+        "source": "$WORK_DIR/../example/ether.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "ether_vlan",
+        "binary": "$WORK_DIR/test/binary_data/ether/vlan.dat",
+        "format_name": "EthernetFrame",
+        "source": "$WORK_DIR/../example/ether.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "ether_short_len",
+        "binary": "$WORK_DIR/test/binary_data/ether/short_len.dat",
+        "format_name": "EthernetFrame",
+        "source": "$WORK_DIR/../example/ether.bgn",
+        "failure_case": false,
+        "hex": true
     }
 ]
