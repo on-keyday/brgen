@@ -298,15 +298,20 @@ DEFINE_VISITOR(entry_before) {
             w.writeln("{");
             {
                 auto scope = w.indent_scope();
-                w.writeln("auto _sub_view = ", parent_io_, ".remain().substr(0, ", length_str.to_writer(), ");");
+                w.writeln("const size_t _sub_len = ", length_str.to_writer(), ";");
+                // substr() just stops at the end of the input
+                w.writeln("if (!", parent_io_, ".load_stream(_sub_len)) {");
+                w.indent_writeln("return ::futils::error::Error<>(\"decode: sub_byte_range is longer than the input\", ::futils::error::Category::lib);");
+                w.writeln("}");
+                w.writeln("auto _sub_view = ", parent_io_, ".remain().substr(0, _sub_len);");
                 w.writeln("::futils::binary::reader ", io_, "{_sub_view};");
                 if (track_offset) {
                     w.writeln("const auto _rs_start = runtime_state.offset;");
                 }
                 w.write(do_io.to_writer());
-                w.writeln(parent_io_, ".offset(", length_str.to_writer(), ");");
+                w.writeln(parent_io_, ".offset(_sub_len);");
                 if (track_offset) {
-                    w.writeln("runtime_state.offset = _rs_start + (", length_str.to_writer(), ");");
+                    w.writeln("runtime_state.offset = _rs_start + _sub_len;");
                 }
             }
             w.writeln("}");
@@ -623,13 +628,12 @@ DEFINE_VISITOR(entry_before) {
             }
         }
         else {
-            // Vector<uint8_t> - resize then read
+            // Vector<uint8_t> - read() resizes it only if the input has that many bytes
             w.writeln("{");
             {
                 auto scope = w.indent_scope();
                 w.writeln("auto _sz = ", size_str, ";");
-                w.writeln(target.to_writer(), ".resize(_sz);");
-                w.writeln("if (!", io_name, ".read(", target.to_writer(), ")) {");
+                w.writeln("if (!", io_name, ".read(", target.to_writer(), ", _sz)) {");
                 {
                     auto scope2 = w.indent_scope();
                     MAYBE(layer_str, get_identifier_layer_str(ctx, from_weak(ctx.read_data.field)));
