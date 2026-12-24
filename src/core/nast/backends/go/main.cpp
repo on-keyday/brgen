@@ -3142,6 +3142,15 @@ NAST_BACKEND_ENTRY(GoConfig) {
                 top_statements.push_back(s);
             }
         }
+        // 定数ごとの結果。参照する定数が出せなければ、それを参照するものも出さない
+        // (`x ::= y` で y が自分へ戻る定数なら、x だけ出すと Go で y が未定義になる)。
+        struct TopConst {
+            std::string name;
+            std::string line;     // 出す行 (出せなければ空)
+            std::string skipped;  // 出さない理由
+            std::set<std::string> refs;  // 参照する定数の名前
+        };
+        std::vector<TopConst> consts;
         for (auto& s : top_statements) {
             auto def = s.as_any<VariableDefinition>();
             if (!def || strip_paren(a, def.ref(a)->value).as_any<Import>()) {
@@ -3151,9 +3160,10 @@ NAST_BACKEND_ENTRY(GoConfig) {
                 continue;
             }
             auto name = local_name(name_of(a, def));
+            TopConst tc{.name = name};
             if (auto v = const_uint(a, tables, def.ref(a)->value)) {
-                body.writeln();
-                body.writeln("const ", name, " = ", std::to_string(*v));
+                tc.line = "const " + name + " = " + std::to_string(*v);
+                consts.push_back(std::move(tc));
                 continue;
             }
             // `TypeA ::= u16(1)` のような型つきの定数。定数どうしの参照が自分へ
@@ -3163,6 +3173,15 @@ NAST_BACKEND_ENTRY(GoConfig) {
             bool cyclic = false;
             std::set<std::uint32_t> visited;
             std::vector<NodeAny> stack{def.ref(a)->value};
+            visit_all(a, def.ref(a)->value, [&](NodeAny x) {
+                if (auto r = x.as_any<Reference>()) {
+                    auto* res = tables.table<Resolution>().get(r.ref(a)->name);
+                    if (auto d2 = res ? res->target.as_any<VariableDefinition>() : Node<VariableDefinition>{}) {
+                        tc.refs.insert(local_name(name_of(a, d2)));
+                    }
+                }
+                return true;
+            });
             while (!stack.empty() && !cyclic) {
                 auto cur = stack.back();
                 stack.pop_back();
@@ -3182,16 +3201,46 @@ NAST_BACKEND_ENTRY(GoConfig) {
                 });
             }
             if (cyclic) {
-                skip(std::format("skipped constant {}: refers to itself", name));
+                tc.skipped = "refers to itself";
             }
             else if (!text) {
-                skip(std::format("skipped constant {}: {}", name, text.error().message));
+                tc.skipped = text.error().message;
             }
             else {
                 // 三項 (即時の関数) は Go の定数にならないので var にする。
-                body.writeln();
-                body.writeln(text->find("func()") == std::string::npos ? "const " : "var ", name, " = ", *text);
+                tc.line = (text->find("func()") == std::string::npos ? "const " : "var ") + name + " = " + *text;
             }
+            consts.push_back(std::move(tc));
+        }
+        for (bool changed = true; changed;) {
+            changed = false;
+            std::set<std::string> gone;
+            for (auto& c : consts) {
+                if (!c.skipped.empty()) {
+                    gone.insert(c.name);
+                }
+            }
+            for (auto& c : consts) {
+                if (!c.skipped.empty()) {
+                    continue;
+                }
+                for (auto& r : c.refs) {
+                    if (gone.contains(r)) {
+                        c.skipped = std::format("refers to skipped constant {}", r);
+                        c.line.clear();
+                        changed = true;
+                        break;
+                    }
+                }
+            }
+        }
+        for (auto& c : consts) {
+            if (!c.skipped.empty()) {
+                skip(std::format("skipped constant {}: {}", c.name, c.skipped));
+                continue;
+            }
+            body.writeln();
+            body.writeln(c.line);
         }
         for (auto& d : decls) {
             if (d.silent) {
