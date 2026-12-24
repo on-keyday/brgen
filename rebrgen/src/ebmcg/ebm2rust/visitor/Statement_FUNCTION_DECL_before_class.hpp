@@ -63,6 +63,15 @@ DEFINE_VISITOR(Statement_FUNCTION_DECL_before) {
                 if (ebm2rust::get_composite_field(ctx, member)) {
                     addresses_composite = true;
                 }
+                // Likewise the field of a union arm when the union itself is packed.
+                if (auto field = ctx.get_field<"member.body.id">(ctx.target_expr)) {
+                    if (auto arm = get_struct_union_member_from_field(ctx, from_weak(*field))) {
+                        if (auto packed = ctx.get_field<"body.id.struct_decl.related_variant.struct_union_desc">(*arm);
+                            packed && ebm2rust::related_field_is_folded_composite(ctx, packed->related_field)) {
+                            addresses_composite = true;
+                        }
+                    }
+                }
                 return traverse_children<void>(self, ctx);
             })
             .on([&](auto&& self, Context_Expression_IDENTIFIER& ctx) -> expected<void> {
