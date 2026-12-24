@@ -1204,6 +1204,38 @@ namespace ebmgen {
         return convert_equal_impl(ctx, a, b, A, B);
     }
 
+    expected<ebm::ExpressionRef> ExpressionConverter::convert_condition_without_target(ebm::ExpressionRef cond) {
+        // The condition is already a boolean expression, but the children of an OR_COND (`a, b =>`,
+        // or the branches in front of a field, which can be such lists again) have to be joined
+        // here, and `..` is always true. Backends emit neither: they have a meaning only as an
+        // operand of convert_equal.
+        MAYBE(expr, ctx.repository().get_expression(cond));
+        if (expr.body.kind == ebm::ExpressionKind::RANGE) {
+            if (!is_nil(*expr.body.start()) || !is_nil(*expr.body.end())) {
+                return unexpect_error("a range cannot be the condition of a match without a target");
+            }
+            EBM_BOOL_LITERAL(true_, true);
+            return true_;
+        }
+        if (expr.body.kind != ebm::ExpressionKind::OR_COND) {
+            return cond;
+        }
+        auto children = expr.body.or_cond()->container;  // copy: adding objects may relocate the repository
+        EBMU_BOOL_TYPE(bool_type);
+        ebm::ExpressionRef joined;
+        for (auto& child : children) {
+            MAYBE(child_cond, convert_condition_without_target(child));
+            if (is_nil(joined)) {
+                joined = child_cond;
+            }
+            else {
+                EBM_BINARY_OP(ored, ebm::BinaryOp::logical_or, bool_type, joined, child_cond);
+                joined = ored;
+            }
+        }
+        return joined;
+    }
+
     expected<void> ExpressionConverter::convert_expr_impl(const std::shared_ptr<ast::Available>& node, ebm::ExpressionBody& body) {
         body.kind = ebm::ExpressionKind::AVAILABLE;
         // Look at the AST shape BEFORE EBM conversion: bare `available(field)`
@@ -1256,6 +1288,10 @@ namespace ebmgen {
                     if (!is_nil(base_cond)) {
                         MAYBE(eq, convert_equal(base_cond, cond));
                         cond = eq;
+                    }
+                    else {
+                        MAYBE(joined, convert_condition_without_target(cond));
+                        cond = joined;
                     }
                     conds.push_back(LCond{cond, c->field.lock() != nullptr ? true_ : false_});
                 }

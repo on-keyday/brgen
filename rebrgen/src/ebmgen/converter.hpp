@@ -926,6 +926,8 @@ namespace ebmgen {
 
         // for match statement lowering
         expected<ebm::ExpressionRef> convert_equal(ebm::ExpressionRef a, ebm::ExpressionRef b);
+        // The condition of a branch of a match without a target, as one boolean expression.
+        expected<ebm::ExpressionRef> convert_condition_without_target(ebm::ExpressionRef cond);
 
        private:
         expected<void> convert_expr_impl(const std::shared_ptr<ast::IntLiteral>& node, ebm::ExpressionBody& body);
