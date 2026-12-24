@@ -29,12 +29,11 @@
 #include "../../backend/codec.hpp"
 #include "../../backend/entry.hpp"
 #include "../../backend/precedence.hpp"
+#include "../../bind/typer.hpp"
 #include "../../lowering/available.hpp"
 #include "../../lowering/predicate.hpp"
 
 #include <fnet/util/base64.h>
-#include <binary/log2i.h>
-#include <number/prefix.h>
 #include "../../parse/unparse.h"
 
 #include <format>
@@ -762,19 +761,11 @@ namespace {
 
     std::string GoPrinter::literal_local_type(Node<Expr> value) {
         auto t = value ? value.ref(a)->type : Node<Type>{};
-        auto lit = t ? strip_wrappers(a, t).as_any<IntLiteralType>() : Node<IntLiteralType>{};
-        auto base = lit ? lit.ref(a)->base : Node<IntLiteral>{};
-        std::uint64_t n = 0;
-        if (!base || !::futils::number::prefix_integer(base.ref(a)->value, n)) {
+        if (!t) {
             return "uint64";
         }
-        auto bits = ::futils::binary::log2i(n);
-        for (std::size_t w : {8, 16, 32}) {
-            if (bits <= w) {
-                return std::format("uint{}", w);
-            }
-        }
-        return "uint64";
+        auto n = type_name(bind::literal_int_type(a, strip_wrappers(a, t)));
+        return n && known(*n) && is_go_int(*n) ? *n : "uint64";
     }
 
     expected<void> GoPrinter::stmt(CodeWriter& w, Node<Statement> s) {
@@ -792,9 +783,8 @@ namespace {
             MAYBE(v, expr(r->value));
             auto t = type_of(r->value);
             if (t.empty()) {
-                // 型の無いリテラル (`v := 0`)。値が収まる最小のバイト境界幅の符号なし整数
-                // (元の typing の int_literal_to_int_type、src/core/middle/typing.cpp:272 と
-                // ebm2go の宣言に揃える)。読めなければ uint64。
+                // 型の無いリテラル (`v := 0`)。typer が x に付ける型と同じ規則
+                // (bind::literal_int_type) で幅を決める。読めなければ uint64。
                 t = literal_local_type(r->value);
                 v = t + "(" + v + ")";
             }
