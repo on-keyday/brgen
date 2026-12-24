@@ -20,11 +20,11 @@ namespace ebmgen {
             if (timer) {
                 timer("initial cfg");
             }
-            MAYBE_VOID(bit_io_read, lowered_dynamic_bit_io(cfg_ctx, false));
+            MAYBE_VOID(bit_io_read, lowered_dynamic_bit_io(cfg_ctx, cfg, false));
             if (timer) {
                 timer("bit io read");
             }
-            MAYBE_VOID(bit_io_write, lowered_dynamic_bit_io(cfg_ctx, true));
+            MAYBE_VOID(bit_io_write, lowered_dynamic_bit_io(cfg_ctx, cfg, true));
             if (timer) {
                 timer("bit io write");
             }

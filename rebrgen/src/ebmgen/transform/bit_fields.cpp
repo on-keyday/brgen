@@ -95,6 +95,30 @@ namespace ebmgen {
         return finalized_routes;
     }
 
+    // Whether every way to the fields of the group leads through its first field `root`.
+    // The first field sets up the buffer and the position in it for the others. If the
+    // group starts in the arm of a branch and goes on after the branch, a field after the
+    // branch is also reached without the first one, and would use a buffer that is not there.
+    bool entered_only_at_root(CFGContext& tctx, const DominatorTree& dom_tree, const std::shared_ptr<CFG>& root, const std::vector<Route>& routes, bool write) {
+        for (auto& r : routes) {
+            for (auto& node : r.route) {
+                auto stmt = tctx.tctx.statement_repository().get(node->original_node);
+                if (!stmt || !get_io(*stmt, write)) {
+                    continue;
+                }
+                auto dominator = node;
+                while (dominator != root) {
+                    auto found = dom_tree.parent.find(dominator);
+                    if (found == dom_tree.parent.end()) {
+                        return false;
+                    }
+                    dominator = found->second;
+                }
+            }
+        }
+        return true;
+    }
+
     expected<void> add_lowered_statements(CFGContext& tctx, ebm::IOData& io_copy, ebm::StatementRef node_id, ebm::StatementRef lowered_bit_operation, bool write) {
         auto& ctx = tctx.tctx.context();
         auto low = io_copy.lowered_statement();
@@ -627,7 +651,7 @@ namespace ebmgen {
         return order;
     }
 
-    expected<void> lowered_dynamic_bit_io(CFGContext& tctx, bool write) {
+    expected<void> lowered_dynamic_bit_io(CFGContext& tctx, const CFGList& cfg, bool write) {
         // A bit field belongs to the group that the fields before it have opened, so a
         // group must be found from its first field, and its fields must not open another
         // one. The first field may be in a nested block (a field with a constant is
@@ -646,6 +670,10 @@ namespace ebmgen {
                 }
             }
         }
+        DominatorTree dom_tree;  // of all functions
+        for (auto& [id, result] : cfg.list) {
+            dom_tree.parent.insert(result.dom_tree.parent.begin(), result.dom_tree.parent.end());
+        }
         std::set<std::shared_ptr<CFG>> handled;
         for (auto& node : nodes_in_control_flow_order(tctx.stack)) {
             if (!in_block.contains(get_id(node->original_node)) || handled.contains(node)) {
@@ -657,7 +685,7 @@ namespace ebmgen {
                 continue;
             }
             auto finalized_routes = search_byte_aligned_route(tctx, node, r->size.size()->value(), write);
-            if (finalized_routes.empty()) {
+            if (finalized_routes.empty() || !entered_only_at_root(tctx, dom_tree, node, finalized_routes, write)) {
                 continue;
             }
             MAYBE_VOID(added, add_lowered_bit_io(tctx, r->io_ref, finalized_routes, write));
