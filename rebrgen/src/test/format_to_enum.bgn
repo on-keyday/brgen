@@ -1,0 +1,26 @@
+# A format with a method that converts it to an integer, converted to an enum. The
+# number of bytes depends on the result, also for a value the enum does not have.
+enum Kind:
+    :u8
+    a = 1
+    b = 2
+
+format Num:
+    v :u8
+    fn u8() -> u8:
+        return v
+
+format FormatToEnumTest:
+    n1 :Num
+    if Kind(n1) == Kind.a:
+        mark1 :u8(0xA1)
+    n2 :Num
+    if Kind(n2) == Kind.b:
+        mark2 :u8(0xA2)
+    unknown :Num
+    if Kind(unknown) == Kind.a:
+        no_mark :u8(0xEE)
+    n3 :Num
+    match Kind(n3):
+        Kind.a => wrong :u8(0xEF)
+        Kind.b => mark3 :u8(0xA3)

@@ -1,0 +1,4 @@
+01 a1 # n1: a
+02 a2 # n2: b
+09    # unknown: no member of the enum
+02 a3 # n3: b

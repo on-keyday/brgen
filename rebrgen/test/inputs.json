@@ -1230,5 +1230,13 @@
         "source": "$WORK_DIR/src/test/endian_bool.bgn",
         "failure_case": false,
         "hex": true
+    },
+    {
+        "name": "format_to_enum",
+        "binary": "$WORK_DIR/test/binary_data/format_to_enum/values.dat",
+        "format_name": "FormatToEnumTest",
+        "source": "$WORK_DIR/src/test/format_to_enum.bgn",
+        "failure_case": false,
+        "hex": true
     }
 ]
