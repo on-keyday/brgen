@@ -13,8 +13,15 @@
 #include "helper.hpp"
 #include "../access.hpp"
 #include <core/ast/traverse.h>
+#include <core/ast/tool/ident.h>
+#include <algorithm>
+#include <functional>
+#include <format>
 #include <memory>
+#include <set>
+#include <string_view>
 #include <vector>
+#include <wrap/cout.h>
 
 namespace ebmgen {
 
@@ -424,32 +431,8 @@ namespace ebmgen {
             tmp_if.then_block = if_cond->body;
             if (is_nil(match_stmt.target)) {
                 // Target-less match (e.g. lowered from `match: cond => ...`).
-                // The branch condition is already a boolean expression -- but
-                // if it is OR_COND (multi-value match arm), the children are
-                // independent boolean sub-expressions that need to be joined
-                // with logical_or here. Backends have no Expression_OR_COND
-                // emit (it is only meaningful as the RHS of an equality in
-                // ExpressionConverter::convert_equal), so leaving OR_COND in
-                // the lowered if-condition would emit empty `if  { }`.
-                auto cond_expr = ctx.repository().get_expression(if_cond->condition.cond);
-                if (cond_expr && cond_expr->body.kind == ebm::ExpressionKind::OR_COND) {
-                    auto or_children = cond_expr->body.or_cond();
-                    EBMU_BOOL_TYPE(bool_type);
-                    ebm::ExpressionRef joined;
-                    for (auto& child : or_children->container) {
-                        if (is_nil(joined)) {
-                            joined = child;
-                        }
-                        else {
-                            EBM_BINARY_OP(ored, ebm::BinaryOp::logical_or, bool_type, joined, child);
-                            joined = ored;
-                        }
-                    }
-                    tmp_if.condition = make_condition(joined);
-                }
-                else {
-                    tmp_if.condition = if_cond->condition;
-                }
+                MAYBE(cond, ctx.get_expression_converter().convert_condition_without_target(if_cond->condition.cond));
+                tmp_if.condition = make_condition(cond);
             }
             else {
                 EBMU_BOOL_TYPE(bool_type);
@@ -529,6 +512,28 @@ namespace ebmgen {
         return handle_variant_alternative(ctx, alt_type, ctx.state().get_current_generate_type() == ebm::GenerateType::Encode ? ebm::InitCheckType::union_init_encode : ebm::InitCheckType::union_init_decode, func);
     }
 
+    // `x :T(state.n = expr)`: the assignments go before the read or write of the field, as if
+    // they were written as statements on the lines before it.
+    expected<void> append_field_argument_assigns(ConverterContext& ctx, ebm::Block& block, const std::shared_ptr<ast::Node>& element) {
+        if (ctx.state().get_current_generate_type() == ebm::GenerateType::Normal) {
+            return {};
+        }
+        auto field = ast::as<ast::Field>(element);
+        if (!field || !field->arguments) {
+            return {};
+        }
+        auto& assigns = field->arguments->assigns;
+        for (auto it = assigns.begin(); it != assigns.end(); it++) {
+            // the typing pass adds the same node again each time it visits the field
+            if (std::find(assigns.begin(), it, *it) != it) {
+                continue;
+            }
+            EBMA_CONVERT_STATEMENT(assign_ref, *it);
+            append(block, assign_ref);
+        }
+        return {};
+    }
+
     expected<void> StatementConverter::convert_statement_impl(const std::shared_ptr<ast::IndentBlock>& node, ebm::StatementRef id, ebm::StatementBody& body) {
         body.kind = ebm::StatementKind::BLOCK;
         ebm::Block block_body;
@@ -537,6 +542,7 @@ namespace ebmgen {
         // one format's endian does not carry over to whatever is converted next.
         const auto _endian = ctx.state().scoped_endian();
         MAYBE(variant_alt, handle_variant_alternative(ctx, node->struct_type));
+        const auto struct_bits = ctx.state().enter_struct_bits(variant_alt.has_value());
         auto for_each_node = [&]() -> expected<void> {
             for (auto& element : node->elements) {
                 if (auto field = ast::as<ast::Field>(element)) {
@@ -554,6 +560,7 @@ namespace ebmgen {
                     ctx.state().is_decode_read_skipped(element)) {
                     continue;
                 }
+                MAYBE_VOID(assigned, append_field_argument_assigns(ctx, block_body, element));
                 EBMA_CONVERT_STATEMENT(stmt_ref, element);
                 append(block_body, stmt_ref);
             }
@@ -1017,9 +1024,11 @@ namespace ebmgen {
     expected<void> StatementConverter::convert_statement_impl(const std::shared_ptr<ast::ScopedStatement>& node, ebm::StatementRef id, ebm::StatementBody& body) {
         MAYBE(variant_alt, handle_variant_alternative(ctx, node->struct_type));
         if (variant_alt) {
+            const auto struct_bits = ctx.state().enter_struct_bits(true);
             ebm::Block block_body;
             append(block_body, variant_alt->first);
             auto set_self = ctx.state().set_self_ref(variant_alt->second);
+            MAYBE_VOID(assigned, append_field_argument_assigns(ctx, block_body, node->statement));
             EBMA_CONVERT_STATEMENT(stmt_ref, node->statement);
             append(block_body, stmt_ref);
             body.kind = ebm::StatementKind::BLOCK;
@@ -1070,16 +1079,26 @@ namespace ebmgen {
     }
 
     expected<ebm::StatementBody> convert_field_serialize(ConverterContext& ctx, const std::shared_ptr<ast::Field>& node, ebm::StatementRef id) {
+        // Reading such a field as an ordinary one would move the position without telling.
+        // A constant 0 (or false) means no peek.
+        if (node->arguments && node->arguments->peek && node->arguments->peek_value != 0) {
+            return unexpect_error("field {}: (input.peek = ...) is not supported: the field would be taken from the input", node->ident ? node->ident->ident : "(no name)");
+        }
         ebm::StatementBody body;
         const bool is_enc = ctx.state().get_current_generate_type() == GenerateType::Encode;
         if (!is_enc) {
             ctx.state().mark_function_has_modified_self();
         }
+        // bit_alignment is where the field ends. The end of whole bytes is also their start.
+        const bool decidable = node->bit_alignment != ast::BitAlignment::not_target &&
+                               node->bit_alignment != ast::BitAlignment::not_decidable;
+        const auto field_bits = ctx.state().enter_field_bits(decidable ? size_t(node->bit_alignment) : 0);
         MAYBE(def_ref, ctx.state().is_visited(node, GenerateType::Normal));
         MAYBE(def_id, ctx.state().get_self_ref_for_id(def_ref));
         std::optional<ebm::StatementRef> assert_stmt;
         std::optional<ebm::SubByteRange> sub_range;
         ebm::StatementRef sub_range_id = id;
+        std::vector<ebm::StatementRef> sub_range_checks;
         auto do_io = [&] -> expected<ebm::StatementBody> {
             if (is_enc) {
                 MAYBE(body, ctx.get_encoder_converter().encode_field_type(node->field_type, def_id, node, def_ref));
@@ -1091,20 +1110,24 @@ namespace ebmgen {
             }
         };
         if (node->arguments && node->arguments->arguments.size()) {
-            if (node->arguments->arguments.size() != 1) {
-                return unexpect_error("Currently field argument must be 1");
+            // `x :u8(a, b)`: x is one of them, as in a branch of a match
+            ebm::ExpressionRef eq;
+            for (auto& argument : node->arguments->arguments) {
+                EBMA_CONVERT_EXPRESSION(cond, argument);
+                MAYBE(one, ctx.get_expression_converter().convert_equal(def_id, cond));
+                if (is_nil(eq)) {
+                    eq = one;
+                }
+                else {
+                    EBMU_BOOL_TYPE(bool_type);
+                    EBM_BINARY_OP(ored, ebm::BinaryOp::logical_or, bool_type, eq, one);
+                    eq = ored;
+                }
             }
-            EBMA_CONVERT_EXPRESSION(cond, node->arguments->arguments[0]);
-            EBMU_BOOL_TYPE(bool_type);
-            MAYBE(eq, ctx.get_expression_converter().convert_equal(def_id, cond));
             MAYBE(assert_, assert_statement(ctx, eq));
             assert_stmt = assert_;
         }
         if (node->arguments && (node->arguments->sub_byte_length || node->arguments->sub_byte_expr)) {
-            if (assert_stmt) {  // outer statement exists, so use its own id instead
-                MAYBE(own_id, ctx.repository().new_statement_id());
-                sub_range_id = own_id;
-            }
             auto sr = ebm::SubByteRange{.range_type = ebm::SubByteRangeType::bytes};
             sr.stream_type = is_enc ? ebm::StreamType::OUTPUT : ebm::StreamType::INPUT;
             if (node->arguments->sub_byte_length) {
@@ -1115,11 +1138,27 @@ namespace ebmgen {
                     sr.offset(offset);
                 }
                 sr.length(len);
+                if (!is_enc) {
+                    MAYBE(length_check, reject_negative_length(ctx, len));
+                    if (length_check) {
+                        sub_range_checks.push_back(*length_check);
+                    }
+                    if (auto offset = sr.offset()) {
+                        MAYBE(offset_check, reject_negative_length(ctx, *offset));
+                        if (offset_check) {
+                            sub_range_checks.push_back(*offset_check);
+                        }
+                    }
+                }
             }
             else {
                 sr.range_type = ebm::SubByteRangeType::expression;
                 EBMA_CONVERT_EXPRESSION(data, node->arguments->sub_byte_expr);
                 sr.expression(data);
+            }
+            if (assert_stmt || !sub_range_checks.empty()) {  // outer statement exists, so use its own id instead
+                MAYBE(own_id, ctx.repository().new_statement_id());
+                sub_range_id = own_id;
             }
             MAYBE(input_typ, get_coder_input(ctx, is_enc));
             EBM_SUB_RANGE_INIT(init, input_typ, sub_range_id);
@@ -1149,7 +1188,7 @@ namespace ebmgen {
             MAYBE(body_, do_io());
             body = std::move(body_);
         }
-        if (assert_stmt) {
+        if (assert_stmt || !sub_range_checks.empty()) {
             ebm::StatementRef inner;
             if (body.kind == ebm::StatementKind::SUB_BYTE_RANGE) {
                 EBMA_ADD_STATEMENT(inner_, sub_range_id, std::move(body));
@@ -1160,18 +1199,72 @@ namespace ebmgen {
                 inner = inner_;
             }
             ebm::Block with_assert;
-            if (is_enc) {
-                append(with_assert, *assert_stmt);
-                append(with_assert, inner);
+            for (auto& check : sub_range_checks) {
+                append(with_assert, check);
             }
-            else {
-                append(with_assert, inner);
+            if (is_enc && assert_stmt) {
+                append(with_assert, *assert_stmt);
+            }
+            append(with_assert, inner);
+            if (!is_enc && assert_stmt) {
                 append(with_assert, *assert_stmt);
             }
             body.kind = ebm::StatementKind::BLOCK;
             body.block(std::move(with_assert));
         }
         return body;
+    }
+
+    // Whether the value of a definition refers to the defined name, directly or through
+    // the values of other definitions. Such a name gets no type from the typing pass.
+    bool refers_to_itself(const ast::Ident* defined, const std::shared_ptr<ast::Node>& value, std::set<const ast::Node*>& visited) {
+        bool found = false;
+        std::function<void(const std::shared_ptr<ast::Node>&)> walk = [&](const std::shared_ptr<ast::Node>& node) {
+            if (!node || found) {
+                return;
+            }
+            if (auto ident = ast::as<ast::Ident>(node)) {
+                auto base = ast::tool::lookup_base(ast::cast_to<ast::Ident>(node));
+                if (base && !base->second) {
+                    auto definition = base->first;
+                    if (definition.get() == defined) {
+                        found = true;
+                        return;
+                    }
+                    auto binary = ast::as<ast::Binary>(definition->base.lock());
+                    if (binary && (binary->op == ast::BinaryOp::define_assign || binary->op == ast::BinaryOp::const_assign) &&
+                        visited.insert(binary).second) {
+                        walk(binary->right);
+                    }
+                }
+                return;
+            }
+            ast::traverse(node, walk);
+        };
+        walk(value);
+        return found;
+    }
+
+    // A named argument that changes nothing in the generated code must not pass in silence
+    void warn_ignored_field_arguments(ConverterContext& ctx, const ast::Field& field) {
+        if (!field.arguments) {
+            return;
+        }
+        std::string name = field.ident ? field.ident->ident : "(anonymous)";
+        if (auto belong = field.belong.lock(); belong && belong->ident) {
+            name = belong->ident->ident + "." + name;
+        }
+        const auto at = std::format("{}:{}", ctx.state().get_source_file(field.loc.file), field.loc.line);
+        auto& cerr = futils::wrap::cerr_wrap();
+        std::set<std::string_view> warned;  // the typing pass adds an argument each time it visits the field
+        for (auto& meta : field.arguments->metadata) {
+            if (warned.insert(meta->name).second) {
+                cerr << std::format("{}: warning: unknown argument \"{}\" of field \"{}\" is ignored\n", at, meta->name, name);
+            }
+        }
+        if (field.arguments->type_map) {
+            cerr << std::format("{}: warning: argument \"config.type\" of field \"{}\" is known but not supported yet, the field keeps its own type\n", at, name);
+        }
     }
 
     expected<void> StatementConverter::convert_statement_impl(const std::shared_ptr<ast::Field>& node, ebm::StatementRef id, ebm::StatementBody& body) {
@@ -1226,11 +1319,7 @@ namespace ebmgen {
                 MAYBE(parent_member_ref, ctx.get_statement_converter().convert_struct_decl(locked));
                 field_decl.parent_struct = to_weak(parent_member_ref);
             }
-            if (auto args = node->arguments) {
-                std::vector<ebm::StatementRef> metadata;
-                for (auto& meta : args->metadata) {
-                }
-            }
+            warn_ignored_field_arguments(ctx, *node);
             body.field_decl(std::move(field_decl));
             temporary.execute();
             MAYBE_VOID(ok, set_self_ref(self_ref, type_ref));
@@ -1355,13 +1444,38 @@ namespace ebmgen {
         return {};
     }
 
+    // `target = value` between integers of different types (`len = val` with len :u64
+    // and val :u8): the front end accepts it, so make the conversion explicit as the
+    // binary operators and compound assignments do. Other kinds are left as they are.
+    expected<ebm::ExpressionRef> cast_assigned_integer(ConverterContext& ctx, ebm::ExpressionRef target, ebm::ExpressionRef value) {
+        MAYBE(target_expr, ctx.repository().get_expression(target));
+        MAYBE(value_expr, ctx.repository().get_expression(value));
+        auto target_type = target_expr.body.type;
+        auto value_type = value_expr.body.type;
+        if (get_id(target_type) == get_id(value_type)) {
+            return value;
+        }
+        auto is_integer = [&](ebm::TypeRef ref) -> expected<bool> {
+            MAYBE(type, ctx.repository().get_type(ref));
+            return type.body.kind == ebm::TypeKind::INT || type.body.kind == ebm::TypeKind::UINT || type.body.kind == ebm::TypeKind::USIZE;
+        };
+        MAYBE(target_is_integer, is_integer(target_type));
+        MAYBE(value_is_integer, is_integer(value_type));
+        if (!target_is_integer || !value_is_integer) {
+            return value;
+        }
+        EBM_CAST(casted, target_type, value_type, value);
+        return casted;
+    }
+
     expected<void> StatementConverter::convert_statement_impl(const std::shared_ptr<ast::Binary>& node, ebm::StatementRef id, ebm::StatementBody& body) {
         auto assign_with_op = convert_assignment_binary_op(node->op);
         if (node->op == ast::BinaryOp::assign) {
             body.kind = ebm::StatementKind::ASSIGNMENT;
             EBMA_CONVERT_EXPRESSION(target_ref, node->left);
             body.target(target_ref);
-            EBMA_CONVERT_EXPRESSION(value_ref, node->right);
+            EBMA_CONVERT_EXPRESSION(converted_value, node->right);
+            MAYBE(value_ref, cast_assigned_integer(ctx, target_ref, converted_value));
             body.value(value_ref);
             MAYBE_VOID(ok, may_mark_self_modified(ctx, target_ref));
             MAYBE_VOID(fs, maybe_wrap_field_store(ctx, body, target_ref, value_ref));
@@ -1404,6 +1518,14 @@ namespace ebmgen {
                 body.kind = ebm::StatementKind::VARIABLE_DECL;
                 ebm::VariableDecl var_decl;
                 var_decl.name = name_ref;
+                if (!node->left->expr_type) {
+                    const auto at = std::format("{}:{}", ctx.state().get_source_file(node->loc.file), node->loc.line);
+                    std::set<const ast::Node*> visited;
+                    if (refers_to_itself(name_ident, node->right, visited)) {
+                        return unexpect_error("{}: the type of {} is not decided: its value refers to itself, directly or through other definitions", at, name_ident->ident);
+                    }
+                    return unexpect_error("{}: the type of {} is not decided", at, name_ident->ident);
+                }
                 EBMA_CONVERT_TYPE(type_ref, node->left->expr_type);
                 var_decl.var_type = type_ref;
 
@@ -1453,17 +1575,25 @@ namespace ebmgen {
     expected<void> StatementConverter::convert_statement_impl(const std::shared_ptr<ast::SpecifyOrder>& node, ebm::StatementRef id, ebm::StatementBody& body) {
         body.kind = ebm::StatementKind::ENDIAN_VARIABLE;
         ebm::EndianVariable endian_var;
+        auto set_order = [&](ebm::Endian e, ebm::StatementRef ref = {}) {
+            if (node->order_type == ast::OrderType::byte) {
+                ctx.state().set_endian(e, ref);
+            }
+            else {
+                ctx.state().set_bit_order(e, ref);
+            }
+        };
         if (node->order_value) {
             if (node->order_value == 0) {
-                ctx.state().set_endian(ebm::Endian::big);
+                set_order(ebm::Endian::big);
                 endian_var.endian(ebm::Endian::big);
             }
             else if (node->order_value == 1) {
-                ctx.state().set_endian(ebm::Endian::little);
+                set_order(ebm::Endian::little);
                 endian_var.endian(ebm::Endian::little);
             }
             else if (node->order_value == 2) {
-                ctx.state().set_endian(ebm::Endian::native);
+                set_order(ebm::Endian::native);
                 endian_var.endian(ebm::Endian::native);
             }
             else {
@@ -1474,7 +1604,7 @@ namespace ebmgen {
             EBMA_CONVERT_EXPRESSION(order_expr, node->order);
             endian_var.endian(ebm::Endian::dynamic);
             endian_var.dynamic_expr(order_expr);
-            ctx.state().set_endian(ebm::Endian::dynamic, id);
+            set_order(ebm::Endian::dynamic, id);
         }
         body.endian_variable(std::move(endian_var));
         return {};

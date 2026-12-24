@@ -1,0 +1,10 @@
+enum W:
+    :u8
+    A = 0
+    B = 1
+format M:
+    v :u8
+    fn type() -> W:
+        return W(v & 7)
+    fn set_type(w :W):
+        v = v | u8(w)

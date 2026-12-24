@@ -12,13 +12,28 @@
 std::unordered_set<std::uint64_t> any_variant;
 std::unordered_map<std::uint64_t, std::uint64_t> any_cast_counter;
 std::unordered_set<std::uint64_t> bool_mapped_func;
+// statements named by some IDENTIFIER expression (built on first use)
+std::optional<std::unordered_set<std::uint64_t>> referenced_statements;
 // bool use_io_reader_writer = true;
 // bool append_io = false;
 ebm::StatementRef current_io;
 std::string encode_fn_name;
 std::string decode_fn_name;
 
-bool on_until_eof_loop = false;
+// of the decode function being emitted
+std::optional<ReadPositions> read_positions;
+std::unordered_map<std::uint64_t, bool> decode_always_reads;
+// READ_DATA that peeks -> the variable holding the reader in front of its loop
+std::unordered_map<std::uint64_t, std::string> peek_base;
+RemainingLengthPlan remaining_length;
+bool in_bit_stream_decode = false;
+bool remaining_length_known = false;  // write_known_length was emitted in an enclosing block
+ebm::StatementRef decode_input;  // the parameter holding the reader
+std::unordered_map<std::uint64_t, RemainingLengthUses> remaining_length_uses;
+// `if remaining < size of the fields after the array { error }` that the read does itself
+std::unordered_set<std::uint64_t> tail_checks_in_read;
+// the condition telling that this function has read (ReadPositions::needs_started_variable)
+std::string read_started;
 
 std::vector<bool> no_heap_mode;
 bool has_byte_io = false;

@@ -26,7 +26,26 @@ DEFINE_VISITOR(Statement_INIT_CHECK) {
     using namespace CODEGEN_NAMESPACE;
     if (ctx.init_check.init_check_type == ebm::InitCheckType::field_init_encode ||
         ctx.init_check.init_check_type == ebm::InitCheckType::field_init_decode) {
-        return Result{};
+        // A recursive struct field is Option<Box<T>>: encode needs it to be set,
+        // decode creates it. Member access on it (Expression_MEMBER_ACCESS_before)
+        // unwraps it, mutably in decode.
+        MAYBE(field_type, ctx.get_field<"body.type.instance">(ctx.init_check.target_field));
+        if (field_type.body.kind != ebm::TypeKind::RECURSIVE_STRUCT) {
+            return Result{};
+        }
+        const bool is_decode = ctx.init_check.init_check_type == ebm::InitCheckType::field_init_decode;
+        ctx.config().recursive_mutable_contexts[get_id(ctx.init_check.target_field)] = is_decode;
+        MAYBE(field, ctx.visit(ctx.init_check.target_field));
+        CodeWriter w;
+        w.writeln("if ", field.to_writer(), ".is_none() {");
+        if (is_decode) {
+            w.indent_writeln(field.to_writer(), " = Some(Box::new(Default::default()));");
+        }
+        else {
+            w.indent_writeln("return Err(Error::AssertError(\"field not initialized\"));");
+        }
+        w.writeln("}");
+        return w;
     }
     MAYBE(target_expr, ctx.get(ctx.init_check.target_field));
     MAYBE(target_type, ctx.get(target_expr.body.type));

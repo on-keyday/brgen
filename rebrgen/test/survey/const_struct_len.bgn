@@ -1,0 +1,8 @@
+format C:
+    n :u8
+state S:
+    conf :C
+s :S
+format M:
+    conf ::= s.conf
+    a :[conf.n]u8

@@ -1,0 +1,26 @@
+# `field :Type(state.member = value)` sets the state right before the field is read or
+# written. The length of data comes only from there, so a lost assignment shows.
+state ArgState:
+    len :u8
+
+arg_state :ArgState
+
+format ArgData:
+    data :[arg_state.len]u8
+
+format StateArgument:
+    count :u8
+    fixed :ArgData(arg_state.len = 3)
+    fixed.data[2] == 0x33
+    from_field :ArgData(arg_state.len = count)
+    from_field.data[1] == 0x45
+    rows :[count]ArgData(arg_state.len = count + 1)
+    rows[1].data[2] == 0x66
+    if count == 2:
+        inner :ArgData(arg_state.len = 1)
+        inner.data[0] == 0x77
+    match count:
+        2 => chosen :ArgData(arg_state.len = 4)
+        .. => other :ArgData(arg_state.len = 5)
+    end :u8
+    end == 0xEE

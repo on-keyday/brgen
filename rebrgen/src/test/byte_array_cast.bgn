@@ -1,0 +1,37 @@
+# <[]u8>(x) of a fixed array, of a vector and of a field that only one branch has
+
+fn decimal(digits :[]u8) -> u64:
+    res := u64(0)
+    for i := u64(0); i < digits.length; i = i + 1:
+        res = res * 10 + u64(digits[i] - u8('0'))
+    return res
+
+format OfArray:
+    size :[3]u8
+    body :[decimal(<[]u8>(size))]u8
+
+format OfVector:
+    count :u8
+    size :[count]u8
+    body :[decimal(<[]u8>(size))]u8
+
+format Length:
+    first :u8
+    if (first & 0x80) == 0:
+        ..
+    else:
+        num_octets ::= first & 0x7f
+        octets :[num_octets]u8
+
+    fn value() -> u64:
+        if (first & 0x80) == 0:
+            return u64(first)
+        else:
+            v := u64(0)
+            for i in <[]u8>(octets).length:
+                v = (v << 8) | u64(<[]u8>(octets)[i])
+            return v
+
+format OfUnionField:
+    length :Length
+    body :[length.value()]u8

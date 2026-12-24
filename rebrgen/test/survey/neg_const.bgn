@@ -1,0 +1,4 @@
+K ::= -2
+format M:
+    a :u8
+    a == K

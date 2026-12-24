@@ -1,0 +1,15 @@
+# constants inside and outside of a format, with a name in upper and in lower case
+
+EXTRA ::= u8(2)
+base ::= u8(1)
+
+fn Scaled(Factor :u8) -> u64:
+    Total := u64(Factor) * u64(EXTRA)
+    return Total + u64(base)
+
+format Constants:
+    T ::= 3
+    head :[T+1]u8
+    Count :u8
+    Length ::= Scaled(Count)
+    body :[Length]u8

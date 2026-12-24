@@ -1,0 +1,41 @@
+# names that a target language reserves, or that the code generated for it uses
+
+enum Kind:
+    :u8
+    NULL = 0
+    END = 1
+    Other = 2
+
+format point:
+    is :u8
+    not :u8
+
+format Option:
+    kind :Kind
+    register :u8
+
+format Error:
+    inline :u8
+
+format Vec:
+    float :u16
+
+format Data:
+    value :u8
+
+format Set:
+    data :Data
+
+format String:
+    x :u8
+
+format Names:
+    long :u8
+    pass :point
+    set :Set
+    string :String
+    options :[long]Option
+    if long > 1:
+        union :Error
+    else:
+        double :Vec

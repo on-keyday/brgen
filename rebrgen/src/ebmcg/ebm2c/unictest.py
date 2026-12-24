@@ -90,6 +90,14 @@ def main():
         return malloc(size);
     }}
 
+    #ifdef EBM_DEALLOCATE
+    /* releases what default_allocate returned (a recursive struct field) */
+    void default_deallocate(FreeFunctionInput* self, void* ptr) {{
+        (void)self;
+        free(ptr);
+    }}
+    #endif
+
     /* Assumes vector structure matches VECTOR_OF(void) */
     #ifdef VECTOR_OF
     typedef struct {{
@@ -113,16 +121,21 @@ def main():
         return 0;
     }}
 
+    static const uint8_t* input_begin = NULL;
+    static const uint8_t* input_end = NULL;
+
     void default_free(FreeFunctionInput* self, VECTOR_OF(void)* vector_void, size_t elem_size) {{
-        if(elem_size == 1) {{
-            return;
-        }}
         (void)self;
         GenericVector* vector = (GenericVector*)vector_void;
+        /* bytes of a known length point into the input, bytes read one by one are appended */
+        if (elem_size == 1 && vector->data && (uint8_t*)vector->data >= input_begin && (uint8_t*)vector->data <= input_end) {{
+            return;
+        }}
+        /* the vector is left as it is: a free callback of a user need not clear it, so a
+           vector that the generated code frees twice has to be a double free here too */
         if (vector->data) {{
             free(vector->data);
         }}
-        memset(vector, 0, sizeof(GenericVector));
     }}
     #endif
     #endif
@@ -195,7 +208,10 @@ def main():
 
         fclose(fp_in);
 
-    
+        #ifdef VECTOR_OF
+        input_begin = input_buffer;
+        input_end = input_buffer + input_len;
+        #endif
 
         /* Setup Decoder */
 
@@ -237,6 +253,21 @@ def main():
 
         */
 
+        #if defined(VECTOR_OF) || defined(EBM_DEALLOCATE)
+        FreeFunctionInput free_input;
+        memset(&free_input, 0, sizeof(free_input));
+        #endif
+        #ifdef VECTOR_OF
+        free_input.free = default_free;
+        #endif
+        #ifdef EBM_DEALLOCATE
+        free_input.deallocate = default_deallocate;
+        #endif
+        #ifdef EBM_DECODER_FREE_INPUT
+        /* frees a struct decoded into a temporary when its decode fails */
+        decoder_input.free_input = &free_input;
+        #endif
+
         int decode_res = {TEST_TARGET_FORMAT}_decode(&target_obj, &decoder_input);
 
         
@@ -244,6 +275,11 @@ def main():
         if (decode_res != 0) {{
 
             fprintf(stderr, "Decode failed with code %d\\n", decode_res);
+
+            #if defined(VECTOR_OF) || defined(EBM_DEALLOCATE)
+            /* the fields decoded before the error stay allocated */
+            {TEST_TARGET_FORMAT}_free(&target_obj, &free_input);
+            #endif
 
             free(input_buffer);
 
@@ -336,18 +372,14 @@ def main():
 
     
 
+        #if defined(VECTOR_OF) || defined(EBM_DEALLOCATE)
+        {TEST_TARGET_FORMAT}_free(&target_obj, &free_input); /* before the input buffer: a vector of bytes points into it */
+        #endif
+
         free(input_buffer);
 
         free(output_buffer);
 
-        #ifdef VECTOR_OF
-        FreeFunctionInput free_input;
-        memset(&free_input, 0, sizeof(free_input));
-        free_input.free = default_free;
-
-        {TEST_TARGET_FORMAT}_free(&target_obj, &free_input); /* Free any allocated memory in struct */
-
-        #endif
         return 0;
     }}
     """

@@ -1,0 +1,5 @@
+01            # flag: little endian
+03 00 00 00   # size: 3
+aa bb cc
+02 00         # more: 2
+dd ee

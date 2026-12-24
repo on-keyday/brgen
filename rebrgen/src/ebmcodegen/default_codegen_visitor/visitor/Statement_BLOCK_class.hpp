@@ -21,5 +21,19 @@
 /*license*/
 #include "../codegen.hpp"
 DEFINE_VISITOR(Statement_BLOCK) {
-    return ctx.visit(ctx.block);
+    using namespace CODEGEN_NAMESPACE;
+    if (!ctx.config().variant_setter_guard) {
+        return ctx.visit(ctx.block);
+    }
+    CodeWriter w;
+    for (auto& unwrap : variant_unwraps_in(ctx, ctx.block)) {
+        if (!ctx.config().in_property_setter) {
+            return unexpect_error("unsupported use of a union without a common type as one of its members outside of a setter");
+        }
+        MAYBE(guard, ctx.config().variant_setter_guard(ctx, unwrap));
+        w.write(guard.to_writer());
+    }
+    MAYBE(body, ctx.visit(ctx.block));
+    w.write(body.to_writer());
+    return w;
 }

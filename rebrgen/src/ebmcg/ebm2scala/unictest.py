@@ -86,8 +86,13 @@ def main():
     # contend on a shared compile server. It is a sub-command option, so it
     # goes after compile/run, not before.
     common = [scala_cli, "--power"]
+    run_args = ["run", "--server=false", ".", "--main-class", "Main"]
+    # `run --command` compiles once and prints the java command line it would
+    # run, one argument per line, instead of running it. Each start of
+    # scala-cli costs seconds, so the driver is run with that command directly,
+    # by the same java that scala-cli chose.
     result = sp.run(
-        common + ["compile", "--server=false", "."],
+        common + run_args + ["--command", "--", INPUT_FILE, OUTPUT_FILE],
         cwd=proj_dir,
         capture_output=True,
         text=True,
@@ -100,7 +105,10 @@ def main():
 
     print("Compilation successful.")
 
-    cmd = common + ["run", "--server=false", ".", "--main-class", "Main", "--", INPUT_FILE, OUTPUT_FILE]
+    cmd = [line for line in (result.stdout or "").splitlines() if line]
+    if not cmd or not (os.path.isfile(cmd[0]) and os.access(cmd[0], os.X_OK)):
+        # no usable java in the printed command: let scala-cli run it
+        cmd = common + run_args + ["--", INPUT_FILE, OUTPUT_FILE]
     print(f"Running: {' '.join(cmd)}", flush=True)
 
     try:

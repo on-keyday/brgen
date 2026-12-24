@@ -1,0 +1,7 @@
+format M:
+    a :u8
+    n ::= if a == 1:
+        2
+    else:
+        3
+    b :[n]u8

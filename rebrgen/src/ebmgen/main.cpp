@@ -199,13 +199,11 @@ int Main(Flags& flags, futils::cmdline::option::Context& ctx) {
     std::optional<ebmgen::Output> out;
     if (flags.input_format == InputFormat::EBM) {
         futils::binary::reader r{futils::view::rvec{}};
-        futils::error::Error<> err;
+        futils::file::View view;
         if (stdin_data.stdin_data) {
             r.reset_buffer(*stdin_data.stdin_data);
-            err = ebm.decode(r);
         }
         else {
-            futils::file::View view;
             if (auto res = view.open(flags.input); !res) {
                 cerr << "error: failed to open " << flags.input << ": " << res.error().template error<std::string>() << '\n';
                 return 1;
@@ -215,9 +213,12 @@ int Main(Flags& flags, futils::cmdline::option::Context& ctx) {
                 return 1;
             }
             r.reset_buffer(futils::view::rvec(view));
-            err = ebm.decode(r);
         }
-        if (err) {
+        if (auto version = ebmgen::check_ebm_version(r.remain()); !version) {
+            cerr << "error: " << version.error().error<std::string>() << '\n';
+            return 1;
+        }
+        if (auto err = ebm.decode(r)) {
             cerr << "error: failed to load ebm: " << err.template error<std::string>() << '\n';
             return 1;
         }

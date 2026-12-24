@@ -200,6 +200,27 @@ namespace ebmgen {
     MAYBE_VOID(out, expr) \
     decltype(auto) out = ::ebmgen::dereference(out##____);
 
+    // The version of the binary form of an ExtendedBinaryModule. Raise it when the layout in
+    // extended_binary_module.bgn changes: an older file would be read as something else.
+    // 1: RANGE has is_inclusive
+    constexpr std::uint8_t ebm_version = 1;
+
+    inline expected<void> check_ebm_version(std::uint8_t version) {
+        if (version != ebm_version) {
+            return unexpect_error("unsupported version {} of the EBM format (this tool reads version {}); generate the file again with ebmgen", version, ebm_version);
+        }
+        return {};
+    }
+
+    // Looks at the head of the file, because decode fails anywhere in a file of another version.
+    // What is not an EBM file at all is left to decode.
+    inline expected<void> check_ebm_version(futils::view::rvec file) {
+        if (file.size() < 5 || file.substr(0, 4) != futils::view::rvec("EBMG", 4)) {
+            return {};
+        }
+        return check_ebm_version(std::uint8_t(file[4]));
+    }
+
     template <class B>
     concept has_body_kind = requires(B b) {
         { b.body.kind };

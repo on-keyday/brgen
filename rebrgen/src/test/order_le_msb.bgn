@@ -1,0 +1,14 @@
+# input.endian and input.bit_order are independent: the bytes of an integer are little endian,
+# and the fields inside a byte are filled from the most significant bit
+input.endian = config.endian.little
+input.bit_order = config.bit_order.msb
+
+format OrderLeMsb:
+    x :u16
+    x == 0x0201
+    a :u3
+    b :u5
+    a == 5
+    b == 21
+    y :u32
+    y == 0x06050403

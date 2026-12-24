@@ -11,6 +11,7 @@
 #pragma once
 #include <format>
 #include <optional>
+#include <unordered_set>
 #include "ebm/extended_binary_module.hpp"
 #include "ebmgen/access.hpp"
 #include "ebmgen/mapping.hpp"
@@ -70,14 +71,37 @@ namespace ebm2c {
         return std::format("{} {}{}", base, variable, rest);
     }
 
+    // C has no integer wider than 64 bits to store such a bit group in,
+    // so the fields of the group are plain members of the struct.
+    bool is_wide_composite(auto&& ctx, const ebm::CompositeFieldDecl& comp) {
+        ebmgen::MappingTable& mapping = get_visitor(ctx).module_;
+        auto type = mapping.get_type(comp.composite_type);
+        if (!type) {
+            return false;
+        }
+        auto size = type->body.size();
+        return size && size->value() > 64;
+    }
+
+    // the bit group stored in one integer that the field is in, if any
+    const ebm::CompositeFieldDecl* get_stored_composite(auto&& ctx, const ebm::FieldDecl& field) {
+        ebmgen::MappingTable& mapping = get_visitor(ctx).module_;
+        auto comp_type = ebmgen::access_field<"composite_field_decl">(mapping, field.composite_field());
+        if (comp_type && comp_type->kind == ebm::CompositeFieldKind::BULK_PRIMITIVE) {
+            return comp_type;
+        }
+        return nullptr;
+    }
+
+    // the field if it is in a bit group stored in one integer and is accessed through its getter and setter
     const ebm::FieldDecl* get_composite_field(auto&& ctx, auto target) {
         ebmgen::MappingTable& mapping = get_visitor(ctx).module_;
         const ebm::FieldDecl* comp = ebmgen::access_field<"body.id.field_decl">(mapping, target);
         if (!comp) {
             return nullptr;
         }
-        auto comp_type = ebmgen::access_field<"composite_field_decl">(mapping, comp->composite_field());
-        if (comp_type && comp_type->kind == ebm::CompositeFieldKind::BULK_PRIMITIVE) {
+        auto comp_type = get_stored_composite(ctx, *comp);
+        if (comp_type && !is_wide_composite(ctx, *comp_type)) {
             return comp;
         }
         return nullptr;
@@ -101,5 +125,166 @@ namespace ebm2c {
         HeaderOnly,
         Source
     };
+
+    // Names of generated functions join a format, `get_`/`set_` and a member with `_`, so
+    // `fn get_size()` next to a union field `size` gives the same name twice. c does not
+    // compile that.
+    // Renaming one would change what callers write, so this is an error to be solved in
+    // the .bgn. A function may be written more than once (declaration and definition).
+    ebmgen::expected<void> claim_function_name(auto&& ctx, const std::string& name) {
+        auto describe = [&](ebm::StatementRef ref) -> ebmgen::expected<std::string> {
+            MAYBE(func, ctx.template get_field<"func_decl">(ref));
+            const char* what = "function";
+            switch (func.kind) {
+                case ebm::FunctionKind::PROPERTY_GETTER:
+                case ebm::FunctionKind::COMPOSITE_GETTER:
+                    what = "getter of the field";
+                    break;
+                case ebm::FunctionKind::PROPERTY_SETTER:
+                case ebm::FunctionKind::COMPOSITE_SETTER:
+                case ebm::FunctionKind::VECTOR_SETTER:
+                    what = "setter of the field";
+                    break;
+                default:
+                    break;
+            }
+            auto text = std::format("{} {}", what, std::string(ctx.identifier(ref)));
+            if (!is_nil(func.parent_format)) {
+                text += std::format(" of {}", std::string(ctx.identifier(func.parent_format)));
+            }
+            auto& mapping = get_visitor(ctx).module_;
+            auto loc = mapping.get_debug_loc(to_any_ref(ref));
+            if (auto prop = func.property(); !loc && prop) {
+                loc = mapping.get_debug_loc(to_any_ref(prop->id));
+            }
+            if (loc) {
+                text += std::format(" (line {}, column {})", loc->line.value(), loc->column.value());
+            }
+            return text;
+        };
+        auto [it, inserted] = ctx.config().function_names.try_emplace(name, ctx.item_id);
+        if (inserted || get_id(it->second) == get_id(ctx.item_id)) {
+            return {};
+        }
+        MAYBE(first, describe(it->second));
+        MAYBE(second, describe(ctx.item_id));
+        return ebmgen::unexpect_error("name collision: {} and {} both become {}; rename one of them", first, second, name);
+    }
+
+    // In a free function: the vectors that the statement frees are freed at its end (see deferred_frees).
+    ebmgen::expected<void> mark_free_scope(auto&& ctx, ebm::StatementRef body) {
+        const auto kind = ctx.get_kind(body);
+        if (kind == ebm::StatementKind::ERROR_RETURN) {
+            return {};  // frees nothing
+        }
+        if (kind != ebm::StatementKind::BLOCK && kind != ebm::StatementKind::WRITE_DATA) {
+            return ebmgen::unexpect_error("unsupported body of a function, an if or a loop in a free function: {}", kind ? to_string(*kind) : "unknown");
+        }
+        ctx.config().free_scopes.insert(get_id(body));
+        return {};
+    }
+
+    // Whether a value of the type holds memory that <format>_free releases:
+    // a vector, a recursive struct, or a struct, array or union that holds one.
+    inline bool type_owns_memory(auto&& ctx, ebm::TypeRef type, std::unordered_set<std::uint64_t>& seen) {
+        auto t = ctx.get(type);
+        if (!t) {
+            return false;
+        }
+        switch (t->body.kind) {
+            case ebm::TypeKind::VECTOR:
+            case ebm::TypeKind::RECURSIVE_STRUCT:
+                return true;
+            case ebm::TypeKind::ARRAY: {
+                auto elem = t->body.element_type();
+                return elem && type_owns_memory(ctx, *elem, seen);
+            }
+            case ebm::TypeKind::VARIANT: {
+                if (auto desc = t->body.variant_desc()) {
+                    for (auto& member : desc->members.container) {
+                        if (type_owns_memory(ctx, member, seen)) {
+                            return true;
+                        }
+                    }
+                }
+                return false;
+            }
+            case ebm::TypeKind::STRUCT: {
+                auto id = t->body.id();
+                if (!id || !seen.insert(get_id(*id)).second) {
+                    return false;
+                }
+                auto decl = ctx.template get_field<"struct_decl">(from_weak(*id));
+                if (!decl) {
+                    return false;
+                }
+                for (auto& field_ref : decl->fields.container) {
+                    auto field = ctx.template get_field<"field_decl">(field_ref);
+                    if (field && !field->is_state_variable() && type_owns_memory(ctx, field->field_type, seen)) {
+                        return true;
+                    }
+                }
+                return false;
+            }
+            default:
+                return false;
+        }
+    }
+
+    // A struct decoded into a local temporary (an element before it is appended to a
+    // vector, or a value checked before it is stored) is not reached by the
+    // <format>_free of the struct being decoded. If its decode fails, the decoder
+    // has to free it with <T>_free, which exists for a struct with encode/decode.
+    struct DecodeTemporary {
+        ebm::StatementRef struct_id;
+        bool is_pointer = false;  // a recursive struct is held through a pointer that decode allocated
+    };
+    inline std::optional<DecodeTemporary> decode_temporary_to_free(auto&& ctx, const ebm::IOData& io) {
+        auto lowered = io.lowered_statement();
+        if (!lowered || lowered->lowering_type != ebm::LoweringIOType::STRUCT_CALL) {
+            return std::nullopt;
+        }
+        auto target = ctx.get(io.target);
+        if (!target || target->body.kind != ebm::ExpressionKind::IDENTIFIER) {
+            return std::nullopt;
+        }
+        auto id = target->body.id();
+        if (!id) {
+            return std::nullopt;
+        }
+        auto var = ctx.template get_field<"var_decl">(from_weak(*id));
+        // A reference is another name of a field of the struct being decoded (an element of
+        // a fixed array): its <format>_free reaches it, so freeing it here would free it twice.
+        if (!var || var->is_reference()) {
+            return std::nullopt;
+        }
+        auto type = ctx.get(io.data_type);
+        if (!type || (type->body.kind != ebm::TypeKind::STRUCT && type->body.kind != ebm::TypeKind::RECURSIVE_STRUCT)) {
+            return std::nullopt;
+        }
+        auto struct_id = type->body.id();
+        if (!struct_id) {
+            return std::nullopt;
+        }
+        auto decl = ctx.template get_field<"struct_decl">(from_weak(*struct_id));
+        if (!decl || !decl->encode_fn()) {
+            return std::nullopt;
+        }
+        std::unordered_set<std::uint64_t> seen;
+        if (!type_owns_memory(ctx, io.data_type, seen)) {
+            return std::nullopt;
+        }
+        return DecodeTemporary{.struct_id = from_weak(*struct_id), .is_pointer = type->body.kind == ebm::TypeKind::RECURSIVE_STRUCT};
+    }
+
+    // Whether any decode in the module has a temporary to free on failure
+    inline bool has_decode_temporary_to_free(auto&& ctx) {
+        for (auto& stmt : ctx.module().module().statements) {
+            if (auto read = stmt.body.read_data(); read && decode_temporary_to_free(ctx, *read)) {
+                return true;
+            }
+        }
+        return false;
+    }
 
 }  // namespace ebm2c

@@ -18,21 +18,68 @@
 
 #include "../codegen.hpp"
 #include "ebm/extended_binary_module.hpp"
+// The constants of Ruby 4.0 (Object.constants). A class with such a name would not be a new class:
+// it would add its methods to the built-in one.
+inline bool is_ruby_builtin_constant(std::string_view name) {
+    static const std::unordered_set<std::string_view> builtins = {
+        "ARGF", "ARGV", "ArgumentError", "Array", "BasicObject", "Binding", "Class",
+        "ClosedQueueError", "Comparable", "Complex", "ConditionVariable", "Data", "Dir", "ENV",
+        "EOFError", "Encoding", "EncodingError", "Enumerable", "Enumerator", "Errno", "Exception",
+        "FalseClass", "Fiber", "FiberError", "File", "FileTest", "Float", "FloatDomainError",
+        "FrozenError", "GC", "Hash", "IO", "IOError", "IndexError", "Integer", "Interrupt",
+        "Kernel", "KeyError", "LoadError", "LocalJumpError", "Marshal", "MatchData", "Math",
+        "Method", "Module", "Mutex", "NameError", "NilClass", "NoMatchingPatternError",
+        "NoMatchingPatternKeyError", "NoMemoryError", "NoMethodError", "NotImplementedError",
+        "Numeric", "Object", "ObjectSpace", "Pathname", "Proc", "Process", "Queue",
+        "RUBY_COPYRIGHT", "RUBY_DESCRIPTION", "RUBY_ENGINE", "RUBY_ENGINE_VERSION",
+        "RUBY_PATCHLEVEL", "RUBY_PLATFORM", "RUBY_RELEASE_DATE", "RUBY_REVISION", "RUBY_VERSION",
+        "Ractor", "Random", "Range", "RangeError", "Rational", "Refinement", "Regexp",
+        "RegexpError", "Ruby", "RubyVM", "RuntimeError", "STDERR", "STDIN", "STDOUT", "ScriptError",
+        "SecurityError", "Set", "Signal", "SignalException", "SizedQueue", "StandardError",
+        "StopIteration", "String", "StringIO", "Struct", "Symbol", "SyntaxError", "SystemCallError",
+        "SystemExit", "SystemStackError", "TOPLEVEL_BINDING", "Thread", "ThreadError",
+        "ThreadGroup", "Time", "TracePoint", "TrueClass", "TypeError", "UnboundMethod",
+        "UncaughtThrowError", "UnicodeNormalize", "Warning", "ZeroDivisionError",
+    };
+    return builtins.contains(name);
+}
+
 DEFINE_VISITOR(pre_visitor) {
     using namespace CODEGEN_NAMESPACE;
-    // Ruby treats lowercase identifiers as locals/methods. Enum members must be
-    // constants (uppercase first letter) so `EnumName::Member` resolves.
+    // Ruby treats lowercase identifiers as locals/methods. Enum members, classes, the modules
+    // of enums and the variables outside of all functions, which methods read, must be
+    // constants (uppercase first letter).
     ctx.module().set_identifier_modifier(
         [&visitor = ctx.visitor](ebm::StatementRef ref, std::string& name) {
             InitialContext ictx{.visitor = visitor};
-            if (ictx.get_kind(ref) == ebm::StatementKind::ENUM_MEMBER_DECL) {
-                if (!name.empty() && std::islower(static_cast<unsigned char>(name[0]))) {
-                    name[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(name[0])));
+            const auto kind = ictx.get_kind(ref);
+            const bool is_variable = kind == ebm::StatementKind::VARIABLE_DECL || kind == ebm::StatementKind::PARAMETER_DECL;
+            if (is_variable && !ictx.config().global_variables.contains(get_id(ref))) {
+                // A method cannot assign a constant, and a parameter cannot be one
+                if (!name.empty() && std::isupper(static_cast<unsigned char>(name[0]))) {
+                    name.insert(0, "_");
                 }
+                return;
+            }
+            const bool is_class = kind == ebm::StatementKind::ENUM_DECL || kind == ebm::StatementKind::STRUCT_DECL;
+            if (!is_variable && !is_class && kind != ebm::StatementKind::ENUM_MEMBER_DECL) {
+                return;
+            }
+            if (!name.empty() && std::islower(static_cast<unsigned char>(name[0]))) {
+                name[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(name[0])));
+            }
+            if ((is_class || is_variable) && is_ruby_builtin_constant(name)) {
+                name += "_ebm";
             }
         });
     modify_keyword_identifier(
         ctx.ebm, std::unordered_set<std::string_view>{
+                     "BEGIN",
+                     "END",
+                     "alias",
+                     "else",
+                     "elsif",
+                     "undef",
                      "begin",
                      "end",
                      "do",

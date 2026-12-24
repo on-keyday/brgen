@@ -43,12 +43,9 @@
 DEFINE_VISITOR(Statement_FUNCTION_DECL_before) {
     using namespace CODEGEN_NAMESPACE;
     // DefUseCollector は can_move_exprs の last-use 計算用。
-    // CAN_READ_STREAM の検出は HasFillBuf フラグ事前伝播用:
-    // 本体 visit 中に Expression_CAN_READ_STREAM_class がフラグを立てても wrapper
-    // 関数の visit タイミング (default の Statement_FUNCTION_DECL が body → wrapper の順で visit する)
-    // には間に合わないため、ここで先に body を traverse して impl 側と wrapper 側の両方に載せておく。
+    // reader の BufRead / Seek 境界は ebm2rust::collect_reader_markers (entry_before) が
+    // program の先頭で全関数分を決める。
     std::unordered_map<size_t, std::vector<size_t>> def_to_uses;  // def_stmt_id → [use_expr_ids] in traversal order
-    bool needs_fill_buf = false;
     bool addresses_composite = false;  // body takes &(composite bit-field); see config.ptr_to_owned
     auto collector =
         make_visitor<void>(ctx.visitor)
@@ -63,6 +60,15 @@ DEFINE_VISITOR(Statement_FUNCTION_DECL_before) {
                 if (ebm2rust::get_composite_field(ctx, member)) {
                     addresses_composite = true;
                 }
+                // Likewise the field of a union arm when the union itself is packed.
+                if (auto field = ctx.get_field<"member.body.id">(ctx.target_expr)) {
+                    if (auto arm = get_struct_union_member_from_field(ctx, from_weak(*field))) {
+                        if (auto packed = ctx.get_field<"body.id.struct_decl.related_variant.struct_union_desc">(*arm);
+                            packed && ebm2rust::related_field_is_folded_composite(ctx, packed->related_field)) {
+                            addresses_composite = true;
+                        }
+                    }
+                }
                 return traverse_children<void>(self, ctx);
             })
             .on([&](auto&& self, Context_Expression_IDENTIFIER& ctx) -> expected<void> {
@@ -70,34 +76,8 @@ DEFINE_VISITOR(Statement_FUNCTION_DECL_before) {
                 def_to_uses[def_id].push_back(get_id(ctx.item_id));
                 return {};
             })
-            .on([&](auto&& self, Context_Expression_CAN_READ_STREAM& ctx) -> expected<void> {
-                // io_ref が PARAMETER_DECL のときだけ HasFillBuf を立てる
-                // (Expression_CAN_READ_STREAM_class と同じ条件)
-                MAYBE(io_stmt, ctx.get(ctx.io_ref));
-                if (io_stmt.body.kind == ebm::StatementKind::PARAMETER_DECL) {
-                    needs_fill_buf = true;
-                }
-                return {};
-            })
-            // Propagate the BufRead requirement up the decode call graph: a function
-            // that calls a sub-decode needing fill_buf must itself take BufRead so it
-            // can pass a BufRead reader down (otherwise the parent emits `impl Read`
-            // and the child's `impl BufRead` param fails E0277). Callees are emitted
-            // before their containers (definition order is bottom-up), so the callee's
-            // HasFillBuf marker is already set by the time we analyze the caller.
-            .on([&](auto&& self, Context_Expression_CALL& ctx) -> expected<void> {
-                if (auto callee_ref = ctx.get_field<"member.body.id">(ctx.call_desc.callee)) {
-                    auto it = ctx.config().function_markers.find(get_id(from_weak(*callee_ref)));
-                    if (it != ctx.config().function_markers.end() &&
-                        has_flag(it->second, ebm2rust::FunctionFlags::HasFillBuf)) {
-                        needs_fill_buf = true;
-                    }
-                }
-                return traverse_children<void>(self, ctx);
-            })
             // READ_DATA 文の lowered_statement は default traverse_children が辿らないため
-            // 明示的に降りる必要がある。CAN_READ_STREAM はここに埋まっている
-            // (例: `while can_read { read_byte }` として lowered された vector 終端判定)。
+            // 明示的に降りる必要がある (lowered 側の IDENTIFIER も last-use に数える)。
             .on([&](auto&& self, Context_Statement_READ_DATA& ctx) -> expected<void> {
                 MAYBE_VOID(normal, traverse_children<void>(self, ctx));
                 if (auto low = ctx.read_data.lowered_statement()) {
@@ -124,12 +104,6 @@ DEFINE_VISITOR(Statement_FUNCTION_DECL_before) {
     // A STRICT_TYPE property getter that addresses a composite bit-field must
     // return owned (Option<T>) instead of Option<&T>; see config.ptr_to_owned.
     ctx.config().ptr_to_owned = ctx.func_decl.kind == ebm::FunctionKind::PROPERTY_GETTER && addresses_composite;
-    if (needs_fill_buf) {
-        add_flag(ctx.config().function_markers[get_id(ctx.item_id)], ebm2rust::FunctionFlags::HasFillBuf);
-        if (auto wrapper_ref = ctx.func_decl.wrapper_function()) {
-            add_flag(ctx.config().function_markers[get_id(*wrapper_ref)], ebm2rust::FunctionFlags::HasFillBuf);
-        }
-    }
     const auto restore = futils::helper::defer([&]() {
         ctx.config().can_move_exprs = std::move(prev_can_move);
         ctx.config().parent_format_stmt_id = prev_parent_fmt;

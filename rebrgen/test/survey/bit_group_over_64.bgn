@@ -1,0 +1,6 @@
+# a bit group wider than 64 bits (4 + 8 + 6 + 54 = 72): C has no integer to store it in
+format B:
+    a :u4
+    b :u8
+    c :i6
+    d :u54

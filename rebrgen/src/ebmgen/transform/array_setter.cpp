@@ -18,6 +18,34 @@ namespace ebmgen {
         ebm::TypeRef vector_type;
         ebm::TypeRef length_type;
     };
+    // Whether the length expression reaches its field through a local variable
+    // (`k ::= c` then `d :[k.n]u8`). The setter writes the new length back through
+    // the same expression, and the local exists only in decode/encode, so the
+    // write would name a variable that the setter does not have.
+    inline bool reached_through_local(TransformContext& wctx, ebm::ExpressionRef expr) {
+        auto& repo = wctx.context().repository();
+        while (auto e = repo.get_expression(expr)) {
+            if (e->body.kind == ebm::ExpressionKind::MEMBER_ACCESS) {
+                auto base = e->body.base();
+                if (!base) {
+                    return false;
+                }
+                expr = *base;
+                continue;
+            }
+            if (e->body.kind != ebm::ExpressionKind::IDENTIFIER) {
+                return false;
+            }
+            auto id = e->body.id();
+            if (!id) {
+                return false;
+            }
+            auto stmt = repo.get_statement(from_weak(*id));
+            return stmt && stmt->body.kind == ebm::StatementKind::VARIABLE_DECL;
+        }
+        return false;
+    }
+
     inline std::optional<ArrayLengthInfo> is_setter_target(TransformContext& wctx, const ebm::IOData& data) {
         if (is_nil(data.field)) {
             return std::nullopt;
@@ -39,6 +67,9 @@ namespace ebmgen {
                 break;
             }
             unwrapped = desc->source_expr;
+        }
+        if (reached_through_local(wctx, unwrapped)) {
+            return std::nullopt;
         }
         auto length_field = access_field<"member.body.id.id">(wctx.context().repository(), unwrapped);
         auto check_length_decl = access_field<"field_decl">(wctx.context().repository(), length_field);

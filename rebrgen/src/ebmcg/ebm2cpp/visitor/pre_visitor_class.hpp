@@ -20,6 +20,7 @@
 
 inline bool is_cpp_keyword(const std::string& name) {
     static const std::unordered_set<std::string> keywords = {
+        "NULL",  // a macro
         "alignas", "alignof", "and", "and_eq", "asm", "auto",
         "bitand", "bitor", "bool", "break",
         "case", "catch", "char", "char8_t", "char16_t", "char32_t", "class",

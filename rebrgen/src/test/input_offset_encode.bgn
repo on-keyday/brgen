@@ -1,0 +1,7 @@
+# input.offset inside a check that both decode and encode run. While decoding it is the
+# position in the input; while encoding the backends give the position in their own
+# output. That encode meaning is not decided yet; this input pins the current behaviour.
+format InputOffsetCheck:
+    n :u8
+    off ::= input.offset
+    off == 1

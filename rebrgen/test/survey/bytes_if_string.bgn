@@ -1,0 +1,4 @@
+format M:
+    magic :[2]u8
+    if magic == "II":
+        b :u8

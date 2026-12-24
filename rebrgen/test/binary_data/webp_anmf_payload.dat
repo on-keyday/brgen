@@ -1,0 +1,2 @@
+# webp WebPAnmfPayload: frame_x .. frame_duration_ms are a bit group of 120 bits
+123456 abcdef fedcba 987654 3210fe 03 01020304

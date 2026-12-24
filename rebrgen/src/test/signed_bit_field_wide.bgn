@@ -1,0 +1,16 @@
+# signed_bit_field.bgn with a value of more than 32 bits.
+
+format SignedBits48:
+    lead :u3
+    value :i48
+    tail :u13
+    if value < 0:
+        negative :u8(0xA1)
+    if value == -140737488355328:
+        minimum :u8(0xA2)
+    if value == -1:
+        minus_one :u8(0xA3)
+    end :u8(0xA5)
+
+format SignedBits48List:
+    values :[..]SignedBits48

@@ -1,0 +1,12 @@
+# Bit group that starts before a branch and ends inside its arms.
+# One arm continues with a byte array after the group is closed.
+# The values are constants so that decoding checks each field; comparing the encoded
+# bytes alone would miss a decoder and an encoder that are wrong in the same way.
+format RoutedBitsBytesArm:
+    sel :u4
+    if sel == 0:
+        a :u4(0x7)
+        x :[3]u8
+    else:
+        b :u12(0x5a7)
+    c :u8(0xb4)

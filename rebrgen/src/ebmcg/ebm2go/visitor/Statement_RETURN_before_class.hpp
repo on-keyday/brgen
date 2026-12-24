@@ -25,6 +25,20 @@
 DEFINE_VISITOR(Statement_RETURN_before) {
     using namespace CODEGEN_NAMESPACE;
     /*here to write the hook*/
+    // A property getter returns the address of its field. A field packed into a bit
+    // group has no address (reading it is a call), so point to a copy of the value;
+    // writes go through the setter.
+    if (ctx.is(ebm::ExpressionKind::ADDRESS_OF, ctx.value)) {
+        MAYBE(target, ctx.get_field<"target_expr">(ctx.value));
+        if (is_packed_bit_field(ctx, target)) {
+            MAYBE(value, ctx.visit(target));
+            auto copy = std::format("tmp{}", get_id(ctx.item_id));
+            CodeWriter w;
+            w.writeln(copy, " := ", value.to_writer());
+            w.writeln("return &", copy);
+            return w;
+        }
+    }
     // Append and Count return the io (buffer / count) with the error
     if (ctx.config().io_strategy.returns_io()) {
         if (ctx.is(ebm::ExpressionKind::CALL, ctx.value)) {

@@ -69,7 +69,7 @@ format Socks4Request:
     user_name: [..]u8
     :"\0"
     match dst_ip:
-        1..u32(255):
+        1..=u32(255):
             hostname :[..]u8
             :"\0"
    

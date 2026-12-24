@@ -31,6 +31,24 @@ DEFINE_VISITOR(entry_before) {
     ctx.config().variable_type_separator = " ";
     ctx.config().field_name_prior_to_type = false;
     ctx.config().variable_name_prior_to_type = false;
+    ctx.config().binary_op_custom = [](Context_Expression_BINARY_OP& bctx) -> expected<Result> {
+        MAYBE(compared, compare_wide_integer_as_enum(bctx, [](bool is_signed, const std::string& value) {
+            return std::format("({}){}", is_signed ? "int64_t" : "uint64_t", value);
+        }));
+        if (compared) {
+            return std::move(*compared);
+        }
+        return pass;
+    };
+    ctx.config().type_cast_custom = [](Context_Expression_TYPE_CAST& tctx) -> expected<Result> {
+        MAYBE(extension, sign_extension_of_cast(tctx));
+        if (extension && extension->shift() != 0) {
+            MAYBE(source, tctx.visit(extension->source));
+            // The left shift of a negative integer is undefined, so it is unsigned
+            return CODE(std::format("((int{0}_t)(uint{0}_t)((uint{0}_t)({1}) << {2}) >> {2})", extension->storage, source.to_string(), extension->shift()));
+        }
+        return pass;
+    };
     ctx.config().array_type_wrapper = [&](Context_Type_ARRAY& ctx) -> expected<Result> {
         bool old_inner = ctx.config().inner_element_type;
         ctx.config().inner_element_type = true;
@@ -131,8 +149,38 @@ DEFINE_VISITOR(entry_before) {
     ctx.config().native_endian_check = "(__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__)";
     ctx.config().read_data_custom = [](Context_Statement_READ_DATA& ctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
+        if (ctx.read_data.attribute.is_peek() && ctx.read_data.lowered_statement()) {
+            // the reads it is lowered to do not know that they peek
+            return unexpect_error("peek is supported only for a byte array of fixed size");
+        }
         auto lw = ctx.read_data.lowered_statement();
         if (!lw) return pass;
+        // A struct decoded into a temporary is not reached by the <format>_free of the
+        // struct being decoded: free it before returning the error of its decode.
+        if (ctx.config().has_decode_free_input) {
+            if (auto tmp = ebm2c::decode_temporary_to_free(ctx, ctx.read_data)) {
+                MAYBE(target, ctx.visit(ctx.read_data.target));
+                auto io_name = ctx.identifier(ctx.read_data.io_ref);
+                auto free_fn = ctx.identifier(tmp->struct_id) + "_free";
+                auto target_str = target.to_string();
+                std::vector<std::string> cleanup;
+                cleanup.push_back(std::format("if ({}->free_input) {{", io_name));
+                if (tmp->is_pointer) {
+                    cleanup.push_back(std::format("    if ({}) {{", target_str));
+                    cleanup.push_back(std::format("        {}({}, {}->free_input);", free_fn, target_str, io_name));
+                    cleanup.push_back(std::format("        EBM_DEALLOCATE({}->free_input, {});", io_name, target_str));
+                    cleanup.push_back("    }");
+                }
+                else {
+                    cleanup.push_back(std::format("    {}(&{}, {}->free_input);", free_fn, target_str, io_name));
+                }
+                cleanup.push_back("}");
+                auto prev = std::exchange(ctx.config().decode_failure_cleanup, std::move(cleanup));
+                auto lowered = ctx.visit(lw->io_statement.id);
+                ctx.config().decode_failure_cleanup = std::move(prev);
+                return lowered;
+            }
+        }
         if (lw->lowering_type == ebm::LoweringIOType::VECTORIZED_IO) return pass;
         // bytes型はbytes_io_wrapperに委ねる（read_temporaryも含む）
         if (is_bytes_type(ctx, ctx.read_data.data_type)) return pass;
@@ -176,6 +224,10 @@ DEFINE_VISITOR(entry_before) {
         if (!ctx.read_data.attribute.is_peek()) {
             ebmcodegen::util::append_runtime_offset(ctx, ctx.read_data.io_ref, w, size_str);
         }
+        else {
+            // a peek takes nothing
+            w.writeln("(", io_, ")->offset -= ", size_str, ";");
+        }
         return w;
     };
     ctx.config().write_data_custom = [](Context_Statement_WRITE_DATA& ctx) -> expected<Result> {
@@ -183,6 +235,24 @@ DEFINE_VISITOR(entry_before) {
         if (!ctx.config().on_destructor_generation()) return pass;
         auto lw = ctx.write_data.lowered_statement();
         if (!lw) return pass;
+        // A recursive struct field points to memory that decode allocated: free what
+        // it holds, then release it. An unset one (NULL) is skipped, so that a decode
+        // that failed half way can be freed too.
+        if (lw->lowering_type == ebm::LoweringIOType::STRUCT_CALL &&
+            ctx.get_kind(ctx.write_data.data_type) == ebm::TypeKind::RECURSIVE_STRUCT) {
+            MAYBE(target, ctx.visit(ctx.write_data.target));
+            MAYBE(call, ctx.visit(lw->io_statement.id));
+            CodeWriter w;
+            w.writeln("if (", target.to_writer(), ") {");
+            {
+                auto scope = w.indent_scope();
+                w.write(call.to_writer());
+                w.writeln("EBM_DEALLOCATE(input, ", target.to_writer(), ");");
+                w.writeln(target.to_writer(), " = NULL;");
+            }
+            w.writeln("}");
+            return w;
+        }
         // A string-literal field holds a constant: nothing to free. The common hook
         // would otherwise follow its lowered block (build the constant into a
         // reserved output buffer), which a free function has no output for.
@@ -198,12 +268,32 @@ DEFINE_VISITOR(entry_before) {
             lw->lowering_type != ebm::LoweringIOType::ARRAY_FOR_EACH) {
             return CODELINE("// WRITE_DATA skipped in free function generation");
         }
+        const bool is_vector = lw->lowering_type == ebm::LoweringIOType::ARRAY_FOR_EACH &&
+                               ctx.get_kind(ctx.write_data.data_type) == ebm::TypeKind::VECTOR;
+        if (is_vector) {
+            // The encoder's loop goes to the length field. The vector has fewer elements than
+            // that if the decode failed halfway.
+            MAYBE(target, ctx.visit(ctx.write_data.target));
+            // the encoder has { LENGTH_CHECK, the loop }
+            auto loop_ref = lw->io_statement.id;
+            if (auto block = ctx.get_field<"block">(loop_ref); block && !block->container.empty()) {
+                loop_ref = block->container.back();
+            }
+            auto loop = ctx.get_field<"loop">(loop_ref);
+            while (loop && !loop->condition() && !is_nil(loop->next_lowered_loop.id)) {
+                loop = ctx.get_field<"loop">(loop->next_lowered_loop.id);
+            }
+            auto cond = loop ? loop->condition() : nullptr;
+            if (!cond) {
+                return unexpect_error("the loop over the elements of a vector has no condition");
+            }
+            ctx.config().free_loop_ends[get_id(cond->cond)] = target.to_string() + ".size";
+        }
         MAYBE(vec_elem_free, ctx.visit(lw->io_statement.id));
-        if (lw->lowering_type == ebm::LoweringIOType::ARRAY_FOR_EACH &&
-            ctx.get_kind(ctx.write_data.data_type) == ebm::TypeKind::VECTOR) {
+        if (is_vector) {
             // free applies to vectors only; fixed arrays are plain C arrays
             MAYBE(target, ctx.visit(ctx.write_data.target));
-            vec_elem_free.to_writer().writeln("EBM_FREE_VECTOR(", target.to_writer(), ", sizeof(", target.to_writer(), ".data[0])", ");");
+            ctx.config().deferred_frees.writeln("EBM_FREE_VECTOR(", target.to_writer(), ", sizeof(", target.to_writer(), ".data[0])", ");");
         }
         return vec_elem_free;
     };
@@ -211,7 +301,7 @@ DEFINE_VISITOR(entry_before) {
         using namespace CODEGEN_NAMESPACE;
         if (ctx.config().on_destructor_generation()) {
             if (cand == BytesType::vector) {
-                return CODELINE("EBM_FREE_VECTOR(", target.to_writer(), ",1);");
+                ctx.config().deferred_frees.writeln("EBM_FREE_VECTOR(", target.to_writer(), ",1);");
             }
             return {};  // no need to free for array in free function
         }
@@ -239,11 +329,25 @@ DEFINE_VISITOR(entry_before) {
     };
     ctx.config().length_mismatch_wrapper = [](Context_Statement_LENGTH_CHECK& lctx, Result target, Result expected_len, std::string layer_str) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
+        if (lctx.config().on_destructor_generation()) {
+            return "";  // whatever is there has to be freed
+        }
         layer_str = "\"" + layer_str + "\"";
         CodeWriter w;
         w.writeln("if (", target.to_writer(), " != (size_t)", expected_len.to_writer(), ") {");
         w.indent_writeln("EBM_EMIT_ERROR(", layer_str, " \": size mismatch when encoding\");");
         w.indent_writeln("return -1;");
+        w.writeln("}");
+        return w;
+    };
+    // the members share their storage: without this the bytes of another member would be taken
+    ctx.config().variant_setter_guard = [](Context_Statement_BLOCK& bctx, const VariantUnwrap& unwrap) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        MAYBE(value, bctx.visit(unwrap.value));
+        MAYBE(index, variant_member_index(bctx, unwrap.variant, unwrap.member));
+        CodeWriter w;
+        w.writeln("if (", value.to_writer(), std::format(".tag != {}) {{", index));
+        w.indent_writeln("return false;");
         w.writeln("}");
         return w;
     };

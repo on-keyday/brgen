@@ -131,6 +131,18 @@ DEFINE_VISITOR(Statement_FUNCTION_DECL) {
             w.indent_writeln(state_name, " = ", type_res.to_writer(), "()");
         }
 
+        if (ctx.func_decl.kind == ebm::FunctionKind::DECODE) {
+            MAYBE(needed, ebmcodegen::util::needs_remaining_length(ctx, ctx.item_id));
+            if (needed) {
+                ctx.config().needs_remaining_helper = true;
+                MAYBE(input, ctx.get_field<"container.0">(&ctx.func_decl.params));
+                auto io_ = ctx.identifier(input);
+                w.writeln("# This needs the length of the rest of the input: if ", io_, " cannot seek,");
+                w.writeln("# all of it is read, and this does not return before the input ends.");
+                w.writeln(io_, " = _bgn_measurable(", io_, ")");
+            }
+        }
+
         MAYBE(res, ctx.visit(ctx.func_decl.body));
         if (res.to_writer().empty()) {
             w.writeln("pass");

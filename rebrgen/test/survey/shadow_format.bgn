@@ -1,0 +1,7 @@
+format M:
+    fn show() -> u8:
+        fizz := 1
+        return fizz
+    fn fizz() -> u8:
+        return 1
+    a :u8

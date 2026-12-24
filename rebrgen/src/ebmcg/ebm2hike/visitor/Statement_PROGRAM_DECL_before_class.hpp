@@ -4,11 +4,18 @@
 /*
   Name: Statement_PROGRAM_DECL_before_class
   Available Variables:
-    ctx: Context_Statement_PROGRAM_DECL
+    ctx: Context_Statement_PROGRAM_DECL_before<Result>
       visitor: MergedVisitor&
+        program_name: static constexpr const char*
+        flags: Flags&
+        output: Output&
+        wm: ebmcodegen::WriterManager<CodeWriter>
+        module_: ebmgen::MappingTable
       item_id: ebm::StatementRef
       kind: const ebm::StatementKind&
       block: const ebm::Block&
+        len: Varint
+        container: std::vector<StatementRef>
       main_logic: ebmcodegen::util::MainLogicWrapper<Result>
 */
 /*DO NOT EDIT ABOVE SECTION MANUALLY*/
@@ -43,6 +50,10 @@ DEFINE_VISITOR(Statement_PROGRAM_DECL_before) {
     w.writeln();
     if (!ctx.flags().no_prelude) {
         w.write(ebm2hike::runtime_prelude);
+        w.writeln();
+    }
+    if (ctx.config().use_float_bits_helpers) {
+        w.write(ebm2hike::float_bits_helpers);
         w.writeln();
     }
     w.write(main.to_writer());

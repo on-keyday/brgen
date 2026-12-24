@@ -1,0 +1,18 @@
+# Arithmetic that does not fit in the type of its operands
+format MulLength:
+    a :u8
+    data :[a * 2]u8
+
+format AddCondition:
+    a :u8
+    if a + 1 == 0:
+        x :u8
+
+format AddAssert:
+    a :u8
+    b :u8
+    a + 1 == b
+
+format MulU32:
+    a :u32
+    data :[(a * a) >> 28]u8

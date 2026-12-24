@@ -307,7 +307,7 @@ class InlineExpander:
         """最終的なExtendedBinaryModule形式を構築"""
         return {
             "magic": "EBMG",
-            "version": 0,
+            "version": 1,  # ebm_version of src/ebmgen/common.hpp
             "max_id": self.allocator.next_id - 1,
             "identifiers_len": len(self.tables.identifiers),
             "identifiers": self.tables.identifiers,

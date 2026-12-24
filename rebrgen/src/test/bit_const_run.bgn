@@ -1,0 +1,11 @@
+# Bit fields with constants one after another.
+# The values after the constants are asserted at the end so that decoding checks each
+# field; comparing the encoded bytes alone would miss a decoder and an encoder that
+# are wrong in the same way.
+format BitConstRun:
+    v :u4(0x4)
+    w :u4(0x6)
+    x :u4(0x5)
+    a :u4
+    d :u8(0xb4)
+    a == 0x7

@@ -28,11 +28,21 @@ namespace ebmgen {
         futils::wrap::cerr_wrap() << '\n';
     }
 
-    expected<ebm::IOAttribute> ConverterState::get_io_attribute(ebm::Endian base, bool sign) {
+    expected<ebm::IOAttribute> ConverterState::get_io_attribute(ebm::Endian base, bool sign, size_t bit_size) {
         ebm::IOAttribute e;
         e.sign(sign);
         e.endian(base);
         if (base != ebm::Endian::unspec) {
+            return e;
+        }
+        // A byte has no byte order, so it can always follow the bit order. It has to when it is
+        // in a group of a nested format, which does not know where in a byte it starts.
+        const bool in_bits = in_bit_group || bit_size % 8 != 0 || bit_size == 8;
+        if (in_bits && bit_order) {
+            e.endian(bit_order->first);
+            if (e.endian() == ebm::Endian::dynamic) {
+                e.dynamic_ref(bit_order->second);
+            }
             return e;
         }
         e.endian(global_endian);
@@ -86,6 +96,7 @@ namespace ebmgen {
 
     expected<void> EBMRepository::finalize(ebm::ExtendedBinaryModule& ebm, bool verify_uniqueness) {
         MAYBE(max_id, ident_source.current_id());
+        ebm.version = ebm_version;
         ebm.max_id = ebm::AnyRef{max_id};
         MAYBE(identifiers_len, varint(identifier_repo.get_all().size()));
         ebm.identifiers_len = identifiers_len;

@@ -349,10 +349,10 @@ namespace ebmgen {
 #define EBM_CONTINUE(ref_name, loop_id) \
     EBM_AST_STATEMENT(ref_name, make_continue, loop_id)
 
-    ebm::ExpressionBody make_range(ebm::TypeRef type, ebm::ExpressionRef start, ebm::ExpressionRef end);
+    ebm::ExpressionBody make_range(ebm::TypeRef type, ebm::ExpressionRef start, ebm::ExpressionRef end, bool is_inclusive);
 
-#define EBM_RANGE(ref_name, type, start, end) \
-    EBM_AST_EXPRESSION(ref_name, make_range, type, start, end)
+#define EBM_RANGE(ref_name, type, start, end, is_inclusive) \
+    EBM_AST_EXPRESSION(ref_name, make_range, type, start, end, is_inclusive)
 
     ebm::ExpressionBody make_sub_range_init(ebm::TypeRef type, ebm::StatementRef init);
 

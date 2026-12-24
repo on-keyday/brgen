@@ -46,11 +46,15 @@ DEFINE_VISITOR(Statement_FIELD_DECL_before) {
         }
         auto variant_name = ctx.config().variant_prefix + std::format("{}", get_id(ctx.field_decl.field_type));
 
-        // Generate the variant as a bare union
+        // Generate the variant as a tagged union. `none` is the state before any
+        // alternative is set (the field's default), so a getter can tell an
+        // absent alternative from a present one and a setter can keep the one
+        // already there instead of recreating it.
         CodeWriter w;
-        w.writeln("const ", variant_name, " = union {");
+        w.writeln("const ", variant_name, " = union(enum) {");
         {
             auto scope = w.indent_scope();
+            w.writeln("none: void,");
             for (auto& member : struct_members) {
                 auto type_name = ctx.identifier(member.first);
                 auto field_name = std::format("tmp{}",get_id(member.first));

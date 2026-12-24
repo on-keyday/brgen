@@ -16,6 +16,8 @@
 /*DO NOT EDIT ABOVE SECTION MANUALLY*/
 
 #include <format>
+#include <set>
+#include <vector>
 #include <string>
 #include "../codegen.hpp"
 #include "ebm/extended_binary_module.hpp"
@@ -128,14 +130,14 @@ public sealed class BgnInput {
     public int offset;
     public BgnInput(byte[] buf) { this.buf = buf; }
     public int Remaining() { return buf.Length - offset; }
-    private void Require(int n) {
-        if (n < 0 || offset + n > buf.Length) {
+    private void Require(ulong n) {
+        if (n > (ulong) (buf.Length - offset)) {
             throw new BgnError("unexpected EOF: need " + n + " bytes at offset " + offset);
         }
     }
     public byte[] ReadBytes(ulong n) {
+        Require(n);
         int len = (int) n;
-        Require(len);
         byte[] r = new byte[len];
         System.Array.Copy(buf, offset, r, 0, len);
         offset += len;
@@ -163,6 +165,7 @@ public sealed class BgnOutput {
     }
     public byte[] ToBytes() { byte[] r = new byte[offset]; System.Array.Copy(buf, 0, r, 0, offset); return r; }
 }
+static T[] FillArray<T>(T[] a, System.Func<T> f) { for (int i = 0; i < a.Length; i++) { a[i] = f(); } return a; }
 static T[] Append<T>(T[] a, T v) { T[] r = new T[a.Length + 1]; System.Array.Copy(a, 0, r, 0, a.Length); r[a.Length] = v; return r; }
 )";
     }
@@ -234,6 +237,107 @@ static T[] Append<T>(T[] a, T v) { T[] r = new T[a.Length + 1]; System.Array.Cop
 
 }  // namespace CODEGEN_NAMESPACE
 
+namespace ebm2csharp {
+    // C# (CS0136) refuses a local whose name is declared in an enclosing scope of the
+    // same method, also when that declaration comes later, as in
+    //     for (...) { if (c) { uint x = 1; continue; } uint x = i; }
+    // A .bgn allows it. The scopes of the generated code are the branches of an if or a
+    // match and the body of a loop (an EBM Block is only a list of statements).
+    struct LocalScope {
+        std::vector<std::pair<ebm::StatementRef, std::string>> decls;
+        std::vector<LocalScope> children;
+    };
+
+    inline void collect_local_scopes(auto&& ctx, ebm::StatementRef ref, LocalScope& scope) {
+        auto stmt = ctx.module().get_statement(ref);
+        if (!stmt) {
+            return;
+        }
+        auto& body = stmt->body;
+        if (auto block = body.block()) {
+            for (auto& r : block->container) {
+                collect_local_scopes(ctx, r, scope);
+            }
+        }
+        else if (auto var = body.var_decl()) {
+            // a reference is another name of an expression, not a local of the code
+            if (!var->is_reference() && !is_nil(var->name)) {
+                scope.decls.emplace_back(ref, ctx.identifier(ref));
+            }
+        }
+        else if (auto param = body.param_decl()) {
+            scope.decls.emplace_back(ref, ctx.identifier(ref));
+        }
+        else if (auto if_ = body.if_statement()) {
+            for (auto r : {if_->then_block, if_->else_block}) {
+                if (!is_nil(r)) {
+                    collect_local_scopes(ctx, r, scope.children.emplace_back());
+                }
+            }
+        }
+        else if (auto loop = body.loop()) {
+            // the header of a for loop is a scope that holds its body
+            auto& header = scope.children.emplace_back();
+            for (auto r : {loop->init(), loop->item_var(), loop->increment()}) {
+                if (r && !is_nil(*r)) {
+                    collect_local_scopes(ctx, *r, header);
+                }
+            }
+            collect_local_scopes(ctx, loop->body, header.children.emplace_back());
+        }
+        else if (auto match = body.match_statement()) {
+            for (auto& r : match->branches.container) {
+                collect_local_scopes(ctx, r, scope.children.emplace_back());
+            }
+        }
+        else if (auto branch = body.match_branch()) {
+            collect_local_scopes(ctx, branch->body, scope);
+        }
+    }
+
+    // Renames a local that has the name of a declaration of an enclosing scope. The new
+    // name is used by no identifier of the module (a field, a parameter, a type...).
+    inline void rename_hidden_locals(auto&& ctx, const LocalScope& scope, const std::set<std::string>& enclosing, std::set<std::string>& used) {
+        auto inner = enclosing;
+        for (auto& [ref, name] : scope.decls) {
+            if (!enclosing.contains(name)) {
+                inner.insert(name);
+                continue;
+            }
+            std::string renamed;
+            for (size_t i = 1;; i++) {
+                renamed = std::format("{}_{}", name, i);
+                if (!used.contains(renamed)) {
+                    break;
+                }
+            }
+            used.insert(renamed);
+            ctx.module().directly_map_statement_identifier(ref, std::move(renamed));
+        }
+        for (auto& child : scope.children) {
+            rename_hidden_locals(ctx, child, inner, used);
+        }
+    }
+
+    // for every function of the module
+    inline void rename_hidden_locals_of_module(auto&& ctx) {
+        std::set<std::string> used;
+        for (auto& id : ctx.module().module().identifiers) {
+            used.insert(id.body.data);
+        }
+        for (auto& stmt : ctx.module().module().statements) {
+            if (auto func = stmt.body.func_decl()) {
+                ebm2csharp::LocalScope scope;
+                for (auto& r : func->params.container) {
+                    ebm2csharp::collect_local_scopes(ctx, r, scope);
+                }
+                ebm2csharp::collect_local_scopes(ctx, func->body, scope);
+                ebm2csharp::rename_hidden_locals(ctx, scope, {}, used);
+            }
+        }
+    }
+}  // namespace ebm2csharp
+
 DEFINE_VISITOR(entry_before) {
     using namespace CODEGEN_NAMESPACE;
     auto& config = ctx.config();
@@ -243,6 +347,32 @@ DEFINE_VISITOR(entry_before) {
     config.end_block = "}";
     config.endof_statement = ";";
     config.use_brace_for_condition = true;
+    // `-` of a uint is a long, but for a ulong it is not defined
+    config.unary_op_wrapper = [](Context_Expression_UNARY_OP& uctx, Result& operand) -> expected<Result> {
+        if (uctx.uop != ebm::UnaryOp::minus_sign) {
+            return pass;
+        }
+        MAYBE(operand_expr, uctx.get(uctx.operand));
+        std::optional<std::uint64_t> literal;
+        if (auto small = operand_expr.body.int_value()) {
+            literal = small->value();
+        }
+        else if (auto large = operand_expr.body.int64_value()) {
+            literal = *large;
+        }
+        const auto operand_size = uctx.get(operand_expr.body.type)->body.size();
+        const bool is_ulong = !uctx.is(ebm::TypeKind::INT, operand_expr.body.type) && operand_size && operand_size->value() > 32;
+        if (literal && is_ulong && *literal <= (std::uint64_t(1) << 63)) {
+            // A negative constant is a long, as `- 8u` is: C# has no `-` for ulong. The
+            // minimum of long is only written as the literal with its sign.
+            return CODE("(-", std::to_string(*literal), "L)");
+        }
+        MAYBE(type, uctx.get(uctx.type));
+        if (type.body.kind != ebm::TypeKind::UINT || type.body.size()->value() <= 32) {
+            return pass;
+        }
+        return CODE("(0UL - ", operand.to_writer(), ")");
+    };
     config.metadata_comment_prefix = "//";
     config.metadata_comment_suffix = "";
     config.self_value = "this";
@@ -265,9 +395,17 @@ DEFINE_VISITOR(entry_before) {
     // private (top-level-class scoped), C# private is containing-class
     // scoped, and generated references cross nested-class boundaries --
     // internal is the tightest level that spans them.
+    // An unnamed nested format (`inner :format:`) is the exception (ADR 0044): it
+    // is the type of a field the author named, and C# does not let a field's
+    // type be less accessible than the field, so its class is public.
     config.struct_definition_start_wrapper = [](Context_Statement_STRUCT_DECL& sctx) -> expected<Result> {
         CodeWriter w;
-        const char* visibility = is_nil(sctx.struct_decl.name) ? "internal" : "public";
+        const bool unnamed = is_nil(sctx.struct_decl.name);
+        const bool unnamed_nested_format = unnamed && !sctx.struct_decl.has_related_variant();
+        if (unnamed_nested_format) {
+            w.writeln("// The name of this class is a generated number and may change.");
+        }
+        const char* visibility = unnamed && !unnamed_nested_format ? "internal" : "public";
         w.writeln(visibility, " class ", sctx.identifier(), " {");
         return w;
     };
@@ -452,7 +590,10 @@ DEFINE_VISITOR(entry_before) {
             if (!is_nil(rctx.value)) {
                 auto vexpr = rctx.get(rctx.value);
                 if (vexpr && vexpr->body.kind == ebm::ExpressionKind::CALL) {
+                    auto add = rctx.add_writer();
                     MAYBE(val, rctx.visit(rctx.value));
+                    MAYBE(got, rctx.get_writer());
+                    w.merge(std::move(got.get()));
                     w.writeln(val.to_string(), ";");
                 }
             }
@@ -463,7 +604,11 @@ DEFINE_VISITOR(entry_before) {
             w.writeln("return;");
             return w;
         }
+        // a value such as `if`/`match` writes statements before the return through the added writer
+        auto add = rctx.add_writer();
         MAYBE(val, rctx.visit(rctx.value));
+        MAYBE(got, rctx.get_writer());
+        w.merge(std::move(got.get()));
         auto txt = val.to_string();
         if (txt.empty()) {
             w.writeln("return;");
@@ -555,6 +700,23 @@ DEFINE_VISITOR(entry_before) {
                     return Result("new byte[" + len + "]");
                 }
                 MAYBE(elem_txt, dctx.visit(elem));
+                // The elements of a fixed length array exist from the start: decode reads into
+                // items[i], and a value that was never decoded can be encoded.
+                // `new T[N]` alone leaves null in every slot.
+                if (t.body.kind == ebm::TypeKind::ARRAY && len != "0") {
+                    MAYBE(elem_type, dctx.get(elem));
+                    switch (elem_type.body.kind) {
+                        case ebm::TypeKind::STRUCT:
+                        case ebm::TypeKind::RECURSIVE_STRUCT:
+                        case ebm::TypeKind::ARRAY:
+                        case ebm::TypeKind::VECTOR: {
+                            MAYBE(elem_default, as_DEFAULT_VALUE(dctx, elem));
+                            return CODE("FillArray(", csharp_new_array(elem_txt.to_string(), len), ", () => ", elem_default.to_writer(), ")");
+                        }
+                        default:
+                            break;
+                    }
+                }
                 return Result(csharp_new_array(elem_txt.to_string(), len));
             }
             case ebm::TypeKind::STRUCT:
@@ -654,6 +816,25 @@ DEFINE_VISITOR(entry_before) {
     config.binary_op_custom = [](Context_Expression_BINARY_OP& bctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         if (bctx.bop != ebm::BinaryOp::left_shift && bctx.bop != ebm::BinaryOp::right_shift) {
+            MAYBE(compared, compare_wide_integer_as_enum(bctx, [](bool is_signed, const std::string& value) {
+                return std::format("(({}) ({}))", is_signed ? "long" : "ulong", value);
+            }));
+            if (compared) {
+                return std::move(*compared);
+            }
+            // `==` on arrays compares the references in C#.
+            MAYBE(comparison, byte_sequence_comparison(bctx, false));
+            if (comparison) {
+                auto render = [&](const ByteSequence& seq) -> expected<Result> {
+                    if (seq.literal) {
+                        return CODE("new byte[]{", join_byte_values(*seq.literal), "}");
+                    }
+                    return bctx.visit(seq.expr);
+                };
+                MAYBE(left, render(comparison->left));
+                MAYBE(right, render(comparison->right));
+                return CODE(comparison->equal ? "" : "!", "System.Linq.Enumerable.SequenceEqual(", left.to_writer(), ", ", right.to_writer(), ")");
+            }
             return pass;
         }
         MAYBE(l, bctx.visit(bctx.left));
@@ -665,6 +846,7 @@ DEFINE_VISITOR(entry_before) {
     // only non-power-of-two widths need masking/sign-extension by hand.
     config.type_cast_custom = [](Context_Expression_TYPE_CAST& tctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
+        MAYBE_VOID(enum_value, check_integer_to_enum(tctx));
         MAYBE(target_t, tctx.get(tctx.type));
         MAYBE(src_t, tctx.get(tctx.type_cast_desc.from_type));
         if (auto lw = tctx.type_cast_desc.cast_call()) {
@@ -677,6 +859,12 @@ DEFINE_VISITOR(entry_before) {
                                      ? tctx.type_cast_desc.cast_call()->id
                                      : tctx.type_cast_desc.source_expr;
         MAYBE(src, tctx.visit(src_expr_id));
+        MAYBE(float_bits, float_field_bits(tctx));
+        if (float_bits) {
+            const bool is_single = float_bits->bits == 32;
+            return CODE("System.BitConverter.", float_bits->to_float ? (is_single ? "UInt32BitsToSingle" : "UInt64BitsToDouble") : (is_single ? "SingleToUInt32Bits" : "DoubleToUInt64Bits"),
+                        "(", src.to_writer(), ")");
+        }
         // object-rendered source (VARIANT without common type / STRUCT_UNION)
         // into a concrete type: explicit downcast (an unboxing cast for value
         // type targets).
@@ -759,14 +947,6 @@ DEFINE_VISITOR(entry_before) {
     };
 
     // Endian
-    config.is_little_endian_visitor = [](Context_Expression_IS_LITTLE_ENDIAN& lctx) -> expected<Result> {
-        using namespace CODEGEN_NAMESPACE;
-        if (is_nil(lctx.endian_expr)) {
-            return Result("System.BitConverter.IsLittleEndian");
-        }
-        auto var = lctx.identifier(lctx.endian_expr);
-        return CODE(var, " == 1");
-    };
     config.native_endian_check = "System.BitConverter.IsLittleEndian";
     config.little_endian_value = "1";
 
@@ -835,6 +1015,15 @@ DEFINE_VISITOR(entry_before) {
     // Byte-level READ_DATA / WRITE_DATA. Scalar reads/writes never reach the
     // backend un-lowered (ebmgen decomposes them into ReadBytes + shift
     // composition), so only the bytes IO wrappers are hooked.
+    // Peeks reach read_data_bytes_io_wrapper only as plain byte arrays.
+    config.read_data_custom = [](Context_Statement_READ_DATA& rctx) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        if (rctx.read_data.attribute.is_peek() && rctx.read_data.lowered_statement()) {
+            // the reads it is lowered to do not know that they peek
+            return unexpect_error("peek is supported only for a byte array of fixed size");
+        }
+        return pass;
+    };
     config.read_data_bytes_io_wrapper = [](Context_Statement_READ_DATA& rctx, BytesType, Result target, std::string io_) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         if (rctx.read_data.lowered_statement()) {
@@ -853,6 +1042,10 @@ DEFINE_VISITOR(entry_before) {
         w.writeln(target.to_writer(), " = ", io_, ".ReadBytes((ulong) (", size_str, "));");
         if (track_offset) {
             ebmcodegen::util::append_runtime_offset(rctx, rctx.read_data.io_ref, w, CODE("(ulong) (", size_str, ")"));
+        }
+        else {
+            // a peek takes nothing
+            w.writeln(io_, ".offset -= (int) (", size_str, ");");
         }
         return w;
     };
@@ -897,7 +1090,18 @@ DEFINE_VISITOR(entry_before) {
             auto name = prop_info->inner_anon
                             ? prop_info->parent_struct_ident + "_" + std::string(mctx.identifier(prop_info->getter_ref))
                             : std::string(mctx.identifier(prop_info->getter_ref));
-            return emit_getter_call(name, prop_info->getter_params.state_args, prop_info->inner_anon);
+            MAYBE(call, emit_getter_call(name, prop_info->getter_params.state_args, prop_info->inner_anon));
+            // The member access reads the property as a value of its own type,
+            // but a getter of a value type returns its nullable form (`uint?`,
+            // see csharp_nullable_type). Unwrap it; when the property is absent
+            // this throws InvalidOperationException, as other backends
+            // dereference the getter result. Class types already admit null and
+            // are returned as they are.
+            MAYBE(ret_type, mctx.visit(prop_info->getter->return_type));
+            if (ret_type.to_string().ends_with("?")) {
+                return CODE(call.to_writer(), ".Value");
+            }
+            return call;
         }
         auto member_stmt = mctx.template get_field<"member.body.id.instance">();
         if (!member_stmt) {
@@ -973,6 +1177,7 @@ DEFINE_VISITOR(entry_before) {
     // Program: banner + outer class wrapping runtime and all declarations.
     config.program_decl_custom = [](Context_Statement_PROGRAM_DECL& pctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
+        ebm2csharp::rename_hidden_locals_of_module(pctx);
         CodeWriter w;
         write_generated_banner(pctx, w);
         w.writeln();

@@ -1,0 +1,42 @@
+# The same as bit_group_struct.bgn with the least significant bit first: a format
+# inside a group of bits, at a place that is not a byte boundary.
+# Every field is followed up by its own number of bytes and a mark, so a field
+# with the bits of another one, or in another order, does not decode.
+input.bit_order = config.bit_order.lsb
+input.endian = config.endian.little
+
+enum Kind:
+    :u2
+    a = 0
+    b = 1
+    c = 2
+    d = 3
+
+format Inner:
+    x :u3
+    kind :Kind
+    y :u3
+
+format Outer:
+    head :u2
+    inner :Inner
+    tail :u6
+
+format BitGroupStructLsb:
+    lead :u3
+    outer :Outer
+    rest :u5
+    lead_data :[lead]u8
+    mark1 :u8(0xA1)
+    head_data :[outer.head]u8
+    mark2 :u8(0xA2)
+    x_data :[outer.inner.x]u8
+    mark3 :u8(0xA3)
+    if outer.inner.kind == Kind.c:
+        kind_mark :u8(0xA4)
+    y_data :[outer.inner.y]u8
+    mark5 :u8(0xA5)
+    tail_data :[outer.tail]u8
+    mark6 :u8(0xA6)
+    rest_data :[rest]u8
+    mark7 :u8(0xA7)

@@ -1,0 +1,19 @@
+# The byte order comes from the data and is assigned as a bool (true: little endian).
+# Both lengths decide how many bytes follow, so a value read in the wrong
+# order does not decode; a round trip alone would not notice it.
+state ByteOrder:
+    is_little_endian :bool
+
+order :ByteOrder
+
+format OrderedBody:
+    flag :u8
+    order.is_little_endian = flag == 1
+    input.endian = order.is_little_endian
+    size :u32
+    data :[size]u8
+    more :u16
+    rest :[more]u8
+
+format EndianBoolTest:
+    body :OrderedBody

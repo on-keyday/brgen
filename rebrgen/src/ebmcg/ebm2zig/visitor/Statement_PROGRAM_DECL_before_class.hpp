@@ -30,6 +30,12 @@ DEFINE_VISITOR(Statement_PROGRAM_DECL_before) {
     write_generated_banner(ctx, w);
     w.writeln("const std = @import(\"std\");");
     w.writeln();
+    if (ctx.config().has_recursive_struct) {
+        w.writeln("// decode allocates lists and recursive struct fields with its allocator and");
+        w.writeln("// this code never frees them: decode with an allocator you can free at once,");
+        w.writeln("// such as std.heap.ArenaAllocator.");
+        w.writeln();
+    }
     if (ctx.config().use_remaining_bytes_helper) {
         // The number of unread bytes is only known for readers over a seekable context
         // (std.io.FixedBufferStream, std.fs.File, ...); reject others at compile time
@@ -44,6 +50,70 @@ DEFINE_VISITOR(Statement_PROGRAM_DECL_before) {
             w.writeln("const pos = try reader.context.getPos();");
             w.writeln("const end = try reader.context.getEndPos();");
             w.writeln("return if (end > pos) @intCast(end - pos) else 0;");
+        }
+        w.writeln("}");
+        w.writeln();
+    }
+    if (ctx.config().peek_size > 0) {
+        w.writeln("const brgen_peek_size = ", std::to_string(ctx.config().peek_size), ";");
+        w.write_unformatted(R"(// A reader with bytes put back in front of it, for readers that cannot seek.
+const BrgenPeekStream = struct {
+    inner: std.io.AnyReader,
+    ahead: [brgen_peek_size]u8 = undefined,
+    len: usize = 0,
+    const Reader = std.io.GenericReader(*BrgenPeekStream, anyerror, read);
+    fn read(self: *BrgenPeekStream, buf: []u8) anyerror!usize {
+        if (self.len == 0) {
+            return self.inner.read(buf);
+        }
+        const n = @min(buf.len, self.len);
+        @memcpy(buf[0..n], self.ahead[0..n]);
+        std.mem.copyForwards(u8, self.ahead[0 .. self.len - n], self.ahead[n..self.len]);
+        self.len -= n;
+        return n;
+    }
+};
+fn BrgenPeekable(comptime Reader: type) type {
+    if (Reader == BrgenPeekStream.Reader or std.meta.hasMethod(@FieldType(Reader, "context"), "seekBy")) {
+        return Reader;
+    }
+    return BrgenPeekStream.Reader;
+}
+// `reader` has to outlive the result.
+// A reader whose context has seekBy (std.io.FixedBufferStream, std.fs.File) is used as it
+// is. If the file cannot seek, as a pipe or a terminal, decode returns error.Unseekable:
+// read such a file through std.io.bufferedReader.
+fn brgen_peekable(reader: anytype, stream: *BrgenPeekStream) BrgenPeekable(@TypeOf(reader.*)) {
+    if (comptime BrgenPeekable(@TypeOf(reader.*)) == @TypeOf(reader.*)) {
+        return reader.*;
+    }
+    stream.* = .{ .inner = if (comptime @TypeOf(reader.*) == std.io.AnyReader) reader.* else reader.any() };
+    return .{ .context = stream };
+}
+fn brgen_unread(reader: anytype, data: []const u8) !void {
+    if (comptime @TypeOf(reader) == BrgenPeekStream.Reader) {
+        // the read of `data` has emptied it
+        std.debug.assert(reader.context.len == 0);
+        @memcpy(reader.context.ahead[0..data.len], data);
+        reader.context.len = data.len;
+    } else {
+        try reader.context.seekBy(-@as(i64, @intCast(data.len)));
+    }
+}
+
+)");
+    }
+    if (ctx.config().use_read_list_helper) {
+        // Grows with what was really read: a length far beyond the input ends in
+        // error.EndOfStream, not in an allocation of that size.
+        w.writeln("fn brgen_read_list(reader: anytype, list: *std.ArrayListUnmanaged(u8), allocator: std.mem.Allocator, len: usize) !void {");
+        {
+            auto scope = w.indent_scope();
+            w.writeln("list.clearRetainingCapacity();");
+            w.writeln("while (list.items.len < len) {");
+            w.indent_writeln("const chunk = try list.addManyAsSlice(allocator, @min(len - list.items.len, 0x10000));");
+            w.indent_writeln("try reader.readNoEof(chunk);");
+            w.writeln("}");
         }
         w.writeln("}");
         w.writeln();

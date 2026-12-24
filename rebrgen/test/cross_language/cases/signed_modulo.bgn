@@ -1,0 +1,4 @@
+format SignedModulo:
+    a :i8
+    if a % 3 == -1:
+        x :u8

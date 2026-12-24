@@ -367,12 +367,13 @@ namespace ebmgen {
         return body;
     }
 
-    ebm::ExpressionBody make_range(ebm::TypeRef type, ebm::ExpressionRef start, ebm::ExpressionRef end) {
+    ebm::ExpressionBody make_range(ebm::TypeRef type, ebm::ExpressionRef start, ebm::ExpressionRef end, bool is_inclusive) {
         ebm::ExpressionBody body;
         body.kind = ebm::ExpressionKind::RANGE;
         body.type = type;
         body.start(start);
         body.end(end);
+        body.is_inclusive(is_inclusive ? 1 : 0);
         return body;
     }
 

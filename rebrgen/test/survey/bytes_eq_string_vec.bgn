@@ -1,0 +1,4 @@
+format M:
+    n :u8
+    magic :[n]u8
+    magic == "II"

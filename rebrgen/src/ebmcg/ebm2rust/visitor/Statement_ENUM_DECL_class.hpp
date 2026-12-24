@@ -51,7 +51,7 @@ DEFINE_VISITOR(Statement_ENUM_DECL) {
     w.writeln("}");
 
     // 改善4: From<Base> for Enum
-    w.writeln("impl From<", base_type_w, "> for ", name, " {");
+    w.writeln("impl std::convert::From<", base_type_w, "> for ", name, " {");
     {
         auto scope = w.indent_scope();
         w.writeln("fn from(value: ", base_type_w, ") -> Self {");
@@ -65,7 +65,7 @@ DEFINE_VISITOR(Statement_ENUM_DECL) {
     w.writeln("}");
 
     // 改善5: From<Enum> for Base
-    w.writeln("impl From<", name, "> for ", base_type_w, " {");
+    w.writeln("impl std::convert::From<", name, "> for ", base_type_w, " {");
     {
         auto scope = w.indent_scope();
         w.writeln("fn from(value: ", name, ") -> Self {");
@@ -135,7 +135,7 @@ DEFINE_VISITOR(Statement_ENUM_DECL) {
     w.writeln("}");
 
     // From<Enum> for Option<&'static str>: value -> Some(name) or None if unknown.
-    w.writeln("impl From<", name, "> for Option<&'static str> {");
+    w.writeln("impl std::convert::From<", name, "> for Option<&'static str> {");
     {
         auto scope = w.indent_scope();
         w.writeln("fn from(value: ", name, ") -> Self {");

@@ -31,6 +31,9 @@ DEFINE_VISITOR(Statement_ERROR_RETURN) {
     MAYBE(field_name, get_identifier_layer_str(ctx, from_weak(ctx.related_field)));
     CodeWriter w;
     w.writeln("EBM_EMIT_ERROR(\"Error on handling field ", field_name, "\");");
+    for (auto& line : ctx.config().decode_failure_cleanup) {
+        w.writeln(line);
+    }
     w.writeln("return ", val.to_writer(), ";");
     return w;
 }

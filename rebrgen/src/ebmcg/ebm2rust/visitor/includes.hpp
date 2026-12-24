@@ -6,11 +6,113 @@
   Available variables:
 */
 /*DO NOT EDIT ABOVE SECTION MANUALLY*/
+#include <algorithm>
 #include <format>
+#include <string_view>
+#include <unordered_set>
 
 namespace ebm2rust {
+    // Whether a value of the type holds a floating point number, directly or in a member.
+    bool contains_float(auto&& ctx, ebm::TypeRef type_ref, std::unordered_set<ebm::TypeRef>& visited) {
+        if (is_nil(type_ref) || !visited.insert(type_ref).second) {
+            return false;
+        }
+        auto type = ctx.get(type_ref);
+        if (!type) {
+            return false;
+        }
+        if (type->body.kind == ebm::TypeKind::FLOAT) {
+            return true;
+        }
+        auto any = [&](auto& members) {
+            return std::ranges::any_of(members.container, [&](auto& member) { return contains_float(ctx, member, visited); });
+        };
+        if (auto variant = type->body.variant_desc()) {
+            return any(variant->members);
+        }
+        if (auto struct_union = type->body.struct_union_desc()) {
+            return any(struct_union->variant_desc.members);
+        }
+        for (auto* inner : {type->body.element_type(), type->body.inner_type(), type->body.pointee_type()}) {
+            if (inner) {
+                return contains_float(ctx, *inner, visited);
+            }
+        }
+        if (type->body.kind != ebm::TypeKind::STRUCT && type->body.kind != ebm::TypeKind::RECURSIVE_STRUCT) {
+            return false;
+        }
+        auto decl = ctx.template get_field<"struct_decl">(*type->body.id());
+        return decl && std::ranges::any_of(decl->fields.container, [&](auto& field) {
+                   auto field_type = ctx.template get_field<"field_decl.field_type">(field);
+                   return field_type && contains_float(ctx, *field_type, visited);
+               });
+    }
+
+    // f32 and f64 are not Eq (a NaN is not equal to itself), so nothing that holds one is.
+    std::string_view derive_eq(auto&& ctx, const auto& types) {
+        std::unordered_set<ebm::TypeRef> visited;
+        const bool has_float = std::ranges::any_of(types, [&](auto& type) { return contains_float(ctx, type, visited); });
+        return has_float ? "" : " Eq,";
+    }
+
+    // ebmgen rejects a negative length only if it has a signed type. An unsigned `a - b`
+    // in a length panics in Rust when b > a (`n :u8  x :[n - 5]u8` with n = 2), so each
+    // such subtraction is checked first and reported as ebmgen reports a negative length.
+    // Inner subtractions come first, so a check never evaluates an unchecked one.
+    // Returns whether a check was written.
+    ebmgen::expected<bool> write_unsigned_sub_checks(auto&& ctx, auto& w, ebm::ExpressionRef length) {
+        using namespace CODEGEN_NAMESPACE;
+        MAYBE(expr, ctx.get(length));
+        if (auto cast = expr.body.type_cast_desc()) {
+            return write_unsigned_sub_checks(ctx, w, cast->source_expr);
+        }
+        auto bop = expr.body.bop();
+        if (expr.body.kind != ebm::ExpressionKind::BINARY_OP || !bop) {
+            return false;
+        }
+        MAYBE(left_ref, expr.body.left());
+        MAYBE(right_ref, expr.body.right());
+        MAYBE(left_wrote, write_unsigned_sub_checks(ctx, w, left_ref));
+        MAYBE(right_wrote, write_unsigned_sub_checks(ctx, w, right_ref));
+        const auto kind = ctx.get_kind(expr.body.type);
+        // A USIZE subtraction is one ebmgen made with the counter type (what is left minus
+        // the fields after a `[..]u8`, the bytes of a bit read) and has checked itself.
+        if (*bop != ebm::BinaryOp::sub || kind != ebm::TypeKind::UINT) {
+            return left_wrote || right_wrote;
+        }
+        MAYBE(left, ctx.visit(left_ref));
+        MAYBE(right, ctx.visit(right_ref));
+        w.writeln("if ", left.to_writer(), " < ", right.to_writer(), " {");
+        w.indent_writeln("return Err(Error::AssertError(\"Length is negative\"));");
+        w.writeln("}");
+        return true;
+    }
+
+    // Whether `value` has to be cloned where it is used as a value: a struct (not Copy)
+    // that is a field of another (`self.hdr.type`, `state.conf`), which cannot be moved
+    // out, or held by a variable that is used again later (FUNCTION_DECL_before
+    // computes the last uses into can_move_exprs).
+    ebmgen::expected<bool> needs_clone(auto&& ctx, ebm::ExpressionRef value) {
+        MAYBE(val_type, ctx.template get_field<"type.instance">(value));
+        auto type_kind = val_type.body.kind;
+        if (type_kind != ebm::TypeKind::STRUCT && type_kind != ebm::TypeKind::RECURSIVE_STRUCT) {
+            return false;
+        }
+        MAYBE(val_expr, ctx.get(value));
+        if (val_expr.body.kind == ebm::ExpressionKind::MEMBER_ACCESS) {
+            return true;
+        }
+        else if (val_expr.body.kind == ebm::ExpressionKind::IDENTIFIER) {
+            return !ctx.config().can_move_exprs.contains(get_id(value));
+        }
+        return false;
+    }
+
     enum class FunctionFlags : std::uint64_t {
         HasFillBuf = 1 << 0,
+        // The fn asks its reader how many bytes are left (GET_REMAINING_BYTES),
+        // so the reader must also be Seek / AsyncSeek.
+        HasSeek = 1 << 1,
     };
 
     // Wrap an io-producing expression so `?` yields the structured Error type
@@ -21,6 +123,19 @@ namespace ebm2rust {
         return std::format("{}.map_err(|e| Error::{}(\"{}\", e))?",
                            is_async ? ".await" : "",
                            is_decode ? "DecodeError" : "EncodeError", loc);
+    }
+
+    // Reads `_sz` bytes into the Vec that `vec` borrows. A reader does not tell how much is
+    // left, so the Vec grows with what was really read: a length far beyond the input ends
+    // in an error of read_exact, not in an allocation of that size.
+    void write_read_vec(auto& w, const std::string& io_name, const std::string& vec, const std::string& map_err) {
+        w.writeln("let _buf = ", vec, ";");
+        w.writeln("_buf.clear();");
+        w.writeln("while _buf.len() < _sz {");
+        w.indent_writeln("let _have = _buf.len();");
+        w.indent_writeln("_buf.resize(_have + (_sz - _have).min(0x10000), 0);");
+        w.indent_writeln(io_name, ".read_exact(&mut _buf[_have..])", map_err, ";");
+        w.writeln("}");
     }
 
     constexpr bool add_flag(FunctionFlags& flags, FunctionFlags flag) {
@@ -107,5 +222,130 @@ namespace ebm2rust {
             return nullptr;
         }
         return comp;
+    }
+    // The READ_DATA that looks for the terminator of `xs :[..]P  :"\r\n"` in front of each
+    // element, if `loop` is such a loop.
+    ebmgen::expected<ebm::StatementRef> get_terminator_peek(auto&& ctx, const ebm::LoopStatement& loop) {
+        if (loop.loop_type == ebm::LoopType::INFINITE) {
+            if (auto block = ctx.template get_field<"block">(loop.body)) {
+                for (auto& child : block->container) {
+                    if (auto io = ctx.template get_field<"read_data">(child); io && io->attribute.is_peek()) {
+                        return child;
+                    }
+                }
+            }
+        }
+        return ebm::StatementRef{};
+    }
+
+    // A reader with bytes put back in front of it, for decode functions that look for a
+    // terminator. The function that made it reads those bytes before it returns.
+    // A reader has no length, so the number of unread bytes comes from its
+    // position and its end (ebm2go / ebm2zig do the same); the position is
+    // restored before returning.
+    void write_remaining_bytes(auto& w, bool is_async) {
+        if (!is_async) {
+            w.write_unformatted(R"(fn brgen_remaining_bytes<R: std::io::Seek + ?Sized>(reader: &mut R) -> std::io::Result<usize> {
+    let current = reader.stream_position()?;
+    let end = reader.seek(std::io::SeekFrom::End(0))?;
+    reader.seek(std::io::SeekFrom::Start(current))?;
+    Ok(end.saturating_sub(current) as usize)
+}
+)");
+            return;
+        }
+        w.write_unformatted(R"(async fn brgen_remaining_bytes<R: tokio::io::AsyncSeek + Unpin + ?Sized>(reader: &mut R) -> std::io::Result<usize> {
+    use tokio::io::AsyncSeekExt;
+    let current = reader.stream_position().await?;
+    let end = reader.seek(std::io::SeekFrom::End(0)).await?;
+    reader.seek(std::io::SeekFrom::Start(current)).await?;
+    Ok(end.saturating_sub(current) as usize)
+}
+)");
+    }
+
+    void write_peek_reader(auto& w, bool is_async, bool buffered) {
+        w.write_unformatted(R"(struct BrgenPeekReader<'a, R: ?Sized> {
+    inner: &'a mut R,
+    ahead: Vec<u8>,
+    position: usize,
+}
+impl<'a, R: ?Sized> BrgenPeekReader<'a, R> {
+    fn new(inner: &'a mut R) -> Self {
+        BrgenPeekReader { inner, ahead: Vec::new(), position: 0 }
+    }
+    fn unread(&mut self, data: &[u8]) {
+        self.ahead.drain(..self.position);
+        self.position = 0;
+        self.ahead.splice(0..0, data.iter().copied());
+    }
+}
+)");
+        if (!is_async) {
+            w.write_unformatted(R"(impl<'a, R: std::io::Read + ?Sized> std::io::Read for BrgenPeekReader<'a, R> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        if self.position == self.ahead.len() {
+            return self.inner.read(buf);
+        }
+        let n = buf.len().min(self.ahead.len() - self.position);
+        buf[..n].copy_from_slice(&self.ahead[self.position..self.position + n]);
+        self.position += n;
+        Ok(n)
+    }
+}
+)");
+            if (buffered) {
+                w.write_unformatted(R"(impl<'a, R: std::io::BufRead + ?Sized> std::io::BufRead for BrgenPeekReader<'a, R> {
+    fn fill_buf(&mut self) -> std::io::Result<&[u8]> {
+        if self.position == self.ahead.len() {
+            return self.inner.fill_buf();
+        }
+        Ok(&self.ahead[self.position..])
+    }
+    fn consume(&mut self, amount: usize) {
+        if self.position == self.ahead.len() {
+            self.inner.consume(amount);
+        } else {
+            self.position += amount;
+        }
+    }
+}
+)");
+            }
+            return;
+        }
+        w.write_unformatted(R"(impl<'a, R: tokio::io::AsyncRead + Unpin> tokio::io::AsyncRead for BrgenPeekReader<'a, R> {
+    fn poll_read(self: std::pin::Pin<&mut Self>, cx: &mut std::task::Context<'_>, buf: &mut tokio::io::ReadBuf<'_>) -> std::task::Poll<std::io::Result<()>> {
+        let this = self.get_mut();
+        if this.position == this.ahead.len() {
+            return std::pin::Pin::new(&mut *this.inner).poll_read(cx, buf);
+        }
+        let n = buf.remaining().min(this.ahead.len() - this.position);
+        buf.put_slice(&this.ahead[this.position..this.position + n]);
+        this.position += n;
+        std::task::Poll::Ready(Ok(()))
+    }
+}
+)");
+        if (buffered) {
+            w.write_unformatted(R"(impl<'a, R: tokio::io::AsyncBufRead + Unpin> tokio::io::AsyncBufRead for BrgenPeekReader<'a, R> {
+    fn poll_fill_buf(self: std::pin::Pin<&mut Self>, cx: &mut std::task::Context<'_>) -> std::task::Poll<std::io::Result<&[u8]>> {
+        let this = self.get_mut();
+        if this.position == this.ahead.len() {
+            return std::pin::Pin::new(&mut *this.inner).poll_fill_buf(cx);
+        }
+        std::task::Poll::Ready(Ok(&this.ahead[this.position..]))
+    }
+    fn consume(self: std::pin::Pin<&mut Self>, amount: usize) {
+        let this = self.get_mut();
+        if this.position == this.ahead.len() {
+            std::pin::Pin::new(&mut *this.inner).consume(amount);
+        } else {
+            this.position += amount;
+        }
+    }
+}
+)");
+        }
     }
 }  // namespace ebm2rust

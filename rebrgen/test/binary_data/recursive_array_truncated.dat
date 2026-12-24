@@ -1,0 +1,2 @@
+# recursive_array: M{k=1, c=[M{k=0}, M{k=1, c=[M{k=0}, then the input ends
+01 00 01 00

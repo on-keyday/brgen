@@ -1,0 +1,4 @@
+format ConstantOutOfRange:
+    a :i8
+    if -a == 128:
+        x :u8

@@ -49,6 +49,8 @@ DEFINE_VISITOR(entry_before) {
         return unexpect_error("unsupported float size: {}", bit_size);
     };
 
+    config.void_type = "void";
+
     // C++ uses struct with methods inside
     config.methods_inner_class = true;
     config.struct_keyword = "struct";
@@ -243,6 +245,35 @@ DEFINE_VISITOR(entry_before) {
         return CODELINE(type.to_writer(), " ", name, init, ctx.config().endof_statement);
     };
 
+    config.binary_op_custom = [](Context_Expression_BINARY_OP& bctx) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        MAYBE(compared, compare_wide_integer_as_enum(bctx, [](bool is_signed, const std::string& value) {
+            return std::format("{}({})", is_signed ? "std::int64_t" : "std::uint64_t", value);
+        }));
+        if (compared) {
+            return std::move(*compared);
+        }
+        // Two std::array of one size and two std::vector have an `==`, the other pairs do not
+        MAYBE(comparison, byte_sequence_comparison(bctx, true));
+        if (!comparison) {
+            return pass;
+        }
+        const auto& left = comparison->left;
+        const auto& right = comparison->right;
+        if (!left.literal && !right.literal && left.length == right.length) {
+            return pass;
+        }
+        auto render = [&](const ByteSequence& seq) -> expected<Result> {
+            if (seq.literal) {
+                return CODE("std::array<std::uint8_t, ", std::format("{}", seq.literal->size()), ">{", join_byte_values(*seq.literal), "}");
+            }
+            return bctx.visit(seq.expr);
+        };
+        MAYBE(left_str, render(left));
+        MAYBE(right_str, render(right));
+        return CODE(comparison->equal ? "" : "(!", "std::ranges::equal(", left_str.to_writer(), ", ", right_str.to_writer(), ")", comparison->equal ? "" : ")");
+    };
+
     // Enum declaration: use enum class with base type
     config.enum_decl_visitor = [](Context_Statement_ENUM_DECL& ctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
@@ -298,15 +329,20 @@ DEFINE_VISITOR(entry_before) {
             w.writeln("{");
             {
                 auto scope = w.indent_scope();
-                w.writeln("auto _sub_view = ", parent_io_, ".remain().substr(0, ", length_str.to_writer(), ");");
+                w.writeln("const size_t _sub_len = ", length_str.to_writer(), ";");
+                // substr() just stops at the end of the input
+                w.writeln("if (!", parent_io_, ".load_stream(_sub_len)) {");
+                w.indent_writeln("return ::futils::error::Error<>(\"decode: sub_byte_range is longer than the input\", ::futils::error::Category::lib);");
+                w.writeln("}");
+                w.writeln("auto _sub_view = ", parent_io_, ".remain().substr(0, _sub_len);");
                 w.writeln("::futils::binary::reader ", io_, "{_sub_view};");
                 if (track_offset) {
                     w.writeln("const auto _rs_start = runtime_state.offset;");
                 }
                 w.write(do_io.to_writer());
-                w.writeln(parent_io_, ".offset(", length_str.to_writer(), ");");
+                w.writeln(parent_io_, ".offset(_sub_len);");
                 if (track_offset) {
-                    w.writeln("runtime_state.offset = _rs_start + (", length_str.to_writer(), ");");
+                    w.writeln("runtime_state.offset = _rs_start + _sub_len;");
                 }
             }
             w.writeln("}");
@@ -354,12 +390,15 @@ DEFINE_VISITOR(entry_before) {
             MAYBE(type, ctx.get_field<"body.type.instance">(ctx.init_check.target_field));
             if (type.body.kind == ebm::TypeKind::RECURSIVE_STRUCT) {
                 MAYBE(target_txt, ctx.visit(ctx.init_check.target_field));
-                MAYBE(type_txt, ctx.visit(type.id));
+                // make_shared of the struct itself; the type of the field is the
+                // std::shared_ptr that holds it.
+                MAYBE(struct_id, type.body.id());
+                auto struct_name = ctx.identifier(from_weak(struct_id));
                 CodeWriter w;
                 w.writeln("if (!", target_txt.to_writer(), ") {");
                 {
                     auto scope = w.indent_scope();
-                    w.writeln(target_txt.to_writer(), " = std::make_shared<", type_txt.to_writer(), ">();");
+                    w.writeln(target_txt.to_writer(), " = std::make_shared<", struct_name, ">();");
                 }
                 w.writeln("}");
                 return w;
@@ -421,12 +460,19 @@ DEFINE_VISITOR(entry_before) {
         // std::monostate is prepended so the variant is always default-constructible,
         // regardless of whether the first alternative is. Access is type-based
         // (std::holds_alternative<T> / std::get<T>), so the index shift is harmless.
+        // Members of one C++ type (`[a]u8` and `[b]u8`) are listed once, as the access by type
+        // needs. The condition of the union field says which of them the value is.
         CodeWriter w;
         w.write("std::variant<std::monostate");
+        std::vector<std::string> types;
         for (auto& m : ctx.variant_desc.members.container) {
-            w.write(", ");
             MAYBE(type, ctx.visit(m));
-            w.write(type.to_writer());
+            auto name = type.to_string();
+            if (std::find(types.begin(), types.end(), name) != types.end()) {
+                continue;
+            }
+            w.write(", ", name);
+            types.push_back(std::move(name));
         }
         w.write(">");
         return Result(std::move(w));
@@ -476,15 +522,49 @@ DEFINE_VISITOR(entry_before) {
         }
         return CODELINE(base_text, ".", method_name, "(", value_w.to_writer(), ")", actx.config().endof_statement);
     };
+    // std::get throws if the value is of another type
+    config.variant_setter_guard = [](Context_Statement_BLOCK& bctx, const VariantUnwrap& unwrap) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        MAYBE(value, bctx.visit(unwrap.value));
+        MAYBE(type, bctx.visit(unwrap.member));
+        CodeWriter w;
+        w.writeln("if (!std::holds_alternative<", type.to_writer(), ">(", value.to_writer(), ")) {");
+        w.indent_writeln("return false;");
+        w.writeln("}");
+        return w;
+    };
     // `Uint64(variant)` is invalid C++; emit `std::get<Uint64>(variant)`
     // for casts that extract a member out of a pure VARIANT type.
     // (Casts in the opposite direction — member -> variant — work via
     // std::variant's implicit converting constructor.)
     config.type_cast_custom = [](Context_Expression_TYPE_CAST& ctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
+        MAYBE_VOID(enum_value, check_integer_to_enum(ctx));
+        MAYBE(extension, sign_extension_of_cast(ctx));
+        if (extension && extension->shift() != 0) {
+            MAYBE(source, ctx.visit(extension->source));
+            // The left shift of a negative integer is undefined before C++20, so it is unsigned
+            return CODE(std::format("std::int{0}_t(std::int{0}_t(std::uint{0}_t(std::uint{0}_t({1}) << {2})) >> {2})", extension->storage, source.to_string(), extension->shift()));
+        }
+        MAYBE(float_bits, float_field_bits(ctx));
+        if (float_bits) {
+            MAYBE(source, ctx.visit(ctx.type_cast_desc.source_expr));
+            MAYBE(target, ctx.visit(ctx.type));
+            if (float_bits->to_float) {
+                // bit_cast takes the size of what it gets, which an integer promotion can change
+                return CODE("std::bit_cast<", target.to_writer(), ">(std::uint", std::to_string(float_bits->bits), "_t(", source.to_writer(), "))");
+            }
+            return CODE("std::bit_cast<", target.to_writer(), ">(", source.to_writer(), ")");
+        }
         auto from_type = ctx.type_cast_desc.from_type;
         if (is_nil(from_type)) {
             return pass;
+        }
+        MAYBE(vector_cast, vector_cast_of(ctx));
+        if (vector_cast == VectorCast::from_array) {
+            MAYBE(source, ctx.visit(ctx.type_cast_desc.source_expr));
+            MAYBE(vector_type, ctx.visit(ctx.type));
+            return CODE("[](const auto& array) { return ", vector_type.to_writer(), "(array.begin(), array.end()); }(", source.to_writer(), ")");
         }
         MAYBE(from_type_full, ctx.get(from_type));
         if (from_type_full.body.kind != ebm::TypeKind::VARIANT) {
@@ -523,13 +603,16 @@ DEFINE_VISITOR(entry_before) {
     // Program declaration: forward reference resolution with sorted struct output
     config.program_decl_custom = [](Context_Statement_PROGRAM_DECL& ctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
+        rename_main_function(ctx);
         CodeWriter w;
 
         // Phase 0: Header prologue
         write_generated_banner(ctx, w);
         w.writeln("#pragma once");
+        w.writeln("#include <algorithm>");
         w.writeln("#include <cstdint>");
         w.writeln("#include <cstddef>");
+        w.writeln("#include <bit>");
         w.writeln("#include <vector>");
         w.writeln("#include <array>");
         w.writeln("#include <optional>");
@@ -583,10 +666,22 @@ DEFINE_VISITOR(entry_before) {
             ctx.config().decl_toplevel.clear();
             w.writeln(struct_code.to_writer());
         }
+        const auto outside_functions = ebmcodegen::util::functions_outside_of_structs(ctx);
+        for (auto& func_ref : outside_functions) {
+            MAYBE_VOID(func_decl, ctx.visit(func_ref));
+            for (auto& toplevel : ctx.config().decl_toplevel) {
+                w.writeln(toplevel);
+            }
+            ctx.config().decl_toplevel.clear();
+        }
         w.writeln("");
 
         // Phase 3: Out-of-class method definitions (full bodies)
         ctx.config().output_phase = OutputPhase::FunctionBodyOnly;
+        for (auto& func_ref : outside_functions) {
+            MAYBE(func_code, ctx.visit(func_ref));
+            w.writeln(func_code.to_writer());
+        }
         for (auto& stmt_ref : sorted) {
             MAYBE(func_code, ctx.visit(stmt_ref));
             auto code = func_code.to_writer();
@@ -601,6 +696,15 @@ DEFINE_VISITOR(entry_before) {
     };
 
     // Read data: use futils binary read API
+    // Peeks reach read_data_bytes_io_wrapper only as plain byte arrays.
+    config.read_data_custom = [](Context_Statement_READ_DATA& rctx) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        if (rctx.read_data.attribute.is_peek() && rctx.read_data.lowered_statement()) {
+            // the reads it is lowered to do not know that they peek
+            return unexpect_error("peek is supported only for a byte array of fixed size");
+        }
+        return pass;
+    };
     config.read_data_bytes_io_wrapper = [](Context_Statement_READ_DATA& ctx, BytesType cand, Result target, std::string io_name) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         if (ctx.read_data.lowered_statement()) {
@@ -608,6 +712,9 @@ DEFINE_VISITOR(entry_before) {
         }
         MAYBE(size_str, get_size_str(ctx, ctx.read_data.size));
         const bool track_offset = !ctx.read_data.attribute.is_peek();
+        if (!track_offset && cand != BytesType::array) {
+            return unexpect_error("peek is supported only for a byte array of fixed size");
+        }
         CodeWriter w;
         if (cand == BytesType::array) {
             // Read only size_str bytes; the backing std::array may be larger (e.g. alignment padding).
@@ -621,15 +728,18 @@ DEFINE_VISITOR(entry_before) {
             if (track_offset) {
                 ebmcodegen::util::append_runtime_offset(ctx, ctx.read_data.io_ref, w, size_str);
             }
+            else {
+                // a peek takes nothing
+                w.writeln(io_name, ".reset(", io_name, ".offset() - ", size_str, ");");
+            }
         }
         else {
-            // Vector<uint8_t> - resize then read
+            // Vector<uint8_t> - read() resizes it only if the input has that many bytes
             w.writeln("{");
             {
                 auto scope = w.indent_scope();
                 w.writeln("auto _sz = ", size_str, ";");
-                w.writeln(target.to_writer(), ".resize(_sz);");
-                w.writeln("if (!", io_name, ".read(", target.to_writer(), ")) {");
+                w.writeln("if (!", io_name, ".read(", target.to_writer(), ", _sz)) {");
                 {
                     auto scope2 = w.indent_scope();
                     MAYBE(layer_str, get_identifier_layer_str(ctx, from_weak(ctx.read_data.field)));
@@ -832,13 +942,14 @@ DEFINE_VISITOR(entry_before) {
         if (is_nil(ctx.func_decl.parent_format)) {
             if (phase == OutputPhase::DeclarationOnly) {
                 CodeWriter decl;
-                decl.write(ret_type.to_writer(), " ", name, "(", params, ");");
+                // the output is a header, which several translation units can include
+                decl.write("inline ", ret_type.to_writer(), " ", name, "(", params, ");");
                 ctx.config().decl_toplevel.push_back(std::move(decl));
                 return CodeWriter{};  // nothing goes inside the struct body
             }
             // FunctionBodyOnly: free function definition (no struct scope, no const)
             CodeWriter w;
-            w.writeln(ret_type.to_writer(), " ", name, "(", params, ") {");
+            w.writeln("inline ", ret_type.to_writer(), " ", name, "(", params, ") {");
             {
                 auto scope = w.indent_scope();
                 MAYBE(body, ctx.visit(ctx.func_decl.body));
@@ -860,7 +971,7 @@ DEFINE_VISITOR(entry_before) {
         }
         // FunctionBodyOnly: emit out-of-class definition
         auto struct_name = ctx.identifier(from_weak(ctx.func_decl.parent_format));
-        w.writeln(ret_type.to_writer(), " ", struct_name, "::", prefix, name, "(", params, ")", const_suffix, " {");
+        w.writeln("inline ", ret_type.to_writer(), " ", struct_name, "::", prefix, name, "(", params, ")", const_suffix, " {");
         {
             auto scope = w.indent_scope();
             MAYBE(body, ctx.visit(ctx.func_decl.body));

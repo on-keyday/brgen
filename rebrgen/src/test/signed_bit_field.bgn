@@ -1,0 +1,109 @@
+# Signed integers inside a group of bits. After each group comes a mark for a
+# negative value and one for the minimum, so a value whose sign bit is not
+# extended does not decode. The fields next to it are neither all 0 nor all 1,
+# so upper bits that are written over them show up in the output.
+
+format SignedBits4:
+    lead :u2
+    value :i4
+    tail :u2
+    if value < 0:
+        negative :u8(0xA1)
+    if value == -8:
+        minimum :u8(0xA2)
+    if value == -1:
+        minus_one :u8(0xA3)
+    end :u8(0xA5)
+
+format SignedBits4List:
+    values :[..]SignedBits4
+
+format SignedBits7:
+    lead :u3
+    value :i7
+    tail :u6
+    if value < 0:
+        negative :u8(0xA1)
+    if value == -64:
+        minimum :u8(0xA2)
+    if value == -1:
+        minus_one :u8(0xA3)
+    end :u8(0xA5)
+
+format SignedBits7List:
+    values :[..]SignedBits7
+
+format SignedBits8:
+    lead :u4
+    value :i8
+    tail :u4
+    if value < 0:
+        negative :u8(0xA1)
+    if value == -128:
+        minimum :u8(0xA2)
+    if value == -1:
+        minus_one :u8(0xA3)
+    end :u8(0xA5)
+
+format SignedBits8List:
+    values :[..]SignedBits8
+
+format SignedBits12:
+    lead :u3
+    value :i12
+    tail :u1
+    if value < 0:
+        negative :u8(0xA1)
+    if value == -2048:
+        minimum :u8(0xA2)
+    if value == -1:
+        minus_one :u8(0xA3)
+    end :u8(0xA5)
+
+format SignedBits12List:
+    values :[..]SignedBits12
+
+format SignedBits16:
+    lead :u4
+    value :i16
+    tail :u12
+    if value < 0:
+        negative :u8(0xA1)
+    if value == -32768:
+        minimum :u8(0xA2)
+    if value == -1:
+        minus_one :u8(0xA3)
+    end :u8(0xA5)
+
+format SignedBits16List:
+    values :[..]SignedBits16
+
+format SignedBits24:
+    lead :u4
+    value :i24
+    tail :u4
+    if value < 0:
+        negative :u8(0xA1)
+    if value == -8388608:
+        minimum :u8(0xA2)
+    if value == -1:
+        minus_one :u8(0xA3)
+    end :u8(0xA5)
+
+format SignedBits24List:
+    values :[..]SignedBits24
+
+format SignedBits32:
+    lead :u4
+    value :i32
+    tail :u4
+    if value < 0:
+        negative :u8(0xA1)
+    if value == -2147483648:
+        minimum :u8(0xA2)
+    if value == -1:
+        minus_one :u8(0xA3)
+    end :u8(0xA5)
+
+format SignedBits32List:
+    values :[..]SignedBits32

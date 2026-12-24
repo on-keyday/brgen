@@ -1,0 +1,12 @@
+# one, twelve (12.14), one_le
+3f800000 41423d71 0000803f
+# one_wide, twelve_wide (12.14), one_wide_le
+3ff0000000000000 402847ae147ae148 000000000000f03f
+# zero, minus_zero, zero_wide, minus_zero_wide
+00000000 80000000 0000000000000000 8000000000000000
+# special: smallest subnormal, largest value, -infinity, NaN
+00000001 7f7fffff ff800000 7fc00000
+# special_wide: smallest subnormal, largest value, -infinity, NaN, NaN with a payload
+0000000000000001 7fefffffffffffff fff0000000000000 7ff8000000000000 fff8123456789abc
+# len, values (0.1, -12.14)
+02 cdcccc3d 713d42c1

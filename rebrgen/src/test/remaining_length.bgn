@@ -1,0 +1,20 @@
+# Fields after an array that takes the rest of the input: the decoder has to know how
+# much is left. In `packed` that is what is left of the subrange.
+
+format RemPoint:
+    x :u8
+    y :u8
+
+format RemBody:
+    points :[..]RemPoint
+    check :u8
+
+format RemPacket:
+    len :u8
+    packed :RemBody(input = input.subrange(len))
+    points :[..]RemPoint
+    trailer :u16
+
+format RemBytes:
+    data :[..]u8
+    check :u8

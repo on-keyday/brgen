@@ -1,0 +1,7 @@
+enum E:
+    :u8
+    A = 1
+    B = 2
+format M:
+    n :u8
+    e :[n]E

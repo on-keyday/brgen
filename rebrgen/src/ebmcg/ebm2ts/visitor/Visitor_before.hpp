@@ -8,3 +8,14 @@
 /*DO NOT EDIT ABOVE SECTION MANUALLY*/
 
 bool use_safe_integer_helpers = false;
+bool use_bytes_equal_helper = false;
+bool use_present_helper = false;
+// expressions being rendered where an absent (null) property value is allowed
+std::vector<ebm::ExpressionRef> nullable_reads;
+bool string_literal_as_text = false;
+bool in_enum_value = false;
+// generated function name -> its declaration (claim_function_name)
+std::unordered_map<std::string, ebm::StatementRef> function_names;
+
+// which of brgen_f32_to_bits, brgen_bits_to_f32, brgen_f64_to_bits and brgen_bits_to_f64 are used
+std::set<std::string> float_bits_helpers;

@@ -27,8 +27,22 @@
 DEFINE_VISITOR(Expression_TYPE_CAST_before) {
     using namespace CODEGEN_NAMESPACE;
 
+    MAYBE_VOID(enum_value, check_integer_to_enum(ctx));
     auto target_type = ctx.module().get_type(ctx.type);
     if (!target_type) return pass;
+
+    MAYBE(vector_cast, vector_cast_of(ctx));
+    if (vector_cast != VectorCast::none) {
+        MAYBE(source, ctx.visit(ctx.type_cast_desc.source_expr));
+        if (vector_cast == VectorCast::from_vector) {
+            return source;
+        }
+        // The vector borrows the array. The outer parentheses keep the commas together in the argument of a macro.
+        MAYBE(vector_type, ctx.visit(ctx.type));
+        MAYBE(length, ctx.get_field<"length">(ctx.type_cast_desc.from_type));
+        const auto size = std::to_string(length.value());
+        return CODE("((", vector_type.to_writer(), "){ .data = ", source.to_writer(), ", .size = ", size, ", .capacity = ", size, " })");
+    }
 
     if (ctx.type_cast_desc.cast_kind == ebm::CastType::INT_TO_FLOAT_BIT ||
         ctx.type_cast_desc.cast_kind == ebm::CastType::FLOAT_TO_INT_BIT) {
@@ -58,6 +72,15 @@ DEFINE_VISITOR(Expression_TYPE_CAST_before) {
                 // Match found!
                 MAYBE(target_type_str, ctx.visit(ctx.type));
                 MAYBE(source_expr_str, ctx.visit(ctx.type_cast_desc.source_expr));
+                if (ctx.is(ebm::TypeKind::ARRAY, ctx.type_cast_desc.from_type)) {
+                    // an array cannot initialize an array: copy it into a variable
+                    auto variable = std::format("tmpv{}", get_id(ctx.item_id));
+                    auto member = std::format("{}.value.v{}", variable, idx);
+                    MAYBE(writer, ctx.get_writer());
+                    writer.get().writeln(target_type_str.to_writer(), " ", variable, std::format(" = {{ .tag = {} }};", idx));
+                    writer.get().writeln("MEMCPY(", member, ", ", source_expr_str.to_writer(), ", sizeof(", member, "));");
+                    return CODE(variable);
+                }
                 // Initialize .tag and .value.vN
                 return CODE("(", target_type_str.to_writer(), "){ .tag = ", std::to_string(idx), ", .value = { .v", std::to_string(idx), " = ", source_expr_str.to_writer(), " } }");
             }
@@ -75,6 +98,9 @@ DEFINE_VISITOR(Expression_TYPE_CAST_before) {
                 // Match found!
                 MAYBE(target_type_str, ctx.visit(ctx.type));
                 MAYBE(source_expr_str, ctx.visit(ctx.type_cast_desc.source_expr));
+                if (ctx.is(ebm::TypeKind::ARRAY, ctx.type)) {
+                    return CODE(source_expr_str.to_writer(), ".value.v", std::to_string(idx));  // there is no cast to an array
+                }
                 // Extract .value.vN
                 return CODE("(", target_type_str.to_writer(), ")", source_expr_str.to_writer(), ".value.v", std::to_string(idx));
             }

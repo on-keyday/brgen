@@ -3103,6 +3103,7 @@ namespace ebm::zc {
         struct EBM_API union_struct_49{
             ExpressionRef start;
             ExpressionRef end;
+            std::uint8_t is_inclusive = 0;
         };
         struct EBM_API union_struct_50{
             StatementRef endian_expr;
@@ -3260,6 +3261,10 @@ namespace ebm::zc {
         StatementRef* io_statement();
         bool io_statement(StatementRef&& v);
         bool io_statement(const StatementRef& v);
+        const std::uint8_t* is_inclusive() const;
+        std::uint8_t* is_inclusive();
+        bool is_inclusive(std::uint8_t&& v);
+        bool is_inclusive(const std::uint8_t& v);
         const ExpressionRef* left() const;
         ExpressionRef* left();
         bool left(ExpressionRef&& v);
@@ -3374,6 +3379,7 @@ namespace ebm::zc {
             v(v, "int_value",(*this).int_value());
             v(v, "io_ref",(*this).io_ref());
             v(v, "io_statement",(*this).io_statement());
+            v(v, "is_inclusive",(*this).is_inclusive());
             v(v, "left",(*this).left());
             v(v, "lowered_expr",(*this).lowered_expr());
             v(v, "member",(*this).member());
@@ -3420,6 +3426,7 @@ namespace ebm::zc {
             v(v, "int_value",(*this).int_value());
             v(v, "io_ref",(*this).io_ref());
             v(v, "io_statement",(*this).io_statement());
+            v(v, "is_inclusive",(*this).is_inclusive());
             v(v, "left",(*this).left());
             v(v, "lowered_expr",(*this).lowered_expr());
             v(v, "member",(*this).member());
@@ -3471,6 +3478,7 @@ namespace ebm::zc {
             v(v, "int_value",visitor_tag<decltype(std::declval<ExpressionBody>().int_value()),false>{});
             v(v, "io_ref",visitor_tag<decltype(std::declval<ExpressionBody>().io_ref()),false>{});
             v(v, "io_statement",visitor_tag<decltype(std::declval<ExpressionBody>().io_statement()),false>{});
+            v(v, "is_inclusive",visitor_tag<decltype(std::declval<ExpressionBody>().is_inclusive()),false>{});
             v(v, "left",visitor_tag<decltype(std::declval<ExpressionBody>().left()),false>{});
             v(v, "lowered_expr",visitor_tag<decltype(std::declval<ExpressionBody>().lowered_expr()),false>{});
             v(v, "member",visitor_tag<decltype(std::declval<ExpressionBody>().member()),false>{});

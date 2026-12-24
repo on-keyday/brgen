@@ -54,5 +54,12 @@ DEFINE_VISITOR(Expression_AS_ARG_before) {
             return CODE("&", var.to_writer());
         }
     }
+    // `isMinValue(self.hdr.type, ...)` moved a struct out of self (E0507). Only a field:
+    // a variable can be a state, which is passed on as the `&mut` it is.
+    MAYBE(clone_arg, ebm2rust::needs_clone(ctx, ctx.as_arg.target_expr));
+    if (clone_arg && expr.body.kind == ebm::ExpressionKind::MEMBER_ACCESS) {
+        MAYBE(var, ctx.main_logic());
+        return CODE(var.to_writer(), ".clone()");
+    }
     return pass;
 }

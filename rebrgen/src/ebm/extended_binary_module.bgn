@@ -243,6 +243,8 @@ format ExpressionBody:
         ExpressionKind.RANGE:
             start :ExpressionRef # Start of the range (maybe null)
             end :ExpressionRef # End of the range (maybe null)
+            is_inclusive :u8 # 1: the end is a part of the range (a..=b), 0: it is not (a..b) or it is null
+            is_inclusive == 0 || is_inclusive == 1
         ExpressionKind.IS_LITTLE_ENDIAN:
             endian_expr :StatementRef # Reference to the dynamic endian expression (maybe null)
         ExpressionKind.GET_STREAM_OFFSET:

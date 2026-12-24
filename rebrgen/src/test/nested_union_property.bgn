@@ -1,0 +1,8 @@
+# A union field nested inside a branch of another union field: the property
+# of c reads b, which exists only when a == 1.
+format NestedUnionProperty:
+    a :u8
+    if a == 1:
+        b :u8
+        if b == 2:
+            c :u8

@@ -1,0 +1,4 @@
+format M:
+    k :u8
+    if k == 1:
+        c :M

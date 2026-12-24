@@ -281,9 +281,20 @@ namespace ebmgen {
         ebm::Endian global_endian = ebm::Endian::big;
         ebm::Endian local_endian = ebm::Endian::unspec;
         ebm::StatementRef current_dynamic_endian = ebm::StatementRef{};
+        // `input.bit_order`, if given: the order of the bits in a group of fields that do not
+        // start or end at a byte. Without it such a group follows the endian.
+        std::optional<std::pair<ebm::Endian, ebm::StatementRef>> bit_order;
+        // The field being converted starts or ends in the middle of a byte
+        bool in_bit_group = false;
+        // Where in a byte the enclosing struct starts, and where the last converted field of it
+        // ended. The alignment of a field in the AST counts from the start of its own struct,
+        // and that of an arm of `if` / `match` is wherever the field before the `if` ended.
+        size_t bit_base = 0;
+        size_t bit_position = 0;
         bool on_function = false;
         std::shared_ptr<ast::Node> current_node;
         GenerateType current_generate_type = GenerateType::Normal;
+        std::vector<std::string> source_files;
         std::unordered_map<VisitedKey, ebm::StatementRef> visited_nodes;
         std::unordered_map<std::shared_ptr<ast::Node>, FormatEncodeDecode> format_encode_decode;
         std::unordered_map<std::uint64_t, FormatEncodeDecode*> format_encode_decode_cache;
@@ -456,7 +467,38 @@ namespace ebmgen {
             });
         }
 
-        expected<ebm::IOAttribute> get_io_attribute(ebm::Endian base, bool sign);
+        expected<ebm::IOAttribute> get_io_attribute(ebm::Endian base, bool sign, size_t bit_size);
+        // aligned: where in a byte the field ends, from the start of its struct
+        [[nodiscard]] auto enter_field_bits(size_t aligned) {
+            auto old = in_bit_group;
+            const auto end = (bit_base + aligned) % 8;
+            in_bit_group = end != 0;
+            return futils::helper::defer([this, old, end]() {
+                in_bit_group = old;
+                bit_position = end;
+            });
+        }
+        [[nodiscard]] auto enter_struct_bits(bool is_arm) {
+            auto old_base = bit_base;
+            auto old_position = bit_position;
+            bit_base = is_arm ? bit_position : 0;
+            bit_position = bit_base;
+            return futils::helper::defer([this, old_base, old_position]() {
+                bit_base = old_base;
+                bit_position = old_position;
+            });
+        }
+        void set_bit_order(ebm::Endian e, ebm::StatementRef id = ebm::StatementRef{}) {
+            bit_order = std::make_pair(e, id);
+        }
+        // The repository gets the names after the conversion; messages need them during it
+        void set_source_files(const std::vector<std::string>& files) {
+            source_files = files;
+        }
+        // file: 1-based index as in brgen::lexer::Loc. Empty if there is no such file.
+        std::string_view get_source_file(size_t file) const {
+            return file == 0 || file > source_files.size() ? std::string_view{} : source_files[file - 1];
+        }
         bool set_endian(ebm::Endian e, ebm::StatementRef id = ebm::StatementRef{});
 
         // `input.endian = ...` is lexically scoped: it applies from the statement to the
@@ -469,10 +511,12 @@ namespace ebmgen {
             auto old_global = global_endian;
             auto old_local = local_endian;
             auto old_dynamic = current_dynamic_endian;
-            return futils::helper::defer([this, old_global, old_local, old_dynamic]() {
+            auto old_bit_order = bit_order;
+            return futils::helper::defer([this, old_global, old_local, old_dynamic, old_bit_order]() {
                 global_endian = old_global;
                 local_endian = old_local;
                 current_dynamic_endian = old_dynamic;
+                bit_order = old_bit_order;
             });
         }
 
@@ -882,6 +926,8 @@ namespace ebmgen {
 
         // for match statement lowering
         expected<ebm::ExpressionRef> convert_equal(ebm::ExpressionRef a, ebm::ExpressionRef b);
+        // The condition of a branch of a match without a target, as one boolean expression.
+        expected<ebm::ExpressionRef> convert_condition_without_target(ebm::ExpressionRef cond);
 
        private:
         expected<void> convert_expr_impl(const std::shared_ptr<ast::IntLiteral>& node, ebm::ExpressionBody& body);
@@ -929,6 +975,10 @@ namespace ebmgen {
         expected<void> encode_struct_type(ebm::IOData& io_desc, const std::shared_ptr<ast::StructType>& typ, ebm::ExpressionRef base_ref, const std::shared_ptr<ast::Field>& field);
     };
 
+    // `if length < 0 { error }` for a length (or an offset) of a signed type. An unsigned one
+    // cannot be negative and gets no statement.
+    expected<std::optional<ebm::StatementRef>> reject_negative_length(ConverterContext& ctx, ebm::ExpressionRef length);
+
     struct DecoderConverter {
         ConverterContext& ctx;
         expected<ebm::StatementBody> decode_field_type(const std::shared_ptr<ast::Type>& typ, ebm::ExpressionRef base_ref, const std::shared_ptr<ast::Field>& field, ebm::StatementRef field_ref);
@@ -938,7 +988,7 @@ namespace ebmgen {
         expected<void> decode_int_type(ebm::IOData& io_desc, const std::shared_ptr<ast::IntType>& typ, ebm::ExpressionRef base_ref);
         expected<void> decode_float_type(ebm::IOData& io_desc, const std::shared_ptr<ast::FloatType>& typ, ebm::ExpressionRef base_ref);
         expected<void> decode_enum_type(ebm::IOData& io_desc, const std::shared_ptr<ast::EnumType>& typ, ebm::ExpressionRef base_ref, const std::shared_ptr<ast::Field>& field);
-        expected<void> decode_array_type(ebm::IOData& io_desc, const std::shared_ptr<ast::ArrayType>& typ, ebm::ExpressionRef base_ref, const std::shared_ptr<ast::Field>& field);
+        expected<void> decode_array_type(ebm::IOData& io_desc, const std::shared_ptr<ast::ArrayType>& typ, ebm::ExpressionRef base_ref, const std::shared_ptr<ast::Field>& field, std::vector<ebm::StatementRef>& pre_statements);
         expected<void> decode_str_literal_type(ebm::IOData& io_desc, const std::shared_ptr<ast::StrLiteralType>& typ, ebm::ExpressionRef base_ref);
         expected<void> decode_struct_type(ebm::IOData& io_desc, const std::shared_ptr<ast::StructType>& typ, ebm::ExpressionRef base_ref, const std::shared_ptr<ast::Field>& field);
     };

@@ -1,0 +1,4 @@
+format M:
+    value :u64
+    fn u64():
+        return value

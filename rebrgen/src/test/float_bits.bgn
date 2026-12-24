@@ -1,0 +1,27 @@
+# The bytes of a floating point field are the bits of its value (IEEE 754), not an integer
+# that is converted to a floating point number. The comparisons see a wrong value, and the
+# encoded bytes see a wrong way back.
+format FloatBits:
+    one :f32
+    twelve :f32
+    one_le :fl32
+    one_wide :f64
+    twelve_wide :f64
+    one_wide_le :fl64
+    # 0.0 and -0.0: equal, although the bits are not
+    zero :f32
+    minus_zero :f32
+    zero_wide :f64
+    minus_zero_wide :f64
+    one == one_le
+    one < twelve
+    one_wide == one_wide_le
+    one_wide < twelve_wide
+    zero == minus_zero
+    zero_wide == minus_zero_wide
+    minus_zero < one
+    # subnormal, infinity and NaN: only the bytes
+    special :[4]f32
+    special_wide :[5]f64
+    len :u8
+    values :[len]fl32

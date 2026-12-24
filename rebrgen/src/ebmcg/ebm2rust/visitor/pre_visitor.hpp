@@ -12,13 +12,33 @@
 
 /*here to write the hook*/
 
+// self, Self, super and crate cannot be raw identifiers (`r#crate` is an error), so
+// these names get `_` after them, as a format named Option does. If the new name is
+// in the module already, the two would become one name: refuse instead.
+{
+    const std::unordered_set<std::string_view> path_keywords{"self", "Self", "super", "crate"};
+    std::unordered_set<std::string> names;
+    for (auto& ident : ebm.identifiers) {
+        names.insert(ident.body.data);
+    }
+    for (auto& ident : ebm.identifiers) {
+        if (!path_keywords.contains(ident.body.data)) {
+            continue;
+        }
+        auto renamed = ident.body.data + "_";
+        if (names.contains(renamed)) {
+            return ebmgen::unexpect_error("`{}` is not allowed as a name in Rust and would be named `{}`, but `{}` is used already", ident.body.data, renamed, renamed);
+        }
+        ident.body.data = std::move(renamed);
+    }
+}
+
 ebm2rust::modify_keyword_identifier(
     ebm, std::unordered_set<std::string_view>{
              "as",
              "break",
              "const",
              "continue",
-             "crate",
              "else",
              "enum",
              "extern",
@@ -37,11 +57,8 @@ ebm2rust::modify_keyword_identifier(
              "pub",
              "ref",
              "return",
-             "self",
-             "Self",
              "static",
              "struct",
-             "super",
              "trait",
              "true",
              "type",
@@ -49,6 +66,24 @@ ebm2rust::modify_keyword_identifier(
              "use",
              "where",
              "while",
+             // keywords since the 2018 edition
+             "async",
+             "await",
+             "dyn",
+             "try",
+             // reserved for the future: not usable as names either
+             "abstract",
+             "become",
+             "box",
+             "do",
+             "final",
+             "macro",
+             "override",
+             "priv",
+             "typeof",
+             "unsized",
+             "virtual",
+             "yield",
          },
     [](auto&& kw) {
         return "r#" + std::string(kw);

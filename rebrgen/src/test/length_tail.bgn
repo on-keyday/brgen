@@ -1,0 +1,15 @@
+# Arrays that take what the fields after them leave. The input can be too short for these
+# fields: that is a decode error, not a negative length.
+
+format RemTail:
+    data :[..]u8
+    t :u16
+
+format RemTailRow:
+    x :[..]u16
+    t :u8
+
+# In a bit stream decoder what is left changes while `d` is read.
+format RemTailByte:
+    d :[..]u8
+    e :u8

@@ -1,0 +1,17 @@
+# the same values from the lowest bit up: x 011, head 01, lead 101
+# tail (low) 110, y 100, kind 10 / rest 01001, tail (high) 000
+# 01101101 11010010 01001000
+6d d2 48
+01 02 03 04 05 # lead: 5
+a1
+11             # head: 1
+a2
+21 22 23       # x: 3
+a3
+a4             # kind: c
+31 32 33 34    # y: 4
+a5
+41 42 43 44 45 46 # tail: 6
+a6
+51 52 53 54 55 56 57 58 59 # rest: 9
+a7

@@ -10,7 +10,24 @@
 /*here to write the hook*/
 bool forward_decl = false;
 futils::helper::Scoped<bool> on_destructor_generation = false;
+// in a free function: the condition of a loop over a vector -> the size of the vector
+std::unordered_map<std::uint64_t, std::string> free_loop_ends;
+// In a free function: the EBM_FREE_VECTOR lines of the current scope. A later condition may
+// read the vector, so it is freed at the end of the scope.
+CodeWriter deferred_frees;
+// In a free function: the blocks that are a scope, i.e. the bodies of functions, `if` and loops
+std::unordered_set<std::uint64_t> free_scopes;
 bool is_on_encode_decode = false;
+// the function being written, unless it is a decoder: only a DecoderInput can allocate
+std::optional<ebm::StatementRef> function_without_allocator;
 std::unordered_set<std::uint64_t> ptr_to_optional_targets;
+// the getter or setter of a field of a bit group wider than 64 bits -> the field (a plain member)
+std::unordered_map<std::uint64_t, ebm::StatementRef> wide_composite_accessors;
 std::unordered_set<std::uint64_t> float_cast_map;
 bool inner_element_type = false;
+// generated function name -> its declaration (claim_function_name)
+std::unordered_map<std::string, ebm::StatementRef> function_names;
+// DecoderInput has free_input: the module decodes a struct that owns memory into a temporary
+bool has_decode_free_input = false;
+// written before the return of a decode that failed (frees the temporary it decoded into)
+std::vector<std::string> decode_failure_cleanup;

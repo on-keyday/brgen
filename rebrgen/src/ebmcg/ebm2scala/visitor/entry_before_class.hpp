@@ -241,14 +241,14 @@ val BgnContinue = new BgnContinueEx
 final class BgnInput(var buf: Array[Byte]) {
   var offset: Int = 0
   def remaining(): Long = (buf.length - offset).toLong
-  private def require_(n: Int): Unit = {
-    if (n < 0 || offset + n > buf.length) {
+  private def require_(n: Long): Unit = {
+    if (n < 0 || n > buf.length - offset) {
       throw new BgnError("unexpected EOF: need " + n + " bytes at offset " + offset)
     }
   }
   def readBytes(n: Long): Array[Byte] = {
+    require_(n)
     val len = n.toInt
-    require_(len)
     val r = java.util.Arrays.copyOfRange(buf, offset, offset + len)
     offset += len
     r
@@ -520,7 +520,10 @@ DEFINE_VISITOR(entry_before) {
             if (!is_nil(rctx.value)) {
                 auto vexpr = rctx.get(rctx.value);
                 if (vexpr && vexpr->body.kind == ebm::ExpressionKind::CALL) {
+                    auto add = rctx.add_writer();
                     MAYBE(val, rctx.visit(rctx.value));
+                    MAYBE(got, rctx.get_writer());
+                    w.merge(std::move(got.get()));
                     w.writeln(val.to_string(), ";");
                 }
             }
@@ -531,7 +534,11 @@ DEFINE_VISITOR(entry_before) {
             w.writeln("return;");
             return w;
         }
+        // a value such as `if`/`match` writes statements before the return through the added writer
+        auto add = rctx.add_writer();
         MAYBE(val, rctx.visit(rctx.value));
+        MAYBE(got, rctx.get_writer());
+        w.merge(std::move(got.get()));
         auto txt = val.to_string();
         if (txt.empty()) {
             w.writeln("return;");
@@ -630,6 +637,23 @@ DEFINE_VISITOR(entry_before) {
                     return Result("new Array[Byte](" + len + ")");
                 }
                 MAYBE(elem_txt, dctx.visit(elem));
+                // The elements of a fixed length array exist from the start: decode reads into
+                // items[i], and a value that was never decoded can be encoded.
+                // `new Array[T](N)` alone leaves null in every slot.
+                if (t.body.kind == ebm::TypeKind::ARRAY && len != "0") {
+                    MAYBE(elem_type, dctx.get(elem));
+                    switch (elem_type.body.kind) {
+                        case ebm::TypeKind::STRUCT:
+                        case ebm::TypeKind::RECURSIVE_STRUCT:
+                        case ebm::TypeKind::ARRAY:
+                        case ebm::TypeKind::VECTOR: {
+                            MAYBE(elem_default, as_DEFAULT_VALUE(dctx, elem));
+                            return CODE("Array.fill[", elem_txt.to_writer(), "](", len, ")(", elem_default.to_writer(), ")");
+                        }
+                        default:
+                            break;
+                    }
+                }
                 return CODE("new Array[", elem_txt.to_writer(), "](", len, ")");
             }
             case ebm::TypeKind::STRUCT:
@@ -726,6 +750,25 @@ DEFINE_VISITOR(entry_before) {
     // into wider signed types, so plain operators remain correct there.
     config.binary_op_custom = [](Context_Expression_BINARY_OP& bctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
+        MAYBE(compared, compare_wide_integer_as_enum(bctx, [](bool, const std::string& value) {
+            return value;  // the member is widened
+        }));
+        if (compared) {
+            return std::move(*compared);
+        }
+        // `==` on arrays compares the references in Scala.
+        MAYBE(comparison, byte_sequence_comparison(bctx, false));
+        if (comparison) {
+            auto render = [&](const ByteSequence& seq) -> expected<Result> {
+                if (seq.literal) {
+                    return CODE("Array[Byte](", join_byte_values(*seq.literal, "", ".toByte"), ")");
+                }
+                return bctx.visit(seq.expr);
+            };
+            MAYBE(left, render(comparison->left));
+            MAYBE(right, render(comparison->right));
+            return CODE(comparison->equal ? "" : "!", "java.util.Arrays.equals(", left.to_writer(), ", ", right.to_writer(), ")");
+        }
         auto left_expr = bctx.get(bctx.left);
         if (!left_expr) {
             return pass;
@@ -771,6 +814,7 @@ DEFINE_VISITOR(entry_before) {
     // C-style casts; masks/shifts mirror the ebm2java rules.
     config.type_cast_custom = [](Context_Expression_TYPE_CAST& tctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
+        MAYBE_VOID(enum_value, check_integer_to_enum(tctx));
         MAYBE(target_t, tctx.get(tctx.type));
         MAYBE(src_t, tctx.get(tctx.type_cast_desc.from_type));
         if (auto lw = tctx.type_cast_desc.cast_call()) {
@@ -783,6 +827,18 @@ DEFINE_VISITOR(entry_before) {
                                      ? tctx.type_cast_desc.cast_call()->id
                                      : tctx.type_cast_desc.source_expr;
         MAYBE(src, tctx.visit(src_expr_id));
+        MAYBE(float_bits, float_field_bits(tctx));
+        if (float_bits && float_bits->bits == 32) {
+            // a u32 is a long here
+            if (float_bits->to_float) {
+                return CODE("java.lang.Float.intBitsToFloat((", src.to_writer(), ").toInt)");
+            }
+            return CODE("(java.lang.Float.floatToRawIntBits(", src.to_writer(), ").toLong & 0xFFFFFFFFL)");
+        }
+        if (float_bits) {
+            // "Raw" keeps the bits of a NaN
+            return CODE("java.lang.Double.", float_bits->to_float ? "longBitsToDouble(" : "doubleToRawLongBits(", src.to_writer(), ")");
+        }
         // Any-rendered source (VARIANT without common type / STRUCT_UNION)
         // into a concrete type: asInstanceOf (unboxes for value targets).
         if (scala_renders_any(tctx, tctx.type_cast_desc.from_type) && !scala_renders_any(tctx, tctx.type)) {
@@ -843,7 +899,15 @@ DEFINE_VISITOR(entry_before) {
         }
         if (tk == ebm::TypeKind::ENUM) {
             // enums are their base integer type; casting into the enum's base
-            // keeps the value representation.
+            // keeps the value representation. Without a base type it is an int, and
+            // the value was checked to be one.
+            auto base = target_t.body.base_type();
+            const auto source_size = src_t.body.size();
+            const bool is_long = sk == ebm::TypeKind::USIZE || (sk == ebm::TypeKind::UINT && source_size && !scala_uint_is_int(source_size->value())) ||
+                                 (sk == ebm::TypeKind::INT && source_size && !scala_int_is_int(source_size->value()));
+            if ((!base || is_nil(*base)) && is_long) {
+                return CODE("(", src.to_writer(), ").toInt");
+            }
             return src;
         }
         // arrays / structs / variants: representation is unchanged.
@@ -981,14 +1045,6 @@ DEFINE_VISITOR(entry_before) {
     };
 
     // Endian
-    config.is_little_endian_visitor = [](Context_Expression_IS_LITTLE_ENDIAN& lctx) -> expected<Result> {
-        using namespace CODEGEN_NAMESPACE;
-        if (is_nil(lctx.endian_expr)) {
-            return Result("(java.nio.ByteOrder.nativeOrder() == java.nio.ByteOrder.LITTLE_ENDIAN)");
-        }
-        auto var = lctx.identifier(lctx.endian_expr);
-        return CODE(var, " == 1");
-    };
     config.native_endian_check = "(java.nio.ByteOrder.nativeOrder() == java.nio.ByteOrder.LITTLE_ENDIAN)";
     config.little_endian_value = "1";
 
@@ -1057,6 +1113,15 @@ DEFINE_VISITOR(entry_before) {
     // Byte-level READ_DATA / WRITE_DATA. Scalar reads/writes never reach the
     // backend un-lowered (ebmgen decomposes them into readBytes + shift
     // composition), so only the bytes IO wrappers are hooked.
+    // Peeks reach read_data_bytes_io_wrapper only as plain byte arrays.
+    config.read_data_custom = [](Context_Statement_READ_DATA& rctx) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        if (rctx.read_data.attribute.is_peek() && rctx.read_data.lowered_statement()) {
+            // the reads it is lowered to do not know that they peek
+            return unexpect_error("peek is supported only for a byte array of fixed size");
+        }
+        return pass;
+    };
     config.read_data_bytes_io_wrapper = [](Context_Statement_READ_DATA& rctx, BytesType, Result target, std::string io_) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         if (rctx.read_data.lowered_statement()) {
@@ -1075,6 +1140,10 @@ DEFINE_VISITOR(entry_before) {
         w.writeln(target.to_writer(), " = ", io_, ".readBytes((", size_str, ").toLong);");
         if (track_offset) {
             ebmcodegen::util::append_runtime_offset(rctx, rctx.read_data.io_ref, w, CODE("(", size_str, ").toLong"));
+        }
+        else {
+            // a peek takes nothing
+            w.writeln(io_, ".offset -= (", size_str, ").toInt");
         }
         return w;
     };

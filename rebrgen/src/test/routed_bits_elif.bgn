@@ -1,0 +1,19 @@
+# Bit group that starts before a branch and ends inside its arms.
+# Three arms of different length through elif.
+# The values are constants so that decoding checks each field; comparing the encoded
+# bytes alone would miss a decoder and an encoder that are wrong in the same way.
+# The list form puts more data behind each element: a decoder that takes one byte
+# too many then reads the next element from the wrong place.
+format RoutedBitsElif:
+    sel :u4
+    if sel == 0:
+        a :u4(0x7)
+    elif sel == 1:
+        b :u12(0x5a7)
+    else:
+        d :u20(0x9c3e1)
+    c :u8(0xb4)
+
+format RoutedBitsElifList:
+    count :u8
+    items :[count]RoutedBitsElif

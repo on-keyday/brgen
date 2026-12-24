@@ -58,6 +58,17 @@ DEFINE_VISITOR(entry_before) {
 
     // Conditions use parentheses in Zig while loops: while (cond)
     config.use_brace_for_condition = true;
+    // `-` is not defined for unsigned integers; `-%` wraps around
+    config.unary_op_wrapper = [](Context_Expression_UNARY_OP& uctx, Result& operand) -> expected<Result> {
+        if (uctx.uop != ebm::UnaryOp::minus_sign || ebmcodegen::util::is_int_literal(uctx.get_kind(uctx.operand))) {
+            return pass;
+        }
+        MAYBE(type, uctx.get(uctx.type));
+        if (type.body.kind != ebm::TypeKind::UINT) {
+            return pass;
+        }
+        return CODE("(-% ", operand.to_writer(), ")");
+    };
 
     // Zig methods must be inside struct body
     config.methods_inner_class = true;
@@ -167,7 +178,16 @@ DEFINE_VISITOR(entry_before) {
         return CODE(str.to_writer(), "[0..]");
     };
 
-    config.binary_op_custom = [&, visit_widened, is_sequence, visit_as_slice](Context_Expression_BINARY_OP& bctx) -> expected<Result> {
+    // The value of an enum member is known at compile time. `1 << 8` has the type u8 in the
+    // EBM, but the tag type of the enum decides whether the value fits.
+    auto in_enum_member = std::make_shared<bool>(false);
+    // A string literal is a pointer to an array, a variable of [N]u8 is the array itself.
+    config.byte_array_literal_wrapper = [](Context_Statement_VARIABLE_DECL& vctx, std::string_view name, size_t length, const std::string& bytes) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        const auto& keyword = vctx.var_decl.decl_kind() == ebm::VariableDeclKind::MUTABLE ? vctx.config().variable_define_keyword : vctx.config().constant_define_keyword;
+        return CODELINE(keyword, " ", name, ": [", std::format("{}", length), "]u8 = \"", escape_bytes_as_hex(bytes), "\".*;");
+    };
+    config.binary_op_custom = [&, visit_widened, is_sequence, visit_as_slice, in_enum_member](Context_Expression_BINARY_OP& bctx) -> expected<Result> {
         // Zig has no == on arrays, slices or strings: compare the elements
         if ((bctx.bop == ebm::BinaryOp::equal || bctx.bop == ebm::BinaryOp::not_equal) && is_sequence(bctx.left) && is_sequence(bctx.right)) {
             MAYBE(left_expr, ctx.get(bctx.left));
@@ -196,6 +216,17 @@ DEFINE_VISITOR(entry_before) {
             return pass;
         }
         MAYBE(left, ctx.visit(bctx.left));
+        // An int literal (casts of one are dropped as well) is a comptime_int, which
+        // cannot be shifted by an amount only known at run time
+        auto left_ref = bctx.left;
+        while (bctx.is(ebm::ExpressionKind::TYPE_CAST, left_ref)) {
+            MAYBE(source, bctx.get_field<"type_cast_desc.source_expr">(left_ref));
+            left_ref = source;
+        }
+        if (is_int_literal(bctx.get_kind(left_ref)) && !*in_enum_member) {
+            MAYBE(type, ctx.visit(bctx.type));
+            left = CODE("@as(", type.to_writer(), ", ", left.to_writer(), ")");
+        }
         // Check if RHS is a TYPE_CAST and unwrap it
         auto rhs_kind = bctx.get_kind(bctx.right);
         Result right_inner;
@@ -220,6 +251,13 @@ DEFINE_VISITOR(entry_before) {
 
     // Pointer type: ?*T (nullable pointer in Zig)
     config.pointer_type_wrapper = [](Result elem_type) -> expected<Result> {
+        return CODE("?*", elem_type.to_writer());
+    };
+
+    // Recursive struct field: ?*T. A struct cannot hold itself by value; decode
+    // allocates the child with its allocator (INIT_CHECK field_init_decode).
+    config.recursive_struct_type_wrapper = [&](Result elem_type) -> expected<Result> {
+        ctx.config().has_recursive_struct = true;
         return CODE("?*", elem_type.to_writer());
     };
 
@@ -266,7 +304,9 @@ DEFINE_VISITOR(entry_before) {
         auto name = ectx.identifier();
         bool has_base = !is_nil(ectx.enum_decl.base_type);
         if (!has_base) {
-            w.writeln("pub const ", name, " = enum {");
+            // The members have values of their own, and an integer of any width is converted
+            // to the enum: an inferred tag type holds neither
+            w.writeln("pub const ", name, " = enum(u64) {");
         }
         else {
             MAYBE(type, ctx.visit(ectx.enum_decl.base_type));
@@ -288,24 +328,25 @@ DEFINE_VISITOR(entry_before) {
                     w.writeln("_,");
                 }
             }
+            else {
+                w.writeln("_,");
+            }
         }
         w.writeln("};");
         return w;
     };
 
-    // Enum member: name = value, (only when base type exists; otherwise just name,)
-    config.enum_member_decl_visitor = [&](Context_Statement_ENUM_MEMBER_DECL& mctx) -> expected<Result> {
+    // Enum member: name = value,
+    config.enum_member_decl_visitor = [&, in_enum_member](Context_Statement_ENUM_MEMBER_DECL& mctx) -> expected<Result> {
         auto member_name = mctx.identifier();
         if (is_nil(mctx.enum_member_decl.value)) {
             return CODELINE(member_name, ",");
         }
+        *in_enum_member = true;
+        const auto leave = futils::helper::defer([&] {
+            *in_enum_member = false;
+        });
         MAYBE(value_expr, ctx.visit(mctx.enum_member_decl.value));
-        // Check if the parent enum has a base type
-        MAYBE(parent_enum, mctx.get_field<"enum_decl">(mctx.enum_member_decl.enum_decl));
-        if (is_nil(parent_enum.base_type)) {
-            // No base type: Zig inferred enums cannot have explicit values
-            return CODELINE(member_name, ",");
-        }
         return CODELINE(member_name, " = ", value_expr.to_writer(), ",");
     };
 
@@ -365,7 +406,37 @@ DEFINE_VISITOR(entry_before) {
     // Zig free functions: pub fn name(params...) RetType { ... }
     // Setters are prefixed with set_ to avoid duplicate names with getters
 
+    config.function_body_prologue = [](Context_Statement_FUNCTION_DECL& fctx) -> expected<Result> {
+        CodeWriter w;
+        if (fctx.config().function_peeks) {
+            MAYBE(param0, fctx.get_field<"container.0">(&fctx.func_decl.params));
+            auto io = std::string(fctx.identifier(param0));
+            w.writeln("var ", io, "Peek: BrgenPeekStream = undefined;");
+            w.writeln("const ", io, " = brgen_peekable(&", io, "Given, &", io, "Peek);");
+        }
+        return w;
+    };
     config.function_decl_custom = [](Context_Statement_FUNCTION_DECL& ctx) -> expected<Result> {
+        ctx.config().function_peeks = false;
+        ctx.config().current_function_kind = ctx.func_decl.kind;
+        if (ctx.func_decl.kind == ebm::FunctionKind::DECODE) {
+            bool peeks = false;
+            auto finder = make_visitor<void>(ctx.visitor)
+                              .name("PeekFinder")
+                              .not_before_or_after()
+                              .not_context("Type")
+                              .on([&](auto&& self, Context_Statement_READ_DATA& ctx) -> expected<void> {
+                                  peeks = peeks || ctx.read_data.attribute.is_peek();
+                                  if (auto low = ctx.read_data.lowered_statement()) {
+                                      MAYBE_VOID(lowered, ctx.visit(self, low->io_statement.id));
+                                  }
+                                  return {};
+                              })
+                              .on_default_traverse_children()
+                              .build();
+            MAYBE_VOID(found, ctx.visit<void>(finder, ctx.func_decl.body));
+            ctx.config().function_peeks = peeks;
+        }
         if (ctx.func_decl.kind == ebm::FunctionKind::DECODE) {
             if (auto found = ctx.config().needs_allocation.find(ctx.item_id); found != ctx.config().needs_allocation.end()) {
                 ctx.config().current_param_needs_allocation = found->second;
@@ -447,6 +518,17 @@ DEFINE_VISITOR(entry_before) {
             func_name = *inner + "_" + func_name;
         }
 
+        if (fctx.config().function_peeks) {
+            // a zig local cannot shadow a parameter; the body keeps the name of the reader
+            MAYBE(param0, fctx.get_field<"container.0">(&fctx.func_decl.params));
+            auto io = std::string(fctx.identifier(param0));
+            auto text = params.to_string();
+            if (!text.starts_with(io + ":")) {
+                return unexpect_error("the first parameter of a decode function is not its reader: {}", text);
+            }
+            params = CodeWriter{};
+            params.write(io, "Given", text.substr(io.size()));
+        }
         if (!is_nil(fctx.func_decl.parent_format)) {
             auto struct_name = ctx.identifier(fctx.func_decl.parent_format);
             // Method: pub fn name(self: *StructName, params...) RetType {
@@ -470,22 +552,49 @@ DEFINE_VISITOR(entry_before) {
             if (fctx.func_decl.kind == ebm::FunctionKind::DECODE) {
                 w.writeln("_ = &allocator;");
             }
-            // Suppress unused parameter warnings for state variables and the
-            // RuntimeState companion (zig errors on unused parameters)
-            for (auto& param_ref : fctx.func_decl.params.container) {
-                auto param = fctx.get_field<"param_decl">(param_ref);
-                if (param && (param->is_state_variable() || param->is_runtime_state())) {
-                    auto param_name = ctx.identifier(param_ref);
-                    w.writeln("_ = &", param_name, ";");
+            // zig refuses a parameter that is not used. `&` is accepted also when it is used
+            if (!is_nil(fctx.func_decl.parent_format)) {
+                w.writeln("_ = &self;");
+            }
+            for (size_t i = 0; i < fctx.func_decl.params.container.size(); i++) {
+                if (i == 0 && fctx.config().function_peeks) {
+                    continue;  // renamed above, and read by the peeking reader
                 }
+                w.writeln("_ = &", ctx.identifier(fctx.func_decl.params.container[i]), ";");
             }
         }
+        fctx.config().in_function = true;
         return w;
+    };
+
+    // The elements of an array of structs start with the defaults of their fields.
+    // std.mem.zeroes cannot fill a struct that holds a union.
+    auto array_default = [&](auto&& self, ebm::TypeRef array_type) -> expected<std::string> {
+        MAYBE(type, ctx.get(array_type));
+        MAYBE(type_str, ctx.visit(array_type));
+        MAYBE(element_type, type.body.element_type());
+        MAYBE(length, type.body.length());
+        const auto element_kind = ctx.get_kind(element_type);
+        const bool is_struct = element_kind == ebm::TypeKind::STRUCT || element_kind == ebm::TypeKind::RECURSIVE_STRUCT;
+        if (!is_struct && element_kind != ebm::TypeKind::ARRAY) {
+            return std::format("std.mem.zeroes({})", type_str.to_string());
+        }
+        MAYBE(element_str, ctx.visit(element_type));
+        // A recursive struct element is ?*T (recursive_struct_type_wrapper), null until decoded.
+        std::string element = element_kind == ebm::TypeKind::RECURSIVE_STRUCT ? "null" : ".{}";
+        if (!is_struct) {
+            MAYBE(nested, self(self, element_type));
+            if (nested.starts_with("std.mem.zeroes")) {
+                return std::format("std.mem.zeroes({})", type_str.to_string());
+            }
+            element = nested;
+        }
+        return std::format("[_]{}{{{}}} ** {}", element_str.to_string(), element, length.value());
     };
 
     // === Field declaration ===
     // Zig struct fields: name: Type = default,
-    config.field_decl_custom = [&](Context_Statement_FIELD_DECL& fctx) -> expected<Result> {
+    config.field_decl_custom = [&, array_default](Context_Statement_FIELD_DECL& fctx) -> expected<Result> {
         if (fctx.field_decl.is_state_variable()) {
             return CodeWriter{};
         }
@@ -510,19 +619,30 @@ DEFINE_VISITOR(entry_before) {
                 case ebm::TypeKind::VECTOR:
                     default_val = " = .{}";
                     break;
-                case ebm::TypeKind::ARRAY:
-                    default_val = " = std.mem.zeroes(" + type.to_string() + ")";
+                case ebm::TypeKind::ARRAY: {
+                    MAYBE(array_value, array_default(array_default, fctx.field_decl.field_type));
+                    default_val = " = " + array_value;
                     break;
+                }
                 case ebm::TypeKind::STRUCT:
                     default_val = " = .{}";
                     break;
                 case ebm::TypeKind::OPTIONAL:
                 case ebm::TypeKind::PTR:
+                case ebm::TypeKind::RECURSIVE_STRUCT:
                     default_val = " = null";
                     break;
                 case ebm::TypeKind::ENUM:
                     default_val = " = undefined";
                     break;
+                case ebm::TypeKind::STRUCT_UNION: {
+                    // tagged union of the alternatives (Statement_FIELD_DECL_before_class.hpp)
+                    MAYBE(members, get_struct_union_members(fctx, fctx.field_decl.field_type));
+                    if (!members.empty()) {
+                        default_val = " = .none";
+                    }
+                    break;
+                }
                 default:
                     default_val = " = undefined";
                     break;
@@ -533,15 +653,83 @@ DEFINE_VISITOR(entry_before) {
 
     // === Type cast ===
     // Zig requires explicit builtins for type conversions
+    config.variant_setter_guard = [](Context_Statement_BLOCK& bctx, const VariantUnwrap& unwrap) -> expected<Result> {
+        MAYBE(value, bctx.visit(unwrap.value));
+        MAYBE(index, variant_member_index(bctx, unwrap.variant, unwrap.member));
+        bctx.config().checked_variant_casts.insert(get_id(unwrap.cast));
+        CodeWriter w;
+        w.writeln("if (", value.to_writer(), std::format(" != .v{}) {{", index));
+        w.indent_writeln("return false;");
+        w.writeln("}");
+        return w;
+    };
+
     config.type_cast_custom = [&, visit_widened](Context_Expression_TYPE_CAST& tctx) -> expected<Result> {
+        const auto is_integer = [&](ebm::TypeRef type) {
+            return ctx.is(ebm::TypeKind::INT, type) || ctx.is(ebm::TypeKind::UINT, type) || ctx.is(ebm::TypeKind::USIZE, type);
+        };
+        if (auto cast_call = tctx.type_cast_desc.cast_call()) {
+            // The value of a struct as an integer is the result of its method (e.g. VarInt.u64)
+            MAYBE(value, tctx.visit(cast_call->id));
+            MAYBE(call, tctx.get(cast_call->id));
+            if (get_id(call.body.type) == get_id(tctx.type)) {
+                return value;
+            }
+            if (!is_integer(call.body.type) || !is_integer(tctx.type)) {
+                return unexpect_error("unsupported cast of the result of a method that is not an integer");
+            }
+            MAYBE(integer_type, tctx.visit(tctx.type));
+            return CODE("@as(", integer_type.to_writer(), ", @intCast(", value.to_writer(), "))");
+        }
         MAYBE(source_expr, visit_widened(visit_widened, tctx.type_cast_desc.source_expr));
         if (is_int_literal(ctx.get_kind(tctx.type_cast_desc.source_expr))) {
             return source_expr;  // for int literals, just return the literal without a cast (Zig can infer the type)
         }
         MAYBE(target_type, ctx.visit(tctx.type));
+        if (const auto variant_cast = variant_cast_of(tctx); variant_cast != VariantCast::none) {
+            const bool wrap = variant_cast == VariantCast::to_variant;
+            const auto from_type = tctx.type_cast_desc.from_type;
+            MAYBE(index, variant_member_index(tctx, wrap ? tctx.type : from_type, wrap ? from_type : tctx.type));
+            if (wrap) {
+                return CODE(target_type.to_writer(), std::format("{{ .v{} = ", index), source_expr.to_writer(), " }");
+            }
+            if (!tctx.config().checked_variant_casts.contains(get_id(tctx.item_id))) {
+                return unexpect_error("unsupported use of a union without a common type as one of its members outside of a setter");
+            }
+            return CODE(source_expr.to_writer(), std::format(".v{}", index));
+        }
+        MAYBE(extension, sign_extension_of_cast(tctx));
+        if (extension && !ctx.is(ebm::TypeKind::USIZE, tctx.type_cast_desc.from_type)) {
+            MAYBE(source_type, ctx.get(tctx.type_cast_desc.from_type));
+            const auto source_size = source_type.body.size();
+            if (source_size && source_size->value() > extension->bits) {
+                // Take the low bits. @intCast panics if the value does not fit
+                return CODE("@as(", target_type.to_writer(), ", @bitCast(@as(u", std::to_string(extension->bits), ", @truncate(",
+                            source_type.body.kind == ebm::TypeKind::INT ? "@as(u" + std::to_string(source_size->value()) + ", @bitCast(" : "",
+                            source_expr.to_writer(), source_type.body.kind == ebm::TypeKind::INT ? "))" : "", "))))");
+            }
+        }
         auto cast_kind = tctx.type_cast_desc.cast_kind;
-        // Decided by the types: the converter classifies this cast as OTHER, not ARRAY_TO_VECTOR
-        if (ctx.is(ebm::TypeKind::VECTOR, tctx.type) && ctx.is(ebm::TypeKind::ARRAY, tctx.type_cast_desc.from_type)) {
+        // The getter and the setter of a member of a union that is a float of another size in
+        // each arm convert the value between the type of the arm and the common type. What a
+        // cast like `f32(x)` written in a .bgn means is not decided, so only these change.
+        // the union is written as its common type
+        const auto is_float = [&](ebm::TypeRef type) {
+            if (auto common = ctx.template get_field<"variant_desc.common_type">(type); common && !is_nil(*common)) {
+                type = *common;
+            }
+            return ctx.is(ebm::TypeKind::FLOAT, type);
+        };
+        if (tctx.config().in_function && is_float(tctx.type) && is_float(tctx.type_cast_desc.from_type) &&
+            (tctx.config().current_function_kind == ebm::FunctionKind::PROPERTY_GETTER ||
+             tctx.config().current_function_kind == ebm::FunctionKind::PROPERTY_SETTER)) {
+            return CODE("@as(", target_type.to_writer(), ", @floatCast(", source_expr.to_writer(), "))");
+        }
+        MAYBE(vector_cast, vector_cast_of(tctx));
+        if (vector_cast == VectorCast::from_vector) {
+            return source_expr;
+        }
+        if (vector_cast == VectorCast::from_array) {
             // Borrow the array as a full list (no allocation, so nothing to free)
             auto array = source_expr.to_string();
             return CODE(target_type.to_writer(), "{ .items = @constCast(", array, "[0..]), .capacity = ", array, ".len }");
@@ -549,6 +737,10 @@ DEFINE_VISITOR(entry_before) {
         switch (cast_kind) {
             case ebm::CastType::ENUM_TO_INT:
                 // Zig: @intFromEnum(expr)
+                if (auto base = ctx.template get_field<"base_type">(tctx.type_cast_desc.from_type); !base || is_nil(*base)) {
+                    // The tag type of an enum without a base type is u64
+                    return CODE("@as(", target_type.to_writer(), ", @intCast(@intFromEnum(", source_expr.to_writer(), ")))");
+                }
                 return CODE("@intFromEnum(", source_expr.to_writer(), ")");
             case ebm::CastType::INT_TO_ENUM:
                 // @enumFromInt takes its target from the result type, which e.g. a
@@ -597,14 +789,21 @@ DEFINE_VISITOR(entry_before) {
     };
 
     // === Default value ===
-    // Zig arrays: [N]T needs `.{0} ** N` or `std.mem.zeroes([N]T)`, but simplest is to use undefined
+    // Zig arrays: [N]T is filled by array_default
     // Zig vectors/slices: &.{} is fine
-    config.default_value_custom = [&](Context_Expression_DEFAULT_VALUE& dctx) -> expected<Result> {
+    config.default_value_custom = [&, array_default](Context_Expression_DEFAULT_VALUE& dctx) -> expected<Result> {
         MAYBE(type, dctx.get(dctx.type));
         if (type.body.kind == ebm::TypeKind::ARRAY) {
-            // For arrays, use std.mem.zeroes which works for any array type
-            MAYBE(typ_txt, dctx.visit(dctx.type));
-            return CODE("std.mem.zeroes(", typ_txt.to_writer(), ")");
+            MAYBE(value, array_default(array_default, dctx.type));
+            return Result(value);
+        }
+        if (type.body.kind == ebm::TypeKind::ENUM) {
+            MAYBE(enum_type, dctx.visit(dctx.type));
+            return CODE("@as(", enum_type.to_writer(), ", @enumFromInt(0))");
+        }
+        // A recursive struct value is ?*T, null until decoded.
+        if (type.body.kind == ebm::TypeKind::RECURSIVE_STRUCT) {
+            return CODE("null");
         }
         return pass;
     };
@@ -675,36 +874,84 @@ DEFINE_VISITOR(entry_before) {
     };
 
     // === Init check ===
-    // Zig bare unions require setting the active field before accessing it.
-    // For union_init_decode/union_set: assign the default value to activate the correct union field.
-    // For union_init_encode/union_get: verify the active field (assertion).
+    // Variants are tagged unions (`none` until an alternative is set):
+    // - union_init_decode: activate the alternative with its defaults (always,
+    //   so a value decoded before leaves nothing behind).
+    // - union_set: activate it only if another one is active, so a setter
+    //   keeps the fields already there.
+    // - union_get: a getter returns null when another one is active.
+    // - union_init_encode: encoding fails when another one is active; an
+    //   alternative without fields is created, as a value built by hand has
+    //   no way to set it.
     // For field_init_*: no-op (Zig structs have defaults).
     config.init_check_visitor = [&](Context_Statement_INIT_CHECK& ictx) -> expected<Result> {
         if (ictx.init_check.init_check_type == ebm::InitCheckType::field_init_encode ||
             ictx.init_check.init_check_type == ebm::InitCheckType::field_init_decode) {
-            return CodeWriter{};
-        }
-        if (ictx.init_check.init_check_type == ebm::InitCheckType::union_init_decode ||
-            ictx.init_check.init_check_type == ebm::InitCheckType::union_set) {
-            // Set the active union field by assigning default value
-            MAYBE(field_txt, ictx.visit(ictx.init_check.target_field));
-            // expect_value is a DEFAULT_VALUE expression whose type points to the union member struct
-            MAYBE(expect_expr, ictx.get(ictx.init_check.expect_value));
-            // Get the struct declaration from the type, then use its identifier as the union field name
-            auto struct_ref = ictx.get_field<"body.id">(expect_expr.body.type);
-            if (struct_ref) {
-                // Union field names use tmp{id} format (see Statement_FIELD_DECL_before_class.hpp)
-                auto member_name = std::format("tmp{}", get_id(*struct_ref));
-                return CODELINE(field_txt.to_writer(), " = .{ .", member_name, " = .{} };");
+            // A recursive struct field (?*T): encode needs it to be set; decode
+            // allocates it if missing and starts it from the defaults, so nothing
+            // of a value decoded before is left in it.
+            MAYBE(field_type, ictx.get_field<"body.type.instance">(ictx.init_check.target_field));
+            if (field_type.body.kind != ebm::TypeKind::RECURSIVE_STRUCT) {
+                return CodeWriter{};
             }
+            MAYBE(field, ictx.visit(ictx.init_check.target_field));
+            CodeWriter w;
+            w.writeln("if (", field.to_writer(), " == null) {");
+            if (ictx.init_check.init_check_type == ebm::InitCheckType::field_init_encode) {
+                w.indent_writeln("return error.ValidationFailed; // the recursive field is not set");
+                w.writeln("}");
+                return w;
+            }
+            MAYBE(struct_id, field_type.body.id());
+            auto struct_name = ictx.identifier(from_weak(struct_id));
+            w.indent_writeln(field.to_writer(), " = try allocator.create(", struct_name, ");");
+            w.writeln("}");
+            w.writeln(field.to_writer(), ".?.* = .{};");
+            return w;
+        }
+        MAYBE(field_txt, ictx.visit(ictx.init_check.target_field));
+        // expect_value is a DEFAULT_VALUE expression whose type points to the union member struct
+        MAYBE(expect_expr, ictx.get(ictx.init_check.expect_value));
+        auto struct_ref = ictx.get_field<"body.id">(expect_expr.body.type);
+        if (!struct_ref) {
             return CodeWriter{};
         }
-        if (ictx.init_check.init_check_type == ebm::InitCheckType::union_init_encode ||
-            ictx.init_check.init_check_type == ebm::InitCheckType::union_get) {
-            // For encode/get, we just skip (Zig runtime safety will catch wrong access)
-            return CodeWriter{};
+        // Union field names use tmp{id} format (see Statement_FIELD_DECL_before_class.hpp)
+        auto member_name = std::format("tmp{}", get_id(*struct_ref));
+        auto activate = std::format("{} = .{{ .{} = .{{}} }};", field_txt.to_string(), member_name);
+        auto not_active = std::format("{} != .{}", field_txt.to_string(), member_name);
+        CodeWriter w;
+        switch (ictx.init_check.init_check_type) {
+            case ebm::InitCheckType::union_init_decode:
+                w.writeln(activate);
+                break;
+            case ebm::InitCheckType::union_set:
+                w.writeln("if (", not_active, ") {");
+                w.indent_writeln(activate);
+                w.writeln("}");
+                break;
+            case ebm::InitCheckType::union_get:
+                w.writeln("if (", not_active, ") {");
+                w.indent_writeln("return null;");
+                w.writeln("}");
+                break;
+            case ebm::InitCheckType::union_init_encode: {
+                auto fields = ictx.get_field<"body.id.struct_decl.fields">(expect_expr.body.type);
+                bool empty_variant = fields && fields->container.empty();
+                w.writeln("if (", not_active, ") {");
+                if (empty_variant) {
+                    w.indent_writeln(activate);
+                }
+                else {
+                    w.indent_writeln("return error.ValidationFailed; // the union field does not hold the alternative being encoded");
+                }
+                w.writeln("}");
+                break;
+            }
+            default:
+                break;
         }
-        return CodeWriter{};
+        return w;
     };
 
     // === Index access ===
@@ -743,10 +990,11 @@ DEFINE_VISITOR(entry_before) {
             {
                 auto scope = w.indent_scope();
                 w.writeln("const sub_len = @as(usize, @intCast(", length_str.to_writer(), "));");
-                w.writeln("const sub_buf = try ", alloc_name, ".alloc(u8, sub_len);");
-                w.writeln("defer ", alloc_name, ".free(sub_buf);");
-                w.writeln("try ", parent_io_, ".readNoEof(sub_buf);");
-                w.writeln("var sub_stream = std.io.fixedBufferStream(sub_buf);");
+                sctx.config().use_read_list_helper = true;
+                w.writeln("var sub_buf: std.ArrayListUnmanaged(u8) = .{};");
+                w.writeln("defer sub_buf.deinit(", alloc_name, ");");
+                w.writeln("try brgen_read_list(", parent_io_, ", &sub_buf, ", alloc_name, ", sub_len);");
+                w.writeln("var sub_stream = std.io.fixedBufferStream(sub_buf.items);");
                 w.writeln("var ", io_, " = sub_stream.reader();");
                 w.writeln("_ = &", io_, ";");
                 if (track_offset) {
@@ -800,6 +1048,10 @@ DEFINE_VISITOR(entry_before) {
 
     // READ_DATA: bytes 型 I/O (VECTORIZED_IO/lowered fallback は default で処理)
     config.read_data_bytes_io_wrapper = [&](Context_Statement_READ_DATA& rctx, BytesType cand, Result target, std::string io_) -> expected<Result> {
+        if (rctx.read_data.attribute.is_peek() && (rctx.read_data.lowered_statement() || cand != BytesType::array || !rctx.read_data.size.size())) {
+            // the reads it is lowered to do not know that they peek
+            return unexpect_error("peek is supported only for a byte array of fixed size");
+        }
         // If there's a lowered statement (e.g. offset-based read, ARRAY_FOR_EACH),
         // delegate to the default lowered fallback
         if (rctx.read_data.lowered_statement()) {
@@ -809,6 +1061,14 @@ DEFINE_VISITOR(entry_before) {
         if (cand == BytesType::array) {
             MAYBE(size_str, get_size_str(rctx, rctx.read_data.size));
             w.writeln("try ", io_, ".readNoEof(", target.to_writer(), "[0..", size_str, "]);");
+            if (rctx.read_data.attribute.is_peek()) {
+                if (!rctx.config().function_peeks || rctx.get_kind(rctx.read_data.io_ref) != ebm::StatementKind::PARAMETER_DECL) {
+                    return unexpect_error("peek is supported only on the reader that a decode function is given");
+                }
+                rctx.config().peek_size = std::max(rctx.config().peek_size, rctx.read_data.size.size()->value());
+                w.writeln("try brgen_unread(", io_, ", ", target.to_writer(), "[0..", size_str, "]);");
+                return w;
+            }
             ebmcodegen::util::append_runtime_offset(rctx, rctx.read_data.io_ref, w, size_str);
         }
         else {
@@ -838,10 +1098,10 @@ DEFINE_VISITOR(entry_before) {
                 ebmcodegen::util::append_runtime_offset(rctx, rctx.read_data.io_ref, w, target.to_string() + ".items.len");
             }
             else {
-                // ArrayListUnmanaged: resize then read into items
+                // ArrayListUnmanaged
                 MAYBE(size_str, get_size_str(rctx, rctx.read_data.size));
-                w.writeln("try ", target.to_writer(), ".resize(allocator, ", size_str, ");");
-                w.writeln("try ", io_, ".readNoEof(", target.to_writer(), ".items);");
+                rctx.config().use_read_list_helper = true;
+                w.writeln("try brgen_read_list(", io_, ", &", target.to_writer(), ", allocator, ", size_str, ");");
                 ebmcodegen::util::append_runtime_offset(rctx, rctx.read_data.io_ref, w, size_str);
             }
         }

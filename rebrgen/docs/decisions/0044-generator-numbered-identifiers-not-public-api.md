@@ -41,3 +41,11 @@ encode/decode」だけにする。
 - property accessor は nil-name 由来でも public のままにする場合がある
   (encode/decode のように公開契約の一部であるもの)。基準は「利用者が
   正常系で呼ぶ必要があるか」。
+
+## 例外: C# の名前の無い入れ子の format (2026-12-25)
+
+- C# は field の型を field より狭い公開範囲にできない (CS0053)。
+- 名前の無い入れ子の format (`inner :format:`) の型は、.bgn の著者が名前を付けた public な field の型になる。
+- そのため ebm2csharp では、この型の class だけを public にする。variant の arm は internal のまま。
+- 名前 (tmpN) は番号なので安定しない。生成 code のその class に、そのことを 1 行の comment で書く。番号の安定化は別の議題で扱う。
+- 同じ制約を持つ言語は今は無いので、C# 限定とする。

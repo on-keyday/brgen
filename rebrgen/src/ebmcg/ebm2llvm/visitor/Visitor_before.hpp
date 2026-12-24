@@ -51,6 +51,9 @@ std::unordered_map<std::uint64_t, std::string> ref_var_addr;
 // defined before any getelementptr into it
 CodeWriter type_defs;
 
+// @__brgen_bytes_equal is called
+bool use_bytes_equal = false;
+
 // function definitions produced while emitting a type (variant arm structs
 // visited from emit_union_type); flushed at the module tail
 CodeWriter deferred_funcs;

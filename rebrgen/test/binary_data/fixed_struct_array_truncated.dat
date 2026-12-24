@@ -1,0 +1,2 @@
+# fixed_struct_array: M{c=[N{n=1, data=[1]}, N{n=2, data=[3, then the input ends
+01 00 01 02 00 03 00

@@ -1,0 +1,10 @@
+format P:
+    x :u8
+format Q:
+    y :u16
+format M:
+    k :u8
+    if k == 0:
+        a :P
+    else:
+        a :Q

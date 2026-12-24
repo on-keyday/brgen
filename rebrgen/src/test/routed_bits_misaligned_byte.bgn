@@ -1,0 +1,12 @@
+# Bit group that starts before a branch and ends inside its arms.
+# `pre` is a whole byte that does not start on a byte boundary.
+# The values are constants so that decoding checks each field; comparing the encoded
+# bytes alone would miss a decoder and an encoder that are wrong in the same way.
+format RoutedBitsMisalignedByte:
+    sel :u4
+    pre :u8(0xa7)
+    if sel == 0:
+        a :u4(0x4)
+    else:
+        b :u12(0xcb4)
+    c :u8(0x96)

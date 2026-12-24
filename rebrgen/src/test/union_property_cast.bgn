@@ -1,0 +1,45 @@
+# The getter and the setter of a union field whose members have no common type
+
+format Small:
+    x :u8
+
+format Large:
+    y :u16
+
+format UnionOfArrays:
+    k :u8
+    if k == 0:
+        a :[4]u8
+    else:
+        a :[16]u8
+
+format UnionOfVectors:
+    k :u8
+    if k == 0:
+        a :[k]u8
+    elif k < 4:
+        a :[k]u8
+    else:
+        a :[..]u8
+
+format UnionOfStructs:
+    k :u8
+    if k == 0:
+        a :Small
+    else:
+        a :Large
+
+format UnionOfStructVectors:
+    k :u8
+    if k == 0:
+        a :[2]Small
+    else:
+        a :[k]Large
+
+format UnionOfOther:
+    k :u8
+    match k:
+        0 => a :u8
+        1 => a :Small
+        2 => a :[3]u8
+        3 => a :[k]u8

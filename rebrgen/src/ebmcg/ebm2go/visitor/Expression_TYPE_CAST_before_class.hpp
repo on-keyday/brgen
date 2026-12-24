@@ -69,6 +69,14 @@ DEFINE_VISITOR(Expression_TYPE_CAST_before) {
     }
     auto target_type = ctx.module().get_type(ctx.type);
     if (!target_type) return pass;
+    // `<[]u8>(arr)` with arr a [N]u8: Go cannot convert an array to a slice. Slice a copy
+    // of it; passing it as an argument works even when arr is not addressable.
+    if (source_type->body.kind == ebm::TypeKind::ARRAY && target_type->body.kind == ebm::TypeKind::VECTOR) {
+        MAYBE(source_type_str, ctx.visit(ctx.type_cast_desc.from_type));
+        MAYBE(target_type_str, ctx.visit(ctx.type));
+        MAYBE(source_expr_str, ctx.visit(ctx.type_cast_desc.source_expr));
+        return CODE("func(a ", source_type_str.to_writer(), ") ", target_type_str.to_writer(), " { return a[:] }(", source_expr_str.to_writer(), ")");
+    }
     if (ctx.type_cast_desc.cast_kind == ebm::CastType::FLOAT_TO_INT_BIT) {
         MAYBE(target_size, target_type->body.size());
         MAYBE(target_type_str, ctx.visit(ctx.type));
@@ -96,6 +104,11 @@ DEFINE_VISITOR(Expression_TYPE_CAST_before) {
             ctx.config().imports.insert("math");
             return CODE("math.Float64frombits(", source_expr_str.to_writer(), ")");
         }
+    }
+    MAYBE(extension, sign_extension_of_cast(ctx));
+    if (extension && extension->shift() != 0) {
+        MAYBE(source_expr_str, ctx.visit(extension->source));
+        return CODE(std::format("(int{0}(uint{0}({1}) << {2}) >> {2})", extension->storage, source_expr_str.to_string(), extension->shift()));
     }
     /*here to write the hook*/
     return pass;

@@ -83,5 +83,12 @@ DEFINE_VISITOR(Expression_TYPE_CAST_before) {
         return ctx.visit(ctx.type_cast_desc.source_expr);
     }
 
+    MAYBE(float_bits, float_field_bits(ctx));
+    if (float_bits) {
+        ctx.config().use_float_bits_helpers = true;
+        MAYBE(source, ctx.visit(ctx.type_cast_desc.source_expr));
+        return CODE("ebmFloat", std::to_string(float_bits->bits), float_bits->to_float ? "FromBits(" : "Bits(", source.to_writer(), ")");
+    }
+
     return pass;
 }

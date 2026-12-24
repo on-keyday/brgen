@@ -1,0 +1,10 @@
+enum Kind:
+    :u8
+    First = 1
+    Second = 2
+    Large = 200
+
+format Kinds:
+    count :u8
+    kinds :[count]Kind
+    rest :[..]Kind

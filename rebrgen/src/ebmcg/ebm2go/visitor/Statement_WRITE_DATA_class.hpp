@@ -55,6 +55,12 @@ DEFINE_VISITOR(Statement_WRITE_DATA) {
             return wctx.visit(low->io_statement.id);
         }
     }
+    // a field inside a bit group is not on a byte boundary: neither the single-byte
+    // path nor the bytes path below may touch the stream for it
+    MAYBE(bit_shift, get_bit_shift_lowering(ctx, ctx.write_data));
+    if (!is_nil(bit_shift)) {
+        return ctx.visit(bit_shift);
+    }
     if (is_single_byte_io(ctx, ctx.write_data) && ctx.config().io_strategy.is_reader_writer()) {  // currently, only for u8
         MAYBE(target, ctx.visit(ctx.write_data.target));
         if (ctx.is(ebm::TypeKind::ARRAY, ctx.write_data.data_type)) {
@@ -191,5 +197,7 @@ DEFINE_VISITOR(Statement_WRITE_DATA) {
     if (auto lw = wctx.write_data.lowered_statement()) {
         return wctx.visit(lw->io_statement.id);
     }
+    // Nothing above handles this node
+    MAYBE_VOID(whole_bytes, ebmcodegen::util::check_whole_bytes_io(wctx, wctx.write_data.size, wctx.write_data.field, "write"));
     return "/* not implemented write data */";
 }

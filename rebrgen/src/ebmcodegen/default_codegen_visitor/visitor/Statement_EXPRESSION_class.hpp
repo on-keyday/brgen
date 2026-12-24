@@ -19,6 +19,9 @@
 #include "../codegen.hpp"
 DEFINE_VISITOR(Statement_EXPRESSION) {
     using namespace CODEGEN_NAMESPACE;
+    if (ctx.get_kind(ctx.expression) == ebm::ExpressionKind::RANGE) {
+        return "";  // `..` alone is a statement that does nothing
+    }
     auto writer_added = ctx.add_writer();
     MAYBE(r, ctx.visit(ctx.expression));
     MAYBE(got, ctx.get_writer());

@@ -180,6 +180,33 @@ namespace ebmcodegen::util {
         return ebmgen::unexpect_error("unsupported size: {}", to_string(s.unit));
     }
 
+    // The length before its conversion to the type of sizes and counters, if it is an
+    // unsigned integer of `min_bits` or more: such a one may not fit in the integer type
+    // the target language uses for sizes.
+    ebmgen::expected<std::optional<ebm::ExpressionRef>> find_unsigned_length(auto&& ctx, ebm::ExpressionRef length, size_t min_bits) {
+        ebmgen::MappingTable& m = get_visitor(ctx).module_;
+        for (;;) {
+            MAYBE(expr, m.get_expression(length));
+            MAYBE(type, m.get_type(expr.body.type));
+            const ebm::Type* int_type = &type;
+            if (auto base = type.body.base_type(); base && type.body.kind == ebm::TypeKind::ENUM && !is_nil(*base)) {
+                MAYBE(base_type, m.get_type(*base));
+                int_type = &base_type;
+            }
+            if (int_type->body.kind == ebm::TypeKind::UINT) {
+                if (int_type->body.size()->value() >= min_bits) {
+                    return length;
+                }
+                return std::nullopt;
+            }
+            auto cast = expr.body.type_cast_desc();
+            if (!cast || int_type->body.kind == ebm::TypeKind::INT) {
+                return std::nullopt;
+            }
+            length = cast->source_expr;
+        }
+    }
+
     ebmgen::expected<size_t> get_type_size_bit(auto&& ctx, ebm::TypeRef type_ref) {
         ebmgen::MappingTable& m = get_visitor(ctx).module_;
         MAYBE(type, m.get_type(type_ref));
@@ -573,6 +600,42 @@ namespace ebmcodegen::util {
         return result;
     }
 
+    // Formats written inside a struct (`inner :format:`, `x :format Item:`) are
+    // listed only in the struct's nested_types, never in the program block, so the
+    // generator that emits the struct has to emit them too. `emit` receives the code
+    // of each nested struct, visited the usual way.
+    // A named nested format is emitted under its own name next to the other types,
+    // so a name that another struct or enum already has is refused with a reason.
+    // Unnamed ones keep their numbered name.
+    ebmgen::expected<void> visit_nested_types(auto&& ctx, const ebm::StructDecl& decl, auto&& emit) {
+        auto nested = decl.nested_types();
+        if (!nested) {
+            return {};
+        }
+        for (auto& ref : nested->container) {
+            MAYBE(nested_stmt, ctx.get(ref));
+            auto nested_struct = nested_stmt.body.struct_decl();
+            if (nested_struct && !is_nil(nested_struct->name)) {
+                auto nested_name = ctx.identifier(ref);
+                size_t same = 0;
+                for (auto& stmt : ctx.module().module().statements) {
+                    if (stmt.body.kind != ebm::StatementKind::STRUCT_DECL && stmt.body.kind != ebm::StatementKind::ENUM_DECL) {
+                        continue;
+                    }
+                    if (ctx.identifier(stmt.id) == nested_name) {
+                        same++;
+                    }
+                }
+                if (same > 1) {
+                    return ebmgen::unexpect_error("nested format {} in {} has the same type name as another type", nested_name, ctx.identifier());
+                }
+            }
+            MAYBE(code, ctx.visit(ref));
+            MAYBE_VOID(emitted, emit(code));
+        }
+        return {};
+    }
+
     void convert_location_info(auto&& ctx, auto&& loc_writer) {
         auto& visitor = get_visitor(ctx);
         auto& m = visitor.module_;
@@ -629,6 +692,45 @@ namespace ebmcodegen::util {
         return {};
     }
 
+    // An integer that is not a whole number of bytes starts or ends off a byte boundary when
+    // it is read or written by itself: ebmgen found no byte aligned group to merge it into.
+    // Fail instead of leaving the operation out of the output.
+    ebmgen::expected<void> check_whole_bytes_io(auto&& ctx, const ebm::Size& size, ebm::WeakStatementRef field, std::string_view operation) {
+        auto bits = size.size();
+        if (!bits || size.unit != ebm::SizeUnit::BIT_FIXED || bits->value() % 8 == 0) {
+            return {};
+        }
+        auto field_name = get_identifier_layer_str(ctx, from_weak(field));
+        return ebmgen::unexpect_error("unsupported {} of {} bit(s) that is not part of a byte aligned group: {} (`ebmgen --very-slow-bit-ops` allows it for the generators that support bit-stream variants)",
+                                      operation, bits->value(), field_name ? *field_name : "(unnamed)");
+    }
+
+    // `[1..]T` and `[..24]T` have no defined meaning. Without this a generator that does not
+    // look at the length would read the rest of the input.
+    ebmgen::expected<void> check_no_range_as_length(auto&& ctx) {
+        for (auto& stmt : ctx.module().module().statements) {
+            const ebm::IOData* io = stmt.body.read_data();
+            if (!io) {
+                io = stmt.body.write_data();
+            }
+            const ebm::ExpressionRef* size = io ? io->size.ref() : nullptr;
+            if (!size) {
+                continue;
+            }
+            auto expr = ctx.get(*size);
+            while (expr && expr->body.type_cast_desc()) {
+                expr = ctx.get(expr->body.type_cast_desc()->source_expr);
+            }
+            if (!expr || expr->body.kind != ebm::ExpressionKind::RANGE) {
+                continue;
+            }
+            auto field_name = get_identifier_layer_str(ctx, from_weak(io->field));
+            return ebmgen::unexpect_error("unsupported array length with a bound in {}: `[1..]` and `[..24]` have no defined meaning; use `[..]` or a length",
+                                          field_name ? *field_name : "(unnamed)");
+        }
+        return {};
+    }
+
     ebmgen::expected<std::pair<std::string, std::string>> first_enum_name(auto&& visitor, ebm::TypeRef enum_type) {
         const ebmgen::MappingTable& module_ = get_visitor(visitor).module_;
         MAYBE(type, module_.get_type(enum_type));
@@ -639,6 +741,316 @@ namespace ebmcodegen::util {
             }
         }
         return ebmgen::unexpect_error("enum type has no members");
+    }
+
+    // Whether every value of an integer expression is an int (-2^31 to 2^31 - 1). Decided by the
+    // type, except for a literal, a mask by one (`x & 7`), and the right shift or the widening
+    // of such a value.
+    bool integer_fits_int(auto&& ctx, ebm::ExpressionRef ref) {
+        auto expr = ctx.get(ref);
+        if (!expr) {
+            return false;
+        }
+        auto type = ctx.get(expr->body.type);
+        if (!type) {
+            return false;
+        }
+        const auto kind = type->body.kind;
+        if (auto size = type->body.size()) {
+            // The upper half of u32 is no int
+            if ((kind == ebm::TypeKind::INT && size->value() <= 32) || (kind == ebm::TypeKind::UINT && size->value() <= 31)) {
+                return true;
+            }
+        }
+        if (auto literal = expr->body.int_value()) {
+            return literal->value() <= 0x7fffffff;
+        }
+        if (auto desc = expr->body.type_cast_desc()) {
+            // A value that is not negative stays as it is in a type that has room for it
+            auto source = ctx.get(desc->source_expr);
+            const bool not_negative = ctx.is(ebm::TypeKind::UINT, desc->from_type) || (source && source->body.int_value());
+            return not_negative && integer_fits_int(ctx, desc->source_expr);
+        }
+        if (auto bop = expr->body.bop()) {
+            // An int that is not negative
+            auto is_small = [&](ebm::ExpressionRef operand) {
+                auto operand_expr = ctx.get(operand);
+                return operand_expr && !ctx.is(ebm::TypeKind::INT, operand_expr->body.type) && integer_fits_int(ctx, operand);
+            };
+            if (*bop == ebm::BinaryOp::bit_and) {
+                return is_small(*expr->body.left()) || is_small(*expr->body.right());
+            }
+            if (*bop == ebm::BinaryOp::right_shift) {
+                return is_small(*expr->body.left());
+            }
+        }
+        return false;
+    }
+
+    // The source of a cast of an integer that may be no int to an enum without a base type
+    std::optional<ebm::ExpressionRef> wide_integer_to_enum(auto&& ctx, ebm::TypeRef enum_ref, const ebm::TypeCastDesc& desc) {
+        auto enum_type = ctx.get(enum_ref);
+        if (desc.cast_kind != ebm::CastType::INT_TO_ENUM || !enum_type || enum_type->body.kind != ebm::TypeKind::ENUM) {
+            return std::nullopt;
+        }
+        if (auto base = enum_type->body.base_type(); base && !is_nil(*base)) {
+            return std::nullopt;
+        }
+        if (integer_fits_int(ctx, desc.source_expr)) {
+            return std::nullopt;
+        }
+        return desc.source_expr;
+    }
+
+    // For the languages where an enum without a base type is an int: a wider integer would be
+    // cut when it is stored in one.
+    ebmgen::expected<void> check_integer_to_enum(auto&& ctx) {
+        if (!wide_integer_to_enum(ctx, ctx.type, ctx.type_cast_desc)) {
+            return {};
+        }
+        MAYBE(enum_type, ctx.get(ctx.type));
+        std::string name = "(unnamed)";
+        if (auto id = enum_type.body.id()) {
+            name = ctx.identifier(from_weak(*id));
+        }
+        return ebmgen::unexpect_error("an integer that may not fit in 32 bits signed is converted to the enum '{}', which has no base type and is an int here; give the enum a base type (`:u64`)", name);
+    }
+
+    // An enum without a base type is an int where the language has no wider choice, and the
+    // cast of a wider integer to it drops the upper bits: 0x100000001 would equal a member of
+    // 1. Compare the integer itself. `cast(is_signed, value)` renders a cast to 64 bits.
+    // Gives nothing if no operand is such a cast.
+    ebmgen::expected<std::optional<CodeWriter>> compare_wide_integer_as_enum(auto&& ctx, auto&& cast) {
+        switch (ctx.bop) {
+            case ebm::BinaryOp::equal:
+            case ebm::BinaryOp::not_equal:
+            case ebm::BinaryOp::less:
+            case ebm::BinaryOp::less_or_eq:
+            case ebm::BinaryOp::greater:
+            case ebm::BinaryOp::greater_or_eq:
+                break;
+            default:
+                return std::nullopt;
+        }
+        bool is_unsigned = false;
+        auto wide_source = [&](ebm::ExpressionRef operand) -> std::optional<ebm::ExpressionRef> {
+            auto expr = ctx.get(operand);
+            auto desc = expr ? expr->body.type_cast_desc() : nullptr;
+            auto source = desc ? wide_integer_to_enum(ctx, expr->body.type, *desc) : std::nullopt;
+            is_unsigned = is_unsigned || (source && !ctx.is(ebm::TypeKind::INT, desc->from_type));
+            return source;
+        };
+        const auto left = wide_source(ctx.left);
+        const auto right = wide_source(ctx.right);
+        if (!left && !right) {
+            return std::nullopt;
+        }
+        MAYBE(left_str, ctx.visit(left ? *left : ctx.left));
+        MAYBE(right_str, ctx.visit(right ? *right : ctx.right));
+        CodeWriter w;
+        w.write("(", cast(!is_unsigned, left_str.to_string()), " ", to_string(ctx.bop), " ", cast(!is_unsigned, right_str.to_string()), ")");
+        return w;
+    }
+
+    // One side of a comparison of byte sequences.
+    struct ByteSequence {
+        ebm::ExpressionRef expr;
+        std::optional<std::string> literal;   // the bytes of a string literal
+        std::optional<std::uint64_t> length;  // nothing for a vector
+    };
+
+    struct ByteSequenceComparison {
+        bool equal = true;  // `==`; otherwise `!=`
+        ByteSequence left;
+        ByteSequence right;
+    };
+
+    // `==` or `!=` on two byte sequences (arrays, vectors, string literals), for the languages
+    // whose own operator does not compare the contents. `other_arrays_are_equality_comparable`:
+    // the operator of the language compares the elements of arrays that do not hold bytes; without
+    // it such a comparison is an error, because the output would compare references.
+    // Gives nothing for any other operation.
+    ebmgen::expected<std::optional<ByteSequenceComparison>> byte_sequence_comparison(auto&& ctx, bool other_arrays_are_equality_comparable) {
+        if (ctx.bop != ebm::BinaryOp::equal && ctx.bop != ebm::BinaryOp::not_equal) {
+            return std::nullopt;
+        }
+        bool has_array = false;
+        bool only_bytes = true;
+        auto operand = [&](ebm::ExpressionRef ref) -> ebmgen::expected<ByteSequence> {
+            ByteSequence seq{.expr = ref};
+            MAYBE(expr, ctx.get(ref));
+            auto type_ref = expr.body.type;
+            // The peek of a terminator gives `buffer[0]` the type of the buffer, so an
+            // element takes its type from the array it is read from.
+            if (auto base = expr.body.base(); base && expr.body.kind == ebm::ExpressionKind::INDEX_ACCESS) {
+                MAYBE(base_expr, ctx.get(*base));
+                MAYBE(base_type, ctx.get(base_expr.body.type));
+                if (auto element = base_type.body.element_type()) {
+                    type_ref = *element;
+                }
+            }
+            MAYBE(type, ctx.get(type_ref));
+            if (type.body.kind != ebm::TypeKind::ARRAY && type.body.kind != ebm::TypeKind::VECTOR) {
+                only_bytes = false;
+                return seq;
+            }
+            has_array = true;
+            MAYBE(element_type, type.body.element_type());
+            only_bytes = only_bytes && is_u8(ctx, element_type);
+            if (auto length = type.body.length(); length && type.body.kind == ebm::TypeKind::ARRAY) {
+                seq.length = length->value();
+            }
+            if (auto string_value = expr.body.string_value(); string_value && expr.body.kind == ebm::ExpressionKind::LITERAL_STRING) {
+                MAYBE(literal, get_visitor(ctx).module_.get_string_literal(*string_value));
+                seq.literal = std::string(literal.body.data);
+                seq.length = seq.literal->size();
+            }
+            return seq;
+        };
+        MAYBE(left, operand(ctx.left));
+        MAYBE(right, operand(ctx.right));
+        if (!has_array) {
+            return std::nullopt;
+        }
+        if (!only_bytes) {
+            if (other_arrays_are_equality_comparable) {
+                return std::nullopt;
+            }
+            return ebmgen::unexpect_error("unsupported comparison of arrays that are not both byte arrays");
+        }
+        return ByteSequenceComparison{.equal = ctx.bop == ebm::BinaryOp::equal, .left = std::move(left), .right = std::move(right)};
+    }
+
+    // The bytes of a string literal, each as `prefix 0xHH suffix`, joined with ", ".
+    inline std::string join_byte_values(std::string_view bytes, std::string_view prefix = "", std::string_view suffix = "") {
+        std::string out;
+        for (unsigned char c : bytes) {
+            if (!out.empty()) {
+                out += ", ";
+            }
+            out += std::format("{}0x{:02x}{}", prefix, c, suffix);
+        }
+        return out;
+    }
+
+    // The inside of a string literal in a language where `\xHH` takes exactly two digits.
+    // `also_escaped`: characters that need a `\` besides `"` and `\`.
+    inline std::string escape_bytes_as_hex(std::string_view bytes, std::string_view also_escaped = "") {
+        std::string out;
+        for (unsigned char c : bytes) {
+            if (c == '"' || c == '\\' || also_escaped.find(static_cast<char>(c)) != std::string_view::npos) {
+                out += '\\';
+                out += static_cast<char>(c);
+            }
+            else if (c >= 0x20 && c < 0x7f) {
+                out += static_cast<char>(c);
+            }
+            else {
+                out += std::format("\\x{:02x}", c);
+            }
+        }
+        return out;
+    }
+
+    // How to get the value of a cast to iN in a language whose cast only knows the integers it
+    // stores a value in.
+    struct SignExtension {
+        ebm::ExpressionRef source;   // the integer that is cast
+        std::uint64_t bits = 0;      // N
+        std::uint64_t storage = 64;  // the smallest of 8, 16, 32 and 64 that has N bits
+        std::uint64_t shift() const {
+            return storage - bits;
+        }
+    };
+
+    // The value of a cast to iN is the low N bits of the source as two's complement. Whether
+    // that has to be computed is decided by the sign and the width M of the source:
+    //
+    //   source   M < N                      M == N                     M > N
+    //   uM       no (u4 -> i12: not         yes (u12 -> i12)           yes (u16 -> i12: the low
+    //            negative)                                             12 bits, extended)
+    //   iM       no (i4 -> i12: extended    no (the same type)         yes (i16 -> i12)
+    //            already)
+    //
+    // usize counts as u64. An integer literal that iN holds is not extended either. Gives
+    // nothing where the answer is no. If N is the width of the storage, a cast of the language
+    // does it where that takes the low bits; the caller decides.
+    ebmgen::expected<std::optional<SignExtension>> sign_extension_of_cast(auto&& ctx) {
+        MAYBE(target, ctx.get(ctx.type));
+        if (target.body.kind != ebm::TypeKind::INT) {
+            return std::nullopt;
+        }
+        MAYBE(target_size, target.body.size());
+        const std::uint64_t bits = target_size.value();
+        auto source_ref = ctx.type_cast_desc.source_expr;
+        auto source_type_ref = ctx.type_cast_desc.from_type;
+        if (auto call = ctx.type_cast_desc.cast_call()) {
+            source_ref = call->id;
+            MAYBE(call_expr, ctx.get(call->id));
+            source_type_ref = call_expr.body.type;
+        }
+        MAYBE(source_type, ctx.get(source_type_ref));
+        const auto kind = source_type.body.kind;
+        if (kind != ebm::TypeKind::INT && kind != ebm::TypeKind::UINT && kind != ebm::TypeKind::USIZE) {
+            return std::nullopt;
+        }
+        std::uint64_t source_bits = 64;
+        if (kind != ebm::TypeKind::USIZE) {
+            MAYBE(source_size, source_type.body.size());
+            source_bits = source_size.value();
+        }
+        if (source_bits < bits || (source_bits == bits && kind == ebm::TypeKind::INT)) {
+            return std::nullopt;
+        }
+        MAYBE(source, ctx.get(source_ref));
+        if (auto literal = source.body.int_value(); literal && bits <= 64 && literal->value() < (std::uint64_t(1) << (bits - 1))) {
+            return std::nullopt;
+        }
+        SignExtension result{.source = source_ref, .bits = bits};
+        for (std::uint64_t storage : {8, 16, 32, 64}) {
+            if (bits <= storage) {
+                result.storage = storage;
+                return result;
+            }
+        }
+        return ebmgen::unexpect_error("a cast to a signed integer of {} bits is not supported", bits);
+    }
+
+    // Marks the IO of a floating point field until the returned object goes away.
+    auto enter_float_field_io(auto&& ctx, ebm::TypeRef data_type) {
+        bool& flag = ctx.config().in_float_field_io;
+        const bool before = flag;
+        flag = ctx.is(ebm::TypeKind::FLOAT, data_type);
+        return futils::helper::defer([&flag, before] { flag = before; });
+    }
+
+    struct FloatBits {
+        bool to_float = false;   // from the integer to the float, or the other way
+        std::uint64_t bits = 0;  // 32 or 64
+    };
+
+    // The cast (of a TYPE_CAST context) if it is the one between the value of a floating point
+    // field and its bits. Gives nothing for a cast that is written in the .bgn, and for f16,
+    // which most of the languages have no type for.
+    ebmgen::expected<std::optional<FloatBits>> float_field_bits(auto&& ctx, ebm::TypeRef target_type, const ebm::TypeCastDesc& cast) {
+        const auto cast_kind = cast.cast_kind;
+        const bool to_float = cast_kind == ebm::CastType::INT_TO_FLOAT_BIT;
+        if (!ctx.config().in_float_field_io || (!to_float && cast_kind != ebm::CastType::FLOAT_TO_INT_BIT)) {
+            return std::nullopt;
+        }
+        MAYBE(target, ctx.get(target_type));
+        MAYBE(source, ctx.get(cast.from_type));
+        MAYBE(target_size, target.body.size());
+        MAYBE(source_size, source.body.size());
+        const std::uint64_t bits = target_size.value();
+        if (bits != source_size.value() || (bits != 32 && bits != 64)) {
+            return std::nullopt;
+        }
+        return FloatBits{.to_float = to_float, .bits = bits};
+    }
+
+    ebmgen::expected<std::optional<FloatBits>> float_field_bits(auto&& ctx) {
+        return float_field_bits(ctx, ctx.type, ctx.type_cast_desc);
     }
 
     void modify_keyword_identifier(ebm::ExtendedBinaryModule& m, const std::unordered_set<std::string_view>& keyword_list, auto&& change_rule) {
@@ -919,6 +1331,101 @@ namespace ebmcodegen::util {
             }
         }
         return false;
+    }
+
+    // The getter of a union field casts the member to the variant, the setter casts the variant
+    // to the member. Only the variants without a common type count: the others are that type.
+    enum class VariantCast {
+        none,
+        to_variant,
+        from_variant,
+    };
+
+    VariantCast variant_cast_of(auto&& ctx, ebm::TypeRef target, ebm::TypeRef source) {
+        auto is_variant = [&](ebm::TypeRef ref) {
+            auto type = ctx.get(ref);
+            auto desc = type ? type->body.variant_desc() : nullptr;
+            return desc && type->body.kind == ebm::TypeKind::VARIANT && is_nil(desc->common_type);
+        };
+        const bool to = is_variant(target);
+        const bool from = is_variant(source);
+        if (to == from) {
+            return VariantCast::none;
+        }
+        return to ? VariantCast::to_variant : VariantCast::from_variant;
+    }
+
+    VariantCast variant_cast_of(auto&& ctx) {
+        return variant_cast_of(ctx, ctx.type, ctx.type_cast_desc.from_type);
+    }
+
+    ebmgen::expected<size_t> variant_member_index(auto&& ctx, ebm::TypeRef variant_ref, ebm::TypeRef member) {
+        MAYBE(variant, ctx.get(variant_ref));
+        MAYBE(desc, variant.body.variant_desc());
+        for (size_t i = 0; i < desc.members.container.size(); i++) {
+            if (variant_candidate_equal(ctx, desc.members.container[i], member)) {
+                return i;
+            }
+        }
+        return ebmgen::unexpect_error("the type {} is not a member of the variant {}", get_id(member), get_id(variant_ref));
+    }
+
+    // `field = (member type)value` in the setter of a union field
+    struct VariantUnwrap {
+        ebm::ExpressionRef cast;
+        ebm::ExpressionRef value;
+        ebm::TypeRef variant;
+        ebm::TypeRef member;
+    };
+
+    std::vector<VariantUnwrap> variant_unwraps_in(auto&& ctx, const ebm::Block& block) {
+        std::vector<VariantUnwrap> unwraps;
+        for (auto& ref : block.container) {
+            auto stmt = ctx.get(ref);
+            if (!stmt || stmt->body.kind != ebm::StatementKind::ASSIGNMENT) {
+                continue;
+            }
+            auto value = ctx.get(*stmt->body.value());
+            auto desc = value ? value->body.type_cast_desc() : nullptr;
+            if (desc && variant_cast_of(ctx, value->body.type, desc->from_type) == VariantCast::from_variant) {
+                unwraps.push_back({.cast = *stmt->body.value(), .value = desc->source_expr, .variant = desc->from_type, .member = value->body.type});
+            }
+        }
+        return unwraps;
+    }
+
+    // Is the cast one of a struct or an enum to the type it has? An integer is left out: in C a
+    // cast to the own type is what cuts the result of an operation to its width.
+    bool is_cast_to_own_type(auto&& ctx) {
+        const auto kind = ctx.get_kind(ctx.type);
+        return get_id(ctx.type) == get_id(ctx.type_cast_desc.from_type) &&
+               (kind == ebm::TypeKind::STRUCT || kind == ebm::TypeKind::RECURSIVE_STRUCT || kind == ebm::TypeKind::ENUM);
+    }
+
+    enum class VectorCast {
+        none,
+        from_vector,  // the types are the same
+        from_array,
+    };
+
+    // Is the cast one of an array or a vector to a vector of the same elements, like `<[]u8>(x)`?
+    // The converter gives both the kind OTHER, so the types decide.
+    ebmgen::expected<VectorCast> vector_cast_of(auto&& ctx) {
+        if (is_nil(ctx.type_cast_desc.from_type)) {
+            return VectorCast::none;
+        }
+        MAYBE(target, ctx.get(ctx.type));
+        MAYBE(source, ctx.get(ctx.type_cast_desc.from_type));
+        const bool is_vector = source.body.kind == ebm::TypeKind::VECTOR;
+        if (target.body.kind != ebm::TypeKind::VECTOR || (!is_vector && source.body.kind != ebm::TypeKind::ARRAY)) {
+            return VectorCast::none;
+        }
+        MAYBE(target_element, target.body.element_type());
+        MAYBE(source_element, source.body.element_type());
+        if (get_id(target_element) != get_id(source_element)) {
+            return ebmgen::unexpect_error("unsupported cast to a vector with another type of element");
+        }
+        return is_vector ? VectorCast::from_vector : VectorCast::from_array;
     }
 
     struct UnwrapIndexResult {
@@ -1274,6 +1781,42 @@ namespace ebmcodegen::util {
         MAYBE_VOID(_c, emit_struct_codec(ctx, w));
         MAYBE_VOID(_m, emit_struct_user_methods(ctx, w));
         return {};
+    }
+
+    // The functions declared outside of all formats. A function of an imported module can be a
+    // method of the struct of that module; such a function is written with the struct, so it is
+    // not in the list.
+    inline std::vector<ebm::StatementRef> functions_outside_of_structs(auto&& ctx) {
+        std::unordered_set<std::uint64_t> methods;
+        for (const auto& stmt : ctx.module().module().statements) {
+            auto decl = stmt.body.struct_decl();
+            if (!decl) {
+                continue;
+            }
+            if (auto refs = decl->methods()) {
+                for (const auto& ref : refs->container) {
+                    methods.insert(get_id(ref));
+                }
+            }
+        }
+        std::vector<ebm::StatementRef> result;
+        for (const auto& stmt : ctx.module().module().statements) {
+            auto decl = stmt.body.func_decl();
+            if (decl && decl->kind == ebm::FunctionKind::NORMAL && is_nil(decl->parent_format) && !methods.contains(get_id(stmt.id))) {
+                result.push_back(stmt.id);
+            }
+        }
+        return result;
+    }
+
+    // In C and C++ `main` is the entry point of the program, with a type of its own, so a function
+    // of a format file cannot have that name. It gets the suffix that reserved words get.
+    inline void rename_main_function(auto&& ctx) {
+        for (const auto& ref : functions_outside_of_structs(ctx)) {
+            if (ctx.identifier(ref) == "main") {
+                ctx.module().directly_map_statement_identifier(ref, "main_");
+            }
+        }
     }
 
     // Walk the variant containment chain from a struct's fields outward

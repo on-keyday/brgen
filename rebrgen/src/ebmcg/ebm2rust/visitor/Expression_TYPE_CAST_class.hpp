@@ -36,11 +36,33 @@ DEFINE_VISITOR(Expression_TYPE_CAST) {
         MAYBE(common_str, ctx.visit(vd->common_type));
         return CODE("(", src_str.to_writer(), " as ", common_str.to_writer(), ")");
     }
+    MAYBE(extension, sign_extension_of_cast(ctx));
+    if (extension && extension->shift() != 0) {
+        MAYBE(source_expr_str, ctx.visit(extension->source));
+        return CODE(std::format("((((({1}) as u{0}) << {2}) as i{0}) >> {2})", extension->storage, source_expr_str.to_string(), extension->shift()));
+    }
     auto source_expr = ctx.type_cast_desc.source_expr;
     auto from_type = ctx.type_cast_desc.from_type;
     auto cast_kind = ctx.type_cast_desc.cast_kind;
     MAYBE(source_expr_str, ctx.visit(source_expr));
+    MAYBE(vector_cast, vector_cast_of(ctx));
+    if (vector_cast != VectorCast::none) {
+        // `as` casts primitive types only
+        if (ctx.flags().zero_copy) {
+            MAYBE(element_type, ctx.get_field<"element_type">(ctx.type));
+            MAYBE(element, ctx.visit(element_type));
+            return CODE("std::borrow::Cow::<[", element.to_writer(), "]>::Owned(", source_expr_str.to_writer(), ".to_vec())");
+        }
+        return CODE(source_expr_str.to_writer(), ".to_vec()");
+    }
     MAYBE(target_type_str, ctx.visit(ctx.type));
+    MAYBE(float_bits, float_field_bits(ctx));
+    if (float_bits) {
+        if (float_bits->to_float) {
+            return CODE(target_type_str.to_writer(), "::from_bits(", source_expr_str.to_writer(), ")");
+        }
+        return CODE("(", source_expr_str.to_writer(), ").to_bits()");
+    }
     // Casts that touch a pure VARIANT type (common_type=nil → emitted as
     // Rust enum Variant{id}) cannot use `as`; emit the enum constructor
     // or pattern match instead. Check this BEFORE FUNCTION_CAST so that
@@ -52,7 +74,11 @@ DEFINE_VISITOR(Expression_TYPE_CAST) {
                 for (size_t i = 0; i < vd->members.container.size(); i++) {
                     if (get_id(vd->members.container[i]) == get_id(from_type)) {
                         auto enum_name = std::format("Variant{}", get_id(ctx.type));
-                        return CODE(enum_name, "::V", std::format("{}", i), "(", source_expr_str.to_writer(), ")");
+                        // The getter has &self only: a value that is not Copy cannot be moved out
+                        const auto kind = ctx.get_kind(from_type);
+                        const bool by_clone = kind == ebm::TypeKind::VECTOR || kind == ebm::TypeKind::ARRAY ||
+                                              kind == ebm::TypeKind::STRUCT || kind == ebm::TypeKind::RECURSIVE_STRUCT;
+                        return CODE(enum_name, "::V", std::format("{}", i), "(", source_expr_str.to_writer(), by_clone ? ".clone()" : "", ")");
                     }
                 }
             }
@@ -95,9 +121,13 @@ DEFINE_VISITOR(Expression_TYPE_CAST) {
         if (cast_kind == ebm::CastType::INT_TO_ENUM) {
             return CODE(target_type_str.to_writer(), "::from(", source_expr_str.to_writer(), " as ", base_type, ")");
         }
-        else {
-            return CODE("(", base_type, "::from(", source_expr_str.to_writer(), ") as ", target_type_str.to_writer(), ")");
+        // The largest value of the enum's bits (the mask of an enum in a bit field) is
+        // written as an integer literal, not as a value of the enum: `u16::from(8191)`
+        // does not take it.
+        if (ctx.is(ebm::ExpressionKind::MAX_VALUE, ctx.type_cast_desc.source_expr)) {
+            return CODE("(", source_expr_str.to_writer(), " as ", target_type_str.to_writer(), ")");
         }
+        return CODE("(", base_type, "::from(", source_expr_str.to_writer(), ") as ", target_type_str.to_writer(), ")");
     }
 
     return CODE("(", source_expr_str.to_writer(), " as ", target_type_str.to_writer(), ")");

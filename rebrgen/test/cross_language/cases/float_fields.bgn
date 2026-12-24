@@ -1,0 +1,5 @@
+format FloatFields:
+    a :f32
+    b :f64
+    c :fl32
+    d :fl64

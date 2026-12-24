@@ -1,0 +1,13 @@
+# the opposite pair, with the bit order given last: it must not change the order of the bytes
+input.endian = config.endian.big
+input.bit_order = config.bit_order.lsb
+
+format OrderBeLsb:
+    x :u16
+    x == 0x0102
+    a :u3
+    b :u5
+    a == 5
+    b == 22
+    y :u32
+    y == 0x03040506
