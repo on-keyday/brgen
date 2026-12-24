@@ -251,7 +251,25 @@ DEFINE_VISITOR(entry_before) {
         if (compared) {
             return std::move(*compared);
         }
-        return pass;
+        // Two std::array of one size and two std::vector have an `==`, the other pairs do not
+        MAYBE(comparison, byte_sequence_comparison(bctx, true));
+        if (!comparison) {
+            return pass;
+        }
+        const auto& left = comparison->left;
+        const auto& right = comparison->right;
+        if (!left.literal && !right.literal && left.length == right.length) {
+            return pass;
+        }
+        auto render = [&](const ByteSequence& seq) -> expected<Result> {
+            if (seq.literal) {
+                return CODE("std::array<std::uint8_t, ", std::format("{}", seq.literal->size()), ">{", join_byte_values(*seq.literal), "}");
+            }
+            return bctx.visit(seq.expr);
+        };
+        MAYBE(left_str, render(left));
+        MAYBE(right_str, render(right));
+        return CODE(comparison->equal ? "" : "(!", "std::ranges::equal(", left_str.to_writer(), ", ", right_str.to_writer(), ")", comparison->equal ? "" : ")");
     };
 
     // Enum declaration: use enum class with base type
@@ -551,6 +569,7 @@ DEFINE_VISITOR(entry_before) {
         // Phase 0: Header prologue
         write_generated_banner(ctx, w);
         w.writeln("#pragma once");
+        w.writeln("#include <algorithm>");
         w.writeln("#include <cstdint>");
         w.writeln("#include <cstddef>");
         w.writeln("#include <vector>");
