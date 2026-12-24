@@ -1,0 +1,10 @@
+# Method names that collide with generated Go names (Encode) and with a
+# field's Go name (N for n): length = (n + 1) + n.
+# Kept apart from method_call.bgn: ebm2go declares Encode twice (compile error).
+format MethodClash:
+    n :u8
+    fn Encode() -> u8:
+        return n
+    fn N() -> u8:
+        return n + 1
+    data :[N() + Encode()]u8

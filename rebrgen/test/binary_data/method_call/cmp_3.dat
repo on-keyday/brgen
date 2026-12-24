@@ -1,0 +1,3 @@
+# ImplicitCmp: len=3 (len != 3 fails)
+03 # len
+aa bb cc # data
