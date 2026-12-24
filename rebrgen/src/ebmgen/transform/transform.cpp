@@ -9,6 +9,7 @@
 namespace ebmgen {
 
     expected<void> transform(TransformContext& ctx, bool debug, std::function<void(const char*)> timer, bool very_slow_bit_ops) {
+        MAYBE_VOID(format_casts, check_format_casts(ctx));
         MAYBE_VOID(flatten_io_expression, flatten_io_expression(ctx));
         if (timer) {
             timer("flatten io expression");
