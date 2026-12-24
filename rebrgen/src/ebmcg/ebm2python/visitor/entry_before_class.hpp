@@ -151,7 +151,7 @@ DEFINE_VISITOR(entry_before) {
         using namespace CODEGEN_NAMESPACE;
         MAYBE(literal, ctx.get(ctx.error_report.message));
         auto text = futils::escape::escape_str<std::string>(literal.body.data);
-        return std::format("raise Exception(\"{}\")", text);
+        return CODELINE("raise Exception(\"", text, "\")");
     };
 
     config.field_decl_custom = [](Context_Statement_FIELD_DECL& ctx) -> expected<Result> {
