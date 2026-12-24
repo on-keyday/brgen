@@ -33,6 +33,11 @@ namespace ebmgen {
             auto r = candidates.front();
             candidates.pop();
             for (auto& n : r.route.back()->next) {
+                if (std::ranges::find(r.route, n) != r.route.end()) {
+                    // Back at a statement of this route: the route goes round a loop.
+                    // A group has each statement once, so there is nothing more to find.
+                    continue;
+                }
                 auto copy = r;
                 copy.route.push_back(n);
                 auto stmt = tctx.tctx.statement_repository().get(n->original_node);
