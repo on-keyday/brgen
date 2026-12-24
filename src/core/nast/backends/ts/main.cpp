@@ -35,6 +35,7 @@
 #include "../../lowering/available.hpp"
 #include "../../lowering/predicate.hpp"
 #include "../../lowering/endian_variable.hpp"
+#include "../../backend/precedence.hpp"
 
 #include <fnet/util/base64.h>
 #include "../../parse/unparse.h"
@@ -186,7 +187,73 @@ namespace {
     struct Val {
         std::string text;
         Repr r;
+        // text の一番外側の演算子 (括弧の判定用、backend/precedence.hpp)。どちらも
+        // 無いものは、place が綴りを見て「原子でなければ包む」に倒す。
+        std::optional<BinaryOp> top;
+        bool unary = false;
     };
+
+    // JS の演算子の強さ (MDN の Operator precedence)。大きいほど強く結ぶ。.bgn と違い
+    // & ^ | が比較より弱く、等値と大小が別の層。
+    struct JsPrec {
+        static int binary(BinaryOp op) {
+            switch (op) {
+                case BinaryOp::mul:
+                case BinaryOp::div:
+                case BinaryOp::mod:
+                    return 13;
+                case BinaryOp::add:
+                case BinaryOp::sub:
+                    return 12;
+                case BinaryOp::left_arithmetic_shift:
+                case BinaryOp::right_arithmetic_shift:
+                case BinaryOp::left_logical_shift:
+                case BinaryOp::right_logical_shift:
+                    return 11;
+                case BinaryOp::less:
+                case BinaryOp::less_or_eq:
+                case BinaryOp::grater:
+                case BinaryOp::grater_or_eq:
+                    return 10;
+                case BinaryOp::equal:
+                case BinaryOp::not_equal:
+                    return 9;
+                case BinaryOp::bit_and:
+                    return 8;
+                case BinaryOp::bit_xor:
+                    return 7;
+                case BinaryOp::bit_or:
+                    return 6;
+                case BinaryOp::logical_and:
+                    return 5;
+                case BinaryOp::logical_or:
+                    return 4;
+                default:
+                    return 0;
+            }
+        }
+        static precedence::Assoc assoc(BinaryOp) {
+            return precedence::Assoc::left;
+        }
+        static bool associative(BinaryOp op) {
+            return op == BinaryOp::logical_and || op == BinaryOp::logical_or;
+        }
+        static bool is_bitwise(BinaryOp op) {
+            return op == BinaryOp::bit_and || op == BinaryOp::bit_xor || op == BinaryOp::bit_or;
+        }
+        static bool is_compare(BinaryOp op) {
+            return binary(op) == 9 || binary(op) == 10;
+        }
+        // & ^ | と比較を混ぜる所は、強さで足りても包む (.bgn と読み方が逆になる組)。
+        // `**` と `??` は綴らない。
+        static bool mix_needs_paren(BinaryOp parent, BinaryOp child) {
+            return (is_bitwise(parent) && is_compare(child)) || (is_compare(parent) && is_bitwise(child)) ||
+                   (is_bitwise(parent) && is_bitwise(child) && parent != child);
+        }
+        static constexpr int unary = 15;
+        static constexpr int postfix = 17;
+    };
+    static_assert(precedence::Table<JsPrec>);
 
     enum class Mode : std::uint8_t {
         read,   // function readX(r: Reader): X
@@ -389,9 +456,33 @@ namespace {
             return std::format("(({}) & {})", text, (std::uint64_t(1) << bits) - 1);
         }
 
-        // 二項 / 単項の被演算子を括弧で包む。JS は & ^ | が比較より弱い (.bgn と違う) ので、
-        // 木をそのまま綴ると黙って誤る。backend/precedence.hpp (gen/nast-go-fn) が入るまで、
-        // 名前・数・メンバ参照・添字・呼び出し以外は常に包む。
+        // v を need の場所に綴る。text は v を変換した綴り (to_num / to_big)。変換で
+        // 綴りが変わったものと、一番外側の演算子が分からないものは operand に任せる。
+        static std::string place(const Val& v, std::string_view text, precedence::Need need) {
+            if (text == v.text && v.top) {
+                return precedence::wrap<JsPrec>(need, *v.top) ? "(" + std::string(text) + ")" : std::string(text);
+            }
+            if (text == v.text && v.unary) {
+                return need.prec > JsPrec::unary ? "(" + std::string(text) + ")" : std::string(text);
+            }
+            return operand(text);
+        }
+        static std::string place(const Val& v, precedence::Need need) {
+            return place(v, v.text, need);
+        }
+        static precedence::Need left_of(BinaryOp op) {
+            return precedence::operand_need<JsPrec>(op, precedence::Side::left);
+        }
+        static precedence::Need right_of(BinaryOp op) {
+            return precedence::operand_need<JsPrec>(op, precedence::Side::right);
+        }
+        // 単項の被演算子。単項が続く形 (`- -x` が `--x` になる) を避けるため単項も包む。
+        static precedence::Need after_unary() {
+            return precedence::Need{.prec = JsPrec::unary + 1};
+        }
+
+        // 一番外側の演算子が分からない綴りを被演算子にするとき: 名前・数・メンバ参照・
+        // 添字・呼び出し・括弧で閉じたもの以外は包む。
         static std::string operand(std::string_view text) {
             bool simple = !text.empty();
             int depth = 0;
@@ -562,7 +653,10 @@ namespace {
             if (inner.r.k == Repr::K::lit) {
                 return inner;
             }
-            return Val{"(" + inner.text + ")", inner.r};
+            if (inner.top || inner.unary) {
+                return inner;  // 括弧は置く場所が決める (place)
+            }
+            return Val{operand(inner.text), inner.r};
         }
         if (e.as_any<IntLiteral>() || e.as_any<CharLiteral>()) {
             std::uint64_t v = 0;
@@ -675,9 +769,9 @@ namespace {
                     return Val{std::format("BigInt({}.length)", b.text), r};
                 }
                 r.k = Repr::K::num;
-                return Val{b.text + ".length", r};
+                return Val{place(b, precedence::postfix_base<JsPrec>()) + ".length", r};
             }
-            return Val{b.text + "." + field_name(member), repr_of_type(e.ref(a)->type)};
+            return Val{place(b, precedence::postfix_base<JsPrec>()) + "." + field_name(member), repr_of_type(e.ref(a)->type)};
         }
         if (auto bin = e.as_any<Binary>()) {
             auto br = bin.ref(a);
@@ -698,7 +792,7 @@ namespace {
             Repr boolr;
             boolr.k = Repr::K::bool_;
             if (br->op == BinaryOp::logical_and || br->op == BinaryOp::logical_or) {
-                return Val{operand(l.text) + (br->op == BinaryOp::logical_and ? " && " : " || ") + operand(r.text), boolr};
+                return Val{place(l, left_of(br->op)) + (br->op == BinaryOp::logical_and ? " && " : " || ") + place(r, right_of(br->op)), boolr, br->op};
             }
             if (is_compare(br->op)) {
                 std::string op = to_string(br->op, 1);
@@ -726,15 +820,15 @@ namespace {
                 if ((l.r.k == Repr::K::bytes || r.r.k == Repr::K::bytes) &&
                     (br->op == BinaryOp::equal || br->op == BinaryOp::not_equal)) {
                     // バイト列の比較は中身で (=== は同じ object かどうかになる)
-                    return Val{std::format("{}sameBytes({}, {})", br->op == BinaryOp::not_equal ? "!" : "", l.text, r.text), boolr};
+                    return Val{std::format("{}sameBytes({}, {})", br->op == BinaryOp::not_equal ? "!" : "", l.text, r.text), boolr, std::nullopt, br->op == BinaryOp::not_equal};
                 }
                 if (l.r.k == Repr::K::bool_ || r.r.k == Repr::K::bool_ || !l.r.is_int() || !r.r.is_int()) {
-                    return Val{operand(l.text) + " " + op + " " + operand(r.text), boolr};
+                    return Val{place(l, left_of(br->op)) + " " + op + " " + place(r, right_of(br->op)), boolr, br->op};
                 }
                 if (l.r.k == Repr::K::big || r.r.k == Repr::K::big) {
-                    return Val{operand(to_big(l)) + " " + op + " " + operand(to_big(r)), boolr};
+                    return Val{place(l, to_big(l), left_of(br->op)) + " " + op + " " + place(r, to_big(r), right_of(br->op)), boolr, br->op};
                 }
-                return Val{operand(to_num(l)) + " " + op + " " + operand(to_num(r)), boolr};
+                return Val{place(l, to_num(l), left_of(br->op)) + " " + op + " " + place(r, to_num(r), right_of(br->op)), boolr, br->op};
             }
             // 算術とビット演算。結果の型は typer が付けたもの。型の無い定数どうしなら
             // 畳めているはずだが、畳めていなければ 64 ビットの符号なしとして扱う。
@@ -771,8 +865,8 @@ namespace {
                     }
                     return x.r.bits ? x.r.bits : 64;
                 };
-                auto L = operand(to_num(l));
-                auto R = operand(to_num(r));
+                auto L = place(l, to_num(l), left_of(op));
+                auto R = place(r, to_num(r), right_of(op));
                 Repr out = want;
                 out.k = Repr::K::num;
                 if (op == BinaryOp::mod) {
@@ -788,8 +882,8 @@ namespace {
             if (wide) {
                 // bigint で正確に計算する。number で持つ型 (--use-bigint なし) でも
                 // ここでは bigint のまま返し、number が要る所で toNumber を通す。
-                auto L = operand(to_big(l));
-                auto R = operand(to_big(r));
+                auto L = place(l, to_big(l), left_of(op));
+                auto R = place(r, to_big(r), right_of(op));
                 std::string text;
                 switch (op) {
                     case BinaryOp::add:
@@ -822,16 +916,18 @@ namespace {
                 }
                 return Val{text, out};
             }
-            auto L = operand(to_num(l));
-            auto R = operand(to_num(r));
+            auto L = place(l, to_num(l), left_of(op));
+            auto R = place(r, to_num(r), right_of(op));
+            std::optional<BinaryOp> top;  // norm が包まなかったときの一番外側
             std::string text;
             switch (op) {
                 case BinaryOp::add:
                 case BinaryOp::sub:
                     text = norm(std::format("{} {} {}", L, to_string(op, 1), R), want.bits, want.sign);
+                    top = op;
                     break;
                 case BinaryOp::mul:
-                    text = norm(std::format("Math.imul({}, {})", L, R), want.bits, want.sign);
+                    text = norm(std::format("Math.imul({}, {})", place(l, to_num(l), {}), place(r, to_num(r), {})), want.bits, want.sign);
                     break;
                 case BinaryOp::div:
                     text = norm(std::format("Math.trunc({} / {})", L, R), want.bits, want.sign);
@@ -848,6 +944,7 @@ namespace {
                 case BinaryOp::left_logical_shift:
                 case BinaryOp::left_arithmetic_shift:
                     text = norm(std::format("{} << {}", L, R), want.bits, want.sign);
+                    top = op;
                     break;
                 case BinaryOp::right_logical_shift:
                 case BinaryOp::right_arithmetic_shift:
@@ -858,12 +955,15 @@ namespace {
             }
             Repr out = want;
             out.k = Repr::K::num;
-            return Val{text, out};
+            if (want.bits != 0 && want.bits <= 32) {
+                top.reset();  // norm が括弧で包んだ
+            }
+            return Val{text, out, top};
         }
         if (auto u = e.as_any<Unary>()) {
             MAYBE(inner, expr(u.ref(a)->target));
             if (inner.r.k == Repr::K::bool_) {
-                return Val{"!" + operand(inner.text), inner.r};
+                return Val{"!" + place(inner, after_unary()), inner.r, std::nullopt, true};
             }
             Repr want = repr_of_type(e.ref(a)->type);
             if (!want.is_int() || want.k == Repr::K::lit) {
@@ -874,11 +974,11 @@ namespace {
             if (want.bits > 32 || inner.r.k == Repr::K::big) {
                 Repr out = want;
                 out.k = Repr::K::big;
-                return Val{wrap_big(std::format("{}{}", minus ? "-" : "~", operand(to_big(inner))), want.bits, want.sign), out};
+                return Val{wrap_big(std::format("{}{}", minus ? "-" : "~", place(inner, to_big(inner), after_unary())), want.bits, want.sign), out};
             }
             Repr out = want;
             out.k = Repr::K::num;
-            return Val{norm(std::format("{}{}", minus ? "-" : "~", operand(to_num(inner))), want.bits, want.sign), out};
+            return Val{norm(std::format("{}{}", minus ? "-" : "~", place(inner, to_num(inner), after_unary())), want.bits, want.sign), out, std::nullopt, want.bits == 0 || want.bits > 32};
         }
         if (auto c = e.as_any<Cast>()) {
             auto args = c.ref(a)->arguments.ref(a);
@@ -896,7 +996,7 @@ namespace {
                 if (v.r.is_int()) {
                     return Val{std::format("({} !== 0)", to_num(v)), to};
                 }
-                return Val{v.text, to};
+                return Val{v.text, to, v.top, v.unary};
             }
             if (!to.is_int() || to.k == Repr::K::lit) {
                 return unexpect_loc_error(e, "conversion to {} is not supported in TypeScript yet", to_string(strip_wrappers(a, c.ref(a)->type).type()));
@@ -909,7 +1009,7 @@ namespace {
             if (v.r.k == Repr::K::lit) {
                 Repr out = v.r;
                 out.enum_name.clear();  // 綴りは number のまま。enum の型へは代入の所で as を付ける
-                return Val{v.text, out};
+                return Val{v.text, out, v.top, v.unary};
             }
             if (!v.r.is_int()) {
                 return unexpect_loc_error(e, "conversion from a non-integer to an integer");
@@ -932,7 +1032,7 @@ namespace {
                         out.k = Repr::K::big;
                         return Val{to_big(v), out};
                     }
-                    return Val{v.text, out};
+                    return Val{v.text, out, v.top, v.unary};
                 }
                 Repr out = to;
                 out.k = Repr::K::big;
@@ -944,7 +1044,10 @@ namespace {
                 return Val{std::format("Number({})", wrap_big(v.text, to.bits, to.sign)), out};
             }
             if (!changes) {
-                return Val{v.text, out};
+                return Val{v.text, out, v.top, v.unary};
+            }
+            if (to.bits == 0 || to.bits > 32) {
+                return Val{norm(v.text, to.bits, to.sign), out, v.top, v.unary};
             }
             return Val{norm(v.text, to.bits, to.sign), out};
         }
@@ -986,7 +1089,7 @@ namespace {
             if (r.k == Repr::K::lit || r.k == Repr::K::other) {
                 r = int_repr(8, false);
             }
-            return Val{b.text + "[" + to_num(i) + "]", r};
+            return Val{place(b, precedence::postfix_base<JsPrec>()) + "[" + to_num(i) + "]", r};
         }
         if (auto c = e.as_any<Cond>()) {
             auto cr = c.ref(a);
