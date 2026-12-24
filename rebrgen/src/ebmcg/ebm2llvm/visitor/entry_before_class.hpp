@@ -673,6 +673,12 @@ DEFINE_VISITOR(entry_before) {
     config.default_value_option.vector_init = "zeroinitializer";
     config.default_value_option.pointer_init = "null";
     config.default_value_option.optional_init = "null";
+    config.default_value_custom = [](Context_Expression_DEFAULT_VALUE& ctx) -> expected<Result> {
+        if (ctx.is(ebm::TypeKind::FLOAT)) {
+            return "0.0";  // an integer constant is not valid for float and double
+        }
+        return pass;
+    };
 
     config.make_float_type = [](size_t bit_size) -> expected<Result> {
         if (bit_size == 32) {
