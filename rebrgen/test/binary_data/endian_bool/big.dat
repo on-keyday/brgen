@@ -1,0 +1,5 @@
+00            # flag: big endian
+00 00 00 03   # size: 3
+aa bb cc
+00 02         # more: 2
+dd ee
