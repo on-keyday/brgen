@@ -152,6 +152,10 @@ DEFINE_VISITOR(Statement_FUNCTION_DECL) {
             MAYBE_VOID(marked, mark_free_scope(ctx, ctx.func_decl.body));
         }
         ctx.config().in_property_setter = is_setter_func(ctx.func_decl.kind);
+        ctx.config().function_without_allocator = std::nullopt;
+        if (ctx.func_decl.kind != ebm::FunctionKind::DECODE) {
+            ctx.config().function_without_allocator = ctx.item_id;
+        }
         MAYBE(body, ctx.visit(ctx.func_decl.body));
         w.write(body.to_writer());
     }

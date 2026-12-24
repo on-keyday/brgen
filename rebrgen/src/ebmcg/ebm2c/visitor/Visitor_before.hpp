@@ -18,6 +18,8 @@ CodeWriter deferred_frees;
 // In a free function: the blocks that are a scope, i.e. the bodies of functions, `if` and loops
 std::unordered_set<std::uint64_t> free_scopes;
 bool is_on_encode_decode = false;
+// the function being written, unless it is a decoder: only a DecoderInput can allocate
+std::optional<ebm::StatementRef> function_without_allocator;
 std::unordered_set<std::uint64_t> ptr_to_optional_targets;
 std::unordered_set<std::uint64_t> float_cast_map;
 bool inner_element_type = false;
