@@ -121,12 +121,16 @@ def main():
         return 0;
     }}
 
+    static const uint8_t* input_begin = NULL;
+    static const uint8_t* input_end = NULL;
+
     void default_free(FreeFunctionInput* self, VECTOR_OF(void)* vector_void, size_t elem_size) {{
-        if(elem_size == 1) {{
-            return;
-        }}
         (void)self;
         GenericVector* vector = (GenericVector*)vector_void;
+        /* bytes of a known length point into the input, bytes read one by one are appended */
+        if (elem_size == 1 && vector->data && (uint8_t*)vector->data >= input_begin && (uint8_t*)vector->data <= input_end) {{
+            return;
+        }}
         if (vector->data) {{
             free(vector->data);
         }}
@@ -203,7 +207,10 @@ def main():
 
         fclose(fp_in);
 
-    
+        #ifdef VECTOR_OF
+        input_begin = input_buffer;
+        input_end = input_buffer + input_len;
+        #endif
 
         /* Setup Decoder */
 
