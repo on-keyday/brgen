@@ -2179,6 +2179,13 @@ namespace {
             if (target && ex) {
                 MAYBE_VOID(r, check_equal(f, target, ex));
             }
+            if (!target && ex && s.is_signed && s.kind == lowering::ScalarShape::Kind::int_ && mode != Mode::count) {
+                // 負の定数は符号なしへ直に変換できないので、field の型の変数を挟む (平らな群と同じ)。
+                MAYBE(tn, p.type_name(s.type));
+                auto name = derived_name("value", f);
+                w.writeln("var ", name, " ", tn, " = ", convert(text, p.type_of(ex), tn));
+                text = name;
+            }
             if (s.kind == lowering::ScalarShape::Kind::float_) {
                 text = std::format("math.Float{}bits({})", bits, text);
             }

@@ -423,6 +423,39 @@ namespace brgen::nast::backend::codec {
             return builder(f).ref(derived_name("out", f));
         }
 
+        // encode で名前の無い field の値。配列に付いた要素ごとの期待値は、全部の要素に入れる。
+        expected<Node<Expr>> preset_value(Node<Field> f) {
+            auto ex = field_args(a, f).expected;
+            auto arr = strip_wrappers(a, f.ref(a)->type).template as_any<ArrayType>();
+            auto t = ex ? strip_wrappers(a, ex.ref(a)->type) : Node<Type>{};
+            if (!ex || !arr || (t && t.template as_any<ArrayType>())) {
+                return d().preset_target(f);
+            }
+            auto target = d().temp_target(f);
+            auto b = builder(f);
+            std::vector<std::pair<std::string, Node<Expr>>> loops;
+            Node<Expr> slot = target;
+            while (arr) {
+                auto n = const_uint(a, tables, arr.ref(a)->length);
+                if (!n) {
+                    return unexpect_loc_error(f, "expected value on an unnamed array whose length is not a constant");
+                }
+                auto name = derived_name(loops.empty() ? "p" : std::format("p{}_", loops.size()), f);
+                slot = b.index(slot, b.ref(name, b.int_type(64)), arr.ref(a)->element_type);
+                loops.emplace_back(name, b.lit(*n));
+                arr = strip_wrappers(a, arr.ref(a)->element_type).template as_any<ArrayType>();
+            }
+            auto body = b.body(b.assign(slot, ex));
+            for (auto it = loops.rbegin(); it != loops.rend(); ++it) {
+                body = b.body(b.count_loop(it->first, it->second, body));
+            }
+            auto r = d().emit_body(body);
+            if (!r) {
+                return unexpect(std::move(r.error()));
+            }
+            return target;
+        }
+
         // nbytes (式) か fixed_bytes (定数) のどちらか。
         expected<void> lowered_field(Node<Field> f, Node<Expr> target, Node<Expr> nbytes, std::size_t fixed_bytes) {
             if (decode) {
@@ -455,7 +488,11 @@ namespace brgen::nast::backend::codec {
                 return unexpect(std::move(buf.error()));
             }
             if (!target) {
-                target = d().preset_target(f);
+                auto preset = preset_value(f);
+                if (!preset) {
+                    return unexpect(std::move(preset.error()));
+                }
+                target = *preset;
             }
             auto lowered = lowering::lower_field_encode(lc, f, target, *buf, nullref);
             if (!lowered) {

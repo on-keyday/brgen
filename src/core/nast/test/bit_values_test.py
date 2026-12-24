@@ -28,6 +28,12 @@ FORMATS = {
     "BitArrayWide": ("big", [("prefix", 10, False, None, None), ("xs", 1, False, 54, None), ("ys", 5, False, 16, None),
                              ("b", 16, False, None, None)]),
     "BitArrayExpected": ("big", [("a", 4, False, None, None), ("zeros", 1, False, 4, 0), ("b", 4, True, 2, 3)]),
+    "NegativeExpected": ("big", [("a", 8, True, None, -1), ("b", 4, True, None, -2), ("c", 4, False, None, None),
+                                 ("d", 16, True, None, -300), ("e", 8, True, 2, -3), ("f", 24, True, None, -7),
+                                 ("g", 4, True, 2, -1), ("h", 8, False, None, None)]),
+    # "_" で始まる名前は .bgn では名前が無い (値には出ない)
+    "UnnamedExpected": ("big", [("_a", 8, True, None, -1), ("_b", 16, False, 2, 7), ("_c", 4, True, 2, -1),
+                                ("_d", 8, True, 4, -5), ("_e", 24, True, None, -7), ("a", 8, False, None, None)]),
     "SignedWidths": ("big", [("a", 24, True, None, None), ("b", 24, True, 2, None), ("c", 40, True, None, None)]),
     "SignedWidthsLittle": ("little", [("a", 24, True, None, None), ("c", 48, True, None, None)]),
     "BitArrayNative": (NATIVE, [("xs", 3, False, 2, None), ("b", 2, False, None, None)]),
@@ -242,7 +248,9 @@ def main():
     for c, r in zip(cases, results):
         problems = []
         if c["bad"]:
-            for k in ("DecodeError", "EncodeError", "SizeError"):
+            # 名前の無い field の値は書く側が決めるので、断るのは読む側だけ
+            named = any(e is not None and not n.startswith("_") for n, *_, e in FORMATS[c["format"]][1])
+            for k in ("DecodeError", "EncodeError", "SizeError") if named else ("DecodeError",):
                 if not r[k]:
                     problems.append(f"{k} is empty for a value that breaks an expected value")
         else:
@@ -250,7 +258,7 @@ def main():
                 if r[k]:
                     problems.append(f"{k}: {r[k]}")
             got = {k.lower().replace("_", ""): v for k, v in (r["Value"] or {}).items()}
-            want = {k.lower().replace("_", ""): v for k, v in c["value"].items()}
+            want = {k.lower().replace("_", ""): v for k, v in c["value"].items() if not k.startswith("_")}
             if c["format"] in ROUTED:
                 got = {k: v for k, v in got.items() if k in want}  # 通らない腕の field も 0 で出てくる
             if got != want:

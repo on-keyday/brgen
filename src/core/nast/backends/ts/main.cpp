@@ -1820,8 +1820,9 @@ namespace {
             if (rep.k == Repr::K::bool_) {
                 init = "false";
             }
-            if (strip_wrappers(a, f.ref(a)->type).as_any<ArrayType>()) {
-                init = "[]";
+            if (rep.k != Repr::K::bytes && strip_wrappers(a, f.ref(a)->type).as_any<ArrayType>()) {
+                auto v = p.default_value(f.ref(a)->type);  // 要素まで在る配列
+                init = v ? *v : "[]";
             }
             if (!rep.enum_name.empty()) {
                 init = std::format("{} as {}", init, rep.enum_name);

@@ -176,6 +176,30 @@ namespace brgen::nast {
         std::size_t named = 0;
     };
 
+    // 期待値は field の値と比べるものなので、field (配列なら要素) の型で読む。負の
+    // リテラル (`x :i8(-1)`) は typer が型を決めておらず、そのまま渡すと符号なしの
+    // 64 ビットとして綴る言語がある (0xffff... と比べて必ず失敗する)。型を付けた
+    // 同じ形のノードを返す (木は書き換えない)。符号なしの field に付いた負の値は触らない。
+    inline Node<Expr> typed_expected(Arena& a, Node<Field> f, Node<Expr> value) {
+        auto u = strip_paren(a, value).as_any<Unary>();
+        if (!u || u.ref(a)->op != UnaryOp::minus_sign || !strip_paren(a, u.ref(a)->target).as_any<IntLiteral>()) {
+            return value;
+        }
+        auto type = strip_wrappers(a, f.ref(a)->type);
+        while (auto arr = type.as_any<ArrayType>()) {
+            type = strip_wrappers(a, arr.ref(a)->element_type);
+        }
+        auto it = type.as_any<IntType>();
+        if (!it || !it.ref(a)->is_signed) {
+            return value;
+        }
+        auto typed = a.make<Unary>(u.ref(a).loc());
+        typed->op = UnaryOp::minus_sign;
+        typed->target = u.ref(a)->target;
+        typed->type = it;
+        return typed;
+    }
+
     inline FieldArgs field_args(Arena& a, Node<Field> f) {
         FieldArgs r;
         auto d = f.ref(a);
@@ -192,7 +216,7 @@ namespace brgen::nast {
                 continue;
             }
             if (!r.positional) {
-                r.expected = arg.ref(a)->value;
+                r.expected = typed_expected(a, f, arg.ref(a)->value);
             }
             r.positional++;
         }
