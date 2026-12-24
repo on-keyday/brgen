@@ -626,6 +626,14 @@ DEFINE_VISITOR(entry_before) {
                 case ebm::TypeKind::ENUM:
                     default_val = " = undefined";
                     break;
+                case ebm::TypeKind::STRUCT_UNION: {
+                    // tagged union of the alternatives (Statement_FIELD_DECL_before_class.hpp)
+                    MAYBE(members, get_struct_union_members(fctx, fctx.field_decl.field_type));
+                    if (!members.empty()) {
+                        default_val = " = .none";
+                    }
+                    break;
+                }
                 default:
                     default_val = " = undefined";
                     break;
@@ -792,36 +800,64 @@ DEFINE_VISITOR(entry_before) {
     };
 
     // === Init check ===
-    // Zig bare unions require setting the active field before accessing it.
-    // For union_init_decode/union_set: assign the default value to activate the correct union field.
-    // For union_init_encode/union_get: verify the active field (assertion).
+    // Variants are tagged unions (`none` until an alternative is set):
+    // - union_init_decode: activate the alternative with its defaults (always,
+    //   so a value decoded before leaves nothing behind).
+    // - union_set: activate it only if another one is active, so a setter
+    //   keeps the fields already there.
+    // - union_get: a getter returns null when another one is active.
+    // - union_init_encode: encoding fails when another one is active; an
+    //   alternative without fields is created, as a value built by hand has
+    //   no way to set it.
     // For field_init_*: no-op (Zig structs have defaults).
     config.init_check_visitor = [&](Context_Statement_INIT_CHECK& ictx) -> expected<Result> {
         if (ictx.init_check.init_check_type == ebm::InitCheckType::field_init_encode ||
             ictx.init_check.init_check_type == ebm::InitCheckType::field_init_decode) {
             return CodeWriter{};
         }
-        if (ictx.init_check.init_check_type == ebm::InitCheckType::union_init_decode ||
-            ictx.init_check.init_check_type == ebm::InitCheckType::union_set) {
-            // Set the active union field by assigning default value
-            MAYBE(field_txt, ictx.visit(ictx.init_check.target_field));
-            // expect_value is a DEFAULT_VALUE expression whose type points to the union member struct
-            MAYBE(expect_expr, ictx.get(ictx.init_check.expect_value));
-            // Get the struct declaration from the type, then use its identifier as the union field name
-            auto struct_ref = ictx.get_field<"body.id">(expect_expr.body.type);
-            if (struct_ref) {
-                // Union field names use tmp{id} format (see Statement_FIELD_DECL_before_class.hpp)
-                auto member_name = std::format("tmp{}", get_id(*struct_ref));
-                return CODELINE(field_txt.to_writer(), " = .{ .", member_name, " = .{} };");
+        MAYBE(field_txt, ictx.visit(ictx.init_check.target_field));
+        // expect_value is a DEFAULT_VALUE expression whose type points to the union member struct
+        MAYBE(expect_expr, ictx.get(ictx.init_check.expect_value));
+        auto struct_ref = ictx.get_field<"body.id">(expect_expr.body.type);
+        if (!struct_ref) {
+            return CodeWriter{};
+        }
+        // Union field names use tmp{id} format (see Statement_FIELD_DECL_before_class.hpp)
+        auto member_name = std::format("tmp{}", get_id(*struct_ref));
+        auto activate = std::format("{} = .{{ .{} = .{{}} }};", field_txt.to_string(), member_name);
+        auto not_active = std::format("{} != .{}", field_txt.to_string(), member_name);
+        CodeWriter w;
+        switch (ictx.init_check.init_check_type) {
+            case ebm::InitCheckType::union_init_decode:
+                w.writeln(activate);
+                break;
+            case ebm::InitCheckType::union_set:
+                w.writeln("if (", not_active, ") {");
+                w.indent_writeln(activate);
+                w.writeln("}");
+                break;
+            case ebm::InitCheckType::union_get:
+                w.writeln("if (", not_active, ") {");
+                w.indent_writeln("return null;");
+                w.writeln("}");
+                break;
+            case ebm::InitCheckType::union_init_encode: {
+                auto fields = ictx.get_field<"body.id.struct_decl.fields">(expect_expr.body.type);
+                bool empty_variant = fields && fields->container.empty();
+                w.writeln("if (", not_active, ") {");
+                if (empty_variant) {
+                    w.indent_writeln(activate);
+                }
+                else {
+                    w.indent_writeln("return error.ValidationFailed; // the union field does not hold the alternative being encoded");
+                }
+                w.writeln("}");
+                break;
             }
-            return CodeWriter{};
+            default:
+                break;
         }
-        if (ictx.init_check.init_check_type == ebm::InitCheckType::union_init_encode ||
-            ictx.init_check.init_check_type == ebm::InitCheckType::union_get) {
-            // For encode/get, we just skip (Zig runtime safety will catch wrong access)
-            return CodeWriter{};
-        }
-        return CodeWriter{};
+        return w;
     };
 
     // === Index access ===
