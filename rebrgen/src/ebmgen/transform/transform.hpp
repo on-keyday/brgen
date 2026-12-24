@@ -21,4 +21,5 @@ namespace ebmgen {
     expected<void> propagate_io_input_desc(TransformContext& tctx, std::function<void(const char*)> timer);
     expected<void> lower_runtime_state(TransformContext& tctx);
     expected<void> derive_very_slow_bit_ops(TransformContext& tctx);
+    expected<void> replace_unsupported_byte_io(TransformContext& tctx);
 }  // namespace ebmgen
