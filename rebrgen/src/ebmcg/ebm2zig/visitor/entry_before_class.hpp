@@ -418,6 +418,7 @@ DEFINE_VISITOR(entry_before) {
     };
     config.function_decl_custom = [](Context_Statement_FUNCTION_DECL& ctx) -> expected<Result> {
         ctx.config().function_peeks = false;
+        ctx.config().current_function_kind = ctx.func_decl.kind;
         if (ctx.func_decl.kind == ebm::FunctionKind::DECODE) {
             bool peeks = false;
             auto finder = make_visitor<void>(ctx.visitor)
@@ -709,6 +710,21 @@ DEFINE_VISITOR(entry_before) {
             }
         }
         auto cast_kind = tctx.type_cast_desc.cast_kind;
+        // The getter and the setter of a member of a union that is a float of another size in
+        // each arm convert the value between the type of the arm and the common type. What a
+        // cast like `f32(x)` written in a .bgn means is not decided, so only these change.
+        // the union is written as its common type
+        const auto is_float = [&](ebm::TypeRef type) {
+            if (auto common = ctx.template get_field<"variant_desc.common_type">(type); common && !is_nil(*common)) {
+                type = *common;
+            }
+            return ctx.is(ebm::TypeKind::FLOAT, type);
+        };
+        if (tctx.config().in_function && is_float(tctx.type) && is_float(tctx.type_cast_desc.from_type) &&
+            (tctx.config().current_function_kind == ebm::FunctionKind::PROPERTY_GETTER ||
+             tctx.config().current_function_kind == ebm::FunctionKind::PROPERTY_SETTER)) {
+            return CODE("@as(", target_type.to_writer(), ", @floatCast(", source_expr.to_writer(), "))");
+        }
         MAYBE(vector_cast, vector_cast_of(tctx));
         if (vector_cast == VectorCast::from_vector) {
             return source_expr;
