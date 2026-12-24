@@ -2166,5 +2166,29 @@
         "source": "$WORK_DIR/src/test/enum_vector.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "reserved_names_two",
+        "binary": "$WORK_DIR/test/binary_data/reserved_names/two.dat",
+        "format_name": "Names",
+        "source": "$WORK_DIR/src/test/reserved_names.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "reserved_names_one",
+        "binary": "$WORK_DIR/test/binary_data/reserved_names/one.dat",
+        "format_name": "Names",
+        "source": "$WORK_DIR/src/test/reserved_names.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "reserved_names_short",
+        "binary": "$WORK_DIR/test/binary_data/reserved_names/short.dat",
+        "format_name": "Names",
+        "source": "$WORK_DIR/src/test/reserved_names.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]
