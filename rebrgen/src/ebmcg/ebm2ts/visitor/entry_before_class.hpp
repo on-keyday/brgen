@@ -1158,6 +1158,15 @@ DEFINE_VISITOR(entry_before) {
     // Number(...) coercion so the comparison stays homogeneous.
     config.length_check_custom = [](Context_Statement_LENGTH_CHECK& lctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
+        if (lctx.length_check.length_check_type == ebm::LengthCheckType::SETTER_VECTOR_LENGTH) {
+            // expected_length is the maximum of the length field, not the exact length.
+            // The lowered form is `if (length > maximum) return false`.
+            auto size = lctx.get_field<"type_cast_desc.source_expr.type.size.optional">(lctx.length_check.expected_length);
+            if (size && size->value() >= 64) {
+                return "";  // no array is that long
+            }
+            return lctx.visit(lctx.length_check.lowered_statement.id);
+        }
         MAYBE(target_str, lctx.visit(lctx.length_check.target));
         MAYBE(expected_str, lctx.visit(lctx.length_check.expected_length));
         CodeWriter w;
