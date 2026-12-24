@@ -49,18 +49,15 @@ DEFINE_VISITOR(Statement_READ_DATA) {
         // STRING_FOR_EACH: a string-literal field is read and then compared with
         // its constant by the lowered block; the bytes path below would only copy it.
         if (low->lowering_type == ebm::LoweringIOType::VECTORIZED_IO ||
-            low->lowering_type == ebm::LoweringIOType::STRING_FOR_EACH) {
-            return rctx.visit(low->io_statement.id);
-        }
-        if (low->lowering_type == ebm::LoweringIOType::SCAN_UNTIL) {
-            // this is special case for until eof
-            ctx.config().on_until_eof_loop = true;
-            const auto _defer = futils::helper::defer([&] {
-                ctx.config().on_until_eof_loop = false;
-            });
+            low->lowering_type == ebm::LoweringIOType::STRING_FOR_EACH ||
+            low->lowering_type == ebm::LoweringIOType::SCAN_UNTIL) {
             return rctx.visit(low->io_statement.id);
         }
     }
+    auto error_return = [&](CodeWriter& w, const std::string& read_some = "") -> expected<void> {
+        auto scope = w.indent_scope();
+        return write_read_error_return(ctx, w, ctx.item_id, "err", read_some);
+    };
     // a field inside a bit group is not on a byte boundary: neither the single-byte
     // path nor the bytes path below may touch the stream for it
     MAYBE(bit_shift, get_bit_shift_lowering(ctx, ctx.read_data));
@@ -93,13 +90,7 @@ DEFINE_VISITOR(Statement_READ_DATA) {
             w.writeln("var err error");
             w.writeln(target.to_writer(), ", err = ", byte_io_ref(io_), ".ReadByte()");
             w.writeln("if err != nil {");
-            if (ctx.config().on_until_eof_loop) {
-                auto scope = w.indent_scope();
-                w.writeln("if err == io.EOF {");
-                w.indent_writeln("break");
-                w.writeln("}");
-            }
-            w.indent_writeln("return err");
+            MAYBE_VOID(returned, error_return(w));
             w.writeln("}");
         }
         w.writeln("} else {");
@@ -112,13 +103,7 @@ DEFINE_VISITOR(Statement_READ_DATA) {
             w.writeln("var ", n_var, " int");
             w.writeln("buf := [1]byte{0}");
             w.writeln("if ", n_var, ", err = io.ReadFull(", io_, ", buf[:]); err != nil {");
-            if (ctx.config().on_until_eof_loop) {
-                auto scope = w.indent_scope();
-                w.writeln("if err == io.EOF {");
-                w.indent_writeln("break");
-                w.writeln("}");
-            }
-            w.indent_writeln("return err");
+            MAYBE_VOID(returned, error_return(w));
             w.writeln("}");
             w.writeln("if ", n_var, " != 1 {");
             ctx.config().imports.insert("fmt");
@@ -127,6 +112,7 @@ DEFINE_VISITOR(Statement_READ_DATA) {
             w.writeln(target.to_writer(), " = buf[0]");
         }
         w.writeln("}");
+        write_read_started(ctx, w, ctx.item_id);
         ebmcodegen::util::append_runtime_offset(rctx, rctx.read_data.io_ref, w, "1");
         return w;
     }
@@ -144,7 +130,7 @@ DEFINE_VISITOR(Statement_READ_DATA) {
         CodeWriter w;
         if (ctx.config().io_strategy.is_reader_writer()) {
             // io.Reader mode
-            auto read_full = [&](bool init_with_size) {
+            auto read_full = [&](bool init_with_size) -> expected<CodeWriter> {
                 CodeWriter direct_allocate;
                 if (init_with_size) {
                     direct_allocate.writeln(target.to_writer(), " = make([]byte,", size_str, ")");
@@ -152,30 +138,18 @@ DEFINE_VISITOR(Statement_READ_DATA) {
                 if (ctx.config().io_strategy.is_bytes_io()) {
                     // the buffer of a bit group is filled piece by piece
                     auto range = rctx.read_data.offset() ? CODE("[", offset_val, ":", offset_val, "+", size_str, "]") : CODE("[:]");
-                    direct_allocate.writeln("if n, err := ", io_, ".Read(", target.to_writer(), range, "); err != nil {");
-                    if (ctx.config().on_until_eof_loop) {
-                        auto scope = direct_allocate.indent_scope();
-                        direct_allocate.writeln("if n == 0 && err == io.EOF {");
-                        direct_allocate.indent_writeln("break");
-                        direct_allocate.writeln("}");
-                    }
-                    direct_allocate.indent_writeln("return err");
-                    direct_allocate.writeln("} else if n != ", size_str, " {");
-                    ctx.config().imports.insert("fmt");
-                    direct_allocate.indent_writeln("return fmt.Errorf(\"failed to read all bytes for field ", layer_str, ": expected %d, got %d\", ", size_str, ", n)");
+                    // not Read: at the end of the input it fails even for no byte
+                    ctx.config().imports.insert("io");
+                    direct_allocate.writeln("if _, err := io.ReadFull(", io_, ", ", target.to_writer(), range, "); err != nil {");
+                    MAYBE_VOID(returned, error_return(direct_allocate));
                     direct_allocate.writeln("}");
                 }
                 else {
-                    auto normal_read_full = [&] {
+                    auto normal_read_full = [&]() -> expected<void> {
                         direct_allocate.writeln("if _, err := io.ReadFull(", io_, ",", target.to_writer(), "[", offset_val, ":", offset_val, "+", size_str, "]); err != nil {");
-                        if (ctx.config().on_until_eof_loop) {
-                            auto scope = direct_allocate.indent_scope();
-                            direct_allocate.writeln("if err == io.EOF {");
-                            direct_allocate.indent_writeln("break");
-                            direct_allocate.writeln("}");
-                        }
-                        direct_allocate.indent_writeln("return err");
+                        MAYBE_VOID(returned, error_return(direct_allocate));
                         direct_allocate.writeln("}");
+                        return {};
                     };
                     if (ctx.config().has_byte_io && rctx.read_data.size.unit == ebm::SizeUnit::BYTE_FIXED &&
                         rctx.read_data.size.size()->value() == 1) {
@@ -186,24 +160,18 @@ DEFINE_VISITOR(Statement_READ_DATA) {
                             direct_allocate.writeln("var err error");
                             direct_allocate.writeln(target.to_writer(), "[", offset_val, "], err = ", byte_io_ref(io_), ".ReadByte()");
                             direct_allocate.writeln("if err != nil {");
-                            if (ctx.config().on_until_eof_loop) {
-                                auto scope = direct_allocate.indent_scope();
-                                direct_allocate.writeln("if err == io.EOF {");
-                                direct_allocate.indent_writeln("break");
-                                direct_allocate.writeln("}");
-                            }
-                            direct_allocate.indent_writeln("return err");
+                            MAYBE_VOID(returned, error_return(direct_allocate));
                             direct_allocate.writeln("}");
                         }
                         direct_allocate.writeln("} else {");
                         {
                             auto scope = direct_allocate.indent_scope();
-                            normal_read_full();
+                            MAYBE_VOID(full, normal_read_full());
                         }
                         direct_allocate.writeln("}");
                     }
                     else {
-                        normal_read_full();
+                        MAYBE_VOID(full, normal_read_full());
                     }
                 }
                 return direct_allocate;
@@ -211,21 +179,10 @@ DEFINE_VISITOR(Statement_READ_DATA) {
             if (auto dyn_size = rctx.read_data.size.ref(); dyn_size && ctx.is(ebm::ExpressionKind::GET_REMAINING_BYTES, *dyn_size)) {
                 if (ctx.config().io_strategy.is_bytes_io()) {
                     // allocate a slice with the remaining length and read directly into it
-                    w.writeln("{");
-                    {
-                        auto scope = w.indent_scope();
-                        // unique name: a bare `n` can shadow the method receiver
-                        auto n_var = std::format("ioN{}", get_id(ctx.item_id));
-                        w.writeln(target.to_writer(), " = make([]byte, ", io_, ".Len())");
-                        w.writeln(n_var, ",err := ", io_, ".Read(", target.to_writer(), ")");
-                        w.writeln("if err != nil {");
-                        w.indent_writeln("return err");
-                        w.writeln("}");
-                        w.writeln("if ", n_var, " != len(", target.to_writer(), ") {");
-                        ctx.config().imports.insert("fmt");
-                        w.indent_writeln("return fmt.Errorf(\"failed to read all remaining bytes: expected %d, got %d\", len(", target.to_writer(), "), ", n_var, ")");
-                        w.writeln("}");
-                    }
+                    ctx.config().imports.insert("io");
+                    w.writeln(target.to_writer(), " = make([]byte, ", io_, ".Len())");
+                    w.writeln("if _, err := io.ReadFull(", io_, ", ", target.to_writer(), "); err != nil {");
+                    MAYBE_VOID(returned, error_return(w));
                     w.writeln("}");
                 }
                 else {
@@ -253,7 +210,8 @@ DEFINE_VISITOR(Statement_READ_DATA) {
 
                 if (ctx.flags().trust_input_len) {
                     w.writeln("// WARNING: ensure your code is checking length manually");
-                    w.write(read_full(true));
+                    MAYBE(read, read_full(true));
+                    w.write(read);
                 }
                 else {
                     if (ctx.config().io_strategy.is_bytes_io()) {
@@ -261,7 +219,8 @@ DEFINE_VISITOR(Statement_READ_DATA) {
                         ctx.config().imports.insert("fmt");
                         w.indent_writeln("return fmt.Errorf(\"Too large length requested: %d < %d\",", io_, ".Len(), int64(", size_str, "))");
                         w.writeln("}");
-                        w.write(read_full(true));
+                        MAYBE(read, read_full(true));
+                        w.write(read);
                     }
                     else {
                         ctx.config().imports.insert("bytes");
@@ -282,7 +241,8 @@ DEFINE_VISITOR(Statement_READ_DATA) {
                             ctx.config().imports.insert("fmt");
                             w.indent_writeln("return fmt.Errorf(\"Too large length requested: %d < %d\",endOffset - current, int64(", size_str, "))");
                             w.writeln("}");
-                            w.write(read_full(true));
+                            MAYBE(read, read_full(true));
+                            w.write(read);
                         }
                         w.writeln("} else {");
                         {
@@ -291,7 +251,7 @@ DEFINE_VISITOR(Statement_READ_DATA) {
                             w.writeln("// for more performance, use (assert on DSL or safe-len-limit option) and trust-input-len option");
                             w.writeln(tempBuf, " := bytes.NewBuffer(nil)");
                             w.writeln("if _, err := io.CopyN(", tempBuf, ", ", io_, ", int64(", size_str, ")); err != nil {");
-                            w.indent_writeln("return err");
+                            MAYBE_VOID(returned, error_return(w, tempBuf + ".Len() > 0"));
                             w.writeln("}");
                             w.writeln(target.to_writer(), " = ", tempBuf, ".Bytes()");
                         }
@@ -301,8 +261,11 @@ DEFINE_VISITOR(Statement_READ_DATA) {
             }
             else if (cand == BytesType::array) {
                 // In io.Reader mode, all arrays are fixed-size: read directly into them
-                w.write(read_full(false));
+                MAYBE(read, read_full(false));
+                w.write(read);
             }
+            const bool one_or_more = rctx.read_data.size.size() && rctx.read_data.size.size()->value() > 0;
+            write_read_started(ctx, w, ctx.item_id, one_or_more ? "" : "len(" + target.to_string() + ")");
             if (auto dyn_size2 = rctx.read_data.size.ref(); dyn_size2 && ctx.is(ebm::ExpressionKind::GET_REMAINING_BYTES, *dyn_size2)) {
                 ebmcodegen::util::append_runtime_offset(rctx, rctx.read_data.io_ref, w, CODE("len(", target.to_writer(), ")"));
             }
@@ -364,7 +327,13 @@ DEFINE_VISITOR(Statement_READ_DATA) {
         return w;
     }
     if (auto lw = rctx.read_data.lowered_statement()) {
-        return rctx.visit(lw->io_statement.id);
+        MAYBE(read, rctx.visit(lw->io_statement.id));
+        CodeWriter w;
+        w.write(read.to_writer());
+        if (lw->lowering_type == ebm::LoweringIOType::STRUCT_CALL) {
+            write_read_started(ctx, w, ctx.item_id);
+        }
+        return w;
     }
     return "/* not implemented read data */";
 }
