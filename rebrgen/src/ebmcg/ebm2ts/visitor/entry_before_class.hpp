@@ -507,6 +507,16 @@ namespace CODEGEN_NAMESPACE {
         return value;
     }
 
+    // The value of a floating point field from its bits, or the bits from the value. The
+    // bits of an f64 are a bigint, with or without --use-bigint.
+    inline expected<Result> ts_render_float_bits(auto& ctx, const ebmcodegen::util::FloatBits& cast, ebm::ExpressionRef source) {
+        const bool from_bigint = cast.to_float && cast.bits == 64 && !ctx.flags().use_bigint;
+        MAYBE(value, from_bigint ? ts_render_bigint(ctx, source) : ctx.visit(source));
+        auto name = cast.to_float ? std::format("brgen_bits_to_f{}", cast.bits) : std::format("brgen_f{}_to_bits", cast.bits);
+        ctx.config().float_bits_helpers.insert(name);
+        return CODE(name, "(", tidy_condition_brace(value.to_string()), ")");
+    }
+
     expected<Result> ts_render_bigint(auto& ctx, ebm::ExpressionRef ref) {
         MAYBE(expr, ctx.get(ref));
         if (auto v = expr.body.int_value()) {
@@ -533,6 +543,10 @@ namespace CODEGEN_NAMESPACE {
         if (auto cast = expr.body.type_cast_desc(); cast && !cast->cast_call()) {
             if (auto from = ts_int_info(ctx, cast->from_type)) {
                 return ts_render_bigint_cast(ctx, *from, *info, cast->source_expr);
+            }
+            MAYBE(float_bits, ebmcodegen::util::float_field_bits(ctx, expr.body.type, *cast));
+            if (float_bits) {
+                return ts_render_float_bits(ctx, *float_bits, cast->source_expr);
             }
         }
         if (auto temporary = ts_bigint_temporary_name(ctx, ref)) {
@@ -1610,6 +1624,10 @@ DEFINE_VISITOR(entry_before) {
         const auto src_expr_id = tctx.type_cast_desc.cast_call()
                                      ? tctx.type_cast_desc.cast_call()->id
                                      : tctx.type_cast_desc.source_expr;
+        MAYBE(float_bits, float_field_bits(tctx));
+        if (float_bits) {
+            return ts_render_float_bits(tctx, *float_bits, src_expr_id);
+        }
         auto target_int = ts_int_info(tctx, tctx.type);
         // The type of what is rendered: from_type is a struct when cast_call unwraps it
         auto source_type = tctx.type_cast_desc.from_type;
@@ -1995,6 +2013,32 @@ DEFINE_VISITOR(entry_before) {
                 w.writeln("return BigInt(value);");
             }
             w.writeln("}");
+            w.writeln();
+        }
+        if (!pctx.config().float_bits_helpers.empty()) {
+            const bool has_f32 = std::ranges::any_of(pctx.config().float_bits_helpers, [](auto& name) { return name.contains("f32"); });
+            const bool has_f64 = std::ranges::any_of(pctx.config().float_bits_helpers, [](auto& name) { return name.contains("f64"); });
+            if (has_f32) {
+                // A number is an f64, and making one from an f32 sets the quiet bit of a NaN
+                w.writeln("// A signaling NaN in an f32 field becomes a quiet one: its bytes change after decode and encode.");
+            }
+            if (has_f64) {
+                // V8 does this when it stores the number in an array of numbers
+                w.writeln("// A signaling NaN in an array of f64 can become a quiet one: its bytes change after decode and encode.");
+            }
+            w.writeln("const brgen_float_view = new DataView(new ArrayBuffer(8));");
+            for (auto& name : pctx.config().float_bits_helpers) {
+                const bool to_float = name.starts_with("brgen_bits");
+                const std::string bits = name.contains("f32") ? "32" : "64";
+                const std::string_view integer_type = is_js ? "" : bits == "32" ? ": number" : ": bigint";
+                const std::string_view float_type = is_js ? "" : ": number";
+                const std::string integer = (bits == "32" ? "Uint" : "BigUint") + bits;
+                const std::string floating = "Float" + bits;
+                w.writeln("function ", name, "(value", to_float ? integer_type : float_type, ")", to_float ? float_type : integer_type, " {");
+                w.indent_writeln("brgen_float_view.set", to_float ? integer : floating, "(0, value);");
+                w.indent_writeln("return brgen_float_view.get", to_float ? floating : integer, "(0);");
+                w.writeln("}");
+            }
             w.writeln();
         }
         if (pctx.config().use_present_helper) {
