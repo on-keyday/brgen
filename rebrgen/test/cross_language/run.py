@@ -203,7 +203,16 @@ class Java(Language):
         return {"java": ["java", "-XX:+UseSerialGC", "-XX:TieredStopAtLevel=1", "-Xss16m", "-cp", dir, "Driver"]}
 
 
-LANGUAGES = {c.name: c for c in (Go, Python, TypeScript, Cpp, Java)}
+class Ruby(Language):
+    name = "ruby"
+
+    def build(self, ebm, dir, formats):
+        self.generate(ebm, dir / "generated.rb")
+        call(["ruby", "-c", dir / "generated.rb"])  # a syntax error is a problem of the build
+        return {"ruby": ["ruby", DRIVERS / "driver.rb", dir / "generated.rb"]}
+
+
+LANGUAGES = {c.name: c for c in (Go, Python, TypeScript, Cpp, Java, Ruby)}
 # run when -l is not given; the others are chosen with -l
 DEFAULT_LANGUAGES = ["go", "python", "ts", "cpp"]
 
