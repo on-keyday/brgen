@@ -154,6 +154,27 @@ namespace ebm2go {
         return size && size->value() == 1;
     }
 
+    // Whether the setter taking a 1-bit value is emitted as a bool wrapper (exported Set<name>)
+    // plus the original under the unexported set<name> (function_definition_start_wrapper).
+    // Decided from the declaration, like is_bool_mapped_getter: bool_mapped_func is filled only
+    // once the setter has been emitted, and a decode that sets it may be emitted earlier.
+    inline bool is_bool_mapped_setter(auto&& ctx, ebm::StatementRef setter) {
+        auto decl = ctx.template get_field<"func_decl">(setter);
+        if (!decl || !ebmcodegen::util::is_setter_func(decl->kind) || is_nil(decl->name) || decl->params.container.empty()) {
+            return false;
+        }
+        auto param_type = ctx.template get_field<"param_decl.param_type">(decl->params.container[0]);
+        if (!param_type) {
+            return false;
+        }
+        auto type = ctx.get(*param_type);
+        if (!type) {
+            return false;
+        }
+        auto size = type->body.size();
+        return size && size->value() == 1;
+    }
+
     // Assignment `target = value` when target is a field kept in a shared storage word
     // (composite field, or a member of a bulk primitive union arm): it has no address, so
     // assign through its setter. nullopt when target is an ordinary field. visit_value()
@@ -188,7 +209,7 @@ namespace ebm2go {
                 }
             }
             auto setter_prefix = "Set";
-            if (ctx.config().bool_mapped_func.contains(get_id(setter->id))) {
+            if (ctx.config().bool_mapped_func.contains(get_id(setter->id)) || is_bool_mapped_setter(ctx, setter->id)) {
                 setter_prefix = "set";
             }
             w.writeln(base_, ".", std::format("{}{}", setter_prefix, member_ident), "(", value.to_writer(), ")");

@@ -2014,5 +2014,13 @@
         "source": "$WORK_DIR/src/test/union_property_cast.bgn",
         "failure_case": false,
         "hex": true
+    },
+    {
+        "name": "inline_format_bit_flags",
+        "binary": "$WORK_DIR/test/binary_data/inline_format_bit_flags.dat",
+        "format_name": "InlineFormatBitFlags",
+        "source": "$WORK_DIR/src/test/inline_format_bit_flags.bgn",
+        "failure_case": false,
+        "hex": true
     }
 ]
