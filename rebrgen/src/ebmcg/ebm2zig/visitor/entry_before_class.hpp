@@ -60,6 +60,14 @@ DEFINE_VISITOR(entry_before) {
     config.use_brace_for_condition = true;
     // `-` is not defined for unsigned integers; `-%` wraps around
     config.unary_op_wrapper = [](Context_Expression_UNARY_OP& uctx, Result& operand) -> expected<Result> {
+        if (uctx.uop == ebm::UnaryOp::bit_not) {
+            const auto text = operand.to_string();
+            if (std::ranges::all_of(text, [](unsigned char c) { return std::isdigit(c); })) {
+                // a literal has no width, and ~ needs one
+                MAYBE(literal_type, uctx.visit(uctx.type));
+                return CODE("(~ @as(", literal_type.to_writer(), ", ", text, "))");
+            }
+        }
         if (uctx.uop != ebm::UnaryOp::minus_sign || ebmcodegen::util::is_int_literal(uctx.get_kind(uctx.operand))) {
             return pass;
         }

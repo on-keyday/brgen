@@ -1,0 +1,10 @@
+# The complement of a literal, which has no width of its own.
+format NotZero:
+    len :u8
+    if len < (!u8(0) & 3):
+        few :[2]u8
+    top :u2
+    if top == !u2(0):
+        low :u6
+    else:
+        other :u6

@@ -2662,5 +2662,21 @@
         "source": "$WORK_DIR/src/test/member_of_conditional_struct.bgn",
         "failure_case": false,
         "hex": true
+    },
+    {
+        "name": "not_zero_few",
+        "binary": "$WORK_DIR/test/binary_data/not_zero/few.dat",
+        "format_name": "NotZero",
+        "source": "$WORK_DIR/src/test/not_zero.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "not_zero_top",
+        "binary": "$WORK_DIR/test/binary_data/not_zero/top.dat",
+        "format_name": "NotZero",
+        "source": "$WORK_DIR/src/test/not_zero.bgn",
+        "failure_case": false,
+        "hex": true
     }
 ]
