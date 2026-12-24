@@ -76,24 +76,6 @@ DEFINE_VISITOR(entry_before) {
     config.conditional_loop_keyword = "while";
     config.infinity_loop_keyword = "";  // empty => default visitor generates `while (true) {`
 
-    // CAN_READ_STREAM: Zig's anytype reader has no peek/available.
-    // Set on_can_read_stream_loop flag before loop body so that DECODER_RETURN
-    // variable decls generate catch-break pattern instead of `try`.
-    config.before_loop_wrapper = [&](Context_Statement_LOOP_STATEMENT& lctx) -> expected<Result> {
-        auto cond = lctx.loop.condition();
-        if (cond && lctx.is(ebm::ExpressionKind::CAN_READ_STREAM, cond->cond)) {
-            lctx.config().on_can_read_stream_loop = true;
-        }
-        return CodeWriter{};
-    };
-    config.after_loop_body_wrapper = [&](Context_Statement_LOOP_STATEMENT& lctx) -> expected<Result> {
-        auto cond = lctx.loop.condition();
-        if (cond && lctx.is(ebm::ExpressionKind::CAN_READ_STREAM, cond->cond)) {
-            lctx.config().on_can_read_stream_loop = false;
-        }
-        return CodeWriter{};
-    };
-
     // Append: ArrayListUnmanaged requires allocator
     config.append_visitor = [&](Context_Statement_APPEND& actx) -> expected<Result> {
         MAYBE(target, ctx.visit(actx.target));
@@ -558,11 +540,18 @@ DEFINE_VISITOR(entry_before) {
         return CODE(array.to_writer(), ".len");
     };
 
-    // === CAN_READ_STREAM ===
-    // For io.Reader based streams, we can't check remaining bytes; always return true
-    // and let readNoEof fail with an error on EOF
+    // === CAN_READ_STREAM / GET_REMAINING_BYTES ===
+    // Neither can be answered through the anytype reader interface itself, so both
+    // go through the brgen_remaining_bytes helper (see Statement_PROGRAM_DECL_before),
+    // which asks the reader's underlying seekable context for end - pos.
     config.can_read_stream_visitor = [&](Context_Expression_CAN_READ_STREAM& cctx) -> expected<Result> {
-        return CODE("true");
+        MAYBE(size_str, get_size_str(cctx, cctx.num_bytes));
+        cctx.config().use_remaining_bytes_helper = true;
+        return CODE("((try brgen_remaining_bytes(", cctx.identifier(cctx.io_ref), ")) >= ", size_str, ")");
+    };
+    config.get_remaining_bytes_custom = [&](Context_Expression_GET_REMAINING_BYTES& gctx) -> expected<Result> {
+        gctx.config().use_remaining_bytes_helper = true;
+        return CODE("(try brgen_remaining_bytes(", gctx.identifier(gctx.io_ref), "))");
     };
 
     // === Error handling ===
@@ -658,11 +647,6 @@ DEFINE_VISITOR(entry_before) {
     // ADR 0039: GET_STREAM_OFFSET is emitted from lowered_expr (the RuntimeState
     // companion member access) by the default visitor; the increments live in
     // read_data_bytes_io_wrapper / write_data_bytes_io_wrapper.
-
-    // === GET_REMAINING_BYTES ===
-    // For read_data_bytes_io_wrapper, when size references GET_REMAINING_BYTES,
-    // we need to read all remaining data from the stream.
-    // Handle this by checking if size.ref() is GET_REMAINING_BYTES in read_data_bytes_io_wrapper.
 
     // === SUB_BYTE_RANGE ===
     // Creates a sub-stream of fixed length for IO operations.
