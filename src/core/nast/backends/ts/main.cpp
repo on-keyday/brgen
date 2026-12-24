@@ -275,8 +275,30 @@ namespace {
         }
 
         expected<std::string> type_name(Node<Type> t);
+        expected<std::string> default_value(Node<Type> t);
         Repr repr_of(Node<Expr> e);
+        // 式の型。field を指す名前は field の型 (lowering が組んだ参照は型を持たないことがある)。
+        Node<Type> type_of(Node<Expr> e) {
+            auto s = strip_paren(a, e);
+            if (auto r = s.as_any<Reference>()) {
+                auto* res = tables.table<Resolution>().get(r.ref(a)->name);
+                if (auto f = res ? res->target.as_any<Field>() : Node<Field>{}) {
+                    return f.ref(a)->type;
+                }
+            }
+            return e ? e.ref(a)->type : Node<Type>{};
+        }
         expected<Val> expr(Node<Expr> e);
+        // 数 (長さ・回数) として使う式。整数でなければ断る (format の値を fn で整数に
+        // 変える暗黙の変換は綴れない)。
+        expected<Val> int_expr(Node<Expr> e) {
+            MAYBE(v, expr(e));
+            if (!v.r.is_int() && v.r.k != Repr::K::bool_) {
+                auto t = e && e.ref(a)->type ? strip_wrappers(a, e.ref(a)->type) : Node<Type>{};
+                return unexpect_loc_error(e, "{} used as a number (implicit conversion is not supported in TypeScript)", t ? to_string(t.type()) : "untyped value");
+            }
+            return v;
+        }
         expected<void> stmt(CodeWriter& w, Node<Statement> s);
         expected<void> body(CodeWriter& w, Node<Body> b);
 
@@ -437,6 +459,38 @@ namespace {
         return unexpect_loc_error(t, "no TypeScript type for {} yet", to_string(t.type()));
     }
 
+    // 型の既定値 (配列を作るときの要素)。固定長の配列は要素まで作る (要素ごとの代入が
+    // その中へ書くため)。format の値は作れない (読む口が作る)。
+    expected<std::string> TsPrinter::default_value(Node<Type> t) {
+        t = strip_wrappers(a, t);
+        auto r = repr_of_type(t);
+        if (!r.enum_name.empty()) {
+            return std::format("{} as {}", r.k == Repr::K::big ? "0n" : "0", r.enum_name);
+        }
+        if (r.k == Repr::K::big) {
+            return std::string("0n");
+        }
+        if (r.k == Repr::K::num || t.as_any<FloatType>()) {
+            return std::string("0");
+        }
+        if (r.k == Repr::K::bool_) {
+            return std::string("false");
+        }
+        if (auto arr = t.as_any<ArrayType>()) {
+            auto len = arr.ref(a)->length;
+            auto n = len && !len.as_any<Range>() ? const_uint(a, tables, len) : std::nullopt;
+            if (r.k == Repr::K::bytes) {
+                return std::format("new Uint8Array({})", n ? *n : 0);
+            }
+            if (!n) {
+                return std::string("[]");
+            }
+            MAYBE(elem, default_value(arr.ref(a)->element_type));
+            return std::format("Array.from({{ length: {} }}, () => {})", *n, elem);
+        }
+        return unexpect_loc_error(t, "no default value for {} in TypeScript", to_string(t.type()));
+    }
+
     // 式の値の表し方 (綴らずに)。型の付いていない合成した名前は locals から。
     Repr TsPrinter::repr_of(Node<Expr> e) {
         if (!e) {
@@ -464,6 +518,13 @@ namespace {
         }
         if (auto w = s.as_any<WithReceiver>()) {
             return repr_of(w.ref(a)->expr);
+        }
+        if (auto ix = s.as_any<Index>()) {
+            // 配列の要素は配列の型から (lowering が組んだ添字の式は下地の整数の型を持つことがある)
+            auto bt = ix.ref(a)->base ? strip_wrappers(a, type_of(ix.ref(a)->base)) : Node<Type>{};
+            if (auto arr = bt.as_any<ArrayType>()) {
+                return repr_of_type(arr.ref(a)->element_type);
+            }
         }
         return repr_of_type(e.ref(a)->type);
     }
@@ -586,6 +647,13 @@ namespace {
                     return expr(lowered);
                 }
             }
+            for (auto side : {br->left, br->right}) {
+                auto st = side && side.ref(a)->type ? strip_wrappers(a, side.ref(a)->type) : Node<Type>{};
+                if (st.as_any<StructType>() || st.as_any<UnionType>() || st.as_any<StructUnionType>()) {
+                    // format の値を整数として使う (fn による暗黙の変換) は綴れない
+                    return unexpect_loc_error(side, "{} used as an operand of {} (implicit conversion is not supported in TypeScript)", to_string(st.type()), to_string(br->op, 1));
+                }
+            }
             MAYBE(l, expr(br->left));
             MAYBE(r, expr(br->right));
             Repr boolr;
@@ -600,6 +668,21 @@ namespace {
                 }
                 else if (br->op == BinaryOp::not_equal) {
                     op = "!==";
+                }
+                if (l.r.k == Repr::K::lit && r.r.k == Repr::K::lit) {
+                    // 定数どうし (TS は literal の型どうしの比較を咎める)
+                    auto x = l.r.value;
+                    auto y = r.r.value;
+                    bool v = false;
+                    switch (br->op) {
+                        case BinaryOp::equal: v = x == y; break;
+                        case BinaryOp::not_equal: v = x != y; break;
+                        case BinaryOp::less: v = x < y; break;
+                        case BinaryOp::less_or_eq: v = x <= y; break;
+                        case BinaryOp::grater: v = x > y; break;
+                        default: v = x >= y; break;
+                    }
+                    return Val{v ? "true" : "false", boolr};
                 }
                 if (l.r.k == Repr::K::bool_ || r.r.k == Repr::K::bool_ || !l.r.is_int() || !r.r.is_int()) {
                     return Val{operand(l.text) + " " + op + " " + operand(r.text), boolr};
@@ -761,6 +844,7 @@ namespace {
             auto value = args->arguments[0].ref(a)->value;
             MAYBE(v, expr(value));
             auto to = repr_of_type(c.ref(a)->type);
+            to.enum_name.clear();  // 綴りは number のまま。enum の型へは代入の所で as を付ける
             if (to.k == Repr::K::bool_) {
                 if (v.r.k == Repr::K::big) {
                     return Val{std::format("({} !== 0n)", v.text), to};
@@ -780,7 +864,7 @@ namespace {
             }
             if (v.r.k == Repr::K::lit) {
                 Repr out = v.r;
-                out.enum_name = to.enum_name;
+                out.enum_name.clear();  // 綴りは number のまま。enum の型へは代入の所で as を付ける
                 return Val{v.text, out};
             }
             if (!v.r.is_int()) {
@@ -799,7 +883,7 @@ namespace {
                     Repr out = v.r;
                     out.bits = to.bits;
                     out.sign = to.sign;
-                    out.enum_name = to.enum_name;
+                    out.enum_name.clear();  // 綴りは number のまま。enum の型へは代入の所で as を付ける
                     if (to.k == Repr::K::big && v.r.k != Repr::K::big) {
                         out.k = Repr::K::big;
                         return Val{to_big(v), out};
@@ -1191,7 +1275,7 @@ namespace {
         expected<Node<Expr>> acquire(Node<Field> f, Node<Expr> nbytes, std::size_t fixed) {
             std::string n = std::to_string(fixed);
             if (nbytes) {
-                MAYBE(text, p.expr(nbytes));
+                MAYBE(text, p.int_expr(nbytes));
                 n = derived_name("n", f);
                 w.writeln("const ", n, " = ", p.to_num(text), ";");
             }
@@ -1204,7 +1288,7 @@ namespace {
             auto name = derived_name("out", f);
             std::string n = std::to_string(fixed);
             if (nbytes) {
-                MAYBE(text, p.expr(nbytes));
+                MAYBE(text, p.int_expr(nbytes));
                 n = p.to_num(text);
             }
             w.writeln("const ", name, " = new Uint8Array(", n, ");");
@@ -1216,7 +1300,7 @@ namespace {
 
         expected<void> flush(Node<Expr> buf, std::size_t from, Node<Expr> count) {
             MAYBE(b, p.expr(buf));
-            MAYBE(c, p.expr(count));
+            MAYBE(c, p.int_expr(count));
             auto n = p.to_num(c);
             room(n);
             w.writeln("w.buf.set(", b.text, ".subarray(", std::to_string(from), ", ", std::to_string(from), " + ", n, "), w.off);");
@@ -1225,7 +1309,7 @@ namespace {
         }
 
         expected<void> count_bytes(Node<Expr> n) {
-            MAYBE(text, p.expr(n));
+            MAYBE(text, p.int_expr(n));
             w.writeln("c.n += ", p.to_num(text), ";");
             return {};
         }
@@ -1249,7 +1333,7 @@ namespace {
 
         expected<void> allocate(Node<Expr> target, Node<ArrayType> arr, Node<Expr> count) {
             MAYBE(t, p.expr(target));
-            MAYBE(n, p.expr(count));
+            MAYBE(n, p.int_expr(count));
             auto rep = p.repr_of_type(arr);
             if (rep.k == Repr::K::bytes) {
                 w.writeln(t.text, " = new Uint8Array(", p.to_num(n), ");");
@@ -1257,13 +1341,15 @@ namespace {
             }
             auto elem = p.repr_of_type(arr.ref(a)->element_type);
             MAYBE(et, p.type_name(arr.ref(a)->element_type));
-            w.writeln(t.text, " = new Array<", et, ">(", p.to_num(n), ").fill(", elem.k == Repr::K::big ? "0n" : "0", ");");
+            MAYBE(dv, p.default_value(arr.ref(a)->element_type));
+            (void)elem;
+            w.writeln(t.text, " = Array.from<unknown, ", et, ">({ length: ", p.to_num(n), " }, () => ", dv, ");");
             return {};
         }
 
         expected<void> check_count(Node<Expr> target, Node<Expr> count) {
             MAYBE(t, p.expr(target));
-            MAYBE(n, p.expr(count));
+            MAYBE(n, p.int_expr(count));
             block(std::format("if ({}.length !== {})", t.text, p.to_num(n)),
                   p.fail("length of " + std::string(name_of(a, current_field)) + " does not match " + unparse_node(a, count)));
             return {};
@@ -1320,7 +1406,7 @@ namespace {
                 w.writeln("}");
                 return {};
             }
-            MAYBE(n, p.expr(len));
+            MAYBE(n, p.int_expr(len));
             // 入力から来た数で先に確保しない。読めた分だけ足す。
             auto i = derived_name("i", f);
             auto e = derived_name("e", f);
@@ -1339,7 +1425,7 @@ namespace {
         // inner を綴る。書く口 / 数える口は書いた長さが n と合うかを確かめる。
         template <class Inner>
         expected<void> subrange(Node<Field> f, Node<Expr> len, Inner&& inner) {
-            MAYBE(n, p.expr(len));
+            MAYBE(n, p.int_expr(len));
             w.writeln("{");
             ind.enter();
             if (!decode) {
@@ -1612,7 +1698,7 @@ namespace {
         expected<void> range_begin(Node<VariableDefinition> binding) {
             auto r = binding.ref(a);
             auto name = local_name(ident_text(a, r->name));
-            MAYBE(n, p.expr(r->value));
+            MAYBE(n, p.int_expr(r->value));
             auto rep = n.r;
             if (rep.k == Repr::K::lit) {
                 rep = p.int_repr(64, false);
@@ -1860,6 +1946,23 @@ namespace {
                         MAYBE_VOID(r, allocate(lowering::field_ref(lc, f), arr, builder(f).lit(*n)));
                     }
                 }
+                if (!decode && !name_of(a, f).empty()) {
+                    // 要素が固定長の配列なら、要素ごとの長さも確かめる (TS の配列は長さを型に持たない。
+                    // 短い要素は undefined を 0 として黙って書いてしまう)。
+                    auto inner = elem.as_any<ArrayType>();
+                    auto ilen = inner ? inner.ref(a)->length : Node<Expr>{};
+                    auto n = ilen && !ilen.as_any<Range>() ? const_uint(a, tables, ilen) : std::nullopt;
+                    if (n) {
+                        MAYBE(t, p.expr(lowering::field_ref(lc, f)));
+                        auto e = derived_name("e", f);
+                        w.writeln("for (const ", e, " of ", t.text, ") {");
+                        {
+                            auto sc = w.indent_scope();
+                            block(std::format("if ({}.length !== {})", e, *n), p.fail(std::format("each element of {} must have {} elements", name_of(a, f), *n)));
+                        }
+                        w.writeln("}");
+                    }
+                }
                 return Walker::array(f, arr);
             }
             if (lowering::xor_key(lc, f)) {
@@ -1867,7 +1970,7 @@ namespace {
             }
             auto target = lowering::field_ref(lc, f);
             MAYBE(t, p.expr(target));
-            MAYBE(nv, p.expr(len));
+            MAYBE(nv, p.int_expr(len));
             auto n = p.to_num(nv);
             if (decode) {
                 auto name = derived_name("n", f);
