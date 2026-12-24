@@ -182,88 +182,117 @@ namespace ebmgen {
                         param_decl.related_function = to_weak(setter_id);
                     }
                 }
-                // Variant alternatives whose fields the getter/setter conditions read.
-                // Their INIT_CHECKs go in front of the match so the names they bind
-                // exist where the conditions are evaluated. In the getter a missing
-                // alternative then returns "absent" before any condition is read.
-                std::vector<ebm::ExpressionRef> getter_conditions{prop->getter_condition}, setter_conditions{prop->setter_condition};
-                for (auto& b : prop->members.container) {
-                    MAYBE(stmt, ctx.repository().get_statement(b));
-                    MAYBE(member, stmt.body.property_member_decl());
-                    getter_conditions.push_back(member.getter_condition);
-                    setter_conditions.push_back(member.setter_condition);
-                }
                 std::string prop_name = "(unnamed)";
                 if (auto ident = tctx.identifier_repository().get(prop->name)) {
                     prop_name = ident->body.data;
                 }
-                MAYBE(hoisted_get, structs_read_by_conditions(ctx, getter_conditions, prop->parent_format, prop_name));
-                MAYBE(hoisted_set, structs_read_by_conditions(ctx, setter_conditions, prop->parent_format, prop_name));
-                std::vector<ebm::WeakStatementRef>* hoisted = &hoisted_get;
-                auto is_hoisted = [&](ebm::WeakStatementRef level) {
-                    return std::find_if(hoisted->begin(), hoisted->end(), [&](auto& h) { return get_id(h) == get_id(level); }) != hoisted->end();
-                };
-                // getter match
-                {
-                    ebm::MatchStatement m;
-                    m.target = prop->getter_condition;
-                    EBM_DEFAULT_VALUE(default_, getter.return_type);  // nullptr
-                    EBM_RETURN(default_return, default_, getter_id);
-                    for (auto& b : prop->members.container) {
+                // Builds the accessor body of property `p` for the getter or the setter:
+                // [INIT_CHECKs of the variant alternatives the conditions read, match, default return].
+                //
+                // The INIT_CHECKs go in front of the match so the names they bind exist
+                // where the conditions are evaluated; in the getter a missing alternative
+                // then returns "absent" before any condition is read.
+                //
+                // A member that is itself a property (a union field inside a branch of
+                // another union field) gets that property's body as its branch body, so
+                // the accessor follows the inner property's own conditions and returns
+                // "absent" / FAILED when they do not hold, instead of dereferencing the
+                // inner getter's result.
+                std::function<expected<ebm::StatementRef>(const ebm::PropertyDecl&, bool)> build_accessor;
+                build_accessor = [&](const ebm::PropertyDecl& p, bool is_getter) -> expected<ebm::StatementRef> {
+                    const auto func_id = is_getter ? getter_id : setter_id;
+                    const auto check_type = is_getter ? ebm::InitCheckType::union_get : ebm::InitCheckType::union_set;
+                    std::vector<ebm::ExpressionRef> conditions{is_getter ? p.getter_condition : p.setter_condition};
+                    std::vector<ebm::PropertyMemberDecl> members;  // copies: adding objects may relocate the repository
+                    for (auto& b : p.members.container) {
                         MAYBE(stmt, ctx.repository().get_statement(b));
-                        MAYBE(member_ref, stmt.body.property_member_decl());
-                        auto member = member_ref;  // copy to avoid memory relocation
+                        MAYBE(member, stmt.body.property_member_decl());
+                        members.push_back(member);
+                        conditions.push_back(is_getter ? member.getter_condition : member.setter_condition);
+                    }
+                    MAYBE(hoisted, structs_read_by_conditions(ctx, conditions, p.parent_format, prop_name));
+                    auto is_hoisted = [&](ebm::WeakStatementRef level) {
+                        return std::find_if(hoisted.begin(), hoisted.end(), [&](auto& h) { return get_id(h) == get_id(level); }) != hoisted.end();
+                    };
+                    ebm::StatementRef default_return;
+                    if (is_getter) {
+                        EBM_DEFAULT_VALUE(default_, getter.return_type);  // nullptr
+                        EBM_RETURN(ret_, default_, getter_id);
+                        default_return = ret_;
+                    }
+                    else {
+                        EBM_SETTER_STATUS(default_status, setter.return_type, ebm::SetterStatus::FAILED);
+                        EBM_RETURN(ret_, default_status, setter_id);
+                        default_return = ret_;
+                    }
+                    ebm::MatchStatement m;
+                    m.target = is_getter ? p.getter_condition : p.setter_condition;
+                    for (auto& member : members) {
                         ebm::MatchBranch br;
-                        br.condition = make_condition(member.getter_condition);
+                        br.condition = make_condition(is_getter ? member.getter_condition : member.setter_condition);
                         if (is_nil(member.field)) {
                             br.body = default_return;
                         }
                         else {
-                            MAYBE(self_expr, ctx.state().get_self_ref_for_id(member.field));
-                            ebm::StatementRef ret;
-                            if (prop->merge_mode == ebm::MergeMode::STRICT_TYPE) {
-                                EBM_ADDRESSOF(addr, getter.return_type, self_expr);
-                                EBM_RETURN(ret_, addr, getter_id);
-                                ret = ret_;
+                            MAYBE(field_stmt, ctx.repository().get_statement(member.field));
+                            std::optional<ebm::PropertyDecl> nested;
+                            if (auto nested_prop = field_stmt.body.property_decl()) {
+                                nested = *nested_prop;
+                            }
+                            std::optional<ebm::WeakStatementRef> parent_struct;
+                            if (auto field_decl = field_stmt.body.field_decl()) {
+                                parent_struct = field_decl->parent_struct;
+                            }
+                            if (nested) {
+                                MAYBE(nested_body, build_accessor(*nested, is_getter));
+                                br.body = nested_body;
                             }
                             else {
+                                ebm::Block block;
+                                if (parent_struct) {
+                                    // Walk the variant containment chain from the leaf
+                                    // field's parent_struct outward to the property's
+                                    // parent_format. Each level needs its own INIT_CHECK
+                                    // so backends that map variants to runtime-typed
+                                    // values (e.g. Go interface) can narrow at every
+                                    // chain step. ebm2c skips INIT_CHECK emission so
+                                    // chain depth has no cost there. Levels already
+                                    // checked in front of the match are not checked again.
+                                    MAYBE(chain, variant_chain(ctx, *parent_struct, p.parent_format));
+                                    for (auto it = chain.rbegin(); it != chain.rend(); ++it) {
+                                        if (is_hoisted(*it)) {
+                                            continue;
+                                        }
+                                        MAYBE(check, variant_check(ctx, *it, check_type, func_id));
+                                        append(block, check);
+                                    }
+                                }
+                                MAYBE(self_expr, ctx.state().get_self_ref_for_id(member.field));
                                 MAYBE(self_expr_body, ctx.repository().get_expression(self_expr));
                                 auto expr_type = self_expr_body.body.type;
-                                EBM_CAST(casted, prop->property_type, expr_type, self_expr);
-                                EBM_OPTIONALOF(opt, getter.return_type, casted);
-                                EBM_RETURN(ret_, opt, getter_id);
-                                ret = ret_;
-                            }
-                            MAYBE(field_stmt, ctx.repository().get_statement(member.field));
-                            if (auto field_decl = field_stmt.body.field_decl()) {
-                                // Walk the variant containment chain from the leaf
-                                // field's parent_struct outward to the property's
-                                // parent_format. Each level needs its own INIT_CHECK
-                                // so backends that map variants to runtime-typed
-                                // values (e.g. Go interface) can narrow at every
-                                // chain step. ebm2c skips INIT_CHECK emission so
-                                // chain depth has no cost there.
-                                // Levels already checked in front of the match (see
-                                // hoisted_get) are not checked again.
-                                MAYBE(chain, variant_chain(ctx, field_decl->parent_struct, prop->parent_format));
-                                std::vector<ebm::StatementRef> init_checks;
-                                for (auto& level : chain) {
-                                    if (is_hoisted(level)) {
-                                        continue;
+                                if (is_getter) {
+                                    if (prop->merge_mode == ebm::MergeMode::STRICT_TYPE) {
+                                        EBM_ADDRESSOF(addr, getter.return_type, self_expr);
+                                        EBM_RETURN(ret_, addr, getter_id);
+                                        append(block, ret_);
                                     }
-                                    MAYBE(check, variant_check(ctx, level, ebm::InitCheckType::union_get, getter_id));
-                                    init_checks.push_back(check);
+                                    else {
+                                        EBM_CAST(casted, prop->property_type, expr_type, self_expr);
+                                        EBM_OPTIONALOF(opt, getter.return_type, casted);
+                                        EBM_RETURN(ret_, opt, getter_id);
+                                        append(block, ret_);
+                                    }
                                 }
-                                ebm::Block block;
-                                for (auto it = init_checks.rbegin(); it != init_checks.rend(); ++it) {
-                                    append(block, *it);
+                                else {
+                                    EBM_CAST(casted_arg, expr_type, prop->property_type, arg);
+                                    EBM_ASSIGNMENT(assign, self_expr, casted_arg);
+                                    append(block, assign);
+                                    EBM_SETTER_STATUS(success_status, setter.return_type, ebm::SetterStatus::SUCCESS);
+                                    EBM_RETURN(success_return, success_status, setter_id);
+                                    append(block, success_return);
                                 }
-                                append(block, ret);
-                                EBM_BLOCK(block_ref, std::move(block));
-                                br.body = block_ref;
-                            }
-                            else {
-                                br.body = ret;
+                                EBM_BLOCK(b, std::move(block));
+                                br.body = b;
                             }
                         }
                         ebm::StatementBody body{.kind = ebm::StatementKind::MATCH_BRANCH};
@@ -271,89 +300,24 @@ namespace ebmgen {
                         EBMA_ADD_STATEMENT(s, std::move(body));
                         append(m.branches, s);
                     }
-                    MAYBE_VOID(getter_lowered, ctx.get_statement_converter().derive_match_lowered_if(m, false));
+                    MAYBE_VOID(lowered, ctx.get_statement_converter().derive_match_lowered_if(m, false));
                     ebm::StatementBody body{.kind = ebm::StatementKind::MATCH_STATEMENT};
                     body.match_statement(std::move(m));
                     EBMA_ADD_STATEMENT(match, std::move(body));
-                    ebm::Block getter_block;
-                    for (auto& level : hoisted_get) {
-                        MAYBE(check, variant_check(ctx, level, ebm::InitCheckType::union_get, getter_id));
-                        append(getter_block, check);
+                    ebm::Block accessor_block;
+                    for (auto& level : hoisted) {
+                        MAYBE(check, variant_check(ctx, level, check_type, func_id));
+                        append(accessor_block, check);
                     }
-                    append(getter_block, match);
-                    append(getter_block, default_return);
-                    EBM_BLOCK(gblock, std::move(getter_block));
-                    getter.body = gblock;
-                }
-                // setter match
-                hoisted = &hoisted_set;
-                {
-                    ebm::MatchStatement m;
-                    m.target = prop->setter_condition;
-                    EBM_SETTER_STATUS(default_status, setter.return_type, ebm::SetterStatus::FAILED);
-                    EBM_RETURN(default_return, default_status, setter_id);
-                    for (auto& b : prop->members.container) {
-                        MAYBE(stmt, ctx.repository().get_statement(b));
-                        MAYBE(member_ref, stmt.body.property_member_decl());
-                        auto member = member_ref;  // copy to avoid memory relocation
-                        ebm::MatchBranch br;
-                        br.condition = make_condition(member.setter_condition);
-                        if (is_nil(member.field)) {
-                            br.body = default_return;
-                        }
-                        else {
-                            ebm::Block block;
-                            MAYBE(field_stmt, ctx.repository().get_statement(member.field));
-                            if (auto field_decl = field_stmt.body.field_decl()) {
-                                // Walk variant containment chain outward to
-                                // emit one INIT_CHECK per level. See getter
-                                // branch above for rationale.
-                                // Levels already checked in front of the match (see
-                                // hoisted_set) are not checked again.
-                                MAYBE(chain, variant_chain(ctx, field_decl->parent_struct, prop->parent_format));
-                                std::vector<ebm::StatementRef> init_checks;
-                                for (auto& level : chain) {
-                                    if (is_hoisted(level)) {
-                                        continue;
-                                    }
-                                    MAYBE(check, variant_check(ctx, level, ebm::InitCheckType::union_set, setter_id));
-                                    init_checks.push_back(check);
-                                }
-                                for (auto it = init_checks.rbegin(); it != init_checks.rend(); ++it) {
-                                    append(block, *it);
-                                }
-                            }
-                            MAYBE(self_expr, ctx.state().get_self_ref_for_id(member.field));
-                            MAYBE(field_expr, ctx.repository().get_expression(self_expr));
-                            auto expr_type = field_expr.body.type;
-                            EBM_CAST(casted_arg, expr_type, prop->property_type, arg);
-                            EBM_ASSIGNMENT(assign, self_expr, casted_arg);
-                            append(block, assign);
-                            EBM_SETTER_STATUS(success_status, setter.return_type, ebm::SetterStatus::SUCCESS);
-                            EBM_RETURN(success_return, success_status, setter_id);
-                            append(block, success_return);
-                            EBM_BLOCK(b, std::move(block));
-                            br.body = b;
-                        }
-                        ebm::StatementBody body{.kind = ebm::StatementKind::MATCH_BRANCH};
-                        body.match_branch(std::move(br));
-                        EBMA_ADD_STATEMENT(s, std::move(body));
-                        append(m.branches, s);
-                    }
-                    MAYBE_VOID(setter_lowered, ctx.get_statement_converter().derive_match_lowered_if(m, false));
-                    ebm::StatementBody body{.kind = ebm::StatementKind::MATCH_STATEMENT};
-                    body.match_statement(std::move(m));
-                    EBMA_ADD_STATEMENT(match, std::move(body));
-                    ebm::Block setter_block;
-                    for (auto& level : hoisted_set) {
-                        MAYBE(check, variant_check(ctx, level, ebm::InitCheckType::union_set, setter_id));
-                        append(setter_block, check);
-                    }
-                    append(setter_block, match);
-                    append(setter_block, default_return);
-                    EBM_BLOCK(sblock, std::move(setter_block));
-                    setter.body = sblock;
-                }
+                    append(accessor_block, match);
+                    append(accessor_block, default_return);
+                    EBM_BLOCK(block_ref, std::move(accessor_block));
+                    return block_ref;
+                };
+                MAYBE(gblock, build_accessor(*prop, true));
+                getter.body = gblock;
+                MAYBE(sblock, build_accessor(*prop, false));
+                setter.body = sblock;
                 ebm::StatementBody func{.kind = ebm::StatementKind::FUNCTION_DECL};
                 func.func_decl(std::move(getter));
                 EBMA_ADD_STATEMENT(getter_ref, getter_id, std::move(func));
