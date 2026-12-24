@@ -1,0 +1,9 @@
+# Lengths of a subrange that are negative or do not fit in a signed 64 bit integer.
+
+format SubNeg:
+    n :i8
+    x :[..]u8(input = input.subrange(n - 1))
+
+format SubU64:
+    n :u64
+    x :[..]u8(input = input.subrange(n))

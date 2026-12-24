@@ -1094,5 +1094,221 @@
         "source": "$WORK_DIR/src/test/remaining_length.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "length_tail_cut_in_tail",
+        "binary": "$WORK_DIR/test/binary_data/length_tail_cut_in_tail.dat",
+        "format_name": "RemTail",
+        "source": "$WORK_DIR/src/test/length_tail.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "length_tail_empty",
+        "binary": "$WORK_DIR/test/binary_data/length_tail_empty.dat",
+        "format_name": "RemTail",
+        "source": "$WORK_DIR/src/test/length_tail.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "length_tail_no_data",
+        "binary": "$WORK_DIR/test/binary_data/length_tail_no_data.dat",
+        "format_name": "RemTail",
+        "source": "$WORK_DIR/src/test/length_tail.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "length_tail_row_empty",
+        "binary": "$WORK_DIR/test/binary_data/length_tail_row_empty.dat",
+        "format_name": "RemTailRow",
+        "source": "$WORK_DIR/src/test/length_tail.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "length_tail_row_cut",
+        "binary": "$WORK_DIR/test/binary_data/length_tail_row_cut.dat",
+        "format_name": "RemTailRow",
+        "source": "$WORK_DIR/src/test/length_tail.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "length_tail_row",
+        "binary": "$WORK_DIR/test/binary_data/length_tail_row.dat",
+        "format_name": "RemTailRow",
+        "source": "$WORK_DIR/src/test/length_tail.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "length_tail_byte",
+        "binary": "$WORK_DIR/test/binary_data/length_tail_byte.dat",
+        "format_name": "RemTailByte",
+        "source": "$WORK_DIR/src/test/length_tail.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "length_signed_neg",
+        "binary": "$WORK_DIR/test/binary_data/length_signed_neg.dat",
+        "format_name": "ArrNeg",
+        "source": "$WORK_DIR/src/test/length_signed.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "length_signed_min",
+        "binary": "$WORK_DIR/test/binary_data/length_signed_min.dat",
+        "format_name": "ArrNeg",
+        "source": "$WORK_DIR/src/test/length_signed.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "length_signed_neg_u16",
+        "binary": "$WORK_DIR/test/binary_data/length_signed_neg_u16.dat",
+        "format_name": "ArrNeg16",
+        "source": "$WORK_DIR/src/test/length_signed.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "length_signed_ok",
+        "binary": "$WORK_DIR/test/binary_data/length_signed_ok.dat",
+        "format_name": "ArrNeg",
+        "source": "$WORK_DIR/src/test/length_signed.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "length_unsigned_u32_max",
+        "binary": "$WORK_DIR/test/binary_data/length_unsigned_u32_max.dat",
+        "format_name": "ArrU32",
+        "source": "$WORK_DIR/src/test/length_unsigned.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "length_unsigned_u32_2p31",
+        "binary": "$WORK_DIR/test/binary_data/length_unsigned_u32_2p31.dat",
+        "format_name": "ArrU32",
+        "source": "$WORK_DIR/src/test/length_unsigned.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "length_unsigned_u64_max",
+        "binary": "$WORK_DIR/test/binary_data/length_unsigned_u64_max.dat",
+        "format_name": "ArrU64",
+        "source": "$WORK_DIR/src/test/length_unsigned.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "length_unsigned_u64_2p63",
+        "binary": "$WORK_DIR/test/binary_data/length_unsigned_u64_2p63.dat",
+        "format_name": "ArrU64",
+        "source": "$WORK_DIR/src/test/length_unsigned.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "length_unsigned_u64_ok",
+        "binary": "$WORK_DIR/test/binary_data/length_unsigned_u64_ok.dat",
+        "format_name": "ArrU64",
+        "source": "$WORK_DIR/src/test/length_unsigned.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "length_unsigned_u16_max",
+        "binary": "$WORK_DIR/test/binary_data/length_unsigned_u16_max.dat",
+        "format_name": "Arr16U64",
+        "source": "$WORK_DIR/src/test/length_unsigned.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "length_unsigned_u16_wrap",
+        "binary": "$WORK_DIR/test/binary_data/length_unsigned_u16_wrap.dat",
+        "format_name": "Arr16U64",
+        "source": "$WORK_DIR/src/test/length_unsigned.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "length_unsigned_struct_max",
+        "binary": "$WORK_DIR/test/binary_data/length_unsigned_struct_max.dat",
+        "format_name": "ArrStU64",
+        "source": "$WORK_DIR/src/test/length_unsigned.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "length_unsigned_struct_2p63",
+        "binary": "$WORK_DIR/test/binary_data/length_unsigned_struct_2p63.dat",
+        "format_name": "ArrStU64",
+        "source": "$WORK_DIR/src/test/length_unsigned.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "length_unsigned_under",
+        "binary": "$WORK_DIR/test/binary_data/length_unsigned_under.dat",
+        "format_name": "ArrUnder",
+        "source": "$WORK_DIR/src/test/length_unsigned.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "length_subrange_zero_minus_1",
+        "binary": "$WORK_DIR/test/binary_data/length_subrange_zero_minus_1.dat",
+        "format_name": "SubNeg",
+        "source": "$WORK_DIR/src/test/length_subrange.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "length_subrange_neg_data",
+        "binary": "$WORK_DIR/test/binary_data/length_subrange_neg_data.dat",
+        "format_name": "SubNeg",
+        "source": "$WORK_DIR/src/test/length_subrange.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "length_subrange_ok",
+        "binary": "$WORK_DIR/test/binary_data/length_subrange_ok.dat",
+        "format_name": "SubNeg",
+        "source": "$WORK_DIR/src/test/length_subrange.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "length_subrange_u64_max",
+        "binary": "$WORK_DIR/test/binary_data/length_subrange_u64_max.dat",
+        "format_name": "SubU64",
+        "source": "$WORK_DIR/src/test/length_subrange.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "length_subrange_u64_2p63",
+        "binary": "$WORK_DIR/test/binary_data/length_subrange_u64_2p63.dat",
+        "format_name": "SubU64",
+        "source": "$WORK_DIR/src/test/length_subrange.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "length_subrange_u64_ok",
+        "binary": "$WORK_DIR/test/binary_data/length_subrange_u64_ok.dat",
+        "format_name": "SubU64",
+        "source": "$WORK_DIR/src/test/length_subrange.bgn",
+        "failure_case": false,
+        "hex": true
     }
 ]

@@ -1,0 +1,9 @@
+# Lengths of a signed type. A negative one is a decode error.
+
+format ArrNeg:
+    n :i8
+    x :[n]u8
+
+format ArrNeg16:
+    n :i8
+    x :[n]u16
