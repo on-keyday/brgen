@@ -601,6 +601,15 @@ DEFINE_VISITOR(entry_before) {
     };
 
     // Read data: use futils binary read API
+    // Peeks reach read_data_bytes_io_wrapper only as plain byte arrays.
+    config.read_data_custom = [](Context_Statement_READ_DATA& rctx) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        if (rctx.read_data.attribute.is_peek() && rctx.read_data.lowered_statement()) {
+            // the reads it is lowered to do not know that they peek
+            return unexpect_error("peek is supported only for a byte array of fixed size");
+        }
+        return pass;
+    };
     config.read_data_bytes_io_wrapper = [](Context_Statement_READ_DATA& ctx, BytesType cand, Result target, std::string io_name) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         if (ctx.read_data.lowered_statement()) {
@@ -608,6 +617,9 @@ DEFINE_VISITOR(entry_before) {
         }
         MAYBE(size_str, get_size_str(ctx, ctx.read_data.size));
         const bool track_offset = !ctx.read_data.attribute.is_peek();
+        if (!track_offset && cand != BytesType::array) {
+            return unexpect_error("peek is supported only for a byte array of fixed size");
+        }
         CodeWriter w;
         if (cand == BytesType::array) {
             // Read only size_str bytes; the backing std::array may be larger (e.g. alignment padding).
@@ -620,6 +632,10 @@ DEFINE_VISITOR(entry_before) {
             w.writeln("}");
             if (track_offset) {
                 ebmcodegen::util::append_runtime_offset(ctx, ctx.read_data.io_ref, w, size_str);
+            }
+            else {
+                // a peek takes nothing
+                w.writeln(io_name, ".reset(", io_name, ".offset() - ", size_str, ");");
             }
         }
         else {
