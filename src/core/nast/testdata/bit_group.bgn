@@ -28,10 +28,29 @@ format Over64:
     b :u64
     c :u4
 
-# 符号つき。符号拡張がまだなので組めない。
+# 符号つき。切り出した後に符号拡張する。
 format Signed:
     s :i4
     u :u4
+
+# capnproto のポインタと同じ形 (LE、2 + 30)。
+format SignedLittle:
+    input.endian = config.endian.little
+    tag :u2
+    offset :i30
+
+# 名前の無い符号つきの field に負の期待値。書くときは期待値を field の型にしてから。
+format SignedExpected:
+    :i4(-1)
+    u :u4
+
+# 分岐を跨ぐ群の中の符号つき。
+format RoutedSigned:
+    sel :u4
+    if sel == 0:
+        a :i4
+    else:
+        b :i12
 
 # 閉じる前に分岐に当たる。腕の中は閉じる前に Body が終わる。
 format Branch:

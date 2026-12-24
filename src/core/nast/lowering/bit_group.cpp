@@ -127,6 +127,7 @@ namespace brgen::nast::lowering {
             Node<Field> field;
             Node<Type> type;   // field の型 (enum ならその enum)
             bool is_enum = false;
+            bool is_signed = false;
             std::size_t bits = 0;
             std::size_t shift = 0;
             Node<Expr> expected;
@@ -228,9 +229,7 @@ namespace brgen::nast::lowering {
                 m.bits = io.ref(a)->bit_size;
             }
             else if (auto i = m.type.as_any<IntType>()) {
-                if (i.ref(a)->is_signed) {
-                    return refuse("signed field (sign extension is not supported yet)");  // 符号拡張がまだ
-                }
+                m.is_signed = i.ref(a)->is_signed;
                 m.bits = i.ref(a)->bit_size;
             }
             else {
@@ -280,6 +279,34 @@ namespace brgen::nast::lowering {
 
         std::uint64_t mask_of(std::size_t bits) {
             return bits >= 64 ? ~std::uint64_t(0) : (std::uint64_t(1) << bits) - 1;
+        }
+
+        // 切り出した値 (raw、符号なし) を field の型にする。符号つきなら
+        // 符号拡張してから (bit_group.hpp 冒頭の注記)。
+        Node<Expr> to_member(const Builder& b, const Member& m, Node<Expr> part, Node<Type> raw) {
+            if (m.is_signed) {
+                auto sign = b.lit(sign_bit(m.bits));
+                part = b.bin(BinaryOp::sub, b.bin(BinaryOp::bit_xor, part, sign, raw), sign, raw);
+            }
+            return b.cast(m.type, part);
+        }
+
+        // field の値を群の整数 (raw、符号なし) の下位 bits ビットにする。負の値は
+        // 2 の補数のまま上位が立つので、mask で落とす。
+        // from_expected は v が期待値そのもの (名前の無い field) のとき。符号つきの
+        // 期待値は先に field の型にする: 負の定数を符号なしへ直に変換できない言語が
+        // ある (Go の uint8(-1) はコンパイルエラー) ので、defs に定義を置いて挟む。
+        Node<Expr> from_member(const Builder& b, const Member& m, Node<Expr> v, bool from_expected, Node<Type> raw,
+                               std::vector<Node<Statement>>& defs) {
+            if (m.is_signed && from_expected) {
+                auto def = b.define(derived_name("value", m.field), b.cast(m.type, v));
+                if (!def) {
+                    return nullref;
+                }
+                defs.push_back(def);
+                v = b.ref(def.ref(b.a)->name.ref(b.a)->identifier, m.type);
+            }
+            return b.bin(BinaryOp::bit_and, b.cast(raw, v), b.lit(mask_of(m.bits)), raw);
         }
 
     }  // namespace
@@ -481,7 +508,7 @@ namespace brgen::nast::lowering {
                 part = fb.bin(BinaryOp::right_logical_shift, part, fb.lit(m.shift), raw);
             }
             part = fb.bin(BinaryOp::bit_and, part, fb.lit(mask_of(m.bits)), raw);
-            auto assign = fb.assign(targets[i], fb.cast(m.type, part));
+            auto assign = fb.assign(targets[i], to_member(fb, m, part, raw));
             if (!assign) {
                 return nullref;
             }
@@ -511,6 +538,7 @@ namespace brgen::nast::lowering {
         auto raw = b.int_type(g.bits);
         Node<Expr> acc;
         std::vector<std::pair<Node<Expr>, Node<Expr>>> checks;
+        std::vector<Node<Statement>> defs;
         for (std::size_t i = 0; i < ms.size(); i++) {
             auto& m = ms[i];
             Builder fb = b.at(m.field.ref(a).loc());
@@ -524,7 +552,7 @@ namespace brgen::nast::lowering {
             else if (m.expected) {
                 checks.emplace_back(targets[i], m.expected);
             }
-            Node<Expr> part = fb.bin(BinaryOp::bit_and, fb.cast(raw, v), fb.lit(mask_of(m.bits)), raw);
+            Node<Expr> part = from_member(fb, m, v, !targets[i], raw, defs);
             if (m.shift) {
                 part = fb.bin(BinaryOp::left_logical_shift, part, fb.lit(m.shift), raw);
             }
@@ -544,6 +572,7 @@ namespace brgen::nast::lowering {
         }
         auto& stmts = body.ref(a)->statements;
         stmts.insert(stmts.begin(), def);
+        stmts.insert(stmts.begin(), defs.begin(), defs.end());
         // 検査は書く前。add_expected_check が先頭に積むので逆順に足す。
         for (auto it = checks.rbegin(); it != checks.rend(); ++it) {
             if (!add_expected_check(c, it->first, body, it->second, false)) {
@@ -695,7 +724,7 @@ namespace brgen::nast::lowering {
             part = b.bin(BinaryOp::right_logical_shift, b.paren(part), b.lit(sp.shift), raw);
         }
         part = b.bin(BinaryOp::bit_and, part, b.lit(mask_of(f.bits)), raw);
-        auto body = b.body(b.assign(target, b.cast(m->type, part)));
+        auto body = b.body(b.assign(target, to_member(b, *m, part, raw)));
         return add_expected_check(c, target, body, m->expected, true);
     }
 
@@ -718,7 +747,8 @@ namespace brgen::nast::lowering {
         }
         auto sp = span_of(g, f);
         auto raw = b.int_type(sp.n * 8);
-        Node<Expr> part = b.bin(BinaryOp::bit_and, b.cast(raw, v), b.lit(mask_of(f.bits)), raw);
+        std::vector<Node<Statement>> defs;
+        Node<Expr> part = from_member(b, *m, v, !target, raw, defs);
         if (sp.shift) {
             part = b.bin(BinaryOp::left_logical_shift, part, b.lit(sp.shift), raw);
         }
@@ -728,6 +758,7 @@ namespace brgen::nast::lowering {
         }
         auto body = b.body(def);
         auto& stmts = body.ref(a)->statements;
+        stmts.insert(stmts.begin(), defs.begin(), defs.end());
         auto value = b.ref(def.ref(a)->name.ref(a)->identifier, raw);
         auto u8 = b.int_type(8);
         for (std::size_t j = 0; j < sp.n; j++) {
@@ -898,6 +929,7 @@ namespace brgen::nast::lowering {
             s.members.push_back(BitGroupMember{.field = m.field,
                                                .type = m.type,
                                                .is_enum = m.is_enum,
+                                               .is_signed = m.is_signed,
                                                .bits = m.bits,
                                                .shift = m.shift,
                                                .mask = mask_of(m.bits),
@@ -924,6 +956,7 @@ namespace brgen::nast::lowering {
                           .member = BitGroupMember{.field = f.field,
                                                    .type = m->type,
                                                    .is_enum = m->is_enum,
+                                                   .is_signed = m->is_signed,
                                                    .bits = m->bits,
                                                    .shift = sp.shift,
                                                    .mask = mask_of(f.bits),

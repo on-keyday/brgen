@@ -1586,18 +1586,26 @@ namespace {
                 w.writeln(v, " := ", uint, "(", read_uint(order, shape->bytes, src), ")");
                 for (auto& m : shape->members) {
                     auto part = std::format("({} >> {}) & {}", v, m.shift, m.mask);
+                    MAYBE(tn, p.type_name(m.type));
+                    auto value = std::format("{}({})", tn, part);
+                    if (m.is_signed) {
+                        // 符号拡張。Go の符号なし整数は桁借りで回り、変換は切り詰める。
+                        auto sign = lowering::sign_bit(m.bits);
+                        value = std::format("{}((({}) ^ {}) - {})", tn, part, sign, sign);
+                    }
                     if (name_of(a, m.field).empty()) {
                         if (m.expected) {
                             MAYBE(e, p.expr(m.expected));
-                            block(std::format("if {} != {}", part, convert(e, p.type_of(m.expected), uint)),
+                            auto have = p.type_of(m.expected);
+                            block(m.is_signed ? std::format("if {} != {}", value, convert(e, have, tn))
+                                              : std::format("if {} != {}", part, convert(e, have, uint)),
                                   p.fail(assert_error((unparse_node(a, m.expected)))));
                         }
                         continue;
                     }
                     auto target = lowering::field_ref(lc, m.field);
-                    MAYBE(tn, p.type_name(m.type));
                     MAYBE(t, p.expr(target));
-                    w.writeln(t, " = ", convert(std::format("{}({})", tn, part), tn, p.type_of(target)));
+                    w.writeln(t, " = ", convert(value, tn, p.type_of(target)));
                     if (m.expected) {
                         MAYBE_VOID(r, check_equal(m.field, target, m.expected));
                     }
@@ -1622,6 +1630,13 @@ namespace {
                     continue;  // count の口に要るのは上の検査だけ
                 }
                 MAYBE(text, p.expr(value));
+                if (m.is_signed && name_of(a, m.field).empty()) {
+                    // 負の定数は符号なしへ直に変換できないので、field の型の変数を挟む。
+                    MAYBE(tn, p.type_name(m.type));
+                    auto name = derived_name("value", m.field);
+                    w.writeln("var ", name, " ", tn, " = ", convert(text, p.type_of(value), tn));
+                    text = name;
+                }
                 w.writeln(v, " |= (", uint, "(", text, ") & ", std::to_string(m.mask), ") << ", std::to_string(m.shift));
             }
             put_uint(order, shape->bytes, v);
