@@ -2193,7 +2193,7 @@
     },
     {
         "name": "enum_vector_short",
-        "binary": "$WORK_DIR/test/binary_data/enum_vector/short.dat",
+        "binary": "$WORK_DIR/test/binary_data/enum_vector/enum_vector_short.dat",
         "format_name": "Kinds",
         "source": "$WORK_DIR/src/test/enum_vector.bgn",
         "failure_case": true,
@@ -2217,7 +2217,7 @@
     },
     {
         "name": "reserved_names_short",
-        "binary": "$WORK_DIR/test/binary_data/reserved_names/short.dat",
+        "binary": "$WORK_DIR/test/binary_data/reserved_names/reserved_names_short.dat",
         "format_name": "Names",
         "source": "$WORK_DIR/src/test/reserved_names.bgn",
         "failure_case": true,
@@ -2233,7 +2233,7 @@
     },
     {
         "name": "constant_names_short",
-        "binary": "$WORK_DIR/test/binary_data/constant_names/short.dat",
+        "binary": "$WORK_DIR/test/binary_data/constant_names/constant_names_short.dat",
         "format_name": "Constants",
         "source": "$WORK_DIR/src/test/constant_names.bgn",
         "failure_case": true,
@@ -2313,7 +2313,7 @@
     },
     {
         "name": "cast_own_type_short",
-        "binary": "$WORK_DIR/test/binary_data/cast_own_type/short.dat",
+        "binary": "$WORK_DIR/test/binary_data/cast_own_type/cast_own_type_short.dat",
         "format_name": "Casts",
         "source": "$WORK_DIR/src/test/cast_own_type.bgn",
         "failure_case": true,
