@@ -57,6 +57,9 @@ namespace ebm2rust {
 
     enum class FunctionFlags : std::uint64_t {
         HasFillBuf = 1 << 0,
+        // The fn asks its reader how many bytes are left (GET_REMAINING_BYTES),
+        // so the reader must also be Seek / AsyncSeek.
+        HasSeek = 1 << 1,
     };
 
     // Wrap an io-producing expression so `?` yields the structured Error type
@@ -184,6 +187,30 @@ namespace ebm2rust {
 
     // A reader with bytes put back in front of it, for decode functions that look for a
     // terminator. The function that made it reads those bytes before it returns.
+    // A reader has no length, so the number of unread bytes comes from its
+    // position and its end (ebm2go / ebm2zig do the same); the position is
+    // restored before returning.
+    void write_remaining_bytes(auto& w, bool is_async) {
+        if (!is_async) {
+            w.write_unformatted(R"(fn brgen_remaining_bytes<R: std::io::Seek + ?Sized>(reader: &mut R) -> std::io::Result<usize> {
+    let current = reader.stream_position()?;
+    let end = reader.seek(std::io::SeekFrom::End(0))?;
+    reader.seek(std::io::SeekFrom::Start(current))?;
+    Ok(end.saturating_sub(current) as usize)
+}
+)");
+            return;
+        }
+        w.write_unformatted(R"(async fn brgen_remaining_bytes<R: tokio::io::AsyncSeek + Unpin + ?Sized>(reader: &mut R) -> std::io::Result<usize> {
+    use tokio::io::AsyncSeekExt;
+    let current = reader.stream_position().await?;
+    let end = reader.seek(std::io::SeekFrom::End(0)).await?;
+    reader.seek(std::io::SeekFrom::Start(current)).await?;
+    Ok(end.saturating_sub(current) as usize)
+}
+)");
+    }
+
     void write_peek_reader(auto& w, bool is_async, bool buffered) {
         w.write_unformatted(R"(struct BrgenPeekReader<'a, R: ?Sized> {
     inner: &'a mut R,

@@ -19,6 +19,86 @@
 #include "../codegen.hpp"
 #include "ebm/extended_binary_module.hpp"
 #include "ebmcodegen/stub/url.hpp"
+#include "ebmcodegen/stub/make_visitor.hpp"
+
+namespace ebm2rust {
+    // Decide, for every function, whether its reader must be BufRead (fill_buf for
+    // CAN_READ_STREAM) or Seek (GET_REMAINING_BYTES), before any function is
+    // emitted. A caller passes its own reader down, so it needs what its callees
+    // need; callees are not always emitted first (bgp calls
+    // CandidatePathDescriptors::decode above its definition), so repeat until no
+    // marker changes.
+    inline expected<void> collect_reader_markers(Context_Statement_PROGRAM_DECL& ctx) {
+        auto& markers = ctx.config().function_markers;
+        auto is_param = [&](auto&& c, ebm::StatementRef io_ref) {
+            auto io_stmt = c.get(io_ref);
+            return io_stmt && io_stmt->body.kind == ebm::StatementKind::PARAMETER_DECL;
+        };
+        bool changed = true;
+        while (changed) {
+            changed = false;
+            for (auto& stmt : ctx.module().module().statements) {
+                auto func = stmt.body.func_decl();
+                if (!func) {
+                    continue;
+                }
+                FunctionFlags found{};
+                auto collector =
+                    make_visitor<void>(ctx.visitor)
+                        .name("ReaderMarkerCollector")
+                        .not_before_or_after()
+                        .not_context("Type")
+                        .on([&](auto&& self, Context_Expression_CAN_READ_STREAM& c) -> expected<void> {
+                            if (is_param(c, c.io_ref)) {
+                                add_flag(found, FunctionFlags::HasFillBuf);
+                            }
+                            return {};
+                        })
+                        .on([&](auto&& self, Context_Expression_GET_REMAINING_BYTES& c) -> expected<void> {
+                            if (is_param(c, c.io_ref)) {
+                                add_flag(found, FunctionFlags::HasSeek);
+                            }
+                            return {};
+                        })
+                        .on([&](auto&& self, Context_Expression_CALL& c) -> expected<void> {
+                            if (auto callee_ref = c.template get_field<"member.body.id">(c.call_desc.callee)) {
+                                if (auto it = markers.find(get_id(from_weak(*callee_ref))); it != markers.end()) {
+                                    add_flag(found, it->second);
+                                }
+                            }
+                            return traverse_children<void>(self, c);
+                        })
+                        // READ_DATA's lowered_statement is not reached by traverse_children;
+                        // CAN_READ_STREAM is often inside it (`while can_read { read_byte }`).
+                        .on([&](auto&& self, Context_Statement_READ_DATA& c) -> expected<void> {
+                            MAYBE_VOID(normal, traverse_children<void>(self, c));
+                            if (auto low = c.read_data.lowered_statement()) {
+                                MAYBE_VOID(lowered, c.visit(self, low->io_statement.id));
+                            }
+                            return {};
+                        })
+                        .on_default_traverse_children()
+                        .build();
+                MAYBE_VOID(visited, ctx.visit(collector, func->body));
+                auto update = [&](std::uint64_t id) {
+                    auto& flags = markers[id];
+                    auto merged = flags;
+                    add_flag(merged, found);
+                    if (merged != flags) {
+                        flags = merged;
+                        changed = true;
+                    }
+                };
+                update(get_id(stmt.id));
+                if (auto wrapper_ref = func->wrapper_function()) {
+                    update(get_id(*wrapper_ref));
+                }
+            }
+        }
+        return {};
+    }
+}  // namespace ebm2rust
+
 DEFINE_VISITOR(entry_before) {
     auto& config = ctx.config();
     // The generated code uses these types without a path, so a format or an enum cannot have their
@@ -546,11 +626,12 @@ DEFINE_VISITOR(entry_before) {
             if (has_reader) {
                 auto flags = fctx.config().function_markers[get_id(fctx.item_id)];
                 const bool fillbuf = has_flag(flags, ebm2rust::FunctionFlags::HasFillBuf);
+                const bool seek = has_flag(flags, ebm2rust::FunctionFlags::HasSeek);
                 if (is_async) {
-                    generic_clause = fillbuf ? "<R: tokio::io::AsyncBufRead + Unpin>" : "<R: tokio::io::AsyncRead + Unpin>";
+                    generic_clause = std::format("<R: {}{} + Unpin>", fillbuf ? "tokio::io::AsyncBufRead" : "tokio::io::AsyncRead", seek ? " + tokio::io::AsyncSeek" : "");
                 }
                 else {
-                    generic_clause = fillbuf ? "<R: std::io::BufRead>" : "<R: std::io::Read>";
+                    generic_clause = std::format("<R: {}{}>", fillbuf ? "std::io::BufRead" : "std::io::Read", seek ? " + std::io::Seek" : "");
                 }
             }
             else if (has_writer) {
@@ -807,7 +888,20 @@ DEFINE_VISITOR(entry_before) {
         using namespace CODEGEN_NAMESPACE;
         return CODE("Some(", elem.to_writer(), ")");
     };
-    config.is_error_visitor = [](Context_Expression_IS_ERROR& ctx) -> expected<Result> {
+    config.get_remaining_bytes_custom = [](Context_Expression_GET_REMAINING_BYTES& gctx) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        auto io_ = gctx.identifier(gctx.io_ref);
+        if (gctx.config().in_direct_decode) {
+            return CODE("(", io_, ".len() - ", ebm2rust::offset_ref(io_), ")");
+        }
+        // The reader a function is given is already `&mut R` (its Seek bound is
+        // added by Statement_FUNCTION_DECL_before); a subrange is a local Cursor.
+        MAYBE(io_stmt, gctx.get(gctx.io_ref));
+        const bool is_param = io_stmt.body.kind == ebm::StatementKind::PARAMETER_DECL;
+        gctx.config().needs_remaining_bytes = true;
+        return CODE("brgen_remaining_bytes(", is_param ? "" : "&mut ", io_, ")", ebm2rust::map_io_err(true, io_, gctx.flags().use_async));
+    };
+    config.is_error_visitor =[](Context_Expression_IS_ERROR& ctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         MAYBE(t, ctx.visit(ctx.target_expr));
         return CODE("let Err(err) = ", t.to_writer());
@@ -1021,6 +1115,7 @@ DEFINE_VISITOR(entry_before) {
     // decls that reference it in signatures) via program_decl_start_wrapper.
     config.program_decl_start_wrapper = [](Context_Statement_PROGRAM_DECL& ctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
+        MAYBE_VOID(markers, ebm2rust::collect_reader_markers(ctx));
         CodeWriter w;
         w.writeln("#[derive(Debug)]");
         w.writeln("pub enum Error {");
@@ -1104,6 +1199,10 @@ DEFINE_VISITOR(entry_before) {
         }
         if (ctx.config().needs_peek_reader) {
             ebm2rust::write_peek_reader(w, ctx.flags().use_async, ctx.config().needs_peek_buf_reader);
+            w.writeln();
+        }
+        if (ctx.config().needs_remaining_bytes) {
+            ebm2rust::write_remaining_bytes(w, ctx.flags().use_async);
             w.writeln();
         }
         w.write(std::move(result));
