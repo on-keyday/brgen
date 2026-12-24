@@ -151,7 +151,7 @@ namespace ebm2c {
     // In a free function: the vectors that the statement frees are freed at its end (see deferred_frees).
     ebmgen::expected<void> mark_free_scope(auto&& ctx, ebm::StatementRef body) {
         const auto kind = ctx.get_kind(body);
-        if (kind == ebm::StatementKind::ERROR_RETURN) {
+        if (kind == ebm::StatementKind::ERROR_RETURN || kind == ebm::StatementKind::ASSERT) {
             return {};  // frees nothing
         }
         if (kind != ebm::StatementKind::BLOCK && kind != ebm::StatementKind::WRITE_DATA) {
