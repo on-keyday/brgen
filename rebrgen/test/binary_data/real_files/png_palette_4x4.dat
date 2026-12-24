@@ -1,0 +1,8 @@
+# goimg/main.go: image/png of a 4x4 image with a palette of 4 colors
+89 50 4e 47 0d 0a 1a 0a 00 00 00 0d 49 48 44 52
+00 00 00 04 00 00 00 04 02 03 00 00 00 d4 9f 76
+ed 00 00 00 0c 50 4c 54 45 00 00 00 ff ff ff ff
+00 00 00 00 ff 01 1d 33 4a 00 00 00 15 49 44 41
+54 78 9c 00 08 00 f7 ff 00 1b 00 6c 00 b1 00 c6
+03 00 05 ba 01 ff a1 0f fb 77 00 00 00 00 49 45
+4e 44 ae 42 60 82

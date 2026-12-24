@@ -3174,5 +3174,133 @@
         "source": "$WORK_DIR/../example/sqlite.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "real_png_palette",
+        "binary": "$WORK_DIR/test/binary_data/real_files/png_palette_4x4.dat",
+        "format_name": "PNGFile",
+        "source": "$WORK_DIR/../example/png.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "real_png_rgba",
+        "binary": "$WORK_DIR/test/binary_data/real_files/png_rgba_3x2.dat",
+        "format_name": "PNGFile",
+        "source": "$WORK_DIR/../example/png.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "real_gzip_name",
+        "binary": "$WORK_DIR/test/binary_data/real_files/gzip_name.dat",
+        "format_name": "GZipMember",
+        "source": "$WORK_DIR/../example/gzip.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "real_gzip_no_name",
+        "binary": "$WORK_DIR/test/binary_data/real_files/gzip_no_name.dat",
+        "format_name": "GZipMember",
+        "source": "$WORK_DIR/../example/gzip.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "real_wav_mono16",
+        "binary": "$WORK_DIR/test/binary_data/real_files/wav_mono16.dat",
+        "format_name": "Wave",
+        "source": "$WORK_DIR/../example/wave.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "real_ar_two_texts",
+        "binary": "$WORK_DIR/test/binary_data/real_files/ar_two_texts.dat",
+        "format_name": "ArArchive",
+        "source": "$WORK_DIR/../example/archive/ar.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "real_bmp_rgb",
+        "binary": "$WORK_DIR/test/binary_data/real_files/bmp_rgb_3x2.dat",
+        "format_name": "BMP",
+        "source": "$WORK_DIR/../example/bmp.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "real_xz_stream_header",
+        "binary": "$WORK_DIR/test/binary_data/real_files/xz_stream_header.dat",
+        "format_name": "XzStreamHeader",
+        "source": "$WORK_DIR/../example/archive/xz.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "real_xz_block_header",
+        "binary": "$WORK_DIR/test/binary_data/real_files/xz_block_header.dat",
+        "format_name": "XzBlockHeader",
+        "source": "$WORK_DIR/../example/archive/xz.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "real_xz_stream_footer",
+        "binary": "$WORK_DIR/test/binary_data/real_files/xz_stream_footer.dat",
+        "format_name": "XzStreamFooter",
+        "source": "$WORK_DIR/../example/archive/xz.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "real_jpeg_sof0_segment",
+        "binary": "$WORK_DIR/test/binary_data/real_files/jpeg_sof0_segment.dat",
+        "format_name": "JpegSegmentWithData",
+        "source": "$WORK_DIR/../example/media/jpeg_markers.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "real_jpeg_sof0",
+        "binary": "$WORK_DIR/test/binary_data/real_files/jpeg_sof0.dat",
+        "format_name": "JpegSOF0",
+        "source": "$WORK_DIR/../example/media/jpeg_markers.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "real_coff_object_headers",
+        "binary": "$WORK_DIR/test/binary_data/real_files/coff_object_headers.dat",
+        "format_name": "CoffObjectFile",
+        "source": "$WORK_DIR/../example/executable/coff.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "real_tiff_header",
+        "binary": "$WORK_DIR/test/binary_data/real_files/tiff_header.dat",
+        "format_name": "TiffImageFileHeader",
+        "source": "$WORK_DIR/../example/media/tiff.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "real_tiff_first_ifd",
+        "binary": "$WORK_DIR/test/binary_data/real_files/tiff_first_ifd.dat",
+        "format_name": "TiffImageFileDirectory",
+        "source": "$WORK_DIR/../example/media/tiff.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "real_deflate_stored_body",
+        "binary": "$WORK_DIR/test/binary_data/real_files/deflate_stored_body.dat",
+        "format_name": "DeflateStoredBlockBody",
+        "source": "$WORK_DIR/../example/archive/deflate_block.bgn",
+        "failure_case": false,
+        "hex": true
     }
 ]

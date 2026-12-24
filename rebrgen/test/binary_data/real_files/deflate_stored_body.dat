@@ -1,0 +1,4 @@
+# py_make.py: zlib raw deflate at level 0, one stored block: what follows the byte of BFINAL and BTYPE
+27 00 d8 ff 68 65 6c 6c 6f 2c 20 62 72 67 65 6e
+0a 68 65 6c 6c 6f 2c 20 62 72 67 65 6e 0a 68 65
+6c 6c 6f 2c 20 62 72 67 65 6e 0a
