@@ -2251,6 +2251,14 @@ namespace {
         for (auto& m : order) {
             names_in(m.type, out.uses);
         }
+        // state の型も使う (飛ばされた state を受け取る format は一緒に落とす)
+        for (auto* v : {&dec_states, &enc_states}) {
+            for (auto sv : *v) {
+                if (auto t = p.type_name(sv.ref(a)->type)) {
+                    names_in(*t, out.uses);
+                }
+            }
+        }
         return out;
     }
 
