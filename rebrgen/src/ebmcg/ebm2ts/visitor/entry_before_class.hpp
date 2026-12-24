@@ -498,6 +498,51 @@ namespace CODEGEN_NAMESPACE {
         return CODE("brgen_to_number(", tidy_condition_brace(value.to_string()), ")");
     }
 
+
+    // Names of generated functions join a format, `get_`/`set_` and a member with `_`, so
+    // `fn get_size()` next to a union field `size` gives the same name twice. ts takes the
+    // two for overloads or keeps the last one.
+    // Renaming one would change what callers write, so this is an error to be solved in
+    // the .bgn.
+    expected<void> claim_function_name(auto&& ctx, const std::string& name) {
+        auto describe = [&](ebm::StatementRef ref) -> expected<std::string> {
+            MAYBE(func, ctx.template get_field<"func_decl">(ref));
+            const char* what = "function";
+            switch (func.kind) {
+                case ebm::FunctionKind::PROPERTY_GETTER:
+                case ebm::FunctionKind::COMPOSITE_GETTER:
+                    what = "getter of the field";
+                    break;
+                case ebm::FunctionKind::PROPERTY_SETTER:
+                case ebm::FunctionKind::COMPOSITE_SETTER:
+                case ebm::FunctionKind::VECTOR_SETTER:
+                    what = "setter of the field";
+                    break;
+                default:
+                    break;
+            }
+            auto text = std::format("{} {}", what, std::string(ctx.identifier(ref)));
+            if (!is_nil(func.parent_format)) {
+                text += std::format(" of {}", std::string(ctx.identifier(func.parent_format)));
+            }
+            auto& mapping = get_visitor(ctx).module_;
+            auto loc = mapping.get_debug_loc(to_any_ref(ref));
+            if (auto prop = func.property(); !loc && prop) {
+                loc = mapping.get_debug_loc(to_any_ref(prop->id));
+            }
+            if (loc) {
+                text += std::format(" (line {}, column {})", loc->line.value(), loc->column.value());
+            }
+            return text;
+        };
+        auto [it, inserted] = ctx.config().function_names.try_emplace(name, ctx.item_id);
+        if (inserted || get_id(it->second) == get_id(ctx.item_id)) {
+            return {};
+        }
+        MAYBE(first, describe(it->second));
+        MAYBE(second, describe(ctx.item_id));
+        return unexpect_error("name collision: {} and {} both become {}; rename one of them", first, second, name);
+    }
 }  // namespace CODEGEN_NAMESPACE
 
 DEFINE_VISITOR(entry_before) {
@@ -798,6 +843,7 @@ DEFINE_VISITOR(entry_before) {
         if (has_parent && (is_encode || is_decode)) {
             auto struct_name = std::string(fctx.identifier(fctx.func_decl.parent_format));
             fname = struct_name + "_" + std::string(name);
+            MAYBE_VOID(claimed, claim_function_name(fctx, fname));
             if (is_encode) {
                 if (is_js) {
                     w.writeln(export_, "function ", fname, "(", params, ", obj) {");
@@ -865,6 +911,7 @@ DEFINE_VISITOR(entry_before) {
         else {
             combined_params.write(params);
         }
+        MAYBE_VOID(claimed, claim_function_name(fctx, prefix + fname));
         if (is_js) {
             w.writeln(export_, "function ", prefix, fname, "(", combined_params, ") {");
         }
