@@ -255,6 +255,10 @@ def main():
         #ifdef EBM_DEALLOCATE
         free_input.deallocate = default_deallocate;
         #endif
+        #ifdef EBM_DECODER_FREE_INPUT
+        /* frees a struct decoded into a temporary when its decode fails */
+        decoder_input.free_input = &free_input;
+        #endif
 
         int decode_res = {TEST_TARGET_FORMAT}_decode(&target_obj, &decoder_input);
 
