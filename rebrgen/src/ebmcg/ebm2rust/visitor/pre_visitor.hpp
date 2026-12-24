@@ -49,6 +49,24 @@ ebm2rust::modify_keyword_identifier(
              "use",
              "where",
              "while",
+             // keywords since the 2018 edition
+             "async",
+             "await",
+             "dyn",
+             "try",
+             // reserved for the future: not usable as names either
+             "abstract",
+             "become",
+             "box",
+             "do",
+             "final",
+             "macro",
+             "override",
+             "priv",
+             "typeof",
+             "unsized",
+             "virtual",
+             "yield",
          },
     [](auto&& kw) {
         return "r#" + std::string(kw);
