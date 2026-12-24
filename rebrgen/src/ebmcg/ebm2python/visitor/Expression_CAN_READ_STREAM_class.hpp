@@ -49,7 +49,7 @@ DEFINE_VISITOR(Expression_CAN_READ_STREAM) {
         auto scope = w.indent_scope();
         w.writeln(seek_pattern);
     }
-    w.writeln("elif isinstance(", io_val, ", io.BufferedReader):");
+    w.writeln("elif isinstance(", io_val, ", io.BufferedReader) or hasattr(", io_val, ", \"unread\"):  # _BgnPeekReader");
     {
         auto scope = w.indent_scope();
         w.writeln(peek_pattern);

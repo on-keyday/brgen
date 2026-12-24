@@ -7,3 +7,5 @@
 */
 /*DO NOT EDIT ABOVE SECTION MANUALLY*/
 std::map<std::uint64_t, std::string> multi_arg_property;
+// a peek was emitted: the module needs the class _BgnPeekReader
+bool needs_peek_reader = false;

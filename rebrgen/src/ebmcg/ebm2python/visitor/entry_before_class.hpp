@@ -214,10 +214,37 @@ DEFINE_VISITOR(entry_before) {
             w.writeln(imp);
         }
         w.writeln();
+        CodeWriter body;
         for (auto& stmt_ref : ctx.block.container) {
             MAYBE(d, ctx.visit(stmt_ref));
-            w.writeln(d.to_writer());
+            body.writeln(d.to_writer());
         }
+        if (ctx.config().needs_peek_reader) {
+            w.write_unformatted(R"(class _BgnPeekReader:
+    """A stream that cannot seek, with bytes put back in front of it."""
+    def __init__(self, stream):
+        self.stream = stream
+        self.ahead = b""
+    def unread(self, data):
+        self.ahead = bytes(data) + self.ahead
+    def seekable(self):
+        return False
+    def read(self, size=-1):
+        if size is None or size < 0:
+            data, self.ahead = self.ahead, b""
+            return data + self.stream.read()
+        data, self.ahead = self.ahead[:size], self.ahead[size:]
+        if builtins.len(data) < size:
+            data += self.stream.read(size - builtins.len(data))
+        return data
+    def peek(self, size=1):
+        data = self.read(size)
+        self.unread(data)
+        return data
+
+)");
+        }
+        w.write(body);
         return w;
     };
 
@@ -266,6 +293,9 @@ DEFINE_VISITOR(entry_before) {
 
     config.read_data_custom = [](Context_Statement_READ_DATA& ctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
+        if (ctx.read_data.attribute.is_peek() && (ctx.read_data.lowered_statement() || !is_bytes_type(ctx, ctx.read_data.data_type))) {
+            return unexpect_error("peek is supported only for a byte array of fixed size");
+        }
         if (ctx.read_data.lowered_statement()) return pass;
         if (is_bytes_type(ctx, ctx.read_data.data_type)) return pass;  // bytes IO handled by default path
         MAYBE(target, ctx.visit(ctx.read_data.target));
@@ -296,6 +326,22 @@ DEFINE_VISITOR(entry_before) {
         w.writeln(target.to_writer(), " = ", io_, ".read(", size_str, ")");
         if (track_offset) {
             ebmcodegen::util::append_runtime_offset(ctx, ctx.read_data.io_ref, w, size_str);
+        }
+        else {
+            // A peek takes nothing. The bytes are read again before this function
+            // returns, so a wrapper around the stream does not outlive it.
+            ctx.config().needs_peek_reader = true;
+            w.writeln("if builtins.len(", target.to_writer(), ") < ", size_str, ":");
+            w.indent_writeln("raise EOFError(\"the input ends in front of a terminator\")");
+            w.writeln("if ", io_, ".seekable():");
+            w.indent_writeln(io_, ".seek(-builtins.len(", target.to_writer(), "), 1)");
+            w.writeln("else:");
+            {
+                auto scope = w.indent_scope();
+                w.writeln("if not isinstance(", io_, ", _BgnPeekReader):");
+                w.indent_writeln(io_, " = _BgnPeekReader(", io_, ")");
+                w.writeln(io_, ".unread(", target.to_writer(), ")");
+            }
         }
         return w;
     };
