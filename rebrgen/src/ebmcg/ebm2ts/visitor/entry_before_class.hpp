@@ -893,10 +893,10 @@ DEFINE_VISITOR(entry_before) {
     // wrapping in type_cast_custom above.
     config.binary_op_wrapper = [use_bigint](Context_Expression_BINARY_OP& bctx, Result& left, Result& right) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
-        if (!use_bigint) {
-            return pass;
-        }
-        auto renders_as_bigint = [](const ebm::TypeBody& tb) {
+        auto renders_as_bigint = [use_bigint](const ebm::TypeBody& tb) {
+            if (!use_bigint) {
+                return false;
+            }
             if (tb.kind != ebm::TypeKind::INT && tb.kind != ebm::TypeKind::UINT) {
                 return false;
             }
@@ -911,6 +911,12 @@ DEFINE_VISITOR(entry_before) {
         MAYBE(right_t, bctx.get(right_expr.body.type));
         const bool left_bigint = renders_as_bigint(left_t.body);
         const bool right_bigint = renders_as_bigint(right_t.body);
+        // `/` on numbers is a float division; the EBM means an integer one
+        // (bigint division already truncates).
+        if (bctx.bop == ebm::BinaryOp::div && !left_bigint && !right_bigint &&
+            left_t.body.kind != ebm::TypeKind::FLOAT && right_t.body.kind != ebm::TypeKind::FLOAT) {
+            return CODE("Math.trunc(", left.to_writer(), " / ", right.to_writer(), ")");
+        }
         if (left_bigint && !right_bigint) {
             right = CODE("BigInt(", right.to_writer(), ")");
         }
