@@ -1092,6 +1092,55 @@ DEFINE_VISITOR(entry_before) {
         ebm::TypeKind::DECODER_INPUT,
         ebm::TypeKind::ENCODER_RETURN,
     };
+    // Go cannot compare a byte array or slice with a string constant (`x == "II"`).
+    // Compare a []byte as a string, and a [N]byte with an array literal of the
+    // constant's bytes (works even when the array is not addressable, e.g. a getter's result).
+    ctx.config().binary_op_custom = [](Context_Expression_BINARY_OP& bctx) -> expected<Result> {
+        if (bctx.bop != ebm::BinaryOp::equal && bctx.bop != ebm::BinaryOp::not_equal) {
+            return pass;
+        }
+        auto is_literal = [&](ebm::ExpressionRef ref) {
+            return bctx.get_kind(ref) == ebm::ExpressionKind::LITERAL_STRING;
+        };
+        ebm::ExpressionRef seq = bctx.left, lit = bctx.right;
+        if (is_literal(bctx.left) && !is_literal(bctx.right)) {
+            std::swap(seq, lit);
+        }
+        if (!is_literal(lit) || is_literal(seq)) {
+            return pass;
+        }
+        MAYBE(seq_expr, bctx.get(seq));
+        MAYBE(seq_type, bctx.get(seq_expr.body.type));
+        if (seq_type.body.kind != ebm::TypeKind::ARRAY && seq_type.body.kind != ebm::TypeKind::VECTOR) {
+            return pass;
+        }
+        MAYBE(elem_ref, seq_type.body.element_type());
+        MAYBE(elem, bctx.get(elem_ref));
+        auto elem_size = elem.body.size();
+        if (elem.body.kind != ebm::TypeKind::UINT || !elem_size || elem_size->value() != 8) {
+            return pass;
+        }
+        MAYBE(seq_str, bctx.visit(seq));
+        auto op = to_string(bctx.bop);
+        if (seq_type.body.kind == ebm::TypeKind::VECTOR) {
+            MAYBE(lit_str, bctx.visit(lit));
+            return CODE("(string(", seq_str.to_writer(), ") ", op, " ", lit_str.to_writer(), ")");
+        }
+        MAYBE(sv, bctx.get_field<"string_value">(lit));
+        MAYBE(literal, bctx.get(sv));
+        MAYBE(len, seq_type.body.length());
+        if (literal.body.data.size() != len.value()) {
+            return pass;
+        }
+        CodeWriter bytes;
+        for (size_t i = 0; i < literal.body.data.size(); i++) {
+            if (i != 0) {
+                bytes.write(", ");
+            }
+            bytes.write(std::format("0x{:02x}", static_cast<unsigned char>(literal.body.data[i])));
+        }
+        return CODE("(", seq_str.to_writer(), " ", op, " [", std::format("{}", len.value()), "]uint8{", std::move(bytes), "})");
+    };
     ctx.config().if_statement_custom = [](Context_Statement_IF_STATEMENT& if_ctx) -> expected<Result> {
         MAYBE(cond, if_ctx.get_field<"instance">(if_ctx.if_statement.condition.cond));
         if (cond.body.kind == ebm::ExpressionKind::IS_LITTLE_ENDIAN) {
