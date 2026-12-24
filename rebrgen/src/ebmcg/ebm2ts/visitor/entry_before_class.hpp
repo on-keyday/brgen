@@ -571,7 +571,11 @@ DEFINE_VISITOR(entry_before) {
         // need to execute that CALL even though we discard its return.
         if (from_decode || from_encode) {
             if (!is_nil(rctx.value)) {
+                // The value may need statements before it (CONDITIONAL_STATEMENT)
+                auto add = rctx.add_writer();
                 MAYBE(val, rctx.visit(rctx.value));
+                MAYBE(before, rctx.get_writer());
+                w.merge(std::move(before.get()));
                 auto val_text = val.to_string();
                 if (!val_text.empty() && val_text != "undefined" && val_text != "null") {
                     w.writeln(val_text, ";");
@@ -589,7 +593,10 @@ DEFINE_VISITOR(entry_before) {
             w.writeln("return;");
             return w;
         }
+        auto add = rctx.add_writer();
         MAYBE(val, rctx.visit(rctx.value));
+        MAYBE(before, rctx.get_writer());
+        w.merge(std::move(before.get()));
         w.writeln("return ", val.to_writer(), ";");
         return w;
     };
