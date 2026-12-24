@@ -587,6 +587,7 @@ DEFINE_VISITOR(entry_before) {
     // Program declaration: forward reference resolution with sorted struct output
     config.program_decl_custom = [](Context_Statement_PROGRAM_DECL& ctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
+        rename_main_function(ctx);
         CodeWriter w;
 
         // Phase 0: Header prologue

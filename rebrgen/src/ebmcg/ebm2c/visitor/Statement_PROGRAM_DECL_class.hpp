@@ -269,6 +269,7 @@ DEFINE_VISITOR_CLASS(Statement_PROGRAM_DECL) {
 
     DEFINE_VISITOR_FUNCTION(Statement_PROGRAM_DECL) {
         using namespace CODEGEN_NAMESPACE;
+        rename_main_function(ctx);
         C_Context c_ctx;
         MAYBE_VOID(ok, collect_structs(ctx, c_ctx));
         ctx.config().has_decode_free_input = !ctx.flags().omit_destructor && ebm2c::has_decode_temporary_to_free(ctx);

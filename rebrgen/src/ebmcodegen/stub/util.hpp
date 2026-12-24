@@ -1738,6 +1738,16 @@ namespace ebmcodegen::util {
         return result;
     }
 
+    // In C and C++ `main` is the entry point of the program, with a type of its own, so a function
+    // of a format file cannot have that name. It gets the suffix that reserved words get.
+    inline void rename_main_function(auto&& ctx) {
+        for (const auto& ref : functions_outside_of_structs(ctx)) {
+            if (ctx.identifier(ref) == "main") {
+                ctx.module().directly_map_statement_identifier(ref, "main_");
+            }
+        }
+    }
+
     // Walk the variant containment chain from a struct's fields outward
     // (depth-first) and collect every anon inner STRUCT_DECL reachable
     // through STRUCT_UNION-typed fields. Used by backends that need to
