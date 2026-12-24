@@ -82,6 +82,17 @@ jobs:
         with:
           name: brgen-linux-llvm
           path: .
+      # scala-cli fetches the Scala compiler from Maven Central, which answers
+      # 429 when many jobs ask at once. Saved only if the job succeeds, and
+      # dependency_setup.py fails unless everything needed was fetched.
+      - name: Cache Scala artifacts
+        if: matrix.shard.runner == 'ebm2scala'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cache/coursier
+            ~/.cache/scalacli
+          key: scala-${{ runner.os }}-${{ hashFiles('rebrgen/src/ebmcg/ebm2scala/mise.toml', 'rebrgen/src/ebmcg/ebm2scala/dependency_setup.py') }}
       - name: Install runner deps
         working-directory: rebrgen
         run: python script/setup_runner_deps.py ${{ matrix.shard.runner }}
