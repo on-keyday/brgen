@@ -35,6 +35,13 @@ DECODE = re.compile(r"^func \(\w+ \*(\w+)\) Decode\(\w+ \[\]byte\) \(\[\]byte, ?
 APPEND = re.compile(r"^func \(\w+ \*(\w+)\) Append\(\w+ \[\]byte\) +\(\[\]byte, ?error\)", re.M)
 
 
+def rel(f):
+    try:
+        return f.relative_to(ROOT)
+    except ValueError:
+        return f
+
+
 def run(cmd, timeout=120, cwd=None):
     try:
         p = subprocess.run(cmd, env=ENV, cwd=cwd, capture_output=True, text=True, errors="replace", timeout=timeout)
@@ -111,6 +118,11 @@ def main():
         files = sorted((ROOT / "example").rglob("*.bgn")) + sorted((ROOT / "rebrgen/src/test").glob("*.bgn"))
     work = pathlib.Path(args.work)
     if work.exists():
+        # 前回の作業場所だけを消す (go.mod の module 名で見分ける)
+        mod = work / "go.mod"
+        if any(work.iterdir()) and not (mod.exists() and mod.read_text().startswith("module diff\n")):
+            print(f"{work} exists and is not a work directory of this tool", file=sys.stderr)
+            return 1
         shutil.rmtree(work)
     work.mkdir(parents=True)
 
@@ -121,18 +133,18 @@ def main():
             i, f = futs[fut]
             why = fut.result()
             if why:
-                skipped[str(f.relative_to(ROOT))] = why
+                skipped[str(rel(f))] = why
     (work / "go.mod").write_text("module diff\n\ngo 1.21\n")
 
     # 組めない package を除く (どちらかの出力が compile できない file)。
-    pkgs = {i: f for i, f in enumerate(files) if str(f.relative_to(ROOT)) not in skipped}
+    pkgs = {i: f for i, f in enumerate(files) if str(rel(f)) not in skipped}
     while True:
         rc, out, err = run(["go", "build", *[f"./n{i}" for i in pkgs], *[f"./e{i}" for i in pkgs]], timeout=1800, cwd=work)
         bad = set(int(m.group(2)) for m in re.finditer(r"^# diff/([ne])(\d+)", err, re.M))
         if rc == 0 or not bad:
             break
         for i in bad:
-            skipped[str(pkgs[i].relative_to(ROOT))] = "build: " + next(
+            skipped[str(rel(pkgs[i]))] = "build: " + next(
                 (l for l in err.splitlines() if re.match(rf"^\S*[ne]{i}/", l)), "failed")[:200]
             del pkgs[i]
 
@@ -148,18 +160,18 @@ def main():
         etext = (work / f"e{i}/gen.go").read_text()
         common = (set(DECODE.findall(ntext)) & set(APPEND.findall(ntext)) &
                   set(DECODE.findall(etext)) & set(APPEND.findall(etext)))
-        rel = str(f.relative_to(ROOT))
+        name = str(rel(f))
         if not common:
-            skipped[rel] = "no declaration that both generators emit"
+            skipped[name] = "no declaration that both generators emit"
             continue
         used.add(i)
         for fmt in sorted(common):
             s = ", ".join(go_bytes(b) for b in seeds.get((str(f), fmt), []))
-            reg.append(f'\tregistry = append(registry, entry{{File: "{rel}", Format: "{fmt}", '
+            reg.append(f'\tregistry = append(registry, entry{{File: "{name}", Format: "{fmt}", '
                        f'NewA: func() codec {{ return &n{i}.{fmt}{{}} }}, NewB: func() codec {{ return &e{i}.{fmt}{{}} }}, '
                        f'Seeds: [][]byte{{{s}}}}})')
             count += 1
-            entries.append((rel, fmt))
+            entries.append((name, fmt))
     reg.append("}")
     # 使わない import を外す
     reg = [l for l in reg if not re.match(r'^\t[ne](\d+) ', l) or int(re.match(r'^\t[ne](\d+)', l).group(1)) in used]
