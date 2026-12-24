@@ -616,6 +616,20 @@ namespace {
         if (auto c = e.as_any<Call>(); c && callee_fn(a, tables, c)) {
             return call(c);
         }
+        if (auto c = e.as_any<Call>()) {
+            // `Enum(x)`: 型付けは呼び出しの型を enum にしている (typer の call_to_cast)。
+            // Go の型変換で綴る。値の範囲は確かめない (Cast と同じ)。
+            auto ref = strip_paren(a, c.ref(a)->callee).as_any<Reference>();
+            auto* res = ref ? tables.table<Resolution>().get(ref.ref(a)->name) : nullptr;
+            if (auto en = res ? res->target.as_any<Enum>() : Node<Enum>{}) {
+                auto args = c.ref(a)->arguments.ref(a);
+                if (!args || args->arguments.size() != 1) {
+                    return unexpect_loc_error(e, "conversion with other than one argument");
+                }
+                MAYBE(v, expr(args->arguments[0].ref(a)->value));
+                return camel(name_of(a, en)) + "(" + v + ")";
+            }
+        }
         if (auto av = e.as_any<Available>()) {
             auto lowered = lowering::lower_available(lc, av);
             if (!lowered) {
