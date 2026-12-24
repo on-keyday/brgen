@@ -756,6 +756,12 @@ DEFINE_VISITOR(entry_before) {
                                      ? tctx.type_cast_desc.cast_call()->id
                                      : tctx.type_cast_desc.source_expr;
         MAYBE(src, tctx.visit(src_expr_id));
+        MAYBE(float_bits, float_field_bits(tctx));
+        if (float_bits) {
+            const bool is_single = float_bits->bits == 32;
+            return CODE("System.BitConverter.", float_bits->to_float ? (is_single ? "UInt32BitsToSingle" : "UInt64BitsToDouble") : (is_single ? "SingleToUInt32Bits" : "DoubleToUInt64Bits"),
+                        "(", src.to_writer(), ")");
+        }
         // object-rendered source (VARIANT without common type / STRUCT_UNION)
         // into a concrete type: explicit downcast (an unboxing cast for value
         // type targets).
