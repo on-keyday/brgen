@@ -28,6 +28,7 @@
 // 組めない format は飛ばし、それを使う format も落とす。
 #include "../../backend/codec.hpp"
 #include "../../backend/entry.hpp"
+#include "../../backend/precedence.hpp"
 #include "../../lowering/available.hpp"
 #include "../../lowering/predicate.hpp"
 
@@ -243,11 +244,10 @@ namespace {
         bool in_function = false;
         std::string fn_return;
         std::string fn_zero;
-        // 今綴っている式を置く場所が要求する結合の強さ (go_prec の値)。これより
-        // 弱い二項は括弧で包む。.bgn の parser と Builder (node/build.h) が作る木は
-        // 結合の通りに括弧を持っているので、効くのは別の木に差し替えて綴る所
-        // (available / 範囲との比較の lowering) だけ。
-        int min_prec = 0;
+        // 今綴っている式を置く場所が要求するもの (backend/precedence.hpp)。Go は
+        // .bgn と同じ層なので、効くのは別の木に差し替えて綴る所 (available /
+        // 範囲との比較の lowering) だけ。
+        precedence::Need need_here;
 
         // エラーを返す文。Append と encodedSize は値も返す。
         std::string fail(std::string_view err) const {
@@ -264,9 +264,9 @@ namespace {
         expected<std::string> type_name(Node<Type> t);
         std::string type_of(Node<Expr> e);
         expected<std::string> expr(Node<Expr> e);
-        // prec 以上の強さを要求する場所に e を綴る。
-        expected<std::string> sub(Node<Expr> e, int prec) {
-            min_prec = prec;
+        // need の場所に e を綴る。
+        expected<std::string> sub(Node<Expr> e, precedence::Need need) {
+            need_here = need;
             return expr(e);
         }
         expected<std::string> call(Node<Call> c);
@@ -406,43 +406,57 @@ namespace {
         return std::string(unknown_type);
     }
 
-    // Go の二項演算子の結合の強さ (仕様の Operator precedence)。.bgn の層
-    // (nodes.json の BinaryOp.layers) と同じ並びで、どちらも左結合。単項は 6、
-    // 添字・選択子の base は 7。
-    int go_prec(BinaryOp op) {
-        switch (op) {
-            case BinaryOp::mul:
-            case BinaryOp::div:
-            case BinaryOp::mod:
-            case BinaryOp::left_arithmetic_shift:
-            case BinaryOp::right_arithmetic_shift:
-            case BinaryOp::left_logical_shift:
-            case BinaryOp::right_logical_shift:
-            case BinaryOp::bit_and:
-                return 5;
-            case BinaryOp::add:
-            case BinaryOp::sub:
-            case BinaryOp::bit_or:
-            case BinaryOp::bit_xor:
-                return 4;
-            case BinaryOp::equal:
-            case BinaryOp::not_equal:
-            case BinaryOp::less:
-            case BinaryOp::less_or_eq:
-            case BinaryOp::grater:
-            case BinaryOp::grater_or_eq:
-                return 3;
-            case BinaryOp::logical_and:
-                return 2;
-            case BinaryOp::logical_or:
-                return 1;
-            default:
-                return 0;
+    // Go の演算子の強さ (仕様の Operator precedence)。.bgn の層 (precedence::bgn_binary)
+    // と同じ並びで、どちらも左結合。backend/precedence.hpp の Table の契約どおり。
+    struct GoPrec {
+        static int binary(BinaryOp op) {
+            switch (op) {
+                case BinaryOp::mul:
+                case BinaryOp::div:
+                case BinaryOp::mod:
+                case BinaryOp::left_arithmetic_shift:
+                case BinaryOp::right_arithmetic_shift:
+                case BinaryOp::left_logical_shift:
+                case BinaryOp::right_logical_shift:
+                case BinaryOp::bit_and:
+                    return 5;
+                case BinaryOp::add:
+                case BinaryOp::sub:
+                case BinaryOp::bit_or:
+                case BinaryOp::bit_xor:
+                    return 4;
+                case BinaryOp::equal:
+                case BinaryOp::not_equal:
+                case BinaryOp::less:
+                case BinaryOp::less_or_eq:
+                case BinaryOp::grater:
+                case BinaryOp::grater_or_eq:
+                    return 3;
+                case BinaryOp::logical_and:
+                    return 2;
+                case BinaryOp::logical_or:
+                    return 1;
+                default:
+                    return 0;
+            }
         }
-    }
+        static precedence::Assoc assoc(BinaryOp) {
+            return precedence::Assoc::left;
+        }
+        // && / || は右に同じものが来ても値が変わらない (既存の出力に括弧を足さない)。
+        static bool associative(BinaryOp op) {
+            return op == BinaryOp::logical_and || op == BinaryOp::logical_or;
+        }
+        static bool mix_needs_paren(BinaryOp, BinaryOp) {
+            return false;
+        }
+        static constexpr int unary = 6;
+        static constexpr int postfix = 7;
+    };
+    static_assert(precedence::Table<GoPrec>);
 
     expected<std::string> GoPrinter::expr(Node<Expr> e) {
-        auto need = std::exchange(min_prec, 0);
+        auto need = std::exchange(need_here, precedence::Need{});
         if (!e) {
             return unexpect_loc_error(e, "missing expression");
         }
@@ -470,9 +484,9 @@ namespace {
         }
         if (auto w = e.as_any<WithReceiver>()) {
             // レシーバを付け替えて中の式を綴る (`available(lab.pointer)` の lab)。
-            MAYBE(recv, sub(w.ref(a)->receiver, 7));
+            MAYBE(recv, sub(w.ref(a)->receiver, precedence::postfix_base<GoPrec>()));
             receivers.push_back(recv);
-            min_prec = need;
+            need_here = need;
             auto r = expr(w.ref(a)->expr);
             receivers.pop_back();
             return r;
@@ -514,7 +528,7 @@ namespace {
             if (base.as_any<SpecialLiteral>()) {
                 return unexpect_loc_error(e, "member {} of input / output", member);
             }
-            MAYBE(b, sub(mr->base, 7));
+            MAYBE(b, sub(mr->base, precedence::postfix_base<GoPrec>()));
             if (member == "length" && type_of(mr->base).starts_with("[")) {
                 auto t = type_of(e);
                 return std::format("{}(len({}))", known(t) ? t : "uint64", b);
@@ -525,17 +539,13 @@ namespace {
             auto br = bin.ref(a);
             if (br->op == BinaryOp::equal || br->op == BinaryOp::not_equal) {
                 if (auto lowered = lowering::lower_range_compare(lc, bin)) {
-                    min_prec = need;  // 差し替えた木を、元の式の置き場所に綴る
+                    need_here = need;  // 差し替えた木を、元の式の置き場所に綴る
                     return expr(lowered);
                 }
             }
-            auto prec = go_prec(br->op);
-            // 左結合なので右は 1 段強く。&& / || は結合則が成り立つので同じ強さでよい
-            // (既存の出力に要らない括弧を足さない)。
-            bool assoc = br->op == BinaryOp::logical_and || br->op == BinaryOp::logical_or;
             MAYBE(text, ([&]() -> expected<std::string> {
-            MAYBE(l, sub(br->left, prec));
-            MAYBE(r, sub(br->right, assoc ? prec : prec + 1));
+            MAYBE(l, sub(br->left, precedence::operand_need<GoPrec>(br->op, precedence::Side::left)));
+            MAYBE(r, sub(br->right, precedence::operand_need<GoPrec>(br->op, precedence::Side::right)));
             auto lt = type_of(br->left);
             auto rt = type_of(br->right);
             std::string op = to_string(br->op, 1);
@@ -570,13 +580,13 @@ namespace {
             auto right = shift ? r : convert(r, rt, want);
             return left + " " + op + " " + right;
             }()));
-            if (prec < need) {
+            if (precedence::wrap<GoPrec>(need, br->op)) {
                 return "(" + text + ")";
             }
             return text;
         }
         if (auto u = e.as_any<Unary>()) {
-            MAYBE(inner, sub(u.ref(a)->target, 6));
+            MAYBE(inner, sub(u.ref(a)->target, precedence::unary_operand<GoPrec>()));
             if (u.ref(a)->op == UnaryOp::minus_sign) {
                 return "-" + inner;
             }
@@ -611,7 +621,7 @@ namespace {
             if (!lowered) {
                 return unexpect_loc_error(e, "cannot lower available()");
             }
-            min_prec = need;  // 差し替えた木を、元の式の置き場所に綴る
+            need_here = need;  // 差し替えた木を、元の式の置き場所に綴る
             return expr(lowered);
         }
         if (auto sz = e.as_any<Sizeof>()) {
@@ -634,7 +644,7 @@ namespace {
             return std::format("{}", size->bits / 8);
         }
         if (auto ix = e.as_any<Index>()) {
-            MAYBE(b, sub(ix.ref(a)->base, 7));
+            MAYBE(b, sub(ix.ref(a)->base, precedence::postfix_base<GoPrec>()));
             MAYBE(i, expr(ix.ref(a)->index));
             return b + "[" + i + "]";
         }
