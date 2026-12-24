@@ -61,6 +61,12 @@ DEFINE_VISITOR(Statement_READ_DATA) {
             return rctx.visit(low->io_statement.id);
         }
     }
+    // a field inside a bit group is not on a byte boundary: neither the single-byte
+    // path nor the bytes path below may touch the stream for it
+    MAYBE(bit_shift, get_bit_shift_lowering(ctx, ctx.read_data));
+    if (!is_nil(bit_shift)) {
+        return ctx.visit(bit_shift);
+    }
     if (is_single_byte_io(ctx, ctx.read_data) && ctx.config().io_strategy.is_std_io()) {  // currently, only for u8
         MAYBE(target, rctx.visit(rctx.read_data.target));
         if (ctx.is(ebm::TypeKind::ARRAY, rctx.read_data.data_type)) {

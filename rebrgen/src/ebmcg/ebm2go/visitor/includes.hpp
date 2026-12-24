@@ -120,4 +120,26 @@ namespace ebm2go {
                (kind == ebm::TypeKind::UINT || kind == ebm::TypeKind::ARRAY);
     }
 
+    // The bit-shift form of a field that belongs to a bit group (`x :u4  y :u8  z :u4`),
+    // or nil. Such a field does not start on a byte boundary even when its size is a
+    // whole number of bytes, so it must never be read or written directly.
+    ebmgen::expected<ebm::StatementRef> get_bit_shift_lowering(auto&& ctx, const ebm::IOData& io_) {
+        auto low = io_.lowered_statement();
+        if (!low) {
+            return ebm::StatementRef{};
+        }
+        if (low->lowering_type == ebm::LoweringIOType::BIT_FIELD_TO_BIT_SHIFT) {
+            return low->io_statement.id;
+        }
+        if (low->lowering_type == ebm::LoweringIOType::MULTI_REPRESENTATION) {
+            MAYBE(lows, ctx.template get_field<"lowered_io_statements">(low->io_statement.id));
+            // the last one, as visiting LOWERED_IO_STATEMENTS does: a field can be merged
+            // into a group more than once, and only the last form is complete
+            if (lows.container.size() && lows.container.back().lowering_type == ebm::LoweringIOType::BIT_FIELD_TO_BIT_SHIFT) {
+                return lows.container.back().io_statement.id;
+            }
+        }
+        return ebm::StatementRef{};
+    }
+
 }  // namespace ebm2go
