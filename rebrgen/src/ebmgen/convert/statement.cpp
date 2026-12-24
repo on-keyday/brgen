@@ -1070,6 +1070,11 @@ namespace ebmgen {
     }
 
     expected<ebm::StatementBody> convert_field_serialize(ConverterContext& ctx, const std::shared_ptr<ast::Field>& node, ebm::StatementRef id) {
+        // Reading such a field as an ordinary one would move the position without telling.
+        // A constant 0 (or false) means no peek.
+        if (node->arguments && node->arguments->peek && node->arguments->peek_value != 0) {
+            return unexpect_error("field {}: (input.peek = ...) is not supported: the field would be taken from the input", node->ident ? node->ident->ident : "(no name)");
+        }
         ebm::StatementBody body;
         const bool is_enc = ctx.state().get_current_generate_type() == GenerateType::Encode;
         if (!is_enc) {
