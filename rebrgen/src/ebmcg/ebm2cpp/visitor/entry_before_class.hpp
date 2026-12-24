@@ -243,6 +243,17 @@ DEFINE_VISITOR(entry_before) {
         return CODELINE(type.to_writer(), " ", name, init, ctx.config().endof_statement);
     };
 
+    config.binary_op_custom = [](Context_Expression_BINARY_OP& bctx) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        MAYBE(compared, compare_wide_integer_as_enum(bctx, [](bool is_signed, const std::string& value) {
+            return std::format("{}({})", is_signed ? "std::int64_t" : "std::uint64_t", value);
+        }));
+        if (compared) {
+            return std::move(*compared);
+        }
+        return pass;
+    };
+
     // Enum declaration: use enum class with base type
     config.enum_decl_visitor = [](Context_Statement_ENUM_DECL& ctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;

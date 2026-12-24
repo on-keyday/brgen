@@ -31,6 +31,15 @@ DEFINE_VISITOR(entry_before) {
     ctx.config().variable_type_separator = " ";
     ctx.config().field_name_prior_to_type = false;
     ctx.config().variable_name_prior_to_type = false;
+    ctx.config().binary_op_custom = [](Context_Expression_BINARY_OP& bctx) -> expected<Result> {
+        MAYBE(compared, compare_wide_integer_as_enum(bctx, [](bool is_signed, const std::string& value) {
+            return std::format("({}){}", is_signed ? "int64_t" : "uint64_t", value);
+        }));
+        if (compared) {
+            return std::move(*compared);
+        }
+        return pass;
+    };
     ctx.config().array_type_wrapper = [&](Context_Type_ARRAY& ctx) -> expected<Result> {
         bool old_inner = ctx.config().inner_element_type;
         ctx.config().inner_element_type = true;

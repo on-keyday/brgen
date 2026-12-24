@@ -641,6 +641,61 @@ namespace ebmcodegen::util {
         return ebmgen::unexpect_error("enum type has no members");
     }
 
+    // An enum without a base type is an int where the language has no wider choice, and the
+    // cast of a wider integer to it drops the upper bits: 0x100000001 would equal a member of
+    // 1. Compare the integer itself. `cast(is_signed, value)` renders a cast to 64 bits.
+    // Gives nothing if no operand is such a cast.
+    ebmgen::expected<std::optional<CodeWriter>> compare_wide_integer_as_enum(auto&& ctx, auto&& cast) {
+        switch (ctx.bop) {
+            case ebm::BinaryOp::equal:
+            case ebm::BinaryOp::not_equal:
+            case ebm::BinaryOp::less:
+            case ebm::BinaryOp::less_or_eq:
+            case ebm::BinaryOp::greater:
+            case ebm::BinaryOp::greater_or_eq:
+                break;
+            default:
+                return std::nullopt;
+        }
+        bool is_unsigned = false;
+        auto wide_source = [&](ebm::ExpressionRef operand) -> std::optional<ebm::ExpressionRef> {
+            auto expr = ctx.get(operand);
+            if (!expr || !ctx.is(ebm::TypeKind::ENUM, expr->body.type)) {
+                return std::nullopt;
+            }
+            auto desc = expr->body.type_cast_desc();
+            auto enum_type = ctx.get(expr->body.type);
+            if (!desc || desc->cast_kind != ebm::CastType::INT_TO_ENUM || !enum_type) {
+                return std::nullopt;
+            }
+            if (auto base = enum_type->body.base_type(); base && !is_nil(*base)) {
+                return std::nullopt;
+            }
+            auto source = ctx.get(desc->from_type);
+            if (!source) {
+                return std::nullopt;
+            }
+            const auto kind = source->body.kind;
+            const auto size = source->body.size();
+            const bool wide = kind == ebm::TypeKind::USIZE || ((kind == ebm::TypeKind::INT || kind == ebm::TypeKind::UINT) && size && size->value() > 32);
+            if (!wide) {
+                return std::nullopt;
+            }
+            is_unsigned = is_unsigned || kind != ebm::TypeKind::INT;
+            return desc->source_expr;
+        };
+        const auto left = wide_source(ctx.left);
+        const auto right = wide_source(ctx.right);
+        if (!left && !right) {
+            return std::nullopt;
+        }
+        MAYBE(left_str, ctx.visit(left ? *left : ctx.left));
+        MAYBE(right_str, ctx.visit(right ? *right : ctx.right));
+        CodeWriter w;
+        w.write("(", cast(!is_unsigned, left_str.to_string()), " ", to_string(ctx.bop), " ", cast(!is_unsigned, right_str.to_string()), ")");
+        return w;
+    }
+
     void modify_keyword_identifier(ebm::ExtendedBinaryModule& m, const std::unordered_set<std::string_view>& keyword_list, auto&& change_rule) {
         for (auto& ident : m.identifiers) {
             if (keyword_list.contains(ident.body.data)) {
