@@ -551,25 +551,18 @@ DEFINE_VISITOR(entry_before) {
             if (fctx.func_decl.kind == ebm::FunctionKind::DECODE) {
                 w.writeln("_ = &allocator;");
             }
-            // A body that only reports an error (ebmgen: replace_unsupported_byte_io) uses
-            // neither the value nor the stream
-            if (auto body = fctx.get_field<"block">(fctx.func_decl.body);
-                body && body->container.size() == 1 && fctx.get_kind(body->container[0]) == ebm::StatementKind::ERROR_REPORT) {
+            // zig refuses a parameter that is not used. `&` is accepted also when it is used
+            if (!is_nil(fctx.func_decl.parent_format)) {
                 w.writeln("_ = &self;");
-                if (!fctx.func_decl.params.container.empty()) {
-                    w.writeln("_ = &", ctx.identifier(fctx.func_decl.params.container[0]), ";");
-                }
             }
-            // Suppress unused parameter warnings for state variables and the
-            // RuntimeState companion (zig errors on unused parameters)
-            for (auto& param_ref : fctx.func_decl.params.container) {
-                auto param = fctx.get_field<"param_decl">(param_ref);
-                if (param && (param->is_state_variable() || param->is_runtime_state())) {
-                    auto param_name = ctx.identifier(param_ref);
-                    w.writeln("_ = &", param_name, ";");
+            for (size_t i = 0; i < fctx.func_decl.params.container.size(); i++) {
+                if (i == 0 && fctx.config().function_peeks) {
+                    continue;  // renamed above, and read by the peeking reader
                 }
+                w.writeln("_ = &", ctx.identifier(fctx.func_decl.params.container[i]), ";");
             }
         }
+        fctx.config().in_function = true;
         return w;
     };
 
