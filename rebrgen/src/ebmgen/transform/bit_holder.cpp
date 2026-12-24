@@ -140,6 +140,11 @@ namespace ebmgen {
             EBMU_UINT_TYPE(temp_type, current_size);
             src_type = temp_type;
         }
+        else if (original_field_type_decl.body.kind == ebm::TypeKind::INT) {
+            // The mask covers all bits of the field. The maximum of iN is without the sign bit.
+            EBMU_UINT_TYPE(unsigned_type, current_size);
+            src_type = unsigned_type;
+        }
         MAYBE(mask, get_max_value_expr(ctx, src_type));
 
         // getter
