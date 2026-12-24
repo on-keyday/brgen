@@ -2470,5 +2470,29 @@
         "source": "$WORK_DIR/src/test/match_without_target.bgn",
         "failure_case": false,
         "hex": true
+    },
+    {
+        "name": "nested_match_field",
+        "binary": "$WORK_DIR/test/binary_data/nested_match_field/nested_match_field.dat",
+        "format_name": "NestedMatchFields",
+        "source": "$WORK_DIR/src/test/nested_match_field.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "nested_match_field_differs",
+        "binary": "$WORK_DIR/test/binary_data/nested_match_field/nested_match_field_differs.dat",
+        "format_name": "NestedMatchFields",
+        "source": "$WORK_DIR/src/test/nested_match_field.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "nested_match_mixed",
+        "binary": "$WORK_DIR/test/binary_data/nested_match_field/nested_match_mixed.dat",
+        "format_name": "NestedMatchMixed",
+        "source": "$WORK_DIR/src/test/nested_match_mixed.bgn",
+        "failure_case": false,
+        "hex": true
     }
 ]

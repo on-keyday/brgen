@@ -1,0 +1,101 @@
+# A field that is in a match (or an if) in a branch of another match. `u16(data) == expected`
+# reads it through its getter: a round trip alone does not show a wrong getter.
+
+# inner: the type of the outer branch
+format NestedOneType:
+    k :u8
+    match k:
+        1 => data :u8
+        .. :
+            match k:
+                2 => data :u8
+                3 => data :u8
+    if k <= 3 && k != 0:
+        expected :u8
+        u8(data) == expected
+
+# inner: that type and another one
+format NestedTwoTypes:
+    k :u8
+    match k:
+        1 => data :u8
+        .. :
+            match k:
+                2 => data :u8
+                3 => data :u16
+    if available(data):
+        expected :u16
+        u16(data) == expected
+
+# inner: three types, in the branch of a value, and a type only the outer match has.
+# 4 has no field in the inner match, 6 none in the outer one.
+format NestedThreeTypes:
+    k :u8
+    sub :u8
+    match k:
+        1 :
+            match sub:
+                1 => data :u8
+                2 => data :u16
+                3 => data :u32
+                4 => other :u8
+                .. => ..
+        2..=5 => data :u64
+        6 => other :u16
+        .. => data :u16
+    if available(data):
+        expected :u64
+        u64(data) == expected
+    if available(other):
+        other_expected :u16
+        u16(other) == other_expected
+
+# match in if in match
+format NestedThreeLevels:
+    k :u8
+    a :u8
+    match k:
+        1 => data :u8
+        2 :
+            if a == 0:
+                data :u16
+            else:
+                match a:
+                    1 => data :u8
+                    2 => data :u32
+                    3 => data :u16
+                    .. => ..
+        .. => data :u32
+    if available(data):
+        expected :u32
+        u32(data) == expected
+
+# types that have no type in common: the getter gives one of them
+format NestedLeft:
+    x :u8
+
+format NestedRight:
+    y :u16
+
+format NestedStructs:
+    k :u8
+    match k:
+        1 => data :NestedLeft
+        2 => data :u16
+        .. :
+            match k:
+                3 => data :NestedLeft
+                4 => data :NestedRight
+
+format NestedMatchFields:
+    one_count :u8
+    one :[one_count]NestedOneType
+    two_count :u8
+    two :[two_count]NestedTwoTypes
+    three_count :u8
+    three :[three_count]NestedThreeTypes
+    level_count :u8
+    levels :[level_count]NestedThreeLevels
+    struct_count :u8
+    structs :[struct_count]NestedStructs
+    end :u8(0xEE)
