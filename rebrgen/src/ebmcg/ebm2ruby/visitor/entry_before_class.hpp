@@ -341,7 +341,8 @@ DEFINE_VISITOR(entry_before) {
         w.write_unformatted(R"(def _bgn_read_exact(stream, size)
     # A size from the input can be larger than the memory, or than what read takes
     limit = 1 << 24
-    data = stream.read([size, limit].min) || ""
+    # read() raises ArgumentError on a negative size; a length that is computed can be negative
+    data = size >= 0 ? (stream.read([size, limit].min) || "") : ""
     while data.bytesize < size
         part = stream.read([size - data.bytesize, limit].min)
         break if part.nil?
