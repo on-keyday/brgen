@@ -460,6 +460,22 @@ namespace {
             }
         }
         {
+            auto gs = groups_of("NativeOneByte");
+            check(gs.size() == 1, "NativeOneByte: 群が 1 つ");
+            if (gs.size() == 1) {
+                auto r = build(gs[0]);
+                check_eq(r.why, "", "1 バイトなら target のバイト順に従う bit 順も組める");
+                check(r.dec.size() == 1 && r.dec[0].starts_with("if ") && r.enc.size() == 1 && r.enc[0].starts_with("if "),
+                      "NativeOneByte: 読み書きは IsLittleEndian の if 1 つ");
+                const char* why = nullptr;
+                auto shape = lowering::bit_group_shape(c, gs[0], &why);
+                check(shape && shape->follows_byte_order, "NativeOneByte: shape は bit 順が決まらないことを示す");
+            }
+            auto two = groups_of("NativeTwoBytes");
+            check(two.size() == 1 && build(two[0]).why == "multi-byte group whose byte order is decided at run time or by the target",
+                  "NativeTwoBytes: 2 バイトは組めない");
+        }
+        {
             auto gs = groups_of("DynamicBitOrder");
             check(gs.size() == 1, "DynamicBitOrder: 群が 1 つ");
             if (gs.size() == 1) {
@@ -546,7 +562,27 @@ namespace {
         else {
             check(false, "ArmThenTail が組める: " + why);
         }
-        check(!routed("NoElse", why) && why == "a field's bit offset depends on the route", "NoElse: else が無いと tail の位置が変わる");
+        // 腕に入る経路は tail で閉じ、pad を新しいバイトから読む。入らない経路は pad を群の中で読む。
+        check(!routed("NoElse", why) && why == "a route reads a group field again after the group closed",
+              "NoElse: 閉じた後に群の field を読み直す経路がある");
+        if (auto g = routed("RouteMerge", why)) {
+            check(g->dynamic && g->max_bytes == 2, "RouteMerge: 経路で位置が変わる、最長 2 バイト");
+            std::vector<std::string> got;
+            for (std::size_t i = 0; i < g->fields.size(); i++) {
+                got.push_back(field_at(*g, i));
+            }
+            std::vector<std::string> want = {
+                "sel@0:4 読む前 [0,1) 書いた後 [0,0)",
+                "a@4:2 読む前 [1,1) 書いた後 [0,0)",
+                "b@4:10 読む前 [1,2) 書いた後 [0,1)",
+                "t@6:2 読む前 [1,1) 書いた後 [0,1)",
+                "t@14:2 読む前 [2,2) 書いた後 [1,2)",
+            };
+            check(got == want, "RouteMerge: t は位置ごとに 2 つ載る (6 と 14)。c は閉じた後で群に入らない");
+        }
+        else {
+            check(false, "RouteMerge が組める: " + why);
+        }
         {
             // 入出力に触れる定義は群を閉じる。触れないものは通す。
             auto closes = [&](std::string_view name) {
@@ -850,6 +886,11 @@ namespace {
         check_eq(layout_of("ArmThenTail", &complete), "flag:routed0.0 x:routed0.1 y:routed0.2 tail:routed0.3",
                  "ArmThenTail: 腕と分岐の後も 1 つの群");
         check(complete, "ArmThenTail: 全部載る");
+        check_eq(layout_of("Wide72", &complete), "a:routed0.0 b:routed0.1 c:-", "Wide72: 64 ビットを超える平らな群は経路 1 本の群");
+        check(complete, "Wide72: 全部載る");
+        check_eq(layout_of("WideSpan", nullptr),
+                 "a:a field spans more than 8 bytes b:a field spans more than 8 bytes c:a field spans more than 8 bytes",
+                 "WideSpan: 8 バイトを跨ぐ field があれば組めない");
         check_eq(layout_of("CloseThenTail", nullptr),
                  "prefix:a route reads a group field again after the group closed v:a route reads a group field again after the group closed "
                  "tail:a route reads a group field again after the group closed pad:position unknown: an earlier group across a branch was refused",

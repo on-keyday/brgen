@@ -1,0 +1,2 @@
+# sel=0xf:u4, b=0x3ff:u10, t=0x3:u2 -> 1111 1111111111 11; c=0xff
+FF FF FF

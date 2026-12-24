@@ -117,6 +117,16 @@ format NoElse:
     tail :u4
     pad :u3
 
+# 腕の長さが違い、腕の後で合流する。t と c は経路で位置が変わる (t は 6 か 14)。
+format RouteMerge:
+    sel :u4
+    if sel == 0:
+        a :u2
+    else:
+        b :u10
+    t :u2
+    c :u8
+
 # lsb から。2 バイトの経路は LE で読む。
 format RoutedLittle:
     input.endian = config.endian.little
@@ -171,3 +181,28 @@ format LostInArm:
         peeked := input.get()
         b :u4
     tail :u8
+
+# 64 ビットを超える平らな群。経路 1 本の分岐を跨ぐ群として組む。b は 12..71 で
+# 2 バイト目からちょうど 8 バイトに載る。c はバイト境界から読む普通の field。
+format Wide72:
+    a :u12
+    b :u60
+    c :u8
+
+# b (4..65) が 8 バイトを跨ぐので組めない。
+format WideSpan:
+    a :u4
+    b :u62
+    c :u54
+
+# bit 順が target のバイト順に従う 1 バイトの群。lsb / msb の両方の形を IsLittleEndian で分ける。
+format NativeOneByte:
+    input.endian = config.endian.native
+    a :u3
+    b :u5
+
+# 2 バイト以上ではバイト順が決まらないので組まない。
+format NativeTwoBytes:
+    input.endian = config.endian.native
+    a :u4
+    b :u12

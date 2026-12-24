@@ -1157,6 +1157,110 @@ field:  平らな群 1226 / 分岐を跨ぐ群 57 / 組めない 363
 
 群を持つ format 322 のうち 260 はバックエンドが表を引くだけで全部組める。
 
+### 断る理由の 2 種類 (2026-12-24、`bit_refusal_kind`)
+
+群を断る文を、理由の種類で 2 つに分けた (`lowering::bit_refusal_message`。nast2go と codec.hpp の
+Walker が使う):
+
+- `bit group not expressible with byte-level IO: ...` — byte 単位の IO で表せない形。
+  閉じる前に Body が終わる / 閉じる前に読み書きする文 / 閉じる前に幅の決まらない field /
+  経路が byte に揃わない、とその後ろの「手前の群が閉じない」。ADR 0046 の bit 単位の
+  参照意味論 (very_slow_bit_ops) の側に置くもので、この lowering では組まない
+- `bit group not supported yet: ...` — それ以外 (64 ビット超、対角を外れる、実行時の
+  bit 順、経路で位置が変わる、整数と enum 以外の field など)。lowering を足せば組める見込み
+
+example/ と rebrgen/src/test の nast2go で、前者 43 行 / 後者 11 行。出力は文だけが変わった。
+
+### 組めない群の調査 (2026-12-24、EBM main c8d6131a と比べた)
+
+確認済み (nast2go と、ebmgen → ebm2go → go vet。値の往復は EBM 側では未実行):
+
+| 形 | nast2go | EBM (main) | 区分 |
+|---|---|---|---|
+| 経路で field の bit 位置が変わる (routed_bits_merge) | 断る | 通る (実行時の offset) | R1 |
+| 2 バイト以上で対角を外れる (little × msb など) | 断る | 通る | R2 |
+| bit 順が native の byte 順に従う | 断る | 通る | R3 |
+| 平らな群が 64 bit を超える | 断る | ebm2go が失敗 | R4 |
+| 定数個の bit 配列 `[54]u1` | 断る | ebmgen が失敗 | R6 |
+| 子の format が byte に揃わず、親の群の中で閉じる | 子も親も断る | vet が失敗 | F |
+| format が byte に揃わずに終わる | 断る | 読み書きが not implemented | K |
+| 一部の経路が揃わずに format が終わる | 断る | vet が失敗 | K |
+| 群の途中で byte を読む (input.get) | 断る | ebm2go が失敗 | K |
+| 可変個の bit 配列 `[n]u1` | 断る | not implemented | K |
+| 揃わない位置の byte 配列 | 断る | vet が失敗 | R6 の延長 (対象外) |
+
+- K は byte 単位の IO で表せないもので、断ったまま (上の「断る理由の 2 種類」の前者)。
+  corpus で 31 宣言
+- routed_bits_* の 7 入力のうち、nast2go は merge (R1) 以外の 6 つを出せる
+- 増える見込み (nast2go、corpus): R1 +1 (complex_case HighEdge)、R2 +3 (hci HCICommand /
+  ACLData、bit_fields LSBProiorLayout)、R3 +2 (bpf Instruction、test_cases NativeBitField)、
+  R4 +1 (bit_fields BitFields)、R6 +1 (ipv6addr LinkLocalUnicast)、F +1 (3gpp LteMib)。
+  最大 9。群を根にする連鎖は ac3 Ac3Syncframe ← Ac3Bsi (K) の 1 件だけ
+
+案 (未実装。順は R1 → R4 → R3 → R6。R2 は意味の確定が先、F は着手しない):
+
+- ~~R1~~ 実装済み (下)
+- R2: 意味を ebmgen の transform/bit_fields.cpp に合わせる。象限の意味を nast で新しく
+  決めるならユーザーの判断
+- ~~R3~~ 実装済み (下)
+- ~~R4~~ 実装済み (下)
+- R6: `[N]uK` (N は定数、K < 8) を N 個の要素に展開し、target を `arr[i]` にする
+- F: 子が平らな field だけなら親の群に展開する
+
+### 経路で位置が変わる群 (R1、2026-12-24)
+
+`sel :u4 / if sel == 0: a :u2 else: b :u10 / t :u2 / c :u8` の t は経路で 6 か 14 に
+ある。位置の候補は経路の数え上げで静的に有限なので、routed_bit_group は (field, 位置) ごとに
+1 つずつ載せて dynamic を立てる。読む前 / 書いた後のバイトの範囲は、経路の手前の field が
+その位置まで読み (書き) 終えていることから、位置だけで決まる (今までの静的な形のまま)。
+
+Walker は dynamic な群で、群の先頭に位置の変数 (`bitpos<id> := u64(0)`) を置き、field を
+読み書きするたびに offset + bits を入れる。位置が 2 つ以上ある field は、その変数の値で
+載せた位置のどれかを選ぶ分岐 (branch_arm / branch_end) にする。口は増やしていない。
+EBM の multi_route_merged は群の中の位置そのものを実行時に持って切り出す。意味は同じで、
+routed_bits_merge (main の 974d086c と同じ入力) が nast2go で通る。
+
+- 試験: pipeline の RouteMerge (位置ごとの載り方)、unictest の routed_bits_merge と
+  routed_bits_values (経路ごとの全 bit 1 / 全 0 / 交互、3 経路、列、途中で切れる入力)。
+  加えて Go で RoutedBitsValues / Three の 3 バイトの全入力 (2^24) と complex_case の
+  HighEdge の 2 バイトの全入力を、手で書いた参照と値・読んだ長さ・書き戻しで比べた
+- NoElse (else の無い腕の後の field) は、腕に入る経路が閉じた後に pad を読み直すので、
+  前と同じく断る (理由が「閉じた後に群の field を読み直す経路」に変わった)
+- nast2go の corpus で増えたのは complex_case の HighEdge だけ
+
+### 64 ビットを超える平らな群 (R4、2026-12-24)
+
+閉じた平らな群が 64 ビットを超えるときは、1 つの整数に読まず、経路 1 本の分岐を跨ぐ群
+(routed_bit_group) として組む。field ごとに載るバイトの範囲と shift を持つので、断るのは
+1 つの field が 8 バイトを跨ぐときだけ (`a :u4 / b :u62` の b は 4..65 で 9 バイトに載る)。
+経路の数え上げの 64 ビットの打ち切り (BitRoute::End::too_long) は外した。field ごとに
+読むので経路の長さに上限は要らない。外しても corpus で新しく組める分岐を跨ぐ群は無かった。
+
+- 試験: pipeline の Wide72 / WideSpan、unictest の wide_bits (`a :u12 / b :u60` の b が
+  ちょうど 8 バイトに載る形を big / little で、15 field の 120 ビット。全 bit 1 / 0 / 交互 /
+  field ごとに違う値 / 途中で切れる入力)。Go で各形の 20 万組の乱数の値を参照の pack と比べた
+- nast2go の corpus で増えたのは feature_test/bit_fields の BitFields だけ
+
+### bit 順が target / 実行時のバイト順に従う 1 バイトの群 (R3、2026-12-24)
+
+`input.endian = config.endian.native` (または実行時に決まる順) で input.bit_order の無い
+1 バイトの群は、bit 順がバイト順に従うので静的に決まらない。order_of は断らずに follow を
+立て、lower_bit_group_decode / encode が lsb の形と msb の形を組んで
+`if IsLittleEndian(order) { lsb } else { msb }` にする (order が null なら target の順)。
+2 バイト以上はバイト順も決まらないので、前と同じく断る。分岐を跨ぐ群も断ったまま
+(位置ごとの形の両方を組むのは未着手)。
+
+- BitGroupShape::follows_byte_order: nast2go の flat_group (1 つの整数を読む native な形) は
+  これが立てば lowering の文の形に落とす
+- nast2go: lowering が組んだ If を stmt で綴る (fn の本体の if 連なりと同じ if_chain)。
+  IsLittleEndian は target の順だけ `(binary.NativeEndian.Uint16([]byte{1, 0}) == 1)`、
+  実行時の順は前と同じ文で断る
+- 試験: pipeline の NativeOneByte / NativeTwoBytes、unictest の native_bits (往復のみ。
+  どの bit を取るかは target で変わる)。Go で 2 バイトの全入力について、native の版が
+  little の版と、条件を true / false に固定した版がそれぞれ little / big の版と同じ値を
+  読み、書き戻すことを確かめた (この host で通らない腕も)
+- nast2go の corpus で増えたのは bpf の Instruction と test_cases の NativeBitField
+
 ### nast2go (2026-11-18 作り直し、`backends/go` + `backend/codec.hpp`)
 
 §1 の初代は AST から直に codec を書いて止まった。2026-11-09 の 2 代目は

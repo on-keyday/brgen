@@ -6,11 +6,16 @@
 #include "../node/util.h"
 
 #include <algorithm>
+#include <format>
 #include <map>
+#include <set>
 
 namespace brgen::nast::lowering {
 
     namespace {
+        constexpr const char* lost_after_open = "position unknown: an earlier group does not close";
+        constexpr const char* route_not_aligned = "a route does not close on a byte boundary";
+
 
         // 式が入出力に触れうるか。呼び出し (input.get() も fn も) と、
         // input / output そのもの (input.offset のような位置の読み) を数える。
@@ -139,6 +144,11 @@ namespace brgen::nast::lowering {
         struct Order {
             Endian byte = Endian::big;
             bool lsb = false;
+            // 1 バイトの群で、bit 順が実行時か target で決まるバイト順に従う。lsb は
+            // 決まらないので、読み書きは IsLittleEndian(follow_order) で両方の形に分ける
+            // (follow_order が null なら target のバイト順)。
+            bool follow = false;
+            Node<SpecifyOrder> follow_order;
         };
 
         // 群の順を決める。field ごとの FieldEndian が全員一致していること。
@@ -193,8 +203,13 @@ namespace brgen::nast::lowering {
                 return o;
             }
             if (!byte_known) {
-                *why = "bit order follows a byte order decided at run time or by the target";
-                return std::nullopt;
+                if (multi) {
+                    *why = "bit order follows a byte order decided at run time or by the target";
+                    return std::nullopt;
+                }
+                o.follow = true;
+                o.follow_order = first->dynamic;
+                return o;
             }
             o.lsb = o.byte == Endian::little;
             return o;
@@ -238,7 +253,9 @@ namespace brgen::nast::lowering {
             return m;
         }
 
-        std::vector<Member> members_of(Context& c, const BitGroup& g, const char** why, Order* order) {
+        // lsb を渡せば bit 順をそれにする (Order::follow の群の片方の形)。
+        std::vector<Member> members_of(Context& c, const BitGroup& g, const char** why, Order* order,
+                                       std::optional<bool> lsb = std::nullopt) {
             auto refuse = [&](const char* reason) {
                 *why = reason;
                 return std::vector<Member>{};
@@ -253,6 +270,9 @@ namespace brgen::nast::lowering {
             auto o = order_of(c, g, why);
             if (!o) {
                 return {};
+            }
+            if (lsb) {
+                o->lsb = *lsb;
             }
             *order = *o;
             std::vector<Member> ms;
@@ -425,10 +445,6 @@ namespace brgen::nast::lowering {
                     }
                     st.route.fields.push_back(fld);
                     st.route.bits += *bits;
-                    if (st.route.bits > 64) {
-                        finish(st, BitRoute::End::too_long);
-                        break;
-                    }
                     if (st.route.bits % 8 == 0) {
                         for (auto it = st.frames.rbegin(); it != st.frames.rend(); ++it) {
                             st.route.rest.push_back(BitRoute::Resume{it->body, it->index});
@@ -475,15 +491,68 @@ namespace brgen::nast::lowering {
         return done;
     }
 
+    // bit 順を決めた (lsb が空なら Order のとおりの) 平らな群の読み書き。
+    Node<Body> bit_group_decode_as(Context& c, const BitGroup& g, std::span<const Node<Expr>> targets,
+                                   Node<Expr> bytes, Node<Expr> offset, std::optional<bool> lsb);
+    Node<Body> bit_group_encode_as(Context& c, const BitGroup& g, std::span<const Node<Expr>> targets,
+                                   Node<Expr> bytes, Node<Expr> offset, std::optional<bool> lsb);
+
+    namespace {
+        // Order::follow の群: lsb の形と msb の形を IsLittleEndian で分ける。
+        template <class Build>
+        Node<Body> either_bit_order(Context& c, const BitGroup& g, Build&& build) {
+            auto& a = c.a;
+            const char* why = nullptr;
+            Order order;
+            if (members_of(c, g, &why, &order).empty()) {
+                return nullref;
+            }
+            if (!order.follow) {
+                return build(std::optional<bool>{});
+            }
+            auto little = build(std::optional<bool>{true});
+            auto big = build(std::optional<bool>{false});
+            if (!little || !big) {
+                return nullref;
+            }
+            auto loc = g.fields.front().ref(a).loc();
+            auto cond = a.make<IsLittleEndian>(loc);
+            cond->order = order.follow_order;
+            cond->type = a.make<BoolType>(loc);
+            auto then_branch = a.make<ConditionalStatement>(loc);
+            then_branch->condition = cond;
+            then_branch->body = little;
+            auto else_branch = a.make<BodyStatement>(loc);  // 既定の分岐 (parse.cpp の else と同じ形)
+            else_branch->body = big;
+            auto if_ = a.make<If>(loc);
+            if_->blocks.push_back(then_branch);
+            if_->blocks.push_back(else_branch);
+            auto body = a.make<Body>(loc);
+            body->statements.push_back(if_);
+            return body;
+        }
+
+    }  // namespace
+
     Node<Body> lower_bit_group_decode(Context& c, const BitGroup& g, std::span<const Node<Expr>> targets,
                                       Node<Expr> bytes, Node<Expr> offset) {
+        return either_bit_order(c, g, [&](std::optional<bool> lsb) { return bit_group_decode_as(c, g, targets, bytes, offset, lsb); });
+    }
+
+    Node<Body> lower_bit_group_encode(Context& c, const BitGroup& g, std::span<const Node<Expr>> targets,
+                                      Node<Expr> bytes, Node<Expr> offset) {
+        return either_bit_order(c, g, [&](std::optional<bool> lsb) { return bit_group_encode_as(c, g, targets, bytes, offset, lsb); });
+    }
+
+    Node<Body> bit_group_decode_as(Context& c, const BitGroup& g, std::span<const Node<Expr>> targets,
+                                   Node<Expr> bytes, Node<Expr> offset, std::optional<bool> lsb) {
         auto& a = c.a;
         if (targets.size() != g.fields.size()) {
             return nullref;
         }
         const char* why = nullptr;
         Order order;
-        auto ms = members_of(c, g, &why, &order);
+        auto ms = members_of(c, g, &why, &order, lsb);
         if (ms.empty()) {
             return nullref;
         }
@@ -522,15 +591,15 @@ namespace brgen::nast::lowering {
         return body;
     }
 
-    Node<Body> lower_bit_group_encode(Context& c, const BitGroup& g, std::span<const Node<Expr>> targets,
-                                      Node<Expr> bytes, Node<Expr> offset) {
+    Node<Body> bit_group_encode_as(Context& c, const BitGroup& g, std::span<const Node<Expr>> targets,
+                                   Node<Expr> bytes, Node<Expr> offset, std::optional<bool> lsb) {
         auto& a = c.a;
         if (targets.size() != g.fields.size()) {
             return nullref;
         }
         const char* why = nullptr;
         Order order;
-        auto ms = members_of(c, g, &why, &order);
+        auto ms = members_of(c, g, &why, &order, lsb);
         if (ms.empty()) {
             return nullref;
         }
@@ -588,12 +657,15 @@ namespace brgen::nast::lowering {
             *why = "no route";
             return std::nullopt;
         }
-        // field ごとの位置。経路で変われば静的には組めない。
-        std::map<std::uint32_t, RoutedBitField> by_field;
+        // (field, 位置) ごとに 1 つ。経路で位置が変わる field は複数載る。
+        std::map<std::pair<std::uint32_t, std::size_t>, RoutedBitField> by_place;
+        std::set<std::uint32_t> in_group;
+        std::map<std::uint32_t, std::size_t> first_offset;
+        bool dynamic = false;
         BitGroup all;  // order_of に渡す和集合
         for (auto& r : routes) {
             if (r.end != BitRoute::End::closed) {
-                *why = "a route does not close on a byte boundary";
+                *why = route_not_aligned;
                 return std::nullopt;
             }
             all.bits = std::max(all.bits, r.bits);
@@ -603,12 +675,11 @@ namespace brgen::nast::lowering {
                 if (!m) {
                     return std::nullopt;
                 }
-                auto [it, fresh] = by_field.try_emplace(f.id(), RoutedBitField{.field = f, .offset = pos, .bits = m->bits});
-                if (!fresh && it->second.offset != pos) {
-                    *why = "a field's bit offset depends on the route";
-                    return std::nullopt;
+                by_place.try_emplace({f.id(), pos}, RoutedBitField{.field = f, .offset = pos, .bits = m->bits});
+                if (auto [it, fresh] = first_offset.try_emplace(f.id(), pos); !fresh && it->second != pos) {
+                    dynamic = true;
                 }
-                if (fresh) {
+                if (in_group.insert(f.id()).second) {
                     all.fields.push_back(f);
                 }
                 pos += m->bits;
@@ -627,7 +698,7 @@ namespace brgen::nast::lowering {
                         if (hit) {
                             return false;
                         }
-                        if (auto f = x.as_any<Field>(); f && by_field.contains(f.id())) {
+                        if (auto f = x.as_any<Field>(); f && in_group.contains(f.id())) {
                             hit = true;
                         }
                         return !hit;
@@ -644,10 +715,16 @@ namespace brgen::nast::lowering {
         if (!o) {
             return std::nullopt;
         }
+        if (o->follow) {
+            // 分岐を跨ぐ群は field ごとに位置を持つ形で、bit 順の両方の形はまだ組まない。
+            *why = "bit order follows a byte order decided at run time or by the target";
+            return std::nullopt;
+        }
         RoutedBitGroup g;
         g.lsb = o->lsb;
         g.max_bytes = all.bits / 8;
-        for (auto& [_, f] : by_field) {
+        g.dynamic = dynamic;
+        for (auto& [_, f] : by_place) {
             auto end = f.offset + f.bits;
             // 読む前: 手前の field が offset まで読ませているので、その続きから end まで。
             f.fetch_from = (f.offset + 7) / 8;
@@ -787,7 +864,6 @@ namespace brgen::nast::lowering {
     }
 
     namespace {
-        constexpr const char* lost_after_open = "position unknown: an earlier group does not close";
 
         const char* close_reason(BitGroup::Close how) {
             switch (how) {
@@ -818,6 +894,25 @@ namespace brgen::nast::lowering {
             const char* place_from(Node<Body> body, std::size_t i) {
                 auto [g, _] = scan_group(c, body, i);
                 if (g.close == BitGroup::Close::flat) {
+                    if (g.bits > 64) {
+                        // 1 つの整数に入らない平らな群は、経路 1 本の分岐を跨ぐ群として
+                        // 組む (field ごとに載るバイトの範囲と shift を持つ)。断るのは
+                        // 1 つの field が 8 バイトを跨ぐときなど。
+                        const char* why = nullptr;
+                        if (auto r = routed_bit_group(c, body, i, &why)) {
+                            auto index = out.routed.size();
+                            for (std::size_t m = 0; m < r->fields.size(); m++) {
+                                out.places.try_emplace(r->fields[m].field.id(),
+                                                       BitPlace{.kind = BitPlace::Kind::routed, .group = index, .member = m});
+                            }
+                            out.routed.push_back(std::move(*r));
+                            return nullptr;
+                        }
+                        for (auto f : g.fields) {
+                            refuse(f, why);
+                        }
+                        return nullptr;  // 閉じてはいる
+                    }
                     if (auto why = bit_group_refusal(c, g)) {
                         for (auto f : g.fields) {
                             refuse(f, why);
@@ -924,7 +1019,7 @@ namespace brgen::nast::lowering {
         if (ms.empty()) {
             return std::nullopt;
         }
-        BitGroupShape s{.bytes = g.bits / 8, .byte_order = order.byte, .lsb = order.lsb};
+        BitGroupShape s{.bytes = g.bits / 8, .byte_order = order.byte, .lsb = order.lsb, .follows_byte_order = order.follow};
         for (auto& m : ms) {
             s.members.push_back(BitGroupMember{.field = m.field,
                                                .type = m.type,
@@ -961,6 +1056,27 @@ namespace brgen::nast::lowering {
                                                    .shift = sp.shift,
                                                    .mask = mask_of(f.bits),
                                                    .expected = m->expected}};
+    }
+
+    BitRefusal bit_refusal_kind(const char* why) {
+        if (!why) {
+            return BitRefusal::not_yet;
+        }
+        std::string_view w = why;
+        // 平らな群が閉じない理由 (close_reason) と、経路が揃わない・その後ろの位置が
+        // 分からないもの。どれも bit 単位の IO でしか読み書きできない。
+        for (auto k : {close_reason(BitGroup::Close::body_end), close_reason(BitGroup::Close::other_statement),
+                       close_reason(BitGroup::Close::variable_width), route_not_aligned, lost_after_open}) {
+            if (w == k) {
+                return BitRefusal::not_byte_io;
+            }
+        }
+        return BitRefusal::not_yet;
+    }
+
+    std::string bit_refusal_message(const char* why) {
+        auto kind = bit_refusal_kind(why) == BitRefusal::not_byte_io ? "not expressible with byte-level IO" : "not supported yet";
+        return std::format("bit group {}: {}", kind, why ? why : "refused");
     }
 
 }  // namespace brgen::nast::lowering
