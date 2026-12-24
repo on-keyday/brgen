@@ -30,6 +30,12 @@ DEFINE_VISITOR(Statement_PROGRAM_DECL_before) {
     write_generated_banner(ctx, w);
     w.writeln("const std = @import(\"std\");");
     w.writeln();
+    if (ctx.config().has_recursive_struct) {
+        w.writeln("// decode allocates lists and recursive struct fields with its allocator and");
+        w.writeln("// this code never frees them: decode with an allocator you can free at once,");
+        w.writeln("// such as std.heap.ArenaAllocator.");
+        w.writeln();
+    }
     if (ctx.config().use_remaining_bytes_helper) {
         // The number of unread bytes is only known for readers over a seekable context
         // (std.io.FixedBufferStream, std.fs.File, ...); reject others at compile time

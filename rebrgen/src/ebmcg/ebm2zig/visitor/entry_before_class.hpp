@@ -254,6 +254,13 @@ DEFINE_VISITOR(entry_before) {
         return CODE("?*", elem_type.to_writer());
     };
 
+    // Recursive struct field: ?*T. A struct cannot hold itself by value; decode
+    // allocates the child with its allocator (INIT_CHECK field_init_decode).
+    config.recursive_struct_type_wrapper = [&](Result elem_type) -> expected<Result> {
+        ctx.config().has_recursive_struct = true;
+        return CODE("?*", elem_type.to_writer());
+    };
+
     // Wrap a value into an optional: just pass through (Zig optionals are implicit)
     config.make_optional_wrapper = [](Result elem) -> expected<Result> {
         return elem;
@@ -579,7 +586,8 @@ DEFINE_VISITOR(entry_before) {
             return std::format("std.mem.zeroes({})", type_str.to_string());
         }
         MAYBE(element_str, ctx.visit(element_type));
-        std::string element = ".{}";
+        // A recursive struct element is ?*T (recursive_struct_type_wrapper), null until decoded.
+        std::string element = element_kind == ebm::TypeKind::RECURSIVE_STRUCT ? "null" : ".{}";
         if (!is_struct) {
             MAYBE(nested, self(self, element_type));
             if (nested.starts_with("std.mem.zeroes")) {
@@ -627,6 +635,7 @@ DEFINE_VISITOR(entry_before) {
                     break;
                 case ebm::TypeKind::OPTIONAL:
                 case ebm::TypeKind::PTR:
+                case ebm::TypeKind::RECURSIVE_STRUCT:
                     default_val = " = null";
                     break;
                 case ebm::TypeKind::ENUM:
@@ -737,6 +746,10 @@ DEFINE_VISITOR(entry_before) {
             MAYBE(value, array_default(array_default, dctx.type));
             return Result(value);
         }
+        // A recursive struct value is ?*T, null until decoded.
+        if (type.body.kind == ebm::TypeKind::RECURSIVE_STRUCT) {
+            return CODE("null");
+        }
         return pass;
     };
 
@@ -819,7 +832,27 @@ DEFINE_VISITOR(entry_before) {
     config.init_check_visitor = [&](Context_Statement_INIT_CHECK& ictx) -> expected<Result> {
         if (ictx.init_check.init_check_type == ebm::InitCheckType::field_init_encode ||
             ictx.init_check.init_check_type == ebm::InitCheckType::field_init_decode) {
-            return CodeWriter{};
+            // A recursive struct field (?*T): encode needs it to be set; decode
+            // allocates it if missing and starts it from the defaults, so nothing
+            // of a value decoded before is left in it.
+            MAYBE(field_type, ictx.get_field<"body.type.instance">(ictx.init_check.target_field));
+            if (field_type.body.kind != ebm::TypeKind::RECURSIVE_STRUCT) {
+                return CodeWriter{};
+            }
+            MAYBE(field, ictx.visit(ictx.init_check.target_field));
+            CodeWriter w;
+            w.writeln("if (", field.to_writer(), " == null) {");
+            if (ictx.init_check.init_check_type == ebm::InitCheckType::field_init_encode) {
+                w.indent_writeln("return error.ValidationFailed; // the recursive field is not set");
+                w.writeln("}");
+                return w;
+            }
+            MAYBE(struct_id, field_type.body.id());
+            auto struct_name = ictx.identifier(from_weak(struct_id));
+            w.indent_writeln(field.to_writer(), " = try allocator.create(", struct_name, ");");
+            w.writeln("}");
+            w.writeln(field.to_writer(), ".?.* = .{};");
+            return w;
         }
         MAYBE(field_txt, ictx.visit(ictx.init_check.target_field));
         // expect_value is a DEFAULT_VALUE expression whose type points to the union member struct
