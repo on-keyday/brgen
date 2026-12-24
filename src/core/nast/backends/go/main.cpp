@@ -28,6 +28,7 @@
 // 組めない format は飛ばし、それを使う format も落とす。
 #include "../../backend/codec.hpp"
 #include "../../backend/entry.hpp"
+#include "../../backend/function.hpp"
 #include "../../backend/precedence.hpp"
 #include "../../bind/typer.hpp"
 #include "../../lowering/available.hpp"
@@ -308,56 +309,6 @@ namespace {
             return name + "_";
         }
         return name;
-    }
-
-    // 呼べる fn か: トップレベルの fn (format のメソッドでない)。
-    Node<Function> callee_fn(Arena& a, SideTables& tables, Node<Call> c) {
-        auto ref = strip_paren(a, c.ref(a)->callee).as_any<Reference>();
-        auto* res = ref ? tables.table<Resolution>().get(ref.ref(a)->name) : nullptr;
-        auto fn = res ? res->target.as_any<Function>() : Node<Function>{};
-        if (!fn || fn.ref(a)->belong.as_any<Format>()) {
-            return nullref;
-        }
-        return fn;
-    }
-
-    // format のメソッドか: format の中の fn で、手書きの encode / decode でないもの。
-    Node<Format> method_owner(Arena& a, SideTables& tables, Node<Function> fn) {
-        auto owner = fn ? fn.ref(a)->belong.as_any<Format>() : Node<Format>{};
-        if (!owner) {
-            return nullref;
-        }
-        if (auto* st = tables.table<FormatState>().get(owner); st && (st->decode_custom == fn || st->encode_custom == fn)) {
-            return nullref;
-        }
-        return owner;
-    }
-
-    // メソッドの呼び出し。`x.m()` なら base が x、format の中の裸の `m()` なら base は空。
-    // 解決先は bind の Resolution のとおり (宣言より前で呼んでいても同じ)。
-    struct MethodCall {
-        Node<Function> fn;
-        Node<Format> owner;
-        Node<Expr> base;
-    };
-
-    std::optional<MethodCall> callee_method(Arena& a, SideTables& tables, Node<Call> c) {
-        auto callee = strip_paren(a, c.ref(a)->callee);
-        Node<Expr> base;
-        const Resolution* res = nullptr;
-        if (auto ref = callee.as_any<Reference>()) {
-            res = tables.table<Resolution>().get(ref.ref(a)->name);
-        }
-        else if (auto m = callee.as_any<MemberAccess>()) {
-            res = tables.table<Resolution>().get(m.ref(a)->member);
-            base = m.ref(a)->base;
-        }
-        auto fn = res ? res->target.as_any<Function>() : Node<Function>{};
-        auto owner = method_owner(a, tables, fn);
-        if (!owner) {
-            return std::nullopt;
-        }
-        return MethodCall{fn, owner, base};
     }
 
     // メソッドの Go での名前。fn_name と同じ規則に加えて、同じ型の上の名前
@@ -1169,38 +1120,6 @@ namespace {
             out += ", " + state_name(a, sv);
         }
         return out;
-    }
-
-    // 本体の最後が return か、抜け出しの無い無限ループなら、その後ろは届かない。
-    bool ends_terminal(Arena& a, Node<Body> b) {
-        if (!b || b.ref(a)->statements.empty()) {
-            return false;
-        }
-        auto last = b.ref(a)->statements.back();
-        if (last.as_any<Return>()) {
-            return true;
-        }
-        auto loop = last.as_any<Loop>();
-        if (!loop || loop.ref(a)->condition) {
-            return false;
-        }
-        // このループを抜ける break (入れ子のループの中のものは数えない)。
-        bool breaks = false;
-        visit_all(a, loop.ref(a)->body, [&](NodeAny n) {
-            if (n.as_any<Loop>() || n.as_any<RangeLoop>()) {
-                return false;
-            }
-            if (n.as_any<Break>()) {
-                breaks = true;
-            }
-            return !breaks;
-        });
-        return !breaks;
-    }
-
-    Node<Format> format_of(Arena& a, Node<Type> t) {
-        auto s = strip_wrappers(a, t).as_any<StructType>();
-        return s ? s.ref(a)->base.as_any<Format>() : Node<Format>{};
     }
 
     using Walker = codec::Walker<struct GoCodec>;
@@ -2468,40 +2387,6 @@ namespace {
         }
     }
 
-    // 本体の中で、自分の field (self か field の名前、またはそれを根にする
-    // メンバ / 添字の連鎖) へ代入している文。無ければ空。
-    NodeAny assigns_own_field(Arena& a, SideTables& tables, Node<Body> body) {
-        NodeAny bad;
-        visit_all(a, body, [&](NodeAny n) {
-            auto as = n.as_any<Assign>();
-            if (!as) {
-                return true;
-            }
-            auto root = strip_paren(a, as.ref(a)->assignee);
-            for (;;) {
-                if (auto m = root.as_any<MemberAccess>()) {
-                    root = strip_paren(a, m.ref(a)->base);
-                }
-                else if (auto ix = root.as_any<Index>()) {
-                    root = strip_paren(a, ix.ref(a)->base);
-                }
-                else {
-                    break;
-                }
-            }
-            bool field = static_cast<bool>(root.as_any<Self>());
-            if (auto ref = root.as_any<Reference>()) {
-                auto* res = tables.table<Resolution>().get(ref.ref(a)->name);
-                field = res && res->target.as_any<Field>();
-            }
-            if (field) {
-                bad = n;
-            }
-            return !bad;
-        });
-        return bad;
-    }
-
     expected<Emitted> emit_format(Arena& a, SideTables& tables, Node<Format> fmt) {
         GoPrinter p{.a = a, .tables = tables, .lc = lowering::Context{a, tables}, .self_format = fmt};
         auto* state = tables.table<FormatState>().get(fmt);
@@ -2514,9 +2399,7 @@ namespace {
         // encode は値を変えない。fn encode の中で自分の field に代入すると、
         // Append / EncodedSize を呼ぶたびに値が変わる (EncodedSize の後の Encode が違うバイトを出す)。
         if (custom_encode) {
-            if (auto bad = assigns_own_field(a, tables, custom_encode.ref(a)->body)) {
-                return unexpect_loc_error(bad, "fn encode assigns to a field of the value being encoded");
-            }
+            MAYBE_VOID(ok, check_custom_encode(a, tables, custom_encode));
         }
         auto name = camel(name_of(a, fmt));
         std::vector<std::string> order;
@@ -2675,36 +2558,6 @@ namespace {
         return out;
     }
 
-    // Go の規則で本体が必ず return で終わるか (終わらないと "missing return")。
-    bool go_terminates(Arena& a, SideTables& tables, Node<Body> b) {
-        if (!b || b.ref(a)->statements.empty()) {
-            return false;
-        }
-        auto last = b.ref(a)->statements.back();
-        if (last.as_any<Return>()) {
-            return true;
-        }
-        if (auto c = last.as_any<ConditionalExpr>()) {
-            if (auto m = c.as_any<Match>()) {
-                lowering::Context lc{a, tables};
-                c = lowering::lower_match(lc, m);
-                if (!c) {
-                    return false;
-                }
-            }
-            bool has_default = false;
-            for (auto& blk : c.ref(a)->blocks) {
-                auto cs = blk.as_any<ConditionalStatement>();
-                has_default = has_default || !cs || is_default_cond(a, cs.ref(a)->condition);
-                if (!go_terminates(a, tables, blk.ref(a)->body)) {
-                    return false;
-                }
-            }
-            return has_default;
-        }
-        return ends_terminal(a, b);
-    }
-
     // トップレベルの fn を Go の関数にする。読み書きの無い、失敗しない fn だけ
     // (docs/size_and_lowering.md)。
     // owner があれば、その format のメソッド (`func (t *Owner) name(...)`)。
@@ -2712,41 +2565,16 @@ namespace {
         GoPrinter p{.a = a, .tables = tables, .lc = lowering::Context{a, tables}};
         auto r = fn.ref(a);
         if (owner) {
-            // メソッドは値を読むだけ。field に代入すると、呼ぶたびに値が変わる。
-            if (auto bad = assigns_own_field(a, tables, r->body)) {
-                return unexpect_loc_error(bad, "method {} assigns to a field", name_of(a, fn));
-            }
+            MAYBE_VOID(ok, check_method(a, tables, fn));
             std::vector<std::string> order;
             MAYBE_VOID(m, collect_members(p, owner.ref(a)->body, order));
             p.self_format = owner;
         }
-        if (auto* req = tables.table<Requirements>().get(fn)) {
-            if (req->decode_peek || req->decode_backward || req->decode_remain || req->decode_offset ||
-                !req->decode_state_read.empty() || !req->decode_state_write.empty()) {
-                return unexpect_loc_error(fn, "fn {} uses the stream or state variables", name_of(a, fn));
-            }
+        else {
+            MAYBE_VOID(ok, check_plain_function(a, tables, fn));
         }
-        std::optional<expected<Emitted>> bad;
-        visit_all(a, r->body, [&](NodeAny n) {
-            if (n.as_any<SpecialLiteral>()) {
-                bad = unexpect_loc_error(n, "fn {} uses input / output", name_of(a, fn));
-            }
-            else if (n.as_any<ExplicitError>()) {
-                bad = unexpect_loc_error(n, "fn {} can fail (error())", name_of(a, fn));
-            }
-            return !bad;
-        });
-        if (bad) {
-            return std::move(*bad);
-        }
-        auto is_format = [&](Node<Type> t) {
-            return bool(format_of(a, t));
-        };
         std::string params;
         for (auto& prm : r->parameters) {
-            if (is_format(prm.ref(a)->type)) {
-                return unexpect_loc_error(prm, "fn parameter of a format type");
-            }
             MAYBE(t, p.type_name(prm.ref(a)->type));
             auto name = local_name(name_of(a, prm));
             p.locals[name] = t;
@@ -2754,9 +2582,6 @@ namespace {
         }
         p.in_function = true;
         if (auto rt = r->return_type) {
-            if (is_format(rt)) {
-                return unexpect_loc_error(fn, "fn returning a format");
-            }
             MAYBE(t, p.type_name(rt));
             p.fn_return = t;
             auto st = strip_wrappers(a, rt);
@@ -2772,7 +2597,7 @@ namespace {
             else {
                 p.fn_zero = "0";  // 整数 / 浮動小数 / enum
             }
-            if (!go_terminates(a, tables, r->body)) {
+            if (!returns_on_all_paths(a, tables, r->body)) {
                 return unexpect_loc_error(fn, "fn {} may end without returning a value", name_of(a, fn));
             }
         }
