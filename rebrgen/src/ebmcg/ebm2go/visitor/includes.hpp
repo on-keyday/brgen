@@ -120,6 +120,31 @@ namespace ebm2go {
                (kind == ebm::TypeKind::UINT || kind == ebm::TypeKind::ARRAY);
     }
 
+    // Whether `target` reads a field that shares its storage word with others, i.e. is
+    // rendered as a call by Expression_MEMBER_ACCESS_before. Ask after visiting the
+    // INIT_CHECKs in front of it: they register the packed union arms.
+    // An arm with several fields is not counted: its fields would all read the same whole
+    // word, so the getter must stay a compile error rather than return a wrong value.
+    inline bool is_packed_bit_field(auto&& ctx, ebm::ExpressionRef target) {
+        auto member = ctx.template get_field<"member">(target);
+        if (!member) {
+            return false;
+        }
+        if (auto comp = get_composite_field(ctx, *member); comp && comp->composite_getter()) {
+            return true;
+        }
+        auto field = ctx.template get_field<"body.id">(*member);
+        if (!field) {
+            return false;
+        }
+        auto arm = get_struct_union_member_from_field(ctx, from_weak(*field));
+        if (!arm || !ctx.config().bulk_primitive.contains(*arm)) {
+            return false;
+        }
+        auto arm_struct = ctx.template get_field<"body.id.struct_decl">(*arm);
+        return arm_struct && arm_struct->fields.container.size() == 1;
+    }
+
     // The bit-shift form of a field that belongs to a bit group (`x :u4  y :u8  z :u4`),
     // or nil. Such a field does not start on a byte boundary even when its size is a
     // whole number of bytes, so it must never be read or written directly.
