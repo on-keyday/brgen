@@ -82,12 +82,63 @@ DEFINE_VISITOR(Statement_STRUCT_DECL) {
             can_derive_copy = false;
         }
     }
+    // Rust implements Default only for arrays of up to 32 elements, so a struct
+    // holding a longer array (tar's `name: [u8; 100]`) cannot derive it. Such a
+    // struct gets a hand-written impl that builds those arrays element-wise.
+    // Returns the default-value expression for `type_ref`, or "" when the type's
+    // own Default impl can be used.
+    std::function<expected<std::string>(ebm::TypeRef)> array_default_expr = [&](ebm::TypeRef type_ref) -> expected<std::string> {
+        MAYBE(typ, ctx.get(type_ref));
+        if (typ.body.kind != ebm::TypeKind::ARRAY) {
+            return std::string();
+        }
+        MAYBE(length, typ.body.length());
+        MAYBE(element_type, typ.body.element_type());
+        MAYBE(element_expr, array_default_expr(element_type));
+        if (length.value() <= 32 && element_expr.empty()) {
+            return std::string();
+        }
+        return std::format("std::array::from_fn(|_| {})", element_expr.empty() ? "Default::default()" : element_expr);
+    };
+    // (field name, default expression) for every field the struct body declares;
+    // mirrors Statement_FIELD_DECL and composite_field_decl_custom.
+    std::vector<std::pair<std::string, std::string>> field_defaults;
+    bool needs_manual_default = false;
+    std::function<expected<void>(const ebm::Block&)> collect_field_defaults = [&](const ebm::Block& fields) -> expected<void> {
+        for (auto& field_ref : fields.container) {
+            MAYBE(field_stmt, ctx.get(field_ref));
+            if (auto field_decl = field_stmt.body.field_decl()) {
+                if (field_decl->is_state_variable()) {
+                    continue;
+                }
+                MAYBE(expr, array_default_expr(field_decl->field_type));
+                if (!expr.empty()) {
+                    needs_manual_default = true;
+                }
+                field_defaults.emplace_back(ctx.identifier(field_ref), expr.empty() ? "Default::default()" : expr);
+            }
+            else if (auto comp = field_stmt.body.composite_field_decl()) {
+                if (ebm2rust::is_foldable_composite_kind(comp->kind)) {
+                    field_defaults.emplace_back(ctx.identifier(field_ref), "Default::default()");
+                }
+                else {
+                    MAYBE_VOID(inner, collect_field_defaults(comp->fields));
+                }
+            }
+            else {
+                return unexpect_error("unexpected statement kind in struct fields: {}", to_string(field_stmt.body.kind));
+            }
+        }
+        return {};
+    };
+    MAYBE_VOID(collected, collect_field_defaults(ctx.struct_decl.fields));
+    const std::string default_derive = needs_manual_default ? "" : ", Default";
     CodeWriter w;
     if (can_derive_copy) {
-        w.writeln("#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]");
+        w.writeln("#[derive(Debug, Clone, Copy, PartialEq, Eq", default_derive, ")]");
     }
     else {
-        w.writeln("#[derive(Debug, Clone, PartialEq, Eq, Default)]");
+        w.writeln("#[derive(Debug, Clone, PartialEq, Eq", default_derive, ")]");
     }
     w.writeln("pub struct ", name, lifetime, " {");
     {
@@ -104,6 +155,30 @@ DEFINE_VISITOR(Statement_STRUCT_DECL) {
         }
     }
     w.writeln("}");
+
+    if (needs_manual_default) {
+        w.writeln("impl", lifetime, " Default for ", name, lifetime, " {");
+        {
+            auto impl_scope = w.indent_scope();
+            w.writeln("fn default() -> Self {");
+            {
+                auto fn_scope = w.indent_scope();
+                w.writeln("Self {");
+                {
+                    auto init_scope = w.indent_scope();
+                    for (auto& [field_name, expr] : field_defaults) {
+                        w.writeln(field_name, ": ", expr, ",");
+                    }
+                    if (zero_copy) {
+                        w.writeln("_phantom: std::marker::PhantomData,");
+                    }
+                }
+                w.writeln("}");
+            }
+            w.writeln("}");
+        }
+        w.writeln("}");
+    }
 
     w.writeln();  // Add a newline for separation
 
