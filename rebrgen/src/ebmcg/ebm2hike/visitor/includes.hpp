@@ -140,6 +140,24 @@ func ebmPtr[T](v T) *T {
 }
 )";
 
+    // Hike's math package has no working conversion to the bits of a float.
+    constexpr auto float_bits_helpers = R"(func ebmFloat32Bits(v float32) uint32 {
+	return *(*uint32)(&v)
+}
+
+func ebmFloat32FromBits(v uint32) float32 {
+	return *(*float32)(&v)
+}
+
+func ebmFloat64Bits(v float64) uint64 {
+	return *(*uint64)(&v)
+}
+
+func ebmFloat64FromBits(v uint64) float64 {
+	return *(*float64)(&v)
+}
+)";
+
     // Names for the temporaries a bytes read needs. EBM statement ids keep them
     // apart when several reads land in one scope.
     inline std::string tmp_name(auto&& ctx) {
