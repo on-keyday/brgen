@@ -662,5 +662,165 @@
         "source": "$WORK_DIR/src/test/method_call.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "routed_bits_merge_arm0",
+        "binary": "$WORK_DIR/test/binary_data/routed_bits_merge_arm0.dat",
+        "format_name": "RoutedBitsMerge",
+        "source": "$WORK_DIR/src/test/routed_bits_merge.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "routed_bits_merge_arm1",
+        "binary": "$WORK_DIR/test/binary_data/routed_bits_merge_arm1.dat",
+        "format_name": "RoutedBitsMerge",
+        "source": "$WORK_DIR/src/test/routed_bits_merge.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "routed_bits_merge_list",
+        "binary": "$WORK_DIR/test/binary_data/routed_bits_merge_list.dat",
+        "format_name": "RoutedBitsMergeList",
+        "source": "$WORK_DIR/src/test/routed_bits_merge.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "routed_bits_values_arm0_ones",
+        "binary": "$WORK_DIR/test/binary_data/routed_bits_values/arm0_ones.dat",
+        "format_name": "RoutedBitsValues",
+        "source": "$WORK_DIR/src/test/routed_bits_values.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "routed_bits_values_arm0_zeros",
+        "binary": "$WORK_DIR/test/binary_data/routed_bits_values/arm0_zeros.dat",
+        "format_name": "RoutedBitsValues",
+        "source": "$WORK_DIR/src/test/routed_bits_values.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "routed_bits_values_arm0_alt",
+        "binary": "$WORK_DIR/test/binary_data/routed_bits_values/arm0_alt.dat",
+        "format_name": "RoutedBitsValues",
+        "source": "$WORK_DIR/src/test/routed_bits_values.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "routed_bits_values_arm1_ones",
+        "binary": "$WORK_DIR/test/binary_data/routed_bits_values/arm1_ones.dat",
+        "format_name": "RoutedBitsValues",
+        "source": "$WORK_DIR/src/test/routed_bits_values.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "routed_bits_values_arm1_zeros",
+        "binary": "$WORK_DIR/test/binary_data/routed_bits_values/arm1_zeros.dat",
+        "format_name": "RoutedBitsValues",
+        "source": "$WORK_DIR/src/test/routed_bits_values.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "routed_bits_values_arm1_alt",
+        "binary": "$WORK_DIR/test/binary_data/routed_bits_values/arm1_alt.dat",
+        "format_name": "RoutedBitsValues",
+        "source": "$WORK_DIR/src/test/routed_bits_values.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "routed_bits_values_arm1_alt2",
+        "binary": "$WORK_DIR/test/binary_data/routed_bits_values/arm1_alt2.dat",
+        "format_name": "RoutedBitsValues",
+        "source": "$WORK_DIR/src/test/routed_bits_values.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "routed_bits_values_arm1_cut",
+        "binary": "$WORK_DIR/test/binary_data/routed_bits_values/arm1_cut.dat",
+        "format_name": "RoutedBitsValues",
+        "source": "$WORK_DIR/src/test/routed_bits_values.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "routed_bits_values_arm0_cut",
+        "binary": "$WORK_DIR/test/binary_data/routed_bits_values/arm0_cut.dat",
+        "format_name": "RoutedBitsValues",
+        "source": "$WORK_DIR/src/test/routed_bits_values.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "routed_bits_values_three_0",
+        "binary": "$WORK_DIR/test/binary_data/routed_bits_values/three_0.dat",
+        "format_name": "RoutedBitsValuesThree",
+        "source": "$WORK_DIR/src/test/routed_bits_values.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "routed_bits_values_three_1",
+        "binary": "$WORK_DIR/test/binary_data/routed_bits_values/three_1.dat",
+        "format_name": "RoutedBitsValuesThree",
+        "source": "$WORK_DIR/src/test/routed_bits_values.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "routed_bits_values_three_2",
+        "binary": "$WORK_DIR/test/binary_data/routed_bits_values/three_2.dat",
+        "format_name": "RoutedBitsValuesThree",
+        "source": "$WORK_DIR/src/test/routed_bits_values.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "routed_bits_values_three_3",
+        "binary": "$WORK_DIR/test/binary_data/routed_bits_values/three_3.dat",
+        "format_name": "RoutedBitsValuesThree",
+        "source": "$WORK_DIR/src/test/routed_bits_values.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "routed_bits_values_three_2_alt",
+        "binary": "$WORK_DIR/test/binary_data/routed_bits_values/three_2_alt.dat",
+        "format_name": "RoutedBitsValuesThree",
+        "source": "$WORK_DIR/src/test/routed_bits_values.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "routed_bits_values_three_1_cut",
+        "binary": "$WORK_DIR/test/binary_data/routed_bits_values/three_1_cut.dat",
+        "format_name": "RoutedBitsValuesThree",
+        "source": "$WORK_DIR/src/test/routed_bits_values.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "routed_bits_values_list",
+        "binary": "$WORK_DIR/test/binary_data/routed_bits_values/list.dat",
+        "format_name": "RoutedBitsValuesList",
+        "source": "$WORK_DIR/src/test/routed_bits_values.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "routed_bits_values_list_cut",
+        "binary": "$WORK_DIR/test/binary_data/routed_bits_values/list_cut.dat",
+        "format_name": "RoutedBitsValuesList",
+        "source": "$WORK_DIR/src/test/routed_bits_values.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]

@@ -1,0 +1,27 @@
+# Bit groups whose fields after a branch sit at a different bit offset on each
+# route (the field's position is kept at run time). The values are free so that
+# every bit of every field is exercised per route: all ones, all zeros and
+# alternating patterns. Expected bytes are worked out by hand in each .dat.
+format RoutedBitsValues:
+    sel :u4
+    if sel == 0:
+        a :u2
+    else:
+        b :u10
+    t :u2
+    c :u8
+
+# Three routes: t is at bit 4, 12 or 20.
+format RoutedBitsValuesThree:
+    sel :u2
+    if sel == 0:
+        a :u2
+    elif sel == 1:
+        b :u10
+    else:
+        c :u18
+    t :u4
+
+# A decoder that takes one byte too many reads the next element from the wrong place.
+format RoutedBitsValuesList:
+    items :[3]RoutedBitsValues

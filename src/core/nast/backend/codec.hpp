@@ -488,17 +488,70 @@ namespace brgen::nast::backend::codec {
             return builder(first).ref(derived_name("group", first));
         }
 
+        // 経路で位置が変わる群 (dynamic) の、群の先頭からのビット位置を持つ変数。
+        Node<Expr> routed_position(std::size_t group) {
+            auto first = layout.routed[group].fields.front().field;
+            auto b = builder(first);
+            return b.ref(derived_name("bitpos", first), b.int_type(64));
+        }
+
         expected<void> routed_begin(std::size_t group) {
             auto& g = layout.routed[group];
+            if (g.dynamic) {
+                auto b = builder(g.fields.front().field);
+                auto r = d().emit_body(b.body(b.define(derived_name("bitpos", g.fields.front().field), b.cast(b.int_type(64), b.lit(0)))));
+                if (!r) {
+                    return r;
+                }
+            }
             if (counting) {
                 return {};
             }
             return d().declare_group_buffer(routed_buffer(group), g.max_bytes);
         }
 
+        // 群の field を読む / 書く。経路で位置が変わる field は、位置の変数の値で
+        // 載せた位置のどれかを選ぶ (位置ごとの形は静的)。
         expected<void> routed(std::size_t group, std::size_t member) {
             auto& g = layout.routed[group];
+            std::vector<std::size_t> places;
+            for (std::size_t i = 0; i < g.fields.size(); i++) {
+                if (g.fields[i].field == g.fields[member].field) {
+                    places.push_back(i);
+                }
+            }
+            if (places.size() == 1) {
+                return routed_at(group, places[0]);
+            }
+            auto b = builder(g.fields[member].field);
+            for (std::size_t k = 0; k < places.size(); k++) {
+                Node<Expr> cond;
+                if (k + 1 < places.size()) {
+                    cond = b.bin(BinaryOp::equal, routed_position(group), b.lit(g.fields[places[k]].offset), b.bool_type());
+                }
+                auto r = d().branch_arm(cond, k == 0);
+                if (!r) {
+                    return r;
+                }
+                r = routed_at(group, places[k]);
+                if (!r) {
+                    return r;
+                }
+            }
+            return d().branch_end();
+        }
+
+        expected<void> routed_at(std::size_t group, std::size_t member) {
+            auto& g = layout.routed[group];
             auto& f = g.fields[member];
+            if (g.dynamic) {
+                // 読み書きの前に位置を進めておく (この後に分岐を出て合流する field が使う)。
+                auto b = builder(f.field);
+                auto r = d().emit_body(b.body(b.assign(routed_position(group), b.cast(b.int_type(64), b.lit(f.offset + f.bits)))));
+                if (!r) {
+                    return r;
+                }
+            }
             auto b = builder(f.field);
             auto buf = routed_buffer(group);
             auto target = target_of(f.field);

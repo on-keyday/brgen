@@ -1199,8 +1199,7 @@ example/ と rebrgen/src/test の nast2go で、前者 43 行 / 後者 11 行。
 
 案 (未実装。順は R1 → R4 → R3 → R6。R2 は意味の確定が先、F は着手しない):
 
-- R1: routed_bit_group で断らず、群の中の位置を実行時の変数で持つ。Walker::routed の
-  fetch / flush の位置と長さを式で受ける
+- ~~R1~~ 実装済み (下)
 - R2: 意味を ebmgen の transform/bit_fields.cpp に合わせる。象限の意味を nast で新しく
   決めるならユーザーの判断
 - R3: lsb / msb の両方で組み、`IsLittleEndian(order=null)` の If の 2 つの腕にする
@@ -1208,6 +1207,27 @@ example/ と rebrgen/src/test の nast2go で、前者 43 行 / 後者 11 行。
   ときだけ断る
 - R6: `[N]uK` (N は定数、K < 8) を N 個の要素に展開し、target を `arr[i]` にする
 - F: 子が平らな field だけなら親の群に展開する
+
+### 経路で位置が変わる群 (R1、2026-12-24)
+
+`sel :u4 / if sel == 0: a :u2 else: b :u10 / t :u2 / c :u8` の t は経路で 6 か 14 に
+ある。位置の候補は経路の数え上げで静的に有限なので、routed_bit_group は (field, 位置) ごとに
+1 つずつ載せて dynamic を立てる。読む前 / 書いた後のバイトの範囲は、経路の手前の field が
+その位置まで読み (書き) 終えていることから、位置だけで決まる (今までの静的な形のまま)。
+
+Walker は dynamic な群で、群の先頭に位置の変数 (`bitpos<id> := u64(0)`) を置き、field を
+読み書きするたびに offset + bits を入れる。位置が 2 つ以上ある field は、その変数の値で
+載せた位置のどれかを選ぶ分岐 (branch_arm / branch_end) にする。口は増やしていない。
+EBM の multi_route_merged は群の中の位置そのものを実行時に持って切り出す。意味は同じで、
+routed_bits_merge (main の 974d086c と同じ入力) が nast2go で通る。
+
+- 試験: pipeline の RouteMerge (位置ごとの載り方)、unictest の routed_bits_merge と
+  routed_bits_values (経路ごとの全 bit 1 / 全 0 / 交互、3 経路、列、途中で切れる入力)。
+  加えて Go で RoutedBitsValues / Three の 3 バイトの全入力 (2^24) と complex_case の
+  HighEdge の 2 バイトの全入力を、手で書いた参照と値・読んだ長さ・書き戻しで比べた
+- NoElse (else の無い腕の後の field) は、腕に入る経路が閉じた後に pad を読み直すので、
+  前と同じく断る (理由が「閉じた後に群の field を読み直す経路」に変わった)
+- nast2go の corpus で増えたのは complex_case の HighEdge だけ
 
 ### nast2go (2026-11-18 作り直し、`backends/go` + `backend/codec.hpp`)
 

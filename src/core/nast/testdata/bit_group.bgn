@@ -117,6 +117,16 @@ format NoElse:
     tail :u4
     pad :u3
 
+# 腕の長さが違い、腕の後で合流する。t と c は経路で位置が変わる (t は 6 か 14)。
+format RouteMerge:
+    sel :u4
+    if sel == 0:
+        a :u2
+    else:
+        b :u10
+    t :u2
+    c :u8
+
 # lsb から。2 バイトの経路は LE で読む。
 format RoutedLittle:
     input.endian = config.endian.little

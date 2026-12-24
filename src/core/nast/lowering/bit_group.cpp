@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <format>
 #include <map>
+#include <set>
 
 namespace brgen::nast::lowering {
 
@@ -592,8 +593,11 @@ namespace brgen::nast::lowering {
             *why = "no route";
             return std::nullopt;
         }
-        // field ごとの位置。経路で変われば静的には組めない。
-        std::map<std::uint32_t, RoutedBitField> by_field;
+        // (field, 位置) ごとに 1 つ。経路で位置が変わる field は複数載る。
+        std::map<std::pair<std::uint32_t, std::size_t>, RoutedBitField> by_place;
+        std::set<std::uint32_t> in_group;
+        std::map<std::uint32_t, std::size_t> first_offset;
+        bool dynamic = false;
         BitGroup all;  // order_of に渡す和集合
         for (auto& r : routes) {
             if (r.end != BitRoute::End::closed) {
@@ -607,12 +611,11 @@ namespace brgen::nast::lowering {
                 if (!m) {
                     return std::nullopt;
                 }
-                auto [it, fresh] = by_field.try_emplace(f.id(), RoutedBitField{.field = f, .offset = pos, .bits = m->bits});
-                if (!fresh && it->second.offset != pos) {
-                    *why = "a field's bit offset depends on the route";
-                    return std::nullopt;
+                by_place.try_emplace({f.id(), pos}, RoutedBitField{.field = f, .offset = pos, .bits = m->bits});
+                if (auto [it, fresh] = first_offset.try_emplace(f.id(), pos); !fresh && it->second != pos) {
+                    dynamic = true;
                 }
-                if (fresh) {
+                if (in_group.insert(f.id()).second) {
                     all.fields.push_back(f);
                 }
                 pos += m->bits;
@@ -631,7 +634,7 @@ namespace brgen::nast::lowering {
                         if (hit) {
                             return false;
                         }
-                        if (auto f = x.as_any<Field>(); f && by_field.contains(f.id())) {
+                        if (auto f = x.as_any<Field>(); f && in_group.contains(f.id())) {
                             hit = true;
                         }
                         return !hit;
@@ -651,7 +654,8 @@ namespace brgen::nast::lowering {
         RoutedBitGroup g;
         g.lsb = o->lsb;
         g.max_bytes = all.bits / 8;
-        for (auto& [_, f] : by_field) {
+        g.dynamic = dynamic;
+        for (auto& [_, f] : by_place) {
             auto end = f.offset + f.bits;
             // 読む前: 手前の field が offset まで読ませているので、その続きから end まで。
             f.fetch_from = (f.offset + 7) / 8;

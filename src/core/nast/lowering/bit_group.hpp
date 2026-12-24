@@ -82,13 +82,19 @@ namespace brgen::nast::lowering {
     // body の statements[start] (群の先頭の field) から経路を数え上げる。
     std::vector<BitRoute> bit_routes(Context& c, Node<Body> body, std::size_t start);
 
-    // 分岐を跨ぐ群のうち、どの field も経路によらず群の先頭から同じビット位置
-    // にあるもの。位置が静的なので、その field を読む前に要るバイトも、書いた
-    // 後に書き終わるバイトも静的に決まる — 実行時のカーソルが要らない
-    // (EBM の multi_route_merged は位置を実行時に持つ)。
+    // 分岐を跨ぐ群。経路ごとに field の位置は静的に決まるので、その field を読む
+    // 前に要るバイトも、書いた後に書き終わるバイトも位置ごとに静的に決まる。
     //
-    // バイトを持つのは呼ぶ側。field ごとに、読む前に bytes へ揃えておく範囲と、
-    // 書いた後に出してよい範囲を返す。範囲は群の先頭からのバイト番号。
+    // 経路で位置が変わる field (腕の長さが違い、腕の後で合流する —
+    // `sel :u4 / if sel == 0: a :u2 else: b :u10 / t :u2 / c :u8` の t と c) は、
+    // 位置ごとに 1 つずつ載せ、dynamic を立てる。呼ぶ側は群の先頭からのビット位置を
+    // 実行時の変数に持ち (field を読み書きするたびに offset + bits を入れる)、
+    // その値で載せた位置のどれかを選ぶ (EBM の multi_route_merged は位置を実行時に
+    // 持つ。ここは位置の候補が静的に有限なので、候補ごとに静的な形を使う)。
+    //
+    // バイトを持つのは呼ぶ側。位置ごとに、読む前に bytes へ揃えておく範囲と、
+    // 書いた後に出してよい範囲を返す。範囲は群の先頭からのバイト番号。経路の
+    // 手前の field がその位置まで読み (書き) 終えているので、位置だけで決まる。
     struct RoutedBitField {
         Node<Field> field;
         std::size_t offset = 0;  // 群の先頭からのビット位置
@@ -97,9 +103,10 @@ namespace brgen::nast::lowering {
         std::size_t flush_from = 0, flush_to = 0;  // 書いた後に書き終わるバイト
     };
     struct RoutedBitGroup {
-        std::vector<RoutedBitField> fields;  // 位置の順
+        std::vector<RoutedBitField> fields;  // 位置の順 (同じ field が位置ごとに複数載ることがある)
         std::size_t max_bytes = 0;           // 一番長い経路のバイト数
         bool lsb = false;                    // 先頭のビットを下位に置くか
+        bool dynamic = false;                // 経路で位置が変わる field がある
     };
 
     // body の statements[start] から始まる群を経路で調べて組む。組めなければ

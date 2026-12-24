@@ -546,7 +546,27 @@ namespace {
         else {
             check(false, "ArmThenTail が組める: " + why);
         }
-        check(!routed("NoElse", why) && why == "a field's bit offset depends on the route", "NoElse: else が無いと tail の位置が変わる");
+        // 腕に入る経路は tail で閉じ、pad を新しいバイトから読む。入らない経路は pad を群の中で読む。
+        check(!routed("NoElse", why) && why == "a route reads a group field again after the group closed",
+              "NoElse: 閉じた後に群の field を読み直す経路がある");
+        if (auto g = routed("RouteMerge", why)) {
+            check(g->dynamic && g->max_bytes == 2, "RouteMerge: 経路で位置が変わる、最長 2 バイト");
+            std::vector<std::string> got;
+            for (std::size_t i = 0; i < g->fields.size(); i++) {
+                got.push_back(field_at(*g, i));
+            }
+            std::vector<std::string> want = {
+                "sel@0:4 読む前 [0,1) 書いた後 [0,0)",
+                "a@4:2 読む前 [1,1) 書いた後 [0,0)",
+                "b@4:10 読む前 [1,2) 書いた後 [0,1)",
+                "t@6:2 読む前 [1,1) 書いた後 [0,1)",
+                "t@14:2 読む前 [2,2) 書いた後 [1,2)",
+            };
+            check(got == want, "RouteMerge: t は位置ごとに 2 つ載る (6 と 14)。c は閉じた後で群に入らない");
+        }
+        else {
+            check(false, "RouteMerge が組める: " + why);
+        }
         {
             // 入出力に触れる定義は群を閉じる。触れないものは通す。
             auto closes = [&](std::string_view name) {
