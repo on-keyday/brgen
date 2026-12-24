@@ -1,0 +1,7 @@
+# type_collision.bgn が import する。同じ名前の format と enum を持つ。
+format Item:
+    a :u16
+
+enum Kind:
+    :u8
+    x = 1

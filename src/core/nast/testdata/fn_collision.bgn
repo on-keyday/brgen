@@ -1,5 +1,5 @@
 # 同じ名前の fn が 2 つのモジュールにある。Go では 1 つの名前にしかならないので、
-# nast2go はその名前の fn を断る (backends/go/refuse_test.cmake)。
+# nast2go はその名前の fn を断る (backends/go/collision_test.cmake)。
 dep ::= config.import("fn_collision_dep.bgn")
 
 fn pick(x :u8) -> u8:

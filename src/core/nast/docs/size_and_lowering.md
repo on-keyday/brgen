@@ -1329,8 +1329,9 @@ import した先の fn (`utf8.isUTF8(x)`):
   同じパッケージの関数になる
 - 同じ名前の fn が 2 つのモジュールにあれば、その名前の fn を断る (Go では 1 つの名前に
   なり、黙ってどちらかを呼ぶと誤る)。確認は testdata/fn_collision.bgn と
-  backends/go/fn_collision_test.cmake。format / enum の同名は前から最初の 1 つだけを出して
-  いる (未対処)
+  backends/go/collision_test.cmake。format / enum / state も同じで、Go の型の名前が同じ
+  宣言が 2 つのモジュールにあれば、その名前を断る (testdata/type_collision.bgn)。使って
+  いない側だけの衝突も断る (corpus には衝突が 0 件で、場合を分ける必要が無い)
 - 進め方の無いループ (`for i := u64(0); i < n; :`) は `for i := ..; cond; {`
 
 暗黙の変換の段階 C (上の表の、配列の長さ以外の所で cast method を呼ぶ) は調査済み・未着手:

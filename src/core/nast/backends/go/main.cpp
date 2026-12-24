@@ -2877,6 +2877,20 @@ NAST_BACKEND_ENTRY(GoConfig) {
         std::vector<Decl> decls;
         std::set<std::string> seen;
         std::map<std::string, Node<Function>> fn_node;  // fn の鍵ごとの宣言 (同名の検出)
+        std::map<std::string, NodeAny> type_node;       // 型の Go の名前ごとの宣言 (同名の検出)
+        // 別のモジュールの同じ Go の名前の型 (import した先)。Go では 1 つの型にしか
+        // ならないので、どちらを使っても誤る。その名前の宣言を断る (fn と同じ)。
+        auto same_name = [&](const std::string& key, NodeAny s) {
+            if (auto it = type_node.find(key); it == type_node.end() || it->second == s) {
+                return;
+            }
+            for (auto& d : decls) {
+                if (d.name == key) {
+                    d.out.reset();
+                    d.skipped = std::format("{} is declared in more than one module", key);
+                }
+            }
+        };
         std::vector<std::string> skipped;  // 外した宣言 (--unhandled error で失敗にする)
         auto skip = [&](std::string msg) {
             report(msg);
@@ -2940,8 +2954,10 @@ NAST_BACKEND_ENTRY(GoConfig) {
                 if (auto st = s.as_any<State>()) {
                     // `state X:` は読み書きしない入れ物。struct だけ出す。
                     if (!seen.insert(camel(name)).second) {
+                        same_name(camel(name), s);
                         continue;
                     }
+                    type_node[camel(name)] = s;
                     Decl d{.name = camel(name)};
                     GoPrinter sp{.a = a, .tables = tables, .lc = lowering::Context{a, tables}};
                     std::vector<std::string> order;
@@ -2973,8 +2989,10 @@ NAST_BACKEND_ENTRY(GoConfig) {
                     continue;
                 }
                 if (!seen.insert(camel(name)).second) {
+                    same_name(camel(name), s);
                     continue;
                 }
+                type_node[camel(name)] = s;
                 Decl d{.name = camel(name)};
                 if (f) {
                     auto r = emit_format(a, tables, f);

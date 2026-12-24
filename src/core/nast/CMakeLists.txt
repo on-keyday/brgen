@@ -320,7 +320,11 @@ if(TARGET nast2go)
     add_test(NAME nast2go_fn_collision
              COMMAND ${CMAKE_COMMAND} -DNAST2GO=$<TARGET_FILE:nast2go>
                      -DINPUT=${NAST_DIR}/testdata/fn_collision.bgn
-                     -P ${NAST_DIR}/backends/go/fn_collision_test.cmake)
+                     -P ${NAST_DIR}/backends/go/collision_test.cmake)
+    add_test(NAME nast2go_type_collision
+             COMMAND ${CMAKE_COMMAND} -DNAST2GO=$<TARGET_FILE:nast2go>
+                     -DINPUT=${NAST_DIR}/testdata/type_collision.bgn
+                     -P ${NAST_DIR}/backends/go/collision_test.cmake)
 endif()
 
 # Windows では futils が dll なので、実行できるように隣へ置く。

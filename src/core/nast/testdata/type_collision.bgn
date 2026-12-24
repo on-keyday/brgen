@@ -1,0 +1,17 @@
+# 同じ名前の format / enum が 2 つのモジュールにある。Go では 1 つの型にしか
+# ならないので、nast2go はその名前の宣言を断る (backends/go/collision_test.cmake)。
+dep ::= config.import("type_collision_dep.bgn")
+
+format Item:
+    a :u8
+
+enum Kind:
+    :u8
+    y = 2
+
+format UsesLocal:
+    i :Item
+    k :Kind
+
+format UsesImported:
+    i :dep.Item
