@@ -937,7 +937,10 @@ DEFINE_VISITOR(entry_before) {
             auto s = w.indent_scope();
             for (auto& m : ectx.enum_decl.members.container) {
                 MAYBE(member, ectx.get_field<"enum_member_decl">(m));
-                MAYBE(value_expr, ectx.visit(member.value));
+                ectx.config().in_enum_value = true;
+                auto value_result = ectx.visit(member.value);
+                ectx.config().in_enum_value = false;
+                MAYBE(value_expr, std::move(value_result));
                 auto member_name = ectx.identifier(m);
                 w.writeln(member_name, ": ", value_expr.to_writer(), ",");
             }
