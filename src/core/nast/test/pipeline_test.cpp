@@ -15,6 +15,7 @@
 #include "../lowering/bit_group.hpp"
 #include "../lowering/enum_defined.hpp"
 #include "../lowering/field_io.hpp"
+#include "../lowering/implicit_int.hpp"
 #include "../lowering/self_ref.hpp"
 #include "../node/build.h"
 #include "../node/console.h"
@@ -677,6 +678,44 @@ namespace {
         check_eq(got["i"], "u16", "for i in 300 の i は u16");
     }
 
+    // ---- lowering/implicit_int ---------------------------------------------
+
+    void test_implicit_int(const std::filesystem::path& dir) {
+        print_line("lowering/implicit_int (implicit_int.bgn)");
+        Program p;
+        load(p, dir, "implicit_int.bgn");
+        auto& a = p.arena;
+        lowering::Context c{a, p.tables};
+        for (auto& m : p.modules) {
+            lowering::pick_implicit_ints(c, m);
+        }
+        auto length_of = [&](std::string_view field) {
+            auto f = field_named(p, field);
+            auto arr = f ? strip_wrappers(a, f.ref(a)->type).as_any<ArrayType>() : Node<ArrayType>{};
+            return arr ? arr.ref(a)->length : Node<Expr>{};
+        };
+        auto lowered = [&](Node<Expr> e) -> std::string {
+            auto* got = e ? p.tables.table<LoweredImplicitInt>().get(e) : nullptr;
+            return got ? unparse_node(a, got->expr) : "(なし)";
+        };
+        check_eq(lowered(length_of("by_one")), "one.u64()", "候補が 1 つならそれ");
+        // 長さは欲しい型が無い。整数を返す候補が 2 つで決まらないので拾わない。
+        check_eq(lowered(length_of("by_two")), "(なし)", "候補が 2 つで欲しい型が無ければ拾わない");
+        std::string why;
+        lowering::lower_implicit_int(c, length_of("by_two"), nullref, &why);
+        check(why.find("2 cast methods") != std::string::npos, "拾わない理由に候補の数が出る (" + why + ")");
+        // 名前と戻り値の幅が合わない fn は cast method ではない (元の is_cast)。
+        check_eq(lowered(length_of("by_nc")), "(なし)", "名前と戻り値の型が違う fn は候補にならない");
+        // 比較は相手の型 (u32) と同じ戻り値の候補を選ぶ。
+        std::string cmp;
+        each<Binary>(p, [&](Node<Binary> b) {
+            if (b.ref(a)->op == BinaryOp::equal) {
+                cmp = lowered(b.ref(a)->left);
+            }
+        });
+        check_eq(cmp, "two.u32()", "比較は相手の型と同じ戻り値の候補");
+    }
+
     // input.align: 揃える単位と、それを使う format が位置を要ること。
     void test_align(const std::filesystem::path& dir) {
         print_line("input.align (align.bgn)");
@@ -978,6 +1017,7 @@ int main(int argc, char** argv) {
     test_bit_layout(dir);
     test_align(dir);
     test_literal_local(dir);
+    test_implicit_int(dir);
     test_query(dir);
     test_corpus(dir);
     print_line("");

@@ -31,6 +31,7 @@
 #include "../../backend/precedence.hpp"
 #include "../../bind/typer.hpp"
 #include "../../lowering/available.hpp"
+#include "../../lowering/implicit_int.hpp"
 #include "../../lowering/predicate.hpp"
 
 #include <fnet/util/base64.h>
@@ -243,6 +244,8 @@ namespace {
         // 今綴っている format (その format の本体か、メソッドの本体)。裸のメソッド
         // 呼び出し (`value()`) のレシーバが t になるのはこの format のメソッドだけ。
         Node<Format> self_format;
+        // 暗黙の変換に置き換えて綴っている元の式 (レシーバとして綴るときは置き換えない)。
+        std::set<std::uint32_t> implicit_open;
         // fn の本体を綴っている間だけ立つ。式だけの文 / assert は、偽なら戻り値の
         // 型のゼロ値を返す (ADR 0033)。void の fn では fn_zero が空。
         bool in_function = false;
@@ -268,6 +271,7 @@ namespace {
         expected<std::string> type_name(Node<Type> t);
         std::string type_of(Node<Expr> e);
         std::string literal_local_type(Node<Expr> value);
+        Node<Expr> implicit_int(Node<Expr> e);
         expected<std::string> expr(Node<Expr> e);
         // need の場所に e を綴る。
         expected<std::string> sub(Node<Expr> e, precedence::Need need) {
@@ -429,9 +433,24 @@ namespace {
         return unexpect_loc_error(t, "no Go type for {} yet", to_string(t.type()));
     }
 
+    // lowering/implicit_int が e を整数として読む呼び出しに置き換えていれば、その式。
+    Node<Expr> GoPrinter::implicit_int(Node<Expr> e) {
+        if (!e || implicit_open.contains(e.id())) {
+            return nullref;
+        }
+        auto* got = tables.table<LoweredImplicitInt>().get(e);
+        return got ? got->expr : nullref;
+    }
+
     std::string GoPrinter::type_of(Node<Expr> e) {
         if (!e) {
             return std::string(unknown_type);
+        }
+        if (auto conv = implicit_int(e)) {
+            implicit_open.insert(e.id());
+            auto t = type_of(conv);
+            implicit_open.erase(e.id());
+            return t;
         }
         e = strip_paren(a, e);
         if (e.as_any<IntLiteral>() || e.as_any<CharLiteral>()) {
@@ -532,6 +551,14 @@ namespace {
         }
         if (auto it = replaced.find(strip_paren(a, e).id()); it != replaced.end()) {
             return it->second;
+        }
+        if (auto conv = implicit_int(e)) {
+            // format 型の値を整数として読む所 (lowering/implicit_int)。呼び出しの
+            // レシーバは e 自身なので、綴っている間は表を引かない。
+            implicit_open.insert(e.id());
+            auto r = expr(conv);
+            implicit_open.erase(e.id());
+            return r;
         }
         if (auto p = e.as_any<Paren>()) {
             MAYBE(inner, expr(p.ref(a)->expr));
@@ -720,7 +747,13 @@ namespace {
                 if (!args || args->arguments.size() != 1) {
                     return unexpect_loc_error(e, "conversion with other than one argument");
                 }
-                MAYBE(v, expr(args->arguments[0].ref(a)->value));
+                auto arg = args->arguments[0].ref(a)->value;
+                auto st = arg.ref(a)->type ? strip_wrappers(a, arg.ref(a)->type).as_any<StructType>() : Node<StructType>{};
+                if (auto at = type_of(arg); st && st.ref(a)->base.as_any<Format>()) {
+                    // format の値を enum に変換する所は暗黙の変換の段階 1 に入っていない。
+                    return unexpect_loc_error(e, "conversion of {} to {}", at, name_of(a, en));
+                }
+                MAYBE(v, expr(arg));
                 return camel(name_of(a, en)) + "(" + v + ")";
             }
         }
@@ -2260,7 +2293,9 @@ namespace {
             auto len = arr.ref(a)->length;
             if (len && !len.as_any<Range>() && !const_uint(a, tables, len)) {
                 if (auto lt = p.type_of(len); known(lt) && !is_go_int(lt)) {
-                    return unexpect_loc_error(f, "array length is not an integer ({})", lt);
+                    std::string why;
+                    lowering::lower_implicit_int(lc, len, nullref, &why);
+                    return unexpect_loc_error(f, "array length is not an integer ({}){}", lt, why.empty() ? "" : ": " + why);
                 }
             }
             auto args = field_args(a, f);
@@ -2943,6 +2978,11 @@ NAST_BACKEND_ENTRY(GoConfig) {
                 }
             }
         });
+        // format 型の値を整数として読む所 (配列の長さ / 整数との比較) を先に拾う。
+        for (auto m : modules) {
+            lowering::Context lc{a, tables};
+            lowering::pick_implicit_ints(lc, m);
+        }
         for (auto m : modules) {
             auto top = a.make<Body>(m.ref(a).loc());
             top->statements = m.ref(a)->statements;
