@@ -1774,5 +1774,133 @@
         "source": "$WORK_DIR/src/test/state_argument.bgn",
         "failure_case": false,
         "hex": true
+    },
+    {
+        "name": "bytes_compare_fixed",
+        "binary": "$WORK_DIR/test/binary_data/bytes_compare/fixed.dat",
+        "format_name": "BytesFixedList",
+        "source": "$WORK_DIR/src/test/bytes_compare.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "bytes_compare_fixed_magic_differs",
+        "binary": "$WORK_DIR/test/binary_data/bytes_compare/fixed_magic_differs.dat",
+        "format_name": "BytesFixed",
+        "source": "$WORK_DIR/src/test/bytes_compare.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "bytes_compare_vec",
+        "binary": "$WORK_DIR/test/binary_data/bytes_compare/vec.dat",
+        "format_name": "BytesVecList",
+        "source": "$WORK_DIR/src/test/bytes_compare.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "bytes_compare_fixed_high",
+        "binary": "$WORK_DIR/test/binary_data/bytes_compare/fixed_high.dat",
+        "format_name": "BytesFixedAssertHigh",
+        "source": "$WORK_DIR/src/test/bytes_compare.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "bytes_compare_fixed_high_differs",
+        "binary": "$WORK_DIR/test/binary_data/bytes_compare/fixed_high_differs.dat",
+        "format_name": "BytesFixedAssertHigh",
+        "source": "$WORK_DIR/src/test/bytes_compare.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "bytes_compare_vec_assert",
+        "binary": "$WORK_DIR/test/binary_data/bytes_compare/vec_assert.dat",
+        "format_name": "BytesVecAssert",
+        "source": "$WORK_DIR/src/test/bytes_compare.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "bytes_compare_vec_assert_differs",
+        "binary": "$WORK_DIR/test/binary_data/bytes_compare/vec_assert_differs.dat",
+        "format_name": "BytesVecAssert",
+        "source": "$WORK_DIR/src/test/bytes_compare.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "bytes_compare_vec_assert_shorter",
+        "binary": "$WORK_DIR/test/binary_data/bytes_compare/vec_assert_shorter.dat",
+        "format_name": "BytesVecAssert",
+        "source": "$WORK_DIR/src/test/bytes_compare.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "bytes_compare_vec_assert_longer",
+        "binary": "$WORK_DIR/test/binary_data/bytes_compare/vec_assert_longer.dat",
+        "format_name": "BytesVecAssert",
+        "source": "$WORK_DIR/src/test/bytes_compare.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "bytes_compare_vec_high",
+        "binary": "$WORK_DIR/test/binary_data/bytes_compare/vec_high.dat",
+        "format_name": "BytesVecAssertHigh",
+        "source": "$WORK_DIR/src/test/bytes_compare.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "bytes_compare_vec_high_differs",
+        "binary": "$WORK_DIR/test/binary_data/bytes_compare/vec_high_differs.dat",
+        "format_name": "BytesVecAssertHigh",
+        "source": "$WORK_DIR/src/test/bytes_compare.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "bytes_compare_fixed_pair",
+        "binary": "$WORK_DIR/test/binary_data/bytes_compare/fixed_pair.dat",
+        "format_name": "BytesFixedPair",
+        "source": "$WORK_DIR/src/test/bytes_compare.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "bytes_compare_fixed_pair_differs",
+        "binary": "$WORK_DIR/test/binary_data/bytes_compare/fixed_pair_differs.dat",
+        "format_name": "BytesFixedPair",
+        "source": "$WORK_DIR/src/test/bytes_compare.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "bytes_compare_vec_pair",
+        "binary": "$WORK_DIR/test/binary_data/bytes_compare/vec_pair.dat",
+        "format_name": "BytesVecPair",
+        "source": "$WORK_DIR/src/test/bytes_compare.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "bytes_compare_vec_pair_empty",
+        "binary": "$WORK_DIR/test/binary_data/bytes_compare/vec_pair_empty.dat",
+        "format_name": "BytesVecPair",
+        "source": "$WORK_DIR/src/test/bytes_compare.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "bytes_compare_vec_pair_longer",
+        "binary": "$WORK_DIR/test/binary_data/bytes_compare/vec_pair_longer.dat",
+        "format_name": "BytesVecPair",
+        "source": "$WORK_DIR/src/test/bytes_compare.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]
