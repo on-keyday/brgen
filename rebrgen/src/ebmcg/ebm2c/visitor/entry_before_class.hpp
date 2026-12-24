@@ -340,5 +340,16 @@ DEFINE_VISITOR(entry_before) {
         w.writeln("}");
         return w;
     };
+    // the members share their storage: without this the bytes of another member would be taken
+    ctx.config().variant_setter_guard = [](Context_Statement_BLOCK& bctx, const VariantUnwrap& unwrap) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        MAYBE(value, bctx.visit(unwrap.value));
+        MAYBE(index, variant_member_index(bctx, unwrap.variant, unwrap.member));
+        CodeWriter w;
+        w.writeln("if (", value.to_writer(), std::format(".tag != {}) {{", index));
+        w.indent_writeln("return false;");
+        w.writeln("}");
+        return w;
+    };
     return pass;
 }
