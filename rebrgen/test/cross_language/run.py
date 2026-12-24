@@ -1,0 +1,544 @@
+#!/usr/bin/env python3
+"""Compares the code that the generators make for different languages. See README.md."""
+import argparse
+import collections
+import concurrent.futures
+import hashlib
+import json
+import os
+import pathlib as pl
+import random
+import re
+import select
+import shutil
+import struct
+import subprocess as sp
+import sys
+import tempfile
+import time
+
+HERE = pl.Path(__file__).resolve().parent
+WORK_DIR = HERE.parent.parent
+DRIVERS = HERE / "drivers"
+EXE = ".exe" if os.name == "nt" else ""
+
+# ---------------------------------------------------------------- inputs
+
+
+def read_input(path: pl.Path, is_hex: bool) -> bytes:
+    if not is_hex:
+        return path.read_bytes()
+    text = "".join(line.split("#", 1)[0] for line in path.read_text().splitlines())
+    return bytes.fromhex("".join(text.split()))
+
+
+def mutations(seed: bytes, rng: random.Random, amount: int) -> list[bytes]:
+    out = [seed]
+    n = len(seed)
+    # cut
+    cuts = range(n) if n <= amount else sorted(rng.sample(range(n), amount))
+    out += [seed[:c] for c in cuts]
+    # change of one byte; the head has most of the lengths and the tags
+    for i in range(amount * 3):
+        if n == 0:
+            break
+        pos = i % n if i < amount else rng.randrange(n)
+        old = seed[pos]
+        new = rng.choice([0, 0xFF, old ^ 0x80, old ^ 1, (old + 1) & 0xFF, (old - 1) & 0xFF, rng.randrange(256)])
+        out.append(seed[:pos] + bytes([new]) + seed[pos + 1 :])
+    # change of the length
+    for _ in range(amount // 2):
+        pos, size = rng.randrange(n + 1), rng.randint(1, 4)
+        out.append(seed[:pos] + rng.randbytes(size) + seed[pos:])
+        out.append(seed[:pos] + seed[pos + size :])
+    out.append(seed + rng.randbytes(1))
+    out.append(seed + rng.randbytes(9))
+    out.append(seed + seed)
+    return out
+
+
+def random_inputs(rng: random.Random, amount: int) -> list[bytes]:
+    out = [b""]
+    for i in range(amount):
+        size = rng.randint(1, 8) if i % 2 else rng.randint(1, 48)
+        if i % 3 == 0:
+            out.append(rng.randbytes(size))
+        else:  # small numbers pass more of the checks of lengths and tags
+            out.append(bytes(rng.choice([0, 0, 1, 1, 2, 3, 4, 8, 0x80, 0xFF]) for _ in range(size)))
+    return out
+
+
+def make_cases(fmt: str, seeds: list[bytes], args) -> list[tuple[str, bytes]]:
+    rng = random.Random(f"{args.seed}:{fmt}")
+    data = []
+    for s in seeds:
+        data += mutations(s, rng, args.mutations)
+    data += random_inputs(rng, args.random)
+    return [(fmt, d) for d in dict.fromkeys(data) if len(d) <= args.max_size]
+
+
+# ---------------------------------------------------------------- languages
+
+
+class BuildError(Exception):
+    pass
+
+
+def call(cmd, cwd=None, env=None, timeout=300) -> bytes:
+    p = sp.run([str(c) for c in cmd], cwd=cwd, env=env, capture_output=True, timeout=timeout)
+    if p.returncode != 0:
+        lines = (p.stderr or p.stdout).decode(errors="replace").strip().splitlines() or ["no output"]
+        if lines[0].startswith("Traceback"):
+            lines = lines[-3:]
+        errors = [x for x in lines if re.search(r"error:|\.go:\d+:\d+:|^\S+: \S*[Ee]rror", x)]
+        raise BuildError("\n  ".join((errors or lines)[:3])[:900])
+    return p.stdout
+
+
+class Language:
+    """One generator. build() returns the command of each variant; `<cases> <start>` is added to it."""
+
+    name = ""
+    flags: list[str] = []
+
+    def prepare(self, work: pl.Path, args):
+        pass
+
+    def generate(self, ebm: pl.Path, out: pl.Path, flags=None):
+        out.write_bytes(call([WORK_DIR / f"tool/ebm2{self.name}{EXE}", "-i", ebm, *(self.flags if flags is None else flags)]))
+
+    def build(self, ebm: pl.Path, dir: pl.Path, formats: list[str]) -> dict[str, list]:
+        raise NotImplementedError
+
+
+class Python(Language):
+    name = "python"
+
+    def build(self, ebm, dir, formats):
+        self.generate(ebm, dir / "generated.py")
+        return {"python": [sys.executable, "-B", DRIVERS / "driver.py", dir / "generated.py"]}
+
+
+class TypeScript(Language):
+    name = "ts"
+
+    def build(self, ebm, dir, formats):
+        self.generate(ebm, dir / "number.ts", [])
+        self.generate(ebm, dir / "bigint.ts", ["--use-bigint"])
+        node = ["node", "--no-warnings", "--max-old-space-size=1024", DRIVERS / "driver.ts"]
+        return {"ts": [*node, dir / "number.ts"], "ts-bigint": [*node, dir / "bigint.ts"]}
+
+
+class Go(Language):
+    name = "go"
+    flags = ["--package=main"]
+
+    def prepare(self, work, args):
+        # the cache goes away with the work directory
+        self.env = dict(os.environ, GOCACHE=str(work / "gocache"), GOPROXY="off", GOFLAGS="-mod=mod", GOMAXPROCS="2")
+
+    def build(self, ebm, dir, formats):
+        self.generate(ebm, dir / "generated.go")
+        (dir / "go.mod").write_text("module cross\n\ngo 1.21\n")
+        shutil.copy(DRIVERS / "driver.go", dir / "driver.go")
+        cases = "".join(f'\tcase "{f}":\n\t\treturn &{f}{{}}\n' for f in formats)
+        (dir / "formats.go").write_text(
+            f"package main\n\nfunc newFormat(name string) format {{\n\tswitch name {{\n{cases}\t}}\n\tpanic(name)\n}}\n"
+        )
+        exe = dir / f"driver_go{EXE}"
+        call(["go", "build", "-ldflags=-s -w", "-o", exe, "."], cwd=dir, env=self.env)
+        return {"go-std": [exe, "std"], "go-slice": [exe, "slice"]}
+
+
+class Cpp(Language):
+    name = "cpp"
+
+    def prepare(self, work, args):
+        futils = pl.Path(json.loads((WORK_DIR / "build_config.json").read_text())["FUTILS_DIR"])
+        futils = futils if futils.is_absolute() else WORK_DIR / futils
+        include = next(p for p in (futils / "src/include", futils / "include") if p.is_dir())
+        self.command = ["clang++", "-std=c++20", "-O0", "-w", "-D_GLIBCXX_ASSERTIONS", f"-I{include}"]
+        if not args.no_asan:
+            self.command.append("-fsanitize=address")
+        self.pch = work / "pre.pch"
+        pre = work / "pre.hpp"
+        futils_headers = ["binary/flags.h", "binary/float.h", "view/iovec.h", "binary/number.h", "error/error.h"]
+        pre.write_text("".join(f"#include <{h}>\n" for h in futils_headers) + f'#include "{DRIVERS / "driver.hpp"}"\n')
+        call([*self.command, "-x", "c++-header", pre, "-o", self.pch])
+
+    MEMBER = re.compile(r"^    (?!using |friend |static |return )([\w:][^()=;{}]*?)[ ](\w+)(?:\s*:\s*\d+)?(?:\s*=[^;]*|\{[^;]*\})?;$")
+
+    def build(self, ebm, dir, formats):
+        header = dir / "generated.hpp"
+        self.generate(ebm, header)
+        text = header.read_text()
+        dumps = []
+        for m in re.finditer(r"^struct (\w+) \{\n(.*?)^\};", text, re.M | re.S):
+            members = [n for line in m[2].splitlines() if (x := self.MEMBER.match(line)) for n in [x[2]]]
+            body = "".join(
+                f'    cross::member("{n}", {str(bool(re.fullmatch(r"tmp[0-9]+", n))).lower()}, v.{n}, out);\n' for n in members
+            )
+            dumps.append((m[1], body))
+        main = ['#include "generated.hpp"\n']
+        main += [f"void dump_members(const {n}& v, std::string& out);\n" for n, _ in dumps]
+        main += [f"void dump_members(const {n}& v, std::string& out) {{\n{b}}}\n" for n, b in dumps]
+        main.append("static cross::Run find(const std::string& name) {\n")
+        main += [f'    if (name == "{f}") {{\n        return cross::run<{f}>;\n    }}\n' for f in formats]
+        main.append("    std::abort();\n}\nint main(int argc, char** argv) {\n    return cross::main(argc, argv, find);\n}\n")
+        (dir / "main.cpp").write_text("".join(main))
+        exe = dir / f"driver_cpp{EXE}"
+        call([*self.command, "-include-pch", self.pch, dir / "main.cpp", "-o", exe])
+        return {"cpp": [exe]}
+
+
+LANGUAGES = {c.name: c for c in (Go, Python, TypeScript, Cpp)}
+
+# ---------------------------------------------------------------- run
+
+
+def no_core():
+    import resource
+
+    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+
+
+def run_variant(command, cases: pl.Path, count: int, args) -> list[dict]:
+    """Runs all cases in one process; after a death or a hang, goes on from the next case."""
+    results: list[dict] = []
+    env = dict(os.environ, GOMEMLIMIT="1GiB", GOTRACEBACK="none", GOMAXPROCS="2",
+               ASAN_OPTIONS="allocator_may_return_null=0:max_allocation_size_mb=512:detect_leaks=0")
+    restarts = 0
+    while len(results) < count:
+        if restarts > args.max_restarts:
+            results += [{"s": "not run"}] * (count - len(results))
+            break
+        with tempfile.TemporaryFile() as err:
+            before = len(results)
+            p = sp.Popen([str(c) for c in command] + [str(cases), str(len(results))], stdout=sp.PIPE, stderr=err,
+                         env=env, preexec_fn=no_core if os.name != "nt" else None)
+            rest, hang = b"", False
+            deadline = time.monotonic() + args.timeout + 10  # start of the process
+            while True:
+                ready, _, _ = select.select([p.stdout], [], [], max(0, deadline - time.monotonic()))
+                if not ready:
+                    hang = True
+                    p.kill()
+                    break
+                chunk = os.read(p.stdout.fileno(), 1 << 20)
+                if not chunk:
+                    break
+                deadline = time.monotonic() + args.timeout
+                *lines, rest = (rest + chunk).split(b"\n")
+                results += [json.loads(line) for line in lines]
+            p.stdout.close()
+            p.wait()
+            if len(results) < count:
+                err.seek(0)
+                text = err.read().decode(errors="replace").strip()
+                m = re.search(r".*(?:ERROR: AddressSanitizer|Assertion|fatal error|Error).*", text)
+                reason = "timeout" if hang else f"exit {p.returncode}: {(m[0] if m else text[-300:]).strip()[:300]}"
+                if before == len(results) and not hang:
+                    # with no case left to run, only a program that cannot start fails
+                    call([*command, cases, count], env=env, timeout=60)
+                results.append({"s": "timeout" if hang else "died", "c": True, "e": reason})
+                restarts += 1
+    return results
+
+
+# ---------------------------------------------------------------- comparison
+
+
+def as_float(x):
+    return "f:" + struct.pack(">d", float(x)).hex()
+
+
+def canonical(v, padded=frozenset()):
+    """Names without case and '_' ; anonymous fields by the id that all generators share.
+    The zeros at the end of a field of `padded` do not count."""
+    if isinstance(v, dict):
+        out = {}
+        for k, x in v.items():
+            soft = k.startswith("?")
+            k = k.lstrip("?")
+            k = re.sub(r"^(?:tmp|field)(\d+)$", r"#\1", k)
+            k = re.sub(r"_ebm$", "", k)  # added to a name that is a keyword of the language
+            k = k.replace("_", "").lower()
+            if soft and k in out and not isinstance(out[k], Soft):
+                continue
+            x = canonical(x, padded)
+            if k in padded and isinstance(x, list):
+                while x and x[-1] == 0:
+                    x.pop()
+            out[k] = Soft(x) if soft else x
+        return out
+    if isinstance(v, list):
+        return [canonical(x, padded) for x in v]
+    return v
+
+
+class Soft:
+    def __init__(self, v):
+        self.v = v
+
+
+def first_difference(a, b, path="") -> str | None:
+    if isinstance(a, Soft) or isinstance(b, Soft):
+        a, b = (x.v if isinstance(x, Soft) else x for x in (a, b))
+    if isinstance(a, dict) and isinstance(b, dict):
+        for k in [*a, *(k for k in b if k not in a)]:
+            p = f"{path}.{k}" if path else k
+            if k not in a or k not in b:
+                if isinstance(a.get(k, b.get(k)), Soft):
+                    continue
+                return f"{p} only on one side"
+            if d := first_difference(a[k], b[k], p):
+                return d
+        return None
+    if isinstance(a, list) and isinstance(b, list):
+        if a == b:
+            return None
+        if len(a) != len(b):
+            return f"{path}: length {len(a)} and {len(b)}"
+        for x, y in zip(a, b):
+            if d := first_difference(x, y, path + "[]"):
+                return d
+        return None
+    if isinstance(a, int) and isinstance(b, str):
+        a = as_float(a)
+    if isinstance(b, int) and isinstance(a, str):
+        b = as_float(b)
+    return None if a == b else f"{path}: {str(a)[:60]} and {str(b)[:60]}"
+
+
+PATTERN = re.compile(r"0x[0-9a-f]+|\d+")
+
+
+def classes(outcomes: dict[str, dict], key, same=None) -> list[list[str]]:
+    groups: list[tuple[object, list[str]]] = []
+    for name, o in outcomes.items():
+        k = key(o)
+        for g in groups:
+            if g[0] == k if same is None else same(g[0], k):
+                g[1].append(name)
+                break
+        else:
+            groups.append((k, [name]))
+    return [g[1] for g in groups]
+
+
+def compare(outcomes: dict[str, dict], padded=frozenset()):
+    """The first kind of difference between the variants of one case: (kind, classes, detail)."""
+    outcomes = {k: v for k, v in outcomes.items() if v["s"] != "not run"}
+    decoded = {k: v for k, v in outcomes.items() if "n" in v}
+    status = classes(outcomes, lambda o: "decoded" if "n" in o else "rejected")
+    if len(status) > 1:
+        yield "decode result", status, ""
+    # the parts below are compared between those that decoded
+    for kind, field in (("consumed bytes", "n"), ("field values", "v")):
+        if field == "v":
+            values = {k: canonical(v["v"], padded) for k, v in decoded.items() if "v" in v}
+            g = classes(values, lambda o: o, lambda a, b: first_difference(a, b) is None)
+            if len(g) > 1:
+                detail = first_difference(values[g[0][0]], values[g[1][0]]) or ""
+                yield kind, g, detail
+        else:
+            g = classes(decoded, lambda o: o[field])
+            if len(g) > 1:
+                yield kind, g, ""
+    g = classes(decoded, lambda o: o["s"] == "ok")
+    if len(g) > 1:
+        yield "encode result", g, ""
+    g = classes({k: v for k, v in decoded.items() if v["s"] == "ok"}, lambda o: o["o"])
+    if len(g) > 1:
+        yield "encoded bytes", g, ""
+    crash = [k for k, v in outcomes.items() if v.get("c")]
+    if crash:
+        yield "crash", [crash, [k for k in outcomes if k not in crash]], ""
+
+
+def load_known() -> dict:
+    return json.loads((HERE / "known.json").read_text())
+
+
+def padded_fields(known, source: str) -> frozenset:
+    return frozenset(f for k in known["padded_fields"] if k["source"] == pl.Path(source).name for f in k["fields"])
+
+
+def known_reason(known, source: str, kind: str, groups, outcomes) -> str | None:
+    for k in known["differences"]:
+        if "source" in k and k["source"] != pl.Path(source).name:
+            continue
+        if "kinds" in k and kind not in k["kinds"]:
+            continue
+        if "message" in k:
+            # the variants that give this message must be the only ones that differ
+            hit = {n for n, o in outcomes.items() if re.search(k["message"], o.get("e", ""))}
+            if not hit or len([g for g in groups if set(g) - hit]) > 1:
+                continue
+        return k["reason"]
+    return None
+
+
+# ---------------------------------------------------------------- main
+
+
+def crash_type(o: dict) -> str:
+    text = PATTERN.sub("N", o["e"])
+    return text[:60] if text.startswith(("panic", "exit")) else text.partition(":")[0]
+
+
+def short(o: dict) -> str:
+    if o["s"] == "ok":
+        text = f"ok, consumed {o['n']}, encoded {o['o'] or '(empty)'}"
+    elif "n" in o:
+        text = f"decoded, consumed {o['n']}, {o['s']} error: {o.get('e', '')}"
+    else:
+        text = f"{o['s']}: {o.get('e', '')}"
+    return text[:260]
+
+
+def test_source(source: str, formats: dict[str, list[bytes]], languages, work: pl.Path, args) -> dict:
+    result = {"source": source, "cases": 0, "groups": {}, "problems": [], "stats": collections.Counter()}
+    if shutil.disk_usage(work).free < args.min_free_gb * 1e9:
+        result["problems"].append(("all", f"not run: less than {args.min_free_gb} GB are free on the disk"))
+        return result
+    dir = work / hashlib.sha1(source.encode()).hexdigest()[:12]
+    dir.mkdir()
+    try:
+        ebm = dir / "source.ebm"
+        try:
+            call([WORK_DIR / f"tool/ebmgen{EXE}", "-i", source, "-o", ebm])
+        except (BuildError, sp.TimeoutExpired) as e:
+            result["problems"].append(("ebmgen", str(e)))
+            return result
+        cases = [c for f, seeds in formats.items() for c in make_cases(f, seeds, args)]
+        case_file = dir / "cases.txt"
+        case_file.write_text("".join(f"{f}\t{d.hex()}\n" for f, d in cases))
+        result["cases"] = len(cases)
+        outcomes: dict[str, list[dict]] = {}
+        for lang in languages:
+            sub = dir / lang.name
+            sub.mkdir()
+            try:
+                commands = lang.build(ebm, sub, list(formats))
+                for variant, command in commands.items():
+                    outcomes[variant] = run_variant(command, case_file, len(cases), args)
+            except (BuildError, sp.TimeoutExpired) as e:
+                result["problems"].append((lang.name, str(e).replace(str(work), "")))
+        padded = padded_fields(args.known, source)
+        for i, (fmt, data) in enumerate(cases):
+            row = {v: o[i] for v, o in outcomes.items()}
+            if not row:
+                break
+            decoded = [o for o in row.values() if "n" in o]
+            result["stats"]["decoded by all" if len(decoded) == len(row) else "rejected by all" if not decoded else "mixed"] += 1
+            if any(o["s"] == "not run" for o in row.values()):
+                result["stats"]["not run by some"] += 1
+            for kind, groups, detail in compare(row, padded):
+                reason = known_reason(args.known, source, kind, groups, row)
+                key = (fmt, kind, " | ".join(",".join(g) for g in groups), detail.partition(":")[0],
+                       tuple(sorted({crash_type(o) for o in row.values() if o.get("c")})) if kind == "crash" else (), reason)
+                g = result["groups"].setdefault(key, {"count": 0, "input": None})
+                g["count"] += 1
+                if g["input"] is None or len(data) < len(g["input"]):
+                    g.update(input=data, detail=detail, row={v: short(o) for v, o in row.items()})
+    finally:
+        if not args.keep:
+            shutil.rmtree(dir, ignore_errors=True)
+    return result
+
+
+def select_sources(args) -> dict[str, dict[str, list[bytes]]]:
+    sources: dict[str, dict[str, list[bytes]]] = {}
+    if args.source:
+        for s in args.source:
+            path, _, fmt = s.partition(":")
+            if not fmt:
+                sys.exit(f"--source needs <file.bgn>:<format>, got {s}")
+            sources.setdefault(str(pl.Path(path).resolve()), {}).setdefault(fmt, []).extend(map(bytes.fromhex, args.input))
+        return sources
+    for x in json.loads((WORK_DIR / "test/inputs.json").read_text()):
+        source = str(pl.Path(x["source"].replace("$WORK_DIR", str(WORK_DIR))).resolve())
+        if args.filter and not re.search(args.filter, f"{pl.Path(source).name}:{x['format_name']}"):
+            continue
+        data = read_input(pl.Path(x["binary"].replace("$WORK_DIR", str(WORK_DIR))), x["hex"])
+        sources.setdefault(source, {}).setdefault(x["format_name"], []).append(data)
+    return sources
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("-j", "--jobs", type=int, default=3)
+    p.add_argument("-f", "--filter", help="regular expression for <file.bgn>:<format>")
+    p.add_argument("-l", "--languages", default=",".join(LANGUAGES), help="comma separated; default: %(default)s")
+    p.add_argument("--source", action="append", help="<file.bgn>:<format>; used in place of test/inputs.json")
+    p.add_argument("--input", action="append", default=[], help="hex of a seed for --source")
+    p.add_argument("--seed", type=int, default=1)
+    p.add_argument("--mutations", type=int, default=16, help="scale of the number of mutations for one seed")
+    p.add_argument("--random", type=int, default=60, help="number of random inputs for one format")
+    p.add_argument("--max-size", type=int, default=65536)
+    p.add_argument("--timeout", type=float, default=5, help="seconds for one case")
+    p.add_argument("--max-restarts", type=int, default=20)
+    p.add_argument("--min-free-gb", type=float, default=4)
+    p.add_argument("--no-asan", action="store_true")
+    p.add_argument("--keep", action="store_true", help="keep the work directory")
+    p.add_argument("--json", type=pl.Path, help="write all groups of differences to this file")
+    args = p.parse_args()
+    args.known = load_known()
+    # libebm.so and libfutils.so are next to the generators
+    os.environ["LD_LIBRARY_PATH"] = os.pathsep.join(filter(None, [str(WORK_DIR / "tool"), os.environ.get("LD_LIBRARY_PATH")]))
+
+    began = time.monotonic()
+    sources = select_sources(args)
+    if not sources:
+        sys.exit("no format matches")
+    work = pl.Path(tempfile.mkdtemp(prefix="cross_language_"))
+    try:
+        languages = [LANGUAGES[n]() for n in args.languages.split(",")]
+        for lang in languages:
+            lang.prepare(work, args)
+        with concurrent.futures.ThreadPoolExecutor(args.jobs) as pool:
+            results = list(pool.map(lambda s: test_source(s[0], s[1], languages, work, args), sources.items()))
+    finally:
+        if args.keep:
+            print(f"work directory: {work}")
+        else:
+            shutil.rmtree(work, ignore_errors=True)
+
+    new, problems, known, all_groups = 0, 0, collections.Counter(), []
+    unsupported = collections.defaultdict(list)
+    stats = collections.Counter()
+    for r in results:
+        stats.update(r["stats"])
+        name = pl.Path(r["source"]).name
+        for lang, text in r["problems"]:
+            if m := re.search(r"error: (unsupported .*)", text):
+                unsupported[name, PATTERN.sub("N", m[1].partition(" (")[0].partition(":")[0])].append(lang)
+                continue
+            problems += 1
+            print(f"PROBLEM {name} [{lang}] {text}\n")
+        for (fmt, kind, groups, _, _, reason), g in sorted(r["groups"].items(), key=lambda x: (x[0][0], x[0][1], x[0][2])):
+            all_groups.append(dict(source=name, format=fmt, kind=kind, classes=groups, known=reason, count=g["count"],
+                                   detail=g["detail"], input=g["input"].hex(), outcomes=g["row"]))
+            if reason:
+                known[reason, name] += g["count"]
+                continue
+            new += 1
+            print(f"DIFFERENCE {name}:{fmt} {kind}: {groups}  ({g['count']} inputs)")
+            print(f"  input {g['input'].hex() or '(empty)'}" + (f"  {g['detail']}" if g["detail"] else ""))
+            for v, text in g["row"].items():
+                print(f"    {v:<10} {text}")
+            print()
+    for (reason, name), n in sorted(known.items()):
+        print(f"known: {name}: {reason} ({n} inputs)")
+    if args.json:
+        args.json.write_text(json.dumps(all_groups, indent=1))
+    for (name, text), langs in sorted(unsupported.items()):
+        print(f"not supported by {','.join(langs)}: {name}: {text}")
+    print(f"{len(sources)} sources, {sum(r['cases'] for r in results)} inputs {dict(stats)}: {new} groups of new differences, "
+          f"{problems} problems, {time.monotonic() - began:.0f} s")
+    sys.exit(1 if new or problems else 0)
+
+
+if __name__ == "__main__":
+    main()

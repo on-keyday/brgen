@@ -1,0 +1,24 @@
+{
+    "differences": [
+        {
+            "reason": "ebm2ts without --use-bigint rejects an integer above 2^53",
+            "message": "is out of the range a number represents exactly"
+        },
+        {
+            "reason": "the rest of a subrange that the inner format does not read: the check exists in Go (io.Reader) and in the encoders except C++",
+            "message": "subrange length mismatch|sub-range size mismatch|^AssertionError"
+        }
+    ],
+    "padded_fields": [
+        {
+            "comment": "an array of up to 3 bytes: Go and C++ give the 3 bytes, without the number that was read",
+            "source": "native_endian_test.bgn",
+            "fields": ["align"]
+        },
+        {
+            "comment": "same as above",
+            "source": "subrange_align.bgn",
+            "fields": ["align"]
+        }
+    ]
+}

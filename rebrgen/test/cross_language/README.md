@@ -1,0 +1,55 @@
+# Cross language test
+
+`run.py` gives the same bytes to the code that several generators make from one `.bgn`
+and reports where they do not agree. A round trip (`script/unictest.py`) does not see a
+decoder and an encoder that are wrong in the same way; this does, if another language is right.
+
+```bash
+ninja -C built/native/Debug install             # the generators in tool/ are used
+python test/cross_language/run.py               # all formats of test/inputs.json, 1 to 2 minutes
+python test/cross_language/run.py -f websocket  # regular expression for <file.bgn>:<format>
+python test/cross_language/run.py -l go,cpp -j 2
+python test/cross_language/run.py --source a.bgn:Format --input 01ff --input 80
+```
+
+Needs clang++, go and node (22.18 or later, which runs `.ts` files). The exit code is 1 when
+there is a new difference or a problem (no code, or code that does not compile or load).
+
+## Inputs
+
+For each input of `test/inputs.json`: the input, cuts, changes of one byte, insertions,
+removals, and bytes added at the end. For each format: small random inputs. `--seed`,
+`--mutations` and `--random` control them; the same arguments give the same inputs.
+
+## What is compared
+
+| kind | |
+|---|---|
+| decode result | accepted or rejected (the messages are not compared) |
+| consumed bytes | the position after decode |
+| field values | names without case and `_`; the members of an unnamed union belong to the parent |
+| encode result, encoded bytes | of the decoded object |
+| crash | a panic, a sanitizer report, a hang, or an exception that is not from a check |
+
+A difference says that at least one language is wrong, not which one. Agreement does not say
+that the result is right.
+
+Go runs twice (`go-std`: `io.Reader` / `io.Writer`; `go-slice`: slices, which also checks
+`EncodedSize` and `Append`), and so does TypeScript (with and without `--use-bigint`).
+
+`known.json` has the differences that are known. They are counted in one line each. A rule
+applies only if the variants that do not give its message agree with each other.
+
+## Adding a language
+
+1. A driver in `drivers/`. Arguments: `<file of cases> <index of the first case>`. A line of the
+   file is `<format>\t<hex>`. For each case, print one line of JSON and flush it:
+   `i` index, `s` one of `ok` `decode` `encode` (where it failed), `n` consumed bytes and
+   `v` field values (both only if decode succeeded), `o` encoded hex (only for `ok`),
+   `e` message, `c` true for a crash. A float is `"f:<hex of the f64 bits>"` or `"f:nan"`;
+   a string is an array of bytes; absent members are left out.
+2. A subclass of `Language` in `run.py`, added to `LANGUAGES`.
+
+After a death or a hang, `run.py` starts the driver again from the next case. The work
+directory is removed at the end (`--keep` keeps it), and a source is not run when less than
+4 GB are free (`--min-free-gb`).
