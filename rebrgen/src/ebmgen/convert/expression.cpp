@@ -494,12 +494,72 @@ namespace ebmgen {
         return {};
     }
 
+    // Whether the width of an integer expression goes back to a type that was written
+    // down. It does not if all of it comes from integer literals: a variable defined by
+    // `v := 0` has the type u8, but is used for whatever is assigned to it later
+    // (example/avro.bgn collects 32 bits in it).
+    static bool has_declared_width(std::shared_ptr<ast::Expr> expr) {
+        if (ast::as<ast::IntLiteral>(expr)) {
+            return false;
+        }
+        if (auto paren = ast::as<ast::Paren>(expr)) {
+            return has_declared_width(paren->expr);
+        }
+        if (auto unary = ast::as<ast::Unary>(expr)) {
+            return has_declared_width(unary->expr);
+        }
+        if (auto binary = ast::as<ast::Binary>(expr)) {
+            if (binary->op == ast::BinaryOp::left_logical_shift || binary->op == ast::BinaryOp::right_logical_shift ||
+                binary->op == ast::BinaryOp::left_arithmetic_shift || binary->op == ast::BinaryOp::right_arithmetic_shift) {
+                return has_declared_width(binary->left);
+            }
+            return has_declared_width(binary->left) || has_declared_width(binary->right);
+        }
+        if (auto ident = ast::as<ast::Ident>(expr)) {
+            auto def = ast::as<ast::Ident>(ident->base.lock());
+            auto definition = ast::as<ast::Binary>((def ? def : ident)->base.lock());
+            if (definition && (definition->op == ast::BinaryOp::define_assign ||
+                               definition->op == ast::BinaryOp::const_assign ||
+                               definition->op == ast::BinaryOp::in_assign)) {
+                return has_declared_width(definition->right);
+            }
+        }
+        return true;
+    }
+
     expected<void> ExpressionConverter::convert_expr_impl(const std::shared_ptr<ast::Unary>& node, ebm::ExpressionBody& body) {
-        body.kind = ebm::ExpressionKind::UNARY_OP;
         EBMA_CONVERT_EXPRESSION(operand_ref, node->expr);
-        body.operand(operand_ref);
         MAYBE(uop, convert_unary_op(node->op, node->expr_type));
-        body.uop(uop);
+        // `!x` and `-x` of an unsigned x are values of x's own width. Few targets have an
+        // integer of that width, and many compute in a wider one even for 8 and 16 bits
+        // (c, java, python, ...), so the bits above the width are cut off here.
+        // Without a declared width there is nothing to cut to (`-1` can be meant for an i8).
+        if (uop == ebm::UnaryOp::logical_not || !has_declared_width(node->expr)) {
+            body = make_unary_op(uop, body.type, operand_ref);
+            return {};
+        }
+        const auto result_type = body.type;
+        auto value_type = result_type;
+        MAYBE(declared_type, ctx.repository().get_type(result_type));
+        if (declared_type.body.kind == ebm::TypeKind::ENUM && !is_nil(*declared_type.body.base_type())) {
+            value_type = *declared_type.body.base_type();
+        }
+        MAYBE(type, ctx.repository().get_type(value_type));
+        if (type.body.kind != ebm::TypeKind::UINT) {
+            body = make_unary_op(uop, result_type, operand_ref);
+            return {};
+        }
+        const auto width = type.body.size()->value();
+        if (width == 0 || width > 64) {
+            return unexpect_error("{} of an integer of {} bits is not supported", to_string(uop), width);
+        }
+        EBM_CAST(operand, value_type, result_type, operand_ref);
+        EBM_UNARY_OP(wide, uop, value_type, operand);
+        EBMU_INT_LITERAL(mask, ~std::uint64_t(0) >> (64 - width));
+        EBM_BINARY_OP(masked, ebm::BinaryOp::bit_and, value_type, wide, mask);
+        EBM_CAST(result, result_type, value_type, masked);
+        MAYBE(result_expr, ctx.repository().get_expression(result));
+        body = result_expr.body;
         return {};
     }
 
