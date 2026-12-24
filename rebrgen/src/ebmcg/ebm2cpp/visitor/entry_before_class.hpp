@@ -49,6 +49,8 @@ DEFINE_VISITOR(entry_before) {
         return unexpect_error("unsupported float size: {}", bit_size);
     };
 
+    config.void_type = "void";
+
     // C++ uses struct with methods inside
     config.methods_inner_class = true;
     config.struct_keyword = "struct";
