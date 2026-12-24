@@ -13,7 +13,9 @@
 #include "helper.hpp"
 #include "../access.hpp"
 #include <core/ast/traverse.h>
+#include <core/ast/tool/ident.h>
 #include <algorithm>
+#include <functional>
 #include <format>
 #include <memory>
 #include <set>
@@ -1229,6 +1231,36 @@ namespace ebmgen {
         return body;
     }
 
+    // Whether the value of a definition refers to the defined name, directly or through
+    // the values of other definitions. Such a name gets no type from the typing pass.
+    bool refers_to_itself(const ast::Ident* defined, const std::shared_ptr<ast::Node>& value, std::set<const ast::Node*>& visited) {
+        bool found = false;
+        std::function<void(const std::shared_ptr<ast::Node>&)> walk = [&](const std::shared_ptr<ast::Node>& node) {
+            if (!node || found) {
+                return;
+            }
+            if (auto ident = ast::as<ast::Ident>(node)) {
+                auto base = ast::tool::lookup_base(ast::cast_to<ast::Ident>(node));
+                if (base && !base->second) {
+                    auto definition = base->first;
+                    if (definition.get() == defined) {
+                        found = true;
+                        return;
+                    }
+                    auto binary = ast::as<ast::Binary>(definition->base.lock());
+                    if (binary && (binary->op == ast::BinaryOp::define_assign || binary->op == ast::BinaryOp::const_assign) &&
+                        visited.insert(binary).second) {
+                        walk(binary->right);
+                    }
+                }
+                return;
+            }
+            ast::traverse(node, walk);
+        };
+        walk(value);
+        return found;
+    }
+
     // A named argument that changes nothing in the generated code must not pass in silence
     void warn_ignored_field_arguments(ConverterContext& ctx, const ast::Field& field) {
         if (!field.arguments) {
@@ -1502,6 +1534,14 @@ namespace ebmgen {
                 body.kind = ebm::StatementKind::VARIABLE_DECL;
                 ebm::VariableDecl var_decl;
                 var_decl.name = name_ref;
+                if (!node->left->expr_type) {
+                    const auto at = std::format("{}:{}", ctx.state().get_source_file(node->loc.file), node->loc.line);
+                    std::set<const ast::Node*> visited;
+                    if (refers_to_itself(name_ident, node->right, visited)) {
+                        return unexpect_error("{}: the type of {} is not decided: its value refers to itself, directly or through other definitions", at, name_ident->ident);
+                    }
+                    return unexpect_error("{}: the type of {} is not decided", at, name_ident->ident);
+                }
                 EBMA_CONVERT_TYPE(type_ref, node->left->expr_type);
                 var_decl.var_type = type_ref;
 
