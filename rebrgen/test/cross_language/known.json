@@ -5,7 +5,7 @@
             "message": "is out of the range a number represents exactly"
         },
         {
-            "reason": "the rest of a subrange that the inner format does not read: the check exists in Go (io.Reader) and in the encoders except C++",
+            "reason": "the rest of a subrange that the inner format does not read: the check exists in Go (io.Reader) and in the encoders except C++ and C, which do not agree with each other on the bytes",
             "message": "subrange length mismatch|sub-range size mismatch|^AssertionError"
         },
         {
