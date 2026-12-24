@@ -1,0 +1,18 @@
+# Signed integers of a few bits inside the branches of a group of bits. The
+# number of marks after them depends on the sign and on the minimum.
+format SignedInBranch:
+    kind :u2
+    if kind == 1:
+        small :i5
+        rest :u1
+        small_marks :[small == -16 ? 2 : small < 0 ? 1 : 0]u8
+    elif kind == 2:
+        tiny :i3
+        flag :u3
+        tiny_marks :[tiny == -4 ? 2 : tiny < 0 ? 1 : 0]u8
+    else:
+        other :u6
+    end :u8(0xAF)
+
+format SignedInBranchList:
+    values :[..]SignedInBranch

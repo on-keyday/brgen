@@ -1558,5 +1558,109 @@
         "source": "$WORK_DIR/src/test/length_unsigned.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "signed_bit_field_i4",
+        "binary": "$WORK_DIR/test/binary_data/signed_bit_field/i4.dat",
+        "format_name": "SignedBits4List",
+        "source": "$WORK_DIR/src/test/signed_bit_field.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "signed_bit_field_i7",
+        "binary": "$WORK_DIR/test/binary_data/signed_bit_field/i7.dat",
+        "format_name": "SignedBits7List",
+        "source": "$WORK_DIR/src/test/signed_bit_field.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "signed_bit_field_i8",
+        "binary": "$WORK_DIR/test/binary_data/signed_bit_field/i8.dat",
+        "format_name": "SignedBits8List",
+        "source": "$WORK_DIR/src/test/signed_bit_field.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "signed_bit_field_i12",
+        "binary": "$WORK_DIR/test/binary_data/signed_bit_field/i12.dat",
+        "format_name": "SignedBits12List",
+        "source": "$WORK_DIR/src/test/signed_bit_field.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "signed_bit_field_i16",
+        "binary": "$WORK_DIR/test/binary_data/signed_bit_field/i16.dat",
+        "format_name": "SignedBits16List",
+        "source": "$WORK_DIR/src/test/signed_bit_field.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "signed_bit_field_i24",
+        "binary": "$WORK_DIR/test/binary_data/signed_bit_field/i24.dat",
+        "format_name": "SignedBits24List",
+        "source": "$WORK_DIR/src/test/signed_bit_field.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "signed_bit_field_i32",
+        "binary": "$WORK_DIR/test/binary_data/signed_bit_field/i32.dat",
+        "format_name": "SignedBits32List",
+        "source": "$WORK_DIR/src/test/signed_bit_field.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "signed_bit_field_i48",
+        "binary": "$WORK_DIR/test/binary_data/signed_bit_field/i48.dat",
+        "format_name": "SignedBits48List",
+        "source": "$WORK_DIR/src/test/signed_bit_field_wide.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "signed_cast",
+        "binary": "$WORK_DIR/test/binary_data/signed_bit_field/cast.dat",
+        "format_name": "SignedCast",
+        "source": "$WORK_DIR/src/test/signed_cast.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "signed_in_branch",
+        "binary": "$WORK_DIR/test/binary_data/signed_bit_field/branch.dat",
+        "format_name": "SignedInBranchList",
+        "source": "$WORK_DIR/src/test/signed_in_branch.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "signed_plain_minus_one",
+        "binary": "$WORK_DIR/test/binary_data/signed_bit_field/plain_minus_one.dat",
+        "format_name": "SignedPlain",
+        "source": "$WORK_DIR/src/test/signed_plain.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "signed_plain_minimum",
+        "binary": "$WORK_DIR/test/binary_data/signed_bit_field/plain_minimum.dat",
+        "format_name": "SignedPlain",
+        "source": "$WORK_DIR/src/test/signed_plain.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "signed_plain_minimum_i64",
+        "binary": "$WORK_DIR/test/binary_data/signed_bit_field/plain_minimum_i64.dat",
+        "format_name": "SignedPlain",
+        "source": "$WORK_DIR/src/test/signed_plain.bgn",
+        "failure_case": false,
+        "hex": true
     }
 ]

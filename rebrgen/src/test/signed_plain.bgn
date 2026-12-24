@@ -1,0 +1,33 @@
+# Signed integers of whole bytes, at a byte boundary. Marks after the values
+# show whether the sign was read.
+format SignedPlain:
+    a :i8
+    b :ib16
+    c :il16
+    d :ib32
+    e :il32
+    f :ib64
+    g :il64
+    if a == -1:
+        a1 :u8(0xA1)
+    if a == -128:
+        a2 :u8(0xA2)
+    if b == -1:
+        b1 :u8(0xB1)
+    if b == -32768:
+        b2 :u8(0xB2)
+    if c == b:
+        c1 :u8(0xC1)
+    if d == -1:
+        d1 :u8(0xD1)
+    if d == -2147483648:
+        d2 :u8(0xD2)
+    if e == d:
+        e1 :u8(0xE1)
+    if f == -1:
+        minus1 :u8(0xF1)
+    if f < -1:
+        below :u8(0xF2)
+    if g == f:
+        g1 :u8(0xF3)
+    end :u8(0xAF)
