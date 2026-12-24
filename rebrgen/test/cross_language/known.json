@@ -7,6 +7,18 @@
         {
             "reason": "the rest of a subrange that the inner format does not read: the check exists in Go (io.Reader) and in the encoders except C++",
             "message": "subrange length mismatch|sub-range size mismatch|^AssertionError"
+        },
+        {
+            "reason": "the rule for arithmetic that does not fit in the type of its operands is not decided: Go wraps, Python and TypeScript do not, C++ depends on the integer promotion",
+            "source": "narrow_overflow.bgn"
+        },
+        {
+            "reason": "the rounding of a signed division is not decided: Python rounds down, the others round to zero",
+            "source": "signed_division.bgn"
+        },
+        {
+            "reason": "the sign of a signed remainder is not decided: Python gives the sign of the divisor, the others the sign of the dividend",
+            "source": "signed_modulo.bgn"
         }
     ],
     "padded_fields": [

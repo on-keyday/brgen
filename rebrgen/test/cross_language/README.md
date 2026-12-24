@@ -17,7 +17,10 @@ there is a new difference or a problem (no code, or code that does not compile o
 
 ## Inputs
 
-For each input of `test/inputs.json`: the input, cuts, changes of one byte, insertions,
+`test/inputs.json`, and the small formats of `cases/` (`cases/cases.json`), each of which shows one
+known or past difference. They are only for this test: some do not compile in every language.
+
+For each input: the input, cuts, changes of one byte, insertions,
 removals, and bytes added at the end. For each format: small random inputs. `--seed`,
 `--mutations` and `--random` control them; the same arguments give the same inputs.
 

@@ -463,6 +463,11 @@ def select_sources(args) -> dict[str, dict[str, list[bytes]]]:
             continue
         data = read_input(pl.Path(x["binary"].replace("$WORK_DIR", str(WORK_DIR))), x["hex"])
         sources.setdefault(source, {}).setdefault(x["format_name"], []).append(data)
+    for x in json.loads((HERE / "cases/cases.json").read_text()):
+        if args.filter and not re.search(args.filter, f"{x['source']}:{x['format_name']}"):
+            continue
+        source = str(HERE / "cases" / x["source"])
+        sources.setdefault(source, {}).setdefault(x["format_name"], []).extend(map(bytes.fromhex, x["inputs"]))
     return sources
 
 
@@ -471,7 +476,7 @@ def main():
     p.add_argument("-j", "--jobs", type=int, default=3)
     p.add_argument("-f", "--filter", help="regular expression for <file.bgn>:<format>")
     p.add_argument("-l", "--languages", default=",".join(LANGUAGES), help="comma separated; default: %(default)s")
-    p.add_argument("--source", action="append", help="<file.bgn>:<format>; used in place of test/inputs.json")
+    p.add_argument("--source", action="append", help="<file.bgn>:<format>; used in place of test/inputs.json and cases/")
     p.add_argument("--input", action="append", default=[], help="hex of a seed for --source")
     p.add_argument("--seed", type=int, default=1)
     p.add_argument("--mutations", type=int, default=16, help="scale of the number of mutations for one seed")
