@@ -155,6 +155,32 @@ DEFINE_VISITOR(entry_before) {
         }
         auto lw = ctx.read_data.lowered_statement();
         if (!lw) return pass;
+        // A struct decoded into a temporary is not reached by the <format>_free of the
+        // struct being decoded: free it before returning the error of its decode.
+        if (ctx.config().has_decode_free_input) {
+            if (auto tmp = ebm2c::decode_temporary_to_free(ctx, ctx.read_data)) {
+                MAYBE(target, ctx.visit(ctx.read_data.target));
+                auto io_name = ctx.identifier(ctx.read_data.io_ref);
+                auto free_fn = ctx.identifier(tmp->struct_id) + "_free";
+                auto target_str = target.to_string();
+                std::vector<std::string> cleanup;
+                cleanup.push_back(std::format("if ({}->free_input) {{", io_name));
+                if (tmp->is_pointer) {
+                    cleanup.push_back(std::format("    if ({}) {{", target_str));
+                    cleanup.push_back(std::format("        {}({}, {}->free_input);", free_fn, target_str, io_name));
+                    cleanup.push_back(std::format("        EBM_DEALLOCATE({}->free_input, {});", io_name, target_str));
+                    cleanup.push_back("    }");
+                }
+                else {
+                    cleanup.push_back(std::format("    {}(&{}, {}->free_input);", free_fn, target_str, io_name));
+                }
+                cleanup.push_back("}");
+                auto prev = std::exchange(ctx.config().decode_failure_cleanup, std::move(cleanup));
+                auto lowered = ctx.visit(lw->io_statement.id);
+                ctx.config().decode_failure_cleanup = std::move(prev);
+                return lowered;
+            }
+        }
         if (lw->lowering_type == ebm::LoweringIOType::VECTORIZED_IO) return pass;
         // bytes型はbytes_io_wrapperに委ねる（read_temporaryも含む）
         if (is_bytes_type(ctx, ctx.read_data.data_type)) return pass;

@@ -11,6 +11,7 @@
 #pragma once
 #include <format>
 #include <optional>
+#include <unordered_set>
 #include "ebm/extended_binary_module.hpp"
 #include "ebmgen/access.hpp"
 #include "ebmgen/mapping.hpp"
@@ -158,6 +159,103 @@ namespace ebm2c {
         }
         ctx.config().free_scopes.insert(get_id(body));
         return {};
+    }
+
+    // Whether a value of the type holds memory that <format>_free releases:
+    // a vector, a recursive struct, or a struct, array or union that holds one.
+    inline bool type_owns_memory(auto&& ctx, ebm::TypeRef type, std::unordered_set<std::uint64_t>& seen) {
+        auto t = ctx.get(type);
+        if (!t) {
+            return false;
+        }
+        switch (t->body.kind) {
+            case ebm::TypeKind::VECTOR:
+            case ebm::TypeKind::RECURSIVE_STRUCT:
+                return true;
+            case ebm::TypeKind::ARRAY: {
+                auto elem = t->body.element_type();
+                return elem && type_owns_memory(ctx, *elem, seen);
+            }
+            case ebm::TypeKind::VARIANT: {
+                if (auto desc = t->body.variant_desc()) {
+                    for (auto& member : desc->members.container) {
+                        if (type_owns_memory(ctx, member, seen)) {
+                            return true;
+                        }
+                    }
+                }
+                return false;
+            }
+            case ebm::TypeKind::STRUCT: {
+                auto id = t->body.id();
+                if (!id || !seen.insert(get_id(*id)).second) {
+                    return false;
+                }
+                auto decl = ctx.template get_field<"struct_decl">(from_weak(*id));
+                if (!decl) {
+                    return false;
+                }
+                for (auto& field_ref : decl->fields.container) {
+                    auto field = ctx.template get_field<"field_decl">(field_ref);
+                    if (field && !field->is_state_variable() && type_owns_memory(ctx, field->field_type, seen)) {
+                        return true;
+                    }
+                }
+                return false;
+            }
+            default:
+                return false;
+        }
+    }
+
+    // A struct decoded into a local temporary (an element before it is appended to a
+    // vector, or a value checked before it is stored) is not reached by the
+    // <format>_free of the struct being decoded. If its decode fails, the decoder
+    // has to free it with <T>_free, which exists for a struct with encode/decode.
+    struct DecodeTemporary {
+        ebm::StatementRef struct_id;
+        bool is_pointer = false;  // a recursive struct is held through a pointer that decode allocated
+    };
+    inline std::optional<DecodeTemporary> decode_temporary_to_free(auto&& ctx, const ebm::IOData& io) {
+        auto lowered = io.lowered_statement();
+        if (!lowered || lowered->lowering_type != ebm::LoweringIOType::STRUCT_CALL) {
+            return std::nullopt;
+        }
+        auto target = ctx.get(io.target);
+        if (!target || target->body.kind != ebm::ExpressionKind::IDENTIFIER) {
+            return std::nullopt;
+        }
+        auto id = target->body.id();
+        if (!id || !ctx.template get_field<"var_decl">(from_weak(*id))) {
+            return std::nullopt;
+        }
+        auto type = ctx.get(io.data_type);
+        if (!type || (type->body.kind != ebm::TypeKind::STRUCT && type->body.kind != ebm::TypeKind::RECURSIVE_STRUCT)) {
+            return std::nullopt;
+        }
+        auto struct_id = type->body.id();
+        if (!struct_id) {
+            return std::nullopt;
+        }
+        auto decl = ctx.template get_field<"struct_decl">(from_weak(*struct_id));
+        if (!decl || !decl->encode_fn()) {
+            return std::nullopt;
+        }
+        std::unordered_set<std::uint64_t> seen;
+        if (!type_owns_memory(ctx, io.data_type, seen)) {
+            return std::nullopt;
+        }
+        return DecodeTemporary{.struct_id = from_weak(*struct_id), .is_pointer = type->body.kind == ebm::TypeKind::RECURSIVE_STRUCT};
+    }
+
+    // Whether any decode in the module has a temporary to free on failure
+    inline bool has_decode_temporary_to_free(auto&& ctx) {
+        for (auto& stmt : ctx.module().module().statements) {
+            if (auto read = stmt.body.read_data(); read && decode_temporary_to_free(ctx, *read)) {
+                return true;
+            }
+        }
+        return false;
     }
 
 }  // namespace ebm2c

@@ -262,6 +262,7 @@ DEFINE_VISITOR_CLASS(Statement_PROGRAM_DECL) {
         using namespace CODEGEN_NAMESPACE;
         C_Context c_ctx;
         MAYBE_VOID(ok, collect_structs(ctx, c_ctx));
+        ctx.config().has_decode_free_input = !ctx.flags().omit_destructor && ebm2c::has_decode_temporary_to_free(ctx);
 
         auto get_field_type = [&](ebm::StatementRef field_ref) -> expected<std::pair<Result, ebm::TypeRef>> {
             if (auto field = ctx.get_field<"field_decl.field_type">(field_ref)) {
@@ -569,6 +570,10 @@ DEFINE_VISITOR_CLASS(Statement_PROGRAM_DECL) {
             w.writeln("} EncoderInput;");
             w.writeln("");
 
+            if (ctx.config().has_decode_free_input) {
+                w.writeln("struct FreeFunctionInput;");
+                w.writeln("#define EBM_DECODER_FREE_INPUT 1");
+            }
             w.writeln("typedef struct DecoderInput {");
             {
                 auto scope = w.indent_scope();
@@ -584,6 +589,12 @@ DEFINE_VISITOR_CLASS(Statement_PROGRAM_DECL) {
                 w.writeln("CAN_READ_HANDLER;");
                 if (c_ctx.has_recursive_struct) {
                     w.writeln("ALLOCATE_HANDLER;");
+                }
+                if (ctx.config().has_decode_free_input) {
+                    w.writeln("// A struct decoded into a temporary (an element not yet in its vector) is");
+                    w.writeln("// freed with free_input when its decode fails. free_input must always be NULL");
+                    w.writeln("// (nothing is freed) or a valid pointer: zero the DecoderInput, or set it.");
+                    w.writeln("struct FreeFunctionInput* free_input;");
                 }
                 w.writeln("LAST_ERROR_HANDLER;");
             }
