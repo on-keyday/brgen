@@ -241,14 +241,14 @@ val BgnContinue = new BgnContinueEx
 final class BgnInput(var buf: Array[Byte]) {
   var offset: Int = 0
   def remaining(): Long = (buf.length - offset).toLong
-  private def require_(n: Int): Unit = {
-    if (n < 0 || offset + n > buf.length) {
+  private def require_(n: Long): Unit = {
+    if (n < 0 || n > buf.length - offset) {
       throw new BgnError("unexpected EOF: need " + n + " bytes at offset " + offset)
     }
   }
   def readBytes(n: Long): Array[Byte] = {
+    require_(n)
     val len = n.toInt
-    require_(len)
     val r = java.util.Arrays.copyOfRange(buf, offset, offset + len)
     offset += len
     r
