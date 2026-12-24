@@ -186,7 +186,18 @@ DEFINE_VISITOR(entry_before) {
     // Enums / arrays
     config.enum_member_separator = ",";
     config.enum_member_accessor = ".";
-    config.append_function = "push";
+    config.append_visitor = [](Context_Statement_APPEND& actx) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        MAYBE(target, actx.visit(actx.target));
+        MAYBE(value, actx.visit(actx.value));
+        MAYBE(target_expr, actx.get(actx.target));
+        MAYBE(element_type, actx.get_field<"element_type.instance">(target_expr.body.type));
+        if (element_type.body.kind == ebm::TypeKind::UINT && element_type.body.size() && element_type.body.size()->value() == 8) {
+            // u8 lists are Uint8Array, which has a fixed length and no push
+            return CODELINE(target.to_writer(), " = new Uint8Array([...", target.to_writer(), ", ", value.to_writer(), "]);");
+        }
+        return CODELINE(target.to_writer(), ".push(", value.to_writer(), ");");
+    };
     config.array_size_visitor = [](Context_Expression_ARRAY_SIZE& actx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         MAYBE(arr, actx.visit(actx.array_expr));
