@@ -67,7 +67,10 @@ DEFINE_VISITOR(Statement_READ_DATA) {
     if (!is_nil(bit_shift)) {
         return ctx.visit(bit_shift);
     }
-    if (is_single_byte_io(ctx, ctx.read_data) && ctx.config().io_strategy.is_std_io()) {  // currently, only for u8
+    // a packed field cannot take the byte directly; its lowered form reads into a
+    // temporary and goes through the setter
+    const bool packed_target = ctx.read_data.lowered_statement() && is_packed_bit_field(ctx, ctx.read_data.target);
+    if (!packed_target && is_single_byte_io(ctx, ctx.read_data) && ctx.config().io_strategy.is_std_io()) {  // currently, only for u8
         MAYBE(target, rctx.visit(rctx.read_data.target));
         if (ctx.is(ebm::TypeKind::ARRAY, rctx.read_data.data_type)) {
             // for a byte array, read into the element at the offset (the buffer of a bit
