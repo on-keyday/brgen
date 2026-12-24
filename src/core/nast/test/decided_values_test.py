@@ -5,7 +5,8 @@
     python decided_values_test.py ts <nast2ts> <decided_values.bgn>
 
 確かめること:
-  受け入れ  配列の期待値は全部の要素が満たす。`K ::= -2` は符号付き。`u8(-2)` は 254
+  受け入れ  配列の期待値は全部の要素が満たす。`K ::= -2` は符号付き。`u8(-2)` は 254。
+            半端な幅の cast / `!` / `-` はその幅で折り返す。文字列の定数。大きすぎる長さは error
   断る      符号なしの値と負の値の比較、戻り値の型の無い fn の `return 値` は生成時の error
 """
 import pathlib
@@ -35,6 +36,15 @@ CASES = [
     ("LocalConst", ["fe012c"], ["02012c", "fe002c"]),
     ("LocalWrap", ["ff00"], ["0100", "ff01"]),
     ("FromFn", ["fffffffe"], ["00000002"]),
+    ("NarrowCast", ["f101", "0f0f"], ["f1f1", "1010"]),
+    ("NarrowSigned", ["0fff", "f8f8", "f707"], ["0f0f"]),
+    ("NarrowUnary", ["0f00", "5a1f", "f088"], ["0e00", "5a11"]),
+    ("NarrowEnum", ["1e", "e1"], ["11"]),
+    ("StringConst", ["ff800000"], ["ff80ff80", "ff000000"]),
+    ("SameBytes", ["0201020102", "00"], ["0201020103", "02010201"]),
+    ("LongU32", ["0000000100ff"], ["ffffffff00ff", "8000000100ff"]),
+    ("LongU64", ["000000000000000100ff"], ["800000000000000100ff", "ffffffffffffffff00ff"]),
+    ("LongFormats", ["000000000000000100ff"], ["800000000000000100ff", "ffffffffffffffff00ff"]),
 ]
 
 NEGATIVE = "an unsigned value (u8) cannot be compared with the negative value "

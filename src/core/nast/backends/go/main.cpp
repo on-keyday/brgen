@@ -40,6 +40,7 @@
 #include <fnet/util/base64.h>
 #include "../../parse/unparse.h"
 
+#include <bit>
 #include <format>
 #include <map>
 #include <set>
@@ -240,6 +241,47 @@ namespace {
     // lowering が組んだ nast のノード (と .bgn に書かれた式) を Go に綴る。
     // Go は暗黙の型変換が無いので、型の違う演算と代入には変換を挟む。
 
+    // 整数か enum の型の、幅と符号。それ以外は空。
+    Node<IntType> int_type_of(Arena& a, Node<Type> t) {
+        t = t ? strip_wrappers(a, t) : t;
+        if (auto en = t.as_any<EnumType>()) {
+            auto base = en.ref(a)->base.ref(a)->base_type;
+            t = base ? strip_wrappers(a, base) : Node<Type>{};
+        }
+        return t.as_any<IntType>();
+    }
+
+    // value の値がどれも型 to に収まるか。
+    bool fits(Arena& a, SideTables& tables, Node<Expr> value, Node<IntType> to) {
+        auto bits = to.ref(a)->bit_size;
+        bool sign = to.ref(a)->is_signed;
+        if (auto n = const_int(a, tables, value)) {
+            return wrap_const(*n, bits, sign) == *n;
+        }
+        value = strip_paren(a, value);
+        if (auto bin = value.as_any<Binary>(); bin && !sign && bin.ref(a)->op == BinaryOp::bit_and) {
+            auto mask = const_uint(a, tables, bin.ref(a)->right);  // `(x >> 4) & 15`
+            if (mask && bits < 64 && *mask >> bits == 0) {
+                return true;
+            }
+        }
+        if (auto bin = value.as_any<Binary>(); bin && sign && bin.ref(a)->op == BinaryOp::sub) {
+            // lowering が組む符号拡張 `(x ^ h) - h` (h は符号のビット)。
+            auto h = const_uint(a, tables, bin.ref(a)->right);
+            auto x = strip_paren(a, bin.ref(a)->left).as_any<Binary>();
+            if (h && *h == std::uint64_t(1) << (bits - 1) && x && x.ref(a)->op == BinaryOp::bit_xor &&
+                const_uint(a, tables, x.ref(a)->right) == h) {
+                return true;
+            }
+        }
+        auto from = int_type_of(a, value.ref(a)->type);
+        if (!from) {
+            return false;
+        }
+        auto have = from.ref(a)->bit_size;
+        return from.ref(a)->is_signed ? sign && have <= bits : have + (sign ? 1 : 0) <= bits;
+    }
+
     // 言語内テストを綴る間の名前。
     struct TestNames {
         std::string file;    // 失敗の表示に出す .bgn の名前
@@ -265,6 +307,8 @@ namespace {
         std::set<std::string> paddings;
         // 呼んだ fn (Go の名前。メソッドは `Format.name`)。宣言を出すか・落とすかを決めるのに使う。
         std::set<std::string> called;
+        // 使ったトップレベルの定数 (Go の名前)。飛ばした定数を使う宣言を落とすのに使う。
+        std::set<std::string> consts;
         // 今綴っている format (その format の本体か、メソッドの本体)。裸のメソッド
         // 呼び出し (`value()`) のレシーバが t になるのはこの format のメソッドだけ。
         Node<Format> self_format;
@@ -307,6 +351,10 @@ namespace {
         }
         expected<std::string> call(Node<Call> c);
         expected<std::string> as_type(Node<Expr> value, std::string_view want);
+        // value が文字列のリテラルか、文字列の定数の名前なら、Go の文字列としての綴り。
+        expected<std::optional<std::string>> string_text(Node<Expr> value);
+        // Go の型 go の値 text を、半端な幅の型 t の値に揃える。
+        std::string narrow(std::string text, std::string_view go, Node<IntType> t, precedence::Need need);
         expected<void> stmt(CodeWriter& w, Node<Statement> s);
         expected<void> body(CodeWriter& w, Node<Body> b);
         expected<void> fn_stmt(CodeWriter& w, Node<Statement> s);
@@ -622,7 +670,14 @@ namespace {
                 }
                 return unexpect_loc_error(e, "field {} does not belong to this format", name);
             }
-            if (target.as_any<VariableDefinition>() || target.as_any<Parameter>()) {
+            if (target.as_any<VariableDefinition>()) {
+                if (auto* v = tables.table<ConstantValue>().get(e); v && v->kind == EvalKind::string) {
+                    return unexpect_loc_error(e, "string constant {} used as a value", name);
+                }
+                consts.insert(names.of(name));
+                return names.of(name);
+            }
+            if (target.as_any<Parameter>()) {
                 return names.of(name);
             }
             if (target.as_any<StateVariable>()) {
@@ -673,23 +728,20 @@ namespace {
                 }
                 // バイト列と文字列リテラルの比較 (`magic == "CDF\x01"`)。Go では
                 // string(b) == "..." (比較だけなら確保しない)。
-                auto str = strip_paren(a, br->left).as_any<StrLiteral>();
+                MAYBE(str, string_text(br->left));
                 auto other = br->right;
                 if (!str) {
-                    str = strip_paren(a, br->right).as_any<StrLiteral>();
+                    MAYBE(right, string_text(br->right));
+                    str = std::move(right);
                     other = br->left;
                 }
                 if (str) {
-                    std::string bytes;
-                    if (!futils::base64::decode(str.ref(a)->binary_value, bytes)) {
-                        return unexpect_loc_error(str, "string literal that cannot be decoded");
-                    }
                     auto t = type_of(other);
                     if (!t.starts_with("[") || t.substr(t.find(']') + 1) != "uint8") {
                         return unexpect_loc_error(e, "comparing {} with a string literal", t);
                     }
                     MAYBE(o, as_type(other, "[]uint8"));
-                    auto text = std::format("string({}) {} {}", o, br->op == BinaryOp::equal ? "==" : "!=", go_bytes(bytes));
+                    auto text = std::format("string({}) {} {}", o, br->op == BinaryOp::equal ? "==" : "!=", *str);
                     if (precedence::wrap<GoPrec>(need, br->op)) {
                         return "(" + text + ")";
                     }
@@ -700,6 +752,17 @@ namespace {
                     if (!eq.empty()) {
                         return eq;
                     }
+                }
+                // Go の `==` は、スライスと、長さの違う配列を比べられない。中身を比べる。
+                auto lt = type_of(br->left);
+                auto rt = type_of(br->right);
+                if (lt.starts_with("[") && rt.starts_with("[") && (lt != rt || lt.starts_with("[]"))) {
+                    if (lt.substr(lt.find(']') + 1) != "uint8" || rt.substr(rt.find(']') + 1) != "uint8") {
+                        return unexpect_loc_error(e, "comparing {} with {}", lt, rt);
+                    }
+                    MAYBE(l, as_type(br->left, "[]uint8"));
+                    MAYBE(r, as_type(br->right, "[]uint8"));
+                    return std::format("{}bytes.Equal({}, {})", br->op == BinaryOp::equal ? "" : "!", l, r);
                 }
             }
             if (test && is_compare(br->op) && (format_value(br->left) || format_value(br->right)) &&
@@ -750,10 +813,12 @@ namespace {
         }
         if (auto u = e.as_any<Unary>()) {
             MAYBE(inner, sub(u.ref(a)->target, precedence::unary_operand<GoPrec>()));
-            if (u.ref(a)->op == UnaryOp::minus_sign) {
-                return "-" + inner;
-            }
-            return (type_of(u.ref(a)->target) == "bool" ? "!" : "^") + inner;
+            auto go = type_of(u.ref(a)->target);
+            bool minus = u.ref(a)->op == UnaryOp::minus_sign;
+            auto text = (minus ? "-" : go == "bool" ? "!" : "^") + inner;
+            // 半端な幅 (u4) の値は、その幅で折り返す。符号付きの `!` は幅を出ない。
+            auto t = int_type_of(a, u.ref(a)->target.ref(a)->type);
+            return t && (minus || !t.ref(a)->is_signed) ? narrow(text, go, t, need) : text;
         }
         if (auto c = e.as_any<Cast>()) {
             auto args = c.ref(a)->arguments.ref(a);
@@ -785,7 +850,9 @@ namespace {
                 // 固定長の配列からスライスへ (`<[]u8>(size)`)。Go では変換でなく切り出し。
                 return as_type(value, to);
             }
-            return to + "(" + v + ")";
+            auto text = to + "(" + v + ")";
+            auto t = int_type_of(a, c.ref(a)->type);
+            return t && !fits(a, tables, value, t) ? narrow(text, to, t, need) : text;
         }
         if (auto c = e.as_any<Call>(); c && (callee_fn(a, tables, c) || callee_method(a, tables, c))) {
             return call(c);
@@ -869,7 +936,47 @@ namespace {
 
     // value を Go の型 want の値として綴る。固定長の配列をスライスとして渡すときは
     // 切り出す (`x[:]`)。切り出せるのはアドレスの取れる式だけ。
+    std::string GoPrinter::narrow(std::string text, std::string_view go, Node<IntType> t, precedence::Need need) {
+        auto bits = t.ref(a)->bit_size;
+        auto have = static_cast<std::size_t>(int_bits_of(go));
+        if (have == 0) {
+            have = std::bit_ceil(std::max<std::size_t>(bits, 8));  // 名前の付いた型 (enum)
+        }
+        if (bits == 0 || bits >= have) {
+            return text;
+        }
+        text = t.ref(a)->is_signed ? std::format("{} << {} >> {}", text, have - bits, have - bits)
+                                   : std::format("{} & {}", text, (std::uint64_t(1) << bits) - 1);
+        // Go の & と >> は同じ層。
+        return precedence::wrap<GoPrec>(need, BinaryOp::bit_and) ? "(" + text + ")" : text;
+    }
+
+    expected<std::optional<std::string>> GoPrinter::string_text(Node<Expr> value) {
+        value = strip_paren(a, value);
+        auto* v = tables.table<ConstantValue>().get(value);
+        auto lit = value.as_any<StrLiteral>();
+        if (!lit && !(v && v->kind == EvalKind::string)) {
+            return std::optional<std::string>{};
+        }
+        if (auto r = value.as_any<Reference>()) {
+            auto name = names.of(ident_text(a, r.ref(a)->name));
+            consts.insert(name);
+            return std::optional(name);
+        }
+        std::string bytes;
+        if (!futils::base64::decode(lit ? lit.ref(a)->binary_value : v->string, bytes)) {
+            return unexpect_loc_error(value, "string literal that cannot be decoded");
+        }
+        return std::optional(go_bytes(bytes));
+    }
+
     expected<std::string> GoPrinter::as_type(Node<Expr> value, std::string_view want) {
+        if (want == "[]uint8") {
+            MAYBE(str, string_text(value));
+            if (str) {
+                return "[]uint8(" + *str + ")";
+            }
+        }
         MAYBE(text, expr(value));
         auto have = type_of(value);
         if (want.starts_with("[]") && have.starts_with("[") && !have.starts_with("[]")) {
@@ -1565,6 +1672,30 @@ namespace {
             return ref;
         }
 
+        // decode: 個数 * 要素のバイト数が Go の int に収まるか。収まらない長さの入力は無い。
+        // u16 までの個数はどの幅の int でも収まる。
+        expected<void> check_size(Node<Expr> nbytes) {
+            auto mul = strip_paren(a, nbytes).as_any<Binary>();
+            auto size = mul && mul.ref(a)->op == BinaryOp::mul ? const_uint(a, tables, mul.ref(a)->right) : std::nullopt;
+            if (!size || *size < 2) {
+                return {};
+            }
+            auto count = strip_paren(a, mul.ref(a)->left);
+            auto from = count;
+            if (auto c = from.as_any<Cast>(); c && c.ref(a)->arguments.ref(a)->arguments.size() == 1) {
+                from = c.ref(a)->arguments.ref(a)->arguments[0].ref(a)->value;
+            }
+            if (auto bits = int_bits_of(p.type_of(from)); bits == 8 || bits == 16) {
+                return {};
+            }
+            MAYBE(text, p.sub(count, precedence::operand_need<GoPrec>(BinaryOp::grater, precedence::Side::left)));
+            if (p.type_of(count) != "uint64") {
+                text = "uint64(" + text + ")";
+            }
+            block(std::format("if {} > math.MaxInt/{}", text, *size), "return " + short_err());
+            return {};
+        }
+
         // decode: nbytes (式) か fixed (定数) バイトを手元に揃え、その名前を返す。
         expected<Node<Expr>> acquire(Node<Field> f, Node<Expr> nbytes, std::size_t fixed) {
             auto name = p.names.of(derived_name("in", f));
@@ -1572,6 +1703,7 @@ namespace {
             if (nbytes) {
                 MAYBE(text, p.expr(nbytes));
                 n = p.names.of(derived_name("n", f));
+                MAYBE_VOID(r, check_size(nbytes));
                 w.writeln(n, " := int(", text, ")");
             }
             if (mode == Mode::slice) {
@@ -1748,7 +1880,12 @@ namespace {
             MAYBE(elem, p.type_name(arr.ref(a)->element_type));
             w.writeln(t, " = nil");
             auto e = p.names.of(derived_name("e", f));
-            w.writeln("for ", i, " := 0; ", i, " < int(", n, "); ", i, "++ {");
+            auto count = "int(" + n + ")";
+            if (auto bits = int_bits_of(p.type_of(len)); bits != 8 && bits != 16) {
+                // int に収まらない個数を 0 回の loop にしない。
+                block(std::format("if {} < 0", count), "return " + short_err());
+            }
+            w.writeln("for ", i, " := 0; ", i, " < ", count, "; ", i, "++ {");
             {
                 auto s = w.indent_scope();
                 w.writeln("var ", e, " ", elem);
@@ -2642,6 +2779,7 @@ namespace {
         std::set<std::string> uses;
         std::set<std::string> value_uses;  // スライス越しでないもの (再帰すると Go の型にならない)
         std::set<std::string> fns;         // 呼ぶ fn (Go の名前)
+        std::set<std::string> consts;      // 使うトップレベルの定数 (Go の名前)
     };
 
     void names_in(std::string_view type, std::set<std::string>& out) {
@@ -2821,7 +2959,7 @@ namespace {
         func("Write(w io.Writer) error", std::move(none3),
              {"b, err := t.Append(nil)", "if err != nil {", "\treturn err", "}", "_, err = w.Write(b)"}, "return err");
 
-        Emitted out{.w = std::move(w), .fns = p.called};
+        Emitted out{.w = std::move(w), .fns = p.called, .consts = p.consts};
         for (auto* v : {&dec_states, &enc_states}) {
             for (auto sv : *v) {
                 if (auto t = p.type_name(sv.ref(a)->type)) {
@@ -2893,7 +3031,7 @@ namespace {
             w.write(std::move(body));
         }
         w.writeln("}");
-        Emitted out{.w = std::move(w), .fns = p.called};
+        Emitted out{.w = std::move(w), .fns = p.called, .consts = p.consts};
         for (auto& [_, t] : p.locals) {
             names_in(t, out.uses);
         }
@@ -3142,6 +3280,102 @@ NAST_BACKEND_ENTRY(GoConfig) {
                 d.out.reset();
             }
         }
+        CodeWriter const_body;
+        // トップレベルの定数 (`MAGIC ::= 0x...`)。整数に畳めたものは型を付けない
+        // Go の定数にして、使う側の型に合わせさせる。
+        std::set<std::string> seen_consts;
+        std::set<std::string> skipped_consts;
+        struct Const {
+            std::string name;
+            expected<std::string> text;
+            std::set<std::string> uses;
+        };
+        std::vector<Const> consts;  // 式のまま出す定数
+        std::vector<Node<Statement>> top_statements;
+        for (auto m : modules) {
+            for (auto& s : m.ref(a)->statements) {
+                top_statements.push_back(s);
+            }
+        }
+        for (auto& s : top_statements) {
+            auto def = s.as_any<VariableDefinition>();
+            if (!def || strip_paren(a, def.ref(a)->value).as_any<Import>()) {
+                continue;  // `q ::= import(...)` は名前空間で、値ではない
+            }
+            if (!seen_consts.insert(local_name(name_of(a, def))).second) {
+                continue;
+            }
+            auto name = local_name(name_of(a, def));
+            if (auto v = const_uint(a, tables, def.ref(a)->value)) {
+                const_body.writeln();
+                const_body.writeln("const ", name, " = ", std::to_string(*v));
+                continue;
+            }
+            // `TypeA ::= u16(1)` のような型つきの定数。定数どうしの参照が自分へ
+            // 戻るものは Go で初期化できない。
+            GoPrinter p{.a = a, .tables = tables, .lc = lowering::Context{a, tables}};
+            if (auto* v = tables.table<ConstantValue>().get(def.ref(a)->value); v && v->kind == EvalKind::string) {
+                std::string bytes;
+                if (futils::base64::decode(v->string, bytes)) {
+                    const_body.writeln();
+                    const_body.writeln("const ", name, " = ", go_bytes(bytes));
+                    continue;
+                }
+            }
+            auto text = p.expr(def.ref(a)->value);
+            bool cyclic = false;
+            std::set<std::uint32_t> visited;
+            std::vector<NodeAny> stack{def.ref(a)->value};
+            while (!stack.empty() && !cyclic) {
+                auto cur = stack.back();
+                stack.pop_back();
+                visit_all(a, cur, [&](NodeAny x) {
+                    if (auto r = x.as_any<Reference>()) {
+                        auto* res = tables.table<Resolution>().get(r.ref(a)->name);
+                        if (auto d2 = res ? res->target.as_any<VariableDefinition>() : Node<VariableDefinition>{}) {
+                            if (d2 == def) {
+                                cyclic = true;
+                            }
+                            else if (visited.insert(d2.id()).second) {
+                                stack.push_back(d2.ref(a)->value);
+                            }
+                        }
+                    }
+                    return !cyclic;
+                });
+            }
+            if (cyclic) {
+                text = unexpect_loc_error(def, "refers to itself");
+            }
+            consts.push_back({name, std::move(text), std::move(p.consts)});
+        }
+        // 飛ばした定数を使う定数も飛ばす。
+        for (bool changed = true; changed;) {
+            changed = false;
+            for (auto& k : consts) {
+                if (skipped_consts.contains(k.name)) {
+                    continue;
+                }
+                for (auto& u : k.uses) {
+                    if (k.text && skipped_consts.contains(u)) {
+                        k.text = unexpect_loc_error(n, "uses constant {}, which was skipped", u);
+                    }
+                }
+                if (!k.text) {
+                    skipped_consts.insert(k.name);
+                    changed = true;
+                }
+            }
+        }
+        for (auto& k : consts) {
+            if (!k.text) {
+                skip(std::format("skipped constant {}: {}", k.name, k.text.error().message));
+                continue;
+            }
+            // 三項 (即時の関数) は Go の定数にならないので var にする。
+            const_body.writeln();
+            const_body.writeln(k.text->find("func()") == std::string::npos ? "const " : "var ", k.name, " = ", *k.text);
+        }
         // 飛ばした宣言を使うものを落とす。落とすと次が出るので止まるまで。
         for (bool changed = true; changed;) {
             changed = false;
@@ -3154,6 +3388,17 @@ NAST_BACKEND_ENTRY(GoConfig) {
                     if (it == by_name.end() || !it->second->out) {
                         d.skipped = it == by_name.end() ? std::format("uses undeclared type {}", u)
                                                         : std::format("uses skipped {}", u);
+                        d.out.reset();
+                        changed = true;
+                        break;
+                    }
+                }
+                if (!d.out) {
+                    continue;
+                }
+                for (auto& u : d.out->consts) {
+                    if (skipped_consts.contains(u)) {
+                        d.skipped = std::format("uses constant {}, which was skipped", u);
                         d.out.reset();
                         changed = true;
                         break;
@@ -3201,69 +3446,7 @@ NAST_BACKEND_ENTRY(GoConfig) {
             }
         }
         CodeWriter body;
-        // トップレベルの定数 (`MAGIC ::= 0x...`)。整数に畳めたものは型を付けない
-        // Go の定数にして、使う側の型に合わせさせる。
-        std::set<std::string> seen_consts;
-        std::set<std::string> skipped_consts;
-        std::vector<Node<Statement>> top_statements;
-        for (auto m : modules) {
-            for (auto& s : m.ref(a)->statements) {
-                top_statements.push_back(s);
-            }
-        }
-        for (auto& s : top_statements) {
-            auto def = s.as_any<VariableDefinition>();
-            if (!def || strip_paren(a, def.ref(a)->value).as_any<Import>()) {
-                continue;  // `q ::= import(...)` は名前空間で、値ではない
-            }
-            if (!seen_consts.insert(local_name(name_of(a, def))).second) {
-                continue;
-            }
-            auto name = local_name(name_of(a, def));
-            if (auto v = const_uint(a, tables, def.ref(a)->value)) {
-                body.writeln();
-                body.writeln("const ", name, " = ", std::to_string(*v));
-                continue;
-            }
-            // `TypeA ::= u16(1)` のような型つきの定数。定数どうしの参照が自分へ
-            // 戻るものは Go で初期化できない。
-            GoPrinter p{.a = a, .tables = tables, .lc = lowering::Context{a, tables}};
-            auto text = p.expr(def.ref(a)->value);
-            bool cyclic = false;
-            std::set<std::uint32_t> visited;
-            std::vector<NodeAny> stack{def.ref(a)->value};
-            while (!stack.empty() && !cyclic) {
-                auto cur = stack.back();
-                stack.pop_back();
-                visit_all(a, cur, [&](NodeAny x) {
-                    if (auto r = x.as_any<Reference>()) {
-                        auto* res = tables.table<Resolution>().get(r.ref(a)->name);
-                        if (auto d2 = res ? res->target.as_any<VariableDefinition>() : Node<VariableDefinition>{}) {
-                            if (d2 == def) {
-                                cyclic = true;
-                            }
-                            else if (visited.insert(d2.id()).second) {
-                                stack.push_back(d2.ref(a)->value);
-                            }
-                        }
-                    }
-                    return !cyclic;
-                });
-            }
-            if (cyclic) {
-                skipped_consts.insert(name);
-                skip(std::format("skipped constant {}: refers to itself", name));
-            }
-            else if (!text) {
-                skipped_consts.insert(name);
-                skip(std::format("skipped constant {}: {}", name, text.error().message));
-            }
-            else {
-                // 三項 (即時の関数) は Go の定数にならないので var にする。
-                body.writeln();
-                body.writeln(text->find("func()") == std::string::npos ? "const " : "var ", name, " = ", *text);
-            }
-        }
+        body.write(std::move(const_body));
         for (auto& d : decls) {
             if (d.silent) {
                 continue;

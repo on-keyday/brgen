@@ -70,3 +70,58 @@ fn minus_two() -> i32:
 format FromFn:
     x :i32
     x == minus_two()
+
+# 半端な幅の値は、その幅で折り返す
+enum Kind:
+    :u4
+    data = 1
+    ack = 14
+
+format NarrowCast:
+    a :u8
+    b :u8
+    u8(u4(a)) == b
+format NarrowSigned:
+    a :u8
+    b :i8
+    i8(i4(a)) == b
+format NarrowUnary:
+    a :u4
+    b :u4
+    c :u4
+    d :u4
+    !a == b
+    -c == d
+format NarrowEnum:
+    a :Kind
+    b :Kind
+    !a == b
+
+# 文字列の定数と、可変長どうしの比較
+HIGH ::= "\xff\x80"
+HIGH2 ::= HIGH
+
+format StringConst:
+    a :[2]u8
+    b :[2]u8
+    a == HIGH
+    HIGH2 != b
+format SameBytes:
+    n :u8
+    a :[n]u8
+    b :[..]u8
+    a == b
+
+# int に収まらない長さは、足りない入力として断る
+format Elem:
+    a :u8
+    b :u8
+format LongU32:
+    n :u32
+    x :[n]u16
+format LongU64:
+    n :u64
+    x :[n]u16
+format LongFormats:
+    n :u64
+    x :[n]Elem
