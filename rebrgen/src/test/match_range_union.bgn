@@ -1,0 +1,41 @@
+# A match with branches for values and for ranges, and fields that not all of them have.
+# The getter of a field looks at the branches without it first: `other` is absent for 1,
+# for 2..=4 and for the list, which is one condition of values and ranges.
+
+format MatchRangeUnion:
+    kind :u8
+    match kind:
+        1 => value :u8
+        2..=4 => value :u16
+        5, 8..10 => value :u32
+        .. => other :u8
+    if available(value):
+        value_tail :[value]u8
+    if available(other):
+        other_tail :[other]u8
+
+enum Tag:
+    :u8
+    none = 0
+    first = 1
+    last = 9
+    text = 10
+
+format MatchEnumRangeUnion:
+    tag :Tag
+    match tag:
+        Tag.none => ..
+        Tag.first..=Tag.last => small :u8
+        Tag.text => text_len :u16
+        .. => rest :u32
+    if available(text_len):
+        text :[text_len]u8
+    if available(rest):
+        rest_data :[rest]u8
+
+format MatchRangeUnions:
+    count :u8
+    numbers :[count]MatchRangeUnion
+    tag_count :u8
+    tags :[tag_count]MatchEnumRangeUnion
+    end :u8(0xEE)

@@ -2342,5 +2342,93 @@
         "source": "$WORK_DIR/src/test/range_not_equal.bgn",
         "failure_case": false,
         "hex": true
+    },
+    {
+        "name": "match_range_union",
+        "binary": "$WORK_DIR/test/binary_data/match_range_union/match_range_union.dat",
+        "format_name": "MatchRangeUnions",
+        "source": "$WORK_DIR/src/test/match_range_union.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "cbor_values",
+        "binary": "$WORK_DIR/test/binary_data/cbor/cbor_values.dat",
+        "format_name": "Value",
+        "source": "$WORK_DIR/../example/cbor.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "cbor_indefinite",
+        "binary": "$WORK_DIR/test/binary_data/cbor/cbor_indefinite.dat",
+        "format_name": "Value",
+        "source": "$WORK_DIR/../example/cbor.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "cbor_reserved",
+        "binary": "$WORK_DIR/test/binary_data/cbor/cbor_reserved.dat",
+        "format_name": "Value",
+        "source": "$WORK_DIR/../example/cbor.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "msgpack_values",
+        "binary": "$WORK_DIR/test/binary_data/msgpack/msgpack_values.dat",
+        "format_name": "MsgPack",
+        "source": "$WORK_DIR/../example/msgpack.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "msgpack_str_ends",
+        "binary": "$WORK_DIR/test/binary_data/msgpack/msgpack_str_ends.dat",
+        "format_name": "MsgPack",
+        "source": "$WORK_DIR/../example/msgpack.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "tor_rend_v1",
+        "binary": "$WORK_DIR/test/binary_data/tor_rend/tor_rend_v1.dat",
+        "format_name": "IntroducelCellPlainText",
+        "source": "$WORK_DIR/../example/tor_rend.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "tor_rend_v3",
+        "binary": "$WORK_DIR/test/binary_data/tor_rend/tor_rend_v3.dat",
+        "format_name": "IntroducelCellPlainText",
+        "source": "$WORK_DIR/../example/tor_rend.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "tor_rend_v0",
+        "binary": "$WORK_DIR/test/binary_data/tor_rend/tor_rend_v0.dat",
+        "format_name": "IntroducelCellPlainText",
+        "source": "$WORK_DIR/../example/tor_rend.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "tor_rend_invalid_version",
+        "binary": "$WORK_DIR/test/binary_data/tor_rend/tor_rend_invalid_version.dat",
+        "format_name": "IntroducelCellPlainText",
+        "source": "$WORK_DIR/../example/tor_rend.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "authenticator_data",
+        "binary": "$WORK_DIR/test/binary_data/attestation_object/authenticator_data.dat",
+        "format_name": "AuthenticatorData",
+        "source": "$WORK_DIR/../example/attestation_object.bgn",
+        "failure_case": false,
+        "hex": true
     }
 ]
