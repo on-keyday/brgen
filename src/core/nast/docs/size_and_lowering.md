@@ -1334,6 +1334,13 @@ import した先の fn (`utf8.isUTF8(x)`):
   いない側だけの衝突も断る (corpus には衝突が 0 件で、場合を分ける必要が無い)
 - 進め方の無いループ (`for i := u64(0); i < n; :`) は `for i := ..; cond; {`
 
+下地の無い enum の field と `config.type = T` (map_enum、wimax の message_type):
+
+- 新しい意味は足していない。field の幅は元の front end (type_attribute.cpp:180) が決めた
+  とおり T で読む。バイト順と、どのメンバでもない値を受け入れることは下地のある enum と
+  同じ。encode で T に入らない値は切り詰めずに失敗にする。ebmgen は未対応
+  ("EnumType without base type cannot be used in encoding")
+
 暗黙の変換の段階 C (上の表の、配列の長さ以外の所で cast method を呼ぶ) は調査済み・未着手:
 
 - 確かめたこと

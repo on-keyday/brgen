@@ -244,6 +244,9 @@ namespace brgen::nast::backend::codec {
             if (lowering::xor_key(lc, f) && n > 0) {
                 n--;  // input.xor は配列の口が受け持つ
             }
+            if (lowering::config_type(lc, f) && n > 0) {
+                n--;  // config.type は scalar_shape が読み書きの幅にする
+            }
             return n;
         }
 

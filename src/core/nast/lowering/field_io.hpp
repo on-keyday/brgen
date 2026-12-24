@@ -69,6 +69,10 @@ namespace brgen::nast::lowering {
     // バイト境界に乗る整数 / enum / 浮動小数点でなければ空。
     std::optional<ScalarShape> scalar_shape(Context& c, Node<Field> f, Node<Type> type);
 
+    // field の `config.type = T` (T は整数型)。無ければ空。下地の無い enum の field は
+    // この幅で読み書きする (scalar_shape)。
+    Node<IntType> config_type(Context& c, Node<Field> f);
+
     // `f :[..]u8(input.align = 32)`: 次の境界までの padding。揃える単位をバイトで
     // 返す (32 なら 4)。padding の長さは今の位置 pos (ストリームの先頭からの絶対
     // 位置で、subrange の中でも 0 に戻さない。ADR 0038) から

@@ -210,6 +210,31 @@ namespace brgen::nast::lowering {
         return nullref;
     }
 
+    Node<IntType> config_type(Context& c, Node<Field> f) {
+        auto& a = c.a;
+        auto args = f.ref(a)->arguments.ref(a);
+        if (!args) {
+            return nullref;
+        }
+        for (auto& arg : args->arguments) {
+            auto na = arg.as_any<NamedArgument>();
+            if (!na) {
+                continue;
+            }
+            auto m = strip_paren(a, na.ref(a)->name).as_any<MemberAccess>();
+            if (!m || ident_text(a, m.ref(a)->member) != "type") {
+                continue;
+            }
+            auto base = strip_paren(a, m.ref(a)->base).as_any<SpecialLiteral>();
+            if (!base || base.ref(a)->kind != SpecialLiteralKind::config_) {
+                continue;
+            }
+            auto lit = strip_paren(a, na.ref(a)->value).as_any<TypeLiteral>();
+            return lit ? strip_wrappers(a, lit.ref(a)->literal).as_any<IntType>() : Node<IntType>{};
+        }
+        return nullref;
+    }
+
     Node<Expr> xor_key(Context& c, Node<Field> f) {
         auto& a = c.a;
         auto args = f.ref(a)->arguments.ref(a);
@@ -295,6 +320,11 @@ namespace brgen::nast::lowering {
                 return std::nullopt;
             }
             io = strip_wrappers(a, base.ref(a)->base_type);
+            if (!io && f) {
+                // 下地の無い enum は field の `config.type = T` の幅で読み書きする
+                // (元の front end の type_attribute.cpp:180 が並びを T で数えるのと同じ)。
+                io = config_type(c, f);
+            }
             s.kind = ScalarShape::Kind::enum_;
         }
         else if (auto fl = stripped.as_any<FloatType>()) {

@@ -1,0 +1,10 @@
+# 下地の無い enum を field の config.type の幅で読み書きする形に、位置引数の期待値を
+# 付けたもの (example/wimax.bgn の message_type と同じ形)。
+enum MessageType:
+    UCD
+    DCD
+    DLMAP
+
+format ExpectDLMAP:
+    message_type :MessageType(MessageType.DLMAP, config.type=u8)
+    frame :u8

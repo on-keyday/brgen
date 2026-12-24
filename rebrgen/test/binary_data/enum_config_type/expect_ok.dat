@@ -1,0 +1,3 @@
+# ExpectDLMAP: message_type DLMAP (2) in one byte, frame 9
+02 # message_type
+09 # frame

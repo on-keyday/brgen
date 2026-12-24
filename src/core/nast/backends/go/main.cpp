@@ -2252,6 +2252,21 @@ namespace {
             if (s.kind == lowering::ScalarShape::Kind::float_) {
                 text = std::format("math.Float{}bits({})", bits, text);
             }
+            if (auto et = s.kind == lowering::ScalarShape::Kind::enum_ ? s.type.as_any<EnumType>() : Node<EnumType>{};
+                et && et.ref(a)->base && !et.ref(a)->base.ref(a)->base_type && v) {
+                // 下地の無い enum (Go では int) を config.type の幅で書く。入らない値は
+                // 切り詰めずに失敗にする。
+                auto max = s.bytes >= 8 ? std::string("math.MaxUint64") : std::format("{:#x}", (std::uint64_t{1} << (s.bytes * 8)) - 1);
+                if (s.is_signed) {
+                    auto half = std::uint64_t{1} << (s.bytes * 8 - 1);
+                    block(std::format("if int64({}) < -{:#x} || int64({}) > {:#x}", text, half, text, half - 1),
+                          p.fail(std::format("errors.New({})", go_string(std::string(name_of(a, f)) + " does not fit in the width of config.type"))));
+                }
+                else {
+                    block(std::format("if {} < 0 || uint64({}) > {}", text, text, max),
+                          p.fail(std::format("errors.New({})", go_string(std::string(name_of(a, f)) + " does not fit in the width of config.type"))));
+                }
+            }
             put_uint(order, s.bytes, text);
             return {};
         }

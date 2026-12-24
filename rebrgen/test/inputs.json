@@ -798,5 +798,37 @@
         "source": "$WORK_DIR/src/test/complex_case.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "map_enum_rel",
+        "binary": "$WORK_DIR/test/binary_data/enum_config_type/map_rel.dat",
+        "format_name": "MapEnum",
+        "source": "$WORK_DIR/src/test/map_enum.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "map_enum_empty",
+        "binary": "$WORK_DIR/test/binary_data/enum_config_type/map_empty.dat",
+        "format_name": "MapEnum",
+        "source": "$WORK_DIR/src/test/map_enum.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "enum_config_type_ok",
+        "binary": "$WORK_DIR/test/binary_data/enum_config_type/expect_ok.dat",
+        "format_name": "ExpectDLMAP",
+        "source": "$WORK_DIR/src/test/enum_config_type.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "enum_config_type_bad",
+        "binary": "$WORK_DIR/test/binary_data/enum_config_type/expect_bad.dat",
+        "format_name": "ExpectDLMAP",
+        "source": "$WORK_DIR/src/test/enum_config_type.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]
