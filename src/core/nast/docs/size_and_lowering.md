@@ -1177,8 +1177,13 @@ lowering の文の形を**無条件に**使い、ebm2go より劣化した出力
 - 本体は 1 つで、口ごとに展開する (slice / reader / append)。1 つの本体を
   口の分岐で共有すると、interface に渡すバッファがエスケープ解析でスライスの
   口までヒープに逃げる (udp で測定、`rebrgen/save/cmp/bench`)
-- API は ebm2go と同じ (`DecodeSlice` / `Read` / `Append` と `Decode` /
-  `Encode` / `Write`)。unictest の Go のハーネスがそのまま使える
+- API は ebm2go と同じ (`DecodeSlice` / `Read` / `Append` / `EncodedSize` と
+  `Decode` / `Encode` / `Write`)。unictest の Go のハーネスがそのまま使える
+- 数えるだけの口 (2026-12-24): `EncodedSize()` の本体 `encodedSize(out int)
+  (int, error)` は、encode の本体をもう 1 度、書く代わりにバイト数を足す形に
+  展開したもの。`Walker::counting` を立てると、lowering の文の形からは検査だけを
+  残し (`checks_of`)、バイト数を `count_bytes` に渡す。バッファを作らないので
+  確保は無く、encode が断る値はここでも同じ error で断る
 
 検証は unictest。`rebrgen/test/unictest_nast.json` (CI の `test/unictest.json`
 とは別) と `unictest_setup.py` の nast2 の分岐で、nast の実行ファイルに .bgn を
@@ -1222,6 +1227,16 @@ subrange_align_test / wasm_src2json。止まる理由:
 - `input.xor` (websocket)
 - state 変数 (Requirements が伝播させた state を *Impl の引数で渡す。ebm2go の
   *_impl と同じ形) と format の途中の return
+
+2026-12-24: ハーネスが `EncodedSize()` を必ず呼ぶようになり (bd08b200)、nast2go は
+0/201 に落ちていた (180 は `EncodedSize` が無いためのコンパイルエラー、21 は format を
+生成できていない)。数えるだけの口を足して 180/201 (67 本 × 3 つの口)。残る 21 は
+capnproto / generics_uses_foo / native_endian (netlink) / subrange_align / tar /
+softether / wasm の 7 本で、理由は上の表のとおり。example/ から生成できた 1736 format に
+乱数の入力から組んだ値 (壊した値も含む) を渡し、`Append(nil)` と長さも error も
+同じことを確かめた。合わなかったのは minecraft の `Varint` を使うものだけ: 手書きの
+`fn encode` が自分の field を書き換えるので、何度目の encode かで結果が変わる
+(`Append` を 2 度呼んでも同じことが起きる)。
 
 example/ 全体の `go vet` (`measure.py -j 4`) は 190 本が全 format を生成して
 通過。落ちる 2 本は .bgn 側 (bpf の `magic != A || magic != B` は常に真、

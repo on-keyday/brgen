@@ -9,6 +9,7 @@
 //   DecodeSlice(buf []byte, off *int) error    スライスから。[]byte の field は切り出すだけ (コピーしない)
 //   Read(r io.Reader) error                    reader から
 //   Append(out []byte) ([]byte, error)         out に足す
+//   EncodedSize() (int, error)                 書かずに、確保もせずにバイト数を数える
 //   Decode / Encode / Write                    上の 3 つの薄いラッパ
 //
 // 本体は 1 つ (backend/codec.hpp の Walker が format の Body を歩く) で、
@@ -205,11 +206,14 @@ namespace {
         }
     }
 
-    // 入出力の口。本体はこの 3 つに展開する。
+    // 入出力の口。本体はこの 4 つに展開する。
     enum class Mode : std::uint8_t {
         slice,   // DecodeSlice(buf []byte, off *int) error
         reader,  // Read(r io.Reader) error
         append,  // Append(out []byte) ([]byte, error)
+        // encodedSize(out int) (int, error)。append と同じ形で、[]byte の代わりに
+        // ここまでのバイト数を受けて返す (EncodedSize の本体)。
+        count,
     };
 
     // --- 式と文 ------------------------------------------------------------
@@ -231,9 +235,16 @@ namespace {
         std::vector<std::string> receivers;
         Mode mode = Mode::slice;
 
-        // エラーを返す文。Append は値も返す。
+        // エラーを返す文。Append と encodedSize は値も返す。
         std::string fail(std::string_view err) const {
-            return mode == Mode::append ? std::format("return nil, {}", err) : std::format("return {}", err);
+            switch (mode) {
+                case Mode::append:
+                    return std::format("return nil, {}", err);
+                case Mode::count:
+                    return std::format("return 0, {}", err);
+                default:
+                    return std::format("return {}", err);
+            }
         }
 
         expected<std::string> type_name(Node<Type> t);
@@ -696,7 +707,9 @@ namespace {
         IndentStack ind;
 
         GoCodec(GoPrinter& p, CodeWriter& w, Mode m)
-            : Walker(p.a, p.tables), p(p), w(w), mode(m), ind(w) {}
+            : Walker(p.a, p.tables), p(p), w(w), mode(m), ind(w) {
+            counting = m == Mode::count;
+        }
 
         // ---- 小道具 ----
 
@@ -707,6 +720,20 @@ namespace {
                 w.writeln(line);
             }
             w.writeln("}");
+        }
+
+        // encode: バイト列 (スライスか文字列の綴り) を足す。count の口では長さだけ足す。
+        void put_bytes(std::string_view bytes) {
+            if (mode == Mode::count) {
+                w.writeln("out += len(", bytes, ")");
+                return;
+            }
+            w.writeln("out = append(out, ", bytes, "...)");
+        }
+
+        // ここまでに書いた (数えた) バイト数の綴り。
+        std::string_view written() const {
+            return mode == Mode::count ? "out" : "len(out)";
         }
 
         // スライスの口: 残りが n バイト以上あること。
@@ -869,6 +896,13 @@ namespace {
             return {};
         }
 
+        // count の口: 書くはずのバイト数を足す。
+        expected<void> count_bytes(Node<Expr> n) {
+            MAYBE(text, p.expr(n));
+            w.writeln("out += ", n.as_any<IntLiteral>() ? text : "int(" + text + ")");
+            return {};
+        }
+
         expected<void> declare_group_buffer(Node<Expr> buf, std::size_t max_bytes) {
             auto name = ref_name(buf);
             w.writeln("var ", name, " [", std::to_string(max_bytes), "]byte");
@@ -920,6 +954,9 @@ namespace {
                     break;
                 case Mode::append:
                     block(std::format("if out, err = {}.{}(out{}); err != nil", target, states.empty() ? "Append" : "appendImpl", states), "return nil, err");
+                    break;
+                case Mode::count:
+                    block(std::format("if out, err = {}.encodedSize(out{}); err != nil", target, states), "return 0, err");
                     break;
             }
             (void)impl;
@@ -977,7 +1014,7 @@ namespace {
 
         // `input = input.subrange(n)`: n バイトの部分範囲を作り、inner をその中で
         // スライスの口として綴る。reader の口は n バイトを読んでからスライスに
-        // する。append の口は書いた長さが n と合うかを確かめる。
+        // する。append / count の口は書いた (数えた) 長さが n と合うかを確かめる。
         template <class Inner>
         expected<void> subrange(Node<Field> f, Node<Expr> len, Inner&& inner) {
             MAYBE(n, p.expr(len));
@@ -985,11 +1022,11 @@ namespace {
             auto sub_off = derived_name("subOff", f);
             w.writeln("{");
             ind.enter();
-            if (mode == Mode::append) {
+            if (!decode) {
                 auto start = derived_name("start", f);
-                w.writeln(start, " := len(out)");
+                w.writeln(start, " := ", written());
                 MAYBE_VOID(r, inner());
-                block(std::format("if len(out)-{} != int({})", start, n),
+                block(std::format("if {}-{} != int({})", written(), start, n),
                       p.fail(assert_error("length of " + std::string(name_of(a, f)) + " matches " + unparse_node(a, len))));
                 ind.leave();
                 w.writeln("}");
@@ -1052,6 +1089,11 @@ namespace {
                 return unexpect_loc_error(f, "unnamed array without length");
             }
             MAYBE(t, p.expr(target));
+            if (mode == Mode::count && !is_format) {
+                // 幅の決まった要素。引数は array_until_end が断っているので検査も無い。
+                w.writeln("out += len(", t, ") * ", std::to_string(shape->bytes));
+                return {};
+            }
             if (!decode) {
                 auto idx = b.index(target, b.ref("i"), elem_type);
                 MAYBE(e, p.expr(idx));
@@ -1159,7 +1201,7 @@ namespace {
             if (!decode) {
                 if (target) {
                     MAYBE(t, p.expr(target));
-                    w.writeln("out = append(out, ", t, "...)");
+                    put_bytes(t);
                 }
                 return {};
             }
@@ -1252,7 +1294,11 @@ namespace {
         expected<void> literal_field(Node<Field> f, const std::string& bytes, Node<Expr> target) {
             auto lit = go_bytes(bytes);
             if (!decode) {
-                w.writeln("out = append(out, ", lit, "...)");
+                if (mode == Mode::count) {
+                    w.writeln("out += ", std::to_string(bytes.size()));
+                    return {};
+                }
+                put_bytes(lit);
                 return {};
             }
             auto src = take(f, bytes.size());
@@ -1346,6 +1392,10 @@ namespace {
             if (known(have) && have != "uint8" && have != "int8") {
                 return unexpect_loc_error(call, "output.put of {} (only bytes and formats)", have);
             }
+            if (mode == Mode::count) {
+                w.writeln("out++");
+                return {};
+            }
             w.writeln("out = append(out, byte(", text, "))");
             return {};
         }
@@ -1404,7 +1454,7 @@ namespace {
                 if (s.as_any<Return>().ref(a)->expr) {
                     return unexpect_loc_error(s, "return with a value in encode / decode");
                 }
-                w.writeln(mode == Mode::append ? "return out, nil" : "return nil");
+                w.writeln(decode ? "return nil" : "return out, nil");
             }
             return {};
         }
@@ -1448,6 +1498,10 @@ namespace {
 
         // encode: 1/2/4/8 バイトの値 v を out に足す。
         void put_uint(std::string_view order, std::size_t bytes, std::string_view v) {
+            if (mode == Mode::count) {
+                w.writeln("out += ", std::to_string(bytes));
+                return;
+            }
             if (bytes == 1) {
                 w.writeln("out = append(out, byte(", v, "))");
                 return;
@@ -1550,7 +1604,9 @@ namespace {
                 }
                 return {};
             }
-            w.writeln(v, " := ", uint, "(0)");
+            if (mode != Mode::count) {
+                w.writeln(v, " := ", uint, "(0)");
+            }
             for (auto& m : shape->members) {
                 Node<Expr> value;
                 if (!name_of(a, m.field).empty()) {
@@ -1562,8 +1618,8 @@ namespace {
                 else {
                     value = m.expected;  // 無ければ 0 のまま
                 }
-                if (!value) {
-                    continue;
+                if (!value || mode == Mode::count) {
+                    continue;  // count の口に要るのは上の検査だけ
                 }
                 MAYBE(text, p.expr(value));
                 w.writeln(v, " |= (", uint, "(", text, ") & ", std::to_string(m.mask), ") << ", std::to_string(m.shift));
@@ -1605,9 +1661,13 @@ namespace {
                 if (!fixed) {
                     MAYBE_VOID(r, check_count(target, len));
                 }
+                if (mode == Mode::count) {
+                    put_bytes(t);  // XOR しても長さは変わらない
+                    return {};
+                }
                 auto start = derived_name("start", f);
                 w.writeln(start, " := len(out)");
-                w.writeln("out = append(out, ", t, "[:]...)");
+                put_bytes(t + "[:]");
                 xor_into("out[" + start + ":]", "out[" + start + ":]", k + "[:]");
                 return {};
             }
@@ -1623,7 +1683,10 @@ namespace {
                         read_full(t + "[:]");
                         break;
                     case Mode::append:
-                        w.writeln("out = append(out, ", t, "[:]...)");
+                        put_bytes(t + "[:]");
+                        break;
+                    case Mode::count:
+                        w.writeln("out += ", count);
                         break;
                 }
                 return {};
@@ -1647,8 +1710,9 @@ namespace {
                     w.writeln("}");
                     break;
                 case Mode::append:
+                case Mode::count:
                     MAYBE_VOID(r, check_count(target, len));
-                    w.writeln("out = append(out, ", t, "...)");
+                    put_bytes(t);
                     break;
             }
             return {};
@@ -1753,6 +1817,7 @@ namespace {
         MAYBE(slice, expand(Mode::slice, true));
         MAYBE(reader, expand(Mode::reader, true));
         MAYBE(append, expand(Mode::append, false));
+        MAYBE(count, expand(Mode::count, false));
 
         CodeWriter w;
         w.writeln("type ", name, " struct {");
@@ -1802,8 +1867,12 @@ namespace {
             }
             return out;
         };
-        auto wrapper = [&](std::string_view public_sig, const std::vector<Node<StateVariable>>& v, std::string call) {
+        auto wrapper = [&](std::string_view public_sig, const std::vector<Node<StateVariable>>& v, std::string call,
+                           std::initializer_list<std::string_view> doc = {}) {
             w.writeln();
+            for (auto line : doc) {
+                w.writeln(line);
+            }
             w.writeln("func (t *", name, ") ", public_sig, " {");
             {
                 auto s = w.indent_scope();
@@ -1834,6 +1903,13 @@ namespace {
             wrapper("Append(out []byte) ([]byte, error)", enc_states,
                     std::format("t.appendImpl(out{})", state_args(a, enc_states)));
         }
+        // 数える本体は state の有無によらず encodedSize で、公開の口は 0 から数え始める。
+        func(std::format("encodedSize(out int{}) (int, error)", sig(enc_states)), std::move(count),
+             {"var err error", "_ = err"}, enc_tail);
+        wrapper("EncodedSize() (int, error)", enc_states,
+                std::format("t.encodedSize(0{})", state_args(a, enc_states)),
+                {"// EncodedSize returns how many bytes encoding this value produces, without",
+                 "// encoding it (so a buffer can be allocated once). It fails where encoding would."});
         CodeWriter none;
         func("Decode(buf []byte) ([]byte, error)", std::move(none),
              {"var off int", "if err := t.DecodeSlice(buf, &off); err != nil {", "\treturn nil, err", "}"},
