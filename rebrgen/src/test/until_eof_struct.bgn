@@ -1,0 +1,11 @@
+# Elements read until the end of the input. The input may only end between two
+# elements: one that is cut short is an error, also where the cut falls exactly
+# between two fields of the element.
+format Entry:
+    kind :u8
+    value :u16
+    len :u8
+    data :[len]u8
+
+format UntilEofStruct:
+    entries :[..]Entry

@@ -678,5 +678,61 @@
         "source": "$WORK_DIR/src/test/struct_fixed_array.bgn",
         "failure_case": false,
         "hex": true
+    },
+    {
+        "name": "until_eof_struct",
+        "binary": "$WORK_DIR/test/binary_data/until_eof_struct.dat",
+        "format_name": "UntilEofStruct",
+        "source": "$WORK_DIR/src/test/until_eof_struct.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "until_eof_struct_cut_after_kind",
+        "binary": "$WORK_DIR/test/binary_data/until_eof_struct_cut_after_kind.dat",
+        "format_name": "UntilEofStruct",
+        "source": "$WORK_DIR/src/test/until_eof_struct.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "until_eof_struct_cut_in_value",
+        "binary": "$WORK_DIR/test/binary_data/until_eof_struct_cut_in_value.dat",
+        "format_name": "UntilEofStruct",
+        "source": "$WORK_DIR/src/test/until_eof_struct.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "until_eof_struct_cut_before_data",
+        "binary": "$WORK_DIR/test/binary_data/until_eof_struct_cut_before_data.dat",
+        "format_name": "UntilEofStruct",
+        "source": "$WORK_DIR/src/test/until_eof_struct.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "until_eof_struct_cut_in_data",
+        "binary": "$WORK_DIR/test/binary_data/until_eof_struct_cut_in_data.dat",
+        "format_name": "UntilEofStruct",
+        "source": "$WORK_DIR/src/test/until_eof_struct.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "until_eof_rows",
+        "binary": "$WORK_DIR/test/binary_data/until_eof_rows.dat",
+        "format_name": "UntilEofRows",
+        "source": "$WORK_DIR/src/test/until_eof_rows.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "until_eof_rows_cut_between_points",
+        "binary": "$WORK_DIR/test/binary_data/until_eof_rows_cut_between_points.dat",
+        "format_name": "UntilEofRows",
+        "source": "$WORK_DIR/src/test/until_eof_rows.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]
