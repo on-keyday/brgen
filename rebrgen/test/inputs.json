@@ -1686,5 +1686,13 @@
         "source": "$WORK_DIR/src/test/nested_union_property.bgn",
         "failure_case": false,
         "hex": true
+    },
+    {
+        "name": "union_fixed_array",
+        "binary": "$WORK_DIR/test/binary_data/union_fixed_array.dat",
+        "format_name": "UnionFixedArray",
+        "source": "$WORK_DIR/src/test/union_fixed_array.bgn",
+        "failure_case": false,
+        "hex": true
     }
 ]
