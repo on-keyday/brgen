@@ -34,6 +34,7 @@
 #include "../../backend/entry.hpp"
 #include "../../lowering/available.hpp"
 #include "../../lowering/predicate.hpp"
+#include "../../lowering/endian_variable.hpp"
 
 #include <fnet/util/base64.h>
 #include "../../parse/unparse.h"
@@ -623,7 +624,34 @@ namespace {
             }
             return unexpect_loc_error(e, "name referring to {}", to_string(target.type()));
         }
+        if (auto il = e.as_any<IsLittleEndian>()) {
+            // 実行時に決まる順は endian<id> (little なら true の boolean)、無ければ実行する環境の順。
+            Repr br;
+            br.k = Repr::K::bool_;
+            if (auto order = il.ref(a)->order) {
+                auto* var = tables.table<LoweredEndianVariable>().get(order);
+                if (!var) {
+                    return unexpect_loc_error(e, "byte order decided at run time, but its variable is not placed");
+                }
+                return Val{local_name(ident_text(a, var->name)), br};
+            }
+            return Val{"nativeLittle", br};
+        }
         if (auto m = e.as_any<MemberAccess>()) {
+            if (auto text = unparse_node(a, e); text.starts_with("config.endian.")) {
+                // input.endian の値。endian<id> と同じく little なら true
+                Repr br;
+                br.k = Repr::K::bool_;
+                if (text == "config.endian.little") {
+                    return Val{"true", br};
+                }
+                if (text == "config.endian.big") {
+                    return Val{"false", br};
+                }
+                if (text == "config.endian.native") {
+                    return Val{"nativeLittle", br};
+                }
+            }
             auto mr = m.ref(a);
             auto base = strip_paren(a, mr->base);
             auto member = ident_text(a, mr->member);
@@ -1244,6 +1272,50 @@ namespace {
             return mode == Mode::count ? "c.n" : "w.off";
         }
 
+        // `input.endian = ...` の値 (config.endian.* とその三項) を「little か」の boolean に綴る。
+        expected<std::string> endian_value(Node<Expr> e) {
+            auto s = strip_paren(a, e);
+            if (auto c = s.as_any<Cond>()) {
+                MAYBE(cond, p.expr(c.ref(a)->cond));
+                MAYBE(then, endian_value(c.ref(a)->then));
+                MAYBE(els, endian_value(c.ref(a)->els));
+                return std::format("({} ? {} : {})", cond.text, then, els);
+            }
+            auto text = unparse_node(a, s);
+            if (text == "config.endian.little") {
+                return std::string("true");
+            }
+            if (text == "config.endian.big") {
+                return std::string("false");
+            }
+            if (text == "config.endian.native") {
+                return std::string("nativeLittle");
+            }
+            return unexpect_loc_error(e, "input.endian set to {} (only config.endian.big / little / native and conditionals of them are supported)", text);
+        }
+
+        // 順の指定の位置。実行時に決まる順を読む field のために endian<id> を置く
+        // (lowering/endian_variable。値は代入の位置で 1 度だけ評価する)。endian<id> は
+        // little なら true。スコープは bind の EndianScope が決めていて、腕の中の指定は
+        // その腕の block の中だけに効く。変数もその block に置くので範囲が一致する。
+        expected<void> directive(Node<Statement> s) {
+            auto so = s.as_any<SpecifyOrder>();
+            if (!so || so.ref(a)->name != "input.endian") {
+                return {};
+            }
+            auto* var = lowering::lower_endian_variable(lc, so);
+            if (!var) {
+                return {};
+            }
+            MAYBE(v, endian_value(var->value));
+            auto name = local_name(ident_text(a, var->name));
+            Repr br;
+            br.k = Repr::K::bool_;
+            p.locals[name] = br;
+            w.writeln("const ", name, " = ", v, ";");
+            return {};
+        }
+
         // ---- Walker の既定の無い口 ----
 
         expected<void> emit_statement(Node<Statement> s) {
@@ -1822,12 +1894,18 @@ namespace {
         }
 
         expected<void> scalar(Node<Field> f, const lowering::ScalarShape& s, Node<Expr> target) {
-            bool order_known = s.order != Endian::unspec || s.native_order;
+            std::string dynamic;  // 実行時に決まる順の変数 (endian<id>)
+            if (s.dynamic_order) {
+                if (auto* var = tables.table<LoweredEndianVariable>().get(s.dynamic_order)) {
+                    dynamic = local_name(ident_text(a, var->name));
+                }
+            }
+            bool order_known = s.order != Endian::unspec || s.native_order || !dynamic.empty();
             if (!native_width(s.bytes) || !order_known) {
                 return Walker::scalar(f, s, target);  // lowering の文の形
             }
             auto kind = view_kind(s);
-            auto little = little_arg(s.order, s.native_order);
+            auto little = dynamic.empty() ? little_arg(s.order, s.native_order) : dynamic;
             auto n = std::to_string(s.bytes);
             auto ex = field_args(a, f).expected;
             bool is_float = s.kind == lowering::ScalarShape::Kind::float_;

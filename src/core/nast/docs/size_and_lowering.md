@@ -1291,6 +1291,17 @@ state は本体の引数で受け、公開の関数が `{} as State` を作っ�
 example/ と rebrgen/src/test/ の 352 本はどれも出力を出し、node で読み込めないのは
 feature_test/recurse_defs (定数の循環、.bgn 側) だけ。型の検査 (tsc) はこの環境に無い。
 
+実行時に決まるバイト順 (2026-12-24)。`input.endian = ...` の位置 (Walker の `directive()`)
+で `lowering::lower_endian_variable` の `endian<id>` を `const endian<id> = <little なら true>`
+として置き、その指定が効く field は `DataView` の little 引数にこの変数を渡す。値は
+`config.endian.big / little / native` とその三項だけを受ける (bool の値 — omg_cdr の
+`input.endian = endian.is_little_endian` — は bind が意味を決めていないので理由つきで断る)。
+変数は指定の書かれた block に置くので、届く範囲は bind の「endian のスコープ」と同じ
+(腕の中の指定は腕の外の field に効かない、入れ子の format に引き継がない)。
+example/bpf.bgn の BPFHeader は `config.endian = ...` と書いていて、これは parse で
+Metadata になり誰も解釈しない。そのため header の field は既定の big で読まれる
+(.bgn 側。`input.endian` の誤りと思われる)。
+
 ## 5. EBM との差 (訂正を含む)
 
 「置く側が違う」と書きかけたが誤り。EBM も emit 時にホイストしている:
