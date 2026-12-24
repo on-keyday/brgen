@@ -610,6 +610,17 @@ DEFINE_VISITOR(entry_before) {
             return source_expr;  // for int literals, just return the literal without a cast (Zig can infer the type)
         }
         MAYBE(target_type, ctx.visit(tctx.type));
+        MAYBE(extension, sign_extension_of_cast(tctx));
+        if (extension && !ctx.is(ebm::TypeKind::USIZE, tctx.type_cast_desc.from_type)) {
+            MAYBE(source_type, ctx.get(tctx.type_cast_desc.from_type));
+            const auto source_size = source_type.body.size();
+            if (source_size && source_size->value() > extension->bits) {
+                // Take the low bits. @intCast panics if the value does not fit
+                return CODE("@as(", target_type.to_writer(), ", @bitCast(@as(u", std::to_string(extension->bits), ", @truncate(",
+                            source_type.body.kind == ebm::TypeKind::INT ? "@as(u" + std::to_string(source_size->value()) + ", @bitCast(" : "",
+                            source_expr.to_writer(), source_type.body.kind == ebm::TypeKind::INT ? "))" : "", "))))");
+            }
+        }
         auto cast_kind = tctx.type_cast_desc.cast_kind;
         // Decided by the types: the converter classifies this cast as OTHER, not ARRAY_TO_VECTOR
         if (ctx.is(ebm::TypeKind::VECTOR, tctx.type) && ctx.is(ebm::TypeKind::ARRAY, tctx.type_cast_desc.from_type)) {
