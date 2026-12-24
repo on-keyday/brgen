@@ -108,4 +108,105 @@ namespace ebm2rust {
         }
         return comp;
     }
+    // The READ_DATA that looks for the terminator of `xs :[..]P  :"\r\n"` in front of each
+    // element, if `loop` is such a loop.
+    ebmgen::expected<ebm::StatementRef> get_terminator_peek(auto&& ctx, const ebm::LoopStatement& loop) {
+        if (loop.loop_type == ebm::LoopType::INFINITE) {
+            if (auto block = ctx.template get_field<"block">(loop.body)) {
+                for (auto& child : block->container) {
+                    if (auto io = ctx.template get_field<"read_data">(child); io && io->attribute.is_peek()) {
+                        return child;
+                    }
+                }
+            }
+        }
+        return ebm::StatementRef{};
+    }
+
+    // A reader with bytes put back in front of it, for decode functions that look for a
+    // terminator. The function that made it reads those bytes before it returns.
+    void write_peek_reader(auto& w, bool is_async, bool buffered) {
+        w.write_unformatted(R"(struct BrgenPeekReader<'a, R: ?Sized> {
+    inner: &'a mut R,
+    ahead: Vec<u8>,
+    position: usize,
+}
+impl<'a, R: ?Sized> BrgenPeekReader<'a, R> {
+    fn new(inner: &'a mut R) -> Self {
+        BrgenPeekReader { inner, ahead: Vec::new(), position: 0 }
+    }
+    fn unread(&mut self, data: &[u8]) {
+        self.ahead.drain(..self.position);
+        self.position = 0;
+        self.ahead.splice(0..0, data.iter().copied());
+    }
+}
+)");
+        if (!is_async) {
+            w.write_unformatted(R"(impl<'a, R: std::io::Read + ?Sized> std::io::Read for BrgenPeekReader<'a, R> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        if self.position == self.ahead.len() {
+            return self.inner.read(buf);
+        }
+        let n = buf.len().min(self.ahead.len() - self.position);
+        buf[..n].copy_from_slice(&self.ahead[self.position..self.position + n]);
+        self.position += n;
+        Ok(n)
+    }
+}
+)");
+            if (buffered) {
+                w.write_unformatted(R"(impl<'a, R: std::io::BufRead + ?Sized> std::io::BufRead for BrgenPeekReader<'a, R> {
+    fn fill_buf(&mut self) -> std::io::Result<&[u8]> {
+        if self.position == self.ahead.len() {
+            return self.inner.fill_buf();
+        }
+        Ok(&self.ahead[self.position..])
+    }
+    fn consume(&mut self, amount: usize) {
+        if self.position == self.ahead.len() {
+            self.inner.consume(amount);
+        } else {
+            self.position += amount;
+        }
+    }
+}
+)");
+            }
+            return;
+        }
+        w.write_unformatted(R"(impl<'a, R: tokio::io::AsyncRead + Unpin> tokio::io::AsyncRead for BrgenPeekReader<'a, R> {
+    fn poll_read(self: std::pin::Pin<&mut Self>, cx: &mut std::task::Context<'_>, buf: &mut tokio::io::ReadBuf<'_>) -> std::task::Poll<std::io::Result<()>> {
+        let this = self.get_mut();
+        if this.position == this.ahead.len() {
+            return std::pin::Pin::new(&mut *this.inner).poll_read(cx, buf);
+        }
+        let n = buf.remaining().min(this.ahead.len() - this.position);
+        buf.put_slice(&this.ahead[this.position..this.position + n]);
+        this.position += n;
+        std::task::Poll::Ready(Ok(()))
+    }
+}
+)");
+        if (buffered) {
+            w.write_unformatted(R"(impl<'a, R: tokio::io::AsyncBufRead + Unpin> tokio::io::AsyncBufRead for BrgenPeekReader<'a, R> {
+    fn poll_fill_buf(self: std::pin::Pin<&mut Self>, cx: &mut std::task::Context<'_>) -> std::task::Poll<std::io::Result<&[u8]>> {
+        let this = self.get_mut();
+        if this.position == this.ahead.len() {
+            return std::pin::Pin::new(&mut *this.inner).poll_fill_buf(cx);
+        }
+        std::task::Poll::Ready(Ok(&this.ahead[this.position..]))
+    }
+    fn consume(self: std::pin::Pin<&mut Self>, amount: usize) {
+        let this = self.get_mut();
+        if this.position == this.ahead.len() {
+            std::pin::Pin::new(&mut *this.inner).consume(amount);
+        } else {
+            this.position += amount;
+        }
+    }
+}
+)");
+        }
+    }
 }  // namespace ebm2rust
