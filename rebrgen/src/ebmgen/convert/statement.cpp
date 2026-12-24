@@ -1110,12 +1110,20 @@ namespace ebmgen {
             }
         };
         if (node->arguments && node->arguments->arguments.size()) {
-            if (node->arguments->arguments.size() != 1) {
-                return unexpect_error("Currently field argument must be 1");
+            // `x :u8(a, b)`: x is one of them, as in a branch of a match
+            ebm::ExpressionRef eq;
+            for (auto& argument : node->arguments->arguments) {
+                EBMA_CONVERT_EXPRESSION(cond, argument);
+                MAYBE(one, ctx.get_expression_converter().convert_equal(def_id, cond));
+                if (is_nil(eq)) {
+                    eq = one;
+                }
+                else {
+                    EBMU_BOOL_TYPE(bool_type);
+                    EBM_BINARY_OP(ored, ebm::BinaryOp::logical_or, bool_type, eq, one);
+                    eq = ored;
+                }
             }
-            EBMA_CONVERT_EXPRESSION(cond, node->arguments->arguments[0]);
-            EBMU_BOOL_TYPE(bool_type);
-            MAYBE(eq, ctx.get_expression_converter().convert_equal(def_id, cond));
             MAYBE(assert_, assert_statement(ctx, eq));
             assert_stmt = assert_;
         }
