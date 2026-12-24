@@ -291,6 +291,18 @@ DEFINE_VISITOR(entry_before) {
         return w;
     };
 
+    config.type_cast_custom = [](Context_Expression_TYPE_CAST& ctx) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        MAYBE(extension, sign_extension_of_cast(ctx));
+        if (extension) {
+            // An integer has no width here: take the low bits and give the sign bit its weight
+            MAYBE(source, ctx.visit(extension->source));
+            const std::uint64_t sign = std::uint64_t(1) << (extension->bits - 1);
+            return CODE(std::format("((({} & 0x{:x}) ^ 0x{:x}) - 0x{:x})", source.to_string(), sign | (sign - 1), sign, sign));
+        }
+        return pass;
+    };
+
     config.read_data_custom = [](Context_Statement_READ_DATA& ctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         if (ctx.read_data.attribute.is_peek() && (ctx.read_data.lowered_statement() || !is_bytes_type(ctx, ctx.read_data.data_type))) {
