@@ -92,7 +92,7 @@ enum ExtensionType:
     key_share = 51
     quic_transport_parameters = 0x39
     ech_outer_extensions = 0xfd00
-    encrypted_client_hello = 0x65037 # may be currently
+    encrypted_client_hello = 0xfe0d
 
 #TODO(on-keyday): make vector type generic!
 
