@@ -46,22 +46,52 @@ inline bool is_full_upper(const std::string& s) {
     return true;
 }
 
+// Go name of a declaration before collision handling.
+inline void go_base_name(std::string& name) {
+    if (name.contains(".") || is_full_upper(name)) {
+        return;
+    }
+    // ADR 0039: the compiler-synthesized RuntimeState companion parameter /
+    // wrapper local. lowerCamel keeps it unexported and avoids colliding
+    // with the `RuntimeState` struct type name.
+    if (name == "runtime_state") {
+        name = "runtimeState";
+        return;
+    }
+    name = to_camel_case(name, true);
+}
+
 DEFINE_VISITOR(pre_visitor) {
     using namespace CODEGEN_NAMESPACE;
     /*here to write the hook*/
-    ctx.module().set_identifier_modifier(
-        [](ebm::StatementRef ref, std::string& name) {
-            if (name.contains(".") || is_full_upper(name)) {
+    // A local or parameter named after a type (state variable `s :S` becomes `S`)
+    // hides the type inside the function: `S := S{}` then `Y := S{}` fails.
+    // Such names get a `_` suffix; a camel-cased name never ends with `_`.
+    // The mapping tables are not built yet here, so the type names are collected on first use.
+    auto& module = ctx.module();
+    module.set_identifier_modifier(
+        [&module, type_names = std::optional<std::unordered_set<std::string>>()](ebm::StatementRef ref, std::string& name) mutable {
+            go_base_name(name);
+            auto kind = module.get_statement_kind(ref);
+            if (!kind || (*kind != ebm::StatementKind::VARIABLE_DECL && *kind != ebm::StatementKind::PARAMETER_DECL)) {
                 return;
             }
-            // ADR 0039: the compiler-synthesized RuntimeState companion parameter /
-            // wrapper local. lowerCamel keeps it unexported and avoids colliding
-            // with the `RuntimeState` struct type name.
-            if (name == "runtime_state") {
-                name = "runtimeState";
-                return;
+            if (!type_names) {
+                type_names.emplace();
+                for (auto& stmt : module.module().statements) {
+                    if (stmt.body.kind != ebm::StatementKind::STRUCT_DECL && stmt.body.kind != ebm::StatementKind::ENUM_DECL) {
+                        continue;
+                    }
+                    if (auto id = module.get_identifier(stmt.id)) {
+                        std::string type_name = id->body.data;
+                        go_base_name(type_name);
+                        type_names->insert(std::move(type_name));
+                    }
+                }
             }
-            name = to_camel_case(name, true);
+            if (type_names->contains(name)) {
+                name += "_";
+            }
         });
     return pass;
 }
