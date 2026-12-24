@@ -105,6 +105,11 @@ DEFINE_VISITOR(Expression_TYPE_CAST_before) {
             return CODE("math.Float64frombits(", source_expr_str.to_writer(), ")");
         }
     }
+    MAYBE(extension, sign_extension_of_cast(ctx));
+    if (extension && extension->shift() != 0) {
+        MAYBE(source_expr_str, ctx.visit(extension->source));
+        return CODE(std::format("(int{0}(uint{0}({1}) << {2}) >> {2})", extension->storage, source_expr_str.to_string(), extension->shift()));
+    }
     /*here to write the hook*/
     return pass;
 }

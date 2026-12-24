@@ -1360,7 +1360,7 @@ DEFINE_VISITOR(entry_before) {
         return output;
     };
 
-    config.type_cast_custom = [](Context_Expression_TYPE_CAST& ctx) -> expected<Result> {
+    auto convert_integer = [](Context_Expression_TYPE_CAST& ctx) -> expected<Result> {
         // user-defined cast function: the lowered call embeds the source
         if (ctx.type_cast_desc.cast_kind == ebm::CastType::FUNCTION_CAST) {
             if (auto call = ctx.type_cast_desc.cast_call()) {
@@ -1509,6 +1509,20 @@ DEFINE_VISITOR(entry_before) {
                 return unexpect_error("llvm cast: unsupported cast kind {} ({} -> {})", to_string(ctx.type_cast_desc.cast_kind), fs, ts);
             }
         }
+    };
+    config.type_cast_custom = [convert_integer](Context_Expression_TYPE_CAST& ctx) -> expected<Result> {
+        MAYBE(converted, convert_integer(ctx));
+        MAYBE(extension, sign_extension_of_cast(ctx));
+        if (!extension || extension->shift() == 0) {
+            return converted;
+        }
+        MAYBE(got, ctx.get_writer());
+        MAYBE(type, ctx.visit(ctx.type));
+        auto shifted = ebm2llvm::next_tmp(ctx);
+        got.get().writeln(shifted, " = shl ", type.to_writer(), " ", converted.to_writer(), ", ", std::to_string(extension->shift()));
+        auto extended = ebm2llvm::next_tmp(ctx);
+        got.get().writeln(extended, " = ashr ", type.to_writer(), " ", shifted, ", ", std::to_string(extension->shift()));
+        return Result(extended);
     };
 
     config.return_visitor = [](Context_Statement_RETURN& ctx) -> expected<Result> {

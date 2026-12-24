@@ -40,6 +40,15 @@ DEFINE_VISITOR(entry_before) {
         }
         return pass;
     };
+    ctx.config().type_cast_custom = [](Context_Expression_TYPE_CAST& tctx) -> expected<Result> {
+        MAYBE(extension, sign_extension_of_cast(tctx));
+        if (extension && extension->shift() != 0) {
+            MAYBE(source, tctx.visit(extension->source));
+            // The left shift of a negative integer is undefined, so it is unsigned
+            return CODE(std::format("((int{0}_t)(uint{0}_t)((uint{0}_t)({1}) << {2}) >> {2})", extension->storage, source.to_string(), extension->shift()));
+        }
+        return pass;
+    };
     ctx.config().array_type_wrapper = [&](Context_Type_ARRAY& ctx) -> expected<Result> {
         bool old_inner = ctx.config().inner_element_type;
         ctx.config().inner_element_type = true;
