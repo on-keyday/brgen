@@ -1530,7 +1530,7 @@ DEFINE_VISITOR(entry_before) {
     // coerce implicitly; emitting `number(x)` would be a TypeError because
     // `number` isn't a callable. Likewise `bigint(x)` is invalid; we use
     // the `BigInt`/`Number` builtins instead.
-    config.type_cast_custom = [use_bigint](Context_Expression_TYPE_CAST& tctx) -> expected<Result> {
+    auto render_type_cast = [use_bigint](Context_Expression_TYPE_CAST& tctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         MAYBE(target_t, tctx.get(tctx.type));
         if (auto lw = tctx.type_cast_desc.cast_call()) {
@@ -1625,6 +1625,39 @@ DEFINE_VISITOR(entry_before) {
         }
         // Both bigint or both number -> the cast is a no-op at the JS layer.
         return src;
+    };
+    config.type_cast_custom = [render_type_cast, is_js](Context_Expression_TYPE_CAST& tctx) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        MAYBE(value, render_type_cast(tctx));
+        if (is_js) {
+            return value;
+        }
+        // The value stays as it is, but its static type does not narrow by itself:
+        // an enum is a union of its members, and a variant one of its alternatives.
+        MAYBE(target_type, tctx.get(tctx.type));
+        const auto target_kind = target_type.body.kind;
+        const auto source_kind = tctx.get_kind(tctx.type_cast_desc.from_type);
+        const bool to_enum = target_kind == ebm::TypeKind::ENUM && get_id(tctx.type_cast_desc.from_type) != get_id(tctx.type);
+        const bool from_variant = source_kind == ebm::TypeKind::VARIANT && target_kind != ebm::TypeKind::VARIANT &&
+                                  target_kind != ebm::TypeKind::OPTIONAL && target_kind != ebm::TypeKind::PTR;
+        if (!to_enum && !from_variant) {
+            return value;
+        }
+        MAYBE(type_name, tctx.visit(tctx.type));
+        if (from_variant) {
+            // Alternatives that all render as the target (u8 | u16) need no narrowing
+            MAYBE(source_type, tctx.get(tctx.type_cast_desc.from_type));
+            MAYBE(variant, source_type.body.variant_desc());
+            bool narrows = false;
+            for (auto& alternative : variant.members.container) {
+                MAYBE(alternative_name, tctx.visit(alternative));
+                narrows = narrows || alternative_name.to_string() != type_name.to_string();
+            }
+            if (!narrows) {
+                return value;
+            }
+        }
+        return CODE("(", value.to_writer(), " as ", type_name.to_writer(), ")");
     };
 
     // Default value -----------------------------------------------------------
