@@ -2430,5 +2430,13 @@
         "source": "$WORK_DIR/../example/attestation_object.bgn",
         "failure_case": false,
         "hex": true
+    },
+    {
+        "name": "match_without_target",
+        "binary": "$WORK_DIR/test/binary_data/match_without_target/match_without_target.dat",
+        "format_name": "MatchWithoutTarget",
+        "source": "$WORK_DIR/src/test/match_without_target.bgn",
+        "failure_case": false,
+        "hex": true
     }
 ]
