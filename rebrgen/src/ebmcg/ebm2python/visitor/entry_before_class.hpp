@@ -300,6 +300,13 @@ DEFINE_VISITOR(entry_before) {
             const std::uint64_t sign = std::uint64_t(1) << (extension->bits - 1);
             return CODE(std::format("((({} & 0x{:x}) ^ 0x{:x}) - 0x{:x})", source.to_string(), sign | (sign - 1), sign, sign));
         }
+        // The way back: a negative integer is its low bits as an unsigned one
+        MAYBE(cast_type, ctx.get(ctx.type));
+        const auto unsigned_size = cast_type.body.size();
+        if (cast_type.body.kind == ebm::TypeKind::UINT && ctx.is(ebm::TypeKind::INT, ctx.type_cast_desc.from_type) && unsigned_size && unsigned_size->value() <= 64) {
+            MAYBE(source, ctx.visit(ctx.type_cast_desc.source_expr));
+            return CODE(std::format("({} & 0x{:x})", source.to_string(), ~std::uint64_t(0) >> (64 - unsigned_size->value())));
+        }
         return pass;
     };
 
