@@ -1070,5 +1070,21 @@
         "source": "$WORK_DIR/src/test/routed_bits_open_arm.bgn",
         "failure_case": false,
         "hex": true
+    },
+    {
+        "name": "routed_bits_start_in_arms_arm0",
+        "binary": "$WORK_DIR/test/binary_data/routed_bits_start_in_arms_arm0.dat",
+        "format_name": "RoutedBitsStartInArms",
+        "source": "$WORK_DIR/src/test/routed_bits_start_in_arms.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "routed_bits_start_in_arms_arm1",
+        "binary": "$WORK_DIR/test/binary_data/routed_bits_start_in_arms_arm1.dat",
+        "format_name": "RoutedBitsStartInArms",
+        "source": "$WORK_DIR/src/test/routed_bits_start_in_arms.bgn",
+        "failure_case": false,
+        "hex": true
     }
 ]

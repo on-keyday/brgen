@@ -1,0 +1,14 @@
+# The group starts in the arms of a branch and ends after it. Both arms leave the same
+# number of bits, so `b` always ends on a byte boundary.
+# The values after the constants are asserted at the end so that decoding checks each
+# field; comparing the encoded bytes alone would miss a decoder and an encoder that
+# are wrong in the same way.
+format RoutedBitsStartInArms:
+    k :u8
+    if k == 0:
+        a :u4(0x7)
+    else:
+        c :u4(0x5)
+    b :u4
+    d :u8(0xb4)
+    b == 0x3
