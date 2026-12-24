@@ -482,6 +482,6 @@ format HKDFLabelDetail:
     context :Context
 
 format HKDFLabel:
-    length :u16
-    label :HKDFLabelDetail(input = input.subrange(length))
+    length :u16 # the length of the output of HKDF-Expand-Label, not of what follows
+    label :HKDFLabelDetail
 
