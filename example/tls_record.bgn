@@ -366,6 +366,7 @@ format CertificateRequest:
     extensions.length >= 2
 
 enum CertificateType:
+    :u8
     X509 = 0
     RawPublicKey = 2
 
@@ -417,6 +418,7 @@ format NewSessionTicket:
     extensions :Extensions
 
 enum KeyUpdateRequest:
+    :u8
     update_not_requested = 0
     update_requested = 1
 
