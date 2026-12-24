@@ -1360,13 +1360,38 @@ namespace ebmgen {
         return {};
     }
 
+    // `target = value` between integers of different types (`len = val` with len :u64
+    // and val :u8): the front end accepts it, so make the conversion explicit as the
+    // binary operators and compound assignments do. Other kinds are left as they are.
+    expected<ebm::ExpressionRef> cast_assigned_integer(ConverterContext& ctx, ebm::ExpressionRef target, ebm::ExpressionRef value) {
+        MAYBE(target_expr, ctx.repository().get_expression(target));
+        MAYBE(value_expr, ctx.repository().get_expression(value));
+        auto target_type = target_expr.body.type;
+        auto value_type = value_expr.body.type;
+        if (get_id(target_type) == get_id(value_type)) {
+            return value;
+        }
+        auto is_integer = [&](ebm::TypeRef ref) -> expected<bool> {
+            MAYBE(type, ctx.repository().get_type(ref));
+            return type.body.kind == ebm::TypeKind::INT || type.body.kind == ebm::TypeKind::UINT || type.body.kind == ebm::TypeKind::USIZE;
+        };
+        MAYBE(target_is_integer, is_integer(target_type));
+        MAYBE(value_is_integer, is_integer(value_type));
+        if (!target_is_integer || !value_is_integer) {
+            return value;
+        }
+        EBM_CAST(casted, target_type, value_type, value);
+        return casted;
+    }
+
     expected<void> StatementConverter::convert_statement_impl(const std::shared_ptr<ast::Binary>& node, ebm::StatementRef id, ebm::StatementBody& body) {
         auto assign_with_op = convert_assignment_binary_op(node->op);
         if (node->op == ast::BinaryOp::assign) {
             body.kind = ebm::StatementKind::ASSIGNMENT;
             EBMA_CONVERT_EXPRESSION(target_ref, node->left);
             body.target(target_ref);
-            EBMA_CONVERT_EXPRESSION(value_ref, node->right);
+            EBMA_CONVERT_EXPRESSION(converted_value, node->right);
+            MAYBE(value_ref, cast_assigned_integer(ctx, target_ref, converted_value));
             body.value(value_ref);
             MAYBE_VOID(ok, may_mark_self_modified(ctx, target_ref));
             MAYBE_VOID(fs, maybe_wrap_field_store(ctx, body, target_ref, value_ref));
