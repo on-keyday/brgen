@@ -1325,6 +1325,12 @@ example/bpf.bgn の BPFHeader は `config.endian = ...` と書いていて、こ
 Metadata になり誰も解釈しない。そのため header の field は既定の big で読まれる
 (.bgn 側。`input.endian` の誤りと思われる)。
 
+fn の判定のうち言語に依らないもの (呼べる fn か、断る条件、どの道でも return で終わるか、
+fn encode が自分の field に代入するか) は `backend/function.hpp` に置いた (2026-12-24)。
+文面は nast2go と同じ。今は nast2ts だけが使い、nast2go の切り替えは別に行う。
+fn encode の判定で、nast2ts でも avro の Int / Long、llvm_ir の VBR、thrift_compact_protocol の
+Struct を断るようになった (encodedSizeX が値を書き換えていた)。
+
 ## 5. EBM との差 (訂正を含む)
 
 「置く側が違う」と書きかけたが誤り。EBM も emit 時にホイストしている:

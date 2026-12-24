@@ -36,6 +36,7 @@
 #include "../../lowering/predicate.hpp"
 #include "../../lowering/endian_variable.hpp"
 #include "../../backend/precedence.hpp"
+#include "../../backend/function.hpp"
 
 #include <fnet/util/base64.h>
 #include "../../parse/unparse.h"
@@ -1269,36 +1270,6 @@ namespace {
         return out;
     }
 
-    bool ends_terminal(Arena& a, Node<Body> b) {
-        if (!b || b.ref(a)->statements.empty()) {
-            return false;
-        }
-        auto last = b.ref(a)->statements.back();
-        if (last.as_any<Return>()) {
-            return true;
-        }
-        auto loop = last.as_any<Loop>();
-        if (!loop || loop.ref(a)->condition) {
-            return false;
-        }
-        bool breaks = false;
-        visit_all(a, loop.ref(a)->body, [&](NodeAny n) {
-            if (n.as_any<Loop>() || n.as_any<RangeLoop>()) {
-                return false;
-            }
-            if (n.as_any<Break>()) {
-                breaks = true;
-            }
-            return !breaks;
-        });
-        return !breaks;
-    }
-
-    Node<Format> format_of(Arena& a, Node<Type> t) {
-        auto s = strip_wrappers(a, t).as_any<StructType>();
-        return s ? s.ref(a)->base.as_any<Format>() : Node<Format>{};
-    }
-
     using Walker = codec::Walker<struct TsCodec>;
 
     // 本体を 1 つの口に展開する。
@@ -2308,6 +2279,10 @@ namespace {
         if ((state && state->decode_kind == FormatKind::custom && !custom_decode) ||
             (state && state->encode_kind == FormatKind::custom && !custom_encode)) {
             return unexpect_loc_error(fmt, "custom encode / decode without its function");
+        }
+        // encode は値を変えない (backend/function.hpp)。
+        if (custom_encode) {
+            MAYBE_VOID(ce, check_custom_encode(a, tables, custom_encode));
         }
         // state 変数 (Requirements が伝播させたもの) は本体の引数で受け、公開の関数は
         // 新しい state を作って渡す (nast2go の *Impl と同じ形)。
