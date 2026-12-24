@@ -1530,6 +1530,18 @@ DEFINE_VISITOR(entry_before) {
                 if (!fs.empty() && fs[0] == '%' && !ts.empty() && ts[0] == '%') {
                     return value_str;
                 }
+                // an array of a union, or the union as one of its arrays; the union is copied to
+                // storage of its size, which can be larger than the array
+                if (!fs.empty() && fs[0] == '[' && ts.starts_with("%union.")) {
+                    auto slot = std::format("%cast{}", ctx.config().next_reg());
+                    ctx.config().function_local_variables.writeln(slot, " = alloca ", ts);
+                    got.get().writeln("store ", ts, " zeroinitializer, ptr ", slot);
+                    got.get().writeln("call void @llvm.memcpy.p0.p0.i64(ptr ", slot, ", ptr ", value_str.to_writer(), ", i64 ", ebm2llvm::sizeof_const(fs), ", i1 false)");
+                    return Result(slot);
+                }
+                if (fs.starts_with("%union.") && !ts.empty() && ts[0] == '[') {
+                    return value_str;
+                }
                 return unexpect_error("llvm cast: unsupported cast kind {} ({} -> {})", to_string(ctx.type_cast_desc.cast_kind), fs, ts);
             }
         }
