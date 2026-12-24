@@ -853,6 +853,15 @@ DEFINE_VISITOR(entry_before) {
     // Byte-level READ_DATA / WRITE_DATA. Scalar reads/writes never reach the
     // backend un-lowered (ebmgen decomposes them into ReadBytes + shift
     // composition), so only the bytes IO wrappers are hooked.
+    // Peeks reach read_data_bytes_io_wrapper only as plain byte arrays.
+    config.read_data_custom = [](Context_Statement_READ_DATA& rctx) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        if (rctx.read_data.attribute.is_peek() && rctx.read_data.lowered_statement()) {
+            // the reads it is lowered to do not know that they peek
+            return unexpect_error("peek is supported only for a byte array of fixed size");
+        }
+        return pass;
+    };
     config.read_data_bytes_io_wrapper = [](Context_Statement_READ_DATA& rctx, BytesType, Result target, std::string io_) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         if (rctx.read_data.lowered_statement()) {
@@ -871,6 +880,10 @@ DEFINE_VISITOR(entry_before) {
         w.writeln(target.to_writer(), " = ", io_, ".ReadBytes((ulong) (", size_str, "));");
         if (track_offset) {
             ebmcodegen::util::append_runtime_offset(rctx, rctx.read_data.io_ref, w, CODE("(ulong) (", size_str, ")"));
+        }
+        else {
+            // a peek takes nothing
+            w.writeln(io_, ".offset -= (int) (", size_str, ");");
         }
         return w;
     };
