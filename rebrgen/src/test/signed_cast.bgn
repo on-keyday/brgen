@@ -1,0 +1,33 @@
+# Casts to a signed integer: the value is the low bits of the source as two's
+# complement. One mark follows for each cast with the right value.
+format SignedCast:
+    u4_value :u4
+    i4_value :i4
+    u8_value :u8
+    u12_value :u12
+    pad :u4
+    u16_value :u16
+    i16_value :i16
+    u64_value :u64
+    # wider: not extended, or extended already
+    if i12(u4_value) == 15:
+        m1 :u8(0xA1)
+    if i12(i4_value) == -3:
+        m2 :u8(0xA2)
+    # the same width
+    if i4(u4_value) == -1:
+        m3 :u8(0xA3)
+    if i8(u8_value) == -128:
+        m4 :u8(0xA4)
+    if i12(u12_value) == -2047:
+        m5 :u8(0xA5)
+    # narrower
+    if i12(u16_value) == -2048:
+        m6 :u8(0xA6)
+    if i12(i16_value) == -1:
+        m7 :u8(0xA7)
+    if i48(u64_value) == -2:
+        m8 :u8(0xA8)
+    if i8(u16_value) == 0:
+        m9 :u8(0xA9)
+    end :u8(0xAF)
