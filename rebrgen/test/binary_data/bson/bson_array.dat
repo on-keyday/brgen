@@ -1,0 +1,10 @@
+# The document that holds the array of {"BSON": ["awesome", 5.05, 1986]}, an example of
+# https://bsonspec.org/faq.html
+26000000
+# "0": "awesome"
+02 3000 08000000 617765736f6d6500
+# "1": 5.05 (double)
+01 3100 3333333333331440
+# "2": 1986 (int32)
+10 3200 c2070000
+00

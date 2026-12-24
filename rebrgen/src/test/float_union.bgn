@@ -1,0 +1,7 @@
+# The member of a union that is f32 in one arm and f64 in the other
+format FloatUnion:
+    kind :u8
+    match kind:
+        1 => value :f32
+        2 => value :f64
+        .. => error("unknown kind")

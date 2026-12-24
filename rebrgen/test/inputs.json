@@ -2206,5 +2206,61 @@
         "source": "$WORK_DIR/src/test/constant_names.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "float_bits",
+        "binary": "$WORK_DIR/test/binary_data/float_bits/float_bits.dat",
+        "format_name": "FloatBits",
+        "source": "$WORK_DIR/src/test/float_bits.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "float_bits_not_equal",
+        "binary": "$WORK_DIR/test/binary_data/float_bits/float_bits_not_equal.dat",
+        "format_name": "FloatBits",
+        "source": "$WORK_DIR/src/test/float_bits.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "float_union_f32",
+        "binary": "$WORK_DIR/test/binary_data/float_union/float_union_f32.dat",
+        "format_name": "FloatUnion",
+        "source": "$WORK_DIR/src/test/float_union.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "float_union_f64",
+        "binary": "$WORK_DIR/test/binary_data/float_union/float_union_f64.dat",
+        "format_name": "FloatUnion",
+        "source": "$WORK_DIR/src/test/float_union.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "bson_hello_world",
+        "binary": "$WORK_DIR/test/binary_data/bson/bson_hello_world.dat",
+        "format_name": "BsonDocument",
+        "source": "$WORK_DIR/../example/bson.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "bson_array",
+        "binary": "$WORK_DIR/test/binary_data/bson/bson_array.dat",
+        "format_name": "BsonDocument",
+        "source": "$WORK_DIR/../example/bson.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "stl_one_triangle",
+        "binary": "$WORK_DIR/test/binary_data/stl/stl_one_triangle.dat",
+        "format_name": "STL",
+        "source": "$WORK_DIR/../example/stl.bgn",
+        "failure_case": false,
+        "hex": true
     }
 ]
