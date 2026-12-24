@@ -514,6 +514,12 @@ DEFINE_VISITOR(entry_before) {
         }
         MAYBE(target_type, ctx.visit(tctx.type));
         auto cast_kind = tctx.type_cast_desc.cast_kind;
+        // Decided by the types: the converter classifies this cast as OTHER, not ARRAY_TO_VECTOR
+        if (ctx.is(ebm::TypeKind::VECTOR, tctx.type) && ctx.is(ebm::TypeKind::ARRAY, tctx.type_cast_desc.from_type)) {
+            // Borrow the array as a full list (no allocation, so nothing to free)
+            auto array = source_expr.to_string();
+            return CODE(target_type.to_writer(), "{ .items = @constCast(", array, "[0..]), .capacity = ", array, ".len }");
+        }
         switch (cast_kind) {
             case ebm::CastType::ENUM_TO_INT:
                 // Zig: @intFromEnum(expr)
