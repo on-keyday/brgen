@@ -168,6 +168,12 @@ std::unordered_set<ebm::TypeRef> bulk_primitive;
 // make_pointer_wrapper (ebm2c emits optional-of-value, ebm2rust Option<T>).
 bool ptr_to_owned = false;
 
+// Set while the lowered IO of one floating point field (or element) is emitted. There, a
+// cast between the float and the integer of the same size keeps the bits
+// (ebmcodegen::util::float_field_bits). A cast written in the .bgn has the same
+// CastType, and can even be the same expression, so the cast alone does not tell.
+bool in_float_field_io = false;
+
 std::function<expected<Result>(Context_Statement_WRITE_DATA& ctx)> write_data_custom;
 std::function<expected<Result>(Context_Statement_READ_DATA& ctx)> read_data_custom;
 std::function<expected<Result>(Context_Statement_READ_DATA& ctx, BytesType cand, Result target, std::string io_name)> read_data_bytes_io_wrapper;

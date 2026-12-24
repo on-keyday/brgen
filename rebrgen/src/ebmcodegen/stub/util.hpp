@@ -1016,6 +1016,43 @@ namespace ebmcodegen::util {
         return ebmgen::unexpect_error("a cast to a signed integer of {} bits is not supported", bits);
     }
 
+    // Marks the IO of a floating point field until the returned object goes away.
+    auto enter_float_field_io(auto&& ctx, ebm::TypeRef data_type) {
+        bool& flag = ctx.config().in_float_field_io;
+        const bool before = flag;
+        flag = ctx.is(ebm::TypeKind::FLOAT, data_type);
+        return futils::helper::defer([&flag, before] { flag = before; });
+    }
+
+    struct FloatBits {
+        bool to_float = false;   // from the integer to the float, or the other way
+        std::uint64_t bits = 0;  // 32 or 64
+    };
+
+    // The cast (of a TYPE_CAST context) if it is the one between the value of a floating point
+    // field and its bits. Gives nothing for a cast that is written in the .bgn, and for f16,
+    // which most of the languages have no type for.
+    ebmgen::expected<std::optional<FloatBits>> float_field_bits(auto&& ctx, ebm::TypeRef target_type, const ebm::TypeCastDesc& cast) {
+        const auto cast_kind = cast.cast_kind;
+        const bool to_float = cast_kind == ebm::CastType::INT_TO_FLOAT_BIT;
+        if (!ctx.config().in_float_field_io || (!to_float && cast_kind != ebm::CastType::FLOAT_TO_INT_BIT)) {
+            return std::nullopt;
+        }
+        MAYBE(target, ctx.get(target_type));
+        MAYBE(source, ctx.get(cast.from_type));
+        MAYBE(target_size, target.body.size());
+        MAYBE(source_size, source.body.size());
+        const std::uint64_t bits = target_size.value();
+        if (bits != source_size.value() || (bits != 32 && bits != 64)) {
+            return std::nullopt;
+        }
+        return FloatBits{.to_float = to_float, .bits = bits};
+    }
+
+    ebmgen::expected<std::optional<FloatBits>> float_field_bits(auto&& ctx) {
+        return float_field_bits(ctx, ctx.type, ctx.type_cast_desc);
+    }
+
     void modify_keyword_identifier(ebm::ExtendedBinaryModule& m, const std::unordered_set<std::string_view>& keyword_list, auto&& change_rule) {
         for (auto& ident : m.identifiers) {
             if (keyword_list.contains(ident.body.data)) {

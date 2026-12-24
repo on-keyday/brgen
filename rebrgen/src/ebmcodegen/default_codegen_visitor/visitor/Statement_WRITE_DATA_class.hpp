@@ -68,6 +68,7 @@ DEFINE_VISITOR(Statement_WRITE_DATA) {
     }
     // Common: その他の lowered statement への委譲
     if (auto lw = ctx.write_data.lowered_statement()) {
+        const auto float_scope = ebmcodegen::util::enter_float_field_io(ctx, ctx.write_data.data_type);
         return ctx.visit(lw->io_statement.id);
     }
     // Nothing above handles this node
