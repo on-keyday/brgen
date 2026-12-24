@@ -38,6 +38,10 @@ DEFINE_VISITOR(Statement_SUB_BYTE_RANGE) {
         MAYBE(length, ctx.sub_byte_range.length());
         MAYBE(length_str, ctx.visit(length));
 
+        if (ctx.sub_byte_range.stream_type == ebm::StreamType::INPUT) {
+            MAYBE_VOID(checked, write_length_fits_int(ctx, w, length, "subrange"));
+        }
+
         // ADR 0038/0039: alignment offset is absolute (inherited from the parent), so
         // the shared RuntimeState companion keeps counting inside the subrange. The
         // subrange window is consumed as a whole from the parent stream, so after the
