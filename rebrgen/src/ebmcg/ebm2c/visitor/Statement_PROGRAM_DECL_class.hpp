@@ -515,7 +515,13 @@ DEFINE_VISITOR_CLASS(Statement_PROGRAM_DECL) {
                             continue;
                         }
                         MAYBE(typ, ctx.visit(var->var_type));
+                        // an if/match value writes statements, which a file-scope initializer cannot hold
+                        auto add = ctx.add_writer();
                         MAYBE(init, ctx.visit(var->initial_value));
+                        MAYBE(statements, ctx.get_writer());
+                        if (!statements.get().empty()) {
+                            return unexpect_error("top-level variable {} has an if/match value, which C cannot hold in a static const", ctx.identifier(stmt_ref));
+                        }
                         w.writeln("static const ", typ.to_writer(), " ", ctx.identifier(stmt_ref), " = ", init.to_writer(), ";");
                         any_const = true;
                     }
