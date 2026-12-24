@@ -59,13 +59,13 @@ DEFINE_VISITOR(Statement_SUB_BYTE_RANGE) {
 
     if (ctx.sub_byte_range.range_type == ebm::SubByteRangeType::bytes) {
         MAYBE(len, ctx.visit(*ctx.sub_byte_range.length()));
-        w.writeln(io_name_base, ".data = ", parent_io_name, "->data + ", parent_io_name, "->offset;");
-        w.writeln(io_name_base, ".data_end = ", io_name_base, ".data + ", len.to_writer(), ";");
-        // strictly clamp to data_end of parent here
-        w.writeln("if (", parent_io_name, "->data_end < ", io_name_base, ".data_end) {");
+        // before the length is added to a pointer
+        w.writeln("if (!EBM_LENGTH_FITS(", len.to_writer(), ", EBM_BYTES_LEFT(", parent_io_name, "))) {");
         w.indent_writeln("EBM_EMIT_ERROR(\"Sub-byte range exceeds parent IO data end\");");
         w.indent_writeln("return -1;");
         w.writeln("}");
+        w.writeln(io_name_base, ".data = ", parent_io_name, "->data + ", parent_io_name, "->offset;");
+        w.writeln(io_name_base, ".data_end = ", io_name_base, ".data + ", len.to_writer(), ";");
         w.writeln(io_name_base, ".offset = 0;");
         // Advance parent
         w.write(parent_io_name, "->offset += ", len.to_writer(), ";");
@@ -79,15 +79,17 @@ DEFINE_VISITOR(Statement_SUB_BYTE_RANGE) {
     else if (ctx.sub_byte_range.range_type == ebm::SubByteRangeType::seek_bytes) {
         MAYBE(len, ctx.visit(*ctx.sub_byte_range.length()));
         MAYBE(off, ctx.visit(*ctx.sub_byte_range.offset()));
+        // before the length is added to a pointer
+        const auto parent_size = CODE("(size_t)(", parent_io_name, "->data_end - ", parent_io_name, "->data)");
+        w.writeln("if (!EBM_LENGTH_FITS(", off.to_writer(), ", ", parent_size, ") ||");
+        w.indent_writeln("!EBM_LENGTH_FITS(", len.to_writer(), ", ", parent_size, " - (size_t)(", off.to_writer(), "))) {");
+        w.indent_writeln("EBM_EMIT_ERROR(\"Sub-byte range exceeds parent IO data end\");");
+        w.indent_writeln("return -1;");
+        w.writeln("}");
         w.write(io_name_base, ".data = ", parent_io_name, "->data + ", off.to_writer(), ";");
         w.writeln("");
         w.write(io_name_base, ".data_end = ", io_name_base, ".data + ", len.to_writer(), ";");
         w.writeln("");
-        // strictly clamp to data_end of parent here
-        w.writeln("if (", parent_io_name, "->data_end < ", io_name_base, ".data_end) {");
-        w.indent_writeln("EBM_EMIT_ERROR(\"Sub-byte range exceeds parent IO data end\");");
-        w.indent_writeln("return -1;");
-        w.writeln("}");
         w.write(io_name_base, ".offset = 0;");
         w.writeln("");
     }

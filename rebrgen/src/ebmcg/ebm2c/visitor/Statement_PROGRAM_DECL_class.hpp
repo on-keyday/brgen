@@ -71,10 +71,10 @@ DEFINE_VISITOR_CLASS(Statement_PROGRAM_DECL) {
     void write_decoder_macros(CodeWriter & w) {
         w.write_unformatted(R"a(
     #ifndef DECODER_CAN_READ_PRIMITIVE
-    #define DECODER_CAN_READ_PRIMITIVE(io, num_bytes)  (((io)->data + (io)->offset + (num_bytes)) <= (io)->data_end)
+    #define DECODER_CAN_READ_PRIMITIVE(io, num_bytes) EBM_LENGTH_FITS(num_bytes, EBM_BYTES_LEFT(io))
     #endif
     #ifndef DECODER_CAN_READ
-    #define DECODER_CAN_READ(io, num_bytes) ((io)->can_read ? (io)->can_read(io, num_bytes) : DECODER_CAN_READ_PRIMITIVE(io, num_bytes))
+    #define DECODER_CAN_READ(io, num_bytes) ((io)->can_read ? (EBM_LENGTH_FITS(num_bytes, (size_t)-1) && (io)->can_read(io, num_bytes)) : DECODER_CAN_READ_PRIMITIVE(io, num_bytes))
     #define CAN_READ_HANDLER int (*can_read)(struct DecoderInput* self, size_t num_bytes)
     #endif
 
@@ -138,7 +138,7 @@ DEFINE_VISITOR_CLASS(Statement_PROGRAM_DECL) {
     } while(0)
 
     #ifndef EBM_GET_REMAINING_BYTES
-    #define EBM_GET_REMAINING_BYTES(io) ((size_t)((io)->data_end - ((io)->data + (io)->offset)))
+    #define EBM_GET_REMAINING_BYTES(io) EBM_BYTES_LEFT(io)
     #endif
 )a");
     }
@@ -152,10 +152,24 @@ DEFINE_VISITOR_CLASS(Statement_PROGRAM_DECL) {
 )a");
     }
 
+    // A length comes from the input. Adding it to a pointer to compare the result with the
+    // end wraps around for a huge one, so compare the length itself with what is left.
+    void write_length_macros(CodeWriter & w) {
+        w.write_unformatted(R"a(
+    #ifndef EBM_BYTES_LEFT
+    #define EBM_BYTES_LEFT(io) ((size_t)((io)->data_end - (io)->data) - (io)->offset)
+    #endif
+    /* as an unsigned integer of 64 bits a negative length is larger than any limit */
+    #ifndef EBM_LENGTH_FITS
+    #define EBM_LENGTH_FITS(length, limit) ((unsigned long long)(length) <= (unsigned long long)(limit))
+    #endif
+)a");
+    }
+
     void write_encoder_macros(CodeWriter & w) {
         w.write_unformatted(R"a(
     #define EBM_RESERVE_DATA(io,target, size_value, field_str) do { \
-        if ((size_t)((io)->data + (io)->offset + (size_value)) > (size_t)(io)->data_end) { \
+        if (!EBM_LENGTH_FITS(size_value, EBM_BYTES_LEFT(io))) { \
             EBM_EMIT_ERROR(field_str ": Not enough space to reserve data"); \
             return -1; \
         } \
@@ -163,7 +177,7 @@ DEFINE_VISITOR_CLASS(Statement_PROGRAM_DECL) {
     } while(0)
 
     #define EBM_WRITE_ARRAY_BYTES_TEMPORARY(io, source, size_value, offset_value,field_str) do { \
-        if ((size_t)((io)->data + (io)->offset + (size_value)) <= (size_t)(io)->data_end) { \
+        if (EBM_LENGTH_FITS(size_value, EBM_BYTES_LEFT(io))) { \
             (io)->offset += (size_value); \
         } else { \
             EBM_EMIT_ERROR(field_str ": Not enough space to write array bytes temporary"); \
@@ -182,7 +196,7 @@ DEFINE_VISITOR_CLASS(Statement_PROGRAM_DECL) {
                 return res; \
             } \
         } \
-        else if ((size_t)((io)->data + (io)->offset + (size_value)) <= (size_t)(io)->data_end) { \
+        else if (EBM_LENGTH_FITS(size_value, EBM_BYTES_LEFT(io))) { \
             if((source).size != (size_value)) { \
                 EBM_EMIT_ERROR(field_str ": Source size does not match size value in write bytes"); \
                 return -1; \
@@ -196,7 +210,7 @@ DEFINE_VISITOR_CLASS(Statement_PROGRAM_DECL) {
     } while(0)
 
     #define EBM_WRITE_ARRAY_BYTES(io, source, size_value, offset_value,field_str) do { \
-        if ((size_t)((io)->data + (io)->offset + (size_value)) <= (size_t)(io)->data_end) { \
+        if (EBM_LENGTH_FITS(size_value, EBM_BYTES_LEFT(io))) { \
             MEMCPY((io)->data + (io)->offset, (source), (size_value)); \
             (io)->offset += (size_value); \
         } else { \
@@ -520,6 +534,7 @@ DEFINE_VISITOR_CLASS(Statement_PROGRAM_DECL) {
         #endif
         )"[1]);
 
+            write_length_macros(w);
             write_encoder_macros(w);
             write_decoder_macros(w);
             if (c_ctx.has_recursive_struct) {
