@@ -421,10 +421,16 @@ DEFINE_VISITOR(entry_before) {
             w.writeln("#[default]");
             w.writeln("None,");
             int i = 0;
+            bool lifetime_used = false;
             for (auto& member_type_ref : vctx.variant_desc.members.container) {
                 MAYBE(type, vctx.visit(member_type_ref));
+                lifetime_used = lifetime_used || type.to_string().contains("'a");
                 w.writeln("V", std::format("{}", i), "(", type.to_writer(), "),");
                 i++;
+            }
+            if (zero_copy && !lifetime_used) {
+                // every reference to the enum has the lifetime, and rust refuses one that no arm uses (E0392)
+                w.writeln("_Phantom(std::marker::PhantomData<&'a ()>),");
             }
         }
         w.writeln("}");
