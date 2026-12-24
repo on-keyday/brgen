@@ -1,0 +1,5 @@
+# RequestHeader: request line, two fields, empty line
+47 45 54 20 2f 69 6e 64 65 78 2e 68 74 6d 6c 20 48 54 54 50 2f 31 2e 31 0d 0a # GET /index.html HTTP/1.1\r\n
+48 6f 73 74 3a 20 65 78 61 6d 70 6c 65 2e 63 6f 6d 0d 0a # Host: example.com\r\n
+41 63 63 65 70 74 3a 20 2a 2f 2a 0d 0a # Accept: */*\r\n
+0d 0a # \r\n

@@ -1732,6 +1732,42 @@ namespace {
                 w.writeln("}");
                 return {};
             }
+            if (follow.kind == Kind::constant && follow.next) {
+                // 後ろの定数が来るまで要素を読む。毎回その長さだけ覗き、一致したら
+                // 止まる (覗いた分は消費しない。定数は後ろの field が読んで比べる)。
+                // ebmgen の decode (convert/decode.cpp の Follow::constant) と同じ形。
+                auto term = lowering::literal_bytes(lc, follow.next.ref(a)->type);
+                if (!term || term->empty()) {
+                    return unexpect_loc_error(f, "array without length followed by a constant that is not a byte string");
+                }
+                auto n = std::to_string(term->size());
+                auto term_bytes = derived_name("term", f);
+                w.writeln(term_bytes, " := []byte(", go_bytes(*term), ")");
+                w.writeln("for {");
+                ind.enter();
+                if (mode == Mode::slice) {
+                    block(std::format("if len(buf)-*off < {}", n), "return " + short_err());
+                    block(std::format("if bytes.Equal(buf[*off:*off+{}], {})", n, term_bytes), "break");
+                }
+                else {
+                    // reader: 覗いた分は r の前に戻す (要素の読み込みと後ろの field が読む)。
+                    auto peek = derived_name("peek", f);
+                    w.writeln("var ", peek, " [", n, "]byte");
+                    w.writeln("if _, err := io.ReadFull(r, ", peek, "[:]); err != nil {");
+                    {
+                        auto s = w.indent_scope();
+                        block("if err == io.EOF", "err = io.ErrUnexpectedEOF");
+                        w.writeln("return err");
+                    }
+                    w.writeln("}");
+                    w.writeln("r = io.MultiReader(bytes.NewReader(", peek, "[:]), r)");
+                    block(std::format("if bytes.Equal({}[:], {})", peek, term_bytes), "break");
+                }
+                MAYBE_VOID(r, body());
+                ind.leave();
+                w.writeln("}");
+                return {};
+            }
             return unexpect_loc_error(f, "array without length followed by a variable-width or constant field");
         }
 

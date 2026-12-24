@@ -1,0 +1,3 @@
+# RequestHeader: request line and the empty line only
+47 45 54 20 2f 20 48 54 54 50 2f 31 2e 30 0d 0a # GET / HTTP/1.0\r\n
+0d 0a # \r\n

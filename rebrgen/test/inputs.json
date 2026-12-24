@@ -702,5 +702,29 @@
         "source": "$WORK_DIR/../example/elf.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "http_request_ok",
+        "binary": "$WORK_DIR/test/binary_data/http_header/request_ok.dat",
+        "format_name": "RequestHeader",
+        "source": "$WORK_DIR/../example/http.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "http_request_no_fields",
+        "binary": "$WORK_DIR/test/binary_data/http_header/request_no_fields.dat",
+        "format_name": "RequestHeader",
+        "source": "$WORK_DIR/../example/http.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "http_request_cut",
+        "binary": "$WORK_DIR/test/binary_data/http_header/request_cut.dat",
+        "format_name": "RequestHeader",
+        "source": "$WORK_DIR/../example/http.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]
