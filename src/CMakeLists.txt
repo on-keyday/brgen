@@ -116,11 +116,14 @@ if("$ENV{BRGEN_RUST_ENABLED}" STREQUAL "1")
         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}/src/tool/json2rust
     )
 
-    add_custom_target(
-        cmptest ALL
-        COMMAND "cargo" "build" "--bins" "${RUST_RELEASE_OPTION}" "--target-dir" "${CMAKE_BINARY_DIR}/tool/cmptest/target"
-        WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}/src/tool/cmptest
-    )
+    # cmptest is deprecated (use unictest). Only the CI still needs it, for json2cpp2, json2go and json2rust.
+    if("$ENV{BRGEN_CMPTEST_ENABLED}" STREQUAL "1")
+        add_custom_target(
+            cmptest ALL
+            COMMAND "cargo" "build" "--bins" "${RUST_RELEASE_OPTION}" "--target-dir" "${CMAKE_BINARY_DIR}/tool/cmptest/target"
+            WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}/src/tool/cmptest
+        )
+    endif()
 
     add_custom_target(
         unictest ALL
@@ -324,6 +327,8 @@ if("$ENV{BRGEN_RUST_ENABLED}" STREQUAL "1")
         set(RUST_TARGET_DIR "release")
     endif()
     install(PROGRAMS "${CMAKE_BINARY_DIR}/tool/json2rust/target/${RUST_TARGET_DIR}/json2rust${SUFFIX}" DESTINATION tool OPTIONAL)
-    install(PROGRAMS "${CMAKE_BINARY_DIR}/tool/cmptest/target/${RUST_TARGET_DIR}/cmptest${SUFFIX}" DESTINATION tool OPTIONAL)
+    if("$ENV{BRGEN_CMPTEST_ENABLED}" STREQUAL "1")
+        install(PROGRAMS "${CMAKE_BINARY_DIR}/tool/cmptest/target/${RUST_TARGET_DIR}/cmptest${SUFFIX}" DESTINATION tool OPTIONAL)
+    endif()
     install(PROGRAMS "${CMAKE_BINARY_DIR}/tool/unictest/target/${RUST_TARGET_DIR}/unictest${SUFFIX}" DESTINATION tool OPTIONAL)
 endif()

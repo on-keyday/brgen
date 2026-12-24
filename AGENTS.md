@@ -49,7 +49,7 @@ Module: `github.com/on-keyday/brgen`, Go 1.24.
 # Build json2rust
 cargo build --manifest-path src/tool/json2rust/Cargo.toml
 
-# Build cmptest
+# Build cmptest (deprecated; the native build only includes it with BRGEN_CMPTEST_ENABLED=1)
 cargo build --manifest-path src/tool/cmptest/Cargo.toml
 
 # Run Rust tests

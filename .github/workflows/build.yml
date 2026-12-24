@@ -245,6 +245,9 @@ jobs:
           if [ "${{ matrix.env }}" = "gcc" ]; then
             export FUTILS_CXX_COMPILER=g++
             export FUTILS_C_COMPILER=gcc
+          else
+            # brgen-test.yaml runs cmptest of this build
+            export BRGEN_CMPTEST_ENABLED=1
           fi
           USE_CCACHE=1 FUTILS_DIR=./utils python build.py native Release
           ./tool/src2json --version
