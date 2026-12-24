@@ -15,6 +15,7 @@ namespace ebmgen {
     expected<void> merge_bit_field(TransformContext& tctx);
     expected<void> derive_property_setter_getter(TransformContext& tctx);
     expected<void> flatten_io_expression(TransformContext& tctx);
+    expected<void> check_format_casts(TransformContext& tctx);
     expected<void> add_cast_func(TransformContext& tctx);
     expected<void> derive_array_setter(TransformContext& tctx);
     expected<void> derive_encode_decode_wrapper(TransformContext& tctx);
