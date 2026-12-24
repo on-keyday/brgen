@@ -223,6 +223,9 @@ namespace brgen::nast::backend::codec {
                 }
             }
             if (auto len = lowering::subrange_length(lc, f)) {
+                if (subrange_has_start(f)) {
+                    return unexpect_loc_error(f, "input.subrange with a start offset is not supported");
+                }
                 // `input = input.subrange(n)`: その field を長さ n の部分範囲の
                 // 中で読み書きする。範囲の作り方は言語の口。
                 auto saved = subrange_field;
@@ -232,6 +235,31 @@ namespace brgen::nast::backend::codec {
                 return r;
             }
             return typed_field(f);
+        }
+
+        // `input.subrange(len, start)` の 2 つ目は入力全体の中での始まりの位置
+        // (元実装の sub_byte_begin)。今の位置から読む口しか無いので、黙って
+        // 今の位置から読まないよう断る。
+        bool subrange_has_start(Node<Field> f) {
+            auto args = f.ref(a)->arguments.ref(a);
+            if (!args) {
+                return false;
+            }
+            for (auto& arg : args->arguments) {
+                auto na = arg.as_any<NamedArgument>();
+                if (!na) {
+                    continue;
+                }
+                auto call = strip_paren(a, na.ref(a)->value).as_any<Call>();
+                if (!call) {
+                    continue;
+                }
+                auto cargs = call.ref(a)->arguments.ref(a);
+                if (cargs && cargs->arguments.size() > 1) {
+                    return true;
+                }
+            }
+            return false;
         }
 
         // 名前つきの引数の数。部分範囲の中で読んでいる field の `input = ...` は数えない
