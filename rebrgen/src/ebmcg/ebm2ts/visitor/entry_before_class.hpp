@@ -138,6 +138,88 @@ namespace CODEGEN_NAMESPACE {
         return init;
     }
 
+    struct TsIntInfo {
+        bool is_signed = false;
+        std::uint64_t bits = 0;
+    };
+
+    inline std::optional<TsIntInfo> ts_int_info(auto& ctx, ebm::TypeRef tr) {
+        auto t = ctx.get(tr);
+        if (!t || (t->body.kind != ebm::TypeKind::INT && t->body.kind != ebm::TypeKind::UINT) || !t->body.size()) {
+            return std::nullopt;
+        }
+        return TsIntInfo{.is_signed = t->body.kind == ebm::TypeKind::INT, .bits = t->body.size()->value()};
+    }
+
+    inline bool ts_is_bitwise(ebm::BinaryOp bop) {
+        return bop == ebm::BinaryOp::left_shift || bop == ebm::BinaryOp::right_shift ||
+               bop == ebm::BinaryOp::bit_and || bop == ebm::BinaryOp::bit_or || bop == ebm::BinaryOp::bit_xor;
+    }
+
+    // JS bitwise operators produce a *signed* 32 bit number, so a u32 result with
+    // bit 31 set comes out negative. ts_render_int32 renders an expression where
+    // only the low 32 bits matter -- an operand of another bitwise operator --
+    // and leaves such intermediate results alone; whoever uses the value
+    // (ts_render_bitwise) converts once, at the outside, with `>>> 0`.
+    expected<Result> ts_render_int32(auto& ctx, ebm::ExpressionRef ref);
+
+    inline expected<Result> ts_render_int32_binary(auto& ctx, ebm::BinaryOp bop, ebm::TypeRef type, ebm::ExpressionRef left, ebm::ExpressionRef right) {
+        MAYBE(l, ts_render_int32(ctx, left));
+        auto info = ts_int_info(ctx, type);
+        if (bop == ebm::BinaryOp::left_shift || bop == ebm::BinaryOp::right_shift) {
+            MAYBE(amount, ctx.visit(right));
+            // `>>` would shift in copies of bit 31
+            const bool logical = bop == ebm::BinaryOp::right_shift && info && !info->is_signed && info->bits == 32;
+            return CODE("(", l.to_writer(), " ", logical ? ">>>" : to_string(bop), " ", amount.to_writer(), ")");
+        }
+        MAYBE(r, ts_render_int32(ctx, right));
+        return CODE("(", l.to_writer(), " ", to_string(bop), " ", r.to_writer(), ")");
+    }
+
+    expected<Result> ts_render_int32(auto& ctx, ebm::ExpressionRef ref) {
+        MAYBE(expr, ctx.get(ref));
+        auto info = ts_int_info(ctx, expr.body.type);
+        if (!info || info->bits > 32) {
+            return ctx.visit(ref);
+        }
+        if (auto bop = expr.body.bop(); bop && ts_is_bitwise(*bop)) {
+            return ts_render_int32_binary(ctx, *bop, expr.body.type, *expr.body.left(), *expr.body.right());
+        }
+        if (auto cast = expr.body.type_cast_desc(); cast && !cast->cast_call()) {
+            // Same bits, reinterpreted or widened
+            if (auto from = ts_int_info(ctx, cast->from_type); from && from->bits <= info->bits) {
+                return ts_render_int32(ctx, cast->source_expr);
+            }
+        }
+        return ctx.visit(ref);
+    }
+
+    // True when the result of the bitwise operation cannot have bit 31 set.
+    inline bool ts_is_below_bit31(auto& ctx, ebm::BinaryOp bop, ebm::ExpressionRef left, ebm::ExpressionRef right) {
+        auto small_literal = [&](ebm::ExpressionRef ref) {
+            auto expr = ctx.get(ref);
+            while (expr && expr->body.kind == ebm::ExpressionKind::TYPE_CAST) {
+                expr = ctx.get(expr->body.type_cast_desc()->source_expr);
+            }
+            if (!expr) {
+                return false;
+            }
+            if (auto v = expr->body.int_value()) {
+                return v->value() < 0x80000000;
+            }
+            if (auto v = expr->body.int64_value()) {
+                return *v < 0x80000000;
+            }
+            return false;
+        };
+        return bop == ebm::BinaryOp::bit_and && (small_literal(left) || small_literal(right));
+    }
+
+    // Convert the int32 `value` to the value it stands for in a 32 bit type.
+    inline Result ts_int32_to_value(const TsIntInfo& to, Result value) {
+        return CODE("(", value.to_writer(), to.is_signed ? " | 0)" : " >>> 0)");
+    }
+
 }  // namespace CODEGEN_NAMESPACE
 
 DEFINE_VISITOR(entry_before) {
@@ -913,6 +995,33 @@ DEFINE_VISITOR(entry_before) {
         return CODE(size, "n");
     };
 
+    // Bitwise operations on ints of up to 32 bits (see ts_render_int32)
+    config.binary_op_custom = [](Context_Expression_BINARY_OP& bctx) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        auto info = ts_int_info(bctx, bctx.type);
+        if (!ts_is_bitwise(bctx.bop) || !info || info->bits > 32) {
+            return pass;
+        }
+        MAYBE(value, ts_render_int32_binary(bctx, bctx.bop, bctx.type, bctx.left, bctx.right));
+        if (info->is_signed || info->bits < 32 ||
+            bctx.bop == ebm::BinaryOp::right_shift ||  // already unsigned (>>>)
+            ts_is_below_bit31(bctx, bctx.bop, bctx.left, bctx.right)) {
+            return value;
+        }
+        return ts_int32_to_value(*info, value);
+    };
+    config.unary_op_wrapper = [](Context_Expression_UNARY_OP& uctx, Result& operand) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        auto info = ts_int_info(uctx, uctx.type);
+        if (uctx.uop != ebm::UnaryOp::bit_not || !info || info->is_signed || info->bits > 32) {
+            return pass;
+        }
+        if (info->bits == 32) {
+            return CODE("(~", operand.to_writer(), " >>> 0)");
+        }
+        return CODE("(~", operand.to_writer(), " & ", std::to_string((std::uint64_t(1) << info->bits) - 1), ")");
+    };
+
     // Mixed bigint / number binary ops -- JS treats them as a TypeError
     // ("Cannot mix BigInt and other types"). The EBM expects untyped
     // arithmetic, so when one operand is a bigint-rendered type and the
@@ -1006,6 +1115,13 @@ DEFINE_VISITOR(entry_before) {
         }
         if (source_bigint && !target_bigint) {
             return CODE("Number(", src.to_writer(), ")");
+        }
+        auto target_int = ts_int_info(tctx, tctx.type);
+        auto source_int = ts_int_info(tctx, tctx.type_cast_desc.from_type);
+        if (target_int && source_int && target_int->bits == 32 && source_int->bits == 32 &&
+            target_int->is_signed != source_int->is_signed) {
+            MAYBE(bits, ts_render_int32(tctx, src_expr_id));
+            return ts_int32_to_value(*target_int, bits);
         }
         // Both bigint or both number -> the cast is a no-op at the JS layer.
         return src;
