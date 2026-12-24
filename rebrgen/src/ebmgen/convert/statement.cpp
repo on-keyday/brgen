@@ -1085,6 +1085,7 @@ namespace ebmgen {
         std::optional<ebm::StatementRef> assert_stmt;
         std::optional<ebm::SubByteRange> sub_range;
         ebm::StatementRef sub_range_id = id;
+        std::vector<ebm::StatementRef> sub_range_checks;
         auto do_io = [&] -> expected<ebm::StatementBody> {
             if (is_enc) {
                 MAYBE(body, ctx.get_encoder_converter().encode_field_type(node->field_type, def_id, node, def_ref));
@@ -1106,10 +1107,6 @@ namespace ebmgen {
             assert_stmt = assert_;
         }
         if (node->arguments && (node->arguments->sub_byte_length || node->arguments->sub_byte_expr)) {
-            if (assert_stmt) {  // outer statement exists, so use its own id instead
-                MAYBE(own_id, ctx.repository().new_statement_id());
-                sub_range_id = own_id;
-            }
             auto sr = ebm::SubByteRange{.range_type = ebm::SubByteRangeType::bytes};
             sr.stream_type = is_enc ? ebm::StreamType::OUTPUT : ebm::StreamType::INPUT;
             if (node->arguments->sub_byte_length) {
@@ -1120,11 +1117,27 @@ namespace ebmgen {
                     sr.offset(offset);
                 }
                 sr.length(len);
+                if (!is_enc) {
+                    MAYBE(length_check, reject_negative_length(ctx, len));
+                    if (length_check) {
+                        sub_range_checks.push_back(*length_check);
+                    }
+                    if (auto offset = sr.offset()) {
+                        MAYBE(offset_check, reject_negative_length(ctx, *offset));
+                        if (offset_check) {
+                            sub_range_checks.push_back(*offset_check);
+                        }
+                    }
+                }
             }
             else {
                 sr.range_type = ebm::SubByteRangeType::expression;
                 EBMA_CONVERT_EXPRESSION(data, node->arguments->sub_byte_expr);
                 sr.expression(data);
+            }
+            if (assert_stmt || !sub_range_checks.empty()) {  // outer statement exists, so use its own id instead
+                MAYBE(own_id, ctx.repository().new_statement_id());
+                sub_range_id = own_id;
             }
             MAYBE(input_typ, get_coder_input(ctx, is_enc));
             EBM_SUB_RANGE_INIT(init, input_typ, sub_range_id);
@@ -1154,7 +1167,7 @@ namespace ebmgen {
             MAYBE(body_, do_io());
             body = std::move(body_);
         }
-        if (assert_stmt) {
+        if (assert_stmt || !sub_range_checks.empty()) {
             ebm::StatementRef inner;
             if (body.kind == ebm::StatementKind::SUB_BYTE_RANGE) {
                 EBMA_ADD_STATEMENT(inner_, sub_range_id, std::move(body));
@@ -1165,12 +1178,14 @@ namespace ebmgen {
                 inner = inner_;
             }
             ebm::Block with_assert;
-            if (is_enc) {
-                append(with_assert, *assert_stmt);
-                append(with_assert, inner);
+            for (auto& check : sub_range_checks) {
+                append(with_assert, check);
             }
-            else {
-                append(with_assert, inner);
+            if (is_enc && assert_stmt) {
+                append(with_assert, *assert_stmt);
+            }
+            append(with_assert, inner);
+            if (!is_enc && assert_stmt) {
                 append(with_assert, *assert_stmt);
             }
             body.kind = ebm::StatementKind::BLOCK;
