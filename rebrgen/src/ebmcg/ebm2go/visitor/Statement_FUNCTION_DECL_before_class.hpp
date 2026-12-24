@@ -51,11 +51,17 @@ DEFINE_VISITOR(Statement_FUNCTION_DECL_before) {
         ctx.config().decode_fn_name = "DecodeBitStream";
     }
     ctx.config().read_positions.reset();
+    ctx.config().remaining_length = {};
+    ctx.config().remaining_length_known = false;
     // a bit-stream variant takes bits out of a slice instead of reading: it has no
     // io.EOF, and an element of less than a byte leaves its byte offset as it is
     if (ctx.func_decl.kind == ebm::FunctionKind::DECODE && !ctx.func_decl.attribute.is_very_slow()) {
+        MAYBE(plan, plan_remaining_length(ctx, ctx.item_id));
+        ctx.config().remaining_length = std::move(plan);
+        MAYBE(input, ctx.get_field<"container.0">(&ctx.func_decl.params));
+        ctx.config().decode_input = input;
         ReadPositions positions;
-        ReadPositionAnalyzer<std::remove_reference_t<decltype(ctx)>> analyzer{ctx, positions, ctx.config().decode_always_reads};
+        ReadPositionAnalyzer<std::remove_reference_t<decltype(ctx)>> analyzer{ctx, positions, ctx.config().decode_always_reads, ctx.config().remaining_length.ranges};
         MAYBE_VOID(analyzed, analyzer.analyze(ctx.func_decl));
         ctx.config().read_positions = std::move(positions);
     }

@@ -21,6 +21,10 @@ std::string decode_fn_name;
 // of the decode function being emitted
 std::optional<ReadPositions> read_positions;
 std::unordered_map<std::uint64_t, bool> decode_always_reads;
+RemainingLengthPlan remaining_length;
+bool remaining_length_known = false;  // write_known_length was emitted in an enclosing block
+ebm::StatementRef decode_input;  // the parameter holding the reader
+std::unordered_map<std::uint64_t, RemainingLengthUses> remaining_length_uses;
 // the condition telling that this function has read (ReadPositions::needs_started_variable)
 std::string read_started;
 
