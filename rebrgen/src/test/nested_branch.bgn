@@ -1,0 +1,8 @@
+# A branch in a branch: a later expression reads a field of the inner one.
+format Nested:
+    t :u8
+    if t != 0:
+        if t == 1:
+            p :u8
+        len ::= t == 1 ? p : 0
+        d :[len]u8

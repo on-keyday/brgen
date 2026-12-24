@@ -224,6 +224,9 @@ DEFINE_VISITOR(entry_before) {
     config.function_definition_start_wrapper = [](Result /*ret_type*/, std::string_view name, CodeWriter params, Context_Statement_FUNCTION_DECL& fctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         std::string func_name(name);
+        if (auto inner = hoisted_accessor_inner_ident(fctx)) {
+            func_name = *inner + "_" + func_name;
+        }
         if (is_setter_func(fctx.func_decl.kind)) {
             func_name = "set_" + func_name;
         }

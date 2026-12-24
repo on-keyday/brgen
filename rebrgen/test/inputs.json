@@ -2710,5 +2710,37 @@
         "source": "$WORK_DIR/src/test/local_named_like_declaration.bgn",
         "failure_case": false,
         "hex": true
+    },
+    {
+        "name": "nested_branch_inner",
+        "binary": "$WORK_DIR/test/binary_data/nested_branch/nested_branch_inner.dat",
+        "format_name": "Nested",
+        "source": "$WORK_DIR/src/test/nested_branch.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "nested_branch_outer",
+        "binary": "$WORK_DIR/test/binary_data/nested_branch/nested_branch_outer.dat",
+        "format_name": "Nested",
+        "source": "$WORK_DIR/src/test/nested_branch.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "nested_branch_none",
+        "binary": "$WORK_DIR/test/binary_data/nested_branch/nested_branch_none.dat",
+        "format_name": "Nested",
+        "source": "$WORK_DIR/src/test/nested_branch.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "nested_branch_cut",
+        "binary": "$WORK_DIR/test/binary_data/nested_branch/nested_branch_cut.dat",
+        "format_name": "Nested",
+        "source": "$WORK_DIR/src/test/nested_branch.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]
