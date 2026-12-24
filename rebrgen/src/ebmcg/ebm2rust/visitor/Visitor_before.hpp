@@ -27,3 +27,5 @@ bool in_direct_decode = false;
 // BrgenPeekReader is used, and by a function that takes BufRead
 bool needs_peek_reader = false;
 bool needs_peek_buf_reader = false;
+// brgen_remaining_bytes is used (GET_REMAINING_BYTES on a reader)
+bool needs_remaining_bytes = false;

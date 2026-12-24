@@ -97,13 +97,13 @@ format Event:
         .. :
             running_status.type = event_type
             match event_type:     
-                0x80..0x8f => data :NoteOffEvent
-                0x90..0x9f => data :NoteOnEvent
-                0xa0..0xaf => data :PolyphonicKeyPressureEvent
-                0xb0..0xbf => data :ControlChangeEvent
-                0xc0..0xcf => data :ProgramChangeEvent
-                0xd0..0xdf => data :ChannelPressureEvent
-                0xe0..0xef => data :PitchBendEvent
+                0x80..=0x8f => data :NoteOffEvent
+                0x90..=0x9f => data :NoteOnEvent
+                0xa0..=0xaf => data :PolyphonicKeyPressureEvent
+                0xb0..=0xbf => data :ControlChangeEvent
+                0xc0..=0xcf => data :ProgramChangeEvent
+                0xd0..=0xdf => data :ChannelPressureEvent
+                0xe0..=0xef => data :PitchBendEvent
                 .. => error("invalid event type")
 
 format MetaEvent:

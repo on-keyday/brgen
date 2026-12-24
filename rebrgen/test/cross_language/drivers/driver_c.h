@@ -51,8 +51,9 @@ static void cross_free(FreeFunctionInput* self, VECTOR_OF(void)* vector, size_t 
     if (elem_size == 1) {
         return; /* a vector of bytes points into the input */
     }
+    /* the vector is left as it is: a free callback of a user need not clear it, so a
+       vector that the generated code frees twice has to be a double free here too */
     free(vector->data);
-    memset(vector, 0, sizeof(*vector));
 }
 #endif
 

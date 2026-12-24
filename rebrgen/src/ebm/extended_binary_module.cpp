@@ -3317,6 +3317,164 @@ namespace ebm {
         }
         return false;
     }
+    const std::uint8_t* ExpressionBody::is_inclusive() const {
+        if (ExpressionKind::LITERAL_INT==(*this).kind) {
+        return nullptr;
+        }
+        if (ExpressionKind::LITERAL_INT64==(*this).kind) {
+        return nullptr;
+        }
+        if (ExpressionKind::LITERAL_BOOL==(*this).kind) {
+        return nullptr;
+        }
+        if (ExpressionKind::LITERAL_STRING==(*this).kind) {
+        return nullptr;
+        }
+        if (ExpressionKind::LITERAL_TYPE==(*this).kind) {
+        return nullptr;
+        }
+        if (ExpressionKind::LITERAL_CHAR==(*this).kind) {
+        return nullptr;
+        }
+        if (ExpressionKind::IDENTIFIER==(*this).kind) {
+        return nullptr;
+        }
+        if (ExpressionKind::BINARY_OP==(*this).kind) {
+        return nullptr;
+        }
+        if (ExpressionKind::UNARY_OP==(*this).kind) {
+        return nullptr;
+        }
+        if (ExpressionKind::CALL==(*this).kind) {
+        return nullptr;
+        }
+        if (ExpressionKind::INDEX_ACCESS==(*this).kind) {
+        return nullptr;
+        }
+        if (ExpressionKind::MEMBER_ACCESS==(*this).kind) {
+        return nullptr;
+        }
+        if (ExpressionKind::ENUM_MEMBER==(*this).kind) {
+        return nullptr;
+        }
+        if (ExpressionKind::TYPE_CAST==(*this).kind) {
+        return nullptr;
+        }
+        if (ExpressionKind::RANGE==(*this).kind) {
+        if(!std::holds_alternative<union_struct_49>(union_variant_34)) {
+            return nullptr;
+        }
+        return std::addressof(std::get<15>((*this).union_variant_34).is_inclusive);
+        }
+        return nullptr;
+    }
+    std::uint8_t* ExpressionBody::is_inclusive() {
+        return const_cast<std::uint8_t*>(std::as_const(*this).is_inclusive());
+    }
+    bool ExpressionBody::is_inclusive(const std::uint8_t& v) {
+        if (ExpressionKind::LITERAL_INT==(*this).kind) {
+            return false;
+        }
+        if (ExpressionKind::LITERAL_INT64==(*this).kind) {
+            return false;
+        }
+        if (ExpressionKind::LITERAL_BOOL==(*this).kind) {
+            return false;
+        }
+        if (ExpressionKind::LITERAL_STRING==(*this).kind) {
+            return false;
+        }
+        if (ExpressionKind::LITERAL_TYPE==(*this).kind) {
+            return false;
+        }
+        if (ExpressionKind::LITERAL_CHAR==(*this).kind) {
+            return false;
+        }
+        if (ExpressionKind::IDENTIFIER==(*this).kind) {
+            return false;
+        }
+        if (ExpressionKind::BINARY_OP==(*this).kind) {
+            return false;
+        }
+        if (ExpressionKind::UNARY_OP==(*this).kind) {
+            return false;
+        }
+        if (ExpressionKind::CALL==(*this).kind) {
+            return false;
+        }
+        if (ExpressionKind::INDEX_ACCESS==(*this).kind) {
+            return false;
+        }
+        if (ExpressionKind::MEMBER_ACCESS==(*this).kind) {
+            return false;
+        }
+        if (ExpressionKind::ENUM_MEMBER==(*this).kind) {
+            return false;
+        }
+        if (ExpressionKind::TYPE_CAST==(*this).kind) {
+            return false;
+        }
+        if (ExpressionKind::RANGE==(*this).kind) {
+            if(!std::holds_alternative<union_struct_49>(union_variant_34)) {
+                union_variant_34 = union_struct_49();
+            }
+            std::get<15>((*this).union_variant_34).is_inclusive = v;
+            return true;
+        }
+        return false;
+    }
+    bool ExpressionBody::is_inclusive(std::uint8_t&& v) {
+        if (ExpressionKind::LITERAL_INT==(*this).kind) {
+            return false;
+        }
+        if (ExpressionKind::LITERAL_INT64==(*this).kind) {
+            return false;
+        }
+        if (ExpressionKind::LITERAL_BOOL==(*this).kind) {
+            return false;
+        }
+        if (ExpressionKind::LITERAL_STRING==(*this).kind) {
+            return false;
+        }
+        if (ExpressionKind::LITERAL_TYPE==(*this).kind) {
+            return false;
+        }
+        if (ExpressionKind::LITERAL_CHAR==(*this).kind) {
+            return false;
+        }
+        if (ExpressionKind::IDENTIFIER==(*this).kind) {
+            return false;
+        }
+        if (ExpressionKind::BINARY_OP==(*this).kind) {
+            return false;
+        }
+        if (ExpressionKind::UNARY_OP==(*this).kind) {
+            return false;
+        }
+        if (ExpressionKind::CALL==(*this).kind) {
+            return false;
+        }
+        if (ExpressionKind::INDEX_ACCESS==(*this).kind) {
+            return false;
+        }
+        if (ExpressionKind::MEMBER_ACCESS==(*this).kind) {
+            return false;
+        }
+        if (ExpressionKind::ENUM_MEMBER==(*this).kind) {
+            return false;
+        }
+        if (ExpressionKind::TYPE_CAST==(*this).kind) {
+            return false;
+        }
+        if (ExpressionKind::RANGE==(*this).kind) {
+            if(!std::holds_alternative<union_struct_49>(union_variant_34)) {
+                union_variant_34 = union_struct_49();
+            }
+            std::get<15>((*this).union_variant_34).is_inclusive = std::move(v);
+            return true;
+        }
+        return false;
+    }
     const ExpressionRef* ExpressionBody::left() const {
         if (ExpressionKind::LITERAL_INT==(*this).kind) {
         return nullptr;
@@ -22144,6 +22302,12 @@ namespace ebm {
             if (auto err = std::get<15>((*this).union_variant_34).end.encode(w)) {
                 return err;
             }
+            if (!::futils::binary::write_num(w,static_cast<std::uint8_t>(std::get<15>((*this).union_variant_34).is_inclusive) ,true)) {
+                return ::futils::error::Error<>("encode: ExpressionBody::is_inclusive: write std::uint8_t failed",::futils::error::Category::lib);
+            }
+            if (!((std::get<15>((*this).union_variant_34).is_inclusive == 0) || (std::get<15>((*this).union_variant_34).is_inclusive == 1))) {
+                return ::futils::error::Error<>("encode: ExpressionBody: assertion failed; (std::get<15>((*this).union_variant_34).is_inclusive == 0) || (std::get<15>((*this).union_variant_34).is_inclusive == 1)",::futils::error::Category::lib);
+            }
         }
         else if (ExpressionKind::IS_LITTLE_ENDIAN==(*this).kind) {
             if(!std::holds_alternative<union_struct_50>(union_variant_34)) {
@@ -22526,6 +22690,12 @@ namespace ebm {
             }
             if (auto err = std::get<15>((*this).union_variant_34).end.decode(r)) {
                 return err;
+            }
+            if (!::futils::binary::read_num(r,std::get<15>((*this).union_variant_34).is_inclusive ,true)) {
+                return ::futils::error::Error<>("decode: ExpressionBody::is_inclusive: read int failed",::futils::error::Category::lib);
+            }
+            if (!((std::get<15>((*this).union_variant_34).is_inclusive == 0) || (std::get<15>((*this).union_variant_34).is_inclusive == 1))) {
+                return ::futils::error::Error<>("decode: ExpressionBody: assertion failed; (std::get<15>((*this).union_variant_34).is_inclusive == 0) || (std::get<15>((*this).union_variant_34).is_inclusive == 1)",::futils::error::Category::lib);
             }
         }
         else if (ExpressionKind::IS_LITTLE_ENDIAN==(*this).kind) {

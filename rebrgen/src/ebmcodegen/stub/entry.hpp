@@ -143,6 +143,10 @@ namespace ebmcodegen {
                 flags.debug_timing("file opened");
                 r.reset_buffer(view);
             }
+            if (auto version = ebmgen::check_ebm_version(r.remain()); !version) {
+                cerr << flags.program_name << ": " << version.error().template error<std::string>() << '\n';
+                return 1;
+            }
             auto err = ebm.decode(r);
             flags.debug_timing("file decoded");
             if (err) {

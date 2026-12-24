@@ -19,6 +19,10 @@ std::uint64_t peek_size = 0;
 // the function being emitted peeks: its reader parameter is renamed, and the body reads
 // from a reader that can take bytes back
 bool function_peeks = false;
+// inside of the body of a function
+bool in_function = false;
+// the kind of the function being emitted (valid while in_function)
+ebm::FunctionKind current_function_kind = ebm::FunctionKind::NORMAL;
 bool use_read_list_helper = false;
 // the casts of a union to its member that the setter has checked
 std::unordered_set<std::uint64_t> checked_variant_casts;

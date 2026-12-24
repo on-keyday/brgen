@@ -66,6 +66,10 @@ DEFINE_VISITOR(Expression_MEMBER_ACCESS) {
                 MAYBE(_, ctx.visit(prop->getter_function.id));  // add function to instructions
             }
         }
+        if (base_is_self) {
+            // CALL_GETTER takes the object from the stack
+            MAYBE_VOID(self_, ctx.visit(ctx.base));
+        }
         ebm::Instruction instr;
         instr.op = ebm::OpCode::CALL_GETTER;
         instr.func_id(prop->getter_function.id);

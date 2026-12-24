@@ -54,6 +54,10 @@ DEFINE_VISITOR(Statement_VARIABLE_DECL) {
         MAYBE(got, ctx.config().wm.get_writer());
         w.merge(std::move(got.get()));
         initial_value = initial_value_;
+        if (ctx.config().variable_initial_value_wrapper) {
+            MAYBE(wrapped, ctx.config().variable_initial_value_wrapper(ctx, std::move(*initial_value)));
+            initial_value = std::move(wrapped);
+        }
     }
     if (ctx.var_decl.decl_kind() == ebm::VariableDeclKind::CONSTANT && ctx.config().constant_define_keyword.size()) {
         w.write(ctx.config().constant_define_keyword, " ");

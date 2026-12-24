@@ -19,6 +19,7 @@
 */
 /*DO NOT EDIT ABOVE SECTION MANUALLY*/
 
+#include <functional>
 #include <unordered_map>
 #include "../codegen.hpp"
 #include "ebm/extended_binary_module.hpp"
@@ -367,12 +368,23 @@ DEFINE_VISITOR_CLASS(Statement_PROGRAM_DECL) {
             return {};
         };
         std::set<std::string> defined_vector_types;
-        auto write_vector_type = [&](const ebm2c::VectorType& v) -> expected<void> {
+        std::function<expected<void>(const ebm2c::VectorType&)> write_vector_type = [&](const ebm2c::VectorType& v) -> expected<void> {
             MAYBE(self_type, ctx.visit(v.self_type));
             if (defined_vector_types.insert(self_type.to_string()).second == false) {
                 return {};
             }
             MAYBE(elem_type, ctx.visit(v.elem_type));
+            // A vector of vectors ([n][n]T) needs the typedef of its element first, which the
+            // order of vector_types does not give
+            for (auto& e : c_ctx.vector_types) {
+                if (array_element_struct(ctx, e.elem_type)) {
+                    continue;  // written after the struct
+                }
+                MAYBE(e_type, ctx.visit(e.self_type));
+                if (e_type.to_string() == elem_type.to_string()) {
+                    MAYBE_VOID(ok, write_vector_type(e));
+                }
+            }
             w.writeln("typedef struct {");
             {
                 auto scope = w.indent_scope();
@@ -634,6 +646,24 @@ DEFINE_VISITOR_CLASS(Statement_PROGRAM_DECL) {
             w.writeln("");
 
             auto collect_composite_fn = [&](ebm::StatementRef composite) -> expected<void> {
+                // a field of a bit group wider than 64 bits is a plain member
+                // whose getter and setter read and write the member
+                if (auto field = ctx.get_field<"field_decl">(composite)) {
+                    auto wide = get_stored_composite(ctx, *field);
+                    if (!wide || !is_wide_composite(ctx, *wide)) {
+                        return {};
+                    }
+                    auto getter = field->composite_getter();
+                    auto setter = field->composite_setter();
+                    if (!getter || !setter) {
+                        return unexpect_error("a field of a bit group wider than 64 bits has no getter or setter");
+                    }
+                    composite_fns.push_back(getter->id);
+                    composite_fns.push_back(setter->id);
+                    ctx.config().wide_composite_accessors[get_id(getter->id)] = composite;
+                    ctx.config().wide_composite_accessors[get_id(setter->id)] = composite;
+                    return {};
+                }
                 auto comp = ctx.get_field<"composite_field_decl">(composite);
                 if (!comp) {
                     return {};
@@ -715,9 +745,17 @@ DEFINE_VISITOR_CLASS(Statement_PROGRAM_DECL) {
                 }
                 w.writeln("struct ", ident, " {");
                 auto scope = w.indent_scope();
+                std::optional<std::uint64_t> last_wide_composite;
                 for (auto& f : s.fields) {
                     auto field_ident = ctx.identifier(f.id);
                     MAYBE(typ, get_field_type(f.id));
+                    if (auto field = ctx.get_field<"field_decl">(f.id)) {
+                        auto wide = get_stored_composite(ctx, *field);
+                        if (wide && is_wide_composite(ctx, *wide) && last_wide_composite != get_id(*field->composite_field())) {
+                            last_wide_composite = get_id(*field->composite_field());
+                            w.writeln("// a bit group wider than 64 bits: unlike a narrower group, its fields are members that can be read and written directly");
+                        }
+                    }
                     w.writeln(typ.first.to_writer(), " ", field_ident, ";");
                     MAYBE_VOID(ok, collect_composite_fn(f.id));
                 }
@@ -906,7 +944,7 @@ DEFINE_VISITOR_CLASS(Statement_PROGRAM_DECL) {
             s.is_recursive = struct_->is_recursive();
             for (auto& decl_ref : struct_->fields.container) {
                 auto composite = ctx.get_field<"composite_field_decl">(decl_ref);
-                if (composite && composite->kind != ebm::CompositeFieldKind::BULK_PRIMITIVE) {
+                if (composite && (composite->kind != ebm::CompositeFieldKind::BULK_PRIMITIVE || is_wide_composite(ctx, *composite))) {
                     for (auto& inner_field : composite->fields.container) {
                         s.fields.push_back(Field{.id = inner_field});
                     }

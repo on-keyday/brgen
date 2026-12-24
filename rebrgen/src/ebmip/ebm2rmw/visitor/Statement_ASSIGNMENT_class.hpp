@@ -30,7 +30,12 @@ DEFINE_VISITOR(Statement_ASSIGNMENT) {
     ctx.config().is_lvalue = current_lvalue;
     // if previous is LOAD_LOCAL_REF, we can optimize to STORE_LOCAL directly
     auto& back = ctx.config().env.access_instructions().back();
-    if (back.instr.op == ebm::OpCode::LOAD_LOCAL_REF) {
+    // A reference variable (`element := self.a[i]`) holds the place it refers to: load
+    // that and store the value there, instead of replacing what the variable refers to.
+    if (back.instr.op == ebm::OpCode::LOAD_LOCAL_REF && ctx.get_field<"var_decl.is_reference">(back.instr.reg()->index) == true) {
+        back.instr.op = ebm::OpCode::LOAD_LOCAL;
+    }
+    else if (back.instr.op == ebm::OpCode::LOAD_LOCAL_REF) {
         ebm::Instruction instr;
         instr.op = ebm::OpCode::STORE_LOCAL;
         auto scratch = back.scratch;

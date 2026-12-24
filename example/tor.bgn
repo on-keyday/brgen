@@ -21,7 +21,7 @@ format VarCell:
         circid :u16
     else:
         circid :u32
-    command :u8(7,128..255)
+    command :u8(7,128..=255)
     payload :[..]u8 
 
 format VersionsCellBody:

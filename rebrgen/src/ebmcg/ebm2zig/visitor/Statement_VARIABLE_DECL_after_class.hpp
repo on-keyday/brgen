@@ -38,8 +38,8 @@ DEFINE_VISITOR(Statement_VARIABLE_DECL_after) {
     if (type_kind && (*type_kind == ebm::TypeKind::ENCODER_RETURN || *type_kind == ebm::TypeKind::DECODER_RETURN)) {
         return pass;
     }
-    // Skip top-level constants (CONSTANT kind) — `_ = &name;` is invalid at top level
-    if (ctx.var_decl.decl_kind() == ebm::VariableDeclKind::CONSTANT) {
+    // Skip top-level constants — `_ = &name;` is invalid at top level
+    if (ctx.var_decl.decl_kind() == ebm::VariableDeclKind::CONSTANT && !ctx.config().in_function) {
         return pass;
     }
     // Suppress Zig's "unused variable" and "never mutated" errors

@@ -96,6 +96,7 @@ namespace ebmgen {
 
     expected<void> EBMRepository::finalize(ebm::ExtendedBinaryModule& ebm, bool verify_uniqueness) {
         MAYBE(max_id, ident_source.current_id());
+        ebm.version = ebm_version;
         ebm.max_id = ebm::AnyRef{max_id};
         MAYBE(identifiers_len, varint(identifier_repo.get_all().size()));
         ebm.identifiers_len = identifiers_len;

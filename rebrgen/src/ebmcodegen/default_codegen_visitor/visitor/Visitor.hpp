@@ -277,6 +277,9 @@ std::function<expected<Result>(Context_Statement_VARIABLE_DECL& ctx)> variable_d
 // raw literal bytes and the declared array length. Empty -> plain default
 // VARIABLE_DECL emission (the string literal as-is).
 std::function<expected<Result>(Context_Statement_VARIABLE_DECL& ctx, std::string_view name, size_t length, const std::string& bytes)> byte_array_literal_wrapper;
+// The initial value of a variable, as visited; for example a copy where the value
+// cannot be moved (ebm2rust: `let c = s.c.clone();`). Empty -> the value as is.
+std::function<expected<Result>(Context_Statement_VARIABLE_DECL& ctx, Result initial_value)> variable_initial_value_wrapper;
 
 std::function<expected<Result>(Context_Expression_MAX_VALUE& ctx)> max_value_custom;
 std::function<expected<Result>(Context_Statement_LENGTH_CHECK& ctx)> length_check_custom;

@@ -1,0 +1,10 @@
+format V:
+    p :u8
+    match p:
+        0 => a :u8
+        1 => b :u16
+fn is_zero(v :V) -> bool:
+    return v.p == 0
+format M:
+    v :V
+    is_zero(v) == true

@@ -15,6 +15,7 @@
       type: const ebm::TypeRef&
       kind: const ebm::ExpressionKind&
       end: const ebm::ExpressionRef&
+      is_inclusive: const std::uint8_t&
       start: const ebm::ExpressionRef&
 */
 /*DO NOT EDIT ABOVE SECTION MANUALLY*/

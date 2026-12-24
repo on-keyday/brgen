@@ -2596,6 +2596,7 @@ namespace ebmgen::visitor {
         const ebm::TypeRef& type;
         const ebm::ExpressionKind& kind;
         const ebm::ExpressionRef& end;
+        const std::uint8_t& is_inclusive;
         const ebm::ExpressionRef& start;
     };
     template <typename Result>
@@ -2606,6 +2607,7 @@ namespace ebmgen::visitor {
         const ebm::TypeRef& type;
         const ebm::ExpressionKind& kind;
         const ebm::ExpressionRef& end;
+        const std::uint8_t& is_inclusive;
         const ebm::ExpressionRef& start;
         ebmcodegen::util::MainLogicWrapper<Result> main_logic;
     };
@@ -2617,6 +2619,7 @@ namespace ebmgen::visitor {
         const ebm::TypeRef& type;
         const ebm::ExpressionKind& kind;
         const ebm::ExpressionRef& end;
+        const std::uint8_t& is_inclusive;
         const ebm::ExpressionRef& start;
         ebmcodegen::util::MainLogicWrapper<Result> main_logic;
         expected<Result>& result;
@@ -7338,6 +7341,10 @@ namespace ebmgen::visitor {
             return unexpect_error("Unexpected null pointer for ExpressionBody::end");
         }
         auto& end = *in.body.end();
+        if (!in.body.is_inclusive()) {
+            return unexpect_error("Unexpected null pointer for ExpressionBody::is_inclusive");
+        }
+        auto& is_inclusive = *in.body.is_inclusive();
         if (!in.body.start()) {
             return unexpect_error("Unexpected null pointer for ExpressionBody::start");
         }
@@ -7349,6 +7356,7 @@ namespace ebmgen::visitor {
                 .type = type,
                 .kind = kind,
                 .end = end,
+                .is_inclusive = is_inclusive,
                 .start = start,
             };
             return get_visitor_from_context<Result>(ctx,new_ctx).visit(new_ctx);
@@ -7359,6 +7367,7 @@ namespace ebmgen::visitor {
             .type = type,
             .kind = kind,
             .end = end,
+            .is_inclusive = is_inclusive,
             .start = start,
             .main_logic = main_logic,
         };
@@ -7371,6 +7380,7 @@ namespace ebmgen::visitor {
             .type = type,
             .kind = kind,
             .end = end,
+            .is_inclusive = is_inclusive,
             .start = start,
             .main_logic = main_logic,
             .result = main_result,

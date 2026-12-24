@@ -677,6 +677,9 @@ DEFINE_VISITOR(entry_before) {
         if (ctx.is(ebm::TypeKind::FLOAT)) {
             return "0.0";  // an integer constant is not valid for float and double
         }
+        if (ctx.is(ebm::TypeKind::ENUM, ctx.type)) {
+            return CODE("0");  // the value of an enum is an integer
+        }
         return pass;
     };
 
@@ -1526,12 +1529,6 @@ DEFINE_VISITOR(entry_before) {
                 return unexpect_error("llvm cast: unsupported cast kind {} ({} -> {})", to_string(ctx.type_cast_desc.cast_kind), fs, ts);
             }
         }
-    };
-    config.default_value_custom = [](Context_Expression_DEFAULT_VALUE& ctx) -> expected<Result> {
-        if (ctx.is(ebm::TypeKind::ENUM, ctx.type)) {
-            return CODE("0");  // the value of an enum is an integer
-        }
-        return pass;
     };
     config.type_cast_custom = [convert_integer](Context_Expression_TYPE_CAST& ctx) -> expected<Result> {
         MAYBE(converted, convert_integer(ctx));

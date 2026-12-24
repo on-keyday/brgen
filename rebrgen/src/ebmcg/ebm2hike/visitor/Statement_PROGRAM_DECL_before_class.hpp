@@ -4,11 +4,18 @@
 /*
   Name: Statement_PROGRAM_DECL_before_class
   Available Variables:
-    ctx: Context_Statement_PROGRAM_DECL
+    ctx: Context_Statement_PROGRAM_DECL_before<Result>
       visitor: MergedVisitor&
+        program_name: static constexpr const char*
+        flags: Flags&
+        output: Output&
+        wm: ebmcodegen::WriterManager<CodeWriter>
+        module_: ebmgen::MappingTable
       item_id: ebm::StatementRef
       kind: const ebm::StatementKind&
       block: const ebm::Block&
+        len: Varint
+        container: std::vector<StatementRef>
       main_logic: ebmcodegen::util::MainLogicWrapper<Result>
 */
 /*DO NOT EDIT ABOVE SECTION MANUALLY*/

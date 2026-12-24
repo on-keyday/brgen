@@ -431,32 +431,8 @@ namespace ebmgen {
             tmp_if.then_block = if_cond->body;
             if (is_nil(match_stmt.target)) {
                 // Target-less match (e.g. lowered from `match: cond => ...`).
-                // The branch condition is already a boolean expression -- but
-                // if it is OR_COND (multi-value match arm), the children are
-                // independent boolean sub-expressions that need to be joined
-                // with logical_or here. Backends have no Expression_OR_COND
-                // emit (it is only meaningful as the RHS of an equality in
-                // ExpressionConverter::convert_equal), so leaving OR_COND in
-                // the lowered if-condition would emit empty `if  { }`.
-                auto cond_expr = ctx.repository().get_expression(if_cond->condition.cond);
-                if (cond_expr && cond_expr->body.kind == ebm::ExpressionKind::OR_COND) {
-                    auto or_children = cond_expr->body.or_cond();
-                    EBMU_BOOL_TYPE(bool_type);
-                    ebm::ExpressionRef joined;
-                    for (auto& child : or_children->container) {
-                        if (is_nil(joined)) {
-                            joined = child;
-                        }
-                        else {
-                            EBM_BINARY_OP(ored, ebm::BinaryOp::logical_or, bool_type, joined, child);
-                            joined = ored;
-                        }
-                    }
-                    tmp_if.condition = make_condition(joined);
-                }
-                else {
-                    tmp_if.condition = if_cond->condition;
-                }
+                MAYBE(cond, ctx.get_expression_converter().convert_condition_without_target(if_cond->condition.cond));
+                tmp_if.condition = make_condition(cond);
             }
             else {
                 EBMU_BOOL_TYPE(bool_type);
@@ -1134,12 +1110,20 @@ namespace ebmgen {
             }
         };
         if (node->arguments && node->arguments->arguments.size()) {
-            if (node->arguments->arguments.size() != 1) {
-                return unexpect_error("Currently field argument must be 1");
+            // `x :u8(a, b)`: x is one of them, as in a branch of a match
+            ebm::ExpressionRef eq;
+            for (auto& argument : node->arguments->arguments) {
+                EBMA_CONVERT_EXPRESSION(cond, argument);
+                MAYBE(one, ctx.get_expression_converter().convert_equal(def_id, cond));
+                if (is_nil(eq)) {
+                    eq = one;
+                }
+                else {
+                    EBMU_BOOL_TYPE(bool_type);
+                    EBM_BINARY_OP(ored, ebm::BinaryOp::logical_or, bool_type, eq, one);
+                    eq = ored;
+                }
             }
-            EBMA_CONVERT_EXPRESSION(cond, node->arguments->arguments[0]);
-            EBMU_BOOL_TYPE(bool_type);
-            MAYBE(eq, ctx.get_expression_converter().convert_equal(def_id, cond));
             MAYBE(assert_, assert_statement(ctx, eq));
             assert_stmt = assert_;
         }

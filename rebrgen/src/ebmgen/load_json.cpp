@@ -138,6 +138,14 @@ namespace ebmgen {
             return unexpect_error("cannot parse json file: {} {}", futils::json::to_string(result), futils::json::to_string(p.state.state()));
         }
         auto js = std::move(jc.stack.back());
+        if (auto version = js.at("version")) {
+            // before the conversion, which fails anywhere in a file of another version
+            std::uint8_t value = 0;
+            if (!futils::json::convert_from_json(*version, value)) {
+                return unexpect_error("cannot read the version of the EBM in the json file");
+            }
+            MAYBE_VOID(ok, check_ebm_version(value));
+        }
         ebm::ExtendedBinaryModule ebm;
         ///*
         if (!futils::json::convert_from_json(js, ebm)) {

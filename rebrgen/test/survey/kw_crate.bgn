@@ -1,0 +1,4 @@
+format M:
+    crate :u8
+    super :u8
+    Self :u8

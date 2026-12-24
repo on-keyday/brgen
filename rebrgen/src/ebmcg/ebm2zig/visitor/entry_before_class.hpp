@@ -418,6 +418,7 @@ DEFINE_VISITOR(entry_before) {
     };
     config.function_decl_custom = [](Context_Statement_FUNCTION_DECL& ctx) -> expected<Result> {
         ctx.config().function_peeks = false;
+        ctx.config().current_function_kind = ctx.func_decl.kind;
         if (ctx.func_decl.kind == ebm::FunctionKind::DECODE) {
             bool peeks = false;
             auto finder = make_visitor<void>(ctx.visitor)
@@ -551,25 +552,18 @@ DEFINE_VISITOR(entry_before) {
             if (fctx.func_decl.kind == ebm::FunctionKind::DECODE) {
                 w.writeln("_ = &allocator;");
             }
-            // A body that only reports an error (ebmgen: replace_unsupported_byte_io) uses
-            // neither the value nor the stream
-            if (auto body = fctx.get_field<"block">(fctx.func_decl.body);
-                body && body->container.size() == 1 && fctx.get_kind(body->container[0]) == ebm::StatementKind::ERROR_REPORT) {
+            // zig refuses a parameter that is not used. `&` is accepted also when it is used
+            if (!is_nil(fctx.func_decl.parent_format)) {
                 w.writeln("_ = &self;");
-                if (!fctx.func_decl.params.container.empty()) {
-                    w.writeln("_ = &", ctx.identifier(fctx.func_decl.params.container[0]), ";");
-                }
             }
-            // Suppress unused parameter warnings for state variables and the
-            // RuntimeState companion (zig errors on unused parameters)
-            for (auto& param_ref : fctx.func_decl.params.container) {
-                auto param = fctx.get_field<"param_decl">(param_ref);
-                if (param && (param->is_state_variable() || param->is_runtime_state())) {
-                    auto param_name = ctx.identifier(param_ref);
-                    w.writeln("_ = &", param_name, ";");
+            for (size_t i = 0; i < fctx.func_decl.params.container.size(); i++) {
+                if (i == 0 && fctx.config().function_peeks) {
+                    continue;  // renamed above, and read by the peeking reader
                 }
+                w.writeln("_ = &", ctx.identifier(fctx.func_decl.params.container[i]), ";");
             }
         }
+        fctx.config().in_function = true;
         return w;
     };
 
@@ -671,6 +665,22 @@ DEFINE_VISITOR(entry_before) {
     };
 
     config.type_cast_custom = [&, visit_widened](Context_Expression_TYPE_CAST& tctx) -> expected<Result> {
+        const auto is_integer = [&](ebm::TypeRef type) {
+            return ctx.is(ebm::TypeKind::INT, type) || ctx.is(ebm::TypeKind::UINT, type) || ctx.is(ebm::TypeKind::USIZE, type);
+        };
+        if (auto cast_call = tctx.type_cast_desc.cast_call()) {
+            // The value of a struct as an integer is the result of its method (e.g. VarInt.u64)
+            MAYBE(value, tctx.visit(cast_call->id));
+            MAYBE(call, tctx.get(cast_call->id));
+            if (get_id(call.body.type) == get_id(tctx.type)) {
+                return value;
+            }
+            if (!is_integer(call.body.type) || !is_integer(tctx.type)) {
+                return unexpect_error("unsupported cast of the result of a method that is not an integer");
+            }
+            MAYBE(integer_type, tctx.visit(tctx.type));
+            return CODE("@as(", integer_type.to_writer(), ", @intCast(", value.to_writer(), "))");
+        }
         MAYBE(source_expr, visit_widened(visit_widened, tctx.type_cast_desc.source_expr));
         if (is_int_literal(ctx.get_kind(tctx.type_cast_desc.source_expr))) {
             return source_expr;  // for int literals, just return the literal without a cast (Zig can infer the type)
@@ -700,6 +710,21 @@ DEFINE_VISITOR(entry_before) {
             }
         }
         auto cast_kind = tctx.type_cast_desc.cast_kind;
+        // The getter and the setter of a member of a union that is a float of another size in
+        // each arm convert the value between the type of the arm and the common type. What a
+        // cast like `f32(x)` written in a .bgn means is not decided, so only these change.
+        // the union is written as its common type
+        const auto is_float = [&](ebm::TypeRef type) {
+            if (auto common = ctx.template get_field<"variant_desc.common_type">(type); common && !is_nil(*common)) {
+                type = *common;
+            }
+            return ctx.is(ebm::TypeKind::FLOAT, type);
+        };
+        if (tctx.config().in_function && is_float(tctx.type) && is_float(tctx.type_cast_desc.from_type) &&
+            (tctx.config().current_function_kind == ebm::FunctionKind::PROPERTY_GETTER ||
+             tctx.config().current_function_kind == ebm::FunctionKind::PROPERTY_SETTER)) {
+            return CODE("@as(", target_type.to_writer(), ", @floatCast(", source_expr.to_writer(), "))");
+        }
         MAYBE(vector_cast, vector_cast_of(tctx));
         if (vector_cast == VectorCast::from_vector) {
             return source_expr;

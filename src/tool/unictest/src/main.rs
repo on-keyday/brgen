@@ -239,7 +239,12 @@ impl InputBinaryCache {
         }
     }
 
-    fn read_input_binary(&mut self, path: &PathBuf, is_hex: bool) -> anyhow::Result<PathBuf> {
+    fn read_input_binary(
+        &mut self,
+        input_name: &str,
+        path: &PathBuf,
+        is_hex: bool,
+    ) -> anyhow::Result<PathBuf> {
         let key = (path.clone(), is_hex);
         if let Some(x) = self.input_binaries.get(&key) {
             return Ok(x.clone());
@@ -257,11 +262,20 @@ impl InputBinaryCache {
             let t = if is_hex {
                 let c = compile_hex(t)?;
                 let tmp_path = self.get_tmp_dir()?;
-                let tmp_path = tmp_path.join(
-                    path.file_name()
-                        .ok_or_else(|| anyhow::anyhow!("invalid file name: {}", path.display()))?,
-                );
-                fs::write(tmp_path.clone(), &c)?;
+                let file_name = path
+                    .file_name()
+                    .ok_or_else(|| anyhow::anyhow!("invalid file name: {}", path.display()))?;
+                // files of the same name in different directories come here, so the name of
+                // the input is a part of the file name
+                let tmp_path = tmp_path.join(format!(
+                    "{}-{}",
+                    input_name.replace(|c: char| !c.is_ascii_alphanumeric() && c != '_', "_"),
+                    file_name.to_string_lossy()
+                ));
+                // create_new: never replace the data of another input
+                fs::File::create_new(&tmp_path)
+                    .and_then(|mut f| std::io::Write::write_all(&mut f, &c))
+                    .map_err(|e| anyhow::anyhow!("write {}: {}", tmp_path.display(), e))?;
                 tmp_path
             } else {
                 path.clone()
@@ -730,8 +744,11 @@ async fn run_tests(
                 continue;
             }
             let input = input.clone();
-            let input_path =
-                binary_cache.read_input_binary(&PathBuf::from(&input.binary), input.hex)?;
+            let input_path = binary_cache.read_input_binary(
+                &input.name,
+                &PathBuf::from(&input.binary),
+                input.hex,
+            )?;
             let runner_command = p.run_command.clone();
             let source = p.source.clone();
             let runner_dir = p.runner_dir.clone();

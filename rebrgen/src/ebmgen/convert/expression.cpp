@@ -11,6 +11,7 @@
 #include "helper.hpp"
 #include <fnet/util/base64.h>
 #include <core/ast/traverse.h>
+#include <functional>
 #include <memory>
 #include <type_traits>
 
@@ -659,13 +660,17 @@ namespace ebmgen {
         EBMA_CONVERT_EXPRESSION(left_ref, node->left);
         EBMA_CONVERT_EXPRESSION(right_ref, node->right);
         // Range membership `x == (a..=b)`: route through convert_equal so it becomes a
-        // RANGE_EQUAL (lowered to a<=x && x<=b). Only when one side is a RANGE; plain
-        // equality keeps the normal cast + BINARY_OP path below.
-        if (node->op == ast::BinaryOp::equal) {
+        // RANGE_EQUAL (lowered to a<=x && x<=b, or x<b for `a..b`). Only when one side is a RANGE; plain
+        // equality keeps the normal cast + BINARY_OP path below. `x != (a..=b)` is its negation.
+        if (node->op == ast::BinaryOp::equal || node->op == ast::BinaryOp::not_equal) {
             MAYBE(le, ctx.repository().get_expression(left_ref));
             MAYBE(re, ctx.repository().get_expression(right_ref));
             if (le.body.kind == ebm::ExpressionKind::RANGE || re.body.kind == ebm::ExpressionKind::RANGE) {
                 MAYBE(eq_ref, convert_equal(left_ref, right_ref));
+                if (node->op == ast::BinaryOp::not_equal) {
+                    body = make_unary_op(ebm::UnaryOp::logical_not, body.type, eq_ref);
+                    return {};
+                }
                 MAYBE(eq_expr, ctx.repository().get_expression(eq_ref));
                 body = eq_expr.body;
                 return {};
@@ -888,6 +893,8 @@ namespace ebmgen {
         }
         body.start(start);
         body.end(end);
+        // `a..` and `a..=` are the same
+        body.is_inclusive(!is_nil(end) && node->op == ast::BinaryOp::range_inclusive ? 1 : 0);
         return {};
     }
 
@@ -1119,20 +1126,40 @@ namespace ebmgen {
                 auto end_ = A.body.end();
                 auto start = *start_;
                 auto end = *end_;
+                const auto end_op = *A.body.is_inclusive() ? ebm::BinaryOp::less_or_eq : ebm::BinaryOp::less;
                 if (is_nil(start) && is_nil(end)) {
-                    ebm::ExpressionBody body;
-                    body.kind = ebm::ExpressionKind::LITERAL_BOOL;
-                    body.bool_value(1);
-                    EBMA_ADD_EXPR(true_, std::move(body));
+                    EBM_BOOL_LITERAL(true_, true);
                     return true_;
+                }
+                // Not every language has an order for the values of an enum, so compare
+                // the integers.
+                auto compared = b;
+                MAYBE(value_type, ctx.repository().get_type(B.body.type));
+                if (auto enum_base = value_type.body.base_type(); enum_base && value_type.body.kind == ebm::TypeKind::ENUM && !is_nil(*enum_base)) {
+                    const ebm::TypeRef int_type = *enum_base;
+                    auto to_int = [&](ebm::ExpressionRef expr) -> expected<ebm::ExpressionRef> {
+                        MAYBE(source, ctx.repository().get_expression(expr));
+                        EBM_CAST(casted, int_type, source.body.type, expr);
+                        return casted;
+                    };
+                    MAYBE(int_value, to_int(b));
+                    compared = int_value;
+                    if (!is_nil(start)) {
+                        MAYBE(int_start, to_int(start));
+                        start = int_start;
+                    }
+                    if (!is_nil(end)) {
+                        MAYBE(int_end, to_int(end));
+                        end = int_end;
+                    }
                 }
                 ebm::ExpressionRef ref;
                 if (!is_nil(start)) {
-                    EBM_BINARY_OP(greater, ebm::BinaryOp::less_or_eq, bool_type, start, b);
+                    EBM_BINARY_OP(greater, ebm::BinaryOp::less_or_eq, bool_type, start, compared);
                     ref = greater;
                 }
                 if (!is_nil(end)) {
-                    EBM_BINARY_OP(greater, ebm::BinaryOp::less_or_eq, bool_type, b, end);
+                    EBM_BINARY_OP(greater, end_op, bool_type, compared, end);
                     if (!is_nil(ref)) {
                         EBM_BINARY_OP(and_, ebm::BinaryOp::logical_and, bool_type, ref, greater);
                         ref = and_;
@@ -1142,7 +1169,7 @@ namespace ebmgen {
                     }
                 }
                 // Keep the range-membership meaning in the IR (RANGE_EQUAL) with the
-                // expanded a<=x && x<=b stashed in lowered_expr (see ADR; backends may
+                // expanded a<=x && x<=b (x<b for `a..b`) stashed in lowered_expr (see ADR; backends may
                 // emit a native range check or fall back to the lowered form).
                 EBM_RANGE_EQUAL(range_eq, bool_type, b, a, ref);
                 return range_eq;
@@ -1176,6 +1203,38 @@ namespace ebmgen {
         MAYBE(A, ctx.repository().get_expression(a));
         MAYBE(B, ctx.repository().get_expression(b));
         return convert_equal_impl(ctx, a, b, A, B);
+    }
+
+    expected<ebm::ExpressionRef> ExpressionConverter::convert_condition_without_target(ebm::ExpressionRef cond) {
+        // The condition is already a boolean expression, but the children of an OR_COND (`a, b =>`,
+        // or the branches in front of a field, which can be such lists again) have to be joined
+        // here, and `..` is always true. Backends emit neither: they have a meaning only as an
+        // operand of convert_equal.
+        MAYBE(expr, ctx.repository().get_expression(cond));
+        if (expr.body.kind == ebm::ExpressionKind::RANGE) {
+            if (!is_nil(*expr.body.start()) || !is_nil(*expr.body.end())) {
+                return unexpect_error("a range cannot be the condition of a match without a target");
+            }
+            EBM_BOOL_LITERAL(true_, true);
+            return true_;
+        }
+        if (expr.body.kind != ebm::ExpressionKind::OR_COND) {
+            return cond;
+        }
+        auto children = expr.body.or_cond()->container;  // copy: adding objects may relocate the repository
+        EBMU_BOOL_TYPE(bool_type);
+        ebm::ExpressionRef joined;
+        for (auto& child : children) {
+            MAYBE(child_cond, convert_condition_without_target(child));
+            if (is_nil(joined)) {
+                joined = child_cond;
+            }
+            else {
+                EBM_BINARY_OP(ored, ebm::BinaryOp::logical_or, bool_type, joined, child_cond);
+                joined = ored;
+            }
+        }
+        return joined;
     }
 
     expected<void> ExpressionConverter::convert_expr_impl(const std::shared_ptr<ast::Available>& node, ebm::ExpressionBody& body) {
@@ -1212,7 +1271,9 @@ namespace ebmgen {
         EBM_BOOL_LITERAL(true_, true);
         EBM_BOOL_LITERAL(false_, false);
         if (auto typ = ast::as<ast::UnionType>(node->target->expr_type)) {
-            auto make_lowered_expr = [&]() -> expected<void> {
+            // A branch whose field is the field of another match (or if) in it has the
+            // field only if that one has it.
+            std::function<expected<ebm::ExpressionRef>(const std::shared_ptr<ast::UnionType>&)> lower_union = [&](const std::shared_ptr<ast::UnionType>& typ) -> expected<ebm::ExpressionRef> {
                 ebm::ExpressionRef base_cond;
                 if (auto b = typ->cond.lock()) {
                     EBMA_CONVERT_EXPRESSION(cond, b);
@@ -1231,7 +1292,19 @@ namespace ebmgen {
                         MAYBE(eq, convert_equal(base_cond, cond));
                         cond = eq;
                     }
-                    conds.push_back(LCond{cond, c->field.lock() != nullptr ? true_ : false_});
+                    else {
+                        MAYBE(joined, convert_condition_without_target(cond));
+                        cond = joined;
+                    }
+                    auto then = false_;
+                    if (auto field = ast::as<ast::Field>(c->field.lock())) {
+                        then = true_;
+                        if (ast::as<ast::UnionType>(field->field_type)) {
+                            MAYBE(nested_expr, lower_union(ast::cast_to<ast::UnionType>(field->field_type)));
+                            then = nested_expr;
+                        }
+                    }
+                    conds.push_back(LCond{cond, then});
                 }
                 ebm::ExpressionRef else_ = false_;
                 for (auto& cond : conds | std::views::reverse) {
@@ -1239,7 +1312,11 @@ namespace ebmgen {
                     EBMA_ADD_EXPR(ref, std::move(conditional));
                     else_ = ref;
                 }
-                body.lowered_expr(ebm::LoweredExpressionRef{else_});
+                return else_;
+            };
+            auto make_lowered_expr = [&]() -> expected<void> {
+                MAYBE(lowered, lower_union(ast::cast_to<ast::UnionType>(node->target->expr_type)));
+                body.lowered_expr(ebm::LoweredExpressionRef{lowered});
                 return {};
             };
             if (!is_nil(additional_base)) {

@@ -1,0 +1,32 @@
+# `a..b` does not contain b and `a..=b` contains it, wherever a value is compared with a range.
+# A wrong branch reads or requires another number of bytes.
+
+format RangeEndElement:
+    v :u8
+    if v == (10..20):
+        half_open :u8(0xA1)
+    if v == (10..=20):
+        closed :u8(0xA2)
+    if v == (..5):
+        below :u8(0xA3)
+    if v == (..=5):
+        up_to :u8(0xA4)
+    if v == (250..):
+        at_least :u8(0xA5)
+    match v:
+        10..20 => arm_half_open :u16(0xB1B1)
+        20..=30 => arm_closed :u8(0xB2)
+        .. => arm_other :u8(0xB4)
+    match v:
+        31, 40..42, 50..=52 => arm_list :u24(0xB3B3B3)
+        .. => arm_no_list :u8(0xB5)
+
+# all of the input has to be read, so a missing or an extra byte is an error
+format RangeEnd:
+    count :u8
+    elements :[count]RangeEndElement
+    end :u8(0xEE)
+
+format RangeEndArgument:
+    half_open :u8(10..20)
+    closed :u8(10..=20)

@@ -1,0 +1,22 @@
+# Fixed arrays whose elements have more than one byte. `check` depends on the elements,
+# so elements that were not stored are an error and not only another output.
+
+format FixedArrayPair:
+    a :u8
+    b :u16
+
+format FixedArrayElements:
+    bytes :[3]u8
+    shorts :[3]u16
+    little :[2]ul32
+    longs :[2]u64
+    signed :[2]i16
+    floats :[2]f32
+    doubles :[1]f64
+    pairs :[2]FixedArrayPair
+    shorts[0] == 0x0102
+    shorts[2] == 0x0506
+    little[1] == 0x01020304
+    longs[1] == 0x0011121314151617
+    pairs[1].b == 0x3132
+    tail :[shorts[1] - 0x0300]u8

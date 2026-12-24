@@ -16,6 +16,10 @@ What the numbers do not say:
 - C and C++ are checked for syntax and types, not linked.
 - Python and Ruby are checked for syntax only. An undefined name is an error only
   when it runs, and is not counted.
+- Rust is checked with ``rustc --emit=metadata`` (types and borrows, no code), once for
+  each option set of ebm2rust. A syntax error stops rustc before the types are checked,
+  so the errors behind it are not seen. tokio, which the async code uses, is built once
+  with cargo for all formats.
 - Code that compiles can still be wrong.
 
 The result is written to ``save/_survey_compile/<name>/result.json``, with the
@@ -26,6 +30,7 @@ Usage::
 
     python script/survey_generated_compile.py                   # all languages
     python script/survey_generated_compile.py --lang zig --lang c
+    python script/survey_generated_compile.py --lang rust --lang rust-zero-copy
     python script/survey_generated_compile.py --minimal         # test/survey/ only
     python script/survey_generated_compile.py --name after --compare before
     python script/survey_generated_compile.py --name after --report-only -v
@@ -57,7 +62,20 @@ LANGS = {
     "c": "gen.h",
     "python": "gen.py",
     "ruby": "gen.rb",
+    "rust": "gen.rs",
+    "rust-async": "gen.rs",
+    "rust-zero-copy": "gen.rs",
+    "rust-async-zero-copy": "gen.rs",
 }
+# language -> (generator, its options), if not ebm2<language> without options.
+# The option sets of ebm2rust are those of its unictest_runner.json.
+GENERATORS = {
+    "rust": ("ebm2rust", []),
+    "rust-async": ("ebm2rust", ["--async"]),
+    "rust-zero-copy": ("ebm2rust", ["--zero-copy"]),
+    "rust-async-zero-copy": ("ebm2rust", ["--async", "--zero-copy"]),
+}
+RUST = [lang for lang in LANGS if lang.startswith("rust")]
 
 # Minimal formats without a defined meaning. Every generator has to refuse them, also one
 # that does not use the common hooks.
@@ -73,7 +91,40 @@ ENV["LD_LIBRARY_PATH"] = os.pathsep.join(
 # (cause, languages, pattern of the message, pattern of the generated line). The first
 # match counts. The names in parentheses are the formats in test/survey/.
 ANY = ""
+RS = " ".join(RUST)
 CAUSES = [
+    # ---- rust: the message starts with the code of the error, as `E0308 mismatched types`
+    # a state no format uses is left where it is declared (state_custom_codec)
+    ("state not used by a format", RS, r"visibility `pub` is not followed by an item|^expected item", r"^pub \w+: [A-Z]"),
+    # (top_level_expr, for_top)
+    ("statement outside of a format", RS, r"visibility `pub` is not followed by an item|^expected item", ANY),
+    # (ident_emoji)
+    ("name not allowed: characters", RS, r"identifiers cannot contain", ANY),
+    # (kw_yield)
+    ("name not allowed: reserved", RS, r"reserved keyword", ANY),
+    # (fn_return_untyped)
+    ("fn without a return type", RS, r"^E0605 .* as `\(\)`", ANY),
+    # (neg_const)
+    ("negative constant", RS, r"^E0600 cannot apply unary operator `-`", ANY),
+    # (enum_alias)
+    ("enum member named by another", RS, r"^E0425", r"^pub const \w+:Self = Self\(\w+\);"),
+    # (vec2_float)
+    ("vector of float", RS, r"^E0308 mismatched types: expected `(Vec<|Cow<'_, \[)f(32|64)", ANY),
+    ("f16 is unstable", RS, r"^E0658 the type `f16`", ANY),
+    # pushed to a vector and used after (loop_push_then_use)
+    ("value used after it is pushed", RS, r"^E0382 (use|borrow) of moved value", ANY),
+    # a struct that is not Copy (state_struct_local, fn_struct_arg)
+    ("struct moved into a local", RS, r"^E0507 cannot move out of", r"^let "),
+    ("struct moved into an argument", RS, r"^E0507 cannot move out of", ANY),
+    # the reader that looks for a terminator cannot seek (peek_then_remaining)
+    ("seek through the terminator reader", RS, r"BrgenPeekReader.*Seek", ANY),
+    # the mask of an enum in a bit field (enum_bits_getter)
+    ("literal cast as an enum to an integer", RS, r"^E0277 the trait bound `u\d+: From<i32>`", ANY),
+    # (src/test/recursive)
+    ("recursive struct", RS, r"^E0594", ANY),
+    # zero-copy (fn_struct_arg)
+    ("lifetime of a struct parameter", RS, r"^E0261 use of undeclared lifetime", ANY),
+    # ---- other languages
     # `x` with another type in each branch: its property converts arrays and structs
     # like integers (cast_union_property*)
     ("union property cast", "zig", r"expected integer or vector",
@@ -141,13 +192,15 @@ CAUSES = [
     ("conversion from a nullable", "csharp", r"CS0266", ANY),
     # (neg_const)
     ("negative constant", "csharp", r"CS0221", ANY),
+    # (local_in_enclosing_scope)
+    ("local named like one of an enclosing scope", "csharp", r"CS0136", ANY),
     # (user_getter_name)
     ("name of an accessor used twice", "csharp", r"CS0111", ANY),
     ("name of an accessor used twice", "cpp", r"did you mean to use '->'|requires pointer operand", ANY),
     # (cast_same_struct)
     ("cast of a struct to its own type", "c", r"used type '\w+' \(aka 'struct", ANY),
-    # (vec2_float)
-    ("vector of float", "c", r"float", ANY),
+    # a vector of vectors before the vector that is its element (vec2_float)
+    ("vector of vectors before its element", "c", r"unknown type name '\w+_vector'", ANY),
     # (kw_*)
     ("name not allowed: reserved", "java csharp zig cpp c python",
      r"expected identifier|function specifier|storage class|cannot combine|long type-name|invalid syntax", ANY),
@@ -227,7 +280,8 @@ class Survey:
 
     def generate(self, lang, names):
         def one(name):
-            r = run([os.path.join(ROOT, "tool", "ebm2" + lang), "-i", self.ebm(name)])
+            generator, options = GENERATORS.get(lang, ("ebm2" + lang, []))
+            r = run([os.path.join(ROOT, "tool", generator), "-i", self.ebm(name), *options])
             if r.returncode != 0:
                 return first_error(r)
             path = self.generated(lang, name)
@@ -423,6 +477,56 @@ test {
 
         return self.each(one, names)
 
+    # what unictest.py of ebm2rust puts in Cargo.toml for the async option sets
+    RUST_DEPS = """[package]
+name = "survey_deps"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+tokio = { version = "1", default-features = false, features = ["rt", "macros", "io-util"] }
+"""
+
+    def rust_externs(self):
+        """--extern for the crates the generated code uses, built once for all formats"""
+        if hasattr(self, "_rust_externs"):
+            return self._rust_externs
+        deps = os.path.join(self.dir, "rust_deps")
+        os.makedirs(os.path.join(deps, "src"), exist_ok=True)
+        with open(os.path.join(deps, "Cargo.toml"), "w", encoding="utf-8") as f:
+            f.write(self.RUST_DEPS)
+        with open(os.path.join(deps, "src", "lib.rs"), "w", encoding="utf-8") as f:
+            f.write("pub use tokio;\n")
+        r = run(["cargo", "build", "--quiet"], timeout=1800, cwd=deps)
+        if r.returncode != 0:
+            sys.exit("cannot build the crates of the rust survey: " + (r.stderr + r.stdout)[-1000:])
+        lib = os.path.join(deps, "target", "debug", "deps")
+        tokio = sorted(glob.glob(os.path.join(lib, "libtokio-*.rlib")), key=os.path.getmtime)
+        if not tokio:
+            sys.exit("tokio was built, but its rlib is not in " + lib)
+        self._rust_externs = ["-L", "dependency=" + lib, "--extern", "tokio=" + tokio[-1]]
+        return self._rust_externs
+
+    def rust_check(self, lang, names):
+        externs = self.rust_externs()
+
+        def one(name):
+            path = self.generated(lang, name)
+            out = os.path.join(os.path.dirname(path), "gen.rmeta")
+            r = run(["rustc", "--edition", "2021", "--crate-type", "lib", "--crate-name", "gen", "--emit=metadata",
+                     "-A", "warnings", "--error-format=short", *externs, "-o", out, LANGS[lang]],
+                    cwd=os.path.dirname(path))
+            if os.path.exists(out):
+                os.remove(out)
+            # `gen.rs:12:5: error[E0308]: mismatched types` -> (12, "E0308 mismatched types")
+            found = re.findall(r"^gen\.rs:(\d+):\d+: error(?:\[(E\d+)\])?: (.*)$", r.stderr, re.M)
+            errors = [(int(n), (code + " " + m.strip()).strip()) for n, code, m in found]
+            if not errors and r.returncode != 0:
+                errors = [(0, "compiler failed: " + (r.stderr + r.stdout).strip()[:300])]
+            return errors
+
+        return self.each(one, names)
+
     @staticmethod
     def parse(r, pattern):
         errors = [(int(n), m.strip()) for n, m in re.findall(pattern, r.stderr + "\n" + r.stdout, re.M)]
@@ -441,7 +545,8 @@ test {
             check_disk()
             print("surveying {}...".format(lang), file=sys.stderr, flush=True)
             failed = self.generate(lang, names)
-            compiled = getattr(self, lang)([n for n in names if failed[n] is None])
+            ok = [n for n in names if failed[n] is None]
+            compiled = self.rust_check(lang, ok) if lang in RUST else getattr(self, lang)(ok)
             result[lang] = {}
             for n in names:
                 if failed[n] is not None:
@@ -494,11 +599,12 @@ def report(result, verbose):
     print("=== generated code that does not compile ===")
     total = len(result["ebmgen"]) + max([len(result[lang]) for lang in LANGS if lang in result] or [0])
     print("{} formats, {} of them refused by ebmgen".format(total, len(result["ebmgen"])))
-    print("{:8} {:>10} {:>8} {:>5}".format("", "generation", "compile", "ok"))
+    width = max(len(lang) for lang in LANGS)
+    print("{:{}} {:>10} {:>8} {:>5}".format("", width, "generation", "compile", "ok"))
     for lang in LANGS:
         if lang in result:
             count = collections.Counter(r["status"] for r in result[lang].values())
-            print("{:8} {:>10} {:>8} {:>5}".format(lang, count["generation"], count["compile"], count["ok"]))
+            print("{:{}} {:>10} {:>8} {:>5}".format(lang, width, count["generation"], count["compile"], count["ok"]))
     for name, generators in result.get("accepted", {}).items():
         print("{} has to be refused: {}".format(name, "NOT by " + " ".join(generators) if generators else "ok"))
     table, unknown = causes(result)

@@ -21,6 +21,8 @@ bool is_on_encode_decode = false;
 // the function being written, unless it is a decoder: only a DecoderInput can allocate
 std::optional<ebm::StatementRef> function_without_allocator;
 std::unordered_set<std::uint64_t> ptr_to_optional_targets;
+// the getter or setter of a field of a bit group wider than 64 bits -> the field (a plain member)
+std::unordered_map<std::uint64_t, ebm::StatementRef> wide_composite_accessors;
 std::unordered_set<std::uint64_t> float_cast_map;
 bool inner_element_type = false;
 // generated function name -> its declaration (claim_function_name)
