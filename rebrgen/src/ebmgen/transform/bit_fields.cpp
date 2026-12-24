@@ -240,7 +240,7 @@ namespace ebmgen {
             if (!size || (field_io->size.unit != ebm::SizeUnit::BIT_FIXED && field_io->size.unit != ebm::SizeUnit::BYTE_FIXED)) {
                 return unsupported(std::format("the size of its field '{}' is not fixed", field_name));
             }
-            const auto bit_size = field_io->size.unit == ebm::SizeUnit::BYTE_FIXED ? size->value() * 8 : size->value();
+            const auto bit_size = static_cast<size_t>(field_io->size.unit == ebm::SizeUnit::BYTE_FIXED ? size->value() * 8 : size->value());
             if (field_io->attribute.endian() != endian) {
                 return unsupported(std::format("its field '{}' has another order of the bits than the group", field_name));
             }
