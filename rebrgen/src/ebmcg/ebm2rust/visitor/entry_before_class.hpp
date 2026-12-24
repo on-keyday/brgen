@@ -675,6 +675,12 @@ DEFINE_VISITOR(entry_before) {
                 params = CODE(param_name, ": ", typ.to_writer());
             }
         }
+        // A function outside of a format is not in an `impl<'a>`: with --zero-copy, a
+        // format in its parameters or return type brings a lifetime it has to declare.
+        if (is_nil(fctx.func_decl.parent_format) && fctx.flags().zero_copy &&
+            (params.to_string().contains("'a") || ret_type.to_string().contains("'a"))) {
+            generic_clause = generic_clause.empty() ? "<'a>" : "<'a, " + generic_clause.substr(1);
+        }
         w.write(async_fn ? "pub async fn " : "pub fn ", name, generic_clause, "(");
         bool first = true;
         if (!is_nil(fctx.func_decl.parent_format)) {
