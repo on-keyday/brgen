@@ -654,6 +654,79 @@ namespace ebmcodegen::util {
         return ebmgen::unexpect_error("enum type has no members");
     }
 
+    // Whether every value of an integer expression is an int (-2^31 to 2^31 - 1). Decided by the
+    // type, except for a literal, a mask by one (`x & 7`), and the right shift or the widening
+    // of such a value.
+    bool integer_fits_int(auto&& ctx, ebm::ExpressionRef ref) {
+        auto expr = ctx.get(ref);
+        if (!expr) {
+            return false;
+        }
+        auto type = ctx.get(expr->body.type);
+        if (!type) {
+            return false;
+        }
+        const auto kind = type->body.kind;
+        if (auto size = type->body.size()) {
+            // The upper half of u32 is no int
+            if ((kind == ebm::TypeKind::INT && size->value() <= 32) || (kind == ebm::TypeKind::UINT && size->value() <= 31)) {
+                return true;
+            }
+        }
+        if (auto literal = expr->body.int_value()) {
+            return literal->value() <= 0x7fffffff;
+        }
+        if (auto desc = expr->body.type_cast_desc()) {
+            // A value that is not negative stays as it is in a type that has room for it
+            auto source = ctx.get(desc->source_expr);
+            const bool not_negative = ctx.is(ebm::TypeKind::UINT, desc->from_type) || (source && source->body.int_value());
+            return not_negative && integer_fits_int(ctx, desc->source_expr);
+        }
+        if (auto bop = expr->body.bop()) {
+            // An int that is not negative
+            auto is_small = [&](ebm::ExpressionRef operand) {
+                auto operand_expr = ctx.get(operand);
+                return operand_expr && !ctx.is(ebm::TypeKind::INT, operand_expr->body.type) && integer_fits_int(ctx, operand);
+            };
+            if (*bop == ebm::BinaryOp::bit_and) {
+                return is_small(*expr->body.left()) || is_small(*expr->body.right());
+            }
+            if (*bop == ebm::BinaryOp::right_shift) {
+                return is_small(*expr->body.left());
+            }
+        }
+        return false;
+    }
+
+    // The source of a cast of an integer that may be no int to an enum without a base type
+    std::optional<ebm::ExpressionRef> wide_integer_to_enum(auto&& ctx, ebm::TypeRef enum_ref, const ebm::TypeCastDesc& desc) {
+        auto enum_type = ctx.get(enum_ref);
+        if (desc.cast_kind != ebm::CastType::INT_TO_ENUM || !enum_type || enum_type->body.kind != ebm::TypeKind::ENUM) {
+            return std::nullopt;
+        }
+        if (auto base = enum_type->body.base_type(); base && !is_nil(*base)) {
+            return std::nullopt;
+        }
+        if (integer_fits_int(ctx, desc.source_expr)) {
+            return std::nullopt;
+        }
+        return desc.source_expr;
+    }
+
+    // For the languages where an enum without a base type is an int: a wider integer would be
+    // cut when it is stored in one.
+    ebmgen::expected<void> check_integer_to_enum(auto&& ctx) {
+        if (!wide_integer_to_enum(ctx, ctx.type, ctx.type_cast_desc)) {
+            return {};
+        }
+        MAYBE(enum_type, ctx.get(ctx.type));
+        std::string name = "(unnamed)";
+        if (auto id = enum_type.body.id()) {
+            name = ctx.identifier(from_weak(*id));
+        }
+        return ebmgen::unexpect_error("an integer that may not fit in 32 bits signed is converted to the enum '{}', which has no base type and is an int here; give the enum a base type (`:u64`)", name);
+    }
+
     // An enum without a base type is an int where the language has no wider choice, and the
     // cast of a wider integer to it drops the upper bits: 0x100000001 would equal a member of
     // 1. Compare the integer itself. `cast(is_signed, value)` renders a cast to 64 bits.
@@ -673,29 +746,10 @@ namespace ebmcodegen::util {
         bool is_unsigned = false;
         auto wide_source = [&](ebm::ExpressionRef operand) -> std::optional<ebm::ExpressionRef> {
             auto expr = ctx.get(operand);
-            if (!expr || !ctx.is(ebm::TypeKind::ENUM, expr->body.type)) {
-                return std::nullopt;
-            }
-            auto desc = expr->body.type_cast_desc();
-            auto enum_type = ctx.get(expr->body.type);
-            if (!desc || desc->cast_kind != ebm::CastType::INT_TO_ENUM || !enum_type) {
-                return std::nullopt;
-            }
-            if (auto base = enum_type->body.base_type(); base && !is_nil(*base)) {
-                return std::nullopt;
-            }
-            auto source = ctx.get(desc->from_type);
-            if (!source) {
-                return std::nullopt;
-            }
-            const auto kind = source->body.kind;
-            const auto size = source->body.size();
-            const bool wide = kind == ebm::TypeKind::USIZE || ((kind == ebm::TypeKind::INT || kind == ebm::TypeKind::UINT) && size && size->value() > 32);
-            if (!wide) {
-                return std::nullopt;
-            }
-            is_unsigned = is_unsigned || kind != ebm::TypeKind::INT;
-            return desc->source_expr;
+            auto desc = expr ? expr->body.type_cast_desc() : nullptr;
+            auto source = desc ? wide_integer_to_enum(ctx, expr->body.type, *desc) : std::nullopt;
+            is_unsigned = is_unsigned || (source && !ctx.is(ebm::TypeKind::INT, desc->from_type));
+            return source;
         };
         const auto left = wide_source(ctx.left);
         const auto right = wide_source(ctx.right);
