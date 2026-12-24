@@ -827,6 +827,18 @@ DEFINE_VISITOR(entry_before) {
                                      ? tctx.type_cast_desc.cast_call()->id
                                      : tctx.type_cast_desc.source_expr;
         MAYBE(src, tctx.visit(src_expr_id));
+        MAYBE(float_bits, float_field_bits(tctx));
+        if (float_bits && float_bits->bits == 32) {
+            // a u32 is a long here
+            if (float_bits->to_float) {
+                return CODE("java.lang.Float.intBitsToFloat((", src.to_writer(), ").toInt)");
+            }
+            return CODE("(java.lang.Float.floatToRawIntBits(", src.to_writer(), ").toLong & 0xFFFFFFFFL)");
+        }
+        if (float_bits) {
+            // "Raw" keeps the bits of a NaN
+            return CODE("java.lang.Double.", float_bits->to_float ? "longBitsToDouble(" : "doubleToRawLongBits(", src.to_writer(), ")");
+        }
         // Any-rendered source (VARIANT without common type / STRUCT_UNION)
         // into a concrete type: asInstanceOf (unboxes for value targets).
         if (scala_renders_any(tctx, tctx.type_cast_desc.from_type) && !scala_renders_any(tctx, tctx.type)) {
