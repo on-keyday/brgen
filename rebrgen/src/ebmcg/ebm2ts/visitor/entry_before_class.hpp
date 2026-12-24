@@ -1148,6 +1148,10 @@ DEFINE_VISITOR(entry_before) {
             return Result("(new Uint8Array(new Uint16Array([1]).buffer)[0] === 1)");
         }
         auto var = lctx.identifier(lctx.endian_expr);
+        // `input.endian = flag` keeps the type of the flag, and `true === 1` is false
+        if (auto type = lctx.get_field<"endian_variable.dynamic_expr.type">(lctx.endian_expr); type && lctx.is(ebm::TypeKind::BOOL, *type)) {
+            return CODE(var);
+        }
         return CODE(var, " === 1");
     };
     config.native_endian_check = "(new Uint8Array(new Uint16Array([1]).buffer)[0] === 1)";
