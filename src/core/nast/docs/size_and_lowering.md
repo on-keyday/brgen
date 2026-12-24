@@ -1310,6 +1310,16 @@ routed_bits_merge (main の 974d086c と同じ入力) が nast2go で通る。
   (参照実装との値の比較。1 bit だけ立てた入力を全 bit ぶん含む)、unictest の bit_array_*
 - corpus で増えたのは ipv6addr の LinkLocalUnicast と UniqueLocalUnicast (nast2go と nast2ts)
 
+### 範囲と複数の値の意味 (2026-12-26、EBM と揃えた)
+
+- `a..b` は b を含まず、`a..=b` は含む。match の分岐、比較 (`==` / `!=`)、field の引数で同じ
+- `x :u8(7, 128..=255)` は「どれかに一致」。`field_args` が match の `7, 128..=255 =>` と同じ
+  OrCond に組み、比べる所 (`lower_range_compare`) が `||` に展開する
+- 対象の無い match の `a == 1, b == 2 =>` も `||` に展開する
+- 名前の無い field に範囲や複数の値を付けた形は、書く値が決まらないので断る (どの幅でも)
+- 試験: ctest `nast2go_ranges` / `nast2ts_ranges` (1 byte の全部の値)、`nast2go_nested_fields`
+  (入れ子の match の値と available)
+
 ### nast2go (2026-11-18 作り直し、`backends/go` + `backend/codec.hpp`)
 
 §1 の初代は AST から直に codec を書いて止まった。2026-11-09 の 2 代目は

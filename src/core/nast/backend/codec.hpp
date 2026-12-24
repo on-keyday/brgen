@@ -257,6 +257,9 @@ namespace brgen::nast::backend::codec {
         // 型で振り分ける。
         expected<void> typed_field(Node<Field> f) {
             auto type = strip_wrappers(a, f.ref(a)->type);
+            if (is_unnamed_choice(a, f, field_args(a, f))) {
+                return unexpect_loc_error(f, "{}", unnamed_choice_message);
+            }
             // `input.align = n`: 次の境界までの padding。位置の持ち方は言語の口。
             // バイト境界に無い位置の field は bit_layout が手前で断っている。
             const char* why = nullptr;
@@ -280,8 +283,8 @@ namespace brgen::nast::backend::codec {
                 return d().literal_field(f, *bytes, target_of(f));
             }
             if (auto shape = lowering::scalar_shape(lc, f, f.ref(a)->type)) {
-                if (named_args(f) || field_args(a, f).positional > 1) {
-                    return unexpect_loc_error(f, "named arguments or more than one expected value");
+                if (named_args(f)) {
+                    return unexpect_loc_error(f, "named arguments");
                 }
                 return d().scalar(f, *shape, target_of(f));
             }

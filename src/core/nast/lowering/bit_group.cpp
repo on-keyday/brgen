@@ -230,8 +230,11 @@ namespace brgen::nast::lowering {
                 return refuse("field is not part of the layout");
             }
             auto args = field_args(a, f);
-            if (args.named || args.positional > 1) {
-                return refuse("field has arguments");
+            if (args.named) {
+                return refuse("field has named arguments");
+            }
+            if (is_unnamed_choice(a, f, args)) {
+                return refuse(unnamed_choice_message);
             }
             Member m{.field = f, .expected = args.expected};
             m.type = strip_wrappers(a, f.ref(a)->type);

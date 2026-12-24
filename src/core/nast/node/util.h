@@ -225,7 +225,7 @@ namespace brgen::nast {
     //           どちらも読み書きの材料そのものを差し替えるので、field_io の
     //           「バッファと位置は呼ぶ側が用意する」という線引きの外にある
     struct FieldArgs {
-        Node<Expr> expected;  // 位置引数。2 つ以上あるときは最初のもの
+        Node<Expr> expected;  // 位置引数。2 つ以上あるときは「どれか」の OrCond
         std::size_t positional = 0;
         std::size_t named = 0;
     };
@@ -235,6 +235,21 @@ namespace brgen::nast {
     // 64 ビットとして綴る言語がある (0xffff... と比べて必ず失敗する)。型を付けた
     // 同じ形のノードを返す (木は書き換えない)。符号なしの field に付いた負の値は触らない。
     inline Node<Expr> typed_expected(Arena& a, Node<Field> f, Node<Expr> value) {
+        if (auto r = strip_paren(a, value).as_any<Range>()) {
+            // `x :i8(-5..=3)`: 両端を同じように読む
+            auto d = r.ref(a);
+            auto start = d->start ? typed_expected(a, f, d->start) : Node<Expr>{};
+            auto end = d->end ? typed_expected(a, f, d->end) : Node<Expr>{};
+            if (start == d->start && end == d->end) {
+                return value;
+            }
+            auto typed = a.make<Range>(r.ref(a).loc());
+            typed->op = d->op;
+            typed->type = d->type;
+            typed->start = start;
+            typed->end = end;
+            return typed;
+        }
         auto u = strip_paren(a, value).as_any<Unary>();
         if (!u || u.ref(a)->op != UnaryOp::minus_sign || !strip_paren(a, u.ref(a)->target).as_any<IntLiteral>()) {
             return value;
@@ -264,17 +279,48 @@ namespace brgen::nast {
         if (!args) {
             return r;
         }
+        std::vector<Node<Expr>> values;
         for (auto& arg : args->arguments) {
             if (arg.as_any<NamedArgument>()) {
                 r.named++;
                 continue;
             }
-            if (!r.positional) {
-                r.expected = typed_expected(a, f, arg.ref(a)->value);
+            values.push_back(typed_expected(a, f, arg.ref(a)->value));
+        }
+        r.positional = values.size();
+        if (values.size() == 1) {
+            r.expected = values.front();
+        }
+        else if (values.size() > 1) {
+            // `x :u8(7, 128..=255)` は match の `7, 128..=255 =>` と同じで、どれかに一致すればよい。
+            // 比べる所 (lowering/predicate) が同じ形を読めるよう、同じノードにする。
+            auto loc = values.front().ref(a).loc();
+            auto type = values.front().ref(a)->type;
+            auto joined = values.front();
+            for (std::size_t i = 1; i < values.size(); i++) {
+                auto comma = a.make<Binary>(loc);
+                comma->op = BinaryOp::comma;
+                comma->left = joined;
+                comma->right = values[i];
+                comma->type = type;
+                joined = comma;
             }
-            r.positional++;
+            auto any = a.make<OrCond>(loc);
+            any->base = joined.as_any<Binary>();
+            any->conds = std::move(values);
+            any->type = type;
+            r.expected = any;
         }
         return r;
+    }
+
+    // 名前の無い field は、書く側が引数の値をそのまま書く。範囲や複数の値では、どれを
+    // 書けばよいか決まらない。
+    inline constexpr const char* unnamed_choice_message = "unnamed field whose argument is a range or a list: no single value to write";
+
+    inline bool is_unnamed_choice(Arena& a, Node<Field> f, const FieldArgs& args) {
+        auto e = args.expected ? strip_paren(a, args.expected) : Node<Expr>{};
+        return e && name_of(a, f).empty() && (e.as_any<Range>() || e.as_any<OrCond>());
     }
 
     // 分岐の条件が「既定」を表しているか。if/elif の else は条件なしの

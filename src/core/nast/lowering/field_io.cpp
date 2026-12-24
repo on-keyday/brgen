@@ -151,10 +151,9 @@ namespace brgen::nast::lowering {
                 return nullref;
             }
             auto args = field_args(a, f);
-            if (args.named || args.positional > 1) {
+            if (args.named) {
                 // 名前つきは読む材料そのものを差し替えるもので、ここの線引きの
-                // 外 (ヘッダ)。位置引数が 2 つ以上ある形 (`u8(7,128..255)`) は
-                // 「どれかに一致」で、比較 1 つには落ちない。どちらも組めない。
+                // 外 (ヘッダ)。
                 return nullref;
             }
             auto field_type = f.ref(a)->type;
