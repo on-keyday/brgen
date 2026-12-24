@@ -1,0 +1,29 @@
+# String literals in functions for decode and encode, as in the PRI part of syslog. They
+# are read and compared, or written, and are not fields.
+
+format Bracketed:
+    value :u8
+    fn decode():
+        :"<"
+        value = input.get()
+        :"]>"
+    fn encode():
+        :"<"
+        output.put(value)
+        :"]>"
+
+format OptionalPrefix:
+    value :u8
+    fn decode():
+        value = input.get()
+        if value == 0x7f:
+            :"long"
+    fn encode():
+        output.put(value)
+        if value == 0x7f:
+            :"long"
+
+format LiteralInFunction:
+    a :Bracketed
+    b :[2]OptionalPrefix
+    c :Bracketed

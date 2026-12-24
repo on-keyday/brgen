@@ -2614,5 +2614,37 @@
         "source": "$WORK_DIR/src/test/vector_of_vector.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "literal_in_function",
+        "binary": "$WORK_DIR/test/binary_data/literal_in_function/literal_in_function.dat",
+        "format_name": "LiteralInFunction",
+        "source": "$WORK_DIR/src/test/literal_in_function.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "literal_in_function_first_differs",
+        "binary": "$WORK_DIR/test/binary_data/literal_in_function/literal_in_function_first_differs.dat",
+        "format_name": "LiteralInFunction",
+        "source": "$WORK_DIR/src/test/literal_in_function.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "literal_in_function_last_differs",
+        "binary": "$WORK_DIR/test/binary_data/literal_in_function/literal_in_function_last_differs.dat",
+        "format_name": "LiteralInFunction",
+        "source": "$WORK_DIR/src/test/literal_in_function.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "literal_in_function_cut",
+        "binary": "$WORK_DIR/test/binary_data/literal_in_function/literal_in_function_cut.dat",
+        "format_name": "LiteralInFunction",
+        "source": "$WORK_DIR/src/test/literal_in_function.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]
