@@ -2568,6 +2568,25 @@ namespace {
             return {};
         }
 
+        // 要素が固定長の配列なら、要素ごとの長さも確かめる (内側の全部の段)。
+        expected<void> check_inner_lengths(Node<Field> f, Node<Type> elem, const std::string& outer, std::size_t depth) {
+            auto inner = elem.as_any<ArrayType>();
+            auto len = inner ? inner.ref(a)->length : Node<Expr>{};
+            auto n = len && !len.as_any<Range>() ? const_uint(a, tables, len) : std::nullopt;
+            if (!n) {
+                return {};
+            }
+            auto e = derived_name(depth ? std::format("e{}_", depth) : "e", f);
+            w.writeln("for (const ", e, " of ", outer, ") {");
+            {
+                auto sc = w.indent_scope();
+                block(std::format("if ({}.length !== {})", e, *n), p.fail(std::format("each element of {} must have {} elements", name_of(a, f), *n)));
+                MAYBE_VOID(r, check_inner_lengths(f, strip_wrappers(a, inner.ref(a)->element_type), e, depth + 1));
+            }
+            w.writeln("}");
+            return {};
+        }
+
         // u8 の配列は Uint8Array のまま切り出す (入力を借りる) / 足す。それ以外は lowering の文の形。
         expected<void> array(Node<Field> f, Node<ArrayType> arr) {
             auto it = strip_wrappers(a, arr.ref(a)->element_type).as_any<IntType>();
@@ -2585,21 +2604,17 @@ namespace {
                     }
                 }
                 if (!decode && !name_of(a, f).empty()) {
-                    // 要素が固定長の配列なら、要素ごとの長さも確かめる (TS の配列は長さを型に持たない。
-                    // 短い要素は undefined を 0 として黙って書いてしまう)。
-                    auto inner = elem.as_any<ArrayType>();
-                    auto ilen = inner ? inner.ref(a)->length : Node<Expr>{};
-                    auto n = ilen && !ilen.as_any<Range>() ? const_uint(a, tables, ilen) : std::nullopt;
-                    if (n) {
-                        MAYBE(t, p.expr(lowering::field_ref(lc, f)));
-                        auto e = derived_name("e", f);
-                        w.writeln("for (const ", e, " of ", t.text, ") {");
-                        {
-                            auto sc = w.indent_scope();
-                            block(std::format("if ({}.length !== {})", e, *n), p.fail(std::format("each element of {} must have {} elements", name_of(a, f), *n)));
+                    // TS の配列は長さを型に持たない。短い配列は undefined を 0 として黙って
+                    // 書き、長い配列は余りを黙って捨ててしまうので、長さを先に確かめる
+                    // (実行時に決まる長さと format の配列は、それぞれの口が確かめる)。
+                    auto target = lowering::field_ref(lc, f);
+                    if (!is_format && len && !len.as_any<Range>()) {
+                        if (auto n = const_uint(a, tables, len)) {
+                            MAYBE_VOID(r, check_count(target, builder(f).lit(*n)));
                         }
-                        w.writeln("}");
                     }
+                    MAYBE(t, p.expr(target));
+                    MAYBE_VOID(r, check_inner_lengths(f, elem, t.text, 0));
                 }
                 return Walker::array(f, arr);
             }

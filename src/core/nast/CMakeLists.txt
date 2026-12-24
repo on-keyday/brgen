@@ -344,8 +344,11 @@ if(NAST_NODE)
     add_test(NAME nast2ts_bit_values
              COMMAND Python3::Interpreter ${NAST_DIR}/test/bit_values_test.py ts $<TARGET_FILE:nast2ts>
                      ${NAST_DIR}/testdata/bit_values.bgn)
+    add_test(NAME nast2ts_array_length
+             COMMAND Python3::Interpreter ${NAST_DIR}/test/array_length_test.py $<TARGET_FILE:nast2ts>
+                     ${NAST_DIR}/testdata/array_length.bgn)
 else()
-    message(WARNING "nast: node not found; nast2ts_bit_values is not registered")
+    message(WARNING "nast: node not found; nast2ts_bit_values and nast2ts_array_length are not registered")
 endif()
 
 # Windows では futils が dll なので、実行できるように隣へ置く。
