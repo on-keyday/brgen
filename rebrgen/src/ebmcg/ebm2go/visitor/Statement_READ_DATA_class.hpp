@@ -385,12 +385,7 @@ DEFINE_VISITOR(Statement_READ_DATA) {
         }
         return w;
     }
-    // Nothing above handles this node. An integer that is not a whole number of bytes
-    // starts or ends off a byte boundary here: ebmgen found no byte aligned group to
-    // merge it into. Fail instead of leaving the read out of the output.
-    if (auto bits = rctx.read_data.size.size(); bits && rctx.read_data.size.unit == ebm::SizeUnit::BIT_FIXED && bits->value() % 8 != 0) {
-        auto field_name = get_identifier_layer_str(rctx, from_weak(rctx.read_data.field));
-        return unexpect_error("unsupported read of {} bit(s) that is not part of a byte aligned group: {}", bits->value(), field_name ? *field_name : "(unnamed)");
-    }
+    // Nothing above handles this node
+    MAYBE_VOID(whole_bytes, ebmcodegen::util::check_whole_bytes_io(rctx, rctx.read_data.size, rctx.read_data.field, "read"));
     return "/* not implemented read data */";
 }

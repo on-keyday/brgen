@@ -299,6 +299,7 @@ DEFINE_VISITOR(entry_before) {
         if (ctx.read_data.lowered_statement()) return pass;
         if (is_bytes_type(ctx, ctx.read_data.data_type)) return pass;  // bytes IO handled by default path
         MAYBE(target, ctx.visit(ctx.read_data.target));
+        MAYBE_VOID(whole_bytes, ebmcodegen::util::check_whole_bytes_io(ctx, ctx.read_data.size, ctx.read_data.field, "read"));
         MAYBE(fmt, type_to_struct_format(ctx, ctx.read_data.data_type, ctx.read_data.attribute, ctx.read_data.size));
         MAYBE(size_str, get_size_str(ctx, ctx.read_data.size));
         auto io_ = ctx.identifier(ctx.read_data.io_ref);
@@ -358,6 +359,7 @@ DEFINE_VISITOR(entry_before) {
         if (ctx.write_data.lowered_statement()) return pass;
         if (is_bytes_type(ctx, ctx.write_data.data_type)) return pass;  // bytes IO handled by default path
         MAYBE(target, ctx.visit(ctx.write_data.target));
+        MAYBE_VOID(whole_bytes, ebmcodegen::util::check_whole_bytes_io(ctx, ctx.write_data.size, ctx.write_data.field, "write"));
         MAYBE(fmt, type_to_struct_format(ctx, ctx.write_data.data_type, ctx.write_data.attribute, ctx.write_data.size));
         MAYBE(size_str, get_size_str(ctx, ctx.write_data.size));
         auto io_ = ctx.identifier(ctx.write_data.io_ref);

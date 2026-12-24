@@ -629,6 +629,19 @@ namespace ebmcodegen::util {
         return {};
     }
 
+    // An integer that is not a whole number of bytes starts or ends off a byte boundary when
+    // it is read or written by itself: ebmgen found no byte aligned group to merge it into.
+    // Fail instead of leaving the operation out of the output.
+    ebmgen::expected<void> check_whole_bytes_io(auto&& ctx, const ebm::Size& size, ebm::WeakStatementRef field, std::string_view operation) {
+        auto bits = size.size();
+        if (!bits || size.unit != ebm::SizeUnit::BIT_FIXED || bits->value() % 8 == 0) {
+            return {};
+        }
+        auto field_name = get_identifier_layer_str(ctx, from_weak(field));
+        return ebmgen::unexpect_error("unsupported {} of {} bit(s) that is not part of a byte aligned group: {} (`ebmgen --very-slow-bit-ops` allows it for the generators that support bit-stream variants)",
+                                      operation, bits->value(), field_name ? *field_name : "(unnamed)");
+    }
+
     ebmgen::expected<std::pair<std::string, std::string>> first_enum_name(auto&& visitor, ebm::TypeRef enum_type) {
         const ebmgen::MappingTable& module_ = get_visitor(visitor).module_;
         MAYBE(type, module_.get_type(enum_type));
