@@ -14,6 +14,7 @@ ebm::StatementRef current_function;
 std::unordered_set<size_t> can_move_exprs;
 size_t parent_format_stmt_id = 0;
 std::map<std::uint64_t, bool> variant_mutable_contexts;  // variant arm TypeRef ID → is_mutable
+std::map<std::uint64_t, bool> recursive_mutable_contexts;  // recursive struct field ExpressionRef ID → is_mutable (decode)
 // declared_variants / bulk_primitive / ptr_to_owned moved to the shared
 // Visitor.hpp config (also used by ebm2go / ebm2zig / ebm2c).
 

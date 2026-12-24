@@ -107,6 +107,17 @@ DEFINE_VISITOR(entry_before) {
     config.call_custom = [](Context_Expression_CALL& ctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         auto fn = ctx.get_field<"member.body.id.func_decl">(ctx.call_desc.callee);
+        // Whether the callee is a method of a recursive struct field (Option<Box<T>>),
+        // not of self.
+        auto on_recursive_field = [&]() -> bool {
+            auto base_ref = ctx.get_field<"base">(ctx.call_desc.callee);
+            if (!base_ref) {
+                return false;
+            }
+            auto base_type = ctx.get_field<"body.type.instance">(*base_ref);
+            auto base_kind = ctx.get_field<"body.kind">(*base_ref);
+            return base_type && base_kind && base_type->body.kind == ebm::TypeKind::RECURSIVE_STRUCT && *base_kind != ebm::ExpressionKind::SELF;
+        };
         // in_direct_decode: rewrite decode() -> decode_direct(..., off). Sync.
         if (ctx.config().in_direct_decode) {
             if (!fn || fn->kind != ebm::FunctionKind::DECODE) {
@@ -119,7 +130,9 @@ DEFINE_VISITOR(entry_before) {
             MAYBE(method_name, ctx.identifier(member_ref));
             CodeWriter w;
             MAYBE(args, TRY_SEPARATED(", ", ctx.call_desc.arguments.container, [&](auto& arg) { return ctx.visit(arg); }));
-            w.write(base.to_writer(), ".", method_name, "_direct(", args, ")");
+            // A recursive struct field was created by its INIT_CHECK just before.
+            const char* unwrap = on_recursive_field() ? ".as_mut().unwrap()" : "";
+            w.write(base.to_writer(), unwrap, ".", method_name, "_direct(", args, ")");
             return Result(std::move(w));
         }
         // async: calls to encode/decode fns return a future -> append .await
@@ -129,7 +142,14 @@ DEFINE_VISITOR(entry_before) {
             MAYBE(callee, ctx.visit(ctx.call_desc.callee));
             MAYBE(args, TRY_SEPARATED(", ", ctx.call_desc.arguments.container, [&](auto& arg) { return ctx.visit(arg); }));
             CodeWriter w;
-            w.write(callee.to_writer(), "(", args, ").await");
+            // An async fn that calls itself through a recursive struct field needs
+            // the inner future boxed (E0733).
+            if (on_recursive_field()) {
+                w.write("Box::pin(", callee.to_writer(), "(", args, ")).await");
+            }
+            else {
+                w.write(callee.to_writer(), "(", args, ").await");
+            }
             return Result(std::move(w));
         }
         return pass;
