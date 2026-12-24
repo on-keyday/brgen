@@ -1490,6 +1490,14 @@ fn encode が自分の field に代入するか) は `backend/function.hpp` に�
 fn encode の判定で、nast2ts でも avro の Int / Long、llvm_ir の VBR、thrift_compact_protocol の
 Struct を断るようになった (encodedSizeX が値を書き換えていた)。
 
+bit 順が target のバイト順に従う 1 バイトの群 (R3、2026-12-25)。nast2go と同じく lowering の
+文の形に落とし、`if (nativeLittle)` で両方の形を綴る。gen/nast-ts と gen/nast-bit-groups を
+merge した直後は `follows_byte_order` を見ておらず、黙って msb の形だけを出していた
+(読む側と書く側が同じだけ誤るので往復の試験は通る)。同じ形に付いた期待値の検査が、数える
+だけの口 (`EncodedSize`) で落ちていたのも直した (`Walker::checks_of` が If の腕に入る)。
+ctest の nast2go_bit_values / nast2ts_bit_values (`test/bit_values_test.py`) が、生成した code の
+読む値を参照実装と比べる。
+
 普通の fn の呼び出し (2026-12-24)。意味は nast2go と同じ: モジュール直下の `function`
 (export しない)、出せた format から (fn 経由も含めて) 呼ばれる fn だけを出し、呼ばれない
 fn は組めなくても黙って外す。組めない fn を呼ぶ format は理由つきで落とす。fn の中の式だけの

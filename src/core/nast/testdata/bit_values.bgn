@@ -1,0 +1,14 @@
+# test/bit_values_test.py の入力。生成した code が読む値を、試験の側の参照実装と比べる。
+# (往復だけの試験では、読む側と書く側が同じだけ誤っていても通る)
+
+# bit 順が実行する環境のバイト順に従う 1 バイトの群。
+format NativeOne:
+    input.endian = config.endian.native
+    a :u3
+    b :u5
+
+# 期待値つき。書けない値は、数えるだけの口 (EncodedSize) も断る。
+format NativeExpected:
+    input.endian = config.endian.native
+    a :u3(5)
+    b :u5

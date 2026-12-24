@@ -330,6 +330,24 @@ if(TARGET nast2ts)
                      -P ${NAST_DIR}/backends/ts/refuse_test.cmake)
 endif()
 
+# ビット群の field の値を参照実装と比べる。生成した code を動かすので go / node が要る。
+find_program(NAST_GO go)
+find_program(NAST_NODE node)
+if(NAST_GO)
+    add_test(NAME nast2go_bit_values
+             COMMAND Python3::Interpreter ${NAST_DIR}/test/bit_values_test.py go $<TARGET_FILE:nast2go>
+                     ${NAST_DIR}/testdata/bit_values.bgn)
+else()
+    message(WARNING "nast: go not found; nast2go_bit_values is not registered")
+endif()
+if(NAST_NODE)
+    add_test(NAME nast2ts_bit_values
+             COMMAND Python3::Interpreter ${NAST_DIR}/test/bit_values_test.py ts $<TARGET_FILE:nast2ts>
+                     ${NAST_DIR}/testdata/bit_values.bgn)
+else()
+    message(WARNING "nast: node not found; nast2ts_bit_values is not registered")
+endif()
+
 # Windows では futils が dll なので、実行できるように隣へ置く。
 # Windows では futils が dll なので、実行できるように隣へ置く。
 #

@@ -484,6 +484,7 @@ namespace {
         }
         expected<void> stmt(CodeWriter& w, Node<Statement> s);
         expected<void> body(CodeWriter& w, Node<Body> b);
+        expected<void> if_chain(CodeWriter& w, Node<ConditionalExpr> c);
         expected<Val> call(Node<Call> c);
         expected<void> fn_stmt(CodeWriter& w, Node<Statement> s);
         expected<void> check_or_return(CodeWriter& w, Node<Expr> cond);
@@ -1437,24 +1438,7 @@ namespace {
                 }
                 c = lowered;
             }
-            bool first = true;
-            for (auto& blk : c.ref(a)->blocks) {
-                auto cs = blk.as_any<ConditionalStatement>();
-                if (cs && !is_default_cond(a, cs.ref(a)->condition)) {
-                    MAYBE(cond, expr(cs.ref(a)->condition));
-                    w.writeln(first ? "if (" : "} else if (", cond.text, ") {");
-                }
-                else {
-                    w.writeln(first ? "{" : "} else {");
-                }
-                first = false;
-                auto sc = w.indent_scope();
-                MAYBE_VOID(r, body(w, blk.ref(a)->body));
-            }
-            if (!first) {
-                w.writeln("}");
-            }
-            return {};
+            return if_chain(w, c);
         }
         if (auto rl = s.as_any<RangeLoop>()) {
             // `for i in n:` は 0 から n - 1 まで。`for x in xs:` (配列) は要素を順に。
@@ -1522,7 +1506,32 @@ namespace {
         return stmt(w, s);
     }
 
+    expected<void> TsPrinter::if_chain(CodeWriter& w, Node<ConditionalExpr> c) {
+        bool first = true;
+        for (auto& blk : c.ref(a)->blocks) {
+            auto cs = blk.as_any<ConditionalStatement>();
+            if (cs && !is_default_cond(a, cs.ref(a)->condition)) {
+                MAYBE(cond, expr(cs.ref(a)->condition));
+                w.writeln(first ? "if (" : "} else if (", cond.text, ") {");
+            }
+            else {
+                w.writeln(first ? "{" : "} else {");
+            }
+            first = false;
+            auto sc = w.indent_scope();
+            MAYBE_VOID(r, body(w, blk.ref(a)->body));
+        }
+        if (!first) {
+            w.writeln("}");
+        }
+        return {};
+    }
+
     expected<void> TsPrinter::stmt(CodeWriter& w, Node<Statement> s) {
+        if (auto c = s.as_any<If>()) {
+            // lowering が組んだ分岐 (bit 順を実行する環境のバイト順で選ぶ群など)。
+            return if_chain(w, c);
+        }
         if (auto as = s.as_any<Assign>()) {
             auto r = as.ref(a);
             if (auto f = format_value(r->value); f && (!r->assignee.ref(a)->type || format_of(a, r->assignee.ref(a)->type) != f)) {
@@ -2451,10 +2460,10 @@ namespace {
             const char* why = nullptr;
             auto shape = lowering::bit_group_shape(lc, g, &why);
             if (!shape) {
-                return unexpect_loc_error(g.fields.front(), "bit group: {}", why ? why : "refused");
+                return unexpect_loc_error(g.fields.front(), "{}", lowering::bit_refusal_message(why));
             }
-            if (!native_width(shape->bytes)) {
-                return Walker::flat_group(g);  // lowering の文の形
+            if (!native_width(shape->bytes) || shape->follows_byte_order) {
+                return Walker::flat_group(g);  // lowering の文の形 (bit 順が決まらなければ IsLittleEndian で分ける)
             }
             auto first = g.fields.front();
             auto little = little_arg(shape->byte_order, false);

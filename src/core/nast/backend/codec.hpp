@@ -378,6 +378,29 @@ namespace brgen::nast::backend::codec {
                     out->statements.push_back(s);
                     continue;
                 }
+                if (auto c = s.as_any<If>()) {  // 腕ごとの検査 (bit 順を target のバイト順で選ぶ群)
+                    auto kept = a.make<If>(c.ref(a).loc());
+                    bool any = false;
+                    for (auto& blk : c.ref(a)->blocks) {
+                        auto inner = checks_of(blk.ref(a)->body);
+                        any = any || !inner.ref(a)->statements.empty();
+                        if (auto cs = blk.as_any<ConditionalStatement>()) {
+                            auto arm = a.make<ConditionalStatement>(blk.ref(a).loc());
+                            arm->condition = cs.ref(a)->condition;
+                            arm->body = inner;
+                            kept->blocks.push_back(arm);
+                        }
+                        else {
+                            auto arm = a.make<BodyStatement>(blk.ref(a).loc());
+                            arm->body = inner;
+                            kept->blocks.push_back(arm);
+                        }
+                    }
+                    if (any) {
+                        out->statements.push_back(kept);
+                    }
+                    continue;
+                }
                 if (auto loop = s.as_any<Loop>()) {  // 要素ごとの検査 (`[20]u8(0)`)
                     auto inner = checks_of(loop.ref(a)->body);
                     if (!inner.ref(a)->statements.empty()) {
