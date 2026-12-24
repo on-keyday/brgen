@@ -475,8 +475,9 @@ DEFINE_VISITOR(entry_before) {
                 // Zig: @intFromEnum(expr)
                 return CODE("@intFromEnum(", source_expr.to_writer(), ")");
             case ebm::CastType::INT_TO_ENUM:
-                // Zig: @enumFromInt(expr)
-                return CODE("@enumFromInt(", source_expr.to_writer(), ")");
+                // @enumFromInt takes its target from the result type, which e.g. a
+                // comparison operand does not provide
+                return CODE("@as(", target_type.to_writer(), ", @enumFromInt(", source_expr.to_writer(), "))");
             case ebm::CastType::SMALL_INT_TO_LARGE_INT:
             case ebm::CastType::USIZE_TO_INT:
             case ebm::CastType::INT_TO_USIZE:
@@ -491,8 +492,9 @@ DEFINE_VISITOR(entry_before) {
                 return CODE("@as(", target_type.to_writer(), ", @bitCast(", source_expr.to_writer(), "))");
             case ebm::CastType::FLOAT_TO_INT_BIT:
             case ebm::CastType::INT_TO_FLOAT_BIT:
-                // Zig: @bitCast(expr) for reinterpret casts
-                return CODE("@bitCast(", source_expr.to_writer(), ")");
+                // Reinterpret cast. @bitCast takes its target from the result type, which
+                // e.g. a `const x = ...` or an arithmetic operand does not provide
+                return CODE("@as(", target_type.to_writer(), ", @bitCast(", source_expr.to_writer(), "))");
             case ebm::CastType::BOOL_TO_INT:
                 // Zig: @intFromBool(expr)
                 return CODE("@intFromBool(", source_expr.to_writer(), ")");
