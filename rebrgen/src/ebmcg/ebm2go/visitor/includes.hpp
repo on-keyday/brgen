@@ -162,4 +162,598 @@ namespace ebm2go {
         return ebm::StatementRef{};
     }
 
+    // ---- what io.EOF means at each read of a decode function (reader based io) ----
+    //
+    // A decode function returns io.EOF only if the input ended before its first byte;
+    // an input that ends later is cut short (io.ErrUnexpectedEOF). io.ReadFull and
+    // ReadByte only know about their own read, so the generator has to know where each
+    // read stands: ReadPositionAnalyzer walks the body before it is emitted.
+
+    // Whether the reader has been read from when control reaches a point.
+    enum class ReadProgress {
+        unreachable,
+        not_started,
+        unknown,  // depends on the path taken or on a size known only at run time
+        started,
+    };
+
+    inline ReadProgress join(ReadProgress a, ReadProgress b) {
+        if (a == ReadProgress::unreachable || a == b) {
+            return b;
+        }
+        if (b == ReadProgress::unreachable) {
+            return a;
+        }
+        return ReadProgress::unknown;
+    }
+
+    // What a read (or a call to another decode function) does with io.EOF.
+    enum class EOFAction {
+        keep,          // nothing has been read: io.EOF is right
+        unexpected,    // something has been read: io.ErrUnexpectedEOF
+        check_started, // decided at run time
+        end_loop,      // the first read of an element of a read-until-EOF loop
+    };
+
+    struct ReadSite {
+        ReadProgress progress = ReadProgress::unreachable;
+        EOFAction action = EOFAction::keep;
+        // Enclosing subranges entered before anything was read: io.EOF also comes from
+        // their limit, which is not the end of the input.
+        std::vector<ebm::StatementRef> limits;
+    };
+
+    struct EOFLoop {
+        // The end of the input is looked for in front of the element, by a byte of
+        // lookahead, as the reads of the element do not tell it apart by themselves.
+        bool lookahead = false;
+        // The element can take no byte at all.
+        bool may_be_empty = false;
+    };
+
+    struct ReadPositions {
+        std::unordered_map<std::uint64_t, ReadSite> sites;     // READ_DATA and ERROR_RETURN
+        std::unordered_map<std::uint64_t, EOFLoop> eof_loops;  // LOOP_STATEMENT
+        // some site is check_started: the function keeps a variable
+        bool needs_started_variable = false;
+        // a callee may have read nothing and does not tell: that variable is a function
+        // comparing positions instead of a bool
+        bool measures_position = false;
+        // the function reads at least one byte whenever it succeeds
+        bool always_reads = false;
+    };
+
+    // whether the loop reads elements until the input ends
+    inline const ebm::StatementRef* until_eof_loop_io(auto&& ctx, const ebm::LoopStatement& loop) {
+        auto cond = loop.condition();
+        if (!cond) {
+            return nullptr;
+        }
+        ebmgen::MappingTable& mapping = get_visitor(ctx).module_;
+        auto expr = mapping.get_expression(cond->cond);
+        if (!expr || expr->body.kind != ebm::ExpressionKind::CAN_READ_STREAM) {
+            return nullptr;
+        }
+        return expr->body.io_ref();
+    }
+
+    template <class Ctx>
+    struct ReadPositionAnalyzer {
+        Ctx& ctx;
+        ReadPositions& result;
+        // decode functions known to read at least one byte (or not); false while a
+        // function is being walked, which is the safe answer for a recursive format
+        std::unordered_map<std::uint64_t, bool>& always_reads;
+
+       private:
+        struct LoopFrame {
+            ReadProgress at_break = ReadProgress::unreachable;
+            ReadProgress at_continue = ReadProgress::unreachable;
+        };
+        struct ElementFrame {
+            std::vector<std::uint64_t> sites;
+            size_t loop_depth = 0;
+            bool lookahead = false;
+        };
+        std::vector<LoopFrame> loops;
+        ElementFrame* element = nullptr;
+        // progress in front of the last call to a decode function
+        std::optional<ReadProgress> before_call;
+        ReadProgress at_return = ReadProgress::unreachable;
+        std::vector<ebm::StatementRef> limits;
+
+        void add_site(ebm::StatementRef ref, ReadProgress progress) {
+            auto id = get_id(ref);
+            auto& site = result.sites[id];
+            site.progress = join(site.progress, progress);
+            site.limits = limits;
+            if (element) {
+                element->sites.push_back(id);
+                // break has to leave the until-EOF loop itself
+                if (site.progress == ReadProgress::unknown ||
+                    (site.progress == ReadProgress::not_started && element->loop_depth != loops.size())) {
+                    element->lookahead = true;
+                }
+            }
+        }
+
+        static ReadProgress after(ReadProgress progress, bool reads) {
+            if (progress == ReadProgress::unreachable || progress == ReadProgress::started) {
+                return progress;
+            }
+            return reads ? ReadProgress::started : ReadProgress::unknown;
+        }
+
+        bool is_positive_literal(ebm::ExpressionRef ref) {
+            ebmgen::MappingTable& mapping = get_visitor(ctx).module_;
+            auto expr = mapping.get_expression(ref);
+            while (expr && expr->body.kind == ebm::ExpressionKind::TYPE_CAST) {
+                auto desc = expr->body.type_cast_desc();
+                expr = desc ? mapping.get_expression(desc->source_expr) : nullptr;
+            }
+            if (!expr) {
+                return false;
+            }
+            if (auto value = expr->body.int_value()) {
+                return value->value() > 0;
+            }
+            return false;
+        }
+
+        // reads and calls in an expression are emitted in front of the statement using it
+        ebmgen::expected<ReadProgress> visit_expression(ebm::ExpressionRef ref, ReadProgress in) {
+            if (is_nil(ref)) {
+                return in;
+            }
+            ebmgen::MappingTable& mapping = get_visitor(ctx).module_;
+            auto expr = mapping.get_expression(ref);
+            if (!expr) {
+                return ebmgen::unexpect_error("expression {} not found", get_id(ref));
+            }
+            if (expr->body.kind == ebm::ExpressionKind::READ_DATA) {
+                return visit(*expr->body.io_statement(), in);
+            }
+            if (expr->body.kind == ebm::ExpressionKind::CONDITIONAL_STATEMENT) {
+                return visit(*expr->body.conditional_stmt(), in);
+            }
+            MAYBE(out, visit_expressions_of(expr->body, in));
+            if (expr->body.kind != ebm::ExpressionKind::CALL) {
+                return out;
+            }
+            auto callee = ebmgen::access_field<"call_desc.callee.member.body.id">(mapping, ref);
+            auto func = ebmgen::access_field<"func_decl">(mapping, callee);
+            if (!func || func->kind != ebm::FunctionKind::DECODE) {
+                return out;
+            }
+            before_call = out;
+            MAYBE(reads, function_always_reads(from_weak(*callee), *func));
+            if (!reads && out != ReadProgress::started) {
+                result.measures_position = true;
+            }
+            return after(out, reads);
+        }
+
+        // the expressions held by a statement or an expression, not those of the
+        // statements in it
+        ebmgen::expected<ReadProgress> visit_expressions_of(const auto& body, ReadProgress in) {
+            ebmgen::expected<ReadProgress> progress = in;
+            auto walk = [&](auto&& self, const char*, const auto& value) -> void {
+                using T = std::decay_t<decltype(value)>;
+                if (!progress) {
+                    return;
+                }
+                if constexpr (std::is_same_v<T, ebm::ExpressionRef>) {
+                    progress = visit_expression(value, *progress);
+                }
+                else if constexpr (std::is_pointer_v<T>) {
+                    if (value) {
+                        self(self, "", *value);
+                    }
+                }
+                else if constexpr (requires { value.begin(); value.end(); typename T::value_type; }) {
+                    if constexpr (std::is_class_v<typename T::value_type>) {
+                        for (auto& elem : value) {
+                            self(self, "", elem);
+                        }
+                    }
+                }
+                else if constexpr (requires { value.visit(self); }) {
+                    value.visit(self);
+                }
+            };
+            body.visit(walk);
+            return progress;
+        }
+
+        ebmgen::expected<ReadProgress> visit_loop(ebm::StatementRef ref, const ebm::LoopStatement& original, ReadProgress in) {
+            ebmgen::MappingTable& mapping = get_visitor(ctx).module_;
+            // the count is lost in the lowered form
+            const bool at_least_once = original.loop_type == ebm::LoopType::COUNTED && original.collection() && is_positive_literal(*original.collection());
+            const ebm::LoopStatement* loop = &original;
+            while (!is_nil(loop->lowered_statement.id)) {
+                ref = loop->lowered_statement.id;
+                loop = ebmgen::access_field<"body.loop">(mapping, ref);
+                if (!loop) {
+                    return ebmgen::unexpect_error("the lowered form of a loop is not a loop: {}", get_id(ref));
+                }
+            }
+            if (until_eof_loop_io(ctx, *loop)) {
+                return visit_until_eof_loop(ref, *loop, in);
+            }
+            if (auto init = loop->init()) {
+                MAYBE(init_out, visit(*init, in));
+                in = init_out;
+            }
+            ReadProgress entry = in, out;
+            LoopFrame frame;
+            while (true) {
+                loops.push_back({});
+                auto at_top = entry;
+                if (auto cond = loop->condition()) {
+                    MAYBE(cond_out, visit_expression(cond->cond, entry));
+                    at_top = cond_out;
+                }
+                MAYBE(body, visit(loop->body, at_top));
+                frame = loops.back();
+                loops.pop_back();
+                out = join(body, frame.at_continue);
+                auto next = join(entry, out);
+                if (next == entry) {
+                    break;
+                }
+                entry = next;
+            }
+            if (loop->loop_type == ebm::LoopType::INFINITE) {
+                return frame.at_break;
+            }
+            return join(frame.at_break, at_least_once ? out : join(in, out));
+        }
+
+        ebmgen::expected<ReadProgress> visit_until_eof_loop(ebm::StatementRef ref, const ebm::LoopStatement& loop, ReadProgress in) {
+            // positions inside are relative to the element
+            ElementFrame frame;
+            auto outer = element;
+            element = &frame;
+            auto outer_limits = std::exchange(limits, {});
+            loops.push_back({});
+            frame.loop_depth = loops.size();
+            MAYBE(body, visit(loop.body, ReadProgress::not_started));
+            auto end = join(body, loops.back().at_continue);
+            loops.pop_back();
+            element = outer;
+            limits = std::move(outer_limits);
+            auto& info = result.eof_loops[get_id(ref)];
+            info.may_be_empty = end == ReadProgress::not_started || end == ReadProgress::unknown;
+            info.lookahead = frame.lookahead || info.may_be_empty;
+            for (auto id : frame.sites) {
+                auto& site = result.sites[id];
+                // after the lookahead the input has at least one byte for the element
+                site.action = info.lookahead || site.progress == ReadProgress::started
+                                  ? EOFAction::unexpected
+                                  : EOFAction::end_loop;
+            }
+            return in == ReadProgress::started ? in : ReadProgress::unknown;
+        }
+
+        ebmgen::expected<ReadProgress> visit_read(ebm::StatementRef ref, const ebm::IOData& io, ReadProgress in) {
+            auto low = io.lowered_statement();
+            if (low && (low->lowering_type == ebm::LoweringIOType::VECTORIZED_IO ||
+                        low->lowering_type == ebm::LoweringIOType::STRING_FOR_EACH ||
+                        low->lowering_type == ebm::LoweringIOType::SCAN_UNTIL)) {
+                return visit(low->io_statement.id, in);
+            }
+            MAYBE(bit_shift, get_bit_shift_lowering(ctx, io));
+            if (!is_nil(bit_shift)) {
+                return visit(bit_shift, in);
+            }
+            if (low && low->lowering_type == ebm::LoweringIOType::STRUCT_CALL) {
+                add_site(ref, in);
+            }
+            const bool one_byte = is_single_byte_io(ctx, io);
+            std::optional<ReadProgress> out;
+            if (one_byte || ebmcodegen::util::is_bytes_type(ctx, io.data_type)) {
+                add_site(ref, in);
+                bool reads = io.size.size() && io.size.size()->value() > 0;
+                if (auto size = io.size.ref()) {
+                    reads = is_positive_literal(*size);
+                }
+                out = after(in, reads);
+            }
+            // a one byte read goes through its lowered form for *bytes.Reader and for a
+            // packed bit field, which is known only while emitting
+            if (low && (!out || one_byte)) {
+                MAYBE(low_out, visit(low->io_statement.id, in));
+                out = out ? join(*out, low_out) : low_out;
+            }
+            if (!out) {
+                return after(in, false);  // not supported: nothing is read
+            }
+            return *out;
+        }
+
+       public:
+        ReadPositionAnalyzer(Ctx& ctx, ReadPositions& result, std::unordered_map<std::uint64_t, bool>& always_reads)
+            : ctx(ctx), result(result), always_reads(always_reads) {}
+
+        ebmgen::expected<bool> function_always_reads(ebm::StatementRef ref, const ebm::FunctionDecl& func) {
+            auto id = get_id(ref);
+            if (auto found = always_reads.find(id); found != always_reads.end()) {
+                return found->second;
+            }
+            always_reads[id] = false;
+            ReadPositions positions;
+            ReadPositionAnalyzer callee(ctx, positions, always_reads);
+            MAYBE_VOID(ok, callee.analyze(func));
+            always_reads[id] = positions.always_reads;
+            return positions.always_reads;
+        }
+
+        ebmgen::expected<void> analyze(const ebm::FunctionDecl& func) {
+            MAYBE(end, visit(func.body, ReadProgress::not_started));
+            result.always_reads = join(end, at_return) == ReadProgress::started;
+            for (auto& [_, site] : result.sites) {
+                if (site.action != EOFAction::keep) {
+                    continue;  // decided by its until-EOF loop
+                }
+                if (site.progress == ReadProgress::started) {
+                    site.action = EOFAction::unexpected;
+                }
+                else if (site.progress == ReadProgress::unknown) {
+                    site.action = EOFAction::check_started;
+                    result.needs_started_variable = true;
+                }
+            }
+            return {};
+        }
+
+       private:
+        ebmgen::expected<ReadProgress> visit(ebm::StatementRef ref, ReadProgress in) {
+            if (is_nil(ref)) {
+                return in;
+            }
+            ebmgen::MappingTable& mapping = get_visitor(ctx).module_;
+            auto stmt = mapping.get_statement(ref);
+            if (!stmt) {
+                return ebmgen::unexpect_error("statement {} not found", get_id(ref));
+            }
+            auto& body = stmt->body;
+            switch (body.kind) {
+                case ebm::StatementKind::BLOCK: {
+                    for (auto& child : body.block()->container) {
+                        MAYBE(next, visit(child, in));
+                        in = next;
+                    }
+                    return in;
+                }
+                case ebm::StatementKind::READ_DATA:
+                    return visit_read(ref, *body.read_data(), in);
+                case ebm::StatementKind::LOWERED_IO_STATEMENTS: {
+                    auto& lows = body.lowered_io_statements()->container;
+                    if (lows.empty()) {
+                        return ebmgen::unexpect_error("No lowered statements found");
+                    }
+                    return visit(lows.back().io_statement.id, in);
+                }
+                case ebm::StatementKind::RETURN: {
+                    before_call.reset();
+                    MAYBE(out, visit_expression(*body.value(), in));
+                    if (before_call && in != ReadProgress::not_started) {
+                        return ebmgen::unexpect_error("a decode function returns the error of another one after reading");
+                    }
+                    at_return = join(at_return, out);
+                    return ReadProgress::unreachable;
+                }
+                case ebm::StatementKind::ERROR_RETURN:
+                    // the read that failed is the call in front
+                    add_site(ref, before_call.value_or(in));
+                    return ReadProgress::unreachable;
+                case ebm::StatementKind::ERROR_REPORT:
+                    return ReadProgress::unreachable;
+                case ebm::StatementKind::IF_STATEMENT: {
+                    MAYBE(cond_out, visit_expression(body.if_statement()->condition.cond, in));
+                    in = cond_out;
+                    auto call = before_call;
+                    MAYBE(then_out, visit(body.if_statement()->then_block, in));
+                    before_call = call;
+                    MAYBE(else_out, visit(body.if_statement()->else_block, in));
+                    before_call.reset();
+                    return join(then_out, else_out);
+                }
+                case ebm::StatementKind::MATCH_STATEMENT:
+                    return visit(body.match_statement()->lowered_if_statement.id, in);
+                case ebm::StatementKind::LOOP_STATEMENT:
+                    return visit_loop(ref, *body.loop(), in);
+                case ebm::StatementKind::BREAK:
+                case ebm::StatementKind::CONTINUE: {
+                    if (loops.empty()) {
+                        return ebmgen::unexpect_error("{} outside of a loop", to_string(body.kind));
+                    }
+                    auto& target = body.kind == ebm::StatementKind::BREAK ? loops.back().at_break : loops.back().at_continue;
+                    target = join(target, in);
+                    return ReadProgress::unreachable;
+                }
+                case ebm::StatementKind::SUB_BYTE_RANGE: {
+                    if (in == ReadProgress::started) {
+                        return visit(body.sub_byte_range()->io_statement, in);
+                    }
+                    limits.push_back(body.sub_byte_range()->io_ref);
+                    MAYBE(out, visit(body.sub_byte_range()->io_statement, in));
+                    limits.pop_back();
+                    return out;
+                }
+                default:
+                    // A read that is missed here is an error when it is emitted.
+                    return visit_expressions_of(body, in);
+            }
+        }
+    };
+
+    inline std::string started_var(const std::string& x) {
+        return x + "Started";
+    }
+
+    // The error path of the read (or call) at `ref`, up to and including the return.
+    // `read_some` is a condition telling that the read itself took a part of its bytes,
+    // for a function that returns io.EOF even then (io.CopyN).
+    ebmgen::expected<void> write_read_error_return(auto&& ctx, auto& w, ebm::StatementRef ref, const std::string& err, const std::string& read_some = "") {
+        auto& positions = ctx.config().read_positions;
+        if (!positions || !ctx.config().io_strategy.is_reader_writer()) {
+            w.writeln("return ", err);
+            return {};
+        }
+        auto found = positions->sites.find(get_id(ref));
+        if (found == positions->sites.end()) {
+            return ebmgen::unexpect_error("the read {} is not known to the analysis of io.EOF", get_id(ref));
+        }
+        auto& site = found->second;
+        std::string cut_short = read_some;
+        auto or_cond = [&](const std::string& cond) {
+            cut_short += (cut_short.empty() ? "" : " || ") + cond;
+        };
+        for (auto& limit : site.limits) {
+            or_cond(std::format("{}.(*io.LimitedReader).N == 0", ctx.identifier(limit)));
+        }
+        if (site.action == EOFAction::check_started) {
+            or_cond(ctx.config().read_started);
+        }
+        auto on_eof = [&](const std::string& cond, const char* then) {
+            ctx.config().imports.insert("io");
+            w.writeln("if ", err, " == io.EOF", cond, " {");
+            w.indent_writeln(then);
+            w.writeln("}");
+        };
+        if (site.action == EOFAction::unexpected) {
+            on_eof("", "return io.ErrUnexpectedEOF");
+        }
+        else if (!cut_short.empty()) {
+            on_eof(" && (" + cut_short + ")", "return io.ErrUnexpectedEOF");
+        }
+        if (site.action == EOFAction::end_loop) {
+            on_eof("", "break");
+        }
+        w.writeln("return ", err);
+        return {};
+    }
+
+    // After the read (or call) at `ref` succeeded: note that the function has read.
+    // `size` is empty if at least one byte was read.
+    void write_read_started(auto&& ctx, auto& w, ebm::StatementRef ref, const std::string& size = "") {
+        auto& positions = ctx.config().read_positions;
+        if (!positions || !ctx.config().io_strategy.is_reader_writer() || !positions->needs_started_variable || positions->measures_position) {
+            return;
+        }
+        auto found = positions->sites.find(get_id(ref));
+        if (found == positions->sites.end() || found->second.progress == ReadProgress::started) {
+            return;
+        }
+        if (size.empty()) {
+            w.writeln(ctx.config().read_started, " = true");
+            return;
+        }
+        w.writeln("if ", size, " > 0 {");
+        w.indent_writeln(ctx.config().read_started, " = true");
+        w.writeln("}");
+    }
+
+    // Defines the function <name>() telling whether the reader has been read from since.
+    // A reader without a position is replaced by one that counts; `io` is assignable.
+    void write_position_probe(auto&& ctx, auto& w, const std::string& io, const std::string& name) {
+        if (ctx.config().io_strategy.is_bytes_io()) {
+            w.writeln(name, "From := ", io, ".Len()");
+            w.writeln(name, " := func() bool { return ", io, ".Len() != ", name, "From }");
+            return;
+        }
+        ctx.config().imports.insert("io");
+        ctx.config().imports.insert("math");
+        w.writeln("var ", name, " func() bool");
+        w.writeln("if seeker, ok := ", io, ".(io.Seeker); ok {");
+        {
+            auto scope = w.indent_scope();
+            w.writeln("if from, err := seeker.Seek(0, io.SeekCurrent); err == nil {");
+            {
+                auto scope = w.indent_scope();
+                w.writeln(name, " = func() bool {");
+                w.indent_writeln("current, err := seeker.Seek(0, io.SeekCurrent)");
+                w.indent_writeln("return err != nil || current != from");
+                w.writeln("}");
+            }
+            w.writeln("}");
+        }
+        w.writeln("}");
+        w.writeln("if ", name, " == nil {");
+        {
+            auto scope = w.indent_scope();
+            w.writeln("counter := &io.LimitedReader{R: ", io, ", N: math.MaxInt64}");
+            w.writeln(io, " = counter");
+            w.writeln(name, " = func() bool { return counter.N != math.MaxInt64 }");
+        }
+        w.writeln("}");
+    }
+
+    // At the top of an element whose reads do not tell the end of the input by
+    // themselves: leave the loop if there is no further byte.
+    void write_eof_lookahead(auto&& ctx, auto& w, const std::string& io, const EOFLoop& loop) {
+        if (ctx.config().io_strategy.is_bytes_io()) {
+            w.writeln("if ", io, ".Len() == 0 {");
+            w.indent_writeln("break");
+            w.writeln("}");
+        }
+        else {
+            ctx.config().imports.insert("io");
+            ctx.config().imports.insert("bytes");
+            auto on_error = [&] {
+                w.writeln("if err == io.EOF {");
+                w.indent_writeln("break");
+                w.writeln("}");
+                w.writeln("if err != nil {");
+                w.indent_writeln("return err");
+                w.writeln("}");
+            };
+            w.writeln(io, " := ", io);
+            w.writeln("if scanner, ok := ", io, ".(io.ByteScanner); ok {");
+            {
+                auto scope = w.indent_scope();
+                w.writeln("_, err := scanner.ReadByte()");
+                on_error();
+                w.writeln("if err := scanner.UnreadByte(); err != nil {");
+                w.indent_writeln("return err");
+                w.writeln("}");
+            }
+            w.writeln("} else {");
+            {
+                auto scope = w.indent_scope();
+                w.writeln("var ahead [1]byte");
+                w.writeln("_, err := io.ReadFull(", io, ", ahead[:])");
+                on_error();
+                // a seekable reader stays seekable: the element may ask for its length
+                w.writeln("unread := false");
+                w.writeln("if seeker, ok := ", io, ".(io.Seeker); ok {");
+                w.indent_writeln("_, err := seeker.Seek(-1, io.SeekCurrent)");
+                w.indent_writeln("unread = err == nil");
+                w.writeln("}");
+                w.writeln("if !unread {");
+                w.indent_writeln(io, " = io.MultiReader(bytes.NewReader(ahead[:]), ", io, ")");
+                w.writeln("}");
+            }
+            w.writeln("}");
+        }
+        if (loop.may_be_empty) {
+            write_position_probe(ctx, w, io, "elementStarted");
+        }
+        if (ctx.config().has_byte_io && ctx.config().io_strategy.is_std_io()) {
+            w.writeln(byte_io_ref(io), ", _ := ", io, ".(io.ByteReader)");
+            w.writeln("_ = ", byte_io_ref(io));
+        }
+    }
+
+    // the lookahead information of an until-EOF loop, if it is one that needs it
+    inline const EOFLoop* get_eof_lookahead(auto&& ctx, ebm::StatementRef loop) {
+        auto& positions = ctx.config().read_positions;
+        if (!positions) {
+            return nullptr;
+        }
+        auto found = positions->eof_loops.find(get_id(loop));
+        return found != positions->eof_loops.end() && found->second.lookahead ? &found->second : nullptr;
+    }
+
 }  // namespace ebm2go

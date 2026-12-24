@@ -18,7 +18,11 @@ ebm::StatementRef current_io;
 std::string encode_fn_name;
 std::string decode_fn_name;
 
-bool on_until_eof_loop = false;
+// of the decode function being emitted
+std::optional<ReadPositions> read_positions;
+std::unordered_map<std::uint64_t, bool> decode_always_reads;
+// the condition telling that this function has read (ReadPositions::needs_started_variable)
+std::string read_started;
 
 std::vector<bool> no_heap_mode;
 bool has_byte_io = false;
