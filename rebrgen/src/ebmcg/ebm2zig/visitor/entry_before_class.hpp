@@ -151,7 +151,33 @@ DEFINE_VISITOR(entry_before) {
     // Zig shift operators require RHS to be the log2 type of LHS (e.g. u6 for u64)
     // ebmgen inserts TYPE_CAST on the RHS to match LHS type, but Zig needs a different type.
     // Strip the outer TYPE_CAST and use @intCast to let Zig infer the correct shift amount type.
-    config.binary_op_custom = [&, visit_widened](Context_Expression_BINARY_OP& bctx) -> expected<Result> {
+    auto is_sequence = [&](ebm::ExpressionRef ref) {
+        auto expr = ctx.get(ref);
+        return expr && (ctx.is(ebm::TypeKind::VECTOR, expr->body.type) || ctx.is(ebm::TypeKind::ARRAY, expr->body.type));
+    };
+    auto visit_as_slice = [&](ebm::ExpressionRef ref) -> expected<Result> {
+        MAYBE(expr, ctx.get(ref));
+        MAYBE(str, ctx.visit(ref));
+        if (expr.body.kind == ebm::ExpressionKind::LITERAL_STRING) {
+            return str;
+        }
+        if (ctx.is(ebm::TypeKind::VECTOR, expr.body.type)) {
+            return CODE(str.to_writer(), ".items");
+        }
+        return CODE(str.to_writer(), "[0..]");
+    };
+
+    config.binary_op_custom = [&, visit_widened, is_sequence, visit_as_slice](Context_Expression_BINARY_OP& bctx) -> expected<Result> {
+        // Zig has no == on arrays, slices or strings: compare the elements
+        if ((bctx.bop == ebm::BinaryOp::equal || bctx.bop == ebm::BinaryOp::not_equal) && is_sequence(bctx.left) && is_sequence(bctx.right)) {
+            MAYBE(left_expr, ctx.get(bctx.left));
+            MAYBE(element_type_ref, ctx.get_field<"element_type">(left_expr.body.type));
+            MAYBE(element_type, ctx.visit(element_type_ref));
+            MAYBE(left, visit_as_slice(bctx.left));
+            MAYBE(right, visit_as_slice(bctx.right));
+            auto negate = bctx.bop == ebm::BinaryOp::not_equal ? "!" : "";
+            return CODE("(", negate, "std.mem.eql(", element_type.to_writer(), ", ", left.to_writer(), ", ", right.to_writer(), "))");
+        }
         switch (bctx.bop) {
             case ebm::BinaryOp::equal:
             case ebm::BinaryOp::not_equal:
