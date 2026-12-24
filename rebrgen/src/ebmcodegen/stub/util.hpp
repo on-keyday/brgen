@@ -974,6 +974,20 @@ namespace ebmcodegen::util {
         return to ? VariantCast::to_variant : VariantCast::from_variant;
     }
 
+    // The position of the member in the variant of a cast that is not VariantCast::none.
+    ebmgen::expected<size_t> variant_cast_index(auto&& ctx) {
+        const bool to = variant_cast_of(ctx) == VariantCast::to_variant;
+        MAYBE(variant, ctx.get(to ? ctx.type : ctx.type_cast_desc.from_type));
+        MAYBE(desc, variant.body.variant_desc());
+        const auto member = get_id(to ? ctx.type_cast_desc.from_type : ctx.type);
+        for (size_t i = 0; i < desc.members.container.size(); i++) {
+            if (get_id(desc.members.container[i]) == member) {
+                return i;
+            }
+        }
+        return ebmgen::unexpect_error("the type {} is not a member of the variant it is cast {}", member, to ? "to" : "from");
+    }
+
     // How to get the value of a cast to iN in a language whose cast only knows the integers it
     // stores a value in.
     struct SignExtension {

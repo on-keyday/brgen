@@ -20,3 +20,5 @@ std::uint64_t peek_size = 0;
 // from a reader that can take bytes back
 bool function_peeks = false;
 bool use_read_list_helper = false;
+// the function that is generated is the setter of a property
+bool in_property_setter = false;

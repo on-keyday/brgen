@@ -665,6 +665,18 @@ DEFINE_VISITOR(entry_before) {
             return source_expr;  // for int literals, just return the literal without a cast (Zig can infer the type)
         }
         MAYBE(target_type, ctx.visit(tctx.type));
+        if (const auto variant_cast = variant_cast_of(tctx); variant_cast != VariantCast::none) {
+            MAYBE(index, variant_cast_index(tctx));
+            const auto tag = std::format(".v{}", index);
+            if (variant_cast == VariantCast::to_variant) {
+                return CODE(target_type.to_writer(), "{ ", tag, " = ", source_expr.to_writer(), " }");
+            }
+            if (!tctx.config().in_property_setter) {
+                return unexpect_error("unsupported use of a union without a common type as one of its members outside of a setter");
+            }
+            // The value is of another member: it cannot be set
+            return CODE("switch (", source_expr.to_writer(), ") { ", tag, " => |value| value, else => return false }");
+        }
         MAYBE(extension, sign_extension_of_cast(tctx));
         if (extension && !ctx.is(ebm::TypeKind::USIZE, tctx.type_cast_desc.from_type)) {
             MAYBE(source_type, ctx.get(tctx.type_cast_desc.from_type));
