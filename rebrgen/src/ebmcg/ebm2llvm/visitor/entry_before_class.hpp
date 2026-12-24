@@ -1452,8 +1452,13 @@ DEFINE_VISITOR(entry_before) {
             default: {
                 auto fk = ctx.get_kind(ctx.type_cast_desc.from_type);
                 auto tk = ctx.get_kind(ctx.type);
-                bool from_float = fk == ebm::TypeKind::FLOAT;
-                bool to_float = tk == ebm::TypeKind::FLOAT;
+                // the getter and the setter of a union member cast to and from an optional
+                // of the float, which is rendered as the float itself
+                auto is_float_ty = [](const std::string& t) {
+                    return t == "float" || t == "double";
+                };
+                bool from_float = fk == ebm::TypeKind::FLOAT || is_float_ty(from_type.to_string());
+                bool to_float = tk == ebm::TypeKind::FLOAT || is_float_ty(to_type.to_string());
                 if (from_float && to_float) {
                     auto fs = from_type.to_string();
                     auto ts = to_type.to_string();
