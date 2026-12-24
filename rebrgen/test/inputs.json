@@ -2430,5 +2430,21 @@
         "source": "$WORK_DIR/../example/attestation_object.bgn",
         "failure_case": false,
         "hex": true
+    },
+    {
+        "name": "fixed_array_elements",
+        "binary": "$WORK_DIR/test/binary_data/fixed_array_elements/fixed_array_elements.dat",
+        "format_name": "FixedArrayElements",
+        "source": "$WORK_DIR/src/test/fixed_array_elements.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "union_field_length",
+        "binary": "$WORK_DIR/test/binary_data/union_field_length/union_field_length.dat",
+        "format_name": "UnionFieldLengths",
+        "source": "$WORK_DIR/src/test/union_field_length.bgn",
+        "failure_case": false,
+        "hex": true
     }
 ]

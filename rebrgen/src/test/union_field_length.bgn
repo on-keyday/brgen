@@ -1,0 +1,15 @@
+# The length of an array is a field that the branches of a match have in common.
+
+format UnionFieldLength:
+    kind :u8
+    match kind:
+        1 => len :u8
+        2 => len :u16
+        3 => len :u32
+    data :[len]u8
+    sum :[data[0] + len]u8
+
+format UnionFieldLengths:
+    count :u8
+    items :[count]UnionFieldLength
+    end :u8(0xEE)
