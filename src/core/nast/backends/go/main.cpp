@@ -33,6 +33,7 @@
 #include "../../backend/precedence.hpp"
 #include "../../bind/typer.hpp"
 #include "../../lowering/available.hpp"
+#include "../../lowering/enum_defined.hpp"
 #include "../../lowering/implicit_int.hpp"
 #include "../../lowering/predicate.hpp"
 
@@ -583,6 +584,10 @@ namespace {
             }
             if (base.as_any<SpecialLiteral>()) {
                 return unexpect_loc_error(e, "member {} of input / output", member);
+            }
+            if (auto lowered = lowering::lower_enum_is_defined(lc, m)) {
+                need_here = need;  // 差し替えた木を、元の式の置き場所に綴る
+                return expr(lowered);
             }
             MAYBE(b, sub(mr->base, precedence::postfix_base<GoPrec>()));
             if (member == "length" && type_of(mr->base).starts_with("[")) {
@@ -2768,7 +2773,7 @@ NAST_BACKEND_ENTRY(GoConfig) {
                     }
                     else {
                         auto loc = r.error().node.ref(a).loc();
-                        d.skipped = std::format("{}:{}: {}", loc.line + 1, loc.col + 1, r.error().message);
+                        d.skipped = std::format("{}:{}: {}", loc.line, loc.col, r.error().message);
                     }
                     decls.push_back(std::move(d));
                     continue;
@@ -2789,7 +2794,7 @@ NAST_BACKEND_ENTRY(GoConfig) {
                     }
                     else {
                         auto loc = r.error().node.ref(a).loc();
-                        d.skipped = std::format("{}:{}: {}", loc.line + 1, loc.col + 1, r.error().message);
+                        d.skipped = std::format("{}:{}: {}", loc.line, loc.col, r.error().message);
                     }
                     decls.push_back(std::move(d));
                     continue;
@@ -2842,7 +2847,7 @@ NAST_BACKEND_ENTRY(GoConfig) {
                     }
                     else {
                         auto loc = r.error().node.ref(a).loc();
-                        d.skipped = std::format("{}:{}: {}", loc.line + 1, loc.col + 1, r.error().message);
+                        d.skipped = std::format("{}:{}: {}", loc.line, loc.col, r.error().message);
                     }
                 }
                 else {

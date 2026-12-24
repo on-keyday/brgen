@@ -36,6 +36,7 @@
 #include "../../lowering/available.hpp"
 #include "../../lowering/predicate.hpp"
 #include "../../lowering/endian_variable.hpp"
+#include "../../lowering/enum_defined.hpp"
 #include "../../lowering/implicit_int.hpp"
 #include "../../backend/precedence.hpp"
 #include "../../backend/function.hpp"
@@ -934,6 +935,9 @@ namespace {
             }
             if (base.as_any<SpecialLiteral>()) {
                 return unexpect_loc_error(e, "member {} of input / output", member);
+            }
+            if (auto lowered = lowering::lower_enum_is_defined(lc, m)) {
+                return expr(lowered);
             }
             MAYBE(b, expr(mr->base));
             auto bt = strip_wrappers(a, mr->base.ref(a)->type);
@@ -3157,7 +3161,7 @@ NAST_BACKEND_ENTRY(TsConfig) {
                     }
                     else {
                         auto loc = r.error().node.ref(a).loc();
-                        d.skipped = std::format("{}:{}: {}", loc.line + 1, loc.col + 1, r.error().message);
+                        d.skipped = std::format("{}:{}: {}", loc.line, loc.col, r.error().message);
                     }
                     decls.push_back(std::move(d));
                     continue;
@@ -3178,7 +3182,7 @@ NAST_BACKEND_ENTRY(TsConfig) {
                     }
                     else {
                         auto loc = r.error().node.ref(a).loc();
-                        d.skipped = std::format("{}:{}: {}", loc.line + 1, loc.col + 1, r.error().message);
+                        d.skipped = std::format("{}:{}: {}", loc.line, loc.col, r.error().message);
                     }
                     decls.push_back(std::move(d));
                     continue;
@@ -3261,7 +3265,7 @@ NAST_BACKEND_ENTRY(TsConfig) {
                     }
                     else {
                         auto loc = r.error().node.ref(a).loc();
-                        d.skipped = std::format("{}:{}: {}", loc.line + 1, loc.col + 1, r.error().message);
+                        d.skipped = std::format("{}:{}: {}", loc.line, loc.col, r.error().message);
                     }
                 }
                 else {
