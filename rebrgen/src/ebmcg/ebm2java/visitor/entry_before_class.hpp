@@ -231,6 +231,7 @@ static long[] append(long[] a, long v) { long[] r = java.util.Arrays.copyOf(a, a
 static float[] append(float[] a, double v) { float[] r = java.util.Arrays.copyOf(a, a.length + 1); r[a.length] = (float) v; return r; }
 static double[] append(double[] a, double v) { double[] r = java.util.Arrays.copyOf(a, a.length + 1); r[a.length] = v; return r; }
 static boolean[] append(boolean[] a, boolean v) { boolean[] r = java.util.Arrays.copyOf(a, a.length + 1); r[a.length] = v; return r; }
+static <T> T[] fillArray(T[] a, java.util.function.Supplier<T> f) { for (int i = 0; i < a.length; i++) { a[i] = f.get(); } return a; }
 static <T> T[] append(T[] a, T v) { T[] r = java.util.Arrays.copyOf(a, a.length + 1); r[a.length] = v; return r; }
 )";
     }
@@ -625,6 +626,23 @@ DEFINE_VISITOR(entry_before) {
                     return Result("new byte[" + len + "]");
                 }
                 MAYBE(elem_txt, dctx.visit(elem));
+                // The elements of a fixed length array exist from the start: decode reads into
+                // items[i], and a value that was never decoded can be encoded.
+                // `new T[N]` alone leaves null in every slot.
+                if (t.body.kind == ebm::TypeKind::ARRAY && len != "0") {
+                    MAYBE(elem_type, dctx.get(elem));
+                    switch (elem_type.body.kind) {
+                        case ebm::TypeKind::STRUCT:
+                        case ebm::TypeKind::RECURSIVE_STRUCT:
+                        case ebm::TypeKind::ARRAY:
+                        case ebm::TypeKind::VECTOR: {
+                            MAYBE(elem_default, as_DEFAULT_VALUE(dctx, elem));
+                            return CODE("fillArray(", java_new_array(elem_txt.to_string(), len), ", () -> ", elem_default.to_writer(), ")");
+                        }
+                        default:
+                            break;
+                    }
+                }
                 return Result(java_new_array(elem_txt.to_string(), len));
             }
             case ebm::TypeKind::STRUCT:

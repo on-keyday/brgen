@@ -630,6 +630,23 @@ DEFINE_VISITOR(entry_before) {
                     return Result("new Array[Byte](" + len + ")");
                 }
                 MAYBE(elem_txt, dctx.visit(elem));
+                // The elements of a fixed length array exist from the start: decode reads into
+                // items[i], and a value that was never decoded can be encoded.
+                // `new Array[T](N)` alone leaves null in every slot.
+                if (t.body.kind == ebm::TypeKind::ARRAY && len != "0") {
+                    MAYBE(elem_type, dctx.get(elem));
+                    switch (elem_type.body.kind) {
+                        case ebm::TypeKind::STRUCT:
+                        case ebm::TypeKind::RECURSIVE_STRUCT:
+                        case ebm::TypeKind::ARRAY:
+                        case ebm::TypeKind::VECTOR: {
+                            MAYBE(elem_default, as_DEFAULT_VALUE(dctx, elem));
+                            return CODE("Array.fill[", elem_txt.to_writer(), "](", len, ")(", elem_default.to_writer(), ")");
+                        }
+                        default:
+                            break;
+                    }
+                }
                 return CODE("new Array[", elem_txt.to_writer(), "](", len, ")");
             }
             case ebm::TypeKind::STRUCT:

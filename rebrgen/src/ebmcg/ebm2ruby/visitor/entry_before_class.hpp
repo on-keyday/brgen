@@ -108,6 +108,17 @@ DEFINE_VISITOR(entry_before) {
         if (type.body.kind == ebm::TypeKind::ENUM) {
             return Result("0");
         }
+        // The elements of a fixed length array exist from the start: decode reads into
+        // items[i], and a value that was never decoded can be encoded.
+        if (type.body.kind == ebm::TypeKind::ARRAY) {
+            MAYBE(annotation, type.body.array_annotation());
+            MAYBE(length, type.body.length());
+            MAYBE(elem, type.body.element_type());
+            if (annotation == ebm::ArrayAnnotation::none && length.value() != 0) {
+                MAYBE(elem_default, as_DEFAULT_VALUE(ctx, elem));
+                return CODE("Array.new(", std::to_string(length.value()), ") { ", elem_default.to_writer(), " }");
+            }
+        }
         return pass;
     };
 
