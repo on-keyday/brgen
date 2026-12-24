@@ -131,6 +131,8 @@ namespace ebmgen {
     using MergedMap = std::unordered_map<std::uint64_t, PropExprVec>;
     struct DetectedTypes {
         std::vector<ebm::TypeRef> detected_types;
+        // the field of each branch: each vector in merged has one element for each of these
+        std::vector<std::optional<ebm::StatementRef>> branch_fields;
 
         MergedMap merged;
     };
@@ -139,6 +141,7 @@ namespace ebmgen {
         DetectedTypes result;
         // detect all types before merge
         for (auto& c : cases) {
+            result.branch_fields.push_back(c.field);
             if (c.field) {
                 MAYBE(field, ctx.repository().get_statement(*c.field));
                 if (auto decl = field.body.field_decl()) {
@@ -179,8 +182,9 @@ namespace ebmgen {
                     });
                 }
                 else if (auto decl = field.body.property_decl()) {
-                    auto id = get_id(decl->property_type);
+                    // the field of a match in this branch: one property for each type it has
                     MAYBE_VOID(ok, map_field(ctx, field.id, *decl, [&](ebm::StatementRef field, ebm::PropertyDecl& decl) {
+                                   auto id = get_id(decl.property_type);
                                    added.insert(id);
                                    merged[id].push_back(ebm::PropertyMemberDecl{
                                        .setter_condition = c.setter_cond,
@@ -380,6 +384,30 @@ namespace ebmgen {
         return c_type;
     }
 
+    // The property in the tree of `field` that has exactly the types in `types`.
+    expected<ebm::StatementRef> property_with_types(ConverterContext& ctx, ebm::StatementRef field, const std::unordered_set<std::uint64_t>& types) {
+        MAYBE(stmt, ctx.repository().get_statement(field));
+        MAYBE(property, stmt.body.property_decl());
+        std::unordered_set<std::uint64_t> all;
+        MAYBE_VOID(ok, map_field(ctx, field, property, [&](ebm::StatementRef, ebm::PropertyDecl& decl) {
+                       all.insert(get_id(decl.property_type));
+                   }));
+        if (all == types) {
+            return field;
+        }
+        if (property.merge_mode != ebm::MergeMode::STRICT_TYPE) {
+            MAYBE(derived_from, property.derived_from());
+            for (auto& child : derived_from.container) {
+                if (auto found = property_with_types(ctx, child, types)) {
+                    return found;
+                }
+            }
+        }
+        // Whether two types are in one cluster does not depend on the other types, so the
+        // types an outer cluster shares with an inner property are a cluster of that too.
+        return unexpect_error("This is a bug: no property has exactly the types of the merged property");
+    }
+
     expected<void> common_merge_members(ConverterContext& ctx, ebm::PropertyDecl& prop, IndexClusterElement* c, std::vector<ebm::PropertyDecl>* properties, DetectedTypes& original_merged) {
         auto total_size = original_merged.merged.begin()->second.size();
         ebm::Expressions without_field_getter_conds;
@@ -387,6 +415,7 @@ namespace ebmgen {
         for (size_t i = 0; i < total_size; i++) {
             std::optional<ebm::PropertyMemberDecl> decl;
             std::optional<WithoutFieldConds> expr;
+            std::unordered_set<std::uint64_t> field_types;
             for (auto& type_ref : original_merged.detected_types) {
                 if (c && properties) {
                     bool found = false;
@@ -413,11 +442,14 @@ namespace ebmgen {
                     }
                     continue;
                 }
-                if (decl) {
-                    return unexpect_error("This is a bug: multiple field found in common merge");
-                }
-                auto m = std::get<ebm::PropertyMemberDecl>(field);
-                decl = m;
+                field_types.insert(get_id(type_ref));
+                decl = std::get<ebm::PropertyMemberDecl>(field);
+            }
+            if (field_types.size() > 1) {
+                // only the field of a match in the branch has more than one type
+                MAYBE(branch_field, original_merged.branch_fields[i]);
+                MAYBE(property, property_with_types(ctx, branch_field, field_types));
+                decl->field = property;
             }
             if (!decl && !expr) {
                 return unexpect_error("This is a bug: no field or condition found in common merge");
