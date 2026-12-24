@@ -717,7 +717,14 @@ namespace ebmgen {
                 body.target_stmt(var_def);
                 MAYBE(decode_info, ctx.get_decoder_converter().decode_field_type(node->expr_type, var, nullptr, ctx.state().get_current_function_id()));
                 if (node->method == ast::IOMethod::input_peek) {
-                    decode_info.read_data()->attribute.is_peek(true);
+                    auto read_data = decode_info.read_data();
+                    if (auto checked = decode_info.block()) {  // the read comes after the checks of its length
+                        read_data = ctx.repository().get_statement(checked->container.back())->body.read_data();
+                    }
+                    if (!read_data) {
+                        return unexpect_error("input.peek did not become a read");
+                    }
+                    read_data->attribute.is_peek(true);
                 }
                 EBMA_ADD_STATEMENT(io_statement_ref, std::move(decode_info));
                 body.io_statement(io_statement_ref);

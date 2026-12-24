@@ -169,7 +169,28 @@ namespace ebmgen {
         return {};
     }
 
-    expected<void> DecoderConverter::decode_array_type(ebm::IOData& io_desc, const std::shared_ptr<ast::ArrayType>& aty, ebm::ExpressionRef base_ref, const std::shared_ptr<ast::Field>& field) {
+    expected<std::optional<ebm::StatementRef>> reject_negative_length(ConverterContext& ctx, ebm::ExpressionRef length) {
+        MAYBE(length_expr, ctx.repository().get_expression(length));
+        const auto length_type = length_expr.body.type;
+        MAYBE(type, ctx.repository().get_type(length_type));
+        if (auto base = type.body.base_type(); base && type.body.kind == ebm::TypeKind::ENUM && !is_nil(*base)) {
+            const auto base_type = *base;
+            EBM_CAST(as_int, base_type, length_type, length);
+            return reject_negative_length(ctx, as_int);
+        }
+        if (type.body.kind != ebm::TypeKind::INT) {
+            return std::nullopt;
+        }
+        EBMU_BOOL_TYPE(bool_type);
+        EBMU_INT_LITERAL(zero, 0);
+        EBM_BINARY_OP(is_negative, ebm::BinaryOp::less, bool_type, length, zero);
+        EBMA_ADD_STRING(error_msg, "Length is negative");
+        EBM_ERROR_REPORT(error_report, error_msg, {});
+        EBM_IF_STATEMENT(if_stmt, is_negative, error_report, {});
+        return if_stmt;
+    }
+
+    expected<void> DecoderConverter::decode_array_type(ebm::IOData& io_desc, const std::shared_ptr<ast::ArrayType>& aty, ebm::ExpressionRef base_ref, const std::shared_ptr<ast::Field>& field, std::vector<ebm::StatementRef>& pre_statements) {
         EBMA_CONVERT_TYPE(element_type, aty->element_type);
         const auto elem_body = ctx.repository().get_type(element_type);
         const auto is_byte = elem_body->body.kind == ebm::TypeKind::UINT && elem_body->body.size()->value() == 8;
@@ -252,6 +273,16 @@ namespace ebmgen {
                         MAYBE(element_decoder, underlying_decoder(std::nullopt));
                         EBM_WHILE_LOOP(loop, cond, element_decoder);
                         cond_loop = loop;
+                    }
+                    else {
+                        // Without this the size below wraps around if the input is too short
+                        // for the fields after the array. The loop above just does not run then.
+                        EBMU_BOOL_TYPE(bool_type);
+                        EBM_BINARY_OP(too_short, ebm::BinaryOp::less, bool_type, remain_bytes, last);
+                        EBMA_ADD_STRING(error_msg, "Input is too short for the fields after the array");
+                        EBM_ERROR_REPORT(error_report, error_msg, {});
+                        EBM_IF_STATEMENT(if_stmt, too_short, error_report, {});
+                        pre_statements.push_back(if_stmt);
                     }
 
                     EBMU_COUNTER_TYPE(counter_type);
@@ -397,6 +428,10 @@ namespace ebmgen {
             if (!body) {
                 return unexpect_error("Array length expression is not found");
             }
+            MAYBE(negative_check, reject_negative_length(ctx, length_v));
+            if (negative_check) {
+                pre_statements.push_back(*negative_check);
+            }
             EBMU_COUNTER_TYPE(counter_type);
             EBM_CAST(casted_length, counter_type, body->body.type, length_v);
             MAYBE_VOID(ok, set_dynamic_size(casted_length));
@@ -541,6 +576,7 @@ namespace ebmgen {
         // this is the ambient endian rather than a default-constructed (unspec) attribute.
         MAYBE(ambient_attr, ctx.state().get_io_attribute(ebm::Endian::unspec, false));
         ebm::IOData io_desc = make_io_data(cur_encdec.decoder_input_def, field_ref, base_ref, typ_ref, ambient_attr, ebm::Size{});
+        std::vector<ebm::StatementRef> pre_statements;
 
         if (auto ity = ast::as<ast::IntType>(typ)) {
             MAYBE_VOID(ok, decode_int_type(io_desc, ast::cast_to<ast::IntType>(typ), base_ref));
@@ -555,7 +591,7 @@ namespace ebmgen {
             MAYBE_VOID(ok, decode_enum_type(io_desc, ast::cast_to<ast::EnumType>(typ), base_ref, field));
         }
         else if (auto aty = ast::as<ast::ArrayType>(typ)) {
-            MAYBE_VOID(ok, decode_array_type(io_desc, ast::cast_to<ast::ArrayType>(typ), base_ref, field));
+            MAYBE_VOID(ok, decode_array_type(io_desc, ast::cast_to<ast::ArrayType>(typ), base_ref, field, pre_statements));
         }
         else if (auto sty = ast::as<ast::StructType>(typ)) {
             MAYBE_VOID(ok, decode_struct_type(io_desc, ast::cast_to<ast::StructType>(typ), base_ref, field));
@@ -564,6 +600,17 @@ namespace ebmgen {
             return unexpect_error("Unsupported type for decoding: {}", node_type_to_string(typ->node_type));
         }
         assert(io_desc.size.unit != ebm::SizeUnit::UNKNOWN);
+        if (!pre_statements.empty()) {
+            // The checks of the length come before the READ_DATA that uses it.
+            EBM_READ_DATA(read_ref, std::move(io_desc));
+            ebm::Block block;
+            block.container.reserve(pre_statements.size() + 1);
+            for (auto& stmt : pre_statements) {
+                append(block, stmt);
+            }
+            append(block, read_ref);
+            return make_block(std::move(block));
+        }
         return make_read_data(std::move(io_desc));
     }
 
