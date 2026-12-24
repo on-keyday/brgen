@@ -954,7 +954,7 @@ DEFINE_VISITOR(entry_before) {
         }
         // FunctionBodyOnly: emit out-of-class definition
         auto struct_name = ctx.identifier(from_weak(ctx.func_decl.parent_format));
-        w.writeln(ret_type.to_writer(), " ", struct_name, "::", prefix, name, "(", params, ")", const_suffix, " {");
+        w.writeln("inline ", ret_type.to_writer(), " ", struct_name, "::", prefix, name, "(", params, ")", const_suffix, " {");
         {
             auto scope = w.indent_scope();
             MAYBE(body, ctx.visit(ctx.func_decl.body));
