@@ -1,0 +1,14 @@
+# ELFFileHeader: 64-bit little-endian (x86-64 shared object)
+7f 45 4c 46 # magic
+02 # class ELFCLASS64
+01 # data ELFDATA2LSB
+01 00 00 # version, osabi, abiversion
+00 00 00 00 00 00 00 # padding
+03 00 # e_type DYN
+3e 00 # e_machine x86-64
+01 00 00 00 # e_version
+40 10 00 00 00 00 00 00 # e_entry
+40 00 00 00 00 00 00 00 # e_phoff
+78 56 34 12 00 00 00 00 # e_shoff
+00 00 00 00 # e_flags
+40 00 38 00 0d 00 40 00 1f 00 1e 00 # ehsize phentsize phnum shentsize shnum shstrndx

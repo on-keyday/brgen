@@ -1,0 +1,14 @@
+# ELFFileHeader: data encoding 3 is neither little nor big endian
+7f 45 4c 46 # magic
+01 # class ELFCLASS32
+03 # data: neither order
+01 00 00 # version, osabi, abiversion
+00 00 00 00 00 00 00 # padding
+00 02 # e_type EXEC
+00 08 # e_machine MIPS
+00 00 00 01 # e_version
+00 40 01 20 # e_entry
+00 00 00 34 # e_phoff
+00 00 12 34 # e_shoff
+70 00 10 05 # e_flags
+00 34 00 20 00 03 00 28 00 09 00 08 # ehsize phentsize phnum shentsize shnum shstrndx

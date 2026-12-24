@@ -1313,6 +1313,16 @@ format のメソッドと、format の値を整数として読む所 (暗黙の�
   StreamFrame / DatagramFrame の skip の理由だけ (`u8(hdr.type)`、hdr.type :VarInt。
   前から別の理由で断っていた)
 
+実行時に決まるバイト順 (`input.endian = c ? config.endian.big : config.endian.little`):
+
+- 指定の位置 (codec の directive) で `var endian<id> interface { binary.ByteOrder; binary.AppendByteOrder }`
+  を宣言し、分岐を if の並びにして代入する。後の field はこの変数で読み書きする
+  (`endian<id>.Uint32(..)` / `.AppendUint32(..)`)。変数の名前と値は lowering/endian_variable
+- 決まった順 (`input.endian = config.endian.big`) は変数を作らない (field ごとに FieldEndian にある)
+- IsLittleEndian は `(<順>.Uint16([]byte{1, 0}) == 1)`。順が無ければ binary.NativeEndian
+- 断るもの: 分岐と config.endian の値以外で決める順 (omg_cdr の `input.endian = endian.is_little_endian`、
+  bool の state)。bool を順として読む意味をまだ決めていない
+
 暗黙の変換の段階 C (上の表の、配列の長さ以外の所で cast method を呼ぶ) は調査済み・未着手:
 
 - 確かめたこと

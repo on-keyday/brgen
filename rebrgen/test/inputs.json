@@ -678,5 +678,29 @@
         "source": "$WORK_DIR/../example/usb.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "elf_header_be32",
+        "binary": "$WORK_DIR/test/binary_data/elf/header_be32.dat",
+        "format_name": "ELFFileHeader",
+        "source": "$WORK_DIR/../example/elf.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "elf_header_le64",
+        "binary": "$WORK_DIR/test/binary_data/elf/header_le64.dat",
+        "format_name": "ELFFileHeader",
+        "source": "$WORK_DIR/../example/elf.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "elf_header_bad_order",
+        "binary": "$WORK_DIR/test/binary_data/elf/header_bad_order.dat",
+        "format_name": "ELFFileHeader",
+        "source": "$WORK_DIR/../example/elf.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]

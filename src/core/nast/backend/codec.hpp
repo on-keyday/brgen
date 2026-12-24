@@ -160,8 +160,9 @@ namespace brgen::nast::backend::codec {
                     return d().flow(s);  // format の途中で読み書きを終える
                 case CodecRole::directive:
                     // 順は field ごとに FieldEndian に載っている。実行時に決まる順は
-                    // scalar_shape が dynamic_order として渡す。
-                    return {};
+                    // scalar_shape が dynamic_order として渡す。その値を置く所は派生が
+                    // 決める (lowering/endian_variable)。
+                    return d().directive(s);
                 case CodecRole::declaration:
                     return {};
                 case CodecRole::expression: {
@@ -298,6 +299,13 @@ namespace brgen::nast::backend::codec {
         // lower_field_* の文を綴る。
         expected<void> scalar(Node<Field> f, const lowering::ScalarShape& s, Node<Expr> target) {
             return lowered_field(f, target, nullref, s.bytes);
+        }
+
+        // input.endian などの指定。既定は何もしない (順は field ごとに FieldEndian から
+        // 引く)。実行時に決まる順を変数に置く言語は、ここで lower_endian_variable の
+        // 変数を宣言する。
+        expected<void> directive(Node<Statement>) {
+            return {};
         }
 
         // 配列。末尾まで / 入れ子 format の要素は既定を持たない。固定幅の要素は

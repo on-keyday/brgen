@@ -32,6 +32,7 @@
 #include "../../backend/precedence.hpp"
 #include "../../bind/typer.hpp"
 #include "../../lowering/available.hpp"
+#include "../../lowering/endian_variable.hpp"
 #include "../../lowering/implicit_int.hpp"
 #include "../../lowering/predicate.hpp"
 
@@ -741,6 +742,19 @@ namespace {
                 MAYBE(v, expr(arg));
                 return camel(name_of(a, en)) + "(" + v + ")";
             }
+        }
+        if (auto le = e.as_any<IsLittleEndian>()) {
+            // 実行時の順は directive が置いた ByteOrder の変数、無ければターゲットの順。
+            // どちらも 1 の 16 bit を読んで判定する。
+            std::string order = "binary.NativeEndian";
+            if (auto so = le.ref(a)->order) {
+                auto* var = lowering::lower_endian_variable(lc, so);
+                if (!var) {
+                    return unexpect_loc_error(e, "byte order decided by something other than input.endian");
+                }
+                order = std::string(ident_text(a, var->name));
+            }
+            return std::format("({}.Uint16([]byte{{1, 0}}) == 1)", order);
         }
         if (auto av = e.as_any<Available>()) {
             auto lowered = lowering::lower_available(lc, av);
@@ -2127,11 +2141,14 @@ namespace {
         }
 
         expected<void> scalar(Node<Field> f, const lowering::ScalarShape& s, Node<Expr> target) {
-            bool order_known = s.order != Endian::unspec || s.native_order;
+            auto* dyn = s.dynamic_order ? lowering::lower_endian_variable(lc, s.dynamic_order) : nullptr;
+            bool order_known = s.order != Endian::unspec || s.native_order || dyn;
             if (!native_width(s.bytes) || !order_known) {
                 return Walker::scalar(f, s, target);  // lowering の文の形
             }
-            auto order = order_of(s.order, s.native_order);
+            // 実行時に決まる順は、指定の位置で宣言した変数 (directive) がそのまま
+            // binary の ByteOrder になっている。
+            auto order = dyn ? std::string(ident_text(a, dyn->name)) : order_of(s.order, s.native_order);
             auto bits = std::to_string(s.bytes * 8);
             auto ex = field_args(a, f).expected;
             if (decode) {
@@ -2176,6 +2193,66 @@ namespace {
             }
             put_uint(order, s.bytes, text);
             return {};
+        }
+
+        // `input.endian = <式>` で実行時に決まる順: その位置で 1 度だけ評価し、binary の
+        // ByteOrder を変数に置く。後の field はこれで読み書きする (lowering/endian_variable)。
+        expected<void> directive(Node<Statement> s) {
+            auto so = s.as_any<SpecifyOrder>();
+            auto* var = so ? lowering::lower_endian_variable(lc, so) : nullptr;
+            if (!var) {
+                return {};
+            }
+            if (!strip_paren(a, var->value).as_any<Cond>()) {
+                return assign_order({}, var->value);  // 決まった順は field ごとに FieldEndian にある
+            }
+            auto name = std::string(ident_text(a, var->name));
+            w.writeln("var ", name, " ", byte_order_type);
+            MAYBE_VOID(r, assign_order(name, var->value));
+            w.writeln("_ = ", name);
+            return {};
+        }
+
+        static constexpr std::string_view byte_order_type = "interface { binary.ByteOrder; binary.AppendByteOrder }";
+
+        // 順を決める式を、変数への代入の並びにする。式の形は分岐 (`c ? A : B`) と
+        // config.endian の各値だけ。
+        expected<void> assign_order(const std::string& name, Node<Expr> e) {
+            e = strip_paren(a, e);
+            if (auto c = e.as_any<Cond>()) {
+                MAYBE(cond, p.expr(c.ref(a)->cond));
+                w.writeln("if ", cond, " {");
+                {
+                    auto sc = w.indent_scope();
+                    MAYBE_VOID(r, assign_order(name, c.ref(a)->then));
+                }
+                w.writeln("} else {");
+                {
+                    auto sc = w.indent_scope();
+                    MAYBE_VOID(r, assign_order(name, c.ref(a)->els));
+                }
+                w.writeln("}");
+                return {};
+            }
+            Node<Ident> member;
+            if (auto m = e.as_any<MemberAccess>()) {
+                member = m.ref(a)->member;
+            }
+            else if (auto r = e.as_any<Reference>()) {
+                member = r.ref(a)->name;
+            }
+            auto* res = member ? tables.table<Resolution>().get(member) : nullptr;
+            auto em = res ? res->target.as_any<EnumMember>() : Node<EnumMember>{};
+            if (em && em.ref(a)->belong && name_of(a, em.ref(a)->belong) == "endian") {
+                auto v = name_of(a, em);
+                if (v == "big" || v == "little" || v == "native") {
+                    if (!name.empty()) {
+                        w.writeln(name, " = ", order_of(v == "little" ? Endian::little : Endian::big, v == "native"));
+                    }
+                    return {};
+                }
+            }
+            return unexpect_loc_error(e, "byte order given by {} (only a condition choosing config.endian values)", to_string(e.type()));
         }
 
         // 平らなビット群: 群を 1 つの整数として読み、shift と mask で切り出す。
