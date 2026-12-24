@@ -17,6 +17,7 @@
 
 #include "../codegen.hpp"
 #include "ebm/extended_binary_module.hpp"
+#include <bit>
 #include "ebmcodegen/stub/url.hpp"
 #include "escape/escape.h"
 
@@ -136,6 +137,276 @@ namespace CODEGEN_NAMESPACE {
         }
         init.write("}");
         return init;
+    }
+
+    struct TsIntInfo {
+        bool is_signed = false;
+        std::uint64_t bits = 0;
+    };
+
+    inline std::optional<TsIntInfo> ts_int_info(auto& ctx, ebm::TypeRef tr) {
+        auto t = ctx.get(tr);
+        if (!t || (t->body.kind != ebm::TypeKind::INT && t->body.kind != ebm::TypeKind::UINT) || !t->body.size()) {
+            return std::nullopt;
+        }
+        return TsIntInfo{.is_signed = t->body.kind == ebm::TypeKind::INT, .bits = t->body.size()->value()};
+    }
+
+    inline bool ts_is_bitwise(ebm::BinaryOp bop) {
+        return bop == ebm::BinaryOp::left_shift || bop == ebm::BinaryOp::right_shift ||
+               bop == ebm::BinaryOp::bit_and || bop == ebm::BinaryOp::bit_or || bop == ebm::BinaryOp::bit_xor;
+    }
+
+    // JS bitwise operators produce a *signed* 32 bit number, so a u32 result with
+    // bit 31 set comes out negative. ts_render_int32 renders an expression where
+    // only the low 32 bits matter -- an operand of another bitwise operator --
+    // and leaves such intermediate results alone; whoever uses the value
+    // (ts_render_bitwise) converts once, at the outside, with `>>> 0`.
+    expected<Result> ts_render_int32(auto& ctx, ebm::ExpressionRef ref);
+
+    inline expected<Result> ts_render_int32_binary(auto& ctx, ebm::BinaryOp bop, ebm::TypeRef type, ebm::ExpressionRef left, ebm::ExpressionRef right) {
+        MAYBE(l, ts_render_int32(ctx, left));
+        auto info = ts_int_info(ctx, type);
+        if (bop == ebm::BinaryOp::left_shift || bop == ebm::BinaryOp::right_shift) {
+            MAYBE(amount, ctx.visit(right));
+            // `>>` would shift in copies of bit 31
+            const bool logical = bop == ebm::BinaryOp::right_shift && info && !info->is_signed && info->bits == 32;
+            return CODE("(", l.to_writer(), " ", logical ? ">>>" : to_string(bop), " ", amount.to_writer(), ")");
+        }
+        MAYBE(r, ts_render_int32(ctx, right));
+        return CODE("(", l.to_writer(), " ", to_string(bop), " ", r.to_writer(), ")");
+    }
+
+    expected<Result> ts_render_int32(auto& ctx, ebm::ExpressionRef ref) {
+        MAYBE(expr, ctx.get(ref));
+        auto info = ts_int_info(ctx, expr.body.type);
+        if (!info || info->bits > 32) {
+            return ctx.visit(ref);
+        }
+        if (auto bop = expr.body.bop(); bop && ts_is_bitwise(*bop)) {
+            return ts_render_int32_binary(ctx, *bop, expr.body.type, *expr.body.left(), *expr.body.right());
+        }
+        if (auto cast = expr.body.type_cast_desc(); cast && !cast->cast_call()) {
+            // Same bits, reinterpreted or widened
+            if (auto from = ts_int_info(ctx, cast->from_type); from && from->bits <= info->bits) {
+                return ts_render_int32(ctx, cast->source_expr);
+            }
+        }
+        return ctx.visit(ref);
+    }
+
+    // True when the result of the bitwise operation cannot have bit 31 set.
+    inline bool ts_is_below_bit31(auto& ctx, ebm::BinaryOp bop, ebm::ExpressionRef left, ebm::ExpressionRef right) {
+        auto small_literal = [&](ebm::ExpressionRef ref) {
+            auto expr = ctx.get(ref);
+            while (expr && expr->body.kind == ebm::ExpressionKind::TYPE_CAST) {
+                expr = ctx.get(expr->body.type_cast_desc()->source_expr);
+            }
+            if (!expr) {
+                return false;
+            }
+            if (auto v = expr->body.int_value()) {
+                return v->value() < 0x80000000;
+            }
+            if (auto v = expr->body.int64_value()) {
+                return *v < 0x80000000;
+            }
+            return false;
+        };
+        return bop == ebm::BinaryOp::bit_and && (small_literal(left) || small_literal(right));
+    }
+
+    // Reduce the int32 `value` to the value its low bits stand for in a type of
+    // up to 32 bits.
+    inline Result ts_int32_to_value(const TsIntInfo& to, Result value) {
+        if (to.bits == 32) {
+            return CODE("(", value.to_writer(), to.is_signed ? " | 0)" : " >>> 0)");
+        }
+        if (to.is_signed) {
+            // Move the sign bit to bit 31 and shift it back down
+            auto unused = std::to_string(32 - to.bits);
+            return CODE("((", value.to_writer(), " << ", unused, ") >> ", unused, ")");
+        }
+        return CODE("(", value.to_writer(), " & ", std::to_string((std::uint64_t(1) << to.bits) - 1), ")");
+    }
+
+    // --- Integers of more than 32 bits ---------------------------------------
+    // JS bitwise operators would cut them to 32 bits, so without --use-bigint an
+    // expression around such an operation is calculated in bigint as a whole and
+    // becomes a number again only at the end. Checking there, and not at each
+    // step, keeps e.g. an i64 -1 usable, whose bytes first form 2^64 - 1.
+
+    inline ebm::ExpressionRef ts_strip_casts(auto& ctx, ebm::ExpressionRef ref) {
+        auto expr = ctx.get(ref);
+        while (expr && expr->body.kind == ebm::ExpressionKind::TYPE_CAST && !expr->body.type_cast_desc()->cast_call()) {
+            ref = expr->body.type_cast_desc()->source_expr;
+            expr = ctx.get(ref);
+        }
+        return ref;
+    }
+
+    inline std::optional<std::uint64_t> ts_literal_value(auto& ctx, ebm::ExpressionRef ref) {
+        auto expr = ctx.get(ts_strip_casts(ctx, ref));
+        if (!expr) {
+            return std::nullopt;
+        }
+        if (auto v = expr->body.int_value()) {
+            return v->value();
+        }
+        if (auto v = expr->body.int64_value()) {
+            return *v;
+        }
+        return std::nullopt;
+    }
+
+    // Unnamed variables of more than 32 bits are temporaries of the IR, e.g. the raw
+    // bits of an i60 bit field before the cast to i60. They never reach the user, so
+    // keep them in bigint even without --use-bigint: the raw bits of a small
+    // negative number are out of the range of a number.
+    inline bool ts_is_bigint_temporary(auto& ctx, const ebm::VariableDecl& var) {
+        if (ctx.flags().use_bigint || !is_nil(var.name) || var.is_reference() || !ctx.is(ebm::ExpressionKind::DEFAULT_VALUE, var.initial_value)) {
+            return false;
+        }
+        auto info = ts_int_info(ctx, var.var_type);
+        return info && info->bits > 32;
+    }
+
+    // The name of the temporary when the expression refers to one.
+    inline std::optional<std::string> ts_bigint_temporary_name(auto& ctx, ebm::ExpressionRef ref) {
+        auto expr = ctx.get(ref);
+        if (!expr || expr->body.kind != ebm::ExpressionKind::IDENTIFIER) {
+            return std::nullopt;
+        }
+        auto var = ctx.template get_field<"body.id.var_decl">(ref);
+        if (!var || !ts_is_bigint_temporary(ctx, *var)) {
+            return std::nullopt;
+        }
+        return std::string(ctx.identifier(from_weak(*expr->body.id())));
+    }
+
+    // Wrap a bigint into the range of the type.
+    inline Result ts_wrap_bigint(const TsIntInfo& to, Result value) {
+        return CODE(to.is_signed ? "BigInt.asIntN(" : "BigInt.asUintN(", std::to_string(to.bits), ", ", tidy_condition_brace(value.to_string()), ")");
+    }
+
+    inline bool ts_cast_may_change_value(const TsIntInfo& from, const TsIntInfo& to) {
+        if (from.is_signed) {
+            return !to.is_signed || to.bits < from.bits;
+        }
+        return to.is_signed ? to.bits <= from.bits : to.bits < from.bits;
+    }
+
+    // True when `left << right` can lose bits at the top of a `bits` wide type.
+    // Assembling an integer from bytes, the common case, cannot.
+    inline bool ts_shift_may_overflow(auto& ctx, ebm::ExpressionRef left, ebm::ExpressionRef right, std::uint64_t bits) {
+        auto amount = ts_literal_value(ctx, right);
+        auto source = ctx.get(ts_strip_casts(ctx, left));
+        if (!amount || !source) {
+            return true;
+        }
+        std::uint64_t width = bits;
+        if (auto info = ts_int_info(ctx, source->body.type); info && !info->is_signed) {
+            width = info->bits;
+        }
+        if (source->body.bop() && *source->body.bop() == ebm::BinaryOp::bit_and) {
+            for (auto operand : {*source->body.left(), *source->body.right()}) {
+                if (auto mask = ts_literal_value(ctx, operand)) {
+                    width = std::min<std::uint64_t>(width, std::bit_width(*mask));
+                }
+            }
+        }
+        return width + *amount > bits;
+    }
+
+    // Render an integer expression as an exact bigint (without --use-bigint).
+    expected<Result> ts_render_bigint(auto& ctx, ebm::ExpressionRef ref);
+
+    inline expected<Result> ts_render_bigint_binary(auto& ctx, ebm::BinaryOp bop, const TsIntInfo& info, ebm::ExpressionRef left, ebm::ExpressionRef right) {
+        MAYBE(l, ts_render_bigint(ctx, left));
+        MAYBE(r, ts_render_bigint(ctx, right));
+        Result result = CODE("(", l.to_writer(), " ", to_string(bop), " ", r.to_writer(), ")");
+        const bool may_overflow = bop == ebm::BinaryOp::left_shift
+                                      ? ts_shift_may_overflow(ctx, left, right, info.bits)
+                                      : bop == ebm::BinaryOp::add || bop == ebm::BinaryOp::sub || bop == ebm::BinaryOp::mul;
+        if (may_overflow) {
+            return ts_wrap_bigint(info, result);
+        }
+        return result;
+    }
+
+    inline expected<Result> ts_render_bigint_not(auto& ctx, const TsIntInfo& info, ebm::ExpressionRef operand) {
+        MAYBE(value, ts_render_bigint(ctx, operand));
+        return ts_wrap_bigint(info, Result(CODE("~", value.to_writer())));
+    }
+
+    inline expected<Result> ts_render_bigint_cast(auto& ctx, const TsIntInfo& from, const TsIntInfo& to, ebm::ExpressionRef source) {
+        MAYBE(value, ts_render_bigint(ctx, source));
+        if (ts_cast_may_change_value(from, to)) {
+            return ts_wrap_bigint(to, value);
+        }
+        return value;
+    }
+
+    expected<Result> ts_render_bigint(auto& ctx, ebm::ExpressionRef ref) {
+        MAYBE(expr, ctx.get(ref));
+        if (auto v = expr.body.int_value()) {
+            return CODE(std::to_string(v->value()), "n");
+        }
+        if (auto v = expr.body.int64_value()) {
+            return CODE(std::to_string(*v), "n");
+        }
+        auto info = ts_int_info(ctx, expr.body.type);
+        if (!info || info->bits <= 32) {
+            MAYBE(value, ctx.visit(ref));
+            return CODE("BigInt(", tidy_condition_brace(value.to_string()), ")");
+        }
+        if (auto bop = expr.body.bop()) {
+            const bool arithmetic = *bop == ebm::BinaryOp::add || *bop == ebm::BinaryOp::sub || *bop == ebm::BinaryOp::mul ||
+                                    *bop == ebm::BinaryOp::div || *bop == ebm::BinaryOp::mod;
+            if (arithmetic || ts_is_bitwise(*bop)) {
+                return ts_render_bigint_binary(ctx, *bop, *info, *expr.body.left(), *expr.body.right());
+            }
+        }
+        if (auto uop = expr.body.uop(); uop && *uop == ebm::UnaryOp::bit_not) {
+            return ts_render_bigint_not(ctx, *info, *expr.body.operand());
+        }
+        if (auto cast = expr.body.type_cast_desc(); cast && !cast->cast_call()) {
+            if (auto from = ts_int_info(ctx, cast->from_type)) {
+                return ts_render_bigint_cast(ctx, *from, *info, cast->source_expr);
+            }
+        }
+        if (auto temporary = ts_bigint_temporary_name(ctx, ref)) {
+            return Result(*temporary);
+        }
+        MAYBE(value, ctx.visit(ref));
+        ctx.config().use_safe_integer_helpers = true;
+        return CODE("brgen_to_bigint(", value.to_writer(), ")");
+    }
+
+    // True when the expression, seen through casts, is a bitwise operation on
+    // more than 32 bits, or a temporary that holds the result of one.
+    inline bool ts_is_wide_bitwise(auto& ctx, ebm::ExpressionRef ref) {
+        ref = ts_strip_casts(ctx, ref);
+        auto expr = ctx.get(ref);
+        if (!expr) {
+            return false;
+        }
+        if (ts_bigint_temporary_name(ctx, ref)) {
+            return true;
+        }
+        auto info = ts_int_info(ctx, expr->body.type);
+        if (!info || info->bits <= 32) {
+            return false;
+        }
+        auto bop = expr->body.bop();
+        auto uop = expr->body.uop();
+        return (bop && ts_is_bitwise(*bop)) || (uop && *uop == ebm::UnaryOp::bit_not);
+    }
+
+    // The number for an exact bigint; throws where a number cannot hold it.
+    inline Result ts_bigint_to_number(auto& ctx, Result value) {
+        ctx.config().use_safe_integer_helpers = true;
+        return CODE("brgen_to_number(", tidy_condition_brace(value.to_string()), ")");
     }
 
 }  // namespace CODEGEN_NAMESPACE
@@ -786,6 +1057,10 @@ DEFINE_VISITOR(entry_before) {
     // the surrounding bigint arithmetic chokes later with TypeError.
     config.assignment_custom = [use_bigint](Context_Statement_ASSIGNMENT& actx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
+        if (auto temporary = ts_bigint_temporary_name(actx, actx.target)) {
+            MAYBE(value, ts_render_bigint(actx, actx.value));
+            return CODELINE(*temporary, " = ", tidy_condition_brace(value.to_string()), ";");
+        }
         // (a) If the LHS is a property access, route through the setter.
         // MEMBER_ACCESS_before would otherwise rewrite the LHS to a getter
         // call, producing `Foo_get_x(obj) = value` -- invalid syntax.
@@ -913,6 +1188,69 @@ DEFINE_VISITOR(entry_before) {
         return CODE(size, "n");
     };
 
+    // Temporaries kept in bigint (see ts_is_bigint_temporary)
+    config.variable_decl_custom = [is_js](Context_Statement_VARIABLE_DECL& vctx) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        if (!ts_is_bigint_temporary(vctx, vctx.var_decl)) {
+            return pass;
+        }
+        return CODELINE("let ", vctx.identifier(), is_js ? "" : ": bigint", " = 0n;");
+    };
+    config.identifier_custom = [](Context_Expression_IDENTIFIER& ictx) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        if (auto temporary = ts_bigint_temporary_name(ictx, ictx.item_id)) {
+            return ts_bigint_to_number(ictx, Result(*temporary));
+        }
+        return pass;
+    };
+
+    // Bitwise operations on ints of up to 32 bits (see ts_render_int32)
+    // and, without --use-bigint, on wider ones (see ts_render_bigint)
+    config.binary_op_custom = [use_bigint](Context_Expression_BINARY_OP& bctx) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        auto info = ts_int_info(bctx, bctx.type);
+        if (!ts_is_bitwise(bctx.bop) || !info) {
+            return pass;
+        }
+        if (info->bits > 32) {
+            if (use_bigint) {
+                return pass;
+            }
+            MAYBE(value, ts_render_bigint_binary(bctx, bctx.bop, *info, bctx.left, bctx.right));
+            if (ts_is_below_bit31(bctx, bctx.bop, bctx.left, bctx.right)) {
+                return CODE("Number", value.to_writer());
+            }
+            return ts_bigint_to_number(bctx, value);
+        }
+        MAYBE(value, ts_render_int32_binary(bctx, bctx.bop, bctx.type, bctx.left, bctx.right));
+        if (info->is_signed || info->bits < 32 ||
+            bctx.bop == ebm::BinaryOp::right_shift ||  // already unsigned (>>>)
+            ts_is_below_bit31(bctx, bctx.bop, bctx.left, bctx.right)) {
+            return value;
+        }
+        return ts_int32_to_value(*info, value);
+    };
+    config.unary_op_custom = [use_bigint](Context_Expression_UNARY_OP& uctx) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        auto info = ts_int_info(uctx, uctx.type);
+        if (use_bigint || uctx.uop != ebm::UnaryOp::bit_not || !info || info->bits <= 32) {
+            return pass;
+        }
+        MAYBE(value, ts_render_bigint_not(uctx, *info, uctx.operand));
+        return ts_bigint_to_number(uctx, value);
+    };
+    config.unary_op_wrapper = [](Context_Expression_UNARY_OP& uctx, Result& operand) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        auto info = ts_int_info(uctx, uctx.type);
+        if (uctx.uop != ebm::UnaryOp::bit_not || !info || info->is_signed || info->bits > 32) {
+            return pass;
+        }
+        if (info->bits == 32) {
+            return CODE("(~", operand.to_writer(), " >>> 0)");
+        }
+        return CODE("(~", operand.to_writer(), " & ", std::to_string((std::uint64_t(1) << info->bits) - 1), ")");
+    };
+
     // Mixed bigint / number binary ops -- JS treats them as a TypeError
     // ("Cannot mix BigInt and other types"). The EBM expects untyped
     // arithmetic, so when one operand is a bigint-rendered type and the
@@ -952,6 +1290,12 @@ DEFINE_VISITOR(entry_before) {
         else if (right_bigint && !left_bigint) {
             left = CODE("BigInt(", left.to_writer(), ")");
         }
+        // bigint has no width, so bits shifted out at the top would stay
+        if (auto info = ts_int_info(bctx, bctx.type); info && info->bits > 32 && left_bigint &&
+                                                      bctx.bop == ebm::BinaryOp::left_shift &&
+                                                      ts_shift_may_overflow(bctx, bctx.left, bctx.right, info->bits)) {
+            return ts_wrap_bigint(*info, Result(CODE("(", left.to_writer(), " << ", right.to_writer(), ")")));
+        }
         return pass;
     };
 
@@ -973,6 +1317,19 @@ DEFINE_VISITOR(entry_before) {
         const auto src_expr_id = tctx.type_cast_desc.cast_call()
                                      ? tctx.type_cast_desc.cast_call()->id
                                      : tctx.type_cast_desc.source_expr;
+        auto target_int = ts_int_info(tctx, tctx.type);
+        auto source_int = ts_int_info(tctx, tctx.type_cast_desc.from_type);
+        if (!use_bigint && target_int && source_int && !tctx.type_cast_desc.cast_call()) {
+            const bool changes_sign = target_int->bits > 32 && target_int->is_signed != source_int->is_signed &&
+                                      ts_cast_may_change_value(*source_int, *target_int);
+            if (changes_sign || ts_is_wide_bitwise(tctx, src_expr_id)) {
+                MAYBE(value, ts_render_bigint_cast(tctx, *source_int, *target_int, src_expr_id));
+                if (target_int->bits <= 32) {
+                    return CODE("Number(", tidy_condition_brace(value.to_string()), ")");
+                }
+                return ts_bigint_to_number(tctx, value);
+            }
+        }
         MAYBE(src, tctx.visit(src_expr_id));
 
         auto renders_as_bigint = [use_bigint](const ebm::TypeBody& tb) {
@@ -1001,11 +1358,23 @@ DEFINE_VISITOR(entry_before) {
         if (tk == ebm::TypeKind::BOOL) {
             return CODE("Boolean(", src.to_writer(), ")");
         }
+        if (target_bigint && target_int && source_int &&
+            (target_int->is_signed || source_int->is_signed) &&
+            ts_cast_may_change_value(*source_int, *target_int)) {
+            return ts_wrap_bigint(*target_int, source_bigint ? src : Result(CODE("BigInt(", src.to_writer(), ")")));
+        }
         if (target_bigint && !source_bigint) {
             return CODE("BigInt(", src.to_writer(), ")");
         }
         if (source_bigint && !target_bigint) {
             return CODE("Number(", src.to_writer(), ")");
+        }
+        // Conversions from or to a signed type of up to 32 bits
+        if (target_int && source_int && target_int->bits <= 32 && source_int->bits <= 32 &&
+            (target_int->is_signed || source_int->is_signed) &&
+            ts_cast_may_change_value(*source_int, *target_int)) {
+            MAYBE(bits, ts_render_int32(tctx, src_expr_id));
+            return ts_int32_to_value(*target_int, bits);
         }
         // Both bigint or both number -> the cast is a no-op at the JS layer.
         return src;
@@ -1258,10 +1627,35 @@ DEFINE_VISITOR(entry_before) {
             w.writeln("/* eslint-disable */");
         }
         w.writeln();
+        CodeWriter decls;
         for (auto& stmt_ref : pctx.block.container) {
             MAYBE(d, pctx.visit(stmt_ref));
-            w.writeln(d.to_writer());
+            decls.writeln(d.to_writer());
         }
+        if (pctx.config().use_safe_integer_helpers) {
+            // A number holds integers exactly only up to 2^53 - 1
+            w.writeln("function brgen_to_number(value", is_js ? "" : ": bigint", ")", is_js ? "" : ": number", " {");
+            {
+                auto scope = w.indent_scope();
+                w.writeln("const result = Number(value);");
+                w.writeln("if (!Number.isSafeInteger(result)) {");
+                w.indent_writeln("throw new Error(\"integer \" + value + \" is out of the range a number represents exactly; generate with --use-bigint to handle it\");");
+                w.writeln("}");
+                w.writeln("return result;");
+            }
+            w.writeln("}");
+            w.writeln("function brgen_to_bigint(value", is_js ? "" : ": number", ")", is_js ? "" : ": bigint", " {");
+            {
+                auto scope = w.indent_scope();
+                w.writeln("if (!Number.isSafeInteger(value)) {");
+                w.indent_writeln("throw new Error(value + \" is not an integer in the range a number represents exactly; generate with --use-bigint to handle it\");");
+                w.writeln("}");
+                w.writeln("return BigInt(value);");
+            }
+            w.writeln("}");
+            w.writeln();
+        }
+        w.write(std::move(decls));
         return w;
     };
 
