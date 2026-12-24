@@ -360,14 +360,14 @@ def main():
 
     
 
+        #if defined(VECTOR_OF) || defined(EBM_DEALLOCATE)
+        {TEST_TARGET_FORMAT}_free(&target_obj, &free_input); /* before the input buffer: a vector of bytes points into it */
+        #endif
+
         free(input_buffer);
 
         free(output_buffer);
 
-        #if defined(VECTOR_OF) || defined(EBM_DEALLOCATE)
-        {TEST_TARGET_FORMAT}_free(&target_obj, &free_input); /* Free any allocated memory in struct */
-
-        #endif
         return 0;
     }}
     """
