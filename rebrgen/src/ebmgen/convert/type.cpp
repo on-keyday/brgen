@@ -31,6 +31,10 @@ namespace ebmgen {
     }
 
     expected<ebm::TypeRef> TypeConverter::convert_type(const std::shared_ptr<ast::Type>& type, const std::shared_ptr<ast::Field>& field) {
+        // an expression that the typing pass left without a type
+        if (!type) {
+            return unexpect_error("no type to convert: the type of an expression is not decided");
+        }
         if (auto found = ctx.state().get_cached_type(type); !is_nil(found)) {
             return found;
         }
