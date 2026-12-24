@@ -587,6 +587,8 @@ DEFINE_VISITOR_CLASS(Statement_PROGRAM_DECL) {
                 w.writeln("// <format>_free() releases what <format>_decode() allocated. Call it also if the decode");
                 w.writeln("// failed: the fields decoded before the error stay in the struct. Set the struct to zero");
                 w.writeln("// before the decode, so that the other fields are empty.");
+                w.writeln("// Release the input buffer after that: a vector of bytes points into it, and <format>_free()");
+                w.writeln("// may read the bytes.");
             }
             w.writeln("typedef struct FreeFunctionInput {");
             {
