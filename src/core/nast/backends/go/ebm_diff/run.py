@@ -50,7 +50,7 @@ def run(cmd, timeout=120, cwd=None):
         return -1, "", "timeout"
 
 
-def generate(i, src, work):
+def generate(i, src, work, ebmgen, ebm2go):
     """両方の Go を出す。どちらかが出せなければ理由を返す。"""
     n, e = work / f"n{i}", work / f"e{i}"
     n.mkdir(parents=True, exist_ok=True)
@@ -60,10 +60,10 @@ def generate(i, src, work):
         return f"nast2go: {err.strip()[:200]}"
     (n / "gen.go").write_text(out)
     ebm = work / f"e{i}.ebm"
-    rc, _, err = run([str(EBMGEN), "-i", str(src), "-o", str(ebm)])
+    rc, _, err = run([str(ebmgen), "-i", str(src), "-o", str(ebm)])
     if rc != 0:
         return f"ebmgen: {err.strip().splitlines()[0][:200] if err.strip() else rc}"
-    rc, out, err = run([str(EBM2GO), f"--package=e{i}", "-i", str(ebm)])
+    rc, out, err = run([str(ebm2go), f"--package=e{i}", "-i", str(ebm)])
     if rc != 0 or not out.strip():
         return f"ebm2go: {err.strip()[:200]}"
     (e / "gen.go").write_text(out)
@@ -99,6 +99,36 @@ def load_seeds():
     return seeds
 
 
+INT_TOKEN = re.compile(r"(?:==|!=|<=|>=|<|>)\s*(0x[0-9A-Fa-f]+|\d+)\b|^\s*(?:const\s+)?\w+(?:\s+\w+)?\s*=\s*(0x[0-9A-Fa-f]+|\d+)\s*$", re.M)
+STR_TOKEN = re.compile(r'(?:==|!=)\s*"((?:[^"\\]|\\.)*)"')
+
+
+def dictionary(gen_go):
+    """nast2go の出力から比べている定数を拾い、探索の辞書にする (magic や enum の値)。"""
+    toks = []
+    for line in gen_go.splitlines():
+        if "errors.New" in line or "Errorf" in line:
+            continue
+        for m in STR_TOKEN.finditer(line):
+            try:
+                toks.append(m.group(1).encode("latin-1").decode("unicode_escape").encode("latin-1"))
+            except (UnicodeDecodeError, UnicodeEncodeError):
+                pass
+        for m in INT_TOKEN.finditer(line):
+            v = int(m.group(1) or m.group(2), 0)
+            if v < 2 or v >= 1 << 64:
+                continue
+            w = next(n for n in (1, 2, 4, 8) if v < 1 << (8 * n))
+            toks.append(v.to_bytes(w, "big"))
+            if w > 1:
+                toks.append(v.to_bytes(w, "little"))
+    out = []
+    for t in toks:
+        if t and t not in out:
+            out.append(t)
+    return out[:96]
+
+
 def go_bytes(b):
     return "[]byte(" + json.dumps(b.decode("latin-1")).replace("\\u00", "\\x") + ")"
 
@@ -109,9 +139,15 @@ def main():
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--random", type=int, default=300)
     ap.add_argument("--only", default="")
+    ap.add_argument("--gen", type=int, default=32, help="乱数で埋めた値を encode した入力の数 (片側ごと、0 で無し)")
     ap.add_argument("--jobs", type=int, default=4)
+    ap.add_argument("--ebmgen", default=str(EBMGEN), help="ebmgen の実行 file")
+    ap.add_argument("--ebm2go", default=str(EBM2GO), help="ebm2go の実行 file")
+    ap.add_argument("--lib", default="", help="LD_LIBRARY_PATH の先頭に足す場所 (別に build した ebm 用)")
     ap.add_argument("files", nargs="*")
     args = ap.parse_args()
+    if args.lib:
+        ENV["LD_LIBRARY_PATH"] = args.lib + ":" + ENV["LD_LIBRARY_PATH"]
 
     files = [pathlib.Path(f).resolve() for f in args.files]
     if not files:
@@ -128,7 +164,7 @@ def main():
 
     skipped = {}
     with concurrent.futures.ThreadPoolExecutor(args.jobs) as ex:
-        futs = {ex.submit(generate, i, f, work): (i, f) for i, f in enumerate(files)}
+        futs = {ex.submit(generate, i, f, work, args.ebmgen, args.ebm2go): (i, f) for i, f in enumerate(files)}
         for fut in concurrent.futures.as_completed(futs):
             i, f = futs[fut]
             why = fut.result()
@@ -138,11 +174,15 @@ def main():
 
     # 組めない package を除く (どちらかの出力が compile できない file)。
     pkgs = {i: f for i, f in enumerate(files) if str(rel(f)) not in skipped}
+    build_errors = {}
     while True:
         rc, out, err = run(["go", "build", *[f"./n{i}" for i in pkgs], *[f"./e{i}" for i in pkgs]], timeout=1800, cwd=work)
         bad = set(int(m.group(2)) for m in re.finditer(r"^# diff/([ne])(\d+)", err, re.M))
         if rc == 0 or not bad:
             break
+        # package ごとの compile error を全部残す (理由の集計用)
+        for m in re.finditer(r"^# diff/([ne]\d+)\n((?:(?!# ).*\n?)*)", err, re.M):
+            build_errors[m.group(1)] = {"file": str(rel(pkgs[int(m.group(1)[1:])])), "errors": m.group(2).splitlines()}
         for i in bad:
             skipped[str(rel(pkgs[i]))] = "build: " + next(
                 (l for l in err.splitlines() if re.match(rf"^\S*[ne]{i}/", l)), "failed")[:200]
@@ -165,11 +205,12 @@ def main():
             skipped[name] = "no declaration that both generators emit"
             continue
         used.add(i)
+        dic = ", ".join(go_bytes(b) for b in dictionary(ntext))
         for fmt in sorted(common):
             s = ", ".join(go_bytes(b) for b in seeds.get((str(f), fmt), []))
             reg.append(f'\tregistry = append(registry, entry{{File: "{name}", Format: "{fmt}", '
                        f'NewA: func() codec {{ return &n{i}.{fmt}{{}} }}, NewB: func() codec {{ return &e{i}.{fmt}{{}} }}, '
-                       f'Seeds: [][]byte{{{s}}}}})')
+                       f'Seeds: [][]byte{{{s}}}, Dict: [][]byte{{{dic}}}}})')
             count += 1
             entries.append((name, fmt))
     reg.append("}")
@@ -181,7 +222,7 @@ def main():
     if rc != 0:
         print(err[:4000], file=sys.stderr)
         return 1
-    base = [str(work / "diffrun"), f"-seed={args.seed}", f"-random={args.random}"]
+    base = [str(work / "diffrun"), f"-seed={args.seed}", f"-random={args.random}", f"-gen={args.gen}"]
     if args.only:
         base.append(f"-only={args.only}")
     lines = []
@@ -207,6 +248,7 @@ def main():
     out = "".join(json.dumps(l) + "\n" for l in lines)
     (work / "results.jsonl").write_text(out)
     (work / "skipped.json").write_text(json.dumps(skipped, indent=1, sort_keys=True))
+    (work / "build_errors.json").write_text(json.dumps(build_errors, indent=1, sort_keys=True))
 
     summarize(lines, skipped, len(files), count)
     return 0
@@ -222,6 +264,13 @@ def summarize(results, skipped, nfiles, ndecls):
         print(f"  {r['file']}:{r['format']}  {r['aborted'][:300]}")
     low = [r for r in results if r["both_ok"] * 20 < r["inputs"]]
     print(f"effectively untested (both decode < 5% of inputs): {len(low)}")
+    tot = {}
+    for r in results:
+        for k, o in (r.get("origins") or {}).items():
+            t = tot.setdefault(k, [0, 0])
+            t[0] += o["inputs"]
+            t[1] += o["both_ok"]
+    print("inputs by origin (inputs / both decoded): " + ", ".join(f"{k} {v[0]}/{v[1]}" for k, v in sorted(tot.items())))
     for k in keys:
         hit = [r for r in results if r[k]]
         print(f"{k}: {len(hit)} declarations")
