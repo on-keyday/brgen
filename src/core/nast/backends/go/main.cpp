@@ -2173,7 +2173,7 @@ namespace {
             const char* why = nullptr;
             auto shape = lowering::bit_group_shape(lc, g, &why);
             if (!shape) {
-                return unexpect_loc_error(g.fields.front(), "bit group: {}", why ? why : "refused");
+                return unexpect_loc_error(g.fields.front(), "{}", lowering::bit_refusal_message(why));
             }
             if (!native_width(shape->bytes)) {
                 return Walker::flat_group(g);  // lowering の文の形

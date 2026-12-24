@@ -203,7 +203,7 @@ namespace brgen::nast::backend::codec {
             if (auto* pl = layout.find(f)) {
                 switch (pl->kind) {
                     case lowering::BitPlace::Kind::refused:
-                        return unexpect_loc_error(f, "bit group: {}", pl->why ? pl->why : "refused");
+                        return unexpect_loc_error(f, "{}", lowering::bit_refusal_message(pl->why));
                     case lowering::BitPlace::Kind::flat:
                         if (pl->member == 0) {
                             return d().flat_group(layout.flat[pl->group]);

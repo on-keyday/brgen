@@ -6,11 +6,15 @@
 #include "../node/util.h"
 
 #include <algorithm>
+#include <format>
 #include <map>
 
 namespace brgen::nast::lowering {
 
     namespace {
+        constexpr const char* lost_after_open = "position unknown: an earlier group does not close";
+        constexpr const char* route_not_aligned = "a route does not close on a byte boundary";
+
 
         // 式が入出力に触れうるか。呼び出し (input.get() も fn も) と、
         // input / output そのもの (input.offset のような位置の読み) を数える。
@@ -593,7 +597,7 @@ namespace brgen::nast::lowering {
         BitGroup all;  // order_of に渡す和集合
         for (auto& r : routes) {
             if (r.end != BitRoute::End::closed) {
-                *why = "a route does not close on a byte boundary";
+                *why = route_not_aligned;
                 return std::nullopt;
             }
             all.bits = std::max(all.bits, r.bits);
@@ -787,7 +791,6 @@ namespace brgen::nast::lowering {
     }
 
     namespace {
-        constexpr const char* lost_after_open = "position unknown: an earlier group does not close";
 
         const char* close_reason(BitGroup::Close how) {
             switch (how) {
@@ -961,6 +964,27 @@ namespace brgen::nast::lowering {
                                                    .shift = sp.shift,
                                                    .mask = mask_of(f.bits),
                                                    .expected = m->expected}};
+    }
+
+    BitRefusal bit_refusal_kind(const char* why) {
+        if (!why) {
+            return BitRefusal::not_yet;
+        }
+        std::string_view w = why;
+        // 平らな群が閉じない理由 (close_reason) と、経路が揃わない・その後ろの位置が
+        // 分からないもの。どれも bit 単位の IO でしか読み書きできない。
+        for (auto k : {close_reason(BitGroup::Close::body_end), close_reason(BitGroup::Close::other_statement),
+                       close_reason(BitGroup::Close::variable_width), route_not_aligned, lost_after_open}) {
+            if (w == k) {
+                return BitRefusal::not_byte_io;
+            }
+        }
+        return BitRefusal::not_yet;
+    }
+
+    std::string bit_refusal_message(const char* why) {
+        auto kind = bit_refusal_kind(why) == BitRefusal::not_byte_io ? "not expressible with byte-level IO" : "not supported yet";
+        return std::format("bit group {}: {}", kind, why ? why : "refused");
     }
 
 }  // namespace brgen::nast::lowering

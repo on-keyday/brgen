@@ -1157,6 +1157,20 @@ field:  平らな群 1226 / 分岐を跨ぐ群 57 / 組めない 363
 
 群を持つ format 322 のうち 260 はバックエンドが表を引くだけで全部組める。
 
+### 断る理由の 2 種類 (2026-12-24、`bit_refusal_kind`)
+
+群を断る文を、理由の種類で 2 つに分けた (`lowering::bit_refusal_message`。nast2go と codec.hpp の
+Walker が使う):
+
+- `bit group not expressible with byte-level IO: ...` — byte 単位の IO で表せない形。
+  閉じる前に Body が終わる / 閉じる前に読み書きする文 / 閉じる前に幅の決まらない field /
+  経路が byte に揃わない、とその後ろの「手前の群が閉じない」。ADR 0046 の bit 単位の
+  参照意味論 (very_slow_bit_ops) の側に置くもので、この lowering では組まない
+- `bit group not supported yet: ...` — それ以外 (64 ビット超、対角を外れる、実行時の
+  bit 順、経路で位置が変わる、整数と enum 以外の field など)。lowering を足せば組める見込み
+
+example/ と rebrgen/src/test の nast2go で、前者 43 行 / 後者 11 行。出力は文だけが変わった。
+
 ### nast2go (2026-11-18 作り直し、`backends/go` + `backend/codec.hpp`)
 
 §1 の初代は AST から直に codec を書いて止まった。2026-11-09 の 2 代目は

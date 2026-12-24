@@ -188,6 +188,17 @@ namespace brgen::nast::lowering {
     // 組めなければ空で、理由は why。
     std::optional<BitGroupShape> bit_group_shape(Context& c, const BitGroup& g, const char** why);
 
+    // 断る理由の種類。byte 単位の IO で表せない形 (format が byte に揃わずに終わる、
+    // 群の途中で byte を読み書きする、群の中の可変幅、経路が byte に揃わない。
+    // ADR 0046 の bit 単位の参照意味論の側) と、この lowering がまだ組めない形を分ける。
+    enum class BitRefusal {
+        not_byte_io,
+        not_yet,
+    };
+    BitRefusal bit_refusal_kind(const char* why);
+    // バックエンドが出す文。理由の種類を先に置く。
+    std::string bit_refusal_message(const char* why);
+
     // 分岐を跨ぐ群の fields[index] の材料。群のバッファの [first, first + n)
     // バイトを 1 つの整数として読み (lsb ならリトル、msb ならビッグ)、
     // (値 >> shift) & mask で切り出す。
