@@ -31,6 +31,7 @@
 // --unictest-compat を付けると、unictest の ebm2ts のハーネスが呼ぶ
 // X_decode({view, offset}) / X_encode({view, offset}, v) を足す。
 #include "../../backend/codec.hpp"
+#include "../../backend/names.hpp"
 #include "../../backend/entry.hpp"
 #include "../../lowering/available.hpp"
 #include "../../lowering/predicate.hpp"
@@ -111,10 +112,8 @@ namespace {
         return out;
     }
 
-    // 局所変数の名前。予約語と、生成した関数の引数の名前を避ける。
-    std::string local_name(std::string_view raw) {
-        auto name = sanitize(raw);
-        static const std::set<std::string_view> reserved = {
+    const LocalNames::Set& reserved_names() {
+        static const LocalNames::Set reserved = {
             "break", "case", "catch", "class", "const", "continue", "debugger", "default", "delete", "do",
             "else", "enum", "export", "extends", "false", "finally", "for", "function", "if", "import", "in",
             "instanceof", "new", "null", "return", "super", "switch", "this", "throw", "true", "try", "typeof",
@@ -122,10 +121,43 @@ namespace {
             "private", "protected", "public", "await", "async", "of", "arguments", "eval", "undefined", "NaN",
             "Infinity", "Number", "BigInt", "Math", "Error", "Uint8Array", "DataView", "Array",
             "r", "w", "c", "v", "buf", "offset", "need", "room", "toNumber"};
-        if (reserved.contains(name)) {
-            return name + "_";
-        }
-        return name;
+        return reserved;
+    }
+
+    // JS の組み込みの名前。
+    const LocalNames::Set& builtin_names() {
+        static const LocalNames::Set builtins = {
+            "Object", "String", "Boolean", "Symbol", "JSON", "RangeError", "TypeError", "Map", "Set",
+            "Promise", "Date", "RegExp", "globalThis", "console", "parseInt", "parseFloat", "isNaN",
+            "isFinite"};
+        return builtins;
+    }
+
+    // prelude と、使ったときだけ出す補助の名前。
+    const LocalNames::Set& helper_names() {
+        static const LocalNames::Set helpers = {
+            "DecodeError", "EncodeError", "Reader", "Writer", "Counter", "nativeLittle", "reader", "writer",
+            "need", "room", "sameBytes", "findBytes", "xorBytes", "appendByte", "toNumber", "safeInt"};
+        return helpers;
+    }
+
+    // 合成した局所変数が避ける名前。
+    const LocalNames::Set& fixed_names() {
+        static const LocalNames::Set names = [] {
+            LocalNames::Set out = {"_"};
+            out.insert(reserved_names().begin(), reserved_names().end());
+            out.insert(builtin_names().begin(), builtin_names().end());
+            out.insert(helper_names().begin(), helper_names().end());
+            return out;
+        }();
+        return names;
+    }
+
+    // 利用者の書いた局所変数と定数の名前。予約語、生成物の補助、生成した関数の引数の名前を避ける。
+    // 合成した変数の名前も含めて決めるのは LocalNames で、本体を綴る所はそちらに聞く。
+    std::string local_name(std::string_view raw) {
+        auto name = sanitize(raw);
+        return reserved_names().contains(name) || helper_names().contains(name) ? name + "_" : name;
     }
 
     std::string js_string(std::string_view s) {
@@ -268,19 +300,11 @@ namespace {
     // JS の組み込み、生成物の補助 (prelude)、生成する関数 (readX / decodeX / newX など)、
     // enum の値 (`export const E = {...}`) と同じ名前を避ける。
     std::string fn_name(Arena& a, Node<Function> fn) {
-        static const std::set<std::string_view> taken = {
-            // 組み込み
-            "Object", "String", "Boolean", "Symbol", "JSON", "RangeError", "TypeError", "Map", "Set",
-            "Promise", "Date", "RegExp", "globalThis", "console", "parseInt", "parseFloat", "isNaN",
-            "isFinite",
-            // prelude と使ったときだけ出す補助
-            "DecodeError", "EncodeError", "Reader", "Writer", "Counter", "nativeLittle", "reader", "writer",
-            "need", "room", "sameBytes", "findBytes", "xorBytes", "appendByte", "toNumber", "safeInt"};
         auto name = local_name(name_of(a, fn));
         if (name.ends_with("_")) {
             return name;  // local_name が避けた
         }
-        bool clash = taken.contains(name);
+        bool clash = builtin_names().contains(name);
         for (std::string_view prefix : {"read", "write", "count", "decode", "encode", "encodedSize", "new"}) {
             if (name.size() > prefix.size() && name.starts_with(prefix) && std::isupper(static_cast<unsigned char>(name[prefix.size()]))) {
                 clash = true;
@@ -340,6 +364,8 @@ namespace {
         Arena& a;
         SideTables& tables;
         lowering::Context lc;
+        // 綴る関数の局所変数の名前 (関数ごとに begin で始める)。
+        LocalNames names{a, local_name, fixed_names()};
         bool use_bigint = false;
         // 局所変数。名前から表し方へ。
         std::map<std::string, Repr> locals;
@@ -720,7 +746,7 @@ namespace {
         if (auto r = s.as_any<Reference>()) {
             auto* res = tables.table<Resolution>().get(r.ref(a)->name);
             if (!res) {
-                if (auto it = locals.find(local_name(ident_text(a, r.ref(a)->name))); it != locals.end()) {
+                if (auto it = locals.find(names.of(ident_text(a, r.ref(a)->name))); it != locals.end()) {
                     return it->second;
                 }
             }
@@ -728,7 +754,7 @@ namespace {
                 return repr_of_type(f.ref(a)->type);
             }
             else if (res->target.as_any<VariableDefinition>()) {
-                if (auto it = locals.find(local_name(ident_text(a, r.ref(a)->name))); it != locals.end()) {
+                if (auto it = locals.find(names.of(ident_text(a, r.ref(a)->name))); it != locals.end()) {
                     return it->second;
                 }
                 // 局所変数でない = トップレベルの定数。畳めた値なら値として扱う (定数は
@@ -854,7 +880,7 @@ namespace {
             auto name = ident_text(a, r.ref(a)->name);
             auto* res = tables.table<Resolution>().get(r.ref(a)->name);
             if (!res) {
-                return Val{local_name(name), repr_of(e)};  // lowering が合成した名前
+                return Val{names.of(name), repr_of(e)};  // lowering が合成した名前
             }
             auto target = res->target;
             if (auto f = target.as_any<Field>()) {
@@ -862,10 +888,10 @@ namespace {
                 return Val{recv + "." + field_name(name), repr_of_type(f.ref(a)->type)};
             }
             if (target.as_any<VariableDefinition>() || target.as_any<Parameter>() || target.as_any<StateVariable>()) {
-                return Val{local_name(name), repr_of(e)};
+                return Val{names.of(name), repr_of(e)};
             }
             if (auto def = target.as_any<VariableDefinition>()) {
-                return Val{local_name(name), repr_of(e)};
+                return Val{names.of(name), repr_of(e)};
             }
             return unexpect_loc_error(e, "name referring to {}", to_string(target.type()));
         }
@@ -878,7 +904,7 @@ namespace {
                 if (!var) {
                     return unexpect_loc_error(e, "byte order decided at run time, but its variable is not placed");
                 }
-                return Val{local_name(ident_text(a, var->name)), br};
+                return Val{names.of(ident_text(a, var->name)), br};
             }
             return Val{"nativeLittle", br};
         }
@@ -1443,7 +1469,7 @@ namespace {
         if (auto rl = s.as_any<RangeLoop>()) {
             // `for i in n:` は 0 から n - 1 まで。`for x in xs:` (配列) は要素を順に。
             auto r = rl.ref(a)->binding.ref(a);
-            auto name = local_name(ident_text(a, r->name));
+            auto name = names.of(ident_text(a, r->name));
             MAYBE(n, expr(r->value));
             auto vt = r->value.ref(a)->type ? strip_wrappers(a, r->value.ref(a)->type) : Node<Type>{};
             if (auto arr = vt.as_any<ArrayType>()) {
@@ -1595,7 +1621,7 @@ namespace {
         }
         if (auto def = s.as_any<VariableDefinition>()) {
             auto r = def.ref(a);
-            auto name = local_name(ident_text(a, r->name));
+            auto name = names.of(ident_text(a, r->name));
             MAYBE(v, expr(r->value));
             auto rep = v.r;
             std::string text = v.text;
@@ -1619,7 +1645,7 @@ namespace {
             w.writeln("if (!(", c.text, ")) {");
             {
                 auto sc = w.indent_scope();
-                w.writeln(fail("assertion failed: " + unparse_node(a, cond)));
+                w.writeln(fail("assertion failed: " + names.in_text(unparse_node(a, cond))));
             }
             w.writeln("}");
             return {};
@@ -1631,7 +1657,7 @@ namespace {
             if (!init || !step || !r->condition) {
                 return unexpect_loc_error(s, "only counting loops are supported");
             }
-            auto name = local_name(ident_text(a, init.ref(a)->name));
+            auto name = names.of(ident_text(a, init.ref(a)->name));
             MAYBE(v, expr(init.ref(a)->value));
             locals[name] = int_repr(53, false);
             locals[name].k = Repr::K::num;
@@ -1726,7 +1752,7 @@ namespace {
 
         // 読む口: n バイトを切り出す (入力を借りる)。
         std::string take_bytes(NodeAny origin, std::string_view n) {
-            auto name = derived_name("in", origin);
+            auto name = p.names.of(derived_name("in", origin));
             need(n);
             w.writeln("const ", name, " = ", rd, ".buf.subarray(", rd, ".off, ", rd, ".off + ", n, ");");
             w.writeln(rd, ".off += ", n, ";");
@@ -1745,10 +1771,11 @@ namespace {
             w.writeln("{");
             {
                 auto s = w.indent_scope();
-                w.writeln("const b = ", bytes, ";");
-                room("b.length");
-                w.writeln("w.buf.set(b, w.off);");
-                w.writeln("w.off += b.length;");
+                auto b = p.names.of(derived_name("bytes", current_field));
+                w.writeln("const ", b, " = ", bytes, ";");
+                room(b + ".length");
+                w.writeln("w.buf.set(", b, ", w.off);");
+                w.writeln("w.off += ", b, ".length;");
             }
             w.writeln("}");
         }
@@ -1794,7 +1821,7 @@ namespace {
                 return {};
             }
             MAYBE(v, endian_value(var->value));
-            auto name = local_name(ident_text(a, var->name));
+            auto name = p.names.of(ident_text(a, var->name));
             Repr br;
             br.k = Repr::K::bool_;
             p.locals[name] = br;
@@ -1813,7 +1840,7 @@ namespace {
         }
 
         Node<Expr> temp_target(Node<Field> f) {
-            auto name = derived_name("pad", f);
+            auto name = p.names.of(derived_name("pad", f));
             auto t = p.type_name(f.ref(a)->type);
             auto rep = p.repr_of_type(f.ref(a)->type);
             std::string init = rep.k == Repr::K::big ? "0n" : rep.k == Repr::K::bytes ? "new Uint8Array(0)" : "0";
@@ -1829,7 +1856,7 @@ namespace {
             }
             w.writeln("let ", name, ": ", t ? *t : "number", " = ", init, ";");
             p.locals[name] = rep;
-            return builder(f).ref(name, f.ref(a)->type);
+            return builder(f).ref(derived_name("pad", f), f.ref(a)->type);
         }
 
         // encode で名前の無い field の値。期待値があればそれ、無ければ 0。
@@ -1837,7 +1864,7 @@ namespace {
             auto ref = temp_target(f);
             if (auto ex = field_args(a, f).expected) {
                 if (auto v = p.expr(ex)) {
-                    auto name = derived_name("pad", f);
+                    auto name = p.names.of(derived_name("pad", f));
                     w.writeln(name, " = ", p.convert(*v, p.locals[name]), ";");
                 }
             }
@@ -1849,16 +1876,16 @@ namespace {
             std::string n = std::to_string(fixed);
             if (nbytes) {
                 MAYBE(text, p.int_expr(nbytes));
-                n = derived_name("n", f);
+                n = p.names.of(derived_name("n", f));
                 w.writeln("const ", n, " = ", p.to_num(text), ";");
             }
             auto name = take_bytes(f, n);
-            return builder(f).ref(name);
+            return builder(f).ref(derived_name("in", f));
         }
 
         // encode: 書くバイトの置き場所。
         expected<Node<Expr>> declare_out(Node<Field> f, Node<Expr> nbytes, std::size_t fixed) {
-            auto name = derived_name("out", f);
+            auto name = p.names.of(derived_name("out", f));
             std::string n = std::to_string(fixed);
             if (nbytes) {
                 MAYBE(text, p.int_expr(nbytes));
@@ -1868,7 +1895,7 @@ namespace {
             Repr r;
             r.k = Repr::K::bytes;
             p.locals[name] = r;
-            return builder(f).ref(name);
+            return builder(f).ref(derived_name("out", f));
         }
 
         expected<void> flush(Node<Expr> buf, std::size_t from, Node<Expr> count) {
@@ -1924,7 +1951,7 @@ namespace {
             MAYBE(t, p.expr(target));
             MAYBE(n, p.int_expr(count));
             block(std::format("if ({}.length !== {})", t.text, p.to_num(n)),
-                  p.fail("length of " + std::string(name_of(a, current_field)) + " does not match " + unparse_node(a, count)));
+                  p.fail("length of " + std::string(name_of(a, current_field)) + " does not match " + p.names.in_text(unparse_node(a, count))));
             return {};
         }
 
@@ -1955,7 +1982,7 @@ namespace {
             auto callee = format_of(a, f.ref(a)->type);
             if (!target) {
                 if (decode) {
-                    auto name = derived_name("pad", f);
+                    auto name = p.names.of(derived_name("pad", f));
                     return call_nested(f, name, callee, true);
                 }
                 return unexpect_loc_error(f, "unnamed nested format in encode");
@@ -1973,7 +2000,7 @@ namespace {
             auto callee = format_of(a, arr.ref(a)->element_type);
             if (!decode) {
                 MAYBE_VOID(r, check_count(target, len));
-                auto e = derived_name("e", f);
+                auto e = p.names.of(derived_name("e", f));
                 w.writeln("for (const ", e, " of ", t.text, ") {");
                 {
                     auto s = w.indent_scope();
@@ -1984,8 +2011,8 @@ namespace {
             }
             MAYBE(n, p.int_expr(len, "array length"));
             // 入力から来た数で先に確保しない。読めた分だけ足す。
-            auto i = derived_name("i", f);
-            auto e = derived_name("e", f);
+            auto i = p.names.of(derived_name("i", f));
+            auto e = p.names.of(derived_name("e", f));
             w.writeln(t.text, " = [];");
             w.writeln("for (let ", i, " = 0; ", i, " < ", p.to_num(n), "; ", i, "++) {");
             {
@@ -2005,17 +2032,17 @@ namespace {
             w.writeln("{");
             ind.enter();
             if (!decode) {
-                auto start = derived_name("start", f);
+                auto start = p.names.of(derived_name("start", f));
                 w.writeln("const ", start, " = ", written(), ";");
                 MAYBE_VOID(r, inner());
                 block(std::format("if ({} - {} !== {})", written(), start, p.to_num(n)),
-                      p.fail("length of " + std::string(name_of(a, f)) + " does not match " + unparse_node(a, len)));
+                      p.fail("length of " + std::string(name_of(a, f)) + " does not match " + p.names.in_text(unparse_node(a, len))));
                 ind.leave();
                 w.writeln("}");
                 return {};
             }
-            auto nv = derived_name("subLen", f);
-            auto sub = derived_name("sub", f);
+            auto nv = p.names.of(derived_name("subLen", f));
+            auto sub = p.names.of(derived_name("sub", f));
             w.writeln("const ", nv, " = ", p.to_num(n), ";");
             need(nv);
             w.writeln("const ", sub, ": Reader = { buf: ", rd, ".buf, view: ", rd, ".view, off: ", rd, ".off, end: ", rd, ".off + ", nv, ", start: ", rd, ".start };");
@@ -2048,8 +2075,8 @@ namespace {
             }
             MAYBE(t, p.expr(target));
             auto b = builder(f);
-            auto e_name = derived_name("e", f);
-            auto e_ref = b.ref(e_name, elem_type);
+            auto e_name = p.names.of(derived_name("e", f));
+            auto e_ref = b.ref(derived_name("e", f), elem_type);
             p.locals[e_name] = p.repr_of_type(elem_type);
             auto one = [&]() -> expected<void> {
                 if (is_format) {
@@ -2121,7 +2148,7 @@ namespace {
                 return {};
             }
             if (follow.kind == Kind::fixed && follow.eventual == Kind::end && follow.tail_bits && *follow.tail_bits % 8 == 0) {
-                auto n = derived_name("n", f);
+                auto n = p.names.of(derived_name("n", f));
                 w.writeln("const ", n, " = ", rd, ".end - ", rd, ".off - ", std::to_string(*follow.tail_bits / 8), ";");
                 need(n);
                 w.writeln(t.text, " = ", rd, ".buf.subarray(", rd, ".off, ", rd, ".off + ", n, ");");
@@ -2134,7 +2161,7 @@ namespace {
                     return unexpect_loc_error(f, "terminator is not a byte string");
                 }
                 // 終端の手前まで切り出す。終端そのものは後ろの field が読んで比べる。
-                auto n = derived_name("n", f);
+                auto n = p.names.of(derived_name("n", f));
                 w.writeln("const ", n, " = findBytes(", rd, ", ", js_bytes(*term), ");");
                 block(std::format("if ({} < 0)", n), std::format("throw new DecodeError({}, \"terminator not found\");", here()));
                 w.writeln(t.text, " = ", rd, ".buf.subarray(", rd, ".off, ", rd, ".off + ", n, ");");
@@ -2161,7 +2188,7 @@ namespace {
         // バイト列 (長さは位置で決まる)。書くときは field の先頭から padding の長さだけ
         // 書き、足りない分は 0 で埋める (呼ぶ側は padding の長さを知らなくてよい)。
         expected<void> align_padding(Node<Field> f, std::uint64_t unit) {
-            auto pad = derived_name("pad", f);
+            auto pad = p.names.of(derived_name("pad", f));
             w.writeln("const ", pad, " = (", std::to_string(unit), " - ", position(), " % ", std::to_string(unit), ") % ", std::to_string(unit), ";");
             if (mode == Mode::count) {
                 w.writeln("c.n += ", pad, ";");
@@ -2232,7 +2259,7 @@ namespace {
         // ---- 手書きの fn の口 ----
 
         expected<void> stream_get(Node<Call> call) {
-            auto name = derived_name("g", call);
+            auto name = p.names.of(derived_name("g", call));
             auto args = call.ref(a)->arguments.ref(a);
             Node<Type> fmt_type;
             if (args && !args->arguments.empty()) {
@@ -2312,7 +2339,7 @@ namespace {
 
         expected<void> range_begin(Node<VariableDefinition> binding) {
             auto r = binding.ref(a);
-            auto name = local_name(ident_text(a, r->name));
+            auto name = p.names.of(ident_text(a, r->name));
             MAYBE(n, p.int_expr(r->value));
             auto rep = n.r;
             if (rep.k == Repr::K::lit) {
@@ -2387,7 +2414,7 @@ namespace {
             std::string dynamic;  // 実行時に決まる順の変数 (endian<id>)
             if (s.dynamic_order) {
                 if (auto* var = tables.table<LoweredEndianVariable>().get(s.dynamic_order)) {
-                    dynamic = local_name(ident_text(a, var->name));
+                    dynamic = p.names.of(ident_text(a, var->name));
                 }
             }
             bool order_known = s.order != Endian::unspec || s.native_order || !dynamic.empty();
@@ -2491,7 +2518,7 @@ namespace {
             auto little = little_arg(shape->byte_order, false);
             bool big = shape->bytes == 8;
             auto kind = big ? std::string("BigUint64") : std::format("Uint{}", shape->bytes * 8);
-            auto vname = derived_name("bits", first);
+            auto vname = p.names.of(derived_name("bits", first));
             auto lit = [&](std::uint64_t x) { return big ? std::format("{}n", x) : std::to_string(x); };
             auto n = std::to_string(shape->bytes);
             if (decode) {
@@ -2516,7 +2543,7 @@ namespace {
                         if (m.expected) {
                             MAYBE(e, p.expr(m.expected));
                             auto cmp = big ? std::format("{} !== {}", value, p.to_big(e)) : std::format("{} !== {}", value, p.to_num(e));
-                            block(std::format("if ({})", cmp), p.fail("assertion failed: " + unparse_node(a, m.expected)));
+                            block(std::format("if ({})", cmp), p.fail("assertion failed: " + p.names.in_text(unparse_node(a, m.expected))));
                         }
                         continue;
                     }
@@ -2577,7 +2604,7 @@ namespace {
             if (!n) {
                 return {};
             }
-            auto e = derived_name(depth ? std::format("e{}_", depth) : "e", f);
+            auto e = p.names.of(derived_name("e", f, f, depth ? std::optional(depth) : std::nullopt));
             w.writeln("for (const ", e, " of ", outer, ") {");
             {
                 auto sc = w.indent_scope();
@@ -2628,7 +2655,7 @@ namespace {
                 // 入力を書き換えないよう、新しい Uint8Array に入れる。
                 MAYBE(k, p.expr(key));
                 if (decode) {
-                    auto name = derived_name("n", f);
+                    auto name = p.names.of(derived_name("n", f));
                     w.writeln("const ", name, " = ", n, ";");
                     need(name);
                     w.writeln(t.text, " = xorBytes(", rd, ".buf.subarray(", rd, ".off, ", rd, ".off + ", name, "), ", k.text, ");");
@@ -2640,7 +2667,7 @@ namespace {
                 return {};
             }
             if (decode) {
-                auto name = derived_name("n", f);
+                auto name = p.names.of(derived_name("n", f));
                 w.writeln("const ", name, " = ", n, ";");
                 need(name);
                 w.writeln(t.text, " = ", rd, ".buf.subarray(", rd, ".off, ", rd, ".off + ", name, ");");
@@ -2721,7 +2748,7 @@ namespace {
         }
     }
 
-    expected<Emitted> emit_format(Arena& a, SideTables& tables, Node<Format> fmt, const TsConfig& conf, Helpers& used) {
+    expected<Emitted> emit_format(Arena& a, SideTables& tables, Node<Format> fmt, const TsConfig& conf, Helpers& used, const LocalNames::Set& globals) {
         TsPrinter p{.a = a, .tables = tables, .lc = lowering::Context{a, tables}, .use_bigint = conf.use_bigint, .used_to_number = &used.to_number, .used_safe_int = &used.safe_int, .self_format = fmt};
         auto* state = tables.table<FormatState>().get(fmt);
         Node<Function> custom_decode = state && state->decode_kind == FormatKind::custom ? state->decode_custom : nullref;
@@ -2766,12 +2793,16 @@ namespace {
 
         auto expand = [&](Mode mode) -> expected<CodeWriter> {
             CodeWriter w;
+            bool decode = mode == Mode::read;
+            auto custom = decode ? custom_decode : custom_encode;
+            p.names.begin(globals, custom ? custom.ref(a)->body : fmt.ref(a)->body);
+            for (auto sv : decode ? dec_states : enc_states) {
+                p.names.reserve(name_of(a, sv));
+            }
             p.locals.clear();
             p.replaced.clear();
             p.mode = mode;
             TsCodec g{p, w, mode};
-            bool decode = mode == Mode::read;
-            auto custom = decode ? custom_decode : custom_encode;
             if (custom) {
                 MAYBE_VOID(r, g.run_custom(custom, decode));
             }
@@ -2873,7 +2904,7 @@ namespace {
     // (backend/function.hpp の check_plain_function)。
     // owner があれば、その format のメソッド。export しない function `X_name(v: X, ...)`
     // (案 A)。値を読むだけのもの (check_method)。
-    expected<Emitted> emit_function(Arena& a, SideTables& tables, Node<Function> fn, const TsConfig& conf, Helpers& used, Node<Format> owner = {}) {
+    expected<Emitted> emit_function(Arena& a, SideTables& tables, Node<Function> fn, const TsConfig& conf, Helpers& used, const LocalNames::Set& globals, Node<Format> owner = {}) {
         TsPrinter p{.a = a, .tables = tables, .lc = lowering::Context{a, tables}, .use_bigint = conf.use_bigint, .used_to_number = &used.to_number, .used_safe_int = &used.safe_int};
         auto name = owner ? method_name(a, tables, fn, owner) : fn_name(a, fn);
         p.where = [name] { return name; };
@@ -2890,7 +2921,9 @@ namespace {
             MAYBE_VOID(ok, check_plain_function(a, tables, fn));
         }
         auto r = fn.ref(a);
+        p.names.begin(globals, r->body);
         for (auto& prm : r->parameters) {
+            p.names.reserve(name_of(a, prm));
             MAYBE(t, p.type_name(prm.ref(a)->type));
             auto pn = local_name(name_of(a, prm));
             auto rep = p.repr_of_type(prm.ref(a)->type);
@@ -3102,6 +3135,7 @@ NAST_BACKEND_ENTRY(TsConfig) {
             bool silent = false;
         };
         std::vector<Decl> decls;
+        auto globals = module_names(a, [&](Node<Function> fn) { return fn_name(a, fn); }, local_name);
         std::set<std::string> seen;
         std::vector<std::string> skipped;
         auto skip = [&](std::string msg) {
@@ -3118,7 +3152,7 @@ NAST_BACKEND_ENTRY(TsConfig) {
                         continue;
                     }
                     Decl d{.name = key, .is_fn = true};
-                    if (auto r = emit_function(a, tables, fn, conf, used)) {
+                    if (auto r = emit_function(a, tables, fn, conf, used, globals)) {
                         d.out = std::move(*r);
                     }
                     else {
@@ -3139,7 +3173,7 @@ NAST_BACKEND_ENTRY(TsConfig) {
                         continue;
                     }
                     Decl d{.name = key, .is_fn = true};
-                    if (auto r = emit_function(a, tables, fn, conf, used, owner)) {
+                    if (auto r = emit_function(a, tables, fn, conf, used, globals, owner)) {
                         d.out = std::move(*r);
                     }
                     else {
@@ -3221,7 +3255,7 @@ NAST_BACKEND_ENTRY(TsConfig) {
                 }
                 Decl d{.name = type_name_of(name)};
                 if (f) {
-                    auto r = emit_format(a, tables, f, conf, used);
+                    auto r = emit_format(a, tables, f, conf, used, globals);
                     if (r) {
                         d.out = std::move(*r);
                     }

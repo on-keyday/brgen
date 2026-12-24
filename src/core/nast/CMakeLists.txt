@@ -337,8 +337,11 @@ if(NAST_GO)
     add_test(NAME nast2go_bit_values
              COMMAND Python3::Interpreter ${NAST_DIR}/test/bit_values_test.py go $<TARGET_FILE:nast2go>
                      ${NAST_DIR}/testdata/bit_values.bgn)
+    add_test(NAME nast2go_local_names
+             COMMAND Python3::Interpreter ${NAST_DIR}/test/local_names_test.py go $<TARGET_FILE:nast2go>
+                     ${NAST_DIR}/testdata/local_names.bgn)
 else()
-    message(WARNING "nast: go not found; nast2go_bit_values is not registered")
+    message(WARNING "nast: go not found; nast2go_bit_values and nast2go_local_names are not registered")
 endif()
 if(NAST_NODE)
     add_test(NAME nast2ts_bit_values
@@ -347,8 +350,11 @@ if(NAST_NODE)
     add_test(NAME nast2ts_array_length
              COMMAND Python3::Interpreter ${NAST_DIR}/test/array_length_test.py $<TARGET_FILE:nast2ts>
                      ${NAST_DIR}/testdata/array_length.bgn)
+    add_test(NAME nast2ts_local_names
+             COMMAND Python3::Interpreter ${NAST_DIR}/test/local_names_test.py ts $<TARGET_FILE:nast2ts>
+                     ${NAST_DIR}/testdata/local_names.bgn)
 else()
-    message(WARNING "nast: node not found; nast2ts_bit_values and nast2ts_array_length are not registered")
+    message(WARNING "nast: node not found; the nast2ts value tests are not registered")
 endif()
 
 # Windows では futils が dll なので、実行できるように隣へ置く。

@@ -210,19 +210,19 @@ def run(cmd, **kw):
     return r
 
 
-def execute(lang, tool, source, cases):
+def execute(lang, tool, source, cases, formats, may_skip):
+    """cases を生成した code で読み書きした結果。may_skip は飛ばされてよい format。"""
     with tempfile.TemporaryDirectory() as tmp:
         d = pathlib.Path(tmp)
         gen = d / f"gen.{lang}"
         r = run([tool, "-i", source, "-o", gen] + (["--package", "main"] if lang == "go" else []))
-        # ts は分岐を跨ぐ形を出せない (ROUTED)。それ以外が飛ばされたら失敗にする。
-        missing = [l for l in r.stderr.splitlines() if "skipped " in l and not (lang == "ts" and any(f"skipped {n}:" in l for n in ROUTED))]
+        missing = [l for l in r.stderr.splitlines() if "skipped " in l and not any(f"skipped {n}:" in l for n in may_skip)]
         if missing:
             sys.exit("a format was not generated:\n" + r.stderr)
         payload = json.dumps(cases)
         if lang == "go":
             (d / "go.mod").write_text("module bitvalues\n\ngo 1.22\n")
-            arms = "".join(f'\t\tcase "{n}":\n\t\t\tout = append(out, one(&{n}{{}}, data))\n' for n in [*FORMATS, *ROUTED])
+            arms = "".join(f'\t\tcase "{n}":\n\t\t\tout = append(out, one(&{n}{{}}, data))\n' for n in formats)
             (d / "main.go").write_text(GO_MAIN.replace("@CASES@", arms))
             r = run(["go", "run", "."], cwd=d, input=payload)
         else:
@@ -241,7 +241,8 @@ def main():
         c["value"] = unpack(order, fields, bytes.fromhex(c["data"]))
     if lang == "go":
         cases += make_routed_cases()
-    results = execute(lang, tool, source, cases)
+    # ts は分岐を跨ぐ形を出せない
+    results = execute(lang, tool, source, cases, [*FORMATS, *ROUTED], ROUTED if lang == "ts" else ())
     if len(results) != len(cases):
         sys.exit(f"{len(cases)} inputs but {len(results)} results")
     failed = 0

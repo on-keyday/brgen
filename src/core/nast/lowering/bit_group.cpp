@@ -298,7 +298,7 @@ namespace brgen::nast::lowering {
 
         // 由来の field から作る名前。同じ field の要素が同じ block に並ぶので、要素の番号を挟む。
         std::string member_name(std::string_view prefix, const Member& m) {
-            return derived_name(m.element ? std::format("{}{}_", prefix, *m.element) : std::string(prefix), m.field);
+            return derived_name(prefix, m.field, m.field, m.element);
         }
 
         // lsb を渡せば bit 順をそれにする (Order::follow の群の片方の形)。

@@ -440,7 +440,7 @@ namespace brgen::nast::backend::codec {
                 if (!n) {
                     return unexpect_loc_error(f, "expected value on an unnamed array whose length is not a constant");
                 }
-                auto name = derived_name(loops.empty() ? "p" : std::format("p{}_", loops.size()), f);
+                auto name = derived_name("p", f, f, loops.empty() ? std::nullopt : std::optional(loops.size()));
                 slot = b.index(slot, b.ref(name, b.int_type(64)), arr.ref(a)->element_type);
                 loops.emplace_back(name, b.lit(*n));
                 arr = strip_wrappers(a, arr.ref(a)->element_type).template as_any<ArrayType>();

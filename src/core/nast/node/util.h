@@ -5,9 +5,12 @@
 
 #include <number/prefix.h>
 
+#include <charconv>
+#include <format>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 // 木を歩くときの小物。段をまたいで使うものだけをここに置く。
 //
@@ -48,20 +51,71 @@ namespace brgen::nast {
         each_node<T>(a, a.node_count(), fn);
     }
 
-    // 合成した変数の名前。由来のノードから決まる。
+    inline NodeAny node_at(Arena& a, std::uint32_t id) {
+        auto* h = a.header_at(id);
+        return h ? NodeAny::from_unique_id((std::uint64_t(h->type) << 32) | id) : NodeAny{};
+    }
+
+    // 合成した変数の鍵。由来のノードから決まる。
     //
-    // **名付けを引く仕組みは要らない。** 由来が決まれば名前も決まるので、
-    // 後から「その変数は何という名前だったか」を知りたい側は同じ関数を呼べば
+    // 由来が決まれば鍵も決まるので、後からその変数を指したい側は同じ関数を呼べば
     // よい (EBM は ctx.identifier(ref) という登録簿でこれをやっている)。
     // 同じ木の中で id は一意なので衝突もしない。
     //
-    //   tmp<id>     三項の文形式が使う一時変数 (lowering/conditional)
-    //   endian<id>  実行時に決まるバイト順を入れる変数 (lowering/endian_variable)
-    //   i<id>       配列を回す添字 (lowering/field_io)
-    //   b<id>       バイトを並べる添字 (lowering/stream_io)
-    //   bits<id>    ビット群をまとめて読んだ値 (lowering/bit_group)
-    inline std::string derived_name(std::string_view prefix, NodeAny origin) {
-        return std::string(prefix) + std::to_string(origin.id());
+    // **これは生成物の名前ではない。** 識別子に使えない `#` を挟んであり、綴る所は
+    // backend/names.hpp の LocalNames に聞く。id は file 全体の通し番号なので、そのまま
+    // 出すと .bgn の 1 か所の変更で関係の無い名前まで変わる。
+    //
+    //   tmp     三項の文形式が使う一時変数 (lowering/conditional)
+    //   endian  実行時に決まるバイト順を入れる変数 (lowering/endian_variable)
+    //   i       配列を回す添字 (lowering/field_io)
+    //   b       バイトを並べる添字 (lowering/stream_io)
+    //   bits    ビット群をまとめて読んだ値 (lowering/bit_group)
+    //
+    // field は名前に使う field (由来が field ならそれ自身)。index は同じ由来の変数が
+    // 並ぶ時の番号 (配列の要素など)。
+    struct DerivedName {
+        std::string role;
+        std::uint32_t origin = 0;
+        std::uint32_t field = 0;
+        std::optional<std::size_t> index;
+    };
+
+    inline std::string derived_name(std::string_view role, NodeAny origin, NodeAny field = {},
+                                    std::optional<std::size_t> index = std::nullopt) {
+        if (!field && origin.as_any<Field>()) {
+            field = origin;
+        }
+        return std::format("{}#{}#{}#{}", role, origin.id(), field ? field.id() : 0, index ? std::to_string(*index) : "");
+    }
+
+    inline std::optional<DerivedName> parse_derived_name(std::string_view key) {
+        std::vector<std::string_view> parts;
+        while (true) {
+            auto at = key.find('#');
+            parts.push_back(key.substr(0, at));
+            if (at == std::string_view::npos) {
+                break;
+            }
+            key.remove_prefix(at + 1);
+        }
+        auto number = [](std::string_view s, auto& out) {
+            auto r = std::from_chars(s.data(), s.data() + s.size(), out);
+            return r.ec == std::errc{} && r.ptr == s.data() + s.size();
+        };
+        DerivedName d;
+        if (parts.size() != 4 || parts[0].empty() || !number(parts[1], d.origin) || !number(parts[2], d.field)) {
+            return std::nullopt;
+        }
+        d.role = parts[0];
+        if (!parts[3].empty()) {
+            std::size_t n = 0;
+            if (!number(parts[3], n)) {
+                return std::nullopt;
+            }
+            d.index = n;
+        }
+        return d;
     }
 
     // 名前を持つ文の綴り。持たない文 (無名 field / 分岐が合成した Field など)
