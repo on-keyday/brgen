@@ -259,6 +259,31 @@ namespace CODEGEN_NAMESPACE {
         return std::nullopt;
     }
 
+    // Unnamed variables of more than 32 bits are temporaries of the IR, e.g. the raw
+    // bits of an i60 bit field before the cast to i60. They never reach the user, so
+    // keep them in bigint even without --use-bigint: the raw bits of a small
+    // negative number are out of the range of a number.
+    inline bool ts_is_bigint_temporary(auto& ctx, const ebm::VariableDecl& var) {
+        if (ctx.flags().use_bigint || !is_nil(var.name) || var.is_reference() || !ctx.is(ebm::ExpressionKind::DEFAULT_VALUE, var.initial_value)) {
+            return false;
+        }
+        auto info = ts_int_info(ctx, var.var_type);
+        return info && info->bits > 32;
+    }
+
+    // The name of the temporary when the expression refers to one.
+    inline std::optional<std::string> ts_bigint_temporary_name(auto& ctx, ebm::ExpressionRef ref) {
+        auto expr = ctx.get(ref);
+        if (!expr || expr->body.kind != ebm::ExpressionKind::IDENTIFIER) {
+            return std::nullopt;
+        }
+        auto var = ctx.template get_field<"body.id.var_decl">(ref);
+        if (!var || !ts_is_bigint_temporary(ctx, *var)) {
+            return std::nullopt;
+        }
+        return std::string(ctx.identifier(from_weak(*expr->body.id())));
+    }
+
     // Wrap a bigint into the range of the type.
     inline Result ts_wrap_bigint(const TsIntInfo& to, Result value) {
         return CODE(to.is_signed ? "BigInt.asIntN(" : "BigInt.asUintN(", std::to_string(to.bits), ", ", tidy_condition_brace(value.to_string()), ")");
@@ -350,17 +375,24 @@ namespace CODEGEN_NAMESPACE {
                 return ts_render_bigint_cast(ctx, *from, *info, cast->source_expr);
             }
         }
+        if (auto temporary = ts_bigint_temporary_name(ctx, ref)) {
+            return Result(*temporary);
+        }
         MAYBE(value, ctx.visit(ref));
         ctx.config().use_safe_integer_helpers = true;
         return CODE("brgen_to_bigint(", value.to_writer(), ")");
     }
 
     // True when the expression, seen through casts, is a bitwise operation on
-    // more than 32 bits.
+    // more than 32 bits, or a temporary that holds the result of one.
     inline bool ts_is_wide_bitwise(auto& ctx, ebm::ExpressionRef ref) {
-        auto expr = ctx.get(ts_strip_casts(ctx, ref));
+        ref = ts_strip_casts(ctx, ref);
+        auto expr = ctx.get(ref);
         if (!expr) {
             return false;
+        }
+        if (ts_bigint_temporary_name(ctx, ref)) {
+            return true;
         }
         auto info = ts_int_info(ctx, expr->body.type);
         if (!info || info->bits <= 32) {
@@ -1025,6 +1057,10 @@ DEFINE_VISITOR(entry_before) {
     // the surrounding bigint arithmetic chokes later with TypeError.
     config.assignment_custom = [use_bigint](Context_Statement_ASSIGNMENT& actx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
+        if (auto temporary = ts_bigint_temporary_name(actx, actx.target)) {
+            MAYBE(value, ts_render_bigint(actx, actx.value));
+            return CODELINE(*temporary, " = ", tidy_condition_brace(value.to_string()), ";");
+        }
         // (a) If the LHS is a property access, route through the setter.
         // MEMBER_ACCESS_before would otherwise rewrite the LHS to a getter
         // call, producing `Foo_get_x(obj) = value` -- invalid syntax.
@@ -1150,6 +1186,22 @@ DEFINE_VISITOR(entry_before) {
         }
         MAYBE(size, get_size_str(sctx, sctx.sizeof_desc.size));
         return CODE(size, "n");
+    };
+
+    // Temporaries kept in bigint (see ts_is_bigint_temporary)
+    config.variable_decl_custom = [is_js](Context_Statement_VARIABLE_DECL& vctx) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        if (!ts_is_bigint_temporary(vctx, vctx.var_decl)) {
+            return pass;
+        }
+        return CODELINE("let ", vctx.identifier(), is_js ? "" : ": bigint", " = 0n;");
+    };
+    config.identifier_custom = [](Context_Expression_IDENTIFIER& ictx) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        if (auto temporary = ts_bigint_temporary_name(ictx, ictx.item_id)) {
+            return ts_bigint_to_number(ictx, Result(*temporary));
+        }
+        return pass;
     };
 
     // Bitwise operations on ints of up to 32 bits (see ts_render_int32)
