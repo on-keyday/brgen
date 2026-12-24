@@ -14,4 +14,5 @@ format RoutedBitsMerge:
     c :u8(0x96)
 
 format RoutedBitsMergeList:
-    items :[3]RoutedBitsMerge
+    count :u8
+    items :[count]RoutedBitsMerge

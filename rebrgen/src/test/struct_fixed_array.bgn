@@ -1,0 +1,8 @@
+# Array of structs whose length is a literal, without any bit field or branch.
+# The generated code has to create the elements itself: no length is read from the input.
+format StructFixedArrayItem:
+    x :u8
+    y :u16
+
+format StructFixedArray:
+    items :[3]StructFixedArrayItem

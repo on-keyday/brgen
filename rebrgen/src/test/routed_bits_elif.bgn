@@ -15,4 +15,5 @@ format RoutedBitsElif:
     c :u8(0xb4)
 
 format RoutedBitsElifList:
-    items :[4]RoutedBitsElif
+    count :u8
+    items :[count]RoutedBitsElif

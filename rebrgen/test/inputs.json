@@ -670,5 +670,13 @@
         "source": "$WORK_DIR/src/test/routed_bits_bytes_arm.bgn",
         "failure_case": false,
         "hex": true
+    },
+    {
+        "name": "struct_fixed_array",
+        "binary": "$WORK_DIR/test/binary_data/struct_fixed_array.dat",
+        "format_name": "StructFixedArray",
+        "source": "$WORK_DIR/src/test/struct_fixed_array.bgn",
+        "failure_case": false,
+        "hex": true
     }
 ]
