@@ -190,9 +190,11 @@ namespace ebmgen {
         }
         // STRUCT → int-like: defer to a same-format converter method (e.g. Uint32::u32()).
         // The actual call expression is filled in by the add_cast_func transform.
+        // An enum is converted from the integer that such a method gives.
         if ((dest->body.kind == ebm::TypeKind::INT ||
              dest->body.kind == ebm::TypeKind::UINT ||
-             dest->body.kind == ebm::TypeKind::USIZE) &&
+             dest->body.kind == ebm::TypeKind::USIZE ||
+             dest->body.kind == ebm::TypeKind::ENUM) &&
             src->body.kind == ebm::TypeKind::STRUCT) {
             if (auto src_id = src->body.id()) {
                 if (auto stmt = ctx.repository().get_statement(src_id->id)) {

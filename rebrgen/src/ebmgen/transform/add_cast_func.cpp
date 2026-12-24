@@ -34,6 +34,7 @@ namespace ebmgen {
                 bool is_int_like = to_type.body.kind == ebm::TypeKind::INT ||
                                    to_type.body.kind == ebm::TypeKind::UINT ||
                                    to_type.body.kind == ebm::TypeKind::USIZE;
+                const bool is_enum = to_type.body.kind == ebm::TypeKind::ENUM;
                 size_t int_like_size = 0;
                 ebm::WeakStatementRef candidate;
                 for (auto& m : methods->container) {
@@ -49,7 +50,7 @@ namespace ebmgen {
                         candidate = to_weak(m);
                         break;
                     }
-                    if (is_int_like) {
+                    if (is_int_like || is_enum) {
                         MAYBE(ret_type, ctx.repository().get_type(func_decl->return_type));
                         if ((ret_type.body.kind == ebm::TypeKind::INT ||
                              ret_type.body.kind == ebm::TypeKind::UINT ||
@@ -81,6 +82,14 @@ namespace ebmgen {
                 ebm::CallDesc call;
                 call.callee = member;
                 EBM_CALL(method_call, fn_type.return_type, std::move(call));
+                if (is_enum && get_id(fn_type.return_type) != get_id(exprs[i].body.type)) {
+                    // The method gives the integer; what is left is the same conversion as
+                    // for any other integer.
+                    auto enum_type = exprs[i].body.type;
+                    MAYBE(kind, ctx.get_type_converter().get_cast_type(enum_type, fn_type.return_type));
+                    exprs[i].body = make_cast(enum_type, fn_type.return_type, method_call, kind);
+                    continue;
+                }
                 exprs[i].body.type_cast_desc()->cast_call(ebm::LoweredExpressionRef{method_call});
             }
         }
