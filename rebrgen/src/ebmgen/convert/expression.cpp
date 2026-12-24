@@ -15,6 +15,174 @@
 #include <type_traits>
 
 namespace ebmgen {
+    namespace {
+        // Whether `define` is a variable local to a format (as opposed to a
+        // program-level constant, which every function can refer to).
+        bool is_format_local(const std::shared_ptr<ast::Binary>& define) {
+            auto left = ast::as<ast::Ident>(define->left);
+            if (!left || !left->scope) {
+                return false;
+            }
+            for (auto scope = left->scope; scope; scope = scope->prev.lock()) {
+                if (ast::as<ast::Format>(scope->owner.lock())) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        bool is_reassignment(ast::BinaryOp op) {
+            return op == ast::BinaryOp::assign ||
+                   (op != ast::BinaryOp::define_assign && op != ast::BinaryOp::const_assign &&
+                    ast::BinaryOp::define_assign <= op && op <= ast::BinaryOp::append_assign);
+        }
+
+        // Whether the variable defined by `define` (`name := ...`) is assigned again
+        // anywhere in the format (or, failing to find it, the program) it lives in.
+        bool is_assigned_after_definition(const std::shared_ptr<ast::Binary>& define) {
+            auto left = ast::as<ast::Ident>(define->left);
+            if (!left || !left->scope) {
+                return true;  // cannot tell; treat as assigned
+            }
+            std::shared_ptr<ast::Node> root;
+            for (auto scope = left->scope; scope; scope = scope->prev.lock()) {
+                auto owner = scope->owner.lock();
+                if (!owner) {
+                    continue;
+                }
+                root = owner;
+                if (ast::as<ast::Format>(owner)) {
+                    break;
+                }
+            }
+            if (!root) {
+                return true;
+            }
+            bool found = false;
+            std::function<void(const std::shared_ptr<ast::Node>&)> walk = [&](const std::shared_ptr<ast::Node>& node) {
+                if (!node || found) {
+                    return;
+                }
+                if (auto bin = ast::as<ast::Binary>(node); bin && bin != define.get() && is_reassignment(bin->op)) {
+                    if (ast::as<ast::Ident>(bin->left)) {
+                        auto base = ast::tool::lookup_base(ast::cast_to<ast::Ident>(bin->left));
+                        if (base && base->first->base.lock() == define) {
+                            found = true;
+                            return;
+                        }
+                    }
+                }
+                ast::traverse(node, walk);
+            };
+            walk(root);
+            return found;
+        }
+
+        // A property getter/setter runs outside encode/decode, so a local variable
+        // read by a union field's condition can only be replaced by its initializer
+        // when that initializer reads nothing but fields and constants.
+        // Returns the reason it cannot, or nullopt.
+        std::optional<std::string> local_not_replaceable(const std::shared_ptr<ast::Binary>& define, std::vector<const ast::Binary*>& visiting);
+
+        std::optional<std::string> initializer_not_replaceable(const std::shared_ptr<ast::Expr>& expr, std::vector<const ast::Binary*>& visiting) {
+            if (!expr) {
+                return std::nullopt;
+            }
+            if (ast::as<ast::IntLiteral>(expr) || ast::as<ast::BoolLiteral>(expr) || ast::as<ast::CharLiteral>(expr) || ast::as<ast::StrLiteral>(expr) || ast::as<ast::TypeLiteral>(expr)) {
+                return std::nullopt;
+            }
+            if (auto ident = ast::as<ast::Ident>(expr)) {
+                auto base = ast::tool::lookup_base(ast::cast_to<ast::Ident>(expr));
+                if (!base) {
+                    return std::format("{} is not resolved", ident->ident);
+                }
+                auto base_node = base->first->base.lock();
+                if (auto field = ast::as<ast::Field>(base_node)) {
+                    if (field->is_state_variable) {
+                        return std::format("it reads state variable {}", ident->ident);
+                    }
+                    return std::nullopt;
+                }
+                if (ast::as<ast::EnumMember>(base_node) || ast::as<ast::Enum>(base_node)) {
+                    return std::nullopt;
+                }
+                if (ast::as<ast::Binary>(base_node)) {
+                    if (auto reason = local_not_replaceable(ast::cast_to<ast::Binary>(base_node), visiting)) {
+                        return std::format("it reads variable {}, and {}", ident->ident, *reason);
+                    }
+                    return std::nullopt;
+                }
+                return std::format("it reads {}, which is not a field or a constant", ident->ident);
+            }
+            if (auto access = ast::as<ast::MemberAccess>(expr)) {
+                return initializer_not_replaceable(access->target, visiting);
+            }
+            if (auto bin = ast::as<ast::Binary>(expr)) {
+                if (is_reassignment(bin->op) || bin->op == ast::BinaryOp::define_assign || bin->op == ast::BinaryOp::const_assign) {
+                    return "it contains an assignment";
+                }
+                if (auto r = initializer_not_replaceable(bin->left, visiting)) {
+                    return r;
+                }
+                return initializer_not_replaceable(bin->right, visiting);
+            }
+            if (auto un = ast::as<ast::Unary>(expr)) {
+                return initializer_not_replaceable(un->expr, visiting);
+            }
+            if (auto paren = ast::as<ast::Paren>(expr)) {
+                return initializer_not_replaceable(paren->expr, visiting);
+            }
+            if (auto identity = ast::as<ast::Identity>(expr)) {
+                return initializer_not_replaceable(identity->expr, visiting);
+            }
+            if (auto cond = ast::as<ast::Cond>(expr)) {
+                for (auto& e : {cond->cond, cond->then, cond->els}) {
+                    if (auto r = initializer_not_replaceable(e, visiting)) {
+                        return r;
+                    }
+                }
+                return std::nullopt;
+            }
+            if (auto index = ast::as<ast::Index>(expr)) {
+                if (auto r = initializer_not_replaceable(index->expr, visiting)) {
+                    return r;
+                }
+                return initializer_not_replaceable(index->index, visiting);
+            }
+            if (auto cast = ast::as<ast::Cast>(expr)) {
+                for (auto& arg : cast->arguments) {
+                    if (auto r = initializer_not_replaceable(arg, visiting)) {
+                        return r;
+                    }
+                }
+                return std::nullopt;
+            }
+            if (auto avail = ast::as<ast::Available>(expr)) {
+                return initializer_not_replaceable(avail->target, visiting);
+            }
+            if (ast::as<ast::IOOperation>(expr)) {
+                return "it uses input/output, which exists only while encoding/decoding";
+            }
+            if (ast::as<ast::Call>(expr)) {
+                return "it calls a function";
+            }
+            return std::format("it contains {}, which is not supported there", ast::node_type_to_string(expr->node_type));
+        }
+
+        std::optional<std::string> local_not_replaceable(const std::shared_ptr<ast::Binary>& define, std::vector<const ast::Binary*>& visiting) {
+            if (std::find(visiting.begin(), visiting.end(), define.get()) != visiting.end()) {
+                return "its definition refers to itself";
+            }
+            if (define->op == ast::BinaryOp::define_assign && is_assigned_after_definition(define)) {
+                return "it is assigned again after its definition";
+            }
+            visiting.push_back(define.get());
+            auto reason = initializer_not_replaceable(define->right, visiting);
+            visiting.pop_back();
+            return reason;
+        }
+    }  // namespace
+
     expected<ebm::BinaryOp> convert_assignment_binary_op(ast::BinaryOp op) {
         switch (op) {
             case ast::BinaryOp::add_assign:
@@ -407,6 +575,21 @@ namespace ebmgen {
                 }
             }
             return unexpect_error("State variable {} not found in current encode/decode function", node->ident);
+        }
+        if (auto define = ast::as<ast::Binary>(base_locked);
+            define && is_format_local(ast::cast_to<ast::Binary>(base_locked)) &&
+            (ctx.state().get_current_generate_type() == GenerateType::PropertyGetter ||
+                       ctx.state().get_current_generate_type() == GenerateType::PropertySetter)) {
+            // A property getter/setter has no decode-time locals: read the
+            // variable's initializer instead (only fields and constants allowed).
+            std::vector<const ast::Binary*> visiting;
+            if (auto reason = local_not_replaceable(ast::cast_to<ast::Binary>(base_locked), visiting)) {
+                return unexpect_error("variable {} is used in the condition of a union field, but a property getter/setter cannot compute it: {}", node->ident, *reason);
+            }
+            EBMA_CONVERT_EXPRESSION(init_ref, define->right);
+            MAYBE(init_expr, ctx.repository().get_expression(init_ref));
+            body = init_expr.body;
+            return {};
         }
         if (ast::as<ast::Binary>(base_locked)) {
             // preserve generate type
