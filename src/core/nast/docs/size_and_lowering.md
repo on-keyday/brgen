@@ -1331,6 +1331,17 @@ fn encode が自分の field に代入するか) は `backend/function.hpp` に�
 fn encode の判定で、nast2ts でも avro の Int / Long、llvm_ir の VBR、thrift_compact_protocol の
 Struct を断るようになった (encodedSizeX が値を書き換えていた)。
 
+普通の fn の呼び出し (2026-12-24)。意味は nast2go と同じ: モジュール直下の `function`
+(export しない)、出せた format から (fn 経由も含めて) 呼ばれる fn だけを出し、呼ばれない
+fn は組めなくても黙って外す。組めない fn を呼ぶ format は理由つきで落とす。fn の中の式だけの
+文 / assert は偽なら戻り値の型の既定値 (`default_value`。enum は `0 as number as E`) を返す。
+`for x in xs` は `for (const x of xs)`、`for i in n` は `for (let i = 0; i < n; i++)`。
+名前は .bgn の綴りのままで、`fn_name` の 1 か所で JS の組み込み、prelude の補助、生成する
+関数 (`readX` / `decodeX` / `newX` などの接頭辞 + 大文字)、enum の値と同じ名前に `_` を付ける。
+配列 / format への変換は TS で同じ型になるもの (`<[]u8>(固定長の u8 配列)`) だけ値をそのまま通す。
+number の fn の中でも演算は safeInt を通るので、正確でない値は RangeError で止まる (失敗しない
+fn という前提の例外。number の設計どおり)。
+
 ## 5. EBM との差 (訂正を含む)
 
 「置く側が違う」と書きかけたが誤り。EBM も emit 時にホイストしている:
