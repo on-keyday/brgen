@@ -307,7 +307,8 @@ DEFINE_VISITOR(entry_before) {
 
     // === Enum declaration ===
     // Zig: pub const Name = enum(BaseType) { member1 = val1, ... };
-    config.enum_decl_visitor = [&](Context_Statement_ENUM_DECL& ectx) -> expected<Result> {
+    // Two members of a zig enum cannot have the same value: the second one is a constant.
+    config.enum_decl_visitor = [&, in_enum_member](Context_Statement_ENUM_DECL& ectx) -> expected<Result> {
         CodeWriter w;
         auto name = ectx.identifier();
         bool has_base = !is_nil(ectx.enum_decl.base_type);
@@ -322,14 +323,30 @@ DEFINE_VISITOR(entry_before) {
         }
         {
             auto scope = w.indent_scope();
+            std::unordered_map<std::string, std::string> member_of_value;
+            CodeWriter constants;
+            size_t tags = 0;
             for (auto& member_ref : ectx.enum_decl.members.container) {
+                MAYBE(member_decl, ectx.get_field<"enum_member_decl">(member_ref));
+                if (!is_nil(member_decl.value)) {
+                    *in_enum_member = true;
+                    const auto leave = futils::helper::defer([&] { *in_enum_member = false; });
+                    MAYBE(value, ectx.visit(member_decl.value));
+                    auto member_name = std::string(ectx.identifier(member_ref));
+                    auto [first, added] = member_of_value.try_emplace(value.to_string(), member_name);
+                    if (!added) {
+                        constants.writeln("pub const ", member_name, ": ", name, " = .", first->second, ";");
+                        continue;
+                    }
+                }
                 MAYBE(member, ectx.visit(member_ref));
                 w.write(member.to_writer());
+                tags++;
             }
             // Make enum non-exhaustive so @enumFromInt doesn't panic on unknown values,
             // but only if the enum doesn't already cover all possible values of the base type
             if (has_base) {
-                auto member_count = ectx.enum_decl.members.container.size();
+                auto member_count = tags;
                 MAYBE(type_bits, get_type_size_bit(ectx, ectx.enum_decl.base_type));
                 // If member_count < 2^type_bits, not all values are covered
                 if (type_bits < 64 && member_count < (size_t(1) << type_bits)) {
@@ -339,9 +356,20 @@ DEFINE_VISITOR(entry_before) {
             else {
                 w.writeln("_,");
             }
+            w.write(constants);
         }
         w.writeln("};");
         return w;
+    };
+
+    // An enum cannot use its own members in their values, so `B = A` gets the value of A
+    config.identifier_custom = [in_enum_member](Context_Expression_IDENTIFIER& ictx) -> expected<Result> {
+        if (*in_enum_member) {
+            if (auto member = ictx.get_field<"enum_member_decl">(ictx.id); member && !is_nil(member->value)) {
+                return ictx.visit(member->value);
+            }
+        }
+        return pass;
     };
 
     // Enum member: name = value,

@@ -2678,5 +2678,29 @@
         "source": "$WORK_DIR/src/test/not_zero.bgn",
         "failure_case": false,
         "hex": true
+    },
+    {
+        "name": "enum_member_alias_same",
+        "binary": "$WORK_DIR/test/binary_data/enum_member_alias/same.dat",
+        "format_name": "EnumMemberAlias",
+        "source": "$WORK_DIR/src/test/enum_member_alias.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "enum_member_alias_after",
+        "binary": "$WORK_DIR/test/binary_data/enum_member_alias/after.dat",
+        "format_name": "EnumMemberAlias",
+        "source": "$WORK_DIR/src/test/enum_member_alias.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "enum_member_alias_other",
+        "binary": "$WORK_DIR/test/binary_data/enum_member_alias/other_kind.dat",
+        "format_name": "EnumMemberAlias",
+        "source": "$WORK_DIR/src/test/enum_member_alias.bgn",
+        "failure_case": false,
+        "hex": true
     }
 ]

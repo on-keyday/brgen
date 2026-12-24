@@ -1,0 +1,13 @@
+# An enum member whose value names another member of the enum.
+enum Kind:
+    :u8
+    first = 4
+    same = first
+    after = 5
+
+format EnumMemberAlias:
+    kind :Kind
+    if kind == Kind.same:
+        value :u16
+    if kind == Kind.after:
+        rest :[2]u8

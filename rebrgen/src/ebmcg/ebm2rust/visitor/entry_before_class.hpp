@@ -947,8 +947,19 @@ DEFINE_VISITOR(entry_before) {
     config.enum_member_decl_visitor = [](Context_Statement_ENUM_MEMBER_DECL& ctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         auto name = ctx.identifier();
+        ctx.config().in_enum_member_value = true;
+        const auto leave = futils::helper::defer([&] {
+            ctx.config().in_enum_member_value = false;
+        });
         MAYBE(value_str, ctx.visit(ctx.enum_member_decl.value));
         return CODELINE("pub const ", name, ":Self = Self(", value_str.to_writer(), ");");
+    };
+    config.identifier_custom = [](Context_Expression_IDENTIFIER& ictx) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        if (ictx.config().in_enum_member_value && ictx.is(ebm::StatementKind::ENUM_MEMBER_DECL, from_weak(ictx.id))) {
+            return CODE("Self::", ictx.identifier(ictx.id), ".0");
+        }
+        return pass;
     };
     config.array_type_wrapper = [](Context_Type_ARRAY& ctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;

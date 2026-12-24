@@ -336,3 +336,6 @@ MemoizationConfig<ebm::TypeKind> type_memoization_config;
 
 // generated function name -> its declaration (claim_function_name)
 std::unordered_map<std::string, ebm::StatementRef> function_names;
+
+// inside of the value of an enum member, where `B = A` names the member A without its enum
+bool in_enum_member_value = false;

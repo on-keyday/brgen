@@ -914,20 +914,23 @@ DEFINE_VISITOR(entry_before) {
     ctx.config().enum_member_decl_visitor = [&](Context_Statement_ENUM_MEMBER_DECL& mctx) -> expected<Result> {
         auto enum_name = ctx.identifier(mctx.enum_member_decl.enum_decl);
         auto member_name = mctx.identifier();
-        // `B = A` names another member; in Go that constant is `Enum_A`, not `A`.
-        if (!is_nil(mctx.enum_member_decl.value)) {
-            MAYBE(value, ctx.get(mctx.enum_member_decl.value));
-            if (value.body.kind == ebm::ExpressionKind::IDENTIFIER) {
-                auto other = from_weak(*value.body.id());
-                if (auto other_member = ctx.get_field<"enum_member_decl">(other)) {
-                    return CODELINE(enum_name, "_", member_name, " ", enum_name, " = ", ctx.identifier(other_member->enum_decl), "_", ctx.identifier(other));
-                }
-            }
-        }
+        ctx.config().in_enum_member_value = true;
+        const auto leave = futils::helper::defer([&] {
+            ctx.config().in_enum_member_value = false;
+        });
         MAYBE(value_expr, ctx.visit(mctx.enum_member_decl.value));
         return CODELINE(enum_name, "_", member_name, " ", enum_name, " = ", value_expr.to_writer());
     };
     ctx.config().enum_member_accessor = "_";
+    // `B = A` names another member; in Go that constant is `Enum_A`, not `A`.
+    ctx.config().identifier_custom = [&](Context_Expression_IDENTIFIER& ictx) -> expected<Result> {
+        if (ictx.config().in_enum_member_value) {
+            if (auto member = ictx.get_field<"enum_member_decl">(ictx.id)) {
+                return CODE(ictx.identifier(member->enum_decl), "_", ictx.identifier(ictx.id));
+            }
+        }
+        return pass;
+    };
     ctx.config().init_check_visitor = [&](Context_Statement_INIT_CHECK& ictx) -> expected<Result> {
         if (ictx.init_check.init_check_type == ebm::InitCheckType::union_init_encode ||
             ictx.init_check.init_check_type == ebm::InitCheckType::union_init_decode ||
