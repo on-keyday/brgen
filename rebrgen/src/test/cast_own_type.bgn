@@ -1,0 +1,21 @@
+# casts of a value to the type it has, and of a format with a method u64() to an integer
+
+enum Kind:
+    :u8
+    First = 1
+    Second = 2
+
+format Small:
+    x :u8
+    fn u64() -> u64:
+        return x
+
+format Casts:
+    kind :Kind
+    flags :Small
+    f ::= u8(flags)
+    match Kind(kind):
+        Kind.First => a :u8
+        Kind.Second => b :u16
+    if f & 4 == 4:
+        o :[<Small>(flags).x]u8

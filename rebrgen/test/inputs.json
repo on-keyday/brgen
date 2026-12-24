@@ -2278,5 +2278,29 @@
         "source": "$WORK_DIR/../example/stl.bgn",
         "failure_case": false,
         "hex": true
+    },
+    {
+        "name": "cast_own_type_first",
+        "binary": "$WORK_DIR/test/binary_data/cast_own_type/first.dat",
+        "format_name": "Casts",
+        "source": "$WORK_DIR/src/test/cast_own_type.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "cast_own_type_second",
+        "binary": "$WORK_DIR/test/binary_data/cast_own_type/second.dat",
+        "format_name": "Casts",
+        "source": "$WORK_DIR/src/test/cast_own_type.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "cast_own_type_short",
+        "binary": "$WORK_DIR/test/binary_data/cast_own_type/short.dat",
+        "format_name": "Casts",
+        "source": "$WORK_DIR/src/test/cast_own_type.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]
