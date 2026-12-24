@@ -3685,12 +3685,13 @@ namespace ebm2all {
         const ebm::TypeRef& type;
         const ebm::ExpressionKind& kind;
         const ebm::ExpressionRef& end;
+        const std::uint8_t& is_inclusive;
         const ebm::ExpressionRef& start;
     };
     struct VisitorTag_Expression_RANGE {};
     // Deconstruct context fields
     #define EBM2ALL_DECONSTRUCT_EXPRESSION_RANGE(instance_name) \
-    auto& visitor = instance_name.visitor;auto& item_id = instance_name.item_id;auto& type = instance_name.type;auto& kind = instance_name.kind;auto& end = instance_name.end;auto& start = instance_name.start;
+    auto& visitor = instance_name.visitor;auto& item_id = instance_name.item_id;auto& type = instance_name.type;auto& kind = instance_name.kind;auto& end = instance_name.end;auto& is_inclusive = instance_name.is_inclusive;auto& start = instance_name.start;
     template <typename Result>
     struct Context_Expression_RANGE_before : ebmcodegen::util::ContextBase<Context_Expression_RANGE_before<Result>> {
         constexpr static std::string_view context_name = "Expression_RANGE_before";
@@ -3699,13 +3700,14 @@ namespace ebm2all {
         const ebm::TypeRef& type;
         const ebm::ExpressionKind& kind;
         const ebm::ExpressionRef& end;
+        const std::uint8_t& is_inclusive;
         const ebm::ExpressionRef& start;
         ebmcodegen::util::MainLogicWrapper<Result> main_logic;
     };
     struct VisitorTag_Expression_RANGE_before {};
     // Deconstruct context fields
     #define EBM2ALL_DECONSTRUCT_EXPRESSION_RANGE_BEFORE(instance_name) \
-    auto& visitor = instance_name.visitor;auto& item_id = instance_name.item_id;auto& type = instance_name.type;auto& kind = instance_name.kind;auto& end = instance_name.end;auto& start = instance_name.start;auto& main_logic = instance_name.main_logic;
+    auto& visitor = instance_name.visitor;auto& item_id = instance_name.item_id;auto& type = instance_name.type;auto& kind = instance_name.kind;auto& end = instance_name.end;auto& is_inclusive = instance_name.is_inclusive;auto& start = instance_name.start;auto& main_logic = instance_name.main_logic;
     template <typename Result>
     struct Context_Expression_RANGE_after : ebmcodegen::util::ContextBase<Context_Expression_RANGE_after<Result>> {
         constexpr static std::string_view context_name = "Expression_RANGE_after";
@@ -3714,6 +3716,7 @@ namespace ebm2all {
         const ebm::TypeRef& type;
         const ebm::ExpressionKind& kind;
         const ebm::ExpressionRef& end;
+        const std::uint8_t& is_inclusive;
         const ebm::ExpressionRef& start;
         ebmcodegen::util::MainLogicWrapper<Result> main_logic;
         expected<Result>& result;
@@ -3721,7 +3724,7 @@ namespace ebm2all {
     struct VisitorTag_Expression_RANGE_after {};
     // Deconstruct context fields
     #define EBM2ALL_DECONSTRUCT_EXPRESSION_RANGE_AFTER(instance_name) \
-    auto& visitor = instance_name.visitor;auto& item_id = instance_name.item_id;auto& type = instance_name.type;auto& kind = instance_name.kind;auto& end = instance_name.end;auto& start = instance_name.start;auto& main_logic = instance_name.main_logic;auto& result = instance_name.result;
+    auto& visitor = instance_name.visitor;auto& item_id = instance_name.item_id;auto& type = instance_name.type;auto& kind = instance_name.kind;auto& end = instance_name.end;auto& is_inclusive = instance_name.is_inclusive;auto& start = instance_name.start;auto& main_logic = instance_name.main_logic;auto& result = instance_name.result;
     struct Context_Expression_DEFAULT_VALUE : ebmcodegen::util::ContextBase<Context_Expression_DEFAULT_VALUE> {
         constexpr static std::string_view context_name = "Expression_DEFAULT_VALUE";
         BaseVisitor& visitor;

@@ -4,8 +4,14 @@
 /*
   Name: pre_visitor_class
   Available Variables:
-    ctx: Context_pre_visitor<Result>
+    ctx: Context_pre_visitor
       visitor: MergedVisitor&
+        program_name: static constexpr const char*
+        flags: Flags&
+        output: Output&
+        wm: ebmcodegen::WriterManager<CodeWriter>
+        module_: ebmgen::MappingTable
+      ebm: ebm::ExtendedBinaryModule&
 */
 /*DO NOT EDIT ABOVE SECTION MANUALLY*/
 

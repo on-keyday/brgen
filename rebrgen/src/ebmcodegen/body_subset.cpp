@@ -84,6 +84,7 @@ namespace ebmcodegen {
             body.int_value({});
             body.io_ref({});
             body.io_statement({});
+            body.is_inclusive({});
             body.left({});
             body.lowered_expr({});
             body.member({});

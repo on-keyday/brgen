@@ -572,6 +572,15 @@ namespace ebm {
                 return false;
             }
         }
+        if (auto got = j.at("is_inclusive")) {
+            std::uint8_t tmp;
+            if(!futils::json::convert_from_json(*got, tmp)) {
+                return false;
+            }
+            if(!obj.is_inclusive(std::move(tmp))) {
+                return false;
+            }
+        }
         if (auto got = j.at("left")) {
             ExpressionRef tmp;
             if(!futils::json::convert_from_json(*got, tmp)) {

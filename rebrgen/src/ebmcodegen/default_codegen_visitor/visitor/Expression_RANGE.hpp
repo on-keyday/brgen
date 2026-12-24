@@ -12,6 +12,7 @@
     type: TypeRef
     kind: ExpressionKind
     end: ExpressionRef
+    is_inclusive: std::uint8_t
     start: ExpressionRef
 */
 /*DO NOT EDIT ABOVE SECTION MANUALLY*/

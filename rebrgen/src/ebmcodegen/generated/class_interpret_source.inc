@@ -58299,6 +58299,10 @@ namespace CODEGEN_NAMESPACE {
             return unexpect_error("Unexpected null pointer for ExpressionBody::end");
         }
         auto& end = *in.body.end();
+        if (!in.body.is_inclusive()) {
+            return unexpect_error("Unexpected null pointer for ExpressionBody::is_inclusive");
+        }
+        auto& is_inclusive = *in.body.is_inclusive();
         if (!in.body.start()) {
             return unexpect_error("Unexpected null pointer for ExpressionBody::start");
         }
@@ -58310,6 +58314,7 @@ namespace CODEGEN_NAMESPACE {
                 .type = type,
                 .kind = kind,
                 .end = end,
+                .is_inclusive = is_inclusive,
                 .start = start,
             };
             return get_visitor_from_context<Result>(ctx,new_ctx).visit(new_ctx);
@@ -58320,6 +58325,7 @@ namespace CODEGEN_NAMESPACE {
             .type = type,
             .kind = kind,
             .end = end,
+            .is_inclusive = is_inclusive,
             .start = start,
             .main_logic = main_logic,
         };
@@ -58332,6 +58338,7 @@ namespace CODEGEN_NAMESPACE {
             .type = type,
             .kind = kind,
             .end = end,
+            .is_inclusive = is_inclusive,
             .start = start,
             .main_logic = main_logic,
             .result = main_result,
