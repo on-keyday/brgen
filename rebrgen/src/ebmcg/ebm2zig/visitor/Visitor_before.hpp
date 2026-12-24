@@ -20,5 +20,5 @@ std::uint64_t peek_size = 0;
 // from a reader that can take bytes back
 bool function_peeks = false;
 bool use_read_list_helper = false;
-// the function that is generated is the setter of a property
-bool in_property_setter = false;
+// the casts of a union to its member that the setter has checked
+std::unordered_set<std::uint64_t> checked_variant_casts;

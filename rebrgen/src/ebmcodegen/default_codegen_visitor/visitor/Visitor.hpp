@@ -14,6 +14,11 @@ std::string elif_keyword = "elif";
 // When false (Python style), end_block is empty so it doesn't matter.
 bool single_end_for_if_chain = false;
 bool auto_output_root = true;
+// the function that is generated is the setter of a property
+bool in_property_setter = false;
+// Emits a check in front of a block that sets a member of a union field: leave the setter if the
+// value is of another member. In front, so that a refused value changes nothing.
+std::function<expected<Result>(Context_Statement_BLOCK& ctx, const ebmcodegen::util::VariantUnwrap& unwrap)> variant_setter_guard;
 bool methods_inner_class = false;
 std::string bool_true = "true";
 std::string bool_false = "false";

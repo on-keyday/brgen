@@ -952,42 +952,6 @@ namespace ebmcodegen::util {
         return out;
     }
 
-    // The getter of a union field casts the member to the variant, the setter casts the variant
-    // to the member. Only the variants without a common type count: the others are that type.
-    enum class VariantCast {
-        none,
-        to_variant,
-        from_variant,
-    };
-
-    VariantCast variant_cast_of(auto&& ctx) {
-        auto is_variant = [&](ebm::TypeRef ref) {
-            auto type = ctx.get(ref);
-            auto desc = type ? type->body.variant_desc() : nullptr;
-            return desc && type->body.kind == ebm::TypeKind::VARIANT && is_nil(desc->common_type);
-        };
-        const bool to = is_variant(ctx.type);
-        const bool from = is_variant(ctx.type_cast_desc.from_type);
-        if (to == from) {
-            return VariantCast::none;
-        }
-        return to ? VariantCast::to_variant : VariantCast::from_variant;
-    }
-
-    // The position of the member in the variant of a cast that is not VariantCast::none.
-    ebmgen::expected<size_t> variant_cast_index(auto&& ctx) {
-        const bool to = variant_cast_of(ctx) == VariantCast::to_variant;
-        MAYBE(variant, ctx.get(to ? ctx.type : ctx.type_cast_desc.from_type));
-        MAYBE(desc, variant.body.variant_desc());
-        const auto member = get_id(to ? ctx.type_cast_desc.from_type : ctx.type);
-        for (size_t i = 0; i < desc.members.container.size(); i++) {
-            if (get_id(desc.members.container[i]) == member) {
-                return i;
-            }
-        }
-        return ebmgen::unexpect_error("the type {} is not a member of the variant it is cast {}", member, to ? "to" : "from");
-    }
-
     // How to get the value of a cast to iN in a language whose cast only knows the integers it
     // stores a value in.
     struct SignExtension {
@@ -1330,6 +1294,67 @@ namespace ebmcodegen::util {
             }
         }
         return false;
+    }
+
+    // The getter of a union field casts the member to the variant, the setter casts the variant
+    // to the member. Only the variants without a common type count: the others are that type.
+    enum class VariantCast {
+        none,
+        to_variant,
+        from_variant,
+    };
+
+    VariantCast variant_cast_of(auto&& ctx, ebm::TypeRef target, ebm::TypeRef source) {
+        auto is_variant = [&](ebm::TypeRef ref) {
+            auto type = ctx.get(ref);
+            auto desc = type ? type->body.variant_desc() : nullptr;
+            return desc && type->body.kind == ebm::TypeKind::VARIANT && is_nil(desc->common_type);
+        };
+        const bool to = is_variant(target);
+        const bool from = is_variant(source);
+        if (to == from) {
+            return VariantCast::none;
+        }
+        return to ? VariantCast::to_variant : VariantCast::from_variant;
+    }
+
+    VariantCast variant_cast_of(auto&& ctx) {
+        return variant_cast_of(ctx, ctx.type, ctx.type_cast_desc.from_type);
+    }
+
+    ebmgen::expected<size_t> variant_member_index(auto&& ctx, ebm::TypeRef variant_ref, ebm::TypeRef member) {
+        MAYBE(variant, ctx.get(variant_ref));
+        MAYBE(desc, variant.body.variant_desc());
+        for (size_t i = 0; i < desc.members.container.size(); i++) {
+            if (variant_candidate_equal(ctx, desc.members.container[i], member)) {
+                return i;
+            }
+        }
+        return ebmgen::unexpect_error("the type {} is not a member of the variant {}", get_id(member), get_id(variant_ref));
+    }
+
+    // `field = (member type)value` in the setter of a union field
+    struct VariantUnwrap {
+        ebm::ExpressionRef cast;
+        ebm::ExpressionRef value;
+        ebm::TypeRef variant;
+        ebm::TypeRef member;
+    };
+
+    std::vector<VariantUnwrap> variant_unwraps_in(auto&& ctx, const ebm::Block& block) {
+        std::vector<VariantUnwrap> unwraps;
+        for (auto& ref : block.container) {
+            auto stmt = ctx.get(ref);
+            if (!stmt || stmt->body.kind != ebm::StatementKind::ASSIGNMENT) {
+                continue;
+            }
+            auto value = ctx.get(*stmt->body.value());
+            auto desc = value ? value->body.type_cast_desc() : nullptr;
+            if (desc && variant_cast_of(ctx, value->body.type, desc->from_type) == VariantCast::from_variant) {
+                unwraps.push_back({.cast = *stmt->body.value(), .value = desc->source_expr, .variant = desc->from_type, .member = value->body.type});
+            }
+        }
+        return unwraps;
     }
 
     struct UnwrapIndexResult {

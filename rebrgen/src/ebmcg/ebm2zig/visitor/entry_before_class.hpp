@@ -659,6 +659,17 @@ DEFINE_VISITOR(entry_before) {
 
     // === Type cast ===
     // Zig requires explicit builtins for type conversions
+    config.variant_setter_guard = [](Context_Statement_BLOCK& bctx, const VariantUnwrap& unwrap) -> expected<Result> {
+        MAYBE(value, bctx.visit(unwrap.value));
+        MAYBE(index, variant_member_index(bctx, unwrap.variant, unwrap.member));
+        bctx.config().checked_variant_casts.insert(get_id(unwrap.cast));
+        CodeWriter w;
+        w.writeln("if (", value.to_writer(), std::format(" != .v{}) {{", index));
+        w.indent_writeln("return false;");
+        w.writeln("}");
+        return w;
+    };
+
     config.type_cast_custom = [&, visit_widened](Context_Expression_TYPE_CAST& tctx) -> expected<Result> {
         MAYBE(source_expr, visit_widened(visit_widened, tctx.type_cast_desc.source_expr));
         if (is_int_literal(ctx.get_kind(tctx.type_cast_desc.source_expr))) {
@@ -666,16 +677,16 @@ DEFINE_VISITOR(entry_before) {
         }
         MAYBE(target_type, ctx.visit(tctx.type));
         if (const auto variant_cast = variant_cast_of(tctx); variant_cast != VariantCast::none) {
-            MAYBE(index, variant_cast_index(tctx));
-            const auto tag = std::format(".v{}", index);
-            if (variant_cast == VariantCast::to_variant) {
-                return CODE(target_type.to_writer(), "{ ", tag, " = ", source_expr.to_writer(), " }");
+            const bool wrap = variant_cast == VariantCast::to_variant;
+            const auto from_type = tctx.type_cast_desc.from_type;
+            MAYBE(index, variant_member_index(tctx, wrap ? tctx.type : from_type, wrap ? from_type : tctx.type));
+            if (wrap) {
+                return CODE(target_type.to_writer(), std::format("{{ .v{} = ", index), source_expr.to_writer(), " }");
             }
-            if (!tctx.config().in_property_setter) {
+            if (!tctx.config().checked_variant_casts.contains(get_id(tctx.item_id))) {
                 return unexpect_error("unsupported use of a union without a common type as one of its members outside of a setter");
             }
-            // The value is of another member: it cannot be set
-            return CODE("switch (", source_expr.to_writer(), ") { ", tag, " => |value| value, else => return false }");
+            return CODE(source_expr.to_writer(), std::format(".v{}", index));
         }
         MAYBE(extension, sign_extension_of_cast(tctx));
         if (extension && !ctx.is(ebm::TypeKind::USIZE, tctx.type_cast_desc.from_type)) {
