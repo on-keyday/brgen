@@ -89,8 +89,9 @@ namespace ebm2rust {
     }
 
     // Whether `value` has to be cloned where it is used as a value: a struct (not Copy)
-    // that is read through `&self`, or held by a variable that is used again later
-    // (FUNCTION_DECL_before computes the last uses into can_move_exprs).
+    // that is a field of another (`self.hdr.type`, `state.conf`), which cannot be moved
+    // out, or held by a variable that is used again later (FUNCTION_DECL_before
+    // computes the last uses into can_move_exprs).
     ebmgen::expected<bool> needs_clone(auto&& ctx, ebm::ExpressionRef value) {
         MAYBE(val_type, ctx.template get_field<"type.instance">(value));
         auto type_kind = val_type.body.kind;
@@ -99,10 +100,7 @@ namespace ebm2rust {
         }
         MAYBE(val_expr, ctx.get(value));
         if (val_expr.body.kind == ebm::ExpressionKind::MEMBER_ACCESS) {
-            if (auto base_ref = val_expr.body.base()) {
-                MAYBE(base_expr, ctx.get(*base_ref));
-                return base_expr.body.kind == ebm::ExpressionKind::SELF;
-            }
+            return true;
         }
         else if (val_expr.body.kind == ebm::ExpressionKind::IDENTIFIER) {
             return !ctx.config().can_move_exprs.contains(get_id(value));
