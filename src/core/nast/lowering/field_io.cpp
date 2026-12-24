@@ -233,6 +233,54 @@ namespace brgen::nast::lowering {
         return nullref;
     }
 
+    std::optional<std::uint64_t> align_bytes(Context& c, Node<Field> f, const char** why) {
+        auto& a = c.a;
+        *why = nullptr;
+        auto args = f.ref(a)->arguments.ref(a);
+        if (!args) {
+            return std::nullopt;
+        }
+        Node<Expr> value;
+        for (auto& arg : args->arguments) {
+            auto na = arg.as_any<NamedArgument>();
+            if (!na) {
+                continue;
+            }
+            auto m = strip_paren(a, na.ref(a)->name).as_any<MemberAccess>();
+            if (!m || ident_text(a, m.ref(a)->member) != "align") {
+                continue;
+            }
+            auto base = strip_paren(a, m.ref(a)->base).as_any<SpecialLiteral>();
+            if (base && base.ref(a)->kind == SpecialLiteralKind::input_) {
+                value = na.ref(a)->value;
+            }
+        }
+        if (!value) {
+            return std::nullopt;
+        }
+        auto refuse = [&](const char* reason) {
+            *why = reason;
+            return std::nullopt;
+        };
+        if (args->arguments.size() != 1) {
+            return refuse("input.align with other arguments");
+        }
+        auto arr = strip_wrappers(a, f.ref(a)->type).as_any<ArrayType>();
+        auto elem = arr ? strip_wrappers(a, arr.ref(a)->element_type).as_any<IntType>() : Node<IntType>{};
+        if (!elem || elem.ref(a)->bit_size != 8 || elem.ref(a)->is_signed) {
+            return refuse("input.align on a field that is not an array of u8");
+        }
+        auto len = arr.ref(a)->length.as_any<Range>();
+        if (!len || len.ref(a)->start || len.ref(a)->end) {
+            return refuse("input.align on an array whose length is not `..`");
+        }
+        auto bits = const_uint(a, c.tables, value);
+        if (!bits || *bits == 0 || *bits % 8 != 0) {
+            return refuse("input.align is not a constant multiple of 8");
+        }
+        return *bits / 8;
+    }
+
     std::optional<ScalarShape> scalar_shape(Context& c, Node<Field> f, Node<Type> type) {
         auto& a = c.a;
         auto stripped = strip_wrappers(a, type);

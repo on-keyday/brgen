@@ -234,6 +234,8 @@ namespace {
         // WithReceiver が積むレシーバの綴り。空なら self (t)。
         std::vector<std::string> receivers;
         Mode mode = Mode::slice;
+        // input.align の padding を入れるメンバ (型は揃える単位 - 1 の固定長)。
+        std::set<std::string> paddings;
 
         // エラーを返す文。Append と encodedSize は値も返す。
         std::string fail(std::string_view err) const {
@@ -651,6 +653,13 @@ namespace {
         return out;
     }
 
+    // その format の decode / encode が今の位置を要るか (input.align を自分か
+    // 入れ子が使う)。要るときだけ *Impl の形にして位置を引数で渡す。
+    bool needs_position(SideTables& tables, Node<Format> fmt, bool decode) {
+        auto* req = fmt ? tables.table<Requirements>().get(fmt) : nullptr;
+        return req && (decode ? req->decode_offset : req->encode_offset);
+    }
+
     // `, HeaderState` (呼ぶ側の引数) / `, HeaderState *FrameHeaderState` (受ける側)。
     // state 変数の引数名。型名 (CamelCase) と衝突しないよう snake_case のまま。
     std::string state_name(Arena& a, Node<StateVariable> sv) {
@@ -705,6 +714,13 @@ namespace {
         CodeWriter& w;
         Mode mode;
         IndentStack ind;
+        // 絶対位置 (公開の口を呼んだ時点が 0。subrange の中でも戻さない) の材料。
+        // 位置の要らない format では空で、何も綴らない。
+        //   base  slice は buf[0] の位置、append は len(out) に足すと位置になる値
+        //   pos   reader が読んだバイト数 (*int)
+        // count は out がそのまま位置なので要らない。
+        std::string base;
+        std::string pos;
 
         GoCodec(GoPrinter& p, CodeWriter& w, Mode m)
             : Walker(p.a, p.tables), p(p), w(w), mode(m), ind(w) {
@@ -744,6 +760,41 @@ namespace {
         // reader の口: dst を埋める。
         void read_full(std::string_view dst) {
             block(std::format("if _, err := io.ReadFull(r, {}); err != nil", dst), "return " + read_err());
+            advance(std::format("len({})", dst));
+        }
+
+        // reader の口: 読んだ分だけ位置を進める。
+        void advance(std::string_view n) {
+            if (!pos.empty()) {
+                w.writeln("*", pos, " += ", n);
+            }
+        }
+
+        // 今の位置の綴り。持っていなければ空。
+        std::string position() const {
+            switch (mode) {
+                case Mode::slice:
+                    return base.empty() ? "" : base + " + *off";
+                case Mode::reader:
+                    return pos.empty() ? "" : "*" + pos;
+                case Mode::append:
+                    return base.empty() ? "" : base + " + len(out)";
+                case Mode::count:
+                    return "out";
+            }
+            return "";
+        }
+
+        // 今の位置から始まる部分範囲の base を作る。位置の要らない format では空。
+        std::string sub_base(NodeAny origin) {
+            auto at = position();
+            if (at.empty()) {
+                return {};
+            }
+            auto name = derived_name("base", origin);
+            w.writeln(name, " := ", at);
+            w.writeln("_ = ", name);
+            return name;
         }
 
         // 足りないときのエラー。どの field かは walker が決める (ebm2go と同じ文言)。
@@ -942,16 +993,38 @@ namespace {
 
         // 入れ子 format を読む / 書く。呼ぶ先が state を受け取るなら、自分が
         // 受け取ったものをそのまま渡す (Requirements が親へ伝播させてある)。
-        void call_nested(std::string_view target, Node<Format> callee) {
+        expected<void> call_nested(NodeAny origin, std::string_view target, Node<Format> callee) {
             auto states = state_args(a, state_params(tables, callee, decode));
-            auto impl = states.empty() ? "" : "Impl";
+            if (mode != Mode::count && needs_position(tables, callee, decode)) {
+                auto& at = mode == Mode::reader ? pos : base;
+                if (at.empty()) {
+                    // Requirements に載らない使い方 (fn encode の output.put(x) など)。
+                    return unexpect_loc_error(origin, "nested format needs the stream position, which is not tracked here");
+                }
+                states = ", " + at + states;
+            }
             switch (mode) {
                 case Mode::slice:
                     block(std::format("if err := {}.{}(buf, off{}); err != nil", target, states.empty() ? "DecodeSlice" : "decodeSliceImpl", states), "return err");
                     break;
-                case Mode::reader:
-                    block(std::format("if err := {}.{}(r{}); err != nil", target, states.empty() ? "Read" : "readImpl", states), "return err");
+                case Mode::reader: {
+                    auto fn = states.empty() ? "Read" : "readImpl";
+                    if (!pos.empty() && !needs_position(tables, callee, decode)) {
+                        // 呼ぶ先は位置を数えない。読んだ量は LimitedReader の残りの減りで知る
+                        // (呼ぶ先の形を変えず、数えるための型も持ち込まない)。
+                        w.writeln("{");
+                        {
+                            auto s = w.indent_scope();
+                            w.writeln("lr := &io.LimitedReader{R: r, N: math.MaxInt64}");
+                            block(std::format("if err := {}.{}(lr{}); err != nil", target, fn, states), "return err");
+                            advance("int(math.MaxInt64 - lr.N)");
+                        }
+                        w.writeln("}");
+                        break;
+                    }
+                    block(std::format("if err := {}.{}(r{}); err != nil", target, fn, states), "return err");
                     break;
+                }
                 case Mode::append:
                     block(std::format("if out, err = {}.{}(out{}); err != nil", target, states.empty() ? "Append" : "appendImpl", states), "return nil, err");
                     break;
@@ -959,7 +1032,7 @@ namespace {
                     block(std::format("if out, err = {}.encodedSize(out{}); err != nil", target, states), "return 0, err");
                     break;
             }
-            (void)impl;
+            return {};
         }
 
         expected<void> nested(Node<Field> f, Node<Expr> target) {
@@ -967,8 +1040,7 @@ namespace {
                 target = temp_target(f);
             }
             MAYBE(t, p.expr(target));
-            call_nested(t, format_of(a, f.ref(a)->type));
-            return {};
+            return call_nested(f, t, format_of(a, f.ref(a)->type));
         }
 
         expected<void> nested_array(Node<Field> f, Node<ArrayType> arr, Node<Expr> target) {
@@ -982,7 +1054,7 @@ namespace {
                 w.writeln("for i := range ", t, " {");
                 {
                     auto s = w.indent_scope();
-                    call_nested(t + "[i]", format_of(a, arr.ref(a)->element_type));
+                    MAYBE_VOID(r, call_nested(f, t + "[i]", format_of(a, arr.ref(a)->element_type)));
                 }
                 w.writeln("}");
                 return {};
@@ -993,7 +1065,7 @@ namespace {
                 w.writeln("for i := range ", t, " {");
                 {
                     auto s = w.indent_scope();
-                    call_nested(t + "[i]", format_of(a, arr.ref(a)->element_type));
+                    MAYBE_VOID(r, call_nested(f, t + "[i]", format_of(a, arr.ref(a)->element_type)));
                 }
                 w.writeln("}");
                 return {};
@@ -1005,7 +1077,7 @@ namespace {
             {
                 auto s = w.indent_scope();
                 w.writeln("var e ", elem);
-                call_nested("e", format_of(a, arr.ref(a)->element_type));
+                MAYBE_VOID(r, call_nested(f, "e", format_of(a, arr.ref(a)->element_type)));
                 w.writeln(t, " = append(", t, ", e)");
             }
             w.writeln("}");
@@ -1033,6 +1105,9 @@ namespace {
                 return {};
             }
             w.writeln(nv, " := int(", n, ")");
+            // 部分範囲の中の位置は外から続ける (ADR 0038)。
+            auto saved_base = base;
+            auto inner_base = sub_base(f);
             if (mode == Mode::slice) {
                 block(std::format("if {} < 0 || len(buf)-*off < {}", nv, nv), "return " + short_err());
                 auto outer = derived_name("outer", f);
@@ -1041,7 +1116,9 @@ namespace {
                 w.writeln(sub_off, " := 0");
                 w.writeln("off := &", sub_off);
                 w.writeln("_, _ = buf, off");
+                base = inner_base;
                 MAYBE_VOID(r, inner());
+                base = saved_base;
                 w.writeln("*", outer, " += ", nv);
             }
             else {
@@ -1052,7 +1129,9 @@ namespace {
                 w.writeln("off := &", sub_off);
                 w.writeln("_, _ = buf, off");
                 mode = Mode::slice;
+                base = inner_base;
                 auto r = inner();
+                base = saved_base;
                 mode = Mode::reader;
                 if (!r) {
                     return r;
@@ -1080,8 +1159,7 @@ namespace {
             // 要素 1 つを e に読む / 書く。
             auto one = [&](std::string_view e, Node<Expr> e_ref) -> expected<void> {
                 if (is_format) {
-                    call_nested(e, format_of(a, elem_type));
-                    return {};
+                    return call_nested(f, e, format_of(a, elem_type));
                 }
                 return scalar(f, *shape, e_ref);
             };
@@ -1160,6 +1238,8 @@ namespace {
                 auto sub_off = derived_name("subOff", f);
                 w.writeln("{");
                 ind.enter();
+                auto saved_base = base;
+                auto inner_base = sub_base(f);
                 w.writeln(rest, ", err := io.ReadAll(r)");
                 block("if err != nil", "return err");
                 block(std::format("if len({}) < {}", rest, tail), "return " + short_err());
@@ -1168,12 +1248,15 @@ namespace {
                 w.writeln(sub_off, " := 0");
                 w.writeln("off := &", sub_off);
                 mode = Mode::slice;
+                base = inner_base;
                 w.writeln("for *off < len(buf) {");
                 ind.enter();
                 auto r = body();
                 ind.leave();
                 w.writeln("}");
+                base = saved_base;
                 mode = Mode::reader;
+                advance("len(buf)");
                 if (!r) {
                     return r;
                 }
@@ -1218,6 +1301,7 @@ namespace {
                     w.writeln("rest, err := io.ReadAll(r)");
                     block("if err != nil", "return err");
                     w.writeln(t, " = rest");
+                    advance("len(rest)");
                 }
                 w.writeln("}");
                 return {};
@@ -1242,6 +1326,7 @@ namespace {
                     block(std::format("if len(rest) < {}", tail), "return " + short_err());
                     w.writeln(t, " = rest[:len(rest)-", tail, "]");
                     w.writeln("r = bytes.NewReader(rest[len(rest)-", tail, ":])");
+                    advance("len(rest) - " + tail);
                 }
                 w.writeln("}");
                 return {};
@@ -1288,6 +1373,52 @@ namespace {
                 return {};
             }
             return unexpect_loc_error(f, "array without length followed by a variable-width field");
+        }
+
+        // `input.align`: 次の境界までの padding を読む / 書く。unit はバイト。
+        // field は [unit-1]uint8 で、使うのは先頭の pad バイトだけ (呼ぶ側は
+        // padding の長さを知らなくてよい)。
+        expected<void> align_padding(Node<Field> f, std::uint64_t unit) {
+            auto at = position();
+            if (at.empty()) {
+                return unexpect_loc_error(f, "input.align where the stream position is not tracked");
+            }
+            auto pad = derived_name("pad", f);
+            if ((unit & (unit - 1)) == 0) {
+                w.writeln(pad, " := ", std::format("({} - ({})&{}) & {}", unit, at, unit - 1, unit - 1));
+            }
+            else {
+                w.writeln(pad, " := ", std::format("({} - ({})%{}) % {}", unit, at, unit, unit));
+            }
+            if (mode == Mode::count) {
+                w.writeln("out += ", pad);
+                return {};
+            }
+            std::string t;
+            if (name_of(a, f).empty()) {
+                t = derived_name("skip", f);
+                w.writeln("var ", t, " [", std::to_string(unit - 1), "]uint8");
+            }
+            else {
+                MAYBE(text, p.expr(lowering::field_ref(lc, f)));
+                t = text;
+            }
+            if (mode == Mode::append) {
+                put_bytes(t + "[:" + pad + "]");
+                return {};
+            }
+            if (!name_of(a, f).empty()) {
+                // 値を使い回しても、前に読んだ padding が後ろに残らないように。
+                w.writeln(t, " = [", std::to_string(unit - 1), "]uint8{}");
+            }
+            if (mode == Mode::reader) {
+                read_full(t + "[:" + pad + "]");
+                return {};
+            }
+            need(pad);
+            w.writeln("copy(", t, "[:], buf[*off:*off+", pad, "])");
+            w.writeln("*off += ", pad);
+            return {};
         }
 
         // 文字列の期待値。読んで比べる / そのまま書く。
@@ -1355,7 +1486,7 @@ namespace {
             if (fmt_type) {
                 MAYBE(tn, p.type_name(fmt_type));
                 w.writeln("var ", name, " ", tn);
-                call_nested(name, format_of(a, fmt_type));
+                MAYBE_VOID(r, call_nested(call, name, format_of(a, fmt_type)));
                 p.locals[name] = tn;
             }
             else if (mode == Mode::slice) {
@@ -1385,8 +1516,7 @@ namespace {
             MAYBE(text, p.expr(v));
             auto t = strip_wrappers(a, v.ref(a)->type);
             if (auto st = t.as_any<StructType>(); st && st.ref(a)->base.as_any<Format>()) {
-                call_nested(text, format_of(a, t));
-                return {};
+                return call_nested(call, text, format_of(a, t));
             }
             auto have = p.type_of(v);
             if (known(have) && have != "uint8" && have != "int8") {
@@ -1747,10 +1877,21 @@ namespace {
                 if (name.empty()) {
                     continue;
                 }
-                MAYBE(t, g.type_name(f.ref(a)->type));
+                const char* why = nullptr;
+                auto unit = lowering::align_bytes(g.lc, f, &why);
+                MAYBE(plain, g.type_name(f.ref(a)->type));
+                auto t = unit ? std::format("[{}]uint8", *unit - 1) : plain;
                 auto [it, fresh] = g.members.try_emplace(name, t);
+                bool padding = unit || g.paddings.contains(name);
+                if (unit) {
+                    g.paddings.insert(name);
+                }
                 if (fresh) {
                     order.push_back(name);
+                }
+                else if (padding && it->second != t) {
+                    // 下のようにスライスへ寄せると、書く側が padding の長さを知る必要が出る。
+                    return unexpect_loc_error(f, "padding field {} has different types in different branches", name);
                 }
                 else if (it->second != t) {
                     // 腕ごとに長さの違う固定長配列 (`[16]u8` / `[4]u8`) はスライスにする。
@@ -1813,6 +1954,11 @@ namespace {
         std::vector<std::string> order;
         MAYBE_VOID(m, collect_members(p, fmt.ref(a)->body, order));
 
+        auto base_name = derived_name("base", fmt);
+        auto pos_name = derived_name("pos", fmt);
+        bool dec_position = needs_position(tables, fmt, true);
+        bool enc_position = needs_position(tables, fmt, false);
+
         // 口ごとに本体を展開する。
         auto expand = [&](Mode mode, bool decode) -> expected<CodeWriter> {
             CodeWriter w;
@@ -1820,6 +1966,14 @@ namespace {
             p.mode = mode;
             p.replaced.clear();
             GoCodec g{p, w, mode};
+            if (needs_position(tables, fmt, decode)) {
+                if (mode == Mode::reader) {
+                    g.pos = pos_name;
+                }
+                else if (mode != Mode::count) {
+                    g.base = base_name;
+                }
+            }
             auto custom = decode ? custom_decode : custom_encode;
             if (custom) {
                 MAYBE_VOID(r, g.run_custom(custom, decode));
@@ -1857,8 +2011,9 @@ namespace {
             }
             w.writeln("}");
         };
-        // state を受け取る format は本体を *Impl にして state を引数で受け、公開の
-        // 口は新しい state を作って呼ぶ (ebm2go の *_impl と同じ形)。
+        // state か位置を受け取る format は本体を *Impl にして引数で受け、公開の
+        // 口は新しい state を作って呼ぶ (ebm2go の *_impl と同じ形)。位置は公開の
+        // 口を呼んだ時点を 0 とする: off や out に既に入っている分は数えない。
         // 本体の最後が return / 抜け出しの無いループなら、末尾の return は届かない (vet が咎める)。
         bool dec_terminal = ends_terminal(a, custom_decode ? custom_decode.ref(a)->body : fmt.ref(a)->body);
         bool enc_terminal = ends_terminal(a, custom_encode ? custom_encode.ref(a)->body : fmt.ref(a)->body);
@@ -1898,25 +2053,25 @@ namespace {
             }
             w.writeln("}");
         };
-        if (dec_states.empty()) {
+        if (dec_states.empty() && !dec_position) {
             func("DecodeSlice(buf []byte, off *int) error", std::move(slice), {}, dec_tail);
             func("Read(r io.Reader) error", std::move(reader), {}, dec_tail);
         }
         else {
             auto args = state_args(a, dec_states);
-            func(std::format("decodeSliceImpl(buf []byte, off *int{}) error", sig(dec_states)), std::move(slice), {}, dec_tail);
-            func(std::format("readImpl(r io.Reader{}) error", sig(dec_states)), std::move(reader), {}, dec_tail);
-            wrapper("DecodeSlice(buf []byte, off *int) error", dec_states, std::format("t.decodeSliceImpl(buf, off{})", args));
-            wrapper("Read(r io.Reader) error", dec_states, std::format("t.readImpl(r{})", args));
+            func(std::format("decodeSliceImpl(buf []byte, off *int{}{}) error", dec_position ? ", " + base_name + " int" : "", sig(dec_states)), std::move(slice), {}, dec_tail);
+            func(std::format("readImpl(r io.Reader{}{}) error", dec_position ? ", " + pos_name + " *int" : "", sig(dec_states)), std::move(reader), {}, dec_tail);
+            wrapper("DecodeSlice(buf []byte, off *int) error", dec_states, std::format("t.decodeSliceImpl(buf, off{}{})", dec_position ? ", -*off" : "", args));
+            wrapper("Read(r io.Reader) error", dec_states, std::format("t.readImpl(r{}{})", dec_position ? ", new(int)" : "", args));
         }
-        if (enc_states.empty()) {
+        if (enc_states.empty() && !enc_position) {
             func("Append(out []byte) ([]byte, error)", std::move(append), {"var err error", "_ = err"}, enc_tail);
         }
         else {
-            func(std::format("appendImpl(out []byte{}) ([]byte, error)", sig(enc_states)), std::move(append),
+            func(std::format("appendImpl(out []byte{}{}) ([]byte, error)", enc_position ? ", " + base_name + " int" : "", sig(enc_states)), std::move(append),
                  {"var err error", "_ = err"}, enc_tail);
             wrapper("Append(out []byte) ([]byte, error)", enc_states,
-                    std::format("t.appendImpl(out{})", state_args(a, enc_states)));
+                    std::format("t.appendImpl(out{}{})", enc_position ? ", -len(out)" : "", state_args(a, enc_states)));
         }
         // 数える本体は state の有無によらず encodedSize で、公開の口は 0 から数え始める。
         func(std::format("encodedSize(out int{}) (int, error)", sig(enc_states)), std::move(count),

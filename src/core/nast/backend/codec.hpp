@@ -232,6 +232,15 @@ namespace brgen::nast::backend::codec {
         // 型で振り分ける。
         expected<void> typed_field(Node<Field> f) {
             auto type = strip_wrappers(a, f.ref(a)->type);
+            // `input.align = n`: 次の境界までの padding。位置の持ち方は言語の口。
+            // バイト境界に無い位置の field は bit_layout が手前で断っている。
+            const char* why = nullptr;
+            if (auto unit = lowering::align_bytes(lc, f, &why)) {
+                return d().align_padding(f, *unit);
+            }
+            if (why) {
+                return unexpect_loc_error(f, "{}", why);
+            }
             if (auto s = type.as_any<StructType>(); s && s.ref(a)->base.as_any<Format>()) {
                 if (named_args(f) || field_args(a, f).positional) {
                     return unexpect_loc_error(f, "nested format with arguments");
