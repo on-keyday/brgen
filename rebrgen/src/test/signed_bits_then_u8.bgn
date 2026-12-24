@@ -1,0 +1,33 @@
+# A group of bits followed by a u8 that exists only under a condition: 24 + 8 and
+# 56 + 8 bits, which fit an integer of 32 and 64 bits. The u8 shares that integer
+# with the group, and its setter takes a u8, not the whole integer.
+
+format SignedBits16ThenU8:
+    lead :u4
+    value :i16
+    tail :u4
+    if value < 0:
+        negative :u8(0xA1)
+    if value == -32768:
+        minimum :u8(0xA2)
+    if value == -1:
+        minus_one :u8(0xA3)
+    end :u8(0xA5)
+
+format SignedBits16ThenU8List:
+    values :[..]SignedBits16ThenU8
+
+format SignedBits48ThenU8:
+    lead :u3
+    value :i48
+    tail :u5
+    if value < 0:
+        negative :u8(0xA1)
+    if value == -140737488355328:
+        minimum :u8(0xA2)
+    if value == -1:
+        minus_one :u8(0xA3)
+    end :u8(0xA5)
+
+format SignedBits48ThenU8List:
+    values :[..]SignedBits48ThenU8

@@ -1334,5 +1334,21 @@
         "source": "$WORK_DIR/src/test/signed_plain.bgn",
         "failure_case": false,
         "hex": true
+    },
+    {
+        "name": "signed_bits_then_u8_i16",
+        "binary": "$WORK_DIR/test/binary_data/signed_bit_field/i16_then_u8.dat",
+        "format_name": "SignedBits16ThenU8List",
+        "source": "$WORK_DIR/src/test/signed_bits_then_u8.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "signed_bits_then_u8_i48",
+        "binary": "$WORK_DIR/test/binary_data/signed_bit_field/i48_then_u8.dat",
+        "format_name": "SignedBits48ThenU8List",
+        "source": "$WORK_DIR/src/test/signed_bits_then_u8.bgn",
+        "failure_case": false,
+        "hex": true
     }
 ]
