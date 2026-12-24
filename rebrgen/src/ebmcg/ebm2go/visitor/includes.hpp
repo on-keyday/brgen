@@ -137,6 +137,69 @@ namespace ebm2go {
         return size && size->value() == 1;
     }
 
+    // Assignment `target = value` when target is a field kept in a shared storage word
+    // (composite field, or a member of a bulk primitive union arm): it has no address, so
+    // assign through its setter. nullopt when target is an ordinary field. visit_value()
+    // gives the value; it is called only for such a field, after the base is visited.
+    inline auto setter_assignment(auto&& ctx, ebm::ExpressionRef target, auto&& visit_value)
+        -> ebmgen::expected<std::optional<std::remove_cvref_t<decltype(visit_value()->to_writer())>>> {
+        using Writer = std::remove_cvref_t<decltype(visit_value()->to_writer())>;
+        auto member = ctx.template get_field<"member">(target);
+        if (!member) {
+            return std::nullopt;
+        }
+        if (auto comp = get_composite_field(ctx, *member)) {
+            auto setter = comp->composite_setter();
+            if (!setter) {
+                return std::nullopt;
+            }
+            MAYBE(base, ctx.template get_field<"base">(target));
+            MAYBE(base_str, ctx.visit(base));
+            MAYBE(value, visit_value());
+            Writer w;
+            MAYBE(member_ident, ctx.identifier(*member));
+            auto base_ = base_str.to_writer();
+            if (ctx.template get_field<"struct_decl.related_variant">(comp->parent_struct)) {
+                auto field_id = ctx.template get_field<"body.id">(*member);
+                if (field_id) {
+                    if (auto variant_type = get_struct_union_member_from_field(ctx, from_weak(*field_id))) {
+                        // variant member composite field: use INIT_CHECK-asserted variable (tmp{type_id})
+                        auto variant_hold = std::format("tmp{}", get_id(*variant_type));
+                        base_ = Writer{};
+                        base_.write(variant_hold);
+                    }
+                }
+            }
+            auto setter_prefix = "Set";
+            if (ctx.config().bool_mapped_func.contains(get_id(setter->id))) {
+                setter_prefix = "set";
+            }
+            w.writeln(base_, ".", std::format("{}{}", setter_prefix, member_ident), "(", value.to_writer(), ")");
+            return w;
+        }
+        auto may_variant = ctx.template get_field<"body.id.id">(*member);
+        if (!may_variant) {
+            return std::nullopt;
+        }
+        if (auto type_ref = get_struct_union_member_from_field(ctx, *may_variant)) {
+            if (ctx.config().bulk_primitive.contains(*type_ref)) {
+                // bulk primitive assignment
+                MAYBE(base, ctx.template get_field<"base.base">(target));
+                MAYBE(base_str, ctx.visit(base));
+                MAYBE(value, visit_value());
+                MAYBE(comp_field, (ctx.template get_field<physical_field>(*type_ref)));
+                MAYBE(setter, comp_field.composite_setter());
+                auto setter_func_name = std::format("set{}", ctx.identifier(setter.id));
+                MAYBE(comp_field_type, ctx.template get_field<"composite_field_decl">(comp_field.composite_field()));
+                MAYBE(cast_str, ctx.visit(comp_field_type.composite_type));
+                Writer w;
+                w.writeln(std::move(base_str.to_writer()), ".", setter_func_name, "(", std::move(cast_str.to_writer()), "(", value.to_writer(), "))");
+                return w;
+            }
+        }
+        return std::nullopt;
+    }
+
     // Whether `target` names a field that shares its storage word with others, i.e. is
     // rendered as a call by Expression_MEMBER_ACCESS_before: it has no address and cannot
     // be assigned to. Ask after visiting the INIT_CHECKs in front of it: they register
