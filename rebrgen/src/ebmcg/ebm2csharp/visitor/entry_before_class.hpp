@@ -683,6 +683,12 @@ DEFINE_VISITOR(entry_before) {
     config.binary_op_custom = [](Context_Expression_BINARY_OP& bctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         if (bctx.bop != ebm::BinaryOp::left_shift && bctx.bop != ebm::BinaryOp::right_shift) {
+            MAYBE(compared, compare_wide_integer_as_enum(bctx, [](bool is_signed, const std::string& value) {
+                return std::format("(({}) ({}))", is_signed ? "long" : "ulong", value);
+            }));
+            if (compared) {
+                return std::move(*compared);
+            }
             return pass;
         }
         MAYBE(l, bctx.visit(bctx.left));
