@@ -29,7 +29,7 @@ DEFINE_VISITOR(Expression_MEMBER_ACCESS_before) {
         MAYBE(base, ctx.visit(ctx.base));
         auto ident = prop_info->member_ident;
         auto& args = prop_info->getter_params.args;
-        if (ctx.config().bool_mapped_func.contains(get_id(prop_info->getter_ref))) {
+        if (ctx.config().bool_mapped_func.contains(get_id(prop_info->getter_ref)) || is_bool_mapped_getter(ctx, prop_info->getter_ref)) {
             ident[0] = std::tolower(ident[0]);
         }
         // Match the parent_struct-prefix rule used by Statement_FUNCTION_DECL:
@@ -63,7 +63,7 @@ DEFINE_VISITOR(Expression_MEMBER_ACCESS_before) {
                 auto variant_hold = std::format("tmp{}", get_id(*variant_type));
                 base_ = CODE(variant_hold);
             }
-            if (ctx.config().bool_mapped_func.contains(get_id(comp->id))) {
+            if (ctx.config().bool_mapped_func.contains(get_id(comp->id)) || is_bool_mapped_getter(ctx, comp->id)) {
                 member_ident[0] = std::tolower(member_ident[0]);
             }
             return CODE(base_, ".", member_ident, "(", args, ")");

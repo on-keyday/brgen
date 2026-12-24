@@ -120,6 +120,23 @@ namespace ebm2go {
                (kind == ebm::TypeKind::UINT || kind == ebm::TypeKind::ARRAY);
     }
 
+    // Whether the getter returning a 1-bit value is emitted as a bool wrapper (exported)
+    // plus the original under a lower-cased name (function_definition_start_wrapper).
+    // Decided from the declaration itself, not from bool_mapped_func, which is filled only
+    // once the getter has been emitted: a format referring to a later one missed it.
+    inline bool is_bool_mapped_getter(auto&& ctx, ebm::StatementRef getter) {
+        auto decl = ctx.template get_field<"func_decl">(getter);
+        if (!decl || !ebmcodegen::util::is_getter_func(decl->kind)) {
+            return false;
+        }
+        auto ret = ctx.get(decl->return_type);
+        if (!ret) {
+            return false;
+        }
+        auto size = ret->body.size();
+        return size && size->value() == 1;
+    }
+
     // Whether `target` names a field that shares its storage word with others, i.e. is
     // rendered as a call by Expression_MEMBER_ACCESS_before: it has no address and cannot
     // be assigned to. Ask after visiting the INIT_CHECKs in front of it: they register
