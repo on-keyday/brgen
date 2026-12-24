@@ -772,6 +772,10 @@ DEFINE_VISITOR(entry_before) {
             MAYBE(value, array_default(array_default, dctx.type));
             return Result(value);
         }
+        if (type.body.kind == ebm::TypeKind::ENUM) {
+            MAYBE(enum_type, dctx.visit(dctx.type));
+            return CODE("@as(", enum_type.to_writer(), ", @enumFromInt(0))");
+        }
         // A recursive struct value is ?*T, null until decoded.
         if (type.body.kind == ebm::TypeKind::RECURSIVE_STRUCT) {
             return CODE("null");

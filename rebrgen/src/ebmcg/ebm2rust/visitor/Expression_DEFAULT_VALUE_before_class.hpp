@@ -27,7 +27,7 @@ DEFINE_VISITOR(Expression_DEFAULT_VALUE_before) {
         MAYBE(length, typ.body.length());
         return CODE("[Default::default();", std::format("{}", length.value()), "]");
     }
-    if (typ.body.kind == ebm::TypeKind::STRUCT || typ.body.kind == ebm::TypeKind::RECURSIVE_STRUCT) {
+    if (typ.body.kind == ebm::TypeKind::ENUM || typ.body.kind == ebm::TypeKind::STRUCT || typ.body.kind == ebm::TypeKind::RECURSIVE_STRUCT) {
         // Default::default() に委ねる: 左辺の型注釈から型推論されるため struct 名を
         // ここで書く必要がない。書くと `StructName<'a>` の `<'a>` が式位置で構文エラーになる。
         return CODE("Default::default()");

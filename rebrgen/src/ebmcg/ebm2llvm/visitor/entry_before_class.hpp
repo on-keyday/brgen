@@ -1516,6 +1516,12 @@ DEFINE_VISITOR(entry_before) {
             }
         }
     };
+    config.default_value_custom = [](Context_Expression_DEFAULT_VALUE& ctx) -> expected<Result> {
+        if (ctx.is(ebm::TypeKind::ENUM, ctx.type)) {
+            return CODE("0");  // the value of an enum is an integer
+        }
+        return pass;
+    };
     config.type_cast_custom = [convert_integer](Context_Expression_TYPE_CAST& ctx) -> expected<Result> {
         MAYBE(converted, convert_integer(ctx));
         MAYBE(extension, sign_extension_of_cast(ctx));
