@@ -1,0 +1,26 @@
+# Lengths that do not fit in a signed 32 or 64 bit integer, or whose size in bytes does not.
+# The input is always shorter than that, so they are decode errors.
+
+format ArrU32:
+    n :u32
+    x :[n]u8
+
+format ArrU64:
+    n :u64
+    x :[n]u8
+
+format Arr16U64:
+    n :u64
+    x :[n]u16
+
+format LenElem:
+    a :u8
+    b :u8
+
+format ArrStU64:
+    n :u64
+    x :[n]LenElem
+
+format ArrUnder:
+    n :u8
+    x :[n - 5]u8
