@@ -891,8 +891,7 @@ DEFINE_VISITOR(entry_before) {
                 else {
                     w.writeln("{");
                     w.writeln("let _sz = ", size, " as usize;");
-                    w.writeln(mut_target, ".resize(_sz,0);");
-                    w.writeln(io_name, ".read_exact(", (zero_copy ? "" : "&mut "), mut_target, ")", ebm2rust::map_io_err(true, err_loc, is_async), ";");
+                    ebm2rust::write_read_vec(w, io_name, std::string(zero_copy ? "" : "&mut ") + mut_target, ebm2rust::map_io_err(true, err_loc, is_async));
                     append_offset(w, "_sz");
                     w.writeln("}");
                 }

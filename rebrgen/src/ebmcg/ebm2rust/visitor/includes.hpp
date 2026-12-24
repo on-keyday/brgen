@@ -23,6 +23,19 @@ namespace ebm2rust {
                            is_decode ? "DecodeError" : "EncodeError", loc);
     }
 
+    // Reads `_sz` bytes into the Vec that `vec` borrows. A reader does not tell how much is
+    // left, so the Vec grows with what was really read: a length far beyond the input ends
+    // in an error of read_exact, not in an allocation of that size.
+    void write_read_vec(auto& w, const std::string& io_name, const std::string& vec, const std::string& map_err) {
+        w.writeln("let _buf = ", vec, ";");
+        w.writeln("_buf.clear();");
+        w.writeln("while _buf.len() < _sz {");
+        w.indent_writeln("let _have = _buf.len();");
+        w.indent_writeln("_buf.resize(_have + (_sz - _have).min(0x10000), 0);");
+        w.indent_writeln(io_name, ".read_exact(&mut _buf[_have..])", map_err, ";");
+        w.writeln("}");
+    }
+
     constexpr bool add_flag(FunctionFlags& flags, FunctionFlags flag) {
         flags = static_cast<FunctionFlags>(static_cast<std::uint64_t>(flags) | static_cast<std::uint64_t>(flag));
         return true;
