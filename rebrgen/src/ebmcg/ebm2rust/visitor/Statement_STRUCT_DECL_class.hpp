@@ -157,7 +157,7 @@ DEFINE_VISITOR(Statement_STRUCT_DECL) {
     w.writeln("}");
 
     if (needs_manual_default) {
-        w.writeln("impl", lifetime, " Default for ", name, lifetime, " {");
+        w.writeln("impl", lifetime, " std::default::Default for ", name, lifetime, " {");
         {
             auto impl_scope = w.indent_scope();
             w.writeln("fn default() -> Self {");

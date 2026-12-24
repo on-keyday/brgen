@@ -21,6 +21,19 @@
 #include "ebmcodegen/stub/url.hpp"
 DEFINE_VISITOR(entry_before) {
     auto& config = ctx.config();
+    // The generated code uses these types without a path, so a format or an enum cannot have their
+    // names. r# is for keywords only.
+    ctx.module().set_identifier_modifier(
+        [&visitor = ctx.visitor](ebm::StatementRef ref, std::string& name) {
+            InitialContext ictx{.visitor = visitor};
+            if (name != "Error" && name != "Option" && name != "Result" && name != "Vec" && !(name == "Cow" && ictx.flags().zero_copy)) {
+                return;
+            }
+            const auto kind = ictx.get_kind(ref);
+            if (kind == ebm::StatementKind::STRUCT_DECL || kind == ebm::StatementKind::ENUM_DECL) {
+                name += "_";
+            }
+        });
     config.variable_define_keyword = "let mut";
     config.immutable_variable_define_keyword = "let";
     config.constant_define_keyword = "const";
@@ -1065,7 +1078,7 @@ DEFINE_VISITOR(entry_before) {
             w.writeln("}");
         }
         w.writeln("}");
-        w.writeln("impl From<std::num::TryFromIntError> for Error {");
+        w.writeln("impl std::convert::From<std::num::TryFromIntError> for Error {");
         {
             auto s = w.indent_scope();
             w.writeln("fn from(e: std::num::TryFromIntError) -> Self {");
