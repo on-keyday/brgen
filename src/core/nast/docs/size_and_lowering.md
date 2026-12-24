@@ -1171,6 +1171,44 @@ Walker が使う):
 
 example/ と rebrgen/src/test の nast2go で、前者 43 行 / 後者 11 行。出力は文だけが変わった。
 
+### 組めない群の調査 (2026-12-24、EBM main c8d6131a と比べた)
+
+確認済み (nast2go と、ebmgen → ebm2go → go vet。値の往復は EBM 側では未実行):
+
+| 形 | nast2go | EBM (main) | 区分 |
+|---|---|---|---|
+| 経路で field の bit 位置が変わる (routed_bits_merge) | 断る | 通る (実行時の offset) | R1 |
+| 2 バイト以上で対角を外れる (little × msb など) | 断る | 通る | R2 |
+| bit 順が native の byte 順に従う | 断る | 通る | R3 |
+| 平らな群が 64 bit を超える | 断る | ebm2go が失敗 | R4 |
+| 定数個の bit 配列 `[54]u1` | 断る | ebmgen が失敗 | R6 |
+| 子の format が byte に揃わず、親の群の中で閉じる | 子も親も断る | vet が失敗 | F |
+| format が byte に揃わずに終わる | 断る | 読み書きが not implemented | K |
+| 一部の経路が揃わずに format が終わる | 断る | vet が失敗 | K |
+| 群の途中で byte を読む (input.get) | 断る | ebm2go が失敗 | K |
+| 可変個の bit 配列 `[n]u1` | 断る | not implemented | K |
+| 揃わない位置の byte 配列 | 断る | vet が失敗 | R6 の延長 (対象外) |
+
+- K は byte 単位の IO で表せないもので、断ったまま (上の「断る理由の 2 種類」の前者)。
+  corpus で 31 宣言
+- routed_bits_* の 7 入力のうち、nast2go は merge (R1) 以外の 6 つを出せる
+- 増える見込み (nast2go、corpus): R1 +1 (complex_case HighEdge)、R2 +3 (hci HCICommand /
+  ACLData、bit_fields LSBProiorLayout)、R3 +2 (bpf Instruction、test_cases NativeBitField)、
+  R4 +1 (bit_fields BitFields)、R6 +1 (ipv6addr LinkLocalUnicast)、F +1 (3gpp LteMib)。
+  最大 9。群を根にする連鎖は ac3 Ac3Syncframe ← Ac3Bsi (K) の 1 件だけ
+
+案 (未実装。順は R1 → R4 → R3 → R6。R2 は意味の確定が先、F は着手しない):
+
+- R1: routed_bit_group で断らず、群の中の位置を実行時の変数で持つ。Walker::routed の
+  fetch / flush の位置と長さを式で受ける
+- R2: 意味を ebmgen の transform/bit_fields.cpp に合わせる。象限の意味を nast で新しく
+  決めるならユーザーの判断
+- R3: lsb / msb の両方で組み、`IsLittleEndian(order=null)` の If の 2 つの腕にする
+- R4: 平らな群を「経路 1 本の routed group」として組む。1 つの field が 8 byte を跨ぐ
+  ときだけ断る
+- R6: `[N]uK` (N は定数、K < 8) を N 個の要素に展開し、target を `arr[i]` にする
+- F: 子が平らな field だけなら親の群に展開する
+
 ### nast2go (2026-11-18 作り直し、`backends/go` + `backend/codec.hpp`)
 
 §1 の初代は AST から直に codec を書いて止まった。2026-11-09 の 2 代目は
