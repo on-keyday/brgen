@@ -1,0 +1,40 @@
+# format の値が整数の要る所に来る形。nast2go は暗黙の変換を配列の長さだけで行い
+# (lowering/implicit_int)、ほかの所は理由つきで断る (backends/go/refuse_test.cmake)。
+format Leb:
+    value :u64
+    fn u64() -> u64:
+        return value
+
+fn take(x :u64) -> u64:
+    return x
+
+format ExplicitCast:
+    len :Leb
+    data :[u64(len)]u8
+
+format Arg:
+    len :Leb
+    data :[take(len)]u8
+
+format Ret:
+    len :Leb
+    fn n() -> u64:
+        return len
+    data :[n()]u8
+
+format Asg:
+    len :Leb
+    fn n() -> u64:
+        x := u64(0)
+        x = len
+        return x
+    data :[n()]u8
+
+format Idx:
+    len :Leb
+    tbl :[4]u8
+    data :[tbl[len]]u8
+
+format Len:
+    len :Leb
+    data :[len]u8   # これだけは通る

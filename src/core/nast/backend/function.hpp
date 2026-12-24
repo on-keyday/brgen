@@ -50,8 +50,9 @@ namespace brgen::nast::backend {
         return s ? s.ref(a)->base.as_any<Format>() : Node<Format>{};
     }
 
-    // 関数として呼べる fn か。今はトップレベルの fn だけ (format のメソッドを除く)。
-    // メソッドを加えるときはここを変える。
+    // 関数として呼べる fn か。トップレベルの fn だけ (format のメソッドを除く)。
+    // メソッドは method_owner / callee_method で別に扱う (メソッドを綴らない言語は
+    // callee_fn だけを見れば、メソッドの呼び出しを関数の呼び出しと取り違えない)。
     inline bool callable_fn(Arena& a, Node<Function> fn) {
         return fn && !fn.ref(a)->belong.as_any<Format>();
     }
@@ -131,12 +132,11 @@ namespace brgen::nast::backend {
         return ends_terminal(a, b);
     }
 
-    // fn encode が encode する値の field に代入するか (self、field の名前、そこから始まる
-    // メンバ参照 / 添字の連鎖)。encode は値を変えない: 代入すると、書く関数と大きさを
-    // 数える関数を呼ぶたびに値が変わる (大きさを数えた後の encode が違うバイトを出す)。
-    inline expected<void> check_custom_encode(Arena& a, SideTables& tables, Node<Function> custom_encode) {
-        std::optional<expected<void>> bad;
-        visit_all(a, custom_encode.ref(a)->body, [&](NodeAny n) {
+    // 本体の中で、自分の field (self か field の名前、またはそれを根にする
+    // メンバ / 添字の連鎖) へ代入している文。無ければ空。fn encode とメソッドの検査が使う。
+    inline NodeAny assigns_own_field(Arena& a, SideTables& tables, Node<Body> body) {
+        NodeAny bad;
+        visit_all(a, body, [&](NodeAny n) {
             auto as = n.as_any<Assign>();
             if (!as) {
                 return true;
@@ -159,14 +159,69 @@ namespace brgen::nast::backend {
                 field = res && res->target.as_any<Field>();
             }
             if (field) {
-                bad = unexpect_loc_error(n, "fn encode assigns to a field of the value being encoded");
+                bad = n;
             }
             return !bad;
         });
-        if (bad) {
-            return std::move(*bad);
+        return bad;
+    }
+
+    // fn encode が encode する値の field に代入するか。encode は値を変えない: 代入すると、
+    // 書く関数と大きさを数える関数を呼ぶたびに値が変わる (大きさを数えた後の encode が
+    // 違うバイトを出す)。
+    inline expected<void> check_custom_encode(Arena& a, SideTables& tables, Node<Function> custom_encode) {
+        if (auto bad = assigns_own_field(a, tables, custom_encode.ref(a)->body)) {
+            return unexpect_loc_error(bad, "fn encode assigns to a field of the value being encoded");
         }
         return {};
+    }
+
+    // format のメソッドか: format の中の fn で、手書きの encode / decode でないもの。
+    inline Node<Format> method_owner(Arena& a, SideTables& tables, Node<Function> fn) {
+        auto owner = fn ? fn.ref(a)->belong.as_any<Format>() : Node<Format>{};
+        if (!owner) {
+            return nullref;
+        }
+        if (auto* st = tables.table<FormatState>().get(owner); st && (st->decode_custom == fn || st->encode_custom == fn)) {
+            return nullref;
+        }
+        return owner;
+    }
+
+    // メソッドの呼び出し。`x.m()` なら base が x、format の中の裸の `m()` なら base は空。
+    // 解決先は bind の Resolution のとおり (宣言より前で呼んでいても同じ)。
+    struct MethodCall {
+        Node<Function> fn;
+        Node<Format> owner;
+        Node<Expr> base;
+    };
+
+    inline std::optional<MethodCall> callee_method(Arena& a, SideTables& tables, Node<Call> c) {
+        auto callee = strip_paren(a, c.ref(a)->callee);
+        Node<Expr> base;
+        const Resolution* res = nullptr;
+        if (auto ref = callee.as_any<Reference>()) {
+            res = tables.table<Resolution>().get(ref.ref(a)->name);
+        }
+        else if (auto m = callee.as_any<MemberAccess>()) {
+            res = tables.table<Resolution>().get(m.ref(a)->member);
+            base = m.ref(a)->base;
+        }
+        auto fn = res ? res->target.as_any<Function>() : Node<Function>{};
+        auto owner = method_owner(a, tables, fn);
+        if (!owner) {
+            return std::nullopt;
+        }
+        return MethodCall{fn, owner, base};
+    }
+
+    // メソッドとして綴れるか。check_plain_function の条件に加えて、値を読むだけであること
+    // (field に代入すると、呼ぶたびに値が変わる)。
+    inline expected<void> check_method(Arena& a, SideTables& tables, Node<Function> fn) {
+        if (auto bad = assigns_own_field(a, tables, fn.ref(a)->body)) {
+            return unexpect_loc_error(bad, "method {} assigns to a field", name_of(a, fn));
+        }
+        return check_plain_function(a, tables, fn);
     }
 
 }  // namespace brgen::nast::backend

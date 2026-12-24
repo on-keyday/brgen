@@ -184,6 +184,7 @@ add_library(nast_core STATIC
     "lowering/conditional.cpp"
     "lowering/endian_variable.cpp"
     "lowering/enum_defined.cpp"
+    "lowering/implicit_int.cpp"
     "lowering/field_io.cpp"
     "lowering/follow.cpp"
     "lowering/int_bytes.cpp"
@@ -314,6 +315,14 @@ endif()
 
 # 解析 / lowering / 条件式。期待値は test/pipeline_test.cpp に直に書いてある。
 add_test(NAME nast_pipeline COMMAND nast_pipeline_test "${NAST_DIR}/testdata")
+
+# nast2go が整数の要る所に来た format の値を理由つきで断ること。
+if(TARGET nast2go)
+    add_test(NAME nast2go_refuse_format_value
+             COMMAND ${CMAKE_COMMAND} -DNAST2GO=$<TARGET_FILE:nast2go>
+                     -DINPUT=${NAST_DIR}/testdata/format_value.bgn
+                     -P ${NAST_DIR}/backends/go/refuse_test.cmake)
+endif()
 
 # Windows では futils が dll なので、実行できるように隣へ置く。
 # Windows では futils が dll なので、実行できるように隣へ置く。

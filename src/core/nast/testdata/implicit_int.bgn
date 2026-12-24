@@ -1,0 +1,27 @@
+# 暗黙の変換 (lowering/implicit_int) の選び方。
+format One:
+    value :u64
+    fn u64() -> u64:
+        return value
+
+format Two:
+    value :u64
+    fn u64() -> u64:
+        return value
+    fn u32() -> u32:
+        return u32(value)
+
+format NotCast:
+    value :u64
+    fn u32() -> u64:
+        return value
+
+format Uses:
+    one :One
+    by_one :[one]u8
+    two :Two
+    by_two :[two]u8
+    narrow :u32
+    two == narrow   # 拾わない (元の front end は拒否する)
+    nc :NotCast
+    by_nc :[nc]u8
