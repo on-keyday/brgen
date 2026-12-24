@@ -2791,11 +2791,26 @@ namespace {
         {
             auto s = w.indent_scope();
             for (auto& m : r->members) {
+                auto* cv = m.ref(a)->value ? tables.table<ConstantValue>().get(m.ref(a)->value) : nullptr;
+                if (cv && cv->kind == EvalKind::integer && cv->is_negative) {
+                    // 負の値 (webauthn の `Ed25519 = -8`)。符号つきの下地にだけ入る。
+                    auto bits = int_bits_of(base);
+                    if (!base.starts_with("int") || (bits == 0 && base != "int") || (bits > 0 && bits < 64 && cv->integer > (std::uint64_t{1} << (bits - 1))) ||
+                        (bits == 64 && cv->integer > (std::uint64_t{1} << 63))) {
+                        return unexpect_loc_error(m, "enum member value -{} does not fit in {}", cv->integer, base);
+                    }
+                    w.writeln(name, camel(name_of(a, m)), " ", name, " = -", std::to_string(cv->integer));
+                    continue;
+                }
                 auto v = const_uint(a, tables, m.ref(a)->value);
                 if (!v) {
                     return unexpect_loc_error(m, "enum member whose value is not a constant");
                 }
-                if (auto bits = int_bits_of(base); bits > 0 && bits < 64 && *v >> bits) {
+                auto bits = int_bits_of(base);
+                if (base.starts_with("int") && bits > 0) {
+                    bits -= 1;  // 符号つきの正の値は 1 ビット少ない
+                }
+                if (bits > 0 && bits < 64 && *v >> bits) {
                     return unexpect_loc_error(m, "enum member value {} does not fit in {}", *v, base);
                 }
                 w.writeln(name, camel(name_of(a, m)), " ", name, " = ", std::to_string(*v));

@@ -1,0 +1,3 @@
+# PublicKeyCredentialParam: alg ES256 (COSE -7, RFC 9053), type public-key
+ff ff ff f9 # alg -7 as i32
+55 # type public_key

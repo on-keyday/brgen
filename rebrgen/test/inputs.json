@@ -726,5 +726,21 @@
         "source": "$WORK_DIR/../example/http.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "webauthn_param_es256",
+        "binary": "$WORK_DIR/test/binary_data/webauthn/param_es256.dat",
+        "format_name": "PublicKeyCredentialParam",
+        "source": "$WORK_DIR/../example/webauthn.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "webauthn_param_rs1",
+        "binary": "$WORK_DIR/test/binary_data/webauthn/param_rs1.dat",
+        "format_name": "PublicKeyCredentialParam",
+        "source": "$WORK_DIR/../example/webauthn.bgn",
+        "failure_case": false,
+        "hex": true
     }
 ]
