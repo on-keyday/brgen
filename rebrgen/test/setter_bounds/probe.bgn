@@ -1,0 +1,25 @@
+# The setters of the fields of bit groups. run.py sets each field to the largest
+# value that fits, the next one, the largest of the type and, for a signed field,
+# both ends; a value that does not fit fails and leaves the field unchanged.
+enum E:
+    :u3
+    zero
+    five = 5
+
+format P:
+    # a group of 8 bits: unsigned and signed
+    a :u3
+    b :i5
+    # a group of 8 bits: a single bit, an enum
+    flag :u1
+    e :E
+    c :u4
+    # a group of 16 bits: a field of 8 bits takes every value of its type
+    p :u4
+    q :u8
+    r :u4
+    # a union folded into one word (Go and Rust): the arm checks the width too
+    tag :u1
+    match tag:
+        0 => x :u7
+        1 => y :u7
