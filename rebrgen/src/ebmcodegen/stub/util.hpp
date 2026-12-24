@@ -600,6 +600,42 @@ namespace ebmcodegen::util {
         return result;
     }
 
+    // Formats written inside a struct (`inner :format:`, `x :format Item:`) are
+    // listed only in the struct's nested_types, never in the program block, so the
+    // generator that emits the struct has to emit them too. `emit` receives the code
+    // of each nested struct, visited the usual way.
+    // A named nested format is emitted under its own name next to the other types,
+    // so a name that another struct or enum already has is refused with a reason.
+    // Unnamed ones keep their numbered name.
+    ebmgen::expected<void> visit_nested_types(auto&& ctx, const ebm::StructDecl& decl, auto&& emit) {
+        auto nested = decl.nested_types();
+        if (!nested) {
+            return {};
+        }
+        for (auto& ref : nested->container) {
+            MAYBE(nested_stmt, ctx.get(ref));
+            auto nested_struct = nested_stmt.body.struct_decl();
+            if (nested_struct && !is_nil(nested_struct->name)) {
+                auto nested_name = ctx.identifier(ref);
+                size_t same = 0;
+                for (auto& stmt : ctx.module().module().statements) {
+                    if (stmt.body.kind != ebm::StatementKind::STRUCT_DECL && stmt.body.kind != ebm::StatementKind::ENUM_DECL) {
+                        continue;
+                    }
+                    if (ctx.identifier(stmt.id) == nested_name) {
+                        same++;
+                    }
+                }
+                if (same > 1) {
+                    return ebmgen::unexpect_error("nested format {} in {} has the same type name as another type", nested_name, ctx.identifier());
+                }
+            }
+            MAYBE(code, ctx.visit(ref));
+            MAYBE_VOID(emitted, emit(code));
+        }
+        return {};
+    }
+
     void convert_location_info(auto&& ctx, auto&& loc_writer) {
         auto& visitor = get_visitor(ctx);
         auto& m = visitor.module_;
