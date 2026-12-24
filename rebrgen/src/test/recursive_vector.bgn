@@ -1,0 +1,5 @@
+# A list of formats inside of the format itself.
+format Tree:
+    count :u8
+    children :[count]Tree
+    value :u8

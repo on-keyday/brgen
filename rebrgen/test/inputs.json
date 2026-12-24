@@ -2766,5 +2766,61 @@
         "source": "$WORK_DIR/src/test/huge_length.bgn",
         "failure_case": false,
         "hex": true
+    },
+    {
+        "name": "recursive_field_leaf",
+        "binary": "$WORK_DIR/test/binary_data/recursive_field/recursive_field_leaf.dat",
+        "format_name": "Chain",
+        "source": "$WORK_DIR/src/test/recursive_field.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "recursive_field_chain",
+        "binary": "$WORK_DIR/test/binary_data/recursive_field/recursive_field_chain.dat",
+        "format_name": "Chain",
+        "source": "$WORK_DIR/src/test/recursive_field.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "recursive_field_pair",
+        "binary": "$WORK_DIR/test/binary_data/recursive_field/recursive_field_pair.dat",
+        "format_name": "Chain",
+        "source": "$WORK_DIR/src/test/recursive_field.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "recursive_field_cut",
+        "binary": "$WORK_DIR/test/binary_data/recursive_field/recursive_field_cut.dat",
+        "format_name": "Chain",
+        "source": "$WORK_DIR/src/test/recursive_field.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "recursive_vector_tree",
+        "binary": "$WORK_DIR/test/binary_data/recursive_vector/recursive_vector_tree.dat",
+        "format_name": "Tree",
+        "source": "$WORK_DIR/src/test/recursive_vector.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "recursive_vector_leaf",
+        "binary": "$WORK_DIR/test/binary_data/recursive_vector/recursive_vector_leaf.dat",
+        "format_name": "Tree",
+        "source": "$WORK_DIR/src/test/recursive_vector.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "recursive_vector_cut",
+        "binary": "$WORK_DIR/test/binary_data/recursive_vector/recursive_vector_cut.dat",
+        "format_name": "Tree",
+        "source": "$WORK_DIR/src/test/recursive_vector.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]
