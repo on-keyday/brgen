@@ -202,6 +202,21 @@ namespace CODEGEN_NAMESPACE {
         return TsIntInfo{.is_signed = t->body.kind == ebm::TypeKind::INT, .bits = t->body.size()->value()};
     }
 
+    // --use-bigint: integers wider than 32 bits are bigint
+    inline bool ts_is_bigint_type(auto& ctx, ebm::TypeRef type) {
+        auto info = ts_int_info(ctx, type);
+        return info && info->bits > 32;
+    }
+
+    // Whether an expression gives a bigint with --use-bigint. A length counted by JS
+    // is a number whatever type the EBM gives it.
+    inline bool ts_is_bigint_expr(auto& ctx, ebm::ExpressionRef ref) {
+        auto expr = ctx.get(ref);
+        return expr && expr->body.kind != ebm::ExpressionKind::ARRAY_SIZE &&
+               expr->body.kind != ebm::ExpressionKind::GET_REMAINING_BYTES &&
+               ts_is_bigint_type(ctx, expr->body.type);
+    }
+
     inline bool ts_is_bitwise(ebm::BinaryOp bop) {
         return bop == ebm::BinaryOp::left_shift || bop == ebm::BinaryOp::right_shift ||
                bop == ebm::BinaryOp::bit_and || bop == ebm::BinaryOp::bit_or || bop == ebm::BinaryOp::bit_xor;
@@ -1285,19 +1300,8 @@ DEFINE_VISITOR(entry_before) {
         if (!use_bigint) {
             return pass;
         }
-        auto renders_as_bigint = [](const ebm::TypeBody& tb) {
-            if (tb.kind != ebm::TypeKind::INT && tb.kind != ebm::TypeKind::UINT) {
-                return false;
-            }
-            if (auto sz = tb.size()) {
-                return sz->value() > 32;
-            }
-            return false;
-        };
-        MAYBE(target_t, actx.template get_field<"target.body.type.instance">());
-        MAYBE(value_t, actx.template get_field<"value.body.type.instance">());
-        const bool target_bigint = renders_as_bigint(target_t.body);
-        const bool value_bigint = renders_as_bigint(value_t.body);
+        const bool target_bigint = ts_is_bigint_expr(actx, actx.target);
+        const bool value_bigint = ts_is_bigint_expr(actx, actx.value);
         if (target_bigint == value_bigint) {
             return pass;
         }
@@ -1394,6 +1398,18 @@ DEFINE_VISITOR(entry_before) {
         return pass;
     };
 
+    if (use_bigint) {
+        config.index_access_custom = [](Context_Expression_INDEX_ACCESS& ictx) -> expected<Result> {
+            using namespace CODEGEN_NAMESPACE;
+            if (!ts_is_bigint_expr(ictx, ictx.index)) {
+                return pass;
+            }
+            MAYBE(base, ictx.visit(ictx.base));
+            MAYBE(index, ictx.visit(ictx.index));
+            return CODE(base.to_writer(), "[Number(", tidy_condition_brace(index.to_string()), ")]");
+        };
+    }
+
     // Bitwise operations on ints of up to 32 bits (see ts_render_int32)
     // and, without --use-bigint, on wider ones (see ts_render_bigint).
     // `==` on arrays compares the identity in JS, so byte arrays go through a helper.
@@ -1486,24 +1502,12 @@ DEFINE_VISITOR(entry_before) {
     // wrapping in type_cast_custom above.
     config.binary_op_wrapper = [use_bigint](Context_Expression_BINARY_OP& bctx, Result& left, Result& right) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
-        auto renders_as_bigint = [use_bigint](const ebm::TypeBody& tb) {
-            if (!use_bigint) {
-                return false;
-            }
-            if (tb.kind != ebm::TypeKind::INT && tb.kind != ebm::TypeKind::UINT) {
-                return false;
-            }
-            if (auto sz = tb.size()) {
-                return sz->value() > 32;
-            }
-            return false;
-        };
         MAYBE(left_expr, bctx.get(bctx.left));
         MAYBE(right_expr, bctx.get(bctx.right));
         MAYBE(left_t, bctx.get(left_expr.body.type));
         MAYBE(right_t, bctx.get(right_expr.body.type));
-        const bool left_bigint = renders_as_bigint(left_t.body);
-        const bool right_bigint = renders_as_bigint(right_t.body);
+        const bool left_bigint = use_bigint && ts_is_bigint_expr(bctx, bctx.left);
+        const bool right_bigint = use_bigint && ts_is_bigint_expr(bctx, bctx.right);
         // `/` on numbers is a float division; the EBM means an integer one
         // (bigint division already truncates).
         if (bctx.bop == ebm::BinaryOp::div && !left_bigint && !right_bigint &&
@@ -1530,7 +1534,7 @@ DEFINE_VISITOR(entry_before) {
     // coerce implicitly; emitting `number(x)` would be a TypeError because
     // `number` isn't a callable. Likewise `bigint(x)` is invalid; we use
     // the `BigInt`/`Number` builtins instead.
-    auto render_type_cast = [use_bigint](Context_Expression_TYPE_CAST& tctx) -> expected<Result> {
+    auto render_type_cast = [use_bigint, is_js](Context_Expression_TYPE_CAST& tctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         MAYBE(target_t, tctx.get(tctx.type));
         if (auto lw = tctx.type_cast_desc.cast_call()) {
@@ -1572,23 +1576,9 @@ DEFINE_VISITOR(entry_before) {
         }
         MAYBE(src, tctx.visit(src_expr_id));
 
-        auto renders_as_bigint = [use_bigint](const ebm::TypeBody& tb) {
-            if (!use_bigint) {
-                return false;
-            }
-            if (tb.kind != ebm::TypeKind::INT && tb.kind != ebm::TypeKind::UINT) {
-                return false;
-            }
-            if (auto sz = tb.size()) {
-                return sz->value() > 32;
-            }
-            return false;
-        };
         const auto tk = target_t.body.kind;
-        const bool target_bigint = renders_as_bigint(target_t.body);
-        MAYBE(rendered_t, tctx.get(source_type));
-        // `.length` is a number whatever type the EBM gives it
-        const bool source_bigint = renders_as_bigint(rendered_t.body) && !tctx.is(ebm::ExpressionKind::ARRAY_SIZE, src_expr_id);
+        const bool target_bigint = use_bigint && ts_is_bigint_type(tctx, tctx.type);
+        const bool source_bigint = use_bigint && ts_is_bigint_type(tctx, source_type) && ts_is_bigint_expr(tctx, src_expr_id);
 
         // Variants render as `T | U | ...` unions; structural casts onto
         // composite types drop at runtime.
@@ -1599,6 +1589,17 @@ DEFINE_VISITOR(entry_before) {
         }
         if (tk == ebm::TypeKind::BOOL) {
             return CODE("Boolean(", src.to_writer(), ")");
+        }
+        if (auto rendered = tctx.get(source_type); use_bigint && rendered && rendered->body.kind == ebm::TypeKind::VARIANT) {
+            // The setter of a property takes u8 | u64 as number | bigint, and an arm holds one of them
+            MAYBE(variant, rendered->body.variant_desc());
+            const bool has_bigint = std::ranges::any_of(variant.members.container, [&](auto& member) { return ts_is_bigint_type(tctx, member); });
+            if (target_bigint) {
+                return CODE("BigInt(", src.to_writer(), is_js ? "" : " as number | bigint", ")");
+            }
+            if (has_bigint && (target_int || tk == ebm::TypeKind::ENUM)) {
+                return CODE("Number(", src.to_writer(), ")");
+            }
         }
         const bool needs_wrap = target_int && source_int && ts_cast_needs_wrap(tctx, *source_int, *target_int, src_expr_id);
         if (target_bigint && needs_wrap) {
@@ -1626,7 +1627,7 @@ DEFINE_VISITOR(entry_before) {
         // Both bigint or both number -> the cast is a no-op at the JS layer.
         return src;
     };
-    config.type_cast_custom = [render_type_cast, is_js](Context_Expression_TYPE_CAST& tctx) -> expected<Result> {
+    config.type_cast_custom = [render_type_cast, use_bigint, is_js](Context_Expression_TYPE_CAST& tctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         MAYBE(value, render_type_cast(tctx));
         if (is_js) {
@@ -1650,6 +1651,9 @@ DEFINE_VISITOR(entry_before) {
             MAYBE(variant, source_type.body.variant_desc());
             bool narrows = false;
             for (auto& alternative : variant.members.container) {
+                if (use_bigint && target_kind != ebm::TypeKind::ENUM && ts_int_info(tctx, tctx.type) && ts_is_bigint_type(tctx, alternative)) {
+                    return value;  // converted by BigInt() or Number()
+                }
                 MAYBE(alternative_name, tctx.visit(alternative));
                 narrows = narrows || alternative_name.to_string() != type_name.to_string();
             }
@@ -1732,7 +1736,8 @@ DEFINE_VISITOR(entry_before) {
                             all_numeric = false;
                             break;
                         }
-                        fields.write(first ? "" : ", ", dctx.identifier(field_ref), ": 0");
+                        const bool is_bigint = use_bigint && ts_is_bigint_type(dctx, fd->field_type);
+                        fields.write(first ? "" : ", ", dctx.identifier(field_ref), is_bigint ? ": 0n" : ": 0");
                         first = false;
                     }
                     if (all_numeric && !first) {
