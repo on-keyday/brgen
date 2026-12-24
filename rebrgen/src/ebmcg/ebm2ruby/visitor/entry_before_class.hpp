@@ -231,6 +231,21 @@ DEFINE_VISITOR(entry_before) {
         return CODELINE("raise \"", text, "\"");
     };
 
+    // Struct types: the full constant path (`F::Struct36::Struct78`). A variant
+    // alternative's class is nested in the class that holds the union field, and
+    // Ruby's lexical constant lookup from a method of the outer format does not
+    // see a class nested more than one level down.
+    config.struct_type_custom = [](Context_Type_STRUCT& ctx) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        MAYBE(name, get_identifier_layer_str(ctx, from_weak(ctx.id), "::"));
+        return Result(name);
+    };
+    config.recursive_struct_type_custom = [](Context_Type_RECURSIVE_STRUCT& ctx) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        MAYBE(name, get_identifier_layer_str(ctx, from_weak(ctx.id), "::"));
+        return Result(name);
+    };
+
     // Init check: Ruby `is_a?` for union/variant type guards.
     config.init_check_visitor = [](Context_Statement_INIT_CHECK& ctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
