@@ -875,6 +875,14 @@ DEFINE_VISITOR(entry_before) {
                 auto scope = w.indent_scope();
                 for (auto& member_ref : ectx.enum_decl.members.container) {
                     MAYBE(member, ectx.get_field<"enum_member_decl">(member_ref));
+                    // `B = A` has A's value; a second case for it is a duplicate, so the
+                    // value keeps the name of the member it was defined from.
+                    if (!is_nil(member.value)) {
+                        MAYBE(value, ctx.get(member.value));
+                        if (value.body.kind == ebm::ExpressionKind::IDENTIFIER && ctx.get_field<"enum_member_decl">(from_weak(*value.body.id()))) {
+                            continue;
+                        }
+                    }
                     w.writeln("case ", name, "_", ectx.identifier(member_ref), ":");
                     if (!is_nil(member.string_repr)) {
                         MAYBE(lit, ctx.get(member.string_repr));
@@ -896,6 +904,16 @@ DEFINE_VISITOR(entry_before) {
     ctx.config().enum_member_decl_visitor = [&](Context_Statement_ENUM_MEMBER_DECL& mctx) -> expected<Result> {
         auto enum_name = ctx.identifier(mctx.enum_member_decl.enum_decl);
         auto member_name = mctx.identifier();
+        // `B = A` names another member; in Go that constant is `Enum_A`, not `A`.
+        if (!is_nil(mctx.enum_member_decl.value)) {
+            MAYBE(value, ctx.get(mctx.enum_member_decl.value));
+            if (value.body.kind == ebm::ExpressionKind::IDENTIFIER) {
+                auto other = from_weak(*value.body.id());
+                if (auto other_member = ctx.get_field<"enum_member_decl">(other)) {
+                    return CODELINE(enum_name, "_", member_name, " ", enum_name, " = ", ctx.identifier(other_member->enum_decl), "_", ctx.identifier(other));
+                }
+            }
+        }
         MAYBE(value_expr, ctx.visit(mctx.enum_member_decl.value));
         return CODELINE(enum_name, "_", member_name, " ", enum_name, " = ", value_expr.to_writer());
     };
