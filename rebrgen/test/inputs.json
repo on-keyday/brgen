@@ -3334,5 +3334,69 @@
         "source": "$WORK_DIR/../example/gif.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "real_bmp_gray_8bit",
+        "binary": "$WORK_DIR/test/binary_data/real_files/bmp_gray_4x4.dat",
+        "format_name": "BMP",
+        "source": "$WORK_DIR/../example/bmp.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "real_bmp_mono_1bit",
+        "binary": "$WORK_DIR/test/binary_data/real_files/bmp_mono_5x3.dat",
+        "format_name": "BMP",
+        "source": "$WORK_DIR/../example/bmp.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "real_bmp_nibble_4bit",
+        "binary": "$WORK_DIR/test/binary_data/real_files/bmp_nibble_3x2.dat",
+        "format_name": "BMP",
+        "source": "$WORK_DIR/../example/bmp.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "real_bmp_rgb565_bitfields",
+        "binary": "$WORK_DIR/test/binary_data/real_files/bmp_rgb565_2x2.dat",
+        "format_name": "BMP",
+        "source": "$WORK_DIR/../example/bmp.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "real_bmp_top_down",
+        "binary": "$WORK_DIR/test/binary_data/real_files/bmp_top_down_3x2.dat",
+        "format_name": "BMP",
+        "source": "$WORK_DIR/../example/bmp.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "real_bmp_no_image_size",
+        "binary": "$WORK_DIR/test/binary_data/real_files/bmp_no_image_size.dat",
+        "format_name": "BMP",
+        "source": "$WORK_DIR/../example/bmp.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "real_bmp_gap",
+        "binary": "$WORK_DIR/test/binary_data/real_files/bmp_gap.dat",
+        "format_name": "BMP",
+        "source": "$WORK_DIR/../example/bmp.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "real_bmp_cut",
+        "binary": "$WORK_DIR/test/binary_data/real_files/bmp_cut.dat",
+        "format_name": "BMP",
+        "source": "$WORK_DIR/../example/bmp.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]

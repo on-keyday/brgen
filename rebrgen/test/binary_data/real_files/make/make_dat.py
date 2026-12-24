@@ -1,6 +1,7 @@
 # Writes the .dat files in test/binary_data/real_files from files that the
-# encoders and compilers here make. No byte is written by hand: a .dat is a
-# whole made file, or a part of one cut at the boundaries its format reads.
+# encoders and compilers here make. A .dat is a whole made file, or a part of
+# one cut at the boundaries its format reads. The few that change a byte of
+# such a file, for a case no encoder here writes, say "made from" in the .dat.
 #
 # usage: python make_dat.py
 # needs: go, python, java (ImageIO), gcc, ar, clang with the x86_64-pc-windows-msvc target
@@ -43,7 +44,23 @@ def main():
         write_dat("gzip_no_name.dat", r("hello_noname.gz"), "py_make.py: gzip.compress, no file name, mtime 1700000000")
         write_dat("wav_mono16.dat", r("mono16_8frames.wav"), "py_make.py: wave, 1 channel, 16 bits, 8000 Hz, 8 frames")
         write_dat("ar_two_texts.dat", r("two_texts.a"), "tool_make.sh: ar rcD of two text files, the second of an odd length (7 bytes and 1 byte of padding)")
-        write_dat("bmp_rgb_3x2.dat", r("rgb_3x2.bmp"), "javaimg/MakeImages.java: ImageIO bmp of a 3x2 24-bit image")
+        bmp24 = r("rgb_3x2.bmp")
+        write_dat("bmp_rgb_3x2.dat", bmp24, "javaimg/MakeImages.java: ImageIO bmp of a 3x2 24-bit image")
+        write_dat("bmp_gray_4x4.dat", r("gray_4x4.bmp"), "javaimg/MakeImages.java: ImageIO bmp of a 4x4 8-bit gray image (a color table of 256)")
+        write_dat("bmp_mono_5x3.dat", r("mono_5x3.bmp"), "javaimg/MakeImages.java: ImageIO bmp of a 5x3 1-bit image (a color table of 2, rows padded to 4 bytes)")
+        write_dat("bmp_nibble_3x2.dat", r("nibble_3x2.bmp"), "javaimg/MakeImages.java: ImageIO bmp of a 3x2 4-bit image (a color table of 16)")
+        write_dat("bmp_rgb565_2x2.dat", r("rgb565_2x2.bmp"), "javaimg/MakeImages.java: ImageIO bmp of a 2x2 16-bit 5-6-5 image (BI_BITFIELDS and its 3 masks)")
+        write_dat("bmp_top_down_3x2.dat", r("top_down_3x2.bmp"), "javaimg/MakeImages.java: ImageIO bmp of the 3x2 24-bit image with setTopDown (a negative height)")
+        # biSizeImage 0, which RGB allows: made from the 24-bit file
+        no_size = bytearray(bmp24)
+        no_size[34:38] = (0).to_bytes(4, "little")
+        write_dat("bmp_no_image_size.dat", bytes(no_size), "made from the 3x2 24-bit file of ImageIO: biSizeImage (offset 34) set to 0; the size of\nthe pixels comes from the width, the bit count and the height")
+        # pixels further than the end of the color table: made from the 24-bit file
+        gap = bytearray(bmp24[:54]) + b"\0\0" + bmp24[54:]
+        gap[2:6] = (len(gap)).to_bytes(4, "little")
+        gap[10:14] = (54 + 2).to_bytes(4, "little")
+        write_dat("bmp_gap.dat", bytes(gap), "made from the 3x2 24-bit file of ImageIO: 2 bytes put in front of the pixels, bfOffBits\n(offset 10) and bfSize (offset 2) moved by 2")
+        write_dat("bmp_cut.dat", bmp24[:60], "javaimg/MakeImages.java: the 3x2 24-bit file cut after 60 bytes (in the pixels)")
 
         xz = r("hello.xz")
         write_dat("xz_stream_header.dat", xz[:12], "py_make.py: lzma.compress (FORMAT_XZ, CHECK_CRC32), the stream header: the first 12 bytes")
