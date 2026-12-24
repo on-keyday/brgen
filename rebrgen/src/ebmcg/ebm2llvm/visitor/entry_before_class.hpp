@@ -744,6 +744,21 @@ DEFINE_VISITOR(entry_before) {
         w.writeln("declare i32 @llvm.bswap.i32(i32)");
         w.writeln("declare i64 @llvm.bswap.i64(i64)");
         w.writeln("declare ptr @realloc(ptr, i64)");
+        if (pctx.config().use_bytes_equal) {
+            w.writeln("declare i32 @memcmp(ptr, ptr, i64)");
+            w.writeln("define private i1 @__brgen_bytes_equal(ptr %left, i64 %left_size, ptr %right, i64 %right_size) {");
+            w.writeln("entry:");
+            w.writeln("    %same_size = icmp eq i64 %left_size, %right_size");
+            w.writeln("    br i1 %same_size, label %compare, label %done");
+            w.writeln("compare:");
+            w.writeln("    %order = call i32 @memcmp(ptr %left, ptr %right, i64 %left_size)");
+            w.writeln("    %same_bytes = icmp eq i32 %order, 0");
+            w.writeln("    br label %done");
+            w.writeln("done:");
+            w.writeln("    %equal = phi i1 [ false, %entry ], [ %same_bytes, %compare ]");
+            w.writeln("    ret i1 %equal");
+            w.writeln("}");
+        }
         w.write(std::move(pctx.config().type_defs));
         w.writeln();
         w.write(std::move(result));
@@ -1007,22 +1022,13 @@ DEFINE_VISITOR(entry_before) {
             std::string init_str = "zeroinitializer";
             MAYBE(byte_lit, detect_byte_array_literal(ctx));
             if (byte_lit) {
-                std::string body;
                 auto bytes = byte_lit->bytes;
                 bytes.resize(byte_lit->length);
-                for (unsigned char c : bytes) {
-                    if (c >= 0x20 && c < 0x7f && c != '"' && c != 0x5c) {
-                        body += static_cast<char>(c);
-                    }
-                    else {
-                        body += std::format("{}{:02X}", static_cast<char>(0x5c), c);
-                    }
-                }
                 ctx.config().global_vars.insert(get_id(ctx.item_id));
                 if (!ctx.config().emitted_globals.insert(ctx.identifier()).second) {
                     return output;
                 }
-                output.writeln("@", ctx.identifier(), " = internal global ", llvm_type.to_writer(), " c\"", body, "\"");
+                output.writeln("@", ctx.identifier(), " = internal global ", llvm_type.to_writer(), " c\"", ebm2llvm::escape_bytes(bytes), "\"");
                 return output;
             }
             if (!is_nil(ctx.var_decl.initial_value)) {
@@ -1591,6 +1597,36 @@ DEFINE_VISITOR(entry_before) {
             auto res = ebm2llvm::next_tmp(ctx);
             output.get().writeln(res, " = load i1, ptr ", slot);
             return Result(res);
+        }
+        MAYBE(comparison, byte_sequence_comparison(ctx, false));
+        if (comparison) {
+            ctx.config().use_bytes_equal = true;
+            auto render = [&](const ByteSequence& seq) -> expected<std::string> {
+                MAYBE(address, ctx.visit(seq.expr));
+                if (seq.length) {
+                    return std::format("ptr {}, i64 {}", address.to_string(), *seq.length);
+                }
+                auto load_field = [&](const char* type, int index) {
+                    auto field = ebm2llvm::next_tmp(ctx);
+                    output.get().writeln(field, " = getelementptr inbounds %Vec, ptr ", address.to_string(), ", i32 0, i32 ", std::to_string(index));
+                    auto value = ebm2llvm::next_tmp(ctx);
+                    output.get().writeln(value, " = load ", type, ", ptr ", field);
+                    return value;
+                };
+                auto data = load_field("ptr", 0);
+                auto size = load_field("i64", 1);
+                return std::format("ptr {}, i64 {}", data, size);
+            };
+            MAYBE(left, render(comparison->left));
+            MAYBE(right, render(comparison->right));
+            auto equal = ebm2llvm::next_tmp(ctx);
+            output.get().writeln(equal, " = call i1 @__brgen_bytes_equal(", left, ", ", right, ")");
+            if (comparison->equal) {
+                return Result(equal);
+            }
+            auto differs = ebm2llvm::next_tmp(ctx);
+            output.get().writeln(differs, " = xor i1 ", equal, ", true");
+            return Result(differs);
         }
         MAYBE(left_val, ctx.visit(ctx.left));
         MAYBE(right_val, ctx.visit(ctx.right));
