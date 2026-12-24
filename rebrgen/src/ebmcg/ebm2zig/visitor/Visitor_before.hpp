@@ -13,3 +13,4 @@ std::unordered_map<ebm::StatementRef,bool> needs_allocation;
 bool current_param_needs_allocation = false;
 bool current_argument_needs_allocation = false;
 bool use_remaining_bytes_helper = false;
+bool use_read_list_helper = false;

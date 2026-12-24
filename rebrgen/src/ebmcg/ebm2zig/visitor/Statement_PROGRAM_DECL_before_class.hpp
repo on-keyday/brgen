@@ -48,6 +48,21 @@ DEFINE_VISITOR(Statement_PROGRAM_DECL_before) {
         w.writeln("}");
         w.writeln();
     }
+    if (ctx.config().use_read_list_helper) {
+        // Grows with what was really read: a length far beyond the input ends in
+        // error.EndOfStream, not in an allocation of that size.
+        w.writeln("fn brgen_read_list(reader: anytype, list: *std.ArrayListUnmanaged(u8), allocator: std.mem.Allocator, len: usize) !void {");
+        {
+            auto scope = w.indent_scope();
+            w.writeln("list.clearRetainingCapacity();");
+            w.writeln("while (list.items.len < len) {");
+            w.indent_writeln("const chunk = try list.addManyAsSlice(allocator, @min(len - list.items.len, 0x10000));");
+            w.indent_writeln("try reader.readNoEof(chunk);");
+            w.writeln("}");
+        }
+        w.writeln("}");
+        w.writeln();
+    }
     w.write(main.to_writer());
     return w;
 }
