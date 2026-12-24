@@ -12,6 +12,8 @@
 std::unordered_set<std::uint64_t> any_variant;
 std::unordered_map<std::uint64_t, std::uint64_t> any_cast_counter;
 std::unordered_set<std::uint64_t> bool_mapped_func;
+// statements named by some IDENTIFIER expression (built on first use)
+std::optional<std::unordered_set<std::uint64_t>> referenced_statements;
 // bool use_io_reader_writer = true;
 // bool append_io = false;
 ebm::StatementRef current_io;

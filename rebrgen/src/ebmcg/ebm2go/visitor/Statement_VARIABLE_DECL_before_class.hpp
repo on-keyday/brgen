@@ -41,5 +41,27 @@ DEFINE_VISITOR(Statement_VARIABLE_DECL_before) {
         w.writeln(io, ",", main.to_writer());
         return w;
     }
+    // Go rejects a local variable that is never used; a .bgn may declare one (a value
+    // computed but not read). Mark such a variable used.
+    if (ctx.var_decl.decl_kind() != ebm::VariableDeclKind::CONSTANT) {
+        auto& refs = ctx.config().referenced_statements;
+        if (!refs) {
+            refs.emplace();
+            for (auto& expr : ctx.module().module().expressions) {
+                if (expr.body.kind == ebm::ExpressionKind::IDENTIFIER) {
+                    if (auto id = expr.body.id()) {
+                        refs->insert(get_id(id->id));
+                    }
+                }
+            }
+        }
+        if (!refs->contains(get_id(ctx.item_id))) {
+            MAYBE(main, ctx.main_logic());
+            CodeWriter w;
+            w.write(main.to_writer());
+            w.writeln("_ = ", ctx.identifier());
+            return w;
+        }
+    }
     return pass;
 }
