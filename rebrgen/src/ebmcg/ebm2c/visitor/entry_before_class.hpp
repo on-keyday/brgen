@@ -198,9 +198,29 @@ DEFINE_VISITOR(entry_before) {
             lw->lowering_type != ebm::LoweringIOType::ARRAY_FOR_EACH) {
             return CODELINE("// WRITE_DATA skipped in free function generation");
         }
+        const bool is_vector = lw->lowering_type == ebm::LoweringIOType::ARRAY_FOR_EACH &&
+                               ctx.get_kind(ctx.write_data.data_type) == ebm::TypeKind::VECTOR;
+        if (is_vector) {
+            // The encoder's loop goes to the length field. The vector has fewer elements than
+            // that if the decode failed halfway.
+            MAYBE(target, ctx.visit(ctx.write_data.target));
+            // the encoder has { LENGTH_CHECK, the loop }
+            auto loop_ref = lw->io_statement.id;
+            if (auto block = ctx.get_field<"block">(loop_ref); block && !block->container.empty()) {
+                loop_ref = block->container.back();
+            }
+            auto loop = ctx.get_field<"loop">(loop_ref);
+            while (loop && !loop->condition() && !is_nil(loop->next_lowered_loop.id)) {
+                loop = ctx.get_field<"loop">(loop->next_lowered_loop.id);
+            }
+            auto cond = loop ? loop->condition() : nullptr;
+            if (!cond) {
+                return unexpect_error("the loop over the elements of a vector has no condition");
+            }
+            ctx.config().free_loop_ends[get_id(cond->cond)] = target.to_string() + ".size";
+        }
         MAYBE(vec_elem_free, ctx.visit(lw->io_statement.id));
-        if (lw->lowering_type == ebm::LoweringIOType::ARRAY_FOR_EACH &&
-            ctx.get_kind(ctx.write_data.data_type) == ebm::TypeKind::VECTOR) {
+        if (is_vector) {
             // free applies to vectors only; fixed arrays are plain C arrays
             MAYBE(target, ctx.visit(ctx.write_data.target));
             vec_elem_free.to_writer().writeln("EBM_FREE_VECTOR(", target.to_writer(), ", sizeof(", target.to_writer(), ".data[0])", ");");
@@ -239,6 +259,9 @@ DEFINE_VISITOR(entry_before) {
     };
     ctx.config().length_mismatch_wrapper = [](Context_Statement_LENGTH_CHECK& lctx, Result target, Result expected_len, std::string layer_str) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
+        if (lctx.config().on_destructor_generation()) {
+            return "";  // whatever is there has to be freed
+        }
         layer_str = "\"" + layer_str + "\"";
         CodeWriter w;
         w.writeln("if (", target.to_writer(), " != (size_t)", expected_len.to_writer(), ") {");
