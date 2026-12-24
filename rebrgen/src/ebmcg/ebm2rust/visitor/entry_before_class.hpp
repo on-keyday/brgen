@@ -34,6 +34,17 @@ DEFINE_VISITOR(entry_before) {
     // to_string(UnaryOp::bit_not) is `~`. Composite bit-field setters
     // (`storage & ~(mask << shift)`) are the first code to emit it.
     config.alt_unary_op[ebm::UnaryOp::bit_not] = "!";
+    // `-` is not defined for unsigned integers
+    config.unary_op_wrapper = [](Context_Expression_UNARY_OP& uctx, Result& operand) -> expected<Result> {
+        if (uctx.uop != ebm::UnaryOp::minus_sign || ebmcodegen::util::is_int_literal(uctx.get_kind(uctx.operand))) {
+            return pass;
+        }
+        MAYBE(type, uctx.get(uctx.type));
+        if (type.body.kind != ebm::TypeKind::UINT) {
+            return pass;
+        }
+        return CODE("(", operand.to_writer(), ").wrapping_neg()");
+    };
     config.module_.register_default_prefix(ebm::StatementKind::STRUCT_DECL, "Struct");
     config.use_brace_for_condition = false;
     config.append_function = "push";
