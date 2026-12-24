@@ -6,6 +6,7 @@ enum ContentType:
     alert = 21
     handshake = 22
     application_data = 23
+    heartbeat = 24
 
 enum TLSVersion:
     :u16
