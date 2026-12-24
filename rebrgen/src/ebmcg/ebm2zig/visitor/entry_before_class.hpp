@@ -513,7 +513,11 @@ DEFINE_VISITOR(entry_before) {
         MAYBE(cond_str, ctx.visit(cctx.condition));
         MAYBE(then_str, ctx.visit(cctx.then));
         MAYBE(else_str, ctx.visit(cctx.else_));
-        return CODE("if (", cond_str.to_writer(), ") ", then_str.to_writer(), " else ", else_str.to_writer());
+        // @as gives the branches a result type: two int literals would otherwise make the
+        // whole expression a comptime_int, which cannot depend on a run-time condition.
+        // It also delimits the expression, whose else branch would swallow a following operator.
+        MAYBE(type_str, ctx.visit(cctx.type));
+        return CODE("@as(", type_str.to_writer(), ", if (", tidy_condition_brace(cond_str.to_string()), ") ", then_str.to_writer(), " else ", else_str.to_writer(), ")");
     };
 
     // === Default value ===
