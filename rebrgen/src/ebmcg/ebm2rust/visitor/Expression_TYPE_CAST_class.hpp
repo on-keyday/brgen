@@ -56,6 +56,13 @@ DEFINE_VISITOR(Expression_TYPE_CAST) {
         return CODE(source_expr_str.to_writer(), ".to_vec()");
     }
     MAYBE(target_type_str, ctx.visit(ctx.type));
+    MAYBE(float_bits, float_field_bits(ctx));
+    if (float_bits) {
+        if (float_bits->to_float) {
+            return CODE(target_type_str.to_writer(), "::from_bits(", source_expr_str.to_writer(), ")");
+        }
+        return CODE("(", source_expr_str.to_writer(), ").to_bits()");
+    }
     // Casts that touch a pure VARIANT type (common_type=nil → emitted as
     // Rust enum Variant{id}) cannot use `as`; emit the enum constructor
     // or pattern match instead. Check this BEFORE FUNCTION_CAST so that
