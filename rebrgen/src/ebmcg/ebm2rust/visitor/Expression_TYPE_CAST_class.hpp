@@ -57,7 +57,11 @@ DEFINE_VISITOR(Expression_TYPE_CAST) {
                 for (size_t i = 0; i < vd->members.container.size(); i++) {
                     if (get_id(vd->members.container[i]) == get_id(from_type)) {
                         auto enum_name = std::format("Variant{}", get_id(ctx.type));
-                        return CODE(enum_name, "::V", std::format("{}", i), "(", source_expr_str.to_writer(), ")");
+                        // The getter has &self only: a value that is not Copy cannot be moved out
+                        const auto kind = ctx.get_kind(from_type);
+                        const bool by_clone = kind == ebm::TypeKind::VECTOR || kind == ebm::TypeKind::ARRAY ||
+                                              kind == ebm::TypeKind::STRUCT || kind == ebm::TypeKind::RECURSIVE_STRUCT;
+                        return CODE(enum_name, "::V", std::format("{}", i), "(", source_expr_str.to_writer(), by_clone ? ".clone()" : "", ")");
                     }
                 }
             }
