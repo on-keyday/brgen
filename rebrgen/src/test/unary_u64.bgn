@@ -1,0 +1,8 @@
+# `!a` and `-a` of a u64. Apart from the narrower ones: ts without --use-bigint rejects
+# values that a number cannot represent when it reads them.
+format UnaryU64:
+    a :u64
+    inverted :u64
+    negated :u64
+    !a == inverted
+    -a == negated

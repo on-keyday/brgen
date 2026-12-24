@@ -1,0 +1,58 @@
+# `!a` of an unsigned integer is a value of the width of a, for every width up to 32 bits: the bits
+# above it are neither set nor compared. `same` is `!a`, `other` is not.
+format W4:
+    a :u4
+    same :u4
+    other :u4
+    reserved :u4
+    !a == same
+    !a != other
+
+format W8:
+    a :u8
+    same :u8
+    other :u8
+    !a == same
+    !a != other
+
+format W12:
+    a :u12
+    same :u12
+    other :u12
+    reserved :u4
+    !a == same
+    !a != other
+
+format W16:
+    a :u16
+    same :u16
+    other :u16
+    !a == same
+    !a != other
+
+# fields of their own struct: three u24 in a row are packed into 72 bits, which some
+# backends have no integer for
+format U24:
+    v :u24
+
+format W24:
+    a :U24
+    same :U24
+    other :U24
+    !a.v == same.v
+    !a.v != other.v
+
+format W32:
+    a :u32
+    same :u32
+    other :u32
+    !a == same
+    !a != other
+
+format UnaryNotWidth:
+    w4 :W4
+    w8 :W8
+    w12 :W12
+    w16 :W16
+    w24 :W24
+    w32 :W32

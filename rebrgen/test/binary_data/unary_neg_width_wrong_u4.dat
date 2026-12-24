@@ -1,0 +1,6 @@
+1e70 # u4
+5aa626 # u8
+001fff7ff0 # u12
+0001ffff7fff # u16
+123456edcbaa6dcbaa # u24
+00000001ffffffff7fffffff # u32

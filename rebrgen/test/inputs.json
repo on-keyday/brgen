@@ -862,5 +862,125 @@
         "source": "$WORK_DIR/src/test/method_call.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "unary_not_width",
+        "binary": "$WORK_DIR/test/binary_data/unary_not_width.dat",
+        "format_name": "UnaryNotWidth",
+        "source": "$WORK_DIR/src/test/unary_not_width.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "unary_not_width_edge",
+        "binary": "$WORK_DIR/test/binary_data/unary_not_width_edge.dat",
+        "format_name": "UnaryNotWidth",
+        "source": "$WORK_DIR/src/test/unary_not_width.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "unary_not_width_wrong_u4",
+        "binary": "$WORK_DIR/test/binary_data/unary_not_width_wrong_u4.dat",
+        "format_name": "UnaryNotWidth",
+        "source": "$WORK_DIR/src/test/unary_not_width.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "unary_not_width_wrong_u24",
+        "binary": "$WORK_DIR/test/binary_data/unary_not_width_wrong_u24.dat",
+        "format_name": "UnaryNotWidth",
+        "source": "$WORK_DIR/src/test/unary_not_width.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "unary_neg_width",
+        "binary": "$WORK_DIR/test/binary_data/unary_neg_width.dat",
+        "format_name": "UnaryNegWidth",
+        "source": "$WORK_DIR/src/test/unary_neg_width.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "unary_neg_width_edge",
+        "binary": "$WORK_DIR/test/binary_data/unary_neg_width_edge.dat",
+        "format_name": "UnaryNegWidth",
+        "source": "$WORK_DIR/src/test/unary_neg_width.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "unary_neg_width_wrong_u4",
+        "binary": "$WORK_DIR/test/binary_data/unary_neg_width_wrong_u4.dat",
+        "format_name": "UnaryNegWidth",
+        "source": "$WORK_DIR/src/test/unary_neg_width.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "unary_neg_width_wrong_u24",
+        "binary": "$WORK_DIR/test/binary_data/unary_neg_width_wrong_u24.dat",
+        "format_name": "UnaryNegWidth",
+        "source": "$WORK_DIR/src/test/unary_neg_width.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "unary_in_expression",
+        "binary": "$WORK_DIR/test/binary_data/unary_in_expression.dat",
+        "format_name": "UnaryInExpression",
+        "source": "$WORK_DIR/src/test/unary_in_expression.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "unary_in_expression_wrong_wide",
+        "binary": "$WORK_DIR/test/binary_data/unary_in_expression_wrong_wide.dat",
+        "format_name": "UnaryInExpression",
+        "source": "$WORK_DIR/src/test/unary_in_expression.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "unary_in_expression_wrong_enum",
+        "binary": "$WORK_DIR/test/binary_data/unary_in_expression_wrong_enum.dat",
+        "format_name": "UnaryInExpression",
+        "source": "$WORK_DIR/src/test/unary_in_expression.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "unary_u64",
+        "binary": "$WORK_DIR/test/binary_data/unary_u64.dat",
+        "format_name": "UnaryU64",
+        "source": "$WORK_DIR/src/test/unary_u64.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "unary_u64_edge",
+        "binary": "$WORK_DIR/test/binary_data/unary_u64_edge.dat",
+        "format_name": "UnaryU64",
+        "source": "$WORK_DIR/src/test/unary_u64.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "unary_u64_wrong_inverted",
+        "binary": "$WORK_DIR/test/binary_data/unary_u64_wrong_inverted.dat",
+        "format_name": "UnaryU64",
+        "source": "$WORK_DIR/src/test/unary_u64.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "unary_u64_wrong_negated",
+        "binary": "$WORK_DIR/test/binary_data/unary_u64_wrong_negated.dat",
+        "format_name": "UnaryU64",
+        "source": "$WORK_DIR/src/test/unary_u64.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]
