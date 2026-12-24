@@ -1,0 +1,3 @@
+# fn_collision.bgn が import する。同じ名前の fn を持つ。
+fn pick(x :u8) -> u8:
+    return x + 1

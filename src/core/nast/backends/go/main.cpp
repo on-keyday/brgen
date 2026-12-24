@@ -720,7 +720,7 @@ namespace {
             }
             return to + "(" + v + ")";
         }
-        if (auto c = e.as_any<Call>(); c && (callee_fn(a, tables, c) || callee_method(a, tables, c))) {
+        if (auto c = e.as_any<Call>(); c && (callee_fn(a, tables, c, true) || callee_method(a, tables, c))) {
             return call(c);
         }
         if (auto c = e.as_any<Call>()) {
@@ -835,7 +835,7 @@ namespace {
     // トップレベルの fn の呼び出し。fn は失敗しない (式だけの文はゼロ値を返す) ので
     // 式のまま綴る。失敗しうる fn は emit_function が断っている。
     expected<std::string> GoPrinter::call(Node<Call> c) {
-        auto fn = callee_fn(a, tables, c);
+        auto fn = callee_fn(a, tables, c, true);
         std::string head;
         std::string key;
         if (fn) {
@@ -952,7 +952,7 @@ namespace {
             auto r = loop.ref(a);
             auto init = r->init.as_any<VariableDefinition>();
             auto step = r->step.as_any<Assign>();
-            if (!init || !step || !r->condition) {
+            if (!init || !r->condition || (r->step && !step)) {
                 return unexpect_loc_error(s, "only counting loops are supported");
             }
             auto name = local_name(ident_text(a, init.ref(a)->name));
@@ -964,12 +964,15 @@ namespace {
             auto init_text = typed ? v : "uint64(" + v + ")";
             locals[name] = typed ? it : "uint64";
             MAYBE(cond, expr(r->condition));
-            MAYBE(sl, expr(step.ref(a)->assignee));
-            MAYBE(sr, expr(step.ref(a)->value));
-            auto sop = step.ref(a)->op;
-            std::string op = sop == BinaryOp::assign ? "=" : to_string(sop, 1);
-            w.writeln("for ", name, " := ", init_text, "; ", cond, "; ", sl, " ", op, " ",
-                      convert(sr, type_of(step.ref(a)->value), locals[name]), " {");
+            std::string step_text;  // 進め方の無いループ (`for i := 0; i < n;`) は本体で進める
+            if (step) {
+                MAYBE(sl, expr(step.ref(a)->assignee));
+                MAYBE(sr, expr(step.ref(a)->value));
+                auto sop = step.ref(a)->op;
+                std::string op = sop == BinaryOp::assign ? "=" : to_string(sop, 1);
+                step_text = " " + sl + " " + op + " " + convert(sr, type_of(step.ref(a)->value), locals[name]);
+            }
+            w.writeln("for ", name, " := ", init_text, "; ", cond, ";", step_text, " {");
             {
                 auto sc = w.indent_scope();
                 MAYBE_VOID(b, body(w, r->body));
@@ -1115,7 +1118,7 @@ namespace {
         if (auto as = s.as_any<Assert>()) {
             return check_or_return(w, as.ref(a)->expr);
         }
-        if (auto c = s.as_any<Call>(); c && (callee_fn(a, tables, c) || callee_method(a, tables, c))) {
+        if (auto c = s.as_any<Call>(); c && (callee_fn(a, tables, c, true) || callee_method(a, tables, c))) {
             MAYBE(text, call(c));
             w.writeln(text);
             return {};
@@ -2857,6 +2860,7 @@ NAST_BACKEND_ENTRY(GoConfig) {
         };
         std::vector<Decl> decls;
         std::set<std::string> seen;
+        std::map<std::string, Node<Function>> fn_node;  // fn の鍵ごとの宣言 (同名の検出)
         std::vector<std::string> skipped;  // 外した宣言 (--unhandled error で失敗にする)
         auto skip = [&](std::string msg) {
             report(msg);
@@ -2870,8 +2874,19 @@ NAST_BACKEND_ENTRY(GoConfig) {
                     // 別の鍵 (fn:) で持つ。
                     auto key = "fn:" + fn_name(a, fn);
                     if (!seen.insert(key).second) {
+                        // 別のモジュールの同じ名前の fn (import した先)。Go では 1 つの
+                        // 名前にしかならないので、どちらを呼んでも誤る。その名前の fn を断る。
+                        if (auto it = fn_node.find(key); it != fn_node.end() && it->second != fn) {
+                            for (auto& d : decls) {
+                                if (d.name == key) {
+                                    d.out.reset();
+                                    d.skipped = std::format("fn {} is declared in more than one module", name_of(a, fn));
+                                }
+                            }
+                        }
                         continue;
                     }
+                    fn_node[key] = fn;
                     Decl d{.name = key, .is_fn = true};
                     if (auto r = emit_function(a, tables, fn)) {
                         d.out = std::move(*r);

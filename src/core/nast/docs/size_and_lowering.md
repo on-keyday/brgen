@@ -1323,6 +1323,16 @@ format のメソッドと、format の値を整数として読む所 (暗黙の�
 - 断るもの: 分岐と config.endian の値以外で決める順 (omg_cdr の `input.endian = endian.is_little_endian`、
   bool の state)。bool を順として読む意味をまだ決めていない
 
+import した先の fn (`utf8.isUTF8(x)`):
+
+- callee_fn(.., through_imports = true) でメンバの解決先がトップレベルの fn なら呼ぶ。Go では
+  同じパッケージの関数になる
+- 同じ名前の fn が 2 つのモジュールにあれば、その名前の fn を断る (Go では 1 つの名前に
+  なり、黙ってどちらかを呼ぶと誤る)。確認は testdata/fn_collision.bgn と
+  backends/go/fn_collision_test.cmake。format / enum の同名は前から最初の 1 つだけを出して
+  いる (未対処)
+- 進め方の無いループ (`for i := u64(0); i < n; :`) は `for i := ..; cond; {`
+
 暗黙の変換の段階 C (上の表の、配列の長さ以外の所で cast method を呼ぶ) は調査済み・未着手:
 
 - 確かめたこと

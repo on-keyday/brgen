@@ -742,5 +742,29 @@
         "source": "$WORK_DIR/../example/webauthn.bgn",
         "failure_case": false,
         "hex": true
+    },
+    {
+        "name": "utf8_valid",
+        "binary": "$WORK_DIR/test/binary_data/utf8/valid.dat",
+        "format_name": "Utf8String",
+        "source": "$WORK_DIR/../example/feature_test/utf8_test.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "utf8_overlong",
+        "binary": "$WORK_DIR/test/binary_data/utf8/overlong.dat",
+        "format_name": "Utf8String",
+        "source": "$WORK_DIR/../example/feature_test/utf8_test.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "utf8_cut",
+        "binary": "$WORK_DIR/test/binary_data/utf8/cut.dat",
+        "format_name": "Utf8String",
+        "source": "$WORK_DIR/../example/feature_test/utf8_test.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]

@@ -57,10 +57,17 @@ namespace brgen::nast::backend {
         return fn && !fn.ref(a)->belong.as_any<Format>();
     }
 
-    // 呼び出しの先が、関数として呼べる fn ならそれ。
-    inline Node<Function> callee_fn(Arena& a, SideTables& tables, Node<Call> c) {
-        auto ref = strip_paren(a, c.ref(a)->callee).as_any<Reference>();
-        auto* res = ref ? tables.table<Resolution>().get(ref.ref(a)->name) : nullptr;
+    // 呼び出しの先が、関数として呼べる fn ならそれ。through_imports なら、import した
+    // モジュールの fn (`utf8.isUTF8(x)`。メンバの解決先がトップレベルの fn) も含める。
+    inline Node<Function> callee_fn(Arena& a, SideTables& tables, Node<Call> c, bool through_imports = false) {
+        auto callee = strip_paren(a, c.ref(a)->callee);
+        const Resolution* res = nullptr;
+        if (auto ref = callee.as_any<Reference>()) {
+            res = tables.table<Resolution>().get(ref.ref(a)->name);
+        }
+        else if (auto m = callee.as_any<MemberAccess>(); m && through_imports) {
+            res = tables.table<Resolution>().get(m.ref(a)->member);
+        }
         auto fn = res ? res->target.as_any<Function>() : Node<Function>{};
         if (!callable_fn(a, fn)) {
             return nullref;
