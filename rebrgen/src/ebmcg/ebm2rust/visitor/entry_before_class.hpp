@@ -161,10 +161,33 @@ DEFINE_VISITOR(entry_before) {
     // matches the declared `[u8; N]`.
     config.byte_array_literal_wrapper = [](Context_Statement_VARIABLE_DECL& vctx, std::string_view name, size_t length, const std::string& bytes) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
-        auto escaped = futils::escape::escape_str<std::string>(bytes, futils::escape::EscapeFlag::hex);
+        auto escaped = escape_bytes_as_hex(bytes);
         CodeWriter w;
         w.writeln("const ", name, ": [u8; ", std::format("{}", length), "] = *b\"", escaped, "\";");
         return w;
+    };
+    // A string literal is a &str, which has no `==` with bytes. An array and a slice of it
+    // have one with an array.
+    config.binary_op_custom = [](Context_Expression_BINARY_OP& bctx) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        MAYBE(comparison, byte_sequence_comparison(bctx, true));
+        if (!comparison) {
+            return pass;
+        }
+        const bool same_kind = comparison->left.length.has_value() == comparison->right.length.has_value();
+        if (same_kind && !comparison->left.literal && !comparison->right.literal) {
+            return pass;
+        }
+        auto render = [&](const ByteSequence& seq) -> expected<Result> {
+            if (seq.literal) {
+                return CODE("*b\"", escape_bytes_as_hex(*seq.literal), "\"");
+            }
+            MAYBE(value, bctx.visit(seq.expr));
+            return seq.length ? value : Result(CODE(value.to_writer(), "[..]"));
+        };
+        MAYBE(left, render(comparison->left));
+        MAYBE(right, render(comparison->right));
+        return CODE("(", left.to_writer(), " ", to_string(bctx.bop), " ", right.to_writer(), ")");
     };
     // Two concerns are merged into a single assignment_custom hook (only one
     // can be registered — registering twice silently overrides):
