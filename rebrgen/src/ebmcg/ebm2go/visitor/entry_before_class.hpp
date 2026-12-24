@@ -1145,54 +1145,43 @@ DEFINE_VISITOR(entry_before) {
         ebm::TypeKind::DECODER_INPUT,
         ebm::TypeKind::ENCODER_RETURN,
     };
-    // Go cannot compare a byte array or slice with a string constant (`x == "II"`).
-    // Compare a []byte as a string, and a [N]byte with an array literal of the
-    // constant's bytes (works even when the array is not addressable, e.g. a getter's result).
+    // Go has no `==` on slices, and a constant of bytes is a string, which has none with an
+    // array. Compare a []byte as a string, and a [N]byte with an array of the constant's
+    // bytes (works even when the array is not addressable, e.g. a getter's result).
     ctx.config().binary_op_custom = [](Context_Expression_BINARY_OP& bctx) -> expected<Result> {
-        if (bctx.bop != ebm::BinaryOp::equal && bctx.bop != ebm::BinaryOp::not_equal) {
+        MAYBE(comparison, byte_sequence_comparison(bctx, true));
+        if (!comparison) {
             return pass;
         }
-        auto is_literal = [&](ebm::ExpressionRef ref) {
-            return bctx.get_kind(ref) == ebm::ExpressionKind::LITERAL_STRING;
-        };
-        ebm::ExpressionRef seq = bctx.left, lit = bctx.right;
-        if (is_literal(bctx.left) && !is_literal(bctx.right)) {
-            std::swap(seq, lit);
-        }
-        if (!is_literal(lit) || is_literal(seq)) {
-            return pass;
-        }
-        MAYBE(seq_expr, bctx.get(seq));
-        MAYBE(seq_type, bctx.get(seq_expr.body.type));
-        if (seq_type.body.kind != ebm::TypeKind::ARRAY && seq_type.body.kind != ebm::TypeKind::VECTOR) {
-            return pass;
-        }
-        MAYBE(elem_ref, seq_type.body.element_type());
-        MAYBE(elem, bctx.get(elem_ref));
-        auto elem_size = elem.body.size();
-        if (elem.body.kind != ebm::TypeKind::UINT || !elem_size || elem_size->value() != 8) {
-            return pass;
-        }
-        MAYBE(seq_str, bctx.visit(seq));
-        auto op = to_string(bctx.bop);
-        if (seq_type.body.kind == ebm::TypeKind::VECTOR) {
-            MAYBE(lit_str, bctx.visit(lit));
-            return CODE("(string(", seq_str.to_writer(), ") ", op, " ", lit_str.to_writer(), ")");
-        }
-        MAYBE(sv, bctx.get_field<"string_value">(lit));
-        MAYBE(literal, bctx.get(sv));
-        MAYBE(len, seq_type.body.length());
-        if (literal.body.data.size() != len.value()) {
-            return pass;
-        }
-        CodeWriter bytes;
-        for (size_t i = 0; i < literal.body.data.size(); i++) {
-            if (i != 0) {
-                bytes.write(", ");
+        const auto& left = comparison->left;
+        const auto& right = comparison->right;
+        const bool as_string = !left.length || !right.length;
+        auto render = [&](const ByteSequence& seq) -> expected<Result> {
+            if (seq.literal && !as_string) {
+                return CODE("[", std::format("{}", seq.literal->size()), "]uint8{", join_byte_values(*seq.literal), "}");
             }
-            bytes.write(std::format("0x{:02x}", static_cast<unsigned char>(literal.body.data[i])));
-        }
-        return CODE("(", seq_str.to_writer(), " ", op, " [", std::format("{}", len.value()), "]uint8{", std::move(bytes), "})");
+            MAYBE(value, bctx.visit(seq.expr));
+            if (seq.literal) {
+                return value;
+            }
+            bool is_string_constant = false;
+            if (auto variable = bctx.get_field<"body.id.var_decl">(seq.expr); variable && !is_nil(variable->initial_value)) {
+                is_string_constant = bctx.get_kind(variable->initial_value) == ebm::ExpressionKind::LITERAL_STRING;
+            }
+            if (as_string) {
+                if (seq.length && !is_string_constant) {
+                    return unexpect_error("unsupported comparison of a byte slice with a byte array that is not a constant");
+                }
+                return is_string_constant ? value : Result(CODE("string(", value.to_writer(), ")"));
+            }
+            if (is_string_constant) {
+                return CODE("[", std::format("{}", *seq.length), "]uint8([]uint8(", value.to_writer(), "))");
+            }
+            return value;
+        };
+        MAYBE(left_str, render(left));
+        MAYBE(right_str, render(right));
+        return CODE("(", left_str.to_writer(), " ", to_string(bctx.bop), " ", right_str.to_writer(), ")");
     };
     ctx.config().if_statement_custom = [](Context_Statement_IF_STATEMENT& if_ctx) -> expected<Result> {
         MAYBE(cond, if_ctx.get_field<"instance">(if_ctx.if_statement.condition.cond));
