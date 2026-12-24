@@ -1038,5 +1038,61 @@
         "source": "$WORK_DIR/src/test/until_eof_rows.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "remaining_length",
+        "binary": "$WORK_DIR/test/binary_data/remaining_length.dat",
+        "format_name": "RemPacket",
+        "source": "$WORK_DIR/src/test/remaining_length.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "remaining_length_no_points",
+        "binary": "$WORK_DIR/test/binary_data/remaining_length_no_points.dat",
+        "format_name": "RemPacket",
+        "source": "$WORK_DIR/src/test/remaining_length.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "remaining_length_cut_in_packed",
+        "binary": "$WORK_DIR/test/binary_data/remaining_length_cut_in_packed.dat",
+        "format_name": "RemPacket",
+        "source": "$WORK_DIR/src/test/remaining_length.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "remaining_length_cut_in_trailer",
+        "binary": "$WORK_DIR/test/binary_data/remaining_length_cut_in_trailer.dat",
+        "format_name": "RemPacket",
+        "source": "$WORK_DIR/src/test/remaining_length.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "remaining_length_packed_empty",
+        "binary": "$WORK_DIR/test/binary_data/remaining_length_packed_empty.dat",
+        "format_name": "RemPacket",
+        "source": "$WORK_DIR/src/test/remaining_length.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "remaining_length_bytes",
+        "binary": "$WORK_DIR/test/binary_data/remaining_length_bytes.dat",
+        "format_name": "RemBytes",
+        "source": "$WORK_DIR/src/test/remaining_length.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "remaining_length_bytes_empty",
+        "binary": "$WORK_DIR/test/binary_data/remaining_length_bytes_empty.dat",
+        "format_name": "RemBytes",
+        "source": "$WORK_DIR/src/test/remaining_length.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]
