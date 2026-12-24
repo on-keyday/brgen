@@ -242,7 +242,109 @@ class CSharp(Language):
         return {"csharp": ["dotnet", dir / "bin" / "driver.dll"]}
 
 
-LANGUAGES = {c.name: c for c in (Go, Python, TypeScript, Cpp, Java, Ruby, CSharp)}
+class C(Language):
+    """C has no reflection: a dump function for each struct is written from the declarations of
+    the generated header. A C union (the storage of the members of a union) is read through
+    the getters (X_get_Y), which give a value, a pointer that is NULL, or an OPTIONAL_OF(T).
+    A getter that needs a state argument cannot be called: its struct is marked UNREAD."""
+
+    name = "c"
+    SCALARS = {"bool", "char", "float", "double", "size_t", *(f"{s}int{n}_t" for s in ("", "u") for n in (8, 16, 32, 64))}
+    MEMBER = re.compile(r"^    (?:const )?(.+?)\s*(\*?)(\w+)(?:\s*:\s*\d+)?;$")
+
+    def prepare(self, work, args):
+        self.command = ["clang", "-std=gnu17", "-O0", "-w"]
+        if not args.no_asan:
+            self.command.append("-fsanitize=address")
+
+    def parse(self, text):
+        self.scalars = set(self.SCALARS) | set(re.findall(r"^enum (\w+) \{", text, re.M))
+        self.structs = {m[1]: [(x[1] + x[2], x[3]) for line in m[2].splitlines() if (x := self.MEMBER.match(line))]
+                        for m in re.finditer(r"^struct (\w+) \{\n(.*?)^\};", text, re.M | re.S)}
+        # typedef struct { uint32_t tag; union { T v0; ... } value; } UnionN;  the tag gives the member
+        self.tagged = {m[2]: re.findall(r"^        (.+?) (v\d+);$", m[1], re.M)
+                       for m in re.finditer(r"^typedef struct \{\n    uint32_t tag;\n(.*?)^\} (\w+);", text, re.M | re.S)}
+        self.pointers = dict((n, t + "*") for t, n in re.findall(r"^typedef (\w+)\* (\w+);$", text, re.M))
+        self.getters = collections.defaultdict(list)
+        self.unread = set()
+        for m in re.finditer(r"^(?:const )?(.+?) (\w+)_get_(\w+)\((\w+)\* self(, [^)]*)?\);$", text, re.M):
+            if m[2] != m[4]:
+                continue
+            if m[5]:
+                self.unread.add(m[2])
+            else:
+                self.getters[m[2]].append((m[1].strip(), m[3]))
+
+    def present(self, t, e):
+        """(condition or None, type and expression of the value)"""
+        t = self.pointers.get(t, t)
+        if t.endswith("*"):
+            return f"({e}) != NULL", (t[:-1].strip(), f"(*({e}))")
+        if m := re.fullmatch(r"OPTIONAL_OF\((\w+)\)", t):
+            return f"({e}).has_value", (m[1], f"({e}).value")
+        return None, (t, e)
+
+    def value(self, t, e, depth=0) -> str:
+        k = f"k{depth}"
+        t = self.pointers.get(t, t)
+        if t in self.scalars:
+            return f"CROSS_SCALAR({e});"
+        if t.endswith("*"):
+            return f'if ({e}) {{ {self.value(t[:-1].strip(), f"(*({e}))", depth + 1)} }} else {{ cross_sep(); cross_text("null"); }}'
+        if m := re.fullmatch(r"ARRAY_OF\((\w+), (\d+)\)", t) or re.fullmatch(r"ArrayOf_(\w+)_(\d+)", t):
+            return f'cross_open("["); for (size_t {k} = 0; {k} < {m[2]}; {k}++) {{ {self.value(m[1], f"({e})[{k}]", depth + 1)} }} cross_close("]");'
+        if m := re.fullmatch(r"VECTOR_OF\((\w+)\)", t):
+            return (f'cross_open("["); for (size_t {k} = 0; {k} < ({e}).size; {k}++) {{ '
+                    f'{self.value(m[1], f"({e}).data[{k}]", depth + 1)} }} cross_close("]");')
+        if t.startswith("struct "):
+            t = t[7:]
+        if t in self.structs:
+            return f'cross_open("{{"); cross_dump_{t}(&({e})); cross_close("}}");'
+        if t in self.tagged:
+            arms = "".join(f"case {i}: {{ {self.value(a, f'({e}).value.{v}', depth + 1)} break; }} "
+                           for i, (a, v) in enumerate(self.tagged[t]))
+            return f"switch (({e}).tag) {{ {arms}}}"
+        return f'cross_sep(); cross_quote("unknown:{t}");'
+
+    def member(self, key, t, e, depth=0) -> str:
+        cond, (vt, ve) = self.present(t, e)
+        body = f'cross_key("{key}"); {self.value(vt, ve, depth)}'
+        return f"if ({cond}) {{ {body} }}" if cond else body
+
+    def build(self, ebm, dir, formats):
+        header = dir / "generated.h"
+        self.generate(ebm, header)
+        self.parse(header.read_text())
+        main = ['#include "generated.h"\n', f'#include "{DRIVERS / "driver_c.h"}"\n']
+        main += [f"static void cross_dump_{n}(struct {n}* self);\n" for n in self.structs]
+        for n, members in self.structs.items():
+            body = []
+            for t, name in members:
+                bare = t[7:] if t.startswith("struct ") else t
+                if re.fullmatch(r"tmp\d+", name):
+                    # the storage of packed bit fields or of a union: read through the getters
+                    if bare in self.structs:
+                        body.append(f"cross_dump_{bare}(&self->{name});")
+                    elif bare.startswith(("ARRAY_OF(", "VECTOR_OF(")):
+                        body.append(self.member(name, t, f"self->{name}"))
+                    continue
+                body.append(self.member(name, t, f"self->{name}"))
+            for t, name in self.getters.get(n, []):
+                body.append(f"{{ {t} g = {n}_get_{name}(self); {self.member('?' + name, t, 'g')} }}")
+            if n in self.unread:
+                body.append(f'cross_key("{UNREAD}"); cross_u64(1);')
+            main.append(f"static void cross_dump_{n}(struct {n}* self) {{\n" + "".join(f"    {b}\n" for b in body) + "}\n")
+        main += [f"CROSS_DEFINE_RUN({f})\n" for f in formats]
+        main.append("static CrossRun cross_find(const char* name) {\n")
+        main += [f'    if (strcmp(name, "{f}") == 0) {{\n        return cross_run_{f};\n    }}\n' for f in formats]
+        main.append("    abort();\n}\n")
+        (dir / "main.c").write_text("".join(main))
+        exe = dir / f"driver_c{EXE}"
+        call([*self.command, f"-I{dir}", dir / "main.c", "-o", exe])
+        return {"c": [exe]}
+
+
+LANGUAGES = {c.name: c for c in (Go, Python, TypeScript, Cpp, Java, Ruby, CSharp, C)}
 # run when -l is not given; the others are chosen with -l
 DEFAULT_LANGUAGES = ["go", "python", "ts", "cpp"]
 
@@ -347,8 +449,12 @@ class Signed64:
         return f"{self.v} (i64)"
 
 
-def first_difference(a, b, path="", wrapped=None) -> str | None:
-    """`wrapped` gets the paths where a Signed64 equals a u64."""
+UNREAD = "#unread"
+
+
+def first_difference(a, b, path="", notes=None) -> str | None:
+    """`notes` gets the rules that made two values equal: a Signed64 that equals a u64, and a
+    member that is not on a side whose object has UNREAD (a driver that could not read it)."""
     if isinstance(a, Soft) or isinstance(b, Soft):
         a, b = (x.v if isinstance(x, Soft) else x for x in (a, b))
     if isinstance(a, Signed64) or isinstance(b, Signed64):
@@ -358,18 +464,24 @@ def first_difference(a, b, path="", wrapped=None) -> str | None:
         if isinstance(y, int) and y == x.v:  # an i64
             return None
         if isinstance(y, int) and y == x.v + 2**64:
-            if wrapped is not None:
-                wrapped.append(path)
+            if notes is not None:
+                notes.append("i64 taken as u64")
             return None
         return f"{path}: {str(a)[:60]} and {str(b)[:60]}"
     if isinstance(a, dict) and isinstance(b, dict):
         for k in [*a, *(k for k in b if k not in a)]:
             p = f"{path}.{k}" if path else k
+            if k == UNREAD:
+                continue
             if k not in a or k not in b:
                 if isinstance(a.get(k, b.get(k)), Soft):
                     continue
+                if UNREAD in (b if k in a else a):
+                    if notes is not None:
+                        notes.append("members a driver could not read")
+                    continue
                 return f"{p} only on one side"
-            if d := first_difference(a[k], b[k], p, wrapped):
+            if d := first_difference(a[k], b[k], p, notes):
                 return d
         return None
     if isinstance(a, list) and isinstance(b, list):
@@ -378,7 +490,7 @@ def first_difference(a, b, path="", wrapped=None) -> str | None:
         if len(a) != len(b):
             return f"{path}: length {len(a)} and {len(b)}"
         for x, y in zip(a, b):
-            if d := first_difference(x, y, path + "[]", wrapped):
+            if d := first_difference(x, y, path + "[]", notes):
                 return d
         return None
     if isinstance(a, int) and isinstance(b, str):
@@ -404,9 +516,9 @@ def classes(outcomes: dict[str, dict], key, same=None) -> list[list[str]]:
     return [g[1] for g in groups]
 
 
-def compare(outcomes: dict[str, dict], padded=frozenset(), wrapped=None):
+def compare(outcomes: dict[str, dict], padded=frozenset(), notes=None):
     """The first kind of difference between the variants of one case: (kind, classes, detail).
-    `wrapped` gets the paths where a negative i64 was taken as the u64 with the same bits."""
+    `notes` gets the rules of first_difference that were used."""
     outcomes = {k: v for k, v in outcomes.items() if v["s"] != "not run"}
     decoded = {k: v for k, v in outcomes.items() if "n" in v}
     status = classes(outcomes, lambda o: "decoded" if "n" in o else "rejected")
@@ -416,7 +528,7 @@ def compare(outcomes: dict[str, dict], padded=frozenset(), wrapped=None):
     for kind, field in (("consumed bytes", "n"), ("field values", "v")):
         if field == "v":
             values = {k: canonical(v["v"], padded) for k, v in decoded.items() if "v" in v}
-            g = classes(values, lambda o: o, lambda a, b: first_difference(a, b, "", wrapped) is None)
+            g = classes(values, lambda o: o, lambda a, b: first_difference(a, b, "", notes) is None)
             if len(g) > 1:
                 detail = first_difference(values[g[0][0]], values[g[1][0]]) or ""
                 yield kind, g, detail
@@ -513,8 +625,8 @@ def test_source(source: str, formats: dict[str, list[bytes]], languages, work: p
             result["stats"]["decoded by all" if len(decoded) == len(row) else "rejected by all" if not decoded else "mixed"] += 1
             if any(o["s"] == "not run" for o in row.values()):
                 result["stats"]["not run by some"] += 1
-            wrapped = []
-            for kind, groups, detail in compare(row, padded, wrapped):
+            notes = []
+            for kind, groups, detail in compare(row, padded, notes):
                 reason = known_reason(args.known, source, kind, groups, row)
                 key = (fmt, kind, " | ".join(",".join(g) for g in groups), detail.partition(":")[0],
                        tuple(sorted({crash_type(o) for o in row.values() if o.get("c")})) if kind == "crash" else (), reason)
@@ -522,8 +634,7 @@ def test_source(source: str, formats: dict[str, list[bytes]], languages, work: p
                 g["count"] += 1
                 if g["input"] is None or len(data) < len(g["input"]):
                     g.update(input=data, detail=detail, row={v: short(o) for v, o in row.items()})
-            if wrapped:
-                result["stats"]["i64 taken as u64"] += 1
+            result["stats"].update(set(notes))
     finally:
         if not args.keep:
             shutil.rmtree(dir, ignore_errors=True)
