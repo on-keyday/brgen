@@ -767,8 +767,38 @@ DEFINE_VISITOR(entry_before) {
         auto len = ctx.length.value();
         return CODE("[", type.to_writer(), "; ", std::to_string(len), "]");
     };
+    // The name of the reader is taken over by one that can take bytes back, up to the end of
+    // the block, which holds the read of the terminator too.
+    config.before_loop_wrapper = [](Context_Statement_LOOP_STATEMENT& lctx) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        CodeWriter w;
+        MAYBE(peek, ebm2rust::get_terminator_peek(lctx, lctx.loop));
+        if (is_nil(peek) || lctx.config().in_direct_decode) {
+            return w;
+        }
+        MAYBE(io_ref, lctx.get_field<"read_data.io_ref">(peek));
+        if (lctx.get_kind(io_ref) != ebm::StatementKind::PARAMETER_DECL) {
+            return unexpect_error("peek is supported only on the reader that a function is given");
+        }
+        const bool is_async = lctx.flags().use_async;
+        const bool buffered = has_flag(lctx.config().function_markers[get_id(lctx.config().current_function)], ebm2rust::FunctionFlags::HasFillBuf);
+        lctx.config().needs_peek_reader = true;
+        if (!is_async) {
+            lctx.config().imports.insert("use std::io::Read;");  // R: Read is not the type any more
+        }
+        lctx.config().needs_peek_buf_reader = lctx.config().needs_peek_buf_reader || buffered;
+        // sync: dyn keeps the reader type of a recursive format finite.
+        // async: dyn would drop Send from the future.
+        auto io = lctx.identifier(io_ref);
+        w.writeln("let ", io, " = &mut BrgenPeekReader::new(&mut *", io, is_async ? "" : buffered ? " as &mut dyn std::io::BufRead" : " as &mut dyn std::io::Read", ");");
+        return w;
+    };
     config.read_data_bytes_io_wrapper = [zero_copy](Context_Statement_READ_DATA& ctx, BytesType cand, Result target, std::string io_name) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
+        if (ctx.read_data.attribute.is_peek() && (ctx.read_data.lowered_statement() || cand != BytesType::array || !ctx.read_data.size.size())) {
+            // the reads it is lowered to do not know that they peek
+            return unexpect_error("peek is supported only for a byte array of fixed size");
+        }
         // lowered statement がある場合は default の lowered fallback に委ねる
         if (ctx.read_data.lowered_statement()) {
             return pass;
@@ -844,12 +874,17 @@ DEFINE_VISITOR(entry_before) {
                     w.writeln("let _n = ", target.to_writer(), ".len();");
                     emit_direct_bounds_check("_n");
                     w.writeln(target.to_writer(), ".copy_from_slice(&", io_name, "[", off_ref, "..", off_ref, "+_n]);");
-                    w.writeln(off_ref, " += _n;");
+                    if (track_offset) {  // a peek takes nothing
+                        w.writeln(off_ref, " += _n;");
+                    }
                     append_offset(w, "_n");
                     w.writeln("}");
                 }
                 else {
                     w.writeln(io_name, ".read_exact(&mut ", target.to_writer(), ")", ebm2rust::map_io_err(true, err_loc, is_async), ";");
+                    if (!track_offset) {
+                        w.writeln(io_name, ".unread(&", target.to_writer(), ");");
+                    }
                     append_offset(w, CODE(target.to_writer(), ".len()"));
                 }
             }
@@ -992,6 +1027,10 @@ DEFINE_VISITOR(entry_before) {
             w.writeln(use_stmt);
         }
         if (!ctx.config().imports.empty()) {
+            w.writeln();
+        }
+        if (ctx.config().needs_peek_reader) {
+            ebm2rust::write_peek_reader(w, ctx.flags().use_async, ctx.config().needs_peek_buf_reader);
             w.writeln();
         }
         w.write(std::move(result));
