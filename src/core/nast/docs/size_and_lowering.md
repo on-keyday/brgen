@@ -1406,6 +1406,21 @@ enum) と綴られた値の照合、skip の理由の集計 (根と連鎖。`--c
 `Enum(x)` (typer が呼び出しの型を enum にした Call) は Cast と同じ変換として綴る (nast2go の
 67fce6f5 と同じ。値の範囲は確かめない)。
 
+format のメソッドと暗黙の変換の段階 1 (2026-12-24、gen/nast-go-methods の後)。意味は nast2go と
+同じ (backend/function.hpp の method_owner / callee_method / check_method):
+
+- メソッドは export しないモジュール直下の `function X_name(v: X, ...)` (案 A)。`x.m()` は
+  `X_m(x)`、format の中の裸の `m()` はその format の値 (v か、WithReceiver のレシーバ)。
+  呼ばれたものだけを出す。名前はトップレベルの fn と型の名前とぶつかれば `_` を足す
+  (`fn Leb_u64()` があれば `Leb_u64_`)
+- 配列の長さに来た format の値は LoweredImplicitInt の呼び出し (`Leb_u64(v.len)`) にする。
+  整数との演算 / 比較、明示の変換、fn の引数、戻り値、代入、添字、enum への変換に来た
+  format の値は nast2go と同じ文で断る (型の名前だけが TS の綴り: `to number`)。確認は
+  ctest の nast2ts_refuse_format_value
+- corpus: skip 727 → 713。生成できるようになったのは asn1 の Len、id3v2 の ID3v2Frame、
+  smf の MetaEvent / SysExEvent、wasm の ResultType / FunctionType / WasmName / WasmSection
+  など。http3 / quic などは理由の根が union (VarInt) に移っただけ
+
 ## 5. EBM との差 (訂正を含む)
 
 「置く側が違う」と書きかけたが誤り。EBM も emit 時にホイストしている:

@@ -35,6 +35,7 @@
 #include "../../lowering/available.hpp"
 #include "../../lowering/predicate.hpp"
 #include "../../lowering/endian_variable.hpp"
+#include "../../lowering/implicit_int.hpp"
 #include "../../backend/precedence.hpp"
 #include "../../backend/function.hpp"
 
@@ -295,6 +296,32 @@ namespace {
         return clash ? name + "_" : name;
     }
 
+    // メソッドの TS での名前 `X_name` (X は format の型名)。モジュール直下の function なので、
+    // fn_name と同じ予約に加えて、トップレベルの fn と型の名前とぶつかれば `_` を足す
+    // (`fn Leb_u64()` があれば `Leb_u64_`)。
+    std::string method_name(Arena& a, Node<Function> fn, Node<Format> owner) {
+        std::set<std::string> others;
+        each_node<Function>(a, [&](Node<Function> f) {
+            if (callable_fn(a, f)) {
+                others.insert(fn_name(a, f));
+            }
+        });
+        each_node<Format>(a, [&](Node<Format> f) {
+            others.insert(type_name_of(name_of(a, f)));
+        });
+        each_node<Enum>(a, [&](Node<Enum> en) {
+            others.insert(type_name_of(name_of(a, en)));
+        });
+        each_node<State>(a, [&](Node<State> st) {
+            others.insert(type_name_of(name_of(a, st)));
+        });
+        auto name = type_name_of(name_of(a, owner)) + "_" + sanitize(name_of(a, fn));
+        while (others.contains(name)) {
+            name += "_";
+        }
+        return name;
+    }
+
     // --- 式と文 ------------------------------------------------------------
 
     struct TsPrinter {
@@ -315,8 +342,13 @@ namespace {
         bool* used_to_number = nullptr;
         // safeInt を使ったか。
         bool* used_safe_int = nullptr;
-        // 呼んだ fn (TS の名前)。宣言を出すか・落とすかを決めるのに使う。
+        // 呼んだ fn (TS の名前。メソッドは `X_name`)。宣言を出すか・落とすかを決めるのに使う。
         std::set<std::string> called;
+        // 今綴っている format (その format の本体か、メソッドの本体)。裸のメソッド
+        // 呼び出し (`value()`) のレシーバが v になるのはこの format のメソッドだけ。
+        Node<Format> self_format;
+        // 暗黙の変換に置き換えて綴っている元の式 (レシーバとして綴るときは置き換えない)。
+        std::set<std::uint32_t> implicit_open;
         // fn の本体を綴っている間だけ立つ。式だけの文 / assert は、偽なら戻り値の型の
         // 既定値を返す (ADR 0033、nast2go と同じ)。void の fn では fn_zero が空。
         bool in_function = false;
@@ -389,6 +421,9 @@ namespace {
         Repr repr_of(Node<Expr> e);
         // 式の型。field を指す名前は field の型 (lowering が組んだ参照は型を持たないことがある)。
         Node<Type> type_of(Node<Expr> e) {
+            if (auto conv = implicit_int(e)) {
+                return conv.ref(a)->type;
+            }
             auto s = strip_paren(a, e);
             if (auto r = s.as_any<Reference>()) {
                 auto* res = tables.table<Resolution>().get(r.ref(a)->name);
@@ -399,9 +434,35 @@ namespace {
             return e ? e.ref(a)->type : Node<Type>{};
         }
         expected<Val> expr(Node<Expr> e);
-        // 数 (長さ・回数) として使う式。整数でなければ断る (format の値を fn で整数に
-        // 変える暗黙の変換は綴れない)。
-        expected<Val> int_expr(Node<Expr> e) {
+
+        // lowering/implicit_int が e を整数として読む呼び出しに置き換えていれば、その式。
+        Node<Expr> implicit_int(Node<Expr> e) {
+            if (!e || implicit_open.contains(e.id())) {
+                return nullref;
+            }
+            auto* got = tables.table<LoweredImplicitInt>().get(e);
+            return got ? got->expr : nullref;
+        }
+
+        // e が format の値で、lowering/implicit_int が整数として読む所に拾っていなければ、その
+        // format。整数の要る所 (変換、fn の引数、戻り値、代入、添字) では断る (nast2go と同じ。
+        // 暗黙の変換は配列の長さだけ。docs/size_and_lowering.md)。
+        Node<Format> format_value(Node<Expr> e) {
+            if (!e || !e.ref(a)->type || implicit_int(e)) {
+                return nullref;
+            }
+            return format_of(a, e.ref(a)->type);
+        }
+
+        // 数 (長さ・回数) として使う式。整数でなければ断る。what (`array length`) を
+        // 渡した所に来た format の値は、cast method を選べなかった理由を付けて断る
+        // (選べれば implicit_int が呼び出しに置き換えている)。
+        expected<Val> int_expr(Node<Expr> e, std::string_view what = {}) {
+            if (auto f = format_value(e); f && !what.empty()) {
+                std::string why;
+                lowering::lower_implicit_int(lc, e, nullref, &why);
+                return unexpect_loc_error(e, "{} is not an integer ({}){}", what, type_name_of(name_of(a, f)), why.empty() ? "" : ": " + why);
+            }
             MAYBE(v, expr(e));
             if (!v.r.is_int() && v.r.k != Repr::K::bool_) {
                 auto t = e && e.ref(a)->type ? strip_wrappers(a, e.ref(a)->type) : Node<Type>{};
@@ -633,6 +694,12 @@ namespace {
         if (!e) {
             return {};
         }
+        if (auto conv = implicit_int(e)) {
+            implicit_open.insert(e.id());
+            auto r = repr_of(conv);
+            implicit_open.erase(e.id());
+            return r;
+        }
         if (auto it = replaced.find(strip_paren(a, e).id()); it != replaced.end()) {
             return it->second.r;
         }
@@ -710,6 +777,14 @@ namespace {
         }
         if (auto it = replaced.find(strip_paren(a, e).id()); it != replaced.end()) {
             return it->second;
+        }
+        if (auto conv = implicit_int(e)) {
+            // format 型の値を整数として読む所 (lowering/implicit_int)。呼び出しの
+            // レシーバは e 自身なので、綴っている間は表を引かない。
+            implicit_open.insert(e.id());
+            auto r = expr(conv);
+            implicit_open.erase(e.id());
+            return r;
         }
         if (auto p = e.as_any<Paren>()) {
             MAYBE(inner, expr(p.ref(a)->expr));
@@ -843,8 +918,16 @@ namespace {
                     return expr(lowered);
                 }
             }
+            // format の値と整数の演算 (`len != 3` で len :VarInt)。元の front end は型の
+            // 誤りとして拒否する。暗黙の変換は配列の長さだけ (nast2go と同じ文)。
+            for (auto [side, other] : {std::pair{br->left, br->right}, std::pair{br->right, br->left}}) {
+                auto ot = other && other.ref(a)->type ? strip_wrappers(a, other.ref(a)->type) : Node<Type>{};
+                if (auto f = format_value(side); f && ot && (ot.as_any<IntType>() || ot.as_any<IntLiteralType>())) {
+                    return unexpect_loc_error(e, "`{}` between a value of format {} and an integer", to_string(br->op, 1), name_of(a, f));
+                }
+            }
             for (auto side : {br->left, br->right}) {
-                auto st = side && side.ref(a)->type ? strip_wrappers(a, side.ref(a)->type) : Node<Type>{};
+                auto st = side && side.ref(a)->type && !implicit_int(side) ? strip_wrappers(a, side.ref(a)->type) : Node<Type>{};
                 if (st.as_any<StructType>() || st.as_any<UnionType>() || st.as_any<StructUnionType>()) {
                     // format の値を整数として使う (fn による暗黙の変換) は綴れない
                     return unexpect_loc_error(side, "{} used as an operand of {} (implicit conversion is not supported in TypeScript)", to_string(st.type()), to_string(br->op, 1));
@@ -1047,6 +1130,7 @@ namespace {
         // 型を enum にしている)。値の範囲は確かめない。
         Node<Type> cast_type;
         Node<Arguments> cast_args;
+        Node<Enum> cast_enum;
         if (auto c = e.as_any<Cast>()) {
             cast_type = c.ref(a)->type;
             cast_args = c.ref(a)->arguments;
@@ -1057,6 +1141,7 @@ namespace {
             if (res && res->target.as_any<Enum>() && e.ref(a)->type) {
                 cast_type = e.ref(a)->type;
                 cast_args = c.ref(a)->arguments;
+                cast_enum = res->target.as_any<Enum>();
             }
         }
         if (cast_type) {
@@ -1065,6 +1150,14 @@ namespace {
                 return unexpect_loc_error(e, "conversion with other than one argument");
             }
             auto value = args->arguments[0].ref(a)->value;
+            if (auto vf = value.ref(a)->type ? format_of(a, value.ref(a)->type) : Node<Format>{}; vf && cast_enum) {
+                // format の値を enum に変換する所は暗黙の変換の段階 1 に入っていない。
+                return unexpect_loc_error(e, "conversion of {} to {}", type_name_of(name_of(a, vf)), name_of(a, cast_enum));
+            }
+            if (auto f = format_value(value); f && format_of(a, cast_type) != f) {
+                MAYBE(to, type_name(cast_type));
+                return unexpect_loc_error(e, "conversion of a value of format {} to {}", name_of(a, f), to);
+            }
             MAYBE(v, expr(value));
             if (auto tt = strip_wrappers(a, cast_type); tt.as_any<ArrayType>() || tt.as_any<StructType>()) {
                 // 配列 / format への変換は、TS で同じ型になるもの (`<[]u8>(固定長の u8 配列)`、
@@ -1170,6 +1263,9 @@ namespace {
             return Val{std::to_string(r.value), r};
         }
         if (auto ix = e.as_any<Index>()) {
+            if (auto f = format_value(ix.ref(a)->index)) {
+                return unexpect_loc_error(e, "index by a value of format {}", name_of(a, f));
+            }
             MAYBE(b, expr(ix.ref(a)->base));
             MAYBE(i, expr(ix.ref(a)->index));
             Repr r = repr_of_type(e.ref(a)->type);
@@ -1181,7 +1277,7 @@ namespace {
             }
             return Val{place(b, precedence::postfix_base<JsPrec>()) + "[" + to_num(i) + "]", r};
         }
-        if (auto c = e.as_any<Call>(); c && callee_fn(a, tables, c)) {
+        if (auto c = e.as_any<Call>(); c && (callee_fn(a, tables, c) || callee_method(a, tables, c))) {
             return call(c);
         }
         if (auto c = e.as_any<Cond>()) {
@@ -1216,23 +1312,53 @@ namespace {
 
     // fn の呼び出し。fn は失敗しない (式だけの文は既定値を返す) ので式のまま綴る。
     // 失敗しうる fn は emit_function が断っている。
+    // メソッドは `X_name(レシーバ, ...)` (案 A。nast2go の `t.name(...)` と同じ意味)。
     expected<Val> TsPrinter::call(Node<Call> c) {
         auto fn = callee_fn(a, tables, c);
+        std::string name;
+        std::string recv;
+        if (fn) {
+            name = fn_name(a, fn);
+        }
+        else if (auto m = callee_method(a, tables, c)) {
+            fn = m->fn;
+            if (m->base) {
+                MAYBE(b, expr(m->base));
+                recv = b.text;
+            }
+            else if (!receivers.empty()) {
+                recv = receivers.back();
+            }
+            else if (self_format == m->owner) {
+                recv = "v";
+            }
+            else {
+                return unexpect_loc_error(c, "method {} of {} called without a value of that format", name_of(a, fn), name_of(a, m->owner));
+            }
+            name = method_name(a, fn, m->owner);
+        }
+        else {
+            return unexpect_loc_error(c, "call of something that is not a fn");
+        }
         auto& params = fn.ref(a)->parameters;
         auto args = c.ref(a)->arguments.ref(a);
         auto n = args ? args->arguments.size() : 0;
         if (n != params.size()) {
             return unexpect_loc_error(c, "{} takes {} argument(s), called with {}", name_of(a, fn), params.size(), n);
         }
-        auto name = fn_name(a, fn);
-        std::string out = name + "(";
+        std::string out = name + "(" + recv;
         for (std::size_t i = 0; i < n; i++) {
-            MAYBE(v, expr(args->arguments[i].ref(a)->value));
+            auto arg = args->arguments[i].ref(a)->value;
+            // format 型の引数を取る fn は emit_function が断る (その理由を先に出す)。
+            if (auto f = format_value(arg); f && format_of(a, params[i].ref(a)->type) != f) {
+                return unexpect_loc_error(arg, "argument {} of {} is a value of format {}", i + 1, name_of(a, fn), name_of(a, f));
+            }
+            MAYBE(v, expr(arg));
             auto want = repr_of_type(params[i].ref(a)->type);
             if (want.k == Repr::K::lit) {
                 want = int_repr(64, false);
             }
-            out += (i ? ", " : "") + convert(v, want);
+            out += (i || !recv.empty() ? ", " : "") + convert(v, want);
         }
         called.insert(name);
         Repr r;
@@ -1270,6 +1396,10 @@ namespace {
             }
             if (!fn_return) {
                 return unexpect_loc_error(s, "return with a value in a fn without a return type");
+            }
+            if (auto f = format_value(e)) {
+                MAYBE(rt, type_name(fn_return));
+                return unexpect_loc_error(s, "return of a value of format {} from a fn that returns {}", name_of(a, f), rt);
             }
             MAYBE(v, expr(e));
             auto want = repr_of_type(fn_return);
@@ -1363,7 +1493,7 @@ namespace {
         if (auto as = s.as_any<Assert>()) {
             return check_or_return(w, as.ref(a)->expr);
         }
-        if (auto c = s.as_any<Call>(); c && callee_fn(a, tables, c)) {
+        if (auto c = s.as_any<Call>(); c && (callee_fn(a, tables, c) || callee_method(a, tables, c))) {
             MAYBE(v, call(c));
             w.writeln(v.text, ";");
             return {};
@@ -1383,6 +1513,9 @@ namespace {
     expected<void> TsPrinter::stmt(CodeWriter& w, Node<Statement> s) {
         if (auto as = s.as_any<Assign>()) {
             auto r = as.ref(a);
+            if (auto f = format_value(r->value); f && (!r->assignee.ref(a)->type || format_of(a, r->assignee.ref(a)->type) != f)) {
+                return unexpect_loc_error(s, "assignment of a value of format {} to a variable of another type", name_of(a, f));
+            }
             MAYBE(lhs, expr(r->assignee));
             Node<Expr> value = r->value;
             if (r->op != BinaryOp::assign) {
@@ -1824,7 +1957,7 @@ namespace {
                 w.writeln("}");
                 return {};
             }
-            MAYBE(n, p.int_expr(len));
+            MAYBE(n, p.int_expr(len, "array length"));
             // 入力から来た数で先に確保しない。読めた分だけ足す。
             auto i = derived_name("i", f);
             auto e = derived_name("e", f);
@@ -2430,7 +2563,7 @@ namespace {
             }
             auto target = lowering::field_ref(lc, f);
             MAYBE(t, p.expr(target));
-            MAYBE(nv, p.int_expr(len));
+            MAYBE(nv, p.int_expr(len, "array length"));
             auto n = p.to_num(nv);
             if (auto key = lowering::xor_key(lc, f)) {
                 // `input.xor = key`: 読んだバイト列を key で XOR したものが値 (書くときも同じ)。
@@ -2531,7 +2664,7 @@ namespace {
     }
 
     expected<Emitted> emit_format(Arena& a, SideTables& tables, Node<Format> fmt, const TsConfig& conf, Helpers& used) {
-        TsPrinter p{.a = a, .tables = tables, .lc = lowering::Context{a, tables}, .use_bigint = conf.use_bigint, .used_to_number = &used.to_number, .used_safe_int = &used.safe_int};
+        TsPrinter p{.a = a, .tables = tables, .lc = lowering::Context{a, tables}, .use_bigint = conf.use_bigint, .used_to_number = &used.to_number, .used_safe_int = &used.safe_int, .self_format = fmt};
         auto* state = tables.table<FormatState>().get(fmt);
         Node<Function> custom_decode = state && state->decode_kind == FormatKind::custom ? state->decode_custom : nullref;
         Node<Function> custom_encode = state && state->encode_kind == FormatKind::custom ? state->encode_custom : nullref;
@@ -2680,14 +2813,25 @@ namespace {
 
     // トップレベルの fn を TS の function にする。読み書きの無い、失敗しない fn だけ
     // (backend/function.hpp の check_plain_function)。
-    expected<Emitted> emit_function(Arena& a, SideTables& tables, Node<Function> fn, const TsConfig& conf, Helpers& used) {
+    // owner があれば、その format のメソッド。export しない function `X_name(v: X, ...)`
+    // (案 A)。値を読むだけのもの (check_method)。
+    expected<Emitted> emit_function(Arena& a, SideTables& tables, Node<Function> fn, const TsConfig& conf, Helpers& used, Node<Format> owner = {}) {
         TsPrinter p{.a = a, .tables = tables, .lc = lowering::Context{a, tables}, .use_bigint = conf.use_bigint, .used_to_number = &used.to_number, .used_safe_int = &used.safe_int};
-        auto name = fn_name(a, fn);
+        auto name = owner ? method_name(a, fn, owner) : fn_name(a, fn);
         p.where = [name] { return name; };
-        MAYBE_VOID(ok, check_plain_function(a, tables, fn));
-        auto r = fn.ref(a);
         std::string params;
         Emitted out;
+        if (owner) {
+            MAYBE_VOID(ok, check_method(a, tables, fn));
+            p.self_format = owner;
+            auto t = type_name_of(name_of(a, owner));
+            params = "v: " + t;
+            out.uses.insert(t);
+        }
+        else {
+            MAYBE_VOID(ok, check_plain_function(a, tables, fn));
+        }
+        auto r = fn.ref(a);
         for (auto& prm : r->parameters) {
             MAYBE(t, p.type_name(prm.ref(a)->type));
             auto pn = local_name(name_of(a, prm));
@@ -2719,6 +2863,9 @@ namespace {
         }
         out.w.writeln("}");
         out.fns = p.called;
+        if (owner) {
+            out.fns.erase(name);  // 自分を呼ぶ再帰
+        }
         return out;
     }
 
@@ -2923,6 +3070,27 @@ NAST_BACKEND_ENTRY(TsConfig) {
                     decls.push_back(std::move(d));
                     continue;
                 }
+                if (auto fn = s.as_any<Function>()) {
+                    // format のメソッド。呼ばれたときだけ出す (トップレベルの fn と同じ)。
+                    auto owner = method_owner(a, tables, fn);
+                    if (!owner) {
+                        continue;
+                    }
+                    auto key = "fn:" + method_name(a, fn, owner);
+                    if (!seen.insert(key).second) {
+                        continue;
+                    }
+                    Decl d{.name = key, .is_fn = true};
+                    if (auto r = emit_function(a, tables, fn, conf, used, owner)) {
+                        d.out = std::move(*r);
+                    }
+                    else {
+                        auto loc = r.error().node.ref(a).loc();
+                        d.skipped = std::format("{}:{}: {}", loc.line + 1, loc.col + 1, r.error().message);
+                    }
+                    decls.push_back(std::move(d));
+                    continue;
+                }
                 auto f = s.as_any<Format>();
                 auto en = s.as_any<Enum>();
                 if (auto st = s.as_any<State>()) {
@@ -3027,6 +3195,11 @@ NAST_BACKEND_ENTRY(TsConfig) {
                 }
             }
         });
+        // format 型の値を整数として読む所 (配列の長さ) を先に拾う。
+        for (auto m : modules) {
+            lowering::Context lc{a, tables};
+            lowering::pick_implicit_ints(lc, m);
+        }
         for (auto m : modules) {
             auto top = a.make<Body>(m.ref(a).loc());
             top->statements = m.ref(a)->statements;

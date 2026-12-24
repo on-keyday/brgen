@@ -323,6 +323,12 @@ if(TARGET nast2go)
                      -DINPUT=${NAST_DIR}/testdata/format_value.bgn
                      -P ${NAST_DIR}/backends/go/refuse_test.cmake)
 endif()
+if(TARGET nast2ts)
+    add_test(NAME nast2ts_refuse_format_value
+             COMMAND ${CMAKE_COMMAND} -DNAST2TS=$<TARGET_FILE:nast2ts>
+                     -DINPUT=${NAST_DIR}/testdata/format_value.bgn
+                     -P ${NAST_DIR}/backends/ts/refuse_test.cmake)
+endif()
 
 # Windows では futils が dll なので、実行できるように隣へ置く。
 # Windows では futils が dll なので、実行できるように隣へ置く。
