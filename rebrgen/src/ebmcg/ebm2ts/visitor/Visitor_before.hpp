@@ -9,6 +9,9 @@
 
 bool use_safe_integer_helpers = false;
 bool use_bytes_equal_helper = false;
+bool use_present_helper = false;
+// expressions being rendered where an absent (null) property value is allowed
+std::vector<ebm::ExpressionRef> nullable_reads;
 bool string_literal_as_text = false;
 bool in_enum_value = false;
 // generated function name -> its declaration (claim_function_name)
