@@ -162,6 +162,312 @@ namespace ebm2go {
         return ebm::StatementRef{};
     }
 
+    // ---- where a decode function needs the remaining length (reader based io) ----
+    //
+    // `input.remain` and `xs :[..]P  t :u8` need to know how much input is left, which an
+    // io.Reader does not tell. A subrange that needs it is read as a whole first, its
+    // length is in the format. For the input of the function itself, a reader that cannot
+    // seek is read to its end in front of the statement that needs the length. This has to
+    // be done by the outermost caller: bytes taken by a callee would be lost for the
+    // fields after the call.
+
+    struct RemainingLengthUses {
+        struct Use {
+            ebm::StatementRef range;   // the subrange whose length is needed; nil for the function's input
+            ebm::StatementRef anchor;  // the statement of a block to prepare the input in front of
+            ebm::StatementRef callee;  // needed only if this decode function needs it; nil if needed here
+        };
+        std::vector<Use> uses;
+    };
+
+    // Collects the uses in one decode function. Both a statement and its lowered form are
+    // walked: a use too many costs a check at run time, one missed would be a wrong length.
+    struct RemainingLengthCollector {
+        ebmgen::MappingTable& mapping;
+        RemainingLengthUses& result;
+
+       private:
+        struct Range {
+            ebm::StatementRef io;
+            ebm::StatementRef statement;
+        };
+        std::vector<Range> ranges;
+        ebm::StatementRef anchor;
+        // the reader of a loop must not change from one round to the next (an until-EOF
+        // loop gives the element a reader of its own)
+        bool in_loop = false;
+        std::unordered_set<std::uint64_t> active;
+
+        ebmgen::expected<void> add_use(std::optional<ebm::StatementRef> io, ebm::StatementRef callee) {
+            RemainingLengthUses::Use use{.anchor = anchor, .callee = callee};
+            if (!ranges.empty()) {
+                if (io && get_id(*io) != get_id(ranges.back().io)) {
+                    return ebmgen::unexpect_error("the remaining length of an input is used inside a subrange of it");
+                }
+                use.range = ranges.back().statement;
+            }
+            else if (is_nil(anchor)) {
+                return ebmgen::unexpect_error("the remaining length is used outside of a block");
+            }
+            result.uses.push_back(use);
+            return {};
+        }
+
+        ebmgen::expected<void> visit_refs(const auto& body) {
+            ebmgen::expected<void> status{};
+            auto walk = [&](auto&& self, const char*, const auto& value) -> void {
+                using T = std::decay_t<decltype(value)>;
+                if (!status) {
+                    return;
+                }
+                if constexpr (std::is_same_v<T, ebm::ExpressionRef>) {
+                    status = visit_expression(value);
+                }
+                else if constexpr (std::is_same_v<T, ebm::StatementRef>) {
+                    status = visit(value);
+                }
+                else if constexpr (std::is_pointer_v<T>) {
+                    if (value) {
+                        self(self, "", *value);
+                    }
+                }
+                else if constexpr (requires { value.begin(); value.end(); typename T::value_type; }) {
+                    if constexpr (std::is_class_v<typename T::value_type>) {
+                        for (auto& elem : value) {
+                            self(self, "", elem);
+                        }
+                    }
+                }
+                else if constexpr (requires { value.visit(self); }) {
+                    value.visit(self);
+                }
+            };
+            body.visit(walk);
+            return status;
+        }
+
+        ebmgen::expected<void> visit_expression(ebm::ExpressionRef ref) {
+            if (is_nil(ref)) {
+                return {};
+            }
+            auto expr = mapping.get_expression(ref);
+            if (!expr) {
+                return ebmgen::unexpect_error("expression {} not found", get_id(ref));
+            }
+            if (expr->body.kind == ebm::ExpressionKind::GET_REMAINING_BYTES) {
+                return add_use(*expr->body.io_ref(), {});
+            }
+            if (expr->body.kind == ebm::ExpressionKind::CALL) {
+                auto callee = ebmgen::access_field<"call_desc.callee.member.body.id">(mapping, ref);
+                auto func = ebmgen::access_field<"func_decl">(mapping, callee);
+                if (func && func->kind == ebm::FunctionKind::DECODE) {
+                    MAYBE_VOID(added, add_use(std::nullopt, from_weak(*callee)));
+                }
+            }
+            return visit_refs(expr->body);
+        }
+
+        ebmgen::expected<void> visit_body(ebm::StatementRef ref, const ebm::StatementBody& body) {
+            switch (body.kind) {
+                case ebm::StatementKind::BLOCK: {
+                    auto outer = anchor;
+                    for (auto& child : body.block()->container) {
+                        if (!in_loop) {
+                            anchor = child;
+                        }
+                        MAYBE_VOID(ok, visit(child));
+                    }
+                    anchor = outer;
+                    return {};
+                }
+                case ebm::StatementKind::LOOP_STATEMENT: {
+                    auto outer = std::exchange(in_loop, true);
+                    MAYBE_VOID(ok, visit_refs(body));
+                    in_loop = outer;
+                    return {};
+                }
+                case ebm::StatementKind::SUB_BYTE_RANGE: {
+                    auto range = body.sub_byte_range();
+                    if (auto length = range->length()) {
+                        MAYBE_VOID(ok, visit_expression(*length));
+                    }
+                    ranges.push_back({range->io_ref, ref});
+                    MAYBE_VOID(ok, visit(range->io_statement));
+                    ranges.pop_back();
+                    return {};
+                }
+                case ebm::StatementKind::READ_DATA: {
+                    auto io = body.read_data();
+                    auto size = io->size.ref();
+                    if (!size) {
+                        return visit_refs(body);
+                    }
+                    auto expr = mapping.get_expression(*size);
+                    if (!expr || expr->body.kind != ebm::ExpressionKind::GET_REMAINING_BYTES) {
+                        return visit_refs(body);
+                    }
+                    // `[..]u8` reads until the end, which needs no length
+                    MAYBE_VOID(target, visit_expression(io->target));
+                    if (auto low = io->lowered_statement()) {
+                        return visit(low->io_statement.id);
+                    }
+                    return {};
+                }
+                case ebm::StatementKind::FUNCTION_DECL:
+                case ebm::StatementKind::STRUCT_DECL:
+                case ebm::StatementKind::ENUM_DECL:
+                case ebm::StatementKind::ENUM_MEMBER_DECL:
+                case ebm::StatementKind::PROPERTY_DECL:
+                case ebm::StatementKind::FIELD_DECL:
+                case ebm::StatementKind::COMPOSITE_FIELD_DECL:
+                case ebm::StatementKind::PARAMETER_DECL:
+                case ebm::StatementKind::PROGRAM_DECL:
+                    return {};  // named by a statement, not run by it
+                default:
+                    return visit_refs(body);
+            }
+        }
+
+        ebmgen::expected<void> visit(ebm::StatementRef ref) {
+            if (is_nil(ref)) {
+                return {};
+            }
+            auto stmt = mapping.get_statement(ref);
+            if (!stmt) {
+                return ebmgen::unexpect_error("statement {} not found", get_id(ref));
+            }
+            if (!active.insert(get_id(ref)).second) {
+                return {};
+            }
+            MAYBE_VOID(ok, visit_body(ref, stmt->body));
+            active.erase(get_id(ref));
+            return {};
+        }
+
+       public:
+        RemainingLengthCollector(ebmgen::MappingTable& mapping, RemainingLengthUses& result)
+            : mapping(mapping), result(result) {}
+
+        ebmgen::expected<void> collect(const ebm::FunctionDecl& func) {
+            return visit(func.body);
+        }
+    };
+
+    // `cache` holds what is known of the functions seen so far
+    ebmgen::expected<const RemainingLengthUses*> get_remaining_length_uses(auto&& ctx, ebm::StatementRef func_ref) {
+        auto& cache = ctx.config().remaining_length_uses;
+        if (auto found = cache.find(get_id(func_ref)); found != cache.end()) {
+            return &found->second;
+        }
+        ebmgen::MappingTable& mapping = get_visitor(ctx).module_;
+        MAYBE(func, ctx.template get_field<"func_decl">(func_ref));
+        RemainingLengthUses uses;
+        RemainingLengthCollector collector{mapping, uses};
+        MAYBE_VOID(ok, collector.collect(func));
+        return &cache.emplace(get_id(func_ref), std::move(uses)).first->second;
+    }
+
+    // Whether the function, or one it hands its input to, needs the length of that input.
+    ebmgen::expected<bool> needs_remaining_length(auto&& ctx, ebm::StatementRef func_ref) {
+        std::vector<ebm::StatementRef> todo{func_ref};
+        std::unordered_set<std::uint64_t> seen;
+        while (!todo.empty()) {
+            auto current = todo.back();
+            todo.pop_back();
+            if (!seen.insert(get_id(current)).second) {
+                continue;
+            }
+            MAYBE(uses, get_remaining_length_uses(ctx, current));
+            for (auto& use : uses->uses) {
+                if (!is_nil(use.range)) {
+                    continue;
+                }
+                if (is_nil(use.callee)) {
+                    return true;
+                }
+                todo.push_back(use.callee);
+            }
+        }
+        return false;
+    }
+
+    // What the emission of a decode function has to do about the remaining length.
+    struct RemainingLengthPlan {
+        std::unordered_set<std::uint64_t> anchors;  // statements to write_known_length in front of
+        std::unordered_set<std::uint64_t> ranges;   // SUB_BYTE_RANGEs to read as a whole
+    };
+
+    ebmgen::expected<RemainingLengthPlan> plan_remaining_length(auto&& ctx, ebm::StatementRef func_ref) {
+        RemainingLengthPlan plan;
+        MAYBE(uses, get_remaining_length_uses(ctx, func_ref));
+        for (auto& use : uses->uses) {
+            if (!is_nil(use.callee)) {
+                MAYBE(needed, needs_remaining_length(ctx, use.callee));
+                if (!needed) {
+                    continue;
+                }
+            }
+            if (is_nil(use.range)) {
+                plan.anchors.insert(get_id(use.anchor));
+            }
+            else {
+                plan.ranges.insert(get_id(use.range));
+            }
+        }
+        return plan;
+    }
+
+    // The GET_REMAINING_BYTES a size is computed from, as in `d :[..]u8  e :u8`, or nil.
+    // Such a size is negative if the input is too short for the fields after it.
+    inline ebm::ExpressionRef find_remaining_length(ebmgen::MappingTable& mapping, ebm::ExpressionRef ref) {
+        auto expr = mapping.get_expression(ref);
+        if (!expr) {
+            return {};
+        }
+        if (expr->body.kind == ebm::ExpressionKind::GET_REMAINING_BYTES) {
+            return ref;
+        }
+        if (auto cast = expr->body.type_cast_desc()) {
+            return find_remaining_length(mapping, cast->source_expr);
+        }
+        if (expr->body.kind == ebm::ExpressionKind::BINARY_OP) {
+            auto left = find_remaining_length(mapping, *expr->body.left());
+            return is_nil(left) ? find_remaining_length(mapping, *expr->body.right()) : left;
+        }
+        return {};
+    }
+
+    // Makes `io`, the reader of the function, one that can tell its remaining length.
+    void write_known_length(auto&& ctx, auto& w, const std::string& io) {
+        ctx.config().imports.insert("io");
+        ctx.config().imports.insert("bytes");
+        w.writeln("// The remaining length is needed from here on. A reader that cannot seek is read");
+        w.writeln("// to its end to know it: this does not return until the input ends.");
+        w.writeln("{");
+        {
+            auto scope = w.indent_scope();
+            w.writeln("seekable := false");
+            w.writeln("if seeker, ok := ", io, ".(io.Seeker); ok {");
+            w.indent_writeln("_, err := seeker.Seek(0, io.SeekCurrent)");
+            w.indent_writeln("seekable = err == nil");
+            w.writeln("}");
+            w.writeln("if !seekable {");
+            {
+                auto scope = w.indent_scope();
+                w.writeln("rest, err := io.ReadAll(", io, ")");
+                w.writeln("if err != nil {");
+                w.indent_writeln("return err");
+                w.writeln("}");
+                w.writeln(io, " = bytes.NewReader(rest)");
+                if (ctx.config().has_byte_io) {
+                    w.writeln(byte_io_ref(io), ", _ = ", io, ".(io.ByteReader)");
+                }
+            }
+            w.writeln("}");
+        }
+        w.writeln("}");
+    }
+
     // ---- what io.EOF means at each read of a decode function (reader based io) ----
     //
     // A decode function returns io.EOF only if the input ended before its first byte;
@@ -201,6 +507,8 @@ namespace ebm2go {
         // Enclosing subranges entered before anything was read: io.EOF also comes from
         // their limit, which is not the end of the input.
         std::vector<ebm::StatementRef> limits;
+        // in a subrange that was read as a whole: its end is never the end of the input
+        bool in_buffer = false;
     };
 
     struct EOFLoop {
@@ -244,8 +552,11 @@ namespace ebm2go {
         // decode functions known to read at least one byte (or not); false while a
         // function is being walked, which is the safe answer for a recursive format
         std::unordered_map<std::uint64_t, bool>& always_reads;
+        // SUB_BYTE_RANGEs that are read as a whole (RemainingLengthPlan)
+        const std::unordered_set<std::uint64_t>& buffered_ranges;
 
        private:
+        size_t buffers = 0;  // enclosing ones
         struct LoopFrame {
             ReadProgress at_break = ReadProgress::unreachable;
             ReadProgress at_continue = ReadProgress::unreachable;
@@ -267,6 +578,7 @@ namespace ebm2go {
             auto& site = result.sites[id];
             site.progress = join(site.progress, progress);
             site.limits = limits;
+            site.in_buffer = buffers != 0;
             if (element) {
                 element->sites.push_back(id);
                 // break has to leave the until-EOF loop itself
@@ -472,8 +784,8 @@ namespace ebm2go {
         }
 
        public:
-        ReadPositionAnalyzer(Ctx& ctx, ReadPositions& result, std::unordered_map<std::uint64_t, bool>& always_reads)
-            : ctx(ctx), result(result), always_reads(always_reads) {}
+        ReadPositionAnalyzer(Ctx& ctx, ReadPositions& result, std::unordered_map<std::uint64_t, bool>& always_reads, const std::unordered_set<std::uint64_t>& buffered_ranges)
+            : ctx(ctx), result(result), always_reads(always_reads), buffered_ranges(buffered_ranges) {}
 
         ebmgen::expected<bool> function_always_reads(ebm::StatementRef ref, const ebm::FunctionDecl& func) {
             auto id = get_id(ref);
@@ -482,7 +794,8 @@ namespace ebm2go {
             }
             always_reads[id] = false;
             ReadPositions positions;
-            ReadPositionAnalyzer callee(ctx, positions, always_reads);
+            MAYBE(plan, plan_remaining_length(ctx, ref));
+            ReadPositionAnalyzer callee(ctx, positions, always_reads, plan.ranges);
             MAYBE_VOID(ok, callee.analyze(func));
             always_reads[id] = positions.always_reads;
             return positions.always_reads;
@@ -495,7 +808,7 @@ namespace ebm2go {
                 if (site.action != EOFAction::keep) {
                     continue;  // decided by its until-EOF loop
                 }
-                if (site.progress == ReadProgress::started) {
+                if (site.in_buffer || site.progress == ReadProgress::started) {
                     site.action = EOFAction::unexpected;
                 }
                 else if (site.progress == ReadProgress::unknown) {
@@ -573,6 +886,14 @@ namespace ebm2go {
                     return ReadProgress::unreachable;
                 }
                 case ebm::StatementKind::SUB_BYTE_RANGE: {
+                    if (buffered_ranges.contains(get_id(ref))) {
+                        add_site(ref, in);
+                        in = after(in, is_positive_literal(*body.sub_byte_range()->length()));
+                        buffers++;
+                        MAYBE(out, visit(body.sub_byte_range()->io_statement, in));
+                        buffers--;
+                        return out;
+                    }
                     if (in == ReadProgress::started) {
                         return visit(body.sub_byte_range()->io_statement, in);
                     }
