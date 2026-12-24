@@ -111,6 +111,55 @@ namespace CODEGEN_NAMESPACE {
         return fn->kind == ebm::FunctionKind::ENCODE;
     }
 
+    // "export " for the declarations of a named struct. The name of an anonymous one
+    // (`attr :format:`) carries an IR id, which is not public API (ADR 0044).
+    inline std::string_view ts_struct_export(auto& ctx, const auto& struct_ref) {
+        auto decl = ctx.template get_field<"struct_decl">(struct_ref);
+        return decl && is_nil(decl->name) ? "" : "export ";
+    }
+
+    // Formats written inside the struct. The program block does not list them, so
+    // the enclosing struct emits them.
+    inline expected<void> ts_write_nested_types(auto& ctx, const ebm::StructDecl& decl, CodeWriter& w) {
+        if (auto nested = decl.nested_types()) {
+            for (auto& ref : nested->container) {
+                MAYBE(code, ctx.visit(ref));
+                w.write(code.to_writer());
+            }
+        }
+        return {};
+    }
+
+    // Interfaces of the arms of every union field of the struct, innermost first.
+    // No STRUCT_DECL visit reaches these structs, so the enclosing struct emits them.
+    // Not exported: their names carry IR ids, which are not public API (ADR 0044).
+    inline expected<void> ts_write_variant_interfaces(auto& ctx, const ebm::StructDecl& decl, CodeWriter& w) {
+        return handle_fields(ctx, decl.fields, true, [&](ebm::StatementRef, const ebm::Statement& field) -> expected<void> {
+            auto field_decl = field.body.field_decl();
+            if (!field_decl) {
+                return {};
+            }
+            MAYBE(field_type, ctx.get(field_decl->field_type));
+            auto desc = field_type.body.struct_union_desc();
+            if (!desc) {
+                return {};
+            }
+            for (auto& member : desc->variant_desc.members.container) {
+                MAYBE(arm, ctx.template get_field<"body.id.struct_decl">(member));
+                MAYBE_VOID(nested, ts_write_variant_interfaces(ctx, arm, w));
+                MAYBE(name, ctx.visit(member));
+                MAYBE(fields, ctx.visit(arm.fields));
+                w.writeln("interface ", name.to_writer(), " {");
+                {
+                    auto scope = w.indent_scope();
+                    w.write(fields.to_writer());
+                }
+                w.writeln("}");
+            }
+            return {};
+        });
+    }
+
     // `{a: 0, b: [], ...}`: an object literal with every stored field of the
     // struct at its default value.
     inline expected<CodeWriter> ts_struct_init_literal(auto& ctx, const auto& struct_ref) {
@@ -122,7 +171,8 @@ namespace CODEGEN_NAMESPACE {
             MAYBE_VOID(_walk, handle_fields(ctx, sd->fields, true,
                 [&](ebm::StatementRef field_stmt, const ebm::Statement& decl) -> expected<void> {
                     MAYBE(fd, decl.body.field_decl());
-                    if (fd.is_state_variable() || is_nil(fd.name)) {
+                    // a union stays unset until an arm is selected
+                    if (fd.is_state_variable() || (is_nil(fd.name) && ctx.is(ebm::TypeKind::STRUCT_UNION, fd.field_type))) {
                         return {};
                     }
                     auto field_name = ctx.identifier(field_stmt);
@@ -296,26 +346,65 @@ namespace CODEGEN_NAMESPACE {
         return to.is_signed ? to.bits <= from.bits : to.bits < from.bits;
     }
 
+    // An upper bound for the bit width of the (non negative) value of the
+    // expression; nullopt when it can be negative or nothing is known.
+    inline std::optional<std::uint64_t> ts_value_width(auto& ctx, ebm::ExpressionRef ref) {
+        auto expr = ctx.get(ref);
+        if (!expr) {
+            return std::nullopt;
+        }
+        if (auto v = expr->body.int_value()) {
+            return std::bit_width(v->value());
+        }
+        if (auto v = expr->body.int64_value()) {
+            return std::bit_width(*v);
+        }
+        auto info = ts_int_info(ctx, expr->body.type);
+        if (!info) {
+            return std::nullopt;
+        }
+        std::optional<std::uint64_t> width;
+        if (!info->is_signed) {
+            width = info->bits;
+        }
+        auto limit = [&](std::optional<std::uint64_t> bits) {
+            if (bits) {
+                width = std::min(width.value_or(*bits), *bits);
+            }
+        };
+        if (auto cast = expr->body.type_cast_desc(); cast && !cast->cast_call()) {
+            if (auto from = ts_int_info(ctx, cast->from_type); from && !ts_cast_may_change_value(*from, *info)) {
+                limit(ts_value_width(ctx, cast->source_expr));
+            }
+        }
+        else if (auto bop = expr->body.bop(); bop && *bop == ebm::BinaryOp::bit_and) {
+            limit(ts_value_width(ctx, *expr->body.left()));
+            limit(ts_value_width(ctx, *expr->body.right()));
+        }
+        else if (bop && *bop == ebm::BinaryOp::right_shift) {
+            auto left = ts_value_width(ctx, *expr->body.left());
+            if (auto amount = ts_literal_value(ctx, *expr->body.right()); left && amount) {
+                limit(*left > *amount ? *left - *amount : 0);
+            }
+        }
+        return width;
+    }
+
+    // True when converting the value of the expression to the type changes it.
+    inline bool ts_cast_needs_wrap(auto& ctx, const TsIntInfo& from, const TsIntInfo& to, ebm::ExpressionRef source) {
+        if (!ts_cast_may_change_value(from, to)) {
+            return false;
+        }
+        auto width = ts_value_width(ctx, source);
+        return !width || *width > to.bits - (to.is_signed ? 1 : 0);
+    }
+
     // True when `left << right` can lose bits at the top of a `bits` wide type.
     // Assembling an integer from bytes, the common case, cannot.
     inline bool ts_shift_may_overflow(auto& ctx, ebm::ExpressionRef left, ebm::ExpressionRef right, std::uint64_t bits) {
         auto amount = ts_literal_value(ctx, right);
-        auto source = ctx.get(ts_strip_casts(ctx, left));
-        if (!amount || !source) {
-            return true;
-        }
-        std::uint64_t width = bits;
-        if (auto info = ts_int_info(ctx, source->body.type); info && !info->is_signed) {
-            width = info->bits;
-        }
-        if (source->body.bop() && *source->body.bop() == ebm::BinaryOp::bit_and) {
-            for (auto operand : {*source->body.left(), *source->body.right()}) {
-                if (auto mask = ts_literal_value(ctx, operand)) {
-                    width = std::min<std::uint64_t>(width, std::bit_width(*mask));
-                }
-            }
-        }
-        return width + *amount > bits;
+        auto width = ts_value_width(ctx, left);
+        return !amount || !width || *width + *amount > bits;
     }
 
     // Render an integer expression as an exact bigint (without --use-bigint).
@@ -341,7 +430,7 @@ namespace CODEGEN_NAMESPACE {
 
     inline expected<Result> ts_render_bigint_cast(auto& ctx, const TsIntInfo& from, const TsIntInfo& to, ebm::ExpressionRef source) {
         MAYBE(value, ts_render_bigint(ctx, source));
-        if (ts_cast_may_change_value(from, to)) {
+        if (ts_cast_needs_wrap(ctx, from, to, source)) {
             return ts_wrap_bigint(to, value);
         }
         return value;
@@ -621,7 +710,31 @@ DEFINE_VISITOR(entry_before) {
             return Result{};
         }
         MAYBE(type, fctx.visit(fctx.field_decl.field_type));
-        return CODELINE(name, ": ", type.to_writer(), ";");
+        // A union field stays unset until the decoder or a setter selects an arm.
+        const bool optional = fctx.get_kind(fctx.field_decl.field_type) == ebm::TypeKind::STRUCT_UNION;
+        return CODELINE(name, optional ? "?: " : ": ", type.to_writer(), ";");
+    };
+    // A field of a union arm: the static type of the base is the whole union, so
+    // narrow it to the arm. The arm was checked before by the surrounding condition.
+    config.member_access_custom = [is_js](Context_Expression_MEMBER_ACCESS& mctx) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        if (is_js) {
+            return pass;
+        }
+        auto field = mctx.get_field<"body.id.field_decl">(mctx.member);
+        if (!field) {
+            return pass;
+        }
+        auto parent = mctx.get_field<"struct_decl">(from_weak(field->parent_struct));
+        if (!parent || !parent->has_related_variant()) {
+            return pass;
+        }
+        MAYBE(field_id, mctx.get_field<"body.id">(mctx.member));
+        MAYBE(arm_type, get_struct_union_member_from_field(mctx, from_weak(field_id)));
+        MAYBE(arm, mctx.visit(arm_type));
+        MAYBE(base, mctx.visit(mctx.base));
+        MAYBE(name, mctx.identifier(mctx.member));
+        return CODE("(", base.to_writer(), " as ", arm.to_writer(), ").", name);
     };
 
     // Struct definition. In TS we emit an interface; in JS we skip the
@@ -633,6 +746,7 @@ DEFINE_VISITOR(entry_before) {
             return pass;
         }
         CodeWriter w;
+        MAYBE_VOID(nested, ts_write_nested_types(sctx, sctx.struct_decl, w));
         w.writeln("// struct ", sctx.identifier());
         // Same split as the default Statement_STRUCT_DECL (relocate_anon_inner_properties)
         if (sctx.struct_decl.has_related_variant()) {
@@ -648,7 +762,9 @@ DEFINE_VISITOR(entry_before) {
         using namespace CODEGEN_NAMESPACE;
         auto name = sctx.identifier();
         CodeWriter w;
-        w.writeln("export interface ", name, " {");
+        MAYBE_VOID(nested, ts_write_nested_types(sctx, sctx.struct_decl, w));
+        MAYBE_VOID(arms, ts_write_variant_interfaces(sctx, sctx.struct_decl, w));
+        w.writeln(ts_struct_export(sctx, sctx.item_id), "interface ", name, " {");
         return w;
     };
 
@@ -678,15 +794,16 @@ DEFINE_VISITOR(entry_before) {
         const bool is_encode = fctx.func_decl.kind == ebm::FunctionKind::ENCODE;
         const bool is_decode = fctx.func_decl.kind == ebm::FunctionKind::DECODE;
         std::string fname = std::string(name);
+        const std::string_view export_ = has_parent ? ts_struct_export(fctx, from_weak(fctx.func_decl.parent_format)) : "export ";
         if (has_parent && (is_encode || is_decode)) {
             auto struct_name = std::string(fctx.identifier(fctx.func_decl.parent_format));
             fname = struct_name + "_" + std::string(name);
             if (is_encode) {
                 if (is_js) {
-                    w.writeln("export function ", fname, "(", params, ", obj) {");
+                    w.writeln(export_, "function ", fname, "(", params, ", obj) {");
                 }
                 else {
-                    w.writeln("export function ", fname, "(", params, ", obj: ", struct_name, "): void {");
+                    w.writeln(export_, "function ", fname, "(", params, ", obj: ", struct_name, "): void {");
                 }
                 return w;
             }
@@ -701,11 +818,11 @@ DEFINE_VISITOR(entry_before) {
             MAYBE(init, ts_struct_init_literal(fctx, fctx.func_decl.parent_format));
             const char* let_or_const = is_wrapper ? "let" : "const";
             if (is_js) {
-                w.writeln("export function ", fname, "(", params, ") {");
+                w.writeln(export_, "function ", fname, "(", params, ") {");
                 w.indent_writeln(let_or_const, " obj = ", init, ";");
             }
             else {
-                w.writeln("export function ", fname, "(", params, "): ", struct_name, " {");
+                w.writeln(export_, "function ", fname, "(", params, "): ", struct_name, " {");
                 w.indent_writeln(let_or_const, " obj: ", struct_name, " = ", init, ";");
             }
             return w;
@@ -749,14 +866,14 @@ DEFINE_VISITOR(entry_before) {
             combined_params.write(params);
         }
         if (is_js) {
-            w.writeln("export function ", prefix, fname, "(", combined_params, ") {");
+            w.writeln(export_, "function ", prefix, fname, "(", combined_params, ") {");
         }
         else {
             auto ret = return_type.to_string();
             if (ret.empty()) {
                 ret = "void";
             }
-            w.writeln("export function ", prefix, fname, "(", combined_params, "): ", ret, " {");
+            w.writeln(export_, "function ", prefix, fname, "(", combined_params, "): ", ret, " {");
         }
         return w;
     };
@@ -821,7 +938,10 @@ DEFINE_VISITOR(entry_before) {
             auto s = w.indent_scope();
             for (auto& m : ectx.enum_decl.members.container) {
                 MAYBE(member, ectx.get_field<"enum_member_decl">(m));
-                MAYBE(value_expr, ectx.visit(member.value));
+                ectx.config().in_enum_value = true;
+                auto value_result = ectx.visit(member.value);
+                ectx.config().in_enum_value = false;
+                MAYBE(value_expr, std::move(value_result));
                 auto member_name = ectx.identifier(m);
                 w.writeln(member_name, ": ", value_expr.to_writer(), ",");
             }
@@ -1029,6 +1149,10 @@ DEFINE_VISITOR(entry_before) {
             return Result("(new Uint8Array(new Uint16Array([1]).buffer)[0] === 1)");
         }
         auto var = lctx.identifier(lctx.endian_expr);
+        // `input.endian = flag` keeps the type of the flag, and `true === 1` is false
+        if (auto type = lctx.get_field<"endian_variable.dynamic_expr.type">(lctx.endian_expr); type && lctx.is(ebm::TypeKind::BOOL, *type)) {
+            return CODE(var);
+        }
         return CODE(var, " === 1");
     };
     config.native_endian_check = "(new Uint8Array(new Uint16Array([1]).buffer)[0] === 1)";
@@ -1042,6 +1166,15 @@ DEFINE_VISITOR(entry_before) {
     // Number(...) coercion so the comparison stays homogeneous.
     config.length_check_custom = [](Context_Statement_LENGTH_CHECK& lctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
+        if (lctx.length_check.length_check_type == ebm::LengthCheckType::SETTER_VECTOR_LENGTH) {
+            // expected_length is the maximum of the length field, not the exact length.
+            // The lowered form is `if (length > maximum) return false`.
+            auto size = lctx.get_field<"type_cast_desc.source_expr.type.size.optional">(lctx.length_check.expected_length);
+            if (size && size->value() >= 64) {
+                return "";  // no array is that long
+            }
+            return lctx.visit(lctx.length_check.lowered_statement.id);
+        }
         MAYBE(target_str, lctx.visit(lctx.length_check.target));
         MAYBE(expected_str, lctx.visit(lctx.length_check.expected_length));
         CodeWriter w;
@@ -1205,9 +1338,40 @@ DEFINE_VISITOR(entry_before) {
     };
 
     // Bitwise operations on ints of up to 32 bits (see ts_render_int32)
-    // and, without --use-bigint, on wider ones (see ts_render_bigint)
+    // and, without --use-bigint, on wider ones (see ts_render_bigint).
+    // `==` on arrays compares the identity in JS, so byte arrays go through a helper.
     config.binary_op_custom = [use_bigint](Context_Expression_BINARY_OP& bctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
+        if (bctx.bop == ebm::BinaryOp::equal || bctx.bop == ebm::BinaryOp::not_equal) {
+            // The peek of a terminator gives `buffer[0]` the type of the buffer, so an
+            // element takes its type from the array it is read from.
+            auto operand_type = [&](ebm::ExpressionRef ref) -> expected<ebm::TypeRef> {
+                MAYBE(expr, bctx.get(ref));
+                if (auto base = expr.body.base(); base && expr.body.kind == ebm::ExpressionKind::INDEX_ACCESS) {
+                    MAYBE(base_expr, bctx.get(*base));
+                    MAYBE(base_type, bctx.get(base_expr.body.type));
+                    if (auto element = base_type.body.element_type()) {
+                        return *element;
+                    }
+                }
+                return expr.body.type;
+            };
+            auto is_array = [&](ebm::TypeRef type) {
+                auto kind = bctx.get_kind(type);
+                return kind == ebm::TypeKind::ARRAY || kind == ebm::TypeKind::VECTOR;
+            };
+            MAYBE(left_type, operand_type(bctx.left));
+            MAYBE(right_type, operand_type(bctx.right));
+            if (is_array(left_type) || is_array(right_type)) {
+                if (!is_bytes_type(bctx, left_type) || !is_bytes_type(bctx, right_type)) {
+                    return unexpect_error("unsupported comparison of arrays that are not both byte arrays");
+                }
+                bctx.config().use_bytes_equal_helper = true;
+                MAYBE(left, bctx.visit(bctx.left));
+                MAYBE(right, bctx.visit(bctx.right));
+                return CODE(bctx.bop == ebm::BinaryOp::not_equal ? "!" : "", "brgen_bytes_equal(", left.to_writer(), ", ", right.to_writer(), ")");
+            }
+        }
         auto info = ts_int_info(bctx, bctx.type);
         if (!ts_is_bitwise(bctx.bop) || !info) {
             return pass;
@@ -1307,7 +1471,6 @@ DEFINE_VISITOR(entry_before) {
     config.type_cast_custom = [use_bigint](Context_Expression_TYPE_CAST& tctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         MAYBE(target_t, tctx.get(tctx.type));
-        MAYBE(src_t, tctx.get(tctx.type_cast_desc.from_type));
         if (auto lw = tctx.type_cast_desc.cast_call()) {
             MAYBE(call_expr, tctx.get(lw->id));
             if (get_id(call_expr.body.type) == get_id(tctx.type)) {
@@ -1318,7 +1481,22 @@ DEFINE_VISITOR(entry_before) {
                                      ? tctx.type_cast_desc.cast_call()->id
                                      : tctx.type_cast_desc.source_expr;
         auto target_int = ts_int_info(tctx, tctx.type);
-        auto source_int = ts_int_info(tctx, tctx.type_cast_desc.from_type);
+        // The type of what is rendered: from_type is a struct when cast_call unwraps it
+        auto source_type = tctx.type_cast_desc.from_type;
+        if (tctx.type_cast_desc.cast_call()) {
+            MAYBE(call_expr, tctx.get(src_expr_id));
+            source_type = call_expr.body.type;
+        }
+        if (auto source_kind = tctx.get_kind(source_type); source_kind == ebm::TypeKind::STRUCT || source_kind == ebm::TypeKind::RECURSIVE_STRUCT) {
+            if (target_int || target_t.body.kind == ebm::TypeKind::ENUM) {
+                // Rendered as is, it would compare an object with a number: always false
+                return unexpect_error("unsupported cast of a format to an integer or enum: the format has no function that converts it");
+            }
+        }
+        auto source_int = ts_int_info(tctx, source_type);
+        if (!source_int && target_int && target_int->bits <= 32 && tctx.is(ebm::TypeKind::USIZE, source_type)) {
+            source_int = TsIntInfo{.is_signed = false, .bits = 64};
+        }
         if (!use_bigint && target_int && source_int && !tctx.type_cast_desc.cast_call()) {
             const bool changes_sign = target_int->bits > 32 && target_int->is_signed != source_int->is_signed &&
                                       ts_cast_may_change_value(*source_int, *target_int);
@@ -1346,7 +1524,9 @@ DEFINE_VISITOR(entry_before) {
         };
         const auto tk = target_t.body.kind;
         const bool target_bigint = renders_as_bigint(target_t.body);
-        const bool source_bigint = renders_as_bigint(src_t.body);
+        MAYBE(rendered_t, tctx.get(source_type));
+        // `.length` is a number whatever type the EBM gives it
+        const bool source_bigint = renders_as_bigint(rendered_t.body) && !tctx.is(ebm::ExpressionKind::ARRAY_SIZE, src_expr_id);
 
         // Variants render as `T | U | ...` unions; structural casts onto
         // composite types drop at runtime.
@@ -1358,23 +1538,28 @@ DEFINE_VISITOR(entry_before) {
         if (tk == ebm::TypeKind::BOOL) {
             return CODE("Boolean(", src.to_writer(), ")");
         }
-        if (target_bigint && target_int && source_int &&
-            (target_int->is_signed || source_int->is_signed) &&
-            ts_cast_may_change_value(*source_int, *target_int)) {
+        const bool needs_wrap = target_int && source_int && ts_cast_needs_wrap(tctx, *source_int, *target_int, src_expr_id);
+        if (target_bigint && needs_wrap) {
             return ts_wrap_bigint(*target_int, source_bigint ? src : Result(CODE("BigInt(", src.to_writer(), ")")));
         }
         if (target_bigint && !source_bigint) {
             return CODE("BigInt(", src.to_writer(), ")");
         }
         if (source_bigint && !target_bigint) {
+            if (needs_wrap) {
+                return CODE("Number(", ts_wrap_bigint(*target_int, src).to_writer(), ")");
+            }
             return CODE("Number(", src.to_writer(), ")");
         }
-        // Conversions from or to a signed type of up to 32 bits
-        if (target_int && source_int && target_int->bits <= 32 && source_int->bits <= 32 &&
-            (target_int->is_signed || source_int->is_signed) &&
-            ts_cast_may_change_value(*source_int, *target_int)) {
+        if (needs_wrap && target_int->bits <= 32) {
+            // JS reduces a wider operand modulo 2^32 first, so this is exact for any
+            // integer a number can hold
             MAYBE(bits, ts_render_int32(tctx, src_expr_id));
             return ts_int32_to_value(*target_int, bits);
+        }
+        if (needs_wrap) {
+            MAYBE(value, ts_render_bigint_cast(tctx, *source_int, *target_int, src_expr_id));
+            return ts_bigint_to_number(tctx, value);
         }
         // Both bigint or both number -> the cast is a no-op at the JS layer.
         return src;
@@ -1652,6 +1837,12 @@ DEFINE_VISITOR(entry_before) {
                 w.writeln("}");
                 w.writeln("return BigInt(value);");
             }
+            w.writeln("}");
+            w.writeln();
+        }
+        if (pctx.config().use_bytes_equal_helper) {
+            w.writeln("function brgen_bytes_equal(a", is_js ? "" : ": Uint8Array", ", b", is_js ? "" : ": Uint8Array", ")", is_js ? "" : ": boolean", " {");
+            w.indent_writeln("return a.length === b.length && a.every((value, i) => value === b[i]);");
             w.writeln("}");
             w.writeln();
         }

@@ -8,3 +8,6 @@
 /*DO NOT EDIT ABOVE SECTION MANUALLY*/
 
 bool use_safe_integer_helpers = false;
+bool use_bytes_equal_helper = false;
+bool string_literal_as_text = false;
+bool in_enum_value = false;
