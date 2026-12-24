@@ -268,9 +268,27 @@ namespace {
     };
 
     // .bgn の fn の Go での名前。名前を決めるのはここだけ (今は .bgn の綴りのまま、
-    // 予約語と生成した関数の引数の名前だけ避ける — トップレベルの定数と同じ)。
+    // 予約語と生成した関数の引数の名前を避ける — トップレベルの定数と同じ)。
+    //
+    // fn はパッケージ直下の func なので、Go の組み込みの名前 (型・関数・定数) と
+    // 生成物が import するパッケージの名前も避ける。局所変数や定数が組み込みを
+    // 隠しても、呼べない値なので生成物の変換 (`uint16(x)`) はコンパイルエラーになる。
+    // 関数が隠すと型の合う変換が黙ってその関数の呼び出しになる (`fn uint16(x :u8) -> u8`
+    // があると `u16(a)` が fn を呼ぶ) ので、fn だけはここで避ける。
     std::string fn_name(Arena& a, Node<Function> fn) {
-        return local_name(name_of(a, fn));
+        static const std::set<std::string_view> predeclared = {
+            "any", "bool", "byte", "comparable", "complex64", "complex128", "error", "float32", "float64",
+            "int", "int8", "int16", "int32", "int64", "rune", "string", "uint", "uint8", "uint16", "uint32",
+            "uint64", "uintptr", "true", "false", "iota", "nil", "append", "cap", "clear", "close", "complex",
+            "copy", "delete", "imag", "len", "make", "max", "min", "new", "panic", "print", "println", "real",
+            "recover",
+            // import するパッケージ (Module の import の一覧と揃える)
+            "bytes", "binary", "errors", "fmt", "io", "math"};
+        auto name = local_name(name_of(a, fn));
+        if (predeclared.contains(name)) {
+            return name + "_";
+        }
+        return name;
     }
 
     // 呼べる fn か: トップレベルの fn (format のメソッドでない)。
