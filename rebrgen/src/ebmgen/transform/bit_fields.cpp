@@ -5,6 +5,8 @@
 #include <testutil/timer.h>
 #include <algorithm>
 #include <cstddef>
+#include <format>
+#include <optional>
 #include <queue>
 #include "../convert/helper.hpp"
 #include "bit_manipulator.hpp"
@@ -154,6 +156,202 @@ namespace ebmgen {
         return {};
     }
 
+    // A part of a struct that is read or written inside a bit group.
+    struct PackedField {
+        ebm::ExpressionRef target;  // the field, reached through the struct
+        ebm::TypeRef type;
+        size_t bit_offset = 0;  // from the first bit of the struct
+        size_t bit_size = 0;
+    };
+
+    std::string packed_field_name(TransformContext& tctx, ebm::StatementRef field) {
+        auto stmt = tctx.statement_repository().get(field);
+        if (stmt) {
+            if (auto decl = stmt->body.field_decl()) {
+                if (auto name = tctx.identifier_repository().get(decl->name)) {
+                    return name->body.data;
+                }
+            }
+        }
+        return "(no name)";
+    }
+
+    // The integers a struct consists of, in the order its own encode or decode function
+    // handles them. A bit group handles the struct as one integer, which is right only
+    // if that function does nothing else than read or write its fields one after another,
+    // with the same order of the bits as the group.
+    expected<void> collect_packed_fields(TransformContext& tctx, const ebm::IOData& io_, ebm::ExpressionRef base, bool write, const std::string& name, size_t& bit_offset, std::vector<PackedField>& fields) {
+        auto& ctx = tctx.context();
+        auto unsupported = [&](auto&& reason) {
+            return unexpect_error("field '{}' is a format inside a group of bits that does not start or end at a byte boundary, and {}", name, reason);
+        };
+        const auto endian = io_.attribute.endian();
+        if (endian != ebm::Endian::little && endian != ebm::Endian::big) {
+            return unsupported("the byte order is known only at run time");
+        }
+        MAYBE(type, tctx.type_repository().get(io_.data_type));
+        auto struct_id = type.body.id();
+        if (!struct_id) {
+            return unsupported("its type has no declaration");
+        }
+        MAYBE(struct_stmt, tctx.statement_repository().get(from_weak(*struct_id)));
+        MAYBE(struct_decl, struct_stmt.body.struct_decl());
+        auto function = write ? struct_decl.encode_fn() : struct_decl.decode_fn();
+        if (!function || is_nil(*function)) {
+            return unsupported("the format has no function to encode or decode it");
+        }
+        MAYBE(function_stmt, tctx.statement_repository().get(*function));
+        MAYBE(func_decl, function_stmt.body.func_decl());
+        if (func_decl.attribute.is_user_defined()) {
+            return unsupported("the format has its own encode or decode function");
+        }
+        auto walk = [&](auto&& self, ebm::StatementRef ref) -> expected<void> {
+            MAYBE(stmt_, tctx.statement_repository().get(ref));
+            auto stmt = stmt_;  // copy to avoid memory relocation
+            if (auto block = stmt.body.block()) {
+                for (auto& child : block->container) {
+                    MAYBE_VOID(ok, self(self, child));
+                }
+                return {};
+            }
+            // The order set by an ENDIAN_VARIABLE is an attribute of the fields after it
+            if (stmt.body.kind == ebm::StatementKind::RETURN || stmt.body.kind == ebm::StatementKind::ENDIAN_VARIABLE) {
+                return {};
+            }
+            auto field_io = get_io(stmt, write);
+            if (!field_io) {
+                return unsupported(std::format("the format does more than reading and writing fields of a fixed size ({})", to_string(stmt.body.kind)));
+            }
+            auto field_name = packed_field_name(tctx, from_weak(field_io->field));
+            MAYBE(target, tctx.expression_repository().get(field_io->target));
+            auto target_base = target.body.base();
+            auto target_member = target.body.member();
+            if (target.body.kind != ebm::ExpressionKind::MEMBER_ACCESS || !target_base || !target_member) {
+                return unsupported(std::format("its field '{}' is not stored as it is read", field_name));
+            }
+            MAYBE(self_expr, tctx.expression_repository().get(*target_base));
+            if (self_expr.body.kind != ebm::ExpressionKind::SELF) {
+                return unsupported(std::format("its field '{}' is part of a union", field_name));
+            }
+            if (field_io->attribute.is_peek()) {
+                return unsupported(std::format("its field '{}' is only peeked", field_name));
+            }
+            auto size = field_io->size.size();
+            if (!size || (field_io->size.unit != ebm::SizeUnit::BIT_FIXED && field_io->size.unit != ebm::SizeUnit::BYTE_FIXED)) {
+                return unsupported(std::format("the size of its field '{}' is not fixed", field_name));
+            }
+            const auto bit_size = field_io->size.unit == ebm::SizeUnit::BYTE_FIXED ? size->value() * 8 : size->value();
+            if (field_io->attribute.endian() != endian) {
+                return unsupported(std::format("its field '{}' has another order of the bits than the group", field_name));
+            }
+            auto field_type = field_io->data_type;
+            auto member = *target_member;
+            EBM_MEMBER_ACCESS(access, field_type, base, member);
+            MAYBE(field_type_body, tctx.type_repository().get(field_type));
+            switch (field_type_body.body.kind) {
+                case ebm::TypeKind::UINT:
+                case ebm::TypeKind::INT:
+                case ebm::TypeKind::ENUM:
+                case ebm::TypeKind::BOOL:
+                    fields.push_back({.target = access, .type = field_type, .bit_offset = bit_offset, .bit_size = bit_size});
+                    bit_offset += bit_size;
+                    return {};
+                case ebm::TypeKind::STRUCT: {
+                    const auto end = bit_offset + bit_size;
+                    MAYBE_VOID(ok, collect_packed_fields(tctx, *field_io, access, write, name + "." + field_name, bit_offset, fields));
+                    if (bit_offset != end) {
+                        return unsupported(std::format("the fields of '{}' do not add up to its size", field_name));
+                    }
+                    return {};
+                }
+                default:
+                    return unsupported(std::format("its field '{}' is not an integer ({})", field_name, to_string(field_type_body.body.kind)));
+            }
+        };
+        auto body = func_decl.body;
+        return walk(walk, body);
+    }
+
+    // The packed fields of the target if it is a struct, nothing otherwise.
+    expected<std::vector<PackedField>> packed_fields(CFGContext& tctx, const ebm::IOData& io_, size_t bit_size, bool write) {
+        std::vector<PackedField> fields;
+        MAYBE(type, tctx.tctx.type_repository().get(io_.data_type));
+        if (type.body.kind != ebm::TypeKind::STRUCT && type.body.kind != ebm::TypeKind::RECURSIVE_STRUCT) {
+            return fields;
+        }
+        const auto name = packed_field_name(tctx.tctx, from_weak(io_.field));
+        if (bit_size > 64) {
+            return unexpect_error("field '{}' is a format of {} bits inside a group of bits that does not start or end at a byte boundary; up to 64 bits are supported", name, bit_size);
+        }
+        size_t bit_offset = 0;
+        MAYBE_VOID(ok, collect_packed_fields(tctx.tctx, io_, io_.target, write, name, bit_offset, fields));
+        if (bit_offset != bit_size) {
+            return unexpect_error("the fields of '{}' have {} bits, but its size is {}", name, bit_offset, bit_size);
+        }
+        return fields;
+    }
+
+    size_t packed_shift(const PackedField& field, const ebm::IOData& io_, size_t bit_size) {
+        return io_.attribute.endian() == ebm::Endian::little ? field.bit_offset : bit_size - field.bit_offset - field.bit_size;
+    }
+
+    // Store the bits read for one IO of a group: `value` is an integer of bit_size bits.
+    expected<ebm::StatementRef> store_group_bits(CFGContext& tctx, const ebm::IOData& io_, ebm::ExpressionRef value, ebm::TypeRef unsigned_t, size_t bit_size) {
+        auto& ctx = tctx.tctx.context();
+        MAYBE(fields, packed_fields(tctx, io_, bit_size, false));
+        if (fields.empty()) {
+            EBM_CAST(casted, io_.data_type, unsigned_t, value);
+            EBM_ASSIGNMENT(assign, io_.target, casted);
+            return assign;
+        }
+        ebm::Block block;
+        for (auto& field : fields) {
+            EBMU_UINT_TYPE(field_unsigned_t, field.bit_size);
+            EBMU_INT_LITERAL(shift, packed_shift(field, io_, bit_size));
+            MAYBE(mask, get_max_value_expr(ctx, field_unsigned_t));
+            EBM_BINARY_OP(shifted, ebm::BinaryOp::right_shift, unsigned_t, value, shift);
+            EBM_BINARY_OP(masked, ebm::BinaryOp::bit_and, unsigned_t, shifted, mask);
+            EBM_CAST(narrowed, field_unsigned_t, unsigned_t, masked);
+            EBM_CAST(casted, field.type, field_unsigned_t, narrowed);
+            EBM_ASSIGNMENT(assign, field.target, casted);
+            append(block, assign);
+        }
+        EBM_BLOCK(assigns, std::move(block));
+        return assigns;
+    }
+
+    // The integer of bit_size bits to write for one IO of a group. The fields of a struct
+    // are put together in a variable, defined in `block`.
+    expected<ebm::ExpressionRef> load_group_bits(CFGContext& tctx, ebm::Block& block, const ebm::IOData& io_, ebm::TypeRef unsigned_t, size_t bit_size) {
+        auto& ctx = tctx.tctx.context();
+        MAYBE(fields, packed_fields(tctx, io_, bit_size, true));
+        if (fields.empty()) {
+            EBM_CAST(casted, unsigned_t, io_.data_type, io_.target);
+            return casted;
+        }
+        std::optional<ebm::ExpressionRef> packed;
+        for (auto& field : fields) {
+            EBMU_UINT_TYPE(field_unsigned_t, field.bit_size);
+            EBMU_INT_LITERAL(shift, packed_shift(field, io_, bit_size));
+            MAYBE(mask, get_max_value_expr(ctx, field_unsigned_t));
+            EBM_CAST(as_unsigned, field_unsigned_t, field.type, field.target);
+            EBM_CAST(widened, unsigned_t, field_unsigned_t, as_unsigned);
+            // a value out of the range of the field must not reach the next one
+            EBM_BINARY_OP(masked, ebm::BinaryOp::bit_and, unsigned_t, widened, mask);
+            EBM_BINARY_OP(shifted, ebm::BinaryOp::left_shift, unsigned_t, masked, shift);
+            if (packed) {
+                EBM_BINARY_OP(combined, ebm::BinaryOp::bit_or, unsigned_t, *packed, shifted);
+                packed = combined;
+            }
+            else {
+                packed = shifted;
+            }
+        }
+        EBM_DEFINE_ANONYMOUS_VARIABLE(packed_bits, unsigned_t, *packed);
+        append(block, packed_bits_def);
+        return packed_bits;
+    }
+
     // multiple routes merged finally
     // like this:
     //     - b -
@@ -283,8 +481,7 @@ namespace ebmgen {
                         if (!assign) {
                             return unexpect_error(std::move(assign.error()));
                         }
-                        EBM_CAST(casted, io_copy.data_type, unsigned_t, tmp_holder);
-                        EBM_ASSIGNMENT(fin, io_copy.target, casted);
+                        MAYBE(fin, store_group_bits(tctx, io_copy, tmp_holder, unsigned_t, add_bit));
                         append(block, tmp_holder_def);
                         append(block, io_cond);
                         append(block, *assign);
@@ -292,7 +489,7 @@ namespace ebmgen {
                     }
                     else {
                         MAYBE(incremental_reserve, do_incremental(from_weak(io_copy.field), new_size_bit));
-                        EBM_CAST(casted, unsigned_t, io_copy.data_type, io_copy.target);
+                        MAYBE(casted, load_group_bits(tctx, block, io_copy, unsigned_t, add_bit));
                         auto assign = add_endian_specific(
                             ctx, io_copy.attribute,
                             [&] -> expected<ebm::StatementRef> {
@@ -503,8 +700,7 @@ namespace ebmgen {
                         if (!assign) {
                             return unexpect_error(std::move(assign.error()));
                         }
-                        EBM_CAST(casted, io_copy.data_type, unsigned_t, tmp_holder);
-                        EBM_ASSIGNMENT(fin, io_copy.target, casted);
+                        MAYBE(fin, store_group_bits(tctx, io_copy, tmp_holder, unsigned_t, add_bit));
                         append(block, tmp_holder_def);
                         if (!is_nil(io_cond)) {
                             append(block, io_cond);
@@ -514,7 +710,7 @@ namespace ebmgen {
                     }
                     else {
                         MAYBE(incremental_reserve, do_incremental(from_weak(io_copy.field), read_offset, new_size_bit));
-                        EBM_CAST(casted, unsigned_t, io_copy.data_type, io_copy.target);
+                        MAYBE(casted, load_group_bits(tctx, block, io_copy, unsigned_t, add_bit));
                         auto assign = add_endian_specific(
                             ctx, io_copy.attribute,
                             [&] -> expected<ebm::StatementRef> {
