@@ -85,9 +85,14 @@ DEFINE_VISITOR(Statement_SUB_BYTE_RANGE) {
     MAYBE(do_io, ctx.visit(ctx.sub_byte_range.io_statement));
 
     if (ctx.sub_byte_range.stream_type == ebm::StreamType::INPUT) {
-        w.writeln("let mut ", io_, " = Vec::new();");
-        w.writeln(io_, ".resize(", length_str.to_writer(), " as usize,0);");
-        w.writeln(parent_io_, ".read_exact(&mut ", io_, ")", ebm2rust::map_io_err(true, parent_io_, ctx.flags().use_async), ";");
+        w.writeln("let mut ", io_, " = Vec::<u8>::new();");
+        w.writeln("{");
+        {
+            auto scope = w.indent_scope();
+            w.writeln("let _sz = ", length_str.to_writer(), " as usize;");
+            ebm2rust::write_read_vec(w, parent_io_, "&mut " + io_, ebm2rust::map_io_err(true, parent_io_, ctx.flags().use_async));
+        }
+        w.writeln("}");
         w.writeln("let mut ", io_, " = std::io::Cursor::new(", io_, ");");
     }
     else {
