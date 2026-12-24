@@ -1,0 +1,6 @@
+enum E:
+    :u13
+    a = 1
+format M:
+    x :u3
+    code :E
