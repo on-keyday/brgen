@@ -712,6 +712,19 @@ DEFINE_VISITOR(entry_before) {
             if (compared) {
                 return std::move(*compared);
             }
+            // `==` on arrays compares the references in C#.
+            MAYBE(comparison, byte_sequence_comparison(bctx, false));
+            if (comparison) {
+                auto render = [&](const ByteSequence& seq) -> expected<Result> {
+                    if (seq.literal) {
+                        return CODE("new byte[]{", join_byte_values(*seq.literal), "}");
+                    }
+                    return bctx.visit(seq.expr);
+                };
+                MAYBE(left, render(comparison->left));
+                MAYBE(right, render(comparison->right));
+                return CODE(comparison->equal ? "" : "!", "System.Linq.Enumerable.SequenceEqual(", left.to_writer(), ", ", right.to_writer(), ")");
+            }
             return pass;
         }
         MAYBE(l, bctx.visit(bctx.left));
