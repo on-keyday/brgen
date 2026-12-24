@@ -56,7 +56,7 @@ namespace brgen::nast {
         std::size_t sized_types = 0;
         std::size_t endian_fields = 0;
         std::size_t endian_dynamic = 0;
-        std::size_t test_errors = 0;  // bind/test_check が断ったもの (Program::err にある)
+        std::size_t check_errors = 0;  // bind/test_check と bind/value_check が断ったもの (Program::err にある)
     };
 
     // 前段の成果物一式。ノードは arena の添字でしかないので、これが生きて

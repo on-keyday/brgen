@@ -295,7 +295,7 @@ namespace brgen::nast::backend {
                 res.status = RunOne::Status::analyze_failed;
                 return res;
             }
-            if (program.stats.test_errors != 0) {
+            if (program.stats.check_errors != 0) {
                 to_source_error(program.files)(program.err).for_each_error([&](auto& m, bool warn) {
                     if (!warn) {
                         futils::wrap::cerr_wrap() << m << '\n';

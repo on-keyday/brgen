@@ -12,6 +12,7 @@
 #include "type_size.hpp"
 #include "typer.hpp"
 #include "union_layout.hpp"
+#include "value_check.hpp"
 
 namespace brgen::nast {
 
@@ -166,7 +167,9 @@ namespace brgen::nast {
         requires_.run(p.modules);
         bind::TestCheck tests{p.arena, p.tables, p.err};
         tests.run(p.modules);
-        p.stats.test_errors = tests.errors;
+        bind::ValueCheck values{p.arena, p.tables, p.err};
+        values.run(p.modules);
+        p.stats.check_errors = tests.errors + values.errors;
         done(opt, Stage::require);
 
         if (!wants(opt, Stage::layout)) {

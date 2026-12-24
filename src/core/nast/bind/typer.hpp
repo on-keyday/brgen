@@ -1,6 +1,7 @@
 /*license*/
 #pragma once
 #include "../node/nodes.h"
+#include "../node/util.h"
 
 #include <core/common/error.h>
 #include <map>
@@ -80,6 +81,9 @@ namespace brgen::nast::bind {
     // (元の int_literal_to_int_type、src/core/middle/typing.cpp:115)。
     // `x := 0` の x の型や、リテラル同士の演算の幅。リテラルでなければ t のまま。
     Node<Type> literal_int_type(Arena& a, Node<Type> t);
+    // e が値の決まった整数で、e の型 (リテラルなら上の幅) に収まらない時、その幅で
+    // 折り返した値。`x := -1` は 255 (u8)、`x := 1 << 8` は 0 (u8)。収まるなら空。
+    std::optional<ConstInt> wrapped_literal(Arena& a, SideTables& tables, Node<Expr> e);
 
     struct Typer {
         Arena& a;

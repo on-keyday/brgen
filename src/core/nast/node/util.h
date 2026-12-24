@@ -203,6 +203,38 @@ namespace brgen::nast {
         return std::nullopt;
     }
 
+    // 定数の整数を bits 幅の型へ変換した値。負の値と、収まらない値は 2 の補数で
+    // 折り返す (`u8(-2)` は 254、`i8(200)` は -56)。
+    struct ConstInt {
+        std::uint64_t magnitude = 0;
+        bool negative = false;
+
+        std::string text() const {
+            return (negative ? "-" : "") + std::to_string(magnitude);
+        }
+        bool operator==(const ConstInt&) const = default;
+    };
+
+    inline std::optional<ConstInt> const_int(Arena& a, SideTables& tables, Node<Expr> e) {
+        if (auto v = const_uint(a, tables, e)) {
+            return ConstInt{*v, false};
+        }
+        auto* v = e ? tables.table<ConstantValue>().get(e) : nullptr;
+        if (v && v->kind == EvalKind::integer) {
+            return ConstInt{v->integer, v->is_negative && v->integer != 0};
+        }
+        return std::nullopt;
+    }
+
+    inline ConstInt wrap_const(ConstInt v, std::size_t bits, bool is_signed) {
+        auto mask = bits >= 64 ? ~std::uint64_t(0) : (std::uint64_t(1) << bits) - 1;
+        auto raw = (v.negative ? ~v.magnitude + 1 : v.magnitude) & mask;
+        if (is_signed && bits != 0 && (raw >> (bits - 1)) & 1) {
+            return ConstInt{(~raw + 1) & mask, true};
+        }
+        return ConstInt{raw, false};
+    }
+
     // 並びに現れる field か。
     //
     // binder は分岐に対して 2 種類の field を作る: 分岐そのものを表す 1 つ

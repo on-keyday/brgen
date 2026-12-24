@@ -33,6 +33,7 @@
 #include "../../backend/codec.hpp"
 #include "../../backend/names.hpp"
 #include "../../backend/entry.hpp"
+#include "../../bind/typer.hpp"
 #include "../../lowering/available.hpp"
 #include "../../lowering/predicate.hpp"
 #include "../../lowering/endian_variable.hpp"
@@ -228,6 +229,21 @@ namespace {
         std::optional<BinaryOp> top;
         bool unary = false;
     };
+
+    // 値の決まった整数。負の値はリテラル (Repr::K::lit、符号を持たない) にせず、符号付きの数にする。
+    Val const_val(ConstInt v) {
+        Repr r;
+        if (!v.negative) {
+            r.k = Repr::K::lit;
+            r.value = v.magnitude;
+            return Val{v.text(), r};
+        }
+        r.bits = v.magnitude <= (std::uint64_t(1) << 31) ? 32 : 64;
+        r.sign = true;
+        bool big = v.magnitude > max_safe;
+        r.k = big ? Repr::K::big : Repr::K::num;
+        return Val{v.text() + (big ? "n" : ""), r, std::nullopt, true};
+    }
 
     // JS の演算子の強さ (MDN の Operator precedence)。大きいほど強く結ぶ。.bgn と違い
     // & ^ | が比較より弱く、等値と大小が別の層。
@@ -1151,6 +1167,10 @@ namespace {
             return Val{text, out, top};
         }
         if (auto u = e.as_any<Unary>()) {
+            if (auto n = const_int(a, tables, e); n && n->negative && e.ref(a)->type.as_any<IntLiteralType>()) {
+                // 負のリテラル。符号なしに折り返さない。
+                return const_val(*n);
+            }
             MAYBE(inner, expr(u.ref(a)->target));
             if (inner.r.k == Repr::K::bool_) {
                 return Val{"!" + place(inner, after_unary()), inner.r, std::nullopt, true};
@@ -1201,6 +1221,13 @@ namespace {
             if (auto f = format_value(value); f && format_of(a, cast_type) != f) {
                 MAYBE(to, type_name(cast_type));
                 return unexpect_loc_error(e, "conversion of a value of format {} to {}", name_of(a, f), to);
+            }
+            if (auto it = strip_wrappers(a, cast_type).as_any<IntType>()) {
+                if (auto n = const_int(a, tables, value)) {
+                    if (auto wrapped = wrap_const(*n, it.ref(a)->bit_size, it.ref(a)->is_signed); wrapped != *n) {
+                        return const_val(wrapped);
+                    }
+                }
             }
             MAYBE(v, expr(value));
             if (auto tt = strip_wrappers(a, cast_type); tt.as_any<ArrayType>() || tt.as_any<StructType>()) {
@@ -1628,6 +1655,9 @@ namespace {
             auto r = def.ref(a);
             auto name = names.of(ident_text(a, r->name));
             MAYBE(v, expr(r->value));
+            if (auto n = bind::wrapped_literal(a, tables, r->value)) {
+                v = const_val(*n);  // `x := -1` は u8 の 255
+            }
             auto rep = v.r;
             std::string text = v.text;
             if (rep.k == Repr::K::lit) {
@@ -3377,15 +3407,15 @@ NAST_BACKEND_ENTRY(TsConfig) {
                 if (!seen_consts.insert(name).second) {
                     continue;
                 }
-                if (auto v = const_uint(a, tables, def.ref(a)->value)) {
+                if (auto v = const_int(a, tables, def.ref(a)->value)) {
                     body.writeln();
                     // 型を書く: 書かないとリテラル型になり、定数どうしの比較 (`a === b`) を
                     // TS が咎める (TS2367)。
-                    if (*v > max_safe) {
-                        body.writeln("export const ", name, ": bigint = ", std::to_string(*v), "n;");
+                    if (v->magnitude > max_safe) {
+                        body.writeln("export const ", name, ": bigint = ", v->text(), "n;");
                     }
                     else {
-                        body.writeln("export const ", name, ": number = ", std::to_string(*v), ";");
+                        body.writeln("export const ", name, ": number = ", v->text(), ";");
                     }
                     continue;
                 }

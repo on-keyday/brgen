@@ -1,0 +1,107 @@
+#!/usr/bin/env python3
+"""意味の決まった書き方を、nast2go / nast2ts の値で確かめる。
+
+    python decided_values_test.py go <nast2go> <decided_values.bgn>
+    python decided_values_test.py ts <nast2ts> <decided_values.bgn>
+
+確かめること:
+  受け入れ  配列の期待値は全部の要素が満たす。`K ::= -2` は符号付き。`u8(-2)` は 254
+  断る      符号なしの値と負の値の比較、戻り値の型の無い fn の `return 値` は生成時の error
+"""
+import pathlib
+import subprocess
+import sys
+import tempfile
+
+import bit_values_test
+
+# (format, 受け入れる byte 列, 断る byte 列)
+CASES = [
+    ("AllSame", ["050505"], ["050506", "040505", "050405"]),
+    ("AllOfList", ["00ff00", "000000", "ffffff"], ["00ff01", "01ffff", "0001ff"]),
+    ("AllInRange", ["010203", "030303"], ["010204", "000102"]),
+    ("AllWide", ["01020102"], ["01020103", "02010102"]),
+    ("ConstI8", ["fe"], ["02", "ff"]),
+    ("ConstI16", ["fffe"], ["00fe", "0002"]),
+    ("ConstBig", ["fed4"], ["012c"]),
+    ("ConstI64", ["fffffffffffffffe"], ["0000000000000002", "00000000fffffffe"]),
+    ("LiteralI8", ["fe"], ["02"]),
+    ("LiteralI64", ["fffffffffffffffe"], ["0000000000000002"]),
+    ("LessI8", ["fd", "80"], ["fe", "00", "7f"]),
+    ("FieldI8", ["fe"], ["02"]),
+    ("CastLiteral", ["fe"], ["02", "ff"]),
+    ("CastConst", ["fe"], ["02", "ff"]),
+    ("CastSigned", ["c8"], ["38"]),
+    ("LocalConst", ["fe012c"], ["02012c", "fe002c"]),
+    ("LocalWrap", ["ff00"], ["0100", "ff01"]),
+    ("FromFn", ["fffffffe"], ["00000002"]),
+]
+
+NEGATIVE = "an unsigned value (u8) cannot be compared with the negative value "
+# (`x :u8` の後の行、行、error の一部)
+REJECTED = [(f"format A:\n    x :u8\n    {line}\n", 3 + extra, NEGATIVE + value) for line, extra, value in [
+    ("x == K", 0, "-2; write u8(-2) to compare with 254"),
+    ("x == -2", 0, "-2"),
+    ("-1 == x", 0, "-1; write u8(-1) to compare with 255"),
+    ("x < -1", 0, "-1"),
+    ("x != -2..=3", 0, "-2"),
+    ("match x:\n        -2 => ..\n        .. => ..", 1, "-2"),
+    ("match x:\n        1, -3 => ..\n        .. => ..", 1, "-3"),
+    ("y :u8(-2)", 0, "-2"),
+    ("y :[2]u8(0,-4)", 0, "-4"),
+]] + [
+    ("fn f(x :u8):\n    return x\nformat A:\n    x :u8\n", 2,
+     "fn f returns a value but has no return type; write the type after the parameters, like `fn f(...) -> u8:`"),
+    ("format A:\n    x :u8\n    fn g():\n        return x == 1\n", 4, "like `fn g(...) -> bool:`"),
+]
+ACCEPTED = "format A:\n    x :i8\n    x == -1\n    fn f():\n        return\n    fn g() -> i8:\n        return -1\n"
+
+
+def check_values(lang, tool, source):
+    cases, want = [], []
+    for name, good, bad in CASES:
+        for data in good + bad:
+            cases.append({"format": name, "data": data, "value": {}})
+            want.append(data in good)
+    results = bit_values_test.execute(lang, tool, source, cases, sorted({c["format"] for c in cases}), set())
+    problems = []
+    for c, ok, r in zip(cases, want, results, strict=True):
+        if ok and (r["DecodeError"] or r["EncodeError"] or r["Encoded"] != c["data"]):
+            problems.append(f"{c['format']} {c['data']}: {r}")
+        if not ok and not r["DecodeError"]:
+            problems.append(f"{c['format']} {c['data']}: accepted")
+    return len(cases), problems
+
+
+def check_rejected(tool):
+    problems = []
+    with tempfile.TemporaryDirectory() as d:
+        source = pathlib.Path(d) / "a.bgn"
+
+        def run(text):
+            source.write_text("K ::= -2\n" + text)
+            return subprocess.run([str(tool), "-i", str(source)], capture_output=True, text=True)
+
+        for text, line, message in REJECTED:
+            r = run(text)
+            if r.returncode == 0 or message not in r.stderr or f"a.bgn:{line + 1}:" not in r.stderr:
+                problems.append(f"{text!r}: want line {line + 1} {message!r}, got {r.returncode} {r.stderr}")
+        r = run(ACCEPTED)
+        if r.returncode or r.stderr:
+            problems.append(f"{ACCEPTED!r}: {r.returncode} {r.stderr}")
+    return problems
+
+
+def main():
+    lang = sys.argv[1]
+    tool, source = (pathlib.Path(p).resolve() for p in sys.argv[2:4])
+    count, problems = check_values(lang, tool, source)
+    problems += check_rejected(tool)
+    for p in problems:
+        print(p)
+    print(f"{lang}: {count} inputs, {len(REJECTED)} rejected sources, {len(problems)} problems")
+    return 1 if problems else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

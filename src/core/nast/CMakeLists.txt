@@ -204,6 +204,7 @@ add_library(nast_core STATIC
     "bind/type_size.cpp"
     "bind/typer.cpp"
     "bind/union_layout.cpp"
+    "bind/value_check.cpp"
     "query/filter.cpp"
     "query/lower_view.cpp"
     "query/session.cpp"
@@ -341,6 +342,9 @@ if(NAST_GO)
     add_test(NAME nast2go_local_names
              COMMAND Python3::Interpreter ${NAST_DIR}/test/local_names_test.py go $<TARGET_FILE:nast2go>
                      ${NAST_DIR}/testdata/local_names.bgn)
+    add_test(NAME nast2go_decided_values
+             COMMAND Python3::Interpreter ${NAST_DIR}/test/decided_values_test.py go $<TARGET_FILE:nast2go>
+                     ${NAST_DIR}/testdata/decided_values.bgn)
     add_test(NAME nast2go_ranges
              COMMAND Python3::Interpreter ${NAST_DIR}/test/range_test.py go $<TARGET_FILE:nast2go>
                      ${NAST_DIR}/testdata/ranges.bgn)
@@ -363,6 +367,9 @@ if(NAST_NODE)
     add_test(NAME nast2ts_local_names
              COMMAND Python3::Interpreter ${NAST_DIR}/test/local_names_test.py ts $<TARGET_FILE:nast2ts>
                      ${NAST_DIR}/testdata/local_names.bgn)
+    add_test(NAME nast2ts_decided_values
+             COMMAND Python3::Interpreter ${NAST_DIR}/test/decided_values_test.py ts $<TARGET_FILE:nast2ts>
+                     ${NAST_DIR}/testdata/decided_values.bgn)
     add_test(NAME nast2ts_ranges
              COMMAND Python3::Interpreter ${NAST_DIR}/test/range_test.py ts $<TARGET_FILE:nast2ts>
                      ${NAST_DIR}/testdata/ranges.bgn)

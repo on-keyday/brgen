@@ -25,6 +25,21 @@ namespace brgen::nast::bind {
             return 64;
         }
 
+        // `-n` の型。n が 0 か、64 ビットに収まらなければ空。
+        Node<Type> negative_literal_type(Arena& a, Node<IntLiteralType> t) {
+            std::uint64_t value = 0;
+            auto raw = t.ref(a)->base.ref(a);
+            if (!raw || !::futils::number::prefix_integer(raw->value, value) || value == 0 || value > (std::uint64_t(1) << 63)) {
+                return nullref;
+            }
+            auto res = a.make<IntType>(a.header_at(t.id())->loc);
+            // -128 は 8 ビットに収まるので、n - 1 の幅に符号の 1 ビットを足す。
+            res->bit_size = aligned_bit((value == 1 ? 0 : ::futils::binary::log2i(value - 1)) + 1);
+            res->is_signed = true;
+            res->endian = Endian::unspec;
+            return res;
+        }
+
     }  // namespace
 
     Node<Type> Typer::struct_type_of(Node<Statement> owner) {
@@ -77,7 +92,17 @@ namespace brgen::nast::bind {
             // `x := 0` / `x ::= 300`。リテラルの型のままにせず、値が収まる最小の
             // バイト境界幅の符号なし整数にする (元の define_assign / const_assign の
             // int_literal_to_int_type、src/core/middle/typing.cpp:272 / :279)。
-            return literal_int_type(a, type_of_expr(d->value));
+            // 負の定数 (`K ::= -2`) は、値が収まる最小の幅の符号付き。`x := -1` は元の
+            // typing のまま (リテラル 1 の幅の u8)。
+            auto type = type_of_expr(d->value);
+            auto minus = strip_paren(a, d->value).as_any<Unary>();
+            if (d->op == BinaryOp::const_assign && minus && minus.ref(a)->op == UnaryOp::minus_sign &&
+                type.as_any<IntLiteralType>()) {
+                if (auto t = negative_literal_type(a, type.as_any<IntLiteralType>())) {
+                    return t;
+                }
+            }
+            return literal_int_type(a, type);
         }
         if (auto fn = decl.as_any<Function>()) {
             auto d = fn.ref(a);
@@ -495,6 +520,17 @@ namespace brgen::nast::bind {
         rd->is_signed = false;
         rd->endian = Endian::unspec;
         return res;
+    }
+
+    std::optional<ConstInt> wrapped_literal(Arena& a, SideTables& tables, Node<Expr> e) {
+        auto n = const_int(a, tables, e);
+        auto t = n ? e.ref(a)->type : Node<Type>{};
+        auto it = t ? literal_int_type(a, strip_wrappers(a, t)).as_any<IntType>() : Node<IntType>{};
+        if (!it) {
+            return std::nullopt;
+        }
+        auto w = wrap_const(*n, it.ref(a)->bit_size, it.ref(a)->is_signed);
+        return w == *n ? std::nullopt : std::optional(w);
     }
 
     // 整数リテラルの型を、相手が整数型ならその幅に合わせる。

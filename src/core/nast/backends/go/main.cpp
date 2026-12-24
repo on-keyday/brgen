@@ -765,6 +765,14 @@ namespace {
             if (auto f = format_value(value); f && format_of(a, c.ref(a)->type) != f) {
                 return unexpect_loc_error(e, "conversion of a value of format {} to {}", name_of(a, f), to);
             }
+            if (auto it = strip_wrappers(a, c.ref(a)->type).as_any<IntType>()) {
+                // Go は、収まらない定数の変換をコンパイルエラーにする。
+                if (auto n = const_int(a, tables, value)) {
+                    if (auto wrapped = wrap_const(*n, it.ref(a)->bit_size, it.ref(a)->is_signed); wrapped != *n) {
+                        return to + "(" + wrapped.text() + ")";
+                    }
+                }
+            }
             MAYBE(v, expr(value));
             auto have = type_of(value);
             if (to == "bool" && is_go_int(have)) {
@@ -991,12 +999,18 @@ namespace {
             auto r = def.ref(a);
             auto name = names.of(ident_text(a, r->name));
             MAYBE(v, expr(r->value));
+            if (auto n = bind::wrapped_literal(a, tables, r->value)) {
+                v = n->text();  // `x := -1` は u8 の 255。Go は uint8(-1) を断る
+            }
             auto t = type_of(r->value);
             if (t.empty()) {
                 // 型の無いリテラル (`v := 0`)。typer が x に付ける型と同じ規則
                 // (bind::literal_int_type) で幅を決める。読めなければ uint64。
                 t = literal_local_type(r->value);
                 v = t + "(" + v + ")";
+            }
+            else if (is_go_int(t) && const_int(a, tables, r->value)) {
+                v = t + "(" + v + ")";  // 定数の名前 (`k := K`)。Go の定数も型が無い
             }
             if (known(t)) {
                 locals[name] = t;

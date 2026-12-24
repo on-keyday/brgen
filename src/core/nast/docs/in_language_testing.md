@@ -42,7 +42,7 @@ test "KeyUpdate too short":
 | `parse/` | `Test` (名前と本体)、`IsError` |
 | `bind/scope_resolver` | 本体は 1 つのスコープ。外からは見えない |
 | `bind/typer` | `K.decode(..)` に `FallibleType` を付ける。包みなので `.field` は K として引ける |
-| `bind/test_check` | 上の決まりの検査。error は `Program::err` に積み、数を `stats.test_errors` に置く |
+| `bind/test_check` | 上の決まりの検査。error は `Program::err` に積み、数を `stats.check_errors` に置く |
 | `backend/entry.hpp` | 検査の error で止める。test を出さない時は、いくつ出さなかったかを stderr に書く |
 | nast2go `--test-output FILE` | test を `FILE` (`*_test.go`) に出す。普通の出力は変わらない |
 
