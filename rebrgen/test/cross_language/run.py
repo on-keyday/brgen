@@ -191,7 +191,21 @@ class Cpp(Language):
         return {"cpp": [exe]}
 
 
-LANGUAGES = {c.name: c for c in (Go, Python, TypeScript, Cpp)}
+class Java(Language):
+    name = "java"
+
+    def build(self, ebm, dir, formats):
+        # javac wants the file name of the public class
+        self.generate(ebm, dir / "BgnGenerated.java")
+        shutil.copy(DRIVERS / "Driver.java", dir / "Driver.java")
+        call(["javac", "-nowarn", "-encoding", "UTF-8", "-d", dir, dir / "Driver.java", dir / "BgnGenerated.java"])
+        # the driver runs every case in one JVM: a short start matters more than peak speed
+        return {"java": ["java", "-XX:+UseSerialGC", "-XX:TieredStopAtLevel=1", "-Xss16m", "-cp", dir, "Driver"]}
+
+
+LANGUAGES = {c.name: c for c in (Go, Python, TypeScript, Cpp, Java)}
+# run when -l is not given; the others are chosen with -l
+DEFAULT_LANGUAGES = ["go", "python", "ts", "cpp"]
 
 # ---------------------------------------------------------------- run
 
@@ -475,7 +489,8 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("-j", "--jobs", type=int, default=3)
     p.add_argument("-f", "--filter", help="regular expression for <file.bgn>:<format>")
-    p.add_argument("-l", "--languages", default=",".join(LANGUAGES), help="comma separated; default: %(default)s")
+    p.add_argument("-l", "--languages", default=",".join(DEFAULT_LANGUAGES),
+                   help=f"comma separated, out of {','.join(LANGUAGES)}; default: %(default)s")
     p.add_argument("--source", action="append", help="<file.bgn>:<format>; used in place of test/inputs.json and cases/")
     p.add_argument("--input", action="append", default=[], help="hex of a seed for --source")
     p.add_argument("--seed", type=int, default=1)

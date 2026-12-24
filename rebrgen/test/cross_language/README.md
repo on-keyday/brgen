@@ -9,10 +9,12 @@ ninja -C built/native/Debug install             # the generators in tool/ are us
 python test/cross_language/run.py               # all formats of test/inputs.json, 1 to 2 minutes
 python test/cross_language/run.py -f websocket  # regular expression for <file.bgn>:<format>
 python test/cross_language/run.py -l go,cpp -j 2
+python test/cross_language/run.py -l go,java     # languages that are not run by default
 python test/cross_language/run.py --source a.bgn:Format --input 01ff --input 80
 ```
 
-Needs clang++, go and node (22.18 or later, which runs `.ts` files). The exit code is 1 when
+Without `-l`, runs go, python, ts and cpp. Needs clang++, go and node (22.18 or later, which
+runs `.ts` files); `-l java` also needs javac and java. The exit code is 1 when
 there is a new difference or a problem (no code, or code that does not compile or load).
 
 ## Inputs
@@ -51,7 +53,8 @@ applies only if the variants that do not give its message agree with each other.
    `v` field values (both only if decode succeeded), `o` encoded hex (only for `ok`),
    `e` message, `c` true for a crash. A float is `"f:<hex of the f64 bits>"` or `"f:nan"`;
    a string is an array of bytes; absent members are left out.
-2. A subclass of `Language` in `run.py`, added to `LANGUAGES`.
+2. A subclass of `Language` in `run.py`, added to `LANGUAGES` (and to `DEFAULT_LANGUAGES` if
+   it runs without `-l`).
 
 After a death or a hang, `run.py` starts the driver again from the next case. The work
 directory is removed at the end (`--keep` keeps it), and a source is not run when less than
