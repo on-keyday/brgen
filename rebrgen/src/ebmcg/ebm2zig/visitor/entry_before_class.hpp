@@ -196,6 +196,17 @@ DEFINE_VISITOR(entry_before) {
             return pass;
         }
         MAYBE(left, ctx.visit(bctx.left));
+        // An int literal (casts of one are dropped as well) is a comptime_int, which
+        // cannot be shifted by an amount only known at run time
+        auto left_ref = bctx.left;
+        while (bctx.is(ebm::ExpressionKind::TYPE_CAST, left_ref)) {
+            MAYBE(source, bctx.get_field<"type_cast_desc.source_expr">(left_ref));
+            left_ref = source;
+        }
+        if (is_int_literal(bctx.get_kind(left_ref))) {
+            MAYBE(type, ctx.visit(bctx.type));
+            left = CODE("@as(", type.to_writer(), ", ", left.to_writer(), ")");
+        }
         // Check if RHS is a TYPE_CAST and unwrap it
         auto rhs_kind = bctx.get_kind(bctx.right);
         Result right_inner;
