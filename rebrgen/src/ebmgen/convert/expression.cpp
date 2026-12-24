@@ -660,12 +660,16 @@ namespace ebmgen {
         EBMA_CONVERT_EXPRESSION(right_ref, node->right);
         // Range membership `x == (a..=b)`: route through convert_equal so it becomes a
         // RANGE_EQUAL (lowered to a<=x && x<=b, or x<b for `a..b`). Only when one side is a RANGE; plain
-        // equality keeps the normal cast + BINARY_OP path below.
-        if (node->op == ast::BinaryOp::equal) {
+        // equality keeps the normal cast + BINARY_OP path below. `x != (a..=b)` is its negation.
+        if (node->op == ast::BinaryOp::equal || node->op == ast::BinaryOp::not_equal) {
             MAYBE(le, ctx.repository().get_expression(left_ref));
             MAYBE(re, ctx.repository().get_expression(right_ref));
             if (le.body.kind == ebm::ExpressionKind::RANGE || re.body.kind == ebm::ExpressionKind::RANGE) {
                 MAYBE(eq_ref, convert_equal(left_ref, right_ref));
+                if (node->op == ast::BinaryOp::not_equal) {
+                    body = make_unary_op(ebm::UnaryOp::logical_not, body.type, eq_ref);
+                    return {};
+                }
                 MAYBE(eq_expr, ctx.repository().get_expression(eq_ref));
                 body = eq_expr.body;
                 return {};
