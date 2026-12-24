@@ -432,17 +432,48 @@ DEFINE_VISITOR(entry_before) {
             }
         }
 
+        // (c) a field of a recursive struct held in a variable: the variable is
+        // Option<Box<T>>, and the field is written through as_mut
+        std::optional<std::uint64_t> recursive_base;
+        if (target_expr.body.kind == ebm::ExpressionKind::MEMBER_ACCESS) {
+            if (auto base_p = target_expr.body.base()) {
+                MAYBE(base_expr, actx.get(*base_p));
+                if (base_expr.body.kind != ebm::ExpressionKind::SELF && actx.get_kind(base_expr.body.type) == ebm::TypeKind::RECURSIVE_STRUCT) {
+                    recursive_base = get_id(*base_p);
+                }
+            }
+        }
+
         // (b) default target form, but value needs .clone()
         MAYBE(clone_value, needs_value_clone());
-        if (!clone_value) return pass;
+        if (!clone_value && !recursive_base) return pass;
 
         CodeWriter w;
-        MAYBE(result_target, actx.visit(actx.target));
+        auto& mutable_contexts = actx.config().recursive_mutable_contexts;
+        std::optional<bool> saved;
+        if (recursive_base) {
+            if (auto it = mutable_contexts.find(*recursive_base); it != mutable_contexts.end()) {
+                saved = it->second;
+            }
+            mutable_contexts[*recursive_base] = true;
+        }
+        auto result_target = actx.visit(actx.target);
+        if (recursive_base) {
+            if (saved) {
+                mutable_contexts[*recursive_base] = *saved;
+            }
+            else {
+                mutable_contexts.erase(*recursive_base);
+            }
+        }
+        if (!result_target) {
+            return unexpect_error(std::move(result_target.error()));
+        }
         auto add = actx.add_writer();
         MAYBE(result_value, actx.visit(actx.value));
         MAYBE(got, actx.get_writer());
         w.write(std::move(got.get()));
-        w.writeln(result_target.to_writer(), " = ", tidy_condition_brace(result_value.to_string()), ".clone()", actx.config().endof_statement);
+        w.writeln(result_target->to_writer(), " = ", tidy_condition_brace(result_value.to_string()), clone_value ? ".clone()" : "", actx.config().endof_statement);
         return w;
     };
     // Composite bit-field storage: emit a single packed primitive storage field
