@@ -238,8 +238,11 @@ namespace {
         Mode mode = Mode::slice;
         // input.align の padding を入れるメンバ (型は揃える単位 - 1 の固定長)。
         std::set<std::string> paddings;
-        // 呼んだ fn (Go の名前)。宣言を出すか・落とすかを決めるのに使う。
+        // 呼んだ fn (Go の名前。メソッドは `Format.name`)。宣言を出すか・落とすかを決めるのに使う。
         std::set<std::string> called;
+        // 今綴っている format (その format の本体か、メソッドの本体)。裸のメソッド
+        // 呼び出し (`value()`) のレシーバが t になるのはこの format のメソッドだけ。
+        Node<Format> self_format;
         // fn の本体を綴っている間だけ立つ。式だけの文 / assert は、偽なら戻り値の
         // 型のゼロ値を返す (ADR 0033)。void の fn では fn_zero が空。
         bool in_function = false;
@@ -312,6 +315,71 @@ namespace {
             return nullref;
         }
         return fn;
+    }
+
+    // format のメソッドか: format の中の fn で、手書きの encode / decode でないもの。
+    Node<Format> method_owner(Arena& a, SideTables& tables, Node<Function> fn) {
+        auto owner = fn ? fn.ref(a)->belong.as_any<Format>() : Node<Format>{};
+        if (!owner) {
+            return nullref;
+        }
+        if (auto* st = tables.table<FormatState>().get(owner); st && (st->decode_custom == fn || st->encode_custom == fn)) {
+            return nullref;
+        }
+        return owner;
+    }
+
+    // メソッドの呼び出し。`x.m()` なら base が x、format の中の裸の `m()` なら base は空。
+    // 解決先は bind の Resolution のとおり (宣言より前で呼んでいても同じ)。
+    struct MethodCall {
+        Node<Function> fn;
+        Node<Format> owner;
+        Node<Expr> base;
+    };
+
+    std::optional<MethodCall> callee_method(Arena& a, SideTables& tables, Node<Call> c) {
+        auto callee = strip_paren(a, c.ref(a)->callee);
+        Node<Expr> base;
+        const Resolution* res = nullptr;
+        if (auto ref = callee.as_any<Reference>()) {
+            res = tables.table<Resolution>().get(ref.ref(a)->name);
+        }
+        else if (auto m = callee.as_any<MemberAccess>()) {
+            res = tables.table<Resolution>().get(m.ref(a)->member);
+            base = m.ref(a)->base;
+        }
+        auto fn = res ? res->target.as_any<Function>() : Node<Function>{};
+        auto owner = method_owner(a, tables, fn);
+        if (!owner) {
+            return std::nullopt;
+        }
+        return MethodCall{fn, owner, base};
+    }
+
+    // メソッドの Go での名前。fn_name と同じ規則に加えて、同じ型の上の名前
+    // (生成する口と、field の Go の名前) とぶつかれば `_` を足す。Go では field と
+    // メソッドの同名はコンパイルエラーになる。
+    std::string method_name(Arena& a, Node<Function> fn, Node<Format> owner) {
+        static const std::set<std::string_view> generated = {
+            "DecodeSlice", "Read", "Append", "EncodedSize", "Decode", "Encode", "Write",
+            "decodeSliceImpl", "readImpl", "appendImpl", "encodedSize"};
+        auto name = fn_name(a, fn);
+        std::set<std::string> fields;
+        visit_all(a, owner.ref(a)->body, [&](NodeAny n) {
+            if (auto f = n.as_any<Field>(); f && f.ref(a)->belong == owner) {
+                fields.insert(camel(name_of(a, f)));
+            }
+            return !n.as_any<Format>() || n == owner;
+        });
+        while (generated.contains(name) || fields.contains(name)) {
+            name += "_";
+        }
+        return name;
+    }
+
+    // 宣言を出す / 落とす判断に使う鍵 (`called` と Decl の名前)。
+    std::string method_key(Arena& a, Node<Function> fn, Node<Format> owner) {
+        return camel(name_of(a, owner)) + "." + method_name(a, fn, owner);
     }
 
     expected<std::string> GoPrinter::type_name(Node<Type> t) {
@@ -639,7 +707,7 @@ namespace {
             }
             return to + "(" + v + ")";
         }
-        if (auto c = e.as_any<Call>(); c && callee_fn(a, tables, c)) {
+        if (auto c = e.as_any<Call>(); c && (callee_fn(a, tables, c) || callee_method(a, tables, c))) {
             return call(c);
         }
         if (auto c = e.as_any<Call>()) {
@@ -733,19 +801,47 @@ namespace {
     // 式のまま綴る。失敗しうる fn は emit_function が断っている。
     expected<std::string> GoPrinter::call(Node<Call> c) {
         auto fn = callee_fn(a, tables, c);
+        std::string head;
+        std::string key;
+        if (fn) {
+            head = fn_name(a, fn);
+            key = head;
+        }
+        else if (auto m = callee_method(a, tables, c)) {
+            fn = m->fn;
+            std::string recv;
+            if (m->base) {
+                MAYBE(b, sub(m->base, precedence::postfix_base<GoPrec>()));
+                recv = b;
+            }
+            else if (!receivers.empty()) {
+                recv = receivers.back();
+            }
+            else if (self_format == m->owner) {
+                recv = "t";
+            }
+            else {
+                return unexpect_loc_error(c, "method {} of {} called without a value of that format", name_of(a, fn), name_of(a, m->owner));
+            }
+            head = recv + "." + method_name(a, fn, m->owner);
+            key = method_key(a, fn, m->owner);
+        }
+        else {
+            return unexpect_loc_error(c, "call of something that is not a fn");
+        }
         auto& params = fn.ref(a)->parameters;
         auto args = c.ref(a)->arguments.ref(a);
         auto n = args ? args->arguments.size() : 0;
         if (n != params.size()) {
             return unexpect_loc_error(c, "{} takes {} argument(s), called with {}", name_of(a, fn), params.size(), n);
         }
-        std::string out = fn_name(a, fn) + "(";
+        std::string out = head + "(";
         for (std::size_t i = 0; i < n; i++) {
             MAYBE(pt, type_name(params[i].ref(a)->type));
             MAYBE(v, as_type(args->arguments[i].ref(a)->value, pt));
             out += (i ? ", " : "") + v;
         }
-        called.insert(fn_name(a, fn));
+        called.insert(key);
         return out + ")";
     }
 
@@ -973,7 +1069,7 @@ namespace {
         if (auto as = s.as_any<Assert>()) {
             return check_or_return(w, as.ref(a)->expr);
         }
-        if (auto c = s.as_any<Call>(); c && callee_fn(a, tables, c)) {
+        if (auto c = s.as_any<Call>(); c && (callee_fn(a, tables, c) || callee_method(a, tables, c))) {
             MAYBE(text, call(c));
             w.writeln(text);
             return {};
@@ -2327,8 +2423,42 @@ namespace {
         }
     }
 
+    // 本体の中で、自分の field (self か field の名前、またはそれを根にする
+    // メンバ / 添字の連鎖) へ代入している文。無ければ空。
+    NodeAny assigns_own_field(Arena& a, SideTables& tables, Node<Body> body) {
+        NodeAny bad;
+        visit_all(a, body, [&](NodeAny n) {
+            auto as = n.as_any<Assign>();
+            if (!as) {
+                return true;
+            }
+            auto root = strip_paren(a, as.ref(a)->assignee);
+            for (;;) {
+                if (auto m = root.as_any<MemberAccess>()) {
+                    root = strip_paren(a, m.ref(a)->base);
+                }
+                else if (auto ix = root.as_any<Index>()) {
+                    root = strip_paren(a, ix.ref(a)->base);
+                }
+                else {
+                    break;
+                }
+            }
+            bool field = static_cast<bool>(root.as_any<Self>());
+            if (auto ref = root.as_any<Reference>()) {
+                auto* res = tables.table<Resolution>().get(ref.ref(a)->name);
+                field = res && res->target.as_any<Field>();
+            }
+            if (field) {
+                bad = n;
+            }
+            return !bad;
+        });
+        return bad;
+    }
+
     expected<Emitted> emit_format(Arena& a, SideTables& tables, Node<Format> fmt) {
-        GoPrinter p{.a = a, .tables = tables, .lc = lowering::Context{a, tables}};
+        GoPrinter p{.a = a, .tables = tables, .lc = lowering::Context{a, tables}, .self_format = fmt};
         auto* state = tables.table<FormatState>().get(fmt);
         Node<Function> custom_decode = state && state->decode_kind == FormatKind::custom ? state->decode_custom : nullref;
         Node<Function> custom_encode = state && state->encode_kind == FormatKind::custom ? state->encode_custom : nullref;
@@ -2339,36 +2469,8 @@ namespace {
         // encode は値を変えない。fn encode の中で自分の field に代入すると、
         // Append / EncodedSize を呼ぶたびに値が変わる (EncodedSize の後の Encode が違うバイトを出す)。
         if (custom_encode) {
-            std::optional<expected<Emitted>> bad;
-            visit_all(a, custom_encode.ref(a)->body, [&](NodeAny n) {
-                auto as = n.as_any<Assign>();
-                if (!as) {
-                    return true;
-                }
-                auto root = strip_paren(a, as.ref(a)->assignee);
-                for (;;) {
-                    if (auto m = root.as_any<MemberAccess>()) {
-                        root = strip_paren(a, m.ref(a)->base);
-                    }
-                    else if (auto ix = root.as_any<Index>()) {
-                        root = strip_paren(a, ix.ref(a)->base);
-                    }
-                    else {
-                        break;
-                    }
-                }
-                bool field = static_cast<bool>(root.as_any<Self>());
-                if (auto ref = root.as_any<Reference>()) {
-                    auto* res = tables.table<Resolution>().get(ref.ref(a)->name);
-                    field = res && res->target.as_any<Field>();
-                }
-                if (field) {
-                    bad = unexpect_loc_error(n, "fn encode assigns to a field of the value being encoded");
-                }
-                return !bad;
-            });
-            if (bad) {
-                return std::move(*bad);
+            if (auto bad = assigns_own_field(a, tables, custom_encode.ref(a)->body)) {
+                return unexpect_loc_error(bad, "fn encode assigns to a field of the value being encoded");
             }
         }
         auto name = camel(name_of(a, fmt));
@@ -2560,9 +2662,19 @@ namespace {
 
     // トップレベルの fn を Go の関数にする。読み書きの無い、失敗しない fn だけ
     // (docs/size_and_lowering.md)。
-    expected<Emitted> emit_function(Arena& a, SideTables& tables, Node<Function> fn) {
+    // owner があれば、その format のメソッド (`func (t *Owner) name(...)`)。
+    expected<Emitted> emit_function(Arena& a, SideTables& tables, Node<Function> fn, Node<Format> owner = {}) {
         GoPrinter p{.a = a, .tables = tables, .lc = lowering::Context{a, tables}};
         auto r = fn.ref(a);
+        if (owner) {
+            // メソッドは値を読むだけ。field に代入すると、呼ぶたびに値が変わる。
+            if (auto bad = assigns_own_field(a, tables, r->body)) {
+                return unexpect_loc_error(bad, "method {} assigns to a field", name_of(a, fn));
+            }
+            std::vector<std::string> order;
+            MAYBE_VOID(m, collect_members(p, owner.ref(a)->body, order));
+            p.self_format = owner;
+        }
         if (auto* req = tables.table<Requirements>().get(fn)) {
             if (req->decode_peek || req->decode_backward || req->decode_remain || req->decode_offset ||
                 !req->decode_state_read.empty() || !req->decode_state_write.empty()) {
@@ -2622,7 +2734,8 @@ namespace {
         CodeWriter body;
         MAYBE_VOID(b, p.body(body, r->body));
         CodeWriter w;
-        w.writeln("func ", fn_name(a, fn), "(", params, ")", p.fn_return.empty() ? "" : " " + p.fn_return, " {");
+        auto head = owner ? std::format("func (t *{}) {}", camel(name_of(a, owner)), method_name(a, fn, owner)) : "func " + fn_name(a, fn);
+        w.writeln(head, "(", params, ")", p.fn_return.empty() ? "" : " " + p.fn_return, " {");
         {
             auto s = w.indent_scope();
             w.write(std::move(body));
@@ -2631,6 +2744,10 @@ namespace {
         Emitted out{.w = std::move(w), .fns = p.called};
         for (auto& [_, t] : p.locals) {
             names_in(t, out.uses);
+        }
+        if (owner) {
+            out.uses.insert(camel(name_of(a, owner)));
+            out.fns.erase(method_key(a, fn, owner));  // 自分を呼ぶ再帰
         }
         return out;
     }
@@ -2721,6 +2838,27 @@ NAST_BACKEND_ENTRY(GoConfig) {
                     }
                     Decl d{.name = key, .is_fn = true};
                     if (auto r = emit_function(a, tables, fn)) {
+                        d.out = std::move(*r);
+                    }
+                    else {
+                        auto loc = r.error().node.ref(a).loc();
+                        d.skipped = std::format("{}:{}: {}", loc.line + 1, loc.col + 1, r.error().message);
+                    }
+                    decls.push_back(std::move(d));
+                    continue;
+                }
+                if (auto fn = s.as_any<Function>()) {
+                    // format のメソッド。呼ばれたときだけ出す (トップレベルの fn と同じ)。
+                    auto owner = method_owner(a, tables, fn);
+                    if (!owner) {
+                        continue;
+                    }
+                    auto key = "fn:" + method_key(a, fn, owner);
+                    if (!seen.insert(key).second) {
+                        continue;
+                    }
+                    Decl d{.name = key, .is_fn = true};
+                    if (auto r = emit_function(a, tables, fn, owner)) {
                         d.out = std::move(*r);
                     }
                     else {
