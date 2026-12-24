@@ -325,26 +325,7 @@ DEFINE_VISITOR(entry_before) {
     config.assignment_custom = [](Context_Statement_ASSIGNMENT& actx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         auto needs_value_clone = [&]() -> expected<bool> {
-            MAYBE(val_type, actx.get_field<"type.instance">(actx.value));
-            auto type_kind = val_type.body.kind;
-            bool is_non_copy = type_kind == ebm::TypeKind::STRUCT ||
-                               type_kind == ebm::TypeKind::RECURSIVE_STRUCT;
-            if (!is_non_copy) return false;
-            MAYBE(val_expr, actx.get(actx.value));
-            if (val_expr.body.kind == ebm::ExpressionKind::MEMBER_ACCESS) {
-                if (auto base_ref = val_expr.body.base()) {
-                    MAYBE(base_expr, actx.get(*base_ref));
-                    if (base_expr.body.kind == ebm::ExpressionKind::SELF) {
-                        return true;
-                    }
-                }
-            }
-            else if (val_expr.body.kind == ebm::ExpressionKind::IDENTIFIER) {
-                if (!actx.config().can_move_exprs.contains(get_id(actx.value))) {
-                    return true;
-                }
-            }
-            return false;
+            return ebm2rust::needs_clone(actx, actx.value);
         };
 
         MAYBE(target_expr, actx.get(actx.target));
@@ -566,6 +547,11 @@ DEFINE_VISITOR(entry_before) {
         using namespace CODEGEN_NAMESPACE;
         MAYBE(target_str, ctx.visit(ctx.target));
         MAYBE(value_str, ctx.visit(ctx.value));
+        // `v.push(b); if b.more == 0` uses b after the push
+        MAYBE(clone_value, ebm2rust::needs_clone(ctx, ctx.value));
+        if (clone_value) {
+            value_str = CODE(value_str.to_writer(), ".clone()");
+        }
         if (ctx.flags().zero_copy) {
             return CODELINE(target_str.to_writer(), ".to_mut().", ctx.config().append_function, "(", value_str.to_writer(), ")", ctx.config().endof_statement);
         }

@@ -88,6 +88,28 @@ namespace ebm2rust {
         return true;
     }
 
+    // Whether `value` has to be cloned where it is used as a value: a struct (not Copy)
+    // that is read through `&self`, or held by a variable that is used again later
+    // (FUNCTION_DECL_before computes the last uses into can_move_exprs).
+    ebmgen::expected<bool> needs_clone(auto&& ctx, ebm::ExpressionRef value) {
+        MAYBE(val_type, ctx.template get_field<"type.instance">(value));
+        auto type_kind = val_type.body.kind;
+        if (type_kind != ebm::TypeKind::STRUCT && type_kind != ebm::TypeKind::RECURSIVE_STRUCT) {
+            return false;
+        }
+        MAYBE(val_expr, ctx.get(value));
+        if (val_expr.body.kind == ebm::ExpressionKind::MEMBER_ACCESS) {
+            if (auto base_ref = val_expr.body.base()) {
+                MAYBE(base_expr, ctx.get(*base_ref));
+                return base_expr.body.kind == ebm::ExpressionKind::SELF;
+            }
+        }
+        else if (val_expr.body.kind == ebm::ExpressionKind::IDENTIFIER) {
+            return !ctx.config().can_move_exprs.contains(get_id(value));
+        }
+        return false;
+    }
+
     enum class FunctionFlags : std::uint64_t {
         HasFillBuf = 1 << 0,
         // The fn asks its reader how many bytes are left (GET_REMAINING_BYTES),
