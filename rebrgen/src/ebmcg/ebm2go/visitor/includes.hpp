@@ -178,6 +178,7 @@ namespace ebm2go {
             ebm::StatementRef callee;  // needed only if this decode function needs it; nil if needed here
         };
         std::vector<Use> uses;
+        std::vector<ebm::StatementRef> all_ranges;
     };
 
     // Collects the uses in one decode function. Both a statement and its lowered form are
@@ -291,6 +292,7 @@ namespace ebm2go {
                     if (auto length = range->length()) {
                         MAYBE_VOID(ok, visit_expression(*length));
                     }
+                    result.all_ranges.push_back(ref);
                     ranges.push_back({range->io_ref, ref});
                     MAYBE_VOID(ok, visit(range->io_statement));
                     ranges.pop_back();
@@ -400,6 +402,12 @@ namespace ebm2go {
     ebmgen::expected<RemainingLengthPlan> plan_remaining_length(auto&& ctx, ebm::StatementRef func_ref) {
         RemainingLengthPlan plan;
         MAYBE(uses, get_remaining_length_uses(ctx, func_ref));
+        if (ctx.config().io_strategy.is_bytes_io()) {
+            // the decode functions take *bytes.Reader, which io.LimitedReader is not
+            for (auto& range : uses->all_ranges) {
+                plan.ranges.insert(get_id(range));
+            }
+        }
         for (auto& use : uses->uses) {
             if (!is_nil(use.callee)) {
                 MAYBE(needed, needs_remaining_length(ctx, use.callee));
