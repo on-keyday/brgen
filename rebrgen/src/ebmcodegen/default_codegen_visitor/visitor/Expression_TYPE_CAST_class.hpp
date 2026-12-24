@@ -25,6 +25,11 @@
 DEFINE_VISITOR(Expression_TYPE_CAST) {
     using namespace CODEGEN_NAMESPACE;
 
+    if (is_cast_to_own_type(ctx)) {
+        // The value itself, not a copy: a field of it can be assigned
+        return ctx.visit(ctx.type_cast_desc.source_expr);
+    }
+
     if (ctx.config().type_cast_custom) {
         CALL_OR_PASS(custom_result, ctx.config().type_cast_custom(ctx));
     }

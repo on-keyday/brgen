@@ -1394,6 +1394,14 @@ namespace ebmcodegen::util {
         return unwraps;
     }
 
+    // Is the cast one of a struct or an enum to the type it has? An integer is left out: in C a
+    // cast to the own type is what cuts the result of an operation to its width.
+    bool is_cast_to_own_type(auto&& ctx) {
+        const auto kind = ctx.get_kind(ctx.type);
+        return get_id(ctx.type) == get_id(ctx.type_cast_desc.from_type) &&
+               (kind == ebm::TypeKind::STRUCT || kind == ebm::TypeKind::RECURSIVE_STRUCT || kind == ebm::TypeKind::ENUM);
+    }
+
     enum class VectorCast {
         none,
         from_vector,  // the types are the same
