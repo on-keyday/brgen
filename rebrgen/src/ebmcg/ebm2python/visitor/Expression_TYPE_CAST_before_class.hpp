@@ -37,7 +37,8 @@ DEFINE_VISITOR(Expression_TYPE_CAST_before) {
         auto enum_name = ctx.identifier(id_);
         return CODE("(", enum_name, "(", source_expr_str.to_writer(), ") if ", enum_name, "._value2member_map_.get(", source_expr_str.to_writer(), ", None) is not None else ", source_expr_str.to_writer(), ")");
     }
-    if (ctx.get_kind(ctx.type) == ebm::TypeKind::VARIANT) {
+    // The members of a union field are not converted: the value is the object itself
+    if (ctx.get_kind(ctx.type) == ebm::TypeKind::VARIANT || ebmcodegen::util::variant_cast_of(ctx) != ebmcodegen::util::VariantCast::none) {
         return ctx.visit(ctx.type_cast_desc.source_expr);
     }
     return pass;
