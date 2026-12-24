@@ -1216,6 +1216,22 @@
         "hex": true
     },
     {
+        "name": "peek_remaining_no_blocks",
+        "binary": "$WORK_DIR/test/binary_data/peek_remaining_no_blocks.dat",
+        "format_name": "PeekRemaining",
+        "source": "$WORK_DIR/src/test/peek_remaining.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "peek_remaining_block",
+        "binary": "$WORK_DIR/test/binary_data/peek_remaining_block.dat",
+        "format_name": "PeekRemaining",
+        "source": "$WORK_DIR/src/test/peek_remaining.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
         "name": "endian_bool_little",
         "binary": "$WORK_DIR/test/binary_data/endian_bool/little.dat",
         "format_name": "EndianBoolTest",

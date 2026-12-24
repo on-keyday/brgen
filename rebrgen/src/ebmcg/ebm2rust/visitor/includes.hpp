@@ -264,7 +264,7 @@ namespace ebm2rust {
 )");
     }
 
-    void write_peek_reader(auto& w, bool is_async, bool buffered) {
+    void write_peek_reader(auto& w, bool is_async, bool buffered, bool seek) {
         w.write_unformatted(R"(struct BrgenPeekReader<'a, R: ?Sized> {
     inner: &'a mut R,
     ahead: Vec<u8>,
@@ -312,7 +312,52 @@ impl<'a, R: ?Sized> BrgenPeekReader<'a, R> {
 }
 )");
             }
+            if (seek) {
+                // The bytes put back were read from inner already: the position is before them
+                w.write_unformatted(R"(trait BrgenReadSeek: std::io::Read + std::io::Seek {}
+impl<T: std::io::Read + std::io::Seek + ?Sized> BrgenReadSeek for T {}
+)");
+                if (buffered) {
+                    w.write_unformatted(R"(trait BrgenBufReadSeek: std::io::BufRead + std::io::Seek {}
+impl<T: std::io::BufRead + std::io::Seek + ?Sized> BrgenBufReadSeek for T {}
+)");
+                }
+                w.write_unformatted(R"(impl<'a, R: std::io::Seek + ?Sized> std::io::Seek for BrgenPeekReader<'a, R> {
+    fn seek(&mut self, pos: std::io::SeekFrom) -> std::io::Result<u64> {
+        let pending = (self.ahead.len() - self.position) as i64;
+        let pos = match pos {
+            std::io::SeekFrom::Current(n) => std::io::SeekFrom::Current(n - pending),
+            pos => pos,
+        };
+        let result = self.inner.seek(pos)?;
+        self.ahead.clear();
+        self.position = 0;
+        Ok(result)
+    }
+}
+)");
+            }
             return;
+        }
+        if (seek) {
+            w.write_unformatted(R"(impl<'a, R: tokio::io::AsyncSeek + Unpin + ?Sized> tokio::io::AsyncSeek for BrgenPeekReader<'a, R> {
+    fn start_seek(self: std::pin::Pin<&mut Self>, pos: std::io::SeekFrom) -> std::io::Result<()> {
+        let this = self.get_mut();
+        let pending = (this.ahead.len() - this.position) as i64;
+        let pos = match pos {
+            std::io::SeekFrom::Current(n) => std::io::SeekFrom::Current(n - pending),
+            pos => pos,
+        };
+        std::pin::Pin::new(&mut *this.inner).start_seek(pos)?;
+        this.ahead.clear();
+        this.position = 0;
+        Ok(())
+    }
+    fn poll_complete(self: std::pin::Pin<&mut Self>, cx: &mut std::task::Context<'_>) -> std::task::Poll<std::io::Result<u64>> {
+        std::pin::Pin::new(&mut *self.get_mut().inner).poll_complete(cx)
+    }
+}
+)");
         }
         w.write_unformatted(R"(impl<'a, R: tokio::io::AsyncRead + Unpin> tokio::io::AsyncRead for BrgenPeekReader<'a, R> {
     fn poll_read(self: std::pin::Pin<&mut Self>, cx: &mut std::task::Context<'_>, buf: &mut tokio::io::ReadBuf<'_>) -> std::task::Poll<std::io::Result<()>> {

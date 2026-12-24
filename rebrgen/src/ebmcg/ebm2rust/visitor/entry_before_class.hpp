@@ -987,10 +987,18 @@ DEFINE_VISITOR(entry_before) {
             lctx.config().imports.insert("use std::io::Read;");  // R: Read is not the type any more
         }
         lctx.config().needs_peek_buf_reader = lctx.config().needs_peek_buf_reader || buffered;
+        // The formats read inside the loop may ask the reader for its position
+        const bool seek = has_flag(lctx.config().function_markers[get_id(lctx.config().current_function)], ebm2rust::FunctionFlags::HasSeek);
+        lctx.config().needs_peek_seek = lctx.config().needs_peek_seek || seek;
         // sync: dyn keeps the reader type of a recursive format finite.
         // async: dyn would drop Send from the future.
         auto io = lctx.identifier(io_ref);
-        w.writeln("let ", io, " = &mut BrgenPeekReader::new(&mut *", io, is_async ? "" : buffered ? " as &mut dyn std::io::BufRead" : " as &mut dyn std::io::Read", ");");
+        std::string_view as_dyn = "";
+        if (!is_async) {
+            as_dyn = buffered ? (seek ? " as &mut dyn BrgenBufReadSeek" : " as &mut dyn std::io::BufRead")
+                              : (seek ? " as &mut dyn BrgenReadSeek" : " as &mut dyn std::io::Read");
+        }
+        w.writeln("let ", io, " = &mut BrgenPeekReader::new(&mut *", io, as_dyn, ");");
         return w;
     };
     config.read_data_bytes_io_wrapper = [zero_copy](Context_Statement_READ_DATA& ctx, BytesType cand, Result target, std::string io_name) -> expected<Result> {
@@ -1230,7 +1238,7 @@ DEFINE_VISITOR(entry_before) {
             w.writeln();
         }
         if (ctx.config().needs_peek_reader) {
-            ebm2rust::write_peek_reader(w, ctx.flags().use_async, ctx.config().needs_peek_buf_reader);
+            ebm2rust::write_peek_reader(w, ctx.flags().use_async, ctx.config().needs_peek_buf_reader, ctx.config().needs_peek_seek);
             w.writeln();
         }
         if (ctx.config().needs_remaining_bytes) {
