@@ -1,0 +1,12 @@
+# Bit group that starts before a branch and ends inside its arms.
+# Both arms end on a later byte than the group starts in: the bytes read in the
+# arm must go behind the first one, not over it.
+# The values are constants so that decoding checks each field; comparing the encoded
+# bytes alone would miss a decoder and an encoder that are wrong in the same way.
+format RoutedBitsWide:
+    sel :u4
+    if sel == 0:
+        a :u12(0x5a7)
+    else:
+        b :u20(0x9c3e1)
+    c :u8(0xb4)

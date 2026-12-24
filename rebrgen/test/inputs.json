@@ -534,5 +534,141 @@
         "source": "$WORK_DIR/../example/bgp.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "routed_bits_wide_arm0",
+        "binary": "$WORK_DIR/test/binary_data/routed_bits_wide_arm0.dat",
+        "format_name": "RoutedBitsWide",
+        "source": "$WORK_DIR/src/test/routed_bits_wide.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "routed_bits_wide_arm1",
+        "binary": "$WORK_DIR/test/binary_data/routed_bits_wide_arm1.dat",
+        "format_name": "RoutedBitsWide",
+        "source": "$WORK_DIR/src/test/routed_bits_wide.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "routed_bits_packed_arm0",
+        "binary": "$WORK_DIR/test/binary_data/routed_bits_packed_arm0.dat",
+        "format_name": "RoutedBitsPacked",
+        "source": "$WORK_DIR/src/test/routed_bits_packed.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "routed_bits_packed_arm1",
+        "binary": "$WORK_DIR/test/binary_data/routed_bits_packed_arm1.dat",
+        "format_name": "RoutedBitsPacked",
+        "source": "$WORK_DIR/src/test/routed_bits_packed.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "routed_bits_elif_arm0",
+        "binary": "$WORK_DIR/test/binary_data/routed_bits_elif_arm0.dat",
+        "format_name": "RoutedBitsElif",
+        "source": "$WORK_DIR/src/test/routed_bits_elif.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "routed_bits_elif_arm1",
+        "binary": "$WORK_DIR/test/binary_data/routed_bits_elif_arm1.dat",
+        "format_name": "RoutedBitsElif",
+        "source": "$WORK_DIR/src/test/routed_bits_elif.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "routed_bits_elif_arm2",
+        "binary": "$WORK_DIR/test/binary_data/routed_bits_elif_arm2.dat",
+        "format_name": "RoutedBitsElif",
+        "source": "$WORK_DIR/src/test/routed_bits_elif.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "routed_bits_elif_list",
+        "binary": "$WORK_DIR/test/binary_data/routed_bits_elif_list.dat",
+        "format_name": "RoutedBitsElifList",
+        "source": "$WORK_DIR/src/test/routed_bits_elif.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "routed_bits_merge_arm0",
+        "binary": "$WORK_DIR/test/binary_data/routed_bits_merge_arm0.dat",
+        "format_name": "RoutedBitsMerge",
+        "source": "$WORK_DIR/src/test/routed_bits_merge.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "routed_bits_merge_arm1",
+        "binary": "$WORK_DIR/test/binary_data/routed_bits_merge_arm1.dat",
+        "format_name": "RoutedBitsMerge",
+        "source": "$WORK_DIR/src/test/routed_bits_merge.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "routed_bits_merge_list",
+        "binary": "$WORK_DIR/test/binary_data/routed_bits_merge_list.dat",
+        "format_name": "RoutedBitsMergeList",
+        "source": "$WORK_DIR/src/test/routed_bits_merge.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "routed_bits_misaligned_byte_arm0",
+        "binary": "$WORK_DIR/test/binary_data/routed_bits_misaligned_byte_arm0.dat",
+        "format_name": "RoutedBitsMisalignedByte",
+        "source": "$WORK_DIR/src/test/routed_bits_misaligned_byte.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "routed_bits_misaligned_byte_arm1",
+        "binary": "$WORK_DIR/test/binary_data/routed_bits_misaligned_byte_arm1.dat",
+        "format_name": "RoutedBitsMisalignedByte",
+        "source": "$WORK_DIR/src/test/routed_bits_misaligned_byte.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "routed_bits_multi_field_arm_arm0",
+        "binary": "$WORK_DIR/test/binary_data/routed_bits_multi_field_arm_arm0.dat",
+        "format_name": "RoutedBitsMultiFieldArm",
+        "source": "$WORK_DIR/src/test/routed_bits_multi_field_arm.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "routed_bits_multi_field_arm_arm1",
+        "binary": "$WORK_DIR/test/binary_data/routed_bits_multi_field_arm_arm1.dat",
+        "format_name": "RoutedBitsMultiFieldArm",
+        "source": "$WORK_DIR/src/test/routed_bits_multi_field_arm.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "routed_bits_bytes_arm_arm0",
+        "binary": "$WORK_DIR/test/binary_data/routed_bits_bytes_arm_arm0.dat",
+        "format_name": "RoutedBitsBytesArm",
+        "source": "$WORK_DIR/src/test/routed_bits_bytes_arm.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "routed_bits_bytes_arm_arm1",
+        "binary": "$WORK_DIR/test/binary_data/routed_bits_bytes_arm_arm1.dat",
+        "format_name": "RoutedBitsBytesArm",
+        "source": "$WORK_DIR/src/test/routed_bits_bytes_arm.bgn",
+        "failure_case": false,
+        "hex": true
     }
 ]
