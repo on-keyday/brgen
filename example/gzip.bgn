@@ -55,9 +55,11 @@ enum OS:
     ntfs = 11
     qdos = 12
     acorn_risc_os = 13
+    # 14 - 16 are not in the table of RFC 1952 §2.3.1; they are values of later implementations
     vfat = 14
     mvs = 15
     beos = 16
+    unknown = 255
 
 # §2.3.1 Gzip member trailer — 8 bytes at end of each compressed member.
 format GZipTrailer:
