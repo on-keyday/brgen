@@ -237,6 +237,12 @@ def main():
 
         */
 
+        #ifdef VECTOR_OF
+        FreeFunctionInput free_input;
+        memset(&free_input, 0, sizeof(free_input));
+        free_input.free = default_free;
+        #endif
+
         int decode_res = {TEST_TARGET_FORMAT}_decode(&target_obj, &decoder_input);
 
         
@@ -244,6 +250,11 @@ def main():
         if (decode_res != 0) {{
 
             fprintf(stderr, "Decode failed with code %d\\n", decode_res);
+
+            #ifdef VECTOR_OF
+            /* the fields decoded before the error stay allocated */
+            {TEST_TARGET_FORMAT}_free(&target_obj, &free_input);
+            #endif
 
             free(input_buffer);
 
@@ -341,10 +352,6 @@ def main():
         free(output_buffer);
 
         #ifdef VECTOR_OF
-        FreeFunctionInput free_input;
-        memset(&free_input, 0, sizeof(free_input));
-        free_input.free = default_free;
-
         {TEST_TARGET_FORMAT}_free(&target_obj, &free_input); /* Free any allocated memory in struct */
 
         #endif
