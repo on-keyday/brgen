@@ -118,10 +118,54 @@ DEFINE_VISITOR(entry_before) {
     config.alt_binary_op[ebm::BinaryOp::logical_and] = "and";
     config.alt_binary_op[ebm::BinaryOp::logical_or] = "or";
 
+    // A sub-byte int (u4, ...) is a real type in Zig, so `u8(a_u4 * 4)`, whose product the
+    // IR types as u4, would overflow before the cast widens it. The other backends hold such
+    // values in the enclosing 8/16/32/64 bit int and calculate there; do the same wherever the
+    // result is not required to have the narrow type (cast source, comparison operand).
+    auto visit_widened = [&](auto&& self, ebm::ExpressionRef ref) -> expected<Result> {
+        MAYBE(expr, ctx.get(ref));
+        auto bop = expr.body.bop();
+        auto type_kind = ctx.get_kind(expr.body.type);
+        if (!bop || (type_kind != ebm::TypeKind::UINT && type_kind != ebm::TypeKind::INT)) {
+            return ctx.visit(ref);
+        }
+        if (*bop != ebm::BinaryOp::add && *bop != ebm::BinaryOp::sub && *bop != ebm::BinaryOp::mul) {
+            return ctx.visit(ref);
+        }
+        MAYBE(bits, get_type_size_bit(ctx, expr.body.type));
+        size_t container = 8;
+        while (container < bits) {
+            container *= 2;
+        }
+        if (container == bits || container > 64) {
+            return ctx.visit(ref);
+        }
+        MAYBE(left_ref, expr.body.left());
+        MAYBE(right_ref, expr.body.right());
+        MAYBE(left, self(self, left_ref));
+        MAYBE(right, self(self, right_ref));
+        auto prefix = type_kind == ebm::TypeKind::UINT ? "u" : "i";
+        return CODE("(@as(", std::format("{}{}", prefix, container), ", ", left.to_writer(), ") ", to_string(*bop), " ", right.to_writer(), ")");
+    };
+
     // Zig shift operators require RHS to be the log2 type of LHS (e.g. u6 for u64)
     // ebmgen inserts TYPE_CAST on the RHS to match LHS type, but Zig needs a different type.
     // Strip the outer TYPE_CAST and use @intCast to let Zig infer the correct shift amount type.
-    config.binary_op_custom = [&](Context_Expression_BINARY_OP& bctx) -> expected<Result> {
+    config.binary_op_custom = [&, visit_widened](Context_Expression_BINARY_OP& bctx) -> expected<Result> {
+        switch (bctx.bop) {
+            case ebm::BinaryOp::equal:
+            case ebm::BinaryOp::not_equal:
+            case ebm::BinaryOp::less:
+            case ebm::BinaryOp::less_or_eq:
+            case ebm::BinaryOp::greater:
+            case ebm::BinaryOp::greater_or_eq: {
+                MAYBE(left, visit_widened(visit_widened, bctx.left));
+                MAYBE(right, visit_widened(visit_widened, bctx.right));
+                return CODE("(", left.to_writer(), " ", to_string(bctx.bop), " ", right.to_writer(), ")");
+            }
+            default:
+                break;
+        }
         if (bctx.bop != ebm::BinaryOp::left_shift && bctx.bop != ebm::BinaryOp::right_shift) {
             return pass;
         }
@@ -463,8 +507,8 @@ DEFINE_VISITOR(entry_before) {
 
     // === Type cast ===
     // Zig requires explicit builtins for type conversions
-    config.type_cast_custom = [&](Context_Expression_TYPE_CAST& tctx) -> expected<Result> {
-        MAYBE(source_expr, ctx.visit(tctx.type_cast_desc.source_expr));
+    config.type_cast_custom = [&, visit_widened](Context_Expression_TYPE_CAST& tctx) -> expected<Result> {
+        MAYBE(source_expr, visit_widened(visit_widened, tctx.type_cast_desc.source_expr));
         if (is_int_literal(ctx.get_kind(tctx.type_cast_desc.source_expr))) {
             return source_expr;  // for int literals, just return the literal without a cast (Zig can infer the type)
         }
