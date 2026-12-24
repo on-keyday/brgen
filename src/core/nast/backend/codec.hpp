@@ -65,6 +65,12 @@ namespace brgen::nast::backend::codec {
         Node<Format> current_format;
         Node<Field> current_field;
         std::string_view current_fn;
+        // 今いる分岐 (lower_match する前の元のノード) と腕の body。branch_arm を
+        // 呼ぶ前に入れる。腕の body は lower_match が複製せず元を指すので、元の
+        // 腕 (match の値や if の条件) を body で引ける。判別子つきの union を
+        // 出す言語が「どの腕か」を知るためのもので、使わない言語は読まなくてよい。
+        Node<ConditionalExpr> cur_branch;
+        Node<Body> cur_arm;
 
         // `Format::field` (custom fn の中なら `Format::decode`)。.bgn の名前のまま。
         // どの言語のエラーメッセージにも同じ場所が出るよう、ここで決める。
@@ -669,6 +675,7 @@ namespace brgen::nast::backend::codec {
             if (bad) {
                 return *bad;
             }
+            auto original = c;
             if (auto m = c.as_any<Match>()) {
                 auto lowered = lowering::lower_match(lc, m);
                 if (!lowered) {
@@ -682,6 +689,7 @@ namespace brgen::nast::backend::codec {
                 if (auto cs = blk.as_any<ConditionalStatement>(); cs && !is_default_cond(a, cs.ref(a)->condition)) {
                     cond = cs.ref(a)->condition;
                 }
+                enter_arm(original, blk);
                 auto r = d().branch_arm(cond, first);
                 if (!r) {
                     return r;
@@ -762,6 +770,13 @@ namespace brgen::nast::backend::codec {
 
         // --- 分岐 ------------------------------------------------------------
 
+        // branch_arm の前に、元の分岐と腕の body を cur_branch / cur_arm に入れる。
+        // 腕の中の分岐が書き換えるので、腕ごとに入れ直す。
+        void enter_arm(Node<ConditionalExpr> original, Node<BodyStatement> blk) {
+            cur_branch = original;
+            cur_arm = blk.ref(a)->body;
+        }
+
         expected<void> branch(Node<ConditionalExpr> cond) {
             if (auto m = cond.as_any<Match>(); m && !m.ref(a)->condition) {
                 std::size_t defaults = 0;
@@ -774,6 +789,7 @@ namespace brgen::nast::backend::codec {
                     return unexpect_loc_error(cond, "trial match (several default arms) is not supported yet");
                 }
             }
+            auto original = cond;
             if (auto m = cond.as_any<Match>()) {
                 auto lowered = lowering::lower_match(lc, m);
                 if (!lowered) {
@@ -787,6 +803,7 @@ namespace brgen::nast::backend::codec {
                 if (auto cs = blk.as_any<ConditionalStatement>(); cs && !is_default_cond(a, cs.ref(a)->condition)) {
                     c = cs.ref(a)->condition;
                 }
+                enter_arm(original, blk);
                 auto r = d().branch_arm(c, first);
                 if (!r) {
                     return r;
