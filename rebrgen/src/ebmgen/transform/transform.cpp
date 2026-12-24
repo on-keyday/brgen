@@ -8,6 +8,104 @@
 
 namespace ebmgen {
 
+    // input.remain and input.get written in a format are converted for encoding too, and
+    // there they refer to the decoder's input, which the encoder does not have. What they
+    // mean while encoding is not decided, so refuse them when an encode function still
+    // reaches one after the transforms.
+    expected<void> refuse_decoder_input_in_encoder(TransformContext& tctx) {
+        std::unordered_set<std::uint64_t> decoder_inputs;
+        std::vector<std::pair<ebm::StatementRef, ebm::StatementRef>> encoders;  // function, parent format
+        for (auto& stmt : tctx.statement_repository().get_all()) {
+            auto fn = stmt.body.func_decl();
+            if (!fn) {
+                continue;
+            }
+            if (fn->kind == ebm::FunctionKind::DECODE) {
+                for (auto& param : fn->params.container) {
+                    decoder_inputs.insert(get_id(param));
+                }
+            }
+            else if (fn->kind == ebm::FunctionKind::ENCODE) {
+                encoders.emplace_back(stmt.id, fn->parent_format.id);
+            }
+        }
+        for (auto& [func, format] : encoders) {
+            std::unordered_set<std::uint64_t> seen;
+            std::optional<std::string_view> found;
+            auto check_io = [&](ebm::StatementRef io_ref, std::string_view what) {
+                if (!found && decoder_inputs.contains(get_id(io_ref))) {
+                    found = what;
+                }
+            };
+            std::function<void(ebm::StatementRef)> walk_stmt;
+            std::function<void(ebm::ExpressionRef)> walk_expr;
+            auto walk_refs = [&](auto& body) {
+                body.visit([&](auto&& visitor, std::string_view name, auto&& value) -> void {
+                    using T = std::decay_t<decltype(value)>;
+                    if constexpr (std::is_same_v<T, ebm::WeakStatementRef>) {
+                        // declarations referred to, not code of this function
+                    }
+                    else if constexpr (std::is_same_v<T, ebm::StatementRef>) {
+                        walk_stmt(value);
+                    }
+                    else if constexpr (std::is_same_v<T, ebm::ExpressionRef>) {
+                        walk_expr(value);
+                    }
+                    else {
+                        VISITOR_RECURSE(visitor, name, value)
+                        else VISITOR_RECURSE_ARRAY(visitor, name, value)
+                    }
+                });
+            };
+            walk_stmt = [&](ebm::StatementRef ref) {
+                if (is_nil(ref) || !seen.insert(get_id(ref)).second) {
+                    return;
+                }
+                auto stmt = tctx.statement_repository().get(ref);
+                if (!stmt) {
+                    return;
+                }
+                if (stmt->body.kind == ebm::StatementKind::FUNCTION_DECL && get_id(ref) != get_id(func)) {
+                    return;
+                }
+                if (auto read = stmt->body.read_data()) {
+                    check_io(read->io_ref, "input.get");
+                }
+                auto body = stmt->body;  // copy: walking may not add, but keep the reference stable
+                walk_refs(body);
+            };
+            walk_expr = [&](ebm::ExpressionRef ref) {
+                if (is_nil(ref) || !seen.insert(get_id(ref)).second) {
+                    return;
+                }
+                auto expr = tctx.expression_repository().get(ref);
+                if (!expr) {
+                    return;
+                }
+                if (expr->body.kind == ebm::ExpressionKind::GET_REMAINING_BYTES) {
+                    if (auto io = expr->body.io_ref()) {
+                        check_io(*io, "input.remain");
+                    }
+                }
+                auto body = expr->body;
+                walk_refs(body);
+            };
+            walk_stmt(func);
+            if (found) {
+                std::string format_name = "(unknown)";
+                if (auto fmt = tctx.statement_repository().get(format)) {
+                    if (auto decl = fmt->body.struct_decl()) {
+                        if (auto id = tctx.identifier_repository().get(decl->name)) {
+                            format_name = id->body.data;
+                        }
+                    }
+                }
+                return unexpect_error("{} in format {} is not supported while encoding: it reads the decoder's input, which the encoder does not have", *found, format_name);
+            }
+        }
+        return {};
+    }
+
     expected<void> transform(TransformContext& ctx, bool debug, std::function<void(const char*)> timer, bool very_slow_bit_ops) {
         MAYBE_VOID(flatten_io_expression, flatten_io_expression(ctx));
         if (timer) {
@@ -79,6 +177,7 @@ namespace ebmgen {
             MAYBE_VOID(remove_unused, remove_unused_object(ctx, timer));
         }
         ctx.recalculate_id_index_map();
+        MAYBE_VOID(decoder_input, refuse_decoder_input_in_encoder(ctx));
         return {};
     }
 }  // namespace ebmgen
