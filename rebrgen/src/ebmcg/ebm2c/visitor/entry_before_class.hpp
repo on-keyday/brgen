@@ -131,6 +131,10 @@ DEFINE_VISITOR(entry_before) {
     ctx.config().native_endian_check = "(__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__)";
     ctx.config().read_data_custom = [](Context_Statement_READ_DATA& ctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
+        if (ctx.read_data.attribute.is_peek() && ctx.read_data.lowered_statement()) {
+            // the reads it is lowered to do not know that they peek
+            return unexpect_error("peek is supported only for a byte array of fixed size");
+        }
         auto lw = ctx.read_data.lowered_statement();
         if (!lw) return pass;
         if (lw->lowering_type == ebm::LoweringIOType::VECTORIZED_IO) return pass;
@@ -175,6 +179,10 @@ DEFINE_VISITOR(entry_before) {
         }
         if (!ctx.read_data.attribute.is_peek()) {
             ebmcodegen::util::append_runtime_offset(ctx, ctx.read_data.io_ref, w, size_str);
+        }
+        else {
+            // a peek takes nothing
+            w.writeln("(", io_, ")->offset -= ", size_str, ";");
         }
         return w;
     };
