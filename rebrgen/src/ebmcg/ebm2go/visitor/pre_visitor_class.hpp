@@ -61,6 +61,42 @@ inline void go_base_name(std::string& name) {
     name = to_camel_case(name, true);
 }
 
+// Go name of a user method (`fn` in a format). It is suffixed with `_` while it
+// equals a method ebm2go generates on the struct or the Go name of one of its
+// fields, as nast2go does; Go rejects both duplicates.
+inline void go_method_name(const ebmgen::MappingTable& module, const ebm::FunctionDecl& fn, std::string& name) {
+    static const std::unordered_set<std::string_view> generated = {
+        "Write", "Read", "EncodeSlice", "DecodeSlice", "Append", "MustAppend", "encodedSize", "EncodedSize",
+        "Encode", "MustEncode", "EncodeCopy", "MustEncodeCopy", "EncodeBuffer", "MustEncodeBuffer",
+        "Decode", "DecodeExact", "DecodeCopy", "DecodeExactCopy", "DecodeBuffer", "DecodeExactBuffer"};
+    std::unordered_set<std::string> fields;
+    if (auto owner = module.get_statement(fn.parent_format.id)) {
+        if (auto decl = owner->body.struct_decl()) {
+            for (auto& field : decl->fields.container) {
+                if (module.get_statement_kind(field) != ebm::StatementKind::FIELD_DECL) {
+                    continue;
+                }
+                if (auto id = module.get_identifier(field)) {
+                    std::string field_name = id->body.data;
+                    go_base_name(field_name);
+                    fields.insert(std::move(field_name));
+                }
+            }
+        }
+    }
+    // the `_impl` variants are generated for formats with state variables
+    auto clashes = [&] {
+        std::string_view base = name;
+        if (base.ends_with("_impl")) {
+            base.remove_suffix(5);
+        }
+        return generated.contains(base) || fields.contains(name);
+    };
+    while (clashes()) {
+        name += "_";
+    }
+}
+
 DEFINE_VISITOR(pre_visitor) {
     using namespace CODEGEN_NAMESPACE;
     /*here to write the hook*/
@@ -73,6 +109,13 @@ DEFINE_VISITOR(pre_visitor) {
         [&module, type_names = std::optional<std::unordered_set<std::string>>()](ebm::StatementRef ref, std::string& name) mutable {
             go_base_name(name);
             auto kind = module.get_statement_kind(ref);
+            if (kind == ebm::StatementKind::FUNCTION_DECL) {
+                auto fn = module.get_statement(ref)->body.func_decl();
+                if (fn && fn->kind == ebm::FunctionKind::METHOD) {
+                    go_method_name(module, *fn, name);
+                }
+                return;
+            }
             if (!kind || (*kind != ebm::StatementKind::VARIABLE_DECL && *kind != ebm::StatementKind::PARAMETER_DECL)) {
                 return;
             }
