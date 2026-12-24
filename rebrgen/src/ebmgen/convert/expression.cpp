@@ -15,6 +15,174 @@
 #include <type_traits>
 
 namespace ebmgen {
+    namespace {
+        // Whether `define` is a variable local to a format (as opposed to a
+        // program-level constant, which every function can refer to).
+        bool is_format_local(const std::shared_ptr<ast::Binary>& define) {
+            auto left = ast::as<ast::Ident>(define->left);
+            if (!left || !left->scope) {
+                return false;
+            }
+            for (auto scope = left->scope; scope; scope = scope->prev.lock()) {
+                if (ast::as<ast::Format>(scope->owner.lock())) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        bool is_reassignment(ast::BinaryOp op) {
+            return op == ast::BinaryOp::assign ||
+                   (op != ast::BinaryOp::define_assign && op != ast::BinaryOp::const_assign &&
+                    ast::BinaryOp::define_assign <= op && op <= ast::BinaryOp::append_assign);
+        }
+
+        // Whether the variable defined by `define` (`name := ...`) is assigned again
+        // anywhere in the format (or, failing to find it, the program) it lives in.
+        bool is_assigned_after_definition(const std::shared_ptr<ast::Binary>& define) {
+            auto left = ast::as<ast::Ident>(define->left);
+            if (!left || !left->scope) {
+                return true;  // cannot tell; treat as assigned
+            }
+            std::shared_ptr<ast::Node> root;
+            for (auto scope = left->scope; scope; scope = scope->prev.lock()) {
+                auto owner = scope->owner.lock();
+                if (!owner) {
+                    continue;
+                }
+                root = owner;
+                if (ast::as<ast::Format>(owner)) {
+                    break;
+                }
+            }
+            if (!root) {
+                return true;
+            }
+            bool found = false;
+            std::function<void(const std::shared_ptr<ast::Node>&)> walk = [&](const std::shared_ptr<ast::Node>& node) {
+                if (!node || found) {
+                    return;
+                }
+                if (auto bin = ast::as<ast::Binary>(node); bin && bin != define.get() && is_reassignment(bin->op)) {
+                    if (ast::as<ast::Ident>(bin->left)) {
+                        auto base = ast::tool::lookup_base(ast::cast_to<ast::Ident>(bin->left));
+                        if (base && base->first->base.lock() == define) {
+                            found = true;
+                            return;
+                        }
+                    }
+                }
+                ast::traverse(node, walk);
+            };
+            walk(root);
+            return found;
+        }
+
+        // A property getter/setter runs outside encode/decode, so a local variable
+        // read by a union field's condition can only be replaced by its initializer
+        // when that initializer reads nothing but fields and constants.
+        // Returns the reason it cannot, or nullopt.
+        std::optional<std::string> local_not_replaceable(const std::shared_ptr<ast::Binary>& define, std::vector<const ast::Binary*>& visiting);
+
+        std::optional<std::string> initializer_not_replaceable(const std::shared_ptr<ast::Expr>& expr, std::vector<const ast::Binary*>& visiting) {
+            if (!expr) {
+                return std::nullopt;
+            }
+            if (ast::as<ast::IntLiteral>(expr) || ast::as<ast::BoolLiteral>(expr) || ast::as<ast::CharLiteral>(expr) || ast::as<ast::StrLiteral>(expr) || ast::as<ast::TypeLiteral>(expr)) {
+                return std::nullopt;
+            }
+            if (auto ident = ast::as<ast::Ident>(expr)) {
+                auto base = ast::tool::lookup_base(ast::cast_to<ast::Ident>(expr));
+                if (!base) {
+                    return std::format("{} is not resolved", ident->ident);
+                }
+                auto base_node = base->first->base.lock();
+                if (auto field = ast::as<ast::Field>(base_node)) {
+                    if (field->is_state_variable) {
+                        return std::format("it reads state variable {}", ident->ident);
+                    }
+                    return std::nullopt;
+                }
+                if (ast::as<ast::EnumMember>(base_node) || ast::as<ast::Enum>(base_node)) {
+                    return std::nullopt;
+                }
+                if (ast::as<ast::Binary>(base_node)) {
+                    if (auto reason = local_not_replaceable(ast::cast_to<ast::Binary>(base_node), visiting)) {
+                        return std::format("it reads variable {}, and {}", ident->ident, *reason);
+                    }
+                    return std::nullopt;
+                }
+                return std::format("it reads {}, which is not a field or a constant", ident->ident);
+            }
+            if (auto access = ast::as<ast::MemberAccess>(expr)) {
+                return initializer_not_replaceable(access->target, visiting);
+            }
+            if (auto bin = ast::as<ast::Binary>(expr)) {
+                if (is_reassignment(bin->op) || bin->op == ast::BinaryOp::define_assign || bin->op == ast::BinaryOp::const_assign) {
+                    return "it contains an assignment";
+                }
+                if (auto r = initializer_not_replaceable(bin->left, visiting)) {
+                    return r;
+                }
+                return initializer_not_replaceable(bin->right, visiting);
+            }
+            if (auto un = ast::as<ast::Unary>(expr)) {
+                return initializer_not_replaceable(un->expr, visiting);
+            }
+            if (auto paren = ast::as<ast::Paren>(expr)) {
+                return initializer_not_replaceable(paren->expr, visiting);
+            }
+            if (auto identity = ast::as<ast::Identity>(expr)) {
+                return initializer_not_replaceable(identity->expr, visiting);
+            }
+            if (auto cond = ast::as<ast::Cond>(expr)) {
+                for (auto& e : {cond->cond, cond->then, cond->els}) {
+                    if (auto r = initializer_not_replaceable(e, visiting)) {
+                        return r;
+                    }
+                }
+                return std::nullopt;
+            }
+            if (auto index = ast::as<ast::Index>(expr)) {
+                if (auto r = initializer_not_replaceable(index->expr, visiting)) {
+                    return r;
+                }
+                return initializer_not_replaceable(index->index, visiting);
+            }
+            if (auto cast = ast::as<ast::Cast>(expr)) {
+                for (auto& arg : cast->arguments) {
+                    if (auto r = initializer_not_replaceable(arg, visiting)) {
+                        return r;
+                    }
+                }
+                return std::nullopt;
+            }
+            if (auto avail = ast::as<ast::Available>(expr)) {
+                return initializer_not_replaceable(avail->target, visiting);
+            }
+            if (ast::as<ast::IOOperation>(expr)) {
+                return "it uses input/output, which exists only while encoding/decoding";
+            }
+            if (ast::as<ast::Call>(expr)) {
+                return "it calls a function";
+            }
+            return std::format("it contains {}, which is not supported there", ast::node_type_to_string(expr->node_type));
+        }
+
+        std::optional<std::string> local_not_replaceable(const std::shared_ptr<ast::Binary>& define, std::vector<const ast::Binary*>& visiting) {
+            if (std::find(visiting.begin(), visiting.end(), define.get()) != visiting.end()) {
+                return "its definition refers to itself";
+            }
+            if (define->op == ast::BinaryOp::define_assign && is_assigned_after_definition(define)) {
+                return "it is assigned again after its definition";
+            }
+            visiting.push_back(define.get());
+            auto reason = initializer_not_replaceable(define->right, visiting);
+            visiting.pop_back();
+            return reason;
+        }
+    }  // namespace
+
     expected<ebm::BinaryOp> convert_assignment_binary_op(ast::BinaryOp op) {
         switch (op) {
             case ast::BinaryOp::add_assign:
@@ -190,9 +358,11 @@ namespace ebmgen {
         }
         // STRUCT → int-like: defer to a same-format converter method (e.g. Uint32::u32()).
         // The actual call expression is filled in by the add_cast_func transform.
+        // An enum is converted from the integer that such a method gives.
         if ((dest->body.kind == ebm::TypeKind::INT ||
              dest->body.kind == ebm::TypeKind::UINT ||
-             dest->body.kind == ebm::TypeKind::USIZE) &&
+             dest->body.kind == ebm::TypeKind::USIZE ||
+             dest->body.kind == ebm::TypeKind::ENUM) &&
             src->body.kind == ebm::TypeKind::STRUCT) {
             if (auto src_id = src->body.id()) {
                 if (auto stmt = ctx.repository().get_statement(src_id->id)) {
@@ -406,6 +576,21 @@ namespace ebmgen {
             }
             return unexpect_error("State variable {} not found in current encode/decode function", node->ident);
         }
+        if (auto define = ast::as<ast::Binary>(base_locked);
+            define && is_format_local(ast::cast_to<ast::Binary>(base_locked)) &&
+            (ctx.state().get_current_generate_type() == GenerateType::PropertyGetter ||
+                       ctx.state().get_current_generate_type() == GenerateType::PropertySetter)) {
+            // A property getter/setter has no decode-time locals: read the
+            // variable's initializer instead (only fields and constants allowed).
+            std::vector<const ast::Binary*> visiting;
+            if (auto reason = local_not_replaceable(ast::cast_to<ast::Binary>(base_locked), visiting)) {
+                return unexpect_error("variable {} is used in the condition of a union field, but a property getter/setter cannot compute it: {}", node->ident, *reason);
+            }
+            EBMA_CONVERT_EXPRESSION(init_ref, define->right);
+            MAYBE(init_expr, ctx.repository().get_expression(init_ref));
+            body = init_expr.body;
+            return {};
+        }
         if (ast::as<ast::Binary>(base_locked)) {
             // preserve generate type
             EBMA_CONVERT_STATEMENT(id_ref, base_locked);
@@ -494,12 +679,72 @@ namespace ebmgen {
         return {};
     }
 
+    // Whether the width of an integer expression goes back to a type that was written
+    // down. It does not if all of it comes from integer literals: a variable defined by
+    // `v := 0` has the type u8, but is used for whatever is assigned to it later
+    // (example/avro.bgn collects 32 bits in it).
+    static bool has_declared_width(std::shared_ptr<ast::Expr> expr) {
+        if (ast::as<ast::IntLiteral>(expr)) {
+            return false;
+        }
+        if (auto paren = ast::as<ast::Paren>(expr)) {
+            return has_declared_width(paren->expr);
+        }
+        if (auto unary = ast::as<ast::Unary>(expr)) {
+            return has_declared_width(unary->expr);
+        }
+        if (auto binary = ast::as<ast::Binary>(expr)) {
+            if (binary->op == ast::BinaryOp::left_logical_shift || binary->op == ast::BinaryOp::right_logical_shift ||
+                binary->op == ast::BinaryOp::left_arithmetic_shift || binary->op == ast::BinaryOp::right_arithmetic_shift) {
+                return has_declared_width(binary->left);
+            }
+            return has_declared_width(binary->left) || has_declared_width(binary->right);
+        }
+        if (auto ident = ast::as<ast::Ident>(expr)) {
+            auto def = ast::as<ast::Ident>(ident->base.lock());
+            auto definition = ast::as<ast::Binary>((def ? def : ident)->base.lock());
+            if (definition && (definition->op == ast::BinaryOp::define_assign ||
+                               definition->op == ast::BinaryOp::const_assign ||
+                               definition->op == ast::BinaryOp::in_assign)) {
+                return has_declared_width(definition->right);
+            }
+        }
+        return true;
+    }
+
     expected<void> ExpressionConverter::convert_expr_impl(const std::shared_ptr<ast::Unary>& node, ebm::ExpressionBody& body) {
-        body.kind = ebm::ExpressionKind::UNARY_OP;
         EBMA_CONVERT_EXPRESSION(operand_ref, node->expr);
-        body.operand(operand_ref);
         MAYBE(uop, convert_unary_op(node->op, node->expr_type));
-        body.uop(uop);
+        // `!x` and `-x` of an unsigned x are values of x's own width. Few targets have an
+        // integer of that width, and many compute in a wider one even for 8 and 16 bits
+        // (c, java, python, ...), so the bits above the width are cut off here.
+        // Without a declared width there is nothing to cut to (`-1` can be meant for an i8).
+        if (uop == ebm::UnaryOp::logical_not || !has_declared_width(node->expr)) {
+            body = make_unary_op(uop, body.type, operand_ref);
+            return {};
+        }
+        const auto result_type = body.type;
+        auto value_type = result_type;
+        MAYBE(declared_type, ctx.repository().get_type(result_type));
+        if (declared_type.body.kind == ebm::TypeKind::ENUM && !is_nil(*declared_type.body.base_type())) {
+            value_type = *declared_type.body.base_type();
+        }
+        MAYBE(type, ctx.repository().get_type(value_type));
+        if (type.body.kind != ebm::TypeKind::UINT) {
+            body = make_unary_op(uop, result_type, operand_ref);
+            return {};
+        }
+        const auto width = type.body.size()->value();
+        if (width == 0 || width > 64) {
+            return unexpect_error("{} of an integer of {} bits is not supported", to_string(uop), width);
+        }
+        EBM_CAST(operand, value_type, result_type, operand_ref);
+        EBM_UNARY_OP(wide, uop, value_type, operand);
+        EBMU_INT_LITERAL(mask, ~std::uint64_t(0) >> (64 - width));
+        EBM_BINARY_OP(masked, ebm::BinaryOp::bit_and, value_type, wide, mask);
+        EBM_CAST(result, result_type, value_type, masked);
+        MAYBE(result_expr, ctx.repository().get_expression(result));
+        body = result_expr.body;
         return {};
     }
 
@@ -657,7 +902,14 @@ namespace ebmgen {
                 body.target_stmt(var_def);
                 MAYBE(decode_info, ctx.get_decoder_converter().decode_field_type(node->expr_type, var, nullptr, ctx.state().get_current_function_id()));
                 if (node->method == ast::IOMethod::input_peek) {
-                    decode_info.read_data()->attribute.is_peek(true);
+                    auto read_data = decode_info.read_data();
+                    if (auto checked = decode_info.block()) {  // the read comes after the checks of its length
+                        read_data = ctx.repository().get_statement(checked->container.back())->body.read_data();
+                    }
+                    if (!read_data) {
+                        return unexpect_error("input.peek did not become a read");
+                    }
+                    read_data->attribute.is_peek(true);
                 }
                 EBMA_ADD_STATEMENT(io_statement_ref, std::move(decode_info));
                 body.io_statement(io_statement_ref);
@@ -676,16 +928,22 @@ namespace ebmgen {
             case ast::IOMethod::input_bit_offset: {
                 body.kind = ebm::ExpressionKind::GET_STREAM_OFFSET;
                 MAYBE(current_encdec, ctx.state().get_format_encode_decode(ctx.state().get_current_node()));
-                if (ctx.state().get_current_generate_type() != GenerateType::Encode) {
-                    body.io_ref(current_encdec.encoder_input_def);
-                    body.stream_type(ebm::StreamType::OUTPUT);
-                }
-                else if (ctx.state().get_current_generate_type() != GenerateType::Decode) {
+                if (ctx.state().get_current_generate_type() == GenerateType::Decode) {
+                    // decoding reads its own input
                     body.io_ref(current_encdec.decoder_input_def);
                     body.stream_type(ebm::StreamType::INPUT);
                 }
+                else if (ctx.state().get_current_generate_type() == GenerateType::Encode) {
+                    // What input.offset means while encoding is not decided. The position in
+                    // the encoder's own output is what the backends already produce (they
+                    // use the stream of the function they are in), so keep that.
+                    body.io_ref(current_encdec.encoder_input_def);
+                    body.stream_type(ebm::StreamType::OUTPUT);
+                }
                 else {
-                    return unexpect_error("input.offset/input.bit_offset can be used only inside encode/decode function");
+                    // other generate types keep the encoder's stream, as before
+                    body.io_ref(current_encdec.encoder_input_def);
+                    body.stream_type(ebm::StreamType::OUTPUT);
                 }
                 body.unit(node->method == ast::IOMethod::input_bit_offset ? ebm::SizeUnit::BIT_FIXED : ebm::SizeUnit::BYTE_FIXED);
                 if (node->method == ast::IOMethod::input_offset) {
@@ -701,14 +959,16 @@ namespace ebmgen {
                 body.kind = ebm::ExpressionKind::GET_REMAINING_BYTES;
                 body.stream_type(ebm::StreamType::INPUT);
                 MAYBE(current_encdec, ctx.state().get_format_encode_decode(ctx.state().get_current_node()));
-                if (ctx.state().get_current_generate_type() != GenerateType::Encode) {
-                    body.io_ref(current_encdec.encoder_input_def);
+                if (ctx.state().get_current_generate_type() == GenerateType::Decode) {
+                    // decoding reads its own input
+                    body.io_ref(current_encdec.decoder_input_def);
                 }
-                else if (ctx.state().get_current_generate_type() != GenerateType::Decode) {
+                else if (ctx.state().get_current_generate_type() == GenerateType::Encode) {
                     body.io_ref(current_encdec.decoder_input_def);
                 }
                 else {
-                    return unexpect_error("input.remain can be used only inside encode/decode function");
+                    // other generate types keep the encoder's stream, as before
+                    body.io_ref(current_encdec.encoder_input_def);
                 }
                 break;
             }

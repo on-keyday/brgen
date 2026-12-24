@@ -1,0 +1,7 @@
+format M:
+    a :u8
+    fn f() -> u8:
+        return if a == 1:
+            2
+        else:
+            3

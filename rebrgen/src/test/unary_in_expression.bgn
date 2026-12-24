@@ -1,0 +1,21 @@
+# `!` and `-` inside a larger expression, on a bit field, on an enum and in front of a
+# cast to a wider integer: the operand's width decides before the rest is computed.
+enum Kind:
+    :u4
+    data = 1
+    ack = 14
+
+format UnaryInExpression:
+    a :u4
+    b :u4
+    kind :Kind
+    inverse :Kind
+    and_b :u8
+    wide :u16
+    wide_neg :u16
+    sum :u8
+    u8(!a & b) == and_b
+    u16(!a) == wide
+    u16(-a) == wide_neg
+    u8(!a) + b == sum
+    !kind == inverse

@@ -1213,7 +1213,7 @@ subrange_align_test / wasm_src2json。止まる理由:
 | generics_basic | generics の実体化 (前段に段が無い) |
 | ~~netlink / subrange_align~~ | `input.align` (絶対 offset = 実行時の位置が要る、ADR 0038)。2026-12-24 に対応、下記 |
 | wasm | 普通の fn (メソッド `u32()` と、それを使った暗黙の変換)、腕ごとに型の違う field |
-| tar / softether | 普通の fn の呼び出し (`oct2int` / `isUtf8`)、腕ごとに型の違う field |
+| ~~tar~~ / softether | 普通の fn の呼び出し (`oct2int` / `isUtf8`)。2026-12-24 に対応、下記。softether は腕ごとに型の違う field (`Element.value`) が残る |
 
 ここまでに足したもの (この日の順):
 
@@ -1263,6 +1263,79 @@ softether / wasm の 7 本で、理由は上の表のとおり。example/ から
 example/ 全体の `go vet` (`measure.py -j 4`) は 190 本が全 format を生成して
 通過。落ちる 2 本は .bgn 側 (bpf の `magic != A || magic != B` は常に真、
 feature_test/recurse_defs は定数の循環)。
+
+続けて普通の fn (トップレベルの `fn`) の呼び出しに対応し、tar の 3 件が通って 192/201
+(残り 9 は generics_uses_foo / softether / wasm)。nast2go での形:
+
+- パッケージ直下の func。名前は .bgn の綴りのまま (トップレベルの定数と同じ。決める所は
+  `fn_name` の 1 か所)。出すのは、出せた format から (fn 経由も含めて) 呼ばれる fn だけ。
+  呼ばれない fn は組めなくても黙って外し、組めない fn を呼ぶ format はその理由つきで落とす
+- 対象は読み書きの無い、失敗しない fn: input / output / state を触るもの、`error()` を
+  含むもの、format を引数・戻り値に取るもの、format のメソッドは断る。呼び出しは失敗しない
+  ので式のまま綴り、4 つの口で同じ
+- fn の中の式だけの文 (と assert) は、偽なら戻り値の型のゼロ値を返す (ADR 0033、ebm2go /
+  ebm2rust と同じ)。void の fn では断る。Go の規則で return に届かない本体 (値を返す
+  match の式で終わる fn など) も断る
+- 固定長の配列をスライスとして渡す (`<[]u8>(size)`) は `t.Size[:]` (ebm2go の
+  `[]uint8(t.Size)` はコンパイルできない)。`for x in xs:` は `range`
+- 生成できるようになった format: TarFile / UniStr / CpioNewcEntry / OggPage。example/ と
+  rebrgen/src/test の 356 file で変更前と出力を比べ、既に生成できていた宣言は 1 行も
+  変わらないことを確かめた (変わったのは 11 file で、消えた行は skip の注記だけ)
+
+format のメソッドと、format の値を整数として読む所 (暗黙の変換の段階 1):
+
+- format の中の fn (手書きの encode / decode を除く) は `func (t *Fmt) name()`。条件は
+  トップレベルの fn と同じで、自分の field に代入するものも断る。名前は `method_name`
+  (fn_name に加えて、生成する口と field の Go の名前を避ける)
+- 配列の長さが format の値 (`data :[length]u8`、length :VarInt) なら、その format の
+  cast method (元の is_cast) を呼ぶ (`length.u64()`)。拾うのは lowering/implicit_int、
+  結果は LoweredImplicitInt 表。候補が 2 つ以上で決まらなければ断る
+- 整数との比較 (`length != 3`) は拾わずに断る。元の front end が型の誤りとして拒否する形
+- 未決: nast の typer は format と整数の比較を拒否しない (元の typing は拒否する)。
+  typer でも拒否するか
+- 整数の要る所に来た format の値は、配列の長さ以外は全部断る。元の front end が
+  受け付ける形も拒否する形も同じに扱う (黙ってコンパイルできない Go を出さない)。
+  確認は testdata/format_value.bgn と backends/go/refuse_test.cmake (ctest の
+  nast2go_refuse_format_value)
+
+  | 形 | 例 | 断る文 | src2json |
+  |---|---|---|---|
+  | 明示の変換 | `u64(len)` | conversion of a value of format F to T | 通す |
+  | 演算 / 比較 | `len + 1`、`len != 3` | `op` between a value of format F and an integer | `+` は通す、`&` と比較は拒否 |
+  | fn の引数 | `take(len)` | argument N of f is a value of format F | 拒否 (type mismatch) |
+  | 戻り値 | `return len` (u64 を返す fn) | return of a value of format F from a fn that returns T | 通す |
+  | 代入 | `x = len` (x :u64) | assignment of a value of format F to a variable of another type | 拒否 |
+  | 添字 | `tbl[len]` | index by a value of format F | 通す |
+  | enum への変換 | `E(len)` | conversion of F to E | 通す |
+
+  同じ format への変換 (`Chunk(c)`) と、format 型の引数 (その fn は別の理由で断る) は
+  対象外。example/ と rebrgen/src/test の 356 file で出力が変わったのは quic_frame の
+  StreamFrame / DatagramFrame の skip の理由だけ (`u8(hdr.type)`、hdr.type :VarInt。
+  前から別の理由で断っていた)
+
+暗黙の変換の段階 C (上の表の、配列の長さ以外の所で cast method を呼ぶ) は調査済み・未着手:
+
+- 確かめたこと
+  - 元の front end: cast method の条件は ast/parse.cpp:1567-1591 の is_cast (引数 0、
+    名前が整数型、戻り値が同じ符号と幅)。二項演算の型合わせは ast/tool/compare.h の
+    common_type (:162、struct の cast_fns は :195-218 で、宣言順に最初に共通の型になる
+    候補)
+  - ebmgen: add_cast_func.cpp は戻り値の型がちょうど合う候補、無ければ最後の整数の
+    候補。変換を入れる所は convert/expression.cpp の get_cast_type (STRUCT→INT は
+    FUNCTION_CAST) と、二項演算 (:454-462)、return (statement.cpp:353)、配列の長さ
+    (decode.cpp:401 / encode.cpp:266)、変数の初期値 (statement.cpp:1413)
+  - ebm2go の go vet: 明示の変換 / 演算 / 戻り値は通り、添字と enum への変換は落ちる
+  - corpus で段階 C が増やす宣言は 0。enum への変換が根の skip は 4 (http3 FrameBody、
+    quic_frame AckFrame / ConnectionCloseFrame / AckMPFrame)。cast method の無い
+    format を長さに使うものは 3 (avro String / Bytes、tls_record TransportParameter)
+  - corpus に cast method を 2 つ以上持つ format は無い
+- 案 (未検証)
+  - lowering/implicit_int を、欲しい型を受け取る今の口のまま、変換 / 演算 / 戻り値 /
+    代入の所からも呼ぶ。表は今の LoweredImplicitInt のままで足りる見込み
+  - 欲しい型は typer が決める。演算は common_type と同じ規則にするため、typer が
+    format と整数の組を受け付け、その結果の型を残す変更が要る (bind/typer)
+  - 添字と enum への変換は、元の front end と ebm2go の扱いが揃っていないので断った
+    まま (ユーザーに渡す論点)
 
 ## 5. EBM との差 (訂正を含む)
 

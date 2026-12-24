@@ -25,8 +25,20 @@
 DEFINE_VISITOR(Expression_MEMBER_ACCESS_before) {
     using namespace CODEGEN_NAMESPACE;
 
+    // A recursive struct field is ?*T; its INIT_CHECK has made sure it is set
+    // (encode) or allocated it (decode) before it is used here. Self has the
+    // same type inside the struct's own methods but is not wrapped.
+    MAYBE(base_type, ctx.get_field<"body.type.instance">(ctx.base));
+    MAYBE(base_kind, ctx.get_field<"body.kind">(ctx.base));
+    const bool recursive_base = base_type.body.kind == ebm::TypeKind::RECURSIVE_STRUCT && base_kind != ebm::ExpressionKind::SELF;
+
     // Check if member is a property (getter function)
     MAYBE(prop_info, analyze_property_member_access(ctx, ctx.member));
+    if (recursive_base && !prop_info) {
+        MAYBE(base, ctx.visit(ctx.base));
+        MAYBE(member, ctx.visit(ctx.member));
+        return CODE(base.to_writer(), ".?.", member.to_writer());
+    }
     if (prop_info) {
         auto& args = prop_info->getter_params.args;
         // Inner-anon property dispatcher: the accessor is hoisted to the

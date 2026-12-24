@@ -71,10 +71,10 @@ DEFINE_VISITOR_CLASS(Statement_PROGRAM_DECL) {
     void write_decoder_macros(CodeWriter & w) {
         w.write_unformatted(R"a(
     #ifndef DECODER_CAN_READ_PRIMITIVE
-    #define DECODER_CAN_READ_PRIMITIVE(io, num_bytes)  (((io)->data + (io)->offset + (num_bytes)) <= (io)->data_end)
+    #define DECODER_CAN_READ_PRIMITIVE(io, num_bytes) EBM_LENGTH_FITS(num_bytes, EBM_BYTES_LEFT(io))
     #endif
     #ifndef DECODER_CAN_READ
-    #define DECODER_CAN_READ(io, num_bytes) ((io)->can_read ? (io)->can_read(io, num_bytes) : DECODER_CAN_READ_PRIMITIVE(io, num_bytes))
+    #define DECODER_CAN_READ(io, num_bytes) ((io)->can_read ? (EBM_LENGTH_FITS(num_bytes, (size_t)-1) && (io)->can_read(io, num_bytes)) : DECODER_CAN_READ_PRIMITIVE(io, num_bytes))
     #define CAN_READ_HANDLER int (*can_read)(struct DecoderInput* self, size_t num_bytes)
     #endif
 
@@ -138,7 +138,7 @@ DEFINE_VISITOR_CLASS(Statement_PROGRAM_DECL) {
     } while(0)
 
     #ifndef EBM_GET_REMAINING_BYTES
-    #define EBM_GET_REMAINING_BYTES(io) ((size_t)((io)->data_end - ((io)->data + (io)->offset)))
+    #define EBM_GET_REMAINING_BYTES(io) EBM_BYTES_LEFT(io)
     #endif
 )a");
     }
@@ -149,13 +149,31 @@ DEFINE_VISITOR_CLASS(Statement_PROGRAM_DECL) {
     #define EBM_ALLOCATE(io,type) (type*)(io->allocate ? io->allocate(io, sizeof(type)) : NULL)
     #define ALLOCATE_HANDLER void* (*allocate)(struct DecoderInput* self, size_t size)
     #endif
+    #ifndef EBM_DEALLOCATE
+    #define EBM_DEALLOCATE(io,ptr) do { if ((io)->deallocate) { (io)->deallocate(io, ptr); } } while (0)
+    #define DEALLOCATE_HANDLER void (*deallocate)(struct FreeFunctionInput* self, void* ptr)
+    #endif
+)a");
+    }
+
+    // A length comes from the input. Adding it to a pointer to compare the result with the
+    // end wraps around for a huge one, so compare the length itself with what is left.
+    void write_length_macros(CodeWriter & w) {
+        w.write_unformatted(R"a(
+    #ifndef EBM_BYTES_LEFT
+    #define EBM_BYTES_LEFT(io) ((size_t)((io)->data_end - (io)->data) - (io)->offset)
+    #endif
+    /* as an unsigned integer of 64 bits a negative length is larger than any limit */
+    #ifndef EBM_LENGTH_FITS
+    #define EBM_LENGTH_FITS(length, limit) ((unsigned long long)(length) <= (unsigned long long)(limit))
+    #endif
 )a");
     }
 
     void write_encoder_macros(CodeWriter & w) {
         w.write_unformatted(R"a(
     #define EBM_RESERVE_DATA(io,target, size_value, field_str) do { \
-        if ((size_t)((io)->data + (io)->offset + (size_value)) > (size_t)(io)->data_end) { \
+        if (!EBM_LENGTH_FITS(size_value, EBM_BYTES_LEFT(io))) { \
             EBM_EMIT_ERROR(field_str ": Not enough space to reserve data"); \
             return -1; \
         } \
@@ -163,7 +181,7 @@ DEFINE_VISITOR_CLASS(Statement_PROGRAM_DECL) {
     } while(0)
 
     #define EBM_WRITE_ARRAY_BYTES_TEMPORARY(io, source, size_value, offset_value,field_str) do { \
-        if ((size_t)((io)->data + (io)->offset + (size_value)) <= (size_t)(io)->data_end) { \
+        if (EBM_LENGTH_FITS(size_value, EBM_BYTES_LEFT(io))) { \
             (io)->offset += (size_value); \
         } else { \
             EBM_EMIT_ERROR(field_str ": Not enough space to write array bytes temporary"); \
@@ -175,6 +193,10 @@ DEFINE_VISITOR_CLASS(Statement_PROGRAM_DECL) {
     #define MEMCPY(dest, src, size) __builtin_memcpy((dest), (src), (size))
     #endif
 
+    #ifndef MEMCMP
+    #define MEMCMP(left, right, size) __builtin_memcmp((left), (right), (size))
+    #endif
+
     #define EBM_WRITE_BYTES(io, source, size_value, offset_value,field_str) do { \
         if((io)->emit) { \
             int res = (io)->emit((io), &(source), (size_value)); \
@@ -182,7 +204,7 @@ DEFINE_VISITOR_CLASS(Statement_PROGRAM_DECL) {
                 return res; \
             } \
         } \
-        else if ((size_t)((io)->data + (io)->offset + (size_value)) <= (size_t)(io)->data_end) { \
+        else if (EBM_LENGTH_FITS(size_value, EBM_BYTES_LEFT(io))) { \
             if((source).size != (size_value)) { \
                 EBM_EMIT_ERROR(field_str ": Source size does not match size value in write bytes"); \
                 return -1; \
@@ -196,7 +218,7 @@ DEFINE_VISITOR_CLASS(Statement_PROGRAM_DECL) {
     } while(0)
 
     #define EBM_WRITE_ARRAY_BYTES(io, source, size_value, offset_value,field_str) do { \
-        if ((size_t)((io)->data + (io)->offset + (size_value)) <= (size_t)(io)->data_end) { \
+        if (EBM_LENGTH_FITS(size_value, EBM_BYTES_LEFT(io))) { \
             MEMCPY((io)->data + (io)->offset, (source), (size_value)); \
             (io)->offset += (size_value); \
         } else { \
@@ -214,10 +236,43 @@ DEFINE_VISITOR_CLASS(Statement_PROGRAM_DECL) {
 )a");
     }
 
+    // An array holds its elements by value, so C accepts the array type only where
+    // the element type is complete. Returns the struct whose definition the type has
+    // to wait for, or nullopt when it can be declared before all structs.
+    static std::optional<std::uint64_t> array_element_struct(Context & ctx, ebm::TypeRef type_ref) {
+        bool in_array = false;
+        for (;;) {
+            auto type = ctx.get(type_ref);
+            if (!type) {
+                return std::nullopt;
+            }
+            if (type->body.kind == ebm::TypeKind::ARRAY) {
+                in_array = true;
+                type_ref = *type->body.element_type();
+                continue;
+            }
+            if (in_array && type->body.kind == ebm::TypeKind::STRUCT) {
+                return get_id(*type->body.id());
+            }
+            return std::nullopt;
+        }
+    }
+
+    // Writes the prototypes or, without forward_decl, the definitions.
+    static ebmgen::expected<void> write_functions_outside_of_structs(Context & ctx, CodeWriter & w) {
+        for (auto& func_ref : functions_outside_of_structs(ctx)) {
+            MAYBE(func, ctx.visit(func_ref));
+            w.writeln(func.to_writer());
+        }
+        return {};
+    }
+
     DEFINE_VISITOR_FUNCTION(Statement_PROGRAM_DECL) {
         using namespace CODEGEN_NAMESPACE;
+        rename_main_function(ctx);
         C_Context c_ctx;
         MAYBE_VOID(ok, collect_structs(ctx, c_ctx));
+        ctx.config().has_decode_free_input = !ctx.flags().omit_destructor && ebm2c::has_decode_temporary_to_free(ctx);
 
         auto get_field_type = [&](ebm::StatementRef field_ref) -> expected<std::pair<Result, ebm::TypeRef>> {
             if (auto field = ctx.get_field<"field_decl.field_type">(field_ref)) {
@@ -304,6 +359,66 @@ DEFINE_VISITOR_CLASS(Statement_PROGRAM_DECL) {
             w.writeln("#endif");
         };
 
+        auto write_array_type = [&](const ebm2c::ArrayType& a) -> expected<void> {
+            MAYBE(elem_type, ctx.visit(a.elem_type));
+            MAYBE(self_type, ctx.visit(a.self_type));
+            w.writeln("typedef ", elem_type.to_writer(), " ", self_type.to_writer(), "[", std::to_string(a.size), "];");
+            w.writeln("");
+            return {};
+        };
+        std::set<std::string> defined_vector_types;
+        auto write_vector_type = [&](const ebm2c::VectorType& v) -> expected<void> {
+            MAYBE(self_type, ctx.visit(v.self_type));
+            if (defined_vector_types.insert(self_type.to_string()).second == false) {
+                return {};
+            }
+            MAYBE(elem_type, ctx.visit(v.elem_type));
+            w.writeln("typedef struct {");
+            {
+                auto scope = w.indent_scope();
+                w.writeln(elem_type.to_writer(), "* data;");
+                w.writeln(ctx.config().usize_type_name, " size;");
+                w.writeln(ctx.config().usize_type_name, " capacity;");
+            }
+            w.writeln("} ", self_type.to_writer(), ";");
+            w.writeln("");
+            return {};
+        };
+        // Array types over a struct, and vectors of such arrays, follow the definition
+        // of that struct. ARRAY_OF / VECTOR_OF can be supplied by the user, in which
+        // case the generated typedefs are left out, here as in the prologue.
+        auto write_types_after_struct = [&](std::uint64_t struct_id) -> expected<void> {
+            bool any = false;
+            for (auto& a : c_ctx.array_types) {
+                if (array_element_struct(ctx, a.self_type) != struct_id) {
+                    continue;
+                }
+                if (!any) {
+                    w.writeln("#ifdef EBM_DEFINE_ARRAY_TYPES");
+                    any = true;
+                }
+                MAYBE_VOID(ok, write_array_type(a));
+            }
+            if (any) {
+                w.writeln("#endif");
+            }
+            any = false;
+            for (auto& v : c_ctx.vector_types) {
+                if (array_element_struct(ctx, v.elem_type) != struct_id) {
+                    continue;
+                }
+                if (!any) {
+                    w.writeln("#ifdef EBM_DEFINE_VECTOR_TYPES");
+                    any = true;
+                }
+                MAYBE_VOID(ok, write_vector_type(v));
+            }
+            if (any) {
+                w.writeln("#endif");
+            }
+            return {};
+        };
+
         auto header_prologue = [&]() -> expected<void> {
             w.writeln("#pragma once");
             if (!ctx.flags().no_std_header) {
@@ -339,12 +454,12 @@ DEFINE_VISITOR_CLASS(Statement_PROGRAM_DECL) {
                 w.writeln("// Array type definitions");
                 w.writeln("#ifndef ARRAY_OF");
                 w.writeln("#define ARRAY_OF(type, size) ArrayOf_##type##_##size");
+                w.writeln("#define EBM_DEFINE_ARRAY_TYPES");
                 for (auto& a : c_ctx.array_types) {
-                    MAYBE(elem_type, ctx.visit(a.elem_type));
-                    MAYBE(self_type, ctx.visit(a.self_type));
-                    auto size_str = std::to_string(a.size);
-                    w.writeln("typedef ", elem_type.to_writer(), " ", self_type.to_writer(), "[", size_str, "];");
-                    w.writeln("");
+                    if (array_element_struct(ctx, a.self_type)) {
+                        continue;  // written after the struct
+                    }
+                    MAYBE_VOID(ok, write_array_type(a));
                 }
                 w.writeln("#endif");
             }
@@ -352,6 +467,7 @@ DEFINE_VISITOR_CLASS(Statement_PROGRAM_DECL) {
                 w.writeln("// Vector type definitions");
                 w.writeln("#ifndef VECTOR_OF");
                 w.writeln("#define VECTOR_OF(type) type##_vector");
+                w.writeln("#define EBM_DEFINE_VECTOR_TYPES");
                 w.writeln("typedef struct {");
                 {
                     auto scope = w.indent_scope();
@@ -360,14 +476,13 @@ DEFINE_VISITOR_CLASS(Statement_PROGRAM_DECL) {
                     w.writeln("size_t capacity;");
                 }
                 w.writeln("} VECTOR_OF(void);");
-                std::set<std::string> defined_vector_types;
                 // The EncoderInput.emit handler signature references
                 // VECTOR_OF(uint8_t) unconditionally, so always define it even
                 // when no format uses a u8 vector.
                 {
                     auto u8_name = ctx.config().uint_prefix + "8" + ctx.config().uint_suffix;
                     // key must match ctx.visit(v.self_type)'s output form used by
-                    // the dedupe loop below
+                    // write_vector_type
                     defined_vector_types.insert("VECTOR_OF(" + u8_name + ")");
                     w.writeln("typedef struct {");
                     {
@@ -380,20 +495,10 @@ DEFINE_VISITOR_CLASS(Statement_PROGRAM_DECL) {
                     w.writeln("");
                 }
                 for (auto& v : c_ctx.vector_types) {
-                    MAYBE(self_type, ctx.visit(v.self_type));
-                    if (defined_vector_types.insert(self_type.to_string()).second == false) {
-                        continue;
+                    if (array_element_struct(ctx, v.elem_type)) {
+                        continue;  // written after the struct
                     }
-                    MAYBE(elem_type, ctx.visit(v.elem_type));
-                    w.writeln("typedef struct {");
-                    {
-                        auto scope = w.indent_scope();
-                        w.writeln(elem_type.to_writer(), "* data;");
-                        w.writeln(ctx.config().usize_type_name, " size;");
-                        w.writeln(ctx.config().usize_type_name, " capacity;");
-                    }
-                    w.writeln("} ", self_type.to_writer(), ";");
-                    w.writeln("");
+                    MAYBE_VOID(ok, write_vector_type(v));
                 }
                 w.writeln("#endif");
                 w.writeln("");
@@ -421,7 +526,13 @@ DEFINE_VISITOR_CLASS(Statement_PROGRAM_DECL) {
                             continue;
                         }
                         MAYBE(typ, ctx.visit(var->var_type));
+                        // an if/match value writes statements, which a file-scope initializer cannot hold
+                        auto add = ctx.add_writer();
                         MAYBE(init, ctx.visit(var->initial_value));
+                        MAYBE(statements, ctx.get_writer());
+                        if (!statements.get().empty()) {
+                            return unexpect_error("top-level variable {} has an if/match value, which C cannot hold in a static const", ctx.identifier(stmt_ref));
+                        }
                         w.writeln("static const ", typ.to_writer(), " ", ctx.identifier(stmt_ref), " = ", init.to_writer(), ";");
                         any_const = true;
                     }
@@ -448,6 +559,7 @@ DEFINE_VISITOR_CLASS(Statement_PROGRAM_DECL) {
         #endif
         )"[1]);
 
+            write_length_macros(w);
             write_encoder_macros(w);
             write_decoder_macros(w);
             if (c_ctx.has_recursive_struct) {
@@ -468,6 +580,10 @@ DEFINE_VISITOR_CLASS(Statement_PROGRAM_DECL) {
             w.writeln("} EncoderInput;");
             w.writeln("");
 
+            if (ctx.config().has_decode_free_input) {
+                w.writeln("struct FreeFunctionInput;");
+                w.writeln("#define EBM_DECODER_FREE_INPUT 1");
+            }
             w.writeln("typedef struct DecoderInput {");
             {
                 auto scope = w.indent_scope();
@@ -484,15 +600,32 @@ DEFINE_VISITOR_CLASS(Statement_PROGRAM_DECL) {
                 if (c_ctx.has_recursive_struct) {
                     w.writeln("ALLOCATE_HANDLER;");
                 }
+                if (ctx.config().has_decode_free_input) {
+                    w.writeln("// A struct decoded into a temporary (an element not yet in its vector) is");
+                    w.writeln("// freed with free_input when its decode fails. free_input must always be NULL");
+                    w.writeln("// (nothing is freed) or a valid pointer: zero the DecoderInput, or set it.");
+                    w.writeln("struct FreeFunctionInput* free_input;");
+                }
                 w.writeln("LAST_ERROR_HANDLER;");
             }
             w.writeln("} DecoderInput;");
 
+            if (!ctx.flags().omit_destructor) {
+                w.writeln("// <format>_free() releases what <format>_decode() allocated. Call it also if the decode");
+                w.writeln("// failed: the fields decoded before the error stay in the struct. Set the struct to zero");
+                w.writeln("// before the decode, so that the other fields are empty.");
+                w.writeln("// Release the input buffer after that: a vector of bytes points into it, and <format>_free()");
+                w.writeln("// may read the bytes.");
+            }
             w.writeln("typedef struct FreeFunctionInput {");
             {
                 auto scope = w.indent_scope();
                 if (c_ctx.vector_types.size() > 0) {
                     w.writeln("void (*free)(struct FreeFunctionInput* self, VECTOR_OF(void)* vector, size_t elem_size);");
+                }
+                if (c_ctx.has_recursive_struct) {
+                    // releases what DecoderInput.allocate returned (a recursive struct field)
+                    w.writeln("DEALLOCATE_HANDLER;");
                 }
                 w.writeln("LAST_ERROR_HANDLER;");
             }
@@ -591,6 +724,7 @@ DEFINE_VISITOR_CLASS(Statement_PROGRAM_DECL) {
                 scope.execute();
                 w.writeln("};");
                 w.writeln("");
+                MAYBE_VOID(types_ok, write_types_after_struct(get_id(s.id)));
 
                 for (auto& prop_ref : s.properties) {
                     auto prop = ctx.get_field<"property_decl">(prop_ref);
@@ -626,6 +760,7 @@ DEFINE_VISITOR_CLASS(Statement_PROGRAM_DECL) {
             return {};
         };
         auto foreach_function = [&] -> expected<void> {
+            MAYBE_VOID(outside_ok, write_functions_outside_of_structs(ctx, w));
             for (auto& composite_fn_ref : composite_fns) {
                 MAYBE(func, ctx.visit(composite_fn_ref));
                 w.writeln(func.to_writer());
@@ -637,6 +772,18 @@ DEFINE_VISITOR_CLASS(Statement_PROGRAM_DECL) {
                     w.writeln(prop.to_writer());
                 }
             }
+            auto write_decode_function = [&](auto& s) -> expected<void> {
+                if (s.decode_function) {
+                    MAYBE(func, ctx.visit(*s.decode_function));
+                    w.writeln(func.to_writer());
+                    // if decode_impl has a wrapper, also emit the plain decode function
+                    if (auto wrapper_fn = ctx.get_field<"func_decl.wrapper_function">(*s.decode_function)) {
+                        MAYBE(wrapper_func, ctx.visit(*wrapper_fn));
+                        w.writeln(wrapper_func.to_writer());
+                    }
+                }
+                return {};
+            };
             // write encoding/decoding functions if any
             for (auto& s : c_ctx.structs) {
                 if (s.encode_function) {
@@ -658,6 +805,8 @@ DEFINE_VISITOR_CLASS(Statement_PROGRAM_DECL) {
                             w.write("int ", struct_name, "_free(", struct_name, "* self,", ctx.config().encoder_input_type, " input)");
                             if (ctx.config().forward_decl) {
                                 w.writeln(";");
+                                const auto _decode = ctx.config().on_destructor_generation.set(false);
+                                MAYBE_VOID(decode_ok, write_decode_function(s));
                                 continue;
                             }
                             w.writeln(" {");
@@ -727,15 +876,7 @@ DEFINE_VISITOR_CLASS(Statement_PROGRAM_DECL) {
                         }
                     }
                 }
-                if (s.decode_function) {
-                    MAYBE(func, ctx.visit(*s.decode_function));
-                    w.writeln(func.to_writer());
-                    // if decode_impl has a wrapper, also emit the plain decode function
-                    if (auto wrapper_fn = ctx.get_field<"func_decl.wrapper_function">(*s.decode_function)) {
-                        MAYBE(wrapper_func, ctx.visit(*wrapper_fn));
-                        w.writeln(wrapper_func.to_writer());
-                    }
-                }
+                MAYBE_VOID(decode_ok, write_decode_function(s));
             }
             return {};
         };

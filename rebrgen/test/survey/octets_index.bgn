@@ -1,0 +1,11 @@
+format M:
+    k :u8
+    if k == 1:
+        n :u8
+        o :[n]u8
+    fn sum() -> u64:
+        r := u64(0)
+        if available(o):
+            for i in o.length:
+                r = r + o[i]
+        return r

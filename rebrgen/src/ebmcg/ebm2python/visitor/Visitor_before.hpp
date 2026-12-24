@@ -7,3 +7,11 @@
 */
 /*DO NOT EDIT ABOVE SECTION MANUALLY*/
 std::map<std::uint64_t, std::string> multi_arg_property;
+// a peek was emitted: the module needs the class _BgnPeekReader
+bool needs_peek_reader = false;
+// the remaining length of the input was used: the module needs _bgn_remaining
+bool needs_remaining_helper = false;
+std::unordered_map<std::uint64_t, ebmcodegen::util::RemainingLengthUses> remaining_length_uses;
+
+// a value of an f32 field is converted from or to its bits
+bool converts_f32_bits = false;

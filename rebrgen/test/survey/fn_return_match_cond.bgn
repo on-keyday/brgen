@@ -1,0 +1,7 @@
+fn f(p :u64) -> u64:
+    return match:
+        p >= 3 => 1
+        .. => 0
+format M:
+    a :u8
+    b :[f(a)]u8

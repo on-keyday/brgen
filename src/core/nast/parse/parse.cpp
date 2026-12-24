@@ -1890,7 +1890,9 @@ namespace brgen::nast {
             // fn->name.ref(a)->base = fn;
             // check_duplicated_def(fn->name.ref(a).get());
             // fn->name.ref(a)->constant_level = ConstantLevel::constant;
-            // fn->belong = state.current_member();
+            // 持ち主 (format / state の中の fn ならそれ、トップレベルなら空)。
+            // body に入る前なので、current_member_ はまだ外側を指している。
+            fn->belong = current_member_;
             // fn->func_type = a.make<FunctionType>(fn.loc());
             // fn->name.ref(a)->expr_type = fn->func_type;
             s.skip_white();

@@ -1,0 +1,4 @@
+format SignedDivision:
+    a :i8
+    if a / 2 == -1:
+        x :u8

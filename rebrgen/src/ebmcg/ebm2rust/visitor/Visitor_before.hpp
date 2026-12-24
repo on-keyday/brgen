@@ -14,6 +14,7 @@ ebm::StatementRef current_function;
 std::unordered_set<size_t> can_move_exprs;
 size_t parent_format_stmt_id = 0;
 std::map<std::uint64_t, bool> variant_mutable_contexts;  // variant arm TypeRef ID → is_mutable
+std::map<std::uint64_t, bool> recursive_mutable_contexts;  // recursive struct field ExpressionRef ID → is_mutable (decode)
 // declared_variants / bulk_primitive / ptr_to_owned moved to the shared
 // Visitor.hpp config (also used by ebm2go / ebm2zig / ebm2c).
 
@@ -22,3 +23,7 @@ std::map<std::uint64_t, bool> variant_mutable_contexts;  // variant arm TypeRef 
 // instead of `std::io::Read`. Bulk byte vectors use `Cow::Borrowed(&data[..])`.
 // offset 変数名は `<io>_off` で io 名から機械的に導出する (ebm2rust::offset_var helper 参照)。
 bool in_direct_decode = false;
+
+// BrgenPeekReader is used, and by a function that takes BufRead
+bool needs_peek_reader = false;
+bool needs_peek_buf_reader = false;

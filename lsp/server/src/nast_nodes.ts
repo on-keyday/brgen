@@ -1177,6 +1177,10 @@ export interface LoweredEnumIsDefined {
     expr: NodeId;
 }
 
+export interface LoweredImplicitInt {
+    expr: NodeId;
+}
+
 export interface LoweredRangeCompare {
     expr: NodeId;
 }
@@ -1217,6 +1221,7 @@ export const SIDE_TABLES = {
     FieldEndian: { over: "Field", storage: "sparse" },
     LoweredAvailable: { over: "Available", storage: "sparse" },
     LoweredEnumIsDefined: { over: "MemberAccess", storage: "sparse" },
+    LoweredImplicitInt: { over: "Expr", storage: "sparse" },
     LoweredRangeCompare: { over: "Binary", storage: "sparse" },
     LoweredMatch: { over: "Match", storage: "sparse" },
     LoweredEndianVariable: { over: "SpecifyOrder", storage: "sparse" },

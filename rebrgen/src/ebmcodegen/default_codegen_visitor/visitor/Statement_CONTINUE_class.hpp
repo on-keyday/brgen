@@ -31,6 +31,6 @@ DEFINE_VISITOR(Statement_CONTINUE) {
         }
         loop_ref = loop.lowered_statement.id;
     }
-    w.writeln("continue", ctx.config().endof_statement);
+    w.writeln(ctx.config().continue_keyword, ctx.config().endof_statement);
     return w;
 }

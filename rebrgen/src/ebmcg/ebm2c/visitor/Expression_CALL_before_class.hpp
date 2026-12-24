@@ -42,8 +42,12 @@ DEFINE_VISITOR(Expression_CALL_before) {
         MAYBE(base_type_name, ctx.identifier(base_type.id));
         MAYBE(base_str, ctx.visit(base));
         auto func_decl_res = ctx.get_field<"body.id.func_decl">(*member);
+        bool only_input = false;
         if (ctx.config().on_destructor_generation() && func_decl_res && func_decl_res->kind == ebm::FunctionKind::ENCODE) {
-            ident = func_decl_res->attribute.has_wrapper() ? "free_impl" : "free";
+            // The free function of a struct with an encoder of its own is made from the fields, not
+            // from the encoder: there is no free_impl, and it takes no state.
+            only_input = func_decl_res->attribute.is_user_defined();
+            ident = func_decl_res->attribute.has_wrapper() && !only_input ? "free_impl" : "free";
         }
         auto func_name = std::format("{}_{}", base_type_name, ident);
         CodeWriter w;
@@ -52,6 +56,9 @@ DEFINE_VISITOR(Expression_CALL_before) {
         for (const auto& arg_ref : ctx.call_desc.arguments.container) {
             MAYBE(arg, ctx.visit(arg_ref));
             w.write(", ", arg.to_writer());
+            if (only_input) {
+                break;  // the input is the first argument
+            }
         }
         w.write(")");
         return w;

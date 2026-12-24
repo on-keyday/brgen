@@ -197,5 +197,7 @@ DEFINE_VISITOR(Statement_WRITE_DATA) {
     if (auto lw = wctx.write_data.lowered_statement()) {
         return wctx.visit(lw->io_statement.id);
     }
+    // Nothing above handles this node
+    MAYBE_VOID(whole_bytes, ebmcodegen::util::check_whole_bytes_io(wctx, wctx.write_data.size, wctx.write_data.field, "write"));
     return "/* not implemented write data */";
 }

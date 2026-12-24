@@ -1,0 +1,9 @@
+format V:
+    x :u8
+    fn u64() -> u64:
+        return x
+format M:
+    v :V
+    f ::= u8(v)
+    if f & 4 == 4:
+        o :u8

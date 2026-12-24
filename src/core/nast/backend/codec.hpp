@@ -44,6 +44,23 @@
 
 namespace brgen::nast::backend::codec {
 
+    // Loop の本当の init。`for cond:` は parse が init に条件そのもの (真偽演算子
+    // なら Assert 包み) を入れる (unparse が元の綴りに戻すため、unparse.cpp の
+    // loop_statement)。その形は init の無いループとして扱う。
+    inline Node<Statement> loop_init(Arena& a, Node<Loop> loop) {
+        auto r = loop.ref(a);
+        if (!r->init || !r->condition || r->step) {
+            return r->init;
+        }
+        if (r->init == r->condition) {
+            return {};
+        }
+        if (auto asrt = r->init.as_any<Assert>(); asrt && asrt.ref(a)->expr == r->condition) {
+            return {};
+        }
+        return r->init;
+    }
+
     template <class Derived>
     struct Walker {
         Arena& a;
@@ -699,7 +716,7 @@ namespace brgen::nast::backend::codec {
             Node<Body> body;
             if (auto loop = s.as_any<Loop>()) {
                 auto r = loop.ref(a);
-                if (r->init || r->step) {
+                if (loop_init(a, loop) || r->step) {
                     return unexpect_loc_error(s, "loop with init or step");
                 }
                 auto b = d().loop_begin(r->condition);

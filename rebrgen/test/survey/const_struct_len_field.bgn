@@ -1,0 +1,6 @@
+format C:
+    n :u8
+format M:
+    c :C
+    conf ::= c
+    a :[conf.n]u8

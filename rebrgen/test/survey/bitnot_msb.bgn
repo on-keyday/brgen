@@ -1,0 +1,4 @@
+format M:
+    d :u64
+    fn f() -> bool:
+        return d < u64(!u6(0))

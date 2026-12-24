@@ -1,0 +1,11 @@
+format V:
+    value :u8
+format M:
+    k :u8
+    if k == 1:
+        size :V
+    fn get_size() -> u64:
+        if available(size):
+            return size.value
+        return 0
+    d :[get_size()]u8

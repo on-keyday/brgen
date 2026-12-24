@@ -1,0 +1,14 @@
+format M:
+    k :u8
+    if k & 0x80 == 0:
+        v :u8
+    else:
+        n ::= k & 0x7f
+        o :[n]u8
+    fn sum() -> u64:
+        if k & 0x80 == 0:
+            return u64(k)
+        r := u64(0)
+        for i in <[]u8>(o).length:
+            r = r + u64(<[]u8>(o)[i])
+        return r

@@ -1,0 +1,6 @@
+format InlineFormatBitFlags:
+    head :u2
+    flags: format:
+        relax :u1
+        nosnp :u1
+    tail :u4

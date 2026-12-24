@@ -1,0 +1,21 @@
+# whole bytes that start in the middle of a byte belong to the bit group, so they follow
+# input.bit_order like the fields around them, not the (default big) endian
+input.bit_order = config.bit_order.lsb
+
+format OrderMixedLsb:
+    a :u4
+    b :u8
+    c :u4
+    a == 1
+    b == 0x32
+    c == 4
+    has :u1
+    d :u3
+    if has == 1:
+        e :u16
+        e == 0x2345
+    f :u4
+    d == 3
+    f == 6
+    g :u16
+    g == 0x0102

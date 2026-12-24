@@ -1,0 +1,4 @@
+format A:
+    b :B
+format B:
+    a :A

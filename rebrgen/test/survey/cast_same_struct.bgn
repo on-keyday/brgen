@@ -1,0 +1,10 @@
+format B:
+    n :u32
+format M:
+    xs :[..]B
+    fn decode():
+        for:
+            b := input.get(B)
+            xs[xs.length] = b
+            if <B>(b).n == 0:
+                break

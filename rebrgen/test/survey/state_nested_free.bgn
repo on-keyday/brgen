@@ -1,0 +1,14 @@
+state C:
+    least :u8
+c :C
+format V:
+    x :u64
+    fn encode():
+        if c.least <= 1:
+            output.put(u8(x))
+    fn decode():
+        if c.least <= 1:
+            x = u64(input.get(u8))
+format M:
+    id :V
+    d :[4]u8

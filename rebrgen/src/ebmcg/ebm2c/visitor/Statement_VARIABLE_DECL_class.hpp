@@ -40,6 +40,14 @@ DEFINE_VISITOR(Statement_VARIABLE_DECL) {
     std::optional<Result> initial_value;
 
     if (!is_nil(ctx.var_decl.initial_value)) {
+        if (ctx.config().function_without_allocator && ctx.is(ebm::TypeKind::RECURSIVE_STRUCT, ctx.var_decl.var_type) &&
+            ctx.is(ebm::ExpressionKind::DEFAULT_VALUE, ctx.var_decl.initial_value)) {
+            // The value is a pointer. NULL would be written through by the first assignment to a field
+            MAYBE(struct_type, ctx.get(ctx.var_decl.var_type));
+            MAYBE(struct_ref, struct_type.body.id());
+            return unexpect_error("function {}: unsupported new value of the recursive format {}: it has to be allocated, which only a decoder can do",
+                                  ctx.identifier(*ctx.config().function_without_allocator), ctx.identifier(struct_ref));
+        }
         auto add = ctx.add_writer();
         MAYBE(initial_value_, ctx.visit(ctx.var_decl.initial_value));
         MAYBE(got, ctx.get_writer());

@@ -1,0 +1,20 @@
+# Arrays of fixed length whose elements hold a union, directly, in a nested
+# format, and in an array of arrays.
+format Choice:
+    kind :u8
+    if kind == 1:
+        small :u8
+    elif kind == 2:
+        wide :u16
+    else:
+        bytes :[kind]u8
+
+format Pair:
+    id :u8
+    choices :[2]Choice
+
+format UnionFixedArray:
+    one :[3]Choice
+    nested :[2]Pair
+    grid :[2][2]Choice
+    end :u8(0xAF)

@@ -184,6 +184,7 @@ add_library(nast_core STATIC
     "lowering/conditional.cpp"
     "lowering/endian_variable.cpp"
     "lowering/enum_defined.cpp"
+    "lowering/implicit_int.cpp"
     "lowering/field_io.cpp"
     "lowering/follow.cpp"
     "lowering/int_bytes.cpp"
@@ -281,6 +282,12 @@ target_link_libraries(nast_test PRIVATE futils_imported)
 target_compile_definitions(nast_test PRIVATE NAST_TEST_WITH_JSON NAST_TEST_WITH_JSON_PARSE)
 add_dependencies(nast_test nast_generate)
 
+# backend/precedence.hpp の判定。ヘッダだけを使う (nodes.h の生成は要る)。
+add_executable(nast_precedence_test "test/precedence_test.cpp")
+target_include_directories(nast_precedence_test PRIVATE "${NAST_DIR}" "${REPO_ROOT}/src")
+target_link_libraries(nast_precedence_test PRIVATE futils_imported)
+add_dependencies(nast_precedence_test nast_generate)
+
 foreach(t unparse_test wire_test pipeline_test)
     add_executable(nast_${t} "test/${t}.cpp")
     target_link_libraries(nast_${t} PRIVATE nast_core)
@@ -288,6 +295,7 @@ endforeach()
 
 enable_testing()
 add_test(NAME nast_unit COMMAND nast_test)
+add_test(NAME nast_precedence COMMAND nast_precedence_test)
 
 # example/ の実フォーマットに加えて、testdata/ の確認用も往復に乗せる。
 # あちらは「この構文がこう解けること」を目で見るために書いたものだが、
@@ -302,6 +310,14 @@ endif()
 
 # 解析 / lowering / 条件式。期待値は test/pipeline_test.cpp に直に書いてある。
 add_test(NAME nast_pipeline COMMAND nast_pipeline_test "${NAST_DIR}/testdata")
+
+# nast2go が整数の要る所に来た format の値を理由つきで断ること。
+if(TARGET nast2go)
+    add_test(NAME nast2go_refuse_format_value
+             COMMAND ${CMAKE_COMMAND} -DNAST2GO=$<TARGET_FILE:nast2go>
+                     -DINPUT=${NAST_DIR}/testdata/format_value.bgn
+                     -P ${NAST_DIR}/backends/go/refuse_test.cmake)
+endif()
 
 # Windows では futils が dll なので、実行できるように隣へ置く。
 # Windows では futils が dll なので、実行できるように隣へ置く。

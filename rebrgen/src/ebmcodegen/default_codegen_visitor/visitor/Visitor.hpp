@@ -14,6 +14,13 @@ std::string elif_keyword = "elif";
 // When false (Python style), end_block is empty so it doesn't matter.
 bool single_end_for_if_chain = false;
 bool auto_output_root = true;
+// the function that is generated is the setter of a property
+bool in_property_setter = false;
+// Emits a check in front of a block that sets a member of a union field: leave the setter if the
+// value is of another member. In front, so that a refused value changes nothing.
+std::function<expected<Result>(Context_Statement_BLOCK& ctx, const ebmcodegen::util::VariantUnwrap& unwrap)> variant_setter_guard;
+// ruby has `next`
+std::string continue_keyword = "continue";
 bool methods_inner_class = false;
 std::string bool_true = "true";
 std::string bool_false = "false";
@@ -161,6 +168,12 @@ std::unordered_set<ebm::TypeRef> bulk_primitive;
 // make_pointer_wrapper (ebm2c emits optional-of-value, ebm2rust Option<T>).
 bool ptr_to_owned = false;
 
+// Set while the lowered IO of one floating point field (or element) is emitted. There, a
+// cast between the float and the integer of the same size keeps the bits
+// (ebmcodegen::util::float_field_bits). A cast written in the .bgn has the same
+// CastType, and can even be the same expression, so the cast alone does not tell.
+bool in_float_field_io = false;
+
 std::function<expected<Result>(Context_Statement_WRITE_DATA& ctx)> write_data_custom;
 std::function<expected<Result>(Context_Statement_READ_DATA& ctx)> read_data_custom;
 std::function<expected<Result>(Context_Statement_READ_DATA& ctx, BytesType cand, Result target, std::string io_name)> read_data_bytes_io_wrapper;
@@ -183,7 +196,7 @@ std::function<expected<Result>(Context_Statement_ERROR_REPORT& ctx)> error_repor
 std::string native_endian_check = "";
 // Value representing little-endian in a dynamic endian variable (integer: 0=big, 1=little, 2=native).
 std::string little_endian_value = "1";
-// Override the entire IS_LITTLE_ENDIAN expression generation.
+// Override IS_LITTLE_ENDIAN expression generation; return pass for the default.
 std::function<expected<Result>(Context_Expression_IS_LITTLE_ENDIAN& ctx)> is_little_endian_visitor;
 
 std::function<expected<Result>(Context_Expression_CALL& ctx)> call_custom;

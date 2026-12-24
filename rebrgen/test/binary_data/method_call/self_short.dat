@@ -1,0 +1,3 @@
+# MethodSelf: n=2, double()=4, only 2 bytes follow
+02 # n
+aa bb # data (short)

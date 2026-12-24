@@ -30,5 +30,30 @@ DEFINE_VISITOR(Statement_BLOCK_before) {
         ctx.get_field<"expression.kind.optional">(ctx.block.container[1]) == ebm::ExpressionKind::RANGE) {
         return "";
     }
+    // With a reader the end of the input is io.EOF or io.ErrUnexpectedEOF. Only the read
+    // knows which, so it does this check itself.
+    if (ctx.config().read_positions && ctx.config().io_strategy.is_reader_writer()) {
+        auto check = find_tail_check(get_visitor(ctx).module_, ctx.block);
+        if (!is_nil(check)) {
+            ctx.config().tail_checks_in_read.insert(get_id(check));
+        }
+    }
+    auto& anchors = ctx.config().remaining_length.anchors;
+    if (!anchors.empty() && ctx.config().io_strategy.is_std_io()) {
+        CodeWriter w;
+        // once known, it stays known for the rest of the block
+        auto& known = ctx.config().remaining_length_known;
+        const bool outer = known;
+        const auto restore = futils::helper::defer([&] { known = outer; });
+        for (auto& child : ctx.block.container) {
+            if (!known && anchors.contains(get_id(child))) {
+                write_known_length(ctx, w, std::string(ctx.identifier(ctx.config().decode_input)));
+                known = true;
+            }
+            MAYBE(stmt, ctx.visit(child));
+            w.write(stmt.to_writer());
+        }
+        return w;
+    }
     return pass;
 }

@@ -1,0 +1,3 @@
+# ImplicitLen: len=5, only 1 byte follows
+05 # len
+aa # data (short)

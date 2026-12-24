@@ -386,6 +386,14 @@ DEFINE_VISITOR(entry_before) {
     ctx.config().int_prefix = "int";
     ctx.config().uint_prefix = "uint";
     ctx.config().float_prefix = "float";
+    // Go has float32 and float64 only; there is no float16 type nor a conversion from its bits.
+    // Refuse other widths instead of emitting Go that does not compile.
+    ctx.config().make_float_type = [](size_t bit_size) -> expected<Result> {
+        if (bit_size != 32 && bit_size != 64) {
+            return unexpect_error("f{} is not supported: Go has no {}-bit floating-point type", bit_size, bit_size);
+        }
+        return Result(std::format("float{}", bit_size));
+    };
     ctx.config().struct_definition_start_wrapper = [&](Context_Statement_STRUCT_DECL& sctx) -> expected<Result> {
         CodeWriter w;
         auto name = sctx.identifier();
@@ -663,6 +671,7 @@ DEFINE_VISITOR(entry_before) {
                 if (size->value() == 1) {
                     tmp_buffer = std::string(name);
                     tmp_buffer[0] = std::tolower(tmp_buffer[0]);
+                    tmp_buffer = escape_go_keyword(std::move(tmp_buffer));
                     w.writeln("func (", ctx.config().self_value, " *", ctx.identifier(fctx.func_decl.parent_format), ") ", name, "() ", ctx.config().function_return_type_separator, " bool ", ctx.config().begin_block);
                     {
                         auto scope = w.indent_scope();
@@ -710,7 +719,17 @@ DEFINE_VISITOR(entry_before) {
         }
         if (!is_nil(fctx.func_decl.parent_format)) {
             auto struct_name = ctx.identifier(fctx.func_decl.parent_format);
-            ctx.config().self_value = std::string(1, std::tolower(struct_name[0]));
+            // The receiver is the lower-cased first letter of the type name. A name that
+            // starts with something else (a byte of a multi-byte UTF-8 character, `_`)
+            // gives no valid name that way; the first character itself would hide the
+            // type in its own methods, so such a receiver is called self_.
+            const auto first = static_cast<unsigned char>(struct_name[0]);
+            if (first < 0x80 && std::isalpha(first)) {
+                ctx.config().self_value = std::string(1, static_cast<char>(std::tolower(first)));
+            }
+            else {
+                ctx.config().self_value = "self_";
+            }
             // Property accessors on inner anonymous structs share Limits as
             // their receiver but must not collide. When parent_struct of the
             // PropertyDecl differs from parent_format, prepend the inner
@@ -730,6 +749,20 @@ DEFINE_VISITOR(entry_before) {
         }
         else {
             w.writeln(ctx.config().function_define_keyword, " ", name_prefix, name, "(", params, ") ", ctx.config().function_return_type_separator, return_type.to_writer(), " ", ctx.config().begin_block);
+        }
+        if (auto& positions = ctx.config().read_positions; ctx.config().io_strategy.is_reader_writer() && positions && positions->needs_started_variable) {
+            auto scope = w.indent_scope();
+            MAYBE(param0, ctx.get_field<"container.0">(&fctx.func_decl.params));
+            auto original = ctx.identifier(param0);
+            auto started = started_var(original);
+            if (positions->measures_position) {
+                write_position_probe(ctx, w, original, started);
+                ctx.config().read_started = started + "()";
+            }
+            else {
+                w.writeln(started, " := false");
+                ctx.config().read_started = started;
+            }
         }
         if (fctx.func_decl.kind == ebm::FunctionKind::DECODE && ctx.config().has_byte_io && ctx.config().decoder_input_type == "io.Reader") {
             auto scope = w.indent_scope();
@@ -804,10 +837,9 @@ DEFINE_VISITOR(entry_before) {
     ctx.config().error_return_visitor = [&](Context_Statement_ERROR_RETURN& rctx) -> expected<Result> {
         MAYBE(err_expr, ctx.visit(rctx.value));
         CodeWriter w;
-        if (rctx.config().io_strategy.is_reader_writer() && rctx.config().on_until_eof_loop) {
-            w.writeln("if ", err_expr.to_writer(), " == io.EOF {");
-            w.writeln("break");
-            w.writeln("}");
+        if (rctx.config().io_strategy.is_reader_writer() && rctx.config().read_positions) {
+            MAYBE_VOID(written, write_read_error_return(rctx, w, rctx.item_id, err_expr.to_string()));
+            return w;
         }
         w.writeln("return ", ctx.config().io_strategy.error_return_prefix(), err_expr.to_writer());
         return w;
@@ -853,6 +885,14 @@ DEFINE_VISITOR(entry_before) {
                 auto scope = w.indent_scope();
                 for (auto& member_ref : ectx.enum_decl.members.container) {
                     MAYBE(member, ectx.get_field<"enum_member_decl">(member_ref));
+                    // `B = A` has A's value; a second case for it is a duplicate, so the
+                    // value keeps the name of the member it was defined from.
+                    if (!is_nil(member.value)) {
+                        MAYBE(value, ctx.get(member.value));
+                        if (value.body.kind == ebm::ExpressionKind::IDENTIFIER && ctx.get_field<"enum_member_decl">(from_weak(*value.body.id()))) {
+                            continue;
+                        }
+                    }
                     w.writeln("case ", name, "_", ectx.identifier(member_ref), ":");
                     if (!is_nil(member.string_repr)) {
                         MAYBE(lit, ctx.get(member.string_repr));
@@ -874,6 +914,16 @@ DEFINE_VISITOR(entry_before) {
     ctx.config().enum_member_decl_visitor = [&](Context_Statement_ENUM_MEMBER_DECL& mctx) -> expected<Result> {
         auto enum_name = ctx.identifier(mctx.enum_member_decl.enum_decl);
         auto member_name = mctx.identifier();
+        // `B = A` names another member; in Go that constant is `Enum_A`, not `A`.
+        if (!is_nil(mctx.enum_member_decl.value)) {
+            MAYBE(value, ctx.get(mctx.enum_member_decl.value));
+            if (value.body.kind == ebm::ExpressionKind::IDENTIFIER) {
+                auto other = from_weak(*value.body.id());
+                if (auto other_member = ctx.get_field<"enum_member_decl">(other)) {
+                    return CODELINE(enum_name, "_", member_name, " ", enum_name, " = ", ctx.identifier(other_member->enum_decl), "_", ctx.identifier(other));
+                }
+            }
+        }
         MAYBE(value_expr, ctx.visit(mctx.enum_member_decl.value));
         return CODELINE(enum_name, "_", member_name, " ", enum_name, " = ", value_expr.to_writer());
     };
@@ -965,6 +1015,48 @@ DEFINE_VISITOR(entry_before) {
         MAYBE(value, actx.visit(actx.value));
         return CODELINE(target.to_writer(), " = append(", target.to_writer(), ", ", value.to_writer(), ")");
     };
+    ctx.config().before_loop_wrapper = [&](Context_Statement_LOOP_STATEMENT& lctx) -> expected<Result> {
+        CodeWriter w;
+        MAYBE(peek, get_terminator_peek(lctx, lctx.loop));
+        if (!is_nil(peek) && lctx.config().io_strategy.is_std_io()) {
+            MAYBE(io_ref, lctx.get_field<"read_data.io_ref">(peek));
+            auto base = std::format("{}Base{}", std::string(lctx.identifier(io_ref)), get_id(lctx.item_id));
+            w.writeln(base, " := ", lctx.identifier(io_ref));
+            lctx.config().peek_base[get_id(peek)] = base;
+        }
+        return w;
+    };
+    ctx.config().before_loop_body_wrapper = [&](Context_Statement_LOOP_STATEMENT& lctx) -> expected<Result> {
+        CodeWriter w;
+        auto lookahead = get_eof_lookahead(lctx, lctx.item_id);
+        if (!lookahead) {
+            return w;
+        }
+        std::string io(lctx.identifier(*until_eof_loop_io(lctx, lctx.loop)));
+        if (lctx.config().io_strategy.is_reader_writer()) {
+            write_eof_lookahead(lctx, w, io, *lookahead);
+        }
+        else if (lookahead->may_be_empty) {
+            w.writeln("elementFrom := ", offset_ref(io));
+        }
+        return w;
+    };
+    ctx.config().after_loop_body_wrapper = [&](Context_Statement_LOOP_STATEMENT& lctx) -> expected<Result> {
+        CodeWriter w;
+        if (auto lookahead = get_eof_lookahead(lctx, lctx.item_id); lookahead && lookahead->may_be_empty) {
+            // the same input would give empty elements forever
+            lctx.config().imports.insert("errors");
+            if (lctx.config().io_strategy.is_reader_writer()) {
+                w.writeln("if !elementStarted() {");
+            }
+            else {
+                w.writeln("if ", offset_ref(std::string(lctx.identifier(*until_eof_loop_io(lctx, lctx.loop)))), " == elementFrom {");
+            }
+            w.indent_writeln("return errors.New(\"an element read until the end of the input took no byte\")");
+            w.writeln("}");
+        }
+        return w;
+    };
     ctx.config().can_read_stream_visitor = [&](Context_Expression_CAN_READ_STREAM& cctx) -> expected<Result> {
         auto stream = cctx.identifier(cctx.io_ref);
         MAYBE(size_str, get_size_str(cctx, cctx.num_bytes));
@@ -1009,6 +1101,32 @@ DEFINE_VISITOR(entry_before) {
     ctx.config().use_brace_for_condition = false;
 
     ctx.config().alt_unary_op[ebm::UnaryOp::bit_not] = "^";
+    // `^(65535 << 0)` is an untyped constant in Go and complements to a negative number
+    // (overflows uint16). Give a literal operand (or a literal shifted) its type first.
+    // MAX_VALUE counts as a literal: it is printed as a bare number.
+    ctx.config().unary_op_wrapper = [](Context_Expression_UNARY_OP& uctx, Result& operand) -> expected<Result> {
+        if (uctx.uop != ebm::UnaryOp::bit_not) {
+            return pass;
+        }
+        auto is_literal = [&](ebm::ExpressionRef ref) {
+            auto kind = uctx.get_kind(ref);
+            return kind == ebm::ExpressionKind::LITERAL_INT || kind == ebm::ExpressionKind::LITERAL_INT64 ||
+                   kind == ebm::ExpressionKind::MAX_VALUE;  // printed as a bare number
+        };
+        bool untyped = is_literal(uctx.operand);
+        if (!untyped && uctx.get_kind(uctx.operand) == ebm::ExpressionKind::BINARY_OP) {
+            MAYBE(bop, uctx.get_field<"bop">(uctx.operand));
+            if (bop == ebm::BinaryOp::left_shift || bop == ebm::BinaryOp::right_shift) {
+                MAYBE(left, uctx.get_field<"left">(uctx.operand));
+                untyped = is_literal(left);
+            }
+        }
+        if (!untyped) {
+            return pass;
+        }
+        MAYBE(type_str, uctx.visit(uctx.type));
+        return CODE("(^ ", type_str.to_writer(), "(", operand.to_writer(), "))");
+    };
 
     ctx.config().conditional_visitor = [&](Context_Expression_CONDITIONAL& cctx) -> expected<Result> {
         MAYBE(cond_str, ctx.visit(cctx.condition));
@@ -1036,6 +1154,44 @@ DEFINE_VISITOR(entry_before) {
         ebm::TypeKind::ENCODER_INPUT,
         ebm::TypeKind::DECODER_INPUT,
         ebm::TypeKind::ENCODER_RETURN,
+    };
+    // Go has no `==` on slices, and a constant of bytes is a string, which has none with an
+    // array. Compare a []byte as a string, and a [N]byte with an array of the constant's
+    // bytes (works even when the array is not addressable, e.g. a getter's result).
+    ctx.config().binary_op_custom = [](Context_Expression_BINARY_OP& bctx) -> expected<Result> {
+        MAYBE(comparison, byte_sequence_comparison(bctx, true));
+        if (!comparison) {
+            return pass;
+        }
+        const auto& left = comparison->left;
+        const auto& right = comparison->right;
+        const bool as_string = !left.length || !right.length;
+        auto render = [&](const ByteSequence& seq) -> expected<Result> {
+            if (seq.literal && !as_string) {
+                return CODE("[", std::format("{}", seq.literal->size()), "]uint8{", join_byte_values(*seq.literal), "}");
+            }
+            MAYBE(value, bctx.visit(seq.expr));
+            if (seq.literal) {
+                return value;
+            }
+            bool is_string_constant = false;
+            if (auto variable = bctx.get_field<"body.id.var_decl">(seq.expr); variable && !is_nil(variable->initial_value)) {
+                is_string_constant = bctx.get_kind(variable->initial_value) == ebm::ExpressionKind::LITERAL_STRING;
+            }
+            if (as_string) {
+                if (seq.length && !is_string_constant) {
+                    return unexpect_error("unsupported comparison of a byte slice with a byte array that is not a constant");
+                }
+                return is_string_constant ? value : Result(CODE("string(", value.to_writer(), ")"));
+            }
+            if (is_string_constant) {
+                return CODE("[", std::format("{}", *seq.length), "]uint8([]uint8(", value.to_writer(), "))");
+            }
+            return value;
+        };
+        MAYBE(left_str, render(left));
+        MAYBE(right_str, render(right));
+        return CODE("(", left_str.to_writer(), " ", to_string(bctx.bop), " ", right_str.to_writer(), ")");
     };
     ctx.config().if_statement_custom = [](Context_Statement_IF_STATEMENT& if_ctx) -> expected<Result> {
         MAYBE(cond, if_ctx.get_field<"instance">(if_ctx.if_statement.condition.cond));
@@ -1098,7 +1254,13 @@ DEFINE_VISITOR(entry_before) {
                 auto endian = ctx.config().on_native_endian()                       ? "NativeEndian"
                               : i2a_ctx.endian_convert.endian() == ebm::Endian::big ? "BigEndian"
                                                                                     : "LittleEndian";
-                MAYBE(target, i2a_ctx.visit(i2a_ctx.endian_convert.target));
+                // a field sharing its storage word has no address: assign through its setter
+                const bool packed_target = is_packed_bit_field(i2a_ctx, i2a_ctx.endian_convert.target);
+                Result target;
+                if (!packed_target) {
+                    MAYBE(target_str, i2a_ctx.visit(i2a_ctx.endian_convert.target));
+                    target = std::move(target_str);
+                }
                 MAYBE(value_str, i2a_ctx.visit(i2a_ctx.endian_convert.source));
                 MAYBE(target_type, ctx.get_field<"type">(i2a_ctx.endian_convert.target));
                 MAYBE(target_type_str, ctx.visit(target_type));
@@ -1117,6 +1279,14 @@ DEFINE_VISITOR(entry_before) {
                         // for other int types, just cast
                         to = CODE(target_type_str.to_writer(), "(", to, ")");
                     }
+                }
+                if (packed_target) {
+                    MAYBE(assigned, setter_assignment(i2a_ctx, i2a_ctx.endian_convert.target, [&]() -> expected<Result> { return CODE(to); }));
+                    if (assigned) {
+                        return std::move(*assigned);
+                    }
+                    MAYBE(target_str, i2a_ctx.visit(i2a_ctx.endian_convert.target));
+                    target = std::move(target_str);
                 }
                 return CODELINE(target.to_writer(), " = ", to);
             }
@@ -1143,11 +1313,7 @@ DEFINE_VISITOR(entry_before) {
         if (is_nil(le_ctx.endian_expr)) {
             return CODE("binary.NativeEndian.Uint16(append(make([]byte, 0, 2), 1, 0)) == 1");
         }
-        // Dynamic endian variable holds an integer (1 = little, 0 = big).
-        auto var_name = le_ctx.identifier(le_ctx.endian_expr);
-        CodeWriter w;
-        w.write(var_name, " == 1");
-        return w;
+        return pass;
     };
     // ADR 0039: GET_STREAM_OFFSET is emitted from lowered_expr (the RuntimeState
     // companion member access) by the default visitor; no custom hook needed.

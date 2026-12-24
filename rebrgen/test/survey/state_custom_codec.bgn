@@ -1,0 +1,14 @@
+format C:
+    least :u8
+state S:
+    least :u8
+s :S
+format V:
+    x :u8
+    fn decode():
+        x = input.get()
+    fn encode():
+        output.put(x)
+format M:
+    v :V
+    w :[v.x]u8

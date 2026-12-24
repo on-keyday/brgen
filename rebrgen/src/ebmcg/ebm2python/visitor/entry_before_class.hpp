@@ -151,7 +151,7 @@ DEFINE_VISITOR(entry_before) {
         using namespace CODEGEN_NAMESPACE;
         MAYBE(literal, ctx.get(ctx.error_report.message));
         auto text = futils::escape::escape_str<std::string>(literal.body.data);
-        return std::format("raise Exception(\"{}\")", text);
+        return CODELINE("raise Exception(\"", text, "\")");
     };
 
     config.field_decl_custom = [](Context_Statement_FIELD_DECL& ctx) -> expected<Result> {
@@ -214,10 +214,70 @@ DEFINE_VISITOR(entry_before) {
             w.writeln(imp);
         }
         w.writeln();
+        // read() of a stream returns what is left if that is less
+        w.writeln("def _bgn_read_exact(stream, size):");
+        w.indent_writeln("data = stream.read(size) if size >= 0 else b\"\"");
+        w.indent_writeln("if builtins.len(data) != size:");
+        w.indent_writeln("    raise EOFError(f\"unexpected EOF: need {size} bytes but got {builtins.len(data)}\")");
+        w.indent_writeln("return data");
+        w.writeln();
+        CodeWriter body;
         for (auto& stmt_ref : ctx.block.container) {
             MAYBE(d, ctx.visit(stmt_ref));
-            w.writeln(d.to_writer());
+            body.writeln(d.to_writer());
         }
+        if (ctx.config().converts_f32_bits) {
+            // struct converts between f32 and the f64 that a float is, which sets the quiet bit
+            w.writeln("# A signaling NaN in an f32 field becomes a quiet one: its bytes change after decode and encode.");
+            w.writeln();
+        }
+        if (ctx.config().needs_remaining_helper) {
+            w.write_unformatted(R"(def _bgn_measurable(stream):
+    if stream.seekable() or isinstance(stream, _BgnPeekReader):
+        return stream
+    return _BgnPeekReader(stream)
+
+def _bgn_remaining(stream):
+    if isinstance(stream, _BgnPeekReader):
+        return stream.remaining()
+    current = stream.tell()
+    end = stream.seek(0, 2)
+    stream.seek(current)
+    return end - current
+
+)");
+        }
+        if (ctx.config().needs_peek_reader || ctx.config().needs_remaining_helper) {
+            w.write_unformatted(R"(class _BgnPeekReader:
+    """A stream that cannot seek, with bytes put back in front of it."""
+    def __init__(self, stream):
+        self.stream = stream
+        self.ahead = b""
+    def unread(self, data):
+        self.ahead = bytes(data) + self.ahead
+    def seekable(self):
+        return False
+    def read(self, size=-1):
+        if size is None or size < 0:
+            data, self.ahead = self.ahead, b""
+            return data + self.stream.read()
+        data, self.ahead = self.ahead[:size], self.ahead[size:]
+        if builtins.len(data) < size:
+            data += self.stream.read(size - builtins.len(data))
+        return data
+    def peek(self, size=1):
+        data = self.read(size)
+        self.unread(data)
+        return data
+    def remaining(self):
+        """Reads the rest of the stream into memory the first time."""
+        if not isinstance(self.stream, io.BytesIO):
+            self.stream = io.BytesIO(self.stream.read())
+        return builtins.len(self.ahead) + self.stream.getbuffer().nbytes - self.stream.tell()
+
+)");
+        }
+        w.write(body);
         return w;
     };
 
@@ -245,7 +305,7 @@ DEFINE_VISITOR(entry_before) {
         using namespace CODEGEN_NAMESPACE;
         CodeWriter w;
         if (ctx.sub_byte_range.stream_type == ebm::StreamType::INPUT) {
-            w.writeln(io_, " = io.BytesIO(", parent_io_, ".read(", length_str.to_writer(), "))");
+            w.writeln(io_, " = io.BytesIO(_bgn_read_exact(", parent_io_, ", ", length_str.to_writer(), "))");
         }
         else {
             w.writeln(io_, " = io.BytesIO()");
@@ -264,11 +324,43 @@ DEFINE_VISITOR(entry_before) {
         return w;
     };
 
+    config.type_cast_custom = [](Context_Expression_TYPE_CAST& ctx) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        MAYBE(extension, sign_extension_of_cast(ctx));
+        if (extension) {
+            // An integer has no width here: take the low bits and give the sign bit its weight
+            MAYBE(source, ctx.visit(extension->source));
+            const std::uint64_t sign = std::uint64_t(1) << (extension->bits - 1);
+            return CODE(std::format("((({} & 0x{:x}) ^ 0x{:x}) - 0x{:x})", source.to_string(), sign | (sign - 1), sign, sign));
+        }
+        MAYBE(float_bits, float_field_bits(ctx));
+        if (float_bits) {
+            MAYBE(source, ctx.visit(ctx.type_cast_desc.source_expr));
+            ctx.config().converts_f32_bits = ctx.config().converts_f32_bits || float_bits->bits == 32;
+            const std::string_view integer = float_bits->bits == 32 ? ">I" : ">Q";
+            const std::string_view floating = float_bits->bits == 32 ? ">f" : ">d";
+            return CODE(std::format("struct.unpack(\"{}\", struct.pack(\"{}\", {}))[0]", float_bits->to_float ? floating : integer,
+                                    float_bits->to_float ? integer : floating, tidy_condition_brace(source.to_string())));
+        }
+        // The way back: a negative integer is its low bits as an unsigned one
+        MAYBE(cast_type, ctx.get(ctx.type));
+        const auto unsigned_size = cast_type.body.size();
+        if (cast_type.body.kind == ebm::TypeKind::UINT && ctx.is(ebm::TypeKind::INT, ctx.type_cast_desc.from_type) && unsigned_size && unsigned_size->value() <= 64) {
+            MAYBE(source, ctx.visit(ctx.type_cast_desc.source_expr));
+            return CODE(std::format("({} & 0x{:x})", source.to_string(), ~std::uint64_t(0) >> (64 - unsigned_size->value())));
+        }
+        return pass;
+    };
+
     config.read_data_custom = [](Context_Statement_READ_DATA& ctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
+        if (ctx.read_data.attribute.is_peek() && (ctx.read_data.lowered_statement() || !is_bytes_type(ctx, ctx.read_data.data_type))) {
+            return unexpect_error("peek is supported only for a byte array of fixed size");
+        }
         if (ctx.read_data.lowered_statement()) return pass;
         if (is_bytes_type(ctx, ctx.read_data.data_type)) return pass;  // bytes IO handled by default path
         MAYBE(target, ctx.visit(ctx.read_data.target));
+        MAYBE_VOID(whole_bytes, ebmcodegen::util::check_whole_bytes_io(ctx, ctx.read_data.size, ctx.read_data.field, "read"));
         MAYBE(fmt, type_to_struct_format(ctx, ctx.read_data.data_type, ctx.read_data.attribute, ctx.read_data.size));
         MAYBE(size_str, get_size_str(ctx, ctx.read_data.size));
         auto io_ = ctx.identifier(ctx.read_data.io_ref);
@@ -284,7 +376,6 @@ DEFINE_VISITOR(entry_before) {
         // lowered がある場合 (bit_fields等) は lowered に委譲
         if (ctx.read_data.lowered_statement()) return pass;
         const bool track_offset = !ctx.read_data.attribute.is_peek();
-        MAYBE(size_str, get_size_str(ctx, ctx.read_data.size));
         CodeWriter w;
         if (auto dyn = ctx.read_data.size.ref(); dyn && ctx.is(ebm::ExpressionKind::GET_REMAINING_BYTES, *dyn)) {
             w.writeln(target.to_writer(), " = ", io_, ".read()");
@@ -293,11 +384,38 @@ DEFINE_VISITOR(entry_before) {
             }
             return w;
         }
-        w.writeln(target.to_writer(), " = ", io_, ".read(", size_str, ")");
+        MAYBE(size_str, get_size_str(ctx, ctx.read_data.size));
+        if (ctx.read_data.attribute.is_peek()) {
+            w.writeln(target.to_writer(), " = ", io_, ".read(", size_str, ")");
+        }
+        else {
+            w.writeln(target.to_writer(), " = _bgn_read_exact(", io_, ", ", size_str, ")");
+        }
         if (track_offset) {
             ebmcodegen::util::append_runtime_offset(ctx, ctx.read_data.io_ref, w, size_str);
         }
+        else {
+            // A peek takes nothing. The bytes are read again before this function
+            // returns, so a wrapper around the stream does not outlive it.
+            ctx.config().needs_peek_reader = true;
+            w.writeln("if builtins.len(", target.to_writer(), ") < ", size_str, ":");
+            w.indent_writeln("raise EOFError(\"the input ends in front of a terminator\")");
+            w.writeln("if ", io_, ".seekable():");
+            w.indent_writeln(io_, ".seek(-builtins.len(", target.to_writer(), "), 1)");
+            w.writeln("else:");
+            {
+                auto scope = w.indent_scope();
+                w.writeln("if not isinstance(", io_, ", _BgnPeekReader):");
+                w.indent_writeln(io_, " = _BgnPeekReader(", io_, ")");
+                w.writeln(io_, ".unread(", target.to_writer(), ")");
+            }
+        }
         return w;
+    };
+    config.get_remaining_bytes_custom = [](Context_Expression_GET_REMAINING_BYTES& ctx) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        ctx.config().needs_remaining_helper = true;
+        return CODE("_bgn_remaining(", ctx.identifier(ctx.io_ref), ")");
     };
     config.length_mismatch_wrapper = [](Context_Statement_LENGTH_CHECK& lctx, Result target, Result expected_len, std::string layer_str) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
@@ -312,6 +430,7 @@ DEFINE_VISITOR(entry_before) {
         if (ctx.write_data.lowered_statement()) return pass;
         if (is_bytes_type(ctx, ctx.write_data.data_type)) return pass;  // bytes IO handled by default path
         MAYBE(target, ctx.visit(ctx.write_data.target));
+        MAYBE_VOID(whole_bytes, ebmcodegen::util::check_whole_bytes_io(ctx, ctx.write_data.size, ctx.write_data.field, "write"));
         MAYBE(fmt, type_to_struct_format(ctx, ctx.write_data.data_type, ctx.write_data.attribute, ctx.write_data.size));
         MAYBE(size_str, get_size_str(ctx, ctx.write_data.size));
         auto io_ = ctx.identifier(ctx.write_data.io_ref);

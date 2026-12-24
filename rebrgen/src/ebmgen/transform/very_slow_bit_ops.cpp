@@ -739,6 +739,14 @@ namespace ebmgen {
                             append(block, byte_loop);
                         }
                         else {
+                            if (io.size.ref()) {
+                                // The length may depend on what is left (`d :[..]u8  e :u8`),
+                                // which changes while the loop reads.
+                                EBMU_COUNTER_TYPE(counter_ty);
+                                EBM_DEFINE_ANONYMOUS_VARIABLE(byte_length, counter_ty, len_expr);
+                                append(block, byte_length_def);
+                                len_expr = byte_length;
+                            }
                             EBM_COUNTER_LOOP_START(byte_counter);
                             EBM_COUNTER_LOOP_END(byte_loop, byte_counter, len_expr, obody_ref);
                             append(block, byte_loop);

@@ -1,0 +1,4 @@
+# AvailableAnd: kind=2 (v :u16), flag=1. flag == 0 is false, so the check fails
+02 # kind
+00 07 # v :u16
+01 # flag

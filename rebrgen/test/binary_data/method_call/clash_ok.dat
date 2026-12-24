@@ -1,0 +1,3 @@
+# MethodClash: n=1, N()+Encode() = 2+1 = 3
+01 # n
+aa bb cc # data (3)

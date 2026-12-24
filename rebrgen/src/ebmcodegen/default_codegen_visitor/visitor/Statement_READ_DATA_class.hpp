@@ -69,8 +69,11 @@ DEFINE_VISITOR(Statement_READ_DATA) {
     }
     // Common: その他の lowered statement への委譲
     if (auto lw = ctx.read_data.lowered_statement()) {
+        const auto float_scope = ebmcodegen::util::enter_float_field_io(ctx, ctx.read_data.data_type);
         return ctx.visit(lw->io_statement.id);
     }
+    // Nothing above handles this node
+    MAYBE_VOID(whole_bytes, ebmcodegen::util::check_whole_bytes_io(ctx, ctx.read_data.size, ctx.read_data.field, "read"));
     return ctx.get_impl<expected<Result>>([&](auto&& impl) {
         return impl.visitor_Statement_READ_DATA_GeneratorDefaultHook.visit(ctx);
     });

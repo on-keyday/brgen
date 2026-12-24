@@ -21,6 +21,38 @@
 #include "io_helpers.hpp"
 DEFINE_VISITOR(entry_before) {
     using namespace CODEGEN_NAMESPACE;
+    for (const auto& stmt : ctx.module().module().statements) {
+        if (stmt.body.kind != ebm::StatementKind::PROGRAM_DECL) {
+            continue;
+        }
+        for (const auto& ref : stmt.body.block()->container) {
+            MAYBE(declaration, ctx.get(ref));  // the reference can be an alias, too
+            if (declaration.body.kind == ebm::StatementKind::VARIABLE_DECL) {
+                ctx.config().global_variables.insert(get_id(declaration.id));
+            }
+        }
+    }
+    // An expression can name the variable by an alias of its declaration
+    for (const auto& alias : ctx.module().module().aliases) {
+        if (alias.hint == ebm::AliasHint::STATEMENT && ctx.config().global_variables.contains(alias.to.id.value())) {
+            ctx.config().global_variables.insert(alias.from.id.value());
+        }
+    }
+    // Two classes of the same name would silently become one
+    std::unordered_map<std::string, std::string> original_names;
+    for (const auto& stmt : ctx.module().module().statements) {
+        if (stmt.body.kind != ebm::StatementKind::ENUM_DECL && stmt.body.kind != ebm::StatementKind::STRUCT_DECL && !ctx.config().global_variables.contains(get_id(stmt.id))) {
+            continue;
+        }
+        const auto* original = ctx.module().get_identifier(stmt.id);
+        if (!original) {
+            continue;
+        }
+        auto [it, added] = original_names.try_emplace(ctx.identifier(stmt.id), original->body.data);
+        if (!added && it->second != original->body.data) {
+            return unexpect_error("{} and {} both become the constant {} in Ruby", it->second, original->body.data, it->first);
+        }
+    }
     auto& config = ctx.config();
 
     // Ruby constants (class/module names) must start with an uppercase letter.
@@ -37,6 +69,7 @@ DEFINE_VISITOR(entry_before) {
     // Ruby uses `elsif` for else-if chains and a single closing `end`.
     config.use_elif = true;
     config.elif_keyword = "elsif";
+    config.continue_keyword = "next";
     config.single_end_for_if_chain = true;
 
     // Statement terminator (Ruby uses newlines).
@@ -108,6 +141,17 @@ DEFINE_VISITOR(entry_before) {
         if (type.body.kind == ebm::TypeKind::ENUM) {
             return Result("0");
         }
+        // The elements of a fixed length array exist from the start: decode reads into
+        // items[i], and a value that was never decoded can be encoded.
+        if (type.body.kind == ebm::TypeKind::ARRAY) {
+            MAYBE(annotation, type.body.array_annotation());
+            MAYBE(length, type.body.length());
+            MAYBE(elem, type.body.element_type());
+            if (annotation == ebm::ArrayAnnotation::none && length.value() != 0) {
+                MAYBE(elem_default, as_DEFAULT_VALUE(ctx, elem));
+                return CODE("Array.new(", std::to_string(length.value()), ") { ", elem_default.to_writer(), " }");
+            }
+        }
         return pass;
     };
 
@@ -115,8 +159,38 @@ DEFINE_VISITOR(entry_before) {
     // Casting an int to an enum is a no-op in Ruby — just return the source expression.
     config.type_cast_custom = [](Context_Expression_TYPE_CAST& ctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
+        MAYBE(extension, sign_extension_of_cast(ctx));
+        if (extension) {
+            // An integer has no width here: take the low bits and give the sign bit its weight
+            MAYBE(source, ctx.visit(extension->source));
+            const std::uint64_t sign = std::uint64_t(1) << (extension->bits - 1);
+            return CODE(std::format("((({} & 0x{:x}) ^ 0x{:x}) - 0x{:x})", source.to_string(), sign | (sign - 1), sign, sign));
+        }
+        MAYBE(float_bits, float_field_bits(ctx));
+        if (float_bits) {
+            MAYBE(source, ctx.visit(ctx.type_cast_desc.source_expr));
+            ctx.config().converts_f32_bits = ctx.config().converts_f32_bits || float_bits->bits == 32;
+            const std::string_view integer = float_bits->bits == 32 ? "N" : "Q>";
+            const std::string_view floating = float_bits->bits == 32 ? "g" : "G";
+            return CODE(std::format("[{}].pack(\"{}\").unpack1(\"{}\")", tidy_condition_brace(source.to_string()),
+                                    float_bits->to_float ? integer : floating, float_bits->to_float ? floating : integer));
+        }
+        // The way back: a negative integer is its low bits as an unsigned one
+        MAYBE(cast_type, ctx.get(ctx.type));
+        const auto unsigned_size = cast_type.body.size();
+        if (cast_type.body.kind == ebm::TypeKind::UINT && ctx.is(ebm::TypeKind::INT, ctx.type_cast_desc.from_type) && unsigned_size && unsigned_size->value() <= 64) {
+            MAYBE(source, ctx.visit(ctx.type_cast_desc.source_expr));
+            return CODE(std::format("({} & 0x{:x})", source.to_string(), ~std::uint64_t(0) >> (64 - unsigned_size->value())));
+        }
+        MAYBE(vector_cast, vector_cast_of(ctx));
+        if (vector_cast != VectorCast::none) {
+            // An array and a vector are both an Array. The cast makes a new value
+            MAYBE(source, ctx.visit(ctx.type_cast_desc.source_expr));
+            return CODE(source.to_writer(), ".dup");
+        }
         MAYBE(target_type, ctx.get(ctx.type));
-        if (target_type.body.kind == ebm::TypeKind::ENUM) {
+        // The members of a union field are not converted: the value is the object itself
+        if (target_type.body.kind == ebm::TypeKind::ENUM || variant_cast_of(ctx) != VariantCast::none) {
             return ctx.visit(ctx.type_cast_desc.source_expr);
         }
         return pass;
@@ -170,6 +244,17 @@ DEFINE_VISITOR(entry_before) {
         }
         CodeWriter w;
         w.writeln("def ", func_name, "(", params, ")");
+        if (fctx.func_decl.kind == ebm::FunctionKind::DECODE) {
+            MAYBE(needed, ebmcodegen::util::needs_remaining_length(fctx, fctx.item_id));
+            if (needed) {
+                fctx.config().needs_remaining_helper = true;
+                MAYBE(input, fctx.get_field<"container.0">(&fctx.func_decl.params));
+                auto io_ = fctx.identifier(input);
+                w.indent_writeln("# This needs the length of the rest of the input: if ", io_, " cannot seek,");
+                w.indent_writeln("# all of it is read, and this does not return before the input ends.");
+                w.indent_writeln(io_, " = _bgn_measurable(", io_, ")");
+            }
+        }
         return w;
     };
 
@@ -204,6 +289,21 @@ DEFINE_VISITOR(entry_before) {
         MAYBE(literal, ctx.get(ctx.error_report.message));
         auto text = futils::escape::escape_str<std::string>(literal.body.data);
         return CODELINE("raise \"", text, "\"");
+    };
+
+    // Struct types: the full constant path (`F::Struct36::Struct78`). A variant
+    // alternative's class is nested in the class that holds the union field, and
+    // Ruby's lexical constant lookup from a method of the outer format does not
+    // see a class nested more than one level down.
+    config.struct_type_custom = [](Context_Type_STRUCT& ctx) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        MAYBE(name, get_identifier_layer_str(ctx, from_weak(ctx.id), "::"));
+        return Result(name);
+    };
+    config.recursive_struct_type_custom = [](Context_Type_RECURSIVE_STRUCT& ctx) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        MAYBE(name, get_identifier_layer_str(ctx, from_weak(ctx.id), "::"));
+        return Result(name);
     };
 
     // Init check: Ruby `is_a?` for union/variant type guards.
@@ -249,19 +349,84 @@ DEFINE_VISITOR(entry_before) {
             w.writeln(imp);
         }
         w.writeln();
+        // read() of a stream returns what is left if that is less
+        w.writeln("def _bgn_read_exact(stream, size)");
+        w.indent_writeln("data = stream.read(size) || \"\"");
+        w.indent_writeln("if data.bytesize != size");
+        w.indent_writeln("    raise EOFError, \"unexpected EOF: need #{size} bytes but got #{data.bytesize}\"");
+        w.indent_writeln("end");
+        w.indent_writeln("return data");
+        w.writeln("end");
+        w.writeln();
+        CodeWriter body;
         for (auto& stmt_ref : ctx.block.container) {
             MAYBE(d, ctx.visit(stmt_ref));
-            w.writeln(d.to_writer());
+            body.writeln(d.to_writer());
         }
+        if (ctx.config().converts_f32_bits) {
+            // unpack and pack convert between f32 and the f64 that a Float is
+            w.writeln("# A NaN in an f32 field loses its sign and payload: encode writes 0x7fc00000.");
+            w.writeln();
+        }
+        if (ctx.config().needs_can_read_helper) {
+            w.write_unformatted(R"(def _bgn_can_read(stream, size)
+    return stream.size - stream.pos >= size if stream.is_a?(StringIO)
+    return !stream.eof? if size == 1
+    data = stream.read(size) || ""
+    stream.ungetbyte(data)
+    return data.bytesize >= size
+end
+
+)");
+        }
+        if (ctx.config().needs_remaining_helper) {
+            w.write_unformatted(R"(# A stream that cannot seek. The rest of it is read into memory when its length is needed.
+class BgnUnseekableReader
+    def initialize(stream)
+        @stream = stream
+    end
+    def read(*args)
+        return @stream.read(*args)
+    end
+    def ungetbyte(byte)
+        @stream.ungetbyte(byte)
+    end
+    def eof?
+        return @stream.eof?
+    end
+    def remaining
+        @stream = StringIO.new((@stream.read || "").b) unless @stream.is_a?(StringIO)
+        return @stream.size - @stream.pos
+    end
+end
+
+def _bgn_measurable(stream)
+    return stream if stream.is_a?(StringIO) || stream.is_a?(BgnUnseekableReader)
+    return stream if stream.is_a?(IO) && stream.stat.file?
+    return BgnUnseekableReader.new(stream)
+end
+
+def _bgn_remaining(stream)
+    return stream.remaining if stream.is_a?(BgnUnseekableReader)
+    return stream.size - stream.pos
+end
+
+)");
+        }
+        w.write(body);
         return w;
     };
 
     // Read scalar: io.read(n).unpack1(fmt)
     config.read_data_custom = [](Context_Statement_READ_DATA& ctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
+        if (ctx.read_data.attribute.is_peek() && (ctx.read_data.lowered_statement() || !is_bytes_type(ctx, ctx.read_data.data_type))) {
+            return unexpect_error("peek is supported only for a byte array of fixed size");
+        }
         if (ctx.read_data.lowered_statement()) return pass;
         if (is_bytes_type(ctx, ctx.read_data.data_type)) return pass;
         MAYBE(target, ctx.visit(ctx.read_data.target));
+        MAYBE_VOID(whole_bytes, ebmcodegen::util::check_whole_bytes_io(ctx, ctx.read_data.size, ctx.read_data.field, "read"));
         MAYBE(fmt, type_to_pack_format(ctx, ctx.read_data.data_type, ctx.read_data.attribute, ctx.read_data.size));
         MAYBE(size_str, get_size_str(ctx, ctx.read_data.size));
         auto io_ = ctx.identifier(ctx.read_data.io_ref);
@@ -271,6 +436,12 @@ DEFINE_VISITOR(entry_before) {
             ebmcodegen::util::append_runtime_offset(ctx, ctx.read_data.io_ref, w, size_str);
         }
         return w;
+    };
+
+    config.get_remaining_bytes_custom = [](Context_Expression_GET_REMAINING_BYTES& ctx) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        ctx.config().needs_remaining_helper = true;
+        return CODE("_bgn_remaining(", ctx.identifier(ctx.io_ref), ")");
     };
 
     // Read bytes array: io.read(n).bytes
@@ -287,9 +458,25 @@ DEFINE_VISITOR(entry_before) {
             return w;
         }
         MAYBE(size_str, get_size_str(ctx, ctx.read_data.size));
-        w.writeln(target.to_writer(), " = (", io_, ".read(", size_str, ") || \"\").bytes");
+        if (ctx.read_data.attribute.is_peek()) {
+            w.writeln(target.to_writer(), " = (", io_, ".read(", size_str, ") || \"\").bytes");
+        }
+        else {
+            w.writeln(target.to_writer(), " = _bgn_read_exact(", io_, ", ", size_str, ").bytes");
+        }
         if (track_offset) {
             ebmcodegen::util::append_runtime_offset(ctx, ctx.read_data.io_ref, w, size_str);
+        }
+        else {
+            // without this, elements would be read past the end of the input forever
+            w.writeln("raise EOFError, \"the input ends in front of a terminator\" if ", target.to_writer(), ".length < ", size_str);
+            // A peek takes nothing. StringIO#ungetbyte writes into the string, which can be
+            // frozen; IO#seek drops what is buffered even if it fails, as on a pipe.
+            w.writeln("if ", io_, ".is_a?(StringIO)");
+            w.indent_writeln(io_, ".pos -= ", target.to_writer(), ".length");
+            w.writeln("else");
+            w.indent_writeln(target.to_writer(), ".reverse_each { |b| ", io_, ".ungetbyte(b) }");
+            w.writeln("end");
         }
         return w;
     };
@@ -300,6 +487,7 @@ DEFINE_VISITOR(entry_before) {
         if (ctx.write_data.lowered_statement()) return pass;
         if (is_bytes_type(ctx, ctx.write_data.data_type)) return pass;
         MAYBE(target, ctx.visit(ctx.write_data.target));
+        MAYBE_VOID(whole_bytes, ebmcodegen::util::check_whole_bytes_io(ctx, ctx.write_data.size, ctx.write_data.field, "write"));
         MAYBE(fmt, type_to_pack_format(ctx, ctx.write_data.data_type, ctx.write_data.attribute, ctx.write_data.size));
         MAYBE(size_str, get_size_str(ctx, ctx.write_data.size));
         auto io_ = ctx.identifier(ctx.write_data.io_ref);
@@ -325,7 +513,7 @@ DEFINE_VISITOR(entry_before) {
         using namespace CODEGEN_NAMESPACE;
         CodeWriter w;
         if (ctx.sub_byte_range.stream_type == ebm::StreamType::INPUT) {
-            w.writeln(io_, " = StringIO.new(", parent_io_, ".read(", length_str.to_writer(), ").b)");
+            w.writeln(io_, " = StringIO.new(_bgn_read_exact(", parent_io_, ", ", length_str.to_writer(), ").b)");
         }
         else {
             w.writeln(io_, " = StringIO.new");

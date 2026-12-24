@@ -74,6 +74,11 @@
 
 namespace brgen::nast::bind {
 
+    // 型の無い整数リテラルの型を、値が収まる最小のバイト境界幅の符号なし整数にする
+    // (元の int_literal_to_int_type、src/core/middle/typing.cpp:115)。
+    // `x := 0` の x の型や、リテラル同士の演算の幅。リテラルでなければ t のまま。
+    Node<Type> literal_int_type(Arena& a, Node<Type> t);
+
     struct Typer {
         Arena& a;
         SideTables& tables;

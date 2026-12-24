@@ -1,0 +1,10 @@
+state S:
+    n :u8
+s :S
+format A:
+    n :u8
+    s.n = n
+format M:
+    a :A
+    c ::= s.n
+    d :[c]u8

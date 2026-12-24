@@ -1,0 +1,62 @@
+# A byte array compared with a string: by content, in an assertion and in a condition.
+# "\x01\x41" is an escape followed by a hex digit; "\xff\x80\x00" is not text in any encoding.
+
+HIGH ::= "\xff\x80\x00"
+
+format BytesFixed:
+    magic :[2]u8
+    magic == "II"
+    mark :[3]u8
+    if mark == "\x01\x41\x47":
+        a :u8(0xA1)
+    if mark != "\x01\x41\x47":
+        b :u8(0xB1)
+    if "abc" == mark:
+        c :u8(0xC1)
+    if mark == "\xff\x80\x00":
+        d :u8(0xD1)
+    if mark == HIGH:
+        e :u8(0xE1)
+
+format BytesFixedList:
+    values :[..]BytesFixed
+
+format BytesVec:
+    len :u8
+    data :[len]u8
+    if data == "abc":
+        a :u8(0xA1)
+    if data != "abc":
+        b :u8(0xB1)
+    if data == "\xff\x80\x00":
+        d :u8(0xD1)
+
+format BytesVecList:
+    values :[..]BytesVec
+
+format BytesFixedAssertHigh:
+    data :[3]u8
+    data == "\xff\x80\x00"
+
+format BytesVecAssert:
+    len :u8
+    data :[len]u8
+    data == "abc"
+
+format BytesVecAssertHigh:
+    len :u8
+    data :[len]u8
+    data == "\xff\x80\x00"
+
+# two fields
+format BytesFixedPair:
+    left :[2]u8
+    right :[2]u8
+    left == right
+
+format BytesVecPair:
+    left_len :u8
+    left :[left_len]u8
+    right_len :u8
+    right :[right_len]u8
+    left == right

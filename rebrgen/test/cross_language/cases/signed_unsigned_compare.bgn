@@ -1,0 +1,5 @@
+format SignedUnsignedCompare:
+    a :i8
+    b :u8
+    if a == b:
+        x :u8

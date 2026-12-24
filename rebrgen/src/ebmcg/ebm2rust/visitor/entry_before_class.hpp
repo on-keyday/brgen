@@ -21,6 +21,19 @@
 #include "ebmcodegen/stub/url.hpp"
 DEFINE_VISITOR(entry_before) {
     auto& config = ctx.config();
+    // The generated code uses these types without a path, so a format or an enum cannot have their
+    // names. r# is for keywords only.
+    ctx.module().set_identifier_modifier(
+        [&visitor = ctx.visitor](ebm::StatementRef ref, std::string& name) {
+            InitialContext ictx{.visitor = visitor};
+            if (name != "Error" && name != "Option" && name != "Result" && name != "Vec" && !(name == "Cow" && ictx.flags().zero_copy)) {
+                return;
+            }
+            const auto kind = ictx.get_kind(ref);
+            if (kind == ebm::StatementKind::STRUCT_DECL || kind == ebm::StatementKind::ENUM_DECL) {
+                name += "_";
+            }
+        });
     config.variable_define_keyword = "let mut";
     config.immutable_variable_define_keyword = "let";
     config.constant_define_keyword = "const";
@@ -34,6 +47,17 @@ DEFINE_VISITOR(entry_before) {
     // to_string(UnaryOp::bit_not) is `~`. Composite bit-field setters
     // (`storage & ~(mask << shift)`) are the first code to emit it.
     config.alt_unary_op[ebm::UnaryOp::bit_not] = "!";
+    // `-` is not defined for unsigned integers
+    config.unary_op_wrapper = [](Context_Expression_UNARY_OP& uctx, Result& operand) -> expected<Result> {
+        if (uctx.uop != ebm::UnaryOp::minus_sign || ebmcodegen::util::is_int_literal(uctx.get_kind(uctx.operand))) {
+            return pass;
+        }
+        MAYBE(type, uctx.get(uctx.type));
+        if (type.body.kind != ebm::TypeKind::UINT) {
+            return pass;
+        }
+        return CODE("(", operand.to_writer(), ").wrapping_neg()");
+    };
     config.module_.register_default_prefix(ebm::StatementKind::STRUCT_DECL, "Struct");
     config.use_brace_for_condition = false;
     config.append_function = "push";
@@ -96,6 +120,17 @@ DEFINE_VISITOR(entry_before) {
     config.call_custom = [](Context_Expression_CALL& ctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         auto fn = ctx.get_field<"member.body.id.func_decl">(ctx.call_desc.callee);
+        // Whether the callee is a method of a recursive struct field (Option<Box<T>>),
+        // not of self.
+        auto on_recursive_field = [&]() -> bool {
+            auto base_ref = ctx.get_field<"base">(ctx.call_desc.callee);
+            if (!base_ref) {
+                return false;
+            }
+            auto base_type = ctx.get_field<"body.type.instance">(*base_ref);
+            auto base_kind = ctx.get_field<"body.kind">(*base_ref);
+            return base_type && base_kind && base_type->body.kind == ebm::TypeKind::RECURSIVE_STRUCT && *base_kind != ebm::ExpressionKind::SELF;
+        };
         // in_direct_decode: rewrite decode() -> decode_direct(..., off). Sync.
         if (ctx.config().in_direct_decode) {
             if (!fn || fn->kind != ebm::FunctionKind::DECODE) {
@@ -108,7 +143,9 @@ DEFINE_VISITOR(entry_before) {
             MAYBE(method_name, ctx.identifier(member_ref));
             CodeWriter w;
             MAYBE(args, TRY_SEPARATED(", ", ctx.call_desc.arguments.container, [&](auto& arg) { return ctx.visit(arg); }));
-            w.write(base.to_writer(), ".", method_name, "_direct(", args, ")");
+            // A recursive struct field was created by its INIT_CHECK just before.
+            const char* unwrap = on_recursive_field() ? ".as_mut().unwrap()" : "";
+            w.write(base.to_writer(), unwrap, ".", method_name, "_direct(", args, ")");
             return Result(std::move(w));
         }
         // async: calls to encode/decode fns return a future -> append .await
@@ -118,7 +155,14 @@ DEFINE_VISITOR(entry_before) {
             MAYBE(callee, ctx.visit(ctx.call_desc.callee));
             MAYBE(args, TRY_SEPARATED(", ", ctx.call_desc.arguments.container, [&](auto& arg) { return ctx.visit(arg); }));
             CodeWriter w;
-            w.write(callee.to_writer(), "(", args, ").await");
+            // An async fn that calls itself through a recursive struct field needs
+            // the inner future boxed (E0733).
+            if (on_recursive_field()) {
+                w.write("Box::pin(", callee.to_writer(), "(", args, ")).await");
+            }
+            else {
+                w.write(callee.to_writer(), "(", args, ").await");
+            }
             return Result(std::move(w));
         }
         return pass;
@@ -150,9 +194,43 @@ DEFINE_VISITOR(entry_before) {
     // matches the declared `[u8; N]`.
     config.byte_array_literal_wrapper = [](Context_Statement_VARIABLE_DECL& vctx, std::string_view name, size_t length, const std::string& bytes) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
-        auto escaped = futils::escape::escape_str<std::string>(bytes, futils::escape::EscapeFlag::hex);
+        auto escaped = escape_bytes_as_hex(bytes);
         CodeWriter w;
         w.writeln("const ", name, ": [u8; ", std::format("{}", length), "] = *b\"", escaped, "\";");
+        return w;
+    };
+    // A string literal is a &str, which has no `==` with bytes. An array and a slice of it
+    // have one with an array.
+    config.binary_op_custom = [](Context_Expression_BINARY_OP& bctx) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        MAYBE(comparison, byte_sequence_comparison(bctx, true));
+        if (!comparison) {
+            return pass;
+        }
+        const bool same_kind = comparison->left.length.has_value() == comparison->right.length.has_value();
+        if (same_kind && !comparison->left.literal && !comparison->right.literal) {
+            return pass;
+        }
+        auto render = [&](const ByteSequence& seq) -> expected<Result> {
+            if (seq.literal) {
+                return CODE("*b\"", escape_bytes_as_hex(*seq.literal), "\"");
+            }
+            MAYBE(value, bctx.visit(seq.expr));
+            return seq.length ? value : Result(CODE(value.to_writer(), "[..]"));
+        };
+        MAYBE(left, render(comparison->left));
+        MAYBE(right, render(comparison->right));
+        return CODE("(", left.to_writer(), " ", to_string(bctx.bop), " ", right.to_writer(), ")");
+    };
+    // In front of the `match` that takes the member out of the value
+    config.variant_setter_guard = [](Context_Statement_BLOCK& bctx, const VariantUnwrap& unwrap) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        MAYBE(value, bctx.visit(unwrap.value));
+        MAYBE(index, variant_member_index(bctx, unwrap.variant, unwrap.member));
+        CodeWriter w;
+        w.writeln("if !matches!(", value.to_writer(), std::format(", Variant{}::V{}(_)) {{", get_id(unwrap.variant), index));
+        w.indent_writeln("return ", bctx.config().setter_status_failure, ";");
+        w.writeln("}");
         return w;
     };
     // Two concerns are merged into a single assignment_custom hook (only one
@@ -191,7 +269,7 @@ DEFINE_VISITOR(entry_before) {
 
         MAYBE(target_expr, actx.get(actx.target));
         // common_type union arm write folded into a single composite storage word:
-        // flatten `self.union.arm.value = x` → `self.set_<setter>((x) as <storage>)?`
+        // flatten `self.union.arm.value = x` → `self.set_<setter>((x) as <common type>)?`
         // (ebm2go: v.settmp92(uint64(x))). The arm was registered in bulk_primitive
         // by Statement_INIT_CHECK; the VariantNN construct/matches machinery is elided.
         if (target_expr.body.kind == ebm::ExpressionKind::MEMBER_ACCESS) {
@@ -208,8 +286,9 @@ DEFINE_VISITOR(entry_before) {
                                     MAYBE(comp_field, (actx.get_field<ebm2rust::physical_field>(*arm_type)));
                                     MAYBE(setter, comp_field.composite_setter());
                                     auto setter_name = actx.identifier(setter.id);
-                                    MAYBE(comp_fd, actx.get_field<"composite_field_decl">(comp_field.composite_field()));
-                                    MAYBE(cast_w, actx.visit(comp_fd.composite_type));
+                                    // The setter takes the integer all arms fit in, not the whole storage word.
+                                    MAYBE(union_desc, actx.get_field<"struct_union_desc">(comp_field.field_type));
+                                    MAYBE(cast_w, actx.visit(union_desc.variant_desc.common_type));
                                     return CODELINE(recv_w.to_string(), ".set_", setter_name, "((", value_w.to_string(), ") as ", cast_w.to_string(), ")?", actx.config().endof_statement);
                                 }
                             }
@@ -348,17 +427,23 @@ DEFINE_VISITOR(entry_before) {
         }
         vctx.config().declared_variants.insert(vctx.item_id);
         CodeWriter w;
-        w.writeln("#[derive(Debug, Clone, PartialEq, Eq, Default)]");
+        w.writeln("#[derive(Debug, Clone, PartialEq,", ebm2rust::derive_eq(vctx, vctx.variant_desc.members.container), " Default)]");
         w.writeln("pub enum ", enum_name, lifetime, " {");
         {
             auto scope = w.indent_scope();
             w.writeln("#[default]");
             w.writeln("None,");
             int i = 0;
+            bool lifetime_used = false;
             for (auto& member_type_ref : vctx.variant_desc.members.container) {
                 MAYBE(type, vctx.visit(member_type_ref));
+                lifetime_used = lifetime_used || type.to_string().contains("'a");
                 w.writeln("V", std::format("{}", i), "(", type.to_writer(), "),");
                 i++;
+            }
+            if (zero_copy && !lifetime_used) {
+                // every reference to the enum has the lifetime, and rust refuses one that no arm uses (E0392)
+                w.writeln("_Phantom(std::marker::PhantomData<&'a ()>),");
             }
         }
         w.writeln("}");
@@ -756,8 +841,38 @@ DEFINE_VISITOR(entry_before) {
         auto len = ctx.length.value();
         return CODE("[", type.to_writer(), "; ", std::to_string(len), "]");
     };
+    // The name of the reader is taken over by one that can take bytes back, up to the end of
+    // the block, which holds the read of the terminator too.
+    config.before_loop_wrapper = [](Context_Statement_LOOP_STATEMENT& lctx) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        CodeWriter w;
+        MAYBE(peek, ebm2rust::get_terminator_peek(lctx, lctx.loop));
+        if (is_nil(peek) || lctx.config().in_direct_decode) {
+            return w;
+        }
+        MAYBE(io_ref, lctx.get_field<"read_data.io_ref">(peek));
+        if (lctx.get_kind(io_ref) != ebm::StatementKind::PARAMETER_DECL) {
+            return unexpect_error("peek is supported only on the reader that a function is given");
+        }
+        const bool is_async = lctx.flags().use_async;
+        const bool buffered = has_flag(lctx.config().function_markers[get_id(lctx.config().current_function)], ebm2rust::FunctionFlags::HasFillBuf);
+        lctx.config().needs_peek_reader = true;
+        if (!is_async) {
+            lctx.config().imports.insert("use std::io::Read;");  // R: Read is not the type any more
+        }
+        lctx.config().needs_peek_buf_reader = lctx.config().needs_peek_buf_reader || buffered;
+        // sync: dyn keeps the reader type of a recursive format finite.
+        // async: dyn would drop Send from the future.
+        auto io = lctx.identifier(io_ref);
+        w.writeln("let ", io, " = &mut BrgenPeekReader::new(&mut *", io, is_async ? "" : buffered ? " as &mut dyn std::io::BufRead" : " as &mut dyn std::io::Read", ");");
+        return w;
+    };
     config.read_data_bytes_io_wrapper = [zero_copy](Context_Statement_READ_DATA& ctx, BytesType cand, Result target, std::string io_name) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
+        if (ctx.read_data.attribute.is_peek() && (ctx.read_data.lowered_statement() || cand != BytesType::array || !ctx.read_data.size.size())) {
+            // the reads it is lowered to do not know that they peek
+            return unexpect_error("peek is supported only for a byte array of fixed size");
+        }
         // lowered statement がある場合は default の lowered fallback に委ねる
         if (ctx.read_data.lowered_statement()) {
             return pass;
@@ -833,12 +948,17 @@ DEFINE_VISITOR(entry_before) {
                     w.writeln("let _n = ", target.to_writer(), ".len();");
                     emit_direct_bounds_check("_n");
                     w.writeln(target.to_writer(), ".copy_from_slice(&", io_name, "[", off_ref, "..", off_ref, "+_n]);");
-                    w.writeln(off_ref, " += _n;");
+                    if (track_offset) {  // a peek takes nothing
+                        w.writeln(off_ref, " += _n;");
+                    }
                     append_offset(w, "_n");
                     w.writeln("}");
                 }
                 else {
                     w.writeln(io_name, ".read_exact(&mut ", target.to_writer(), ")", ebm2rust::map_io_err(true, err_loc, is_async), ";");
+                    if (!track_offset) {
+                        w.writeln(io_name, ".unread(&", target.to_writer(), ");");
+                    }
                     append_offset(w, CODE(target.to_writer(), ".len()"));
                 }
             }
@@ -880,8 +1000,7 @@ DEFINE_VISITOR(entry_before) {
                 else {
                     w.writeln("{");
                     w.writeln("let _sz = ", size, " as usize;");
-                    w.writeln(mut_target, ".resize(_sz,0);");
-                    w.writeln(io_name, ".read_exact(", (zero_copy ? "" : "&mut "), mut_target, ")", ebm2rust::map_io_err(true, err_loc, is_async), ";");
+                    ebm2rust::write_read_vec(w, io_name, std::string(zero_copy ? "" : "&mut ") + mut_target, ebm2rust::map_io_err(true, err_loc, is_async));
                     append_offset(w, "_sz");
                     w.writeln("}");
                 }
@@ -959,7 +1078,7 @@ DEFINE_VISITOR(entry_before) {
             w.writeln("}");
         }
         w.writeln("}");
-        w.writeln("impl From<std::num::TryFromIntError> for Error {");
+        w.writeln("impl std::convert::From<std::num::TryFromIntError> for Error {");
         {
             auto s = w.indent_scope();
             w.writeln("fn from(e: std::num::TryFromIntError) -> Self {");
@@ -981,6 +1100,10 @@ DEFINE_VISITOR(entry_before) {
             w.writeln(use_stmt);
         }
         if (!ctx.config().imports.empty()) {
+            w.writeln();
+        }
+        if (ctx.config().needs_peek_reader) {
+            ebm2rust::write_peek_reader(w, ctx.flags().use_async, ctx.config().needs_peek_buf_reader);
             w.writeln();
         }
         w.write(std::move(result));

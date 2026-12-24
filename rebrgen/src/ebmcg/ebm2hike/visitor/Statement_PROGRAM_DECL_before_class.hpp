@@ -45,6 +45,10 @@ DEFINE_VISITOR(Statement_PROGRAM_DECL_before) {
         w.write(ebm2hike::runtime_prelude);
         w.writeln();
     }
+    if (ctx.config().use_float_bits_helpers) {
+        w.write(ebm2hike::float_bits_helpers);
+        w.writeln();
+    }
     w.write(main.to_writer());
     return w;
 }

@@ -13,3 +13,12 @@ std::unordered_map<ebm::StatementRef,bool> needs_allocation;
 bool current_param_needs_allocation = false;
 bool current_argument_needs_allocation = false;
 bool use_remaining_bytes_helper = false;
+bool has_recursive_struct = false;  // a recursive struct field (?*T) is allocated by decode
+// the longest terminator that is peeked; 0 if none is
+std::uint64_t peek_size = 0;
+// the function being emitted peeks: its reader parameter is renamed, and the body reads
+// from a reader that can take bytes back
+bool function_peeks = false;
+bool use_read_list_helper = false;
+// the casts of a union to its member that the setter has checked
+std::unordered_set<std::uint64_t> checked_variant_casts;

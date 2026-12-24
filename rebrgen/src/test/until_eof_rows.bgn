@@ -1,0 +1,9 @@
+# An array read until the end of the input whose element is itself an array, so the
+# reads of the element are inside a further loop. The input may only end between two
+# rows, not between the points of a row.
+format Point:
+    x :u8
+    y :u8
+
+format UntilEofRows:
+    rows :[..][2]Point

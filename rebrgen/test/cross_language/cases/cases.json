@@ -1,0 +1,12 @@
+[
+    {"source": "float_fields.bgn", "format_name": "FloatFields", "inputs": ["3f8000003ff00000000000000000803f000000000000f03f", "41423d71402847ae147ae148713d424148e17a14ae472840"]},
+    {"source": "narrow_overflow.bgn", "format_name": "MulLength", "inputs": ["80"]},
+    {"source": "narrow_overflow.bgn", "format_name": "AddCondition", "inputs": ["ffaa"]},
+    {"source": "narrow_overflow.bgn", "format_name": "AddAssert", "inputs": ["ff00"]},
+    {"source": "narrow_overflow.bgn", "format_name": "MulU32", "inputs": ["ffffffff"]},
+    {"source": "signed_division.bgn", "format_name": "SignedDivision", "inputs": ["feaa", "ffaa", "fdaa"]},
+    {"source": "signed_modulo.bgn", "format_name": "SignedModulo", "inputs": ["ffaa", "fcaa", "feaa"]},
+    {"source": "signed_unsigned_compare.bgn", "format_name": "SignedUnsignedCompare", "inputs": ["ffffaa", "0101aa"]},
+    {"source": "constant_out_of_range.bgn", "format_name": "ConstantOutOfRange", "inputs": ["80aa", "7faa"]},
+    {"source": "huge_length.bgn", "format_name": "HugeLength", "inputs": ["ffffffffffffffff"]}
+]

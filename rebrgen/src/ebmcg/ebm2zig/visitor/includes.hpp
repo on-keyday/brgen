@@ -12,5 +12,15 @@
 #include "ebm/extended_binary_module.hpp"
 
 namespace ebm2zig {
-
+    // Whether the module has a recursive struct. Zig cannot infer the error set of
+    // encode/decode functions that call each other in a cycle (RespValue ->
+    // RespArray -> RespValue), so such a module declares them anyerror!void.
+    inline bool has_recursive_struct_decl(auto&& ctx) {
+        for (auto& stmt : ctx.module().module().statements) {
+            if (auto decl = stmt.body.struct_decl(); decl && decl->is_recursive()) {
+                return true;
+            }
+        }
+        return false;
+    }
 }  // namespace ebm2zig

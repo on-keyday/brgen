@@ -134,6 +134,7 @@ DEFINE_VISITOR(Statement_FUNCTION_DECL) {
 
     MAYBE(ret_type, ctx.visit(ctx.func_decl.return_type));
 
+    MAYBE_VOID(claimed, claim_function_name(ctx, func_prefix + std::string(name)));
     w.write(inline_prefix, ret_type.to_writer(), " ", func_prefix, name, "(", params, ")");
     if (ctx.config().forward_decl) {
         w.writeln(ctx.config().endof_statement);
@@ -146,6 +147,14 @@ DEFINE_VISITOR(Statement_FUNCTION_DECL) {
                                            (ctx.func_decl.kind == ebm::FunctionKind::ENCODE || ctx.func_decl.kind == ebm::FunctionKind::DECODE);
         if (ctx.config().is_on_encode_decode) {
             w.writeln("EBM_FUNCTION_PROLOGUE();");
+        }
+        if (ctx.config().on_destructor_generation()) {
+            MAYBE_VOID(marked, mark_free_scope(ctx, ctx.func_decl.body));
+        }
+        ctx.config().in_property_setter = is_setter_func(ctx.func_decl.kind);
+        ctx.config().function_without_allocator = std::nullopt;
+        if (ctx.func_decl.kind != ebm::FunctionKind::DECODE) {
+            ctx.config().function_without_allocator = ctx.item_id;
         }
         MAYBE(body, ctx.visit(ctx.func_decl.body));
         w.write(body.to_writer());

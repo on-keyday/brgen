@@ -17,4 +17,8 @@
 /*DO NOT EDIT ABOVE SECTION MANUALLY*/
 
 /*here to write the hook*/
-return "";
+// A range is not a value. A comparison with one is RANGE_EQUAL, `[..]T` and a `for` over a
+// range are lowered, and `..` as a statement does nothing (Statement_EXPRESSION). Anywhere
+// else, writing nothing made `[..24]u8` an array of length 0 in some languages and
+// `[1..]T` or `A = 0..63` code that does not compile in the others.
+return unexpect_error("unsupported use of a range as a value, for example as an array length or the value of an enum member");

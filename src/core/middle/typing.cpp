@@ -1772,6 +1772,9 @@ namespace brgen::middle {
                 return;
             }
             auto& args = field->arguments;
+            // this function runs each time the traversal reaches the field
+            args->assigns.clear();
+            args->metadata.clear();
             for (auto a : args->collected_arguments) {
                 auto arg = a.lock();
                 auto conf = ast::tool::extract_config(arg, ast::tool::ExtractMode::assign);

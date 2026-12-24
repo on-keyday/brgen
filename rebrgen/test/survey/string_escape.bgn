@@ -1,0 +1,3 @@
+X ::= "\x1b\x01\xf0"
+format M:
+    b :u8

@@ -70,5 +70,12 @@ DEFINE_VISITOR(Statement_FIELD_DECL_before) {
         ctx.config().decl_toplevel.push_back(std::move(w));
     }
 
+    // A field outside any format is a package-level variable: Go needs `var` there.
+    // It is shared by every decode that runs at the same time.
+    if (is_nil(ctx.field_decl.parent_struct) && !ctx.field_decl.is_state_variable()) {
+        MAYBE(type, ctx.visit(ctx.field_decl.field_type));
+        return CODELINE("var ", ctx.identifier(), " ", type.to_writer());
+    }
+
     return pass;
 }

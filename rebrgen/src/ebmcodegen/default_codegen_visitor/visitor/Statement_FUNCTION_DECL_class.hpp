@@ -38,6 +38,7 @@
 DEFINE_VISITOR(Statement_FUNCTION_DECL) {
     using namespace CODEGEN_NAMESPACE;
     /*here to write the hook*/
+    ctx.config().in_property_setter = is_setter_func(ctx.func_decl.kind);
     if (ctx.config().function_decl_custom) {
         CALL_OR_PASS(res, ctx.config().function_decl_custom(ctx));
     }

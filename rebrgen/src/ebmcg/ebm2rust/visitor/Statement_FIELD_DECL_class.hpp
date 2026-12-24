@@ -50,17 +50,23 @@ DEFINE_VISITOR(Statement_FIELD_DECL) {
         const std::string lifetime = zero_copy ? "<'a>" : "";
 
         CodeWriter w;
-        w.writeln("#[derive(Debug, Clone, PartialEq, Eq, Default)]");  // Add common derives including Default
+        w.writeln("#[derive(Debug, Clone, PartialEq,", ebm2rust::derive_eq(ctx, std::array{ctx.field_decl.field_type}), " Default)]");
         w.writeln("pub enum ", enum_name, lifetime, " {");
         auto scope = w.indent_scope();
         int i = 0;
+        bool lifetime_used = false;
         w.writeln("#[default]");
         w.writeln("None,");
         MAYBE(members, ctx.get_field<"struct_union_desc">(ctx.field_decl.field_type));
         for (auto& member_type_ref : members.variant_desc.members.container) {
             MAYBE(type, ctx.visit(member_type_ref));
+            lifetime_used = lifetime_used || type.to_string().contains("'a");
             w.writeln("V", std::format("{}", i), "(", type.to_writer(), "),");
             i++;
+        }
+        if (zero_copy && !lifetime_used) {
+            // every reference to the enum has the lifetime, and rust refuses one that no arm uses (E0392)
+            w.writeln("_Phantom(std::marker::PhantomData<&'a ()>),");
         }
         scope.execute();
         w.writeln("}");

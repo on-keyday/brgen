@@ -1,0 +1,2 @@
+format point:
+    x :u8
