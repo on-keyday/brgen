@@ -1902,5 +1902,13 @@
         "source": "$WORK_DIR/src/test/bytes_compare.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "recursive_array",
+        "binary": "$WORK_DIR/test/binary_data/recursive_array.dat",
+        "format_name": "M",
+        "source": "$WORK_DIR/test/survey/recursive_array.bgn",
+        "failure_case": false,
+        "hex": true
     }
 ]
