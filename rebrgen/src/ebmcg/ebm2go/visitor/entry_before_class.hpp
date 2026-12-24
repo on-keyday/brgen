@@ -1054,6 +1054,32 @@ DEFINE_VISITOR(entry_before) {
     ctx.config().use_brace_for_condition = false;
 
     ctx.config().alt_unary_op[ebm::UnaryOp::bit_not] = "^";
+    // `^(65535 << 0)` is an untyped constant in Go and complements to a negative number
+    // (overflows uint16). Give a literal operand (or a literal shifted) its type first.
+    // MAX_VALUE counts as a literal: it is printed as a bare number.
+    ctx.config().unary_op_wrapper = [](Context_Expression_UNARY_OP& uctx, Result& operand) -> expected<Result> {
+        if (uctx.uop != ebm::UnaryOp::bit_not) {
+            return pass;
+        }
+        auto is_literal = [&](ebm::ExpressionRef ref) {
+            auto kind = uctx.get_kind(ref);
+            return kind == ebm::ExpressionKind::LITERAL_INT || kind == ebm::ExpressionKind::LITERAL_INT64 ||
+                   kind == ebm::ExpressionKind::MAX_VALUE;  // printed as a bare number
+        };
+        bool untyped = is_literal(uctx.operand);
+        if (!untyped && uctx.get_kind(uctx.operand) == ebm::ExpressionKind::BINARY_OP) {
+            MAYBE(bop, uctx.get_field<"bop">(uctx.operand));
+            if (bop == ebm::BinaryOp::left_shift || bop == ebm::BinaryOp::right_shift) {
+                MAYBE(left, uctx.get_field<"left">(uctx.operand));
+                untyped = is_literal(left);
+            }
+        }
+        if (!untyped) {
+            return pass;
+        }
+        MAYBE(type_str, uctx.visit(uctx.type));
+        return CODE("(^ ", type_str.to_writer(), "(", operand.to_writer(), "))");
+    };
 
     ctx.config().conditional_visitor = [&](Context_Expression_CONDITIONAL& cctx) -> expected<Result> {
         MAYBE(cond_str, ctx.visit(cctx.condition));
