@@ -54,6 +54,10 @@ public class Driver {
             // a byte is an element of a byte array: unsigned
             return Integer.toString(((Byte) v) & 0xFF);
         }
+        if (v instanceof Long && (Long) v < 0) {
+            // Java has no u64: a u64 above 2^63 is a negative long with the same bits
+            return "\"i64:" + v + "\"";
+        }
         if (v instanceof Short || v instanceof Integer || v instanceof Long) {
             return v.toString();
         }

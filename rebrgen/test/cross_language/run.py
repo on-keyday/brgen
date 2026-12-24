@@ -287,6 +287,8 @@ def canonical(v, padded=frozenset()):
         return out
     if isinstance(v, list):
         return [canonical(x, padded) for x in v]
+    if isinstance(v, str) and v.startswith("i64:"):
+        return Signed64(int(v[4:]))
     return v
 
 
@@ -295,9 +297,32 @@ class Soft:
         self.v = v
 
 
-def first_difference(a, b, path="") -> str | None:
+class Signed64:
+    """A negative 64 bit integer of a language without u64 (Java), which may be an i64 or a
+    u64: equal to itself and to itself + 2^64, the u64 with the same bits."""
+
+    def __init__(self, v):
+        self.v = v
+
+    def __str__(self):
+        return f"{self.v} (i64)"
+
+
+def first_difference(a, b, path="", wrapped=None) -> str | None:
+    """`wrapped` gets the paths where a Signed64 equals a u64."""
     if isinstance(a, Soft) or isinstance(b, Soft):
         a, b = (x.v if isinstance(x, Soft) else x for x in (a, b))
+    if isinstance(a, Signed64) or isinstance(b, Signed64):
+        x, y = (a, b) if isinstance(a, Signed64) else (b, a)
+        if isinstance(y, Signed64):
+            return None if x.v == y.v else f"{path}: {a} and {b}"
+        if isinstance(y, int) and y == x.v:  # an i64
+            return None
+        if isinstance(y, int) and y == x.v + 2**64:
+            if wrapped is not None:
+                wrapped.append(path)
+            return None
+        return f"{path}: {str(a)[:60]} and {str(b)[:60]}"
     if isinstance(a, dict) and isinstance(b, dict):
         for k in [*a, *(k for k in b if k not in a)]:
             p = f"{path}.{k}" if path else k
@@ -305,7 +330,7 @@ def first_difference(a, b, path="") -> str | None:
                 if isinstance(a.get(k, b.get(k)), Soft):
                     continue
                 return f"{p} only on one side"
-            if d := first_difference(a[k], b[k], p):
+            if d := first_difference(a[k], b[k], p, wrapped):
                 return d
         return None
     if isinstance(a, list) and isinstance(b, list):
@@ -314,7 +339,7 @@ def first_difference(a, b, path="") -> str | None:
         if len(a) != len(b):
             return f"{path}: length {len(a)} and {len(b)}"
         for x, y in zip(a, b):
-            if d := first_difference(x, y, path + "[]"):
+            if d := first_difference(x, y, path + "[]", wrapped):
                 return d
         return None
     if isinstance(a, int) and isinstance(b, str):
@@ -340,8 +365,9 @@ def classes(outcomes: dict[str, dict], key, same=None) -> list[list[str]]:
     return [g[1] for g in groups]
 
 
-def compare(outcomes: dict[str, dict], padded=frozenset()):
-    """The first kind of difference between the variants of one case: (kind, classes, detail)."""
+def compare(outcomes: dict[str, dict], padded=frozenset(), wrapped=None):
+    """The first kind of difference between the variants of one case: (kind, classes, detail).
+    `wrapped` gets the paths where a negative i64 was taken as the u64 with the same bits."""
     outcomes = {k: v for k, v in outcomes.items() if v["s"] != "not run"}
     decoded = {k: v for k, v in outcomes.items() if "n" in v}
     status = classes(outcomes, lambda o: "decoded" if "n" in o else "rejected")
@@ -351,7 +377,7 @@ def compare(outcomes: dict[str, dict], padded=frozenset()):
     for kind, field in (("consumed bytes", "n"), ("field values", "v")):
         if field == "v":
             values = {k: canonical(v["v"], padded) for k, v in decoded.items() if "v" in v}
-            g = classes(values, lambda o: o, lambda a, b: first_difference(a, b) is None)
+            g = classes(values, lambda o: o, lambda a, b: first_difference(a, b, "", wrapped) is None)
             if len(g) > 1:
                 detail = first_difference(values[g[0][0]], values[g[1][0]]) or ""
                 yield kind, g, detail
@@ -448,7 +474,8 @@ def test_source(source: str, formats: dict[str, list[bytes]], languages, work: p
             result["stats"]["decoded by all" if len(decoded) == len(row) else "rejected by all" if not decoded else "mixed"] += 1
             if any(o["s"] == "not run" for o in row.values()):
                 result["stats"]["not run by some"] += 1
-            for kind, groups, detail in compare(row, padded):
+            wrapped = []
+            for kind, groups, detail in compare(row, padded, wrapped):
                 reason = known_reason(args.known, source, kind, groups, row)
                 key = (fmt, kind, " | ".join(",".join(g) for g in groups), detail.partition(":")[0],
                        tuple(sorted({crash_type(o) for o in row.values() if o.get("c")})) if kind == "crash" else (), reason)
@@ -456,6 +483,8 @@ def test_source(source: str, formats: dict[str, list[bytes]], languages, work: p
                 g["count"] += 1
                 if g["input"] is None or len(data) < len(g["input"]):
                     g.update(input=data, detail=detail, row={v: short(o) for v, o in row.items()})
+            if wrapped:
+                result["stats"]["i64 taken as u64"] += 1
     finally:
         if not args.keep:
             shutil.rmtree(dir, ignore_errors=True)

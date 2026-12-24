@@ -52,7 +52,9 @@ applies only if the variants that do not give its message agree with each other.
    `i` index, `s` one of `ok` `decode` `encode` (where it failed), `n` consumed bytes and
    `v` field values (both only if decode succeeded), `o` encoded hex (only for `ok`),
    `e` message, `c` true for a crash. A float is `"f:<hex of the f64 bits>"` or `"f:nan"`;
-   a string is an array of bytes; absent members are left out.
+   a string is an array of bytes; absent members are left out. A language without u64 gives a
+   negative 64 bit integer as `"i64:<value>"`; it is equal to `<value>` and to `<value>` + 2^64,
+   and the last line counts the inputs where the second was used (`i64 taken as u64`).
 2. A subclass of `Language` in `run.py`, added to `LANGUAGES` (and to `DEFAULT_LANGUAGES` if
    it runs without `-l`).
 
