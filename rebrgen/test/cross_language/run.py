@@ -212,7 +212,37 @@ class Ruby(Language):
         return {"ruby": ["ruby", DRIVERS / "driver.rb", dir / "generated.rb"]}
 
 
-LANGUAGES = {c.name: c for c in (Go, Python, TypeScript, Cpp, Java, Ruby)}
+class CSharp(Language):
+    name = "csharp"
+    project = """<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <RollForward>LatestMajor</RollForward>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <AssemblyName>driver</AssemblyName>
+    <StartupObject>Driver</StartupObject>
+    <NoWarn>$(NoWarn);CS0162;CS0164;CS0168;CS0169;CS0219;CS0414;CS0649;CS8981</NoWarn>
+  </PropertyGroup>
+</Project>
+"""
+
+    def prepare(self, work, args):
+        self.env = dict(os.environ, DOTNET_CLI_TELEMETRY_OPTOUT="1", DOTNET_NOLOGO="1", DOTNET_CLI_UI_LANGUAGE="en",
+                        DOTNET_SKIP_FIRST_TIME_EXPERIENCE="1")
+
+    def build(self, ebm, dir, formats):
+        self.generate(ebm, dir / "BgnGenerated.cs")
+        shutil.copy(DRIVERS / "Driver.cs", dir / "Driver.cs")
+        (dir / "driver.csproj").write_text(self.project)
+        # no build server: it would outlive the run and hold the work directory
+        call(["dotnet", "build", "-nologo", "-v", "quiet", "-c", "Release", "-o", dir / "bin",
+              "-p:UseSharedCompilation=false", "--disable-build-servers"], cwd=dir, env=self.env)
+        return {"csharp": ["dotnet", dir / "bin" / "driver.dll"]}
+
+
+LANGUAGES = {c.name: c for c in (Go, Python, TypeScript, Cpp, Java, Ruby, CSharp)}
 # run when -l is not given; the others are chosen with -l
 DEFAULT_LANGUAGES = ["go", "python", "ts", "cpp"]
 

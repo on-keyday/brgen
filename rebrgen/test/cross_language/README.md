@@ -9,13 +9,14 @@ ninja -C built/native/Debug install             # the generators in tool/ are us
 python test/cross_language/run.py               # all formats of test/inputs.json, 1 to 2 minutes
 python test/cross_language/run.py -f websocket  # regular expression for <file.bgn>:<format>
 python test/cross_language/run.py -l go,cpp -j 2
-python test/cross_language/run.py -l go,java,ruby  # languages that are not run by default
+python test/cross_language/run.py -l go,java,ruby,csharp  # languages that are not run by default
 python test/cross_language/run.py --source a.bgn:Format --input 01ff --input 80
 ```
 
 Without `-l`, runs go, python, ts and cpp. Needs clang++, go and node (22.18 or later, which
-runs `.ts` files); `-l java` also needs javac and java, `-l ruby` ruby. The exit code is 1 when
-there is a new difference or a problem (no code, or code that does not compile or load).
+runs `.ts` files); `-l java` also needs javac and java, `-l ruby` ruby, `-l csharp` the .NET 8
+SDK. The exit code is 1 when there is a new difference or a problem (no code, or code that does
+not compile or load).
 
 ## Inputs
 
