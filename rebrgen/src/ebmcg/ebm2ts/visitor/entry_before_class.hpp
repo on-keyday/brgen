@@ -111,6 +111,25 @@ namespace CODEGEN_NAMESPACE {
         return fn->kind == ebm::FunctionKind::ENCODE;
     }
 
+    // "export " for the declarations of a named struct. The name of an anonymous one
+    // (`attr :format:`) carries an IR id, which is not public API (ADR 0044).
+    inline std::string_view ts_struct_export(auto& ctx, const auto& struct_ref) {
+        auto decl = ctx.template get_field<"struct_decl">(struct_ref);
+        return decl && is_nil(decl->name) ? "" : "export ";
+    }
+
+    // Formats written inside the struct. The program block does not list them, so
+    // the enclosing struct emits them.
+    inline expected<void> ts_write_nested_types(auto& ctx, const ebm::StructDecl& decl, CodeWriter& w) {
+        if (auto nested = decl.nested_types()) {
+            for (auto& ref : nested->container) {
+                MAYBE(code, ctx.visit(ref));
+                w.write(code.to_writer());
+            }
+        }
+        return {};
+    }
+
     // Interfaces of the arms of every union field of the struct, innermost first.
     // No STRUCT_DECL visit reaches these structs, so the enclosing struct emits them.
     // Not exported: their names carry IR ids, which are not public API (ADR 0044).
@@ -726,6 +745,7 @@ DEFINE_VISITOR(entry_before) {
             return pass;
         }
         CodeWriter w;
+        MAYBE_VOID(nested, ts_write_nested_types(sctx, sctx.struct_decl, w));
         w.writeln("// struct ", sctx.identifier());
         // Same split as the default Statement_STRUCT_DECL (relocate_anon_inner_properties)
         if (sctx.struct_decl.has_related_variant()) {
@@ -741,8 +761,9 @@ DEFINE_VISITOR(entry_before) {
         using namespace CODEGEN_NAMESPACE;
         auto name = sctx.identifier();
         CodeWriter w;
+        MAYBE_VOID(nested, ts_write_nested_types(sctx, sctx.struct_decl, w));
         MAYBE_VOID(arms, ts_write_variant_interfaces(sctx, sctx.struct_decl, w));
-        w.writeln("export interface ", name, " {");
+        w.writeln(ts_struct_export(sctx, sctx.item_id), "interface ", name, " {");
         return w;
     };
 
@@ -772,15 +793,16 @@ DEFINE_VISITOR(entry_before) {
         const bool is_encode = fctx.func_decl.kind == ebm::FunctionKind::ENCODE;
         const bool is_decode = fctx.func_decl.kind == ebm::FunctionKind::DECODE;
         std::string fname = std::string(name);
+        const std::string_view export_ = has_parent ? ts_struct_export(fctx, from_weak(fctx.func_decl.parent_format)) : "export ";
         if (has_parent && (is_encode || is_decode)) {
             auto struct_name = std::string(fctx.identifier(fctx.func_decl.parent_format));
             fname = struct_name + "_" + std::string(name);
             if (is_encode) {
                 if (is_js) {
-                    w.writeln("export function ", fname, "(", params, ", obj) {");
+                    w.writeln(export_, "function ", fname, "(", params, ", obj) {");
                 }
                 else {
-                    w.writeln("export function ", fname, "(", params, ", obj: ", struct_name, "): void {");
+                    w.writeln(export_, "function ", fname, "(", params, ", obj: ", struct_name, "): void {");
                 }
                 return w;
             }
@@ -795,11 +817,11 @@ DEFINE_VISITOR(entry_before) {
             MAYBE(init, ts_struct_init_literal(fctx, fctx.func_decl.parent_format));
             const char* let_or_const = is_wrapper ? "let" : "const";
             if (is_js) {
-                w.writeln("export function ", fname, "(", params, ") {");
+                w.writeln(export_, "function ", fname, "(", params, ") {");
                 w.indent_writeln(let_or_const, " obj = ", init, ";");
             }
             else {
-                w.writeln("export function ", fname, "(", params, "): ", struct_name, " {");
+                w.writeln(export_, "function ", fname, "(", params, "): ", struct_name, " {");
                 w.indent_writeln(let_or_const, " obj: ", struct_name, " = ", init, ";");
             }
             return w;
@@ -843,14 +865,14 @@ DEFINE_VISITOR(entry_before) {
             combined_params.write(params);
         }
         if (is_js) {
-            w.writeln("export function ", prefix, fname, "(", combined_params, ") {");
+            w.writeln(export_, "function ", prefix, fname, "(", combined_params, ") {");
         }
         else {
             auto ret = return_type.to_string();
             if (ret.empty()) {
                 ret = "void";
             }
-            w.writeln("export function ", prefix, fname, "(", combined_params, "): ", ret, " {");
+            w.writeln(export_, "function ", prefix, fname, "(", combined_params, "): ", ret, " {");
         }
         return w;
     };
