@@ -54,5 +54,34 @@ DEFINE_VISITOR(Statement_STRUCT_DECL_after) {
     /*here to write the hook*/
     auto name = ctx.identifier(ctx.item_id);
     ctx.flags().debug_timing(name.c_str());
+    // Formats written inside this one (`inner :format:`, `x :format Item:`). The program
+    // block does not list them, so the enclosing struct emits them after itself.
+    auto nested = ctx.struct_decl.nested_types();
+    if (!nested || nested->container.empty() || !ctx.result) {
+        return pass;
+    }
+    for (auto& ref : nested->container) {
+        // A named nested format becomes a package-level Go type; refuse a name that
+        // another type of the package already has. Unnamed ones keep their numbered name.
+        MAYBE(nested_stmt, ctx.get(ref));
+        auto nested_struct = nested_stmt.body.struct_decl();
+        if (nested_struct && !is_nil(nested_struct->name)) {
+            auto nested_name = ctx.identifier(ref);
+            size_t same = 0;
+            for (auto& stmt : ctx.module().module().statements) {
+                if (stmt.body.kind != ebm::StatementKind::STRUCT_DECL && stmt.body.kind != ebm::StatementKind::ENUM_DECL) {
+                    continue;
+                }
+                if (ctx.identifier(stmt.id) == nested_name) {
+                    same++;
+                }
+            }
+            if (same > 1) {
+                return unexpect_error("nested format {} in {} has the same Go type name as another type of the package", nested_name, name);
+            }
+        }
+        MAYBE(code, ctx.visit(ref));
+        ctx.result->to_writer().write(code.to_writer());
+    }
     return pass;
 }
