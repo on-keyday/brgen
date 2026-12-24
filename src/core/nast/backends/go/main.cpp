@@ -1714,7 +1714,34 @@ namespace {
                     return {};
                 }
                 if (term->size() != 1) {
-                    return unexpect_loc_error(f, "multi-byte terminator needs peek on a reader");
+                    // 1 バイトずつ読んで溜め、末尾が終端になったところで止まる。最初に
+                    // 現れた終端で止まるので、slice の bytes.Index と同じ所で切れる
+                    // (終端の一部が途中に現れても、末尾の比較は読み進めるだけで済む)。
+                    // 終端は読み終えているので、終端の field には値を入れて読み飛ばす。
+                    auto term_bytes = derived_name("term", f);
+                    w.writeln(t, " = nil");
+                    w.writeln(term_bytes, " := []byte(", go_bytes(*term), ")");
+                    w.writeln("for {");
+                    {
+                        auto s = w.indent_scope();
+                        w.writeln("var b [1]byte");
+                        read_full("b[:]");
+                        w.writeln(t, " = append(", t, ", b[0])");
+                        w.writeln("if bytes.HasSuffix(", t, ", ", term_bytes, ") {");
+                        {
+                            auto s2 = w.indent_scope();
+                            w.writeln(t, " = ", t, "[:len(", t, ")-len(", term_bytes, ")]");
+                            if (!name_of(a, follow.next).empty()) {
+                                MAYBE(term_target, p.expr(lowering::field_ref(lc, follow.next)));
+                                w.writeln("copy(", term_target, "[:], ", term_bytes, ")");
+                            }
+                            w.writeln("break");
+                        }
+                        w.writeln("}");
+                    }
+                    w.writeln("}");
+                    consumed.insert(follow.next.id());
+                    return {};
                 }
                 // 1 バイトずつ読み、終端に当たったらそれを終端の field に入れて止まる。
                 auto sentinel = std::to_string(static_cast<unsigned char>((*term)[0]));
