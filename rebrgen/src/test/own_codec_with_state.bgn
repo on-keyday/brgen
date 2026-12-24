@@ -1,0 +1,25 @@
+# a format with its own encoder and decoder that uses a state, inside of another format
+
+state Limit:
+    max :u8
+
+limit :Limit
+
+format Limited:
+    value :u8
+
+    fn encode():
+        if value > limit.max:
+            error("too large")
+        output.put(value)
+
+    fn decode():
+        value = input.get(u8)
+        if value > limit.max:
+            error("too large")
+
+format Holder:
+    max :u8
+    limit.max = max
+    first :Limited
+    second :Limited

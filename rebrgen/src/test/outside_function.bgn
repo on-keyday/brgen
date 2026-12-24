@@ -1,0 +1,18 @@
+# functions declared outside of the formats: used before their declaration, and by each other
+
+format Checked:
+    kind :u8
+    isKnown(kind) == true
+    len :u8
+    body :[doubled(len)]u8
+
+fn doubled(v :u8) -> u64:
+    return addTwice(0, v)
+
+fn addTwice(base :u8, v :u8) -> u64:
+    return u64(base) + u64(v) + u64(v)
+
+fn isKnown(kind :u8) -> bool:
+    if kind == 1:
+        return true
+    return kind == 7

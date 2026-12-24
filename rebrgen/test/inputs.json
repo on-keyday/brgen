@@ -2022,5 +2022,53 @@
         "source": "$WORK_DIR/src/test/inline_format_bit_flags.bgn",
         "failure_case": false,
         "hex": true
+    },
+    {
+        "name": "outside_function_kind_1",
+        "binary": "$WORK_DIR/test/binary_data/outside_function/kind_1.dat",
+        "format_name": "Checked",
+        "source": "$WORK_DIR/src/test/outside_function.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "outside_function_kind_7_empty",
+        "binary": "$WORK_DIR/test/binary_data/outside_function/kind_7_empty.dat",
+        "format_name": "Checked",
+        "source": "$WORK_DIR/src/test/outside_function.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "outside_function_kind_unknown",
+        "binary": "$WORK_DIR/test/binary_data/outside_function/kind_unknown.dat",
+        "format_name": "Checked",
+        "source": "$WORK_DIR/src/test/outside_function.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "outside_function_body_short",
+        "binary": "$WORK_DIR/test/binary_data/outside_function/body_short.dat",
+        "format_name": "Checked",
+        "source": "$WORK_DIR/src/test/outside_function.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "own_codec_with_state_within",
+        "binary": "$WORK_DIR/test/binary_data/own_codec_with_state/within.dat",
+        "format_name": "Holder",
+        "source": "$WORK_DIR/src/test/own_codec_with_state.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "own_codec_with_state_over",
+        "binary": "$WORK_DIR/test/binary_data/own_codec_with_state/over.dat",
+        "format_name": "Holder",
+        "source": "$WORK_DIR/src/test/own_codec_with_state.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]
