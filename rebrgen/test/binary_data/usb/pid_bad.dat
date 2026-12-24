@@ -1,0 +1,4 @@
+# USBPacket: pid 0001, pid_reverse 1111 (not its complement)
+80 # sync
+1f # pid / pid_reverse
+00 00 # frame / crc

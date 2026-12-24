@@ -680,10 +680,20 @@ namespace {
         }
         if (auto u = e.as_any<Unary>()) {
             MAYBE(inner, sub(u.ref(a)->target, precedence::unary_operand<GoPrec>()));
-            if (u.ref(a)->op == UnaryOp::minus_sign) {
-                return "-" + inner;
+            if (type_of(u.ref(a)->target) == "bool") {
+                return "!" + inner;
             }
-            return (type_of(u.ref(a)->target) == "bool" ? "!" : "^") + inner;
+            auto out = (u.ref(a)->op == UnaryOp::minus_sign ? "-" : "^") + inner;
+            // 幅が Go の整数に無い符号なし整数 (u6 なら uint8 で持つ) は、上の余ったビットを
+            // 落とす。`!u6(0)` は 63 で、uint8 の ^0 (255) ではない。
+            auto t = e.ref(a)->type ? strip_wrappers(a, e.ref(a)->type).as_any<IntType>() : Node<IntType>{};
+            if (t && !t.ref(a)->is_signed) {
+                auto bits = t.ref(a)->bit_size;
+                if (bits < 64 && bits != 8 && bits != 16 && bits != 32) {
+                    return std::format("({} & {:#x})", out, (std::uint64_t{1} << bits) - 1);
+                }
+            }
+            return out;
         }
         if (auto c = e.as_any<Cast>()) {
             auto args = c.ref(a)->arguments.ref(a);

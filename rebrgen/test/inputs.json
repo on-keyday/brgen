@@ -662,5 +662,21 @@
         "source": "$WORK_DIR/src/test/method_call.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "usb_pid_ok",
+        "binary": "$WORK_DIR/test/binary_data/usb/pid_ok.dat",
+        "format_name": "USBPacket",
+        "source": "$WORK_DIR/../example/usb.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "usb_pid_bad",
+        "binary": "$WORK_DIR/test/binary_data/usb/pid_bad.dat",
+        "format_name": "USBPacket",
+        "source": "$WORK_DIR/../example/usb.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]
