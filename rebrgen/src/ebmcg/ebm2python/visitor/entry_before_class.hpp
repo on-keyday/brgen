@@ -226,6 +226,11 @@ DEFINE_VISITOR(entry_before) {
             MAYBE(d, ctx.visit(stmt_ref));
             body.writeln(d.to_writer());
         }
+        if (ctx.config().converts_f32_bits) {
+            // struct converts between f32 and the f64 that a float is, which sets the quiet bit
+            w.writeln("# A signaling NaN in an f32 field becomes a quiet one: its bytes change after decode and encode.");
+            w.writeln();
+        }
         if (ctx.config().needs_remaining_helper) {
             w.write_unformatted(R"(def _bgn_measurable(stream):
     if stream.seekable() or isinstance(stream, _BgnPeekReader):
@@ -327,6 +332,15 @@ def _bgn_remaining(stream):
             MAYBE(source, ctx.visit(extension->source));
             const std::uint64_t sign = std::uint64_t(1) << (extension->bits - 1);
             return CODE(std::format("((({} & 0x{:x}) ^ 0x{:x}) - 0x{:x})", source.to_string(), sign | (sign - 1), sign, sign));
+        }
+        MAYBE(float_bits, float_field_bits(ctx));
+        if (float_bits) {
+            MAYBE(source, ctx.visit(ctx.type_cast_desc.source_expr));
+            ctx.config().converts_f32_bits = ctx.config().converts_f32_bits || float_bits->bits == 32;
+            const std::string_view integer = float_bits->bits == 32 ? ">I" : ">Q";
+            const std::string_view floating = float_bits->bits == 32 ? ">f" : ">d";
+            return CODE(std::format("struct.unpack(\"{}\", struct.pack(\"{}\", {}))[0]", float_bits->to_float ? floating : integer,
+                                    float_bits->to_float ? integer : floating, tidy_condition_brace(source.to_string())));
         }
         // The way back: a negative integer is its low bits as an unsigned one
         MAYBE(cast_type, ctx.get(ctx.type));
