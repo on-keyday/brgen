@@ -1287,7 +1287,7 @@ state / input.align)、1 は number の leb128 で 2^56-1 が number で表せ�
 続けて input.align / state / input.xor を足して 35/134 (subrange_align が通る)。位置は
 Reader / Writer の `off - start` で、start は公開の関数を呼んだ時点の off (subrange の子にも
 引き継ぐ)。Go と違い、位置を引数で渡す形 (`Requirements` の `decode_offset`) は要らない。
-state は本体の引数で受け、公開の関数が `{} as State` を作って渡す。
+state は本体の引数で受け、公開の関数が `newState()` (member を 0 / false / 空で埋めたもの。format の member だけは作れないので undefined) を作って渡す。
 example/ と rebrgen/src/test/ の 352 本はどれも出力を出し、node で読み込めないのは
 feature_test/recurse_defs (定数の循環、.bgn 側) だけ。型の検査 (tsc) はこの環境に無い。
 

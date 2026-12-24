@@ -2136,6 +2136,7 @@ namespace {
         std::string name;
         std::string type;
         bool optional = false;
+        Node<Type> type_node;
     };
 
     expected<void> collect_members(TsPrinter& g, Node<Body> b, std::vector<Member>& order) {
@@ -2153,7 +2154,7 @@ namespace {
                 if (std::ranges::any_of(order, [&](auto& m) { return m.name == name; })) {
                     return unexpect_loc_error(f, "field {} is declared twice", name);
                 }
-                order.push_back(Member{.name = name, .type = t});
+                order.push_back(Member{.name = name, .type = t, .type_node = f.ref(a)->type});
                 continue;
             }
             if (auto c = s.as_any<ConditionalExpr>()) {
@@ -2217,7 +2218,7 @@ namespace {
                 auto n = local_name(name_of(a, sv));
                 *params += std::format(", {}: {}", n, t);
                 *args += ", " + n;
-                *fresh += std::format("const {} = {{}} as {};\n", n, t);
+                *fresh += std::format("const {} = new{}();\n", n, t);
             }
         }
         auto split = [](const std::string& lines) {
@@ -2543,7 +2544,43 @@ NAST_BACKEND_ENTRY(TsConfig) {
                             }
                         }
                         e.w.writeln("}");
-                        d.out = std::move(e);
+                        e.w.writeln("");
+                        // 公開の関数が作る state の初期値。読む前に代入されない member が
+                        // undefined のままだと、比較や算術が黙って別の意味になる (NaN、=== の偽)。
+                        e.w.writeln("function new", type_name_of(name), "(): ", type_name_of(name), " {");
+                        {
+                            auto ind = e.w.indent_scope();
+                            e.w.writeln("return {");
+                            {
+                                auto ind2 = e.w.indent_scope();
+                                for (auto& m : order) {
+                                    std::string init;
+                                    auto mt = strip_wrappers(a, m.type_node);
+                                    auto stt = mt.as_any<StructType>();
+                                    if (stt && stt.ref(a)->base.as_any<State>()) {
+                                        init = "new" + m.type + "()";
+                                    }
+                                    else if (stt && stt.ref(a)->base.as_any<Format>()) {
+                                        // format の値は作れない。代入前に読めば TypeError で止まる
+                                        // (黙って別の意味にはならない)。
+                                        init = std::format("undefined as unknown as {}", m.type);
+                                    }
+                                    else if (auto dv = sp.default_value(m.type_node)) {
+                                        init = *dv;
+                                    }
+                                    else {
+                                        d.skipped = std::format("state member {}: {}", m.name, dv.error().message);
+                                        break;
+                                    }
+                                    e.w.writeln(field_name(m.name), ": ", init, ",");
+                                }
+                            }
+                            e.w.writeln("};");
+                        }
+                        e.w.writeln("}");
+                        if (d.skipped.empty()) {
+                            d.out = std::move(e);
+                        }
                     }
                     decls.push_back(std::move(d));
                     continue;
