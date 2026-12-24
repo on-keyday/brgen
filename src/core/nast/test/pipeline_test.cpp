@@ -15,6 +15,7 @@
 #include "../lowering/bit_group.hpp"
 #include "../lowering/enum_defined.hpp"
 #include "../lowering/field_io.hpp"
+#include "../lowering/implicit_int.hpp"
 #include "../lowering/self_ref.hpp"
 #include "../node/build.h"
 #include "../node/console.h"
@@ -622,6 +623,99 @@ namespace {
         }
     }
 
+    // ---- bind/typer: 型の無いリテラルで定義した名前 -----------------------
+
+    // 型の綴り (u8 / u16 / bool)。それ以外は種類名。
+    std::string int_type_text(Arena& a, Node<Type> t) {
+        if (!t) {
+            return "(なし)";
+        }
+        t = strip_wrappers(a, t);
+        if (auto it = t.as_any<IntType>()) {
+            return std::format("{}{}", it.ref(a)->is_signed ? "i" : "u", it.ref(a)->bit_size);
+        }
+        if (t.as_any<BoolType>()) {
+            return "bool";
+        }
+        return std::string(to_string(t.type()));
+    }
+
+    void test_literal_local(const std::filesystem::path& dir) {
+        print_line("bind/typer 型の無いリテラルの定義 (literal_local.bgn)");
+        Program p;
+        load(p, dir, "literal_local.bgn");
+        auto& a = p.arena;
+
+        // `use_x := x` の右辺 (x の参照) の型。
+        std::map<std::string, std::string> got;
+        each<VariableDefinition>(p, [&](Node<VariableDefinition> vd) {
+            auto name = std::string(ident_text(a, vd.ref(a)->name));
+            if (!name.starts_with("use_")) {
+                return;
+            }
+            auto v = vd.ref(a)->value;
+            got[name.substr(4)] = int_type_text(a, v ? v.ref(a)->type : Node<Type>{});
+        });
+
+        // 期待は元の typing (src/core/middle/typing.cpp) の規則:
+        // define_assign / const_assign / in_assign は int_literal_to_int_type
+        // (:272 / :279 / :291) で、値が収まる最小のバイト境界幅の符号なし整数。
+        check_eq(got["v0"], "u8", "x := 0 は u8");
+        check_eq(got["v255"], "u8", "x := 255 は u8");
+        check_eq(got["v256"], "u16", "x := 256 は u16");
+        check_eq(got["v65535"], "u16", "x := 65535 は u16");
+        check_eq(got["v65536"], "u32", "x := 65536 は u32");
+        check_eq(got["vmax"], "u64", "x := 0xffffffffffffffff は u64");
+        // - は型を変えない (typing.cpp:788)。リテラル 1 の幅になる。
+        check_eq(got["vneg"], "u8", "x := -1 は 1 の幅 (u8)");
+        // リテラル同士の演算は両辺をそれぞれの幅にして広い方 (typing.cpp:144)。
+        // 1 << 8 は 1 と 8 がどちらも u8 なので u8 (値は収まらない)。
+        check_eq(got["vshift"], "u8", "x := 1 << 8 は u8");
+        check_eq(got["vbool"], "bool", "x := true は bool");
+        // 文字リテラルは符号点の幅 (typing.cpp:1533)。
+        check_eq(got["vchar"], "u8", "x := 'a' は u8");
+        check_eq(got["c70000"], "u32", "x ::= 70000 は u32");
+        check_eq(got["i"], "u16", "for i in 300 の i は u16");
+    }
+
+    // ---- lowering/implicit_int ---------------------------------------------
+
+    void test_implicit_int(const std::filesystem::path& dir) {
+        print_line("lowering/implicit_int (implicit_int.bgn)");
+        Program p;
+        load(p, dir, "implicit_int.bgn");
+        auto& a = p.arena;
+        lowering::Context c{a, p.tables};
+        for (auto& m : p.modules) {
+            lowering::pick_implicit_ints(c, m);
+        }
+        auto length_of = [&](std::string_view field) {
+            auto f = field_named(p, field);
+            auto arr = f ? strip_wrappers(a, f.ref(a)->type).as_any<ArrayType>() : Node<ArrayType>{};
+            return arr ? arr.ref(a)->length : Node<Expr>{};
+        };
+        auto lowered = [&](Node<Expr> e) -> std::string {
+            auto* got = e ? p.tables.table<LoweredImplicitInt>().get(e) : nullptr;
+            return got ? unparse_node(a, got->expr) : "(なし)";
+        };
+        check_eq(lowered(length_of("by_one")), "one.u64()", "候補が 1 つならそれ");
+        // 長さは欲しい型が無い。整数を返す候補が 2 つで決まらないので拾わない。
+        check_eq(lowered(length_of("by_two")), "(なし)", "候補が 2 つで欲しい型が無ければ拾わない");
+        std::string why;
+        lowering::lower_implicit_int(c, length_of("by_two"), nullref, &why);
+        check(why.find("2 cast methods") != std::string::npos, "拾わない理由に候補の数が出る (" + why + ")");
+        // 名前と戻り値の幅が合わない fn は cast method ではない (元の is_cast)。
+        check_eq(lowered(length_of("by_nc")), "(なし)", "名前と戻り値の型が違う fn は候補にならない");
+        // 比較は拾わない (元の front end が型の誤りとして拒否する形)。
+        std::string cmp;
+        each<Binary>(p, [&](Node<Binary> b) {
+            if (b.ref(a)->op == BinaryOp::equal) {
+                cmp = lowered(b.ref(a)->left);
+            }
+        });
+        check_eq(cmp, "(なし)", "整数との比較は拾わない");
+    }
+
     // input.align: 揃える単位と、それを使う format が位置を要ること。
     void test_align(const std::filesystem::path& dir) {
         print_line("input.align (align.bgn)");
@@ -922,6 +1016,8 @@ int main(int argc, char** argv) {
     test_routed_bit_group(dir);
     test_bit_layout(dir);
     test_align(dir);
+    test_literal_local(dir);
+    test_implicit_int(dir);
     test_query(dir);
     test_corpus(dir);
     print_line("");

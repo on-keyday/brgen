@@ -1,0 +1,27 @@
+# 型の無いリテラルで定義した名前の型 (元の typing の int_literal_to_int_type)。
+# 名前を参照する側 (use_*) の型を pipeline_test が見る。
+fn literal_locals():
+    v0 := 0
+    v255 := 255
+    v256 := 256
+    v65535 := 65535
+    v65536 := 65536
+    vmax := 0xffffffffffffffff
+    vneg := -1
+    vshift := 1 << 8
+    vbool := true
+    vchar := 'a'
+    c70000 ::= 70000
+    use_v0 := v0
+    use_v255 := v255
+    use_v256 := v256
+    use_v65535 := v65535
+    use_v65536 := v65536
+    use_vmax := vmax
+    use_vneg := vneg
+    use_vshift := vshift
+    use_vbool := vbool
+    use_vchar := vchar
+    use_c70000 := c70000
+    for i in 300:
+        use_i := i

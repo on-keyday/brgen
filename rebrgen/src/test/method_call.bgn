@@ -1,0 +1,43 @@
+# Format methods and stage-1 implicit conversions (format value read as an integer).
+# Lengths are decided by the method results; the inputs are built from the
+# LEB128 rule and the arithmetic written in each comment, not from a generator.
+
+format Leb:
+    value :u64
+    fn decode():
+        value = 0
+        shift := u8(0)
+        for:
+            shift < 64
+            b := input.get()
+            value = value | u64(b & 0x7f) << shift
+            if b & 0x80 == 0:
+                break
+            shift = shift + 7
+    fn encode():
+        v := value
+        for:
+            if v < 0x80:
+                output.put(u8(v))
+                break
+            output.put(u8(v & 0x7f) | 0x80)
+            v = v >> 7
+    fn u64() -> u64:
+        return value
+
+# A method of the same format, called bare: length = n * 2.
+format MethodSelf:
+    n :u8
+    fn double() -> u8:
+        return n * 2
+    data :[double()]u8
+
+# A method of another format, called on a field: length = len.
+format MethodOther:
+    len :Leb
+    data :[len.u64()]u8
+
+# A format value as an array length (implicit len.u64()).
+format ImplicitLen:
+    len :Leb
+    data :[len]u8

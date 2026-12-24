@@ -320,6 +320,18 @@
             "description": "x.is_defined answered as a comparison against every member of the enum. Produced on demand by lowering/"
         },
         {
+            "name": "LoweredImplicitInt",
+            "over": "Expr",
+            "storage": "sparse",
+            "fields": [
+                {
+                    "name": "expr",
+                    "type": "Node<Expr>"
+                }
+            ],
+            "description": "A format-typed expression used where an integer is expected (an array length, a comparison with an integer), answered as a call of the format's cast method (`len.u64()`). Produced on demand by lowering/"
+        },
+        {
             "name": "LoweredRangeCompare",
             "over": "Binary",
             "storage": "sparse",

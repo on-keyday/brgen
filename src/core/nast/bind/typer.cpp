@@ -74,7 +74,10 @@ namespace brgen::nast::bind {
                 // for x in c の束縛。型は container 側から決まる。
                 return iteration_type(type_of_expr(d->value));
             }
-            return type_of_expr(d->value);
+            // `x := 0` / `x ::= 300`。リテラルの型のままにせず、値が収まる最小の
+            // バイト境界幅の符号なし整数にする (元の define_assign / const_assign の
+            // int_literal_to_int_type、src/core/middle/typing.cpp:272 / :279)。
+            return literal_int_type(a, type_of_expr(d->value));
         }
         if (auto fn = decl.as_any<Function>()) {
             auto d = fn.ref(a);
@@ -474,6 +477,26 @@ namespace brgen::nast::bind {
         return type_of_decl(found);
     }
 
+    // prefix_integer は 0x / 0b / 0o の前置も読む。
+    Node<Type> literal_int_type(Arena& a, Node<Type> t) {
+        auto lit = t.as_any<IntLiteralType>();
+        if (!lit) {
+            return t;
+        }
+        auto d = lit.ref(a);
+        std::uint64_t value = 0;
+        auto raw = d->base.ref(a);
+        if (!raw || !::futils::number::prefix_integer(raw->value, value)) {
+            return t;
+        }
+        auto res = a.make<IntType>(a.header_at(t.id())->loc);
+        auto rd = res;
+        rd->bit_size = aligned_bit(::futils::binary::log2i(value));
+        rd->is_signed = false;
+        rd->endian = Endian::unspec;
+        return res;
+    }
+
     // 整数リテラルの型を、相手が整数型ならその幅に合わせる。
     // 例: `x :u8` に対する `x == 3` の 3 は u8 として扱う。
     // 元の int_type_fitting は型ノードを書き換えるが、こちらは結果を返すだけ。
@@ -487,19 +510,7 @@ namespace brgen::nast::bind {
             return other;
         }
         // 相手もリテラルなら、値が収まる最小のバイト境界幅の符号なし整数にする。
-        // prefix_integer は 0x / 0b / 0o の前置も読む。
-        auto d = lit.ref(a);
-        std::uint64_t value = 0;
-        auto raw = d->base.ref(a);
-        if (!raw || !::futils::number::prefix_integer(raw->value, value)) {
-            return t;
-        }
-        auto res = a.make<IntType>(a.header_at(t.id())->loc);
-        auto rd = res;
-        rd->bit_size = aligned_bit(::futils::binary::log2i(value));
-        rd->is_signed = false;
-        rd->endian = Endian::unspec;
-        return res;
+        return literal_int_type(a, t);
     }
 
     Node<Type> Typer::common_type(Node<Type> l, Node<Type> r) {

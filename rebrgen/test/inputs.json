@@ -734,5 +734,133 @@
         "source": "$WORK_DIR/src/test/routed_bits_next_group.bgn",
         "failure_case": false,
         "hex": true
+    },
+    {
+        "name": "available_precedence_and_invalid",
+        "binary": "$WORK_DIR/test/binary_data/available_precedence/and_kind2_flag1.dat",
+        "format_name": "AvailableAnd",
+        "source": "$WORK_DIR/src/test/available_precedence.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "available_precedence_and_valid",
+        "binary": "$WORK_DIR/test/binary_data/available_precedence/and_kind2_flag0.dat",
+        "format_name": "AvailableAnd",
+        "source": "$WORK_DIR/src/test/available_precedence.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "available_precedence_and_absent",
+        "binary": "$WORK_DIR/test/binary_data/available_precedence/and_kind3_flag0.dat",
+        "format_name": "AvailableAnd",
+        "source": "$WORK_DIR/src/test/available_precedence.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "available_precedence_not_invalid",
+        "binary": "$WORK_DIR/test/binary_data/available_precedence/not_kind2_flag1.dat",
+        "format_name": "AvailableNot",
+        "source": "$WORK_DIR/src/test/available_precedence.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "available_precedence_not_valid",
+        "binary": "$WORK_DIR/test/binary_data/available_precedence/not_kind3_flag1.dat",
+        "format_name": "AvailableNot",
+        "source": "$WORK_DIR/src/test/available_precedence.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "method_self_ok",
+        "binary": "$WORK_DIR/test/binary_data/method_call/self_ok.dat",
+        "format_name": "MethodSelf",
+        "source": "$WORK_DIR/src/test/method_call.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "method_self_short",
+        "binary": "$WORK_DIR/test/binary_data/method_call/self_short.dat",
+        "format_name": "MethodSelf",
+        "source": "$WORK_DIR/src/test/method_call.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "method_other_ok",
+        "binary": "$WORK_DIR/test/binary_data/method_call/other_ok.dat",
+        "format_name": "MethodOther",
+        "source": "$WORK_DIR/src/test/method_call.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "method_clash_ok",
+        "binary": "$WORK_DIR/test/binary_data/method_call/clash_ok.dat",
+        "format_name": "MethodClash",
+        "source": "$WORK_DIR/src/test/method_clash.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "method_clash_short",
+        "binary": "$WORK_DIR/test/binary_data/method_call/clash_short.dat",
+        "format_name": "MethodClash",
+        "source": "$WORK_DIR/src/test/method_clash.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "implicit_len_0",
+        "binary": "$WORK_DIR/test/binary_data/method_call/len_0.dat",
+        "format_name": "ImplicitLen",
+        "source": "$WORK_DIR/src/test/method_call.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "implicit_len_1",
+        "binary": "$WORK_DIR/test/binary_data/method_call/len_1.dat",
+        "format_name": "ImplicitLen",
+        "source": "$WORK_DIR/src/test/method_call.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "implicit_len_127",
+        "binary": "$WORK_DIR/test/binary_data/method_call/len_127.dat",
+        "format_name": "ImplicitLen",
+        "source": "$WORK_DIR/src/test/method_call.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "implicit_len_128",
+        "binary": "$WORK_DIR/test/binary_data/method_call/len_128.dat",
+        "format_name": "ImplicitLen",
+        "source": "$WORK_DIR/src/test/method_call.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "implicit_len_short",
+        "binary": "$WORK_DIR/test/binary_data/method_call/len_short.dat",
+        "format_name": "ImplicitLen",
+        "source": "$WORK_DIR/src/test/method_call.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "implicit_len_cut",
+        "binary": "$WORK_DIR/test/binary_data/method_call/len_cut.dat",
+        "format_name": "ImplicitLen",
+        "source": "$WORK_DIR/src/test/method_call.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]

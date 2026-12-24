@@ -1,0 +1,4 @@
+# AvailableAnd: kind=2 (v :u16), flag=0. flag == 0 && available(v) holds
+02 # kind
+00 07 # v :u16
+00 # flag
