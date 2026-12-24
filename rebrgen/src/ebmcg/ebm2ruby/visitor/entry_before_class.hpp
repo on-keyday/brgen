@@ -195,6 +195,17 @@ DEFINE_VISITOR(entry_before) {
         }
         CodeWriter w;
         w.writeln("def ", func_name, "(", params, ")");
+        if (fctx.func_decl.kind == ebm::FunctionKind::DECODE) {
+            MAYBE(needed, ebmcodegen::util::needs_remaining_length(fctx, fctx.item_id));
+            if (needed) {
+                fctx.config().needs_remaining_helper = true;
+                MAYBE(input, fctx.get_field<"container.0">(&fctx.func_decl.params));
+                auto io_ = fctx.identifier(input);
+                w.indent_writeln("# This needs the length of the rest of the input: if ", io_, " cannot seek,");
+                w.indent_writeln("# all of it is read, and this does not return before the input ends.");
+                w.indent_writeln(io_, " = _bgn_measurable(", io_, ")");
+            }
+        }
         return w;
     };
 
@@ -298,10 +309,57 @@ DEFINE_VISITOR(entry_before) {
         w.indent_writeln("return data");
         w.writeln("end");
         w.writeln();
+        CodeWriter body;
         for (auto& stmt_ref : ctx.block.container) {
             MAYBE(d, ctx.visit(stmt_ref));
-            w.writeln(d.to_writer());
+            body.writeln(d.to_writer());
         }
+        if (ctx.config().needs_can_read_helper) {
+            w.write_unformatted(R"(def _bgn_can_read(stream, size)
+    return stream.size - stream.pos >= size if stream.is_a?(StringIO)
+    return !stream.eof? if size == 1
+    data = stream.read(size) || ""
+    stream.ungetbyte(data)
+    return data.bytesize >= size
+end
+
+)");
+        }
+        if (ctx.config().needs_remaining_helper) {
+            w.write_unformatted(R"(# A stream that cannot seek. The rest of it is read into memory when its length is needed.
+class BgnUnseekableReader
+    def initialize(stream)
+        @stream = stream
+    end
+    def read(*args)
+        return @stream.read(*args)
+    end
+    def ungetbyte(byte)
+        @stream.ungetbyte(byte)
+    end
+    def eof?
+        return @stream.eof?
+    end
+    def remaining
+        @stream = StringIO.new((@stream.read || "").b) unless @stream.is_a?(StringIO)
+        return @stream.size - @stream.pos
+    end
+end
+
+def _bgn_measurable(stream)
+    return stream if stream.is_a?(StringIO) || stream.is_a?(BgnUnseekableReader)
+    return stream if stream.is_a?(IO) && stream.stat.file?
+    return BgnUnseekableReader.new(stream)
+end
+
+def _bgn_remaining(stream)
+    return stream.remaining if stream.is_a?(BgnUnseekableReader)
+    return stream.size - stream.pos
+end
+
+)");
+        }
+        w.write(body);
         return w;
     };
 
@@ -324,6 +382,12 @@ DEFINE_VISITOR(entry_before) {
             ebmcodegen::util::append_runtime_offset(ctx, ctx.read_data.io_ref, w, size_str);
         }
         return w;
+    };
+
+    config.get_remaining_bytes_custom = [](Context_Expression_GET_REMAINING_BYTES& ctx) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        ctx.config().needs_remaining_helper = true;
+        return CODE("_bgn_remaining(", ctx.identifier(ctx.io_ref), ")");
     };
 
     // Read bytes array: io.read(n).bytes

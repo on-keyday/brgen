@@ -226,7 +226,23 @@ DEFINE_VISITOR(entry_before) {
             MAYBE(d, ctx.visit(stmt_ref));
             body.writeln(d.to_writer());
         }
-        if (ctx.config().needs_peek_reader) {
+        if (ctx.config().needs_remaining_helper) {
+            w.write_unformatted(R"(def _bgn_measurable(stream):
+    if stream.seekable() or isinstance(stream, _BgnPeekReader):
+        return stream
+    return _BgnPeekReader(stream)
+
+def _bgn_remaining(stream):
+    if isinstance(stream, _BgnPeekReader):
+        return stream.remaining()
+    current = stream.tell()
+    end = stream.seek(0, 2)
+    stream.seek(current)
+    return end - current
+
+)");
+        }
+        if (ctx.config().needs_peek_reader || ctx.config().needs_remaining_helper) {
             w.write_unformatted(R"(class _BgnPeekReader:
     """A stream that cannot seek, with bytes put back in front of it."""
     def __init__(self, stream):
@@ -248,6 +264,11 @@ DEFINE_VISITOR(entry_before) {
         data = self.read(size)
         self.unread(data)
         return data
+    def remaining(self):
+        """Reads the rest of the stream into memory the first time."""
+        if not isinstance(self.stream, io.BytesIO):
+            self.stream = io.BytesIO(self.stream.read())
+        return builtins.len(self.ahead) + self.stream.getbuffer().nbytes - self.stream.tell()
 
 )");
         }
@@ -341,7 +362,6 @@ DEFINE_VISITOR(entry_before) {
         // lowered がある場合 (bit_fields等) は lowered に委譲
         if (ctx.read_data.lowered_statement()) return pass;
         const bool track_offset = !ctx.read_data.attribute.is_peek();
-        MAYBE(size_str, get_size_str(ctx, ctx.read_data.size));
         CodeWriter w;
         if (auto dyn = ctx.read_data.size.ref(); dyn && ctx.is(ebm::ExpressionKind::GET_REMAINING_BYTES, *dyn)) {
             w.writeln(target.to_writer(), " = ", io_, ".read()");
@@ -350,6 +370,7 @@ DEFINE_VISITOR(entry_before) {
             }
             return w;
         }
+        MAYBE(size_str, get_size_str(ctx, ctx.read_data.size));
         if (ctx.read_data.attribute.is_peek()) {
             w.writeln(target.to_writer(), " = ", io_, ".read(", size_str, ")");
         }
@@ -376,6 +397,11 @@ DEFINE_VISITOR(entry_before) {
             }
         }
         return w;
+    };
+    config.get_remaining_bytes_custom = [](Context_Expression_GET_REMAINING_BYTES& ctx) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        ctx.config().needs_remaining_helper = true;
+        return CODE("_bgn_remaining(", ctx.identifier(ctx.io_ref), ")");
     };
     config.length_mismatch_wrapper = [](Context_Statement_LENGTH_CHECK& lctx, Result target, Result expected_len, std::string layer_str) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
