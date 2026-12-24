@@ -520,6 +520,17 @@ DEFINE_VISITOR(entry_before) {
         }
         return CODELINE(base_text, ".", method_name, "(", value_w.to_writer(), ")", actx.config().endof_statement);
     };
+    // std::get throws if the value is of another type
+    config.variant_setter_guard = [](Context_Statement_BLOCK& bctx, const VariantUnwrap& unwrap) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        MAYBE(value, bctx.visit(unwrap.value));
+        MAYBE(type, bctx.visit(unwrap.member));
+        CodeWriter w;
+        w.writeln("if (!std::holds_alternative<", type.to_writer(), ">(", value.to_writer(), ")) {");
+        w.indent_writeln("return false;");
+        w.writeln("}");
+        return w;
+    };
     // `Uint64(variant)` is invalid C++; emit `std::get<Uint64>(variant)`
     // for casts that extract a member out of a pure VARIANT type.
     // (Casts in the opposite direction — member -> variant — work via
