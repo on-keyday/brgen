@@ -19,6 +19,8 @@ bool in_property_setter = false;
 // Emits a check in front of a block that sets a member of a union field: leave the setter if the
 // value is of another member. In front, so that a refused value changes nothing.
 std::function<expected<Result>(Context_Statement_BLOCK& ctx, const ebmcodegen::util::VariantUnwrap& unwrap)> variant_setter_guard;
+// ruby has `next`
+std::string continue_keyword = "continue";
 bool methods_inner_class = false;
 std::string bool_true = "true";
 std::string bool_false = "false";

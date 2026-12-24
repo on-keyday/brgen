@@ -37,6 +37,7 @@ DEFINE_VISITOR(entry_before) {
     // Ruby uses `elsif` for else-if chains and a single closing `end`.
     config.use_elif = true;
     config.elif_keyword = "elsif";
+    config.continue_keyword = "next";
     config.single_end_for_if_chain = true;
 
     // Statement terminator (Ruby uses newlines).
