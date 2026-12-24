@@ -183,7 +183,7 @@ std::function<expected<Result>(Context_Statement_ERROR_REPORT& ctx)> error_repor
 std::string native_endian_check = "";
 // Value representing little-endian in a dynamic endian variable (integer: 0=big, 1=little, 2=native).
 std::string little_endian_value = "1";
-// Override the entire IS_LITTLE_ENDIAN expression generation.
+// Override IS_LITTLE_ENDIAN expression generation; return pass for the default.
 std::function<expected<Result>(Context_Expression_IS_LITTLE_ENDIAN& ctx)> is_little_endian_visitor;
 
 std::function<expected<Result>(Context_Expression_CALL& ctx)> call_custom;

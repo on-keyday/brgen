@@ -22,8 +22,7 @@
 DEFINE_VISITOR(Expression_IS_LITTLE_ENDIAN) {
     using namespace CODEGEN_NAMESPACE;
     if (ctx.config().is_little_endian_visitor) {
-        MAYBE(res, ctx.config().is_little_endian_visitor(ctx));
-        return res;
+        CALL_OR_PASS(res, ctx.config().is_little_endian_visitor(ctx));
     }
     if (is_nil(ctx.endian_expr)) {
         // Native endianness: emit the configured runtime check expression.
@@ -39,9 +38,15 @@ DEFINE_VISITOR(Expression_IS_LITTLE_ENDIAN) {
     }
     // Dynamic endian: the ENDIAN_VARIABLE pointed to by endian_expr was lowered to a
     // variable declaration whose identifier is associated with that StatementRef.
-    // The variable holds an integer where 1 == little-endian (matching ebmgen order_value).
+    // The variable keeps the type of the assigned value: a bool (true: little-endian), or
+    // an integer where 1 == little-endian (matching ebmgen order_value).
     auto var_name = ctx.identifier(ctx.endian_expr);
     CodeWriter w;
+    MAYBE(value_type, ctx.get_field<"endian_variable.dynamic_expr.type">(ctx.endian_expr));
+    if (ctx.is(ebm::TypeKind::BOOL, value_type)) {
+        w.write(var_name);
+        return w;
+    }
     w.write(var_name, " == ", ctx.config().little_endian_value);
     return w;
 }

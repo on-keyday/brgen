@@ -777,14 +777,6 @@ DEFINE_VISITOR(entry_before) {
     };
 
     // Endian
-    config.is_little_endian_visitor = [](Context_Expression_IS_LITTLE_ENDIAN& lctx) -> expected<Result> {
-        using namespace CODEGEN_NAMESPACE;
-        if (is_nil(lctx.endian_expr)) {
-            return Result("System.BitConverter.IsLittleEndian");
-        }
-        auto var = lctx.identifier(lctx.endian_expr);
-        return CODE(var, " == 1");
-    };
     config.native_endian_check = "System.BitConverter.IsLittleEndian";
     config.little_endian_value = "1";
 
