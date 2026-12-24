@@ -539,6 +539,19 @@ DEFINE_VISITOR(entry_before) {
         vctx.config().decl_toplevel.push_back(std::move(impl_w));
         return Result(enum_name + lifetime);
     };
+    // `conf ::= llama2_state.conf` moved a struct out of the state (E0507)
+    config.variable_initial_value_wrapper = [](Context_Statement_VARIABLE_DECL& vctx, Result initial_value) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        MAYBE(value, vctx.get(vctx.var_decl.initial_value));
+        if (value.body.kind != ebm::ExpressionKind::MEMBER_ACCESS) {
+            return initial_value;
+        }
+        MAYBE(clone_value, ebm2rust::needs_clone(vctx, vctx.var_decl.initial_value));
+        if (!clone_value) {
+            return initial_value;
+        }
+        return Result(CODE(initial_value.to_writer(), ".clone()"));
+    };
     // append_visitor は _visitor 系で MAYBE 経由で dispatch されるため
     // `pass` を返すと default にフォールバックせずエラー扱いになる。
     // よって default の `<target>.push(<value>)` も自分で emit する必要がある。
