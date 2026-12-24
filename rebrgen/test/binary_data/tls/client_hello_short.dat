@@ -1,0 +1,10 @@
+# the ClientHello of client_hello.dat (RFC 8448, section 3 (Simple 1-RTT Handshake)), cut in the middle of its extensions
+# made from the RFC data: it is too short for its Extensions length
+03 03 cb 34 ec b1 e7 81 63 ba 1c 38 c6 da cb 19
+6a 6d ff a2 1a 8d 99 12 ec 18 a2 ef 62 83 02 4d
+ec e7 00 00 06 13 01 13 03 13 02 01 00 00 91 00
+00 00 0b 00 09 00 00 06 73 65 72 76 65 72 ff 01
+00 01 00 00 0a 00 14 00 12 00 1d 00 17 00 18 00
+19 01 00 01 01 01 02 01 03 01 04 00 23 00 00 00
+33 00 26 00 24 00 1d 00 20 99 38 1d e5 60 e4 bd
+43 d2 3d 8e 43 5a 7d

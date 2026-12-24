@@ -2822,5 +2822,157 @@
         "source": "$WORK_DIR/src/test/recursive_vector.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "tls_client_hello",
+        "binary": "$WORK_DIR/test/binary_data/tls/client_hello.dat",
+        "format_name": "ClientHello",
+        "source": "$WORK_DIR/../example/tls_record.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "tls_server_hello",
+        "binary": "$WORK_DIR/test/binary_data/tls/server_hello.dat",
+        "format_name": "ServerHello",
+        "source": "$WORK_DIR/../example/tls_record.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "tls_encrypted_extensions",
+        "binary": "$WORK_DIR/test/binary_data/tls/encrypted_extensions.dat",
+        "format_name": "EncryptedExtensions",
+        "source": "$WORK_DIR/../example/tls_record.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "tls_certificate",
+        "binary": "$WORK_DIR/test/binary_data/tls/certificate.dat",
+        "format_name": "Certificate",
+        "source": "$WORK_DIR/../example/tls_record.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "tls_certificate_verify",
+        "binary": "$WORK_DIR/test/binary_data/tls/certificate_verify.dat",
+        "format_name": "CertificateVerify",
+        "source": "$WORK_DIR/../example/tls_record.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "tls_finished",
+        "binary": "$WORK_DIR/test/binary_data/tls/finished.dat",
+        "format_name": "Finished",
+        "source": "$WORK_DIR/../example/tls_record.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "tls_new_session_ticket",
+        "binary": "$WORK_DIR/test/binary_data/tls/new_session_ticket.dat",
+        "format_name": "NewSessionTicket",
+        "source": "$WORK_DIR/../example/tls_record.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "tls_key_update",
+        "binary": "$WORK_DIR/test/binary_data/tls/key_update.dat",
+        "format_name": "KeyUpdate",
+        "source": "$WORK_DIR/../example/tls_record.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "tls_alert",
+        "binary": "$WORK_DIR/test/binary_data/tls/alert.dat",
+        "format_name": "Alert",
+        "source": "$WORK_DIR/../example/tls_record.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "tls_record",
+        "binary": "$WORK_DIR/test/binary_data/tls/record.dat",
+        "format_name": "TLSRecord",
+        "source": "$WORK_DIR/../example/tls_record.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "tls_client_hello_short",
+        "binary": "$WORK_DIR/test/binary_data/tls/client_hello_short.dat",
+        "format_name": "ClientHello",
+        "source": "$WORK_DIR/../example/tls_record.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "tls_client_hello_extensions_too_long",
+        "binary": "$WORK_DIR/test/binary_data/tls/client_hello_extensions_too_long.dat",
+        "format_name": "ClientHello",
+        "source": "$WORK_DIR/../example/tls_record.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "tls_client_hello_extensions_too_short",
+        "binary": "$WORK_DIR/test/binary_data/tls/client_hello_extensions_too_short.dat",
+        "format_name": "ClientHello",
+        "source": "$WORK_DIR/../example/tls_record.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "tls_record_short",
+        "binary": "$WORK_DIR/test/binary_data/tls/record_short.dat",
+        "format_name": "TLSRecord",
+        "source": "$WORK_DIR/../example/tls_record.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "dtls_alert_record",
+        "binary": "$WORK_DIR/test/binary_data/dtls/alert_record.dat",
+        "format_name": "DTLSPlaintext",
+        "source": "$WORK_DIR/../example/dtls_record.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "dtls_alert_record_short",
+        "binary": "$WORK_DIR/test/binary_data/dtls/alert_record_short.dat",
+        "format_name": "DTLSPlaintext",
+        "source": "$WORK_DIR/../example/dtls_record.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "tls_ech_config",
+        "binary": "$WORK_DIR/test/binary_data/tls_ech/ech_config.dat",
+        "format_name": "ECHConfig",
+        "source": "$WORK_DIR/../example/tls_ech.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "tls_ech_config_length",
+        "binary": "$WORK_DIR/test/binary_data/tls_ech/ech_config_length.dat",
+        "format_name": "ECHConfig",
+        "source": "$WORK_DIR/../example/tls_ech.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "tls_ech_client_hello_outer",
+        "binary": "$WORK_DIR/test/binary_data/tls_ech/ech_client_hello_outer.dat",
+        "format_name": "ECHClientHello",
+        "source": "$WORK_DIR/../example/tls_ech.bgn",
+        "failure_case": false,
+        "hex": true
     }
 ]
