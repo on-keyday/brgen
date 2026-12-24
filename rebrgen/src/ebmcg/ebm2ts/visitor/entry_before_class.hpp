@@ -1290,6 +1290,12 @@ DEFINE_VISITOR(entry_before) {
         else if (right_bigint && !left_bigint) {
             left = CODE("BigInt(", left.to_writer(), ")");
         }
+        // bigint has no width, so bits shifted out at the top would stay
+        if (auto info = ts_int_info(bctx, bctx.type); info && info->bits > 32 && left_bigint &&
+                                                      bctx.bop == ebm::BinaryOp::left_shift &&
+                                                      ts_shift_may_overflow(bctx, bctx.left, bctx.right, info->bits)) {
+            return ts_wrap_bigint(*info, Result(CODE("(", left.to_writer(), " << ", right.to_writer(), ")")));
+        }
         return pass;
     };
 
@@ -1351,6 +1357,11 @@ DEFINE_VISITOR(entry_before) {
         }
         if (tk == ebm::TypeKind::BOOL) {
             return CODE("Boolean(", src.to_writer(), ")");
+        }
+        if (target_bigint && target_int && source_int &&
+            (target_int->is_signed || source_int->is_signed) &&
+            ts_cast_may_change_value(*source_int, *target_int)) {
+            return ts_wrap_bigint(*target_int, source_bigint ? src : Result(CODE("BigInt(", src.to_writer(), ")")));
         }
         if (target_bigint && !source_bigint) {
             return CODE("BigInt(", src.to_writer(), ")");
