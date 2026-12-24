@@ -1803,6 +1803,7 @@ DEFINE_VISITOR(entry_before) {
             return pass;
         }
         MAYBE(target, rctx.visit(rctx.read_data.target));
+        MAYBE_VOID(whole_bytes, ebmcodegen::util::check_whole_bytes_io(rctx, rctx.read_data.size, rctx.read_data.field, "read"));
         MAYBE(kind, ts_dataview_kind(rctx, rctx.read_data.data_type));
         MAYBE(t, rctx.get(rctx.read_data.data_type));
         std::uint64_t bits = 0;
@@ -1882,6 +1883,7 @@ DEFINE_VISITOR(entry_before) {
             return pass;
         }
         MAYBE(target, wctx.visit(wctx.write_data.target));
+        MAYBE_VOID(whole_bytes, ebmcodegen::util::check_whole_bytes_io(wctx, wctx.write_data.size, wctx.write_data.field, "write"));
         MAYBE(kind, ts_dataview_kind(wctx, wctx.write_data.data_type));
         MAYBE(t, wctx.get(wctx.write_data.data_type));
         std::uint64_t bits = 0;
