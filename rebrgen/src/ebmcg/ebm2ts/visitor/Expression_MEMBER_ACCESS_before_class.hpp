@@ -90,5 +90,16 @@ DEFINE_VISITOR(Expression_MEMBER_ACCESS_before) {
         call.write(", ", state_args);
     }
     call.write(")");
+    // The getter returns null when no arm holds the property. A place that computes
+    // with the value must not go on with it: null counts as 0 in JS arithmetic.
+    MAYBE(getter_decl, ctx.template get_field<"body.func_decl">(getter_ref));
+    const auto return_kind = ctx.get_kind(getter_decl.return_type);
+    const bool may_be_null = return_kind == ebm::TypeKind::OPTIONAL || return_kind == ebm::TypeKind::PTR;
+    auto& allowed = ctx.config().nullable_reads;
+    const bool null_allowed = std::ranges::any_of(allowed, [&](ebm::ExpressionRef ref) { return get_id(ref) == get_id(ctx.item_id); });
+    if (may_be_null && !null_allowed) {
+        ctx.config().use_present_helper = true;
+        return CODE("brgen_present(", call, ", \"", struct_name, ".", member_name, "\")");
+    }
     return Result(std::move(call));
 }

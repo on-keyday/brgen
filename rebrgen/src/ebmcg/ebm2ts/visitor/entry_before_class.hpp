@@ -1068,6 +1068,16 @@ DEFINE_VISITOR(entry_before) {
             return w;
         }
         auto add = rctx.add_writer();
+        // A getter that forwards another getter passes its null on
+        bool returns_nullable = false;
+        if (auto func = rctx.get_field<"func_decl">(from_weak(rctx.related_function))) {
+            const auto return_kind = rctx.get_kind(func->return_type);
+            returns_nullable = return_kind == ebm::TypeKind::OPTIONAL || return_kind == ebm::TypeKind::PTR;
+        }
+        NullableReadScope scope{rctx};
+        if (returns_nullable) {
+            scope.allow(rctx, rctx.value);
+        }
         MAYBE(val, rctx.visit(rctx.value));
         MAYBE(before, rctx.get_writer());
         w.merge(std::move(before.get()));
@@ -1414,8 +1424,13 @@ DEFINE_VISITOR(entry_before) {
                     return unexpect_error("unsupported comparison of arrays that are not both byte arrays");
                 }
                 bctx.config().use_bytes_equal_helper = true;
-                MAYBE(left, bctx.visit(bctx.left));
-                MAYBE(right, bctx.visit(bctx.right));
+                // The helper reads the bytes, so neither side may be null
+                auto nullable_reads = std::exchange(bctx.config().nullable_reads, {});
+                auto left_result = bctx.visit(bctx.left);
+                auto right_result = bctx.visit(bctx.right);
+                bctx.config().nullable_reads = std::move(nullable_reads);
+                MAYBE(left, std::move(left_result));
+                MAYBE(right, std::move(right_result));
                 return CODE(bctx.bop == ebm::BinaryOp::not_equal ? "!" : "", "brgen_bytes_equal(", left.to_writer(), ", ", right.to_writer(), ")");
             }
         }
@@ -1888,6 +1903,18 @@ DEFINE_VISITOR(entry_before) {
                 w.indent_writeln("throw new Error(value + \" is not an integer in the range a number represents exactly; generate with --use-bigint to handle it\");");
                 w.writeln("}");
                 w.writeln("return BigInt(value);");
+            }
+            w.writeln("}");
+            w.writeln();
+        }
+        if (pctx.config().use_present_helper) {
+            w.writeln("function brgen_present", is_js ? "(value, name)" : "<T>(value: T | null, name: string): T", " {");
+            {
+                auto scope = w.indent_scope();
+                w.writeln("if (value == null) {");
+                w.indent_writeln("throw new Error(name + \" is not present\");");
+                w.writeln("}");
+                w.writeln("return value;");
             }
             w.writeln("}");
             w.writeln();
