@@ -1254,5 +1254,45 @@
         "source": "$WORK_DIR/src/test/bit_group_struct_lsb.bgn",
         "failure_case": false,
         "hex": true
+    },
+    {
+        "name": "enum_explicit_value_members",
+        "binary": "$WORK_DIR/test/binary_data/enum_explicit_value/members.dat",
+        "format_name": "EnumExplicitValue",
+        "source": "$WORK_DIR/src/test/enum_explicit_value.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "enum_explicit_value_last_member",
+        "binary": "$WORK_DIR/test/binary_data/enum_explicit_value/last_member.dat",
+        "format_name": "EnumExplicitValue",
+        "source": "$WORK_DIR/src/test/enum_explicit_value.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "enum_explicit_value_unknown",
+        "binary": "$WORK_DIR/test/binary_data/enum_explicit_value/unknown.dat",
+        "format_name": "EnumExplicitValue",
+        "source": "$WORK_DIR/src/test/enum_explicit_value.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "enum_explicit_value_wide_low_bits_p",
+        "binary": "$WORK_DIR/test/binary_data/enum_explicit_value/wide_low_bits_p.dat",
+        "format_name": "EnumExplicitValue",
+        "source": "$WORK_DIR/src/test/enum_explicit_value.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "enum_explicit_value_wide_low_bits_r",
+        "binary": "$WORK_DIR/test/binary_data/enum_explicit_value/wide_low_bits_r.dat",
+        "format_name": "EnumExplicitValue",
+        "source": "$WORK_DIR/src/test/enum_explicit_value.bgn",
+        "failure_case": false,
+        "hex": true
     }
 ]

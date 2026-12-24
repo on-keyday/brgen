@@ -1,0 +1,20 @@
+# An enum without a base type, with values that are not the order of its members.
+# Every match is followed by a mark, so a member with another value, or a wide
+# integer that is cut before it is compared, does not decode.
+enum Open:
+    p = 1
+    q = 2
+    r = 7
+
+format EnumExplicitValue:
+    raw :u64
+    small :u8
+    if Open(raw) == Open.p:
+        raw_p :u8(0xA1)
+    if Open(raw) == Open.r:
+        raw_r :u8(0xA2)
+    if Open(small) == Open.q:
+        small_q :u8(0xA3)
+    if Open(small) == Open.r:
+        small_r :u8(0xA4)
+    end :u8(0xA5)
