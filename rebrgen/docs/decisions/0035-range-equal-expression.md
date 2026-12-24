@@ -49,3 +49,19 @@ native な範囲表現に override できる。
   IR から消え、backend が native range 表現を選べない。目標 3 の観点で劣る。却下。
 - **RANGE を BINARY_OP equal の裸 RHS のまま渡す**: codegen が RANGE を式として出せず右辺が空に
   なり壊れる（実際に起きた不具合）。却下。
+
+## 追記 (2026-12-25): 終端を含むかどうかは構文どおりにする
+
+- `a..b` は b を含まず、`a..=b` は b を含む。loop と同じ意味で、比較 (`==`、`!=`)、match の分岐、
+  field の引数のどれでも変わらない。`lowered_expr` は `a..b` が `a<=x && x<b`、`a..=b` が
+  `a<=x && x<=b`。
+- 以前は比較だけが両方を `x<=b` にしていた。EBM の `RANGE` が `start` と `end` しか持たず、
+  `a..b` と `a..=b` が同じ node になっていて、`convert_equal` から区別できなかったためである。
+- `RANGE` に `is_inclusive` (1: `a..=b`、0: それ以外) を足した。終端の無い `a..` と `a..=` は
+  同じ意味なので、どちらも 0 にする。native な範囲表現を出す backend は `is_inclusive` を見ること
+  (Rust なら `a..b` と `a..=b`)。
+- これで EBM の binary の形が変わる。以前の file を読むと、`RANGE` より後ろがずれて別の内容として
+  読まれるので、header の `version` を 0 から 1 に上げ、読む側で一致しない file を error にする
+  (`ebmgen/common.hpp` の `ebm_version`)。それまで `version` は常に 0 で、読む側は見ていなかった。
+  以前の `.ebm` は `ebmgen` で作り直す。以後、`extended_binary_module.bgn` の形を変える時は
+  `ebm_version` も上げる。
