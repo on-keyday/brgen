@@ -244,6 +244,17 @@ DEFINE_VISITOR(entry_before) {
     config.end_block = "}";
     config.endof_statement = ";";
     config.use_brace_for_condition = true;
+    // `-` of a uint is a long, but for a ulong it is not defined
+    config.unary_op_wrapper = [](Context_Expression_UNARY_OP& uctx, Result& operand) -> expected<Result> {
+        if (uctx.uop != ebm::UnaryOp::minus_sign || ebmcodegen::util::is_int_literal(uctx.get_kind(uctx.operand))) {
+            return pass;
+        }
+        MAYBE(type, uctx.get(uctx.type));
+        if (type.body.kind != ebm::TypeKind::UINT || type.body.size()->value() <= 32) {
+            return pass;
+        }
+        return CODE("(0UL - ", operand.to_writer(), ")");
+    };
     config.metadata_comment_prefix = "//";
     config.metadata_comment_suffix = "";
     config.self_value = "this";
