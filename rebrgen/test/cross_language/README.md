@@ -44,6 +44,7 @@ Go runs twice (`go-std`: `io.Reader` / `io.Writer`; `go-slice`: slices, which al
 
 `known.json` has the differences that are known. They are counted in one line each. A rule
 applies only if the variants that do not give its message agree with each other.
+Differences whose rule is not decided yet: the width of integers, the rounding of a negative division.
 
 ## Adding a language
 
