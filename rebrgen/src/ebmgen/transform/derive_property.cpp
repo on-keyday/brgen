@@ -4,6 +4,112 @@
 #include "../convert/helper.hpp"
 
 namespace ebmgen {
+    namespace {
+        // Structs from `current_struct` outward to `parent_format` (exclusive), innermost
+        // first. Each of them is an alternative of a variant and needs an INIT_CHECK
+        // before a field of it can be read or written.
+        expected<std::vector<ebm::WeakStatementRef>> variant_chain(ConverterContext& ctx, ebm::WeakStatementRef current_struct, ebm::WeakStatementRef parent_format) {
+            std::vector<ebm::WeakStatementRef> chain;
+            while (get_id(current_struct) != get_id(parent_format)) {
+                auto variant_ref = ctx.state().get_struct_variant_for_id(from_weak(current_struct));
+                if (!variant_ref) {
+                    break;
+                }
+                chain.push_back(current_struct);
+                MAYBE(variant_type, ctx.repository().get_type(*variant_ref));
+                MAYBE(desc, variant_type.body.struct_union_desc());
+                MAYBE(rf_stmt, ctx.repository().get_statement(from_weak(desc.related_field)));
+                MAYBE(rf_decl, rf_stmt.body.field_decl());
+                current_struct = rf_decl.parent_struct;
+            }
+            return chain;
+        }
+
+        // A property condition is evaluated before any branch body runs, so a field of
+        // a variant alternative it reads must have its INIT_CHECKs in front of the
+        // match, not inside a branch. Returns those structs, outermost first.
+        expected<std::vector<ebm::WeakStatementRef>> structs_read_by_conditions(ConverterContext& ctx, const std::vector<ebm::ExpressionRef>& conditions, ebm::WeakStatementRef parent_format, std::string_view prop_name) {
+            std::vector<std::vector<ebm::WeakStatementRef>> chains;
+            std::unordered_set<std::uint64_t> seen;
+            std::function<expected<void>(ebm::ExpressionRef)> walk = [&](ebm::ExpressionRef ref) -> expected<void> {
+                if (is_nil(ref) || !seen.insert(get_id(ref)).second) {
+                    return {};
+                }
+                MAYBE(expr, ctx.repository().get_expression(ref));
+                auto body = expr.body;  // copy: the repository may relocate
+                if (auto member = body.member(); member && body.kind == ebm::ExpressionKind::MEMBER_ACCESS) {
+                    MAYBE(member_expr, ctx.repository().get_expression(*member));
+                    if (auto id = member_expr.body.id()) {
+                        MAYBE(field_stmt, ctx.repository().get_statement(from_weak(*id)));
+                        if (auto field_decl = field_stmt.body.field_decl()) {
+                            MAYBE(chain, variant_chain(ctx, field_decl->parent_struct, parent_format));
+                            if (!chain.empty()) {
+                                chains.push_back(std::move(chain));
+                            }
+                        }
+                    }
+                }
+                expected<void> result = {};
+                body.visit([&](auto&& visitor, std::string_view name, auto&& value) -> void {
+                    using T = std::decay_t<decltype(value)>;
+                    if (!result) {
+                        return;
+                    }
+                    if constexpr (std::is_same_v<T, ebm::ExpressionRef>) {
+                        result = walk(value);
+                    }
+                    else if constexpr (std::is_same_v<T, ebm::StatementRef> || std::is_same_v<T, ebm::WeakStatementRef>) {
+                        // declarations and lowered statements are not part of the condition value
+                    }
+                    else {
+                        VISITOR_RECURSE(visitor, name, value)
+                        else VISITOR_RECURSE_ARRAY(visitor, name, value)
+                    }
+                });
+                return result;
+            };
+            for (auto& c : conditions) {
+                MAYBE_VOID(ok, walk(c));
+            }
+            // depth of a struct = number of variant levels from the format down to it
+            std::vector<std::pair<size_t, ebm::WeakStatementRef>> by_depth;
+            std::unordered_map<std::uint64_t, std::uint64_t> holder_of;  // struct -> variant holder field
+            for (auto& chain : chains) {
+                for (size_t i = 0; i < chain.size(); i++) {
+                    auto s = chain[i];
+                    if (std::find_if(by_depth.begin(), by_depth.end(), [&](auto& p) { return get_id(p.second) == get_id(s); }) != by_depth.end()) {
+                        continue;
+                    }
+                    auto variant_ref = ctx.state().get_struct_variant_for_id(from_weak(s));
+                    MAYBE(variant_type, ctx.repository().get_type(*variant_ref));
+                    MAYBE(desc, variant_type.body.struct_union_desc());
+                    for (auto& entry : holder_of) {
+                        if (entry.second == get_id(desc.related_field)) {
+                            return unexpect_error("property {}: its conditions read fields of two different alternatives of the same variant, which are never present together", prop_name);
+                        }
+                    }
+                    holder_of[get_id(s)] = get_id(desc.related_field);
+                    by_depth.emplace_back(chain.size() - i, s);
+                }
+            }
+            std::stable_sort(by_depth.begin(), by_depth.end(), [](auto& a, auto& b) { return a.first < b.first; });
+            std::vector<ebm::WeakStatementRef> result;
+            for (auto& [_, s] : by_depth) {
+                result.push_back(s);
+            }
+            return result;
+        }
+
+        expected<ebm::StatementRef> variant_check(ConverterContext& ctx, ebm::WeakStatementRef alt_struct, ebm::InitCheckType typ, ebm::StatementRef func) {
+            ebm::TypeBody body{.kind = ebm::TypeKind::STRUCT};
+            body.id(alt_struct);
+            EBMA_ADD_TYPE(struct_type_ref, std::move(body));
+            MAYBE(init_check_opt, handle_variant_alternative(ctx, struct_type_ref, typ, func));
+            MAYBE(init_check_pair, init_check_opt);
+            return init_check_pair.first;
+        }
+    }  // namespace
+
     expected<void> derive_property_setter_getter(TransformContext& tctx) {
         auto& ctx = tctx.context();
         auto& all_stmts = tctx.statement_repository().get_all();
@@ -76,6 +182,27 @@ namespace ebmgen {
                         param_decl.related_function = to_weak(setter_id);
                     }
                 }
+                // Variant alternatives whose fields the getter/setter conditions read.
+                // Their INIT_CHECKs go in front of the match so the names they bind
+                // exist where the conditions are evaluated. In the getter a missing
+                // alternative then returns "absent" before any condition is read.
+                std::vector<ebm::ExpressionRef> getter_conditions{prop->getter_condition}, setter_conditions{prop->setter_condition};
+                for (auto& b : prop->members.container) {
+                    MAYBE(stmt, ctx.repository().get_statement(b));
+                    MAYBE(member, stmt.body.property_member_decl());
+                    getter_conditions.push_back(member.getter_condition);
+                    setter_conditions.push_back(member.setter_condition);
+                }
+                std::string prop_name = "(unnamed)";
+                if (auto ident = tctx.identifier_repository().get(prop->name)) {
+                    prop_name = ident->body.data;
+                }
+                MAYBE(hoisted_get, structs_read_by_conditions(ctx, getter_conditions, prop->parent_format, prop_name));
+                MAYBE(hoisted_set, structs_read_by_conditions(ctx, setter_conditions, prop->parent_format, prop_name));
+                std::vector<ebm::WeakStatementRef>* hoisted = &hoisted_get;
+                auto is_hoisted = [&](ebm::WeakStatementRef level) {
+                    return std::find_if(hoisted->begin(), hoisted->end(), [&](auto& h) { return get_id(h) == get_id(level); }) != hoisted->end();
+                };
                 // getter match
                 {
                     ebm::MatchStatement m;
@@ -116,24 +243,16 @@ namespace ebmgen {
                                 // values (e.g. Go interface) can narrow at every
                                 // chain step. ebm2c skips INIT_CHECK emission so
                                 // chain depth has no cost there.
+                                // Levels already checked in front of the match (see
+                                // hoisted_get) are not checked again.
+                                MAYBE(chain, variant_chain(ctx, field_decl->parent_struct, prop->parent_format));
                                 std::vector<ebm::StatementRef> init_checks;
-                                ebm::WeakStatementRef current_struct = field_decl->parent_struct;
-                                while (get_id(current_struct) != get_id(prop->parent_format)) {
-                                    auto variant_ref = ctx.state().get_struct_variant_for_id(from_weak(current_struct));
-                                    if (!variant_ref) {
-                                        break;
+                                for (auto& level : chain) {
+                                    if (is_hoisted(level)) {
+                                        continue;
                                     }
-                                    ebm::TypeBody body{.kind = ebm::TypeKind::STRUCT};
-                                    body.id(current_struct);
-                                    EBMA_ADD_TYPE(struct_type_ref, std::move(body));
-                                    MAYBE(init_check_opt, handle_variant_alternative(ctx, struct_type_ref, ebm::InitCheckType::union_get, getter_id));
-                                    MAYBE(init_check_pair, init_check_opt);
-                                    init_checks.push_back(init_check_pair.first);
-                                    MAYBE(variant_type, ctx.repository().get_type(*variant_ref));
-                                    MAYBE(desc, variant_type.body.struct_union_desc());
-                                    MAYBE(rf_stmt, ctx.repository().get_statement(from_weak(desc.related_field)));
-                                    MAYBE(rf_decl, rf_stmt.body.field_decl());
-                                    current_struct = rf_decl.parent_struct;
+                                    MAYBE(check, variant_check(ctx, level, ebm::InitCheckType::union_get, getter_id));
+                                    init_checks.push_back(check);
                                 }
                                 ebm::Block block;
                                 for (auto it = init_checks.rbegin(); it != init_checks.rend(); ++it) {
@@ -157,12 +276,17 @@ namespace ebmgen {
                     body.match_statement(std::move(m));
                     EBMA_ADD_STATEMENT(match, std::move(body));
                     ebm::Block getter_block;
+                    for (auto& level : hoisted_get) {
+                        MAYBE(check, variant_check(ctx, level, ebm::InitCheckType::union_get, getter_id));
+                        append(getter_block, check);
+                    }
                     append(getter_block, match);
                     append(getter_block, default_return);
                     EBM_BLOCK(gblock, std::move(getter_block));
                     getter.body = gblock;
                 }
                 // setter match
+                hoisted = &hoisted_set;
                 {
                     ebm::MatchStatement m;
                     m.target = prop->setter_condition;
@@ -184,24 +308,16 @@ namespace ebmgen {
                                 // Walk variant containment chain outward to
                                 // emit one INIT_CHECK per level. See getter
                                 // branch above for rationale.
+                                // Levels already checked in front of the match (see
+                                // hoisted_set) are not checked again.
+                                MAYBE(chain, variant_chain(ctx, field_decl->parent_struct, prop->parent_format));
                                 std::vector<ebm::StatementRef> init_checks;
-                                ebm::WeakStatementRef current_struct = field_decl->parent_struct;
-                                while (get_id(current_struct) != get_id(prop->parent_format)) {
-                                    auto variant_ref = ctx.state().get_struct_variant_for_id(from_weak(current_struct));
-                                    if (!variant_ref) {
-                                        break;
+                                for (auto& level : chain) {
+                                    if (is_hoisted(level)) {
+                                        continue;
                                     }
-                                    ebm::TypeBody body{.kind = ebm::TypeKind::STRUCT};
-                                    body.id(current_struct);
-                                    EBMA_ADD_TYPE(struct_type_ref, std::move(body));
-                                    MAYBE(init_check_opt, handle_variant_alternative(ctx, struct_type_ref, ebm::InitCheckType::union_set, setter_id));
-                                    MAYBE(init_check_pair, init_check_opt);
-                                    init_checks.push_back(init_check_pair.first);
-                                    MAYBE(variant_type, ctx.repository().get_type(*variant_ref));
-                                    MAYBE(desc, variant_type.body.struct_union_desc());
-                                    MAYBE(rf_stmt, ctx.repository().get_statement(from_weak(desc.related_field)));
-                                    MAYBE(rf_decl, rf_stmt.body.field_decl());
-                                    current_struct = rf_decl.parent_struct;
+                                    MAYBE(check, variant_check(ctx, level, ebm::InitCheckType::union_set, setter_id));
+                                    init_checks.push_back(check);
                                 }
                                 for (auto it = init_checks.rbegin(); it != init_checks.rend(); ++it) {
                                     append(block, *it);
@@ -229,6 +345,10 @@ namespace ebmgen {
                     body.match_statement(std::move(m));
                     EBMA_ADD_STATEMENT(match, std::move(body));
                     ebm::Block setter_block;
+                    for (auto& level : hoisted_set) {
+                        MAYBE(check, variant_check(ctx, level, ebm::InitCheckType::union_set, setter_id));
+                        append(setter_block, check);
+                    }
                     append(setter_block, match);
                     append(setter_block, default_return);
                     EBM_BLOCK(sblock, std::move(setter_block));
