@@ -296,26 +296,65 @@ namespace CODEGEN_NAMESPACE {
         return to.is_signed ? to.bits <= from.bits : to.bits < from.bits;
     }
 
+    // An upper bound for the bit width of the (non negative) value of the
+    // expression; nullopt when it can be negative or nothing is known.
+    inline std::optional<std::uint64_t> ts_value_width(auto& ctx, ebm::ExpressionRef ref) {
+        auto expr = ctx.get(ref);
+        if (!expr) {
+            return std::nullopt;
+        }
+        if (auto v = expr->body.int_value()) {
+            return std::bit_width(v->value());
+        }
+        if (auto v = expr->body.int64_value()) {
+            return std::bit_width(*v);
+        }
+        auto info = ts_int_info(ctx, expr->body.type);
+        if (!info) {
+            return std::nullopt;
+        }
+        std::optional<std::uint64_t> width;
+        if (!info->is_signed) {
+            width = info->bits;
+        }
+        auto limit = [&](std::optional<std::uint64_t> bits) {
+            if (bits) {
+                width = std::min(width.value_or(*bits), *bits);
+            }
+        };
+        if (auto cast = expr->body.type_cast_desc(); cast && !cast->cast_call()) {
+            if (auto from = ts_int_info(ctx, cast->from_type); from && !ts_cast_may_change_value(*from, *info)) {
+                limit(ts_value_width(ctx, cast->source_expr));
+            }
+        }
+        else if (auto bop = expr->body.bop(); bop && *bop == ebm::BinaryOp::bit_and) {
+            limit(ts_value_width(ctx, *expr->body.left()));
+            limit(ts_value_width(ctx, *expr->body.right()));
+        }
+        else if (bop && *bop == ebm::BinaryOp::right_shift) {
+            auto left = ts_value_width(ctx, *expr->body.left());
+            if (auto amount = ts_literal_value(ctx, *expr->body.right()); left && amount) {
+                limit(*left > *amount ? *left - *amount : 0);
+            }
+        }
+        return width;
+    }
+
+    // True when converting the value of the expression to the type changes it.
+    inline bool ts_cast_needs_wrap(auto& ctx, const TsIntInfo& from, const TsIntInfo& to, ebm::ExpressionRef source) {
+        if (!ts_cast_may_change_value(from, to)) {
+            return false;
+        }
+        auto width = ts_value_width(ctx, source);
+        return !width || *width > to.bits - (to.is_signed ? 1 : 0);
+    }
+
     // True when `left << right` can lose bits at the top of a `bits` wide type.
     // Assembling an integer from bytes, the common case, cannot.
     inline bool ts_shift_may_overflow(auto& ctx, ebm::ExpressionRef left, ebm::ExpressionRef right, std::uint64_t bits) {
         auto amount = ts_literal_value(ctx, right);
-        auto source = ctx.get(ts_strip_casts(ctx, left));
-        if (!amount || !source) {
-            return true;
-        }
-        std::uint64_t width = bits;
-        if (auto info = ts_int_info(ctx, source->body.type); info && !info->is_signed) {
-            width = info->bits;
-        }
-        if (source->body.bop() && *source->body.bop() == ebm::BinaryOp::bit_and) {
-            for (auto operand : {*source->body.left(), *source->body.right()}) {
-                if (auto mask = ts_literal_value(ctx, operand)) {
-                    width = std::min<std::uint64_t>(width, std::bit_width(*mask));
-                }
-            }
-        }
-        return width + *amount > bits;
+        auto width = ts_value_width(ctx, left);
+        return !amount || !width || *width + *amount > bits;
     }
 
     // Render an integer expression as an exact bigint (without --use-bigint).
@@ -341,7 +380,7 @@ namespace CODEGEN_NAMESPACE {
 
     inline expected<Result> ts_render_bigint_cast(auto& ctx, const TsIntInfo& from, const TsIntInfo& to, ebm::ExpressionRef source) {
         MAYBE(value, ts_render_bigint(ctx, source));
-        if (ts_cast_may_change_value(from, to)) {
+        if (ts_cast_needs_wrap(ctx, from, to, source)) {
             return ts_wrap_bigint(to, value);
         }
         return value;
@@ -1307,7 +1346,6 @@ DEFINE_VISITOR(entry_before) {
     config.type_cast_custom = [use_bigint](Context_Expression_TYPE_CAST& tctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         MAYBE(target_t, tctx.get(tctx.type));
-        MAYBE(src_t, tctx.get(tctx.type_cast_desc.from_type));
         if (auto lw = tctx.type_cast_desc.cast_call()) {
             MAYBE(call_expr, tctx.get(lw->id));
             if (get_id(call_expr.body.type) == get_id(tctx.type)) {
@@ -1318,7 +1356,16 @@ DEFINE_VISITOR(entry_before) {
                                      ? tctx.type_cast_desc.cast_call()->id
                                      : tctx.type_cast_desc.source_expr;
         auto target_int = ts_int_info(tctx, tctx.type);
-        auto source_int = ts_int_info(tctx, tctx.type_cast_desc.from_type);
+        // The type of what is rendered: from_type is a struct when cast_call unwraps it
+        auto source_type = tctx.type_cast_desc.from_type;
+        if (tctx.type_cast_desc.cast_call()) {
+            MAYBE(call_expr, tctx.get(src_expr_id));
+            source_type = call_expr.body.type;
+        }
+        auto source_int = ts_int_info(tctx, source_type);
+        if (!source_int && target_int && target_int->bits <= 32 && tctx.is(ebm::TypeKind::USIZE, source_type)) {
+            source_int = TsIntInfo{.is_signed = false, .bits = 64};
+        }
         if (!use_bigint && target_int && source_int && !tctx.type_cast_desc.cast_call()) {
             const bool changes_sign = target_int->bits > 32 && target_int->is_signed != source_int->is_signed &&
                                       ts_cast_may_change_value(*source_int, *target_int);
@@ -1346,7 +1393,9 @@ DEFINE_VISITOR(entry_before) {
         };
         const auto tk = target_t.body.kind;
         const bool target_bigint = renders_as_bigint(target_t.body);
-        const bool source_bigint = renders_as_bigint(src_t.body);
+        MAYBE(rendered_t, tctx.get(source_type));
+        // `.length` is a number whatever type the EBM gives it
+        const bool source_bigint = renders_as_bigint(rendered_t.body) && !tctx.is(ebm::ExpressionKind::ARRAY_SIZE, src_expr_id);
 
         // Variants render as `T | U | ...` unions; structural casts onto
         // composite types drop at runtime.
@@ -1358,23 +1407,28 @@ DEFINE_VISITOR(entry_before) {
         if (tk == ebm::TypeKind::BOOL) {
             return CODE("Boolean(", src.to_writer(), ")");
         }
-        if (target_bigint && target_int && source_int &&
-            (target_int->is_signed || source_int->is_signed) &&
-            ts_cast_may_change_value(*source_int, *target_int)) {
+        const bool needs_wrap = target_int && source_int && ts_cast_needs_wrap(tctx, *source_int, *target_int, src_expr_id);
+        if (target_bigint && needs_wrap) {
             return ts_wrap_bigint(*target_int, source_bigint ? src : Result(CODE("BigInt(", src.to_writer(), ")")));
         }
         if (target_bigint && !source_bigint) {
             return CODE("BigInt(", src.to_writer(), ")");
         }
         if (source_bigint && !target_bigint) {
+            if (needs_wrap) {
+                return CODE("Number(", ts_wrap_bigint(*target_int, src).to_writer(), ")");
+            }
             return CODE("Number(", src.to_writer(), ")");
         }
-        // Conversions from or to a signed type of up to 32 bits
-        if (target_int && source_int && target_int->bits <= 32 && source_int->bits <= 32 &&
-            (target_int->is_signed || source_int->is_signed) &&
-            ts_cast_may_change_value(*source_int, *target_int)) {
+        if (needs_wrap && target_int->bits <= 32) {
+            // JS reduces a wider operand modulo 2^32 first, so this is exact for any
+            // integer a number can hold
             MAYBE(bits, ts_render_int32(tctx, src_expr_id));
             return ts_int32_to_value(*target_int, bits);
+        }
+        if (needs_wrap) {
+            MAYBE(value, ts_render_bigint_cast(tctx, *source_int, *target_int, src_expr_id));
+            return ts_bigint_to_number(tctx, value);
         }
         // Both bigint or both number -> the cast is a no-op at the JS layer.
         return src;
