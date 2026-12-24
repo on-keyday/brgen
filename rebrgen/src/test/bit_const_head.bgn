@@ -1,0 +1,13 @@
+# A bit field with a constant opens the group; the fields after it fill two bytes.
+# The values after the constants are asserted at the end so that decoding checks each
+# field; comparing the encoded bytes alone would miss a decoder and an encoder that
+# are wrong in the same way.
+format BitConstHead:
+    v :u4(0x4)
+    a :u4
+    b :u4
+    c :u4
+    d :u8(0xb4)
+    a == 0x7
+    b == 0x3
+    c == 0x6

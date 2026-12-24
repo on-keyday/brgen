@@ -678,5 +678,61 @@
         "source": "$WORK_DIR/src/test/struct_fixed_array.bgn",
         "failure_case": false,
         "hex": true
+    },
+    {
+        "name": "bit_const_head",
+        "binary": "$WORK_DIR/test/binary_data/bit_const_head.dat",
+        "format_name": "BitConstHead",
+        "source": "$WORK_DIR/src/test/bit_const_head.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "bit_const_run",
+        "binary": "$WORK_DIR/test/binary_data/bit_const_run.dat",
+        "format_name": "BitConstRun",
+        "source": "$WORK_DIR/src/test/bit_const_run.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "bit_const_enum",
+        "binary": "$WORK_DIR/test/binary_data/bit_const_enum.dat",
+        "format_name": "BitConstEnum",
+        "source": "$WORK_DIR/src/test/bit_const_enum.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "bit_const_in_arm_arm0",
+        "binary": "$WORK_DIR/test/binary_data/bit_const_in_arm_arm0.dat",
+        "format_name": "BitConstInArm",
+        "source": "$WORK_DIR/src/test/bit_const_in_arm.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "bit_const_in_arm_arm1",
+        "binary": "$WORK_DIR/test/binary_data/bit_const_in_arm_arm1.dat",
+        "format_name": "BitConstInArm",
+        "source": "$WORK_DIR/src/test/bit_const_in_arm.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "routed_bits_next_group_arm0",
+        "binary": "$WORK_DIR/test/binary_data/routed_bits_next_group_arm0.dat",
+        "format_name": "RoutedBitsNextGroup",
+        "source": "$WORK_DIR/src/test/routed_bits_next_group.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "routed_bits_next_group_arm1",
+        "binary": "$WORK_DIR/test/binary_data/routed_bits_next_group_arm1.dat",
+        "format_name": "RoutedBitsNextGroup",
+        "source": "$WORK_DIR/src/test/routed_bits_next_group.bgn",
+        "failure_case": false,
+        "hex": true
     }
 ]
