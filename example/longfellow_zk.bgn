@@ -18,7 +18,7 @@ enum FieldID:
     SECP_ID = 10
 
 fn kbytes_per_field_id(field_id :FieldID) -> u32:
-    match field_id:
+    return match field_id:
         FieldID.NONE => 0
         FieldID.P256_ID => 32
         FieldID.P384_ID => 48
