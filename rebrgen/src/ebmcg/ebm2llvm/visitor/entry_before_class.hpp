@@ -217,7 +217,8 @@ namespace ebm2llvm {
         }
         // locals get an id suffix: inlined nested formats can declare the
         // same user-visible name several times within one function
-        if (ctx.is(ebm::StatementKind::VARIABLE_DECL, sid)) {
+        // (an endian variable is declared as a variable of its value)
+        if (ctx.is(ebm::StatementKind::VARIABLE_DECL, sid) || ctx.is(ebm::StatementKind::ENDIAN_VARIABLE, sid)) {
             return "%" + name + "." + std::to_string(get_id(sid));
         }
         return "%" + name;
