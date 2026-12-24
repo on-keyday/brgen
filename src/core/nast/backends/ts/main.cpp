@@ -3093,11 +3093,13 @@ NAST_BACKEND_ENTRY(TsConfig) {
                 }
                 if (auto v = const_uint(a, tables, def.ref(a)->value)) {
                     body.writeln();
+                    // 型を書く: 書かないとリテラル型になり、定数どうしの比較 (`a === b`) を
+                    // TS が咎める (TS2367)。
                     if (*v > max_safe) {
-                        body.writeln("export const ", name, " = ", std::to_string(*v), "n;");
+                        body.writeln("export const ", name, ": bigint = ", std::to_string(*v), "n;");
                     }
                     else {
-                        body.writeln("export const ", name, " = ", std::to_string(*v), ";");
+                        body.writeln("export const ", name, ": number = ", std::to_string(*v), ";");
                     }
                     continue;
                 }
@@ -3133,8 +3135,26 @@ NAST_BACKEND_ENTRY(TsConfig) {
                     skip(std::format("skipped constant {}: {}", name, text.error().message));
                     continue;
                 }
+                std::string annot;
+                switch (text->r.k) {
+                    case Repr::K::num:
+                    case Repr::K::lit:
+                        annot = ": number";
+                        break;
+                    case Repr::K::big:
+                        annot = ": bigint";
+                        break;
+                    case Repr::K::bool_:
+                        annot = ": boolean";
+                        break;
+                    case Repr::K::bytes:
+                        annot = ": Uint8Array";
+                        break;
+                    default:
+                        break;
+                }
                 body.writeln();
-                body.writeln("export const ", name, " = ", text->text, ";");
+                body.writeln("export const ", name, annot, " = ", text->text, ";");
             }
         }
         for (auto& d : decls) {
