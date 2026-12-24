@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
-"""入力の .bgn を少し変えたとき、生成した Go の code が何行変わるかを nast2go と ebm2go で比べる。
+"""入力の .bgn を少し変えたとき、生成した code が何行変わるかを nast2go / nast2ts / ebm2go で比べる。
 
     python src/core/nast/bench/go_churn.py [--nast-bin DIR] [--ebm-bin DIR] [--src2json PATH]
                                            [--renumber] [--keep DIR] [--json FILE]
 
-example/ の 5 本 (INPUTS) のそれぞれに、次の 3 種の変更を 1 つずつ入れる。
+example/ の 5 本 (INPUTS) のそれぞれに、次の 5 種の変更を 1 つずつ入れる。
 
   field     対象の format の、目印の行の直後に field を 1 つ足す
+  rename    目印の行の field の名前を変える (対象の format の中の参照も)
+  delete    目印の行の field を消す
   comment   対象の format の直前に comment を 1 行足す (意味は変わらない)
   format    対象の format の直前に、誰も使わない format を 1 つ足す
 
@@ -22,7 +24,8 @@ example/ の 5 本 (INPUTS) のそれぞれに、次の 3 種の変更を 1 つ�
 --renumber は試算: 出力の局所変数の番号を、関数ごとに現れた順の 1, 2, 3 ... に振り直してから
 比べる (生成器がそう振った場合に diff が何行になるか)。code の意味は変えず、比較にだけ使う。
 
-nast2go は .bgn を直に読む。ebm2go は src2json -> ebmgen -> ebm2go と通す。
+nast2go と nast2ts は .bgn を直に読む。nast2ts は分岐の中に field のある format をまだ
+出せないので、飛ばした format の数 (skipped formats) も見ること。ebm2go は src2json -> ebmgen -> ebm2go と通す。
 どれかが失敗したら、その理由を出して終了コード 1 で終わる (数字を黙って欠かさない)。
 """
 import argparse
@@ -46,6 +49,8 @@ INPUTS = [
     ("ospfv3.bgn", "format RouterInformationCapabilities:", "    reserved :u26"),   # 391
     ("tpm2.bgn", "format TPM2Load:", "    parentHandle :u32"),                      # 928
 ]
+
+KINDS = ("field", "rename", "delete", "comment", "format")
 
 
 def run(cmd, **kw):
@@ -77,12 +82,20 @@ def insert(text: str, target: str, marker: str, kind: str) -> str:
     at = next((i for i, l in enumerate(lines) if l.rstrip() == target), None)
     if at is None:
         raise RuntimeError(f"target format not found: {target!r}")
-    if kind == "field":
+    if kind in ("field", "rename", "delete"):
         m = next((i for i in range(at + 1, len(lines)) if lines[i].rstrip() == marker), None)
         if m is None:
             raise RuntimeError(f"marker line not found: {marker!r}")
         indent = marker[: len(marker) - len(marker.lstrip())]
-        lines.insert(m + 1, f"{indent}churn_added :u8")
+        name = marker.split(":")[0].strip()
+        if kind == "field":
+            lines.insert(m + 1, f"{indent}churn_added :u8")
+        elif kind == "delete":
+            del lines[m]
+        else:
+            end = next((i for i in range(at + 1, len(lines)) if lines[i][:1] not in ("", " ", "\t", "#")), len(lines))
+            for i in range(at + 1, end):
+                lines[i] = re.sub(rf"\b{re.escape(name)}\b", "churn_renamed", lines[i])
     elif kind == "comment":
         lines.insert(at, "# churn: a comment that means nothing")
     elif kind == "format":
@@ -95,7 +108,7 @@ def renumber(text: str) -> str:
     ident = re.compile(r"\b(?!u?int\d|float\d)([a-z][A-Za-z_]*?)(\d+)(_?)\b")
     out, seen = [], {}
     for line in text.split("\n"):
-        if line.startswith("func "):
+        if line.startswith(("func ", "function ", "export function ")):
             seen = {}
         out.append(ident.sub(lambda m: f"{m[1]}{seen.setdefault(m[2], len(seen) + 1)}{m[3]}", line))
     return "\n".join(out)
@@ -138,6 +151,10 @@ def main():
         r = run([args.nast_bin / f"nast2go{EXE}", "-i", src, "-o", out, "--package", "churn"])
         return r.stderr.decode("utf-8", "replace").count("skipped ")
 
+    def nast2ts(src: pathlib.Path, out: pathlib.Path):
+        r = run([args.nast_bin / f"nast2ts{EXE}", "-i", src, "-o", out])
+        return r.stderr.decode("utf-8", "replace").count("skipped ")
+
     def ebm2go(src: pathlib.Path, out: pathlib.Path):
         ast, ebm = out.with_suffix(".json"), out.with_suffix(".ebm")
         ast.write_bytes(run([args.src2json, src]).stdout)
@@ -150,23 +167,23 @@ def main():
         base = args.keep or pathlib.Path(tmp)
         for name, target, marker in INPUTS:
             text = (ROOT / "example" / name).read_text(encoding="utf-8").replace("\r\n", "\n")
-            for tool, gen in (("nast2go", nast2go), ("ebm2go", ebm2go)):
+            for tool, gen in (("nast2go", nast2go), ("nast2ts", nast2ts), ("ebm2go", ebm2go)):
                 outs = {}
-                for kind in ("base", "field", "comment", "format"):
+                for kind in ("base", *KINDS):
                     # import を解けるよう、変えた入力は元と同じ名前で別の directory に置く
                     d = base / tool / name.removesuffix(".bgn") / kind
                     d.mkdir(parents=True, exist_ok=True)
                     copy_imports(name, d)
                     src = d / name
                     src.write_text(text if kind == "base" else insert(text, target, marker, kind), encoding="utf-8")
-                    outs[kind] = d / "gen.go"
+                    outs[kind] = d / ("gen.ts" if tool == "nast2ts" else "gen.go")
                     skipped = gen(src, outs[kind])
                     if args.renumber:
                         outs[kind].write_text(renumber(outs[kind].read_text(encoding="utf-8")), encoding="utf-8")
                     if kind == "base":
                         base_skipped = skipped
                 lines = outs["base"].read_text(encoding="utf-8").count("\n")
-                for kind in ("field", "comment", "format"):
+                for kind in KINDS:
                     rows.append({"input": name, "tool": tool, "change": kind, "lines": lines,
                                  "skipped": base_skipped, **diff(outs["base"], outs[kind])})
 
