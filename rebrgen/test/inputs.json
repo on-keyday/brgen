@@ -1662,5 +1662,29 @@
         "source": "$WORK_DIR/src/test/signed_plain.bgn",
         "failure_case": false,
         "hex": true
+    },
+    {
+        "name": "nested_union_property_inner_set",
+        "binary": "$WORK_DIR/test/binary_data/nested_union_property/inner_set.dat",
+        "format_name": "NestedUnionProperty",
+        "source": "$WORK_DIR/src/test/nested_union_property.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "nested_union_property_inner_off",
+        "binary": "$WORK_DIR/test/binary_data/nested_union_property/inner_off.dat",
+        "format_name": "NestedUnionProperty",
+        "source": "$WORK_DIR/src/test/nested_union_property.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "nested_union_property_outer_off",
+        "binary": "$WORK_DIR/test/binary_data/nested_union_property/outer_off.dat",
+        "format_name": "NestedUnionProperty",
+        "source": "$WORK_DIR/src/test/nested_union_property.bgn",
+        "failure_case": false,
+        "hex": true
     }
 ]
