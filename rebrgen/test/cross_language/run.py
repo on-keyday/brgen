@@ -568,6 +568,9 @@ def known_reason(known, source: str, kind: str, groups, outcomes) -> str | None:
             continue
         if "kinds" in k and kind not in k["kinds"]:
             continue
+        if "variants" in k and len([g for g in groups if set(g) - set(k["variants"])]) > 1:
+            # only these variants may differ from the others
+            continue
         if "message" in k:
             # the variants that give this message must be the only ones that differ
             hit = {n for n, o in outcomes.items() if re.search(k["message"], o.get("e", ""))}
