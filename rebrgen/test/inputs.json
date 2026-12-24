@@ -974,5 +974,77 @@
         "source": "$WORK_DIR/src/test/remaining_length.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "peek_crlf",
+        "binary": "$WORK_DIR/test/binary_data/peek_crlf.dat",
+        "format_name": "PeekCrlf",
+        "source": "$WORK_DIR/src/test/peek_terminator.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "peek_crlf_no_points",
+        "binary": "$WORK_DIR/test/binary_data/peek_crlf_no_points.dat",
+        "format_name": "PeekCrlf",
+        "source": "$WORK_DIR/src/test/peek_terminator.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "peek_crlf_in_point",
+        "binary": "$WORK_DIR/test/binary_data/peek_crlf_in_point.dat",
+        "format_name": "PeekCrlf",
+        "source": "$WORK_DIR/src/test/peek_terminator.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "peek_crlf_missing",
+        "binary": "$WORK_DIR/test/binary_data/peek_crlf_missing.dat",
+        "format_name": "PeekCrlf",
+        "source": "$WORK_DIR/src/test/peek_terminator.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "peek_crlf_cut",
+        "binary": "$WORK_DIR/test/binary_data/peek_crlf_cut.dat",
+        "format_name": "PeekCrlf",
+        "source": "$WORK_DIR/src/test/peek_terminator.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "peek_mark",
+        "binary": "$WORK_DIR/test/binary_data/peek_mark.dat",
+        "format_name": "PeekMark",
+        "source": "$WORK_DIR/src/test/peek_terminator.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "peek_mark_no_points",
+        "binary": "$WORK_DIR/test/binary_data/peek_mark_no_points.dat",
+        "format_name": "PeekMark",
+        "source": "$WORK_DIR/src/test/peek_terminator.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "peek_mark_in_point",
+        "binary": "$WORK_DIR/test/binary_data/peek_mark_in_point.dat",
+        "format_name": "PeekMark",
+        "source": "$WORK_DIR/src/test/peek_terminator.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "peek_mark_missing",
+        "binary": "$WORK_DIR/test/binary_data/peek_mark_missing.dat",
+        "format_name": "PeekMark",
+        "source": "$WORK_DIR/src/test/peek_terminator.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]
