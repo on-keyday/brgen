@@ -29,6 +29,7 @@
 #include "../../backend/codec.hpp"
 #include "../../backend/entry.hpp"
 #include "../../backend/precedence.hpp"
+#include "../../bind/typer.hpp"
 #include "../../lowering/available.hpp"
 #include "../../lowering/predicate.hpp"
 
@@ -263,6 +264,7 @@ namespace {
 
         expected<std::string> type_name(Node<Type> t);
         std::string type_of(Node<Expr> e);
+        std::string literal_local_type(Node<Expr> value);
         expected<std::string> expr(Node<Expr> e);
         // need の場所に e を綴る。
         expected<std::string> sub(Node<Expr> e, precedence::Need need) {
@@ -542,6 +544,30 @@ namespace {
                     need_here = need;  // 差し替えた木を、元の式の置き場所に綴る
                     return expr(lowered);
                 }
+                // バイト列と文字列リテラルの比較 (`magic == "CDF\x01"`)。Go では
+                // string(b) == "..." (比較だけなら確保しない)。
+                auto str = strip_paren(a, br->left).as_any<StrLiteral>();
+                auto other = br->right;
+                if (!str) {
+                    str = strip_paren(a, br->right).as_any<StrLiteral>();
+                    other = br->left;
+                }
+                if (str) {
+                    std::string bytes;
+                    if (!futils::base64::decode(str.ref(a)->binary_value, bytes)) {
+                        return unexpect_loc_error(str, "string literal that cannot be decoded");
+                    }
+                    auto t = type_of(other);
+                    if (!t.starts_with("[") || t.substr(t.find(']') + 1) != "uint8") {
+                        return unexpect_loc_error(e, "comparing {} with a string literal", t);
+                    }
+                    MAYBE(o, as_type(other, "[]uint8"));
+                    auto text = std::format("string({}) {} {}", o, br->op == BinaryOp::equal ? "==" : "!=", go_bytes(bytes));
+                    if (precedence::wrap<GoPrec>(need, br->op)) {
+                        return "(" + text + ")";
+                    }
+                    return text;
+                }
             }
             MAYBE(text, ([&]() -> expected<std::string> {
             MAYBE(l, sub(br->left, precedence::operand_need<GoPrec>(br->op, precedence::Side::left)));
@@ -615,6 +641,20 @@ namespace {
         }
         if (auto c = e.as_any<Call>(); c && callee_fn(a, tables, c)) {
             return call(c);
+        }
+        if (auto c = e.as_any<Call>()) {
+            // `Enum(x)`: 型付けは呼び出しの型を enum にしている (typer の call_to_cast)。
+            // Go の型変換で綴る。値の範囲は確かめない (Cast と同じ)。
+            auto ref = strip_paren(a, c.ref(a)->callee).as_any<Reference>();
+            auto* res = ref ? tables.table<Resolution>().get(ref.ref(a)->name) : nullptr;
+            if (auto en = res ? res->target.as_any<Enum>() : Node<Enum>{}) {
+                auto args = c.ref(a)->arguments.ref(a);
+                if (!args || args->arguments.size() != 1) {
+                    return unexpect_loc_error(e, "conversion with other than one argument");
+                }
+                MAYBE(v, expr(args->arguments[0].ref(a)->value));
+                return camel(name_of(a, en)) + "(" + v + ")";
+            }
         }
         if (auto av = e.as_any<Available>()) {
             auto lowered = lowering::lower_available(lc, av);
@@ -719,6 +759,15 @@ namespace {
         return {};
     }
 
+    std::string GoPrinter::literal_local_type(Node<Expr> value) {
+        auto t = value ? value.ref(a)->type : Node<Type>{};
+        if (!t) {
+            return "uint64";
+        }
+        auto n = type_name(bind::literal_int_type(a, strip_wrappers(a, t)));
+        return n && known(*n) && is_go_int(*n) ? *n : "uint64";
+    }
+
     expected<void> GoPrinter::stmt(CodeWriter& w, Node<Statement> s) {
         if (auto as = s.as_any<Assign>()) {
             auto r = as.ref(a);
@@ -734,8 +783,10 @@ namespace {
             MAYBE(v, expr(r->value));
             auto t = type_of(r->value);
             if (t.empty()) {
-                t = "uint64";  // 型の無いリテラル
-                v = "uint64(" + v + ")";
+                // 型の無いリテラル (`v := 0`)。typer が x に付ける型と同じ規則
+                // (bind::literal_int_type) で幅を決める。読めなければ uint64。
+                t = literal_local_type(r->value);
+                v = t + "(" + v + ")";
             }
             if (known(t)) {
                 locals[name] = t;
@@ -904,7 +955,7 @@ namespace {
             w.writeln("}");
             return {};
         }
-        if (auto loop = s.as_any<Loop>(); loop && !loop.ref(a)->init && !loop.ref(a)->step) {
+        if (auto loop = s.as_any<Loop>(); loop && !codec::loop_init(a, loop) && !loop.ref(a)->step) {
             if (auto cond = loop.ref(a)->condition) {
                 MAYBE(c, expr(cond));
                 w.writeln("for ", c, " {");
@@ -1653,7 +1704,34 @@ namespace {
                     return {};
                 }
                 if (term->size() != 1) {
-                    return unexpect_loc_error(f, "multi-byte terminator needs peek on a reader");
+                    // 1 バイトずつ読んで溜め、末尾が終端になったところで止まる。最初に
+                    // 現れた終端で止まるので、slice の bytes.Index と同じ所で切れる
+                    // (終端の一部が途中に現れても、末尾の比較は読み進めるだけで済む)。
+                    // 終端は読み終えているので、終端の field には値を入れて読み飛ばす。
+                    auto term_bytes = derived_name("term", f);
+                    w.writeln(t, " = nil");
+                    w.writeln(term_bytes, " := []byte(", go_bytes(*term), ")");
+                    w.writeln("for {");
+                    {
+                        auto s = w.indent_scope();
+                        w.writeln("var b [1]byte");
+                        read_full("b[:]");
+                        w.writeln(t, " = append(", t, ", b[0])");
+                        w.writeln("if bytes.HasSuffix(", t, ", ", term_bytes, ") {");
+                        {
+                            auto s2 = w.indent_scope();
+                            w.writeln(t, " = ", t, "[:len(", t, ")-len(", term_bytes, ")]");
+                            if (!name_of(a, follow.next).empty()) {
+                                MAYBE(term_target, p.expr(lowering::field_ref(lc, follow.next)));
+                                w.writeln("copy(", term_target, "[:], ", term_bytes, ")");
+                            }
+                            w.writeln("break");
+                        }
+                        w.writeln("}");
+                    }
+                    w.writeln("}");
+                    consumed.insert(follow.next.id());
+                    return {};
                 }
                 // 1 バイトずつ読み、終端に当たったらそれを終端の field に入れて止まる。
                 auto sentinel = std::to_string(static_cast<unsigned char>((*term)[0]));
@@ -2257,6 +2335,41 @@ namespace {
         if ((state && state->decode_kind == FormatKind::custom && !custom_decode) ||
             (state && state->encode_kind == FormatKind::custom && !custom_encode)) {
             return unexpect_loc_error(fmt, "custom encode / decode without its function");
+        }
+        // encode は値を変えない。fn encode の中で自分の field に代入すると、
+        // Append / EncodedSize を呼ぶたびに値が変わる (EncodedSize の後の Encode が違うバイトを出す)。
+        if (custom_encode) {
+            std::optional<expected<Emitted>> bad;
+            visit_all(a, custom_encode.ref(a)->body, [&](NodeAny n) {
+                auto as = n.as_any<Assign>();
+                if (!as) {
+                    return true;
+                }
+                auto root = strip_paren(a, as.ref(a)->assignee);
+                for (;;) {
+                    if (auto m = root.as_any<MemberAccess>()) {
+                        root = strip_paren(a, m.ref(a)->base);
+                    }
+                    else if (auto ix = root.as_any<Index>()) {
+                        root = strip_paren(a, ix.ref(a)->base);
+                    }
+                    else {
+                        break;
+                    }
+                }
+                bool field = static_cast<bool>(root.as_any<Self>());
+                if (auto ref = root.as_any<Reference>()) {
+                    auto* res = tables.table<Resolution>().get(ref.ref(a)->name);
+                    field = res && res->target.as_any<Field>();
+                }
+                if (field) {
+                    bad = unexpect_loc_error(n, "fn encode assigns to a field of the value being encoded");
+                }
+                return !bad;
+            });
+            if (bad) {
+                return std::move(*bad);
+            }
         }
         auto name = camel(name_of(a, fmt));
         std::vector<std::string> order;

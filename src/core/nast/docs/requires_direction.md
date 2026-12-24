@@ -116,6 +116,27 @@ StreamType 経由の読みを含むかは、requires の Collector と同じ走�
 分類の 1 列を足すのが自然で、タグ実体化が要る union を backend が表から
 読むだけになる。
 
+## 未決の問い: backend が出会う形 (2026-12-24 追記)
+
+nast2go で `input.remain` / `input.offset` を綴ろうとして出会った形。決定ではない。
+今は全部断っている (例: mactelnet ControlPacket / mqtt MQTTPacket /
+udp_test Test2 の remain、ipsec EncapsulingSecurityPayload / propagate Main
+の offset)。as_is の本体なので encode の展開でも同じ式に出会い、decode だけ
+綴っても format ごと skip になる。
+
+decode 側は決めやすい: slice では remain = 残りの長さ、offset = トップの入力の
+先頭からの位置 (`input.align` と同じ絶対位置)。reader では offset は数えられるが、
+remain は分からない。
+
+1. encode での `input.remain == X` などの検査 (assert / 式の文)。案: 段階 1 の
+   宣言に従い encode では出さない / 断る
+2. encode での `if input.remain < 4:` の分岐。案: 保持データ (どの field が
+   あるか) で選ぶ (段階 2-1) / 断る
+3. encode での offset の値 (`x ::= input.offset` → `copy :[x]u8`、subrange の
+   引数)。案: 書いた位置 (out_offset、段階 2-2) を使う / 断る
+4. reader decode での remain。案: 実行時に失敗を返す / その format の reader の
+   口を出さない (公開 API が format ごとに変わる) / format ごと断る
+
 ## 未決の列挙
 
 - 段階 1 の宣言「encode は as_is 由来の入力能力を要求しない」の可否
