@@ -2558,5 +2558,37 @@
         "source": "$WORK_DIR/src/test/literal_in_function.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "literal_range",
+        "binary": "$WORK_DIR/test/binary_data/literal_range/literal_range.dat",
+        "format_name": "LiteralRangeList",
+        "source": "$WORK_DIR/src/test/literal_range.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "literal_range_other_argument",
+        "binary": "$WORK_DIR/test/binary_data/literal_range/literal_range_other_argument.dat",
+        "format_name": "LiteralRange",
+        "source": "$WORK_DIR/src/test/literal_range.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "literal_range_other_high_byte",
+        "binary": "$WORK_DIR/test/binary_data/literal_range/literal_range_other_high_byte.dat",
+        "format_name": "LiteralRange",
+        "source": "$WORK_DIR/src/test/literal_range.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "literal_range_other_large",
+        "binary": "$WORK_DIR/test/binary_data/literal_range/literal_range_other_large.dat",
+        "format_name": "LiteralRange",
+        "source": "$WORK_DIR/src/test/literal_range.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]
