@@ -700,6 +700,7 @@ DEFINE_VISITOR(entry_before) {
     // only non-power-of-two widths need masking/sign-extension by hand.
     config.type_cast_custom = [](Context_Expression_TYPE_CAST& tctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
+        MAYBE_VOID(enum_value, check_integer_to_enum(tctx));
         MAYBE(target_t, tctx.get(tctx.type));
         MAYBE(src_t, tctx.get(tctx.type_cast_desc.from_type));
         if (auto lw = tctx.type_cast_desc.cast_call()) {

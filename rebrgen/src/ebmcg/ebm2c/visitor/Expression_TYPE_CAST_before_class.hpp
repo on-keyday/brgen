@@ -27,6 +27,7 @@
 DEFINE_VISITOR(Expression_TYPE_CAST_before) {
     using namespace CODEGEN_NAMESPACE;
 
+    MAYBE_VOID(enum_value, check_integer_to_enum(ctx));
     auto target_type = ctx.module().get_type(ctx.type);
     if (!target_type) return pass;
 

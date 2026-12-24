@@ -743,6 +743,12 @@ DEFINE_VISITOR(entry_before) {
     // into wider signed types, so plain operators remain correct there.
     config.binary_op_custom = [](Context_Expression_BINARY_OP& bctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
+        MAYBE(compared, compare_wide_integer_as_enum(bctx, [](bool, const std::string& value) {
+            return value;  // the member is widened
+        }));
+        if (compared) {
+            return std::move(*compared);
+        }
         auto left_expr = bctx.get(bctx.left);
         if (!left_expr) {
             return pass;
@@ -788,6 +794,7 @@ DEFINE_VISITOR(entry_before) {
     // C-style casts; masks/shifts mirror the ebm2java rules.
     config.type_cast_custom = [](Context_Expression_TYPE_CAST& tctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
+        MAYBE_VOID(enum_value, check_integer_to_enum(tctx));
         MAYBE(target_t, tctx.get(tctx.type));
         MAYBE(src_t, tctx.get(tctx.type_cast_desc.from_type));
         if (auto lw = tctx.type_cast_desc.cast_call()) {
@@ -860,7 +867,15 @@ DEFINE_VISITOR(entry_before) {
         }
         if (tk == ebm::TypeKind::ENUM) {
             // enums are their base integer type; casting into the enum's base
-            // keeps the value representation.
+            // keeps the value representation. Without a base type it is an int, and
+            // the value was checked to be one.
+            auto base = target_t.body.base_type();
+            const auto source_size = src_t.body.size();
+            const bool is_long = sk == ebm::TypeKind::USIZE || (sk == ebm::TypeKind::UINT && source_size && !scala_uint_is_int(source_size->value())) ||
+                                 (sk == ebm::TypeKind::INT && source_size && !scala_int_is_int(source_size->value()));
+            if ((!base || is_nil(*base)) && is_long) {
+                return CODE("(", src.to_writer(), ").toInt");
+            }
             return src;
         }
         // arrays / structs / variants: representation is unchanged.

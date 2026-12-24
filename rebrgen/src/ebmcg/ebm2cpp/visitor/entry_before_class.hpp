@@ -493,6 +493,7 @@ DEFINE_VISITOR(entry_before) {
     // std::variant's implicit converting constructor.)
     config.type_cast_custom = [](Context_Expression_TYPE_CAST& ctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
+        MAYBE_VOID(enum_value, check_integer_to_enum(ctx));
         auto from_type = ctx.type_cast_desc.from_type;
         if (is_nil(from_type)) {
             return pass;
