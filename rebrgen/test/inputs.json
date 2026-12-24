@@ -1038,5 +1038,37 @@
         "source": "$WORK_DIR/src/test/until_eof_rows.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "order_le_msb",
+        "binary": "$WORK_DIR/test/binary_data/order_le_msb.dat",
+        "format_name": "OrderLeMsb",
+        "source": "$WORK_DIR/src/test/order_le_msb.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "order_be_lsb",
+        "binary": "$WORK_DIR/test/binary_data/order_be_lsb.dat",
+        "format_name": "OrderBeLsb",
+        "source": "$WORK_DIR/src/test/order_be_lsb.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "order_scoped_lsb",
+        "binary": "$WORK_DIR/test/binary_data/order_scoped_lsb.dat",
+        "format_name": "OrderScopedLsb",
+        "source": "$WORK_DIR/src/test/order_scoped_lsb.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "order_mixed_lsb",
+        "binary": "$WORK_DIR/test/binary_data/order_mixed_lsb.dat",
+        "format_name": "OrderMixedLsb",
+        "source": "$WORK_DIR/src/test/order_mixed_lsb.bgn",
+        "failure_case": false,
+        "hex": true
     }
 ]

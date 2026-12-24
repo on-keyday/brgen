@@ -537,6 +537,7 @@ namespace ebmgen {
         // one format's endian does not carry over to whatever is converted next.
         const auto _endian = ctx.state().scoped_endian();
         MAYBE(variant_alt, handle_variant_alternative(ctx, node->struct_type));
+        const auto struct_bits = ctx.state().enter_struct_bits(variant_alt.has_value());
         auto for_each_node = [&]() -> expected<void> {
             for (auto& element : node->elements) {
                 if (auto field = ast::as<ast::Field>(element)) {
@@ -1017,6 +1018,7 @@ namespace ebmgen {
     expected<void> StatementConverter::convert_statement_impl(const std::shared_ptr<ast::ScopedStatement>& node, ebm::StatementRef id, ebm::StatementBody& body) {
         MAYBE(variant_alt, handle_variant_alternative(ctx, node->struct_type));
         if (variant_alt) {
+            const auto struct_bits = ctx.state().enter_struct_bits(true);
             ebm::Block block_body;
             append(block_body, variant_alt->first);
             auto set_self = ctx.state().set_self_ref(variant_alt->second);
@@ -1075,6 +1077,10 @@ namespace ebmgen {
         if (!is_enc) {
             ctx.state().mark_function_has_modified_self();
         }
+        // bit_alignment is where the field ends. The end of whole bytes is also their start.
+        const bool decidable = node->bit_alignment != ast::BitAlignment::not_target &&
+                               node->bit_alignment != ast::BitAlignment::not_decidable;
+        const auto field_bits = ctx.state().enter_field_bits(decidable ? size_t(node->bit_alignment) : 0);
         MAYBE(def_ref, ctx.state().is_visited(node, GenerateType::Normal));
         MAYBE(def_id, ctx.state().get_self_ref_for_id(def_ref));
         std::optional<ebm::StatementRef> assert_stmt;
@@ -1453,17 +1459,25 @@ namespace ebmgen {
     expected<void> StatementConverter::convert_statement_impl(const std::shared_ptr<ast::SpecifyOrder>& node, ebm::StatementRef id, ebm::StatementBody& body) {
         body.kind = ebm::StatementKind::ENDIAN_VARIABLE;
         ebm::EndianVariable endian_var;
+        auto set_order = [&](ebm::Endian e, ebm::StatementRef ref = {}) {
+            if (node->order_type == ast::OrderType::byte) {
+                ctx.state().set_endian(e, ref);
+            }
+            else {
+                ctx.state().set_bit_order(e, ref);
+            }
+        };
         if (node->order_value) {
             if (node->order_value == 0) {
-                ctx.state().set_endian(ebm::Endian::big);
+                set_order(ebm::Endian::big);
                 endian_var.endian(ebm::Endian::big);
             }
             else if (node->order_value == 1) {
-                ctx.state().set_endian(ebm::Endian::little);
+                set_order(ebm::Endian::little);
                 endian_var.endian(ebm::Endian::little);
             }
             else if (node->order_value == 2) {
-                ctx.state().set_endian(ebm::Endian::native);
+                set_order(ebm::Endian::native);
                 endian_var.endian(ebm::Endian::native);
             }
             else {
@@ -1474,7 +1488,7 @@ namespace ebmgen {
             EBMA_CONVERT_EXPRESSION(order_expr, node->order);
             endian_var.endian(ebm::Endian::dynamic);
             endian_var.dynamic_expr(order_expr);
-            ctx.state().set_endian(ebm::Endian::dynamic, id);
+            set_order(ebm::Endian::dynamic, id);
         }
         body.endian_variable(std::move(endian_var));
         return {};

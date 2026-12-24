@@ -114,7 +114,7 @@ namespace ebmgen {
     }
 
     expected<void> DecoderConverter::decode_int_type(ebm::IOData& io_desc, const std::shared_ptr<ast::IntType>& ity, ebm::ExpressionRef base_ref) {
-        MAYBE(attr, ctx.state().get_io_attribute(ebm::Endian(ity->endian), ity->is_signed));
+        MAYBE(attr, ctx.state().get_io_attribute(ebm::Endian(ity->endian), ity->is_signed, *ity->bit_size));
         io_desc.attribute = attr;
         io_desc.size = get_size(*ity->bit_size);
         if (io_desc.size.unit == ebm::SizeUnit::BYTE_FIXED) {
@@ -126,7 +126,7 @@ namespace ebmgen {
     }
 
     expected<void> DecoderConverter::decode_float_type(ebm::IOData& io_desc, const std::shared_ptr<ast::FloatType>& fty, ebm::ExpressionRef base_ref) {
-        MAYBE(attr, ctx.state().get_io_attribute(ebm::Endian(fty->endian), false));
+        MAYBE(attr, ctx.state().get_io_attribute(ebm::Endian(fty->endian), false, *fty->bit_size));
         io_desc.attribute = attr;
         io_desc.size = get_size(*fty->bit_size);
         if (io_desc.size.unit == ebm::SizeUnit::BYTE_FIXED) {
@@ -539,7 +539,7 @@ namespace ebmgen {
         EBMA_CONVERT_TYPE(typ_ref, typ, field);
         // Mirror of the encode side - see the note in encode.cpp::encode_field_type for why
         // this is the ambient endian rather than a default-constructed (unspec) attribute.
-        MAYBE(ambient_attr, ctx.state().get_io_attribute(ebm::Endian::unspec, false));
+        MAYBE(ambient_attr, ctx.state().get_io_attribute(ebm::Endian::unspec, false, typ->bit_size.value_or(0)));
         ebm::IOData io_desc = make_io_data(cur_encdec.decoder_input_def, field_ref, base_ref, typ_ref, ambient_attr, ebm::Size{});
 
         if (auto ity = ast::as<ast::IntType>(typ)) {

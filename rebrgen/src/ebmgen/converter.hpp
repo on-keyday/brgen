@@ -281,6 +281,16 @@ namespace ebmgen {
         ebm::Endian global_endian = ebm::Endian::big;
         ebm::Endian local_endian = ebm::Endian::unspec;
         ebm::StatementRef current_dynamic_endian = ebm::StatementRef{};
+        // `input.bit_order`, if given: the order of the bits in a group of fields that do not
+        // start or end at a byte. Without it such a group follows the endian.
+        std::optional<std::pair<ebm::Endian, ebm::StatementRef>> bit_order;
+        // The field being converted starts or ends in the middle of a byte
+        bool in_bit_group = false;
+        // Where in a byte the enclosing struct starts, and where the last converted field of it
+        // ended. The alignment of a field in the AST counts from the start of its own struct,
+        // and that of an arm of `if` / `match` is wherever the field before the `if` ended.
+        size_t bit_base = 0;
+        size_t bit_position = 0;
         bool on_function = false;
         std::shared_ptr<ast::Node> current_node;
         GenerateType current_generate_type = GenerateType::Normal;
@@ -456,7 +466,30 @@ namespace ebmgen {
             });
         }
 
-        expected<ebm::IOAttribute> get_io_attribute(ebm::Endian base, bool sign);
+        expected<ebm::IOAttribute> get_io_attribute(ebm::Endian base, bool sign, size_t bit_size);
+        // aligned: where in a byte the field ends, from the start of its struct
+        [[nodiscard]] auto enter_field_bits(size_t aligned) {
+            auto old = in_bit_group;
+            const auto end = (bit_base + aligned) % 8;
+            in_bit_group = end != 0;
+            return futils::helper::defer([this, old, end]() {
+                in_bit_group = old;
+                bit_position = end;
+            });
+        }
+        [[nodiscard]] auto enter_struct_bits(bool is_arm) {
+            auto old_base = bit_base;
+            auto old_position = bit_position;
+            bit_base = is_arm ? bit_position : 0;
+            bit_position = bit_base;
+            return futils::helper::defer([this, old_base, old_position]() {
+                bit_base = old_base;
+                bit_position = old_position;
+            });
+        }
+        void set_bit_order(ebm::Endian e, ebm::StatementRef id = ebm::StatementRef{}) {
+            bit_order = std::make_pair(e, id);
+        }
         bool set_endian(ebm::Endian e, ebm::StatementRef id = ebm::StatementRef{});
 
         // `input.endian = ...` is lexically scoped: it applies from the statement to the
@@ -469,10 +502,12 @@ namespace ebmgen {
             auto old_global = global_endian;
             auto old_local = local_endian;
             auto old_dynamic = current_dynamic_endian;
-            return futils::helper::defer([this, old_global, old_local, old_dynamic]() {
+            auto old_bit_order = bit_order;
+            return futils::helper::defer([this, old_global, old_local, old_dynamic, old_bit_order]() {
                 global_endian = old_global;
                 local_endian = old_local;
                 current_dynamic_endian = old_dynamic;
+                bit_order = old_bit_order;
             });
         }
 
