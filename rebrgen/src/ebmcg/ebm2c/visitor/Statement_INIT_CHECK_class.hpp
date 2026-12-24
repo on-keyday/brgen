@@ -81,6 +81,9 @@ DEFINE_VISITOR(Statement_INIT_CHECK) {
                     w.writeln("return -1;  /* allocation failed */");
                 }
                 w.writeln("}");
+                // The allocator need not clear the memory, and decode tells an absent
+                // pointer field from a present one by comparing it with NULL.
+                w.writeln("*tmp = (", without_ptr, "){};");
                 w.writeln(target_txt.to_writer(), " = tmp;");
             }
             w.writeln("}");
