@@ -21,6 +21,9 @@
 | `lex_split.cpp` | 同じ字句解析を parse_one 直接 / File::parse / Stream 経由 の 3 通りで回す。どの層の上乗せかを分ける |
 | `token_cost.cpp` | トークン本文を作る代金。本文ありとなしで、字句解析と容器への積み込みを比べる |
 | `fn_fallible.cpp` | `fn` ごとに assert / error があるか、他の `fn` を呼ぶか。失敗しうる性を伝播させると何件増えるかを固定点まで回す |
+| `go_churn.py` | .bgn を少し変えたとき (field / comment / format を 1 つ足す)、nast2go と ebm2go の出力が何行変わるか |
+
+`go_churn.py` の結果は `docs/go_output_measurements.md` にある。
 
 ## 測るときの約束
 
