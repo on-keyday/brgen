@@ -192,6 +192,8 @@ CAUSES = [
     ("conversion from a nullable", "csharp", r"CS0266", ANY),
     # (neg_const)
     ("negative constant", "csharp", r"CS0221", ANY),
+    # (local_in_enclosing_scope)
+    ("local named like one of an enclosing scope", "csharp", r"CS0136", ANY),
     # (user_getter_name)
     ("name of an accessor used twice", "csharp", r"CS0111", ANY),
     ("name of an accessor used twice", "cpp", r"did you mean to use '->'|requires pointer operand", ANY),

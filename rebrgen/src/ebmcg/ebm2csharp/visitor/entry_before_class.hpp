@@ -16,6 +16,8 @@
 /*DO NOT EDIT ABOVE SECTION MANUALLY*/
 
 #include <format>
+#include <set>
+#include <vector>
 #include <string>
 #include "../codegen.hpp"
 #include "ebm/extended_binary_module.hpp"
@@ -234,6 +236,107 @@ static T[] Append<T>(T[] a, T v) { T[] r = new T[a.Length + 1]; System.Array.Cop
     }
 
 }  // namespace CODEGEN_NAMESPACE
+
+namespace ebm2csharp {
+    // C# (CS0136) refuses a local whose name is declared in an enclosing scope of the
+    // same method, also when that declaration comes later, as in
+    //     for (...) { if (c) { uint x = 1; continue; } uint x = i; }
+    // A .bgn allows it. The scopes of the generated code are the branches of an if or a
+    // match and the body of a loop (an EBM Block is only a list of statements).
+    struct LocalScope {
+        std::vector<std::pair<ebm::StatementRef, std::string>> decls;
+        std::vector<LocalScope> children;
+    };
+
+    inline void collect_local_scopes(auto&& ctx, ebm::StatementRef ref, LocalScope& scope) {
+        auto stmt = ctx.module().get_statement(ref);
+        if (!stmt) {
+            return;
+        }
+        auto& body = stmt->body;
+        if (auto block = body.block()) {
+            for (auto& r : block->container) {
+                collect_local_scopes(ctx, r, scope);
+            }
+        }
+        else if (auto var = body.var_decl()) {
+            // a reference is another name of an expression, not a local of the code
+            if (!var->is_reference() && !is_nil(var->name)) {
+                scope.decls.emplace_back(ref, ctx.identifier(ref));
+            }
+        }
+        else if (auto param = body.param_decl()) {
+            scope.decls.emplace_back(ref, ctx.identifier(ref));
+        }
+        else if (auto if_ = body.if_statement()) {
+            for (auto r : {if_->then_block, if_->else_block}) {
+                if (!is_nil(r)) {
+                    collect_local_scopes(ctx, r, scope.children.emplace_back());
+                }
+            }
+        }
+        else if (auto loop = body.loop()) {
+            // the header of a for loop is a scope that holds its body
+            auto& header = scope.children.emplace_back();
+            for (auto r : {loop->init(), loop->item_var(), loop->increment()}) {
+                if (r && !is_nil(*r)) {
+                    collect_local_scopes(ctx, *r, header);
+                }
+            }
+            collect_local_scopes(ctx, loop->body, header.children.emplace_back());
+        }
+        else if (auto match = body.match_statement()) {
+            for (auto& r : match->branches.container) {
+                collect_local_scopes(ctx, r, scope.children.emplace_back());
+            }
+        }
+        else if (auto branch = body.match_branch()) {
+            collect_local_scopes(ctx, branch->body, scope);
+        }
+    }
+
+    // Renames a local that has the name of a declaration of an enclosing scope. The new
+    // name is used by no identifier of the module (a field, a parameter, a type...).
+    inline void rename_hidden_locals(auto&& ctx, const LocalScope& scope, const std::set<std::string>& enclosing, std::set<std::string>& used) {
+        auto inner = enclosing;
+        for (auto& [ref, name] : scope.decls) {
+            if (!enclosing.contains(name)) {
+                inner.insert(name);
+                continue;
+            }
+            std::string renamed;
+            for (size_t i = 1;; i++) {
+                renamed = std::format("{}_{}", name, i);
+                if (!used.contains(renamed)) {
+                    break;
+                }
+            }
+            used.insert(renamed);
+            ctx.module().directly_map_statement_identifier(ref, std::move(renamed));
+        }
+        for (auto& child : scope.children) {
+            rename_hidden_locals(ctx, child, inner, used);
+        }
+    }
+
+    // for every function of the module
+    inline void rename_hidden_locals_of_module(auto&& ctx) {
+        std::set<std::string> used;
+        for (auto& id : ctx.module().module().identifiers) {
+            used.insert(id.body.data);
+        }
+        for (auto& stmt : ctx.module().module().statements) {
+            if (auto func = stmt.body.func_decl()) {
+                ebm2csharp::LocalScope scope;
+                for (auto& r : func->params.container) {
+                    ebm2csharp::collect_local_scopes(ctx, r, scope);
+                }
+                ebm2csharp::collect_local_scopes(ctx, func->body, scope);
+                ebm2csharp::rename_hidden_locals(ctx, scope, {}, used);
+            }
+        }
+    }
+}  // namespace ebm2csharp
 
 DEFINE_VISITOR(entry_before) {
     using namespace CODEGEN_NAMESPACE;
@@ -1074,6 +1177,7 @@ DEFINE_VISITOR(entry_before) {
     // Program: banner + outer class wrapping runtime and all declarations.
     config.program_decl_custom = [](Context_Statement_PROGRAM_DECL& pctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
+        ebm2csharp::rename_hidden_locals_of_module(pctx);
         CodeWriter w;
         write_generated_banner(pctx, w);
         w.writeln();

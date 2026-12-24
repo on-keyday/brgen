@@ -1,0 +1,15 @@
+# a local in an inner scope with the name of a local that the enclosing scope declares later (C# CS0136)
+fn count() -> u8:
+    n := u8(0)
+    for i in 0..3:
+        if i == 0:
+            x := 1
+            n += u8(x)
+            continue
+        x := i
+        n += u8(x)
+    return n
+
+format LocalInEnclosingScope:
+    a :u8
+    count() == 4

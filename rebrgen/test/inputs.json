@@ -1928,6 +1928,14 @@
         "hex": true
     },
     {
+        "name": "local_in_enclosing_scope",
+        "binary": "$WORK_DIR/test/binary_data/local_in_enclosing_scope.dat",
+        "format_name": "LocalInEnclosingScope",
+        "source": "$WORK_DIR/test/survey/local_in_enclosing_scope.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
         "name": "union_property_cast_arrays_4",
         "binary": "$WORK_DIR/test/binary_data/union_property_cast/arrays_4.dat",
         "format_name": "UnionOfArrays",
