@@ -209,6 +209,17 @@ DEFINE_VISITOR(entry_before) {
         MAYBE(right, render(comparison->right));
         return CODE("(", left.to_writer(), " ", to_string(bctx.bop), " ", right.to_writer(), ")");
     };
+    // In front of the `match` that takes the member out of the value
+    config.variant_setter_guard = [](Context_Statement_BLOCK& bctx, const VariantUnwrap& unwrap) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        MAYBE(value, bctx.visit(unwrap.value));
+        MAYBE(index, variant_member_index(bctx, unwrap.variant, unwrap.member));
+        CodeWriter w;
+        w.writeln("if !matches!(", value.to_writer(), std::format(", Variant{}::V{}(_)) {{", get_id(unwrap.variant), index));
+        w.indent_writeln("return ", bctx.config().setter_status_failure, ";");
+        w.writeln("}");
+        return w;
+    };
     // Two concerns are merged into a single assignment_custom hook (only one
     // can be registered — registering twice silently overrides):
     //   (a) target is a PROPERTY MEMBER_ACCESS: the default `target = value`
