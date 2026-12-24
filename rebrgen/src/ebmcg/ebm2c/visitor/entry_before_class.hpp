@@ -209,6 +209,24 @@ DEFINE_VISITOR(entry_before) {
         if (!ctx.config().on_destructor_generation()) return pass;
         auto lw = ctx.write_data.lowered_statement();
         if (!lw) return pass;
+        // A recursive struct field points to memory that decode allocated: free what
+        // it holds, then release it. An unset one (NULL) is skipped, so that a decode
+        // that failed half way can be freed too.
+        if (lw->lowering_type == ebm::LoweringIOType::STRUCT_CALL &&
+            ctx.get_kind(ctx.write_data.data_type) == ebm::TypeKind::RECURSIVE_STRUCT) {
+            MAYBE(target, ctx.visit(ctx.write_data.target));
+            MAYBE(call, ctx.visit(lw->io_statement.id));
+            CodeWriter w;
+            w.writeln("if (", target.to_writer(), ") {");
+            {
+                auto scope = w.indent_scope();
+                w.write(call.to_writer());
+                w.writeln("EBM_DEALLOCATE(input, ", target.to_writer(), ");");
+                w.writeln(target.to_writer(), " = NULL;");
+            }
+            w.writeln("}");
+            return w;
+        }
         // A string-literal field holds a constant: nothing to free. The common hook
         // would otherwise follow its lowered block (build the constant into a
         // reserved output buffer), which a free function has no output for.

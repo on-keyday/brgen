@@ -48,6 +48,11 @@ DEFINE_VISITOR(Statement_INIT_CHECK) {
     if (ctx.init_check.init_check_type == ebm::InitCheckType::field_init_encode) {
         MAYBE(type, ctx.get_field<"body.type.instance">(ctx.init_check.target_field));
         if (type.body.kind == ebm::TypeKind::RECURSIVE_STRUCT) {
+            // <format>_free skips an unset field instead (write_data_custom): a decode that
+            // failed half way leaves the fields after the error unset.
+            if (ctx.config().on_destructor_generation()) {
+                return "";
+            }
             MAYBE(target_txt, ctx.visit(ctx.init_check.target_field));
             CodeWriter w;
             w.writeln("if (!", target_txt.to_writer(), ") {");

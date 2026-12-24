@@ -34,6 +34,10 @@ DEFINE_VISITOR(Expression_DEFAULT_VALUE_before) {
         auto name = ctx.identifier(id);
         return CODE("(", name, "){}");
     }
+    // A recursive struct value is a pointer (<T>_ptr), NULL until decode allocates it.
+    if (typ.body.kind == ebm::TypeKind::RECURSIVE_STRUCT) {
+        return CODE("NULL");
+    }
     if (typ.body.kind == ebm::TypeKind::OPTIONAL) {
         MAYBE(inner, typ.body.inner_type());
         MAYBE(inner_text, ctx.visit(inner));

@@ -149,6 +149,10 @@ DEFINE_VISITOR_CLASS(Statement_PROGRAM_DECL) {
     #define EBM_ALLOCATE(io,type) (type*)(io->allocate ? io->allocate(io, sizeof(type)) : NULL)
     #define ALLOCATE_HANDLER void* (*allocate)(struct DecoderInput* self, size_t size)
     #endif
+    #ifndef EBM_DEALLOCATE
+    #define EBM_DEALLOCATE(io,ptr) do { if ((io)->deallocate) { (io)->deallocate(io, ptr); } } while (0)
+    #define DEALLOCATE_HANDLER void (*deallocate)(struct FreeFunctionInput* self, void* ptr)
+    #endif
 )a");
     }
 
@@ -589,6 +593,10 @@ DEFINE_VISITOR_CLASS(Statement_PROGRAM_DECL) {
                 auto scope = w.indent_scope();
                 if (c_ctx.vector_types.size() > 0) {
                     w.writeln("void (*free)(struct FreeFunctionInput* self, VECTOR_OF(void)* vector, size_t elem_size);");
+                }
+                if (c_ctx.has_recursive_struct) {
+                    // releases what DecoderInput.allocate returned (a recursive struct field)
+                    w.writeln("DEALLOCATE_HANDLER;");
                 }
                 w.writeln("LAST_ERROR_HANDLER;");
             }
