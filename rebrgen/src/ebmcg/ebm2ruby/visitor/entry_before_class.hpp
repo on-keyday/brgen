@@ -21,6 +21,21 @@
 #include "io_helpers.hpp"
 DEFINE_VISITOR(entry_before) {
     using namespace CODEGEN_NAMESPACE;
+    // Two classes of the same name would silently become one
+    std::unordered_map<std::string, std::string> original_names;
+    for (const auto& stmt : ctx.module().module().statements) {
+        if (stmt.body.kind != ebm::StatementKind::ENUM_DECL && stmt.body.kind != ebm::StatementKind::STRUCT_DECL) {
+            continue;
+        }
+        const auto* original = ctx.module().get_identifier(stmt.id);
+        if (!original) {
+            continue;
+        }
+        auto [it, added] = original_names.try_emplace(ctx.identifier(stmt.id), original->body.data);
+        if (!added && it->second != original->body.data) {
+            return unexpect_error("{} and {} both become the constant {} in Ruby", it->second, original->body.data, it->first);
+        }
+    }
     auto& config = ctx.config();
 
     // Ruby constants (class/module names) must start with an uppercase letter.
