@@ -1227,6 +1227,8 @@ DEFINE_VISITOR(entry_before) {
     config.length_mismatch_wrapper = [](Context_Statement_LENGTH_CHECK& lctx, Result target, Result expected_len, std::string layer_str) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         CodeWriter w;
+        // The write of the array (or its loop) after this uses the same length.
+        MAYBE_VOID(sub_checks, ebm2rust::write_unsigned_sub_checks(lctx, w, lctx.length_check.expected_length));
         w.writeln("if ", target.to_writer(), " != ", expected_len.to_writer(), " as usize {");
         w.indent_writeln("return Err(Error::ArrayLengthMismatch(\"", layer_str, "\", ", expected_len.to_writer(), " as usize, ", target.to_writer(), "));");
         w.writeln("}");

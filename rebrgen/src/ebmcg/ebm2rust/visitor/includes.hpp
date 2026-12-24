@@ -55,6 +55,39 @@ namespace ebm2rust {
         return has_float ? "" : " Eq,";
     }
 
+    // ebmgen rejects a negative length only if it has a signed type. An unsigned `a - b`
+    // in a length panics in Rust when b > a (`n :u8  x :[n - 5]u8` with n = 2), so each
+    // such subtraction is checked first and reported as ebmgen reports a negative length.
+    // Inner subtractions come first, so a check never evaluates an unchecked one.
+    // Returns whether a check was written.
+    ebmgen::expected<bool> write_unsigned_sub_checks(auto&& ctx, auto& w, ebm::ExpressionRef length) {
+        using namespace CODEGEN_NAMESPACE;
+        MAYBE(expr, ctx.get(length));
+        if (auto cast = expr.body.type_cast_desc()) {
+            return write_unsigned_sub_checks(ctx, w, cast->source_expr);
+        }
+        auto bop = expr.body.bop();
+        if (expr.body.kind != ebm::ExpressionKind::BINARY_OP || !bop) {
+            return false;
+        }
+        MAYBE(left_ref, expr.body.left());
+        MAYBE(right_ref, expr.body.right());
+        MAYBE(left_wrote, write_unsigned_sub_checks(ctx, w, left_ref));
+        MAYBE(right_wrote, write_unsigned_sub_checks(ctx, w, right_ref));
+        const auto kind = ctx.get_kind(expr.body.type);
+        // A USIZE subtraction is one ebmgen made with the counter type (what is left minus
+        // the fields after a `[..]u8`, the bytes of a bit read) and has checked itself.
+        if (*bop != ebm::BinaryOp::sub || kind != ebm::TypeKind::UINT) {
+            return left_wrote || right_wrote;
+        }
+        MAYBE(left, ctx.visit(left_ref));
+        MAYBE(right, ctx.visit(right_ref));
+        w.writeln("if ", left.to_writer(), " < ", right.to_writer(), " {");
+        w.indent_writeln("return Err(Error::AssertError(\"Length is negative\"));");
+        w.writeln("}");
+        return true;
+    }
+
     enum class FunctionFlags : std::uint64_t {
         HasFillBuf = 1 << 0,
         // The fn asks its reader how many bytes are left (GET_REMAINING_BYTES),

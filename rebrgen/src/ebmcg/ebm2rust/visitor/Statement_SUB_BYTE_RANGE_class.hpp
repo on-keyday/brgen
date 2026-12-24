@@ -35,6 +35,7 @@ DEFINE_VISITOR(Statement_SUB_BYTE_RANGE) {
     MAYBE(length_str, ctx.visit(length));
 
     CodeWriter w;
+    MAYBE_VOID(sub_checks, ebm2rust::write_unsigned_sub_checks(ctx, w, length));
 
     // direct-decode mode + INPUT: parent `&'a [u8]` からサブスライスを借用して
     // 子 scope では新しいローカル offset (`<io>_off`) で回す。中身の Cow<'a,[T]> は親
