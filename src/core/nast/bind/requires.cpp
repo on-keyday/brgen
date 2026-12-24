@@ -203,6 +203,29 @@ namespace brgen::nast::bind {
                 }
             }
 
+            // `f :[..]u8(input.align = 32)`。padding の長さは今の位置で決まる。
+            bool has_align(Node<Arguments> args) {
+                auto d = args.ref(a);
+                if (!d) {
+                    return false;
+                }
+                for (auto& arg : d->arguments) {
+                    auto na = arg.as_any<NamedArgument>();
+                    if (!na) {
+                        continue;
+                    }
+                    auto m = strip_paren(a, na.ref(a)->name).as_any<MemberAccess>();
+                    if (!m || ident_text(a, m.ref(a)->member) != "align") {
+                        continue;
+                    }
+                    auto base = strip_paren(a, m.ref(a)->base).as_any<SpecialLiteral>();
+                    if (base && base.ref(a)->kind == SpecialLiteralKind::input_) {
+                        return true;
+                    }
+                }
+                return false;
+            }
+
             void call(Node<Call> c) {
                 auto d = c.ref(a);
                 // input.get(Format) / input.peek(Format): その format の復号が
@@ -276,6 +299,10 @@ namespace brgen::nast::bind {
                     }
                     else if (auto f = n.as_any<Field>()) {
                         auto d = f.ref(a);
+                        if (has_align(d->arguments)) {
+                            out.dec.offset = true;
+                            out.enc.offset = true;  // 書く側も位置から padding を決める
+                        }
                         if (auto fmt = format_of_type(d->type)) {
                             out.edges.push_back({fmt.id(), EdgeKind::field, rebinds_input_with_length(d->arguments)});
                         }

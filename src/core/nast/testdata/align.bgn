@@ -1,0 +1,84 @@
+# field の引数 input.align (次の境界までの padding)。
+
+format Tail:
+    a :u8
+    pad :[..]u8(input.align = 32)
+
+# 名前の無い padding。2 の冪でない単位 (24 bit)。
+format Unnamed:
+    a :u8
+    :[..]u8(input.align = 24)
+    b :u8
+
+# 入れ子の子が要るので、親も位置が要る。
+format Parent:
+    head :u8
+    tail :Tail
+
+format InSubrange:
+    len :u8
+    inner :Tail(input = input.subrange(len))
+
+# 位置を使わない。
+format Plain:
+    a :u8
+    rest :[3]u8
+
+# 式の中の input.offset は decode だけの要求のまま。
+format OffsetExpr:
+    a :u8
+    at ::= input.offset
+    b :u8
+
+# 組めない形。
+format BitPadding:
+    a :u8
+    pad :[..]u1(input.align = 32)
+
+format FixedLength:
+    a :u8
+    pad :[3]u8(input.align = 32)
+
+format NotByteUnit:
+    a :u8
+    pad :[..]u8(input.align = 12)
+
+format RuntimeUnit:
+    a :u8
+    pad :[..]u8(input.align = a)
+
+format WithExpected:
+    a :u8
+    pad :[..]u8(0, input.align = 32)
+
+# ビット群の途中。閉じる前の位置はバイトで表せない (書く側はまだ出してもいない)。
+format InFlatGroup:
+    a :u4
+    pad :[..]u8(input.align = 32)
+    b :u4
+
+format InRoutedGroup:
+    sel :u4
+    if sel == 0:
+        pad :[..]u8(input.align = 32)
+        a :u4
+    else:
+        b :u4
+
+format AfterOpenArm:
+    sel :u4
+    if sel == 0:
+        a :u4
+    else:
+        b :u2
+    pad :[..]u8(input.align = 32)
+
+# 腕の中で群が閉じた後ならバイト境界なので使える。
+format AfterClosedArm:
+    sel :u4
+    if sel == 0:
+        a :u4
+        pad :[..]u8(input.align = 32)
+    else:
+        b :u12
+    c :u8

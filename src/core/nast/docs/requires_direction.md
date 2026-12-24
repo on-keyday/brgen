@@ -13,6 +13,12 @@ format が 4 (ebml ×2 = custom encode fn だけが VarintConfig を読む /
 yara ×2)。段階 2 (encode 時の入力条件式の意味論と出力能力語彙) と
 判別子分類は未着手のまま。
 
+**追記 (2026-12-24)**: `input.align` の付いた field だけは `encode_offset` にも
+計上する。align の padding は encode でも書く位置が要る (ADR 0038 と既存 backend の
+挙動)。このため上の「encode 側に入力能力を要求する format は 0」は、align を使う
+format では成り立たなくなった。式の中の `input.offset` / `input.remain` は今までどおり
+decode だけに計上する。段階 2 は未決のまま。
+
 ## 現状
 
 requires 推論は Format / Function 単位の一括で、方向を持たない。語彙は

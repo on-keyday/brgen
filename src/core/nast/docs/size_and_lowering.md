@@ -1211,7 +1211,7 @@ subrange_align_test / wasm_src2json。止まる理由:
 | --- | --- |
 | ~~capnproto~~ | 符号つきのビット群 (符号拡張)。2026-12-24 に対応、下記 |
 | generics_basic | generics の実体化 (前段に段が無い) |
-| netlink / subrange_align | `input.align` (絶対 offset = 実行時の位置が要る、ADR 0038) |
+| ~~netlink / subrange_align~~ | `input.align` (絶対 offset = 実行時の位置が要る、ADR 0038)。2026-12-24 に対応、下記 |
 | wasm | 普通の fn (メソッド `u32()` と、それを使った暗黙の変換)、腕ごとに型の違う field |
 | tar / softether | 普通の fn の呼び出し (`oct2int` / `isUtf8`)、腕ごとに型の違う field |
 
@@ -1243,6 +1243,22 @@ softether / wasm の 7 本で、理由は上の表のとおり。example/ から
 切り出した値を符号なしのまま `(part ^ S) - S` (S は符号ビット) にして型へ cast する。
 引き算の桁借りが前提なので、桁借りをエラーにする言語は wrapping の演算で綴ること
 (`lowering/bit_group.hpp` の冒頭)。下地が符号つきの enum はまだ断る。
+
+さらに `input.align` に対応し、netlink と subrange_align の 6 件が通って 189/201
+(残り 12 は generics_uses_foo / tar / softether / wasm)。位置の持ち方:
+
+- 起点は公開の口を呼んだ時点で、subrange の中でも 0 に戻さない (ADR 0038)。
+  `DecodeSlice` の off や `Append` の out に既に入っている分は数えない (ebm2go と同じ)
+- slice は `base + *off`、append は `base + len(out)`、count は `out` で、どれも今ある
+  値から出る。reader だけは読んだ量を `*pos` に足す。位置を数えない子を reader で
+  読むときは `io.LimitedReader` を挟み、残りの減りから量を知る (子の形を変えない)
+- 位置を引数で受けるのは align を自分か入れ子が使う format だけ (`Requirements` の
+  `decode_offset` / `encode_offset`)。ほかの format の出力は変わらない
+- field は `[単位-1]uint8` で、書くのは先頭の padding の分だけ (ebm2go と同じ)
+- ebm2go との差: decode は field を先に 0 で埋める。値を使い回したときに、前に
+  読んだ padding が後ろに残らないようにするため
+- 閉じていないビット群の途中の align は断る (`bit_layout`)。分岐を跨ぐ群は閉じるまで
+  書き出さないので、`len(out)` が実際の位置より手前になる
 
 example/ 全体の `go vet` (`measure.py -j 4`) は 190 本が全 format を生成して
 通過。落ちる 2 本は .bgn 側 (bpf の `magic != A || magic != B` は常に真、

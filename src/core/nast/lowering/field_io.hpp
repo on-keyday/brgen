@@ -69,6 +69,15 @@ namespace brgen::nast::lowering {
     // バイト境界に乗る整数 / enum / 浮動小数点でなければ空。
     std::optional<ScalarShape> scalar_shape(Context& c, Node<Field> f, Node<Type> type);
 
+    // `f :[..]u8(input.align = 32)`: 次の境界までの padding。揃える単位をバイトで
+    // 返す (32 なら 4)。padding の長さは今の位置 pos (ストリームの先頭からの絶対
+    // 位置で、subrange の中でも 0 に戻さない。ADR 0038) から
+    // `(A - pos % A) % A` で決まる。位置の持ち方は呼ぶ側。
+    //
+    // input.align の付いていない field は空で、why も null。付いているが組めない
+    // ときは空で、理由を why に置く。
+    std::optional<std::uint64_t> align_bytes(Context& c, Node<Field> f, const char** why);
+
     // field の名前つきの引数のうち `input = input.subrange(n)` の n。読む先を
     // 長さ n の部分範囲に付け替える (その field はその範囲の中で読み、外側は
     // n バイト進む)。typer が値の型 (StreamType) に長さとして載せたものを返す。

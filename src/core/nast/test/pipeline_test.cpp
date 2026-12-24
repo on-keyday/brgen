@@ -26,6 +26,7 @@
 
 #include <filesystem>
 #include <optional>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -621,6 +622,83 @@ namespace {
         }
     }
 
+    // input.align: 揃える単位と、それを使う format が位置を要ること。
+    void test_align(const std::filesystem::path& dir) {
+        print_line("input.align (align.bgn)");
+        Program p;
+        load(p, dir, "align.bgn");
+        auto& a = p.arena;
+        lowering::Context c{a, p.tables};
+
+        // `単位` か `理由`。引数の無い field は空。
+        auto align_of = [&](std::string_view format, std::size_t index) {
+            std::string out = "?";
+            each<Format>(p, [&](Node<Format> f) {
+                if (name_of(a, f) != format) {
+                    return;
+                }
+                auto fld = f.ref(a)->body.ref(a)->statements[index].as_any<Field>();
+                if (!fld) {
+                    return;
+                }
+                const char* why = nullptr;
+                auto unit = lowering::align_bytes(c, fld, &why);
+                out = unit ? std::to_string(*unit) : why ? why : "";
+            });
+            return out;
+        };
+        check_eq(align_of("Tail", 0), "", "align の無い field は空で、理由も無い");
+        check_eq(align_of("Tail", 1), "4", "32 bit は 4 バイト単位");
+        check_eq(align_of("Unnamed", 1), "3", "24 bit は 3 バイト単位");
+        check_eq(align_of("InSubrange", 1), "", "input = の引数は align ではない");
+        check_eq(align_of("BitPadding", 1), "input.align on a field that is not an array of u8", "[..]u1 は断る");
+        check_eq(align_of("FixedLength", 1), "input.align on an array whose length is not `..`", "長さつきは断る");
+        check_eq(align_of("NotByteUnit", 1), "input.align is not a constant multiple of 8", "8 の倍数でないものは断る");
+        check_eq(align_of("RuntimeUnit", 1), "input.align is not a constant multiple of 8", "定数でないものは断る");
+        check_eq(align_of("WithExpected", 1), "input.align with other arguments", "ほかの引数との併用は断る");
+
+        // decode / encode が位置を要るか。
+        auto offset_of = [&](std::string_view format) {
+            std::string out = "?";
+            each<Format>(p, [&](Node<Format> f) {
+                if (name_of(a, f) == format) {
+                    auto* req = p.tables.table<Requirements>().get(f);
+                    out = !req ? "none" : std::string(req->decode_offset ? "d" : "-") + (req->encode_offset ? "e" : "-");
+                }
+            });
+            return out;
+        };
+        check_eq(offset_of("Tail"), "de", "align は両方向で位置が要る");
+        check_eq(offset_of("Parent"), "de", "入れ子の親へ伝わる");
+        check_eq(offset_of("InSubrange"), "de", "subrange 越しでも伝わる");
+        check_eq(offset_of("Plain"), "--", "使わない format は要らない");
+        check_eq(offset_of("OffsetExpr"), "d-", "式の input.offset は decode だけ");
+
+        // 閉じていないビット群の途中の align は対応表が断る。
+        auto placed = [&](std::string_view format, std::string_view field) {
+            std::string out = "?";
+            each<Format>(p, [&](Node<Format> f) {
+                if (name_of(a, f) != format) {
+                    return;
+                }
+                auto l = lowering::bit_layout(c, f);
+                visit_all(a, f.ref(a)->body, [&](NodeAny n) {
+                    if (auto fld = n.as_any<Field>(); fld && name_of(a, fld) == field) {
+                        auto* pl = l.find(fld);
+                        out = !pl ? "" : pl->kind == lowering::BitPlace::Kind::refused ? "refused" : "group";
+                    }
+                    return true;
+                });
+            });
+            return out;
+        };
+        check_eq(placed("Tail", "pad"), "", "バイト境界の align は群に載らない");
+        check_eq(placed("InFlatGroup", "pad"), "refused", "平らな群の途中は断る");
+        check_eq(placed("InRoutedGroup", "pad"), "refused", "分岐を跨ぐ群の途中は断る");
+        check_eq(placed("AfterOpenArm", "pad"), "refused", "閉じない腕の後は断る");
+        check_eq(placed("AfterClosedArm", "pad"), "", "腕の中で群が閉じた後は使える");
+    }
+
     // field と群の対応表。
     void test_bit_layout(const std::filesystem::path& dir) {
         print_line("lowering/bit_group の対応表 (bit_group.bgn)");
@@ -800,9 +878,21 @@ namespace {
             // 木から辿れる式はすべて型が付くはず (testdata は意図的な穴を
             // 含まない)。**アリーナを舐めない** — パーサが先読みして捨てた
             // ノードが残っていて、そちらは型付けの対象ではない。
+            // 名前つき引数の左辺 (input.align = 32 の input.align) は指示子で、
+            // 型を付ける対象ではない (bench/coverage.cpp と同じ線引き)。
             for (auto& mod : p.modules) {
+                std::set<std::uint32_t> designator;
                 visit_all(p.arena, mod, [&](NodeAny n) {
-                    if (auto e = n.as_any<Expr>(); e && !e.ref(p.arena)->type) {
+                    if (auto na = n.as_any<NamedArgument>(); na && na.ref(p.arena)->name) {
+                        visit_all(p.arena, na.ref(p.arena)->name, [&](NodeAny m) {
+                            designator.insert(m.id());
+                            return true;
+                        });
+                    }
+                    return true;
+                });
+                visit_all(p.arena, mod, [&](NodeAny n) {
+                    if (auto e = n.as_any<Expr>(); e && !designator.contains(e.id()) && !e.ref(p.arena)->type) {
                         untyped++;
                     }
                     return true;
@@ -831,6 +921,7 @@ int main(int argc, char** argv) {
     test_bit_group(dir);
     test_routed_bit_group(dir);
     test_bit_layout(dir);
+    test_align(dir);
     test_query(dir);
     test_corpus(dir);
     print_line("");

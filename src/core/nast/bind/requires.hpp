@@ -12,7 +12,8 @@
 //     peek     input.peek を使う。先読みできない逐次入力では buffering が要る
 //     backward input.backward を使う。巻き戻し
 //     remain   input.remain / input.scope_length を使う。長さ既知の入力が要る
-//     offset   input.offset / input.bit_offset を使う。位置の追跡が要る
+//     offset   input.offset / input.bit_offset を使う。位置の追跡が要る。
+//              field の引数 input.align も位置を使う
 //   state 変数の使用
 //     state_read / state_write。トップレベルの StateVariable 単位
 //
@@ -20,7 +21,9 @@
 //
 //   as_is body の入力能力    decode 側だけ。encode は書くだけで、先読み・残量・
 //                            巻き戻しは入力の性質 (encode 時の入力条件式の意味論
-//                            は未決のまま踏み込まない)
+//                            は未決のまま踏み込まない)。例外は input.align の
+//                            field だけ: padding の長さは書く位置で決まるので、
+//                            encode の offset にも載せる (ADR 0038)
 //   as_is body の state      両方向。文は encode / decode の両方で実行される
 //   custom encode/decode fn  その fn の要求をその方向だけへ
 //   field :Format            方向を保って伝播 (子の decode は親の decode へ、
