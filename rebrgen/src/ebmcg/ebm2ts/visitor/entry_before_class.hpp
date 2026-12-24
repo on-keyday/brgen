@@ -110,6 +110,34 @@ namespace CODEGEN_NAMESPACE {
         return fn->kind == ebm::FunctionKind::ENCODE;
     }
 
+    // `{a: 0, b: [], ...}`: an object literal with every stored field of the
+    // struct at its default value.
+    inline expected<CodeWriter> ts_struct_init_literal(auto& ctx, const auto& struct_ref) {
+        CodeWriter init;
+        init.write("{");
+        bool first = true;
+        MAYBE(struct_stmt, ctx.get(struct_ref));
+        if (auto sd = struct_stmt.body.struct_decl()) {
+            MAYBE_VOID(_walk, handle_fields(ctx, sd->fields, true,
+                [&](ebm::StatementRef field_stmt, const ebm::Statement& decl) -> expected<void> {
+                    MAYBE(fd, decl.body.field_decl());
+                    if (fd.is_state_variable() || is_nil(fd.name)) {
+                        return {};
+                    }
+                    auto field_name = ctx.identifier(field_stmt);
+                    MAYBE(default_, as_DEFAULT_VALUE(ctx, fd.field_type));
+                    if (!first) {
+                        init.write(", ");
+                    }
+                    first = false;
+                    init.write(field_name, ": ", default_.to_writer());
+                    return {};
+                }));
+        }
+        init.write("}");
+        return init;
+    }
+
 }  // namespace CODEGEN_NAMESPACE
 
 DEFINE_VISITOR(entry_before) {
@@ -378,31 +406,7 @@ DEFINE_VISITOR(entry_before) {
             // init for wrappers; declare with `const` (with the proper
             // per-field default) for the underlying impl/non-wrapper form.
             const bool is_wrapper = fctx.func_decl.attribute.is_wrapper();
-            CodeWriter init;
-            init.write("{");
-            bool first = true;
-            MAYBE(parent_stmt, fctx.get(fctx.func_decl.parent_format));
-            if (auto sd = parent_stmt.body.struct_decl()) {
-                MAYBE_VOID(_walk, handle_fields(fctx, sd->fields, true,
-                    [&](ebm::StatementRef field_stmt, const ebm::Statement& decl) -> expected<void> {
-                        MAYBE(fd, decl.body.field_decl());
-                        if (fd.is_state_variable()) {
-                            return {};
-                        }
-                        if (is_nil(fd.name)) {
-                            return {};
-                        }
-                        auto field_name = fctx.identifier(field_stmt);
-                        MAYBE(default_, as_DEFAULT_VALUE(fctx, fd.field_type));
-                        if (!first) {
-                            init.write(", ");
-                        }
-                        first = false;
-                        init.write(field_name, ": ", default_.to_writer());
-                        return {};
-                    }));
-            }
-            init.write("}");
+            MAYBE(init, ts_struct_init_literal(fctx, fctx.func_decl.parent_format));
             const char* let_or_const = is_wrapper ? "let" : "const";
             if (is_js) {
                 w.writeln("export function ", fname, "(", params, ") {");
@@ -491,10 +495,18 @@ DEFINE_VISITOR(entry_before) {
             return Result{};
         }
         else {
-            // union_init_decode / union_set: assign a fresh default.
-            MAYBE(default_, as_DEFAULT_VALUE(ictx, expect_expr.body.type));
+            // union_init_decode / union_set: assign a fresh variant. No decode function
+            // initializes a variant struct, so its fields need their defaults here
+            // (`{}` would leave a list undefined, and appending to it throws).
+            MAYBE(variant, ictx.get_field<"body.id">(expect_expr.body.type));
+            MAYBE(init, ts_struct_init_literal(ictx, from_weak(variant)));
             w.writeln("if (", field_txt.to_writer(), " == null) {");
-            w.indent_writeln(field_txt.to_writer(), " = ", default_.to_writer(), ";");
+            if (is_js) {
+                w.indent_writeln(field_txt.to_writer(), " = ", init, ";");
+            }
+            else {
+                w.indent_writeln(field_txt.to_writer(), " = ", init, " as ", expect_type.to_writer(), ";");
+            }
             w.writeln("}");
         }
         return w;
