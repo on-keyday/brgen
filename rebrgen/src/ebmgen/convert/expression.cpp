@@ -659,7 +659,7 @@ namespace ebmgen {
         EBMA_CONVERT_EXPRESSION(left_ref, node->left);
         EBMA_CONVERT_EXPRESSION(right_ref, node->right);
         // Range membership `x == (a..=b)`: route through convert_equal so it becomes a
-        // RANGE_EQUAL (lowered to a<=x && x<=b). Only when one side is a RANGE; plain
+        // RANGE_EQUAL (lowered to a<=x && x<=b, or x<b for `a..b`). Only when one side is a RANGE; plain
         // equality keeps the normal cast + BINARY_OP path below.
         if (node->op == ast::BinaryOp::equal) {
             MAYBE(le, ctx.repository().get_expression(left_ref));
@@ -888,6 +888,8 @@ namespace ebmgen {
         }
         body.start(start);
         body.end(end);
+        // `a..` and `a..=` are the same
+        body.is_inclusive(!is_nil(end) && node->op == ast::BinaryOp::range_inclusive ? 1 : 0);
         return {};
     }
 
@@ -1119,6 +1121,7 @@ namespace ebmgen {
                 auto end_ = A.body.end();
                 auto start = *start_;
                 auto end = *end_;
+                const auto end_op = *A.body.is_inclusive() ? ebm::BinaryOp::less_or_eq : ebm::BinaryOp::less;
                 if (is_nil(start) && is_nil(end)) {
                     ebm::ExpressionBody body;
                     body.kind = ebm::ExpressionKind::LITERAL_BOOL;
@@ -1132,7 +1135,7 @@ namespace ebmgen {
                     ref = greater;
                 }
                 if (!is_nil(end)) {
-                    EBM_BINARY_OP(greater, ebm::BinaryOp::less_or_eq, bool_type, b, end);
+                    EBM_BINARY_OP(greater, end_op, bool_type, b, end);
                     if (!is_nil(ref)) {
                         EBM_BINARY_OP(and_, ebm::BinaryOp::logical_and, bool_type, ref, greater);
                         ref = and_;
@@ -1142,7 +1145,7 @@ namespace ebmgen {
                     }
                 }
                 // Keep the range-membership meaning in the IR (RANGE_EQUAL) with the
-                // expanded a<=x && x<=b stashed in lowered_expr (see ADR; backends may
+                // expanded a<=x && x<=b (x<b for `a..b`) stashed in lowered_expr (see ADR; backends may
                 // emit a native range check or fall back to the lowered form).
                 EBM_RANGE_EQUAL(range_eq, bool_type, b, a, ref);
                 return range_eq;
