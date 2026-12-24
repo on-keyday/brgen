@@ -1,0 +1,21 @@
+# A match without a target: the conditions are boolean expressions, some of them a list.
+# The getter of `third` looks at the two branches in front of it, one of them a list.
+
+format MatchWithoutTargetElement:
+    v :u8
+    w :u8
+    match:
+        v == 1, w == 2 => first :u8
+        v == 3 => second :u16
+        .. => third :u32
+    if available(first):
+        first_tail :[first]u8
+    if available(second):
+        second_tail :[second]u8
+    if available(third):
+        third_tail :[third]u8
+
+format MatchWithoutTarget:
+    count :u8
+    elements :[count]MatchWithoutTargetElement
+    end :u8(0xEE)
