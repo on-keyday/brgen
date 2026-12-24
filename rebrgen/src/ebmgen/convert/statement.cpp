@@ -14,8 +14,12 @@
 #include "../access.hpp"
 #include <core/ast/traverse.h>
 #include <algorithm>
+#include <format>
 #include <memory>
+#include <set>
+#include <string_view>
 #include <vector>
+#include <wrap/cout.h>
 
 namespace ebmgen {
 
@@ -1219,6 +1223,27 @@ namespace ebmgen {
         return body;
     }
 
+    // A named argument that changes nothing in the generated code must not pass in silence
+    void warn_ignored_field_arguments(const ast::Field& field) {
+        if (!field.arguments) {
+            return;
+        }
+        std::string name = field.ident ? field.ident->ident : "(anonymous)";
+        if (auto belong = field.belong.lock(); belong && belong->ident) {
+            name = belong->ident->ident + "." + name;
+        }
+        auto& cerr = futils::wrap::cerr_wrap();
+        std::set<std::string_view> warned;  // the typing pass adds an argument each time it visits the field
+        for (auto& meta : field.arguments->metadata) {
+            if (warned.insert(meta->name).second) {
+                cerr << std::format("ebmgen: warning: unknown argument \"{}\" of field \"{}\" at line {} is ignored\n", meta->name, name, field.loc.line);
+            }
+        }
+        if (field.arguments->type_map) {
+            cerr << std::format("ebmgen: warning: argument \"config.type\" of field \"{}\" at line {} is known but not supported yet, the field keeps its own type\n", name, field.loc.line);
+        }
+    }
+
     expected<void> StatementConverter::convert_statement_impl(const std::shared_ptr<ast::Field>& node, ebm::StatementRef id, ebm::StatementBody& body) {
         auto set_self_ref = [&](ebm::ExpressionRef self_ref, ebm::TypeRef type_ref) -> expected<void> {
             if (auto self = ctx.state().get_self_ref()) {
@@ -1271,11 +1296,7 @@ namespace ebmgen {
                 MAYBE(parent_member_ref, ctx.get_statement_converter().convert_struct_decl(locked));
                 field_decl.parent_struct = to_weak(parent_member_ref);
             }
-            if (auto args = node->arguments) {
-                std::vector<ebm::StatementRef> metadata;
-                for (auto& meta : args->metadata) {
-                }
-            }
+            warn_ignored_field_arguments(*node);
             body.field_decl(std::move(field_decl));
             temporary.execute();
             MAYBE_VOID(ok, set_self_ref(self_ref, type_ref));
