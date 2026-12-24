@@ -180,6 +180,33 @@ namespace ebmcodegen::util {
         return ebmgen::unexpect_error("unsupported size: {}", to_string(s.unit));
     }
 
+    // The length before its conversion to the type of sizes and counters, if it is an
+    // unsigned integer of `min_bits` or more: such a one may not fit in the integer type
+    // the target language uses for sizes.
+    ebmgen::expected<std::optional<ebm::ExpressionRef>> find_unsigned_length(auto&& ctx, ebm::ExpressionRef length, size_t min_bits) {
+        ebmgen::MappingTable& m = get_visitor(ctx).module_;
+        for (;;) {
+            MAYBE(expr, m.get_expression(length));
+            MAYBE(type, m.get_type(expr.body.type));
+            const ebm::Type* int_type = &type;
+            if (auto base = type.body.base_type(); base && type.body.kind == ebm::TypeKind::ENUM && !is_nil(*base)) {
+                MAYBE(base_type, m.get_type(*base));
+                int_type = &base_type;
+            }
+            if (int_type->body.kind == ebm::TypeKind::UINT) {
+                if (int_type->body.size()->value() >= min_bits) {
+                    return length;
+                }
+                return std::nullopt;
+            }
+            auto cast = expr.body.type_cast_desc();
+            if (!cast || int_type->body.kind == ebm::TypeKind::INT) {
+                return std::nullopt;
+            }
+            length = cast->source_expr;
+        }
+    }
+
     ebmgen::expected<size_t> get_type_size_bit(auto&& ctx, ebm::TypeRef type_ref) {
         ebmgen::MappingTable& m = get_visitor(ctx).module_;
         MAYBE(type, m.get_type(type_ref));

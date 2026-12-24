@@ -53,6 +53,7 @@ DEFINE_VISITOR(Statement_FUNCTION_DECL_before) {
     ctx.config().read_positions.reset();
     ctx.config().remaining_length = {};
     ctx.config().remaining_length_known = false;
+    ctx.config().in_bit_stream_decode = ctx.func_decl.kind == ebm::FunctionKind::DECODE && ctx.func_decl.attribute.is_very_slow();
     // a bit-stream variant takes bits out of a slice instead of reading: it has no
     // io.EOF, and an element of less than a byte leaves its byte offset as it is
     if (ctx.func_decl.kind == ebm::FunctionKind::DECODE && !ctx.func_decl.attribute.is_very_slow()) {

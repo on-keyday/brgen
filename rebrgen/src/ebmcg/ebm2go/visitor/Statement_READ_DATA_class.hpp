@@ -128,19 +128,16 @@ DEFINE_VISITOR(Statement_READ_DATA) {
         MAYBE(layer_str, get_identifier_layer_str(rctx, from_weak(rctx.read_data.field)));
         layer_str = "\\\"" + layer_str + "\\\"";
         CodeWriter w;
-        if (auto size = rctx.read_data.size.ref(); size && !ctx.is(ebm::ExpressionKind::GET_REMAINING_BYTES, *size)) {
+        // the slice mode has the check of ebmgen in front of the read (find_tail_check)
+        if (auto size = rctx.read_data.size.ref(); size && ctx.config().io_strategy.is_reader_writer() && !ctx.is(ebm::ExpressionKind::GET_REMAINING_BYTES, *size)) {
             if (auto remaining = find_remaining_length(get_visitor(ctx).module_, *size); !is_nil(remaining)) {
                 w.writeln("if ", size_str, " < 0 {");
-                if (ctx.config().io_strategy.is_reader_writer()) {
+                {
                     ctx.config().imports.insert("io");
                     MAYBE(remaining_str, ctx.visit(remaining));
                     auto scope = w.indent_scope();
                     w.writeln("err := io.EOF");
                     MAYBE_VOID(returned, write_read_error_return(ctx, w, ctx.item_id, "err", remaining_str.to_string() + " > 0"));
-                }
-                else {
-                    ctx.config().imports.insert("errors");
-                    w.indent_writeln("return errors.New(\"not enough data to read for field ", layer_str, "\")");
                 }
                 w.writeln("}");
             }

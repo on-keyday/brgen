@@ -437,6 +437,50 @@ namespace ebm2go {
         return {};
     }
 
+    // The IF_STATEMENT in `{ if remaining < tail { error }  READ_DATA of remaining - tail }`,
+    // which ebmgen makes for `d :[..]u8  e :u8`, or nil.
+    inline ebm::StatementRef find_tail_check(ebmgen::MappingTable& mapping, const ebm::Block& block) {
+        if (block.container.size() != 2) {
+            return {};
+        }
+        auto check = mapping.get_statement(block.container[0]);
+        auto read = mapping.get_statement(block.container[1]);
+        if (!check || !read || !check->body.if_statement() || !read->body.read_data()) {
+            return {};
+        }
+        auto cond = mapping.get_expression(check->body.if_statement()->condition.cond);
+        auto size = read->body.read_data()->size.ref();
+        auto size_expr = size ? mapping.get_expression(*size) : nullptr;
+        if (!cond || !size_expr ||
+            cond->body.kind != ebm::ExpressionKind::BINARY_OP || *cond->body.bop() != ebm::BinaryOp::less ||
+            size_expr->body.kind != ebm::ExpressionKind::BINARY_OP || *size_expr->body.bop() != ebm::BinaryOp::sub) {
+            return {};
+        }
+        const auto remaining = find_remaining_length(mapping, *size);
+        if (is_nil(remaining) ||
+            get_id(remaining) != get_id(*cond->body.left()) || get_id(remaining) != get_id(*size_expr->body.left()) ||
+            get_id(*cond->body.right()) != get_id(*size_expr->body.right())) {
+            return {};
+        }
+        return block.container[0];
+    }
+
+    // `if uint64(n) > math.MaxInt { return error }` if int(n) could be negative.
+    ebmgen::expected<void> write_length_fits_int(auto&& ctx, auto& w, ebm::ExpressionRef length, const std::string& what) {
+        // int has 32 bits on some platforms
+        MAYBE(wide, find_unsigned_length(ctx, length, 32));
+        if (!wide) {
+            return {};
+        }
+        MAYBE(length_str, ctx.visit(*wide));
+        ctx.config().imports.insert("fmt");
+        ctx.config().imports.insert("math");
+        w.writeln("if uint64(", length_str.to_writer(), ") > math.MaxInt {");
+        w.indent_writeln("return fmt.Errorf(\"length out of range for ", what, ": %d\", uint64(", length_str.to_writer(), "))");
+        w.writeln("}");
+        return {};
+    }
+
     // Makes `io`, the reader of the function, one that can tell its remaining length.
     void write_known_length(auto&& ctx, auto& w, const std::string& io) {
         ctx.config().imports.insert("io");

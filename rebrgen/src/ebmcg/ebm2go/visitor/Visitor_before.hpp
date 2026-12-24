@@ -22,9 +22,12 @@ std::string decode_fn_name;
 std::optional<ReadPositions> read_positions;
 std::unordered_map<std::uint64_t, bool> decode_always_reads;
 RemainingLengthPlan remaining_length;
+bool in_bit_stream_decode = false;
 bool remaining_length_known = false;  // write_known_length was emitted in an enclosing block
 ebm::StatementRef decode_input;  // the parameter holding the reader
 std::unordered_map<std::uint64_t, RemainingLengthUses> remaining_length_uses;
+// `if remaining < size of the fields after the array { error }` that the read does itself
+std::unordered_set<std::uint64_t> tail_checks_in_read;
 // the condition telling that this function has read (ReadPositions::needs_started_variable)
 std::string read_started;
 
