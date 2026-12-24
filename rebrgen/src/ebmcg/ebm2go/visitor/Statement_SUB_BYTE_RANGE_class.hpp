@@ -58,7 +58,38 @@ DEFINE_VISITOR(Statement_SUB_BYTE_RANGE) {
         };
 
         if (ctx.config().io_strategy.is_reader_writer()) {
-            if (ctx.sub_byte_range.stream_type == ebm::StreamType::INPUT) {
+            // something in it needs the remaining length, which io.LimitedReader does not
+            // tell: its input can be shorter than N
+            const bool buffered = ctx.sub_byte_range.stream_type == ebm::StreamType::INPUT &&
+                                  ctx.config().remaining_length.ranges.contains(get_id(ctx.item_id));
+            if (buffered) {
+                ctx.config().imports.insert("io");
+                ctx.config().imports.insert("bytes");
+                ctx.config().imports.insert("fmt");
+                const std::string data = std::string(io_) + "Data";
+                w.writeln("if int64(", length_str.to_writer(), ") < 0 {");
+                w.indent_writeln("return fmt.Errorf(\"subrange length out of range: %d\", int64(", length_str.to_writer(), "))");
+                w.writeln("}");
+                w.writeln(data, " := &bytes.Buffer{}");
+                w.writeln("if _, err := io.CopyN(", data, ", ", parent_io_, ", int64(", length_str.to_writer(), ")); err != nil {");
+                {
+                    auto scope = w.indent_scope();
+                    MAYBE_VOID(returned, write_read_error_return(ctx, w, ctx.item_id, "err", data + ".Len() > 0"));
+                }
+                w.writeln("}");
+                write_read_started(ctx, w, ctx.item_id, data + ".Len()");
+                if (ctx.config().io_strategy.is_std_io()) {
+                    w.writeln("var ", io_, " io.Reader = bytes.NewReader(", data, ".Bytes())");
+                    if (ctx.config().has_byte_io) {
+                        w.writeln(byte_io_ref(io_), ", _ := ", io_, ".(io.ByteReader)");
+                        w.writeln("_ = ", byte_io_ref(io_));
+                    }
+                }
+                else {
+                    w.writeln(io_, " := bytes.NewReader(", data, ".Bytes())");
+                }
+            }
+            else if (ctx.sub_byte_range.stream_type == ebm::StreamType::INPUT) {
                 // Decode: read length bytes from reader, wrap in bytes.Reader for child
                 w.writeln(io_, " := io.LimitReader(", parent_io_, ",int64(", length_str.to_writer(), "))");
                 if (ctx.config().has_byte_io && ctx.config().io_strategy.is_std_io()) {
@@ -84,7 +115,13 @@ DEFINE_VISITOR(Statement_SUB_BYTE_RANGE) {
             w.write(do_io.to_writer());
             end_offset_window();
 
-            if (ctx.sub_byte_range.stream_type == ebm::StreamType::INPUT) {
+            if (buffered) {
+                const auto left = std::string(io_) + (ctx.config().io_strategy.is_std_io() ? ".(*bytes.Reader).Len()" : ".Len()");
+                w.writeln("if ", left, " != 0 {");
+                w.indent_writeln("return fmt.Errorf(\"subrange length mismatch: expected %d, but remains %d\", int(", length_str.to_writer(), "), ", left, ")");
+                w.writeln("}");
+            }
+            else if (ctx.sub_byte_range.stream_type == ebm::StreamType::INPUT) {
                 // After encoding: verify length and write to parent
                 ctx.config().imports.insert("fmt");
                 w.writeln("if ", io_, ".(*io.LimitedReader).N != 0 {");
