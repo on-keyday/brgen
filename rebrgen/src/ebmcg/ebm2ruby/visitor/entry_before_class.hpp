@@ -260,6 +260,15 @@ DEFINE_VISITOR(entry_before) {
             w.writeln(imp);
         }
         w.writeln();
+        // read() of a stream returns what is left if that is less
+        w.writeln("def _bgn_read_exact(stream, size)");
+        w.indent_writeln("data = stream.read(size) || \"\"");
+        w.indent_writeln("if data.bytesize != size");
+        w.indent_writeln("    raise EOFError, \"unexpected EOF: need #{size} bytes but got #{data.bytesize}\"");
+        w.indent_writeln("end");
+        w.indent_writeln("return data");
+        w.writeln("end");
+        w.writeln();
         for (auto& stmt_ref : ctx.block.container) {
             MAYBE(d, ctx.visit(stmt_ref));
             w.writeln(d.to_writer());
@@ -298,7 +307,12 @@ DEFINE_VISITOR(entry_before) {
             return w;
         }
         MAYBE(size_str, get_size_str(ctx, ctx.read_data.size));
-        w.writeln(target.to_writer(), " = (", io_, ".read(", size_str, ") || \"\").bytes");
+        if (ctx.read_data.attribute.is_peek()) {
+            w.writeln(target.to_writer(), " = (", io_, ".read(", size_str, ") || \"\").bytes");
+        }
+        else {
+            w.writeln(target.to_writer(), " = _bgn_read_exact(", io_, ", ", size_str, ").bytes");
+        }
         if (track_offset) {
             ebmcodegen::util::append_runtime_offset(ctx, ctx.read_data.io_ref, w, size_str);
         }
@@ -336,7 +350,7 @@ DEFINE_VISITOR(entry_before) {
         using namespace CODEGEN_NAMESPACE;
         CodeWriter w;
         if (ctx.sub_byte_range.stream_type == ebm::StreamType::INPUT) {
-            w.writeln(io_, " = StringIO.new(", parent_io_, ".read(", length_str.to_writer(), ").b)");
+            w.writeln(io_, " = StringIO.new(_bgn_read_exact(", parent_io_, ", ", length_str.to_writer(), ").b)");
         }
         else {
             w.writeln(io_, " = StringIO.new");
