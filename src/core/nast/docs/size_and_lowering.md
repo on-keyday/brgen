@@ -1213,7 +1213,7 @@ subrange_align_test / wasm_src2json。止まる理由:
 | generics_basic | generics の実体化 (前段に段が無い) |
 | ~~netlink / subrange_align~~ | `input.align` (絶対 offset = 実行時の位置が要る、ADR 0038)。2026-12-24 に対応、下記 |
 | wasm | 普通の fn (メソッド `u32()` と、それを使った暗黙の変換)、腕ごとに型の違う field |
-| tar / softether | 普通の fn の呼び出し (`oct2int` / `isUtf8`)、腕ごとに型の違う field |
+| ~~tar~~ / softether | 普通の fn の呼び出し (`oct2int` / `isUtf8`)。2026-12-24 に対応、下記。softether は腕ごとに型の違う field (`Element.value`) が残る |
 
 ここまでに足したもの (この日の順):
 
@@ -1263,6 +1263,24 @@ softether / wasm の 7 本で、理由は上の表のとおり。example/ から
 example/ 全体の `go vet` (`measure.py -j 4`) は 190 本が全 format を生成して
 通過。落ちる 2 本は .bgn 側 (bpf の `magic != A || magic != B` は常に真、
 feature_test/recurse_defs は定数の循環)。
+
+続けて普通の fn (トップレベルの `fn`) の呼び出しに対応し、tar の 3 件が通って 192/201
+(残り 9 は generics_uses_foo / softether / wasm)。nast2go での形:
+
+- パッケージ直下の func。名前は .bgn の綴りのまま (トップレベルの定数と同じ。決める所は
+  `fn_name` の 1 か所)。出すのは、出せた format から (fn 経由も含めて) 呼ばれる fn だけ。
+  呼ばれない fn は組めなくても黙って外し、組めない fn を呼ぶ format はその理由つきで落とす
+- 対象は読み書きの無い、失敗しない fn: input / output / state を触るもの、`error()` を
+  含むもの、format を引数・戻り値に取るもの、format のメソッドは断る。呼び出しは失敗しない
+  ので式のまま綴り、4 つの口で同じ
+- fn の中の式だけの文 (と assert) は、偽なら戻り値の型のゼロ値を返す (ADR 0033、ebm2go /
+  ebm2rust と同じ)。void の fn では断る。Go の規則で return に届かない本体 (値を返す
+  match の式で終わる fn など) も断る
+- 固定長の配列をスライスとして渡す (`<[]u8>(size)`) は `t.Size[:]` (ebm2go の
+  `[]uint8(t.Size)` はコンパイルできない)。`for x in xs:` は `range`
+- 生成できるようになった format: TarFile / UniStr / CpioNewcEntry / OggPage。example/ と
+  rebrgen/src/test の 356 file で変更前と出力を比べ、既に生成できていた宣言は 1 行も
+  変わらないことを確かめた (変わったのは 11 file で、消えた行は skip の注記だけ)
 
 ## 5. EBM との差 (訂正を含む)
 
