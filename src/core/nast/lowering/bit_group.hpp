@@ -65,7 +65,6 @@ namespace brgen::nast::lowering {
             loop,             // 閉じる前にループ
             other_statement,  // 閉じる前に読み書きする分岐以外の文
             body_end,         // 閉じる前に最初の Body が終わった
-            too_long,         // 64 ビットを超えた
         };
         End end = End::closed;
         std::vector<Node<Field>> fields;

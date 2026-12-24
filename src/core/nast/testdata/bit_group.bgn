@@ -181,3 +181,16 @@ format LostInArm:
         peeked := input.get()
         b :u4
     tail :u8
+
+# 64 ビットを超える平らな群。経路 1 本の分岐を跨ぐ群として組む。b は 12..71 で
+# 2 バイト目からちょうど 8 バイトに載る。c はバイト境界から読む普通の field。
+format Wide72:
+    a :u12
+    b :u60
+    c :u8
+
+# b (4..65) が 8 バイトを跨ぐので組めない。
+format WideSpan:
+    a :u4
+    b :u62
+    c :u54

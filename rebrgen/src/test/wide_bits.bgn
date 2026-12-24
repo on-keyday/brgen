@@ -1,0 +1,33 @@
+# Flat bit groups wider than 64 bits. They are read field by field from the
+# bytes each field sits on, so a field may fill exactly 8 bytes (b below:
+# bits 12..71, bytes 1..8) but not cross that. c follows the group. Values are free so that every bit of
+# every field is exercised: all ones, all zeros and alternating patterns.
+format WideBits:
+    a :u12
+    b :u60
+    c :u8
+
+# The same layout with little endian; bit order follows it (lsb first).
+format WideBitsLittle:
+    input.endian = config.endian.little
+    a :u12
+    b :u60
+    c :u8
+
+# 15 fields of 1..15 bits (120 bits), the shape of feature_test/bit_fields BitFields.
+format WideBitsMany:
+    a :u1
+    b :u2
+    c :u3
+    d :u4
+    e :u5
+    f :u6
+    g :u7
+    h :u8
+    i :u9
+    j :u10
+    k :u11
+    l :u12
+    m :u13
+    n :u14
+    o :u15

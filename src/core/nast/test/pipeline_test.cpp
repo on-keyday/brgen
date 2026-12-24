@@ -870,6 +870,11 @@ namespace {
         check_eq(layout_of("ArmThenTail", &complete), "flag:routed0.0 x:routed0.1 y:routed0.2 tail:routed0.3",
                  "ArmThenTail: 腕と分岐の後も 1 つの群");
         check(complete, "ArmThenTail: 全部載る");
+        check_eq(layout_of("Wide72", &complete), "a:routed0.0 b:routed0.1 c:-", "Wide72: 64 ビットを超える平らな群は経路 1 本の群");
+        check(complete, "Wide72: 全部載る");
+        check_eq(layout_of("WideSpan", nullptr),
+                 "a:a field spans more than 8 bytes b:a field spans more than 8 bytes c:a field spans more than 8 bytes",
+                 "WideSpan: 8 バイトを跨ぐ field があれば組めない");
         check_eq(layout_of("CloseThenTail", nullptr),
                  "prefix:a route reads a group field again after the group closed v:a route reads a group field again after the group closed "
                  "tail:a route reads a group field again after the group closed pad:position unknown: an earlier group across a branch was refused",

@@ -822,5 +822,149 @@
         "source": "$WORK_DIR/src/test/routed_bits_values.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "wide_bits_little_alt",
+        "binary": "$WORK_DIR/test/binary_data/wide_bits/little_alt.dat",
+        "format_name": "WideBitsLittle",
+        "source": "$WORK_DIR/src/test/wide_bits.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "wide_bits_little_alt2",
+        "binary": "$WORK_DIR/test/binary_data/wide_bits/little_alt2.dat",
+        "format_name": "WideBitsLittle",
+        "source": "$WORK_DIR/src/test/wide_bits.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "wide_bits_little_cut",
+        "binary": "$WORK_DIR/test/binary_data/wide_bits/little_cut.dat",
+        "format_name": "WideBitsLittle",
+        "source": "$WORK_DIR/src/test/wide_bits.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "wide_bits_little_distinct",
+        "binary": "$WORK_DIR/test/binary_data/wide_bits/little_distinct.dat",
+        "format_name": "WideBitsLittle",
+        "source": "$WORK_DIR/src/test/wide_bits.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "wide_bits_little_ones",
+        "binary": "$WORK_DIR/test/binary_data/wide_bits/little_ones.dat",
+        "format_name": "WideBitsLittle",
+        "source": "$WORK_DIR/src/test/wide_bits.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "wide_bits_little_zeros",
+        "binary": "$WORK_DIR/test/binary_data/wide_bits/little_zeros.dat",
+        "format_name": "WideBitsLittle",
+        "source": "$WORK_DIR/src/test/wide_bits.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "wide_bits_many_alt",
+        "binary": "$WORK_DIR/test/binary_data/wide_bits/many_alt.dat",
+        "format_name": "WideBitsMany",
+        "source": "$WORK_DIR/src/test/wide_bits.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "wide_bits_many_alt2",
+        "binary": "$WORK_DIR/test/binary_data/wide_bits/many_alt2.dat",
+        "format_name": "WideBitsMany",
+        "source": "$WORK_DIR/src/test/wide_bits.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "wide_bits_many_cut",
+        "binary": "$WORK_DIR/test/binary_data/wide_bits/many_cut.dat",
+        "format_name": "WideBitsMany",
+        "source": "$WORK_DIR/src/test/wide_bits.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "wide_bits_many_distinct",
+        "binary": "$WORK_DIR/test/binary_data/wide_bits/many_distinct.dat",
+        "format_name": "WideBitsMany",
+        "source": "$WORK_DIR/src/test/wide_bits.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "wide_bits_many_ones",
+        "binary": "$WORK_DIR/test/binary_data/wide_bits/many_ones.dat",
+        "format_name": "WideBitsMany",
+        "source": "$WORK_DIR/src/test/wide_bits.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "wide_bits_many_zeros",
+        "binary": "$WORK_DIR/test/binary_data/wide_bits/many_zeros.dat",
+        "format_name": "WideBitsMany",
+        "source": "$WORK_DIR/src/test/wide_bits.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "wide_bits_wide_alt",
+        "binary": "$WORK_DIR/test/binary_data/wide_bits/wide_alt.dat",
+        "format_name": "WideBits",
+        "source": "$WORK_DIR/src/test/wide_bits.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "wide_bits_wide_alt2",
+        "binary": "$WORK_DIR/test/binary_data/wide_bits/wide_alt2.dat",
+        "format_name": "WideBits",
+        "source": "$WORK_DIR/src/test/wide_bits.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "wide_bits_wide_cut",
+        "binary": "$WORK_DIR/test/binary_data/wide_bits/wide_cut.dat",
+        "format_name": "WideBits",
+        "source": "$WORK_DIR/src/test/wide_bits.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "wide_bits_wide_distinct",
+        "binary": "$WORK_DIR/test/binary_data/wide_bits/wide_distinct.dat",
+        "format_name": "WideBits",
+        "source": "$WORK_DIR/src/test/wide_bits.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "wide_bits_wide_ones",
+        "binary": "$WORK_DIR/test/binary_data/wide_bits/wide_ones.dat",
+        "format_name": "WideBits",
+        "source": "$WORK_DIR/src/test/wide_bits.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "wide_bits_wide_zeros",
+        "binary": "$WORK_DIR/test/binary_data/wide_bits/wide_zeros.dat",
+        "format_name": "WideBits",
+        "source": "$WORK_DIR/src/test/wide_bits.bgn",
+        "failure_case": false,
+        "hex": true
     }
 ]

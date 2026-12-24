@@ -430,10 +430,6 @@ namespace brgen::nast::lowering {
                     }
                     st.route.fields.push_back(fld);
                     st.route.bits += *bits;
-                    if (st.route.bits > 64) {
-                        finish(st, BitRoute::End::too_long);
-                        break;
-                    }
                     if (st.route.bits % 8 == 0) {
                         for (auto it = st.frames.rbegin(); it != st.frames.rend(); ++it) {
                             st.route.rest.push_back(BitRoute::Resume{it->body, it->index});
@@ -825,6 +821,25 @@ namespace brgen::nast::lowering {
             const char* place_from(Node<Body> body, std::size_t i) {
                 auto [g, _] = scan_group(c, body, i);
                 if (g.close == BitGroup::Close::flat) {
+                    if (g.bits > 64) {
+                        // 1 つの整数に入らない平らな群は、経路 1 本の分岐を跨ぐ群として
+                        // 組む (field ごとに載るバイトの範囲と shift を持つ)。断るのは
+                        // 1 つの field が 8 バイトを跨ぐときなど。
+                        const char* why = nullptr;
+                        if (auto r = routed_bit_group(c, body, i, &why)) {
+                            auto index = out.routed.size();
+                            for (std::size_t m = 0; m < r->fields.size(); m++) {
+                                out.places.try_emplace(r->fields[m].field.id(),
+                                                       BitPlace{.kind = BitPlace::Kind::routed, .group = index, .member = m});
+                            }
+                            out.routed.push_back(std::move(*r));
+                            return nullptr;
+                        }
+                        for (auto f : g.fields) {
+                            refuse(f, why);
+                        }
+                        return nullptr;  // 閉じてはいる
+                    }
                     if (auto why = bit_group_refusal(c, g)) {
                         for (auto f : g.fields) {
                             refuse(f, why);

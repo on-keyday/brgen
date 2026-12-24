@@ -1203,8 +1203,7 @@ example/ と rebrgen/src/test の nast2go で、前者 43 行 / 後者 11 行。
 - R2: 意味を ebmgen の transform/bit_fields.cpp に合わせる。象限の意味を nast で新しく
   決めるならユーザーの判断
 - R3: lsb / msb の両方で組み、`IsLittleEndian(order=null)` の If の 2 つの腕にする
-- R4: 平らな群を「経路 1 本の routed group」として組む。1 つの field が 8 byte を跨ぐ
-  ときだけ断る
+- ~~R4~~ 実装済み (下)
 - R6: `[N]uK` (N は定数、K < 8) を N 個の要素に展開し、target を `arr[i]` にする
 - F: 子が平らな field だけなら親の群に展開する
 
@@ -1228,6 +1227,19 @@ routed_bits_merge (main の 974d086c と同じ入力) が nast2go で通る。
 - NoElse (else の無い腕の後の field) は、腕に入る経路が閉じた後に pad を読み直すので、
   前と同じく断る (理由が「閉じた後に群の field を読み直す経路」に変わった)
 - nast2go の corpus で増えたのは complex_case の HighEdge だけ
+
+### 64 ビットを超える平らな群 (R4、2026-12-24)
+
+閉じた平らな群が 64 ビットを超えるときは、1 つの整数に読まず、経路 1 本の分岐を跨ぐ群
+(routed_bit_group) として組む。field ごとに載るバイトの範囲と shift を持つので、断るのは
+1 つの field が 8 バイトを跨ぐときだけ (`a :u4 / b :u62` の b は 4..65 で 9 バイトに載る)。
+経路の数え上げの 64 ビットの打ち切り (BitRoute::End::too_long) は外した。field ごとに
+読むので経路の長さに上限は要らない。外しても corpus で新しく組める分岐を跨ぐ群は無かった。
+
+- 試験: pipeline の Wide72 / WideSpan、unictest の wide_bits (`a :u12 / b :u60` の b が
+  ちょうど 8 バイトに載る形を big / little で、15 field の 120 ビット。全 bit 1 / 0 / 交互 /
+  field ごとに違う値 / 途中で切れる入力)。Go で各形の 20 万組の乱数の値を参照の pack と比べた
+- nast2go の corpus で増えたのは feature_test/bit_fields の BitFields だけ
 
 ### nast2go (2026-11-18 作り直し、`backends/go` + `backend/codec.hpp`)
 

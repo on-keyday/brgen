@@ -50,8 +50,6 @@ namespace brgen::nast::probe {
                     return "non-branch statement";
                 case E::body_end:
                     return "end of the first Body";
-                case E::too_long:
-                    return "over 64 bits";
             }
             return "?";
         }
