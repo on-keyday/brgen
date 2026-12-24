@@ -1,0 +1,18 @@
+# `x != (a..b)` is true for what `x == (a..b)` is false for: below a, and from b on, or
+# above b for `a..=b`. A wrong branch reads or requires another number of bytes.
+
+format RangeNotEqualElement:
+    v :u8
+    if v != (10..20):
+        outside_half_open :u8(0xA1)
+    if v != (10..=20):
+        outside_closed :u8(0xA2)
+    if (5..) != v:
+        below :u8(0xA3)
+    if v != (10..20) && v != 0:
+        outside_and_not_zero :u8(0xA4)
+
+format RangeNotEqual:
+    count :u8
+    elements :[count]RangeNotEqualElement
+    end :u8(0xEE)

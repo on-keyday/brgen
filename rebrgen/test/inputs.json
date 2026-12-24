@@ -2302,5 +2302,45 @@
         "source": "$WORK_DIR/src/test/cast_own_type.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "range_end_bounds",
+        "binary": "$WORK_DIR/test/binary_data/range_end/range_end_bounds.dat",
+        "format_name": "RangeEnd",
+        "source": "$WORK_DIR/src/test/range_end.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "range_end_argument_last",
+        "binary": "$WORK_DIR/test/binary_data/range_end/range_end_argument_last.dat",
+        "format_name": "RangeEndArgument",
+        "source": "$WORK_DIR/src/test/range_end.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "range_end_argument_half_open_end",
+        "binary": "$WORK_DIR/test/binary_data/range_end/range_end_argument_half_open_end.dat",
+        "format_name": "RangeEndArgument",
+        "source": "$WORK_DIR/src/test/range_end.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "range_end_argument_closed_over",
+        "binary": "$WORK_DIR/test/binary_data/range_end/range_end_argument_closed_over.dat",
+        "format_name": "RangeEndArgument",
+        "source": "$WORK_DIR/src/test/range_end.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "range_not_equal_bounds",
+        "binary": "$WORK_DIR/test/binary_data/range_not_equal/range_not_equal_bounds.dat",
+        "format_name": "RangeNotEqual",
+        "source": "$WORK_DIR/src/test/range_not_equal.bgn",
+        "failure_case": false,
+        "hex": true
     }
 ]

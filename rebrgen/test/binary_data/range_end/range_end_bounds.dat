@@ -1,0 +1,28 @@
+# count, one element per line, end
+19
+00 a3 a4 b4 b5
+04 a3 a4 b4 b5
+05 a4 b4 b5
+06 b4 b5
+09 b4 b5
+0a a1 a2 b1 b1 b5
+13 a1 a2 b1 b1 b5
+14 a2 b2 b5
+15 b2 b5
+1d b2 b5
+1e b2 b5
+1f b4 b3 b3 b3
+20 b4 b5
+27 b4 b5
+28 b4 b3 b3 b3
+29 b4 b3 b3 b3
+2a b4 b5
+31 b4 b5
+32 b4 b3 b3 b3
+33 b4 b3 b3 b3
+34 b4 b3 b3 b3
+35 b4 b5
+f9 b4 b5
+fa a5 b4 b5
+ff a5 b4 b5
+ee
