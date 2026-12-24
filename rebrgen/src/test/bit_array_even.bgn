@@ -1,0 +1,11 @@
+# Elements of less than a byte; their count makes them end on a byte boundary.
+# Whether they do is known only at run time.
+# The elements are asserted at the end so that decoding checks each of them; comparing
+# the encoded bytes alone would miss a decoder and an encoder that are wrong in the
+# same way.
+format BitArrayEven:
+    n :u8
+    x :[n]u4
+    d :u8(0xb4)
+    x[0] == 0x7
+    x[1] == 0x3

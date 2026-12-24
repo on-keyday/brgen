@@ -1038,5 +1038,37 @@
         "source": "$WORK_DIR/src/test/until_eof_rows.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "bit_array_even",
+        "binary": "$WORK_DIR/test/binary_data/bit_array_even.dat",
+        "format_name": "BitArrayEven",
+        "source": "$WORK_DIR/src/test/bit_array_even.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "bit_array_odd",
+        "binary": "$WORK_DIR/test/binary_data/bit_array_odd.dat",
+        "format_name": "BitArrayOdd",
+        "source": "$WORK_DIR/src/test/bit_array_odd.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "bit_array_fixed",
+        "binary": "$WORK_DIR/test/binary_data/bit_array_fixed.dat",
+        "format_name": "BitArrayFixed",
+        "source": "$WORK_DIR/src/test/bit_array_fixed.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "routed_bits_open_arm_arm0",
+        "binary": "$WORK_DIR/test/binary_data/routed_bits_open_arm_arm0.dat",
+        "format_name": "RoutedBitsOpenArm",
+        "source": "$WORK_DIR/src/test/routed_bits_open_arm.bgn",
+        "failure_case": false,
+        "hex": true
     }
 ]

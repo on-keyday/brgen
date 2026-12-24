@@ -1,0 +1,13 @@
+# Elements of less than a byte that end inside a byte; the field after them fills it.
+# The elements are asserted at the end so that decoding checks each of them; comparing
+# the encoded bytes alone would miss a decoder and an encoder that are wrong in the
+# same way.
+format BitArrayOdd:
+    n :u8
+    x :[n]u4
+    t :u4
+    d :u8(0xb4)
+    x[0] == 0x7
+    x[1] == 0x3
+    x[2] == 0x6
+    t == 0x5

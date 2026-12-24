@@ -1,0 +1,11 @@
+# Only the route through the arm ends on a byte boundary. The other route leaves `sel`
+# alone in its byte, so whether `d` starts on a byte boundary is known only at run time.
+# The values after the constants are asserted at the end so that decoding checks each
+# field; comparing the encoded bytes alone would miss a decoder and an encoder that
+# are wrong in the same way.
+format RoutedBitsOpenArm:
+    sel :u4
+    if sel == 0:
+        a :u4(0x7)
+    d :u8(0xb4)
+    sel == 0

@@ -1,0 +1,9 @@
+# A fixed number of elements of less than a byte, one byte in all.
+# The elements are asserted at the end so that decoding checks each of them; comparing
+# the encoded bytes alone would miss a decoder and an encoder that are wrong in the
+# same way.
+format BitArrayFixed:
+    x :[2]u4
+    d :u8(0xb4)
+    x[0] == 0x7
+    x[1] == 0x3
