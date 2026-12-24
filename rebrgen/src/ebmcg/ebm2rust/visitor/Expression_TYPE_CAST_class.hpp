@@ -121,9 +121,13 @@ DEFINE_VISITOR(Expression_TYPE_CAST) {
         if (cast_kind == ebm::CastType::INT_TO_ENUM) {
             return CODE(target_type_str.to_writer(), "::from(", source_expr_str.to_writer(), " as ", base_type, ")");
         }
-        else {
-            return CODE("(", base_type, "::from(", source_expr_str.to_writer(), ") as ", target_type_str.to_writer(), ")");
+        // The largest value of the enum's bits (the mask of an enum in a bit field) is
+        // written as an integer literal, not as a value of the enum: `u16::from(8191)`
+        // does not take it.
+        if (ctx.is(ebm::ExpressionKind::MAX_VALUE, ctx.type_cast_desc.source_expr)) {
+            return CODE("(", source_expr_str.to_writer(), " as ", target_type_str.to_writer(), ")");
         }
+        return CODE("(", base_type, "::from(", source_expr_str.to_writer(), ") as ", target_type_str.to_writer(), ")");
     }
 
     return CODE("(", source_expr_str.to_writer(), " as ", target_type_str.to_writer(), ")");
