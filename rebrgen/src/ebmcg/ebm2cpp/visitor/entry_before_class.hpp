@@ -482,6 +482,12 @@ DEFINE_VISITOR(entry_before) {
     // std::variant's implicit converting constructor.)
     config.type_cast_custom = [](Context_Expression_TYPE_CAST& ctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
+        MAYBE(extension, sign_extension_of_cast(ctx));
+        if (extension && extension->shift() != 0) {
+            MAYBE(source, ctx.visit(extension->source));
+            // The left shift of a negative integer is undefined before C++20, so it is unsigned
+            return CODE(std::format("std::int{0}_t(std::int{0}_t(std::uint{0}_t(std::uint{0}_t({1}) << {2})) >> {2})", extension->storage, source.to_string(), extension->shift()));
+        }
         auto from_type = ctx.type_cast_desc.from_type;
         if (is_nil(from_type)) {
             return pass;

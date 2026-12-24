@@ -641,6 +641,70 @@ namespace ebmcodegen::util {
         return ebmgen::unexpect_error("enum type has no members");
     }
 
+    // How to get the value of a cast to iN in a language whose cast only knows the integers it
+    // stores a value in.
+    struct SignExtension {
+        ebm::ExpressionRef source;   // the integer that is cast
+        std::uint64_t bits = 0;      // N
+        std::uint64_t storage = 64;  // the smallest of 8, 16, 32 and 64 that has N bits
+        std::uint64_t shift() const {
+            return storage - bits;
+        }
+    };
+
+    // The value of a cast to iN is the low N bits of the source as two's complement. Whether
+    // that has to be computed is decided by the sign and the width M of the source:
+    //
+    //   source   M < N                      M == N                     M > N
+    //   uM       no (u4 -> i12: not         yes (u12 -> i12)           yes (u16 -> i12: the low
+    //            negative)                                             12 bits, extended)
+    //   iM       no (i4 -> i12: extended    no (the same type)         yes (i16 -> i12)
+    //            already)
+    //
+    // usize counts as u64. An integer literal that iN holds is not extended either. Gives
+    // nothing where the answer is no. If N is the width of the storage, a cast of the language
+    // does it where that takes the low bits; the caller decides.
+    ebmgen::expected<std::optional<SignExtension>> sign_extension_of_cast(auto&& ctx) {
+        MAYBE(target, ctx.get(ctx.type));
+        if (target.body.kind != ebm::TypeKind::INT) {
+            return std::nullopt;
+        }
+        MAYBE(target_size, target.body.size());
+        const std::uint64_t bits = target_size.value();
+        auto source_ref = ctx.type_cast_desc.source_expr;
+        auto source_type_ref = ctx.type_cast_desc.from_type;
+        if (auto call = ctx.type_cast_desc.cast_call()) {
+            source_ref = call->id;
+            MAYBE(call_expr, ctx.get(call->id));
+            source_type_ref = call_expr.body.type;
+        }
+        MAYBE(source_type, ctx.get(source_type_ref));
+        const auto kind = source_type.body.kind;
+        if (kind != ebm::TypeKind::INT && kind != ebm::TypeKind::UINT && kind != ebm::TypeKind::USIZE) {
+            return std::nullopt;
+        }
+        std::uint64_t source_bits = 64;
+        if (kind != ebm::TypeKind::USIZE) {
+            MAYBE(source_size, source_type.body.size());
+            source_bits = source_size.value();
+        }
+        if (source_bits < bits || (source_bits == bits && kind == ebm::TypeKind::INT)) {
+            return std::nullopt;
+        }
+        MAYBE(source, ctx.get(source_ref));
+        if (auto literal = source.body.int_value(); literal && bits <= 64 && literal->value() < (std::uint64_t(1) << (bits - 1))) {
+            return std::nullopt;
+        }
+        SignExtension result{.source = source_ref, .bits = bits};
+        for (std::uint64_t storage : {8, 16, 32, 64}) {
+            if (bits <= storage) {
+                result.storage = storage;
+                return result;
+            }
+        }
+        return ebmgen::unexpect_error("a cast to a signed integer of {} bits is not supported", bits);
+    }
+
     void modify_keyword_identifier(ebm::ExtendedBinaryModule& m, const std::unordered_set<std::string_view>& keyword_list, auto&& change_rule) {
         for (auto& ident : m.identifiers) {
             if (keyword_list.contains(ident.body.data)) {
