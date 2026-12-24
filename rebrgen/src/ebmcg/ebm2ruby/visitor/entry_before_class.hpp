@@ -270,6 +270,9 @@ DEFINE_VISITOR(entry_before) {
     // Read scalar: io.read(n).unpack1(fmt)
     config.read_data_custom = [](Context_Statement_READ_DATA& ctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
+        if (ctx.read_data.attribute.is_peek() && (ctx.read_data.lowered_statement() || !is_bytes_type(ctx, ctx.read_data.data_type))) {
+            return unexpect_error("peek is supported only for a byte array of fixed size");
+        }
         if (ctx.read_data.lowered_statement()) return pass;
         if (is_bytes_type(ctx, ctx.read_data.data_type)) return pass;
         MAYBE(target, ctx.visit(ctx.read_data.target));
@@ -301,6 +304,17 @@ DEFINE_VISITOR(entry_before) {
         w.writeln(target.to_writer(), " = (", io_, ".read(", size_str, ") || \"\").bytes");
         if (track_offset) {
             ebmcodegen::util::append_runtime_offset(ctx, ctx.read_data.io_ref, w, size_str);
+        }
+        else {
+            // without this, elements would be read past the end of the input forever
+            w.writeln("raise EOFError, \"the input ends in front of a terminator\" if ", target.to_writer(), ".length < ", size_str);
+            // A peek takes nothing. StringIO#ungetbyte writes into the string, which can be
+            // frozen; IO#seek drops what is buffered even if it fails, as on a pipe.
+            w.writeln("if ", io_, ".is_a?(StringIO)");
+            w.indent_writeln(io_, ".pos -= ", target.to_writer(), ".length");
+            w.writeln("else");
+            w.indent_writeln(target.to_writer(), ".reverse_each { |b| ", io_, ".ungetbyte(b) }");
+            w.writeln("end");
         }
         return w;
     };
