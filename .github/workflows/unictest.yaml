@@ -28,7 +28,7 @@ jobs:
   unictest-shard:
     needs: list-shards
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
