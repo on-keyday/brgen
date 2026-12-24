@@ -376,7 +376,36 @@ DEFINE_VISITOR(entry_before) {
     // Zig free functions: pub fn name(params...) RetType { ... }
     // Setters are prefixed with set_ to avoid duplicate names with getters
 
+    config.function_body_prologue = [](Context_Statement_FUNCTION_DECL& fctx) -> expected<Result> {
+        CodeWriter w;
+        if (fctx.config().function_peeks) {
+            MAYBE(param0, fctx.get_field<"container.0">(&fctx.func_decl.params));
+            auto io = std::string(fctx.identifier(param0));
+            w.writeln("var ", io, "Peek: BrgenPeekStream = undefined;");
+            w.writeln("const ", io, " = brgen_peekable(&", io, "Given, &", io, "Peek);");
+        }
+        return w;
+    };
     config.function_decl_custom = [](Context_Statement_FUNCTION_DECL& ctx) -> expected<Result> {
+        ctx.config().function_peeks = false;
+        if (ctx.func_decl.kind == ebm::FunctionKind::DECODE) {
+            bool peeks = false;
+            auto finder = make_visitor<void>(ctx.visitor)
+                              .name("PeekFinder")
+                              .not_before_or_after()
+                              .not_context("Type")
+                              .on([&](auto&& self, Context_Statement_READ_DATA& ctx) -> expected<void> {
+                                  peeks = peeks || ctx.read_data.attribute.is_peek();
+                                  if (auto low = ctx.read_data.lowered_statement()) {
+                                      MAYBE_VOID(lowered, ctx.visit(self, low->io_statement.id));
+                                  }
+                                  return {};
+                              })
+                              .on_default_traverse_children()
+                              .build();
+            MAYBE_VOID(found, ctx.visit<void>(finder, ctx.func_decl.body));
+            ctx.config().function_peeks = peeks;
+        }
         if (ctx.func_decl.kind == ebm::FunctionKind::DECODE) {
             if (auto found = ctx.config().needs_allocation.find(ctx.item_id); found != ctx.config().needs_allocation.end()) {
                 ctx.config().current_param_needs_allocation = found->second;
@@ -458,6 +487,17 @@ DEFINE_VISITOR(entry_before) {
             func_name = *inner + "_" + func_name;
         }
 
+        if (fctx.config().function_peeks) {
+            // a zig local cannot shadow a parameter; the body keeps the name of the reader
+            MAYBE(param0, fctx.get_field<"container.0">(&fctx.func_decl.params));
+            auto io = std::string(fctx.identifier(param0));
+            auto text = params.to_string();
+            if (!text.starts_with(io + ":")) {
+                return unexpect_error("the first parameter of a decode function is not its reader: {}", text);
+            }
+            params = CodeWriter{};
+            params.write(io, "Given", text.substr(io.size()));
+        }
         if (!is_nil(fctx.func_decl.parent_format)) {
             auto struct_name = ctx.identifier(fctx.func_decl.parent_format);
             // Method: pub fn name(self: *StructName, params...) RetType {
@@ -811,6 +851,10 @@ DEFINE_VISITOR(entry_before) {
 
     // READ_DATA: bytes 型 I/O (VECTORIZED_IO/lowered fallback は default で処理)
     config.read_data_bytes_io_wrapper = [&](Context_Statement_READ_DATA& rctx, BytesType cand, Result target, std::string io_) -> expected<Result> {
+        if (rctx.read_data.attribute.is_peek() && (rctx.read_data.lowered_statement() || cand != BytesType::array || !rctx.read_data.size.size())) {
+            // the reads it is lowered to do not know that they peek
+            return unexpect_error("peek is supported only for a byte array of fixed size");
+        }
         // If there's a lowered statement (e.g. offset-based read, ARRAY_FOR_EACH),
         // delegate to the default lowered fallback
         if (rctx.read_data.lowered_statement()) {
@@ -820,6 +864,14 @@ DEFINE_VISITOR(entry_before) {
         if (cand == BytesType::array) {
             MAYBE(size_str, get_size_str(rctx, rctx.read_data.size));
             w.writeln("try ", io_, ".readNoEof(", target.to_writer(), "[0..", size_str, "]);");
+            if (rctx.read_data.attribute.is_peek()) {
+                if (!rctx.config().function_peeks || rctx.get_kind(rctx.read_data.io_ref) != ebm::StatementKind::PARAMETER_DECL) {
+                    return unexpect_error("peek is supported only on the reader that a decode function is given");
+                }
+                rctx.config().peek_size = std::max(rctx.config().peek_size, rctx.read_data.size.size()->value());
+                w.writeln("try brgen_unread(", io_, ", ", target.to_writer(), "[0..", size_str, "]);");
+                return w;
+            }
             ebmcodegen::util::append_runtime_offset(rctx, rctx.read_data.io_ref, w, size_str);
         }
         else {

@@ -48,6 +48,55 @@ DEFINE_VISITOR(Statement_PROGRAM_DECL_before) {
         w.writeln("}");
         w.writeln();
     }
+    if (ctx.config().peek_size > 0) {
+        w.writeln("const brgen_peek_size = ", std::to_string(ctx.config().peek_size), ";");
+        w.write_unformatted(R"(// A reader with bytes put back in front of it, for readers that cannot seek.
+const BrgenPeekStream = struct {
+    inner: std.io.AnyReader,
+    ahead: [brgen_peek_size]u8 = undefined,
+    len: usize = 0,
+    const Reader = std.io.GenericReader(*BrgenPeekStream, anyerror, read);
+    fn read(self: *BrgenPeekStream, buf: []u8) anyerror!usize {
+        if (self.len == 0) {
+            return self.inner.read(buf);
+        }
+        const n = @min(buf.len, self.len);
+        @memcpy(buf[0..n], self.ahead[0..n]);
+        std.mem.copyForwards(u8, self.ahead[0 .. self.len - n], self.ahead[n..self.len]);
+        self.len -= n;
+        return n;
+    }
+};
+fn BrgenPeekable(comptime Reader: type) type {
+    if (Reader == BrgenPeekStream.Reader or std.meta.hasMethod(@FieldType(Reader, "context"), "seekBy")) {
+        return Reader;
+    }
+    return BrgenPeekStream.Reader;
+}
+// `reader` has to outlive the result.
+// A reader whose context has seekBy (std.io.FixedBufferStream, std.fs.File) is used as it
+// is. If the file cannot seek, as a pipe or a terminal, decode returns error.Unseekable:
+// read such a file through std.io.bufferedReader.
+fn brgen_peekable(reader: anytype, stream: *BrgenPeekStream) BrgenPeekable(@TypeOf(reader.*)) {
+    if (comptime BrgenPeekable(@TypeOf(reader.*)) == @TypeOf(reader.*)) {
+        return reader.*;
+    }
+    stream.* = .{ .inner = if (comptime @TypeOf(reader.*) == std.io.AnyReader) reader.* else reader.any() };
+    return .{ .context = stream };
+}
+fn brgen_unread(reader: anytype, data: []const u8) !void {
+    if (comptime @TypeOf(reader) == BrgenPeekStream.Reader) {
+        // the read of `data` has emptied it
+        std.debug.assert(reader.context.len == 0);
+        @memcpy(reader.context.ahead[0..data.len], data);
+        reader.context.len = data.len;
+    } else {
+        try reader.context.seekBy(-@as(i64, @intCast(data.len)));
+    }
+}
+
+)");
+    }
     w.write(main.to_writer());
     return w;
 }
