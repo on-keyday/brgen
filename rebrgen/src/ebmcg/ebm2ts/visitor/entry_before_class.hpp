@@ -1267,6 +1267,10 @@ DEFINE_VISITOR(entry_before) {
             auto s = w.indent_scope();
             w.writeln("const _sub_len = Number(", length_str.to_writer(), ");");
             if (sctx.sub_byte_range.stream_type == ebm::StreamType::INPUT) {
+                // DataView() only checks the end of the buffer, not that of the parent
+                w.writeln("if (_sub_len < 0 || _sub_len > ", parent_io_, ".view.byteLength - ", parent_io_, ".offset) {");
+                w.indent_writeln("throw new Error(\"unexpected EOF: need \" + _sub_len + \" bytes\");");
+                w.writeln("}");
                 w.writeln("const ", io_, " = {");
                 w.indent_writeln("view: new DataView(", parent_io_, ".view.buffer, ", parent_io_, ".view.byteOffset + ", parent_io_, ".offset, _sub_len),");
                 w.indent_writeln("offset: 0,");
@@ -1722,7 +1726,7 @@ DEFINE_VISITOR(entry_before) {
         w.writeln("{");
         // Size may be bigint under --use-bigint; coerce to number.
         w.indent_writeln("const _n = Number(", size_str, ");");
-        w.indent_writeln("if (", io_, ".offset + _n > ", io_, ".view.byteLength) {");
+        w.indent_writeln("if (_n < 0 || _n > ", io_, ".view.byteLength - ", io_, ".offset) {");
         w.indent_writeln("    throw new Error(\"unexpected EOF: need \" + _n + \" bytes\");");
         w.indent_writeln("}");
         w.indent_writeln(target.to_writer(), " = new Uint8Array(", io_, ".view.buffer.slice(", io_, ".view.byteOffset + ", io_, ".offset, ", io_, ".view.byteOffset + ", io_, ".offset + _n));");
