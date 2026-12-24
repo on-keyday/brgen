@@ -32,5 +32,36 @@ DEFINE_VISITOR(Expression_BINARY_OP_before) {
             return CODE(counter.to_writer(), " < ", end->second);
         }
     }
-    return pass;
+    // `==` on arrays compares the addresses in C, and there is none on a vector.
+    MAYBE(comparison, byte_sequence_comparison(ctx, false));
+    if (!comparison) {
+        return pass;
+    }
+    struct Bytes {
+        std::string data;
+        std::string size;
+    };
+    auto render = [&](const ByteSequence& seq) -> expected<Bytes> {
+        MAYBE(value, ctx.visit(seq.expr));
+        auto str = value.to_string();
+        if (seq.length) {
+            return Bytes{.data = str, .size = std::format("{}", *seq.length)};
+        }
+        return Bytes{.data = std::format("{}.data", str), .size = std::format("{}.size", str)};
+    };
+    MAYBE(left, render(comparison->left));
+    MAYBE(right, render(comparison->right));
+    const auto& left_length = comparison->left.length;
+    const auto& right_length = comparison->right.length;
+    std::string cond;
+    if (!left_length || !right_length || *left_length != *right_length) {
+        cond = std::format("{} == {} && ", left.size, right.size);
+    }
+    if (!left_length && !right_length) {  // the data of an empty vector may be NULL
+        cond += std::format("({} == 0 || MEMCMP({}, {}, {}) == 0)", left.size, left.data, right.data, left.size);
+    }
+    else {
+        cond += std::format("MEMCMP({}, {}, {}) == 0", left.data, right.data, left_length ? left.size : right.size);
+    }
+    return CODE(comparison->equal ? "(" : "(!(", cond, comparison->equal ? ")" : "))");
 }

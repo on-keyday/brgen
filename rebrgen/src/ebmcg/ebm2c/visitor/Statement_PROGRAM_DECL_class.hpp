@@ -189,6 +189,10 @@ DEFINE_VISITOR_CLASS(Statement_PROGRAM_DECL) {
     #define MEMCPY(dest, src, size) __builtin_memcpy((dest), (src), (size))
     #endif
 
+    #ifndef MEMCMP
+    #define MEMCMP(left, right, size) __builtin_memcmp((left), (right), (size))
+    #endif
+
     #define EBM_WRITE_BYTES(io, source, size_value, offset_value,field_str) do { \
         if((io)->emit) { \
             int res = (io)->emit((io), &(source), (size_value)); \

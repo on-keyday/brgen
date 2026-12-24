@@ -826,6 +826,106 @@ namespace ebmcodegen::util {
         return w;
     }
 
+    // One side of a comparison of byte sequences.
+    struct ByteSequence {
+        ebm::ExpressionRef expr;
+        std::optional<std::string> literal;   // the bytes of a string literal
+        std::optional<std::uint64_t> length;  // nothing for a vector
+    };
+
+    struct ByteSequenceComparison {
+        bool equal = true;  // `==`; otherwise `!=`
+        ByteSequence left;
+        ByteSequence right;
+    };
+
+    // `==` or `!=` on two byte sequences (arrays, vectors, string literals), for the languages
+    // whose own operator does not compare the contents. `other_arrays_are_equality_comparable`:
+    // the operator of the language compares the elements of arrays that do not hold bytes; without
+    // it such a comparison is an error, because the output would compare references.
+    // Gives nothing for any other operation.
+    ebmgen::expected<std::optional<ByteSequenceComparison>> byte_sequence_comparison(auto&& ctx, bool other_arrays_are_equality_comparable) {
+        if (ctx.bop != ebm::BinaryOp::equal && ctx.bop != ebm::BinaryOp::not_equal) {
+            return std::nullopt;
+        }
+        bool has_array = false;
+        bool only_bytes = true;
+        auto operand = [&](ebm::ExpressionRef ref) -> ebmgen::expected<ByteSequence> {
+            ByteSequence seq{.expr = ref};
+            MAYBE(expr, ctx.get(ref));
+            auto type_ref = expr.body.type;
+            // The peek of a terminator gives `buffer[0]` the type of the buffer, so an
+            // element takes its type from the array it is read from.
+            if (auto base = expr.body.base(); base && expr.body.kind == ebm::ExpressionKind::INDEX_ACCESS) {
+                MAYBE(base_expr, ctx.get(*base));
+                MAYBE(base_type, ctx.get(base_expr.body.type));
+                if (auto element = base_type.body.element_type()) {
+                    type_ref = *element;
+                }
+            }
+            MAYBE(type, ctx.get(type_ref));
+            if (type.body.kind != ebm::TypeKind::ARRAY && type.body.kind != ebm::TypeKind::VECTOR) {
+                only_bytes = false;
+                return seq;
+            }
+            has_array = true;
+            MAYBE(element_type, type.body.element_type());
+            only_bytes = only_bytes && is_u8(ctx, element_type);
+            if (auto length = type.body.length(); length && type.body.kind == ebm::TypeKind::ARRAY) {
+                seq.length = length->value();
+            }
+            if (auto string_value = expr.body.string_value(); string_value && expr.body.kind == ebm::ExpressionKind::LITERAL_STRING) {
+                MAYBE(literal, get_visitor(ctx).module_.get_string_literal(*string_value));
+                seq.literal = std::string(literal.body.data);
+                seq.length = seq.literal->size();
+            }
+            return seq;
+        };
+        MAYBE(left, operand(ctx.left));
+        MAYBE(right, operand(ctx.right));
+        if (!has_array) {
+            return std::nullopt;
+        }
+        if (!only_bytes) {
+            if (other_arrays_are_equality_comparable) {
+                return std::nullopt;
+            }
+            return ebmgen::unexpect_error("unsupported comparison of arrays that are not both byte arrays");
+        }
+        return ByteSequenceComparison{.equal = ctx.bop == ebm::BinaryOp::equal, .left = std::move(left), .right = std::move(right)};
+    }
+
+    // The bytes of a string literal, each as `prefix 0xHH suffix`, joined with ", ".
+    inline std::string join_byte_values(std::string_view bytes, std::string_view prefix = "", std::string_view suffix = "") {
+        std::string out;
+        for (unsigned char c : bytes) {
+            if (!out.empty()) {
+                out += ", ";
+            }
+            out += std::format("{}0x{:02x}{}", prefix, c, suffix);
+        }
+        return out;
+    }
+
+    // The inside of a string literal in a language where `\xHH` takes exactly two digits.
+    // `also_escaped`: characters that need a `\` besides `"` and `\`.
+    inline std::string escape_bytes_as_hex(std::string_view bytes, std::string_view also_escaped = "") {
+        std::string out;
+        for (unsigned char c : bytes) {
+            if (c == '"' || c == '\\' || also_escaped.find(static_cast<char>(c)) != std::string_view::npos) {
+                out += '\\';
+                out += static_cast<char>(c);
+            }
+            else if (c >= 0x20 && c < 0x7f) {
+                out += static_cast<char>(c);
+            }
+            else {
+                out += std::format("\\x{:02x}", c);
+            }
+        }
+        return out;
+    }
+
     // How to get the value of a cast to iN in a language whose cast only knows the integers it
     // stores a value in.
     struct SignExtension {
