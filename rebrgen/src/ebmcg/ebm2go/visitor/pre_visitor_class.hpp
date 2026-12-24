@@ -116,7 +116,15 @@ DEFINE_VISITOR(pre_visitor) {
                 }
                 return;
             }
-            if (!kind || (*kind != ebm::StatementKind::VARIABLE_DECL && *kind != ebm::StatementKind::PARAMETER_DECL)) {
+            // a field outside any format is a package-level variable, in the same scope as the types
+            auto is_package_field = [&] {
+                if (kind != ebm::StatementKind::FIELD_DECL) {
+                    return false;
+                }
+                auto field = module.get_statement(ref)->body.field_decl();
+                return field && is_nil(field->parent_struct);
+            };
+            if (!kind || (*kind != ebm::StatementKind::VARIABLE_DECL && *kind != ebm::StatementKind::PARAMETER_DECL && !is_package_field())) {
                 return;
             }
             if (!type_names) {
