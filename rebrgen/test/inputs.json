@@ -2142,5 +2142,29 @@
         "source": "$WORK_DIR/src/test/byte_array_cast.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "enum_vector_both",
+        "binary": "$WORK_DIR/test/binary_data/enum_vector/both.dat",
+        "format_name": "Kinds",
+        "source": "$WORK_DIR/src/test/enum_vector.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "enum_vector_empty",
+        "binary": "$WORK_DIR/test/binary_data/enum_vector/empty.dat",
+        "format_name": "Kinds",
+        "source": "$WORK_DIR/src/test/enum_vector.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "enum_vector_short",
+        "binary": "$WORK_DIR/test/binary_data/enum_vector/short.dat",
+        "format_name": "Kinds",
+        "source": "$WORK_DIR/src/test/enum_vector.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]
