@@ -197,5 +197,12 @@ DEFINE_VISITOR(Statement_WRITE_DATA) {
     if (auto lw = wctx.write_data.lowered_statement()) {
         return wctx.visit(lw->io_statement.id);
     }
+    // Nothing above handles this node. An integer that is not a whole number of bytes
+    // starts or ends off a byte boundary here: ebmgen found no byte aligned group to
+    // merge it into. Fail instead of leaving the write out of the output.
+    if (auto bits = wctx.write_data.size.size(); bits && wctx.write_data.size.unit == ebm::SizeUnit::BIT_FIXED && bits->value() % 8 != 0) {
+        auto field_name = get_identifier_layer_str(wctx, from_weak(wctx.write_data.field));
+        return unexpect_error("unsupported write of {} bit(s) that is not part of a byte aligned group: {}", bits->value(), field_name ? *field_name : "(unnamed)");
+    }
     return "/* not implemented write data */";
 }
