@@ -820,6 +820,18 @@ DEFINE_VISITOR(entry_before) {
                                      ? tctx.type_cast_desc.cast_call()->id
                                      : tctx.type_cast_desc.source_expr;
         MAYBE(src, tctx.visit(src_expr_id));
+        MAYBE(float_bits, float_field_bits(tctx));
+        if (float_bits && float_bits->bits == 32) {
+            // a u32 is a long here
+            if (float_bits->to_float) {
+                return CODE("java.lang.Float.intBitsToFloat((int) (", src.to_writer(), "))");
+            }
+            return CODE("((long) java.lang.Float.floatToRawIntBits(", src.to_writer(), ") & 0xFFFFFFFFL)");
+        }
+        if (float_bits) {
+            // "Raw" keeps the bits of a NaN
+            return CODE("java.lang.Double.", float_bits->to_float ? "longBitsToDouble(" : "doubleToRawLongBits(", src.to_writer(), ")");
+        }
         // Object-rendered source (VARIANT without common type / STRUCT_UNION)
         // into a concrete type: explicit Java downcast (an unboxing cast for
         // primitive targets).
