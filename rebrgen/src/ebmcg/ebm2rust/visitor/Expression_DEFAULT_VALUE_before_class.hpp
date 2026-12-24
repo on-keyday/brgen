@@ -32,5 +32,8 @@ DEFINE_VISITOR(Expression_DEFAULT_VALUE_before) {
         // ここで書く必要がない。書くと `StructName<'a>` の `<'a>` が式位置で構文エラーになる。
         return CODE("Default::default()");
     }
+    if (typ.body.kind == ebm::TypeKind::FLOAT) {
+        return CODE("0.0");  // an integer literal is not an f32 or f64
+    }
     return pass;
 }
