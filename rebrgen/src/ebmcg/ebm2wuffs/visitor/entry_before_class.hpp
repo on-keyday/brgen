@@ -55,6 +55,28 @@ namespace ebm2wuffs {
         return std::nullopt;
     }
 
+    // The bit size N of a cast from an unsigned integer to a signed one of at
+    // most the same EBM bit size (N <= 64), or nullopt for any other cast.
+    template <class Ctx>
+    std::optional<std::uint64_t> int_reinterpret_bits(Ctx& tctx, const ebm::ExpressionRef& source) {
+        auto target_kind = tctx.template get_field<"body.kind">(tctx.type);
+        auto target_size = tctx.template get_field<"body.size">(tctx.type);
+        auto source_type = tctx.template get_field<"body.type">(source);
+        if (!target_kind || *target_kind != ebm::TypeKind::INT || !target_size || !source_type) {
+            return std::nullopt;
+        }
+        auto source_kind = tctx.template get_field<"body.kind">(*source_type);
+        auto source_size = tctx.template get_field<"body.size">(*source_type);
+        if (!source_kind || *source_kind != ebm::TypeKind::UINT || !source_size) {
+            return std::nullopt;
+        }
+        auto n = target_size->value();
+        if (n == 0 || n > 64 || n > source_size->value()) {
+            return std::nullopt;
+        }
+        return n;
+    }
+
     // Endian suffix for read_uN/write_uN. 8-bit reads/writes take no suffix.
     inline std::optional<std::string> wuffs_endian_suffix(size_t width, ebm::Endian e) {
         if (width == 8) {
@@ -277,6 +299,21 @@ DEFINE_VISITOR(entry_before) {
             return source_expr;
         }
         MAYBE(target_type, ctx.visit(tctx.type));
+        // An unsigned value read as a signed one of at most its width (an i8
+        // from a byte, an i4 from 4 bits): `x as base.i8` is rejected because
+        // the prover sees x up to 255. Build the two's complement value of the
+        // low N bits from parts whose bounds each fit the target type:
+        //   ((x & (2^(N-1) - 1)) as T) + ((((x >> (N-1)) & 1) as T) * -2^(N-1))
+        // N is the EBM bit size of the target (4 for i4 even though T is
+        // base.i8), so this also sign-extends a narrow field.
+        if (auto conv = int_reinterpret_bits(tctx, tctx.type_cast_desc.source_expr)) {
+            auto n = *conv;
+            auto low_mask = (std::uint64_t(1) << (n - 1)) - 1;
+            auto sign_weight = std::to_string(std::uint64_t(1) << (n - 1));
+            return CODE("(((", source_expr.to_writer(), " & ", std::to_string(low_mask), ") as ", target_type.to_writer(),
+                        ") + ((((", source_expr.to_writer(), " >> ", std::to_string(n - 1), ") & 1) as ", target_type.to_writer(),
+                        ") * -", sign_weight, "))");
+        }
         return CODE("(", source_expr.to_writer(), " as ", target_type.to_writer(), ")");
     };
 
