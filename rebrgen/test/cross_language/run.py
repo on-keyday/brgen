@@ -415,7 +415,55 @@ class Swift(Language):
         return {"swift": [exe]}
 
 
-LANGUAGES = {c.name: c for c in (Go, Python, TypeScript, Cpp, Java, Ruby, Lua, Php, CSharp, C, Swift)}
+class Kotlin(Language):
+    """The JVM keeps a UByte as a byte, and Java reflection does not see the type of Kotlin: the
+    table of the formats, the members of each class and the enums (formats.kt) are written from
+    the declarations of the generated file."""
+
+    name = "kotlin"
+    CLASS = re.compile(r"^class (\w+) \{\n(.*?)^\}$", re.M | re.S)
+    FIELD = re.compile(r"^    var (\w+): ", re.M)
+    GETTER = re.compile(r"^    val (\w+): .*\n        get\(\) \{$", re.M)
+    ENUM = re.compile(r"^value class (\w+)\(val value: \w+\)", re.M)
+    DECODE = "fun decode(data: ByteArray, offset: Int = 0): "
+
+    def prepare(self, work, args):
+        # kotlinc on PATH, else the path in KOTLINC (as src/ebmcg/ebm2kotlin/unictest.py)
+        self.kotlinc = shutil.which("kotlinc") or os.environ.get("KOTLINC") or "kotlinc"
+
+    def build(self, ebm, dir, formats):
+        self.generate(ebm, dir / "generated.kt")
+        text = (dir / "generated.kt").read_text()
+        classes = {m[1]: m[2] for m in self.CLASS.finditer(text)}
+        lines = ["val crossFormats: Map<String, (ByteArray) -> CrossDecoded> = mapOf("]
+        for f in formats:
+            # a format inside another one is a class of the file; a word of Kotlin has `_` after it
+            name = next((c for c in (f.split(".")[-1], f.split(".")[-1] + "_") if c in classes), None)
+            if name is None or self.DECODE not in classes[name]:
+                continue
+            lines.append(f'    "{f}" to {{ d -> val (v, n) = {name}.decode(d); CrossDecoded(v, n, {{ v.encode() }}) }},')
+        lines.append(")")
+        lines.append("fun crossMembers(v: Any): List<Pair<String, Any?>>? = when (v) {")
+        for name, body in classes.items():
+            items = [f'Pair("{f}", v.{f})' for f in self.FIELD.findall(body)]
+            items += [f'Pair("?{g}", crossTry {{ v.{g} }})' for g in self.GETTER.findall(body)]
+            lines.append(f"    is {name} -> listOf<Pair<String, Any?>>({', '.join(items)})")
+        lines.append("    else -> null")
+        lines.append("}")
+        lines.append("fun crossEnum(v: Any): Any? = when (v) {")
+        for name in self.ENUM.findall(text):
+            lines.append(f"    is {name} -> v.value")
+        lines.append("    else -> null")
+        lines.append("}")
+        (dir / "formats.kt").write_text("\n".join(lines) + "\n")
+        shutil.copy(DRIVERS / "driver.kt", dir / "driver.kt")
+        jar = dir / "driver_kotlin.jar"
+        call([self.kotlinc, "-nowarn", "-include-runtime", "-d", jar, dir / "driver.kt", dir / "formats.kt", dir / "generated.kt"])
+        # the driver runs every case in one JVM: a short start matters more than peak speed
+        return {"kotlin": ["java", "-XX:+UseSerialGC", "-XX:TieredStopAtLevel=1", "-Xss16m", "-jar", jar]}
+
+
+LANGUAGES = {c.name: c for c in (Go, Python, TypeScript, Cpp, Java, Ruby, Lua, Php, CSharp, C, Swift, Kotlin)}
 # run when -l is not given; the others are chosen with -l
 DEFAULT_LANGUAGES = ["go", "python", "ts", "cpp"]
 
