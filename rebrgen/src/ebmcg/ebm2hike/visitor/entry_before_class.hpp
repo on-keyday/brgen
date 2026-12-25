@@ -24,6 +24,16 @@
 DEFINE_VISITOR(entry_before) {
     using namespace CODEGEN_NAMESPACE;
     auto& config = ctx.config();
+    // An index of a type narrower than int gives LLVM IR with a type error: hikec takes the
+    // type of the index for the type of the offset.
+    ctx.config().index_access_custom = [](Context_Expression_INDEX_ACCESS& ictx) -> expected<Result> {
+        MAYBE(base, ictx.visit(ictx.base));
+        if (auto literal = ictx.get_field<"int_value">(ictx.index)) {
+            return CODE(base.to_writer(), "[", std::to_string(literal->value()), "]");
+        }
+        MAYBE(index, ictx.visit(ictx.index));
+        return CODE(base.to_writer(), "[int(", ebmcodegen::util::tidy_condition_brace(index.to_string()), ")]");
+    };
     // ENCODE_INT_RANGE: how hike holds the value checked (the smallest of uint8 .. uint64 / int8 .. int64)
     ctx.config().int_range_storage = [](Context_Statement_LENGTH_CHECK& lctx) -> expected<ebmcodegen::util::IntRangeStorage> {
         using namespace CODEGEN_NAMESPACE;
