@@ -1,0 +1,1 @@
+9f 00 00 00 # CTRL reset: FUNCSEL (4:0) 0x1f, F_M (11:5) 0x04, little endian

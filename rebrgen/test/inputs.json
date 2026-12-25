@@ -5134,5 +5134,21 @@
         "source": "$WORK_DIR/src/test/format_config_type.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "gpio_r1_ctrl_reset",
+        "binary": "$WORK_DIR/test/binary_data/gpio_r1_ctrl_reset.dat",
+        "format_name": "ControlRegister",
+        "source": "$WORK_DIR/../example/gpio_r1.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "gpio_r1_pad_example",
+        "binary": "$WORK_DIR/test/binary_data/gpio_r1_pad_example.dat",
+        "format_name": "GPIORegister",
+        "source": "$WORK_DIR/../example/gpio_r1.bgn",
+        "failure_case": false,
+        "hex": true
     }
 ]
