@@ -86,6 +86,9 @@ endian :Endian
 format BTFType:
     input.endian = endian.is_big ? config.endian.big : config.endian.little
     name_off :u32
+    # info (btf.rst 2.2) is one u32 in the byte order of the BTF. These fields read it right
+    # only in little endian; in big endian vlen, kind and kind_flag are wrong. Which form
+    # replaces them is not decided yet.
     vlen :u16
     unused1 :u8
     kind :BTFKind
