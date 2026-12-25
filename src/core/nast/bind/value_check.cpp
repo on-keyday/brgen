@@ -97,6 +97,15 @@ namespace brgen::nast::bind {
     void ValueCheck::check_function(Node<Function> fn) {
         auto d = fn.ref(a);
         if (d->return_type && !strip_wrappers(a, d->return_type).as_any<VoidType>()) {
+            visit_all(a, d->body, [&](NodeAny n) {
+                if (n.as_any<Function>() || n.as_any<Format>()) {
+                    return false;
+                }
+                if (auto ret = n.as_any<Return>()) {
+                    check_store(d->return_type, ret.ref(a)->expr, "the return value of fn " + std::string(name_of(a, fn)));
+                }
+                return true;
+            });
             return;
         }
         visit_all(a, d->body, [&](NodeAny n) {

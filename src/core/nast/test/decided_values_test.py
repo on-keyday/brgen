@@ -8,7 +8,7 @@
   受け入れ  配列の期待値は全部の要素が満たす。`K ::= -2` は符号付き。`u8(-2)` は 254。
             半端な幅の cast / `!` / `-` はその幅で折り返す。文字列の定数。大きすぎる長さは error
             値の分かっている定数どうしの比較は値で比べる
-  断る      符号なしの値と負の値の比較、符号なしの変数と引数に入れる負の定数、戻り値の型の無い fn の `return 値` は生成時の error。
+  断る      符号なしの値と負の値の比較、符号なしの変数・引数・戻り値に入れる負の定数、戻り値の型の無い fn の `return 値` は生成時の error。
             bool でない値を返す fn の中の、式だけの文
 """
 import pathlib
@@ -73,6 +73,8 @@ REJECTED = [(f"format A:\n    x :u8\n    {line}\n", 3 + extra, NEGATIVE + value)
     ("f(K) == 254", 0, "-2", "argument p of fn f (u8)"),
     ("fn m(q :u16) -> u16:\n        return q\n    m(-3) == 1", 2, "-3", "argument q of fn m (u16); write u16(-3) to store 65533"),
 ]] + [
+    ("fn f() -> u8:\n    return -2\nformat A:\n    x :u8\n    x == f()\n", 2,
+     STORED.format("-2", "the return value of fn f (u8); write u8(-2) to store 254")),
     ("fn f(x :u8):\n    return x\nformat A:\n    x :u8\n", 2,
      "fn f returns a value but has no return type; write the type after the parameters, like `fn f(...) -> u8:`"),
     ("format A:\n    x :u8\n    fn g():\n        return x == 1\n", 4, "like `fn g(...) -> bool:`"),
