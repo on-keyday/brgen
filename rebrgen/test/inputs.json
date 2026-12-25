@@ -2974,5 +2974,37 @@
         "source": "$WORK_DIR/src/test/trailing_repeat.bgn",
         "failure_case": false,
         "hex": true
+    },
+    {
+        "name": "tls_inner_application_data",
+        "binary": "$WORK_DIR/test/binary_data/tls/tls_inner_application_data.dat",
+        "format_name": "TLSInnerPlaintext",
+        "source": "$WORK_DIR/../example/tls_record.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "tls_inner_alert",
+        "binary": "$WORK_DIR/test/binary_data/tls/tls_inner_alert.dat",
+        "format_name": "TLSInnerPlaintext",
+        "source": "$WORK_DIR/../example/tls_record.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "tls_inner_padded",
+        "binary": "$WORK_DIR/test/binary_data/tls/tls_inner_padded.dat",
+        "format_name": "TLSInnerPlaintext",
+        "source": "$WORK_DIR/../example/tls_record.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "tls_inner_no_type",
+        "binary": "$WORK_DIR/test/binary_data/tls/tls_inner_no_type.dat",
+        "format_name": "TLSInnerPlaintext",
+        "source": "$WORK_DIR/../example/tls_record.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]

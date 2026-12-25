@@ -18,10 +18,11 @@ format TLSRecord:
     length :u16
     fragment :[length]u8
 
+# RFC 8446 5.2, 5.4: type is the last byte that is not zero
 format TLSInnerPlaintext:
     content :[..]u8
     type :ContentType
-    zeros_length_of_padding :u32
+    zeros :[..]u8(0)
 
 format TLSCipherText:
     opaque_type :ContentType(ContentType.application_data)
@@ -92,7 +93,7 @@ enum ExtensionType:
     key_share = 51
     quic_transport_parameters = 0x39
     ech_outer_extensions = 0xfd00
-    encrypted_client_hello = 0x65037 # may be currently
+    encrypted_client_hello = 0xfe0d
 
 #TODO(on-keyday): make vector type generic!
 
@@ -283,10 +284,12 @@ format ProtocolNameList:
 format QUICVarint:
     length :u2
     match length:
-        0 => value :u8
-        1 => value :u16
-        2 => value :u32
-        3 => value :u64
+        0 => value :u6
+        1 => value :u14
+        2 => value :u30
+        3 => value :u62
+    fn u64() -> u64:
+        return value
 
 format TransportParameter:
     id :QUICVarint
@@ -366,6 +369,7 @@ format CertificateRequest:
     extensions.length >= 2
 
 enum CertificateType:
+    :u8
     X509 = 0
     RawPublicKey = 2
 
@@ -417,6 +421,7 @@ format NewSessionTicket:
     extensions :Extensions
 
 enum KeyUpdateRequest:
+    :u8
     update_not_requested = 0
     update_requested = 1
 
