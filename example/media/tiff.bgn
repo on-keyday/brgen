@@ -40,7 +40,7 @@ format TiffIfdEntry:
     tag :u16                                        # tag identifier (e.g. 0x0100 = ImageWidth)
     type :TiffDataType
     count :u32                                      # number of values of `type`
-    value_offset :u32                               # if count × typesize ≤ 4: inline value (right-aligned/zero-padded); else offset
+    value_offset :u32                               # if count × typesize ≤ 4: inline value (left-justified: in its first bytes, TIFF 6.0 Section 2 Value/Offset); else offset
 
 format TiffImageFileDirectory:
     # §2 IFD — count-prefixed entries + trailing "next IFD" offset (0 terminates chain).

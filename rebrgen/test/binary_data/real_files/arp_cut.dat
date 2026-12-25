@@ -1,0 +1,4 @@
+# made by rfc_make.py from the structure in RFC 826 (the RFC has no example bytes): the request cut after 20 bytes
+# (in the target hardware address)
+00 01 08 00 06 04 00 01 02 00 00 00 00 01 c0 00
+02 01 00 00

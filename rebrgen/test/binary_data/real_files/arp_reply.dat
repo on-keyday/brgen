@@ -1,0 +1,3 @@
+# made by rfc_make.py from the structure in RFC 826 (the RFC has no example bytes): the reply to it
+00 01 08 00 06 04 00 02 02 00 00 00 00 02 c0 00
+02 02 02 00 00 00 00 01 c0 00 02 01

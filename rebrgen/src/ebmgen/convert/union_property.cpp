@@ -29,6 +29,21 @@ namespace ebmgen {
         if (type_A.body.kind != type_B.body.kind) {
             bool is_integral_A = type_A.body.kind == ebm::TypeKind::INT || type_A.body.kind == ebm::TypeKind::UINT || type_A.body.kind == ebm::TypeKind::USIZE;
             bool is_integral_B = type_B.body.kind == ebm::TypeKind::INT || type_B.body.kind == ebm::TypeKind::UINT || type_B.body.kind == ebm::TypeKind::USIZE;
+            // A length (USIZE) never exceeds 2^64-1, but some targets represent USIZE as a signed
+            // 64-bit integer (Go int, Java long). Converting a u64 to that type makes a value at or
+            // above 2^63 negative, so compare in the u64 type instead.
+            // In the same way, other targets represent USIZE as an unsigned integer (C size_t, C# ulong),
+            // where a negative i64 becomes a large value; a length fits in i64, so compare in the i64 type.
+            auto is_wide_int = [](const ebm::Type& t) {
+                auto size = t.body.size();
+                return (t.body.kind == ebm::TypeKind::UINT || t.body.kind == ebm::TypeKind::INT) && size && size->value() >= 64;
+            };
+            if (type_A.body.kind == ebm::TypeKind::USIZE && is_wide_int(type_B)) {
+                return b;
+            }
+            else if (type_B.body.kind == ebm::TypeKind::USIZE && is_wide_int(type_A)) {
+                return a;
+            }
             if (type_A.body.kind == ebm::TypeKind::USIZE && (type_B.body.kind == ebm::TypeKind::INT || type_B.body.kind == ebm::TypeKind::UINT)) {
                 return a;
             }

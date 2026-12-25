@@ -4,7 +4,7 @@ enum Leap:
     NoWarning
     LastMinute61
     LastMinute59
-    Unsyncronized
+    Unsynchronized
 
 enum Mode:
     :u3
@@ -25,24 +25,28 @@ format Timestamp:
     seconds :u32
     fraction :u32
 
+# RFC 5905 §7.5: length is the whole field (type, length, value and padding),
+# and the field is zero-padded to a 4-octet boundary, so the padding stays in value
 format Extension:
     type :u16
     length :u16
-    value :[length]u8
+    length >= 4
+    length % 4 == 0
+    value :[length - 4]u8
 
 format ReferenceID:
     id :[4]u8
 
 format Auth:
     key_id :u32
-    digest :[..24]u8
+    digest :[16]u8 # RFC 5905 §7.3: dgst is 128 bits
 
 format NtpPacket:
     leap :Leap
     version :u3
     mode :Mode
     stratum :u8
-    poll :u8
+    poll :i8 # RFC 5905 §7.3: 8-bit signed integer
     precision :i8
     root_delay :ShortFormat
     root_dispersion :ShortFormat

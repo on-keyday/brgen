@@ -1,0 +1,5 @@
+# goimg/main.go: the two frames, cut after 60 bytes (in the first image)
+47 49 46 38 39 61 04 00 04 00 00 00 00 21 ff 0b
+4e 45 54 53 43 41 50 45 32 2e 30 03 01 00 00 00
+21 f9 04 00 0a 00 00 00 2c 00 00 00 00 04 00 04
+00 81 00 00 00 ff ff ff ff 00 00 00

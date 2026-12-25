@@ -4,9 +4,9 @@ format BPFHeader:
     if magic != 0xeb9f && magic != 0x9feb:
         error("Invalid magic number ",magic)
     endian.is_big = magic == 0xeb9f
-    config.endian = endian.is_big  ? config.endian.big : config.endian.little
-    flags :u8
+    input.endian = endian.is_big ? config.endian.big : config.endian.little
     version :u8
+    flags :u8
     header_len :u32
     type_offset :u32
     type_len :u32
@@ -86,6 +86,9 @@ endian :Endian
 format BTFType:
     input.endian = endian.is_big ? config.endian.big : config.endian.little
     name_off :u32
+    # info (btf.rst 2.2) is one u32 in the byte order of the BTF. These fields read it right
+    # only in little endian; in big endian vlen, kind and kind_flag are wrong. Which form
+    # replaces them is not decided yet.
     vlen :u16
     unused1 :u8
     kind :BTFKind
@@ -95,7 +98,9 @@ format BTFType:
        kind == BTFKind.ENUM ||
        kind == BTFKind.STRUCT ||
        kind == BTFKind.UNION ||
-       kind == BTFKind.ENUM64:
+       kind == BTFKind.ENUM64 ||
+       kind == BTFKind.DATASEC ||
+       kind == BTFKind.FLOAT:
         size :u32
     elif kind == BTFKind.PTR ||
          kind == BTFKind.CONST ||
@@ -105,7 +110,11 @@ format BTFType:
          kind == BTFKind.FUNC ||
          kind == BTFKind.FUNC_PROTO ||
          kind == BTFKind.TYPE_TAG ||
-         kind == BTFKind.DECL_TAG:
+         kind == BTFKind.DECL_TAG ||
+         kind == BTFKind.FWD ||
+         kind == BTFKind.VAR ||
+         kind == BTFKind.ARRAY:
+        # ARRAY: always 0 and not used (btf.rst 2.2.3)
         type :u32
  
 enum BTFIntEncoding:

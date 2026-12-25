@@ -212,6 +212,20 @@ class Ruby(Language):
         return {"ruby": ["ruby", DRIVERS / "driver.rb", dir / "generated.rb"]}
 
 
+class Lua(Language):
+    name = "lua"
+
+    def prepare(self, work, args):
+        # lua5.4 or lua on PATH, else the path in LUA (as src/ebmcg/ebm2lua/unictest.py)
+        self.lua = shutil.which("lua5.4") or shutil.which("lua") or os.environ.get("LUA") or "lua"
+
+    def build(self, ebm, dir, formats):
+        self.generate(ebm, dir / "generated.lua")
+        # a syntax error is a problem of the build (the file only defines its tables when it runs)
+        call([self.lua, dir / "generated.lua"])
+        return {"lua": [self.lua, DRIVERS / "driver.lua", dir / "generated.lua"]}
+
+
 class CSharp(Language):
     name = "csharp"
     project = """<Project Sdk="Microsoft.NET.Sdk">
@@ -351,7 +365,7 @@ class C(Language):
         return {"c": [exe]}
 
 
-LANGUAGES = {c.name: c for c in (Go, Python, TypeScript, Cpp, Java, Ruby, CSharp, C)}
+LANGUAGES = {c.name: c for c in (Go, Python, TypeScript, Cpp, Java, Ruby, Lua, CSharp, C)}
 # run when -l is not given; the others are chosen with -l
 DEFAULT_LANGUAGES = ["go", "python", "ts", "cpp"]
 
@@ -422,7 +436,7 @@ def canonical(v, padded=frozenset()):
         for k, x in v.items():
             soft = k.startswith("?")
             k = k.lstrip("?")
-            k = re.sub(r"^(?:tmp|field)(\d+)$", r"#\1", k)
+            k = re.sub(r"^_?(?:tmp|field)(\d+)$", r"#\1", k)  # ebm2lua: _tmpN
             k = re.sub(r"_ebm$", "", k)  # added to a name that is a keyword of the language
             k = k.replace("_", "").lower()
             if soft and k in out and not isinstance(out[k], Soft):

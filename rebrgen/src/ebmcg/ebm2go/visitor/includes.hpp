@@ -26,6 +26,26 @@ namespace ebm2go {
         return nullptr;
     }
 
+    // Go has no integer wider than 64 bits, so a bit group wider than that is not
+    // packed into one: each of its fields is a hidden member of the struct, and its
+    // getters and setters read and write that member.
+    inline bool is_wide_composite(auto&& ctx, const ebm::CompositeFieldDecl& comp) {
+        if (comp.kind != ebm::CompositeFieldKind::BULK_PRIMITIVE) {
+            return false;
+        }
+        auto type = get_visitor(ctx).module_.get_type(comp.composite_type);
+        if (!type) {
+            return false;
+        }
+        auto size = type->body.size();
+        return size && size->value() > 64;
+    }
+
+    // the hidden member holding a field of a bit group wider than 64 bits
+    inline std::string wide_composite_member(ebm::StatementRef field) {
+        return std::format("tmp{}", get_id(field));
+    }
+
     constexpr auto physical_field = "body.id.struct_decl.related_variant.struct_union_desc.related_field.field_decl";
 
     struct ArrayLengthInfo {
@@ -175,6 +195,18 @@ namespace ebm2go {
         return size && size->value() == 1;
     }
 
+    // A call of the setter of a field kept in a shared storage word. In a setter, its
+    // failure (a value that does not fit in the field) is the failure of the setter.
+    inline void write_setter_call(auto&& ctx, auto& w, auto& call) {
+        if (ctx.config().in_property_setter) {
+            w.writeln("if !", call, " ", ctx.config().begin_block);
+            w.indent_writeln("return ", ctx.config().bool_false);
+            w.writeln(ctx.config().end_block);
+            return;
+        }
+        w.writeln(call);
+    }
+
     // Assignment `target = value` when target is a field kept in a shared storage word
     // (composite field, or a member of a bulk primitive union arm): it has no address, so
     // assign through its setter. nullopt when target is an ordinary field. visit_value()
@@ -212,7 +244,9 @@ namespace ebm2go {
             if (ctx.config().bool_mapped_func.contains(get_id(setter->id)) || is_bool_mapped_setter(ctx, setter->id)) {
                 setter_prefix = "set";
             }
-            w.writeln(base_, ".", std::format("{}{}", setter_prefix, member_ident), "(", value.to_writer(), ")");
+            Writer call;
+            call.write(base_, ".", std::format("{}{}", setter_prefix, member_ident), "(", value.to_writer(), ")");
+            write_setter_call(ctx, w, call);
             return w;
         }
         auto may_variant = ctx.template get_field<"body.id.id">(*member);
@@ -232,7 +266,9 @@ namespace ebm2go {
                 MAYBE(union_desc, ctx.template get_field<"struct_union_desc">(comp_field.field_type));
                 MAYBE(cast_str, ctx.visit(union_desc.variant_desc.common_type));
                 Writer w;
-                w.writeln(std::move(base_str.to_writer()), ".", setter_func_name, "(", std::move(cast_str.to_writer()), "(", value.to_writer(), "))");
+                Writer call;
+                call.write(std::move(base_str.to_writer()), ".", setter_func_name, "(", std::move(cast_str.to_writer()), "(", value.to_writer(), "))");
+                write_setter_call(ctx, w, call);
                 return w;
             }
         }

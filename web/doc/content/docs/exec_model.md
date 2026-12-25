@@ -332,3 +332,5 @@ format F:
 ```
 
 この場合は a が 0x03,b が 0x0C,c が 0xf0 である。
+
+rebrgen のジェネレーターがビットフィールドに setter を出す場合 (C、Go、Rust、LLVM)、field の幅に入らない値 (u2 なら 4 以上、i2 なら -2〜1 の外) を渡すと setter は失敗を返し、値は変えない。

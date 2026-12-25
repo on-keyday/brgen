@@ -1,0 +1,5 @@
+# goimg/main.go: an animated PNG of two frames; image/png encodes each frame, and acTL, fcTL
+# and fdAT are made from the structure in PNG 3rd ed. §11.3.6
+# the payload of the first fcTL (§11.3.6.2): the 4x4 default image, delay 1/10 s
+00 00 00 00 00 00 00 04 00 00 00 04 00 00 00 00
+00 00 00 00 00 01 00 0a 00 00

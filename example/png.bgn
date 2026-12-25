@@ -11,13 +11,13 @@ format ChunkHeader:
     chunk_type :[4]u8
 
     fn safe_to_copy() -> bool:
-        return chunk_type[3] & 0b00100000 == 1
+        return chunk_type[3] & 0b00100000 != 0
     fn reserved_bits() -> bool:
-        return chunk_type[2] & 0b00100000 == 1 
+        return chunk_type[2] & 0b00100000 != 0
     fn private() -> bool:
-        return chunk_type[1] & 0b00100000 == 1
+        return chunk_type[1] & 0b00100000 != 0
     fn ancillary() -> bool:
-        return chunk_type[0] & 0b00100000 == 1
+        return chunk_type[0] & 0b00100000 != 0
 
 enum ColorType:
     :u8

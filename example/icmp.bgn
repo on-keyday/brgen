@@ -27,8 +27,7 @@ format ICMPDestinationUnreachable:
 
 
 
-format ICMPPacketTooBig:
-    unused: u32
+format ICMPPacketTooBig: # RFC 4443 §3.2: the MTU follows the checksum
     mtu: u32
     data: [..]u8
 

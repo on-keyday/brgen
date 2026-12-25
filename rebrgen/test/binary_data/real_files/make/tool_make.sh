@@ -24,4 +24,19 @@ clang --target=x86_64-pc-windows-msvc -mno-incremental-linker-compatible -Os -c 
 printf 'int mainCRTStartup(void) { return 0; }\n' > m.c
 clang --target=x86_64-pc-windows-msvc -mno-incremental-linker-compatible -Os -c m.c -o m.obj
 ld.lld -flavor link /brepro /nodefaultlib /entry:mainCRTStartup /subsystem:console /out:m.exe m.obj && cp m.exe "$out/ret0.exe"
+# the same for 32-bit x86 (PE32)
+clang --target=i686-pc-windows-msvc -mno-incremental-linker-compatible -Os -c m.c -o m32.obj
+ld.lld -flavor link /brepro /nodefaultlib /machine:x86 /entry:mainCRTStartup /subsystem:console /out:m32.exe m32.obj && cp m32.exe "$out/ret0_32.exe"
+# .BTF sections of clang -target bpfel and bpfeb -g: a struct with bit fields (kind_flag 1), an array,
+# a function, and variables in two sections (VAR, DATASEC)
+cat > btf.c <<'EOF'
+struct flags { unsigned int a : 3; unsigned int b : 5; int c[4]; };
+struct flags g_flags __attribute__((section(".data.mine"))) = { 1, 2, { 3 } };
+int g_count = 7;
+int area(struct flags *p) { return p->a * p->c[3] + g_count; }
+EOF
+for target in bpfel bpfeb; do
+    clang -target $target -g -O2 -c btf.c -o btf_$target.o
+    llvm-objcopy --dump-section .BTF="$out/btf_$target.bin" btf_$target.o btf_rest_$target.o
+done
 cd /; rm -rf "$t"

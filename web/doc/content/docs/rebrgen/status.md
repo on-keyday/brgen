@@ -41,6 +41,7 @@ https://on-keyday.github.io/brgen/unictest-results/
 | `ebm2zig`      | Zig                                                                         |
 | `ebm2llvm`     | LLVM IR                                                                     |
 | `ebm2z3`       | Z3 SMT ソルバー                                                             |
+| `ebm2lua`      | Lua 5.3 以降 (LuaJIT と Lua 5.1 は対象外)。`[n]u8` は Lua の文字列         |
 
 ### インタープリター型ジェネレーター (`src/ebmip/`)
 

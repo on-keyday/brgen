@@ -1,0 +1,3 @@
+# goasn1/main.go: encoding/asn1 Marshal (DER) of [200] EXPLICIT INTEGER inside a SEQUENCE: its identifier octets
+# only, a leading octet and 2 subsequent octets (X.690 §8.1.2.4)
+bf 81 48
