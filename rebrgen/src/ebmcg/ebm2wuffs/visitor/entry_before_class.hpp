@@ -1574,6 +1574,34 @@ DEFINE_VISITOR(entry_before) {
         return CODELINE(fname, " : ", type.to_writer(), ",");
     };
 
+    // The decoder empties a vector field before it reads into it again (`data =
+    // <empty>`), so that an earlier decode of the same object leaves nothing
+    // behind. Here a vector field is not kept in the struct at all, its
+    // elements go to the token_writer (field_decl_custom, ADR 0032), so there
+    // is nothing to empty, and the field it would assign does not exist.
+    config.assignment_custom = [&](Context_Statement_ASSIGNMENT& actx) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        if (actx.get_kind(actx.value) != ebm::ExpressionKind::DEFAULT_VALUE) {
+            return pass;
+        }
+        auto target_type = actx.get_field<"body.type">(actx.target);
+        if (!target_type || actx.get_kind(*target_type) != ebm::TypeKind::VECTOR) {
+            return pass;
+        }
+        auto field = actx.get_kind(actx.target) == ebm::ExpressionKind::MEMBER_ACCESS
+                         ? actx.get_field<"member.body.id">(actx.target)
+                         : actx.get_field<"body.id">(actx.target);
+        if (!field) {
+            return pass;
+        }
+        // Only a field that field_decl_custom leaves out of the struct.
+        auto field_kind = actx.get_field<"field_decl.field_type.body.kind.optional">(from_weak(*field));
+        if (!field_kind || *field_kind != ebm::TypeKind::VECTOR) {
+            return pass;
+        }
+        return CodeWriter{};
+    };
+
     // === Expression member access ===
     // Property access: PROPERTY_GETTER yields `base.name` by default, but Wuffs
     // treats it as referencing a function value (not calling it), so the type
