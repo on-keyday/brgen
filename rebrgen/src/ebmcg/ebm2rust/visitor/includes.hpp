@@ -172,6 +172,26 @@ namespace ebm2rust {
                k == ebm::CompositeFieldKind::PREFIXED_UNION_PRIMITIVE;
     }
 
+    // Rust has no integer wider than 64 bits (u128 is not one of the sizes ebm2rust
+    // writes), so a bit group wider than 64 bits is not packed into one: its fields
+    // are plain members, and its getters and setters read and write them.
+    inline bool is_wide_composite(auto&& ctx, const ebm::CompositeFieldDecl& comp) {
+        if (comp.kind != ebm::CompositeFieldKind::BULK_PRIMITIVE) {
+            return false;
+        }
+        auto type = get_visitor(ctx).module_.get_type(comp.composite_type);
+        if (!type) {
+            return false;
+        }
+        auto size = type->body.size();
+        return size && size->value() > 64;
+    }
+
+    // folded into one packed storage word with shift/mask accessors
+    inline bool is_packed_composite(auto&& ctx, const ebm::CompositeFieldDecl& comp) {
+        return is_foldable_composite_kind(comp.kind) && !is_wide_composite(ctx, comp);
+    }
+
     // True when a composite logical field is a single bit (u1). Such fields
     // expose a bool public accessor; codegen must call the internal `_raw` (u8)
     // accessor instead (see function_definition_start_wrapper).

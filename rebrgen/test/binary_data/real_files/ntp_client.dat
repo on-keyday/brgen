@@ -1,0 +1,5 @@
+# made by rfc_make.py from the structure in RFC 5905 §7.3 (the RFC has no example bytes): a client request (LI 0, VN 4,
+# mode 3, poll 6, precision -20) with only the transmit timestamp
+23 00 06 ec 00 00 00 00 00 00 00 00 00 00 00 00
+00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+00 00 00 00 00 00 00 00 e9 31 a8 4e 80 00 00 00

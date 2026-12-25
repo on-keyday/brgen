@@ -1,6 +1,7 @@
 # Writes the .dat files in test/binary_data/real_files from files that the
-# encoders and compilers here make. No byte is written by hand: a .dat is a
-# whole made file, or a part of one cut at the boundaries its format reads.
+# encoders and compilers here make. A .dat is a whole made file, or a part of
+# one cut at the boundaries its format reads. The few that change a byte of
+# such a file, for a case no encoder here writes, say "made from" in the .dat.
 #
 # usage: python make_dat.py
 # needs: go, python, java (ImageIO), gcc, ar, clang with the x86_64-pc-windows-msvc target
@@ -14,6 +15,7 @@ def make_all(tmp):
     subprocess.run(["go", "run", ".", tmp], cwd=os.path.join(here, "goimg"), check=True)
     subprocess.run([sys.executable, os.path.join(here, "py_make.py"), tmp], check=True)
     subprocess.run(["bash", os.path.join(here, "tool_make.sh"), tmp], check=True)
+    subprocess.run([sys.executable, os.path.join(here, "rfc_make.py"), tmp], check=True)
     subprocess.run(["java", "-Djava.awt.headless=true", os.path.join(here, "javaimg", "MakeImages.java"), tmp], check=True)
 
 
@@ -30,13 +32,36 @@ def main():
         make_all(tmp)
         r = lambda n: open(os.path.join(tmp, n), "rb").read()
 
+        gif1 = r("global_4x4.gif")
+        write_dat("gif_global_table.dat", gif1, "goimg/main.go: image/gif of a 4x4 image with a global color table of 4 colors")
+        gif2 = r("two_frames.gif")
+        write_dat("gif_two_frames.dat", gif2, "goimg/main.go: image/gif EncodeAll of two frames: no global color table, a local table on each\nimage, Graphic Control Extensions and a NETSCAPE2.0 Application Extension")
+        write_dat("gif_cut.dat", gif2[:60], "goimg/main.go: the two frames, cut after 60 bytes (in the first image)")
+        write_dat("gif_no_trailer.dat", gif1[:-1], "goimg/main.go: the 4x4 image without its last byte, the trailer ';'")
+
         write_dat("png_palette_4x4.dat", r("palette_4x4.png"), "goimg/main.go: image/png of a 4x4 image with a palette of 4 colors")
         write_dat("png_rgba_3x2.dat", r("rgba_3x2.png"), "goimg/main.go: image/png of a 3x2 RGBA image")
         write_dat("gzip_name.dat", r("hello_name.gz"), "py_make.py: gzip.GzipFile with the file name hello.txt (FNAME) and mtime 1700000000")
         write_dat("gzip_no_name.dat", r("hello_noname.gz"), "py_make.py: gzip.compress, no file name, mtime 1700000000")
         write_dat("wav_mono16.dat", r("mono16_8frames.wav"), "py_make.py: wave, 1 channel, 16 bits, 8000 Hz, 8 frames")
         write_dat("ar_two_texts.dat", r("two_texts.a"), "tool_make.sh: ar rcD of two text files, the second of an odd length (7 bytes and 1 byte of padding)")
-        write_dat("bmp_rgb_3x2.dat", r("rgb_3x2.bmp"), "javaimg/MakeImages.java: ImageIO bmp of a 3x2 24-bit image")
+        bmp24 = r("rgb_3x2.bmp")
+        write_dat("bmp_rgb_3x2.dat", bmp24, "javaimg/MakeImages.java: ImageIO bmp of a 3x2 24-bit image")
+        write_dat("bmp_gray_4x4.dat", r("gray_4x4.bmp"), "javaimg/MakeImages.java: ImageIO bmp of a 4x4 8-bit gray image (a color table of 256)")
+        write_dat("bmp_mono_5x3.dat", r("mono_5x3.bmp"), "javaimg/MakeImages.java: ImageIO bmp of a 5x3 1-bit image (a color table of 2, rows padded to 4 bytes)")
+        write_dat("bmp_nibble_3x2.dat", r("nibble_3x2.bmp"), "javaimg/MakeImages.java: ImageIO bmp of a 3x2 4-bit image (a color table of 16)")
+        write_dat("bmp_rgb565_2x2.dat", r("rgb565_2x2.bmp"), "javaimg/MakeImages.java: ImageIO bmp of a 2x2 16-bit 5-6-5 image (BI_BITFIELDS and its 3 masks)")
+        write_dat("bmp_top_down_3x2.dat", r("top_down_3x2.bmp"), "javaimg/MakeImages.java: ImageIO bmp of the 3x2 24-bit image with setTopDown (a negative height)")
+        # biSizeImage 0, which RGB allows: made from the 24-bit file
+        no_size = bytearray(bmp24)
+        no_size[34:38] = (0).to_bytes(4, "little")
+        write_dat("bmp_no_image_size.dat", bytes(no_size), "made from the 3x2 24-bit file of ImageIO: biSizeImage (offset 34) set to 0; the size of\nthe pixels comes from the width, the bit count and the height")
+        # pixels further than the end of the color table: made from the 24-bit file
+        gap = bytearray(bmp24[:54]) + b"\0\0" + bmp24[54:]
+        gap[2:6] = (len(gap)).to_bytes(4, "little")
+        gap[10:14] = (54 + 2).to_bytes(4, "little")
+        write_dat("bmp_gap.dat", bytes(gap), "made from the 3x2 24-bit file of ImageIO: 2 bytes put in front of the pixels, bfOffBits\n(offset 10) and bfSize (offset 2) moved by 2")
+        write_dat("bmp_cut.dat", bmp24[:60], "javaimg/MakeImages.java: the 3x2 24-bit file cut after 60 bytes (in the pixels)")
 
         xz = r("hello.xz")
         write_dat("xz_stream_header.dat", xz[:12], "py_make.py: lzma.compress (FORMAT_XZ, CHECK_CRC32), the stream header: the first 12 bytes")
@@ -55,6 +80,37 @@ def main():
         obj = r("answer.obj")
         n_sections = int.from_bytes(obj[2:4], "little")
         write_dat("coff_object_headers.dat", obj[:20 + 40 * n_sections], "tool_make.sh: clang --target=x86_64-pc-windows-msvc -c, the COFF file header and the section headers")
+
+        for exe, bits, how in (("ret0.exe", "64", "PE32+, x86-64"), ("ret0_32.exe", "32", "PE32, x86")):
+            pe = r(exe)
+            nt = int.from_bytes(pe[0x3C:0x40], "little")
+            opt_size = int.from_bytes(pe[nt + 20:nt + 22], "little")
+            made = f"tool_make.sh: clang and lld-link ({how}) of a function that returns 0"
+            write_dat(f"pe{bits}_dos_header.dat", pe[:64], made + ", the MS-DOS header: the first 64 bytes")
+            write_dat(f"pe{bits}_file_header.dat", pe[nt + 4:nt + 24], made + f",\nthe COFF file header after the signature PE\\0\\0 at {nt}")
+            write_dat(f"pe{bits}_optional_header.dat", pe[nt + 24:nt + 24 + opt_size], made + f",\nthe optional header ({opt_size} bytes, SizeOfOptionalHeader)")
+            if bits == "64":
+                write_dat("pe64_optional_header_cut.dat", pe[nt + 24:nt + 24 + 100], made + ",\nthe optional header cut after 100 bytes")
+
+        made = "made by rfc_make.py from the structure in {} (the RFC has no example bytes): {}"
+        write_dat("ntp_client.dat", r("ntp_client.bin"), made.format("RFC 5905 §7.3", "a client request (LI 0, VN 4,\nmode 3, poll 6, precision -20) with only the transmit timestamp"))
+        write_dat("ntp_server.dat", r("ntp_server.bin"), made.format("RFC 5905 §7.3", "the reply of a stratum 2 server\n(mode 4) with reference ID 192.0.2.1"))
+        write_dat("ntp_header_cut.dat", r("ntp_server.bin")[:44], made.format("RFC 5905 §7.3", "the reply cut after 44 bytes\n(in the transmit timestamp)"))
+        write_dat("ntp_extension.dat", r("ntp_extension.bin"), made.format("RFC 5905 §7.5", "type 0x0002, length 16:\n9 octets of value and 3 of padding"))
+        write_dat("ntp_extension_length_2.dat", r("ntp_extension_length_2.bin"), made.format("RFC 5905 §7.5", "length 2, shorter than\nthe type and length themselves"))
+        write_dat("ntp_extension_unaligned.dat", r("ntp_extension_unaligned.bin"), made.format("RFC 5905 §7.5", "length 13, not padded to\na 4-octet boundary"))
+        write_dat("ntp_extension_cut.dat", r("ntp_extension.bin")[:12], made.format("RFC 5905 §7.5", "the extension cut after\n12 of its 16 bytes"))
+        write_dat("ntp_mac.dat", r("ntp_mac.bin"), made.format("RFC 5905 §7.3", "a MAC: key ID 1 and a 128-bit\ndigest"))
+        write_dat("ntp_mac_cut.dat", r("ntp_mac.bin")[:19], made.format("RFC 5905 §7.3", "the MAC cut after 19 bytes\n(in the digest)"))
+        write_dat("icmp_echo.dat", r("icmp_echo.bin"), made.format("RFC 792 (Echo)", "an echo request, identifier 0x1234,\nsequence 1, data \"brgen\", with its checksum"))
+        write_dat("icmp_echo_reply.dat", r("icmp_echo_reply.bin"), made.format("RFC 792 (Echo Reply)", "the reply to it"))
+        write_dat("icmp_timestamp.dat", r("icmp_timestamp.bin"), made.format("RFC 792 (Timestamp)", "a timestamp request,\noriginate timestamp 3600000 ms"))
+        write_dat("icmpv6_echo.dat", r("icmpv6_echo.bin"), made.format("RFC 4443 §4.1 (Echo Request)", "identifier 0x1234,\nsequence 1, data \"brgen\"; the checksum, over a pseudo-header (§2.3), is left 0"))
+        write_dat("icmpv6_packet_too_big.dat", r("icmpv6_packet_too_big.bin"), made.format("RFC 4443 §3.2 (Packet Too Big)", "MTU 1280,\nthen 8 bytes of the packet that was too big; the checksum is left 0"))
+        write_dat("icmpv6_packet_too_big_cut.dat", r("icmpv6_packet_too_big.bin")[:6], made.format("RFC 4443 §3.2 (Packet Too Big)", "the packet\ncut after 6 bytes (in the MTU)"))
+        write_dat("arp_request.dat", r("arp_request.bin"), made.format("RFC 826", "an Ethernet / IPv4 request for 192.0.2.2\nfrom 192.0.2.1"))
+        write_dat("arp_reply.dat", r("arp_reply.bin"), made.format("RFC 826", "the reply to it"))
+        write_dat("arp_cut.dat", r("arp_request.bin")[:20], made.format("RFC 826", "the request cut after 20 bytes\n(in the target hardware address)"))
 
         tif = r("rgb_3x2.tif")
         write_dat("tiff_header.dat", tif[:8], "javaimg/MakeImages.java: ImageIO tiff of a 3x2 RGB image (big endian, MM), the first 8 bytes")

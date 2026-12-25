@@ -1,0 +1,5 @@
+# made by rfc_make.py from the structure in RFC 5905 §7.3 (the RFC has no example bytes): the reply cut after 44 bytes
+# (in the transmit timestamp)
+24 02 06 e9 00 00 01 23 00 00 04 56 c0 00 02 01
+e9 31 a5 a8 10 00 00 00 e9 31 a8 4e 80 00 00 00
+e9 31 a8 4f 20 00 00 00 e9 31 a8 4f

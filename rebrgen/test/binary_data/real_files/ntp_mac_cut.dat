@@ -1,0 +1,4 @@
+# made by rfc_make.py from the structure in RFC 5905 §7.3 (the RFC has no example bytes): the MAC cut after 19 bytes
+# (in the digest)
+00 00 00 01 a0 a1 a2 a3 a4 a5 a6 a7 a8 a9 aa ab
+ac ad ae

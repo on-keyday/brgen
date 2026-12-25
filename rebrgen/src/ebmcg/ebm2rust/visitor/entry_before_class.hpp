@@ -487,7 +487,7 @@ DEFINE_VISITOR(entry_before) {
         // Fold foldable composites into a single packed storage field. Works for
         // both top-level and variant-arm structs; the getter/setter accessors are
         // emitted by Statement_STRUCT_DECL (variant arms get a dedicated impl).
-        if (ebm2rust::is_foldable_composite_kind(cctx.composite_field_decl.kind)) {
+        if (ebm2rust::is_packed_composite(cctx, cctx.composite_field_decl)) {
             auto ident = cctx.identifier();
             MAYBE(typ, cctx.visit(cctx.composite_field_decl.composite_type));
             return CODELINE(ident, ": ", typ.to_writer(), ",");
@@ -600,6 +600,69 @@ DEFINE_VISITOR(entry_before) {
             return CODELINE(target_str.to_writer(), ".to_mut().", ctx.config().append_function, "(", value_str.to_writer(), ")", ctx.config().endof_statement);
         }
         return CODELINE(target_str.to_writer(), ".", ctx.config().append_function, "(", value_str.to_writer(), ")", ctx.config().endof_statement);
+    };
+    // The getter and setter of a field of a bit group wider than 64 bits keep the
+    // signature they have in a narrower group, and read and write the member the
+    // field is (see ebm2rust::is_wide_composite). The setter refuses a value that
+    // does not fit in the field.
+    config.function_decl_custom = [](Context_Statement_FUNCTION_DECL& fctx) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        auto found = fctx.config().wide_composite_accessors.find(get_id(fctx.item_id));
+        if (found == fctx.config().wide_composite_accessors.end()) {
+            return pass;
+        }
+        auto field_ident = fctx.identifier(found->second);
+        MAYBE(ret_type, fctx.visit(fctx.func_decl.return_type));
+        CodeWriter params;
+        for (const auto& param_ref : fctx.func_decl.params.container) {
+            MAYBE(param, fctx.visit(param_ref));
+            if (!params.empty()) {
+                params.write(", ");
+            }
+            params.write(param.to_writer());
+        }
+        MAYBE(start, fctx.config().function_definition_start_wrapper(ret_type, fctx.identifier(), std::move(params), fctx));
+        CodeWriter w;
+        w.write(start.to_writer());
+        {
+            auto scope = w.indent_scope();
+            if (fctx.func_decl.kind == ebm::FunctionKind::COMPOSITE_GETTER) {
+                w.writeln("return self.", field_ident, ";");
+            }
+            else {
+                if (fctx.func_decl.params.container.size() != 1) {
+                    return unexpect_error("the setter of a field of a bit group wider than 64 bits must have one parameter");
+                }
+                auto param_ident = fctx.identifier(fctx.func_decl.params.container[0]);
+                MAYBE(field_type_ref, fctx.get_field<"field_decl.field_type">(found->second));
+                MAYBE(field_type, fctx.get(field_type_ref));
+                if (field_type.body.kind == ebm::TypeKind::UINT || field_type.body.kind == ebm::TypeKind::INT) {
+                    MAYBE(size_, field_type.body.size());
+                    auto size = size_.value();
+                    // a field as wide as its Rust type always fits
+                    if (size != 8 && size != 16 && size != 32 && size != 64) {
+                        std::string out_of_range;
+                        if (field_type.body.kind == ebm::TypeKind::UINT) {
+                            out_of_range = std::format("{} > {}", param_ident, (std::uint64_t(1) << size) - 1);
+                        }
+                        else {
+                            auto max = (std::int64_t(1) << (size - 1)) - 1;
+                            out_of_range = std::format("{0} < {1} || {0} > {2}", param_ident, -max - 1, max);
+                        }
+                        w.writeln("if ", out_of_range, " {");
+                        {
+                            auto inner = w.indent_scope();
+                            w.writeln("return Err(Error::PropertySetterError(\"the value does not fit in the field\"));");
+                        }
+                        w.writeln("}");
+                    }
+                }
+                w.writeln("self.", field_ident, " = ", param_ident, ";");
+                w.writeln("return Ok(());");
+            }
+        }
+        w.writeln("}");
+        return w;
     };
     // function signature を emit する。self の mut/immut 判定は
     // FunctionAttribute.is_mutable() を使う (kind 列挙より正確)。

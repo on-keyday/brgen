@@ -1,0 +1,9 @@
+# javaimg/MakeImages.java: ImageIO bmp of a 3x2 4-bit image (a color table of 16)
+42 4d 7e 00 00 00 00 00 00 00 76 00 00 00 28 00
+00 00 03 00 00 00 02 00 00 00 01 00 04 00 00 00
+00 00 08 00 00 00 00 00 00 00 00 00 00 00 00 00
+00 00 10 00 00 00 00 ff 00 ff 08 ef 10 ff 10 df
+20 ff 18 cf 30 ff 20 bf 40 ff 28 af 50 ff 30 9f
+60 ff 38 8f 70 ff 40 7f 80 ff 48 6f 90 ff 50 5f
+a0 ff 58 4f b0 ff 60 3f c0 ff 68 2f d0 ff 70 1f
+e0 ff 78 0f f0 ff 34 50 00 00 01 20 00 00

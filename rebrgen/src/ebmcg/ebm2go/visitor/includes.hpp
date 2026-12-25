@@ -26,6 +26,26 @@ namespace ebm2go {
         return nullptr;
     }
 
+    // Go has no integer wider than 64 bits, so a bit group wider than that is not
+    // packed into one: each of its fields is a hidden member of the struct, and its
+    // getters and setters read and write that member.
+    inline bool is_wide_composite(auto&& ctx, const ebm::CompositeFieldDecl& comp) {
+        if (comp.kind != ebm::CompositeFieldKind::BULK_PRIMITIVE) {
+            return false;
+        }
+        auto type = get_visitor(ctx).module_.get_type(comp.composite_type);
+        if (!type) {
+            return false;
+        }
+        auto size = type->body.size();
+        return size && size->value() > 64;
+    }
+
+    // the hidden member holding a field of a bit group wider than 64 bits
+    inline std::string wide_composite_member(ebm::StatementRef field) {
+        return std::format("tmp{}", get_id(field));
+    }
+
     constexpr auto physical_field = "body.id.struct_decl.related_variant.struct_union_desc.related_field.field_decl";
 
     struct ArrayLengthInfo {

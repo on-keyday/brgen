@@ -6,7 +6,6 @@ import (
 	"bytes"
 	"image"
 	"image/color"
-	"image/color/palette"
 	"image/gif"
 	"image/jpeg"
 	"image/png"
@@ -22,16 +21,31 @@ func must(err error) {
 
 func main() {
 	dir := os.Args[1]
-	// 4x4 paletted image, colors 0..3 by position
-	pal := image.NewPaletted(image.Rect(0, 0, 4, 4), palette.Plan9) // 256 colors: a global table of 256
+	var b bytes.Buffer
+	// a 4x4 image with a global color table of 4 colors
+	four := color.Palette{color.Black, color.White, color.RGBA{255, 0, 0, 255}, color.RGBA{0, 0, 255, 255}}
+	img := image.NewPaletted(image.Rect(0, 0, 4, 4), four)
 	for y := 0; y < 4; y++ {
 		for x := 0; x < 4; x++ {
-			pal.SetColorIndex(x, y, uint8(x+y*4))
+			img.SetColorIndex(x, y, uint8((x+y)%4))
 		}
 	}
-	var b bytes.Buffer
-	must(gif.Encode(&b, pal, nil))
-	must(os.WriteFile(filepath.Join(dir, "plan9_4x4.gif"), b.Bytes(), 0o644))
+	must(gif.Encode(&b, img, nil))
+	must(os.WriteFile(filepath.Join(dir, "global_4x4.gif"), b.Bytes(), 0o644))
+
+	// two frames: the first palette is the global table, the second frame has
+	// another palette and gets a local table; EncodeAll writes a Graphic Control
+	// Extension for each frame and a NETSCAPE2.0 Application Extension for the loop
+	b.Reset()
+	other := color.Palette{color.RGBA{0, 255, 0, 255}, color.RGBA{255, 255, 0, 255}}
+	second := image.NewPaletted(image.Rect(0, 0, 2, 2), other)
+	second.SetColorIndex(1, 1, 1)
+	must(gif.EncodeAll(&b, &gif.GIF{
+		Image:     []*image.Paletted{img, second},
+		Delay:     []int{10, 20},
+		LoopCount: 0,
+	}))
+	must(os.WriteFile(filepath.Join(dir, "two_frames.gif"), b.Bytes(), 0o644))
 
 	b.Reset()
 	small := image.NewPaletted(image.Rect(0, 0, 4, 4), color.Palette{color.Black, color.White, color.RGBA{255, 0, 0, 255}, color.RGBA{0, 0, 255, 255}})

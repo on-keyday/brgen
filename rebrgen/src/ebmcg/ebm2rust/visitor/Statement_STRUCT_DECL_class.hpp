@@ -118,7 +118,7 @@ DEFINE_VISITOR(Statement_STRUCT_DECL) {
                 field_defaults.emplace_back(ctx.identifier(field_ref), expr.empty() ? "Default::default()" : expr);
             }
             else if (auto comp = field_stmt.body.composite_field_decl()) {
-                if (ebm2rust::is_foldable_composite_kind(comp->kind)) {
+                if (ebm2rust::is_packed_composite(ctx, *comp)) {
                     field_defaults.emplace_back(ctx.identifier(field_ref), "Default::default()");
                 }
                 else {
@@ -194,8 +194,17 @@ DEFINE_VISITOR(Statement_STRUCT_DECL) {
             auto comp_p = field_stmt->body.composite_field_decl();
             if (!comp_p) { continue; }
             if (!ebm2rust::is_foldable_composite_kind(comp_p->kind)) { continue; }
+            const bool wide = ebm2rust::is_wide_composite(ctx, *comp_p);
             for (auto& inner_field : comp_p->fields.container) {
                 MAYBE(inner_decl, ctx.get_field<"field_decl">(inner_field));
+                if (wide) {
+                    if (auto getter = inner_decl.composite_getter()) {
+                        ctx.config().wide_composite_accessors[get_id(getter->id)] = inner_field;
+                    }
+                    if (auto setter = inner_decl.composite_setter()) {
+                        ctx.config().wide_composite_accessors[get_id(setter->id)] = inner_field;
+                    }
+                }
                 if (auto getter = inner_decl.composite_getter()) {
                     MAYBE(getter_w, ctx.visit(getter->id));
                     cw.writeln(getter_w.to_writer());
