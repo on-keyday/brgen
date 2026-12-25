@@ -6,7 +6,7 @@
 //
 // 検査 1 つを format 1 つにする:
 //
-//   test "2 bytes":                        format Wrapped_L23:
+//   test "2 bytes":                        format WrappedL23:
 //       v := VarInt.decode("\x7b\xbd")         wrapped :VarInt
 //       v.value == 15293                       u64(wrapped.value) == 15293
 //
@@ -488,9 +488,9 @@ namespace {
                         text = std::format("({}) == true", text);
                     }
                     if (w.reason.empty()) {
-                        auto wrapper = std::format("Wrapped_L{}", c.line);
+                        auto wrapper = std::format("WrappedL{}", c.line);
                         for (int n = 2; body.find("format " + wrapper + ":") != std::string::npos; n++) {
-                            wrapper = std::format("Wrapped_L{}_{}", c.line, n);
+                            wrapper = std::format("WrappedL{}N{}", c.line, n);
                         }
                         if (!body.empty() && body.back() != '\n') {
                             body += '\n';

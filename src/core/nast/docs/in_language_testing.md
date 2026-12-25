@@ -72,7 +72,7 @@ nast_wrap_tests --out-dir <dir> <file.bgn>...
 `v.value == 15293` は次の形になる。入力は decode に渡した byte 列。
 
 ```
-format Wrapped_L23:
+format WrappedL23:
     wrapped :VarInt
     u64(wrapped.value) == 15293
 ```
