@@ -773,8 +773,10 @@ namespace brgen::ast {
         */
         std::shared_ptr<Expr> parse_post(bool* line_skipped) {
             auto p = parse_prim(line_skipped);
-            s.set_regex_mode(false);  // from here, regex literal is not allowed
             for (;;) {
+                // An expression inside of the brackets allows a regex literal again when it ends,
+                // so this is set before each postfix: the `/` in `f(a) / f(b)` is a division.
+                s.set_regex_mode(false);
                 s.skip_space();
                 if (auto c = s.consume_token("(")) {
                     p = parse_call_or_cast(std::move(*c), p);
