@@ -1,0 +1,10 @@
+[
+  ["Bracketed", "3c055d3e", {"value": 5}],
+  ["Bracketed", "3c7f6c6f6e675d3e", {"value": 127}],
+  ["Bracketed", "3e055d3e", null],
+  ["Bracketed", "3c055d5d", null],
+  ["Bracketed", "3c7f6c6f6e5d3e", null],
+  ["Bracketed", "3c055d", null],
+  ["Pair", "3c7f6c6f6e675d3e3c015d3e09", {"items": [{"value": 127}, {"value": 1}], "end": 9}],
+  ["FieldInFn", null, "field inside a custom encode / decode function that is not a string literal"]
+]

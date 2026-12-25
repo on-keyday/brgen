@@ -1535,8 +1535,8 @@ feature_test/recurse_defs (定数の循環、.bgn 側) だけ。型の検査 (ts
 実行時に決まるバイト順 (2026-12-24)。`input.endian = ...` の位置 (Walker の `directive()`)
 で `lowering::lower_endian_variable` の `endian<id>` を `const endian<id> = <little なら true>`
 として置き、その指定が効く field は `DataView` の little 引数にこの変数を渡す。値は
-`config.endian.big / little / native` とその三項だけを受ける (bool の値 — omg_cdr の
-`input.endian = endian.is_little_endian` — は bind が意味を決めていないので理由つきで断る)。
+`config.endian.big / little / native` とその三項、bool の値 (omg_cdr の
+`input.endian = endian.is_little_endian`。true が little) を受ける。
 変数は指定の書かれた block に置くので、届く範囲は bind の「endian のスコープ」と同じ
 (腕の中の指定は腕の外の field に効かない、入れ子の format に引き継がない)。
 example/bpf.bgn の BPFHeader は `config.endian = ...` と書いていて、これは parse で

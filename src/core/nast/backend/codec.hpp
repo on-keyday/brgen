@@ -1007,8 +1007,17 @@ namespace brgen::nast::backend::codec {
                     return {};
                 case CodecRole::expression:
                     return fn_expression(s.as_any<Expr>());
-                case CodecRole::field:
-                    return unexpect_loc_error(s, "field inside a custom encode / decode function");
+                case CodecRole::field: {
+                    // `:"<"` は値を持たない: その場で読んで比べる / 書く。値を持つ field は
+                    // format の field ではないので、置き場所が無い。
+                    auto f = s.as_any<Field>();
+                    auto args = field_args(a, f);
+                    if (name_of(a, f).empty() && !args.named && !args.positional &&
+                        lowering::literal_bytes(lc, strip_wrappers(a, f.ref(a)->type))) {
+                        return field(f);
+                    }
+                    return unexpect_loc_error(s, "field inside a custom encode / decode function that is not a string literal");
+                }
                 case CodecRole::not_statement:
                     break;
             }

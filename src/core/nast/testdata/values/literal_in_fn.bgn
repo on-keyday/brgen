@@ -1,0 +1,29 @@
+# String literals in fn decode / fn encode: read and compared, or written.
+
+format Bracketed:
+    value :u8
+    fn decode():
+        :"<"
+        value = input.get()
+        if value == 0x7f:
+            :"long"
+        :"]>"
+    fn encode():
+        :"<"
+        output.put(value)
+        if value == 0x7f:
+            :"long"
+        :"]>"
+
+format Pair:
+    items :[2]Bracketed
+    end :u8
+
+# A field with a value has no place in the format that holds the fn.
+format FieldInFn:
+    value :u8
+    fn decode():
+        first :u8
+        value = first
+    fn encode():
+        output.put(value)
