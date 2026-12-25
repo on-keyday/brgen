@@ -1,0 +1,25 @@
+# An index outside of the array is a failure, not a crash. The right side of && and ||
+# and the later conditions of a branch are only checked when they are evaluated.
+
+format IndexLength:
+    n :u8
+    data :[n]u8
+    sum :[data[0] + 1]u8
+
+format IndexGuarded:
+    n :u8
+    data :[n]u8
+    n > 1 && data[1] == 7 || n == 0 || data[0] == 9
+    if n == 0:
+        none :u8
+    elif data[n - 1] == 9:
+        nine :u16
+    k :i8
+    x :u8
+    x == (k < 0 ? 1 : data[k])
+
+format IndexFixed:
+    i :u8
+    data :[2]u8
+    data[1] != 0
+    data[i] == 5

@@ -1,0 +1,12 @@
+[
+    ["IndexLength", "01016162", {"n": 1, "data": "01", "sum": "6162"}],
+    ["IndexLength", "0061", null],
+    ["IndexGuarded", "0055ff01", {"n": 0, "data": "", "none": 85, "k": -1, "x": 1}],
+    ["IndexGuarded", "00550001", null],
+    ["IndexGuarded", "010901020009", {"n": 1, "data": "09", "nine": 258, "k": 0, "x": 9}],
+    ["IndexGuarded", "010901020109", null],
+    ["IndexGuarded", "0205070107", {"n": 2, "data": "0507", "k": 1, "x": 7}],
+    ["IndexGuarded", "0105ff01", null],
+    ["IndexFixed", "010105", {"i": 1, "data": "0105"}],
+    ["IndexFixed", "020105", null]
+]
