@@ -1,5 +1,6 @@
 /*license*/
 #pragma once
+#include "../lowering/union_shape.hpp"
 #include "../lowering/bit_group.hpp"
 #include "../lowering/field_io.hpp"
 #include "../lowering/follow.hpp"
@@ -98,6 +99,7 @@ namespace brgen::nast::backend::codec {
         expected<void> no_arm(Node<ConditionalExpr>) {
             return {};
         }
+        void arm_leave(Node<Body>) {}
 
         // `Format::field` (custom fn の中なら `Format::decode`)。.bgn の名前のまま。
         // どの言語のエラーメッセージにも同じ場所が出るよう、ここで決める。
@@ -984,16 +986,8 @@ namespace brgen::nast::backend::codec {
         }
 
         expected<void> branch(Node<ConditionalExpr> cond) {
-            if (auto m = cond.as_any<Match>(); m && !m.ref(a)->condition) {
-                std::size_t defaults = 0;
-                for (auto& blk : m.ref(a)->blocks) {
-                    auto cs = blk.as_any<ConditionalStatement>();
-                    defaults += !cs || is_default_cond(a, cs.ref(a)->condition);
-                }
-                if (defaults > 1) {
-                    // `match:` の腕が全部 `..`: 順に試して最初に読めたもの (trial match)。
-                    return unexpect_loc_error(cond, "trial match (several default arms) is not supported yet");
-                }
+            if (lowering::is_trial_match(a, cond)) {
+                return unexpect_loc_error(cond, "trial match (several default arms) is not supported yet");
             }
             auto original = cond;
             if (auto m = cond.as_any<Match>()) {
@@ -1025,6 +1019,7 @@ namespace brgen::nast::backend::codec {
                 if (!r) {
                     return r;
                 }
+                d().arm_leave(blk.ref(a)->body);
             }
             if (!first) {
                 if (!has_else) {

@@ -209,6 +209,14 @@ def run(cmd, **kw):
     return r
 
 
+def fields_of(value):
+    """値の field を 1 段にする。Go は腕の field を Variant の中に持つ。"""
+    out = {}
+    for k, v in (value or {}).items():
+        out.update(fields_of(v) if k.split("_")[0] == "Variant" else {k: v})
+    return out
+
+
 def execute(lang, tool, source, cases, formats, may_skip):
     """cases を生成した code で読み書きした結果。may_skip は飛ばされてよい format。"""
     with tempfile.TemporaryDirectory() as tmp:
@@ -255,7 +263,7 @@ def main():
             for k in ("DecodeError", "EncodeError", "SizeError"):
                 if r[k]:
                     problems.append(f"{k}: {r[k]}")
-            got = {k.lower().replace("_", ""): v for k, v in (r["Value"] or {}).items()}
+            got = {k.lower().replace("_", ""): v for k, v in fields_of(r["Value"]).items()}
             want = {k.lower().replace("_", ""): v for k, v in c["value"].items() if not k.startswith("_")}
             if c["format"] in ROUTED:
                 got = {k: v for k, v in got.items() if k in want}  # 通らない腕の field も 0 で出てくる

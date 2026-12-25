@@ -24,9 +24,7 @@ format L:
     x :u8
 format Skipped:
     k :u8
-    match k:
-        1 => v :L
-        .. => v :u16
+    k + 1
 state S:
     n :u8
 s :S

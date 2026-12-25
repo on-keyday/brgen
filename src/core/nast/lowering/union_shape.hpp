@@ -52,6 +52,10 @@ namespace brgen::nast::lowering {
 
     UnionInfo classify_union(Context& c, Node<ConditionalExpr> branch, const SameType& same);
 
+    // `match:` の腕が全部 `..` の形 (順に試して最初に読めたもの)。値がどの腕かを条件から
+    // 決められない。
+    bool is_trial_match(Arena& a, Node<ConditionalExpr> branch);
+
     // 分岐が何で決まるかの名前。match なら照合する field、if なら最初の条件に出てくる
     // 最初の名前。1 つの format に腕ごとの分岐が 2 つ以上ある時、2 つ目からの名前に使う。
     std::string union_subject(Context& c, Node<ConditionalExpr> branch);

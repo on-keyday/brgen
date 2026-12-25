@@ -346,6 +346,9 @@ if(NAST_GO)
     add_test(NAME nast2go_decided_values
              COMMAND Python3::Interpreter ${NAST_DIR}/test/decided_values_test.py go $<TARGET_FILE:nast2go>
                      ${NAST_DIR}/testdata/decided_values.bgn)
+    add_test(NAME nast2go_unions
+             COMMAND Python3::Interpreter ${NAST_DIR}/test/union_test.py go $<TARGET_FILE:nast2go>
+                     ${NAST_DIR}/testdata/unions.bgn)
     add_test(NAME nast2go_ranges
              COMMAND Python3::Interpreter ${NAST_DIR}/test/range_test.py go $<TARGET_FILE:nast2go>
                      ${NAST_DIR}/testdata/ranges.bgn)

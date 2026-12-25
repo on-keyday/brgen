@@ -436,6 +436,8 @@ namespace {
         const UnionTables* unions = nullptr;
         // 代入の左辺を綴っている間だけ立つ。
         bool assigning = false;
+        // 無ければ空のバイト列として読む所 (`input.xor` の鍵)。
+        bool absent_is_empty = false;
         // 呼んだ fn (TS の名前。メソッドは `X_name`)。宣言を出すか・落とすかを決めるのに使う。
         std::set<std::string> called;
         // 今綴っている format (その format の本体か、メソッドの本体)。裸のメソッド
@@ -542,11 +544,14 @@ namespace {
                 return p->in_arm ? std::format("({} as {{ {}: {} }}).{}", recv, name, p->type, name)
                                  : std::format("{}.{}!", recv, name);
             }
-            if (used_present) {
+            if (used_present && !absent_is_empty) {
                 *used_present = true;
             }
             auto text = p->in_arm ? std::format("({} as {{ {}?: {} }}).{}", recv, name, p->type, name)
                                   : std::format("{}.{}", recv, name);
+            if (absent_is_empty) {
+                return "(" + text + " ?? new Uint8Array(0))";
+            }
             text = std::format("present({}, {}, {})", text, js_string(where ? where() : ""), js_string(name));
             return p->mixed ? std::format("BigInt({})", text) : text;
         }
@@ -2865,7 +2870,10 @@ namespace {
             if (auto key = lowering::xor_key(lc, f)) {
                 // `input.xor = key`: 読んだバイト列を key で XOR したものが値 (書くときも同じ)。
                 // 入力を書き換えないよう、新しい Uint8Array に入れる。
-                MAYBE(k, p.expr(key));
+                p.absent_is_empty = true;
+                auto key_text = p.expr(key);
+                p.absent_is_empty = false;
+                MAYBE(k, std::move(key_text));
                 if (decode) {
                     auto name = p.names.of(derived_name("n", f));
                     w.writeln("const ", name, " = ", n, ";");
@@ -2978,6 +2986,9 @@ namespace {
     expected<void> branch_shape(TsPrinter& g, Node<ConditionalExpr> c, std::set<std::string>& keys, const std::string& outer_key, Shape& out) {
         const bool nested = !outer_key.empty();
         auto& a = g.a;
+        if (lowering::is_trial_match(a, c)) {
+            return unexpect_loc_error(c, "trial match (several default arms) is not supported yet");
+        }
         lowering::SameType same = [&](Node<Field> l, Node<Field> r) { return same_member_type(g, l.ref(a)->type, r.ref(a)->type); };
         auto info = lowering::classify_union(g.lc, c, same);
         for (auto& arm : info.arms) {
@@ -3441,7 +3452,19 @@ namespace {
             }
             w.writeln("}");
         };
-        func(std::format("read{}(r: Reader{}): {}", fn, dec_params, name), std::move(read), {std::format("const v = {{}} as {};", name)}, dec_terminal ? "" : "return v;");
+        // 手で書いた decode は配列に要素を足していくので、空の配列から始める。
+        std::string init = "{}";
+        if (custom_decode) {
+            std::string fields;
+            for (auto& m : shape.members) {
+                if (auto arr = strip_wrappers(a, m.type_node).as_any<ArrayType>(); arr && !m.optional) {
+                    MAYBE(dv, p.default_value(m.type_node));
+                    fields += std::format("{}{}: {}", fields.empty() ? "" : ", ", field_name(m.name), dv);
+                }
+            }
+            init = fields.empty() ? init : "{ " + fields + " }";
+        }
+        func(std::format("read{}(r: Reader{}): {}", fn, dec_params, name), std::move(read), {std::format("const v = {} as {};", init, name)}, dec_terminal ? "" : "return v;");
         func(std::format("write{}(w: Writer, v: {}{}): void", fn, name, enc_params), std::move(write), {}, "");
         func(std::format("count{}(c: Counter, v: {}{}): void", fn, name, enc_params), std::move(count), {}, "");
         (void)enc_terminal;

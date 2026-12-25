@@ -30,8 +30,6 @@ CASES = [
     ("MethodNames", "01010203040506", {"decode": 1, "read": 1, "encode": 2, "write": 3, "append": 4,
                                        "encoded_size": 5, "decode_slice": 6}),
 ]
-# nast2ts は分岐の中の field をまだ出せない
-TS_SKIPS = {"SameName"}
 
 ADDED = """# an unrelated comment
 format Added0:
@@ -53,15 +51,19 @@ def plain(v):
     return v
 
 
+def drop_kind(value):
+    """値の field を 1 段にし、どの腕かを表す `$kind` を除く。"""
+    return {k: v for k, v in bit_values_test.fields_of(value).items() if not k.startswith("$")}
+
+
 def check_values(lang, tool, source):
-    skips = TS_SKIPS if lang == "ts" else set()
-    cases = [{"format": f, "data": d, "value": v} for f, d, v in CASES if f not in skips]
-    results = bit_values_test.execute(lang, tool, source, cases, sorted({c["format"] for c in cases}), skips)
+    cases = [{"format": f, "data": d, "value": v} for f, d, v in CASES]
+    results = bit_values_test.execute(lang, tool, source, cases, sorted({c["format"] for c in cases}), ())
     problems = []
     for c, r in zip(cases, results, strict=True):
         errors = [r[k] for k in ("DecodeError", "EncodeError", "SizeError") if r[k]]
         n = len(c["data"]) // 2
-        if errors or plain(r["Value"]) != plain(c["value"]) or (r["Read"], r["Size"], r["Encoded"]) != (n, n, c["data"]):
+        if errors or plain(drop_kind(r["Value"])) != plain(c["value"]) or (r["Read"], r["Size"], r["Encoded"]) != (n, n, c["data"]):
             problems.append(f"{c['format']} {c['data']}: got {r}, want {c['value']}")
     return problems
 

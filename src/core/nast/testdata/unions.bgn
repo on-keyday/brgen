@@ -75,3 +75,39 @@ format Uses:
     if o.kind == Kind.Mss:
         same :u16
         same == o.mss
+
+# 生成する名前とぶつかる腕の名前
+enum Case:
+    :u8
+    open = 1
+    Arm = 3
+    Variant = 4
+    Default = 5
+
+format Names:
+    c :Case
+    match c:
+        Case.open => x :u8
+        2 => x :u16
+        Case.Arm => y :[2]u8
+        Case.Variant => y :[4]u8
+        Case.Default => x :u8
+        .. => z :u8
+
+# 同じ条件が 2 回出てくる。前の腕の field を、外から長さに使う
+format Padded:
+    pad :u8
+    if pad != 0:
+        pad_len :u8
+    n ::= pad != 0 ? pad_len : 0
+    data :u8
+    if pad != 0:
+        padding :[n]u8
+
+# 1 つの型にできない field は accessor が無い
+format Mixed:
+    k :u8
+    if k == 0:
+        v :u8
+    else:
+        v :[2]u8

@@ -49,7 +49,18 @@
 
 - 値: `type X struct`、公開 field は CamelCase。比較は `==` が使える形 (スライスを含む
   ものは除く)
-- union: 既定は interface (腕ごとの型) + どの腕かを返す accessor。`noheap` で平ら
+- union: どの腕にも同じ Go の型の field があれば普通の field。それ以外は腕ごとの型
+  `X_<腕>` に入れ、X の `Variant` がどれか 1 つを指す
+  - 既定は interface (nil はどの腕でもない)。`config.go.union = "noheap"` か
+    `--union noheap` では、全部の腕を並べた struct (`Arm` がどの腕か、0 はどれでもない)
+  - 近い方が勝つ: format の中 > 外側の format > file の先頭 > flag > 既定。知らない値、
+    同じ場所の 2 回書き、format と file の直下でない所は error (`backend/union_mode.hpp`)
+  - どちらの形でも accessor `Name() (値, bool)` と `SetName(値) bool`。setter は今の腕に
+    だけ書き、腕に無い field と入らない値は false。整数の型が違えば広い方、長さの違う固定長の
+    配列はスライス。1 つの型にできなければ accessor は無い
+  - 腕の名前は .bgn の条件から作る (`X_MAXIMUM_SEGMENT_SIZE`、`X_126`、`X_1To3`、`X_LenGt0`、
+    既定の腕は `X_Default`)。`Default` / `Variant` / `Arm` という名前の腕には `_` を足す
+  - 2 つ目からの分岐は `Variant_<対象>`。encode は条件の選んだ腕と Variant が違えば error
 - バイト列: `[]byte` (decode のスライスの口は入力を借りる)。固定長は `[N]byte`
 - decode: `DecodeSlice(buf []byte, off *int) error` / `Read(r io.Reader) error` /
   `UnmarshalBinary(data []byte) error` (標準の `encoding.BinaryUnmarshaler`、余りは

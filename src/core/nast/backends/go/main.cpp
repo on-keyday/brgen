@@ -32,6 +32,8 @@
 #include "../../backend/function.hpp"
 #include "../../backend/precedence.hpp"
 #include "../../bind/typer.hpp"
+#include "../../backend/union_mode.hpp"
+#include "../../lowering/union_shape.hpp"
 #include "../../lowering/available.hpp"
 #include "../../lowering/enum_defined.hpp"
 #include "../../lowering/implicit_int.hpp"
@@ -64,9 +66,12 @@ struct GoConfig {
     std::string_view test_output;
     std::string_view input_path;
     std::string test_text;
+    // 分岐の中の field の持ち方の既定 (.bgn の config.go.union が勝つ)。
+    std::string_view union_mode = "interface";
 
     void bind(futils::cmdline::option::Context& ctx) {
         ctx.VarString<true>(&package, "package", "package name of the generated file", "NAME");
+        ctx.VarString<true>(&union_mode, "union", "how to hold the fields inside a branch when config.go.union does not say: interface or noheap", "MODE");
         ctx.VarString<true>(&test_output, "test-output", "also write the test blocks of the input as a Go test (name it *_test.go)", "FILE");
     }
 
@@ -131,7 +136,7 @@ namespace {
     // (Go では field と method の同名はコンパイルエラーになる)。
     std::string field_name(std::string_view raw) {
         static const std::set<std::string_view> methods = {
-            "DecodeSlice", "Read", "Append", "EncodedSize", "Decode", "Encode", "Write"};
+            "DecodeSlice", "Read", "Append", "EncodedSize", "Decode", "Encode", "Write", "Variant"};
         auto name = camel(raw);
         return methods.contains(name) ? name + "_" : name;
     }
@@ -201,6 +206,12 @@ namespace {
         auto bits = std::max(int_bits_of(l), int_bits_of(r));
         bool sign = l.starts_with("int") || r.starts_with("int");
         return std::format("{}int{}", sign ? "" : "u", bits);
+    }
+
+    // 配列かスライスの型の、要素の型。それ以外は空。
+    std::string_view array_elem(std::string_view t) {
+        auto p = t.find(']');
+        return t.starts_with("[") && p != std::string_view::npos ? t.substr(p + 1) : std::string_view{};
     }
 
     // 型の無いリテラル (have が空) はそのまま。型が分からないものは want に
@@ -288,6 +299,39 @@ namespace {
         std::string prefix;  // file ごとの補助の宣言の頭 (同じ package の別の生成物と重ねない)
     };
 
+    // 分岐の中の field を、値のどこから読むか (平らな field は入らない)。
+    struct Place {
+        std::string type;                   // Go の型
+        Node<Body> arm;                     // この field を持つ腕
+        std::optional<std::string> access;  // accessor の型。空の文字列は accessor が無い。値に無い field は nullopt
+        bool outside = false;               // 分岐の外から同じ名前で読む所
+    };
+
+    // 腕に入った所ですること。type が空なら、Variant を nil にする (確かめる)。
+    struct ArmEntry {
+        Node<Body> parent;  // Variant を持つ腕。無ければ値そのもの
+        std::string field;  // Variant の名前
+        std::string variant_type;
+        std::string type;  // 腕の型
+        std::string arm_field;
+        std::string tag;
+        std::string local;  // 必ず失敗する腕: 読んだ物を置く struct の中身
+        bool noheap = false;
+        bool has_members = false;
+    };
+
+    struct UnionTables {
+        std::map<std::uint32_t, Place> places;     // field から
+        std::map<std::uint32_t, ArmEntry> arms;    // 腕の body から
+        std::map<std::uint32_t, ArmEntry> no_arm;  // 分岐から。どの腕にも入らない時
+        UnionModes modes;
+
+        bool noheap(Node<Format> f) const {
+            auto it = modes.find(f.id());
+            return it != modes.end() && it->second == "noheap";
+        }
+    };
+
     struct GoPrinter {
         Arena& a;
         SideTables& tables;
@@ -325,6 +369,48 @@ namespace {
         precedence::Need need_here;
         // 言語内テストの本体を綴っている間だけ。
         const TestNames* test = nullptr;
+        // 分岐の中の field の置き場所と、今いる腕の値を持つ変数 (腕の body から)。
+        const UnionTables* unions = nullptr;
+        std::map<std::uint32_t, std::string> arm_vars;
+
+        const Place* place_of(NodeAny f) const {
+            if (!f || !unions) {
+                return nullptr;
+            }
+            auto it = unions->places.find(f.id());
+            return it == unions->places.end() ? nullptr : &it->second;
+        }
+        const Place* member_place(Node<MemberAccess> m) {
+            auto* res = tables.table<Resolution>().get(m.ref(a)->member);
+            auto f = res ? res->target.as_any<Field>() : Node<Field>{};
+            return f ? place_of(f) : nullptr;
+        }
+        // 今の値の腕の中で、腕の field を直に指せるか。
+        const std::string* arm_var(const Place& p, bool own) const {
+            if (!own || !p.arm) {
+                return nullptr;
+            }
+            auto it = arm_vars.find(p.arm.id());
+            return it == arm_vars.end() ? nullptr : &it->second;
+        }
+        std::string place_type(const Place& p, bool own) const {
+            if (arm_var(p, own) || !p.access || p.access->empty()) {
+                return p.type;
+            }
+            return array_elem(*p.access).empty() ? *p.access : "[]" + std::string(array_elem(*p.access));
+        }
+        // recv の、腕の中の field を読む綴り。own は recv が今の値そのものか。
+        expected<std::string> place_text(NodeAny origin, const Place& p, std::string_view recv, std::string_view name, bool own) {
+            if (auto* var = arm_var(p, own)) {
+                return *var + "." + field_name(name);
+            }
+            if (!p.access || p.access->empty()) {
+                return unexpect_loc_error(origin, "field {} has different types in different branches", name);
+            }
+            // 関数の返した固定長の配列は [:] で切れないので、スライスにして返す。
+            bool array = !p.access->starts_with("[]") && !array_elem(*p.access).empty();
+            return std::format("func() {} {{ v, _ := {}.{}(); return v{} }}()", place_type(p, own), recv, field_name(name), array ? "[:]" : "");
+        }
 
         // エラーを返す文。Append と encodedSize は値も返す。
         std::string fail(std::string_view err) const {
@@ -391,6 +477,7 @@ namespace {
         visit_all(a, owner.ref(a)->body, [&](NodeAny n) {
             if (auto f = n.as_any<Field>(); f && f.ref(a)->belong == owner) {
                 fields.insert(field_name(name_of(a, f)));
+                fields.insert("Set" + camel(name_of(a, f)));  // 腕の field の setter
             }
             return !n.as_any<Format>() || n == owner;
         });
@@ -488,7 +575,10 @@ namespace {
         if (auto r = e.as_any<Reference>()) {
             auto name = ident_text(a, r.ref(a)->name);
             auto* res = tables.table<Resolution>().get(r.ref(a)->name);
-            if (res && res->target.as_any<Field>()) {
+            if (auto f = res ? res->target.as_any<Field>() : Node<Field>{}) {
+                if (auto* pl = place_of(f)) {
+                    return place_type(*pl, receivers.empty());
+                }
                 if (auto it = members.find(std::string(name)); it != members.end()) {
                     return it->second;
                 }
@@ -502,6 +592,9 @@ namespace {
                 if (auto t = test_member_type(m); !t.empty()) {
                     return t;
                 }
+            }
+            if (auto* pl = member_place(m)) {
+                return place_type(*pl, receivers.empty() && strip_paren(a, m.ref(a)->base).as_any<Self>());
             }
             if (strip_paren(a, m.ref(a)->base).as_any<Self>()) {
                 if (auto it = members.find(std::string(ident_text(a, m.ref(a)->member))); it != members.end()) {
@@ -578,7 +671,8 @@ namespace {
     };
     static_assert(precedence::Table<GoPrec>);
 
-    expected<void> collect_members(GoPrinter& g, Node<Body> b, std::vector<std::string>& order);
+    // struct に直に置く field の型を g.members に入れる。
+    expected<void> set_members(GoPrinter& g, Node<Body> b);
 
     expected<std::string> GoPrinter::expr(Node<Expr> e) {
         auto need = std::exchange(need_here, precedence::Need{});
@@ -661,7 +755,10 @@ namespace {
                 return names.of(name);  // lowering が合成した名前
             }
             auto target = res->target;
-            if (target.as_any<Field>()) {
+            if (auto f = target.as_any<Field>()) {
+                if (auto* pl = place_of(f)) {
+                    return place_text(e, *pl, receivers.empty() ? std::string("t") : receivers.back(), name, receivers.empty());
+                }
                 if (!receivers.empty()) {
                     return receivers.back() + "." + field_name(name);
                 }
@@ -706,6 +803,9 @@ namespace {
             if (member == "length" && type_of(mr->base).starts_with("[")) {
                 auto t = type_of(e);
                 return std::format("{}(len({}))", known(t) ? t : "uint64", b);
+            }
+            if (auto* pl = member_place(m)) {
+                return place_text(e, *pl, b, member, receivers.empty() && base.as_any<Self>());
             }
             return b + "." + field_name(member);
         }
@@ -1333,9 +1433,11 @@ namespace {
         if (!fmt) {
             return {};
         }
+        if (auto* pl = member_place(m)) {
+            return place_type(*pl, false);
+        }
         GoPrinter g{.a = a, .tables = tables, .lc = lowering::Context{a, tables}};
-        std::vector<std::string> order;
-        if (!collect_members(g, fmt.ref(a)->body, order)) {
+        if (!set_members(g, fmt.ref(a)->body)) {
             return {};
         }
         auto it = g.members.find(std::string(ident_text(a, m.ref(a)->member)));
@@ -1802,7 +1904,7 @@ namespace {
             MAYBE(t, p.expr(target));
             MAYBE(n, p.expr(count));
             block(std::format("if len({}) != int({})", t, n),
-                  p.fail(assert_error(("length of " + t + " matches " + p.names.in_text(unparse_node(a, count))))));
+                  p.fail(assert_error(("length of " + (current_field ? std::string(name_of(a, current_field)) : t) + " matches " + p.names.in_text(unparse_node(a, count))))));
             return {};
         }
 
@@ -2313,6 +2415,99 @@ namespace {
             return {};
         }
 
+        // 腕に入った所。decode は腕の値を作って Variant に入れ、encode は Variant が条件の
+        // 選んだ腕であることを確かめる。
+        expected<void> enter(NodeAny origin, const ArmEntry& e) {
+            if (!e.local.empty()) {
+                auto var = p.arm_vars[origin.id()] = p.names.of(derived_name("arm", origin));
+                w.writeln("var ", var, " struct{ ", e.local, " }");
+                return {};
+            }
+            std::string base = "t";
+            if (e.parent) {
+                auto it = p.arm_vars.find(e.parent.id());
+                if (it == p.arm_vars.end()) {
+                    return unexpect_loc_error(origin, "a branch inside a case that has no value");
+                }
+                base = it->second;
+            }
+            auto at = base + "." + e.field;
+            if (e.type.empty()) {
+                if (decode) {
+                    w.writeln(at, e.noheap ? ".Arm = 0" : " = nil");
+                }
+                else {
+                    block(std::format("if {}{}", at, e.noheap ? ".Arm != 0" : " != nil"),
+                          p.fail(std::format("errors.New({})", go_string(std::format("{} is set, but the other fields say that no case applies", e.variant_type)))));
+                }
+                return {};
+            }
+            auto mismatch = p.fail(std::format("errors.New({})", go_string(std::format("{} is not {}, which the other fields select", e.variant_type, e.type))));
+            auto name = [&] {
+                return p.arm_vars[origin.id()] = p.names.of(derived_name("arm", origin));
+            };
+            if (e.noheap) {
+                if (decode) {
+                    w.writeln(at, ".Arm = ", e.tag);
+                }
+                else {
+                    block(std::format("if {}.Arm != {}", at, e.tag), mismatch);
+                }
+                if (e.has_members) {
+                    auto var = name();
+                    w.writeln(var, " := &", at, ".", e.arm_field);
+                    if (decode) {
+                        w.writeln("*", var, " = ", e.type, "{}");
+                    }
+                    else {
+                        w.writeln("_ = ", var);
+                    }
+                }
+                return {};
+            }
+            if (decode) {
+                if (!e.has_members) {
+                    w.writeln(at, " = &", e.type, "{}");
+                    return {};
+                }
+                auto var = name();
+                w.writeln(var, " := &", e.type, "{}");
+                w.writeln(at, " = ", var);
+                return {};
+            }
+            auto ok = p.names.of(derived_name("ok", origin));
+            auto var = e.has_members ? name() : std::string("_");
+            w.writeln(var, ", ", ok, " := ", at, ".(*", e.type, ")");
+            block(std::format("if !{}", ok), mismatch);
+            if (e.has_members) {
+                w.writeln("_ = ", var);
+            }
+            return {};
+        }
+
+        expected<void> arm_begin(Node<Body> body) {
+            if (p.unions) {
+                if (auto it = p.unions->arms.find(body.id()); it != p.unions->arms.end()) {
+                    return enter(body, it->second);
+                }
+            }
+            return {};
+        }
+
+        void arm_leave(Node<Body> body) {
+            p.arm_vars.erase(body.id());
+        }
+
+        expected<void> no_arm(Node<ConditionalExpr> branch) {
+            if (p.unions) {
+                if (auto it = p.unions->no_arm.find(branch.id()); it != p.unions->no_arm.end()) {
+                    MAYBE_VOID(r, branch_arm(nullref, false));
+                    return enter(branch, it->second);
+                }
+            }
+            return {};
+        }
+
         // ---- 手書きの fn の口 ----
 
         expected<void> stream_get(Node<Call> call) {
@@ -2723,62 +2918,623 @@ namespace {
         }
     };
 
-    // struct のメンバを並び順に集める。分岐の腕の中の同名 field は、整数
-    // どうしなら一番広い型に寄せる。
-    expected<void> collect_members(GoPrinter& g, Node<Body> b, std::vector<std::string>& order) {
-        auto& a = g.a;
-        for (auto& s : b.ref(a)->statements) {
-            if (auto f = s.as_any<Field>()) {
-                if (!is_layout_field(a, f) || strip_wrappers(a, f.ref(a)->type).as_any<StructUnionType>()) {
-                    continue;
+    // --- 値の形 ------------------------------------------------------------
+    //
+    // 分岐の腕の field は、どの腕にも同じ名前と Go の型である物だけが普通の field。それ以外は
+    // 腕ごとの型 X_<腕> に入れ、X の `Variant` がどれか 1 つを指す。
+    //
+    //   既定 (interface)  Variant は X_Variant (interface)。nil はどの腕でもない
+    //   noheap            Variant は全部の腕を並べた struct。Arm がどの腕か (0 はどれでもない)
+    //
+    // どちらでも、腕の field は accessor `Name() (値, bool)` と `SetName(値) bool` で触れる。
+
+    struct Member {
+        std::string name;
+        std::string type;
+        bool padding = false;
+        std::vector<Node<Field>> leaves;  // この member になる field (平らなら腕の数だけ)
+    };
+    struct Variant;
+    struct Shape {
+        std::vector<Member> members;
+        std::vector<Variant> variants;
+    };
+    struct VariantArm {
+        std::string type;   // X_<腕>
+        std::string field;  // noheap で Variant の中に並べる名前
+        std::string tag;    // noheap の Arm の値
+        Node<Body> body;
+        Shape shape;
+
+        bool empty() const {
+            return shape.members.empty() && shape.variants.empty();
+        }
+    };
+    struct Variant {
+        std::string field;  // Variant / Variant_<対象>
+        std::string type;   // interface か struct の名前
+        std::string arm_type;
+        bool noheap = false;
+        Node<ConditionalExpr> branch;
+        std::vector<VariantArm> arms;
+        std::vector<Node<Body>> none;  // 値を持たない腕 (Variant は nil)
+        bool fallthrough = false;
+    };
+
+    // 腕の条件の綴りを Go の名前の一部にする。名前と数はそのまま、それ以外は記号を語にする。
+    // `Default` は既定の腕、`Variant` と `Arm` は生成する型の名前なので、同じ綴りの腕に `_` を足す。
+    std::string arm_name(const lowering::UnionArm& arm) {
+        if (arm.is_default) {
+            return "Default";
+        }
+        auto& s = arm.label;
+        auto word = [](char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; };
+        if (std::ranges::all_of(s, word)) {
+            return s == "Default" || s == "Variant" || s == "Arm" ? s + "_" : s;
+        }
+        static constexpr std::pair<std::string_view, std::string_view> marks[] = {
+            {"..=", "To"}, {"..", "Until"}, {"==", "Eq"}, {"!=", "Ne"}, {">=", "Ge"}, {"<=", "Le"}, {"&&", "And"}, {"||", "Or"},
+            {"<<", "Shl"}, {">>", "Shr"}, {">", "Gt"}, {"<", "Lt"}, {"&", "BitAnd"}, {"|", "BitOr"}, {"^", "BitXor"}, {"~", "BitNot"},
+            {"!", "Not"}, {"+", "Plus"}, {"-", "Minus"}, {"*", "Mul"}, {"/", "Div"}, {"%", "Mod"}, {",", "Or"}, {"?", "Then"}, {":", "Else"}};
+        std::string out;
+        for (std::size_t i = 0; i < s.size();) {
+            if (word(s[i])) {
+                auto j = i;
+                while (j < s.size() && word(s[j])) {
+                    j++;
                 }
-                auto name = std::string(name_of(a, f));
-                if (name.empty()) {
-                    continue;
-                }
-                const char* why = nullptr;
-                auto unit = lowering::align_bytes(g.lc, f, &why);
-                MAYBE(plain, g.type_name(f.ref(a)->type));
-                auto t = unit ? std::format("[{}]uint8", *unit - 1) : plain;
-                auto [it, fresh] = g.members.try_emplace(name, t);
-                bool padding = unit || g.paddings.contains(name);
-                if (unit) {
-                    g.paddings.insert(name);
-                }
-                if (fresh) {
-                    for (auto& other : order) {
-                        if (field_name(other) == field_name(name)) {
-                            return unexpect_loc_error(f, "fields {} and {} have the same Go name {}", other, name, field_name(name));
-                        }
-                    }
-                    order.push_back(name);
-                }
-                else if (padding && it->second != t) {
-                    // 下のようにスライスへ寄せると、書く側が padding の長さを知る必要が出る。
-                    return unexpect_loc_error(f, "padding field {} has different types in different branches", name);
-                }
-                else if (it->second != t) {
-                    // 腕ごとに長さの違う固定長配列 (`[16]u8` / `[4]u8`) はスライスにする。
-                    auto elem_of = [](std::string_view ty) -> std::string_view {
-                        auto p = ty.find(']');
-                        return ty.starts_with("[") && p != std::string_view::npos ? ty.substr(p + 1) : std::string_view{};
-                    };
-                    if (!elem_of(it->second).empty() && elem_of(it->second) == elem_of(t)) {
-                        it->second = "[]" + std::string(elem_of(t));
-                        continue;
-                    }
-                    if (!is_go_int(it->second) || !is_go_int(t)) {
-                        return unexpect_loc_error(f, "field {} has different types in different branches", name);
-                    }
-                    it->second = wider(it->second, t);
-                }
+                auto text = s.substr(i, j - i);
+                out += std::isdigit(static_cast<unsigned char>(text[0])) ? text : camel(text);
+                i = j;
                 continue;
             }
-            if (auto c = s.as_any<ConditionalExpr>()) {
-                for (auto& blk : c.ref(a)->blocks) {
-                    MAYBE_VOID(r, collect_members(g, blk.ref(a)->body, order));
+            auto it = std::ranges::find_if(marks, [&](auto& m) { return std::string_view(s).substr(i).starts_with(m.first); });
+            if (it != std::end(marks)) {
+                out += it->second;
+                i += it->first.size();
+                continue;
+            }
+            i++;  // 空白、括弧、`.`
+        }
+        return out;
+    }
+
+    // 2 つの型の値を両方入れられる Go の型。無ければ空。
+    std::string merged_type(std::string_view l, std::string_view r) {
+        if (l == r) {
+            return std::string(l);
+        }
+        if (is_go_int(l) && is_go_int(r)) {
+            auto lb = int_bits_of(l), rb = int_bits_of(r);
+            bool ls = l.starts_with("int"), rs = r.starts_with("int");
+            if (ls == rs) {
+                return std::string(lb >= rb ? l : r);
+            }
+            auto unsigned_bits = ls ? rb : lb;
+            auto signed_bits = ls ? lb : rb;
+            auto bits = signed_bits > unsigned_bits ? signed_bits : unsigned_bits * 2;
+            return bits <= 64 ? std::format("int{}", bits) : std::string{};
+        }
+        // 長さの違う固定長の配列 (`[16]u8` / `[4]u8`) はスライスにする。
+        if (!array_elem(l).empty() && array_elem(l) == array_elem(r)) {
+            return "[]" + std::string(array_elem(l));
+        }
+        return {};
+    }
+
+    struct ShapeBuilder {
+        GoPrinter& g;
+        bool noheap;
+        // この format から作る型と定数の名前。重なれば断る。
+        std::set<std::string> types;
+
+        expected<Shape> body(Node<Body> b, const std::string& prefix) {
+            auto& a = g.a;
+            Shape out;
+            std::set<std::string> fields;  // この struct の Variant の名前
+            MAYBE_VOID(r, statements(b, prefix, fields, out));
+            return out;
+        }
+
+        expected<void> statements(Node<Body> b, const std::string& prefix, std::set<std::string>& fields, Shape& out) {
+            auto& a = g.a;
+            for (auto& s : b.ref(a)->statements) {
+                if (auto f = s.as_any<Field>()) {
+                    if (!is_layout_field(a, f) || strip_wrappers(a, f.ref(a)->type).as_any<StructUnionType>()) {
+                        continue;
+                    }
+                    auto name = std::string(name_of(a, f));
+                    if (name.empty()) {
+                        continue;
+                    }
+                    MAYBE(t, type_of(f));
+                    out.members.push_back(Member{.name = name, .type = t.first, .padding = t.second, .leaves = {f}});
+                }
+                else if (auto c = s.as_any<ConditionalExpr>()) {
+                    MAYBE_VOID(r, branch(c, prefix, fields, out));
                 }
             }
+            return {};
+        }
+
+        // field の Go の型と、input.align の padding か。
+        expected<std::pair<std::string, bool>> type_of(Node<Field> f) {
+            const char* why = nullptr;
+            auto unit = lowering::align_bytes(g.lc, f, &why);
+            MAYBE(plain, g.type_name(f.ref(g.a)->type));
+            return std::pair{unit ? std::format("[{}]uint8", *unit - 1) : plain, unit.has_value()};
+        }
+
+        expected<void> branch(Node<ConditionalExpr> c, const std::string& prefix, std::set<std::string>& fields, Shape& out) {
+            auto& a = g.a;
+            if (lowering::is_trial_match(a, c)) {
+                return unexpect_loc_error(c, "trial match (several default arms) is not supported yet");
+            }
+            auto info = lowering::classify_union(g.lc, c, [&](Node<Field> l, Node<Field> r) {
+                auto lt = type_of(l);
+                auto rt = type_of(r);
+                return lt && rt && *lt == *rt;
+            });
+            if (info.shape == lowering::UnionShape::none) {
+                return {};
+            }
+            if (info.shape == lowering::UnionShape::flat) {
+                std::vector<Member> merged;
+                for (auto& arm : info.arms) {
+                    if (arm.fails) {
+                        continue;
+                    }
+                    Shape sub;
+                    MAYBE_VOID(r, statements(arm.block.ref(a)->body, prefix, fields, sub));
+                    for (auto& m : sub.members) {
+                        auto it = std::ranges::find(merged, m.name, &Member::name);
+                        if (it == merged.end()) {
+                            merged.push_back(std::move(m));
+                        }
+                        else {
+                            it->leaves.insert(it->leaves.end(), m.leaves.begin(), m.leaves.end());
+                        }
+                    }
+                }
+                std::ranges::move(merged, std::back_inserter(out.members));
+                return {};
+            }
+            const bool first = fields.empty();
+            const bool optional = info.shape == lowering::UnionShape::optional;
+            const auto subject = camel(lowering::union_subject(g.lc, c));
+            Variant v{.noheap = noheap, .branch = c, .fallthrough = info.fallthrough};
+            v.field = first ? "Variant" : "Variant_" + subject;
+            if (fields.contains(v.field)) {
+                // 同じ対象を見る分岐が並ぶ (`if flags & 1 == 1:` の次に `if flags & 2 == 2:`)。
+                // 最初の腕の条件の名前で分ける。
+                v.field = "Variant_" + arm_name(info.arms.front());
+            }
+            if (!fields.insert(v.field).second) {
+                return unexpect_loc_error(c, "two branches of this format would both use the name {}", v.field);
+            }
+            v.type = prefix + "_" + v.field;
+            v.arm_type = prefix + "_Arm" + v.field.substr(std::string_view("Variant").size());
+            MAYBE_VOID(own, declare(c, v.type));
+            if (noheap) {
+                MAYBE_VOID(tag, declare(c, v.arm_type));
+            }
+            std::set<std::string> labels;
+            for (auto& arm : info.arms) {
+                auto b = arm.block.ref(a)->body;
+                if (arm.fails) {
+                    continue;
+                }
+                if (optional && arm.fields.empty() && arm.nested.empty()) {
+                    v.none.push_back(b);
+                    continue;
+                }
+                auto name = arm_name(arm);
+                if (!labels.insert(name).second) {
+                    return unexpect_loc_error(arm.block, "two cases of this branch have the same name {}, so a value cannot say which one it is", name);
+                }
+                VariantArm x{.body = b};
+                // 2 つ目からの分岐の、対象の名前を含まない腕には、対象の名前を付ける。
+                bool bare = c.as_any<Match>() || arm.is_default;
+                x.type = prefix + "_" + name;
+                if (!first && (bare || types.contains(x.type))) {
+                    x.type = prefix + "_" + v.field.substr(std::string_view("Variant_").size()) + "_" + name;
+                }
+                x.tag = v.arm_type + "_" + name;
+                x.field = name;
+                MAYBE_VOID(t, declare(arm.block, x.type));
+                if (noheap) {
+                    MAYBE_VOID(t2, declare(arm.block, x.tag));
+                }
+                MAYBE(sub, body(b, x.type));
+                x.shape = std::move(sub);
+                v.arms.push_back(std::move(x));
+            }
+            // noheap の field の名前は大文字で始める。他の腕と重なれば頭に X を足す。
+            for (auto& x : v.arms) {
+                auto upper = x.field;
+                upper[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(upper[0])));
+                x.field = std::isupper(static_cast<unsigned char>(upper[0])) && (upper == x.field || !labels.contains(upper)) && upper != "Arm" ? upper : "X" + x.field;
+            }
+            out.variants.push_back(std::move(v));
+            return {};
+        }
+
+        expected<void> declare(NodeAny origin, const std::string& name) {
+            if (!types.insert(name).second) {
+                return unexpect_loc_error(origin, "two generated names of this format are both {}", name);
+            }
+            return {};
+        }
+
+        // 1 つの値の中で名前が重ならないこと。別々の分岐の腕も、同時に 1 つの値に入りうる。
+        expected<std::set<std::string>> names(const Shape& s) {
+            std::set<std::string> all;
+            std::map<std::string, std::string> go;  // Go の名前から .bgn の名前へ
+            auto add = [&](NodeAny at, const std::string& n) -> expected<void> {
+                if (!all.insert(n).second) {
+                    return unexpect_loc_error(at, "field {} is declared more than once for the same value", n);
+                }
+                auto [it, fresh] = go.emplace(field_name(n), n);
+                if (!fresh) {
+                    return unexpect_loc_error(at, "fields {} and {} have the same Go name {}", it->second, n, it->first);
+                }
+                return {};
+            };
+            for (auto& m : s.members) {
+                MAYBE_VOID(r, add(m.leaves.front(), m.name));
+            }
+            for (auto& v : s.variants) {
+                std::set<std::string> here;
+                for (auto& arm : v.arms) {
+                    MAYBE(inner, names(arm.shape));
+                    here.insert(inner.begin(), inner.end());
+                }
+                for (auto& n : here) {
+                    MAYBE_VOID(r, add(v.branch, n));
+                }
+            }
+            return all;
+        }
+    };
+
+    std::string setter_name(std::string_view raw) {
+        return "Set" + camel(raw);
+    }
+
+    expected<Shape> value_shape(GoPrinter& g, Node<Body> b, const std::string& name, bool noheap) {
+        ShapeBuilder s{.g = g, .noheap = noheap};
+        MAYBE(shape, s.body(b, name));
+        MAYBE(names, s.names(shape));
+        // accessor と setter は、struct の field と名前が重なってはいけない。
+        std::set<std::string> fields;
+        for (auto& m : shape.members) {
+            fields.insert(field_name(m.name));
+        }
+        for (auto& v : shape.variants) {
+            for (auto& n : names) {
+                if (fields.contains(setter_name(n)) && !std::ranges::contains(shape.members, n, &Member::name)) {
+                    return unexpect_loc_error(v.branch, "field {} needs a method {}, which is also the name of a field", n, setter_name(n));
+                }
+            }
+        }
+        return std::move(shape);
+    }
+
+    // f(腕の中の member、その腕)
+    void each_arm_member(const Shape& s, const std::function<void(const Member&, const VariantArm&)>& f) {
+        for (auto& v : s.variants) {
+            for (auto& arm : v.arms) {
+                for (auto& m : arm.shape.members) {
+                    f(m, arm);
+                }
+                each_arm_member(arm.shape, f);
+            }
+        }
+    }
+
+    // 腕の field ごとの accessor の型。1 つの型にできなければ空 (accessor を出さない)。
+    std::map<std::string, std::string> accessor_types(const Shape& s) {
+        std::map<std::string, std::string> out;
+        each_arm_member(s, [&](const Member& m, const VariantArm&) {
+            auto [it, fresh] = out.emplace(m.name, m.type);
+            if (!fresh && !it->second.empty()) {
+                it->second = merged_type(it->second, m.type);
+            }
+        });
+        return out;
+    }
+
+    // 分岐の中の field の置き場所と、腕に入った所ですることを表に入れる。
+    void place_fields(GoPrinter& g, Node<Format> fmt, const Shape& shape, UnionTables& out) {
+        auto& a = g.a;
+        auto access = accessor_types(shape);
+        std::function<void(const Shape&, Node<Body>)> walk = [&](const Shape& s, Node<Body> parent) {
+            for (auto& v : s.variants) {
+                ArmEntry base{.parent = parent, .field = v.field, .variant_type = v.type, .noheap = v.noheap};
+                for (auto b : v.none) {
+                    out.arms[b.id()] = base;
+                }
+                if (v.fallthrough) {
+                    out.no_arm[v.branch.id()] = base;
+                }
+                for (auto& arm : v.arms) {
+                    auto e = base;
+                    e.type = arm.type;
+                    e.arm_field = arm.field;
+                    e.tag = arm.tag;
+                    e.has_members = !arm.empty();
+                    out.arms[arm.body.id()] = e;
+                    for (auto& m : arm.shape.members) {
+                        for (auto f : m.leaves) {
+                            out.places[f.id()] = Place{.type = m.type, .arm = arm.body, .access = access[m.name]};
+                        }
+                    }
+                    walk(arm.shape, arm.body);
+                }
+            }
+        };
+        walk(shape, nullref);
+        // 必ず失敗する腕の field は値に無いので、その腕の中だけの struct に読む。
+        visit_all(a, fmt.ref(a)->body, [&](NodeAny n) {
+            if (n.as_any<Format>() || n.as_any<Function>()) {
+                return false;
+            }
+            auto c = n.as_any<ConditionalExpr>();
+            if (!c) {
+                return true;
+            }
+            for (auto& blk : c.ref(a)->blocks) {
+                auto b = blk.ref(a)->body;
+                bool fails = std::ranges::any_of(b.ref(a)->statements, [](auto& s) { return static_cast<bool>(s.template as_any<ExplicitError>()); });
+                if (!fails || out.arms.contains(b.id())) {
+                    continue;
+                }
+                std::map<std::string, std::string> fields;
+                visit_all(a, b, [&](NodeAny x) {
+                    if (auto f = x.as_any<Field>(); f && is_layout_field(a, f) && !name_of(a, f).empty()) {
+                        if (auto t = g.type_name(f.ref(a)->type)) {
+                            auto [it, _] = fields.emplace(field_name(name_of(a, f)), *t);
+                            out.places[f.id()] = Place{.type = it->second, .arm = b};
+                        }
+                    }
+                    return true;
+                });
+                if (!fields.empty()) {
+                    ArmEntry e;
+                    for (auto& [n2, t] : fields) {
+                        e.local += (e.local.empty() ? "" : "; ") + n2 + " " + t;
+                    }
+                    out.arms[b.id()] = e;
+                }
+            }
+            return true;
+        });
+    }
+
+    // 分岐の外から同じ名前で読む field (binder が合成した UnionType の field) の置き場所。
+    void place_merged(Arena& a, UnionTables& out) {
+        std::vector<Node<Field>> merged;
+        each_node<Field>(a, [&](Node<Field> f) {
+            if (f.ref(a)->type.as_any<UnionType>()) {
+                merged.push_back(f);
+            }
+        });
+        for (auto f : merged) {
+            std::vector<Node<UnionType>> stack{f.ref(a)->type.as_any<UnionType>()};
+            const Place* found = nullptr;
+            bool one_arm = true;
+            while (!stack.empty()) {
+                auto u = stack.back();
+                stack.pop_back();
+                for (auto& cand : u.ref(a)->candidates) {
+                    auto cf = cand.ref(a)->field;
+                    if (!cf) {
+                        continue;
+                    }
+                    if (auto inner = cf.ref(a)->type.as_any<UnionType>()) {
+                        stack.push_back(inner);
+                    }
+                    else if (auto it = out.places.find(cf.id()); it != out.places.end() && it->second.access) {
+                        one_arm = one_arm && (!found || found->arm == it->second.arm);
+                        found = &it->second;
+                    }
+                }
+            }
+            if (found) {
+                auto p = *found;
+                p.outside = true;
+                if (!one_arm) {
+                    p.arm = nullref;
+                }
+                out.places[f.id()] = std::move(p);
+            }
+        }
+    }
+
+    void write_members(CodeWriter& w, const Shape& s) {
+        for (auto& m : s.members) {
+            w.writeln(field_name(m.name), " ", m.type);
+        }
+        for (auto& v : s.variants) {
+            w.writeln(v.field, " ", v.type, v.noheap ? "" : " // nil: no case applies");
+        }
+    }
+
+    // 腕の型と、それを入れる Variant の型。
+    void write_variants(CodeWriter& w, const Shape& s) {
+        for (auto& v : s.variants) {
+            w.writeln();
+            if (v.noheap) {
+                w.writeln("type ", v.arm_type, " uint16");
+                w.writeln();
+                w.writeln("// 0: no case applies");
+                w.writeln("const (");
+                {
+                    auto in = w.indent_scope();
+                    for (std::size_t i = 0; i < v.arms.size(); i++) {
+                        w.writeln(v.arms[i].tag, i ? "" : std::format(" {} = iota + 1", v.arm_type));
+                    }
+                }
+                w.writeln(")");
+                w.writeln();
+                w.writeln("type ", v.type, " struct {");
+                {
+                    auto in = w.indent_scope();
+                    w.writeln("Arm ", v.arm_type);
+                    for (auto& arm : v.arms) {
+                        w.writeln(arm.field, " ", arm.type);
+                    }
+                }
+                w.writeln("}");
+            }
+            else {
+                w.writeln("type ", v.type, " interface {");
+                {
+                    auto in = w.indent_scope();
+                    w.writeln("is", v.type, "()");
+                }
+                w.writeln("}");
+            }
+            for (auto& arm : v.arms) {
+                w.writeln();
+                w.writeln("type ", arm.type, " struct {");
+                {
+                    auto in = w.indent_scope();
+                    write_members(w, arm.shape);
+                }
+                w.writeln("}");
+                if (!v.noheap) {
+                    w.writeln();
+                    w.writeln("func (*", arm.type, ") is", v.type, "() {}");
+                }
+                write_variants(w, arm.shape);
+            }
+        }
+    }
+
+    // name を持つ腕の中で emit(腕の値の綴り、member) を綴る switch。
+    void switch_arms(CodeWriter& w, const Shape& s, const std::string& base, const std::string& name, std::size_t depth,
+                     const std::function<void(const std::string&, const Member&)>& emit) {
+        std::function<bool(const Shape&)> has = [&](const Shape& x) {
+            return std::ranges::contains(x.members, name, &Member::name) ||
+                   std::ranges::any_of(x.variants, [&](auto& v) { return std::ranges::any_of(v.arms, [&](auto& arm) { return has(arm.shape); }); });
+        };
+        for (auto& v : s.variants) {
+            if (!std::ranges::any_of(v.arms, [&](auto& arm) { return has(arm.shape); })) {
+                continue;
+            }
+            auto var = depth ? std::format("arm{}", depth + 1) : std::string("arm");
+            auto at = base + "." + v.field;
+            w.writeln("switch ", v.noheap ? at + ".Arm" : std::format("{} := {}.(type)", var, at), " {");
+            for (auto& arm : v.arms) {
+                if (!has(arm.shape)) {
+                    continue;
+                }
+                w.writeln("case ", v.noheap ? arm.tag : "*" + arm.type, ":");
+                auto in = w.indent_scope();
+                if (v.noheap) {
+                    w.writeln(var, " := &", at, ".", arm.field);
+                }
+                if (auto it = std::ranges::find(arm.shape.members, name, &Member::name); it != arm.shape.members.end()) {
+                    emit(var, *it);
+                }
+                else {
+                    switch_arms(w, arm.shape, var, name, depth + 1, emit);
+                }
+            }
+            w.writeln("}");
+        }
+    }
+
+    // 型 t の value が、field m の .bgn の整数の幅に入らない条件。必ず入るなら空。
+    std::string overflow(Arena& a, const Member& m, std::string_view t) {
+        auto it = strip_wrappers(a, m.leaves.front().ref(a)->type).as_any<IntType>();
+        if (!it || !is_go_int(t)) {
+            return {};
+        }
+        std::size_t bits = it.ref(a)->bit_size, have = int_bits_of(t);
+        bool sign = it.ref(a)->is_signed, have_sign = t.starts_with("int");
+        std::string out;
+        auto top = bits - sign;
+        if (top < have - have_sign) {
+            out = std::format("value > {}", (std::uint64_t(1) << top) - 1);
+        }
+        if (have_sign && !sign) {
+            out = "value < 0" + (out.empty() ? "" : " || " + out);
+        }
+        else if (have_sign && bits < have) {
+            out = std::format("value < -{}", std::uint64_t(1) << (bits - 1)) + (out.empty() ? "" : " || " + out);
+        }
+        return out;
+    }
+
+    void write_accessors(CodeWriter& w, Arena& a, const std::string& type, const Shape& shape) {
+        std::vector<std::string> order;
+        each_arm_member(shape, [&](const Member& m, const VariantArm&) {
+            if (std::ranges::find(order, m.name) == order.end()) {
+                order.push_back(m.name);
+            }
+        });
+        auto types = accessor_types(shape);
+        for (auto& name : order) {
+            auto t = types[name];
+            if (t.empty()) {
+                continue;  // 腕ごとに別の物。Variant から読む
+            }
+            auto get = field_name(name);
+            auto set = setter_name(name);
+            w.writeln();
+            w.writeln("// ", get, " returns the field ", name, ", or false if the current case does not have it.");
+            w.writeln("func (t *", type, ") ", get, "() (value ", t, ", ok bool) {");
+            {
+                auto in = w.indent_scope();
+                switch_arms(w, shape, "t", name, 0, [&](const std::string& arm, const Member& m) {
+                    auto x = arm + "." + get;
+                    w.writeln("return ", m.type == t ? x : t.starts_with("[]") ? x + "[:]" : std::format("{}({})", t, x), ", true");
+                });
+                w.writeln("return value, false");
+            }
+            w.writeln("}");
+            w.writeln();
+            w.writeln("// ", set, " sets the field ", name, ". It returns false, and changes nothing, if the");
+            w.writeln("// current case does not have the field or its type cannot hold the value.");
+            w.writeln("func (t *", type, ") ", set, "(value ", t, ") bool {");
+            {
+                auto in = w.indent_scope();
+                switch_arms(w, shape, "t", name, 0, [&](const std::string& arm, const Member& m) {
+                    auto x = arm + "." + get;
+                    if (t.starts_with("[]") && m.type != t) {
+                        w.writeln("if len(value) != len(", x, ") {");
+                        {
+                            auto in2 = w.indent_scope();
+                            w.writeln("return false");
+                        }
+                        w.writeln("}");
+                        w.writeln("copy(", x, "[:], value)");
+                        w.writeln("return true");
+                        return;
+                    }
+                    if (auto cond = overflow(a, m, t); !cond.empty()) {
+                        w.writeln("if ", cond, " {");
+                        {
+                            auto in2 = w.indent_scope();
+                            w.writeln("return false");
+                        }
+                        w.writeln("}");
+                    }
+                    w.writeln(x, " = ", m.type == t ? "value" : std::format("{}(value)", m.type));
+                    w.writeln("return true");
+                });
+                w.writeln("return false");
+            }
+            w.writeln("}");
+        }
+    }
+
+    expected<void> set_members(GoPrinter& g, Node<Body> b) {
+        MAYBE(shape, value_shape(g, b, "X", false));
+        for (auto& m : shape.members) {
+            g.members[m.name] = m.type;
         }
         return {};
     }
@@ -2807,8 +3563,8 @@ namespace {
         }
     }
 
-    expected<Emitted> emit_format(Arena& a, SideTables& tables, Node<Format> fmt, const LocalNames::Set& globals) {
-        GoPrinter p{.a = a, .tables = tables, .lc = lowering::Context{a, tables}, .self_format = fmt};
+    expected<Emitted> emit_format(Arena& a, SideTables& tables, Node<Format> fmt, const LocalNames::Set& globals, const UnionTables& unions) {
+        GoPrinter p{.a = a, .tables = tables, .lc = lowering::Context{a, tables}, .self_format = fmt, .unions = &unions};
         auto* state = tables.table<FormatState>().get(fmt);
         Node<Function> custom_decode = state && state->decode_kind == FormatKind::custom ? state->decode_custom : nullref;
         Node<Function> custom_encode = state && state->encode_kind == FormatKind::custom ? state->encode_custom : nullref;
@@ -2822,8 +3578,15 @@ namespace {
             MAYBE_VOID(ok, check_custom_encode(a, tables, custom_encode));
         }
         auto name = camel(name_of(a, fmt));
-        std::vector<std::string> order;
-        MAYBE_VOID(m, collect_members(p, fmt.ref(a)->body, order));
+        const bool noheap = unions.noheap(fmt);
+        MAYBE(shape, value_shape(p, fmt.ref(a)->body, name, noheap));
+        if ((custom_decode || custom_encode) && !shape.variants.empty()) {
+            // 手で書いた decode がどの腕の値を作ったかは、生成器には分からない。
+            return unexpect_loc_error(shape.variants.front().branch, "fields that differ between the cases of a branch, in a format with its own encode / decode fn");
+        }
+        for (auto& m : shape.members) {
+            p.members[m.name] = m.type;
+        }
 
         bool dec_position = needs_position(tables, fmt, true);
         bool enc_position = needs_position(tables, fmt, false);
@@ -2845,6 +3608,7 @@ namespace {
             p.locals.clear();
             p.mode = mode;
             p.replaced.clear();
+            p.arm_vars.clear();
             GoCodec g{p, w, mode};
             if (needs_position(tables, fmt, decode)) {
                 if (mode == Mode::reader) {
@@ -2871,11 +3635,11 @@ namespace {
         w.writeln("type ", name, " struct {");
         {
             auto s = w.indent_scope();
-            for (auto& n : order) {
-                w.writeln(field_name(n), " ", p.members[n]);
-            }
+            write_members(w, shape);
         }
         w.writeln("}");
+        write_variants(w, shape);
+        write_accessors(w, a, name, shape);
         auto func = [&](std::string_view sig, CodeWriter&& b, std::initializer_list<std::string_view> head,
                         std::string_view tail) {
             w.writeln();
@@ -2977,25 +3741,28 @@ namespace {
                 }
             }
         }
-        for (auto& [_, t] : p.members) {
+        auto use = [&](const std::string& t, bool by_value) {
             names_in(t, out.uses);
-            if (!t.starts_with("[]")) {
+            if (by_value && !t.starts_with("[]")) {
                 names_in(t, out.value_uses);
             }
+        };
+        for (auto& m : shape.members) {
+            use(m.type, true);
         }
+        each_arm_member(shape, [&](const Member& m, const VariantArm&) { use(m.type, noheap); });
         return out;
     }
 
     // トップレベルの fn を Go の関数にする。読み書きの無い、失敗しない fn だけ
     // (docs/size_and_lowering.md)。
     // owner があれば、その format のメソッド (`func (t *Owner) name(...)`)。
-    expected<Emitted> emit_function(Arena& a, SideTables& tables, Node<Function> fn, const LocalNames::Set& globals, Node<Format> owner = {}) {
-        GoPrinter p{.a = a, .tables = tables, .lc = lowering::Context{a, tables}};
+    expected<Emitted> emit_function(Arena& a, SideTables& tables, Node<Function> fn, const LocalNames::Set& globals, const UnionTables& unions, Node<Format> owner = {}) {
+        GoPrinter p{.a = a, .tables = tables, .lc = lowering::Context{a, tables}, .unions = &unions};
         auto r = fn.ref(a);
         if (owner) {
             MAYBE_VOID(ok, check_method(a, tables, fn));
-            std::vector<std::string> order;
-            MAYBE_VOID(m, collect_members(p, owner.ref(a)->body, order));
+            MAYBE_VOID(m, set_members(p, owner.ref(a)->body));
             p.self_format = owner;
         }
         else {
@@ -3057,7 +3824,11 @@ namespace {
         w.writeln("const (");
         {
             auto s = w.indent_scope();
+            std::map<std::string, std::string> go;  // Go の名前から .bgn の名前へ
             for (auto& m : r->members) {
+                if (auto [it, fresh] = go.emplace(camel(name_of(a, m)), name_of(a, m)); !fresh) {
+                    return unexpect_loc_error(m, "enum members {} and {} have the same Go name {}{}", it->second, name_of(a, m), name, it->first);
+                }
                 auto v = const_uint(a, tables, m.ref(a)->value);
                 if (!v) {
                     return unexpect_loc_error(m, "enum member whose value is not a constant");
@@ -3115,6 +3886,7 @@ NAST_BACKEND_ENTRY(GoConfig) {
         };
         std::vector<Decl> decls;
         auto globals = module_names(a, [&](Node<Function> fn) { return fn_name(a, fn); }, local_name);
+        UnionTables unions;
         std::set<std::string> seen;
         std::vector<std::string> skipped;  // 外した宣言 (--unhandled error で失敗にする)
         auto skip = [&](std::string msg) {
@@ -3132,7 +3904,7 @@ NAST_BACKEND_ENTRY(GoConfig) {
                         continue;
                     }
                     Decl d{.name = key, .is_fn = true};
-                    if (auto r = emit_function(a, tables, fn, globals)) {
+                    if (auto r = emit_function(a, tables, fn, globals, unions)) {
                         d.out = std::move(*r);
                     }
                     else {
@@ -3153,7 +3925,7 @@ NAST_BACKEND_ENTRY(GoConfig) {
                         continue;
                     }
                     Decl d{.name = key, .is_fn = true};
-                    if (auto r = emit_function(a, tables, fn, globals, owner)) {
+                    if (auto r = emit_function(a, tables, fn, globals, unions, owner)) {
                         d.out = std::move(*r);
                     }
                     else {
@@ -3172,21 +3944,23 @@ NAST_BACKEND_ENTRY(GoConfig) {
                     }
                     Decl d{.name = camel(name)};
                     GoPrinter sp{.a = a, .tables = tables, .lc = lowering::Context{a, tables}};
-                    std::vector<std::string> order;
-                    if (auto r = collect_members(sp, st.ref(a)->body, order); !r) {
-                        d.skipped = r.error().message;
+                    auto shape = value_shape(sp, st.ref(a)->body, camel(name), false);
+                    if (!shape) {
+                        d.skipped = shape.error().message;
+                    }
+                    else if (!shape->variants.empty()) {
+                        d.skipped = "fields inside a branch of a state";
                     }
                     else {
                         Emitted e;
                         e.w.writeln("type ", camel(name), " struct {");
                         {
                             auto ind = e.w.indent_scope();
-                            for (auto& m : order) {
-                                e.w.writeln(field_name(m), " ", sp.members[m]);
-                            }
+                            write_members(e.w, *shape);
                         }
                         e.w.writeln("}");
-                        for (auto& [_, t] : sp.members) {
+                        for (auto& m : shape->members) {
+                            auto& t = m.type;
                             names_in(t, e.uses);
                             if (!t.starts_with("[]")) {
                                 names_in(t, e.value_uses);
@@ -3205,7 +3979,7 @@ NAST_BACKEND_ENTRY(GoConfig) {
                 }
                 Decl d{.name = camel(name)};
                 if (f) {
-                    auto r = emit_format(a, tables, f, globals);
+                    auto r = emit_format(a, tables, f, globals, unions);
                     if (r) {
                         d.out = std::move(*r);
                     }
@@ -3242,6 +4016,24 @@ NAST_BACKEND_ENTRY(GoConfig) {
         for (auto m : modules) {
             lowering::Context lc{a, tables};
             lowering::pick_implicit_ints(lc, m);
+        }
+        // 分岐の中の field の置き場所。別の format の field も読むので、先に全部集める
+        // (組めない format の理由は、その format を出す所で言う)。
+        if (auto flag = c.lang_config().union_mode; flag != "interface" && flag != "noheap") {
+            return unexpect_loc_error(n, "unknown value \"{}\" for --union; use \"interface\" or \"noheap\"", flag);
+        }
+        MAYBE(modes, union_modes(a, modules, "config.go.union", {"interface", "noheap"}, c.lang_config().union_mode));
+        unions.modes = std::move(modes);
+        {
+            GoPrinter g{.a = a, .tables = tables, .lc = lowering::Context{a, tables}};
+            std::vector<Node<Format>> formats;
+            each_node<Format>(a, [&](Node<Format> f) { formats.push_back(f); });
+            for (auto f : formats) {
+                if (auto shape = value_shape(g, f.ref(a)->body, camel(name_of(a, f)), unions.noheap(f))) {
+                    place_fields(g, f, *shape, unions);
+                }
+            }
+            place_merged(a, unions);
         }
         for (auto m : modules) {
             auto top = a.make<Body>(m.ref(a).loc());
@@ -3569,7 +4361,7 @@ NAST_BACKEND_ENTRY(GoConfig) {
                 if (!futils::base64::decode(name.ref(a)->binary_value, text)) {
                     return unexpect_loc_error(t, "test name that cannot be decoded");
                 }
-                GoPrinter p{.a = a, .tables = tables, .lc = lowering::Context{a, tables}, .test = &info};
+                GoPrinter p{.a = a, .tables = tables, .lc = lowering::Context{a, tables}, .test = &info, .unions = &unions};
                 p.names.begin(globals, t.ref(a)->body);
                 CodeWriter w;
                 std::string why;

@@ -110,6 +110,17 @@ namespace brgen::nast::lowering {
         }
     }  // namespace
 
+    bool is_trial_match(Arena& a, Node<ConditionalExpr> branch) {
+        auto m = branch.as_any<Match>();
+        if (!m || m.ref(a)->condition) {
+            return false;
+        }
+        return std::ranges::count_if(m.ref(a)->blocks, [&](auto& blk) {
+                   auto cs = blk.template as_any<ConditionalStatement>();
+                   return !cs || is_default_cond(a, cs.ref(a)->condition);
+               }) > 1;
+    }
+
     std::string union_subject(Context& c, Node<ConditionalExpr> branch) {
         auto& a = c.a;
         Node<Expr> subject;
