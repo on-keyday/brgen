@@ -147,6 +147,20 @@ function _bgn.umod(a, b)
     return a - _bgn.udiv(a, b) * b
 end
 
+-- a value that is written in n bits (n < 64)
+function _bgn.check_uint(v, n)
+    if math.type(v) ~= "integer" or math.ult((1 << n) - 1, v) then
+        error(string.format("%s does not fit in u%d", tostring(v), n), 2)
+    end
+end
+
+function _bgn.check_int(v, n)
+    local limit = 1 << (n - 1)
+    if math.type(v) ~= "integer" or v < -limit or v >= limit then
+        error(string.format("%s does not fit in i%d", tostring(v), n), 2)
+    end
+end
+
 -- >> of a signed integer
 function _bgn.sar(a, n)
     if n >= 63 then

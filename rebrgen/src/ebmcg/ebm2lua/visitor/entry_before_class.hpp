@@ -551,9 +551,26 @@ DEFINE_VISITOR(entry_before) {
     config.write_data_custom = [](Context_Statement_WRITE_DATA& ctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         if (is_bytes_type(ctx, ctx.write_data.data_type)) return pass;
-        if (!lua_packable_lowering(ctx.write_data.lowered_statement())) return pass;
-        MAYBE(fmt, lua_pack_format(ctx, ctx.write_data.data_type, ctx.write_data.attribute, ctx.write_data.size));
-        if (!fmt) return pass;
+        std::optional<std::string> fmt;
+        if (lua_packable_lowering(ctx.write_data.lowered_statement())) {
+            MAYBE(fmt_, lua_pack_format(ctx, ctx.write_data.data_type, ctx.write_data.attribute, ctx.write_data.size));
+            fmt = std::move(fmt_);
+        }
+        if (!fmt) {
+            // The lowered statements take the low bits of the value: one that has more is an error
+            auto lowered = ctx.write_data.lowered_statement();
+            MAYBE(type, ctx.get(ctx.write_data.data_type));
+            auto bits = type.body.size();
+            if (!lowered || is_nil(ctx.write_data.target) || (type.body.kind != ebm::TypeKind::UINT && type.body.kind != ebm::TypeKind::INT) || !bits || bits->value() >= 64) {
+                return pass;
+            }
+            MAYBE(target, ctx.visit(ctx.write_data.target));
+            MAYBE(lowered_code, ctx.visit(lowered->io_statement.id));
+            CodeWriter w;
+            w.writeln(type.body.kind == ebm::TypeKind::UINT ? "_bgn.check_uint(" : "_bgn.check_int(", target.to_writer(), ", ", std::to_string(bits->value()), ")");
+            w.write(lowered_code.to_writer());
+            return w;
+        }
         MAYBE(target, ctx.visit(ctx.write_data.target));
         MAYBE(size_str, get_size_str(ctx, ctx.write_data.size));
         auto io_ = ctx.identifier(ctx.write_data.io_ref);
