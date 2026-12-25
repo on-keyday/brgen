@@ -1348,9 +1348,8 @@ namespace {
                 return unexpect_loc_error(e, "conversion with other than one argument");
             }
             auto value = args->arguments[0].ref(a)->value;
-            if (auto vf = value.ref(a)->type ? format_of(a, value.ref(a)->type) : Node<Format>{}; vf && cast_enum) {
-                // format の値を enum に変換する所は暗黙の変換の段階 1 に入っていない。
-                return unexpect_loc_error(e, "conversion of {} to {}", type_name_of(name_of(a, vf)), name_of(a, cast_enum));
+            if (auto f = format_value(value); f && cast_enum) {
+                return unexpect_loc_error(e, "conversion of a value of format {} to {}", name_of(a, f), name_of(a, cast_enum));
             }
             if (auto f = format_value(value); f && format_of(a, cast_type) != f) {
                 MAYBE(to, type_name(cast_type));

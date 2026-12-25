@@ -1,0 +1,52 @@
+# u8(x) / Kind(x) with x a value of a format: the method of the format named after an
+# integer type gives the integer.
+
+enum Kind:
+    :u8
+    a = 1
+    b = 2
+
+format Num:
+    raw :u8
+    fn u16() -> u16:
+        return u16(raw) + 256
+
+format Both:
+    raw :u8
+    fn u8() -> u8:
+        return raw
+    fn u16() -> u16:
+        return u16(raw) + 1
+
+format Use:
+    n :Num
+    low ::= u8(n)
+    wide ::= u32(n)
+    if low == 3:
+        x :u8
+    if wide == 260:
+        y :u8
+    if Kind(n) == Kind.a:
+        z :u8
+
+format Exact:
+    n :Both
+    items :[u8(n)]u8
+    more :[u16(n)]u8
+
+# Two methods, and neither returns the type that is asked for.
+format Ambiguous:
+    n :Both
+    items :[u32(n)]u8
+
+format Plain:
+    raw :u8
+
+format NoMethod:
+    n :Plain
+    items :[u8(n)]u8
+
+format NoMethodEnum:
+    n :Plain
+    if Kind(n) == Kind.a:
+        x :u8

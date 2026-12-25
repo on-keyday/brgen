@@ -1,0 +1,11 @@
+[
+  ["Use", "0309", {"n": {"raw": 3}, "x": 9}],
+  ["Use", "0409", {"n": {"raw": 4}, "y": 9}],
+  ["Use", "0109", {"n": {"raw": 1}, "z": 9}],
+  ["Use", "02", {"n": {"raw": 2}}],
+  ["Exact", "01050607", {"n": {"raw": 1}, "items": "05", "more": "0607"}],
+  ["Exact", "010506", null],
+  ["Ambiguous", null, "conversion of a value of format Both"],
+  ["NoMethod", null, "conversion of a value of format Plain"],
+  ["NoMethodEnum", null, "conversion of a value of format Plain"]
+]

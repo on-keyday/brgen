@@ -994,10 +994,8 @@ namespace {
                     return unexpect_loc_error(e, "conversion with other than one argument");
                 }
                 auto arg = args->arguments[0].ref(a)->value;
-                auto st = arg.ref(a)->type ? strip_wrappers(a, arg.ref(a)->type).as_any<StructType>() : Node<StructType>{};
-                if (auto at = type_of(arg); st && st.ref(a)->base.as_any<Format>()) {
-                    // format の値を enum に変換する所は暗黙の変換の段階 1 に入っていない。
-                    return unexpect_loc_error(e, "conversion of {} to {}", at, name_of(a, en));
+                if (auto f = format_value(arg)) {
+                    return unexpect_loc_error(e, "conversion of a value of format {} to {}", name_of(a, f), name_of(a, en));
                 }
                 MAYBE(v, expr(arg));
                 return decl_name(name_of(a, en)) + "(" + v + ")";

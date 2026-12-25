@@ -5,9 +5,11 @@
 #include <string>
 #include <vector>
 
-// format 型の値を整数として読む所 (暗黙の変換)。段階 1 は配列の長さだけ拾う:
+// format 型の値を整数として読む所。配列の長さ (暗黙の変換) と、整数か enum への明示の
+// 変換を拾う:
 //
 //   length :VarInt / data :[length]u8   ->  [length.u64()]u8
+//   u8(flags) / Kind(num)               ->  u8(flags.u64()) / Kind(num.u8())
 //
 // 整数との比較 (`length == 0`) は拾わない。元の front end (src/core/middle の
 // typing) が型の誤りとして拒否する形で、nast の拡張にはしない。
@@ -32,7 +34,7 @@ namespace brgen::nast::lowering {
     // (無ければ null)。表に置いて返す。選べなければ null で、why に理由を入れる。
     Node<Expr> lower_implicit_int(Context& c, Node<Expr> e, Node<Type> want, std::string* why = nullptr);
 
-    // root の下の配列の長さを拾って表に置く。
+    // root の下の配列の長さと明示の変換を拾って表に置く。
     void pick_implicit_ints(Context& c, NodeAny root);
 
 }  // namespace brgen::nast::lowering

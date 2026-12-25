@@ -8,7 +8,6 @@ if(NOT rc EQUAL 0)
     message(FATAL_ERROR "nast2ts failed (${rc}): ${err}")
 endif()
 set(expected
-    "skipped ExplicitCast: [0-9]+:[0-9]+: conversion of a value of format Leb to number"
     "skipped Arg: [0-9]+:[0-9]+: argument 1 of take is a value of format Leb"
     "skipped Ret: .*return of a value of format Leb from a fn that returns number"
     "skipped Asg: .*assignment of a value of format Leb to a variable of another type"

@@ -149,9 +149,13 @@ def run(cmd, **kw):
 
 def normal(v):
     if isinstance(v, dict):
-        # 腕の中の field は、Go では Variant の中、TS では $ で始まる目印と並んで来る
-        v = {k: x for k, x in v.items() if not k.startswith("$")} | (v.get("Variant") or {})
-        return {k.replace("_", "").lower(): normal(x) for k, x in v.items() if k != "Variant"}
+        # 腕の中の field は、Go では Variant (if が並ぶと Variant_X も) の中、TS では $ で
+        # 始まる目印と並んで来る
+        arms = [k for k in v if k == "Variant" or k.startswith("Variant_")]
+        flat = {k: x for k, x in v.items() if not k.startswith("$") and k not in arms}
+        for k in arms:
+            flat |= v[k] or {}
+        return {k.replace("_", "").lower(): normal(x) for k, x in flat.items()}
     if isinstance(v, list):
         return [normal(x) for x in v]
     if isinstance(v, str) and re.fullmatch(r"n-?\d+", v):

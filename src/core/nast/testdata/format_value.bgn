@@ -1,5 +1,5 @@
-# format の値が整数の要る所に来る形。nast2go は暗黙の変換を配列の長さだけで行い
-# (lowering/implicit_int)、ほかの所は理由つきで断る (backends/go/refuse_test.cmake)。
+# format の値が整数の要る所に来る形。配列の長さと明示の変換は、その format の
+# u64() などを呼ぶ (lowering/implicit_int)。ほかの所は理由つきで断る (backends/go/refuse_test.cmake)。
 format Leb:
     value :u64
     fn u64() -> u64:
@@ -10,7 +10,7 @@ fn take(x :u64) -> u64:
 
 format ExplicitCast:
     len :Leb
-    data :[u64(len)]u8
+    data :[u64(len)]u8   # 通る
 
 format Arg:
     len :Leb
@@ -37,4 +37,4 @@ format Idx:
 
 format Len:
     len :Leb
-    data :[len]u8   # これだけは通る
+    data :[len]u8   # 通る
