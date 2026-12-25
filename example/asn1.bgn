@@ -107,7 +107,10 @@ format Len:
             len_of_len := size() - 1
             output.put(u8(0x80 | len_of_len))
             for len_of_len > 0:
-                output.put(u8(len >> (len_of_len - 1) * 8))
+                # §8.1.3.5: the subsequent octets, most significant first. `>>` and `*` are of the
+                # same precedence, so the shift count is in parentheses; the octet is masked, not left
+                # to the cast.
+                output.put(u8((len >> ((len_of_len - 1) * 8)) & 0xff))
                 len_of_len = len_of_len - 1
 
     fn decode():
@@ -116,6 +119,9 @@ format Len:
         if val < 0x80:
             len = val
         else:
+            # §8.1.3.5 c): the initial octet 0xFF shall not be used
+            if val == 0xff:
+                error("the initial length octet 0xFF is reserved")
             len_of_len := val & 0x7f
             len = 0
             for len_of_len > 0:

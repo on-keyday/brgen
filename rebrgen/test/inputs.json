@@ -3918,5 +3918,77 @@
         "source": "$WORK_DIR/../example/ttf.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "real_asn1_integer_300",
+        "binary": "$WORK_DIR/test/binary_data/real_files/asn1_integer_300.dat",
+        "format_name": "Integer",
+        "source": "$WORK_DIR/../example/asn1.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "real_asn1_octets_100",
+        "binary": "$WORK_DIR/test/binary_data/real_files/asn1_octets_100.dat",
+        "format_name": "TLV",
+        "source": "$WORK_DIR/../example/asn1.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "real_asn1_octets_200",
+        "binary": "$WORK_DIR/test/binary_data/real_files/asn1_octets_200.dat",
+        "format_name": "TLV",
+        "source": "$WORK_DIR/../example/asn1.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "real_asn1_octets_300",
+        "binary": "$WORK_DIR/test/binary_data/real_files/asn1_octets_300.dat",
+        "format_name": "TLV",
+        "source": "$WORK_DIR/../example/asn1.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "real_asn1_octets_300_cut",
+        "binary": "$WORK_DIR/test/binary_data/real_files/asn1_octets_300_cut.dat",
+        "format_name": "TLV",
+        "source": "$WORK_DIR/../example/asn1.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "real_asn1_sequence",
+        "binary": "$WORK_DIR/test/binary_data/real_files/asn1_sequence.dat",
+        "format_name": "TLV",
+        "source": "$WORK_DIR/../example/asn1.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "real_asn1_identifier_tag_100",
+        "binary": "$WORK_DIR/test/binary_data/real_files/asn1_identifier_tag_100.dat",
+        "format_name": "Identifier",
+        "source": "$WORK_DIR/../example/asn1.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "real_asn1_identifier_tag_200",
+        "binary": "$WORK_DIR/test/binary_data/real_files/asn1_identifier_tag_200.dat",
+        "format_name": "Identifier",
+        "source": "$WORK_DIR/../example/asn1.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "real_asn1_length_ff",
+        "binary": "$WORK_DIR/test/binary_data/real_files/asn1_length_ff.dat",
+        "format_name": "Len",
+        "source": "$WORK_DIR/../example/asn1.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]

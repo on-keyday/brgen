@@ -14,6 +14,7 @@ out_dir = os.path.dirname(here)
 
 def make_all(tmp):
     subprocess.run(["go", "run", ".", tmp], cwd=os.path.join(here, "goimg"), check=True)
+    subprocess.run(["go", "run", ".", tmp], cwd=os.path.join(here, "goasn1"), check=True)
     subprocess.run([sys.executable, os.path.join(here, "py_make.py"), tmp], check=True)
     subprocess.run(["bash", os.path.join(here, "tool_make.sh"), tmp], check=True)
     subprocess.run([sys.executable, os.path.join(here, "rfc_make.py"), tmp], check=True)
@@ -119,6 +120,17 @@ def main():
             if stem == "lato":
                 write_dat("ttf_lato_directory_cut.dat", directory[:100], how + ": the table directory cut after 100 bytes\n(in the 6th table record)")
                 write_dat("ttf_lato_head_cut.dat", ttf[records[b"head"][0]:records[b"head"][0] + 40], how + ": the head table cut after 40 bytes")
+        der = "goasn1/main.go: encoding/asn1 Marshal (DER) of "
+        write_dat("asn1_integer_300.dat", r("integer_300.der"), der + "the INTEGER 300")
+        write_dat("asn1_octets_100.dat", r("octets_100.der"), der + "an OCTET STRING of 100 bytes: a length of the short form (X.690 §8.1.3.4)")
+        write_dat("asn1_octets_200.dat", r("octets_200.der"), der + "an OCTET STRING of 200 bytes: a length of the long form,\n1 subsequent octet (X.690 §8.1.3.5)")
+        octets_300 = r("octets_300.der")
+        write_dat("asn1_octets_300.dat", octets_300, der + "an OCTET STRING of 300 bytes: a length of the long form,\n2 subsequent octets")
+        write_dat("asn1_octets_300_cut.dat", octets_300[:100], der + "the OCTET STRING of 300 bytes, cut after 100 bytes")
+        write_dat("asn1_sequence.dat", r("sequence.der"), der + "SEQUENCE { INTEGER 5, UTF8String \"brgen\" }; the identifier octet\nis 0x30 (constructed, number 16)")
+        write_dat("asn1_identifier_tag_100.dat", r("tag_100.der")[2:4], der + "[100] EXPLICIT INTEGER inside a SEQUENCE: its identifier octets\nonly, a leading octet and 1 subsequent octet (X.690 §8.1.2.4)")
+        write_dat("asn1_identifier_tag_200.dat", r("tag_200.der")[2:5], der + "[200] EXPLICIT INTEGER inside a SEQUENCE: its identifier octets\nonly, a leading octet and 2 subsequent octets (X.690 §8.1.2.4)")
+        write_dat("asn1_length_ff.dat", b"\xff" + bytes(127), "made from X.690 §8.1.3.5 c): length octets whose initial octet is 0xFF, which shall not be used,\nfollowed by 127 zero octets")
         write_dat("png_rgba_3x2.dat", r("rgba_3x2.png"), "goimg/main.go: image/png of a 3x2 RGBA image")
         write_dat("gzip_name.dat", r("hello_name.gz"), "py_make.py: gzip.GzipFile with the file name hello.txt (FNAME) and mtime 1700000000")
         write_dat("gzip_no_name.dat", r("hello_noname.gz"), "py_make.py: gzip.compress, no file name, mtime 1700000000")
