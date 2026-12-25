@@ -1436,8 +1436,8 @@ feature_test/recurse_defs は定数の循環)。
 - 対象は読み書きの無い、失敗しない fn: input / output / state を触るもの、`error()` を
   含むもの、format を引数・戻り値に取るもの、format のメソッドは断る。呼び出しは失敗しない
   ので式のまま綴り、4 つの口で同じ
-- fn の中の式だけの文 (と assert) は、偽なら戻り値の型のゼロ値を返す (ADR 0033、ebm2go /
-  ebm2rust と同じ)。void の fn では断る。Go の規則で return に届かない本体 (値を返す
+- fn の中の式だけの文 (と assert) は、bool を返す fn では偽なら false を返す (ADR 0033)。
+  それ以外の fn は失敗を知らせられないので断る。Go の規則で return に届かない本体 (値を返す
   match の式で終わる fn など) も断る
 - 固定長の配列をスライスとして渡す (`<[]u8>(size)`) は `t.Size[:]` (ebm2go の
   `[]uint8(t.Size)` はコンパイルできない)。`for x in xs:` は `range`

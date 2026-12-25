@@ -406,10 +406,10 @@ namespace {
         // 暗黙の変換に置き換えて綴っている元の式 (レシーバとして綴るときは置き換えない)。
         std::set<std::uint32_t> implicit_open;
         // fn の本体を綴っている間だけ立つ。式だけの文 / assert は、偽なら戻り値の型の
-        // 既定値を返す (ADR 0033、nast2go と同じ)。void の fn では fn_zero が空。
+        // 型が bool なら false を返す (ADR 0033、nast2go と同じ)。bool でない fn は断る。
         bool in_function = false;
         Node<Type> fn_return;
-        std::string fn_zero;
+        bool fn_bool = false;
 
         std::string error_class() const {
             return mode == Mode::read ? "DecodeError" : "EncodeError";
@@ -1441,14 +1441,14 @@ namespace {
 
     // fn の中の検査: 偽なら戻り値の型の既定値を返す (ADR 0033、nast2go と同じ)。
     expected<void> TsPrinter::check_or_return(CodeWriter& w, Node<Expr> cond) {
-        if (fn_zero.empty()) {
-            return unexpect_loc_error(cond, "check in a fn without a return type (nothing to report the failure with)");
+        if (!fn_bool) {
+            return unexpect_loc_error(cond, "the fn can fail (a check in a fn that does not return bool)");
         }
         MAYBE(c, expr(cond));
         w.writeln("if (!(", c.text, ")) {");
         {
             auto sc = w.indent_scope();
-            w.writeln("return ", fn_zero, ";");
+            w.writeln("return false;");
         }
         w.writeln("}");
         return {};
@@ -2971,10 +2971,9 @@ namespace {
         std::string ret = "void";
         if (auto rt = r->return_type) {
             MAYBE(t, p.type_name(rt));
-            MAYBE(zero, p.default_value(rt));
             ret = t;
             p.fn_return = rt;
-            p.fn_zero = zero;
+            p.fn_bool = static_cast<bool>(strip_wrappers(a, rt).as_any<BoolType>());
             names_in(t, out.uses);
             if (!returns_on_all_paths(a, tables, r->body)) {
                 return unexpect_loc_error(fn, "fn {} may end without returning a value", name_of(a, fn));

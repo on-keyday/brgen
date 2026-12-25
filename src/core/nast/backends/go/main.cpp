@@ -315,10 +315,10 @@ namespace {
         // 暗黙の変換に置き換えて綴っている元の式 (レシーバとして綴るときは置き換えない)。
         std::set<std::uint32_t> implicit_open;
         // fn の本体を綴っている間だけ立つ。式だけの文 / assert は、偽なら戻り値の
-        // 型のゼロ値を返す (ADR 0033)。void の fn では fn_zero が空。
+        // 型が bool なら false を返す (ADR 0033)。bool でない fn は失敗を知らせられないので断る。
         bool in_function = false;
         std::string fn_return;
-        std::string fn_zero;
+        bool fn_bool = false;
         // 今綴っている式を置く場所が要求するもの (backend/precedence.hpp)。Go は
         // .bgn と同じ層なので、効くのは別の木に差し替えて綴る所 (available /
         // 範囲との比較の lowering) だけ。
@@ -1189,14 +1189,14 @@ namespace {
 
     // fn の中の検査: 偽なら戻り値の型のゼロ値を返す (ADR 0033、ebm2go / ebm2rust と同じ)。
     expected<void> GoPrinter::check_or_return(CodeWriter& w, Node<Expr> cond) {
-        if (fn_zero.empty()) {
-            return unexpect_loc_error(cond, "check in a fn without a return type (nothing to report the failure with)");
+        if (!fn_bool) {
+            return unexpect_loc_error(cond, "the fn can fail (a check in a fn that does not return bool)");
         }
         MAYBE(c, expr(cond));
         w.writeln("if !(", c, ") {");
         {
             auto sc = w.indent_scope();
-            w.writeln("return ", fn_zero);
+            w.writeln("return false");
         }
         w.writeln("}");
         return {};
@@ -3004,19 +3004,7 @@ namespace {
         if (auto rt = r->return_type) {
             MAYBE(t, p.type_name(rt));
             p.fn_return = t;
-            auto st = strip_wrappers(a, rt);
-            if (st.as_any<BoolType>()) {
-                p.fn_zero = "false";
-            }
-            else if (t.starts_with("[]")) {
-                p.fn_zero = "nil";
-            }
-            else if (t.starts_with("[")) {
-                p.fn_zero = t + "{}";
-            }
-            else {
-                p.fn_zero = "0";  // 整数 / 浮動小数 / enum
-            }
+            p.fn_bool = static_cast<bool>(strip_wrappers(a, rt).as_any<BoolType>());
             if (!returns_on_all_paths(a, tables, r->body)) {
                 return unexpect_loc_error(fn, "fn {} may end without returning a value", name_of(a, fn));
             }

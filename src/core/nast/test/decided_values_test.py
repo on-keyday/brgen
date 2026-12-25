@@ -7,7 +7,8 @@
 確かめること:
   受け入れ  配列の期待値は全部の要素が満たす。`K ::= -2` は符号付き。`u8(-2)` は 254。
             半端な幅の cast / `!` / `-` はその幅で折り返す。文字列の定数。大きすぎる長さは error
-  断る      符号なしの値と負の値の比較、戻り値の型の無い fn の `return 値` は生成時の error
+  断る      符号なしの値と負の値の比較、戻り値の型の無い fn の `return 値` は生成時の error。
+            bool でない値を返す fn の中の、式だけの文
 """
 import pathlib
 import subprocess
@@ -96,6 +97,11 @@ def check_rejected(tool):
             r = run(text)
             if r.returncode == 0 or message not in r.stderr or f"a.bgn:{line + 1}:" not in r.stderr:
                 problems.append(f"{text!r}: want line {line + 1} {message!r}, got {r.returncode} {r.stderr}")
+        # 失敗しうる fn は、bool を返す物の他は、使う format ごと理由つきで飛ばす
+        for ret, value, skipped in [("u8", "x", True), ("bool", "true", False)]:
+            r = run(f"fn f(x :u8) -> {ret}:\n    x == 1\n    return {value}\nformat A:\n    x :u8\n    f(x) == {value}\n")
+            if r.returncode or ("skipped A: calls fn f, which was skipped: 3:7: the fn can fail" in r.stderr) != skipped:
+                problems.append(f"fn returning {ret} with a check: {r.returncode} {r.stderr}")
         r = run(ACCEPTED)
         if r.returncode or r.stderr:
             problems.append(f"{ACCEPTED!r}: {r.returncode} {r.stderr}")
