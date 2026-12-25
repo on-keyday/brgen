@@ -15,6 +15,7 @@ def make_all(tmp):
     subprocess.run(["go", "run", ".", tmp], cwd=os.path.join(here, "goimg"), check=True)
     subprocess.run([sys.executable, os.path.join(here, "py_make.py"), tmp], check=True)
     subprocess.run(["bash", os.path.join(here, "tool_make.sh"), tmp], check=True)
+    subprocess.run([sys.executable, os.path.join(here, "rfc_make.py"), tmp], check=True)
     subprocess.run(["java", "-Djava.awt.headless=true", os.path.join(here, "javaimg", "MakeImages.java"), tmp], check=True)
 
 
@@ -90,6 +91,15 @@ def main():
             write_dat(f"pe{bits}_optional_header.dat", pe[nt + 24:nt + 24 + opt_size], made + f",\nthe optional header ({opt_size} bytes, SizeOfOptionalHeader)")
             if bits == "64":
                 write_dat("pe64_optional_header_cut.dat", pe[nt + 24:nt + 24 + 100], made + ",\nthe optional header cut after 100 bytes")
+
+        made = "made by rfc_make.py from the structure in {} (the RFC has no example bytes): {}"
+        write_dat("icmp_echo.dat", r("icmp_echo.bin"), made.format("RFC 792 (Echo)", "an echo request, identifier 0x1234,\nsequence 1, data \"brgen\", with its checksum"))
+        write_dat("icmp_echo_reply.dat", r("icmp_echo_reply.bin"), made.format("RFC 792 (Echo Reply)", "the reply to it"))
+        write_dat("icmp_timestamp.dat", r("icmp_timestamp.bin"), made.format("RFC 792 (Timestamp)", "a timestamp request,\noriginate timestamp 3600000 ms"))
+        write_dat("icmpv6_echo.dat", r("icmpv6_echo.bin"), made.format("RFC 4443 §4.1 (Echo Request)", "identifier 0x1234,\nsequence 1, data \"brgen\"; the checksum, over a pseudo-header (§2.3), is left 0"))
+        write_dat("arp_request.dat", r("arp_request.bin"), made.format("RFC 826", "an Ethernet / IPv4 request for 192.0.2.2\nfrom 192.0.2.1"))
+        write_dat("arp_reply.dat", r("arp_reply.bin"), made.format("RFC 826", "the reply to it"))
+        write_dat("arp_cut.dat", r("arp_request.bin")[:20], made.format("RFC 826", "the request cut after 20 bytes\n(in the target hardware address)"))
 
         tif = r("rgb_3x2.tif")
         write_dat("tiff_header.dat", tif[:8], "javaimg/MakeImages.java: ImageIO tiff of a 3x2 RGB image (big endian, MM), the first 8 bytes")

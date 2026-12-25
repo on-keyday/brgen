@@ -1,0 +1,4 @@
+# made by rfc_make.py from the structure in RFC 792 (Timestamp) (the RFC has no example bytes): a timestamp request,
+# originate timestamp 3600000 ms
+0d 00 f2 12 12 34 00 02 00 36 ee 80 00 00 00 00
+00 00 00 00

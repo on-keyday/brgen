@@ -3454,5 +3454,61 @@
         "source": "$WORK_DIR/../example/pe_header.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "real_icmp_echo",
+        "binary": "$WORK_DIR/test/binary_data/real_files/icmp_echo.dat",
+        "format_name": "ICMPv4Packet",
+        "source": "$WORK_DIR/../example/icmp.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "real_icmp_echo_reply",
+        "binary": "$WORK_DIR/test/binary_data/real_files/icmp_echo_reply.dat",
+        "format_name": "ICMPv4Packet",
+        "source": "$WORK_DIR/../example/icmp.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "real_icmp_timestamp",
+        "binary": "$WORK_DIR/test/binary_data/real_files/icmp_timestamp.dat",
+        "format_name": "ICMPv4Packet",
+        "source": "$WORK_DIR/../example/icmp.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "real_icmpv6_echo",
+        "binary": "$WORK_DIR/test/binary_data/real_files/icmpv6_echo.dat",
+        "format_name": "ICMPv6Packet",
+        "source": "$WORK_DIR/../example/icmp.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "real_arp_request",
+        "binary": "$WORK_DIR/test/binary_data/real_files/arp_request.dat",
+        "format_name": "ArpPacket",
+        "source": "$WORK_DIR/../example/arp.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "real_arp_reply",
+        "binary": "$WORK_DIR/test/binary_data/real_files/arp_reply.dat",
+        "format_name": "ArpPacket",
+        "source": "$WORK_DIR/../example/arp.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "real_arp_cut",
+        "binary": "$WORK_DIR/test/binary_data/real_files/arp_cut.dat",
+        "format_name": "ArpPacket",
+        "source": "$WORK_DIR/../example/arp.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]

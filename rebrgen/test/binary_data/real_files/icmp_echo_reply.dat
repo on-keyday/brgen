@@ -1,0 +1,2 @@
+# made by rfc_make.py from the structure in RFC 792 (Echo Reply) (the RFC has no example bytes): the reply to it
+00 00 b5 f2 12 34 00 01 62 72 67 65 6e

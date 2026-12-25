@@ -1,0 +1,3 @@
+# made by rfc_make.py from the structure in RFC 792 (Echo) (the RFC has no example bytes): an echo request, identifier 0x1234,
+# sequence 1, data "brgen", with its checksum
+08 00 ad f2 12 34 00 01 62 72 67 65 6e
