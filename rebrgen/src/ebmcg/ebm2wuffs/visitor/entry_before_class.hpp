@@ -430,6 +430,43 @@ DEFINE_VISITOR(entry_before) {
         }
         return from_weak(*sub);
     };
+    // The RuntimeState companion of ADR 0039 (lower_runtime_state) carries the
+    // offset of the input for the generators that count it themselves. Wuffs
+    // takes no struct as an in-param, and needs none: the offset is the
+    // reader's position() (get_stream_offset_custom, ADR 0059). So its
+    // parameter, its argument, the local the wrapper makes of it, the stores
+    // into that local and the struct itself are left out; any other read of it
+    // is an error at generation. The struct is known by the type of the
+    // parameters ebmgen marks is_runtime_state.
+    auto runtime_state_structs = std::make_shared<std::optional<std::unordered_set<std::uint64_t>>>();
+    auto is_runtime_state_type = [runtime_state_structs](auto& c, ebm::TypeRef type) -> bool {
+        if (!*runtime_state_structs) {
+            std::unordered_set<std::uint64_t> found;
+            for (auto& stmt : c.module().module().statements) {
+                if (auto param = stmt.body.param_decl(); param && param->is_runtime_state()) {
+                    if (auto id = c.template get_field<"body.id">(param->param_type)) {
+                        found.insert(get_id(from_weak(*id)));
+                    }
+                }
+            }
+            *runtime_state_structs = std::move(found);
+        }
+        if (c.get_kind(type) != ebm::TypeKind::STRUCT) {
+            return false;
+        }
+        auto id = c.template get_field<"body.id">(type);
+        return id && (*runtime_state_structs)->contains(get_id(from_weak(*id)));
+    };
+    // A parameter or a local of the RuntimeState type.
+    auto is_runtime_state_decl = [is_runtime_state_type](auto& c, ebm::StatementRef ref) -> bool {
+        if (auto param = c.template get_field<"param_decl">(ref)) {
+            return param->is_runtime_state() || is_runtime_state_type(c, param->param_type);
+        }
+        if (auto var = c.template get_field<"var_decl">(ref)) {
+            return is_runtime_state_type(c, var->var_type);
+        }
+        return false;
+    };
     auto resolve_io = [is_subrange_var](auto& c, ebm::StatementRef io_ref) -> expected<IoWindow> {
         IoWindow io;
         if (auto sub = is_subrange_var(c, io_ref)) {
@@ -556,7 +593,7 @@ DEFINE_VISITOR(entry_before) {
         return unexpect_error("wuffs: a call of {}{}, which is left out because {}", c.identifier(fn_ref), where, reason);
     };
 
-    auto collect_hoisted = [native_scalar, is_subrange_var](auto& c, ebm::StatementRef body) -> expected<HoistedVars> {
+    auto collect_hoisted = [native_scalar, is_subrange_var, is_runtime_state_decl](auto& c, ebm::StatementRef body) -> expected<HoistedVars> {
         using namespace CODEGEN_NAMESPACE;
         HoistedVars result;
         std::unordered_set<std::uint64_t> seen;  // dedup hoisted VARIABLE_DECLs
@@ -586,6 +623,11 @@ DEFINE_VISITOR(entry_before) {
                     if (auto tk = vctx.get_kind(vctx.var_decl.var_type);
                         tk && (*tk == ebm::TypeKind::ENCODER_RETURN ||
                                *tk == ebm::TypeKind::DECODER_RETURN)) {
+                        return {};
+                    }
+                    // The RuntimeState local of a wrapper is left out (ADR 0039 in
+                    // Wuffs: is_runtime_state_type).
+                    if (is_runtime_state_decl(vctx, vctx.item_id)) {
                         return {};
                     }
                     // A subrange is not a reader but a window on its parent's
@@ -832,12 +874,16 @@ DEFINE_VISITOR(entry_before) {
     // Wuffs accesses function parameters through `args.`. An identifier that
     // resolves to a PARAMETER_DECL is rewritten to `args.<name>`; fields use
     // `this.` (self_value) and locals/constants stay bare.
-    config.identifier_custom = [&, is_subrange_var, resolve_io](Context_Expression_IDENTIFIER& ictx) -> expected<Result> {
+    config.identifier_custom = [&, is_subrange_var, resolve_io, is_runtime_state_decl](Context_Expression_IDENTIFIER& ictx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         // A subrange is the reader of its parent (ADR 0059, resolve_io).
         if (is_subrange_var(ictx, from_weak(ictx.id))) {
             MAYBE(io, resolve_io(ictx, from_weak(ictx.id)));
             return CODE(io.reader);
+        }
+        if (is_runtime_state_decl(ictx, from_weak(ictx.id))) {
+            return unexpect_error("wuffs: {} reads the runtime state of ADR 0039, which Wuffs does not keep (the offset of the input is the position of its reader)",
+                                  ictx.identifier(ictx.id));
         }
         if (auto kind = ictx.get_kind(ictx.id.id);
             kind && *kind == ebm::StatementKind::PARAMETER_DECL) {
@@ -869,7 +915,7 @@ DEFINE_VISITOR(entry_before) {
     // pass.
     config.param_visitor = [](Context_Statement_PARAMETER_DECL& pctx, Result type) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
-        if (pctx.param_decl.is_state_variable()) {
+        if (pctx.param_decl.is_state_variable() || pctx.param_decl.is_runtime_state()) {
             return CodeWriter{};
         }
         return CODE(pctx.identifier(), ": ", type.to_writer());
@@ -1929,6 +1975,17 @@ DEFINE_VISITOR(entry_before) {
         w.writeln(")");
         return w;
     };
+    // The RuntimeState struct of ADR 0039 is not written (is_runtime_state_type).
+    config.struct_decl_custom = [is_runtime_state_type, runtime_state_structs](Context_Statement_STRUCT_DECL& sctx) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        // the set is filled on the first look at a type
+        ebm::TypeRef none{};
+        (void)is_runtime_state_type(sctx, none);
+        if ((*runtime_state_structs)->contains(get_id(sctx.item_id))) {
+            return CodeWriter{};
+        }
+        return pass;
+    };
     config.struct_definition_start_wrapper =
         [&](Context_Statement_STRUCT_DECL& sctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
@@ -2024,8 +2081,17 @@ DEFINE_VISITOR(entry_before) {
     // behind. Here a vector field is not kept in the struct at all, its
     // elements go to the token_writer (field_decl_custom, ADR 0032), so there
     // is nothing to empty, and the field it would assign does not exist.
-    config.assignment_custom = [&](Context_Statement_ASSIGNMENT& actx) -> expected<Result> {
+    config.assignment_custom = [&, is_runtime_state_decl](Context_Statement_ASSIGNMENT& actx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
+        // A store into the RuntimeState local (`state.whole_input = input`),
+        // which is left out (is_runtime_state_type).
+        {
+            auto base = actx.get_kind(actx.target) == ebm::ExpressionKind::MEMBER_ACCESS ? actx.get_field<"body.base">(actx.target) : nullptr;
+            auto base_id = base && actx.get_kind(*base) == ebm::ExpressionKind::IDENTIFIER ? actx.get_field<"body.id">(*base) : nullptr;
+            if (base_id && is_runtime_state_decl(actx, from_weak(*base_id))) {
+                return CodeWriter{};
+            }
+        }
         if (actx.get_kind(actx.value) != ebm::ExpressionKind::DEFAULT_VALUE) {
             return pass;
         }
@@ -2467,8 +2533,12 @@ DEFINE_VISITOR(entry_before) {
         }
         return w;
     };
-    config.variable_decl_custom = [&, is_subrange_var](Context_Statement_VARIABLE_DECL& vctx) -> expected<Result> {
+    config.variable_decl_custom = [&, is_subrange_var, is_runtime_state_decl](Context_Statement_VARIABLE_DECL& vctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
+        // The RuntimeState local of a wrapper (is_runtime_state_type).
+        if (is_runtime_state_decl(vctx, vctx.item_id)) {
+            return CodeWriter{};
+        }
         // A subrange is set up where its SUB_BYTE_RANGE is (sub_byte_range_visitor).
         if (is_subrange_var(vctx, vctx.item_id)) {
             return CodeWriter{};
@@ -2982,6 +3052,13 @@ DEFINE_VISITOR(entry_before) {
                 else {
                     copy_in.push_back(std::format("{}.ebm2wuffs_win_start = {}", receiver, start));
                     copy_in.push_back(std::format("{}.ebm2wuffs_win_end1 = {}", receiver, end1));
+                }
+            }
+            // The RuntimeState argument (is_runtime_state_type) is not passed.
+            if (fn && i < fn->params.container.size()) {
+                if (auto param = cctx.get_field<"param_decl">(fn->params.container[i]); param && param->is_runtime_state()) {
+                    i++;
+                    continue;
                 }
             }
             MAYBE(arg_str, cctx.visit(arg));
