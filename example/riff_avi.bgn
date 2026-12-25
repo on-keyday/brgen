@@ -32,7 +32,7 @@ format AviMainHeader:
     dw_reserved :[4]u32                      # MUST be 0
 
 format AviStreamHeader:
-    # §strh chunk body — 64 bytes (with rcFrame). Corresponds to AVISTREAMHEADER.
+    # §strh chunk body — 56 bytes (cb; AVISTREAMHEADER is 64 with its fcc and cb). Corresponds to AVISTREAMHEADER.
     fcc_type :[4]u8                          # "vids" video / "auds" audio / "txts" subtitles / "mids" MIDI
     fcc_handler :[4]u8                       # codec FourCC (e.g. "DIV3", "XVID", "mpg4", "mp4v")
     dw_flags :u32                            # stream-specific flags (e.g. AVISF_DISABLED 0x1, AVISF_VIDEO_PALCHANGES 0x10000)
