@@ -1,5 +1,5 @@
-# Writes packets made from the structures in the RFCs (the RFCs have no bytes
-# of an example). Each value is chosen, not captured; the checksums are computed.
+# Writes packets and files made from the structures in the RFCs and Internet-Drafts
+# (they have no bytes of an example). Each value is chosen, not captured; the checksums are computed.
 # usage: python rfc_make.py <out dir>
 import os, struct, sys
 
@@ -58,3 +58,21 @@ mac1, mac2 = bytes.fromhex("020000000001"), bytes.fromhex("020000000002")
 ip1, ip2 = bytes([192, 0, 2, 1]), bytes([192, 0, 2, 2])
 w("arp_request.bin", struct.pack("!HHBBH", 1, 0x0800, 6, 4, 1) + mac1 + ip1 + bytes(6) + ip2)
 w("arp_reply.bin", struct.pack("!HHBBH", 1, 0x0800, 6, 4, 2) + mac2 + ip2 + mac1 + ip1)
+
+# draft-ietf-opsawg-pcap-09: big-endian pcap files (§3: the byte order is the writer's; §4.1:
+# A1 B2 C3 D4 is big-endian with microseconds, A1 B2 3C 4D with nanoseconds) of LinkType 101
+# (raw IPv4). The first Packet Record (§5) holds the ICMP echo request above in an IPv4 header;
+# the second holds the reply, cut to 24 octets by a length limit of the capture mechanism
+# (Captured Packet Length 24, Original Packet Length 33).
+def ipv4(src, dst, payload):
+    h = struct.pack("!BBHHHBBH4s4s", 0x45, 0, 20 + len(payload), 1, 0, 64, 1, 0, src, dst)
+    return h[:10] + struct.pack("!H", inet_checksum(h)) + h[12:] + payload
+
+
+request = ipv4(ip1, ip2, open(os.path.join(d, "icmp_echo.bin"), "rb").read())
+reply = ipv4(ip2, ip1, open(os.path.join(d, "icmp_echo_reply.bin"), "rb").read())
+for name, magic, frac in (("pcap_be_usec.bin", 0xA1B2C3D4, 500000), ("pcap_be_nsec.bin", 0xA1B23C4D, 500000000)):
+    header = struct.pack("!IHHIIII", magic, 2, 4, 0, 0, 65535, 101)
+    rec1 = struct.pack("!IIII", 1700000000, frac, len(request), len(request)) + request
+    rec2 = struct.pack("!IIII", 1700000001, 0, 24, len(reply)) + reply[:24]
+    w(name, header + rec1 + rec2)

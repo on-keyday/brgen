@@ -1,6 +1,7 @@
 format PcapHeader:
     magic :u32
-    magic == 0xa1b2c3d4 || magic == 0xa1b2cd34
+    # draft-ietf-opsawg-pcap-09 §4: 0xA1B2C3D4 (microseconds) or 0xA1B23C4D (nanoseconds)
+    magic == 0xa1b2c3d4 || magic == 0xa1b23c4d || magic == 0xa1b2cd34
     version_major :u16
     version_minor :u16
     thiszone :i32

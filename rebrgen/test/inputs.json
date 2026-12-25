@@ -3990,5 +3990,77 @@
         "source": "$WORK_DIR/../example/asn1.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "real_pcap_be_usec_header",
+        "binary": "$WORK_DIR/test/binary_data/real_files/pcap_be_usec_header.dat",
+        "format_name": "PcapHeader",
+        "source": "$WORK_DIR/../example/pcap.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "real_pcap_be_nsec_header",
+        "binary": "$WORK_DIR/test/binary_data/real_files/pcap_be_nsec_header.dat",
+        "format_name": "PcapHeader",
+        "source": "$WORK_DIR/../example/pcap.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "real_pcap_be_usec_record",
+        "binary": "$WORK_DIR/test/binary_data/real_files/pcap_be_usec_record.dat",
+        "format_name": "PcapRecord",
+        "source": "$WORK_DIR/../example/pcap.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "real_pcap_be_usec_record_truncated",
+        "binary": "$WORK_DIR/test/binary_data/real_files/pcap_be_usec_record_truncated.dat",
+        "format_name": "PcapRecord",
+        "source": "$WORK_DIR/../example/pcap.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "real_pcap_be_nsec_record",
+        "binary": "$WORK_DIR/test/binary_data/real_files/pcap_be_nsec_record.dat",
+        "format_name": "PcapRecord",
+        "source": "$WORK_DIR/../example/pcap.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "real_pcap_header_cut",
+        "binary": "$WORK_DIR/test/binary_data/real_files/pcap_header_cut.dat",
+        "format_name": "PcapHeader",
+        "source": "$WORK_DIR/../example/pcap.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "real_pcap_bad_magic",
+        "binary": "$WORK_DIR/test/binary_data/real_files/pcap_bad_magic.dat",
+        "format_name": "PcapHeader",
+        "source": "$WORK_DIR/../example/pcap.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "real_pcap_record_cut",
+        "binary": "$WORK_DIR/test/binary_data/real_files/pcap_record_cut.dat",
+        "format_name": "PcapRecord",
+        "source": "$WORK_DIR/../example/pcap.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "real_pcap_be_nsec_record_truncated",
+        "binary": "$WORK_DIR/test/binary_data/real_files/pcap_be_nsec_record_truncated.dat",
+        "format_name": "PcapRecord",
+        "source": "$WORK_DIR/../example/pcap.bgn",
+        "failure_case": false,
+        "hex": true
     }
 ]

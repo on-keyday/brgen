@@ -184,6 +184,17 @@ def main():
                 write_dat("pe64_optional_header_cut.dat", pe[nt + 24:nt + 24 + 100], made + ",\nthe optional header cut after 100 bytes")
 
         made = "made by rfc_make.py from the structure in {} (the RFC has no example bytes): {}"
+        how = "made by rfc_make.py from draft-ietf-opsawg-pcap-09 (no example bytes there): a big-endian file of\nLinkType 101 (raw IPv4), " 
+        for unit in ("usec", "nsec"):
+            pcap = r(f"pcap_be_{unit}.bin")
+            what = how + ("microseconds (magic A1 B2 C3 D4, §4.1)" if unit == "usec" else "nanoseconds (magic A1 B2 3C 4D, §4.1)")
+            write_dat(f"pcap_be_{unit}_header.dat", pcap[:24], what + ": the File Header (§4)")
+            write_dat(f"pcap_be_{unit}_record.dat", pcap[24:24 + 16 + 33], what + ": the first Packet Record (§5), the ICMP echo\nrequest in IPv4")
+            write_dat(f"pcap_be_{unit}_record_truncated.dat", pcap[24 + 16 + 33:], what + ": the second Packet Record, the reply cut to\n24 octets (Captured Packet Length 24, Original Packet Length 33)")
+        pcap = r("pcap_be_usec.bin")
+        write_dat("pcap_header_cut.dat", pcap[:20], how + "microseconds: the File Header cut after 20 octets")
+        write_dat("pcap_bad_magic.dat", b"\xa1\xb2\xc3\xd5" + pcap[4:24], how + "microseconds: the File Header with the magic number\nA1 B2 C3 D5, which is neither of §4")
+        write_dat("pcap_record_cut.dat", pcap[24:24 + 16 + 20], how + "microseconds: the first Packet Record cut in its data")
         write_dat("ntp_client.dat", r("ntp_client.bin"), made.format("RFC 5905 §7.3", "a client request (LI 0, VN 4,\nmode 3, poll 6, precision -20) with only the transmit timestamp"))
         write_dat("ntp_server.dat", r("ntp_server.bin"), made.format("RFC 5905 §7.3", "the reply of a stratum 2 server\n(mode 4) with reference ID 192.0.2.1"))
         write_dat("ntp_header_cut.dat", r("ntp_server.bin")[:44], made.format("RFC 5905 §7.3", "the reply cut after 44 bytes\n(in the transmit timestamp)"))

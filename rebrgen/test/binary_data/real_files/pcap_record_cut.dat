@@ -1,0 +1,5 @@
+# made by rfc_make.py from draft-ietf-opsawg-pcap-09 (no example bytes there): a big-endian file of
+# LinkType 101 (raw IPv4), microseconds: the first Packet Record cut in its data
+65 53 f1 00 00 07 a1 20 00 00 00 21 00 00 00 21
+45 00 00 21 00 01 00 00 40 01 f6 d7 c0 00 02 01
+c0 00 02 02
