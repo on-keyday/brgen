@@ -48,6 +48,14 @@ byte 境界で始まりも終わりもしない bit group の中の format は g
 (transform/bit_fields.cpp) ので、中の format の encode にある ENCODE_INT_RANGE (これだけ。ほかの LENGTH_CHECK を持つ
 format は今までどおり group に入れない) を group の側で `outer.inner.x` に付け替えて作り直し、1 bit も書かないうちに全部を検査する。
 
+検査は既定で入れ、速さのために外せる (意味を揃える処理は既定で入れ、外すのは使う人が選ぶ)。読む順は
+`.bgn` の `config.<lang>.no_encode_range_check` → ジェネレーターの `--no-encode-range-check` → 既定 (検査あり) で、
+共有の knob (`ebmcodegen::util::no_encode_range_check`) を既定の Statement_LENGTH_CHECK が 1 か所で読むので、全言語で効く。
+外すと、幅に入らない値は上位の bit が消えて書かれるか (Java、Scala、C#、Ruby、TypeScript、C++ など)、言語の側の error になる
+(Python の 1 byte の field の `ValueError`)。ビットフィールドは encode の mask が残るので、隣の bit は壊れない。
+外せるのは ENCODE_INT_RANGE だけで、ENCODE_VECTOR_LENGTH などの長さ、配列の境界、setter の検査は外せない。
+検査なしに比べた encode の時間 (7 回の中央値) は、Python で BGP UPDATE 1.32 倍、50 個の LSA header の OSPFv3 database description 1.23 倍、Java で 1.09 倍と 0.97 倍 (Java は誤差の内)。
+
 ## これは X を意味しない
 
 - **mask をやめる、という意味ではない。** 検査を省いた言語でも、encode の mask はそのまま残す。

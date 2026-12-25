@@ -117,9 +117,29 @@ def case_name(fmt, field, index, value) -> str:
     return f"{fmt}.{field}{'' if index is None else f'[{index}]'}={value}"
 
 
+# --no-encode-range-check: the generators leave the checks out. A value that does not fit
+# then either loses its upper bits or meets an error of the language, but a field of a bit
+# group must still not reach its neighbours: it is written as the value cut to its width
+# (REFERENCE case), byte for byte where the runner prints the bytes.
+NO_CHECK = False
+BIT_FIELDS = {"g": (False, 3), "h": (True, 5), "inner.p": (False, 3), "inner.k": (False, 2), "inner.q": (True, 3)}
+REFERENCE = "~cut"
+
+
+def cut(field: str, value: int) -> int:
+    signed, bits = BIT_FIELDS[field]
+    v = value & ((1 << bits) - 1)
+    return v - (1 << bits) if signed and v >> (bits - 1) else v
+
+
 def cases(lang: str):
-    return [(case_name(fmt, field, index, value), fmt, field, index, value, ok)
-            for fmt, field, index, value, ok in CASES if holds(lang, field, value)]
+    result = [(case_name(fmt, field, index, value), fmt, field, index, value, ok)
+              for fmt, field, index, value, ok in CASES if holds(lang, field, value)]
+    if NO_CHECK:
+        result += [(case_name(fmt, field, index, value) + REFERENCE, fmt, field, index, cut(field, value), True)
+                   for fmt, field, index, value, ok in CASES
+                   if not ok and field in BIT_FIELDS and holds(lang, field, value) and holds(lang, field, cut(field, value))]
+    return result
 
 
 def lvalue(obj: str, field: str, index) -> str:
@@ -129,7 +149,7 @@ def lvalue(obj: str, field: str, index) -> str:
 def run_python(dir: pl.Path, ebm: pl.Path) -> list:
     (dir / "probe.py").write_bytes(generate("python", ebm))
     lines = ["import io", "import probe", "def t(name, make, set_):", "    o = make()", "    set_(o)",
-             "    try:", "        o.encode(io.BytesIO())", "        print('CASE', name, 'ok')",
+             "    try:", "        b = io.BytesIO()", "        o.encode(b)", "        print('CASE', name, 'ok', b.getvalue().hex())",
              "    except Exception as e:", "        print('CASE', name, 'fail', type(e).__name__, e)"]
     for name, fmt, field, index, value, _ in cases("python"):
         owner, _, name_ = field.rpartition(".")
@@ -173,15 +193,17 @@ def java_literal(lang: str, field: str, value: int) -> str:
 def run_java(dir: pl.Path, ebm: pl.Path) -> list:
     (dir / "BgnGenerated.java").write_bytes(generate("java", ebm))
     lines = ["public class Main {",
-             "    static void t(String name, Object o, Runnable set, Runnable encode) {",
+             "    static void t(String name, Object o, Runnable set, java.util.function.Supplier<byte[]> encode) {",
              "        set.run();",
-             "        try {", "            encode.run();", "            System.out.println(\"CASE \" + name + \" ok\");",
+             "        try {", "            byte[] b = encode.get();", "            StringBuilder h = new StringBuilder();",
+             "            for (byte x : b) { h.append(String.format(\"%02x\", x)); }",
+             "            System.out.println(\"CASE \" + name + \" ok \" + h);",
              "        } catch (Exception e) {", "            System.out.println(\"CASE \" + name + \" fail \" + e);", "        }",
              "    }", "    public static void main(String[] args) {"]
     for i, (name, fmt, field, index, value, _) in enumerate(cases("java")):
         lines.append(f"        BgnGenerated.{fmt} o{i} = new BgnGenerated.{fmt}();")
         lines.append(f"        t(\"{name}\", o{i}, () -> {{ {lvalue(f'o{i}', field, index)} = {java_literal('java', field, value)}; }}, "
-                     f"() -> o{i}.encode(new java.io.ByteArrayOutputStream()));")
+                     f"() -> {{ var out = new java.io.ByteArrayOutputStream(); o{i}.encode(out); return out.toByteArray(); }});")
     lines += ["    }", "}"]
     (dir / "Main.java").write_text("\n".join(lines) + "\n")
     return [["javac", "BgnGenerated.java", "Main.java"], ["java", "-cp", dir, "Main"]]
@@ -311,8 +333,11 @@ RUNNERS = {"python": run_python, "ruby": run_ruby, "ts": run_ts, "java": run_jav
            "csharp": run_csharp, "cpp": run_cpp, "c": run_c, "lua": run_lua, "php": run_php}
 
 
+GENERATOR_FLAGS = []
+
+
 def generate(lang: str, ebm: pl.Path) -> bytes:
-    return sp.run([WORK_DIR / "tool" / f"ebm2{lang}", "-i", ebm], check=True, capture_output=True).stdout
+    return sp.run([WORK_DIR / "tool" / f"ebm2{lang}", "-i", ebm, *GENERATOR_FLAGS], check=True, capture_output=True).stdout
 
 
 def check(lang: str, output: str) -> int:
@@ -320,15 +345,29 @@ def check(lang: str, output: str) -> int:
     for line in output.splitlines():
         if line.startswith("CASE "):
             parts = line.split(" ", 3)
-            got[parts[1]] = parts[2] == "ok"
+            got[parts[1]] = (parts[2] == "ok", parts[3] if len(parts) > 3 else "")
     fails = 0
-    for name, _, _, _, _, ok in cases(lang):
+    for name, _, field, _, _, ok in cases(lang):
+        note = ""
         if name not in got:
             result = "MISSING"
+        elif not NO_CHECK or ok:
+            result = "PASS" if got[name][0] == ok else "FAIL"
+        elif "does not fit" in got[name][1]:
+            result = "FAIL"  # the check is still there
+        elif field in BIT_FIELDS:
+            # written, cut to the width of the field (the same bytes as the cut value)
+            reference = got.get(name + REFERENCE)
+            same = reference is None or not reference[1] or reference[1] == got[name][1]
+            result = "PASS" if got[name][0] and same else "FAIL"
+            note = got[name][1]
         else:
-            result = "PASS" if got[name] == ok else "FAIL"
+            result = "PASS"  # whatever the language does with it, reported below
+            note = got[name][1][:60]
         fails += result != "PASS"
-        print(f"{lang:7} {name:22} want={'ok' if ok else 'fail':4} got={'-' if name not in got else ('ok' if got[name] else 'fail'):4} {result}")
+        shown = '-' if name not in got else ('ok' if got[name][0] else 'fail')
+        want = 'ok' if ok else ('fail' if not NO_CHECK else 'any')
+        print(f"{lang:7} {name:27} want={want:4} got={shown:4} {result} {note}")
     return fails
 
 
@@ -337,7 +376,13 @@ def main() -> int:
     parser.add_argument("-l", "--languages", default=",".join(LANGUAGES))
     parser.add_argument("--keep", action="store_true", help="keep the work directory")
     parser.add_argument("--ebmgen", default=str(WORK_DIR / "tool" / "ebmgen"), help="the ebmgen to test (default: tool/ebmgen)")
+    parser.add_argument("--no-encode-range-check", action="store_true",
+                        help="generate without the checks and see that a field of a bit group is cut to its width")
     args = parser.parse_args()
+    global NO_CHECK
+    if args.no_encode_range_check:
+        NO_CHECK = True
+        GENERATOR_FLAGS.append("--no-encode-range-check")
     os.environ["LD_LIBRARY_PATH"] = os.pathsep.join(filter(None, [str(WORK_DIR / "tool"), str(WORK_DIR.parent / "tool"), os.environ.get("LD_LIBRARY_PATH")]))
     work = pl.Path(tempfile.mkdtemp(prefix="encode_range_"))
     failed = []
