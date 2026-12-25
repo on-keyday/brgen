@@ -926,6 +926,46 @@ DEFINE_VISITOR(entry_before) {
             }
             return CODE("(not (", joined, "))");
         }
+        // `==` and `!=` take numbers only (lang/check/type.go): `x == true` on a
+        // base.bool does not check. Against a literal it is `x` or `not x`; two
+        // values are equal when both or neither hold.
+        if (bctx.bop == ebm::BinaryOp::equal || bctx.bop == ebm::BinaryOp::not_equal) {
+            MAYBE(left_expr, bctx.get(bctx.left));
+            MAYBE(left_type, bctx.get(left_expr.body.type));
+            if (left_type.body.kind == ebm::TypeKind::BOOL) {
+                const bool equal = bctx.bop == ebm::BinaryOp::equal;
+                auto literal = [&](ebm::ExpressionRef ref) -> std::optional<bool> {
+                    if (bctx.get_kind(ref) != ebm::ExpressionKind::LITERAL_BOOL) {
+                        return std::nullopt;
+                    }
+                    auto value = bctx.get_field<"body.bool_value">(ref);
+                    if (!value) {
+                        return std::nullopt;
+                    }
+                    return *value != 0;
+                };
+                auto left_literal = literal(bctx.left);
+                auto right_literal = literal(bctx.right);
+                if (left_literal || right_literal) {
+                    auto value_ref = right_literal ? bctx.left : bctx.right;
+                    bool constant = right_literal ? *right_literal : *left_literal;
+                    MAYBE(value, bctx.visit(value_ref));
+                    if (constant == equal) {
+                        return CODE("(", value.to_writer(), ")");
+                    }
+                    return CODE("(not (", value.to_writer(), "))");
+                }
+                MAYBE(left, bctx.visit(bctx.left));
+                MAYBE(right, bctx.visit(bctx.right));
+                auto l = left.to_string();
+                auto r = right.to_string();
+                auto same = std::format("(({} and {}) or ((not {}) and (not {})))", l, r, l, r);
+                if (equal) {
+                    return CODE(same);
+                }
+                return CODE("(not ", same, ")");
+            }
+        }
         if (bctx.bop != ebm::BinaryOp::left_shift && bctx.bop != ebm::BinaryOp::right_shift) {
             return pass;
         }
