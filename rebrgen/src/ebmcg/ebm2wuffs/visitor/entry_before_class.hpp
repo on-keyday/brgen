@@ -1237,6 +1237,12 @@ DEFINE_VISITOR(entry_before) {
         std::uint64_t mask = bit_width - 1;
         MAYBE(left_visited, bctx.visit(bctx.left));
         MAYBE(right, bctx.visit(bctx.right));
+        // In a const (`SIGNED = 1 << 0`) the operands are ideal numbers, which
+        // take the plain operator only.
+        if (bctx.config().in_const_value) {
+            const char* plain = (bctx.bop == ebm::BinaryOp::left_shift) ? " << " : " >> ";
+            return CODE("(", left_visited.to_writer(), plain, right.to_writer(), ")");
+        }
         // An integer literal is an ideal number in Wuffs, which cannot be
         // shifted by a non-ideal amount (`1 ~mod<< n`): give it the type of the
         // result. A cast around the literal is written bare (type_cast_custom),
@@ -1568,7 +1574,10 @@ DEFINE_VISITOR(entry_before) {
         for (auto& member_ref : ectx.enum_decl.members.container) {
             MAYBE(member_decl, ectx.get_field<"enum_member_decl">(member_ref));
             auto member_part = ebm2wuffs_enum_member_to_upper_snake(ectx.identifier(member_ref));
-            MAYBE(value_text, ectx.visit(member_decl.value));
+            ectx.config().in_const_value = true;
+            auto value_res = ectx.visit(member_decl.value);
+            ectx.config().in_const_value = false;
+            MAYBE(value_text, std::move(value_res));
             w.writeln("pub const ", enum_prefix, "_", member_part, " : ", base_type_w, " = ", value_text.to_writer());
         }
         return w;
@@ -1838,7 +1847,10 @@ DEFINE_VISITOR(entry_before) {
             if (is_nil(vctx.var_decl.initial_value)) {
                 return CODELINE("pub const ", cname, " : ", ctype.to_writer());
             }
-            MAYBE(cinit, vctx.visit(vctx.var_decl.initial_value));
+            vctx.config().in_const_value = true;
+            auto cinit_res = vctx.visit(vctx.var_decl.initial_value);
+            vctx.config().in_const_value = false;
+            MAYBE(cinit, std::move(cinit_res));
             return CODELINE("pub const ", cname, " : ", ctype.to_writer(), " = ", cinit.to_writer());
         }
         // Fallible-call result (encoder/decoder return type): the call propagates
