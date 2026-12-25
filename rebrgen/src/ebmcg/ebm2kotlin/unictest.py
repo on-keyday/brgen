@@ -1,0 +1,106 @@
+#!/usr/bin/env python3
+# Test logic for ebm2kotlin
+import sys
+import os
+import subprocess
+import shutil
+import fcntl
+import pathlib as pl
+
+import unictest_report
+
+
+# The compiler: kotlinc on PATH, else the path in the environment variable KOTLINC
+def find_kotlinc():
+    found = shutil.which("kotlinc")
+    if found:
+        return found
+    return os.environ.get("KOTLINC")
+
+
+def harness(format_name: str) -> str:
+    return f"""import kotlin.system.exitProcess
+
+fun main(args: Array<String>) {{
+    val input = java.io.File(args[0]).readBytes()
+    val obj = try {{
+        {format_name}.decode(input).first
+    }} catch (e: Throwable) {{
+        System.err.println("Decode error: $e")
+        exitProcess(10)
+    }}
+    val encoded = try {{
+        obj.encode()
+    }} catch (e: Throwable) {{
+        System.err.println("Encode error: $e")
+        exitProcess(20)
+    }}
+    java.io.File(args[1]).writeBytes(encoded)
+}}
+"""
+
+
+# The program of a format is built once for all the inputs of the source: the first test builds
+# it, and the others wait for it
+def build(kotlinc: str, target_file: pl.Path, format_name: str) -> tuple[pl.Path | None, str]:
+    runner_dir = target_file.parent
+    build_dir = runner_dir / f"kotlin_build_{format_name}"
+    jar = build_dir / "test_main.jar"
+    log = build_dir / "build.log"
+    build_dir.mkdir(exist_ok=True)
+    with open(build_dir / "lock", "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        if jar.exists():
+            return jar, ""
+        if log.exists():
+            return None, log.read_text()
+        main_file = build_dir / "test_main.kt"
+        main_file.write_text(harness(format_name))
+        source = build_dir / "test_target.kt"
+        shutil.copyfile(target_file, source)
+        cmd = [kotlinc, "-nowarn", "-include-runtime", "-d", jar.as_posix(), main_file.as_posix(), source.as_posix()]
+        print(f"Running: {' '.join(cmd)}", flush=True)
+        proc = subprocess.run(cmd, capture_output=True, text=True)
+        if proc.returncode != 0 or not jar.exists():
+            log.write_text(proc.stdout + proc.stderr)
+            return None, proc.stdout + proc.stderr
+        return jar, ""
+
+
+def main():
+    TEST_TARGET_FILE = sys.argv[1]
+    INPUT_FILE = sys.argv[2]
+    OUTPUT_FILE = sys.argv[3]
+    TEST_TARGET_FORMAT = sys.argv[4]
+
+    print(f"Testing {TEST_TARGET_FILE} with {INPUT_FILE} and {OUTPUT_FILE}")
+
+    kotlinc = find_kotlinc()
+    if kotlinc is None:
+        unictest_report.fail("compile", "no kotlinc on PATH and KOTLINC is not set", code=1)
+        sys.exit(1)
+
+    exe, errors = build(kotlinc, pl.Path(TEST_TARGET_FILE).resolve(), TEST_TARGET_FORMAT)
+    if exe is None:
+        print(errors)
+        unictest_report.fail("compile", errors, code=1)
+        sys.exit(1)
+
+    print(f"\nRunning: {exe} {INPUT_FILE} {OUTPUT_FILE}", flush=True)
+    proc = subprocess.run(["java", "-Xss16m", "-jar", exe.as_posix(), INPUT_FILE, OUTPUT_FILE], capture_output=True, text=True)
+    if proc.stdout:
+        print("--- stdout ---")
+        print(proc.stdout)
+    if proc.stderr:
+        print("--- stderr ---")
+        print(proc.stderr)
+    if proc.returncode != 0:
+        print(f"Test program failed with exit code {proc.returncode}")
+        # The program prints "Decode error: X" / "Encode error: X" to stderr and exits 10 / 20
+        phase = {10: "decode", 20: "encode"}.get(proc.returncode, "run")
+        unictest_report.fail(phase, proc.stderr, code=proc.returncode)
+    sys.exit(proc.returncode)
+
+
+if __name__ == "__main__":
+    main()
