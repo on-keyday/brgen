@@ -714,6 +714,17 @@ namespace ebm2rmw {
                             }
                             auto lval = std::get<std::uint64_t>(left.value);
                             auto rval = std::get<std::uint64_t>(right.value);
+                            if (instr.scratch & signed_operands) {
+                                using enum ebm::BinaryOp;
+                                if (*bop == less || *bop == less_or_eq || *bop == greater || *bop == greater_or_eq) {
+                                    stack_push(Value{std::uint64_t(op(std::int64_t(lval), std::int64_t(rval)))});
+                                    return ebmgen::expected<void>{};
+                                }
+                                if (*bop == right_shift) {
+                                    stack_push(Value{std::uint64_t(op(std::int64_t(lval), rval))});
+                                    return ebmgen::expected<void>{};
+                                }
+                            }
                             auto result = op(lval, rval);
                             stack_push(Value{result});
                             return ebmgen::expected<void>{};
@@ -764,6 +775,17 @@ namespace ebm2rmw {
                 };
                 switch (instr.instr.op) {
                     case ebm::OpCode::NOP:
+                        if (instr.scratch & int_type_flag) {
+                            if (stack.empty()) [[unlikely]] {
+                                return ebmgen::unexpect_error("stack underflow on a cast to an integer type");
+                            }
+                            auto value = stack_pop();
+                            value.as_int();
+                            if (!std::holds_alternative<std::uint64_t>(value.value)) [[unlikely]] {
+                                return ebmgen::unexpect_error("a cast to an integer type needs an integer: {}", instr.str_repr);
+                            }
+                            stack_push(Value{to_int_type(std::get<std::uint64_t>(value.value), instr.scratch)});
+                        }
                         break;
                     case ebm::OpCode::PUSH_SUB_INPUT: {
                         if (stack.empty()) {

@@ -23,6 +23,7 @@
 #include "../codegen.hpp"
 #include "ebm/extended_binary_module.hpp"
 #include <ebmcodegen/stub/ops_macros.hpp>
+#include "int_type.hpp"
 DEFINE_VISITOR(Expression_BINARY_OP) {
     using namespace CODEGEN_NAMESPACE;
     /*here to write the hook*/
@@ -70,7 +71,9 @@ DEFINE_VISITOR(Expression_BINARY_OP) {
         MAYBE_VOID(end_ok, jump_to_here(to_end));
         return Result{.str_repr = std::format("({} {} {})", left.str_repr, to_string(ctx.bop), right_repr)};
     }
+    const bool left_signed = extend_sign(ctx, ctx.left);
     MAYBE(right, ctx.visit(ctx.right));
+    const bool right_signed = extend_sign(ctx, ctx.right);
     auto str_repr = std::format("({} {} {})", left.str_repr, to_string(ctx.bop), right.str_repr);
     auto& back = ctx.config().env.access_instructions().back();
     // only a literal: the last instruction of an expression with branches is one of its results
@@ -86,6 +89,7 @@ DEFINE_VISITOR(Expression_BINARY_OP) {
     if (op == ebm::OpCode::NOP) {
         return ebmgen::unexpect_error("unsupported binary operation: {}", to_string(ctx.bop));
     }
-    ctx.config().env.add_instruction({.op = op}, str_repr);
+    const bool is_signed = ctx.bop == ebm::BinaryOp::right_shift ? left_signed : left_signed || right_signed;
+    ctx.config().env.add_instruction({.op = op}, str_repr, is_signed ? signed_operands : 0);
     return Result{.str_repr = str_repr};
 }

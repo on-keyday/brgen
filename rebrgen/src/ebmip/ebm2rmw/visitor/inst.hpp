@@ -13,6 +13,32 @@ namespace ebm2rmw {
     // the offset in the target is on the top of the stack, not in the instruction
     constexpr std::uint64_t read_offset_on_stack = std::uint64_t(1) << 33;
 
+    // The interpreter holds every integer in 64 bits. A NOP with this flag makes the top
+    // of the stack a value of an integer type: the lower bits of the scratch are its
+    // width, and int_type_signed extends the sign of it.
+    constexpr std::uint64_t int_type_flag = std::uint64_t(1) << 32;
+    constexpr std::uint64_t int_type_signed = std::uint64_t(1) << 33;
+
+    constexpr std::uint64_t to_int_type(std::uint64_t value, std::uint64_t int_type) {
+        auto bits = int_type & 0xffffffff;
+        if (bits == 0 || bits >= 64) {
+            return value;
+        }
+        auto mask = (std::uint64_t(1) << bits) - 1;
+        value &= mask;
+        if ((int_type & int_type_signed) && (value >> (bits - 1))) {
+            value |= ~mask;
+        }
+        return value;
+    }
+
+    static_assert(to_int_type(0x0f, int_type_flag | int_type_signed | 4) == ~std::uint64_t(0));
+    static_assert(to_int_type(0x17, int_type_flag | int_type_signed | 4) == 7);
+    static_assert(to_int_type(0x1ff, int_type_flag | 8) == 0xff);
+
+    // in the scratch of a comparison or a right shift: the operands are signed
+    constexpr std::uint64_t signed_operands = 1;
+
     struct Instruction {
         ebm::Instruction instr;
         std::string str_repr;
