@@ -5480,5 +5480,93 @@
         "source": "$WORK_DIR/../example/websocket.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "real_tar_gnu_ustar",
+        "binary": "$WORK_DIR/test/binary_data/real_files/tar_gnu_ustar.dat",
+        "format_name": "TarFile",
+        "source": "$WORK_DIR/../example/tar.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "real_tar_gnu_pax",
+        "binary": "$WORK_DIR/test/binary_data/real_files/tar_gnu_pax.dat",
+        "format_name": "TarFile",
+        "source": "$WORK_DIR/../example/tar.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "real_tar_python_ustar",
+        "binary": "$WORK_DIR/test/binary_data/real_files/tar_python_ustar.dat",
+        "format_name": "TarFile",
+        "source": "$WORK_DIR/../example/tar.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "real_tar_perl",
+        "binary": "$WORK_DIR/test/binary_data/real_files/tar_perl.dat",
+        "format_name": "TarFile",
+        "source": "$WORK_DIR/../example/tar.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "real_tar_npm",
+        "binary": "$WORK_DIR/test/binary_data/real_files/tar_npm.dat",
+        "format_name": "TarFile",
+        "source": "$WORK_DIR/../example/tar.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "real_tar_size_not_octal",
+        "binary": "$WORK_DIR/test/binary_data/real_files/tar_size_not_octal.dat",
+        "format_name": "TarFile",
+        "source": "$WORK_DIR/../example/tar.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "real_tar_size_digit_8",
+        "binary": "$WORK_DIR/test/binary_data/real_files/tar_size_digit_8.dat",
+        "format_name": "TarFile",
+        "source": "$WORK_DIR/../example/tar.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "real_tar_size_digit_after_end",
+        "binary": "$WORK_DIR/test/binary_data/real_files/tar_size_digit_after_end.dat",
+        "format_name": "TarFile",
+        "source": "$WORK_DIR/../example/tar.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "real_tar_size_no_digits",
+        "binary": "$WORK_DIR/test/binary_data/real_files/tar_size_no_digits.dat",
+        "format_name": "TarFile",
+        "source": "$WORK_DIR/../example/tar.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "real_tar_size_base256",
+        "binary": "$WORK_DIR/test/binary_data/real_files/tar_size_base256.dat",
+        "format_name": "TarFile",
+        "source": "$WORK_DIR/../example/tar.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "real_tar_cut",
+        "binary": "$WORK_DIR/test/binary_data/real_files/tar_cut.dat",
+        "format_name": "TarFile",
+        "source": "$WORK_DIR/../example/tar.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]

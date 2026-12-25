@@ -5,7 +5,7 @@
 #
 # usage: python make_dat.py
 # needs: go, python, java (ImageIO), gcc, ar, clang with the x86_64-pc-windows-msvc target,
-# ruby (the fonts of its rdoc gem), libzstd and liblz4
+# ruby (the fonts of its rdoc gem), libzstd and liblz4, GNU tar, perl (Archive::Tar), node with npm
 import os, subprocess, sys, tempfile
 
 here = os.path.dirname(os.path.abspath(__file__))
@@ -17,6 +17,7 @@ def make_all(tmp):
     subprocess.run(["go", "run", ".", tmp], cwd=os.path.join(here, "goasn1"), check=True)
     subprocess.run([sys.executable, os.path.join(here, "py_make.py"), tmp], check=True)
     subprocess.run(["bash", os.path.join(here, "tool_make.sh"), tmp], check=True)
+    subprocess.run(["bash", os.path.join(here, "tar_make.sh"), tmp], check=True)
     subprocess.run([sys.executable, os.path.join(here, "rfc_make.py"), tmp], check=True)
     subprocess.run([sys.executable, os.path.join(here, "lib_make.py"), tmp], check=True)
     subprocess.run(["java", "-Djava.awt.headless=true", os.path.join(here, "javaimg", "MakeImages.java"), tmp], check=True)
@@ -28,6 +29,31 @@ def write_dat(name, data, how):
             f.write("# " + line + "\n")
         for i in range(0, len(data), 16):
             f.write(" ".join(f"{b:02x}" for b in data[i:i + 16]) + "\n")
+
+
+def write_tar_dats(r):
+    # the first header and its data, without the padding to 512 bytes
+    def entry(data):
+        return data[:512 + int(data[124:136].strip(b" \0"), 8)]
+
+    for name, how in (
+        ("gnu_ustar", "GNU tar --format=ustar: the size is 11 digits and a NUL"),
+        ("gnu_pax", "GNU tar --format=pax: the extended header (typeflag x) and its records"),
+        ("python_ustar", "tarfile of python, USTAR_FORMAT"),
+        ("perl", "Archive::Tar of perl: the size has leading spaces"),
+        ("npm", "the tar package in npm: the size ends with a space and a NUL"),
+    ):
+        write_dat(f"tar_{name}.dat", entry(r(name + ".tar")), f"tar_make.sh: a header and its data by {how}")
+    ustar = entry(r("gnu_ustar.tar"))
+    for name, size, what in (
+        ("size_not_octal", b"0000000001x\0", "a letter in the size"),
+        ("size_digit_8", b"00000000018\0", "the digit 8 in the size"),
+        ("size_digit_after_end", b"0000000015\x000", "a digit after the NUL that ends the size"),
+        ("size_no_digits", bytes(12), "a size of NULs only"),
+        ("size_base256", bytes([0x80]) + (13).to_bytes(11, "big"), "the size in the base-256 form of GNU tar"),
+    ):
+        write_dat(f"tar_{name}.dat", ustar[:124] + size + ustar[136:], f"made from tar_gnu_ustar.dat: {what}")
+    write_dat("tar_cut.dat", ustar[:-1], "tar_make.sh: tar_gnu_ustar.dat without its last byte")
 
 
 def main():
@@ -287,6 +313,8 @@ def main():
         for kind, name in ((4, "STRUCT"), (3, "ARRAY"), (14, "VAR"), (15, "DATASEC")):
             write_dat(f"btf_header_type_{name.lower()}_be.dat", btf_be[:24] + types_be[kind],
                       made_btf.format("bpfeb", f"the header (24 bytes), then the btf_type of the first {name} (12 bytes);\nin the section, other types may come between them"))
+
+        write_tar_dats(r)
 
         deflate = r("hello_stored.deflate")
         write_dat("deflate_stored_body.dat", deflate[1:], "py_make.py: zlib raw deflate at level 0, one stored block: what follows the byte of BFINAL and BTYPE")

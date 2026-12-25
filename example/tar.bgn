@@ -1,9 +1,26 @@
 
+# A numeric field is octal digits ended by spaces or NULs (POSIX.1-2017, pax, "ustar
+# Interchange Format"). The digits are zero-filled there, but Archive::Tar of Perl
+# writes leading spaces. A field full of digits without an end is accepted too.
+# The base-256 form of GNU tar (the first byte is 0x80 or more) is not octal.
+fn is_octal(field :[]u8) -> bool:
+    digits := false
+    ended := false
+    for i := u64(0); i < field.length; i = i + 1:
+        if field[i] >= '0' && field[i] <= '7':
+            ended == false
+            digits = true
+        else:
+            field[i] == ' ' || (digits && field[i] == 0)
+            ended = digits
+    return digits
+
+# the value of a field for which is_octal is true
 fn oct2int(oct :[]u8) -> u64:
     res := u64(0)
     for i := u64(0); i < oct.length; i = i + 1:
-        oct[i] >= '0' && oct[i] <= '7'
-        res = res * 8 + u64(oct[i] - u8('0'))
+        if oct[i] >= '0' && oct[i] <= '7':
+            res = res * 8 + u64(oct[i] - u8('0'))
     return res
 
 
@@ -13,6 +30,7 @@ format TarFile:
     uid :[8]u8
     gid :[8]u8
     size :[12]u8
+    is_octal(<[]u8>(size)) == true
     mtime :[12]u8
     chksum :[8]u8
     type :u8

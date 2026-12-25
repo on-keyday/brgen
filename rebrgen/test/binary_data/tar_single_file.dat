@@ -1,7 +1,6 @@
 # tar.bgn / TarFile: one 512-byte ustar header followed by its payload.
-# oct2int() walks the size field comparing each byte against the character
-# literals '0' and '7', so every one of the 12 bytes must be an octal digit
-# (a NUL-terminated size, as real tar writers emit, would fail the assert).
+# The size is 12 digits without the space or NUL that should end it. The files in
+# real_files/tar_*.dat are the ones that tar writers make.
 68 65 6c 6c 6f 2e 74 78 74 00 00 00 00 00 00 00
 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
