@@ -1203,6 +1203,31 @@ DEFINE_VISITOR(entry_before) {
                     }
                     return {};
                 })
+                // A loop with a lowered form (a `for x in array` becomes a
+                // counter and a while loop) is generated from that form only,
+                // and its counter is declared there; generic traversal does not
+                // follow lowered_statement. Mirror generation.
+                .on([&](auto&& self, Context_Statement_LOOP_STATEMENT& lctx) -> expected<void> {
+                    auto& loop = lctx.loop;
+                    if (!is_nil(loop.lowered_statement.id)) {
+                        MAYBE_VOID(_l, lctx.visit<void>(self, loop.lowered_statement.id));
+                        return {};
+                    }
+                    if (auto init = loop.init(); init && !is_nil(*init)) {
+                        MAYBE_VOID(_i, lctx.visit<void>(self, *init));
+                    }
+                    if (auto item = loop.item_var(); item && !is_nil(*item)) {
+                        MAYBE_VOID(_v, lctx.visit<void>(self, *item));
+                    }
+                    if (auto c = loop.condition()) {
+                        MAYBE_VOID(_c, lctx.visit<void>(self, c->cond));
+                    }
+                    MAYBE_VOID(_b, lctx.visit<void>(self, loop.body));
+                    if (auto inc = loop.increment(); inc && !is_nil(*inc)) {
+                        MAYBE_VOID(_s, lctx.visit<void>(self, *inc));
+                    }
+                    return {};
+                })
                 .on_default_traverse_children()
                 .build();
         MAYBE_VOID(_, fctx.visit<void>(collector, fctx.func_decl.body));
