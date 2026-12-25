@@ -837,6 +837,9 @@ DEFINE_VISITOR(entry_before) {
                                      : tctx.type_cast_desc.source_expr;
         MAYBE(src, tctx.visit(src_expr_id));
         MAYBE(float_bits, float_field_bits(tctx));
+        if (float_bits && float_bits->bits == 16) {
+            return CODE(float_bits->to_float ? "f16ToFloat(" : "floatToF16(", src.to_writer(), ")");
+        }
         if (float_bits && float_bits->bits == 32) {
             // a u32 is a long here
             if (float_bits->to_float) {
@@ -1158,6 +1161,45 @@ DEFINE_VISITOR(entry_before) {
                     w.write("static ");
                 }
                 w.writeln(d.to_writer());
+            }
+            if (has_f16(pctx)) {
+                w.write_unformatted(R"(static float f16ToFloat(int bits) {
+    int sign = (bits & 0x8000) << 16;
+    int exponent = (bits >> 10) & 0x1f;
+    int fraction = bits & 0x3ff;
+    if (exponent == 0) {
+        float value = fraction / 16777216.0f;
+        return sign != 0 ? -value : value;
+    }
+    exponent = exponent == 0x1f ? 0xff : exponent + 112;
+    return java.lang.Float.intBitsToFloat(sign | (exponent << 23) | (fraction << 13));
+}
+// rounds to the nearest, and to even in the middle
+static int floatToF16(float value) {
+    int bits = java.lang.Float.floatToRawIntBits(value);
+    int sign = (bits >> 16) & 0x8000;
+    int rest = bits & 0x7fffffff;
+    if (rest > 0x7f800000) {
+        int fraction = (rest >> 13) & 0x3ff;
+        return (sign | 0x7c00 | (fraction != 0 ? fraction : 0x200));
+    }
+    if (rest >= 0x477ff000) {
+        return (sign | 0x7c00);
+    }
+    if (rest <= 0x33000000) {
+        return (sign);
+    }
+    int shift = 13;
+    if (rest >= 0x38800000) {
+        rest -= 0x38000000;
+    }
+    else {
+        shift = 126 - (rest >> 23);
+        rest = (rest & 0x7fffff) | 0x800000;
+    }
+    return (sign | ((rest + (1 << (shift - 1)) - 1 + ((rest >> shift) & 1)) >> shift));
+}
+)");
             }
         }
         w.writeln("}");

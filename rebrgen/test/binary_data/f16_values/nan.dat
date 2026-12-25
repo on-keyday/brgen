@@ -1,0 +1,1 @@
+7e01 017e 02 fe00 7fff ee # a NaN is not equal to itself; the bits of a NaN stay

@@ -63,6 +63,9 @@ DEFINE_VISITOR(Expression_TYPE_CAST) {
     }
     MAYBE(target_type_str, ctx.visit(ctx.type));
     MAYBE(float_bits, float_field_bits(ctx));
+    if (float_bits && float_bits->bits == 16) {
+        return CODE(float_bits->to_float ? "brgen_f16_to_f32(" : "brgen_f32_to_f16(", source_expr_str.to_writer(), ")");
+    }
     if (float_bits) {
         if (float_bits->to_float) {
             return CODE(target_type_str.to_writer(), "::from_bits(", source_expr_str.to_writer(), ")");

@@ -287,6 +287,21 @@ DEFINE_VISITOR(entry_before) {
             MAYBE(d, ctx.visit(stmt_ref));
             body.writeln(d.to_writer());
         }
+        if (has_f16(ctx)) {
+            // struct has the format "e", which loses the payload of a NaN
+            w.write_unformatted(R"(def _bgn_f16(bits):
+    if bits & 0x7fff > 0x7c00:
+        return struct.unpack(">d", struct.pack(">Q", (bits & 0x8000) << 48 | 0x7ff << 52 | (bits & 0x3ff) << 42))[0]
+    return struct.unpack(">e", struct.pack(">H", bits))[0]
+
+def _bgn_f16_bits(value):
+    if value != value:
+        bits = struct.unpack(">Q", struct.pack(">d", value))[0]
+        return bits >> 48 & 0x8000 | 0x7c00 | (bits >> 42 & 0x3ff or 0x200)
+    return struct.unpack(">H", struct.pack(">e", value))[0]
+
+)");
+        }
         if (ctx.config().converts_f32_bits) {
             // struct converts between f32 and the f64 that a float is, which sets the quiet bit
             w.writeln("# A signaling NaN in an f32 field becomes a quiet one: its bytes change after decode and encode.");
@@ -394,6 +409,9 @@ def _bgn_remaining(stream):
         MAYBE(float_bits, float_field_bits(ctx));
         if (float_bits) {
             MAYBE(source, ctx.visit(ctx.type_cast_desc.source_expr));
+            if (float_bits->bits == 16) {
+                return CODE(float_bits->to_float ? "_bgn_f16(" : "_bgn_f16_bits(", tidy_condition_brace(source.to_string()), ")");
+            }
             ctx.config().converts_f32_bits = ctx.config().converts_f32_bits || float_bits->bits == 32;
             const std::string_view integer = float_bits->bits == 32 ? ">I" : ">Q";
             const std::string_view floating = float_bits->bits == 32 ? ">f" : ">d";

@@ -294,6 +294,44 @@ namespace CODEGEN_NAMESPACE {
             return \unpack('P', \pack('e', $v))[1];
         }
 
+        public static function f16(int $bits): float
+        {
+            $sign = ($bits & 0x8000) << 48;
+            $exponent = ($bits >> 10) & 0x1f;
+            $fraction = $bits & 0x3ff;
+            if ($exponent === 0) {
+                $value = $fraction * 2.0 ** -24;
+                return $sign === 0 ? $value : -$value;
+            }
+            $exponent = $exponent === 0x1f ? 0x7ff : $exponent + 1008;
+            return self::f64($sign | ($exponent << 52) | ($fraction << 42));
+        }
+
+        // rounds to the nearest, and to even in the middle
+        public static function f16bits(float $v): int
+        {
+            $bits = self::f64bits($v);
+            $sign = ($bits >> 48) & 0x8000;
+            $rest = $bits & \PHP_INT_MAX;
+            if ($rest > 0x7ff0000000000000) {
+                return $sign | 0x7c00 | ((($rest >> 42) & 0x3ff) ?: 0x200);
+            }
+            if ($rest >= 0x40effe0000000000) {
+                return $sign | 0x7c00;
+            }
+            if ($rest <= 0x3e60000000000000) {
+                return $sign;
+            }
+            $shift = 42;
+            if ($rest >= 0x3f10000000000000) {
+                $rest -= 0x3f00000000000000;
+            } else {
+                $shift = 1051 - ($rest >> 52);
+                $rest = ($rest & 0xfffffffffffff) | 0x10000000000000;
+            }
+            return $sign | (($rest + (1 << ($shift - 1)) - 1 + (($rest >> $shift) & 1)) >> $shift);
+        }
+
         // the float of a u64
         public static function u2f(int $v): float
         {

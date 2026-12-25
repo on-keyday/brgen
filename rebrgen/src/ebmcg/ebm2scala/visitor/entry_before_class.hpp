@@ -842,6 +842,9 @@ DEFINE_VISITOR(entry_before) {
                                      : tctx.type_cast_desc.source_expr;
         MAYBE(src, tctx.visit(src_expr_id));
         MAYBE(float_bits, float_field_bits(tctx));
+        if (float_bits && float_bits->bits == 16) {
+            return CODE(float_bits->to_float ? "f16ToFloat(" : "floatToF16(", src.to_writer(), ")");
+        }
         if (float_bits && float_bits->bits == 32) {
             // a u32 is a long here
             if (float_bits->to_float) {
@@ -1289,6 +1292,36 @@ DEFINE_VISITOR(entry_before) {
                 }
                 pctx.config().decl_toplevel.clear();
                 w.writeln(d.to_writer());
+            }
+            if (has_f16(pctx)) {
+                w.write_unformatted(R"(def f16ToFloat(bits: Int): Float = {
+    val sign = (bits & 0x8000) << 16
+    val exponent = (bits >> 10) & 0x1f
+    val fraction = bits & 0x3ff
+    if (exponent == 0) {
+        val value = fraction / 16777216.0f
+        if (sign != 0) -value else value
+    }
+    else {
+        java.lang.Float.intBitsToFloat(sign | ((if (exponent == 0x1f) 0xff else exponent + 112) << 23) | (fraction << 13))
+    }
+}
+// rounds to the nearest, and to even in the middle
+def floatToF16(value: Float): Int = {
+    val bits = java.lang.Float.floatToRawIntBits(value)
+    val sign = (bits >> 16) & 0x8000
+    val rest = bits & 0x7fffffff
+    def round(v: Int, shift: Int): Int = (v + (1 << (shift - 1)) - 1 + ((v >> shift) & 1)) >> shift
+    if (rest > 0x7f800000) {
+        val fraction = (rest >> 13) & 0x3ff
+        sign | 0x7c00 | (if (fraction != 0) fraction else 0x200)
+    }
+    else if (rest >= 0x477ff000) sign | 0x7c00
+    else if (rest <= 0x33000000) sign
+    else if (rest >= 0x38800000) sign | round(rest - 0x38000000, 13)
+    else sign | round((rest & 0x7fffff) | 0x800000, 126 - (rest >> 23))
+}
+)");
             }
         }
         w.writeln("}");

@@ -20,6 +20,18 @@
             "variants": ["python", "ts", "ts-bigint", "ruby"]
         },
         {
+            "reason": "the bits of a NaN are not kept in an array of f16, as in one of f32: an element passes through an f64 in Java and an array of numbers in JavaScript, which makes a signalling NaN quiet",
+            "source": "f16_fields.bgn",
+            "kinds": ["encoded bytes"],
+            "variants": ["java", "ts", "ts-bigint"]
+        },
+        {
+            "reason": "the bits of a NaN are not kept in an array of f16, as in one of f32: an element passes through an f64 in Java and an array of numbers in JavaScript, which makes a signalling NaN quiet",
+            "source": "f16_values.bgn",
+            "kinds": ["encoded bytes"],
+            "variants": ["java", "ts", "ts-bigint"]
+        },
+        {
             "reason": "the rounding of a signed division is not decided: Python rounds down, the others round to zero",
             "source": "signed_division.bgn"
         },

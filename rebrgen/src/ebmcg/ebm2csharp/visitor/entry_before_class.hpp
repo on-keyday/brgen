@@ -884,6 +884,9 @@ DEFINE_VISITOR(entry_before) {
         MAYBE(src, tctx.visit(src_expr_id));
         MAYBE(float_bits, float_field_bits(tctx));
         if (float_bits) {
+            if (float_bits->bits == 16) {
+                return CODE(float_bits->to_float ? "F16ToSingle(" : "SingleToF16(", src.to_writer(), ")");
+            }
             const bool is_single = float_bits->bits == 32;
             return CODE("System.BitConverter.", float_bits->to_float ? (is_single ? "UInt32BitsToSingle" : "UInt64BitsToDouble") : (is_single ? "SingleToUInt32Bits" : "DoubleToUInt64Bits"),
                         "(", src.to_writer(), ")");
@@ -1220,6 +1223,45 @@ DEFINE_VISITOR(entry_before) {
                     w.write("static readonly ");
                 }
                 w.writeln(d.to_writer());
+            }
+            if (has_f16(pctx)) {
+                w.write_unformatted(R"(internal static float F16ToSingle(uint bits) {
+    uint sign = (bits & 0x8000u) << 16;
+    uint exponent = (bits >> 10) & 0x1fu;
+    uint fraction = bits & 0x3ffu;
+    if (exponent == 0) {
+        float value = fraction / 16777216.0f;
+        return sign != 0 ? -value : value;
+    }
+    exponent = exponent == 0x1fu ? 0xffu : exponent + 112u;
+    return System.BitConverter.UInt32BitsToSingle(sign | (exponent << 23) | (fraction << 13));
+}
+// rounds to the nearest, and to even in the middle
+internal static ushort SingleToF16(float value) {
+    uint bits = System.BitConverter.SingleToUInt32Bits(value);
+    uint sign = (bits >> 16) & 0x8000u;
+    uint rest = bits & 0x7fffffffu;
+    if (rest > 0x7f800000u) {
+        uint fraction = (rest >> 13) & 0x3ffu;
+        return (ushort)(sign | 0x7c00u | (fraction != 0 ? fraction : 0x200u));
+    }
+    if (rest >= 0x477ff000u) {
+        return (ushort)(sign | 0x7c00u);
+    }
+    if (rest <= 0x33000000u) {
+        return (ushort)(sign);
+    }
+    int shift = 13;
+    if (rest >= 0x38800000u) {
+        rest -= 0x38000000u;
+    }
+    else {
+        shift = 126 - (int)(rest >> 23);
+        rest = (rest & 0x7fffffu) | 0x800000u;
+    }
+    return (ushort)(sign | ((rest + (1u << (shift - 1)) - 1u + ((rest >> shift) & 1u)) >> shift));
+}
+)");
             }
         }
         w.writeln("}");

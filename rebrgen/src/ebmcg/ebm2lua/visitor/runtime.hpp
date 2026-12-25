@@ -128,6 +128,41 @@ function _bgn.float(x)
     return x + 0.0
 end
 
+-- the float of the bits of an f16
+function _bgn.f16(bits)
+    local sign, exponent, fraction = (bits & 0x8000) << 48, (bits >> 10) & 0x1f, bits & 0x3ff
+    if exponent == 0 then
+        local value = fraction * 2.0 ^ -24
+        return sign == 0 and value or -value
+    end
+    exponent = exponent == 0x1f and 0x7ff or exponent + 1008
+    return (string.unpack("<d", string.pack("<i8", sign | (exponent << 52) | (fraction << 42))))
+end
+
+-- the bits of an f16: rounds to the nearest, and to even in the middle
+function _bgn.f16bits(value)
+    local bits = string.unpack("<i8", string.pack("<d", value))
+    local sign, rest = (bits >> 48) & 0x8000, bits & 0x7fffffffffffffff
+    if rest > 0x7ff0000000000000 then
+        local fraction = (rest >> 42) & 0x3ff
+        return sign | 0x7c00 | (fraction == 0 and 0x200 or fraction)
+    end
+    if rest >= 0x40effe0000000000 then
+        return sign | 0x7c00
+    end
+    if rest <= 0x3e60000000000000 then
+        return sign
+    end
+    local shift = 42
+    if rest >= 0x3f10000000000000 then
+        rest = rest - 0x3f00000000000000
+    else
+        shift = 1051 - (rest >> 52)
+        rest = (rest & 0xfffffffffffff) | 0x10000000000000
+    end
+    return sign | ((rest + (1 << (shift - 1)) - 1 + ((rest >> shift) & 1)) >> shift)
+end
+
 -- the division of two u64
 function _bgn.udiv(a, b)
     if b == 0 then

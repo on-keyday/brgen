@@ -398,9 +398,12 @@ DEFINE_VISITOR(entry_before) {
     ctx.config().int_prefix = "int";
     ctx.config().uint_prefix = "uint";
     ctx.config().float_prefix = "float";
-    // Go has float32 and float64 only; there is no float16 type nor a conversion from its bits.
+    // Go has float32 and float64 only. An f16 is kept in a float32 (brgenF16ToFloat32).
     // Refuse other widths instead of emitting Go that does not compile.
     ctx.config().make_float_type = [](size_t bit_size) -> expected<Result> {
+        if (bit_size == 16) {
+            return Result("float32");
+        }
         if (bit_size != 32 && bit_size != 64) {
             return unexpect_error("unsupported float size: {} (Go has no {}-bit floating-point type)", bit_size, bit_size);
         }
@@ -1360,7 +1363,10 @@ DEFINE_VISITOR(entry_before) {
                 auto to = CODE("binary.", endian, ".Uint", size_str, "(", value_str.to_writer(), "[:])");
                 auto cast_str = target_type_str.to_string();
                 if (cast_str != "uint" + size_str) {
-                    if (cast_str.starts_with("float") && cast_str.substr(5) == size_str) {
+                    if (byte_size == 2 && ctx.is(ebm::TypeKind::FLOAT, target_type)) {
+                        to = CODE("brgenF16ToFloat32(", to, ")");
+                    }
+                    else if (cast_str.starts_with("float") && cast_str.substr(5) == size_str) {
                         // for float, we need to convert from uint to float
                         std::string float_cast_str = "math.Float" + size_str + "frombits";
                         ctx.config().imports.insert("math");

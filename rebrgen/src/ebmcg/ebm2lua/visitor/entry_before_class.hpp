@@ -206,6 +206,9 @@ DEFINE_VISITOR(entry_before) {
         MAYBE(float_bits, float_field_bits(ctx));
         if (float_bits) {
             MAYBE(source, ctx.visit(ctx.type_cast_desc.source_expr));
+            if (float_bits->bits == 16) {
+                return CODE(float_bits->to_float ? "_bgn.f16(" : "_bgn.f16bits(", source.to_writer(), ")");
+            }
             ctx.config().converts_f32_bits = ctx.config().converts_f32_bits || float_bits->bits == 32;
             const std::string_view integer = float_bits->bits == 32 ? "<I4" : "<i8";
             const std::string_view floating = float_bits->bits == 32 ? "<f" : "<d";

@@ -168,6 +168,10 @@ DEFINE_VISITOR(entry_before) {
     config.void_type = "()";
     config.property_setter_return_type = "Result<(), Error>";
     config.variant_prefix = "Variant";
+    // The f16 of Rust is not stable: the value is kept in an f32 (brgen_f16_to_f32)
+    config.make_float_type = [](size_t bit_size) -> expected<Result> {
+        return Result(std::format("f{}", bit_size == 16 ? 32 : bit_size));
+    };
     config.optional_type_wrapper = [](Result elem) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         return CODE("Option<", elem.to_writer(), ">");
@@ -1370,6 +1374,43 @@ DEFINE_VISITOR(entry_before) {
         }
         if (ctx.config().needs_peek_reader) {
             ebm2rust::write_peek_reader(w, ctx.flags().use_async, ctx.config().needs_peek_buf_reader, ctx.config().needs_peek_seek);
+            w.writeln();
+        }
+        if (has_f16(ctx)) {
+            w.write_unformatted(R"(#[allow(dead_code)]
+fn brgen_f16_to_f32(half: u16) -> f32 {
+    let bits = half as u32;
+    let sign = (bits & 0x8000) << 16;
+    let exponent = (bits >> 10) & 0x1f;
+    let fraction = bits & 0x3ff;
+    if exponent == 0 {
+        return f32::from_bits(sign | (fraction as f32 / 16777216.0).to_bits());
+    }
+    let exponent = if exponent == 0x1f { 0xff } else { exponent + 112 };
+    f32::from_bits(sign | (exponent << 23) | (fraction << 13))
+}
+// rounds to the nearest, and to even in the middle
+#[allow(dead_code)]
+fn brgen_f32_to_f16(value: f32) -> u16 {
+    let bits = value.to_bits();
+    let sign = (bits >> 16) & 0x8000;
+    let rest = bits & 0x7fffffff;
+    let round = |v: u32, shift: u32| (v + (1 << (shift - 1)) - 1 + ((v >> shift) & 1)) >> shift;
+    let half = if rest > 0x7f800000 {
+        let fraction = (rest >> 13) & 0x3ff;
+        0x7c00 | if fraction != 0 { fraction } else { 0x200 }
+    } else if rest >= 0x477ff000 {
+        0x7c00
+    } else if rest <= 0x33000000 {
+        0
+    } else if rest >= 0x38800000 {
+        round(rest - 0x38000000, 13)
+    } else {
+        round((rest & 0x7fffff) | 0x800000, 126 - (rest >> 23))
+    };
+    (sign | half) as u16
+}
+)");
             w.writeln();
         }
         if (ctx.config().needs_remaining_bytes) {

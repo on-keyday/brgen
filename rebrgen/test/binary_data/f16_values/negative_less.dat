@@ -1,0 +1,1 @@
+c000 003c a1 07 3c00 c000 0001 7bff 7c00 fc00 8000 ee # -2.0 < 1.0; 1.0, -2.0, the smallest subnormal, 65504, both infinities, -0.0

@@ -463,7 +463,7 @@ namespace ebm2llvm {
                 return LayoutInfo{8, 8};
             case ebm::TypeKind::FLOAT: {
                 MAYBE(bits, get_type_size_bit(ctx, type_ref));
-                return bits <= 32 ? LayoutInfo{4, 4} : LayoutInfo{8, 8};
+                return bits <= 16 ? LayoutInfo{2, 2} : bits <= 32 ? LayoutInfo{4, 4} : LayoutInfo{8, 8};
             }
             case ebm::TypeKind::VECTOR:
                 return LayoutInfo{24, 8};  // %Vec
@@ -787,6 +787,9 @@ DEFINE_VISITOR(entry_before) {
     };
 
     config.make_float_type = [](size_t bit_size) -> expected<Result> {
+        if (bit_size == 16) {
+            return Result("half");
+        }
         if (bit_size == 32) {
             return Result("float");
         }
@@ -1102,7 +1105,8 @@ DEFINE_VISITOR(entry_before) {
         auto target_llvm_type = target_type_str.to_string();
         auto bit_size = byte_size * 8;
         auto int_type = "i" + std::to_string(bit_size);
-        bool matching_float = (target_llvm_type == "float" && bit_size == 32) ||
+        bool matching_float = (target_llvm_type == "half" && bit_size == 16) ||
+                              (target_llvm_type == "float" && bit_size == 32) ||
                               (target_llvm_type == "double" && bit_size == 64);
         if (target_llvm_type != int_type && !matching_float) {
             return pass;
@@ -1115,7 +1119,7 @@ DEFINE_VISITOR(entry_before) {
         w.get().writeln(raw, " = load ", int_type, ", ptr ", source, ", align 1");
         MAYBE(adjusted, ebm2llvm::adjust_fixed_endian(ctx, raw, bit_size, ctx.endian_convert.endian()));
         auto value = adjusted;
-        if (target_llvm_type == "float" || target_llvm_type == "double") {
+        if (matching_float) {
             value = ebm2llvm::next_tmp(ctx);
             w.get().writeln(value, " = bitcast ", int_type, " ", adjusted, " to ", target_llvm_type);
         }
@@ -1583,7 +1587,7 @@ DEFINE_VISITOR(entry_before) {
                 // the getter and the setter of a union member cast to and from an optional
                 // of the float, which is rendered as the float itself
                 auto is_float_ty = [](const std::string& t) {
-                    return t == "float" || t == "double";
+                    return t == "half" || t == "float" || t == "double";
                 };
                 bool from_float = fk == ebm::TypeKind::FLOAT || is_float_ty(from_type.to_string());
                 bool to_float = tk == ebm::TypeKind::FLOAT || is_float_ty(to_type.to_string());
@@ -1593,7 +1597,7 @@ DEFINE_VISITOR(entry_before) {
                     if (fs == ts) {
                         return value_str;
                     }
-                    return emit_conv(ts == "double" ? "fpext" : "fptrunc");
+                    return emit_conv(ts == "double" || fs == "half" ? "fpext" : "fptrunc");
                 }
                 if (from_float && !to_float) {
                     return emit_conv(tk == ebm::TypeKind::INT ? "fptosi" : "fptoui");

@@ -5888,5 +5888,53 @@
         "source": "$WORK_DIR/src/test/fn_called_in_branch.bgn",
         "failure_case": false,
         "hex": true
+    },
+    {
+        "name": "f16_values_negative_less",
+        "binary": "$WORK_DIR/test/binary_data/f16_values/negative_less.dat",
+        "format_name": "F16Values",
+        "source": "$WORK_DIR/src/test/f16_values.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "f16_values_subnormal_less",
+        "binary": "$WORK_DIR/test/binary_data/f16_values/subnormal_less.dat",
+        "format_name": "F16Values",
+        "source": "$WORK_DIR/src/test/f16_values.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "f16_values_negative_order",
+        "binary": "$WORK_DIR/test/binary_data/f16_values/negative_order.dat",
+        "format_name": "F16Values",
+        "source": "$WORK_DIR/src/test/f16_values.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "f16_values_zeros_equal",
+        "binary": "$WORK_DIR/test/binary_data/f16_values/zeros_equal.dat",
+        "format_name": "F16Values",
+        "source": "$WORK_DIR/src/test/f16_values.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "f16_values_infinity",
+        "binary": "$WORK_DIR/test/binary_data/f16_values/infinity.dat",
+        "format_name": "F16Values",
+        "source": "$WORK_DIR/src/test/f16_values.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "f16_values_nan",
+        "binary": "$WORK_DIR/test/binary_data/f16_values/nan.dat",
+        "format_name": "F16Values",
+        "source": "$WORK_DIR/src/test/f16_values.bgn",
+        "failure_case": false,
+        "hex": true
     }
 ]

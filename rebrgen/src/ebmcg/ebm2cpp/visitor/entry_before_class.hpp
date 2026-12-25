@@ -559,6 +559,9 @@ DEFINE_VISITOR(entry_before) {
         if (float_bits) {
             MAYBE(source, ctx.visit(ctx.type_cast_desc.source_expr));
             MAYBE(target, ctx.visit(ctx.type));
+            if (float_bits->bits == 16) {
+                return CODE(float_bits->to_float ? "brgen_f16_to_f32(" : "brgen_f32_to_f16(", source.to_writer(), ")");
+            }
             if (float_bits->to_float) {
                 // bit_cast takes the size of what it gets, which an integer promotion can change
                 return CODE("std::bit_cast<", target.to_writer(), ">(std::uint", std::to_string(float_bits->bits), "_t(", source.to_writer(), "))");
@@ -640,6 +643,51 @@ DEFINE_VISITOR(entry_before) {
         w.writeln("#include <binary/number.h>");
         w.writeln("#include <error/error.h>");
         w.writeln("");
+        if (has_f16(ctx)) {
+            w.write_unformatted(R"(#ifndef BRGEN_F16_HELPERS
+#define BRGEN_F16_HELPERS
+// an f16 field is kept in a float
+inline float brgen_f16_to_f32(std::uint16_t half) {
+    std::uint32_t bits = half;
+    std::uint32_t sign = (bits & 0x8000u) << 16;
+    std::uint32_t exponent = (bits >> 10) & 0x1fu;
+    std::uint32_t fraction = bits & 0x3ffu;
+    if (exponent == 0) {
+        float value = float(fraction) / 16777216.0f;
+        return sign != 0 ? -value : value;
+    }
+    exponent = exponent == 0x1fu ? 0xffu : exponent + 112u;
+    return std::bit_cast<float>(sign | (exponent << 23) | (fraction << 13));
+}
+// rounds to the nearest, and to even in the middle
+inline std::uint16_t brgen_f32_to_f16(float value) {
+    std::uint32_t bits = std::bit_cast<std::uint32_t>(value);
+    std::uint32_t sign = (bits >> 16) & 0x8000u;
+    std::uint32_t rest = bits & 0x7fffffffu;
+    if (rest > 0x7f800000u) {
+        std::uint32_t fraction = (rest >> 13) & 0x3ffu;
+        return std::uint16_t(sign | 0x7c00u | (fraction != 0 ? fraction : 0x200u));
+    }
+    if (rest >= 0x477ff000u) {
+        return std::uint16_t(sign | 0x7c00u);
+    }
+    if (rest <= 0x33000000u) {
+        return std::uint16_t(sign);
+    }
+    std::uint32_t shift = 13;
+    if (rest >= 0x38800000u) {
+        rest -= 0x38000000u;
+    }
+    else {
+        shift = 126 - (rest >> 23);
+        rest = (rest & 0x7fffffu) | 0x800000u;
+    }
+    return std::uint16_t(sign | ((rest + (1u << (shift - 1)) - 1u + ((rest >> shift) & 1u)) >> shift));
+}
+#endif
+)");
+            w.writeln("");
+        }
 
         // Phase 1: Enum definitions + top-level constants + struct forward declarations
         for (const auto& stmt : ctx.module().module().statements) {

@@ -1,0 +1,1 @@
+c000 00bc a1 02 03ff 0400 ee # -2.0 < -1.0; the largest subnormal and the smallest normal

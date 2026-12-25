@@ -145,6 +145,55 @@ DEFINE_VISITOR_CLASS(Statement_PROGRAM_DECL) {
 )a");
     }
 
+    void write_f16_helpers(CodeWriter & w) {
+        w.write_unformatted(R"a(#ifndef EBM_F16_HELPERS
+#define EBM_F16_HELPERS
+/* an f16 field is kept in a float */
+static inline float ebm_f16_to_f32(uint16_t half) {
+    uint32_t bits = half;
+    uint32_t sign = (bits & 0x8000u) << 16;
+    uint32_t exponent = (bits >> 10) & 0x1fu;
+    uint32_t fraction = bits & 0x3ffu;
+    if (exponent == 0) {
+        float value = (float)fraction / 16777216.0f;
+        return sign != 0 ? -value : value;
+    }
+    exponent = exponent == 0x1fu ? 0xffu : exponent + 112u;
+    bits = sign | (exponent << 23) | (fraction << 13);
+    float value;
+    MEMCPY(&value, &bits, sizeof(value));
+    return value;
+}
+/* rounds to the nearest, and to even in the middle */
+static inline uint16_t ebm_f32_to_f16(float value) {
+    uint32_t bits;
+    MEMCPY(&bits, &value, sizeof(bits));
+    uint32_t sign = (bits >> 16) & 0x8000u;
+    uint32_t rest = bits & 0x7fffffffu;
+    if (rest > 0x7f800000u) {
+        uint32_t fraction = (rest >> 13) & 0x3ffu;
+        return (uint16_t)(sign | 0x7c00u | (fraction != 0 ? fraction : 0x200u));
+    }
+    if (rest >= 0x477ff000u) {
+        return (uint16_t)(sign | 0x7c00u);
+    }
+    if (rest <= 0x33000000u) {
+        return (uint16_t)(sign);
+    }
+    uint32_t shift = 13;
+    if (rest >= 0x38800000u) {
+        rest -= 0x38000000u;
+    }
+    else {
+        shift = 126 - (rest >> 23);
+        rest = (rest & 0x7fffffu) | 0x800000u;
+    }
+    return (uint16_t)(sign | ((rest + (1u << (shift - 1)) - 1u + ((rest >> shift) & 1u)) >> shift));
+}
+#endif
+)a");
+    }
+
     void write_allocate_macros(CodeWriter & w) {
         w.write_unformatted(R"a(
     #ifndef EBM_ALLOCATE
@@ -628,6 +677,9 @@ DEFINE_VISITOR_CLASS(Statement_PROGRAM_DECL) {
             write_length_macros(w);
             write_encoder_macros(w);
             write_decoder_macros(w);
+            if (ebmcodegen::util::has_f16(ctx)) {
+                write_f16_helpers(w);
+            }
             if (c_ctx.has_recursive_struct) {
                 write_allocate_macros(w);
             }

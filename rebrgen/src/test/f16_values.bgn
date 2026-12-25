@@ -1,0 +1,12 @@
+# The order of two f16 is not the order of their bits: a negative one has the larger bits.
+# An f16 that is read as an integer gives other branches than these inputs expect.
+format F16Values:
+    a :f16
+    b :fl16
+    if a < b:
+        less :u8(0xA1)
+    if a == b:
+        equal :u8(0xA2)
+    count :u8
+    rest :[count]f16
+    end :u8(0xEE)

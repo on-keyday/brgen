@@ -1236,12 +1236,13 @@ namespace ebmcodegen::util {
 
     struct FloatBits {
         bool to_float = false;   // from the integer to the float, or the other way
-        std::uint64_t bits = 0;  // 32 or 64
+        std::uint64_t bits = 0;  // 16, 32 or 64
     };
 
     // The cast (of a TYPE_CAST context) if it is the one between the value of a floating point
-    // field and its bits. Gives nothing for a cast that is written in the .bgn, and for f16,
-    // which most of the languages have no type for.
+    // field and its bits. Gives nothing for a cast that is written in the .bgn.
+    // Most of the languages have no type for f16 and keep the value in a wider float, so 16 bits
+    // need a conversion and not only the same bits as another type (see has_f16).
     ebmgen::expected<std::optional<FloatBits>> float_field_bits(auto&& ctx, ebm::TypeRef target_type, const ebm::TypeCastDesc& cast) {
         const auto cast_kind = cast.cast_kind;
         const bool to_float = cast_kind == ebm::CastType::INT_TO_FLOAT_BIT;
@@ -1253,7 +1254,7 @@ namespace ebmcodegen::util {
         MAYBE(target_size, target.body.size());
         MAYBE(source_size, source.body.size());
         const std::uint64_t bits = target_size.value();
-        if (bits != source_size.value() || (bits != 32 && bits != 64)) {
+        if (bits != source_size.value() || (bits != 16 && bits != 32 && bits != 64)) {
             return std::nullopt;
         }
         return FloatBits{.to_float = to_float, .bits = bits};
@@ -1261,6 +1262,16 @@ namespace ebmcodegen::util {
 
     ebmgen::expected<std::optional<FloatBits>> float_field_bits(auto&& ctx) {
         return float_field_bits(ctx, ctx.type, ctx.type_cast_desc);
+    }
+
+    // whether the module needs the functions that convert between an f16 and its bits
+    bool has_f16(auto&& ctx) {
+        for (auto& type : ctx.module().module().types) {
+            if (type.body.kind == ebm::TypeKind::FLOAT && type.body.size() && type.body.size()->value() == 16) {
+                return true;
+            }
+        }
+        return false;
     }
 
     void modify_keyword_identifier(ebm::ExtendedBinaryModule& m, const std::unordered_set<std::string_view>& keyword_list, auto&& change_rule) {
