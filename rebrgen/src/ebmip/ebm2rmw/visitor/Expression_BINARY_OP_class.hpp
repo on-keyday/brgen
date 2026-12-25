@@ -27,10 +27,54 @@ DEFINE_VISITOR(Expression_BINARY_OP) {
     using namespace CODEGEN_NAMESPACE;
     /*here to write the hook*/
     MAYBE(left, ctx.visit(ctx.left));
+    if (ctx.bop == ebm::BinaryOp::logical_and || ctx.bop == ebm::BinaryOp::logical_or) {
+        // the right side is evaluated only when the left side does not decide the result
+        auto& env = ctx.config().env;
+        const bool is_and = ctx.bop == ebm::BinaryOp::logical_and;
+        auto count = [&] { return env.access_instructions().size(); };
+        auto jump_to_here = [&](size_t from) -> expected<void> {
+            MAYBE(distance, varint(count() - from));
+            ebm::JumpOffset target;
+            target.backward(false);
+            target.offset = distance;
+            env.access_instructions()[from].instr.target(target);
+            return {};
+        };
+        auto push_decided = [&] {
+            ebm::Instruction decided;
+            decided.op = ebm::OpCode::PUSH_IMM_INT;
+            decided.value(*varint(is_and ? 0 : 1));
+            env.add_instruction(decided, is_and ? "false" : "true");
+        };
+        const size_t branch = count();
+        env.add_instruction({.op = ebm::OpCode::JUMP_IF_FALSE}, left.str_repr);
+        if (!is_and) {
+            push_decided();
+        }
+        std::string right_repr;
+        size_t to_end = count();
+        if (is_and) {
+            MAYBE(right, ctx.visit(ctx.right));
+            right_repr = right.str_repr;
+            to_end = count();
+        }
+        env.add_instruction({.op = ebm::OpCode::JUMP}, is_and ? "&& end" : "|| end");
+        MAYBE_VOID(branch_ok, jump_to_here(branch));
+        if (is_and) {
+            push_decided();
+        }
+        else {
+            MAYBE(right, ctx.visit(ctx.right));
+            right_repr = right.str_repr;
+        }
+        MAYBE_VOID(end_ok, jump_to_here(to_end));
+        return Result{.str_repr = std::format("({} {} {})", left.str_repr, to_string(ctx.bop), right_repr)};
+    }
     MAYBE(right, ctx.visit(ctx.right));
     auto str_repr = std::format("({} {} {})", left.str_repr, to_string(ctx.bop), right.str_repr);
     auto& back = ctx.config().env.access_instructions().back();
-    if (back.instr.op == ebm::OpCode::PUSH_IMM_INT && ctx.bop == ebm::BinaryOp::equal) {
+    // only a literal: the last instruction of an expression with branches is one of its results
+    if (back.instr.op == ebm::OpCode::PUSH_IMM_INT && ctx.is(ebm::ExpressionKind::LITERAL_INT, ctx.right) && ctx.bop == ebm::BinaryOp::equal) {
         ebm::Instruction instr;
         instr.op = ebm::OpCode::EQ_IMM;
         instr.value(*back.instr.value());
