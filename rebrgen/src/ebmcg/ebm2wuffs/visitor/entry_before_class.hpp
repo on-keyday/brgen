@@ -2481,7 +2481,21 @@ DEFINE_VISITOR(entry_before) {
             vctx.get_kind(vctx.var_decl.initial_value) == ebm::ExpressionKind::DEFAULT_VALUE) {
             if (auto lifted = vctx.config().lifted_locals.find(get_id(vctx.item_id));
                 lifted != vctx.config().lifted_locals.end()) {
-                return CODELINE("this.", lifted->second, ".reset!()");
+                MAYBE(var_type, vctx.get(vctx.var_decl.var_type));
+                if (var_type.body.kind != ebm::TypeKind::ARRAY) {
+                    return CODELINE("this.", lifted->second, ".reset!()");
+                }
+                // An array of a struct has no reset of its own: reset each element.
+                auto length = var_type.body.length();
+                if (!length || length->value() > 256) {
+                    return unexpect_error("wuffs: the local {} is an array of a struct of more than 256 elements (or of no fixed length), which is not reset element by element",
+                                          lifted->second);
+                }
+                CodeWriter w;
+                for (std::uint64_t i = 0; i < length->value(); i++) {
+                    w.writeln("this.", lifted->second, "[", std::to_string(i), "].reset!()");
+                }
+                return w;
             }
             return CodeWriter{};
         }
