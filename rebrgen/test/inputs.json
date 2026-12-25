@@ -2856,6 +2856,14 @@
         "hex": true
     },
     {
+        "name": "u64_less_than_length_2p63",
+        "binary": "$WORK_DIR/test/binary_data/unsigned_length_compare/u64_less_than_length_2p63.dat",
+        "format_name": "U64LessThanLength",
+        "source": "$WORK_DIR/src/test/unsigned_length_compare.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
         "name": "s64_less_than_length_minus_one",
         "binary": "$WORK_DIR/test/binary_data/unsigned_length_compare/s64_less_than_length_minus_one.dat",
         "format_name": "S64LessThanLength",

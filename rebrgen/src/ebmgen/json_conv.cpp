@@ -4090,6 +4090,10 @@ namespace ebm {
                 obj = LengthCheckType::SETTER_VECTOR_LENGTH;
                 return true;
             }
+            if (s == "ENCODE_INT_RANGE") {
+                obj = LengthCheckType::ENCODE_INT_RANGE;
+                return true;
+            }
             return false;
         }
         return false;

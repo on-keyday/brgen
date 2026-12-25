@@ -80,7 +80,12 @@ int run(const Flags& flags, brgen::vm::Code& code) {
 
 int vm_generate(const Flags& flags, brgen::request::GenerateSource& req, std::shared_ptr<brgen::ast::Node> res) {
     auto prog = brgen::ast::cast_to<brgen::ast::Program>(res);
-    auto code = brgen::vm::compile(prog);
+    auto compiled = brgen::vm::compile(prog);
+    if (!compiled) {
+        send_error_and_end(req.id, "vm: ", compiled.error().locations[0].msg);
+        return 1;
+    }
+    auto& code = *compiled;
     if (flags.run) {
         if (!flags.legacy_file_pass) {
             send_error_and_end(req.id, "run mode is not supported in stdin_stream mode");

@@ -1,0 +1,42 @@
+# The range check of encode (ENCODE_INT_RANGE). run.py sets one field at a time to
+# the largest and smallest value that fits and to the next one out, and encodes:
+# a value that does not fit in its field makes the encode fail.
+enum E:
+    :u8
+    zero
+    five = 5
+
+# widths that no language integer has
+format U:
+    a :u24
+    b :i24
+
+# the widths of the language integers, an enum and the elements of an array
+format R:
+    c :u8
+    d :i16
+    e :E
+    f :[2]u16
+    n :u32
+
+# fields of a bit group
+format B:
+    g :u3
+    h :i5
+
+# a format inside a bit group, not at a byte boundary: the group packs its fields
+# itself and checks them before it writes any byte
+enum K:
+    :u2
+    k0
+    k3 = 3
+
+format PIn:
+    p :u3
+    k :K
+    q :i3
+
+format P:
+    lead :u2
+    inner :PIn
+    tail :u6

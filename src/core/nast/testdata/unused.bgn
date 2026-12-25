@@ -1,0 +1,42 @@
+# 値を捨てている式。`# !` の後ろが、その行に出る warning の文言。印の無い行には出ない。
+# test/unused_test.py が、warning と、生成した code に残る呼び出しを見る。
+
+enum K:
+    :u8
+    A = 1
+
+fn flag(x :u8) -> bool:
+    return x == 1
+
+fn num(x :u8) -> u8:
+    return x + 1
+
+fn checks(x :u8) -> bool:
+    x < 9
+    flag(x) # ! unused expression; write "flag(x) == true" to check it
+    (x < 9) # ! unused expression; remove the parentheses to check it
+    return true
+
+format P:
+    k :K
+    x :u8
+    k.is_defined # ! unused expression; write "k.is_defined == true" to check it
+    k.is_defined == true
+    (x == 1) # ! unused expression; remove the parentheses to check it
+    !k.is_defined # ! unused expression; write "!k.is_defined == true" to check it
+    flag(x) # ! unused expression; write "flag(x) == true" to check it
+    num(x)
+    u8(x) # ! unused expression
+    x # ! unused expression
+    x + 1 # ! unused expression
+    checks(x) == true
+    if x == 2:
+        k.is_defined # ! unused expression; write "k.is_defined == true" to check it
+    match x:
+        3 => flag(x) # ! unused expression; write "flag(x) == true" to check it
+        4 => x == 4
+        5 => ..
+    if x == 7:
+        o :u8
+    available(o) # ! unused expression; write "available(o) == true" to check it
+    available(o) || x != 7

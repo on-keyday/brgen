@@ -27,6 +27,28 @@
 #include "ebmcodegen/stub/context.hpp"
 DEFINE_VISITOR(Statement_LENGTH_CHECK) {
     using namespace CODEGEN_NAMESPACE;
+    if (ctx.length_check.length_check_type == ebm::LengthCheckType::ENCODE_INT_RANGE) {
+        // expected_length is nil here: the range follows from the type of the field.
+        auto storage = ebmcodegen::util::IntRangeStorage::other;
+        if (ctx.config().int_range_storage) {
+            MAYBE(answer, ctx.config().int_range_storage(ctx));
+            storage = answer;
+        }
+        if (storage == ebmcodegen::util::IntRangeStorage::exact) {
+            return "";
+        }
+        if (ctx.config().int_range_check_custom) {
+            return ctx.config().int_range_check_custom(ctx, storage);
+        }
+        if (storage == ebmcodegen::util::IntRangeStorage::wider_unsigned) {
+            // the lowered statement of an unsigned value is [if value > max, if value < 0]
+            auto block = ctx.get_field<"block">(ctx.length_check.lowered_statement.id);
+            if (block && block->container.size() == 2) {
+                return ctx.visit(block->container[0]);
+            }
+        }
+        return ctx.visit(ctx.length_check.lowered_statement.id);
+    }
     if (ctx.config().length_check_custom) {
         CALL_OR_PASS(len_check, ctx.config().length_check_custom(ctx));
     }

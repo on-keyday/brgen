@@ -1370,6 +1370,79 @@ namespace ebmcodegen::util {
         return ebmgen::unexpect_error("the type {} is not a member of the variant {}", get_id(member), get_id(variant_ref));
     }
 
+    // How a language holds the value of an integer (or enum) field, as answered by
+    // Visitor::int_range_storage. It decides which part of an ENCODE_INT_RANGE check is written.
+    enum class IntRangeStorage {
+        exact,           // the type takes exactly the values of the width: no check
+        wider_unsigned,  // an unsigned type wider than the width: the upper bound only (value < 0 is always false)
+        other,           // signed or untyped, or not known: both bounds
+    };
+
+    // The value an ENCODE_INT_RANGE check reads. For an enum, `value` is the enum value before
+    // ebmgen widened it to 64 bits, and bits / is_signed are those of the base type of the enum.
+    struct IntRangeTarget {
+        ebm::ExpressionRef value;
+        std::uint64_t bits = 0;
+        bool is_signed = false;
+        bool is_enum = false;
+    };
+
+    ebmgen::expected<IntRangeTarget> int_range_target(auto&& ctx, ebm::ExpressionRef target) {
+        IntRangeTarget result{.value = target};
+        MAYBE(expr, ctx.get(target));
+        MAYBE(type, ctx.get(expr.body.type));
+        if (auto cast = expr.body.type_cast_desc()) {
+            MAYBE(from_type, ctx.get(cast->from_type));
+            if (from_type.body.kind == ebm::TypeKind::ENUM) {
+                MAYBE(base_ref, from_type.body.base_type());
+                MAYBE(base_type, ctx.get(base_ref));
+                MAYBE(base_size, base_type.body.size());
+                result.value = cast->source_expr;
+                result.bits = base_size.value();
+                result.is_signed = base_type.body.kind == ebm::TypeKind::INT;
+                result.is_enum = true;
+                return result;
+            }
+        }
+        MAYBE(size, type.body.size());
+        result.bits = size.value();
+        result.is_signed = type.body.kind == ebm::TypeKind::INT;
+        return result;
+    }
+
+    // The bit group of the field that the value of an ENCODE_INT_RANGE check is read from, when the
+    // value is a field of a bit group (null otherwise). A language that reads such a field through a
+    // getter, and writes it only through the setter that ebmgen derives (which refuses a value that
+    // does not fit), has nothing to check.
+    const ebm::CompositeFieldDecl* int_range_composite(auto&& ctx, const IntRangeTarget& target) {
+        auto member = ctx.template get_field<"member">(target.value);
+        if (!member) {
+            return nullptr;
+        }
+        auto id = ctx.template get_field<"body.id">(*member);
+        if (!id) {
+            return nullptr;
+        }
+        auto field = ctx.template get_field<"field_decl">(from_weak(*id));
+        if (!field || !field->inner_composite()) {
+            return nullptr;
+        }
+        auto composite = field->composite_field();
+        if (!composite) {
+            return nullptr;
+        }
+        return ctx.template get_field<"composite_field_decl">(from_weak(*composite));
+    }
+
+    // For a language that holds an integer of n bits in the smallest of its 8, 16, 32 and 64 bit
+    // integers of the same sign (C, C++, Go, Rust, LLVM, hike, Wuffs).
+    inline IntRangeStorage int_range_storage_in_power_of_two(const IntRangeTarget& target) {
+        if (target.bits == 8 || target.bits == 16 || target.bits == 32 || target.bits == 64) {
+            return IntRangeStorage::exact;
+        }
+        return target.is_signed ? IntRangeStorage::other : IntRangeStorage::wider_unsigned;
+    }
+
     // `field = (member type)value` in the setter of a union field
     struct VariantUnwrap {
         ebm::ExpressionRef cast;

@@ -81,7 +81,10 @@ int vm_generate(const Flags& flags, brgen::request::GenerateSource& req, std::sh
     auto prog = brgen::ast::cast_to<brgen::ast::Program>(res);
     std::string buffer;
     futils::binary::writer w{futils::binary::resizable_buffer_writer<std::string>(), &buffer};
-    brgen::vm2::compile(prog, w);
+    if (auto res = brgen::vm2::compile(prog, w); !res) {
+        send_error_and_end(req.id, "vm2: ", res.error().locations[0].msg);
+        return 1;
+    }
     if (flags.run) {
         if (!flags.legacy_file_pass) {
             send_error_and_end(req.id, "run mode is not supported in stdin_stream mode");

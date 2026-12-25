@@ -34,6 +34,9 @@ FIELDS = [
     ("Native", "00" * 28, "e", "u64"),
     ("Native", "00" * 28, "f", "i64"),
     ("Native", "00" * 28, "list[1]", "u16"),
+    ("Put", "00" * 3, "a", "u8"),
+    ("Put", "00" * 3, "b", "i8"),
+    ("Put", "00" * 3, "c", "u4"),
 ]
 
 
@@ -180,12 +183,28 @@ def check_go(tool, source):
     return problems
 
 
+def check_put_constants(tool):
+    """output.put(定数) は、1 byte に入らなければ生成の時に断る。"""
+    problems = []
+    for value, fits in (("0", True), ("255", True), ("256", False), ("-1", False), ("u8(300)", True)):
+        text = f"format V:\n    x :u8\n    fn decode():\n        x = input.get(u8)\n    fn encode():\n        output.put({value})\n"
+        with tempfile.TemporaryDirectory() as tmp:
+            path = pathlib.Path(tmp) / "put.bgn"
+            path.write_text(text, encoding="utf-8")
+            r = subprocess.run([str(tool), str(path)], capture_output=True, text=True, encoding="utf-8")
+        refused = f"{value} does not fit in the byte output.put writes" in r.stderr
+        if refused == fits or ("skipped " in r.stderr) == fits:
+            problems.append(f"output.put({value}): {r.stderr.strip() or 'generated'}")
+    return problems
+
+
 def main():
     lang, tool, source = sys.argv[1], pathlib.Path(sys.argv[2]).resolve(), pathlib.Path(sys.argv[3]).resolve()
     if lang == "go":
         problems = check_go(tool, source)
     else:
         problems = check_ts(tool, source, False) + ["bigint: " + p for p in check_ts(tool, source, True)]
+    problems += check_put_constants(tool)
     if problems:
         sys.exit("\n".join(problems))
 

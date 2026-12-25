@@ -101,6 +101,16 @@ namespace ebm2rust {
 
 DEFINE_VISITOR(entry_before) {
     auto& config = ctx.config();
+    // ENCODE_INT_RANGE: how Rust holds the value checked (the smallest of u8 .. u64 / i8 .. i64; a field of a packed bit group through its checked setter)
+    ctx.config().int_range_storage = [](Context_Statement_LENGTH_CHECK& lctx) -> expected<ebmcodegen::util::IntRangeStorage> {
+        using namespace CODEGEN_NAMESPACE;
+        using ebmcodegen::util::IntRangeStorage;
+        MAYBE(target, ebmcodegen::util::int_range_target(lctx, lctx.length_check.target));
+        if (auto comp = ebmcodegen::util::int_range_composite(lctx, target); comp && ebm2rust::is_packed_composite(lctx, *comp)) {
+            return IntRangeStorage::exact;
+        }
+        return ebmcodegen::util::int_range_storage_in_power_of_two(target);
+    };
     // The generated code uses these types without a path, so a format or an enum cannot have their
     // names. r# is for keywords only.
     ctx.module().set_identifier_modifier(

@@ -444,6 +444,7 @@ namespace {
         expected<void> stmt(CodeWriter& w, Node<Statement> s);
         expected<void> body(CodeWriter& w, Node<Body> b);
         expected<void> fn_stmt(CodeWriter& w, Node<Statement> s);
+        expected<void> discard(CodeWriter& w, Node<Expr> e);
         // if / else if / else の連なり (Match は先に If に直しておく)。
         expected<void> if_chain(CodeWriter& w, Node<ConditionalExpr> c);
         expected<void> check_or_return(CodeWriter& w, Node<Expr> cond);
@@ -1196,7 +1197,25 @@ namespace {
         return {};
     }
 
+    // 値を捨てる文。呼び出しが無ければ何も出さない (warning は bind/unused_check)。
+    expected<void> GoPrinter::discard(CodeWriter& w, Node<Expr> e) {
+        if (!has_call(a, e)) {
+            return {};
+        }
+        if (auto c = e.as_any<Call>(); c && (callee_fn(a, tables, c) || callee_method(a, tables, c))) {
+            MAYBE(text, call(c));
+            w.writeln(text);
+            return {};
+        }
+        MAYBE(text, expr(e));
+        w.writeln("_ = ", text);
+        return {};
+    }
+
     expected<void> GoPrinter::stmt(CodeWriter& w, Node<Statement> s) {
+        if (auto e = s.as_any<Expr>(); e && !e.as_any<ConditionalExpr>()) {
+            return discard(w, e);
+        }
         if (auto c = s.as_any<If>()) {
             // lowering が組んだ分岐 (bit 順を target のバイト順で選ぶ群など)。
             return if_chain(w, c);
@@ -1399,20 +1418,6 @@ namespace {
         }
         if (auto as = s.as_any<Assert>()) {
             return check_or_return(w, as.ref(a)->expr);
-        }
-        if (auto c = s.as_any<Call>(); c && (callee_fn(a, tables, c) || callee_method(a, tables, c))) {
-            MAYBE(text, call(c));
-            w.writeln(text);
-            return {};
-        }
-        if (auto r = s.as_any<Range>(); r && !r.ref(a)->start && !r.ref(a)->end) {
-            return {};  // `..` は空の文
-        }
-        if (auto e = s.as_any<Expr>()) {
-            if (!is_bool_type(a, e.ref(a)->type)) {
-                return unexpect_loc_error(s, "expression statement that is not a boolean");
-            }
-            return check_or_return(w, e);
         }
         return stmt(w, s);
     }

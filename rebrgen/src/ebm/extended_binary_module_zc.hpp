@@ -1174,11 +1174,13 @@ namespace ebm::zc {
     enum class LengthCheckType : std::uint8_t {
         ENCODE_VECTOR_LENGTH = 0,
         SETTER_VECTOR_LENGTH = 1,
+        ENCODE_INT_RANGE = 2,
     };
     constexpr const char* to_string(LengthCheckType e, bool origin_form = false) {
         switch(e) {
             case LengthCheckType::ENCODE_VECTOR_LENGTH: return origin_form ? "ENCODE_VECTOR_LENGTH":"ENCODE_VECTOR_LENGTH" ;
             case LengthCheckType::SETTER_VECTOR_LENGTH: return origin_form ? "SETTER_VECTOR_LENGTH":"SETTER_VECTOR_LENGTH" ;
+            case LengthCheckType::ENCODE_INT_RANGE: return origin_form ? "ENCODE_INT_RANGE":"ENCODE_INT_RANGE" ;
         }
         return "";
     }
@@ -1192,6 +1194,9 @@ namespace ebm::zc {
         }
         if (str == "SETTER_VECTOR_LENGTH") {
             return LengthCheckType::SETTER_VECTOR_LENGTH;
+        }
+        if (str == "ENCODE_INT_RANGE") {
+            return LengthCheckType::ENCODE_INT_RANGE;
         }
         return std::nullopt;
     }

@@ -38,3 +38,12 @@ format OggPage:
 
     fn eos() -> bool:
         return (header_type & 0x04) != 0
+
+    fn set_continued(x :bool):
+        header_type = (header_type & 0xfe) | (u8(x))
+
+    fn set_bos(x :bool):
+        header_type = (header_type & 0xfd) | (u8(x) << 1)
+
+    fn set_eos(x :bool):
+        header_type = (header_type & 0xfb) | (u8(x) << 2)

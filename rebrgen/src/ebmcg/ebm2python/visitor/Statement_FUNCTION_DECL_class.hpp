@@ -79,6 +79,7 @@ DEFINE_VISITOR(Statement_FUNCTION_DECL) {
     // variant arms expose the same property name (e.g. Struct236_padding_len
     // / Struct97_padding_len). Mirrors the ebm2rust rule in entry_before.
     std::string emit_name(func_name);
+    std::string property_setter_field;  // non-empty: a setter written as `@<name>.setter`
     bool is_anon_inner_property = false;
     if (auto prop_ref = ctx.func_decl.property()) {
         if (auto prop_decl = ctx.get_field<"property_decl">(prop_ref->id)) {
@@ -106,6 +107,8 @@ DEFINE_VISITOR(Statement_FUNCTION_DECL) {
             }
             else if (ctx.func_decl.kind == ebm::FunctionKind::PROPERTY_SETTER) {
                 w.writeln("@", emit_name, ".setter");
+                // called by an assignment: a failure raises ValueError (see Statement_RETURN_before)
+                property_setter_field = func_name;
             }
         }
         else {
@@ -118,7 +121,16 @@ DEFINE_VISITOR(Statement_FUNCTION_DECL) {
         }
     }
     func_name = emit_name;
-    w.writeln("def ", func_name, "(", params_str, ") -> \"", return_type_str.to_writer(), "\":");
+    if (!property_setter_field.empty()) {
+        w.writeln("def ", func_name, "(", params_str, ") -> \"None\":");
+    }
+    else {
+        w.writeln("def ", func_name, "(", params_str, ") -> \"", return_type_str.to_writer(), "\":");
+    }
+    auto outer_setter_field = std::exchange(ctx.config().property_setter_field, property_setter_field);
+    auto restore_setter_field = futils::helper::defer([&] {
+        ctx.config().property_setter_field = std::move(outer_setter_field);
+    });
     {
         auto scope = w.indent_scope();
 

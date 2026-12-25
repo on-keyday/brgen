@@ -19,6 +19,23 @@
 #include "ebm/extended_binary_module.hpp"
 DEFINE_VISITOR(entry_before) {
     using namespace CODEGEN_NAMESPACE;
+    // ENCODE_INT_RANGE: how C holds the value checked (the smallest of uint8_t .. uint64_t / int8_t .. int64_t; a field of a bit group through its checked setter)
+    ctx.config().int_range_storage = [](Context_Statement_LENGTH_CHECK& lctx) -> expected<ebmcodegen::util::IntRangeStorage> {
+        using namespace CODEGEN_NAMESPACE;
+        using ebmcodegen::util::IntRangeStorage;
+        if (lctx.config().on_destructor_generation()) {
+            return IntRangeStorage::exact;  // nothing is written there
+        }
+        MAYBE(target, ebmcodegen::util::int_range_target(lctx, lctx.length_check.target));
+        if (auto comp = ebmcodegen::util::int_range_composite(lctx, target); comp && !ebm2c::is_wide_composite(lctx, *comp)) {
+            return IntRangeStorage::exact;
+        }
+        if (target.is_enum && target.bits != 64) {
+            // a C enum is an int whatever its base type; the check reads it widened to 64 bits
+            return target.is_signed ? IntRangeStorage::other : IntRangeStorage::wider_unsigned;
+        }
+        return ebmcodegen::util::int_range_storage_in_power_of_two(target);
+    };
     ctx.config().int_prefix = "int";
     ctx.config().int_suffix = "_t";
     ctx.config().uint_prefix = "uint";

@@ -137,6 +137,13 @@ namespace ebm2wuffs {
 DEFINE_VISITOR(entry_before) {
     using namespace CODEGEN_NAMESPACE;
     auto& config = ctx.config();
+    // ENCODE_INT_RANGE: how Wuffs holds the value checked (the smallest of base.u8 .. base.u64 / base.i8 .. base.i64)
+    ctx.config().int_range_storage = [](Context_Statement_LENGTH_CHECK& lctx) -> expected<ebmcodegen::util::IntRangeStorage> {
+        using namespace CODEGEN_NAMESPACE;
+        using ebmcodegen::util::IntRangeStorage;
+        MAYBE(target, ebmcodegen::util::int_range_target(lctx, lctx.length_check.target));
+        return ebmcodegen::util::int_range_storage_in_power_of_two(target);
+    };
 
     ctx.module().register_default_prefix(ebm::StatementKind::STRUCT_DECL, "Struct");
 

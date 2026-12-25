@@ -1,6 +1,7 @@
 /*license*/
 #include <cstddef>
 #include <memory>
+#include <format>
 #include "../converter.hpp"
 #include "core/ast/ast.h"
 #include "core/ast/node/statement.h"
@@ -210,7 +211,7 @@ namespace ebmgen {
         return make_assert_statement(condition, if_stmt);
     }
 
-    expected<void> EncoderConverter::encode_array_type(ebm::IOData& io_desc, const std::shared_ptr<ast::ArrayType>& aty, ebm::ExpressionRef base_ref, const std::shared_ptr<ast::Field>& field, std::vector<ebm::StatementRef>& pre_statements) {
+    expected<void> EncoderConverter::encode_array_type(ebm::IOData& io_desc, const std::shared_ptr<ast::ArrayType>& aty, ebm::ExpressionRef base_ref, const std::shared_ptr<ast::Field>& field, std::vector<ebm::StatementRef>& pre_statements, const std::shared_ptr<ast::Field>& range_field) {
         EBMA_CONVERT_TYPE(element_type, aty->element_type);
         const auto elem_body = ctx.repository().get_type(element_type);
         const auto is_byte = elem_body->body.kind == ebm::TypeKind::UINT && elem_body->body.size()->value() == 8;
@@ -292,7 +293,7 @@ namespace ebmgen {
 
         EBM_COUNTER_LOOP_START(counter);
         EBM_INDEX(indexed, element_type, base_ref, counter);
-        MAYBE(encode_info, encode_field_type(aty->element_type, indexed, nullptr, from_weak(io_desc.field)));
+        MAYBE(encode_info, encode_field_type(aty->element_type, indexed, nullptr, from_weak(io_desc.field), field ? field : range_field));
         EBMA_ADD_STATEMENT(encode_stmt, std::move(encode_info));
         EBM_COUNTER_LOOP_END(loop_stmt, counter, length, encode_stmt);
 
@@ -433,10 +434,56 @@ namespace ebmgen {
         return {};
     }
 
-    expected<ebm::StatementBody> EncoderConverter::encode_field_type(const std::shared_ptr<ast::Type>& typ, ebm::ExpressionRef base_ref, const std::shared_ptr<ast::Field>& field, ebm::StatementRef field_ref) {
-        if (auto ity = ast::as<ast::IdentType>(typ)) {
-            return encode_field_type(ity->base.lock(), base_ref, field, field_ref);
+    // ENCODE_INT_RANGE: `value` must fit in `bits` bits. The comparison is on `value` as it is, before
+    // any cast to a narrower type. For an unsigned value the lowered statement is a block of two ifs,
+    // [value > max, value < 0], so that a language that holds the value in an unsigned type can
+    // write the first alone (the second is always false there). For a signed value it is one if.
+    expected<ebm::StatementRef> make_int_range_check(ConverterContext& ctx, ebm::ExpressionRef value, ebm::TypeRef value_type, size_t bits, bool is_signed, ebm::StatementRef field_ref, std::string_view field_name, ebm::StatementRef related_function) {
+        EBMU_BOOL_TYPE(bool_type);
+        EBMA_ADD_STRING(error_msg, std::format("{} does not fit in {} bits", field_name, bits));
+        EBM_ERROR_REPORT(error_report, error_msg, {});
+        ebm::StatementRef lowered;
+        if (is_signed) {
+            auto half = std::uint64_t(1) << (bits - 1);
+            EBMA_ADD_EXPR(min_abs, get_int_literal_body(value_type, half));
+            EBM_UNARY_OP(min_value, ebm::UnaryOp::minus_sign, value_type, min_abs);
+            EBMA_ADD_EXPR(max_value, get_int_literal_body(value_type, half - 1));
+            EBM_BINARY_OP(below, ebm::BinaryOp::less, bool_type, value, min_value);
+            EBM_BINARY_OP(above, ebm::BinaryOp::greater, bool_type, value, max_value);
+            EBM_BINARY_OP(either, ebm::BinaryOp::logical_or, bool_type, below, above);
+            EBM_IF_STATEMENT(if_out, either, error_report, {});
+            lowered = if_out;
         }
+        else {
+            auto max = bits == 64 ? ~std::uint64_t(0) : (std::uint64_t(1) << bits) - 1;
+            EBMA_ADD_EXPR(max_value, get_int_literal_body(value_type, max));
+            EBMA_ADD_EXPR(zero, get_int_literal_body(value_type, 0));
+            EBM_BINARY_OP(above, ebm::BinaryOp::greater, bool_type, value, max_value);
+            EBM_BINARY_OP(below, ebm::BinaryOp::less, bool_type, value, zero);
+            EBM_IF_STATEMENT(if_above, above, error_report, {});
+            EBM_IF_STATEMENT(if_below, below, error_report, {});
+            ebm::Block block;
+            append(block, if_above);
+            append(block, if_below);
+            EBM_BLOCK(block_ref, std::move(block));
+            lowered = block_ref;
+        }
+        EBM_LENGTH_CHECK(check, ebm::LengthCheckType::ENCODE_INT_RANGE, value, {}, field_ref, related_function, lowered);
+        return check;
+    }
+
+    expected<ebm::StatementBody> EncoderConverter::encode_field_type(const std::shared_ptr<ast::Type>& typ, ebm::ExpressionRef base_ref, const std::shared_ptr<ast::Field>& field, ebm::StatementRef field_ref, const std::shared_ptr<ast::Field>& range_field_arg) {
+        if (auto ity = ast::as<ast::IdentType>(typ)) {
+            return encode_field_type(ity->base.lock(), base_ref, field, field_ref, range_field_arg);
+        }
+        // the field whose values are checked against their width (null: no check)
+        const auto& range_field = field ? field : range_field_arg;
+        auto range_field_name = [&]() -> std::string {
+            if (range_field->ident) {
+                return range_field->ident->ident;
+            }
+            return "an unnamed field";
+        };
         MAYBE(cur_encdec, ctx.state().get_format_encode_decode(ctx.state().get_current_node()));
 
         EBMA_CONVERT_TYPE(typ_ref, typ, field);
@@ -453,6 +500,10 @@ namespace ebmgen {
 
         if (auto ity = ast::as<ast::IntType>(typ)) {
             MAYBE_VOID(ok, encode_int_type(io_desc, ast::cast_to<ast::IntType>(typ), base_ref));
+            if (range_field && ity->bit_size && *ity->bit_size > 0 && *ity->bit_size <= 64) {
+                MAYBE(check, make_int_range_check(ctx, base_ref, typ_ref, *ity->bit_size, ity->is_signed, field_ref, range_field_name(), ctx.state().get_current_function_id()));
+                pre_statements.push_back(check);
+            }
         }
         else if (auto fty = ast::as<ast::FloatType>(typ)) {
             MAYBE_VOID(ok, encode_float_type(io_desc, ast::cast_to<ast::FloatType>(typ), base_ref));
@@ -462,9 +513,23 @@ namespace ebmgen {
         }
         else if (auto ety = ast::as<ast::EnumType>(typ)) {
             MAYBE_VOID(ok, encode_enum_type(io_desc, ast::cast_to<ast::EnumType>(typ), base_ref, field));
+            // Only the width of the base type is checked: a value that fits but names no member is written as before.
+            // The value is widened to 64 bits of the sign of the base type, not cast to the base type, which may be narrower.
+            auto locked_enum = ety->base.lock();
+            auto base_int = locked_enum ? ast::as<ast::IntType>(locked_enum->base_type) : nullptr;
+            if (range_field && base_int && base_int->bit_size && *base_int->bit_size > 0 && *base_int->bit_size <= 64) {
+                ebm::TypeBody wide_body;
+                wide_body.kind = base_int->is_signed ? ebm::TypeKind::INT : ebm::TypeKind::UINT;
+                MAYBE(wide_size, varint(64));
+                wide_body.size(wide_size);
+                EBMA_ADD_TYPE(wide_type, std::move(wide_body));
+                EBM_CAST(widened, wide_type, typ_ref, base_ref);
+                MAYBE(check, make_int_range_check(ctx, widened, wide_type, *base_int->bit_size, base_int->is_signed, field_ref, range_field_name(), ctx.state().get_current_function_id()));
+                pre_statements.push_back(check);
+            }
         }
         else if (auto aty = ast::as<ast::ArrayType>(typ)) {
-            MAYBE_VOID(ok, encode_array_type(io_desc, ast::cast_to<ast::ArrayType>(typ), base_ref, field, pre_statements));
+            MAYBE_VOID(ok, encode_array_type(io_desc, ast::cast_to<ast::ArrayType>(typ), base_ref, field, pre_statements, range_field));
         }
         else if (auto sty = ast::as<ast::StructType>(typ)) {
             MAYBE_VOID(ok, encode_struct_type(io_desc, ast::cast_to<ast::StructType>(typ), base_ref, field));

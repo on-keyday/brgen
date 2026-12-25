@@ -316,6 +316,7 @@ Walker (`backend/codec.hpp` の `check_width`) が field ごとに見る。長�
 - Go: 型より狭い field だけ (`u4`、`u24`、`i12`、基底が `:u4` の enum)。`u8` などは型がそのまま幅。
 - TS: どの整数も。number なら整数であること (`0.5` と `NaN` を断る) も見る。
 - 配列は要素ごと。`Uint8Array` は見ない。
-- fn の中の `output.put(x)` は見ていない。
+- fn の中の `output.put(x)`: x が field そのものなら、その field と同じ検査。定数は 1 byte に入らなければ
+  生成の時に断る。計算した値 (`x + 1`) は、計算の幅が決まるまで見ない。配列の要素 (`list[i]`) もまだ。
 
 試験は `test/width_test.py`。

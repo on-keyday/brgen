@@ -734,6 +734,16 @@ namespace ebm2llvm {
 
 DEFINE_VISITOR(entry_before) {
     using namespace CODEGEN_NAMESPACE;
+    // ENCODE_INT_RANGE: how LLVM holds the value checked (the smallest of i8 .. i64; a field of a bit group in one word through its checked setter)
+    ctx.config().int_range_storage = [](Context_Statement_LENGTH_CHECK& lctx) -> expected<ebmcodegen::util::IntRangeStorage> {
+        using namespace CODEGEN_NAMESPACE;
+        using ebmcodegen::util::IntRangeStorage;
+        MAYBE(target, ebmcodegen::util::int_range_target(lctx, lctx.length_check.target));
+        if (auto comp = ebmcodegen::util::int_range_composite(lctx, target); comp && comp->kind == ebm::CompositeFieldKind::BULK_PRIMITIVE) {
+            return IntRangeStorage::exact;
+        }
+        return ebmcodegen::util::int_range_storage_in_power_of_two(target);
+    };
     /*here to write the hook*/
     auto& config = ctx.config();
 

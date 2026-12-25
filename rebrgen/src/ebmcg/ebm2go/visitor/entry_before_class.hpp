@@ -365,6 +365,17 @@ namespace CODEGEN_NAMESPACE {
 
 DEFINE_VISITOR(entry_before) {
     using namespace CODEGEN_NAMESPACE;
+    // ENCODE_INT_RANGE: how Go holds the value checked (the smallest of uint8 .. uint64 / int8 .. int64; a field of a bit group through its checked setter)
+    ctx.config().int_range_storage = [](Context_Statement_LENGTH_CHECK& lctx) -> expected<ebmcodegen::util::IntRangeStorage> {
+        using namespace CODEGEN_NAMESPACE;
+        using ebmcodegen::util::IntRangeStorage;
+        MAYBE(target, ebmcodegen::util::int_range_target(lctx, lctx.length_check.target));
+        if (auto comp = ebmcodegen::util::int_range_composite(lctx, target);
+            comp && (comp->kind == ebm::CompositeFieldKind::BULK_PRIMITIVE || comp->kind == ebm::CompositeFieldKind::PREFIXED_UNION_PRIMITIVE)) {
+            return IntRangeStorage::exact;
+        }
+        return ebmcodegen::util::int_range_storage_in_power_of_two(target);
+    };
     ctx.config().io_mode.slice_io = !ctx.flags().no_slice_io;
     ctx.config().io_mode.std_io = !ctx.flags().no_std_io;
     ctx.config().io_mode.bytes_io = ctx.flags().bytes_io;

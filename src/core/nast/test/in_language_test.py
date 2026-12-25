@@ -24,7 +24,7 @@ format L:
     x :u8
 format Skipped:
     k :u8
-    k + 1
+    input.backward()
 state S:
     n :u8
 s :S

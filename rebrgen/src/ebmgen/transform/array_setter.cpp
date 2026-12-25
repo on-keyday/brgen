@@ -166,7 +166,11 @@ namespace ebmgen {
         MAYBE(setter_return_type, get_single_type(ebm::TypeKind::PROPERTY_SETTER_RETURN, ctx));
 
         // WARNING: this modifies the statement repository while iterating, be careful with the order of operations and possible invalidation of references
-        auto derive_setter = [&](ebm::StatementRef func_ref, ebm::StatementRef assign_ref, const ArrayLengthInfo& array_info, ebm::ExpressionRef value) -> expected<ebm::StatementRef> {
+        struct DerivedSetter {
+            ebm::StatementRef length_check;  // if (value.length > max_length) return failed
+            ebm::StatementRef assignments;   // length_field = value.length; array_field = value
+        };
+        auto derive_setter = [&](ebm::StatementRef func_ref, ebm::StatementRef assign_ref, const ArrayLengthInfo& array_info, ebm::ExpressionRef value) -> expected<DerivedSetter> {
             // copy of value
             // constructs:
             // if (value.length > max_length) {
@@ -194,11 +198,10 @@ namespace ebmgen {
             // length_field = (cast)value.length;  // before array_field = value to avoid move-before-use (e.g. Rust)
             // array_field = value
             ebm::Block new_body;
-            append(new_body, length_check);
             append(new_body, length_assign);
             append(new_body, assign_ref);
             EBM_BLOCK(new_block_ref, std::move(new_body));
-            return new_block_ref;
+            return DerivedSetter{.length_check = length_check, .assignments = new_block_ref};
         };
 
         for (size_t i = 0; i < max_index; i++) {
@@ -221,19 +224,38 @@ namespace ebmgen {
 
             // ^^^ INVALIDATES above references from repository ^^^
             // Note: field_info and array_info are only holds references to statements, and they are not modified directly, so they should still be valid.
-            MAYBE(new_block_ref, derive_setter(field_info->second.func_ref, field_info->second.assign_ref, array_info->second, value_ref));
+            MAYBE(derived, derive_setter(field_info->second.func_ref, field_info->second.assign_ref, array_info->second, value_ref));
 
             MAYBE(parent_stmt, tctx.statement_repository().get(field_info->second.parent_ref));
-            parent_stmt.body.visit([&](auto&& visitor, const char* name, auto&& val) -> void {
-                if constexpr (std::is_same_v<std::decay_t<decltype(val)>, ebm::StatementRef>) {
-                    if (get_id(val) == get_id(field_info->second.assign_ref)) {
-                        val.id = new_block_ref.id;
-                    }
+            if (auto parent_block = parent_stmt.body.block()) {
+                // The length check goes first in the block, in front of what the block does before the
+                // assignment (e.g. the INIT_CHECK that makes the member of a union this field is in):
+                // a value that is refused leaves the format as it was. It reads only the value to set.
+                ebm::Block reordered;
+                append(reordered, derived.length_check);
+                for (auto& ref : parent_block->container) {
+                    append(reordered, get_id(ref) == get_id(field_info->second.assign_ref) ? derived.assignments : ref);
                 }
-                else
-                    VISITOR_RECURSE_CONTAINER(visitor, name, val)
-                else VISITOR_RECURSE(visitor, name, val)
-            });
+                *parent_block = std::move(reordered);
+            }
+            else {
+                ebm::Block new_body;
+                append(new_body, derived.length_check);
+                append(new_body, derived.assignments);
+                EBM_BLOCK(new_block_ref, std::move(new_body));
+                // EBM_BLOCK may grow the repository: look the parent up again
+                MAYBE(parent_again, tctx.statement_repository().get(field_info->second.parent_ref));
+                parent_again.body.visit([&](auto&& visitor, const char* name, auto&& val) -> void {
+                    if constexpr (std::is_same_v<std::decay_t<decltype(val)>, ebm::StatementRef>) {
+                        if (get_id(val) == get_id(field_info->second.assign_ref)) {
+                            val.id = new_block_ref.id;
+                        }
+                    }
+                    else
+                        VISITOR_RECURSE_CONTAINER(visitor, name, val)
+                    else VISITOR_RECURSE(visitor, name, val)
+                });
+            }
 
             // remove already handled field
             array_length_setters.erase(get_id(field_info->second.field_ref));
@@ -281,14 +303,15 @@ namespace ebmgen {
             // constructs:
             // param = value
             EBM_ASSIGNMENT(param_assign, array_info->second.array_field_expr, param);
-            MAYBE(new_block_ref, derive_setter(
-                                     new_fn_id,
-                                     param_assign,
-                                     array_info->second, param));
+            MAYBE(derived, derive_setter(
+                               new_fn_id,
+                               param_assign,
+                               array_info->second, param));
             EBM_SETTER_STATUS(success, setter_return_type, ebm::SetterStatus::SUCCESS);
             EBM_RETURN(return_stmt, success, new_fn_id);
             ebm::Block func_body;
-            append(func_body, new_block_ref);
+            append(func_body, derived.length_check);
+            append(func_body, derived.assignments);
             append(func_body, return_stmt);
             EBM_BLOCK(func_body_ref, std::move(func_body));
             func_decl.body = func_body_ref;
