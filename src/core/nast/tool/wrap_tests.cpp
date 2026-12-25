@@ -9,8 +9,10 @@
 //   test "2 bytes":                        format WrappedL23:
 //       v := VarInt.decode("\x7b\xbd")         wrapped :VarInt
 //       v.value == 15293                       u64(wrapped.value) == 15293
+//                                              rest :[..]u8
+//                                              rest.length == 0
 //
-// 入力は decode に渡した byte 列。is_error(x) は、元の format と failure_case: true になる。
+// 入力は decode に渡した byte 列。is_error(x) は、検査の行を除いた形と failure_case: true になる。
 //
 // 書き出すもの (dir の下):
 //   <stem>.bgn      元の file から test を除き、包んだ format を足したもの
@@ -476,16 +478,15 @@ namespace {
                         finish();
                         return;
                     }
-                    if (is_error) {
-                        ok = add(c, format, *bytes, !negated) && ok;
-                        finish();
-                        return;
-                    }
-                    auto checked = w.rewrite(e, {});
-                    auto text = flat(unparse_node(a, checked));
-                    // 元の parser が検査として扱うのは比較だけ。他の式 (`available(x)` など) は黙って捨てる。
-                    if (auto bin = checked.as_any<Binary>(); !bin || !is_compare_op(bin.ref(a)->op)) {
-                        text = std::format("({}) == true", text);
+                    std::string text;
+                    if (!is_error) {
+                        auto checked = w.rewrite(e, {});
+                        text = flat(unparse_node(a, checked));
+                        // 元の parser が検査として扱うのは比較だけ。他の式 (`available(x)` など) は黙って捨てる。
+                        if (auto bin = checked.as_any<Binary>(); !bin || !is_compare_op(bin.ref(a)->op)) {
+                            text = std::format("({}) == true", text);
+                        }
+                        text = "    " + text + "\n";
                     }
                     if (w.reason.empty()) {
                         auto wrapper = std::format("WrappedL{}", c.line);
@@ -495,8 +496,9 @@ namespace {
                         if (!body.empty() && body.back() != '\n') {
                             body += '\n';
                         }
-                        body += std::format("\nformat {}:\n    wrapped :{}\n    {}\n", wrapper, format, text);
-                        ok = add(c, wrapper, *bytes, false) && ok;
+                        // decode は入力を全部読まなければ失敗、という test の決まりを rest で表す。
+                        body += std::format("\nformat {}:\n    wrapped :{}\n{}    rest :[..]u8\n    rest.length == 0\n", wrapper, format, text);
+                        ok = add(c, wrapper, *bytes, is_error && !negated) && ok;
                     }
                     finish();
                 };

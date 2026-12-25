@@ -75,9 +75,13 @@ nast_wrap_tests --out-dir <dir> <file.bgn>...
 format WrappedL23:
     wrapped :VarInt
     u64(wrapped.value) == 15293
+    rest :[..]u8
+    rest.length == 0
 ```
 
-- `is_error(x)` は、元の format と `failure_case: true` の入力になる。
+- 最後の 2 行は「入力を全部読まなければ失敗」を表す。unictest は余った byte を decode の失敗とは
+  数えないので、これが無いと余りを期待する `is_error` が通らない。
+- `is_error(x)` は、検査の行を除いた同じ形と `failure_case: true` の入力になる。
 - `a && b` は 2 つに分ける。
 - 元の parser が検査にするのは比較だけで、`available(x)` は warning だけ出して捨てる。
   比較でない検査は `(...) == true` の形にする。

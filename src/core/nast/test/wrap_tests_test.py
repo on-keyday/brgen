@@ -46,7 +46,7 @@ test "M":
     M.decode("\x01\xff").v == -1
 '''
 
-# 検査 -> 包んだ後の検査 (無ければ、元の format をそのまま使う)
+# 包んだ後の検査。is_error は検査の行が無い
 WRAPPED = [
     "i64(wrapped.v) == -1",
     "(i64(wrapped.v)) == -1",
@@ -57,6 +57,8 @@ WRAPPED = [
     "wrapped.k == 1",
     "i64(wrapped.v) < 0",
     "twice(u16(wrapped.k)) == 2",
+    None,
+    None,
 ]
 REFUSED = {
     "s.v + 1 == 0": "is used in a calculation",
@@ -90,7 +92,12 @@ def main():
         src.write_text(SOURCE, encoding="utf-8")
         checks, inputs, err = run(tool, d / "out", src)
         lines = (d / "out" / "s.bgn").read_text(encoding="utf-8").split("\n")
-        got = [lines[i + 1].strip() for i, l in enumerate(lines) if l.startswith("    wrapped :")]
+        got = []
+        for i, l in enumerate(lines):
+            if l.startswith("    wrapped :"):
+                end = lines.index("    rest :[..]u8", i)
+                expect("the end of a wrapper", (end - i <= 2, lines[end + 1]), (True, "    rest.length == 0"))
+                got.append(lines[i + 1].strip() if end == i + 2 else None)
         expect("wrapped checks", got, WRAPPED)
         expect("tests left in the output", [l for l in lines if l.startswith("test ")], [])
         refused = {c["check"]: c["reason"] for c in checks if c["reason"]}
@@ -98,9 +105,9 @@ def main():
         for check, reason in REFUSED.items():
             if reason not in refused[check] or check not in err:
                 sys.exit(f"{check}: the reason is not reported\n  got: {refused[check]}\n  stderr: {err}")
-        by_name = [(i["format_name"], i["failure_case"], pathlib.Path(i["binary"]).read_bytes()) for i in inputs]
-        expect("is_error inputs", [x for x in by_name if x[0] == "S"],
-               [("S", True, b"\x02\xff"), ("S", False, b"\x01\xff")])
+        by_input = {c["input"]: c["check"] for c in checks if c["input"]}
+        got = [(i["failure_case"], pathlib.Path(i["binary"]).read_bytes()) for i in inputs if "is_error" in by_input[i["name"]]]
+        expect("is_error inputs", got, [(True, b"\x02\xff"), (False, b"\x01\xff")])
 
         # 例の file は、2 つの decode を比べる 4 件だけが包めない。
         checks, _, _ = run(tool, d / "examples", *sorted(tests.glob("*.bgn")))
