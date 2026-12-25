@@ -8,29 +8,19 @@ input.endian = config.endian.little
 EXR_MAGIC ::= 0x01312F76                     # LE u32 = 20000630
 
 format ExrVersionField:
-    # 4 bytes total. LSB byte is the format version number; remaining bits are flag bits.
-    # bit 0-7   = version number (current = 2)
-    # bit 9     = single-tile file
-    # bit 10    = long names (attribute name / type max 255 bytes, otherwise 31)
-    # bit 11    = deep data
-    # bit 12    = multipart
-    # Other bits reserved.
-    raw :u32
-
-    fn version_number() -> u8:
-        return u8(raw & 0xFF)
-
-    fn is_tiled() -> bool:
-        return (raw & 0x200) != 0
-
-    fn long_names() -> bool:
-        return (raw & 0x400) != 0
-
-    fn is_deep() -> bool:
-        return (raw & 0x800) != 0
-
-    fn is_multipart() -> bool:
-        return (raw & 0x1000) != 0
+    # 4 bytes after the magic, one little-endian integer: the version number in bits 0-7 and flags
+    # above it, from the lowest bit. The unused bits should be 0 and are not checked.
+    # bits 9, 11, 12: 000 single-part scan line, 100 single-part tiled, 001 multi-part,
+    # 010 single-part deep, 011 multi-part deep
+    config.type = u32
+    input.bit_order = config.bit_order.lsb
+    version :u8                              # bits 0-7, 2 for the current format
+    reserved1 :u1                            # bit 8
+    single_tile :u1                          # bit 9 (0x200): a single-part tiled file
+    long_names :u1                           # bit 10 (0x400): attribute names and types up to 255 bytes, otherwise 31
+    non_image :u1                            # bit 11 (0x800): deep data
+    multipart :u1                            # bit 12 (0x1000): a multi-part file
+    reserved2 :u19                           # bits 13-31
 
 format ExrCstring:
     bytes :[..]u8

@@ -1,0 +1,1 @@
+76 2f 31 01 02 18 00 00 # made from the OpenEXR file layout: the magic and the version field of a multi-part deep file (bits 11 and 12)
