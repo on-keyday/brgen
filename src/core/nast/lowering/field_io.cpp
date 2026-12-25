@@ -158,6 +158,10 @@ namespace brgen::nast::lowering {
                 return nullref;
             }
             auto field_type = f.ref(a)->type;
+            if (strip_wrappers(a, field_type).as_any<ArrayType>() && target && target.ref(a)->type &&
+                !strip_wrappers(a, target.ref(a)->type).as_any<ArrayType>()) {
+                field_type = target.ref(a)->type;  // 配列の要素 1 つ。期待値もその要素と比べる
+            }
             Node<Expr> whole = args.expected;   // field 全体と比べる
             Node<Expr> element = nullref;       // 要素ごとに比べる
             if (args.expected && strip_wrappers(a, field_type).as_any<ArrayType>()) {

@@ -1,0 +1,14 @@
+[
+    ["RestBytes", "01aaaa", {"n": 1, "rest": "aaaa"}],
+    ["RestBytes", "01", {"n": 1, "rest": ""}],
+    ["RestBytes", "01aaab", null],
+    ["RestRange", "20007eff01", {"rest": "20007e", "last": 65281}],
+    ["RestRange", "1f0001", null],
+    ["RestWide", "ffff0005", {"rest": [-1, 5]}],
+    ["RestWide", "ffff0004", null],
+    ["RestText", "616263", {"rest": "616263"}],
+    ["RestText", "6162", null],
+    ["RestText", "616264", null],
+    ["RestUntil", "01090003", {"rest": "0109", "n": 3}],
+    ["RestUntil", "010a0003", null]
+]

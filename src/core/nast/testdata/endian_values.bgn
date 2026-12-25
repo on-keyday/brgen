@@ -1,0 +1,49 @@
+# 実行時に決まるバイト順の値 (test/endian_values_test.py が参照実装と比べる)。
+# little が 0 でなければ little。順の指定は後ろの field だけに効く。
+
+enum Kind:
+    :u16
+    one = 1
+    big = 0x1234
+
+state Order:
+    is_little :bool
+
+order :Order
+
+format ByCond:
+    little :u8
+    before :u16
+    input.endian = little != 0 ? config.endian.little : config.endian.big
+    byte :u8
+    a :u16
+    b :i32
+    c :u64
+    d :u24
+    e :i24
+    f :f32
+    g :f64
+    k :Kind
+    list :[3]u16
+    n :u8
+    rest :[n]i32
+
+format ByBool:
+    little :u8
+    order.is_little = little != 0
+    input.endian = order.is_little
+    a :u32
+
+format Inverted:
+    little :u8
+    input.endian = little == 0 ? config.endian.big : config.endian.little
+    a :i16
+
+format ByArm:
+    little :u8
+    if little != 0:
+        input.endian = config.endian.little
+        a :u16
+    else:
+        b :u32
+    c :u16

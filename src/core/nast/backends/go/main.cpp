@@ -33,6 +33,7 @@
 #include "../../backend/precedence.hpp"
 #include "../../bind/typer.hpp"
 #include "../../backend/union_mode.hpp"
+#include "../../lowering/endian_variable.hpp"
 #include "../../lowering/union_shape.hpp"
 #include "../../lowering/available.hpp"
 #include "../../lowering/enum_defined.hpp"
@@ -88,6 +89,13 @@ namespace {
     std::string camel(std::string_view raw) {
         auto out = camel_case(raw);
         return out.empty() ? "X" : out;
+    }
+
+    // format / enum / state の型の名前。大文字で始まるものは Go の公開名としてそのまま使えるので、
+    // 書かれたとおりに出す (IMAGE_FILE_HEADER)。小文字で始まるものは camel。
+    std::string decl_name(std::string_view raw) {
+        auto name = ascii_identifier(raw);
+        return !name.empty() && std::isupper(static_cast<unsigned char>(name[0])) ? name : camel(raw);
     }
 
     const LocalNames::Set& reserved_names() {
@@ -490,7 +498,7 @@ namespace {
 
     // 宣言を出す / 落とす判断に使う鍵 (`called` と Decl の名前)。
     std::string method_key(Arena& a, Node<Function> fn, Node<Format> owner) {
-        return camel(name_of(a, owner)) + "." + method_name(a, fn, owner);
+        return decl_name(name_of(a, owner)) + "." + method_name(a, fn, owner);
     }
 
     expected<std::string> GoPrinter::type_name(Node<Type> t) {
@@ -525,14 +533,14 @@ namespace {
         }
         if (auto s = t.as_any<StructType>()) {
             if (auto f = s.ref(a)->base.as_any<Format>()) {
-                return camel(name_of(a, f));
+                return decl_name(name_of(a, f));
             }
             if (auto st = s.ref(a)->base.as_any<State>()) {
-                return camel(name_of(a, st));
+                return decl_name(name_of(a, st));
             }
         }
         if (auto e = t.as_any<EnumType>()) {
-            return camel(name_of(a, e.ref(a)->base));
+            return decl_name(name_of(a, e.ref(a)->base));
         }
         if (auto bytes = lowering::literal_bytes(lc, t)) {
             return std::format("[{}]uint8", bytes->size());  // 文字列の期待値は固定長のバイト列
@@ -714,9 +722,13 @@ namespace {
             return r;
         }
         if (auto il = e.as_any<IsLittleEndian>()) {
-            if (il.ref(a)->order) {
-                // 実行時に決まるバイト順は Go ではまだ綴らない (前と同じ文で断る)。
-                return unexpect_loc_error(e, "{} is not supported as a Go expression yet", to_string(e.type()));
+            if (auto order = il.ref(a)->order) {
+                // 実行時に決まる順は endian<id> (little なら true)。
+                auto* var = tables.table<LoweredEndianVariable>().get(order);
+                if (!var) {
+                    return unexpect_loc_error(e, "byte order decided at run time, but its variable is not placed");
+                }
+                return names.of(ident_text(a, var->name));
             }
             // target のバイト順。binary.NativeEndian が 1 を下位のバイトに置くか。
             return std::string("(binary.NativeEndian.Uint16([]byte{1, 0}) == 1)");
@@ -790,7 +802,7 @@ namespace {
             if (auto br = base.as_any<Reference>()) {
                 auto* res = tables.table<Resolution>().get(br.ref(a)->name);
                 if (res && res->target.as_any<Enum>()) {
-                    return camel(name_of(a, res->target)) + camel(member);
+                    return decl_name(name_of(a, res->target)) + camel(member);
                 }
             }
             if (base.as_any<SpecialLiteral>()) {
@@ -985,7 +997,7 @@ namespace {
                     return unexpect_loc_error(e, "conversion of {} to {}", at, name_of(a, en));
                 }
                 MAYBE(v, expr(arg));
-                return camel(name_of(a, en)) + "(" + v + ")";
+                return decl_name(name_of(a, en)) + "(" + v + ")";
             }
         }
         if (auto av = e.as_any<Available>()) {
@@ -1120,6 +1132,11 @@ namespace {
             if (m->base) {
                 MAYBE(b, sub(m->base, precedence::postfix_base<GoPrec>()));
                 recv = b;
+                if (recv.starts_with("func() ")) {
+                    // 腕の中の field などは即時の関数の戻り値で、番地が取れない。メソッドの
+                    // 受け手は pointer なので、写しを渡す (メソッドは値を変えない。check_method)。
+                    recv = std::format("func() *{} {{ v := {}; return &v }}()", decl_name(name_of(a, m->owner)), recv);
+                }
             }
             else if (!receivers.empty()) {
                 recv = receivers.back();
@@ -1756,6 +1773,31 @@ namespace {
             return r ? *r : std::string("?");
         }
 
+        // 順の指定の位置。実行時に決まる順を読む field のために endian<id> (little なら true) を置く。
+        // 値は代入の位置で 1 度だけ評価する。指定は bind の EndianScope が決めた block の中だけに
+        // 効き、変数もその block に置くので範囲が一致する (nast2ts の directive と同じ)。
+        expected<void> directive(Node<Statement> s) {
+            auto so = s.as_any<SpecifyOrder>();
+            if (!so || so.ref(a)->name != "input.endian") {
+                return {};
+            }
+            auto* var = lowering::lower_endian_variable(lc, so);
+            if (!var) {
+                return {};
+            }
+            auto little = lowering::is_little_value(lc, var->value);
+            if (!little) {
+                return unexpect_loc_error(s, "input.endian set to {} (only config.endian.big / little / native, a bool, and conditionals of them are supported)",
+                                          unparse_node(a, var->value));
+            }
+            MAYBE(v, p.expr(little));
+            auto name = p.names.of(ident_text(a, var->name));
+            p.locals[name] = "bool";
+            w.writeln(name, " := ", v);
+            w.writeln("_ = ", name);
+            return {};
+        }
+
         // ---- Walker の既定の無い口 ----
 
         expected<void> emit_statement(Node<Statement> s) {
@@ -2080,6 +2122,122 @@ namespace {
             return {};
         }
 
+        // 要素の配列。要素を 1 つずつ読み書きし、要素も配列なら繰り返す。depth は名前を分ける。
+        expected<void> array_elements(Node<Field> f, Node<ArrayType> arr, Node<Expr> target, std::size_t depth) {
+            auto len = arr.ref(a)->length;
+            if (!len || len.as_any<Range>()) {
+                return unexpect_loc_error(f, "array without length inside an array");
+            }
+            auto elem_type = arr.ref(a)->element_type;
+            auto elem = strip_wrappers(a, elem_type);
+            auto callee = format_of(a, elem_type);
+            auto inner = elem.as_any<ArrayType>();
+            auto shape = callee || inner ? std::nullopt : lowering::scalar_shape(lc, f, elem_type);
+            if (!callee && !inner && !shape) {
+                return unexpect_loc_error(f, "array of {} elements", to_string(elem.type()));
+            }
+            auto b = builder(f);
+            auto one = [&](Node<Expr> e) -> expected<void> {
+                if (inner) {
+                    return array_elements(f, inner, e, depth + 1);
+                }
+                if (shape) {
+                    return scalar(f, *shape, e);
+                }
+                MAYBE(t, p.expr(e));
+                return call_nested(f, t, callee);
+            };
+            MAYBE(t, p.expr(target));
+            auto n_const = const_uint(a, tables, len);
+            const bool bytes = shape && shape->bytes == 1 && shape->kind == lowering::ScalarShape::Kind::int_ && !shape->is_signed;
+            if (!decode && !n_const) {
+                MAYBE_VOID(r, check_count(target, len));
+            }
+            if (mode == Mode::count && shape) {  // 幅に入るかは field の口が確かめている
+                w.writeln("out += len(", t, ") * ", std::to_string(shape->bytes));
+                return {};
+            }
+            if (!decode && bytes) {
+                put_bytes(n_const ? t + "[:]" : t);
+                return {};
+            }
+            auto i_name = derived_name("i", f, f, depth);
+            auto i = p.names.of(i_name);
+            if (n_const || !decode) {
+                if (bytes) {
+                    if (mode == Mode::reader) {
+                        read_full(t + "[:]");
+                        return {};
+                    }
+                    need(std::to_string(*n_const));
+                    w.writeln("*off += copy(", t, "[:], buf[*off:])");
+                    return {};
+                }
+                w.writeln("for ", i, " := range ", t, " {");
+                ind.enter();
+                MAYBE_VOID(r, one(b.index(target, b.ref(i_name, b.int_type(64)), elem_type)));
+                ind.leave();
+                w.writeln("}");
+                return {};
+            }
+            MAYBE(n, p.expr(len));
+            auto count = "int(" + n + ")";
+            if (auto bits = int_bits_of(p.type_of(len)); bits != 8 && bits != 16) {
+                // int に収まらない個数を 0 回の loop にしない。
+                block(std::format("if {} < 0", count), "return " + short_err());
+            }
+            if (bytes) {
+                auto name = p.names.of(derived_name("in", f, f, depth));
+                if (mode == Mode::reader) {
+                    read_n(name, count);
+                    w.writeln(t, " = ", name);
+                    return {};
+                }
+                w.writeln(name, " := ", count);
+                need(name);
+                w.writeln(t, " = buf[*off : *off+", name, "]");
+                w.writeln("*off += ", name);
+                return {};
+            }
+            // 入力から来た数で先に確保しない。読めた分だけ足す。
+            MAYBE(et, p.type_name(elem_type));
+            auto e_name = derived_name("e", f, f, depth);
+            auto e = p.names.of(e_name);
+            p.locals[e] = et;
+            w.writeln(t, " = nil");
+            w.writeln("for ", i, " := 0; ", i, " < ", count, "; ", i, "++ {");
+            ind.enter();
+            w.writeln("var ", e, " ", et);
+            MAYBE_VOID(r, one(b.ref(e_name, elem_type)));
+            w.writeln(t, " = append(", t, ", ", e, ")");
+            ind.leave();
+            w.writeln("}");
+            return {};
+        }
+
+        // 長さの無い配列の field に付いた期待値。要素の値なら要素ごとに、配列全体の値
+        // (文字列など) なら全体と比べる。長さのある配列は lower_field_* が比べている。
+        expected<void> check_elements(Node<Field> f, Node<ArrayType> arr, Node<Expr> target) {
+            auto ex = field_args(a, f).expected;
+            if (!ex || !target) {
+                return {};
+            }
+            if (lowering::is_whole_array_value(lc, strip_wrappers(a, ex.ref(a)->type))) {
+                return check_equal(f, target, ex);
+            }
+            auto elem_type = arr.ref(a)->element_type;
+            MAYBE(t, p.expr(target));
+            auto elem = p.names.of(derived_name("elem", f));
+            MAYBE(et, p.type_name(elem_type));
+            p.locals[elem] = et;
+            w.writeln("for _, ", elem, " := range ", t, " {");
+            ind.enter();
+            MAYBE_VOID(r, check_equal(f, builder(f).ref(derived_name("elem", f), elem_type), ex));
+            ind.leave();
+            w.writeln("}");
+            return {};
+        }
+
         // 長さの無い配列で、要素がバイトでないもの (入れ子 format / 整数)。
         // 要素を 1 つずつ読んで足す。どこで止まるかは follow で決まる。
         expected<void> elements_until_end(Node<Field> f, Node<ArrayType> arr, Node<Expr> target,
@@ -2089,7 +2247,8 @@ namespace {
             auto elem = strip_wrappers(a, elem_type);
             bool is_format = elem.as_any<StructType>() && elem.as_any<StructType>().ref(a)->base.as_any<Format>();
             auto shape = is_format ? std::nullopt : lowering::scalar_shape(lc, f, elem_type);
-            if (!is_format && !shape) {
+            auto inner = elem.as_any<ArrayType>();
+            if (!is_format && !shape && !inner) {
                 return unexpect_loc_error(f, "array without length of {} elements", to_string(elem.type()));
             }
             MAYBE(elem_name, p.type_name(elem_type));
@@ -2099,14 +2258,20 @@ namespace {
                 if (is_format) {
                     return call_nested(f, e, format_of(a, elem_type));
                 }
+                if (inner) {
+                    return array_elements(f, inner, e_ref, 1);
+                }
                 return scalar(f, *shape, e_ref);
             };
             if (!target) {
                 return unexpect_loc_error(f, "unnamed array without length");
             }
+            if (auto ex = field_args(a, f).expected; ex && (is_format || inner || lowering::is_whole_array_value(lc, strip_wrappers(a, ex.ref(a)->type)))) {
+                return unexpect_loc_error(f, "array without length with arguments");
+            }
             MAYBE(t, p.expr(target));
-            if (mode == Mode::count && !is_format) {
-                // 幅の決まった要素。引数は array_until_end が断っているので検査も無い。
+            if (mode == Mode::count && shape) {
+                MAYBE_VOID(checked, check_elements(f, arr, target));
                 w.writeln("out += len(", t, ") * ", std::to_string(shape->bytes));
                 return {};
             }
@@ -2203,7 +2368,42 @@ namespace {
                 w.writeln("}");
                 return {};
             }
-            return unexpect_loc_error(f, "array without length followed by a variable-width or constant field");
+            if (follow.kind == Kind::constant && follow.next) {
+                // 要素の前ごとに次のバイト列を (読み進めずに) 終端と比べ、同じなら
+                // 止まる。終端そのものは後ろの field が読む。終端の長さも残って
+                // いなければ、終端は現れようがないので失敗。
+                auto term = lowering::literal_bytes(lc, follow.next.ref(a)->type);
+                if (!term || term->empty()) {
+                    return unexpect_loc_error(f, "terminator is not a byte string");
+                }
+                auto n = std::to_string(term->size());
+                w.writeln("for {");
+                ind.enter();
+                if (mode == Mode::slice) {
+                    block("if len(buf)-*off < " + n, "return " + short_err());
+                    block(std::format("if string(buf[*off:*off+{}]) == {}", n, go_bytes(*term)), "break");
+                }
+                else {
+                    // 覗いた分は r に戻す。要素が覗いた分より短くても残りが
+                    // 失われないよう、外の r を置き換える。
+                    auto peek = p.names.of(derived_name("peek", f));
+                    w.writeln("var ", peek, " [", n, "]byte");
+                    w.writeln("if _, err := io.ReadFull(r, ", peek, "[:]); err != nil {");
+                    {
+                        auto s = w.indent_scope();
+                        block("if err == io.EOF", "return io.ErrUnexpectedEOF");
+                        w.writeln("return err");
+                    }
+                    w.writeln("}");
+                    w.writeln("r = io.MultiReader(bytes.NewReader(", peek, "[:]), r)");
+                    block(std::format("if string({}[:]) == {}", peek, go_bytes(*term)), "break");
+                }
+                MAYBE_VOID(r, body());
+                ind.leave();
+                w.writeln("}");
+                return {};
+            }
+            return unexpect_loc_error(f, "array without length followed by a variable-width field");
         }
 
         // 長さの無いバイト列。どこまで読むかは後ろに何が来るか (follow) で決まる:
@@ -2212,14 +2412,24 @@ namespace {
         //   constant                  終端の文字列が現れるところまで
         expected<void> array_until_end(Node<Field> f, Node<ArrayType> arr, Node<Expr> target,
                                        const lowering::FieldFollow& follow) {
-            using Kind = lowering::FieldFollow::Kind;
-            if (field_args(a, f).positional || named_args(f)) {
+            auto args = field_args(a, f);
+            if ((args.positional && !args.expected) || named_args(f)) {
                 return unexpect_loc_error(f, "array without length with arguments");
             }
             auto it = strip_wrappers(a, arr.ref(a)->element_type).as_any<IntType>();
             if (!it || it.ref(a)->bit_size != 8 || it.ref(a)->is_signed) {
                 return elements_until_end(f, arr, target, follow);
             }
+            if (!decode) {
+                MAYBE_VOID(checked, check_elements(f, arr, target));
+            }
+            MAYBE_VOID(done, bytes_until_end(f, arr, target, follow));
+            return decode ? check_elements(f, arr, target) : expected<void>{};
+        }
+
+        expected<void> bytes_until_end(Node<Field> f, Node<ArrayType> arr, Node<Expr> target,
+                                       const lowering::FieldFollow& follow) {
+            using Kind = lowering::FieldFollow::Kind;
             if (!decode) {
                 if (target) {
                     MAYBE(t, p.expr(target));
@@ -2669,6 +2879,21 @@ namespace {
             return e == Endian::little ? "binary.LittleEndian" : "binary.BigEndian";
         }
 
+        // 実行時に決まる順で文を選ぶ。
+        void if_little(std::string_view little, std::string_view then, std::string_view els) {
+            w.writeln("if ", little, " {");
+            {
+                auto sc = w.indent_scope();
+                w.writeln(then);
+            }
+            w.writeln("} else {");
+            {
+                auto sc = w.indent_scope();
+                w.writeln(els);
+            }
+            w.writeln("}");
+        }
+
         // decode: bytes バイトを読み、それを指すスライスの綴りを返す。
         std::string take(NodeAny origin, std::size_t bytes) {
             auto n = std::to_string(bytes);
@@ -2730,7 +2955,13 @@ namespace {
         }
 
         expected<void> scalar(Node<Field> f, const lowering::ScalarShape& s, Node<Expr> target) {
-            bool order_known = s.order != Endian::unspec || s.native_order;
+            std::string dynamic;  // 実行時に決まる順の変数 (endian<id>)。1 バイトなら順は効かない
+            if (s.dynamic_order && s.bytes > 1) {
+                if (auto* var = tables.table<LoweredEndianVariable>().get(s.dynamic_order)) {
+                    dynamic = p.names.of(ident_text(a, var->name));
+                }
+            }
+            bool order_known = s.order != Endian::unspec || s.native_order || !dynamic.empty() || s.bytes == 1;
             if (!native_width(s.bytes) || !order_known) {
                 return Walker::scalar(f, s, target);  // lowering の文の形
             }
@@ -2739,7 +2970,15 @@ namespace {
             auto ex = field_args(a, f).expected;
             if (decode) {
                 auto src = take(f, s.bytes);
-                auto raw = read_uint(order, s.bytes, src);
+                if (!dynamic.empty()) {
+                    // 両方の順を分岐で書く。interface (binary.ByteOrder) を介すと、呼び出しが間接になり、
+                    // 読んだ配列が heap へ逃げる。
+                    auto name = p.names.of(derived_name("raw", f));
+                    w.writeln("var ", name, " uint", bits);
+                    if_little(dynamic, name + " = " + read_uint("binary.LittleEndian", s.bytes, src), name + " = " + read_uint("binary.BigEndian", s.bytes, src));
+                    src = name;
+                }
+                auto raw = dynamic.empty() ? read_uint(order, s.bytes, src) : src;
                 std::string value;
                 std::string have;
                 switch (s.kind) {
@@ -2784,7 +3023,14 @@ namespace {
             if (s.kind == lowering::ScalarShape::Kind::float_) {
                 text = std::format("math.Float{}bits({})", bits, text);
             }
-            put_uint(order, s.bytes, text);
+            if (dynamic.empty() || mode == Mode::count) {
+                put_uint(order, s.bytes, text);
+                return {};
+            }
+            auto append = [&](std::string_view o) {
+                return std::format("out = {}.AppendUint{}(out, uint{}({}))", o, bits, bits, text);
+            };
+            if_little(dynamic, append("binary.LittleEndian"), append("binary.BigEndian"));
             return {};
         }
 
@@ -3066,6 +3312,7 @@ namespace {
         bool noheap;
         // この format から作る型と定数の名前。重なれば断る。
         std::set<std::string> types;
+        std::optional<std::set<std::string>> declared;  // 利用者の書いた型の名前
 
         expected<Shape> body(Node<Body> b, const std::string& prefix) {
             auto& a = g.a;
@@ -3201,6 +3448,17 @@ namespace {
         expected<void> declare(NodeAny origin, const std::string& name) {
             if (!types.insert(name).second) {
                 return unexpect_loc_error(origin, "two generated names of this format are both {}", name);
+            }
+            // 腕の型の名前には `_` が入る。利用者の型の名前も `_` を残すので、重なりうる。
+            if (!declared) {
+                declared.emplace();
+                auto add = [&](auto n) { declared->insert(decl_name(name_of(g.a, n))); };
+                each_node<Format>(g.a, add);
+                each_node<Enum>(g.a, add);
+                each_node<State>(g.a, add);
+            }
+            if (declared->contains(name)) {
+                return unexpect_loc_error(origin, "the generated name {} is also the name of a type in the source", name);
             }
             return {};
         }
@@ -3616,7 +3874,7 @@ namespace {
         if (custom_encode) {
             MAYBE_VOID(ok, check_custom_encode(a, tables, custom_encode));
         }
-        auto name = camel(name_of(a, fmt));
+        auto name = decl_name(name_of(a, fmt));
         const bool noheap = unions.noheap(fmt);
         MAYBE(shape, value_shape(p, fmt.ref(a)->body, name, noheap));
         if ((custom_decode || custom_encode) && !shape.variants.empty()) {
@@ -3828,7 +4086,7 @@ namespace {
         CodeWriter body;
         MAYBE_VOID(b, p.body(body, r->body));
         CodeWriter w;
-        auto head = owner ? std::format("func (t *{}) {}", camel(name_of(a, owner)), method_name(a, fn, owner)) : "func " + fn_name(a, fn);
+        auto head = owner ? std::format("func (t *{}) {}", decl_name(name_of(a, owner)), method_name(a, fn, owner)) : "func " + fn_name(a, fn);
         w.writeln(head, "(", params, ")", p.fn_return.empty() ? "" : " " + p.fn_return, " {");
         {
             auto s = w.indent_scope();
@@ -3840,7 +4098,7 @@ namespace {
             names_in(t, out.uses);
         }
         if (owner) {
-            out.uses.insert(camel(name_of(a, owner)));
+            out.uses.insert(decl_name(name_of(a, owner)));
             out.fns.erase(method_key(a, fn, owner));  // 自分を呼ぶ再帰
         }
         return out;
@@ -3856,7 +4114,7 @@ namespace {
             MAYBE(b, p.type_name(r->base_type));
             base = b;
         }
-        auto name = camel(name_of(a, en));
+        auto name = decl_name(name_of(a, en));
         CodeWriter w;
         w.writeln("type ", name, " ", base);
         w.writeln();
@@ -3978,12 +4236,12 @@ NAST_BACKEND_ENTRY(GoConfig) {
                 auto en = s.as_any<Enum>();
                 if (auto st = s.as_any<State>()) {
                     // `state X:` は読み書きしない入れ物。struct だけ出す。
-                    if (!seen.insert(camel(name)).second) {
+                    if (!seen.insert(decl_name(name)).second) {
                         continue;
                     }
-                    Decl d{.name = camel(name)};
+                    Decl d{.name = decl_name(name)};
                     GoPrinter sp{.a = a, .tables = tables, .lc = lowering::Context{a, tables}};
-                    auto shape = value_shape(sp, st.ref(a)->body, camel(name), false);
+                    auto shape = value_shape(sp, st.ref(a)->body, decl_name(name), false);
                     if (!shape) {
                         d.skipped = shape.error().message;
                     }
@@ -3992,7 +4250,7 @@ NAST_BACKEND_ENTRY(GoConfig) {
                     }
                     else {
                         Emitted e;
-                        e.w.writeln("type ", camel(name), " struct {");
+                        e.w.writeln("type ", decl_name(name), " struct {");
                         {
                             auto ind = e.w.indent_scope();
                             write_members(e.w, *shape);
@@ -4013,10 +4271,10 @@ NAST_BACKEND_ENTRY(GoConfig) {
                 if (!f && !en) {
                     continue;
                 }
-                if (!seen.insert(camel(name)).second) {
+                if (!seen.insert(decl_name(name)).second) {
                     continue;
                 }
-                Decl d{.name = camel(name)};
+                Decl d{.name = decl_name(name)};
                 if (f) {
                     auto r = emit_format(a, tables, f, globals, unions);
                     if (r) {
@@ -4068,7 +4326,7 @@ NAST_BACKEND_ENTRY(GoConfig) {
             std::vector<Node<Format>> formats;
             each_node<Format>(a, [&](Node<Format> f) { formats.push_back(f); });
             for (auto f : formats) {
-                if (auto shape = value_shape(g, f.ref(a)->body, camel(name_of(a, f)), unions.noheap(f))) {
+                if (auto shape = value_shape(g, f.ref(a)->body, decl_name(name_of(a, f)), unions.noheap(f))) {
                     place_fields(g, f, *shape, unions);
                 }
             }
@@ -4340,7 +4598,7 @@ NAST_BACKEND_ENTRY(GoConfig) {
                         }
                     }
                     if (target.as_any<Format>() || target.as_any<Enum>()) {
-                        auto it = by_name.find(camel(name_of(a, target)));
+                        auto it = by_name.find(decl_name(name_of(a, target)));
                         if (why.empty() && (it == by_name.end() || !it->second->out)) {
                             why = std::format("uses {}, which was skipped{}", name_of(a, target),
                                               it == by_name.end() ? "" : ": " + it->second->skipped);

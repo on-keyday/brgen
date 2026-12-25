@@ -1,0 +1,14 @@
+[
+    ["Wide", "454e4407", {"items": [], "trailer": 7}],
+    ["Wide", "01454e02454e4407", {"items": [{"v": 1}, {"v": 69}, {"v": 78}, {"v": 2}], "trailer": 7}],
+    ["Wide", "4545454e4407", {"items": [{"v": 69}, {"v": 69}], "trailer": 7}],
+    ["Wide", "0102454e", null],
+    ["Wide", "", null],
+    ["Points", "0d0a0009", {"items": [], "after": [], "trailer": 9}],
+    ["Points", "010d0a0d0a02aabb01000009", {"items": [{"kind": 1, "value": 3338}], "after": [{"size": 2, "data": "aabb"}, {"size": 1, "data": "00"}], "trailer": 9}],
+    ["Points", "0102030d", null],
+    ["Points", "0102030d0a02aa", null],
+    ["Words", "ffff05", {"items": [], "last": 5}],
+    ["Words", "00ffff00ffff05", {"items": [255, 65280], "last": 5}],
+    ["Words", "00ffff00ff", null]
+]

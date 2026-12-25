@@ -1,0 +1,6 @@
+[
+    ["ArmMethod", "01050000", null],
+    ["ArmMethod", "0105000a", {"kind": 1, "one": {"v": 5}, "check": 10}],
+    ["ArmMethod", "030907000e", {"kind": 3, "outer": {"pad": 9, "inner": {"v": 7}}, "check": 14}],
+    ["ArmMethod", "000000", {"kind": 0, "check": 0}]
+]

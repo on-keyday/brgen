@@ -1,0 +1,202 @@
+#!/usr/bin/env python3
+"""読んだ値、書き戻した byte 列、長さを、手で書いた期待値と比べる。
+
+    python values_test.py go <nast2go> <testdata/values>
+    python values_test.py ts <nast2ts> <testdata/values>
+
+testdata/values の <名前>.bgn と <名前>.json の組を全部見る。json は
+[format, 入力 (hex), 期待する値] の列で、値が null なら読めないのが正しい。
+byte 列は hex で書く。腕の中の field は、腕の外の field と並べて書く。
+field の名前は大文字小文字と _ を無視して比べる。
+Go は slice の口と reader の口 (1 byte ずつしか返さない reader) の両方で読む。
+"""
+import json
+import pathlib
+import re
+import subprocess
+import sys
+import tempfile
+
+TS_MAIN = """import { readFileSync } from 'node:fs';
+const out = [];
+for (const [module, name, data] of JSON.parse(readFileSync(0, 'utf8'))) {
+    const m = await import(`./${module}.ts`);
+    let v;
+    try {
+        v = m[`decode${name}Exact`](new Uint8Array(Buffer.from(data, 'hex')));
+    } catch (e) {
+        if (!(e instanceof m.DecodeError)) {
+            throw e;
+        }
+        out.push([null, '', 0]);
+        continue;
+    }
+    const plain = (x: any): any => {
+        if (x instanceof Uint8Array) { return Buffer.from(x).toString('hex'); }
+        if (typeof x === 'bigint') { return `n${x}`; }
+        if (Array.isArray(x)) { return x.map(plain); }
+        if (x !== null && typeof x === 'object') { return Object.fromEntries(Object.entries(x).map(([k, y]) => [k, plain(y)])); }
+        return x;
+    };
+    out.push([plain(v), Buffer.from(m[`encode${name}`](v)).toString('hex'), m[`encodedSize${name}`](v)]);
+}
+console.log(JSON.stringify(out));
+"""
+
+GO_MAIN = """package main
+
+import (
+	"bytes"
+	"encoding/hex"
+	"encoding/json"
+	"io"
+	"os"
+	"reflect"
+	"testing/iotest"
+@IMPORTS@
+)
+
+type value interface {
+	Decode([]byte) ([]byte, error)
+	Read(io.Reader) error
+	Append([]byte) ([]byte, error)
+	EncodedSize() (int, error)
+}
+
+func plain(v reflect.Value) any {
+	switch v.Kind() {
+	case reflect.Pointer, reflect.Interface:
+		if v.IsNil() {
+			return nil
+		}
+		return plain(v.Elem())
+	case reflect.Struct:
+		m := map[string]any{}
+		for i := 0; i < v.NumField(); i++ {
+			if v.Type().Field(i).IsExported() {
+				m[v.Type().Field(i).Name] = plain(v.Field(i))
+			}
+		}
+		return m
+	case reflect.Slice, reflect.Array:
+		if v.Type().Elem().Kind() == reflect.Uint8 {
+			b := make([]byte, v.Len())
+			for i := range b {
+				b[i] = byte(v.Index(i).Uint())
+			}
+			return hex.EncodeToString(b)
+		}
+		l := []any{}
+		for i := 0; i < v.Len(); i++ {
+			l = append(l, plain(v.Index(i)))
+		}
+		return l
+	}
+	return v.Interface()
+}
+
+func must(err error) {
+	if err != nil {
+		panic(err)
+	}
+}
+
+func main() {
+	makers := map[string]func() value{
+@MAKERS@
+	}
+	var cases [][3]string
+	must(json.NewDecoder(os.Stdin).Decode(&cases))
+	out := [][]any{}
+	for _, c := range cases {
+		b, _ := hex.DecodeString(c[2])
+		for _, stream := range []bool{false, true} {
+			x := makers[c[0]+"."+c[1]]()
+			rest := []byte{}
+			var err error
+			if stream {
+				r := bytes.NewReader(b)
+				err = x.Read(iotest.OneByteReader(r))
+				if err == nil {
+					rest, err = io.ReadAll(r)
+				}
+			} else {
+				rest, err = x.Decode(b)
+			}
+			if err != nil || len(rest) != 0 {
+				out = append(out, []any{nil, "", 0})
+				continue
+			}
+			enc, err := x.Append(nil)
+			must(err)
+			size, err := x.EncodedSize()
+			must(err)
+			out = append(out, []any{plain(reflect.ValueOf(x)), hex.EncodeToString(enc), size})
+		}
+	}
+	must(json.NewEncoder(os.Stdout).Encode(out))
+}
+"""
+
+
+def run(cmd, **kw):
+    r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", **kw)
+    if r.returncode:
+        sys.exit(r.stderr)
+    return r
+
+
+def normal(v):
+    if isinstance(v, dict):
+        # 腕の中の field は、Go では Variant の中、TS では $ で始まる目印と並んで来る
+        v = {k: x for k, x in v.items() if not k.startswith("$")} | (v.get("Variant") or {})
+        return {k.replace("_", "").lower(): normal(x) for k, x in v.items() if k != "Variant"}
+    if isinstance(v, list):
+        return [normal(x) for x in v]
+    if isinstance(v, str) and re.fullmatch(r"n-?\d+", v):
+        return int(v[1:])
+    return v
+
+
+def check(lang, tool, sources, options):
+    cases = [(s.stem, *c) for s in sources for c in json.loads(s.with_suffix(".json").read_text(encoding="utf-8"))]
+    with tempfile.TemporaryDirectory() as tmp:
+        d = pathlib.Path(tmp)
+        for s in sources:
+            target = d / f"{s.stem}.ts" if lang == "ts" else d / s.stem / "gen.go"
+            target.parent.mkdir(exist_ok=True)
+            r = run([str(tool), "-i", str(s), "-o", str(target), *options])
+            if "skipped " in r.stderr:
+                sys.exit(f"{s.name}: a format was not generated:\n{r.stderr}")
+            if lang == "go":
+                target.write_text(re.sub(r"(?m)^package \w+", f"package {s.stem}", target.read_text(encoding="utf-8"), count=1), encoding="utf-8")
+        if lang == "go":
+            makers = sorted({(m, f) for m, f, *_ in cases})
+            main = GO_MAIN.replace("@IMPORTS@", "\n".join(f'\t"values/{s.stem}"' for s in sources))
+            main = main.replace("@MAKERS@", "\n".join(f'\t\t"{m}.{f}": func() value {{ return &{m}.{f}{{}} }},' for m, f in makers))
+            (d / "main.go").write_text(main, encoding="utf-8")
+            (d / "go.mod").write_text("module values\n\ngo 1.21\n", encoding="utf-8")
+            cmd, each = ["go", "run", "."], 2
+        else:
+            (d / "main.ts").write_text(TS_MAIN, encoding="utf-8")
+            (d / "package.json").write_text('{"type": "module"}', encoding="utf-8")
+            cmd, each = ["node", str(d / "main.ts")], 1
+        out = json.loads(run(cmd, cwd=d, input=json.dumps([c[:3] for c in cases])).stdout)
+    problems = []
+    for (module, name, data, want), got in zip([c for c in cases for _ in range(each)], out, strict=True):
+        expected = [normal(want), data, len(data) // 2] if want is not None else [None, "", 0]
+        if [normal(got[0]), *got[1:]] != expected:
+            problems.append(f"{module} {name} {data} {options}:\n  got  {got}\n  want {expected}")
+    return problems
+
+
+def main():
+    lang, tool, sources = sys.argv[1], pathlib.Path(sys.argv[2]).resolve(), sorted(pathlib.Path(sys.argv[3]).resolve().glob("*.bgn"))
+    problems = []
+    for options in ([[]] if lang == "go" else [[], ["--use-bigint"]]):
+        problems += check(lang, tool, sources, options)
+    if problems:
+        sys.exit("\n".join(problems))
+
+
+main()

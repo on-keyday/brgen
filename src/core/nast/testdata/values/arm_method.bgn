@@ -1,0 +1,28 @@
+# Methods of a format that is a field of one branch, or part of such a field.
+
+format Inner:
+    v :u8
+
+    fn twice() -> u16:
+        return u16(v) * 2
+
+format Outer:
+    pad :u8
+    inner :Inner
+
+format ArmMethod:
+    kind :u8
+    if kind == 1:
+        one :Inner
+    elif kind == 3:
+        outer :Outer
+
+    fn number() -> u16:
+        if kind == 1:
+            return one.twice()
+        if kind == 3:
+            return outer.inner.twice()
+        return 0
+
+    check :u16
+    check == number()

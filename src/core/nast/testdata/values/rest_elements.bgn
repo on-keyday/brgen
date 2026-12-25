@@ -1,0 +1,20 @@
+# A value for the elements of an array without a length.
+
+format RestBytes:
+    n :u8
+    rest :[..]u8(0xAA)
+
+format RestRange:
+    rest :[..]u8(0x20..=0x7e, 0)
+    last :u16
+
+format RestWide:
+    rest :[..]i16(-1, 5)
+
+format RestText:
+    rest :[..]u8("abc")
+
+format RestUntil:
+    rest :[..]u8(1..=9)
+    :"\0"
+    n :u8

@@ -1,0 +1,30 @@
+# Arrays whose elements are arrays that have no fixed width or that hold formats.
+
+format Item:
+    size :u8
+    data :[size]u8
+
+format Grid:
+    n :u8
+    rows :[n][n]u16
+    m :u8
+    names :[m][n]u8
+    fixed :[2][n]i24
+    end :u8
+
+format GridOfItems:
+    items :[2][2]Item
+    n :u8
+    more :[n][2]Item
+    scale :[n][n]f32
+
+format Rows:
+    rows :[..][2]Item
+
+format ByteRows:
+    n :u8
+    rows :[..][n]u8
+
+format FixedRows:
+    rows :[..][3]u8
+    :"END"

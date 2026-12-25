@@ -25,4 +25,14 @@ namespace brgen::nast::lowering {
     // `input.endian` 以外の指定 (bit_order 系) には作らない。
     LoweredEndianVariable* lower_endian_variable(Context& c, Node<SpecifyOrder> order);
 
+    // 順の値を「little か」の bool の式にする。endian<id> を bool で持つ言語が使う。
+    //
+    //   config.endian.little / .big   true / false
+    //   config.endian.native          IsLittleEndian (order なし)
+    //   c ? x : y                     両方を直して畳む (`c ? little : big` は c)
+    //   bool の式                     そのまま。`input.endian = order.is_little` の true は little
+    //
+    // それ以外は null。
+    Node<Expr> is_little_value(Context& c, Node<Expr> value);
+
 }  // namespace brgen::nast::lowering
