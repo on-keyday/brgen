@@ -437,8 +437,9 @@ DEFINE_VISITOR(entry_before) {
             kind && *kind == ebm::StatementKind::PARAMETER_DECL) {
             return CODE("args.", ictx.identifier(ictx.id));
         }
-        if (ictx.config().lifted_locals.contains(get_id(ictx.id.id))) {
-            return CODE("this.", ictx.config().lifted_local_name(ictx.identifier(ictx.id)));
+        if (auto found = ictx.config().lifted_locals.find(get_id(ictx.id.id));
+            found != ictx.config().lifted_locals.end()) {
+            return CODE("this.", found->second);
         }
         return pass;
     };
@@ -886,6 +887,7 @@ DEFINE_VISITOR(entry_before) {
         w.writeln("    util : base.utility,");
         w.writeln("    ebm2wuffs_empty_buf : array[1] base.u8,");
         auto& extra = sctx.config().struct_typed_fields;
+        std::unordered_set<std::string> lifted_names;
         for (auto& stmt : sctx.module().module().statements) {
             auto func = stmt.body.func_decl();
             if (!func || get_id(func->parent_format) != get_id(sctx.item_id)) {
@@ -893,11 +895,19 @@ DEFINE_VISITOR(entry_before) {
             }
             MAYBE(hoisted, collect_hoisted(sctx, func->body));
             for (auto& var : hoisted.vars) {
-                if (!var.struct_typed || !sctx.config().lifted_locals.insert(get_id(var.id)).second) {
+                if (!var.struct_typed || sctx.config().lifted_locals.contains(get_id(var.id))) {
                     continue;
                 }
+                // Locals of different methods may share a name (the decode and the
+                // encode of a format), but each takes its own field.
+                auto field = std::format("ebm2wuffs_local_{}", var.name);
+                if (!lifted_names.insert(field).second) {
+                    field = std::format("ebm2wuffs_local_{}_{}", var.name, get_id(var.id));
+                    lifted_names.insert(field);
+                }
+                sctx.config().lifted_locals.emplace(get_id(var.id), field);
                 CodeWriter fw;
-                fw.writeln(sctx.config().lifted_local_name(var.name), " : ", var.type, ",");
+                fw.writeln(field, " : ", var.type, ",");
                 extra[get_id(sctx.item_id)].push_back(std::move(fw));
             }
         }
@@ -1378,8 +1388,9 @@ DEFINE_VISITOR(entry_before) {
         MAYBE(got, vctx.get_writer());
         w.write(std::move(got.get()));
         std::string vname(vctx.identifier());
-        if (vctx.config().lifted_locals.contains(get_id(vctx.item_id))) {
-            vname = "this." + vctx.config().lifted_local_name(vname);
+        if (auto found = vctx.config().lifted_locals.find(get_id(vctx.item_id));
+            found != vctx.config().lifted_locals.end()) {
+            vname = "this." + found->second;
         }
         w.writeln(vname, " = ", init.to_writer());
         return w;

@@ -28,9 +28,13 @@ DEFINE_VISITOR(Expression_CONDITIONAL_STATEMENT_after) {
     /*here to write the hook*/
     // The value is the variable the expression owns (target_stmt). When that is a
     // local of a struct type it is a field of the receiver (lifted_locals).
-    if (!ctx.result || !ctx.config().lifted_locals.contains(get_id(ctx.target_stmt))) {
+    if (!ctx.result) {
         return pass;
     }
-    return CODE("this.", ctx.config().lifted_local_name(ctx.identifier(ctx.target_stmt)));
+    auto found = ctx.config().lifted_locals.find(get_id(ctx.target_stmt));
+    if (found == ctx.config().lifted_locals.end()) {
+        return pass;
+    }
+    return CODE("this.", found->second);
 }
 

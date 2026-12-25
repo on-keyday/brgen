@@ -13,9 +13,6 @@
 // the extra-field list `)+(...)`, so the close of the struct writes them there.
 std::unordered_map<std::uint64_t, std::vector<CodeWriter>> struct_typed_fields;
 // Local variables (VARIABLE_DECL ids) of a struct type that are fields of their
-// method's receiver instead: see struct_definition_close_wrapper.
-std::unordered_set<std::uint64_t> lifted_locals;
-// The field that holds such a local.
-static std::string lifted_local_name(std::string_view name) {
-    return std::format("ebm2wuffs_local_{}", name);
-}
+// method's receiver instead, mapped to the name of that field: see
+// struct_definition_close_wrapper.
+std::unordered_map<std::uint64_t, std::string> lifted_locals;
