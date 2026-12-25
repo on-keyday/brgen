@@ -13,9 +13,13 @@
 #include "../../lowering/predicate.hpp"
 #include "../../lowering/self_ref.hpp"
 #include "../../lowering/stream_io.hpp"
+#include "../../lowering/union_shape.hpp"
 #include "../../node/build.h"
+#include "../../node/compare.h"
 #include "../../node/util.h"
 #include "../../parse/unparse.h"
+
+#include <set>
 
 
 namespace brgen::nast::probe {
@@ -86,6 +90,58 @@ namespace brgen::nast::probe {
         // ノード (combine_int_either が作る三項など) を後の段が拾わないよう、
         // 範囲は始める前に固定して共有する。
         auto last = a.node_count();
+        // 分岐の値の形。型は構造の一致で比べる (言語ごとの型の統合は数えない)。
+        each_node<Format>(a, last, [&](Node<Format> f) {
+            auto type = [&](Node<Field> x) { return strip_wrappers(a, x.ref(a)->type); };
+            auto same = [&](Node<Field> l, Node<Field> r) { return equivalent(a, type(l), type(r)); };
+            // TS の number / bigint の分け方 (32 ビットを超えるかどうか) で比べる。
+            auto same_number = [&](bool bigint) {
+                return [&, bigint](Node<Field> l, Node<Field> r) {
+                    auto li = type(l).template as_any<IntType>(), ri = type(r).template as_any<IntType>();
+                    if (li && ri) {
+                        return !bigint || (li.ref(a)->bit_size > 32) == (ri.ref(a)->bit_size > 32);
+                    }
+                    return same(l, r);
+                };
+            };
+            std::size_t tagged = 0;
+            for (auto& s : f.ref(a)->body.ref(a)->statements) {
+                auto b = s.as_any<ConditionalExpr>();
+                if (!b) {
+                    continue;
+                }
+                auto info = lowering::classify_union(c, b, same);
+                static constexpr std::string_view names[] = {"none", "flat", "optional", "tagged"};
+                hist[std::format("branch: {}", names[static_cast<std::size_t>(info.shape)])]++;
+                auto num = lowering::classify_union(c, b, same_number(false)).shape;
+                auto big = lowering::classify_union(c, b, same_number(true)).shape;
+                if (num != big) {
+                    hist[std::format("branch: shape depends on bigint ({})", name_of(a, f))]++;
+                }
+                for (auto& arm : info.arms) {
+                    if (detail && info.shape == lowering::UnionShape::tagged) {
+                        print_line(stdout, "label {}: {}", name_of(a, f), arm.label);
+                    }
+                }
+                tagged += info.shape == lowering::UnionShape::tagged;
+                std::set<std::string> labels;
+                for (auto& arm : info.arms) {
+                    if (!arm.nested.empty()) {
+                        hist["branch arm: with a nested union"]++;
+                    }
+                    if (info.shape == lowering::UnionShape::tagged && !labels.insert(arm.label).second) {
+                        hist["branch arm: duplicate label"]++;
+                        hist[std::format("  duplicate label: {} `{}`", name_of(a, f), arm.label)]++;
+                    }
+                }
+            }
+            if (tagged) {
+                hist[std::format("format with {} tagged branches", tagged)]++;
+                if (tagged > 1) {
+                    hist[std::format("  more than one: {}", name_of(a, f))]++;
+                }
+            }
+        });
         each_node<Match>(a, last, [&](Node<Match> m) {
             if (auto if_ = lowering::lower_match(c, m)) {
                 hist["match -> if"]++;

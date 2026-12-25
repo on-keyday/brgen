@@ -1,5 +1,6 @@
 /*license*/
 #include "bit_group.hpp"
+#include "union_shape.hpp"
 #include "field_io.hpp"
 #include "int_bytes.hpp"
 #include "../node/build.h"
@@ -59,64 +60,6 @@ namespace brgen::nast::lowering {
                 default:
                     return is_derived<NamedStatement>(s.type());
             }
-        }
-
-        // 既定の腕の無い match が、照合する値の取りうる値を全部腕で覆って
-        // いるか。覆っていれば「どの腕にも入らない」経路は無い。値の範囲は
-        // 型の幅から取り、腕は定数と定数の範囲だけを数える (それ以外が
-        // 混ざれば覆っているとは言わない)。幅は 16 ビットまで。
-        bool is_exhaustive(Context& c, Node<Match> m) {
-            auto& a = c.a;
-            auto cond = m.ref(a)->condition;
-            if (!cond) {
-                return false;
-            }
-            auto t = strip_wrappers(a, cond.ref(a)->type);
-            if (auto e = t.as_any<EnumType>()) {
-                auto base = e.ref(a)->base;
-                t = base ? strip_wrappers(a, base.ref(a)->base_type) : Node<Type>{};
-            }
-            auto it = t.as_any<IntType>();
-            if (!it || it.ref(a)->is_signed || it.ref(a)->bit_size > 16) {
-                return false;
-            }
-            std::uint64_t span = std::uint64_t(1) << it.ref(a)->bit_size;
-            std::vector<bool> covered(span, false);
-            for (auto& blk : m.ref(a)->blocks) {
-                auto cs = blk.as_any<ConditionalStatement>();
-                if (!cs) {
-                    return false;
-                }
-                auto p = strip_paren(a, cs.ref(a)->condition);
-                std::uint64_t lo = 0, hi = 0;
-                if (auto r = p.as_any<Range>()) {
-                    auto s = const_uint(a, c.tables, r.ref(a)->start);
-                    auto e = const_uint(a, c.tables, r.ref(a)->end);
-                    if (!s || !e) {
-                        return false;
-                    }
-                    lo = *s;
-                    hi = r.ref(a)->op == BinaryOp::range_inclusive ? *e : *e - 1;
-                    if (*e == 0 && r.ref(a)->op != BinaryOp::range_inclusive) {
-                        continue;  // 空の範囲
-                    }
-                }
-                else if (auto v = const_uint(a, c.tables, p)) {
-                    lo = hi = *v;
-                }
-                else {
-                    return false;
-                }
-                for (auto v = lo; v <= hi && v < span; v++) {
-                    covered[v] = true;
-                }
-            }
-            for (bool b : covered) {
-                if (!b) {
-                    return false;
-                }
-            }
-            return true;
         }
 
         std::optional<std::size_t> fixed_bits(Context& c, Node<Field> f) {

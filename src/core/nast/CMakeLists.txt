@@ -193,6 +193,7 @@ add_library(nast_core STATIC
     "lowering/predicate.cpp"
     "lowering/self_ref.cpp"
     "lowering/stream_io.cpp"
+    "lowering/union_shape.cpp"
     "bind/endian_scope.cpp"
     "bind/evaluator.cpp"
     "bind/import_resolver.cpp"
