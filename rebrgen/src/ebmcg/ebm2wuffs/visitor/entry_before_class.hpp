@@ -320,6 +320,17 @@ DEFINE_VISITOR(entry_before) {
         return found;
     };
 
+    // Why a function cannot be written in Wuffs and is left out as a comment
+    // (function_decl_custom), or nullopt. A call of such a function stops the
+    // generation where it is (omitted_call_error), so that no code calls a
+    // function that is not there.
+    // - A func outside the base package cannot return a slice or anything else
+    //   holding a pointer (lang/check/check.go: "returns a pointery type"), e.g.
+    //   the getter of a `[len]u8` in a match arm.
+    // - A floating point value is kept as its bits (make_float_type), and the
+    //   bits of an f32 are not those of the same value in an f64. A getter that
+    //   converts one to the other (the f64 getter of a union of an f32 and an
+    //   f64) would return wrong bits.
     // The width of a floating point type, or of a variant whose common type is
     // one (the type of a property over arms of an f32 and an f64), else nullopt.
     auto float_width_of = [](auto& c, const ebm::TypeRef& t) -> std::optional<std::uint64_t> {
@@ -338,6 +349,52 @@ DEFINE_VISITOR(entry_before) {
             return std::nullopt;
         }
         return size->value();
+    };
+    auto omitted_func_reason = [float_width_of](auto& c, ebm::StatementRef fn_ref) -> expected<std::optional<std::string>> {
+        using namespace CODEGEN_NAMESPACE;
+        MAYBE(fd, c.template get_field<"func_decl">(fn_ref));
+        auto rk = c.template get_field<"body.kind">(fd.return_type);
+        if (rk && *rk == ebm::TypeKind::PTR) {
+            rk = c.template get_field<"body.pointee_type.body.kind">(fd.return_type);
+        }
+        if (rk && (*rk == ebm::TypeKind::VECTOR || *rk == ebm::TypeKind::PTR)) {
+            return std::optional<std::string>("Wuffs cannot return a slice from a func");
+        }
+        if (fd.kind != ebm::FunctionKind::PROPERTY_GETTER) {
+            return std::nullopt;
+        }
+        std::optional<std::string> reason;
+        auto float_width = [&](const ebm::TypeRef& t) { return float_width_of(c, t); };
+        auto finder =
+            make_visitor<void>(c.visitor)
+                .name("WuffsFloatWidthConversion")
+                .not_before_or_after()
+                .not_context("Type")
+                .on([&](auto&& self, Context_Expression_TYPE_CAST& tctx) -> expected<void> {
+                    auto from = float_width(tctx.type_cast_desc.from_type);
+                    auto to = float_width(tctx.type);
+                    if (!reason && from && to && *from != *to) {
+                        reason = std::format("the conversion of a floating point value from f{} to f{} is not written in Wuffs, where the value is kept as its IEEE 754 bits", *from, *to);
+                    }
+                    return {};
+                })
+                .on([&](auto&& self, Context_Statement_FUNCTION_DECL&) -> expected<void> {
+                    return {};  // only the body given, not the functions it names
+                })
+                .on([&](auto&& self, Context_Statement_STRUCT_DECL&) -> expected<void> {
+                    return {};
+                })
+                .on_default_traverse_children()
+                .build();
+        MAYBE_VOID(_, c.template visit<void>(finder, fd.body));
+        return reason;
+    };
+    auto omitted_call_error = [](auto& c, const ebm::ExpressionRef& call, ebm::StatementRef fn_ref, std::string_view reason) {
+        std::string where;
+        if (auto loc = get_visitor(c).module_.get_debug_loc(to_any_ref(call))) {
+            where = std::format(" (line {}, column {})", loc->line.value(), loc->column.value());
+        }
+        return unexpect_error("wuffs: a call of {}{}, which is left out because {}", c.identifier(fn_ref), where, reason);
     };
 
     auto collect_hoisted = [native_scalar](auto& c, ebm::StatementRef body) -> expected<HoistedVars> {
@@ -1284,18 +1341,14 @@ DEFINE_VISITOR(entry_before) {
                 return CodeWriter{};
             }
         }
-        // A func outside the base package cannot return a slice or anything
-        // else holding a pointer (lang/check/check.go: "returns a pointery
-        // type"), so such a function, e.g. the getter of a `[len]u8` in a match
-        // arm, cannot be written at all. A call of it fails the Wuffs check where
-        // it is called.
+        // A function that cannot be written in Wuffs (omitted_func_reason) is
+        // left out as a comment, and said on stderr; a call of it stops the
+        // generation where it is called.
         {
-            auto rk = fctx.get_field<"body.kind">(fctx.func_decl.return_type);
-            if (rk && *rk == ebm::TypeKind::PTR) {
-                rk = fctx.get_field<"body.pointee_type.body.kind">(fctx.func_decl.return_type);
-            }
-            if (rk && (*rk == ebm::TypeKind::VECTOR || *rk == ebm::TypeKind::PTR)) {
-                return CODELINE("// ", fctx.identifier(), ": Wuffs cannot return a slice from a func");
+            MAYBE(reason, omitted_func_reason(fctx, fctx.item_id));
+            if (reason) {
+                futils::wrap::cerr_wrap() << std::format("ebm2wuffs: {} is left out: {}\n", fctx.identifier(), *reason);
+                return CODELINE("// ", fctx.identifier(), " is left out: ", *reason);
             }
         }
         // Other setter/getter kinds are omitted only when they bind to a
@@ -1753,6 +1806,12 @@ DEFINE_VISITOR(entry_before) {
         auto prop = mctx.get_field<"body.id.property_decl">(mctx.member);
         if (prop) {
             MAYBE(getter_decl, mctx.get_field<"func_decl">(prop->getter_function.id));
+            {
+                MAYBE(reason, omitted_func_reason(mctx, prop->getter_function.id));
+                if (reason) {
+                    return omitted_call_error(mctx, mctx.item_id, prop->getter_function.id, *reason);
+                }
+            }
             MAYBE(base, mctx.visit(mctx.base));
             MAYBE(ident, mctx.identifier(mctx.member));
             // Wuffs requires named args for method calls: `name(param: value)`.
@@ -2422,6 +2481,12 @@ DEFINE_VISITOR(entry_before) {
         auto fn_id = cctx.get_kind(cctx.call_desc.callee) == ebm::ExpressionKind::MEMBER_ACCESS
                          ? cctx.get_field<"member.body.id">(cctx.call_desc.callee)
                          : cctx.get_field<"body.id">(cctx.call_desc.callee);
+        if (fn && fn_id) {
+            MAYBE(reason, omitted_func_reason(cctx, from_weak(*fn_id)));
+            if (reason) {
+                return omitted_call_error(cctx, cctx.item_id, from_weak(*fn_id), *reason);
+            }
+        }
         if (fn && fn_id && is_nil(fn->parent_format)) {
             // The copy of the function in the caller's struct: it reads no field,
             // so `this` only names where it is written, and the function holds
