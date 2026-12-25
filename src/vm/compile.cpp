@@ -36,6 +36,14 @@ namespace brgen::vm {
 
     struct Compiler {
         Code code;
+        // the first construct that the VM does not support yet
+        std::optional<LocationError> err;
+
+        void fail(lexer::Loc loc, auto&&... msg) {
+            if (!err) {
+                err = error(loc, msg...);
+            }
+        }
 
         std::map<std::shared_ptr<ast::Format>, FormatInfo> format_info;
         std::map<std::shared_ptr<ast::Field>, FieldInfo> field_info;
@@ -146,6 +154,10 @@ namespace brgen::vm {
             }
             else if (auto a = ast::as<ast::MemberAccess>(expr)) {
                 auto base = ast::tool::lookup_base(a->member);
+                if (!base) {
+                    fail(a->loc, "unsupported member access: ", a->member->ident);
+                    return;
+                }
                 auto node = base->first->base.lock();
                 if (auto field = ast::as<ast::Field>(node)) {
                     if (field->is_state_variable) {
@@ -173,7 +185,13 @@ namespace brgen::vm {
                 }
             }
             else if (auto c = ast::as<ast::Cast>(expr)) {
-                compile_expr(c->arguments[0]);
+                if (c->arguments.empty()) {
+                    // `u8()` is the zero value of the type
+                    op(Op::LOAD_IMMEDIATE, 0);
+                }
+                else {
+                    compile_expr(c->arguments[0]);
+                }
             }
             else if (auto b = ast::as<ast::Binary>(expr)) {
                 switch (b->op) {
@@ -309,6 +327,10 @@ namespace brgen::vm {
                 }
             }
             else {
+                if (!arr_ty->length || !arr_ty->length->expr_type) {
+                    fail(arr_ty->loc, "array length without a type");
+                    return;
+                }
                 compile_expr(arr_ty->length);
                 compile_to_length(arr_ty->length->expr_type);
                 op(Op::READ_BYTES);
@@ -678,7 +700,8 @@ namespace brgen::vm {
                         op(Op::TRSF, TransferArg(0, 1));  // register 0 to 1
                         op(Op::LOAD_IMMEDIATE, i);
                         op(Op::SET_FIELD, TransferArg(1, this_register, 0));
-                        auto index = add_static(Value{f->ident->ident});
+                        // a field of an anonymous struct may have no name
+                        auto index = add_static(Value{f->ident ? f->ident->ident : std::string()});
                         op(Op::TRSF, TransferArg(0, 1));  // register 0 to 1
                         op(Op::LOAD_STATIC, index);
                         op(Op::SET_FIELD_LABEL, TransferArg(0, this_register, 1));
@@ -753,10 +776,13 @@ namespace brgen::vm {
         }
     };
 
-    Code compile(const std::shared_ptr<ast::Program>& prog) {
+    result<Code> compile(const std::shared_ptr<ast::Program>& prog) {
         Compiler compiler;
         compiler.compile(prog);
-        return compiler.code;
+        if (compiler.err) {
+            return unexpect(std::move(*compiler.err));
+        }
+        return std::move(compiler.code);
     }
 
     void print_code(futils::helper::IPushBacker<> out, const Code& code) {

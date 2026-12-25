@@ -3,6 +3,7 @@
 #include <core/ast/ast.h>
 #include <unordered_map>
 #include "layout.h"
+#include "compile.h"
 
 namespace brgen::vm2 {
 
@@ -31,6 +32,14 @@ namespace brgen::vm2 {
         std::unordered_map<std::string, std::uint64_t> function_addresses;
 
         TypeContext type_context;
+        // the first construct that the VM does not support yet
+        std::optional<LocationError> err;
+
+        void fail(lexer::Loc loc, auto&&... msg) {
+            if (!err) {
+                err = error(loc, msg...);
+            }
+        }
 
         size_t op(Inst in) {
             insts.push_back({in, 0});
@@ -181,6 +190,10 @@ namespace brgen::vm2 {
             }
             else if (auto s = ast::as<ast::StructType>(typ)) {
                 auto p = ast::as<ast::Member>(s->base.lock());
+                if (!p || !p->ident) {
+                    fail(s->loc, "unsupported struct without a name");
+                    return;
+                }
                 auto addr = op(inst::load_immediate(Register::R1, 0));
                 relocate_function(p->ident->ident + ".decode", addr, 1);
                 op(inst::call(Register::R1));
@@ -215,13 +228,21 @@ namespace brgen::vm2 {
             compile_node(fmt->body);
         }
 
-        void compile(const std::shared_ptr<ast::Program>& prog) {
+        result<void> compile(const std::shared_ptr<ast::Program>& prog) {
             for (auto& stmt : prog->elements) {
                 if (auto fmt = ast::as<ast::Format>(stmt)) {
                     auto layout = type_context.compute_layout(fmt->body->struct_type);
+                    if (!layout) {
+                        // a type that compute_layout does not support yet
+                        return unexpect(error(fmt->loc, "cannot compute the layout of format ", fmt->ident->ident));
+                    }
                     compile_decode(std::static_pointer_cast<Struct>(layout), ast::cast_to<ast::Format>(stmt));
+                    if (err) {
+                        return unexpect(std::move(*err));
+                    }
                 }
             }
+            return {};
         }
 
         void encode(futils::binary::writer& w) {
@@ -247,10 +268,14 @@ namespace brgen::vm2 {
         }
     };
 
-    void compile(const std::shared_ptr<ast::Program>& node, futils::binary::writer& dst) {
+    result<void> compile(const std::shared_ptr<ast::Program>& node, futils::binary::writer& dst) {
         Compiler2 c;
-        c.compile(node);
+        auto res = c.compile(node);
+        if (!res) {
+            return res;
+        }
         c.encode(dst);
+        return {};
     }
 
 }  // namespace brgen::vm2
