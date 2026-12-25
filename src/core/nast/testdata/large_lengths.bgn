@@ -1,0 +1,12 @@
+# 4 GiB を超える固定長。size_t が 32 bit の生成器 (wasm32) でも、長さを切らずに出すこと。
+# test/large_lengths_test.py が、生成した code に出る数を見る。
+
+format Bytes:
+    data :[4294967297]u8
+
+format Tail:
+    head :[..]u8
+    tail :[536870913]u8
+
+format Bits:
+    many :[4294967304]u1

@@ -1,0 +1,27 @@
+{
+    "name": "nast2ts",
+    "source_setup_command": [
+        "python",
+        "$WORK_DIR/script/unictest_setup.py",
+        "setup",
+        "nast2ts"
+    ],
+    "run_command": [
+        "python",
+        "$WORK_DIR/script/unictest_setup.py",
+        "test",
+        "nast2ts"
+    ],
+    "option_sets": [
+        {
+            "name": "typescript",
+            "setup_options": ["--unictest-compat"],
+            "run_options": []
+        },
+        {
+            "name": "typescript-bigint",
+            "setup_options": ["--unictest-compat", "--use-bigint"],
+            "run_options": []
+        }
+    ]
+}

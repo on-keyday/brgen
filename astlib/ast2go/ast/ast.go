@@ -49,6 +49,7 @@ const (
 	NodeTypeAssert           NodeType = 131081
 	NodeTypeImplicitYield    NodeType = 131082
 	NodeTypeMetadata         NodeType = 131083
+	NodeTypeTest             NodeType = 131084
 	NodeTypeType             NodeType = 262144
 	NodeTypeIntType          NodeType = 262145
 	NodeTypeFloatType        NodeType = 262146
@@ -166,6 +167,8 @@ func (n NodeType) String() string {
 		return "implicit_yield"
 	case NodeTypeMetadata:
 		return "metadata"
+	case NodeTypeTest:
+		return "test"
 	case NodeTypeType:
 		return "type"
 	case NodeTypeIntType:
@@ -325,6 +328,8 @@ func (n *NodeType) UnmarshalJSON(data []byte) error {
 		*n = NodeTypeImplicitYield
 	case "metadata":
 		*n = NodeTypeMetadata
+	case "test":
+		*n = NodeTypeTest
 	case "type":
 		*n = NodeTypeType
 	case "int_type":
@@ -547,6 +552,10 @@ func (n *ImplicitYield) GetNodeType() NodeType {
 
 func (n *Metadata) GetNodeType() NodeType {
 	return NodeTypeMetadata
+}
+
+func (n *Test) GetNodeType() NodeType {
+	return NodeTypeTest
 }
 
 func (n *IntType) GetNodeType() NodeType {
@@ -2612,6 +2621,20 @@ func (n *Metadata) GetLoc() Loc {
 	return n.Loc
 }
 
+type Test struct {
+	Loc  Loc
+	Name *StrLiteral
+	Body Loc
+}
+
+func (n *Test) isStmt() {}
+
+func (n *Test) isNode() {}
+
+func (n *Test) GetLoc() Loc {
+	return n.Loc
+}
+
 type IntType struct {
 	Loc                  Loc
 	IsExplicit           bool
@@ -3860,6 +3883,8 @@ func ParseAST(aux *JsonAst) (prog *Program, err error) {
 			n.node[i] = &ImplicitYield{Loc: raw.Loc}
 		case NodeTypeMetadata:
 			n.node[i] = &Metadata{Loc: raw.Loc}
+		case NodeTypeTest:
+			n.node[i] = &Test{Loc: raw.Loc}
 		case NodeTypeIntType:
 			n.node[i] = &IntType{Loc: raw.Loc}
 		case NodeTypeFloatType:
@@ -4744,6 +4769,19 @@ func ParseAST(aux *JsonAst) (prog *Program, err error) {
 			for j, k := range tmp.Values {
 				v.Values[j] = n.node[k].(Expr)
 			}
+		case NodeTypeTest:
+			v := n.node[i].(*Test)
+			var tmp struct {
+				Name *uintptr `json:"name"`
+				Body Loc      `json:"body"`
+			}
+			if err := json.Unmarshal(raw.Body, &tmp); err != nil {
+				return nil, err
+			}
+			if tmp.Name != nil {
+				v.Name = n.node[*tmp.Name].(*StrLiteral)
+			}
+			v.Body = tmp.Body
 		case NodeTypeIntType:
 			v := n.node[i].(*IntType)
 			var tmp struct {
@@ -6107,6 +6145,12 @@ func Walk(n Node, f Visitor) {
 		}
 		for _, w := range v.Values {
 			if !f.Visit(f, w) {
+				return
+			}
+		}
+	case *Test:
+		if v.Name != nil {
+			if !f.Visit(f, v.Name) {
 				return
 			}
 		}

@@ -149,6 +149,26 @@ struct brgen::nast::backend::DefaultHandler<R,brgen::nast::Function> {
     }
 };
 #endif
+#if __has_include("defaults/emit_Test.hpp")
+template<class R>
+struct brgen::nast::backend::DefaultHandler<R,brgen::nast::Test> {
+    constexpr brgen::nast::expected<R> operator()(BaseContext<R>&,Node<Test>);
+};
+#define DEFINE_VISITOR(dummy) \
+    template<class R> \
+    constexpr brgen::nast::expected<R> brgen::nast::backend::DefaultHandler<R,brgen::nast::Test>::operator()(BaseContext<R>& ctx,Node<Test> node)
+#include "defaults/emit_Test.hpp"
+#undef DEFINE_VISITOR
+#else
+template<class R>
+struct brgen::nast::backend::DefaultHandler<R,brgen::nast::Test> {
+    constexpr brgen::nast::expected<R> operator()(BaseContext<R>& ctx,Node<Test> node) {
+          DEFAULT_HANDLER()
+          ON_CODEGEN_DEFAULT()
+          ON_UNHANDLED_DEFAULT()
+    }
+};
+#endif
 #if __has_include("defaults/emit_If.hpp")
 template<class R>
 struct brgen::nast::backend::DefaultHandler<R,brgen::nast::If> {
@@ -443,6 +463,26 @@ struct brgen::nast::backend::DefaultHandler<R,brgen::nast::Available> {
 template<class R>
 struct brgen::nast::backend::DefaultHandler<R,brgen::nast::Available> {
     constexpr brgen::nast::expected<R> operator()(BaseContext<R>& ctx,Node<Available> node) {
+          DEFAULT_HANDLER()
+          ON_CODEGEN_DEFAULT()
+          ON_UNHANDLED_DEFAULT()
+    }
+};
+#endif
+#if __has_include("defaults/emit_IsError.hpp")
+template<class R>
+struct brgen::nast::backend::DefaultHandler<R,brgen::nast::IsError> {
+    constexpr brgen::nast::expected<R> operator()(BaseContext<R>&,Node<IsError>);
+};
+#define DEFINE_VISITOR(dummy) \
+    template<class R> \
+    constexpr brgen::nast::expected<R> brgen::nast::backend::DefaultHandler<R,brgen::nast::IsError>::operator()(BaseContext<R>& ctx,Node<IsError> node)
+#include "defaults/emit_IsError.hpp"
+#undef DEFINE_VISITOR
+#else
+template<class R>
+struct brgen::nast::backend::DefaultHandler<R,brgen::nast::IsError> {
+    constexpr brgen::nast::expected<R> operator()(BaseContext<R>& ctx,Node<IsError> node) {
           DEFAULT_HANDLER()
           ON_CODEGEN_DEFAULT()
           ON_UNHANDLED_DEFAULT()
@@ -1089,6 +1129,26 @@ struct brgen::nast::backend::DefaultHandler<R,brgen::nast::ImportedType> {
     }
 };
 #endif
+#if __has_include("defaults/emit_FallibleType.hpp")
+template<class R>
+struct brgen::nast::backend::DefaultHandler<R,brgen::nast::FallibleType> {
+    constexpr brgen::nast::expected<R> operator()(BaseContext<R>&,Node<FallibleType>);
+};
+#define DEFINE_VISITOR(dummy) \
+    template<class R> \
+    constexpr brgen::nast::expected<R> brgen::nast::backend::DefaultHandler<R,brgen::nast::FallibleType>::operator()(BaseContext<R>& ctx,Node<FallibleType> node)
+#include "defaults/emit_FallibleType.hpp"
+#undef DEFINE_VISITOR
+#else
+template<class R>
+struct brgen::nast::backend::DefaultHandler<R,brgen::nast::FallibleType> {
+    constexpr brgen::nast::expected<R> operator()(BaseContext<R>& ctx,Node<FallibleType> node) {
+          DEFAULT_HANDLER()
+          ON_CODEGEN_DEFAULT()
+          ON_UNHANDLED_DEFAULT()
+    }
+};
+#endif
 #if __has_include("defaults/emit_IntLiteralType.hpp")
 template<class R>
 struct brgen::nast::backend::DefaultHandler<R,brgen::nast::IntLiteralType> {
@@ -1679,6 +1739,7 @@ namespace brgen::nast::backend {
         DefaultHandler<R,Format> default_Format;
         DefaultHandler<R,GenericFormat> default_GenericFormat;
         DefaultHandler<R,Function> default_Function;
+        DefaultHandler<R,Test> default_Test;
         DefaultHandler<R,If> default_If;
         DefaultHandler<R,Match> default_Match;
         DefaultHandler<R,Loop> default_Loop;
@@ -1694,6 +1755,7 @@ namespace brgen::nast::backend {
         DefaultHandler<R,IsLittleEndian> default_IsLittleEndian;
         DefaultHandler<R,BitSizeof> default_BitSizeof;
         DefaultHandler<R,Available> default_Available;
+        DefaultHandler<R,IsError> default_IsError;
         DefaultHandler<R,ExplicitError> default_ExplicitError;
         DefaultHandler<R,Binary> default_Binary;
         DefaultHandler<R,Unary> default_Unary;
@@ -1726,6 +1788,7 @@ namespace brgen::nast::backend {
         DefaultHandler<R,VoidType> default_VoidType;
         DefaultHandler<R,IdentType> default_IdentType;
         DefaultHandler<R,ImportedType> default_ImportedType;
+        DefaultHandler<R,FallibleType> default_FallibleType;
         DefaultHandler<R,IntLiteralType> default_IntLiteralType;
         DefaultHandler<R,StrLiteralType> default_StrLiteralType;
         DefaultHandler<R,RegexLiteralType> default_RegexLiteralType;

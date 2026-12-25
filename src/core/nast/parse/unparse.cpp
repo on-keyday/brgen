@@ -300,6 +300,11 @@ namespace brgen::nast {
                         w.write(")");
                         return;
                     }
+                    case NodeType::IsError:
+                        w.write("is_error(");
+                        expr(e.as<IsError>().ref(a)->target);
+                        w.write(")");
+                        return;
                     case NodeType::BitSizeof:
                         w.write("bit_sizeof(");
                         expr(e.as<BitSizeof>().ref(a)->target);
@@ -493,6 +498,7 @@ namespace brgen::nast {
                     case NodeType::Enum:
                     case NodeType::State:
                     case NodeType::Function:
+                    case NodeType::Test:
                         return false;
                     default:
                         break;
@@ -724,6 +730,14 @@ namespace brgen::nast {
                     case NodeType::Function:
                         fn_statement(s.as<Function>());
                         return;
+                    case NodeType::Test: {
+                        auto d = s.as<Test>().ref(a);
+                        w.write("test ");
+                        expr(d->name);
+                        w.write(":");
+                        body(d->body);
+                        return;
+                    }
                     case NodeType::Field:
                         field_statement(s.as<Field>(), s.as<Field>().ref(a)->arguments);
                         return;

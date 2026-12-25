@@ -56,7 +56,7 @@ namespace brgen::nast::lowering {
             return nullptr;  // 型が付いていない (壊れた入力)。作らない。
         }
 
-        // 名前は由来のノード番号から。同じ木の中で衝突しない。
+        // 鍵は由来のノード番号から。同じ木の中で衝突しない。
         auto temp_name = a.make<Ident>(loc);
         temp_name->identifier = derived_name("tmp", cond);
 

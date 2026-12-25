@@ -41,6 +41,14 @@ namespace brgen::nast::lowering {
             acc = b.join(BinaryOp::bit_or, acc, term, raw);
         }
         if (info->is_signed) {
+            auto bits = info->bit_size;
+            if (bits != 8 && bits != 16 && bits != 32 && bits != 64) {
+                // i24 などは、言語の側では 1 つ上の幅 (int32) で持つので、cast だけでは
+                // 符号が付かない。ビット群と同じ `(x ^ S) - S` で符号拡張する。引き算の
+                // 桁借りについては bit_group.hpp の冒頭。
+                auto sign = b.lit(std::uint64_t(1) << (bits - 1));
+                acc = b.bin(BinaryOp::sub, b.paren(b.bin(BinaryOp::bit_xor, b.paren(acc), sign, raw)), sign, raw);
+            }
             acc = b.cast(type, acc);
         }
         return acc;

@@ -49,7 +49,18 @@
 
 - 値: `type X struct`、公開 field は CamelCase。比較は `==` が使える形 (スライスを含む
   ものは除く)
-- union: 既定は interface (腕ごとの型) + どの腕かを返す accessor。`noheap` で平ら
+- union: どの腕にも同じ Go の型の field があれば普通の field。それ以外は腕ごとの型
+  `X_<腕>` に入れ、X の `Variant` がどれか 1 つを指す
+  - 既定は interface (nil はどの腕でもない)。`config.go.union = "noheap"` か
+    `--union noheap` では、全部の腕を並べた struct (`Arm` がどの腕か、0 はどれでもない)
+  - 近い方が勝つ: format の中 > 外側の format > file の先頭 > flag > 既定。知らない値、
+    同じ場所の 2 回書き、format と file の直下でない所は error (`backend/union_mode.hpp`)
+  - どちらの形でも accessor `Name() (値, bool)` と `SetName(値) bool`。setter は今の腕に
+    だけ書き、腕に無い field と入らない値は false。整数の型が違えば広い方、長さの違う固定長の
+    配列はスライス。1 つの型にできなければ accessor は無い
+  - 腕の名前は .bgn の条件から作る (`X_MAXIMUM_SEGMENT_SIZE`、`X_126`、`X_1To3`、`X_LenGt0`、
+    既定の腕は `X_Default`)。`Default` / `Variant` / `Arm` という名前の腕には `_` を足す
+  - 2 つ目からの分岐は `Variant_<対象>`。encode は条件の選んだ腕と Variant が違えば error
 - バイト列: `[]byte` (decode のスライスの口は入力を借りる)。固定長は `[N]byte`
 - decode: `DecodeSlice(buf []byte, off *int) error` / `Read(r io.Reader) error` /
   `UnmarshalBinary(data []byte) error` (標準の `encoding.BinaryUnmarshaler`、余りは
@@ -124,7 +135,16 @@
 ### TypeScript
 
 - 値: `interface X` (データ) + 関数。class にしない (JSON と行き来しやすい)
-- union: 判別子つきの union (`{ kind: "data"; data: DataFrame } | ...`)
+- union: `$kind` で見分ける union。分岐ごとに次のどれかになる (`lowering/union_shape`)
+  - どの腕にも同じ名前と型の field がある → 普通の field。整数は幅が違っても同じ型と見る
+    (腕によって number と bigint に分かれれば bigint)。encode が今の腕の幅に入ることを確かめる
+  - field を持つ腕が 1 つだけ → `x?: T`
+  - それ以外 → `type X = { … } & ({ $kind: "A"; … } | { $kind: ".."; … } | { $kind: null })`。
+    `$kind` は腕の条件 (enum の member の名前、10 進の値、条件の綴り)、既定の腕は `".."`、
+    どの腕にも入らなければ `null`
+  - 2 つ目からの分岐は `$kind_<分岐の対象の名前>`。別々の腕の中では同じ名前を使い、同じ道筋で
+    重なれば外側の名前につなげる (`$kind_a_a`)
+  - encode は条件から腕を決め、`$kind` や field の有無と合わなければ EncodeError
 - バイト列: `Uint8Array` (decode は `subarray` で借りる)
 - decode: `decodeX(buf: Uint8Array, offset?: number): { value: X; offset: number }` /
   `decodeXExact(buf: Uint8Array): X`
@@ -133,6 +153,19 @@
 - 並べて置く: ES module (ファイルが名前空間)
 - 今の ebm2ts との差: `{view, offset, resizeLimit}` の入れ物を渡す形、union の field が
   `field688`
+- nast2ts (2026-12-24) で**仮に**決めたこと。ユーザーの確認前なので、変わりうる:
+  - 事前のサイズは `encodedSizeX(v: X): number` として公開する (決めたこと 4 の TS 版)
+  - `encodeXInto` は書いた後の offset を返す (decodeX が offset を返すのに合わせた)
+  - unictest は `--unictest-compat` を付けたときだけ ebm2ts のハーネスが呼ぶ
+    `X_decode({view, offset})` / `X_encode({view, offset}, v)` を足す。既定の公開面には出さない
+  - encode の失敗は `EncodeError extends Error { field }` (DecodeError と対)。number で正確に
+    表せない整数は `RangeError`
+  - enum の field の型は閉じた literal の union (ebm2ts と同じ)。知らない値も decode はするが、
+    型の上では表れない
+  - 「既存の値に読む」形 (決めたこと 3) は TS では出さない
+  - field の名前は .bgn のまま (`field_name` 1 か所で決める)。camelCase にするかは確認中
+  - 期待値が定数の名前つき field のリテラル型 (`reserved: 0`) は未実装 (今は number)
+  - 分岐の中の field (union) と、その判別子は未実装。判別子の property の名前は確認中
 
 ### Python
 
@@ -274,3 +307,15 @@ ADR 0049 のとおり、構文は Go、IO とエラーは C の形 (呼ぶ側の
        ebmgen → 全 backend
    - 両立案: 案 A の型に、作者が付けた code を入れる欄を最初から用意しておく。
      案 B は後から足せる
+
+## 幅に入らない整数
+
+encode は、field の幅に入らない整数を失敗にする (EBM 側と同じ)。mask と shift の前に、共通の
+Walker (`backend/codec.hpp` の `check_width`) が field ごとに見る。長さだけを数える口も同じ所で失敗する。
+
+- Go: 型より狭い field だけ (`u4`、`u24`、`i12`、基底が `:u4` の enum)。`u8` などは型がそのまま幅。
+- TS: どの整数も。number なら整数であること (`0.5` と `NaN` を断る) も見る。
+- 配列は要素ごと。`Uint8Array` は見ない。
+- fn の中の `output.put(x)` は見ていない。
+
+試験は `test/width_test.py`。

@@ -1,0 +1,193 @@
+#!/usr/bin/env python3
+"""field の幅に入る端の値は encode して元に戻り、入らない値は encode が断ること。
+
+    python width_test.py go <nast2go> <width.bgn>
+    python width_test.py ts <nast2ts> <width.bgn>
+
+書く側は mask と shift で値を切るので、確かめないと入らない値が黙って別の値になる。
+Go の uint8 などは型がそのまま幅なので、断るのは型より狭い field だけ。TS はどの整数も。
+"""
+import json
+import pathlib
+import subprocess
+import sys
+import tempfile
+
+# (format, 正しい入力, 値の場所, 幅)。場所は .bgn の名前で、[i] は要素
+FIELDS = [
+    ("Group", "00" * 8, "a", "u3"),
+    ("Group", "00" * 8, "b", "u13"),
+    ("Group", "00" * 8, "k", "u4"),
+    ("Group", "00" * 8, "c[2]", "u4"),
+    ("Group", "00" * 8, "d", "i12"),
+    ("Group", "00" * 8, "e", "u20"),
+    ("Bytes", "00" * 6 + "01" + "00" * 15, "a", "u24"),
+    ("Bytes", "00" * 6 + "01" + "00" * 15, "b", "i24"),
+    ("Bytes", "00" * 6 + "01" + "00" * 15, "list[0]", "u24"),
+    ("Bytes", "00" * 6 + "01" + "00" * 15, "nested[1][1]", "u24"),
+    ("Routed", "80", "a", "u7"),
+    ("Routed", "0000", "b", "u15"),
+    ("Native", "00" * 28, "a", "u8"),
+    ("Native", "00" * 28, "b", "i8"),
+    ("Native", "00" * 28, "c", "u16"),
+    ("Native", "00" * 28, "d", "i32"),
+    ("Native", "00" * 28, "e", "u64"),
+    ("Native", "00" * 28, "f", "i64"),
+    ("Native", "00" * 28, "list[1]", "u16"),
+]
+
+
+def limits(width):
+    bits = int(width[1:])
+    return (-(1 << bits - 1), (1 << bits - 1) - 1) if width[0] == "i" else (0, (1 << bits) - 1)
+
+
+TS_MAIN = """import * as mod from './gen.ts';
+import { readFileSync } from 'node:fs';
+const [big, cases] = JSON.parse(readFileSync(0, 'utf8'));
+const message = (f: () => unknown) => { try { f(); return ''; } catch (e) { return `${(e as Error).name}: ${(e as Error).message}`; } };
+const out = [];
+for (const [name, data, path, text] of cases) {
+    const m = mod as any;
+    const v = m[`decode${name}Exact`](Buffer.from(data, 'hex'));
+    const now = new Function('v', `return v.${path}`);
+    const value = typeof now(v) === 'bigint' && /^-?\\d+$/.test(text) ? BigInt(text) : Number(text);
+    new Function('v', 'x', `v.${path} = x`)(v, value);
+    const errors = [message(() => m[`encode${name}`](v)), message(() => m[`encodedSize${name}`](v))];
+    const back = errors[0] ? '' : String(now(m[`decode${name}Exact`](m[`encode${name}`](v))));
+    out.push([errors, back, String(value)]);
+}
+console.log(JSON.stringify(out));
+"""
+
+
+def judge(problems, case, width, accept, errors, same):
+    label = " ".join(map(str, case))
+    if accept:
+        if any(errors) or not same:
+            problems.append(f"{label}: {errors}, comes back: {same}")
+    else:
+        want = f"does not fit in {width}"
+        problems += [f"{label}: {what} says {e or 'nothing'!r}, want {want!r}" for what, e in zip(("encode", "encodedSize"), errors) if want not in e]
+
+
+def check_ts(tool, source, big):
+    cases = []
+    for name, data, path, width in FIELDS:
+        lo, hi = limits(width)
+        # number は 2^53 を超えると隣の値と区別できないので、確実に外の値を使う
+        exact = big or int(width[1:]) <= 32
+        if exact:
+            cases += [((name, data, path, str(x)), width, lo <= x <= hi) for x in (lo, hi, lo - 1, hi + 1)]
+        else:
+            cases += [((name, data, path, str(x)), width, ok) for x, ok in ((0, True), (2 * hi + 2, False), (lo - 4096, False))]
+        if not (big and int(width[1:]) > 32):
+            cases += [((name, data, path, x), width, False) for x in ("0.5", "NaN")]
+    with tempfile.TemporaryDirectory() as tmp:
+        d = pathlib.Path(tmp)
+        r = subprocess.run([str(tool), "-i", str(source), "-o", str(d / "gen.ts")] + (["--use-bigint"] if big else []), capture_output=True, text=True, encoding="utf-8")
+        if r.returncode or "skipped " in r.stderr:
+            return ["a format was not generated:\n" + r.stderr]
+        (d / "main.ts").write_text(TS_MAIN, encoding="utf-8")
+        r = subprocess.run(["node", str(d / "main.ts")], input=json.dumps([big, [c[0] for c in cases]]), capture_output=True, text=True, encoding="utf-8")
+        if r.returncode:
+            return [r.stderr]
+    problems = []
+    for (case, width, accept), (errors, back, value) in zip(cases, json.loads(r.stdout), strict=True):
+        judge(problems, case, width, accept, errors, back == value)
+    return problems
+
+
+GO_MAIN = """package main
+
+import (
+	"encoding/hex"
+	"encoding/json"
+	"os"
+)
+
+type codec interface {
+	Decode(buf []byte) ([]byte, error)
+	Append(out []byte) ([]byte, error)
+	EncodedSize() (int, error)
+}
+
+var out = [][]any{}
+
+func message(err error) string {
+	if err != nil {
+		return err.Error()
+	}
+	return ""
+}
+
+func one[T codec](v, back T, data string, set func(T), same func(T) bool) {
+	b, _ := hex.DecodeString(data)
+	if _, err := v.Decode(b); err != nil {
+		panic(err)
+	}
+	set(v)
+	enc, err := v.Append(nil)
+	_, size := v.EncodedSize()
+	ok := false
+	if err == nil {
+		_, e := back.Decode(enc)
+		ok = e == nil && same(back)
+	}
+	out = append(out, []any{[]string{message(err), message(size)}, ok})
+}
+
+func main() {
+@CASES@
+	json.NewEncoder(os.Stdout).Encode(out)
+}
+"""
+
+
+def check_go(tool, source):
+    cases, lines = [], []
+    for name, data, path, width in FIELDS:
+        lo, hi = limits(width)
+        bits = int(width[1:])
+        holds = next(b for b in (8, 16, 32, 64) if b >= bits)
+        clo, chi = limits(width[0] + str(holds))
+        field = path[0].upper() + path[1:]
+        for x in (lo, hi, lo - 1, hi + 1):
+            if not clo <= x <= chi:
+                continue  # Go の型が持てない値
+            cases.append(((name, data, path, x), width, lo <= x <= hi))
+            if name == "Routed":  # 腕の struct に直に入れる。setter は入らない値を断って false を返す
+                arm = "Routed_TEq1" if path == "a" else "Routed_Default"
+                fits = str(lo <= x <= hi).lower()
+                set_ = f'if v.Set{field}({x}) != {fits} {{ panic("Set{field}({x})") }}; v.Variant = &{arm}{{{field}: {x}}}'
+                same = f"x, ok := v.{field}(); return ok && x == {x}"
+            else:
+                set_, same = f"v.{field} = {x}", f"return v.{field} == {x}"
+            lines.append(f'\tone(&{name}{{}}, &{name}{{}}, "{data}", func(v *{name}) {{ {set_} }}, func(v *{name}) bool {{ {same} }})')
+    with tempfile.TemporaryDirectory() as tmp:
+        d = pathlib.Path(tmp)
+        r = subprocess.run([str(tool), "-i", str(source), "-o", str(d / "gen.go")], capture_output=True, text=True, encoding="utf-8")
+        if r.returncode or "skipped " in r.stderr:
+            return ["a format was not generated:\n" + r.stderr]
+        (d / "main.go").write_text(GO_MAIN.replace("@CASES@", "\n".join(lines)), encoding="utf-8")
+        (d / "go.mod").write_text("module width\n\ngo 1.21\n", encoding="utf-8")
+        r = subprocess.run(["go", "run", "."], cwd=d, capture_output=True, text=True, encoding="utf-8")
+        if r.returncode:
+            return [r.stderr]
+    problems = []
+    for (case, width, accept), (errors, same) in zip(cases, json.loads(r.stdout), strict=True):
+        judge(problems, case, width, accept, errors, same)
+    return problems
+
+
+def main():
+    lang, tool, source = sys.argv[1], pathlib.Path(sys.argv[2]).resolve(), pathlib.Path(sys.argv[3]).resolve()
+    if lang == "go":
+        problems = check_go(tool, source)
+    else:
+        problems = check_ts(tool, source, False) + ["bigint: " + p for p in check_ts(tool, source, True)]
+    if problems:
+        sys.exit("\n".join(problems))
+
+
+main()

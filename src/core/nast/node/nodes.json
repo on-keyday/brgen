@@ -406,7 +406,7 @@
                 },
                 {
                     "name": "bits",
-                    "type": "size",
+                    "type": "uint64",
                     "description": "Number of bits. Valid only when kind is fixed"
                 },
                 {
@@ -1095,6 +1095,18 @@
             "codec_role": "declaration"
         },
         {
+            "name": "Test",
+            "derive": "BodyStatement",
+            "fields": [
+                {
+                    "name": "name",
+                    "type": "Node<StrLiteral>"
+                }
+            ],
+            "codec_role": "declaration",
+            "description": "test \"name\": block at the top level. Never part of the codec"
+        },
+        {
             "name": "ConditionalExpr",
             "abstract": true,
             "derive": "Expr",
@@ -1328,6 +1340,17 @@
                     "type": "Node<TypeLiteral>"
                 }
             ]
+        },
+        {
+            "name": "IsError",
+            "derive": "Expr",
+            "fields": [
+                {
+                    "name": "target",
+                    "type": "Node<Expr>"
+                }
+            ],
+            "description": "is_error(x). True when the value x, which may fail (FallibleType), has failed"
         },
         {
             "name": "ExplicitError",
@@ -1762,6 +1785,12 @@
                     "type": "Node<MemberAccess>"
                 }
             ]
+        },
+        {
+            "name": "FallibleType",
+            "derive": "WrapperType",
+            "fields": [],
+            "description": "The value of the base type, or a failure. The type of K.decode(bytes). Only a local variable of a test can hold it"
         },
         {
             "name": "IntLiteralType",

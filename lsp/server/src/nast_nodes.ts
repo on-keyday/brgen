@@ -193,6 +193,7 @@ export type NodeKind =
     "Format" |
     "GenericFormat" |
     "Function" |
+    "Test" |
     "ConditionalExpr" |
     "If" |
     "Match" |
@@ -209,6 +210,7 @@ export type NodeKind =
     "IsLittleEndian" |
     "BitSizeof" |
     "Available" |
+    "IsError" |
     "ExplicitError" |
     "Binary" |
     "Unary" |
@@ -244,6 +246,7 @@ export type NodeKind =
     "WrapperType" |
     "IdentType" |
     "ImportedType" |
+    "FallibleType" |
     "IntLiteralType" |
     "StrLiteralType" |
     "RegexLiteralType" |
@@ -288,6 +291,7 @@ export const NODE_KINDS: readonly NodeKind[] = [
     "Format",
     "GenericFormat",
     "Function",
+    "Test",
     "ConditionalExpr",
     "If",
     "Match",
@@ -304,6 +308,7 @@ export const NODE_KINDS: readonly NodeKind[] = [
     "IsLittleEndian",
     "BitSizeof",
     "Available",
+    "IsError",
     "ExplicitError",
     "Binary",
     "Unary",
@@ -339,6 +344,7 @@ export const NODE_KINDS: readonly NodeKind[] = [
     "WrapperType",
     "IdentType",
     "ImportedType",
+    "FallibleType",
     "IntLiteralType",
     "StrLiteralType",
     "RegexLiteralType",
@@ -377,93 +383,96 @@ export const NODE_VALUE: Readonly<Record<NodeKind, number>> = {
     NamedBodyStatement: 12295,
     NamedStructTypedStatement: 16407,
     NamedTypeStatement: 20491,
-    BodyStatement: 24705,
-    Expr: 28705,
+    BodyStatement: 24609,
+    Expr: 28737,
     Field: 32779,
     StateVariable: 36875,
     Format: 40983,
     GenericFormat: 45063,
     Function: 49159,
-    ConditionalExpr: 53345,
-    If: 57441,
-    Match: 61537,
-    Loop: 65665,
-    RangeLoop: 69761,
-    Assign: 73729,
-    VariableDefinition: 77827,
-    Metadata: 81921,
-    SpecifyOrder: 86017,
-    Sizeof: 90145,
-    Self: 94241,
-    WithReceiver: 98337,
-    BitCast: 102433,
-    IsLittleEndian: 106529,
-    BitSizeof: 110625,
-    Available: 114721,
-    ExplicitError: 118785,
-    Binary: 122913,
-    Unary: 127009,
-    Call: 131105,
-    Reference: 135201,
-    MemberAccess: 139297,
-    TypeLiteral: 143393,
-    ConditionalStatement: 147585,
-    Parameter: 151563,
-    Body: 155648,
-    Arguments: 159744,
-    Argument: 164096,
-    NamedArgument: 168192,
-    Ident: 172032,
-    Type: 176640,
-    IntType: 180736,
-    Literal: 185377,
-    IntLiteral: 189473,
-    BoolLiteral: 193569,
-    StrLiteral: 197665,
-    CharLiteral: 201761,
-    RegexLiteral: 205857,
-    SpecialLiteral: 209953,
-    Paren: 213025,
-    Index: 217121,
-    Cond: 221217,
-    Range: 225313,
-    BadExpr: 229409,
-    Assert: 233473,
-    FloatType: 238080,
-    BoolType: 242176,
-    VoidType: 246272,
-    WrapperType: 252416,
-    IdentType: 256512,
-    ImportedType: 260608,
-    IntLiteralType: 262656,
-    StrLiteralType: 266752,
-    RegexLiteralType: 270848,
-    ArrayType: 274944,
-    StreamType: 279040,
-    FunctionType: 283136,
-    StructType: 287232,
-    InlineStructType: 291328,
-    StructUnionType: 295424,
-    StructUnionCandidate: 299008,
-    UnionType: 303616,
-    RangeType: 307712,
-    EnumType: 311808,
-    MetaType: 315904,
-    OptionalType: 320000,
-    GenericType: 324096,
-    MatchBranch: 327681,
-    UnionCandidate: 331776,
-    Return: 335873,
-    Break: 339969,
-    Continue: 344065,
-    Enum: 348163,
-    EnumMember: 352259,
-    State: 356375,
-    TypeParameter: 360451,
-    Identity: 364577,
-    Cast: 368673,
-    OrCond: 372769,
-    Import: 376865,
+    Test: 53281,
+    ConditionalExpr: 57537,
+    If: 61633,
+    Match: 65729,
+    Loop: 69665,
+    RangeLoop: 73761,
+    Assign: 77825,
+    VariableDefinition: 81923,
+    Metadata: 86017,
+    SpecifyOrder: 90113,
+    Sizeof: 94273,
+    Self: 98369,
+    WithReceiver: 102465,
+    BitCast: 106561,
+    IsLittleEndian: 110657,
+    BitSizeof: 114753,
+    Available: 118849,
+    IsError: 122945,
+    ExplicitError: 126977,
+    Binary: 131137,
+    Unary: 135233,
+    Call: 139329,
+    Reference: 143425,
+    MemberAccess: 147521,
+    TypeLiteral: 151617,
+    ConditionalStatement: 155681,
+    Parameter: 159755,
+    Body: 163840,
+    Arguments: 167936,
+    Argument: 172288,
+    NamedArgument: 176384,
+    Ident: 180224,
+    Type: 184832,
+    IntType: 188928,
+    Literal: 193601,
+    IntLiteral: 197697,
+    BoolLiteral: 201793,
+    StrLiteral: 205889,
+    CharLiteral: 209985,
+    RegexLiteral: 214081,
+    SpecialLiteral: 218177,
+    Paren: 221249,
+    Index: 225345,
+    Cond: 229441,
+    Range: 233537,
+    BadExpr: 237633,
+    Assert: 241665,
+    FloatType: 246272,
+    BoolType: 250368,
+    VoidType: 254464,
+    WrapperType: 260608,
+    IdentType: 264704,
+    ImportedType: 268800,
+    FallibleType: 272896,
+    IntLiteralType: 274944,
+    StrLiteralType: 279040,
+    RegexLiteralType: 283136,
+    ArrayType: 287232,
+    StreamType: 291328,
+    FunctionType: 295424,
+    StructType: 299520,
+    InlineStructType: 303616,
+    StructUnionType: 307712,
+    StructUnionCandidate: 311296,
+    UnionType: 315904,
+    RangeType: 320000,
+    EnumType: 324096,
+    MetaType: 328192,
+    OptionalType: 332288,
+    GenericType: 336384,
+    MatchBranch: 339969,
+    UnionCandidate: 344064,
+    Return: 348161,
+    Break: 352257,
+    Continue: 356353,
+    Enum: 360451,
+    EnumMember: 364547,
+    State: 368663,
+    TypeParameter: 372739,
+    Identity: 376897,
+    Cast: 380993,
+    OrCond: 385089,
+    Import: 389185,
 };
 
 export function makeId(kind: NodeKind, index: number): NodeId {
@@ -484,6 +493,7 @@ export const ANCESTORS: Readonly<Record<NodeKind, readonly NodeKind[]>> = {
     Format: ["NamedStructTypedStatement", "NamedBodyStatement", "NamedStatement", "Statement"],
     GenericFormat: ["NamedBodyStatement", "NamedStatement", "Statement"],
     Function: ["NamedBodyStatement", "NamedStatement", "Statement"],
+    Test: ["BodyStatement", "Statement"],
     ConditionalExpr: ["Expr", "Statement"],
     If: ["ConditionalExpr", "Expr", "Statement"],
     Match: ["ConditionalExpr", "Expr", "Statement"],
@@ -500,6 +510,7 @@ export const ANCESTORS: Readonly<Record<NodeKind, readonly NodeKind[]>> = {
     IsLittleEndian: ["Expr", "Statement"],
     BitSizeof: ["Expr", "Statement"],
     Available: ["Expr", "Statement"],
+    IsError: ["Expr", "Statement"],
     ExplicitError: ["Statement"],
     Binary: ["Expr", "Statement"],
     Unary: ["Expr", "Statement"],
@@ -535,6 +546,7 @@ export const ANCESTORS: Readonly<Record<NodeKind, readonly NodeKind[]>> = {
     WrapperType: ["Type"],
     IdentType: ["WrapperType", "Type"],
     ImportedType: ["WrapperType", "Type"],
+    FallibleType: ["WrapperType", "Type"],
     IntLiteralType: ["Type"],
     StrLiteralType: ["Type"],
     RegexLiteralType: ["Type"],
@@ -625,6 +637,10 @@ export interface Function extends NamedBodyStatement {
     return_type: NodeId;
 }
 
+export interface Test extends BodyStatement {
+    name: NodeId;
+}
+
 export interface ConditionalExpr extends Expr {
     blocks: NodeId[];
 }
@@ -696,6 +712,10 @@ export interface BitSizeof extends Expr {
 export interface Available extends Expr {
     target: NodeId;
     selected_type: NodeId;
+}
+
+export interface IsError extends Expr {
+    target: NodeId;
 }
 
 export interface ExplicitError extends Statement {
@@ -854,6 +874,9 @@ export interface IdentType extends WrapperType {
 
 export interface ImportedType extends WrapperType {
     import_ref: NodeId;
+}
+
+export interface FallibleType extends WrapperType {
 }
 
 export interface IntLiteralType extends Type {
@@ -1015,6 +1038,7 @@ export const NODE_FIELDS: Readonly<Record<NodeKind, readonly NodeFieldMeta[]>> =
     Format: [{ name: "name", weak: false, list: false }, { name: "belong", weak: true, list: false }, { name: "body", weak: false, list: false }, { name: "struct_type", weak: false, list: false }],
     GenericFormat: [{ name: "name", weak: false, list: false }, { name: "belong", weak: true, list: false }, { name: "body", weak: false, list: false }, { name: "type_parameters", weak: false, list: true }],
     Function: [{ name: "name", weak: false, list: false }, { name: "belong", weak: true, list: false }, { name: "body", weak: false, list: false }, { name: "parameters", weak: false, list: true }, { name: "return_type", weak: false, list: false }],
+    Test: [{ name: "belong", weak: true, list: false }, { name: "body", weak: false, list: false }, { name: "name", weak: false, list: false }],
     ConditionalExpr: [{ name: "type", weak: false, list: false }, { name: "blocks", weak: false, list: true }],
     If: [{ name: "type", weak: false, list: false }, { name: "blocks", weak: false, list: true }],
     Match: [{ name: "type", weak: false, list: false }, { name: "blocks", weak: false, list: true }, { name: "condition", weak: false, list: false }],
@@ -1031,6 +1055,7 @@ export const NODE_FIELDS: Readonly<Record<NodeKind, readonly NodeFieldMeta[]>> =
     IsLittleEndian: [{ name: "type", weak: false, list: false }, { name: "order", weak: true, list: false }],
     BitSizeof: [{ name: "type", weak: false, list: false }, { name: "target", weak: false, list: false }],
     Available: [{ name: "type", weak: false, list: false }, { name: "target", weak: false, list: false }, { name: "selected_type", weak: false, list: false }],
+    IsError: [{ name: "type", weak: false, list: false }, { name: "target", weak: false, list: false }],
     ExplicitError: [{ name: "message", weak: false, list: false }, { name: "extra_arguments", weak: false, list: false }],
     Binary: [{ name: "type", weak: false, list: false }, { name: "left", weak: false, list: false }, { name: "right", weak: false, list: false }],
     Unary: [{ name: "type", weak: false, list: false }, { name: "target", weak: false, list: false }],
@@ -1066,6 +1091,7 @@ export const NODE_FIELDS: Readonly<Record<NodeKind, readonly NodeFieldMeta[]>> =
     WrapperType: [{ name: "base", weak: false, list: false }],
     IdentType: [{ name: "base", weak: false, list: false }, { name: "ident", weak: false, list: false }],
     ImportedType: [{ name: "base", weak: false, list: false }, { name: "import_ref", weak: false, list: false }],
+    FallibleType: [{ name: "base", weak: false, list: false }],
     IntLiteralType: [{ name: "base", weak: true, list: false }],
     StrLiteralType: [{ name: "base", weak: true, list: false }],
     RegexLiteralType: [{ name: "base", weak: true, list: false }],

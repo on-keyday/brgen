@@ -31,7 +31,24 @@
 // する言語 (Rust の debug、Zig など) は、wrapping の演算と切り詰める変換で綴る
 // (この文の形のまま素直に綴ると panic する)。
 
+//
+// 定数個の bit の配列 `[N]uK` (K < 8、要素は整数か enum) は、N 個の field が並んで
+// いるのと同じに扱う。BitGroup の fields と targets では 1 つのままで、読み書きの材料
+// (BitGroupMember / RoutedBitField) が要素ごとに 1 つになり、書き先が `arr[i]` になる。
+
 namespace brgen::nast::lowering {
+
+    // field が定数個の bit の配列なら、その形。
+    // 要素を 1 つずつ展開するので、要素が多いと出力が要素の数に比例して膨らむ
+    // (`[1024]u1` は nast2go で 6000 行を超えた)。これを超える数は理由つきで断る。
+    inline constexpr std::size_t max_bit_array_elements = 64;
+
+    struct BitArray {
+        Node<ArrayType> type;
+        std::uint64_t count = 0;  // .bgn に書いた数。32 bit の target でも切らない
+        std::size_t element_bits = 0;
+    };
+    std::optional<BitArray> bit_array(Context& c, Node<Field> f);
 
     struct BitGroup {
         enum class Close {
@@ -43,7 +60,7 @@ namespace brgen::nast::lowering {
         };
         Close close = Close::flat;
         std::vector<Node<Field>> fields;
-        std::size_t bits = 0;
+        std::uint64_t bits = 0;
     };
 
     // Body の中のビット群を並び順に返す。閉じなかった群も閉じ方つきで返す。
@@ -65,11 +82,10 @@ namespace brgen::nast::lowering {
             loop,             // 閉じる前にループ
             other_statement,  // 閉じる前に読み書きする分岐以外の文
             body_end,         // 閉じる前に最初の Body が終わった
-            too_long,         // 64 ビットを超えた
         };
         End end = End::closed;
         std::vector<Node<Field>> fields;
-        std::size_t bits = 0;
+        std::uint64_t bits = 0;
         // 閉じた経路の続き。閉じた位置から先に読む文の場所を内側の Body から
         // 順に。閉じた後にまた群の field を読む経路を見つけるのに使う。
         struct Resume {
@@ -82,24 +98,33 @@ namespace brgen::nast::lowering {
     // body の statements[start] (群の先頭の field) から経路を数え上げる。
     std::vector<BitRoute> bit_routes(Context& c, Node<Body> body, std::size_t start);
 
-    // 分岐を跨ぐ群のうち、どの field も経路によらず群の先頭から同じビット位置
-    // にあるもの。位置が静的なので、その field を読む前に要るバイトも、書いた
-    // 後に書き終わるバイトも静的に決まる — 実行時のカーソルが要らない
-    // (EBM の multi_route_merged は位置を実行時に持つ)。
+    // 分岐を跨ぐ群。経路ごとに field の位置は静的に決まるので、その field を読む
+    // 前に要るバイトも、書いた後に書き終わるバイトも位置ごとに静的に決まる。
     //
-    // バイトを持つのは呼ぶ側。field ごとに、読む前に bytes へ揃えておく範囲と、
-    // 書いた後に出してよい範囲を返す。範囲は群の先頭からのバイト番号。
+    // 経路で位置が変わる field (腕の長さが違い、腕の後で合流する —
+    // `sel :u4 / if sel == 0: a :u2 else: b :u10 / t :u2 / c :u8` の t と c) は、
+    // 位置ごとに 1 つずつ載せ、dynamic を立てる。呼ぶ側は群の先頭からのビット位置を
+    // 実行時の変数に持ち (field を読み書きするたびに offset + bits を入れる)、
+    // その値で載せた位置のどれかを選ぶ (EBM の multi_route_merged は位置を実行時に
+    // 持つ。ここは位置の候補が静的に有限なので、候補ごとに静的な形を使う)。
+    //
+    // バイトを持つのは呼ぶ側。位置ごとに、読む前に bytes へ揃えておく範囲と、
+    // 書いた後に出してよい範囲を返す。範囲は群の先頭からのバイト番号。経路の
+    // 手前の field がその位置まで読み (書き) 終えているので、位置だけで決まる。
     struct RoutedBitField {
         Node<Field> field;
+        std::optional<std::size_t> element;  // bit の配列の要素の番号
+        std::size_t field_offset = 0;        // field の先頭の位置 (配列でなければ offset と同じ)
         std::size_t offset = 0;  // 群の先頭からのビット位置
         std::size_t bits = 0;
         std::size_t fetch_from = 0, fetch_to = 0;  // 読む前に揃えておくバイト
         std::size_t flush_from = 0, flush_to = 0;  // 書いた後に書き終わるバイト
     };
     struct RoutedBitGroup {
-        std::vector<RoutedBitField> fields;  // 位置の順
-        std::size_t max_bytes = 0;           // 一番長い経路のバイト数
+        std::vector<RoutedBitField> fields;  // 位置の順 (同じ field が位置ごとに複数載ることがある)
+        std::uint64_t max_bytes = 0;         // 一番長い経路のバイト数
         bool lsb = false;                    // 先頭のビットを下位に置くか
+        bool dynamic = false;                // 経路で位置が変わる field がある
     };
 
     // body の statements[start] から始まる群を経路で調べて組む。組めなければ
@@ -166,7 +191,8 @@ namespace brgen::nast::lowering {
     // byte_order で)、各 field を (値 >> shift) & mask で切り出す。
     struct BitGroupMember {
         Node<Field> field;
-        Node<Type> type;  // field の型 (enum ならその enum)
+        std::optional<std::size_t> element;  // bit の配列の要素の番号
+        Node<Type> type;  // field (配列なら要素) の型 (enum ならその enum)
         bool is_enum = false;
         bool is_signed = false;  // 切り出した後に sign_bit で符号拡張する (冒頭の注記)
         std::size_t bits = 0;
@@ -182,11 +208,25 @@ namespace brgen::nast::lowering {
         std::size_t bytes = 0;
         Endian byte_order = Endian::big;
         bool lsb = false;
+        // bit 順が実行時か target で決まるバイト順に従う 1 バイトの群。lsb / shift は
+        // msb の形で、読み書きの文 (lower_bit_group_*) は IsLittleEndian で両方に分ける。
+        bool follows_byte_order = false;
         std::vector<BitGroupMember> members;
     };
 
     // 組めなければ空で、理由は why。
     std::optional<BitGroupShape> bit_group_shape(Context& c, const BitGroup& g, const char** why);
+
+    // 断る理由の種類。byte 単位の IO で表せない形 (format が byte に揃わずに終わる、
+    // 群の途中で byte を読み書きする、群の中の可変幅、経路が byte に揃わない。
+    // ADR 0046 の bit 単位の参照意味論の側) と、この lowering がまだ組めない形を分ける。
+    enum class BitRefusal {
+        not_byte_io,
+        not_yet,
+    };
+    BitRefusal bit_refusal_kind(const char* why);
+    // バックエンドが出す文。理由の種類を先に置く。
+    std::string bit_refusal_message(const char* why);
 
     // 分岐を跨ぐ群の fields[index] の材料。群のバッファの [first, first + n)
     // バイトを 1 つの整数として読み (lsb ならリトル、msb ならビッグ)、

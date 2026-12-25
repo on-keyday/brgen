@@ -110,6 +110,7 @@ enum NodeKind:
     Format
     GenericFormat
     Function
+    Test
     If
     Match
     Loop
@@ -125,6 +126,7 @@ enum NodeKind:
     IsLittleEndian
     BitSizeof
     Available
+    IsError
     ExplicitError
     Binary
     Unary
@@ -157,6 +159,7 @@ enum NodeKind:
     VoidType
     IdentType
     ImportedType
+    FallibleType
     IntLiteralType
     StrLiteralType
     RegexLiteralType
@@ -225,6 +228,10 @@ format Node:
             parameters_len :u32
             parameters :[parameters_len]Ref
             return_type :Ref
+        NodeKind.Test:
+            belong :Ref
+            body :Ref
+            name :Ref
         NodeKind.If:
             type :Ref
             blocks_len :u32
@@ -282,6 +289,9 @@ format Node:
             type :Ref
             target :Ref
             selected_type :Ref
+        NodeKind.IsError:
+            type :Ref
+            target :Ref
         NodeKind.ExplicitError:
             message :Ref
             extra_arguments :Ref
@@ -397,6 +407,9 @@ format Node:
             is_explicit :u8
             base :Ref
             import_ref :Ref
+        NodeKind.FallibleType:
+            is_explicit :u8
+            base :Ref
         NodeKind.IntLiteralType:
             is_explicit :u8
             base :Ref
@@ -705,7 +718,7 @@ format LoweredCondTable:
 format TypeSizeEntry:
     key :Ref
     kind_size_kind :SizeKind
-    bits :u32
+    bits :u64
     bits_expr :Ref
 
 format TypeSizeTable:

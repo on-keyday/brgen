@@ -79,6 +79,8 @@ Assert,
 ImplicitYield,
 @JsonValue('metadata')
 Metadata,
+@JsonValue('test')
+Test,
 @JsonValue('type')
 Type,
 @JsonValue('int_type')
@@ -768,6 +770,12 @@ class Metadata extends Stmt {
     String name = '';
     List<Expr>? values = [];
 factory Metadata.fromJson(Map<String, dynamic> json) => _$MetadataFromJson(json);
+}
+@JsonSerializable()
+class Test extends Stmt {
+    StrLiteral? name;
+    Loc body = Loc();
+factory Test.fromJson(Map<String, dynamic> json) => _$TestFromJson(json);
 }
 @JsonSerializable()
 class IntType extends Type {

@@ -229,4 +229,26 @@ namespace brgen::ast {
         }
     };
 
+    // `test "name":` at the top level.
+    // Only the extent of the body is kept: src/core/nast is what checks and runs it.
+    struct Test : Stmt {
+        define_node_type(NodeType::test);
+        define_node_description(R"(Test represents an in-language test. Its body is not analyzed; generators should ignore this node.)");
+        std::shared_ptr<StrLiteral> name;
+        // from the first indent to the end of the last token of the body
+        lexer::Loc body;
+
+        Test(lexer::Loc l)
+            : Stmt(l, NodeType::test) {}
+
+        Test()
+            : Stmt({}, NodeType::test) {}
+
+        void dump(auto&& field_) {
+            Stmt::dump(field_);
+            sdebugf(name);
+            sdebugf(body);
+        }
+    };
+
 }  // namespace brgen::ast

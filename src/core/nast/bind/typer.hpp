@@ -1,6 +1,7 @@
 /*license*/
 #pragma once
 #include "../node/nodes.h"
+#include "../node/util.h"
 
 #include <core/common/error.h>
 #include <map>
@@ -35,6 +36,8 @@
 //   UnionType     候補 field の共通型を要求時に埋める (typing_union_type)
 //   Sizeof        u64
 //   Available     bool
+//   IsError       bool
+//   K.decode(..)  FallibleType (K、または失敗)。置ける場所は bind/test_check が見る
 //
 //   SpecialLiteral input / output は StreamType。素のものは length 無し
 //                 (どの実体で呼ばれるかは format からは決まらない)。
@@ -78,6 +81,11 @@ namespace brgen::nast::bind {
     // (元の int_literal_to_int_type、src/core/middle/typing.cpp:115)。
     // `x := 0` の x の型や、リテラル同士の演算の幅。リテラルでなければ t のまま。
     Node<Type> literal_int_type(Arena& a, Node<Type> t);
+    // `x := value` の x の型。t は value の型。負のリテラルは、値が収まる最小の幅の符号付き。
+    Node<Type> literal_value_type(Arena& a, Node<Expr> value, Node<Type> t);
+    // e が値の決まった整数で、e の型 (リテラルなら上の幅) に収まらない時、その幅で
+    // 折り返した値。`x := 1 << 8` は 0 (u8)。収まるなら空。
+    std::optional<ConstInt> wrapped_literal(Arena& a, SideTables& tables, Node<Expr> e);
 
     struct Typer {
         Arena& a;
@@ -114,6 +122,9 @@ namespace brgen::nast::bind {
         Node<Type> substitute_type_params(Node<Type> t, const std::map<std::uint32_t, Node<Type>>& env);
         // input.get(u8) などストリームの組み込みメソッド。該当しなければ nullref。
         Node<Type> type_of_stream_call(Node<Call> call);
+        // K.decode(bytes)。K が format の名前なら「K、または失敗」(FallibleType)。
+        // K の値の `.decode` や、format でない物の名前は nullref。
+        Node<Type> type_of_decode_call(Node<Call> call);
         Node<Type> type_of_binary(Node<Binary> b);
         Node<Type> type_of_conditional(Node<ConditionalExpr> c);
         // ブロックの値。最後の文が式ならその型。
