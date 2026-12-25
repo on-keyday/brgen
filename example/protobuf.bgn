@@ -113,6 +113,6 @@ format TTRPCFlags:
 
 enum TTRPCMessageType:
     :u8 
-    request
-    response
-    data 
+    request = 0x01
+    response = 0x02
+    data = 0x03 
