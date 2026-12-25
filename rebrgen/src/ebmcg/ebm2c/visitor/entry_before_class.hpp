@@ -215,10 +215,17 @@ DEFINE_VISITOR(entry_before) {
             // reserve applies to vectors only; fixed arrays are plain C arrays
             if (ctx.get_kind(ctx.read_data.data_type) == ebm::TypeKind::VECTOR) {
                 if (auto length = get_element_count_default(ctx, ctx.read_data.data_type, ctx.read_data.size)) {
+                    // { vector = empty; the loop }: the vector is made empty before the memory is reserved
+                    auto block = ctx.get_field<"block">(lw->io_statement.id);
+                    if (!block || block->container.size() != 2) {
+                        return unexpect_error("the decode of a vector is not an empty vector and a loop");
+                    }
                     CodeWriter w;
+                    MAYBE(empty, ctx.visit(block->container[0]));
+                    w.write(empty.to_writer());
                     w.writeln("EBM_RESERVE_VECTOR(", target.to_writer(), ", ", *length, ");");
-                    MAYBE(lowered, ctx.visit(lw->io_statement.id));
-                    w.write(std::move(lowered.to_writer()));
+                    MAYBE(loop, ctx.visit(block->container[1]));
+                    w.write(loop.to_writer());
                     return w;
                 }
             }

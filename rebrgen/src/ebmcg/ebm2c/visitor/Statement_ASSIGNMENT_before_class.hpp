@@ -61,6 +61,13 @@ DEFINE_VISITOR(Statement_ASSIGNMENT_before) {
         w.writeln("MEMCPY(", target_str.to_writer(), ", ", value_str.to_writer(), ", sizeof(", target_str.to_writer(), "));");
         return w;
     }
+    // `{}` is an initializer, not an expression
+    MAYBE(type, ctx.get_field<"type">(ctx.target));
+    if (ctx.is(ebm::ExpressionKind::DEFAULT_VALUE, ctx.value) && ctx.is(ebm::TypeKind::VECTOR, type)) {
+        MAYBE(target_str, ctx.visit(ctx.target));
+        MAYBE(type_str, ctx.visit(type));
+        return CODELINE(target_str.to_writer(), " = (", type_str.to_writer(), "){0};");
+    }
     /*here to write the hook*/
     return pass;
 }

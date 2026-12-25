@@ -61,7 +61,9 @@ DEFINE_VISITOR(Expression_DEFAULT_VALUE) {
         MAYBE(size, varint(layout.size));
         imm.size(size);
         instr.imm(imm);
-        ctx.config().env.add_instruction(instr, "new vector", 0, ctx.type);
+        // Not only a variable gets it: a decoder assigns it to a field that it appends to
+        const auto offset = ctx.config().env.struct_area_offset(layout.size);
+        ctx.config().env.add_instruction(instr, "new vector", offset, ctx.type);
         return Result{.str_repr = "new vector"};
     }
     if (ctx.is(ebm::TypeKind::BOOL)) {

@@ -190,6 +190,10 @@ DEFINE_VISITOR_CLASS(Statement_PROGRAM_DECL) {
         } \
     } while(0)
 
+    #ifndef MEMSET
+    #define MEMSET(dest, value, size) __builtin_memset((dest), (value), (size))
+    #endif
+
     #ifndef MEMCPY
     #define MEMCPY(dest, src, size) __builtin_memcpy((dest), (src), (size))
     #endif
@@ -624,8 +628,9 @@ DEFINE_VISITOR_CLASS(Statement_PROGRAM_DECL) {
 
             if (!ctx.flags().omit_destructor) {
                 w.writeln("// <format>_free() releases what <format>_decode() allocated. Call it also if the decode");
-                w.writeln("// failed: the fields decoded before the error stay in the struct. Set the struct to zero");
-                w.writeln("// before the decode, so that the other fields are empty.");
+                w.writeln("// failed: the fields decoded before the error stay in the struct, the others are zero.");
+                w.writeln("// Call it before a second decode into the same struct: <format>_decode() sets the struct");
+                w.writeln("// to zero first, and does not free what an earlier decode allocated.");
                 w.writeln("// Release the input buffer after that: a vector of bytes points into it, and <format>_free()");
                 w.writeln("// may read the bytes.");
             }

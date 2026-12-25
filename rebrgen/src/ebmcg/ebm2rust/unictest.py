@@ -134,6 +134,31 @@ edition = "2021"
     }}
 """
 
+    # What an earlier decode left in the object must not be seen after the next one, also when
+    # the earlier one failed.
+    if OPTION_SET_NAME == "zero-copy":
+        decode_again = "target.decode_direct(&input_data[..len], &mut 0usize)"
+    else:
+        decode_again = f"target.decode(&mut Cursor::new(&input_data[..len])){await_kw}"
+    again_block = f"""    for len in [input_data.len() / 2, input_data.len()] {{
+        let result = {decode_again};
+        if len == input_data.len() {{
+            if let Err(e) = result {{
+                eprintln!("Error of a second decode into the same object: {{:?}}", e);
+                std::process::exit(30);
+            }}
+        }}
+    }}
+    let mut again_buf = Vec::new();
+    if let Err(e) = target.encode(&mut Cursor::new(&mut again_buf)){await_kw} {{
+        eprintln!("Encode error after a second decode into the same object: {{:?}}", e);
+        std::process::exit(30);
+    }}
+    if again_buf != output_buf {{
+        eprintln!("A second decode into the same object gives another value: {{:02x?}}", again_buf);
+        std::process::exit(30);
+    }}"""
+
     main_rs = f"""
 use std::fs;
 use std::io::Cursor;
@@ -170,6 +195,8 @@ ACCESSOR_BRANCH
         eprintln!("Failed to write output file '{{}}': {{}}", output_path, e);
         std::process::exit(1);
     }}
+
+{again_block}
 
     // success
     std::process::exit(0);

@@ -707,6 +707,16 @@ DEFINE_VISITOR(entry_before) {
         return CODELINE(name, ": ", type.to_writer(), default_val, ",");
     };
 
+    // A list that is made empty keeps its memory: with `list = .{}` nobody could free it
+    config.assignment_custom = [](Context_Statement_ASSIGNMENT& actx) -> expected<Result> {
+        MAYBE(type, actx.get_field<"type">(actx.target));
+        if (!actx.is(ebm::TypeKind::VECTOR, type) || !actx.is(ebm::ExpressionKind::DEFAULT_VALUE, actx.value)) {
+            return pass;
+        }
+        MAYBE(target, actx.visit(actx.target));
+        return CODELINE(target.to_writer(), ".clearRetainingCapacity();");
+    };
+
     // === Type cast ===
     // Zig requires explicit builtins for type conversions
     config.variant_setter_guard = [](Context_Statement_BLOCK& bctx, const VariantUnwrap& unwrap) -> expected<Result> {
@@ -1135,6 +1145,7 @@ DEFINE_VISITOR(entry_before) {
                 w.writeln("{");
                 {
                     auto scope = w.indent_scope();
+                    w.writeln(target.to_writer(), ".clearRetainingCapacity();");
                     w.writeln("while (true) {");
                     {
                         auto inner = w.indent_scope();

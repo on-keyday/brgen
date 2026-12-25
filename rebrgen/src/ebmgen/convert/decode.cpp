@@ -798,15 +798,33 @@ namespace ebmgen {
         if (is_byte && !cond_loop) {
             return {};
         }
+        // The loops below append to the vector: what an earlier decode of the same object left
+        // in it has to go first.
+        auto with_empty_vector = [&](ebm::StatementRef loop) -> expected<ebm::StatementRef> {
+            MAYBE(vector, ctx.repository().get_expression(base_ref));
+            const auto vector_type = vector.body.type;
+            EBM_DEFAULT_VALUE(empty, vector_type);
+            EBM_ASSIGNMENT(clear, base_ref, empty);
+            ebm::Block block;
+            append(block, clear);
+            append(block, loop);
+            EBM_BLOCK(block_ref, std::move(block));
+            return block_ref;
+        };
         if (cond_loop) {
+            MAYBE(lowered, with_empty_vector(*cond_loop));
             io_desc.attribute.has_lowered_statement(true);
-            io_desc.lowered_statement(make_lowered_statement(ebm::LoweringIOType::SCAN_UNTIL, *cond_loop));
+            io_desc.lowered_statement(make_lowered_statement(ebm::LoweringIOType::SCAN_UNTIL, lowered));
         }
         else if (length) {
             EBMU_COUNTER_TYPE(counter_type);
             EBM_COUNTER_LOOP_START(counter);
             MAYBE(decode_info, underlying_decoder(aty->length_value.has_value() ? std::make_optional(counter) : std::nullopt));
             EBM_COUNTER_LOOP_END(lowered_stmt, counter, *length, decode_info);
+            if (!aty->length_value) {
+                MAYBE(lowered, with_empty_vector(lowered_stmt));
+                lowered_stmt = lowered;
+            }
             io_desc.attribute.has_lowered_statement(true);
             io_desc.lowered_statement(make_lowered_statement(ebm::LoweringIOType::ARRAY_FOR_EACH, lowered_stmt));
         }

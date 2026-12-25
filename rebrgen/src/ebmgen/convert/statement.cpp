@@ -1486,6 +1486,37 @@ namespace ebmgen {
         return {};
     }
 
+    // A `fn decode()` of the user adds to its vectors (`items[items.length] = x`), so what an earlier
+    // decode of the same object left in them has to go first. (The decoder made from the fields
+    // does this for each vector where it reads it, see DecoderConverter::decode_array_type.)
+    static expected<void> append_empty_vectors(ConverterContext& ctx, ebm::Block& block, const std::shared_ptr<ast::Function>& decode) {
+        auto format = ast::as<ast::Format>(decode->belong.lock());
+        if (!format) {
+            return unexpect_error("decode function does not belong to a format");
+        }
+        for (auto& member : format->body->struct_type->fields) {
+            auto field = ast::as<ast::Field>(member);
+            if (!field || field->is_state_variable) {
+                continue;
+            }
+            auto array = ast::as<ast::ArrayType>(field->field_type);
+            if (!array || array->length_value) {
+                continue;
+            }
+            MAYBE(field_id, ctx.state().is_visited(member, GenerateType::Normal));
+            auto vector = ctx.state().get_self_ref_for_id(field_id);
+            if (!vector) {
+                return unexpect_error("no expression for the field {} of the format of a decode function", field->ident ? field->ident->ident : "(no name)");
+            }
+            MAYBE(vector_expr, ctx.repository().get_expression(*vector));
+            const auto vector_type = vector_expr.body.type;
+            EBM_DEFAULT_VALUE(empty, vector_type);
+            EBM_ASSIGNMENT(clear, *vector, empty);
+            append(block, clear);
+        }
+        return {};
+    }
+
     expected<ebm::FunctionDecl> StatementConverter::convert_function_decl(ebm::StatementRef func_id, const std::shared_ptr<ast::Function>& node, GenerateType typ, ebm::StatementRef coder_input_ref) {
         ebm::FunctionDecl func_decl;
         if (auto parent = node->belong.lock()) {
@@ -1531,6 +1562,9 @@ namespace ebmgen {
             EBM_DEFAULT_VALUE(nil_value, func_decl.return_type);
             EBM_RETURN(ret_stmt, nil_value, func_id);
             ebm::Block fn_body_block;
+            if (typ == GenerateType::Decode) {
+                MAYBE_VOID(cleared, append_empty_vectors(ctx, fn_body_block, node));
+            }
             append(fn_body_block, fn_body);
             append(fn_body_block, ret_stmt);
             EBM_BLOCK(fn_body_ref, std::move(fn_body_block));

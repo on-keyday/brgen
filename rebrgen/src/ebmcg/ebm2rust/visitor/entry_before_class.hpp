@@ -1234,6 +1234,8 @@ DEFINE_VISITOR(entry_before) {
                 }
                 else {
                     w.writeln("{");
+                    // read_to_end appends
+                    w.writeln(target.to_writer(), " = Default::default();");
                     w.writeln("let _n = ", io_name, ".read_to_end(", (zero_copy ? "" : "&mut "), mut_target, ")", ebm2rust::map_io_err(true, err_loc, is_async), ";");
                     append_offset(w, "_n");
                     w.writeln("}");

@@ -5672,5 +5672,85 @@
         "source": "$WORK_DIR/../example/tar.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "decode_again_empty",
+        "binary": "$WORK_DIR/test/binary_data/decode_again/decode_again_empty.dat",
+        "format_name": "DecodeAgain",
+        "source": "$WORK_DIR/src/test/decode_again.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "decode_again_arm_byte",
+        "binary": "$WORK_DIR/test/binary_data/decode_again/decode_again_arm_byte.dat",
+        "format_name": "DecodeAgain",
+        "source": "$WORK_DIR/src/test/decode_again.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "decode_again_arm_words",
+        "binary": "$WORK_DIR/test/binary_data/decode_again/decode_again_arm_words.dat",
+        "format_name": "DecodeAgain",
+        "source": "$WORK_DIR/src/test/decode_again.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "decode_again_arm_items",
+        "binary": "$WORK_DIR/test/binary_data/decode_again/decode_again_arm_items.dat",
+        "format_name": "DecodeAgain",
+        "source": "$WORK_DIR/src/test/decode_again.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "decode_again_opt",
+        "binary": "$WORK_DIR/test/binary_data/decode_again/decode_again_opt.dat",
+        "format_name": "DecodeAgain",
+        "source": "$WORK_DIR/src/test/decode_again.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "decode_again_rest_items",
+        "binary": "$WORK_DIR/test/binary_data/decode_again/decode_again_rest_items.dat",
+        "format_name": "DecodeAgainRest",
+        "source": "$WORK_DIR/src/test/decode_again.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "decode_again_rest_bytes",
+        "binary": "$WORK_DIR/test/binary_data/decode_again/decode_again_rest_bytes.dat",
+        "format_name": "DecodeAgainRestBytes",
+        "source": "$WORK_DIR/src/test/decode_again.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "decode_again_until",
+        "binary": "$WORK_DIR/test/binary_data/decode_again/decode_again_until.dat",
+        "format_name": "DecodeAgainUntil",
+        "source": "$WORK_DIR/src/test/decode_again.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "decode_again_branch_one",
+        "binary": "$WORK_DIR/test/binary_data/decode_again/decode_again_branch_one.dat",
+        "format_name": "DecodeAgainBranch",
+        "source": "$WORK_DIR/src/test/decode_again.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "decode_again_branch_two",
+        "binary": "$WORK_DIR/test/binary_data/decode_again/decode_again_branch_two.dat",
+        "format_name": "DecodeAgainBranch",
+        "source": "$WORK_DIR/src/test/decode_again.bgn",
+        "failure_case": false,
+        "hex": true
     }
 ]
