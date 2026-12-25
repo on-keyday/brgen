@@ -3830,5 +3830,29 @@
         "source": "$WORK_DIR/../example/archive/lz4_frame.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "real_apng_actl_no_frames",
+        "binary": "$WORK_DIR/test/binary_data/real_files/apng_actl_no_frames.dat",
+        "format_name": "ApngActl",
+        "source": "$WORK_DIR/../example/media/apng.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "real_apng_fctl_width_0",
+        "binary": "$WORK_DIR/test/binary_data/real_files/apng_fctl_width_0.dat",
+        "format_name": "ApngFctl",
+        "source": "$WORK_DIR/../example/media/apng.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "real_apng_fctl_height_0",
+        "binary": "$WORK_DIR/test/binary_data/real_files/apng_fctl_height_0.dat",
+        "format_name": "ApngFctl",
+        "source": "$WORK_DIR/../example/media/apng.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]
