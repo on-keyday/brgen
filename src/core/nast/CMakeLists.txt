@@ -372,6 +372,9 @@ if(NAST_GO)
     add_test(NAME nast2go_endian_values
              COMMAND Python3::Interpreter ${NAST_DIR}/test/endian_values_test.py go $<TARGET_FILE:nast2go>
                      ${NAST_DIR}/testdata/endian_values.bgn)
+    add_test(NAME nast2go_values
+             COMMAND Python3::Interpreter ${NAST_DIR}/test/values_test.py go $<TARGET_FILE:nast2go>
+                     ${NAST_DIR}/testdata/values)
     add_test(NAME nast2go_width
              COMMAND Python3::Interpreter ${NAST_DIR}/test/width_test.py go $<TARGET_FILE:nast2go>
                      ${NAST_DIR}/testdata/width.bgn)
@@ -406,6 +409,9 @@ if(NAST_NODE)
     add_test(NAME nast2ts_endian_values
              COMMAND Python3::Interpreter ${NAST_DIR}/test/endian_values_test.py ts $<TARGET_FILE:nast2ts>
                      ${NAST_DIR}/testdata/endian_values.bgn)
+    add_test(NAME nast2ts_values
+             COMMAND Python3::Interpreter ${NAST_DIR}/test/values_test.py ts $<TARGET_FILE:nast2ts>
+                     ${NAST_DIR}/testdata/values)
     add_test(NAME nast2ts_width
              COMMAND Python3::Interpreter ${NAST_DIR}/test/width_test.py ts $<TARGET_FILE:nast2ts>
                      ${NAST_DIR}/testdata/width.bgn)

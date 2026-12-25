@@ -2292,7 +2292,28 @@ namespace {
             if (follow.kind == Kind::fixed && follow.eventual == Kind::end && follow.tail_bits && *follow.tail_bits % 8 == 0) {
                 return loop(std::format("{}.end - {}.off > {}", rd, rd, *follow.tail_bits / 8));
             }
-            return unexpect_loc_error(f, "array without length followed by a variable-width or constant field");
+            if (follow.kind == Kind::constant && follow.next) {
+                // 要素の前ごとに次のバイト列を (読み進めずに) 終端と比べ、同じなら
+                // 止まる。終端そのものは後ろの field が読む。
+                auto term = lowering::literal_bytes(lc, follow.next.ref(a)->type);
+                if (!term || term->empty()) {
+                    return unexpect_loc_error(f, "terminator is not a byte string");
+                }
+                auto n = std::to_string(term->size());
+                auto term_name = p.names.of(derived_name("term", f));
+                w.writeln("const ", term_name, " = ", js_bytes(*term), ";");
+                w.writeln(t.text, " = [];");
+                w.writeln("while (true) {");
+                ind.enter();
+                need(n);
+                block(std::format("if (sameBytes({}.buf.subarray({}.off, {}.off + {}), {}))", rd, rd, rd, n, term_name), "break;");
+                MAYBE_VOID(r, one());
+                w.writeln(t.text, ".push(", e_name, ");");
+                ind.leave();
+                w.writeln("}");
+                return {};
+            }
+            return unexpect_loc_error(f, "array without length followed by a variable-width field");
         }
 
         // 長さの無いバイト列。どこまで読むかは後ろに何が来るか (follow) で決まる。

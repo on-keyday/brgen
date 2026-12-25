@@ -1,0 +1,29 @@
+# Arrays of elements that end at a constant: the decoder compares the next bytes with it before each element.
+format Point:
+    kind :u8
+    value :u16
+
+format Tag:
+    size :u8
+    size != 0
+    data :[size]u8
+
+format OneByte:
+    v :u8
+
+format Wide:
+    items :[..]OneByte
+    :"END"
+    trailer :u8
+
+format Points:
+    items :[..]Point
+    :"\r\n"
+    after :[..]Tag
+    :"\0"
+    trailer :u8
+
+format Words:
+    items :[..]u16
+    :"\xff\xff"
+    last :u8

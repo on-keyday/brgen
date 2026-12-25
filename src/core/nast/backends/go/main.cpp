@@ -2233,7 +2233,42 @@ namespace {
                 w.writeln("}");
                 return {};
             }
-            return unexpect_loc_error(f, "array without length followed by a variable-width or constant field");
+            if (follow.kind == Kind::constant && follow.next) {
+                // 要素の前ごとに次のバイト列を (読み進めずに) 終端と比べ、同じなら
+                // 止まる。終端そのものは後ろの field が読む。終端の長さも残って
+                // いなければ、終端は現れようがないので失敗。
+                auto term = lowering::literal_bytes(lc, follow.next.ref(a)->type);
+                if (!term || term->empty()) {
+                    return unexpect_loc_error(f, "terminator is not a byte string");
+                }
+                auto n = std::to_string(term->size());
+                w.writeln("for {");
+                ind.enter();
+                if (mode == Mode::slice) {
+                    block("if len(buf)-*off < " + n, "return " + short_err());
+                    block(std::format("if string(buf[*off:*off+{}]) == {}", n, go_bytes(*term)), "break");
+                }
+                else {
+                    // 覗いた分は r に戻す。要素が覗いた分より短くても残りが
+                    // 失われないよう、外の r を置き換える。
+                    auto peek = p.names.of(derived_name("peek", f));
+                    w.writeln("var ", peek, " [", n, "]byte");
+                    w.writeln("if _, err := io.ReadFull(r, ", peek, "[:]); err != nil {");
+                    {
+                        auto s = w.indent_scope();
+                        block("if err == io.EOF", "return io.ErrUnexpectedEOF");
+                        w.writeln("return err");
+                    }
+                    w.writeln("}");
+                    w.writeln("r = io.MultiReader(bytes.NewReader(", peek, "[:]), r)");
+                    block(std::format("if string({}[:]) == {}", peek, go_bytes(*term)), "break");
+                }
+                MAYBE_VOID(r, body());
+                ind.leave();
+                w.writeln("}");
+                return {};
+            }
+            return unexpect_loc_error(f, "array without length followed by a variable-width field");
         }
 
         // 長さの無いバイト列。どこまで読むかは後ろに何が来るか (follow) で決まる:
