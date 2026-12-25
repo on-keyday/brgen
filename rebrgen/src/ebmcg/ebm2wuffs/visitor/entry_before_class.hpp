@@ -77,6 +77,30 @@ namespace ebm2wuffs {
         return n;
     }
 
+    // A signed value cast to an unsigned type: the Wuffs width of the source and
+    // the bits of the target, when the source is at most 32 bits wide (see
+    // type_cast_custom).
+    template <class Ctx>
+    std::optional<std::pair<std::uint64_t, std::uint64_t>> int_to_uint_bits(Ctx& tctx, const ebm::ExpressionRef& source) {
+        auto target_kind = tctx.template get_field<"body.kind">(tctx.type);
+        auto target_size = tctx.template get_field<"body.size">(tctx.type);
+        auto source_type = tctx.template get_field<"body.type">(source);
+        if (!target_kind || *target_kind != ebm::TypeKind::UINT || !target_size || !source_type) {
+            return std::nullopt;
+        }
+        auto source_kind = tctx.template get_field<"body.kind">(*source_type);
+        auto source_size = tctx.template get_field<"body.size">(*source_type);
+        if (!source_kind || *source_kind != ebm::TypeKind::INT || !source_size) {
+            return std::nullopt;
+        }
+        auto width = wuffs_int_width(source_size->value());
+        auto m = target_size->value();
+        if (!width || *width > 32 || m == 0 || m > 64) {
+            return std::nullopt;
+        }
+        return std::make_pair(std::uint64_t(*width), m);
+    }
+
     // A type that Wuffs declares as a struct of the package.
     inline bool is_wuffs_struct_kind(ebm::TypeKind kind) {
         return kind == ebm::TypeKind::STRUCT || kind == ebm::TypeKind::RECURSIVE_STRUCT ||
@@ -607,6 +631,23 @@ DEFINE_VISITOR(entry_before) {
             return CODE("(((", source_expr.to_writer(), " & ", std::to_string(low_mask), ") as ", target_type.to_writer(),
                         ") + ((((", source_expr.to_writer(), " >> ", std::to_string(n - 1), ") & 1) as ", target_type.to_writer(),
                         ") * -", sign_weight, "))");
+        }
+        // A signed value read as an unsigned one: `x as base.u64` is rejected
+        // when x may be negative. Wrap as two's complement: move the source range
+        // up to start at 0 in an i64, take it as u64, move it back modulo 2^64,
+        // and keep the bits of the target:
+        //   (((((x as base.i64) + 2^(W-1)) as base.u64) ~mod- 2^(W-1)) & (2^M - 1)) as T
+        // W is the Wuffs width of the source (its range for the prover), M the
+        // bits of the target. A 64-bit source is left as it is.
+        if (auto conv = int_to_uint_bits(tctx, tctx.type_cast_desc.source_expr)) {
+            auto [w, m] = *conv;
+            auto offset = std::to_string(std::uint64_t(1) << (w - 1));
+            auto wrapped = std::format("(((({} as base.i64) + {}) as base.u64) ~mod- {})", source_expr.to_string(), offset, offset);
+            if (m < 64) {
+                auto mask = std::to_string((std::uint64_t(1) << m) - 1);
+                return CODE("((", wrapped, " & ", mask, ") as ", target_type.to_writer(), ")");
+            }
+            return CODE(wrapped);
         }
         return CODE("(", source_expr.to_writer(), " as ", target_type.to_writer(), ")");
     };
