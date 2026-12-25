@@ -3854,5 +3854,69 @@
         "source": "$WORK_DIR/../example/media/apng.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "real_ttf_lato_directory",
+        "binary": "$WORK_DIR/test/binary_data/real_files/ttf_lato_directory.dat",
+        "format_name": "TTF",
+        "source": "$WORK_DIR/../example/ttf.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "real_ttf_source_code_pro_directory",
+        "binary": "$WORK_DIR/test/binary_data/real_files/ttf_source_code_pro_directory.dat",
+        "format_name": "TTF",
+        "source": "$WORK_DIR/../example/ttf.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "real_ttf_lato_head",
+        "binary": "$WORK_DIR/test/binary_data/real_files/ttf_lato_head.dat",
+        "format_name": "HeadTable",
+        "source": "$WORK_DIR/../example/ttf.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "real_ttf_source_code_pro_head",
+        "binary": "$WORK_DIR/test/binary_data/real_files/ttf_source_code_pro_head.dat",
+        "format_name": "HeadTable",
+        "source": "$WORK_DIR/../example/ttf.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "real_ttf_lato_maxp",
+        "binary": "$WORK_DIR/test/binary_data/real_files/ttf_lato_maxp.dat",
+        "format_name": "MaxpTable",
+        "source": "$WORK_DIR/../example/ttf.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "real_ttf_source_code_pro_maxp",
+        "binary": "$WORK_DIR/test/binary_data/real_files/ttf_source_code_pro_maxp.dat",
+        "format_name": "MaxpTable",
+        "source": "$WORK_DIR/../example/ttf.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "real_ttf_lato_directory_cut",
+        "binary": "$WORK_DIR/test/binary_data/real_files/ttf_lato_directory_cut.dat",
+        "format_name": "TTF",
+        "source": "$WORK_DIR/../example/ttf.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "real_ttf_lato_head_cut",
+        "binary": "$WORK_DIR/test/binary_data/real_files/ttf_lato_head_cut.dat",
+        "format_name": "HeadTable",
+        "source": "$WORK_DIR/../example/ttf.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]

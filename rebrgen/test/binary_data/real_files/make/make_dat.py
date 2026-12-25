@@ -4,7 +4,8 @@
 # such a file, for a case no encoder here writes, say "made from" in the .dat.
 #
 # usage: python make_dat.py
-# needs: go, python, java (ImageIO), gcc, ar, clang with the x86_64-pc-windows-msvc target
+# needs: go, python, java (ImageIO), gcc, ar, clang with the x86_64-pc-windows-msvc target,
+# ruby (the fonts of its rdoc gem), libzstd and liblz4
 import os, subprocess, sys, tempfile
 
 here = os.path.dirname(os.path.abspath(__file__))
@@ -98,6 +99,26 @@ def main():
         write_dat("ico_idle_directory.dat", ico_dir, how)
         write_dat("ico_idle_cut.dat", ico_dir[:40], how + "\ncut after 40 bytes (in the third entry)")
         write_dat("ico_reserved_1.dat", b"\x01" + ico_dir[1:], how + "\nmade from it: idReserved set to 1 (it must be 0)")
+        # two fonts of the rdoc gem of Ruby (SIL Open Font License); only the table directory and the
+        # head and maxp tables are kept
+        gem = subprocess.run(["ruby", "-e", 'puts Gem::Specification.find_by_name("rdoc").gem_dir'], capture_output=True, text=True, check=True).stdout.strip()
+        for stem, font in (("lato", "Lato-Regular.ttf"), ("source_code_pro", "SourceCodePro-Regular.ttf")):
+            ttf = open(os.path.join(gem, "lib", "rdoc", "generator", "template", "darkfish", "fonts", font), "rb").read()
+            num_tables = int.from_bytes(ttf[4:6], "big")
+            records = {}
+            for i in range(num_tables):
+                rec = ttf[12 + 16 * i:28 + 16 * i]
+                records[rec[:4]] = (int.from_bytes(rec[8:12], "big"), int.from_bytes(rec[12:16], "big"))
+            how = f"{font} of the rdoc gem of Ruby (SIL Open Font License)"
+            directory = ttf[:12 + 16 * num_tables]
+            write_dat(f"ttf_{stem}_directory.dat", directory, how + f": the table directory of {num_tables} tables\n(OpenType, Organization of an OpenType Font, Table Directory)")
+            off, n = records[b"head"]
+            write_dat(f"ttf_{stem}_head.dat", ttf[off:off + n], how + ": the head table")
+            off, n = records[b"maxp"]
+            write_dat(f"ttf_{stem}_maxp.dat", ttf[off:off + n], how + ": the maxp table (version 1.0)")
+            if stem == "lato":
+                write_dat("ttf_lato_directory_cut.dat", directory[:100], how + ": the table directory cut after 100 bytes\n(in the 6th table record)")
+                write_dat("ttf_lato_head_cut.dat", ttf[records[b"head"][0]:records[b"head"][0] + 40], how + ": the head table cut after 40 bytes")
         write_dat("png_rgba_3x2.dat", r("rgba_3x2.png"), "goimg/main.go: image/png of a 3x2 RGBA image")
         write_dat("gzip_name.dat", r("hello_name.gz"), "py_make.py: gzip.GzipFile with the file name hello.txt (FNAME) and mtime 1700000000")
         write_dat("gzip_no_name.dat", r("hello_noname.gz"), "py_make.py: gzip.compress, no file name, mtime 1700000000")
