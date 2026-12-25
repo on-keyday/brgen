@@ -10,21 +10,22 @@ format LogicalScreen:
     # §18 Logical Screen Descriptor
     width :ul16
     height :ul16
-    flags :u8                        # bit 7: a global color table follows; bits 0-2: its size
+    # <Packed Fields>, from the highest bit
+    globalColorTableFlag :u1         # a Global Color Table follows
+    colorResolution :u3              # bits per primary color of the original image, minus 1
+    sortFlag :u1                     # the Global Color Table is sorted by importance
+    sizeOfGlobalColorTable :u3
     backgroundColorIndex :u8
     pixelAspectRatio :u8
 
-    fn hasGlobalColorTable() -> bool:
-        return flags & 0x80 != 0
-
     fn globalColorTableSize() -> u16:
         # §18 vi): raise 2 to [the value of the field + 1]
-        return u16(2) << (flags & 0x7)
+        return u16(2) << sizeOfGlobalColorTable
 
 format Gif:
     header :GifHeader
     logicalScreen :LogicalScreen
-    if logicalScreen.hasGlobalColorTable():
+    if logicalScreen.globalColorTableFlag == 1:
         # §19 Global Color Table
         globalColorTable :[logicalScreen.globalColorTableSize()]ColorTable
     blocks :[..]Block
@@ -51,18 +52,20 @@ format ImageDescriptor:
     top :ul16
     width :ul16
     height :ul16
-    flags :u8                        # bit 7: a local color table follows; bits 0-2: its size
-
-    fn hasLocalColorTable() -> bool:
-        return flags & 0x80 != 0
+    # <Packed Fields>, from the highest bit
+    localColorTableFlag :u1          # a Local Color Table follows
+    interlaceFlag :u1                # the image is interlaced
+    sortFlag :u1                     # the Local Color Table is sorted by importance
+    reserved :u2
+    sizeOfLocalColorTable :u3
 
     fn localColorTableSize() -> u16:
         # §20 vi): raise 2 to the value of the field + 1
-        return u16(2) << (flags & 0x7)
+        return u16(2) << sizeOfLocalColorTable
 
 format ImageBlock:
     descriptor :ImageDescriptor
-    if descriptor.hasLocalColorTable():
+    if descriptor.localColorTableFlag == 1:
         # §21 Local Color Table
         localColorTable :[descriptor.localColorTableSize()]ColorTable
     # §22 Table Based Image Data
