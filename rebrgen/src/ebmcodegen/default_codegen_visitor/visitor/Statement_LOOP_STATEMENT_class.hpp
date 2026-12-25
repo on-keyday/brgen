@@ -63,16 +63,17 @@ DEFINE_VISITOR(Statement_LOOP_STATEMENT) {
         w.write(before.to_writer());
     }
 
+    const auto& begin_block = ctx.config().loop_begin_block.empty() ? ctx.config().begin_block : ctx.config().loop_begin_block;
     if (cond) {
         if (ctx.config().use_brace_for_condition) {
-            w.writeln(ctx.config().conditional_loop_keyword, " (", tidy_condition_brace(std::move(*cond)), ") ", ctx.config().begin_block);
+            w.writeln(ctx.config().conditional_loop_keyword, " (", tidy_condition_brace(std::move(*cond)), ") ", begin_block);
         }
         else {
-            w.writeln(ctx.config().conditional_loop_keyword, " ", tidy_condition_brace(std::move(*cond)), " ", ctx.config().begin_block);
+            w.writeln(ctx.config().conditional_loop_keyword, " ", tidy_condition_brace(std::move(*cond)), " ", begin_block);
         }
     }
     else {
-        w.writeln(ctx.config().infinity_loop_keyword, " ", ctx.config().begin_block);
+        w.writeln(ctx.config().infinity_loop_keyword, " ", begin_block);
     }
     {
         auto body_indent = w.indent_scope();

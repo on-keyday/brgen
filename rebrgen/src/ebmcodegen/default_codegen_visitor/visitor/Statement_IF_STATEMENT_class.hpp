@@ -107,7 +107,7 @@ DEFINE_VISITOR(Statement_IF_STATEMENT) {
                 w.write("else");
             }
             MAYBE(else_block, ctx.visit(els_block));
-            w.writeln(ctx.config().begin_block);
+            w.writeln(ctx.config().else_begin_block ? *ctx.config().else_begin_block : ctx.config().begin_block);
             auto else_scope = w.indent_scope();
             if (else_block.to_writer().empty()) {
                 if (ctx.config().empty_block_marker.size()) {
