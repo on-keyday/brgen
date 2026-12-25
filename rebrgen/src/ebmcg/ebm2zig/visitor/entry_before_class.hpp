@@ -756,14 +756,27 @@ DEFINE_VISITOR(entry_before) {
         if (const auto variant_cast = variant_cast_of(tctx); variant_cast != VariantCast::none) {
             const bool wrap = variant_cast == VariantCast::to_variant;
             const auto from_type = tctx.type_cast_desc.from_type;
-            MAYBE(index, variant_member_index(tctx, wrap ? tctx.type : from_type, wrap ? from_type : tctx.type));
+            const auto variant = wrap ? tctx.type : from_type;
+            const auto member = wrap ? from_type : tctx.type;
+            MAYBE(index, variant_member_index(tctx, variant, member));
+            MAYBE(held, variant_held_type(tctx, variant, member));
+            // the same conversion as between a member and the common type of a union of numbers only
+            const auto convert = [&](ebm::TypeRef type, const std::string& value) -> expected<std::string> {
+                if (get_id(held) == get_id(member)) {
+                    return value;
+                }
+                MAYBE(type_name, ctx.visit(type));
+                return std::format("@as({}, {}({}))", type_name.to_string(), ctx.is(ebm::TypeKind::FLOAT, held) ? "@floatCast" : "@intCast", value);
+            };
             if (wrap) {
-                return CODE(target_type.to_writer(), std::format("{{ .v{} = ", index), source_expr.to_writer(), " }");
+                MAYBE(value, convert(held, source_expr.to_string()));
+                return CODE(target_type.to_writer(), std::format("{{ .v{} = {} }}", index, value));
             }
             if (!tctx.config().checked_variant_casts.contains(get_id(tctx.item_id))) {
                 return unexpect_error("unsupported use of a union without a common type as one of its members outside of a setter");
             }
-            return CODE(source_expr.to_writer(), std::format(".v{}", index));
+            MAYBE(value, convert(member, std::format("{}.v{}", source_expr.to_string(), index)));
+            return CODE(value);
         }
         MAYBE(extension, sign_extension_of_cast(tctx));
         if (extension && !ctx.is(ebm::TypeKind::USIZE, tctx.type_cast_desc.from_type)) {

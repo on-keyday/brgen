@@ -1443,6 +1443,21 @@ namespace ebmcodegen::util {
         return target.is_signed ? IntRangeStorage::other : IntRangeStorage::wider_unsigned;
     }
 
+    // The type that the variant holds for a field of the type member. The integers of a union of
+    // several integers and other types are one member of it, with their common type: it is not
+    // the type of the field then, and the value has to be converted.
+    ebmgen::expected<ebm::TypeRef> variant_held_type(auto&& ctx, ebm::TypeRef variant_ref, ebm::TypeRef member) {
+        MAYBE(index, variant_member_index(ctx, variant_ref, member));
+        MAYBE(variant, ctx.get(variant_ref));
+        MAYBE(desc, variant.body.variant_desc());
+        const auto held = desc.members.container[index];
+        MAYBE(held_type, ctx.get(held));
+        if (auto held_desc = held_type.body.variant_desc(); held_desc && get_id(held) != get_id(member) && !is_nil(held_desc->common_type)) {
+            return held_desc->common_type;
+        }
+        return held;
+    }
+
     // `field = (member type)value` in the setter of a union field
     struct VariantUnwrap {
         ebm::ExpressionRef cast;

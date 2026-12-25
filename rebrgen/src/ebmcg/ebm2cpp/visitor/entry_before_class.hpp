@@ -534,7 +534,8 @@ DEFINE_VISITOR(entry_before) {
     config.variant_setter_guard = [](Context_Statement_BLOCK& bctx, const VariantUnwrap& unwrap) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         MAYBE(value, bctx.visit(unwrap.value));
-        MAYBE(type, bctx.visit(unwrap.member));
+        MAYBE(held, variant_held_type(bctx, unwrap.variant, unwrap.member));
+        MAYBE(type, bctx.visit(held));
         CodeWriter w;
         w.writeln("if (!std::holds_alternative<", type.to_writer(), ">(", value.to_writer(), ")) {");
         w.indent_writeln("return false;");
@@ -543,8 +544,8 @@ DEFINE_VISITOR(entry_before) {
     };
     // `Uint64(variant)` is invalid C++; emit `std::get<Uint64>(variant)`
     // for casts that extract a member out of a pure VARIANT type.
-    // (Casts in the opposite direction — member -> variant — work via
-    // std::variant's implicit converting constructor.)
+    // In the opposite direction std::variant's converting constructor takes the value, but it
+    // chooses the member by the type, so an integer is converted to the type of the member first.
     config.type_cast_custom = [](Context_Expression_TYPE_CAST& ctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         MAYBE_VOID(enum_value, check_integer_to_enum(ctx));
@@ -574,22 +575,27 @@ DEFINE_VISITOR(entry_before) {
             MAYBE(vector_type, ctx.visit(ctx.type));
             return CODE("[](const auto& array) { return ", vector_type.to_writer(), "(array.begin(), array.end()); }(", source.to_writer(), ")");
         }
-        MAYBE(from_type_full, ctx.get(from_type));
-        if (from_type_full.body.kind != ebm::TypeKind::VARIANT) {
+        const auto variant_cast = variant_cast_of(ctx);
+        if (variant_cast == VariantCast::none) {
             return pass;
         }
-        auto vd = from_type_full.body.variant_desc();
-        if (!vd || !is_nil(vd->common_type)) {
+        const bool wrap = variant_cast == VariantCast::to_variant;
+        const auto member = wrap ? from_type : ctx.type;
+        MAYBE(held, variant_held_type(ctx, wrap ? ctx.type : from_type, member));
+        if (wrap && get_id(held) == get_id(member)) {
             return pass;
         }
-        for (auto& m : vd->members.container) {
-            if (get_id(m) == get_id(ctx.type)) {
-                MAYBE(source, ctx.visit(ctx.type_cast_desc.source_expr));
-                MAYBE(target_type_str, ctx.visit(ctx.type));
-                return CODE("std::get<", target_type_str.to_writer(), ">(", source.to_writer(), ")");
-            }
+        MAYBE(source, ctx.visit(ctx.type_cast_desc.source_expr));
+        MAYBE(held_type, ctx.visit(held));
+        MAYBE(target_type, ctx.visit(ctx.type));
+        if (wrap) {
+            return CODE(target_type.to_writer(), "(", held_type.to_writer(), "(", source.to_writer(), "))");
         }
-        return pass;
+        auto value = CODE("std::get<", held_type.to_writer(), ">(", source.to_writer(), ")");
+        if (get_id(held) == get_id(member)) {
+            return value;
+        }
+        return CODE(target_type.to_writer(), "(", value, ")");
     };
     config.struct_union_type_custom = [](Context_Type_STRUCT_UNION& ctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
