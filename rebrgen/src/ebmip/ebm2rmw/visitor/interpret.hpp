@@ -950,7 +950,7 @@ namespace ebm2rmw {
                             return ebmgen::unexpect_error("stack underflow on ASSERT");
                         }
                         auto cond = stack_pop();
-                        cond.unref();
+                        cond.as_int();  // a bool field is a reference to its byte
                         if (!std::holds_alternative<std::uint64_t>(cond.value)) {
                             return ebmgen::unexpect_error("ASSERT condition is not an integer");
                         }
@@ -1316,7 +1316,7 @@ namespace ebm2rmw {
                             return ebmgen::unexpect_error("stack underflow on JUMP_IF_FALSE");
                         }
                         auto cond = stack_pop();
-                        cond.unref();
+                        cond.as_int();  // a bool field is a reference to its byte
                         if (!std::holds_alternative<std::uint64_t>(cond.value)) {
                             return ebmgen::unexpect_error("JUMP_IF_FALSE condition is not an integer");
                         }
