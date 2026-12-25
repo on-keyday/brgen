@@ -5936,5 +5936,39 @@
         "source": "$WORK_DIR/src/test/f16_values.bgn",
         "failure_case": false,
         "hex": true
+    },
+    {
+        "name": "accessor_calls_bits",
+        "binary": "$WORK_DIR/test/binary_data/accessor_calls/bits.dat",
+        "format_name": "CallBits",
+        "source": "$WORK_DIR/src/test/accessor_calls_bits.bgn",
+        "failure_case": false,
+        "hex": true,
+        "calls": [
+            {
+                "call": "put_mid",
+                "args": [
+                    255
+                ],
+                "returns": true,
+                "expect_hex": "affa"
+            },
+            {
+                "call": "put_mid",
+                "args": [
+                    256
+                ],
+                "returns": false,
+                "expect": "unchanged"
+            },
+            {
+                "call": "put_mid",
+                "args": [
+                    0
+                ],
+                "returns": true,
+                "expect_hex": "a00a"
+            }
+        ]
     }
 ]

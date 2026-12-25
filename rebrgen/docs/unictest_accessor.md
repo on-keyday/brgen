@@ -56,7 +56,7 @@ accessor の確認は、同じ入力でゲッターとセッターを呼ぶ。�
 - `expect_hex`: 呼んだ後の encode の bytes。
 - `"expect": "unchanged"`: 呼ぶ前と同じ bytes である事。範囲の外で false を返す時に、何も変わらない事を見る。
 - 引数は整数か bool の関数だけを呼べる。関数の一覧と引数の型は test info の `methods` にある。
-- 上限ちょうど、1 つ上、隣の bit を壊さない事は、それぞれ別の呼び出しとして書く (例: `src/test/accessor_calls.bgn`)。
+- 上限ちょうど、1 つ上、隣の bit を壊さない事は、それぞれ別の呼び出しとして書く (例: `src/test/accessor_calls.bgn` と `src/test/accessor_calls_bits.bgn`)。
 - `calls` の無い入力は、今までどおり。
 - 結果は同じ行の `calls=<通った数>/<数>` に出し、通らなかった物があれば `fail` にする。
 

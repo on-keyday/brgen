@@ -343,6 +343,90 @@ DEFINE_VISITOR(entry_before) {
         auto needs_value_clone = [&]() -> expected<bool> {
             return ebm2rust::needs_clone(actx, actx.value);
         };
+        // The width of an unsigned integer type, or nullopt
+        auto uint_bits = [&](ebm::TypeRef type) -> std::optional<std::uint64_t> {
+            auto t = actx.get(type);
+            if (!t || t->body.kind != ebm::TypeKind::UINT) {
+                return std::nullopt;
+            }
+            auto size = t->body.size();
+            return size ? std::optional<std::uint64_t>(size->value()) : std::nullopt;
+        };
+        // Whether the value is known to fit in the bits: a constant that fits, an unsigned value of
+        // a type no wider, or a value masked to fit
+        std::function<bool(ebm::ExpressionRef, std::uint64_t)> value_fits = [&](ebm::ExpressionRef ref, std::uint64_t bits) -> bool {
+            auto e = actx.get(ref);
+            if (!e) {
+                return false;
+            }
+            const auto ty = uint_bits(e->body.type);
+            if (e->body.kind != ebm::ExpressionKind::TYPE_CAST && ty && *ty <= bits) {
+                return true;
+            }
+            switch (e->body.kind) {
+                case ebm::ExpressionKind::LITERAL_INT: {
+                    auto v = e->body.int_value();
+                    return v && (bits >= 64 || v->value() < (std::uint64_t(1) << bits));
+                }
+                case ebm::ExpressionKind::TYPE_CAST: {
+                    auto desc = e->body.type_cast_desc();
+                    // `as u8` cuts the value to 8 bits; a cast to u4 (to the type of the field) is
+                    // written as u8 and cuts nothing more
+                    const bool cuts = ty && (*ty == 8 || *ty == 16 || *ty == 32 || *ty == 64);
+                    return desc && ty && ((cuts && *ty <= bits) || value_fits(desc->source_expr, bits));
+                }
+                case ebm::ExpressionKind::BINARY_OP: {
+                    auto bop = e->body.bop();
+                    auto left = e->body.left();
+                    auto right = e->body.right();
+                    return bop && *bop == ebm::BinaryOp::bit_and && left && right && (value_fits(*left, bits) || value_fits(*right, bits));
+                }
+                default:
+                    return false;
+            }
+        };
+        // A generated setter returns Result. In encode, decode and the setters, which return Result
+        // too, its failure goes up with `?`. A function of the .bgn returns its own type: one that
+        // returns bool returns false (as the setter refuses the value). Any other function has no
+        // way to tell the failure (a library must not panic on a value of its user), so a write that
+        // may fail is an error of generation; one known to succeed is written as it is (ADR 0033).
+        // fits_bits: the width of the field, when the setter fails only for a value wider than it
+        auto setter_call = [&](std::string call, std::string_view field_name, std::optional<std::uint64_t> fits_bits) -> expected<Result> {
+            auto decl = actx.get_field<"func_decl">(actx.config().current_function);
+            if (!decl || decl->kind != ebm::FunctionKind::METHOD) {
+                return CODELINE(call, "?", actx.config().endof_statement);
+            }
+            const auto kind = actx.get_kind(decl->return_type);
+            if (kind == ebm::TypeKind::BOOL) {
+                CodeWriter w;
+                w.writeln("if ", call, ".is_err() {");
+                w.indent_writeln("return false;");
+                w.writeln("}");
+                return w;
+            }
+            if (fits_bits && value_fits(actx.value, *fits_bits)) {
+                return CODELINE("let _ = ", call, actx.config().endof_statement);
+            }
+            std::string where;
+            if (auto loc = get_visitor(actx).module_.get_debug_loc(to_any_ref(actx.item_id))) {
+                where = std::format(" (line {})", loc->line.value());
+            }
+            std::string returns = "nothing";
+            if (kind != ebm::TypeKind::VOID) {
+                MAYBE(ret_w, actx.visit(decl->return_type));
+                returns = ret_w.to_string();
+            }
+            const auto why = fits_bits ? std::format("fails for a value that does not fit in {} bits", *fits_bits)
+                                       : std::string("fails when the fields that select it do not, or the value does not fit");
+            const auto how = fits_bits ? std::format("make the value fit (mask it with {}, or take a narrower parameter), or return bool", (*fits_bits >= 64 ? std::string("0xffffffffffffffff") : std::format("{:#x}", (std::uint64_t(1) << *fits_bits) - 1)))
+                                       : std::string("return bool");
+            std::string owner;
+            if (!is_nil(decl->parent_format)) {
+                owner = std::format(" of format {}", std::string(actx.identifier(decl->parent_format)));
+            }
+            return unexpect_error("function {}{} writes field {}{} through its setter, which {}, but the function returns {} and has no way to tell the failure; {}",
+                                  actx.identifier(actx.config().current_function), owner, field_name, where, why, returns, how);
+        };
 
         MAYBE(target_expr, actx.get(actx.target));
         // common_type union arm write folded into a single composite storage word:
@@ -366,7 +450,7 @@ DEFINE_VISITOR(entry_before) {
                                     // The setter takes the integer all arms fit in, not the whole storage word.
                                     MAYBE(union_desc, actx.get_field<"struct_union_desc">(comp_field.field_type));
                                     MAYBE(cast_w, actx.visit(union_desc.variant_desc.common_type));
-                                    return CODELINE(recv_w.to_string(), ".set_", setter_name, "((", value_w.to_string(), ") as ", cast_w.to_string(), ")?", actx.config().endof_statement);
+                                    return setter_call(recv_w.to_string() + ".set_" + std::string(setter_name) + "((" + value_w.to_string() + ") as " + cast_w.to_string() + ")", setter_name, std::nullopt);
                                 }
                             }
                         }
@@ -407,7 +491,13 @@ DEFINE_VISITOR(entry_before) {
                             setter_name += "_raw";
                         }
                         MAYBE(value_w, actx.visit(actx.value));
-                        return CODELINE(base_str, ".set_", setter_name, "(", value_w.to_string(), ")?", actx.config().endof_statement);
+                        std::optional<std::uint64_t> field_bits;
+                        if (auto t = actx.get(comp->field_type)) {
+                            if (auto size = t->body.size(); size && (t->body.kind == ebm::TypeKind::UINT || t->body.kind == ebm::TypeKind::BOOL)) {
+                                field_bits = size->value();
+                            }
+                        }
+                        return setter_call(base_str + ".set_" + setter_name + "(" + value_w.to_string() + ")", member_ident, field_bits);
                     }
                 }
             }
@@ -441,7 +531,7 @@ DEFINE_VISITOR(entry_before) {
                                 MAYBE(base_w, actx.visit(*base_p));
                                 base_text = base_w.to_string();
                             }
-                            return CODELINE(base_text, ".", method_name, "(", value_text, ")?", actx.config().endof_statement);
+                            return setter_call(base_text + "." + method_name + "(" + value_text + ")", member_ident, std::nullopt);
                         }
                     }
                 }
