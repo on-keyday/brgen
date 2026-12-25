@@ -1,0 +1,5 @@
+# float 32 and float 64
+93  # array of 3
+ca 3f c0 00 00  # 1.5
+ca bf 80 00 00  # -1.0
+cb 3f f1 99 99 99 99 99 9a  # 1.1

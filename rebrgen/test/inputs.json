@@ -2424,6 +2424,110 @@
         "hex": true
     },
     {
+        "name": "msgpack_array_ends",
+        "binary": "$WORK_DIR/test/binary_data/msgpack/msgpack_array_ends.dat",
+        "format_name": "MsgPack",
+        "source": "$WORK_DIR/../example/msgpack.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "msgpack_ext",
+        "binary": "$WORK_DIR/test/binary_data/msgpack/msgpack_ext.dat",
+        "format_name": "MsgPack",
+        "source": "$WORK_DIR/../example/msgpack.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "msgpack_fixint",
+        "binary": "$WORK_DIR/test/binary_data/msgpack/msgpack_fixint.dat",
+        "format_name": "MsgPack",
+        "source": "$WORK_DIR/../example/msgpack.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "msgpack_fixmap",
+        "binary": "$WORK_DIR/test/binary_data/msgpack/msgpack_fixmap.dat",
+        "format_name": "MsgPack",
+        "source": "$WORK_DIR/../example/msgpack.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "msgpack_float",
+        "binary": "$WORK_DIR/test/binary_data/msgpack/msgpack_float.dat",
+        "format_name": "MsgPack",
+        "source": "$WORK_DIR/../example/msgpack.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "msgpack_int",
+        "binary": "$WORK_DIR/test/binary_data/msgpack/msgpack_int.dat",
+        "format_name": "MsgPack",
+        "source": "$WORK_DIR/../example/msgpack.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "msgpack_map_cut",
+        "binary": "$WORK_DIR/test/binary_data/msgpack/msgpack_map_cut.dat",
+        "format_name": "MsgPack",
+        "source": "$WORK_DIR/../example/msgpack.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "msgpack_map_ends",
+        "binary": "$WORK_DIR/test/binary_data/msgpack/msgpack_map_ends.dat",
+        "format_name": "MsgPack",
+        "source": "$WORK_DIR/../example/msgpack.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "msgpack_str_bin",
+        "binary": "$WORK_DIR/test/binary_data/msgpack/msgpack_str_bin.dat",
+        "format_name": "MsgPack",
+        "source": "$WORK_DIR/../example/msgpack.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "msgpack_timestamp",
+        "binary": "$WORK_DIR/test/binary_data/msgpack/msgpack_timestamp.dat",
+        "format_name": "MsgPack",
+        "source": "$WORK_DIR/../example/msgpack.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "msgpack_timestamp64_wrong_nanosec",
+        "binary": "$WORK_DIR/test/binary_data/msgpack/msgpack_timestamp64_wrong_nanosec.dat",
+        "format_name": "MsgPack",
+        "source": "$WORK_DIR/../example/msgpack.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "msgpack_timestamp96_wrong_nanosec",
+        "binary": "$WORK_DIR/test/binary_data/msgpack/msgpack_timestamp96_wrong_nanosec.dat",
+        "format_name": "MsgPack",
+        "source": "$WORK_DIR/../example/msgpack.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "msgpack_wrong_c1",
+        "binary": "$WORK_DIR/test/binary_data/msgpack/msgpack_wrong_c1.dat",
+        "format_name": "MsgPack",
+        "source": "$WORK_DIR/../example/msgpack.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
         "name": "tor_rend_v1",
         "binary": "$WORK_DIR/test/binary_data/tor_rend/tor_rend_v1.dat",
         "format_name": "IntroducelCellPlainText",

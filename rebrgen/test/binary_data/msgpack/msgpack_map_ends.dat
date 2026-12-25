@@ -1,0 +1,7 @@
+# the first and the last fixmap, a map in a map, map 16 with -1 as a key
+94  # array of 4
+80  # {}
+8f 00 c0 01 c0 02 c0 03 c0 04 c0 05 c0 06 c0 07  # {0: None, 1: None, 2: None, 3: None, 4: None, 5: None, 6: None, 7: None, 8: None, 9: N
+c0 08 c0 09 c0 0a c0 0b c0 0c c0 0d c0 0e c0
+81 a1 61 81 a1 62 c2  # {'a': {'b': False}}
+de 00 01 ff c3  # {-1: True}
