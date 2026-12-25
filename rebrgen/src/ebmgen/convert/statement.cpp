@@ -1216,6 +1216,35 @@ namespace ebmgen {
         }
     }
 
+    // The struct of a branch is the base of If or MatchBranch
+    static bool is_branch_struct(const std::shared_ptr<ast::StructType>& type) {
+        const auto base = type ? type->base.lock() : nullptr;
+        return ast::as<ast::MatchBranch>(base) || ast::as<ast::If>(base);
+    }
+
+    // The first field of a branch that is used by its name in the function
+    static std::shared_ptr<ast::Field> used_branch_field(const std::shared_ptr<ast::Node>& node) {
+        std::shared_ptr<ast::Field> found;
+        auto visit = [&](auto&& self, const std::shared_ptr<ast::Node>& n) -> void {
+            if (!n || found) {
+                return;
+            }
+            if (ast::as<ast::Ident>(n)) {
+                auto base = ast::tool::lookup_base(ast::cast_to<ast::Ident>(n));
+                auto def = base ? base->first->base.lock() : nullptr;
+                if (auto field = ast::as<ast::Field>(def); field && is_branch_struct(field->belong_struct.lock())) {
+                    found = ast::cast_to<ast::Field>(def);
+                }
+                return;
+            }
+            ast::traverse(n, [&](auto&& child) {
+                self(self, child);
+            });
+        };
+        visit(visit, node);
+        return found;
+    }
+
     expected<ebm::StructDecl> StatementConverter::convert_struct_decl(ebm::IdentifierRef name, const std::shared_ptr<ast::StructType>& node, ebm::TypeRef related_variant) {
         ebm::StructDecl struct_decl;
         struct_decl.name = name;
@@ -1240,6 +1269,54 @@ namespace ebmgen {
         ebm::Block methods_block;
         ebm::Block properties_block;
         ebm::Block nested_types;
+        const auto add_method = [&](const std::shared_ptr<ast::Member>& element) -> expected<void> {
+            if (element->ident->ident == "encode" || element->ident->ident == "decode") {
+                return {};
+            }
+            // Route through the visited cache (keyed by {node, generate_type}, here Normal)
+            // so the same function isn't re-converted when this struct is built more than
+            // once (e.g. an imported module reached both as IMPORT_MODULE and as a struct).
+            if (auto v = ctx.state().is_visited(element)) {
+                append(methods_block, *v);
+                return {};
+            }
+            MAYBE(func_id, ctx.repository().new_statement_id());
+            ctx.state().add_visited_node(element, func_id);
+            MAYBE(func_decl, ctx.get_statement_converter().convert_function_decl(func_id, ast::cast_to<ast::Function>(element), GenerateType::Normal, ebm::StatementRef{}));
+            func_decl.attribute.is_user_defined(true);
+            ebm::StatementBody func_decl_body;
+            func_decl_body.kind = ebm::StatementKind::FUNCTION_DECL;
+            func_decl_body.func_decl(std::move(func_decl));
+            EBMA_ADD_STATEMENT(func_decl_ref, func_id, std::move(func_decl_body));
+            append(methods_block, func_decl_ref);
+            return {};
+        };
+        // A function in a branch belongs to the format: self is the format in it. So it is a
+        // method of the format and not of the struct that holds the fields of the branch.
+        // The fields of the branch are not there in another branch. A function outside of the
+        // branches reads them with their getters, but inside of one the names are the fields.
+        const bool is_branch = is_branch_struct(node);
+        const auto add_methods_of_branches = [&](auto&& self, const std::shared_ptr<ast::Member>& element) -> expected<void> {
+            auto field = ast::as<ast::Field>(element);
+            auto branches = field ? ast::as<ast::StructUnionType>(field->field_type) : nullptr;
+            if (!branches) {
+                return {};
+            }
+            for (auto& branch : branches->structs) {
+                for (auto& member : branch->fields) {
+                    if (auto fn = ast::as<ast::Function>(member)) {
+                        if (auto used = used_branch_field(fn->body)) {
+                            return unexpect_error("fn {} in a branch uses {}, a field of a branch, which is not supported; declare the fn outside of the branch", fn->ident->ident, used->ident ? used->ident->ident : "<anonymous>");
+                        }
+                        MAYBE_VOID(added, add_method(member));
+                    }
+                    else {
+                        MAYBE_VOID(nested, self(self, member));
+                    }
+                }
+            }
+            return {};
+        };
         {
             const auto _mode = ctx.state().set_current_generate_type(GenerateType::Normal);
             for (auto& element : node->fields) {
@@ -1257,28 +1334,18 @@ namespace ebmgen {
                     append(nested_types, stmt_ref);
                 }
                 else if (ast::as<ast::Function>(element)) {
-                    if (element->ident->ident == "encode" || element->ident->ident == "decode") {
+                    if (is_branch) {
                         continue;
                     }
-                    // Route through the visited cache (keyed by {node, generate_type}, here Normal)
-                    // so the same function isn't re-converted when this struct is built more than
-                    // once (e.g. an imported module reached both as IMPORT_MODULE and as a struct).
-                    if (auto v = ctx.state().is_visited(element)) {
-                        append(methods_block, *v);
-                        continue;
-                    }
-                    MAYBE(func_id, ctx.repository().new_statement_id());
-                    ctx.state().add_visited_node(element, func_id);
-                    MAYBE(func_decl, ctx.get_statement_converter().convert_function_decl(func_id, ast::cast_to<ast::Function>(element), GenerateType::Normal, ebm::StatementRef{}));
-                    func_decl.attribute.is_user_defined(true);
-                    ebm::StatementBody func_decl_body;
-                    func_decl_body.kind = ebm::StatementKind::FUNCTION_DECL;
-                    func_decl_body.func_decl(std::move(func_decl));
-                    EBMA_ADD_STATEMENT(func_decl_ref, func_id, std::move(func_decl_body));
-                    append(methods_block, func_decl_ref);
+                    MAYBE_VOID(added, add_method(element));
                 }
                 else {
                     return unexpect_error("Unsupported struct element type: {}", node_type_to_string(element->node_type));
+                }
+            }
+            if (!is_branch) {
+                for (auto& element : node->fields) {
+                    MAYBE_VOID(added, add_methods_of_branches(add_methods_of_branches, element));
                 }
             }
         }

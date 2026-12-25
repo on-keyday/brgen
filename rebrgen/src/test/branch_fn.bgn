@@ -1,0 +1,15 @@
+# A fn in a branch is a method of the format, like a fn outside of the branches.
+format BranchFn:
+    k :u8
+    match k:
+        1:
+            x :u8
+            fn next() -> u8:
+                return k + 1
+            if x == 2:
+                y :u8
+                fn twice() -> u8:
+                    v := k
+                    return v * 2
+        2 => z :u16
+    end :u8(0xA5)
