@@ -71,6 +71,17 @@ def main():
         write_dat("lz4_compressed.dat", r("text.lz4"), "lib_make.py: liblz4 LZ4F_compressFrame of the text with the default preferences: one\ncompressed block and the EndMark")
         write_dat("lz4_uncompressed_block.dat", r("short.lz4"), "lib_make.py: liblz4 of \"brgen\": an uncompressed block (the highest bit of its size set)")
         write_dat("lz4_content_size.dat", r("text_size_independent.lz4"), "lib_make.py: liblz4 of the text with Content Size and independent blocks")
+        lz4_both = r("text_checksums.lz4")
+        write_dat("lz4_checksums.dat", lz4_both, "lib_make.py: liblz4 of the text with the Block checksum and Content checksum flags: a block\nchecksum after the block (none after the EndMark) and a content checksum after the EndMark")
+        write_dat("lz4_content_checksum.dat", r("text_content_checksum.lz4"), "lib_make.py: liblz4 of the text with the Content checksum flag only")
+        write_dat("lz4_checksums_cut.dat", lz4_both[:-2], "lib_make.py: the frame with both checksums, without the last 2 bytes of the content checksum")
+        def lz4_changed(offset, mask, what):
+            b = bytearray(r("text.lz4"))
+            b[offset] ^= mask
+            return bytes(b), "made from the frame of liblz4 with the default preferences: " + what + "\n(the header checksum HC is not made again; lz4_frame.bgn does not check it)"
+        write_dat("lz4_version_2.dat", *lz4_changed(4, 0xC0, "FLG version 10, where it\nmust be 01"))
+        write_dat("lz4_flg_reserved.dat", *lz4_changed(4, 0x02, "the reserved bit 1 of FLG\nset, where it must be 0"))
+        write_dat("lz4_bd_reserved.dat", *lz4_changed(5, 0x01, "the reserved bit 0 of BD\nset, where it must be 0"))
         write_dat("lz4_cut.dat", r("text.lz4")[:30], "lib_make.py: the frame cut after 30 bytes (in the block)")
         # the icon of IDLE, in the Python library: an ICONDIR of 4 entries, 16, 32 and 48 pixels
         # as 32-bit DIBs and 256 (width 0) as a PNG. Only the directory is kept.

@@ -1,6 +1,6 @@
 # source: LZ4 Frame Format Description v1.6.4 (https://github.com/lz4/lz4/blob/dev/doc/lz4_Frame_format.md, fetched 2026-04-24)
 # scope: LZ4 frame framing — magic + Frame Descriptor (FLG/BD + optional ContentSize/DictID + HC) + Data Block sequence + EndMark + optional Content_Checksum
-# out-of-scope: LZ4 block format proper (sequence of literals + match copies with match offset/length); XXH32 checksum computation; skippable frame magics (0x184D2A50..0x184D2A5F)
+# out-of-scope: LZ4 block format proper (sequence of literals + match copies with match offset/length); computing and checking the XXH32 block and content checksums (their 4 bytes are read as they are); skippable frame magics (0x184D2A50..0x184D2A5F)
 # note: All multi-byte fields are little-endian. Single-byte bit-packed descriptors (FLG, BD) are factored
 # into sub-formats with `input.endian = config.endian.big` so the spec's "bit 7 = MSB" numbering maps
 # directly to top-to-bottom u2/u1/... field order.
@@ -37,6 +37,8 @@ format Lz4FlgByte:
     content_checksum_flag :u1
     reserved :u1
     dict_id_flag :u1
+    version == 1 # "Version Number": must be set to 01
+    reserved == 0 # "Reserved bits": must be 0
 
 format Lz4BdByte:
     # BD (1 byte, MSB-first bit layout):
@@ -47,6 +49,8 @@ format Lz4BdByte:
     reserved_high :u1
     block_max_size :Lz4BlockMaxSize
     reserved_low :u4
+    reserved_high == 0 # "Reserved bits": must be 0
+    reserved_low == 0
 
 format Lz4FrameDescriptor:
     flg :Lz4FlgByte
@@ -65,8 +69,7 @@ format Lz4DataBlock:
     # Low 31 bits = size in bytes. EndMark is a full-zero Block_Size.
     block_size :u32
     data :[block_size & 0x7FFFFFFF]u8
-    # Optional 4-byte block checksum follows `data` when enclosing Frame's flg.block_checksum_flag == 1;
-    # cannot be declared here without upward reference — consumers post-process.
+    # In a frame with the Block checksum flag set, the blocks are Lz4ChecksummedDataBlock.
 
 format Lz4BlockStream:
     # Zero-or-more data blocks terminated by an EndMark (block_size == 0).
@@ -79,9 +82,34 @@ format Lz4BlockStream:
             if <Lz4DataBlock>(b).block_size == 0:
                 break
 
+format Lz4ChecksummedDataBlock:
+    # "Data Blocks": a data block of a frame with the Block checksum flag set is followed by a
+    # 4-byte xxHash-32 of its raw data (read as it is, not computed or checked), even when it is
+    # empty. The EndMark (block_size == 0) is not a data block and has none.
+    block_size :u32
+    data :[block_size & 0x7FFFFFFF]u8
+    if block_size != 0:
+        block_checksum :u32
+
+format Lz4ChecksummedBlockStream:
+    # Lz4BlockStream for a frame with the Block checksum flag set.
+    blocks :[..]Lz4ChecksummedDataBlock
+
+    fn decode():
+        for:
+            b := input.get(Lz4ChecksummedDataBlock)
+            blocks[blocks.length] = b
+            if <Lz4ChecksummedDataBlock>(b).block_size == 0:
+                break
+
 format Lz4Frame:
     magic :u32(LZ4_FRAME_MAGIC)
     descriptor :Lz4FrameDescriptor
-    blocks :Lz4BlockStream
-    # Optional 4-byte content checksum after EndMark when descriptor.flg.content_checksum_flag == 1;
-    # state-dependent presence — consumers post-process.
+    if descriptor.flg.block_checksum_flag == 1:
+        checked_blocks :Lz4ChecksummedBlockStream
+    else:
+        blocks :Lz4BlockStream
+    # "Content Checksum": 4 bytes after the EndMark when the Content checksum flag is set (xxHash-32 of
+    # the decoded data; read as it is, not computed or checked).
+    if descriptor.flg.content_checksum_flag == 1:
+        content_checksum :u32

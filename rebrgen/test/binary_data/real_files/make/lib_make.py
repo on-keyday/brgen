@@ -88,3 +88,4 @@ w("short.lz4", lz4_compress(b"brgen"))  # too short to compress: an uncompressed
 # for so short an input)
 w("text_size_independent.lz4", lz4_compress(text, contentSize=len(text), blockMode=1, blockSizeID=7))
 w("text_checksums.lz4", lz4_compress(text, contentChecksumFlag=1, blockChecksumFlag=1))  # a block checksum and a content checksum
+w("text_content_checksum.lz4", lz4_compress(text, contentChecksumFlag=1))  # a content checksum only

@@ -3782,5 +3782,53 @@
         "source": "$WORK_DIR/../example/archive/zstd_frame.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "real_lz4_checksums",
+        "binary": "$WORK_DIR/test/binary_data/real_files/lz4_checksums.dat",
+        "format_name": "Lz4Frame",
+        "source": "$WORK_DIR/../example/archive/lz4_frame.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "real_lz4_content_checksum",
+        "binary": "$WORK_DIR/test/binary_data/real_files/lz4_content_checksum.dat",
+        "format_name": "Lz4Frame",
+        "source": "$WORK_DIR/../example/archive/lz4_frame.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "real_lz4_checksums_cut",
+        "binary": "$WORK_DIR/test/binary_data/real_files/lz4_checksums_cut.dat",
+        "format_name": "Lz4Frame",
+        "source": "$WORK_DIR/../example/archive/lz4_frame.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "real_lz4_version_2",
+        "binary": "$WORK_DIR/test/binary_data/real_files/lz4_version_2.dat",
+        "format_name": "Lz4Frame",
+        "source": "$WORK_DIR/../example/archive/lz4_frame.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "real_lz4_flg_reserved",
+        "binary": "$WORK_DIR/test/binary_data/real_files/lz4_flg_reserved.dat",
+        "format_name": "Lz4Frame",
+        "source": "$WORK_DIR/../example/archive/lz4_frame.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "real_lz4_bd_reserved",
+        "binary": "$WORK_DIR/test/binary_data/real_files/lz4_bd_reserved.dat",
+        "format_name": "Lz4Frame",
+        "source": "$WORK_DIR/../example/archive/lz4_frame.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]

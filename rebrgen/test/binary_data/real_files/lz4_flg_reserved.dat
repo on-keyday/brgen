@@ -1,0 +1,9 @@
+# made from the frame of liblz4 with the default preferences: the reserved bit 1 of FLG
+# set, where it must be 0
+# (the header checksum HC is not made again; lz4_frame.bgn does not check it)
+04 22 4d 18 62 40 82 42 00 00 00 f3 10 62 72 67
+65 6e 20 67 65 6e 65 72 61 74 65 73 20 65 6e 63
+6f 64 65 72 73 20 61 6e 64 20 64 65 0d 00 ff 04
+6f 66 20 62 69 6e 61 72 79 20 66 6f 72 6d 61 74
+73 2e 20 39 00 ff 78 50 61 74 73 2e 20 00 00 00
+00
