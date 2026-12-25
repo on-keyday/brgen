@@ -59,7 +59,9 @@ DEFINE_VISITOR(Statement_VARIABLE_DECL) {
         auto offset = ctx.config().env.struct_area_offset(size);
         last_instr.scratch = offset;  // for NEW_BYTES, we directly use scratch as offset to bytes arena
     }
-    else if (back.instr.op == ebm::OpCode::PUSH_IMM_INT) {
+    else if (back.instr.op == ebm::OpCode::PUSH_IMM_INT && (ctx.is(ebm::ExpressionKind::LITERAL_INT, ctx.var_decl.initial_value) ||
+                                                            ctx.is(ebm::ExpressionKind::DEFAULT_VALUE, ctx.var_decl.initial_value))) {
+        // Not for another expression: the push at the end of one with branches is one of its results.
         instr.op = ebm::OpCode::STORE_LOCAL_IMM;
         instr.reg(ebm::RegisterIndex{.index = ctx.item_id});
         instr.value(*back.instr.value());
