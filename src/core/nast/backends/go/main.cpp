@@ -765,6 +765,16 @@ namespace {
                     return std::format("{}bytes.Equal({}, {})", br->op == BinaryOp::equal ? "" : "!", l, r);
                 }
             }
+            if (is_compare(br->op)) {
+                // 値の分かっている定数どうしは、値どうしで比べる。Go は `m := uint8(7)` の
+                // 後の `m > -10` を、-10 が uint8 に入らないので断る。
+                auto l = const_int(a, tables, br->left);
+                auto r = const_int(a, tables, br->right);
+                if (l && r && (l->negative || r->negative)) {
+                    auto text = std::format("{} {} {}", l->text(), to_string(br->op, 1), r->text());
+                    return precedence::wrap<GoPrec>(need, br->op) ? "(" + text + ")" : text;
+                }
+            }
             if (test && is_compare(br->op) && (format_value(br->left) || format_value(br->right)) &&
                 !(br->op == BinaryOp::equal || br->op == BinaryOp::not_equal)) {
                 return unexpect_loc_error(e, "`{}` between values of a format", to_string(br->op, 1));

@@ -7,7 +7,8 @@
 確かめること:
   受け入れ  配列の期待値は全部の要素が満たす。`K ::= -2` は符号付き。`u8(-2)` は 254。
             半端な幅の cast / `!` / `-` はその幅で折り返す。文字列の定数。大きすぎる長さは error
-  断る      符号なしの値と負の値の比較、戻り値の型の無い fn の `return 値` は生成時の error。
+            値の分かっている定数どうしの比較は値で比べる
+  断る      符号なしの値と負の値の比較、符号なしの変数と引数に入れる負の定数、戻り値の型の無い fn の `return 値` は生成時の error。
             bool でない値を返す fn の中の、式だけの文
 """
 import pathlib
@@ -44,12 +45,15 @@ CASES = [
     ("StringConst", ["ff800000"], ["ff80ff80", "ff000000"]),
     ("SameBytes", ["0201020102", "00"], ["0201020103", "02010201"]),
     ("HexEscape", ["346162006162"], ["346162ab6162", "34ab00006162"]),
+    ("ConstCompare", ["01"], []),
+    ("StoreCast", ["fefe"], ["fdfd"]),
     ("LongU32", ["0000000100ff"], ["ffffffff00ff", "8000000100ff"]),
     ("LongU64", ["000000000000000100ff"], ["800000000000000100ff", "ffffffffffffffff00ff"]),
     ("LongFormats", ["000000000000000100ff"], ["800000000000000100ff", "ffffffffffffffff00ff"]),
 ]
 
 NEGATIVE = "an unsigned value (u8) cannot be compared with the negative value "
+STORED = "the negative value {} cannot be stored in {}"
 # (`x :u8` の後の行、行、error の一部)
 REJECTED = [(f"format A:\n    x :u8\n    {line}\n", 3 + extra, NEGATIVE + value) for line, extra, value in [
     ("x == K", 0, "-2; write u8(-2) to compare with 254"),
@@ -61,6 +65,13 @@ REJECTED = [(f"format A:\n    x :u8\n    {line}\n", 3 + extra, NEGATIVE + value)
     ("match x:\n        1, -3 => ..\n        .. => ..", 1, "-3"),
     ("y :u8(-2)", 0, "-2"),
     ("y :[2]u8(0,-4)", 0, "-4"),
+]] + [(f"fn f(p :u8) -> u8:\n    return p\nformat A:\n    x :u8\n    a := x\n    {line}\n", 6 + extra, STORED.format(value, to)) for line, extra, value, to in [
+    ("a = -2", 0, "-2", "a (u8); write u8(-2) to store 254"),
+    ("a = K", 0, "-2", "a (u8)"),
+    ("a = x == 1 ? 3 : -1", 0, "-1", "a (u8); write u8(-1) to store 255"),
+    ("f(-2) == 254", 0, "-2", "argument p of fn f (u8); write u8(-2) to store 254"),
+    ("f(K) == 254", 0, "-2", "argument p of fn f (u8)"),
+    ("fn m(q :u16) -> u16:\n        return q\n    m(-3) == 1", 2, "-3", "argument q of fn m (u16); write u16(-3) to store 65533"),
 ]] + [
     ("fn f(x :u8):\n    return x\nformat A:\n    x :u8\n", 2,
      "fn f returns a value but has no return type; write the type after the parameters, like `fn f(...) -> u8:`"),

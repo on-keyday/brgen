@@ -4,21 +4,73 @@
 #include "../node/access.h"
 #include "../node/traverse.h"
 #include "../node/util.h"
+#include "../parse/unparse.h"
 
 #include <set>
 
 namespace brgen::nast::bind {
 
-    void ValueCheck::check_compare(Node<Type> type, Node<Expr> expected) {
-        if (!type || !expected) {
+    namespace {
+        // type が符号なしの整数なら、その型。
+        Node<IntType> unsigned_type(Arena& a, Node<Type> type) {
+            if (!type) {
+                return nullref;
+            }
+            type = strip_wrappers(a, type);
+            if (auto u = type.as_any<UnionType>(); u && u.ref(a)->common_type) {
+                type = strip_wrappers(a, u.ref(a)->common_type);
+            }
+            auto it = type.as_any<IntType>();
+            return it && !it.ref(a)->is_signed ? it : Node<IntType>{};
+        }
+    }  // namespace
+
+    void ValueCheck::check_store(Node<Type> type, Node<Expr> value, const std::string& what) {
+        auto it = unsigned_type(a, type);
+        if (!it || !value) {
             return;
         }
-        type = strip_wrappers(a, type);
-        if (auto u = type.as_any<UnionType>(); u && u.ref(a)->common_type) {
-            type = strip_wrappers(a, u.ref(a)->common_type);
+        value = strip_paren(a, value);
+        if (auto c = value.as_any<Cond>()) {
+            check_store(type, c.ref(a)->then, what);
+            check_store(type, c.ref(a)->els, what);
+            return;
         }
-        auto it = type.as_any<IntType>();
-        if (!it || it.ref(a)->is_signed) {
+        auto v = const_int(a, tables, value);
+        if (!v || !v->negative) {
+            return;
+        }
+        auto bits = it.ref(a)->bit_size;
+        report(value, "the negative value ", v->text(), " cannot be stored in ", what, " (u", std::to_string(bits), ")",
+               "; write u", std::to_string(bits), "(", v->text(), ") to store ", wrap_const(*v, bits, false).text());
+    }
+
+    void ValueCheck::check_call(Node<Call> call) {
+        auto callee = strip_paren(a, call.ref(a)->callee);
+        Node<Ident> name;
+        if (auto r = callee.as_any<Reference>()) {
+            name = r.ref(a)->name;
+        }
+        else if (auto m = callee.as_any<MemberAccess>()) {
+            name = m.ref(a)->member;
+        }
+        auto* res = name ? tables.table<Resolution>().get(name) : nullptr;
+        auto fn = res ? res->target.as_any<Function>() : Node<Function>{};
+        auto args = call.ref(a)->arguments;
+        if (!fn || !args) {
+            return;
+        }
+        auto& params = fn.ref(a)->parameters;
+        auto& values = args.ref(a)->arguments;
+        for (std::size_t i = 0; i < params.size() && i < values.size(); i++) {
+            check_store(params[i].ref(a)->type, values[i].ref(a)->value,
+                        "argument " + std::string(name_of(a, params[i])) + " of fn " + std::string(name_of(a, fn)));
+        }
+    }
+
+    void ValueCheck::check_compare(Node<Type> type, Node<Expr> expected) {
+        auto it = unsigned_type(a, type);
+        if (!it || !expected) {
             return;
         }
         expected = strip_paren(a, expected);
@@ -106,6 +158,12 @@ namespace brgen::nast::bind {
                         default:
                             break;
                     }
+                }
+                else if (auto as = n.as_any<Assign>(); as && as.ref(a)->op == BinaryOp::assign) {
+                    check_store(as.ref(a)->assignee.ref(a)->type, as.ref(a)->value, unparse_node(a, as.ref(a)->assignee));
+                }
+                else if (auto call = n.as_any<Call>()) {
+                    check_call(call);
                 }
                 else if (auto m = n.as_any<Match>(); m && m.ref(a)->condition) {
                     for (auto& block : m.ref(a)->blocks) {

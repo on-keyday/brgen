@@ -131,3 +131,27 @@ format HexEscape:
     a :"\x34ab"
     b :[3]u8
     b == "\x00ab"
+
+# 値の分かっている定数どうしは、型に関わらず値どうしで比べる
+Twenty ::= 20
+fn keep_u8(p :u8) -> u8:
+    return p
+fn keep_i8(p :i8) -> i8:
+    return p
+format ConstCompare:
+    x :u8
+    m ::= 7
+    Twenty > -10
+    -10 < m
+    m != K
+    x == 1
+    keep_i8(-2) == K
+
+# 符号なしに入れる負の定数は、型を書けば通る
+format StoreCast:
+    x :u8
+    y :u8
+    v := x
+    v = u8(-2)
+    x == v
+    y == keep_u8(u8(K))
