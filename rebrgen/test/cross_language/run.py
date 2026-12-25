@@ -378,7 +378,44 @@ class C(Language):
         return {"c": [exe]}
 
 
-LANGUAGES = {c.name: c for c in (Go, Python, TypeScript, Cpp, Java, Ruby, Lua, Php, CSharp, C)}
+class Swift(Language):
+    """Swift cannot find a class by its name, and Mirror does not see a computed property: the
+    table of the formats and the getter properties of each class (formats.swift) are written
+    from the declarations of the generated file."""
+
+    name = "swift"
+    CLASS = re.compile(r"^public final class (\w+) \{\n(.*?)^\}$", re.M | re.S)
+    GETTER = re.compile(r"^    public var (\w+): .*\{\n        get throws \{$", re.M)
+
+    def prepare(self, work, args):
+        # swiftc on PATH, else the path in SWIFTC (as src/ebmcg/ebm2swift/unictest.py)
+        self.swiftc = shutil.which("swiftc") or os.environ.get("SWIFTC") or "swiftc"
+
+    def build(self, ebm, dir, formats):
+        self.generate(ebm, dir / "generated.swift")
+        classes = {m[1]: m[2] for m in self.CLASS.finditer((dir / "generated.swift").read_text())}
+        lines = ["let crossFormats: [String: CrossFormat] = ["]
+        for f in formats:
+            # a format inside another one is a class of the file; a word of Swift has `_` after it
+            name = next((c for c in (f.split(".")[-1], f.split(".")[-1] + "_") if c in classes), None)
+            if name is None or "public static func decode(" not in classes[name]:
+                continue
+            lines.append(f'    "{f}": CrossFormat(decode: {{ d in let (v, n) = try {name}.decode(d); return (v, n, {{ try v.encode() }}) }}),')
+        lines.append("]")
+        for name, body in classes.items():
+            getters = self.GETTER.findall(body)
+            items = ", ".join(f'("{g}", (try? self.{g}) as Any?)' for g in getters)
+            lines.append(f"extension {name}: CrossGetters {{ func crossGetters() -> [(String, Any?)] {{ [{items}] }} }}")
+        (dir / "formats.swift").write_text("\n".join(lines) + "\n")
+        shutil.copy(DRIVERS / "driver.swift", dir / "main.swift")
+        exe = dir / f"driver_swift{EXE}"
+        call([self.swiftc, "-Onone", "-suppress-warnings", "-module-cache-path", dir / "module_cache", "-o", exe,
+              dir / "main.swift", dir / "formats.swift", dir / "generated.swift"])
+        shutil.rmtree(dir / "module_cache", ignore_errors=True)
+        return {"swift": [exe]}
+
+
+LANGUAGES = {c.name: c for c in (Go, Python, TypeScript, Cpp, Java, Ruby, Lua, Php, CSharp, C, Swift)}
 # run when -l is not given; the others are chosen with -l
 DEFAULT_LANGUAGES = ["go", "python", "ts", "cpp"]
 
