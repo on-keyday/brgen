@@ -2,6 +2,7 @@
 # Test logic for ebm2rust
 import sys
 import os
+import shutil
 import subprocess
 import pathlib
 import json
@@ -124,7 +125,19 @@ use test_runner;
         cwd=proj_dir,
         capture_output=True,
         text=True,
+        # nothing is built twice here, and the incremental data is large
+        env={**os.environ, "CARGO_INCREMENTAL": "0"},
     )
+    # Keep the executable (and its .pdb) and drop the rest of target/: a run has
+    # over a thousand of these projects, and together they fill a small disk.
+    target_dir = proj_dir / "target"
+    executable_path = proj_dir / ("test_runner.exe" if os.name == "nt" else "test_runner")
+    if result.returncode == 0:
+        for name in (executable_path.name, "test_runner.pdb"):
+            built = target_dir / "debug" / name
+            if built.exists():
+                shutil.move(built, proj_dir / name)
+    shutil.rmtree(target_dir, ignore_errors=True)
     if result.returncode != 0:
         print("Rust compilation failed!")
         print(result.stdout)
@@ -135,9 +148,6 @@ use test_runner;
 
     print("Compilation successful.")
     # Run the compiled test executable
-    executable_path = proj_dir / "target" / "debug" / "test_runner"
-    if os.name == "nt":
-        executable_path = executable_path.with_suffix(".exe")
     print("for VSCode debugging")
     print(
         json.dumps(
@@ -159,7 +169,7 @@ use test_runner;
     print(f"\nRunning compiled test: {executable_path}")
     proc = subprocess.run(
         [
-            str(executable_path),
+            str(executable_path.resolve()),
             INPUT_FILE,
             OUTPUT_FILE,
             TEST_TARGET_FORMAT,
