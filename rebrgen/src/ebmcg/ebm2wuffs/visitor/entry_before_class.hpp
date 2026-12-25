@@ -2470,11 +2470,16 @@ DEFINE_VISITOR(entry_before) {
         // Local var: the declaration is hoisted to the function top
         // (function_body_prologue); keep only the assignment here. A default-value
         // initializer is redundant because Wuffs zero-initializes declared vars.
-        if (is_nil(vctx.var_decl.initial_value)) {
-            return CodeWriter{};
-        }
-        if (auto k = vctx.get_kind(vctx.var_decl.initial_value);
-            k && *k == ebm::ExpressionKind::DEFAULT_VALUE) {
+        // A local of a struct type is a field of the receiver (lifted_locals),
+        // which keeps what the last pass of a loop left in it: reset it where it
+        // is declared, as every other language starts it anew there (the element
+        // of `[..]WasmSection` read its LEB128 size over the bits of the last one).
+        if (is_nil(vctx.var_decl.initial_value) ||
+            vctx.get_kind(vctx.var_decl.initial_value) == ebm::ExpressionKind::DEFAULT_VALUE) {
+            if (auto lifted = vctx.config().lifted_locals.find(get_id(vctx.item_id));
+                lifted != vctx.config().lifted_locals.end()) {
+                return CODELINE("this.", lifted->second, ".reset!()");
+            }
             return CodeWriter{};
         }
         // Add a writer so statement-shaped lowered sub-expressions in the initial
