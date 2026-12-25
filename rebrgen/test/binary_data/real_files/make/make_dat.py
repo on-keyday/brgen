@@ -256,6 +256,30 @@ def main():
         n = int.from_bytes(tif[8:10], "big")
         write_dat("tiff_first_ifd.dat", tif[8:8 + 2 + 12 * n + 4], "javaimg/MakeImages.java: the same file, the first IFD at offset 8")
 
+        # the types of a .BTF section (Linux Documentation/bpf/btf.rst 2, 2.2): 12 bytes of btf_type
+        # and the data of its kind after it
+        def btf_types(data, order):
+            header_len, type_off, type_len = (int.from_bytes(data[i:i + 4], order) for i in (4, 8, 12))
+            pos, end = header_len + type_off, header_len + type_off + type_len
+            while pos < end:
+                info = int.from_bytes(data[pos + 4:pos + 8], order)
+                kind, vlen = (info >> 24) & 0x7f, info & 0xffffff
+                yield kind, data[pos:pos + 12]
+                pos += 12 + {1: 4, 3: 12, 4: 12 * vlen, 5: 12 * vlen, 6: 8 * vlen, 13: 8 * vlen, 14: 4, 15: 12 * vlen,
+                             17: 4, 19: 12 * vlen}.get(kind, 0)
+
+        btf_le, btf_be = r("btf_bpfel.bin"), r("btf_bpfeb.bin")
+        made_btf = "tool_make.sh: the .BTF section of clang -target {} -g of a struct with bit fields,\nan array, a function and two variables, {}"
+        write_dat("btf_header_le.dat", btf_le[:24], made_btf.format("bpfel", "the header (24 bytes)"))
+        write_dat("btf_header_be.dat", btf_be[:24], made_btf.format("bpfeb", "the header (24 bytes)"))
+        write_dat("btf_header_cut.dat", btf_le[:23], made_btf.format("bpfel", "the header cut after 23 bytes"))
+        types = {}
+        for kind, data in btf_types(btf_le, "little"):
+            types.setdefault(kind, data)
+        for kind, name in ((4, "STRUCT"), (3, "ARRAY"), (14, "VAR"), (15, "DATASEC")):
+            write_dat(f"btf_type_{name.lower()}_le.dat", types[kind],
+                      made_btf.format("bpfel", f"the btf_type of the first {name} (12 bytes, without what follows it)"))
+
         deflate = r("hello_stored.deflate")
         write_dat("deflate_stored_body.dat", deflate[1:], "py_make.py: zlib raw deflate at level 0, one stored block: what follows the byte of BFINAL and BTYPE")
 

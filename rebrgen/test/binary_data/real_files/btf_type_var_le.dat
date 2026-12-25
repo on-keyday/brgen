@@ -1,0 +1,3 @@
+# tool_make.sh: the .BTF section of clang -target bpfel -g of a struct with bit fields,
+# an array, a function and two variables, the btf_type of the first VAR (12 bytes, without what follows it)
+98 00 00 00 00 00 00 0e 02 00 00 00
