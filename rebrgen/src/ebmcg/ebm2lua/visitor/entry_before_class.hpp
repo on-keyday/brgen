@@ -331,7 +331,13 @@ DEFINE_VISITOR(entry_before) {
             return w;
         }
         // The public form of decode and encode: a string in, a string out
-        if (auto decode_fn = ctx.struct_decl.decode_fn(); decode_fn && !is_nil(*decode_fn)) {
+        if (auto decode_fn_ = ctx.struct_decl.decode_fn(); decode_fn_ && !is_nil(*decode_fn_)) {
+            // The function that gives the state variables their first values, if there is one
+            auto decode_fn = decode_fn_;
+            MAYBE(impl, ctx.get_field<"func_decl">(*decode_fn));
+            if (auto wrapper = impl.wrapper_function(); wrapper && !is_nil(*wrapper)) {
+                decode_fn = wrapper;
+            }
             MAYBE(decl, ctx.get_field<"func_decl">(*decode_fn));
             MAYBE(params, collect_func_param_names(ctx, decl));
             const bool more = params.params.size() > 1;
@@ -347,7 +353,13 @@ DEFINE_VISITOR(entry_before) {
             }
             w.writeln("end");
         }
-        if (auto encode_fn = ctx.struct_decl.encode_fn(); encode_fn && !is_nil(*encode_fn)) {
+        if (auto encode_fn_ = ctx.struct_decl.encode_fn(); encode_fn_ && !is_nil(*encode_fn_)) {
+            // The function that gives the state variables their first values, if there is one
+            auto encode_fn = encode_fn_;
+            MAYBE(impl, ctx.get_field<"func_decl">(*encode_fn));
+            if (auto wrapper = impl.wrapper_function(); wrapper && !is_nil(*wrapper)) {
+                encode_fn = wrapper;
+            }
             MAYBE(decl, ctx.get_field<"func_decl">(*encode_fn));
             MAYBE(params, collect_func_param_names(ctx, decl));
             const bool more = params.params.size() > 1;
