@@ -121,6 +121,19 @@ marker は EBM 上に常時存在させ gating しない。挙動の差は gener
   guard 自体は単発 `if/yield` ではなく `while/continue` の 1-shot loop（fall-through
   では write 直前に下界が再確立されない；byte vector loop と同型）。
 
+- **末尾の繰り返し（`[..]T(v)` が入力の終わりで run を取る、ADR 0055）は未対応。**
+  EBM は残り全部を peek した vector を末尾から添字で走査するが、Wuffs の io_reader
+  には巻き戻しも消費しない slice の取り出しも無く、`peek_u8_at` / `peek_u64le_at`
+  の offset は定数でなければ bounds checker が通さない（lang/check/bounds.go
+  "peek_uxx_at offset is not a constant value"）。そのため「数だけ持つ」形を
+  peek では書けない。実装可能な形は、mark → src が閉じるまで待つ → 残りを skip →
+  `rest = since(mark:)`（roslice）として rest を添字で走査し、その後の read を
+  `io_bind (io: r, data: rest)` で rest に結んだ reader から読むもの。token は長さ
+  だけなので出力 stream は変わらず、rest は src の buffer を借りるだけで値を保存
+  しない（本 ADR と両立）。ただし「peek の後の read は別の reader」になり、src が
+  閉じるまで進めない。影響が大きいので、該当入力（trailing_repeat 等）は Wuffs
+  check で落ちたまま後回しにしている。
+
 ## 代替案
 
 - **「streaming-lowered EBM」を別 IR variant として gating 生成。** 却下: 
