@@ -25,6 +25,8 @@ format Frame:
         127:
             ExtendedPayloadLength :u64
             ExtendedPayloadLength >= 0x10000
+            # the most significant bit MUST be 0 (RFC 6455 5.2)
+            ExtendedPayloadLength <= 0x7fffffffffffffff
     
     if Mask == 1:
         MaskingKey :[4]u8

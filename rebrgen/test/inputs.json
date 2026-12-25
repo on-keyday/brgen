@@ -5424,5 +5424,13 @@
         "source": "$WORK_DIR/../example/websocket.bgn",
         "failure_case": true,
         "hex": false
+    },
+    {
+        "name": "websocket_length_extended64_msb",
+        "binary": "$WORK_DIR/test/binary_data/websocket_length/extended64_msb.dat",
+        "format_name": "Frame",
+        "source": "$WORK_DIR/../example/websocket.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]
