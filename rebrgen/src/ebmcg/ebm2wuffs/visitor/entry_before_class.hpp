@@ -680,8 +680,15 @@ DEFINE_VISITOR(entry_before) {
         }
         CodeWriter w;
         std::string qualified(emit_name);
-        if (!is_nil(fctx.func_decl.parent_format)) {
-            qualified = std::string(ctx.identifier(fctx.func_decl.parent_format)) + "." + qualified;
+        const bool free_function = is_nil(fctx.func_decl.parent_format);
+        if (!free_function) {
+            fctx.config().current_receiver = ctx.identifier(fctx.func_decl.parent_format);
+        }
+        else if (auto& receiver = fctx.config().free_function_receiver) {
+            fctx.config().current_receiver = *receiver;  // a copy for one caller (see free_function_uses)
+        }
+        if (!fctx.config().current_receiver.empty() && (!free_function || fctx.config().free_function_receiver)) {
+            qualified = fctx.config().current_receiver + "." + qualified;
         }
         // A pub method starts with a check that `this` is initialized and
         // returns the zero value of its return type when it is not. Wuffs's C
@@ -703,7 +710,8 @@ DEFINE_VISITOR(entry_before) {
             }
             return ret_str == "slice base.u8" || ret_str == "roslice base.u8";
         };
-        const char* visibility = zero_value_writable() ? "pub" : "pri";
+        // A copy of a free function is a helper of its struct, not its API.
+        const char* visibility = zero_value_writable() && !free_function ? "pub" : "pri";
         if (ret_str.empty()) {
             w.writeln(visibility, " func ", qualified, suffix, "(", param_str, ") {");
         }
@@ -726,6 +734,11 @@ DEFINE_VISITOR(entry_before) {
     //       stub; encode-side streaming is future work.
     config.function_decl_custom = [&](Context_Statement_FUNCTION_DECL& fctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
+        // A function outside a format is written only as copies for the structs
+        // that call it (free_function_uses), not where it is declared.
+        if (is_nil(fctx.func_decl.parent_format) && !fctx.config().free_function_receiver) {
+            return CodeWriter{};
+        }
         auto is_streamed_vector_field = [&](ebm::StatementRef field_ref) -> bool {
             auto fk = fctx.get_field<"field_decl.field_type.body.kind.optional">(field_ref);
             return fk && *fk == ebm::TypeKind::VECTOR;
@@ -1556,6 +1569,25 @@ DEFINE_VISITOR(entry_before) {
         }
         return pass;
     };
+    // The copies of the functions outside a format, one per calling struct. A
+    // copy may call another such function, which adds a use while writing.
+    config.program_decl_end_wrapper = [&](Context_Statement_PROGRAM_DECL& pctx, CodeWriter& w) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        auto& config = pctx.config();
+        std::set<std::pair<std::string, std::uint64_t>> written;
+        for (size_t i = 0; i < config.free_function_uses.size(); i++) {
+            auto [receiver, fn_ref] = config.free_function_uses[i];
+            if (!written.emplace(receiver, get_id(fn_ref)).second) {
+                continue;
+            }
+            config.free_function_receiver = receiver;
+            auto code = pctx.visit(fn_ref);
+            config.free_function_receiver.reset();
+            MAYBE(func, std::move(code));
+            w.write(func.to_writer());
+        }
+        return std::move(w);
+    };
     // Wuffs requires every returned status string to be declared at the top of
     // the file. We only ever emit these two fixed statuses (see error hooks).
     config.program_decl_start_wrapper = [&](Context_Statement_PROGRAM_DECL& pctx) -> expected<Result> {
@@ -1675,8 +1707,31 @@ DEFINE_VISITOR(entry_before) {
     // declared parameter names.
     config.call_custom = [&](Context_Expression_CALL& cctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
-        MAYBE(callee, cctx.visit(cctx.call_desc.callee));
         auto fn = cctx.get_field<"member.body.id.func_decl">(cctx.call_desc.callee);
+        if (!fn) {
+            fn = cctx.get_field<"body.id.func_decl">(cctx.call_desc.callee);  // a function outside a format
+        }
+        Result callee;
+        // `f(...)`, or `module.f(...)` for a function of an imported file.
+        auto fn_id = cctx.get_kind(cctx.call_desc.callee) == ebm::ExpressionKind::MEMBER_ACCESS
+                         ? cctx.get_field<"member.body.id">(cctx.call_desc.callee)
+                         : cctx.get_field<"body.id">(cctx.call_desc.callee);
+        if (fn && fn_id && is_nil(fn->parent_format)) {
+            // The copy of the function in the caller's struct: it reads no field,
+            // so `this` only names where it is written, and the function holds
+            // no state of its own.
+            auto& config = cctx.config();
+            if (config.current_receiver.empty()) {
+                return unexpect_error("Wuffs: a call of a function outside a format from no struct");
+            }
+            auto fn_ref = from_weak(*fn_id);
+            config.free_function_uses.emplace_back(config.current_receiver, fn_ref);
+            callee = CODE("this.", cctx.identifier(fn_ref));
+        }
+        else {
+            MAYBE(visited, cctx.visit(cctx.call_desc.callee));
+            callee = std::move(visited);
+        }
         std::string suffix;
         if (fn && (fn->kind == ebm::FunctionKind::ENCODE || fn->kind == ebm::FunctionKind::DECODE)) {
             suffix = "?";
