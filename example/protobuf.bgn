@@ -103,6 +103,7 @@ format TTRPCHeader:
     len :u32 
     stream_id :u32
     msg_type :TTRPCMessageType
+    flags :TTRPCFlags
     
 format TTRPCFlags:
     reserved :u5
