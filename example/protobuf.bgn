@@ -58,6 +58,8 @@ enum WireType:
 
 format Tag:
     tag :Varint
+    # a tag is a uint32 varint (the field number below 2^29)
+    tag.value <= 0xffffffff
     fn type() -> WireType:
         return WireType(tag.value & 0x7)
     fn set_type(w :WireType):
