@@ -1789,6 +1789,47 @@ DEFINE_VISITOR(entry_before) {
                 return CODE("(not ", same, ")");
             }
         }
+        // A signed &, | or ^: Wuffs takes only operands it proves not negative
+        // (`bitwise op argument ... is possibly negative`). Other languages work
+        // on the two's complement bits, so the operands are taken to their low
+        // N bits in a base.u64 (N the EBM width; an offset of 2^32 moves the
+        // value up, as a sum of two values of 32 bits, held in an i64, can be
+        // below -2^31), the operator works there, and the result is read back
+        // as a signed value of N bits, as a cast does (type_cast_custom):
+        //   bits(x) = ((((x as base.i64) + 2^32) as base.u64) & (2^N - 1))
+        //   b = bits(l) op bits(r)
+        //   ((b & (2^(N-1) - 1)) as T) + ((((b >> (N-1)) & 1) as T) * -2^(N-1))
+        // Values of more than 32 bits have no wider type to go to, and are
+        // refused as a signed + or - of 64 bits is.
+        if ((bctx.bop == ebm::BinaryOp::bit_and || bctx.bop == ebm::BinaryOp::bit_or || bctx.bop == ebm::BinaryOp::bit_xor) &&
+            !bctx.config().in_const_value) {
+            auto kind = bctx.get_field<"body.kind">(bctx.type);
+            auto size = bctx.get_field<"body.size">(bctx.type);
+            if (kind && *kind == ebm::TypeKind::INT && size && size->value() > 0) {
+                auto op = to_string(bctx.bop);
+                auto n = size->value();
+                auto wuffs_width = ebm2wuffs::wuffs_int_width(n);
+                if (!wuffs_width || *wuffs_width > 32) {
+                    std::string where;
+                    if (auto loc = get_visitor(bctx).module_.get_debug_loc(to_any_ref(bctx.item_id))) {
+                        where = std::format(" (line {}, column {})", loc->line.value(), loc->column.value());
+                    }
+                    return unexpect_error("wuffs: operator {} of signed values of more than 32 bits{} is not supported: Wuffs has no wider type to take their two's complement bits in", op, where);
+                }
+                MAYBE(left, bctx.visit(bctx.left));
+                MAYBE(right, bctx.visit(bctx.right));
+                MAYBE(type, bctx.visit(bctx.type));
+                auto t = type.to_string();
+                auto mask = std::to_string((std::uint64_t(1) << n) - 1);
+                auto bits = [&](const Result& x) {
+                    return std::format("(((({} as base.i64) + 4294967296) as base.u64) & {})", x.to_string(), mask);
+                };
+                auto b = std::format("({} {} {})", bits(left), op, bits(right));
+                auto low_mask = std::to_string((std::uint64_t(1) << (n - 1)) - 1);
+                auto sign_weight = std::to_string(std::uint64_t(1) << (n - 1));
+                return CODE("(((", b, " & ", low_mask, ") as ", t, ") + ((((", b, " >> ", std::to_string(n - 1), ") & 1) as ", t, ") * -", sign_weight, "))");
+            }
+        }
         // A signed + or -: Wuffs has no `~mod` on a signed type, and a plain
         // operator in the type of the operands is not proved free of overflow.
         // The operands are taken to base.i64 and added there, where a sum or
