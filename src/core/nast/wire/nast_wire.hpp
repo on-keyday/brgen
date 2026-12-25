@@ -809,11 +809,11 @@ namespace brgen::nast::wire {
     struct TypeSizeEntry{
         Ref key;
         SizeKind kind_size_kind{};
-        std::uint32_t bits = 0;
+        std::uint64_t bits = 0;
         Ref bits_expr;
         ::futils::error::Error<> encode(::futils::binary::writer& w) const ;
         ::futils::error::Error<> decode(::futils::binary::reader& r);
-        static constexpr size_t fixed_header_size = 13;
+        static constexpr size_t fixed_header_size = 17;
     };
     struct TypeSizeTable{
         std::uint32_t len = 0;
@@ -48035,8 +48035,8 @@ namespace brgen::nast::wire {
         if (!::futils::binary::write_num(w,static_cast<std::uint8_t>(tmp_260_) ,true)) {
             return ::futils::error::Error<>("encode: TypeSizeEntry::kind_size_kind: write std::uint8_t failed",::futils::error::Category::lib);
         }
-        if (!::futils::binary::write_num(w,static_cast<std::uint32_t>((*this).bits) ,true)) {
-            return ::futils::error::Error<>("encode: TypeSizeEntry::bits: write std::uint32_t failed",::futils::error::Category::lib);
+        if (!::futils::binary::write_num(w,static_cast<std::uint64_t>((*this).bits) ,true)) {
+            return ::futils::error::Error<>("encode: TypeSizeEntry::bits: write std::uint64_t failed",::futils::error::Category::lib);
         }
         if (auto err = (*this).bits_expr.encode(w)) {
             return err;

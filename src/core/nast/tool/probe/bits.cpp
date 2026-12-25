@@ -66,7 +66,7 @@ namespace brgen::nast::probe {
             }
             auto routes = lowering::bit_routes(c, body, start);
             std::map<std::string, std::size_t> ends;
-            std::set<std::size_t> lengths;
+            std::set<std::uint64_t> lengths;
             std::map<std::uint32_t, std::set<std::size_t>> offsets;
             bool all_closed = true;
             for (auto& r : routes) {

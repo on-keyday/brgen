@@ -2059,7 +2059,7 @@ namespace {
         }
 
         // decode: nbytes (式) か fixed (定数) バイトを手元に揃え、その名前を返す。
-        expected<Node<Expr>> acquire(Node<Field> f, Node<Expr> nbytes, std::size_t fixed) {
+        expected<Node<Expr>> acquire(Node<Field> f, Node<Expr> nbytes, std::uint64_t fixed) {
             std::string n = std::to_string(fixed);
             if (nbytes) {
                 MAYBE(text, p.int_expr(nbytes));
@@ -2071,7 +2071,7 @@ namespace {
         }
 
         // encode: 書くバイトの置き場所。
-        expected<Node<Expr>> declare_out(Node<Field> f, Node<Expr> nbytes, std::size_t fixed) {
+        expected<Node<Expr>> declare_out(Node<Field> f, Node<Expr> nbytes, std::uint64_t fixed) {
             auto name = p.names.of(derived_name("out", f));
             std::string n = std::to_string(fixed);
             if (nbytes) {
@@ -2101,7 +2101,7 @@ namespace {
             return {};
         }
 
-        expected<void> declare_group_buffer(Node<Expr> buf, std::size_t max_bytes) {
+        expected<void> declare_group_buffer(Node<Expr> buf, std::uint64_t max_bytes) {
             MAYBE(b, p.expr(buf));
             w.writeln("const ", b.text, " = new Uint8Array(", std::to_string(max_bytes), ");");
             Repr r;

@@ -1818,7 +1818,7 @@ namespace {
         }
 
         // decode: nbytes (式) か fixed (定数) バイトを手元に揃え、その名前を返す。
-        expected<Node<Expr>> acquire(Node<Field> f, Node<Expr> nbytes, std::size_t fixed) {
+        expected<Node<Expr>> acquire(Node<Field> f, Node<Expr> nbytes, std::uint64_t fixed) {
             auto name = p.names.of(derived_name("in", f));
             std::string n;
             if (nbytes) {
@@ -1852,7 +1852,7 @@ namespace {
         }
 
         // encode: 書くバイトの置き場所。
-        expected<Node<Expr>> declare_out(Node<Field> f, Node<Expr> nbytes, std::size_t fixed) {
+        expected<Node<Expr>> declare_out(Node<Field> f, Node<Expr> nbytes, std::uint64_t fixed) {
             auto name = p.names.of(derived_name("out", f));
             if (nbytes) {
                 MAYBE(text, p.expr(nbytes));
@@ -1880,7 +1880,7 @@ namespace {
             return {};
         }
 
-        expected<void> declare_group_buffer(Node<Expr> buf, std::size_t max_bytes) {
+        expected<void> declare_group_buffer(Node<Expr> buf, std::uint64_t max_bytes) {
             auto name = ref_name(buf);
             w.writeln("var ", name, " [", std::to_string(max_bytes), "]byte");
             w.writeln("_ = ", name);

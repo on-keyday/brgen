@@ -45,7 +45,7 @@ namespace brgen::nast::lowering {
 
     struct BitArray {
         Node<ArrayType> type;
-        std::size_t count = 0;
+        std::uint64_t count = 0;  // .bgn に書いた数。32 bit の target でも切らない
         std::size_t element_bits = 0;
     };
     std::optional<BitArray> bit_array(Context& c, Node<Field> f);
@@ -60,7 +60,7 @@ namespace brgen::nast::lowering {
         };
         Close close = Close::flat;
         std::vector<Node<Field>> fields;
-        std::size_t bits = 0;
+        std::uint64_t bits = 0;
     };
 
     // Body の中のビット群を並び順に返す。閉じなかった群も閉じ方つきで返す。
@@ -85,7 +85,7 @@ namespace brgen::nast::lowering {
         };
         End end = End::closed;
         std::vector<Node<Field>> fields;
-        std::size_t bits = 0;
+        std::uint64_t bits = 0;
         // 閉じた経路の続き。閉じた位置から先に読む文の場所を内側の Body から
         // 順に。閉じた後にまた群の field を読む経路を見つけるのに使う。
         struct Resume {
@@ -122,7 +122,7 @@ namespace brgen::nast::lowering {
     };
     struct RoutedBitGroup {
         std::vector<RoutedBitField> fields;  // 位置の順 (同じ field が位置ごとに複数載ることがある)
-        std::size_t max_bytes = 0;           // 一番長い経路のバイト数
+        std::uint64_t max_bytes = 0;         // 一番長い経路のバイト数
         bool lsb = false;                    // 先頭のビットを下位に置くか
         bool dynamic = false;                // 経路で位置が変わる field がある
     };

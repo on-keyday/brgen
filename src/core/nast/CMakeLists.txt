@@ -333,6 +333,13 @@ if(TARGET nast2ts)
                      -P ${NAST_DIR}/backends/ts/refuse_test.cmake)
 endif()
 
+# size_t が 32 bit の生成器でも、大きい固定長を切らないこと。
+foreach(backend nast2go nast2ts)
+    add_test(NAME ${backend}_large_lengths
+             COMMAND Python3::Interpreter ${NAST_DIR}/test/large_lengths_test.py $<TARGET_FILE:${backend}>
+                     ${NAST_DIR}/testdata/large_lengths.bgn)
+endforeach()
+
 # 言語内テストを、test を知らない経路で流せる形へ包む道具。
 add_test(NAME nast_wrap_tests
          COMMAND Python3::Interpreter ${NAST_DIR}/test/wrap_tests_test.py $<TARGET_FILE:nast_wrap_tests>

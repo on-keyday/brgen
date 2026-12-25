@@ -62,13 +62,19 @@ namespace brgen::nast::lowering {
             }
         }
 
-        std::optional<std::size_t> fixed_bits(Context& c, Node<Field> f) {
+        std::optional<std::uint64_t> fixed_bits(Context& c, Node<Field> f) {
             auto type = f.ref(c.a)->type;
             auto* sz = type ? c.tables.table<TypeSize>().get(type) : nullptr;
             if (!sz || sz->kind != SizeKind::fixed) {
                 return std::nullopt;
             }
             return sz->bits;
+        }
+
+        // members_of が通した群の幅。members_of は 64 bit を超える群を断るので、32 bit の
+        // target の size_t にも入る。
+        std::size_t checked_bits(const BitGroup& g) {
+            return static_cast<std::size_t>(g.bits);
         }
 
         // field 1 つ分 (配列なら要素 1 つ分) の材料。読み書きに使う型と、期待値。
@@ -217,7 +223,7 @@ namespace brgen::nast::lowering {
             if (!array) {
                 return {m};
             }
-            std::vector<Member> out(array->count, m);
+            std::vector<Member> out(static_cast<std::size_t>(array->count), m);  // 上で max_bit_array_elements 以下と確かめた
             for (std::size_t i = 0; i < out.size(); i++) {
                 out[i].element = i;
             }
@@ -288,7 +294,7 @@ namespace brgen::nast::lowering {
             // msb なら先頭の field が上位、lsb なら下位。
             std::size_t pos = 0;
             for (auto& m : ms) {
-                m.shift = o->lsb ? pos : g.bits - pos - m.bits;
+                m.shift = o->lsb ? pos : checked_bits(g) - pos - m.bits;
                 pos += m.bits;
             }
             return ms;
@@ -579,7 +585,7 @@ namespace brgen::nast::lowering {
             return nullref;
         }
         Builder b{a, g.fields.front().ref(a).loc()};
-        auto raw = b.int_type(g.bits);
+        auto raw = b.int_type(checked_bits(g));
         auto whole = combine_int(c, bytes, offset, raw, order.byte);
         auto def = b.define(derived_name("bits", g.fields.front()), whole);
         if (!def) {
@@ -627,7 +633,7 @@ namespace brgen::nast::lowering {
             return nullref;
         }
         Builder b{a, g.fields.front().ref(a).loc()};
-        auto raw = b.int_type(g.bits);
+        auto raw = b.int_type(checked_bits(g));
         Node<Expr> acc;
         std::vector<std::pair<Node<Expr>, Node<Expr>>> checks;
         std::vector<Node<Statement>> defs;
@@ -1050,7 +1056,7 @@ namespace brgen::nast::lowering {
         if (ms.empty()) {
             return std::nullopt;
         }
-        BitGroupShape s{.bytes = g.bits / 8, .byte_order = order.byte, .lsb = order.lsb, .follows_byte_order = order.follow};
+        BitGroupShape s{.bytes = checked_bits(g) / 8, .byte_order = order.byte, .lsb = order.lsb, .follows_byte_order = order.follow};
         for (auto& m : ms) {
             s.members.push_back(BitGroupMember{.field = m.field,
                                                .element = m.element,
