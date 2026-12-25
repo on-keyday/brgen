@@ -1594,6 +1594,13 @@ format のメソッドと暗黙の変換の段階 1 (2026-12-24、gen/nast-go-me
   smf の MetaEvent / SysExEvent、wasm の ResultType / FunctionType / WasmName / WasmSection
   など。http3 / quic などは理由の根が union (VarInt) に移っただけ
 
+群の中の format と、byte に揃わない format (2026-12-25)。群の中の format (`flags :Flags`) は、
+中の field を群の field として読み書きする。中が field だけの format に限る。全体が byte に
+揃わない format は、型だけを出して、encode / decode の関数を出さない (`2 bits wide, so it
+cannot be read or written on its own` を注記と stderr に残す)。test の中の `Flags.decode(..)` は
+同じ文で、場所つきで断る。型の位置に書いた名前の無い format の型の名前は
+「外の format 名 _ field 名」(`Outer_flags`)。
+
 ## 5. EBM との差 (訂正を含む)
 
 「置く側が違う」と書きかけたが誤り。EBM も emit 時にホイストしている:

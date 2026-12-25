@@ -182,15 +182,13 @@ namespace brgen::nast::lowering {
         std::vector<Member> field_members(Context& c, Node<Field> f, const char** why);
 
         // 群の中の format の field。中の field ごとに 1 つ (さらに中の format も同じ)。
-        std::vector<Member> format_members(Context& c, Node<Field> f, Node<Format> fmt, const char** why) {
+        // path は fmt の field から始まる。
+        std::vector<Member> format_members(Context& c, Node<Format> fmt, const char** why) {
             auto& a = c.a;
             auto refuse = [&](const char* reason) {
                 *why = reason;
                 return std::vector<Member>{};
             };
-            if (name_of(a, f).empty()) {
-                return refuse("a format in the group has no field name");
-            }
             if (auto* st = c.tables.table<FormatState>().get(fmt); st && (st->decode_custom || st->encode_custom)) {
                 return refuse("a format in the group has its own encode / decode");
             }
@@ -215,7 +213,6 @@ namespace brgen::nast::lowering {
                     if (m.path.empty()) {
                         m.path.push_back(inner);
                     }
-                    m.path.insert(m.path.begin(), f);
                     m.ordinal = out.size();
                     out.push_back(std::move(m));
                 }
@@ -253,7 +250,14 @@ namespace brgen::nast::lowering {
                 if (!fixed_bits(c, f)) {
                     return refuse("a format in the group has no fixed size");
                 }
-                return format_members(c, f, st.ref(a)->base.as_any<Format>(), why);
+                if (name_of(a, f).empty()) {
+                    return refuse("a format in the group has no field name");
+                }
+                auto ms = format_members(c, st.ref(a)->base.as_any<Format>(), why);
+                for (auto& inner : ms) {
+                    inner.path.insert(inner.path.begin(), f);
+                }
+                return ms;
             }
             auto array = bit_array(c, f);
             if (array) {
@@ -1155,6 +1159,27 @@ namespace brgen::nast::lowering {
             out.push_back(BitGroupMember{.field = m.field, .path = m.path, .type = m.type, .is_enum = m.is_enum, .is_signed = m.is_signed, .bits = m.bits, .mask = mask_of(m.bits), .expected = m.expected});
         }
         return out;
+    }
+
+    std::optional<std::size_t> bits_without_codec(Context& c, Node<Format> fmt) {
+        if (!fmt) {
+            return std::nullopt;
+        }
+        for (auto& s : fmt.ref(c.a)->body.ref(c.a)->statements) {
+            if (auto f = s.as_any<Field>(); f && !fixed_bits(c, f)) {
+                return std::nullopt;
+            }
+        }
+        const char* why = nullptr;
+        std::size_t bits = 0;
+        for (auto& m : format_members(c, fmt, &why)) {
+            bits += m.bits;
+        }
+        return bits % 8 ? std::optional(bits) : std::nullopt;
+    }
+
+    std::string no_codec_message(std::string_view name, std::size_t bits) {
+        return std::format("{} is {} bit{} wide, so it cannot be read or written on its own", name, bits, bits == 1 ? "" : "s");
     }
 
     Node<Expr> nested_bit_ref(Context& c, std::span<const Node<Field>> path, Node<Expr> base) {

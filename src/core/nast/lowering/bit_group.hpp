@@ -224,6 +224,12 @@ namespace brgen::nast::lowering {
     // ないか、群の中に置けない format なら空。
     std::vector<BitGroupMember> nested_bit_members(Context& c, Node<Field> f);
 
+    // 群の中には置けるが、全体が byte に揃わない format の bit 数。byte 単位の IO では単独で
+    // 読み書きできないので、生成するのは型だけになる。揃う format と、群の中にも置けない
+    // format は空。
+    std::optional<std::size_t> bits_without_codec(Context& c, Node<Format> fmt);
+    std::string no_codec_message(std::string_view name, std::size_t bits);
+
     // base (path の先頭の field の値) の中の、path の最後の field を指す式。
     Node<Expr> nested_bit_ref(Context& c, std::span<const Node<Field>> path, Node<Expr> base);
 

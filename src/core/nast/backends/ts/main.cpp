@@ -2139,6 +2139,9 @@ namespace {
 
         // 入れ子 format を読む / 書く (本体を直に呼ぶ)。
         expected<void> call_nested(NodeAny origin, std::string_view target, Node<Format> callee, bool define = false) {
+            if (auto bits = lowering::bits_without_codec(lc, callee)) {
+                return unexpect_loc_error(origin, "{}", lowering::no_codec_message(name_of(a, callee), *bits));
+            }
             // 呼ぶ先が state を受け取るなら、自分が受け取ったものをそのまま渡す
             // (Requirements が親へ伝播させてある)。
             std::string states;
@@ -3534,6 +3537,7 @@ namespace {
         CodeWriter w;
         std::set<std::string> uses;
         std::set<std::string> fns;  // 呼んだ fn (TS の名前)
+        std::string note;  // 型だけを出した理由
     };
 
     void names_in(std::string_view type, std::set<std::string>& out) {
@@ -3596,6 +3600,15 @@ namespace {
         if ((custom_decode || custom_encode) && !shape.variants.empty()) {
             // 手で書いた decode がどの腕の値を作ったかは、生成器には分からない。
             return unexpect_loc_error(shape.variants.front().branch, "fields that differ between the cases of a branch, in a format with its own encode / decode fn");
+        }
+
+        if (auto bits = lowering::bits_without_codec(p.lc, fmt)) {
+            Emitted out{.note = lowering::no_codec_message(name, *bits)};
+            out.w.writeln("// ", out.note, ".");
+            out.w.writeln("// The format that holds it reads and writes its fields.");
+            write_type(out.w, name, shape);
+            each_member(shape, [&](const Member& m, bool) { names_in(m.type, out.uses); });
+            return out;
         }
 
         auto expand = [&](Mode mode) -> expected<CodeWriter> {
@@ -4312,6 +4325,9 @@ NAST_BACKEND_ENTRY(TsConfig) {
             }
             body.writeln();
             if (d.out) {
+                if (!d.out->note.empty()) {
+                    report(std::format("{}: {}; only its type is generated", d.at, d.out->note));
+                }
                 body.write(std::move(d.out->w));
                 continue;
             }

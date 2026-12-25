@@ -1479,6 +1479,11 @@ namespace {
             return unexpect_loc_error(e, "{} as a value that may fail", to_string(e.type()));
         }
         MAYBE(format, type_name(e.ref(a)->type));
+        if (auto callee = format_of(a, e.ref(a)->type)) {
+            if (auto bits = lowering::bits_without_codec(lc, callee)) {
+                return unexpect_loc_error(e, "{}", lowering::no_codec_message(name_of(a, callee), *bits));
+            }
+        }
         auto arg = strip_paren(a, args->arguments[0].ref(a)->value);
         std::string bytes;
         if (auto lit = arg.as_any<StrLiteral>()) {
@@ -1968,6 +1973,9 @@ namespace {
         // 入れ子 format を読む / 書く。呼ぶ先が state を受け取るなら、自分が
         // 受け取ったものをそのまま渡す (Requirements が親へ伝播させてある)。
         expected<void> call_nested(NodeAny origin, std::string_view target, Node<Format> callee) {
+            if (auto bits = lowering::bits_without_codec(lc, callee)) {
+                return unexpect_loc_error(origin, "{}", lowering::no_codec_message(name_of(a, callee), *bits));
+            }
             auto states = state_args(a, state_params(tables, callee, decode));
             if (mode != Mode::count && needs_position(tables, callee, decode)) {
                 auto& at = mode == Mode::reader ? pos : base;
@@ -3845,6 +3853,7 @@ namespace {
         std::set<std::string> value_uses;  // スライス越しでないもの (再帰すると Go の型にならない)
         std::set<std::string> fns;         // 呼ぶ fn (Go の名前)
         std::set<std::string> consts;      // 使うトップレベルの定数 (Go の名前)
+        std::string note;  // 型だけを出した理由
     };
 
     void names_in(std::string_view type, std::set<std::string>& out) {
@@ -3925,6 +3934,31 @@ namespace {
             }
             return Expanded{std::move(w), std::move(place)};
         };
+        auto use_types = [&](Emitted& out) {
+            auto use = [&](const std::string& t, bool by_value) {
+                names_in(t, out.uses);
+                if (by_value && !t.starts_with("[]")) {
+                    names_in(t, out.value_uses);
+                }
+            };
+            for (auto& m : shape.members) {
+                use(m.type, true);
+            }
+            each_arm_member(shape, [&](const Member& m, const VariantArm&) { use(m.type, noheap); });
+        };
+        if (auto bits = lowering::bits_without_codec(p.lc, fmt)) {
+            Emitted out{.note = lowering::no_codec_message(name, *bits)};
+            out.w.writeln("// ", out.note, ".");
+            out.w.writeln("// The format that holds it reads and writes its fields.");
+            out.w.writeln("type ", name, " struct {");
+            {
+                auto s = out.w.indent_scope();
+                write_members(out.w, shape);
+            }
+            out.w.writeln("}");
+            use_types(out);
+            return out;
+        }
         MAYBE(slice, expand(Mode::slice, true));
         MAYBE(reader, expand(Mode::reader, true));
         MAYBE(append, expand(Mode::append, false));
@@ -4040,16 +4074,7 @@ namespace {
                 }
             }
         }
-        auto use = [&](const std::string& t, bool by_value) {
-            names_in(t, out.uses);
-            if (by_value && !t.starts_with("[]")) {
-                names_in(t, out.value_uses);
-            }
-        };
-        for (auto& m : shape.members) {
-            use(m.type, true);
-        }
-        each_arm_member(shape, [&](const Member& m, const VariantArm&) { use(m.type, noheap); });
+        use_types(out);
         return out;
     }
 
@@ -4566,6 +4591,9 @@ NAST_BACKEND_ENTRY(GoConfig) {
             }
             body.writeln();
             if (d.out) {
+                if (!d.out->note.empty()) {
+                    report(std::format("{}: {}; only its type is generated", d.at, d.out->note));
+                }
                 body.write(std::move(d.out->w));
                 continue;
             }

@@ -66,3 +66,21 @@ format HasCheck:
     head :u4
     part :Checked
     tail :u4
+
+# Not a whole number of bytes: only the type is generated.
+format Flags:
+    a :u1
+    more :format:
+        b :u1
+
+format HasFlags:
+    head :u2
+    flags :Flags
+    tail :u4
+    first :Flags
+    :u6
+
+# An array of them has no place to read each from.
+format ManyFlags:
+    n :u8
+    flags :[n]Flags
