@@ -1831,6 +1831,67 @@ DEFINE_VISITOR(entry_before) {
                 return CODE("(not ", same, ")");
             }
         }
+        // An order of a signed value of less than 64 bits and an integer literal
+        // (`small < 0`): Wuffs writes a literal that is not negative to C as
+        // unsigned (`0u`), and C compares an int8_t..int32_t with an unsigned int
+        // as unsigned, so -1 was not below 0. A negative literal is written as
+        // it is (`-1`), so the order is written with one: `x < 0` is `x <= -1`
+        // and `x >= 0` is `x > -1`, which the prover reads as the same facts
+        // (a guard `if x <= -1 { return }` still lets `x as base.u64` be
+        // proved). Against another literal N, the negative values are decided
+        // apart: `x < N` is `(x <= -1) or (x < N)`, `x > N` is
+        // `(x > -1) and (x > N)`. `==` and `!=` give the same answer either way;
+        // an int64_t, and a signed + or - (computed in an i64), take the
+        // unsigned int to their own type.
+        if ((bctx.bop == ebm::BinaryOp::less || bctx.bop == ebm::BinaryOp::less_or_eq ||
+             bctx.bop == ebm::BinaryOp::greater || bctx.bop == ebm::BinaryOp::greater_or_eq) &&
+            !bctx.config().in_const_value) {
+            auto signed_narrow = [&](ebm::ExpressionRef ref) -> bool {
+                auto type = bctx.get_field<"body.type">(ref);
+                if (!type) {
+                    return false;
+                }
+                auto kind = bctx.get_kind(*type);
+                auto size = bctx.get_field<"body.size">(*type);
+                auto width = size ? ebm2wuffs::wuffs_int_width(size->value()) : std::nullopt;
+                if (!kind || *kind != ebm::TypeKind::INT || !width || *width >= 64) {
+                    return false;
+                }
+                if (bctx.get_kind(ref) == ebm::ExpressionKind::BINARY_OP) {
+                    auto bop = bctx.get_field<"body.bop">(ref);
+                    if (bop && (*bop == ebm::BinaryOp::add || *bop == ebm::BinaryOp::sub)) {
+                        return false;  // written in a base.i64
+                    }
+                }
+                return true;
+            };
+            const bool left_literal = is_int_literal(bctx.get_kind(bctx.left)) && signed_narrow(bctx.right);
+            const bool right_literal = is_int_literal(bctx.get_kind(bctx.right)) && signed_narrow(bctx.left);
+            if (left_literal || right_literal) {
+                auto op = bctx.bop;
+                if (left_literal) {  // `N < x` is `x > N`
+                    op = op == ebm::BinaryOp::less            ? ebm::BinaryOp::greater
+                         : op == ebm::BinaryOp::less_or_eq    ? ebm::BinaryOp::greater_or_eq
+                         : op == ebm::BinaryOp::greater       ? ebm::BinaryOp::less
+                                                              : ebm::BinaryOp::less_or_eq;
+                }
+                MAYBE(value, bctx.visit(left_literal ? bctx.right : bctx.left));
+                MAYBE(literal, bctx.visit(left_literal ? bctx.left : bctx.right));
+                auto x = value.to_string();
+                auto n = literal.to_string();
+                const bool below = op == ebm::BinaryOp::less || op == ebm::BinaryOp::less_or_eq;
+                if (n == "0" && op == ebm::BinaryOp::less) {
+                    return CODE("(", x, " <= -1)");
+                }
+                if (n == "0" && op == ebm::BinaryOp::greater_or_eq) {
+                    return CODE("(", x, " > -1)");
+                }
+                if (below) {
+                    return CODE("((", x, " <= -1) or (", x, " ", to_string(op), " ", n, "))");
+                }
+                return CODE("((", x, " > -1) and (", x, " ", to_string(op), " ", n, "))");
+            }
+        }
         // A signed &, | or ^: Wuffs takes only operands it proves not negative
         // (`bitwise op argument ... is possibly negative`). Other languages work
         // on the two's complement bits, so the operands are taken to their low
