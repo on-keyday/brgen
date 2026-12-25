@@ -1,0 +1,13 @@
+[
+  ["Two", "9b66", {"head": 9, "part": {"x": 5, "kind": 2, "y": -2}, "tail": 6}],
+  ["Two", "9b16", null],
+  ["Two", "9a", null],
+  ["Three", "9b62d6", {"head": 9, "one": {"x": 5, "kind": 2, "y": -2}, "two": {"part": {"x": 1, "kind": 1, "y": 1}}, "tail": 6}],
+  ["Three", "9b6296", null],
+  ["TwoLittle", "d968", {"head": 9, "part": {"x": 5, "y": 17}, "tail": 6}],
+  ["Across", "1b6677", {"sel": 1, "part": {"x": 5, "kind": 2, "y": -2}, "a": 6, "end": 119}],
+  ["Across", "2b5abc77", {"sel": 2, "part": {"x": 5, "kind": 2, "y": 1}, "b": 2748, "end": 119}],
+  ["Across", "1b1677", null],
+  ["OtherOrder", null, "byte or bit order changes within the group"],
+  ["HasCheck", null, "a format in the group has something other than fields"]
+]

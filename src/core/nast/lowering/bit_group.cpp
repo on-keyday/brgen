@@ -81,6 +81,8 @@ namespace brgen::nast::lowering {
         struct Member {
             Node<Field> field;
             std::optional<std::size_t> element;  // `[N]uK` の何番目の要素か
+            std::vector<Node<Field>> path;       // 群の field から、中の format の field まで
+            std::size_t ordinal = 0;             // 群の field 1 つから組んだ材料の中の番号
             std::size_t field_index = 0;         // 群の fields の中の添字 (members_of が入れる)
             Node<Type> type;   // field の型 (enum ならその enum)
             bool is_enum = false;
@@ -114,7 +116,17 @@ namespace brgen::nast::lowering {
         // 置いたもの。
         std::optional<Order> order_of(Context& c, const BitGroup& g, const char** why) {
             const FieldEndian* first = nullptr;
+            std::vector<Node<Field>> fields;
             for (auto f : g.fields) {
+                auto nested = nested_bit_members(c, f);
+                if (nested.empty()) {
+                    fields.push_back(f);
+                }
+                for (auto& m : nested) {
+                    fields.push_back(m.field);
+                }
+            }
+            for (auto f : fields) {
                 auto* fe = c.tables.table<FieldEndian>().get(f);
                 if (!fe) {
                     *why = "field has no FieldEndian entry";
@@ -167,8 +179,55 @@ namespace brgen::nast::lowering {
             return o;
         }
 
+        std::vector<Member> field_members(Context& c, Node<Field> f, const char** why);
+
+        // 群の中の format の field。中の field ごとに 1 つ (さらに中の format も同じ)。
+        std::vector<Member> format_members(Context& c, Node<Field> f, Node<Format> fmt, const char** why) {
+            auto& a = c.a;
+            auto refuse = [&](const char* reason) {
+                *why = reason;
+                return std::vector<Member>{};
+            };
+            if (name_of(a, f).empty()) {
+                return refuse("a format in the group has no field name");
+            }
+            if (auto* st = c.tables.table<FormatState>().get(fmt); st && (st->decode_custom || st->encode_custom)) {
+                return refuse("a format in the group has its own encode / decode");
+            }
+            std::vector<Member> out;
+            for (auto& s : fmt.ref(a)->body.ref(a)->statements) {
+                auto inner = s.as_any<Field>();
+                if (!inner) {
+                    if (s.as_any<SpecifyOrder>() || s.as_any<Metadata>() ||
+                        (is_derived<NamedStatement>(s.type()) && !s.as_any<VariableDefinition>())) {
+                        continue;  // 順の指定は order_of が比べる
+                    }
+                    return refuse("a format in the group has something other than fields");
+                }
+                auto ms = field_members(c, inner, why);
+                if (ms.empty()) {
+                    return {};
+                }
+                for (auto& m : ms) {
+                    if (m.element) {
+                        return refuse("a format in the group has a bit array");
+                    }
+                    if (m.path.empty()) {
+                        m.path.push_back(inner);
+                    }
+                    m.path.insert(m.path.begin(), f);
+                    m.ordinal = out.size();
+                    out.push_back(std::move(m));
+                }
+            }
+            if (out.empty()) {
+                return refuse("a format in the group has no field");
+            }
+            return out;
+        }
+
         // field を群の一員として読み書きするときの並び。整数と enum は 1 つ、定数個の
-        // bit の配列 (`[N]uK`) は要素ごとに 1 つ。組めなければ空。
+        // bit の配列 (`[N]uK`) は要素ごと、format は中の field ごとに 1 つ。組めなければ空。
         std::vector<Member> field_members(Context& c, Node<Field> f, const char** why) {
             auto& a = c.a;
             auto refuse = [&](const char* reason) {
@@ -187,6 +246,15 @@ namespace brgen::nast::lowering {
             }
             Member m{.field = f, .expected = args.expected};
             m.type = strip_wrappers(a, f.ref(a)->type);
+            if (auto st = m.type.as_any<StructType>(); st && st.ref(a)->base.as_any<Format>()) {
+                if (args.positional) {
+                    return refuse("a format in the group has arguments");
+                }
+                if (!fixed_bits(c, f)) {
+                    return refuse("a format in the group has no fixed size");
+                }
+                return format_members(c, f, st.ref(a)->base.as_any<Format>(), why);
+            }
             auto array = bit_array(c, f);
             if (array) {
                 if (array->count > max_bit_array_elements) {
@@ -226,6 +294,7 @@ namespace brgen::nast::lowering {
             std::vector<Member> out(static_cast<std::size_t>(array->count), m);  // 上で max_bit_array_elements 以下と確かめた
             for (std::size_t i = 0; i < out.size(); i++) {
                 out[i].element = i;
+                out[i].ordinal = i;
             }
             return out;
         }
@@ -241,7 +310,10 @@ namespace brgen::nast::lowering {
         }
 
         // m の書き先。target は field 全体のもの。
-        Node<Expr> element_target(const Builder& b, const Member& m, Node<Expr> target) {
+        Node<Expr> element_target(Context& c, const Builder& b, const Member& m, Node<Expr> target) {
+            if (!m.path.empty()) {
+                return nested_bit_ref(c, m.path, target);
+            }
             if (!target || !m.element) {
                 return target;
             }
@@ -250,6 +322,9 @@ namespace brgen::nast::lowering {
 
         // 由来の field から作る名前。同じ field の要素が同じ block に並ぶので、要素の番号を挟む。
         std::string member_name(std::string_view prefix, const Member& m) {
+            if (!m.path.empty()) {
+                return derived_name(prefix, m.field, m.path.front(), m.ordinal);
+            }
             return derived_name(prefix, m.field, m.field, m.element);
         }
 
@@ -312,6 +387,19 @@ namespace brgen::nast::lowering {
                 part = b.bin(BinaryOp::sub, b.bin(BinaryOp::bit_xor, part, sign, raw), sign, raw);
             }
             return b.cast(m.type, part);
+        }
+
+        // 読んだ値を target に入れる文。中の format の名前の無い field は target が無いので、
+        // 期待値と比べるための変数を作って target にする。
+        Node<Statement> store_member(const Builder& b, const Member& m, Node<Expr>& target, Node<Expr> value) {
+            if (target) {
+                return b.assign(target, value);
+            }
+            auto def = b.define(member_name("value", m), value);
+            if (def) {
+                target = b.ref(def.ref(b.a)->name.ref(b.a)->identifier, m.type);
+            }
+            return def;
         }
 
         // field の値を群の整数 (raw、符号なし) の下位 bits ビットにする。負の値は
@@ -597,8 +685,8 @@ namespace brgen::nast::lowering {
         for (std::size_t i = 0; i < ms.size(); i++) {
             auto& m = ms[i];
             Builder fb = b.at(m.field.ref(a).loc());
-            auto target = element_target(fb, m, targets[m.field_index]);
-            if (!target) {
+            auto target = element_target(c, fb, m, targets[m.field_index]);
+            if (!target && (m.path.empty() || !m.expected)) {
                 continue;
             }
             Node<Expr> part = value;
@@ -606,7 +694,7 @@ namespace brgen::nast::lowering {
                 part = fb.bin(BinaryOp::right_logical_shift, part, fb.lit(m.shift), raw);
             }
             part = fb.bin(BinaryOp::bit_and, part, fb.lit(mask_of(m.bits)), raw);
-            auto assign = fb.assign(target, to_member(fb, m, part, raw));
+            auto assign = store_member(fb, m, target, to_member(fb, m, part, raw));
             if (!assign) {
                 return nullref;
             }
@@ -640,7 +728,7 @@ namespace brgen::nast::lowering {
         for (std::size_t i = 0; i < ms.size(); i++) {
             auto& m = ms[i];
             Builder fb = b.at(m.field.ref(a).loc());
-            auto target = element_target(fb, m, targets[m.field_index]);
+            auto target = element_target(c, fb, m, targets[m.field_index]);
             Node<Expr> v = target;
             if (!v) {
                 v = m.expected;
@@ -715,7 +803,7 @@ namespace brgen::nast::lowering {
                 }
                 for (std::size_t i = 0; i < ms.size(); i++) {
                     by_place.try_emplace({f.id(), start_of_field, i},
-                                         RoutedBitField{.field = f, .element = ms[i].element, .field_offset = start_of_field, .offset = pos, .bits = ms[i].bits});
+                                         RoutedBitField{.field = f, .element = ms.size() > 1 ? std::optional(ms[i].ordinal) : std::nullopt, .field_offset = start_of_field, .offset = pos, .bits = ms[i].bits});
                     pos += ms[i].bits;
                 }
             }
@@ -836,8 +924,15 @@ namespace brgen::nast::lowering {
             part = b.bin(BinaryOp::right_logical_shift, b.paren(part), b.lit(sp.shift), raw);
         }
         part = b.bin(BinaryOp::bit_and, part, b.lit(mask_of(f.bits)), raw);
-        target = element_target(b, *m, target);
-        auto body = b.body(b.assign(target, to_member(b, *m, part, raw)));
+        target = element_target(c, b, *m, target);
+        if (!target && !m->expected) {
+            return b.body();
+        }
+        auto stored = store_member(b, *m, target, to_member(b, *m, part, raw));
+        if (!stored) {
+            return nullref;
+        }
+        auto body = b.body(stored);
         return add_expected_check(c, target, body, m->expected, true);
     }
 
@@ -854,7 +949,7 @@ namespace brgen::nast::lowering {
             return nullref;
         }
         Builder b{a, f.field.ref(a).loc()};
-        target = element_target(b, *m, target);
+        target = element_target(c, b, *m, target);
         Node<Expr> v = target ? target : m->expected;
         if (!v) {
             return b.body();  // 書き先も期待値も無い = 0 のまま
@@ -1050,6 +1145,37 @@ namespace brgen::nast::lowering {
         return out;
     }
 
+    std::vector<BitGroupMember> nested_bit_members(Context& c, Node<Field> f) {
+        const char* why = nullptr;
+        std::vector<BitGroupMember> out;
+        for (auto& m : field_members(c, f, &why)) {
+            if (m.path.empty()) {
+                return {};
+            }
+            out.push_back(BitGroupMember{.field = m.field, .path = m.path, .type = m.type, .is_enum = m.is_enum, .is_signed = m.is_signed, .bits = m.bits, .mask = mask_of(m.bits), .expected = m.expected});
+        }
+        return out;
+    }
+
+    Node<Expr> nested_bit_ref(Context& c, std::span<const Node<Field>> path, Node<Expr> base) {
+        auto& a = c.a;
+        if (!base || path.empty() || name_of(a, path.back()).empty()) {
+            return nullref;
+        }
+        for (auto f : path.subspan(1)) {
+            auto loc = f.ref(a).loc();
+            auto id = a.make<Ident>(loc);
+            id->identifier = std::string(name_of(a, f));
+            c.tables.table<Resolution>().set(id, Resolution{.target = f});
+            auto ma = a.make<MemberAccess>(loc);
+            ma->base = base;
+            ma->member = id;
+            ma->type = f.ref(a)->type;
+            base = ma;
+        }
+        return base;
+    }
+
     std::optional<BitGroupShape> bit_group_shape(Context& c, const BitGroup& g, const char** why) {
         Order order;
         auto ms = members_of(c, g, why, &order);
@@ -1060,6 +1186,7 @@ namespace brgen::nast::lowering {
         for (auto& m : ms) {
             s.members.push_back(BitGroupMember{.field = m.field,
                                                .element = m.element,
+                                               .path = m.path,
                                                .type = m.type,
                                                .is_enum = m.is_enum,
                                                .is_signed = m.is_signed,
@@ -1086,8 +1213,9 @@ namespace brgen::nast::lowering {
                           .n = sp.n,
                           .shift = sp.shift,
                           .mask = mask_of(f.bits),
-                          .member = BitGroupMember{.field = f.field,
+                          .member = BitGroupMember{.field = m->field,
                                                    .element = m->element,
+                                                   .path = m->path,
                                                    .type = m->type,
                                                    .is_enum = m->is_enum,
                                                    .is_signed = m->is_signed,

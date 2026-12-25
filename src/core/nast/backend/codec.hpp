@@ -308,6 +308,18 @@ namespace brgen::nast::backend::codec {
             if (decode || name_of(a, f).empty()) {
                 return {};
             }
+            if (layout.find(f)) {
+                // 群の中の format の field。その format の encode を通らないので、ここで見る。
+                for (auto& m : lowering::nested_bit_members(lc, f)) {
+                    if (name_of(a, m.field).empty()) {
+                        continue;
+                    }
+                    auto r = d().width_check(m.field, member_ref(m), 0, m.bits, m.is_signed);
+                    if (!r) {
+                        return r;
+                    }
+                }
+            }
             auto type = strip_wrappers(a, f.ref(a)->type);
             std::size_t depth = 0;
             while (auto arr = type.template as_any<ArrayType>()) {
@@ -681,7 +693,32 @@ namespace brgen::nast::backend::codec {
             return {};
         }
 
+        // 群の中の format の値を、中の field に代入する前に作る口。path はその format の
+        // field まで。既定は何もしない (値が最初から在る言語)。
+        expected<void> prepare_nested_bits(Node<Field>, Node<Expr>) {
+            return {};
+        }
+
         expected<void> prepare_bits(Node<Field> f, Node<Expr> target) {
+            if (decode && target) {
+                std::set<std::vector<std::uint32_t>> made;
+                for (auto& m : lowering::nested_bit_members(lc, f)) {
+                    for (std::size_t n = 1; n < m.path.size(); n++) {
+                        auto path = std::span(m.path).first(n);
+                        std::vector<std::uint32_t> key;
+                        for (auto p : path) {
+                            key.push_back(p.id());
+                        }
+                        if (!made.insert(key).second) {
+                            continue;
+                        }
+                        auto r = d().prepare_nested_bits(path.back(), lowering::nested_bit_ref(lc, path, target));
+                        if (!r) {
+                            return r;
+                        }
+                    }
+                }
+            }
             auto array = lowering::bit_array(lc, f);
             if (!array || !target) {
                 return {};
@@ -695,6 +732,9 @@ namespace brgen::nast::backend::codec {
 
         // 群の一員 (名前のある field) の値を指す式。
         Node<Expr> member_ref(const lowering::BitGroupMember& m) {
+            if (!m.path.empty()) {
+                return lowering::nested_bit_ref(lc, m.path, lowering::field_ref(lc, m.path.front()));
+            }
             auto ref = lowering::field_ref(lc, m.field);
             if (!m.element) {
                 return ref;

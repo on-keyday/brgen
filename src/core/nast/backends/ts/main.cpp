@@ -2921,6 +2921,13 @@ namespace {
             return check_count(target, count);
         }
 
+        expected<void> prepare_nested_bits(Node<Field> f, Node<Expr> target) {
+            MAYBE(t, p.expr(target));
+            MAYBE(type, p.type_name(f.ref(a)->type));
+            w.writeln(t.text, " = {} as ", type, ";");
+            return {};
+        }
+
         // 平らなビット群: 群を 1 つの整数として読み、shift と mask で切り出す。
         // 32 ビット以下は number、それより広い群は bigint で組む。
         expected<void> flat_group(const lowering::BitGroup& g) {

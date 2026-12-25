@@ -35,6 +35,10 @@
 // 定数個の bit の配列 `[N]uK` (K < 8、要素は整数か enum) は、N 個の field が並んで
 // いるのと同じに扱う。BitGroup の fields と targets では 1 つのままで、読み書きの材料
 // (BitGroupMember / RoutedBitField) が要素ごとに 1 つになり、書き先が `arr[i]` になる。
+//
+// 群の中の format (`flags :Flags`、Flags は u1 が並ぶ) も同じで、中の field ごとに 1 つに
+// なり、書き先が `flags.a` になる。中が field だけの format に限る: 検査や分岐は、群を
+// まとめて読む形では置く所が無いので断る。順も群と同じでなければ断る。
 
 namespace brgen::nast::lowering {
 
@@ -113,7 +117,7 @@ namespace brgen::nast::lowering {
     // 手前の field がその位置まで読み (書き) 終えているので、位置だけで決まる。
     struct RoutedBitField {
         Node<Field> field;
-        std::optional<std::size_t> element;  // bit の配列の要素の番号
+        std::optional<std::size_t> element;  // bit の配列の要素か、中の format の field の番号
         std::size_t field_offset = 0;        // field の先頭の位置 (配列でなければ offset と同じ)
         std::size_t offset = 0;  // 群の先頭からのビット位置
         std::size_t bits = 0;
@@ -190,8 +194,10 @@ namespace brgen::nast::lowering {
     // 平らな群の材料。群を bytes バイトの 1 つの整数として読み (2 バイト以上は
     // byte_order で)、各 field を (値 >> shift) & mask で切り出す。
     struct BitGroupMember {
-        Node<Field> field;
+        Node<Field> field;                   // 中の format の field ならその field
         std::optional<std::size_t> element;  // bit の配列の要素の番号
+        // 群の中の format の field なら、群の field からその field まで。ほかは空
+        std::vector<Node<Field>> path;
         Node<Type> type;  // field (配列なら要素) の型 (enum ならその enum)
         bool is_enum = false;
         bool is_signed = false;  // 切り出した後に sign_bit で符号拡張する (冒頭の注記)
@@ -213,6 +219,13 @@ namespace brgen::nast::lowering {
         bool follows_byte_order = false;
         std::vector<BitGroupMember> members;
     };
+
+    // 群の中の format の field (path のある物) を並びの順で。f が format の field で
+    // ないか、群の中に置けない format なら空。
+    std::vector<BitGroupMember> nested_bit_members(Context& c, Node<Field> f);
+
+    // base (path の先頭の field の値) の中の、path の最後の field を指す式。
+    Node<Expr> nested_bit_ref(Context& c, std::span<const Node<Field>> path, Node<Expr> base);
 
     // 組めなければ空で、理由は why。
     std::optional<BitGroupShape> bit_group_shape(Context& c, const BitGroup& g, const char** why);
