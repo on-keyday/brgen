@@ -5070,5 +5070,69 @@
         "source": "$WORK_DIR/../example/tls_record.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "format_config_type_little_lsb",
+        "binary": "$WORK_DIR/test/binary_data/format_config_type/little.dat",
+        "format_name": "LittleLsb",
+        "source": "$WORK_DIR/src/test/format_config_type.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "format_config_type_little_msb",
+        "binary": "$WORK_DIR/test/binary_data/format_config_type/little.dat",
+        "format_name": "LittleMsb",
+        "source": "$WORK_DIR/src/test/format_config_type.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "format_config_type_big_lsb",
+        "binary": "$WORK_DIR/test/binary_data/format_config_type/big.dat",
+        "format_name": "BigLsb",
+        "source": "$WORK_DIR/src/test/format_config_type.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "format_config_type_big_msb",
+        "binary": "$WORK_DIR/test/binary_data/format_config_type/big.dat",
+        "format_name": "BigMsb",
+        "source": "$WORK_DIR/src/test/format_config_type.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "format_config_type_runtime_lsb",
+        "binary": "$WORK_DIR/test/binary_data/format_config_type/little.dat",
+        "format_name": "RuntimeLsb",
+        "source": "$WORK_DIR/src/test/format_config_type.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "format_config_type_runtime_msb",
+        "binary": "$WORK_DIR/test/binary_data/format_config_type/little.dat",
+        "format_name": "RuntimeMsb",
+        "source": "$WORK_DIR/src/test/format_config_type.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "format_config_type_with_assert",
+        "binary": "$WORK_DIR/test/binary_data/format_config_type/with_assert.dat",
+        "format_name": "WithAssert",
+        "source": "$WORK_DIR/src/test/format_config_type.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "format_config_type_with_assert_reserved_one",
+        "binary": "$WORK_DIR/test/binary_data/format_config_type/with_assert_reserved_one.dat",
+        "format_name": "WithAssert",
+        "source": "$WORK_DIR/src/test/format_config_type.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]
