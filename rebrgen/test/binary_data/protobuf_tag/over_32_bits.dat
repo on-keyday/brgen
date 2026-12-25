@@ -1,0 +1,3 @@
+# a tag of more than 32 bits: the tag is a uint32 varint (Encoding, Condensed Reference Card)
+f8ffffffff1f # tag 0xffffffff8 (wire type 0)
+00 # varint 0

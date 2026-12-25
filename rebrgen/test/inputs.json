@@ -5280,5 +5280,101 @@
                 "expect": "unchanged"
             }
         ]
+    },
+    {
+        "name": "protobuf_tag_largest",
+        "binary": "$WORK_DIR/test/binary_data/protobuf_tag/largest.dat",
+        "format_name": "Field",
+        "source": "$WORK_DIR/../example/protobuf.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "protobuf_tag_over_32_bits",
+        "binary": "$WORK_DIR/test/binary_data/protobuf_tag/over_32_bits.dat",
+        "format_name": "Field",
+        "source": "$WORK_DIR/../example/protobuf.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "ttrpc_header_data",
+        "binary": "$WORK_DIR/test/binary_data/ttrpc_header/data.dat",
+        "format_name": "TTRPCHeader",
+        "source": "$WORK_DIR/../example/protobuf.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "ttrpc_header_no_flags",
+        "binary": "$WORK_DIR/test/binary_data/ttrpc_header/no_flags.dat",
+        "format_name": "TTRPCHeader",
+        "source": "$WORK_DIR/../example/protobuf.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "cpio_newc_entry",
+        "binary": "$WORK_DIR/test/binary_data/cpio_newc/newc.dat",
+        "format_name": "CpioNewcEntry",
+        "source": "$WORK_DIR/../example/archive/cpio_newc.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "cpio_newc_crc_upper_hex",
+        "binary": "$WORK_DIR/test/binary_data/cpio_newc/crc_upper_hex.dat",
+        "format_name": "CpioNewcEntry",
+        "source": "$WORK_DIR/../example/archive/cpio_newc.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "cpio_newc_odc_magic",
+        "binary": "$WORK_DIR/test/binary_data/cpio_newc/odc_magic.dat",
+        "format_name": "CpioNewcEntry",
+        "source": "$WORK_DIR/../example/archive/cpio_newc.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "cpio_newc_non_hex_filesize",
+        "binary": "$WORK_DIR/test/binary_data/cpio_newc/non_hex_filesize.dat",
+        "format_name": "CpioNewcEntry",
+        "source": "$WORK_DIR/../example/archive/cpio_newc.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "dicom_long_element_explicit",
+        "binary": "$WORK_DIR/test/binary_data/dicom_long_element/explicit.dat",
+        "format_name": "DicomLongLengthElement",
+        "source": "$WORK_DIR/../example/dicom.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "dicom_long_element_value_shorter_than_length",
+        "binary": "$WORK_DIR/test/binary_data/dicom_long_element/value_shorter_than_length.dat",
+        "format_name": "DicomLongLengthElement",
+        "source": "$WORK_DIR/../example/dicom.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "dicom_long_element_reserved_not_zero",
+        "binary": "$WORK_DIR/test/binary_data/dicom_long_element/reserved_not_zero.dat",
+        "format_name": "DicomLongLengthElement",
+        "source": "$WORK_DIR/../example/dicom.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "dicom_long_element_undefined_length",
+        "binary": "$WORK_DIR/test/binary_data/dicom_long_element/undefined_length.dat",
+        "format_name": "DicomLongLengthElement",
+        "source": "$WORK_DIR/../example/dicom.bgn",
+        "failure_case": false,
+        "hex": true
     }
 ]

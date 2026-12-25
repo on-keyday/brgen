@@ -1,0 +1,6 @@
+# value length 4, but only 2 bytes of the value: the value is value length bytes
+0200 0100 # tag (0002,0001)
+4f42 # VR OB
+0000 # reserved
+04000000 # value length 4
+0001 # 2 bytes

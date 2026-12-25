@@ -1,0 +1,7 @@
+# undefined length (FFFFFFFFH, PS3.5 7.1.2): the items are out of the scope of the format, which takes the rest
+0800 1511 # tag (0008,1115)
+5351 # VR SQ
+0000 # reserved
+ffffffff # undefined length
+feff00e0 00000000 # an empty item
+feffdde0 00000000 # sequence delimitation item

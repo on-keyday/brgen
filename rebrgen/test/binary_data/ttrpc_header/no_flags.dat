@@ -1,0 +1,4 @@
+# a header without the flags byte: 9 bytes, the header is 10
+00000005 # data length
+00000001 # stream id
+03 # message type: data

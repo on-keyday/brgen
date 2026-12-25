@@ -1,0 +1,5 @@
+# ttrpc message header (PROTOCOL.md, Message Frame): 10 bytes
+00000005 # data length
+00000001 # stream id (client initiated: odd)
+03 # message type: data (0x03)
+05 # flags: remote closed (0x01) | no data (0x04)
