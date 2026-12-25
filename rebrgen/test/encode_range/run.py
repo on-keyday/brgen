@@ -323,7 +323,9 @@ def run_php(dir: pl.Path, ebm: pl.Path) -> list:
              "    try {", "        $o->encode();", "        echo \"CASE $name ok\\n\";",
              "    } catch (\\Throwable $e) {", "        echo \"CASE $name fail \", get_class($e), ' ', $e->getMessage(), \"\\n\";", "    }", "}"]
     for name, fmt, field, index, value, _ in cases("php"):
-        target = f"$o->{field}" if index is None else f"$o->{field}[{index}]"
+        # a member of a member (P.inner.p) is $o->inner->p
+        member = field.replace(".", "->")
+        target = f"$o->{member}" if index is None else f"$o->{member}[{index}]"
         lines.append(f"$o = new \\Brgen\\{fmt}(); {target} = {value}; t('{name}', $o);")
     (dir / "main.php").write_text("\n".join(lines) + "\n")
     return [[shutil.which("php") or os.environ.get("PHP") or "php", "main.php"]]

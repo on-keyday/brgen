@@ -298,6 +298,8 @@ std::function<expected<Result>(Context_Statement_LENGTH_CHECK& ctx, Result targe
 // ENCODE_INT_RANGE: how this language holds the value checked, given the field the check is for
 // (related_field) and the type of the value checked (target; for an enum, the value widened to 64 bits).
 // The one place where a language answers "does the type hold exactly the values of the width".
+// Answer exact only if the type cannot hold a value out of the range: a write that checks the value
+// does not count, as a field packed with others into one integer is masked, not written alone.
 // Empty -> other: both bounds are written.
 std::function<expected<ebmcodegen::util::IntRangeStorage>(Context_Statement_LENGTH_CHECK& ctx)> int_range_storage;
 // ENCODE_INT_RANGE: writes the check in a form of the language's own (e.g. Python's `if not (0 <= v <= max)`,
