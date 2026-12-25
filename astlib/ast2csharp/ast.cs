@@ -43,6 +43,7 @@ Continue,
 Assert,
 ImplicitYield,
 Metadata,
+Test,
 Type,
 IntType,
 FloatType,
@@ -551,6 +552,11 @@ public class Metadata : Stmt{
 	public string Name{get;set;} = "";
 	public List<Expr>? Values{get;set;}
 }
+public class Test : Stmt{
+	public Loc Loc{get;set;}
+	public StrLiteral? Name{get;set;}
+	public Loc Body{get;set;}
+}
 public class IntType : Type{
 	public Loc Loc{get;set;}
 	public bool IsExplicit{get;set;}
@@ -1048,6 +1054,9 @@ public static class Ast {
            case NodeType.Metadata:
                nodes[i] = new Metadata() { Loc = ast.Node[i].Loc };
                break;
+           case NodeType.Test:
+               nodes[i] = new Test() { Loc = ast.Node[i].Loc };
+               break;
            case NodeType.IntType:
                nodes[i] = new IntType() { Loc = ast.Node[i].Loc };
                break;
@@ -1420,6 +1429,11 @@ public static class Ast {
                node.Base = ast.Node[i].Body[base];
                node.Name = ast.Node[i].Body[name];
                node.Values = ast.Node[i].Body[values];
+           case NodeType.Test:
+               var node = nodes[i] as Test;
+               node.Loc = ast.Node[i].Body[loc];
+               node.Name = ast.Node[i].Body[name];
+               node.Body = ast.Node[i].Body[body];
            case NodeType.IntType:
                var node = nodes[i] as IntType;
                node.Loc = ast.Node[i].Body[loc];
