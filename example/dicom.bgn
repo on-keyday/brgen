@@ -21,8 +21,7 @@ format DicomLongLengthElement:
     # Explicit VR LE data element with 32-bit length (used by OB/OW/OF/OD/OL/SQ/UT/UN/UC/UR/OV/SV/UV).
     tag :DicomTag
     vr :[2]u8                                   # VR code in {"OB","OW","OF","OD","OL","SQ","UT","UN","UC","UR","OV","SV","UV"}
-    reserved :u16                               # MUST be 0
-    reserved == 0
+    reserved :u16                               # written as 0000H, and not decoded (PS3.5 7.1.2)
     length :u32                                 # 0xFFFFFFFF = undefined length (SQ / pixel data encapsulation)
     if length == 0xffffffff:
         # undefined length: items ending with a Sequence Delimitation Item (out of scope): the rest of the input
