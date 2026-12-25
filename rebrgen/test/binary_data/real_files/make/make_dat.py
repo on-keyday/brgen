@@ -16,6 +16,7 @@ def make_all(tmp):
     subprocess.run([sys.executable, os.path.join(here, "py_make.py"), tmp], check=True)
     subprocess.run(["bash", os.path.join(here, "tool_make.sh"), tmp], check=True)
     subprocess.run([sys.executable, os.path.join(here, "rfc_make.py"), tmp], check=True)
+    subprocess.run([sys.executable, os.path.join(here, "lib_make.py"), tmp], check=True)
     subprocess.run(["java", "-Djava.awt.headless=true", os.path.join(here, "javaimg", "MakeImages.java"), tmp], check=True)
 
 
@@ -57,6 +58,14 @@ def main():
         write_dat("apng_fctl_cut.dat", payload(b"fcTL", 1)[:25], how + "\nthe second fcTL payload without its last byte, blend_op")
         write_dat("apng_actl_cut.dat", payload(b"acTL")[:6], how + "\nthe acTL payload cut after 6 bytes (in num_plays)")
         write_dat("apng_fdat_cut.dat", payload(b"fdAT")[:3], how + "\nthe fdAT payload cut after 3 bytes (in the sequence number)")
+        write_dat("zstd_compressed.dat", r("text.zst"), "lib_make.py: libzstd level 3 of a text of 464 bytes: Frame_Content_Size of 2 bytes, one\nCompressed_Block (RFC 8878 §3.1.1)")
+        write_dat("zstd_raw.dat", r("short.zst"), "lib_make.py: libzstd of \"brgen\": Single_Segment, a Frame_Content_Size of 1 byte, one Raw_Block")
+        write_dat("zstd_no_content_size.dat", r("text_no_size.zst"), "lib_make.py: libzstd of the text without Frame_Content_Size (a Window_Descriptor instead)")
+        write_dat("zstd_cut.dat", r("text.zst")[:40], "lib_make.py: the compressed frame cut after 40 bytes (in the block)")
+        write_dat("lz4_compressed.dat", r("text.lz4"), "lib_make.py: liblz4 LZ4F_compressFrame of the text with the default preferences: one\ncompressed block and the EndMark")
+        write_dat("lz4_uncompressed_block.dat", r("short.lz4"), "lib_make.py: liblz4 of \"brgen\": an uncompressed block (the highest bit of its size set)")
+        write_dat("lz4_content_size.dat", r("text_size_independent.lz4"), "lib_make.py: liblz4 of the text with Content Size and independent blocks")
+        write_dat("lz4_cut.dat", r("text.lz4")[:30], "lib_make.py: the frame cut after 30 bytes (in the block)")
         write_dat("png_rgba_3x2.dat", r("rgba_3x2.png"), "goimg/main.go: image/png of a 3x2 RGBA image")
         write_dat("gzip_name.dat", r("hello_name.gz"), "py_make.py: gzip.GzipFile with the file name hello.txt (FNAME) and mtime 1700000000")
         write_dat("gzip_no_name.dat", r("hello_noname.gz"), "py_make.py: gzip.compress, no file name, mtime 1700000000")

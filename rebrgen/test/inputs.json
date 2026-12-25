@@ -3662,5 +3662,69 @@
         "source": "$WORK_DIR/../example/media/apng.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "real_zstd_compressed",
+        "binary": "$WORK_DIR/test/binary_data/real_files/zstd_compressed.dat",
+        "format_name": "ZstdFrame",
+        "source": "$WORK_DIR/../example/archive/zstd_frame.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "real_zstd_raw",
+        "binary": "$WORK_DIR/test/binary_data/real_files/zstd_raw.dat",
+        "format_name": "ZstdFrame",
+        "source": "$WORK_DIR/../example/archive/zstd_frame.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "real_zstd_no_content_size",
+        "binary": "$WORK_DIR/test/binary_data/real_files/zstd_no_content_size.dat",
+        "format_name": "ZstdFrame",
+        "source": "$WORK_DIR/../example/archive/zstd_frame.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "real_zstd_cut",
+        "binary": "$WORK_DIR/test/binary_data/real_files/zstd_cut.dat",
+        "format_name": "ZstdFrame",
+        "source": "$WORK_DIR/../example/archive/zstd_frame.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "real_lz4_compressed",
+        "binary": "$WORK_DIR/test/binary_data/real_files/lz4_compressed.dat",
+        "format_name": "Lz4Frame",
+        "source": "$WORK_DIR/../example/archive/lz4_frame.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "real_lz4_uncompressed_block",
+        "binary": "$WORK_DIR/test/binary_data/real_files/lz4_uncompressed_block.dat",
+        "format_name": "Lz4Frame",
+        "source": "$WORK_DIR/../example/archive/lz4_frame.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "real_lz4_content_size",
+        "binary": "$WORK_DIR/test/binary_data/real_files/lz4_content_size.dat",
+        "format_name": "Lz4Frame",
+        "source": "$WORK_DIR/../example/archive/lz4_frame.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "real_lz4_cut",
+        "binary": "$WORK_DIR/test/binary_data/real_files/lz4_cut.dat",
+        "format_name": "Lz4Frame",
+        "source": "$WORK_DIR/../example/archive/lz4_frame.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]

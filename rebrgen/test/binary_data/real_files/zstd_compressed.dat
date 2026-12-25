@@ -1,0 +1,7 @@
+# lib_make.py: libzstd level 3 of a text of 464 bytes: Frame_Content_Size of 2 bytes, one
+# Compressed_Block (RFC 8878 §3.1.1)
+28 b5 2f fd 60 c8 00 ed 01 00 24 03 62 72 67 65
+6e 20 67 65 6e 65 72 61 74 65 73 20 65 6e 63 6f
+64 65 72 73 20 61 6e 64 20 64 65 6f 66 20 62 69
+6e 61 72 79 20 66 6f 72 6d 61 74 73 2e 20 02 00
+19 b9 52 61 70 67 1e

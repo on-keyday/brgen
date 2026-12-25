@@ -1,0 +1,3 @@
+# lib_make.py: the frame cut after 30 bytes (in the block)
+04 22 4d 18 60 40 82 42 00 00 00 f3 10 62 72 67
+65 6e 20 67 65 6e 65 72 61 74 65 73 20 65
