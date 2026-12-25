@@ -320,6 +320,26 @@ DEFINE_VISITOR(entry_before) {
         return found;
     };
 
+    // The width of a floating point type, or of a variant whose common type is
+    // one (the type of a property over arms of an f32 and an f64), else nullopt.
+    auto float_width_of = [](auto& c, const ebm::TypeRef& t) -> std::optional<std::uint64_t> {
+        auto type = t;
+        auto kind = c.template get_field<"body.kind">(type);
+        if (kind && *kind == ebm::TypeKind::VARIANT) {
+            auto common = c.template get_field<"body.variant_desc.common_type">(type);
+            if (!common || is_nil(*common)) {
+                return std::nullopt;
+            }
+            type = *common;
+            kind = c.template get_field<"body.kind">(type);
+        }
+        auto size = c.template get_field<"body.size">(type);
+        if (!kind || *kind != ebm::TypeKind::FLOAT || !size) {
+            return std::nullopt;
+        }
+        return size->value();
+    };
+
     auto collect_hoisted = [native_scalar](auto& c, ebm::StatementRef body) -> expected<HoistedVars> {
         using namespace CODEGEN_NAMESPACE;
         HoistedVars result;
@@ -560,11 +580,16 @@ DEFINE_VISITOR(entry_before) {
         }
         return CODE("base.i", std::to_string(*w));
     };
-    // Wuffs has no floating point types. Emit a syntactically-valid qualified
-    // name so wuffsfmt parses; `wuffs gen` would reject (no such type).
+    // Wuffs has no floating point types. A floating point value is kept as its
+    // IEEE 754 bits in an unsigned integer of the same width: the bytes read are
+    // those bits, so decoding needs nothing more. Arithmetic, comparison and a
+    // conversion of the value are refused where they appear (float_refusal).
     config.make_float_type = [](size_t bit_size) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
-        return CODE("base.f", std::to_string(bit_size <= 32 ? 32 : 64));
+        if (bit_size != 16 && bit_size != 32 && bit_size != 64) {
+            return unexpect_error("wuffs: unsupported floating point width {}", bit_size);
+        }
+        return CODE("base.u", std::to_string(bit_size));
     };
 
     // === Comments: line comments only ===
@@ -759,12 +784,34 @@ DEFINE_VISITOR(entry_before) {
     config.alt_binary_op[ebm::BinaryOp::sub] = "~mod-";
     config.alt_binary_op[ebm::BinaryOp::mul] = "~mod*";
     config.alt_unary_op[ebm::UnaryOp::logical_not] = "not ";
+    // A floating point value is kept as its bits (make_float_type). Anything
+    // that needs the value, not the bits, would give a wrong result on the
+    // integer: 0.0 and -0.0 differ in their bits, a NaN is equal to itself, and
+    // 1.0 < -1.0. Such an expression is refused with where it is and why.
+    auto is_float_expr = [](auto& c, const ebm::ExpressionRef& expr) {
+        auto type = c.template get_field<"body.type">(expr);
+        if (!type) {
+            return false;
+        }
+        auto kind = c.template get_field<"body.kind">(*type);
+        return kind && *kind == ebm::TypeKind::FLOAT;
+    };
+    auto float_refusal = [](auto& c, const ebm::ExpressionRef& expr, std::string_view what) {
+        std::string where;
+        if (auto loc = get_visitor(c).module_.get_debug_loc(to_any_ref(expr))) {
+            where = std::format(" (line {}, column {})", loc->line.value(), loc->column.value());
+        }
+        return unexpect_error("wuffs: {} of a floating point value{} is not supported: Wuffs has no floating point type, and the value is kept as its IEEE 754 bits in an unsigned integer", what, where);
+    };
     // Wuffs has no unary `~`. Of an unsigned value of Wuffs width W it is
     // `x ^ (2^W - 1)`. `-x` of an unsigned value is taken modulo 2^W
     // (`0 ~mod- x`); a plain `-x` is out of the range of the type. The bits
     // above the width of the source type are masked by the EBM for both.
     config.unary_op_wrapper = [&](Context_Expression_UNARY_OP& uctx, Result& operand) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
+        if (uctx.uop == ebm::UnaryOp::minus_sign && is_float_expr(uctx, uctx.operand)) {
+            return float_refusal(uctx, uctx.item_id, "negation");
+        }
         if (uctx.uop != ebm::UnaryOp::bit_not && uctx.uop != ebm::UnaryOp::minus_sign) {
             return pass;
         }
@@ -810,6 +857,37 @@ DEFINE_VISITOR(entry_before) {
                 }
                 MAYBE(target_type, ctx.visit(tctx.type));
                 return CODE("(", cast_call.to_writer(), " as ", target_type.to_writer(), ")");
+            }
+        }
+        // A floating point value is its bits in an unsigned integer of the same
+        // width (make_float_type), so taking the bits of it, or a value of it
+        // from bits, is the value as it is. A conversion of the value itself
+        // (f32 to f64, an integer to a float) is refused.
+        // A variant whose common type is a floating point one (a property over
+        // arms of an f32 and an f64) is written as that type.
+        {
+            auto from_width = float_width_of(tctx, tctx.type_cast_desc.from_type);
+            auto to_width = float_width_of(tctx, tctx.type);
+            auto ss = tctx.get_field<"body.size">(tctx.type_cast_desc.from_type);
+            auto ts = tctx.get_field<"body.size">(tctx.type);
+            const bool from_float = from_width.has_value();
+            const bool to_float = to_width.has_value();
+            if (from_float || to_float) {
+                auto sw = from_width ? from_width : (ss ? std::optional<std::uint64_t>(ss->value()) : std::nullopt);
+                auto tw = to_width ? to_width : (ts ? std::optional<std::uint64_t>(ts->value()) : std::nullopt);
+                const bool same_width = sw && tw && *sw == *tw;
+                const bool bits = cast_kind == ebm::CastType::INT_TO_FLOAT_BIT || cast_kind == ebm::CastType::FLOAT_TO_INT_BIT ||
+                                  (from_float && to_float);
+                if (bits && same_width) {
+                    return ctx.visit(tctx.type_cast_desc.source_expr);
+                }
+                if (from_float && to_float) {
+                    return float_refusal(tctx, tctx.item_id, "a conversion to another width");
+                }
+                if (bits) {
+                    return float_refusal(tctx, tctx.item_id, "a cast of the bits to an integer of another width");
+                }
+                return float_refusal(tctx, tctx.item_id, "a conversion between an integer and the value");
             }
         }
         MAYBE(source_expr, ctx.visit(tctx.type_cast_desc.source_expr));
@@ -1267,6 +1345,9 @@ DEFINE_VISITOR(entry_before) {
     // Other arrays fall to the default output, which Wuffs rejects.
     config.binary_op_custom = [&](Context_Expression_BINARY_OP& bctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
+        if (is_float_expr(bctx, bctx.left) || is_float_expr(bctx, bctx.right)) {
+            return float_refusal(bctx, bctx.item_id, std::format("operator {}", to_string(bctx.bop)));
+        }
         MAYBE(comparison, ebmcodegen::util::byte_sequence_comparison(bctx, true));
         if (comparison) {
             // The bytes of a side known before run time: a string literal, or a
@@ -1611,6 +1692,23 @@ DEFINE_VISITOR(entry_before) {
             fw.writeln(fname, " : ", type.to_writer(), ",");
             fctx.config().struct_typed_fields[get_id(fctx.field_decl.parent_struct)].push_back(std::move(fw));
             return CodeWriter{};
+        }
+        // A floating point field is kept as its bits (make_float_type); say so
+        // where the field is, since the type alone reads as an integer.
+        {
+            auto ft = fctx.field_decl.field_type;
+            auto kind = fctx.get_kind(ft);
+            if (kind && *kind == ebm::TypeKind::ARRAY) {
+                if (auto elem = fctx.get_field<"body.element_type">(ft)) {
+                    ft = *elem;
+                    kind = fctx.get_kind(ft);
+                }
+            }
+            if (kind && *kind == ebm::TypeKind::FLOAT) {
+                auto size = fctx.get_field<"body.size">(ft);
+                auto bits = size ? std::to_string(size->value()) : std::string("?");
+                return CODELINE(fname, " : ", type.to_writer(), ",  // the IEEE 754 binary", bits, " bits of the value");
+            }
         }
         return CODELINE(fname, " : ", type.to_writer(), ",");
     };
