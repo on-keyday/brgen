@@ -200,6 +200,64 @@ RUN set -eux; \
     chmod -R a+rX /opt/python
 ENV PATH=/opt/python/bin:$PATH
 
+# --- PHP / Lua ---
+# どちらも Debian 12 のもの。Lua は 5.4 (64 bit 整数と string.pack が要る)。
+RUN set -eux; \
+    apt-get update; \
+    apt-get install -y --no-install-recommends php8.2-cli lua5.4; \
+    rm -rf /var/lib/apt/lists/*; \
+    ln -sf /usr/bin/lua5.4 /usr/local/bin/lua
+
+# --- Swift ---
+# 展開すると 3.7GB ある。swiftc でのコンパイルに使わないもの (組み込み向けの標準
+# ライブラリ、LLDB、SourceKit、clangd、文書、パッケージ管理、静的リンク用、wasm) は、
+# 展開の時点で除く。
+RUN set -eux; \
+    apt-get update; \
+    apt-get install -y --no-install-recommends \
+        binutils libcurl4 libedit2 libsqlite3-0 libncurses6 libxml2 libstdc++-12-dev zlib1g-dev tzdata; \
+    rm -rf /var/lib/apt/lists/*; \
+    cd /tmp; \
+    curl -fsSL -o swift.tgz https://download.swift.org/swift-6.4.4-release/debian12/swift-6.4.4-RELEASE/swift-6.4.4-RELEASE-debian12.tar.gz; \
+    echo "15e73fd753ee52587b779ecde8bb0635ad96e6eb5fb21d5e6216a41f009b64aa  swift.tgz" | sha256sum -c -; \
+    mkdir -p /opt/swift; \
+    tar -xzf swift.tgz -C /opt/swift --strip-components=1 --no-same-owner \
+        --exclude='*/usr/lib/swift/embedded' \
+        --exclude='*/usr/lib/swift/FrameworkABIBaseline' \
+        --exclude='*/usr/lib/swift/pm' \
+        --exclude='*/usr/lib/swift_static' \
+        --exclude='*/usr/lib/liblldb*' \
+        --exclude='*/usr/bin/lldb*' \
+        --exclude='*/usr/lib/python3*' \
+        --exclude='*/usr/lib/libsourcekitd*' \
+        --exclude='*/usr/bin/sourcekit-lsp' \
+        --exclude='*/usr/lib/libclang.so*' \
+        --exclude='*/usr/bin/clangd' \
+        --exclude='*/usr/bin/docc' \
+        --exclude='*/usr/bin/swift-format' \
+        --exclude='*/usr/bin/wasmkit' \
+        --exclude='*/usr/bin/swift-package' \
+        --exclude='*/usr/local' \
+        --exclude='*/usr/share/doc' \
+        --exclude='*/usr/share/man'; \
+    rm swift.tgz; \
+    chmod -R a+rX /opt/swift; \
+    ln -s /opt/swift/usr/bin/swiftc /usr/local/bin/swiftc
+
+# --- Kotlin (JDK は上のもの) / Dart ---
+RUN set -eux; \
+    cd /tmp; \
+    curl -fsSL -o kotlin.zip https://github.com/JetBrains/kotlin/releases/download/v2.5.0/kotlin-compiler-2.5.0.zip; \
+    echo "eed3e0c994d7588d27f74e80c5623a97118006d78ed2c5bb756af97903815a27  kotlin.zip" | sha256sum -c -; \
+    curl -fsSL -o dart.zip https://storage.googleapis.com/dart-archive/channels/stable/release/3.14.5/sdk/dartsdk-linux-x64-release.zip; \
+    echo "a3adc63537fd9b84a3cc53bd3efff002f9360afb73ca9da6c43e1295e1b1051c  dart.zip" | sha256sum -c -; \
+    unzip -q kotlin.zip -d /opt; \
+    unzip -q dart.zip -d /opt -x 'dart-sdk/bin/resources/devtools/*' 'dart-sdk/bin/*_asan' 'dart-sdk/bin/*_msan' 'dart-sdk/bin/*_tsan'; \
+    rm kotlin.zip dart.zip; \
+    chmod -R a+rX /opt/kotlinc /opt/dart-sdk; \
+    chmod a+x /opt/kotlinc/bin/kotlinc /opt/kotlinc/bin/kotlin; \
+    ln -s /opt/kotlinc/bin/kotlinc /opt/kotlinc/bin/kotlin /opt/dart-sdk/bin/dart /usr/local/bin/
+
 # ここから先は実行時と同じオフライン設定。
 ENV CMAKE_TOOLCHAIN_FILE=/opt/googletest/offline.cmake \
     GOPROXY=off \
