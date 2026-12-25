@@ -1049,8 +1049,25 @@ DEFINE_VISITOR(entry_before) {
             return pass;
         }
         std::uint64_t mask = bit_width - 1;
-        MAYBE(left, bctx.visit(bctx.left));
+        MAYBE(left_visited, bctx.visit(bctx.left));
         MAYBE(right, bctx.visit(bctx.right));
+        // An integer literal is an ideal number in Wuffs, which cannot be
+        // shifted by a non-ideal amount (`1 ~mod<< n`): give it the type of the
+        // result. A cast around the literal is written bare (type_cast_custom),
+        // so look through one.
+        Result left = std::move(left_visited);
+        {
+            auto left_ref = bctx.left;
+            if (bctx.get_kind(left_ref) == ebm::ExpressionKind::TYPE_CAST) {
+                if (auto inner = bctx.get_field<"type_cast_desc.source_expr">(left_ref)) {
+                    left_ref = *inner;
+                }
+            }
+            if (is_int_literal(bctx.get_kind(left_ref))) {
+                MAYBE(result_type, bctx.visit(bctx.type));
+                left = CODE("(", left.to_writer(), " as ", result_type.to_writer(), ")");
+            }
+        }
         // Left shift can overflow the result type (e.g. 127 u32 << 31). Wuffs'
         // `~mod<<` wraps modulo the type, satisfying the prover. Right shift
         // never overflows, so plain `>>` is fine.
