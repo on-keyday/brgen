@@ -467,6 +467,19 @@ DEFINE_VISITOR(entry_before) {
     // Array length: `x.length()`
     config.array_size_get_function = "length";
     config.surrounded_array_size = false;
+    // Only a slice has methods in Wuffs (lang/check/type.go tcheckDot): an
+    // `array[N]` or `roarray[N]` takes no `.length()`, so its size is the N of
+    // its type.
+    config.array_size_visitor = [](Context_Expression_ARRAY_SIZE& actx) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        MAYBE(array_expr, actx.get(actx.array_expr));
+        MAYBE(array_type, actx.get(array_expr.body.type));
+        if (auto length = array_type.body.length(); length && array_type.body.kind == ebm::TypeKind::ARRAY) {
+            return CODE(std::format("{}", length->value()));
+        }
+        MAYBE(array, actx.visit(actx.array_expr));
+        return CODE(array.to_writer(), ".length()");
+    };
 
     // === Operators ===
     config.func_style_cast = false;
@@ -516,6 +529,17 @@ DEFINE_VISITOR(entry_before) {
         // `as` cast is unnecessary (and, in a const value, rejected). Emit bare.
         if (is_int_literal(ctx.get_kind(tctx.type_cast_desc.source_expr))) {
             return source_expr;
+        }
+        // The size of a fixed array is written as its N (array_size_visitor), a
+        // literal too. Under `as` the prover also loses `i < N` from a loop
+        // condition `i < (N as base.u64)` for the indexing in the body.
+        if (auto array = ctx.get_field<"body.array_expr">(tctx.type_cast_desc.source_expr);
+            array && ctx.get_kind(tctx.type_cast_desc.source_expr) == ebm::ExpressionKind::ARRAY_SIZE) {
+            MAYBE(array_expr, ctx.get(*array));
+            MAYBE(array_type, ctx.get(array_expr.body.type));
+            if (array_type.body.length() && array_type.body.kind == ebm::TypeKind::ARRAY) {
+                return source_expr;
+            }
         }
         MAYBE(target_type, ctx.visit(tctx.type));
         // An unsigned value read as a signed one of at most its width (an i8
