@@ -121,6 +121,17 @@ marker は EBM 上に常時存在させ gating しない。挙動の差は gener
   guard 自体は単発 `if/yield` ではなく `while/continue` の 1-shot loop（fall-through
   では write 直前に下界が再確立されない；byte vector loop と同型）。
 
+- **入力の終わりの判定は、src が閉じるまで待ってから行う。** Wuffs の
+  `length()` は届いた分だけなので、CAN_READ_STREAM（`[..]T` を入力の終わりまで
+  読む loop の条件など）は std の decoder と同じく
+  `while (length() < N) and (not is_closed()) { yield? base."$short read" }` を
+  判定の前に置き、閉じている時だけ `length() >= N` を false にする。待ちは式の前の
+  statement として現在の writer に書く（loop 条件なら default の LOOP_STATEMENT が
+  loop の前と body の最後に置く）。writer の無い場所では比較だけになり、まだ
+  届いていない入力を終わりと読む。固定長 byte array の read も同じく N byte 揃う
+  まで待ってから copy する（閉じた src で足りなければ `$short read`）。
+  1 byte ずつ渡しても一度に渡した時と同じ token 列（continued の連鎖をまとめた後）
+  になる事を pcap の file 4 件で確かめた。
 - **末尾の繰り返し（`[..]T(v)` が入力の終わりで run を取る、ADR 0055）は未対応。**
   EBM は残り全部を peek した vector を末尾から添字で走査するが、Wuffs の io_reader
   には巻き戻しも消費しない slice の取り出しも無く、`peek_u8_at` / `peek_u64le_at`

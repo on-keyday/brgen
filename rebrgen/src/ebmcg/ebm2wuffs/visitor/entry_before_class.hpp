@@ -1534,13 +1534,19 @@ DEFINE_VISITOR(entry_before) {
             return CODELINE("args.", io_, ".limited_copy_u32_to_slice!(up_to: args.",
                             io_, ".length() as base.u32, s: ", target.to_writer(), "[..])");
         }
-        // Fixed byte array: copy into the field, then emit a token claiming the
-        // full fixed size. A short source under-copies but the token over-claims,
-        // so a truncated array fails round-trip rather than passing. See ADR 0032.
+        // Fixed byte array: wait until its bytes are there, copy them into the
+        // field, then emit a token claiming the full fixed size. The copy takes
+        // only what has arrived, so without the wait an input handed over in
+        // pieces was read short; a closed source that is short now fails with
+        // `$short read`, as a read_uN does. See ADR 0032.
         auto fid = std::to_string(get_id(rctx.read_data.field));
         auto lbl = "ebmatok" + std::to_string(get_id(rctx.item_id));
         auto sz = size_str.to_string();
         CodeWriter w;
+        w.writeln("while args.", io_, ".length() < ((", sz, ") as base.u64), post args.", io_,
+                  ".length() >= ((", sz, ") as base.u64), {");
+        w.writeln("    yield? base.\"$short read\"");
+        w.writeln("}");
         w.writeln("args.", io_, ".limited_copy_u32_to_slice!(up_to: (", sz,
                   " as base.u32), s: ", target.to_writer(), "[..])");
         w.writeln("while.", lbl, " true {");
