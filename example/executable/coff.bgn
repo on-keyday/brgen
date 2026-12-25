@@ -26,22 +26,7 @@ format CoffFileHeader:
     pointer_to_symbol_table :u32    # 0 if no symbol table
     number_of_symbols :u32
     size_of_optional_header :u16    # 0 for object files; >0 for images (PE32/PE32+)
-    characteristics :u16            # IMAGE_FILE_* bit field (see accessor fns)
-
-    fn is_executable() -> bool:
-        return (characteristics & 0x0002) != 0      # IMAGE_FILE_EXECUTABLE_IMAGE
-
-    fn is_dll() -> bool:
-        return (characteristics & 0x2000) != 0      # IMAGE_FILE_DLL
-
-    fn is_relocs_stripped() -> bool:
-        return (characteristics & 0x0001) != 0      # IMAGE_FILE_RELOCS_STRIPPED
-
-    fn is_large_address_aware() -> bool:
-        return (characteristics & 0x0020) != 0      # IMAGE_FILE_LARGE_ADDRESS_AWARE
-
-    fn is_32bit_machine() -> bool:
-        return (characteristics & 0x0100) != 0      # IMAGE_FILE_32BIT_MACHINE
+    characteristics :CoffFileCharacteristics
 
 format CoffSectionHeader:
     # IMAGE_SECTION_HEADER (40 bytes per entry)
@@ -54,25 +39,7 @@ format CoffSectionHeader:
     pointer_to_linenumbers :u32     # 0 in recent toolchains (deprecated)
     number_of_relocations :u16      # 0 for images
     number_of_linenumbers :u16
-    characteristics :u32            # IMAGE_SCN_* bit field
-
-    fn is_code() -> bool:
-        return (characteristics & 0x00000020) != 0  # IMAGE_SCN_CNT_CODE
-
-    fn is_initialized_data() -> bool:
-        return (characteristics & 0x00000040) != 0  # IMAGE_SCN_CNT_INITIALIZED_DATA
-
-    fn is_uninitialized_data() -> bool:
-        return (characteristics & 0x00000080) != 0  # IMAGE_SCN_CNT_UNINITIALIZED_DATA
-
-    fn is_executable() -> bool:
-        return (characteristics & 0x20000000) != 0  # IMAGE_SCN_MEM_EXECUTE
-
-    fn is_readable() -> bool:
-        return (characteristics & 0x40000000) != 0  # IMAGE_SCN_MEM_READ
-
-    fn is_writable() -> bool:
-        return (characteristics & 0x80000000) != 0  # IMAGE_SCN_MEM_WRITE
+    characteristics :CoffSectionCharacteristics
 
 format CoffObjectFile:
     # Object file form: COFF header immediately followed by section headers (no Optional Header).
@@ -80,3 +47,56 @@ format CoffObjectFile:
     header.size_of_optional_header == 0
     sections :[header.number_of_sections]CoffSectionHeader
     # Followed by raw section data pointed at by pointer_to_raw_data; symbol table at pointer_to_symbol_table.
+
+format CoffFileCharacteristics:
+    # COFF File Header, Characteristics (IMAGE_FILE_*), from the lowest bit
+    config.type = u16
+    input.bit_order = config.bit_order.lsb
+    relocs_stripped :u1             # 0x0001 no base relocations; load at the preferred base address
+    executable_image :u1            # 0x0002 the image is valid and can be run
+    line_nums_stripped :u1          # 0x0004 deprecated, should be zero
+    local_syms_stripped :u1         # 0x0008 deprecated, should be zero
+    aggressive_ws_trim :u1          # 0x0010 obsolete, must be zero (Windows 2000 and later)
+    large_address_aware :u1         # 0x0020 can handle > 2-GB addresses
+    reserved :u1                    # 0x0040 reserved for future use
+    bytes_reversed_lo :u1           # 0x0080 deprecated, should be zero
+    machine_32bit :u1               # 0x0100 IMAGE_FILE_32BIT_MACHINE
+    debug_stripped :u1              # 0x0200
+    removable_run_from_swap :u1     # 0x0400
+    net_run_from_swap :u1           # 0x0800
+    system :u1                      # 0x1000 a system file, not a user program
+    dll :u1                         # 0x2000
+    up_system_only :u1              # 0x4000 run only on a uniprocessor machine
+    bytes_reversed_hi :u1           # 0x8000 deprecated, should be zero
+
+format CoffSectionCharacteristics:
+    # Section Flags (IMAGE_SCN_*), from the lowest bit. The bits without a name are reserved for
+    # future use; MEM_PURGEABLE and MEM_16BIT have the same value.
+    config.type = u32
+    input.bit_order = config.bit_order.lsb
+    reserved0 :u3                   # 0x00000001 - 0x00000004
+    type_no_pad :u1                 # 0x00000008 obsolete, replaced by ALIGN_1BYTES (object files)
+    reserved1 :u1                   # 0x00000010
+    cnt_code :u1                    # 0x00000020 executable code
+    cnt_initialized_data :u1        # 0x00000040
+    cnt_uninitialized_data :u1      # 0x00000080
+    lnk_other :u1                   # 0x00000100 reserved for future use
+    lnk_info :u1                    # 0x00000200 comments or other information, e.g. .drectve (object files)
+    reserved2 :u1                   # 0x00000400
+    lnk_remove :u1                  # 0x00000800 not part of the image (object files)
+    lnk_comdat :u1                  # 0x00001000 COMDAT data (object files)
+    reserved3 :u2                   # 0x00002000, 0x00004000 (not in the table)
+    gprel :u1                       # 0x00008000 referenced through the global pointer
+    reserved4 :u1                   # 0x00010000 (not in the table)
+    mem_purgeable :u1               # 0x00020000 = MEM_16BIT, reserved for future use
+    mem_locked :u1                  # 0x00040000 reserved for future use
+    mem_preload :u1                 # 0x00080000 reserved for future use
+    align :u4                       # 0x00F00000 ALIGN_1BYTES (1) .. ALIGN_8192BYTES (14): 2^(align - 1) bytes (object files)
+    lnk_nreloc_ovfl :u1             # 0x01000000 extended relocations
+    mem_discardable :u1             # 0x02000000
+    mem_not_cached :u1              # 0x04000000
+    mem_not_paged :u1               # 0x08000000
+    mem_shared :u1                  # 0x10000000
+    mem_execute :u1                 # 0x20000000
+    mem_read :u1                    # 0x40000000
+    mem_write :u1                   # 0x80000000

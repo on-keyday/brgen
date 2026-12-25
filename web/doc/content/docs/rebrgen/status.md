@@ -49,6 +49,7 @@ https://on-keyday.github.io/brgen/unictest-results/
 | `ebm2scala`    | Scala                                                                       |
 | `ebm2ts`       | TypeScript                                                                  |
 | `ebm2ruby`     | Ruby                                                                        |
+| `ebm2swift`    | Swift 5.5 以降。field は幅どおりの型 (u24 は UInt32)、式の中の整数は Int     |
 | `ebm2wuffs`    | Wuffs                                                                       |
 | `ebm2hike`     | Hike                                                                        |
 

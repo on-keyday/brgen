@@ -1,0 +1,1 @@
+12 01 00 2f 00 00 01 00 # made from MS-TDS 2.2.3: a PRELOGIN (0x12) header, status EOM (0x01), length 47, spid 0, packet id 1

@@ -1,0 +1,13 @@
+[
+    ["Grid", "0200010002000300040161620000010000ff800000ffffff09", {"n": 2, "rows": [[1, 2], [3, 4]], "m": 1, "names": ["6162"], "fixed": [[1, 255], [-8388608, -1]], "end": 9}],
+    ["Grid", "000009", {"n": 0, "rows": [], "m": 0, "names": [], "fixed": [[], []], "end": 9}],
+    ["Grid", "02000100020003", null],
+    ["GridOfItems", "0001aa02bbcc000101dd013f3fc00000", {"items": [[{"size": 0, "data": ""}, {"size": 1, "data": "aa"}], [{"size": 2, "data": "bbcc"}, {"size": 0, "data": ""}]], "n": 1, "more": [[{"size": 1, "data": "dd"}, {"size": 1, "data": "3f"}]], "scale": [[1.5]]}],
+    ["Rows", "0001aa02bbcc00", {"rows": [[{"size": 0, "data": ""}, {"size": 1, "data": "aa"}], [{"size": 2, "data": "bbcc"}, {"size": 0, "data": ""}]]}],
+    ["Rows", "", {"rows": []}],
+    ["Rows", "0001aa00", null],
+    ["ByteRows", "0201020304", {"n": 2, "rows": ["0102", "0304"]}],
+    ["ByteRows", "02010203", null],
+    ["FixedRows", "010203454e44", {"rows": ["010203"]}],
+    ["FixedRows", "0102454e44", null]
+]

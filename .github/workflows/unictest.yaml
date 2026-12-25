@@ -22,10 +22,12 @@ jobs:
         working-directory: rebrgen
         # One shard per (runner, option set) so multi-option runners (ebm2rust,
         # ebm2go, ebm2ts) fan out instead of running every option set serially.
-        run: echo "shards=$(python script/list_unictest_shards.py)" >>
-          "$GITHUB_OUTPUT"
+        run: |
+          shards=$(python script/list_unictest_shards.py)
+          echo "shards=$shards" >> "$GITHUB_OUTPUT"
 
   unictest-shard:
+    name: unictest-shard (${{ matrix.shard.runner }}, ${{ matrix.shard.option_set || 'all' }})
     needs: list-shards
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -57,15 +59,12 @@ jobs:
       - name: Resolve runner dir
         id: runner
         shell: bash
+        working-directory: rebrgen
+        env:
+          RUNNER: ${{ matrix.shard.runner }}
         run: |
-          for sub in ebmcg ebmip; do
-            d="rebrgen/src/$sub/${{ matrix.shard.runner }}"
-            if [ -d "$d" ]; then
-              echo "path=$d" >> "$GITHUB_OUTPUT"
-              exit 0
-            fi
-          done
-          echo "runner dir not found for ${{ matrix.shard.runner }}" >&2; exit 1
+          d=$(python -c 'import sys; sys.path.insert(0, "script"); import setup_runner_deps as s; print(s.resolve_runner_dir(sys.argv[1]).as_posix())' "$RUNNER")
+          echo "path=rebrgen/$d" >> "$GITHUB_OUTPUT"
       - name: Install mise
         if: hashFiles(format('{0}/mise.toml', steps.runner.outputs.path)) != ''
         uses: jdx/mise-action@f5be966e4a917d54244728e6a5fdcd1d93a35e6c # v5.2.6
@@ -82,6 +81,13 @@ jobs:
         with:
           name: brgen-linux-llvm
           path: .
+      # nast2go / nast2ts and the libfutils.so they were linked with.
+      - name: Download nast tool
+        if: startsWith(matrix.shard.runner, 'nast2')
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: nast-native-tool
+          path: nast-tool
       # scala-cli fetches the Scala compiler from Maven Central, which answers
       # 429 when many jobs ask at once. Saved only if the job succeeds, and
       # dependency_setup.py fails unless everything needed was fetched.
@@ -102,10 +108,16 @@ jobs:
         env:
           RUNNER: ${{ matrix.shard.runner }}
           OPTION_SET: ${{ matrix.shard.option_set }}
+          TEST_CONFIG: ${{ matrix.shard.config }}
         run: |
           export LD_LIBRARY_PATH=$(pwd)/tool:$(pwd)/rebrgen/tool:$LD_LIBRARY_PATH
           cp ./tool/libs2j.so ./rebrgen/tool/libs2j.so
           chmod -R +x tool/
+          if [ -d nast-tool ]; then
+            chmod +x nast-tool/nast2*
+            export NAST_BIN_DIR=$(pwd)/nast-tool
+            export LD_LIBRARY_PATH=$NAST_BIN_DIR:$LD_LIBRARY_PATH
+          fi
           cd rebrgen
           chmod -R +x tool/
           cp build_config.template.json build_config.json
@@ -113,7 +125,7 @@ jobs:
           if [ -n "$OPTION_SET" ]; then
             opt_args=(--target-option-set "$OPTION_SET")
           fi
-          python script/unictest.py --print-stdout --target-runner "$RUNNER" "${opt_args[@]}" --parallel-limit 0 --output-json test_results.json || true
+          python script/unictest.py --config "$TEST_CONFIG" --print-stdout --target-runner "$RUNNER" "${opt_args[@]}" --parallel-limit 0 --output-json test_results.json || true
       - name: Upload shard result
         uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v8.0.0
         with:

@@ -55,6 +55,48 @@ namespace ebm2wuffs {
         return std::nullopt;
     }
 
+    // The bit size N of a cast from an unsigned integer to a signed one of at
+    // most the same EBM bit size (N <= 64), or nullopt for any other cast.
+    template <class Ctx>
+    std::optional<std::uint64_t> int_reinterpret_bits(Ctx& tctx, const ebm::ExpressionRef& source) {
+        auto target_kind = tctx.template get_field<"body.kind">(tctx.type);
+        auto target_size = tctx.template get_field<"body.size">(tctx.type);
+        auto source_type = tctx.template get_field<"body.type">(source);
+        if (!target_kind || *target_kind != ebm::TypeKind::INT || !target_size || !source_type) {
+            return std::nullopt;
+        }
+        auto source_kind = tctx.template get_field<"body.kind">(*source_type);
+        auto source_size = tctx.template get_field<"body.size">(*source_type);
+        if (!source_kind || *source_kind != ebm::TypeKind::UINT || !source_size) {
+            return std::nullopt;
+        }
+        auto n = target_size->value();
+        if (n == 0 || n > 64 || n > source_size->value()) {
+            return std::nullopt;
+        }
+        return n;
+    }
+
+    // A type that Wuffs declares as a struct of the package.
+    inline bool is_wuffs_struct_kind(ebm::TypeKind kind) {
+        return kind == ebm::TypeKind::STRUCT || kind == ebm::TypeKind::RECURSIVE_STRUCT ||
+               kind == ebm::TypeKind::STRUCT_UNION || kind == ebm::TypeKind::VARIANT;
+    }
+
+    // A local variable of a function, declared at the top of its body.
+    struct HoistedVar {
+        ebm::StatementRef id;
+        std::string name;
+        std::string type;
+        bool struct_typed = false;
+    };
+
+    struct HoistedVars {
+        std::vector<HoistedVar> vars;
+        bool needs_navail = false;  // `var ebm_navail` for streamed-vector token loops
+        bool needs_nleft = false;   // `var ebm_nleft` for streamed vectors with a length
+    };
+
     // Endian suffix for read_uN/write_uN. 8-bit reads/writes take no suffix.
     inline std::optional<std::string> wuffs_endian_suffix(size_t width, ebm::Endian e) {
         if (width == 8) {
@@ -137,6 +179,206 @@ namespace ebm2wuffs {
 DEFINE_VISITOR(entry_before) {
     using namespace CODEGEN_NAMESPACE;
     auto& config = ctx.config();
+
+    // Shared predicate: does this IOData map to a native Wuffs read_uN/write_uN
+    // primitive? Stateless (captured by value) so it is safe to store in the
+    // config closures, which outlive entry_before. Used by both the IO hooks
+    // and the var-hoist collector so they agree on which reads/writes bypass the
+    // generic byte-shift lowering.
+    auto native_scalar = [](auto& c, const ebm::IOData& io)
+        -> std::optional<std::pair<size_t, std::string>> {
+        using namespace CODEGEN_NAMESPACE;
+        if (io.attribute.is_peek()) {
+            return std::nullopt;
+        }
+        auto kind = c.get_kind(io.data_type);
+        if (!kind || *kind != ebm::TypeKind::UINT) {
+            return std::nullopt;  // signed/other: handled by lowering
+        }
+        auto bits = get_type_size_bit(c, io.data_type);
+        if (!bits) {
+            return std::nullopt;
+        }
+        auto width = ebm2wuffs::wuffs_int_width(*bits);
+        if (!width || *width != *bits) {
+            return std::nullopt;  // non-native width
+        }
+        auto suffix = ebm2wuffs::wuffs_endian_suffix(*width, io.attribute.endian());
+        if (!suffix) {
+            return std::nullopt;
+        }
+        return std::make_pair(*width, *suffix);
+    };
+
+    // The `var`s of a function body: Wuffs wants all of them at the top. Shared by
+    // function_body_prologue and struct_definition_close_wrapper (which moves a local
+    // of a struct type into the struct; see lifted_locals).
+    auto collect_hoisted = [native_scalar](auto& c, ebm::StatementRef body) -> expected<HoistedVars> {
+        using namespace CODEGEN_NAMESPACE;
+        HoistedVars result;
+        std::unordered_set<std::uint64_t> seen;  // dedup hoisted VARIABLE_DECLs
+        auto collector =
+            make_visitor<void>(c.visitor)
+                .name("WuffsVarHoist")
+                .not_before_or_after()
+                // A type holds no local, and following one goes on to its struct,
+                // that struct's methods and their types again: without this the
+                // walk never ended (SIGSEGV) on a method whose type is a vector of
+                // a struct of the package.
+                .not_context("Type")
+                .on([&](auto&& self, Context_Statement_VARIABLE_DECL& vctx) -> expected<void> {
+                    if (!seen.insert(get_id(vctx.item_id)).second) {
+                        return {};  // already hoisted (reachable via multiple paths)
+                    }
+                    if (vctx.var_decl.decl_kind() == ebm::VariableDeclKind::CONSTANT) {
+                        return {};  // emitted in place as `pub const`, not hoisted
+                    }
+                    // Fallible-call results carry an encoder/decoder return type
+                    // that has no Wuffs declaration form; they are emitted as a
+                    // direct `?`-call, so do not hoist a `var` for them.
+                    if (auto tk = vctx.get_kind(vctx.var_decl.var_type);
+                        tk && (*tk == ebm::TypeKind::ENCODER_RETURN ||
+                               *tk == ebm::TypeKind::DECODER_RETURN)) {
+                        return {};
+                    }
+                    MAYBE(vtype, vctx.visit(vctx.var_decl.var_type));
+                    auto tk = vctx.get_kind(vctx.var_decl.var_type);
+                    result.vars.push_back(HoistedVar{
+                        .id = vctx.item_id,
+                        .name = std::string(vctx.identifier()),
+                        .type = vtype.to_string(),
+                        .struct_typed = tk && is_wuffs_struct_kind(*tk),
+                    });
+                    // The initializer may itself be a statement-bearing expression
+                    // owning further temps; descend into it.
+                    if (!is_nil(vctx.var_decl.initial_value)) {
+                        MAYBE_VOID(_, vctx.visit<void>(self, vctx.var_decl.initial_value));
+                    }
+                    return {};
+                })
+                // The generic child-traversal does not follow expression values,
+                // so explicitly descend into the expressions that may carry a
+                // statement-bearing read/conditional (and thus an owned temp decl).
+                .on([&](auto&& self, Context_Statement_ASSIGNMENT& actx) -> expected<void> {
+                    MAYBE_VOID(_, actx.visit<void>(self, actx.value));
+                    return {};
+                })
+                // READ_DATA / WRITE_DATA reach their loop counters and temporaries
+                // through a lowered IO statement, which generic child-traversal does
+                // not follow. Mirror generation: native scalar IO is intercepted (no
+                // lowering), otherwise descend into the lowered statement.
+                .on([&](auto&& self, Context_Statement_READ_DATA& rctx) -> expected<void> {
+                    // Streamed-vector reads use a hoisted `ebm_navail` scratch (see
+                    // read_data_bytes_io_wrapper). Flag it so the prologue declares it.
+                    if (auto fk = rctx.get_field<"field_decl.field_type.body.kind.optional">(from_weak(rctx.read_data.field));
+                        fk && *fk == ebm::TypeKind::VECTOR) {
+                        result.needs_navail = true;
+                        if (rctx.read_data.size.ref()) {
+                            result.needs_nleft = true;  // a vector with a length counts down its bytes
+                        }
+                    }
+                    if (native_scalar(rctx, rctx.read_data)) {
+                        return {};
+                    }
+                    if (auto lw = rctx.read_data.lowered_statement()) {
+                        MAYBE_VOID(_, rctx.visit<void>(self, lw->io_statement.id));
+                    }
+                    return {};
+                })
+                .on([&](auto&& self, Context_Statement_WRITE_DATA& wctx) -> expected<void> {
+                    if (native_scalar(wctx, wctx.write_data)) {
+                        return {};
+                    }
+                    if (auto lw = wctx.write_data.lowered_statement()) {
+                        MAYBE_VOID(_, wctx.visit<void>(self, lw->io_statement.id));
+                    }
+                    return {};
+                })
+                // Statement-bearing expressions own a VARIABLE_DECL (target_stmt)
+                // that lives in no block — it is materialized where the expression
+                // is used. Visit those owned statements so the temp is hoisted.
+                .on([&](auto&& self, Context_Expression_READ_DATA& ectx) -> expected<void> {
+                    MAYBE_VOID(_a, ectx.visit<void>(self, ectx.target_stmt));
+                    MAYBE_VOID(_b, ectx.visit<void>(self, ectx.io_statement));
+                    return {};
+                })
+                .on([&](auto&& self, Context_Expression_CONDITIONAL_STATEMENT& ectx) -> expected<void> {
+                    MAYBE_VOID(_a, ectx.visit<void>(self, ectx.target_stmt));
+                    MAYBE_VOID(_b, ectx.visit<void>(self, ectx.conditional_stmt));
+                    return {};
+                })
+                // IF_STATEMENT condition is an expression; generic child traversal
+                // does not descend into it, so a CONDITIONAL_STATEMENT used as the
+                // condition (and its owned target_stmt) would never be reached.
+                // Explicitly visit the condition expression.
+                .on([&](auto&& self, Context_Statement_IF_STATEMENT& ictx) -> expected<void> {
+                    MAYBE_VOID(_c, ictx.visit<void>(self, ictx.if_statement.condition.cond));
+                    MAYBE_VOID(_t, ictx.visit<void>(self, ictx.if_statement.then_block));
+                    if (!is_nil(ictx.if_statement.else_block)) {
+                        MAYBE_VOID(_e, ictx.visit<void>(self, ictx.if_statement.else_block));
+                    }
+                    return {};
+                })
+                // Multi-step lowered expressions: AVAILABLE / CONDITIONAL chain
+                // down to a CONDITIONAL_STATEMENT whose target_stmt is the temp
+                // we need hoisted. Generic traversal does not follow lowered_expr,
+                // so descend explicitly.
+                .on([&](auto&& self, Context_Expression_AVAILABLE& ectx) -> expected<void> {
+                    if (!is_nil(ectx.lowered_expr.id)) {
+                        MAYBE_VOID(_, ectx.visit<void>(self, ectx.lowered_expr.id));
+                    }
+                    return {};
+                })
+                .on([&](auto&& self, Context_Expression_CONDITIONAL& ectx) -> expected<void> {
+                    if (!is_nil(ectx.lowered_expr.id)) {
+                        MAYBE_VOID(_, ectx.visit<void>(self, ectx.lowered_expr.id));
+                    }
+                    return {};
+                })
+                // LOWERED_IO_STATEMENTS holds a container of LoweredIOStatement,
+                // each carrying its own io_statement (e.g. a BLOCK that owns the
+                // BIT_FIELD_TO_BIT_SHIFT temps). Generic traversal does not descend
+                // into the container; visit each child explicitly so temp decls
+                // inside those blocks get hoisted.
+                .on([&](auto&& self, Context_Statement_LOWERED_IO_STATEMENTS& lctx) -> expected<void> {
+                    for (auto& sub : lctx.lowered_io_statements.container) {
+                        if (!is_nil(sub.io_statement.id)) {
+                            MAYBE_VOID(_, lctx.visit<void>(self, sub.io_statement.id));
+                        }
+                    }
+                    return {};
+                })
+                // A loop with a lowered form (a `for x in array` becomes a
+                // counter and a while loop) is generated from that form only,
+                // and its counter is declared there; generic traversal does not
+                // follow lowered_statement. Mirror generation.
+                .on([&](auto&& self, Context_Statement_LOOP_STATEMENT& lctx) -> expected<void> {
+                    auto& loop = lctx.loop;
+                    if (!is_nil(loop.lowered_statement.id)) {
+                        MAYBE_VOID(_l, lctx.visit<void>(self, loop.lowered_statement.id));
+                        return {};
+                    }
+                    if (auto init = loop.init(); init && !is_nil(*init)) {
+                        MAYBE_VOID(_i, lctx.visit<void>(self, *init));
+                    }
+                    if (auto item = loop.item_var(); item && !is_nil(*item)) {
+                        MAYBE_VOID(_v, lctx.visit<void>(self, *item));
+                    }
+                    if (auto c = loop.condition()) {
+                        MAYBE_VOID(_c, lctx.visit<void>(self, c->cond));
+                    }
+                    MAYBE_VOID(_b, lctx.visit<void>(self, loop.body));
+                    if (auto inc = loop.increment(); inc && !is_nil(*inc)) {
+                        MAYBE_VOID(_s, lctx.visit<void>(self, *inc));
+                    }
+                    return {};
+                })
+                .on_default_traverse_children()
+                .build();
+        MAYBE_VOID(_, c.template visit<void>(collector, body));
+        return result;
+    };
+
     // ENCODE_INT_RANGE: how Wuffs holds the value checked (the smallest of base.u8 .. base.u64 / base.i8 .. base.i64)
     ctx.config().int_range_storage = [](Context_Statement_LENGTH_CHECK& lctx) -> expected<ebmcodegen::util::IntRangeStorage> {
         using namespace CODEGEN_NAMESPACE;
@@ -200,6 +442,10 @@ DEFINE_VISITOR(entry_before) {
             kind && *kind == ebm::StatementKind::PARAMETER_DECL) {
             return CODE("args.", ictx.identifier(ictx.id));
         }
+        if (auto found = ictx.config().lifted_locals.find(get_id(ictx.id.id));
+            found != ictx.config().lifted_locals.end()) {
+            return CODE("this.", found->second);
+        }
         return pass;
     };
 
@@ -226,6 +472,19 @@ DEFINE_VISITOR(entry_before) {
     // Array length: `x.length()`
     config.array_size_get_function = "length";
     config.surrounded_array_size = false;
+    // Only a slice has methods in Wuffs (lang/check/type.go tcheckDot): an
+    // `array[N]` or `roarray[N]` takes no `.length()`, so its size is the N of
+    // its type.
+    config.array_size_visitor = [](Context_Expression_ARRAY_SIZE& actx) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        MAYBE(array_expr, actx.get(actx.array_expr));
+        MAYBE(array_type, actx.get(array_expr.body.type));
+        if (auto length = array_type.body.length(); length && array_type.body.kind == ebm::TypeKind::ARRAY) {
+            return CODE(std::format("{}", length->value()));
+        }
+        MAYBE(array, actx.visit(actx.array_expr));
+        return CODE(array.to_writer(), ".length()");
+    };
 
     // === Operators ===
     config.func_style_cast = false;
@@ -276,7 +535,33 @@ DEFINE_VISITOR(entry_before) {
         if (is_int_literal(ctx.get_kind(tctx.type_cast_desc.source_expr))) {
             return source_expr;
         }
+        // The size of a fixed array is written as its N (array_size_visitor), a
+        // literal too. Under `as` the prover also loses `i < N` from a loop
+        // condition `i < (N as base.u64)` for the indexing in the body.
+        if (auto array = ctx.get_field<"body.array_expr">(tctx.type_cast_desc.source_expr);
+            array && ctx.get_kind(tctx.type_cast_desc.source_expr) == ebm::ExpressionKind::ARRAY_SIZE) {
+            MAYBE(array_expr, ctx.get(*array));
+            MAYBE(array_type, ctx.get(array_expr.body.type));
+            if (array_type.body.length() && array_type.body.kind == ebm::TypeKind::ARRAY) {
+                return source_expr;
+            }
+        }
         MAYBE(target_type, ctx.visit(tctx.type));
+        // An unsigned value read as a signed one of at most its width (an i8
+        // from a byte, an i4 from 4 bits): `x as base.i8` is rejected because
+        // the prover sees x up to 255. Build the two's complement value of the
+        // low N bits from parts whose bounds each fit the target type:
+        //   ((x & (2^(N-1) - 1)) as T) + ((((x >> (N-1)) & 1) as T) * -2^(N-1))
+        // N is the EBM bit size of the target (4 for i4 even though T is
+        // base.i8), so this also sign-extends a narrow field.
+        if (auto conv = int_reinterpret_bits(tctx, tctx.type_cast_desc.source_expr)) {
+            auto n = *conv;
+            auto low_mask = (std::uint64_t(1) << (n - 1)) - 1;
+            auto sign_weight = std::to_string(std::uint64_t(1) << (n - 1));
+            return CODE("(((", source_expr.to_writer(), " & ", std::to_string(low_mask), ") as ", target_type.to_writer(),
+                        ") + ((((", source_expr.to_writer(), " >> ", std::to_string(n - 1), ") & 1) as ", target_type.to_writer(),
+                        ") * -", sign_weight, "))");
+        }
         return CODE("(", source_expr.to_writer(), " as ", target_type.to_writer(), ")");
     };
 
@@ -403,11 +688,32 @@ DEFINE_VISITOR(entry_before) {
         if (!is_nil(fctx.func_decl.parent_format)) {
             qualified = std::string(ctx.identifier(fctx.func_decl.parent_format)) + "." + qualified;
         }
+        // A pub method starts with a check that `this` is initialized and
+        // returns the zero value of its return type when it is not. Wuffs's C
+        // codegen can write that value only for numbers, a slice of base.u8 and
+        // a few base structs (func.go writeOutParamZeroValue); for any other
+        // return type (base.bool, a struct, an array) it fails with "cannot
+        // write the zero value". Such a method is `pri`: it has no check, and is
+        // still callable from the package's own methods.
+        auto zero_value_writable = [&] {
+            if (ret_str.empty()) {
+                return true;
+            }
+            static const std::string_view nums[] = {"base.u8", "base.u16", "base.u32", "base.u64",
+                                                    "base.i8", "base.i16", "base.i32", "base.i64"};
+            for (auto num : nums) {
+                if (ret_str == num) {
+                    return true;
+                }
+            }
+            return ret_str == "slice base.u8" || ret_str == "roslice base.u8";
+        };
+        const char* visibility = zero_value_writable() ? "pub" : "pri";
         if (ret_str.empty()) {
-            w.writeln("pub func ", qualified, suffix, "(", param_str, ") {");
+            w.writeln(visibility, " func ", qualified, suffix, "(", param_str, ") {");
         }
         else {
-            w.writeln("pub func ", qualified, suffix, "(", param_str, ") ", ret_str, " {");
+            w.writeln(visibility, " func ", qualified, suffix, "(", param_str, ") ", ret_str, " {");
         }
         return w;
     };
@@ -523,8 +829,95 @@ DEFINE_VISITOR(entry_before) {
     // in range, so mask the right operand with `& (bitwidth-1)` to make the
     // bound trivially satisfied. Same idea as ebm2zig's binary_op_custom but
     // using a static mask instead of @intCast.
+    //
+    // Wuffs has no `==` on arrays or slices and no string of bytes in an
+    // expression (a `"..."` is a status and takes no `\x` escape), so a
+    // comparison of byte sequences is written byte by byte:
+    // `((a[0] == 0x60) and (a[1] == 0x0a))`, under `not` for `!=`. A sequence
+    // without a length (a vector) is checked for the length of the other side
+    // first, and the prover takes that fact into the indexing after `and`.
+    // Other arrays fall to the default output, which Wuffs rejects.
     config.binary_op_custom = [&](Context_Expression_BINARY_OP& bctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
+        MAYBE(comparison, ebmcodegen::util::byte_sequence_comparison(bctx, true));
+        if (comparison) {
+            // The bytes of a side known before run time: a string literal, or a
+            // constant whose value is one (`HIGH ::= "\xff\x80\x00"`).
+            auto constant_bytes = [&](const ebmcodegen::util::ByteSequence& seq) -> expected<std::optional<std::string>> {
+                if (seq.literal) {
+                    return seq.literal;
+                }
+                auto var = bctx.get_field<"body.id.var_decl">(seq.expr);
+                if (!var || var->decl_kind() != ebm::VariableDeclKind::CONSTANT || is_nil(var->initial_value) ||
+                    bctx.get_kind(var->initial_value) != ebm::ExpressionKind::LITERAL_STRING) {
+                    return std::nullopt;
+                }
+                MAYBE(string_ref, bctx.get_field<"body.string_value">(var->initial_value));
+                MAYBE(literal, bctx.get(string_ref));
+                return std::string(literal.body.data);
+            };
+            MAYBE(left_bytes, constant_bytes(comparison->left));
+            MAYBE(right_bytes, constant_bytes(comparison->right));
+            if (left_bytes && right_bytes) {
+                return CODE((*left_bytes == *right_bytes) == comparison->equal ? "true" : "false");
+            }
+            // The side read at run time goes on the left.
+            const bool swap = left_bytes.has_value();
+            const auto& seq = swap ? comparison->right : comparison->left;
+            const auto& other = swap ? comparison->left : comparison->right;
+            const auto& other_bytes = swap ? left_bytes : right_bytes;
+            MAYBE(seq_str, bctx.visit(seq.expr));
+            auto value = seq_str.to_string();
+            std::string other_value;
+            std::optional<std::uint64_t> length = other_bytes ? std::optional<std::uint64_t>(other_bytes->size()) : other.length;
+            if (!other_bytes) {
+                MAYBE(other_str, bctx.visit(other.expr));
+                other_value = other_str.to_string();
+            }
+            if (!length) {
+                length = seq.length;
+                if (!length) {
+                    // Two vectors: no length to unroll. Both are streamed and not
+                    // held (ADR 0032), so the default output fails the Wuffs check
+                    // on the missing fields. An error here would drop the whole
+                    // file's inputs from the test results instead.
+                    return pass;
+                }
+            }
+            std::vector<std::string> terms;
+            if (seq.length && *seq.length != *length) {
+                return CODE(comparison->equal ? "false" : "true");
+            }
+            if (!seq.length) {
+                terms.push_back(std::format("({}.length() == {})", value, *length));
+            }
+            if (!other_bytes && !other.length) {
+                terms.push_back(std::format("({}.length() == {})", other_value, *length));
+            }
+            for (std::uint64_t i = 0; i < *length; i++) {
+                if (other_bytes) {
+                    terms.push_back(std::format("({}[{}] == 0x{:02X})", value, i,
+                                                static_cast<unsigned char>((*other_bytes)[i])));
+                }
+                else {
+                    terms.push_back(std::format("({}[{}] == {}[{}])", value, i, other_value, i));
+                }
+            }
+            if (terms.empty()) {
+                return CODE(comparison->equal ? "true" : "false");
+            }
+            std::string joined;
+            for (auto& term : terms) {
+                if (!joined.empty()) {
+                    joined += " and ";
+                }
+                joined += term;
+            }
+            if (comparison->equal) {
+                return CODE("(", joined, ")");
+            }
+            return CODE("(not (", joined, "))");
+        }
         if (bctx.bop != ebm::BinaryOp::left_shift && bctx.bop != ebm::BinaryOp::right_shift) {
             return pass;
         }
@@ -592,12 +985,55 @@ DEFINE_VISITOR(entry_before) {
     // a single place to add per-struct helper fields once Wuffs's function ABI
     // limitation (no array/roarray returns) is worked around for Frame-style
     // PROPERTY_GETTERs. See `wuffs/internal/cgen/func.go:writeOutParamZeroValue`.
+    // Fields of another struct type of this package are written in the
+    // extra-field list `)+(...)`: Wuffs's C codegen initializes each of them as
+    // `self->private_data.f_<name>`, and only an extra field lives in
+    // private_data. Written in the main list, such a field is placed in
+    // private_impl and the C does not compile once the struct has a
+    // private_data at all (any coroutine with locals has one).
+    //
+    // A local variable of a struct type in a method is moved into the receiver's
+    // extra-field list too, as `ebm2wuffs_local_<name>`: a local is zeroed but never
+    // initialized, so a call of its coroutine fails with "initialize not called",
+    // while a field is initialized together with the struct. See lifted_locals.
     config.struct_definition_close_wrapper =
-        [](Context_Statement_STRUCT_DECL&) -> expected<Result> {
+        [collect_hoisted](Context_Statement_STRUCT_DECL& sctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         CodeWriter w;
         w.writeln("    util : base.utility,");
         w.writeln("    ebm2wuffs_empty_buf : array[1] base.u8,");
+        auto& extra = sctx.config().struct_typed_fields;
+        std::unordered_set<std::string> lifted_names;
+        for (auto& stmt : sctx.module().module().statements) {
+            auto func = stmt.body.func_decl();
+            if (!func || get_id(func->parent_format) != get_id(sctx.item_id)) {
+                continue;
+            }
+            MAYBE(hoisted, collect_hoisted(sctx, func->body));
+            for (auto& var : hoisted.vars) {
+                if (!var.struct_typed || sctx.config().lifted_locals.contains(get_id(var.id))) {
+                    continue;
+                }
+                // Locals of different methods may share a name (the decode and the
+                // encode of a format), but each takes its own field.
+                auto field = std::format("ebm2wuffs_local_{}", var.name);
+                if (!lifted_names.insert(field).second) {
+                    field = std::format("ebm2wuffs_local_{}_{}", var.name, get_id(var.id));
+                    lifted_names.insert(field);
+                }
+                sctx.config().lifted_locals.emplace(get_id(var.id), field);
+                CodeWriter fw;
+                fw.writeln(field, " : ", var.type, ",");
+                extra[get_id(sctx.item_id)].push_back(std::move(fw));
+            }
+        }
+        if (auto found = extra.find(get_id(sctx.item_id)); found != extra.end()) {
+            w.writeln(")+(");
+            for (auto& field : found->second) {
+                w.write("    ", field);
+            }
+            extra.erase(found);
+        }
         w.writeln(")");
         return w;
     };
@@ -605,17 +1041,12 @@ DEFINE_VISITOR(entry_before) {
         [&](Context_Statement_STRUCT_DECL& sctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         auto name = sctx.identifier();
-        // Wuffs's C codegen always emits sub-struct ctor calls as
-        // `&self->private_data.f_<name>__initialize(...)`, but a same-package
-        // field whose type is another pub struct is placed in `private_impl`
-        // instead -- the resulting C references a missing private_data member
-        // and the round-trip harness fails to compile (cgen.go:1489-1517 vs
-        // parse.go:492-494). Emitting inner / Variant-alternative structs as
-        // `pri` keeps them in the same package without triggering the
-        // sub-struct init loop. Top-level formats stay `pub` so the API is
-        // still exposed. `parent_struct` is set iff this is an inner composite
-        // (per-arm struct lifted out of an if/match by ebmgen's Variant
-        // lowering).
+        // Inner / Variant-alternative structs are `pri`: they are not part of
+        // the API. Top-level formats stay `pub`. (A field of another struct
+        // type is written in the extra-field list; see
+        // struct_definition_close_wrapper.) `parent_struct` is set iff this is
+        // an inner composite (per-arm struct lifted out of an if/match by
+        // ebmgen's Variant lowering).
         const char* visibility = sctx.struct_decl.parent_struct() ? "pri" : "pub";
         CodeWriter w;
         w.writeln_with_loc(to_any_ref(sctx.item_id), visibility, " struct ", name, "?(");
@@ -638,11 +1069,12 @@ DEFINE_VISITOR(entry_before) {
             }
             auto variant_name = "Variant" + std::to_string(get_id(fctx.field_decl.field_type));
             CodeWriter vw;
-            // `pri` for the same reason as the inner-composite branch in
-            // struct_definition_start_wrapper above: Variant wrappers hold
-            // pub-struct fields whose ctor calls Wuffs would route via
-            // private_data, but they are placed in private_impl.
+            // `pri` like the inner-composite branch in
+            // struct_definition_start_wrapper above.
+            // The alternatives are structs of this package, so they go to the
+            // extra-field list (see struct_definition_close_wrapper).
             vw.writeln("pri struct ", variant_name, "?(");
+            vw.writeln(")+(");
             {
                 auto scope = vw.indent_scope();
                 for (auto& member : struct_members) {
@@ -667,6 +1099,14 @@ DEFINE_VISITOR(entry_before) {
         }
         auto fname = fctx.identifier();
         MAYBE(type, ctx.visit(fctx.field_decl.field_type));
+        // A field of another struct type goes to the extra-field list; see
+        // struct_typed_fields and struct_definition_close_wrapper.
+        if (auto tk = fctx.get_kind(fctx.field_decl.field_type); tk && is_wuffs_struct_kind(*tk)) {
+            CodeWriter fw;
+            fw.writeln(fname, " : ", type.to_writer(), ",");
+            fctx.config().struct_typed_fields[get_id(fctx.field_decl.parent_struct)].push_back(std::move(fw));
+            return CodeWriter{};
+        }
         return CODELINE(fname, " : ", type.to_writer(), ",");
     };
 
@@ -804,36 +1244,6 @@ DEFINE_VISITOR(entry_before) {
         return CODELINE("// TODO(ebm2wuffs): no growable vector; cannot append to ", target.to_string());
     };
 
-    // Shared predicate: does this IOData map to a native Wuffs read_uN/write_uN
-    // primitive? Stateless (captured by value) so it is safe to store in the
-    // config closures, which outlive entry_before. Used by both the IO hooks
-    // and the var-hoist collector so they agree on which reads/writes bypass the
-    // generic byte-shift lowering.
-    auto native_scalar = [](auto& c, const ebm::IOData& io)
-        -> std::optional<std::pair<size_t, std::string>> {
-        using namespace CODEGEN_NAMESPACE;
-        if (io.attribute.is_peek()) {
-            return std::nullopt;
-        }
-        auto kind = c.get_kind(io.data_type);
-        if (!kind || *kind != ebm::TypeKind::UINT) {
-            return std::nullopt;  // signed/other: handled by lowering
-        }
-        auto bits = get_type_size_bit(c, io.data_type);
-        if (!bits) {
-            return std::nullopt;
-        }
-        auto width = ebm2wuffs::wuffs_int_width(*bits);
-        if (!width || *width != *bits) {
-            return std::nullopt;  // non-native width
-        }
-        auto suffix = ebm2wuffs::wuffs_endian_suffix(*width, io.attribute.endian());
-        if (!suffix) {
-            return std::nullopt;
-        }
-        return std::make_pair(*width, *suffix);
-    };
-
     // === IO: scalar integer fast path ===
     // Map byte-aligned 8/16/32/64-bit unsigned reads/writes directly onto Wuffs
     // native primitives, bypassing the generic byte-shift lowering.
@@ -897,6 +1307,35 @@ DEFINE_VISITOR(entry_before) {
         using namespace CODEGEN_NAMESPACE;
         if (rctx.read_data.lowered_statement()) {
             return pass;
+        }
+        // A peek (the look at the terminator of `[..]T :"x"`) takes the next N
+        // bytes without consuming them, so it writes no token. Its `field` is the
+        // vector it ends, so it must be told apart before the streamed VECTOR path
+        // below, which consumes the whole source: the terminator was then never
+        // seen and the loop around it did not stop. Wait until N bytes are there
+        // (a closed source fails with `$short read`), then take them one by one
+        // with peek_u8_at: Wuffs has no peek into a slice.
+        // The peek of all the rest (the run at the end of `[..]u8(0)`), which has
+        // no fixed length, still takes the streamed path below.
+        // TODO(ebm2wuffs): trailing repeat.
+        MAYBE(peek_type, rctx.get(rctx.read_data.data_type));
+        if (auto length = peek_type.body.length(); rctx.read_data.attribute.is_peek() &&
+                                                    peek_type.body.kind == ebm::TypeKind::ARRAY && length && length->value() > 0) {
+            auto n = length->value();
+            CodeWriter w;
+            if (n > 0x10000) {
+                w.writeln("// Wuffs peeks at most 0x10000 bytes (io_reader.peek_u8_at)");
+                w.writeln("return \"#error\"");
+                return w;
+            }
+            auto n_str = std::to_string(n);
+            w.writeln("while args.", io_, ".length() < ", n_str, ", post args.", io_, ".length() >= ", n_str, ", {");
+            w.writeln("    yield? base.\"$short read\"");
+            w.writeln("}");
+            for (std::uint64_t i = 0; i < n; i++) {
+                w.writeln(target.to_writer(), "[", std::to_string(i), "] = args.", io_, ".peek_u8_at(offset: ", std::to_string(i), ")");
+            }
+            return w;
         }
         // Streamed VECTOR (slice) field: omitted from the struct, so emit the
         // bytes as token_writer tokens spanning the source instead of copying into
@@ -1019,140 +1458,20 @@ DEFINE_VISITOR(entry_before) {
     // function, and `var` declarations may not carry an initializer. We emit the
     // bare `var name : type` lines via function_body_prologue, then variable_decl
     // keeps only the assignment at the original location.
-    config.function_body_prologue = [&, native_scalar](Context_Statement_FUNCTION_DECL& fctx) -> expected<Result> {
+    config.function_body_prologue = [&, collect_hoisted](Context_Statement_FUNCTION_DECL& fctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         CodeWriter w;
-        std::unordered_set<std::uint64_t> seen;  // dedup hoisted VARIABLE_DECLs
-        bool needs_navail = false;               // hoist `var ebm_navail` for streamed-vector token loops
-        bool needs_nleft = false;                // hoist `var ebm_nleft` for streamed vectors with a length
-        auto collector =
-            make_visitor<void>(fctx.visitor)
-                .name("WuffsVarHoist")
-                .not_before_or_after()
-                .on([&](auto&& self, Context_Statement_VARIABLE_DECL& vctx) -> expected<void> {
-                    if (!seen.insert(get_id(vctx.item_id)).second) {
-                        return {};  // already hoisted (reachable via multiple paths)
-                    }
-                    if (vctx.var_decl.decl_kind() == ebm::VariableDeclKind::CONSTANT) {
-                        return {};  // emitted in place as `pub const`, not hoisted
-                    }
-                    // Fallible-call results carry an encoder/decoder return type
-                    // that has no Wuffs declaration form; they are emitted as a
-                    // direct `?`-call, so do not hoist a `var` for them.
-                    if (auto tk = vctx.get_kind(vctx.var_decl.var_type);
-                        tk && (*tk == ebm::TypeKind::ENCODER_RETURN ||
-                               *tk == ebm::TypeKind::DECODER_RETURN)) {
-                        return {};
-                    }
-                    auto vname = vctx.identifier();
-                    MAYBE(vtype, vctx.visit(vctx.var_decl.var_type));
-                    w.writeln("var ", vname, " : ", vtype.to_writer());
-                    // The initializer may itself be a statement-bearing expression
-                    // owning further temps; descend into it.
-                    if (!is_nil(vctx.var_decl.initial_value)) {
-                        MAYBE_VOID(_, vctx.visit<void>(self, vctx.var_decl.initial_value));
-                    }
-                    return {};
-                })
-                // The generic child-traversal does not follow expression values,
-                // so explicitly descend into the expressions that may carry a
-                // statement-bearing read/conditional (and thus an owned temp decl).
-                .on([&](auto&& self, Context_Statement_ASSIGNMENT& actx) -> expected<void> {
-                    MAYBE_VOID(_, actx.visit<void>(self, actx.value));
-                    return {};
-                })
-                // READ_DATA / WRITE_DATA reach their loop counters and temporaries
-                // through a lowered IO statement, which generic child-traversal does
-                // not follow. Mirror generation: native scalar IO is intercepted (no
-                // lowering), otherwise descend into the lowered statement.
-                .on([&](auto&& self, Context_Statement_READ_DATA& rctx) -> expected<void> {
-                    // Streamed-vector reads use a hoisted `ebm_navail` scratch (see
-                    // read_data_bytes_io_wrapper). Flag it so the prologue declares it.
-                    if (auto fk = rctx.get_field<"field_decl.field_type.body.kind.optional">(from_weak(rctx.read_data.field));
-                        fk && *fk == ebm::TypeKind::VECTOR) {
-                        needs_navail = true;
-                        if (rctx.read_data.size.ref()) {
-                            needs_nleft = true;  // a vector with a length counts down its bytes
-                        }
-                    }
-                    if (native_scalar(rctx, rctx.read_data)) {
-                        return {};
-                    }
-                    if (auto lw = rctx.read_data.lowered_statement()) {
-                        MAYBE_VOID(_, rctx.visit<void>(self, lw->io_statement.id));
-                    }
-                    return {};
-                })
-                .on([&](auto&& self, Context_Statement_WRITE_DATA& wctx) -> expected<void> {
-                    if (native_scalar(wctx, wctx.write_data)) {
-                        return {};
-                    }
-                    if (auto lw = wctx.write_data.lowered_statement()) {
-                        MAYBE_VOID(_, wctx.visit<void>(self, lw->io_statement.id));
-                    }
-                    return {};
-                })
-                // Statement-bearing expressions own a VARIABLE_DECL (target_stmt)
-                // that lives in no block — it is materialized where the expression
-                // is used. Visit those owned statements so the temp is hoisted.
-                .on([&](auto&& self, Context_Expression_READ_DATA& ectx) -> expected<void> {
-                    MAYBE_VOID(_a, ectx.visit<void>(self, ectx.target_stmt));
-                    MAYBE_VOID(_b, ectx.visit<void>(self, ectx.io_statement));
-                    return {};
-                })
-                .on([&](auto&& self, Context_Expression_CONDITIONAL_STATEMENT& ectx) -> expected<void> {
-                    MAYBE_VOID(_a, ectx.visit<void>(self, ectx.target_stmt));
-                    MAYBE_VOID(_b, ectx.visit<void>(self, ectx.conditional_stmt));
-                    return {};
-                })
-                // IF_STATEMENT condition is an expression; generic child traversal
-                // does not descend into it, so a CONDITIONAL_STATEMENT used as the
-                // condition (and its owned target_stmt) would never be reached.
-                // Explicitly visit the condition expression.
-                .on([&](auto&& self, Context_Statement_IF_STATEMENT& ictx) -> expected<void> {
-                    MAYBE_VOID(_c, ictx.visit<void>(self, ictx.if_statement.condition.cond));
-                    MAYBE_VOID(_t, ictx.visit<void>(self, ictx.if_statement.then_block));
-                    if (!is_nil(ictx.if_statement.else_block)) {
-                        MAYBE_VOID(_e, ictx.visit<void>(self, ictx.if_statement.else_block));
-                    }
-                    return {};
-                })
-                // Multi-step lowered expressions: AVAILABLE / CONDITIONAL chain
-                // down to a CONDITIONAL_STATEMENT whose target_stmt is the temp
-                // we need hoisted. Generic traversal does not follow lowered_expr,
-                // so descend explicitly.
-                .on([&](auto&& self, Context_Expression_AVAILABLE& ectx) -> expected<void> {
-                    if (!is_nil(ectx.lowered_expr.id)) {
-                        MAYBE_VOID(_, ectx.visit<void>(self, ectx.lowered_expr.id));
-                    }
-                    return {};
-                })
-                .on([&](auto&& self, Context_Expression_CONDITIONAL& ectx) -> expected<void> {
-                    if (!is_nil(ectx.lowered_expr.id)) {
-                        MAYBE_VOID(_, ectx.visit<void>(self, ectx.lowered_expr.id));
-                    }
-                    return {};
-                })
-                // LOWERED_IO_STATEMENTS holds a container of LoweredIOStatement,
-                // each carrying its own io_statement (e.g. a BLOCK that owns the
-                // BIT_FIELD_TO_BIT_SHIFT temps). Generic traversal does not descend
-                // into the container; visit each child explicitly so temp decls
-                // inside those blocks get hoisted.
-                .on([&](auto&& self, Context_Statement_LOWERED_IO_STATEMENTS& lctx) -> expected<void> {
-                    for (auto& sub : lctx.lowered_io_statements.container) {
-                        if (!is_nil(sub.io_statement.id)) {
-                            MAYBE_VOID(_, lctx.visit<void>(self, sub.io_statement.id));
-                        }
-                    }
-                    return {};
-                })
-                .on_default_traverse_children()
-                .build();
-        MAYBE_VOID(_, fctx.visit<void>(collector, fctx.func_decl.body));
-        if (needs_navail) {
+        MAYBE(hoisted, collect_hoisted(fctx, fctx.func_decl.body));
+        for (auto& var : hoisted.vars) {
+            if (fctx.config().lifted_locals.contains(get_id(var.id))) {
+                continue;  // a field of the struct (struct_definition_close_wrapper)
+            }
+            w.writeln("var ", var.name, " : ", var.type);
+        }
+        if (hoisted.needs_navail) {
             w.writeln("var ebm_navail : base.u64");
         }
-        if (needs_nleft) {
+        if (hoisted.needs_nleft) {
             w.writeln("var ebm_nleft : base.u64");
         }
         return w;
@@ -1213,7 +1532,11 @@ DEFINE_VISITOR(entry_before) {
         MAYBE(init, vctx.visit(vctx.var_decl.initial_value));
         MAYBE(got, vctx.get_writer());
         w.write(std::move(got.get()));
-        auto vname = vctx.identifier();
+        std::string vname(vctx.identifier());
+        if (auto found = vctx.config().lifted_locals.find(get_id(vctx.item_id));
+            found != vctx.config().lifted_locals.end()) {
+            vname = "this." + found->second;
+        }
         w.writeln(vname, " = ", init.to_writer());
         return w;
     };

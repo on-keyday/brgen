@@ -161,6 +161,86 @@ namespace brgen::nast::backend::codec {
             return {};
         }
 
+        // 式を評価する前に、添字が配列の中にあることを確かめる。範囲の外を読んだ時の
+        // 動きは言語ごとに違う (Go は panic、TS は undefined)。&& / || / 三項の片側は、
+        // skip が真ならその側は評価しないので確かめない。式に添字が無ければ何も出さない。
+        // format の本体の式だけで、手書きの fn の中は見ない。
+        expected<void> check_indexes(NodeAny n, Node<Expr> skip = nullref) {
+            if (!n || n.as_any<Type>()) {
+                return {};
+            }
+            auto b = builder(n);
+            auto either = [&](Node<Expr> l, Node<Expr> r) { return b.join(BinaryOp::logical_or, l, r, b.bool_type()); };
+            auto negate = [&](Node<Expr> e) { return b.not_(e, b.bool_type()); };
+            if (auto bin = n.as_any<Binary>(); bin && (bin.ref(a)->op == BinaryOp::logical_and || bin.ref(a)->op == BinaryOp::logical_or)) {
+                auto l = bin.ref(a)->left;
+                auto r = check_indexes(l, skip);
+                if (!r) {
+                    return r;
+                }
+                return check_indexes(bin.ref(a)->right, either(skip, bin.ref(a)->op == BinaryOp::logical_and ? negate(l) : l));
+            }
+            if (auto c = n.as_any<Cond>()) {
+                auto cond = c.ref(a)->cond;
+                auto r = check_indexes(cond, skip);
+                if (r) {
+                    r = check_indexes(c.ref(a)->then, either(skip, negate(cond)));
+                }
+                if (r) {
+                    r = check_indexes(c.ref(a)->els, either(skip, cond));
+                }
+                return r;
+            }
+            expected<void> r;
+            traverse(a, n, [&](NodeAny child) {
+                if (r) {
+                    r = check_indexes(child, skip);
+                }
+            });
+            auto ix = n.as_any<Index>();
+            if (!r || !ix) {
+                return r;
+            }
+            auto base = ix.ref(a)->base;
+            auto index = ix.ref(a)->index;
+            auto arr = base && base.ref(a)->type ? strip_wrappers(a, base.ref(a)->type).template as_any<ArrayType>() : Node<ArrayType>{};
+            if (!arr || (index.ref(a)->type && has_format_element(strip_wrappers(a, index.ref(a)->type)))) {
+                return r;  // format の値の添字は、式を綴る所が理由を付けて断る
+            }
+            auto len = arr.ref(a)->length;
+            auto fixed = len && !len.template as_any<Range>() ? const_uint(a, tables, len) : std::nullopt;
+            auto at = const_uint(a, tables, index);
+            if (fixed && at && *at < *fixed) {
+                return r;
+            }
+            auto member = a.make<Ident>(b.loc);
+            member->identifier = "length";
+            auto length = a.make<MemberAccess>(b.loc);
+            length->base = base;
+            length->member = member;
+            length->type = b.int_type(64);
+            Node<Expr> ok = b.bin(BinaryOp::less, index, length, b.bool_type());
+            auto it = index.ref(a)->type ? strip_wrappers(a, index.ref(a)->type).template as_any<IntType>() : Node<IntType>{};
+            if (it && it.ref(a)->is_signed) {
+                ok = b.bin(BinaryOp::logical_and, b.bin(BinaryOp::grater_or_eq, index, b.lit(0), b.bool_type()), ok, b.bool_type());
+            }
+            return d().emit_statement(b.assert_(either(skip, ok)));
+        }
+
+        // field の型の長さ、部分範囲の長さ、期待値の中の添字。
+        expected<void> check_field_indexes(Node<Field> f) {
+            if (!current_fn.empty()) {
+                return {};
+            }
+            auto r = check_indexes(lowering::subrange_length(lc, f));
+            auto type = strip_wrappers(a, f.ref(a)->type);
+            while (auto arr = r ? type.template as_any<ArrayType>() : Node<ArrayType>{}) {
+                r = check_indexes(arr.ref(a)->length);
+                type = strip_wrappers(a, arr.ref(a)->element_type);
+            }
+            return r ? check_indexes(field_args(a, f).expected) : r;
+        }
+
         // 文を codec_role (nodes.json が正本、nodegen が全ノードに付いていることを
         // 確かめる) で振り分ける。ノードの種類を足しても役割さえ書けばここは
         // 変わらない。役割を足したら switch が網羅していないと警告が出る。
@@ -174,6 +254,12 @@ namespace brgen::nast::backend::codec {
                 case CodecRole::assign:
                 case CodecRole::check:
                 case CodecRole::error:
+                    if (current_fn.empty()) {
+                        auto r = check_indexes(s);
+                        if (!r) {
+                            return r;
+                        }
+                    }
                     return d().emit_statement(s);
                 case CodecRole::flow:
                     return d().flow(s);  // format の途中で読み書きを終える
@@ -222,6 +308,18 @@ namespace brgen::nast::backend::codec {
             if (decode || name_of(a, f).empty()) {
                 return {};
             }
+            if (layout.find(f)) {
+                // 群の中の format の field。その format の encode を通らないので、ここで見る。
+                for (auto& m : lowering::nested_bit_members(lc, f)) {
+                    if (name_of(a, m.field).empty()) {
+                        continue;
+                    }
+                    auto r = d().width_check(m.field, member_ref(m), 0, m.bits, m.is_signed);
+                    if (!r) {
+                        return r;
+                    }
+                }
+            }
             auto type = strip_wrappers(a, f.ref(a)->type);
             std::size_t depth = 0;
             while (auto arr = type.template as_any<ArrayType>()) {
@@ -241,6 +339,10 @@ namespace brgen::nast::backend::codec {
         expected<void> field_inner(Node<Field> f) {
             if (decode && consumed.contains(f.id())) {
                 return {};
+            }
+            auto checked = check_field_indexes(f);
+            if (!checked) {
+                return checked;
             }
             if (auto* pl = layout.find(f)) {
                 switch (pl->kind) {
@@ -351,6 +453,22 @@ namespace brgen::nast::backend::codec {
             return lowered_field(f, target, nullref, s.bytes);
         }
 
+        // 配列の一番内側の要素が format か。
+        bool has_format_element(Node<Type> t) {
+            while (auto arr = t.as_any<ArrayType>()) {
+                t = strip_wrappers(a, arr.ref(a)->element_type);
+            }
+            auto s = t.as_any<StructType>();
+            return s && s.ref(a)->base.template as_any<Format>();
+        }
+
+        // `[n][n]u16`、`[2][2]Choice`: 要素が配列で、まとめて読めない。array_elements で
+        // 要素を 1 つずつ読み書きする。
+        bool by_element(Node<ArrayType> arr) {
+            auto elem = strip_wrappers(a, arr.ref(a)->element_type);
+            return elem.template as_any<ArrayType>() && (has_format_element(elem) || !lowering::byte_width(lc, arr.ref(a)->element_type));
+        }
+
         // 配列。末尾まで / 入れ子 format の要素は既定を持たない。固定幅の要素は
         // 要素の数 * 幅のバイトを揃えて lower_field_* の文 (要素のループ) を綴る。
         expected<void> array(Node<Field> f, Node<ArrayType> arr) {
@@ -364,10 +482,24 @@ namespace brgen::nast::backend::codec {
                 }
                 return d().array_until_end(f, arr, target_of(f), follow);
             }
+            const auto args = field_args(a, f);
             if (auto s = elem.as_any<StructType>(); s && s.ref(a)->base.as_any<Format>()) {
+                if (named_args(f) || args.positional) {
+                    return unexpect_loc_error(f, "array of formats with arguments");
+                }
                 return d().nested_array(f, arr, target_of(f));
             }
             auto width = lowering::byte_width(lc, arr.ref(a)->element_type);
+            if (by_element(arr)) {
+                if (named_args(f) || args.positional) {
+                    return unexpect_loc_error(f, "array of arrays with arguments");
+                }
+                auto target = target_of(f);
+                if (!target) {
+                    return unexpect_loc_error(f, "unnamed array of arrays");
+                }
+                return d().array_elements(f, arr, target, 0);
+            }
             if (!width) {
                 return unexpect_loc_error(f, "array element has no fixed byte width");
             }
@@ -561,7 +693,32 @@ namespace brgen::nast::backend::codec {
             return {};
         }
 
+        // 群の中の format の値を、中の field に代入する前に作る口。path はその format の
+        // field まで。既定は何もしない (値が最初から在る言語)。
+        expected<void> prepare_nested_bits(Node<Field>, Node<Expr>) {
+            return {};
+        }
+
         expected<void> prepare_bits(Node<Field> f, Node<Expr> target) {
+            if (decode && target) {
+                std::set<std::vector<std::uint32_t>> made;
+                for (auto& m : lowering::nested_bit_members(lc, f)) {
+                    for (std::size_t n = 1; n < m.path.size(); n++) {
+                        auto path = std::span(m.path).first(n);
+                        std::vector<std::uint32_t> key;
+                        for (auto p : path) {
+                            key.push_back(p.id());
+                        }
+                        if (!made.insert(key).second) {
+                            continue;
+                        }
+                        auto r = d().prepare_nested_bits(path.back(), lowering::nested_bit_ref(lc, path, target));
+                        if (!r) {
+                            return r;
+                        }
+                    }
+                }
+            }
             auto array = lowering::bit_array(lc, f);
             if (!array || !target) {
                 return {};
@@ -575,6 +732,9 @@ namespace brgen::nast::backend::codec {
 
         // 群の一員 (名前のある field) の値を指す式。
         Node<Expr> member_ref(const lowering::BitGroupMember& m) {
+            if (!m.path.empty()) {
+                return lowering::nested_bit_ref(lc, m.path, lowering::field_ref(lc, m.path.front()));
+            }
             auto ref = lowering::field_ref(lc, m.field);
             if (!m.element) {
                 return ref;
@@ -887,8 +1047,17 @@ namespace brgen::nast::backend::codec {
                     return {};
                 case CodecRole::expression:
                     return fn_expression(s.as_any<Expr>());
-                case CodecRole::field:
-                    return unexpect_loc_error(s, "field inside a custom encode / decode function");
+                case CodecRole::field: {
+                    // `:"<"` は値を持たない: その場で読んで比べる / 書く。値を持つ field は
+                    // format の field ではないので、置き場所が無い。
+                    auto f = s.as_any<Field>();
+                    auto args = field_args(a, f);
+                    if (name_of(a, f).empty() && !args.named && !args.positional &&
+                        lowering::literal_bytes(lc, strip_wrappers(a, f.ref(a)->type))) {
+                        return field(f);
+                    }
+                    return unexpect_loc_error(s, "field inside a custom encode / decode function that is not a string literal");
+                }
                 case CodecRole::not_statement:
                     break;
             }
@@ -1048,6 +1217,22 @@ namespace brgen::nast::backend::codec {
                     return unexpect_loc_error(cond, "cannot lower match to if");
                 }
                 cond = lowered;
+            }
+            if (current_fn.empty()) {
+                // 2 つ目からの条件は、手前が全部偽の時だけ評価する。
+                Node<Expr> skip;
+                auto b = builder(cond);
+                for (auto& blk : cond.ref(a)->blocks) {
+                    auto cs = blk.as_any<ConditionalStatement>();
+                    if (!cs || is_default_cond(a, cs.ref(a)->condition)) {
+                        break;
+                    }
+                    auto r = check_indexes(cs.ref(a)->condition, skip);
+                    if (!r) {
+                        return r;
+                    }
+                    skip = b.join(BinaryOp::logical_or, skip, cs.ref(a)->condition, b.bool_type());
+                }
             }
             bool first = true;
             bool has_else = false;

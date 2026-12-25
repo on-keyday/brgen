@@ -1,4 +1,5 @@
-# source: MS-SMB2 §2.2.1.1 (SYNC header), §2.2.1.2 (ASYNC header), §2.2.1 Command values (fetched 2026-04-23)
+# source: MS-SMB2 "SMB2 Packet Header - SYNC" (https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-smb2/fb188936-5050-48d3-b350-dc43059638a4)
+# and "SMB2 Packet Header - ASYNC" (https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-smb2/ea4560b7-90da-4803-82b5-344754b92a79): the fields, Flags and Command (fetched 2026-04-23, Flags again 2026-12-25)
 # scope: SMB2 packet header (64 bytes), both SYNC and ASYNC forms, discriminated by SMB2_FLAGS_ASYNC_COMMAND bit; Command enumeration
 # out-of-scope: per-command request/response bodies (NEGOTIATE/CREATE/READ/etc.), compound chain resolution via NextCommand offset, message signing verification
 # note: All multi-byte integers are little-endian (Microsoft convention). NextCommand holds an offset to the next SMB2 header in a compound chain (0 if not compounded or last).
@@ -28,8 +29,22 @@ enum SMB2Command:
     OPLOCK_BREAK = 0x0012
     SERVER_TO_CLIENT_NOTIFICATION = 0x0013
 
+format SMB2Flags:
+    # Flags of the SMB2 packet header (4 bytes), from the lowest bit
+    config.type = u32
+    input.bit_order = config.bit_order.lsb
+    server_to_redir :u1                    # 0x00000001 SMB2_FLAGS_SERVER_TO_REDIR: a response
+    async_command :u1                      # 0x00000002 SMB2_FLAGS_ASYNC_COMMAND: the ASYNC header
+    related_operations :u1                 # 0x00000004 SMB2_FLAGS_RELATED_OPERATIONS: in a compound chain
+    signed_packet :u1                      # 0x00000008 SMB2_FLAGS_SIGNED
+    priority_mask :u3                      # 0x00000070 SMB2_FLAGS_PRIORITY_MASK: priority 0..7 (SMB 3.1.1 only)
+    reserved1 :u21
+    dfs_operations :u1                     # 0x10000000 SMB2_FLAGS_DFS_OPERATIONS
+    replay_operation :u1                   # 0x20000000 SMB2_FLAGS_REPLAY_OPERATION
+    reserved2 :u2
+
 format SMB2Header:
-    # §2.2.1 common header; ASYNC/SYNC variant selected by Flags bit 1 (SMB2_FLAGS_ASYNC_COMMAND = 0x00000002)
+    # the header common to SYNC and ASYNC; Flags.async_command selects the form
     protocol_id :"\xfeSMB"                 # 0xFE 'S' 'M' 'B' on wire
     structure_size :u16
     structure_size == 64
@@ -37,30 +52,15 @@ format SMB2Header:
     channel_sequence_or_status :u32        # Request: ChannelSequence(2)+Reserved(2) in 3.x, Status(4) in 2.0.2/2.1. Response: always Status.
     command :SMB2Command
     credit_request_response :u16
-    flags :u32                             # SMB2_FLAGS_* bit field
+    flags :SMB2Flags
     next_command :u32                      # offset (from this header start) to next SMB2 header in compound chain; 0 if none
     message_id :u64
-    if (flags & 0x00000002) != 0:
-        # ASYNC form (§2.2.1.2)
+    if flags.async_command == 1:
+        # "SMB2 Packet Header - ASYNC"
         async_id :u64
     else:
-        # SYNC form (§2.2.1.1)
+        # "SMB2 Packet Header - SYNC"
         reserved :u32
         tree_id :u32
     session_id :u64
     signature :[16]u8                      # 0 if not signed; otherwise per §3.1.5.1
-
-    fn is_response() -> bool:
-        return (flags & 0x00000001) != 0   # SMB2_FLAGS_SERVER_TO_REDIR
-
-    fn is_async() -> bool:
-        return (flags & 0x00000002) != 0   # SMB2_FLAGS_ASYNC_COMMAND
-
-    fn is_related() -> bool:
-        return (flags & 0x00000004) != 0   # SMB2_FLAGS_RELATED_OPERATIONS (compound chain)
-
-    fn is_signed() -> bool:
-        return (flags & 0x00000008) != 0   # SMB2_FLAGS_SIGNED
-
-    fn is_dfs_op() -> bool:
-        return (flags & 0x10000000) != 0   # SMB2_FLAGS_DFS_OPERATIONS

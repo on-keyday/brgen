@@ -1,0 +1,68 @@
+# A format inside a group of bits, at a place that is not a byte boundary.
+
+enum Kind:
+    :u2
+    a = 0
+    b = 1
+    c = 2
+
+format Part:
+    x :u3
+    kind :Kind
+    :u1(1)
+    y :i2
+
+format Deep:
+    part :Part
+
+# 16 bits
+format Two:
+    head :u4
+    part :Part
+    tail :u4
+
+# 24 bits, with the same format twice
+format Three:
+    head :u4
+    one :Part
+    two :Deep
+    tail :u4
+
+format Little:
+    input.bit_order = config.bit_order.lsb
+    input.endian = config.endian.little
+    x :u3
+    y :u5
+
+format TwoLittle:
+    input.bit_order = config.bit_order.lsb
+    input.endian = config.endian.little
+    head :u4
+    part :Little
+    tail :u4
+
+# The group goes across a branch.
+format Across:
+    sel :u4
+    part :Part
+    if sel == 1:
+        a :u4
+    else:
+        b :u12
+    end :u8
+
+# The order of the bits changes inside the group.
+format OtherOrder:
+    head :u4
+    part :Little
+    tail :u4
+
+format Checked:
+    x :u8
+    x < 5
+
+# The check would have to run in the middle of the group.
+format HasCheck:
+    head :u4
+    part :Checked
+    tail :u4

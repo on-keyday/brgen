@@ -52,6 +52,7 @@ PHP では、2^63 の literal に付けた `-` の結果が float になる。�
 その代わり、書き込みの検査だけだった時に比べた encode の時間 (7 回の中央値) は、BGP UPDATE で Lua 1.09 倍、PHP 1.13 倍、
 50 個の LSA header の OSPFv3 database description で Lua 1.07 倍、PHP 1.12 倍になった。
 検査を外す道 (下記) は残る。
+PHP で検査を 1 回の比較にする形 (値を 1 度読み、`if ($v < low || $v > high)`) も試したが、CPU 時間 15 回の中央値で BGP 1.106 倍、OSPFv3 1.112 倍 (if 2 つの今の形は 1.118 倍と 1.105 倍) と差が無く、入れていない。
 
 検査を出すかどうかは knob が決め、どう書くかは言語が別の hook (`int_range_check_custom`) で変えてよい。
 Python は `if not (0 <= v <= max)` と書き、値を 1 回だけ読む (if 2 つの形より encode が速い)。

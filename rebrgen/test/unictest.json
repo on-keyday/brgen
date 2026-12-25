@@ -62,6 +62,9 @@
         },
         {
             "file": "$WORK_DIR/src/ebmcg/ebm2php/unictest_runner.json"
+        },
+        {
+            "file": "$WORK_DIR/src/ebmcg/ebm2swift/unictest_runner.json"
         }
     ],
     "inputs": [

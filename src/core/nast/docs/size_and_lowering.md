@@ -1348,8 +1348,8 @@ lowering の文の形を**無条件に**使い、ebm2go より劣化した出力
   残し (`checks_of`)、バイト数を `count_bytes` に渡す。バッファを作らないので
   確保は無く、encode が断る値はここでも同じ error で断る
 
-検証は unictest。`rebrgen/test/unictest_nast.json` (CI の `test/unictest.json`
-とは別) と `unictest_setup.py` の nast2 の分岐で、nast の実行ファイルに .bgn を
+検証は unictest。`rebrgen/test/unictest_nast.json` (CI では `test/unictest.json` の
+runner と並べて shard にする。ADR 0054) と `unictest_setup.py` の nast2 の分岐で、nast の実行ファイルに .bgn を
 直に渡し、テストは ebm2go の `unictest.py` を使う:
 
 ```
@@ -1456,27 +1456,28 @@ format のメソッドと、format の値を整数として読む所 (暗黙の�
 - 整数との比較 (`length != 3`) は拾わずに断る。元の front end が型の誤りとして拒否する形
 - 未決: nast の typer は format と整数の比較を拒否しない (元の typing は拒否する)。
   typer でも拒否するか
-- 整数の要る所に来た format の値は、配列の長さ以外は全部断る。元の front end が
-  受け付ける形も拒否する形も同じに扱う (黙ってコンパイルできない Go を出さない)。
+- 整数か enum への明示の変換 (`u64(len)`、`E(len)`) も同じ cast method を呼んでから
+  変換する (`uint8(t.Flags.u64())`)。ebmgen の add_cast_func と同じ意味で、違いは候補が
+  2 つ以上で決まらない時に断ることだけ。cast method の無い format は断る
+- 整数の要る所に来た format の値は、配列の長さと明示の変換以外は全部断る。元の front end
+  が受け付ける形も拒否する形も同じに扱う (黙ってコンパイルできない Go を出さない)。
   確認は testdata/format_value.bgn と backends/go/refuse_test.cmake (ctest の
   nast2go_refuse_format_value)
 
   | 形 | 例 | 断る文 | src2json |
   |---|---|---|---|
-  | 明示の変換 | `u64(len)` | conversion of a value of format F to T | 通す |
   | 演算 / 比較 | `len + 1`、`len != 3` | `op` between a value of format F and an integer | `+` は通す、`&` と比較は拒否 |
   | fn の引数 | `take(len)` | argument N of f is a value of format F | 拒否 (type mismatch) |
   | 戻り値 | `return len` (u64 を返す fn) | return of a value of format F from a fn that returns T | 通す |
   | 代入 | `x = len` (x :u64) | assignment of a value of format F to a variable of another type | 拒否 |
   | 添字 | `tbl[len]` | index by a value of format F | 通す |
-  | enum への変換 | `E(len)` | conversion of F to E | 通す |
 
   同じ format への変換 (`Chunk(c)`) と、format 型の引数 (その fn は別の理由で断る) は
   対象外。example/ と rebrgen/src/test の 356 file で出力が変わったのは quic_frame の
   StreamFrame / DatagramFrame の skip の理由だけ (`u8(hdr.type)`、hdr.type :VarInt。
   前から別の理由で断っていた)
 
-暗黙の変換の段階 C (上の表の、配列の長さ以外の所で cast method を呼ぶ) は調査済み・未着手:
+暗黙の変換の段階 C (上の表の所でも cast method を呼ぶ) は調査済み・未着手:
 
 - 確かめたこと
   - 元の front end: cast method の条件は ast/parse.cpp:1567-1591 の is_cast (引数 0、
@@ -1497,7 +1498,7 @@ format のメソッドと、format の値を整数として読む所 (暗黙の�
     代入の所からも呼ぶ。表は今の LoweredImplicitInt のままで足りる見込み
   - 欲しい型は typer が決める。演算は common_type と同じ規則にするため、typer が
     format と整数の組を受け付け、その結果の型を残す変更が要る (bind/typer)
-  - 添字と enum への変換は、元の front end と ebm2go の扱いが揃っていないので断った
+  - 添字は、元の front end と ebm2go の扱いが揃っていないので断った
     まま (ユーザーに渡す論点)
 
 ### nast2ts (2026-12-24 開始、`backends/ts`)
@@ -1535,8 +1536,8 @@ feature_test/recurse_defs (定数の循環、.bgn 側) だけ。型の検査 (ts
 実行時に決まるバイト順 (2026-12-24)。`input.endian = ...` の位置 (Walker の `directive()`)
 で `lowering::lower_endian_variable` の `endian<id>` を `const endian<id> = <little なら true>`
 として置き、その指定が効く field は `DataView` の little 引数にこの変数を渡す。値は
-`config.endian.big / little / native` とその三項だけを受ける (bool の値 — omg_cdr の
-`input.endian = endian.is_little_endian` — は bind が意味を決めていないので理由つきで断る)。
+`config.endian.big / little / native` とその三項、bool の値 (omg_cdr の
+`input.endian = endian.is_little_endian`。true が little) を受ける。
 変数は指定の書かれた block に置くので、届く範囲は bind の「endian のスコープ」と同じ
 (腕の中の指定は腕の外の field に効かない、入れ子の format に引き継がない)。
 example/bpf.bgn の BPFHeader は `config.endian = ...` と書いていて、これは parse で
@@ -1586,7 +1587,7 @@ format のメソッドと暗黙の変換の段階 1 (2026-12-24、gen/nast-go-me
   (`fn Leb_u64()` があれば `Leb_u64_`)。メソッドどうし (format `X_a` の `b` と format `X` の
   `a_b`) は、ノードの順で先のものが名前を取り、後のものに `_` を足す
 - 配列の長さに来た format の値は LoweredImplicitInt の呼び出し (`Leb_u64(v.len)`) にする。
-  整数との演算 / 比較、明示の変換、fn の引数、戻り値、代入、添字、enum への変換に来た
+  整数との演算 / 比較、fn の引数、戻り値、代入、添字に来た
   format の値は nast2go と同じ文で断る (型の名前だけが TS の綴り: `to number`)。確認は
   ctest の nast2ts_refuse_format_value
 - corpus: skip 727 → 713。生成できるようになったのは asn1 の Len、id3v2 の ID3v2Frame、

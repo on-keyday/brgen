@@ -5182,5 +5182,61 @@
         "source": "$WORK_DIR/src/test/btf_header_and_type.bgn",
         "failure_case": false,
         "hex": true
+    },
+    {
+        "name": "tds_prelogin_header",
+        "binary": "$WORK_DIR/test/binary_data/tds_prelogin_header.dat",
+        "format_name": "TdsHeader",
+        "source": "$WORK_DIR/../example/net_app/tds.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "tds_reset_connection_header",
+        "binary": "$WORK_DIR/test/binary_data/tds_reset_connection_header.dat",
+        "format_name": "TdsHeader",
+        "source": "$WORK_DIR/../example/net_app/tds.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "smb2_sync_negotiate",
+        "binary": "$WORK_DIR/test/binary_data/smb2_sync_negotiate.dat",
+        "format_name": "SMB2Header",
+        "source": "$WORK_DIR/../example/net_app/smb2_header.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "smb2_async_pending",
+        "binary": "$WORK_DIR/test/binary_data/smb2_async_pending.dat",
+        "format_name": "SMB2Header",
+        "source": "$WORK_DIR/../example/net_app/smb2_header.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "openexr_scanline_version",
+        "binary": "$WORK_DIR/test/binary_data/openexr_scanline_version.dat",
+        "format_name": "ExrFileMagicAndVersion",
+        "source": "$WORK_DIR/../example/openexr.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "openexr_tiled_version",
+        "binary": "$WORK_DIR/test/binary_data/openexr_tiled_version.dat",
+        "format_name": "ExrFileMagicAndVersion",
+        "source": "$WORK_DIR/../example/openexr.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "openexr_multipart_deep_version",
+        "binary": "$WORK_DIR/test/binary_data/openexr_multipart_deep_version.dat",
+        "format_name": "ExrFileMagicAndVersion",
+        "source": "$WORK_DIR/../example/openexr.bgn",
+        "failure_case": false,
+        "hex": true
     }
 ]

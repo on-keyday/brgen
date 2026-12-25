@@ -16,7 +16,7 @@ rebrgen was originally a separate repository, but is now integrated into the brg
 - **ebmgen** (`src/ebmgen/`) — converts brgen AST (or `.bgn` directly, via libs2j) to EBM, with IR transform passes and an interactive query engine.
 - **ebmcodegen** (`src/ebmcodegen/`) — a meta-generator that produces the visitor-based skeleton for each `ebm2<lang>` tool. Developers implement only language-specific visitor hooks.
 - **ebm2\<lang\>** — the generated code generators:
-  - `src/ebmcg/` (target source code generators): C, C++, C#, Go, Java, LLVM IR, Lua (5.3 or later; not LuaJIT or Lua 5.1), P4, PHP (8.1 or later), Python, Ruby, Rust, TypeScript, Wuffs, Z3, Zig
+  - `src/ebmcg/` (target source code generators): C, C++, C#, Go, Java, LLVM IR, Lua (5.3 or later; not LuaJIT or Lua 5.1), P4, PHP (8.1 or later), Python, Ruby, Rust, Swift (5.5 or later), TypeScript, Wuffs, Z3, Zig
   - `src/ebmip/` (non-source-code backends): `ebm2json` (serialization), `ebm2ascii` (visualization), `ebm2rmw` (interpreter, used for structured fuzzing)
 
 Maturity varies per language; see the [status page](https://on-keyday.github.io/brgen/doc/docs/rebrgen/status/) and the unictest results below.

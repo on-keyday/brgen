@@ -98,9 +98,25 @@ namespace brgen::nast::lowering {
     void pick_implicit_ints(Context& c, NodeAny root) {
         auto& a = c.a;
         std::vector<Node<ArrayType>> arrays;
+        struct Conversion {
+            Node<Arguments> args;
+            Node<Type> to;
+        };
+        std::vector<Conversion> conversions;
         visit_all(a, root, [&](NodeAny n) {
             if (auto arr = n.as_any<ArrayType>()) {
                 arrays.push_back(arr);
+            }
+            else if (auto cast = n.as_any<Cast>()) {
+                conversions.push_back({cast.ref(a)->arguments, cast.ref(a)->type});
+            }
+            else if (auto call = n.as_any<Call>()) {
+                // `Enum(x)`: typer は呼び出しの型を enum にしている
+                auto ref = strip_paren(a, call.ref(a)->callee).as_any<Reference>();
+                auto* res = ref ? c.tables.table<Resolution>().get(ref.ref(a)->name) : nullptr;
+                if (res && res->target.as_any<Enum>()) {
+                    conversions.push_back({call.ref(a)->arguments, call.ref(a)->type});
+                }
             }
             return true;
         });
@@ -110,6 +126,20 @@ namespace brgen::nast::lowering {
             if (len && !len.as_any<Range>()) {
                 lower_implicit_int(c, len, nullref);
             }
+        }
+        for (auto& conv : conversions) {
+            if (!conv.args || !conv.to || conv.args.ref(a)->arguments.size() != 1) {
+                continue;
+            }
+            auto to = strip_wrappers(a, conv.to);
+            if (auto e = to.as_any<EnumType>()) {
+                auto base = e.ref(a)->base;
+                to = base && base.ref(a)->base_type ? strip_wrappers(a, base.ref(a)->base_type) : Node<Type>{};
+            }
+            else if (!to.as_any<IntType>()) {
+                continue;
+            }
+            lower_implicit_int(c, conv.args.ref(a)->arguments[0].ref(a)->value, to);
         }
     }
 

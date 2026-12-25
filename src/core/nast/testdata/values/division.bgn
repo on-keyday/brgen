@@ -1,0 +1,27 @@
+# Integer division rounds toward zero, and the remainder has the sign of the dividend.
+
+format Division:
+    a :i8
+    b :i8
+    b != 0
+    q :i8
+    q == a / b
+    r :i8
+    r == a % b
+
+format WideDivision:
+    a :i32
+    b :i32
+    b != 0
+    q :i32
+    q == a / b
+
+# A `/` after a call or an index is a division, not the start of a regular expression.
+format AfterCall:
+    a :[2]u8
+    q :u8
+    q == u8(a[0]) / u8(a[1])
+    r :u8
+    r == a[0] / a[1]
+    s :u8
+    s == (a[0]) / a[1]

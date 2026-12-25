@@ -15,7 +15,7 @@ fields behind setters too.
 
 Usage (from rebrgen/, after the tools are built into tool/):
 
-    python test/encode_range/run.py [-l python,ruby,ts,ts-bigint,java,scala,csharp,cpp,c,lua,php] [--keep] [--ebmgen PATH]
+    python test/encode_range/run.py [-l python,ruby,ts,ts-bigint,java,scala,csharp,cpp,c,lua,php,swift] [--keep] [--ebmgen PATH]
 
 ts-bigint is ebm2ts with --use-bigint, where an integer of more than 32 bits is a bigint.
 """
@@ -31,7 +31,7 @@ import tempfile
 
 HERE = pl.Path(__file__).resolve().parent
 WORK_DIR = HERE.parent.parent
-LANGUAGES = ["python", "ruby", "ts", "ts-bigint", "java", "scala", "csharp", "cpp", "c", "lua", "php"]
+LANGUAGES = ["python", "ruby", "ts", "ts-bigint", "java", "scala", "csharp", "cpp", "c", "lua", "php", "swift"]
 
 # (format, field, index in an array field, value, the encode succeeds)
 CASES = [
@@ -115,6 +115,9 @@ STORAGE = {
             "k": U32, "l": (True, 8), "m": (False, 8), "s": S64, "w": S64, "t": U64, "v": U64, "y": U64},
     "c": {"c": (False, 8), "d": (True, 16), "e": S32, "f": (False, 16), "n": U32,
           "s": S64, "w": S64, "t": U64, "v": U64, "y": U64},
+    "swift": {"a": U32, "b": S32, "c": (False, 8), "d": (True, 16), "e": (False, 8), "f": (False, 16), "n": U32,
+              "g": (False, 8), "h": (True, 8), "inner.p": (False, 8), "inner.k": (False, 8), "inner.q": (True, 8),
+              "k": U32, "l": (True, 8), "m": (False, 8), "s": S64, "w": S64, "t": U64, "v": U64, "y": U64},
 }
 
 
@@ -389,8 +392,22 @@ def run_php(dir: pl.Path, ebm: pl.Path) -> list:
     return [[shutil.which("php") or os.environ.get("PHP") or "php", "main.php"]]
 
 
+def run_swift(dir: pl.Path, ebm: pl.Path) -> list:
+    (dir / "probe.swift").write_bytes(generate("swift", ebm))
+    lines = ["func t(_ name: String, _ body: () throws -> [UInt8]) {",
+             "    do {", "        _ = try body()", '        print("CASE \\(name) ok")',
+             "    } catch {", '        print("CASE \\(name) fail \\(error)")', "    }", "}"]
+    for name, fmt, field, index, value, _ in cases("swift"):
+        enum = {"e": "E", "inner.k": "K"}.get(field)
+        v = f"{enum}(rawValue: {value})" if enum else str(value)
+        lines.append(f't("{name}") {{ let o = {fmt}(); {lvalue("o", field, index)} = {v}; return try o.encode() }}')
+    (dir / "main.swift").write_text("\n".join(lines) + "\n")
+    return [["swiftc", "-module-cache-path", dir / "module_cache", "-o", dir / "main", dir / "main.swift", dir / "probe.swift"], [dir / "main"]]
+
+
 RUNNERS = {"python": run_python, "ruby": run_ruby, "ts": run_ts, "ts-bigint": lambda dir, ebm: run_ts(dir, ebm, bigint=True), "java": run_java, "scala": run_scala,
-           "csharp": run_csharp, "cpp": run_cpp, "c": run_c, "lua": run_lua, "php": run_php}
+           "csharp": run_csharp, "cpp": run_cpp, "c": run_c, "lua": run_lua, "php": run_php,
+           "swift": run_swift}
 
 
 GENERATOR_FLAGS = []

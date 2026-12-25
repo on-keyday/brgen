@@ -1,4 +1,4 @@
-"""Emit CI shards as a JSON array of ``{"runner", "option_set"}`` objects.
+"""Emit CI shards as a JSON array of ``{"runner", "option_set", "config"}`` objects.
 
 Used by CI to build a dynamic matrix that parallelizes each runner *per option
 set* (e.g. ebm2rust's std-io / zero-copy / async / async-zero-copy each become
@@ -9,20 +9,23 @@ A runner that declares no option sets yields a single shard with an empty
 ``option_set``; CI omits the ``--target-option-set`` filter in that case so the
 runner's default set runs. The runner name and option-set names are read from
 each referenced ``unictest_runner.json`` so we stay robust against renames.
+
+``config`` is the test config that declares the runner. The results of all
+shards are merged into one file whose rows are identified by the runner and the
+option set, so a pair declared twice is an error.
 """
 import json
 import pathlib as pl
 import sys
 
-DEFAULT_CONFIG = pl.Path("test/unictest.json")
+DEFAULT_CONFIGS = [pl.Path("test/unictest.json"), pl.Path("test/unictest_nast.json")]
 
 
 def resolve_file(entry_file: str, work_dir: pl.Path) -> pl.Path:
     return pl.Path(entry_file.replace("$WORK_DIR", str(work_dir))).resolve()
 
 
-def main() -> int:
-    config_path = pl.Path(sys.argv[1]) if len(sys.argv) > 1 else DEFAULT_CONFIG
+def list_shards(config_path: pl.Path) -> list[dict]:
     work_dir = config_path.resolve().parent.parent
 
     with open(config_path, "r", encoding="utf-8") as f:
@@ -33,16 +36,34 @@ def main() -> int:
         runner_file = resolve_file(entry["file"], work_dir)
         with open(runner_file, "r", encoding="utf-8") as f:
             runner = json.load(f)
-        name = runner["name"]
-        option_sets = runner.get("option_sets") or []
-        if option_sets:
-            for option_set in option_sets:
-                shards.append({"runner": name, "option_set": option_set["name"]})
-        else:
-            # No declared option sets: one shard, no option-set filter.
-            shards.append({"runner": name, "option_set": ""})
+        # No declared option sets: one shard, no option-set filter.
+        option_sets = [o["name"] for o in runner.get("option_sets") or []] or [""]
+        for option_set in option_sets:
+            shards.append(
+                {
+                    "runner": runner["name"],
+                    "option_set": option_set,
+                    "config": config_path.as_posix(),
+                }
+            )
+    return shards
 
-    json.dump(shards, sys.stdout)
+
+def main() -> int:
+    configs = [pl.Path(p) for p in sys.argv[1:]] or DEFAULT_CONFIGS
+    shards = {}
+    for shard in (s for config in configs for s in list_shards(config)):
+        key = (shard["runner"], shard["option_set"])
+        if key in shards:
+            print(
+                f"error: runner {key[0]} with option set '{key[1]}' is in both "
+                f"{shards[key]['config']} and {shard['config']}",
+                file=sys.stderr,
+            )
+            return 1
+        shards[key] = shard
+
+    json.dump(list(shards.values()), sys.stdout)
     return 0
 
 

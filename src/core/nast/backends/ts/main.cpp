@@ -597,6 +597,11 @@ namespace {
                     return p ? p->type_node : f.ref(a)->type;
                 }
             }
+            if (auto m = s.as_any<MemberAccess>()) {
+                if (auto* p = member_place(m)) {
+                    return p->type_node;
+                }
+            }
             return e ? e.ref(a)->type : Node<Type>{};
         }
         expected<Val> expr(Node<Expr> e);
@@ -811,6 +816,9 @@ namespace {
         }
         if (auto s = t.as_any<StructType>()) {
             if (auto f = s.ref(a)->base.as_any<Format>()) {
+                if (name_of(a, f).empty()) {
+                    return unexpect_loc_error(f, "format without a name in the type of a field");
+                }
                 return type_name_of(name_of(a, f));
             }
             if (auto st = s.ref(a)->base.as_any<State>()) {
@@ -1345,9 +1353,8 @@ namespace {
                 return unexpect_loc_error(e, "conversion with other than one argument");
             }
             auto value = args->arguments[0].ref(a)->value;
-            if (auto vf = value.ref(a)->type ? format_of(a, value.ref(a)->type) : Node<Format>{}; vf && cast_enum) {
-                // format の値を enum に変換する所は暗黙の変換の段階 1 に入っていない。
-                return unexpect_loc_error(e, "conversion of {} to {}", type_name_of(name_of(a, vf)), name_of(a, cast_enum));
+            if (auto f = format_value(value); f && cast_enum) {
+                return unexpect_loc_error(e, "conversion of a value of format {} to {}", name_of(a, f), name_of(a, cast_enum));
             }
             if (auto f = format_value(value); f && format_of(a, cast_type) != f) {
                 MAYBE(to, type_name(cast_type));
@@ -1365,7 +1372,7 @@ namespace {
                 // 配列 / format への変換は、TS で同じ型になるもの (`<[]u8>(固定長の u8 配列)`、
                 // `<Chunk>(c)`) だけ。値はそのまま。
                 MAYBE(want, type_name(tt));
-                auto vt = value.ref(a)->type;
+                auto vt = type_of(value);
                 auto have = vt ? type_name(vt) : expected<std::string>(want + "?");
                 if (!have || *have != want) {
                     return unexpect_loc_error(e, "conversion to {} from a value of another TypeScript type", want);
@@ -1973,28 +1980,6 @@ namespace {
             return mode == Mode::count ? "c.n" : "w.off";
         }
 
-        // `input.endian = ...` の値 (config.endian.* とその三項) を「little か」の boolean に綴る。
-        expected<std::string> endian_value(Node<Expr> e) {
-            auto s = strip_paren(a, e);
-            if (auto c = s.as_any<Cond>()) {
-                MAYBE(cond, p.expr(c.ref(a)->cond));
-                MAYBE(then, endian_value(c.ref(a)->then));
-                MAYBE(els, endian_value(c.ref(a)->els));
-                return std::format("({} ? {} : {})", cond.text, then, els);
-            }
-            auto text = unparse_node(a, s);
-            if (text == "config.endian.little") {
-                return std::string("true");
-            }
-            if (text == "config.endian.big") {
-                return std::string("false");
-            }
-            if (text == "config.endian.native") {
-                return std::string("nativeLittle");
-            }
-            return unexpect_loc_error(e, "input.endian set to {} (only config.endian.big / little / native and conditionals of them are supported)", text);
-        }
-
         // 順の指定の位置。実行時に決まる順を読む field のために endian<id> を置く
         // (lowering/endian_variable。値は代入の位置で 1 度だけ評価する)。endian<id> は
         // little なら true。スコープは bind の EndianScope が決めていて、腕の中の指定は
@@ -2008,12 +1993,17 @@ namespace {
             if (!var) {
                 return {};
             }
-            MAYBE(v, endian_value(var->value));
+            auto little = lowering::is_little_value(lc, var->value);
+            if (!little) {
+                return unexpect_loc_error(s, "input.endian set to {} (only config.endian.big / little / native, a bool, and conditionals of them are supported)",
+                                          unparse_node(a, var->value));
+            }
+            MAYBE(v, p.expr(little));
             auto name = p.names.of(ident_text(a, var->name));
             Repr br;
             br.k = Repr::K::bool_;
             p.locals[name] = br;
-            w.writeln("const ", name, " = ", v, ";");
+            w.writeln("const ", name, " = ", v.text, ";");
             return {};
         }
 
@@ -2173,6 +2163,7 @@ namespace {
         expected<void> nested(Node<Field> f, Node<Expr> target) {
             auto callee = format_of(a, f.ref(a)->type);
             if (!target) {
+                MAYBE_VOID(named, p.type_name(f.ref(a)->type));
                 if (decode) {
                     auto name = p.names.of(derived_name("pad", f));
                     return call_nested(f, name, callee, true);
@@ -2251,6 +2242,105 @@ namespace {
             return {};
         }
 
+        // 要素の配列。要素を 1 つずつ読み書きし、要素も配列なら繰り返す。depth は名前を分ける。
+        expected<void> array_elements(Node<Field> f, Node<ArrayType> arr, Node<Expr> target, std::size_t depth) {
+            auto len = arr.ref(a)->length;
+            if (!len || len.as_any<Range>()) {
+                return unexpect_loc_error(f, "array without length inside an array");
+            }
+            auto elem_type = arr.ref(a)->element_type;
+            auto elem = strip_wrappers(a, elem_type);
+            auto callee = format_of(a, elem_type);
+            auto inner = elem.as_any<ArrayType>();
+            auto shape = callee || inner ? std::nullopt : lowering::scalar_shape(lc, f, elem_type);
+            if (!callee && !inner && !shape) {
+                return unexpect_loc_error(f, "array of {} elements", to_string(elem.type()));
+            }
+            MAYBE(t, p.expr(target));
+            if (!decode) {
+                MAYBE_VOID(r, check_count(target, len));
+            }
+            if (p.repr_of_type(arr).k == Repr::K::bytes) {
+                if (!decode) {
+                    put_bytes(t.text);
+                    return {};
+                }
+                MAYBE(n, p.int_expr(len, "array length"));
+                auto n_name = p.names.of(derived_name("n", f, f, depth));
+                w.writeln("const ", n_name, " = ", p.to_num(n), ";");
+                need(n_name);
+                w.writeln(t.text, " = ", rd, ".buf.subarray(", rd, ".off, ", rd, ".off + ", n_name, ");");
+                w.writeln(rd, ".off += ", n_name, ";");
+                return {};
+            }
+            auto e_name = derived_name("e", f, f, depth);
+            auto e = p.names.of(e_name);
+            auto e_ref = builder(f).ref(e_name, elem_type);
+            p.locals[e] = p.repr_of_type(elem_type);
+            auto one = [&]() -> expected<void> {
+                if (callee) {
+                    return call_nested(f, e, callee, decode);
+                }
+                if (decode) {
+                    MAYBE(et, p.type_name(elem_type));
+                    std::string init = "[]";
+                    if (shape) {
+                        MAYBE(zero, p.default_value(elem_type));
+                        init = zero;
+                    }
+                    else if (p.locals[e].k == Repr::K::bytes) {
+                        init = "new Uint8Array(0)";
+                    }
+                    w.writeln("let ", e, ": ", et, " = ", init, ";");
+                }
+                if (inner) {
+                    return array_elements(f, inner, e_ref, depth + 1);
+                }
+                return scalar(f, *shape, e_ref);
+            };
+            if (!decode) {
+                w.writeln("for (const ", e, " of ", t.text, ") {");
+                ind.enter();
+                MAYBE_VOID(r, one());
+                ind.leave();
+                w.writeln("}");
+                return {};
+            }
+            MAYBE(n, p.int_expr(len, "array length"));
+            // 入力から来た数で先に確保しない。読めた分だけ足す。
+            auto i = p.names.of(derived_name("i", f, f, depth));
+            w.writeln(t.text, " = [];");
+            w.writeln("for (let ", i, " = 0; ", i, " < ", p.to_num(n), "; ", i, "++) {");
+            ind.enter();
+            MAYBE_VOID(r, one());
+            w.writeln(t.text, ".push(", e, ");");
+            ind.leave();
+            w.writeln("}");
+            return {};
+        }
+
+        // 長さの無い配列の field に付いた期待値。要素の値なら要素ごとに、配列全体の値
+        // (文字列など) なら全体と比べる。長さのある配列は lower_field_* が比べている。
+        expected<void> check_elements(Node<Field> f, Node<ArrayType> arr, Node<Expr> target) {
+            auto ex = field_args(a, f).expected;
+            if (!ex || !target) {
+                return {};
+            }
+            if (lowering::is_whole_array_value(lc, strip_wrappers(a, ex.ref(a)->type))) {
+                return check_equal(f, target, ex);
+            }
+            auto elem_type = arr.ref(a)->element_type;
+            MAYBE(t, p.expr(target));
+            auto elem = p.names.of(derived_name("elem", f));
+            p.locals[elem] = p.repr_of_type(elem_type);
+            w.writeln("for (const ", elem, " of ", t.text, ") {");
+            ind.enter();
+            MAYBE_VOID(r, check_equal(f, builder(f).ref(derived_name("elem", f), elem_type), ex));
+            ind.leave();
+            w.writeln("}");
+            return {};
+        }
+
         // 長さの無い配列で、要素がバイトでないもの (入れ子 format / 整数)。
         expected<void> elements_until_end(Node<Field> f, Node<ArrayType> arr, Node<Expr> target,
                                           const lowering::FieldFollow& follow) {
@@ -2259,11 +2349,15 @@ namespace {
             auto elem = strip_wrappers(a, elem_type);
             bool is_format = elem.as_any<StructType>() && elem.as_any<StructType>().ref(a)->base.as_any<Format>();
             auto shape = is_format ? std::nullopt : lowering::scalar_shape(lc, f, elem_type);
-            if (!is_format && !shape) {
+            auto inner = elem.as_any<ArrayType>();
+            if (!is_format && !shape && !inner) {
                 return unexpect_loc_error(f, "array without length of {} elements", to_string(elem.type()));
             }
             if (!target) {
                 return unexpect_loc_error(f, "unnamed array without length");
+            }
+            if (auto ex = field_args(a, f).expected; ex && (is_format || inner || lowering::is_whole_array_value(lc, strip_wrappers(a, ex.ref(a)->type)))) {
+                return unexpect_loc_error(f, "array without length with arguments");
             }
             MAYBE(t, p.expr(target));
             auto b = builder(f);
@@ -2277,11 +2371,19 @@ namespace {
                 if (decode) {
                     MAYBE(et, p.type_name(elem_type));
                     auto rep = p.repr_of_type(elem_type);
+                    if (inner) {
+                        w.writeln("let ", e_name, ": ", et, " = ", rep.k == Repr::K::bytes ? "new Uint8Array(0);" : "[];");
+                        return array_elements(f, inner, e_ref, 1);
+                    }
                     w.writeln("let ", e_name, ": ", et, " = ", rep.k == Repr::K::big ? "0n" : "0", rep.enum_name.empty() ? "" : " as " + rep.enum_name, ";");
+                }
+                if (inner) {
+                    return array_elements(f, inner, e_ref, 1);
                 }
                 return scalar(f, *shape, e_ref);
             };
-            if (mode == Mode::count && !is_format) {
+            if (mode == Mode::count && shape) {
+                MAYBE_VOID(checked, check_elements(f, arr, target));
                 w.writeln("c.n += ", t.text, ".length * ", std::to_string(shape->bytes), ";");
                 return {};
             }
@@ -2309,20 +2411,51 @@ namespace {
             if (follow.kind == Kind::fixed && follow.eventual == Kind::end && follow.tail_bits && *follow.tail_bits % 8 == 0) {
                 return loop(std::format("{}.end - {}.off > {}", rd, rd, *follow.tail_bits / 8));
             }
-            return unexpect_loc_error(f, "array without length followed by a variable-width or constant field");
+            if (follow.kind == Kind::constant && follow.next) {
+                // 要素の前ごとに次のバイト列を (読み進めずに) 終端と比べ、同じなら
+                // 止まる。終端そのものは後ろの field が読む。
+                auto term = lowering::literal_bytes(lc, follow.next.ref(a)->type);
+                if (!term || term->empty()) {
+                    return unexpect_loc_error(f, "terminator is not a byte string");
+                }
+                auto n = std::to_string(term->size());
+                auto term_name = p.names.of(derived_name("term", f));
+                w.writeln("const ", term_name, " = ", js_bytes(*term), ";");
+                w.writeln(t.text, " = [];");
+                w.writeln("while (true) {");
+                ind.enter();
+                need(n);
+                block(std::format("if (sameBytes({}.buf.subarray({}.off, {}.off + {}), {}))", rd, rd, rd, n, term_name), "break;");
+                MAYBE_VOID(r, one());
+                w.writeln(t.text, ".push(", e_name, ");");
+                ind.leave();
+                w.writeln("}");
+                return {};
+            }
+            return unexpect_loc_error(f, "array without length followed by a variable-width field");
         }
 
         // 長さの無いバイト列。どこまで読むかは後ろに何が来るか (follow) で決まる。
         expected<void> array_until_end(Node<Field> f, Node<ArrayType> arr, Node<Expr> target,
                                        const lowering::FieldFollow& follow) {
-            using Kind = lowering::FieldFollow::Kind;
-            if (field_args(a, f).positional || named_args(f)) {
+            auto args = field_args(a, f);
+            if ((args.positional && !args.expected) || named_args(f)) {
                 return unexpect_loc_error(f, "array without length with arguments");
             }
             auto it = strip_wrappers(a, arr.ref(a)->element_type).as_any<IntType>();
             if (!it || it.ref(a)->bit_size != 8 || it.ref(a)->is_signed) {
                 return elements_until_end(f, arr, target, follow);
             }
+            if (!decode) {
+                MAYBE_VOID(checked, check_elements(f, arr, target));
+            }
+            MAYBE_VOID(done, bytes_until_end(f, arr, target, follow));
+            return decode ? check_elements(f, arr, target) : expected<void>{};
+        }
+
+        expected<void> bytes_until_end(Node<Field> f, Node<ArrayType> arr, Node<Expr> target,
+                                       const lowering::FieldFollow& follow) {
+            using Kind = lowering::FieldFollow::Kind;
             if (!decode) {
                 if (target) {
                     MAYBE(t, p.expr(target));
@@ -2788,6 +2921,13 @@ namespace {
             return check_count(target, count);
         }
 
+        expected<void> prepare_nested_bits(Node<Field> f, Node<Expr> target) {
+            MAYBE(t, p.expr(target));
+            MAYBE(type, p.type_name(f.ref(a)->type));
+            w.writeln(t.text, " = {} as ", type, ";");
+            return {};
+        }
+
         // 平らなビット群: 群を 1 つの整数として読み、shift と mask で切り出す。
         // 32 ビット以下は number、それより広い群は bigint で組む。
         expected<void> flat_group(const lowering::BitGroup& g) {
@@ -2907,6 +3047,9 @@ namespace {
 
         // u8 の配列は Uint8Array のまま切り出す (入力を借りる) / 足す。それ以外は lowering の文の形。
         expected<void> array(Node<Field> f, Node<ArrayType> arr) {
+            if (by_element(arr)) {
+                return Walker::array(f, arr);
+            }
             auto it = strip_wrappers(a, arr.ref(a)->element_type).as_any<IntType>();
             auto len = arr.ref(a)->length;
             auto args = field_args(a, f);
@@ -3810,8 +3953,9 @@ NAST_BACKEND_ENTRY(TsConfig) {
         // backends/go/main.cpp と同じ。gen/nast-go-fn が入った後に backend/ へ上げる。
         struct Decl {
             std::string name;
-            std::optional<Emitted> out;
-            std::string skipped;
+            std::string at = {};  // 宣言の場所 (行:桁)
+            std::optional<Emitted> out = {};
+            std::string skipped = {};
             // fn は呼ばれたときだけ出す。呼ばれない fn は組めなくても黙って外す
             // (組めない理由は呼ぶ側の format の理由に載せる)。nast2go と同じ。
             bool is_fn = false;
@@ -3825,8 +3969,21 @@ NAST_BACKEND_ENTRY(TsConfig) {
             report(msg);
             skipped.push_back(std::move(msg));
         };
+        // 別の場所 (format の中、別の module) にある 2 つの型が同じ名前になる。片方だけ出すと、
+        // もう片方を使う所が違う型を読むので、どちらも出さない。
+        auto clash = [&](std::string_view name, Node<Statement> second) {
+            if (auto it = std::ranges::find(decls, name, &Decl::name); it != decls.end()) {
+                it->out.reset();
+                auto loc = second.ref(a).loc();
+                it->skipped = std::format("{}: two types have the name {} (the other one is at {}:{})", it->at, name, loc.line, loc.col);
+            }
+        };
+        auto at = [&](Node<Statement> s) {
+            auto loc = s.ref(a).loc();
+            return std::format("{}:{}", loc.line, loc.col);
+        };
         auto each_decl = [&](auto&& self, Node<Body> b) -> void {
-            for (auto& s : b.ref(a)->statements) {
+            for (auto s : with_inline_formats(a, b)) {
                 std::string name(name_of(a, s));
                 if (auto fn = s.as_any<Function>(); fn && callable_fn(a, fn)) {
                     // 型と別の鍵 (fn:) で持つ。
@@ -3870,9 +4027,10 @@ NAST_BACKEND_ENTRY(TsConfig) {
                 auto en = s.as_any<Enum>();
                 if (auto st = s.as_any<State>()) {
                     if (!seen.insert(type_name_of(name)).second) {
+                        clash(type_name_of(name), s);
                         continue;
                     }
-                    Decl d{.name = type_name_of(name)};
+                    Decl d{.name = type_name_of(name), .at = at(s)};
                     TsPrinter sp{.a = a, .tables = tables, .lc = lowering::Context{a, tables}, .use_bigint = conf.use_bigint};
                     auto shape = value_shape(sp, st.ref(a)->body);
                     if (!shape) {
@@ -3937,10 +4095,14 @@ NAST_BACKEND_ENTRY(TsConfig) {
                 if (!f && !en) {
                     continue;
                 }
+                if (name.empty()) {
+                    continue;  // field の型の位置に書いた名前の無い format。使う field が理由を言う
+                }
                 if (!seen.insert(type_name_of(name)).second) {
+                    clash(type_name_of(name), s);
                     continue;
                 }
-                Decl d{.name = type_name_of(name)};
+                Decl d{.name = type_name_of(name), .at = at(s)};
                 if (f) {
                     auto r = emit_format(a, tables, f, conf, used, globals);
                     if (r) {
@@ -3978,6 +4140,11 @@ NAST_BACKEND_ENTRY(TsConfig) {
         for (auto m : modules) {
             lowering::Context lc{a, tables};
             lowering::pick_implicit_ints(lc, m);
+        }
+        for (auto m : modules) {
+            auto top = a.make<Body>(m.ref(a).loc());
+            top->statements = m.ref(a)->statements;
+            name_inline_formats(a, top, "");
         }
         // 分岐の中の field の置き場所。別の format の field も読むので、先に全部集める
         // (組めない format の理由は、その format を出す所で言う)。

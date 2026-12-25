@@ -1,0 +1,16 @@
+# A `/` after a call, a cast or an index is a division, not the start of a regex literal.
+
+fn half(x :u16) -> u16:
+    return x / 2
+
+format DivisionAfterCall:
+    a :u8
+    b :u8
+    data :[2]u8
+    a == u8(b) / u8(2)
+    half(u16(a)) == u16(b) / 4
+    data[0] == data[1] / data[0]
+    name :/[a-z]+/
+    match u8(a) / 2:
+        1 => word :/[0-9]+/
+        .. => end :u8
