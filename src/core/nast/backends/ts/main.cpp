@@ -2163,6 +2163,7 @@ namespace {
         expected<void> nested(Node<Field> f, Node<Expr> target) {
             auto callee = format_of(a, f.ref(a)->type);
             if (!target) {
+                MAYBE_VOID(named, p.type_name(f.ref(a)->type));
                 if (decode) {
                     auto name = p.names.of(derived_name("pad", f));
                     return call_nested(f, name, callee, true);
@@ -3945,8 +3946,9 @@ NAST_BACKEND_ENTRY(TsConfig) {
         // backends/go/main.cpp と同じ。gen/nast-go-fn が入った後に backend/ へ上げる。
         struct Decl {
             std::string name;
-            std::optional<Emitted> out;
-            std::string skipped;
+            std::string at = {};  // 宣言の場所 (行:桁)
+            std::optional<Emitted> out = {};
+            std::string skipped = {};
             // fn は呼ばれたときだけ出す。呼ばれない fn は組めなくても黙って外す
             // (組めない理由は呼ぶ側の format の理由に載せる)。nast2go と同じ。
             bool is_fn = false;
@@ -3962,11 +3964,16 @@ NAST_BACKEND_ENTRY(TsConfig) {
         };
         // 別の場所 (format の中、別の module) にある 2 つの型が同じ名前になる。片方だけ出すと、
         // もう片方を使う所が違う型を読むので、どちらも出さない。
-        auto clash = [&](std::string_view name) {
+        auto clash = [&](std::string_view name, Node<Statement> second) {
             if (auto it = std::ranges::find(decls, name, &Decl::name); it != decls.end()) {
                 it->out.reset();
-                it->skipped = std::format("two types have the name {}", name);
+                auto loc = second.ref(a).loc();
+                it->skipped = std::format("{}: two types have the name {} (the other one is at {}:{})", it->at, name, loc.line, loc.col);
             }
+        };
+        auto at = [&](Node<Statement> s) {
+            auto loc = s.ref(a).loc();
+            return std::format("{}:{}", loc.line, loc.col);
         };
         auto each_decl = [&](auto&& self, Node<Body> b) -> void {
             for (auto s : with_inline_formats(a, b)) {
@@ -4013,10 +4020,10 @@ NAST_BACKEND_ENTRY(TsConfig) {
                 auto en = s.as_any<Enum>();
                 if (auto st = s.as_any<State>()) {
                     if (!seen.insert(type_name_of(name)).second) {
-                        clash(type_name_of(name));
+                        clash(type_name_of(name), s);
                         continue;
                     }
-                    Decl d{.name = type_name_of(name)};
+                    Decl d{.name = type_name_of(name), .at = at(s)};
                     TsPrinter sp{.a = a, .tables = tables, .lc = lowering::Context{a, tables}, .use_bigint = conf.use_bigint};
                     auto shape = value_shape(sp, st.ref(a)->body);
                     if (!shape) {
@@ -4085,10 +4092,10 @@ NAST_BACKEND_ENTRY(TsConfig) {
                     continue;  // field の型の位置に書いた名前の無い format。使う field が理由を言う
                 }
                 if (!seen.insert(type_name_of(name)).second) {
-                    clash(type_name_of(name));
+                    clash(type_name_of(name), s);
                     continue;
                 }
-                Decl d{.name = type_name_of(name)};
+                Decl d{.name = type_name_of(name), .at = at(s)};
                 if (f) {
                     auto r = emit_format(a, tables, f, conf, used, globals);
                     if (r) {
@@ -4126,6 +4133,11 @@ NAST_BACKEND_ENTRY(TsConfig) {
         for (auto m : modules) {
             lowering::Context lc{a, tables};
             lowering::pick_implicit_ints(lc, m);
+        }
+        for (auto m : modules) {
+            auto top = a.make<Body>(m.ref(a).loc());
+            top->statements = m.ref(a)->statements;
+            name_inline_formats(a, top, "");
         }
         // 分岐の中の field の置き場所。別の format の field も読むので、先に全部集める
         // (組めない format の理由は、その format を出す所で言う)。

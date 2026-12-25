@@ -217,6 +217,36 @@ namespace brgen::nast {
         return out;
     }
 
+    // 型の位置に書いた名前の無い format に、外の format と field から名前を付ける
+    // (`only :format:` は Outer_only)。field にも名前が無ければ付けない。
+    inline void name_inline_formats(Arena& a, Node<Body> body, const std::string& outer) {
+        auto visit = [&](auto&& self, Node<Body> b) -> void {
+            if (!b) {
+                return;
+            }
+            for (auto s : b.ref(a)->statements) {
+                auto fmt = s.as_any<Format>();
+                if (auto f = s.as_any<Field>()) {
+                    fmt = inline_format_of(a, f.ref(a)->type);
+                    if (fmt && !outer.empty() && name_of(a, fmt).empty() && !name_of(a, f).empty()) {
+                        auto ident = a.make<Ident>(fmt.ref(a).loc());
+                        ident->identifier = outer + "_" + std::string(name_of(a, f));
+                        fmt.ref(a)->name = ident;
+                    }
+                }
+                else if (auto c = s.as_any<ConditionalExpr>()) {
+                    for (std::size_t i = 0; i < c.ref(a)->blocks.size(); i++) {
+                        self(self, c.ref(a)->blocks[i].ref(a)->body);
+                    }
+                }
+                if (fmt) {
+                    name_inline_formats(a, fmt.ref(a)->body, std::string(name_of(a, fmt)));
+                }
+            }
+        };
+        visit(visit, body);
+    }
+
     // 括弧を剥がす。綴りの都合で付いているだけなので、式の中身で分岐する
     // 側は剥がしてから見る。
     inline Node<Expr> strip_paren(Arena& a, Node<Expr> e) {

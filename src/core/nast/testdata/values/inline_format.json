@@ -5,5 +5,9 @@
     ["Same", null, "two types have the name Same"],
     ["First", null, "Same"],
     ["Second", null, "Same"],
-    ["NoName", null, "format without a name"]
+    ["NoName", "01020309", {"only": {"a": 1, "deep": [{"b": 2}, {"b": 3}]}, "extra": {"c": 9}}],
+    ["NoName", "000203", {"only": {"a": 0, "deep": [{"b": 2}, {"b": 3}]}}],
+    ["Taken", null, "Taken_only"],
+    ["Taken_only", null, "two types have the name Taken_only (the other one is at"],
+    ["NoNameAtAll", null, "format without a name"]
 ]
