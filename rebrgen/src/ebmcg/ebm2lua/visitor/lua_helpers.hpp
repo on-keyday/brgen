@@ -4,6 +4,22 @@
 
 namespace CODEGEN_NAMESPACE {
 
+    // The lowered statements of an integer or a float of whole bytes only take or give its bytes one
+    // by one. Those of a field in a group of bits take it from the bits of the group.
+    inline bool lua_packable_lowering(const ebm::LoweredIOStatement* lowered) {
+        if (!lowered) {
+            return true;
+        }
+        switch (lowered->lowering_type) {
+            case ebm::LoweringIOType::INT_TO_BYTE_ARRAY:
+            case ebm::LoweringIOType::ENUM_UNDERLYING_TO_INT:
+            case ebm::LoweringIOType::FLOAT_TO_BYTE_ARRAY:
+                return true;
+            default:
+                return false;
+        }
+    }
+
     // The format of string.pack and string.unpack for an integer or a float of whole bytes.
     // nullopt: the value is not one (the lowered statements read or write it)
     template <typename Ctx>
