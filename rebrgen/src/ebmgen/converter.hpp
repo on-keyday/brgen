@@ -1111,6 +1111,9 @@ namespace ebmgen {
     expected<ebm::ExpressionBody> make_conditional(ConverterContext& ctx, ebm::TypeRef type, ebm::ExpressionRef cond, ebm::ExpressionRef then, ebm::ExpressionRef els);
     expected<std::optional<std::pair<ebm::StatementRef, ebm::ExpressionRef>>> handle_variant_alternative(ConverterContext& ctx, ebm::TypeRef alt_type, ebm::InitCheckType typ, ebm::StatementRef related_function);
     expected<ebm::StatementRef> make_field_init_check(ConverterContext& ctx, ebm::ExpressionRef base_ref, bool encode, ebm::StatementRef function_ref);
+    // ENCODE_INT_RANGE check of `value` against `bits` bits (convert/encode.cpp). Also used by
+    // transform/bit_fields.cpp to check the fields of a format packed into a bit group.
+    expected<ebm::StatementRef> make_int_range_check(ConverterContext& ctx, ebm::ExpressionRef value, ebm::TypeRef value_type, size_t bits, bool is_signed, ebm::StatementRef field_ref, std::string_view field_name, ebm::StatementRef related_function);
 
     struct TransformContext {
        private:

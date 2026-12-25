@@ -44,6 +44,10 @@ knob の答えは 3 つ:
 検査を出すかどうかは knob が決め、どう書くかは言語が別の hook (`int_range_check_custom`) で変えてよい。
 Python は `if not (0 <= v <= max)` と書き、値を 1 回だけ読む (if 2 つの形より encode が速い)。
 
+byte 境界で始まりも終わりもしない bit group の中の format は group が中の field を直接まとめて書く
+(transform/bit_fields.cpp) ので、中の format の encode にある ENCODE_INT_RANGE (これだけ。ほかの LENGTH_CHECK を持つ
+format は今までどおり group に入れない) を group の側で `outer.inner.x` に付け替えて作り直し、1 bit も書かないうちに全部を検査する。
+
 ## これは X を意味しない
 
 - **mask をやめる、という意味ではない。** 検査を省いた言語でも、encode の mask はそのまま残す。

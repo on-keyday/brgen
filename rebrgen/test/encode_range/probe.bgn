@@ -23,3 +23,20 @@ format R:
 format B:
     g :u3
     h :i5
+
+# a format inside a bit group, not at a byte boundary: the group packs its fields
+# itself and checks them before it writes any byte
+enum K:
+    :u2
+    k0
+    k3 = 3
+
+format PIn:
+    p :u3
+    k :K
+    q :i3
+
+format P:
+    lead :u2
+    inner :PIn
+    tail :u6

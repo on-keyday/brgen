@@ -61,21 +61,32 @@ CASES = [
     ("B", "h", None, -16, True),
     ("B", "h", None, 16, False),
     ("B", "h", None, -17, False),
+    ("P", "inner.p", None, 7, True),
+    ("P", "inner.p", None, 8, False),
+    ("P", "inner.p", None, -1, False),
+    ("P", "inner.k", None, 3, True),
+    ("P", "inner.k", None, 4, False),
+    ("P", "inner.q", None, 3, True),
+    ("P", "inner.q", None, -4, True),
+    ("P", "inner.q", None, 4, False),
+    ("P", "inner.q", None, -5, False),
 ]
 
 # the values the field of each language can hold: (signed, bits); None: any integer
 S32, U32, S64 = (True, 32), (False, 32), (True, 64)
+INNER = ["inner.p", "inner.k", "inner.q"]
 STORAGE = {
     "python": {},
     "ruby": {},
     "lua": {},  # an integer of 64 bits
     "php": {},  # an int of 64 bits
     "ts": {},
-    "java": {**{f: S32 for f in "abcdefgh"}, "n": S64},
-    "scala": {**{f: S32 for f in "abcdefgh"}, "n": S64},
-    "csharp": {"a": U32, "b": S32, "c": U32, "d": S32, "e": U32, "f": U32, "n": U32, "g": U32, "h": S32},
+    "java": {**{f: S32 for f in [*"abcdefgh", *INNER]}, "n": S64},
+    "scala": {**{f: S32 for f in [*"abcdefgh", *INNER]}, "n": S64},
+    "csharp": {"a": U32, "b": S32, "c": U32, "d": S32, "e": U32, "f": U32, "n": U32, "g": U32, "h": S32,
+               "inner.p": U32, "inner.k": U32, "inner.q": S32},
     "cpp": {"a": U32, "b": S32, "c": (False, 8), "d": (True, 16), "e": (False, 8), "f": (False, 16), "n": U32,
-            "g": (False, 8), "h": (True, 8)},
+            "g": (False, 8), "h": (True, 8), "inner.p": (False, 8), "inner.k": (False, 8), "inner.q": (True, 8)},
     "c": {"c": (False, 8), "d": (True, 16), "e": S32, "f": (False, 16), "n": U32},
 }
 
@@ -110,7 +121,8 @@ def run_python(dir: pl.Path, ebm: pl.Path) -> list:
              "    try:", "        o.encode(io.BytesIO())", "        print('CASE', name, 'ok')",
              "    except Exception as e:", "        print('CASE', name, 'fail', type(e).__name__, e)"]
     for name, fmt, field, index, value, _ in cases("python"):
-        setter = f"lambda o: setattr(o, '{field}', {value})" if index is None else f"lambda o: o.{field}.__setitem__({index}, {value})"
+        owner, _, name_ = field.rpartition(".")
+        setter = f"lambda o: setattr(o{'.' + owner if owner else ''}, '{name_}', {value})" if index is None else f"lambda o: o.{field}.__setitem__({index}, {value})"
         lines.append(f"t('{name}', probe.{fmt}, {setter})")
     (dir / "main.py").write_text("\n".join(lines) + "\n")
     return [[sys.executable, dir / "main.py"]]

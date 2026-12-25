@@ -438,7 +438,7 @@ namespace ebmgen {
     // any cast to a narrower type. For an unsigned value the lowered statement is a block of two ifs,
     // [value > max, value < 0], so that a language that holds the value in an unsigned type can
     // write the first alone (the second is always false there). For a signed value it is one if.
-    expected<ebm::StatementRef> make_int_range_check(ConverterContext& ctx, ebm::ExpressionRef value, ebm::TypeRef value_type, size_t bits, bool is_signed, ebm::StatementRef field_ref, std::string_view field_name) {
+    expected<ebm::StatementRef> make_int_range_check(ConverterContext& ctx, ebm::ExpressionRef value, ebm::TypeRef value_type, size_t bits, bool is_signed, ebm::StatementRef field_ref, std::string_view field_name, ebm::StatementRef related_function) {
         EBMU_BOOL_TYPE(bool_type);
         EBMA_ADD_STRING(error_msg, std::format("{} does not fit in {} bits", field_name, bits));
         EBM_ERROR_REPORT(error_report, error_msg, {});
@@ -468,7 +468,7 @@ namespace ebmgen {
             EBM_BLOCK(block_ref, std::move(block));
             lowered = block_ref;
         }
-        EBM_LENGTH_CHECK(check, ebm::LengthCheckType::ENCODE_INT_RANGE, value, {}, field_ref, ctx.state().get_current_function_id(), lowered);
+        EBM_LENGTH_CHECK(check, ebm::LengthCheckType::ENCODE_INT_RANGE, value, {}, field_ref, related_function, lowered);
         return check;
     }
 
@@ -501,7 +501,7 @@ namespace ebmgen {
         if (auto ity = ast::as<ast::IntType>(typ)) {
             MAYBE_VOID(ok, encode_int_type(io_desc, ast::cast_to<ast::IntType>(typ), base_ref));
             if (range_field && ity->bit_size && *ity->bit_size > 0 && *ity->bit_size <= 64) {
-                MAYBE(check, make_int_range_check(ctx, base_ref, typ_ref, *ity->bit_size, ity->is_signed, field_ref, range_field_name()));
+                MAYBE(check, make_int_range_check(ctx, base_ref, typ_ref, *ity->bit_size, ity->is_signed, field_ref, range_field_name(), ctx.state().get_current_function_id()));
                 pre_statements.push_back(check);
             }
         }
@@ -524,7 +524,7 @@ namespace ebmgen {
                 wide_body.size(wide_size);
                 EBMA_ADD_TYPE(wide_type, std::move(wide_body));
                 EBM_CAST(widened, wide_type, typ_ref, base_ref);
-                MAYBE(check, make_int_range_check(ctx, widened, wide_type, *base_int->bit_size, base_int->is_signed, field_ref, range_field_name()));
+                MAYBE(check, make_int_range_check(ctx, widened, wide_type, *base_int->bit_size, base_int->is_signed, field_ref, range_field_name(), ctx.state().get_current_function_id()));
                 pre_statements.push_back(check);
             }
         }

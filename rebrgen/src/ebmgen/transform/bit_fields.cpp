@@ -162,6 +162,9 @@ namespace ebmgen {
         ebm::TypeRef type;
         size_t bit_offset = 0;  // from the first bit of the struct
         size_t bit_size = 0;
+        // the ENCODE_INT_RANGE check that the struct's own encode does before writing
+        // the field; the group repeats it on `target` before it writes anything
+        std::optional<ebm::StatementRef> range_check;
     };
 
     std::string packed_field_name(TransformContext& tctx, ebm::StatementRef field) {
@@ -205,6 +208,8 @@ namespace ebmgen {
         if (func_decl.attribute.is_user_defined()) {
             return unsupported("the format has its own encode or decode function");
         }
+        // the range check of the field written next (see PackedField::range_check)
+        std::optional<ebm::StatementRef> pending_range_check;
         auto walk = [&](auto&& self, ebm::StatementRef ref) -> expected<void> {
             MAYBE(stmt_, tctx.statement_repository().get(ref));
             auto stmt = stmt_;  // copy to avoid memory relocation
@@ -218,11 +223,26 @@ namespace ebmgen {
             if (stmt.body.kind == ebm::StatementKind::RETURN || stmt.body.kind == ebm::StatementKind::ENDIAN_VARIABLE) {
                 return {};
             }
+            // The check that an integer fits its width, made just before the field is written.
+            // It is not dropped: the group makes it again on the field reached through the
+            // struct (load_group_bits). Any other length check is refused as before.
+            if (auto check = stmt.body.length_check(); check && write && check->length_check_type == ebm::LengthCheckType::ENCODE_INT_RANGE && !pending_range_check) {
+                pending_range_check = ref;
+                return {};
+            }
             auto field_io = get_io(stmt, write);
             if (!field_io) {
                 return unsupported(std::format("the format does more than reading and writing fields of a fixed size ({})", to_string(stmt.body.kind)));
             }
             auto field_name = packed_field_name(tctx, from_weak(field_io->field));
+            auto range_check = std::exchange(pending_range_check, std::nullopt);
+            if (range_check) {
+                MAYBE(check_stmt, tctx.statement_repository().get(*range_check));
+                MAYBE(check, check_stmt.body.length_check());
+                if (get_id(check.related_field) != get_id(field_io->field)) {
+                    return unsupported(std::format("its check of the width of a field is not followed by the field ('{}')", field_name));
+                }
+            }
             MAYBE(target, tctx.expression_repository().get(field_io->target));
             auto target_base = target.body.base();
             auto target_member = target.body.member();
@@ -253,10 +273,13 @@ namespace ebmgen {
                 case ebm::TypeKind::INT:
                 case ebm::TypeKind::ENUM:
                 case ebm::TypeKind::BOOL:
-                    fields.push_back({.target = access, .type = field_type, .bit_offset = bit_offset, .bit_size = bit_size});
+                    fields.push_back({.target = access, .type = field_type, .bit_offset = bit_offset, .bit_size = bit_size, .range_check = range_check});
                     bit_offset += bit_size;
                     return {};
                 case ebm::TypeKind::STRUCT: {
+                    if (range_check) {
+                        return unsupported(std::format("its field '{}' is a format with a check of its width", field_name));
+                    }
                     const auto end = bit_offset + bit_size;
                     MAYBE_VOID(ok, collect_packed_fields(tctx, *field_io, access, write, name + "." + field_name, bit_offset, fields));
                     if (bit_offset != end) {
@@ -269,7 +292,59 @@ namespace ebmgen {
             }
         };
         auto body = func_decl.body;
-        return walk(walk, body);
+        MAYBE_VOID(walked, walk(walk, body));
+        if (pending_range_check) {
+            return unsupported("its last check of the width of a field is not followed by the field");
+        }
+        return {};
+    }
+
+    // The function whose parameter is the stream `io_ref`, or nil.
+    ebm::StatementRef function_of_stream(TransformContext& tctx, ebm::StatementRef io_ref) {
+        for (auto& stmt : tctx.statement_repository().get_all()) {
+            auto func = stmt.body.func_decl();
+            if (!func) {
+                continue;
+            }
+            for (auto& param : func->params.container) {
+                if (get_id(param) == get_id(io_ref)) {
+                    return stmt.id;
+                }
+            }
+        }
+        return {};
+    }
+
+    // The check of the width of `field` made again on the field reached through the
+    // group's struct: the target of the struct's own check is `self.member`, or a cast of
+    // it (an enum is widened to 64 bits), and `self.member` becomes `field.target`.
+    expected<ebm::StatementRef> rebase_range_check(TransformContext& tctx, const PackedField& field, ebm::StatementRef function) {
+        auto& ctx = tctx.context();
+        MAYBE(check_stmt, tctx.statement_repository().get(*field.range_check));
+        auto check = *check_stmt.body.length_check();
+        MAYBE(target, tctx.expression_repository().get(check.target));
+        auto value = field.target;
+        auto value_type = field.type;
+        if (target.body.kind == ebm::ExpressionKind::TYPE_CAST) {
+            auto desc = target.body.type_cast_desc();
+            if (!desc) {
+                return unexpect_error("the check of the width of a field has a cast without its source");
+            }
+            MAYBE(source_expr, tctx.expression_repository().get(desc->source_expr));
+            if (source_expr.body.kind != ebm::ExpressionKind::MEMBER_ACCESS) {
+                return unexpect_error("the check of the width of a field is not on the field");
+            }
+            EBM_CAST(casted, target.body.type, desc->from_type, field.target);
+            value = casted;
+            value_type = target.body.type;
+        }
+        else if (target.body.kind != ebm::ExpressionKind::MEMBER_ACCESS) {
+            return unexpect_error("the check of the width of a field is not on the field");
+        }
+        MAYBE(value_type_body, tctx.type_repository().get(value_type));
+        const bool is_signed = value_type_body.body.kind == ebm::TypeKind::INT;
+        auto name = packed_field_name(tctx, from_weak(check.related_field));
+        return make_int_range_check(ctx, value, value_type, field.bit_size, is_signed, from_weak(check.related_field), name, function);
     }
 
     // The packed fields of the target if it is a struct, nothing otherwise.
@@ -328,6 +403,14 @@ namespace ebmgen {
         if (fields.empty()) {
             EBM_CAST(casted, unsigned_t, io_.data_type, io_.target);
             return casted;
+        }
+        // every field is checked before any bit of the struct is put together
+        auto function = function_of_stream(tctx.tctx, io_.io_ref);
+        for (auto& field : fields) {
+            if (field.range_check) {
+                MAYBE(check, rebase_range_check(tctx.tctx, field, function));
+                append(block, check);
+            }
         }
         std::optional<ebm::ExpressionRef> packed;
         for (auto& field : fields) {
