@@ -622,7 +622,8 @@ namespace ebm2llvm {
                     case ebm::BinaryOp::equal:
                         return std::make_pair(rel("oeq", "eq", "eq"), type_str.to_string());
                     case ebm::BinaryOp::not_equal:
-                        return std::make_pair(rel("one", "ne", "ne"), type_str.to_string());
+                        // une, not one: NaN is not equal to anything, itself included
+                        return std::make_pair(rel("une", "ne", "ne"), type_str.to_string());
                     case ebm::BinaryOp::less:
                         return std::make_pair(rel("olt", "slt", "ult"), type_str.to_string());
                     case ebm::BinaryOp::less_or_eq:

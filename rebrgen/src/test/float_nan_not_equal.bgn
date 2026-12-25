@@ -1,0 +1,11 @@
+# NaN is not equal to itself: `!=` is true and `==` is false for it
+format FloatNanNotEqual:
+    a :f32
+    wide :f64
+    if a != a:
+        a_is_nan :u8(0xA1)
+    if wide != wide:
+        wide_is_nan :u8(0xA2)
+    if a == a:
+        a_is_number :u8(0xB1)
+    end :u8(0xAF)

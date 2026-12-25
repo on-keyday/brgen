@@ -2272,6 +2272,22 @@
         "hex": true
     },
     {
+        "name": "float_nan_not_equal",
+        "binary": "$WORK_DIR/test/binary_data/float_nan_not_equal/float_nan_not_equal.dat",
+        "format_name": "FloatNanNotEqual",
+        "source": "$WORK_DIR/src/test/float_nan_not_equal.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "float_nan_not_equal_numbers",
+        "binary": "$WORK_DIR/test/binary_data/float_nan_not_equal/float_nan_not_equal_numbers.dat",
+        "format_name": "FloatNanNotEqual",
+        "source": "$WORK_DIR/src/test/float_nan_not_equal.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
         "name": "float_union_f32",
         "binary": "$WORK_DIR/test/binary_data/float_union/float_union_f32.dat",
         "format_name": "FloatUnion",
