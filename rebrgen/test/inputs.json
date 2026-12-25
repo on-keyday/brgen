@@ -388,7 +388,7 @@
         "binary": "$WORK_DIR/test/binary_data/websocket_extended64.dat",
         "format_name": "Frame",
         "source": "$WORK_DIR/../example/websocket.bgn",
-        "failure_case": false,
+        "failure_case": true,
         "hex": true
     },
     {
@@ -452,7 +452,7 @@
         "binary": "$WORK_DIR/test/binary_data/websocket_extended16_zero.dat",
         "format_name": "Frame",
         "source": "$WORK_DIR/../example/websocket.bgn",
-        "failure_case": false,
+        "failure_case": true,
         "hex": true
     },
     {
@@ -5392,5 +5392,37 @@
         "source": "$WORK_DIR/../example/tcp_segment.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "websocket_length_extended16_126",
+        "binary": "$WORK_DIR/test/binary_data/websocket_length/extended16_126.dat",
+        "format_name": "Frame",
+        "source": "$WORK_DIR/../example/websocket.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "websocket_length_extended16_125",
+        "binary": "$WORK_DIR/test/binary_data/websocket_length/extended16_125.dat",
+        "format_name": "Frame",
+        "source": "$WORK_DIR/../example/websocket.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "websocket_length_extended64_65536",
+        "binary": "$WORK_DIR/test/binary_data/websocket_length/extended64_65536.bin",
+        "format_name": "Frame",
+        "source": "$WORK_DIR/../example/websocket.bgn",
+        "failure_case": false,
+        "hex": false
+    },
+    {
+        "name": "websocket_length_extended64_65535",
+        "binary": "$WORK_DIR/test/binary_data/websocket_length/extended64_65535.bin",
+        "format_name": "Frame",
+        "source": "$WORK_DIR/../example/websocket.bgn",
+        "failure_case": true,
+        "hex": false
     }
 ]

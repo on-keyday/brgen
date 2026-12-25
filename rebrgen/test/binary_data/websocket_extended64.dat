@@ -1,6 +1,6 @@
-# WebSocket ConnectionClose frame with PayloadLength=127, taking the u64
-# ExtendedPayloadLength arm, and masked. RFC 6455 would require a length above
-# 65535 here; websocket.bgn does not constrain it, so a short payload is used.
+# WebSocket ConnectionClose frame with PayloadLength=127 and ExtendedPayloadLength=24, masked.
+# Rejected: the minimal number of bytes MUST be used to encode the length (RFC 6455 5.2),
+# and a control frame MUST have a payload length of 125 bytes or less (RFC 6455 5.5).
 8 # FIN=true, RSV1-RSV3=false
 8 # ConnectionClose
 ff # Mask=true, PayloadLength=127

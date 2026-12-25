@@ -17,9 +17,14 @@ format Frame:
     # Opcode.is_defined == true
     Mask :u1
     PayloadLength :u7
+    # the minimal number of bytes MUST be used to encode the length (RFC 6455 5.2)
     match PayloadLength:
-        126 => ExtendedPayloadLength :u16
-        127 => ExtendedPayloadLength :u64
+        126:
+            ExtendedPayloadLength :u16
+            ExtendedPayloadLength >= 126
+        127:
+            ExtendedPayloadLength :u64
+            ExtendedPayloadLength >= 0x10000
     
     if Mask == 1:
         MaskingKey :[4]u8
