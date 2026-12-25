@@ -2284,8 +2284,11 @@ DEFINE_VISITOR(entry_before) {
         // a (nonexistent) slice. value_minor = field id. Tokens cap at 0xFFFF and
         // chain via the continued bit; decode suspends ($short write) when dst is
         // full. See ADR 0032.
+        // Only a read of the whole vector: a vector of elements read one by one
+        // (`[len]i8`, each a 1-byte array cast to i8) has the vector as the field
+        // of each element's read too, and that read takes its own bytes below.
         if (auto fk = rctx.get_field<"field_decl.field_type.body.kind.optional">(from_weak(rctx.read_data.field));
-            fk && *fk == ebm::TypeKind::VECTOR) {
+            fk && *fk == ebm::TypeKind::VECTOR && peek_type.body.kind == ebm::TypeKind::VECTOR) {
             auto fid = std::to_string(get_id(rctx.read_data.field));
             auto lbl = "ebmtok" + fid;  // unique loop label per field
             CodeWriter w;
