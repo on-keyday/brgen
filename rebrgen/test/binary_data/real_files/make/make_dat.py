@@ -66,6 +66,15 @@ def main():
         write_dat("lz4_uncompressed_block.dat", r("short.lz4"), "lib_make.py: liblz4 of \"brgen\": an uncompressed block (the highest bit of its size set)")
         write_dat("lz4_content_size.dat", r("text_size_independent.lz4"), "lib_make.py: liblz4 of the text with Content Size and independent blocks")
         write_dat("lz4_cut.dat", r("text.lz4")[:30], "lib_make.py: the frame cut after 30 bytes (in the block)")
+        # the icon of IDLE, in the Python library: an ICONDIR of 4 entries, 16, 32 and 48 pixels
+        # as 32-bit DIBs and 256 (width 0) as a PNG. Only the directory is kept.
+        import idlelib
+        ico = open(os.path.join(os.path.dirname(idlelib.__file__), "Icons", "idle.ico"), "rb").read()
+        ico_dir = ico[:6 + 16 * int.from_bytes(ico[4:6], "little")]
+        how = "idlelib/Icons/idle.ico of Python: the ICONDIR and its 4 ICONDIRENTRYs (16, 32 and 48 pixels\nas 32-bit DIBs, 256 as a PNG with width 0); the images are not kept"
+        write_dat("ico_idle_directory.dat", ico_dir, how)
+        write_dat("ico_idle_cut.dat", ico_dir[:40], how + "\ncut after 40 bytes (in the third entry)")
+        write_dat("ico_reserved_1.dat", b"\x01" + ico_dir[1:], how + "\nmade from it: idReserved set to 1 (it must be 0)")
         write_dat("png_rgba_3x2.dat", r("rgba_3x2.png"), "goimg/main.go: image/png of a 3x2 RGBA image")
         write_dat("gzip_name.dat", r("hello_name.gz"), "py_make.py: gzip.GzipFile with the file name hello.txt (FNAME) and mtime 1700000000")
         write_dat("gzip_no_name.dat", r("hello_noname.gz"), "py_make.py: gzip.compress, no file name, mtime 1700000000")

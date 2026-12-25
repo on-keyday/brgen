@@ -3726,5 +3726,29 @@
         "source": "$WORK_DIR/../example/archive/lz4_frame.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "real_ico_idle_directory",
+        "binary": "$WORK_DIR/test/binary_data/real_files/ico_idle_directory.dat",
+        "format_name": "ICOHeader",
+        "source": "$WORK_DIR/../example/ico.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "real_ico_idle_cut",
+        "binary": "$WORK_DIR/test/binary_data/real_files/ico_idle_cut.dat",
+        "format_name": "ICOHeader",
+        "source": "$WORK_DIR/../example/ico.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "real_ico_reserved_1",
+        "binary": "$WORK_DIR/test/binary_data/real_files/ico_reserved_1.dat",
+        "format_name": "ICOHeader",
+        "source": "$WORK_DIR/../example/ico.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]
