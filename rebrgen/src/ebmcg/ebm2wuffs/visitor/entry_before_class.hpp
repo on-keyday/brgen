@@ -219,6 +219,24 @@ DEFINE_VISITOR(entry_before) {
         if (io.attribute.is_peek()) {
             return std::nullopt;
         }
+        // A field of a bit group (`version :u4 trafficClass :u8 flowLabel :u20`)
+        // is taken from the bits the group already read (its lowering is
+        // BIT_FIELD_TO_BIT_SHIFT), even when it is a whole u8: a read_u8 here
+        // read one byte more than the group.
+        if (auto low = io.lowered_statement()) {
+            if (low->lowering_type == ebm::LoweringIOType::BIT_FIELD_TO_BIT_SHIFT) {
+                return std::nullopt;
+            }
+            if (low->lowering_type == ebm::LoweringIOType::MULTI_REPRESENTATION) {
+                if (auto lows = c.template get_field<"lowered_io_statements">(low->io_statement.id)) {
+                    for (auto& each : lows->container) {
+                        if (each.lowering_type == ebm::LoweringIOType::BIT_FIELD_TO_BIT_SHIFT) {
+                            return std::nullopt;
+                        }
+                    }
+                }
+            }
+        }
         auto kind = c.get_kind(io.data_type);
         if (!kind || *kind != ebm::TypeKind::UINT) {
             return std::nullopt;  // signed/other: handled by lowering
