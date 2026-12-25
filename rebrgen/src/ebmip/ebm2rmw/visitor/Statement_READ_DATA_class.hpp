@@ -107,6 +107,9 @@ DEFINE_VISITOR(Statement_READ_DATA) {
         }
         instr.imm(imm);
         size_t read_target = is_bytes == BytesType::array ? size_t(ebm::TypeKind::ARRAY) : size_t(ebm::TypeKind::VECTOR);
+        if (ctx.read_data.attribute.is_peek()) {
+            read_target |= read_bytes_peek;
+        }
         ctx.config().env.add_instruction(instr, str_repr, read_target);
         return Result{.str_repr = str_repr};
     }

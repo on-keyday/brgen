@@ -850,6 +850,8 @@ namespace ebm2rmw {
                             if (value.size() != v->value()) {
                                 return ebmgen::unexpect_error("invalid local bytes size: expected {}, got {}", v->value(), value.size());
                             }
+                            // the frame is used again by later calls
+                            value.fill(0);
                             stack_push(Value{ObjectRef(instr.type_info, value)});
                         }
                         else {
@@ -973,8 +975,9 @@ namespace ebm2rmw {
                         auto base_kind = ebm::TypeKind(ls.offset());
                         if (base_kind == ebm::TypeKind::VECTOR) {
                             MAYBE(arena_index, decode_uint64(arr_ptr));
-                            if (arena_index == 0) {
-                                return ebmgen::unexpect_error("ARRAY_LEN on uninitialized vector");
+                            if (arena_index == 0) {  // no element was added
+                                stack_push(Value{std::uint64_t(0)});
+                                break;
                             }
                             size_t actual_index = arena_index - 1;
                             if (actual_index >= bytes_arena.size()) {
@@ -1148,7 +1151,7 @@ namespace ebm2rmw {
                             offset_value = offset->value();
                         }
                         auto target = stack_pop();
-                        auto kind = ebm::TypeKind(instr.scratch);
+                        auto kind = ebm::TypeKind(instr.scratch & ~read_bytes_peek);
                         target.unref();
                         if (!std::holds_alternative<ObjectRef>(target.value)) [[unlikely]] {
                             return ebmgen::unexpect_error("READ_BYTES target is not an object");
@@ -1165,7 +1168,9 @@ namespace ebm2rmw {
                             return ebmgen::unexpect_error("READ_BYTES out of bounds: offset {} + size {} exceeds array size {}", offset_value, size, byte_array.size());
                         }
                         std::copy(read.begin(), read.end(), byte_array.begin() + offset_value);
-                        input_pos += size;
+                        if (!(instr.scratch & read_bytes_peek)) {
+                            input_pos += size;
+                        }
                         break;
                     }
                     case ebm::OpCode::LOAD_SELF_MEMBER: {
