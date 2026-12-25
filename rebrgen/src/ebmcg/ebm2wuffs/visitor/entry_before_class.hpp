@@ -2232,7 +2232,22 @@ DEFINE_VISITOR(entry_before) {
                     return omitted_call_error(mctx, mctx.item_id, prop->getter_function.id, *reason);
                 }
             }
-            MAYBE(base, mctx.visit(mctx.base));
+            // A getter of a member of a union is a method of the format
+            // (function_definition_start_wrapper), while the access reaches it
+            // through the union field of the format (`this.tmp726`): call it on
+            // the format, the base of that field.
+            auto base_ref = mctx.base;
+            if (get_id(prop->parent_struct) != get_id(prop->parent_format) &&
+                mctx.get_kind(base_ref) == ebm::ExpressionKind::MEMBER_ACCESS) {
+                auto base_type = mctx.get_field<"body.type">(base_ref);
+                auto base_kind = base_type ? mctx.get_kind(*base_type) : std::nullopt;
+                if (base_kind && (*base_kind == ebm::TypeKind::STRUCT_UNION || *base_kind == ebm::TypeKind::VARIANT)) {
+                    if (auto outer = mctx.get_field<"body.base">(base_ref)) {
+                        base_ref = *outer;
+                    }
+                }
+            }
+            MAYBE(base, mctx.visit(base_ref));
             MAYBE(ident, mctx.identifier(mctx.member));
             // Wuffs requires named args for method calls: `name(param: value)`.
             // Property getters are called from contexts that already have the same
