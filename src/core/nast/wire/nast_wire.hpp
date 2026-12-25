@@ -1600,7 +1600,7 @@ namespace brgen::nast::wire {
     };
     struct NastModule{
         //"NAST" (4 bytes)
-        std::uint8_t version = 0;
+        std::uint32_t layout = 0;
         std::uint32_t strings_len = 0;
         std::vector<StringEntry> strings;
         bool set_strings(auto&& v) {
@@ -1643,7 +1643,7 @@ namespace brgen::nast::wire {
         TypeSizeTable type_size;
         ::futils::error::Error<> encode(::futils::binary::writer& w) const ;
         ::futils::error::Error<> decode(::futils::binary::reader& r);
-        static constexpr size_t fixed_header_size = 9;
+        static constexpr size_t fixed_header_size = 12;
     };
     inline const std::vector<Ref>* Node::arguments_list() const {
         if (NodeKind::Module==(*this).node_kind) {
@@ -50634,8 +50634,11 @@ namespace brgen::nast::wire {
         if (!w.write(::futils::view::rvec("NAST", 4))) {
             return ::futils::error::Error<>("encode: NastModule::magic: write string failed; \"NAST\"",::futils::error::Category::lib);
         }
-        if (!::futils::binary::write_num(w,static_cast<std::uint8_t>((*this).version) ,true)) {
-            return ::futils::error::Error<>("encode: NastModule::version: write std::uint8_t failed",::futils::error::Category::lib);
+        if (0xdb1ff2da != (*this).layout) {
+            return ::futils::error::Error<>("encode: NastModule::layout: field value is not equal to 0xdb1ff2da",::futils::error::Category::lib);
+        }
+        if (!::futils::binary::write_num(w,static_cast<std::uint32_t>((*this).layout) ,true)) {
+            return ::futils::error::Error<>("encode: NastModule::layout: write std::uint32_t failed",::futils::error::Category::lib);
         }
         if (!::futils::binary::write_num(w,static_cast<std::uint32_t>((*this).strings_len) ,true)) {
             return ::futils::error::Error<>("encode: NastModule::strings_len: write std::uint32_t failed",::futils::error::Category::lib);
@@ -50731,8 +50734,11 @@ namespace brgen::nast::wire {
         if (tmp_361_ != ::futils::view::rvec("NAST",4)) {
             return ::futils::error::Error<>("decode: NastModule::magic: read string failed; not match to \"NAST\"",::futils::error::Category::lib);
         }
-        if (!::futils::binary::read_num(r,(*this).version ,true)) {
-            return ::futils::error::Error<>("decode: NastModule::version: read int failed",::futils::error::Category::lib);
+        if (!::futils::binary::read_num(r,(*this).layout ,true)) {
+            return ::futils::error::Error<>("decode: NastModule::layout: read int failed",::futils::error::Category::lib);
+        }
+        if ((*this).layout != 0xdb1ff2da) {
+            return ::futils::error::Error<>("decode: NastModule::layout: field value is not equal to 0xdb1ff2da",::futils::error::Category::lib);
         }
         if (!::futils::binary::read_num(r,(*this).strings_len ,true)) {
             return ::futils::error::Error<>("decode: NastModule::strings_len: read int failed",::futils::error::Category::lib);

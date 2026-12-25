@@ -728,7 +728,7 @@ format TypeSizeTable:
 
 format NastModule:
     magic :"NAST"
-    version :u8
+    layout :u32(0xdb1ff2da) # layout_hash in wiregen.py
     strings_len :u32
     strings :[strings_len]StringEntry
     nodes_len :u32
