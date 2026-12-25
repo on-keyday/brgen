@@ -279,6 +279,14 @@ def main():
         for kind, name in ((4, "STRUCT"), (3, "ARRAY"), (14, "VAR"), (15, "DATASEC")):
             write_dat(f"btf_type_{name.lower()}_le.dat", types[kind],
                       made_btf.format("bpfel", f"the btf_type of the first {name} (12 bytes, without what follows it)"))
+        # the byte order of a btf_type comes from the header (the state that BPFHeader sets), so a
+        # big endian btf_type follows its header (src/test/btf_header_and_type.bgn)
+        types_be = {}
+        for kind, data in btf_types(btf_be, "big"):
+            types_be.setdefault(kind, data)
+        for kind, name in ((4, "STRUCT"), (3, "ARRAY"), (14, "VAR"), (15, "DATASEC")):
+            write_dat(f"btf_header_type_{name.lower()}_be.dat", btf_be[:24] + types_be[kind],
+                      made_btf.format("bpfeb", f"the header (24 bytes), then the btf_type of the first {name} (12 bytes);\nin the section, other types may come between them"))
 
         deflate = r("hello_stored.deflate")
         write_dat("deflate_stored_body.dat", deflate[1:], "py_make.py: zlib raw deflate at level 0, one stored block: what follows the byte of BFINAL and BTYPE")

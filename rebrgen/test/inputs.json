@@ -5150,5 +5150,37 @@
         "source": "$WORK_DIR/../example/gpio_r1.bgn",
         "failure_case": false,
         "hex": true
+    },
+    {
+        "name": "real_btf_header_type_struct_be",
+        "binary": "$WORK_DIR/test/binary_data/real_files/btf_header_type_struct_be.dat",
+        "format_name": "BTFHeaderAndType",
+        "source": "$WORK_DIR/src/test/btf_header_and_type.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "real_btf_header_type_array_be",
+        "binary": "$WORK_DIR/test/binary_data/real_files/btf_header_type_array_be.dat",
+        "format_name": "BTFHeaderAndType",
+        "source": "$WORK_DIR/src/test/btf_header_and_type.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "real_btf_header_type_var_be",
+        "binary": "$WORK_DIR/test/binary_data/real_files/btf_header_type_var_be.dat",
+        "format_name": "BTFHeaderAndType",
+        "source": "$WORK_DIR/src/test/btf_header_and_type.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "real_btf_header_type_datasec_be",
+        "binary": "$WORK_DIR/test/binary_data/real_files/btf_header_type_datasec_be.dat",
+        "format_name": "BTFHeaderAndType",
+        "source": "$WORK_DIR/src/test/btf_header_and_type.bgn",
+        "failure_case": false,
+        "hex": true
     }
 ]

@@ -1,0 +1,7 @@
+# a btf_type of example/bpf.bgn after its header, which sets the byte order of the BTF in the
+# state; for the types of a big endian section
+bpf ::= config.import("../../../example/bpf.bgn")
+
+format BTFHeaderAndType:
+    header :bpf.BPFHeader
+    type :bpf.BTFType

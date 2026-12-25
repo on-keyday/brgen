@@ -1,0 +1,6 @@
+# tool_make.sh: the .BTF section of clang -target bpfeb -g of a struct with bit fields,
+# an array, a function and two variables, the header (24 bytes), then the btf_type of the first DATASEC (12 bytes);
+# in the section, other types may come between them
+eb 9f 01 00 00 00 00 18 00 00 00 00 00 00 00 f4
+00 00 00 f4 00 00 00 b7 00 00 00 a6 0f 00 00 01
+00 00 00 00

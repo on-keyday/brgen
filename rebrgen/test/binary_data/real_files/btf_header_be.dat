@@ -1,4 +1,4 @@
 # tool_make.sh: the .BTF section of clang -target bpfeb -g of a struct with bit fields,
 # an array, a function and two variables, the header (24 bytes)
 eb 9f 01 00 00 00 00 18 00 00 00 00 00 00 00 f4
-00 00 00 f4 00 00 00 b9
+00 00 00 f4 00 00 00 b7
