@@ -277,6 +277,9 @@ namespace brgen::nast::bind {
                     if (auto as = n.as_any<Assign>()) {
                         note_write(as.ref(a)->assignee);
                     }
+                    else if (auto na = n.as_any<NamedArgument>()) {
+                        note_write(na.ref(a)->name);  // `f :T(s.n = 3)`
+                    }
                     else if (auto bin = n.as_any<Binary>()) {
                         auto d = bin.ref(a);
                         if (is_assign_op(d->op)) {

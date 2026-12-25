@@ -49,6 +49,7 @@
 /*here to write the hook*/
 #include "../codegen.hpp"
 #include "ebmcodegen/stub/util.hpp"
+#include "ebmcodegen/stub/accessor_collect.hpp"
 
 DEFINE_VISITOR(Statement_STRUCT_DECL) {
     using namespace CODEGEN_NAMESPACE;
@@ -262,6 +263,10 @@ DEFINE_VISITOR(Statement_STRUCT_DECL) {
         }
         w.writeln("}");
     }
+    // the getters and setters for unictest, after they are written (accessor_collect.hpp). An arm
+    // of a union has none of its own (returned above): its properties are on the outer struct.
+    MAYBE(accessors, ebmcodegen::util::collect_accessors(ctx));
+    ctx.output().accessors.push_back(std::move(accessors));
 
     return w;
 }

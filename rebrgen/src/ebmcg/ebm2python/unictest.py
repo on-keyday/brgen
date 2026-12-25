@@ -8,11 +8,57 @@ import json
 import unictest_report
 
 
+# The accessor check (script/unictest_accessor.py): run as `test_script.py IN OUT --accessor`
+# after the decode -> encode check, in a process of its own.
+ACCESSOR_MODE = """
+def accessor_main():
+    import json
+    import os
+    import unictest_accessor as ua
+    def status(s, reason):
+        print(ua.RESULT_PREFIX + json.dumps({{"status": s, "reason": reason}}))
+    structs = ua.load({info})
+    if structs is None:
+        return status("skipped", "no accessor list in the test info")
+    entry = ua.find_struct(structs, "{format}")
+    if entry is None:
+        return status("skipped", "no accessor list of {format}")
+    with open(sys.argv[1], 'rb') as f:
+        data = f.read()
+    a = {format}()
+    try:
+        a.decode(io.BytesIO(data))
+        out = io.BytesIO()
+        a.encode(out)
+    except Exception as e:
+        return status("skipped", f"decode -> encode failed: {{type(e).__name__}}")
+    expected = out.getvalue()
+    r = ua.Result()
+    got, encode_error = b"", None
+    try:
+        b = ua.python_copy(structs, a, entry["id"], r)
+        out = io.BytesIO()
+        b.encode(out)
+        got = out.getvalue()
+    except Exception as e:
+        encode_error = f"{{type(e).__name__}}: {{e}}"
+    print(ua.RESULT_PREFIX + json.dumps(r.to_json() | {{"expected": expected.hex(), "got": got.hex(), "encode_error": encode_error}}))
+    calls = ua.find_calls(os.environ["UNICTEST_ORIGINAL_WORK_DIR"], os.environ["UNICTEST_INPUT_NAME"])
+    if calls:
+        def encode(o):
+            out = io.BytesIO()
+            o.encode(out)
+            return out.getvalue()
+        ua.python_run_calls(a, calls, encode)
+"""
+
+
 def main():
     TEST_TARGET_FILE = sys.argv[1]
     INPUT_FILE = sys.argv[2]
     OUTPUT_FILE = sys.argv[3]
     TEST_TARGET_FORMAT = sys.argv[4]
+    TEST_INFO_FILE = os.path.join(os.path.dirname(os.path.abspath(TEST_TARGET_FILE)), "test_info.json")
     # Test logic goes here
     print(f"Testing {TEST_TARGET_FILE} with {INPUT_FILE} and {OUTPUT_FILE}")
     # Make stub python module that
@@ -33,7 +79,10 @@ def main():
         f.write("import io\n")
         f.write("import traceback\n")
         f.write(f"from ebm_python_module import {TEST_TARGET_FORMAT}\n")
+        f.write(ACCESSOR_MODE.format(format=TEST_TARGET_FORMAT, info=json.dumps(TEST_INFO_FILE)))
         f.write("def main():\n")
+        f.write("    if '--accessor' in sys.argv:\n")
+        f.write("        return accessor_main()\n")
         f.write(f"    print('Running test for {TEST_TARGET_FORMAT}')\n")
         f.write("    with open(sys.argv[1], 'rb') as f:\n")
         f.write("       data = f.read()\n")
@@ -95,6 +144,7 @@ def main():
     )
     sys.stdout.write(proc.stdout or "")
     sys.stderr.write(proc.stderr or "")
+    run_accessor_check(proc.returncode, INPUT_FILE, OUTPUT_FILE)
 
     if proc.returncode != 0:
         # test_script.py prints a traceback and exits 10 (decode) / 20 (encode);
@@ -103,6 +153,31 @@ def main():
         unictest_report.fail(phase, proc.stderr or proc.stdout, code=proc.returncode)
 
     sys.exit(proc.returncode)
+
+
+def run_accessor_check(first_returncode, input_file, output_file):
+    """The accessor check, in a second process; its result does not change the exit code."""
+    import time
+    import unictest_accessor
+
+    if os.environ.get("UNICTEST_ACCESSOR", "1") == "0":
+        return
+    if first_returncode != 0:
+        print("UNICTEST_ACCESSOR: skipped: the decode -> encode check failed | copied=0 absent=0 skipped=-", flush=True)
+        return
+    start = time.monotonic()
+    proc = sp.run(
+        [sys.executable, "test_script.py", input_file, output_file + ".accessor", "--accessor"],
+        env=os.environ,
+        capture_output=True,
+        text=True,
+    )
+    calls = unictest_accessor.find_calls(os.environ["UNICTEST_ORIGINAL_WORK_DIR"], os.environ["UNICTEST_INPUT_NAME"])
+    line = unictest_accessor.report_from_output(proc.stdout or "", calls)
+    if line is None:
+        reason = unictest_report.pick_line(proc.stderr or proc.stdout) or "no result"
+        line = f"UNICTEST_ACCESSOR: fail: the accessor run stopped (exit {proc.returncode}): {reason} | copied=0 absent=0 skipped=-"
+    print(f"{line} | seconds={time.monotonic() - start:.2f}", flush=True)
 
 
 if __name__ == "__main__":

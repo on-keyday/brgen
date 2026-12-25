@@ -237,6 +237,39 @@ namespace brgen::nast::lowering {
         return nullref;
     }
 
+    std::vector<Node<Statement>> state_assignments(Context& c, Node<Field> f) {
+        auto& a = c.a;
+        std::vector<Node<Statement>> out;
+        auto args = f.ref(a)->arguments;
+        if (!args) {
+            return out;
+        }
+        std::vector<Node<NamedArgument>> found;
+        for (auto& arg : args.ref(a)->arguments) {
+            auto na = arg.as_any<NamedArgument>();
+            if (!na) {
+                continue;
+            }
+            auto base = strip_paren(a, na.ref(a)->name);
+            if (!base.as_any<MemberAccess>()) {
+                continue;
+            }
+            while (auto m = base.as_any<MemberAccess>()) {
+                base = strip_paren(a, m.ref(a)->base);
+            }
+            auto ref = base.as_any<Reference>();
+            auto* res = ref ? c.tables.table<Resolution>().get(ref.ref(a)->name) : nullptr;
+            if (res && res->target.as_any<StateVariable>()) {
+                found.push_back(na);
+            }
+        }
+        for (auto na : found) {
+            Builder b{a, na.ref(a).loc()};
+            out.push_back(b.assign(na.ref(a)->name, na.ref(a)->value));
+        }
+        return out;
+    }
+
     std::optional<std::uint64_t> align_bytes(Context& c, Node<Field> f, const char** why) {
         auto& a = c.a;
         *why = nullptr;

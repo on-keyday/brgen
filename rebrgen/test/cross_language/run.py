@@ -415,7 +415,99 @@ class Swift(Language):
         return {"swift": [exe]}
 
 
-LANGUAGES = {c.name: c for c in (Go, Python, TypeScript, Cpp, Java, Ruby, Lua, Php, CSharp, C, Swift)}
+class Kotlin(Language):
+    """The JVM keeps a UByte as a byte, and Java reflection does not see the type of Kotlin: the
+    table of the formats, the members of each class and the enums (formats.kt) are written from
+    the declarations of the generated file."""
+
+    name = "kotlin"
+    CLASS = re.compile(r"^class (\w+) \{\n(.*?)^\}$", re.M | re.S)
+    FIELD = re.compile(r"^    var (\w+): ", re.M)
+    GETTER = re.compile(r"^    val (\w+): .*\n        get\(\) \{$", re.M)
+    ENUM = re.compile(r"^value class (\w+)\(val value: \w+\)", re.M)
+    DECODE = "fun decode(data: ByteArray, offset: Int = 0): "
+
+    def prepare(self, work, args):
+        # kotlinc on PATH, else the path in KOTLINC (as src/ebmcg/ebm2kotlin/unictest.py)
+        self.kotlinc = shutil.which("kotlinc") or os.environ.get("KOTLINC") or "kotlinc"
+
+    def build(self, ebm, dir, formats):
+        self.generate(ebm, dir / "generated.kt")
+        text = (dir / "generated.kt").read_text()
+        classes = {m[1]: m[2] for m in self.CLASS.finditer(text)}
+        lines = ["val crossFormats: Map<String, (ByteArray) -> CrossDecoded> = mapOf("]
+        for f in formats:
+            # a format inside another one is a class of the file; a word of Kotlin has `_` after it
+            name = next((c for c in (f.split(".")[-1], f.split(".")[-1] + "_") if c in classes), None)
+            if name is None or self.DECODE not in classes[name]:
+                continue
+            lines.append(f'    "{f}" to {{ d -> val (v, n) = {name}.decode(d); CrossDecoded(v, n, {{ v.encode() }}) }},')
+        lines.append(")")
+        lines.append("fun crossMembers(v: Any): List<Pair<String, Any?>>? = when (v) {")
+        for name, body in classes.items():
+            items = [f'Pair("{f}", v.{f})' for f in self.FIELD.findall(body)]
+            items += [f'Pair("?{g}", crossTry {{ v.{g} }})' for g in self.GETTER.findall(body)]
+            lines.append(f"    is {name} -> listOf<Pair<String, Any?>>({', '.join(items)})")
+        lines.append("    else -> null")
+        lines.append("}")
+        lines.append("fun crossEnum(v: Any): Any? = when (v) {")
+        for name in self.ENUM.findall(text):
+            lines.append(f"    is {name} -> v.value")
+        lines.append("    else -> null")
+        lines.append("}")
+        (dir / "formats.kt").write_text("\n".join(lines) + "\n")
+        shutil.copy(DRIVERS / "driver.kt", dir / "driver.kt")
+        jar = dir / "driver_kotlin.jar"
+        call([self.kotlinc, "-nowarn", "-include-runtime", "-d", jar, dir / "driver.kt", dir / "formats.kt", dir / "generated.kt"])
+        # the driver runs every case in one JVM: a short start matters more than peak speed
+        return {"kotlin": ["java", "-XX:+UseSerialGC", "-XX:TieredStopAtLevel=1", "-Xss16m", "-jar", jar]}
+
+
+class Dart(Language):
+    """A native program of Dart has no reflection: the table of the formats and the members of
+    each class (formats.dart) are written from the declarations of the generated file. The
+    generated file is a part of the library of the driver, which reads the private members."""
+
+    name = "dart"
+    CLASS = re.compile(r"^class (\w+) \{\n(.*?)^\}$", re.M | re.S)
+    FIELD = re.compile(r"^    (?!return\b|static\b|final\b)[\w<>?][\w<>?, ]*? (\w+)(?: = .*)?;$", re.M)
+    GETTER = re.compile(r"^    .+ get (\w+) \{$", re.M)
+    DECODE = "static ({name}, int) decode(Uint8List data, [int offset = 0]) {{"
+
+    def prepare(self, work, args):
+        # dart on PATH, else the path in DART (as src/ebmcg/ebm2dart/unictest.py)
+        self.dart = shutil.which("dart") or os.environ.get("DART") or "dart"
+
+    def build(self, ebm, dir, formats):
+        self.generate(ebm, dir / "generated.dart")
+        text = (dir / "generated.dart").read_text()
+        # a part has no import: the driver imports dart:typed_data
+        text = "part of 'main.dart';\n" + re.sub(r"^import .*;$", "", text, flags=re.M)
+        (dir / "generated.dart").write_text(text)
+        classes = {m[1]: m[2] for m in self.CLASS.finditer(text)}
+        lines = ["part of 'main.dart';", "final Map<String, CrossDecoded Function(Uint8List)> crossFormats = {"]
+        for f in formats:
+            # a format inside another one is a class of the file; a word of Dart has `_` after it
+            name = next((c for c in (f.split(".")[-1], f.split(".")[-1] + "_") if c in classes), None)
+            if name is None or self.DECODE.format(name=name) not in classes[name]:
+                continue
+            lines.append(f"  '{f}': (d) {{ final (v, n) = {name}.decode(d); return CrossDecoded(v, n, () => v.encode()); }},")
+        lines.append("};")
+        lines.append("List<(String, Object?)>? crossMembers(Object v) {")
+        for name, body in classes.items():
+            items = [f"('{f}', v.{f})" for f in self.FIELD.findall(body)]
+            items += [f"('?{g}', crossTry(() => v.{g}))" for g in self.GETTER.findall(body)]
+            lines.append(f"  if (v is {name}) return [{', '.join(items)}];")
+        lines.append("  return null;")
+        lines.append("}")
+        (dir / "formats.dart").write_text("\n".join(lines) + "\n")
+        shutil.copy(DRIVERS / "driver.dart", dir / "main.dart")
+        exe = dir / f"driver_dart{EXE}"
+        call([self.dart, "--suppress-analytics", "compile", "exe", "-o", exe, dir / "main.dart"])
+        return {"dart": [exe]}
+
+
+LANGUAGES = {c.name: c for c in (Go, Python, TypeScript, Cpp, Java, Ruby, Lua, Php, CSharp, C, Swift, Kotlin, Dart)}
 # run when -l is not given; the others are chosen with -l
 DEFAULT_LANGUAGES = ["go", "python", "ts", "cpp"]
 

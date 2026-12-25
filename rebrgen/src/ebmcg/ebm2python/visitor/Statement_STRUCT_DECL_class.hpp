@@ -48,6 +48,7 @@
 // This code is included within the visit_Statement_STRUCT_DECL function.
 // We can use variables like `visitor` and `struct_decl` directly.
 #include "../codegen.hpp"
+#include "ebmcodegen/stub/accessor_collect.hpp"
 DEFINE_VISITOR(Statement_STRUCT_DECL) {
     CodeWriter w;
     auto name = ctx.identifier();
@@ -134,6 +135,13 @@ DEFINE_VISITOR(Statement_STRUCT_DECL) {
 
     if (w.str_size() == size) {
         w.writeln("pass");  // If the class body is empty, we just pass
+    }
+
+    // the getters and setters for unictest, after they are written (accessor_collect.hpp). An arm
+    // of a union has none of its own: its properties are on the outer class.
+    if (!is_anon_inner) {
+        MAYBE(accessors, ebmcodegen::util::collect_accessors(ctx));
+        ctx.config().output.accessors.push_back(std::move(accessors));
     }
 
     w.writeln();  // Add a blank line for readability.

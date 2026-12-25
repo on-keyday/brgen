@@ -153,9 +153,10 @@ def normal(v):
         # 始まる目印と並んで来る
         arms = [k for k in v if k == "Variant" or k.startswith("Variant_")]
         flat = {k: x for k, x in v.items() if not k.startswith("$") and k not in arms}
+        out = {k.replace("_", "").lower(): normal(x) for k, x in flat.items()}
         for k in arms:
-            flat |= v[k] or {}
-        return {k.replace("_", "").lower(): normal(x) for k, x in flat.items()}
+            out |= normal(v[k] or {})  # 腕の中の分岐も同じ形で入っている
+        return out
     if isinstance(v, list):
         return [normal(x) for x in v]
     if isinstance(v, str) and re.fullmatch(r"n-?\d+", v):

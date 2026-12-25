@@ -1,6 +1,7 @@
 /*license*/
 #pragma once
 #include "lowering.hpp"
+#include "field_io.hpp"
 
 #include <optional>
 #include <string>
@@ -43,6 +44,29 @@ namespace brgen::nast::lowering {
 
     // body の statements[index] にある field について。
     FieldFollow field_follow(Context& c, Node<Body> body, std::size_t index);
+
+    // `content :[..]u8`、固定幅の field、`zeros :[..]T(v)` の順に並んで終わる形 (ADR 0055)。
+    // decode は入力の末尾から v に合う要素が続く限り zeros に入れ、その前を固定幅の field、
+    // 残りを content にする。
+    struct TrailingRepeat {
+        Node<Field> run;                // zeros
+        Node<Type> element;             // T
+        ScalarShape shape;              // T の読み方 (整数か enum。順は静的に決まっている)
+        Node<Expr> expected;            // v
+        Node<Field> previous;           // zeros のすぐ前の field (間に何も無ければ content)
+        std::uint64_t fixed_bytes = 0;  // content と zeros の間の長さ
+    };
+
+    // body の statements[index] にある長さの無い配列 (content) について。この形でなければ空。
+    // この形だが区切りが決まらないなら空で、理由を why に置く。
+    std::optional<TrailingRepeat> trailing_repeat(Context& c, Node<Body> body, std::size_t index, const char** why);
+
+    // statements[index] が zeros なら、その形 (index は content でなく zeros の方)。
+    std::optional<TrailingRepeat> trailing_repeat_of_run(Context& c, Node<Body> body, std::size_t index, const char** why);
+
+    // encode の検査: zeros のすぐ前に書く値が v で終わらない。終わると、読んだ時に区切りが
+    // 変わる。前の field から作れなければ null で、理由を why に置く。
+    Node<Expr> trailing_border(Context& c, const TrailingRepeat& r, const char** why);
 
     // 文字列の期待値の型 (`magic :"ustar\0"`) が表すバイト列。
     std::optional<std::string> literal_bytes(Context& c, Node<Type> t);

@@ -9,5 +9,7 @@
   ["Across", "2b5abc77", {"sel": 2, "part": {"x": 5, "kind": 2, "y": 1}, "b": 2748, "end": 119}],
   ["Across", "1b1677", null],
   ["OtherOrder", null, "byte or bit order changes within the group"],
-  ["HasCheck", null, "a format in the group has something other than fields"]
+  ["HasCheck", null, "a format in the group has something other than fields"],
+  ["HasFlags", "5940", {"head": 1, "flags": {"a": 0, "more": {"b": 1}}, "tail": 9, "first": {"a": 0, "more": {"b": 1}}}],
+  ["ManyFlags", null, ""]
 ]

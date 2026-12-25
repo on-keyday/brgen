@@ -50,6 +50,8 @@ https://on-keyday.github.io/brgen/unictest-results/
 | `ebm2ts`       | TypeScript                                                                  |
 | `ebm2ruby`     | Ruby                                                                        |
 | `ebm2swift`    | Swift 5.5 以降。field は幅どおりの型 (u24 は UInt32)、式の中の整数は Int     |
+| `ebm2kotlin`   | Kotlin 1.5 以降 (JVM)。field は幅どおりの型 (UByte など、u24 は UInt)、式の中の整数は Long。u8 の配列は ByteArray、ほかの配列は MutableList で要素は box される |
+| `ebm2dart`     | Dart 3.3 以降。整数はすべて int (64 bit、u64 は bit のまま持ち 2^63 以上は負)。dart2js では decode / encode が UnsupportedError (dart2wasm と native は可)。u8 の配列は Uint8List |
 | `ebm2wuffs`    | Wuffs                                                                       |
 | `ebm2hike`     | Hike                                                                        |
 

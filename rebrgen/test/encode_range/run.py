@@ -15,7 +15,7 @@ fields behind setters too.
 
 Usage (from rebrgen/, after the tools are built into tool/):
 
-    python test/encode_range/run.py [-l python,ruby,ts,ts-bigint,java,scala,csharp,cpp,c,lua,php,swift] [--keep] [--ebmgen PATH]
+    python test/encode_range/run.py [-l python,ruby,ts,ts-bigint,java,scala,csharp,cpp,c,lua,php,swift,kotlin,dart] [--keep] [--ebmgen PATH]
 
 ts-bigint is ebm2ts with --use-bigint, where an integer of more than 32 bits is a bigint.
 """
@@ -31,7 +31,7 @@ import tempfile
 
 HERE = pl.Path(__file__).resolve().parent
 WORK_DIR = HERE.parent.parent
-LANGUAGES = ["python", "ruby", "ts", "ts-bigint", "java", "scala", "csharp", "cpp", "c", "lua", "php", "swift"]
+LANGUAGES = ["python", "ruby", "ts", "ts-bigint", "java", "scala", "csharp", "cpp", "c", "lua", "php", "swift", "kotlin", "dart"]
 
 # (format, field, index in an array field, value, the encode succeeds)
 CASES = [
@@ -119,6 +119,10 @@ STORAGE = {
               "g": (False, 8), "h": (True, 8), "inner.p": (False, 8), "inner.k": (False, 8), "inner.q": (True, 8),
               "k": U32, "l": (True, 8), "m": (False, 8), "s": S64, "w": S64, "t": U64, "v": U64, "y": U64},
 }
+# the same widths: UInt for u24, UByte for an enum of u8 and u2
+STORAGE["kotlin"] = STORAGE["swift"]
+# an int of 64 bits, as PHP
+STORAGE["dart"] = STORAGE["php"]
 
 
 def holds(lang: str, field: str, value: int) -> bool:
@@ -405,9 +409,49 @@ def run_swift(dir: pl.Path, ebm: pl.Path) -> list:
     return [["swiftc", "-module-cache-path", dir / "module_cache", "-o", dir / "main", dir / "main.swift", dir / "probe.swift"], [dir / "main"]]
 
 
+def run_kotlin(dir: pl.Path, ebm: pl.Path) -> list:
+    (dir / "probe.kt").write_bytes(generate("kotlin", ebm))
+    unsigned = {f for f, (signed, _) in STORAGE["kotlin"].items() if not signed}
+    lines = ["fun t(name: String, body: () -> ByteArray) {",
+             "    try {", "        body()", '        println("CASE $name ok")',
+             "    } catch (e: Exception) {", '        println("CASE $name fail $e")', "    }", "}",
+             "fun main() {"]
+    for name, fmt, field, index, value, _ in cases("kotlin"):
+        enum = {"e": "E", "inner.k": "K"}.get(field)
+        # an unsigned field takes an unsigned literal; an enum, its raw value
+        v = f"{enum}(({value}).toUByte())" if enum else f"{value}u" if field in unsigned else str(value)
+        if value == -(1 << 63):
+            v = "Long.MIN_VALUE"  # 9223372036854775808 is not a literal of Kotlin
+        lines.append(f'    t("{name}") {{ val o = {fmt}(); {lvalue("o", field, index)} = {v}; o.encode() }}')
+    lines.append("}")
+    (dir / "main.kt").write_text("\n".join(lines) + "\n")
+    kotlinc = shutil.which("kotlinc") or os.environ.get("KOTLINC") or "kotlinc"
+    return [[kotlinc, "-nowarn", "-include-runtime", "-d", dir / "main.jar", dir / "main.kt", dir / "probe.kt"], ["java", "-jar", dir / "main.jar"]]
+
+
+def run_dart(dir: pl.Path, ebm: pl.Path) -> list:
+    (dir / "probe.dart").write_bytes(generate("dart", ebm))
+    lines = ["import 'probe.dart';",
+             "void t(String name, Object Function() body) {",
+             "  try {", "    body();", "    print('CASE $name ok');",
+             "  } catch (e) {", "    print('CASE $name fail $e');", "  }", "}",
+             "void main() {"]
+    for name, fmt, field, index, value, _ in cases("dart"):
+        enum = {"e": "E", "inner.k": "K"}.get(field)
+        value = stored("dart", field, value)
+        # -2^63 is the minus of a literal that is not an int
+        literal = "(-0x7fffffffffffffff - 1)" if value == -(1 << 63) else str(value)
+        v = f"{enum}({literal})" if enum else literal
+        lines.append(f"  t('{name}', () {{ final o = {fmt}(); {lvalue('o', field, index)} = {v}; return o.encode(); }});")
+    lines.append("}")
+    (dir / "main.dart").write_text("\n".join(lines) + "\n")
+    dart = shutil.which("dart") or os.environ.get("DART") or "dart"
+    return [[dart, "--suppress-analytics", "compile", "exe", "-o", dir / "main.exe", dir / "main.dart"], [dir / "main.exe"]]
+
+
 RUNNERS = {"python": run_python, "ruby": run_ruby, "ts": run_ts, "ts-bigint": lambda dir, ebm: run_ts(dir, ebm, bigint=True), "java": run_java, "scala": run_scala,
            "csharp": run_csharp, "cpp": run_cpp, "c": run_c, "lua": run_lua, "php": run_php,
-           "swift": run_swift}
+           "swift": run_swift, "kotlin": run_kotlin, "dart": run_dart}
 
 
 GENERATOR_FLAGS = []

@@ -58,6 +58,21 @@ vlen=3, kind=4, kind_flag=1 になる。書き戻すと同じ bytes になる。
 - 対象外で、しかも endian と bit_order の組が今の経路で正しく読めない物
   (LE×msb、BE×lsb、実行時 endian と固定 bit_order の組) は生成の error にする。
   黙って違う bit を読ませないためである。
+- 対象外の format でも、型が `ul32` / `ub32` のように byte の順を綴っているときは、
+  field をその順で 1 つずつ読む (format の block の中だけ。抜けると元の順に戻る)。
+  warning にも「little endian で読む」と書く。以前は綴った順を使わず、その場の順
+  (既定は big) で読んでいた。`ul32` で `00 01 ..` の u16 が 1 になっていた。
+- 対象の format の field が自分の byte の順を綴っていて (`a :ul16` など)、それが
+  整数の順と違うときは生成の error にする。field は整数の bit の範囲であり、自分の
+  byte の順を持たないので、意味が決まらない。以前は黙って無視していた
+  (`config.type = u32` の中の `a :ul16` が `01 02` で 258)。書き換え方は、field を
+  `u16` と書くか、config.type を外して field ごとの順で読むか。整数と同じ順を綴った
+  field と、8 bit 以下の field は通す。
+- 型が順を綴っている対象外の format で、それと違う順の field があるとき、または
+  format の中に `input.endian = ...` があるとき (型が順を綴っていれば対象の format でも)
+  は、どちらの順で読むかが決まらないので生成の error にする。error には理由と
+  書き換え方 (field の順を外す、input.endian を外す、型を `u32` にして input.endian に
+  任せる) を書く。
 - 対象の format で field の幅の合計が uN の幅と違うときも error にする。
 - encode は、各 field の値が field の幅に収まるかを、整数を組み立てて書く前に
   すべて確かめる (ENCODE_INT_RANGE、ADR 0051)。収まらない値は encode の失敗になる。
@@ -76,6 +91,10 @@ vlen=3, kind=4, kind_flag=1 になる。書き戻すと同じ bytes になる。
   扱われる (実行時 endian のときは byte 版の形が残る旨の既存の warning が出る)。
 
 ## 代替案
+
+- 対象の format の中で順を綴った field を、その field の順で読み替える (整数の中の
+  16 bit を byte を入れ替えて取る): 1 語として読むという宣言と食い違い、bit_order との
+  組み合わせで意味が決まらない。error にして書き手に選ばせる。nast も断っている。
 
 - bit group の規則そのものを変え、endian と bit_order を分ける: config.type の無い
   format の出力が全部変わり、既存の lsb の format (deflate、xz) の確認からやり直しに

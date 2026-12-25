@@ -118,6 +118,9 @@ namespace brgen::nast::backend::codec {
             return out;
         }
 
+        // 値が field の幅に入るかの検査を出さない (backend/range_check.hpp)
+        bool no_range_check = false;
+
         Walker(Arena& a, SideTables& t)
             : a(a), tables(t), lc{a, t} {}
 
@@ -138,6 +141,7 @@ namespace brgen::nast::backend::codec {
             layout = lowering::bit_layout(lc, fmt);
             routed_started.clear();
             consumed.clear();
+            run_tails.clear();
             return body(fmt.ref(a)->body);
         }
 
@@ -293,7 +297,19 @@ namespace brgen::nast::backend::codec {
             }
             auto saved_field = current_field;
             current_field = f;
-            auto r = check_width(f);
+            auto r = expected<void>{};
+            for (auto s : lowering::state_assignments(lc, f)) {
+                r = check_indexes(s);
+                if (r) {
+                    r = d().emit_statement(s);
+                }
+                if (!r) {
+                    break;
+                }
+            }
+            if (r) {
+                r = check_width(f);
+            }
             if (r) {
                 r = field_inner(f);
             }
@@ -305,7 +321,7 @@ namespace brgen::nast::backend::codec {
         // 切るので、ここで止めないと入らない値が黙って別の値になる。
         // 配列は要素ごと (depth は配列の深さ)。名前の無い field は値を持たない。
         expected<void> check_width(Node<Field> f) {
-            if (decode || name_of(a, f).empty()) {
+            if (decode || no_range_check || name_of(a, f).empty()) {
                 return {};
             }
             if (layout.find(f)) {
@@ -387,6 +403,7 @@ namespace brgen::nast::backend::codec {
             if (lowering::xor_key(lc, f) && n > 0) {
                 n--;  // input.xor は配列の口が受け持つ
             }
+            n -= lowering::state_assignments(lc, f).size();  // field の前に文として出している
             return n;
         }
 
@@ -469,6 +486,48 @@ namespace brgen::nast::backend::codec {
             return elem.template as_any<ArrayType>() && (has_format_element(elem) || !lowering::byte_width(lc, arr.ref(a)->element_type));
         }
 
+        // `content :[..]u8`、固定幅の field、`zeros :[..]T(v)` (ADR 0055)。content を読む前に、
+        // 末尾に続く v の長さを数え、後ろに残す長さを run_tails に置いて「後ろは固定幅」の形で
+        // 読む。zeros を書く前は、前の値が v で終わらないことを確かめる。
+        std::map<std::uint32_t, std::string> run_tails;
+
+        expected<void> trailing_repeat(Node<Field> f, lowering::FieldFollow& follow) {
+            const char* why = nullptr;
+            auto repeat = lowering::trailing_repeat(lc, cur_body, cur_index, &why);
+            if (repeat) {
+                follow.kind = follow.eventual = lowering::FieldFollow::Kind::end;
+                if (decode) {
+                    auto tail = d().scan_run(f, *repeat);
+                    if (!tail) {
+                        return unexpect(std::move(tail.error()));
+                    }
+                    run_tails[f.id()] = *tail;
+                    follow.kind = lowering::FieldFollow::Kind::fixed;
+                    follow.tail_bits = repeat->fixed_bytes * 8;
+                }
+                return {};
+            }
+            if (!why && !decode) {
+                repeat = lowering::trailing_repeat_of_run(lc, cur_body, cur_index, &why);
+                if (repeat) {
+                    auto differs = lowering::trailing_border(lc, *repeat, &why);
+                    if (differs) {
+                        return d().emit_statement(builder(f).assert_(differs));
+                    }
+                }
+            }
+            if (why) {
+                return unexpect_loc_error(f, "{}", why);
+            }
+            return {};
+        }
+
+        // 後ろに残す長さ: 走査で数えた物があればその変数、無ければ固定幅。
+        std::string tail_text(Node<Field> f, const lowering::FieldFollow& follow) {
+            auto it = run_tails.find(f.id());
+            return it != run_tails.end() ? it->second : std::to_string(*follow.tail_bits / 8);
+        }
+
         // 配列。末尾まで / 入れ子 format の要素は既定を持たない。固定幅の要素は
         // 要素の数 * 幅のバイトを揃えて lower_field_* の文 (要素のループ) を綴る。
         expected<void> array(Node<Field> f, Node<ArrayType> arr) {
@@ -479,6 +538,12 @@ namespace brgen::nast::backend::codec {
                 auto follow = lowering::field_follow(lc, cur_body, cur_index);
                 if (f == subrange_field) {
                     follow = lowering::FieldFollow{};  // 部分範囲の終わりまで
+                }
+                else {
+                    auto r = trailing_repeat(f, follow);
+                    if (!r) {
+                        return r;
+                    }
                 }
                 return d().array_until_end(f, arr, target_of(f), follow);
             }
@@ -936,6 +1001,7 @@ namespace brgen::nast::backend::codec {
             current_format = fn.ref(a)->belong.as_any<Format>();
             routed_started.clear();
             consumed.clear();
+            run_tails.clear();
             return fn_body(fn.ref(a)->body);
         }
 
@@ -1156,7 +1222,7 @@ namespace brgen::nast::backend::codec {
             auto* res = name ? tables.template table<Resolution>().get(name) : nullptr;
             auto f = res ? res->target.template as_any<Field>() : Node<Field>{};
             auto it = f ? strip_wrappers(a, f.ref(a)->type).template as_any<IntType>() : Node<IntType>{};
-            if (!it) {
+            if (!it || no_range_check) {
                 return {};
             }
             auto outer = std::exchange(current_field, f);  // 文言に field の名前を出す
@@ -1211,6 +1277,14 @@ namespace brgen::nast::backend::codec {
                 return unexpect_loc_error(cond, "trial match (several default arms) is not supported yet");
             }
             auto original = cond;
+            for (std::size_t i = 0; i < layout.routed.size(); i++) {
+                if (layout.routed[i].opens_in == cond && routed_started.insert(i).second) {
+                    auto r = d().routed_begin(i);
+                    if (!r) {
+                        return r;
+                    }
+                }
+            }
             if (auto m = cond.as_any<Match>()) {
                 auto lowered = lowering::lower_match(lc, m);
                 if (!lowered) {

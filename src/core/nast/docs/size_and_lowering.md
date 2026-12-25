@@ -1278,6 +1278,35 @@ routed_bits_merge (main の 974d086c と同じ入力) が nast2go で通る。
   読み、書き戻すことを確かめた (この host で通らない腕も)
 - nast2go の corpus で増えたのは bpf の Instruction と test_cases の NativeBitField
 
+### config.type の format は 1 つの整数 (2026-12-25、ADR 0052)
+
+直下に `config.type = uN` があり、整数と enum の field だけでできた format は、全体を 1 つの
+平らな群 (`BitGroup::word`) にする。byte の順 (型の綴りか input.endian) で整数を 1 つ読み、
+input.bit_order の順で bit を field に渡す。2 つの順は別々なので、LE×msb と BE×lsb も読める。
+前は `config.type` を見ておらず、LE×msb の `c :u1 / b :u7 / a :u24` で c を先頭の byte から
+取っていた (黙って違う値)。
+
+- 順が実行時か target で決まる時は、群全体を `if IsLittleEndian(order)` の 2 つの形に分ける
+  (1 バイトの群の follow と同じ道)。bit_order が無ければ bit の順も一緒に変わる
+- 対象の範囲は ebmgen と同じ (`word_format`)。対象外 (分岐、配列、入れ子など) は field を
+  1 つずつ読み、stderr に理由を出す。それで書かれた順に従えない物は断る
+- ebmgen より狭い所: config.type と違うバイト順で 1 つずつ読むことになる形、field の型に
+  バイト順が綴ってある形、実行時に決まる bit_order は断る
+- 群の途中に置いた config.type の format は断る (ebmgen も error)
+- 試験: values/format_config_type、width (encode の範囲検査。probe.bgn と同じ組)
+
+### 末尾の `[..]T(v)` (2026-12-25、ADR 0055)
+
+`content :[..]u8`、固定幅の field、`zeros :[..]T(v)` で終わる並びは、入力の末尾から v が続く
+長さを先に数え、後ろに残す長さの変数 (`Walker::run_tails`) を作る。content は「後ろは固定幅」の
+時と同じ道で、固定幅の数の代わりにその変数を使って読む。形を見つけるのは `trailing_repeat`、
+数える code は言語の口の `scan_run`。reader は残りを全部読んで戻してから数える。
+
+- encode は zeros の前の値が v で終わらないことを assert で確かめる (`trailing_border`)。前の
+  field から作れない形 (入れ子、bit 群、幅か順の違う整数、名前の無い field) は断る
+- content の要素が T より広く、要素の途中が v の並びに食い込む入力は読めない
+- 試験: values/trailing_repeat、trailing_border_test (encode の検査)
+
 ### 定数個の bit の配列 (R6、2026-12-25)
 
 `[N]uK` (N は定数、K < 8、要素は整数か enum) は、N 個の field が並んでいるのと同じに
@@ -1593,6 +1622,13 @@ format のメソッドと暗黙の変換の段階 1 (2026-12-24、gen/nast-go-me
 - corpus: skip 727 → 713。生成できるようになったのは asn1 の Len、id3v2 の ID3v2Frame、
   smf の MetaEvent / SysExEvent、wasm の ResultType / FunctionType / WasmName / WasmSection
   など。http3 / quic などは理由の根が union (VarInt) に移っただけ
+
+群の中の format と、byte に揃わない format (2026-12-25)。群の中の format (`flags :Flags`) は、
+中の field を群の field として読み書きする。中が field だけの format に限る。全体が byte に
+揃わない format は、型だけを出して、encode / decode の関数を出さない (`2 bits wide, so it
+cannot be read or written on its own` を注記と stderr に残す)。test の中の `Flags.decode(..)` は
+同じ文で、場所つきで断る。型の位置に書いた名前の無い format の型の名前は
+「外の format 名 _ field 名」(`Outer_flags`)。
 
 ## 5. EBM との差 (訂正を含む)
 

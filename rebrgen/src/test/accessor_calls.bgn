@@ -1,0 +1,17 @@
+# The functions of a format, called by the "calls" of the inputs of unictest (docs/unictest_accessor.md):
+# the upper bound, and one above it (false, and nothing changes). accessor_calls_bits.bgn: the bits
+# next to a field of a bit group.
+format CallThunk:
+    value :u32
+
+    # the flag and a 16-bit ordinal
+    fn set_ordinal(ordinal :u16) -> bool:
+        value = 0x80000000 | u32(ordinal)
+        return true
+
+    # an RVA of 31 bits; false for a larger one
+    fn set_rva(rva :u32) -> bool:
+        if rva > 0x7FFFFFFF:
+            return false
+        value = rva
+        return true

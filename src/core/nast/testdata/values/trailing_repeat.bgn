@@ -1,0 +1,90 @@
+# `[..]T(v)` at the end of the input after another `[..]`: it takes the run of v there, and the
+# fields between and the first array take the rest (ADR 0055).
+
+enum Kind:
+    :u8
+    none = 0
+    alert = 21
+
+enum Wide:
+    :u16
+    none = 0
+    one = 1
+
+format Zeros:
+    content :[..]u8
+    kind :Kind
+    zeros :[..]u8(0)
+
+format Only:
+    content :[..]u8
+    zeros :[..]u8(0)
+
+format Values:
+    content :[..]u8
+    mark :[2]u8
+    fill :[..]u8(0, 0x20..0x2f)
+
+format Words:
+    content :[..]u8
+    last :u16
+    fill :[..]u16(0x0100)
+
+format LittleWords:
+    input.endian = config.endian.little
+    content :[..]u16
+    fill :[..]u16(0x0100)
+
+# one byte of a longer integer in front of the run
+format LastByte:
+    content :[..]u8
+    count :ul32
+    fill :[..]u8(0xff)
+
+format Signed:
+    content :[..]u8
+    last :i32
+    fill :[..]i32(-2)
+
+format Long:
+    content :[..]u8
+    last :u64
+    fill :[..]u64(1)
+
+format Enums:
+    content :[..]u8
+    last :u16
+    fill :[..]Wide(Wide.one)
+
+# elements of two bytes in front of a run of one byte
+format WordsBefore:
+    content :[..]u16
+    fill :[..]u8(0)
+
+format Sub:
+    len :u8
+    part :Zeros(input = input.subrange(len))
+    end :u8
+
+format TwoValues:
+    a :[..]u8(1)
+    b :[..]u8(0)
+
+format Pair:
+    x :u8
+
+format NestedBefore:
+    content :[..]u8
+    p :Pair
+    zeros :[..]u8(0)
+
+format BitsBefore:
+    content :[..]u8
+    a :u4
+    b :u4
+    zeros :[..]u8(0)
+
+format OtherWidth:
+    content :[..]u8
+    a :u8
+    zeros :[..]u16(0)

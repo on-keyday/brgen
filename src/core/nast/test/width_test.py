@@ -37,6 +37,15 @@ FIELDS = [
     ("Put", "00" * 3, "a", "u8"),
     ("Put", "00" * 3, "b", "i8"),
     ("Put", "00" * 3, "c", "u4"),
+] + [
+    (f"Word{order}", "00" * 4, path, width)
+    for order in ("LL", "LM", "BL", "BM", "RL", "RM") for path, width in (("k", "u24"), ("l", "i7"), ("m", "u1"))
+] + [
+    ("WordU", "00" * 8, "v", "u64"),
+    ("WordI", "00" * 8, "v", "i64"),
+    ("Packed", "0000", "inner.p", "u3"),
+    ("Packed", "0000", "inner.k", "u2"),
+    ("Packed", "0000", "inner.q", "i3"),
 ]
 
 
@@ -154,7 +163,7 @@ def check_go(tool, source):
         bits = int(width[1:])
         holds = next(b for b in (8, 16, 32, 64) if b >= bits)
         clo, chi = limits(width[0] + str(holds))
-        field = path[0].upper() + path[1:]
+        field = ".".join(x[0].upper() + x[1:] for x in path.split("."))
         for x in (lo, hi, lo - 1, hi + 1):
             if not clo <= x <= chi:
                 continue  # Go の型が持てない値

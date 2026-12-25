@@ -12,6 +12,7 @@
 # struct, not carried in tokens, so they are absent from the rebuilt bytes. That
 # is a known gap, tracked separately. Encode is stubbed in the streaming model,
 # so there is no encode round-trip.
+import contextlib
 import os
 import pathlib
 import shutil
@@ -28,6 +29,43 @@ HERE = pathlib.Path(__file__).parent
 # from prior unictest runs (we deliberately do not unlink our own at the
 # end; see the comment in main()).
 _STALE_PROBE_SECONDS = 3600
+
+
+@contextlib.contextmanager
+def wuffs_gen_lock(wuffs_root):
+    """Hold an exclusive lock on <wuffs_root>/.ebm2wuffs-gen.lock.
+
+    `wuffs gen` ends with genrelease, which reads every gen/c/wuffs-std-*.c.
+    Run in parallel, one test's genrelease could read the .c another test's
+    `wuffs gen` was still writing (or one the stale sweep was removing) and
+    fail although the generated Wuffs is fine. The lock serializes `wuffs gen`
+    and the sweep across the tests of a run. Where the lock cannot be taken
+    (no fcntl, or the file cannot be created) the test goes on without it,
+    with a warning: that only brings the race back.
+    """
+    try:
+        import fcntl
+    except ImportError:
+        print("warning: no fcntl; `wuffs gen` runs without the lock")
+        yield
+        return
+    try:
+        lock_file = open(wuffs_root / ".ebm2wuffs-gen.lock", "a")
+    except OSError as e:
+        print(f"warning: cannot open the `wuffs gen` lock ({e}); running without it")
+        yield
+        return
+    with lock_file:
+        try:
+            fcntl.flock(lock_file, fcntl.LOCK_EX)
+        except OSError as e:
+            print(f"warning: cannot take the `wuffs gen` lock ({e}); running without it")
+            yield
+            return
+        try:
+            yield
+        finally:
+            fcntl.flock(lock_file, fcntl.LOCK_UN)
 
 
 def cleanup_stale_probes(wuffs_root):
@@ -178,7 +216,8 @@ def main():
 
     # Sweep stale probe .c files from prior runs before doing anything else.
     # See cleanup_stale_probes() docstring for the race this works around.
-    cleanup_stale_probes(wuffs_root)
+    with wuffs_gen_lock(wuffs_root):
+        cleanup_stale_probes(wuffs_root)
 
     env = os.environ.copy()
     gopath = subprocess.check_output(["go", "env", "GOPATH"], text=True).strip()
@@ -197,13 +236,14 @@ def main():
         shutil.copy2(TEST_TARGET_FILE, pkgdir / f"{pkg}.wuffs")
 
         print(f"\nRunning `wuffs gen` on std/{pkg} ...")
-        proc = subprocess.run(
-            [wuffs_exe, "gen", "-langs", "c", f"std/{pkg}"],
-            cwd=str(wuffs_root),
-            env=env,
-            capture_output=True,
-            text=True,
-        )
+        with wuffs_gen_lock(wuffs_root):
+            proc = subprocess.run(
+                [wuffs_exe, "gen", "-langs", "c", f"std/{pkg}"],
+                cwd=str(wuffs_root),
+                env=env,
+                capture_output=True,
+                text=True,
+            )
         if proc.stdout:
             print("--- wuffs gen stdout ---")
             print(proc.stdout)

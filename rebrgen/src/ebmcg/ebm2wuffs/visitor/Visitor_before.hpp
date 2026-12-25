@@ -16,3 +16,18 @@ std::unordered_map<std::uint64_t, std::vector<CodeWriter>> struct_typed_fields;
 // method's receiver instead, mapped to the name of that field: see
 // struct_definition_close_wrapper.
 std::unordered_map<std::uint64_t, std::string> lifted_locals;
+// A reference to an element of an array of a struct (`tmp60` naming
+// `tmp63[i]`, VARIABLE_DECL id) mapped to that element: the reference is a
+// lifted struct field used as a scratch, copied to the element after a decode
+// and from it before an encode. See variable_decl_custom and call_custom.
+std::unordered_map<std::uint64_t, std::string> element_scratch;
+// Functions outside a format (`fn f(...)` at the top level). Wuffs resolves a
+// bare name only to a const or a status, so such a function is written as a
+// `pri func S.f` of every struct S whose methods call it, and called as
+// `this.f(...)`. current_receiver is the struct of the function being written;
+// free_function_receiver is set while a copy of a free function is written for
+// one struct; free_function_uses holds the (struct, function id) pairs called so
+// far, written at the end of the program (program_decl_end_wrapper).
+std::string current_receiver;
+std::optional<std::string> free_function_receiver;
+std::vector<std::pair<std::string, ebm::StatementRef>> free_function_uses;

@@ -702,6 +702,17 @@ DEFINE_VISITOR(entry_before) {
         if (fctx.config().in_direct_decode) {
             name += "_direct";
         }
+        else if (fctx.func_decl.kind == ebm::FunctionKind::PROPERTY_GETTER || fctx.func_decl.kind == ebm::FunctionKind::PROPERTY_SETTER ||
+                 fctx.func_decl.kind == ebm::FunctionKind::VECTOR_SETTER || fctx.func_decl.kind == ebm::FunctionKind::COMPOSITE_GETTER ||
+                 fctx.func_decl.kind == ebm::FunctionKind::COMPOSITE_SETTER) {
+            // the name of a getter or setter, for the accessor list of unictest (accessor_collect.hpp)
+            const bool is_getter = fctx.func_decl.kind == ebm::FunctionKind::PROPERTY_GETTER || fctx.func_decl.kind == ebm::FunctionKind::COMPOSITE_GETTER;
+            fctx.output().accessor_functions[get_id(fctx.item_id)] = ebmcodegen::AccessorName{
+                .name = name,
+                .style = "method",
+                .returns = is_getter ? "" : "result",
+            };
+        }
         // IO generics (bm2rust parity): encode/decode take a named generic
         // reader/writer so callers can plug any Read/Write. The bound is
         // BufRead when this fn uses fill_buf (ADR 0037 propagates the marker).
@@ -798,7 +809,12 @@ DEFINE_VISITOR(entry_before) {
             (params.to_string().contains("'a") || ret_type.to_string().contains("'a"))) {
             generic_clause = generic_clause.empty() ? "<'a>" : "<'a, " + generic_clause.substr(1);
         }
-        w.write(async_fn ? "pub async fn " : "pub fn ", name, generic_clause, "(");
+        // The getter and setter of a field without a name in the .bgn (the integer a union is packed
+        // into, read and written by the property of the union) are not for the user of the file (ADR 0044).
+        const bool is_composite_accessor = fctx.func_decl.kind == ebm::FunctionKind::COMPOSITE_GETTER ||
+                                           fctx.func_decl.kind == ebm::FunctionKind::COMPOSITE_SETTER;
+        const char* visibility = is_composite_accessor && !fctx.module().get_identifier(fctx.item_id) ? "" : "pub ";
+        w.write(visibility, async_fn ? "async fn " : "fn ", name, generic_clause, "(");
         bool first = true;
         if (!is_nil(fctx.func_decl.parent_format)) {
             if (fctx.func_decl.attribute.is_mutable()) {

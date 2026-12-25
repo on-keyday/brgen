@@ -1,0 +1,84 @@
+# unictest の accessor の確認
+
+unictest の decode → encode の確認では、生成したゲッターとセッターは呼ばれない。そのため、壊れていて使えないゲッターやセッターがあっても気づけない。
+accessor の確認は、同じ入力でゲッターとセッターを呼ぶ。結果は decode → encode の合否とは別の欄に記録する。
+
+## 何をするか
+
+1. `ebm2<lang> --test-info` は `test_info.json` に `"accessors"` を書く。中身は、各 struct の項目の一覧と、言語でそれぞれをどう読み書きするか。
+   - 一覧は EBM から作る (`src/ebmcodegen/stub/accessor_collect.hpp`)。全言語で同じ処理を使う。
+   - ゲッターとセッターの名前と形 (method か property か、何を返すか) は、生成器が関数を書いた所で記録した物を使う (`Output::accessor_functions`)。そのため、一覧の名前は code の中の名前と同じになる。
+   - 名前を記録しない言語では、その項目を「無い」と扱う。
+2. harness は decode → encode の確認を今までどおり行う。その後、同じ program を `--accessor` を付けて、別の process でもう 1 度起動する。
+   - 別の process にするのは、segfault、sanitizer、panic が起きても、元の合否が変わらないようにするため。
+   - compile は 1 回のまま。
+3. `--accessor` の program は次の事をする。
+   - 入力を `a` に decode し、`a` を encode する。
+   - 新しい object `b` を作る。
+   - 一覧の順に `a` のゲッターで読み、`b` のセッターに書く。
+   - `b` の encode が `a` の encode と同じ bytes かを見る。
+   - `a` に書き戻すのではなく新しい `b` に写すので、何もしないセッターも見つかる。
+
+## 写す順と規則
+
+- 順は宣言の順 (wire の順) で、普通の field と、詰めた bit field を先に写す。その後に property (union の member) を写す。
+  - tag は field なので、property を書く時には `b` の tag がもう入っている。
+  - 入れ子の union の arm の property は、外の struct の property の後に写す。
+- union の property:
+  - ゲッターが「無い」(Python の `None`、Rust の `None`) を返したら、今の arm ではないとして飛ばし、`absent` に数える。
+  - 1 つの struct の property がどれも「無い」だった時は、理由 `union with no property present` で数える。
+- 入れ子の struct: 新しい object に再帰で写し、それを set する。struct の配列も要素ごとに同じ事をする。int、bytes、enum の配列は値ごと写す。
+- 長さの field:
+  - 長さを一緒に更新するセッター (`set_<array>`) がある配列は、そのセッターで書く。
+  - その長さの field は写さない (理由 `length field set by the setter of its array`)。セッターが長さを書かなければ、encode の bytes が違って fail になる。
+- 写さない物は、理由ごとに数えて結果に出す。
+  - `union holder (copied through its properties)`: union の入れ物そのもの
+  - `state variable`
+  - `takes a state variable`: 状態変数を引数に取るゲッターやセッター
+  - `no getter`、`no setter`
+  - `no name in the .bgn`: 名前の無い field (ADR 0044 で利用者向けでない物)。定数か、予約の bit
+- 写した数が 0 の時は、`ok` ではなく `skipped` (`nothing copied`) にする。
+
+## 手書きの呼び出し (`calls`)
+
+`test/inputs.json` の入力に `"calls"` を書くと、decode した object の上で、.bgn の関数を順に呼ぶ。
+
+```json
+"calls": [
+    {"call": "set_ordinal", "args": [291], "returns": true, "expect_hex": "80000123"},
+    {"call": "set_rva", "args": [2147483648], "returns": false, "expect": "unchanged"}
+]
+```
+
+- `returns`: 返り値。Rust の `Ok(x)` は `x` として比べる。
+- `expect_hex`: 呼んだ後の encode の bytes。
+- `"expect": "unchanged"`: 呼ぶ前と同じ bytes である事。範囲の外で false を返す時に、何も変わらない事を見る。
+- 引数は整数か bool の関数だけを呼べる。関数の一覧と引数の型は test info の `methods` にある。
+- 上限ちょうど、1 つ上、隣の bit を壊さない事は、それぞれ別の呼び出しとして書く (例: `src/test/accessor_calls.bgn`)。
+- `calls` の無い入力は、今までどおり。
+- 結果は同じ行の `calls=<通った数>/<数>` に出し、通らなかった物があれば `fail` にする。
+
+## 結果の記録
+
+harness は次の 1 行を stdout に出す。
+
+```
+UNICTEST_ACCESSOR: ok|fail|unsupported|skipped: <理由> | copied=N absent=M skipped=<理由>:<数>,... | seconds=S
+```
+
+- この行は decode → encode の合否と終了 code を変えない。unictest の結果の JSON では `output_stdout` に残る。
+- decode → encode の確認が落ちた入力 (`failure_case` の入力を含む) は、`skipped: the decode -> encode check failed` になる。
+- 状態変数を取るゲッターやセッターを飛ばした写しが `fail` の条件に当たった時は、`fail` ではなく `unsupported` にする (状態変数の値を harness は知らない)。
+- `fail` になるのは次の時。理由はそれぞれの最初の 1 つを出す。
+  - セッターが失敗した。
+  - `b` の encode が失敗した。
+  - bytes が違った。この時は、写さなかった項目の理由も一緒に出す。
+  - Python では、`a` にある arm を `b` で選ぶセッターが無かった時も fail (`no setter selects the arm ...`)。
+- Rust で accessor の code が compile できない時は、accessor の code を抜いて建て直す。元の確認はそのまま行い、`fail: compile: <最初の error の行>` を出す。
+- `UNICTEST_ACCESSOR=0` で accessor の確認を切る。Rust では accessor の code も入れない。時間の比較に使う。
+
+## 見ていない事
+
+- `b` にその arm のセッターを呼んで失敗した時に、`b` が元のまま変わらない事。これは setter_bounds (`test/setter_bounds`) の範囲で、ここでは見ない。
+- セッターが範囲の外の値を拒む事 (同じく setter_bounds と encode_range)。
+- Rust の zero-copy、async、async-zero-copy の option set (試作では std-io だけ。他は `skipped`)。

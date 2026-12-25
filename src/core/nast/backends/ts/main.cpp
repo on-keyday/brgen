@@ -30,6 +30,7 @@
 //
 // --unictest-compat を付けると、unictest の ebm2ts のハーネスが呼ぶ
 // X_decode({view, offset}) / X_encode({view, offset}, v) を足す。
+#include "../../backend/range_check.hpp"
 #include "../../backend/codec.hpp"
 #include "../../backend/names.hpp"
 #include "../../backend/entry.hpp"
@@ -67,9 +68,11 @@ struct TsConfig {
 
     bool use_bigint = false;
     bool unictest_compat = false;
+    bool no_encode_range_check = false;
 
     void bind(futils::cmdline::option::Context& ctx) {
         ctx.VarBool(&use_bigint, "use-bigint", "hold integers wider than 32 bits as bigint (otherwise number, which fails above 2^53-1)");
+        ctx.VarBool(&no_encode_range_check, "no-encode-range-check", "do not check that an integer fits its field before encode writes it (faster; a value that does not fit loses its upper bits) when config.ts.no_encode_range_check does not say");
         ctx.VarBool(&unictest_compat, "unictest-compat", "also export X_decode / X_encode taking {view, offset} (the unictest harness of ebm2ts)");
     }
 };
@@ -606,6 +609,8 @@ namespace {
         }
         expected<Val> expr(Node<Expr> e);
 
+        expected<std::string> range_head(const std::string& name, Node<Range> range);
+
         // lowering/implicit_int が e を整数として読む呼び出しに置き換えていれば、その式。
         Node<Expr> implicit_int(Node<Expr> e) {
             if (!e || implicit_open.contains(e.id())) {
@@ -867,6 +872,40 @@ namespace {
     }
 
     // 式の値の表し方 (綴らずに)。型の付いていない合成した名前は locals から。
+    // `for i in a..b:` / `a..=b` の先頭の行。i の型は両端の型。
+    expected<std::string> TsPrinter::range_head(const std::string& name, Node<Range> range) {
+        auto r = range.ref(a);
+        if (!r->start || !r->end) {
+            return unexpect_loc_error(range, "for-in over a range without {}", r->start ? "an end" : "a start");
+        }
+        MAYBE(from, expr(r->start));
+        MAYBE(to, expr(r->end));
+        if (!from.r.is_int() || !to.r.is_int()) {
+            return unexpect_loc_error(range, "for-in over a range of a type other than integers");
+        }
+        auto rep = from.r.k == Repr::K::lit ? to.r : from.r;
+        if (rep.k == Repr::K::lit) {
+            auto low = const_int(a, tables, r->start);
+            rep = int_repr(64, low && low->negative);
+        }
+        else if (from.r.k != Repr::K::lit && to.r.k != Repr::K::lit) {
+            if (from.r.sign != to.r.sign) {
+                return unexpect_loc_error(range, "for-in over a range whose ends differ in their sign");
+            }
+            rep.bits = std::max(from.r.bits, to.r.bits);
+        }
+        if (auto low = const_int(a, tables, r->start); low && low->negative && !rep.sign) {
+            return unexpect_loc_error(range, "for-in over a range from a negative value to an unsigned one");
+        }
+        if (from.r.k == Repr::K::big || to.r.k == Repr::K::big) {
+            rep.k = Repr::K::big;
+        }
+        rep.enum_name.clear();
+        locals[name] = rep;
+        return std::format("for (let {} = {}; {} {} {}; {}++) {{", name, convert(from, rep), name,
+                           r->op == BinaryOp::range_inclusive ? "<=" : "<", convert(to, rep), name);
+    }
+
     Repr TsPrinter::repr_of(Node<Expr> e) {
         if (!e) {
             return {};
@@ -1647,6 +1686,16 @@ namespace {
             // `for i in n:` は 0 から n - 1 まで。`for x in xs:` (配列) は要素を順に。
             auto r = rl.ref(a)->binding.ref(a);
             auto name = names.of(ident_text(a, r->name));
+            if (auto range = strip_paren(a, r->value).as_any<Range>()) {
+                MAYBE(head, range_head(name, range));
+                w.writeln(head);
+                {
+                    auto sc = w.indent_scope();
+                    MAYBE_VOID(b, body(w, rl.ref(a)->body));
+                }
+                w.writeln("}");
+                return {};
+            }
             MAYBE(n, expr(r->value));
             auto vt = r->value.ref(a)->type ? strip_wrappers(a, r->value.ref(a)->type) : Node<Type>{};
             if (auto arr = vt.as_any<ArrayType>()) {
@@ -2139,6 +2188,9 @@ namespace {
 
         // 入れ子 format を読む / 書く (本体を直に呼ぶ)。
         expected<void> call_nested(NodeAny origin, std::string_view target, Node<Format> callee, bool define = false) {
+            if (auto bits = lowering::bits_without_codec(lc, callee)) {
+                return unexpect_loc_error(origin, "{}", lowering::no_codec_message(name_of(a, callee), *bits));
+            }
             // 呼ぶ先が state を受け取るなら、自分が受け取ったものをそのまま渡す
             // (Requirements が親へ伝播させてある)。
             std::string states;
@@ -2409,7 +2461,12 @@ namespace {
                 return loop(std::format("{}.off < {}.end", rd, rd));
             }
             if (follow.kind == Kind::fixed && follow.eventual == Kind::end && follow.tail_bits && *follow.tail_bits % 8 == 0) {
-                return loop(std::format("{}.end - {}.off > {}", rd, rd, *follow.tail_bits / 8));
+                auto tail = tail_text(f, follow);
+                MAYBE_VOID(r, loop(std::format("{}.end - {}.off > {}", rd, rd, tail)));
+                if (run_tails.contains(f.id())) {  // 要素の途中が後ろの並びに食い込んだ
+                    block(std::format("if ({}.end - {}.off !== {})", rd, rd, tail), std::format("throw new DecodeError({}, \"not enough data\");", here()));
+                }
+                return {};
             }
             if (follow.kind == Kind::constant && follow.next) {
                 // 要素の前ごとに次のバイト列を (読み進めずに) 終端と比べ、同じなら
@@ -2433,6 +2490,37 @@ namespace {
                 return {};
             }
             return unexpect_loc_error(f, "array without length followed by a variable-width field");
+        }
+
+        // 入力の末尾に続く r.expected の長さを数え、r.fixed_bytes を足した値の変数を返す。
+        expected<std::string> scan_run(Node<Field> f, const lowering::TrailingRepeat& r) {
+            auto n = std::to_string(r.shape.bytes);
+            auto run = p.names.of(derived_name("run", f));
+            auto item = p.names.of(derived_name("item", f));
+            auto rep = p.repr_of_type(r.element);
+            Repr raw;
+            raw.k = r.shape.bytes == 8 ? Repr::K::big : Repr::K::num;
+            raw.bits = r.shape.bytes * 8;
+            raw.sign = r.shape.is_signed;
+            if (r.shape.bytes == 8) {
+                rep = raw;  // number で持てない値もあるので、bigint のまま比べる
+            }
+            p.locals[item] = rep;
+            w.writeln("let ", run, " = 0;");
+            w.writeln("while (", rd, ".end - ", rd, ".off - ", run, " >= ", n, ") {");
+            ind.enter();
+            auto get = std::format("{}.view.get{}{}{}({}.end - {} - {}{})", rd, r.shape.bytes == 8 ? "Big" : "", r.shape.is_signed ? "Int" : "Uint", r.shape.bytes * 8,
+                                   rd, run, n, r.shape.bytes == 1 ? "" : ", " + little_arg(r.shape.order, false));
+            w.writeln("const ", item, " = ", p.convert(Val{get, raw}, rep), ";");
+            auto b = builder(r.run);
+            MAYBE(same, p.expr(b.bin(BinaryOp::equal, b.ref(derived_name("item", f), r.element), r.expected, b.bool_type())));
+            block(std::format("if (!({}))", same.text), "break;");
+            w.writeln(run, " += ", n, ";");
+            ind.leave();
+            w.writeln("}");
+            auto tail = p.names.of(derived_name("tail", f));
+            w.writeln("const ", tail, " = ", run, " + ", std::to_string(r.fixed_bytes), ";");
+            return tail;
         }
 
         // 長さの無いバイト列。どこまで読むかは後ろに何が来るか (follow) で決まる。
@@ -2474,7 +2562,7 @@ namespace {
             }
             if (follow.kind == Kind::fixed && follow.eventual == Kind::end && follow.tail_bits && *follow.tail_bits % 8 == 0) {
                 auto n = p.names.of(derived_name("n", f));
-                w.writeln("const ", n, " = ", rd, ".end - ", rd, ".off - ", std::to_string(*follow.tail_bits / 8), ";");
+                w.writeln("const ", n, " = ", rd, ".end - ", rd, ".off - ", tail_text(f, follow), ";");
                 need(n);
                 w.writeln(t.text, " = ", rd, ".buf.subarray(", rd, ".off, ", rd, ".off + ", n, ");");
                 w.writeln(rd, ".off += ", n, ";");
@@ -2726,6 +2814,12 @@ namespace {
         expected<void> range_begin(Node<VariableDefinition> binding) {
             auto r = binding.ref(a);
             auto name = p.names.of(ident_text(a, r->name));
+            if (auto range = strip_paren(a, r->value).as_any<Range>()) {
+                MAYBE(head, p.range_head(name, range));
+                w.writeln(head);
+                ind.enter();
+                return {};
+            }
             MAYBE(n, p.int_expr(r->value));
             auto rep = n.r;
             if (rep.k == Repr::K::lit) {
@@ -3534,6 +3628,7 @@ namespace {
         CodeWriter w;
         std::set<std::string> uses;
         std::set<std::string> fns;  // 呼んだ fn (TS の名前)
+        std::string note;  // 使う人に伝える文 (型だけを出した、config.type を当てていない)
     };
 
     void names_in(std::string_view type, std::set<std::string>& out) {
@@ -3552,7 +3647,7 @@ namespace {
         }
     }
 
-    expected<Emitted> emit_format(Arena& a, SideTables& tables, Node<Format> fmt, const TsConfig& conf, Helpers& used, const LocalNames::Set& globals) {
+    expected<Emitted> emit_format(Arena& a, SideTables& tables, Node<Format> fmt, const TsConfig& conf, Helpers& used, const LocalNames::Set& globals, bool no_range_check) {
         TsPrinter p{.a = a, .tables = tables, .lc = lowering::Context{a, tables}, .use_bigint = conf.use_bigint, .used_to_number = &used.to_number, .used_safe_int = &used.safe_int, .used_present = &used.present, .used_check_kind = &used.check_kind, .unions = &used.unions, .self_format = fmt};
         auto* state = tables.table<FormatState>().get(fmt);
         Node<Function> custom_decode = state && state->decode_kind == FormatKind::custom ? state->decode_custom : nullref;
@@ -3598,6 +3693,16 @@ namespace {
             return unexpect_loc_error(shape.variants.front().branch, "fields that differ between the cases of a branch, in a format with its own encode / decode fn");
         }
 
+        if (auto bits = lowering::bits_without_codec(p.lc, fmt)) {
+            auto why = lowering::no_codec_message(name, *bits);
+            Emitted out{.note = why + "; only its type is generated"};
+            out.w.writeln("// ", why, ".");
+            out.w.writeln("// The format that holds it reads and writes its fields.");
+            write_type(out.w, name, shape);
+            each_member(shape, [&](const Member& m, bool) { names_in(m.type, out.uses); });
+            return out;
+        }
+
         auto expand = [&](Mode mode) -> expected<CodeWriter> {
             CodeWriter w;
             bool decode = mode == Mode::read;
@@ -3610,6 +3715,7 @@ namespace {
             p.replaced.clear();
             p.mode = mode;
             TsCodec g{p, w, mode};
+            g.no_range_check = no_range_check;
             if (custom) {
                 MAYBE_VOID(r, g.run_custom(custom, decode));
             }
@@ -3698,6 +3804,7 @@ namespace {
         }
 
         Emitted out{.w = std::move(w), .fns = p.called};
+        out.note = lowering::word_format_note(p.lc, fmt);
         each_member(shape, [&](const Member& m, bool) { names_in(m.type, out.uses); });
         // state の型も使う (飛ばされた state を受け取る format は一緒に落とす)
         for (auto* v : {&dec_states, &enc_states}) {
@@ -3961,6 +4068,7 @@ NAST_BACKEND_ENTRY(TsConfig) {
             bool is_fn = false;
             bool silent = false;
         };
+        bool no_range_check = false;  // 下で、modules を集めてから決める
         std::vector<Decl> decls;
         auto globals = module_names(a, [&](Node<Function> fn) { return fn_name(a, fn); }, local_name);
         std::set<std::string> seen;
@@ -4104,7 +4212,7 @@ NAST_BACKEND_ENTRY(TsConfig) {
                 }
                 Decl d{.name = type_name_of(name), .at = at(s)};
                 if (f) {
-                    auto r = emit_format(a, tables, f, conf, used, globals);
+                    auto r = emit_format(a, tables, f, conf, used, globals, no_range_check);
                     if (r) {
                         d.out = std::move(*r);
                     }
@@ -4136,6 +4244,12 @@ NAST_BACKEND_ENTRY(TsConfig) {
                 }
             }
         });
+        std::vector<std::string> ignored;
+        MAYBE(range_opt_out, no_encode_range_check(a, modules, "config.ts.no_encode_range_check", conf.no_encode_range_check, ignored));
+        no_range_check = range_opt_out;
+        for (auto& msg : ignored) {
+            report(msg);
+        }
         // format 型の値を整数として読む所 (配列の長さ) を先に拾う。
         for (auto m : modules) {
             lowering::Context lc{a, tables};
@@ -4312,6 +4426,9 @@ NAST_BACKEND_ENTRY(TsConfig) {
             }
             body.writeln();
             if (d.out) {
+                if (!d.out->note.empty()) {
+                    report(std::format("{}: {}", d.at, d.out->note));
+                }
                 body.write(std::move(d.out->w));
                 continue;
             }

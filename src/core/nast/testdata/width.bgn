@@ -36,6 +36,83 @@ format Native:
     f :i64
     list :[2]u16
 
+# config.type の format と、群の中の format も、field ごとに確かめる
+# (rebrgen/test/encode_range/probe.bgn と同じ組)。
+state Endian:
+    is_big :bool
+
+endian :Endian
+
+format WordLL:
+    config.type = u32
+    input.endian = config.endian.little
+    input.bit_order = config.bit_order.lsb
+    k :u24
+    l :i7
+    m :u1
+
+format WordLM:
+    config.type = u32
+    input.endian = config.endian.little
+    input.bit_order = config.bit_order.msb
+    m :u1
+    l :i7
+    k :u24
+
+format WordBL:
+    config.type = u32
+    input.endian = config.endian.big
+    input.bit_order = config.bit_order.lsb
+    k :u24
+    l :i7
+    m :u1
+
+format WordBM:
+    config.type = u32
+    input.endian = config.endian.big
+    input.bit_order = config.bit_order.msb
+    m :u1
+    l :i7
+    k :u24
+
+format WordRL:
+    config.type = u32
+    input.endian = endian.is_big ? config.endian.big : config.endian.little
+    input.bit_order = config.bit_order.lsb
+    k :u24
+    l :i7
+    m :u1
+
+format WordRM:
+    config.type = u32
+    input.endian = endian.is_big ? config.endian.big : config.endian.little
+    input.bit_order = config.bit_order.msb
+    m :u1
+    l :i7
+    k :u24
+
+format WordU:
+    config.type = u64
+    input.endian = config.endian.little
+    input.bit_order = config.bit_order.lsb
+    v :u64
+
+format WordI:
+    config.type = u64
+    input.endian = config.endian.little
+    input.bit_order = config.bit_order.lsb
+    v :i64
+
+format Inner:
+    p :u3
+    k :u2
+    q :i3
+
+format Packed:
+    lead :u2
+    inner :Inner
+    tail :u6
+
 # 手で書いた encode で field をそのまま書く時も同じ。
 format Put:
     a :u8

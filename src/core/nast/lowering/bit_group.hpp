@@ -5,6 +5,7 @@
 #include <map>
 #include <optional>
 #include <span>
+#include <string>
 #include <vector>
 
 // バイト境界に乗らない field の並び (ビット群) を 1 つの整数としてまとめて
@@ -39,6 +40,10 @@
 // 群の中の format (`flags :Flags`、Flags は u1 が並ぶ) も同じで、中の field ごとに 1 つに
 // なり、書き先が `flags.a` になる。中が field だけの format に限る: 検査や分岐は、群を
 // まとめて読む形では置く所が無いので断る。順も群と同じでなければ断る。
+//
+// `config.type = uN` の付いた format (ADR 0052) は、format 全体で 1 つの平らな群になる
+// (WordFormat)。違うのは順だけで、整数を読む byte の順と、bit を field に渡す順を別々に
+// 持つ (上の「非対角は組まない」が当たらない)。
 
 namespace brgen::nast::lowering {
 
@@ -65,7 +70,21 @@ namespace brgen::nast::lowering {
         Close close = Close::flat;
         std::vector<Node<Field>> fields;
         std::uint64_t bits = 0;
+        // config.type の format の群なら、その整数の型。ほかは null
+        Node<IntType> word;
     };
+
+    // 直下に `config.type = uN` のある format。整数と enum の field だけでできていれば、
+    // 全体を 1 つの整数として読み書きする。対象の範囲は ebmgen (ADR 0052) と同じ。
+    struct WordFormat {
+        Node<IntType> type;              // 固定幅の整数でなければ null
+        std::vector<Node<Field>> fields;
+        std::string not_applied;         // 1 つの整数にできず、field を 1 つずつ読む理由。できるなら空
+    };
+    // config.type が無ければ空。
+    std::optional<WordFormat> word_format(Context& c, Node<Format> fmt);
+    // config.type を当てられないことを、使う人に伝える文。当てられるか、無ければ空。
+    std::string word_format_note(Context& c, Node<Format> fmt);
 
     // Body の中のビット群を並び順に返す。閉じなかった群も閉じ方つきで返す。
     // バイト境界に乗る field が単独で並んでいるところは群にならない。
@@ -129,6 +148,9 @@ namespace brgen::nast::lowering {
         std::uint64_t max_bytes = 0;         // 一番長い経路のバイト数
         bool lsb = false;                    // 先頭のビットを下位に置くか
         bool dynamic = false;                // 経路で位置が変わる field がある
+        // 群が分岐の腕の中で始まるなら、その分岐。バイトの置き場所は腕より外、この分岐の
+        // 前に要る。field から始まるなら null
+        Node<ConditionalExpr> opens_in;
     };
 
     // body の statements[start] から始まる群を経路で調べて組む。組めなければ
@@ -150,7 +172,8 @@ namespace brgen::nast::lowering {
     //
     // format の Body を先頭から歩き、バイト境界にいる所でバイト境界に乗らない
     // field に当たったら、そこから群を作る: 同じ Body の中で閉じれば平らな群、
-    // 閉じる前に分岐に当たれば分岐を跨ぐ群。群に入った field は (腕の中や
+    // 閉じる前に分岐に当たれば分岐を跨ぐ群。腕の中で始まって分岐の後で閉じる群
+    // (`if k == 0: a :u4 else: c :u4 / b :u4`) は、分岐から始まる群として組む。群に入った field は (腕の中や
     // 分岐の後にあっても) その群の一員として載り、歩く側はもう触らない。
     //
     // 組めない群の field は理由つきで載る。群が閉じないと、その後の位置は
@@ -216,6 +239,7 @@ namespace brgen::nast::lowering {
         bool lsb = false;
         // bit 順が実行時か target で決まるバイト順に従う 1 バイトの群。lsb / shift は
         // msb の形で、読み書きの文 (lower_bit_group_*) は IsLittleEndian で両方に分ける。
+        // config.type の群では 2 バイト以上のこともあり、byte の順も両方に分ける。
         bool follows_byte_order = false;
         std::vector<BitGroupMember> members;
     };
@@ -223,6 +247,12 @@ namespace brgen::nast::lowering {
     // 群の中の format の field (path のある物) を並びの順で。f が format の field で
     // ないか、群の中に置けない format なら空。
     std::vector<BitGroupMember> nested_bit_members(Context& c, Node<Field> f);
+
+    // 群の中には置けるが、全体が byte に揃わない format の bit 数。byte 単位の IO では単独で
+    // 読み書きできないので、生成するのは型だけになる。揃う format と、群の中にも置けない
+    // format は空。
+    std::optional<std::size_t> bits_without_codec(Context& c, Node<Format> fmt);
+    std::string no_codec_message(std::string_view name, std::size_t bits);
 
     // base (path の先頭の field の値) の中の、path の最後の field を指す式。
     Node<Expr> nested_bit_ref(Context& c, std::span<const Node<Field>> path, Node<Expr> base);

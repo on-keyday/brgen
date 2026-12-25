@@ -121,6 +121,18 @@ DEFINE_VISITOR(Statement_FUNCTION_DECL) {
         }
     }
     func_name = emit_name;
+    // the name of a getter or setter, for the accessor list of unictest (accessor_collect.hpp)
+    if (ctx.func_decl.kind == ebm::FunctionKind::PROPERTY_GETTER || ctx.func_decl.kind == ebm::FunctionKind::PROPERTY_SETTER ||
+        ctx.func_decl.kind == ebm::FunctionKind::VECTOR_SETTER) {
+        const bool as_property = ctx.func_decl.kind != ebm::FunctionKind::VECTOR_SETTER && multi_arg.empty();
+        // a property setter raises ValueError on a failure (Statement_RETURN_before); the others return a bool
+        const char* returns = ctx.func_decl.kind == ebm::FunctionKind::PROPERTY_GETTER ? "" : as_property ? "none" : "bool";
+        ctx.config().output.accessor_functions[get_id(ctx.item_id)] = ebmcodegen::AccessorName{
+            .name = std::string(func_name),
+            .style = as_property ? "property" : "method",
+            .returns = returns,
+        };
+    }
     if (!property_setter_field.empty()) {
         w.writeln("def ", func_name, "(", params_str, ") -> \"None\":");
     }

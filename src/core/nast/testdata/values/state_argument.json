@@ -1,0 +1,5 @@
+[
+  ["Holder", "01aabbc1c2c3099091aa07", {"count": 1, "one": {"data": "aa"}, "same": {"data": "bb"}, "rows": [{"data": "c1c2"}, {"data": "c3"}], "after": {"data": ""}, "plain": 9, "last": {"data": "9091"}, "both": {"data": "aa"}, "yes": 7}],
+  ["Holder", "01aabbc1c2c3099091aa", null],
+  ["Holder", "01aabbc1c2", null]
+]

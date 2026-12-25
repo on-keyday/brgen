@@ -77,6 +77,30 @@ namespace ebm2wuffs {
         return n;
     }
 
+    // A signed value cast to an unsigned type: the Wuffs width of the source and
+    // the bits of the target, when the source is at most 32 bits wide (see
+    // type_cast_custom).
+    template <class Ctx>
+    std::optional<std::pair<std::uint64_t, std::uint64_t>> int_to_uint_bits(Ctx& tctx, const ebm::ExpressionRef& source) {
+        auto target_kind = tctx.template get_field<"body.kind">(tctx.type);
+        auto target_size = tctx.template get_field<"body.size">(tctx.type);
+        auto source_type = tctx.template get_field<"body.type">(source);
+        if (!target_kind || *target_kind != ebm::TypeKind::UINT || !target_size || !source_type) {
+            return std::nullopt;
+        }
+        auto source_kind = tctx.template get_field<"body.kind">(*source_type);
+        auto source_size = tctx.template get_field<"body.size">(*source_type);
+        if (!source_kind || *source_kind != ebm::TypeKind::INT || !source_size) {
+            return std::nullopt;
+        }
+        auto width = wuffs_int_width(source_size->value());
+        auto m = target_size->value();
+        if (!width || *width > 32 || m == 0 || m > 64) {
+            return std::nullopt;
+        }
+        return std::make_pair(std::uint64_t(*width), m);
+    }
+
     // A type that Wuffs declares as a struct of the package.
     inline bool is_wuffs_struct_kind(ebm::TypeKind kind) {
         return kind == ebm::TypeKind::STRUCT || kind == ebm::TypeKind::RECURSIVE_STRUCT ||
@@ -174,6 +198,10 @@ namespace ebm2wuffs {
         w.writeln("}");
         return {};
     }
+    // The field that holds a state variable parameter (see param_visitor).
+    inline std::string state_field_name(std::string_view name) {
+        return std::format("ebm2wuffs_state_{}", name);
+    }
 }  // namespace ebm2wuffs
 
 DEFINE_VISITOR(entry_before) {
@@ -190,6 +218,24 @@ DEFINE_VISITOR(entry_before) {
         using namespace CODEGEN_NAMESPACE;
         if (io.attribute.is_peek()) {
             return std::nullopt;
+        }
+        // A field of a bit group (`version :u4 trafficClass :u8 flowLabel :u20`)
+        // is taken from the bits the group already read (its lowering is
+        // BIT_FIELD_TO_BIT_SHIFT), even when it is a whole u8: a read_u8 here
+        // read one byte more than the group.
+        if (auto low = io.lowered_statement()) {
+            if (low->lowering_type == ebm::LoweringIOType::BIT_FIELD_TO_BIT_SHIFT) {
+                return std::nullopt;
+            }
+            if (low->lowering_type == ebm::LoweringIOType::MULTI_REPRESENTATION) {
+                if (auto lows = c.template get_field<"lowered_io_statements">(low->io_statement.id)) {
+                    for (auto& each : lows->container) {
+                        if (each.lowering_type == ebm::LoweringIOType::BIT_FIELD_TO_BIT_SHIFT) {
+                            return std::nullopt;
+                        }
+                    }
+                }
+            }
         }
         auto kind = c.get_kind(io.data_type);
         if (!kind || *kind != ebm::TypeKind::UINT) {
@@ -233,6 +279,10 @@ DEFINE_VISITOR(entry_before) {
                     if (vctx.var_decl.decl_kind() == ebm::VariableDeclKind::CONSTANT) {
                         return {};  // emitted in place as `pub const`, not hoisted
                     }
+                    if (vctx.var_decl.is_reference() &&
+                        vctx.get_kind(vctx.var_decl.var_type) == ebm::TypeKind::ARRAY) {
+                        return {};  // another name of a row; see variable_decl_custom
+                    }
                     // Fallible-call results carry an encoder/decoder return type
                     // that has no Wuffs declaration form; they are emitted as a
                     // direct `?`-call, so do not hoist a `var` for them.
@@ -243,17 +293,53 @@ DEFINE_VISITOR(entry_before) {
                     }
                     MAYBE(vtype, vctx.visit(vctx.var_decl.var_type));
                     auto tk = vctx.get_kind(vctx.var_decl.var_type);
+                    bool struct_typed = tk && is_wuffs_struct_kind(*tk);
+                    // An array of a struct (`array[2] Point`) cannot live across a
+                    // suspension either, so it is lifted like a struct. Its elements
+                    // are never initialized (Wuffs initializes a struct field, not
+                    // the structs in an array field), so they are only stored into
+                    // and read through a scratch; see element_scratch.
+                    if (tk && *tk == ebm::TypeKind::ARRAY) {
+                        if (auto elem = vctx.template get_field<"body.element_type">(vctx.var_decl.var_type)) {
+                            auto ek = vctx.get_kind(*elem);
+                            struct_typed = ek && is_wuffs_struct_kind(*ek);
+                        }
+                    }
                     result.vars.push_back(HoistedVar{
                         .id = vctx.item_id,
                         .name = std::string(vctx.identifier()),
                         .type = vtype.to_string(),
-                        .struct_typed = tk && is_wuffs_struct_kind(*tk),
+                        .struct_typed = struct_typed,
                     });
                     // The initializer may itself be a statement-bearing expression
                     // owning further temps; descend into it.
                     if (!is_nil(vctx.var_decl.initial_value)) {
                         MAYBE_VOID(_, vctx.visit<void>(self, vctx.var_decl.initial_value));
                     }
+                    return {};
+                })
+                // A dynamic `input.endian = ...` is written as a variable holding
+                // the order (default Statement_ENDIAN_VARIABLE), so it is hoisted
+                // like one.
+                .on([&](auto&& self, Context_Statement_ENDIAN_VARIABLE& ectx) -> expected<void> {
+                    if (ectx.endian_variable.endian() != ebm::Endian::dynamic) {
+                        return {};
+                    }
+                    if (!seen.insert(get_id(ectx.item_id)).second) {
+                        return {};
+                    }
+                    MAYBE(expr, ectx.endian_variable.dynamic_expr());
+                    MAYBE(expr_body, ectx.get(expr));
+                    MAYBE(vtype, ectx.visit(expr_body.body.type));
+                    result.vars.push_back(HoistedVar{
+                        .id = ectx.item_id,
+                        .name = std::string(ectx.identifier()),
+                        .type = vtype.to_string(),
+                        .struct_typed = false,
+                    });
+                    // The order may come from a statement-bearing expression
+                    // (`cond ? little : big`) owning further temps.
+                    MAYBE_VOID(_, ectx.visit<void>(self, expr));
                     return {};
                 })
                 // The generic child-traversal does not follow expression values,
@@ -440,6 +526,9 @@ DEFINE_VISITOR(entry_before) {
         using namespace CODEGEN_NAMESPACE;
         if (auto kind = ictx.get_kind(ictx.id.id);
             kind && *kind == ebm::StatementKind::PARAMETER_DECL) {
+            if (auto param = ictx.get_field<"param_decl">(from_weak(ictx.id)); param && param->is_state_variable()) {
+                return CODE("this.", ebm2wuffs::state_field_name(ictx.identifier(ictx.id)));  // see param_visitor
+            }
             return CODE("args.", ictx.identifier(ictx.id));
         }
         if (auto found = ictx.config().lifted_locals.find(get_id(ictx.id.id));
@@ -455,6 +544,21 @@ DEFINE_VISITOR(entry_before) {
     config.parameter_name_prior_to_type = true;
     config.variable_type_separator = " : ";
     config.param_type_separator = ": ";
+    // A state variable (`state S` / `s :S` passed down the decode) is a struct of
+    // this package, and Wuffs takes only base types as in-params and has no
+    // out-param. So each struct whose methods take it holds it in a field
+    // ebm2wuffs_state_<name> (struct_definition_close_wrapper), the methods read
+    // and write that field, and a `?` call copies the caller's value into the
+    // callee's field before the call and back after it (call_custom). The decode
+    // runs one call at a time, so the copies act as the reference other languages
+    // pass.
+    config.param_visitor = [](Context_Statement_PARAMETER_DECL& pctx, Result type) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        if (pctx.param_decl.is_state_variable()) {
+            return CodeWriter{};
+        }
+        return CODE(pctx.identifier(), ": ", type.to_writer());
+    };
     config.variable_define_keyword = "var";
     config.immutable_variable_define_keyword = "var";  // no const-local in Wuffs
     config.constant_define_keyword = "pri const";
@@ -562,6 +666,23 @@ DEFINE_VISITOR(entry_before) {
                         ") + ((((", source_expr.to_writer(), " >> ", std::to_string(n - 1), ") & 1) as ", target_type.to_writer(),
                         ") * -", sign_weight, "))");
         }
+        // A signed value read as an unsigned one: `x as base.u64` is rejected
+        // when x may be negative. Wrap as two's complement: move the source range
+        // up to start at 0 in an i64, take it as u64, move it back modulo 2^64,
+        // and keep the bits of the target:
+        //   (((((x as base.i64) + 2^(W-1)) as base.u64) ~mod- 2^(W-1)) & (2^M - 1)) as T
+        // W is the Wuffs width of the source (its range for the prover), M the
+        // bits of the target. A 64-bit source is left as it is.
+        if (auto conv = int_to_uint_bits(tctx, tctx.type_cast_desc.source_expr)) {
+            auto [w, m] = *conv;
+            auto offset = std::to_string(std::uint64_t(1) << (w - 1));
+            auto wrapped = std::format("(((({} as base.i64) + {}) as base.u64) ~mod- {})", source_expr.to_string(), offset, offset);
+            if (m < 64) {
+                auto mask = std::to_string((std::uint64_t(1) << m) - 1);
+                return CODE("((", wrapped, " & ", mask, ") as ", target_type.to_writer(), ")");
+            }
+            return CODE(wrapped);
+        }
         return CODE("(", source_expr.to_writer(), " as ", target_type.to_writer(), ")");
     };
 
@@ -666,7 +787,23 @@ DEFINE_VISITOR(entry_before) {
         }
         // Streaming decode emits decoded fields as tokens; prepend a token_writer
         // sink (Sans-I/O: the caller owns the token buffer). See ADR 0032.
-        std::string param_str = params.to_string();
+        // A dropped state parameter (param_visitor) leaves an empty entry.
+        std::string param_str;
+        {
+            auto all = params.to_string();
+            size_t start = 0;
+            while (start <= all.size()) {
+                auto end = all.find(", ", start);
+                auto piece = all.substr(start, end == std::string::npos ? std::string::npos : end - start);
+                if (!piece.empty()) {
+                    param_str += param_str.empty() ? piece : ", " + piece;
+                }
+                if (end == std::string::npos) {
+                    break;
+                }
+                start = end + 2;
+            }
+        }
         if (fctx.func_decl.kind == ebm::FunctionKind::DECODE) {
             param_str = param_str.empty()
                             ? std::string("dst: base.token_writer")
@@ -685,8 +822,15 @@ DEFINE_VISITOR(entry_before) {
         }
         CodeWriter w;
         std::string qualified(emit_name);
-        if (!is_nil(fctx.func_decl.parent_format)) {
-            qualified = std::string(ctx.identifier(fctx.func_decl.parent_format)) + "." + qualified;
+        const bool free_function = is_nil(fctx.func_decl.parent_format);
+        if (!free_function) {
+            fctx.config().current_receiver = ctx.identifier(fctx.func_decl.parent_format);
+        }
+        else if (auto& receiver = fctx.config().free_function_receiver) {
+            fctx.config().current_receiver = *receiver;  // a copy for one caller (see free_function_uses)
+        }
+        if (!fctx.config().current_receiver.empty() && (!free_function || fctx.config().free_function_receiver)) {
+            qualified = fctx.config().current_receiver + "." + qualified;
         }
         // A pub method starts with a check that `this` is initialized and
         // returns the zero value of its return type when it is not. Wuffs's C
@@ -708,7 +852,8 @@ DEFINE_VISITOR(entry_before) {
             }
             return ret_str == "slice base.u8" || ret_str == "roslice base.u8";
         };
-        const char* visibility = zero_value_writable() ? "pub" : "pri";
+        // A copy of a free function is a helper of its struct, not its API.
+        const char* visibility = zero_value_writable() && !free_function ? "pub" : "pri";
         if (ret_str.empty()) {
             w.writeln(visibility, " func ", qualified, suffix, "(", param_str, ") {");
         }
@@ -731,6 +876,11 @@ DEFINE_VISITOR(entry_before) {
     //       stub; encode-side streaming is future work.
     config.function_decl_custom = [&](Context_Statement_FUNCTION_DECL& fctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
+        // A function outside a format is written only as copies for the structs
+        // that call it (free_function_uses), not where it is declared.
+        if (is_nil(fctx.func_decl.parent_format) && !fctx.config().free_function_receiver) {
+            return CodeWriter{};
+        }
         auto is_streamed_vector_field = [&](ebm::StatementRef field_ref) -> bool {
             auto fk = fctx.get_field<"field_decl.field_type.body.kind.optional">(field_ref);
             return fk && *fk == ebm::TypeKind::VECTOR;
@@ -790,6 +940,20 @@ DEFINE_VISITOR(entry_before) {
             // member_access_custom's variant-member path.
             if (rk && *rk == ebm::TypeKind::ARRAY) {
                 return CodeWriter{};
+            }
+        }
+        // A func outside the base package cannot return a slice or anything
+        // else holding a pointer (lang/check/check.go: "returns a pointery
+        // type"), so such a function, e.g. the getter of a `[len]u8` in a match
+        // arm, cannot be written at all. A call of it fails the Wuffs check where
+        // it is called.
+        {
+            auto rk = fctx.get_field<"body.kind">(fctx.func_decl.return_type);
+            if (rk && *rk == ebm::TypeKind::PTR) {
+                rk = fctx.get_field<"body.pointee_type.body.kind">(fctx.func_decl.return_type);
+            }
+            if (rk && (*rk == ebm::TypeKind::VECTOR || *rk == ebm::TypeKind::PTR)) {
+                return CODELINE("// ", fctx.identifier(), ": Wuffs cannot return a slice from a func");
             }
         }
         // Other setter/getter kinds are omitted only when they bind to a
@@ -918,6 +1082,46 @@ DEFINE_VISITOR(entry_before) {
             }
             return CODE("(not (", joined, "))");
         }
+        // `==` and `!=` take numbers only (lang/check/type.go): `x == true` on a
+        // base.bool does not check. Against a literal it is `x` or `not x`; two
+        // values are equal when both or neither hold.
+        if (bctx.bop == ebm::BinaryOp::equal || bctx.bop == ebm::BinaryOp::not_equal) {
+            MAYBE(left_expr, bctx.get(bctx.left));
+            MAYBE(left_type, bctx.get(left_expr.body.type));
+            if (left_type.body.kind == ebm::TypeKind::BOOL) {
+                const bool equal = bctx.bop == ebm::BinaryOp::equal;
+                auto literal = [&](ebm::ExpressionRef ref) -> std::optional<bool> {
+                    if (bctx.get_kind(ref) != ebm::ExpressionKind::LITERAL_BOOL) {
+                        return std::nullopt;
+                    }
+                    auto value = bctx.get_field<"body.bool_value">(ref);
+                    if (!value) {
+                        return std::nullopt;
+                    }
+                    return *value != 0;
+                };
+                auto left_literal = literal(bctx.left);
+                auto right_literal = literal(bctx.right);
+                if (left_literal || right_literal) {
+                    auto value_ref = right_literal ? bctx.left : bctx.right;
+                    bool constant = right_literal ? *right_literal : *left_literal;
+                    MAYBE(value, bctx.visit(value_ref));
+                    if (constant == equal) {
+                        return CODE("(", value.to_writer(), ")");
+                    }
+                    return CODE("(not (", value.to_writer(), "))");
+                }
+                MAYBE(left, bctx.visit(bctx.left));
+                MAYBE(right, bctx.visit(bctx.right));
+                auto l = left.to_string();
+                auto r = right.to_string();
+                auto same = std::format("(({} and {}) or ((not {}) and (not {})))", l, r, l, r);
+                if (equal) {
+                    return CODE(same);
+                }
+                return CODE("(not ", same, ")");
+            }
+        }
         if (bctx.bop != ebm::BinaryOp::left_shift && bctx.bop != ebm::BinaryOp::right_shift) {
             return pass;
         }
@@ -934,8 +1138,25 @@ DEFINE_VISITOR(entry_before) {
             return pass;
         }
         std::uint64_t mask = bit_width - 1;
-        MAYBE(left, bctx.visit(bctx.left));
+        MAYBE(left_visited, bctx.visit(bctx.left));
         MAYBE(right, bctx.visit(bctx.right));
+        // An integer literal is an ideal number in Wuffs, which cannot be
+        // shifted by a non-ideal amount (`1 ~mod<< n`): give it the type of the
+        // result. A cast around the literal is written bare (type_cast_custom),
+        // so look through one.
+        Result left = std::move(left_visited);
+        {
+            auto left_ref = bctx.left;
+            if (bctx.get_kind(left_ref) == ebm::ExpressionKind::TYPE_CAST) {
+                if (auto inner = bctx.get_field<"type_cast_desc.source_expr">(left_ref)) {
+                    left_ref = *inner;
+                }
+            }
+            if (is_int_literal(bctx.get_kind(left_ref))) {
+                MAYBE(result_type, bctx.visit(bctx.type));
+                left = CODE("(", left.to_writer(), " as ", result_type.to_writer(), ")");
+            }
+        }
         // Left shift can overflow the result type (e.g. 127 u32 << 31). Wuffs'
         // `~mod<<` wraps modulo the type, satisfying the prover. Right shift
         // never overflows, so plain `>>` is fine.
@@ -992,7 +1213,7 @@ DEFINE_VISITOR(entry_before) {
     // private_impl and the C does not compile once the struct has a
     // private_data at all (any coroutine with locals has one).
     //
-    // A local variable of a struct type in a method is moved into the receiver's
+    // A local variable of a struct type (or an array of one) in a method is moved into the receiver's
     // extra-field list too, as `ebm2wuffs_local_<name>`: a local is zeroed but never
     // initialized, so a call of its coroutine fails with "initialize not called",
     // while a field is initialized together with the struct. See lifted_locals.
@@ -1008,6 +1229,20 @@ DEFINE_VISITOR(entry_before) {
             auto func = stmt.body.func_decl();
             if (!func || get_id(func->parent_format) != get_id(sctx.item_id)) {
                 continue;
+            }
+            for (auto& param_ref : func->params.container) {
+                auto param = sctx.get_field<"param_decl">(param_ref);
+                if (!param || !param->is_state_variable()) {
+                    continue;
+                }
+                auto field = ebm2wuffs::state_field_name(sctx.identifier(param_ref));
+                if (!lifted_names.insert(field).second) {
+                    continue;  // one field per state variable, however many methods take it
+                }
+                MAYBE(state_type, sctx.visit(param->param_type));
+                CodeWriter fw;
+                fw.writeln(field, " : ", state_type.to_writer(), ",");
+                extra[get_id(sctx.item_id)].push_back(std::move(fw));
             }
             MAYBE(hoisted, collect_hoisted(sctx, func->body));
             for (auto& var : hoisted.vars) {
@@ -1128,8 +1363,13 @@ DEFINE_VISITOR(entry_before) {
             // Property getters are called from contexts that already have the same
             // parameter in scope (the param flows through chained getter calls), so
             // emit `param_name: param_name`.
+            // A state variable is not a parameter but a field the getter reads
+            // (see param_visitor), so it is not passed.
             std::string args;
             for (auto& param : getter_decl.params.container) {
+                if (auto pd = mctx.get_field<"param_decl">(param); pd && pd->is_state_variable()) {
+                    continue;
+                }
                 auto param_name = mctx.identifier(param);
                 if (!args.empty()) args += ", ";
                 args += std::string(param_name) + ": " + std::string(param_name);
@@ -1405,13 +1645,19 @@ DEFINE_VISITOR(entry_before) {
             return CODELINE("args.", io_, ".limited_copy_u32_to_slice!(up_to: args.",
                             io_, ".length() as base.u32, s: ", target.to_writer(), "[..])");
         }
-        // Fixed byte array: copy into the field, then emit a token claiming the
-        // full fixed size. A short source under-copies but the token over-claims,
-        // so a truncated array fails round-trip rather than passing. See ADR 0032.
+        // Fixed byte array: wait until its bytes are there, copy them into the
+        // field, then emit a token claiming the full fixed size. The copy takes
+        // only what has arrived, so without the wait an input handed over in
+        // pieces was read short; a closed source that is short now fails with
+        // `$short read`, as a read_uN does. See ADR 0032.
         auto fid = std::to_string(get_id(rctx.read_data.field));
         auto lbl = "ebmatok" + std::to_string(get_id(rctx.item_id));
         auto sz = size_str.to_string();
         CodeWriter w;
+        w.writeln("while args.", io_, ".length() < ((", sz, ") as base.u64), post args.", io_,
+                  ".length() >= ((", sz, ") as base.u64), {");
+        w.writeln("    yield? base.\"$short read\"");
+        w.writeln("}");
         w.writeln("args.", io_, ".limited_copy_u32_to_slice!(up_to: (", sz,
                   " as base.u32), s: ", target.to_writer(), "[..])");
         w.writeln("while.", lbl, " true {");
@@ -1514,6 +1760,30 @@ DEFINE_VISITOR(entry_before) {
             w.writeln(call.to_writer());
             return w;
         }
+        // A reference to an element of an array of a struct is its lifted scratch
+        // field. Copying the element in here would overwrite the scratch's
+        // initialized state with the element's zero one ("initialize not
+        // called"), so the copies are made around the call instead (call_custom).
+        // A copy costs one element.
+        if (vctx.var_decl.is_reference()) {
+            // A reference to a row of an array of arrays (`grid[i]`) is the row
+            // itself: the default maps its name to the initializer, so the
+            // elements are stored into the row and not into a copy of it.
+            if (vctx.get_kind(vctx.var_decl.var_type) == ebm::TypeKind::ARRAY) {
+                return pass;
+            }
+            if (auto lifted = vctx.config().lifted_locals.find(get_id(vctx.item_id));
+                lifted != vctx.config().lifted_locals.end() &&
+                vctx.get_kind(vctx.var_decl.initial_value) == ebm::ExpressionKind::INDEX_ACCESS) {
+                CodeWriter w;
+                auto add = vctx.add_writer();
+                MAYBE(elem, vctx.visit(vctx.var_decl.initial_value));
+                MAYBE(got, vctx.get_writer());
+                w.write(std::move(got.get()));
+                vctx.config().element_scratch[get_id(vctx.item_id)] = elem.to_string();
+                return w;
+            }
+        }
         // Local var: the declaration is hoisted to the function top
         // (function_body_prologue); keep only the assignment here. A default-value
         // initializer is redundant because Wuffs zero-initializes declared vars.
@@ -1560,6 +1830,25 @@ DEFINE_VISITOR(entry_before) {
             return CodeWriter{};
         }
         return pass;
+    };
+    // The copies of the functions outside a format, one per calling struct. A
+    // copy may call another such function, which adds a use while writing.
+    config.program_decl_end_wrapper = [&](Context_Statement_PROGRAM_DECL& pctx, CodeWriter& w) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        auto& config = pctx.config();
+        std::set<std::pair<std::string, std::uint64_t>> written;
+        for (size_t i = 0; i < config.free_function_uses.size(); i++) {
+            auto [receiver, fn_ref] = config.free_function_uses[i];
+            if (!written.emplace(receiver, get_id(fn_ref)).second) {
+                continue;
+            }
+            config.free_function_receiver = receiver;
+            auto code = pctx.visit(fn_ref);
+            config.free_function_receiver.reset();
+            MAYBE(func, std::move(code));
+            w.write(func.to_writer());
+        }
+        return std::move(w);
     };
     // Wuffs requires every returned status string to be declared at the top of
     // the file. We only ever emit these two fixed statuses (see error hooks).
@@ -1617,10 +1906,38 @@ DEFINE_VISITOR(entry_before) {
     };
 
     // === Stream availability ===
-    // No cheap "bytes available" query in Wuffs; let the subsequent read fail.
+    // "N more bytes can be read". `length()` is only what has arrived, so first
+    // wait, as std decoders do, while fewer than N are there and the source is
+    // not closed; after that `length() >= N` is false only at the real end of
+    // the input. The wait is a statement written before the expression (the
+    // current writer: before a loop, the default LOOP_STATEMENT writes it before
+    // the loop and again at the end of the body). Where there is no writer the
+    // expression is the comparison alone, which reads a source that has not
+    // arrived yet as ended. (A constant `true` here never ended a `[..]T` read
+    // until the end of the input: the loop went past the end, its reads copied
+    // nothing, and their tokens overran the input.)
     config.can_read_stream_visitor = [&](Context_Expression_CAN_READ_STREAM& cctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
-        return CODE("true");
+        // A parameter is reached through `args.`; a sub-stream is a local reader.
+        std::string io_name(cctx.identifier(cctx.io_ref));
+        if (auto kind = cctx.get_kind(cctx.io_ref); kind && *kind == ebm::StatementKind::PARAMETER_DECL) {
+            io_name = "args." + io_name;
+        }
+        std::string n;
+        if (auto size = cctx.num_bytes.size()) {
+            n = std::to_string(size->value());
+        }
+        else {
+            MAYBE(size_str, ebmcodegen::util::get_size_str(cctx, cctx.num_bytes));
+            n = std::format("(({}) as base.u64)", size_str.to_string());
+        }
+        if (auto writer = cctx.get_writer()) {
+            auto& w = writer->get();
+            w.writeln("while (", io_name, ".length() < ", n, ") and (not ", io_name, ".is_closed()) {");
+            w.writeln("    yield? base.\"$short read\"");
+            w.writeln("}");
+        }
+        return CODE("(", io_name, ".length() >= ", n, ")");
     };
     // Wuffs is endianness-explicit; native-endian formats assume little-endian.
     config.native_endian_check = "true";
@@ -1680,8 +1997,31 @@ DEFINE_VISITOR(entry_before) {
     // declared parameter names.
     config.call_custom = [&](Context_Expression_CALL& cctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
-        MAYBE(callee, cctx.visit(cctx.call_desc.callee));
         auto fn = cctx.get_field<"member.body.id.func_decl">(cctx.call_desc.callee);
+        if (!fn) {
+            fn = cctx.get_field<"body.id.func_decl">(cctx.call_desc.callee);  // a function outside a format
+        }
+        Result callee;
+        // `f(...)`, or `module.f(...)` for a function of an imported file.
+        auto fn_id = cctx.get_kind(cctx.call_desc.callee) == ebm::ExpressionKind::MEMBER_ACCESS
+                         ? cctx.get_field<"member.body.id">(cctx.call_desc.callee)
+                         : cctx.get_field<"body.id">(cctx.call_desc.callee);
+        if (fn && fn_id && is_nil(fn->parent_format)) {
+            // The copy of the function in the caller's struct: it reads no field,
+            // so `this` only names where it is written, and the function holds
+            // no state of its own.
+            auto& config = cctx.config();
+            if (config.current_receiver.empty()) {
+                return unexpect_error("Wuffs: a call of a function outside a format from no struct");
+            }
+            auto fn_ref = from_weak(*fn_id);
+            config.free_function_uses.emplace_back(config.current_receiver, fn_ref);
+            callee = CODE("this.", cctx.identifier(fn_ref));
+        }
+        else {
+            MAYBE(visited, cctx.visit(cctx.call_desc.callee));
+            callee = std::move(visited);
+        }
         std::string suffix;
         if (fn && (fn->kind == ebm::FunctionKind::ENCODE || fn->kind == ebm::FunctionKind::DECODE)) {
             suffix = "?";
@@ -1697,17 +2037,59 @@ DEFINE_VISITOR(entry_before) {
             w.write("dst: args.dst");
             first = false;
         }
+        // The receiver of the callee, for the state variable copies.
+        std::string receiver = "this";
+        if (auto base = cctx.get_field<"body.base">(cctx.call_desc.callee);
+            base && cctx.get_kind(cctx.call_desc.callee) == ebm::ExpressionKind::MEMBER_ACCESS) {
+            MAYBE(base_str, cctx.visit(*base));
+            receiver = base_str.to_string();
+        }
+        std::vector<std::string> copy_in, copy_out;
+        // The receiver is the scratch of an array element (element_scratch): a
+        // decode fills the scratch and then the element; an encode reads the
+        // element through the scratch.
+        if (auto base = cctx.get_field<"body.base">(cctx.call_desc.callee);
+            fn && base && suffix == "?" && cctx.get_kind(cctx.call_desc.callee) == ebm::ExpressionKind::MEMBER_ACCESS) {
+            if (auto base_id = cctx.get_field<"body.id">(*base)) {
+                auto& scratch = cctx.config().element_scratch;
+                if (auto found = scratch.find(get_id(from_weak(*base_id))); found != scratch.end()) {
+                    if (fn->kind == ebm::FunctionKind::DECODE) {
+                        copy_out.push_back(std::format("{} = {}", found->second, receiver));
+                    }
+                    else {
+                        copy_in.push_back(std::format("{} = {}", receiver, found->second));
+                    }
+                }
+            }
+        }
         size_t i = 0;  // indexes EBM params (excludes the synthetic dst)
         for (auto& arg : cctx.call_desc.arguments.container) {
-            if (!first) {
-                w.write(", ");
-            }
-            first = false;
             MAYBE(arg_str, cctx.visit(arg));
             std::string pname;
             if (fn && i < fn->params.container.size()) {
                 pname = cctx.identifier(fn->params.container[i]);
+                // A state variable is not passed but copied into the callee's
+                // field and back (see param_visitor). Only a `?` call is a
+                // statement, where the copies can stand; any other call keeps the
+                // argument, which Wuffs rejects, unless it is that field already.
+                if (auto param = cctx.get_field<"param_decl">(fn->params.container[i]);
+                    param && param->is_state_variable()) {
+                    auto field = std::format("{}.{}", receiver, ebm2wuffs::state_field_name(pname));
+                    auto value = arg_str.to_string();
+                    if (value == field || !suffix.empty()) {
+                        if (value != field) {
+                            copy_in.push_back(std::format("{} = {}", field, value));
+                            copy_out.push_back(std::format("{} = {}", value, field));
+                        }
+                        i++;
+                        continue;
+                    }
+                }
             }
+            if (!first) {
+                w.write(", ");
+            }
+            first = false;
             if (pname.empty()) {
                 pname = "a" + std::to_string(i);
             }
@@ -1715,7 +2097,19 @@ DEFINE_VISITOR(entry_before) {
             i++;
         }
         w.write(")");
-        return Result(std::move(w));
+        if (copy_in.empty() && copy_out.empty()) {
+            return Result(std::move(w));
+        }
+        CodeWriter with_copies;
+        for (auto& line : copy_in) {
+            with_copies.writeln(line);
+        }
+        with_copies.write(w.to_string());
+        for (auto& line : copy_out) {
+            with_copies.writeln();
+            with_copies.write(line);
+        }
+        return Result(std::move(with_copies));
     };
 
     // === Enum ===

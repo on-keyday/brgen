@@ -1,0 +1,148 @@
+# config.type = uN on a format: the fields are the bits of one integer. The byte order
+# (input.endian, or the one of the type) reads the integer, and input.bit_order gives its bits
+# to the fields from the bottom (lsb) or from the top (msb).
+
+state Endian:
+    is_big :bool
+
+endian :Endian
+
+enum Kind:
+    :u7
+    zero
+    four = 4
+
+format LittleLsb:
+    config.type = u32
+    input.endian = config.endian.little
+    input.bit_order = config.bit_order.lsb
+    a :u24
+    b :Kind
+    c :u1
+
+format LittleMsb:
+    config.type = u32
+    input.endian = config.endian.little
+    input.bit_order = config.bit_order.msb
+    c :u1
+    b :Kind
+    a :u24
+
+format BigLsb:
+    config.type = u32
+    input.endian = config.endian.big
+    input.bit_order = config.bit_order.lsb
+    a :u24
+    b :Kind
+    c :u1
+
+format BigMsb:
+    config.type = u32
+    input.endian = config.endian.big
+    input.bit_order = config.bit_order.msb
+    c :u1
+    b :Kind
+    a :u24
+
+format RuntimeLsb:
+    config.type = u32
+    input.endian = endian.is_big ? config.endian.big : config.endian.little
+    input.bit_order = config.bit_order.lsb
+    a :u24
+    b :Kind
+    c :u1
+
+format RuntimeMsb:
+    config.type = u32
+    input.endian = endian.is_big ? config.endian.big : config.endian.little
+    input.bit_order = config.bit_order.msb
+    c :u1
+    b :Kind
+    a :u24
+
+# without a bit_order the bits follow the byte order: little from the bottom, big from the top
+format RuntimeFollow:
+    config.type = u16
+    input.endian = endian.is_big ? config.endian.big : config.endian.little
+    x :u4
+    y :u12
+
+# the byte order that the first byte tells
+format Runtime:
+    big :u8
+    endian.is_big = big != 0
+    lsb :RuntimeLsb
+    msb :RuntimeMsb
+    follow :RuntimeFollow
+
+# every field crosses into the next byte or ends inside one, and one is signed
+format Crossing:
+    config.type = ul16
+    input.bit_order = config.bit_order.msb
+    x :u5
+    y :i7
+    z :u4
+
+format LittleBytes:
+    config.type = ul24
+    input.bit_order = config.bit_order.msb
+    p :u8
+    q :u16
+
+format Wide:
+    config.type = u64
+    input.endian = config.endian.little
+    input.bit_order = config.bit_order.msb
+    top :u4
+    mid :u28
+    low :u32
+
+# the values of the fields and the assert are checked on the integer
+format Checked:
+    config.type = ul16
+    input.bit_order = config.bit_order.msb
+    x :u2(1)
+    y :u6
+    :u4(0)
+    z :u4
+    y != 2
+
+# a format that is not only integers is read field by field
+format FieldByField:
+    config.type = u8
+    k :u4
+    if k == 0:
+        v :u4
+    else:
+        w :u12
+
+format WrongWidth:
+    config.type = u32
+    a :u8
+    b :u16
+
+format BranchOffOrder:
+    config.type = u16
+    input.endian = config.endian.little
+    input.bit_order = config.bit_order.msb
+    k :u8
+    if k == 0:
+        v :u8
+    else:
+        w :u8
+
+format BranchOtherOrder:
+    config.type = ul16
+    k :u16
+    if k == 0:
+        v :u8
+
+format FieldWithOrder:
+    config.type = u32
+    a :ul16
+    b :u16
+
+format InGroup:
+    head :u4
+    part :LittleMsb
+    tail :u4
