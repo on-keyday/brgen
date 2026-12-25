@@ -5,8 +5,8 @@ format BPFHeader:
         error("Invalid magic number ",magic)
     endian.is_big = magic == 0xeb9f
     config.endian = endian.is_big  ? config.endian.big : config.endian.little
-    flags :u8
     version :u8
+    flags :u8
     header_len :u32
     type_offset :u32
     type_len :u32
