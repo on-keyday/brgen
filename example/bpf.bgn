@@ -95,7 +95,9 @@ format BTFType:
        kind == BTFKind.ENUM ||
        kind == BTFKind.STRUCT ||
        kind == BTFKind.UNION ||
-       kind == BTFKind.ENUM64:
+       kind == BTFKind.ENUM64 ||
+       kind == BTFKind.DATASEC ||
+       kind == BTFKind.FLOAT:
         size :u32
     elif kind == BTFKind.PTR ||
          kind == BTFKind.CONST ||
@@ -105,7 +107,9 @@ format BTFType:
          kind == BTFKind.FUNC ||
          kind == BTFKind.FUNC_PROTO ||
          kind == BTFKind.TYPE_TAG ||
-         kind == BTFKind.DECL_TAG:
+         kind == BTFKind.DECL_TAG ||
+         kind == BTFKind.FWD ||
+         kind == BTFKind.VAR:
         type :u32
  
 enum BTFIntEncoding:
