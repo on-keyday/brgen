@@ -3196,6 +3196,13 @@ DEFINE_VISITOR(entry_before) {
     // emission settings). Here we just flip the framework knob so usages of
     // ENUM-typed values are rendered as the base integer type.
     config.use_base_type_of_enum = true;
+    // An enum without a base type (`enum WireType:`) has its members declared
+    // as base.u32 (enum_decl_visitor), and Wuffs has no type of the enum's name:
+    // a value of it (`fn type() -> WireType`) is a base.u32 too.
+    config.enum_type_name_wrapper = [](Result) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        return CODE("base.u32");
+    };
 
     return pass;
 }
