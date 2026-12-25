@@ -30,7 +30,7 @@ namespace brgen::nast::lowering {
             return false;
         }
 
-        std::optional<std::size_t> fixed_bits(Context& c, Node<Type> t) {
+        std::optional<std::uint64_t> fixed_bits(Context& c, Node<Type> t) {
             auto* sz = t ? c.tables.table<TypeSize>().get(t) : nullptr;
             if (!sz || sz->kind != SizeKind::fixed) {
                 return std::nullopt;
@@ -56,7 +56,7 @@ namespace brgen::nast::lowering {
         FieldFollow out;
         auto& stmts = body.ref(a)->statements;
         bool first = true;
-        std::size_t tail = 0;
+        std::uint64_t tail = 0;
         for (auto i = index + 1; i < stmts.size(); i++) {
             auto s = stmts[i];
             if (auto f = s.as_any<Field>(); f && ignored(a, f)) {

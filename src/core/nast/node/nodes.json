@@ -406,7 +406,7 @@
                 },
                 {
                     "name": "bits",
-                    "type": "size",
+                    "type": "uint64",
                     "description": "Number of bits. Valid only when kind is fixed"
                 },
                 {

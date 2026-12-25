@@ -718,7 +718,7 @@ format LoweredCondTable:
 format TypeSizeEntry:
     key :Ref
     kind_size_kind :SizeKind
-    bits :u32
+    bits :u64
     bits_expr :Ref
 
 format TypeSizeTable:

@@ -500,7 +500,7 @@ namespace brgen::nast::backend::codec {
         }
 
         // nbytes (式) か fixed_bytes (定数) のどちらか。
-        expected<void> lowered_field(Node<Field> f, Node<Expr> target, Node<Expr> nbytes, std::size_t fixed_bytes) {
+        expected<void> lowered_field(Node<Field> f, Node<Expr> target, Node<Expr> nbytes, std::uint64_t fixed_bytes) {
             if (decode) {
                 auto buf = d().acquire(f, nbytes, fixed_bytes);
                 if (!buf) {

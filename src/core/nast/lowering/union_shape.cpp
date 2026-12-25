@@ -170,7 +170,7 @@ namespace brgen::nast::lowering {
         if (!it || it.ref(a)->is_signed || it.ref(a)->bit_size > 16) {
             return false;
         }
-        std::uint64_t span = std::uint64_t(1) << it.ref(a)->bit_size;
+        std::size_t span = std::size_t(1) << it.ref(a)->bit_size;
         std::vector<bool> covered(span, false);
         for (auto& blk : m.ref(a)->blocks) {
             auto cs = blk.as_any<ConditionalStatement>();
@@ -198,7 +198,7 @@ namespace brgen::nast::lowering {
                 return false;
             }
             for (auto v = lo; v <= hi && v < span; v++) {
-                covered[v] = true;
+                covered[static_cast<std::size_t>(v)] = true;  // span (高々 65536) より小さい
             }
         }
         for (bool b : covered) {
