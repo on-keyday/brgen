@@ -1,0 +1,8 @@
+# The setters of the fields of a union, written in Python as `@<name>.setter`.
+# python_property.py checks that a value that cannot be set raises ValueError.
+format W:
+    tag :u8
+    len :u8
+    match tag:
+        1 => d :[len]u8
+        2 => e :u16

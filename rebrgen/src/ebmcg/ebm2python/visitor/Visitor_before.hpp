@@ -15,3 +15,9 @@ std::unordered_map<std::uint64_t, ebmcodegen::util::RemainingLengthUses> remaini
 
 // a value of an f32 field is converted from or to its bits
 bool converts_f32_bits = false;
+
+// the name of the field while a setter written as `@<name>.setter` is generated (empty otherwise):
+// its failures raise ValueError, because the assignment that calls it drops what it returns
+std::string property_setter_field;
+// why the failure being generated in such a setter happens (empty: the field is not in the selected branch)
+std::string setter_failure_reason;

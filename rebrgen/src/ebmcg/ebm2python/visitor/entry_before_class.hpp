@@ -147,6 +147,24 @@ DEFINE_VISITOR(entry_before) {
         return pass;
     };
 
+    // In a setter written as `@<name>.setter`, the length check of a vector tells the raised
+    // ValueError why (see Statement_RETURN_before); the check itself is the default one.
+    config.length_check_custom = [](Context_Statement_LENGTH_CHECK& lctx) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        if (lctx.config().property_setter_field.empty() || lctx.length_check.length_check_type != ebm::LengthCheckType::SETTER_VECTOR_LENGTH) {
+            return pass;
+        }
+        auto size = lctx.get_field<"type_cast_desc.source_expr.type.size.optional">(lctx.length_check.expected_length);
+        if (size && size->value() >= 64) {
+            return "";  // no array is that long
+        }
+        auto outer = std::exchange(lctx.config().setter_failure_reason, "its length is more than the field that holds the length can take");
+        auto restore = futils::helper::defer([&] {
+            lctx.config().setter_failure_reason = std::move(outer);
+        });
+        return lctx.visit(lctx.length_check.lowered_statement.id);
+    };
+
     config.error_report_visitor = [](Context_Statement_ERROR_REPORT& ctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         MAYBE(literal, ctx.get(ctx.error_report.message));
