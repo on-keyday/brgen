@@ -257,11 +257,11 @@ namespace CODEGEN_NAMESPACE {
             return ($a >> $n) & (\PHP_INT_MAX >> ($n - 1));
         }
 
-        // a value that is written in n bits (n < 64)
+        // a value that is written in n bits (n < 64): a check of the generated code, as an error report
         public static function checkUint(int $v, int $n): void
         {
             if ($v < 0 || ($v >> $n) !== 0) {
-                throw new \RangeException("$v does not fit in u$n");
+                throw new \RuntimeException("$v does not fit in u$n");
             }
         }
 
@@ -269,7 +269,7 @@ namespace CODEGEN_NAMESPACE {
         {
             $limit = 1 << ($n - 1);
             if ($v < -$limit || $v >= $limit) {
-                throw new \RangeException("$v does not fit in i$n");
+                throw new \RuntimeException("$v does not fit in i$n");
             }
         }
 
