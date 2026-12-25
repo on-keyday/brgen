@@ -371,6 +371,9 @@ if(NAST_NODE)
     add_test(NAME nast2ts_decided_values
              COMMAND Python3::Interpreter ${NAST_DIR}/test/decided_values_test.py ts $<TARGET_FILE:nast2ts>
                      ${NAST_DIR}/testdata/decided_values.bgn)
+    add_test(NAME nast2ts_unions
+             COMMAND Python3::Interpreter ${NAST_DIR}/test/union_test.py ts $<TARGET_FILE:nast2ts>
+                     ${NAST_DIR}/testdata/unions.bgn)
     add_test(NAME nast2ts_ranges
              COMMAND Python3::Interpreter ${NAST_DIR}/test/range_test.py ts $<TARGET_FILE:nast2ts>
                      ${NAST_DIR}/testdata/ranges.bgn)

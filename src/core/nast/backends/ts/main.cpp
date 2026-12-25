@@ -35,6 +35,7 @@
 #include "../../backend/entry.hpp"
 #include "../../bind/typer.hpp"
 #include "../../lowering/available.hpp"
+#include "../../lowering/union_shape.hpp"
 #include "../../lowering/predicate.hpp"
 #include "../../lowering/endian_variable.hpp"
 #include "../../lowering/enum_defined.hpp"
@@ -378,6 +379,36 @@ namespace {
 
     // --- 式と文 ------------------------------------------------------------
 
+    // 分岐の中の field を、値のどこから読むか。
+    struct Place {
+        bool in_arm = false;    // `$kind` で見分ける腕の型だけが持つ
+        bool optional = false;  // 在るか無いか (`x?: T`)
+        bool fails = false;     // 必ず失敗する腕の field。値の型には無い
+        bool outside = false;   // 分岐の外から同じ名前で読む所
+        bool mixed = false;     // outside: 腕によって number か bigint
+        Repr repr;
+        std::string type;
+        Node<Type> type_node;
+    };
+
+    // 腕に入った所で確かめる物。
+    struct ArmEntry {
+        std::string key;                      // `$kind`。空なら無い
+        std::string label = "null";           // 綴り (null か文字列)
+        bool nested = false;                  // key が別の腕の中にある
+        std::vector<Node<Field>> required;    // 在るはずの optional の field
+        std::vector<Node<Field>> absent;      // 在ってはいけない optional の field
+        std::vector<Node<Field>> ranges;      // 平らにした整数。この腕の幅に入ること
+        bool fails = false;
+    };
+
+    struct UnionTables {
+        std::map<std::uint32_t, Place> places;     // field から
+        std::map<std::uint32_t, ArmEntry> arms;    // 腕の body から
+        std::map<std::uint32_t, ArmEntry> no_arm;  // 分岐から。どの腕にも入らない時
+        std::vector<Node<Field>> ranges;           // 平らにした、腕によって幅の違う整数
+    };
+
     struct TsPrinter {
         Arena& a;
         SideTables& tables;
@@ -398,6 +429,13 @@ namespace {
         bool* used_to_number = nullptr;
         // safeInt を使ったか。
         bool* used_safe_int = nullptr;
+        // present / checkKind を使ったか。
+        bool* used_present = nullptr;
+        bool* used_check_kind = nullptr;
+        // 分岐の中の field の置き場所。
+        const UnionTables* unions = nullptr;
+        // 代入の左辺を綴っている間だけ立つ。
+        bool assigning = false;
         // 呼んだ fn (TS の名前。メソッドは `X_name`)。宣言を出すか・落とすかを決めるのに使う。
         std::set<std::string> called;
         // 今綴っている format (その format の本体か、メソッドの本体)。裸のメソッド
@@ -472,6 +510,47 @@ namespace {
             return r;
         }
 
+        // field f の値の表し方。place があればそちらが正しい (平らにした field は、腕の型より
+        // 広いことがある)。
+        const Place* place_of(NodeAny f) const {
+            if (!f || !unions) {
+                return nullptr;
+            }
+            auto it = unions->places.find(f.id());
+            return it == unions->places.end() ? nullptr : &it->second;
+        }
+        const Place* member_place(Node<MemberAccess> m) {
+            auto* res = tables.table<Resolution>().get(m.ref(a)->member);
+            auto f = res ? res->target.as_any<Field>() : Node<Field>{};
+            return f ? place_of(f) : nullptr;
+        }
+        Repr repr_of_field(Node<Field> f) {
+            auto* p = place_of(f);
+            return p ? p->repr : repr_of_type(f.ref(a)->type);
+        }
+
+        // recv の field を読む綴り。腕の中だけにある field は、その field を持つ型として読む。
+        std::string field_text(std::string_view recv, std::string_view raw, const Place* p) {
+            auto name = field_name(raw);
+            if (!p || (!p->in_arm && !p->optional && !p->fails)) {
+                return std::format("{}.{}", recv, name);
+            }
+            if (p->fails) {
+                return std::format("({} as unknown as {{ {}: {} }}).{}", recv, name, p->type, name);
+            }
+            if (!p->outside || assigning) {
+                return p->in_arm ? std::format("({} as {{ {}: {} }}).{}", recv, name, p->type, name)
+                                 : std::format("{}.{}!", recv, name);
+            }
+            if (used_present) {
+                *used_present = true;
+            }
+            auto text = p->in_arm ? std::format("({} as {{ {}?: {} }}).{}", recv, name, p->type, name)
+                                  : std::format("{}.{}", recv, name);
+            text = std::format("present({}, {}, {})", text, js_string(where ? where() : ""), js_string(name));
+            return p->mixed ? std::format("BigInt({})", text) : text;
+        }
+
         expected<std::string> type_name(Node<Type> t);
         expected<std::string> default_value(Node<Type> t);
         Repr repr_of(Node<Expr> e);
@@ -484,7 +563,8 @@ namespace {
             if (auto r = s.as_any<Reference>()) {
                 auto* res = tables.table<Resolution>().get(r.ref(a)->name);
                 if (auto f = res ? res->target.as_any<Field>() : Node<Field>{}) {
-                    return f.ref(a)->type;
+                    auto* p = place_of(f);
+                    return p ? p->type_node : f.ref(a)->type;
                 }
             }
             return e ? e.ref(a)->type : Node<Type>{};
@@ -769,7 +849,7 @@ namespace {
                 }
             }
             else if (auto f = res->target.as_any<Field>()) {
-                return repr_of_type(f.ref(a)->type);
+                return repr_of_field(f);
             }
             else if (res->target.as_any<VariableDefinition>()) {
                 if (auto it = locals.find(names.of(ident_text(a, r.ref(a)->name))); it != locals.end()) {
@@ -787,6 +867,11 @@ namespace {
         }
         if (auto w = s.as_any<WithReceiver>()) {
             return repr_of(w.ref(a)->expr);
+        }
+        if (auto m = s.as_any<MemberAccess>()) {
+            if (auto* p = member_place(m)) {
+                return p->repr;
+            }
         }
         if (auto ix = s.as_any<Index>()) {
             // 配列の要素は配列の型から (lowering が組んだ添字の式は下地の整数の型を持つことがある)
@@ -903,7 +988,7 @@ namespace {
             auto target = res->target;
             if (auto f = target.as_any<Field>()) {
                 auto recv = receivers.empty() ? std::string("v") : receivers.back();
-                return Val{recv + "." + field_name(name), repr_of_type(f.ref(a)->type)};
+                return Val{field_text(recv, name, place_of(f)), repr_of_field(f)};
             }
             if (target.as_any<VariableDefinition>() || target.as_any<Parameter>() || target.as_any<StateVariable>()) {
                 return Val{names.of(name), repr_of(e)};
@@ -969,7 +1054,8 @@ namespace {
                 r.k = Repr::K::num;
                 return Val{place(b, precedence::postfix_base<JsPrec>()) + ".length", r};
             }
-            return Val{place(b, precedence::postfix_base<JsPrec>()) + "." + field_name(member), repr_of_type(e.ref(a)->type)};
+            auto* pl = member_place(m);
+            return Val{field_text(place(b, precedence::postfix_base<JsPrec>()), member, pl), pl ? pl->repr : repr_of_type(e.ref(a)->type)};
         }
         if (auto bin = e.as_any<Binary>()) {
             auto br = bin.ref(a);
@@ -988,6 +1074,9 @@ namespace {
             }
             for (auto side : {br->left, br->right}) {
                 auto st = side && side.ref(a)->type && !implicit_int(side) ? strip_wrappers(a, side.ref(a)->type) : Node<Type>{};
+                if (st.as_any<UnionType>() && repr_of(side).is_int()) {
+                    continue;  // どの腕でも整数の field
+                }
                 if (st.as_any<StructType>() || st.as_any<UnionType>() || st.as_any<StructUnionType>()) {
                     // format の値を整数として使う (fn による暗黙の変換) は綴れない
                     return unexpect_loc_error(side, "{} used as an operand of {} (implicit conversion is not supported in TypeScript)", to_string(st.type()), to_string(br->op, 1));
@@ -1595,7 +1684,10 @@ namespace {
             if (auto f = format_value(r->value); f && (!r->assignee.ref(a)->type || format_of(a, r->assignee.ref(a)->type) != f)) {
                 return unexpect_loc_error(s, "assignment of a value of format {} to a variable of another type", name_of(a, f));
             }
-            MAYBE(lhs, expr(r->assignee));
+            assigning = true;
+            auto lhs_text = expr(r->assignee);
+            assigning = false;
+            MAYBE(lhs, std::move(lhs_text));
             Node<Expr> value = r->value;
             if (r->op != BinaryOp::assign) {
                 // `x |= y` は `x = x | y` として綴る (整数の規則を通すため)。
@@ -2291,6 +2383,79 @@ namespace {
             return {};
         }
 
+        // 腕に入った所。decode は `$kind` を残し、encode は値の腕が条件の選んだ腕と同じで
+        // あることを確かめる。
+        expected<void> enter(const ArmEntry& e) {
+            if (decode) {
+                if (!e.key.empty()) {
+                    w.writeln("(v as { ", e.key, ": string | null }).", e.key, " = ", e.label, ";");
+                }
+                return {};
+            }
+            if (e.fails) {
+                w.writeln(p.fail("no value can be encoded here: this case of the branch always fails"));
+                return {};
+            }
+            if (!e.key.empty()) {
+                auto got = e.nested ? std::format("(v as {{ {}?: string | null }}).{}", e.key, e.key) : "v." + e.key;
+                w.writeln("checkKind(", got, ", ", e.label, ", ", here(), ", ", js_string(e.key), ");");
+                used_check_kind();
+            }
+            auto text_of = [&](Node<Field> f) {
+                auto n = name_of(a, f);
+                auto* pl = p.place_of(f);
+                return pl && pl->in_arm ? std::format("(v as {{ {}?: {} }}).{}", field_name(n), pl->type, field_name(n))
+                                        : "v." + field_name(n);
+            };
+            for (auto f : e.required) {
+                block(std::format("if ({} === undefined)", text_of(f)), p.fail(std::format("{} is missing, but the other fields say that it is present", name_of(a, f))));
+            }
+            for (auto f : e.absent) {
+                block(std::format("if ({} !== undefined)", text_of(f)), p.fail(std::format("{} is set, but the other fields say that it is absent", name_of(a, f))));
+            }
+            for (auto f : e.ranges) {
+                auto it = strip_wrappers(a, f.ref(a)->type).as_any<IntType>();
+                auto bits = it.ref(a)->bit_size;
+                bool sign = it.ref(a)->is_signed;
+                auto rep = p.repr_of_field(f);
+                bool big = rep.k == Repr::K::big;
+                if (!big && bits > 53) {
+                    continue;  // number で持つ 64 ビットは、入る値を全部書ける
+                }
+                auto lit = [&](std::uint64_t v) { return std::to_string(v) + (big ? "n" : ""); };
+                auto max = bits - sign >= 64 ? ~std::uint64_t(0) : (std::uint64_t(1) << (bits - sign)) - 1;
+                auto text = p.field_text("v", name_of(a, f), p.place_of(f));
+                block(std::format("if (!({} >= {} && {} <= {}))", text, sign ? std::format("-{}", lit(max) == lit(0) ? lit(1) : lit(max + 1)) : lit(0), text, lit(max)),
+                      p.fail(std::format("{} does not fit in {}{}, its type in this case", name_of(a, f), sign ? "i" : "u", bits)));
+            }
+            return {};
+        }
+
+        void used_check_kind() {
+            if (p.used_check_kind) {
+                *p.used_check_kind = true;
+            }
+        }
+
+        expected<void> arm_begin(Node<Body> body) {
+            if (p.unions) {
+                if (auto it = p.unions->arms.find(body.id()); it != p.unions->arms.end()) {
+                    return enter(it->second);
+                }
+            }
+            return {};
+        }
+
+        expected<void> no_arm(Node<ConditionalExpr> branch) {
+            if (p.unions) {
+                if (auto it = p.unions->no_arm.find(branch.id()); it != p.unions->no_arm.end() && (!decode || !it->second.key.empty())) {
+                    MAYBE_VOID(r, branch_arm(nullref, false));
+                    return enter(it->second);
+                }
+            }
+            return {};
+        }
+
         // ---- 手書きの fn の口 ----
 
         expected<void> stream_get(Node<Call> call) {
@@ -2349,7 +2514,10 @@ namespace {
         }
 
         expected<void> append_element(Node<Expr> base, Node<Expr> value) {
-            MAYBE(b, p.expr(base));
+            p.assigning = true;
+            auto base_text = p.expr(base);
+            p.assigning = false;
+            MAYBE(b, std::move(base_text));
             MAYBE(v, p.expr(value));
             if (b.r.k == Repr::K::bytes) {
                 w.writeln(b.text, " = appendByte(", b.text, ", ", p.to_num(v), ");");
@@ -2715,17 +2883,213 @@ namespace {
         }
     };
 
-    // struct のメンバを並び順に集める。分岐の腕の中の field はまだ組めない
-    // (判別子つきの union の形が未決)。
+    // 公開する型の形。分岐の腕の field をどこに置くかは lowering/union_shape の分け方で
+    // 決まる: 平ら → 普通の member、在るか無いか → `x?: T`、腕ごと → `$kind` の union。
     struct Member {
         std::string name;
         std::string type;
         bool optional = false;
+        bool big = false;  // 平らにした整数で、腕によって number と bigint に分かれる物
         Node<Type> type_node;
+        std::vector<Node<Field>> leaves;  // この member になる field (平らなら腕の数だけ)
+    };
+    struct Variant;
+    struct Shape {
+        std::vector<Member> members;
+        std::vector<Variant> variants;
+        std::vector<std::pair<std::uint32_t, ArmEntry>> arms;     // 腕の body の id
+        std::vector<std::pair<std::uint32_t, ArmEntry>> no_arms;  // 分岐の id
+        std::vector<Node<Field>> failing;                         // 必ず失敗する腕の field
+    };
+    struct VariantArm {
+        std::string label;  // 綴り (null か文字列)
+        Shape shape;
+    };
+    struct Variant {
+        std::string key;
+        Node<ConditionalExpr> branch;
+        std::vector<VariantArm> arms;
     };
 
-    expected<void> collect_members(TsPrinter& g, Node<Body> b, std::vector<Member>& order) {
+    // f(member, 腕の中か)
+    void each_member(const Shape& s, const std::function<void(const Member&, bool)>& f, bool in_arm = false) {
+        for (auto& m : s.members) {
+            f(m, in_arm);
+        }
+        for (auto& v : s.variants) {
+            for (auto& arm : v.arms) {
+                each_member(arm.shape, f, true);
+            }
+        }
+    }
+
+    // `$kind` の名前。2 つ目からは分岐の対象の名前を付ける。公開の名前を決めるのはここだけ。
+    std::string kind_key(lowering::Context& lc, Node<ConditionalExpr> branch, bool first) {
+        return first ? "$kind" : "$kind_" + sanitize(lowering::union_subject(lc, branch));
+    }
+
+    // 2 つの腕の同名 field を、TS で 1 つの member にできるか。整数どうしは幅が違っても
+    // できる (encode が腕の幅に入ることを確かめる)。
+    bool same_member_type(TsPrinter& g, Node<Type> l, Node<Type> r) {
         auto& a = g.a;
+        l = strip_wrappers(a, l);
+        r = strip_wrappers(a, r);
+        if (l.as_any<IntType>() && r.as_any<IntType>()) {
+            return true;
+        }
+        for (;;) {
+            auto la = l.as_any<ArrayType>();
+            auto ra = r.as_any<ArrayType>();
+            if (!la || !ra) {
+                break;
+            }
+            l = strip_wrappers(a, la.ref(a)->element_type);
+            r = strip_wrappers(a, ra.ref(a)->element_type);
+        }
+        auto li = l.as_any<IntType>();
+        auto ri = r.as_any<IntType>();
+        if (li && ri) {
+            return li.ref(a)->bit_size == ri.ref(a)->bit_size && li.ref(a)->is_signed == ri.ref(a)->is_signed;
+        }
+        auto lt = g.type_name(l);
+        auto rt = g.type_name(r);
+        return lt && rt && *lt == *rt && l.type() == r.type();
+    }
+
+    bool has_tagged(lowering::Context& lc, const lowering::UnionInfo& info, const lowering::SameType& same) {
+        return info.shape == lowering::UnionShape::tagged || std::ranges::any_of(info.arms, [&](auto& arm) {
+                   return !arm.fails && std::ranges::any_of(arm.nested, [&](auto n) {
+                              return has_tagged(lc, lowering::classify_union(lc, n, same), same);
+                          });
+               });
+    }
+
+    expected<Shape> body_shape(TsPrinter& g, Node<Body> b, std::set<std::string>& keys, const std::string& outer_key);
+
+    expected<void> branch_shape(TsPrinter& g, Node<ConditionalExpr> c, std::set<std::string>& keys, const std::string& outer_key, Shape& out) {
+        const bool nested = !outer_key.empty();
+        auto& a = g.a;
+        lowering::SameType same = [&](Node<Field> l, Node<Field> r) { return same_member_type(g, l.ref(a)->type, r.ref(a)->type); };
+        auto info = lowering::classify_union(g.lc, c, same);
+        for (auto& arm : info.arms) {
+            if (!arm.fails) {
+                continue;
+            }
+            bool any = false;
+            visit_all(a, arm.block, [&](NodeAny n) {
+                if (n.as_any<Format>() || n.as_any<Function>()) {
+                    return false;
+                }
+                if (auto f = n.as_any<Field>(); f && is_layout_field(a, f) && !name_of(a, f).empty()) {
+                    out.failing.push_back(f);
+                    any = true;
+                }
+                return true;
+            });
+            if (any) {
+                out.arms.emplace_back(arm.block.ref(a)->body.id(), ArmEntry{.fails = true});
+            }
+        }
+        if (info.shape == lowering::UnionShape::none) {
+            return {};
+        }
+        bool tagged = has_tagged(g.lc, info, same);
+        Variant variant{.branch = c};
+        if (tagged) {
+            variant.key = kind_key(g.lc, c, keys.empty());
+            if (keys.contains(variant.key) && !outer_key.empty()) {
+                // 腕の中でもう一度同じ対象を見る分岐。外側の名前につなげる。
+                variant.key = outer_key + "_" + sanitize(lowering::union_subject(g.lc, c));
+            }
+            if (!keys.insert(variant.key).second) {
+                return unexpect_loc_error(c, "two branches of this format would both use the name {}", variant.key);
+            }
+        }
+        std::vector<Shape> shapes;
+        std::set<std::string> labels;
+        // 別々の腕の中の分岐は同時に 1 つの値に入らないので、同じ名前を使ってよい。
+        const auto outer_keys = keys;
+        for (auto& arm : info.arms) {
+            if (arm.fails) {
+                continue;
+            }
+            auto arm_keys = outer_keys;
+            MAYBE(sub, body_shape(g, arm.block.ref(a)->body, arm_keys, tagged ? variant.key : outer_key));
+            keys.insert(arm_keys.begin(), arm_keys.end());
+            if (tagged) {
+                if (!labels.insert(arm.label).second) {
+                    return unexpect_loc_error(arm.block, "two cases of this branch have the same name {}, so a value cannot say which one it is", js_string(arm.label));
+                }
+                out.arms.emplace_back(arm.block.ref(a)->body.id(), ArmEntry{.key = variant.key, .label = js_string(arm.label), .nested = nested});
+                variant.arms.push_back(VariantArm{js_string(arm.label), std::move(sub)});
+            }
+            else {
+                shapes.push_back(std::move(sub));
+            }
+        }
+        if (tagged) {
+            if (info.fallthrough) {
+                out.no_arms.emplace_back(c.id(), ArmEntry{.key = variant.key, .nested = nested});
+                variant.arms.push_back(VariantArm{"null", {}});
+            }
+            out.variants.push_back(std::move(variant));
+            return {};
+        }
+        // 平ら / 在るか無いか: 腕の member を合わせる。
+        std::vector<Member> merged;
+        for (auto& s : shapes) {
+            for (auto& m : s.members) {
+                auto it = std::ranges::find(merged, m.name, &Member::name);
+                if (it == merged.end()) {
+                    merged.push_back(m);
+                    continue;
+                }
+                if (it->type != m.type) {
+                    it->big = true;  // same_member_type が認めた整数どうし
+                    it->type = "bigint";
+                }
+                it->big = it->big || m.big;
+                it->leaves.insert(it->leaves.end(), m.leaves.begin(), m.leaves.end());
+            }
+            std::ranges::move(s.arms, std::back_inserter(out.arms));
+            std::ranges::move(s.no_arms, std::back_inserter(out.no_arms));
+            std::ranges::move(s.failing, std::back_inserter(out.failing));
+        }
+        if (info.shape == lowering::UnionShape::optional) {
+            std::vector<Node<Field>> all;
+            for (auto& m : merged) {
+                all.push_back(m.leaves.front());
+            }
+            for (std::size_t i = 0, k = 0; i < info.arms.size(); i++) {
+                if (info.arms[i].fails) {
+                    continue;
+                }
+                ArmEntry e;
+                for (auto& m : shapes[k].members) {
+                    if (!m.optional) {
+                        e.required.push_back(m.leaves.front());
+                    }
+                }
+                if (shapes[k].members.empty()) {
+                    e.absent = all;
+                }
+                out.arms.emplace_back(info.arms[i].block.ref(a)->body.id(), std::move(e));
+                k++;
+            }
+            if (info.fallthrough) {
+                out.no_arms.emplace_back(c.id(), ArmEntry{.absent = all});
+            }
+            for (auto& m : merged) {
+                m.optional = true;
+            }
+        }
+        std::ranges::move(merged, std::back_inserter(out.members));
+        return {};
+    }
+
+    expected<Shape> body_shape(TsPrinter& g, Node<Body> b, std::set<std::string>& keys, const std::string& outer_key) {
+        auto& a = g.a;
+        Shape out;
         for (auto& s : b.ref(a)->statements) {
             if (auto f = s.as_any<Field>()) {
                 if (!is_layout_field(a, f) || strip_wrappers(a, f.ref(a)->type).as_any<StructUnionType>()) {
@@ -2736,29 +3100,224 @@ namespace {
                     continue;
                 }
                 MAYBE(t, g.type_name(f.ref(a)->type));
-                if (std::ranges::any_of(order, [&](auto& m) { return m.name == name; })) {
-                    return unexpect_loc_error(f, "field {} is declared twice", name);
-                }
-                order.push_back(Member{.name = name, .type = t, .type_node = f.ref(a)->type});
+                out.members.push_back(Member{.name = name, .type = t, .type_node = f.ref(a)->type, .leaves = {f}});
                 continue;
             }
             if (auto c = s.as_any<ConditionalExpr>()) {
-                for (auto& blk : c.ref(a)->blocks) {
-                    std::vector<Member> inner;
-                    MAYBE_VOID(r, collect_members(g, blk.ref(a)->body, inner));
-                    if (!inner.empty()) {
-                        return unexpect_loc_error(c, "fields inside a branch (a union) are not supported in TypeScript yet");
+                MAYBE_VOID(r, branch_shape(g, c, keys, outer_key, out));
+            }
+        }
+        return out;
+    }
+
+    // 1 つの値の中で名前が重ならないこと。別々の分岐の腕も、同時に 1 つの値に入りうる。
+    expected<std::set<std::string>> check_names(TsPrinter& g, const Shape& s) {
+        std::set<std::string> all;
+        for (auto& m : s.members) {
+            if (!all.insert(m.name).second) {
+                return unexpect_loc_error(m.leaves.front(), "field {} is declared twice", m.name);
+            }
+        }
+        for (auto& v : s.variants) {
+            std::set<std::string> here;
+            for (auto& arm : v.arms) {
+                MAYBE(inner, check_names(g, arm.shape));
+                here.insert(inner.begin(), inner.end());
+            }
+            for (auto& n : here) {
+                if (!all.insert(n).second) {
+                    return unexpect_loc_error(v.branch, "field {} is declared both inside and outside this branch", n);
+                }
+            }
+        }
+        return all;
+    }
+
+    expected<Shape> value_shape(TsPrinter& g, Node<Body> b) {
+        std::set<std::string> keys;
+        MAYBE(s, body_shape(g, b, keys, {}));
+        MAYBE(names, check_names(g, s));
+        (void)names;
+        return std::move(s);
+    }
+
+    // 分岐の中の field の置き場所と、腕に入った所で確かめる物を表に入れる。
+    void place_fields(TsPrinter& g, const Shape& s, UnionTables& out) {
+        auto& a = g.a;
+        each_member(s, [&](const Member& m, bool in_arm) {
+            if (!in_arm && !m.optional && m.leaves.size() == 1) {
+                return;  // 分岐の外の field
+            }
+            std::set<std::pair<std::size_t, bool>> widths;
+            for (auto f : m.leaves) {
+                Place p{.in_arm = in_arm, .optional = m.optional, .repr = g.repr_of_type(f.ref(a)->type), .type = m.type, .type_node = f.ref(a)->type};
+                if (m.big) {
+                    p.repr.k = Repr::K::big;
+                }
+                widths.emplace(p.repr.bits, p.repr.sign);
+                out.places[f.id()] = std::move(p);
+            }
+            if (widths.size() < 2) {
+                return;
+            }
+            for (auto f : m.leaves) {
+                out.ranges.push_back(f);
+            }
+        });
+        auto put = [](auto& from, auto& to) {
+            for (auto& [id, e] : from) {
+                to[id] = e;
+            }
+        };
+        std::function<void(const Shape&)> entries = [&](const Shape& x) {
+            put(x.arms, out.arms);
+            put(x.no_arms, out.no_arm);
+            for (auto f : x.failing) {
+                if (auto t = g.type_name(f.ref(a)->type)) {
+                    out.places[f.id()] = Place{.fails = true, .repr = g.repr_of_type(f.ref(a)->type), .type = *t, .type_node = f.ref(a)->type};
+                }
+            }
+            for (auto& v : x.variants) {
+                for (auto& arm : v.arms) {
+                    entries(arm.shape);
+                }
+            }
+        };
+        entries(s);
+    }
+
+    // 分岐の外から同じ名前で読む field (binder が合成した UnionType の field) の置き場所。
+    void place_merged(TsPrinter& g, UnionTables& out) {
+        auto& a = g.a;
+        // 平らにした整数の幅は、その field を直に持つ腕で確かめる。
+        std::map<std::uint32_t, Node<Body>> owner;
+        each_node<BodyStatement>(a, [&](Node<BodyStatement> blk) {
+            auto body = blk.ref(a)->body;
+            if (!body) {
+                return;
+            }
+            for (auto& s : body.ref(a)->statements) {
+                if (auto f = s.template as_any<Field>()) {
+                    owner[f.id()] = body;
+                }
+            }
+        });
+        for (auto f : out.ranges) {
+            if (auto it = owner.find(f.id()); it != owner.end()) {
+                out.arms[it->second.id()].ranges.push_back(f);
+            }
+        }
+        std::vector<Node<Field>> merged;
+        each_node<Field>(a, [&](Node<Field> f) {
+            if (f.ref(a)->type.as_any<UnionType>()) {
+                merged.push_back(f);
+            }
+        });
+        for (auto f : merged) {
+            std::vector<const Place*> found;
+            std::vector<Node<UnionType>> stack{f.ref(a)->type.as_any<UnionType>()};
+            while (!stack.empty()) {
+                auto u = stack.back();
+                stack.pop_back();
+                for (auto& cand : u.ref(a)->candidates) {
+                    auto cf = cand.ref(a)->field;
+                    if (!cf) {
+                        continue;
+                    }
+                    if (auto inner = cf.ref(a)->type.as_any<UnionType>()) {
+                        stack.push_back(inner);
+                    }
+                    else if (auto it = out.places.find(cf.id()); it != out.places.end() && !it->second.fails) {
+                        found.push_back(&it->second);
+                    }
+                }
+            }
+            if (found.empty()) {
+                continue;
+            }
+            auto p = *found.front();
+            bool same = true;
+            for (auto* q : found) {
+                if (q->repr.is_int() && p.repr.is_int()) {
+                    p.mixed = p.mixed || q->repr.k != p.repr.k;
+                    if (q->repr.bits > p.repr.bits) {
+                        p.repr.bits = q->repr.bits;
+                        p.type_node = q->type_node;
+                    }
+                    p.repr.sign = p.repr.sign || q->repr.sign;
+                    if (q->repr.enum_name != p.repr.enum_name) {
+                        p.repr.enum_name.clear();
+                    }
+                }
+                else {
+                    same = same && q->type == p.type && q->repr.k == p.repr.k;
+                }
+            }
+            if (!same) {
+                continue;  // 腕によって別の物。1 つの式としては読めない (使う所が断る)
+            }
+            if (p.mixed) {
+                p.repr.k = Repr::K::big;
+                p.type = "number | bigint";
+            }
+            p.outside = true;
+            out.places[f.id()] = std::move(p);
+        }
+    }
+
+    // `export interface X { ... }`。腕ごとの分岐があれば `export type X = { ... } & ( | ... );`。
+    void write_members(CodeWriter& w, const Shape& s) {
+        for (auto& m : s.members) {
+            w.writeln(field_name(m.name), m.optional ? "?: " : ": ", m.type, ";");
+        }
+    }
+
+    void write_variants(CodeWriter& w, const Shape& s) {
+        for (std::size_t i = 0; i < s.variants.size(); i++) {
+            auto& v = s.variants[i];
+            w.writeln(i ? ") & (" : "} & (");
+            {
+                auto in = w.indent_scope();
+                for (auto& arm : v.arms) {
+                    w.writeln("| {");
+                    {
+                        auto in2 = w.indent_scope();
+                        w.writeln(v.key, ": ", arm.label, ";");
+                        write_members(w, arm.shape);
+                    }
+                    if (arm.shape.variants.empty()) {
+                        w.writeln("}");
+                    }
+                    else {
+                        write_variants(w, arm.shape);
+                        w.writeln(")");
                     }
                 }
             }
         }
-        return {};
+    }
+
+    void write_type(CodeWriter& w, std::string_view name, const Shape& s) {
+        w.writeln(s.variants.empty() ? "export interface " : "export type ", name, s.variants.empty() ? " {" : " = {");
+        {
+            auto in = w.indent_scope();
+            write_members(w, s);
+        }
+        if (s.variants.empty()) {
+            w.writeln("}");
+            return;
+        }
+        write_variants(w, s);
+        w.writeln(");");
     }
 
     // 使ったときだけ出す補助。
     struct Helpers {
         bool to_number = false;
         bool safe_int = false;
+        bool present = false;
+        bool check_kind = false;
+        UnionTables unions;
     };
 
     struct Emitted {
@@ -2784,7 +3343,7 @@ namespace {
     }
 
     expected<Emitted> emit_format(Arena& a, SideTables& tables, Node<Format> fmt, const TsConfig& conf, Helpers& used, const LocalNames::Set& globals) {
-        TsPrinter p{.a = a, .tables = tables, .lc = lowering::Context{a, tables}, .use_bigint = conf.use_bigint, .used_to_number = &used.to_number, .used_safe_int = &used.safe_int, .self_format = fmt};
+        TsPrinter p{.a = a, .tables = tables, .lc = lowering::Context{a, tables}, .use_bigint = conf.use_bigint, .used_to_number = &used.to_number, .used_safe_int = &used.safe_int, .used_present = &used.present, .used_check_kind = &used.check_kind, .unions = &used.unions, .self_format = fmt};
         auto* state = tables.table<FormatState>().get(fmt);
         Node<Function> custom_decode = state && state->decode_kind == FormatKind::custom ? state->decode_custom : nullref;
         Node<Function> custom_encode = state && state->encode_kind == FormatKind::custom ? state->encode_custom : nullref;
@@ -2823,8 +3382,11 @@ namespace {
         };
         auto name = type_name_of(name_of(a, fmt));
         auto fn = fn_suffix(name);
-        std::vector<Member> order;
-        MAYBE_VOID(m, collect_members(p, fmt.ref(a)->body, order));
+        MAYBE(shape, value_shape(p, fmt.ref(a)->body));
+        if ((custom_decode || custom_encode) && !shape.variants.empty()) {
+            // 手で書いた decode がどの腕の値を作ったかは、生成器には分からない。
+            return unexpect_loc_error(shape.variants.front().branch, "fields that differ between the cases of a branch, in a format with its own encode / decode fn");
+        }
 
         auto expand = [&](Mode mode) -> expected<CodeWriter> {
             CodeWriter w;
@@ -2852,14 +3414,7 @@ namespace {
         MAYBE(count, expand(Mode::count));
 
         CodeWriter w;
-        w.writeln("export interface ", name, " {");
-        {
-            auto s = w.indent_scope();
-            for (auto& m : order) {
-                w.writeln(field_name(m.name), m.optional ? "?: " : ": ", m.type, ";");
-            }
-        }
-        w.writeln("}");
+        write_type(w, name, shape);
         bool dec_terminal = ends_terminal(a, custom_decode ? custom_decode.ref(a)->body : fmt.ref(a)->body);
         bool enc_terminal = ends_terminal(a, custom_encode ? custom_encode.ref(a)->body : fmt.ref(a)->body);
         auto func = [&](std::string_view sig, CodeWriter&& b, std::initializer_list<std::string_view> head, std::string_view tail) {
@@ -2921,9 +3476,7 @@ namespace {
         }
 
         Emitted out{.w = std::move(w), .fns = p.called};
-        for (auto& m : order) {
-            names_in(m.type, out.uses);
-        }
+        each_member(shape, [&](const Member& m, bool) { names_in(m.type, out.uses); });
         // state の型も使う (飛ばされた state を受け取る format は一緒に落とす)
         for (auto* v : {&dec_states, &enc_states}) {
             for (auto sv : *v) {
@@ -2940,7 +3493,7 @@ namespace {
     // owner があれば、その format のメソッド。export しない function `X_name(v: X, ...)`
     // (案 A)。値を読むだけのもの (check_method)。
     expected<Emitted> emit_function(Arena& a, SideTables& tables, Node<Function> fn, const TsConfig& conf, Helpers& used, const LocalNames::Set& globals, Node<Format> owner = {}) {
-        TsPrinter p{.a = a, .tables = tables, .lc = lowering::Context{a, tables}, .use_bigint = conf.use_bigint, .used_to_number = &used.to_number, .used_safe_int = &used.safe_int};
+        TsPrinter p{.a = a, .tables = tables, .lc = lowering::Context{a, tables}, .use_bigint = conf.use_bigint, .used_to_number = &used.to_number, .used_safe_int = &used.safe_int, .used_present = &used.present, .used_check_kind = &used.check_kind, .unions = &used.unions};
         auto name = owner ? method_name(a, tables, fn, owner) : fn_name(a, fn);
         p.where = [name] { return name; };
         std::string params;
@@ -3145,6 +3698,23 @@ function safeInt(value: number, signed: boolean, field: string): number {
 }
 )";
 
+    constexpr std::string_view present_helper = R"(
+function present<T>(value: T | undefined, where: string, name: string): T {
+    if (value === undefined) {
+        throw new RangeError(`${where}: ${name} is not present in this value`);
+    }
+    return value;
+}
+)";
+
+    constexpr std::string_view check_kind_helper = R"(
+function checkKind(got: string | null | undefined, want: string | null, field: string, key: string): void {
+    if (got !== want) {
+        throw new EncodeError(field, `${key} is ${JSON.stringify(got)}, but the other fields select ${JSON.stringify(want)}`);
+    }
+}
+)";
+
     void report(std::string_view msg) {
         futils::wrap::cerr_wrap() << "nast2ts: " << msg << '\n';
     }
@@ -3225,11 +3795,15 @@ NAST_BACKEND_ENTRY(TsConfig) {
                     }
                     Decl d{.name = type_name_of(name)};
                     TsPrinter sp{.a = a, .tables = tables, .lc = lowering::Context{a, tables}, .use_bigint = conf.use_bigint};
-                    std::vector<Member> order;
-                    if (auto r = collect_members(sp, st.ref(a)->body, order); !r) {
-                        d.skipped = r.error().message;
+                    auto shape = value_shape(sp, st.ref(a)->body);
+                    if (!shape) {
+                        d.skipped = shape.error().message;
+                    }
+                    else if (!shape->variants.empty() || std::ranges::any_of(shape->members, &Member::optional)) {
+                        d.skipped = "fields inside a branch of a state";
                     }
                     else {
+                        auto& order = shape->members;
                         Emitted e;
                         e.w.writeln("export interface ", type_name_of(name), " {");
                         {
@@ -3326,6 +3900,19 @@ NAST_BACKEND_ENTRY(TsConfig) {
             lowering::Context lc{a, tables};
             lowering::pick_implicit_ints(lc, m);
         }
+        // 分岐の中の field の置き場所。別の format の field も読むので、先に全部集める
+        // (組めない format の理由は、その format を出す所で言う)。
+        {
+            TsPrinter p{.a = a, .tables = tables, .lc = lowering::Context{a, tables}, .use_bigint = conf.use_bigint};
+            std::vector<Node<Format>> formats;
+            each_node<Format>(a, [&](Node<Format> f) { formats.push_back(f); });
+            for (auto f : formats) {
+                if (auto shape = value_shape(p, f.ref(a)->body)) {
+                    place_fields(p, *shape, used.unions);
+                }
+            }
+            place_merged(p, used.unions);
+        }
         for (auto m : modules) {
             auto top = a.make<Body>(m.ref(a).loc());
             top->statements = m.ref(a)->statements;
@@ -3418,7 +4005,7 @@ NAST_BACKEND_ENTRY(TsConfig) {
                     }
                     continue;
                 }
-                TsPrinter p{.a = a, .tables = tables, .lc = lowering::Context{a, tables}, .use_bigint = conf.use_bigint, .used_to_number = &used.to_number, .used_safe_int = &used.safe_int};
+                TsPrinter p{.a = a, .tables = tables, .lc = lowering::Context{a, tables}, .use_bigint = conf.use_bigint, .used_to_number = &used.to_number, .used_safe_int = &used.safe_int, .used_present = &used.present, .used_check_kind = &used.check_kind, .unions = &used.unions};
                 auto text = p.expr(def.ref(a)->value);
                 // 定数どうしの参照が自分へ戻るものは初期化できない (Go と同じく外す)。
                 bool cyclic = false;
@@ -3499,6 +4086,12 @@ NAST_BACKEND_ENTRY(TsConfig) {
         }
         if (used.safe_int) {
             w.write_unformatted(std::string(safe_int_helper));
+        }
+        if (used.present) {
+            w.write_unformatted(std::string(present_helper));
+        }
+        if (used.check_kind) {
+            w.write_unformatted(std::string(check_kind_helper));
         }
         w.write(std::move(body));
         return w;

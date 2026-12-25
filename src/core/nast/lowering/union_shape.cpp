@@ -1,5 +1,6 @@
 /*license*/
 #include "union_shape.hpp"
+#include "../node/traverse.h"
 #include "../node/util.h"
 #include "../parse/unparse.h"
 
@@ -108,6 +109,36 @@ namespace brgen::nast::lowering {
             }
         }
     }  // namespace
+
+    std::string union_subject(Context& c, Node<ConditionalExpr> branch) {
+        auto& a = c.a;
+        Node<Expr> subject;
+        if (auto m = branch.as_any<Match>()) {
+            subject = m.ref(a)->condition;
+        }
+        if (!subject) {
+            for (auto& blk : branch.ref(a)->blocks) {
+                if (auto cs = blk.as_any<ConditionalStatement>()) {
+                    subject = cs.ref(a)->condition;
+                    break;
+                }
+            }
+        }
+        std::string out;
+        visit_all(a, subject, [&](NodeAny n) {
+            if (!out.empty()) {
+                return false;
+            }
+            if (auto m = n.as_any<MemberAccess>()) {
+                out = ident_text(a, m.ref(a)->member);
+            }
+            else if (auto r = n.as_any<Reference>()) {
+                out = ident_text(a, r.ref(a)->name);
+            }
+            return out.empty();
+        });
+        return out;
+    }
 
     // 既定の腕の無い match が、照合する値の取りうる値を全部腕で覆って
     // いるか。覆っていれば「どの腕にも入らない」経路は無い。値の範囲は

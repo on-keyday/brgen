@@ -41,7 +41,6 @@ FORMATS = {
 RANDOM_INPUTS = 60
 
 # 分岐を跨ぐ群。先頭の 4 bit (sel) が 0 かどうかで並びが変わる。名前 -> (sel == 0 の並び, それ以外の並び)。
-# nast2ts は分岐の中の field をまだ出せないので、go だけで比べる。
 ROUTED = {
     "BitArrayRouted": ([("sel", 4, False, None, None), ("a", 1, False, 2, None), ("xs", 2, False, 5, None)],
                        [("sel", 4, False, None, None), ("b", 5, False, 2, None), ("xs", 2, False, 5, None)]),
@@ -239,10 +238,8 @@ def main():
     for c in cases:
         order, fields = FORMATS[c["format"]]
         c["value"] = unpack(order, fields, bytes.fromhex(c["data"]))
-    if lang == "go":
-        cases += make_routed_cases()
-    # ts は分岐を跨ぐ形を出せない
-    results = execute(lang, tool, source, cases, [*FORMATS, *ROUTED], ROUTED if lang == "ts" else ())
+    cases += make_routed_cases()
+    results = execute(lang, tool, source, cases, [*FORMATS, *ROUTED], ())
     if len(results) != len(cases):
         sys.exit(f"{len(cases)} inputs but {len(results)} results")
     failed = 0

@@ -90,6 +90,15 @@ namespace brgen::nast::backend::codec {
         Node<ConditionalExpr> cur_branch;
         Node<Body> cur_arm;
 
+        // 分岐の腕に入った所と、どの腕にも入らない所 (else の無い分岐の最後)。どの腕の
+        // 値かを確かめる / 残す言語が上書きする。
+        expected<void> arm_begin(Node<Body>) {
+            return {};
+        }
+        expected<void> no_arm(Node<ConditionalExpr>) {
+            return {};
+        }
+
         // `Format::field` (custom fn の中なら `Format::decode`)。.bgn の名前のまま。
         // どの言語のエラーメッセージにも同じ場所が出るよう、ここで決める。
         std::string where() {
@@ -995,6 +1004,7 @@ namespace brgen::nast::backend::codec {
                 cond = lowered;
             }
             bool first = true;
+            bool has_else = false;
             for (auto& blk : cond.ref(a)->blocks) {
                 Node<Expr> c;
                 if (auto cs = blk.as_any<ConditionalStatement>(); cs && !is_default_cond(a, cs.ref(a)->condition)) {
@@ -1006,12 +1016,23 @@ namespace brgen::nast::backend::codec {
                     return r;
                 }
                 first = false;
+                has_else = has_else || !c;
+                r = d().arm_begin(blk.ref(a)->body);
+                if (!r) {
+                    return r;
+                }
                 r = body(blk.ref(a)->body);
                 if (!r) {
                     return r;
                 }
             }
             if (!first) {
+                if (!has_else) {
+                    auto r = d().no_arm(original);
+                    if (!r) {
+                        return r;
+                    }
+                }
                 return d().branch_end();
             }
             return {};

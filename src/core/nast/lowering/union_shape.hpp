@@ -52,6 +52,10 @@ namespace brgen::nast::lowering {
 
     UnionInfo classify_union(Context& c, Node<ConditionalExpr> branch, const SameType& same);
 
+    // 分岐が何で決まるかの名前。match なら照合する field、if なら最初の条件に出てくる
+    // 最初の名前。1 つの format に腕ごとの分岐が 2 つ以上ある時、2 つ目からの名前に使う。
+    std::string union_subject(Context& c, Node<ConditionalExpr> branch);
+
     // 既定の腕の無い match が、照合する値の取りうる値を全部腕で覆っているか (幅は 16 ビットまで)。
     bool is_exhaustive(Context& c, Node<Match> m);
 

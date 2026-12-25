@@ -124,7 +124,16 @@
 ### TypeScript
 
 - 値: `interface X` (データ) + 関数。class にしない (JSON と行き来しやすい)
-- union: 判別子つきの union (`{ kind: "data"; data: DataFrame } | ...`)
+- union: `$kind` で見分ける union。分岐ごとに次のどれかになる (`lowering/union_shape`)
+  - どの腕にも同じ名前と型の field がある → 普通の field。整数は幅が違っても同じ型と見る
+    (腕によって number と bigint に分かれれば bigint)。encode が今の腕の幅に入ることを確かめる
+  - field を持つ腕が 1 つだけ → `x?: T`
+  - それ以外 → `type X = { … } & ({ $kind: "A"; … } | { $kind: ".."; … } | { $kind: null })`。
+    `$kind` は腕の条件 (enum の member の名前、10 進の値、条件の綴り)、既定の腕は `".."`、
+    どの腕にも入らなければ `null`
+  - 2 つ目からの分岐は `$kind_<分岐の対象の名前>`。別々の腕の中では同じ名前を使い、同じ道筋で
+    重なれば外側の名前につなげる (`$kind_a_a`)
+  - encode は条件から腕を決め、`$kind` や field の有無と合わなければ EncodeError
 - バイト列: `Uint8Array` (decode は `subarray` で借りる)
 - decode: `decodeX(buf: Uint8Array, offset?: number): { value: X; offset: number }` /
   `decodeXExact(buf: Uint8Array): X`
