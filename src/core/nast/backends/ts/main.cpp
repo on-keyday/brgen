@@ -398,7 +398,6 @@ namespace {
         bool nested = false;                  // key が別の腕の中にある
         std::vector<Node<Field>> required;    // 在るはずの optional の field
         std::vector<Node<Field>> absent;      // 在ってはいけない optional の field
-        std::vector<Node<Field>> ranges;      // 平らにした整数。この腕の幅に入ること
         bool fails = false;
     };
 
@@ -432,7 +431,6 @@ namespace {
         std::map<std::uint32_t, Place> places;     // field から
         std::map<std::uint32_t, ArmEntry> arms;    // 腕の body から
         std::map<std::uint32_t, ArmEntry> no_arm;  // 分岐から。どの腕にも入らない時
-        std::vector<Node<Field>> ranges;           // 平らにした、腕によって幅の違う整数
         std::map<std::uint32_t, std::string> dead_consts;  // 出せない定数の定義から、その理由
     };
 
@@ -2475,21 +2473,6 @@ namespace {
             for (auto f : e.absent) {
                 block(std::format("if ({} !== undefined)", text_of(f)), p.fail(std::format("{} is set, but the other fields say that it is absent", name_of(a, f))));
             }
-            for (auto f : e.ranges) {
-                auto it = strip_wrappers(a, f.ref(a)->type).as_any<IntType>();
-                auto bits = it.ref(a)->bit_size;
-                bool sign = it.ref(a)->is_signed;
-                auto rep = p.repr_of_field(f);
-                bool big = rep.k == Repr::K::big;
-                if (!big && bits > 53) {
-                    continue;  // number で持つ 64 ビットは、入る値を全部書ける
-                }
-                auto lit = [&](std::uint64_t v) { return std::to_string(v) + (big ? "n" : ""); };
-                auto max = bits - sign >= 64 ? ~std::uint64_t(0) : (std::uint64_t(1) << (bits - sign)) - 1;
-                auto text = p.field_text("v", name_of(a, f), p.place_of(f));
-                block(std::format("if (!({} >= {} && {} <= {}))", text, sign ? std::format("-{}", lit(max) == lit(0) ? lit(1) : lit(max + 1)) : lit(0), text, lit(max)),
-                      p.fail(std::format("{} does not fit in {}{}, its type in this case", name_of(a, f), sign ? "i" : "u", bits)));
-            }
             return {};
         }
 
@@ -2668,6 +2651,43 @@ namespace {
                 return s.is_signed ? "BigInt64" : "BigUint64";
             }
             return std::format("{}{}", s.is_signed ? "Int" : "Uint", bits);
+        }
+
+        // number / bigint は幅を持たないので、どの整数も確かめる。number なら整数であることも。
+        expected<void> width_check(Node<Field> f, Node<Expr> target, std::size_t depth, std::size_t bits, bool is_signed) {
+            auto type = strip_wrappers(a, f.ref(a)->type);
+            for (std::size_t i = 0; i < depth; i++) {
+                if (p.repr_of_type(type).k == Repr::K::bytes) {
+                    if (i + 1 == depth) {
+                        return {};  // Uint8Array は u8 の値しか持てない
+                    }
+                }
+                type = strip_wrappers(a, type.as_any<ArrayType>().ref(a)->element_type);
+            }
+            bool big = (depth ? p.repr_of_type(type) : p.repr_of_field(f)).k == Repr::K::big;
+            MAYBE(v, p.expr(target));
+            auto text = v.text;
+            for (std::size_t i = 0; i < depth; i++) {
+                auto elem = p.names.of(derived_name("elem", f, f, i));
+                w.writeln("for (const ", elem, " of ", text, ") {");
+                ind.enter();
+                text = elem;
+            }
+            auto value_bits = bits - is_signed;
+            auto end = value_bits >= 64 ? std::string("18446744073709551616") : std::to_string(std::uint64_t(1) << value_bits);
+            if (big) {
+                end += "n";
+            }
+            auto cond = std::format("{} >= {} && {} < {}", text, is_signed ? "-" + end : std::string(big ? "0n" : "0"), text, end);
+            if (!big) {
+                cond = std::format("Number.isInteger({}) && {}", text, cond);
+            }
+            block(std::format("if (!({}))", cond), p.fail(std::format("{} does not fit in {}{}", name_of(a, f), is_signed ? "i" : "u", bits)));
+            for (std::size_t i = 0; i < depth; i++) {
+                ind.leave();
+                w.writeln("}");
+            }
+            return {};
         }
 
         expected<void> check_equal(Node<Field> f, Node<Expr> target, Node<Expr> ex) {
@@ -3216,20 +3236,12 @@ namespace {
             if (!in_arm && !m.optional && m.leaves.size() == 1) {
                 return;  // 分岐の外の field
             }
-            std::set<std::pair<std::size_t, bool>> widths;
             for (auto f : m.leaves) {
                 Place p{.in_arm = in_arm, .optional = m.optional, .repr = g.repr_of_type(f.ref(a)->type), .type = m.type, .type_node = f.ref(a)->type};
                 if (m.big) {
                     p.repr.k = Repr::K::big;
                 }
-                widths.emplace(p.repr.bits, p.repr.sign);
                 out.places[f.id()] = std::move(p);
-            }
-            if (widths.size() < 2) {
-                return;
-            }
-            for (auto f : m.leaves) {
-                out.ranges.push_back(f);
             }
         });
         auto put = [](auto& from, auto& to) {
@@ -3257,24 +3269,6 @@ namespace {
     // 分岐の外から同じ名前で読む field (binder が合成した UnionType の field) の置き場所。
     void place_merged(TsPrinter& g, UnionTables& out) {
         auto& a = g.a;
-        // 平らにした整数の幅は、その field を直に持つ腕で確かめる。
-        std::map<std::uint32_t, Node<Body>> owner;
-        each_node<BodyStatement>(a, [&](Node<BodyStatement> blk) {
-            auto body = blk.ref(a)->body;
-            if (!body) {
-                return;
-            }
-            for (auto& s : body.ref(a)->statements) {
-                if (auto f = s.template as_any<Field>()) {
-                    owner[f.id()] = body;
-                }
-            }
-        });
-        for (auto f : out.ranges) {
-            if (auto it = owner.find(f.id()); it != owner.end()) {
-                out.arms[it->second.id()].ranges.push_back(f);
-            }
-        }
         std::vector<Node<Field>> merged;
         each_node<Field>(a, [&](Node<Field> f) {
             if (f.ref(a)->type.as_any<UnionType>()) {

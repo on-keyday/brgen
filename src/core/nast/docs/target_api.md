@@ -307,3 +307,15 @@ ADR 0049 のとおり、構文は Go、IO とエラーは C の形 (呼ぶ側の
        ebmgen → 全 backend
    - 両立案: 案 A の型に、作者が付けた code を入れる欄を最初から用意しておく。
      案 B は後から足せる
+
+## 幅に入らない整数
+
+encode は、field の幅に入らない整数を失敗にする (EBM 側と同じ)。mask と shift の前に、共通の
+Walker (`backend/codec.hpp` の `check_width`) が field ごとに見る。長さだけを数える口も同じ所で失敗する。
+
+- Go: 型より狭い field だけ (`u4`、`u24`、`i12`、基底が `:u4` の enum)。`u8` などは型がそのまま幅。
+- TS: どの整数も。number なら整数であること (`0.5` と `NaN` を断る) も見る。
+- 配列は要素ごと。`Uint8Array` は見ない。
+- fn の中の `output.put(x)` は見ていない。
+
+試験は `test/width_test.py`。

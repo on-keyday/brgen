@@ -59,7 +59,7 @@ TS_REFUSED = [
     ("Nested", "010000070009", "v.b = 1", '$kind_b is "0", but the other fields select "1..=3"'),
     ("Nested", "010000070009", "v.a = 2", '$kind is "1", but the other fields select "2"'),
     ("Uses", "010a020403040304", "delete v.same", "same is missing"),
-    ("Flat", "0001aa", "v.len = 256; v.data = new Uint8Array(256)", "len does not fit in u8, its type in this case"),
+    ("Flat", "0001aa", "v.len = 256; v.data = new Uint8Array(256)", "len does not fit in u8"),
     ("FlatWide", "00ff", "v.n = int(256)", "n does not fit in u8"),
     ("FlatWide", "00ff", "v.n = int(-1)", "n does not fit in u8"),
     ("FlatWide", "01fffe", "v.n = int(32768)", "n does not fit in i16"),

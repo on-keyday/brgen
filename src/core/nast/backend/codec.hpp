@@ -210,9 +210,35 @@ namespace brgen::nast::backend::codec {
             }
             auto saved_field = current_field;
             current_field = f;
-            auto r = field_inner(f);
+            auto r = check_width(f);
+            if (r) {
+                r = field_inner(f);
+            }
             current_field = saved_field;
             return r;
+        }
+
+        // encode の前に、整数の値が field の幅に入るかを見る。書く側は mask と shift で
+        // 切るので、ここで止めないと入らない値が黙って別の値になる。
+        // 配列は要素ごと (depth は配列の深さ)。名前の無い field は値を持たない。
+        expected<void> check_width(Node<Field> f) {
+            if (decode || name_of(a, f).empty()) {
+                return {};
+            }
+            auto type = strip_wrappers(a, f.ref(a)->type);
+            std::size_t depth = 0;
+            while (auto arr = type.template as_any<ArrayType>()) {
+                type = strip_wrappers(a, arr.ref(a)->element_type);
+                depth++;
+            }
+            if (auto e = type.template as_any<EnumType>()) {
+                type = strip_wrappers(a, e.ref(a)->base.ref(a)->base_type);
+            }
+            auto it = type.template as_any<IntType>();
+            if (!it) {
+                return {};
+            }
+            return d().width_check(f, lowering::field_ref(lc, f), depth, it.ref(a)->bit_size, it.ref(a)->is_signed);
         }
 
         expected<void> field_inner(Node<Field> f) {

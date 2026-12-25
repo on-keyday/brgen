@@ -2694,6 +2694,31 @@ namespace {
                       "(", v, "))");
         }
 
+        // u8 / i16 などは Go の型がそのまま幅なので、入らない値を持てない。
+        expected<void> width_check(Node<Field> f, Node<Expr> target, std::size_t depth, std::size_t bits, bool is_signed) {
+            if (bits % 8 == 0 && native_width(bits / 8)) {
+                return {};
+            }
+            MAYBE(text, p.expr(target));
+            for (std::size_t i = 0; i < depth; i++) {
+                auto elem = p.names.of(derived_name("elem", f, f, i));
+                w.writeln("for _, ", elem, " := range ", text, " {");
+                ind.enter();
+                text = elem;
+            }
+            auto max = (std::uint64_t(1) << (bits - is_signed)) - 1;
+            auto cond = std::format("{} > {}", text, max);
+            if (is_signed) {
+                cond = std::format("{} < -{} || {}", text, max + 1, cond);
+            }
+            block("if " + cond, p.fail(std::format("errors.New({})", go_string(std::format("the value of field \"{}\" does not fit in {}{}", where(), is_signed ? "i" : "u", bits)))));
+            for (std::size_t i = 0; i < depth; i++) {
+                ind.leave();
+                w.writeln("}");
+            }
+            return {};
+        }
+
         expected<void> check_equal(Node<Field> f, Node<Expr> target, Node<Expr> ex) {
             auto b = builder(f);
             return p.stmt(w, b.assert_(b.bin(BinaryOp::equal, target, ex, b.bool_type())));
