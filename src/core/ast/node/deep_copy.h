@@ -135,6 +135,9 @@ namespace brgen::ast {
         if (ast::as<Metadata>(node)) {
             return deep_copy(ast::cast_to<Metadata>(node), std::forward<NodeM>(node_map), std::forward<ScopeM>(scope_map), std::forward<Subst>(subst));
         }
+        if (ast::as<Test>(node)) {
+            return deep_copy(ast::cast_to<Test>(node), std::forward<NodeM>(node_map), std::forward<ScopeM>(scope_map), std::forward<Subst>(subst));
+        }
         if (ast::as<IntType>(node)) {
             return deep_copy(ast::cast_to<IntType>(node), std::forward<NodeM>(node_map), std::forward<ScopeM>(scope_map), std::forward<Subst>(subst));
         }
@@ -366,6 +369,9 @@ namespace brgen::ast {
         }
         if (ast::as<Metadata>(node)) {
             return deep_copy(ast::cast_to<Metadata>(node), std::forward<NodeM>(node_map), std::forward<ScopeM>(scope_map), std::forward<Subst>(subst));
+        }
+        if (ast::as<Test>(node)) {
+            return deep_copy(ast::cast_to<Test>(node), std::forward<NodeM>(node_map), std::forward<ScopeM>(scope_map), std::forward<Subst>(subst));
         }
         if (ast::as<Field>(node)) {
             return deep_copy(ast::cast_to<Field>(node), std::forward<NodeM>(node_map), std::forward<ScopeM>(scope_map), std::forward<Subst>(subst));
@@ -1288,6 +1294,24 @@ namespace brgen::ast {
         for (auto& i : node->values) {
             new_node->values.push_back(deep_copy(i, std::forward<NodeM>(node_map), std::forward<ScopeM>(scope_map), std::forward<Subst>(subst)));
         }
+        return new_node;
+    }
+    template <class NodeM, class ScopeM, class Subst = NullSubst>
+    std::shared_ptr<Test> deep_copy(const std::shared_ptr<Test>& node, NodeM&& node_map, ScopeM&& scope_map, Subst&& subst = Subst{}) {
+        if (!node) {
+            return nullptr;
+        }
+        if (auto r = subst(node)) {
+            return r;
+        }
+        if (auto it = node_map.find(node); it != node_map.end()) {
+            return ast::cast_to<Test>(it->second);
+        }
+        auto new_node = std::make_shared<Test>();
+        node_map[node] = new_node;
+        new_node->loc = node->loc;
+        new_node->name = deep_copy(node->name, std::forward<NodeM>(node_map), std::forward<ScopeM>(scope_map), std::forward<Subst>(subst));
+        new_node->body = node->body;
         return new_node;
     }
     template <class NodeM, class ScopeM, class Subst = NullSubst>
@@ -2329,6 +2353,13 @@ namespace brgen::ast {
             }
             return deep_equal(ast::cast_to<Metadata>(a), ast::cast_to<Metadata>(b), std::forward<NodeM>(node_map), std::forward<ScopeM>(scope_map), std::forward<BackTracer>(trace));
         }
+        if (ast::as<Test>(a)) {
+            if (!ast::as<Test>(b)) {
+                trace(a, b, "Node::node_type", -1);
+                return false;
+            }
+            return deep_equal(ast::cast_to<Test>(a), ast::cast_to<Test>(b), std::forward<NodeM>(node_map), std::forward<ScopeM>(scope_map), std::forward<BackTracer>(trace));
+        }
         if (ast::as<IntType>(a)) {
             if (!ast::as<IntType>(b)) {
                 trace(a, b, "Node::node_type", -1);
@@ -2850,6 +2881,13 @@ namespace brgen::ast {
                 return false;
             }
             return deep_equal(ast::cast_to<Metadata>(a), ast::cast_to<Metadata>(b), std::forward<NodeM>(node_map), std::forward<ScopeM>(scope_map), std::forward<BackTracer>(trace));
+        }
+        if (ast::as<Test>(a)) {
+            if (!ast::as<Test>(b)) {
+                trace(a, b, "Stmt::node_type", -1);
+                return false;
+            }
+            return deep_equal(ast::cast_to<Test>(a), ast::cast_to<Test>(b), std::forward<NodeM>(node_map), std::forward<ScopeM>(scope_map), std::forward<BackTracer>(trace));
         }
         if (ast::as<Field>(a)) {
             if (!ast::as<Field>(b)) {
@@ -4604,6 +4642,35 @@ namespace brgen::ast {
                 trace(a->values[i], b->values[i], "Metadata::values", i);
                 return false;
             }
+        }
+        return true;
+    }
+    template <class NodeM, class ScopeM, class BackTracer = NullBackTracer>
+    constexpr bool deep_equal(const std::shared_ptr<Test>& a, const std::shared_ptr<Test>& b, NodeM&& node_map, ScopeM&& scope_map, BackTracer&& trace = BackTracer{}) {
+        if (!a && !b) return true;
+        if (!a || !b) {
+            trace(a, b, "Test", -1);
+            return false;
+        }
+        if (auto it = node_map.find(a); it != node_map.end()) {
+            if (it->second != b) {
+                trace(a, b, "Test", -1);
+                return false;
+            }
+            return true;
+        }
+        node_map[a] = b;
+        if (a->loc != b->loc) {
+            trace(a->loc, b->loc, "Test::loc", -1);
+            return false;
+        }
+        if (!deep_equal(a->name, b->name, std::forward<NodeM>(node_map), std::forward<ScopeM>(scope_map), std::forward<BackTracer>(trace))) {
+            trace(a->name, b->name, "Test::name", -1);
+            return false;
+        }
+        if (a->body != b->body) {
+            trace(a->body, b->body, "Test::body", -1);
+            return false;
         }
         return true;
     }

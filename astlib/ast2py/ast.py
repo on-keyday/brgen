@@ -44,6 +44,7 @@ class NodeType(PyEnum):
     ASSERT = "assert"
     IMPLICIT_YIELD = "implicit_yield"
     METADATA = "metadata"
+    TEST = "test"
     TYPE = "type"
     INT_TYPE = "int_type"
     FLOAT_TYPE = "float_type"
@@ -530,6 +531,11 @@ class Metadata(Stmt):
     values: List[Expr]
 
 
+class Test(Stmt):
+    name: Optional[StrLiteral]
+    body: Loc
+
+
 class IntType(Type):
     endian: Endian
     is_signed: bool
@@ -1013,6 +1019,8 @@ def ast2node(ast :JsonAst) -> Program:
                 node.append(ImplicitYield())
             case NodeType.METADATA:
                 node.append(Metadata())
+            case NodeType.TEST:
+                node.append(Test())
             case NodeType.INT_TYPE:
                 node.append(IntType())
             case NodeType.FLOAT_TYPE:
@@ -1675,6 +1683,13 @@ def ast2node(ast :JsonAst) -> Program:
                 x = ast.node[i].body["name"]
                 node[i].name = x if isinstance(x,str)  else raiseError(TypeError('type mismatch at Metadata::name'))
                 node[i].values = [(node[x] if isinstance(node[x],Expr) else raiseError(TypeError('type mismatch at Metadata::values'))) for x in ast.node[i].body["values"]]
+            case NodeType.TEST:
+                if ast.node[i].body["name"] is not None:
+                    x = node[ast.node[i].body["name"]]
+                    node[i].name = x if isinstance(x,StrLiteral) else raiseError(TypeError('type mismatch at Test::name'))
+                else:
+                    node[i].name = None
+                node[i].body = parse_Loc(ast.node[i].body["body"])
             case NodeType.INT_TYPE:
                 x = ast.node[i].body["is_explicit"]
                 node[i].is_explicit = x if isinstance(x,bool)  else raiseError(TypeError('type mismatch at IntType::is_explicit'))
@@ -2692,6 +2707,10 @@ def walk(node: Node, f: Callable[[Callable,Node],None]) -> None:
                   return
           for i in range(len(x.values)):
               if f(f,x.values[i]) == False:
+                  return
+        case x if isinstance(x,Test):
+          if x.name is not None:
+              if f(f,x.name) == False:
                   return
         case x if isinstance(x,IntType):
             pass

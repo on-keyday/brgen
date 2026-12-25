@@ -1,5 +1,6 @@
 /*license*/
 #include "field_io.hpp"
+#include "follow.hpp"
 #include "int_bytes.hpp"
 #include "../node/build.h"
 #include "../node/util.h"
@@ -45,7 +46,7 @@ namespace brgen::nast::lowering {
             }
 
             // 添字。名前は由来のノード番号から作る。
-            auto index_name = derived_name("i", arr);
+            auto index_name = derived_name("i", arr, f);
             auto index = b.ref(index_name, b.int_type(64));
 
             // 要素の位置は offset + i * 幅。
@@ -151,10 +152,9 @@ namespace brgen::nast::lowering {
                 return nullref;
             }
             auto args = field_args(a, f);
-            if (args.named || args.positional > 1) {
+            if (args.named) {
                 // 名前つきは読む材料そのものを差し替えるもので、ここの線引きの
-                // 外 (ヘッダ)。位置引数が 2 つ以上ある形 (`u8(7,128..255)`) は
-                // 「どれかに一致」で、比較 1 つには落ちない。どちらも組めない。
+                // 外 (ヘッダ)。
                 return nullref;
             }
             auto field_type = f.ref(a)->type;
@@ -169,7 +169,7 @@ namespace brgen::nast::lowering {
                 if (!arg_type) {
                     return nullref;
                 }
-                if (!arg_type.as_any<ArrayType>()) {
+                if (!is_whole_array_value(c, arg_type)) {
                     whole = nullref;
                     element = args.expected;
                 }
@@ -331,6 +331,10 @@ namespace brgen::nast::lowering {
             s.order = fe && fe->endian == Endian::little ? Endian::little : Endian::big;
         }
         return s;
+    }
+
+    bool is_whole_array_value(Context& c, Node<Type> t) {
+        return t && (t.as_any<ArrayType>() || literal_bytes(c, t));
     }
 
     Node<Body> add_expected_check(Context& c, Node<Expr> target, Node<Body> body,

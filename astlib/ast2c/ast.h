@@ -91,6 +91,7 @@ typedef struct ast2c_Continue ast2c_Continue;
 typedef struct ast2c_Assert ast2c_Assert;
 typedef struct ast2c_ImplicitYield ast2c_ImplicitYield;
 typedef struct ast2c_Metadata ast2c_Metadata;
+typedef struct ast2c_Test ast2c_Test;
 typedef struct ast2c_IntType ast2c_IntType;
 typedef struct ast2c_FloatType ast2c_FloatType;
 typedef struct ast2c_IdentType ast2c_IdentType;
@@ -176,6 +177,7 @@ enum ast2c_NodeType {
 	AST2C_NODETYPE_ASSERT = 131081,
 	AST2C_NODETYPE_IMPLICIT_YIELD = 131082,
 	AST2C_NODETYPE_METADATA = 131083,
+	AST2C_NODETYPE_TEST = 131084,
 	AST2C_NODETYPE_TYPE = 262144,
 	AST2C_NODETYPE_INT_TYPE = 262145,
 	AST2C_NODETYPE_FLOAT_TYPE = 262146,
@@ -1034,6 +1036,16 @@ struct ast2c_Metadata {
 
 // returns 1 if succeed 0 if failed
 int ast2c_Metadata_parse(ast2c_Ast* ,ast2c_Metadata*,ast2c_json_handlers*,void*);
+
+struct ast2c_Test {
+	const ast2c_NodeType node_type;
+	ast2c_Loc loc;
+	ast2c_StrLiteral* name;
+	ast2c_Loc body;
+};
+
+// returns 1 if succeed 0 if failed
+int ast2c_Test_parse(ast2c_Ast* ,ast2c_Test*,ast2c_json_handlers*,void*);
 
 struct ast2c_IntType {
 	const ast2c_NodeType node_type;

@@ -50,6 +50,7 @@ const char* ast2c_NodeType_to_string(ast2c_NodeType val) {
 	case AST2C_NODETYPE_ASSERT: return "assert";
 	case AST2C_NODETYPE_IMPLICIT_YIELD: return "implicit_yield";
 	case AST2C_NODETYPE_METADATA: return "metadata";
+	case AST2C_NODETYPE_TEST: return "test";
 	case AST2C_NODETYPE_TYPE: return "type";
 	case AST2C_NODETYPE_INT_TYPE: return "int_type";
 	case AST2C_NODETYPE_FLOAT_TYPE: return "float_type";
@@ -246,6 +247,10 @@ int ast2c_NodeType_from_string(const char* str, ast2c_NodeType* out) {
 	}
 	if (strcmp(str, "metadata") == 0) {
 		*out = AST2C_NODETYPE_METADATA;
+		return 1;
+	}
+	if (strcmp(str, "test") == 0) {
+		*out = AST2C_NODETYPE_TEST;
 		return 1;
 	}
 	if (strcmp(str, "type") == 0) {
@@ -2577,6 +2582,34 @@ int ast2c_Metadata_parse(ast2c_Ast* ast,ast2c_Metadata* s,ast2c_json_handlers* h
 	s->name = h->string_get_alloc(h,name);
 	if (!s->name) {
 		if(h->error) { h->error(h,name, "failed to parse ast2c_Metadata::name"); }
+		goto error;
+	}
+	return 1;
+error:
+	return 0;
+}
+
+// returns 1 if succeed 0 if failed
+int ast2c_Test_parse(ast2c_Ast* ast,ast2c_Test* s,ast2c_json_handlers* h, void* obj) {
+	if (!ast||!s||!h||!obj) {
+		if(h->error) { h->error(h,NULL, "invalid argument"); }
+		return 0;
+	}
+	void* loc = h->object_get(h, obj, "loc");
+	void* obj_body = h->object_get(h, obj, "body");
+	if (!obj_body) { if(h->error) { h->error(h,obj_body, "RawNode::obj_body is null"); } return 0; }
+	s->name = NULL;
+	void* name = h->object_get(h, obj_body, "name");
+	void* body = h->object_get(h, obj_body, "body");
+	if (!loc) { if(h->error) { h->error(h,loc, "ast2c_Test::loc is null"); } return 0; }
+	if (!name) { if(h->error) { h->error(h,name, "ast2c_Test::name is null"); } return 0; }
+	if (!body) { if(h->error) { h->error(h,body, "ast2c_Test::body is null"); } return 0; }
+	if(!ast2c_Loc_parse(&s->loc,h,loc)) {
+		if(h->error) { h->error(h,loc, "failed to parse ast2c_Test::loc"); }
+		goto error;
+	}
+	if(!ast2c_Loc_parse(&s->body,h,body)) {
+		if(h->error) { h->error(h,body, "failed to parse ast2c_Test::body"); }
 		goto error;
 	}
 	return 1;

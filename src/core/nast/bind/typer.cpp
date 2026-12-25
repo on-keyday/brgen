@@ -25,6 +25,21 @@ namespace brgen::nast::bind {
             return 64;
         }
 
+        // `-n` の型。n が 0 か、64 ビットに収まらなければ空。
+        Node<Type> negative_literal_type(Arena& a, Node<IntLiteralType> t) {
+            std::uint64_t value = 0;
+            auto raw = t.ref(a)->base.ref(a);
+            if (!raw || !::futils::number::prefix_integer(raw->value, value) || value == 0 || value > (std::uint64_t(1) << 63)) {
+                return nullref;
+            }
+            auto res = a.make<IntType>(a.header_at(t.id())->loc);
+            // -128 は 8 ビットに収まるので、n - 1 の幅に符号の 1 ビットを足す。
+            res->bit_size = aligned_bit((value == 1 ? 0 : ::futils::binary::log2i(value - 1)) + 1);
+            res->is_signed = true;
+            res->endian = Endian::unspec;
+            return res;
+        }
+
     }  // namespace
 
     Node<Type> Typer::struct_type_of(Node<Statement> owner) {
@@ -77,7 +92,8 @@ namespace brgen::nast::bind {
             // `x := 0` / `x ::= 300`。リテラルの型のままにせず、値が収まる最小の
             // バイト境界幅の符号なし整数にする (元の define_assign / const_assign の
             // int_literal_to_int_type、src/core/middle/typing.cpp:272 / :279)。
-            return literal_int_type(a, type_of_expr(d->value));
+            // 負のリテラル (`K ::= -2` / `x := -1`) は、値が収まる最小の幅の符号付き。
+            return literal_value_type(a, d->value, type_of_expr(d->value));
         }
         if (auto fn = decl.as_any<Function>()) {
             auto d = fn.ref(a);
@@ -497,6 +513,27 @@ namespace brgen::nast::bind {
         return res;
     }
 
+    Node<Type> literal_value_type(Arena& a, Node<Expr> value, Node<Type> t) {
+        auto minus = strip_paren(a, value).as_any<Unary>();
+        if (auto lit = t.as_any<IntLiteralType>(); lit && minus && minus.ref(a)->op == UnaryOp::minus_sign) {
+            if (auto res = negative_literal_type(a, lit)) {
+                return res;
+            }
+        }
+        return literal_int_type(a, t);
+    }
+
+    std::optional<ConstInt> wrapped_literal(Arena& a, SideTables& tables, Node<Expr> e) {
+        auto n = const_int(a, tables, e);
+        auto t = n ? e.ref(a)->type : Node<Type>{};
+        auto it = t ? literal_value_type(a, e, strip_wrappers(a, t)).as_any<IntType>() : Node<IntType>{};
+        if (!it) {
+            return std::nullopt;
+        }
+        auto w = wrap_const(*n, it.ref(a)->bit_size, it.ref(a)->is_signed);
+        return w == *n ? std::nullopt : std::optional(w);
+    }
+
     // 整数リテラルの型を、相手が整数型ならその幅に合わせる。
     // 例: `x :u8` に対する `x == 3` の 3 は u8 として扱う。
     // 元の int_type_fitting は型ノードを書き換えるが、こちらは結果を返すだけ。
@@ -835,6 +872,40 @@ namespace brgen::nast::bind {
         return result;
     }
 
+    Node<Type> Typer::type_of_decode_call(Node<Call> call) {
+        auto callee = call.ref(a)->callee.as_any<MemberAccess>();
+        if (!callee) {
+            return nullref;
+        }
+        auto d = callee.ref(a);
+        if (!d->member || d->member.ref(a)->identifier != "decode") {
+            return nullref;
+        }
+        // import した module の format (`mod.K.decode`) は、K のメンバアクセスに型を
+        // 付けた時に解決先が入る。
+        auto type = type_of_expr(d->base);
+        Node<Ident> name;
+        if (auto ref = d->base.as_any<Reference>()) {
+            name = ref.ref(a)->name;
+        }
+        else if (auto ma = d->base.as_any<MemberAccess>()) {
+            name = ma.ref(a)->member;
+        }
+        auto* r = name ? tables.table<Resolution>().get(name) : nullptr;
+        if (!type || !r || !r->target.as_any<Format>()) {
+            return nullref;
+        }
+        auto loc = a.header_at(call.id())->loc;
+        auto result = a.make<FallibleType>(loc);
+        result->base = type;
+        if (!d->type) {
+            auto ft = a.make<FunctionType>(loc);
+            ft->return_type = result;
+            d->type = ft;
+        }
+        return result;
+    }
+
     Node<Type> Typer::type_of_expr(Node<Expr> e) {
         if (!e) {
             return nullref;
@@ -988,6 +1059,9 @@ namespace brgen::nast::bind {
             }
             result = type_of_stream_call(call);
             if (!result) {
+                result = type_of_decode_call(call);
+            }
+            if (!result) {
                 auto ct = type_of_expr(d->callee);
                 if (auto ft = ct.as_any<FunctionType>()) {
                     result = ft.ref(a)->return_type;
@@ -1028,6 +1102,10 @@ namespace brgen::nast::bind {
             d->is_signed = false;
             d->endian = Endian::unspec;
             result = t;
+        }
+        else if (auto ie = e.as_any<IsError>()) {
+            type_of_expr(ie.ref(a)->target);
+            result = a.make<BoolType>(loc);
         }
         else if (auto av = e.as_any<Available>()) {
             type_of_expr(av.ref(a)->target);

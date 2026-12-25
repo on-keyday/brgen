@@ -687,6 +687,10 @@ namespace ebmgen {
                     continue;
                 }
             }
+            // In-language tests are run by src/core/nast; src2json already said so.
+            if (ast::as<ast::Test>(p)) {
+                continue;
+            }
             EBMA_CONVERT_STATEMENT(stmt_ref, p);
             append(program_body_block, stmt_ref);
         }

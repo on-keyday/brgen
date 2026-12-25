@@ -15,12 +15,8 @@ namespace brgen::nast::lowering {
         Builder b{a, pattern.ref(a).loc()};
         auto bool_type = b.bool_type();
 
-        if (!subject) {
-            return pattern;  // 条件なし match。パターンがそのまま述語。
-        }
-
         // `1,2 =>` は OrCond。葉ごとに述語を作って || で繋ぐ。葉が範囲でも
-        // よいので、再帰で組む。
+        // よいので、再帰で組む。条件なし match (`a == 1, b == 2 =>`) でも同じ。
         if (auto orc = pattern.as_any<OrCond>()) {
             Node<Expr> acc;
             for (auto& leaf : orc.ref(a)->conds) {
@@ -28,6 +24,10 @@ namespace brgen::nast::lowering {
                 acc = b.join(BinaryOp::logical_or, acc, one, bool_type);
             }
             return acc;
+        }
+
+        if (!subject) {
+            return pattern;  // 条件なし match。パターンがそのまま述語。
         }
 
         if (auto range = pattern.as_any<Range>()) {
@@ -67,17 +67,21 @@ namespace brgen::nast::lowering {
         // 範囲はどちらの側にも書ける。括弧は綴りの都合なので剥がす。
         auto lhs = strip_paren(a, d->left);
         auto rhs = strip_paren(a, d->right);
-        auto range = rhs.as_any<Range>();
+        // field の引数 (`x :u8(7, 9)`) は OrCond で来る (node/util.h の field_args)。
+        auto is_pattern = [](Node<Expr> e) {
+            return e.as_any<Range>() || e.as_any<OrCond>();
+        };
+        auto pattern = rhs;
         auto subject = lhs;
-        if (!range) {
-            range = lhs.as_any<Range>();
+        if (!is_pattern(pattern)) {
+            pattern = lhs;
             subject = rhs;
         }
-        if (!range || !subject) {
+        if (!is_pattern(pattern) || !subject) {
             return nullref;  // 範囲との比較ではない
         }
 
-        auto expanded = branch_predicate(c, subject, range);
+        auto expanded = branch_predicate(c, subject, pattern);
         if (!expanded) {
             return nullref;  // 両端とも無い (`..`)。比較になっていない。
         }

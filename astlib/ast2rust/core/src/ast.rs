@@ -84,6 +84,7 @@ impl From<&Node> for NodeType {
 			Node::Assert(_) => Self::Assert,
 			Node::ImplicitYield(_) => Self::ImplicitYield,
 			Node::Metadata(_) => Self::Metadata,
+			Node::Test(_) => Self::Test,
 			Node::IntType(_) => Self::IntType,
 			Node::FloatType(_) => Self::FloatType,
 			Node::IdentType(_) => Self::IdentType,
@@ -166,6 +167,7 @@ impl From<&NodeWeak> for NodeType {
 			NodeWeak::Assert(_) => Self::Assert,
 			NodeWeak::ImplicitYield(_) => Self::ImplicitYield,
 			NodeWeak::Metadata(_) => Self::Metadata,
+			NodeWeak::Test(_) => Self::Test,
 			NodeWeak::IntType(_) => Self::IntType,
 			NodeWeak::FloatType(_) => Self::FloatType,
 			NodeWeak::IdentType(_) => Self::IdentType,
@@ -250,6 +252,7 @@ pub enum NodeType {
 	Assert,
 	ImplicitYield,
 	Metadata,
+	Test,
 	Type,
 	IntType,
 	FloatType,
@@ -329,6 +332,7 @@ impl TryFrom<&str> for NodeType {
 			"assert" =>Ok(Self::Assert),
 			"implicit_yield" =>Ok(Self::ImplicitYield),
 			"metadata" =>Ok(Self::Metadata),
+			"test" =>Ok(Self::Test),
 			"type" =>Ok(Self::Type),
 			"int_type" =>Ok(Self::IntType),
 			"float_type" =>Ok(Self::FloatType),
@@ -411,6 +415,7 @@ impl NodeType {
 			Self::Assert => "assert",
 			Self::ImplicitYield => "implicit_yield",
 			Self::Metadata => "metadata",
+			Self::Test => "test",
 			Self::Type => "type",
 			Self::IntType => "int_type",
 			Self::FloatType => "float_type",
@@ -1267,6 +1272,7 @@ pub enum Node {
 	Assert(Rc<RefCell<Assert>>),
 	ImplicitYield(Rc<RefCell<ImplicitYield>>),
 	Metadata(Rc<RefCell<Metadata>>),
+	Test(Rc<RefCell<Test>>),
 	IntType(Rc<RefCell<IntType>>),
 	FloatType(Rc<RefCell<FloatType>>),
 	IdentType(Rc<RefCell<IdentType>>),
@@ -1340,6 +1346,7 @@ pub enum NodeWeak {
 	Assert(Weak<RefCell<Assert>>),
 	ImplicitYield(Weak<RefCell<ImplicitYield>>),
 	Metadata(Weak<RefCell<Metadata>>),
+	Test(Weak<RefCell<Test>>),
 	IntType(Weak<RefCell<IntType>>),
 	FloatType(Weak<RefCell<FloatType>>),
 	IdentType(Weak<RefCell<IdentType>>),
@@ -1414,6 +1421,7 @@ impl Node {
             Node::Assert(node)=>node.borrow().loc.clone(),
             Node::ImplicitYield(node)=>node.borrow().loc.clone(),
             Node::Metadata(node)=>node.borrow().loc.clone(),
+            Node::Test(node)=>node.borrow().loc.clone(),
             Node::IntType(node)=>node.borrow().loc.clone(),
             Node::FloatType(node)=>node.borrow().loc.clone(),
             Node::IdentType(node)=>node.borrow().loc.clone(),
@@ -1490,6 +1498,7 @@ impl From<&Node> for NodeWeak {
 			Node::Assert(node)=>Self::Assert(Rc::downgrade(node)),
 			Node::ImplicitYield(node)=>Self::ImplicitYield(Rc::downgrade(node)),
 			Node::Metadata(node)=>Self::Metadata(Rc::downgrade(node)),
+			Node::Test(node)=>Self::Test(Rc::downgrade(node)),
 			Node::IntType(node)=>Self::IntType(Rc::downgrade(node)),
 			Node::FloatType(node)=>Self::FloatType(Rc::downgrade(node)),
 			Node::IdentType(node)=>Self::IdentType(Rc::downgrade(node)),
@@ -1573,6 +1582,7 @@ impl TryFrom<&NodeWeak> for Node {
 			NodeWeak::Assert(node)=>Ok(Self::Assert(node.upgrade().ok_or(Error::InvalidNodeType(NodeType::Assert))?)),
 			NodeWeak::ImplicitYield(node)=>Ok(Self::ImplicitYield(node.upgrade().ok_or(Error::InvalidNodeType(NodeType::ImplicitYield))?)),
 			NodeWeak::Metadata(node)=>Ok(Self::Metadata(node.upgrade().ok_or(Error::InvalidNodeType(NodeType::Metadata))?)),
+			NodeWeak::Test(node)=>Ok(Self::Test(node.upgrade().ok_or(Error::InvalidNodeType(NodeType::Test))?)),
 			NodeWeak::IntType(node)=>Ok(Self::IntType(node.upgrade().ok_or(Error::InvalidNodeType(NodeType::IntType))?)),
 			NodeWeak::FloatType(node)=>Ok(Self::FloatType(node.upgrade().ok_or(Error::InvalidNodeType(NodeType::FloatType))?)),
 			NodeWeak::IdentType(node)=>Ok(Self::IdentType(node.upgrade().ok_or(Error::InvalidNodeType(NodeType::IdentType))?)),
@@ -2225,6 +2235,7 @@ pub enum Stmt {
 	Assert(Rc<RefCell<Assert>>),
 	ImplicitYield(Rc<RefCell<ImplicitYield>>),
 	Metadata(Rc<RefCell<Metadata>>),
+	Test(Rc<RefCell<Test>>),
 	Field(Rc<RefCell<Field>>),
 	Format(Rc<RefCell<Format>>),
 	State(Rc<RefCell<State>>),
@@ -2247,6 +2258,7 @@ pub enum StmtWeak {
 	Assert(Weak<RefCell<Assert>>),
 	ImplicitYield(Weak<RefCell<ImplicitYield>>),
 	Metadata(Weak<RefCell<Metadata>>),
+	Test(Weak<RefCell<Test>>),
 	Field(Weak<RefCell<Field>>),
 	Format(Weak<RefCell<Format>>),
 	State(Weak<RefCell<State>>),
@@ -2270,6 +2282,7 @@ impl Stmt {
             Stmt::Assert(node)=>node.borrow().loc.clone(),
             Stmt::ImplicitYield(node)=>node.borrow().loc.clone(),
             Stmt::Metadata(node)=>node.borrow().loc.clone(),
+            Stmt::Test(node)=>node.borrow().loc.clone(),
             Stmt::Field(node)=>node.borrow().loc.clone(),
             Stmt::Format(node)=>node.borrow().loc.clone(),
             Stmt::State(node)=>node.borrow().loc.clone(),
@@ -2295,6 +2308,7 @@ impl From<&Stmt> for StmtWeak {
 			Stmt::Assert(node)=>Self::Assert(Rc::downgrade(node)),
 			Stmt::ImplicitYield(node)=>Self::ImplicitYield(Rc::downgrade(node)),
 			Stmt::Metadata(node)=>Self::Metadata(Rc::downgrade(node)),
+			Stmt::Test(node)=>Self::Test(Rc::downgrade(node)),
 			Stmt::Field(node)=>Self::Field(Rc::downgrade(node)),
 			Stmt::Format(node)=>Self::Format(Rc::downgrade(node)),
 			Stmt::State(node)=>Self::State(Rc::downgrade(node)),
@@ -2327,6 +2341,7 @@ impl TryFrom<&StmtWeak> for Stmt {
 			StmtWeak::Assert(node)=>Ok(Self::Assert(node.upgrade().ok_or(Error::InvalidNodeType(NodeType::Assert))?)),
 			StmtWeak::ImplicitYield(node)=>Ok(Self::ImplicitYield(node.upgrade().ok_or(Error::InvalidNodeType(NodeType::ImplicitYield))?)),
 			StmtWeak::Metadata(node)=>Ok(Self::Metadata(node.upgrade().ok_or(Error::InvalidNodeType(NodeType::Metadata))?)),
+			StmtWeak::Test(node)=>Ok(Self::Test(node.upgrade().ok_or(Error::InvalidNodeType(NodeType::Test))?)),
 			StmtWeak::Field(node)=>Ok(Self::Field(node.upgrade().ok_or(Error::InvalidNodeType(NodeType::Field))?)),
 			StmtWeak::Format(node)=>Ok(Self::Format(node.upgrade().ok_or(Error::InvalidNodeType(NodeType::Format))?)),
 			StmtWeak::State(node)=>Ok(Self::State(node.upgrade().ok_or(Error::InvalidNodeType(NodeType::State))?)),
@@ -2366,6 +2381,7 @@ impl TryFrom<&Node> for Stmt {
 			Node::Assert(node)=>Ok(Self::Assert(node.clone())),
 			Node::ImplicitYield(node)=>Ok(Self::ImplicitYield(node.clone())),
 			Node::Metadata(node)=>Ok(Self::Metadata(node.clone())),
+			Node::Test(node)=>Ok(Self::Test(node.clone())),
 			Node::Field(node)=>Ok(Self::Field(node.clone())),
 			Node::Format(node)=>Ok(Self::Format(node.clone())),
 			Node::State(node)=>Ok(Self::State(node.clone())),
@@ -2399,6 +2415,7 @@ impl From<&Stmt> for Node {
 			Stmt::Assert(node)=>Self::Assert(node.clone()),
 			Stmt::ImplicitYield(node)=>Self::ImplicitYield(node.clone()),
 			Stmt::Metadata(node)=>Self::Metadata(node.clone()),
+			Stmt::Test(node)=>Self::Test(node.clone()),
 			Stmt::Field(node)=>Self::Field(node.clone()),
 			Stmt::Format(node)=>Self::Format(node.clone()),
 			Stmt::State(node)=>Self::State(node.clone()),
@@ -2431,6 +2448,7 @@ impl TryFrom<&StmtWeak> for Node {
 			StmtWeak::Assert(node)=>Ok(Self::Assert(node.upgrade().ok_or(Error::InvalidNodeType(NodeType::Assert))?)),
 			StmtWeak::ImplicitYield(node)=>Ok(Self::ImplicitYield(node.upgrade().ok_or(Error::InvalidNodeType(NodeType::ImplicitYield))?)),
 			StmtWeak::Metadata(node)=>Ok(Self::Metadata(node.upgrade().ok_or(Error::InvalidNodeType(NodeType::Metadata))?)),
+			StmtWeak::Test(node)=>Ok(Self::Test(node.upgrade().ok_or(Error::InvalidNodeType(NodeType::Test))?)),
 			StmtWeak::Field(node)=>Ok(Self::Field(node.upgrade().ok_or(Error::InvalidNodeType(NodeType::Field))?)),
 			StmtWeak::Format(node)=>Ok(Self::Format(node.upgrade().ok_or(Error::InvalidNodeType(NodeType::Format))?)),
 			StmtWeak::State(node)=>Ok(Self::State(node.upgrade().ok_or(Error::InvalidNodeType(NodeType::State))?)),
@@ -2463,6 +2481,7 @@ impl From<&StmtWeak> for NodeWeak {
 			StmtWeak::Assert(node)=>Self::Assert(node.clone()),
 			StmtWeak::ImplicitYield(node)=>Self::ImplicitYield(node.clone()),
 			StmtWeak::Metadata(node)=>Self::Metadata(node.clone()),
+			StmtWeak::Test(node)=>Self::Test(node.clone()),
 			StmtWeak::Field(node)=>Self::Field(node.clone()),
 			StmtWeak::Format(node)=>Self::Format(node.clone()),
 			StmtWeak::State(node)=>Self::State(node.clone()),
@@ -2495,6 +2514,7 @@ impl TryFrom<&NodeWeak> for StmtWeak {
 			NodeWeak::Assert(node)=>Ok(Self::Assert(node.clone())),
 			NodeWeak::ImplicitYield(node)=>Ok(Self::ImplicitYield(node.clone())),
 			NodeWeak::Metadata(node)=>Ok(Self::Metadata(node.clone())),
+			NodeWeak::Test(node)=>Ok(Self::Test(node.clone())),
 			NodeWeak::Field(node)=>Ok(Self::Field(node.clone())),
 			NodeWeak::Format(node)=>Ok(Self::Format(node.clone())),
 			NodeWeak::State(node)=>Ok(Self::State(node.clone())),
@@ -2529,6 +2549,7 @@ impl TryFrom<&Node> for StmtWeak {
 			Node::Assert(node)=>Ok(Self::Assert(Rc::downgrade(node))),
 			Node::ImplicitYield(node)=>Ok(Self::ImplicitYield(Rc::downgrade(node))),
 			Node::Metadata(node)=>Ok(Self::Metadata(Rc::downgrade(node))),
+			Node::Test(node)=>Ok(Self::Test(Rc::downgrade(node))),
 			Node::Field(node)=>Ok(Self::Field(Rc::downgrade(node))),
 			Node::Format(node)=>Ok(Self::Format(Rc::downgrade(node))),
 			Node::State(node)=>Ok(Self::State(Rc::downgrade(node))),
@@ -2562,6 +2583,7 @@ impl From<&Stmt> for NodeType {
 			Stmt::Assert(_)=>NodeType::Assert,
 			Stmt::ImplicitYield(_)=>NodeType::ImplicitYield,
 			Stmt::Metadata(_)=>NodeType::Metadata,
+			Stmt::Test(_)=>NodeType::Test,
 			Stmt::Field(_)=>NodeType::Field,
 			Stmt::Format(_)=>NodeType::Format,
 			Stmt::State(_)=>NodeType::State,
@@ -6488,6 +6510,83 @@ impl From<Rc<RefCell<Metadata>>> for Node {
 }
 
 #[derive(Debug,Clone)]
+pub struct Test {
+	pub loc: Loc,
+	pub name: Option<Rc<RefCell<StrLiteral>>>,
+	pub body: Loc,
+}
+
+impl From<&Rc<RefCell<Test>>> for NodeType {
+	fn from(_:&Rc<RefCell<Test>>)-> Self{
+       NodeType::Test
+	}
+}
+
+impl From<Rc<RefCell<Test>>> for NodeType {
+	fn from(node:Rc<RefCell<Test>>)-> Self{
+		Self::from(&node)
+	}
+}
+
+impl TryFrom<&Stmt> for Rc<RefCell<Test>> {
+	type Error = Error;
+	fn try_from(node:&Stmt)->Result<Self,Self::Error>{
+		match node {
+			Stmt::Test(node)=>Ok(node.clone()),
+			_=> Err(Error::InvalidNodeType(Node::from(node).into())),
+		}
+	}
+}
+
+impl TryFrom<Stmt> for Rc<RefCell<Test>> {
+	type Error = Error;
+	fn try_from(node:Stmt)->Result<Self,Self::Error>{
+		Self::try_from(&node)
+	}
+}
+
+impl From<&Rc<RefCell<Test>>> for Stmt {
+	fn from(node:&Rc<RefCell<Test>>)-> Self{
+		Stmt::Test(node.clone())
+	}
+}
+
+impl From<Rc<RefCell<Test>>> for Stmt {
+	fn from(node:Rc<RefCell<Test>>)-> Self{
+		Self::from(&node)
+	}
+}
+
+impl TryFrom<&Node> for Rc<RefCell<Test>> {
+	type Error = Error;
+	fn try_from(node:&Node)->Result<Self,Self::Error>{
+		match node {
+			Node::Test(node)=>Ok(node.clone()),
+			_=> Err(Error::InvalidNodeType(node.into())),
+		}
+	}
+}
+
+impl TryFrom<Node> for Rc<RefCell<Test>> {
+	type Error = Error;
+	fn try_from(node:Node)->Result<Self,Self::Error>{
+		Self::try_from(&node)
+	}
+}
+
+impl From<&Rc<RefCell<Test>>> for Node {
+	fn from(node:&Rc<RefCell<Test>>)-> Self{
+		Node::Test(node.clone())
+	}
+}
+
+impl From<Rc<RefCell<Test>>> for Node {
+	fn from(node:Rc<RefCell<Test>>)-> Self{
+		Self::from(&node)
+	}
+}
+
+#[derive(Debug,Clone)]
 pub struct IntType {
 	pub loc: Loc,
 	pub is_explicit: bool,
@@ -9949,6 +10048,13 @@ pub fn parse_ast(ast:JsonAst)->Result<Rc<RefCell<Program>> ,Error>{
 				values: Vec::new(),
 				})))
 			},
+			NodeType::Test => {
+				Node::Test(Rc::new(RefCell::new(Test {
+				loc: raw_node.loc.clone(),
+				name: None,
+				body: raw_node.loc.clone(),
+				})))
+			},
 			NodeType::IntType => {
 				Node::IntType(Rc::new(RefCell::new(IntType {
 				loc: raw_node.loc.clone(),
@@ -12931,6 +13037,40 @@ pub fn parse_ast(ast:JsonAst)->Result<Rc<RefCell<Program>> ,Error>{
 					};
 					node.borrow_mut().values.push(values_body.try_into()?);
 				}
+			},
+			NodeType::Test => {
+				let node = nodes[i].clone();
+				let node = match node {
+					Node::Test(node)=>node,
+					_=>return Err(Error::MismatchNodeType(node_type,node.into())),
+				};
+				let name_body = match raw_node.body.get("name") {
+					Some(v)=>v,
+					None=>return Err(Error::MissingField(node_type,"name")),
+				};
+ 				if !name_body.is_null() {
+					let name_body = match name_body.as_u64() {
+						Some(v)=>v,
+						None=>return Err(Error::MismatchJSONType(name_body.into(),JSONType::Number)),
+					};
+					let name_body = match nodes.get(name_body as usize) {
+						Some(v)=>v,
+						None => return Err(Error::IndexOutOfBounds(name_body as usize)),
+					};
+					let name_body = match name_body {
+						Node::StrLiteral(node)=>node,
+						x =>return Err(Error::MismatchNodeType(x.into(),name_body.into())),
+					};
+					node.borrow_mut().name = Some(name_body.clone());
+				}
+				let body_body = match raw_node.body.get("body") {
+					Some(v)=>v,
+					None=>return Err(Error::MissingField(node_type,"body")),
+				};
+				node.borrow_mut().body = match serde_json::from_value(body_body.clone()) {
+					Ok(v)=>v,
+					Err(e)=>return Err(Error::JSONError(e)),
+				};
 			},
 			NodeType::IntType => {
 				let node = nodes[i].clone();
@@ -16451,6 +16591,13 @@ where
 				}
 			}
 			for node in &node.borrow().values{
+				if !f.visit(&node.into()){
+					return;
+				}
+			}
+		},
+		Node::Test(node)=>{
+			if let Some(node) = &node.borrow().name{
 				if !f.visit(&node.into()){
 					return;
 				}

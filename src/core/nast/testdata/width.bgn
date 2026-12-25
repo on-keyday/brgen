@@ -1,0 +1,37 @@
+# encode は、field の幅に入らない値を断る (test/width_test.py)。
+
+enum Kind:
+    :u4
+    zero = 0
+    top = 15
+
+format Group:
+    a :u3
+    b :u13
+    k :Kind
+    c :[3]u4
+    d :i12
+    e :u20
+
+format Bytes:
+    a :u24
+    b :i24
+    n :u8
+    list :[n]u24
+    nested :[2][2]u24
+
+format Routed:
+    t :u1
+    if t == 1:
+        a :u7
+    else:
+        b :u15
+
+format Native:
+    a :u8
+    b :i8
+    c :u16
+    d :i32
+    e :u64
+    f :i64
+    list :[2]u16

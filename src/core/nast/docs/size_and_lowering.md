@@ -557,11 +557,28 @@ knob は「そのノードのハンドラに付いた追加のつまみ」なの
 取り、空なら**黙って big と決めつけず未対応の目印に落ちる** (ebm2llvm が
 `native_endian_check = ""` で同じことをしている)。
 
-**合成した変数の名前は由来のノードから決まる** (`node/util.h` の
-`derived_name`)。`tmp<id>` / `endian<id>` / `i<id>` / `b<id>` の 4 つが同じ規約で、
-後から「その変数は何という名前か」を知りたい側は同じ関数を呼べばよい。
-EBM は `ctx.identifier(ref)` という登録簿でこれをやっているが、由来が決まれば
-名前も決まるので登録は要らない。
+**合成した変数は由来のノードから決まる鍵で指す** (`node/util.h` の
+`derived_name`)。`tmp` / `endian` / `i` / `b` などが同じ規約で、後からその変数を
+指したい側は同じ関数を呼べばよい。EBM は `ctx.identifier(ref)` という登録簿で
+これをやっているが、由来が決まれば鍵も決まるので登録は要らない。この文書の
+`endian<id>` / `bits<id>` はこの鍵のこと。
+
+**生成物の名前は鍵ではなく `backend/names.hpp` の `LocalNames` が決める** (2026-12-25、
+nast2go と nast2ts で共通)。鍵の id は file 全体の通し番号で、そのまま出すと .bgn の
+1 か所の変更で後ろの名前が全部ずれるため。
+
+- 名前は「役割 + field の名前」(`inSrcPort`)。field が無ければ役割だけ (`tmp`)。配列の要素
+  などは番号を続ける (`valueFlags0`)
+- 同じ関数の中で他の名前と重なる時だけ、2 からの番号を付ける (`inV2`)。番号は関数の中だけで
+  決まるので、他の関数や format の数に依らない。同じ関数の中では、重なる名前を持つ field を
+  足すと後ろの番号が動く
+- 避ける名前: 予約語、組み込み、import する package、受け手と引数、固定の綴りの変数
+  (`fixed_names`)、module 直下の fn / 定数 / enum、その関数の利用者の局所変数と state
+- 綴る所は `names.of(鍵)` を引く。木に入れる参照は鍵のまま (綴りは関数ごとに違う)
+- 利用者の局所変数と定数の名前は `local_name` で、予約語などと重なれば `_` を付ける。
+  利用者の名前どうしの重なり (`len` は `len_` になるので、`len_` もある場合) はまだ見ていない
+- 試験: ctest `nast2go_local_names` / `nast2ts_local_names` (わざと重ねた入力の値と、関係の無い
+  format を足しても既存の宣言の code が変わらないこと)
 
 実行時に決まるバイト順は `lowering/endian_variable` が代入の位置で
 `endian<id>` に落とし、`IsLittleEndian` の既定ハンドラがその名前を読んで
@@ -1157,6 +1174,152 @@ field:  平らな群 1226 / 分岐を跨ぐ群 57 / 組めない 363
 
 群を持つ format 322 のうち 260 はバックエンドが表を引くだけで全部組める。
 
+### 断る理由の 2 種類 (2026-12-24、`bit_refusal_kind`)
+
+群を断る文を、理由の種類で 2 つに分けた (`lowering::bit_refusal_message`。nast2go と codec.hpp の
+Walker が使う):
+
+- `bit group not expressible with byte-level IO: ...` — byte 単位の IO で表せない形。
+  閉じる前に Body が終わる / 閉じる前に読み書きする文 / 閉じる前に幅の決まらない field /
+  経路が byte に揃わない、とその後ろの「手前の群が閉じない」。ADR 0046 の bit 単位の
+  参照意味論 (very_slow_bit_ops) の側に置くもので、この lowering では組まない
+- `bit group not supported yet: ...` — それ以外 (64 ビット超、対角を外れる、実行時の
+  bit 順、経路で位置が変わる、整数と enum 以外の field など)。lowering を足せば組める見込み
+
+example/ と rebrgen/src/test の nast2go で、前者 43 行 / 後者 11 行。出力は文だけが変わった。
+
+### 組めない群の調査 (2026-12-24、EBM main c8d6131a と比べた)
+
+確認済み (nast2go と、ebmgen → ebm2go → go vet。値の往復は EBM 側では未実行):
+
+| 形 | nast2go | EBM (main) | 区分 |
+|---|---|---|---|
+| 経路で field の bit 位置が変わる (routed_bits_merge) | 断る | 通る (実行時の offset) | R1 |
+| 2 バイト以上で対角を外れる (little × msb など) | 断る | 通る | R2 |
+| bit 順が native の byte 順に従う | 断る | 通る | R3 |
+| 平らな群が 64 bit を超える | 断る | ebm2go が失敗 | R4 |
+| 定数個の bit 配列 `[54]u1` | 断る | ebmgen が失敗 | R6 |
+| 子の format が byte に揃わず、親の群の中で閉じる | 子も親も断る | vet が失敗 | F |
+| format が byte に揃わずに終わる | 断る | 読み書きが not implemented | K |
+| 一部の経路が揃わずに format が終わる | 断る | vet が失敗 | K |
+| 群の途中で byte を読む (input.get) | 断る | ebm2go が失敗 | K |
+| 可変個の bit 配列 `[n]u1` | 断る | not implemented | K |
+| 揃わない位置の byte 配列 | 断る | vet が失敗 | R6 の延長 (対象外) |
+
+- K は byte 単位の IO で表せないもので、断ったまま (上の「断る理由の 2 種類」の前者)。
+  corpus で 31 宣言
+- routed_bits_* の 7 入力のうち、nast2go は merge (R1) 以外の 6 つを出せる
+- 増える見込み (nast2go、corpus): R1 +1 (complex_case HighEdge)、R2 +3 (hci HCICommand /
+  ACLData、bit_fields LSBProiorLayout)、R3 +2 (bpf Instruction、test_cases NativeBitField)、
+  R4 +1 (bit_fields BitFields)、R6 +1 (ipv6addr LinkLocalUnicast)、F +1 (3gpp LteMib)。
+  最大 9。群を根にする連鎖は ac3 Ac3Syncframe ← Ac3Bsi (K) の 1 件だけ
+
+案 (未実装。順は R1 → R4 → R3 → R6。R2 は意味の確定が先、F は着手しない):
+
+- ~~R1~~ 実装済み (下)
+- R2: 意味を ebmgen の transform/bit_fields.cpp に合わせる。象限の意味を nast で新しく
+  決めるならユーザーの判断
+- ~~R3~~ 実装済み (下)
+- ~~R4~~ 実装済み (下)
+- ~~R6~~ 実装済み (下)
+- F: 子が平らな field だけなら親の群に展開する
+
+### 経路で位置が変わる群 (R1、2026-12-24)
+
+`sel :u4 / if sel == 0: a :u2 else: b :u10 / t :u2 / c :u8` の t は経路で 6 か 14 に
+ある。位置の候補は経路の数え上げで静的に有限なので、routed_bit_group は (field, 位置) ごとに
+1 つずつ載せて dynamic を立てる。読む前 / 書いた後のバイトの範囲は、経路の手前の field が
+その位置まで読み (書き) 終えていることから、位置だけで決まる (今までの静的な形のまま)。
+
+Walker は dynamic な群で、群の先頭に位置の変数 (`bitpos<id> := u64(0)`) を置き、field を
+読み書きするたびに offset + bits を入れる。位置が 2 つ以上ある field は、その変数の値で
+載せた位置のどれかを選ぶ分岐 (branch_arm / branch_end) にする。口は増やしていない。
+EBM の multi_route_merged は群の中の位置そのものを実行時に持って切り出す。意味は同じで、
+routed_bits_merge (main の 974d086c と同じ入力) が nast2go で通る。
+
+- 試験: pipeline の RouteMerge (位置ごとの載り方)、unictest の routed_bits_merge と
+  routed_bits_values (経路ごとの全 bit 1 / 全 0 / 交互、3 経路、列、途中で切れる入力)。
+  加えて Go で RoutedBitsValues / Three の 3 バイトの全入力 (2^24) と complex_case の
+  HighEdge の 2 バイトの全入力を、手で書いた参照と値・読んだ長さ・書き戻しで比べた
+- NoElse (else の無い腕の後の field) は、腕に入る経路が閉じた後に pad を読み直すので、
+  前と同じく断る (理由が「閉じた後に群の field を読み直す経路」に変わった)
+- nast2go の corpus で増えたのは complex_case の HighEdge だけ
+
+### 64 ビットを超える平らな群 (R4、2026-12-24)
+
+閉じた平らな群が 64 ビットを超えるときは、1 つの整数に読まず、経路 1 本の分岐を跨ぐ群
+(routed_bit_group) として組む。field ごとに載るバイトの範囲と shift を持つので、断るのは
+1 つの field が 8 バイトを跨ぐときだけ (`a :u4 / b :u62` の b は 4..65 で 9 バイトに載る)。
+経路の数え上げの 64 ビットの打ち切り (BitRoute::End::too_long) は外した。field ごとに
+読むので経路の長さに上限は要らない。外しても corpus で新しく組める分岐を跨ぐ群は無かった。
+
+- 試験: pipeline の Wide72 / WideSpan、unictest の wide_bits (`a :u12 / b :u60` の b が
+  ちょうど 8 バイトに載る形を big / little で、15 field の 120 ビット。全 bit 1 / 0 / 交互 /
+  field ごとに違う値 / 途中で切れる入力)。Go で各形の 20 万組の乱数の値を参照の pack と比べた
+- nast2go の corpus で増えたのは feature_test/bit_fields の BitFields だけ
+
+### bit 順が target / 実行時のバイト順に従う 1 バイトの群 (R3、2026-12-24)
+
+`input.endian = config.endian.native` (または実行時に決まる順) で input.bit_order の無い
+1 バイトの群は、bit 順がバイト順に従うので静的に決まらない。order_of は断らずに follow を
+立て、lower_bit_group_decode / encode が lsb の形と msb の形を組んで
+`if IsLittleEndian(order) { lsb } else { msb }` にする (order が null なら target の順)。
+2 バイト以上はバイト順も決まらないので、前と同じく断る。分岐を跨ぐ群も断ったまま
+(位置ごとの形の両方を組むのは未着手)。
+
+- BitGroupShape::follows_byte_order: nast2go の flat_group (1 つの整数を読む native な形) は
+  これが立てば lowering の文の形に落とす
+- nast2go: lowering が組んだ If を stmt で綴る (fn の本体の if 連なりと同じ if_chain)。
+  IsLittleEndian は target の順だけ `(binary.NativeEndian.Uint16([]byte{1, 0}) == 1)`、
+  実行時の順は前と同じ文で断る
+- 試験: pipeline の NativeOneByte / NativeTwoBytes、unictest の native_bits (往復のみ。
+  どの bit を取るかは target で変わる)。Go で 2 バイトの全入力について、native の版が
+  little の版と、条件を true / false に固定した版がそれぞれ little / big の版と同じ値を
+  読み、書き戻すことを確かめた (この host で通らない腕も)
+- nast2go の corpus で増えたのは bpf の Instruction と test_cases の NativeBitField
+
+### 定数個の bit の配列 (R6、2026-12-25)
+
+`[N]uK` (N は定数、K < 8、要素は整数か enum) は、N 個の field が並んでいるのと同じに
+組む。`BitGroup` の fields と targets では 1 つのままで、読み書きの材料 (`BitGroupMember` /
+`RoutedBitField`) が要素ごとに 1 つになり、書き先が `arr[i]` になる。平らな群、64 ビットを
+超える群、分岐を跨ぐ群 (位置が経路で変わるものも) の全部で使える。
+
+- 全体がバイト境界に乗る配列 (`[64]u1`) も群として組む。前は「要素が固定のバイト幅を
+  持たない」で断っていた
+- 期待値 (`[4]u1(0)`) は要素ごとに比べる (field_io の配列と同じ)。配列全体との比較は断る
+- 配列が長さを型に持たない言語は `Walker::prepare_bit_array` で、decode の前に入れ物を作り、
+  encode の前に長さを確かめる (nast2ts)
+- 展開は 64 要素まで (`max_bit_array_elements`)。超えたら理由つきで断る。出力が要素の数に
+  比例するため。format 1 つ (`[N]uK` と、揃える field) の出力の行数の実測:
+
+  | 配列 | nast2go | nast2ts |
+  |---|---|---|
+  | 無し (`:u8` 1 つ) | 72 | 157 |
+  | `[6]u1` | 95 | 180 |
+  | `[54]u1` | 195 | 230 |
+  | `[64]u1` | 266 | 293 |
+  | `[64]u7` | 1007 | 799 |
+  | `[126]u1` (上限を入れる前) | 861 | 653 |
+  | `[1024]u1` (上限を入れる前) | 6465 | 4127 |
+
+  64 ビットまでの群は 1 つの整数から切り出すので 1 要素が 1 方向 1 行で済む。それより
+  広い群は、encode が要素ごとに定義と OR の 2〜3 行になる
+- 上限を超える数を loop で読み書きする形は未実装 (example/ と rebrgen/src/test には無い)
+- 試験: pipeline の BitArray / BitArrayRouted / BitArrayTooLong、ctest の bit_values
+  (参照実装との値の比較。1 bit だけ立てた入力を全 bit ぶん含む)、unictest の bit_array_*
+- corpus で増えたのは ipv6addr の LinkLocalUnicast と UniqueLocalUnicast (nast2go と nast2ts)
+
+### 範囲と複数の値の意味 (2026-12-26、EBM と揃えた)
+
+- `a..b` は b を含まず、`a..=b` は含む。match の分岐、比較 (`==` / `!=`)、field の引数で同じ
+- `x :u8(7, 128..=255)` は「どれかに一致」。`field_args` が match の `7, 128..=255 =>` と同じ
+  OrCond に組み、比べる所 (`lower_range_compare`) が `||` に展開する
+- 対象の無い match の `a == 1, b == 2 =>` も `||` に展開する
+- 名前の無い field に範囲や複数の値を付けた形は、書く値が決まらないので断る (どの幅でも)
+- 試験: ctest `nast2go_ranges` / `nast2ts_ranges` (1 byte の全部の値)、`nast2go_nested_fields`
+  (入れ子の match の値と available)
+
 ### nast2go (2026-11-18 作り直し、`backends/go` + `backend/codec.hpp`)
 
 §1 の初代は AST から直に codec を書いて止まった。2026-11-09 の 2 代目は
@@ -1273,8 +1436,8 @@ feature_test/recurse_defs は定数の循環)。
 - 対象は読み書きの無い、失敗しない fn: input / output / state を触るもの、`error()` を
   含むもの、format を引数・戻り値に取るもの、format のメソッドは断る。呼び出しは失敗しない
   ので式のまま綴り、4 つの口で同じ
-- fn の中の式だけの文 (と assert) は、偽なら戻り値の型のゼロ値を返す (ADR 0033、ebm2go /
-  ebm2rust と同じ)。void の fn では断る。Go の規則で return に届かない本体 (値を返す
+- fn の中の式だけの文 (と assert) は、bool を返す fn では偽なら false を返す (ADR 0033)。
+  それ以外の fn は失敗を知らせられないので断る。Go の規則で return に届かない本体 (値を返す
   match の式で終わる fn など) も断る
 - 固定長の配列をスライスとして渡す (`<[]u8>(size)`) は `t.Size[:]` (ebm2go の
   `[]uint8(t.Size)` はコンパイルできない)。`for x in xs:` は `range`
@@ -1336,6 +1499,99 @@ format のメソッドと、format の値を整数として読む所 (暗黙の�
     format と整数の組を受け付け、その結果の型を残す変更が要る (bind/typer)
   - 添字と enum への変換は、元の front end と ebm2go の扱いが揃っていないので断った
     まま (ユーザーに渡す論点)
+
+### nast2ts (2026-12-24 開始、`backends/ts`)
+
+2 つ目の言語。Walker (`backend/codec.hpp`) をそのまま使い、本体を read / write / count の
+3 つに展開する (`decodeX` / `encodeXInto` / `encodedSizeX` の本体)。Go の reader の口
+(ストリーム) は TS の API に無いので展開しない。入れ子は本体 (`readX(r)`) を直に呼ぶ。
+
+整数は ebm2ts と同じ意味にした (number / `--use-bigint`)。nast2ts で足したのは、
+number で持つ 33〜64 ビットの `+ - *` を number のまま計算し、`safeInt` で「正確な整数で、
+符号なしなら 0 以上」を確かめる形。lowering が添字や長さを u64 で組むので、全部を bigint に
+すると読み書きの度に BigInt が出る。number の演算の結果が正確な範囲にあれば 64 ビットの
+演算と同じ値で、外れたら正しい値が number で表せないか桁あふれで回ったかのどちらかなので throw する。
+ビット演算とシフトは ebm2ts と同じく bigint で計算して最後に戻す。
+
+括弧は `backend/precedence.hpp` に JS の表 (`JsPrec`) を渡して決める。Go と違い .bgn の
+木から下へ Need を渡すのではなく、綴った値 (`Val`) が一番外側の演算子を持ち、置く側が
+`place(v, need)` で包むかを決める。number / bigint の変換 (`Number(..)`、`norm` の `>>> 0`
+など) で綴りが原子に変わるため。外側の演算子が分からない綴りは、名前・数・メンバ参照・
+添字・呼び出し・括弧で閉じたもの以外を包む (前の規則)。`& ^ |` と比較を混ぜる所、
+異なるビット演算どうしは強さで足りても包む。`**` と `??` は綴らない。単項の被演算子は
+単項でも包む (`- -x` が `--x` になる)。.bgn の Paren は置き場所の判定に任せて捨てる。
+
+最初の段 (分岐の中の field を持たない format) の unictest (67 本 × typescript /
+typescript-bigint): 33/134。落ちる 101 のうち 100 は生成できない format (union 未実装 /
+state / input.align)、1 は number の leb128 で 2^56-1 が number で表せない (設計どおり)。
+
+続けて input.align / state / input.xor を足して 35/134 (subrange_align が通る)。位置は
+Reader / Writer の `off - start` で、start は公開の関数を呼んだ時点の off (subrange の子にも
+引き継ぐ)。Go と違い、位置を引数で渡す形 (`Requirements` の `decode_offset`) は要らない。
+state は本体の引数で受け、公開の関数が `newState()` (member を 0 / false / 空で埋めたもの。format の member だけは作れないので undefined) を作って渡す。
+example/ と rebrgen/src/test/ の 352 本はどれも出力を出し、node で読み込めないのは
+feature_test/recurse_defs (定数の循環、.bgn 側) だけ。型の検査 (tsc) はこの環境に無い。
+
+実行時に決まるバイト順 (2026-12-24)。`input.endian = ...` の位置 (Walker の `directive()`)
+で `lowering::lower_endian_variable` の `endian<id>` を `const endian<id> = <little なら true>`
+として置き、その指定が効く field は `DataView` の little 引数にこの変数を渡す。値は
+`config.endian.big / little / native` とその三項だけを受ける (bool の値 — omg_cdr の
+`input.endian = endian.is_little_endian` — は bind が意味を決めていないので理由つきで断る)。
+変数は指定の書かれた block に置くので、届く範囲は bind の「endian のスコープ」と同じ
+(腕の中の指定は腕の外の field に効かない、入れ子の format に引き継がない)。
+example/bpf.bgn の BPFHeader は `config.endian = ...` と書いていて、これは parse で
+Metadata になり誰も解釈しない。そのため header の field は既定の big で読まれる
+(.bgn 側。`input.endian` の誤りと思われる)。
+
+fn の判定のうち言語に依らないもの (呼べる fn か、断る条件、どの道でも return で終わるか、
+fn encode が自分の field に代入するか) は `backend/function.hpp` に置いた (2026-12-24)。
+文面は nast2go と同じ。nast2go も cb431bad からこれを使う。
+fn encode の判定で、nast2ts でも avro の Int / Long、llvm_ir の VBR、thrift_compact_protocol の
+Struct を断るようになった (encodedSizeX が値を書き換えていた)。
+
+bit 順が target のバイト順に従う 1 バイトの群 (R3、2026-12-25)。nast2go と同じく lowering の
+文の形に落とし、`if (nativeLittle)` で両方の形を綴る。gen/nast-ts と gen/nast-bit-groups を
+merge した直後は `follows_byte_order` を見ておらず、黙って msb の形だけを出していた
+(読む側と書く側が同じだけ誤るので往復の試験は通る)。同じ形に付いた期待値の検査が、数える
+だけの口 (`EncodedSize`) で落ちていたのも直した (`Walker::checks_of` が If の腕に入る)。
+ctest の nast2go_bit_values / nast2ts_bit_values (`test/bit_values_test.py`) が、生成した code の
+読む値を参照実装と比べる。
+
+普通の fn の呼び出し (2026-12-24)。意味は nast2go と同じ: モジュール直下の `function`
+(export しない)、出せた format から (fn 経由も含めて) 呼ばれる fn だけを出し、呼ばれない
+fn は組めなくても黙って外す。組めない fn を呼ぶ format は理由つきで落とす。fn の中の式だけの
+文 / assert は偽なら戻り値の型の既定値 (`default_value`。enum は `0 as number as E`) を返す。
+`for x in xs` は `for (const x of xs)`、`for i in n` は `for (let i = 0; i < n; i++)`。
+名前は .bgn の綴りのままで、`fn_name` の 1 か所で JS の組み込み、prelude の補助、生成する
+関数 (`readX` / `decodeX` / `newX` などの接頭辞 + 大文字)、enum の値と同じ名前に `_` を付ける。
+配列 / format への変換は TS で同じ型になるもの (`<[]u8>(固定長の u8 配列)`) だけ値をそのまま通す。
+number の fn の中でも演算は safeInt を通るので、正確でない値は RangeError で止まる (失敗しない
+fn という前提の例外。number の設計どおり)。
+
+点検: `python src/core/nast/backends/ts/audit.py [--compare-go]` が corpus を nast2ts (number /
+bigint) と nast2go で生成し、.bgn に書かれた値 (assert の原文・リテラルの field・固定長・定数・
+enum) と綴られた値の照合、skip の理由の集計 (根と連鎖。`--compare-go` で nast2go も出せない
+宣言を除く) を出す。トップレベルの定数が `=== 0` に化けていた誤りは、これで修正前の出力から
+39 件拾える。
+
+`Enum(x)` (typer が呼び出しの型を enum にした Call) は Cast と同じ変換として綴る (nast2go の
+67fce6f5 と同じ。値の範囲は確かめない)。
+
+format のメソッドと暗黙の変換の段階 1 (2026-12-24、gen/nast-go-methods の後)。意味は nast2go と
+同じ (backend/function.hpp の method_owner / callee_method / check_method):
+
+- メソッドは export しないモジュール直下の `function X_name(v: X, ...)` (案 A)。`x.m()` は
+  `X_m(x)`、format の中の裸の `m()` はその format の値 (v か、WithReceiver のレシーバ)。
+  呼ばれたものだけを出す。名前はトップレベルの fn と型の名前とぶつかれば `_` を足す
+  (`fn Leb_u64()` があれば `Leb_u64_`)。メソッドどうし (format `X_a` の `b` と format `X` の
+  `a_b`) は、ノードの順で先のものが名前を取り、後のものに `_` を足す
+- 配列の長さに来た format の値は LoweredImplicitInt の呼び出し (`Leb_u64(v.len)`) にする。
+  整数との演算 / 比較、明示の変換、fn の引数、戻り値、代入、添字、enum への変換に来た
+  format の値は nast2go と同じ文で断る (型の名前だけが TS の綴り: `to number`)。確認は
+  ctest の nast2ts_refuse_format_value
+- corpus: skip 727 → 713。生成できるようになったのは asn1 の Len、id3v2 の ID3v2Frame、
+  smf の MetaEvent / SysExEvent、wasm の ResultType / FunctionType / WasmName / WasmSection
+  など。http3 / quic などは理由の根が union (VarInt) に移っただけ
 
 ## 5. EBM との差 (訂正を含む)
 

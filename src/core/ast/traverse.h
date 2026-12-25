@@ -85,6 +85,7 @@ namespace brgen::ast {
             CASE(Assert)
             CASE(ImplicitYield)
             CASE(Metadata)
+            CASE(Test)
 
             // member
             CASE(Member)

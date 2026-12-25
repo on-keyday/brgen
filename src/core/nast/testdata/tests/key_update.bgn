@@ -1,0 +1,40 @@
+# 失敗の例。`test` / `decode` / `is_error` は予約語ではない。
+
+enum KeyUpdateRequest:
+    :u8
+    update_not_requested = 0
+    update_requested = 1
+
+format KeyUpdate:
+    request_update :KeyUpdateRequest
+    request_update.is_defined
+
+format Names:
+    test :u8
+    is_error :u8
+
+format Custom:
+    value :u8
+    fn decode():
+        value = input.get(u8)
+        value = value + 1
+
+test "KeyUpdate":
+    r := KeyUpdate.decode("\x01")
+    r.request_update == KeyUpdateRequest.update_requested
+
+test "KeyUpdate too short":
+    r := KeyUpdate.decode("")
+    is_error(r)
+
+test "KeyUpdate with an undefined value":
+    r := KeyUpdate.decode("\x02")
+    is_error(r)
+
+test "names that are not reserved":
+    test := Names.decode("\x01\x02")
+    test.test == 1
+    test.is_error == 2
+
+test "a format with its own decode":
+    Custom.decode("\x01").value == 2

@@ -88,6 +88,17 @@ namespace brgen::nast::backend {
             };
         }
         void none_Function() { custom_Function = [](BaseContext<R>& c,Node<Function> n){  return expected<R>{}; }; }
+        std::function<expected<R>(BaseContext<R>&, Node<Test>)> custom_Test;
+        template <class T,invocable_r<expected<R>,Context<R,T>&,Node<Test>> F>
+        void bind_Test(Context<R,T>&,F&& f) {
+            custom_Test = [f = std::forward<F>(f)](BaseContext<R>& c,Node<Test> n) -> expected<R> {
+                   auto l = c.l.template as<T>();
+                   if (!l) { return unexpect_loc_error(n,"expect language {} but got {}",T::lang_name,c.l.lang_name()); }
+                   Context<R,T> new_c{c,*l};
+                   return f(new_c,n);
+            };
+        }
+        void none_Test() { custom_Test = [](BaseContext<R>& c,Node<Test> n){  return expected<R>{}; }; }
         std::function<expected<R>(BaseContext<R>&, Node<If>)> custom_If;
         template <class T,invocable_r<expected<R>,Context<R,T>&,Node<If>> F>
         void bind_If(Context<R,T>&,F&& f) {
@@ -253,6 +264,17 @@ namespace brgen::nast::backend {
             };
         }
         void none_Available() { custom_Available = [](BaseContext<R>& c,Node<Available> n){  return expected<R>{}; }; }
+        std::function<expected<R>(BaseContext<R>&, Node<IsError>)> custom_IsError;
+        template <class T,invocable_r<expected<R>,Context<R,T>&,Node<IsError>> F>
+        void bind_IsError(Context<R,T>&,F&& f) {
+            custom_IsError = [f = std::forward<F>(f)](BaseContext<R>& c,Node<IsError> n) -> expected<R> {
+                   auto l = c.l.template as<T>();
+                   if (!l) { return unexpect_loc_error(n,"expect language {} but got {}",T::lang_name,c.l.lang_name()); }
+                   Context<R,T> new_c{c,*l};
+                   return f(new_c,n);
+            };
+        }
+        void none_IsError() { custom_IsError = [](BaseContext<R>& c,Node<IsError> n){  return expected<R>{}; }; }
         std::function<expected<R>(BaseContext<R>&, Node<ExplicitError>)> custom_ExplicitError;
         template <class T,invocable_r<expected<R>,Context<R,T>&,Node<ExplicitError>> F>
         void bind_ExplicitError(Context<R,T>&,F&& f) {
@@ -605,6 +627,17 @@ namespace brgen::nast::backend {
             };
         }
         void none_ImportedType() { custom_ImportedType = [](BaseContext<R>& c,Node<ImportedType> n){  return expected<R>{}; }; }
+        std::function<expected<R>(BaseContext<R>&, Node<FallibleType>)> custom_FallibleType;
+        template <class T,invocable_r<expected<R>,Context<R,T>&,Node<FallibleType>> F>
+        void bind_FallibleType(Context<R,T>&,F&& f) {
+            custom_FallibleType = [f = std::forward<F>(f)](BaseContext<R>& c,Node<FallibleType> n) -> expected<R> {
+                   auto l = c.l.template as<T>();
+                   if (!l) { return unexpect_loc_error(n,"expect language {} but got {}",T::lang_name,c.l.lang_name()); }
+                   Context<R,T> new_c{c,*l};
+                   return f(new_c,n);
+            };
+        }
+        void none_FallibleType() { custom_FallibleType = [](BaseContext<R>& c,Node<FallibleType> n){  return expected<R>{}; }; }
         std::function<expected<R>(BaseContext<R>&, Node<IntLiteralType>)> custom_IntLiteralType;
         template <class T,invocable_r<expected<R>,Context<R,T>&,Node<IntLiteralType>> F>
         void bind_IntLiteralType(Context<R,T>&,F&& f) {

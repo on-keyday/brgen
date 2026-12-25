@@ -1,0 +1,186 @@
+# 意味の決まった書き方の値 (test/decided_values_test.py)。
+
+K ::= -2
+Big ::= -300
+C ::= 300
+
+# 配列の期待値は、全部の要素が満たす
+format AllSame:
+    a :[3]u8(5)
+format AllOfList:
+    a :[3]u8(0,0xff)
+format AllInRange:
+    a :[3]u8(1..=3)
+format AllWide:
+    a :[2]u16(0x102)
+
+# 文字列は要素ごとではなく、配列全体の期待値
+format WholeString:
+    a :[4]u8("abcd")
+    :[2]u8("ef")
+format UnnamedEach:
+    :[2]u8(5)
+    :[2]u16(3)
+    n :u8
+
+# 下地の無い enum への変換は、値を切らない
+enum Open:
+    p = 1
+    r = 7
+format OpenEnum:
+    a :u64
+    b :u8
+    Open(a) == Open.p
+    Open(b) == Open.r
+
+# 負の定数は符号付き
+format ConstI8:
+    x :i8
+    x == K
+format ConstI16:
+    x :i16
+    x == K
+format ConstBig:
+    x :i16
+    x == Big
+format ConstI64:
+    x :i64
+    x == K
+format LiteralI8:
+    x :i8
+    x == -2
+format LiteralI64:
+    x :i64
+    x == -2
+format LessI8:
+    x :i8
+    x < K
+format FieldI8:
+    x :i8(-2)
+format CastLiteral:
+    x :u8
+    x == u8(-2)
+format CastConst:
+    x :u8
+    x == u8(K)
+format CastSigned:
+    x :i8
+    x == i8(200)
+format LocalConst:
+    x :i8
+    y :u16
+    k := K
+    c := C
+    x == k
+    y == c
+
+# `:=` の負の値も符号付き。幅に収まらない式は、リテラルの幅で折り返す
+format LocalWrap:
+    x :i8
+    y :u8
+    m := -1
+    s := 1 << 8
+    x == m
+    y == s
+
+fn minus_two() -> i32:
+    return K
+
+format FromFn:
+    x :i32
+    x == minus_two()
+
+# 半端な幅の値は、その幅で折り返す
+enum Kind:
+    :u4
+    data = 1
+    ack = 14
+
+format NarrowCast:
+    a :u8
+    b :u8
+    u8(u4(a)) == b
+format NarrowSigned:
+    a :u8
+    b :i8
+    i8(i4(a)) == b
+format NarrowUnary:
+    a :u4
+    b :u4
+    c :u4
+    d :u4
+    !a == b
+    -c == d
+format NarrowEnum:
+    a :Kind
+    b :Kind
+    !a == b
+
+# 文字列の定数と、可変長どうしの比較
+HIGH ::= "\xff\x80"
+HIGH2 ::= HIGH
+
+format StringConst:
+    a :[2]u8
+    b :[2]u8
+    a == HIGH
+    HIGH2 != b
+format SameBytes:
+    n :u8
+    a :[n]u8
+    b :[..]u8
+    a == b
+
+# int に収まらない長さは、足りない入力として断る
+format Elem:
+    a :u8
+    b :u8
+format LongU32:
+    n :u32
+    x :[n]u16
+format LongU64:
+    n :u64
+    x :[n]u16
+format LongFormats:
+    n :u64
+    x :[n]Elem
+
+# \x は 16 進 2 桁まで
+format HexEscape:
+    a :"\x34ab"
+    b :[3]u8
+    b == "\x00ab"
+
+# 値の分かっている定数どうしは、型に関わらず値どうしで比べる
+Twenty ::= 20
+fn keep_u8(p :u8) -> u8:
+    return p
+fn keep_i8(p :i8) -> i8:
+    return p
+format ConstCompare:
+    x :u8
+    m ::= 7
+    Twenty > -10
+    -10 < m
+    m != K
+    x == 1
+    keep_i8(-2) == K
+
+# 符号なしに入れる負の定数は、型を書けば通る
+format StoreCast:
+    x :u8
+    y :u8
+    v := x
+    v = u8(-2)
+    x == v
+    y == keep_u8(u8(K))
+
+# for の `i += 2` は足し算 (i = 2 ではない)
+fn sum_even(data :[]u8) -> u8:
+    total := u8(0)
+    for i := u64(0); i < data.length; i += 2:
+        total = total + data[i]
+    return total
+format LoopStep:
+    data :[4]u8
+    sum_even(data) == 9

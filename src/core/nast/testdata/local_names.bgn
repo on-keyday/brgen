@@ -1,0 +1,88 @@
+# 生成する関数の局所変数の名前が、他の名前と重なる入力 (test/local_names_test.py)。
+# 合成する名前は「役割 + field の名前」(inA) なので、わざと同じ綴りを使う。
+
+inA ::= 7
+i ::= 2
+
+fn bitsF(x :u8) -> u8:
+    return x + 1
+
+format Inner:
+    n :u8
+
+# 定数 (inA、i) と fn (bitsF)、別の field から作る名前 (x + 番号 2 と x2) と重なる
+format Fields:
+    a :u8(inA)
+    f :u3
+    g :u5
+    h :u8(bitsF(f))
+    x :u16
+    x2 :u16
+    in_x :u16
+    xs :[i]Inner
+    ys :[2][3]u16
+
+# 名前の無い field が並ぶ
+format Unnamed:
+    :u8(3)
+    :i16(-2)
+    :u8(4)
+    a :u8
+
+# 同じ名前の field が 2 つの腕にある
+format SameName:
+    k :u8
+    if k == 1:
+        v :u16
+    else:
+        v :u32
+
+# 利用者の局所変数が、合成する名前 (g、g2) や Go の import (errors、io) と重なる
+format UserLocals:
+    a :u8
+    b :u8
+    c :u8
+    fn decode():
+        g := input.get()
+        g2 := input.get()
+        errors := input.get()
+        io := input.get()
+        safeInt := input.get()
+        a = g + g2
+        b = errors + io
+        c = safeInt + input.get()
+    fn encode():
+        output.put(a)
+        output.put(0)
+        output.put(b)
+        output.put(0)
+        output.put(c)
+        output.put(0)
+
+# 避ける名前に `_` を足した綴りと、利用者の名前が重なる
+len ::= 3
+len_ ::= 4
+
+fn min(x :u8) -> u8:
+    return x
+
+fn min_(x :u8, max :u8, max_ :u8) -> u8:
+    return x + max * 2 + max_ * 3
+
+format Underscores:
+    x :u8
+    copy := x
+    copy_ := x + 1
+    y :u8
+    y == min(copy) + min_(copy_, len, len_)
+
+# 生成する method と同じ名前になる field
+format MethodNames:
+    decode :u8
+    read :u8
+    encode :u8
+    write :u8
+    append :u8
+    encoded_size :u8
+    decode_slice :u8
+    decode == read
