@@ -120,6 +120,7 @@ namespace ebm2wuffs {
         std::vector<HoistedVar> vars;
         bool needs_navail = false;  // `var ebm_navail` for streamed-vector token loops
         bool needs_nleft = false;   // `var ebm_nleft` for streamed vectors with a length
+        bool needs_asize = false;   // `var ebm_asize` for byte arrays of a size given by an expression
     };
 
     // Endian suffix for read_uN/write_uN. 8-bit reads/writes take no suffix.
@@ -709,6 +710,9 @@ DEFINE_VISITOR(entry_before) {
                         if (rctx.read_data.size.ref()) {
                             result.needs_nleft = true;  // a vector with a length counts down its bytes
                         }
+                    }
+                    else if (rctx.read_data.size.ref()) {
+                        result.needs_asize = true;  // read_data_bytes_io_wrapper takes the size once
                     }
                     if (native_scalar(rctx, rctx.read_data)) {
                         return {};
@@ -2457,6 +2461,15 @@ DEFINE_VISITOR(entry_before) {
         auto lbl = "ebmatok" + std::to_string(get_id(rctx.item_id));
         auto sz = size_str.to_string();
         CodeWriter w;
+        // A size given by an expression is taken once, before the read: the wait,
+        // the copy and the token use it after the copy has moved the position, so
+        // a size that counts from the position (the padding to an alignment) was
+        // taken again, smaller, for the token. The token length of Wuffs is at
+        // most 0xFFFF, so `ebm_asize` holds no more.
+        if (rctx.read_data.size.ref()) {
+            w.writeln("ebm_asize = ((", sz, ") as base.u32)");
+            sz = "ebm_asize";
+        }
         w.writeln("while ", reader, ".length() < ((", sz, ") as base.u64), post ", reader,
                   ".length() >= ((", sz, ") as base.u64), {");
         w.writeln("    yield? base.\"$short read\"");
@@ -2526,6 +2539,9 @@ DEFINE_VISITOR(entry_before) {
         }
         if (hoisted.needs_nleft || decode) {
             w.writeln("var ebm_nleft : base.u64");
+        }
+        if (hoisted.needs_asize) {
+            w.writeln("var ebm_asize : base.u32[..= 0xFFFF]");
         }
         if (decode) {
             w.writeln("var ebm_rem : base.u64");
