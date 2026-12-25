@@ -13,7 +13,7 @@ ebm2wuffs は、decode の `input.subrange(n)` (SUB_BYTE_RANGE, INPUT) に専用
 - 子が終わった時に位置が window の終わり (start + n) でなければ、decode を失敗にする。読み過ぎも読み残しも失敗である。
 - 読み残しを失敗にするのは、全言語で揃える決定 (ADR 0060) に従う。余りを許す形式は、T の最後に `rest :[..]u8` と書いて受ける。offset 付き、入れ子、空の subrange、`[..]T` も同じ規則である。
 - この検査は `ebm2wuffs::write_window_leftover` (visitor/entry_before_class.hpp) の 1 か所で生成する。ebmgen の lowering が「残り 0」の assert を入れるようになれば、ここを消す。
-- 子の decode 関数へは、window を struct の field `ebm2wuffs_win_start` と `ebm2wuffs_win_end1` (終わり + 1。0 は window 無し) で渡す。呼ぶ側が呼ぶ前に receiver に入れる。子の中の GET_STREAM_OFFSET は window の始めから、GET_REMAINING_BYTES は window の終わりまでを数える。
+- 子の decode 関数へは、window を struct の field `ebm2wuffs_win_start` と `ebm2wuffs_win_end1` (終わり + 1。0 は window 無し) で渡す。呼ぶ側が呼ぶ前に receiver に入れる。子の中の GET_REMAINING_BYTES は window の終わりまでを数える。GET_STREAM_OFFSET は window でも入力全体の始めから数える (ADR 0038)。Wuffs では、一番外の reader の `position()` である。
 - window の外の GET_REMAINING_BYTES は、入力が閉じるまで待ち (`yield? base."$short read"`)、閉じてから `length()` を返す。今 buffer にある byte 数ではなく、入力の残り全部になる。
 
 ## 動機

@@ -2824,17 +2824,15 @@ DEFINE_VISITOR(entry_before) {
     // Wuffs exposes the absolute byte position via position(). The offset is
     // counted from the start of the window the reader is in, if any (ADR 0059):
     // a subrange is an input of its own in the other generators.
+    // The offset in the input counts from the start of the whole input, in a
+    // subrange too (ADR 0038): the position of the outermost reader, which
+    // resolve_io gives for a window as well. It takes the caller to hand the
+    // input from its start (position 0), as the RuntimeState of other
+    // languages starts at 0 (ADR 0039, left out in Wuffs).
     config.get_stream_offset_custom = [&, resolve_io](Context_Expression_GET_STREAM_OFFSET& gso) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         MAYBE(io, resolve_io(gso, gso.io_ref));
-        switch (io.kind) {
-            case IoWindow::Kind::local:
-                return CODE("(", io.reader, ".position() ~sat- ", io.start, ")");
-            case IoWindow::Kind::inherited:
-                return CODE("(", io.reader, ".position() ~sat- this.ebm2wuffs_win_start)");
-            default:
-                return CODE(io.reader, ".position()");
-        }
+        return CODE(io.reader, ".position()");
     };
     // The bytes left: a statement before the expression (write_remaining).
     config.get_remaining_bytes_custom = [&, resolve_io, write_remaining](Context_Expression_GET_REMAINING_BYTES& grb) -> expected<Result> {
