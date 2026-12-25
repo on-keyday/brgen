@@ -34,5 +34,8 @@ DEFINE_VISITOR(Expression_TYPE_CAST) {
         extend_sign(ctx, ctx.type_cast_desc.source_expr);
         add_int_type(ctx, ctx.type);
     }
+    if (from == ebm::TypeKind::ARRAY && ctx.is(ebm::TypeKind::VECTOR)) {
+        ctx.config().env.add_instruction({.op = ebm::OpCode::NOP}, source.str_repr, array_to_vector_flag, ctx.type);
+    }
     return source;
 }

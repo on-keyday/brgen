@@ -1,5 +1,6 @@
 /*license*/
 #pragma once
+#include <deque>
 
 #include <cstddef>
 #include <unordered_map>
@@ -36,8 +37,16 @@ namespace ebm2rmw {
     static_assert(to_int_type(0x17, int_type_flag | int_type_signed | 4) == 7);
     static_assert(to_int_type(0x1ff, int_type_flag | 8) == 0xff);
 
-    // in the scratch of a comparison or a right shift: the operands are signed
-    constexpr std::uint64_t signed_operands = 1;
+    // A NOP with one of these flags:
+    // makes a vector with the elements of the array on the top of the stack
+    constexpr std::uint64_t array_to_vector_flag = std::uint64_t(1) << 34;
+    // pushes Env::byte_strings[lower 32 bits]
+    constexpr std::uint64_t push_byte_string_flag = std::uint64_t(1) << 35;
+
+    // in the scratch of a binary operation
+    constexpr std::uint64_t signed_operands = 1;     // a comparison or a right shift of signed integers
+    constexpr std::uint64_t elements_operands = 2;   // a comparison of the contents of arrays, vectors and strings
+    constexpr std::uint64_t floating_operands = 4;   // a comparison of floating point numbers
 
     struct Instruction {
         ebm::Instruction instr;
@@ -56,6 +65,9 @@ namespace ebm2rmw {
     };
 
     struct Env {
+        // of string literals; a deque, because objects point at them
+        std::deque<std::vector<std::uint8_t>> byte_strings;
+
        private:
         FunctionDecl* instructions;
 

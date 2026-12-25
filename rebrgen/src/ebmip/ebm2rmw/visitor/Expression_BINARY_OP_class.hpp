@@ -89,6 +89,37 @@ DEFINE_VISITOR(Expression_BINARY_OP) {
     if (op == ebm::OpCode::NOP) {
         return ebmgen::unexpect_error("unsupported binary operation: {}", to_string(ctx.bop));
     }
+    auto is_elements = [&](ebm::ExpressionRef operand) {
+        auto kind = ctx.get_field<"type.kind.optional">(operand);
+        return ctx.is(ebm::ExpressionKind::LITERAL_STRING, operand) || kind == ebm::TypeKind::ARRAY || kind == ebm::TypeKind::VECTOR;
+    };
+    if (is_elements(ctx.left) || is_elements(ctx.right)) {
+        if (ctx.bop != ebm::BinaryOp::equal && ctx.bop != ebm::BinaryOp::not_equal) {
+            return ebmgen::unexpect_error("unsupported operation on an array or a string: {}", to_string(ctx.bop));
+        }
+        ctx.config().env.add_instruction({.op = op}, str_repr, elements_operands);
+        return Result{.str_repr = str_repr};
+    }
+    auto is_floating = [&](ebm::ExpressionRef operand) {
+        return ctx.get_field<"type.kind.optional">(operand) == ebm::TypeKind::FLOAT;
+    };
+    if (is_floating(ctx.left) || is_floating(ctx.right)) {
+        if (!is_floating(ctx.left) || !is_floating(ctx.right)) {
+            return ebmgen::unexpect_error("unsupported operation on a floating point number and an integer: {}", to_string(ctx.bop));
+        }
+        switch (ctx.bop) {
+            case ebm::BinaryOp::equal:
+            case ebm::BinaryOp::not_equal:
+            case ebm::BinaryOp::less:
+            case ebm::BinaryOp::less_or_eq:
+            case ebm::BinaryOp::greater:
+            case ebm::BinaryOp::greater_or_eq:
+                ctx.config().env.add_instruction({.op = op}, str_repr, floating_operands);
+                return Result{.str_repr = str_repr};
+            default:
+                return ebmgen::unexpect_error("unsupported operation on floating point numbers: {}", to_string(ctx.bop));
+        }
+    }
     const bool is_signed = ctx.bop == ebm::BinaryOp::right_shift ? left_signed : left_signed || right_signed;
     ctx.config().env.add_instruction({.op = op}, str_repr, is_signed ? signed_operands : 0);
     return Result{.str_repr = str_repr};

@@ -1,5 +1,6 @@
 /*license*/
 #pragma once
+#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -376,6 +377,43 @@ namespace ebm2rmw {
             return {};
         }
 
+        // the bytes of the elements of an array, a vector or a string literal
+        ebmgen::expected<futils::view::wvec> elements_of(InitialContext& ctx, Value& value) {
+            value.unref();
+            auto obj = std::get_if<ObjectRef>(&value.value);
+            if (!obj) {
+                return ebmgen::unexpect_error("the operand is not an array, a vector or a string");
+            }
+            if (is_nil(obj->type) || ctx.get_kind(obj->type) != ebm::TypeKind::VECTOR) {
+                return obj->raw_object;
+            }
+            MAYBE(index, decode_uint64(*obj));
+            if (index == 0) {  // no element was added
+                return futils::view::wvec{};
+            }
+            if (index > bytes_arena.size()) {
+                return ebmgen::unexpect_error("invalid vector index: {} (out of {})", index - 1, bytes_arena.size());
+            }
+            return futils::view::wvec(bytes_arena[index - 1]);
+        }
+
+        static ebmgen::expected<double> floating_of(Value& value) {
+            value.unref();
+            auto obj = std::get_if<ObjectRef>(&value.value);
+            if (!obj) {
+                return ebmgen::unexpect_error("the operand is not a floating point field");
+            }
+            MAYBE(bits, decode_uint64(*obj));
+            switch (obj->raw_object.size()) {
+                case 4:
+                    return std::bit_cast<float>(std::uint32_t(bits));
+                case 8:
+                    return std::bit_cast<double>(bits);
+                default:
+                    return ebmgen::unexpect_error("unsupported size of a floating point number: {}", obj->raw_object.size());
+            }
+        }
+
        private:
         std::vector<std::shared_ptr<StackFrame>> frame_pool;
 
@@ -706,6 +744,26 @@ namespace ebm2rmw {
                     auto right = stack_pop();
                     auto left = stack_pop();
                     auto r = [&]() -> ebmgen::expected<void> {
+                        if (instr.scratch & elements_operands) {
+                            MAYBE(l, elements_of(ctx, left));
+                            MAYBE(r, elements_of(ctx, right));
+                            const bool same = l.size() == r.size() && std::equal(l.begin(), l.end(), r.begin());
+                            stack_push(Value{std::uint64_t(same == (*bop == ebm::BinaryOp::equal))});
+                            return {};
+                        }
+                        if (instr.scratch & floating_operands) {
+                            MAYBE(l, floating_of(left));
+                            MAYBE(r, floating_of(right));
+                            using enum ebm::BinaryOp;
+                            const bool result = *bop == equal        ? l == r
+                                                : *bop == not_equal  ? l != r
+                                                : *bop == less       ? l < r
+                                                : *bop == less_or_eq ? l <= r
+                                                : *bop == greater    ? l > r
+                                                                     : l >= r;
+                            stack_push(Value{std::uint64_t(result)});
+                            return {};
+                        }
                         APPLY_BINARY_OP(*bop, [&](auto&& op) -> ebmgen::expected<void> {
                             right.as_int();
                             left.as_int();
@@ -775,6 +833,23 @@ namespace ebm2rmw {
                 };
                 switch (instr.instr.op) {
                     case ebm::OpCode::NOP:
+                        if (instr.scratch & push_byte_string_flag) {
+                            auto& bytes = env.byte_strings[instr.scratch & 0xffffffff];
+                            stack_push(Value{ObjectRef(ebm::TypeRef{}, futils::view::wvec(bytes))});
+                        }
+                        if (instr.scratch & array_to_vector_flag) {
+                            if (stack.empty()) [[unlikely]] {
+                                return ebmgen::unexpect_error("stack underflow on a cast to a vector");
+                            }
+                            auto array = stack_pop();
+                            MAYBE(elements, elements_of(ctx, array));
+                            bytes_arena.emplace_back(elements.begin(), elements.end());
+                            auto index = bytes_arena.size();  // 1-based index
+                            // the arena keeps the place of the index too: its buffers do not move
+                            ObjectRef vector(instr.type_info, futils::view::wvec(bytes_arena.emplace_back(pointer_size)));
+                            MAYBE_VOID(encoded, encode_uint64(vector, index, pointer_size));
+                            stack_push(Value{vector});
+                        }
                         if (instr.scratch & int_type_flag) {
                             if (stack.empty()) [[unlikely]] {
                                 return ebmgen::unexpect_error("stack underflow on a cast to an integer type");
