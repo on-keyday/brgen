@@ -613,9 +613,6 @@ namespace ebmgen {
     // bits are given to the fields from the top (input.bit_order = msb) or from the bottom
     // (lsb), the first field first. Without input.bit_order the bits follow the byte order, as
     // a group of bit fields does: big from the top, little from the bottom.
-    // in encode.cpp
-    expected<ebm::StatementRef> make_int_range_check(ConverterContext& ctx, ebm::ExpressionRef value, ebm::TypeRef value_type, size_t bits, bool is_signed, ebm::StatementRef field_ref, std::string_view field_name);
-
     struct MappedFormat {
         std::shared_ptr<ast::IntType> int_type;
         struct Field {
@@ -873,11 +870,11 @@ namespace ebmgen {
                 wide_body.size(wide_size);
                 EBMA_ADD_TYPE(wide_type, std::move(wide_body));
                 EBM_CAST(widened, wide_type, refs[i].type, refs[i].target);
-                MAYBE(check, make_int_range_check(ctx, widened, wide_type, f.bits, f.int_type->is_signed, refs[i].def_ref, name));
+                MAYBE(check, make_int_range_check(ctx, widened, wide_type, f.bits, f.int_type->is_signed, refs[i].def_ref, name, ctx.state().get_current_function_id()));
                 append(block, check);
             }
             else {
-                MAYBE(check, make_int_range_check(ctx, refs[i].target, refs[i].type, f.bits, f.int_type->is_signed, refs[i].def_ref, name));
+                MAYBE(check, make_int_range_check(ctx, refs[i].target, refs[i].type, f.bits, f.int_type->is_signed, refs[i].def_ref, name, ctx.state().get_current_function_id()));
                 append(block, check);
             }
         }
