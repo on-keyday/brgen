@@ -36,7 +36,7 @@ unictest の CI 結果を、コミット単位で `unictest-history` という o
 
 ## これは X を意味しない
 
-- **回帰ゲートではない**（現時点では）。記録のみで CI を落とさない。flaky による偽陽性を
+- **回帰ゲートではない**（記録と差分の表示は今もそう。ゲートは [[0053-fail-ci-on-unictest-regression]] で別に足した）。記録のみで CI を落とさない。flaky による偽陽性を
   避けるため、ゲート化（newly-FAIL で fail させる）は quarantine list や「2 連続 fail で初めて
   落とす」等の flaky 耐性を入れてからにする。差分の可視化（newly-FAIL / newly-PASS / 新規 failing /
   flaky 候補を Job Summary に出す `diff_unictest_history.py`）は実装済みだが非ゲート。
