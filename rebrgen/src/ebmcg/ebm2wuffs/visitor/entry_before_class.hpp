@@ -1695,6 +1695,32 @@ DEFINE_VISITOR(entry_before) {
                 return CODE("(not ", same, ")");
             }
         }
+        // A signed + or -: Wuffs has no `~mod` on a signed type, and a plain
+        // operator in the type of the operands is not proved free of overflow.
+        // The operands are taken to base.i64 and added there, where a sum or
+        // difference of two narrower values cannot overflow: the value is the
+        // number itself, as in python, and the wrap of a narrow type does not
+        // happen. A store into a narrow field still takes the low bits (the
+        // rule for casts). Two 64-bit operands have no wider type to go to, so
+        // they are refused for now. To be aligned with the rule of widths for
+        // all languages when it is decided.
+        if ((bctx.bop == ebm::BinaryOp::add || bctx.bop == ebm::BinaryOp::sub) && !bctx.config().in_const_value) {
+            auto kind = bctx.get_field<"body.kind">(bctx.type);
+            auto size = bctx.get_field<"body.size">(bctx.type);
+            if (kind && *kind == ebm::TypeKind::INT && size) {
+                const char* op = bctx.bop == ebm::BinaryOp::add ? "+" : "-";
+                if (size->value() >= 64) {
+                    std::string where;
+                    if (auto loc = get_visitor(bctx).module_.get_debug_loc(to_any_ref(bctx.item_id))) {
+                        where = std::format(" (line {}, column {})", loc->line.value(), loc->column.value());
+                    }
+                    return unexpect_error("wuffs: operator {} of signed 64-bit values{} is not supported: Wuffs has no wider type to compute it in without overflow", op, where);
+                }
+                MAYBE(left, bctx.visit(bctx.left));
+                MAYBE(right, bctx.visit(bctx.right));
+                return CODE("((", left.to_writer(), " as base.i64) ", op, " (", right.to_writer(), " as base.i64))");
+            }
+        }
         if (bctx.bop != ebm::BinaryOp::left_shift && bctx.bop != ebm::BinaryOp::right_shift) {
             return pass;
         }
