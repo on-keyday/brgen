@@ -51,6 +51,15 @@ nast2go は 1 つの .bgn を 1 つの `func Test<file 名>` にし、test は�
 出せない test (使う format を nast2go が飛ばした時など) は、消さずに必ず失敗する test にする。
 例は `testdata/tests/`、試験は `test/in_language_test.py`。
 
+### src/core の経路
+
+src/core の parser は test を `Test` ノード (名前と、本体の範囲だけ) にする。見つける条件は
+`parse/` と同じで、本体は token のまま読み飛ばす。中の式は調べないので、`K.decode` の書き間違いなどは
+nast だけが見つける。閉じない括弧と途中で切れた token は、本体の終わりが決まらないので error。
+
+src2json は test ごとに `udp.bgn:16: test "..." is not run by this route` を stderr に出す。
+終了 code と JSON の error は変えない。生成器は `Test` を読み飛ばす。
+
 ### 全言語で流す
 
 test を実行するのは nast2go だけで、他の経路は test を知らない。

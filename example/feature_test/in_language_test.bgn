@@ -1,0 +1,31 @@
+# `test "name":` at the top level is a test. src/core/nast checks and runs it; src2json
+# only keeps its name and the extent of its body.
+
+format Header:
+    test :u8 # `test` is not reserved
+    size :u8
+
+format Packet:
+    header :Header
+    data :[header.size]u8
+
+test "every kind of line":
+    p := Packet.decode("\x01\x02ab")
+
+    p.header.test == 1 && (
+        p.header.size / 2 == 1 ||
+        false
+    )
+# a comment in the first column does not end the body
+    p.data == "ab" # a comment ) with a bracket
+    p.header == Header.decode("\x01\x02")
+
+test    "wide indent":
+        is_error(Packet.decode("\x01\x02a"))
+
+format AfterTests:
+    packet :Packet
+    tail :[..]u8
+
+test "at the end of the file":
+    !is_error(AfterTests.decode("\x01\x00rest"))
