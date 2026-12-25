@@ -47,6 +47,19 @@ w = t("e in its branch", 2, lambda w: setattr(w, "e", 7), None)
 assert w.e == 7
 t("e in another branch", 1, lambda w: setattr(w, "e", 7), "e: it is not used")
 t("e with no branch", 0, lambda w: setattr(w, "e", 7), "e: it is not used")
+# a refused value leaves the format as it was: the member of the union is not made again
+w = t("e in its branch, again", 2, lambda w: setattr(w, "e", 7), None)
+members = lambda w: [v for v in vars(w).values() if type(v).__qualname__.startswith("W.")]  # the member of the union
+before = members(w)
+w.tag = 1
+try:
+    w.d = bytearray(256)
+except ValueError:
+    pass
+after = members(w)
+good = w.len == 0 and len(before) == 1 and len(after) == 1 and after[0] is before[0]
+fails += not good
+print(f"{'d too long changes nothing':28} {'':90} {'PASS' if good else 'FAIL'}")
 # decode and encode do not go through the setters that raise
 w = probe.W()
 w.decode(io.BytesIO(bytes([1, 2, 0xAA, 0xBB])))
