@@ -54,7 +54,7 @@ DEFINE_VISITOR(Statement_READ_DATA_after) {
             MAYBE(length_str, ctx.visit(*wide));
             CodeWriter w;
             w.writeln("if ((long) (", length_str.to_writer(), ") < 0) {");
-            w.indent_writeln("throw new BgnError(\"length out of range: \" + Long.toUnsignedString((long) (", length_str.to_writer(), ")));");
+            w.indent_writeln("throw new BgnError(\"length out of range: \" + java.lang.Long.toUnsignedString((long) (", length_str.to_writer(), ")));");
             w.writeln("}");
             w.write(ctx.result->to_writer());
             return w;

@@ -47,25 +47,25 @@ namespace CODEGEN_NAMESPACE {
 
     inline std::string java_box_type(const std::string& t) {
         if (t == "int") {
-            return "Integer";
+            return "java.lang.Integer";
         }
         if (t == "long") {
-            return "Long";
+            return "java.lang.Long";
         }
         if (t == "boolean") {
-            return "Boolean";
+            return "java.lang.Boolean";
         }
         if (t == "byte") {
-            return "Byte";
+            return "java.lang.Byte";
         }
         if (t == "short") {
-            return "Short";
+            return "java.lang.Short";
         }
         if (t == "float") {
-            return "Float";
+            return "java.lang.Float";
         }
         if (t == "double") {
-            return "Double";
+            return "java.lang.Double";
         }
         return t;
     }
@@ -186,7 +186,7 @@ namespace CODEGEN_NAMESPACE {
     // (readBytes + shift composition), so the runtime only provides the
     // byte-level primitives the lowered/bytes paths actually call.
     inline const char* java_runtime_source() {
-        return R"(public static class BgnError extends RuntimeException {
+        return R"(public static class BgnError extends java.lang.RuntimeException {
     public BgnError(java.lang.String msg) { super(msg); }
 }
 public static final class BgnInput {
@@ -221,7 +221,7 @@ public static final class BgnOutput {
     public void writeBytes(byte[] b, long n) {
         int len = (int) n;
         ensure(len);
-        System.arraycopy(b, 0, buf, offset, len);
+        java.lang.System.arraycopy(b, 0, buf, offset, len);
         offset += len;
     }
     public byte[] toBytes() { return java.util.Arrays.copyOf(buf, offset); }
@@ -336,7 +336,7 @@ DEFINE_VISITOR(entry_before) {
     config.bool_false = "false";
     config.bool_type = "boolean";
     config.void_type = "void";
-    config.meta_type_name = "Object";
+    config.meta_type_name = "java.lang.Object";
     config.setter_status_ok = "true";
     config.setter_status_failure = "false";
     config.property_setter_return_type = "boolean";
@@ -429,12 +429,12 @@ DEFINE_VISITOR(entry_before) {
     };
     config.variant_type_custom = [](Context_Type_VARIANT& vctx) -> expected<Result> {
         if (is_nil(vctx.variant_desc.common_type)) {
-            return Result("Object");
+            return Result("java.lang.Object");
         }
         return pass;  // default resolves the common type
     };
     config.struct_union_type_custom = [](Context_Type_STRUCT_UNION&) -> expected<Result> {
-        return Result("Object");
+        return Result("java.lang.Object");
     };
     config.struct_type_custom = [](Context_Type_STRUCT& sctx) -> expected<Result> {
         return java_layer_name(sctx);
@@ -812,11 +812,11 @@ DEFINE_VISITOR(entry_before) {
             case ebm::BinaryOp::right_shift:
                 return CODE("(", l.to_writer(), " >>> ", r.to_writer(), ")");
             case ebm::BinaryOp::div:
-                return CODE("Long.divideUnsigned(", l.to_writer(), ", ", r.to_writer(), ")");
+                return CODE("java.lang.Long.divideUnsigned(", l.to_writer(), ", ", r.to_writer(), ")");
             case ebm::BinaryOp::mod:
-                return CODE("Long.remainderUnsigned(", l.to_writer(), ", ", r.to_writer(), ")");
+                return CODE("java.lang.Long.remainderUnsigned(", l.to_writer(), ", ", r.to_writer(), ")");
             default:
-                return CODE("(Long.compareUnsigned(", l.to_writer(), ", ", r.to_writer(), ") ", to_string(bctx.bop), " 0)");
+                return CODE("(java.lang.Long.compareUnsigned(", l.to_writer(), ", ", r.to_writer(), ") ", to_string(bctx.bop), " 0)");
         }
     };
 
