@@ -643,8 +643,32 @@ DEFINE_VISITOR(entry_before) {
     // the statement, `if i >= N { return "#error" }`, after which the prover
     // knows `i < N`. An index out of the array is then an error, not a write
     // outside it. A constant index is left as it is.
+    //
+    // An element of a slice at the item variable of a `for i in data.length`:
+    // the item is a copy of the counter (`i = tmp`), and the loop condition
+    // gives the prover `tmp < data.length()` only. It does not carry that over
+    // to `i` through `i == tmp` by itself, so say how, before the statement:
+    // `assert i < data.length() via "a < b: a == c; c < b"(c: tmp)`. The
+    // assert only names a proof; where the prover lacks a fact it still fails.
     config.index_access_custom = [](Context_Expression_INDEX_ACCESS& ictx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
+        if (auto base_kind = ictx.get_field<"body.type.body.kind">(ictx.base); base_kind && *base_kind == ebm::TypeKind::VECTOR) {
+            auto id = ictx.get_kind(ictx.index) == ebm::ExpressionKind::IDENTIFIER ? ictx.get_field<"body.id">(ictx.index) : nullptr;
+            auto var = id ? ictx.get_field<"var_decl">(from_weak(*id)) : nullptr;
+            auto writer = ictx.get_writer();
+            if (var && writer && !is_nil(var->initial_value) &&
+                ictx.get_kind(var->initial_value) == ebm::ExpressionKind::IDENTIFIER) {
+                auto source_id = ictx.get_field<"body.id">(var->initial_value);
+                if (source_id && ictx.get_kind(from_weak(*source_id)) == ebm::StatementKind::VARIABLE_DECL) {
+                    MAYBE(base_str, ictx.visit(ictx.base));
+                    MAYBE(index_str, ictx.visit(ictx.index));
+                    MAYBE(source_str, ictx.visit(var->initial_value));
+                    writer->get().writeln("assert ", index_str.to_writer(), " < ", base_str.to_writer(), ".length() via \"a < b: a == c; c < b\"(c: ",
+                                          source_str.to_writer(), ")");
+                    return CODE(base_str.to_writer(), "[", index_str.to_writer(), "]");
+                }
+            }
+        }
         if (!ictx.config().in_coroutine) {
             return pass;
         }
