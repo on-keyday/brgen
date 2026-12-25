@@ -602,6 +602,37 @@ DEFINE_VISITOR(entry_before) {
     config.alt_binary_op[ebm::BinaryOp::sub] = "~mod-";
     config.alt_binary_op[ebm::BinaryOp::mul] = "~mod*";
     config.alt_unary_op[ebm::UnaryOp::logical_not] = "not ";
+    // Wuffs has no unary `~`. Of an unsigned value of Wuffs width W it is
+    // `x ^ (2^W - 1)`. `-x` of an unsigned value is taken modulo 2^W
+    // (`0 ~mod- x`); a plain `-x` is out of the range of the type. The bits
+    // above the width of the source type are masked by the EBM for both.
+    config.unary_op_wrapper = [&](Context_Expression_UNARY_OP& uctx, Result& operand) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        if (uctx.uop != ebm::UnaryOp::bit_not && uctx.uop != ebm::UnaryOp::minus_sign) {
+            return pass;
+        }
+        auto type = uctx.get_field<"body.type">(uctx.operand);
+        if (!type) {
+            return pass;
+        }
+        auto kind = uctx.get_field<"body.kind">(*type);
+        auto size = uctx.get_field<"body.size">(*type);
+        if (!kind || *kind != ebm::TypeKind::UINT || !size) {
+            return pass;
+        }
+        auto width = ebm2wuffs::wuffs_int_width(size->value());
+        if (!width) {
+            return pass;
+        }
+        if (uctx.uop == ebm::UnaryOp::minus_sign) {
+            if (is_int_literal(uctx.get_kind(uctx.operand))) {
+                return pass;  // `-1` is a negative literal, not a wrap
+            }
+            return CODE("(0 ~mod- ", operand.to_writer(), ")");
+        }
+        std::uint64_t mask = *width == 64 ? ~std::uint64_t(0) : (std::uint64_t(1) << *width) - 1;
+        return CODE("(", operand.to_writer(), " ^ ", std::format("0x{:X}", mask), ")");
+    };
 
     // Wuffs cast: `(expr as type)`
     config.type_cast_custom = [&](Context_Expression_TYPE_CAST& tctx) -> expected<Result> {
