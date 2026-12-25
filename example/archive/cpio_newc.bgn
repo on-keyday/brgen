@@ -25,6 +25,7 @@ fn parseHex(s :[8]u8) -> u32:
 format CpioNewcHeader:
     # 110-byte fixed ASCII header (all numeric fields stored as 8-char hex strings)
     magic :[6]u8                  # "070701" (newc) or "070702" (newc+CRC)
+    magic == "070701" || magic == "070702"
     ino :[8]u8                    # inode number
     mode :[8]u8                   # file mode + type bits
     uid :[8]u8
