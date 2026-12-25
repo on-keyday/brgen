@@ -251,6 +251,30 @@ DEFINE_VISITOR(entry_before) {
                     }
                     return {};
                 })
+                // A dynamic `input.endian = ...` is written as a variable holding
+                // the order (default Statement_ENDIAN_VARIABLE), so it is hoisted
+                // like one.
+                .on([&](auto&& self, Context_Statement_ENDIAN_VARIABLE& ectx) -> expected<void> {
+                    if (ectx.endian_variable.endian() != ebm::Endian::dynamic) {
+                        return {};
+                    }
+                    if (!seen.insert(get_id(ectx.item_id)).second) {
+                        return {};
+                    }
+                    MAYBE(expr, ectx.endian_variable.dynamic_expr());
+                    MAYBE(expr_body, ectx.get(expr));
+                    MAYBE(vtype, ectx.visit(expr_body.body.type));
+                    result.vars.push_back(HoistedVar{
+                        .id = ectx.item_id,
+                        .name = std::string(ectx.identifier()),
+                        .type = vtype.to_string(),
+                        .struct_typed = false,
+                    });
+                    // The order may come from a statement-bearing expression
+                    // (`cond ? little : big`) owning further temps.
+                    MAYBE_VOID(_, ectx.visit<void>(self, expr));
+                    return {};
+                })
                 // The generic child-traversal does not follow expression values,
                 // so explicitly descend into the expressions that may carry a
                 // statement-bearing read/conditional (and thus an owned temp decl).
