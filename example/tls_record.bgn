@@ -19,10 +19,11 @@ format TLSRecord:
     length :u16
     fragment :[length]u8
 
+# RFC 8446 5.2, 5.4: type is the last byte that is not zero
 format TLSInnerPlaintext:
     content :[..]u8
     type :ContentType
-    zeros_length_of_padding :u32
+    zeros :[..]u8(0)
 
 format TLSCipherText:
     opaque_type :ContentType(ContentType.application_data)

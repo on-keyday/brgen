@@ -7,6 +7,8 @@
 #include "ebm/extended_binary_module.hpp"
 #include "helper/defer.h"
 namespace ebm2rmw {
+    // In the scratch of READ_BYTES, with the TypeKind of the target: input_pos stays.
+    constexpr std::uint64_t read_bytes_peek = std::uint64_t(1) << 32;
 
     struct Instruction {
         ebm::Instruction instr;

@@ -4806,5 +4806,269 @@
         "source": "$WORK_DIR/src/test/bit_array.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "trailing_repeat_none",
+        "binary": "$WORK_DIR/test/binary_data/trailing_repeat/trailing_repeat_none.dat",
+        "format_name": "TrailingZeros",
+        "source": "$WORK_DIR/src/test/trailing_repeat.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "trailing_repeat_one",
+        "binary": "$WORK_DIR/test/binary_data/trailing_repeat/trailing_repeat_one.dat",
+        "format_name": "TrailingZeros",
+        "source": "$WORK_DIR/src/test/trailing_repeat.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "trailing_repeat_many",
+        "binary": "$WORK_DIR/test/binary_data/trailing_repeat/trailing_repeat_many.dat",
+        "format_name": "TrailingZeros",
+        "source": "$WORK_DIR/src/test/trailing_repeat.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "trailing_repeat_empty_content",
+        "binary": "$WORK_DIR/test/binary_data/trailing_repeat/trailing_repeat_empty_content.dat",
+        "format_name": "TrailingZeros",
+        "source": "$WORK_DIR/src/test/trailing_repeat.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "trailing_repeat_only_kind",
+        "binary": "$WORK_DIR/test/binary_data/trailing_repeat/trailing_repeat_only_kind.dat",
+        "format_name": "TrailingZeros",
+        "source": "$WORK_DIR/src/test/trailing_repeat.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "trailing_repeat_zeros_inside",
+        "binary": "$WORK_DIR/test/binary_data/trailing_repeat/trailing_repeat_zeros_inside.dat",
+        "format_name": "TrailingZeros",
+        "source": "$WORK_DIR/src/test/trailing_repeat.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "trailing_repeat_zero_before_kind",
+        "binary": "$WORK_DIR/test/binary_data/trailing_repeat/trailing_repeat_zero_before_kind.dat",
+        "format_name": "TrailingZeros",
+        "source": "$WORK_DIR/src/test/trailing_repeat.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "trailing_repeat_all_zero",
+        "binary": "$WORK_DIR/test/binary_data/trailing_repeat/trailing_repeat_all_zero.dat",
+        "format_name": "TrailingZeros",
+        "source": "$WORK_DIR/src/test/trailing_repeat.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "trailing_repeat_no_input",
+        "binary": "$WORK_DIR/test/binary_data/trailing_repeat/trailing_repeat_no_input.dat",
+        "format_name": "TrailingZeros",
+        "source": "$WORK_DIR/src/test/trailing_repeat.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "trailing_repeat_direct",
+        "binary": "$WORK_DIR/test/binary_data/trailing_repeat/trailing_repeat_direct.dat",
+        "format_name": "TrailingZerosOnly",
+        "source": "$WORK_DIR/src/test/trailing_repeat.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "trailing_repeat_direct_none",
+        "binary": "$WORK_DIR/test/binary_data/trailing_repeat/trailing_repeat_direct_none.dat",
+        "format_name": "TrailingZerosOnly",
+        "source": "$WORK_DIR/src/test/trailing_repeat.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "trailing_repeat_direct_all_zero",
+        "binary": "$WORK_DIR/test/binary_data/trailing_repeat/trailing_repeat_direct_all_zero.dat",
+        "format_name": "TrailingZerosOnly",
+        "source": "$WORK_DIR/src/test/trailing_repeat.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "trailing_repeat_direct_no_input",
+        "binary": "$WORK_DIR/test/binary_data/trailing_repeat/trailing_repeat_direct_no_input.dat",
+        "format_name": "TrailingZerosOnly",
+        "source": "$WORK_DIR/src/test/trailing_repeat.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "trailing_repeat_values",
+        "binary": "$WORK_DIR/test/binary_data/trailing_repeat/trailing_repeat_values.dat",
+        "format_name": "TrailingValues",
+        "source": "$WORK_DIR/src/test/trailing_repeat.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "trailing_repeat_values_outside",
+        "binary": "$WORK_DIR/test/binary_data/trailing_repeat/trailing_repeat_values_outside.dat",
+        "format_name": "TrailingValues",
+        "source": "$WORK_DIR/src/test/trailing_repeat.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "trailing_repeat_values_in_mark",
+        "binary": "$WORK_DIR/test/binary_data/trailing_repeat/trailing_repeat_values_in_mark.dat",
+        "format_name": "TrailingValues",
+        "source": "$WORK_DIR/src/test/trailing_repeat.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "trailing_repeat_values_short",
+        "binary": "$WORK_DIR/test/binary_data/trailing_repeat/trailing_repeat_values_short.dat",
+        "format_name": "TrailingValues",
+        "source": "$WORK_DIR/src/test/trailing_repeat.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "trailing_repeat_little",
+        "binary": "$WORK_DIR/test/binary_data/trailing_repeat/trailing_repeat_little.dat",
+        "format_name": "TrailingLittle",
+        "source": "$WORK_DIR/src/test/trailing_repeat.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "trailing_repeat_little_inside",
+        "binary": "$WORK_DIR/test/binary_data/trailing_repeat/trailing_repeat_little_inside.dat",
+        "format_name": "TrailingLittle",
+        "source": "$WORK_DIR/src/test/trailing_repeat.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "trailing_repeat_little_short",
+        "binary": "$WORK_DIR/test/binary_data/trailing_repeat/trailing_repeat_little_short.dat",
+        "format_name": "TrailingLittle",
+        "source": "$WORK_DIR/src/test/trailing_repeat.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "trailing_repeat_words",
+        "binary": "$WORK_DIR/test/binary_data/trailing_repeat/trailing_repeat_words.dat",
+        "format_name": "TrailingWords",
+        "source": "$WORK_DIR/src/test/trailing_repeat.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "trailing_repeat_words_odd",
+        "binary": "$WORK_DIR/test/binary_data/trailing_repeat/trailing_repeat_words_odd.dat",
+        "format_name": "TrailingWords",
+        "source": "$WORK_DIR/src/test/trailing_repeat.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "trailing_repeat_words_order",
+        "binary": "$WORK_DIR/test/binary_data/trailing_repeat/trailing_repeat_words_order.dat",
+        "format_name": "TrailingWords",
+        "source": "$WORK_DIR/src/test/trailing_repeat.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "trailing_repeat_words_all",
+        "binary": "$WORK_DIR/test/binary_data/trailing_repeat/trailing_repeat_words_all.dat",
+        "format_name": "TrailingWords",
+        "source": "$WORK_DIR/src/test/trailing_repeat.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "trailing_repeat_words_one_byte",
+        "binary": "$WORK_DIR/test/binary_data/trailing_repeat/trailing_repeat_words_one_byte.dat",
+        "format_name": "TrailingWords",
+        "source": "$WORK_DIR/src/test/trailing_repeat.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "trailing_repeat_little_words",
+        "binary": "$WORK_DIR/test/binary_data/trailing_repeat/trailing_repeat_little_words.dat",
+        "format_name": "TrailingLittleWords",
+        "source": "$WORK_DIR/src/test/trailing_repeat.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "trailing_repeat_little_words_order",
+        "binary": "$WORK_DIR/test/binary_data/trailing_repeat/trailing_repeat_little_words_order.dat",
+        "format_name": "TrailingLittleWords",
+        "source": "$WORK_DIR/src/test/trailing_repeat.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "trailing_repeat_little_words_all",
+        "binary": "$WORK_DIR/test/binary_data/trailing_repeat/trailing_repeat_little_words_all.dat",
+        "format_name": "TrailingLittleWords",
+        "source": "$WORK_DIR/src/test/trailing_repeat.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "trailing_repeat_enum",
+        "binary": "$WORK_DIR/test/binary_data/trailing_repeat/trailing_repeat_enum.dat",
+        "format_name": "TrailingEnum",
+        "source": "$WORK_DIR/src/test/trailing_repeat.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "tls_inner_application_data",
+        "binary": "$WORK_DIR/test/binary_data/tls/tls_inner_application_data.dat",
+        "format_name": "TLSInnerPlaintext",
+        "source": "$WORK_DIR/../example/tls_record.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "tls_inner_alert",
+        "binary": "$WORK_DIR/test/binary_data/tls/tls_inner_alert.dat",
+        "format_name": "TLSInnerPlaintext",
+        "source": "$WORK_DIR/../example/tls_record.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "tls_inner_padded",
+        "binary": "$WORK_DIR/test/binary_data/tls/tls_inner_padded.dat",
+        "format_name": "TLSInnerPlaintext",
+        "source": "$WORK_DIR/../example/tls_record.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "tls_inner_no_type",
+        "binary": "$WORK_DIR/test/binary_data/tls/tls_inner_no_type.dat",
+        "format_name": "TLSInnerPlaintext",
+        "source": "$WORK_DIR/../example/tls_record.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]

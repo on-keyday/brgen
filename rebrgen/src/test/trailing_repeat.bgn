@@ -1,0 +1,47 @@
+# A `[..]T(v)` at the end of the input takes the run of v there. The fields of a
+# fixed length before it and the `[..]` before them take the rest.
+
+enum TrailingKind:
+    :u8
+    none = 0
+    alert = 21
+    handshake = 22
+
+format TrailingZeros:
+    content :[..]u8
+    kind :TrailingKind
+    zeros :[..]u8(0)
+
+# no field between: content must not end with 0
+format TrailingZerosOnly:
+    content :[..]u8
+    zeros :[..]u8(0)
+
+# more than one value, after an array
+format TrailingValues:
+    content :[..]u8
+    mark :[2]u8
+    fill :[..]u8(0, 0x20..0x2f)
+
+# one byte of a longer integer in front of the run
+format TrailingLittle:
+    content :[..]u8
+    count :ul32
+    fill :[..]u8(0xff)
+
+# elements of two bytes; the odd byte is in content
+format TrailingWords:
+    content :[..]u8
+    last :u16
+    fill :[..]u16(0x0100)
+
+format TrailingLittleWords:
+    input.endian = config.endian.little
+    content :[..]u8
+    last :u16
+    fill :[..]u16(0x0100)
+
+format TrailingEnum:
+    content :[..]u8
+    last :u8
+    fill :[..]TrailingKind(TrailingKind.none)

@@ -24,7 +24,7 @@
 DEFINE_VISITOR(Expression_DEFAULT_VALUE) {
     using namespace CODEGEN_NAMESPACE;
     /*here to write the hook*/
-    if (ctx.is(ebm::TypeKind::INT) || ctx.is(ebm::TypeKind::UINT)) {
+    if (ctx.is(ebm::TypeKind::INT) || ctx.is(ebm::TypeKind::UINT) || ctx.is(ebm::TypeKind::ENUM)) {
         ebm::Instruction instr;
         instr.op = ebm::OpCode::PUSH_IMM_INT;
         instr.value(*varint(0));
@@ -49,6 +49,20 @@ DEFINE_VISITOR(Expression_DEFAULT_VALUE) {
             ctx.config().env.add_instruction(instr, str_repr, 0, ctx.type);
             return Result{.str_repr = str_repr};
         }
+    }
+    if (ctx.is(ebm::TypeKind::VECTOR)) {
+        // the place of the index of the elements; 0 is an empty vector
+        InitialContext ictx{.visitor = ctx.visitor};
+        MAYBE(layout, analyze_layout(ictx, ctx.type));
+        ebm::Instruction instr;
+        instr.op = ebm::OpCode::NEW_BYTES;
+        ebm::OptionalImmediateSize imm;
+        imm.is_immediate(true);
+        MAYBE(size, varint(layout.size));
+        imm.size(size);
+        instr.imm(imm);
+        ctx.config().env.add_instruction(instr, "new vector", 0, ctx.type);
+        return Result{.str_repr = "new vector"};
     }
     if (ctx.is(ebm::TypeKind::BOOL)) {
         ebm::Instruction instr;

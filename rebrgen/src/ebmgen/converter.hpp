@@ -295,6 +295,9 @@ namespace ebmgen {
 
     struct ConverterState {
        private:
+        // `[..]T(v)` at the end of the input -> the byte order it was searched with,
+        // the field in front of it -> the byte order it is written with
+        std::unordered_map<const ast::Field*, ebm::Endian> trailing_repeat_order;
         ebm::Endian global_endian = ebm::Endian::big;
         ebm::Endian local_endian = ebm::Endian::unspec;
         ebm::StatementRef current_dynamic_endian = ebm::StatementRef{};
@@ -523,6 +526,14 @@ namespace ebmgen {
             return file == 0 || file > source_files.size() ? std::string_view{} : source_files[file - 1];
         }
         bool set_endian(ebm::Endian e, ebm::StatementRef id = ebm::StatementRef{});
+
+        void set_trailing_repeat_order(const ast::Field* field, ebm::Endian order) {
+            trailing_repeat_order[field] = order;
+        }
+        std::optional<ebm::Endian> get_trailing_repeat_order(const ast::Field* field) const {
+            auto found = trailing_repeat_order.find(field);
+            return found == trailing_repeat_order.end() ? std::nullopt : std::make_optional(found->second);
+        }
 
         // `input.endian = ...` is lexically scoped: it applies from the statement to the
         // end of the block it is written in, and does not follow the call graph into
@@ -1100,6 +1111,11 @@ namespace ebmgen {
 
     expected<ebm::StatementBody> assert_statement_body(ConverterContext& ctx, ebm::ExpressionRef condition);
     expected<ebm::StatementRef> assert_statement(ConverterContext& ctx, ebm::ExpressionRef condition);
+    // For a `[..]T(v)` that ends the input after another `[..]` (docs/decisions/0055): on
+    // encode, the check that the bytes in front of it are not one more v.
+    expected<std::optional<ebm::StatementRef>> check_trailing_repeat_border(ConverterContext& ctx, const std::shared_ptr<ast::Field>& field, bool is_enc);
+    // Whether target is one of the arguments of the field.
+    expected<ebm::ExpressionRef> is_one_of_arguments(ConverterContext& ctx, ast::Field& node, ebm::ExpressionRef target);
     expected<ebm::ExpressionRef> get_max_value_expr(ConverterContext& ctx, ebm::TypeRef type);
     // ADR 0034: resolve a call target to its parameter list, so each AS_ARG can be tagged
     // with the PARAMETER_DECL it is passed to. nullopt when the callee isn't a plain fn/method ref.

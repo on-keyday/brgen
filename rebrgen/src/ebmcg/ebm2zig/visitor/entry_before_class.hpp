@@ -481,7 +481,8 @@ DEFINE_VISITOR(entry_before) {
                               .not_before_or_after()
                               .not_context("Type")
                               .on([&](auto&& self, Context_Statement_READ_DATA& ctx) -> expected<void> {
-                                  peeks = peeks || ctx.read_data.attribute.is_peek();
+                                  // a peek of a dynamic length seeks back instead
+                                  peeks = peeks || (ctx.read_data.attribute.is_peek() && ctx.read_data.size.size());
                                   if (auto low = ctx.read_data.lowered_statement()) {
                                       MAYBE_VOID(lowered, ctx.visit(self, low->io_statement.id));
                                   }
@@ -1103,7 +1104,7 @@ DEFINE_VISITOR(entry_before) {
 
     // READ_DATA: bytes 型 I/O (VECTORIZED_IO/lowered fallback は default で処理)
     config.read_data_bytes_io_wrapper = [&](Context_Statement_READ_DATA& rctx, BytesType cand, Result target, std::string io_) -> expected<Result> {
-        if (rctx.read_data.attribute.is_peek() && (rctx.read_data.lowered_statement() || cand != BytesType::array || !rctx.read_data.size.size())) {
+        if (rctx.read_data.attribute.is_peek() && (rctx.read_data.lowered_statement() || (cand == BytesType::array) != (rctx.read_data.size.size() != nullptr))) {
             // the reads it is lowered to do not know that they peek
             return unexpect_error("peek is supported only for a byte array of fixed size");
         }
@@ -1156,7 +1157,17 @@ DEFINE_VISITOR(entry_before) {
                 // ArrayListUnmanaged
                 MAYBE(size_str, get_size_str(rctx, rctx.read_data.size));
                 rctx.config().use_read_list_helper = true;
+                if (rctx.read_data.attribute.is_peek() && rctx.is(ebm::ExpressionKind::IDENTIFIER, rctx.read_data.target)) {
+                    // a local variable, which the caller cannot free
+                    w.writeln("defer ", target.to_writer(), ".deinit(allocator);");
+                }
                 w.writeln("try brgen_read_list(", io_, ", &", target.to_writer(), ", allocator, ", size_str, ");");
+                if (rctx.read_data.attribute.is_peek()) {
+                    // Its length comes from the remaining length: the context of the reader has
+                    // getPos and getEndPos, as the ones that can seek do.
+                    w.writeln("try ", io_, ".context.seekBy(-@as(i64, @intCast(", target.to_writer(), ".items.len)));");
+                    return w;
+                }
                 ebmcodegen::util::append_runtime_offset(rctx, rctx.read_data.io_ref, w, size_str);
             }
         }
