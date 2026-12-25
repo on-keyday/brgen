@@ -19,6 +19,8 @@ import time
 
 HERE = pl.Path(__file__).resolve().parent
 WORK_DIR = HERE.parent.parent
+TOOLS = pl.Path(os.environ.get("EBM_TOOL_DIR", WORK_DIR / "tool"))  # ebmgen and ebm2*
+NAST_TOOLS = os.environ.get("NAST_BIN_DIR", WORK_DIR.parent / "tool")  # as test/unictest_nast.json
 DRIVERS = HERE / "drivers"
 EXE = ".exe" if os.name == "nt" else ""
 
@@ -100,12 +102,13 @@ class Language:
 
     name = ""
     flags: list[str] = []
+    reads_source = False  # build() gets the .bgn in place of the EBM
 
     def prepare(self, work: pl.Path, args):
-        pass
+        self.args = args
 
     def generate(self, ebm: pl.Path, out: pl.Path, flags=None):
-        out.write_bytes(call([WORK_DIR / f"tool/ebm2{self.name}{EXE}", "-i", ebm, *(self.flags if flags is None else flags)]))
+        out.write_bytes(call([TOOLS / f"ebm2{self.name}{EXE}", "-i", ebm, *(self.flags if flags is None else flags)]))
 
     def build(self, ebm: pl.Path, dir: pl.Path, formats: list[str]) -> dict[str, list]:
         raise NotImplementedError
@@ -134,20 +137,55 @@ class Go(Language):
     flags = ["--package=main"]
 
     def prepare(self, work, args):
+        self.args = args
         # the cache goes away with the work directory
         self.env = dict(os.environ, GOCACHE=str(work / "gocache"), GOPROXY="off", GOFLAGS="-mod=mod", GOMAXPROCS="2")
 
     def build(self, ebm, dir, formats):
         self.generate(ebm, dir / "generated.go")
+        return self.compile(dir, formats, "driver.go", "go")
+
+    def compile(self, dir, formats, driver, name):
         (dir / "go.mod").write_text("module cross\n\ngo 1.21\n")
-        shutil.copy(DRIVERS / "driver.go", dir / "driver.go")
+        shutil.copy(DRIVERS / driver, dir / "driver.go")
         cases = "".join(f'\tcase "{f}":\n\t\treturn &{f}{{}}\n' for f in formats)
         (dir / "formats.go").write_text(
-            f"package main\n\nfunc newFormat(name string) format {{\n\tswitch name {{\n{cases}\t}}\n\tpanic(name)\n}}\n"
+            f"package main\n\nfunc newFormat(name string) format {{\n\tswitch name {{\n{cases}\t}}\n\treturn nil\n}}\n"
         )
         exe = dir / f"driver_go{EXE}"
         call(["go", "build", "-ldflags=-s -w", "-o", exe, "."], cwd=dir, env=self.env)
-        return {"go-std": [exe, "std"], "go-slice": [exe, "slice"]}
+        return {f"{name}-std": [exe, "std"], f"{name}-slice": [exe, "slice"]}
+
+
+class NastGo(Go):
+    """nast2go, which reads the .bgn itself. A format that it refuses is left out."""
+
+    name = "nast-go"
+    reads_source = True
+
+    def build(self, source, dir, formats):
+        out = dir / "generated.go"
+        call([self.args.nast_dir / f"nast2go{EXE}", "-i", source, "-o", out, "--package", "main"])
+        made = generated_formats(out, r"^func \(t \*(\w+)\) DecodeSlice\(", formats)
+        return self.compile(dir, made, "driver_nast.go", "nast-go") if made else {}
+
+
+class NastTs(Language):
+    name = "nast-ts"
+    reads_source = True
+
+    def build(self, source, dir, formats):
+        made = []
+        for out, flags in ((dir / "number.ts", []), (dir / "bigint.ts", ["--use-bigint"])):
+            call([self.args.nast_dir / f"nast2ts{EXE}", "-i", source, "-o", out, *flags])
+            made = generated_formats(out, r"^export function decode(\w+)\(", formats)
+        node = ["node", "--no-warnings", "--max-old-space-size=1024", DRIVERS / "driver_nast.ts"]
+        return {"nast-ts": [*node, dir / "number.ts"], "nast-ts-bigint": [*node, dir / "bigint.ts"]} if made else {}
+
+
+def generated_formats(out: pl.Path, pattern: str, formats: list[str]) -> list[str]:
+    names = set(re.findall(pattern, out.read_text(), re.M)) if out.exists() else set()
+    return [f for f in formats if f in names]
 
 
 class Cpp(Language):
@@ -507,7 +545,7 @@ class Dart(Language):
         return {"dart": [exe]}
 
 
-LANGUAGES = {c.name: c for c in (Go, Python, TypeScript, Cpp, Java, Ruby, Lua, Php, CSharp, C, Swift, Kotlin, Dart)}
+LANGUAGES = {c.name: c for c in (Go, Python, TypeScript, Cpp, Java, Ruby, Lua, Php, CSharp, C, Swift, Kotlin, Dart, NastGo, NastTs)}
 # run when -l is not given; the others are chosen with -l
 DEFAULT_LANGUAGES = ["go", "python", "ts", "cpp"]
 
@@ -570,9 +608,13 @@ def as_float(x):
     return "f:" + struct.pack(">d", float(x)).hex()
 
 
-def canonical(v, padded=frozenset()):
+UNNAMED = re.compile(r"#\d+")
+
+
+def canonical(v, padded=frozenset(), unnamed_soft=False):
     """Names without case and '_' ; anonymous fields by the id that all generators share.
-    The zeros at the end of a field of `padded` do not count."""
+    The zeros at the end of a field of `padded` do not count. With `unnamed_soft`, an unnamed
+    field that is only on one side is not a difference (nast gives no value for them)."""
     if isinstance(v, dict):
         out = {}
         for k, x in v.items():
@@ -583,14 +625,15 @@ def canonical(v, padded=frozenset()):
             k = k.replace("_", "").lower()
             if soft and k in out and not isinstance(out[k], Soft):
                 continue
-            x = canonical(x, padded)
+            x = canonical(x, padded, unnamed_soft)
+            soft = soft or (unnamed_soft and UNNAMED.fullmatch(k) is not None)
             if k in padded and isinstance(x, list):
                 while x and x[-1] == 0:
                     x.pop()
             out[k] = Soft(x) if soft else x
         return out
     if isinstance(v, list):
-        return [canonical(x, padded) for x in v]
+        return [canonical(x, padded, unnamed_soft) for x in v]
     if isinstance(v, str) and v.startswith("i64:"):
         return Signed64(int(v[4:]))
     return v
@@ -690,7 +733,8 @@ def compare(outcomes: dict[str, dict], padded=frozenset(), notes=None):
     # the parts below are compared between those that decoded
     for kind, field in (("consumed bytes", "n"), ("field values", "v")):
         if field == "v":
-            values = {k: canonical(v["v"], padded) for k, v in decoded.items() if "v" in v}
+            nast = any(k.startswith("nast-") for k in decoded)
+            values = {k: canonical(v["v"], padded, nast) for k, v in decoded.items() if "v" in v}
             g = classes(values, lambda o: o, lambda a, b: first_difference(a, b, "", notes) is None)
             if len(g) > 1:
                 detail = first_difference(values[g[0][0]], values[g[1][0]]) or ""
@@ -732,6 +776,7 @@ def known_reason(known, source: str, kind: str, groups, outcomes) -> str | None:
             hit = {n for n, o in outcomes.items() if re.search(k["message"], o.get("e", ""))}
             if not hit or len([g for g in groups if set(g) - hit]) > 1:
                 continue
+        k["used"] = True
         return k["reason"]
     return None
 
@@ -764,7 +809,7 @@ def test_source(source: str, formats: dict[str, list[bytes]], languages, work: p
     try:
         ebm = dir / "source.ebm"
         try:
-            call([WORK_DIR / f"tool/ebmgen{EXE}", "-i", source, "-o", ebm])
+            call([TOOLS / f"ebmgen{EXE}", "-i", source, "-o", ebm])
         except (BuildError, sp.TimeoutExpired) as e:
             result["problems"].append(("ebmgen", str(e)))
             return result
@@ -777,9 +822,14 @@ def test_source(source: str, formats: dict[str, list[bytes]], languages, work: p
             sub = dir / lang.name
             sub.mkdir()
             try:
-                commands = lang.build(ebm, sub, list(formats))
+                commands = lang.build(source if lang.reads_source else ebm, sub, list(formats))
                 for variant, command in commands.items():
                     outcomes[variant] = run_variant(command, case_file, len(cases), args)
+                refused = [f for i, (f, _) in enumerate(cases) if not commands or any(outcomes[v][i]["s"] == "refused" for v in commands)]
+                for f in dict.fromkeys(refused):
+                    result["problems"].append((lang.name, f"error: unsupported format {f}"))
+                for v in commands:
+                    outcomes[v] = [{"s": "not run"} if o["s"] == "refused" else o for o in outcomes[v]]
             except (BuildError, sp.TimeoutExpired) as e:
                 result["problems"].append((lang.name, str(e).replace(str(work), "")))
         padded = padded_fields(args.known, source)
@@ -838,6 +888,7 @@ def main():
                    help=f"comma separated, out of {','.join(LANGUAGES)}; default: %(default)s")
     p.add_argument("--source", action="append", help="<file.bgn>:<format>; used in place of test/inputs.json and cases/")
     p.add_argument("--input", action="append", default=[], help="hex of a seed for --source")
+    p.add_argument("--nast-dir", type=lambda x: pl.Path(x).resolve(), default=str(NAST_TOOLS), help="directory of nast2go and nast2ts (or NAST_BIN_DIR); default: %(default)s")
     p.add_argument("--seed", type=int, default=1)
     p.add_argument("--mutations", type=int, default=16, help="scale of the number of mutations for one seed")
     p.add_argument("--random", type=int, default=60, help="number of random inputs for one format")
@@ -851,7 +902,7 @@ def main():
     args = p.parse_args()
     args.known = load_known()
     # libebm.so and libfutils.so are next to the generators
-    os.environ["LD_LIBRARY_PATH"] = os.pathsep.join(filter(None, [str(WORK_DIR / "tool"), os.environ.get("LD_LIBRARY_PATH")]))
+    os.environ["LD_LIBRARY_PATH"] = os.pathsep.join(filter(None, [str(TOOLS), os.environ.get("LD_LIBRARY_PATH")]))
 
     began = time.monotonic()
     sources = select_sources(args)
@@ -896,13 +947,19 @@ def main():
             print()
     for (reason, name), n in sorted(known.items()):
         print(f"known: {name}: {reason} ({n} inputs)")
+    unused = 0
+    if not args.filter and not args.source and {x.name for x in languages} == set(LANGUAGES):
+        for k in args.known["differences"]:
+            if not k.get("used"):
+                unused += 1
+                print(f"UNUSED known.json: {k.get('source', 'all')}: {k['reason']}\n  no input shows this difference now; remove it")
     if args.json:
         args.json.write_text(json.dumps(all_groups, indent=1))
     for (name, text), langs in sorted(unsupported.items()):
         print(f"not supported by {','.join(langs)}: {name}: {text}")
     print(f"{len(sources)} sources, {sum(r['cases'] for r in results)} inputs {dict(stats)}: {new} groups of new differences, "
           f"{problems} problems, {time.monotonic() - began:.0f} s")
-    sys.exit(1 if new or problems else 0)
+    sys.exit(1 if new or problems or unused else 0)
 
 
 if __name__ == "__main__":

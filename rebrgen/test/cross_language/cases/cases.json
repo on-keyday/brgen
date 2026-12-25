@@ -7,6 +7,7 @@
     {"source": "signed_division.bgn", "format_name": "SignedDivision", "inputs": ["feaa", "ffaa", "fdaa"]},
     {"source": "signed_modulo.bgn", "format_name": "SignedModulo", "inputs": ["ffaa", "fcaa", "feaa"]},
     {"source": "signed_unsigned_compare.bgn", "format_name": "SignedUnsignedCompare", "inputs": ["ffffaa", "0101aa"]},
+    {"source": "signed_unsigned_compare.bgn", "format_name": "SignedUnsignedCompare64", "inputs": ["ffffffffffffffffffffffffffffffff0102", "00000000000000010000000000000001aa"]},
     {"source": "constant_out_of_range.bgn", "format_name": "ConstantOutOfRange", "inputs": ["80aa", "7faa"]},
     {"source": "huge_length.bgn", "format_name": "HugeLength", "inputs": ["ffffffffffffffff"]},
     {"source": "absent_union_member.bgn", "format_name": "AbsentUnionMember", "inputs": ["0300", "0102aabb", "020002aabb"]},

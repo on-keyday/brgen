@@ -1,8 +1,9 @@
 {
     "differences": [
         {
-            "reason": "ebm2ts without --use-bigint rejects an integer above 2^53",
-            "message": "is out of the range a number represents exactly"
+            "reason": "TypeScript without --use-bigint rejects an integer above 2^53",
+            "message": "is out of the range a number represents exactly",
+            "variants": ["ts", "nast-ts"]
         },
         {
             "reason": "the rest of a subrange that the inner format does not read: the check exists in Go (io.Reader) and in the encoders except C++ and C, which do not agree with each other on the bytes",
@@ -25,6 +26,51 @@
         {
             "reason": "the sign of a signed remainder is not decided: Python gives the sign of the divisor, the others the sign of the dividend",
             "source": "signed_modulo.bgn"
+        },
+        {
+            "reason": "ebmgen ignores input.xor, with a warning: the payload stays masked",
+            "source": "websocket.bgn",
+            "kinds": [
+                "field values"
+            ],
+            "variants": [
+                "nast-go-std",
+                "nast-go-slice",
+                "nast-ts",
+                "nast-ts-bigint"
+            ]
+        },
+        {
+            "reason": "the rule for arithmetic that does not fit in the type of its operands is not decided: Go wraps, Python and TypeScript do not, C++ depends on the integer promotion",
+            "source": "ipv6.bgn"
+        },
+        {
+            "reason": "the rule for arithmetic that does not fit in the type of its operands is not decided: Go wraps, Python and TypeScript do not, C++ depends on the integer promotion",
+            "source": "xz.bgn"
+        },
+        {
+            "reason": "the rule for arithmetic that does not fit in the type of its operands is not decided: Go wraps, Python and TypeScript do not, C++ depends on the integer promotion",
+            "source": "method_call.bgn"
+        },
+        {
+            "reason": "the rule for arithmetic that does not fit in the type of its operands is not decided: Go wraps, Python and TypeScript do not, C++ depends on the integer promotion",
+            "source": "method_clash.bgn"
+        },
+        {
+            "reason": "the rule for arithmetic that does not fit in the type of its operands is not decided: Go wraps, Python and TypeScript do not, C++ depends on the integer promotion",
+            "source": "byte_array_cast.bgn"
+        },
+        {
+            "reason": "the rule for arithmetic that does not fit in the type of its operands is not decided: Go wraps, Python and TypeScript do not, C++ depends on the integer promotion",
+            "source": "constant_out_of_range.bgn"
+        },
+        {
+            "reason": "the rule for arithmetic that does not fit in the type of its operands is not decided: Go wraps, Python and TypeScript do not, C++ depends on the integer promotion; nast2ts rejects the negative result of tcp_segment",
+            "source": "tcp_segment.bgn",
+            "variants": [
+                "nast-ts",
+                "nast-ts-bigint"
+            ]
         }
     ],
     "padded_fields": [
