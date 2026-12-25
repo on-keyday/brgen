@@ -1,0 +1,5 @@
+# WebSocket Ping frame with FIN=false: rejected, control frames MUST NOT be fragmented (RFC 6455 5.5)
+0 # FIN=false, RSV1-RSV3=false
+9 # Ping
+05 # Mask=false, PayloadLength=5
+68 65 6c 6c 6f # "hello"

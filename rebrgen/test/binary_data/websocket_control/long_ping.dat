@@ -1,0 +1,14 @@
+# WebSocket Ping frame with a payload of 126 bytes: rejected, all control frames MUST have a payload length of 125 bytes or less (RFC 6455 5.5)
+8 # FIN=true, RSV1-RSV3=false
+9 # Ping
+7e # Mask=false, PayloadLength=126
+00 7e # ExtendedPayloadLength = 126
+# payload (126 bytes)
+00 05 0a 0f 14 19 1e 23 28 2d 32 37 3c 41 46 4b
+50 55 5a 5f 64 69 6e 73 78 7d 82 87 8c 91 96 9b
+a0 a5 aa af b4 b9 be c3 c8 cd d2 d7 dc e1 e6 eb
+f0 f5 fa ff 04 09 0e 13 18 1d 22 27 2c 31 36 3b
+40 45 4a 4f 54 59 5e 63 68 6d 72 77 7c 81 86 8b
+90 95 9a 9f a4 a9 ae b3 b8 bd c2 c7 cc d1 d6 db
+e0 e5 ea ef f4 f9 fe 03 08 0d 12 17 1c 21 26 2b
+30 35 3a 3f 44 49 4e 53 58 5d 62 67 6c 71

@@ -18,6 +18,10 @@ format Frame:
     Opcode.is_defined == true
     Mask :u1
     PayloadLength :u7
+    # all control frames MUST have a payload length of 125 bytes or less and MUST NOT be fragmented (RFC 6455 5.5)
+    if Opcode == OpCode.ConnectionClose || Opcode == OpCode.Ping || Opcode == OpCode.Pong:
+        FIN == 1
+        PayloadLength <= 125
     # the minimal number of bytes MUST be used to encode the length (RFC 6455 5.2)
     match PayloadLength:
         126:

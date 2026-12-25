@@ -1,0 +1,15 @@
+# WebSocket Close frame with the largest payload of a control frame, 125 bytes (RFC 6455 5.5, 5.5.1):
+# status code 1000 and 123 bytes of reason
+8 # FIN=true, RSV1-RSV3=false
+8 # ConnectionClose
+7d # Mask=false, PayloadLength=125
+03 e8 # status code 1000
+# reason (123 bytes of "a")
+61 61 61 61 61 61 61 61 61 61 61 61 61 61 61 61
+61 61 61 61 61 61 61 61 61 61 61 61 61 61 61 61
+61 61 61 61 61 61 61 61 61 61 61 61 61 61 61 61
+61 61 61 61 61 61 61 61 61 61 61 61 61 61 61 61
+61 61 61 61 61 61 61 61 61 61 61 61 61 61 61 61
+61 61 61 61 61 61 61 61 61 61 61 61 61 61 61 61
+61 61 61 61 61 61 61 61 61 61 61 61 61 61 61 61
+61 61 61 61 61 61 61 61 61 61 61
