@@ -774,6 +774,27 @@ DEFINE_VISITOR(entry_before) {
             }
             return CODE(wrapped);
         }
+        // An unsigned value cast to a narrower unsigned type keeps its low bits,
+        // as the cast of the EBM does; `x as base.u16` alone is rejected unless
+        // the prover knows x fits: `((x & (2^W - 1)) as T)`, W the Wuffs width
+        // of the target.
+        {
+            auto source_type = ctx.get_field<"body.type">(tctx.type_cast_desc.source_expr);
+            auto sk = source_type ? ctx.get_field<"body.kind">(*source_type) : nullptr;
+            auto ss = source_type ? ctx.get_field<"body.size">(*source_type) : nullptr;
+            auto tk = ctx.get_field<"body.kind">(tctx.type);
+            auto ts = ctx.get_field<"body.size">(tctx.type);
+            // USIZE (a count or an offset) is written base.u64.
+            if (sk && tk && ts && (*sk == ebm::TypeKind::USIZE || (*sk == ebm::TypeKind::UINT && ss)) &&
+                *tk == ebm::TypeKind::UINT) {
+                auto sw = *sk == ebm::TypeKind::USIZE ? std::optional<size_t>(64) : ebm2wuffs::wuffs_int_width(ss->value());
+                auto tw = ebm2wuffs::wuffs_int_width(ts->value());
+                if (sw && tw && *tw < *sw) {
+                    auto mask = std::format("0x{:X}", (std::uint64_t(1) << *tw) - 1);
+                    return CODE("((", source_expr.to_writer(), " & ", mask, ") as ", target_type.to_writer(), ")");
+                }
+            }
+        }
         return CODE("(", source_expr.to_writer(), " as ", target_type.to_writer(), ")");
     };
 
