@@ -16,6 +16,11 @@ std::unordered_map<std::uint64_t, std::vector<CodeWriter>> struct_typed_fields;
 // method's receiver instead, mapped to the name of that field: see
 // struct_definition_close_wrapper.
 std::unordered_map<std::uint64_t, std::string> lifted_locals;
+// A reference to an element of an array of a struct (`tmp60` naming
+// `tmp63[i]`, VARIABLE_DECL id) mapped to that element: the reference is a
+// lifted struct field used as a scratch, copied to the element after a decode
+// and from it before an encode. See variable_decl_custom and call_custom.
+std::unordered_map<std::uint64_t, std::string> element_scratch;
 // Functions outside a format (`fn f(...)` at the top level). Wuffs resolves a
 // bare name only to a const or a status, so such a function is written as a
 // `pri func S.f` of every struct S whose methods call it, and called as

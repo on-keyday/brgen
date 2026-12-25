@@ -279,6 +279,10 @@ DEFINE_VISITOR(entry_before) {
                     if (vctx.var_decl.decl_kind() == ebm::VariableDeclKind::CONSTANT) {
                         return {};  // emitted in place as `pub const`, not hoisted
                     }
+                    if (vctx.var_decl.is_reference() &&
+                        vctx.get_kind(vctx.var_decl.var_type) == ebm::TypeKind::ARRAY) {
+                        return {};  // another name of a row; see variable_decl_custom
+                    }
                     // Fallible-call results carry an encoder/decoder return type
                     // that has no Wuffs declaration form; they are emitted as a
                     // direct `?`-call, so do not hoist a `var` for them.
@@ -289,11 +293,23 @@ DEFINE_VISITOR(entry_before) {
                     }
                     MAYBE(vtype, vctx.visit(vctx.var_decl.var_type));
                     auto tk = vctx.get_kind(vctx.var_decl.var_type);
+                    bool struct_typed = tk && is_wuffs_struct_kind(*tk);
+                    // An array of a struct (`array[2] Point`) cannot live across a
+                    // suspension either, so it is lifted like a struct. Its elements
+                    // are never initialized (Wuffs initializes a struct field, not
+                    // the structs in an array field), so they are only stored into
+                    // and read through a scratch; see element_scratch.
+                    if (tk && *tk == ebm::TypeKind::ARRAY) {
+                        if (auto elem = vctx.template get_field<"body.element_type">(vctx.var_decl.var_type)) {
+                            auto ek = vctx.get_kind(*elem);
+                            struct_typed = ek && is_wuffs_struct_kind(*ek);
+                        }
+                    }
                     result.vars.push_back(HoistedVar{
                         .id = vctx.item_id,
                         .name = std::string(vctx.identifier()),
                         .type = vtype.to_string(),
-                        .struct_typed = tk && is_wuffs_struct_kind(*tk),
+                        .struct_typed = struct_typed,
                     });
                     // The initializer may itself be a statement-bearing expression
                     // owning further temps; descend into it.
@@ -1197,7 +1213,7 @@ DEFINE_VISITOR(entry_before) {
     // private_impl and the C does not compile once the struct has a
     // private_data at all (any coroutine with locals has one).
     //
-    // A local variable of a struct type in a method is moved into the receiver's
+    // A local variable of a struct type (or an array of one) in a method is moved into the receiver's
     // extra-field list too, as `ebm2wuffs_local_<name>`: a local is zeroed but never
     // initialized, so a call of its coroutine fails with "initialize not called",
     // while a field is initialized together with the struct. See lifted_locals.
@@ -1744,6 +1760,30 @@ DEFINE_VISITOR(entry_before) {
             w.writeln(call.to_writer());
             return w;
         }
+        // A reference to an element of an array of a struct is its lifted scratch
+        // field. Copying the element in here would overwrite the scratch's
+        // initialized state with the element's zero one ("initialize not
+        // called"), so the copies are made around the call instead (call_custom).
+        // A copy costs one element.
+        if (vctx.var_decl.is_reference()) {
+            // A reference to a row of an array of arrays (`grid[i]`) is the row
+            // itself: the default maps its name to the initializer, so the
+            // elements are stored into the row and not into a copy of it.
+            if (vctx.get_kind(vctx.var_decl.var_type) == ebm::TypeKind::ARRAY) {
+                return pass;
+            }
+            if (auto lifted = vctx.config().lifted_locals.find(get_id(vctx.item_id));
+                lifted != vctx.config().lifted_locals.end() &&
+                vctx.get_kind(vctx.var_decl.initial_value) == ebm::ExpressionKind::INDEX_ACCESS) {
+                CodeWriter w;
+                auto add = vctx.add_writer();
+                MAYBE(elem, vctx.visit(vctx.var_decl.initial_value));
+                MAYBE(got, vctx.get_writer());
+                w.write(std::move(got.get()));
+                vctx.config().element_scratch[get_id(vctx.item_id)] = elem.to_string();
+                return w;
+            }
+        }
         // Local var: the declaration is hoisted to the function top
         // (function_body_prologue); keep only the assignment here. A default-value
         // initializer is redundant because Wuffs zero-initializes declared vars.
@@ -2005,6 +2045,23 @@ DEFINE_VISITOR(entry_before) {
             receiver = base_str.to_string();
         }
         std::vector<std::string> copy_in, copy_out;
+        // The receiver is the scratch of an array element (element_scratch): a
+        // decode fills the scratch and then the element; an encode reads the
+        // element through the scratch.
+        if (auto base = cctx.get_field<"body.base">(cctx.call_desc.callee);
+            fn && base && suffix == "?" && cctx.get_kind(cctx.call_desc.callee) == ebm::ExpressionKind::MEMBER_ACCESS) {
+            if (auto base_id = cctx.get_field<"body.id">(*base)) {
+                auto& scratch = cctx.config().element_scratch;
+                if (auto found = scratch.find(get_id(from_weak(*base_id))); found != scratch.end()) {
+                    if (fn->kind == ebm::FunctionKind::DECODE) {
+                        copy_out.push_back(std::format("{} = {}", found->second, receiver));
+                    }
+                    else {
+                        copy_in.push_back(std::format("{} = {}", receiver, found->second));
+                    }
+                }
+            }
+        }
         size_t i = 0;  // indexes EBM params (excludes the synthetic dst)
         for (auto& arg : cctx.call_desc.arguments.container) {
             MAYBE(arg_str, cctx.visit(arg));
@@ -2040,7 +2097,7 @@ DEFINE_VISITOR(entry_before) {
             i++;
         }
         w.write(")");
-        if (copy_in.empty()) {
+        if (copy_in.empty() && copy_out.empty()) {
             return Result(std::move(w));
         }
         CodeWriter with_copies;
