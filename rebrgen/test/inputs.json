@@ -3510,5 +3510,21 @@
         "source": "$WORK_DIR/../example/arp.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "real_icmpv6_packet_too_big",
+        "binary": "$WORK_DIR/test/binary_data/real_files/icmpv6_packet_too_big.dat",
+        "format_name": "ICMPv6Packet",
+        "source": "$WORK_DIR/../example/icmp.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "real_icmpv6_packet_too_big_cut",
+        "binary": "$WORK_DIR/test/binary_data/real_files/icmpv6_packet_too_big_cut.dat",
+        "format_name": "ICMPv6Packet",
+        "source": "$WORK_DIR/../example/icmp.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]

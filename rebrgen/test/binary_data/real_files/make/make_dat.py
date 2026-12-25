@@ -97,6 +97,8 @@ def main():
         write_dat("icmp_echo_reply.dat", r("icmp_echo_reply.bin"), made.format("RFC 792 (Echo Reply)", "the reply to it"))
         write_dat("icmp_timestamp.dat", r("icmp_timestamp.bin"), made.format("RFC 792 (Timestamp)", "a timestamp request,\noriginate timestamp 3600000 ms"))
         write_dat("icmpv6_echo.dat", r("icmpv6_echo.bin"), made.format("RFC 4443 §4.1 (Echo Request)", "identifier 0x1234,\nsequence 1, data \"brgen\"; the checksum, over a pseudo-header (§2.3), is left 0"))
+        write_dat("icmpv6_packet_too_big.dat", r("icmpv6_packet_too_big.bin"), made.format("RFC 4443 §3.2 (Packet Too Big)", "MTU 1280,\nthen 8 bytes of the packet that was too big; the checksum is left 0"))
+        write_dat("icmpv6_packet_too_big_cut.dat", r("icmpv6_packet_too_big.bin")[:6], made.format("RFC 4443 §3.2 (Packet Too Big)", "the packet\ncut after 6 bytes (in the MTU)"))
         write_dat("arp_request.dat", r("arp_request.bin"), made.format("RFC 826", "an Ethernet / IPv4 request for 192.0.2.2\nfrom 192.0.2.1"))
         write_dat("arp_reply.dat", r("arp_reply.bin"), made.format("RFC 826", "the reply to it"))
         write_dat("arp_cut.dat", r("arp_request.bin")[:20], made.format("RFC 826", "the request cut after 20 bytes\n(in the target hardware address)"))
