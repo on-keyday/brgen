@@ -789,6 +789,21 @@ DEFINE_VISITOR(entry_before) {
                             source_expr.to_writer(), source_type.body.kind == ebm::TypeKind::INT ? "))" : "", "))))");
             }
         }
+        // `u8(x)` takes the low bits, and @intCast panics if the value does not fit
+        if (cast_can_lose_bits(tctx, tctx.type, tctx.type_cast_desc.source_expr)) {
+            MAYBE(source_type, ctx.get(tctx.type_cast_desc.from_type));
+            const bool from_signed = source_type.body.kind == ebm::TypeKind::INT;
+            const auto source_size = source_type.body.size() ? source_type.body.size()->value() : 64;
+            const auto target_size = ctx.get(tctx.type)->body.size()->value();
+            const bool to_unsigned = ctx.is(ebm::TypeKind::UINT, tctx.type);
+            if (to_unsigned && from_signed && source_size < target_size) {
+                return CODE("@as(", target_type.to_writer(), std::format(", @bitCast(@as(i{}, ", target_size), source_expr.to_writer(), ")))");
+            }
+            if (to_unsigned && source_size > target_size) {
+                const auto bits = from_signed ? std::format("@as(u{}, @bitCast({}))", source_size, source_expr.to_string()) : source_expr.to_string();
+                return CODE("@as(", target_type.to_writer(), ", @truncate(", bits, "))");
+            }
+        }
         auto cast_kind = tctx.type_cast_desc.cast_kind;
         // The getter and the setter of a member of a union that is a float of another size in
         // each arm convert the value between the type of the arm and the common type. What a

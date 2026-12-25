@@ -1683,6 +1683,13 @@ DEFINE_VISITOR(entry_before) {
     config.type_cast_custom = [convert_integer](Context_Expression_TYPE_CAST& ctx) -> expected<Result> {
         MAYBE(converted, convert_integer(ctx));
         MAYBE(extension, sign_extension_of_cast(ctx));
+        if (const auto mask = mask_of_cast(ctx)) {
+            MAYBE(w, ctx.get_writer());
+            MAYBE(int_type, ctx.visit(ctx.type));
+            auto masked = ebm2llvm::next_tmp(ctx);
+            w.get().writeln(masked, " = and ", int_type.to_writer(), " ", converted.to_writer(), ", ", std::to_string(*mask));
+            return Result(masked);
+        }
         if (!extension || extension->shift() == 0) {
             return converted;
         }

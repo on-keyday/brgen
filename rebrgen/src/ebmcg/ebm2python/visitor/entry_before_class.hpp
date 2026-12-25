@@ -387,12 +387,9 @@ def _bgn_remaining(stream):
 
     config.type_cast_custom = [](Context_Expression_TYPE_CAST& ctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
-        MAYBE(extension, sign_extension_of_cast(ctx));
-        if (extension) {
-            // An integer has no width here: take the low bits and give the sign bit its weight
-            MAYBE(source, ctx.visit(extension->source));
-            const std::uint64_t sign = std::uint64_t(1) << (extension->bits - 1);
-            return CODE(std::format("((({} & 0x{:x}) ^ 0x{:x}) - 0x{:x})", source.to_string(), sign | (sign - 1), sign, sign));
+        MAYBE(low_bits, low_bits_of_cast(ctx, [&](ebm::ExpressionRef source) { return ctx.visit(source); }));
+        if (low_bits) {
+            return CODE(*low_bits);
         }
         MAYBE(float_bits, float_field_bits(ctx));
         if (float_bits) {
@@ -402,13 +399,6 @@ def _bgn_remaining(stream):
             const std::string_view floating = float_bits->bits == 32 ? ">f" : ">d";
             return CODE(std::format("struct.unpack(\"{}\", struct.pack(\"{}\", {}))[0]", float_bits->to_float ? floating : integer,
                                     float_bits->to_float ? integer : floating, tidy_condition_brace(source.to_string())));
-        }
-        // The way back: a negative integer is its low bits as an unsigned one
-        MAYBE(cast_type, ctx.get(ctx.type));
-        const auto unsigned_size = cast_type.body.size();
-        if (cast_type.body.kind == ebm::TypeKind::UINT && ctx.is(ebm::TypeKind::INT, ctx.type_cast_desc.from_type) && unsigned_size && unsigned_size->value() <= 64) {
-            MAYBE(source, ctx.visit(ctx.type_cast_desc.source_expr));
-            return CODE(std::format("({} & 0x{:x})", source.to_string(), ~std::uint64_t(0) >> (64 - unsigned_size->value())));
         }
         return pass;
     };
