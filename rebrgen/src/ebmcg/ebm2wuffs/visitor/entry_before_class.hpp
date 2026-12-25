@@ -908,6 +908,20 @@ DEFINE_VISITOR(entry_before) {
                 return CodeWriter{};
             }
         }
+        // A func outside the base package cannot return a slice or anything
+        // else holding a pointer (lang/check/check.go: "returns a pointery
+        // type"), so such a function, e.g. the getter of a `[len]u8` in a match
+        // arm, cannot be written at all. A call of it fails the Wuffs check where
+        // it is called.
+        {
+            auto rk = fctx.get_field<"body.kind">(fctx.func_decl.return_type);
+            if (rk && *rk == ebm::TypeKind::PTR) {
+                rk = fctx.get_field<"body.pointee_type.body.kind">(fctx.func_decl.return_type);
+            }
+            if (rk && (*rk == ebm::TypeKind::VECTOR || *rk == ebm::TypeKind::PTR)) {
+                return CODELINE("// ", fctx.identifier(), ": Wuffs cannot return a slice from a func");
+            }
+        }
         // Other setter/getter kinds are omitted only when they bind to a
         // streamed vector field (no in-struct storage to read/write).
         if (is_setter_func(fctx.func_decl.kind) || is_getter_func(fctx.func_decl.kind)) {
