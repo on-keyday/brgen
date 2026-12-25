@@ -459,15 +459,15 @@ namespace ebmgen {
     }
 
     // an index that the comparison the user wrote sees as it is: an integer literal, or an
-    // unsigned integer narrower than 64 bits. ebm2go and ebm2java compare a u64 as a signed
-    // integer (`int(i) >= len(a)`), so `i >= a.length || a[i]` does not keep a big u64 out.
+    // unsigned integer of up to 64 bits. A comparison of a u64 with a length is done in u64
+    // (get_common_type), so `i >= a.length || a[i]` keeps a big u64 out in every target.
+    // A signed index is not: a negative one passes `i < a.length`.
     static bool is_unsigned_index(const std::shared_ptr<ast::Expr>& index) {
         if (auto lit = ast::as<ast::IntLiteral>(strip_paren(index))) {
-            auto v = lit->parse_as<std::uint64_t>();
-            return v && *v < (std::uint64_t(1) << 31);
+            return lit->parse_as<std::uint64_t>().has_value();
         }
         auto int_type = ast::as<ast::IntType>(index->expr_type);
-        return int_type && !int_type->is_signed && int_type->bit_size && *int_type->bit_size < 64;
+        return int_type && !int_type->is_signed && int_type->bit_size && *int_type->bit_size <= 64;
     }
 
     // whether `cond` being true makes the guard true (`available(x) && ..`, `i < a.length && ..`)
