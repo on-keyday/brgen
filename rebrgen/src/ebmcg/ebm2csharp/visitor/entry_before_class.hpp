@@ -378,6 +378,10 @@ DEFINE_VISITOR(entry_before) {
             return CODE("(-", std::to_string(*literal), "L)");
         }
         MAYBE(type, uctx.get(uctx.type));
+        if (literal && type.body.kind == ebm::TypeKind::INT && type.body.size()->value() <= 32 && *literal <= (std::uint64_t(1) << 31)) {
+            // `- 100u` is a long, which an int variable does not take
+            return CODE("(-", std::to_string(*literal), ")");
+        }
         if (type.body.kind != ebm::TypeKind::UINT || type.body.size()->value() <= 32) {
             return pass;
         }

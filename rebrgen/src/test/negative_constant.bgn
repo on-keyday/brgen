@@ -1,0 +1,31 @@
+# A negative constant is signed, with the smallest width that has the value. The bits of it
+# in an unsigned value are written with a cast.
+K ::= -2
+WIDE ::= -300
+DOZEN ::= 12
+
+format NegativeConstant:
+    small :i8
+    if small == K:
+        equal :u8(0x01)
+    if K < small:
+        above :u8(0x02)
+    wide :i16
+    match wide:
+        WIDE => is_wide :u8(0x03)
+        -2..=-1 => is_near :u8(0x04)
+    raw :u8
+    if raw == u8(-2):
+        is_cast :u8(0x05)
+    if raw == u8(K):
+        is_cast_of_name :u8(0x06)
+    if DOZEN > -10 && K < DOZEN:
+        always :u8(0x07)
+    fn count() -> i8:
+        v := -1
+        if raw == 1:
+            v = -100
+        return v
+    if count() == -100:
+        is_count :u8(0x08)
+    end :i8(-1)

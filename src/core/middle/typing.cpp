@@ -7,6 +7,7 @@
 #include "../ast/tool/eval.h"
 #include "size_eval.h"
 #include <core/ast/tool/compare.h>
+#include <core/ast/tool/constant.h>
 #include <algorithm>
 #include <list>
 #include <memory>
@@ -112,6 +113,29 @@ namespace brgen::middle {
             }
         }
 
+        // The smallest of i8, i16, i32 and i64 that has the value, if it is negative
+        std::shared_ptr<ast::IntType> negative_constant_type(const std::shared_ptr<ast::Expr>& expr) {
+            auto value = ast::tool::plain_constant(expr);
+            if (!value || *value >= 0) {
+                return nullptr;
+            }
+            for (size_t bit = 8; bit <= 64; bit *= 2) {
+                if (*value >= -(__int128(1) << (bit - 1))) {
+                    return std::make_shared<ast::IntType>(expr->loc, bit, ast::Endian::unspec, true);
+                }
+            }
+            error(expr->loc, "a negative constant below the minimum of i64 is not supported").report();
+        }
+
+        std::shared_ptr<ast::Type> type_of_definition(const std::shared_ptr<ast::Expr>& value) {
+            if (value->expr_type->node_type == ast::NodeType::int_literal_type || ast::as<ast::IntType>(value->expr_type)) {
+                if (auto negative = negative_constant_type(value)) {
+                    return negative;
+                }
+            }
+            return int_literal_to_int_type(value->expr_type);
+        }
+
         std::shared_ptr<ast::Type> int_literal_to_int_type(const std::shared_ptr<ast::Type>& base) {
             if (auto ty = ast::as<ast::IntLiteralType>(base)) {
                 auto aligned = ty->get_aligned_bit();
@@ -162,6 +186,11 @@ namespace brgen::middle {
             if (auto lit = ast::as<ast::IntLiteral>(expr)) {
                 auto bit_size = ast::IntLiteralType(ast::cast_to<ast::IntLiteral>(expr)).bit_size;
                 return bit_size && *bit_size <= *target->bit_size;
+            }
+            if (auto unary = ast::as<ast::Unary>(expr); unary && unary->op == ast::UnaryOp::minus_sign) {
+                // For an unsigned target, check_negative_constant reports it with the value
+                auto value = ast::tool::plain_constant(expr);
+                return value && *value < 0 && *target->bit_size <= 64 && *value >= -(__int128(1) << (*target->bit_size - 1));
             }
             if (auto paren = ast::as<ast::Paren>(expr)) {
                 return is_literal_fit_in(target, paren->expr);
@@ -368,14 +397,14 @@ namespace brgen::middle {
                 assert(left_ident);
                 assert(left_ident->usage == ast::IdentUsage::define_variable);
                 assert(left_ident->base.lock() == b);
-                left_ident->expr_type = int_literal_to_int_type(right->expr_type);
+                left_ident->expr_type = type_of_definition(right);
                 left_ident->constant_level = ast::ConstantLevel::variable;
             }
             else if (b->op == ast::BinaryOp::const_assign) {
                 assert(left_ident);
                 assert(left_ident->usage == ast::IdentUsage::define_const);
                 assert(left_ident->base.lock() == b);
-                left_ident->expr_type = int_literal_to_int_type(right->expr_type);
+                left_ident->expr_type = type_of_definition(right);
                 if (b->right->constant_level == ast::ConstantLevel::constant) {
                     left_ident->constant_level = ast::ConstantLevel::constant;
                 }
@@ -776,6 +805,19 @@ namespace brgen::middle {
             if (!lty || !rty) {
                 warn_not_typed(b);
                 return;  // not typed yet
+            }
+            if (op == ast::BinaryOp::equal || op == ast::BinaryOp::not_equal ||
+                op == ast::BinaryOp::less || op == ast::BinaryOp::less_or_eq ||
+                op == ast::BinaryOp::grater || op == ast::BinaryOp::grater_or_eq) {
+                const auto left_value = ast::tool::plain_constant(b->left);
+                const auto right_value = ast::tool::plain_constant(b->right);
+                if (left_value && right_value && (*left_value < 0 || *right_value < 0)) {
+                    // The unsigned type of a constant like `n ::= 20` is only the width that its value
+                    // needs, so two constants are compared by their values, not converted to each other.
+                    b->constant_level = ast::ConstantLevel::constant;
+                    b->expr_type = std::make_shared<ast::BoolType>(b->loc);
+                    return;
+                }
             }
             int_type_fitting(lty, rty);
             if (op == ast::BinaryOp::equal || op == ast::BinaryOp::not_equal) {

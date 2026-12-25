@@ -1161,6 +1161,15 @@ DEFINE_VISITOR(entry_before) {
                     MAYBE(v, ctx.visit(init_ref));
                     init_str = v.to_string();
                 }
+                else if (k == ebm::ExpressionKind::UNARY_OP) {
+                    MAYBE(uop, ctx.get_field<"uop">(init_ref));
+                    MAYBE(operand, ctx.get_field<"operand">(init_ref));
+                    if (uop != ebm::UnaryOp::minus_sign || ctx.get_kind(operand) != ebm::ExpressionKind::LITERAL_INT) {
+                        return unexpect_error("llvm global {}: non-constant initializer", ctx.identifier());
+                    }
+                    MAYBE(v, ctx.visit(operand));
+                    init_str = "-" + v.to_string();
+                }
                 else if (k != ebm::ExpressionKind::DEFAULT_VALUE) {
                     return unexpect_error("llvm global {}: non-constant initializer", ctx.identifier());
                 }

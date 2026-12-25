@@ -1,4 +1,5 @@
 #include "../converter.hpp"
+#include <core/ast/tool/constant.h>
 #include <core/ast/tool/ident.h>
 #include "core/ast/node/ast_enum.h"
 #include "core/ast/node/base.h"
@@ -945,9 +946,49 @@ namespace ebmgen {
         return std::make_pair(left, right);
     }
 
+    // The result of a comparison of two constants of which one is negative. No integer type fits
+    // both `n ::= 20` (u8) and `-10` (i8), so it is not left to the generated code.
+    static std::optional<bool> compare_negative_constant(const std::shared_ptr<ast::Binary>& node) {
+        switch (node->op) {
+            case ast::BinaryOp::equal:
+            case ast::BinaryOp::not_equal:
+            case ast::BinaryOp::less:
+            case ast::BinaryOp::less_or_eq:
+            case ast::BinaryOp::grater:
+            case ast::BinaryOp::grater_or_eq:
+                break;
+            default:
+                return std::nullopt;
+        }
+        const auto left = ast::tool::plain_constant(node->left);
+        const auto right = ast::tool::plain_constant(node->right);
+        if (!left || !right || (*left >= 0 && *right >= 0)) {
+            return std::nullopt;
+        }
+        switch (node->op) {
+            case ast::BinaryOp::equal:
+                return *left == *right;
+            case ast::BinaryOp::not_equal:
+                return *left != *right;
+            case ast::BinaryOp::less:
+                return *left < *right;
+            case ast::BinaryOp::less_or_eq:
+                return *left <= *right;
+            case ast::BinaryOp::grater:
+                return *left > *right;
+            default:
+                return *left >= *right;
+        }
+    }
+
     expected<void> ExpressionConverter::convert_expr_impl(const std::shared_ptr<ast::Binary>& node, ebm::ExpressionBody& body) {
         if (node->op == ast::BinaryOp::define_assign || node->op == ast::BinaryOp::const_assign) {
             return unexpect_error("define_assign/const_assign should be handled as a statement, not an expression");
+        }
+        if (auto result = compare_negative_constant(node)) {
+            body.kind = ebm::ExpressionKind::LITERAL_BOOL;
+            body.bool_value(*result ? 1 : 0);
+            return {};
         }
         EBMA_CONVERT_EXPRESSION(left_ref, node->left);
         ebm::ExpressionRef right_ref;
@@ -1169,9 +1210,34 @@ namespace ebmgen {
         return {};
     }
 
+    // The value of a cast like `u8(-2)` or `u8(K)` with `K ::= -2`: 254. Go, C#, Rust and Zig refuse to
+    // convert a negative constant to an unsigned type, and an integer of Python or Ruby stays negative.
+    static std::optional<std::uint64_t> negative_constant_as_unsigned(const std::shared_ptr<ast::Cast>& node) {
+        auto type = ast::as<ast::IntType>(node->expr_type);
+        if (!type || type->is_signed || !type->bit_size || *type->bit_size == 0 || *type->bit_size > 64) {
+            return std::nullopt;
+        }
+        const auto value = ast::tool::plain_constant(node->arguments[0]);
+        if (!value || *value >= 0) {
+            return std::nullopt;
+        }
+        return std::uint64_t(*value) & (~std::uint64_t(0) >> (64 - *type->bit_size));
+    }
+
     expected<void> ExpressionConverter::convert_expr_impl(const std::shared_ptr<ast::Cast>& node, ebm::ExpressionBody& body) {
         if (node->arguments.size() == 0) {
             body.kind = ebm::ExpressionKind::DEFAULT_VALUE;
+            return {};
+        }
+        if (const auto bits = negative_constant_as_unsigned(node)) {
+            if (const auto small = varint(*bits)) {
+                body.kind = ebm::ExpressionKind::LITERAL_INT;
+                body.int_value(*small);
+            }
+            else {
+                body.kind = ebm::ExpressionKind::LITERAL_INT64;
+                body.int64_value(*bits);
+            }
             return {};
         }
         body.kind = ebm::ExpressionKind::TYPE_CAST;
