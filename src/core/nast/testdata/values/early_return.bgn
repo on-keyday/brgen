@@ -1,0 +1,45 @@
+# A return ends the format. The fields after it are there, with a zero value.
+
+format EarlyInner:
+    a :u8
+    b :[a]u8
+
+format EarlyReturn:
+    k :u8
+    if k == 1:
+        return
+    n :u16
+    in :EarlyInner
+    list :[n]EarlyInner
+    pair :[2]u16
+    high :u3
+    low :u5
+    tail :[..]u8
+
+format EarlyBranch:
+    k :u8
+    if k == 1:
+        return
+    match k:
+        2 => p :u8
+        3:
+            q :u8
+            if q == 0:
+                return
+            r :u8
+        .. => t :u16
+    z :u8
+
+format EarlyOwnDecode:
+    k :u8
+    v :u16
+    fn decode():
+        k = u8(input.get())
+        if k == 0:
+            return
+        v = u16(input.get())
+    fn encode():
+        output.put(k)
+        if k == 0:
+            return
+        output.put(u8(v))

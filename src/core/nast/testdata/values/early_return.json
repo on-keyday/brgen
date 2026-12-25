@@ -1,0 +1,10 @@
+[
+    ["EarlyReturn", "01", {"k": 1, "n": 0, "in": {"a": 0, "b": ""}, "list": [], "pair": [0, 0], "high": 0, "low": 0, "tail": ""}],
+    ["EarlyReturn", "02000101610000010002ff", {"k": 2, "n": 1, "in": {"a": 1, "b": "61"}, "list": [{"a": 0, "b": ""}], "pair": [1, 2], "high": 7, "low": 31, "tail": ""}],
+    ["EarlyBranch", "01", {"k": 1, "z": 0}],
+    ["EarlyBranch", "0300", {"k": 3, "q": 0, "r": 0, "z": 0}],
+    ["EarlyBranch", "03010509", {"k": 3, "q": 1, "r": 5, "z": 9}],
+    ["EarlyBranch", "020709", {"k": 2, "p": 7, "z": 9}],
+    ["EarlyOwnDecode", "00", {"k": 0, "v": 0}],
+    ["EarlyOwnDecode", "0105", {"k": 1, "v": 5}]
+]

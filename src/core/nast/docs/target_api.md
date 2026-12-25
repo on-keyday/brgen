@@ -164,6 +164,8 @@
     表せない整数は `RangeError`
   - どの腕も宣言しない field を分岐の外から読むと、decode / encode の失敗 (`DecodeError` /
     `EncodeError`)。fn の中で読んだ時は `RangeError`
+  - format の途中の `return` で終わった時、後ろの field は 0 にあたる値、後ろの分岐は
+    `$kind: null` (どの腕でもない。Go の nil と同じ)
   - enum の field の型は閉じた literal の union (ebm2ts と同じ)。知らない値も decode はするが、
     型の上では表れない
   - 「既存の値に読む」形 (決めたこと 3) は TS では出さない

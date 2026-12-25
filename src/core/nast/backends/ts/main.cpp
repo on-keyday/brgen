@@ -2849,6 +2849,9 @@ namespace {
             return {};
         }
 
+        // 途中の return の前に、まだ読んでいない field を埋める (UnreadFields)。
+        std::function<expected<void>(CodeWriter&, Node<Statement>)> fill_unread;
+
         expected<void> flow(Node<Statement> s) {
             if (s.as_any<Break>()) {
                 w.writeln("break;");
@@ -2859,6 +2862,12 @@ namespace {
             else {
                 if (s.as_any<Return>().ref(a)->expr) {
                     return unexpect_loc_error(s, "return with a value in encode / decode");
+                }
+                if (mode == Mode::read && fill_unread) {
+                    auto r = fill_unread(w, s);
+                    if (!r) {
+                        return r;
+                    }
                 }
                 w.writeln(mode == Mode::read ? "return v;" : "return;");
             }
@@ -3652,6 +3661,115 @@ namespace {
         }
     }
 
+    // format の本体の途中の return (fn の中は見ない)。
+    std::vector<Node<Return>> early_returns(Arena& a, NodeAny n) {
+        std::vector<Node<Return>> out;
+        std::function<void(NodeAny)> walk = [&](NodeAny x) {
+            if (!x || x.as_any<Function>() || x.as_any<Type>() || x.as_any<Format>()) {
+                return;
+            }
+            if (auto r = x.as_any<Return>()) {
+                out.push_back(r);
+            }
+            traverse(a, x, walk);
+        };
+        walk(n);
+        return out;
+    }
+
+    bool is_after(Arena& a, NodeAny x, NodeAny y) {
+        return x.ref(a).loc().pos.begin > y.ref(a).loc().pos.begin;
+    }
+
+    bool contains(Arena& a, NodeAny outer, NodeAny inner) {
+        bool found = false;
+        visit_all(a, outer, [&](NodeAny x) { found = found || x.id() == inner.id(); });
+        return found;
+    }
+
+    // 途中の return より後ろの分岐は、どの腕にも入らないことがある。
+    void allow_unread(Arena& a, Shape& s, const std::vector<Node<Return>>& returns) {
+        for (auto& v : s.variants) {
+            bool skipped = std::ranges::any_of(returns, [&](auto r) { return is_after(a, v.branch, r) && !contains(a, v.branch, r); });
+            if (skipped && std::ranges::none_of(v.arms, [](auto& arm) { return arm.label == "null"; })) {
+                v.arms.push_back(VariantArm{"null", {}});
+            }
+            for (auto& arm : v.arms) {
+                allow_unread(a, arm.shape, returns);
+            }
+        }
+    }
+
+    // t の 0 にあたる値。default_value と違い、format の値も作る (Go の zero value と同じ物)。
+    expected<std::string> zero_value(TsPrinter& p, Node<Type> t, std::set<std::uint32_t> open = {}) {
+        auto& a = p.a;
+        t = strip_wrappers(a, t);
+        if (auto arr = t.as_any<ArrayType>()) {
+            auto elem = strip_wrappers(a, arr.ref(a)->element_type);
+            auto len = arr.ref(a)->length;
+            auto n = len && !len.as_any<Range>() ? const_uint(a, p.tables, len) : std::nullopt;
+            if (n && elem.as_any<StructType>()) {
+                MAYBE(e, zero_value(p, elem, open));
+                return std::format("Array.from({{ length: {} }}, () => ({}))", *n, e);
+            }
+        }
+        auto st = t.as_any<StructType>();
+        auto f = st ? st.ref(a)->base.as_any<Format>() : Node<Format>{};
+        if (!f) {
+            return p.default_value(t);
+        }
+        if (!open.insert(f.id()).second) {
+            return unexpect_loc_error(t, "no default value for {}, which holds itself, in TypeScript", name_of(a, f));
+        }
+        MAYBE(shape, value_shape(p, f.ref(a)->body));
+        std::string text;
+        for (auto& m : shape.members) {
+            if (!m.optional) {
+                MAYBE(v, zero_value(p, m.type_node, open));
+                text += std::format("{}{}: {}", text.empty() ? "" : ", ", field_name(m.name), v);
+            }
+        }
+        for (auto& v : shape.variants) {
+            text += std::format("{}{}: null", text.empty() ? "" : ", ", v.key);
+        }
+        text = text.empty() ? "{}" : "{ " + text + " }";
+        return shape.variants.empty() ? text : std::format("({} as unknown as {})", text, type_name_of(name_of(a, f)));
+    }
+
+    // ret で終わる時に、まだ読んでいない field と分岐を埋める。型はどれも在ると言うので、
+    // undefined のままだと、使う所で落ちるか黙って NaN になる。scope は s の field を探す所。
+    expected<void> fill_unread(TsPrinter& p, CodeWriter& w, const Shape& s, NodeAny scope, Node<Statement> ret, bool in_arm = false) {
+        auto& a = p.a;
+        for (auto& m : s.members) {
+            bool unread = std::ranges::any_of(m.leaves, [&](auto f) { return is_after(a, f, ret) && contains(a, scope, f); });
+            if (m.optional || !unread) {
+                continue;
+            }
+            MAYBE(v, zero_value(p, m.type_node));
+            auto name = field_name(m.name);
+            w.writeln(in_arm ? std::format("(v as {{ {}: {} }}).{}", name, m.type, name) : "v." + name, " ??= ", v, ";");
+        }
+        for (auto& v : s.variants) {
+            if (contains(a, v.branch, ret)) {
+                for (auto& blk : v.branch.ref(a)->blocks) {
+                    if (!contains(a, blk, ret)) {
+                        continue;
+                    }
+                    for (auto& arm : v.arms) {
+                        auto r = fill_unread(p, w, arm.shape, blk, ret, true);
+                        if (!r) {
+                            return r;
+                        }
+                    }
+                }
+            }
+            else if (is_after(a, v.branch, ret) && contains(a, scope, v.branch)) {
+                w.writeln("(v as { ", v.key, ": string | null }).", v.key, " = null;");
+            }
+        }
+        return {};
+    }
+
     expected<Emitted> emit_format(Arena& a, SideTables& tables, Node<Format> fmt, const TsConfig& conf, Helpers& used, const LocalNames::Set& globals, bool no_range_check) {
         TsPrinter p{.a = a, .tables = tables, .lc = lowering::Context{a, tables}, .use_bigint = conf.use_bigint, .used_to_number = &used.to_number, .used_safe_int = &used.safe_int, .used_present = &used.present, .used_check_kind = &used.check_kind, .unions = &used.unions, .self_format = fmt};
         auto* state = tables.table<FormatState>().get(fmt);
@@ -3693,6 +3811,7 @@ namespace {
         auto name = type_name_of(name_of(a, fmt));
         auto fn = fn_suffix(name);
         MAYBE(shape, value_shape(p, fmt.ref(a)->body));
+        allow_unread(a, shape, early_returns(a, fmt.ref(a)->body));
         if ((custom_decode || custom_encode) && !shape.variants.empty()) {
             // 手で書いた decode がどの腕の値を作ったかは、生成器には分からない。
             return unexpect_loc_error(shape.variants.front().branch, "fields that differ between the cases of a branch, in a format with its own encode / decode fn");
@@ -3721,6 +3840,9 @@ namespace {
             p.mode = mode;
             TsCodec g{p, w, mode};
             g.no_range_check = no_range_check;
+            if (!custom) {
+                g.fill_unread = [&](CodeWriter& out, Node<Statement> ret) { return fill_unread(p, out, shape, fmt.ref(a)->body, ret); };
+            }
             if (custom) {
                 MAYBE_VOID(r, g.run_custom(custom, decode));
             }
@@ -3753,13 +3875,13 @@ namespace {
             }
             w.writeln("}");
         };
-        // 手で書いた decode は配列に要素を足していくので、空の配列から始める。
+        // 手で書いた decode は、配列に要素を足していき、代入しない field があってもよい。
         std::string init = "{}";
         if (custom_decode) {
             std::string fields;
             for (auto& m : shape.members) {
-                if (auto arr = strip_wrappers(a, m.type_node).as_any<ArrayType>(); arr && !m.optional) {
-                    MAYBE(dv, p.default_value(m.type_node));
+                if (!m.optional) {
+                    MAYBE(dv, zero_value(p, m.type_node));
                     fields += std::format("{}{}: {}", fields.empty() ? "" : ", ", field_name(m.name), dv);
                 }
             }
