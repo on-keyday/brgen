@@ -688,8 +688,9 @@ enum LengthCheckType:
     :u8
     ENCODE_VECTOR_LENGTH
     SETTER_VECTOR_LENGTH
+    ENCODE_INT_RANGE # an integer (or enum) written by encode must fit in the width of its field; expected_length is nil because the range follows from the type of the field
 
-format LengthCheck: # marker statement for length check context (e.g., vector length check, string length check)
+format LengthCheck: # marker statement for length check context (e.g., vector length check, string length check). Besides lengths, it also carries the range check of an integer written by encode
     target :ExpressionRef # Expression to check length of (e.g., vector or string)
     expected_length :ExpressionRef # Expected length expression
     related_field :WeakStatementRef # Reference to the field that this check relates to (for error messages)
