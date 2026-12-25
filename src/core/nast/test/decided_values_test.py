@@ -86,6 +86,33 @@ REJECTED = [(f"format A:\n    x :u8\n    {line}\n", 3 + extra, NEGATIVE + value)
 ACCEPTED = "format A:\n    x :i8\n    x == -1\n    fn f():\n        return\n    fn g() -> i8:\n        return -1\n"
 
 
+SKIPPED_CONSTS = """\
+A ::= B
+B ::= C
+C ::= B
+Fine ::= 3
+format UsesSkipped:
+    x :u8
+    x == A
+format UsesFine:
+    x :u8
+    x == Fine
+"""
+
+
+def check_skipped_consts(tool):
+    # 出せない定数と、それを使う物は、どちらも理由を言って飛ばす。使わない物は出る
+    with tempfile.TemporaryDirectory() as d:
+        source = pathlib.Path(d) / "a.bgn"
+        source.write_text(SKIPPED_CONSTS)
+        r = subprocess.run([str(tool), "-i", str(source)], capture_output=True, text=True)
+    got = {l.split("skipped ")[1].split(":")[0] for l in r.stderr.splitlines() if "skipped " in l}
+    problems = [] if got == {"constant A", "constant B", "constant C", "UsesSkipped"} else [f"skipped {sorted(got)}"]
+    if "UsesFine" not in r.stdout:
+        problems.append("UsesFine is missing")
+    return problems
+
+
 def check_values(lang, tool, source):
     cases, want = [], []
     for name, good, bad in CASES:
@@ -130,7 +157,7 @@ def main():
     lang = sys.argv[1]
     tool, source = (pathlib.Path(p).resolve() for p in sys.argv[2:4])
     count, problems = check_values(lang, tool, source)
-    problems += check_rejected(tool)
+    problems += check_rejected(tool) + check_skipped_consts(tool)
     for p in problems:
         print(p)
     print(f"{lang}: {count} inputs, {len(REJECTED)} rejected sources, {len(problems)} problems")

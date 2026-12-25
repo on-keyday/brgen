@@ -402,11 +402,38 @@ namespace {
         bool fails = false;
     };
 
+    // 定数の値を辿ると自分へ戻るか。戻るものは初期化できない (Go と同じく外す)。
+    bool reaches_itself(Arena& a, SideTables& tables, Node<VariableDefinition> def) {
+        bool cyclic = false;
+        std::set<std::uint32_t> visited;
+        std::vector<NodeAny> stack{def.ref(a)->value};
+        while (!stack.empty() && !cyclic) {
+            auto cur = stack.back();
+            stack.pop_back();
+            visit_all(a, cur, [&](NodeAny x) {
+                if (auto r = x.as_any<Reference>()) {
+                    auto* res = tables.table<Resolution>().get(r.ref(a)->name);
+                    if (auto d2 = res ? res->target.as_any<VariableDefinition>() : Node<VariableDefinition>{}) {
+                        if (d2 == def) {
+                            cyclic = true;
+                        }
+                        else if (visited.insert(d2.id()).second) {
+                            stack.push_back(d2.ref(a)->value);
+                        }
+                    }
+                }
+                return !cyclic;
+            });
+        }
+        return cyclic;
+    }
+
     struct UnionTables {
         std::map<std::uint32_t, Place> places;     // field から
         std::map<std::uint32_t, ArmEntry> arms;    // 腕の body から
         std::map<std::uint32_t, ArmEntry> no_arm;  // 分岐から。どの腕にも入らない時
         std::vector<Node<Field>> ranges;           // 平らにした、腕によって幅の違う整数
+        std::map<std::uint32_t, std::string> dead_consts;  // 出せない定数の定義から、その理由
     };
 
     struct TsPrinter {
@@ -996,6 +1023,9 @@ namespace {
                 auto recv = receivers.empty() ? std::string("v") : receivers.back();
                 return Val{field_text(recv, name, place_of(f)), repr_of_field(f)};
             }
+            if (unions && unions->dead_consts.contains(target.id())) {
+                return unexpect_loc_error(e, "uses constant {}, which was skipped", name);
+            }
             if (target.as_any<VariableDefinition>() || target.as_any<Parameter>() || target.as_any<StateVariable>()) {
                 return Val{names.of(name), repr_of(e)};
             }
@@ -1125,6 +1155,13 @@ namespace {
                 }
                 if (l.r.k == Repr::K::bool_ || r.r.k == Repr::K::bool_ || !l.r.is_int() || !r.r.is_int()) {
                     return Val{place(l, left_of(br->op)) + " " + op + " " + place(r, right_of(br->op)), boolr, br->op};
+                }
+                // enum の値は member に無い数でもありうるが、TS の型は member だけなので、
+                // 数と比べる所では number / bigint として読む。
+                for (auto [x, y] : {std::pair{&l, &r}, std::pair{&r, &l}}) {
+                    if (!x->r.enum_name.empty() && x->r.k != Repr::K::lit && y->r.k == Repr::K::lit && y->r.enum_name.empty()) {
+                        *x = Val{std::format("({} as {})", x->text, x->r.k == Repr::K::big ? "bigint" : "number"), x->r};
+                    }
                 }
                 if (l.r.k == Repr::K::big || r.r.k == Repr::K::big) {
                     return Val{place(l, to_big(l), left_of(br->op)) + " " + op + " " + place(r, to_big(r), right_of(br->op)), boolr, br->op};
@@ -3955,6 +3992,29 @@ NAST_BACKEND_ENTRY(TsConfig) {
                 }
             }
             place_merged(p, used.unions);
+            // 出せない定数 (自分へ戻る、綴れない)。それを使う定数も出せないので、増えなくなるまで回す。
+            auto& dead = used.unions.dead_consts;
+            for (bool changed = true; changed;) {
+                changed = false;
+                for (auto m : modules) {
+                    for (auto& s : m.ref(a)->statements) {
+                        auto def = s.as_any<VariableDefinition>();
+                        if (!def || dead.contains(def.id()) || strip_paren(a, def.ref(a)->value).as_any<Import>() || const_int(a, tables, def.ref(a)->value)) {
+                            continue;
+                        }
+                        if (reaches_itself(a, tables, def)) {
+                            dead.emplace(def.id(), "refers to itself");
+                            changed = true;
+                            continue;
+                        }
+                        TsPrinter q{.a = a, .tables = tables, .lc = lowering::Context{a, tables}, .use_bigint = conf.use_bigint, .unions = &used.unions};
+                        if (auto text = q.expr(def.ref(a)->value); !text) {
+                            dead.emplace(def.id(), text.error().message);
+                            changed = true;
+                        }
+                    }
+                }
+            }
         }
         for (auto m : modules) {
             auto top = a.make<Body>(m.ref(a).loc());
@@ -4050,30 +4110,8 @@ NAST_BACKEND_ENTRY(TsConfig) {
                 }
                 TsPrinter p{.a = a, .tables = tables, .lc = lowering::Context{a, tables}, .use_bigint = conf.use_bigint, .used_to_number = &used.to_number, .used_safe_int = &used.safe_int, .used_present = &used.present, .used_check_kind = &used.check_kind, .unions = &used.unions};
                 auto text = p.expr(def.ref(a)->value);
-                // 定数どうしの参照が自分へ戻るものは初期化できない (Go と同じく外す)。
-                bool cyclic = false;
-                std::set<std::uint32_t> visited;
-                std::vector<NodeAny> stack{def.ref(a)->value};
-                while (!stack.empty() && !cyclic) {
-                    auto cur = stack.back();
-                    stack.pop_back();
-                    visit_all(a, cur, [&](NodeAny x) {
-                        if (auto r = x.as_any<Reference>()) {
-                            auto* res = tables.table<Resolution>().get(r.ref(a)->name);
-                            if (auto d2 = res ? res->target.as_any<VariableDefinition>() : Node<VariableDefinition>{}) {
-                                if (d2 == def) {
-                                    cyclic = true;
-                                }
-                                else if (visited.insert(d2.id()).second) {
-                                    stack.push_back(d2.ref(a)->value);
-                                }
-                            }
-                        }
-                        return !cyclic;
-                    });
-                }
-                if (cyclic) {
-                    skip(std::format("skipped constant {}: refers to itself", name));
+                if (auto dead = used.unions.dead_consts.find(def.id()); dead != used.unions.dead_consts.end()) {
+                    skip(std::format("skipped constant {}: {}", name, dead->second));
                     continue;
                 }
                 if (!text) {
