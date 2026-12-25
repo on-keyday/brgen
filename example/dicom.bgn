@@ -24,7 +24,11 @@ format DicomLongLengthElement:
     reserved :u16                               # MUST be 0
     reserved == 0
     length :u32                                 # 0xFFFFFFFF = undefined length (SQ / pixel data encapsulation)
-    value :[..]u8                               # length bytes when length != 0xFFFFFFFF; otherwise item-delimiter-terminated
+    if length == 0xffffffff:
+        # undefined length: items ending with a Sequence Delimitation Item (out of scope): the rest of the input
+        undefined_value :[..]u8
+    else:
+        value :[length]u8
 
 format DicomPreamble:
     # §7.1 128-byte preamble. Often zero-filled; may carry implementation-defined metadata.
