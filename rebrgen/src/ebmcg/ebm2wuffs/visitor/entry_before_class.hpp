@@ -836,6 +836,38 @@ DEFINE_VISITOR(entry_before) {
         //   (((((x as base.i64) + 2^(W-1)) as base.u64) ~mod- 2^(W-1)) & (2^M - 1)) as T
         // W is the Wuffs width of the source (its range for the prover), M the
         // bits of the target. A 64-bit source is left as it is.
+        // `-x` of a signed value of at most 32 bits is computed in an i64, where
+        // it cannot overflow (-MIN is 2^(W-1)), and checked where it is stored:
+        // the cast. To an unsigned type it is wrapped as two's complement like
+        // the case below, with an offset of 2^32 that covers the i64 value; to
+        // an i64 it is the value itself.
+        if (auto src_kind = ctx.get_kind(tctx.type_cast_desc.source_expr); src_kind == ebm::ExpressionKind::UNARY_OP) {
+            auto uop = ctx.get_field<"body.uop">(tctx.type_cast_desc.source_expr);
+            auto operand = ctx.get_field<"body.operand">(tctx.type_cast_desc.source_expr);
+            auto src_type = ctx.get_field<"body.type">(tctx.type_cast_desc.source_expr);
+            auto sk = src_type ? ctx.get_field<"body.kind">(*src_type) : nullptr;
+            auto ss = src_type ? ctx.get_field<"body.size">(*src_type) : nullptr;
+            auto tk = ctx.get_field<"body.kind">(tctx.type);
+            auto ts = ctx.get_field<"body.size">(tctx.type);
+            auto sw = ss ? ebm2wuffs::wuffs_int_width(ss->value()) : std::nullopt;
+            if (uop && *uop == ebm::UnaryOp::minus_sign && operand && !is_int_literal(ctx.get_kind(*operand)) &&
+                sk && *sk == ebm::TypeKind::INT && sw && *sw <= 32 && tk && ts) {
+                MAYBE(operand_str, ctx.visit(*operand));
+                auto wide = std::format("(0 - ({} as base.i64))", operand_str.to_string());
+                if (*tk == ebm::TypeKind::INT && ts->value() == 64) {
+                    return CODE(wide);
+                }
+                if (*tk == ebm::TypeKind::UINT) {
+                    auto wrapped = std::format("((({} + 4294967296) as base.u64) ~mod- 4294967296)", wide);
+                    auto m = ts->value();
+                    if (m < 64) {
+                        auto mask = std::to_string((std::uint64_t(1) << m) - 1);
+                        return CODE("((", wrapped, " & ", mask, ") as ", target_type.to_writer(), ")");
+                    }
+                    return CODE(wrapped);
+                }
+            }
+        }
         if (auto conv = int_to_uint_bits(tctx, tctx.type_cast_desc.source_expr)) {
             auto [w, m] = *conv;
             auto offset = std::to_string(std::uint64_t(1) << (w - 1));
