@@ -174,6 +174,10 @@ namespace ebm2wuffs {
         w.writeln("}");
         return {};
     }
+    // The field that holds a state variable parameter (see param_visitor).
+    inline std::string state_field_name(std::string_view name) {
+        return std::format("ebm2wuffs_state_{}", name);
+    }
 }  // namespace ebm2wuffs
 
 DEFINE_VISITOR(entry_before) {
@@ -459,6 +463,9 @@ DEFINE_VISITOR(entry_before) {
         using namespace CODEGEN_NAMESPACE;
         if (auto kind = ictx.get_kind(ictx.id.id);
             kind && *kind == ebm::StatementKind::PARAMETER_DECL) {
+            if (auto param = ictx.get_field<"param_decl">(from_weak(ictx.id)); param && param->is_state_variable()) {
+                return CODE("this.", ebm2wuffs::state_field_name(ictx.identifier(ictx.id)));  // see param_visitor
+            }
             return CODE("args.", ictx.identifier(ictx.id));
         }
         if (auto found = ictx.config().lifted_locals.find(get_id(ictx.id.id));
@@ -474,6 +481,21 @@ DEFINE_VISITOR(entry_before) {
     config.parameter_name_prior_to_type = true;
     config.variable_type_separator = " : ";
     config.param_type_separator = ": ";
+    // A state variable (`state S` / `s :S` passed down the decode) is a struct of
+    // this package, and Wuffs takes only base types as in-params and has no
+    // out-param. So each struct whose methods take it holds it in a field
+    // ebm2wuffs_state_<name> (struct_definition_close_wrapper), the methods read
+    // and write that field, and a `?` call copies the caller's value into the
+    // callee's field before the call and back after it (call_custom). The decode
+    // runs one call at a time, so the copies act as the reference other languages
+    // pass.
+    config.param_visitor = [](Context_Statement_PARAMETER_DECL& pctx, Result type) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        if (pctx.param_decl.is_state_variable()) {
+            return CodeWriter{};
+        }
+        return CODE(pctx.identifier(), ": ", type.to_writer());
+    };
     config.variable_define_keyword = "var";
     config.immutable_variable_define_keyword = "var";  // no const-local in Wuffs
     config.constant_define_keyword = "pri const";
@@ -685,7 +707,23 @@ DEFINE_VISITOR(entry_before) {
         }
         // Streaming decode emits decoded fields as tokens; prepend a token_writer
         // sink (Sans-I/O: the caller owns the token buffer). See ADR 0032.
-        std::string param_str = params.to_string();
+        // A dropped state parameter (param_visitor) leaves an empty entry.
+        std::string param_str;
+        {
+            auto all = params.to_string();
+            size_t start = 0;
+            while (start <= all.size()) {
+                auto end = all.find(", ", start);
+                auto piece = all.substr(start, end == std::string::npos ? std::string::npos : end - start);
+                if (!piece.empty()) {
+                    param_str += param_str.empty() ? piece : ", " + piece;
+                }
+                if (end == std::string::npos) {
+                    break;
+                }
+                start = end + 2;
+            }
+        }
         if (fctx.func_decl.kind == ebm::FunctionKind::DECODE) {
             param_str = param_str.empty()
                             ? std::string("dst: base.token_writer")
@@ -1080,6 +1118,20 @@ DEFINE_VISITOR(entry_before) {
             auto func = stmt.body.func_decl();
             if (!func || get_id(func->parent_format) != get_id(sctx.item_id)) {
                 continue;
+            }
+            for (auto& param_ref : func->params.container) {
+                auto param = sctx.get_field<"param_decl">(param_ref);
+                if (!param || !param->is_state_variable()) {
+                    continue;
+                }
+                auto field = ebm2wuffs::state_field_name(sctx.identifier(param_ref));
+                if (!lifted_names.insert(field).second) {
+                    continue;  // one field per state variable, however many methods take it
+                }
+                MAYBE(state_type, sctx.visit(param->param_type));
+                CodeWriter fw;
+                fw.writeln(field, " : ", state_type.to_writer(), ",");
+                extra[get_id(sctx.item_id)].push_back(std::move(fw));
             }
             MAYBE(hoisted, collect_hoisted(sctx, func->body));
             for (auto& var : hoisted.vars) {
@@ -1811,17 +1863,42 @@ DEFINE_VISITOR(entry_before) {
             w.write("dst: args.dst");
             first = false;
         }
+        // The receiver of the callee, for the state variable copies.
+        std::string receiver = "this";
+        if (auto base = cctx.get_field<"body.base">(cctx.call_desc.callee);
+            base && cctx.get_kind(cctx.call_desc.callee) == ebm::ExpressionKind::MEMBER_ACCESS) {
+            MAYBE(base_str, cctx.visit(*base));
+            receiver = base_str.to_string();
+        }
+        std::vector<std::string> copy_in, copy_out;
         size_t i = 0;  // indexes EBM params (excludes the synthetic dst)
         for (auto& arg : cctx.call_desc.arguments.container) {
-            if (!first) {
-                w.write(", ");
-            }
-            first = false;
             MAYBE(arg_str, cctx.visit(arg));
             std::string pname;
             if (fn && i < fn->params.container.size()) {
                 pname = cctx.identifier(fn->params.container[i]);
+                // A state variable is not passed but copied into the callee's
+                // field and back (see param_visitor). Only a `?` call is a
+                // statement, where the copies can stand; any other call keeps the
+                // argument, which Wuffs rejects, unless it is that field already.
+                if (auto param = cctx.get_field<"param_decl">(fn->params.container[i]);
+                    param && param->is_state_variable()) {
+                    auto field = std::format("{}.{}", receiver, ebm2wuffs::state_field_name(pname));
+                    auto value = arg_str.to_string();
+                    if (value == field || !suffix.empty()) {
+                        if (value != field) {
+                            copy_in.push_back(std::format("{} = {}", field, value));
+                            copy_out.push_back(std::format("{} = {}", value, field));
+                        }
+                        i++;
+                        continue;
+                    }
+                }
             }
+            if (!first) {
+                w.write(", ");
+            }
+            first = false;
             if (pname.empty()) {
                 pname = "a" + std::to_string(i);
             }
@@ -1829,7 +1906,19 @@ DEFINE_VISITOR(entry_before) {
             i++;
         }
         w.write(")");
-        return Result(std::move(w));
+        if (copy_in.empty()) {
+            return Result(std::move(w));
+        }
+        CodeWriter with_copies;
+        for (auto& line : copy_in) {
+            with_copies.writeln(line);
+        }
+        with_copies.write(w.to_string());
+        for (auto& line : copy_out) {
+            with_copies.writeln();
+            with_copies.write(line);
+        }
+        return Result(std::move(with_copies));
     };
 
     // === Enum ===
