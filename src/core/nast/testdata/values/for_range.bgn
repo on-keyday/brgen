@@ -1,0 +1,72 @@
+# `for i in a..b:` and `a..=b`, in a fn and in fn decode / fn encode.
+
+fn sum(from :u8, to :u8) -> u32:
+    n := u32(0)
+    for i in from..to:
+        n += u32(i)
+    return n
+
+fn sum_all(from :u8, to :u8) -> u32:
+    n := u32(0)
+    for i in from..=to:
+        if i == 1:
+            continue
+        n += u32(i)
+    return n
+
+fn below_zero() -> i32:
+    n := i32(0)
+    for i in -2..=1:
+        n += i32(i)
+    return n
+
+format Sums:
+    from :u8
+    to :u8
+    a :u32
+    b :u32
+    a == sum(from, to)
+    b == sum_all(from, to)
+    below_zero() == -2
+
+format Three:
+    data :[3]u8
+    fn decode():
+        for i in 0..3:
+            data[i] = input.get()
+    fn encode():
+        for i in 0..=2:
+            output.put(data[i])
+
+fn no_end() -> u8:
+    for i in 3..:
+        return u8(i)
+    return 0
+
+format NoEnd:
+    a :u8
+    a == no_end()
+
+# The ends have another width.
+fn count(from :u8, to :u32) -> u32:
+    n := u32(0)
+    for i in from..to:
+        n += 1
+    return n
+
+format Count:
+    from :u8
+    to :u32
+    n :u32
+    n == count(from, to)
+
+fn mixed(from :i8, to :u8) -> u32:
+    n := u32(0)
+    for i in from..to:
+        n += 1
+    return n
+
+format Mixed:
+    a :i8
+    b :u8
+    b == mixed(a, b)

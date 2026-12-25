@@ -436,6 +436,7 @@ namespace {
         std::string type_of(Node<Expr> e);
         std::string literal_local_type(Node<Expr> value);
         Node<Expr> implicit_int(Node<Expr> e);
+        expected<std::string> range_head(const std::string& name, Node<Range> range);
         Node<Format> format_value(Node<Expr> e);
         expected<std::string> expr(Node<Expr> e);
         // need の場所に e を綴る。
@@ -1392,6 +1393,16 @@ namespace {
             // `for i in n:` は 0 から n - 1 まで。`for x in xs:` (配列) は要素を順に。
             auto r = rl.ref(a)->binding.ref(a);
             auto name = names.of(ident_text(a, r->name));
+            if (auto range = strip_paren(a, r->value).as_any<Range>()) {
+                MAYBE(head, range_head(name, range));
+                w.writeln(head);
+                {
+                    auto sc = w.indent_scope();
+                    MAYBE_VOID(b, body(w, rl.ref(a)->body));
+                }
+                w.writeln("}");
+                return {};
+            }
             MAYBE(n, expr(r->value));
             auto t = type_of(r->value);
             if (t.starts_with("[")) {
@@ -1465,6 +1476,47 @@ namespace {
         }
         auto it = g.members.find(std::string(ident_text(a, m.ref(a)->member)));
         return it == g.members.end() ? std::string{} : it->second;
+    }
+
+    // `for i in a..b:` / `a..=b` の先頭の行。i の型は両端の型。
+    expected<std::string> GoPrinter::range_head(const std::string& name, Node<Range> range) {
+        auto r = range.ref(a);
+        if (!r->start || !r->end) {
+            return unexpect_loc_error(range, "for-in over a range without {}", r->start ? "an end" : "a start");
+        }
+        MAYBE(from, expr(r->start));
+        MAYBE(to, expr(r->end));
+        auto from_type = type_of(r->start), to_type = type_of(r->end);
+        for (auto& t : {from_type, to_type}) {
+            if (known(t) && !is_go_int(t)) {
+                return unexpect_loc_error(range, "for-in over a range of {}", t);
+            }
+        }
+        auto t = known(from_type) ? from_type : to_type;
+        if (known(from_type) && known(to_type) && from_type != to_type) {
+            if (from_type.starts_with("u") != to_type.starts_with("u")) {
+                return unexpect_loc_error(range, "for-in over a range from {} to {}", from_type, to_type);
+            }
+            auto width = [](std::string_view t) { return t.substr(t.find("int") + 3); };
+            auto wider = [&](std::string_view l, std::string_view r) { return l.size() != r.size() ? l.size() > r.size() : l > r; };
+            t = wider(width(to_type), width(from_type)) ? to_type : from_type;
+        }
+        auto low = const_int(a, tables, r->start);
+        if (!known(t)) {
+            t = low && low->negative ? "int64" : "uint64";
+        }
+        if (low && low->negative && t.starts_with("u")) {
+            return unexpect_loc_error(range, "for-in over a range from a negative value to {}", t);
+        }
+        locals[name] = t;
+        from = convert(from, from_type, t);
+        to = convert(to, to_type, t);
+        if (r->op != BinaryOp::range_inclusive) {
+            return std::format("for {} := {}({}); {} < {}; {}++ {{", name, t, from, name, to, name);
+        }
+        // 型の最大値で終わると i <= b はずっと真なので、b を回した後で止める。
+        auto more = names.of(derived_name("more", range));
+        return std::format("for {}, {} := {}({}), {}({}) <= {}; {}; {}, {} = {}+1, {} < {} {{", name, more, t, from, t, from, to, more, name, more, name, name, to);
     }
 
     // 失敗しうる値を、失敗したかどうかを見ずに綴る。
@@ -2835,6 +2887,12 @@ namespace {
         expected<void> range_begin(Node<VariableDefinition> binding) {
             auto r = binding.ref(a);
             auto name = p.names.of(ident_text(a, r->name));
+            if (auto range = strip_paren(a, r->value).as_any<Range>()) {
+                MAYBE(head, p.range_head(name, range));
+                w.writeln(head);
+                ind.enter();
+                return {};
+            }
             MAYBE(n, p.expr(r->value));
             auto t = p.type_of(r->value);
             if (!known(t) || !is_go_int(t)) {

@@ -606,6 +606,8 @@ namespace {
         }
         expected<Val> expr(Node<Expr> e);
 
+        expected<std::string> range_head(const std::string& name, Node<Range> range);
+
         // lowering/implicit_int が e を整数として読む呼び出しに置き換えていれば、その式。
         Node<Expr> implicit_int(Node<Expr> e) {
             if (!e || implicit_open.contains(e.id())) {
@@ -867,6 +869,40 @@ namespace {
     }
 
     // 式の値の表し方 (綴らずに)。型の付いていない合成した名前は locals から。
+    // `for i in a..b:` / `a..=b` の先頭の行。i の型は両端の型。
+    expected<std::string> TsPrinter::range_head(const std::string& name, Node<Range> range) {
+        auto r = range.ref(a);
+        if (!r->start || !r->end) {
+            return unexpect_loc_error(range, "for-in over a range without {}", r->start ? "an end" : "a start");
+        }
+        MAYBE(from, expr(r->start));
+        MAYBE(to, expr(r->end));
+        if (!from.r.is_int() || !to.r.is_int()) {
+            return unexpect_loc_error(range, "for-in over a range of a type other than integers");
+        }
+        auto rep = from.r.k == Repr::K::lit ? to.r : from.r;
+        if (rep.k == Repr::K::lit) {
+            auto low = const_int(a, tables, r->start);
+            rep = int_repr(64, low && low->negative);
+        }
+        else if (from.r.k != Repr::K::lit && to.r.k != Repr::K::lit) {
+            if (from.r.sign != to.r.sign) {
+                return unexpect_loc_error(range, "for-in over a range whose ends differ in their sign");
+            }
+            rep.bits = std::max(from.r.bits, to.r.bits);
+        }
+        if (auto low = const_int(a, tables, r->start); low && low->negative && !rep.sign) {
+            return unexpect_loc_error(range, "for-in over a range from a negative value to an unsigned one");
+        }
+        if (from.r.k == Repr::K::big || to.r.k == Repr::K::big) {
+            rep.k = Repr::K::big;
+        }
+        rep.enum_name.clear();
+        locals[name] = rep;
+        return std::format("for (let {} = {}; {} {} {}; {}++) {{", name, convert(from, rep), name,
+                           r->op == BinaryOp::range_inclusive ? "<=" : "<", convert(to, rep), name);
+    }
+
     Repr TsPrinter::repr_of(Node<Expr> e) {
         if (!e) {
             return {};
@@ -1647,6 +1683,16 @@ namespace {
             // `for i in n:` は 0 から n - 1 まで。`for x in xs:` (配列) は要素を順に。
             auto r = rl.ref(a)->binding.ref(a);
             auto name = names.of(ident_text(a, r->name));
+            if (auto range = strip_paren(a, r->value).as_any<Range>()) {
+                MAYBE(head, range_head(name, range));
+                w.writeln(head);
+                {
+                    auto sc = w.indent_scope();
+                    MAYBE_VOID(b, body(w, rl.ref(a)->body));
+                }
+                w.writeln("}");
+                return {};
+            }
             MAYBE(n, expr(r->value));
             auto vt = r->value.ref(a)->type ? strip_wrappers(a, r->value.ref(a)->type) : Node<Type>{};
             if (auto arr = vt.as_any<ArrayType>()) {
@@ -2729,6 +2775,12 @@ namespace {
         expected<void> range_begin(Node<VariableDefinition> binding) {
             auto r = binding.ref(a);
             auto name = p.names.of(ident_text(a, r->name));
+            if (auto range = strip_paren(a, r->value).as_any<Range>()) {
+                MAYBE(head, p.range_head(name, range));
+                w.writeln(head);
+                ind.enter();
+                return {};
+            }
             MAYBE(n, p.int_expr(r->value));
             auto rep = n.r;
             if (rep.k == Repr::K::lit) {
