@@ -642,6 +642,7 @@ namespace {
         expected<void> if_chain(CodeWriter& w, Node<ConditionalExpr> c);
         expected<Val> call(Node<Call> c);
         expected<void> fn_stmt(CodeWriter& w, Node<Statement> s);
+        expected<void> discard(CodeWriter& w, Node<Expr> e);
         expected<void> check_or_return(CodeWriter& w, Node<Expr> cond);
 
         // number の演算結果が正確な整数 (符号なしなら 0 以上) であることを確かめる。
@@ -1684,20 +1685,6 @@ namespace {
         if (auto as = s.as_any<Assert>()) {
             return check_or_return(w, as.ref(a)->expr);
         }
-        if (auto c = s.as_any<Call>(); c && (callee_fn(a, tables, c) || callee_method(a, tables, c))) {
-            MAYBE(v, call(c));
-            w.writeln(v.text, ";");
-            return {};
-        }
-        if (auto r = s.as_any<Range>(); r && !r.ref(a)->start && !r.ref(a)->end) {
-            return {};  // `..` は空の文
-        }
-        if (auto e = s.as_any<Expr>()) {
-            if (!e.ref(a)->type || !strip_wrappers(a, e.ref(a)->type).as_any<BoolType>()) {
-                return unexpect_loc_error(s, "expression statement that is not a boolean");
-            }
-            return check_or_return(w, e);
-        }
         return stmt(w, s);
     }
 
@@ -1775,7 +1762,25 @@ namespace {
         return value;
     }
 
+    // 値を捨てる文。呼び出しが無ければ何も出さない (warning は bind/unused_check)。
+    expected<void> TsPrinter::discard(CodeWriter& w, Node<Expr> e) {
+        if (!has_call(a, e)) {
+            return {};
+        }
+        if (auto c = e.as_any<Call>(); c && (callee_fn(a, tables, c) || callee_method(a, tables, c))) {
+            MAYBE(v, call(c));
+            w.writeln(v.text, ";");
+            return {};
+        }
+        MAYBE(v, expr(e));
+        w.writeln("void (", v.text, ");");
+        return {};
+    }
+
     expected<void> TsPrinter::stmt(CodeWriter& w, Node<Statement> s) {
+        if (auto e = s.as_any<Expr>(); e && !e.as_any<ConditionalExpr>()) {
+            return discard(w, e);
+        }
         if (auto c = s.as_any<If>()) {
             // lowering が組んだ分岐 (bit 順を実行する環境のバイト順で選ぶ群など)。
             return if_chain(w, c);

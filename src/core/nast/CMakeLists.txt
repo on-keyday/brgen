@@ -206,6 +206,7 @@ add_library(nast_core STATIC
     "bind/typer.cpp"
     "bind/union_layout.cpp"
     "bind/value_check.cpp"
+    "bind/unused_check.cpp"
     "query/filter.cpp"
     "query/lower_view.cpp"
     "query/session.cpp"
@@ -338,6 +339,13 @@ foreach(backend nast2go nast2ts)
     add_test(NAME ${backend}_large_lengths
              COMMAND Python3::Interpreter ${NAST_DIR}/test/large_lengths_test.py $<TARGET_FILE:${backend}>
                      ${NAST_DIR}/testdata/large_lengths.bgn)
+endforeach()
+
+# 値を捨てている式の warning と、その呼び出しが生成した code に残ること。
+foreach(backend nast2go nast2ts)
+    add_test(NAME ${backend}_unused
+             COMMAND Python3::Interpreter ${NAST_DIR}/test/unused_test.py $<TARGET_FILE:${backend}>
+                     ${NAST_DIR}/testdata/unused.bgn)
 endforeach()
 
 # 言語内テストを、test を知らない経路で流せる形へ包む道具。

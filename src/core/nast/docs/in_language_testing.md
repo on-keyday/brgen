@@ -83,8 +83,9 @@ format WrappedL23:
   数えないので、これが無いと余りを期待する `is_error` が通らない。
 - `is_error(x)` は、検査の行を除いた同じ形と `failure_case: true` の入力になる。
 - `a && b` は 2 つに分ける。
-- 元の parser が検査にするのは比較だけで、`available(x)` は warning だけ出して捨てる。
-  比較でない検査は `(...) == true` の形にする。
+- format と fn の中で検査になるのは、一番外側が比較、`&&`、`||` の式だけ。`available(x)` や
+  `x.is_defined` だけの行は warning (`unused expression`) を出して捨てるので、`x.is_defined == true`
+  と書く。`test` の本体では、bool の式はどれも検査。包む道具は、比較でない検査を `(...) == true` にする。
 - 幅の違う腕を持つ field は、元の parser が整数との比較を断るので `u64(..)` / `i64(..)` を足す。
   どの腕の値も変わらない型だけを使う。無い時と、計算の幅が変わる時は包まない。
 - 包めない検査 (2 つの decode の値を比べる物など) は、理由を stderr と `wrapped.json` に出す。

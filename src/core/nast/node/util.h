@@ -178,6 +178,22 @@ namespace brgen::nast {
         return e;
     }
 
+    // `..` だけの文。何もしない腕の置き場。
+    inline bool is_empty_statement(Arena& a, Node<Statement> s) {
+        auto r = s.as_any<Range>();
+        return r && !r.ref(a)->start && !r.ref(a)->end;
+    }
+
+    // 式のどこかに呼び出し (fn、input.get) がある。値を捨てる文でも評価が要る。
+    inline bool has_call(Arena& a, Node<Expr> e) {
+        bool found = false;
+        visit_all(a, e, [&](NodeAny n) {
+            found = found || n.as_any<Call>();
+            return !found;
+        });
+        return found;
+    }
+
     // その式が非負の整数として決まるならその値。
     //
     // 「長さが定数か」「回数が定数か」は解析でも lowering でも同じ問い。
