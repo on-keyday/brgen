@@ -592,12 +592,26 @@ DEFINE_VISITOR(entry_before) {
     // a single place to add per-struct helper fields once Wuffs's function ABI
     // limitation (no array/roarray returns) is worked around for Frame-style
     // PROPERTY_GETTERs. See `wuffs/internal/cgen/func.go:writeOutParamZeroValue`.
+    // Fields of another struct type of this package are written in the
+    // extra-field list `)+(...)`: Wuffs's C codegen initializes each of them as
+    // `self->private_data.f_<name>`, and only an extra field lives in
+    // private_data. Written in the main list, such a field is placed in
+    // private_impl and the C does not compile once the struct has a
+    // private_data at all (any coroutine with locals has one).
     config.struct_definition_close_wrapper =
-        [](Context_Statement_STRUCT_DECL&) -> expected<Result> {
+        [](Context_Statement_STRUCT_DECL& sctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         CodeWriter w;
         w.writeln("    util : base.utility,");
         w.writeln("    ebm2wuffs_empty_buf : array[1] base.u8,");
+        auto& extra = sctx.config().struct_typed_fields;
+        if (auto found = extra.find(get_id(sctx.item_id)); found != extra.end()) {
+            w.writeln(")+(");
+            for (auto& field : found->second) {
+                w.write("    ", field);
+            }
+            extra.erase(found);
+        }
         w.writeln(")");
         return w;
     };
@@ -605,17 +619,12 @@ DEFINE_VISITOR(entry_before) {
         [&](Context_Statement_STRUCT_DECL& sctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         auto name = sctx.identifier();
-        // Wuffs's C codegen always emits sub-struct ctor calls as
-        // `&self->private_data.f_<name>__initialize(...)`, but a same-package
-        // field whose type is another pub struct is placed in `private_impl`
-        // instead -- the resulting C references a missing private_data member
-        // and the round-trip harness fails to compile (cgen.go:1489-1517 vs
-        // parse.go:492-494). Emitting inner / Variant-alternative structs as
-        // `pri` keeps them in the same package without triggering the
-        // sub-struct init loop. Top-level formats stay `pub` so the API is
-        // still exposed. `parent_struct` is set iff this is an inner composite
-        // (per-arm struct lifted out of an if/match by ebmgen's Variant
-        // lowering).
+        // Inner / Variant-alternative structs are `pri`: they are not part of
+        // the API. Top-level formats stay `pub`. (A field of another struct
+        // type is written in the extra-field list; see
+        // struct_definition_close_wrapper.) `parent_struct` is set iff this is
+        // an inner composite (per-arm struct lifted out of an if/match by
+        // ebmgen's Variant lowering).
         const char* visibility = sctx.struct_decl.parent_struct() ? "pri" : "pub";
         CodeWriter w;
         w.writeln_with_loc(to_any_ref(sctx.item_id), visibility, " struct ", name, "?(");
@@ -638,11 +647,12 @@ DEFINE_VISITOR(entry_before) {
             }
             auto variant_name = "Variant" + std::to_string(get_id(fctx.field_decl.field_type));
             CodeWriter vw;
-            // `pri` for the same reason as the inner-composite branch in
-            // struct_definition_start_wrapper above: Variant wrappers hold
-            // pub-struct fields whose ctor calls Wuffs would route via
-            // private_data, but they are placed in private_impl.
+            // `pri` like the inner-composite branch in
+            // struct_definition_start_wrapper above.
+            // The alternatives are structs of this package, so they go to the
+            // extra-field list (see struct_definition_close_wrapper).
             vw.writeln("pri struct ", variant_name, "?(");
+            vw.writeln(")+(");
             {
                 auto scope = vw.indent_scope();
                 for (auto& member : struct_members) {
@@ -667,6 +677,16 @@ DEFINE_VISITOR(entry_before) {
         }
         auto fname = fctx.identifier();
         MAYBE(type, ctx.visit(fctx.field_decl.field_type));
+        // A field of another struct type goes to the extra-field list; see
+        // struct_typed_fields and struct_definition_close_wrapper.
+        if (auto tk = fctx.get_kind(fctx.field_decl.field_type);
+            tk && (*tk == ebm::TypeKind::STRUCT || *tk == ebm::TypeKind::RECURSIVE_STRUCT ||
+                   *tk == ebm::TypeKind::STRUCT_UNION || *tk == ebm::TypeKind::VARIANT)) {
+            CodeWriter fw;
+            fw.writeln(fname, " : ", type.to_writer(), ",");
+            fctx.config().struct_typed_fields[get_id(fctx.field_decl.parent_struct)].push_back(std::move(fw));
+            return CodeWriter{};
+        }
         return CODELINE(fname, " : ", type.to_writer(), ",");
     };
 
