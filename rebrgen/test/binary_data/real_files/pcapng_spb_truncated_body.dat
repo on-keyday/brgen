@@ -1,0 +1,6 @@
+# made by rfc_make.py from draft-ietf-opsawg-pcapng (no example bytes there): a big-endian file of an
+# SHB, an IDB, an EPB, an SPB and an NRB; made from the SPB Block Body: Original Packet Length 100, more than
+# the 33 octets captured (the capture was cut by SnapLen, §4.4)
+00 00 00 64 45 00 00 21 00 01 00 00 40 01 f6 d7
+c0 00 02 02 c0 00 02 01 00 00 b5 f2 12 34 00 01
+62 72 67 65 6e 00 00 00

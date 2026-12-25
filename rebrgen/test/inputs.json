@@ -4278,5 +4278,21 @@
         "source": "$WORK_DIR/../example/pcap.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "real_pcapng_spb_truncated_body",
+        "binary": "$WORK_DIR/test/binary_data/real_files/pcapng_spb_truncated_body.dat",
+        "format_name": "SimplePacketBlock",
+        "source": "$WORK_DIR/../example/pcapng.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "real_pcapng_epb_body_no_padding",
+        "binary": "$WORK_DIR/test/binary_data/real_files/pcapng_epb_body_no_padding.dat",
+        "format_name": "EnhancedPacketBlock",
+        "source": "$WORK_DIR/../example/pcapng.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]

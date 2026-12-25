@@ -221,6 +221,10 @@ def main():
         for name, blk in zip(names, blocks):
             write_dat(f"pcapng_{name}_block.dat", blk, png_how + what[name] + ", the whole block (§3.1)")
             write_dat(f"pcapng_{name}_body.dat", blk[8:-4], png_how + what[name] + ", its Block Body")
+        truncated = bytearray(blocks[3][8:-4]); truncated[0:4] = (100).to_bytes(4, "big")
+        write_dat("pcapng_spb_truncated_body.dat", bytes(truncated), png_how + "made from the SPB Block Body: Original Packet Length 100, more than\nthe 33 octets captured (the capture was cut by SnapLen, §4.4)")
+        epb_bad = blocks[2][8:-4]
+        write_dat("pcapng_epb_body_no_padding.dat", epb_bad[:20 + 33], png_how + "the EPB Block Body without the 3 octets of padding of its Packet Data\n(§4.3: padded to 32 bits)")
         write_dat("pcapng_block_cut.dat", blocks[2][:40], png_how + "the EPB cut after 40 octets")
         unaligned = bytearray(blocks[3][:-4 - 2] + blocks[3][-4:])
         unaligned[4:8] = len(unaligned).to_bytes(4, "big")
