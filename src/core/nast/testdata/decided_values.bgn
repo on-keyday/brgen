@@ -125,3 +125,9 @@ format LongU64:
 format LongFormats:
     n :u64
     x :[n]Elem
+
+# \x は 16 進 2 桁まで
+format HexEscape:
+    a :"\x34ab"
+    b :[3]u8
+    b == "\x00ab"

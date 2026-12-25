@@ -9,7 +9,7 @@ namespace brgen::ast::tool {
             if (p && p->name == name && p->values.size() == 1) {
                 if (auto s = ast::as<ast::StrLiteral>(p->values[0])) {
                     auto input = s->value.substr(1, s->value.size() - 2);
-                    return futils::escape::unescape_str<std::string>(input);
+                    return futils::escape::unescape_str<std::string>(input, futils::escape::default_set(), literal_escape);
                 }
             }
         }
