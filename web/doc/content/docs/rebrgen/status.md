@@ -42,6 +42,14 @@ https://on-keyday.github.io/brgen/unictest-results/
 | `ebm2llvm`     | LLVM IR                                                                     |
 | `ebm2z3`       | Z3 SMT ソルバー                                                             |
 | `ebm2lua`      | Lua 5.3 以降 (LuaJIT と Lua 5.1 は対象外)。`[n]u8` は Lua の文字列         |
+| `ebm2cpp`      | C++                                                                         |
+| `ebm2csharp`   | C#                                                                          |
+| `ebm2java`     | Java                                                                        |
+| `ebm2scala`    | Scala                                                                       |
+| `ebm2ts`       | TypeScript                                                                  |
+| `ebm2ruby`     | Ruby                                                                        |
+| `ebm2wuffs`    | Wuffs                                                                       |
+| `ebm2hike`     | Hike                                                                        |
 
 ### インタープリター型ジェネレーター (`src/ebmip/`)
 
@@ -49,6 +57,7 @@ https://on-keyday.github.io/brgen/unictest-results/
 | -------------- | --------------------------------------------------------------------------------------------------------------------- |
 | `ebm2rmw`      | `default_interpret_visitor` ベース。テキスト出力ではなく `Instruction` オブジェクトを生成する根本的に異なるアプローチ |
 | `ebm2json`     | EBM の JSON 出力                                                                                                      |
+| `ebm2ascii`    | フォーマットのビット配置の図 (`--format ascii`) または表 (`--format table`)                                                             |
 
 ## コアフレームワークの状況
 
