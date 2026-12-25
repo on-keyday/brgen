@@ -1,0 +1,4 @@
+# lib_make.py: libzstd of 200000 bytes of "a": a Compressed_Block of 128 KB, then an RLE_Block
+# of 68928 whose Block_Content is the single byte (RFC 8878 §3.1.1.2.2)
+28 b5 2f fd a0 40 0d 03 00 54 00 00 10 61 61 01
+00 fb ff 39 c0 02 03 6a 08 61

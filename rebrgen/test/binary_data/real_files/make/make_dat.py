@@ -61,6 +61,12 @@ def main():
         write_dat("zstd_compressed.dat", r("text.zst"), "lib_make.py: libzstd level 3 of a text of 464 bytes: Frame_Content_Size of 2 bytes, one\nCompressed_Block (RFC 8878 §3.1.1)")
         write_dat("zstd_raw.dat", r("short.zst"), "lib_make.py: libzstd of \"brgen\": Single_Segment, a Frame_Content_Size of 1 byte, one Raw_Block")
         write_dat("zstd_no_content_size.dat", r("text_no_size.zst"), "lib_make.py: libzstd of the text without Frame_Content_Size (a Window_Descriptor instead)")
+        write_dat("zstd_rle.dat", r("run.zst"), "lib_make.py: libzstd of 200000 bytes of \"a\": a Compressed_Block of 128 KB, then an RLE_Block\nof 68928 whose Block_Content is the single byte (RFC 8878 §3.1.1.2.2)")
+        write_dat("zstd_checksum.dat", r("text_checksum.zst"), "lib_make.py: libzstd of the text with a Content_Checksum (RFC 8878 §3.1.1)")
+        write_dat("zstd_checksum_cut.dat", r("text_checksum.zst")[:-2], "lib_make.py: the frame with a Content_Checksum, without its last 2 bytes")
+        reserved = bytearray(r("short.zst"))
+        reserved[6] |= 0x06  # the Block_Header of the Raw_Block: Block_Type (bits 1-2) 3
+        write_dat("zstd_reserved_block.dat", bytes(reserved), "made from the Raw_Block frame of libzstd: Block_Type set to 3, Reserved, which a decoder\nmust reject (RFC 8878 §3.1.1.2.2)")
         write_dat("zstd_cut.dat", r("text.zst")[:40], "lib_make.py: the compressed frame cut after 40 bytes (in the block)")
         write_dat("lz4_compressed.dat", r("text.lz4"), "lib_make.py: liblz4 LZ4F_compressFrame of the text with the default preferences: one\ncompressed block and the EndMark")
         write_dat("lz4_uncompressed_block.dat", r("short.lz4"), "lib_make.py: liblz4 of \"brgen\": an uncompressed block (the highest bit of its size set)")

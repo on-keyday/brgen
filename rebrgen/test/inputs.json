@@ -3750,5 +3750,37 @@
         "source": "$WORK_DIR/../example/ico.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "real_zstd_rle",
+        "binary": "$WORK_DIR/test/binary_data/real_files/zstd_rle.dat",
+        "format_name": "ZstdFrame",
+        "source": "$WORK_DIR/../example/archive/zstd_frame.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "real_zstd_checksum",
+        "binary": "$WORK_DIR/test/binary_data/real_files/zstd_checksum.dat",
+        "format_name": "ZstdFrame",
+        "source": "$WORK_DIR/../example/archive/zstd_frame.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "real_zstd_checksum_cut",
+        "binary": "$WORK_DIR/test/binary_data/real_files/zstd_checksum_cut.dat",
+        "format_name": "ZstdFrame",
+        "source": "$WORK_DIR/../example/archive/zstd_frame.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "real_zstd_reserved_block",
+        "binary": "$WORK_DIR/test/binary_data/real_files/zstd_reserved_block.dat",
+        "format_name": "ZstdFrame",
+        "source": "$WORK_DIR/../example/archive/zstd_frame.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]
