@@ -312,11 +312,12 @@ def python_copy(structs, a, sid, result):
         result.copied += 1
     if properties and not present:
         result.skip("union with no property present")
-    # an arm that the copy did not select: no setter makes it (an arm without fields has none)
+    # an arm that the copy did not select: no setter makes it. An arm without fields needs
+    # none, as encode writes nothing of it and the tag alone selects it.
     for it in struct["items"]:
         if it["type"] == "union" and it["kind"] != "property" and it["get_style"] == "field":
             held = getattr(a, it["get_name"], None)
-            if held is not None and getattr(b, it["get_name"], None) is None:
+            if held is not None and vars(held) and getattr(b, it["get_name"], None) is None:
                 result.fail(f"the copy has no arm {type(held).__name__} of {it['get_name']}: no setter made it")
     return b
 

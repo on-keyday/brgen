@@ -572,6 +572,32 @@ namespace ebmgen {
         return std::pair{init_check_ref, self_ref};
     }
 
+    // Whether a block has a field, in it or in the blocks of its if and match (not in the formats
+    // and functions it defines)
+    static bool reads_or_writes_field(const std::shared_ptr<ast::Node>& block) {
+        if (!block) {
+            return true;
+        }
+        bool found = false;
+        std::function<void(const std::shared_ptr<ast::Node>&)> walk = [&](const std::shared_ptr<ast::Node>& node) {
+            if (!node || found) {
+                return;
+            }
+            if (auto field = ast::as<ast::Field>(node)) {
+                if (!field->is_state_variable) {
+                    found = true;
+                }
+                return;
+            }
+            if (ast::as<ast::Member>(node)) {
+                return;
+            }
+            ast::traverse(node, walk);
+        };
+        walk(block);
+        return found;
+    }
+
     expected<std::optional<std::pair<ebm::StatementRef, ebm::ExpressionRef>>> handle_variant_alternative(ConverterContext& ctx, const std::shared_ptr<ast::StructType>& s) {
         if (ctx.state().get_current_generate_type() == ebm::GenerateType::Normal) {
             return std::nullopt;
@@ -580,8 +606,19 @@ namespace ebmgen {
         if (is_nil(alt_type)) {
             return std::nullopt;
         }
+        const bool encode = ctx.state().get_current_generate_type() == ebm::GenerateType::Encode;
+        if (encode) {
+            // An alternative with no field writes nothing, so encode needs no value of it: the tag
+            // alone selects it, and a new object whose union is not set yet encodes. A value of
+            // another alternative left in the union is not written and is not seen through the
+            // getters, which look at the tag first.
+            // (the struct of the alternative may still be under conversion, so this looks at the .bgn)
+            if (!reads_or_writes_field(s->base.lock())) {
+                return std::nullopt;
+            }
+        }
         auto func = ctx.state().get_current_function_id();
-        return handle_variant_alternative(ctx, alt_type, ctx.state().get_current_generate_type() == ebm::GenerateType::Encode ? ebm::InitCheckType::union_init_encode : ebm::InitCheckType::union_init_decode, func);
+        return handle_variant_alternative(ctx, alt_type, encode ? ebm::InitCheckType::union_init_encode : ebm::InitCheckType::union_init_decode, func);
     }
 
     // `x :T(state.n = expr)`: the assignments go before the read or write of the field, as if
