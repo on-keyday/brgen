@@ -1,0 +1,24 @@
+# A cast to a narrower integer is the low bits of the value, and a cast to a wider one keeps it.
+# Each field after a condition is read in every language or in none.
+format CastBoundaries:
+    a :u16
+    if u8(a) == 0xFF:
+        a_ff :u8
+    if u8(a) == 0:
+        a_zero :u8
+    if i8(a) < 0:
+        a_negative :u8
+    b :u64
+    if i64(b) < 0:
+        b_negative :u8
+    if u32(b) == 0xFFFFFFFF:
+        b_low :u8
+    c :i8
+    if u16(c) > 0xFF:
+        c_extended :u8
+    if u8(c) > 0x7F:
+        c_same_width :u8
+    d :i64
+    if u8(d) == 0x80:
+        d_low :u8
+    end :u8
