@@ -70,6 +70,9 @@ namespace brgen::ast {
         implicit_yield,
         metadata,
 
+        // in-language test
+        test,
+
         member = 0x220000,
 
         field,
@@ -171,6 +174,7 @@ namespace brgen::ast {
         {NodeType::bad_expr, "bad_expr"},
         {NodeType::char_literal, "char_literal"},
         {NodeType::metadata, "metadata"},
+        {NodeType::test, "test"},
         {NodeType::regex_literal, "regex_literal"},
         {NodeType::regex_literal_type, "regex_literal_type"},
         {NodeType::identity, "identity"},

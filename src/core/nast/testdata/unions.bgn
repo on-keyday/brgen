@@ -1,0 +1,113 @@
+# 分岐の中の field を、値としてどう持つか (test/union_test.py)。
+
+enum Kind:
+    :u8
+    End = 0
+    Mss = 2
+    Wide = 3
+    Default = 5
+
+# 腕ごと。同じ名前の field は腕によって幅が違う。error() の腕は値にならない
+format Opt:
+    kind :Kind
+    match kind:
+        Kind.End => ..
+        Kind.Mss:
+            len :u8(4)
+            mss :u16
+        Kind.Wide:
+            len :u16
+            data :[len]u8
+        Kind.Default:
+            len :u8
+        9 => error("nine")
+        .. => rest :[..]u8
+
+# どの腕にも入らない値がある。u16 と u64 は、外から 1 つの整数として読める
+format Ws:
+    flag :u1
+    plen :u7
+    match plen:
+        126 => ext :u16
+        127 => ext :u64
+    if flag == 1:
+        key :[2]u8
+    n ::= available(ext) ? ext : plen
+    body :[n]u8
+
+# どの腕にも同じ名前の整数があるので普通の field。書く時は腕の幅に入ること
+format Flat:
+    t :u8
+    if t & 1 == 1:
+        len :u16
+    else:
+        len :u8
+    data :[len]u8
+
+format FlatWide:
+    t :u8
+    match t:
+        0 => n :u8
+        1 => n :i16
+        .. => n :u64
+
+# 腕の中の分岐と、1 つの format に 2 つ目の腕ごとの分岐
+format Nested:
+    a :u8
+    b :u8
+    c :u8
+    match a:
+        1:
+            match b:
+                0 => p :u8
+                1..=3 => q :u16
+        2 => r :u8
+    if c > 1:
+        s :u8
+        t :u8
+    else:
+        u :u16
+
+# 別の format の、腕の中の field
+format Uses:
+    w :Ws
+    o :Opt
+    if o.kind == Kind.Mss:
+        same :u16
+        same == o.mss
+
+# 生成する名前とぶつかる腕の名前
+enum Case:
+    :u8
+    open = 1
+    Arm = 3
+    Variant = 4
+    Default = 5
+
+format Names:
+    c :Case
+    match c:
+        Case.open => x :u8
+        2 => x :u16
+        Case.Arm => y :[2]u8
+        Case.Variant => y :[4]u8
+        Case.Default => x :u8
+        .. => z :u8
+
+# 同じ条件が 2 回出てくる。前の腕の field を、外から長さに使う
+format Padded:
+    pad :u8
+    if pad != 0:
+        pad_len :u8
+    n ::= pad != 0 ? pad_len : 0
+    data :u8
+    if pad != 0:
+        padding :[n]u8
+
+# 1 つの型にできない field は accessor が無い
+format Mixed:
+    k :u8
+    if k == 0:
+        v :u8
+    else:
+        v :[2]u8

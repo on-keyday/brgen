@@ -1,0 +1,30 @@
+# Bit arrays of a constant length ([N]uK, K < 8), read element by element.
+enum Mode:
+    :u2
+    off = 0
+    on = 1
+    auto_ = 2
+    test = 3
+
+format BitArray:
+    prefix :u2
+    flags :[6]u1
+    modes :[4]Mode
+    :[4]u1(0)
+    deltas :[2]i6
+    aligned :[8]u1
+
+# xs starts at bit 6 or 14, depending on the arm.
+format BitArrayRouted:
+    sel :u4
+    if sel == 0:
+        a :[2]u1
+    else:
+        b :[2]u5
+    xs :[5]u2
+    c :u8
+
+format BitArrayWide:
+    prefix :u10(0x3fa)
+    subnet :[54]u1
+    tail :u8

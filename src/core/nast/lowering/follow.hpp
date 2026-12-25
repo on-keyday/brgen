@@ -36,7 +36,7 @@ namespace brgen::nast::lowering {
         // 後ろで最初に来る固定幅でないもの (end / constant / normal)。
         Kind eventual = Kind::end;
         // eventual が end のとき、後ろの固定幅の field の合計ビット数。
-        std::optional<std::size_t> tail_bits;
+        std::optional<std::uint64_t> tail_bits;
         // すぐ後ろの field (constant ならその終端)。end なら null。
         Node<Field> next;
     };

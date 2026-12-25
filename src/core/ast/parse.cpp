@@ -137,7 +137,10 @@ namespace brgen::ast {
             };
             while (!s.eos()) {
                 collect_comments();
-                auto expr = parse_statement();
+                std::shared_ptr<Node> expr = parse_test();
+                if (!expr) {
+                    expr = parse_statement();
+                }
                 if (auto member = ast::as<Member>(expr)) {
                     member->comment = std::move(comment);
                 }
@@ -1697,6 +1700,101 @@ namespace brgen::ast {
                 }
             }
             return nullptr;
+        }
+
+        // `test` is not a keyword: it starts a test only when a string literal follows
+        // (`test :u8` is a field). Consumes nothing otherwise.
+        // src/core/nast finds tests by the same rule.
+        std::optional<lexer::Token> consume_test_head() {
+            auto token = s.consume_token("test");
+            if (!token) {
+                return std::nullopt;
+            }
+            s.set_regex_mode(false);  // after an identifier, as in parse_post
+            size_t consumed = 1;
+            while (s.consume_token(lexer::Tag::space)) {
+                consumed++;
+            }
+            if (s.expect_token(lexer::Tag::str_literal)) {
+                return token;
+            }
+            for (; consumed > 0; consumed--) {
+                s.backward();
+            }
+            s.set_regex_mode(true);
+            return std::nullopt;
+        }
+
+        // Reads to the end of the body as tokens, without building expressions.
+        // A line belongs to the body while it is indented at least as deep as the first one,
+        // or while a bracket is open.
+        lexer::Loc skip_test_body() {
+            auto base = s.must_consume_token(lexer::Tag::indent, "indent expected after ':'");
+            auto body = base.loc;
+            std::vector<lexer::Token> open;
+            while (!s.eos()) {
+                if (s.consume_token(lexer::Tag::line)) {
+                    s.set_regex_mode(true);
+                    s.skip_line();
+                    auto indent = s.peek_token(lexer::Tag::indent);
+                    if (open.empty() && (!indent || indent->token.size() < base.token.size())) {
+                        break;
+                    }
+                    continue;
+                }
+                auto token = s.peek_token();
+                s.consume();
+                if (token.tag == lexer::Tag::space || token.tag == lexer::Tag::indent || token.tag == lexer::Tag::comment) {
+                    continue;
+                }
+                switch (token.tag) {
+                    case lexer::Tag::partial_str_literal:
+                    case lexer::Tag::partial_char_literal:
+                    case lexer::Tag::partial_regex_literal:
+                    case lexer::Tag::partial_int_literal:
+                    case lexer::Tag::unknown:
+                        if (!state.error_tolerant) {
+                            s.report_error(token.loc, "incomplete token `", token.token, "` in `test` body");
+                        }
+                        break;
+                    default:
+                        break;
+                }
+                body.pos.end = token.loc.pos.end;
+                bool closes = token.tag == lexer::Tag::punct && (token.token == ")" || token.token == "]" || token.token == "}");
+                if (token.tag == lexer::Tag::punct && (token.token == "(" || token.token == "[" || token.token == "{")) {
+                    open.push_back(token);
+                }
+                else if (closes) {
+                    if (open.empty()) {
+                        s.report_error(token.loc, "unexpected `", token.token, "` in `test` body");
+                    }
+                    open.pop_back();
+                }
+                // `/` after a value is a division, and starts a regex literal anywhere else
+                s.set_regex_mode(!closes && (token.tag == lexer::Tag::punct || token.tag == lexer::Tag::keyword));
+            }
+            if (!open.empty()) {
+                s.report_error(open.back().loc, "unclosed `", open.back().token, "` in `test` body");
+            }
+            s.set_regex_mode(true);
+            return body;
+        }
+
+        /*
+            <test> ::= "test" <string literal> <indent block>
+        */
+        std::shared_ptr<Test> parse_test() {
+            auto token = consume_test_head();
+            if (!token) {
+                return nullptr;
+            }
+            auto test = std::make_shared<Test>(token->loc);
+            test->name = parse_str_literal(s.must_consume_token(lexer::Tag::str_literal, "test name expected"));
+            s.set_regex_mode(true);
+            must_consume_indent_sign("to start `test` body");
+            test->body = skip_test_body();
+            return test;
         }
 
         std::shared_ptr<Function> lookup_function_scope() {

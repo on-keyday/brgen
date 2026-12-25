@@ -50,8 +50,6 @@ namespace brgen::nast::probe {
                     return "non-branch statement";
                 case E::body_end:
                     return "end of the first Body";
-                case E::too_long:
-                    return "over 64 bits";
             }
             return "?";
         }
@@ -68,7 +66,7 @@ namespace brgen::nast::probe {
             }
             auto routes = lowering::bit_routes(c, body, start);
             std::map<std::string, std::size_t> ends;
-            std::set<std::size_t> lengths;
+            std::set<std::uint64_t> lengths;
             std::map<std::uint32_t, std::set<std::size_t>> offsets;
             bool all_closed = true;
             for (auto& r : routes) {
@@ -111,7 +109,7 @@ namespace brgen::nast::probe {
             }
             if (detail) {
                 auto pos = g.fields.front().ref(a).loc();
-                print_line("{}:{}  {} route(s)", pos.line + 1, pos.col + 1, routes.size());
+                print_line("{}:{}  {} route(s)", pos.line, pos.col, routes.size());
                 for (auto& r : routes) {
                     std::string names;
                     for (auto f : r.fields) {
@@ -169,7 +167,7 @@ namespace brgen::nast::probe {
                 }
                 if (g.close != lowering::BitGroup::Close::flat) {
                     if (detail) {
-                        print_line("{}:{}  {} field, {} bits  {}", pos.line + 1, pos.col + 1, g.fields.size(), g.bits, how);
+                        print_line("{}:{}  {} field, {} bits  {}", pos.line, pos.col, g.fields.size(), g.bits, how);
                     }
                     continue;
                 }
@@ -187,7 +185,7 @@ namespace brgen::nast::probe {
                         auto why = it == placed.end() ? "not in the table" : it->second;
                         hist[std::format("  built per Body but left out of the table: {}", why)]++;
                         if (detail) {
-                            print_line("{}:{}  built per Body but left out of the table: {}", pos.line + 1, pos.col + 1, why);
+                            print_line("{}:{}  built per Body but left out of the table: {}", pos.line, pos.col, why);
                         }
                     }
                 }
@@ -196,7 +194,7 @@ namespace brgen::nast::probe {
                     hist[std::format("  why refused: {}", why ? why : "(no reason)")]++;
                 }
                 if (detail) {
-                    print_line("{}:{}  {} field, {} bits  {}", pos.line + 1, pos.col + 1, g.fields.size(), g.bits, how);
+                    print_line("{}:{}  {} field, {} bits  {}", pos.line, pos.col, g.fields.size(), g.bits, how);
                     if (!dec || !enc) {
                         auto why = lowering::bit_group_refusal(c, g);
                         print_line("  (refused: {})", why ? why : "no reason");
@@ -237,7 +235,7 @@ namespace brgen::nast::probe {
                     if (auto fld = n.as_any<Field>()) {
                         if (auto* pl = l.find(fld); pl && pl->kind == lowering::BitPlace::Kind::refused) {
                             auto pos = fld.ref(a).loc();
-                            print_line("  {}:{}  {}  {}", pos.line + 1, pos.col + 1, name_of(a, fld), pl->why ? pl->why : "?");
+                            print_line("  {}:{}  {}  {}", pos.line, pos.col, name_of(a, fld), pl->why ? pl->why : "?");
                         }
                     }
                     return true;

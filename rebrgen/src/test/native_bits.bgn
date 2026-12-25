@@ -1,0 +1,11 @@
+# One-byte bit groups whose bit order follows the target's byte order
+# (input.endian = native without input.bit_order): lsb first on a little-endian
+# target, msb first on a big-endian one. Which bits a field takes depends on the
+# target, so the inputs only check that every byte value reads and writes back.
+format NativeBits:
+    input.endian = config.endian.native
+    a :u1
+    b :u6
+    c :u1
+    d :u3
+    e :u5

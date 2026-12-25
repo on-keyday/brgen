@@ -1,0 +1,91 @@
+# test/bit_values_test.py の入力。生成した code が読む値を、試験の側の参照実装と比べる。
+# (往復だけの試験では、読む側と書く側が同じだけ誤っていても通る)
+
+# bit 順が実行する環境のバイト順に従う 1 バイトの群。
+format NativeOne:
+    input.endian = config.endian.native
+    a :u3
+    b :u5
+
+# 期待値つき。書けない値は、数えるだけの口 (EncodedSize) も断る。
+format NativeExpected:
+    input.endian = config.endian.native
+    a :u3(5)
+    b :u5
+
+# 定数個の bit の配列。要素を並びの順に展開する。先頭の要素が msb から (big) / lsb から (little)。
+format BitArrayFlat:
+    a :u2
+    xs :[6]u1
+    ys :[2]u4
+    zs :[4]i6
+
+format BitArrayLittle:
+    input.endian = config.endian.little
+    a :u3
+    xs :[7]u3
+    b :u8
+
+# 全体が byte 境界に乗っていても、要素は byte 単位で読めない。
+format BitArrayAligned:
+    xs :[16]u1
+    b :u8
+
+# 64 ビットを超える群 (field ごとに byte を読む形)。
+format BitArrayWide:
+    prefix :u10
+    xs :[54]u1
+    ys :[16]u5
+    b :u16
+
+# 要素ごとの期待値。
+format BitArrayExpected:
+    a :u4
+    zeros :[4]u1(0)
+    b :[2]i4(3)
+
+# bit 順が実行する環境のバイト順に従う。
+format BitArrayNative:
+    input.endian = config.endian.native
+    xs :[2]u3
+    b :u2
+
+# 分岐を跨ぐ群の中の配列。xs は経路で 6 か 14 から始まる。
+format BitArrayRouted:
+    sel :u4
+    if sel == 0:
+        a :[2]u1
+    else:
+        b :[2]u5
+    xs :[5]u2
+
+# 負の期待値は field (配列なら要素) の型で比べる。
+format NegativeExpected:
+    a :i8(-1)
+    b :i4(-2)
+    c :u4
+    d :i16(-300)
+    e :[2]i8(-3)
+    f :i24(-7)
+    g :[2]i4(-1)
+    h :u8
+
+# 名前の無い field の期待値。書くときは期待値そのものを書く。
+format UnnamedExpected:
+    :i8(-1)
+    :[2]u16(7)
+    :[2]i4(-1)
+    :[2][2]i8(-5)
+    :i24(-7)
+    a :u8
+
+# 言語が元から持つ幅でない符号つき整数。1 つ上の幅で持つので、符号拡張が要る。
+format SignedWidths:
+    a :i24
+    b :[2]i24
+    c :i40
+
+format SignedWidthsLittle:
+    input.endian = config.endian.little
+    a :i24
+    c :i48

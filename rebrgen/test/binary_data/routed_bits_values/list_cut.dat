@@ -1,0 +1,4 @@
+# [arm1 alt, arm0 alt, arm1 ones] with the last byte missing
+AA AA 55
+09 AA
+FF FF

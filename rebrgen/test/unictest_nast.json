@@ -2,6 +2,9 @@
     "runners": [
         {
             "file": "$WORK_DIR/../src/core/nast/backends/go/unictest_runner.json"
+        },
+        {
+            "file": "$WORK_DIR/../src/core/nast/backends/ts/unictest_runner.json"
         }
     ],
     "inputs": [

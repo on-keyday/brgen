@@ -1,5 +1,6 @@
 /*license*/
 #pragma once
+#include "../lowering/union_shape.hpp"
 #include "../lowering/bit_group.hpp"
 #include "../lowering/field_io.hpp"
 #include "../lowering/follow.hpp"
@@ -10,6 +11,7 @@
 #include "../node/util.h"
 #include "../parse/unparse.h"
 
+#include <map>
 #include <set>
 
 // format の Body を「読み書きの並び」として歩く、言語に依らない部分。
@@ -82,6 +84,22 @@ namespace brgen::nast::backend::codec {
         Node<Format> current_format;
         Node<Field> current_field;
         std::string_view current_fn;
+        // 今いる分岐 (lower_match する前の元のノード) と腕の body。branch_arm を
+        // 呼ぶ前に入れる。腕の body は lower_match が複製せず元を指すので、元の
+        // 腕 (match の値や if の条件) を body で引ける。判別子つきの union を
+        // 出す言語が「どの腕か」を知るためのもので、使わない言語は読まなくてよい。
+        Node<ConditionalExpr> cur_branch;
+        Node<Body> cur_arm;
+
+        // 分岐の腕に入った所と、どの腕にも入らない所 (else の無い分岐の最後)。どの腕の
+        // 値かを確かめる / 残す言語が上書きする。
+        expected<void> arm_begin(Node<Body>) {
+            return {};
+        }
+        expected<void> no_arm(Node<ConditionalExpr>) {
+            return {};
+        }
+        void arm_leave(Node<Body>) {}
 
         // `Format::field` (custom fn の中なら `Format::decode`)。.bgn の名前のまま。
         // どの言語のエラーメッセージにも同じ場所が出るよう、ここで決める。
@@ -160,8 +178,9 @@ namespace brgen::nast::backend::codec {
                     return d().flow(s);  // format の途中で読み書きを終える
                 case CodecRole::directive:
                     // 順は field ごとに FieldEndian に載っている。実行時に決まる順は
-                    // scalar_shape が dynamic_order として渡す。
-                    return {};
+                    // scalar_shape が dynamic_order として渡す。その値を入れる変数
+                    // (lowering::lower_endian_variable の endian<id>) を置くのは言語の口。
+                    return d().directive(s);
                 case CodecRole::declaration:
                     return {};
                 case CodecRole::expression: {
@@ -191,9 +210,35 @@ namespace brgen::nast::backend::codec {
             }
             auto saved_field = current_field;
             current_field = f;
-            auto r = field_inner(f);
+            auto r = check_width(f);
+            if (r) {
+                r = field_inner(f);
+            }
             current_field = saved_field;
             return r;
+        }
+
+        // encode の前に、整数の値が field の幅に入るかを見る。書く側は mask と shift で
+        // 切るので、ここで止めないと入らない値が黙って別の値になる。
+        // 配列は要素ごと (depth は配列の深さ)。名前の無い field は値を持たない。
+        expected<void> check_width(Node<Field> f) {
+            if (decode || name_of(a, f).empty()) {
+                return {};
+            }
+            auto type = strip_wrappers(a, f.ref(a)->type);
+            std::size_t depth = 0;
+            while (auto arr = type.template as_any<ArrayType>()) {
+                type = strip_wrappers(a, arr.ref(a)->element_type);
+                depth++;
+            }
+            if (auto e = type.template as_any<EnumType>()) {
+                type = strip_wrappers(a, e.ref(a)->base.ref(a)->base_type);
+            }
+            auto it = type.template as_any<IntType>();
+            if (!it) {
+                return {};
+            }
+            return d().width_check(f, lowering::field_ref(lc, f), depth, it.ref(a)->bit_size, it.ref(a)->is_signed);
         }
 
         expected<void> field_inner(Node<Field> f) {
@@ -203,7 +248,7 @@ namespace brgen::nast::backend::codec {
             if (auto* pl = layout.find(f)) {
                 switch (pl->kind) {
                     case lowering::BitPlace::Kind::refused:
-                        return unexpect_loc_error(f, "bit group: {}", pl->why ? pl->why : "refused");
+                        return unexpect_loc_error(f, "{}", lowering::bit_refusal_message(pl->why));
                     case lowering::BitPlace::Kind::flat:
                         if (pl->member == 0) {
                             return d().flat_group(layout.flat[pl->group]);
@@ -249,6 +294,9 @@ namespace brgen::nast::backend::codec {
         // 型で振り分ける。
         expected<void> typed_field(Node<Field> f) {
             auto type = strip_wrappers(a, f.ref(a)->type);
+            if (is_unnamed_choice(a, f, field_args(a, f))) {
+                return unexpect_loc_error(f, "{}", unnamed_choice_message);
+            }
             // `input.align = n`: 次の境界までの padding。位置の持ち方は言語の口。
             // バイト境界に無い位置の field は bit_layout が手前で断っている。
             const char* why = nullptr;
@@ -272,8 +320,8 @@ namespace brgen::nast::backend::codec {
                 return d().literal_field(f, *bytes, target_of(f));
             }
             if (auto shape = lowering::scalar_shape(lc, f, f.ref(a)->type)) {
-                if (named_args(f) || field_args(a, f).positional > 1) {
-                    return unexpect_loc_error(f, "named arguments or more than one expected value");
+                if (named_args(f)) {
+                    return unexpect_loc_error(f, "named arguments");
                 }
                 return d().scalar(f, *shape, target_of(f));
             }
@@ -293,6 +341,12 @@ namespace brgen::nast::backend::codec {
         }
 
         // --- 既定のある口: lowering の文の形 ---------------------------------
+
+        // 順の指定 (`input.endian = ...` など) の位置。既定は何もしない。実行時に
+        // 決まる順を読む言語は、ここで endian<id> を宣言して値を入れる。
+        expected<void> directive(Node<Statement>) {
+            return {};
+        }
 
         // 1 つの値。バイトを手元に揃え (decode) / 書く場所を用意し (encode)、
         // lower_field_* の文を綴る。
@@ -334,6 +388,9 @@ namespace brgen::nast::backend::codec {
             // encode は数を確かめる。
             auto nbytes = b.bin(BinaryOp::mul, b.paren(count), b.lit(*width), b.int_type(64));
             if (!decode) {
+                if (!target) {
+                    return unexpect_loc_error(f, "encoding an array field without a name whose length is not a constant");
+                }
                 auto r = d().check_count(target, count);
                 if (!r) {
                     return r;
@@ -365,6 +422,29 @@ namespace brgen::nast::backend::codec {
                     out->statements.push_back(s);
                     continue;
                 }
+                if (auto c = s.as_any<If>()) {  // 腕ごとの検査 (bit 順を target のバイト順で選ぶ群)
+                    auto kept = a.make<If>(c.ref(a).loc());
+                    bool any = false;
+                    for (auto& blk : c.ref(a)->blocks) {
+                        auto inner = checks_of(blk.ref(a)->body);
+                        any = any || !inner.ref(a)->statements.empty();
+                        if (auto cs = blk.as_any<ConditionalStatement>()) {
+                            auto arm = a.make<ConditionalStatement>(blk.ref(a).loc());
+                            arm->condition = cs.ref(a)->condition;
+                            arm->body = inner;
+                            kept->blocks.push_back(arm);
+                        }
+                        else {
+                            auto arm = a.make<BodyStatement>(blk.ref(a).loc());
+                            arm->body = inner;
+                            kept->blocks.push_back(arm);
+                        }
+                    }
+                    if (any) {
+                        out->statements.push_back(kept);
+                    }
+                    continue;
+                }
                 if (auto loop = s.as_any<Loop>()) {  // 要素ごとの検査 (`[20]u8(0)`)
                     auto inner = checks_of(loop.ref(a)->body);
                     if (!inner.ref(a)->statements.empty()) {
@@ -386,8 +466,41 @@ namespace brgen::nast::backend::codec {
             return builder(f).ref(derived_name("out", f));
         }
 
+        // encode で名前の無い field の値。配列に付いた要素ごとの期待値は、全部の要素に入れる。
+        expected<Node<Expr>> preset_value(Node<Field> f) {
+            auto ex = field_args(a, f).expected;
+            auto arr = strip_wrappers(a, f.ref(a)->type).template as_any<ArrayType>();
+            auto t = ex ? strip_wrappers(a, ex.ref(a)->type) : Node<Type>{};
+            if (!ex || !arr || lowering::is_whole_array_value(lc, t)) {
+                return d().preset_target(f);
+            }
+            auto target = d().temp_target(f);
+            auto b = builder(f);
+            std::vector<std::pair<std::string, Node<Expr>>> loops;
+            Node<Expr> slot = target;
+            while (arr) {
+                auto n = const_uint(a, tables, arr.ref(a)->length);
+                if (!n) {
+                    return unexpect_loc_error(f, "expected value on an unnamed array whose length is not a constant");
+                }
+                auto name = derived_name("p", f, f, loops.empty() ? std::nullopt : std::optional(loops.size()));
+                slot = b.index(slot, b.ref(name, b.int_type(64)), arr.ref(a)->element_type);
+                loops.emplace_back(name, b.lit(*n));
+                arr = strip_wrappers(a, arr.ref(a)->element_type).template as_any<ArrayType>();
+            }
+            auto body = b.body(b.assign(slot, ex));
+            for (auto it = loops.rbegin(); it != loops.rend(); ++it) {
+                body = b.body(b.count_loop(it->first, it->second, body));
+            }
+            auto r = d().emit_body(body);
+            if (!r) {
+                return unexpect(std::move(r.error()));
+            }
+            return target;
+        }
+
         // nbytes (式) か fixed_bytes (定数) のどちらか。
-        expected<void> lowered_field(Node<Field> f, Node<Expr> target, Node<Expr> nbytes, std::size_t fixed_bytes) {
+        expected<void> lowered_field(Node<Field> f, Node<Expr> target, Node<Expr> nbytes, std::uint64_t fixed_bytes) {
             if (decode) {
                 auto buf = d().acquire(f, nbytes, fixed_bytes);
                 if (!buf) {
@@ -418,7 +531,11 @@ namespace brgen::nast::backend::codec {
                 return unexpect(std::move(buf.error()));
             }
             if (!target) {
-                target = d().preset_target(f);
+                auto preset = preset_value(f);
+                if (!preset) {
+                    return unexpect(std::move(preset.error()));
+                }
+                target = *preset;
             }
             auto lowered = lowering::lower_field_encode(lc, f, target, *buf, nullref);
             if (!lowered) {
@@ -440,10 +557,45 @@ namespace brgen::nast::backend::codec {
             return out;
         }
 
+        // bit の配列の書き先を、要素を読み書きする前に整える口。既定は何もしない
+        // (固定長の配列が値として最初から在る言語)。配列が長さを型に持たない言語は、
+        // decode で入れ物を作り、encode で長さを確かめる。
+        expected<void> prepare_bit_array(Node<Field>, const lowering::BitArray&, Node<Expr>) {
+            return {};
+        }
+
+        expected<void> prepare_bits(Node<Field> f, Node<Expr> target) {
+            auto array = lowering::bit_array(lc, f);
+            if (!array || !target) {
+                return {};
+            }
+            auto saved = current_field;
+            current_field = f;
+            auto r = d().prepare_bit_array(f, *array, target);
+            current_field = saved;
+            return r;
+        }
+
+        // 群の一員 (名前のある field) の値を指す式。
+        Node<Expr> member_ref(const lowering::BitGroupMember& m) {
+            auto ref = lowering::field_ref(lc, m.field);
+            if (!m.element) {
+                return ref;
+            }
+            auto b = builder(m.field);
+            return b.index(ref, b.lit(*m.element), m.type);
+        }
+
         expected<void> flat_group(const lowering::BitGroup& g) {
             auto first = g.fields.front();
             auto n = g.bits / 8;
             auto targets = group_targets(g);
+            for (std::size_t i = 0; i < g.fields.size(); i++) {
+                auto r = prepare_bits(g.fields[i], targets[i]);
+                if (!r) {
+                    return r;
+                }
+            }
             if (decode) {
                 auto buf = d().acquire(first, nullref, n);
                 if (!buf) {
@@ -488,20 +640,94 @@ namespace brgen::nast::backend::codec {
             return builder(first).ref(derived_name("group", first));
         }
 
+        // 経路で位置が変わる群 (dynamic) の、群の先頭からのビット位置を持つ変数。
+        Node<Expr> routed_position(std::size_t group) {
+            auto first = layout.routed[group].fields.front().field;
+            auto b = builder(first);
+            return b.ref(derived_name("bitpos", first), b.int_type(64));
+        }
+
         expected<void> routed_begin(std::size_t group) {
             auto& g = layout.routed[group];
+            if (g.dynamic) {
+                auto b = builder(g.fields.front().field);
+                auto r = d().emit_body(b.body(b.define(derived_name("bitpos", g.fields.front().field), b.cast(b.int_type(64), b.lit(0)))));
+                if (!r) {
+                    return r;
+                }
+            }
             if (counting) {
                 return {};
             }
             return d().declare_group_buffer(routed_buffer(group), g.max_bytes);
         }
 
+        // 群の field を読む / 書く。経路で位置が変わる field は、位置の変数の値で
+        // 載せた位置のどれかを選ぶ (位置ごとの形は静的)。
         expected<void> routed(std::size_t group, std::size_t member) {
+            auto& g = layout.routed[group];
+            auto f = g.fields[member].field;
+            // 載せた位置ごとに 1 組。bit の配列は 1 組に要素の数だけ入る。
+            std::map<std::size_t, std::vector<std::size_t>> places;
+            for (std::size_t i = 0; i < g.fields.size(); i++) {
+                if (g.fields[i].field == f) {
+                    places[g.fields[i].field_offset].push_back(i);
+                }
+            }
+            auto target = target_of(f);
+            auto prepared = prepare_bits(f, target);
+            if (!prepared) {
+                return prepared;
+            }
+            if (places.size() == 1) {
+                return routed_at(group, places.begin()->second, target);
+            }
+            auto b = builder(f);
+            std::size_t k = 0;
+            for (auto& [offset, members] : places) {
+                Node<Expr> cond;
+                if (k + 1 < places.size()) {
+                    cond = b.bin(BinaryOp::equal, routed_position(group), b.lit(offset), b.bool_type());
+                }
+                auto r = d().branch_arm(cond, k == 0);
+                if (!r) {
+                    return r;
+                }
+                r = routed_at(group, members, target);
+                if (!r) {
+                    return r;
+                }
+                k++;
+            }
+            return d().branch_end();
+        }
+
+        // members は 1 つの field の、1 つの位置での並び (bit の配列なら要素の順)。
+        expected<void> routed_at(std::size_t group, const std::vector<std::size_t>& members, Node<Expr> target) {
+            auto& g = layout.routed[group];
+            if (g.dynamic) {
+                // 読み書きの前に位置を進めておく (この後に分岐を出て合流する field が使う)。
+                auto& last = g.fields[members.back()];
+                auto b = builder(last.field);
+                auto r = d().emit_body(b.body(b.assign(routed_position(group), b.cast(b.int_type(64), b.lit(last.offset + last.bits)))));
+                if (!r) {
+                    return r;
+                }
+            }
+            for (auto m : members) {
+                auto r = routed_member(group, m, target);
+                if (!r) {
+                    return r;
+                }
+            }
+            return {};
+        }
+
+        expected<void> routed_member(std::size_t group, std::size_t member, Node<Expr> target) {
             auto& g = layout.routed[group];
             auto& f = g.fields[member];
             auto b = builder(f.field);
             auto buf = routed_buffer(group);
-            auto target = target_of(f.field);
             if (decode) {
                 if (f.fetch_to > f.fetch_from) {
                     auto r = d().fetch_into(buf, f.fetch_from, f.fetch_to - f.fetch_from);
@@ -686,6 +912,7 @@ namespace brgen::nast::backend::codec {
             if (bad) {
                 return *bad;
             }
+            auto original = c;
             if (auto m = c.as_any<Match>()) {
                 auto lowered = lowering::lower_match(lc, m);
                 if (!lowered) {
@@ -699,6 +926,7 @@ namespace brgen::nast::backend::codec {
                 if (auto cs = blk.as_any<ConditionalStatement>(); cs && !is_default_cond(a, cs.ref(a)->condition)) {
                     cond = cs.ref(a)->condition;
                 }
+                enter_arm(original, blk);
                 auto r = d().branch_arm(cond, first);
                 if (!r) {
                     return r;
@@ -779,18 +1007,18 @@ namespace brgen::nast::backend::codec {
 
         // --- 分岐 ------------------------------------------------------------
 
+        // branch_arm の前に、元の分岐と腕の body を cur_branch / cur_arm に入れる。
+        // 腕の中の分岐が書き換えるので、腕ごとに入れ直す。
+        void enter_arm(Node<ConditionalExpr> original, Node<BodyStatement> blk) {
+            cur_branch = original;
+            cur_arm = blk.ref(a)->body;
+        }
+
         expected<void> branch(Node<ConditionalExpr> cond) {
-            if (auto m = cond.as_any<Match>(); m && !m.ref(a)->condition) {
-                std::size_t defaults = 0;
-                for (auto& blk : m.ref(a)->blocks) {
-                    auto cs = blk.as_any<ConditionalStatement>();
-                    defaults += !cs || is_default_cond(a, cs.ref(a)->condition);
-                }
-                if (defaults > 1) {
-                    // `match:` の腕が全部 `..`: 順に試して最初に読めたもの (trial match)。
-                    return unexpect_loc_error(cond, "trial match (several default arms) is not supported yet");
-                }
+            if (lowering::is_trial_match(a, cond)) {
+                return unexpect_loc_error(cond, "trial match (several default arms) is not supported yet");
             }
+            auto original = cond;
             if (auto m = cond.as_any<Match>()) {
                 auto lowered = lowering::lower_match(lc, m);
                 if (!lowered) {
@@ -799,22 +1027,36 @@ namespace brgen::nast::backend::codec {
                 cond = lowered;
             }
             bool first = true;
+            bool has_else = false;
             for (auto& blk : cond.ref(a)->blocks) {
                 Node<Expr> c;
                 if (auto cs = blk.as_any<ConditionalStatement>(); cs && !is_default_cond(a, cs.ref(a)->condition)) {
                     c = cs.ref(a)->condition;
                 }
+                enter_arm(original, blk);
                 auto r = d().branch_arm(c, first);
                 if (!r) {
                     return r;
                 }
                 first = false;
+                has_else = has_else || !c;
+                r = d().arm_begin(blk.ref(a)->body);
+                if (!r) {
+                    return r;
+                }
                 r = body(blk.ref(a)->body);
                 if (!r) {
                     return r;
                 }
+                d().arm_leave(blk.ref(a)->body);
             }
             if (!first) {
+                if (!has_else) {
+                    auto r = d().no_arm(original);
+                    if (!r) {
+                        return r;
+                    }
+                }
                 return d().branch_end();
             }
             return {};

@@ -1,0 +1,98 @@
+# 範囲と複数の値の意味 (test/range_test.py)。`a..b` は b を含まず、`a..=b` は含む。
+# match の分岐、比較、field の引数、`!=` で同じ。
+
+enum Tag:
+    :u8
+    none = 0
+    first = 10
+    last = 19
+    text = 20
+
+format ArgHalfOpen:
+    v :u8(10..20)
+
+format ArgClosed:
+    v :u8(10..=20)
+
+format ArgFrom:
+    v :u8(250..)
+
+format ArgBelow:
+    v :u8(..5)
+
+format ArgUpTo:
+    v :u8(..=5)
+
+format ArgList:
+    v :u8(7,9)
+
+format ArgValueAndRange:
+    v :u8(7,128..=255)
+
+format ArgRanges:
+    v :u8(1..3,5..=7,200)
+
+format ArgSigned:
+    v :i8(-5..=3,-100)
+
+format ArgEnum:
+    v :Tag(Tag.first..=Tag.last)
+
+format ArgEnumHalfOpen:
+    v :Tag(Tag.first..Tag.last)
+
+format ArgEnumList:
+    v :Tag(Tag.none,Tag.text)
+
+format ArgBits:
+    v :u6(1..3,60..=62)
+    rest :u2
+
+format ArgArray:
+    v :[1]u8(1,3..5)
+
+format CompareEqual:
+    v :u8
+    v == (10..20)
+
+format CompareNotEqual:
+    v :u8
+    v != (10..20)
+
+format CompareNotEqualClosed:
+    v :u8
+    v != (10..=20)
+
+format CompareRangeFirst:
+    v :u8
+    (5..) != v
+
+format CompareAnd:
+    v :u8
+    v != (10..20) && v != 0
+
+format CompareEnum:
+    v :Tag
+    v == (Tag.first..Tag.last)
+
+format MatchArms:
+    v :u8
+    match v:
+        1 => v == 1
+        2..=4 => v != 3
+        5, 8..10 => v != 9
+        .. => v >= 100
+
+format MatchEnum:
+    v :Tag
+    match v:
+        Tag.none => v == Tag.text
+        Tag.first..=Tag.last => v == Tag.last
+        .. => v == Tag.text
+
+format MatchConditions:
+    v :u8
+    match:
+        v == 1, v == (7..9) => v != 8
+        v == 3 => v == 1
+        .. => v < 10

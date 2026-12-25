@@ -1,0 +1,44 @@
+# example/quic_varint.bgn に test を付けたもの。値の例は RFC 9000 A.1。
+
+format VarInt:
+   prefix :u2
+   match prefix:
+      0 => value :u6
+      1 => value :u14
+      2 => value :u30
+      3 => value :u62
+
+   fn u64() -> u64:
+      return value
+
+fn encoded_length(prefix :u8) -> u8:
+   return 1 << prefix
+
+test "1 byte":
+   v := VarInt.decode("\x25")
+   v.prefix == 0
+   v.value == 37
+
+test "2 bytes":
+   v := VarInt.decode("\x7b\xbd")
+   v.value == 15293
+   v.u64() == 15293
+
+test "4 bytes":
+   VarInt.decode("\x9d\x7f\x3e\x7d").value == 494878333
+
+test "8 bytes":
+   v := VarInt.decode("\xc2\x19\x7c\x5e\xff\x14\xe8\x8c")
+   v.value == 151288809941952652
+   encoded_length(v.prefix) == 8
+
+test "the same value in 1 and 2 bytes":
+   one := VarInt.decode("\x25")
+   two := VarInt.decode("\x40\x25")
+   one.value == two.value
+   one != two
+   one == VarInt.decode("\x25")
+
+test "too short":
+   is_error(VarInt.decode(""))
+   is_error(VarInt.decode("\x40"))

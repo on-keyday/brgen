@@ -19,6 +19,7 @@ protected:
         case NodeType::Format: if(c.n.custom_Format) { c.c.inner_default = false; return  c.n.custom_Format(c,n.template as_any<Format>()); } else { c.c.inner_default = true; return c.d.default_Format(c,n.template as_any<Format>()); }
         case NodeType::GenericFormat: if(c.n.custom_GenericFormat) { c.c.inner_default = false; return  c.n.custom_GenericFormat(c,n.template as_any<GenericFormat>()); } else { c.c.inner_default = true; return c.d.default_GenericFormat(c,n.template as_any<GenericFormat>()); }
         case NodeType::Function: if(c.n.custom_Function) { c.c.inner_default = false; return  c.n.custom_Function(c,n.template as_any<Function>()); } else { c.c.inner_default = true; return c.d.default_Function(c,n.template as_any<Function>()); }
+        case NodeType::Test: if(c.n.custom_Test) { c.c.inner_default = false; return  c.n.custom_Test(c,n.template as_any<Test>()); } else { c.c.inner_default = true; return c.d.default_Test(c,n.template as_any<Test>()); }
         case NodeType::If: if(c.n.custom_If) { c.c.inner_default = false; return  c.n.custom_If(c,n.template as_any<If>()); } else { c.c.inner_default = true; return c.d.default_If(c,n.template as_any<If>()); }
         case NodeType::Match: if(c.n.custom_Match) { c.c.inner_default = false; return  c.n.custom_Match(c,n.template as_any<Match>()); } else { c.c.inner_default = true; return c.d.default_Match(c,n.template as_any<Match>()); }
         case NodeType::Loop: if(c.n.custom_Loop) { c.c.inner_default = false; return  c.n.custom_Loop(c,n.template as_any<Loop>()); } else { c.c.inner_default = true; return c.d.default_Loop(c,n.template as_any<Loop>()); }
@@ -34,6 +35,7 @@ protected:
         case NodeType::IsLittleEndian: if(c.n.custom_IsLittleEndian) { c.c.inner_default = false; return  c.n.custom_IsLittleEndian(c,n.template as_any<IsLittleEndian>()); } else { c.c.inner_default = true; return c.d.default_IsLittleEndian(c,n.template as_any<IsLittleEndian>()); }
         case NodeType::BitSizeof: if(c.n.custom_BitSizeof) { c.c.inner_default = false; return  c.n.custom_BitSizeof(c,n.template as_any<BitSizeof>()); } else { c.c.inner_default = true; return c.d.default_BitSizeof(c,n.template as_any<BitSizeof>()); }
         case NodeType::Available: if(c.n.custom_Available) { c.c.inner_default = false; return  c.n.custom_Available(c,n.template as_any<Available>()); } else { c.c.inner_default = true; return c.d.default_Available(c,n.template as_any<Available>()); }
+        case NodeType::IsError: if(c.n.custom_IsError) { c.c.inner_default = false; return  c.n.custom_IsError(c,n.template as_any<IsError>()); } else { c.c.inner_default = true; return c.d.default_IsError(c,n.template as_any<IsError>()); }
         case NodeType::ExplicitError: if(c.n.custom_ExplicitError) { c.c.inner_default = false; return  c.n.custom_ExplicitError(c,n.template as_any<ExplicitError>()); } else { c.c.inner_default = true; return c.d.default_ExplicitError(c,n.template as_any<ExplicitError>()); }
         case NodeType::Binary: if(c.n.custom_Binary) { c.c.inner_default = false; return  c.n.custom_Binary(c,n.template as_any<Binary>()); } else { c.c.inner_default = true; return c.d.default_Binary(c,n.template as_any<Binary>()); }
         case NodeType::Unary: if(c.n.custom_Unary) { c.c.inner_default = false; return  c.n.custom_Unary(c,n.template as_any<Unary>()); } else { c.c.inner_default = true; return c.d.default_Unary(c,n.template as_any<Unary>()); }
@@ -66,6 +68,7 @@ protected:
         case NodeType::VoidType: if(c.n.custom_VoidType) { c.c.inner_default = false; return  c.n.custom_VoidType(c,n.template as_any<VoidType>()); } else { c.c.inner_default = true; return c.d.default_VoidType(c,n.template as_any<VoidType>()); }
         case NodeType::IdentType: if(c.n.custom_IdentType) { c.c.inner_default = false; return  c.n.custom_IdentType(c,n.template as_any<IdentType>()); } else { c.c.inner_default = true; return c.d.default_IdentType(c,n.template as_any<IdentType>()); }
         case NodeType::ImportedType: if(c.n.custom_ImportedType) { c.c.inner_default = false; return  c.n.custom_ImportedType(c,n.template as_any<ImportedType>()); } else { c.c.inner_default = true; return c.d.default_ImportedType(c,n.template as_any<ImportedType>()); }
+        case NodeType::FallibleType: if(c.n.custom_FallibleType) { c.c.inner_default = false; return  c.n.custom_FallibleType(c,n.template as_any<FallibleType>()); } else { c.c.inner_default = true; return c.d.default_FallibleType(c,n.template as_any<FallibleType>()); }
         case NodeType::IntLiteralType: if(c.n.custom_IntLiteralType) { c.c.inner_default = false; return  c.n.custom_IntLiteralType(c,n.template as_any<IntLiteralType>()); } else { c.c.inner_default = true; return c.d.default_IntLiteralType(c,n.template as_any<IntLiteralType>()); }
         case NodeType::StrLiteralType: if(c.n.custom_StrLiteralType) { c.c.inner_default = false; return  c.n.custom_StrLiteralType(c,n.template as_any<StrLiteralType>()); } else { c.c.inner_default = true; return c.d.default_StrLiteralType(c,n.template as_any<StrLiteralType>()); }
         case NodeType::RegexLiteralType: if(c.n.custom_RegexLiteralType) { c.c.inner_default = false; return  c.n.custom_RegexLiteralType(c,n.template as_any<RegexLiteralType>()); } else { c.c.inner_default = true; return c.d.default_RegexLiteralType(c,n.template as_any<RegexLiteralType>()); }
@@ -109,6 +112,7 @@ protected:
         case NodeType::Format: { c.n.inner_default = true; return c.d.default_Format(c,n.template as_any<Format>()); }
         case NodeType::GenericFormat: { c.n.inner_default = true; return c.d.default_GenericFormat(c,n.template as_any<GenericFormat>()); }
         case NodeType::Function: { c.n.inner_default = true; return c.d.default_Function(c,n.template as_any<Function>()); }
+        case NodeType::Test: { c.n.inner_default = true; return c.d.default_Test(c,n.template as_any<Test>()); }
         case NodeType::If: { c.n.inner_default = true; return c.d.default_If(c,n.template as_any<If>()); }
         case NodeType::Match: { c.n.inner_default = true; return c.d.default_Match(c,n.template as_any<Match>()); }
         case NodeType::Loop: { c.n.inner_default = true; return c.d.default_Loop(c,n.template as_any<Loop>()); }
@@ -124,6 +128,7 @@ protected:
         case NodeType::IsLittleEndian: { c.n.inner_default = true; return c.d.default_IsLittleEndian(c,n.template as_any<IsLittleEndian>()); }
         case NodeType::BitSizeof: { c.n.inner_default = true; return c.d.default_BitSizeof(c,n.template as_any<BitSizeof>()); }
         case NodeType::Available: { c.n.inner_default = true; return c.d.default_Available(c,n.template as_any<Available>()); }
+        case NodeType::IsError: { c.n.inner_default = true; return c.d.default_IsError(c,n.template as_any<IsError>()); }
         case NodeType::ExplicitError: { c.n.inner_default = true; return c.d.default_ExplicitError(c,n.template as_any<ExplicitError>()); }
         case NodeType::Binary: { c.n.inner_default = true; return c.d.default_Binary(c,n.template as_any<Binary>()); }
         case NodeType::Unary: { c.n.inner_default = true; return c.d.default_Unary(c,n.template as_any<Unary>()); }
@@ -156,6 +161,7 @@ protected:
         case NodeType::VoidType: { c.n.inner_default = true; return c.d.default_VoidType(c,n.template as_any<VoidType>()); }
         case NodeType::IdentType: { c.n.inner_default = true; return c.d.default_IdentType(c,n.template as_any<IdentType>()); }
         case NodeType::ImportedType: { c.n.inner_default = true; return c.d.default_ImportedType(c,n.template as_any<ImportedType>()); }
+        case NodeType::FallibleType: { c.n.inner_default = true; return c.d.default_FallibleType(c,n.template as_any<FallibleType>()); }
         case NodeType::IntLiteralType: { c.n.inner_default = true; return c.d.default_IntLiteralType(c,n.template as_any<IntLiteralType>()); }
         case NodeType::StrLiteralType: { c.n.inner_default = true; return c.d.default_StrLiteralType(c,n.template as_any<StrLiteralType>()); }
         case NodeType::RegexLiteralType: { c.n.inner_default = true; return c.d.default_RegexLiteralType(c,n.template as_any<RegexLiteralType>()); }

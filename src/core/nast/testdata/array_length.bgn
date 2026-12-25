@@ -1,0 +1,21 @@
+# test/array_length_test.py の入力。nast2ts の encode は、長さの合わない配列を断る。
+enum E:
+    :u8
+    x = 1
+
+format In:
+    v :u8
+
+format Len:
+    a :[3]u16
+    b :[3]u8
+    c :[2]In
+    d :[2][2]u8
+    e :[2]E
+    f :[2]u24
+    g :[2]u16(7)
+    h :[2][2][2]u16
+    i :[6]u1
+    j :[2]u1
+    n :u8
+    k :[n]u16

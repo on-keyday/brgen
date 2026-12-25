@@ -27,6 +27,7 @@
 #include <unicode/utf/view.h>
 #include <json/convert_json.h>
 #include <core/ast/file.h>
+#include <set>
 #ifdef SRC2JSON_DLL
 #include "hook.h"
 #include "capi_export.h"
@@ -401,6 +402,29 @@ auto report_error(Flags& flags, auto&& elem, brgen::FileSet& files, brgen::Locat
     print_errors(src_err, flags.unresolved_type_as_error);
 }
 
+// Tests are run by src/core/nast. Say so instead of ignoring them silently;
+// stderr only, so that neither the exit code nor the errors in the json change.
+void report_ignored_tests(brgen::FileSet& files, const std::shared_ptr<brgen::ast::Program>& prog) {
+    std::set<const brgen::ast::Node*> imported;
+    auto visit = [&](auto&& visit, const std::shared_ptr<brgen::ast::Node>& node) -> void {
+        if (!node) {
+            return;
+        }
+        if (brgen::ast::as<brgen::ast::Program>(node) && !imported.insert(node.get()).second) {
+            return;
+        }
+        if (auto test = brgen::ast::as<brgen::ast::Test>(node)) {
+            print_warning(files.get_path(test->loc.file).generic_u8string(), ":", brgen::nums(test->loc.line),
+                          ": test ", test->name->value, " is not run by this route");
+            return;
+        }
+        brgen::ast::traverse(node, [&](auto& child) {
+            visit(visit, child);
+        });
+    };
+    visit(visit, prog);
+}
+
 int parse_and_analyze(std::shared_ptr<brgen::ast::Program>* p, brgen::FileSet& files, brgen::File* input, Flags& flags, const Capability& cap, brgen::LocationError& json_out_err) {
     assert(p);
     auto report = [&](brgen::LocationError&& err) {
@@ -445,6 +469,8 @@ int parse_and_analyze(std::shared_ptr<brgen::ast::Program>* p, brgen::FileSet& f
         }
         may_cancel_task();
     }
+
+    report_ignored_tests(files, *p);
 
     if (!flags.not_resolve_available) {
         auto res2 = brgen::middle::resolve_available(*p);

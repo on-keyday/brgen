@@ -1,0 +1,29 @@
+# 腕ごとに幅の違う、入れ子の match の中の field の値 (rebrgen/src/test/nested_match_field.bgn から)。
+
+format NestedTwoTypes:
+    k :u8
+    match k:
+        1 => data :u8
+        .. :
+            match k:
+                2 => data :u8
+                3 => data :u16
+
+test "outer branch":
+    r := NestedTwoTypes.decode("\x01\x05")
+    available(r.data)
+    r.data == 5
+
+test "inner branches":
+    a := NestedTwoTypes.decode("\x02\x06")
+    b := NestedTwoTypes.decode("\x03\x12\x34")
+    a.data == 6
+    b.data == 0x1234
+    u8(b.data) == 0x34
+
+test "no branch":
+    r := NestedTwoTypes.decode("\x04")
+    !available(r.data)
+
+test "inner branch too short":
+    is_error(NestedTwoTypes.decode("\x03\x12"))
