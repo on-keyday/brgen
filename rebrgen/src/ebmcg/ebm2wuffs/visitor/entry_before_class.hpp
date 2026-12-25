@@ -1137,6 +1137,38 @@ DEFINE_VISITOR(entry_before) {
         if (is_int_literal(ctx.get_kind(tctx.type_cast_desc.source_expr))) {
             return source_expr;
         }
+        // A negative literal (`i8(-1)`, `-2` given the type of a constant) in a
+        // const value: Wuffs takes no `as` there. Of a signed type it is the
+        // number; of an unsigned one the low bits of it, as every cast to a
+        // narrower integer takes. Out of the range of a signed type it is left
+        // for the Wuffs check to refuse.
+        if (tctx.config().in_const_value) {
+            auto source_ref = tctx.type_cast_desc.source_expr;
+            auto uop = tctx.get_field<"uop">(source_ref);
+            auto operand = tctx.get_field<"operand">(source_ref);
+            auto kind = tctx.get_field<"body.kind">(tctx.type);
+            auto size = tctx.get_field<"body.size">(tctx.type);
+            if (ctx.get_kind(source_ref) == ebm::ExpressionKind::UNARY_OP && uop && *uop == ebm::UnaryOp::minus_sign && operand &&
+                is_int_literal(ctx.get_kind(*operand)) && kind && size &&
+                (*kind == ebm::TypeKind::INT || *kind == ebm::TypeKind::UINT)) {
+                std::uint64_t magnitude = 0;
+                MAYBE(literal, tctx.get(*operand));
+                if (auto v = literal.body.int_value()) {
+                    magnitude = v->value();
+                }
+                else if (auto v64 = literal.body.int64_value()) {
+                    magnitude = *v64;
+                }
+                if (*kind == ebm::TypeKind::INT) {
+                    return CODE("-", std::to_string(magnitude));
+                }
+                auto width = ebm2wuffs::wuffs_int_width(size->value());
+                if (width) {
+                    std::uint64_t mask = *width >= 64 ? ~std::uint64_t(0) : ((std::uint64_t(1) << *width) - 1);
+                    return CODE(std::to_string((~magnitude + 1) & mask));
+                }
+            }
+        }
         // The size of a fixed array is written as its N (array_size_visitor), a
         // literal too. Under `as` the prover also loses `i < N` from a loop
         // condition `i < (N as base.u64)` for the indexing in the body.
