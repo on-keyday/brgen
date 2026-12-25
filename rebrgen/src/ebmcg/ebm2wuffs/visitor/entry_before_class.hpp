@@ -1123,6 +1123,14 @@ DEFINE_VISITOR(entry_before) {
             }
         }
         MAYBE(source_expr, ctx.visit(tctx.type_cast_desc.source_expr));
+        // An array where a vector is taken (`fn f(x :[]u8)` called with a
+        // `[12]u8` field; the cast is of the kind OTHER): the slice of the
+        // whole array. Wuffs has no `as` from an array to a slice.
+        if (auto from_kind = tctx.get_field<"body.kind">(tctx.type_cast_desc.from_type),
+            to_kind = tctx.get_field<"body.kind">(tctx.type);
+            from_kind && to_kind && *from_kind == ebm::TypeKind::ARRAY && *to_kind == ebm::TypeKind::VECTOR) {
+            return CODE(source_expr.to_writer(), "[..]");
+        }
         switch (cast_kind) {
             case ebm::CastType::INT_TO_BOOL:
                 return CODE("(", source_expr.to_writer(), " <> 0)");
