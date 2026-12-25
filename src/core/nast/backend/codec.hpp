@@ -118,6 +118,9 @@ namespace brgen::nast::backend::codec {
             return out;
         }
 
+        // 値が field の幅に入るかの検査を出さない (backend/range_check.hpp)
+        bool no_range_check = false;
+
         Walker(Arena& a, SideTables& t)
             : a(a), tables(t), lc{a, t} {}
 
@@ -318,7 +321,7 @@ namespace brgen::nast::backend::codec {
         // 切るので、ここで止めないと入らない値が黙って別の値になる。
         // 配列は要素ごと (depth は配列の深さ)。名前の無い field は値を持たない。
         expected<void> check_width(Node<Field> f) {
-            if (decode || name_of(a, f).empty()) {
+            if (decode || no_range_check || name_of(a, f).empty()) {
                 return {};
             }
             if (layout.find(f)) {
@@ -1219,7 +1222,7 @@ namespace brgen::nast::backend::codec {
             auto* res = name ? tables.template table<Resolution>().get(name) : nullptr;
             auto f = res ? res->target.template as_any<Field>() : Node<Field>{};
             auto it = f ? strip_wrappers(a, f.ref(a)->type).template as_any<IntType>() : Node<IntType>{};
-            if (!it) {
+            if (!it || no_range_check) {
                 return {};
             }
             auto outer = std::exchange(current_field, f);  // 文言に field の名前を出す

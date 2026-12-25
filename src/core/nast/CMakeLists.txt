@@ -385,6 +385,8 @@ if(NAST_GO)
     add_test(NAME nast2go_trailing_border
              COMMAND Python3::Interpreter ${NAST_DIR}/test/trailing_border_test.py go $<TARGET_FILE:nast2go>
                      ${NAST_DIR}/testdata/values/trailing_repeat.bgn)
+    add_test(NAME nast2go_no_range_check
+             COMMAND Python3::Interpreter ${NAST_DIR}/test/no_range_check_test.py go $<TARGET_FILE:nast2go>)
     add_test(NAME nast2go_width
              COMMAND Python3::Interpreter ${NAST_DIR}/test/width_test.py go $<TARGET_FILE:nast2go>
                      ${NAST_DIR}/testdata/width.bgn)
@@ -425,6 +427,8 @@ if(NAST_NODE)
     add_test(NAME nast2ts_trailing_border
              COMMAND Python3::Interpreter ${NAST_DIR}/test/trailing_border_test.py ts $<TARGET_FILE:nast2ts>
                      ${NAST_DIR}/testdata/values/trailing_repeat.bgn)
+    add_test(NAME nast2ts_no_range_check
+             COMMAND Python3::Interpreter ${NAST_DIR}/test/no_range_check_test.py ts $<TARGET_FILE:nast2ts>)
     add_test(NAME nast2ts_width
              COMMAND Python3::Interpreter ${NAST_DIR}/test/width_test.py ts $<TARGET_FILE:nast2ts>
                      ${NAST_DIR}/testdata/width.bgn)

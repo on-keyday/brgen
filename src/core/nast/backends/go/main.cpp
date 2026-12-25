@@ -33,6 +33,7 @@
 #include "../../backend/precedence.hpp"
 #include "../../bind/typer.hpp"
 #include "../../backend/union_mode.hpp"
+#include "../../backend/range_check.hpp"
 #include "../../lowering/endian_variable.hpp"
 #include "../../lowering/union_shape.hpp"
 #include "../../lowering/available.hpp"
@@ -69,10 +70,12 @@ struct GoConfig {
     std::string test_text;
     // 分岐の中の field の持ち方の既定 (.bgn の config.go.union が勝つ)。
     std::string_view union_mode = "interface";
+    bool no_encode_range_check = false;
 
     void bind(futils::cmdline::option::Context& ctx) {
         ctx.VarString<true>(&package, "package", "package name of the generated file", "NAME");
         ctx.VarString<true>(&union_mode, "union", "how to hold the fields inside a branch when config.go.union does not say: interface or noheap", "MODE");
+        ctx.VarBool(&no_encode_range_check, "no-encode-range-check", "do not check that an integer fits its field before encode writes it (faster; a value that does not fit loses its upper bits) when config.go.no_encode_range_check does not say");
         ctx.VarString<true>(&test_output, "test-output", "also write the test blocks of the input as a Go test (name it *_test.go)", "FILE");
     }
 
@@ -3964,7 +3967,7 @@ namespace {
         }
     }
 
-    expected<Emitted> emit_format(Arena& a, SideTables& tables, Node<Format> fmt, const LocalNames::Set& globals, const UnionTables& unions) {
+    expected<Emitted> emit_format(Arena& a, SideTables& tables, Node<Format> fmt, const LocalNames::Set& globals, const UnionTables& unions, bool no_range_check) {
         GoPrinter p{.a = a, .tables = tables, .lc = lowering::Context{a, tables}, .self_format = fmt, .unions = &unions};
         auto* state = tables.table<FormatState>().get(fmt);
         Node<Function> custom_decode = state && state->decode_kind == FormatKind::custom ? state->decode_custom : nullref;
@@ -4011,6 +4014,7 @@ namespace {
             p.replaced.clear();
             p.arm_vars.clear();
             GoCodec g{p, w, mode};
+            g.no_range_check = no_range_check;
             if (needs_position(tables, fmt, decode)) {
                 if (mode == Mode::reader) {
                     g.pos = place = p.names.of(derived_name("pos", fmt));
@@ -4304,6 +4308,7 @@ NAST_BACKEND_ENTRY(GoConfig) {
             // 呼ばれないので外した fn。言語内テストが使うなら、そちらの file に出す。
             std::optional<Emitted> unused = {};
         };
+        bool no_range_check = false;  // 下で、modules を集めてから決める
         std::vector<Decl> decls;
         auto globals = module_names(a, [&](Node<Function> fn) { return fn_name(a, fn); }, local_name);
         UnionTables unions;
@@ -4417,7 +4422,7 @@ NAST_BACKEND_ENTRY(GoConfig) {
                 }
                 Decl d{.name = decl_name(name), .at = at(s)};
                 if (f) {
-                    auto r = emit_format(a, tables, f, globals, unions);
+                    auto r = emit_format(a, tables, f, globals, unions, no_range_check);
                     if (r) {
                         d.out = std::move(*r);
                     }
@@ -4464,6 +4469,12 @@ NAST_BACKEND_ENTRY(GoConfig) {
         // (組めない format の理由は、その format を出す所で言う)。
         if (auto flag = c.lang_config().union_mode; flag != "interface" && flag != "noheap") {
             return unexpect_loc_error(n, "unknown value \"{}\" for --union; use \"interface\" or \"noheap\"", flag);
+        }
+        std::vector<std::string> ignored;
+        MAYBE(range_opt_out, no_encode_range_check(a, modules, "config.go.no_encode_range_check", c.lang_config().no_encode_range_check, ignored));
+        no_range_check = range_opt_out;
+        for (auto& msg : ignored) {
+            report(msg);
         }
         MAYBE(modes, union_modes(a, modules, "config.go.union", {"interface", "noheap"}, c.lang_config().union_mode));
         unions.modes = std::move(modes);

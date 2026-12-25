@@ -1,0 +1,104 @@
+#!/usr/bin/env python3
+"""encode の範囲検査を外す設定 (backend/range_check.hpp)。
+
+    python no_range_check_test.py go <nast2go>
+    python no_range_check_test.py ts <nast2ts>
+
+読む順 (file の先頭 > flag > 既定)、効かない所に書いた時の知らせ、外した時に隣の field が
+壊れないことを見る。検査が在る時の値は width_test.py。
+"""
+import json
+import pathlib
+import subprocess
+import sys
+import tempfile
+
+FLAG = "--no-encode-range-check"
+BODY = """
+format Bits:
+    a :u3
+    b :u5
+
+format Word:
+    config.type = u16
+    input.endian = config.endian.little
+    input.bit_order = config.bit_order.msb
+    a :u3
+    b :u13
+
+format Wide:
+    a :u24
+    b :u8
+
+format List:
+    n :u8
+    items :[n]u8
+    n < 4
+"""
+# (format, 入力, 入れる値, 検査を外した時の出力)。a だけが幅に入らない
+VALUES = [("Bits", "00", 0x0A, "40"), ("Word", "0000", 0x0A, "0040"), ("Wide", "00000000", 0x1000002, "00000200")]
+
+
+def generate(tool, d, text, *flags):
+    (d / "in.bgn").write_text(text, encoding="utf-8")
+    r = subprocess.run([str(tool), str(d / "in.bgn"), *flags], capture_output=True, text=True, encoding="utf-8")
+    return r.returncode, r.stdout, r.stderr
+
+
+def run(lang, d, code):
+    if lang == "ts":
+        lines = ["import * as m from './gen.ts';", "const out: string[] = [];"]
+        for fmt, data, value, _ in VALUES:
+            lines.append(f"{{ const v = m.decode{fmt}Exact(Buffer.from('{data}', 'hex')); v.a = {value}; m.encodedSize{fmt}(v); out.push(Buffer.from(m.encode{fmt}(v)).toString('hex')); }}")
+        lines.append("console.log(JSON.stringify(out));")
+        name, main, cmd = "gen.ts", "main.ts", ["node", "main.ts"]
+    else:
+        lines = ["package main", 'import ("encoding/hex"; "encoding/json"; "os")', "func main() {", "\tout := []string{}"]
+        for fmt, data, value, _ in VALUES:
+            lines.append(f'\t{{ var v {fmt}; v.A = {value}; b, err := v.Append(nil); if err != nil {{ panic(err) }}; out = append(out, hex.EncodeToString(b)) }}')
+        lines += ["\tjson.NewEncoder(os.Stdout).Encode(out)", "}"]
+        (d / "go.mod").write_text("module opt\n\ngo 1.21\n", encoding="utf-8")
+        name, main, cmd = "gen.go", "main.go", ["go", "run", "gen.go", "main.go"]
+    (d / name).write_text(code, encoding="utf-8")
+    (d / main).write_text("\n".join(lines) + "\n", encoding="utf-8")
+    r = subprocess.run(cmd, cwd=d, capture_output=True, text=True, encoding="utf-8")
+    return json.loads(r.stdout) if r.returncode == 0 else r.stderr
+
+
+def main():
+    lang, tool = sys.argv[1], pathlib.Path(sys.argv[2]).resolve()
+    key = f"config.{lang}.no_encode_range_check"
+    problems = []
+    with tempfile.TemporaryDirectory() as tmp:
+        d = pathlib.Path(tmp)
+        for label, text, flags, checked in (
+            ("default", BODY, [], True), ("flag", BODY, [FLAG], False),
+            ("true", f"{key} = true\n{BODY}", [], False), ("false over the flag", f"{key} = false\n{BODY}", [FLAG], True),
+        ):
+            code, out, err = generate(tool, d, text, *flags)
+            if code or "skipped " in err or ("does not fit in" in out) != checked:
+                problems.append(f"{label}: exit {code}, checks written: {'does not fit in' in out}, want {checked}\n{err}")
+            if "assertion failed" not in out:
+                problems.append(f"{label}: the check of an assert is gone")
+            if label == "flag":
+                got = run(lang, d, out)
+                if got != [v[3] for v in VALUES]:
+                    problems.append(f"written without the check: {got}, want {[v[3] for v in VALUES]}")
+        for label, text, want in (
+            ("not a bool", f"{key} = 1\n{BODY}", f"{key} takes true or false"),
+            ("twice", f"{key} = true\n{key} = false\n{BODY}", f"{key} is set twice"),
+            ("in a format", BODY + f"\nformat F:\n    {key} = true\n    x :u3\n    y :u5\n", f"{key} must be written at the top of the file"),
+        ):
+            code, out, err = generate(tool, d, text)
+            if not code or want not in err:
+                problems.append(f"{label}: exit {code}, {err!r}, want {want!r}")
+        (d / "sub.bgn").write_text(f"{key} = true\nformat Sub:\n    a :u24\n", encoding="utf-8")
+        code, out, err = generate(tool, d, 'sub ::= config.import("sub.bgn")\nformat Main:\n    s :sub.Sub\n')
+        if code or "does not fit in" not in out or "in an imported file has no effect" not in err:
+            problems.append(f"imported: exit {code}, {err!r}")
+    if problems:
+        sys.exit("\n".join(problems))
+
+
+if __name__ == "__main__":
+    main()

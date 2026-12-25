@@ -322,3 +322,11 @@ Walker (`backend/codec.hpp` の `check_width`) が field ごとに見る。長�
   生成の時に断る。計算した値 (`x + 1`) は、計算の幅が決まるまで見ない。配列の要素 (`list[i]`) もまだ。
 
 試験は `test/width_test.py`。
+
+この検査は速さのために外せる (`backend/range_check.hpp`、名前と読む順は ebm2* と同じ)。入力の file の
+先頭の `config.<lang>.no_encode_range_check = true|false` → `--no-encode-range-check` → 既定 (検査する)。
+import した file の format にも効く。import した file に書いた物は効かないので知らせ、format の中など
+先頭でない所に書いた物は error。外すと、入らない値は上位の bit が消えて書かれる。bit 群の mask は残るので
+隣の field は変わらない。長さ、添字、期待値、assert の検査は残る。検査が有る時の encode の時間は、無い時に
+比べて nast2go で 1.56 倍 (BGP UPDATE) と 1.55 倍 (OSPFv3、LSA header 50 個)、nast2ts で約 1.2 倍
+(11 回の中央値。TS はばらつきが大きい)。

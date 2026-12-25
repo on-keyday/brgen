@@ -30,6 +30,7 @@
 //
 // --unictest-compat を付けると、unictest の ebm2ts のハーネスが呼ぶ
 // X_decode({view, offset}) / X_encode({view, offset}, v) を足す。
+#include "../../backend/range_check.hpp"
 #include "../../backend/codec.hpp"
 #include "../../backend/names.hpp"
 #include "../../backend/entry.hpp"
@@ -67,9 +68,11 @@ struct TsConfig {
 
     bool use_bigint = false;
     bool unictest_compat = false;
+    bool no_encode_range_check = false;
 
     void bind(futils::cmdline::option::Context& ctx) {
         ctx.VarBool(&use_bigint, "use-bigint", "hold integers wider than 32 bits as bigint (otherwise number, which fails above 2^53-1)");
+        ctx.VarBool(&no_encode_range_check, "no-encode-range-check", "do not check that an integer fits its field before encode writes it (faster; a value that does not fit loses its upper bits) when config.ts.no_encode_range_check does not say");
         ctx.VarBool(&unictest_compat, "unictest-compat", "also export X_decode / X_encode taking {view, offset} (the unictest harness of ebm2ts)");
     }
 };
@@ -3644,7 +3647,7 @@ namespace {
         }
     }
 
-    expected<Emitted> emit_format(Arena& a, SideTables& tables, Node<Format> fmt, const TsConfig& conf, Helpers& used, const LocalNames::Set& globals) {
+    expected<Emitted> emit_format(Arena& a, SideTables& tables, Node<Format> fmt, const TsConfig& conf, Helpers& used, const LocalNames::Set& globals, bool no_range_check) {
         TsPrinter p{.a = a, .tables = tables, .lc = lowering::Context{a, tables}, .use_bigint = conf.use_bigint, .used_to_number = &used.to_number, .used_safe_int = &used.safe_int, .used_present = &used.present, .used_check_kind = &used.check_kind, .unions = &used.unions, .self_format = fmt};
         auto* state = tables.table<FormatState>().get(fmt);
         Node<Function> custom_decode = state && state->decode_kind == FormatKind::custom ? state->decode_custom : nullref;
@@ -3712,6 +3715,7 @@ namespace {
             p.replaced.clear();
             p.mode = mode;
             TsCodec g{p, w, mode};
+            g.no_range_check = no_range_check;
             if (custom) {
                 MAYBE_VOID(r, g.run_custom(custom, decode));
             }
@@ -4064,6 +4068,7 @@ NAST_BACKEND_ENTRY(TsConfig) {
             bool is_fn = false;
             bool silent = false;
         };
+        bool no_range_check = false;  // 下で、modules を集めてから決める
         std::vector<Decl> decls;
         auto globals = module_names(a, [&](Node<Function> fn) { return fn_name(a, fn); }, local_name);
         std::set<std::string> seen;
@@ -4207,7 +4212,7 @@ NAST_BACKEND_ENTRY(TsConfig) {
                 }
                 Decl d{.name = type_name_of(name), .at = at(s)};
                 if (f) {
-                    auto r = emit_format(a, tables, f, conf, used, globals);
+                    auto r = emit_format(a, tables, f, conf, used, globals, no_range_check);
                     if (r) {
                         d.out = std::move(*r);
                     }
@@ -4239,6 +4244,12 @@ NAST_BACKEND_ENTRY(TsConfig) {
                 }
             }
         });
+        std::vector<std::string> ignored;
+        MAYBE(range_opt_out, no_encode_range_check(a, modules, "config.ts.no_encode_range_check", conf.no_encode_range_check, ignored));
+        no_range_check = range_opt_out;
+        for (auto& msg : ignored) {
+            report(msg);
+        }
         // format 型の値を整数として読む所 (配列の長さ) を先に拾う。
         for (auto m : modules) {
             lowering::Context lc{a, tables};
