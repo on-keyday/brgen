@@ -1,0 +1,7 @@
+[
+  ["UseOneArm", "02aabb", {"n": {"first": 2}, "body": "aabb"}],
+  ["UseOneArm", "040102aabbcc", {"n": {"first": 4, "octets": "0102"}, "body": "aabbcc"}],
+  ["UseOneArm", "040102aabb", null],
+  ["UseEachArm", "000109aa", {"n": {"kind": 0, "name": "0109"}, "body": "aa"}],
+  ["UseEachArm", "0102aabb", {"n": {"kind": 1, "name": "02"}, "body": "aabb"}]
+]

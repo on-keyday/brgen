@@ -597,6 +597,11 @@ namespace {
                     return p ? p->type_node : f.ref(a)->type;
                 }
             }
+            if (auto m = s.as_any<MemberAccess>()) {
+                if (auto* p = member_place(m)) {
+                    return p->type_node;
+                }
+            }
             return e ? e.ref(a)->type : Node<Type>{};
         }
         expected<Val> expr(Node<Expr> e);
@@ -1367,7 +1372,7 @@ namespace {
                 // 配列 / format への変換は、TS で同じ型になるもの (`<[]u8>(固定長の u8 配列)`、
                 // `<Chunk>(c)`) だけ。値はそのまま。
                 MAYBE(want, type_name(tt));
-                auto vt = value.ref(a)->type;
+                auto vt = type_of(value);
                 auto have = vt ? type_name(vt) : expected<std::string>(want + "?");
                 if (!have || *have != want) {
                     return unexpect_loc_error(e, "conversion to {} from a value of another TypeScript type", want);

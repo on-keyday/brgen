@@ -1,0 +1,31 @@
+# <[]u8>(x) with x a field that only one branch has, or that every branch has with
+# another length.
+
+format OneArm:
+    first :u8
+    if first > 2:
+        octets :[first - 2]u8
+    fn total() -> u64:
+        if first <= 2:
+            return u64(first)
+        v := u64(0)
+        for i in <[]u8>(octets).length:
+            v = v + u64(<[]u8>(octets)[i])
+        return v
+
+format UseOneArm:
+    n :OneArm
+    body :[n.total()]u8
+
+format EachArm:
+    kind :u8
+    if kind == 0:
+        name :[2]u8
+    else:
+        name :[kind]u8
+    fn first() -> u64:
+        return u64(<[]u8>(name)[0])
+
+format UseEachArm:
+    n :EachArm
+    body :[n.first()]u8
