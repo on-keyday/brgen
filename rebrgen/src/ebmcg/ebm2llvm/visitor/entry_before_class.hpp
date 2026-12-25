@@ -766,6 +766,10 @@ DEFINE_VISITOR(entry_before) {
     config.encoder_input_type = "ptr";
     config.decoder_input_type = "ptr";
     config.use_base_type_of_enum = true;
+    // only of an enum without a base type, whose values can be of any width
+    config.enum_type_name_wrapper = [](Result) -> expected<Result> {
+        return Result("i64");
+    };
     config.default_value_option.decoder_return_init = "0";
     config.default_value_option.encoder_return_init = "0";
     config.default_value_option.object_init = "zeroinitializer";
@@ -1003,6 +1007,7 @@ DEFINE_VISITOR(entry_before) {
         auto final_label = std::format(".L.{}", ctx.config().next_reg());
         CodeWriter output;
         std::string next_label = std::format(".L.{}", ctx.config().next_reg());
+        bool is_final_reached = false;
         for (size_t i = 0; i < if_thens.size(); i++) {
             const auto& if_then = if_thens[i];
             if (i > 0) {
@@ -1016,11 +1021,13 @@ DEFINE_VISITOR(entry_before) {
                 MAYBE(cond_str, ctx.visit(*if_then.condition));
                 output.write(std::move(ctx.get_writer()->get()));
                 output.writeln("br i1 ", cond_str.to_writer(), ", label %", then_label, ", label %", else_label);
+                is_final_reached = is_final_reached || else_label == final_label;
                 output.writeln_noindent(then_label, ":");
                 MAYBE(then_str, ctx.visit(if_then.then_branch));
                 auto then_txt = then_str.to_string();
                 output.write(std::move(then_str.to_writer()));
                 if (!ebm2llvm::ends_with_terminator(then_txt)) {
+                    is_final_reached = true;
                     output.writeln("br label %", final_label);
                 }
                 next_label = else_label;
@@ -1032,11 +1039,15 @@ DEFINE_VISITOR(entry_before) {
                 auto else_txt = else_str.to_string();
                 output.write(std::move(else_str.to_writer()));
                 if (!ebm2llvm::ends_with_terminator(else_txt)) {
+                    is_final_reached = true;
                     output.writeln("br label %", final_label);
                 }
             }
         }
         output.writeln_noindent(final_label, ":");
+        if (!is_final_reached) {
+            output.writeln("unreachable");  // every branch returns, and a block needs an end
+        }
         return output;
     };
 
@@ -1083,8 +1094,8 @@ DEFINE_VISITOR(entry_before) {
         if (byte_size != 2 && byte_size != 4 && byte_size != 8) {
             return pass;
         }
-        if (ebm2llvm::bulk_composite_member(ctx, ctx.endian_convert.target)) {
-            return pass;
+        if (auto member = ctx.get_field<"member">(ctx.endian_convert.target); member && ebm2llvm::bulk_composite_member(ctx, *member)) {
+            return pass;  // it has no address: the lowered statement writes it with its setter
         }
         MAYBE(target_type, ctx.get_field<"type">(ctx.endian_convert.target));
         MAYBE(target_type_str, ctx.visit(target_type));
@@ -1474,7 +1485,11 @@ DEFINE_VISITOR(entry_before) {
                 MAYBE(cleared, ebm2llvm::clear_pointers(ctx, ctx.func_decl.parent_format));
                 output.write(std::move(cleared));
             }
+            const bool is_open = !ebm2llvm::ends_with_terminator(body.to_string());
             output.write(std::move(body.to_writer()));
+            if (is_open && ctx.is(ebm::TypeKind::VOID, ctx.func_decl.return_type)) {
+                output.writeln("ret void");
+            }
         }
         output.writeln("}");
         if (auto wrapper_ref = ctx.func_decl.wrapper_function()) {
@@ -1647,6 +1662,19 @@ DEFINE_VISITOR(entry_before) {
                 }
                 if (fs.starts_with("%union.") && !ts.empty() && ts[0] == '[') {
                     return value_str;
+                }
+                // a fixed array as a vector: a view of the bytes of the array, which are not copied
+                if (type_info.body.kind == ebm::TypeKind::ARRAY && ts == "%Vec") {
+                    MAYBE(length, type_info.body.length());
+                    auto slot = std::format("%cast{}", ctx.config().next_reg());
+                    ctx.config().function_local_variables.writeln(slot, " = alloca ", ts);
+                    got.get().writeln("store ptr ", value_str.to_writer(), ", ptr ", slot);
+                    for (int field : {1, 2}) {  // size, capacity
+                        auto address = ebm2llvm::next_tmp(ctx);
+                        got.get().writeln(address, " = getelementptr inbounds %Vec, ptr ", slot, ", i32 0, i32 ", std::to_string(field));
+                        got.get().writeln("store i64 ", std::to_string(length.value()), ", ptr ", address);
+                    }
+                    return Result(slot);
                 }
                 return unexpect_error("llvm cast: unsupported cast kind {} ({} -> {})", to_string(ctx.type_cast_desc.cast_kind), fs, ts);
             }
