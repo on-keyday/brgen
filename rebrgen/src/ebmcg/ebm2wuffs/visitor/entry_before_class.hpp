@@ -225,6 +225,11 @@ DEFINE_VISITOR(entry_before) {
             make_visitor<void>(c.visitor)
                 .name("WuffsVarHoist")
                 .not_before_or_after()
+                // A type holds no local, and following one goes on to its struct,
+                // that struct's methods and their types again: without this the
+                // walk never ended (SIGSEGV) on a method whose type is a vector of
+                // a struct of the package.
+                .not_context("Type")
                 .on([&](auto&& self, Context_Statement_VARIABLE_DECL& vctx) -> expected<void> {
                     if (!seen.insert(get_id(vctx.item_id)).second) {
                         return {};  // already hoisted (reachable via multiple paths)
