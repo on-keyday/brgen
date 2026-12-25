@@ -814,6 +814,22 @@ DEFINE_VISITOR(entry_before) {
             }
         }
         MAYBE(target_type, ctx.visit(tctx.type));
+        // An integer cast to the integer type it already has in Wuffs (a USIZE
+        // length to a u64 counter, a u4 to a u8) is the value itself. Under `as`
+        // the prover does not see the value: from `i < (data.length() as
+        // base.u64)` it cannot take `i < data.length()` for `data[i]`.
+        {
+            auto is_int_kind = [](auto k) {
+                return k && (*k == ebm::TypeKind::UINT || *k == ebm::TypeKind::INT || *k == ebm::TypeKind::USIZE);
+            };
+            auto source_type = ctx.get_field<"body.type">(tctx.type_cast_desc.source_expr);
+            if (source_type && is_int_kind(ctx.get_field<"body.kind">(*source_type)) && is_int_kind(ctx.get_field<"body.kind">(tctx.type))) {
+                MAYBE(source_type_str, ctx.visit(*source_type));
+                if (source_type_str.to_string() == target_type.to_string()) {
+                    return source_expr;
+                }
+            }
+        }
         // An unsigned value read as a signed one of at most its width (an i8
         // from a byte, an i4 from 4 bits): `x as base.i8` is rejected because
         // the prover sees x up to 255. Build the two's complement value of the
