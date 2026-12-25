@@ -14,7 +14,8 @@ format Frame:
     RSV2 :u1
     RSV3 :u1
     Opcode :OpCode
-    # Opcode.is_defined == true
+    # if an unknown opcode is received, the receiving endpoint MUST _Fail the WebSocket Connection_ (RFC 6455 5.2)
+    Opcode.is_defined == true
     Mask :u1
     PayloadLength :u7
     # the minimal number of bytes MUST be used to encode the length (RFC 6455 5.2)

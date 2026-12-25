@@ -1,0 +1,5 @@
+# WebSocket Pong frame (opcode 0xA, the largest defined opcode), unmasked (RFC 6455 5.5.3)
+8 # FIN=true, RSV1-RSV3=false
+a # Pong
+05 # Mask=false, PayloadLength=5
+68 65 6c 6c 6f # "hello"

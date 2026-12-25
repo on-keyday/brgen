@@ -5432,5 +5432,29 @@
         "source": "$WORK_DIR/../example/websocket.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "websocket_opcode_pong",
+        "binary": "$WORK_DIR/test/binary_data/websocket_opcode/pong.dat",
+        "format_name": "Frame",
+        "source": "$WORK_DIR/../example/websocket.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "websocket_opcode_reserved_non_control",
+        "binary": "$WORK_DIR/test/binary_data/websocket_opcode/reserved_non_control.dat",
+        "format_name": "Frame",
+        "source": "$WORK_DIR/../example/websocket.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "websocket_opcode_reserved_control",
+        "binary": "$WORK_DIR/test/binary_data/websocket_opcode/reserved_control.dat",
+        "format_name": "Frame",
+        "source": "$WORK_DIR/../example/websocket.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]
