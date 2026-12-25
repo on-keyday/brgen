@@ -59,6 +59,10 @@ namespace ebm2rmw {
             return offset;
         }
 
+        bool has_local(ebm::StatementRef local_id) const {
+            return instructions->local_indices.contains(local_id);
+        }
+
         size_t get_local(ebm::StatementRef local_id) const {
             auto& func = *instructions;
             auto found = func.local_indices.find(local_id);

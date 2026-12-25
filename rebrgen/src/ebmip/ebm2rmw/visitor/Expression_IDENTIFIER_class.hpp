@@ -26,6 +26,16 @@ DEFINE_VISITOR(Expression_IDENTIFIER) {
     /*here to write the hook*/
     auto ident = ctx.identifier(ctx.id);
     if (ctx.is(ebm::StatementKind::VARIABLE_DECL, ctx.id)) {
+        if (!ctx.config().env.has_local(from_weak(ctx.id))) {
+            // A constant of the program or of a format is not declared in this function:
+            // push its value here.
+            MAYBE(var_decl, ctx.get_field<"var_decl">(ctx.id));
+            if (var_decl.decl_kind() != ebm::VariableDeclKind::CONSTANT) {
+                return ebmgen::unexpect_error("variable {} is not declared in this function", ident);
+            }
+            MAYBE(value, ctx.visit(var_decl.initial_value));
+            return Result{.str_repr = std::move(ident)};
+        }
         ebm::Instruction instr;
         instr.op = ctx.config().is_lvalue ? ebm::OpCode::LOAD_LOCAL_REF : ebm::OpCode::LOAD_LOCAL;
         instr.reg(ebm::RegisterIndex{.index = from_weak(ctx.id)});
