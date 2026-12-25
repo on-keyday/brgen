@@ -1,0 +1,4 @@
+# tool_make.sh: clang and lld-link (PE32+, x86-64) of a function that returns 0,
+# the COFF file header after the signature PE\0\0 at 120
+64 86 02 00 e4 25 22 a2 00 00 00 00 00 00 00 00
+f0 00 22 00

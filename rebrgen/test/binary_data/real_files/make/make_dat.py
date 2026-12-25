@@ -80,6 +80,17 @@ def main():
         n_sections = int.from_bytes(obj[2:4], "little")
         write_dat("coff_object_headers.dat", obj[:20 + 40 * n_sections], "tool_make.sh: clang --target=x86_64-pc-windows-msvc -c, the COFF file header and the section headers")
 
+        for exe, bits, how in (("ret0.exe", "64", "PE32+, x86-64"), ("ret0_32.exe", "32", "PE32, x86")):
+            pe = r(exe)
+            nt = int.from_bytes(pe[0x3C:0x40], "little")
+            opt_size = int.from_bytes(pe[nt + 20:nt + 22], "little")
+            made = f"tool_make.sh: clang and lld-link ({how}) of a function that returns 0"
+            write_dat(f"pe{bits}_dos_header.dat", pe[:64], made + ", the MS-DOS header: the first 64 bytes")
+            write_dat(f"pe{bits}_file_header.dat", pe[nt + 4:nt + 24], made + f",\nthe COFF file header after the signature PE\\0\\0 at {nt}")
+            write_dat(f"pe{bits}_optional_header.dat", pe[nt + 24:nt + 24 + opt_size], made + f",\nthe optional header ({opt_size} bytes, SizeOfOptionalHeader)")
+            if bits == "64":
+                write_dat("pe64_optional_header_cut.dat", pe[nt + 24:nt + 24 + 100], made + ",\nthe optional header cut after 100 bytes")
+
         tif = r("rgb_3x2.tif")
         write_dat("tiff_header.dat", tif[:8], "javaimg/MakeImages.java: ImageIO tiff of a 3x2 RGB image (big endian, MM), the first 8 bytes")
         n = int.from_bytes(tif[8:10], "big")

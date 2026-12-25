@@ -3398,5 +3398,61 @@
         "source": "$WORK_DIR/../example/bmp.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "real_pe32_dos_header",
+        "binary": "$WORK_DIR/test/binary_data/real_files/pe32_dos_header.dat",
+        "format_name": "IMAGE_DOS_HEADER",
+        "source": "$WORK_DIR/../example/pe_header.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "real_pe32_file_header",
+        "binary": "$WORK_DIR/test/binary_data/real_files/pe32_file_header.dat",
+        "format_name": "IMAGE_FILE_HEADER",
+        "source": "$WORK_DIR/../example/pe_header.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "real_pe32_optional_header",
+        "binary": "$WORK_DIR/test/binary_data/real_files/pe32_optional_header.dat",
+        "format_name": "IMAGE_OPTIONAL_HEADER",
+        "source": "$WORK_DIR/../example/pe_header.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "real_pe64_dos_header",
+        "binary": "$WORK_DIR/test/binary_data/real_files/pe64_dos_header.dat",
+        "format_name": "IMAGE_DOS_HEADER",
+        "source": "$WORK_DIR/../example/pe_header.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "real_pe64_file_header",
+        "binary": "$WORK_DIR/test/binary_data/real_files/pe64_file_header.dat",
+        "format_name": "IMAGE_FILE_HEADER",
+        "source": "$WORK_DIR/../example/pe_header.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "real_pe64_optional_header",
+        "binary": "$WORK_DIR/test/binary_data/real_files/pe64_optional_header.dat",
+        "format_name": "IMAGE_OPTIONAL_HEADER",
+        "source": "$WORK_DIR/../example/pe_header.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "real_pe64_optional_header_cut",
+        "binary": "$WORK_DIR/test/binary_data/real_files/pe64_optional_header_cut.dat",
+        "format_name": "IMAGE_OPTIONAL_HEADER",
+        "source": "$WORK_DIR/../example/pe_header.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]

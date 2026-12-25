@@ -24,4 +24,7 @@ clang --target=x86_64-pc-windows-msvc -mno-incremental-linker-compatible -Os -c 
 printf 'int mainCRTStartup(void) { return 0; }\n' > m.c
 clang --target=x86_64-pc-windows-msvc -mno-incremental-linker-compatible -Os -c m.c -o m.obj
 ld.lld -flavor link /brepro /nodefaultlib /entry:mainCRTStartup /subsystem:console /out:m.exe m.obj && cp m.exe "$out/ret0.exe"
+# the same for 32-bit x86 (PE32)
+clang --target=i686-pc-windows-msvc -mno-incremental-linker-compatible -Os -c m.c -o m32.obj
+ld.lld -flavor link /brepro /nodefaultlib /machine:x86 /entry:mainCRTStartup /subsystem:console /out:m32.exe m32.obj && cp m32.exe "$out/ret0_32.exe"
 cd /; rm -rf "$t"
