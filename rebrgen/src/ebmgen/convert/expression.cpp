@@ -1401,6 +1401,28 @@ namespace ebmgen {
     expected<void> ExpressionConverter::convert_expr_impl(const std::shared_ptr<ast::IOOperation>& node, ebm::ExpressionBody& body) {
         switch (node->method) {
             case ast::IOMethod::input_get:
+            case ast::IOMethod::input_peek:
+            case ast::IOMethod::input_offset:
+            case ast::IOMethod::input_bit_offset:
+            case ast::IOMethod::input_remain:
+            case ast::IOMethod::output_put: {
+                if (!ctx.state().get_format_encode_decode(ctx.state().get_current_node())) {
+                    std::string name = ast::to_string(node->method);  // input_bit_offset for input.bit_offset
+                    if (auto separator = name.find('_'); separator != std::string::npos) {
+                        name[separator] = '.';
+                    }
+                    return unexpect_error(
+                        "{} in a function that is not in a format is not supported: the function has no input or output; "
+                        "move the function into the format, or give it the value as an argument",
+                        name);
+                }
+                break;
+            }
+            default:
+                break;
+        }
+        switch (node->method) {
+            case ast::IOMethod::input_get:
             case ast::IOMethod::input_peek: {
                 body.kind = ebm::ExpressionKind::READ_DATA;
                 EBMA_CONVERT_TYPE(type_ref, node->expr_type);
