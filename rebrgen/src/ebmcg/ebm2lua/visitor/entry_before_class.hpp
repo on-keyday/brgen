@@ -702,6 +702,10 @@ DEFINE_VISITOR(entry_before) {
         if (!func || func->body.kind != ebm::StatementKind::FUNCTION_DECL) {
             return pass;
         }
+        // A function of an imported file (`utf8.isUTF8(x)`) is a function of this file
+        if (auto fd = func->body.func_decl(); !fd || is_nil(fd->parent_format)) {
+            return pass;
+        }
         MAYBE(base_ref, callee.body.base());
         MAYBE(base, ctx.visit(base_ref));
         CodeWriter w;
