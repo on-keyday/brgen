@@ -195,6 +195,29 @@ def main():
         write_dat("pcap_header_cut.dat", pcap[:20], how + "microseconds: the File Header cut after 20 octets")
         write_dat("pcap_bad_magic.dat", b"\xa1\xb2\xc3\xd5" + pcap[4:24], how + "microseconds: the File Header with the magic number\nA1 B2 C3 D5, which is neither of §4")
         write_dat("pcap_record_cut.dat", pcap[24:24 + 16 + 20], how + "microseconds: the first Packet Record cut in its data")
+        png_how = "made by rfc_make.py from draft-ietf-opsawg-pcapng (no example bytes there): a big-endian file of an\nSHB, an IDB, an EPB, an SPB and an NRB; "
+        pcapng = r("pcapng_be.bin")
+        blocks, p = [], 0
+        while p < len(pcapng):
+            n = int.from_bytes(pcapng[p + 4:p + 8], "big")
+            blocks.append(pcapng[p:p + n])
+            p += n
+        names = ["shb", "idb", "epb", "spb", "nrb"]
+        what = {"shb": "the Section Header Block (§4.1): Section Length -1, option shb_userappl \"brgen\"",
+                "idb": "the Interface Description Block (§4.2): LinkType 101, SnapLen 65535, option if_name \"lo\"",
+                "epb": "the Enhanced Packet Block (§4.3): the ICMP echo request in IPv4, 33 octets padded to 36",
+                "spb": "the Simple Packet Block (§4.4): the reply, 33 octets padded to 36",
+                "nrb": "the Name Resolution Block (§4.5): nrb_record_ipv4 192.0.2.1 \"a.example\" (14 octets\npadded to 16), then nrb_record_end"}
+        for name, blk in zip(names, blocks):
+            write_dat(f"pcapng_{name}_block.dat", blk, png_how + what[name] + ", the whole block (§3.1)")
+            write_dat(f"pcapng_{name}_body.dat", blk[8:-4], png_how + what[name] + ", its Block Body")
+        write_dat("pcapng_block_cut.dat", blocks[2][:40], png_how + "the EPB cut after 40 octets")
+        unaligned = bytearray(blocks[3][:-4 - 2] + blocks[3][-4:])
+        unaligned[4:8] = len(unaligned).to_bytes(4, "big")
+        unaligned[-4:] = len(unaligned).to_bytes(4, "big")
+        write_dat("pcapng_length_not_multiple_of_4.dat", bytes(unaligned), png_how + "the SPB without 2 octets of its padding: Block Total Length 50, which\nMUST be a multiple of 4 (§3.1)")
+        write_dat("pcapng_nrb_no_end.dat", blocks[4][8:-4 - 4], png_how + "the NRB Block Body without nrb_record_end, which MUST be there (§4.5)")
+        write_dat("pcapng_shb_body_cut.dat", blocks[0][8:8 + 12], png_how + "the SHB Block Body cut after 12 octets (in the Section Length)")
         write_dat("ntp_client.dat", r("ntp_client.bin"), made.format("RFC 5905 §7.3", "a client request (LI 0, VN 4,\nmode 3, poll 6, precision -20) with only the transmit timestamp"))
         write_dat("ntp_server.dat", r("ntp_server.bin"), made.format("RFC 5905 §7.3", "the reply of a stratum 2 server\n(mode 4) with reference ID 192.0.2.1"))
         write_dat("ntp_header_cut.dat", r("ntp_server.bin")[:44], made.format("RFC 5905 §7.3", "the reply cut after 44 bytes\n(in the transmit timestamp)"))

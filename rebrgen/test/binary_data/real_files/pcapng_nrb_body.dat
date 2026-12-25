@@ -1,0 +1,5 @@
+# made by rfc_make.py from draft-ietf-opsawg-pcapng (no example bytes there): a big-endian file of an
+# SHB, an IDB, an EPB, an SPB and an NRB; the Name Resolution Block (§4.5): nrb_record_ipv4 192.0.2.1 "a.example" (14 octets
+# padded to 16), then nrb_record_end, its Block Body
+00 01 00 0e c0 00 02 01 61 2e 65 78 61 6d 70 6c
+65 00 00 00 00 00 00 00

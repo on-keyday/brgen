@@ -1,0 +1,5 @@
+# made by rfc_make.py from draft-ietf-opsawg-pcapng (no example bytes there): a big-endian file of an
+# SHB, an IDB, an EPB, an SPB and an NRB; the EPB cut after 40 octets
+00 00 00 06 00 00 00 44 00 00 00 00 00 06 0a 24
+18 1e 40 00 00 00 00 21 00 00 00 21 45 00 00 21
+00 01 00 00 40 01 f6 d7

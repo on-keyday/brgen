@@ -4062,5 +4062,117 @@
         "source": "$WORK_DIR/../example/pcap.bgn",
         "failure_case": false,
         "hex": true
+    },
+    {
+        "name": "real_pcapng_shb_block",
+        "binary": "$WORK_DIR/test/binary_data/real_files/pcapng_shb_block.dat",
+        "format_name": "PcapNGBlock",
+        "source": "$WORK_DIR/../example/pcapng.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "real_pcapng_shb_body",
+        "binary": "$WORK_DIR/test/binary_data/real_files/pcapng_shb_body.dat",
+        "format_name": "SectionHeaderBlock",
+        "source": "$WORK_DIR/../example/pcapng.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "real_pcapng_idb_block",
+        "binary": "$WORK_DIR/test/binary_data/real_files/pcapng_idb_block.dat",
+        "format_name": "PcapNGBlock",
+        "source": "$WORK_DIR/../example/pcapng.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "real_pcapng_idb_body",
+        "binary": "$WORK_DIR/test/binary_data/real_files/pcapng_idb_body.dat",
+        "format_name": "InterfaceDescriptionBlock",
+        "source": "$WORK_DIR/../example/pcapng.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "real_pcapng_epb_block",
+        "binary": "$WORK_DIR/test/binary_data/real_files/pcapng_epb_block.dat",
+        "format_name": "PcapNGBlock",
+        "source": "$WORK_DIR/../example/pcapng.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "real_pcapng_epb_body",
+        "binary": "$WORK_DIR/test/binary_data/real_files/pcapng_epb_body.dat",
+        "format_name": "EnhancedPacketBlock",
+        "source": "$WORK_DIR/../example/pcapng.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "real_pcapng_spb_block",
+        "binary": "$WORK_DIR/test/binary_data/real_files/pcapng_spb_block.dat",
+        "format_name": "PcapNGBlock",
+        "source": "$WORK_DIR/../example/pcapng.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "real_pcapng_spb_body",
+        "binary": "$WORK_DIR/test/binary_data/real_files/pcapng_spb_body.dat",
+        "format_name": "SimplePacketBlock",
+        "source": "$WORK_DIR/../example/pcapng.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "real_pcapng_nrb_block",
+        "binary": "$WORK_DIR/test/binary_data/real_files/pcapng_nrb_block.dat",
+        "format_name": "PcapNGBlock",
+        "source": "$WORK_DIR/../example/pcapng.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "real_pcapng_nrb_body",
+        "binary": "$WORK_DIR/test/binary_data/real_files/pcapng_nrb_body.dat",
+        "format_name": "NameResolutionBlock",
+        "source": "$WORK_DIR/../example/pcapng.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "real_pcapng_block_cut",
+        "binary": "$WORK_DIR/test/binary_data/real_files/pcapng_block_cut.dat",
+        "format_name": "PcapNGBlock",
+        "source": "$WORK_DIR/../example/pcapng.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "real_pcapng_length_not_multiple_of_4",
+        "binary": "$WORK_DIR/test/binary_data/real_files/pcapng_length_not_multiple_of_4.dat",
+        "format_name": "PcapNGBlock",
+        "source": "$WORK_DIR/../example/pcapng.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "real_pcapng_nrb_no_end",
+        "binary": "$WORK_DIR/test/binary_data/real_files/pcapng_nrb_no_end.dat",
+        "format_name": "NameResolutionBlock",
+        "source": "$WORK_DIR/../example/pcapng.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "real_pcapng_shb_body_cut",
+        "binary": "$WORK_DIR/test/binary_data/real_files/pcapng_shb_body_cut.dat",
+        "format_name": "SectionHeaderBlock",
+        "source": "$WORK_DIR/../example/pcapng.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]

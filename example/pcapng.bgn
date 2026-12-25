@@ -2,6 +2,7 @@
 format PcapNGBlock:
     block_type: u32
     block_total_length: u32
+    block_total_length % 4 == 0 # draft-ietf-opsawg-pcapng §3.1: "This value MUST be a multiple of 4"
     block_body :[block_total_length -12]u8
     block_total_length2: u32
     block_total_length == block_total_length2
@@ -10,8 +11,10 @@ format SectionHeaderBlock:
     byte_order_magic: u32(0x1A2B3C4D)
     major_version: u16
     minor_version: u16
-    section_length: u64
-    section_options: [section_length - 28]u8
+    # §4.1: Section Length is the length of the following section (excluding this block), -1 when
+    # not specified; it is not the length of the options, which are the rest of the block body
+    section_length: i64
+    section_options: [..]u8
 
 format EnhancedPacketBlock:
     interface_id: u32
@@ -37,8 +40,20 @@ format Record:
     record_type: u16
     record_length: u16
     record_data: [record_length]u8
+    padding: [(4 - record_length % 4) % 4]u8 # §4.5: the Record Value is padded to 32 bits
+
+format NameResolutionRecords:
+    # §4.5: zero or more records, then nrb_record_end (type 0, length 0), which MUST be the last
+    # record; it is kept as the last element of records
+    records: [..]Record
+
+    fn decode():
+        for:
+            r := input.get(Record)
+            records[records.length] = r
+            if <Record>(r).record_type == 0:
+                break
 
 format NameResolutionBlock:
-    record: [..]Record
-    :"\x00"
+    record: NameResolutionRecords
     options : [..]u8
