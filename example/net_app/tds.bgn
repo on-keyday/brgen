@@ -19,27 +19,22 @@ enum TdsPacketType:
     sspi = 0x11
     pre_login = 0x12
 
+format TdsStatus:
+    # §2.2.3.1.2 Status, a bit field of 1 byte; from the highest bit. Bits not in the table are not
+    # used and MUST be ignored, so they are read and written as they are.
+    reserved1 :u3
+    reset_connection_skip_tran :u1     # 0x10 RESETCONNECTIONSKIPTRAN (TDS 7.3); not with RESETCONNECTION
+    reset_connection :u1               # 0x08 RESETCONNECTION (TDS 7.1); in the first packet of the message
+    reserved2 :u1
+    ignore :u1                         # 0x02 ignore this event (client to server; EOM MUST also be set)
+    eom :u1                            # 0x01 end of message: the last packet of the request
+
 format TdsHeader:
     # §2.2.3 TDS packet header (8 bytes)
     type :TdsPacketType
-    status :u8                         # bit flags; accessor fns below
+    status :TdsStatus
     length :u16                        # total packet length INCLUDING this header (big-endian per §2.2.3.1.3)
     spid :u16                          # server process id (0 for login packets, big-endian)
     packet_id :u8                      # sequence counter within a message (0..255, wraps)
     window :u8                         # MUST be 0
     window == 0
-
-    fn is_eom() -> bool:
-        return (status & 0x01) != 0    # end of message
-
-    fn is_ignored() -> bool:
-        return (status & 0x02) != 0    # obsolete ignore-event bit
-
-    fn is_event_notification() -> bool:
-        return (status & 0x08) != 0
-
-    fn is_reset_connection() -> bool:
-        return (status & 0x10) != 0
-
-    fn is_reset_connection_skip_tx() -> bool:
-        return (status & 0x20) != 0

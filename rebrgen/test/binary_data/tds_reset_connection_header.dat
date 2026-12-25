@@ -1,0 +1,1 @@
+01 09 00 40 00 34 01 00 # made from MS-TDS 2.2.3: an SQL batch (0x01) header, status EOM and RESETCONNECTION (0x09), length 64, spid 52, packet id 1

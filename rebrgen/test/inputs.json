@@ -5182,5 +5182,21 @@
         "source": "$WORK_DIR/src/test/btf_header_and_type.bgn",
         "failure_case": false,
         "hex": true
+    },
+    {
+        "name": "tds_prelogin_header",
+        "binary": "$WORK_DIR/test/binary_data/tds_prelogin_header.dat",
+        "format_name": "TdsHeader",
+        "source": "$WORK_DIR/../example/net_app/tds.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "tds_reset_connection_header",
+        "binary": "$WORK_DIR/test/binary_data/tds_reset_connection_header.dat",
+        "format_name": "TdsHeader",
+        "source": "$WORK_DIR/../example/net_app/tds.bgn",
+        "failure_case": false,
+        "hex": true
     }
 ]
