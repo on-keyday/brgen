@@ -1535,7 +1535,15 @@ DEFINE_VISITOR(entry_before) {
         if (bit_width == 0) {
             return pass;
         }
-        std::uint64_t mask = bit_width - 1;
+        // The amount is masked to the Wuffs type the value is written in
+        // (base.u16 for a u9), whose width is a power of two: `& (W - 1)` keeps
+        // every amount below W as it is. The EBM width is not one in general,
+        // and `& (9 - 1)` turned a shift by 2 into a shift by 0.
+        auto wuffs_width = ebm2wuffs::wuffs_int_width(bit_width);
+        if (!wuffs_width) {
+            return pass;
+        }
+        std::uint64_t mask = *wuffs_width - 1;
         MAYBE(left_visited, bctx.visit(bctx.left));
         MAYBE(right, bctx.visit(bctx.right));
         // In a const (`SIGNED = 1 << 0`) the operands are ideal numbers, which
