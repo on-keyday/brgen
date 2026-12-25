@@ -17,6 +17,7 @@
 
 /*here to write the hook*/
 #include "../codegen.hpp"
+#include "ebmcodegen/stub/util.hpp"
 #include "ebm/extended_binary_module.hpp"
 #include "ebmcodegen/stub/url.hpp"
 #include "ebmcodegen/stub/make_visitor.hpp"
@@ -100,6 +101,7 @@ namespace ebm2rust {
 }  // namespace ebm2rust
 
 DEFINE_VISITOR(entry_before) {
+    MAYBE_VOID(names, ebmcodegen::util::check_member_names(ctx, ebmcodegen::util::MemberFieldNames::separate));
     auto& config = ctx.config();
     // ENCODE_INT_RANGE: how Rust holds the value checked (the smallest of u8 .. u64 / i8 .. i64; a field of a packed bit group through its checked setter)
     ctx.config().int_range_storage = [](Context_Statement_LENGTH_CHECK& lctx) -> expected<ebmcodegen::util::IntRangeStorage> {

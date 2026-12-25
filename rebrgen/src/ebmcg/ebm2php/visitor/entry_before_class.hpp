@@ -23,6 +23,8 @@
 
 DEFINE_VISITOR(entry_before) {
     using namespace CODEGEN_NAMESPACE;
+    // a property and a method have names of their own
+    MAYBE_VOID(names, ebmcodegen::util::check_member_names(ctx, ebmcodegen::util::MemberFieldNames::separate));
     MAYBE(globals, global_variables_of(ctx));
     ctx.config().global_variables = std::move(globals);
     auto& config = ctx.config();

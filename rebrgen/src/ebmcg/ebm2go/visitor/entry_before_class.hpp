@@ -376,6 +376,7 @@ DEFINE_VISITOR(entry_before) {
         }
         return ebmcodegen::util::int_range_storage_in_power_of_two(target);
     };
+    MAYBE_VOID(names, check_member_names(ctx, MemberFieldNames::shared_with_accessors));
     ctx.config().io_mode.slice_io = !ctx.flags().no_slice_io;
     ctx.config().io_mode.std_io = !ctx.flags().no_std_io;
     ctx.config().io_mode.bytes_io = ctx.flags().bytes_io;

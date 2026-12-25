@@ -34,6 +34,7 @@ DEFINE_VISITOR(entry_before) {
         MAYBE(target, ebmcodegen::util::int_range_target(lctx, lctx.length_check.target));
         return ebmcodegen::util::int_range_storage_in_power_of_two(target);
     };
+    MAYBE_VOID(names, check_member_names(ctx, MemberFieldNames::shared_with_accessors));
     using OutputPhase = std::remove_reference_t<decltype(ctx.config())>::OutputPhase;
     auto& config = ctx.config();
 

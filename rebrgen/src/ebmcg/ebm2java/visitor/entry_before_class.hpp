@@ -18,6 +18,7 @@
 #include <format>
 #include <string>
 #include "../codegen.hpp"
+#include "ebmcodegen/stub/util.hpp"
 #include "ebm/extended_binary_module.hpp"
 #include "ebmcodegen/stub/url.hpp"
 #include "escape/escape.h"
@@ -306,6 +307,7 @@ static <T> T[] append(T[] a, T v) { T[] r = java.util.Arrays.copyOf(a, a.length 
 
 DEFINE_VISITOR(entry_before) {
     using namespace CODEGEN_NAMESPACE;
+    MAYBE_VOID(names, check_member_names(ctx, MemberFieldNames::separate));
     auto& config = ctx.config();
     // ENCODE_INT_RANGE: how Java holds the value checked (int up to 24 bits and long above, both signed; u64 is the bit pattern of a long)
     ctx.config().int_range_storage = [](Context_Statement_LENGTH_CHECK& lctx) -> expected<ebmcodegen::util::IntRangeStorage> {

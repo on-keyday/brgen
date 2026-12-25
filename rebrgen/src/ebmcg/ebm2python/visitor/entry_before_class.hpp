@@ -16,10 +16,12 @@
 /*DO NOT EDIT ABOVE SECTION MANUALLY*/
 
 #include "../codegen.hpp"
+#include "ebmcodegen/stub/util.hpp"
 #include "ebm/extended_binary_module.hpp"
 #include "ebmcodegen/stub/url.hpp"
 #include "io_helpers.hpp"
 DEFINE_VISITOR(entry_before) {
+    MAYBE_VOID(names, ebmcodegen::util::check_member_names(ctx, ebmcodegen::util::MemberFieldNames::shared_with_accessors));
     auto& config = ctx.config();
     config.begin_block = ":";
     config.end_block = "";

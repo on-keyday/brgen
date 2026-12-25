@@ -23,6 +23,7 @@
 #include "escape/escape.h"
 DEFINE_VISITOR(entry_before) {
     using namespace CODEGEN_NAMESPACE;
+    MAYBE_VOID(names, check_member_names(ctx, MemberFieldNames::shared_with_accessors));
     auto& config = ctx.config();
     // ENCODE_INT_RANGE: how Zig holds the value checked (an integer of exactly n bits, u3 or i24 as well)
     ctx.config().int_range_storage = [](Context_Statement_LENGTH_CHECK& lctx) -> expected<ebmcodegen::util::IntRangeStorage> {

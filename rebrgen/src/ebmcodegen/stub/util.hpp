@@ -1513,6 +1513,92 @@ namespace ebmcodegen::util {
         return ebmgen::unexpect_error("name collision: {} and {} both become {}; rename one of them", first, second, name);
     }
 
+    // Whether a field and an accessor of the same name (a method, or a getter) are the same name in a language
+    enum class MemberFieldNames {
+        shared_with_accessors,
+        separate,
+    };
+
+    // src2json refuses a name that is used twice in one scope. The branches of a match are scopes of
+    // their own, but their fields and functions become members of the format, next to its own fields and to those of
+    // other matches. Two of them with one name do not compile, or the last one silently wins (Python, Ruby).
+    // Like claim_function_name, this is an error and not a renaming.
+    ebmgen::expected<void> check_member_names(auto&& ctx, MemberFieldNames field_names) {
+        struct Member {
+            ebm::StatementRef ref;
+            const char* what;
+        };
+        auto describe = [&](const Member& member, const std::string& name) {
+            auto text = std::format("{} {}", member.what, name);
+            auto loc = get_visitor(ctx).module_.get_debug_loc(to_any_ref(member.ref));
+            if (auto property = ctx.template get_field<"property_decl">(member.ref)) {
+                for (auto& branch : property->members.container) {
+                    if (loc) {
+                        break;
+                    }
+                    loc = get_visitor(ctx).module_.get_debug_loc(to_any_ref(branch));
+                }
+            }
+            if (loc) {
+                text += std::format(" (line {}, column {})", loc->line.value(), loc->column.value());
+            }
+            return text;
+        };
+        // A function in a branch is a method of the struct of that branch, but its self is the format
+        std::unordered_map<std::uint64_t, std::vector<ebm::StatementRef>> functions;
+        for (auto& stmt : ctx.module().module().statements) {
+            auto func = stmt.body.func_decl();
+            if (func && func->attribute.is_user_defined() && !is_nil(func->parent_format) &&
+                func->kind != ebm::FunctionKind::ENCODE && func->kind != ebm::FunctionKind::DECODE) {
+                functions[get_id(func->parent_format)].push_back(stmt.id);
+            }
+        }
+        for (auto& stmt : ctx.module().module().statements) {
+            auto decl = stmt.body.struct_decl();
+            if (!decl) {
+                continue;
+            }
+            std::unordered_map<std::string, Member> members;
+            auto claim = [&](const Member& member) -> ebmgen::expected<void> {
+                auto name = ctx.module().get_identifier(member.ref);
+                if (!name) {
+                    return {};  // the storage of a union or of bit fields
+                }
+                auto [it, inserted] = members.try_emplace(name->body.data, member);
+                if (inserted || get_id(it->second.ref) == get_id(member.ref)) {
+                    return {};
+                }
+                return ebmgen::unexpect_error("name collision: {} and {} are both members of {}; rename one of them",
+                                              describe(it->second, name->body.data), describe(member, name->body.data),
+                                              std::string(ctx.identifier(stmt.id)));
+            };
+            for (auto& ref : decl->fields.container) {
+                if (auto composite = ctx.template get_field<"composite_field_decl">(ref)) {
+                    for (auto& bit_field : composite->fields.container) {
+                        MAYBE_VOID(claimed, claim({bit_field, "field"}));
+                    }
+                }
+                else if (field_names == MemberFieldNames::shared_with_accessors) {
+                    MAYBE_VOID(claimed, claim({ref, "field"}));
+                }
+            }
+            if (auto properties = decl->properties()) {
+                for (auto& ref : properties->container) {
+                    // the others are the accessors of a vector or of bit fields
+                    if (ctx.is(ebm::StatementKind::PROPERTY_DECL, ref)) {
+                        MAYBE_VOID(claimed, claim({ref, "field in a branch"}));
+                    }
+                }
+            }
+            if (auto it = functions.find(get_id(stmt.id)); it != functions.end()) {
+                for (auto& ref : it->second) {
+                    MAYBE_VOID(claimed, claim({ref, "function"}));
+                }
+            }
+        }
+        return {};
+    }
+
     // Is the cast one of a struct or an enum to the type it has? An integer is left out: in C a
     // cast to the own type is what cuts the result of an operation to its width.
     bool is_cast_to_own_type(auto&& ctx) {
