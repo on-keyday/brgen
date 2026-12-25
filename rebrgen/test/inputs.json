@@ -5776,5 +5776,117 @@
         "source": "$WORK_DIR/src/test/union_element_cut.bgn",
         "failure_case": true,
         "hex": false
+    },
+    {
+        "name": "negative_constant_minimum",
+        "binary": "$WORK_DIR/test/binary_data/negative_constant/negative_constant_minimum.dat",
+        "format_name": "NegativeConstant",
+        "source": "$WORK_DIR/src/test/negative_constant.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "negative_constant_near_zero",
+        "binary": "$WORK_DIR/test/binary_data/negative_constant/negative_constant_near_zero.dat",
+        "format_name": "NegativeConstant",
+        "source": "$WORK_DIR/src/test/negative_constant.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "negative_constant_other_values",
+        "binary": "$WORK_DIR/test/binary_data/negative_constant/negative_constant_other_values.dat",
+        "format_name": "NegativeConstant",
+        "source": "$WORK_DIR/src/test/negative_constant.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "negative_constant_bad_end",
+        "binary": "$WORK_DIR/test/binary_data/negative_constant/negative_constant_bad_end.dat",
+        "format_name": "NegativeConstant",
+        "source": "$WORK_DIR/src/test/negative_constant.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "branch_fn_nested",
+        "binary": "$WORK_DIR/test/binary_data/branch_fn/branch_fn_nested.dat",
+        "format_name": "BranchFn",
+        "source": "$WORK_DIR/src/test/branch_fn.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "array_of_vectors_one",
+        "binary": "$WORK_DIR/test/binary_data/array_of_vectors/array_of_vectors_one.dat",
+        "format_name": "ArrayOfVectors",
+        "source": "$WORK_DIR/src/test/array_of_vectors.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "array_of_vectors_two",
+        "binary": "$WORK_DIR/test/binary_data/array_of_vectors/array_of_vectors_two.dat",
+        "format_name": "ArrayOfVectors",
+        "source": "$WORK_DIR/src/test/array_of_vectors.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "cast_low_bits_other_bits",
+        "binary": "$WORK_DIR/test/binary_data/cast_low_bits/cast_low_bits_other_bits.dat",
+        "format_name": "CastLowBits",
+        "source": "$WORK_DIR/src/test/cast_low_bits.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "cast_low_bits_ff",
+        "binary": "$WORK_DIR/test/binary_data/cast_low_bits/cast_low_bits_ff.dat",
+        "format_name": "CastLowBits",
+        "source": "$WORK_DIR/src/test/cast_low_bits.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "cast_low_bits_all_bits",
+        "binary": "$WORK_DIR/test/binary_data/cast_low_bits/cast_low_bits_all_bits.dat",
+        "format_name": "CastLowBits",
+        "source": "$WORK_DIR/src/test/cast_low_bits.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "cast_low_bits_100",
+        "binary": "$WORK_DIR/test/binary_data/cast_low_bits/cast_low_bits_100.dat",
+        "format_name": "CastLowBits",
+        "source": "$WORK_DIR/src/test/cast_low_bits.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "fn_called_in_branch_one",
+        "binary": "$WORK_DIR/test/binary_data/fn_called_in_branch/fn_called_in_branch_one.dat",
+        "format_name": "FnCalledInBranch",
+        "source": "$WORK_DIR/src/test/fn_called_in_branch.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "fn_called_in_branch_two",
+        "binary": "$WORK_DIR/test/binary_data/fn_called_in_branch/fn_called_in_branch_two.dat",
+        "format_name": "FnCalledInBranch",
+        "source": "$WORK_DIR/src/test/fn_called_in_branch.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "fn_called_in_branch_three",
+        "binary": "$WORK_DIR/test/binary_data/fn_called_in_branch/fn_called_in_branch_three.dat",
+        "format_name": "FnCalledInBranch",
+        "source": "$WORK_DIR/src/test/fn_called_in_branch.bgn",
+        "failure_case": false,
+        "hex": true
     }
 ]
