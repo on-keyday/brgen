@@ -2234,6 +2234,28 @@ namespace {
             return {};
         }
 
+        // 長さの無い配列の field に付いた期待値。要素の値なら要素ごとに、配列全体の値
+        // (文字列など) なら全体と比べる。長さのある配列は lower_field_* が比べている。
+        expected<void> check_elements(Node<Field> f, Node<ArrayType> arr, Node<Expr> target) {
+            auto ex = field_args(a, f).expected;
+            if (!ex || !target) {
+                return {};
+            }
+            if (lowering::is_whole_array_value(lc, strip_wrappers(a, ex.ref(a)->type))) {
+                return check_equal(f, target, ex);
+            }
+            auto elem_type = arr.ref(a)->element_type;
+            MAYBE(t, p.expr(target));
+            auto elem = p.names.of(derived_name("elem", f));
+            p.locals[elem] = p.repr_of_type(elem_type);
+            w.writeln("for (const ", elem, " of ", t.text, ") {");
+            ind.enter();
+            MAYBE_VOID(r, check_equal(f, builder(f).ref(derived_name("elem", f), elem_type), ex));
+            ind.leave();
+            w.writeln("}");
+            return {};
+        }
+
         // 長さの無い配列で、要素がバイトでないもの (入れ子 format / 整数)。
         expected<void> elements_until_end(Node<Field> f, Node<ArrayType> arr, Node<Expr> target,
                                           const lowering::FieldFollow& follow) {
@@ -2247,6 +2269,9 @@ namespace {
             }
             if (!target) {
                 return unexpect_loc_error(f, "unnamed array without length");
+            }
+            if (auto ex = field_args(a, f).expected; ex && (is_format || lowering::is_whole_array_value(lc, strip_wrappers(a, ex.ref(a)->type)))) {
+                return unexpect_loc_error(f, "array without length with arguments");
             }
             MAYBE(t, p.expr(target));
             auto b = builder(f);
@@ -2265,6 +2290,7 @@ namespace {
                 return scalar(f, *shape, e_ref);
             };
             if (mode == Mode::count && !is_format) {
+                MAYBE_VOID(checked, check_elements(f, arr, target));
                 w.writeln("c.n += ", t.text, ".length * ", std::to_string(shape->bytes), ";");
                 return {};
             }
@@ -2319,14 +2345,24 @@ namespace {
         // 長さの無いバイト列。どこまで読むかは後ろに何が来るか (follow) で決まる。
         expected<void> array_until_end(Node<Field> f, Node<ArrayType> arr, Node<Expr> target,
                                        const lowering::FieldFollow& follow) {
-            using Kind = lowering::FieldFollow::Kind;
-            if (field_args(a, f).positional || named_args(f)) {
+            auto args = field_args(a, f);
+            if ((args.positional && !args.expected) || named_args(f)) {
                 return unexpect_loc_error(f, "array without length with arguments");
             }
             auto it = strip_wrappers(a, arr.ref(a)->element_type).as_any<IntType>();
             if (!it || it.ref(a)->bit_size != 8 || it.ref(a)->is_signed) {
                 return elements_until_end(f, arr, target, follow);
             }
+            if (!decode) {
+                MAYBE_VOID(checked, check_elements(f, arr, target));
+            }
+            MAYBE_VOID(done, bytes_until_end(f, arr, target, follow));
+            return decode ? check_elements(f, arr, target) : expected<void>{};
+        }
+
+        expected<void> bytes_until_end(Node<Field> f, Node<ArrayType> arr, Node<Expr> target,
+                                       const lowering::FieldFollow& follow) {
+            using Kind = lowering::FieldFollow::Kind;
             if (!decode) {
                 if (target) {
                     MAYBE(t, p.expr(target));
