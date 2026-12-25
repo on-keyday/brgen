@@ -19,6 +19,8 @@ fn parseHex(s :[8]u8) -> u32:
             else:
                 if c >= 'A' && c <= 'F':
                     digit = u32(c - 'A') + 10
+                else:
+                    error("a field of the header is not a hexadecimal number")
         result = (result << 4) | digit
     return result
 
