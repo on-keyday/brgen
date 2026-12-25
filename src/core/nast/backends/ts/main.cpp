@@ -1973,28 +1973,6 @@ namespace {
             return mode == Mode::count ? "c.n" : "w.off";
         }
 
-        // `input.endian = ...` の値 (config.endian.* とその三項) を「little か」の boolean に綴る。
-        expected<std::string> endian_value(Node<Expr> e) {
-            auto s = strip_paren(a, e);
-            if (auto c = s.as_any<Cond>()) {
-                MAYBE(cond, p.expr(c.ref(a)->cond));
-                MAYBE(then, endian_value(c.ref(a)->then));
-                MAYBE(els, endian_value(c.ref(a)->els));
-                return std::format("({} ? {} : {})", cond.text, then, els);
-            }
-            auto text = unparse_node(a, s);
-            if (text == "config.endian.little") {
-                return std::string("true");
-            }
-            if (text == "config.endian.big") {
-                return std::string("false");
-            }
-            if (text == "config.endian.native") {
-                return std::string("nativeLittle");
-            }
-            return unexpect_loc_error(e, "input.endian set to {} (only config.endian.big / little / native and conditionals of them are supported)", text);
-        }
-
         // 順の指定の位置。実行時に決まる順を読む field のために endian<id> を置く
         // (lowering/endian_variable。値は代入の位置で 1 度だけ評価する)。endian<id> は
         // little なら true。スコープは bind の EndianScope が決めていて、腕の中の指定は
@@ -2008,12 +1986,17 @@ namespace {
             if (!var) {
                 return {};
             }
-            MAYBE(v, endian_value(var->value));
+            auto little = lowering::is_little_value(lc, var->value);
+            if (!little) {
+                return unexpect_loc_error(s, "input.endian set to {} (only config.endian.big / little / native, a bool, and conditionals of them are supported)",
+                                          unparse_node(a, var->value));
+            }
+            MAYBE(v, p.expr(little));
             auto name = p.names.of(ident_text(a, var->name));
             Repr br;
             br.k = Repr::K::bool_;
             p.locals[name] = br;
-            w.writeln("const ", name, " = ", v, ";");
+            w.writeln("const ", name, " = ", v.text, ";");
             return {};
         }
 

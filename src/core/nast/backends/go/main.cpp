@@ -33,6 +33,7 @@
 #include "../../backend/precedence.hpp"
 #include "../../bind/typer.hpp"
 #include "../../backend/union_mode.hpp"
+#include "../../lowering/endian_variable.hpp"
 #include "../../lowering/union_shape.hpp"
 #include "../../lowering/available.hpp"
 #include "../../lowering/enum_defined.hpp"
@@ -714,9 +715,13 @@ namespace {
             return r;
         }
         if (auto il = e.as_any<IsLittleEndian>()) {
-            if (il.ref(a)->order) {
-                // 実行時に決まるバイト順は Go ではまだ綴らない (前と同じ文で断る)。
-                return unexpect_loc_error(e, "{} is not supported as a Go expression yet", to_string(e.type()));
+            if (auto order = il.ref(a)->order) {
+                // 実行時に決まる順は endian<id> (little なら true)。
+                auto* var = tables.table<LoweredEndianVariable>().get(order);
+                if (!var) {
+                    return unexpect_loc_error(e, "byte order decided at run time, but its variable is not placed");
+                }
+                return names.of(ident_text(a, var->name));
             }
             // target のバイト順。binary.NativeEndian が 1 を下位のバイトに置くか。
             return std::string("(binary.NativeEndian.Uint16([]byte{1, 0}) == 1)");
@@ -1756,6 +1761,31 @@ namespace {
             return r ? *r : std::string("?");
         }
 
+        // 順の指定の位置。実行時に決まる順を読む field のために endian<id> (little なら true) を置く。
+        // 値は代入の位置で 1 度だけ評価する。指定は bind の EndianScope が決めた block の中だけに
+        // 効き、変数もその block に置くので範囲が一致する (nast2ts の directive と同じ)。
+        expected<void> directive(Node<Statement> s) {
+            auto so = s.as_any<SpecifyOrder>();
+            if (!so || so.ref(a)->name != "input.endian") {
+                return {};
+            }
+            auto* var = lowering::lower_endian_variable(lc, so);
+            if (!var) {
+                return {};
+            }
+            auto little = lowering::is_little_value(lc, var->value);
+            if (!little) {
+                return unexpect_loc_error(s, "input.endian set to {} (only config.endian.big / little / native, a bool, and conditionals of them are supported)",
+                                          unparse_node(a, var->value));
+            }
+            MAYBE(v, p.expr(little));
+            auto name = p.names.of(ident_text(a, var->name));
+            p.locals[name] = "bool";
+            w.writeln(name, " := ", v);
+            w.writeln("_ = ", name);
+            return {};
+        }
+
         // ---- Walker の既定の無い口 ----
 
         expected<void> emit_statement(Node<Statement> s) {
@@ -2669,6 +2699,21 @@ namespace {
             return e == Endian::little ? "binary.LittleEndian" : "binary.BigEndian";
         }
 
+        // 実行時に決まる順で文を選ぶ。
+        void if_little(std::string_view little, std::string_view then, std::string_view els) {
+            w.writeln("if ", little, " {");
+            {
+                auto sc = w.indent_scope();
+                w.writeln(then);
+            }
+            w.writeln("} else {");
+            {
+                auto sc = w.indent_scope();
+                w.writeln(els);
+            }
+            w.writeln("}");
+        }
+
         // decode: bytes バイトを読み、それを指すスライスの綴りを返す。
         std::string take(NodeAny origin, std::size_t bytes) {
             auto n = std::to_string(bytes);
@@ -2730,7 +2775,13 @@ namespace {
         }
 
         expected<void> scalar(Node<Field> f, const lowering::ScalarShape& s, Node<Expr> target) {
-            bool order_known = s.order != Endian::unspec || s.native_order;
+            std::string dynamic;  // 実行時に決まる順の変数 (endian<id>)。1 バイトなら順は効かない
+            if (s.dynamic_order && s.bytes > 1) {
+                if (auto* var = tables.table<LoweredEndianVariable>().get(s.dynamic_order)) {
+                    dynamic = p.names.of(ident_text(a, var->name));
+                }
+            }
+            bool order_known = s.order != Endian::unspec || s.native_order || !dynamic.empty() || s.bytes == 1;
             if (!native_width(s.bytes) || !order_known) {
                 return Walker::scalar(f, s, target);  // lowering の文の形
             }
@@ -2739,7 +2790,15 @@ namespace {
             auto ex = field_args(a, f).expected;
             if (decode) {
                 auto src = take(f, s.bytes);
-                auto raw = read_uint(order, s.bytes, src);
+                if (!dynamic.empty()) {
+                    // 両方の順を分岐で書く。interface (binary.ByteOrder) を介すと、呼び出しが間接になり、
+                    // 読んだ配列が heap へ逃げる。
+                    auto name = p.names.of(derived_name("raw", f));
+                    w.writeln("var ", name, " uint", bits);
+                    if_little(dynamic, name + " = " + read_uint("binary.LittleEndian", s.bytes, src), name + " = " + read_uint("binary.BigEndian", s.bytes, src));
+                    src = name;
+                }
+                auto raw = dynamic.empty() ? read_uint(order, s.bytes, src) : src;
                 std::string value;
                 std::string have;
                 switch (s.kind) {
@@ -2784,7 +2843,14 @@ namespace {
             if (s.kind == lowering::ScalarShape::Kind::float_) {
                 text = std::format("math.Float{}bits({})", bits, text);
             }
-            put_uint(order, s.bytes, text);
+            if (dynamic.empty() || mode == Mode::count) {
+                put_uint(order, s.bytes, text);
+                return {};
+            }
+            auto append = [&](std::string_view o) {
+                return std::format("out = {}.AppendUint{}(out, uint{}({}))", o, bits, bits, text);
+            };
+            if_little(dynamic, append("binary.LittleEndian"), append("binary.BigEndian"));
             return {};
         }
 
