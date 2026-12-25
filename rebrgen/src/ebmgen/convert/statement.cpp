@@ -1391,7 +1391,7 @@ namespace ebmgen {
             ctx.state().set_recursive_io_input_desc(decoder_input);
         }
 
-        auto set_self = ctx.state().set_self_ref(self_expr);
+        auto set_self = ctx.state().set_format_self_ref(self_expr);
 
         auto get_type = [&](const std::shared_ptr<ast::Function>& fn, GenerateType typ) -> expected<ebm::TypeRef> {
             ebm::TypeBody b;
@@ -1654,6 +1654,8 @@ namespace ebmgen {
     expected<void> StatementConverter::convert_statement_impl(const std::shared_ptr<ast::Function>& node, ebm::StatementRef id, ebm::StatementBody& body) {
         body.kind = ebm::StatementKind::FUNCTION_DECL;
         const auto _mode = ctx.state().set_current_generate_type(GenerateType::Normal);
+        // The first call of the function can be in a branch
+        const auto _self = ctx.state().set_self_ref(ctx.state().get_format_self_ref());
         if (auto self_ = ctx.state().get_self_ref()) {
             MAYBE(func_type, ctx.get_type_converter().convert_function_type(node->func_type));
             EBMA_ADD_TYPE(fn_type, std::move(func_type));

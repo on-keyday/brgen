@@ -323,6 +323,7 @@ namespace ebmgen {
         ebm::StatementRef current_yield_statement;
         std::unordered_map<std::shared_ptr<ast::Node>, ebm::TypeRef> type_cache;
         std::optional<ebm::ExpressionRef> self_ref;
+        std::optional<ebm::ExpressionRef> format_self_ref;
         std::unordered_map<std::uint64_t, ebm::ExpressionRef> self_ref_map;
         std::unordered_map<std::uint64_t, ebm::TypeRef> struct_variant_map;
         bool on_available_check = false;
@@ -671,6 +672,23 @@ namespace ebmgen {
 
         std::optional<ebm::ExpressionRef> get_self_ref() const {
             return self_ref;
+        }
+
+        // The format itself. In a branch, self_ref is the struct that has the fields of the
+        // branch, but a function belongs to the format wherever it is called.
+        [[nodiscard]] auto set_format_self_ref(ebm::ExpressionRef ref) {
+            auto old = self_ref;
+            auto old_format = format_self_ref;
+            self_ref = ref;
+            format_self_ref = ref;
+            return futils::helper::defer([this, old, old_format]() {
+                self_ref = old;
+                format_self_ref = old_format;
+            });
+        }
+
+        std::optional<ebm::ExpressionRef> get_format_self_ref() const {
+            return self_ref && format_self_ref ? format_self_ref : self_ref;
         }
 
         void set_self_ref_for_id(ebm::StatementRef id, ebm::ExpressionRef ref) {

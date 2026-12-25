@@ -1,0 +1,15 @@
+# A call of a fn of the format inside of a branch is a call on the format, not on the
+# struct that holds the fields of the branch.
+format FnCalledInBranch:
+    k :u8
+    fn total() -> u8:
+        return k
+    if total() == 3:
+        z :[total()]u8
+    match k:
+        1:
+            if total() == 1:
+                y :u8
+        2:
+            t :[total() - 1]u8
+    w :[total()]u8

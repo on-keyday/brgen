@@ -898,7 +898,10 @@ namespace ebmgen {
             id = id_ref;
         }
         if (auto self = ctx.state().get_self_ref(); self && has_parent && !is_state_variable) {
-            if (!ctx.state().is_on_available_check()) {
+            if (ast::as<ast::Function>(base_locked)) {
+                self = ctx.state().get_format_self_ref();
+            }
+            else if (!ctx.state().is_on_available_check()) {
                 auto got = ctx.state().get_self_ref_for_id(id);
                 if (got) {
                     MAYBE(expr, ctx.repository().get_expression(*got));
@@ -1702,7 +1705,7 @@ namespace ebmgen {
                 return {};
             };
             if (!is_nil(additional_base)) {
-                auto self_ = ctx.state().set_self_ref(additional_base);
+                auto self_ = ctx.state().set_format_self_ref(additional_base);
                 auto available_ = ctx.state().set_on_available_check(true);
                 MAYBE_VOID(ok, make_lowered_expr());
             }
