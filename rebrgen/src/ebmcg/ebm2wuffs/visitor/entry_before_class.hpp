@@ -1985,7 +1985,9 @@ DEFINE_VISITOR(entry_before) {
     // call form: `base.name(<getter params>)`. Same first branch as ebm2go's
     // Expression_MEMBER_ACCESS_before_class.hpp; the Go-specific
     // bool_mapped_func / merge_mode / inner-struct prefix logic does not apply.
-    config.member_access_custom = [&, omitted_func_reason, omitted_call_error](Context_Expression_MEMBER_ACCESS& mctx) -> expected<Result> {
+    // The variant members not kept, already warned of on stderr (once each).
+    auto unkept_warned = std::make_shared<std::set<std::string>>();
+    config.member_access_custom = [&, omitted_func_reason, omitted_call_error, unkept_warned](Context_Expression_MEMBER_ACCESS& mctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         auto prop = mctx.get_field<"body.id.property_decl">(mctx.member);
         if (prop) {
@@ -2041,6 +2043,15 @@ DEFINE_VISITOR(entry_before) {
             // struct normally.
             auto access_type_kind = mctx.get_field<"body.kind">(mctx.type);
             if (access_type_kind && *access_type_kind == ebm::TypeKind::VECTOR) {
+                // Outside a getter (a statement writer is there), say that what
+                // the statement reads, or checks, is the empty array.
+                if (auto writer = mctx.get_writer()) {
+                    std::string name(mctx.identifier(from_weak(member_stmt)));
+                    writer->get().writeln("// Wuffs has no growable array: ", name, " is not kept, and is an empty array here. A check of it checks the empty array, and passes whatever the input held.");
+                    if (unkept_warned->insert(name).second) {
+                        futils::wrap::cerr_wrap() << "ebm2wuffs: warning: Wuffs has no growable array: " << name << " is not kept, and a check of it checks an empty array, which passes whatever the input held\n";
+                    }
+                }
                 return CODE("this.ebm2wuffs_empty_buf[..0]");
             }
             MAYBE(member_text, mctx.visit(mctx.member));
