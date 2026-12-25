@@ -2480,6 +2480,38 @@
         "hex": true
     },
     {
+        "name": "union_field_length_empty_data",
+        "binary": "$WORK_DIR/test/binary_data/union_field_length/union_field_length_empty_data.dat",
+        "format_name": "UnionFieldLengths",
+        "source": "$WORK_DIR/src/test/union_field_length.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "union_field_length_absent_len",
+        "binary": "$WORK_DIR/test/binary_data/union_field_length/union_field_length_absent_len.dat",
+        "format_name": "UnionFieldLengths",
+        "source": "$WORK_DIR/src/test/union_field_length.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "union_field_length_index_of_empty",
+        "binary": "$WORK_DIR/test/binary_data/union_field_length/union_field_length_index_of_empty.dat",
+        "format_name": "UnionFieldLengths",
+        "source": "$WORK_DIR/src/test/union_field_length.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "state_argument_empty_data",
+        "binary": "$WORK_DIR/test/binary_data/state_argument_empty_data.dat",
+        "format_name": "StateArgument",
+        "source": "$WORK_DIR/src/test/state_argument.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
         "name": "match_without_target",
         "binary": "$WORK_DIR/test/binary_data/match_without_target/match_without_target.dat",
         "format_name": "MatchWithoutTarget",

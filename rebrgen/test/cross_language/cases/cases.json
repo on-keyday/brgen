@@ -8,5 +8,8 @@
     {"source": "signed_modulo.bgn", "format_name": "SignedModulo", "inputs": ["ffaa", "fcaa", "feaa"]},
     {"source": "signed_unsigned_compare.bgn", "format_name": "SignedUnsignedCompare", "inputs": ["ffffaa", "0101aa"]},
     {"source": "constant_out_of_range.bgn", "format_name": "ConstantOutOfRange", "inputs": ["80aa", "7faa"]},
-    {"source": "huge_length.bgn", "format_name": "HugeLength", "inputs": ["ffffffffffffffff"]}
+    {"source": "huge_length.bgn", "format_name": "HugeLength", "inputs": ["ffffffffffffffff"]},
+    {"source": "absent_union_member.bgn", "format_name": "AbsentUnionMember", "inputs": ["0300", "0102aabb", "020002aabb"]},
+    {"source": "index_out_of_range.bgn", "format_name": "IndexOutOfRange", "inputs": ["00", "0102aabb"]},
+    {"source": "implied_index.bgn", "format_name": "ImpliedIndex", "inputs": ["00", "0101aa", "0102"]}
 ]
