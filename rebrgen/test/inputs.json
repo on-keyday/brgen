@@ -5238,5 +5238,39 @@
         "source": "$WORK_DIR/../example/openexr.bgn",
         "failure_case": false,
         "hex": true
+    },
+    {
+        "name": "accessor_calls_thunk",
+        "binary": "$WORK_DIR/test/binary_data/accessor_calls/thunk.dat",
+        "format_name": "CallThunk",
+        "source": "$WORK_DIR/src/test/accessor_calls.bgn",
+        "failure_case": false,
+        "hex": true,
+        "calls": [
+            {
+                "call": "set_ordinal",
+                "args": [
+                    291
+                ],
+                "returns": true,
+                "expect_hex": "80000123"
+            },
+            {
+                "call": "set_rva",
+                "args": [
+                    2147483647
+                ],
+                "returns": true,
+                "expect_hex": "7fffffff"
+            },
+            {
+                "call": "set_rva",
+                "args": [
+                    2147483648
+                ],
+                "returns": false,
+                "expect": "unchanged"
+            }
+        ]
     }
 ]

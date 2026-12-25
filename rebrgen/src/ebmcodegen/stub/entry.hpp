@@ -185,6 +185,9 @@ namespace ebmcodegen {
                     auto obj = str.object();
                     obj("line_map", output.line_maps);
                     obj("structs", output.struct_names);
+                    if (!output.accessors.empty()) {
+                        obj("accessors", output.accessors);
+                    }
                     obj.close();
                     if (flags.dump_test_file == "-") {
                         cout << flags.dump_test_separator;

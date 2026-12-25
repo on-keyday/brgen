@@ -702,6 +702,17 @@ DEFINE_VISITOR(entry_before) {
         if (fctx.config().in_direct_decode) {
             name += "_direct";
         }
+        else if (fctx.func_decl.kind == ebm::FunctionKind::PROPERTY_GETTER || fctx.func_decl.kind == ebm::FunctionKind::PROPERTY_SETTER ||
+                 fctx.func_decl.kind == ebm::FunctionKind::VECTOR_SETTER || fctx.func_decl.kind == ebm::FunctionKind::COMPOSITE_GETTER ||
+                 fctx.func_decl.kind == ebm::FunctionKind::COMPOSITE_SETTER) {
+            // the name of a getter or setter, for the accessor list of unictest (accessor_collect.hpp)
+            const bool is_getter = fctx.func_decl.kind == ebm::FunctionKind::PROPERTY_GETTER || fctx.func_decl.kind == ebm::FunctionKind::COMPOSITE_GETTER;
+            fctx.output().accessor_functions[get_id(fctx.item_id)] = ebmcodegen::AccessorName{
+                .name = name,
+                .style = "method",
+                .returns = is_getter ? "" : "result",
+            };
+        }
         // IO generics (bm2rust parity): encode/decode take a named generic
         // reader/writer so callers can plug any Read/Write. The bound is
         // BufRead when this fn uses fill_buf (ADR 0037 propagates the marker).
