@@ -440,11 +440,32 @@ DEFINE_VISITOR(entry_before) {
         if (!is_nil(fctx.func_decl.parent_format)) {
             qualified = std::string(ctx.identifier(fctx.func_decl.parent_format)) + "." + qualified;
         }
+        // A pub method starts with a check that `this` is initialized and
+        // returns the zero value of its return type when it is not. Wuffs's C
+        // codegen can write that value only for numbers, a slice of base.u8 and
+        // a few base structs (func.go writeOutParamZeroValue); for any other
+        // return type (base.bool, a struct, an array) it fails with "cannot
+        // write the zero value". Such a method is `pri`: it has no check, and is
+        // still callable from the package's own methods.
+        auto zero_value_writable = [&] {
+            if (ret_str.empty()) {
+                return true;
+            }
+            static const std::string_view nums[] = {"base.u8", "base.u16", "base.u32", "base.u64",
+                                                    "base.i8", "base.i16", "base.i32", "base.i64"};
+            for (auto num : nums) {
+                if (ret_str == num) {
+                    return true;
+                }
+            }
+            return ret_str == "slice base.u8" || ret_str == "roslice base.u8";
+        };
+        const char* visibility = zero_value_writable() ? "pub" : "pri";
         if (ret_str.empty()) {
-            w.writeln("pub func ", qualified, suffix, "(", param_str, ") {");
+            w.writeln(visibility, " func ", qualified, suffix, "(", param_str, ") {");
         }
         else {
-            w.writeln("pub func ", qualified, suffix, "(", param_str, ") ", ret_str, " {");
+            w.writeln(visibility, " func ", qualified, suffix, "(", param_str, ") ", ret_str, " {");
         }
         return w;
     };
