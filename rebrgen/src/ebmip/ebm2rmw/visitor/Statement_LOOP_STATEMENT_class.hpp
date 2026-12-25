@@ -40,8 +40,9 @@ DEFINE_VISITOR(Statement_LOOP_STATEMENT) {
     if (auto init = ctx.loop.init(); init && !is_nil(*init)) {
         MAYBE(res, ctx.visit(*init));
     }
-    // The breaks of this loop only: a loop around it, or in the function that calls this
+    // The breaks and the continues of this loop only: a loop around it, or in the function that calls this
     // one, has its own that are still waiting for their target.
+    auto outer_continues = std::exchange(ctx.config().pending_continues, {});
     auto outer_breaks = std::exchange(ctx.config().pending_breaks, {});
     size_t loop_start_index = ctx.config().env.access_instructions().size();
     std::optional<size_t> jif_instr_index;
@@ -60,6 +61,14 @@ DEFINE_VISITOR(Statement_LOOP_STATEMENT) {
                                          "loop {");
     }
     MAYBE(body_res, ctx.visit(ctx.loop.body));
+    for (auto continue_idx : ctx.config().pending_continues) {
+        MAYBE(distance, varint(ctx.config().env.access_instructions().size() - continue_idx));
+        ebm::JumpOffset to_increment;
+        to_increment.offset = distance;
+        to_increment.backward(false);
+        ctx.config().env.access_instructions()[continue_idx].instr.target(to_increment);
+    }
+    ctx.config().pending_continues = std::move(outer_continues);
     if (auto incr = ctx.loop.increment(); incr && !is_nil(*incr)) {
         MAYBE(res, ctx.visit(*incr));
     }
