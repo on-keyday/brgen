@@ -1105,24 +1105,29 @@ namespace ebmgen {
         return body;
     }
 
+    expected<ebm::ExpressionRef> is_one_of_arguments(ConverterContext& ctx, ast::Field& node, ebm::ExpressionRef target) {
+        ebm::ExpressionRef eq;
+        for (auto& argument : node.arguments->arguments) {
+            EBMA_CONVERT_EXPRESSION(cond, argument);
+            MAYBE(one, ctx.get_expression_converter().convert_equal(target, cond));
+            if (is_nil(eq)) {
+                eq = one;
+            }
+            else {
+                EBMU_BOOL_TYPE(bool_type);
+                EBM_BINARY_OP(ored, ebm::BinaryOp::logical_or, bool_type, eq, one);
+                eq = ored;
+            }
+        }
+        return eq;
+    }
+
     // `x :T(a, b)`: x is one of them, as in a branch of a match.
     // `x :[n]T(a, b)`: every element of x is one of them if they are values for an element.
     // Arrays and strings are compared with the whole of x.
     expected<ebm::StatementRef> assert_field_arguments(ConverterContext& ctx, ast::Field& node, ebm::ExpressionRef field_ref) {
         auto one_of = [&](ebm::ExpressionRef target) -> expected<ebm::StatementRef> {
-            ebm::ExpressionRef eq;
-            for (auto& argument : node.arguments->arguments) {
-                EBMA_CONVERT_EXPRESSION(cond, argument);
-                MAYBE(one, ctx.get_expression_converter().convert_equal(target, cond));
-                if (is_nil(eq)) {
-                    eq = one;
-                }
-                else {
-                    EBMU_BOOL_TYPE(bool_type);
-                    EBM_BINARY_OP(ored, ebm::BinaryOp::logical_or, bool_type, eq, one);
-                    eq = ored;
-                }
-            }
+            MAYBE(eq, is_one_of_arguments(ctx, node, target));
             return assert_statement(ctx, eq);
         };
         auto array = ast::as<ast::ArrayType>(node.field_type);
@@ -1188,9 +1193,17 @@ namespace ebmgen {
                 return body;
             }
         };
+        MAYBE(border, check_trailing_repeat_border(ctx, node, is_enc));
         if (node->arguments && node->arguments->arguments.size()) {
             MAYBE(assert_, assert_field_arguments(ctx, *node, def_id));
             assert_stmt = assert_;
+            if (border) {
+                ebm::Block both;
+                append(both, *border);
+                append(both, assert_);
+                EBM_BLOCK(both_ref, std::move(both));
+                assert_stmt = both_ref;
+            }
         }
         if (node->arguments && (node->arguments->sub_byte_length || node->arguments->sub_byte_expr)) {
             auto sr = ebm::SubByteRange{.range_type = ebm::SubByteRangeType::bytes};
