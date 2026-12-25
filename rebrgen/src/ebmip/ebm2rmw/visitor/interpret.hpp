@@ -746,6 +746,22 @@ namespace ebm2rmw {
                     ip++;
                     continue;
                 }
+                // the place in the target of READ_BYTE and READ_BYTES
+                auto read_offset = [&]() -> ebmgen::expected<std::size_t> {
+                    if (!(instr.scratch & read_offset_on_stack)) {
+                        auto offset = instr.instr.offset();
+                        return offset ? std::size_t(offset->value()) : 0;
+                    }
+                    if (stack.empty()) [[unlikely]] {
+                        return ebmgen::unexpect_error("stack underflow on the offset of a read");
+                    }
+                    auto offset = stack_pop();
+                    offset.as_int();
+                    if (!std::holds_alternative<std::uint64_t>(offset.value)) [[unlikely]] {
+                        return ebmgen::unexpect_error("the offset of a read is not an integer");
+                    }
+                    return std::size_t(std::get<std::uint64_t>(offset.value));
+                };
                 switch (instr.instr.op) {
                     case ebm::OpCode::NOP:
                         break;
@@ -1091,7 +1107,7 @@ namespace ebm2rmw {
                         if (stack.empty()) [[unlikely]] {
                             return ebmgen::unexpect_error("stack underflow on READ_BYTE");
                         }
-                        MAYBE(offset, instr.instr.offset());
+                        MAYBE(offset, read_offset());
                         if (input_pos >= input.size()) [[unlikely]] {
                             return ebmgen::unexpect_error("READ_BYTE: end of input (pos={}, size={})", input_pos, input.size());
                         }
@@ -1101,16 +1117,16 @@ namespace ebm2rmw {
                             auto& inner = **ref;
                             if (auto obj = std::get_if<ObjectRef>(&inner.value)) {
                                 // underlying is ObjectRef: write byte into the object buffer
-                                if (obj->raw_object.size() < offset.value() + 1) [[unlikely]] {
+                                if (obj->raw_object.size() < offset + 1) [[unlikely]] {
                                     return ebmgen::unexpect_error("READ_BYTE target array is too small");
                                 }
-                                obj->raw_object[offset.value()] = input[input_pos];
+                                obj->raw_object[offset] = input[input_pos];
                             }
                             else {
                                 // underlying is uint64_t or similar: store byte as integer
                                 inner.value = static_cast<std::uint64_t>(static_cast<unsigned char>(input[input_pos]));
                             }
-                            input_pos += 1;
+                            input_pos += instr.scratch & read_bytes_peek ? 0 : 1;
                             break;
                         }
                         target.unref();
@@ -1118,15 +1134,16 @@ namespace ebm2rmw {
                             return ebmgen::unexpect_error("READ_BYTE target is not an object");
                         }
                         auto& arr = std::get<ObjectRef>(target.value);
-                        if (arr.raw_object.size() < offset.value() + 1) [[unlikely]] {
+                        if (arr.raw_object.size() < offset + 1) [[unlikely]] {
                             return ebmgen::unexpect_error("READ_BYTE target array is too small");
                         }
-                        arr.raw_object[offset.value()] = input[input_pos];
-                        input_pos += 1;
+                        arr.raw_object[offset] = input[input_pos];
+                        input_pos += instr.scratch & read_bytes_peek ? 0 : 1;
                         break;
                     }
                     case ebm::OpCode::READ_BYTES: {
                         MAYBE(imm, instr.instr.imm());
+                        MAYBE(offset_value, read_offset());
                         std::size_t size = 0;
                         if (auto static_size = imm.size()) {
                             size = static_size->value();
@@ -1145,13 +1162,8 @@ namespace ebm2rmw {
                         if (stack.empty()) [[unlikely]] {
                             return ebmgen::unexpect_error("stack underflow on READ_BYTES target");
                         }
-                        size_t offset_value = 0;
-                        auto offset = instr.instr.offset();
-                        if (offset) {
-                            offset_value = offset->value();
-                        }
                         auto target = stack_pop();
-                        auto kind = ebm::TypeKind(instr.scratch & ~read_bytes_peek);
+                        auto kind = ebm::TypeKind(instr.scratch & ~(read_bytes_peek | read_offset_on_stack));
                         target.unref();
                         if (!std::holds_alternative<ObjectRef>(target.value)) [[unlikely]] {
                             return ebmgen::unexpect_error("READ_BYTES target is not an object");

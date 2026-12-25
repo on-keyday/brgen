@@ -8,7 +8,10 @@
 #include "helper/defer.h"
 namespace ebm2rmw {
     // In the scratch of READ_BYTES, with the TypeKind of the target: input_pos stays.
+    // flags in the scratch of READ_BYTE and READ_BYTES
     constexpr std::uint64_t read_bytes_peek = std::uint64_t(1) << 32;
+    // the offset in the target is on the top of the stack, not in the instruction
+    constexpr std::uint64_t read_offset_on_stack = std::uint64_t(1) << 33;
 
     struct Instruction {
         ebm::Instruction instr;
