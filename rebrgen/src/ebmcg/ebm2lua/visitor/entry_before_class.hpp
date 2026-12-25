@@ -26,6 +26,13 @@ DEFINE_VISITOR(entry_before) {
     ctx.config().global_variables = std::move(globals);
     auto& config = ctx.config();
 
+    // ENCODE_INT_RANGE (ADR 0051): exact. The check is in the write itself: string.pack raises an error for a value that does not fit in the bytes of the field
+    // (I8 takes any integer, as a u64 is its bits), and the lowered writes of the other fields check the
+    // value first (_bgn.check_uint / check_int).
+    config.int_range_storage = [](Context_Statement_LENGTH_CHECK&) -> expected<ebmcodegen::util::IntRangeStorage> {
+        return ebmcodegen::util::IntRangeStorage::exact;
+    };
+
     // Names without a name in the .bgn are not for the user of the file (ADR 0044)
     ctx.module().register_default_prefix(ebm::StatementKind::STRUCT_DECL, "_Struct");
     ctx.module().register_default_prefix(ebm::StatementKind::ENUM_DECL, "_Enum");

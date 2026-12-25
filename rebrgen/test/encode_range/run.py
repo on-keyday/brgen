@@ -13,7 +13,7 @@ fields of U and B behind setters, which test/setter_bounds checks; C has the fie
 
 Usage (from rebrgen/, after the tools are built into tool/):
 
-    python test/encode_range/run.py [-l python,ruby,ts,java,scala,csharp,cpp,c] [--keep] [--ebmgen PATH]
+    python test/encode_range/run.py [-l python,ruby,ts,java,scala,csharp,cpp,c,lua,php] [--keep] [--ebmgen PATH]
 """
 
 import argparse
@@ -26,7 +26,7 @@ import tempfile
 
 HERE = pl.Path(__file__).resolve().parent
 WORK_DIR = HERE.parent.parent
-LANGUAGES = ["python", "ruby", "ts", "java", "scala", "csharp", "cpp", "c"]
+LANGUAGES = ["python", "ruby", "ts", "java", "scala", "csharp", "cpp", "c", "lua", "php"]
 
 # (format, field, index in an array field, value, the encode succeeds)
 CASES = [
@@ -68,6 +68,8 @@ S32, U32, S64 = (True, 32), (False, 32), (True, 64)
 STORAGE = {
     "python": {},
     "ruby": {},
+    "lua": {},  # an integer of 64 bits
+    "php": {},  # an int of 64 bits
     "ts": {},
     "java": {**{f: S32 for f in "abcdefgh"}, "n": S64},
     "scala": {**{f: S32 for f in "abcdefgh"}, "n": S64},
@@ -253,8 +255,37 @@ def run_c(dir: pl.Path, ebm: pl.Path) -> list:
     return [["clang", "-std=gnu17", "-w", dir / "main.c", "-o", dir / "main"], [dir / "main"]]
 
 
+def run_lua(dir: pl.Path, ebm: pl.Path) -> list:
+    (dir / "probe.lua").write_bytes(generate("lua", ebm))
+    lines = ["local m = dofile('probe.lua')", "local function t(name, o)",
+             "    local ok, e = pcall(o.encode, o)",
+             "    print('CASE ' .. name .. (ok and ' ok' or (' fail ' .. tostring(e))))", "end"]
+    for name, fmt, field, index, value, _ in cases("lua"):
+        # an array other than a byte array is a table, 1 for the first element
+        target = f"o.{field}" if index is None else f"o.{field}[{index + 1}]"
+        lines.append(f"do local o = m.{fmt}.new(); {target} = {value}; t('{name}', o) end")
+    (dir / "main.lua").write_text("\n".join(lines) + "\n")
+    lua = shutil.which("lua5.4") or shutil.which("lua") or os.environ.get("LUA") or "lua"
+    return [[lua, "main.lua"]]
+
+
+def run_php(dir: pl.Path, ebm: pl.Path) -> list:
+    (dir / "probe.php").write_bytes(generate("php", ebm))
+    lines = ["<?php", "declare(strict_types=1);",
+             "set_error_handler(function ($n, $m) { throw new \\ErrorException($m); });",
+             "require __DIR__ . '/probe.php';",
+             "function t(string $name, object $o): void {",
+             "    try {", "        $o->encode();", "        echo \"CASE $name ok\\n\";",
+             "    } catch (\\Throwable $e) {", "        echo \"CASE $name fail \", get_class($e), ' ', $e->getMessage(), \"\\n\";", "    }", "}"]
+    for name, fmt, field, index, value, _ in cases("php"):
+        target = f"$o->{field}" if index is None else f"$o->{field}[{index}]"
+        lines.append(f"$o = new \\Brgen\\{fmt}(); {target} = {value}; t('{name}', $o);")
+    (dir / "main.php").write_text("\n".join(lines) + "\n")
+    return [[shutil.which("php") or os.environ.get("PHP") or "php", "main.php"]]
+
+
 RUNNERS = {"python": run_python, "ruby": run_ruby, "ts": run_ts, "java": run_java, "scala": run_scala,
-           "csharp": run_csharp, "cpp": run_cpp, "c": run_c}
+           "csharp": run_csharp, "cpp": run_cpp, "c": run_c, "lua": run_lua, "php": run_php}
 
 
 def generate(lang: str, ebm: pl.Path) -> bytes:
