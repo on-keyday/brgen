@@ -1347,8 +1347,13 @@ DEFINE_VISITOR(entry_before) {
             // Property getters are called from contexts that already have the same
             // parameter in scope (the param flows through chained getter calls), so
             // emit `param_name: param_name`.
+            // A state variable is not a parameter but a field the getter reads
+            // (see param_visitor), so it is not passed.
             std::string args;
             for (auto& param : getter_decl.params.container) {
+                if (auto pd = mctx.get_field<"param_decl">(param); pd && pd->is_state_variable()) {
+                    continue;
+                }
                 auto param_name = mctx.identifier(param);
                 if (!args.empty()) args += ", ";
                 args += std::string(param_name) + ": " + std::string(param_name);
