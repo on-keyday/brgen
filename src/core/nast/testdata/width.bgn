@@ -35,3 +35,17 @@ format Native:
     e :u64
     f :i64
     list :[2]u16
+
+# 手で書いた encode で field をそのまま書く時も同じ。
+format Put:
+    a :u8
+    b :i8
+    c :u4
+    fn decode():
+        a = input.get(u8)
+        b = i8(input.get(u8))
+        c = u4(input.get(u8))
+    fn encode():
+        output.put(a)
+        output.put(b)
+        output.put((c))

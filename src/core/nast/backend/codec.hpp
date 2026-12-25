@@ -13,6 +13,7 @@
 
 #include <map>
 #include <set>
+#include <utility>
 
 // format の Body を「読み書きの並び」として歩く、言語に依らない部分。
 //
@@ -966,13 +967,47 @@ namespace brgen::nast::backend::codec {
             return d().loop_end();
         }
 
+        // output.put(x) の x が入るか。field をそのまま書くなら field と同じ検査、定数は生成の時に断る。
+        // 計算した値は見ない (計算の幅で値が変わるので、ここで決めない)。
+        expected<void> check_put(Node<Expr> value) {
+            if (auto v = const_int(a, tables, value)) {
+                if (v->negative || v->magnitude > 255) {
+                    return unexpect_loc_error(value, "{} does not fit in the byte output.put writes", v->text());
+                }
+                return {};
+            }
+            auto e = strip_paren(a, value);
+            Node<Ident> name;
+            if (auto ref = e.as_any<Reference>()) {
+                name = ref.ref(a)->name;
+            }
+            else if (auto m = e.as_any<MemberAccess>()) {
+                name = m.ref(a)->member;
+            }
+            auto* res = name ? tables.template table<Resolution>().get(name) : nullptr;
+            auto f = res ? res->target.template as_any<Field>() : Node<Field>{};
+            auto it = f ? strip_wrappers(a, f.ref(a)->type).template as_any<IntType>() : Node<IntType>{};
+            if (!it) {
+                return {};
+            }
+            auto outer = std::exchange(current_field, f);  // 文言に field の名前を出す
+            auto r = d().width_check(f, e, 0, it.ref(a)->bit_size, it.ref(a)->is_signed);
+            current_field = outer;
+            return r;
+        }
+
         // 式だけの文: output.put(x) / 読み捨ての input.get() / それ以外は値を捨てる文 (body の同じ所と同じ)。
         expected<void> fn_expression(Node<Expr> e) {
             if (auto call = e.as_any<Call>()) {
                 if (is_stream_call(call, SpecialLiteralKind::output_, "put")) {
                     auto args = call.ref(a)->arguments.ref(a);
                     if (args && !args->arguments.empty()) {
-                        auto r = hoist_gets(args->arguments[0].ref(a)->value);
+                        auto value = args->arguments[0].ref(a)->value;
+                        auto r = hoist_gets(value);
+                        if (!r) {
+                            return r;
+                        }
+                        r = check_put(value);
                         if (!r) {
                             return r;
                         }
