@@ -52,6 +52,10 @@ DEFINE_VISITOR(Expression_IDENTIFIER) {
         ctx.config().env.add_instruction(instr, ident, offset);
         return Result{.str_repr = std::move(ident)};
     }
+    if (auto member = ctx.get_field<"enum_member_decl">(ctx.id)) {
+        // a member whose value is another member
+        return ctx.visit(member->value);
+    }
     auto kind = ctx.get_kind(ctx.id);
     return ebmgen::unexpect_error("identifier does not refer to a variable declaration: {}", kind ? to_string(*kind) : "unknown");
 }
