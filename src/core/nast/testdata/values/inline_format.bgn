@@ -1,0 +1,36 @@
+# A format with a name, written in the type of a field.
+
+format Outer:
+    n :u8
+    input.endian = config.endian.little
+    flags :format Flags:
+        a :u4
+        b :u12
+    items :[n]format Item:
+        v :u16
+        inner :format Inner:
+            w :u16
+    if n == 1:
+        extra :format Extra:
+            x :u8
+    again :Item
+
+    fn total() -> u16:
+        return flags.b + again.inner.w
+
+    sum :u16
+    sum == total()
+
+# Two types with the same name in different places: neither can be generated.
+format First:
+    flags :format Same:
+        a :u8
+
+format Second:
+    flags :format Same:
+        b :u16
+
+# A format without a name has no name for its type yet.
+format NoName:
+    only :format:
+        a :u8

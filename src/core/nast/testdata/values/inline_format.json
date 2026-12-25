@@ -1,0 +1,9 @@
+[
+    ["Outer", "0101020300040005060007002700", {"n": 1, "flags": {"a": 1, "b": 32}, "items": [{"v": 3, "inner": {"w": 4}}], "extra": {"x": 5}, "again": {"v": 6, "inner": {"w": 7}}, "sum": 39}],
+    ["Outer", "000100060007000700", {"n": 0, "flags": {"a": 1, "b": 0}, "items": [], "again": {"v": 6, "inner": {"w": 7}}, "sum": 7}],
+    ["Outer", "000100060007000800", null],
+    ["Same", null, "two types have the name Same"],
+    ["First", null, "Same"],
+    ["Second", null, "Same"],
+    ["NoName", null, "format without a name"]
+]

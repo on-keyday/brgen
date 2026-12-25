@@ -146,6 +146,10 @@ namespace brgen::nast::bind {
         }
         if (auto f = s.as_any<Field>()) {
             apply(f);
+            // 型の位置に書いた format も、入れ子の宣言と同じ
+            if (auto fmt = inline_format_of(a, f.ref(a)->type)) {
+                walk_body(fmt.ref(a)->body);
+            }
             return;
         }
         // 分岐は式の位置に出る (If / Match は ConditionalExpr)。分岐ごとに

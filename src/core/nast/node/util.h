@@ -162,7 +162,59 @@ namespace brgen::nast {
             }
             t = base;
         }
+        // 型の位置に書いた format (`flags :format Flags:`)。format の型として読む。
+        if (auto inl = t.as_any<InlineStructType>()) {
+            auto fmt = inl.ref(a)->inlined_format;
+            if (fmt && fmt.ref(a)->struct_type) {
+                return fmt.ref(a)->struct_type;
+            }
+        }
         return t;
+    }
+
+    // field の型の位置に書いた format。無ければ空。配列の要素でもよい。
+    inline Node<Format> inline_format_of(Arena& a, Node<Type> t) {
+        while (t) {
+            if (auto inl = t.as_any<InlineStructType>()) {
+                return inl.ref(a)->inlined_format;
+            }
+            if (auto arr = t.as_any<ArrayType>()) {
+                t = arr.ref(a)->element_type;
+            }
+            else if (auto w = t.as_any<WrapperType>()) {
+                t = w.ref(a)->base;
+            }
+            else {
+                break;
+            }
+        }
+        return nullref;
+    }
+
+    // 本体の文と、その中の field の型の位置に書いた format。format は、使う側の文の前に置く。
+    inline std::vector<Node<Statement>> with_inline_formats(Arena& a, Node<Body> body) {
+        std::vector<Node<Statement>> out;
+        auto fields = [&](auto&& self, Node<Statement> s) -> void {
+            if (auto f = s.as_any<Field>()) {
+                if (auto fmt = inline_format_of(a, f.ref(a)->type)) {
+                    out.push_back(fmt);
+                }
+            }
+            else if (auto c = s.as_any<ConditionalExpr>()) {
+                for (auto& block : c.ref(a)->blocks) {
+                    for (auto& inner : block.ref(a)->body.ref(a)->statements) {
+                        self(self, inner);
+                    }
+                }
+            }
+        };
+        if (body) {
+            for (auto& s : body.ref(a)->statements) {
+                fields(fields, s);
+                out.push_back(s);
+            }
+        }
+        return out;
     }
 
     // 括弧を剥がす。綴りの都合で付いているだけなので、式の中身で分岐する

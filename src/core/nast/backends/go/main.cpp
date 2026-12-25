@@ -533,6 +533,9 @@ namespace {
         }
         if (auto s = t.as_any<StructType>()) {
             if (auto f = s.ref(a)->base.as_any<Format>()) {
+                if (name_of(a, f).empty()) {
+                    return unexpect_loc_error(f, "format without a name in the type of a field");
+                }
                 return decl_name(name_of(a, f));
             }
             if (auto st = s.ref(a)->base.as_any<State>()) {
@@ -4190,8 +4193,16 @@ NAST_BACKEND_ENTRY(GoConfig) {
             report(msg);
             skipped.push_back(std::move(msg));
         };
+        // 別の場所 (format の中、別の module) にある 2 つの型が同じ名前になる。片方だけ出すと、
+        // もう片方を使う所が違う型を読むので、どちらも出さない。
+        auto clash = [&](std::string_view name) {
+            if (auto it = std::ranges::find(decls, name, &Decl::name); it != decls.end()) {
+                it->out.reset();
+                it->skipped = std::format("two types have the name {}", name);
+            }
+        };
         auto each_decl = [&](auto&& self, Node<Body> b) -> void {
-            for (auto& s : b.ref(a)->statements) {
+            for (auto s : with_inline_formats(a, b)) {
                 std::string name(name_of(a, s));
                 if (auto fn = s.as_any<Function>(); fn && !fn.ref(a)->belong.as_any<Format>()) {
                     // トップレベルの fn。Go の名前空間は型と同じなので、型の Decl とは
@@ -4237,6 +4248,7 @@ NAST_BACKEND_ENTRY(GoConfig) {
                 if (auto st = s.as_any<State>()) {
                     // `state X:` は読み書きしない入れ物。struct だけ出す。
                     if (!seen.insert(decl_name(name)).second) {
+                        clash(decl_name(name));
                         continue;
                     }
                     Decl d{.name = decl_name(name)};
@@ -4271,7 +4283,11 @@ NAST_BACKEND_ENTRY(GoConfig) {
                 if (!f && !en) {
                     continue;
                 }
+                if (name.empty()) {
+                    continue;  // field の型の位置に書いた名前の無い format。使う field が理由を言う
+                }
                 if (!seen.insert(decl_name(name)).second) {
+                    clash(decl_name(name));
                     continue;
                 }
                 Decl d{.name = decl_name(name)};

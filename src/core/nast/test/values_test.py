@@ -5,7 +5,8 @@
     python values_test.py ts <nast2ts> <testdata/values>
 
 testdata/values の <名前>.bgn と <名前>.json の組を全部見る。json は
-[format, 入力 (hex), 期待する値] の列で、値が null なら読めないのが正しい。
+[format, 入力 (hex), 期待する値] の列で、値が null なら読めないのが正しい。入力が null の行は、
+その format を生成しないのが正しいことを表し、3 つ目は理由に含まれる文。
 byte 列は hex で書く。腕の中の field は、腕の外の field と並べて書く。
 field の名前は大文字小文字と _ を無視して比べる。
 Go は slice の口と reader の口 (1 byte ずつしか返さない reader) の両方で読む。
@@ -160,19 +161,23 @@ def normal(v):
 
 def check(lang, tool, sources, options):
     cases = [(s.stem, *c) for s in sources for c in json.loads(s.with_suffix(".json").read_text(encoding="utf-8"))]
+    refused = {(m, f): why for m, f, data, why in cases if data is None}
+    cases = [c for c in cases if c[2] is not None]
     with tempfile.TemporaryDirectory() as tmp:
         d = pathlib.Path(tmp)
         for s in sources:
             target = d / f"{s.stem}.ts" if lang == "ts" else d / s.stem / "gen.go"
             target.parent.mkdir(exist_ok=True)
             r = run([str(tool), "-i", str(s), "-o", str(target), *options])
-            if "skipped " in r.stderr:
-                sys.exit(f"{s.name}: a format was not generated:\n{r.stderr}")
+            skipped = dict(re.findall(r"(?m)^nast2\w+: skipped ([^:]+): (.*)", r.stderr))
+            want = {f: why for (m, f), why in refused.items() if m == s.stem}
+            if skipped.keys() != want.keys() or any(want[f] not in why for f, why in skipped.items()):
+                sys.exit(f"{s.name}: expected to refuse {want}, but:\n{r.stderr}")
             if lang == "go":
                 target.write_text(re.sub(r"(?m)^package \w+", f"package {s.stem}", target.read_text(encoding="utf-8"), count=1), encoding="utf-8")
         if lang == "go":
             makers = sorted({(m, f) for m, f, *_ in cases})
-            main = GO_MAIN.replace("@IMPORTS@", "\n".join(f'\t"values/{s.stem}"' for s in sources))
+            main = GO_MAIN.replace("@IMPORTS@", "\n".join(f'\t"values/{s.stem}"' for s in sources if any(m == s.stem for m, _ in makers)))
             main = main.replace("@MAKERS@", "\n".join(f'\t\t"{m}.{f}": func() value {{ return &{m}.{f}{{}} }},' for m, f in makers))
             (d / "main.go").write_text(main, encoding="utf-8")
             (d / "go.mod").write_text("module values\n\ngo 1.21\n", encoding="utf-8")

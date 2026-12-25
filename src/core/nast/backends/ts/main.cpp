@@ -811,6 +811,9 @@ namespace {
         }
         if (auto s = t.as_any<StructType>()) {
             if (auto f = s.ref(a)->base.as_any<Format>()) {
+                if (name_of(a, f).empty()) {
+                    return unexpect_loc_error(f, "format without a name in the type of a field");
+                }
                 return type_name_of(name_of(a, f));
             }
             if (auto st = s.ref(a)->base.as_any<State>()) {
@@ -3953,8 +3956,16 @@ NAST_BACKEND_ENTRY(TsConfig) {
             report(msg);
             skipped.push_back(std::move(msg));
         };
+        // 別の場所 (format の中、別の module) にある 2 つの型が同じ名前になる。片方だけ出すと、
+        // もう片方を使う所が違う型を読むので、どちらも出さない。
+        auto clash = [&](std::string_view name) {
+            if (auto it = std::ranges::find(decls, name, &Decl::name); it != decls.end()) {
+                it->out.reset();
+                it->skipped = std::format("two types have the name {}", name);
+            }
+        };
         auto each_decl = [&](auto&& self, Node<Body> b) -> void {
-            for (auto& s : b.ref(a)->statements) {
+            for (auto s : with_inline_formats(a, b)) {
                 std::string name(name_of(a, s));
                 if (auto fn = s.as_any<Function>(); fn && callable_fn(a, fn)) {
                     // 型と別の鍵 (fn:) で持つ。
@@ -3998,6 +4009,7 @@ NAST_BACKEND_ENTRY(TsConfig) {
                 auto en = s.as_any<Enum>();
                 if (auto st = s.as_any<State>()) {
                     if (!seen.insert(type_name_of(name)).second) {
+                        clash(type_name_of(name));
                         continue;
                     }
                     Decl d{.name = type_name_of(name)};
@@ -4065,7 +4077,11 @@ NAST_BACKEND_ENTRY(TsConfig) {
                 if (!f && !en) {
                     continue;
                 }
+                if (name.empty()) {
+                    continue;  // field の型の位置に書いた名前の無い format。使う field が理由を言う
+                }
                 if (!seen.insert(type_name_of(name)).second) {
+                    clash(type_name_of(name));
                     continue;
                 }
                 Decl d{.name = type_name_of(name)};
