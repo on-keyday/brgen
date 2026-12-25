@@ -800,8 +800,95 @@ DEFINE_VISITOR(entry_before) {
     // in range, so mask the right operand with `& (bitwidth-1)` to make the
     // bound trivially satisfied. Same idea as ebm2zig's binary_op_custom but
     // using a static mask instead of @intCast.
+    //
+    // Wuffs has no `==` on arrays or slices and no string of bytes in an
+    // expression (a `"..."` is a status and takes no `\x` escape), so a
+    // comparison of byte sequences is written byte by byte:
+    // `((a[0] == 0x60) and (a[1] == 0x0a))`, under `not` for `!=`. A sequence
+    // without a length (a vector) is checked for the length of the other side
+    // first, and the prover takes that fact into the indexing after `and`.
+    // Other arrays fall to the default output, which Wuffs rejects.
     config.binary_op_custom = [&](Context_Expression_BINARY_OP& bctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
+        MAYBE(comparison, ebmcodegen::util::byte_sequence_comparison(bctx, true));
+        if (comparison) {
+            // The bytes of a side known before run time: a string literal, or a
+            // constant whose value is one (`HIGH ::= "\xff\x80\x00"`).
+            auto constant_bytes = [&](const ebmcodegen::util::ByteSequence& seq) -> expected<std::optional<std::string>> {
+                if (seq.literal) {
+                    return seq.literal;
+                }
+                auto var = bctx.get_field<"body.id.var_decl">(seq.expr);
+                if (!var || var->decl_kind() != ebm::VariableDeclKind::CONSTANT || is_nil(var->initial_value) ||
+                    bctx.get_kind(var->initial_value) != ebm::ExpressionKind::LITERAL_STRING) {
+                    return std::nullopt;
+                }
+                MAYBE(string_ref, bctx.get_field<"body.string_value">(var->initial_value));
+                MAYBE(literal, bctx.get(string_ref));
+                return std::string(literal.body.data);
+            };
+            MAYBE(left_bytes, constant_bytes(comparison->left));
+            MAYBE(right_bytes, constant_bytes(comparison->right));
+            if (left_bytes && right_bytes) {
+                return CODE((*left_bytes == *right_bytes) == comparison->equal ? "true" : "false");
+            }
+            // The side read at run time goes on the left.
+            const bool swap = left_bytes.has_value();
+            const auto& seq = swap ? comparison->right : comparison->left;
+            const auto& other = swap ? comparison->left : comparison->right;
+            const auto& other_bytes = swap ? left_bytes : right_bytes;
+            MAYBE(seq_str, bctx.visit(seq.expr));
+            auto value = seq_str.to_string();
+            std::string other_value;
+            std::optional<std::uint64_t> length = other_bytes ? std::optional<std::uint64_t>(other_bytes->size()) : other.length;
+            if (!other_bytes) {
+                MAYBE(other_str, bctx.visit(other.expr));
+                other_value = other_str.to_string();
+            }
+            if (!length) {
+                length = seq.length;
+                if (!length) {
+                    // Two vectors: no length to unroll. Both are streamed and not
+                    // held (ADR 0032), so the default output fails the Wuffs check
+                    // on the missing fields. An error here would drop the whole
+                    // file's inputs from the test results instead.
+                    return pass;
+                }
+            }
+            std::vector<std::string> terms;
+            if (seq.length && *seq.length != *length) {
+                return CODE(comparison->equal ? "false" : "true");
+            }
+            if (!seq.length) {
+                terms.push_back(std::format("({}.length() == {})", value, *length));
+            }
+            if (!other_bytes && !other.length) {
+                terms.push_back(std::format("({}.length() == {})", other_value, *length));
+            }
+            for (std::uint64_t i = 0; i < *length; i++) {
+                if (other_bytes) {
+                    terms.push_back(std::format("({}[{}] == 0x{:02X})", value, i,
+                                                static_cast<unsigned char>((*other_bytes)[i])));
+                }
+                else {
+                    terms.push_back(std::format("({}[{}] == {}[{}])", value, i, other_value, i));
+                }
+            }
+            if (terms.empty()) {
+                return CODE(comparison->equal ? "true" : "false");
+            }
+            std::string joined;
+            for (auto& term : terms) {
+                if (!joined.empty()) {
+                    joined += " and ";
+                }
+                joined += term;
+            }
+            if (comparison->equal) {
+                return CODE("(", joined, ")");
+            }
+            return CODE("(not (", joined, "))");
+        }
         if (bctx.bop != ebm::BinaryOp::left_shift && bctx.bop != ebm::BinaryOp::right_shift) {
             return pass;
         }
