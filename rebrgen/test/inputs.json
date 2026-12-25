@@ -2816,6 +2816,54 @@
         "hex": true
     },
     {
+        "name": "unsigned_length_compare_in_range",
+        "binary": "$WORK_DIR/test/binary_data/unsigned_length_compare/unsigned_length_compare_in_range.dat",
+        "format_name": "UnsignedLengthCompare",
+        "source": "$WORK_DIR/src/test/unsigned_length_compare.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "unsigned_length_compare_2p31",
+        "binary": "$WORK_DIR/test/binary_data/unsigned_length_compare/unsigned_length_compare_2p31.dat",
+        "format_name": "UnsignedLengthCompare",
+        "source": "$WORK_DIR/src/test/unsigned_length_compare.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "unsigned_length_compare_2p32",
+        "binary": "$WORK_DIR/test/binary_data/unsigned_length_compare/unsigned_length_compare_2p32.dat",
+        "format_name": "UnsignedLengthCompare",
+        "source": "$WORK_DIR/src/test/unsigned_length_compare.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "unsigned_length_compare_2p63_cut",
+        "binary": "$WORK_DIR/test/binary_data/unsigned_length_compare/unsigned_length_compare_2p63_cut.dat",
+        "format_name": "UnsignedLengthCompare",
+        "source": "$WORK_DIR/src/test/unsigned_length_compare.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "u64_less_than_length_zero",
+        "binary": "$WORK_DIR/test/binary_data/unsigned_length_compare/u64_less_than_length_zero.dat",
+        "format_name": "U64LessThanLength",
+        "source": "$WORK_DIR/src/test/unsigned_length_compare.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "s64_less_than_length_minus_one",
+        "binary": "$WORK_DIR/test/binary_data/unsigned_length_compare/s64_less_than_length_minus_one.dat",
+        "format_name": "S64LessThanLength",
+        "source": "$WORK_DIR/src/test/unsigned_length_compare.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
         "name": "recursive_field_leaf",
         "binary": "$WORK_DIR/test/binary_data/recursive_field/recursive_field_leaf.dat",
         "format_name": "Chain",

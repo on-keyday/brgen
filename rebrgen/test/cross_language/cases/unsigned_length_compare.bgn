@@ -1,0 +1,21 @@
+# A u64 or i64 compared with a length (a signed integer in some targets, an unsigned one in others)
+format UnsignedLengthCompare:
+    n :u8
+    data :[n]u8
+    i :u64
+    if i >= data.length || data[i] == 2:
+        y :u8
+
+format U64LessThanLength:
+    n :u8
+    data :[n]u8
+    i :u64
+    if i < data.length:
+        y :u8
+
+format S64LessThanLength:
+    n :u8
+    data :[n]u8
+    i :i64
+    if i < data.length:
+        y :u8
