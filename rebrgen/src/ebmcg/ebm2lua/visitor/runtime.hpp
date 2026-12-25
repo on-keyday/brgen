@@ -1,0 +1,159 @@
+/*license*/
+#pragma once
+#include <string_view>
+
+namespace CODEGEN_NAMESPACE {
+
+    // What every generated file starts with. The index of an array is 0 from the first element, as
+    // in .bgn: these functions check it and add the 1 of Lua.
+    // A byte array ([n]u8, []u8) is a string, and other arrays are tables of their elements.
+    constexpr std::string_view lua_runtime = R"(-- The generated code reaches the global variables only through these
+local string, table, math, error, type, tostring, setmetatable, getmetatable = string, table, math, error, type, tostring, setmetatable, getmetatable
+
+local _bgn = {}
+
+local Reader = {}
+Reader.__index = Reader
+
+-- pos: where to start, 1 for the first byte
+function _bgn.reader(data, pos)
+    if type(data) ~= "string" then
+        error("decode takes a string, not a " .. type(data), 3)
+    end
+    pos = pos or 1
+    if math.type(pos) ~= "integer" or pos < 1 or pos > #data + 1 then
+        error("the position " .. tostring(pos) .. " is not in the string", 3)
+    end
+    return setmetatable({ data = data, pos = pos - 1 }, Reader)
+end
+
+function Reader:read(n)
+    local rest = #self.data - self.pos
+    if math.type(n) ~= "integer" or n < 0 or n > rest then
+        error(string.format("unexpected EOF: need %s bytes but got %d", tostring(n), rest), 2)
+    end
+    local s = string.sub(self.data, self.pos + 1, self.pos + n)
+    self.pos = self.pos + n
+    return s
+end
+
+function Reader:remaining()
+    return #self.data - self.pos
+end
+
+local Writer = {}
+Writer.__index = Writer
+
+function _bgn.writer()
+    return setmetatable({ parts = {}, size = 0 }, Writer)
+end
+
+function Writer:write(s)
+    local parts = self.parts
+    parts[#parts + 1] = s
+    self.size = self.size + #s
+end
+
+function Writer:result()
+    return table.concat(self.parts)
+end
+
+local function check_index(a, i, level)
+    if math.type(i) ~= "integer" or i < 0 or i >= #a then
+        error(string.format("index %s is out of range: the length is %d", tostring(i), #a), level + 1)
+    end
+end
+
+function _bgn.at(a, i)
+    check_index(a, i, 2)
+    if type(a) == "string" then
+        return string.byte(a, i + 1)
+    end
+    return a[i + 1]
+end
+
+-- returns the array: a byte array is a new string
+function _bgn.set(a, i, v)
+    check_index(a, i, 2)
+    if type(a) == "string" then
+        return string.sub(a, 1, i) .. string.char(v) .. string.sub(a, i + 2)
+    end
+    a[i + 1] = v
+    return a
+end
+
+-- returns the array: a byte array is a new string
+function _bgn.push(a, v)
+    if type(a) == "string" then
+        return a .. string.char(v)
+    end
+    a[#a + 1] = v
+    return a
+end
+
+-- the first n bytes, to write
+function _bgn.head(a, n)
+    if math.type(n) ~= "integer" or n < 0 or n > #a then
+        error(string.format("need %s bytes but the length is %d", tostring(n), #a), 2)
+    end
+    return string.sub(a, 1, n)
+end
+
+function _bgn.fill(n, make)
+    local t = {}
+    for i = 1, n do
+        t[i] = make()
+    end
+    return t
+end
+
+function _bgn.copy(a)
+    if type(a) == "string" then
+        return a
+    end
+    return table.move(a, 1, #a, 1, {})
+end
+
+function _bgn.int(x)
+    if math.type(x) ~= "integer" then
+        error("not an integer: " .. tostring(x), 2)
+    end
+    return x
+end
+
+function _bgn.float(x)
+    if type(x) ~= "number" then
+        error("not a number: " .. tostring(x), 2)
+    end
+    return x + 0.0
+end
+
+-- the division of two u64
+function _bgn.udiv(a, b)
+    if b == 0 then
+        error("division by zero", 2)
+    end
+    if b < 0 then
+        return math.ult(a, b) and 0 or 1
+    end
+    local q = ((a >> 1) // b) << 1
+    if not math.ult(a - q * b, b) then
+        q = q + 1
+    end
+    return q
+end
+
+function _bgn.umod(a, b)
+    return a - _bgn.udiv(a, b) * b
+end
+
+-- >> of a signed integer
+function _bgn.sar(a, n)
+    if n >= 63 then
+        return a < 0 and -1 or 0
+    end
+    return a // (1 << n)
+end
+)";
+
+}  // namespace CODEGEN_NAMESPACE
