@@ -1192,6 +1192,35 @@ DEFINE_VISITOR(entry_before) {
         if (rctx.read_data.lowered_statement()) {
             return pass;
         }
+        // A peek (the look at the terminator of `[..]T :"x"`) takes the next N
+        // bytes without consuming them, so it writes no token. Its `field` is the
+        // vector it ends, so it must be told apart before the streamed VECTOR path
+        // below, which consumes the whole source: the terminator was then never
+        // seen and the loop around it did not stop. Wait until N bytes are there
+        // (a closed source fails with `$short read`), then take them one by one
+        // with peek_u8_at: Wuffs has no peek into a slice.
+        // The peek of all the rest (the run at the end of `[..]u8(0)`), which has
+        // no fixed length, still takes the streamed path below.
+        // TODO(ebm2wuffs): trailing repeat.
+        MAYBE(peek_type, rctx.get(rctx.read_data.data_type));
+        if (auto length = peek_type.body.length(); rctx.read_data.attribute.is_peek() &&
+                                                    peek_type.body.kind == ebm::TypeKind::ARRAY && length && length->value() > 0) {
+            auto n = length->value();
+            CodeWriter w;
+            if (n > 0x10000) {
+                w.writeln("// Wuffs peeks at most 0x10000 bytes (io_reader.peek_u8_at)");
+                w.writeln("return \"#error\"");
+                return w;
+            }
+            auto n_str = std::to_string(n);
+            w.writeln("while args.", io_, ".length() < ", n_str, ", post args.", io_, ".length() >= ", n_str, ", {");
+            w.writeln("    yield? base.\"$short read\"");
+            w.writeln("}");
+            for (std::uint64_t i = 0; i < n; i++) {
+                w.writeln(target.to_writer(), "[", std::to_string(i), "] = args.", io_, ".peek_u8_at(offset: ", std::to_string(i), ")");
+            }
+            return w;
+        }
         // Streamed VECTOR (slice) field: omitted from the struct, so emit the
         // bytes as token_writer tokens spanning the source instead of copying into
         // a (nonexistent) slice. value_minor = field id. Tokens cap at 0xFFFF and
