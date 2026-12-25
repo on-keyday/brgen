@@ -1765,10 +1765,38 @@ DEFINE_VISITOR(entry_before) {
     };
 
     // === Stream availability ===
-    // No cheap "bytes available" query in Wuffs; let the subsequent read fail.
+    // "N more bytes can be read". `length()` is only what has arrived, so first
+    // wait, as std decoders do, while fewer than N are there and the source is
+    // not closed; after that `length() >= N` is false only at the real end of
+    // the input. The wait is a statement written before the expression (the
+    // current writer: before a loop, the default LOOP_STATEMENT writes it before
+    // the loop and again at the end of the body). Where there is no writer the
+    // expression is the comparison alone, which reads a source that has not
+    // arrived yet as ended. (A constant `true` here never ended a `[..]T` read
+    // until the end of the input: the loop went past the end, its reads copied
+    // nothing, and their tokens overran the input.)
     config.can_read_stream_visitor = [&](Context_Expression_CAN_READ_STREAM& cctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
-        return CODE("true");
+        // A parameter is reached through `args.`; a sub-stream is a local reader.
+        std::string io_name(cctx.identifier(cctx.io_ref));
+        if (auto kind = cctx.get_kind(cctx.io_ref); kind && *kind == ebm::StatementKind::PARAMETER_DECL) {
+            io_name = "args." + io_name;
+        }
+        std::string n;
+        if (auto size = cctx.num_bytes.size()) {
+            n = std::to_string(size->value());
+        }
+        else {
+            MAYBE(size_str, ebmcodegen::util::get_size_str(cctx, cctx.num_bytes));
+            n = std::format("(({}) as base.u64)", size_str.to_string());
+        }
+        if (auto writer = cctx.get_writer()) {
+            auto& w = writer->get();
+            w.writeln("while (", io_name, ".length() < ", n, ") and (not ", io_name, ".is_closed()) {");
+            w.writeln("    yield? base.\"$short read\"");
+            w.writeln("}");
+        }
+        return CODE("(", io_name, ".length() >= ", n, ")");
     };
     // Wuffs is endianness-explicit; native-endian formats assume little-endian.
     config.native_endian_check = "true";
