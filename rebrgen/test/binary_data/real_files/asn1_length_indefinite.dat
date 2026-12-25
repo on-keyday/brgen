@@ -1,0 +1,3 @@
+# made from X.690 §8.1.3.6: the length octet 0x80 of the indefinite form, which asn1.bgn does
+# not support
+80

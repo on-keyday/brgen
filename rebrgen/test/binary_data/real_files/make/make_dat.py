@@ -130,6 +130,8 @@ def main():
         write_dat("asn1_sequence.dat", r("sequence.der"), der + "SEQUENCE { INTEGER 5, UTF8String \"brgen\" }; the identifier octet\nis 0x30 (constructed, number 16)")
         write_dat("asn1_identifier_tag_100.dat", r("tag_100.der")[2:4], der + "[100] EXPLICIT INTEGER inside a SEQUENCE: its identifier octets\nonly, a leading octet and 1 subsequent octet (X.690 §8.1.2.4)")
         write_dat("asn1_identifier_tag_200.dat", r("tag_200.der")[2:5], der + "[200] EXPLICIT INTEGER inside a SEQUENCE: its identifier octets\nonly, a leading octet and 2 subsequent octets (X.690 §8.1.2.4)")
+        write_dat("asn1_length_indefinite.dat", b"\x80", "made from X.690 §8.1.3.6: the length octet 0x80 of the indefinite form, which asn1.bgn does\nnot support")
+        write_dat("asn1_sequence_as_integer.dat", r("sequence.der"), der + "SEQUENCE { INTEGER 5, UTF8String \"brgen\" }, read as an Integer:\nits identifier is UNIVERSAL 16, not 2")
         write_dat("asn1_length_ff.dat", b"\xff" + bytes(127), "made from X.690 §8.1.3.5 c): length octets whose initial octet is 0xFF, which shall not be used,\nfollowed by 127 zero octets")
         write_dat("png_rgba_3x2.dat", r("rgba_3x2.png"), "goimg/main.go: image/png of a 3x2 RGBA image")
         write_dat("gzip_name.dat", r("hello_name.gz"), "py_make.py: gzip.GzipFile with the file name hello.txt (FNAME) and mtime 1700000000")

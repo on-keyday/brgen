@@ -4174,5 +4174,21 @@
         "source": "$WORK_DIR/../example/pcapng.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "real_asn1_length_indefinite",
+        "binary": "$WORK_DIR/test/binary_data/real_files/asn1_length_indefinite.dat",
+        "format_name": "Len",
+        "source": "$WORK_DIR/../example/asn1.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "real_asn1_sequence_as_integer",
+        "binary": "$WORK_DIR/test/binary_data/real_files/asn1_sequence_as_integer.dat",
+        "format_name": "Integer",
+        "source": "$WORK_DIR/../example/asn1.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]
