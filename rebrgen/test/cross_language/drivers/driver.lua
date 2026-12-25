@@ -2,11 +2,14 @@
 local generated, cases, start = arg[1], arg[2], math.tointeger(tonumber(arg[3]))
 local module = dofile(generated)
 
--- Errors that are not from a check of the generated code (error("...") or the range checks of
--- string.pack, string.char and the _bgn functions)
+-- Errors that are not from a check that the generated code makes (error("...") and the range of
+-- the value that string.pack writes). An index out of range and a value that is not an integer
+-- are found by _bgn.at, _bgn.set and _bgn.int, but they are what a panic or an IndexError is in
+-- the other languages.
 local CRASHES = {
     "attempt to ", "stack overflow", "not enough memory", "table index is nil",
-    "has no integer representation", "invalid key to 'next'",
+    "has no integer representation", "invalid key to 'next'", "is out of range: the length is",
+    "not an integer: ", "not a number: ", "value out of range",
 }
 
 local function crash(message)
@@ -33,7 +36,7 @@ local function members(v, out)
             -- the storage of a union or of packed bit fields belongs to v
             if is_struct(x) then
                 members(x, out)
-            elseif type(x) == "table" or type(x) == "string" then
+            else
                 out[name] = dump(x)
             end
         else
