@@ -108,6 +108,44 @@ namespace ebm2wuffs {
                kind == ebm::TypeKind::STRUCT_UNION || kind == ebm::TypeKind::VARIANT;
     }
 
+    // An array whose elements are vectors, or arrays of them (`[2][n]u16`).
+    // Wuffs has an array of slices neither as a field (a pointer-containing
+    // type) nor as a local (no C form), and the vectors are not kept anyway
+    // (ADR 0032): such a field or local is left out, as a vector is.
+    inline bool is_array_of_vectors(auto& c, ebm::TypeRef type) {
+        bool array = false;
+        for (;;) {
+            auto kind = c.get_kind(type);
+            if (!kind) {
+                return false;
+            }
+            if (*kind == ebm::TypeKind::VECTOR) {
+                return array;
+            }
+            if (*kind != ebm::TypeKind::ARRAY) {
+                return false;
+            }
+            auto elem = c.template get_field<"body.element_type">(type);
+            if (!elem) {
+                return false;
+            }
+            array = true;
+            type = *elem;
+        }
+    }
+
+    // A name of an element of an array of vectors (`tmp = a[i]`): a vector
+    // the decoder empties and reads into, which is not kept either.
+    inline bool is_element_of_array_of_vectors(auto& c, ebm::StatementRef var_ref) {
+        auto var = c.template get_field<"var_decl">(var_ref);
+        if (!var || !var->is_reference() || c.get_kind(var->initial_value) != ebm::ExpressionKind::INDEX_ACCESS) {
+            return false;
+        }
+        auto base = c.template get_field<"body.base">(var->initial_value);
+        auto base_type = base ? c.template get_field<"body.type">(*base) : nullptr;
+        return base_type && is_array_of_vectors(c, *base_type);
+    }
+
     // A local variable of a function, declared at the top of its body.
     struct HoistedVar {
         ebm::StatementRef id;
@@ -630,6 +668,10 @@ DEFINE_VISITOR(entry_before) {
                     // Wuffs: is_runtime_state_type).
                     if (is_runtime_state_decl(vctx, vctx.item_id)) {
                         return {};
+                    }
+                    if (ebm2wuffs::is_array_of_vectors(vctx, vctx.var_decl.var_type) ||
+                        ebm2wuffs::is_element_of_array_of_vectors(vctx, vctx.item_id)) {
+                        return {};  // see variable_decl_custom
                     }
                     // A subrange is not a reader but a window on its parent's
                     // (resolve_io): its start and end are the locals.
@@ -2095,6 +2137,9 @@ DEFINE_VISITOR(entry_before) {
         if (auto tk = fctx.get_kind(fctx.field_decl.field_type); tk && *tk == ebm::TypeKind::VECTOR) {
             return CodeWriter{};
         }
+        if (ebm2wuffs::is_array_of_vectors(fctx, fctx.field_decl.field_type)) {
+            return CodeWriter{};
+        }
         auto fname = fctx.identifier();
         MAYBE(type, ctx.visit(fctx.field_decl.field_type));
         // A field of another struct type goes to the extra-field list; see
@@ -2153,6 +2198,11 @@ DEFINE_VISITOR(entry_before) {
                          : actx.get_field<"body.id">(actx.target);
         if (!field) {
             return pass;
+        }
+        // The element of an array of vectors, left out (variable_decl_custom).
+        if (actx.get_kind(actx.target) == ebm::ExpressionKind::IDENTIFIER &&
+            ebm2wuffs::is_element_of_array_of_vectors(actx, from_weak(*field))) {
+            return CodeWriter{};
         }
         // Only a field that field_decl_custom leaves out of the struct.
         auto field_kind = actx.get_field<"field_decl.field_type.body.kind.optional">(from_weak(*field));
@@ -2471,8 +2521,12 @@ DEFINE_VISITOR(entry_before) {
         // Only a read of the whole vector: a vector of elements read one by one
         // (`[len]i8`, each a 1-byte array cast to i8) has the vector as the field
         // of each element's read too, and that read takes its own bytes below.
+        // The vectors in an array of them (`c :[2][2][n]u8`) are streamed too:
+        // the array is not kept either (is_array_of_vectors).
+        auto field_type = rctx.get_field<"field_decl.field_type">(from_weak(rctx.read_data.field));
         if (auto fk = rctx.get_field<"field_decl.field_type.body.kind.optional">(from_weak(rctx.read_data.field));
-            fk && *fk == ebm::TypeKind::VECTOR && peek_type.body.kind == ebm::TypeKind::VECTOR) {
+            fk && (*fk == ebm::TypeKind::VECTOR || (field_type && ebm2wuffs::is_array_of_vectors(rctx, *field_type))) &&
+            peek_type.body.kind == ebm::TypeKind::VECTOR) {
             auto fid = std::to_string(get_id(rctx.read_data.field));
             auto lbl = "ebmtok" + fid;  // unique loop label per field
             CodeWriter w;
@@ -2614,6 +2668,14 @@ DEFINE_VISITOR(entry_before) {
     };
     config.variable_decl_custom = [&, is_subrange_var, is_runtime_state_decl](Context_Statement_VARIABLE_DECL& vctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
+        // An array of vectors is left out, and so is a name of one of its
+        // elements (`tmp = a[i]`): the element is a vector, which the decoder
+        // empties right after (`tmp = <empty>`) and whose bytes go to the
+        // token_writer (is_array_of_vectors).
+        if (ebm2wuffs::is_array_of_vectors(vctx, vctx.var_decl.var_type) ||
+            ebm2wuffs::is_element_of_array_of_vectors(vctx, vctx.item_id)) {
+            return CodeWriter{};
+        }
         // The RuntimeState local of a wrapper (is_runtime_state_type).
         if (is_runtime_state_decl(vctx, vctx.item_id)) {
             return CodeWriter{};
