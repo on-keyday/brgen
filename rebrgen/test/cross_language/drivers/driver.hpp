@@ -4,6 +4,7 @@
 #include <array>
 #include <bit>
 #include <charconv>
+#include <cstdlib>
 #include <cstdint>
 #include <cstring>
 #include <fstream>
@@ -75,6 +76,10 @@ namespace cross {
             out += "]";
         }
         else if constexpr (requires { bool(v); *v; }) {
+            if (!v) {  // an element that a decode that failed did not reach
+                out += "null";
+                return;
+            }
             dump(*v, out);
         }
         else {
@@ -135,7 +140,12 @@ namespace cross {
         std::string head;
         const char* phase = "decode";
         try {
-            auto target = std::make_unique<T>();
+            // --reuse: one object for all inputs of a format
+            static std::unique_ptr<T> target;
+            static const bool reuse = std::getenv("EBM_CROSS_REUSE") != nullptr;
+            if (!target || !reuse) {
+                target = std::make_unique<T>();
+            }
             ::futils::binary::reader r{::futils::view::rvec(data.data(), data.size())};
             if (auto err = target->decode(r)) {
                 return failed(phase, false, err.template error<std::string>());

@@ -4,6 +4,7 @@ import enum
 import importlib.util
 import io
 import json
+import os
 import re
 import struct
 import sys
@@ -44,10 +45,15 @@ def dump(v):
     return "unknown:" + type(v).__name__
 
 
+# --reuse: one object for all inputs of a format
+REUSE = "EBM_CROSS_REUSE" in os.environ
+reused = {}
+
+
 def run(cls, data):
     res = {}
     r = io.BytesIO(data)
-    target = cls()
+    target = reused.setdefault(cls, cls()) if REUSE else cls()
     try:
         target.decode(r)
     except Exception as e:

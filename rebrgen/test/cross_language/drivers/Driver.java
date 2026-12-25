@@ -175,12 +175,20 @@ public class Driver {
         return e.getClass().getSimpleName() + ": " + e.getMessage();
     }
 
+    // --reuse: one object for all inputs of a format
+    static final boolean REUSE = System.getenv("EBM_CROSS_REUSE") != null;
+    static final java.util.Map<Class<?>, Object> reused = new java.util.HashMap<>();
+
     static String run(Class<?> cls, byte[] data) {
         StringBuilder b = new StringBuilder("{");
         Object target;
         BgnGenerated.BgnInput in = new BgnGenerated.BgnInput(data);
         try {
-            target = cls.getDeclaredConstructor().newInstance();
+            target = REUSE ? reused.get(cls) : null;
+            if (target == null) {
+                target = cls.getDeclaredConstructor().newInstance();
+                reused.put(cls, target);
+            }
             cls.getMethod("decode", BgnGenerated.BgnInput.class).invoke(target, in);
         }
         catch (Throwable e) {

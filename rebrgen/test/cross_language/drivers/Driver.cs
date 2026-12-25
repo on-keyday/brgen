@@ -147,12 +147,19 @@ public static class Driver {
         return e is TargetInvocationException && e.InnerException != null ? e.InnerException : e;
     }
 
+    // --reuse: one object for all inputs of a format
+    static readonly bool Reuse = Environment.GetEnvironmentVariable("EBM_CROSS_REUSE") != null;
+    static readonly Dictionary<Type, object> reused = new Dictionary<Type, object>();
+
     static string Run(Type type, byte[] data) {
         var b = new StringBuilder("{");
         object target;
         var input = new BgnGenerated.BgnInput(data);
         try {
-            target = Activator.CreateInstance(type);
+            if (!Reuse || !reused.TryGetValue(type, out target)) {
+                target = Activator.CreateInstance(type);
+                reused[type] = target;
+            }
             type.GetMethod("decode", new[] { typeof(BgnGenerated.BgnInput) }).Invoke(target, new object[] { input });
         }
         catch (Exception e) {

@@ -60,13 +60,27 @@ A run of all formats with all languages (every name of `-l`, no `-f` and no `--s
 when an item of `known.json` applied to no input: the difference is gone, so remove the item.
 Differences whose rule is not decided yet: the width of integers, the rounding of a negative division.
 
+For C, memory that `<format>_free` did not release, also after a decode that failed, is a problem.
+
+## An object that is decoded into again
+
+`--reuse` runs each language a second time with one object for all inputs of a format, and compares
+that with the first run of the same language: what an earlier input left in the object, also one
+that failed, must not be seen after the next decode. The languages are not compared with each
+other. The decoder of TypeScript returns a new object, so there is nothing to see for it.
+
+```bash
+python test/cross_language/run.py --reuse -l go,python,cpp,java,ruby,csharp,c
+```
+
 ## Adding a language
 
 1. A driver in `drivers/`. Arguments: `<file of cases> <index of the first case>`. A line of the
    file is `<format>\t<hex>`. For each case, print one line of JSON and flush it:
    `i` index, `s` one of `ok` `decode` `encode` (where it failed), `n` consumed bytes and
    `v` field values (both only if decode succeeded), `o` encoded hex (only for `ok`),
-   `e` message, `c` true for a crash. A float is `"f:<hex of the f64 bits>"` or `"f:nan"`;
+   `e` message, `c` true for a crash. With `EBM_CROSS_REUSE` in the environment, decode into
+   one object for all cases of a format. A float is `"f:<hex of the f64 bits>"` or `"f:nan"`;
    a string is an array of bytes; absent members are left out. A language without u64 gives a
    negative 64 bit integer as `"i64:<value>"`; it is equal to `<value>` and to `<value>` + 2^64,
    and the last line counts the inputs where the second was used (`i64 taken as u64`). An object

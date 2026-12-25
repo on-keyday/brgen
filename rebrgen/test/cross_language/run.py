@@ -103,6 +103,7 @@ class Language:
     name = ""
     flags: list[str] = []
     reads_source = False  # build() gets the .bgn in place of the EBM
+    finds_leaks = False  # whether AddressSanitizer reports memory that the driver's free did not reach
 
     def prepare(self, work: pl.Path, args):
         self.args = args
@@ -314,6 +315,7 @@ class C(Language):
     A getter that needs a state argument cannot be called: its struct is marked UNREAD."""
 
     name = "c"
+    finds_leaks = True
     SCALARS = {"bool", "char", "float", "double", "size_t", *(f"{s}int{n}_t" for s in ("", "u") for n in (8, 16, 32, 64))}
     MEMBER = re.compile(r"^    (?:const )?(.+?)\s*(\*?)(\w+)(?:\s*:\s*\d+)?;$")
 
@@ -552,17 +554,24 @@ DEFAULT_LANGUAGES = ["go", "python", "ts", "cpp"]
 # ---------------------------------------------------------------- run
 
 
+REUSED = "+reuse"
+
+
 def no_core():
     import resource
 
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
 
 
-def run_variant(command, cases: pl.Path, count: int, args) -> list[dict]:
-    """Runs all cases in one process; after a death or a hang, goes on from the next case."""
+def run_variant(command, cases: pl.Path, count: int, args, reuse=False, leaks: list | None = None) -> list[dict]:
+    """Runs all cases in one process; after a death or a hang, goes on from the next case.
+    With `leaks`, the memory that a program did not free when it ends is reported there."""
     results: list[dict] = []
     env = dict(os.environ, GOMEMLIMIT="1GiB", GOTRACEBACK="none", GOMAXPROCS="2",
-               ASAN_OPTIONS="allocator_may_return_null=0:max_allocation_size_mb=512:detect_leaks=0")
+               ASAN_OPTIONS="allocator_may_return_null=0:max_allocation_size_mb=512:"
+               f"detect_leaks={int(leaks is not None)}")
+    if reuse:
+        env["EBM_CROSS_REUSE"] = "1"
     restarts = 0
     while len(results) < count:
         if restarts > args.max_restarts:
@@ -588,6 +597,12 @@ def run_variant(command, cases: pl.Path, count: int, args) -> list[dict]:
                 results += [json.loads(line) for line in lines]
             p.stdout.close()
             p.wait()
+            if leaks is not None and len(results) >= count and p.returncode != 0:
+                err.seek(0)
+                text = err.read().decode(errors="replace")
+                m = re.search(r"leak of.*?(?=\n\n|\Z)", text, re.S)
+                frames = re.findall(r"#\d+ \S+ in (\S+)", m[0]) if m else []
+                leaks.append(f"exit {p.returncode}: " + (f"not freed, allocated in {' < '.join(frames[1:5])}" if m else text[-300:]))
             if len(results) < count:
                 err.seek(0)
                 text = err.read().decode(errors="replace").strip()
@@ -824,11 +839,15 @@ def test_source(source: str, formats: dict[str, list[bytes]], languages, work: p
             try:
                 commands = lang.build(source if lang.reads_source else ebm, sub, list(formats))
                 for variant, command in commands.items():
-                    outcomes[variant] = run_variant(command, case_file, len(cases), args)
+                    leaks = [] if lang.finds_leaks and not args.no_asan else None
+                    outcomes[variant] = run_variant(command, case_file, len(cases), args, leaks=leaks)
+                    if args.reuse:
+                        outcomes[variant + REUSED] = run_variant(command, case_file, len(cases), args, reuse=True, leaks=leaks)
+                    result["problems"] += [(variant, text) for text in leaks or []]
                 refused = [f for i, (f, _) in enumerate(cases) if not commands or any(outcomes[v][i]["s"] == "refused" for v in commands)]
                 for f in dict.fromkeys(refused):
                     result["problems"].append((lang.name, f"error: unsupported format {f}"))
-                for v in commands:
+                for v in [n for c in commands for n in (c, c + REUSED) if n in outcomes]:
                     outcomes[v] = [{"s": "not run"} if o["s"] == "refused" else o for o in outcomes[v]]
             except (BuildError, sp.TimeoutExpired) as e:
                 result["problems"].append((lang.name, str(e).replace(str(work), "")))
@@ -842,14 +861,25 @@ def test_source(source: str, formats: dict[str, list[bytes]], languages, work: p
             if any(o["s"] == "not run" for o in row.values()):
                 result["stats"]["not run by some"] += 1
             notes = []
-            for kind, groups, detail in compare(row, padded, notes):
-                reason = known_reason(args.known, source, kind, groups, row)
-                key = (fmt, kind, " | ".join(",".join(g) for g in groups), detail.partition(":")[0],
-                       tuple(sorted({crash_type(o) for o in row.values() if o.get("c")})) if kind == "crash" else (), reason)
-                g = result["groups"].setdefault(key, {"count": 0, "input": None})
-                g["count"] += 1
-                if g["input"] is None or len(data) < len(g["input"]):
-                    g.update(input=data, detail=detail, row={v: short(o) for v, o in row.items()})
+            # with --reuse, a variant is compared with itself only
+            rows = [{v: row[v], v + REUSED: row[v + REUSED]} for v in row if v + REUSED in row] if args.reuse else [row]
+            for row in rows:
+                differences = list(compare(row, padded, notes))
+                for kind, groups, detail in differences:
+                    if args.reuse and kind == "crash" and len(groups[0]) == 2:
+                        continue  # not because of the object
+                    if args.reuse:
+                        # everything that belongs to the format is encoded, and that gave the same
+                        storage = kind == "field values" and len(differences) == 1
+                        reason = "the storage of a branch that is not taken any more (its getter gives nothing)" if storage else None
+                    else:
+                        reason = known_reason(args.known, source, kind, groups, row)
+                    key = (fmt, kind, " | ".join(",".join(g) for g in groups), detail.partition(":")[0],
+                           tuple(sorted({crash_type(o) for o in row.values() if o.get("c")})) if kind == "crash" else (), reason)
+                    g = result["groups"].setdefault(key, {"count": 0, "input": None})
+                    g["count"] += 1
+                    if g["input"] is None or len(data) < len(g["input"]):
+                        g.update(input=data, detail=detail, row={v: short(o) for v, o in row.items()})
             result["stats"].update(set(notes))
     finally:
         if not args.keep:
@@ -898,6 +928,8 @@ def main():
     p.add_argument("--min-free-gb", type=float, default=4)
     p.add_argument("--no-asan", action="store_true")
     p.add_argument("--keep", action="store_true", help="keep the work directory")
+    p.add_argument("--reuse", action="store_true",
+                   help="decode all inputs of a format into one object, and compare with a new object for each input")
     p.add_argument("--json", type=pl.Path, help="write all groups of differences to this file")
     args = p.parse_args()
     args.known = load_known()
