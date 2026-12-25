@@ -4,13 +4,20 @@
 Called by CI with the runner name (e.g. ``ebm2rust``). Resolves the runner
 dir (``src/ebmcg/<name>`` or ``src/ebmip/<name>``) and executes the
 ``dependency_setup.py`` inside it with the current Python interpreter.
+A nast runner (``nast2<lang>``) is tested with the harness of ``ebm2<lang>``
+(see ``unictest_setup.py``), so it uses the dependencies of that runner too.
 """
 import pathlib as pl
 import subprocess as sp
 import sys
 
 
+NAST_PREFIX = "nast2"
+
+
 def resolve_runner_dir(name: str) -> pl.Path:
+    if name.startswith(NAST_PREFIX):
+        name = "ebm2" + name[len(NAST_PREFIX):]
     for sub in ("ebmcg", "ebmip"):
         d = pl.Path("src") / sub / name
         if d.is_dir():

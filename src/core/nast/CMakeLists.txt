@@ -354,6 +354,13 @@ add_test(NAME nast_wrap_tests
                  ${NAST_DIR}/testdata/tests)
 
 # ビット群の field の値を参照実装と比べる。生成した code を動かすので go / node が要る。
+# 無ければ warning を出して登録しない。CI では、試験が黙って減らないように ON にする。
+option(NAST_REQUIRE_VALUE_TESTS "fail to configure when go or node is not found" OFF)
+if(NAST_REQUIRE_VALUE_TESTS)
+    set(NAST_MISSING_RUNTIME FATAL_ERROR)
+else()
+    set(NAST_MISSING_RUNTIME WARNING)
+endif()
 find_program(NAST_GO go)
 find_program(NAST_NODE node)
 if(NAST_GO)
@@ -388,7 +395,7 @@ if(NAST_GO)
              COMMAND Python3::Interpreter ${NAST_DIR}/test/in_language_test.py $<TARGET_FILE:nast2go>
                      ${NAST_DIR}/testdata/tests)
 else()
-    message(WARNING "nast: go not found; the nast2go value tests are not registered")
+    message(${NAST_MISSING_RUNTIME} "nast: go not found; the nast2go value tests are not registered")
 endif()
 if(NAST_NODE)
     add_test(NAME nast2ts_bit_values
@@ -419,7 +426,7 @@ if(NAST_NODE)
              COMMAND Python3::Interpreter ${NAST_DIR}/test/range_test.py ts $<TARGET_FILE:nast2ts>
                      ${NAST_DIR}/testdata/ranges.bgn)
 else()
-    message(WARNING "nast: node not found; the nast2ts value tests are not registered")
+    message(${NAST_MISSING_RUNTIME} "nast: node not found; the nast2ts value tests are not registered")
 endif()
 
 # Windows では futils が dll なので、実行できるように隣へ置く。

@@ -1348,8 +1348,8 @@ lowering の文の形を**無条件に**使い、ebm2go より劣化した出力
   残し (`checks_of`)、バイト数を `count_bytes` に渡す。バッファを作らないので
   確保は無く、encode が断る値はここでも同じ error で断る
 
-検証は unictest。`rebrgen/test/unictest_nast.json` (CI の `test/unictest.json`
-とは別) と `unictest_setup.py` の nast2 の分岐で、nast の実行ファイルに .bgn を
+検証は unictest。`rebrgen/test/unictest_nast.json` (CI では `test/unictest.json` の
+runner と並べて shard にする。ADR 0054) と `unictest_setup.py` の nast2 の分岐で、nast の実行ファイルに .bgn を
 直に渡し、テストは ebm2go の `unictest.py` を使う:
 
 ```

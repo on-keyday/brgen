@@ -1,3 +1,4 @@
+import argparse
 import json
 import os
 import subprocess as sp
@@ -18,19 +19,22 @@ UNICTEST = TOOL_PATH / "unictest"
 if os.name == "nt":
     UNICTEST = UNICTEST.with_suffix(".exe")
 
-TEST_CASE_FILE = "test/unictest.json"
+# Everything but --config goes to the unictest binary as it is.
+parser = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
+parser.add_argument("-c", "--config", default="test/unictest.json")
+args, unictest_args = parser.parse_known_args()
 
 try:
     sp.check_call(
         [
             UNICTEST.as_posix(),
             "-c",
-            TEST_CASE_FILE,
+            args.config,
             "--save-tmp-dir",
             "--clean-tmp",
             "--shorter-path",
         ]
-        + sys.argv[1:],
+        + unictest_args,
         stdout=sys.stdout,
         stderr=sys.stderr,
     )

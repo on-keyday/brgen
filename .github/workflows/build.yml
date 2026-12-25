@@ -72,6 +72,80 @@ jobs:
           name: rebrgen-native-tool
           path: rebrgen/tool
 
+  # nast (src/core/nast): its tests, and the generators for the unictest shards.
+  build-nast-native:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Timeline
+        uses: Kesin11/actions-timeline@460b1f8a750077029ad3589824d371b200e91dcf # v3.2
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Set up Ninja
+        uses: seanmiddleditch/gha-setup-ninja@7e868db0f3406270dd46e1dac26c65f621456723 # master
+      - name: Set up Clang
+        uses: egor-tensin/setup-clang@c806e5e95b4f097c34622c07201b4aac45d8c897 # v2.3
+        with:
+          version: latest
+          platform: x64
+      - name: Install libc++-dev and libc++abi-dev
+        run: sudo apt-get install libc++-dev libc++abi-dev -y
+      # The value tests run the generated code: Go, and TypeScript in node
+      # without a compile step.
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: "1.27"
+          cache: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "26"
+          package-manager-cache: false
+      - name: Setup ccache
+        uses: hendrikmuhs/ccache-action@f09c25b45002a07be2955cbe52e8cee55643f89d # v1.2.24
+        with:
+          key: nast-native-${{ runner.os }}
+      - name: Cache futils
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: (!startsWith(github.ref , 'refs/heads/renovate/')) && (!startsWith(github.ref , 'refs/heads/dependabot/'))
+        id: cache_futils
+        with:
+          path: ./utils
+          key: nast-native-futils-${{ runner.os }}
+      - name: Pull Utils
+        if: ${{ steps.cache_futils.outputs.cache-hit }}
+        run: |
+          cd utils
+          git pull
+          . build shared Release futils
+      - name: Clone Utils
+        if: ${{ !(steps.cache_futils.outputs.cache-hit) }}
+        run: |
+          git clone https://github.com/on-keyday/utils.git
+          cd utils
+          . build shared Release futils
+      # Debug: some of the tests check with assert(), which Release removes.
+      - name: Build
+        run: |
+          cmake -S src/core/nast -B src/core/nast/build/ci -G Ninja \
+            -DCMAKE_BUILD_TYPE=Debug -DFUTILS_DIR="$(pwd)/utils" -DFUTILS_BUILD_TYPE=Release \
+            -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_CXX_FLAGS=-stdlib=libc++ -DCMAKE_EXE_LINKER_FLAGS=-lc++abi \
+            -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DNAST_REQUIRE_VALUE_TESTS=ON
+          cmake --build src/core/nast/build/ci
+      - name: Test
+        run: ctest --test-dir src/core/nast/build/ci -j4 --output-on-failure
+      - name: Collect the tool
+        run: |
+          mkdir nast-tool
+          cp src/core/nast/build/ci/bin/nast2go src/core/nast/build/ci/bin/nast2ts nast-tool/
+          cp utils/built/shared/Release/lib/libfutils.so nast-tool/
+      - name: Upload Artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: nast-native-tool
+          path: nast-tool
+
   build-rebrgen-wasm:
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -846,7 +920,7 @@ jobs:
       id-token: write
 
   unictest:
-    needs: [build-linux, build-rebrgen-native]
+    needs: [build-linux, build-rebrgen-native, build-nast-native]
     uses: ./.github/workflows/unictest.yaml
 
   # Fails when a case that passed on main does not pass here. Nothing needs this
