@@ -105,8 +105,10 @@ format IMAGE_IMPORT_BY_NAME:
 format IMAGE_THUNK_DATA32:
     # §ILT/IAT entry, PE32 form — 4 bytes.
     # bit 31    = Ordinal/Name flag (1 = import by ordinal, 0 = import by name)
-    # bits 30-0 = Ordinal (low 16 used if flag=1; upper 15 MUST be 0)
-    #             OR RVA to IMAGE_IMPORT_BY_NAME (if flag=0)
+    # bits 15-0 = Ordinal (if flag=1), 16 bits as the Size of the table says; bits 30-16 then 0.
+    #             (The table says "Bits 30-15 or 62-15 must be 0", which overlaps bit 15 of
+    #             the 16-bit ordinal; taken as bits 30-16.)
+    # bits 30-0 = RVA to IMAGE_IMPORT_BY_NAME (if flag=0)
     value :u32
 
     fn is_ordinal() -> bool:
@@ -118,10 +120,23 @@ format IMAGE_THUNK_DATA32:
     fn import_by_name_rva() -> u32:
         return value & 0x7FFFFFFF
 
+    # import by ordinal: the flag and the 16-bit ordinal, the bits between them 0
+    fn set_ordinal(ordinal :u16) -> bool:
+        value = 0x80000000 | u32(ordinal)
+        return true
+
+    # import by name: the flag 0 and a 31-bit RVA; false for an RVA of more than 31 bits
+    fn set_import_by_name_rva(rva :u32) -> bool:
+        if rva > 0x7FFFFFFF:
+            return false
+        value = rva
+        return true
+
 format IMAGE_THUNK_DATA64:
     # §ILT/IAT entry, PE32+ form — 8 bytes.
     # bit 63    = Ordinal/Name flag
-    # bits 62-0 = Ordinal (low 16) or RVA to IMAGE_IMPORT_BY_NAME
+    # bits 15-0 = Ordinal (if flag=1; bits 62-16 then 0), or bits 30-0 = RVA to IMAGE_IMPORT_BY_NAME
+    #             (if flag=0; bits 62-31 must be zero)
     value :u64
 
     fn is_ordinal() -> bool:
@@ -132,6 +147,19 @@ format IMAGE_THUNK_DATA64:
 
     fn import_by_name_rva() -> u64:
         return value & 0x7FFFFFFFFFFFFFFF
+
+    # import by ordinal: the flag and the 16-bit ordinal, the bits between them 0
+    fn set_ordinal(ordinal :u16) -> bool:
+        value = 0x8000000000000000 | u64(ordinal)
+        return true
+
+    # import by name: the flag 0 and an RVA of 31 bits (bits 62-31 must be zero for PE32+ too);
+    # false for a larger one
+    fn set_import_by_name_rva(rva :u64) -> bool:
+        if rva > 0x7FFFFFFF:
+            return false
+        value = rva
+        return true
 
 enum EFI_INSTRUCTION_SET_ARCHITECTURE:
     :u16
