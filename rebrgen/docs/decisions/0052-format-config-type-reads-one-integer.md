@@ -59,6 +59,11 @@ vlen=3, kind=4, kind_flag=1 になる。書き戻すと同じ bytes になる。
   (LE×msb、BE×lsb、実行時 endian と固定 bit_order の組) は生成の error にする。
   黙って違う bit を読ませないためである。
 - 対象の format で field の幅の合計が uN の幅と違うときも error にする。
+- encode は、各 field の値が field の幅に収まるかを、整数を組み立てて書く前に
+  すべて確かめる (ENCODE_INT_RANGE、ADR 0051)。収まらない値は encode の失敗になる。
+  組み立ての `& mask` は残るが、値を黙って切るためのものではない。
+- byte 境界に揃わない bit group の中に config.type の format を置くと、
+  `collect_packed_fields` が断る (error)。これは前からの動作である。
 
 ## これは X を意味しない
 

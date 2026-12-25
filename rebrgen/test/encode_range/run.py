@@ -10,6 +10,8 @@ width of the field.
 A case is run only where the field of the language can hold the value (STORAGE): a C++
 uint8_t cannot be 256, so there is nothing to check. C, Go, Rust and LLVM keep the
 fields of U and B behind setters, which test/setter_bounds checks; C has the fields of R.
+The formats T* (config.type = u32, ADR 0052) are written as one integer; C keeps their
+fields behind setters too.
 
 Usage (from rebrgen/, after the tools are built into tool/):
 
@@ -70,6 +72,13 @@ CASES = [
     ("P", "inner.q", None, -4, True),
     ("P", "inner.q", None, 4, False),
     ("P", "inner.q", None, -5, False),
+] + [
+    # config.type = u32 (ADR 0052): the fields are checked before the integer is written
+    (fmt, field, None, value, ok)
+    for fmt in ("TLL", "TLM", "TBL", "TBM", "TRL", "TRM")
+    for field, value, ok in (("k", 16777215, True), ("k", 16777216, False), ("k", -1, False),
+                             ("l", 63, True), ("l", -64, True), ("l", 64, False), ("l", -65, False),
+                             ("m", 1, True), ("m", 2, False), ("m", -1, False))
 ]
 
 # the values the field of each language can hold: (signed, bits); None: any integer
@@ -81,12 +90,14 @@ STORAGE = {
     "lua": {},  # an integer of 64 bits
     "php": {},  # an int of 64 bits
     "ts": {},
-    "java": {**{f: S32 for f in [*"abcdefgh", *INNER]}, "n": S64},
-    "scala": {**{f: S32 for f in [*"abcdefgh", *INNER]}, "n": S64},
+    "java": {**{f: S32 for f in [*"abcdefghklm", *INNER]}, "n": S64},
+    "scala": {**{f: S32 for f in [*"abcdefghklm", *INNER]}, "n": S64},
     "csharp": {"a": U32, "b": S32, "c": U32, "d": S32, "e": U32, "f": U32, "n": U32, "g": U32, "h": S32,
-               "inner.p": U32, "inner.k": U32, "inner.q": S32},
+               "inner.p": U32, "inner.k": U32, "inner.q": S32,
+               "k": U32, "l": S32, "m": U32},
     "cpp": {"a": U32, "b": S32, "c": (False, 8), "d": (True, 16), "e": (False, 8), "f": (False, 16), "n": U32,
-            "g": (False, 8), "h": (True, 8), "inner.p": (False, 8), "inner.k": (False, 8), "inner.q": (True, 8)},
+            "g": (False, 8), "h": (True, 8), "inner.p": (False, 8), "inner.k": (False, 8), "inner.q": (True, 8),
+            "k": U32, "l": (True, 8), "m": (False, 8)},
     "c": {"c": (False, 8), "d": (True, 16), "e": S32, "f": (False, 16), "n": U32},
 }
 

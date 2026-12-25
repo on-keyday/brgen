@@ -613,30 +613,40 @@ namespace ebmgen {
     // bits are given to the fields from the top (input.bit_order = msb) or from the bottom
     // (lsb), the first field first. Without input.bit_order the bits follow the byte order, as
     // a group of bit fields does: big from the top, little from the bottom.
+    // in encode.cpp
+    expected<ebm::StatementRef> make_int_range_check(ConverterContext& ctx, ebm::ExpressionRef value, ebm::TypeRef value_type, size_t bits, bool is_signed, ebm::StatementRef field_ref, std::string_view field_name);
+
     struct MappedFormat {
         std::shared_ptr<ast::IntType> int_type;
         struct Field {
             std::shared_ptr<ast::Field> field;
             size_t bits = 0;
+            std::shared_ptr<ast::IntType> int_type;  // of the field, or the base of its enum
+            bool is_enum = false;
         };
         std::vector<Field> fields;
     };
 
-    // The bits of a field that is an integer of a fixed size, or an enum of such a base
-    static std::optional<size_t> mapped_field_bits(const std::shared_ptr<ast::Type>& type) {
+    // The integer type of a field that is an integer of a fixed size, or the base of such an enum
+    static std::optional<MappedFormat::Field> mapped_field_type(const std::shared_ptr<ast::Type>& type) {
         auto typ = type;
         if (auto ident = ast::as<ast::IdentType>(typ)) {
             typ = ident->base.lock();
         }
-        if (auto ity = ast::as<ast::IntType>(typ)) {
-            return ity->bit_size;
+        auto field = [](const std::shared_ptr<ast::Type>& t, bool is_enum) -> std::optional<MappedFormat::Field> {
+            auto ity = ast::as<ast::IntType>(t);
+            if (!ity || !ity->bit_size || *ity->bit_size == 0) {
+                return std::nullopt;
+            }
+            return MappedFormat::Field{.bits = *ity->bit_size, .int_type = ast::cast_to<ast::IntType>(t), .is_enum = is_enum};
+        };
+        if (ast::as<ast::IntType>(typ)) {
+            return field(typ, false);
         }
         if (auto ety = ast::as<ast::EnumType>(typ)) {
             auto base = ety->base.lock();
             if (base && base->base_type) {
-                if (auto ity = ast::as<ast::IntType>(base->base_type)) {
-                    return ity->bit_size;
-                }
+                return field(base->base_type, true);
             }
         }
         return std::nullopt;
@@ -671,8 +681,8 @@ namespace ebmgen {
                 continue;
             }
             const auto name = field->ident ? field->ident->ident : std::string("(no name)");
-            auto bits = mapped_field_bits(field->field_type);
-            if (!bits) {
+            auto mapped_field = mapped_field_type(field->field_type);
+            if (!mapped_field) {
                 return std::format("field {} is not an integer of a fixed size", name);
             }
             if (auto args = field->arguments) {
@@ -680,7 +690,8 @@ namespace ebmgen {
                     return std::format("field {} has arguments other than its values", name);
                 }
             }
-            mapped.fields.push_back({ast::cast_to<ast::Field>(element), *bits});
+            mapped_field->field = ast::cast_to<ast::Field>(element);
+            mapped.fields.push_back(std::move(*mapped_field));
         }
         if (mapped.fields.empty()) {
             return "it has no field";
@@ -843,6 +854,30 @@ namespace ebmgen {
             auto& field = mapped.fields[i].field;
             if (field->arguments && field->arguments->arguments.size()) {
                 MAYBE(check, assert_field_arguments(ctx, *field, refs[i].target));
+                append(block, check);
+            }
+        }
+        // ENCODE_INT_RANGE of each field, as encode_field_type does for a field written alone: all of
+        // them before the integer is written, so that a value that does not fit fails instead of being cut
+        for (size_t i = 0; i < mapped.fields.size(); i++) {
+            auto& f = mapped.fields[i];
+            const auto name = f.field->ident ? f.field->ident->ident : std::string("an unnamed field");
+            if (f.bits > 64) {
+                continue;
+            }
+            if (f.is_enum) {
+                // the width of the base type only, on the value widened to 64 bits (see encode_field_type)
+                ebm::TypeBody wide_body;
+                wide_body.kind = f.int_type->is_signed ? ebm::TypeKind::INT : ebm::TypeKind::UINT;
+                MAYBE(wide_size, varint(64));
+                wide_body.size(wide_size);
+                EBMA_ADD_TYPE(wide_type, std::move(wide_body));
+                EBM_CAST(widened, wide_type, refs[i].type, refs[i].target);
+                MAYBE(check, make_int_range_check(ctx, widened, wide_type, f.bits, f.int_type->is_signed, refs[i].def_ref, name));
+                append(block, check);
+            }
+            else {
+                MAYBE(check, make_int_range_check(ctx, refs[i].target, refs[i].type, f.bits, f.int_type->is_signed, refs[i].def_ref, name));
                 append(block, check);
             }
         }
