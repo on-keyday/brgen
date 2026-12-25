@@ -44,7 +44,9 @@ Go runs twice (`go-std`: `io.Reader` / `io.Writer`; `go-slice`: slices, which al
 `EncodedSize` and `Append`), and so does TypeScript (with and without `--use-bigint`).
 
 `known.json` has the differences that are known. They are counted in one line each. A rule
-applies only if the variants that do not give its message agree with each other.
+applies only if the variants that do not give its message agree with each other, and, with
+`variants`, if those that are not in the list agree with each other. `source` and `kinds` limit
+it to a file and to kinds of difference.
 Differences whose rule is not decided yet: the width of integers, the rounding of a negative division.
 
 ## Adding a language

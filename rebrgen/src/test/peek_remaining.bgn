@@ -1,0 +1,10 @@
+# The elements of an array that ends at a constant take the rest of the input. The
+# decoder has taken the next byte to compare it with the constant and put it back,
+# so the rest includes that byte, and the element takes the constant too.
+
+format PeekRemainingBlock:
+    data :[..]u8
+
+format PeekRemaining:
+    blocks :[..]PeekRemainingBlock
+    :";"

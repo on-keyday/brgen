@@ -15,6 +15,7 @@
 #include <core/middle/replace_metadata.h>
 #include <core/middle/resolve_state_dependency.h>
 #include <core/middle/typing.h>
+#include <core/middle/check_return_type.h>
 #include <core/middle/type_attribute.h>
 #include <core/middle/analyze_block_trait.h>
 #include <core/middle/monomorphize.h>
@@ -510,6 +511,13 @@ int parse_and_analyze(std::shared_ptr<brgen::ast::Program>* p, brgen::FileSet& f
                 auto src_err = brgen::to_source_error(files)(std::move(warns));
                 print_errors(src_err);
             }
+        }
+        may_cancel_task();
+
+        auto return_type = brgen::middle::check_return_type(*p);
+        if (!return_type) {
+            report(std::move(return_type.error()));
+            return exit_err;
         }
         may_cancel_task();
     }

@@ -390,7 +390,7 @@ DEFINE_VISITOR(entry_before) {
     // Refuse other widths instead of emitting Go that does not compile.
     ctx.config().make_float_type = [](size_t bit_size) -> expected<Result> {
         if (bit_size != 32 && bit_size != 64) {
-            return unexpect_error("f{} is not supported: Go has no {}-bit floating-point type", bit_size, bit_size);
+            return unexpect_error("unsupported float size: {} (Go has no {}-bit floating-point type)", bit_size, bit_size);
         }
         return Result(std::format("float{}", bit_size));
     };
