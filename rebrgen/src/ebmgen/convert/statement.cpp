@@ -1964,6 +1964,19 @@ namespace ebmgen {
     }
 
     expected<void> StatementConverter::convert_statement_impl(const std::shared_ptr<ast::ExplicitError>& node, ebm::StatementRef id, ebm::StatementBody& body) {
+        if (ctx.state().get_current_generate_type() == GenerateType::Normal) {
+            // Only decode and encode can report an error to the caller.
+            auto ret_type = ctx.state().get_current_function_return_type();
+            if (!is_nil(ret_type)) {
+                MAYBE(ret_type_body, ctx.repository().get_type(ret_type));
+                if (ret_type_body.body.kind != ebm::TypeKind::VOID) {
+                    return unexpect_error(
+                        "error(...) in a function that returns a value ({}) is not supported: the caller is not told of the failure; "
+                        "return a value that means failure (`false` from a function that returns bool) and check it in the format",
+                        to_string(ret_type_body.body.kind));
+                }
+            }
+        }
         body.kind = ebm::StatementKind::ERROR_REPORT;
         ebm::ErrorReport error_report;
         MAYBE(decoded, decode_base64(node->message));

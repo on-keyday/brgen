@@ -186,14 +186,22 @@ namespace ebmgen {
         ebm::StatementRef then_stmt;
         if (ctx.state().get_current_generate_type() == ebm::GenerateType::Normal) {
             // Pure-function context: there is no encoder/decoder error channel here, so an
-            // assertion failure must yield the function's return value. Return the default
-            // (failure) value of the return type (e.g. `false` for a bool predicate like isUTF8).
+            // assertion failure must yield the function's return value: `false` for a bool
+            // predicate like isUTF8. See ADR 0033.
             auto ret_type = ctx.state().get_current_function_return_type();
             MAYBE(ret_type_body, ctx.repository().get_type(ret_type));
             if (ret_type_body.body.kind == ebm::TypeKind::VOID) {
                 // A void-returning normal function has no value with which to signal failure.
                 // Not supported yet; write an explicit `if (!cond): return` instead.
                 return unexpect_error("assert in a void-returning (non-coder) function is not supported yet");
+            }
+            if (ret_type_body.body.kind != ebm::TypeKind::BOOL) {
+                // The default of any other type is also a value the function can compute, so
+                // the caller could not tell a failure from a result.
+                return unexpect_error(
+                    "assert in a function that returns {} is not supported: only bool has a value that means failure, and a default value would be taken for a result; "
+                    "check the condition before the call (in the format, or in a function that returns bool), or return a value of your choice with an explicit `if`",
+                    to_string(ret_type_body.body.kind));
             }
             EBM_DEFAULT_VALUE(default_value, ret_type);
             EBM_RETURN(return_stmt, default_value, ctx.state().get_current_function_id());
