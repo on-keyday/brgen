@@ -30,12 +30,26 @@ DEFINE_VISITOR(Statement_EXPRESSION) {
     if (!r.to_writer().empty()) {
         // Only a call is a statement in Lua: the value of another expression is assigned to
         // nothing, so that it is evaluated (and raises its errors) as in the other languages
-        auto code = r.to_string();
-        if (ctx.get_kind(ctx.expression) == ebm::ExpressionKind::CALL && !code.starts_with("(")) {
-            got.get().writeln(code);
-        }
-        else {
-            got.get().writeln("local _ = ", code);
+        // (the code of the other kinds, such as a call, is a statement already)
+        switch (ctx.get_kind(ctx.expression).value_or(ebm::ExpressionKind::CALL)) {
+            case ebm::ExpressionKind::LITERAL_INT:
+            case ebm::ExpressionKind::LITERAL_INT64:
+            case ebm::ExpressionKind::LITERAL_BOOL:
+            case ebm::ExpressionKind::LITERAL_STRING:
+            case ebm::ExpressionKind::LITERAL_CHAR:
+            case ebm::ExpressionKind::IDENTIFIER:
+            case ebm::ExpressionKind::MEMBER_ACCESS:
+            case ebm::ExpressionKind::INDEX_ACCESS:
+            case ebm::ExpressionKind::BINARY_OP:
+            case ebm::ExpressionKind::UNARY_OP:
+            case ebm::ExpressionKind::TYPE_CAST:
+            case ebm::ExpressionKind::CONDITIONAL:
+            case ebm::ExpressionKind::ARRAY_SIZE:
+                got.get().writeln("local _ = ", r.to_writer());
+                break;
+            default:
+                got.get().writeln(r.to_writer());
+                break;
         }
     }
     return std::move(got.get());
