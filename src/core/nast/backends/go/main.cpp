@@ -1125,6 +1125,11 @@ namespace {
             if (m->base) {
                 MAYBE(b, sub(m->base, precedence::postfix_base<GoPrec>()));
                 recv = b;
+                if (recv.starts_with("func() ")) {
+                    // 腕の中の field などは即時の関数の戻り値で、番地が取れない。メソッドの
+                    // 受け手は pointer なので、写しを渡す (メソッドは値を変えない。check_method)。
+                    recv = std::format("func() *{} {{ v := {}; return &v }}()", camel(name_of(a, m->owner)), recv);
+                }
             }
             else if (!receivers.empty()) {
                 recv = receivers.back();

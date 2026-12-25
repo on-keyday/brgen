@@ -6,7 +6,8 @@
 
 testdata/values の <名前>.bgn と <名前>.json の組を全部見る。json は
 [format, 入力 (hex), 期待する値] の列で、値が null なら読めないのが正しい。
-byte 列は hex で書く。field の名前は大文字小文字と _ を無視して比べる。
+byte 列は hex で書く。腕の中の field は、腕の外の field と並べて書く。
+field の名前は大文字小文字と _ を無視して比べる。
 Go は slice の口と reader の口 (1 byte ずつしか返さない reader) の両方で読む。
 """
 import json
@@ -147,7 +148,9 @@ def run(cmd, **kw):
 
 def normal(v):
     if isinstance(v, dict):
-        return {k.replace("_", "").lower(): normal(x) for k, x in v.items()}
+        # 腕の中の field は、Go では Variant の中、TS では $ で始まる目印と並んで来る
+        v = {k: x for k, x in v.items() if not k.startswith("$")} | (v.get("Variant") or {})
+        return {k.replace("_", "").lower(): normal(x) for k, x in v.items() if k != "Variant"}
     if isinstance(v, list):
         return [normal(x) for x in v]
     if isinstance(v, str) and re.fullmatch(r"n-?\d+", v):
