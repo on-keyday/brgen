@@ -2288,6 +2288,22 @@
         "hex": true
     },
     {
+        "name": "narrow_index",
+        "binary": "$WORK_DIR/test/binary_data/narrow_index/narrow_index.dat",
+        "format_name": "NarrowIndex",
+        "source": "$WORK_DIR/src/test/narrow_index.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "narrow_index_vector",
+        "binary": "$WORK_DIR/test/binary_data/narrow_index/narrow_index_vector.dat",
+        "format_name": "NarrowIndex",
+        "source": "$WORK_DIR/src/test/narrow_index.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
         "name": "float_union_f32",
         "binary": "$WORK_DIR/test/binary_data/float_union/float_union_f32.dat",
         "format_name": "FloatUnion",

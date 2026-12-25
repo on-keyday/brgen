@@ -245,6 +245,8 @@ namespace ebm2llvm {
         }
     }
 
+    ebmgen::expected<std::string> eval_expr_i64(auto&& ctx, ebm::ExpressionRef ref);
+
     // address of an assignable/addressable expression; instructions go to the ambient writer
     ebmgen::expected<std::string> eval_lvalue(auto&& ctx, ebm::ExpressionRef expr) {
         MAYBE(slot, eval_slot(ctx, expr));
@@ -305,7 +307,15 @@ namespace ebm2llvm {
             }
             case ebm::ExpressionKind::INDEX_ACCESS: {
                 MAYBE(base_ptr, eval_lvalue(ctx, *obj.body.base()));
-                MAYBE(idx_val, ctx.visit(*obj.body.index()));
+                std::string idx_val;
+                if (ctx.is(ebm::ExpressionKind::LITERAL_INT, *obj.body.index())) {
+                    MAYBE(literal, ctx.visit(*obj.body.index()));
+                    idx_val = literal.to_string();
+                }
+                else {
+                    MAYBE(extended, eval_expr_i64(ctx, *obj.body.index()));  // getelementptr below takes an i64
+                    idx_val = extended;
+                }
                 MAYBE(base_obj, ctx.get(*obj.body.base()));
                 auto btype = base_obj.body.type;
                 auto bkind = ctx.get_kind(btype);
@@ -313,7 +323,7 @@ namespace ebm2llvm {
                 if (bkind == ebm::TypeKind::ARRAY) {
                     MAYBE(arr_ty, ctx.visit(btype));
                     auto tmp = next_tmp(ctx);
-                    w.get().writeln(tmp, " = getelementptr inbounds ", arr_ty.to_string(), ", ptr ", base_ptr, ", i64 0, i64 ", idx_val.to_string());
+                    w.get().writeln(tmp, " = getelementptr inbounds ", arr_ty.to_string(), ", ptr ", base_ptr, ", i64 0, i64 ", idx_val);
                     return tmp;
                 }
                 if (bkind == ebm::TypeKind::VECTOR) {
@@ -324,7 +334,7 @@ namespace ebm2llvm {
                     auto dptr = next_tmp(ctx);
                     w.get().writeln(dptr, " = load ptr, ptr ", dptr_slot);
                     auto tmp = next_tmp(ctx);
-                    w.get().writeln(tmp, " = getelementptr inbounds ", elem_ty.to_string(), ", ptr ", dptr, ", i64 ", idx_val.to_string());
+                    w.get().writeln(tmp, " = getelementptr inbounds ", elem_ty.to_string(), ", ptr ", dptr, ", i64 ", idx_val);
                     return tmp;
                 }
                 return unexpect_error("llvm lvalue: unsupported index base type kind");

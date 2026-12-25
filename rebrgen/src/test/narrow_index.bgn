@@ -1,0 +1,14 @@
+# An array and a vector read with an index of u8 and u16
+format NarrowIndex:
+    n :u8
+    wide :u16
+    fixed :[4]u8
+    len :u8
+    data :[len]u8
+    if fixed[n] == 3:
+        a :u8(0xA1)
+    if data[n] == 7:
+        b :u8(0xB1)
+    if data[wide] == 7:
+        c :u8(0xC1)
+    end :u8(0xAF)
