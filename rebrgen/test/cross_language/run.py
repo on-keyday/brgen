@@ -226,6 +226,19 @@ class Lua(Language):
         return {"lua": [self.lua, DRIVERS / "driver.lua", dir / "generated.lua"]}
 
 
+class Php(Language):
+    name = "php"
+
+    def prepare(self, work, args):
+        # php on PATH, else the path in PHP (as src/ebmcg/ebm2php/unictest.py)
+        self.php = shutil.which("php") or os.environ.get("PHP") or "php"
+
+    def build(self, ebm, dir, formats):
+        self.generate(ebm, dir / "generated.php")
+        call([self.php, "-l", dir / "generated.php"])
+        return {"php": [self.php, DRIVERS / "driver.php", dir / "generated.php"]}
+
+
 class CSharp(Language):
     name = "csharp"
     project = """<Project Sdk="Microsoft.NET.Sdk">
@@ -365,7 +378,7 @@ class C(Language):
         return {"c": [exe]}
 
 
-LANGUAGES = {c.name: c for c in (Go, Python, TypeScript, Cpp, Java, Ruby, Lua, CSharp, C)}
+LANGUAGES = {c.name: c for c in (Go, Python, TypeScript, Cpp, Java, Ruby, Lua, Php, CSharp, C)}
 # run when -l is not given; the others are chosen with -l
 DEFAULT_LANGUAGES = ["go", "python", "ts", "cpp"]
 
