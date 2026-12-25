@@ -397,19 +397,32 @@ DEFINE_VISITOR(entry_before) {
         return w;
     };
 
+    // A member is set after the members before it, so that its value can be one of them
     config.enum_decl_visitor = [](Context_Statement_ENUM_DECL& ctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         auto name = ctx.identifier();
         ctx.config().toplevel_names.push_back(name);
         CodeWriter w;
-        w.writeln(name, " = {");
-        {
-            auto scope = w.indent_scope();
-            MAYBE(block, ctx.visit(ctx.enum_decl.members));
-            w.write(block.to_writer());
-        }
-        w.writeln("}");
+        w.writeln(name, " = {}");
+        MAYBE(block, ctx.visit(ctx.enum_decl.members));
+        w.write(block.to_writer());
         return w;
+    };
+
+    config.enum_member_decl_visitor = [](Context_Statement_ENUM_MEMBER_DECL& ctx) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        MAYBE(value, ctx.visit(ctx.enum_member_decl.value));
+        return CODELINE(ctx.identifier(from_weak(ctx.enum_member_decl.enum_decl)), ".", ctx.identifier(), " = ", value.to_writer());
+    };
+
+    // The name of a member of an enum, in the value of another member
+    config.identifier_custom = [](Context_Expression_IDENTIFIER& ctx) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        auto member = ctx.template get_field<"enum_member_decl">(from_weak(ctx.id));
+        if (!member) {
+            return pass;
+        }
+        return CODE(ctx.identifier(from_weak(member->enum_decl)), ".", ctx.identifier(from_weak(ctx.id)));
     };
 
     // Errors are raised: `if IS_ERROR(x)` is never needed
