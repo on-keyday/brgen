@@ -219,6 +219,62 @@ namespace {
         return std::format("{}int{}", sign ? "" : "u", bits);
     }
 
+    // 符号の違う整数を、値で比べる。型をそろえて比べると、-1 と u8 の 255 が等しくなる。
+    // have が空の側は型の無い定数で、その値が value。同じ型にそろえてよければ空を返す。
+    std::string compare_by_value(std::string_view l, std::string_view lt, std::optional<ConstInt> lv, std::string_view op,
+                                 std::string_view r, std::string_view rt, std::optional<ConstInt> rv) {
+        struct Side {
+            bool sign = false;
+            size_t bits = 0;  // 値を持てる整数の幅
+        };
+        auto side = [](std::string_view t, const std::optional<ConstInt>& v) -> std::optional<Side> {
+            if (!t.empty()) {
+                return is_go_int(t) ? std::optional(Side{t.starts_with("int"), size_t(int_bits_of(t))}) : std::nullopt;
+            }
+            if (!v) {
+                return std::nullopt;
+            }
+            size_t bits = v->negative ? std::bit_width(v->magnitude - 1) + 1 : std::bit_width(v->magnitude);
+            return bits <= 64 ? std::optional(Side{v->negative, bits}) : std::nullopt;
+        };
+        auto ls = side(lt, lv);
+        auto rs = side(rt, rv);
+        if (!ls || !rs) {
+            return {};
+        }
+        if (lt.empty() || rt.empty()) {
+            // 定数が相手の型に入るなら、そのまま比べられる。
+            auto& c = lt.empty() ? *ls : *rs;
+            auto& t = lt.empty() ? *rs : *ls;
+            if (c.sign ? t.sign && c.bits <= t.bits : c.bits <= t.bits - (t.sign ? 1 : 0)) {
+                return {};
+            }
+        }
+        else if (ls->sign == rs->sign) {
+            return {};
+        }
+        auto fits = [&](const Side& x) { return x.sign || x.bits < 64; };
+        auto as = [](std::string_view text, std::string_view t, std::string_view to) {
+            return t == to || t.empty() ? std::string(text) : std::format("{}({})", to, text);
+        };
+        if (fits(*ls) && fits(*rs)) {
+            auto need = [](const Side& x) { return x.bits + (x.sign ? 0 : 1); };
+            auto to = std::format("int{}", std::bit_ceil(std::max({need(*ls), need(*rs), size_t(8)})));
+            return std::format("{} {} {}", as(l, lt, to), op, as(r, rt, to));
+        }
+        if (ls->sign == rs->sign) {
+            return std::format("{} {} {}", as(l, lt, "uint64"), op, as(r, rt, "uint64"));
+        }
+        // 片方が 64 bit の符号なし。両方を持てる型は無いので、負かどうかを先に見る。
+        auto less = op.starts_with("<") || op == "!=";
+        auto greater = op.starts_with(">") || op == "!=";
+        auto name = [](const Side& x) { return x.sign ? "int64" : "uint64"; };
+        bool negative_holds = ls->sign ? less : greater;
+        return std::format("func(l {}, r {}) bool {{ return {} {} {} }}({}, {})", name(*ls), name(*rs),
+                           std::format("{} {} 0", ls->sign ? "l" : "r", negative_holds ? "<" : ">="), negative_holds ? "||" : "&&",
+                           ls->sign ? std::format("uint64(l) {} r", op) : std::format("l {} uint64(r)", op), as(l, lt, name(*ls)), as(r, rt, name(*rs)));
+    }
+
     // 配列かスライスの型の、要素の型。それ以外は空。
     std::string_view array_elem(std::string_view t) {
         auto p = t.find(']');
@@ -383,6 +439,7 @@ namespace {
         // 分岐の中の field の置き場所と、今いる腕の値を持つ変数 (腕の body から)。
         const UnionTables* unions = nullptr;
         std::map<std::uint32_t, std::string> arm_vars;
+        std::set<std::uint32_t> present_checks;  // 値が持つ腕を見る available() (present_text)
 
         const Place* place_of(NodeAny f) const {
             if (!f || !unions) {
@@ -423,6 +480,8 @@ namespace {
             return std::format("func() {} {{ v, _ := {}.{}(); return v{} }}()", place_type(p, own), recv, field_name(name), array ? "[:]" : "");
         }
 
+        expected<std::string> present_text(Node<Expr> e);
+
         // エラーを返す文。Append と encodedSize は値も返す。
         std::string fail(std::string_view err) const {
             switch (mode) {
@@ -439,7 +498,6 @@ namespace {
         std::string type_of(Node<Expr> e);
         std::string literal_local_type(Node<Expr> value);
         Node<Expr> implicit_int(Node<Expr> e);
-        std::set<std::uint32_t> present_checks;  // 値が持つ腕を見る available() (present_text)
         expected<std::string> range_head(const std::string& name, Node<Range> range);
         Node<Format> format_value(Node<Expr> e);
         expected<std::string> expr(Node<Expr> e);
@@ -480,8 +538,6 @@ namespace {
     }
 
     // メソッドの Go での名前。fn_name と同じ規則に加えて、同じ型の上の名前
-        expected<std::string> present_text(Node<Expr> e);
-
     // (生成する口と、field の Go の名前) とぶつかれば `_` を足す。Go では field と
     // メソッドの同名はコンパイルエラーになる。
     std::string method_name(Arena& a, Node<Function> fn, Node<Format> owner) {
@@ -693,6 +749,24 @@ namespace {
     // struct に直に置く field の型を g.members に入れる。
     expected<void> set_members(GoPrinter& g, Node<Body> b);
 
+    // 分岐の外から読む field が在るか。条件をもう 1 度評価せず、値が持つ腕を見る。
+    expected<std::string> GoPrinter::present_text(Node<Expr> e) {
+        auto text = [&](const Place* p, std::string_view recv, std::string_view name, bool own) -> std::string {
+            if (!p || arm_var(*p, own) || !p->access || p->access->empty()) {
+                return "true";
+            }
+            return std::format("func() bool {{ _, ok := {}.{}(); return ok }}()", recv, field_name(name));
+        };
+        if (auto m = e.as_any<MemberAccess>()) {
+            auto base = m.ref(a)->base;
+            MAYBE(b, sub(base, precedence::postfix_base<GoPrec>()));
+            return text(member_place(m), b, ident_text(a, m.ref(a)->member), receivers.empty() && strip_paren(a, base).as_any<Self>());
+        }
+        auto name = e.as_any<Reference>().ref(a)->name;
+        auto* res = tables.table<Resolution>().get(name);
+        return text(place_of(res ? res->target : NodeAny{}), receivers.empty() ? std::string("t") : receivers.back(), ident_text(a, name), receivers.empty());
+    }
+
     expected<std::string> GoPrinter::expr(Node<Expr> e) {
         auto need = std::exchange(need_here, precedence::Need{});
         if (!e) {
@@ -749,24 +823,6 @@ namespace {
         }
         if (auto lit = e.as_any<IntLiteral>()) {
             if (auto v = const_uint(a, tables, e)) {
-    // 分岐の外から読む field が在るか。条件をもう 1 度評価せず、値が持つ腕を見る。
-    expected<std::string> GoPrinter::present_text(Node<Expr> e) {
-        auto text = [&](const Place* p, std::string_view recv, std::string_view name, bool own) -> std::string {
-            if (!p || arm_var(*p, own) || !p->access || p->access->empty()) {
-                return "true";
-            }
-            return std::format("func() bool {{ _, ok := {}.{}(); return ok }}()", recv, field_name(name));
-        };
-        if (auto m = e.as_any<MemberAccess>()) {
-            auto base = m.ref(a)->base;
-            MAYBE(b, sub(base, precedence::postfix_base<GoPrec>()));
-            return text(member_place(m), b, ident_text(a, m.ref(a)->member), receivers.empty() && strip_paren(a, base).as_any<Self>());
-        }
-        auto name = e.as_any<Reference>().ref(a)->name;
-        auto* res = tables.table<Resolution>().get(name);
-        return text(place_of(res ? res->target : NodeAny{}), receivers.empty() ? std::string("t") : receivers.back(), ident_text(a, name), receivers.empty());
-    }
-
                 return std::format("{}", *v);
             }
             return std::string(lit.ref(a)->value);
@@ -936,6 +992,9 @@ namespace {
                 return l + " " + op + " " + r;
             }
             if (is_compare(br->op)) {
+                if (auto text = compare_by_value(l, lt, const_int(a, tables, br->left), op, r, rt, const_int(a, tables, br->right)); !text.empty()) {
+                    return text;
+                }
                 if (known(lt) && known(rt) && lt != rt) {
                     auto w = wider(lt, rt);
                     return convert(l, lt, w) + " " + op + " " + convert(r, rt, w);
@@ -1027,6 +1086,9 @@ namespace {
             }
         }
         if (auto av = e.as_any<Available>()) {
+            if (present_checks.contains(av.id())) {
+                return present_text(av.ref(a)->target);
+            }
             auto lowered = lowering::lower_available(lc, av);
             if (!lowered) {
                 return unexpect_loc_error(e, "cannot lower available()");
@@ -1086,9 +1148,6 @@ namespace {
     // value を Go の型 want の値として綴る。固定長の配列をスライスとして渡すときは
     // 切り出す (`x[:]`)。切り出せるのはアドレスの取れる式だけ。
     std::string GoPrinter::narrow(std::string text, std::string_view go, Node<IntType> t, precedence::Need need) {
-            if (present_checks.contains(av.id())) {
-                return present_text(av.ref(a)->target);
-            }
         auto bits = t.ref(a)->bit_size;
         auto have = static_cast<std::size_t>(int_bits_of(go));
         if (have == 0) {
@@ -1885,6 +1944,15 @@ namespace {
 
         // ---- Walker の既定の無い口 ----
 
+        // 式の中では失敗を返せないので、読む前に確かめる。
+        Node<Expr> member_is_present(Node<Expr> e) {
+            auto av = a.make<Available>(e.ref(a).loc());
+            av->target = e;
+            av->type = builder(e).bool_type();
+            p.present_checks.insert(Node<Available>(av).id());
+            return av;
+        }
+
         expected<void> emit_statement(Node<Statement> s) {
             return p.stmt(w, s);
         }
@@ -1944,15 +2012,6 @@ namespace {
             MAYBE(text, p.sub(count, precedence::operand_need<GoPrec>(BinaryOp::grater, precedence::Side::left)));
             if (p.type_of(count) != "uint64") {
                 text = "uint64(" + text + ")";
-        // 式の中では失敗を返せないので、読む前に確かめる。
-        Node<Expr> member_is_present(Node<Expr> e) {
-            auto av = a.make<Available>(e.ref(a).loc());
-            av->target = e;
-            av->type = builder(e).bool_type();
-            p.present_checks.insert(Node<Available>(av).id());
-            return av;
-        }
-
             }
             block(std::format("if {} > math.MaxInt/{}", text, *size), "return " + short_err());
             return {};

@@ -1,0 +1,25 @@
+# Integers of a different sign are compared by their values: -1 is not the 255 of a u8.
+
+format SignCompare8:
+    a :i8
+    b :u8
+    r :u8
+    r == (a == b ? 1 : 0) + (a != b ? 2 : 0) + (a < b ? 4 : 0) + (a >= b ? 8 : 0) + (b > a ? 16 : 0) + (b <= a ? 32 : 0)
+
+format SignCompareWidths:
+    a :i16
+    b :u32
+    r :u8
+    r == (a == b ? 1 : 0) + (a > b ? 2 : 0) + (a <= b ? 4 : 0) + (b < a ? 8 : 0)
+
+format SignCompare64:
+    a :i64
+    b :u64
+    r :u8
+    r == (a == b ? 1 : 0) + (a != b ? 2 : 0) + (a < b ? 4 : 0) + (a >= b ? 8 : 0) + (b > a ? 16 : 0) + (b <= a ? 32 : 0)
+
+format SignCompareConstant:
+    a :i8
+    b :u8
+    r :u8
+    r == (a < 200 ? 1 : 0) + (b < 300 ? 2 : 0) + (a == 255 ? 4 : 0) + (b == 255 ? 8 : 0)

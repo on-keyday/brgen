@@ -1,0 +1,14 @@
+[
+    ["SignCompare8", "ffff16", {"a": -1, "b": 255, "r": 22}],
+    ["SignCompare8", "050529", {"a": 5, "b": 5, "r": 41}],
+    ["SignCompare8", "05042a", {"a": 5, "b": 4, "r": 42}],
+    ["SignCompare8", "ffff29", null],
+    ["SignCompareWidths", "ffffffffffff04", {"a": -1, "b": 4294967295, "r": 4}],
+    ["SignCompareWidths", "00070000000705", {"a": 7, "b": 7, "r": 5}],
+    ["SignCompareWidths", "0007000000060a", {"a": 7, "b": 6, "r": 10}],
+    ["SignCompare64", "ffffffffffffffff000000000000000516", {"a": -1, "b": 5, "r": 22}],
+    ["SignCompare64", "0000000000000005000000000000000529", {"a": 5, "b": 5, "r": 41}],
+    ["SignCompare64", "000000000000000500000000000000042a", {"a": 5, "b": 4, "r": 42}],
+    ["SignCompareConstant", "ffff0b", {"a": -1, "b": 255, "r": 11}],
+    ["SignCompareConstant", "7f0003", {"a": 127, "b": 0, "r": 3}]
+]
