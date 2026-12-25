@@ -77,3 +77,29 @@ javac -version
 ruby -e 'puts RUBY_VERSION'
 zig version
 node --version
+
+# PHP と Lua は 64 bit 整数と pack が要る
+test "$(php -r 'echo PHP_INT_SIZE, bin2hex(pack("J", 258));')" = 80000000000000102
+test "$(lua5.4 -e 'io.write((string.pack(">I2", 258):byte(2)), math.ult(1, -1) and " ok" or "")')" = "2 ok"
+
+mkdir -p "$work"/{swift,kotlin,dart}
+cd "$work/swift"
+cat > main.swift <<'SRC'
+import Foundation
+let d = Data([1, 2])
+print(UInt16(d[0]) << 8 | UInt16(d[1]))
+SRC
+swiftc main.swift -o a
+test "$(./a)" = 258
+
+cd "$work/kotlin"
+echo 'fun main() { println(258.toUShort()) }' > a.kt
+kotlinc a.kt -include-runtime -d a.jar
+test "$(java -jar a.jar)" = 258
+
+cd "$work/dart"
+cat > a.dart <<'SRC'
+import 'dart:typed_data';
+void main() => print(ByteData.sublistView(Uint8List.fromList([1, 2])).getUint16(0));
+SRC
+test "$(dart --disable-analytics run a.dart 2>/dev/null | tail -n 1)" = 258
