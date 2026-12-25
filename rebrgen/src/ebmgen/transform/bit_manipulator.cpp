@@ -180,10 +180,22 @@ namespace ebmgen {
     }
     expected<ebm::StatementRef> BitManipulator::read_bits_dynamic(
         ebm::ExpressionRef current_bit_offset, ebm::ExpressionRef bit_size, ebm::Endian endian, ebm::TypeRef target_type, ebm::ExpressionRef dst_expr) {
+        // A read of one bit takes one pass of the loop, the first: only its
+        // assignment is written. The `|=` of the later passes could not be
+        // reached, which a prover (Wuffs) refuses as an inconsistent fact.
+        bool one_bit = false;
+        if (auto size_expr = ctx.repository().get_expression(bit_size);
+            size_expr && size_expr->body.kind == ebm::ExpressionKind::LITERAL_INT) {
+            auto value = size_expr->body.int_value();
+            one_bit = value && value->value() == 1;
+        }
         return process_bits_dynamic(false, current_bit_offset, bit_size, target_type, [&](ebm::ExpressionRef offset, ebm::ExpressionRef bit_offset, ebm::ExpressionRef bit_to_read, ebm::ExpressionRef bit_processed, ebm::ExpressionRef is_zero) -> expected<ebm::StatementRef> {
             MAYBE(extracted, extractBitsFromByteDynamic(offset, bit_offset, bit_to_read, endian));
             MAYBE(to_append, appendToExpressionDynamic(extracted, bit_processed, bit_size, bit_to_read, endian, target_type));
             EBM_ASSIGNMENT(if_zero, dst_expr, to_append);
+            if (one_bit) {
+                return if_zero;
+            }
             MAYBE(if_non_zero, xassign(ctx, ebm::BinaryOp::bit_or, target_type, dst_expr, to_append));
             EBM_IF_STATEMENT(append, is_zero, if_zero, if_non_zero);
             return append;
