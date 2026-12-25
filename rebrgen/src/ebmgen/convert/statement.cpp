@@ -731,6 +731,130 @@ namespace ebmgen {
         return true;
     }
 
+    static std::string int_type_spelling(const ast::IntType& t, bool with_order = true) {
+        const char* order = !with_order ? "" : t.endian == ast::Endian::little ? "l"
+                                           : t.endian == ast::Endian::big      ? "b"
+                                                                               : "";
+        return std::format("{}{}{}", t.is_signed ? 'i' : 'u', order, t.bit_size ? *t.bit_size : 0);
+    }
+
+    static std::string_view byte_order_words(ebm::Endian e) {
+        switch (e) {
+            case ebm::Endian::big:
+                return "big endian";
+            case ebm::Endian::little:
+                return "little endian";
+            case ebm::Endian::native:
+                return "the native byte order";
+            case ebm::Endian::dynamic:
+                return "the byte order chosen at run time";
+            default:
+                return "an unspecified byte order";
+        }
+    }
+
+    // The fields in a format (and in the blocks of its if and match, not in the formats and
+    // functions it defines) whose integer type spells a byte order, as ul16, and the
+    // `input.endian = ...` in it
+    struct SpelledOrders {
+        std::vector<std::pair<std::shared_ptr<ast::Field>, std::shared_ptr<ast::IntType>>> fields;
+        std::vector<std::shared_ptr<ast::SpecifyOrder>> byte_orders;
+    };
+
+    static SpelledOrders find_spelled_orders(const std::shared_ptr<ast::IndentBlock>& block) {
+        SpelledOrders found;
+        std::set<const ast::Node*> seen;
+        std::function<void(const std::shared_ptr<ast::Node>&)> walk = [&](const std::shared_ptr<ast::Node>& node) {
+            if (!node || !seen.insert(node.get()).second) {
+                return;
+            }
+            if (auto field = ast::as<ast::Field>(node)) {
+                if (field->is_state_variable) {
+                    return;
+                }
+                auto type = field->field_type;
+                while (type) {
+                    if (auto ident = ast::as<ast::IdentType>(type)) {
+                        type = ident->base.lock();
+                    }
+                    else if (auto array = ast::as<ast::ArrayType>(type)) {
+                        type = array->element_type;
+                    }
+                    else {
+                        break;
+                    }
+                }
+                auto ity = ast::as<ast::IntType>(type);
+                // a byte has no byte order
+                if (ity && ity->endian != ast::Endian::unspec && ity->bit_size && *ity->bit_size > 8) {
+                    found.fields.emplace_back(ast::cast_to<ast::Field>(node), ast::cast_to<ast::IntType>(type));
+                }
+                return;
+            }
+            if (auto order = ast::as<ast::SpecifyOrder>(node)) {
+                if (order->order_type == ast::OrderType::byte) {
+                    found.byte_orders.push_back(ast::cast_to<ast::SpecifyOrder>(node));
+                }
+                return;
+            }
+            if (ast::as<ast::Member>(node)) {  // a function, a format, an enum, ... defined in the format
+                return;
+            }
+            ast::traverse(node, walk);
+        };
+        for (auto& element : block->elements) {
+            walk(element);
+        }
+        return found;
+    }
+
+    // The byte order a format with config.type spelled as ul32 or ub32 is read in. A field that
+    // spells another order, or input.endian in the format, would make the order of the format
+    // unclear, so they are errors, whether the format is read as one integer or field by field.
+    static expected<void> check_mapped_orders(ConverterContext& ctx, const std::shared_ptr<ast::IndentBlock>& block, const MappedFormat& mapped,
+                                              ebm::IOAttribute byte_order, bool as_one_integer, const std::string& rejection,
+                                              const std::string& at, const std::string& name) {
+        const auto& type = *mapped.int_type;
+        const bool spelled = type.endian != ast::Endian::unspec;
+        if (!as_one_integer && !spelled) {
+            return {};  // the fields are read one by one, each in its own order, as without config.type
+        }
+        auto spelled_orders = find_spelled_orders(block);
+        const auto type_name = int_type_spelling(type);
+        const auto how = as_one_integer ? std::format("config.type = {} reads format {} as one integer in {}", type_name, name, byte_order_words(byte_order.endian()))
+                                        : std::format("config.type = {} of format {} is not applied ({}), and its fields are read one by one in {}, the byte order of {}",
+                                                      type_name, name, rejection, byte_order_words(byte_order.endian()), type_name);
+        for (auto& [field, ity] : spelled_orders.fields) {
+            if (ebm::Endian(ity->endian) == byte_order.endian()) {
+                continue;  // says the same as config.type
+            }
+            const auto field_name = field->ident ? field->ident->ident : std::string("(no name)");
+            const auto at_field = std::format("{}:{}", ctx.state().get_source_file(field->loc.file), field->loc.line);
+            if (as_one_integer) {
+                return unexpect_error(
+                    "{}: field {} is {}, but {}; a field of the integer is a range of its bits and has no byte order of its own. "
+                    "Write the field as {}, or remove config.type to read the fields one by one, each in its own byte order",
+                    at_field, field_name, int_type_spelling(*ity), how, int_type_spelling(*ity, false));
+            }
+            return unexpect_error(
+                "{}: field {} is {}, but {}. Write the field as {} (or as {}), or remove config.type",
+                at_field, field_name, int_type_spelling(*ity), how, int_type_spelling(*ity, false), int_type_spelling(ast::IntType({}, *ity->bit_size, type.endian, ity->is_signed)));
+        }
+        if (spelled) {
+            const size_t value = type.endian == ast::Endian::big ? 0 : 1;
+            for (auto& order : spelled_orders.byte_orders) {
+                if (order->order_value && *order->order_value == value) {
+                    continue;
+                }
+                const auto at_order = std::format("{}:{}", ctx.state().get_source_file(order->loc.file), order->loc.line);
+                return unexpect_error(
+                    "{}: input.endian is set in format {}, but {}. Remove input.endian from the format, or write config.type = {} to read in the order input.endian gives",
+                    at_order, name, how, int_type_spelling(type, false));
+            }
+        }
+        return {};
+    }
+
     // nullopt: the fields of the format are read one by one, as without config.type
     static expected<std::optional<MappedFormat>> get_mapped_format(ConverterContext& ctx, const std::shared_ptr<ast::IndentBlock>& block) {
         MappedFormat mapped;
@@ -740,17 +864,29 @@ namespace ebmgen {
         const auto at = std::format("{}:{}", ctx.state().get_source_file(loc.file), loc.line);
         if (!rejection.empty()) {
             size_t bits = 0;
+            std::string order_note;
             if (mapped.int_type && mapped.int_type->bit_size) {
                 bits = *mapped.int_type->bit_size;
                 MAYBE(byte_order, ctx.state().get_io_attribute(ebm::Endian(mapped.int_type->endian), false, bits));
+                MAYBE_VOID(checked, check_mapped_orders(ctx, block, mapped, byte_order, false, rejection, at, name));
                 if (!fields_follow_orders(ctx, byte_order, bits)) {
                     return unexpect_error("{}: config.type of format {} cannot be applied ({}), and its fields read one by one would not follow both input.endian and input.bit_order", at, name, rejection);
                 }
+                // ul32 says the format is little endian: the fields read one by one keep that order
+                // (the block the format is converted in restores the order after it)
+                if (mapped.int_type->endian != ast::Endian::unspec) {
+                    ctx.state().set_endian(ebm::Endian(mapped.int_type->endian));
+                    order_note = std::format(" in {}, the byte order of {}", byte_order_words(byte_order.endian()), int_type_spelling(*mapped.int_type));
+                }
             }
             if (ctx.state().get_current_generate_type() == GenerateType::Decode) {  // once per format
-                futils::wrap::cerr_wrap() << std::format("{}: warning: config.type of format {} is not applied, the fields are read one by one: {}\n", at, name, rejection);
+                futils::wrap::cerr_wrap() << std::format("{}: warning: config.type of format {} is not applied, the fields are read one by one{}: {}\n", at, name, order_note, rejection);
             }
             return std::nullopt;
+        }
+        {
+            MAYBE(byte_order, ctx.state().get_io_attribute(ebm::Endian(mapped.int_type->endian), false, *mapped.int_type->bit_size));
+            MAYBE_VOID(checked, check_mapped_orders(ctx, block, mapped, byte_order, true, rejection, at, name));
         }
         size_t total = 0;
         for (auto& f : mapped.fields) {
@@ -933,16 +1069,19 @@ namespace ebmgen {
         size_t mapped_index = 0;
         auto for_each_node = [&]() -> expected<void> {
             for (auto& element : node->elements) {
+                // decided after the input.endian and input.bit_order at the head of the format, and
+                // before anything is read: a format read field by field may change the byte order
+                if (may_map && !mapping_decided && !ast::as<ast::SpecifyOrder>(element) && !ast::as<ast::Metadata>(element) &&
+                    !(ast::as<ast::Member>(element) && !ast::as<ast::Field>(element))) {
+                    mapping_decided = true;
+                    MAYBE(m, get_mapped_format(ctx, node));
+                    mapped = std::move(m);
+                }
                 if (auto field = ast::as<ast::Field>(element)) {
                     if (field->is_state_variable) {
                         continue;
                     }
                     if (may_map) {
-                        if (!mapping_decided) {
-                            mapping_decided = true;
-                            MAYBE(m, get_mapped_format(ctx, node));
-                            mapped = std::move(m);
-                        }
                         if (mapped) {
                             mapped_index++;
                             if (generate_type == GenerateType::Decode && mapped_index == 1) {

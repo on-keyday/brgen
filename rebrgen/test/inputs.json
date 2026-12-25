@@ -5136,6 +5136,14 @@
         "hex": true
     },
     {
+        "name": "format_config_type_little_field_by_field",
+        "binary": "$WORK_DIR/test/binary_data/format_config_type/little_field_by_field.dat",
+        "format_name": "LittleFieldByField",
+        "source": "$WORK_DIR/src/test/format_config_type.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
         "name": "gpio_r1_ctrl_reset",
         "binary": "$WORK_DIR/test/binary_data/gpio_r1_ctrl_reset.dat",
         "format_name": "ControlRegister",

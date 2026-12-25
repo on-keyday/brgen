@@ -64,3 +64,12 @@ format WithAssert:
     y :u6
     reserved :u8
     reserved == 0
+
+# config.type = ul32 with an if is not read as one integer: the fields are read one by one, in
+# little endian, the byte order of ul32 (k = 1 and x = 2 for 01 00 02 00)
+format LittleFieldByField:
+    config.type = ul32
+    k :u16
+    k == 1
+    if k == 1:
+        x :u16
