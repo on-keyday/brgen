@@ -1,0 +1,6 @@
+# Arrays and vectors in each other: in C each typedef needs those of its elements first.
+format ArrayOfVectors:
+    n :u8
+    a :[2][n]u16
+    b :[n][2][n]u8
+    c :[2][2][n]u8

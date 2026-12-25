@@ -25,6 +25,15 @@ DEFINE_VISITOR(Expression_DEFAULT_VALUE_before) {
     MAYBE(typ, ctx.get(ctx.type));
     if (typ.body.kind == ebm::TypeKind::ARRAY) {
         MAYBE(length, typ.body.length());
+        const auto element = ctx.get_kind(*typ.body.element_type());
+        if (element == ebm::TypeKind::VECTOR || element == ebm::TypeKind::ARRAY || element == ebm::TypeKind::STRUCT) {
+            // `[value; N]` needs a type that is Copy, and an array of more than 32 elements has no Default
+            ebm::Expression element_default;
+            element_default.body.kind = ebm::ExpressionKind::DEFAULT_VALUE;
+            element_default.body.type = *typ.body.element_type();
+            MAYBE(value, ctx.visit(element_default));
+            return CODE("std::array::from_fn(|_| ", value.to_writer(), ")");
+        }
         return CODE("[Default::default();", std::format("{}", length.value()), "]");
     }
     // A recursive struct is Option<Box<T>>, whose default is None: no value at all
