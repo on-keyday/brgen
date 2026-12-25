@@ -5198,5 +5198,21 @@
         "source": "$WORK_DIR/../example/net_app/tds.bgn",
         "failure_case": false,
         "hex": true
+    },
+    {
+        "name": "smb2_sync_negotiate",
+        "binary": "$WORK_DIR/test/binary_data/smb2_sync_negotiate.dat",
+        "format_name": "SMB2Header",
+        "source": "$WORK_DIR/../example/net_app/smb2_header.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "smb2_async_pending",
+        "binary": "$WORK_DIR/test/binary_data/smb2_async_pending.dat",
+        "format_name": "SMB2Header",
+        "source": "$WORK_DIR/../example/net_app/smb2_header.bgn",
+        "failure_case": false,
+        "hex": true
     }
 ]
