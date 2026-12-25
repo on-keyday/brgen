@@ -351,6 +351,22 @@ namespace brgen::nast::backend::codec {
             return lowered_field(f, target, nullref, s.bytes);
         }
 
+        // 配列の一番内側の要素が format か。
+        bool has_format_element(Node<Type> t) {
+            while (auto arr = t.as_any<ArrayType>()) {
+                t = strip_wrappers(a, arr.ref(a)->element_type);
+            }
+            auto s = t.as_any<StructType>();
+            return s && s.ref(a)->base.template as_any<Format>();
+        }
+
+        // `[n][n]u16`、`[2][2]Choice`: 要素が配列で、まとめて読めない。array_elements で
+        // 要素を 1 つずつ読み書きする。
+        bool by_element(Node<ArrayType> arr) {
+            auto elem = strip_wrappers(a, arr.ref(a)->element_type);
+            return elem.template as_any<ArrayType>() && (has_format_element(elem) || !lowering::byte_width(lc, arr.ref(a)->element_type));
+        }
+
         // 配列。末尾まで / 入れ子 format の要素は既定を持たない。固定幅の要素は
         // 要素の数 * 幅のバイトを揃えて lower_field_* の文 (要素のループ) を綴る。
         expected<void> array(Node<Field> f, Node<ArrayType> arr) {
@@ -364,10 +380,24 @@ namespace brgen::nast::backend::codec {
                 }
                 return d().array_until_end(f, arr, target_of(f), follow);
             }
+            const auto args = field_args(a, f);
             if (auto s = elem.as_any<StructType>(); s && s.ref(a)->base.as_any<Format>()) {
+                if (named_args(f) || args.positional) {
+                    return unexpect_loc_error(f, "array of formats with arguments");
+                }
                 return d().nested_array(f, arr, target_of(f));
             }
             auto width = lowering::byte_width(lc, arr.ref(a)->element_type);
+            if (by_element(arr)) {
+                if (named_args(f) || args.positional) {
+                    return unexpect_loc_error(f, "array of arrays with arguments");
+                }
+                auto target = target_of(f);
+                if (!target) {
+                    return unexpect_loc_error(f, "unnamed array of arrays");
+                }
+                return d().array_elements(f, arr, target, 0);
+            }
             if (!width) {
                 return unexpect_loc_error(f, "array element has no fixed byte width");
             }

@@ -2122,6 +2122,99 @@ namespace {
             return {};
         }
 
+        // 要素の配列。要素を 1 つずつ読み書きし、要素も配列なら繰り返す。depth は名前を分ける。
+        expected<void> array_elements(Node<Field> f, Node<ArrayType> arr, Node<Expr> target, std::size_t depth) {
+            auto len = arr.ref(a)->length;
+            if (!len || len.as_any<Range>()) {
+                return unexpect_loc_error(f, "array without length inside an array");
+            }
+            auto elem_type = arr.ref(a)->element_type;
+            auto elem = strip_wrappers(a, elem_type);
+            auto callee = format_of(a, elem_type);
+            auto inner = elem.as_any<ArrayType>();
+            auto shape = callee || inner ? std::nullopt : lowering::scalar_shape(lc, f, elem_type);
+            if (!callee && !inner && !shape) {
+                return unexpect_loc_error(f, "array of {} elements", to_string(elem.type()));
+            }
+            auto b = builder(f);
+            auto one = [&](Node<Expr> e) -> expected<void> {
+                if (inner) {
+                    return array_elements(f, inner, e, depth + 1);
+                }
+                if (shape) {
+                    return scalar(f, *shape, e);
+                }
+                MAYBE(t, p.expr(e));
+                return call_nested(f, t, callee);
+            };
+            MAYBE(t, p.expr(target));
+            auto n_const = const_uint(a, tables, len);
+            const bool bytes = shape && shape->bytes == 1 && shape->kind == lowering::ScalarShape::Kind::int_ && !shape->is_signed;
+            if (!decode && !n_const) {
+                MAYBE_VOID(r, check_count(target, len));
+            }
+            if (mode == Mode::count && shape) {  // 幅に入るかは field の口が確かめている
+                w.writeln("out += len(", t, ") * ", std::to_string(shape->bytes));
+                return {};
+            }
+            if (!decode && bytes) {
+                put_bytes(n_const ? t + "[:]" : t);
+                return {};
+            }
+            auto i_name = derived_name("i", f, f, depth);
+            auto i = p.names.of(i_name);
+            if (n_const || !decode) {
+                if (bytes) {
+                    if (mode == Mode::reader) {
+                        read_full(t + "[:]");
+                        return {};
+                    }
+                    need(std::to_string(*n_const));
+                    w.writeln("*off += copy(", t, "[:], buf[*off:])");
+                    return {};
+                }
+                w.writeln("for ", i, " := range ", t, " {");
+                ind.enter();
+                MAYBE_VOID(r, one(b.index(target, b.ref(i_name, b.int_type(64)), elem_type)));
+                ind.leave();
+                w.writeln("}");
+                return {};
+            }
+            MAYBE(n, p.expr(len));
+            auto count = "int(" + n + ")";
+            if (auto bits = int_bits_of(p.type_of(len)); bits != 8 && bits != 16) {
+                // int に収まらない個数を 0 回の loop にしない。
+                block(std::format("if {} < 0", count), "return " + short_err());
+            }
+            if (bytes) {
+                auto name = p.names.of(derived_name("in", f, f, depth));
+                if (mode == Mode::reader) {
+                    read_n(name, count);
+                    w.writeln(t, " = ", name);
+                    return {};
+                }
+                w.writeln(name, " := ", count);
+                need(name);
+                w.writeln(t, " = buf[*off : *off+", name, "]");
+                w.writeln("*off += ", name);
+                return {};
+            }
+            // 入力から来た数で先に確保しない。読めた分だけ足す。
+            MAYBE(et, p.type_name(elem_type));
+            auto e_name = derived_name("e", f, f, depth);
+            auto e = p.names.of(e_name);
+            p.locals[e] = et;
+            w.writeln(t, " = nil");
+            w.writeln("for ", i, " := 0; ", i, " < ", count, "; ", i, "++ {");
+            ind.enter();
+            w.writeln("var ", e, " ", et);
+            MAYBE_VOID(r, one(b.ref(e_name, elem_type)));
+            w.writeln(t, " = append(", t, ", ", e, ")");
+            ind.leave();
+            w.writeln("}");
+            return {};
+        }
+
         // 長さの無い配列の field に付いた期待値。要素の値なら要素ごとに、配列全体の値
         // (文字列など) なら全体と比べる。長さのある配列は lower_field_* が比べている。
         expected<void> check_elements(Node<Field> f, Node<ArrayType> arr, Node<Expr> target) {
@@ -2154,7 +2247,8 @@ namespace {
             auto elem = strip_wrappers(a, elem_type);
             bool is_format = elem.as_any<StructType>() && elem.as_any<StructType>().ref(a)->base.as_any<Format>();
             auto shape = is_format ? std::nullopt : lowering::scalar_shape(lc, f, elem_type);
-            if (!is_format && !shape) {
+            auto inner = elem.as_any<ArrayType>();
+            if (!is_format && !shape && !inner) {
                 return unexpect_loc_error(f, "array without length of {} elements", to_string(elem.type()));
             }
             MAYBE(elem_name, p.type_name(elem_type));
@@ -2164,16 +2258,19 @@ namespace {
                 if (is_format) {
                     return call_nested(f, e, format_of(a, elem_type));
                 }
+                if (inner) {
+                    return array_elements(f, inner, e_ref, 1);
+                }
                 return scalar(f, *shape, e_ref);
             };
             if (!target) {
                 return unexpect_loc_error(f, "unnamed array without length");
             }
-            if (auto ex = field_args(a, f).expected; ex && (is_format || lowering::is_whole_array_value(lc, strip_wrappers(a, ex.ref(a)->type)))) {
+            if (auto ex = field_args(a, f).expected; ex && (is_format || inner || lowering::is_whole_array_value(lc, strip_wrappers(a, ex.ref(a)->type)))) {
                 return unexpect_loc_error(f, "array without length with arguments");
             }
             MAYBE(t, p.expr(target));
-            if (mode == Mode::count && !is_format) {
+            if (mode == Mode::count && shape) {
                 MAYBE_VOID(checked, check_elements(f, arr, target));
                 w.writeln("out += len(", t, ") * ", std::to_string(shape->bytes));
                 return {};
