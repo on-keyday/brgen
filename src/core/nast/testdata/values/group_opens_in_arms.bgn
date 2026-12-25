@@ -1,0 +1,55 @@
+# A group of bits that starts in the arms of a branch and ends after it.
+
+format Same:
+    k :u8
+    if k == 0:
+        a :u4
+    else:
+        c :u4
+    b :u4
+    d :u8
+
+# The arms read another number of bytes, so `b` is at another place in each.
+format Widths:
+    k :u8
+    if k == 0:
+        a :u4
+    elif k == 1:
+        c :u10
+        c2 :u2
+    else:
+        e :u20
+    b :u4
+    d :u8
+
+# A branch in an arm.
+format Nested:
+    k :u8
+    if k < 2:
+        if k == 0:
+            a :u3
+        else:
+            c :u3
+        e :u1
+    else:
+        f :u4
+    b :u4
+    d :u8
+
+# One arm ends on a byte boundary before `b`, the other one inside a byte.
+format Uneven:
+    k :u8
+    if k == 0:
+        a :u8
+    else:
+        c :u4
+    b :u4
+    d :u8
+
+# Without an arm for the other values `b` starts on a byte boundary and ends inside one.
+format NoElse:
+    k :u8
+    if k == 0:
+        a :u4
+    b :u4
+    d :u8

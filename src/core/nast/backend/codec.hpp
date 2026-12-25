@@ -1211,6 +1211,14 @@ namespace brgen::nast::backend::codec {
                 return unexpect_loc_error(cond, "trial match (several default arms) is not supported yet");
             }
             auto original = cond;
+            for (std::size_t i = 0; i < layout.routed.size(); i++) {
+                if (layout.routed[i].opens_in == cond && routed_started.insert(i).second) {
+                    auto r = d().routed_begin(i);
+                    if (!r) {
+                        return r;
+                    }
+                }
+            }
             if (auto m = cond.as_any<Match>()) {
                 auto lowered = lowering::lower_match(lc, m);
                 if (!lowered) {

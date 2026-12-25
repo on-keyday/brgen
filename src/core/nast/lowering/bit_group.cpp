@@ -1025,6 +1025,15 @@ namespace brgen::nast::lowering {
                 out.places.try_emplace(f.id(), BitPlace{.kind = BitPlace::Kind::refused, .why = why});
             }
 
+            void add_routed(RoutedBitGroup g) {
+                auto index = out.routed.size();
+                for (std::size_t m = 0; m < g.fields.size(); m++) {
+                    out.places.try_emplace(g.fields[m].field.id(),
+                                           BitPlace{.kind = BitPlace::Kind::routed, .group = index, .member = m});
+                }
+                out.routed.push_back(std::move(g));
+            }
+
             // statements[i] から群を作って載せる。後ろの位置が分からなくなったら
             // その理由を返す。
             const char* place_from(Node<Body> body, std::size_t i) {
@@ -1036,12 +1045,7 @@ namespace brgen::nast::lowering {
                         // 1 つの field が 8 バイトを跨ぐときなど。
                         const char* why = nullptr;
                         if (auto r = routed_bit_group(c, body, i, &why)) {
-                            auto index = out.routed.size();
-                            for (std::size_t m = 0; m < r->fields.size(); m++) {
-                                out.places.try_emplace(r->fields[m].field.id(),
-                                                       BitPlace{.kind = BitPlace::Kind::routed, .group = index, .member = m});
-                            }
-                            out.routed.push_back(std::move(*r));
+                            add_routed(std::move(*r));
                             return nullptr;
                         }
                         for (auto f : g.fields) {
@@ -1071,12 +1075,7 @@ namespace brgen::nast::lowering {
                 }
                 const char* why = nullptr;
                 if (auto r = routed_bit_group(c, body, i, &why)) {
-                    auto index = out.routed.size();
-                    for (std::size_t m = 0; m < r->fields.size(); m++) {
-                        out.places.try_emplace(r->fields[m].field.id(),
-                                               BitPlace{.kind = BitPlace::Kind::routed, .group = index, .member = m});
-                    }
-                    out.routed.push_back(std::move(*r));
+                    add_routed(std::move(*r));
                     return nullptr;
                 }
                 for (auto& route : bit_routes(c, body, i)) {
@@ -1114,11 +1113,26 @@ namespace brgen::nast::lowering {
                         continue;
                     }
                     if (auto cond = s.as_any<ConditionalExpr>()) {
-                        const char* after = lost;
-                        for (auto& blk : cond.ref(a)->blocks) {
-                            auto r = walk(blk.ref(a)->body, lost);
-                            if (!after) {
-                                after = r;
+                        auto arms = [&] {
+                            const char* after = lost;
+                            for (auto& blk : cond.ref(a)->blocks) {
+                                auto r = walk(blk.ref(a)->body, lost);
+                                if (!after) {
+                                    after = r;
+                                }
+                            }
+                            return after;
+                        };
+                        auto saved = out;
+                        auto after = arms();
+                        if (!lost && after) {
+                            // 腕の中で始まった群が、腕の中では閉じない。分岐から始めて組めるなら組む。
+                            const char* why = nullptr;
+                            if (auto r = routed_bit_group(c, body, i, &why)) {
+                                out = std::move(saved);
+                                r->opens_in = cond;
+                                add_routed(std::move(*r));
+                                after = arms();
                             }
                         }
                         lost = after;

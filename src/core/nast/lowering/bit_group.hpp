@@ -129,6 +129,9 @@ namespace brgen::nast::lowering {
         std::uint64_t max_bytes = 0;         // 一番長い経路のバイト数
         bool lsb = false;                    // 先頭のビットを下位に置くか
         bool dynamic = false;                // 経路で位置が変わる field がある
+        // 群が分岐の腕の中で始まるなら、その分岐。バイトの置き場所は腕より外、この分岐の
+        // 前に要る。field から始まるなら null
+        Node<ConditionalExpr> opens_in;
     };
 
     // body の statements[start] から始まる群を経路で調べて組む。組めなければ
@@ -150,7 +153,8 @@ namespace brgen::nast::lowering {
     //
     // format の Body を先頭から歩き、バイト境界にいる所でバイト境界に乗らない
     // field に当たったら、そこから群を作る: 同じ Body の中で閉じれば平らな群、
-    // 閉じる前に分岐に当たれば分岐を跨ぐ群。群に入った field は (腕の中や
+    // 閉じる前に分岐に当たれば分岐を跨ぐ群。腕の中で始まって分岐の後で閉じる群
+    // (`if k == 0: a :u4 else: c :u4 / b :u4`) は、分岐から始まる群として組む。群に入った field は (腕の中や
     // 分岐の後にあっても) その群の一員として載り、歩く側はもう触らない。
     //
     // 組めない群の field は理由つきで載る。群が閉じないと、その後の位置は
