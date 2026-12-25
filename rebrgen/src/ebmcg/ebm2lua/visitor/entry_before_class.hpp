@@ -101,7 +101,8 @@ DEFINE_VISITOR(entry_before) {
         MAYBE(right_type, ctx.get(right_expr.body.type));
         auto is_u64 = [](const ebm::Type& t) {
             auto size = t.body.size();
-            return t.body.kind == ebm::TypeKind::UINT && size && size->value() == 64;
+            // a count or a length (usize) is unsigned too
+            return t.body.kind == ebm::TypeKind::USIZE || (t.body.kind == ebm::TypeKind::UINT && size && size->value() == 64);
         };
         const bool u64 = is_u64(left_type) || is_u64(right_type);
         auto l = left.to_string();
