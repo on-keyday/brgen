@@ -88,6 +88,10 @@ namespace brgen::nast::lowering {
     // (key の長さで巡回して) XOR したものが値 (書くときも同じ)。無ければ null。
     Node<Expr> xor_key(Context& c, Node<Field> f);
 
+    // `f :T(s.n = expr)` (s は state 変数)。field の直前の行に文として書いたのと同じ
+    // (配列でも field 全体の前に 1 度だけ)。書かれた順の代入の文を返す。
+    std::vector<Node<Statement>> state_assignments(Context& c, Node<Field> f);
+
     // 組めなければ null。今のところ組めないもの:
     //   要素が可変幅の配列 / 末尾までの配列 / 入れ子 format /
     //   バイト境界に乗らない幅 / 名前つきの引数が付いた field

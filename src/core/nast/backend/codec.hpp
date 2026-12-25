@@ -293,7 +293,19 @@ namespace brgen::nast::backend::codec {
             }
             auto saved_field = current_field;
             current_field = f;
-            auto r = check_width(f);
+            auto r = expected<void>{};
+            for (auto s : lowering::state_assignments(lc, f)) {
+                r = check_indexes(s);
+                if (r) {
+                    r = d().emit_statement(s);
+                }
+                if (!r) {
+                    break;
+                }
+            }
+            if (r) {
+                r = check_width(f);
+            }
             if (r) {
                 r = field_inner(f);
             }
@@ -387,6 +399,7 @@ namespace brgen::nast::backend::codec {
             if (lowering::xor_key(lc, f) && n > 0) {
                 n--;  // input.xor は配列の口が受け持つ
             }
+            n -= lowering::state_assignments(lc, f).size();  // field の前に文として出している
             return n;
         }
 

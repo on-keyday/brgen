@@ -1,0 +1,28 @@
+# `f :T(s.n = expr)` sets the state right before the field, as a statement on the
+# line before it would: once for an array, and it stays set after the field.
+
+state S:
+    n :u8
+    big :u8
+
+s :S
+
+format Data:
+    data :[s.n]u8
+
+# The element changes the state itself, so the second one sees what the first one left.
+format Down:
+    data :[s.n]u8
+    s.n = s.n - 1
+
+format Holder:
+    count :u8
+    one :Data(s.n = count)
+    same :Data
+    rows :[2]Down(s.n = 2)
+    after :Data
+    plain :u8(s.n = count + 1)
+    last :Data
+    both :Data(s.big = 9, s.n = 1)
+    if s.big == 9:
+        yes :u8
