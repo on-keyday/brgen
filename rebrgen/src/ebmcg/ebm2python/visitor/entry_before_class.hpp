@@ -165,6 +165,37 @@ DEFINE_VISITOR(entry_before) {
         return lctx.visit(lctx.length_check.lowered_statement.id);
     };
 
+    // ENCODE_INT_RANGE as one chained comparison: the value is read once (an enum is converted
+    // to its integer once), where the lowered form compares it twice for an unsigned field.
+    config.int_range_check_custom = [](Context_Statement_LENGTH_CHECK& lctx, ebmcodegen::util::IntRangeStorage) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        MAYBE(target, ebmcodegen::util::int_range_target(lctx, lctx.length_check.target));
+        std::string low, high;
+        if (target.is_signed) {
+            low = std::format("-{}", std::uint64_t(1) << (target.bits - 1));
+            high = std::format("{}", (std::uint64_t(1) << (target.bits - 1)) - 1);
+        }
+        else {
+            low = "0";
+            high = std::format("{}", target.bits == 64 ? ~std::uint64_t(0) : (std::uint64_t(1) << target.bits) - 1);
+        }
+        // the lowered statement is `if ... { <error> }`, or a block of two of them: its error is the message
+        auto first = lctx.length_check.lowered_statement.id;
+        if (auto block = lctx.get_field<"block">(first); block && !block->container.empty()) {
+            first = block->container[0];
+        }
+        MAYBE(if_stmt, lctx.get_field<"if_statement">(first));
+        MAYBE(value, lctx.visit(lctx.length_check.target));
+        MAYBE(error, lctx.visit(if_stmt.then_block));
+        CodeWriter w;
+        w.writeln("if not (", low, " <= ", value.to_writer(), " <= ", high, "):");
+        {
+            auto scope = w.indent_scope();
+            w.write(error.to_writer());
+        }
+        return w;
+    };
+
     config.error_report_visitor = [](Context_Statement_ERROR_REPORT& ctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         MAYBE(literal, ctx.get(ctx.error_report.message));

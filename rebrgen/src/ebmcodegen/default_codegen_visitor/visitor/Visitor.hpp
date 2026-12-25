@@ -300,6 +300,10 @@ std::function<expected<Result>(Context_Statement_LENGTH_CHECK& ctx, Result targe
 // The one place where a language answers "does the type hold exactly the values of the width".
 // Empty -> other: both bounds are written.
 std::function<expected<ebmcodegen::util::IntRangeStorage>(Context_Statement_LENGTH_CHECK& ctx)> int_range_storage;
+// ENCODE_INT_RANGE: writes the check in a form of the language's own (e.g. Python's `if not (0 <= v <= max)`,
+// which reads the value once), given what int_range_storage answered (never exact here).
+// Empty -> the lowered statement (two ifs for an unsigned value, one for a signed one).
+std::function<expected<Result>(Context_Statement_LENGTH_CHECK& ctx, ebmcodegen::util::IntRangeStorage storage)> int_range_check_custom;
 // std::function<expected<Result>(Context_Statement_UPDATE_OFFSET& ctx)> update_offset_custom;
 
 template <class Kind>
