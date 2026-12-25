@@ -982,8 +982,10 @@ namespace brgen::nast {
         */
         Node<Expr> parse_post(bool* line_skipped) {
             auto p = parse_prim(line_skipped);
-            s.set_regex_mode(false);  // from here, regex literal is not allowed
             for (;;) {
+                // 引数や添字の式を読み終えると正規表現が許される状態に戻っているので、毎回
+                // 指定する (`f(a) / f(b)` の `/` は割り算)。
+                s.set_regex_mode(false);
                 s.skip_space();
                 if (auto c = s.consume_token("(")) {
                     p = parse_call_or_cast(std::move(*c), p);
