@@ -4342,5 +4342,61 @@
         "source": "$WORK_DIR/../example/pcapng.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "real_btf_header_le",
+        "binary": "$WORK_DIR/test/binary_data/real_files/btf_header_le.dat",
+        "format_name": "BPFHeader",
+        "source": "$WORK_DIR/../example/bpf.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "real_btf_header_be",
+        "binary": "$WORK_DIR/test/binary_data/real_files/btf_header_be.dat",
+        "format_name": "BPFHeader",
+        "source": "$WORK_DIR/../example/bpf.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "real_btf_header_cut",
+        "binary": "$WORK_DIR/test/binary_data/real_files/btf_header_cut.dat",
+        "format_name": "BPFHeader",
+        "source": "$WORK_DIR/../example/bpf.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "real_btf_type_struct_le",
+        "binary": "$WORK_DIR/test/binary_data/real_files/btf_type_struct_le.dat",
+        "format_name": "BTFType",
+        "source": "$WORK_DIR/../example/bpf.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "real_btf_type_array_le",
+        "binary": "$WORK_DIR/test/binary_data/real_files/btf_type_array_le.dat",
+        "format_name": "BTFType",
+        "source": "$WORK_DIR/../example/bpf.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "real_btf_type_var_le",
+        "binary": "$WORK_DIR/test/binary_data/real_files/btf_type_var_le.dat",
+        "format_name": "BTFType",
+        "source": "$WORK_DIR/../example/bpf.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "real_btf_type_datasec_le",
+        "binary": "$WORK_DIR/test/binary_data/real_files/btf_type_datasec_le.dat",
+        "format_name": "BTFType",
+        "source": "$WORK_DIR/../example/bpf.bgn",
+        "failure_case": false,
+        "hex": true
     }
 ]
