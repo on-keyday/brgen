@@ -2339,13 +2339,15 @@ DEFINE_VISITOR(entry_before) {
     // Wuffs has no enum type. Emit each EnumMemberDecl as a top-level
     // `pub const <NAME> : <base_type> = <value>`; ExpressionKind.ENUM_MEMBER
     // references resolve directly to these (see Expression_ENUM_MEMBER_before).
-    // base_type can be nil for inferred-type enums; default to base.u32 in
-    // that case (same pattern as ebm2rust's Statement_ENUM_DECL_class.hpp).
+    // base_type can be nil for inferred-type enums: such an enum is a number of
+    // any size, so it is base.u64, the widest, and a wider integer cast to it
+    // is not cut before it is compared with a member (`Open(raw) == Open.p`
+    // with a u64 raw; ADR 0064 compares integers by value).
     // Qualify member names with the enum name (UPPER_SNAKE) so different enums
     // with same-named members (e.g. `.Normal`) do not collide at top level.
     config.enum_decl_visitor = [&](Context_Statement_ENUM_DECL& ectx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
-        CodeWriter base_type_w = CODE("base.u32");
+        CodeWriter base_type_w = CODE("base.u64");
         if (!is_nil(ectx.enum_decl.base_type)) {
             MAYBE(base_type_res, ectx.visit(ectx.enum_decl.base_type));
             base_type_w = std::move(base_type_res.to_writer());
@@ -3259,11 +3261,11 @@ DEFINE_VISITOR(entry_before) {
     // ENUM-typed values are rendered as the base integer type.
     config.use_base_type_of_enum = true;
     // An enum without a base type (`enum WireType:`) has its members declared
-    // as base.u32 (enum_decl_visitor), and Wuffs has no type of the enum's name:
-    // a value of it (`fn type() -> WireType`) is a base.u32 too.
+    // as base.u64 (enum_decl_visitor), and Wuffs has no type of the enum's name:
+    // a value of it (`fn type() -> WireType`) is a base.u64 too.
     config.enum_type_name_wrapper = [](Result) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
-        return CODE("base.u32");
+        return CODE("base.u64");
     };
 
     return pass;
