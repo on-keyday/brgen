@@ -3589,7 +3589,7 @@ namespace {
         CodeWriter w;
         std::set<std::string> uses;
         std::set<std::string> fns;  // 呼んだ fn (TS の名前)
-        std::string note;  // 型だけを出した理由
+        std::string note;  // 使う人に伝える文 (型だけを出した、config.type を当てていない)
     };
 
     void names_in(std::string_view type, std::set<std::string>& out) {
@@ -3655,8 +3655,9 @@ namespace {
         }
 
         if (auto bits = lowering::bits_without_codec(p.lc, fmt)) {
-            Emitted out{.note = lowering::no_codec_message(name, *bits)};
-            out.w.writeln("// ", out.note, ".");
+            auto why = lowering::no_codec_message(name, *bits);
+            Emitted out{.note = why + "; only its type is generated"};
+            out.w.writeln("// ", why, ".");
             out.w.writeln("// The format that holds it reads and writes its fields.");
             write_type(out.w, name, shape);
             each_member(shape, [&](const Member& m, bool) { names_in(m.type, out.uses); });
@@ -3763,6 +3764,7 @@ namespace {
         }
 
         Emitted out{.w = std::move(w), .fns = p.called};
+        out.note = lowering::word_format_note(p.lc, fmt);
         each_member(shape, [&](const Member& m, bool) { names_in(m.type, out.uses); });
         // state の型も使う (飛ばされた state を受け取る format は一緒に落とす)
         for (auto* v : {&dec_states, &enc_states}) {
@@ -4378,7 +4380,7 @@ NAST_BACKEND_ENTRY(TsConfig) {
             body.writeln();
             if (d.out) {
                 if (!d.out->note.empty()) {
-                    report(std::format("{}: {}; only its type is generated", d.at, d.out->note));
+                    report(std::format("{}: {}", d.at, d.out->note));
                 }
                 body.write(std::move(d.out->w));
                 continue;

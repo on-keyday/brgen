@@ -1278,6 +1278,23 @@ routed_bits_merge (main の 974d086c と同じ入力) が nast2go で通る。
   読み、書き戻すことを確かめた (この host で通らない腕も)
 - nast2go の corpus で増えたのは bpf の Instruction と test_cases の NativeBitField
 
+### config.type の format は 1 つの整数 (2026-12-25、ADR 0052)
+
+直下に `config.type = uN` があり、整数と enum の field だけでできた format は、全体を 1 つの
+平らな群 (`BitGroup::word`) にする。byte の順 (型の綴りか input.endian) で整数を 1 つ読み、
+input.bit_order の順で bit を field に渡す。2 つの順は別々なので、LE×msb と BE×lsb も読める。
+前は `config.type` を見ておらず、LE×msb の `c :u1 / b :u7 / a :u24` で c を先頭の byte から
+取っていた (黙って違う値)。
+
+- 順が実行時か target で決まる時は、群全体を `if IsLittleEndian(order)` の 2 つの形に分ける
+  (1 バイトの群の follow と同じ道)。bit_order が無ければ bit の順も一緒に変わる
+- 対象の範囲は ebmgen と同じ (`word_format`)。対象外 (分岐、配列、入れ子など) は field を
+  1 つずつ読み、stderr に理由を出す。それで書かれた順に従えない物は断る
+- ebmgen より狭い所: config.type と違うバイト順で 1 つずつ読むことになる形、field の型に
+  バイト順が綴ってある形、実行時に決まる bit_order は断る
+- 群の途中に置いた config.type の format は断る (ebmgen も error)
+- 試験: values/format_config_type、width (encode の範囲検査。probe.bgn と同じ組)
+
 ### 定数個の bit の配列 (R6、2026-12-25)
 
 `[N]uK` (N は定数、K < 8、要素は整数か enum) は、N 個の field が並んでいるのと同じに

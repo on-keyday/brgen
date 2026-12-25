@@ -103,7 +103,65 @@ namespace brgen::nast::lowering {
             // (follow_order が null なら target のバイト順)。
             bool follow = false;
             Node<SpecifyOrder> follow_order;
+            // config.type の群で bit_order が書いてある: 分けるのは byte の順だけで、lsb は動かない
+            bool fixed_bits = false;
         };
+
+        // field の型 (enum なら下地) に綴りとして書かれたバイト順。
+        Endian own_order(Arena& a, Node<Field> f) {
+            auto type = strip_wrappers(a, f.ref(a)->type);
+            if (auto e = type.as_any<EnumType>()) {
+                auto base = e.ref(a)->base;
+                type = base ? strip_wrappers(a, base.ref(a)->base_type) : Node<Type>{};
+            }
+            auto i = type.as_any<IntType>();
+            return i ? i.ref(a)->endian : Endian::unspec;
+        }
+
+        // config.type の群の順。整数の byte の順は型の綴りか、無ければ input.endian。
+        std::optional<Order> word_order(Context& c, const BitGroup& g, const char** why) {
+            auto refuse = [&](const char* reason) {
+                *why = reason;
+                return std::nullopt;
+            };
+            const FieldEndian* first = nullptr;
+            for (auto f : g.fields) {
+                if (own_order(c.a, f) != Endian::unspec) {
+                    return refuse("a field has a byte order of its own in a format with config.type");
+                }
+                auto* fe = c.tables.table<FieldEndian>().get(f);
+                if (!fe) {
+                    return refuse("field has no FieldEndian entry");
+                }
+                if (!first) {
+                    first = fe;
+                }
+                else if (fe->endian != first->endian || fe->dynamic != first->dynamic ||
+                         fe->bit_order != first->bit_order || fe->bit_order_dynamic != first->bit_order_dynamic) {
+                    return refuse("byte or bit order changes within the group");
+                }
+            }
+            if (!first) {
+                return refuse("group has no field");
+            }
+            if (first->bit_order_dynamic) {
+                return refuse("bit_order is decided at run time");
+            }
+            auto written = g.word.ref(c.a)->endian;
+            Order o;
+            o.fixed_bits = first->bit_order != BitOrder::unspec;
+            auto endian = written != Endian::unspec ? written : first->endian;
+            if (written == Endian::unspec && first->dynamic) {
+                o.follow = true;
+                o.follow_order = first->dynamic;
+            }
+            else if (endian == Endian::native) {
+                o.follow = true;
+            }
+            o.byte = endian == Endian::little ? Endian::little : Endian::big;
+            o.lsb = o.fixed_bits ? first->bit_order == BitOrder::lsb : o.byte == Endian::little;
+            return o;
+        }
 
         // 群の順を決める。field ごとの FieldEndian が全員一致していること。
         //
@@ -115,6 +173,9 @@ namespace brgen::nast::lowering {
         // (LE×MSB / BE×LSB) は組まない — ADR 0046 で very_slow_bit_ops の側に
         // 置いたもの。
         std::optional<Order> order_of(Context& c, const BitGroup& g, const char** why) {
+            if (g.word) {
+                return word_order(c, g, why);
+            }
             const FieldEndian* first = nullptr;
             std::vector<Node<Field>> fields;
             for (auto f : g.fields) {
@@ -191,6 +252,9 @@ namespace brgen::nast::lowering {
             };
             if (auto* st = c.tables.table<FormatState>().get(fmt); st && (st->decode_custom || st->encode_custom)) {
                 return refuse("a format in the group has its own encode / decode");
+            }
+            if (word_format(c, fmt)) {
+                return refuse("a format in the group has config.type");
             }
             std::vector<Member> out;
             for (auto& s : fmt.ref(a)->body.ref(a)->statements) {
@@ -332,9 +396,9 @@ namespace brgen::nast::lowering {
             return derived_name(prefix, m.field, m.field, m.element);
         }
 
-        // lsb を渡せば bit 順をそれにする (Order::follow の群の片方の形)。
+        // little を渡せば順をそれにする (Order::follow の群の片方の形)。
         std::vector<Member> members_of(Context& c, const BitGroup& g, const char** why, Order* order,
-                                       std::optional<bool> lsb = std::nullopt) {
+                                       std::optional<bool> little = std::nullopt) {
             auto refuse = [&](const char* reason) {
                 *why = reason;
                 return std::vector<Member>{};
@@ -350,8 +414,11 @@ namespace brgen::nast::lowering {
             if (!o) {
                 return {};
             }
-            if (lsb) {
-                o->lsb = *lsb;
+            if (little) {
+                o->byte = *little ? Endian::little : Endian::big;
+                if (!o->fixed_bits) {
+                    o->lsb = *little;
+                }
             }
             *order = *o;
             std::vector<Member> ms;
@@ -611,14 +678,14 @@ namespace brgen::nast::lowering {
         return done;
     }
 
-    // bit 順を決めた (lsb が空なら Order のとおりの) 平らな群の読み書き。
+    // 順を決めた (little が空なら Order のとおりの) 平らな群の読み書き。
     Node<Body> bit_group_decode_as(Context& c, const BitGroup& g, std::span<const Node<Expr>> targets,
-                                   Node<Expr> bytes, Node<Expr> offset, std::optional<bool> lsb);
+                                   Node<Expr> bytes, Node<Expr> offset, std::optional<bool> little);
     Node<Body> bit_group_encode_as(Context& c, const BitGroup& g, std::span<const Node<Expr>> targets,
-                                   Node<Expr> bytes, Node<Expr> offset, std::optional<bool> lsb);
+                                   Node<Expr> bytes, Node<Expr> offset, std::optional<bool> little);
 
     namespace {
-        // Order::follow の群: lsb の形と msb の形を IsLittleEndian で分ける。
+        // Order::follow の群: little の形と big の形を IsLittleEndian で分ける。
         template <class Build>
         Node<Body> either_bit_order(Context& c, const BitGroup& g, Build&& build) {
             auto& a = c.a;
@@ -630,9 +697,9 @@ namespace brgen::nast::lowering {
             if (!order.follow) {
                 return build(std::optional<bool>{});
             }
-            auto little = build(std::optional<bool>{true});
-            auto big = build(std::optional<bool>{false});
-            if (!little || !big) {
+            auto on_little = build(std::optional<bool>{true});
+            auto on_big = build(std::optional<bool>{false});
+            if (!on_little || !on_big) {
                 return nullref;
             }
             auto loc = g.fields.front().ref(a).loc();
@@ -641,9 +708,9 @@ namespace brgen::nast::lowering {
             cond->type = a.make<BoolType>(loc);
             auto then_branch = a.make<ConditionalStatement>(loc);
             then_branch->condition = cond;
-            then_branch->body = little;
+            then_branch->body = on_little;
             auto else_branch = a.make<BodyStatement>(loc);  // 既定の分岐 (parse.cpp の else と同じ形)
-            else_branch->body = big;
+            else_branch->body = on_big;
             auto if_ = a.make<If>(loc);
             if_->blocks.push_back(then_branch);
             if_->blocks.push_back(else_branch);
@@ -656,23 +723,23 @@ namespace brgen::nast::lowering {
 
     Node<Body> lower_bit_group_decode(Context& c, const BitGroup& g, std::span<const Node<Expr>> targets,
                                       Node<Expr> bytes, Node<Expr> offset) {
-        return either_bit_order(c, g, [&](std::optional<bool> lsb) { return bit_group_decode_as(c, g, targets, bytes, offset, lsb); });
+        return either_bit_order(c, g, [&](std::optional<bool> little) { return bit_group_decode_as(c, g, targets, bytes, offset, little); });
     }
 
     Node<Body> lower_bit_group_encode(Context& c, const BitGroup& g, std::span<const Node<Expr>> targets,
                                       Node<Expr> bytes, Node<Expr> offset) {
-        return either_bit_order(c, g, [&](std::optional<bool> lsb) { return bit_group_encode_as(c, g, targets, bytes, offset, lsb); });
+        return either_bit_order(c, g, [&](std::optional<bool> little) { return bit_group_encode_as(c, g, targets, bytes, offset, little); });
     }
 
     Node<Body> bit_group_decode_as(Context& c, const BitGroup& g, std::span<const Node<Expr>> targets,
-                                   Node<Expr> bytes, Node<Expr> offset, std::optional<bool> lsb) {
+                                   Node<Expr> bytes, Node<Expr> offset, std::optional<bool> little) {
         auto& a = c.a;
         if (targets.size() != g.fields.size()) {
             return nullref;
         }
         const char* why = nullptr;
         Order order;
-        auto ms = members_of(c, g, &why, &order, lsb);
+        auto ms = members_of(c, g, &why, &order, little);
         if (ms.empty()) {
             return nullref;
         }
@@ -713,14 +780,14 @@ namespace brgen::nast::lowering {
     }
 
     Node<Body> bit_group_encode_as(Context& c, const BitGroup& g, std::span<const Node<Expr>> targets,
-                                   Node<Expr> bytes, Node<Expr> offset, std::optional<bool> lsb) {
+                                   Node<Expr> bytes, Node<Expr> offset, std::optional<bool> little) {
         auto& a = c.a;
         if (targets.size() != g.fields.size()) {
             return nullref;
         }
         const char* why = nullptr;
         Order order;
-        auto ms = members_of(c, g, &why, &order, lsb);
+        auto ms = members_of(c, g, &why, &order, little);
         if (ms.empty()) {
             return nullref;
         }
@@ -1017,9 +1084,67 @@ namespace brgen::nast::lowering {
             return "?";
         }
 
+        // config.type を当てられない format の field を 1 つずつ読むと、書かれた順に従えないなら
+        // その理由。従えるなら null。1 バイトなら順は 1 つしか無い。
+        const char* one_by_one_refusal(Context& c, Node<Format> fmt, const WordFormat& word) {
+            if (!word.type || word.type.ref(c.a)->bit_size <= 8) {
+                return nullptr;
+            }
+            auto written = word.type.ref(c.a)->endian;
+            const char* why = nullptr;
+            visit_all(c.a, fmt.ref(c.a)->body, [&](NodeAny n) {
+                if (why || n.as_any<Format>()) {
+                    return false;
+                }
+                auto f = n.as_any<Field>();
+                auto* fe = f ? c.tables.table<FieldEndian>().get(f) : nullptr;
+                if (!fe) {
+                    return true;
+                }
+                if (written != Endian::unspec && (fe->dynamic || fe->endian != written)) {
+                    why = "config.type cannot be applied, and the fields read one by one would not follow the byte order of config.type";
+                }
+                else if (fe->bit_order_dynamic ||
+                         (fe->bit_order != BitOrder::unspec &&
+                          (fe->dynamic || fe->endian != (fe->bit_order == BitOrder::lsb ? Endian::little : Endian::big)))) {
+                    why = "config.type cannot be applied, and the fields read one by one would not follow both input.endian and input.bit_order";
+                }
+                return !why;
+            });
+            return why;
+        }
+
         struct LayoutWalk {
             Context& c;
             BitLayout& out;
+
+            // config.type の format: 全部の field で 1 つの群。
+            void place_word(const WordFormat& word) {
+                BitGroup g{.fields = word.fields, .word = word.type};
+                for (auto f : g.fields) {
+                    g.bits += fixed_bits(c, f).value_or(0);
+                }
+                const char* why = nullptr;
+                if (g.bits != word.type.ref(c.a)->bit_size) {
+                    why = "the bits of the fields do not add up to the width of config.type";
+                }
+                else if (g.bits % 8 != 0) {
+                    why = "config.type is not a whole number of bytes";
+                }
+                else {
+                    why = bit_group_refusal(c, g);
+                }
+                for (std::size_t m = 0; m < g.fields.size(); m++) {
+                    if (why) {
+                        refuse(g.fields[m], why);
+                        continue;
+                    }
+                    out.places.try_emplace(g.fields[m].id(), BitPlace{.kind = BitPlace::Kind::flat, .group = 0, .member = m});
+                }
+                if (!why) {
+                    out.flat.push_back(std::move(g));
+                }
+            }
 
             void refuse(Node<Field> f, const char* why) {
                 out.places.try_emplace(f.id(), BitPlace{.kind = BitPlace::Kind::refused, .why = why});
@@ -1159,8 +1284,102 @@ namespace brgen::nast::lowering {
             return out;
         }
         LayoutWalk w{c, out};
+        auto word = word_format(c, fmt);
+        if (word && word->not_applied.empty()) {
+            w.place_word(*word);
+            return out;
+        }
+        if (auto why = word ? one_by_one_refusal(c, fmt, *word) : nullptr) {
+            visit_all(c.a, fmt.ref(c.a)->body, [&](NodeAny n) {
+                if (n.as_any<Format>()) {
+                    return false;
+                }
+                if (auto f = n.as_any<Field>()) {
+                    w.refuse(f, why);
+                }
+                return true;
+            });
+            return out;
+        }
         w.walk(fmt.ref(c.a)->body, nullptr);
         return out;
+    }
+
+    std::optional<WordFormat> word_format(Context& c, Node<Format> fmt) {
+        auto& a = c.a;
+        auto body = fmt ? fmt.ref(a)->body : Node<Body>{};
+        if (!body) {
+            return std::nullopt;
+        }
+        std::optional<WordFormat> out;
+        std::vector<Node<Field>> body_fields;
+        std::string why;
+        auto because = [&](std::string reason) {
+            if (why.empty()) {
+                why = std::move(reason);
+            }
+        };
+        for (auto& s : body.ref(a)->statements) {
+            if (auto meta = s.as_any<Metadata>()) {
+                if (meta.ref(a)->name != "config.type") {
+                    continue;
+                }
+                out.emplace();
+                auto args = meta.ref(a)->arguments;
+                auto value = args && args.ref(a)->arguments.size() == 1 ? args.ref(a)->arguments[0].ref(a)->value : Node<Expr>{};
+                auto lit = value.as_any<TypeLiteral>();
+                out->type = lit ? strip_wrappers(a, lit.ref(a)->literal).as_any<IntType>() : Node<IntType>{};
+                continue;
+            }
+            auto f = s.as_any<Field>();
+            if (!f) {
+                if (!is_transparent(c, s)) {
+                    because(std::format("it has a statement of the kind {}", to_string(s.type())));
+                }
+                continue;
+            }
+            if (!is_layout_field(a, f)) {
+                continue;
+            }
+            auto name = name_of(a, f);
+            auto type = strip_wrappers(a, f.ref(a)->type);
+            if (auto e = type.as_any<EnumType>()) {
+                auto base = e.ref(a)->base;
+                type = base ? strip_wrappers(a, base.ref(a)->base_type) : Node<Type>{};
+            }
+            if (!type.as_any<IntType>()) {
+                because(std::format("field {} is not an integer of a fixed size", name.empty() ? "(no name)" : name));
+            }
+            else if (field_args(a, f).named) {
+                because(std::format("field {} has arguments other than its values", name.empty() ? "(no name)" : name));
+            }
+            if (why.empty()) {
+                body_fields.push_back(f);
+            }
+        }
+        if (!out) {
+            return std::nullopt;
+        }
+        if (!out->type) {
+            why = "config.type is not an integer of a fixed size";
+        }
+        else if (out->type.ref(a)->bit_size > 64) {
+            why = std::format("config.type has {} bits; up to 64 are supported", out->type.ref(a)->bit_size);
+        }
+        else if (body_fields.empty()) {
+            because("it has no field");
+        }
+        out->fields = std::move(body_fields);
+        out->not_applied = std::move(why);
+        return out;
+    }
+
+    std::string word_format_note(Context& c, Node<Format> fmt) {
+        auto word = word_format(c, fmt);
+        if (!word || word->not_applied.empty()) {
+            return {};
+        }
+        return std::format("config.type of {} is not applied, the fields are read one by one: {}", name_of(c.a, fmt), word->not_applied);
     }
 
     std::vector<BitGroupMember> nested_bit_members(Context& c, Node<Field> f) {

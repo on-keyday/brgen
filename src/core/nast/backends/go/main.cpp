@@ -3911,7 +3911,7 @@ namespace {
         std::set<std::string> value_uses;  // スライス越しでないもの (再帰すると Go の型にならない)
         std::set<std::string> fns;         // 呼ぶ fn (Go の名前)
         std::set<std::string> consts;      // 使うトップレベルの定数 (Go の名前)
-        std::string note;  // 型だけを出した理由
+        std::string note;  // 使う人に伝える文 (型だけを出した、config.type を当てていない)
     };
 
     void names_in(std::string_view type, std::set<std::string>& out) {
@@ -4005,8 +4005,9 @@ namespace {
             each_arm_member(shape, [&](const Member& m, const VariantArm&) { use(m.type, noheap); });
         };
         if (auto bits = lowering::bits_without_codec(p.lc, fmt)) {
-            Emitted out{.note = lowering::no_codec_message(name, *bits)};
-            out.w.writeln("// ", out.note, ".");
+            auto why = lowering::no_codec_message(name, *bits);
+            Emitted out{.note = why + "; only its type is generated"};
+            out.w.writeln("// ", why, ".");
             out.w.writeln("// The format that holds it reads and writes its fields.");
             out.w.writeln("type ", name, " struct {");
             {
@@ -4125,6 +4126,7 @@ namespace {
              {"b, err := t.Append(nil)", "if err != nil {", "\treturn err", "}", "_, err = w.Write(b)"}, "return err");
 
         Emitted out{.w = std::move(w), .fns = p.called, .consts = p.consts};
+        out.note = lowering::word_format_note(p.lc, fmt);
         for (auto* v : {&dec_states, &enc_states}) {
             for (auto sv : *v) {
                 if (auto t = p.type_name(sv.ref(a)->type)) {
@@ -4650,7 +4652,7 @@ NAST_BACKEND_ENTRY(GoConfig) {
             body.writeln();
             if (d.out) {
                 if (!d.out->note.empty()) {
-                    report(std::format("{}: {}; only its type is generated", d.at, d.out->note));
+                    report(std::format("{}: {}", d.at, d.out->note));
                 }
                 body.write(std::move(d.out->w));
                 continue;

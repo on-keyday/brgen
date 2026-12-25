@@ -5,6 +5,7 @@
 #include <map>
 #include <optional>
 #include <span>
+#include <string>
 #include <vector>
 
 // バイト境界に乗らない field の並び (ビット群) を 1 つの整数としてまとめて
@@ -39,6 +40,10 @@
 // 群の中の format (`flags :Flags`、Flags は u1 が並ぶ) も同じで、中の field ごとに 1 つに
 // なり、書き先が `flags.a` になる。中が field だけの format に限る: 検査や分岐は、群を
 // まとめて読む形では置く所が無いので断る。順も群と同じでなければ断る。
+//
+// `config.type = uN` の付いた format (ADR 0052) は、format 全体で 1 つの平らな群になる
+// (WordFormat)。違うのは順だけで、整数を読む byte の順と、bit を field に渡す順を別々に
+// 持つ (上の「非対角は組まない」が当たらない)。
 
 namespace brgen::nast::lowering {
 
@@ -65,7 +70,21 @@ namespace brgen::nast::lowering {
         Close close = Close::flat;
         std::vector<Node<Field>> fields;
         std::uint64_t bits = 0;
+        // config.type の format の群なら、その整数の型。ほかは null
+        Node<IntType> word;
     };
+
+    // 直下に `config.type = uN` のある format。整数と enum の field だけでできていれば、
+    // 全体を 1 つの整数として読み書きする。対象の範囲は ebmgen (ADR 0052) と同じ。
+    struct WordFormat {
+        Node<IntType> type;              // 固定幅の整数でなければ null
+        std::vector<Node<Field>> fields;
+        std::string not_applied;         // 1 つの整数にできず、field を 1 つずつ読む理由。できるなら空
+    };
+    // config.type が無ければ空。
+    std::optional<WordFormat> word_format(Context& c, Node<Format> fmt);
+    // config.type を当てられないことを、使う人に伝える文。当てられるか、無ければ空。
+    std::string word_format_note(Context& c, Node<Format> fmt);
 
     // Body の中のビット群を並び順に返す。閉じなかった群も閉じ方つきで返す。
     // バイト境界に乗る field が単独で並んでいるところは群にならない。
@@ -220,6 +239,7 @@ namespace brgen::nast::lowering {
         bool lsb = false;
         // bit 順が実行時か target で決まるバイト順に従う 1 バイトの群。lsb / shift は
         // msb の形で、読み書きの文 (lower_bit_group_*) は IsLittleEndian で両方に分ける。
+        // config.type の群では 2 バイト以上のこともあり、byte の順も両方に分ける。
         bool follows_byte_order = false;
         std::vector<BitGroupMember> members;
     };
