@@ -1,0 +1,198 @@
+/*license*/
+#pragma once
+#include <string_view>
+
+namespace CODEGEN_NAMESPACE {
+
+    // What every generated file has before its formats (--no-runtime leaves it out, for a second
+    // file of the same module). An integer in an expression is an Int (64 bits): a field, a
+    // parameter and an element of an array have the type of their width, and are converted where
+    // they are read and written. A u64 is its bits in an Int.
+    constexpr std::string_view swift_runtime = R"SWIFT(public struct BgnError: Error, CustomStringConvertible {
+    public let message: String
+    public init(_ message: String) { self.message = message }
+    public var description: String { message }
+}
+
+public final class BgnReader {
+    public let data: [UInt8]
+    public var pos: Int
+
+    public init(_ data: [UInt8], _ pos: Int = 0) throws {
+        if pos < 0 || pos > data.count {
+            throw BgnError("the offset \(pos) is not in the data")
+        }
+        self.data = data
+        self.pos = pos
+    }
+
+    public func remaining() -> Int { data.count - pos }
+
+    public func read(_ n: Int) throws -> [UInt8] {
+        let rest = data.count - pos
+        if n < 0 || n > rest {
+            throw BgnError("unexpected EOF: need \(n) bytes but got \(rest)")
+        }
+        let s = Array(data[pos..<(pos + n)])
+        pos += n
+        return s
+    }
+
+    // An unsigned integer of n bytes (1 to 8): one of 8 bytes is its bits
+    public func uint(_ n: Int, _ le: Bool) throws -> Int {
+        let s = try read(n)
+        var v: UInt64 = 0
+        for i in 0..<n {
+            v = (v << 8) | UInt64(s[le ? n - 1 - i : i])
+        }
+        return Int(truncatingIfNeeded: v)
+    }
+
+    public func int(_ n: Int, _ le: Bool) throws -> Int {
+        let v = try uint(n, le)
+        let unused = 64 - n * 8
+        return (v << unused) >> unused
+    }
+
+    public func float(_ n: Int, _ le: Bool) throws -> Double {
+        let bits = try uint(n, le)
+        return n == 4 ? Double(Float(bitPattern: UInt32(truncatingIfNeeded: bits))) : Double(bitPattern: UInt64(truncatingIfNeeded: bits))
+    }
+}
+
+public final class BgnWriter {
+    public var data: [UInt8] = []
+
+    public init() {}
+
+    public func size() -> Int { data.count }
+
+    public func write(_ b: [UInt8]) { data.append(contentsOf: b) }
+
+    // The low n bytes of v: encode has checked that the value of the field fits in them
+    public func uint(_ v: Int, _ n: Int, _ le: Bool) {
+        var s = [UInt8](repeating: 0, count: n)
+        var x = UInt64(truncatingIfNeeded: v)
+        for i in 0..<n {
+            s[le ? i : n - 1 - i] = UInt8(truncatingIfNeeded: x)
+            x >>= 8
+        }
+        data.append(contentsOf: s)
+    }
+
+    public func float(_ v: Double, _ n: Int, _ le: Bool) {
+        uint(n == 4 ? Int(Float(v).bitPattern) : Int(truncatingIfNeeded: v.bitPattern), n, le)
+    }
+}
+
+public enum Bgn {
+    public static func at<T>(_ a: [T], _ i: Int) throws -> T {
+        if i < 0 || i >= a.count {
+            throw BgnError("index \(i) is out of range: the length is \(a.count)")
+        }
+        return a[i]
+    }
+
+    // The index, to assign to the element
+    public static func idx<T>(_ a: [T], _ i: Int) throws -> Int {
+        if i < 0 || i >= a.count {
+            throw BgnError("index \(i) is out of range: the length is \(a.count)")
+        }
+        return i
+    }
+
+    // the first n bytes, to write
+    public static func head(_ a: [UInt8], _ n: Int) throws -> [UInt8] {
+        if n < 0 || n > a.count {
+            throw BgnError("need \(n) bytes but the length is \(a.count)")
+        }
+        return Array(a[0..<n])
+    }
+
+    public static func fill<T>(_ n: Int, _ make: () throws -> T) rethrows -> [T] {
+        var a: [T] = []
+        for _ in 0..<n {
+            a.append(try make())
+        }
+        return a
+    }
+
+    public static func unwrap<T>(_ x: T?) throws -> T {
+        guard let v = x else {
+            throw BgnError("the value is not set")
+        }
+        return v
+    }
+
+    public static func cast<T>(_ x: Any?, _ t: T.Type) throws -> T {
+        guard let v = x as? T else {
+            throw BgnError("the union field does not hold \(T.self)")
+        }
+        return v
+    }
+
+    // / and % round to zero, as in C
+    public static func div(_ a: Int, _ b: Int) throws -> Int {
+        if b == 0 {
+            throw BgnError("division by zero")
+        }
+        return a.dividedReportingOverflow(by: b).partialValue
+    }
+
+    public static func mod(_ a: Int, _ b: Int) throws -> Int {
+        if b == 0 {
+            throw BgnError("division by zero")
+        }
+        return a.remainderReportingOverflow(dividingBy: b).partialValue
+    }
+
+    // the order, the division and >> of two u64
+    public static func ult(_ a: Int, _ b: Int) -> Bool {
+        UInt64(truncatingIfNeeded: a) < UInt64(truncatingIfNeeded: b)
+    }
+
+    public static func udiv(_ a: Int, _ b: Int) throws -> Int {
+        if b == 0 {
+            throw BgnError("division by zero")
+        }
+        return Int(truncatingIfNeeded: UInt64(truncatingIfNeeded: a) / UInt64(truncatingIfNeeded: b))
+    }
+
+    public static func umod(_ a: Int, _ b: Int) throws -> Int {
+        if b == 0 {
+            throw BgnError("division by zero")
+        }
+        return Int(truncatingIfNeeded: UInt64(truncatingIfNeeded: a) % UInt64(truncatingIfNeeded: b))
+    }
+
+    public static func shr(_ a: Int, _ n: Int) -> Int {
+        Int(truncatingIfNeeded: UInt64(truncatingIfNeeded: a) >> UInt64(truncatingIfNeeded: n))
+    }
+
+    // an integer of a float that has no fraction
+    public static func int(_ x: Double) throws -> Int {
+        // (Int(exactly:) calls trunc of libm, which a program without Foundation does not link)
+        guard x >= -9.2233720368547758e18 && x < 9.2233720368547758e18 else {
+            throw BgnError("not an integer: \(x)")
+        }
+        let v = Int(x)
+        guard Double(v) == x else {
+            throw BgnError("not an integer: \(x)")
+        }
+        return v
+    }
+
+    // the float of the bits of an f32 or an f64, and the bits of the float
+    public static func f32(_ bits: Int) -> Double { Double(Float(bitPattern: UInt32(truncatingIfNeeded: bits))) }
+    public static func f64(_ bits: Int) -> Double { Double(bitPattern: UInt64(truncatingIfNeeded: bits)) }
+    public static func f32bits(_ v: Double) -> Int { Int(Float(v).bitPattern) }
+    public static func f64bits(_ v: Double) -> Int { Int(truncatingIfNeeded: v.bitPattern) }
+
+    // the float of a u64
+    public static func u2f(_ v: Int) -> Double { Double(UInt64(truncatingIfNeeded: v)) }
+
+    public static func le() -> Bool { 1.littleEndian == 1 }
+}
+)SWIFT";
+
+}  // namespace CODEGEN_NAMESPACE
