@@ -56,7 +56,7 @@ namespace brgen::vm {
         }
 
         size_t add_static(const Value& value) {
-            auto index = pc();
+            auto index = code.static_data.size();
             code.static_data.push_back(value);
             return index;
         }
