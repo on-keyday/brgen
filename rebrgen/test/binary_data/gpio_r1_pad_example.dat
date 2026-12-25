@@ -1,0 +1,1 @@
+96 00 00 00 # an example pad register: OD (7) 1, IE (6) 0, DRIVE (5:4) 1, PUE (3) 0, PDE (2) 1, SCHMITT (1) 1, SLEWFAST (0) 0

@@ -190,6 +190,347 @@ namespace ebmgen {
         return if_stmt;
     }
 
+    static std::string field_name(const ast::Field& field) {
+        return field.ident ? field.ident->ident : "(no name)";
+    }
+
+    static bool is_unbounded_array(const ast::Field& field) {
+        auto array = ast::as<ast::ArrayType>(field.field_type);
+        return array && ast::is_any_range(array->length);
+    }
+
+    static bool has_values(const ast::Field& field) {
+        return field.arguments && !field.arguments->arguments.empty();
+    }
+
+    // The integer behind an integer or enum type whose length is a whole number of bytes.
+    static std::shared_ptr<ast::IntType> underlying_byte_int(std::shared_ptr<ast::Type> type) {
+        while (true) {
+            if (auto ident = ast::as<ast::IdentType>(type)) {
+                type = ident->base.lock();
+            }
+            else if (auto enum_ = ast::as<ast::EnumType>(type)) {
+                auto base = enum_->base.lock();
+                type = base ? base->base_type : nullptr;
+            }
+            else {
+                break;
+            }
+        }
+        auto int_type = ast::as<ast::IntType>(type);
+        if (!int_type || !int_type->bit_size) {
+            return nullptr;
+        }
+        const auto bits = *int_type->bit_size;
+        return bits == 8 || bits == 16 || bits == 32 || bits == 64 ? ast::cast_to<ast::IntType>(type) : nullptr;
+    }
+
+    // `content :[..]u8`, fields of a fixed length, `zeros :[..]T(v)` as the last field
+    // (docs/decisions/0055).
+    struct TrailingRepeat {
+        std::shared_ptr<ast::Field> field;       // zeros
+        std::shared_ptr<ast::Type> element;      // T
+        std::shared_ptr<ast::IntType> integer;   // the integer behind T
+        std::shared_ptr<ast::Field> previous;    // the field in front of zeros, maybe content
+        size_t fixed_bytes = 0;                  // between content and zeros
+        size_t element_bytes() const {
+            return *integer->bit_size / 8;
+        }
+    };
+
+    static expected<std::optional<TrailingRepeat>> find_trailing_repeat(const std::shared_ptr<ast::Field>& content) {
+        if (!is_unbounded_array(*content) || content->follow == ast::Follow::constant) {
+            return std::nullopt;
+        }
+        size_t fixed_bits = 0;
+        auto previous = content;
+        for (auto next = content->next.lock(); next; previous = next, next = next->next.lock()) {
+            if (!is_unbounded_array(*next)) {
+                const auto& args = next->arguments;
+                if (!next->field_type->bit_size || (args && (args->sub_byte_length || args->sub_byte_expr || args->alignment_value || args->peek))) {
+                    return std::nullopt;
+                }
+                fixed_bits += *next->field_type->bit_size;
+                continue;
+            }
+            if (next->follow != ast::Follow::end || !has_values(*next)) {
+                return std::nullopt;
+            }
+            if (has_values(*content)) {
+                return unexpect_error("field {}: two `[..]` with a value ({} and {}) cannot be told apart", field_name(*content), field_name(*content), field_name(*next));
+            }
+            if (fixed_bits % 8 != 0) {
+                return unexpect_error("field {}: the fields between {} and {} have {} bits, which is not a whole number of bytes", field_name(*next), field_name(*content), field_name(*next), fixed_bits);
+            }
+            auto element = ast::as<ast::ArrayType>(next->field_type)->element_type;
+            auto integer = underlying_byte_int(element);
+            if (!integer) {
+                return unexpect_error("field {}: the elements of a `[..]` that ends the input after another `[..]` have to be integers or enums of 8, 16, 32 or 64 bits", field_name(*next));
+            }
+            return TrailingRepeat{next, element, integer, previous, fixed_bits / 8};
+        }
+        return std::nullopt;
+    }
+
+    static expected<ebm::Endian> static_byte_order(ConverterContext& ctx, const ast::Field& field, const ast::IntType& type) {
+        MAYBE(attr, ctx.state().get_io_attribute(ebm::Endian(type.endian), type.is_signed, *type.bit_size));
+        if (attr.endian() != ebm::Endian::big && attr.endian() != ebm::Endian::little) {
+            return unexpect_error("field {}: the byte order has to be known at the generation to find a run of values at the end of the input", field_name(field));
+        }
+        return attr.endian();
+    }
+
+    // The number of bytes after content, i.e. the fixed fields and the run of v:
+    //    rest = peek(remaining)
+    //    run = 0
+    //    for:
+    //        if remaining - run < sizeof(T): break
+    //        start = remaining - run - sizeof(T)
+    //        if !(T(rest[start..]) == v): break
+    //        run = run + sizeof(T)
+    //    run + fixed_bytes
+    static expected<ebm::ExpressionRef> scan_trailing_repeat(ConverterContext& ctx, const TrailingRepeat& repeat, ebm::IOData& io_desc, std::vector<ebm::StatementRef>& pre_statements) {
+        const auto element_bytes = repeat.element_bytes();
+        auto byte_order = ebm::Endian::big;
+        if (element_bytes > 1) {
+            MAYBE(order, static_byte_order(ctx, *repeat.field, *repeat.integer));
+            byte_order = order;
+            ctx.state().set_trailing_repeat_order(repeat.field.get(), order);
+        }
+        EBMU_COUNTER_TYPE(counter_type);
+        EBMU_BOOL_TYPE(bool_type);
+        EBMU_U8(u8_t);
+        EBMU_INT_LITERAL(zero, 0);
+        EBMU_INT_LITERAL(width, element_bytes);
+        EBM_GET_REMAINING_BYTES(remaining_now, ebm::StreamType::INPUT, io_desc.io_ref);
+        EBM_DEFINE_ANONYMOUS_VARIABLE(remaining, counter_type, remaining_now);
+        ebm::TypeBody rest_body;
+        rest_body.kind = ebm::TypeKind::VECTOR;
+        rest_body.element_type(u8_t);
+        EBMA_ADD_TYPE(rest_type, std::move(rest_body));
+        EBM_DEFAULT_VALUE(rest_default, rest_type);
+        EBM_DEFINE_ANONYMOUS_VARIABLE(rest, rest_type, rest_default);
+        MAYBE(size, make_dynamic_size(remaining, ebm::SizeUnit::BYTE_DYNAMIC));
+        auto peek_io = make_io_data(io_desc.io_ref, from_weak(io_desc.field), rest, rest_type, io_desc.attribute, size);
+        peek_io.attribute.is_peek(true);
+        EBM_READ_DATA(peek, std::move(peek_io));
+        EBM_CAST(run_init, counter_type, u8_t, zero);
+        EBM_DEFINE_ANONYMOUS_VARIABLE(run, counter_type, run_init);
+
+        MAYBE(loop_id, ctx.repository().new_statement_id());
+        EBM_BREAK(break_stmt, loop_id);
+        EBM_BINARY_OP(left, ebm::BinaryOp::sub, counter_type, remaining, run);
+        EBM_BINARY_OP(too_few, ebm::BinaryOp::less, bool_type, left, width);
+        EBM_IF_STATEMENT(stop_at_start, too_few, break_stmt, {});
+        EBM_BINARY_OP(start, ebm::BinaryOp::sub, counter_type, left, width);
+
+        EBMU_UINT_TYPE(raw_type, element_bytes * 8);
+        ebm::ExpressionRef raw;
+        for (size_t i = 0; i < element_bytes; i++) {
+            auto index = start;
+            if (i != 0) {
+                EBMU_INT_LITERAL(offset, i);
+                EBM_BINARY_OP(moved, ebm::BinaryOp::add, counter_type, start, offset);
+                index = moved;
+            }
+            EBM_INDEX(byte, u8_t, rest, index);
+            if (element_bytes == 1) {
+                raw = byte;
+                break;
+            }
+            EBMU_INT_LITERAL(shift, 8 * (byte_order == ebm::Endian::big ? element_bytes - 1 - i : i));
+            EBM_CAST(wide, raw_type, u8_t, byte);
+            EBM_BINARY_OP(shifted, ebm::BinaryOp::left_shift, raw_type, wide, shift);
+            if (i == 0) {
+                raw = shifted;
+            }
+            else {
+                EBM_BINARY_OP(joined, ebm::BinaryOp::bit_or, raw_type, raw, shifted);
+                raw = joined;
+            }
+        }
+        EBMA_CONVERT_TYPE(integer_type, repeat.integer);
+        EBMA_CONVERT_TYPE(element_type, repeat.element);
+        EBM_CAST(integer, integer_type, raw_type, raw);
+        EBM_CAST(element, element_type, integer_type, integer);
+        MAYBE(matches, is_one_of_arguments(ctx, *repeat.field, element));
+        EBM_UNARY_OP(differs, ebm::UnaryOp::logical_not, bool_type, matches);
+        EBM_IF_STATEMENT(stop_at_other, differs, break_stmt, {});
+        EBM_BINARY_OP(longer, ebm::BinaryOp::add, counter_type, run, width);
+        EBM_ASSIGNMENT(grow, run, longer);
+        ebm::Block loop_body;
+        append(loop_body, stop_at_start);
+        append(loop_body, stop_at_other);
+        append(loop_body, grow);
+        EBM_BLOCK(loop_body_ref, std::move(loop_body));
+        ebm::LoopStatement loop_stmt;
+        loop_stmt.loop_type = ebm::LoopType::INFINITE;
+        loop_stmt.body = loop_body_ref;
+        EBMA_ADD_STATEMENT(loop, loop_id, make_loop(std::move(loop_stmt)));
+        for (auto stmt : {remaining_def, rest_def, peek, run_def, loop}) {
+            pre_statements.push_back(stmt);
+        }
+        EBMU_INT_LITERAL(fixed, repeat.fixed_bytes);
+        EBM_BINARY_OP(tail_size, ebm::BinaryOp::add, counter_type, run, fixed);
+        return tail_size;
+    }
+
+    // `input.endian` may change between the field in front of the run and the run, so the
+    // order is recorded where that field is written.
+    static void record_byte_order(ConverterContext& ctx, const ast::Field& field) {
+        auto next = field.next.lock();
+        if (!next || !is_unbounded_array(*next) || !has_values(*next)) {
+            return;
+        }
+        auto type = field.field_type;
+        while (auto array = ast::as<ast::ArrayType>(type)) {
+            type = array->element_type;
+        }
+        auto integer = underlying_byte_int(type);
+        if (!integer || *integer->bit_size == 8) {
+            return;
+        }
+        if (auto order = static_byte_order(ctx, field, *integer)) {
+            ctx.state().set_trailing_repeat_order(&field, *order);
+        }
+    }
+
+    static expected<ebm::Endian> written_byte_order(ConverterContext& ctx, const ast::Field& field) {
+        auto order = ctx.state().get_trailing_repeat_order(&field);
+        if (!order) {
+            return unexpect_error("field {}: the byte order has to be known at the generation to check that it does not end with the value of the elements after it", field_name(field));
+        }
+        return *order;
+    }
+
+    // The last element_bytes bytes that `value` of `type` is written as, as a value of the
+    // integer behind T. nullopt if they are not known here.
+    static expected<std::optional<ebm::ExpressionRef>> last_bytes_of(ConverterContext& ctx, const TrailingRepeat& repeat, const std::shared_ptr<ast::Type>& type, ebm::ExpressionRef value) {
+        std::shared_ptr<ast::Type> element;
+        std::optional<size_t> length;
+        if (auto array = ast::as<ast::ArrayType>(type)) {
+            element = array->element_type;
+            length = array->length_value;
+        }
+        else if (ast::as<ast::StrLiteralType>(type)) {
+            element = std::make_shared<ast::IntType>(type->loc, 8, ast::Endian::unspec, false);
+            length = *type->bit_size / 8;
+        }
+        if (element) {
+            if (!length || *length == 0) {
+                return std::nullopt;
+            }
+            EBMA_CONVERT_TYPE(element_type, element);
+            EBMU_INT_LITERAL(last, *length - 1);
+            EBM_INDEX(item, element_type, value, last);
+            return last_bytes_of(ctx, repeat, element, item);
+        }
+        auto integer = underlying_byte_int(type);
+        const auto element_bits = *repeat.integer->bit_size;
+        if (!integer || (*integer->bit_size != element_bits && element_bits != 8)) {
+            return std::nullopt;
+        }
+        EBMA_CONVERT_TYPE(from_type, type);
+        EBMA_CONVERT_TYPE(integer_type, integer);
+        EBMA_CONVERT_TYPE(to_type, repeat.integer);
+        EBM_CAST(as_integer, integer_type, from_type, value);
+        if (*integer->bit_size == element_bits) {
+            if (element_bits != 8) {
+                MAYBE(order, written_byte_order(ctx, *repeat.previous));
+                MAYBE(element_order, static_byte_order(ctx, *repeat.field, *repeat.integer));
+                if (order != element_order) {
+                    return std::nullopt;
+                }
+            }
+            EBM_CAST(same_width, to_type, integer_type, as_integer);
+            return same_width;
+        }
+        // one byte of a longer integer
+        MAYBE(order, written_byte_order(ctx, *repeat.previous));
+        const auto bits = *integer->bit_size;
+        EBMU_UINT_TYPE(raw_type, bits);
+        EBMU_U8(u8_t);
+        EBM_CAST(raw, raw_type, integer_type, as_integer);
+        if (order == ebm::Endian::little) {
+            EBMU_INT_LITERAL(shift, bits - 8);
+            EBM_BINARY_OP(shifted, ebm::BinaryOp::right_shift, raw_type, raw, shift);
+            raw = shifted;
+        }
+        EBMU_INT_LITERAL(mask, 0xff);
+        EBM_BINARY_OP(masked, ebm::BinaryOp::bit_and, raw_type, raw, mask);
+        EBM_CAST(byte, u8_t, raw_type, masked);
+        EBM_CAST(last_byte, to_type, u8_t, byte);
+        return last_byte;
+    }
+
+    // Decode takes as many elements for `field` as there are. If the bytes in front of it
+    // are one more of them, what is written here is read back with another border.
+    expected<std::optional<ebm::StatementRef>> check_trailing_repeat_border(ConverterContext& ctx, const std::shared_ptr<ast::Field>& field, bool is_enc) {
+        if (is_enc) {
+            record_byte_order(ctx, *field);
+        }
+        auto belong = field->belong_struct.lock();
+        if (!belong || !is_unbounded_array(*field) || !has_values(*field)) {
+            return std::nullopt;
+        }
+        std::optional<TrailingRepeat> repeat;
+        for (auto& member : belong->fields) {
+            if (auto content = ast::as<ast::Field>(member); content && member != field && is_unbounded_array(*content)) {
+                MAYBE(found, find_trailing_repeat(ast::cast_to<ast::Field>(member)));
+                if (found && found->field == field) {
+                    repeat = found;
+                    break;
+                }
+            }
+        }
+        if (!repeat) {
+            return std::nullopt;
+        }
+        if (!is_enc) {
+            if (auto used = ctx.state().get_trailing_repeat_order(field.get())) {
+                MAYBE(order, static_byte_order(ctx, *field, *repeat->integer));
+                if (order != *used) {
+                    return unexpect_error("field {}: the byte order must not change between the `[..]` in front of it and here", field_name(*field));
+                }
+            }
+            return std::nullopt;
+        }
+        const auto& previous = repeat->previous;
+        MAYBE(previous_ref, ctx.state().is_visited(previous, GenerateType::Normal));
+        MAYBE(value, ctx.state().get_self_ref_for_id(previous_ref));
+        EBMU_BOOL_TYPE(bool_type);
+        auto assert_differs = [&](const std::shared_ptr<ast::Type>& type, ebm::ExpressionRef target) -> expected<ebm::StatementRef> {
+            MAYBE(last, last_bytes_of(ctx, *repeat, type, target));
+            if (!last) {
+                return unexpect_error("field {}: decode takes every element at the end of the input that has its value, but it cannot be checked on encode that {} does not end with one; {} has to end with an integer or an enum of {} bits{}",
+                                      field_name(*field), field_name(*previous), field_name(*previous), *repeat->integer->bit_size, repeat->element_bytes() == 1 ? " or of more whole bytes" : " in the same byte order");
+            }
+            EBMA_CONVERT_TYPE(integer_type, repeat->integer);
+            EBMA_CONVERT_TYPE(element_type, repeat->element);
+            EBM_CAST(element, element_type, integer_type, *last);
+            MAYBE(matches, is_one_of_arguments(ctx, *field, element));
+            EBM_UNARY_OP(differs, ebm::UnaryOp::logical_not, bool_type, matches);
+            return assert_statement(ctx, differs);
+        };
+        if (!is_unbounded_array(*previous)) {
+            MAYBE(check, assert_differs(previous->field_type, value));
+            return check;
+        }
+        // nothing between content and field: the last element of content, if there is one
+        auto element = ast::as<ast::ArrayType>(previous->field_type)->element_type;
+        EBMA_CONVERT_TYPE(content_type, element);
+        EBMU_COUNTER_TYPE(counter_type);
+        EBMU_INT_LITERAL(zero, 0);
+        EBMU_INT_LITERAL(one, 1);
+        EBM_ARRAY_SIZE(length, value);
+        EBM_BINARY_OP(not_empty, ebm::BinaryOp::not_equal, bool_type, length, zero);
+        EBM_BINARY_OP(last_index, ebm::BinaryOp::sub, counter_type, length, one);
+        EBM_INDEX(last, content_type, value, last_index);
+        MAYBE(check, assert_differs(element, last));
+        EBM_IF_STATEMENT(checked, not_empty, check, {});
+        return checked;
+    }
+
     expected<void> DecoderConverter::decode_array_type(ebm::IOData& io_desc, const std::shared_ptr<ast::ArrayType>& aty, ebm::ExpressionRef base_ref, const std::shared_ptr<ast::Field>& field, std::vector<ebm::StatementRef>& pre_statements) {
         EBMA_CONVERT_TYPE(element_type, aty->element_type);
         const auto elem_body = ctx.repository().get_type(element_type);
@@ -243,6 +584,7 @@ namespace ebmgen {
         }
         else if (ast::is_any_range(aty->length)) {
             if (field) {
+                MAYBE(repeat, find_trailing_repeat(field));
                 if (is_alignment_vector(field)) {
                     MAYBE(req_size, get_alignment_requirement(ctx, *field->arguments->alignment_value / 8, ebm::StreamType::INPUT, io_desc.io_ref));
                     MAYBE_VOID(ok, set_dynamic_size(req_size));
@@ -262,9 +604,16 @@ namespace ebmgen {
                     EBM_GET_REMAINING_BYTES(remain_size, ebm::StreamType::INPUT, io_desc.io_ref);
                     MAYBE_VOID(ok, set_dynamic_size(remain_size));
                 }
-                else if (field->eventual_follow == ast::Follow::end && field->follow == ast::Follow::fixed) {
-                    auto tail = field->belong_struct.lock()->fixed_tail_size / 8;
-                    EBMU_INT_LITERAL(last, tail);
+                else if (repeat || (field->eventual_follow == ast::Follow::end && field->follow == ast::Follow::fixed)) {
+                    ebm::ExpressionRef last;
+                    if (repeat) {
+                        MAYBE(tail_size, scan_trailing_repeat(ctx, *repeat, io_desc, pre_statements));
+                        last = tail_size;
+                    }
+                    else {
+                        EBMU_INT_LITERAL(tail, field->belong_struct.lock()->fixed_tail_size / 8);
+                        last = tail;
+                    }
                     EBM_GET_REMAINING_BYTES(remain_bytes, ebm::StreamType::INPUT, io_desc.io_ref);
 
                     if (!is_byte) {
@@ -416,7 +765,8 @@ namespace ebmgen {
                     }
                 }
                 else {
-                    return unexpect_error("Invalid follow type: {}, {}", to_string(field->follow), to_string(field->eventual_follow));
+                    return unexpect_error("field {}: where `[..]` ends is not known (follow: {}, {}); after it there can be nothing, a string literal, fields of a fixed length, or fields of a fixed length and a last field like `[..]u8(0)`",
+                                          field_name(*field), to_string(field->follow), to_string(field->eventual_follow));
                 }
             }
             else {

@@ -1,0 +1,66 @@
+# config.type = u32 on a format: the format is read as one integer in the byte order of
+# input.endian, and input.bit_order gives the bits to the fields (lsb: the first field is the
+# lowest, msb: the highest). Every format below gives a = 3, b = 4, c = 1 for its input.
+
+state Endian:
+    is_big :bool
+
+endian :Endian
+
+format LittleLsb:
+    config.type = u32
+    input.endian = config.endian.little
+    input.bit_order = config.bit_order.lsb
+    a :u24
+    b :u7
+    c :u1
+
+format LittleMsb:
+    config.type = u32
+    input.endian = config.endian.little
+    input.bit_order = config.bit_order.msb
+    c :u1
+    b :u7
+    a :u24
+
+format BigLsb:
+    config.type = u32
+    input.endian = config.endian.big
+    input.bit_order = config.bit_order.lsb
+    a :u24
+    b :u7
+    c :u1
+
+format BigMsb:
+    config.type = u32
+    input.endian = config.endian.big
+    input.bit_order = config.bit_order.msb
+    c :u1
+    b :u7
+    a :u24
+
+# the byte order is known only at run time (little, as the drivers leave is_big false)
+format RuntimeLsb:
+    config.type = u32
+    input.endian = endian.is_big ? config.endian.big : config.endian.little
+    input.bit_order = config.bit_order.lsb
+    a :u24
+    b :u7
+    c :u1
+
+format RuntimeMsb:
+    config.type = u32
+    input.endian = endian.is_big ? config.endian.big : config.endian.little
+    input.bit_order = config.bit_order.msb
+    c :u1
+    b :u7
+    a :u24
+
+# a field with a value and an assert after the fields are checked after the integer is read
+format WithAssert:
+    config.type = ul16
+    input.bit_order = config.bit_order.msb
+    x :u2(1)
+    y :u6
+    reserved :u8
+    reserved == 0

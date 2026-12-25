@@ -10,14 +10,19 @@ width of the field.
 A case is run only where the field of the language can hold the value (STORAGE): a C++
 uint8_t cannot be 256, so there is nothing to check. C, Go, Rust and LLVM keep the
 fields of U and B behind setters, which test/setter_bounds checks; C has the fields of R.
+The formats T* (config.type = u32, ADR 0052) are written as one integer; C keeps their
+fields behind setters too.
 
 Usage (from rebrgen/, after the tools are built into tool/):
 
-    python test/encode_range/run.py [-l python,ruby,ts,java,scala,csharp,cpp,c,lua,php] [--keep] [--ebmgen PATH]
+    python test/encode_range/run.py [-l python,ruby,ts,ts-bigint,java,scala,csharp,cpp,c,lua,php] [--keep] [--ebmgen PATH]
+
+ts-bigint is ebm2ts with --use-bigint, where an integer of more than 32 bits is a bigint.
 """
 
 import argparse
 import os
+import re
 import pathlib as pl
 import shutil
 import subprocess as sp
@@ -26,7 +31,7 @@ import tempfile
 
 HERE = pl.Path(__file__).resolve().parent
 WORK_DIR = HERE.parent.parent
-LANGUAGES = ["python", "ruby", "ts", "java", "scala", "csharp", "cpp", "c", "lua", "php"]
+LANGUAGES = ["python", "ruby", "ts", "ts-bigint", "java", "scala", "csharp", "cpp", "c", "lua", "php"]
 
 # (format, field, index in an array field, value, the encode succeeds)
 CASES = [
@@ -70,24 +75,46 @@ CASES = [
     ("P", "inner.q", None, -4, True),
     ("P", "inner.q", None, 4, False),
     ("P", "inner.q", None, -5, False),
+] + [
+    # config.type = u32 (ADR 0052): the fields are checked before the integer is written
+    (fmt, field, None, value, ok)
+    for fmt in ("TLL", "TLM", "TBL", "TBM", "TRL", "TRM")
+    for field, value, ok in (("k", 16777215, True), ("k", 16777216, False), ("k", -1, False),
+                             ("l", 63, True), ("l", -64, True), ("l", 64, False), ("l", -65, False),
+                             ("m", 1, True), ("m", 2, False), ("m", -1, False))
+] + [
+    # 64 bits: a field alone (W), the one field of a config.type of 64 bits (WTU, WTI), and a field
+    # of a bit group of more than 64 bits (WB); the least, the largest, -1 and 0, and one out
+    (fmt, field, None, value, ok)
+    for fmt, field, signed in (("W", "s", True), ("W", "t", False), ("WTI", "w", True), ("WTU", "v", False), ("WB", "y", False))
+    for value, ok in (((-(1 << 63), True), ((1 << 63) - 1, True), (-1, True), (0, True), ((1 << 63), False), (-(1 << 63) - 1, False))
+                      if signed else
+                      ((0, True), ((1 << 64) - 1, True), ((1 << 64), False), (-1, False)))
 ]
 
 # the values the field of each language can hold: (signed, bits); None: any integer
-S32, U32, S64 = (True, 32), (False, 32), (True, 64)
+S32, U32, S64, U64 = (True, 32), (False, 32), (True, 64), (False, 64)
+# a u64 held in a signed integer of 64 bits as its bits: 2^63 and above are written as negative
+U64_BITS = "u64 as bits"
 INNER = ["inner.p", "inner.k", "inner.q"]
 STORAGE = {
     "python": {},
     "ruby": {},
-    "lua": {},  # an integer of 64 bits
-    "php": {},  # an int of 64 bits
-    "ts": {},
-    "java": {**{f: S32 for f in [*"abcdefgh", *INNER]}, "n": S64},
-    "scala": {**{f: S32 for f in [*"abcdefgh", *INNER]}, "n": S64},
+    "lua": {"s": S64, "w": S64, "t": U64_BITS, "v": U64_BITS, "y": U64_BITS},  # an integer of 64 bits
+    "php": {"s": S64, "w": S64, "t": U64_BITS, "v": U64_BITS, "y": U64_BITS},  # an int of 64 bits
+    # a number: only the integers below 2^53 are exact
+    "ts": {"s": (True, 54), "w": (True, 54), "t": (False, 53), "v": (False, 53), "y": (False, 53)},
+    "ts-bigint": {},
+    "java": {**{f: S32 for f in [*"abcdefghklm", *INNER]}, "n": S64, "s": S64, "w": S64, "t": U64_BITS, "v": U64_BITS, "y": U64_BITS},
+    "scala": {**{f: S32 for f in [*"abcdefghklm", *INNER]}, "n": S64, "s": S64, "w": S64, "t": U64_BITS, "v": U64_BITS, "y": U64_BITS},
     "csharp": {"a": U32, "b": S32, "c": U32, "d": S32, "e": U32, "f": U32, "n": U32, "g": U32, "h": S32,
-               "inner.p": U32, "inner.k": U32, "inner.q": S32},
+               "inner.p": U32, "inner.k": U32, "inner.q": S32,
+               "k": U32, "l": S32, "m": U32, "s": S64, "w": S64, "t": U64, "v": U64, "y": U64},
     "cpp": {"a": U32, "b": S32, "c": (False, 8), "d": (True, 16), "e": (False, 8), "f": (False, 16), "n": U32,
-            "g": (False, 8), "h": (True, 8), "inner.p": (False, 8), "inner.k": (False, 8), "inner.q": (True, 8)},
-    "c": {"c": (False, 8), "d": (True, 16), "e": S32, "f": (False, 16), "n": U32},
+            "g": (False, 8), "h": (True, 8), "inner.p": (False, 8), "inner.k": (False, 8), "inner.q": (True, 8),
+            "k": U32, "l": (True, 8), "m": (False, 8), "s": S64, "w": S64, "t": U64, "v": U64, "y": U64},
+    "c": {"c": (False, 8), "d": (True, 16), "e": S32, "f": (False, 16), "n": U32,
+          "s": S64, "w": S64, "t": U64, "v": U64, "y": U64},
 }
 
 
@@ -97,18 +124,62 @@ def holds(lang: str, field: str, value: int) -> bool:
         return False
     if field not in storage:
         return True
-    signed, bits = storage[field]
+    if storage[field] == U64_BITS:
+        signed, bits = U64
+    else:
+        signed, bits = storage[field]
     low, high = (-(1 << (bits - 1)), (1 << (bits - 1)) - 1) if signed else (0, (1 << bits) - 1)
     return low <= value <= high
+
+
+def stored(lang: str, field: str, value: int) -> int:
+    """The value as the field of the language holds it: a u64 held as its bits is negative from 2^63."""
+    if STORAGE[lang].get(field) == U64_BITS and value >= 1 << 63:
+        return value - (1 << 64)
+    return value
+
+
+def c_literal(value: int) -> str:
+    """An integer literal of C and C++ for any value of i64 and u64."""
+    if value == -(1 << 63):
+        return "(-9223372036854775807LL - 1)"
+    return f"{value}ULL" if value > (1 << 63) - 1 else f"{value}LL"
 
 
 def case_name(fmt, field, index, value) -> str:
     return f"{fmt}.{field}{'' if index is None else f'[{index}]'}={value}"
 
 
+# --no-encode-range-check: the generators leave the checks out. A value that does not fit
+# then either loses its upper bits or meets an error of the language, but a field of a bit
+# group must still not reach its neighbours: it is written as the value cut to its width
+# (REFERENCE case), byte for byte where the runner prints the bytes.
+NO_CHECK = False
+BIT_FIELDS = {"g": (False, 3), "h": (True, 5), "inner.p": (False, 3), "inner.k": (False, 2), "inner.q": (True, 3)}
+REFERENCE = "~cut"
+# the message of the check that the generators write ("g does not fit in 3 bits")
+GENERATED_CHECK = re.compile(r"does not fit in \d+ bits")
+# Lua and PHP: the write of the runtime refuses a value out of the width of what it writes
+# ("8 does not fit in u3"), also of a field of a bit group, as Python's ValueError for a byte.
+# The value is not written, so no neighbour is reached.
+LANGUAGE_REFUSES = {"lua", "php"}
+LANGUAGE_WRITE_CHECK = re.compile(r"-?\d+ does not fit in [ui]\d+")
+
+
+def cut(field: str, value: int) -> int:
+    signed, bits = BIT_FIELDS[field]
+    v = value & ((1 << bits) - 1)
+    return v - (1 << bits) if signed and v >> (bits - 1) else v
+
+
 def cases(lang: str):
-    return [(case_name(fmt, field, index, value), fmt, field, index, value, ok)
-            for fmt, field, index, value, ok in CASES if holds(lang, field, value)]
+    result = [(case_name(fmt, field, index, value), fmt, field, index, value, ok)
+              for fmt, field, index, value, ok in CASES if holds(lang, field, value)]
+    if NO_CHECK:
+        result += [(case_name(fmt, field, index, value) + REFERENCE, fmt, field, index, cut(field, value), True)
+                   for fmt, field, index, value, ok in CASES
+                   if not ok and field in BIT_FIELDS and holds(lang, field, value) and holds(lang, field, cut(field, value))]
+    return result
 
 
 def lvalue(obj: str, field: str, index) -> str:
@@ -118,7 +189,7 @@ def lvalue(obj: str, field: str, index) -> str:
 def run_python(dir: pl.Path, ebm: pl.Path) -> list:
     (dir / "probe.py").write_bytes(generate("python", ebm))
     lines = ["import io", "import probe", "def t(name, make, set_):", "    o = make()", "    set_(o)",
-             "    try:", "        o.encode(io.BytesIO())", "        print('CASE', name, 'ok')",
+             "    try:", "        b = io.BytesIO()", "        o.encode(b)", "        print('CASE', name, 'ok', b.getvalue().hex())",
              "    except Exception as e:", "        print('CASE', name, 'fail', type(e).__name__, e)"]
     for name, fmt, field, index, value, _ in cases("python"):
         owner, _, name_ = field.rpartition(".")
@@ -139,8 +210,13 @@ def run_ruby(dir: pl.Path, ebm: pl.Path) -> list:
     return [["ruby", dir / "main.rb"]]
 
 
-def run_ts(dir: pl.Path, ebm: pl.Path) -> list:
-    (dir / "probe.ts").write_bytes(generate("ts", ebm))
+# the fields of more than 32 bits, a bigint with --use-bigint
+WIDE_FIELDS = {"s", "t", "v", "w", "y"}
+
+
+def run_ts(dir: pl.Path, ebm: pl.Path, bigint: bool = False) -> list:
+    lang = "ts-bigint" if bigint else "ts"
+    (dir / "probe.ts").write_bytes(generate("ts", ebm, ["--use-bigint"] if bigint else []))
     lines = ["import * as m from './probe.ts';",
              "const io = () => ({ view: new DataView(new ArrayBuffer(64)), offset: 0 });",
              "function t(name: string, fmt: string, set: (o: any) => void) {",
@@ -148,29 +224,36 @@ def run_ts(dir: pl.Path, ebm: pl.Path) -> list:
              "    set(o);",
              "    try {", "        (m as any)[fmt + '_encode'](io(), o);", "        console.log(`CASE ${name} ok`);",
              "    } catch (e) {", "        console.log(`CASE ${name} fail ${e}`);", "    }", "}"]
-    for name, fmt, field, index, value, _ in cases("ts"):
-        lines.append(f"t('{name}', '{fmt}', (o) => {{ {lvalue('o', field, index)} = {value}; }});")
+    for name, fmt, field, index, value, _ in cases(lang):
+        literal = f"{value}n" if bigint and field in WIDE_FIELDS else str(value)
+        lines.append(f"t('{name}', '{fmt}', (o) => {{ {lvalue('o', field, index)} = {literal}; }});")
     (dir / "main.ts").write_text("\n".join(lines) + "\n")
     (dir / "package.json").write_text('{"type": "module"}\n')
     return [["node", dir / "main.ts"]]
 
 
 def java_literal(lang: str, field: str, value: int) -> str:
-    return f"{value}L" if STORAGE[lang][field][1] == 64 else str(value)
+    if STORAGE[lang][field] == U64_BITS or STORAGE[lang][field][1] == 64:
+        value = stored(lang, field, value)
+        # -2^63 has no literal of its own: 9223372036854775808L is out of the range of a long
+        return "(-9223372036854775807L - 1L)" if value == -(1 << 63) else f"{value}L"
+    return str(value)
 
 
 def run_java(dir: pl.Path, ebm: pl.Path) -> list:
     (dir / "BgnGenerated.java").write_bytes(generate("java", ebm))
     lines = ["public class Main {",
-             "    static void t(String name, Object o, Runnable set, Runnable encode) {",
+             "    static void t(String name, Object o, Runnable set, java.util.function.Supplier<byte[]> encode) {",
              "        set.run();",
-             "        try {", "            encode.run();", "            System.out.println(\"CASE \" + name + \" ok\");",
+             "        try {", "            byte[] b = encode.get();", "            StringBuilder h = new StringBuilder();",
+             "            for (byte x : b) { h.append(String.format(\"%02x\", x)); }",
+             "            System.out.println(\"CASE \" + name + \" ok \" + h);",
              "        } catch (Exception e) {", "            System.out.println(\"CASE \" + name + \" fail \" + e);", "        }",
              "    }", "    public static void main(String[] args) {"]
     for i, (name, fmt, field, index, value, _) in enumerate(cases("java")):
         lines.append(f"        BgnGenerated.{fmt} o{i} = new BgnGenerated.{fmt}();")
         lines.append(f"        t(\"{name}\", o{i}, () -> {{ {lvalue(f'o{i}', field, index)} = {java_literal('java', field, value)}; }}, "
-                     f"() -> o{i}.encode(new java.io.ByteArrayOutputStream()));")
+                     f"() -> {{ var out = new java.io.ByteArrayOutputStream(); o{i}.encode(out); return out.toByteArray(); }});")
     lines += ["    }", "}"]
     (dir / "Main.java").write_text("\n".join(lines) + "\n")
     return [["javac", "BgnGenerated.java", "Main.java"], ["java", "-cp", dir, "Main"]]
@@ -216,8 +299,10 @@ def run_csharp(dir: pl.Path, ebm: pl.Path) -> list:
              "            System.Console.WriteLine(\"CASE \" + name + \" fail \" + e.GetType().Name + \" \" + e.Message);",
              "        }", "    }", "    public static int Main(string[] args) {"]
     for i, (name, fmt, field, index, value, _) in enumerate(cases("csharp")):
-        type_ = "int" if STORAGE["csharp"][field][0] else "uint"
-        lines.append(f"        {{ var o = new BgnGenerated.{fmt}(); {lvalue('o', field, index)} = unchecked(({type_})({value}L)); "
+        signed, bits = STORAGE["csharp"][field]
+        type_ = {(True, 32): "int", (False, 32): "uint", (True, 64): "long", (False, 64): "ulong"}[(signed, bits)]
+        literal = f"{value}UL" if value > (1 << 63) - 1 else ("(-9223372036854775807L - 1L)" if value == -(1 << 63) else f"{value}L")
+        lines.append(f"        {{ var o = new BgnGenerated.{fmt}(); {lvalue('o', field, index)} = unchecked(({type_})({literal})); "
                      f"T(\"{name}\", () => o.encode(new System.IO.MemoryStream())); }}")
     lines += ["        return 0;", "    }", "}"]
     (dir / "Program.cs").write_text("\n".join(lines) + "\n")
@@ -243,7 +328,7 @@ def run_cpp(dir: pl.Path, ebm: pl.Path) -> list:
              '    std::printf("CASE %s %s\\n", name, err ? "fail" : "ok");', "}", "int main() {"]
     for name, fmt, field, index, value, _ in cases("cpp"):
         target = lvalue("o", field, index)
-        lines.append(f'    t<{fmt}>("{name}", [](auto& o) {{ {target} = static_cast<std::remove_cvref_t<decltype({target})>>({value}LL); }});')
+        lines.append(f'    t<{fmt}>("{name}", [](auto& o) {{ {target} = static_cast<std::remove_cvref_t<decltype({target})>>({c_literal(value)}); }});')
     lines += ["    return 0;", "}"]
     (dir / "main.cpp").write_text("\n".join(lines) + "\n")
     return [["clang++", "-std=c++20", "-w", "-I", futils_include(), dir / "main.cpp", "-o", dir / "main"], [dir / "main"]]
@@ -259,7 +344,7 @@ def run_c(dir: pl.Path, ebm: pl.Path) -> list:
     for name, fmt, field, index, value, _ in cases("c"):
         target = lvalue("o", field, index)
         cast = "(E)" if field == "e" else ""
-        lines.append(f"    {{ {fmt} o; memset(&o, 0, sizeof o); {target} = {cast}({value}LL); "
+        lines.append(f"    {{ {fmt} o; memset(&o, 0, sizeof o); {target} = {cast}({c_literal(value)}); "
                      f"EncoderInput in = {{.data = buf, .data_end = buf + sizeof buf, .offset = 0, .set_last_error = on_error}}; "
                      f'printf("CASE %s %s\\n", "{name}", {fmt}_encode(&o, &in) == 0 ? "ok" : "fail"); }}')
     lines += ["    return 0;", "}"]
@@ -275,7 +360,10 @@ def run_lua(dir: pl.Path, ebm: pl.Path) -> list:
     for name, fmt, field, index, value, _ in cases("lua"):
         # an array other than a byte array is a table, 1 for the first element
         target = f"o.{field}" if index is None else f"o.{field}[{index + 1}]"
-        lines.append(f"do local o = m.{fmt}.new(); {target} = {value}; t('{name}', o) end")
+        value = stored("lua", field, value)
+        # -2^63 has no literal of its own: 9223372036854775808 is a float
+        literal = "math.mininteger" if value == -(1 << 63) else str(value)
+        lines.append(f"do local o = m.{fmt}.new(); {target} = {literal}; t('{name}', o) end")
     (dir / "main.lua").write_text("\n".join(lines) + "\n")
     lua = shutil.which("lua5.4") or shutil.which("lua") or os.environ.get("LUA") or "lua"
     return [[lua, "main.lua"]]
@@ -290,18 +378,26 @@ def run_php(dir: pl.Path, ebm: pl.Path) -> list:
              "    try {", "        $o->encode();", "        echo \"CASE $name ok\\n\";",
              "    } catch (\\Throwable $e) {", "        echo \"CASE $name fail \", get_class($e), ' ', $e->getMessage(), \"\\n\";", "    }", "}"]
     for name, fmt, field, index, value, _ in cases("php"):
-        target = f"$o->{field}" if index is None else f"$o->{field}[{index}]"
-        lines.append(f"$o = new \\Brgen\\{fmt}(); {target} = {value}; t('{name}', $o);")
+        # a member of a member (P.inner.p) is $o->inner->p
+        member = field.replace(".", "->")
+        target = f"$o->{member}" if index is None else f"$o->{member}[{index}]"
+        value = stored("php", field, value)
+        # -2^63 has no literal of its own: 9223372036854775808 is a float
+        literal = "\\PHP_INT_MIN" if value == -(1 << 63) else str(value)
+        lines.append(f"$o = new \\Brgen\\{fmt}(); {target} = {literal}; t('{name}', $o);")
     (dir / "main.php").write_text("\n".join(lines) + "\n")
     return [[shutil.which("php") or os.environ.get("PHP") or "php", "main.php"]]
 
 
-RUNNERS = {"python": run_python, "ruby": run_ruby, "ts": run_ts, "java": run_java, "scala": run_scala,
+RUNNERS = {"python": run_python, "ruby": run_ruby, "ts": run_ts, "ts-bigint": lambda dir, ebm: run_ts(dir, ebm, bigint=True), "java": run_java, "scala": run_scala,
            "csharp": run_csharp, "cpp": run_cpp, "c": run_c, "lua": run_lua, "php": run_php}
 
 
-def generate(lang: str, ebm: pl.Path) -> bytes:
-    return sp.run([WORK_DIR / "tool" / f"ebm2{lang}", "-i", ebm], check=True, capture_output=True).stdout
+GENERATOR_FLAGS = []
+
+
+def generate(lang: str, ebm: pl.Path, flags: list = []) -> bytes:
+    return sp.run([WORK_DIR / "tool" / f"ebm2{lang}", "-i", ebm, *GENERATOR_FLAGS, *flags], check=True, capture_output=True).stdout
 
 
 def check(lang: str, output: str) -> int:
@@ -309,15 +405,32 @@ def check(lang: str, output: str) -> int:
     for line in output.splitlines():
         if line.startswith("CASE "):
             parts = line.split(" ", 3)
-            got[parts[1]] = parts[2] == "ok"
+            got[parts[1]] = (parts[2] == "ok", parts[3] if len(parts) > 3 else "")
     fails = 0
-    for name, _, _, _, _, ok in cases(lang):
+    for name, _, field, _, _, ok in cases(lang):
+        note = ""
         if name not in got:
             result = "MISSING"
+        elif not NO_CHECK or ok:
+            result = "PASS" if got[name][0] == ok else "FAIL"
+        elif GENERATED_CHECK.search(got[name][1]):
+            result = "FAIL"  # the check is still there
+        elif lang in LANGUAGE_REFUSES and not got[name][0] and LANGUAGE_WRITE_CHECK.search(got[name][1]):
+            result = "PASS"  # refused by the write of the language
+            note = got[name][1][:60]
+        elif field in BIT_FIELDS:
+            # written, cut to the width of the field (the same bytes as the cut value)
+            reference = got.get(name + REFERENCE)
+            same = reference is None or not reference[1] or reference[1] == got[name][1]
+            result = "PASS" if got[name][0] and same else "FAIL"
+            note = got[name][1]
         else:
-            result = "PASS" if got[name] == ok else "FAIL"
+            result = "PASS"  # whatever the language does with it, reported below
+            note = got[name][1][:60]
         fails += result != "PASS"
-        print(f"{lang:7} {name:22} want={'ok' if ok else 'fail':4} got={'-' if name not in got else ('ok' if got[name] else 'fail'):4} {result}")
+        shown = '-' if name not in got else ('ok' if got[name][0] else 'fail')
+        want = 'ok' if ok else ('fail' if not NO_CHECK else 'any')
+        print(f"{lang:7} {name:27} want={want:4} got={shown:4} {result} {note}")
     return fails
 
 
@@ -326,7 +439,13 @@ def main() -> int:
     parser.add_argument("-l", "--languages", default=",".join(LANGUAGES))
     parser.add_argument("--keep", action="store_true", help="keep the work directory")
     parser.add_argument("--ebmgen", default=str(WORK_DIR / "tool" / "ebmgen"), help="the ebmgen to test (default: tool/ebmgen)")
+    parser.add_argument("--no-encode-range-check", action="store_true",
+                        help="generate without the checks and see that a field of a bit group is cut to its width")
     args = parser.parse_args()
+    global NO_CHECK
+    if args.no_encode_range_check:
+        NO_CHECK = True
+        GENERATOR_FLAGS.append("--no-encode-range-check")
     os.environ["LD_LIBRARY_PATH"] = os.pathsep.join(filter(None, [str(WORK_DIR / "tool"), str(WORK_DIR.parent / "tool"), os.environ.get("LD_LIBRARY_PATH")]))
     work = pl.Path(tempfile.mkdtemp(prefix="encode_range_"))
     failed = []

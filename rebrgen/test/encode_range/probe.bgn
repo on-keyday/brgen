@@ -40,3 +40,82 @@ format P:
     lead :u2
     inner :PIn
     tail :u6
+
+# config.type = u32: the format is written as one integer, and each field is checked before it
+# (ADR 0052); the 4 orders of the bytes and the bits, and a byte order known only at run time
+state Endian:
+    is_big :bool
+
+endian :Endian
+
+format TLL:
+    config.type = u32
+    input.endian = config.endian.little
+    input.bit_order = config.bit_order.lsb
+    k :u24
+    l :i7
+    m :u1
+
+format TLM:
+    config.type = u32
+    input.endian = config.endian.little
+    input.bit_order = config.bit_order.msb
+    m :u1
+    l :i7
+    k :u24
+
+format TBL:
+    config.type = u32
+    input.endian = config.endian.big
+    input.bit_order = config.bit_order.lsb
+    k :u24
+    l :i7
+    m :u1
+
+format TBM:
+    config.type = u32
+    input.endian = config.endian.big
+    input.bit_order = config.bit_order.msb
+    m :u1
+    l :i7
+    k :u24
+
+format TRL:
+    config.type = u32
+    input.endian = endian.is_big ? config.endian.big : config.endian.little
+    input.bit_order = config.bit_order.lsb
+    k :u24
+    l :i7
+    m :u1
+
+format TRM:
+    config.type = u32
+    input.endian = endian.is_big ? config.endian.big : config.endian.little
+    input.bit_order = config.bit_order.msb
+    m :u1
+    l :i7
+    k :u24
+
+# 64 bits: no value is out of the range where an integer is 64 bits (Lua, PHP: a u64 as its
+# bits), and the least i64 is the minus of a literal of 2^63
+format W:
+    s :i64
+    t :u64
+
+# 64 bits packed into one integer: config.type, and a bit group of more than 64 bits
+format WTU:
+    config.type = u64
+    input.endian = config.endian.little
+    input.bit_order = config.bit_order.lsb
+    v :u64
+
+format WTI:
+    config.type = u64
+    input.endian = config.endian.little
+    input.bit_order = config.bit_order.lsb
+    w :i64
+
+format WB:
+    x :u4
+    y :u64
+    z :u4

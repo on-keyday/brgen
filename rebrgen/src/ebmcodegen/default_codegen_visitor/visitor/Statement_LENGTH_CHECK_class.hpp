@@ -29,6 +29,14 @@ DEFINE_VISITOR(Statement_LENGTH_CHECK) {
     using namespace CODEGEN_NAMESPACE;
     if (ctx.length_check.length_check_type == ebm::LengthCheckType::ENCODE_INT_RANGE) {
         // expected_length is nil here: the range follows from the type of the field.
+        auto& opt_out = ctx.config().no_encode_range_check;
+        if (!opt_out) {
+            MAYBE(no_check, ebmcodegen::util::no_encode_range_check(ctx));
+            opt_out = no_check;
+        }
+        if (*opt_out) {
+            return "";
+        }
         auto storage = ebmcodegen::util::IntRangeStorage::other;
         if (ctx.config().int_range_storage) {
             MAYBE(answer, ctx.config().int_range_storage(ctx));

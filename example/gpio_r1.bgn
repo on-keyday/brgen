@@ -2,6 +2,9 @@
 config.url = "https://datasheets.raspberrypi.com/rp1/rp1-peripherals.pdf"
 config.cpp.namespace = "futils::low::rpi::rp1"
 
+# each register lists its fields from bit 31 down to bit 0
+input.bit_order = config.bit_order.msb
+
 format StatusRegister:
     config.type = ul32
     reserved1 :u2 # 31:30 reserved
@@ -25,7 +28,7 @@ format StatusRegister:
     reserved3 :u2 # 11:10 reserved
     output_to_pad :u1 # 9 Output value
     output_from_peripheral :u1 # 8 Output value
-    reserved4 :u8 # 7:1 reserved
+    reserved4 :u8 # 7:0 reserved
 
 format ControlRegister:
     config.type = ul32

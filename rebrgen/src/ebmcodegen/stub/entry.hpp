@@ -52,6 +52,8 @@ namespace ebmcodegen {
         std::vector<std::string_view> file_extensions;
 
         bool debug_unimplemented = false;
+        // leave out the ENCODE_INT_RANGE checks (see util::no_encode_range_check)
+        bool no_encode_range_check = false;
 
         std::string_view dump_test_file;
         std::string_view dump_test_separator;
@@ -89,6 +91,7 @@ namespace ebmcodegen {
             ctx.VarString<true>(&dump_test_separator, "test-separator", "dump test info separator when dumping test info to stdout", "SEP");
             ctx.VarBool(&debug_unimplemented, "debug-unimplemented", "debug unimplemented node (for debug)");
             ctx.VarBool(&timing, "timing", "show timing info (for debug)");
+            ctx.VarBool(&no_encode_range_check, "no-encode-range-check", "do not check that an integer fits its field before encode writes it (faster; a value that does not fit loses its upper bits). config.<lang>.no_encode_range_check in the .bgn comes first");
             ctx.VarBoolFunc(&source_map, "source-map", "Generates WebPlayground/API Server compatible source-map output (same as --test-info - --test-separator \"############\")", [&](bool flag, auto) {
                 if (flag) {
                     dump_test_file = "-";

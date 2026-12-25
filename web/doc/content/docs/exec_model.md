@@ -336,3 +336,5 @@ format F:
 rebrgen のジェネレーターがビットフィールドに setter を出す場合 (C、Go、Rust、LLVM)、field の幅に入らない値 (u2 なら 4 以上、i2 なら -2〜1 の外) を渡すと setter は失敗を返し、値は変えない。
 
 rebrgen のジェネレーターの encode は、整数と enum の field (配列の要素を含む) の値がその field の幅に入らない時に失敗する。ビットフィールドに限らず、u24 なら 0〜16777215 の外、i16 なら -32768〜32767 の外である。enum は基底の型の幅だけを見るので、幅に入るがどの member でもない値はそのまま書く。言語の型がその幅をちょうど表す時 (C の u8 を uint8_t で持つ時など) は、範囲外の値をそもそも持てないので検査しない。
+
+この検査は速さのために外せる。`.bgn` に `config.<lang>.no_encode_range_check = true` (例: `config.python.no_encode_range_check = true`) と書くか、ジェネレーターに `--no-encode-range-check` を渡す。両方ある時は `.bgn` の方が先で、どちらも無ければ検査する。外した時、幅に入らない値は失敗にならない。多くの言語 (Ruby、TypeScript、Java、Scala、C#、C++) では上位の bit が消えた値が書かれ、Python の 1 byte の field (`u8` や `u8` の enum) では言語の側の `ValueError` になる。Lua と PHP では、値を書く関数 (Lua の `string.pack` と実行時の関数、PHP の実行時の関数) が幅に入らない値を拒む (例: `8 does not fit in u3`)。ビットフィールドでは、値は field の幅に切られて書かれるか、Lua や PHP の bit だけの format のように、書かれずに失敗する。どちらの場合も、隣の field の bit は変わらない。外せるのは値の範囲の検査だけで、配列や長さの検査など壊れた入力から守る検査と、ビットフィールドの setter の検査はそのまま残る。

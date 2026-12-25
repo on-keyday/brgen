@@ -1700,6 +1700,29 @@ namespace ebmcodegen::util {
         return get_metadata(visitor, entry_point.id);
     }
 
+    // Whether the ENCODE_INT_RANGE checks are left out (ADR 0051), for speed. Read in this order:
+    // `config.<lang>.no_encode_range_check = true|false` in the .bgn, the flag
+    // --no-encode-range-check, and the default false (the checks are written).
+    // Only the check of the range of a value: the checks that guard against broken
+    // input (lengths, array bounds) are never left out.
+    ebmgen::expected<bool> no_encode_range_check(auto&& visitor) {
+        auto& v = get_visitor(visitor);
+        MAYBE(meta, get_global_metadata(visitor));
+        auto key = std::format("config.{}.no_encode_range_check", v.flags.lang_name);
+        if (auto found = meta.get_first(key)) {
+            if (found->data->values.container.size() != 1) {
+                return ebmgen::unexpect_error("{} takes one value, true or false", key);
+            }
+            MAYBE(expr, v.module_.get_expression(found->data->values.container[0]));
+            auto value = expr.body.bool_value();
+            if (!value) {
+                return ebmgen::unexpect_error("{} takes true or false", key);
+            }
+            return *value != 0;
+        }
+        return v.flags.no_encode_range_check;
+    }
+
     constexpr bool is_composite_func(ebm::FunctionKind kind) {
         switch (kind) {
             case ebm::FunctionKind::COMPOSITE_GETTER:

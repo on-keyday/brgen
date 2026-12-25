@@ -295,6 +295,9 @@ namespace ebmgen {
 
     struct ConverterState {
        private:
+        // `[..]T(v)` at the end of the input -> the byte order it was searched with,
+        // the field in front of it -> the byte order it is written with
+        std::unordered_map<const ast::Field*, ebm::Endian> trailing_repeat_order;
         ebm::Endian global_endian = ebm::Endian::big;
         ebm::Endian local_endian = ebm::Endian::unspec;
         ebm::StatementRef current_dynamic_endian = ebm::StatementRef{};
@@ -514,6 +517,9 @@ namespace ebmgen {
         void set_bit_order(ebm::Endian e, ebm::StatementRef id = ebm::StatementRef{}) {
             bit_order = std::make_pair(e, id);
         }
+        const std::optional<std::pair<ebm::Endian, ebm::StatementRef>>& get_bit_order() const {
+            return bit_order;
+        }
         // The repository gets the names after the conversion; messages need them during it
         void set_source_files(const std::vector<std::string>& files) {
             source_files = files;
@@ -523,6 +529,14 @@ namespace ebmgen {
             return file == 0 || file > source_files.size() ? std::string_view{} : source_files[file - 1];
         }
         bool set_endian(ebm::Endian e, ebm::StatementRef id = ebm::StatementRef{});
+
+        void set_trailing_repeat_order(const ast::Field* field, ebm::Endian order) {
+            trailing_repeat_order[field] = order;
+        }
+        std::optional<ebm::Endian> get_trailing_repeat_order(const ast::Field* field) const {
+            auto found = trailing_repeat_order.find(field);
+            return found == trailing_repeat_order.end() ? std::nullopt : std::make_optional(found->second);
+        }
 
         // `input.endian = ...` is lexically scoped: it applies from the statement to the
         // end of the block it is written in, and does not follow the call graph into
@@ -1060,8 +1074,9 @@ namespace ebmgen {
         // so no need to cast it before calling this method
         expected<ebm::StatementRef> encode_multi_byte_int_with_fixed_array(ebm::StatementRef io_ref, ebm::StatementRef field, size_t n, ebm::IOAttribute endian, ebm::ExpressionRef from, ebm::TypeRef cast_from);
 
-       private:
         expected<void> encode_int_type(ebm::IOData& io_desc, const std::shared_ptr<ast::IntType>& typ, ebm::ExpressionRef base_ref);
+
+       private:
         expected<void> encode_float_type(ebm::IOData& io_desc, const std::shared_ptr<ast::FloatType>& typ, ebm::ExpressionRef base_ref);
         expected<void> encode_enum_type(ebm::IOData& io_desc, const std::shared_ptr<ast::EnumType>& typ, ebm::ExpressionRef base_ref, const std::shared_ptr<ast::Field>& field);
         expected<void> encode_array_type(ebm::IOData& io_desc, const std::shared_ptr<ast::ArrayType>& typ, ebm::ExpressionRef base_ref, const std::shared_ptr<ast::Field>& field, std::vector<ebm::StatementRef>& pre_statements, const std::shared_ptr<ast::Field>& range_field);
@@ -1078,8 +1093,9 @@ namespace ebmgen {
         expected<ebm::StatementBody> decode_field_type(const std::shared_ptr<ast::Type>& typ, ebm::ExpressionRef base_ref, const std::shared_ptr<ast::Field>& field, ebm::StatementRef field_ref);
         expected<ebm::StatementRef> decode_multi_byte_int_with_fixed_array(ebm::StatementRef io_ref, ebm::StatementRef field_ref, size_t n, ebm::IOAttribute endian, ebm::ExpressionRef to, ebm::TypeRef cast_to);
 
-       private:
         expected<void> decode_int_type(ebm::IOData& io_desc, const std::shared_ptr<ast::IntType>& typ, ebm::ExpressionRef base_ref);
+
+       private:
         expected<void> decode_float_type(ebm::IOData& io_desc, const std::shared_ptr<ast::FloatType>& typ, ebm::ExpressionRef base_ref);
         expected<void> decode_enum_type(ebm::IOData& io_desc, const std::shared_ptr<ast::EnumType>& typ, ebm::ExpressionRef base_ref, const std::shared_ptr<ast::Field>& field);
         expected<void> decode_array_type(ebm::IOData& io_desc, const std::shared_ptr<ast::ArrayType>& typ, ebm::ExpressionRef base_ref, const std::shared_ptr<ast::Field>& field, std::vector<ebm::StatementRef>& pre_statements);
@@ -1100,6 +1116,11 @@ namespace ebmgen {
 
     expected<ebm::StatementBody> assert_statement_body(ConverterContext& ctx, ebm::ExpressionRef condition);
     expected<ebm::StatementRef> assert_statement(ConverterContext& ctx, ebm::ExpressionRef condition);
+    // For a `[..]T(v)` that ends the input after another `[..]` (docs/decisions/0055): on
+    // encode, the check that the bytes in front of it are not one more v.
+    expected<std::optional<ebm::StatementRef>> check_trailing_repeat_border(ConverterContext& ctx, const std::shared_ptr<ast::Field>& field, bool is_enc);
+    // Whether target is one of the arguments of the field.
+    expected<ebm::ExpressionRef> is_one_of_arguments(ConverterContext& ctx, ast::Field& node, ebm::ExpressionRef target);
     expected<ebm::ExpressionRef> get_max_value_expr(ConverterContext& ctx, ebm::TypeRef type);
     // ADR 0034: resolve a call target to its parameter list, so each AS_ARG can be tagged
     // with the PARAMETER_DECL it is passed to. nullopt when the callee isn't a plain fn/method ref.

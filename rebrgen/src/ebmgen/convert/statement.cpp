@@ -606,6 +606,314 @@ namespace ebmgen {
         return {};
     }
 
+    expected<ebm::StatementRef> assert_field_arguments(ConverterContext& ctx, ast::Field& node, ebm::ExpressionRef field_ref);
+
+    // `config.type = uN` at the head of a format: the format is one integer of N bits. The
+    // integer is read in the byte order in effect (or the one of the type, as ul32), and its
+    // bits are given to the fields from the top (input.bit_order = msb) or from the bottom
+    // (lsb), the first field first. Without input.bit_order the bits follow the byte order, as
+    // a group of bit fields does: big from the top, little from the bottom.
+    struct MappedFormat {
+        std::shared_ptr<ast::IntType> int_type;
+        struct Field {
+            std::shared_ptr<ast::Field> field;
+            size_t bits = 0;
+            std::shared_ptr<ast::IntType> int_type;  // of the field, or the base of its enum
+            bool is_enum = false;
+        };
+        std::vector<Field> fields;
+    };
+
+    // The integer type of a field that is an integer of a fixed size, or the base of such an enum
+    static std::optional<MappedFormat::Field> mapped_field_type(const std::shared_ptr<ast::Type>& type) {
+        auto typ = type;
+        if (auto ident = ast::as<ast::IdentType>(typ)) {
+            typ = ident->base.lock();
+        }
+        auto field = [](const std::shared_ptr<ast::Type>& t, bool is_enum) -> std::optional<MappedFormat::Field> {
+            auto ity = ast::as<ast::IntType>(t);
+            if (!ity || !ity->bit_size || *ity->bit_size == 0) {
+                return std::nullopt;
+            }
+            return MappedFormat::Field{.bits = *ity->bit_size, .int_type = ast::cast_to<ast::IntType>(t), .is_enum = is_enum};
+        };
+        if (ast::as<ast::IntType>(typ)) {
+            return field(typ, false);
+        }
+        if (auto ety = ast::as<ast::EnumType>(typ)) {
+            auto base = ety->base.lock();
+            if (base && base->base_type) {
+                return field(base->base_type, true);
+            }
+        }
+        return std::nullopt;
+    }
+
+    // Why the format of `block` cannot be read as one integer, or an empty string if it can
+    static std::string mapped_format_rejection(const std::shared_ptr<ast::IndentBlock>& block, MappedFormat& mapped) {
+        auto type = block->struct_type->type_map->type_literal;
+        if (auto ident = ast::as<ast::IdentType>(type)) {
+            type = ident->base.lock();
+        }
+        auto ity = ast::as<ast::IntType>(type);
+        if (!ity || !ity->bit_size) {
+            return "config.type is not an integer of a fixed size";
+        }
+        if (*ity->bit_size > 64) {
+            return std::format("config.type has {} bits; up to 64 are supported", *ity->bit_size);
+        }
+        mapped.int_type = ast::cast_to<ast::IntType>(type);
+        for (auto& element : block->elements) {
+            if (ast::as<ast::SpecifyOrder>(element) || ast::as<ast::Metadata>(element) || ast::as<ast::Assert>(element)) {
+                continue;
+            }
+            auto field = ast::as<ast::Field>(element);
+            if (!field) {
+                if (ast::as<ast::Member>(element)) {  // a function, an enum, ... is not read
+                    continue;
+                }
+                return std::format("it has a statement of the kind {}", node_type_to_string(element->node_type));
+            }
+            if (field->is_state_variable) {
+                continue;
+            }
+            const auto name = field->ident ? field->ident->ident : std::string("(no name)");
+            auto mapped_field = mapped_field_type(field->field_type);
+            if (!mapped_field) {
+                return std::format("field {} is not an integer of a fixed size", name);
+            }
+            if (auto args = field->arguments) {
+                if (args->sub_byte_length || args->sub_byte_expr || args->peek || args->type_map || !args->metadata.empty()) {
+                    return std::format("field {} has arguments other than its values", name);
+                }
+            }
+            mapped_field->field = ast::cast_to<ast::Field>(element);
+            mapped.fields.push_back(std::move(*mapped_field));
+        }
+        if (mapped.fields.empty()) {
+            return "it has no field";
+        }
+        return {};
+    }
+
+    static std::string mapped_format_name(const std::shared_ptr<ast::IndentBlock>& block) {
+        auto fmt = ast::as<ast::Format>(block->struct_type->base.lock());
+        return fmt && fmt->ident ? fmt->ident->ident : std::string("(no name)");
+    }
+
+    // The order in which the bits of the integer are given to the fields: little is from the bottom
+    static expected<ebm::IOAttribute> mapped_bit_order(ConverterContext& ctx, ebm::IOAttribute byte_order) {
+        if (auto& bit_order = ctx.state().get_bit_order()) {
+            ebm::IOAttribute attr;
+            attr.endian(bit_order->first);
+            if (bit_order->first == ebm::Endian::dynamic) {
+                attr.dynamic_ref(bit_order->second);
+            }
+            return attr;
+        }
+        return byte_order;
+    }
+
+    // Whether reading the fields one by one gives the bits that the byte order and the bit order
+    // ask for. A group of bit fields is read in the bit order alone, so the two must agree.
+    static bool fields_follow_orders(ConverterContext& ctx, ebm::IOAttribute byte_order, size_t bits) {
+        auto& bit_order = ctx.state().get_bit_order();
+        if (!bit_order || bits <= 8) {
+            return true;
+        }
+        if (bit_order->first != byte_order.endian()) {
+            return false;
+        }
+        if (bit_order->first == ebm::Endian::dynamic) {
+            auto ref = byte_order.dynamic_ref();
+            return ref && get_id(*ref) == get_id(bit_order->second);
+        }
+        return true;
+    }
+
+    // nullopt: the fields of the format are read one by one, as without config.type
+    static expected<std::optional<MappedFormat>> get_mapped_format(ConverterContext& ctx, const std::shared_ptr<ast::IndentBlock>& block) {
+        MappedFormat mapped;
+        auto rejection = mapped_format_rejection(block, mapped);
+        const auto name = mapped_format_name(block);
+        const auto& loc = block->struct_type->type_map->loc;
+        const auto at = std::format("{}:{}", ctx.state().get_source_file(loc.file), loc.line);
+        if (!rejection.empty()) {
+            size_t bits = 0;
+            if (mapped.int_type && mapped.int_type->bit_size) {
+                bits = *mapped.int_type->bit_size;
+                MAYBE(byte_order, ctx.state().get_io_attribute(ebm::Endian(mapped.int_type->endian), false, bits));
+                if (!fields_follow_orders(ctx, byte_order, bits)) {
+                    return unexpect_error("{}: config.type of format {} cannot be applied ({}), and its fields read one by one would not follow both input.endian and input.bit_order", at, name, rejection);
+                }
+            }
+            if (ctx.state().get_current_generate_type() == GenerateType::Decode) {  // once per format
+                futils::wrap::cerr_wrap() << std::format("{}: warning: config.type of format {} is not applied, the fields are read one by one: {}\n", at, name, rejection);
+            }
+            return std::nullopt;
+        }
+        size_t total = 0;
+        for (auto& f : mapped.fields) {
+            total += f.bits;
+        }
+        if (total != *mapped.int_type->bit_size) {
+            return unexpect_error("{}: the fields of format {} have {} bits, but config.type has {}", at, name, total, *mapped.int_type->bit_size);
+        }
+        return mapped;
+    }
+
+    struct MappedFieldRefs {
+        ebm::StatementRef def_ref;    // FIELD_DECL
+        ebm::ExpressionRef target;    // self.field
+        ebm::TypeRef type;
+    };
+
+    static expected<std::vector<MappedFieldRefs>> mapped_field_refs(ConverterContext& ctx, const MappedFormat& mapped) {
+        std::vector<MappedFieldRefs> refs;
+        for (auto& f : mapped.fields) {
+            MAYBE(def_ref, ctx.state().is_visited(f.field, GenerateType::Normal));
+            MAYBE(target, ctx.state().get_self_ref_for_id(def_ref));
+            EBMA_CONVERT_TYPE(type, f.field->field_type, f.field);
+            refs.push_back({def_ref, target, type});
+        }
+        return refs;
+    }
+
+    // The shift of each field in the integer, for bits given from the bottom (little) or the top
+    static std::vector<size_t> mapped_shifts(const MappedFormat& mapped, bool little) {
+        std::vector<size_t> shifts;
+        size_t used = 0;
+        const size_t total = *mapped.int_type->bit_size;
+        for (auto& f : mapped.fields) {
+            shifts.push_back(little ? used : total - used - f.bits);
+            used += f.bits;
+        }
+        return shifts;
+    }
+
+    // holder = read uN; field = (holder >> shift) & mask, ...; then the values of the fields are checked
+    static expected<ebm::StatementRef> decode_mapped_format(ConverterContext& ctx, const MappedFormat& mapped) {
+        ctx.state().mark_function_has_modified_self();
+        MAYBE(refs, mapped_field_refs(ctx, mapped));
+        MAYBE(cur_encdec, ctx.state().get_format_encode_decode(ctx.state().get_current_node()));
+        const size_t bits = *mapped.int_type->bit_size;
+        EBMA_CONVERT_TYPE(holder_t, mapped.int_type);
+        EBM_DEFAULT_VALUE(zero, holder_t);
+        EBM_DEFINE_ANONYMOUS_VARIABLE(holder, holder_t, zero);
+        MAYBE(byte_order, ctx.state().get_io_attribute(ebm::Endian(mapped.int_type->endian), false, bits));
+        ebm::IOData io_desc = make_io_data(cur_encdec.decoder_input_def, refs.front().def_ref, holder, holder_t, byte_order, ebm::Size{});
+        MAYBE_VOID(read, ctx.get_decoder_converter().decode_int_type(io_desc, mapped.int_type, holder));
+        EBM_READ_DATA(read_ref, std::move(io_desc));
+        auto assign_fields = [&](bool little) -> expected<ebm::StatementRef> {
+            auto shifts = mapped_shifts(mapped, little);
+            ebm::Block block;
+            for (size_t i = 0; i < mapped.fields.size(); i++) {
+                EBMU_UINT_TYPE(field_unsigned_t, mapped.fields[i].bits);
+                EBMU_INT_LITERAL(shift, shifts[i]);
+                MAYBE(mask, get_max_value_expr(ctx, field_unsigned_t));
+                EBM_BINARY_OP(shifted, ebm::BinaryOp::right_shift, holder_t, holder, shift);
+                EBM_BINARY_OP(masked, ebm::BinaryOp::bit_and, holder_t, shifted, mask);
+                EBM_CAST(narrowed, field_unsigned_t, holder_t, masked);
+                EBM_CAST(casted, refs[i].type, field_unsigned_t, narrowed);
+                EBM_ASSIGNMENT(assign, refs[i].target, casted);
+                append(block, assign);
+            }
+            EBM_BLOCK(block_ref, std::move(block));
+            return block_ref;
+        };
+        MAYBE(bit_order, mapped_bit_order(ctx, byte_order));
+        MAYBE(assigns, add_endian_specific(ctx, bit_order, [&] { return assign_fields(true); }, [&] { return assign_fields(false); }));
+        ebm::Block block;
+        append(block, holder_def);
+        append(block, read_ref);
+        append(block, assigns);
+        for (size_t i = 0; i < mapped.fields.size(); i++) {
+            auto& field = mapped.fields[i].field;
+            if (field->arguments && field->arguments->arguments.size()) {
+                MAYBE(check, assert_field_arguments(ctx, *field, refs[i].target));
+                append(block, check);
+            }
+        }
+        EBM_BLOCK(block_ref, std::move(block));
+        return block_ref;
+    }
+
+    // the values of the fields are checked; holder = (field & mask) << shift | ...; write uN
+    static expected<ebm::StatementRef> encode_mapped_format(ConverterContext& ctx, const MappedFormat& mapped) {
+        MAYBE(refs, mapped_field_refs(ctx, mapped));
+        MAYBE(cur_encdec, ctx.state().get_format_encode_decode(ctx.state().get_current_node()));
+        const size_t bits = *mapped.int_type->bit_size;
+        EBMA_CONVERT_TYPE(holder_t, mapped.int_type);
+        EBM_DEFAULT_VALUE(zero, holder_t);
+        EBM_DEFINE_ANONYMOUS_VARIABLE(holder, holder_t, zero);
+        ebm::Block block;
+        for (size_t i = 0; i < mapped.fields.size(); i++) {
+            auto& field = mapped.fields[i].field;
+            if (field->arguments && field->arguments->arguments.size()) {
+                MAYBE(check, assert_field_arguments(ctx, *field, refs[i].target));
+                append(block, check);
+            }
+        }
+        // ENCODE_INT_RANGE of each field, as encode_field_type does for a field written alone: all of
+        // them before the integer is written, so that a value that does not fit fails instead of being cut
+        for (size_t i = 0; i < mapped.fields.size(); i++) {
+            auto& f = mapped.fields[i];
+            const auto name = f.field->ident ? f.field->ident->ident : std::string("an unnamed field");
+            if (f.bits > 64) {
+                continue;
+            }
+            if (f.is_enum) {
+                // the width of the base type only, on the value widened to 64 bits (see encode_field_type)
+                ebm::TypeBody wide_body;
+                wide_body.kind = f.int_type->is_signed ? ebm::TypeKind::INT : ebm::TypeKind::UINT;
+                MAYBE(wide_size, varint(64));
+                wide_body.size(wide_size);
+                EBMA_ADD_TYPE(wide_type, std::move(wide_body));
+                EBM_CAST(widened, wide_type, refs[i].type, refs[i].target);
+                MAYBE(check, make_int_range_check(ctx, widened, wide_type, f.bits, f.int_type->is_signed, refs[i].def_ref, name, ctx.state().get_current_function_id()));
+                append(block, check);
+            }
+            else {
+                MAYBE(check, make_int_range_check(ctx, refs[i].target, refs[i].type, f.bits, f.int_type->is_signed, refs[i].def_ref, name, ctx.state().get_current_function_id()));
+                append(block, check);
+            }
+        }
+        append(block, holder_def);
+        auto pack_fields = [&](bool little) -> expected<ebm::StatementRef> {
+            auto shifts = mapped_shifts(mapped, little);
+            std::optional<ebm::ExpressionRef> packed;
+            for (size_t i = 0; i < mapped.fields.size(); i++) {
+                EBMU_UINT_TYPE(field_unsigned_t, mapped.fields[i].bits);
+                EBMU_INT_LITERAL(shift, shifts[i]);
+                MAYBE(mask, get_max_value_expr(ctx, field_unsigned_t));
+                EBM_CAST(as_unsigned, field_unsigned_t, refs[i].type, refs[i].target);
+                EBM_CAST(widened, holder_t, field_unsigned_t, as_unsigned);
+                // a value out of the range of the field must not reach the next one
+                EBM_BINARY_OP(masked, ebm::BinaryOp::bit_and, holder_t, widened, mask);
+                EBM_BINARY_OP(shifted, ebm::BinaryOp::left_shift, holder_t, masked, shift);
+                if (packed) {
+                    EBM_BINARY_OP(combined, ebm::BinaryOp::bit_or, holder_t, *packed, shifted);
+                    packed = combined;
+                }
+                else {
+                    packed = shifted;
+                }
+            }
+            EBM_ASSIGNMENT(assign, holder, *packed);
+            return assign;
+        };
+        MAYBE(byte_order, ctx.state().get_io_attribute(ebm::Endian(mapped.int_type->endian), false, bits));
+        MAYBE(bit_order, mapped_bit_order(ctx, byte_order));
+        MAYBE(pack, add_endian_specific(ctx, bit_order, [&] { return pack_fields(true); }, [&] { return pack_fields(false); }));
+        append(block, pack);
+        ebm::IOData io_desc = make_io_data(cur_encdec.encoder_input_def, refs.back().def_ref, holder, holder_t, byte_order, ebm::Size{});
+        MAYBE_VOID(write, ctx.get_encoder_converter().encode_int_type(io_desc, mapped.int_type, holder));
+        EBM_WRITE_DATA(write_ref, std::move(io_desc));
+        append(block, write_ref);
+        EBM_BLOCK(block_ref, std::move(block));
+        return block_ref;
+    }
+
     expected<void> StatementConverter::convert_statement_impl(const std::shared_ptr<ast::IndentBlock>& node, ebm::StatementRef id, ebm::StatementBody& body) {
         body.kind = ebm::StatementKind::BLOCK;
         ebm::Block block_body;
@@ -615,11 +923,38 @@ namespace ebmgen {
         const auto _endian = ctx.state().scoped_endian();
         MAYBE(variant_alt, handle_variant_alternative(ctx, node->struct_type));
         const auto struct_bits = ctx.state().enter_struct_bits(variant_alt.has_value());
+        // config.type of a format: its fields are one integer, read at the first field and
+        // written at the last one
+        const auto generate_type = ctx.state().get_current_generate_type();
+        const bool may_map = generate_type != GenerateType::Normal && node->struct_type && node->struct_type->type_map &&
+                             ast::as<ast::Format>(node->struct_type->base.lock());
+        std::optional<MappedFormat> mapped;
+        bool mapping_decided = false;
+        size_t mapped_index = 0;
         auto for_each_node = [&]() -> expected<void> {
             for (auto& element : node->elements) {
                 if (auto field = ast::as<ast::Field>(element)) {
                     if (field->is_state_variable) {
                         continue;
+                    }
+                    if (may_map) {
+                        if (!mapping_decided) {
+                            mapping_decided = true;
+                            MAYBE(m, get_mapped_format(ctx, node));
+                            mapped = std::move(m);
+                        }
+                        if (mapped) {
+                            mapped_index++;
+                            if (generate_type == GenerateType::Decode && mapped_index == 1) {
+                                MAYBE(read, decode_mapped_format(ctx, *mapped));
+                                append(block_body, read);
+                            }
+                            else if (generate_type == GenerateType::Encode && mapped_index == mapped->fields.size()) {
+                                MAYBE(write, encode_mapped_format(ctx, *mapped));
+                                append(block_body, write);
+                            }
+                            continue;
+                        }
                     }
                 }
                 else if (ast::as<ast::Member>(element)) {
@@ -1189,24 +1524,29 @@ namespace ebmgen {
         return body;
     }
 
+    expected<ebm::ExpressionRef> is_one_of_arguments(ConverterContext& ctx, ast::Field& node, ebm::ExpressionRef target) {
+        ebm::ExpressionRef eq;
+        for (auto& argument : node.arguments->arguments) {
+            EBMA_CONVERT_EXPRESSION(cond, argument);
+            MAYBE(one, ctx.get_expression_converter().convert_equal(target, cond));
+            if (is_nil(eq)) {
+                eq = one;
+            }
+            else {
+                EBMU_BOOL_TYPE(bool_type);
+                EBM_BINARY_OP(ored, ebm::BinaryOp::logical_or, bool_type, eq, one);
+                eq = ored;
+            }
+        }
+        return eq;
+    }
+
     // `x :T(a, b)`: x is one of them, as in a branch of a match.
     // `x :[n]T(a, b)`: every element of x is one of them if they are values for an element.
     // Arrays and strings are compared with the whole of x.
     expected<ebm::StatementRef> assert_field_arguments(ConverterContext& ctx, ast::Field& node, ebm::ExpressionRef field_ref) {
         auto one_of = [&](ebm::ExpressionRef target) -> expected<ebm::StatementRef> {
-            ebm::ExpressionRef eq;
-            for (auto& argument : node.arguments->arguments) {
-                EBMA_CONVERT_EXPRESSION(cond, argument);
-                MAYBE(one, ctx.get_expression_converter().convert_equal(target, cond));
-                if (is_nil(eq)) {
-                    eq = one;
-                }
-                else {
-                    EBMU_BOOL_TYPE(bool_type);
-                    EBM_BINARY_OP(ored, ebm::BinaryOp::logical_or, bool_type, eq, one);
-                    eq = ored;
-                }
-            }
+            MAYBE(eq, is_one_of_arguments(ctx, node, target));
             return assert_statement(ctx, eq);
         };
         auto array = ast::as<ast::ArrayType>(node.field_type);
@@ -1272,9 +1612,17 @@ namespace ebmgen {
                 return body;
             }
         };
+        MAYBE(border, check_trailing_repeat_border(ctx, node, is_enc));
         if (node->arguments && node->arguments->arguments.size()) {
             MAYBE(assert_, assert_field_arguments(ctx, *node, def_id));
             assert_stmt = assert_;
+            if (border) {
+                ebm::Block both;
+                append(both, *border);
+                append(both, assert_);
+                EBM_BLOCK(both_ref, std::move(both));
+                assert_stmt = both_ref;
+            }
         }
         if (node->arguments && (node->arguments->sub_byte_length || node->arguments->sub_byte_expr)) {
             auto sr = ebm::SubByteRange{.range_type = ebm::SubByteRangeType::bytes};

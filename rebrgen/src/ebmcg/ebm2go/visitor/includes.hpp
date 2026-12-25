@@ -553,6 +553,8 @@ namespace ebm2go {
         std::vector<ebm::StatementRef> limits;
         // in a subrange that was read as a whole: its end is never the end of the input
         bool in_buffer = false;
+        // a read of all that is left (io.ReadAll), which does not return io.EOF
+        bool never_eof = false;
     };
 
     struct EOFLoop {
@@ -814,6 +816,7 @@ namespace ebm2go {
                 }
                 bool reads = io.size.size() && io.size.size()->value() > 0;
                 if (auto size = io.size.ref()) {
+                    result.sites[get_id(ref)].never_eof = !ctx.config().io_strategy.is_bytes_io() && ctx.is(ebm::ExpressionKind::GET_REMAINING_BYTES, *size);
                     reads = is_positive_literal(*size);
                 }
                 out = after(in, reads);
@@ -858,7 +861,7 @@ namespace ebm2go {
                 if (site.in_buffer || site.progress == ReadProgress::started) {
                     site.action = EOFAction::unexpected;
                 }
-                else if (site.progress == ReadProgress::unknown) {
+                else if (site.progress == ReadProgress::unknown && !site.never_eof) {
                     site.action = EOFAction::check_started;
                     result.needs_started_variable = true;
                 }
