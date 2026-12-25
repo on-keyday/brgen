@@ -95,3 +95,27 @@ format TRM:
     m :u1
     l :i7
     k :u24
+
+# 64 bits: no value is out of the range where an integer is 64 bits (Lua, PHP: a u64 as its
+# bits), and the least i64 is the minus of a literal of 2^63
+format W:
+    s :i64
+    t :u64
+
+# 64 bits packed into one integer: config.type, and a bit group of more than 64 bits
+format WTU:
+    config.type = u64
+    input.endian = config.endian.little
+    input.bit_order = config.bit_order.lsb
+    v :u64
+
+format WTI:
+    config.type = u64
+    input.endian = config.endian.little
+    input.bit_order = config.bit_order.lsb
+    w :i64
+
+format WB:
+    x :u4
+    y :u64
+    z :u4

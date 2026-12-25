@@ -27,11 +27,21 @@ DEFINE_VISITOR(entry_before) {
     ctx.config().global_variables = std::move(globals);
     auto& config = ctx.config();
 
-    // ENCODE_INT_RANGE (ADR 0051): other, both bounds. An integer here takes any value, so exact would
-    // be wrong: exact is only for a type that cannot hold a value out of the range. The writes check
-    // the value of a field written alone, but not a field packed with others into one integer (a
-    // format with config.type, a format inside a bit group), whose value is masked first.
-    config.int_range_storage = [](Context_Statement_LENGTH_CHECK&) -> expected<ebmcodegen::util::IntRangeStorage> {
+    // ENCODE_INT_RANGE (ADR 0051): other, both bounds, except for 64 bits. An integer here is 64 bits:
+    // below 64 bits it takes values out of the range, so exact would be wrong: exact is only for a
+    // type that cannot hold a value out of the range. The writes check the value of a field written
+    // alone, but not a field packed with others into one integer (a format with config.type, a
+    // format inside a bit group), whose value is masked first.
+    // At 64 bits exact: an integer holds every value of i64, and a u64 as its bits (2^63 and above
+    // are negative), so there is nothing out of the range. The bounds could not be written either:
+    // the largest u64 is -1 here, and the least i64 is the minus of a literal that is not an integer.
+    // The same for a field of 64 bits packed with others: every value of an integer is one of 64
+    // bits, so the mask cuts nothing.
+    config.int_range_storage = [](Context_Statement_LENGTH_CHECK& lctx) -> expected<ebmcodegen::util::IntRangeStorage> {
+        MAYBE(target, ebmcodegen::util::int_range_target(lctx, lctx.length_check.target));
+        if (target.bits == 64) {
+            return ebmcodegen::util::IntRangeStorage::exact;
+        }
         return ebmcodegen::util::IntRangeStorage::other;
     };
 
