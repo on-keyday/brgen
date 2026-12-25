@@ -71,11 +71,13 @@ def ipv4(src, dst, payload):
 
 request = ipv4(ip1, ip2, open(os.path.join(d, "icmp_echo.bin"), "rb").read())
 reply = ipv4(ip2, ip1, open(os.path.join(d, "icmp_echo_reply.bin"), "rb").read())
-for name, magic, frac in (("pcap_be_usec.bin", 0xA1B2C3D4, 500000), ("pcap_be_nsec.bin", 0xA1B23C4D, 500000000)):
-    header = struct.pack("!IHHIIII", magic, 2, 4, 0, 0, 65535, 101)
-    rec1 = struct.pack("!IIII", 1700000000, frac, len(request), len(request)) + request
-    rec2 = struct.pack("!IIII", 1700000001, 0, 24, len(reply)) + reply[:24]
-    w(name, header + rec1 + rec2)
+# The same files are written little-endian too (D4 C3 B2 A1 and 4D 3C B2 A1), as most files are.
+for order, o in (("be", "!"), ("le", "<")):
+    for unit, magic, frac in (("usec", 0xA1B2C3D4, 500000), ("nsec", 0xA1B23C4D, 500000000)):
+        header = struct.pack(o + "IHHIIII", magic, 2, 4, 0, 0, 65535, 101)
+        rec1 = struct.pack(o + "IIII", 1700000000, frac, len(request), len(request)) + request
+        rec2 = struct.pack(o + "IIII", 1700000001, 0, 24, len(reply)) + reply[:24]
+        w(f"pcap_{order}_{unit}.bin", header + rec1 + rec2)
 
 
 # draft-ietf-opsawg-pcapng: a big-endian pcapng file (§3.6.1: the byte order of the writer).

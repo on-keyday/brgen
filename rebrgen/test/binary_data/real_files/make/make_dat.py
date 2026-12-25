@@ -193,6 +193,14 @@ def main():
             write_dat(f"pcap_be_{unit}_header.dat", pcap[:24], what + ": the File Header (§4)")
             write_dat(f"pcap_be_{unit}_record.dat", pcap[24:24 + 16 + 33], what + ": the first Packet Record (§5), the ICMP echo\nrequest in IPv4")
             write_dat(f"pcap_be_{unit}_record_truncated.dat", pcap[24 + 16 + 33:], what + ": the second Packet Record, the reply cut to\n24 octets (Captured Packet Length 24, Original Packet Length 33)")
+        for order, name in (("be", "big-endian"), ("le", "little-endian")):
+            for unit in ("usec", "nsec"):
+                write_dat(f"pcap_{order}_{unit}_file.dat", r(f"pcap_{order}_{unit}.bin"), how.replace("a big-endian", "a " + name) + unit + " (§4.1): the whole file, a File Header\nand two Packet Records (§3)")
+        le = r("pcap_le_usec.bin")
+        write_dat("pcap_le_usec_header.dat", le[:24], how.replace("a big-endian", "a little-endian") + "usec: the File Header (magic D4 C3 B2 A1, §4.1)")
+        zero_snaplen = bytearray(le[:24]); zero_snaplen[16:20] = bytes(4)
+        write_dat("pcap_snaplen_0.dat", bytes(zero_snaplen), how.replace("a big-endian", "a little-endian") + "usec: the File Header with SnapLen 0, which\nMUST NOT be zero (§4)")
+        write_dat("pcap_le_file_cut.dat", r("pcap_le_usec.bin")[:-10], how.replace("a big-endian", "a little-endian") + "usec: the whole file without its last 10 octets")
         pcap = r("pcap_be_usec.bin")
         write_dat("pcap_header_cut.dat", pcap[:20], how + "microseconds: the File Header cut after 20 octets")
         write_dat("pcap_bad_magic.dat", b"\xa1\xb2\xc3\xd5" + pcap[4:24], how + "microseconds: the File Header with the magic number\nA1 B2 C3 D5, which is neither of §4")

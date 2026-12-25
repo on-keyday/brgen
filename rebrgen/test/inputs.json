@@ -4222,5 +4222,61 @@
         "source": "$WORK_DIR/../example/asn1.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "real_pcap_be_usec_file",
+        "binary": "$WORK_DIR/test/binary_data/real_files/pcap_be_usec_file.dat",
+        "format_name": "PcapFile",
+        "source": "$WORK_DIR/../example/pcap.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "real_pcap_be_nsec_file",
+        "binary": "$WORK_DIR/test/binary_data/real_files/pcap_be_nsec_file.dat",
+        "format_name": "PcapFile",
+        "source": "$WORK_DIR/../example/pcap.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "real_pcap_le_usec_file",
+        "binary": "$WORK_DIR/test/binary_data/real_files/pcap_le_usec_file.dat",
+        "format_name": "PcapFile",
+        "source": "$WORK_DIR/../example/pcap.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "real_pcap_le_nsec_file",
+        "binary": "$WORK_DIR/test/binary_data/real_files/pcap_le_nsec_file.dat",
+        "format_name": "PcapFile",
+        "source": "$WORK_DIR/../example/pcap.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "real_pcap_le_usec_header",
+        "binary": "$WORK_DIR/test/binary_data/real_files/pcap_le_usec_header.dat",
+        "format_name": "PcapHeader",
+        "source": "$WORK_DIR/../example/pcap.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "real_pcap_snaplen_0",
+        "binary": "$WORK_DIR/test/binary_data/real_files/pcap_snaplen_0.dat",
+        "format_name": "PcapHeader",
+        "source": "$WORK_DIR/../example/pcap.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "real_pcap_le_file_cut",
+        "binary": "$WORK_DIR/test/binary_data/real_files/pcap_le_file_cut.dat",
+        "format_name": "PcapFile",
+        "source": "$WORK_DIR/../example/pcap.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]

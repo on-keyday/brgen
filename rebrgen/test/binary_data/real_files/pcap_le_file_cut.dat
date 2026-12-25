@@ -1,0 +1,9 @@
+# made by rfc_make.py from draft-ietf-opsawg-pcap-09 (no example bytes there): a little-endian file of
+# LinkType 101 (raw IPv4), usec: the whole file without its last 10 octets
+d4 c3 b2 a1 02 00 04 00 00 00 00 00 00 00 00 00
+ff ff 00 00 65 00 00 00 00 f1 53 65 20 a1 07 00
+21 00 00 00 21 00 00 00 45 00 00 21 00 01 00 00
+40 01 f6 d7 c0 00 02 01 c0 00 02 02 08 00 ad f2
+12 34 00 01 62 72 67 65 6e 01 f1 53 65 00 00 00
+00 18 00 00 00 21 00 00 00 45 00 00 21 00 01 00
+00 40 01 f6 d7 c0 00
