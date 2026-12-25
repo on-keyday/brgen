@@ -1,0 +1,16 @@
+[
+    ["Division", "070200030001", {"a": 7, "b": 2, "q": 3, "r": 1}],
+    ["Division", "f902fffdffff", {"a": -7, "b": 2, "q": -3, "r": -1}],
+    ["Division", "f902fffcffff", null],
+    ["Division", "07fefffd0001", {"a": 7, "b": -2, "q": -3, "r": 1}],
+    ["Division", "07fefffc0001", null],
+    ["Division", "f9fe0003ffff", {"a": -7, "b": -2, "q": 3, "r": -1}],
+    ["Division", "010200000001", {"a": 1, "b": 2, "q": 0, "r": 1}],
+    ["Division", "0102ffff0001", null],
+    ["Division", "ff020000ffff", {"a": -1, "b": 2, "q": 0, "r": -1}],
+    ["Division", "ff02ffffffff", null],
+    ["Division", "8003ffd6fffe", {"a": -128, "b": 3, "q": -42, "r": -2}],
+    ["Division", "8003ffd5fffe", null],
+    ["WideDivision", "88ca6bff00000002c4653600", {"a": -2000000001, "b": 2, "q": -1000000000}],
+    ["WideDivision", "77359401fffffc18ffe17b80", {"a": 2000000001, "b": -1000, "q": -2000000}]
+]

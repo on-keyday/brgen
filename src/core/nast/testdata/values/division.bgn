@@ -1,0 +1,17 @@
+# Integer division rounds toward zero, and the remainder has the sign of the dividend.
+
+format Division:
+    a :i8
+    b :i8
+    b != 0
+    q :i16
+    q == a / b
+    r :i16
+    r == a % b
+
+format WideDivision:
+    a :i32
+    b :i32
+    b != 0
+    q :i32
+    q == a / b
