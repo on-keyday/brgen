@@ -1,0 +1,17 @@
+# The name of a type is the name written in the source.
+
+enum OP_CODE:
+    :u8
+    load = 1
+    store = 2
+
+format FILE_HEADER:
+    op :OP_CODE
+    op == OP_CODE.store
+    item :lower_name
+
+format lower_name:
+    v :u8
+
+format FileHeader:
+    v :u16

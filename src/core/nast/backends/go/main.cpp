@@ -91,6 +91,13 @@ namespace {
         return out.empty() ? "X" : out;
     }
 
+    // format / enum / state の型の名前。大文字で始まるものは Go の公開名としてそのまま使えるので、
+    // 書かれたとおりに出す (IMAGE_FILE_HEADER)。小文字で始まるものは camel。
+    std::string decl_name(std::string_view raw) {
+        auto name = ascii_identifier(raw);
+        return !name.empty() && std::isupper(static_cast<unsigned char>(name[0])) ? name : camel(raw);
+    }
+
     const LocalNames::Set& reserved_names() {
         static const LocalNames::Set reserved = {
             "break", "case", "chan", "const", "continue", "default", "defer", "else", "fallthrough", "for",
@@ -491,7 +498,7 @@ namespace {
 
     // 宣言を出す / 落とす判断に使う鍵 (`called` と Decl の名前)。
     std::string method_key(Arena& a, Node<Function> fn, Node<Format> owner) {
-        return camel(name_of(a, owner)) + "." + method_name(a, fn, owner);
+        return decl_name(name_of(a, owner)) + "." + method_name(a, fn, owner);
     }
 
     expected<std::string> GoPrinter::type_name(Node<Type> t) {
@@ -526,14 +533,14 @@ namespace {
         }
         if (auto s = t.as_any<StructType>()) {
             if (auto f = s.ref(a)->base.as_any<Format>()) {
-                return camel(name_of(a, f));
+                return decl_name(name_of(a, f));
             }
             if (auto st = s.ref(a)->base.as_any<State>()) {
-                return camel(name_of(a, st));
+                return decl_name(name_of(a, st));
             }
         }
         if (auto e = t.as_any<EnumType>()) {
-            return camel(name_of(a, e.ref(a)->base));
+            return decl_name(name_of(a, e.ref(a)->base));
         }
         if (auto bytes = lowering::literal_bytes(lc, t)) {
             return std::format("[{}]uint8", bytes->size());  // 文字列の期待値は固定長のバイト列
@@ -795,7 +802,7 @@ namespace {
             if (auto br = base.as_any<Reference>()) {
                 auto* res = tables.table<Resolution>().get(br.ref(a)->name);
                 if (res && res->target.as_any<Enum>()) {
-                    return camel(name_of(a, res->target)) + camel(member);
+                    return decl_name(name_of(a, res->target)) + camel(member);
                 }
             }
             if (base.as_any<SpecialLiteral>()) {
@@ -990,7 +997,7 @@ namespace {
                     return unexpect_loc_error(e, "conversion of {} to {}", at, name_of(a, en));
                 }
                 MAYBE(v, expr(arg));
-                return camel(name_of(a, en)) + "(" + v + ")";
+                return decl_name(name_of(a, en)) + "(" + v + ")";
             }
         }
         if (auto av = e.as_any<Available>()) {
@@ -1128,7 +1135,7 @@ namespace {
                 if (recv.starts_with("func() ")) {
                     // 腕の中の field などは即時の関数の戻り値で、番地が取れない。メソッドの
                     // 受け手は pointer なので、写しを渡す (メソッドは値を変えない。check_method)。
-                    recv = std::format("func() *{} {{ v := {}; return &v }}()", camel(name_of(a, m->owner)), recv);
+                    recv = std::format("func() *{} {{ v := {}; return &v }}()", decl_name(name_of(a, m->owner)), recv);
                 }
             }
             else if (!receivers.empty()) {
@@ -3172,6 +3179,7 @@ namespace {
         bool noheap;
         // この format から作る型と定数の名前。重なれば断る。
         std::set<std::string> types;
+        std::optional<std::set<std::string>> declared;  // 利用者の書いた型の名前
 
         expected<Shape> body(Node<Body> b, const std::string& prefix) {
             auto& a = g.a;
@@ -3307,6 +3315,17 @@ namespace {
         expected<void> declare(NodeAny origin, const std::string& name) {
             if (!types.insert(name).second) {
                 return unexpect_loc_error(origin, "two generated names of this format are both {}", name);
+            }
+            // 腕の型の名前には `_` が入る。利用者の型の名前も `_` を残すので、重なりうる。
+            if (!declared) {
+                declared.emplace();
+                auto add = [&](auto n) { declared->insert(decl_name(name_of(g.a, n))); };
+                each_node<Format>(g.a, add);
+                each_node<Enum>(g.a, add);
+                each_node<State>(g.a, add);
+            }
+            if (declared->contains(name)) {
+                return unexpect_loc_error(origin, "the generated name {} is also the name of a type in the source", name);
             }
             return {};
         }
@@ -3722,7 +3741,7 @@ namespace {
         if (custom_encode) {
             MAYBE_VOID(ok, check_custom_encode(a, tables, custom_encode));
         }
-        auto name = camel(name_of(a, fmt));
+        auto name = decl_name(name_of(a, fmt));
         const bool noheap = unions.noheap(fmt);
         MAYBE(shape, value_shape(p, fmt.ref(a)->body, name, noheap));
         if ((custom_decode || custom_encode) && !shape.variants.empty()) {
@@ -3934,7 +3953,7 @@ namespace {
         CodeWriter body;
         MAYBE_VOID(b, p.body(body, r->body));
         CodeWriter w;
-        auto head = owner ? std::format("func (t *{}) {}", camel(name_of(a, owner)), method_name(a, fn, owner)) : "func " + fn_name(a, fn);
+        auto head = owner ? std::format("func (t *{}) {}", decl_name(name_of(a, owner)), method_name(a, fn, owner)) : "func " + fn_name(a, fn);
         w.writeln(head, "(", params, ")", p.fn_return.empty() ? "" : " " + p.fn_return, " {");
         {
             auto s = w.indent_scope();
@@ -3946,7 +3965,7 @@ namespace {
             names_in(t, out.uses);
         }
         if (owner) {
-            out.uses.insert(camel(name_of(a, owner)));
+            out.uses.insert(decl_name(name_of(a, owner)));
             out.fns.erase(method_key(a, fn, owner));  // 自分を呼ぶ再帰
         }
         return out;
@@ -3962,7 +3981,7 @@ namespace {
             MAYBE(b, p.type_name(r->base_type));
             base = b;
         }
-        auto name = camel(name_of(a, en));
+        auto name = decl_name(name_of(a, en));
         CodeWriter w;
         w.writeln("type ", name, " ", base);
         w.writeln();
@@ -4084,12 +4103,12 @@ NAST_BACKEND_ENTRY(GoConfig) {
                 auto en = s.as_any<Enum>();
                 if (auto st = s.as_any<State>()) {
                     // `state X:` は読み書きしない入れ物。struct だけ出す。
-                    if (!seen.insert(camel(name)).second) {
+                    if (!seen.insert(decl_name(name)).second) {
                         continue;
                     }
-                    Decl d{.name = camel(name)};
+                    Decl d{.name = decl_name(name)};
                     GoPrinter sp{.a = a, .tables = tables, .lc = lowering::Context{a, tables}};
-                    auto shape = value_shape(sp, st.ref(a)->body, camel(name), false);
+                    auto shape = value_shape(sp, st.ref(a)->body, decl_name(name), false);
                     if (!shape) {
                         d.skipped = shape.error().message;
                     }
@@ -4098,7 +4117,7 @@ NAST_BACKEND_ENTRY(GoConfig) {
                     }
                     else {
                         Emitted e;
-                        e.w.writeln("type ", camel(name), " struct {");
+                        e.w.writeln("type ", decl_name(name), " struct {");
                         {
                             auto ind = e.w.indent_scope();
                             write_members(e.w, *shape);
@@ -4119,10 +4138,10 @@ NAST_BACKEND_ENTRY(GoConfig) {
                 if (!f && !en) {
                     continue;
                 }
-                if (!seen.insert(camel(name)).second) {
+                if (!seen.insert(decl_name(name)).second) {
                     continue;
                 }
-                Decl d{.name = camel(name)};
+                Decl d{.name = decl_name(name)};
                 if (f) {
                     auto r = emit_format(a, tables, f, globals, unions);
                     if (r) {
@@ -4174,7 +4193,7 @@ NAST_BACKEND_ENTRY(GoConfig) {
             std::vector<Node<Format>> formats;
             each_node<Format>(a, [&](Node<Format> f) { formats.push_back(f); });
             for (auto f : formats) {
-                if (auto shape = value_shape(g, f.ref(a)->body, camel(name_of(a, f)), unions.noheap(f))) {
+                if (auto shape = value_shape(g, f.ref(a)->body, decl_name(name_of(a, f)), unions.noheap(f))) {
                     place_fields(g, f, *shape, unions);
                 }
             }
@@ -4446,7 +4465,7 @@ NAST_BACKEND_ENTRY(GoConfig) {
                         }
                     }
                     if (target.as_any<Format>() || target.as_any<Enum>()) {
-                        auto it = by_name.find(camel(name_of(a, target)));
+                        auto it = by_name.find(decl_name(name_of(a, target)));
                         if (why.empty() && (it == by_name.end() || !it->second->out)) {
                             why = std::format("uses {}, which was skipped{}", name_of(a, target),
                                               it == by_name.end() ? "" : ": " + it->second->skipped);

@@ -28,7 +28,9 @@
    流すの両方**。ストリームへ流す口は全体を一度組み立てない (今の nast2go の
    `Write` は Append してから 1 回で書くので、この約束をまだ満たしていない)
 7. 名前は言語の慣習に合わせる (型は各言語の型の綴り、field は Go なら CamelCase、
-   Rust / Python なら snake_case …)。生成器の採番した名前 (`tmp688` / `Variant90`) を
+   Rust / Python なら snake_case …)。Go の型の名前は、大文字で始まる名前なら書かれたとおり
+   (`IMAGE_FILE_HEADER`。ebm2go、nast2ts と同じ)、小文字で始まる名前は CamelCase。
+   生成器の採番した名前 (`tmp688` / `Variant90`) を
    公開しない (ADR 0044)
 
 ## 軸
