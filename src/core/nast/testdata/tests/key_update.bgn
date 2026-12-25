@@ -7,7 +7,7 @@ enum KeyUpdateRequest:
 
 format KeyUpdate:
     request_update :KeyUpdateRequest
-    request_update.is_defined
+    request_update.is_defined == true
 
 format Names:
     test :u8

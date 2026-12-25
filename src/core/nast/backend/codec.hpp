@@ -183,17 +183,13 @@ namespace brgen::nast::backend::codec {
                     return d().directive(s);
                 case CodecRole::declaration:
                     return {};
-                case CodecRole::expression: {
-                    if (auto r = s.as_any<Range>(); r && !r.ref(a)->start && !r.ref(a)->end) {
-                        return {};  // `..` は空の文 (何もしない腕の置き場)
+                case CodecRole::expression:
+                    // 検査は parser が Assert にしている。残りは値を捨てる文で、bind/unused_check が
+                    // warning を出した物。呼び出しがあれば、副作用のために式は出す。
+                    if (!has_call(a, s.as_any<Expr>())) {
+                        return {};
                     }
-                    // 式だけの文は検査 (ADR 0033)。真偽値でない式は検査にならない。
-                    auto e = s.as_any<Expr>();
-                    if (!is_bool_expr(e)) {
-                        return unexpect_loc_error(s, "expression statement that is not a boolean");
-                    }
-                    return d().emit_statement(builder(e).assert_(e));
-                }
+                    return d().emit_statement(s);
                 case CodecRole::loop:
                     return unexpect_loc_error(s, "{} in a format body is not supported yet", to_string(s.type()));
                 case CodecRole::not_statement:
@@ -970,7 +966,7 @@ namespace brgen::nast::backend::codec {
             return d().loop_end();
         }
 
-        // 式だけの文: output.put(x) / 読み捨ての input.get() / それ以外は検査 (ADR 0033)。
+        // 式だけの文: output.put(x) / 読み捨ての input.get() / それ以外は値を捨てる文 (body の同じ所と同じ)。
         expected<void> fn_expression(Node<Expr> e) {
             if (auto call = e.as_any<Call>()) {
                 if (is_stream_call(call, SpecialLiteralKind::output_, "put")) {
@@ -987,22 +983,14 @@ namespace brgen::nast::backend::codec {
                     return d().stream_get(call);
                 }
             }
-            if (auto r = e.as_any<Range>(); r && !r.ref(a)->start && !r.ref(a)->end) {
+            if (!has_call(a, e)) {
                 return {};
-            }
-            if (!is_bool_expr(e)) {
-                return unexpect_loc_error(e, "expression statement that is not a boolean");
             }
             auto r = hoist_gets(e);
             if (!r) {
                 return r;
             }
-            return d().emit_statement(builder(e).assert_(e));
-        }
-
-        bool is_bool_expr(Node<Expr> e) {
-            auto t = e ? e.ref(a)->type : Node<Type>{};
-            return t && strip_wrappers(a, t).as_any<BoolType>();
+            return d().emit_statement(e);
         }
 
         // --- 分岐 ------------------------------------------------------------

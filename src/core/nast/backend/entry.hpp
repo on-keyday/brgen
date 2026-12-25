@@ -304,6 +304,13 @@ namespace brgen::nast::backend {
                 res.status = RunOne::Status::analyze_failed;
                 return res;
             }
+            if (program.stats.unused_warnings != 0) {
+                to_source_error(program.files)(program.err).for_each_error([&](auto& m, bool warn) {
+                    if (warn) {
+                        futils::wrap::cerr_wrap() << flags.program_name << ": warning: " << m << '\n';
+                    }
+                });
+            }
             bool with_tests = false;
             if constexpr (HasTestOutput<Lang>) {
                 with_tests = !lang.test_output.empty();

@@ -12,6 +12,7 @@
 #include "type_size.hpp"
 #include "typer.hpp"
 #include "union_layout.hpp"
+#include "unused_check.hpp"
 #include "value_check.hpp"
 
 namespace brgen::nast {
@@ -169,6 +170,9 @@ namespace brgen::nast {
         tests.run(p.modules);
         bind::ValueCheck values{p.arena, p.tables, p.err};
         values.run(p.modules);
+        bind::UnusedCheck unused{p.arena, p.err};
+        unused.run(p.modules);
+        p.stats.unused_warnings = unused.warnings;
         p.stats.check_errors = tests.errors + values.errors;
         done(opt, Stage::require);
 
