@@ -371,6 +371,10 @@ namespace CODEGEN_NAMESPACE {
         if (!expr) {
             return std::nullopt;
         }
+        // the largest value of a type (a mask of all the bits) is the literal it is lowered to
+        if (auto lowered = expr->body.lowered_expr(); lowered && expr->body.kind == ebm::ExpressionKind::MAX_VALUE) {
+            return ts_literal_value(ctx, lowered->id);
+        }
         if (auto v = expr->body.int_value()) {
             return v->value();
         }
@@ -529,6 +533,18 @@ namespace CODEGEN_NAMESPACE {
         if (!info || info->bits <= 32) {
             MAYBE(value, ctx.visit(ref));
             return CODE("BigInt(", tidy_condition_brace(value.to_string()), ")");
+        }
+        // A literal under casts (the mask of a config.type of 64 bits, a u64 literal cast to the integer)
+        // is a bigint literal: brgen_to_bigint takes only a number below 2^53, and a literal above it is
+        // no such number. Only a literal that fits in the bits of the type, whose value the casts keep;
+        // a signed type takes the value of the same bits.
+        if (auto v = ts_literal_value(ctx, ref); v && (info->bits >= 64 || *v >> info->bits == 0)) {
+            if (info->is_signed && (*v >> (info->bits - 1)) & 1) {
+                // -(2^bits - v), written as the bits of the magnitude: 2^bits does not fit in a u64
+                const std::uint64_t magnitude = info->bits >= 64 ? std::uint64_t(0) - *v : (std::uint64_t(1) << info->bits) - *v;
+                return CODE("(-", std::to_string(magnitude), "n)");
+            }
+            return CODE(std::to_string(*v), "n");
         }
         if (auto bop = expr.body.bop()) {
             const bool arithmetic = *bop == ebm::BinaryOp::add || *bop == ebm::BinaryOp::sub || *bop == ebm::BinaryOp::mul ||
