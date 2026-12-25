@@ -55,8 +55,14 @@ DEFINE_VISITOR(Statement_READ_DATA) {
                     lowered->lowering_type == ebm::LoweringIOType::STRING_FOR_EACH)) {
         return ctx.visit(lowered->io_statement.id);
     }
-    if (ctx.read_data.size.unit == ebm::SizeUnit::BYTE_FIXED &&
-        ctx.read_data.size.size()->value() == 1) {
+    // A format of one byte, or an array of one such format, is not a byte: its own
+    // decode has the fields and the checks.
+    auto kind = ctx.get_kind(ctx.read_data.data_type);
+    const bool is_one_byte = ctx.read_data.size.unit == ebm::SizeUnit::BYTE_FIXED &&
+                             ctx.read_data.size.size()->value() == 1 &&
+                             (kind == ebm::TypeKind::UINT || kind == ebm::TypeKind::INT || kind == ebm::TypeKind::ENUM ||
+                              kind == ebm::TypeKind::BOOL || is_bytes_type(ctx, ctx.read_data.data_type));
+    if (is_one_byte) {
         auto current_lvalue = ctx.config().is_lvalue;
         ctx.config().is_lvalue = true;
         MAYBE(target, ctx.visit(ctx.read_data.target));

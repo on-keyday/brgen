@@ -55,8 +55,14 @@ DEFINE_VISITOR(Statement_WRITE_DATA) {
                     lowered->lowering_type == ebm::LoweringIOType::STRING_FOR_EACH)) {
         return ctx.visit(lowered->io_statement.id);
     }
-    if (ctx.write_data.size.unit == ebm::SizeUnit::BYTE_FIXED &&
-        ctx.write_data.size.size()->value() == 1) {
+    // A format of one byte, or an array of one such format, is not a byte: its own
+    // encode has the fields and the checks.
+    auto kind = ctx.get_kind(ctx.write_data.data_type);
+    const bool is_one_byte = ctx.write_data.size.unit == ebm::SizeUnit::BYTE_FIXED &&
+                             ctx.write_data.size.size()->value() == 1 &&
+                             (kind == ebm::TypeKind::UINT || kind == ebm::TypeKind::INT || kind == ebm::TypeKind::ENUM ||
+                              kind == ebm::TypeKind::BOOL || is_bytes_type(ctx, ctx.write_data.data_type));
+    if (is_one_byte) {
         MAYBE(target, ctx.visit(ctx.write_data.target));
         ebm::Instruction instr;
         instr.op = ebm::OpCode::WRITE_U8;
