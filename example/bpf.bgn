@@ -112,7 +112,9 @@ format BTFType:
          kind == BTFKind.TYPE_TAG ||
          kind == BTFKind.DECL_TAG ||
          kind == BTFKind.FWD ||
-         kind == BTFKind.VAR:
+         kind == BTFKind.VAR ||
+         kind == BTFKind.ARRAY:
+        # ARRAY: always 0 and not used (btf.rst 2.2.3)
         type :u32
  
 enum BTFIntEncoding:
