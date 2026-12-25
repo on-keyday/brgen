@@ -1,0 +1,16 @@
+# A local variable that has the name of a function, of a format or of a field accessor.
+fn total(a :u8) -> u8:
+    total ::= a & 3
+    return total
+
+format size:
+    len :u8
+
+format LocalNamedLikeDeclaration:
+    head :size
+    fn count() -> u8:
+        size := head.len
+        count := size & 7
+        return count
+    data :[count()]u8
+    rest :[total(head.len)]u8

@@ -45,6 +45,8 @@ std::unordered_set<std::uint64_t> declared_structs;
 // reference VARIABLE_DECLs (is_reference): id -> address register of the
 // aliased lvalue, computed once at declaration
 std::unordered_map<std::uint64_t, std::string> ref_var_addr;
+// those of them that are the place of a pointer to a format (is_stored_as_pointer)
+std::unordered_set<std::uint64_t> ref_to_pointer;
 
 // %struct.X = type {...} lines, hoisted to the module head by the
 // PROGRAM_DECL end wrapper: the LLParser requires a struct type to be

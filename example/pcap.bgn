@@ -1,11 +1,23 @@
+# draft-ietf-opsawg-pcap-09 §3, §4.1: a file is written in the byte order of the machine that wrote it,
+# which the magic number tells. The magic number is read big-endian (so it is 0xD4C3B2A1 or 0x4D3CB2A1 in
+# a little-endian file), and the rest of the file is read in the byte order it gives.
+state PcapState:
+    is_little :bool
+
+pcap_state :PcapState
+
 format PcapHeader:
     magic :u32
-    magic == 0xa1b2c3d4 || magic == 0xa1b2cd34
+    # draft-ietf-opsawg-pcap-09 §4: 0xA1B2C3D4 (microseconds) or 0xA1B23C4D (nanoseconds)
+    magic == 0xa1b2c3d4 || magic == 0xa1b23c4d || magic == 0xd4c3b2a1 || magic == 0x4d3cb2a1 || magic == 0xa1b2cd34
+    pcap_state.is_little = magic == 0xd4c3b2a1 || magic == 0x4d3cb2a1
+    input.endian = pcap_state.is_little ? config.endian.little : config.endian.big
     version_major :u16
     version_minor :u16
     thiszone :i32
     sigfigs :u32
     snaplen :u32
+    snaplen != 0 # §4: "This value MUST NOT be zero"
     network :u32
     if magic == 0xa1b2cd34:
         ifindex :u32
@@ -14,11 +26,18 @@ format PcapHeader:
         pad :u8
 
 format PcapRecordHeader:
+    input.endian = pcap_state.is_little ? config.endian.little : config.endian.big
     ts_sec :u32
     ts_usec :u32
     incl_len :u32
     orig_len :u32
 
 format PcapRecord:
+    input.endian = pcap_state.is_little ? config.endian.little : config.endian.big
     hdr :PcapRecordHeader
     data :[hdr.incl_len]u8
+
+format PcapFile:
+    # §3: a File Header, then zero or more Packet Records
+    header :PcapHeader
+    records :[..]PcapRecord

@@ -12,6 +12,8 @@
 std::unordered_set<std::uint64_t> any_variant;
 std::unordered_map<std::uint64_t, std::uint64_t> any_cast_counter;
 std::unordered_set<std::uint64_t> bool_mapped_func;
+// getter/setter id -> the field of a bit group wider than 64 bits it reads or writes
+std::unordered_map<std::uint64_t, ebm::StatementRef> wide_composite_accessors;
 // statements named by some IDENTIFIER expression (built on first use)
 std::optional<std::unordered_set<std::uint64_t>> referenced_statements;
 // bool use_io_reader_writer = true;

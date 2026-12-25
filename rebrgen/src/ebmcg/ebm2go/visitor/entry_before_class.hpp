@@ -390,7 +390,7 @@ DEFINE_VISITOR(entry_before) {
     // Refuse other widths instead of emitting Go that does not compile.
     ctx.config().make_float_type = [](size_t bit_size) -> expected<Result> {
         if (bit_size != 32 && bit_size != 64) {
-            return unexpect_error("f{} is not supported: Go has no {}-bit floating-point type", bit_size, bit_size);
+            return unexpect_error("unsupported float size: {} (Go has no {}-bit floating-point type)", bit_size, bit_size);
         }
         return Result(std::format("float{}", bit_size));
     };
@@ -784,7 +784,83 @@ DEFINE_VISITOR(entry_before) {
         }
         return w;
     };
+    // The getter and setter of a field of a bit group wider than 64 bits keep the
+    // signature they have in a narrower group, and read and write the hidden member
+    // the field is (see is_wide_composite). The setter refuses a value that does not
+    // fit in the field: it returns false and leaves the member as it was.
+    ctx.config().function_decl_custom = [&](Context_Statement_FUNCTION_DECL& fctx) -> expected<Result> {
+        auto found = ctx.config().wide_composite_accessors.find(get_id(fctx.item_id));
+        if (found == ctx.config().wide_composite_accessors.end()) {
+            return pass;
+        }
+        auto member = wide_composite_member(found->second);
+        MAYBE(ret_type, fctx.visit(fctx.func_decl.return_type));
+        CodeWriter params;
+        for (const auto& param_ref : fctx.func_decl.params.container) {
+            MAYBE(param, fctx.visit(param_ref));
+            if (!params.empty()) {
+                params.write(", ");
+            }
+            params.write(param.to_writer());
+        }
+        MAYBE(start, ctx.config().function_definition_start_wrapper(ret_type, fctx.identifier(), std::move(params), fctx));
+        CodeWriter w;
+        w.write(start.to_writer());
+        {
+            auto scope = w.indent_scope();
+            auto self = ctx.config().self_value;
+            if (fctx.func_decl.kind == ebm::FunctionKind::COMPOSITE_GETTER) {
+                w.writeln("return ", self, ".", member);
+            }
+            else {
+                if (fctx.func_decl.params.container.size() != 1) {
+                    return unexpect_error("the setter of a field of a bit group wider than 64 bits must have one parameter");
+                }
+                auto param_ident = fctx.identifier(fctx.func_decl.params.container[0]);
+                MAYBE(field_type_ref, fctx.get_field<"field_decl.field_type">(found->second));
+                MAYBE(field_type, fctx.get(field_type_ref));
+                if (field_type.body.kind == ebm::TypeKind::UINT || field_type.body.kind == ebm::TypeKind::INT) {
+                    MAYBE(size_, field_type.body.size());
+                    auto size = size_.value();
+                    // a field as wide as its Go type always fits
+                    if (size != 8 && size != 16 && size != 32 && size != 64) {
+                        std::string out_of_range;
+                        if (field_type.body.kind == ebm::TypeKind::UINT) {
+                            out_of_range = std::format("{} > {}", param_ident, (std::uint64_t(1) << size) - 1);
+                        }
+                        else {
+                            auto max = (std::int64_t(1) << (size - 1)) - 1;
+                            out_of_range = std::format("{0} < {1} || {0} > {2}", param_ident, -max - 1, max);
+                        }
+                        w.writeln("if ", out_of_range, " {");
+                        w.indent_writeln("return false");
+                        w.writeln("}");
+                    }
+                }
+                w.writeln(self, ".", member, " = ", param_ident);
+                w.writeln("return true");
+            }
+        }
+        w.writeln("}");
+        return w;
+    };
     ctx.config().composite_field_decl_custom = [&](Context_Statement_COMPOSITE_FIELD_DECL& cctx) -> expected<Result> {
+        if (is_wide_composite(cctx, cctx.composite_field_decl)) {
+            CodeWriter res;
+            for (auto& field : cctx.composite_field_decl.fields.container) {
+                MAYBE(field_decl, cctx.get_field<"field_decl">(field));
+                MAYBE(typ, ctx.visit(field_decl.field_type));
+                res.writeln(wide_composite_member(field), " ", typ.to_writer());
+                for (auto accessor : {field_decl.composite_getter(), field_decl.composite_setter()}) {
+                    if (accessor) {
+                        ctx.config().wide_composite_accessors[get_id(accessor->id)] = field;
+                        MAYBE(code, ctx.visit(accessor->id));
+                        ctx.config().decl_toplevel.push_back(code.to_writer());
+                    }
+                }
+            }
+            return res;
+        }
         if (cctx.composite_field_decl.kind == ebm::CompositeFieldKind::BULK_PRIMITIVE ||
             cctx.composite_field_decl.kind == ebm::CompositeFieldKind::PREFIXED_UNION_PRIMITIVE) {
             auto ident = cctx.identifier();
@@ -914,20 +990,23 @@ DEFINE_VISITOR(entry_before) {
     ctx.config().enum_member_decl_visitor = [&](Context_Statement_ENUM_MEMBER_DECL& mctx) -> expected<Result> {
         auto enum_name = ctx.identifier(mctx.enum_member_decl.enum_decl);
         auto member_name = mctx.identifier();
-        // `B = A` names another member; in Go that constant is `Enum_A`, not `A`.
-        if (!is_nil(mctx.enum_member_decl.value)) {
-            MAYBE(value, ctx.get(mctx.enum_member_decl.value));
-            if (value.body.kind == ebm::ExpressionKind::IDENTIFIER) {
-                auto other = from_weak(*value.body.id());
-                if (auto other_member = ctx.get_field<"enum_member_decl">(other)) {
-                    return CODELINE(enum_name, "_", member_name, " ", enum_name, " = ", ctx.identifier(other_member->enum_decl), "_", ctx.identifier(other));
-                }
-            }
-        }
+        ctx.config().in_enum_member_value = true;
+        const auto leave = futils::helper::defer([&] {
+            ctx.config().in_enum_member_value = false;
+        });
         MAYBE(value_expr, ctx.visit(mctx.enum_member_decl.value));
         return CODELINE(enum_name, "_", member_name, " ", enum_name, " = ", value_expr.to_writer());
     };
     ctx.config().enum_member_accessor = "_";
+    // `B = A` names another member; in Go that constant is `Enum_A`, not `A`.
+    ctx.config().identifier_custom = [&](Context_Expression_IDENTIFIER& ictx) -> expected<Result> {
+        if (ictx.config().in_enum_member_value) {
+            if (auto member = ictx.get_field<"enum_member_decl">(ictx.id)) {
+                return CODE(ictx.identifier(member->enum_decl), "_", ictx.identifier(ictx.id));
+            }
+        }
+        return pass;
+    };
     ctx.config().init_check_visitor = [&](Context_Statement_INIT_CHECK& ictx) -> expected<Result> {
         if (ictx.init_check.init_check_type == ebm::InitCheckType::union_init_encode ||
             ictx.init_check.init_check_type == ebm::InitCheckType::union_init_decode ||

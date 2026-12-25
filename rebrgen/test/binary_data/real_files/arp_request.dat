@@ -1,0 +1,4 @@
+# made by rfc_make.py from the structure in RFC 826 (the RFC has no example bytes): an Ethernet / IPv4 request for 192.0.2.2
+# from 192.0.2.1
+00 01 08 00 06 04 00 01 02 00 00 00 00 01 c0 00
+02 01 00 00 00 00 00 00 c0 00 02 02

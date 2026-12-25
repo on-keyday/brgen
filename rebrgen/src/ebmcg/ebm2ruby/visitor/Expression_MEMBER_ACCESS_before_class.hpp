@@ -33,6 +33,13 @@ DEFINE_VISITOR(Expression_MEMBER_ACCESS_before) {
         return pass;
     }
     auto& args = prop_info->getter_params.state_args;
+    if (prop_info->inner_anon) {
+        auto method = "self." + prop_info->hoisted_method_name();
+        if (args.empty()) {
+            return CODE(method);
+        }
+        return CODE(method, "(", args, ")");
+    }
     if (args.empty()) {
         return pass;
     }

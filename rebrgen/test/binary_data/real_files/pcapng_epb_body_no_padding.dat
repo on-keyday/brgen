@@ -1,0 +1,7 @@
+# made by rfc_make.py from draft-ietf-opsawg-pcapng (no example bytes there): a big-endian file of an
+# SHB, an IDB, an EPB, an SPB and an NRB; the EPB Block Body without the 3 octets of padding of its Packet Data
+# (§4.3: padded to 32 bits)
+00 00 00 00 00 06 0a 24 18 1e 40 00 00 00 00 21
+00 00 00 21 45 00 00 21 00 01 00 00 40 01 f6 d7
+c0 00 02 01 c0 00 02 02 08 00 ad f2 12 34 00 01
+62 72 67 65 6e

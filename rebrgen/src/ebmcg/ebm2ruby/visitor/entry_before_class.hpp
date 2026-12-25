@@ -21,23 +21,8 @@
 #include "io_helpers.hpp"
 DEFINE_VISITOR(entry_before) {
     using namespace CODEGEN_NAMESPACE;
-    for (const auto& stmt : ctx.module().module().statements) {
-        if (stmt.body.kind != ebm::StatementKind::PROGRAM_DECL) {
-            continue;
-        }
-        for (const auto& ref : stmt.body.block()->container) {
-            MAYBE(declaration, ctx.get(ref));  // the reference can be an alias, too
-            if (declaration.body.kind == ebm::StatementKind::VARIABLE_DECL) {
-                ctx.config().global_variables.insert(get_id(declaration.id));
-            }
-        }
-    }
-    // An expression can name the variable by an alias of its declaration
-    for (const auto& alias : ctx.module().module().aliases) {
-        if (alias.hint == ebm::AliasHint::STATEMENT && ctx.config().global_variables.contains(alias.to.id.value())) {
-            ctx.config().global_variables.insert(alias.from.id.value());
-        }
-    }
+    MAYBE(globals, global_variables_of(ctx));
+    ctx.config().global_variables = std::move(globals);
     // Two classes of the same name would silently become one
     std::unordered_map<std::string, std::string> original_names;
     for (const auto& stmt : ctx.module().module().statements) {
@@ -239,6 +224,9 @@ DEFINE_VISITOR(entry_before) {
     config.function_definition_start_wrapper = [](Result /*ret_type*/, std::string_view name, CodeWriter params, Context_Statement_FUNCTION_DECL& fctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         std::string func_name(name);
+        if (auto inner = hoisted_accessor_inner_ident(fctx)) {
+            func_name = *inner + "_" + func_name;
+        }
         if (is_setter_func(fctx.func_decl.kind)) {
             func_name = "set_" + func_name;
         }
@@ -350,13 +338,22 @@ DEFINE_VISITOR(entry_before) {
         }
         w.writeln();
         // read() of a stream returns what is left if that is less
-        w.writeln("def _bgn_read_exact(stream, size)");
-        w.indent_writeln("data = stream.read(size) || \"\"");
-        w.indent_writeln("if data.bytesize != size");
-        w.indent_writeln("    raise EOFError, \"unexpected EOF: need #{size} bytes but got #{data.bytesize}\"");
-        w.indent_writeln("end");
-        w.indent_writeln("return data");
-        w.writeln("end");
+        w.write_unformatted(R"(def _bgn_read_exact(stream, size)
+    # A size from the input can be larger than the memory, or than what read takes
+    limit = 1 << 24
+    # read() raises ArgumentError on a negative size; a length that is computed can be negative
+    data = size >= 0 ? (stream.read([size, limit].min) || "") : ""
+    while data.bytesize < size
+        part = stream.read([size - data.bytesize, limit].min)
+        break if part.nil?
+        data << part
+    end
+    if data.bytesize != size
+        raise EOFError, "unexpected EOF: need #{size} bytes but got #{data.bytesize}"
+    end
+    return data
+end
+)");
         w.writeln();
         CodeWriter body;
         for (auto& stmt_ref : ctx.block.container) {

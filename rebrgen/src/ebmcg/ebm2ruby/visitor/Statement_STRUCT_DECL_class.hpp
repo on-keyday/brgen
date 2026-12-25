@@ -89,7 +89,16 @@ DEFINE_VISITOR(Statement_STRUCT_DECL) {
             w.writeln("end");
         }
 
-        MAYBE_VOID(_1, emit_struct_methods(ctx, w));
+        // The accessors of a branch inside of a branch read the fields of the format, so they are
+        // methods of the format and not of the class of the branch
+        if (ctx.struct_decl.has_related_variant()) {
+            MAYBE_VOID(_c, emit_struct_codec(ctx, w));
+            MAYBE_VOID(_m, emit_struct_user_methods(ctx, w));
+        }
+        else {
+            MAYBE_VOID(_1, emit_struct_methods(ctx, w));
+            MAYBE_VOID(_i, emit_anon_inner_properties(ctx, w));
+        }
     }
     w.writeln("end");
     return w;

@@ -90,6 +90,49 @@ namespace ebmgen {
         }
     }
 
+    std::shared_ptr<ast::Expr> loop_index_range_base(const std::shared_ptr<ast::Expr>& range, const std::shared_ptr<ast::Node>& body);
+
+    // `if !(cond) { error }` for each guard, in the order of evaluation. Only decode and encode
+    // can report an error; elsewhere (the body of a function) the guards are dropped.
+    expected<void> append_guard_checks(ConverterContext& ctx, GuardScope& scope, ebm::Block& block) {
+        if (ctx.state().get_current_generate_type() == GenerateType::Normal) {
+            return {};
+        }
+        EBMU_BOOL_TYPE(bool_type);
+        for (auto& g : scope.guards) {
+            EBM_UNARY_OP(fails, ebm::UnaryOp::logical_not, bool_type, g.cond);
+            EBMA_ADD_STRING(message, g.message);
+            EBM_ERROR_REPORT(report, message, {});
+            // in a block: ebm2c takes the body of an `if` as a scope of its own
+            ebm::Block report_block;
+            append(report_block, report);
+            EBM_BLOCK(report_ref, std::move(report_block));
+            EBM_IF_STATEMENT(check, fails, report_ref, {});
+            append(block, check);
+        }
+        return {};
+    }
+
+    // A statement that is not an element of a block (else, the body of a match branch), with
+    // the checks of its own expressions in a block before it.
+    expected<ebm::StatementRef> convert_guarded_statement(ConverterContext& ctx, const std::shared_ptr<ast::Node>& node) {
+        GuardScope scope;
+        ctx.state().set_pending_guard_scope(&scope);
+        auto ref = ctx.convert_statement(node);
+        ctx.state().set_pending_guard_scope(nullptr);
+        if (!ref) {
+            return ref;
+        }
+        ebm::Block block;
+        MAYBE_VOID(ok, append_guard_checks(ctx, scope, block));
+        if (block.container.empty()) {
+            return *ref;
+        }
+        append(block, *ref);
+        EBM_BLOCK(block_ref, std::move(block));
+        return block_ref;
+    }
+
     expected<ebm::StatementBody> StatementConverter::convert_loop_body(const std::shared_ptr<ast::Loop>& node) {
         ebm::LoopStatement result_loop_stmt;
         std::optional<ebm::StatementRef> init_v, step_v;
@@ -114,7 +157,12 @@ namespace ebmgen {
                     EBM_COUNTER_LOOP_START_CUSTOM(i, expr_type);
                     EBM_DEFINE_VARIABLE(identifier, ident_ref, expr_type, i, ebm::VariableDeclKind::IMMUTABLE, false);
                     make_init_visited(identifier_def);
+                    std::optional<decltype(ctx.state().push_index_range(nullptr, nullptr))> range;
+                    if (auto base = loop_index_range_base(bop->right, node->body)) {
+                        range.emplace(ctx.state().push_index_range(bop->left, base));
+                    }
                     EBMA_CONVERT_STATEMENT(inner_block_ref, node->body);
+                    range.reset();
                     ebm::Block block;
                     block.container.reserve(2);
                     append(block, identifier_def);
@@ -242,11 +290,31 @@ namespace ebmgen {
             EBMA_CONVERT_STATEMENT(init_ref, node->init);
             init_v = init_ref;
         }
+        GuardScope cond_scope;
         if (node->cond) {
+            const auto _scope = ctx.state().enter_guard_scope(&cond_scope);
             EBMA_CONVERT_EXPRESSION(cond_ref, node->cond);
             cond_v = cond_ref;
         }
-        EBMA_CONVERT_STATEMENT(body, node->body);
+        EBMA_CONVERT_STATEMENT(converted_body, node->body);
+        auto body = converted_body;
+        if (cond_v && !cond_scope.guards.empty()) {
+            // the condition is evaluated before each turn: `loop { checks; if !cond { break } body }`
+            ebm::Block block;
+            MAYBE_VOID(ok, append_guard_checks(ctx, cond_scope, block));
+            if (!block.container.empty()) {
+                EBMU_BOOL_TYPE(bool_type);
+                EBM_UNARY_OP(not_cond, ebm::UnaryOp::logical_not, bool_type, *cond_v);
+                MAYBE(loop_id, ctx.state().get_current_loop_id());
+                EBM_BREAK(break_ref, loop_id);
+                EBM_IF_STATEMENT(exit, not_cond, break_ref, {});
+                append(block, exit);
+                append(block, body);
+                EBM_BLOCK(guarded_body, std::move(block));
+                body = guarded_body;
+                cond_v = std::nullopt;
+            }
+        }
         if (node->step) {
             EBMA_CONVERT_STATEMENT(step_ref, node->step);
             step_v = step_ref;
@@ -300,6 +368,9 @@ namespace ebmgen {
     }
 
     expected<ebm::StatementRef> StatementConverter::convert_statement(ebm::StatementRef new_id, const std::shared_ptr<ast::Node>& node) {
+        // the guards of this statement's own expressions go to the scope its caller gave
+        // (nullptr: nowhere, so that they do not move out of a statement converted on the way)
+        const auto _guard_scope = ctx.state().enter_guard_scope(ctx.state().take_pending_guard_scope());
         ebm::StatementBody body;
         expected<void> result = unexpect_error("Unsupported statement type: {}", node_type_to_string(node->node_type));
 
@@ -393,7 +464,8 @@ namespace ebmgen {
         // Convert else block
         ebm::StatementRef else_block;
         if (node->els) {
-            EBMA_CONVERT_STATEMENT(else_block_, node->els);
+            // the condition of `elif` is evaluated only when this one is false
+            MAYBE(else_block_, convert_guarded_statement(ctx, node->els));
             else_block = else_block_;
         }
 
@@ -561,8 +633,16 @@ namespace ebmgen {
                     continue;
                 }
                 MAYBE_VOID(assigned, append_field_argument_assigns(ctx, block_body, element));
-                EBMA_CONVERT_STATEMENT(stmt_ref, element);
-                append(block_body, stmt_ref);
+                GuardScope guards;
+                ctx.state().set_pending_guard_scope(&guards);
+                auto converted = ctx.convert_statement(element);
+                ctx.state().set_pending_guard_scope(nullptr);
+                if (!converted) {
+                    return unexpect_error(std::move(converted.error()));
+                }
+                // not in a block of their own: the statement may define a variable for the rest
+                MAYBE_VOID(checked, append_guard_checks(ctx, guards, block_body));
+                append(block_body, *converted);
             }
             return {};
         };
@@ -586,7 +666,7 @@ namespace ebmgen {
 
         ebm::StatementRef branch_body_block;
         if (node->then) {
-            EBMA_CONVERT_STATEMENT(stmt_ref, node->then);
+            MAYBE(stmt_ref, convert_guarded_statement(ctx, node->then));
             branch_body_block = stmt_ref;
         }
         ebm_branch.body = branch_body_block;
@@ -1550,7 +1630,12 @@ namespace ebmgen {
         auto assign_with_op = convert_assignment_binary_op(node->op);
         if (node->op == ast::BinaryOp::assign) {
             body.kind = ebm::StatementKind::ASSIGNMENT;
-            EBMA_CONVERT_EXPRESSION(target_ref, node->left);
+            ebm::ExpressionRef target_ref;
+            {
+                const auto _target = ctx.state().set_assign_target(node->left.get());
+                EBMA_CONVERT_EXPRESSION(target_ref_, node->left);
+                target_ref = target_ref_;
+            }
             body.target(target_ref);
             EBMA_CONVERT_EXPRESSION(converted_value, node->right);
             MAYBE(value_ref, cast_assigned_integer(ctx, target_ref, converted_value));

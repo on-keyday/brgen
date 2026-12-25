@@ -55,6 +55,59 @@ namespace ebm2rust {
         return has_float ? "" : " Eq,";
     }
 
+    // ebmgen rejects a negative length only if it has a signed type. An unsigned `a - b`
+    // in a length panics in Rust when b > a (`n :u8  x :[n - 5]u8` with n = 2), so each
+    // such subtraction is checked first and reported as ebmgen reports a negative length.
+    // Inner subtractions come first, so a check never evaluates an unchecked one.
+    // Returns whether a check was written.
+    ebmgen::expected<bool> write_unsigned_sub_checks(auto&& ctx, auto& w, ebm::ExpressionRef length) {
+        using namespace CODEGEN_NAMESPACE;
+        MAYBE(expr, ctx.get(length));
+        if (auto cast = expr.body.type_cast_desc()) {
+            return write_unsigned_sub_checks(ctx, w, cast->source_expr);
+        }
+        auto bop = expr.body.bop();
+        if (expr.body.kind != ebm::ExpressionKind::BINARY_OP || !bop) {
+            return false;
+        }
+        MAYBE(left_ref, expr.body.left());
+        MAYBE(right_ref, expr.body.right());
+        MAYBE(left_wrote, write_unsigned_sub_checks(ctx, w, left_ref));
+        MAYBE(right_wrote, write_unsigned_sub_checks(ctx, w, right_ref));
+        const auto kind = ctx.get_kind(expr.body.type);
+        // A USIZE subtraction is one ebmgen made with the counter type (what is left minus
+        // the fields after a `[..]u8`, the bytes of a bit read) and has checked itself.
+        if (*bop != ebm::BinaryOp::sub || kind != ebm::TypeKind::UINT) {
+            return left_wrote || right_wrote;
+        }
+        MAYBE(left, ctx.visit(left_ref));
+        MAYBE(right, ctx.visit(right_ref));
+        w.writeln("if ", left.to_writer(), " < ", right.to_writer(), " {");
+        w.indent_writeln("return Err(Error::AssertError(\"Length is negative\"));");
+        w.writeln("}");
+        return true;
+    }
+
+    // Whether `value` has to be cloned where it is used as a value: a struct (not Copy)
+    // that is a field of another (`self.hdr.type`, `state.conf`), which cannot be moved
+    // out, or held by a variable that is used again later (FUNCTION_DECL_before
+    // computes the last uses into can_move_exprs).
+    ebmgen::expected<bool> needs_clone(auto&& ctx, ebm::ExpressionRef value) {
+        MAYBE(val_type, ctx.template get_field<"type.instance">(value));
+        auto type_kind = val_type.body.kind;
+        if (type_kind != ebm::TypeKind::STRUCT && type_kind != ebm::TypeKind::RECURSIVE_STRUCT) {
+            return false;
+        }
+        MAYBE(val_expr, ctx.get(value));
+        if (val_expr.body.kind == ebm::ExpressionKind::MEMBER_ACCESS) {
+            return true;
+        }
+        else if (val_expr.body.kind == ebm::ExpressionKind::IDENTIFIER) {
+            return !ctx.config().can_move_exprs.contains(get_id(value));
+        }
+        return false;
+    }
+
     enum class FunctionFlags : std::uint64_t {
         HasFillBuf = 1 << 0,
         // The fn asks its reader how many bytes are left (GET_REMAINING_BYTES),
@@ -117,6 +170,26 @@ namespace ebm2rust {
     inline bool is_foldable_composite_kind(ebm::CompositeFieldKind k) {
         return k == ebm::CompositeFieldKind::BULK_PRIMITIVE ||
                k == ebm::CompositeFieldKind::PREFIXED_UNION_PRIMITIVE;
+    }
+
+    // Rust has no integer wider than 64 bits (u128 is not one of the sizes ebm2rust
+    // writes), so a bit group wider than 64 bits is not packed into one: its fields
+    // are plain members, and its getters and setters read and write them.
+    inline bool is_wide_composite(auto&& ctx, const ebm::CompositeFieldDecl& comp) {
+        if (comp.kind != ebm::CompositeFieldKind::BULK_PRIMITIVE) {
+            return false;
+        }
+        auto type = get_visitor(ctx).module_.get_type(comp.composite_type);
+        if (!type) {
+            return false;
+        }
+        auto size = type->body.size();
+        return size && size->value() > 64;
+    }
+
+    // folded into one packed storage word with shift/mask accessors
+    inline bool is_packed_composite(auto&& ctx, const ebm::CompositeFieldDecl& comp) {
+        return is_foldable_composite_kind(comp.kind) && !is_wide_composite(ctx, comp);
     }
 
     // True when a composite logical field is a single bit (u1). Such fields
@@ -211,7 +284,7 @@ namespace ebm2rust {
 )");
     }
 
-    void write_peek_reader(auto& w, bool is_async, bool buffered) {
+    void write_peek_reader(auto& w, bool is_async, bool buffered, bool seek) {
         w.write_unformatted(R"(struct BrgenPeekReader<'a, R: ?Sized> {
     inner: &'a mut R,
     ahead: Vec<u8>,
@@ -259,7 +332,52 @@ impl<'a, R: ?Sized> BrgenPeekReader<'a, R> {
 }
 )");
             }
+            if (seek) {
+                // The bytes put back were read from inner already: the position is before them
+                w.write_unformatted(R"(trait BrgenReadSeek: std::io::Read + std::io::Seek {}
+impl<T: std::io::Read + std::io::Seek + ?Sized> BrgenReadSeek for T {}
+)");
+                if (buffered) {
+                    w.write_unformatted(R"(trait BrgenBufReadSeek: std::io::BufRead + std::io::Seek {}
+impl<T: std::io::BufRead + std::io::Seek + ?Sized> BrgenBufReadSeek for T {}
+)");
+                }
+                w.write_unformatted(R"(impl<'a, R: std::io::Seek + ?Sized> std::io::Seek for BrgenPeekReader<'a, R> {
+    fn seek(&mut self, pos: std::io::SeekFrom) -> std::io::Result<u64> {
+        let pending = (self.ahead.len() - self.position) as i64;
+        let pos = match pos {
+            std::io::SeekFrom::Current(n) => std::io::SeekFrom::Current(n - pending),
+            pos => pos,
+        };
+        let result = self.inner.seek(pos)?;
+        self.ahead.clear();
+        self.position = 0;
+        Ok(result)
+    }
+}
+)");
+            }
             return;
+        }
+        if (seek) {
+            w.write_unformatted(R"(impl<'a, R: tokio::io::AsyncSeek + Unpin + ?Sized> tokio::io::AsyncSeek for BrgenPeekReader<'a, R> {
+    fn start_seek(self: std::pin::Pin<&mut Self>, pos: std::io::SeekFrom) -> std::io::Result<()> {
+        let this = self.get_mut();
+        let pending = (this.ahead.len() - this.position) as i64;
+        let pos = match pos {
+            std::io::SeekFrom::Current(n) => std::io::SeekFrom::Current(n - pending),
+            pos => pos,
+        };
+        std::pin::Pin::new(&mut *this.inner).start_seek(pos)?;
+        this.ahead.clear();
+        this.position = 0;
+        Ok(())
+    }
+    fn poll_complete(self: std::pin::Pin<&mut Self>, cx: &mut std::task::Context<'_>) -> std::task::Poll<std::io::Result<u64>> {
+        std::pin::Pin::new(&mut *self.get_mut().inner).poll_complete(cx)
+    }
+}
+)");
         }
         w.write_unformatted(R"(impl<'a, R: tokio::io::AsyncRead + Unpin> tokio::io::AsyncRead for BrgenPeekReader<'a, R> {
     fn poll_read(self: std::pin::Pin<&mut Self>, cx: &mut std::task::Context<'_>, buf: &mut tokio::io::ReadBuf<'_>) -> std::task::Poll<std::io::Result<()>> {

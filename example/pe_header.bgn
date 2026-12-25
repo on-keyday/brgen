@@ -1,5 +1,8 @@
+# note: All multi-byte integers are little-endian.
+input.endian = config.endian.little
+
 format IMAGE_DOS_HEADER:
-    e_magic :"Mz"
+    e_magic :"MZ"
     e_cblp :u16
     e_cp :u16
     e_crlc :u16
@@ -33,8 +36,14 @@ format IMAGE_DATA_DIRECTORY:
     Size :u32
 
 
+IMAGE_NT_OPTIONAL_HDR32_MAGIC ::= 0x10b    # PE32
+IMAGE_NT_OPTIONAL_HDR64_MAGIC ::= 0x20b    # PE32+
+
 format IMAGE_OPTIONAL_HEADER:
     Magic :u16
+    # a ROM image (0x107) or another magic is not described here, as coff.bgn refuses
+    # an optional header it does not describe
+    Magic == IMAGE_NT_OPTIONAL_HDR32_MAGIC || Magic == IMAGE_NT_OPTIONAL_HDR64_MAGIC
     MajorLinkerVersion :u8
     MinorLinkerVersion :u8
     SizeOfCode :u32
@@ -42,8 +51,12 @@ format IMAGE_OPTIONAL_HEADER:
     SizeOfUninitializedData :u32
     AddressOfEntryPoint :u32
     BaseOfCode :u32
-    BaseOfData :u32
-    ImageBase :u64
+    if Magic == IMAGE_NT_OPTIONAL_HDR32_MAGIC:
+        # PE32 only
+        BaseOfData :u32
+        ImageBase :u32
+    else:
+        ImageBase :u64
     SectionAlignment :u32
     FileAlignment :u32
     MajorOperatingSystemVersion :u16
@@ -58,10 +71,16 @@ format IMAGE_OPTIONAL_HEADER:
     CheckSum :u32
     Subsystem :u16
     DllCharacteristics :u16
-    SizeOfStackReserve :u64
-    SizeOfStackCommit :u64
-    SizeOfHeapReserve :u64
-    SizeOfHeapCommit :u64
+    if Magic == IMAGE_NT_OPTIONAL_HDR32_MAGIC:
+        SizeOfStackReserve :u32
+        SizeOfStackCommit :u32
+        SizeOfHeapReserve :u32
+        SizeOfHeapCommit :u32
+    else:
+        SizeOfStackReserve :u64
+        SizeOfStackCommit :u64
+        SizeOfHeapReserve :u64
+        SizeOfHeapCommit :u64
     LoaderFlags :u32
     NumberOfRvaAndSizes :u32
     DataDirectory :[16]IMAGE_DATA_DIRECTORY

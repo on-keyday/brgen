@@ -1,0 +1,6 @@
+# An index that the left side of && keeps inside the array: no check is added for it.
+format ImpliedIndex:
+    n :u8
+    data :[n]u8
+    if data.length > 0 && data[0] == 1:
+        x :u8

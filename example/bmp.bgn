@@ -18,21 +18,51 @@ format BMPFileHeader:
     bfOffBits :ul32
 
 format BMPInfoHeader:
+    # BITMAPINFOHEADER (40 bytes). BITMAPV4HEADER (108) and BITMAPV5HEADER (124)
+    # start with the same fields; what they add is kept as bytes in extraHeader.
     biSize :ul32
+    biSize >= 40
     biWidth :il32
-    biHeight :il32
+    biHeight :il32                    # negative: the rows are top-down
     biPlanes :ul16
     biBitCount :ul16
     biCompression :BMPCompression
-    biSizeImage :ul32
+    biSizeImage :ul32                 # may be 0 for RGB
     biXPelsPerMeter :il32
     biYPelsPerMeter :il32
     biClrUsed :ul32
     biClrImportant :ul32
+    extraHeader :[biSize - 40]u8
+
+    # the three masks of BIT_FIELDS follow a BITMAPINFOHEADER; a larger header has them inside
+    fn hasColorMasks() -> bool:
+        return biSize == 40 && biCompression == BMPCompression.BIT_FIELDS
+
+    # 8 bits or less: biClrUsed colors, or all 1 << biBitCount when it is 0.
+    # More bits: biClrUsed colors, which a reader does not need.
+    fn colorTableCount() -> u64:
+        if biBitCount <= 8:
+            return biClrUsed != 0 ? u64(biClrUsed) : u64(1) << biBitCount
+        return u64(biClrUsed)
+
+    # a row is padded to 4 bytes
+    fn rowSize() -> u64:
+        return ((u64(biWidth) * u64(biBitCount) + 31) / 32) * 4
+
+    fn absHeight() -> u64:
+        return biHeight < 0 ? u64(-biHeight) : u64(biHeight)
+
+    fn pixelDataSize() -> u64:
+        return biSizeImage != 0 ? u64(biSizeImage) : rowSize() * absHeight()
 
 format BMPHeader:
     file_header :BMPFileHeader
     info_header :BMPInfoHeader
+
+    # where the color table ends: the pixels start at bfOffBits, which may be further
+    fn tableEnd() -> u64:
+        masks ::= info_header.hasColorMasks() ? u64(12) : u64(0)
+        return u64(14) + u64(info_header.biSize) + masks + info_header.colorTableCount() * 4
 
 format RGB:
     b :u8
@@ -45,7 +75,12 @@ format ColorTableEntry:
 
 format BMP:
     header :BMPHeader
-    data :[header.info_header.biSizeImage]u8
+    if header.info_header.hasColorMasks():
+        colorMasks :[3]ul32           # red, green, blue
+    colorTable :[header.info_header.colorTableCount()]ColorTableEntry
+    u64(header.file_header.bfOffBits) >= header.tableEnd()
+    gap :[u64(header.file_header.bfOffBits) - header.tableEnd()]u8
+    data :[header.info_header.pixelDataSize()]u8
 
 state LineState:
     width :u32

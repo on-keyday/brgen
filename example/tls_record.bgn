@@ -6,6 +6,7 @@ enum ContentType:
     alert = 21
     handshake = 22
     application_data = 23
+    heartbeat = 24
 
 enum TLSVersion:
     :u16
@@ -122,7 +123,7 @@ format ServerNameList:
     server_name_list :[..]ServerName(input = input.subrange(length))
 
 format ClientSupportedVersions:
-    length :u16
+    length :u8
     length % 2 == 0
     length >= 2 && length <= 254
     versions :[length/2]TLSVersion
@@ -137,6 +138,7 @@ format Cookie:
 
 format SignatureSchemeList:
     supported_signature_algorithms :Vector[SignatureScheme]
+    supported_signature_algorithms.length >= 2
 
 format DistinguishedName:
     length :u16
@@ -214,7 +216,7 @@ pstate :PointState
 
 format UncompressedPointRepresentation:
     legacy_form :u8(4)
-    if pstate.group == NamedGroup.x25519:
+    if pstate.group == NamedGroup.secp256r1:
         x :[32]u8
         y :[32]u8
     elif pstate.group == NamedGroup.secp384r1:
@@ -288,6 +290,7 @@ format QUICVarint:
         1 => value :u14
         2 => value :u30
         3 => value :u62
+
     fn u64() -> u64:
         return value
 
@@ -473,7 +476,7 @@ format Label:
     label :[length]u8
 
 format Context:
-    length :u16
+    length :u8
     context :[length]u8
 
 format HKDFLabelDetail:
@@ -481,6 +484,6 @@ format HKDFLabelDetail:
     context :Context
 
 format HKDFLabel:
-    length :u16
-    label :HKDFLabelDetail(input = input.subrange(length))
+    length :u16 # the length of the output of HKDF-Expand-Label, not of what follows
+    label :HKDFLabelDetail
 

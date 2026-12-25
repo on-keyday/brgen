@@ -1,0 +1,5 @@
+# An index outside its array is read: data is empty for n = 0.
+format IndexOutOfRange:
+    n :u8
+    data :[n]u8
+    rest :[data[0]]u8

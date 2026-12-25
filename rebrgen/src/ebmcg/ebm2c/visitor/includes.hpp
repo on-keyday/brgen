@@ -71,14 +71,37 @@ namespace ebm2c {
         return std::format("{} {}{}", base, variable, rest);
     }
 
+    // C has no integer wider than 64 bits to store such a bit group in,
+    // so the fields of the group are plain members of the struct.
+    bool is_wide_composite(auto&& ctx, const ebm::CompositeFieldDecl& comp) {
+        ebmgen::MappingTable& mapping = get_visitor(ctx).module_;
+        auto type = mapping.get_type(comp.composite_type);
+        if (!type) {
+            return false;
+        }
+        auto size = type->body.size();
+        return size && size->value() > 64;
+    }
+
+    // the bit group stored in one integer that the field is in, if any
+    const ebm::CompositeFieldDecl* get_stored_composite(auto&& ctx, const ebm::FieldDecl& field) {
+        ebmgen::MappingTable& mapping = get_visitor(ctx).module_;
+        auto comp_type = ebmgen::access_field<"composite_field_decl">(mapping, field.composite_field());
+        if (comp_type && comp_type->kind == ebm::CompositeFieldKind::BULK_PRIMITIVE) {
+            return comp_type;
+        }
+        return nullptr;
+    }
+
+    // the field if it is in a bit group stored in one integer and is accessed through its getter and setter
     const ebm::FieldDecl* get_composite_field(auto&& ctx, auto target) {
         ebmgen::MappingTable& mapping = get_visitor(ctx).module_;
         const ebm::FieldDecl* comp = ebmgen::access_field<"body.id.field_decl">(mapping, target);
         if (!comp) {
             return nullptr;
         }
-        auto comp_type = ebmgen::access_field<"composite_field_decl">(mapping, comp->composite_field());
-        if (comp_type && comp_type->kind == ebm::CompositeFieldKind::BULK_PRIMITIVE) {
+        auto comp_type = get_stored_composite(ctx, *comp);
+        if (comp_type && !is_wide_composite(ctx, *comp_type)) {
             return comp;
         }
         return nullptr;
@@ -102,51 +125,6 @@ namespace ebm2c {
         HeaderOnly,
         Source
     };
-
-    // Names of generated functions join a format, `get_`/`set_` and a member with `_`, so
-    // `fn get_size()` next to a union field `size` gives the same name twice. c does not
-    // compile that.
-    // Renaming one would change what callers write, so this is an error to be solved in
-    // the .bgn. A function may be written more than once (declaration and definition).
-    ebmgen::expected<void> claim_function_name(auto&& ctx, const std::string& name) {
-        auto describe = [&](ebm::StatementRef ref) -> ebmgen::expected<std::string> {
-            MAYBE(func, ctx.template get_field<"func_decl">(ref));
-            const char* what = "function";
-            switch (func.kind) {
-                case ebm::FunctionKind::PROPERTY_GETTER:
-                case ebm::FunctionKind::COMPOSITE_GETTER:
-                    what = "getter of the field";
-                    break;
-                case ebm::FunctionKind::PROPERTY_SETTER:
-                case ebm::FunctionKind::COMPOSITE_SETTER:
-                case ebm::FunctionKind::VECTOR_SETTER:
-                    what = "setter of the field";
-                    break;
-                default:
-                    break;
-            }
-            auto text = std::format("{} {}", what, std::string(ctx.identifier(ref)));
-            if (!is_nil(func.parent_format)) {
-                text += std::format(" of {}", std::string(ctx.identifier(func.parent_format)));
-            }
-            auto& mapping = get_visitor(ctx).module_;
-            auto loc = mapping.get_debug_loc(to_any_ref(ref));
-            if (auto prop = func.property(); !loc && prop) {
-                loc = mapping.get_debug_loc(to_any_ref(prop->id));
-            }
-            if (loc) {
-                text += std::format(" (line {}, column {})", loc->line.value(), loc->column.value());
-            }
-            return text;
-        };
-        auto [it, inserted] = ctx.config().function_names.try_emplace(name, ctx.item_id);
-        if (inserted || get_id(it->second) == get_id(ctx.item_id)) {
-            return {};
-        }
-        MAYBE(first, describe(it->second));
-        MAYBE(second, describe(ctx.item_id));
-        return ebmgen::unexpect_error("name collision: {} and {} both become {}; rename one of them", first, second, name);
-    }
 
     // In a free function: the vectors that the statement frees are freed at its end (see deferred_frees).
     ebmgen::expected<void> mark_free_scope(auto&& ctx, ebm::StatementRef body) {

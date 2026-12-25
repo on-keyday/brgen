@@ -81,6 +81,21 @@ DEFINE_VISITOR(Expression_TYPE_CAST) {
                         return CODE(enum_name, "::V", std::format("{}", i), "(", source_expr_str.to_writer(), by_clone ? ".clone()" : "", ")");
                     }
                 }
+                // The integers of the field are folded into one member: a variant
+                // with a common_type, which is written as that common_type
+                for (size_t i = 0; i < vd->members.container.size(); i++) {
+                    auto inner = is_variant_like(ctx, vd->members.container[i]);
+                    if (!inner || is_nil(inner->common_type)) {
+                        continue;
+                    }
+                    for (auto& m : inner->members.container) {
+                        if (get_id(m) == get_id(from_type)) {
+                            auto enum_name = std::format("Variant{}", get_id(ctx.type));
+                            MAYBE(common_str, ctx.visit(inner->common_type));
+                            return CODE(enum_name, "::V", std::format("{}", i), "((", source_expr_str.to_writer(), " as ", common_str.to_writer(), "))");
+                        }
+                    }
+                }
             }
         }
         MAYBE(from_type_full, ctx.get(from_type));
@@ -90,6 +105,19 @@ DEFINE_VISITOR(Expression_TYPE_CAST) {
                     if (get_id(vd->members.container[i]) == get_id(ctx.type)) {
                         auto enum_name = std::format("Variant{}", get_id(from_type));
                         return CODE("(match ", source_expr_str.to_writer(), " { ", enum_name, "::V", std::format("{}", i), "(x) => x, _ => unreachable!() })");
+                    }
+                }
+                // the reverse of the folded integers above
+                for (size_t i = 0; i < vd->members.container.size(); i++) {
+                    auto inner = is_variant_like(ctx, vd->members.container[i]);
+                    if (!inner || is_nil(inner->common_type)) {
+                        continue;
+                    }
+                    for (auto& m : inner->members.container) {
+                        if (get_id(m) == get_id(ctx.type)) {
+                            auto enum_name = std::format("Variant{}", get_id(from_type));
+                            return CODE("((match ", source_expr_str.to_writer(), " { ", enum_name, "::V", std::format("{}", i), "(x) => x, _ => unreachable!() }) as ", target_type_str.to_writer(), ")");
+                        }
                     }
                 }
             }
@@ -121,9 +149,13 @@ DEFINE_VISITOR(Expression_TYPE_CAST) {
         if (cast_kind == ebm::CastType::INT_TO_ENUM) {
             return CODE(target_type_str.to_writer(), "::from(", source_expr_str.to_writer(), " as ", base_type, ")");
         }
-        else {
-            return CODE("(", base_type, "::from(", source_expr_str.to_writer(), ") as ", target_type_str.to_writer(), ")");
+        // The largest value of the enum's bits (the mask of an enum in a bit field) is
+        // written as an integer literal, not as a value of the enum: `u16::from(8191)`
+        // does not take it.
+        if (ctx.is(ebm::ExpressionKind::MAX_VALUE, ctx.type_cast_desc.source_expr)) {
+            return CODE("(", source_expr_str.to_writer(), " as ", target_type_str.to_writer(), ")");
         }
+        return CODE("(", base_type, "::from(", source_expr_str.to_writer(), ") as ", target_type_str.to_writer(), ")");
     }
 
     return CODE("(", source_expr_str.to_writer(), " as ", target_type_str.to_writer(), ")");

@@ -1,0 +1,3 @@
+# goasn1/main.go: encoding/asn1 Marshal (DER) of SEQUENCE { INTEGER 5, UTF8String "brgen" }; the identifier octet
+# is 0x30 (constructed, number 16)
+30 0a 02 01 05 0c 05 62 72 67 65 6e

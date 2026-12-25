@@ -277,6 +277,9 @@ std::function<expected<Result>(Context_Statement_VARIABLE_DECL& ctx)> variable_d
 // raw literal bytes and the declared array length. Empty -> plain default
 // VARIABLE_DECL emission (the string literal as-is).
 std::function<expected<Result>(Context_Statement_VARIABLE_DECL& ctx, std::string_view name, size_t length, const std::string& bytes)> byte_array_literal_wrapper;
+// The initial value of a variable, as visited; for example a copy where the value
+// cannot be moved (ebm2rust: `let c = s.c.clone();`). Empty -> the value as is.
+std::function<expected<Result>(Context_Statement_VARIABLE_DECL& ctx, Result initial_value)> variable_initial_value_wrapper;
 
 std::function<expected<Result>(Context_Expression_MAX_VALUE& ctx)> max_value_custom;
 std::function<expected<Result>(Context_Statement_LENGTH_CHECK& ctx)> length_check_custom;
@@ -310,7 +313,7 @@ struct MemoizationConfig {
     }
 
     void try_memoize(std::uint64_t id, Kind kind, const CodeWriter& result) {
-        if (!enable) {
+        if (!enable || id == 0) {  // an expression made by the generator has no id
             return;
         }
         if (target_kind_as_exclusive) {
@@ -330,3 +333,9 @@ struct MemoizationConfig {
 // experimental
 MemoizationConfig<ebm::ExpressionKind> expression_memoization_config;
 MemoizationConfig<ebm::TypeKind> type_memoization_config;
+
+// generated function name -> its declaration (claim_function_name)
+std::unordered_map<std::string, ebm::StatementRef> function_names;
+
+// inside of the value of an enum member, where `B = A` names the member A without its enum
+bool in_enum_member_value = false;

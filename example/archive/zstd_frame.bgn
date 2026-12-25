@@ -1,6 +1,6 @@
 # source: RFC 8878 (Zstandard Compression, fetched 2026-04-24) §3.1 Zstandard frames
 # scope: Zstandard frame framing — magic + Frame_Header (descriptor + optional Window_Descriptor + optional Dictionary_ID + optional Frame_Content_Size) + Block sequence + optional Content_Checksum
-# out-of-scope: Compressed_Block internals (literal sections, sequences section, FSE/Huffman probabilities); skippable frames (magic 0x184D2A50..5F); dictionary format; XXH64 checksum computation
+# out-of-scope: Compressed_Block internals (literal sections, sequences section, FSE/Huffman probabilities); skippable frames (magic 0x184D2A50..5F); dictionary format; computing and checking the XXH64 Content_Checksum (its 4 bytes are read as they are)
 # note: All multi-byte fields are little-endian. Single-byte bit-packed descriptors are factored into
 # sub-formats with `input.endian = config.endian.big` so the spec's MSB-first bit numbering
 # ("bits 7-6 = FCS_flag" etc.) maps directly to top-to-bottom u2/u1/u2 field declarations.
@@ -54,8 +54,13 @@ format ZstdBlock:
     # Multi-byte LE + bit ordering makes the sub-format trick ambiguous here, so kept as u24 + fns.
     block_header :ZstdBlockHeader
 
-    # Raw/Compressed blocks: payload size == block_size; RLE blocks: 1-byte payload (run-length is block_size).
-    data :[block_header.block_size]u8
+    # §3.1.1.2.2: Block_Type 3 is Reserved; "a compliant decoder must reject it"
+    block_header.block_type != 3
+    # §3.1.1.2.2 / §3.1.1.2.3: Raw_Block and Compressed_Block: Block_Content is block_size bytes;
+    # RLE_Block: Block_Content is a single byte, repeated block_size times.
+    match block_header.block_type:
+        1 => rle_byte :u8
+        .. => data :[block_header.block_size]u8
 
 format ZstdBlockStream:
     # Sequence of blocks ending with one whose Last_Block bit is set.
@@ -72,5 +77,7 @@ format ZstdFrame:
     magic :u32(ZSTD_FRAME_MAGIC)
     header :ZstdFrameHeader
     blocks :ZstdBlockStream
-    # Content_Checksum: 4 bytes when header.fhd.content_checksum_flag == 1 (low 4 bytes of XXH64).
-    # Presence is state-dependent so consumers read it post-hoc.
+    # §3.1.1: Content_Checksum, 4 bytes when Content_Checksum_flag is set (the low 4 bytes of XXH64
+    # of the decoded data; read as it is, not computed or checked).
+    if header.fhd.content_checksum_flag == 1:
+        content_checksum :u32

@@ -7,6 +7,7 @@ import shutil
 import subprocess as sp
 import sys
 
+import unictest_compile
 import unictest_report
 
 
@@ -31,14 +32,6 @@ def main():
     ADDITIONAL_ARGS = sys.argv[6:] if len(sys.argv) > 6 else []
 
     scala_cli = find_scala_cli()
-
-    work_dir = pl.Path(os.getcwd())
-    proj_dir = work_dir / "scala_proj"
-    os.makedirs(proj_dir, exist_ok=True)
-
-    module_path = proj_dir / "BgnGenerated.scala"
-    with open(TEST_TARGET_FILE, "rb") as src, open(module_path, "wb") as dst:
-        dst.write(src.read())
 
     # Formats are flat classes in the BgnGenerated object; nested layer paths
     # are "_"-joined by the generator.
@@ -72,13 +65,12 @@ def main():
   }}
 }}
 """
-    driver_path = proj_dir / "Main.scala"
-    with open(driver_path, "w", encoding="utf-8") as f:
-        f.write(driver_src)
+    target = pl.Path(TEST_TARGET_FILE).resolve()
+    proj_dir = target.parent / f"{target.stem}_{format_class}_scala_proj"
 
     print(
         f"Testing ebm2scala ({OPTION_SET_NAME}): format={format_class}, "
-        f"module={module_path.name}, driver={driver_path.name}",
+        f"project={proj_dir.name}",
         flush=True,
     )
 
@@ -91,12 +83,18 @@ def main():
     # run, one argument per line, instead of running it. Each start of
     # scala-cli costs seconds, so the driver is run with that command directly,
     # by the same java that scala-cli chose.
-    result = sp.run(
-        common + run_args + ["--command", "--", INPUT_FILE, OUTPUT_FILE],
-        cwd=proj_dir,
-        capture_output=True,
-        text=True,
-    )
+    def compile_project(proj_dir: pl.Path) -> sp.CompletedProcess:
+        shutil.copyfile(target, proj_dir / "BgnGenerated.scala")
+        with open(proj_dir / "Main.scala", "w", encoding="utf-8") as f:
+            f.write(driver_src)
+        return sp.run(
+            common + run_args + ["--command", "--"],
+            cwd=proj_dir,
+            capture_output=True,
+            text=True,
+        )
+
+    result = unictest_compile.compile_once(proj_dir, compile_project)
     if result.returncode != 0:
         print("scala-cli compilation failed!")
         print(result.stdout)
@@ -105,10 +103,12 @@ def main():
 
     print("Compilation successful.")
 
+    files = [os.path.abspath(INPUT_FILE), os.path.abspath(OUTPUT_FILE)]
     cmd = [line for line in (result.stdout or "").splitlines() if line]
     if not cmd or not (os.path.isfile(cmd[0]) and os.access(cmd[0], os.X_OK)):
         # no usable java in the printed command: let scala-cli run it
-        cmd = common + run_args + ["--", INPUT_FILE, OUTPUT_FILE]
+        cmd = common + run_args + ["--"]
+    cmd += files
     print(f"Running: {' '.join(cmd)}", flush=True)
 
     try:

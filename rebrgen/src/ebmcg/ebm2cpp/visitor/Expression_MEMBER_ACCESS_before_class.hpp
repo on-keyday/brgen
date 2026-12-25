@@ -47,12 +47,13 @@ DEFINE_VISITOR(Expression_MEMBER_ACCESS_before) {
         MAYBE(member_name, ctx.identifier(ctx.member));
         MAYBE(recursive_prop, analyze_property_member_access(ctx, ctx.member));
         if (recursive_prop) {
-            return CODE("*", base_code.to_writer(), "->", member_name, "(", recursive_prop->getter_params.args, ")");
+            return CODE("(*", base_code.to_writer(), "->", member_name, "(", recursive_prop->getter_params.args, "))");
         }
         return CODE(base_code.to_writer(), "->", member_name);
     }
 
-    // Property access: in C++ properties are methods, call them with ()
+    // Property access: in C++ properties are methods, call them with (). They return a pointer;
+    // the parentheses are for a member or an index that follows.
     MAYBE(prop_info, analyze_property_member_access(ctx, ctx.member));
     if (prop_info) {
         auto& args = prop_info->getter_params.args;
@@ -63,10 +64,10 @@ DEFINE_VISITOR(Expression_MEMBER_ACCESS_before) {
         // which would hit a std::variant that has no max() method.
         if (prop_info->inner_anon) {
             auto method_name = prop_info->hoisted_method_name();
-            return CODE("*(*this).", method_name, "(", args, ")");
+            return CODE("(*(*this).", method_name, "(", args, "))");
         }
         MAYBE(main, ctx.main_logic());
-        return CODE("*", main.to_writer(), "(", args, ")");
+        return CODE("(*", main.to_writer(), "(", args, "))");
     }
 
     return pass;

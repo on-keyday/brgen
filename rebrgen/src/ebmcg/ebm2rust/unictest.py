@@ -2,10 +2,13 @@
 # Test logic for ebm2rust
 import sys
 import os
+import re
+import shutil
 import subprocess
 import pathlib
 import json
 
+import unictest_compile
 import unictest_report
 
 
@@ -31,28 +34,24 @@ def main():
 
     print(f"Testing {TEST_TARGET_FILE} with {INPUT_FILE} and {OUTPUT_FILE} (option_set={OPTION_SET_NAME})")
 
-    proj_dir = pathlib.Path("cargo_proj")
-    src_dir = proj_dir / "src"
-    os.makedirs(src_dir, exist_ok=True)
+    target_file = pathlib.Path(TEST_TARGET_FILE).resolve()
+    format_name = re.sub(r"\W+", "_", TEST_TARGET_FORMAT)
+    proj_dir = target_file.parent / f"{target_file.stem}_{format_name}_cargo_proj"
 
-    # Create Cargo.toml
-    with open(proj_dir / "Cargo.toml", "w") as f:
-        f.write("[package]\n")
-        f.write('name = "test_runner"\n')
-        f.write('version = "0.1.0"\n')
-        f.write('edition = "2021"\n')
-        f.write("\n")
-        f.write("[dependencies]\n")
-        if is_async:
-            # Minimal features only: current-thread runtime + macros + async io
-            # traits. Avoids tokio's networking stack (mio/WinSock) which is heavy
-            # to compile and unnecessary for byte-buffer round-trip tests.
-            f.write('tokio = { version = "1", default-features = false, features = ["rt", "macros", "io-util"] }\n')
+    cargo_toml = """[package]
+name = "test_runner"
+version = "0.1.0"
+edition = "2021"
 
-    # Copy generated rust code as a library
-    with open(TEST_TARGET_FILE, "r") as f_src:
-        with open(src_dir / "lib.rs", "w") as f_dst:
-            f_dst.write(f_src.read())
+[dependencies]
+"""
+    if is_async:
+        # Minimal features only: current-thread runtime + macros + async io
+        # traits. Avoids tokio's networking stack (mio/WinSock) which is heavy
+        # to compile and unnecessary for byte-buffer round-trip tests.
+        cargo_toml += (
+            'tokio = { version = "1", default-features = false, features = ["rt", "macros", "io-util"] }\n'
+        )
 
     # Create main.rs to run the test
     # For zero-copy option-set: use decode_direct(&data, &mut offset) against the raw slice.
@@ -72,9 +71,7 @@ def main():
         std::process::exit(10);
     }}"""
 
-    with open(src_dir / "main.rs", "w") as f:
-        f.write(
-            f"""
+    main_rs = f"""
 use std::fs;
 use std::io::Cursor;
 use std::env;
@@ -115,16 +112,36 @@ use test_runner;
     std::process::exit(0);
 }}
 """
-        )
 
-    # Compile the rust code
+    executable_path = proj_dir / ("test_runner.exe" if os.name == "nt" else "test_runner")
+
+    def compile_project(proj_dir: pathlib.Path) -> subprocess.CompletedProcess:
+        src_dir = proj_dir / "src"
+        os.mkdir(src_dir)
+        (proj_dir / "Cargo.toml").write_text(cargo_toml, encoding="utf-8")
+        shutil.copyfile(target_file, src_dir / "lib.rs")
+        (src_dir / "main.rs").write_text(main_rs, encoding="utf-8")
+        result = subprocess.run(
+            ["cargo", "build", "--color=never"],
+            cwd=proj_dir,
+            capture_output=True,
+            text=True,
+            # nothing is built twice here, and the incremental data is large
+            env={**os.environ, "CARGO_INCREMENTAL": "0"},
+        )
+        # Keep the executable (and its .pdb) and drop the rest of target/: a run
+        # has hundreds of these projects, and together they fill a small disk.
+        target_dir = proj_dir / "target"
+        if result.returncode == 0:
+            for name in (executable_path.name, "test_runner.pdb"):
+                built = target_dir / "debug" / name
+                if built.exists():
+                    shutil.move(built, proj_dir / name)
+        shutil.rmtree(target_dir, ignore_errors=True)
+        return result
+
     print("\nCompiling generated rust code...")
-    result = subprocess.run(
-        ["cargo", "build", "--color=never"],
-        cwd=proj_dir,
-        capture_output=True,
-        text=True,
-    )
+    result = unictest_compile.compile_once(proj_dir, compile_project)
     if result.returncode != 0:
         print("Rust compilation failed!")
         print(result.stdout)
@@ -135,9 +152,6 @@ use test_runner;
 
     print("Compilation successful.")
     # Run the compiled test executable
-    executable_path = proj_dir / "target" / "debug" / "test_runner"
-    if os.name == "nt":
-        executable_path = executable_path.with_suffix(".exe")
     print("for VSCode debugging")
     print(
         json.dumps(

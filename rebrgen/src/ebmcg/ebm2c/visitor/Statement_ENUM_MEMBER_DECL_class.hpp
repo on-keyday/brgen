@@ -28,6 +28,10 @@ DEFINE_VISITOR(Statement_ENUM_MEMBER_DECL) {
 
     CodeWriter w;
     auto parent_ident = ctx.identifier(ctx.enum_member_decl.enum_decl);
+    ctx.config().in_enum_member_value = true;
+    const auto leave = futils::helper::defer([&] {
+        ctx.config().in_enum_member_value = false;
+    });
     MAYBE(val, ctx.visit(ctx.enum_member_decl.value));
 
     w.writeln(parent_ident, "_", name, " = ", val.to_writer(), ctx.config().enum_member_separator);

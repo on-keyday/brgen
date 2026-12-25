@@ -1,0 +1,3 @@
+# made from the structure, not from an RFC: RFC 6347 has no example bytes.
+# the record of alert_record.dat without its last byte: shorter than its length
+15 fe fd 00 01 00 00 00 00 00 05 00 02 01

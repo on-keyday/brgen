@@ -1,0 +1,14 @@
+format B:
+    more :u1
+    v :u7
+format L:
+    bytes :[]B
+    fn decode():
+        for:
+            b := input.get(B)
+            bytes[bytes.length] = b
+            if b.more == 0:
+                break
+    fn encode():
+        for i in bytes.length:
+            output.put(bytes[i])

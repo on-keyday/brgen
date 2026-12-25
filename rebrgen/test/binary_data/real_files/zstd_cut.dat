@@ -1,0 +1,4 @@
+# lib_make.py: the compressed frame cut after 40 bytes (in the block)
+28 b5 2f fd 60 c8 00 ed 01 00 24 03 62 72 67 65
+6e 20 67 65 6e 65 72 61 74 65 73 20 65 6e 63 6f
+64 65 72 73 20 61 6e 64

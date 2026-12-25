@@ -325,26 +325,7 @@ DEFINE_VISITOR(entry_before) {
     config.assignment_custom = [](Context_Statement_ASSIGNMENT& actx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         auto needs_value_clone = [&]() -> expected<bool> {
-            MAYBE(val_type, actx.get_field<"type.instance">(actx.value));
-            auto type_kind = val_type.body.kind;
-            bool is_non_copy = type_kind == ebm::TypeKind::STRUCT ||
-                               type_kind == ebm::TypeKind::RECURSIVE_STRUCT;
-            if (!is_non_copy) return false;
-            MAYBE(val_expr, actx.get(actx.value));
-            if (val_expr.body.kind == ebm::ExpressionKind::MEMBER_ACCESS) {
-                if (auto base_ref = val_expr.body.base()) {
-                    MAYBE(base_expr, actx.get(*base_ref));
-                    if (base_expr.body.kind == ebm::ExpressionKind::SELF) {
-                        return true;
-                    }
-                }
-            }
-            else if (val_expr.body.kind == ebm::ExpressionKind::IDENTIFIER) {
-                if (!actx.config().can_move_exprs.contains(get_id(actx.value))) {
-                    return true;
-                }
-            }
-            return false;
+            return ebm2rust::needs_clone(actx, actx.value);
         };
 
         MAYBE(target_expr, actx.get(actx.target));
@@ -451,17 +432,48 @@ DEFINE_VISITOR(entry_before) {
             }
         }
 
+        // (c) a field of a recursive struct held in a variable: the variable is
+        // Option<Box<T>>, and the field is written through as_mut
+        std::optional<std::uint64_t> recursive_base;
+        if (target_expr.body.kind == ebm::ExpressionKind::MEMBER_ACCESS) {
+            if (auto base_p = target_expr.body.base()) {
+                MAYBE(base_expr, actx.get(*base_p));
+                if (base_expr.body.kind != ebm::ExpressionKind::SELF && actx.get_kind(base_expr.body.type) == ebm::TypeKind::RECURSIVE_STRUCT) {
+                    recursive_base = get_id(*base_p);
+                }
+            }
+        }
+
         // (b) default target form, but value needs .clone()
         MAYBE(clone_value, needs_value_clone());
-        if (!clone_value) return pass;
+        if (!clone_value && !recursive_base) return pass;
 
         CodeWriter w;
-        MAYBE(result_target, actx.visit(actx.target));
+        auto& mutable_contexts = actx.config().recursive_mutable_contexts;
+        std::optional<bool> saved;
+        if (recursive_base) {
+            if (auto it = mutable_contexts.find(*recursive_base); it != mutable_contexts.end()) {
+                saved = it->second;
+            }
+            mutable_contexts[*recursive_base] = true;
+        }
+        auto result_target = actx.visit(actx.target);
+        if (recursive_base) {
+            if (saved) {
+                mutable_contexts[*recursive_base] = *saved;
+            }
+            else {
+                mutable_contexts.erase(*recursive_base);
+            }
+        }
+        if (!result_target) {
+            return unexpect_error(std::move(result_target.error()));
+        }
         auto add = actx.add_writer();
         MAYBE(result_value, actx.visit(actx.value));
         MAYBE(got, actx.get_writer());
         w.write(std::move(got.get()));
-        w.writeln(result_target.to_writer(), " = ", tidy_condition_brace(result_value.to_string()), ".clone()", actx.config().endof_statement);
+        w.writeln(result_target->to_writer(), " = ", tidy_condition_brace(result_value.to_string()), clone_value ? ".clone()" : "", actx.config().endof_statement);
         return w;
     };
     // Composite bit-field storage: emit a single packed primitive storage field
@@ -475,7 +487,7 @@ DEFINE_VISITOR(entry_before) {
         // Fold foldable composites into a single packed storage field. Works for
         // both top-level and variant-arm structs; the getter/setter accessors are
         // emitted by Statement_STRUCT_DECL (variant arms get a dedicated impl).
-        if (ebm2rust::is_foldable_composite_kind(cctx.composite_field_decl.kind)) {
+        if (ebm2rust::is_packed_composite(cctx, cctx.composite_field_decl)) {
             auto ident = cctx.identifier();
             MAYBE(typ, cctx.visit(cctx.composite_field_decl.composite_type));
             return CODELINE(ident, ": ", typ.to_writer(), ",");
@@ -558,6 +570,19 @@ DEFINE_VISITOR(entry_before) {
         vctx.config().decl_toplevel.push_back(std::move(impl_w));
         return Result(enum_name + lifetime);
     };
+    // `conf ::= llama2_state.conf` moved a struct out of the state (E0507)
+    config.variable_initial_value_wrapper = [](Context_Statement_VARIABLE_DECL& vctx, Result initial_value) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        MAYBE(value, vctx.get(vctx.var_decl.initial_value));
+        if (value.body.kind != ebm::ExpressionKind::MEMBER_ACCESS) {
+            return initial_value;
+        }
+        MAYBE(clone_value, ebm2rust::needs_clone(vctx, vctx.var_decl.initial_value));
+        if (!clone_value) {
+            return initial_value;
+        }
+        return Result(CODE(initial_value.to_writer(), ".clone()"));
+    };
     // append_visitor は _visitor 系で MAYBE 経由で dispatch されるため
     // `pass` を返すと default にフォールバックせずエラー扱いになる。
     // よって default の `<target>.push(<value>)` も自分で emit する必要がある。
@@ -566,10 +591,78 @@ DEFINE_VISITOR(entry_before) {
         using namespace CODEGEN_NAMESPACE;
         MAYBE(target_str, ctx.visit(ctx.target));
         MAYBE(value_str, ctx.visit(ctx.value));
+        // `v.push(b); if b.more == 0` uses b after the push
+        MAYBE(clone_value, ebm2rust::needs_clone(ctx, ctx.value));
+        if (clone_value) {
+            value_str = CODE(value_str.to_writer(), ".clone()");
+        }
         if (ctx.flags().zero_copy) {
             return CODELINE(target_str.to_writer(), ".to_mut().", ctx.config().append_function, "(", value_str.to_writer(), ")", ctx.config().endof_statement);
         }
         return CODELINE(target_str.to_writer(), ".", ctx.config().append_function, "(", value_str.to_writer(), ")", ctx.config().endof_statement);
+    };
+    // The getter and setter of a field of a bit group wider than 64 bits keep the
+    // signature they have in a narrower group, and read and write the member the
+    // field is (see ebm2rust::is_wide_composite). The setter refuses a value that
+    // does not fit in the field.
+    config.function_decl_custom = [](Context_Statement_FUNCTION_DECL& fctx) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        auto found = fctx.config().wide_composite_accessors.find(get_id(fctx.item_id));
+        if (found == fctx.config().wide_composite_accessors.end()) {
+            return pass;
+        }
+        auto field_ident = fctx.identifier(found->second);
+        MAYBE(ret_type, fctx.visit(fctx.func_decl.return_type));
+        CodeWriter params;
+        for (const auto& param_ref : fctx.func_decl.params.container) {
+            MAYBE(param, fctx.visit(param_ref));
+            if (!params.empty()) {
+                params.write(", ");
+            }
+            params.write(param.to_writer());
+        }
+        MAYBE(start, fctx.config().function_definition_start_wrapper(ret_type, fctx.identifier(), std::move(params), fctx));
+        CodeWriter w;
+        w.write(start.to_writer());
+        {
+            auto scope = w.indent_scope();
+            if (fctx.func_decl.kind == ebm::FunctionKind::COMPOSITE_GETTER) {
+                w.writeln("return self.", field_ident, ";");
+            }
+            else {
+                if (fctx.func_decl.params.container.size() != 1) {
+                    return unexpect_error("the setter of a field of a bit group wider than 64 bits must have one parameter");
+                }
+                auto param_ident = fctx.identifier(fctx.func_decl.params.container[0]);
+                MAYBE(field_type_ref, fctx.get_field<"field_decl.field_type">(found->second));
+                MAYBE(field_type, fctx.get(field_type_ref));
+                if (field_type.body.kind == ebm::TypeKind::UINT || field_type.body.kind == ebm::TypeKind::INT) {
+                    MAYBE(size_, field_type.body.size());
+                    auto size = size_.value();
+                    // a field as wide as its Rust type always fits
+                    if (size != 8 && size != 16 && size != 32 && size != 64) {
+                        std::string out_of_range;
+                        if (field_type.body.kind == ebm::TypeKind::UINT) {
+                            out_of_range = std::format("{} > {}", param_ident, (std::uint64_t(1) << size) - 1);
+                        }
+                        else {
+                            auto max = (std::int64_t(1) << (size - 1)) - 1;
+                            out_of_range = std::format("{0} < {1} || {0} > {2}", param_ident, -max - 1, max);
+                        }
+                        w.writeln("if ", out_of_range, " {");
+                        {
+                            auto inner = w.indent_scope();
+                            w.writeln("return Err(Error::PropertySetterError(\"the value does not fit in the field\"));");
+                        }
+                        w.writeln("}");
+                    }
+                }
+                w.writeln("self.", field_ident, " = ", param_ident, ";");
+                w.writeln("return Ok(());");
+            }
+        }
+        w.writeln("}");
+        return w;
     };
     // function signature を emit する。self の mut/immut 判定は
     // FunctionAttribute.is_mutable() を使う (kind 列挙より正確)。
@@ -688,6 +781,12 @@ DEFINE_VISITOR(entry_before) {
                 auto param_name = fctx.identifier(fctx.func_decl.params.container[0]);
                 params = CODE(param_name, ": ", typ.to_writer());
             }
+        }
+        // A function outside of a format is not in an `impl<'a>`: with --zero-copy, a
+        // format in its parameters or return type brings a lifetime it has to declare.
+        if (is_nil(fctx.func_decl.parent_format) && fctx.flags().zero_copy &&
+            (params.to_string().contains("'a") || ret_type.to_string().contains("'a"))) {
+            generic_clause = generic_clause.empty() ? "<'a>" : "<'a, " + generic_clause.substr(1);
         }
         w.write(async_fn ? "pub async fn " : "pub fn ", name, generic_clause, "(");
         bool first = true;
@@ -942,8 +1041,19 @@ DEFINE_VISITOR(entry_before) {
     config.enum_member_decl_visitor = [](Context_Statement_ENUM_MEMBER_DECL& ctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         auto name = ctx.identifier();
+        ctx.config().in_enum_member_value = true;
+        const auto leave = futils::helper::defer([&] {
+            ctx.config().in_enum_member_value = false;
+        });
         MAYBE(value_str, ctx.visit(ctx.enum_member_decl.value));
         return CODELINE("pub const ", name, ":Self = Self(", value_str.to_writer(), ");");
+    };
+    config.identifier_custom = [](Context_Expression_IDENTIFIER& ictx) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        if (ictx.config().in_enum_member_value && ictx.is(ebm::StatementKind::ENUM_MEMBER_DECL, from_weak(ictx.id))) {
+            return CODE("Self::", ictx.identifier(ictx.id), ".0");
+        }
+        return pass;
     };
     config.array_type_wrapper = [](Context_Type_ARRAY& ctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
@@ -971,10 +1081,18 @@ DEFINE_VISITOR(entry_before) {
             lctx.config().imports.insert("use std::io::Read;");  // R: Read is not the type any more
         }
         lctx.config().needs_peek_buf_reader = lctx.config().needs_peek_buf_reader || buffered;
+        // The formats read inside the loop may ask the reader for its position
+        const bool seek = has_flag(lctx.config().function_markers[get_id(lctx.config().current_function)], ebm2rust::FunctionFlags::HasSeek);
+        lctx.config().needs_peek_seek = lctx.config().needs_peek_seek || seek;
         // sync: dyn keeps the reader type of a recursive format finite.
         // async: dyn would drop Send from the future.
         auto io = lctx.identifier(io_ref);
-        w.writeln("let ", io, " = &mut BrgenPeekReader::new(&mut *", io, is_async ? "" : buffered ? " as &mut dyn std::io::BufRead" : " as &mut dyn std::io::Read", ");");
+        std::string_view as_dyn = "";
+        if (!is_async) {
+            as_dyn = buffered ? (seek ? " as &mut dyn BrgenBufReadSeek" : " as &mut dyn std::io::BufRead")
+                              : (seek ? " as &mut dyn BrgenReadSeek" : " as &mut dyn std::io::Read");
+        }
+        w.writeln("let ", io, " = &mut BrgenPeekReader::new(&mut *", io, as_dyn, ");");
         return w;
     };
     config.read_data_bytes_io_wrapper = [zero_copy](Context_Statement_READ_DATA& ctx, BytesType cand, Result target, std::string io_name) -> expected<Result> {
@@ -1221,7 +1339,7 @@ DEFINE_VISITOR(entry_before) {
             w.writeln();
         }
         if (ctx.config().needs_peek_reader) {
-            ebm2rust::write_peek_reader(w, ctx.flags().use_async, ctx.config().needs_peek_buf_reader);
+            ebm2rust::write_peek_reader(w, ctx.flags().use_async, ctx.config().needs_peek_buf_reader, ctx.config().needs_peek_seek);
             w.writeln();
         }
         if (ctx.config().needs_remaining_bytes) {
@@ -1234,6 +1352,8 @@ DEFINE_VISITOR(entry_before) {
     config.length_mismatch_wrapper = [](Context_Statement_LENGTH_CHECK& lctx, Result target, Result expected_len, std::string layer_str) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         CodeWriter w;
+        // The write of the array (or its loop) after this uses the same length.
+        MAYBE_VOID(sub_checks, ebm2rust::write_unsigned_sub_checks(lctx, w, lctx.length_check.expected_length));
         w.writeln("if ", target.to_writer(), " != ", expected_len.to_writer(), " as usize {");
         w.indent_writeln("return Err(Error::ArrayLengthMismatch(\"", layer_str, "\", ", expected_len.to_writer(), " as usize, ", target.to_writer(), "));");
         w.writeln("}");

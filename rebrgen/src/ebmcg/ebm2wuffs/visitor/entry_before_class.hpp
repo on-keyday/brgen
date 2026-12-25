@@ -91,6 +91,47 @@ namespace ebm2wuffs {
     }
 
     constexpr auto ebm2wuffs_version_major = "0xEB23F";
+
+    // `ebm_nleft = <the length of a vector>`. Wuffs has no conditional expression,
+    // and the length is visited where no statement writer is available, so a
+    // conditional length (`[c ? a : b]u8`, possibly nested or under casts) is
+    // written as an if/else of assignments.
+    inline ebmgen::expected<void> assign_vector_length(auto& rctx, auto& w, ebm::ExpressionRef len_ref) {
+        // the conditional under the casts, if the length is one
+        auto conditional = len_ref;
+        for (;;) {
+            MAYBE(expr, rctx.module().get_expression(conditional));
+            auto desc = expr.body.type_cast_desc();
+            if (expr.body.kind != ebm::ExpressionKind::TYPE_CAST || !desc || desc->cast_kind == ebm::CastType::FUNCTION_CAST) {
+                break;
+            }
+            conditional = desc->source_expr;
+        }
+        MAYBE(expr, rctx.module().get_expression(conditional));
+        if (expr.body.kind != ebm::ExpressionKind::CONDITIONAL) {
+            MAYBE(len, rctx.visit(len_ref));
+            w.writeln("ebm_nleft = (", len.to_writer(), ") as base.u64");
+            return {};
+        }
+        MAYBE(cond_ref, expr.body.condition());
+        MAYBE(then_ref, expr.body.then());
+        MAYBE(else_ref, expr.body.else_());
+        auto then_ = then_ref;  // copy: the visits below may move the expression
+        auto else_ = else_ref;
+        MAYBE(cond, rctx.visit(cond_ref));
+        w.writeln("if ", cond.to_writer(), " {");
+        {
+            auto scope = w.indent_scope();
+            MAYBE_VOID(then_ok, assign_vector_length(rctx, w, then_));
+        }
+        w.writeln("} else {");
+        {
+            auto scope = w.indent_scope();
+            MAYBE_VOID(else_ok, assign_vector_length(rctx, w, else_));
+        }
+        w.writeln("}");
+        return {};
+    }
 }  // namespace ebm2wuffs
 
 DEFINE_VISITOR(entry_before) {
@@ -860,6 +901,41 @@ DEFINE_VISITOR(entry_before) {
             auto fid = std::to_string(get_id(rctx.read_data.field));
             auto lbl = "ebmtok" + fid;  // unique loop label per field
             CodeWriter w;
+            if (auto len_ref = rctx.read_data.size.ref()) {
+                // A vector with a length (`[len]u8`): stream exactly that many bytes.
+                // The source ends before them -> `$short read` on a closed source, a
+                // decode error. Each branch states the facts the prover needs for its
+                // token length.
+                MAYBE_VOID(len_ok, ebm2wuffs::assign_vector_length(rctx, w, *len_ref));
+                w.writeln("while.", lbl, " ebm_nleft > 0 {");
+                w.writeln("    ebm_navail = args.", io_, ".length()");
+                w.writeln("    if ebm_navail <= 0 {");
+                w.writeln("        yield? base.\"$short read\"");
+                w.writeln("        continue.", lbl);
+                w.writeln("    }");
+                w.writeln("    if args.dst.length() <= 0 {");
+                w.writeln("        yield? base.\"$short write\"");
+                w.writeln("        continue.", lbl);
+                w.writeln("    }");
+                w.writeln("    if (ebm_nleft > 0xFFFF) and (ebm_navail > 0xFFFF) {");
+                w.writeln("        args.dst.write_simple_token_fast!(value_major: ", ebm2wuffs_version_major, ", value_minor: ", fid, ", continued: 1, length: 0xFFFF)");
+                w.writeln("        args.", io_, ".skip_u32?(n: 0xFFFF)");
+                w.writeln("        ebm_nleft -= 0xFFFF");
+                w.writeln("    } else if (ebm_nleft <= 0xFFFF) and (ebm_navail >= ebm_nleft) {");
+                w.writeln("        args.dst.write_simple_token_fast!(value_major: ", ebm2wuffs_version_major, ", value_minor: ", fid, ", continued: 0, length: ebm_nleft as base.u32)");
+                w.writeln("        args.", io_, ".skip_u32?(n: ebm_nleft as base.u32)");
+                w.writeln("        ebm_nleft = 0");
+                w.writeln("    } else if (ebm_navail <= 0xFFFF) and (ebm_navail < ebm_nleft) {");
+                w.writeln("        args.dst.write_simple_token_fast!(value_major: ", ebm2wuffs_version_major, ", value_minor: ", fid, ", continued: 1, length: ebm_navail as base.u32)");
+                w.writeln("        args.", io_, ".skip_u32?(n: ebm_navail as base.u32)");
+                // ebm_navail < ebm_nleft, but the prover bounds each side alone, so it
+                // cannot see that this does not wrap: use the modular form.
+                w.writeln("        ebm_nleft ~mod-= ebm_navail");
+                w.writeln("    }");
+                w.writeln("}.", lbl);
+                return w;
+            }
+            // No length (`[..]u8`): the rest of the source.
             w.writeln("while.", lbl, " args.", io_, ".length() > 0 {");
             w.writeln("    if args.dst.length() <= 0 {");
             w.writeln("        yield? base.\"$short write\"");
@@ -941,6 +1017,7 @@ DEFINE_VISITOR(entry_before) {
         CodeWriter w;
         std::unordered_set<std::uint64_t> seen;  // dedup hoisted VARIABLE_DECLs
         bool needs_navail = false;               // hoist `var ebm_navail` for streamed-vector token loops
+        bool needs_nleft = false;                // hoist `var ebm_nleft` for streamed vectors with a length
         auto collector =
             make_visitor<void>(fctx.visitor)
                 .name("WuffsVarHoist")
@@ -987,6 +1064,9 @@ DEFINE_VISITOR(entry_before) {
                     if (auto fk = rctx.get_field<"field_decl.field_type.body.kind.optional">(from_weak(rctx.read_data.field));
                         fk && *fk == ebm::TypeKind::VECTOR) {
                         needs_navail = true;
+                        if (rctx.read_data.size.ref()) {
+                            needs_nleft = true;  // a vector with a length counts down its bytes
+                        }
                     }
                     if (native_scalar(rctx, rctx.read_data)) {
                         return {};
@@ -1064,6 +1144,9 @@ DEFINE_VISITOR(entry_before) {
         MAYBE_VOID(_, fctx.visit<void>(collector, fctx.func_decl.body));
         if (needs_navail) {
             w.writeln("var ebm_navail : base.u64");
+        }
+        if (needs_nleft) {
+            w.writeln("var ebm_nleft : base.u64");
         }
         return w;
     };
@@ -1247,6 +1330,16 @@ DEFINE_VISITOR(entry_before) {
         // will not pass wuffsfmt there — tracked as a known gap.
         if (!is_nil(cctx.lowered_expr.id) && cctx.get_writer()) {
             return cctx.visit(cctx.lowered_expr.id);
+        }
+        // A conditional of bools needs no statement: `c ? t : e` is
+        // `(c and t) or ((not c) and e)` (Wuffs wants the parentheses).
+        MAYBE(self_expr, cctx.module().get_expression(cctx.item_id));
+        MAYBE(self_type, cctx.module().get_type(self_expr.body.type));
+        if (self_type.body.kind == ebm::TypeKind::BOOL) {
+            MAYBE(cond, cctx.visit(cctx.condition));
+            MAYBE(then_, cctx.visit(cctx.then));
+            MAYBE(else_, cctx.visit(cctx.else_));
+            return CODE("(((", cond.to_writer(), ") and (", then_.to_writer(), ")) or ((not (", cond.to_writer(), ")) and (", else_.to_writer(), ")))");
         }
         return pass;
     };

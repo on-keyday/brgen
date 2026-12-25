@@ -1,0 +1,2 @@
+# py_make.py: lzma.compress (FORMAT_XZ, CHECK_CRC32), the stream header: the first 12 bytes
+fd 37 7a 58 5a 00 00 01 69 22 de 36

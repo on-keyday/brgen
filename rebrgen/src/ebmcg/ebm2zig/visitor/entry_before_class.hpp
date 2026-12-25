@@ -26,6 +26,18 @@ DEFINE_VISITOR(entry_before) {
     auto& config = ctx.config();
 
     ctx.module().register_default_prefix(ebm::StatementKind::STRUCT_DECL, "Struct");
+    MAYBE(globals, global_variables_of(ctx));
+    config.global_variables = std::move(globals);
+    for (const auto& stmt : ctx.module().module().statements) {
+        std::uint64_t scope = 0;
+        if (auto func = stmt.body.func_decl()) {
+            scope = is_nil(func->parent_format) ? 0 : get_id(func->parent_format);
+        }
+        else if (stmt.body.kind != ebm::StatementKind::STRUCT_DECL && stmt.body.kind != ebm::StatementKind::ENUM_DECL && !config.global_variables.contains(get_id(stmt.id))) {
+            continue;
+        }
+        config.declared_names[scope].insert(std::string(ctx.identifier(stmt.id)));
+    }
 
     // === Scalar configuration fields ===
 
@@ -60,6 +72,14 @@ DEFINE_VISITOR(entry_before) {
     config.use_brace_for_condition = true;
     // `-` is not defined for unsigned integers; `-%` wraps around
     config.unary_op_wrapper = [](Context_Expression_UNARY_OP& uctx, Result& operand) -> expected<Result> {
+        if (uctx.uop == ebm::UnaryOp::bit_not) {
+            const auto text = operand.to_string();
+            if (std::ranges::all_of(text, [](unsigned char c) { return std::isdigit(c); })) {
+                // a literal has no width, and ~ needs one
+                MAYBE(literal_type, uctx.visit(uctx.type));
+                return CODE("(~ @as(", literal_type.to_writer(), ", ", text, "))");
+            }
+        }
         if (uctx.uop != ebm::UnaryOp::minus_sign || ebmcodegen::util::is_int_literal(uctx.get_kind(uctx.operand))) {
             return pass;
         }
@@ -299,7 +319,8 @@ DEFINE_VISITOR(entry_before) {
 
     // === Enum declaration ===
     // Zig: pub const Name = enum(BaseType) { member1 = val1, ... };
-    config.enum_decl_visitor = [&](Context_Statement_ENUM_DECL& ectx) -> expected<Result> {
+    // Two members of a zig enum cannot have the same value: the second one is a constant.
+    config.enum_decl_visitor = [&, in_enum_member](Context_Statement_ENUM_DECL& ectx) -> expected<Result> {
         CodeWriter w;
         auto name = ectx.identifier();
         bool has_base = !is_nil(ectx.enum_decl.base_type);
@@ -314,14 +335,30 @@ DEFINE_VISITOR(entry_before) {
         }
         {
             auto scope = w.indent_scope();
+            std::unordered_map<std::string, std::string> member_of_value;
+            CodeWriter constants;
+            size_t tags = 0;
             for (auto& member_ref : ectx.enum_decl.members.container) {
+                MAYBE(member_decl, ectx.get_field<"enum_member_decl">(member_ref));
+                if (!is_nil(member_decl.value)) {
+                    *in_enum_member = true;
+                    const auto leave = futils::helper::defer([&] { *in_enum_member = false; });
+                    MAYBE(value, ectx.visit(member_decl.value));
+                    auto member_name = std::string(ectx.identifier(member_ref));
+                    auto [first, added] = member_of_value.try_emplace(value.to_string(), member_name);
+                    if (!added) {
+                        constants.writeln("pub const ", member_name, ": ", name, " = .", first->second, ";");
+                        continue;
+                    }
+                }
                 MAYBE(member, ectx.visit(member_ref));
                 w.write(member.to_writer());
+                tags++;
             }
             // Make enum non-exhaustive so @enumFromInt doesn't panic on unknown values,
             // but only if the enum doesn't already cover all possible values of the base type
             if (has_base) {
-                auto member_count = ectx.enum_decl.members.container.size();
+                auto member_count = tags;
                 MAYBE(type_bits, get_type_size_bit(ectx, ectx.enum_decl.base_type));
                 // If member_count < 2^type_bits, not all values are covered
                 if (type_bits < 64 && member_count < (size_t(1) << type_bits)) {
@@ -331,9 +368,20 @@ DEFINE_VISITOR(entry_before) {
             else {
                 w.writeln("_,");
             }
+            w.write(constants);
         }
         w.writeln("};");
         return w;
+    };
+
+    // An enum cannot use its own members in their values, so `B = A` gets the value of A
+    config.identifier_custom = [in_enum_member](Context_Expression_IDENTIFIER& ictx) -> expected<Result> {
+        if (*in_enum_member) {
+            if (auto member = ictx.get_field<"enum_member_decl">(ictx.id); member && !is_nil(member->value)) {
+                return ictx.visit(member->value);
+            }
+        }
+        return pass;
     };
 
     // Enum member: name = value,
@@ -417,7 +465,9 @@ DEFINE_VISITOR(entry_before) {
         return w;
     };
     config.function_decl_custom = [](Context_Statement_FUNCTION_DECL& ctx) -> expected<Result> {
+        ctx.config().function_parent = is_nil(ctx.func_decl.parent_format) ? 0 : get_id(ctx.func_decl.parent_format);
         ctx.config().function_peeks = false;
+        ctx.config().current_function_kind = ctx.func_decl.kind;
         if (ctx.func_decl.kind == ebm::FunctionKind::DECODE) {
             bool peeks = false;
             auto finder = make_visitor<void>(ctx.visitor)
@@ -710,6 +760,21 @@ DEFINE_VISITOR(entry_before) {
             }
         }
         auto cast_kind = tctx.type_cast_desc.cast_kind;
+        // The getter and the setter of a member of a union that is a float of another size in
+        // each arm convert the value between the type of the arm and the common type. What a
+        // cast like `f32(x)` written in a .bgn means is not decided, so only these change.
+        // the union is written as its common type
+        const auto is_float = [&](ebm::TypeRef type) {
+            if (auto common = ctx.template get_field<"variant_desc.common_type">(type); common && !is_nil(*common)) {
+                type = *common;
+            }
+            return ctx.is(ebm::TypeKind::FLOAT, type);
+        };
+        if (tctx.config().in_function && is_float(tctx.type) && is_float(tctx.type_cast_desc.from_type) &&
+            (tctx.config().current_function_kind == ebm::FunctionKind::PROPERTY_GETTER ||
+             tctx.config().current_function_kind == ebm::FunctionKind::PROPERTY_SETTER)) {
+            return CODE("@as(", target_type.to_writer(), ", @floatCast(", source_expr.to_writer(), "))");
+        }
         MAYBE(vector_cast, vector_cast_of(tctx));
         if (vector_cast == VectorCast::from_vector) {
             return source_expr;

@@ -1,0 +1,2 @@
+# goimg/main.go: the same SOF0 segment without its marker and length
+08 00 08 00 08 01 01 11 00

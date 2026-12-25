@@ -1,0 +1,4 @@
+# RFC 8448, section 3 (Simple 1-RTT Handshake): {server} construct a Finished handshake message,
+# without the handshake header (msg_type and the 3-byte length)
+9b 9b 14 1d 90 63 37 fb d2 cb dc e7 1d f4 de da
+4a b4 2c 30 95 72 cb 7f ff ee 54 54 b7 8f 07 18

@@ -224,8 +224,42 @@ namespace ebm2llvm {
         return "%" + name;
     }
 
+    ebmgen::expected<std::string> eval_slot(auto&& ctx, ebm::ExpressionRef expr);
+
+    // A format inside of itself is stored as a pointer to it: its size would be endless.
+    // A getter gives the address of the format, and an alias variable stands for what it is bound to.
+    inline bool is_stored_as_pointer(auto&& ctx, const ebm::Expression& expr) {
+        if (ctx.get_kind(expr.body.type) != ebm::TypeKind::RECURSIVE_STRUCT) {
+            return false;
+        }
+        switch (expr.body.kind) {
+            case ebm::ExpressionKind::INDEX_ACCESS:
+                return true;
+            case ebm::ExpressionKind::MEMBER_ACCESS:
+                return bool(ctx.template get_field<"body.id.field_decl">(*expr.body.member()));
+            case ebm::ExpressionKind::IDENTIFIER:
+                return ctx.is(ebm::StatementKind::VARIABLE_DECL, *expr.body.id()) &&
+                       (!ctx.config().ref_var_addr.contains(get_id(*expr.body.id())) || ctx.config().ref_to_pointer.contains(get_id(*expr.body.id())));
+            default:
+                return false;
+        }
+    }
+
     // address of an assignable/addressable expression; instructions go to the ambient writer
     ebmgen::expected<std::string> eval_lvalue(auto&& ctx, ebm::ExpressionRef expr) {
+        MAYBE(slot, eval_slot(ctx, expr));
+        MAYBE(obj, ctx.get(expr));
+        if (!is_stored_as_pointer(ctx, obj)) {
+            return slot;
+        }
+        MAYBE(w, ctx.get_writer());
+        auto address = next_tmp(ctx);
+        w.get().writeln(address, " = load ptr, ptr ", slot);
+        return address;
+    }
+
+    // The place that holds the value of the expression, or the pointer to it (is_stored_as_pointer)
+    ebmgen::expected<std::string> eval_slot(auto&& ctx, ebm::ExpressionRef expr) {
         MAYBE(obj, ctx.get(expr));
         switch (obj.body.kind) {
             case ebm::ExpressionKind::SELF: {
@@ -641,6 +675,61 @@ namespace ebm2llvm {
                 return unexpect_error("llvm binary op: unsupported op {}", to_string(ctx.bop));
         }
     }
+    // Decode adds to a vector, and it can stop half way: what is in the vectors and the pointers to
+    // formats inside of this one is from an earlier decode, or nobody has set it.
+    ebmgen::expected<CodeWriter> clear_pointers(auto&& ctx, ebm::WeakStatementRef struct_ref) {
+        CodeWriter w;
+        MAYBE(struct_decl, ctx.template get_field<"struct_decl">(struct_ref));
+        size_t index = 0;
+        MAYBE_VOID(scan, for_each_slot(ctx, struct_decl, [&](const ebm::StatementRef&, ebm::TypeRef slot_type) -> ebmgen::expected<void> {
+                       auto element = slot_type;
+                       while (ctx.get_kind(element) == ebm::TypeKind::ARRAY) {
+                           MAYBE(inner, ctx.template get_field<"body.element_type">(element));
+                           element = inner;
+                       }
+                       const auto kind = ctx.get_kind(element);
+                       if (kind == ebm::TypeKind::RECURSIVE_STRUCT || kind == ebm::TypeKind::VECTOR) {
+                           MAYBE(type, ctx.visit(slot_type));
+                           auto slot = next_tmp(ctx);
+                           w.writeln(slot, " = getelementptr inbounds %struct.", ctx.identifier(struct_ref), ", ptr %self, i32 0, i32 ", std::to_string(index));
+                           w.writeln("store ", type.to_writer(), " zeroinitializer, ptr ", slot);
+                       }
+                       index++;
+                       return {};
+                   }));
+        return w;
+    }
+
+    // `target = value` for a target that has an address
+    ebmgen::expected<Result> emit_store(auto&& ctx, ebm::ExpressionRef target, ebm::ExpressionRef value) {
+        CodeWriter w;
+        auto added = ctx.add_writer();
+        MAYBE(value_str, ctx.visit(value));
+        MAYBE(type, ctx.template get_field<"type">(target));
+        MAYBE(target_expr, ctx.get(target));
+        if (is_stored_as_pointer(ctx, target_expr)) {
+            MAYBE(slot, eval_slot(ctx, target));
+            w.write(std::move(ctx.get_writer()->get()));
+            w.writeln("store ptr ", value_str.to_writer(), ", ptr ", slot);
+            return w;
+        }
+        MAYBE(addr, eval_lvalue(ctx, target));
+        w.write(std::move(ctx.get_writer()->get()));
+        MAYBE(llvm_type, ctx.visit(type));
+        if (is_ptr_operand_type(ctx, type)) {
+            // aggregates are ptr operands: shallow copy by alloc size,
+            // except a zeroinitializer default which is a first-class constant
+            if (ctx.get_kind(value) == ebm::ExpressionKind::DEFAULT_VALUE) {
+                w.writeln("store ", llvm_type.to_writer(), " zeroinitializer, ptr ", addr);
+                return w;
+            }
+            w.writeln("call void @llvm.memcpy.p0.p0.i64(ptr ", addr, ", ptr ", value_str.to_writer(), ", i64 ", sizeof_const(llvm_type.to_string()), ", i1 false)");
+            return w;
+        }
+        w.writeln("store ", llvm_type.to_writer(), " ", value_str.to_writer(), ", ptr ", addr);
+        return w;
+    }
+
 }  // namespace ebm2llvm
 
 DEFINE_VISITOR(entry_before) {
@@ -698,6 +787,9 @@ DEFINE_VISITOR(entry_before) {
     };
     config.struct_type_custom = [](Context_Type_STRUCT& ctx) -> expected<Result> {
         return Result("%struct." + ctx.identifier(ctx.id));
+    };
+    config.recursive_struct_type_custom = [](Context_Type_RECURSIVE_STRUCT& ctx) -> expected<Result> {
+        return Result("ptr");
     };
     config.array_type_wrapper = [](Context_Type_ARRAY& ctx) -> expected<Result> {
         MAYBE(elem_type, ctx.visit(ctx.element_type));
@@ -1018,7 +1110,11 @@ DEFINE_VISITOR(entry_before) {
             // alias variable: compute the aliased lvalue's address once and
             // resolve every use of this identifier to it (see var_addr)
             auto added = ctx.add_writer();
-            MAYBE(addr, ebm2llvm::eval_lvalue(ctx, ctx.var_decl.initial_value));
+            MAYBE(addr, ebm2llvm::eval_slot(ctx, ctx.var_decl.initial_value));
+            MAYBE(aliased, ctx.get(ctx.var_decl.initial_value));
+            if (ebm2llvm::is_stored_as_pointer(ctx, aliased)) {
+                ctx.config().ref_to_pointer.insert(get_id(ctx.item_id));
+            }
             output.write(std::move(ctx.get_writer()->get()));
             ctx.config().ref_var_addr[get_id(ctx.item_id)] = addr;
             return output;
@@ -1079,6 +1175,10 @@ DEFINE_VISITOR(entry_before) {
                 auto added = ctx.add_writer();
                 MAYBE(init_ptr, ctx.visit(ctx.var_decl.initial_value));
                 output.write(std::move(ctx.get_writer()->get()));
+                if (ctx.get_kind(ctx.var_decl.var_type) == ebm::TypeKind::RECURSIVE_STRUCT) {
+                    output.writeln("store ptr ", init_ptr.to_writer(), ", ptr ", var_name);
+                    return output;
+                }
                 output.writeln("call void @llvm.memcpy.p0.p0.i64(ptr ", var_name, ", ptr ", init_ptr.to_writer(), ", i64 ", ebm2llvm::sizeof_const(llvm_type.to_string()), ", i1 false)");
                 return output;
             }
@@ -1091,6 +1191,10 @@ DEFINE_VISITOR(entry_before) {
     };
 
     config.identifier_custom = [](Context_Expression_IDENTIFIER& ctx) -> expected<Result> {
+        // `B = A` in an enum: the value of A
+        if (auto member = ctx.get_field<"enum_member_decl">(ctx.id); member && !is_nil(member->value)) {
+            return ctx.visit(member->value);
+        }
         if (ctx.is(ebm::StatementKind::PARAMETER_DECL, ctx.id)) {
             auto pd = ctx.get_field<"param_decl">(ctx.id);
             // scalar inout params are pointers: load through them for rvalue use
@@ -1104,7 +1208,7 @@ DEFINE_VISITOR(entry_before) {
             }
             return "%" + ctx.identifier(ctx.id);
         }
-        MAYBE(addr, ebm2llvm::var_addr(ctx, ctx.id));
+        MAYBE(addr, ebm2llvm::eval_lvalue(ctx, ctx.item_id));
         // locals are alloca'd (globals are symbols): aggregates and io
         // objects are used through their address
         if (ebm2llvm::is_ptr_operand_type(ctx, ctx.type)) {
@@ -1274,24 +1378,7 @@ DEFINE_VISITOR(entry_before) {
                 }
             }
         }
-        auto added = ctx.add_writer();
-        MAYBE(value_str, ctx.visit(ctx.value));
-        MAYBE(type, ctx.get_field<"type">(ctx.target));
-        MAYBE(addr, ebm2llvm::eval_lvalue(ctx, ctx.target));
-        w.write(std::move(ctx.get_writer()->get()));
-        MAYBE(llvm_type, ctx.visit(type));
-        if (ebm2llvm::is_ptr_operand_type(ctx, type)) {
-            // aggregates are ptr operands: shallow copy by alloc size,
-            // except a zeroinitializer default which is a first-class constant
-            if (ctx.get_kind(ctx.value) == ebm::ExpressionKind::DEFAULT_VALUE) {
-                w.writeln("store ", llvm_type.to_writer(), " zeroinitializer, ptr ", addr);
-                return w;
-            }
-            w.writeln("call void @llvm.memcpy.p0.p0.i64(ptr ", addr, ", ptr ", value_str.to_writer(), ", i64 ", ebm2llvm::sizeof_const(llvm_type.to_string()), ", i1 false)");
-            return w;
-        }
-        w.writeln("store ", llvm_type.to_writer(), " ", value_str.to_writer(), ", ptr ", addr);
-        return w;
+        return ebm2llvm::emit_store(ctx, ctx.target, ctx.value);
     };
 
     config.function_decl_custom = [](Context_Statement_FUNCTION_DECL& ctx) -> expected<Result> {
@@ -1364,6 +1451,10 @@ DEFINE_VISITOR(entry_before) {
             ctx.config().scalar_property_return = saved_scalar_property_return;
             MAYBE(body, std::move(body_res));
             output.write(std::move(ctx.config().function_local_variables));
+            if (ctx.func_decl.kind == ebm::FunctionKind::DECODE && !is_nil(ctx.func_decl.parent_format)) {
+                MAYBE(cleared, ebm2llvm::clear_pointers(ctx, ctx.func_decl.parent_format));
+                output.write(std::move(cleared));
+            }
             output.write(std::move(body.to_writer()));
         }
         output.writeln("}");
@@ -1524,6 +1615,18 @@ DEFINE_VISITOR(entry_before) {
                 // vector/struct view): overlay storage shares offset 0, so
                 // the pointer passes through
                 if (!fs.empty() && fs[0] == '%' && !ts.empty() && ts[0] == '%') {
+                    return value_str;
+                }
+                // an array of a union, or the union as one of its arrays; the union is copied to
+                // storage of its size, which can be larger than the array
+                if (!fs.empty() && fs[0] == '[' && ts.starts_with("%union.")) {
+                    auto slot = std::format("%cast{}", ctx.config().next_reg());
+                    ctx.config().function_local_variables.writeln(slot, " = alloca ", ts);
+                    got.get().writeln("store ", ts, " zeroinitializer, ptr ", slot);
+                    got.get().writeln("call void @llvm.memcpy.p0.p0.i64(ptr ", slot, ", ptr ", value_str.to_writer(), ", i64 ", ebm2llvm::sizeof_const(fs), ", i1 false)");
+                    return Result(slot);
+                }
+                if (fs.starts_with("%union.") && !ts.empty() && ts[0] == '[') {
                     return value_str;
                 }
                 return unexpect_error("llvm cast: unsupported cast kind {} ({} -> {})", to_string(ctx.type_cast_desc.cast_kind), fs, ts);
@@ -1846,7 +1949,8 @@ DEFINE_VISITOR(entry_before) {
         MAYBE(vec_ptr, ebm2llvm::eval_lvalue(ctx, ctx.target));
         MAYBE(val, ctx.visit(ctx.value));
         MAYBE(vty, ctx.get_field<"type">(ctx.value));
-        bool agg = ebm2llvm::is_ptr_operand_type(ctx, vty);
+        // the element is the pointer itself for a format inside of itself (is_stored_as_pointer)
+        bool agg = ebm2llvm::is_ptr_operand_type(ctx, vty) && ctx.get_kind(vty) != ebm::TypeKind::RECURSIVE_STRUCT;
         MAYBE(ety_r, ctx.visit(vty));
         w.write(std::move(ctx.get_writer()->get()));
         auto ety = ety_r.to_string();
@@ -1905,9 +2009,50 @@ DEFINE_VISITOR(entry_before) {
     };
 
     config.init_check_visitor = [](Context_Statement_INIT_CHECK& ctx) -> expected<Result> {
-        // no init tracking at the IR level: fields live in a zeroed arena and
-        // union storage is byte-shared, so all init checks are no-ops
         CodeWriter w;
+        const auto check_type = ctx.init_check.init_check_type;
+        if (check_type == ebm::InitCheckType::field_init_encode || check_type == ebm::InitCheckType::field_init_decode) {
+            MAYBE(target, ctx.get(ctx.init_check.target_field));
+            if (ebm2llvm::is_stored_as_pointer(ctx, target)) {
+                const bool decode = check_type == ebm::InitCheckType::field_init_decode;
+                auto added = ctx.add_writer();
+                MAYBE(slot, ebm2llvm::eval_slot(ctx, ctx.init_check.target_field));
+                w.write(std::move(ctx.get_writer()->get()));
+                auto address = ebm2llvm::next_tmp(ctx);
+                MAYBE(struct_id, ctx.get_field<"body.id">(target.body.type));
+                const auto struct_type = "%struct." + ctx.identifier(struct_id);
+                if (decode) {
+                    w.writeln(address, " = call ptr @realloc(ptr null, i64 ", ebm2llvm::sizeof_const(struct_type), ")");
+                }
+                else {
+                    w.writeln(address, " = load ptr, ptr ", slot);
+                }
+                auto is_null = ebm2llvm::next_tmp(ctx);
+                auto id = std::to_string(ctx.config().next_reg());
+                w.writeln(is_null, " = icmp eq ptr ", address, ", null");
+                w.writeln("br i1 ", is_null, ", label %.Lfield.err.", id, ", label %.Lfield.ok.", id);
+                w.writeln_noindent(".Lfield.err.", id, ":");
+                w.writeln("ret i32 -1");
+                w.writeln_noindent(".Lfield.ok.", id, ":");
+                if (decode) {
+                    w.writeln("store ", struct_type, " zeroinitializer, ptr ", address);
+                    w.writeln("store ptr ", address, ", ptr ", slot);
+                }
+                return w;
+            }
+        }
+        if (check_type == ebm::InitCheckType::union_init_decode) {
+            // The bytes can be those of another arm: a pointer must be null until decode sets it
+            auto added = ctx.add_writer();
+            MAYBE(union_address, ebm2llvm::eval_lvalue(ctx, ctx.init_check.target_field));
+            MAYBE(union_type, ctx.get_field<"type">(ctx.init_check.target_field));
+            MAYBE(union_name, ctx.visit(union_type));
+            w.write(std::move(ctx.get_writer()->get()));
+            w.writeln("store ", union_name.to_writer(), " zeroinitializer, ptr ", union_address);
+            return w;
+        }
+        // no init tracking at the IR level: fields live in a zeroed arena and
+        // union storage is byte-shared, so the other init checks are no-ops
         w.writeln("; init check (", to_string(ctx.init_check.init_check_type), "): no-op");
         return w;
     };

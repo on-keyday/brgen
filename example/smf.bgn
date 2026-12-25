@@ -78,11 +78,11 @@ running_status : RunningStatus
 format Event:
     delta_time : Varint
     event_type : ub8
-    fn event():
+    fn event() -> EventType:
         if event_type == 0xff:
             return EventType.MetaEvent
         return EventType(event_type & 0xf0)
-    fn channel():
+    fn channel() -> u8:
         return event_type & 0x0f
 
     if event_type == (0x00..=0x7f):

@@ -1,0 +1,6 @@
+# idlelib/Icons/idle.ico of Python: the ICONDIR and its 4 ICONDIRENTRYs (16, 32 and 48 pixels
+# as 32-bit DIBs, 256 as a PNG with width 0); the images are not kept
+# cut after 40 bytes (in the third entry)
+00 00 01 00 04 00 10 10 00 00 01 00 20 00 68 04
+00 00 46 00 00 00 20 20 00 00 01 00 20 00 a8 10
+00 00 ae 04 00 00 30 30

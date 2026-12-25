@@ -1,0 +1,4 @@
+# made by rfc_make.py from draft-ietf-opsawg-pcap-09 (no example bytes there): a big-endian file of
+# LinkType 101 (raw IPv4), nanoseconds (magic A1 B2 3C 4D, §4.1): the File Header (§4)
+a1 b2 3c 4d 00 02 00 04 00 00 00 00 00 00 00 00
+00 00 ff ff 00 00 00 65

@@ -264,6 +264,7 @@ class C(Language):
         # typedef struct { uint32_t tag; union { T v0; ... } value; } UnionN;  the tag gives the member
         self.tagged = {m[2]: re.findall(r"^        (.+?) (v\d+);$", m[1], re.M)
                        for m in re.finditer(r"^typedef struct \{\n    uint32_t tag;\n(.*?)^\} (\w+);", text, re.M | re.S)}
+        self.unions = set(re.findall(r"^typedef union (\w+) \{", text, re.M))
         self.pointers = dict((n, t + "*") for t, n in re.findall(r"^typedef (\w+)\* (\w+);$", text, re.M))
         self.getters = collections.defaultdict(list)
         self.unread = set()
@@ -293,7 +294,8 @@ class C(Language):
             return f'if ({e}) {{ {self.value(t[:-1].strip(), f"(*({e}))", depth + 1)} }} else {{ cross_sep(); cross_text("null"); }}'
         if m := re.fullmatch(r"ARRAY_OF\((\w+), (\d+)\)", t) or re.fullmatch(r"ArrayOf_(\w+)_(\d+)", t):
             return f'cross_open("["); for (size_t {k} = 0; {k} < {m[2]}; {k}++) {{ {self.value(m[1], f"({e})[{k}]", depth + 1)} }} cross_close("]");'
-        if m := re.fullmatch(r"VECTOR_OF\((\w+)\)", t):
+        # VectorOf_T names the element type VECTOR_OF(T) inside another VECTOR_OF
+        if m := re.fullmatch(r"VECTOR_OF\((\w+)\)", t) or re.fullmatch(r"VectorOf_(\w+)", t):
             return (f'cross_open("["); for (size_t {k} = 0; {k} < ({e}).size; {k}++) {{ '
                     f'{self.value(m[1], f"({e}).data[{k}]", depth + 1)} }} cross_close("]");')
         if t.startswith("struct "):
@@ -319,6 +321,7 @@ class C(Language):
         main += [f"static void cross_dump_{n}(struct {n}* self);\n" for n in self.structs]
         for n, members in self.structs.items():
             body = []
+            unread = n in self.unread
             for t, name in members:
                 bare = t[7:] if t.startswith("struct ") else t
                 if re.fullmatch(r"tmp\d+", name):
@@ -327,11 +330,15 @@ class C(Language):
                         body.append(f"cross_dump_{bare}(&self->{name});")
                     elif bare.startswith(("ARRAY_OF(", "VECTOR_OF(")):
                         body.append(self.member(name, t, f"self->{name}"))
+                    elif bare in self.unions:
+                        # which member of a union holds the data is known only to the getters, and
+                        # members without a name have no getter
+                        unread = True
                     continue
                 body.append(self.member(name, t, f"self->{name}"))
             for t, name in self.getters.get(n, []):
                 body.append(f"{{ {t} g = {n}_get_{name}(self); {self.member('?' + name, t, 'g')} }}")
-            if n in self.unread:
+            if unread:
                 body.append(f'cross_key("{UNREAD}"); cross_u64(1);')
             main.append(f"static void cross_dump_{n}(struct {n}* self) {{\n" + "".join(f"    {b}\n" for b in body) + "}\n")
         main += [f"CROSS_DEFINE_RUN({f})\n" for f in formats]
@@ -560,6 +567,9 @@ def known_reason(known, source: str, kind: str, groups, outcomes) -> str | None:
         if "source" in k and k["source"] != pl.Path(source).name:
             continue
         if "kinds" in k and kind not in k["kinds"]:
+            continue
+        if "variants" in k and len([g for g in groups if set(g) - set(k["variants"])]) > 1:
+            # only these variants may differ from the others
             continue
         if "message" in k:
             # the variants that give this message must be the only ones that differ
