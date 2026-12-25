@@ -175,6 +175,18 @@ int main(int argc, char** argv) {
             continue;
         }
 
+        // 並びの違う版の物は、中身を読む前に断る ("NAST" の次の 4 byte が並びの hash)。
+        auto other = buf;
+        other[4] ^= 1;
+        wire::NastModule refused;
+        ::futils::binary::reader other_r{::futils::view::rvec(other.data(), other.size())};
+        auto refusal = refused.decode(other_r);
+        if (!refusal || refusal.error<std::string>().find("NastModule::layout") == std::string::npos) {
+            ng++;
+            print_line("NG    {:<52} another layout was not refused", path);
+            continue;
+        }
+
         Arena back;
         SideTables back_tables;
         Node<Module> back_root;

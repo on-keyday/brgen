@@ -34,6 +34,7 @@ NodeHeader.type で検査する側の仕事になる。
 """
 
 import argparse
+import hashlib
 import io
 import json
 import os
@@ -162,6 +163,16 @@ def wire_type(t, name):
 # ---------------------------------------------------------------------------
 
 
+def layout_hash(lines):
+    """線上の並びの hash。注釈と空行は並びに効かないので除く。
+
+    ノードや field を変えると必ず変わるので、番号の上げ忘れが無い。違う並びの物は、
+    NastModule::layout の検査で decode が先頭で断る。
+    """
+    text = "\n".join(l for l in lines if l and not l.startswith("#"))
+    return "0x" + hashlib.sha256(text.encode("utf-8")).hexdigest()[:8]
+
+
 def generate_bgn(schema):
     all_fields = field_lister(schema)
     concrete = concrete_nodes(schema)
@@ -241,7 +252,8 @@ def generate_bgn(schema):
     w("")
     w("format NastModule:")
     w('    magic :"NAST"')
-    w("    version :u8")
+    w("    layout :u32")
+    at = len(o) - 1
     w("    strings_len :u32")
     w("    strings :[strings_len]StringEntry")
     w("    nodes_len :u32")
@@ -250,7 +262,9 @@ def generate_bgn(schema):
     for name in tables:
         w("    " + snake(name) + " :" + name + "Table")
     w("")
-    return o
+    layout = layout_hash(o)
+    o[at] = "    layout :u32({0}) # layout_hash in wiregen.py".format(layout)
+    return o, layout
 
 
 # ---------------------------------------------------------------------------
@@ -320,7 +334,7 @@ def stmt_from_wire(t, name, slot, dst, src, union):
     return "if (auto* p_ = {g}) {{ {d}.{n} = {r}; }}".format(g=get, d=dst, n=name, r=rhs)
 
 
-def generate_conv(schema):
+def generate_conv(schema, layout):
     all_fields = field_lister(schema)
     concrete = concrete_nodes(schema)
     ambiguous = ambiguous_names(schema)
@@ -512,7 +526,7 @@ def generate_conv(schema):
     w("        }")
     w("")
     w("        out = wire::NastModule{};")
-    w("        out.version = 1;")
+    w("        out.layout = {0};  // NastModule::layout の期待値".format(layout))
     w("        if (!out.set_nodes(nodes)) { return fail_(\"to_wire: too many nodes\", 0); }")
     w("        out.root = ref_of(root);")
     for t in schema["side_tables"]:
@@ -648,12 +662,12 @@ def main():
 
     # 中身が変わったときだけ書く。無条件に書くと mtime が動き、
     # nast_wire_conv.hpp を読む側が毎回コンパイルし直しになる。
-    lines = generate_bgn(schema)
+    lines, layout = generate_bgn(schema)
     if write_if_changed(args.output, "\n".join(lines)):
         print("{}: {} lines, {} node kinds".format(
             args.output, len(lines), len(concrete_nodes(schema))))
 
-    conv = generate_conv(schema)
+    conv = generate_conv(schema, layout)
     if write_if_changed(args.conv, "\n".join(conv)):
         print("{}: {} lines".format(args.conv, len(conv)))
 
