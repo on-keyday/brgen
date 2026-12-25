@@ -607,6 +607,7 @@ namespace {
             return v;
         }
         expected<void> stmt(CodeWriter& w, Node<Statement> s);
+        expected<Node<Expr>> assigned_value(Node<Assign> as);
         expected<void> body(CodeWriter& w, Node<Body> b);
         expected<void> if_chain(CodeWriter& w, Node<ConditionalExpr> c);
         expected<Val> call(Node<Call> c);
@@ -1674,6 +1675,59 @@ namespace {
         return {};
     }
 
+    // 代入の右辺。`x |= y` は `x | y` の式にする。
+    expected<Node<Expr>> TsPrinter::assigned_value(Node<Assign> as) {
+        auto r = as.ref(a);
+        Node<Expr> value = r->value;
+        if (r->op != BinaryOp::assign) {
+            // `x |= y` は `x = x | y` として綴る (整数の規則を通すため)。
+            Builder b{a, as.ref(a).loc()};
+            auto op = r->op;
+            switch (r->op) {
+                case BinaryOp::add_assign:
+                    op = BinaryOp::add;
+                    break;
+                case BinaryOp::sub_assign:
+                    op = BinaryOp::sub;
+                    break;
+                case BinaryOp::mul_assign:
+                    op = BinaryOp::mul;
+                    break;
+                case BinaryOp::div_assign:
+                    op = BinaryOp::div;
+                    break;
+                case BinaryOp::mod_assign:
+                    op = BinaryOp::mod;
+                    break;
+                case BinaryOp::left_logical_shift_assign:
+                    op = BinaryOp::left_logical_shift;
+                    break;
+                case BinaryOp::right_logical_shift_assign:
+                    op = BinaryOp::right_logical_shift;
+                    break;
+                case BinaryOp::left_arithmetic_shift_assign:
+                    op = BinaryOp::left_arithmetic_shift;
+                    break;
+                case BinaryOp::right_arithmetic_shift_assign:
+                    op = BinaryOp::right_arithmetic_shift;
+                    break;
+                case BinaryOp::bit_and_assign:
+                    op = BinaryOp::bit_and;
+                    break;
+                case BinaryOp::bit_or_assign:
+                    op = BinaryOp::bit_or;
+                    break;
+                case BinaryOp::bit_xor_assign:
+                    op = BinaryOp::bit_xor;
+                    break;
+                default:
+                    return unexpect_loc_error(as, "assignment operator {} is not supported yet", to_string(r->op, 1));
+            }
+            value = b.bin(op, r->assignee, r->value, r->assignee.ref(a)->type);
+        }
+        return value;
+    }
+
     expected<void> TsPrinter::stmt(CodeWriter& w, Node<Statement> s) {
         if (auto c = s.as_any<If>()) {
             // lowering が組んだ分岐 (bit 順を実行する環境のバイト順で選ぶ群など)。
@@ -1688,53 +1742,7 @@ namespace {
             auto lhs_text = expr(r->assignee);
             assigning = false;
             MAYBE(lhs, std::move(lhs_text));
-            Node<Expr> value = r->value;
-            if (r->op != BinaryOp::assign) {
-                // `x |= y` は `x = x | y` として綴る (整数の規則を通すため)。
-                Builder b{a, s.ref(a).loc()};
-                auto op = r->op;
-                switch (r->op) {
-                    case BinaryOp::add_assign:
-                        op = BinaryOp::add;
-                        break;
-                    case BinaryOp::sub_assign:
-                        op = BinaryOp::sub;
-                        break;
-                    case BinaryOp::mul_assign:
-                        op = BinaryOp::mul;
-                        break;
-                    case BinaryOp::div_assign:
-                        op = BinaryOp::div;
-                        break;
-                    case BinaryOp::mod_assign:
-                        op = BinaryOp::mod;
-                        break;
-                    case BinaryOp::left_logical_shift_assign:
-                        op = BinaryOp::left_logical_shift;
-                        break;
-                    case BinaryOp::right_logical_shift_assign:
-                        op = BinaryOp::right_logical_shift;
-                        break;
-                    case BinaryOp::left_arithmetic_shift_assign:
-                        op = BinaryOp::left_arithmetic_shift;
-                        break;
-                    case BinaryOp::right_arithmetic_shift_assign:
-                        op = BinaryOp::right_arithmetic_shift;
-                        break;
-                    case BinaryOp::bit_and_assign:
-                        op = BinaryOp::bit_and;
-                        break;
-                    case BinaryOp::bit_or_assign:
-                        op = BinaryOp::bit_or;
-                        break;
-                    case BinaryOp::bit_xor_assign:
-                        op = BinaryOp::bit_xor;
-                        break;
-                    default:
-                        return unexpect_loc_error(s, "assignment operator {} is not supported yet", to_string(r->op, 1));
-                }
-                value = b.bin(op, r->assignee, r->value, r->assignee.ref(a)->type);
-            }
+            MAYBE(value, assigned_value(as));
             MAYBE(rhs, expr(value));
             auto want = repr_of(r->assignee);
             if (want.k == Repr::K::lit) {
@@ -1790,7 +1798,8 @@ namespace {
             locals[name].k = Repr::K::num;
             MAYBE(cond, expr(r->condition));
             MAYBE(sl, expr(step.ref(a)->assignee));
-            MAYBE(sr, expr(step.ref(a)->value));
+            MAYBE(step_value, assigned_value(step));
+            MAYBE(sr, expr(step_value));
             w.writeln("for (let ", name, " = ", to_num(v), "; ", cond.text, "; ", sl.text, " = ", to_num(sr), ") {");
             {
                 auto sc = w.indent_scope();

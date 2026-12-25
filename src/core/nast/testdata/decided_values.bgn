@@ -155,3 +155,13 @@ format StoreCast:
     v = u8(-2)
     x == v
     y == keep_u8(u8(K))
+
+# for の `i += 2` は足し算 (i = 2 ではない)
+fn sum_even(data :[]u8) -> u8:
+    total := u8(0)
+    for i := u64(0); i < data.length; i += 2:
+        total = total + data[i]
+    return total
+format LoopStep:
+    data :[4]u8
+    sum_even(data) == 9
