@@ -1295,6 +1295,18 @@ input.bit_order の順で bit を field に渡す。2 つの順は別々なの�
 - 群の途中に置いた config.type の format は断る (ebmgen も error)
 - 試験: values/format_config_type、width (encode の範囲検査。probe.bgn と同じ組)
 
+### 末尾の `[..]T(v)` (2026-12-25、ADR 0055)
+
+`content :[..]u8`、固定幅の field、`zeros :[..]T(v)` で終わる並びは、入力の末尾から v が続く
+長さを先に数え、後ろに残す長さの変数 (`Walker::run_tails`) を作る。content は「後ろは固定幅」の
+時と同じ道で、固定幅の数の代わりにその変数を使って読む。形を見つけるのは `trailing_repeat`、
+数える code は言語の口の `scan_run`。reader は残りを全部読んで戻してから数える。
+
+- encode は zeros の前の値が v で終わらないことを assert で確かめる (`trailing_border`)。前の
+  field から作れない形 (入れ子、bit 群、幅か順の違う整数、名前の無い field) は断る
+- content の要素が T より広く、要素の途中が v の並びに食い込む入力は読めない
+- 試験: values/trailing_repeat、trailing_border_test (encode の検査)
+
 ### 定数個の bit の配列 (R6、2026-12-25)
 
 `[N]uK` (N は定数、K < 8、要素は整数か enum) は、N 個の field が並んでいるのと同じに

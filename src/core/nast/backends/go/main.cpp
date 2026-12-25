@@ -2389,13 +2389,16 @@ namespace {
                 return {};
             }
             if (follow.kind == Kind::fixed && follow.eventual == Kind::end && follow.tail_bits && *follow.tail_bits % 8 == 0) {
-                auto tail = std::to_string(*follow.tail_bits / 8);
+                auto tail = tail_text(f, follow);
                 if (mode == Mode::slice) {
                     w.writeln("for len(buf)-*off > ", tail, " {");
                     ind.enter();
                     MAYBE_VOID(r, body());
                     ind.leave();
                     w.writeln("}");
+                    if (run_tails.contains(f.id())) {  // 要素の途中が後ろの並びに食い込んだ
+                        block("if len(buf)-*off != " + tail, "return " + short_err());
+                    }
                     return {};
                 }
                 // reader: 全部読み、後ろの固定幅を残りの field 用の reader に戻して、
@@ -2468,6 +2471,38 @@ namespace {
             return unexpect_loc_error(f, "array without length followed by a variable-width field");
         }
 
+        // 入力の末尾に続く r.expected の長さを数え、r.fixed_bytes を足した値の変数を返す。
+        expected<std::string> scan_run(Node<Field> f, const lowering::TrailingRepeat& r) {
+            auto n = std::to_string(r.shape.bytes);
+            std::string all = "buf", left = "len(buf)-*off";
+            if (mode != Mode::slice) {
+                // reader は末尾から見られないので、残りを全部読んで後の field に戻す。
+                all = p.names.of(derived_name("rest", r.run));
+                left = "len(" + all + ")";
+                w.writeln(all, ", err := io.ReadAll(r)");
+                block("if err != nil", "return err");
+                w.writeln("r = bytes.NewReader(", all, ")");
+            }
+            auto run = p.names.of(derived_name("run", f));
+            auto item = p.names.of(derived_name("item", f));
+            MAYBE(type, p.type_name(r.element));
+            p.locals[item] = type;
+            w.writeln(run, " := 0");
+            w.writeln("for ", left, "-", run, " >= ", n, " {");
+            ind.enter();
+            auto src = std::format("{}[len({})-{}-{}:]", all, all, run, n);
+            w.writeln(item, " := ", type, "(", read_uint(order_of(r.shape.order, false), r.shape.bytes, src), ")");
+            auto b = builder(r.run);
+            MAYBE(same, p.expr(b.bin(BinaryOp::equal, b.ref(derived_name("item", f), r.element), r.expected, b.bool_type())));
+            block(std::format("if !({})", same), "break");
+            w.writeln(run, " += ", n);
+            ind.leave();
+            w.writeln("}");
+            auto tail = p.names.of(derived_name("tail", f));
+            w.writeln(tail, " := ", run, " + ", std::to_string(r.fixed_bytes));
+            return tail;
+        }
+
         // 長さの無いバイト列。どこまで読むかは後ろに何が来るか (follow) で決まる:
         //   end                      入力の終わりまで
         //   fixed で eventual が end  残りから後ろの固定幅を除いたところまで
@@ -2518,7 +2553,7 @@ namespace {
                 return {};
             }
             if (follow.kind == Kind::fixed && follow.eventual == Kind::end && follow.tail_bits && *follow.tail_bits % 8 == 0) {
-                auto tail = std::to_string(*follow.tail_bits / 8);
+                auto tail = tail_text(f, follow);
                 if (mode == Mode::slice) {
                     auto n = p.names.of(derived_name("n", f));
                     w.writeln(n, " := len(buf) - *off - ", tail);

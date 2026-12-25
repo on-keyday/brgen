@@ -2458,7 +2458,12 @@ namespace {
                 return loop(std::format("{}.off < {}.end", rd, rd));
             }
             if (follow.kind == Kind::fixed && follow.eventual == Kind::end && follow.tail_bits && *follow.tail_bits % 8 == 0) {
-                return loop(std::format("{}.end - {}.off > {}", rd, rd, *follow.tail_bits / 8));
+                auto tail = tail_text(f, follow);
+                MAYBE_VOID(r, loop(std::format("{}.end - {}.off > {}", rd, rd, tail)));
+                if (run_tails.contains(f.id())) {  // 要素の途中が後ろの並びに食い込んだ
+                    block(std::format("if ({}.end - {}.off !== {})", rd, rd, tail), std::format("throw new DecodeError({}, \"not enough data\");", here()));
+                }
+                return {};
             }
             if (follow.kind == Kind::constant && follow.next) {
                 // 要素の前ごとに次のバイト列を (読み進めずに) 終端と比べ、同じなら
@@ -2482,6 +2487,37 @@ namespace {
                 return {};
             }
             return unexpect_loc_error(f, "array without length followed by a variable-width field");
+        }
+
+        // 入力の末尾に続く r.expected の長さを数え、r.fixed_bytes を足した値の変数を返す。
+        expected<std::string> scan_run(Node<Field> f, const lowering::TrailingRepeat& r) {
+            auto n = std::to_string(r.shape.bytes);
+            auto run = p.names.of(derived_name("run", f));
+            auto item = p.names.of(derived_name("item", f));
+            auto rep = p.repr_of_type(r.element);
+            Repr raw;
+            raw.k = r.shape.bytes == 8 ? Repr::K::big : Repr::K::num;
+            raw.bits = r.shape.bytes * 8;
+            raw.sign = r.shape.is_signed;
+            if (r.shape.bytes == 8) {
+                rep = raw;  // number で持てない値もあるので、bigint のまま比べる
+            }
+            p.locals[item] = rep;
+            w.writeln("let ", run, " = 0;");
+            w.writeln("while (", rd, ".end - ", rd, ".off - ", run, " >= ", n, ") {");
+            ind.enter();
+            auto get = std::format("{}.view.get{}{}{}({}.end - {} - {}{})", rd, r.shape.bytes == 8 ? "Big" : "", r.shape.is_signed ? "Int" : "Uint", r.shape.bytes * 8,
+                                   rd, run, n, r.shape.bytes == 1 ? "" : ", " + little_arg(r.shape.order, false));
+            w.writeln("const ", item, " = ", p.convert(Val{get, raw}, rep), ";");
+            auto b = builder(r.run);
+            MAYBE(same, p.expr(b.bin(BinaryOp::equal, b.ref(derived_name("item", f), r.element), r.expected, b.bool_type())));
+            block(std::format("if (!({}))", same.text), "break;");
+            w.writeln(run, " += ", n, ";");
+            ind.leave();
+            w.writeln("}");
+            auto tail = p.names.of(derived_name("tail", f));
+            w.writeln("const ", tail, " = ", run, " + ", std::to_string(r.fixed_bytes), ";");
+            return tail;
         }
 
         // 長さの無いバイト列。どこまで読むかは後ろに何が来るか (follow) で決まる。
@@ -2523,7 +2559,7 @@ namespace {
             }
             if (follow.kind == Kind::fixed && follow.eventual == Kind::end && follow.tail_bits && *follow.tail_bits % 8 == 0) {
                 auto n = p.names.of(derived_name("n", f));
-                w.writeln("const ", n, " = ", rd, ".end - ", rd, ".off - ", std::to_string(*follow.tail_bits / 8), ";");
+                w.writeln("const ", n, " = ", rd, ".end - ", rd, ".off - ", tail_text(f, follow), ";");
                 need(n);
                 w.writeln(t.text, " = ", rd, ".buf.subarray(", rd, ".off, ", rd, ".off + ", n, ");");
                 w.writeln(rd, ".off += ", n, ";");
