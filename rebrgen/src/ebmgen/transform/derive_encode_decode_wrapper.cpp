@@ -49,6 +49,7 @@ namespace ebmgen {
             auto orig_name = func.name;
             auto return_type = func.return_type;
             auto parent_format = func.parent_format;
+            const auto is_mutable = func.attribute.is_mutable();
             auto state_vars_copy = encdec.state_variables;
             auto impl_expr = is_encode ? encdec.encode : encdec.decode;
             auto impl_type = is_encode ? encdec.encode_type : encdec.decode_type;
@@ -117,7 +118,7 @@ namespace ebmgen {
             // Inherit is_mutable from the impl: a wrapper that calls a self-mutating
             // method must itself be considered self-mutating, otherwise const-aware
             // languages (C++) would emit incompatible signatures.
-            wrapper_func.attribute.is_mutable(func.attribute.is_mutable());
+            wrapper_func.attribute.is_mutable(is_mutable);
             wrapper_func.attribute.is_wrapper(true);
             append(wrapper_func.params, stream_param);
             wrapper_func.body = body_ref;
