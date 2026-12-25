@@ -249,7 +249,7 @@ endif()
 # ---- ツール --------------------------------------------------------------
 # 木を見て回るための道具。tool/ が道具、bench/ が計測、test/ が試験で、
 # 箱は「何のためか」で分かれている。
-foreach(tool corpus dump backend query)
+foreach(tool corpus dump backend query wrap_tests)
     add_executable(nast_${tool} "tool/${tool}.cpp")
     target_link_libraries(nast_${tool} PRIVATE nast_core)
 endforeach()
@@ -332,6 +332,11 @@ if(TARGET nast2ts)
                      -DINPUT=${NAST_DIR}/testdata/format_value.bgn
                      -P ${NAST_DIR}/backends/ts/refuse_test.cmake)
 endif()
+
+# 言語内テストを、test を知らない経路で流せる形へ包む道具。
+add_test(NAME nast_wrap_tests
+         COMMAND Python3::Interpreter ${NAST_DIR}/test/wrap_tests_test.py $<TARGET_FILE:nast_wrap_tests>
+                 ${NAST_DIR}/testdata/tests)
 
 # ビット群の field の値を参照実装と比べる。生成した code を動かすので go / node が要る。
 find_program(NAST_GO go)

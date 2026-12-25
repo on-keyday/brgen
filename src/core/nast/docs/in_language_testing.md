@@ -51,6 +51,33 @@ nast2go は 1 つの .bgn を 1 つの `func Test<file 名>` にし、test は�
 出せない test (使う format を nast2go が飛ばした時など) は、消さずに必ず失敗する test にする。
 例は `testdata/tests/`、試験は `test/in_language_test.py`。
 
+### 全言語で流す
+
+test を実行するのは nast2go だけで、他の経路は test を知らない。
+`nast_wrap_tests` は検査 1 つを format 1 つに直し、unictest で他の言語でも流せるようにする。
+
+```
+nast_wrap_tests --out-dir <dir> <file.bgn>...
+```
+
+`v.value == 15293` は次の形になる。入力は decode に渡した byte 列。
+
+```
+format Wrapped_L23:
+    wrapped :VarInt
+    u64(wrapped.value) == 15293
+```
+
+- `is_error(x)` は、元の format と `failure_case: true` の入力になる。
+- `a && b` は 2 つに分ける。
+- 元の parser が検査にするのは比較だけで、`available(x)` は warning だけ出して捨てる。
+  比較でない検査は `(...) == true` の形にする。
+- 幅の違う腕を持つ field は、元の parser が整数との比較を断るので `u64(..)` / `i64(..)` を足す。
+  どの腕の値も変わらない型だけを使う。無い時と、計算の幅が変わる時は包まない。
+- 包めない検査 (2 つの decode の値を比べる物など) は、理由を stderr と `wrapped.json` に出す。
+
+出力の `inputs.json` を unictest の設定の `inputs` に書いて流す。
+
 ### 書く時の注意
 
 `\x` の後ろは 16 進の字を 2 つまで読む。`"\x34abc"` は 0x34 の 1 byte と `abc`。
