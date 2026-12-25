@@ -864,7 +864,7 @@ DEFINE_VISITOR(entry_before) {
     // `x ^ (2^W - 1)`. `-x` of an unsigned value is taken modulo 2^W
     // (`0 ~mod- x`); a plain `-x` is out of the range of the type. The bits
     // above the width of the source type are masked by the EBM for both.
-    config.unary_op_wrapper = [&](Context_Expression_UNARY_OP& uctx, Result& operand) -> expected<Result> {
+    config.unary_op_wrapper = [&, is_float_expr, float_refusal](Context_Expression_UNARY_OP& uctx, Result& operand) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         if (uctx.uop == ebm::UnaryOp::minus_sign && is_float_expr(uctx, uctx.operand)) {
             return float_refusal(uctx, uctx.item_id, "negation");
@@ -896,7 +896,7 @@ DEFINE_VISITOR(entry_before) {
     };
 
     // Wuffs cast: `(expr as type)`
-    config.type_cast_custom = [&](Context_Expression_TYPE_CAST& tctx) -> expected<Result> {
+    config.type_cast_custom = [&, float_width_of, float_refusal](Context_Expression_TYPE_CAST& tctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         auto cast_kind = tctx.type_cast_desc.cast_kind;
         // FUNCTION_CAST: source is a struct/format wrapper (e.g. wasm.bgn's
@@ -1273,7 +1273,7 @@ DEFINE_VISITOR(entry_before) {
     //       builtins (write_u16be? etc.) have no C runtime definition, so even an
     //       all-scalar struct would emit C that does not link. Honest "#error"
     //       stub; encode-side streaming is future work.
-    config.function_decl_custom = [&](Context_Statement_FUNCTION_DECL& fctx) -> expected<Result> {
+    config.function_decl_custom = [&, omitted_func_reason](Context_Statement_FUNCTION_DECL& fctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         // A function outside a format is written only as copies for the structs
         // that call it (free_function_uses), not where it is declared.
@@ -1396,7 +1396,7 @@ DEFINE_VISITOR(entry_before) {
     // without a length (a vector) is checked for the length of the other side
     // first, and the prover takes that fact into the indexing after `and`.
     // Other arrays fall to the default output, which Wuffs rejects.
-    config.binary_op_custom = [&](Context_Expression_BINARY_OP& bctx) -> expected<Result> {
+    config.binary_op_custom = [&, is_float_expr, float_refusal](Context_Expression_BINARY_OP& bctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         if (is_float_expr(bctx, bctx.left) || is_float_expr(bctx, bctx.right)) {
             return float_refusal(bctx, bctx.item_id, std::format("operator {}", to_string(bctx.bop)));
@@ -1809,7 +1809,7 @@ DEFINE_VISITOR(entry_before) {
     // call form: `base.name(<getter params>)`. Same first branch as ebm2go's
     // Expression_MEMBER_ACCESS_before_class.hpp; the Go-specific
     // bool_mapped_func / merge_mode / inner-struct prefix logic does not apply.
-    config.member_access_custom = [&](Context_Expression_MEMBER_ACCESS& mctx) -> expected<Result> {
+    config.member_access_custom = [&, omitted_func_reason, omitted_call_error](Context_Expression_MEMBER_ACCESS& mctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         auto prop = mctx.get_field<"body.id.property_decl">(mctx.member);
         if (prop) {
@@ -2509,7 +2509,7 @@ DEFINE_VISITOR(entry_before) {
     // Wuffs requires named arguments (`callee(param: value)`) and a `?` suffix
     // when calling a coroutine (encode/decode). Resolve the callee to recover the
     // declared parameter names.
-    config.call_custom = [&, assigns_field](Context_Expression_CALL& cctx) -> expected<Result> {
+    config.call_custom = [&, assigns_field, omitted_func_reason, omitted_call_error](Context_Expression_CALL& cctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         auto fn = cctx.get_field<"member.body.id.func_decl">(cctx.call_desc.callee);
         if (!fn) {
