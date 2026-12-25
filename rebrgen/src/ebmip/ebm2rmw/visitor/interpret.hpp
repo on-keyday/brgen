@@ -1201,8 +1201,14 @@ namespace ebm2rmw {
                         break;
                     }
                     case ebm::OpCode::CALL_GETTER: {
-                        if (stack.empty()) {
+                        // the object, then the state variables (scratch: how many)
+                        if (stack.size() < instr.scratch + 1) {
                             return ebmgen::unexpect_error("stack underflow on CALL_GETTER");
+                        }
+                        std::vector<Value> state_params(instr.scratch);
+                        for (size_t i = state_params.size(); i > 0; i--) {
+                            state_params[i - 1] = stack_pop();
+                            state_params[i - 1].unref();
                         }
                         auto obj_val = stack_pop();
                         obj_val.unref();
@@ -1214,12 +1220,16 @@ namespace ebm2rmw {
                         const auto frame = new_frame(no_error);
                         auto& new_this = *call_stack.back();
                         new_this.self = std::get<ObjectRef>(obj_val.value);
+                        new_this.params = std::move(state_params);
                         size_t func_ip = 0;
                         MAYBE_VOID(r, interpret_impl(ctx, func_ip));
                         no_error = true;
                         break;
                     }
                     case ebm::OpCode::LOAD_PARAM: {
+                        if (instr.scratch >= params.size()) {
+                            return ebmgen::unexpect_error("parameter {} was not passed to the function", instr.str_repr);
+                        }
                         stack_push(Value{params[instr.scratch]});
                         break;
                     }
