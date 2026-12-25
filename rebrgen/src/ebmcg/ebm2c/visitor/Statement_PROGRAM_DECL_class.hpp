@@ -20,6 +20,7 @@
 /*DO NOT EDIT ABOVE SECTION MANUALLY*/
 
 #include <functional>
+#include <map>
 #include <unordered_map>
 #include "../codegen.hpp"
 #include "ebm/extended_binary_module.hpp"
@@ -263,6 +264,25 @@ DEFINE_VISITOR_CLASS(Statement_PROGRAM_DECL) {
         }
     }
 
+    // The number of arrays and vectors around the innermost element, if one of the arrays
+    // is around a vector ([2][n]u16); otherwise 0. The typedef of such an array needs that
+    // of the vector, and the typedef of a vector around it needs that of the array.
+    static size_t depth_around_vector_in_array(Context & ctx, ebm::TypeRef type_ref) {
+        size_t depth = 0;
+        bool in_array = false;
+        bool is_vector_in_array = false;
+        for (;;) {
+            auto type = ctx.get(type_ref);
+            if (!type || (type->body.kind != ebm::TypeKind::ARRAY && type->body.kind != ebm::TypeKind::VECTOR)) {
+                return is_vector_in_array ? depth : 0;
+            }
+            is_vector_in_array = is_vector_in_array || (in_array && type->body.kind == ebm::TypeKind::VECTOR);
+            in_array = in_array || type->body.kind == ebm::TypeKind::ARRAY;
+            type_ref = *type->body.element_type();
+            depth++;
+        }
+    }
+
     // Writes the prototypes or, without forward_decl, the definitions.
     static ebmgen::expected<void> write_functions_outside_of_structs(Context & ctx, CodeWriter & w) {
         for (auto& func_ref : functions_outside_of_structs(ctx)) {
@@ -435,6 +455,35 @@ DEFINE_VISITOR_CLASS(Statement_PROGRAM_DECL) {
             return {};
         };
 
+        // Each typedef after those of its elements
+        auto write_arrays_of_vectors = [&]() -> expected<void> {
+            std::multimap<size_t, std::function<expected<void>()>> by_depth;
+            for (auto& a : c_ctx.array_types) {
+                if (auto depth = depth_around_vector_in_array(ctx, a.self_type)) {
+                    by_depth.emplace(depth, [&]() -> expected<void> {
+                        w.writeln("#ifdef EBM_DEFINE_ARRAY_TYPES");
+                        MAYBE_VOID(ok, write_array_type(a));
+                        w.writeln("#endif");
+                        return {};
+                    });
+                }
+            }
+            for (auto& v : c_ctx.vector_types) {
+                if (auto depth = depth_around_vector_in_array(ctx, v.self_type)) {
+                    by_depth.emplace(depth, [&]() -> expected<void> {
+                        w.writeln("#ifdef EBM_DEFINE_VECTOR_TYPES");
+                        MAYBE_VOID(ok, write_vector_type(v));
+                        w.writeln("#endif");
+                        return {};
+                    });
+                }
+            }
+            for (auto& [depth, write] : by_depth) {
+                MAYBE_VOID(ok, write());
+            }
+            return {};
+        };
+
         auto header_prologue = [&]() -> expected<void> {
             w.writeln("#pragma once");
             if (!ctx.flags().no_std_header) {
@@ -472,8 +521,8 @@ DEFINE_VISITOR_CLASS(Statement_PROGRAM_DECL) {
                 w.writeln("#define ARRAY_OF(type, size) ArrayOf_##type##_##size");
                 w.writeln("#define EBM_DEFINE_ARRAY_TYPES");
                 for (auto& a : c_ctx.array_types) {
-                    if (array_element_struct(ctx, a.self_type)) {
-                        continue;  // written after the struct
+                    if (array_element_struct(ctx, a.self_type) || depth_around_vector_in_array(ctx, a.self_type)) {
+                        continue;  // written after the struct or the vectors
                     }
                     MAYBE_VOID(ok, write_array_type(a));
                 }
@@ -511,12 +560,13 @@ DEFINE_VISITOR_CLASS(Statement_PROGRAM_DECL) {
                     w.writeln("");
                 }
                 for (auto& v : c_ctx.vector_types) {
-                    if (array_element_struct(ctx, v.elem_type)) {
-                        continue;  // written after the struct
+                    if (array_element_struct(ctx, v.elem_type) || depth_around_vector_in_array(ctx, v.self_type)) {
+                        continue;  // written after the struct or the arrays of vectors
                     }
                     MAYBE_VOID(ok, write_vector_type(v));
                 }
                 w.writeln("#endif");
+                MAYBE_VOID(arrays, write_arrays_of_vectors());
                 w.writeln("");
                 write_vector_macros(w);
             }
