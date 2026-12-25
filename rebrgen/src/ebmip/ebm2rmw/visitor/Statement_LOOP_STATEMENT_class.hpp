@@ -28,6 +28,7 @@
 /*DO NOT EDIT ABOVE SECTION MANUALLY*/
 
 #include <cstddef>
+#include <utility>
 #include "../codegen.hpp"
 DEFINE_VISITOR(Statement_LOOP_STATEMENT) {
     using namespace CODEGEN_NAMESPACE;
@@ -39,6 +40,9 @@ DEFINE_VISITOR(Statement_LOOP_STATEMENT) {
     if (auto init = ctx.loop.init(); init && !is_nil(*init)) {
         MAYBE(res, ctx.visit(*init));
     }
+    // The breaks of this loop only: a loop around it, or in the function that calls this
+    // one, has its own that are still waiting for their target.
+    auto outer_breaks = std::exchange(ctx.config().pending_breaks, {});
     size_t loop_start_index = ctx.config().env.access_instructions().size();
     std::optional<size_t> jif_instr_index;
     if (auto cond = ctx.loop.condition()) {
@@ -85,6 +89,6 @@ DEFINE_VISITOR(Statement_LOOP_STATEMENT) {
         break_offset.backward(false);
         break_instr.target(break_offset);
     }
-    ctx.config().pending_breaks.clear();
+    ctx.config().pending_breaks = std::move(outer_breaks);
     return {};
 }
