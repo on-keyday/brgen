@@ -18,12 +18,12 @@ test "DNS query":
     d.data.length == 3
     d.data == "xyz"
     d.data != "xyw"
-    d.header == UDPHeader.decode(packet)
+    d.header == UDPHeader.decode("\xc0\x00\x00\x35\x00\x0b\x12\x34")
 
 test "the length says more than there is":
     r := UDPDatagram.decode("\xc0\x00\x00\x35\x00\x0c\x12\x34xyz")
     is_error(r)
 
-test "bytes after the datagram are not an error for now":
+test "bytes left over after the datagram":
     r := UDPDatagram.decode("\x00\x01\x00\x02\x00\x08\x00\x00rest")
-    !is_error(r) && r.data.length == 0
+    is_error(r)

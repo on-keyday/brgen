@@ -43,7 +43,8 @@ FAILURES = [
     ('a := K.decode("\\x01\\x02\\x03")\nb := K.decode("\\x01\\x02\\x04")\na.x == b.x\na == b', {4: "a == b"}),
     ('a := K.decode("")\nis_error(a) || a.x == 1\n!is_error(a) && a.x == 1', {3: "!is_error(a) && a.x == 1"}),
     ('a := K.decode("")\nb := a\nis_error(b)', {}),
-    ('b := "\\x01\\x02\\x03"\n(K.decode(b)).x == 1\nr := K.decode(b)\nL.decode(r.data).x == 2', {}),
+    ('b := "\\x01\\x02\\x03"\n(K.decode(b)).x == 1\nr := K.decode(b)\nL.decode(r.data).x == 2', {4: "decoding failed: 1 byte(s) left over"}),
+    ('r := K.decode("\\x01\\x02\\x03\\x04\\x05")\nis_error(r)\nr.x == 1', {3: "decoding failed: 2 byte(s) left over"}),
     ('is_error(Skipped.decode(""))', {0: "this test could not be generated: uses Skipped, which was skipped"}),
     ('a := 1\na := 2\na == 2', {0: "variable a is defined more than once"}),
 ]

@@ -17,6 +17,7 @@ test "KeyUpdate too short":
 - `test`、`decode`、`is_error` は予約語ではない。`test` は top level で直後が文字列の時だけ
   block の始まりになる (`test :u8` は field、`fn decode():` も今までどおり)。
 - `K.decode(bytes)` の型は「K、または失敗」(`FallibleType`)。`bytes` は文字列か u8 の配列。
+- 入力を全部読まなければ失敗。`is_error` も真で、値を使うと `4 byte(s) left over` と出る。
 - `is_error(x)` は組み込みで bool。名前の一致だけで決まるので、同名の fn があっても
   組み込みのほうになる (`available` と同じ)。
 - 失敗しうる値をそのまま K として使うと (`.field`、`==`、`!=`)、失敗ならその test が失敗する。
@@ -30,7 +31,6 @@ test "KeyUpdate too short":
 
 | | 今の動き |
 | --- | --- |
-| 余った byte | 全部読まずに成功しても、成功のまま |
 | state の要る format | 理由の分かる error |
 | test の中の文 | `:=` / `::=` の定義と bool の検査だけ。`if` / `for` / 代入は error |
 | 検査が偽の時 | 記録して次の文へ進む。失敗した値を使った時だけ、そこで test が終わる |
@@ -53,9 +53,7 @@ nast2go は 1 つの .bgn を 1 つの `func Test<file 名>` にし、test は�
 
 ### 書く時の注意
 
-`"\x34abc"` は `\x34` と `abc` にならない。`\x` の後ろは 16 進の字を 4 つまで読むので、
-0x34ab が 1 byte に収まらず error になる。`"\x00ab"` は **0xab の 1 byte** になる。
-これは文字列リテラルの前からの性質で、元の parser (src/core) も同じ。
+`\x` の後ろは 16 進の字を 2 つまで読む。`"\x34abc"` は 0x34 の 1 byte と `abc`。
 
 ---
 

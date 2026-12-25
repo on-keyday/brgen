@@ -4403,6 +4403,10 @@ NAST_BACKEND_ENTRY(GoConfig) {
                 all.writeln("func ", info.prefix, "Decode[T any](decode func(*T, []byte, *int) error, data []byte) ", type, "[T] {");
                 all.writeln("\tv, off := new(T), 0");
                 all.writeln("\terr := decode(v, data, &off)");
+                // 入力を全部読まなければ失敗 (docs/in_language_testing.md)
+                all.writeln("\tif err == nil && off != len(data) {");
+                all.writeln("\t\terr = fmt.Errorf(\"%d byte(s) left over\", len(data)-off)");
+                all.writeln("\t}");
                 all.writeln("\treturn ", type, "[T]{v, err}");
                 all.writeln("}");
                 all.writeln();
