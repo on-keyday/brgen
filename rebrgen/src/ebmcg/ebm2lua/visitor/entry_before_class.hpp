@@ -199,9 +199,12 @@ DEFINE_VISITOR(entry_before) {
         auto is_integer = [](ebm::TypeKind k) {
             return k == ebm::TypeKind::INT || k == ebm::TypeKind::UINT || k == ebm::TypeKind::USIZE || k == ebm::TypeKind::ENUM;
         };
-        // The way back: a negative integer is its low bits as an unsigned one
+        // uN of a wider integer is its low N bits; uN of a negative integer is its low bits as an
+        // unsigned one
         const auto unsigned_size = cast_type.body.size();
-        if (to_kind == ebm::TypeKind::UINT && from_kind == ebm::TypeKind::INT && unsigned_size && unsigned_size->value() < 64) {
+        const auto from_size = from_type.body.size();
+        const bool fits = from_kind == ebm::TypeKind::UINT && from_size && unsigned_size && from_size->value() <= unsigned_size->value();
+        if (to_kind == ebm::TypeKind::UINT && is_integer(from_kind) && !fits && unsigned_size && unsigned_size->value() < 64) {
             MAYBE(source, ctx.visit(ctx.type_cast_desc.source_expr));
             return CODE(std::format("({} & 0x{:x})", source.to_string(), ~std::uint64_t(0) >> (64 - unsigned_size->value())));
         }
