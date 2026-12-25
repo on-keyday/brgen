@@ -5376,5 +5376,21 @@
         "source": "$WORK_DIR/../example/dicom.bgn",
         "failure_case": false,
         "hex": true
+    },
+    {
+        "name": "tcp_end_of_options_zero_padding",
+        "binary": "$WORK_DIR/test/binary_data/tcp_end_of_options/zero_padding.dat",
+        "format_name": "TCPSegment",
+        "source": "$WORK_DIR/../example/tcp_segment.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "tcp_end_of_options_nonzero_padding",
+        "binary": "$WORK_DIR/test/binary_data/tcp_end_of_options/nonzero_padding.dat",
+        "format_name": "TCPSegment",
+        "source": "$WORK_DIR/../example/tcp_segment.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]

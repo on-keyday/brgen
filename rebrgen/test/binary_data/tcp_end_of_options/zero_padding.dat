@@ -1,0 +1,18 @@
+# TCP Segment - an End of Option List Option followed by header padding of zeros (RFC 9293 3.1, MUST-69)
+c0 a8 # src port
+01 bb # dst port
+00 00 00 01 # seq number
+00 00 00 00 # ack number
+7 # data offset (7*4 = 28 -> 8 bytes of options)
+0 # reserved
+02 # flags SYN=true
+ff ff # window size
+00 00 # check sum
+00 00 # urgent pointer
+# Options (8 bytes)
+02 # MAXIMUM_SEGMENT_SIZE
+04 # len=4
+05 b4 # mss = 1460
+00 # END_OF_OPTIONS_LIST
+00 00 00 # header padding of zeros
+# no payload
