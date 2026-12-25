@@ -1,0 +1,2 @@
+# RFC 8448, section 3 (Simple 1-RTT Handshake): {client} send alert record, payload (warning, close_notify)
+01 00

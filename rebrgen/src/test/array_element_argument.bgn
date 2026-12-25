@@ -1,0 +1,23 @@
+# A value for an element given to an array field: every element is that value.
+
+enum ElementKind:
+    :u8
+    one = 1
+    two = 2
+
+format ArrayElement:
+    fixed :[4]u8(0)
+    wide :[2]u16(0x1234)
+    one_of :[3]u8(0,0xff)
+    range :[3]u8(0x20..=0x7e)
+    wide_range :[2]u16(1..=3,300..400)
+    kind :[2]ElementKind(ElementKind.two)
+    n :u8
+    dynamic :[n]u8(0)
+    m :u8
+    dynamic_wide :[m]u16(7)
+    rest :[..]u8(0xAA)
+
+# A string or an array is compared with the whole field.
+format ArrayWhole:
+    whole :[4]u8("abcd")

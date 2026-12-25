@@ -156,6 +156,105 @@ namespace brgen::middle {
             }
         }
 
+        // whether expr is made only of integer literals, or ranges and comma conditions of them,
+        // and every literal fits in target
+        bool is_literal_fit_in(const ast::IntType* target, const std::shared_ptr<ast::Expr>& expr) {
+            if (auto lit = ast::as<ast::IntLiteral>(expr)) {
+                auto bit_size = ast::IntLiteralType(ast::cast_to<ast::IntLiteral>(expr)).bit_size;
+                return bit_size && *bit_size <= *target->bit_size;
+            }
+            if (auto paren = ast::as<ast::Paren>(expr)) {
+                return is_literal_fit_in(target, paren->expr);
+            }
+            if (auto identity = ast::as<ast::Identity>(expr)) {
+                return is_literal_fit_in(target, identity->expr);
+            }
+            if (auto range = ast::as<ast::Range>(expr)) {
+                return (!range->start || is_literal_fit_in(target, range->start)) &&
+                       (!range->end || is_literal_fit_in(target, range->end));
+            }
+            if (auto or_cond = ast::as<ast::OrCond>(expr)) {
+                for (auto& cond : or_cond->conds) {
+                    if (!is_literal_fit_in(target, cond)) {
+                        return false;
+                    }
+                }
+                return true;
+            }
+            return false;
+        }
+
+        void set_literal_type(const std::shared_ptr<ast::Type>& target, const std::shared_ptr<ast::Expr>& expr) {
+            if (auto paren = ast::as<ast::Paren>(expr)) {
+                set_literal_type(target, paren->expr);
+                paren->expr_type = paren->expr->expr_type;
+            }
+            else if (auto identity = ast::as<ast::Identity>(expr)) {
+                set_literal_type(target, identity->expr);
+                identity->expr_type = identity->expr->expr_type;
+            }
+            else if (auto range = ast::as<ast::Range>(expr)) {
+                if (range->start) {
+                    set_literal_type(target, range->start);
+                }
+                if (range->end) {
+                    set_literal_type(target, range->end);
+                }
+                auto range_type = ast::as<ast::RangeType>(range->expr_type);
+                if (range_type && range_type->base_type) {
+                    range_type->base_type = target;
+                }
+            }
+            else if (auto or_cond = ast::as<ast::OrCond>(expr)) {
+                for (auto& cond : or_cond->conds) {
+                    set_literal_type(target, cond);
+                }
+                if (!ast::as<ast::RangeType>(or_cond->expr_type)) {
+                    or_cond->expr_type = target;
+                }
+            }
+            else {
+                expr->expr_type = target;
+            }
+        }
+
+        // the ends of a range of literals (like 1..3) are typed without knowing what the range is compared with,
+        // so they have the smallest aligned type (u8 here).
+        // literal_range_fitting gives them the type of the other side, as int_type_fitting does for a single literal
+        void literal_range_fitting(const std::shared_ptr<ast::Type>& target, const std::shared_ptr<ast::Expr>& expr) {
+            auto int_ty = ast::as<ast::IntType>(target);
+            if (!int_ty || !int_ty->bit_size || !expr->expr_type) {
+                return;
+            }
+            auto current = expr->expr_type;
+            if (auto range_type = ast::as<ast::RangeType>(current)) {
+                current = range_type->base_type;
+            }
+            else {
+                auto inner = expr;
+                while (true) {
+                    if (auto paren = ast::as<ast::Paren>(inner)) {
+                        inner = paren->expr;
+                    }
+                    else if (auto identity = ast::as<ast::Identity>(inner)) {
+                        inner = identity->expr;
+                    }
+                    else {
+                        break;
+                    }
+                }
+                if (!ast::as<ast::OrCond>(inner)) {
+                    return;
+                }
+            }
+            if (!ast::as<ast::IntType>(current) || equal_type(target, current)) {
+                return;  // nothing to change
+            }
+            if (is_literal_fit_in(int_ty, expr)) {
+                set_literal_type(target, expr);
+            }
+        }
+
         void check_and_set_vector_append(const std::shared_ptr<ast::Binary>& b) {
             if (b->op != ast::BinaryOp::assign) {
                 return;
@@ -586,6 +685,7 @@ namespace brgen::middle {
                     if (m->cond) {
                         if (m->cond->expr_type) {
                             int_type_fitting(m->cond->expr_type, c->cond->expr_type);
+                            literal_range_fitting(m->cond->expr_type, c->cond);
                             if (!comparable_type(m->cond->expr_type, c->cond->expr_type)) {
                                 report_not_comparable_type(m->cond->loc, m->cond->expr_type, c->cond->expr_type);
                             }
@@ -678,6 +778,10 @@ namespace brgen::middle {
                 return;  // not typed yet
             }
             int_type_fitting(lty, rty);
+            if (op == ast::BinaryOp::equal || op == ast::BinaryOp::not_equal) {
+                literal_range_fitting(lty, b->right);
+                literal_range_fitting(rty, b->left);
+            }
             b->constant_level = decide_constant_level(b->left->constant_level, b->right->constant_level);
             auto cmp_lty = unwrap_ident_type(lty);
             auto cmp_rty = unwrap_ident_type(rty);
@@ -1880,6 +1984,10 @@ namespace brgen::middle {
                 for (auto& arg : args->arguments) {
                     auto& typ = arg->expr_type;
                     int_type_fitting(field->field_type, typ);
+                    literal_range_fitting(field->field_type, arg);
+                    if (array_ty) {
+                        literal_range_fitting(array_ty->element_type, arg);
+                    }
                     if (comparable_type(field->field_type, typ)) {
                         args->argument_mapping = ast::FieldArgumentMapping(size_t(args->argument_mapping) | size_t(ast::FieldArgumentMapping::direct));
                     }

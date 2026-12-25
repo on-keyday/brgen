@@ -26,3 +26,8 @@ ebm::FunctionKind current_function_kind = ebm::FunctionKind::NORMAL;
 bool use_read_list_helper = false;
 // the casts of a union to its member that the setter has checked
 std::unordered_set<std::uint64_t> checked_variant_casts;
+std::unordered_set<std::uint64_t> global_variables;
+// names of the declarations outside of all functions (key 0) and inside of each struct
+std::unordered_map<std::uint64_t, std::unordered_set<std::string>> declared_names;
+// the struct of the function being emitted
+std::uint64_t function_parent = 0;

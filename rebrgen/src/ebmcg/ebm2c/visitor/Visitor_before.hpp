@@ -25,8 +25,6 @@ std::unordered_set<std::uint64_t> ptr_to_optional_targets;
 std::unordered_map<std::uint64_t, ebm::StatementRef> wide_composite_accessors;
 std::unordered_set<std::uint64_t> float_cast_map;
 bool inner_element_type = false;
-// generated function name -> its declaration (claim_function_name)
-std::unordered_map<std::string, ebm::StatementRef> function_names;
 // DecoderInput has free_input: the module decodes a struct that owns memory into a temporary
 bool has_decode_free_input = false;
 // written before the return of a decode that failed (frees the temporary it decoded into)

@@ -1,0 +1,4 @@
+# py_make.py: gzip.GzipFile with the file name hello.txt (FNAME) and mtime 1700000000
+1f 8b 08 08 00 f1 53 65 02 ff 68 65 6c 6c 6f 2e
+74 78 74 00 cb 48 cd c9 c9 d7 51 48 2a 4a 4f cd
+e3 ca c0 c9 01 00 23 77 00 59 27 00 00 00

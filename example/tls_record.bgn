@@ -6,6 +6,7 @@ enum ContentType:
     alert = 21
     handshake = 22
     application_data = 23
+    heartbeat = 24
 
 enum TLSVersion:
     :u16
@@ -92,7 +93,7 @@ enum ExtensionType:
     key_share = 51
     quic_transport_parameters = 0x39
     ech_outer_extensions = 0xfd00
-    encrypted_client_hello = 0x65037 # may be currently
+    encrypted_client_hello = 0xfe0d
 
 #TODO(on-keyday): make vector type generic!
 
@@ -121,7 +122,7 @@ format ServerNameList:
     server_name_list :[..]ServerName(input = input.subrange(length))
 
 format ClientSupportedVersions:
-    length :u16
+    length :u8
     length % 2 == 0
     length >= 2 && length <= 254
     versions :[length/2]TLSVersion
@@ -136,6 +137,7 @@ format Cookie:
 
 format SignatureSchemeList:
     supported_signature_algorithms :Vector[SignatureScheme]
+    supported_signature_algorithms.length >= 2
 
 format DistinguishedName:
     length :u16
@@ -213,7 +215,7 @@ pstate :PointState
 
 format UncompressedPointRepresentation:
     legacy_form :u8(4)
-    if pstate.group == NamedGroup.x25519:
+    if pstate.group == NamedGroup.secp256r1:
         x :[32]u8
         y :[32]u8
     elif pstate.group == NamedGroup.secp384r1:
@@ -283,10 +285,13 @@ format ProtocolNameList:
 format QUICVarint:
     length :u2
     match length:
-        0 => value :u8
-        1 => value :u16
-        2 => value :u32
-        3 => value :u64
+        0 => value :u6
+        1 => value :u14
+        2 => value :u30
+        3 => value :u62
+
+    fn u64() -> u64:
+        return value
 
 format TransportParameter:
     id :QUICVarint
@@ -366,6 +371,7 @@ format CertificateRequest:
     extensions.length >= 2
 
 enum CertificateType:
+    :u8
     X509 = 0
     RawPublicKey = 2
 
@@ -417,6 +423,7 @@ format NewSessionTicket:
     extensions :Extensions
 
 enum KeyUpdateRequest:
+    :u8
     update_not_requested = 0
     update_requested = 1
 
@@ -468,7 +475,7 @@ format Label:
     label :[length]u8
 
 format Context:
-    length :u16
+    length :u8
     context :[length]u8
 
 format HKDFLabelDetail:
@@ -476,6 +483,6 @@ format HKDFLabelDetail:
     context :Context
 
 format HKDFLabel:
-    length :u16
-    label :HKDFLabelDetail(input = input.subrange(length))
+    length :u16 # the length of the output of HKDF-Expand-Label, not of what follows
+    label :HKDFLabelDetail
 

@@ -1,0 +1,4 @@
+# made from the structure, not from an RFC: RFC 6347 has no example bytes.
+# RFC 6347, section 4.1 DTLSPlaintext: alert(21), DTLS 1.2 (0xfefd), epoch 1, sequence number 5,
+# length 2, fragment = Alert warning(1) close_notify(0)
+15 fe fd 00 01 00 00 00 00 00 05 00 02 01 00

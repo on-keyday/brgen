@@ -50,8 +50,10 @@ C++の依存ライブラリとして https://github.com/on-keyday/utils.git を�
 
 `build.py`呼び出し前に`GO_COMPILER`環境変数に Go コンパイラのパスを設定するとビルドの際にそのコンパイラを Go コンパイラとして使用するようになります
 
-現在デフォルトで cmptest や json2rust で Rust を使ったビルドが行われます。
+現在デフォルトで json2rust や unictest で Rust を使ったビルドが行われます。
 無効にしたい場合は`build.py`の`BRGEN_RUST_ENABLED`が`1`に設定されている箇所を`0`にしてください
+
+cmptest は非推奨のため、デフォルトではビルドされません。必要な場合は環境変数`BRGEN_CMPTEST_ENABLED`を`1`に設定してビルドしてください。
 
 ### experimental
 

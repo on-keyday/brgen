@@ -1,0 +1,7 @@
+# made from the structure, not from the draft: there are no example bytes in save/rfc.
+# draft-ietf-tls-esni, section 5 ECHClientHello: outer(0), cipher suite (0x0001, 0x0001),
+# config_id 1, a 32-byte enc 40 .. 5f and a 16-byte payload 60 .. 6f
+00 00 01 00 01 01 00 20 40 41 42 43 44 45 46 47
+48 49 4a 4b 4c 4d 4e 4f 50 51 52 53 54 55 56 57
+58 59 5a 5b 5c 5d 5e 5f 00 10 60 61 62 63 64 65
+66 67 68 69 6a 6b 6c 6d 6e 6f

@@ -1,0 +1,69 @@
+# Writes the .dat files in test/binary_data/real_files from files that the
+# encoders and compilers here make. No byte is written by hand: a .dat is a
+# whole made file, or a part of one cut at the boundaries its format reads.
+#
+# usage: python make_dat.py
+# needs: go, python, java (ImageIO), gcc, ar, clang with the x86_64-pc-windows-msvc target
+import os, subprocess, sys, tempfile
+
+here = os.path.dirname(os.path.abspath(__file__))
+out_dir = os.path.dirname(here)
+
+
+def make_all(tmp):
+    subprocess.run(["go", "run", ".", tmp], cwd=os.path.join(here, "goimg"), check=True)
+    subprocess.run([sys.executable, os.path.join(here, "py_make.py"), tmp], check=True)
+    subprocess.run(["bash", os.path.join(here, "tool_make.sh"), tmp], check=True)
+    subprocess.run(["java", "-Djava.awt.headless=true", os.path.join(here, "javaimg", "MakeImages.java"), tmp], check=True)
+
+
+def write_dat(name, data, how):
+    with open(os.path.join(out_dir, name), "w") as f:
+        for line in how.splitlines():
+            f.write("# " + line + "\n")
+        for i in range(0, len(data), 16):
+            f.write(" ".join(f"{b:02x}" for b in data[i:i + 16]) + "\n")
+
+
+def main():
+    with tempfile.TemporaryDirectory() as tmp:
+        make_all(tmp)
+        r = lambda n: open(os.path.join(tmp, n), "rb").read()
+
+        write_dat("png_palette_4x4.dat", r("palette_4x4.png"), "goimg/main.go: image/png of a 4x4 image with a palette of 4 colors")
+        write_dat("png_rgba_3x2.dat", r("rgba_3x2.png"), "goimg/main.go: image/png of a 3x2 RGBA image")
+        write_dat("gzip_name.dat", r("hello_name.gz"), "py_make.py: gzip.GzipFile with the file name hello.txt (FNAME) and mtime 1700000000")
+        write_dat("gzip_no_name.dat", r("hello_noname.gz"), "py_make.py: gzip.compress, no file name, mtime 1700000000")
+        write_dat("wav_mono16.dat", r("mono16_8frames.wav"), "py_make.py: wave, 1 channel, 16 bits, 8000 Hz, 8 frames")
+        write_dat("ar_two_texts.dat", r("two_texts.a"), "tool_make.sh: ar rcD of two text files, the second of an odd length (7 bytes and 1 byte of padding)")
+        write_dat("bmp_rgb_3x2.dat", r("rgb_3x2.bmp"), "javaimg/MakeImages.java: ImageIO bmp of a 3x2 24-bit image")
+
+        xz = r("hello.xz")
+        write_dat("xz_stream_header.dat", xz[:12], "py_make.py: lzma.compress (FORMAT_XZ, CHECK_CRC32), the stream header: the first 12 bytes")
+        bh = (xz[12] + 1) * 4
+        write_dat("xz_block_header.dat", xz[12:12 + bh], "py_make.py: the same file, the block header after the stream header ((size byte + 1) * 4 bytes)")
+        write_dat("xz_stream_footer.dat", xz[-12:], "py_make.py: the same file, the stream footer: the last 12 bytes")
+
+        jpg = r("gray_8x8.jpg")
+        i = 2
+        while jpg[i + 1] != 0xC0:
+            i += 2 + int.from_bytes(jpg[i + 2:i + 4], "big")
+        seg_len = int.from_bytes(jpg[i + 2:i + 4], "big")
+        write_dat("jpeg_sof0_segment.dat", jpg[i:i + 2 + seg_len], f"goimg/main.go: image/jpeg of an 8x8 gray image, the SOF0 segment at offset {i}")
+        write_dat("jpeg_sof0.dat", jpg[i + 4:i + 2 + seg_len], "goimg/main.go: the same SOF0 segment without its marker and length")
+
+        obj = r("answer.obj")
+        n_sections = int.from_bytes(obj[2:4], "little")
+        write_dat("coff_object_headers.dat", obj[:20 + 40 * n_sections], "tool_make.sh: clang --target=x86_64-pc-windows-msvc -c, the COFF file header and the section headers")
+
+        tif = r("rgb_3x2.tif")
+        write_dat("tiff_header.dat", tif[:8], "javaimg/MakeImages.java: ImageIO tiff of a 3x2 RGB image (big endian, MM), the first 8 bytes")
+        n = int.from_bytes(tif[8:10], "big")
+        write_dat("tiff_first_ifd.dat", tif[8:8 + 2 + 12 * n + 4], "javaimg/MakeImages.java: the same file, the first IFD at offset 8")
+
+        deflate = r("hello_stored.deflate")
+        write_dat("deflate_stored_body.dat", deflate[1:], "py_make.py: zlib raw deflate at level 0, one stored block: what follows the byte of BFINAL and BTYPE")
+
+
+if __name__ == "__main__":
+    main()

@@ -548,6 +548,15 @@ DEFINE_VISITOR(entry_before) {
             emit_name = *inner + "_" + emit_name;
             visibility = "private";
         }
+        // Functions with other types of parameters can have the same name
+        std::string signature = is_static ? emit_name : std::string(fctx.identifier(fctx.func_decl.parent_format)) + "." + emit_name;
+        signature += "(";
+        for (size_t i = 0; i < fctx.func_decl.params.container.size(); i++) {
+            MAYBE(param_type, fctx.get_field<"param_decl.param_type">(fctx.func_decl.params.container[i]));
+            MAYBE(type_text, fctx.visit(param_type));
+            signature += (i ? ", " : "") + type_text.to_string();
+        }
+        MAYBE_VOID(claimed, claim_function_name(fctx, signature + ")"));
         w.writeln(visibility, " ", is_static ? "static " : "", ret, " ", emit_name, "(", params, ") {");
         return w;
     };

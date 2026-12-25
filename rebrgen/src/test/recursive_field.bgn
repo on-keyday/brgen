@@ -1,0 +1,8 @@
+# A format inside of itself, in a branch: one that is there, and an array of them.
+format Chain:
+    kind :u8
+    if kind == 1:
+        next :Chain
+    if kind == 2:
+        pair :[2]Chain
+    value :u8

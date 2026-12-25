@@ -23,6 +23,6 @@
 DEFINE_VISITOR(Expression_ENUM_MEMBER) {
     using namespace CODEGEN_NAMESPACE;
     auto enum_ident = ctx.identifier(ctx.enum_decl);
-    MAYBE(member_val, ctx.visit(ctx.member));
-    return CODE(enum_ident, "_", member_val.to_writer());
+    MAYBE(member_name, ctx.identifier(ctx.member));
+    return CODE(enum_ident, "_", member_name);
 }

@@ -1,0 +1,2 @@
+# javaimg/MakeImages.java: ImageIO tiff of a 3x2 RGB image (big endian, MM), the first 8 bytes
+4d 4d 00 2a 00 00 00 08

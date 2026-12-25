@@ -24,7 +24,7 @@ format DosTime:
     hour :u5
     hour <= 23 # 0-23
 
-    fn second():
+    fn second() -> u8:
         return secondDiv2 * 2
 
 format DosDate:
@@ -34,7 +34,7 @@ format DosDate:
     month <= 12 # 1-12
     year_minus_1980 :u7 # 0-127
 
-    fn year():
+    fn year() -> u16:
         return u16(year_minus_1980) + 1980    
 
 

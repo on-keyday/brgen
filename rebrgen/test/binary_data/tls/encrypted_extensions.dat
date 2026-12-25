@@ -1,0 +1,5 @@
+# RFC 8448, section 3 (Simple 1-RTT Handshake): {server} construct an EncryptedExtensions handshake message,
+# without the handshake header (msg_type and the 3-byte length)
+00 22 00 0a 00 14 00 12 00 1d 00 17 00 18 00 19
+01 00 01 01 01 02 01 03 01 04 00 1c 00 02 40 01
+00 00 00 00

@@ -1,0 +1,2 @@
+# goimg/main.go: image/jpeg of an 8x8 gray image, the SOF0 segment at offset 136
+ff c0 00 0b 08 00 08 00 08 01 01 11 00

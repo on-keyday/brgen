@@ -13,6 +13,12 @@
             "source": "narrow_overflow.bgn"
         },
         {
+            "reason": "the bits of a NaN are not kept: Python, JavaScript and Ruby hold a float as a value, which makes a signalling NaN quiet (Ruby also loses the payload of an f32)",
+            "source": "float_bits.bgn",
+            "kinds": ["encoded bytes"],
+            "variants": ["python", "ts", "ts-bigint", "ruby"]
+        },
+        {
             "reason": "the rounding of a signed division is not decided: Python rounds down, the others round to zero",
             "source": "signed_division.bgn"
         },
