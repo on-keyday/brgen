@@ -900,6 +900,10 @@ DEFINE_VISITOR(entry_before) {
             found != ictx.config().lifted_locals.end()) {
             return CODE("this.", found->second);
         }
+        if (auto found = ictx.config().local_names.find(get_id(ictx.id.id));
+            found != ictx.config().local_names.end()) {
+            return CODE(found->second);  // see function_body_prologue
+        }
         return pass;
     };
 
@@ -2524,11 +2528,29 @@ DEFINE_VISITOR(entry_before) {
         using namespace CODEGEN_NAMESPACE;
         CodeWriter w;
         MAYBE(hoisted, collect_hoisted(fctx, fctx.func_decl.body));
+        // Locals of one name in different blocks (`c := input.get(u8)` in two
+        // loops) would be declared twice at the top: the later ones take a
+        // name with a number that no other local has.
+        std::set<std::string> names;
+        for (auto& var : hoisted.vars) {
+            names.insert(var.name);
+        }
+        std::set<std::string> declared;
         for (auto& var : hoisted.vars) {
             if (fctx.config().lifted_locals.contains(get_id(var.id))) {
                 continue;  // a field of the struct (struct_definition_close_wrapper)
             }
-            w.writeln("var ", var.name, " : ", var.type);
+            auto name = var.name;
+            if (!declared.insert(name).second) {
+                for (size_t n = 2;; n++) {
+                    name = std::format("{}_{}", var.name, n);
+                    if (!names.contains(name) && declared.insert(name).second) {
+                        break;
+                    }
+                }
+                fctx.config().local_names[get_id(var.id)] = name;
+            }
+            w.writeln("var ", name, " : ", var.type);
         }
         // A decode may count the bytes left in the input or in a window of it
         // (write_remaining), and skips what a window leaves unread with the
@@ -2663,6 +2685,10 @@ DEFINE_VISITOR(entry_before) {
         if (auto found = vctx.config().lifted_locals.find(get_id(vctx.item_id));
             found != vctx.config().lifted_locals.end()) {
             vname = "this." + found->second;
+        }
+        else if (auto renamed = vctx.config().local_names.find(get_id(vctx.item_id));
+                 renamed != vctx.config().local_names.end()) {
+            vname = renamed->second;
         }
         w.writeln(vname, " = ", init.to_writer());
         return w;

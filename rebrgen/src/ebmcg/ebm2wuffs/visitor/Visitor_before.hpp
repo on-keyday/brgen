@@ -16,6 +16,10 @@ std::unordered_map<std::uint64_t, std::vector<CodeWriter>> struct_typed_fields;
 // method's receiver instead, mapped to the name of that field: see
 // struct_definition_close_wrapper.
 std::unordered_map<std::uint64_t, std::string> lifted_locals;
+// Locals (VARIABLE_DECL ids) declared under another name, as another local of
+// the same function has the same one: Wuffs declares every local at the top of
+// the function, where two of one name collide. See function_body_prologue.
+std::unordered_map<std::uint64_t, std::string> local_names;
 // A reference to an element of an array of a struct (`tmp60` naming
 // `tmp63[i]`, VARIABLE_DECL id) mapped to that element: the reference is a
 // lifted struct field used as a scratch, copied to the element after a decode
