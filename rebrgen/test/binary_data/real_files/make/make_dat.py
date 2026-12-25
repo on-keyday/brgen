@@ -93,6 +93,15 @@ def main():
                 write_dat("pe64_optional_header_cut.dat", pe[nt + 24:nt + 24 + 100], made + ",\nthe optional header cut after 100 bytes")
 
         made = "made by rfc_make.py from the structure in {} (the RFC has no example bytes): {}"
+        write_dat("ntp_client.dat", r("ntp_client.bin"), made.format("RFC 5905 §7.3", "a client request (LI 0, VN 4,\nmode 3, poll 6, precision -20) with only the transmit timestamp"))
+        write_dat("ntp_server.dat", r("ntp_server.bin"), made.format("RFC 5905 §7.3", "the reply of a stratum 2 server\n(mode 4) with reference ID 192.0.2.1"))
+        write_dat("ntp_header_cut.dat", r("ntp_server.bin")[:44], made.format("RFC 5905 §7.3", "the reply cut after 44 bytes\n(in the transmit timestamp)"))
+        write_dat("ntp_extension.dat", r("ntp_extension.bin"), made.format("RFC 5905 §7.5", "type 0x0002, length 16:\n9 octets of value and 3 of padding"))
+        write_dat("ntp_extension_length_2.dat", r("ntp_extension_length_2.bin"), made.format("RFC 5905 §7.5", "length 2, shorter than\nthe type and length themselves"))
+        write_dat("ntp_extension_unaligned.dat", r("ntp_extension_unaligned.bin"), made.format("RFC 5905 §7.5", "length 13, not padded to\na 4-octet boundary"))
+        write_dat("ntp_extension_cut.dat", r("ntp_extension.bin")[:12], made.format("RFC 5905 §7.5", "the extension cut after\n12 of its 16 bytes"))
+        write_dat("ntp_mac.dat", r("ntp_mac.bin"), made.format("RFC 5905 §7.3", "a MAC: key ID 1 and a 128-bit\ndigest"))
+        write_dat("ntp_mac_cut.dat", r("ntp_mac.bin")[:19], made.format("RFC 5905 §7.3", "the MAC cut after 19 bytes\n(in the digest)"))
         write_dat("icmp_echo.dat", r("icmp_echo.bin"), made.format("RFC 792 (Echo)", "an echo request, identifier 0x1234,\nsequence 1, data \"brgen\", with its checksum"))
         write_dat("icmp_echo_reply.dat", r("icmp_echo_reply.bin"), made.format("RFC 792 (Echo Reply)", "the reply to it"))
         write_dat("icmp_timestamp.dat", r("icmp_timestamp.bin"), made.format("RFC 792 (Timestamp)", "a timestamp request,\noriginate timestamp 3600000 ms"))

@@ -3526,5 +3526,77 @@
         "source": "$WORK_DIR/../example/icmp.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "real_ntp_client",
+        "binary": "$WORK_DIR/test/binary_data/real_files/ntp_client.dat",
+        "format_name": "NtpPacket",
+        "source": "$WORK_DIR/../example/ntp.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "real_ntp_server",
+        "binary": "$WORK_DIR/test/binary_data/real_files/ntp_server.dat",
+        "format_name": "NtpPacket",
+        "source": "$WORK_DIR/../example/ntp.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "real_ntp_header_cut",
+        "binary": "$WORK_DIR/test/binary_data/real_files/ntp_header_cut.dat",
+        "format_name": "NtpPacket",
+        "source": "$WORK_DIR/../example/ntp.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "real_ntp_extension",
+        "binary": "$WORK_DIR/test/binary_data/real_files/ntp_extension.dat",
+        "format_name": "Extension",
+        "source": "$WORK_DIR/../example/ntp.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "real_ntp_extension_length_2",
+        "binary": "$WORK_DIR/test/binary_data/real_files/ntp_extension_length_2.dat",
+        "format_name": "Extension",
+        "source": "$WORK_DIR/../example/ntp.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "real_ntp_extension_unaligned",
+        "binary": "$WORK_DIR/test/binary_data/real_files/ntp_extension_unaligned.dat",
+        "format_name": "Extension",
+        "source": "$WORK_DIR/../example/ntp.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "real_ntp_extension_cut",
+        "binary": "$WORK_DIR/test/binary_data/real_files/ntp_extension_cut.dat",
+        "format_name": "Extension",
+        "source": "$WORK_DIR/../example/ntp.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "real_ntp_mac",
+        "binary": "$WORK_DIR/test/binary_data/real_files/ntp_mac.dat",
+        "format_name": "Auth",
+        "source": "$WORK_DIR/../example/ntp.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "real_ntp_mac_cut",
+        "binary": "$WORK_DIR/test/binary_data/real_files/ntp_mac_cut.dat",
+        "format_name": "Auth",
+        "source": "$WORK_DIR/../example/ntp.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]

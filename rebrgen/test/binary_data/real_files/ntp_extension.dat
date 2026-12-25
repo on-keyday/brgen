@@ -1,0 +1,3 @@
+# made by rfc_make.py from the structure in RFC 5905 §7.5 (the RFC has no example bytes): type 0x0002, length 16:
+# 9 octets of value and 3 of padding
+00 02 00 10 62 72 67 65 6e 2d 6e 74 70 00 00 00

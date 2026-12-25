@@ -29,6 +29,15 @@ w("ntp_server.bin", struct.pack("!BBbbHHHH4s", (0 << 6) | (4 << 3) | 4, 2, 6, -2
   + struct.pack("!II", 3912345000, 0x10000000) + struct.pack("!II", *t_client)
   + struct.pack("!II", 3912345679, 0x20000000) + struct.pack("!II", 3912345679, 0x30000000))
 
+# RFC 5905 §7.5: an extension field of type 0x0002 with 9 octets of value, padded to 16
+# octets (the length counts the padding), and its broken forms; §7.3: a MAC (key ID 1 and
+# a 128-bit digest)
+ext = struct.pack("!HH", 0x0002, 16) + b"brgen-ntp" + bytes(3)
+w("ntp_extension.bin", ext)
+w("ntp_extension_length_2.bin", struct.pack("!HH", 0x0002, 2))
+w("ntp_extension_unaligned.bin", struct.pack("!HH", 0x0002, 13) + b"brgen-ntp")
+w("ntp_mac.bin", struct.pack("!I", 1) + bytes(range(0xA0, 0xB0)))
+
 # RFC 792 Echo: type 8 (request) / 0 (reply), code 0, identifier, sequence number, data
 for name, typ in (("icmp_echo.bin", 8), ("icmp_echo_reply.bin", 0)):
     body = struct.pack("!HH", 0x1234, 1) + b"brgen"
