@@ -65,7 +65,7 @@ EBM 構造をビジターパターンで走査し、各言語ジェネレータ�
 
 ### 言語ジェネレーター
 
-**コンパイル型** (`src/ebmcg/`): `ebm2c`, `ebm2go`, `ebm2python`, `ebm2rust`, `ebm2p4`, `ebm2zig`, `ebm2llvm`, `ebm2z3`, `ebm2lua`, `ebm2cpp`, `ebm2csharp`, `ebm2java`, `ebm2scala`, `ebm2ts`, `ebm2ruby`, `ebm2wuffs`, `ebm2hike`
+**コンパイル型** (`src/ebmcg/`): `ebm2c`, `ebm2go`, `ebm2python`, `ebm2rust`, `ebm2p4`, `ebm2zig`, `ebm2llvm`, `ebm2z3`, `ebm2lua`, `ebm2php`, `ebm2cpp`, `ebm2csharp`, `ebm2java`, `ebm2scala`, `ebm2ts`, `ebm2ruby`, `ebm2wuffs`, `ebm2hike`
 
 **インタープリター型** (`src/ebmip/`): `ebm2rmw` (RMW インタープリター), `ebm2json` (EBM JSON 出力), `ebm2ascii` (ビット配置の図・表)
 
