@@ -12,11 +12,18 @@
         "test",
         "ebm2wuffs"
     ],
-    "options": [
+    "option_sets": [
         {
             "name": "default",
             "setup_options": [],
             "run_options": []
+        },
+        {
+            "name": "chunked",
+            "setup_options": [],
+            "run_options": [
+                "--chunked"
+            ]
         }
     ]
 }
