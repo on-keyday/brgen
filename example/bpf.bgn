@@ -1,7 +1,7 @@
 config.url = "https://www.kernel.org/doc/html/latest/bpf/btf.html"
 format BPFHeader:
     magic :ub16
-    if magic != 0xeb9f || magic != 0x9feb:
+    if magic != 0xeb9f && magic != 0x9feb:
         error("Invalid magic number ",magic)
     endian.is_big = magic == 0xeb9f
     config.endian = endian.is_big  ? config.endian.big : config.endian.little
