@@ -186,18 +186,18 @@ DEFINE_VISITOR(entry_before) {
             if (auto tmp = ebm2c::decode_temporary_to_free(ctx, ctx.read_data)) {
                 MAYBE(target, ctx.visit(ctx.read_data.target));
                 auto io_name = ctx.identifier(ctx.read_data.io_ref);
-                auto free_fn = ctx.identifier(tmp->struct_id) + "_free";
                 auto target_str = target.to_string();
+                MAYBE(free_call, ebm2c::free_decode_temporary(ctx, *tmp, *lw, target_str, io_name));
                 std::vector<std::string> cleanup;
                 cleanup.push_back(std::format("if ({}->free_input) {{", io_name));
                 if (tmp->is_pointer) {
                     cleanup.push_back(std::format("    if ({}) {{", target_str));
-                    cleanup.push_back(std::format("        {}({}, {}->free_input);", free_fn, target_str, io_name));
+                    cleanup.push_back("        " + free_call);
                     cleanup.push_back(std::format("        EBM_DEALLOCATE({}->free_input, {});", io_name, target_str));
                     cleanup.push_back("    }");
                 }
                 else {
-                    cleanup.push_back(std::format("    {}(&{}, {}->free_input);", free_fn, target_str, io_name));
+                    cleanup.push_back("    " + free_call);
                 }
                 cleanup.push_back("}");
                 auto prev = std::exchange(ctx.config().decode_failure_cleanup, std::move(cleanup));

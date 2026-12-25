@@ -1,0 +1,30 @@
+# An element of a vector whose branch owns memory. If its decode fails, what the
+# element holds has to be freed, though it is not in the vector yet.
+format Color:
+    r :u8
+    g :u8
+    b :u8
+
+format SubBlock:
+    size :u8
+    data :[size]u8
+
+format ImageBlock:
+    left :ul16
+    flags :u8
+    if flags >= 0x80:
+        localColorTable :[flags - 0x7d]Color
+    minCode :u8
+    n :u8
+    sub :[n]SubBlock
+
+format Block:
+    kind :u8
+    match kind:
+        0x2c => image :ImageBlock
+        0x21 => ext :SubBlock
+
+format UnionElementCut:
+    count :u8
+    blocks :[count]Block
+    tail :u8(0x3b)

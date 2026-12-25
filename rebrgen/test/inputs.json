@@ -5752,5 +5752,29 @@
         "source": "$WORK_DIR/src/test/decode_again.bgn",
         "failure_case": false,
         "hex": true
+    },
+    {
+        "name": "union_element_cut",
+        "binary": "$WORK_DIR/test/binary_data/union_element_cut/union_element_cut.dat",
+        "format_name": "UnionElementCut",
+        "source": "$WORK_DIR/src/test/union_element_cut.bgn",
+        "failure_case": false,
+        "hex": false
+    },
+    {
+        "name": "union_element_cut_in_sub",
+        "binary": "$WORK_DIR/test/binary_data/union_element_cut/union_element_cut_in_sub.dat",
+        "format_name": "UnionElementCut",
+        "source": "$WORK_DIR/src/test/union_element_cut.bgn",
+        "failure_case": true,
+        "hex": false
+    },
+    {
+        "name": "union_element_cut_after_table",
+        "binary": "$WORK_DIR/test/binary_data/union_element_cut/union_element_cut_after_table.dat",
+        "format_name": "UnionElementCut",
+        "source": "$WORK_DIR/src/test/union_element_cut.bgn",
+        "failure_case": true,
+        "hex": false
     }
 ]

@@ -24,6 +24,10 @@
 #include "../codegen.hpp"
 DEFINE_VISITOR(Statement_BLOCK_before) {
     using namespace CODEGEN_NAMESPACE;
+    MAYBE(in_place, ebm2c::decode_element_in_place(ctx, ctx.block));
+    if (in_place) {
+        return std::move(*in_place);
+    }
     if (!ctx.config().free_scopes.contains(get_id(ctx.item_id))) {
         return pass;
     }
