@@ -24,6 +24,12 @@
 DEFINE_VISITOR(entry_before) {
     using namespace CODEGEN_NAMESPACE;
     auto& config = ctx.config();
+    // ENCODE_INT_RANGE: how Zig holds the value checked (an integer of exactly n bits, u3 or i24 as well)
+    ctx.config().int_range_storage = [](Context_Statement_LENGTH_CHECK& lctx) -> expected<ebmcodegen::util::IntRangeStorage> {
+        using namespace CODEGEN_NAMESPACE;
+        using ebmcodegen::util::IntRangeStorage;
+        return IntRangeStorage::exact;
+    };
 
     ctx.module().register_default_prefix(ebm::StatementKind::STRUCT_DECL, "Struct");
     MAYBE(globals, global_variables_of(ctx));

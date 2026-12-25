@@ -1,0 +1,316 @@
+#!/usr/bin/env python3
+"""Checks the range check of encode (ENCODE_INT_RANGE).
+
+unictest only decodes and encodes again, where every value fits in its field, so it
+does not see what encode does with a value that does not fit. This generates probe.bgn
+for each language, sets one field at a time to a value from CASES and encodes. A value
+that does not fit in its field must make the encode fail instead of being cut to the
+width of the field.
+
+A case is run only where the field of the language can hold the value (STORAGE): a C++
+uint8_t cannot be 256, so there is nothing to check. C, Go, Rust and LLVM keep the
+fields of U and B behind setters, which test/setter_bounds checks; C has the fields of R.
+
+Usage (from rebrgen/, after the tools are built into tool/):
+
+    python test/encode_range/run.py [-l python,ruby,ts,java,scala,csharp,cpp,c] [--keep] [--ebmgen PATH]
+"""
+
+import argparse
+import os
+import pathlib as pl
+import shutil
+import subprocess as sp
+import sys
+import tempfile
+
+HERE = pl.Path(__file__).resolve().parent
+WORK_DIR = HERE.parent.parent
+LANGUAGES = ["python", "ruby", "ts", "java", "scala", "csharp", "cpp", "c"]
+
+# (format, field, index in an array field, value, the encode succeeds)
+CASES = [
+    ("U", "a", None, 16777215, True),
+    ("U", "a", None, 16777216, False),
+    ("U", "a", None, -1, False),
+    ("U", "b", None, 8388607, True),
+    ("U", "b", None, -8388608, True),
+    ("U", "b", None, 8388608, False),
+    ("U", "b", None, -8388609, False),
+    ("R", "c", None, 255, True),
+    ("R", "c", None, 256, False),
+    ("R", "c", None, -1, False),
+    ("R", "d", None, 32767, True),
+    ("R", "d", None, -32768, True),
+    ("R", "d", None, 32768, False),
+    ("R", "d", None, -32769, False),
+    ("R", "e", None, 7, True),  # names no member of E, but fits: written as before
+    ("R", "e", None, 255, True),
+    ("R", "e", None, 256, False),
+    ("R", "e", None, -1, False),
+    ("R", "f", 1, 65535, True),
+    ("R", "f", 1, 65536, False),
+    ("R", "f", 1, -1, False),
+    ("R", "n", None, 4294967295, True),
+    ("R", "n", None, 4294967296, False),
+    ("R", "n", None, -1, False),
+    ("B", "g", None, 7, True),
+    ("B", "g", None, 8, False),
+    ("B", "g", None, -1, False),
+    ("B", "h", None, 15, True),
+    ("B", "h", None, -16, True),
+    ("B", "h", None, 16, False),
+    ("B", "h", None, -17, False),
+]
+
+# the values the field of each language can hold: (signed, bits); None: any integer
+S32, U32, S64 = (True, 32), (False, 32), (True, 64)
+STORAGE = {
+    "python": {},
+    "ruby": {},
+    "ts": {},
+    "java": {**{f: S32 for f in "abcdefgh"}, "n": S64},
+    "scala": {**{f: S32 for f in "abcdefgh"}, "n": S64},
+    "csharp": {"a": U32, "b": S32, "c": U32, "d": S32, "e": U32, "f": U32, "n": U32, "g": U32, "h": S32},
+    "cpp": {"a": U32, "b": S32, "c": (False, 8), "d": (True, 16), "e": (False, 8), "f": (False, 16), "n": U32,
+            "g": (False, 8), "h": (True, 8)},
+    "c": {"c": (False, 8), "d": (True, 16), "e": S32, "f": (False, 16), "n": U32},
+}
+
+
+def holds(lang: str, field: str, value: int) -> bool:
+    storage = STORAGE[lang]
+    if lang == "c" and field not in storage:
+        return False
+    if field not in storage:
+        return True
+    signed, bits = storage[field]
+    low, high = (-(1 << (bits - 1)), (1 << (bits - 1)) - 1) if signed else (0, (1 << bits) - 1)
+    return low <= value <= high
+
+
+def case_name(fmt, field, index, value) -> str:
+    return f"{fmt}.{field}{'' if index is None else f'[{index}]'}={value}"
+
+
+def cases(lang: str):
+    return [(case_name(fmt, field, index, value), fmt, field, index, value, ok)
+            for fmt, field, index, value, ok in CASES if holds(lang, field, value)]
+
+
+def lvalue(obj: str, field: str, index) -> str:
+    return f"{obj}.{field}" if index is None else f"{obj}.{field}[{index}]"
+
+
+def run_python(dir: pl.Path, ebm: pl.Path) -> list:
+    (dir / "probe.py").write_bytes(generate("python", ebm))
+    lines = ["import io", "import probe", "def t(name, make, set_):", "    o = make()", "    set_(o)",
+             "    try:", "        o.encode(io.BytesIO())", "        print('CASE', name, 'ok')",
+             "    except Exception as e:", "        print('CASE', name, 'fail', type(e).__name__, e)"]
+    for name, fmt, field, index, value, _ in cases("python"):
+        setter = f"lambda o: setattr(o, '{field}', {value})" if index is None else f"lambda o: o.{field}.__setitem__({index}, {value})"
+        lines.append(f"t('{name}', probe.{fmt}, {setter})")
+    (dir / "main.py").write_text("\n".join(lines) + "\n")
+    return [[sys.executable, dir / "main.py"]]
+
+
+def run_ruby(dir: pl.Path, ebm: pl.Path) -> list:
+    (dir / "probe.rb").write_bytes(generate("ruby", ebm))
+    lines = ["require_relative 'probe'", "require 'stringio'", "def t(name, o)", "  yield o", "  begin",
+             "    o.encode(StringIO.new)", "    puts \"CASE #{name} ok\"", "  rescue => e",
+             "    puts \"CASE #{name} fail #{e.class} #{e.message}\"", "  end", "end"]
+    for name, fmt, field, index, value, _ in cases("ruby"):
+        lines.append(f"t('{name}', {fmt}.new) {{ |o| {lvalue('o', field, index)} = {value} }}")
+    (dir / "main.rb").write_text("\n".join(lines) + "\n")
+    return [["ruby", dir / "main.rb"]]
+
+
+def run_ts(dir: pl.Path, ebm: pl.Path) -> list:
+    (dir / "probe.ts").write_bytes(generate("ts", ebm))
+    lines = ["import * as m from './probe.ts';",
+             "const io = () => ({ view: new DataView(new ArrayBuffer(64)), offset: 0 });",
+             "function t(name: string, fmt: string, set: (o: any) => void) {",
+             "    const o: any = (m as any)[fmt + '_decode'](io());  // all fields 0",
+             "    set(o);",
+             "    try {", "        (m as any)[fmt + '_encode'](io(), o);", "        console.log(`CASE ${name} ok`);",
+             "    } catch (e) {", "        console.log(`CASE ${name} fail ${e}`);", "    }", "}"]
+    for name, fmt, field, index, value, _ in cases("ts"):
+        lines.append(f"t('{name}', '{fmt}', (o) => {{ {lvalue('o', field, index)} = {value}; }});")
+    (dir / "main.ts").write_text("\n".join(lines) + "\n")
+    (dir / "package.json").write_text('{"type": "module"}\n')
+    return [["node", dir / "main.ts"]]
+
+
+def java_literal(lang: str, field: str, value: int) -> str:
+    return f"{value}L" if STORAGE[lang][field][1] == 64 else str(value)
+
+
+def run_java(dir: pl.Path, ebm: pl.Path) -> list:
+    (dir / "BgnGenerated.java").write_bytes(generate("java", ebm))
+    lines = ["public class Main {",
+             "    static void t(String name, Object o, Runnable set, Runnable encode) {",
+             "        set.run();",
+             "        try {", "            encode.run();", "            System.out.println(\"CASE \" + name + \" ok\");",
+             "        } catch (Exception e) {", "            System.out.println(\"CASE \" + name + \" fail \" + e);", "        }",
+             "    }", "    public static void main(String[] args) {"]
+    for i, (name, fmt, field, index, value, _) in enumerate(cases("java")):
+        lines.append(f"        BgnGenerated.{fmt} o{i} = new BgnGenerated.{fmt}();")
+        lines.append(f"        t(\"{name}\", o{i}, () -> {{ {lvalue(f'o{i}', field, index)} = {java_literal('java', field, value)}; }}, "
+                     f"() -> o{i}.encode(new java.io.ByteArrayOutputStream()));")
+    lines += ["    }", "}"]
+    (dir / "Main.java").write_text("\n".join(lines) + "\n")
+    return [["javac", "BgnGenerated.java", "Main.java"], ["java", "-cp", dir, "Main"]]
+
+
+def run_scala(dir: pl.Path, ebm: pl.Path) -> list:
+    (dir / "probe.scala").write_bytes(generate("scala", ebm))
+    lines = ["object Main {",
+             "  def t(name: String, encode: () => Unit): Unit = {",
+             "    try {", "      encode()", "      println(\"CASE \" + name + \" ok\")",
+             "    } catch {", "      case e: Throwable => println(\"CASE \" + name + \" fail \" + e)", "    }", "  }",
+             "  def main(args: Array[String]): Unit = {"]
+    for name, fmt, field, index, value, _ in cases("scala"):
+        target = f"o.{field}" if index is None else f"o.{field}({index})"
+        lines.append(f"    {{ val o = new BgnGenerated.{fmt}(); {target} = {java_literal('scala', field, value)}; "
+                     f"t(\"{name}\", () => o.encode(new BgnGenerated.BgnOutput())) }}")
+    lines += ["  }", "}"]
+    (dir / "Main.scala").write_text("\n".join(lines) + "\n")
+    scala_cli = os.environ.get("SCALA_CLI") or shutil.which("scala-cli") or "scala-cli"
+    return [[scala_cli, "--power", "run", "--server=false", ".", "--main-class", "Main"]]
+
+
+CSPROJ = """<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <RollForward>LatestMajor</RollForward>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <AssemblyName>probe</AssemblyName>
+    <StartupObject>Program</StartupObject>
+  </PropertyGroup>
+</Project>
+"""
+
+
+def run_csharp(dir: pl.Path, ebm: pl.Path) -> list:
+    (dir / "BgnGenerated.cs").write_bytes(generate("csharp", ebm))
+    lines = ["public class Program {",
+             "    static void T(string name, System.Action encode) {",
+             "        try {", "            encode();", "            System.Console.WriteLine(\"CASE \" + name + \" ok\");",
+             "        } catch (System.Exception e) {",
+             "            System.Console.WriteLine(\"CASE \" + name + \" fail \" + e.GetType().Name + \" \" + e.Message);",
+             "        }", "    }", "    public static int Main(string[] args) {"]
+    for i, (name, fmt, field, index, value, _) in enumerate(cases("csharp")):
+        type_ = "int" if STORAGE["csharp"][field][0] else "uint"
+        lines.append(f"        {{ var o = new BgnGenerated.{fmt}(); {lvalue('o', field, index)} = unchecked(({type_})({value}L)); "
+                     f"T(\"{name}\", () => o.encode(new System.IO.MemoryStream())); }}")
+    lines += ["        return 0;", "    }", "}"]
+    (dir / "Program.cs").write_text("\n".join(lines) + "\n")
+    (dir / "probe.csproj").write_text(CSPROJ)
+    return [["dotnet", "build", "-nologo", "-v", "quiet", "-o", dir / "out"], ["dotnet", dir / "out" / "probe.dll"]]
+
+
+def futils_include() -> str:
+    futils = os.environ.get("FUTILS_DIR", "/opt/futils")
+    for candidate in (pl.Path(futils) / "src" / "include", pl.Path(futils) / "include"):
+        if candidate.is_dir():
+            return str(candidate)
+    return futils
+
+
+def run_cpp(dir: pl.Path, ebm: pl.Path) -> list:
+    (dir / "probe.hpp").write_bytes(generate("cpp", ebm))
+    lines = ["#include <cstdio>", "#include <cstdint>", "#include <array>", '#include "probe.hpp"',
+             "template <class T, class F> void t(const char* name, F set) {",
+             "    T o{};", "    set(o);", "    std::array<std::uint8_t, 64> buf{};",
+             "    ::futils::binary::writer w{::futils::view::wvec(buf.data(), buf.size())};",
+             "    auto err = o.encode(w);",
+             '    std::printf("CASE %s %s\\n", name, err ? "fail" : "ok");', "}", "int main() {"]
+    for name, fmt, field, index, value, _ in cases("cpp"):
+        target = lvalue("o", field, index)
+        lines.append(f'    t<{fmt}>("{name}", [](auto& o) {{ {target} = static_cast<std::remove_cvref_t<decltype({target})>>({value}LL); }});')
+    lines += ["    return 0;", "}"]
+    (dir / "main.cpp").write_text("\n".join(lines) + "\n")
+    return [["clang++", "-std=c++20", "-w", "-I", futils_include(), dir / "main.cpp", "-o", dir / "main"], [dir / "main"]]
+
+
+def run_c(dir: pl.Path, ebm: pl.Path) -> list:
+    (dir / "probe.h").write_bytes(generate("c", ebm))
+    lines = ["#include <stdio.h>", "#include <stdlib.h>", "#include <string.h>", "#include <stdbool.h>",
+             "#define EBM_FUNCTION_PROLOGUE() do {} while (0)", "#define EBM_FUNCTION_EPILOGUE() do {} while (0)",
+             '#include "probe.h"',
+             "static void on_error(const char* msg) { (void)msg; }",
+             "int main(void) {", "    uint8_t buf[64];"]
+    for name, fmt, field, index, value, _ in cases("c"):
+        target = lvalue("o", field, index)
+        cast = "(E)" if field == "e" else ""
+        lines.append(f"    {{ {fmt} o; memset(&o, 0, sizeof o); {target} = {cast}({value}LL); "
+                     f"EncoderInput in = {{.data = buf, .data_end = buf + sizeof buf, .offset = 0, .set_last_error = on_error}}; "
+                     f'printf("CASE %s %s\\n", "{name}", {fmt}_encode(&o, &in) == 0 ? "ok" : "fail"); }}')
+    lines += ["    return 0;", "}"]
+    (dir / "main.c").write_text("\n".join(lines) + "\n")
+    return [["clang", "-std=gnu17", "-w", dir / "main.c", "-o", dir / "main"], [dir / "main"]]
+
+
+RUNNERS = {"python": run_python, "ruby": run_ruby, "ts": run_ts, "java": run_java, "scala": run_scala,
+           "csharp": run_csharp, "cpp": run_cpp, "c": run_c}
+
+
+def generate(lang: str, ebm: pl.Path) -> bytes:
+    return sp.run([WORK_DIR / "tool" / f"ebm2{lang}", "-i", ebm], check=True, capture_output=True).stdout
+
+
+def check(lang: str, output: str) -> int:
+    got = {}
+    for line in output.splitlines():
+        if line.startswith("CASE "):
+            parts = line.split(" ", 3)
+            got[parts[1]] = parts[2] == "ok"
+    fails = 0
+    for name, _, _, _, _, ok in cases(lang):
+        if name not in got:
+            result = "MISSING"
+        else:
+            result = "PASS" if got[name] == ok else "FAIL"
+        fails += result != "PASS"
+        print(f"{lang:7} {name:22} want={'ok' if ok else 'fail':4} got={'-' if name not in got else ('ok' if got[name] else 'fail'):4} {result}")
+    return fails
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("-l", "--languages", default=",".join(LANGUAGES))
+    parser.add_argument("--keep", action="store_true", help="keep the work directory")
+    parser.add_argument("--ebmgen", default=str(WORK_DIR / "tool" / "ebmgen"), help="the ebmgen to test (default: tool/ebmgen)")
+    args = parser.parse_args()
+    os.environ["LD_LIBRARY_PATH"] = os.pathsep.join(filter(None, [str(WORK_DIR / "tool"), str(WORK_DIR.parent / "tool"), os.environ.get("LD_LIBRARY_PATH")]))
+    work = pl.Path(tempfile.mkdtemp(prefix="encode_range_"))
+    failed = []
+    try:
+        ebm = work / "probe.ebm"
+        sp.run([args.ebmgen, "-i", HERE / "probe.bgn", "-o", ebm], check=True, capture_output=True)
+        for lang in args.languages.split(","):
+            dir = work / lang
+            dir.mkdir()
+            output = None
+            for command in RUNNERS[lang](dir, ebm):
+                r = sp.run(command, cwd=dir, capture_output=True, text=True)
+                if r.returncode != 0:
+                    print(f"== {lang}: {' '.join(map(str, command))} failed\n{r.stdout}{r.stderr}")
+                    output = None
+                    break
+                output = r.stdout
+            if output is None or check(lang, output) != 0:
+                failed.append(lang)
+    finally:
+        if args.keep:
+            print(f"work directory: {work}")
+        else:
+            shutil.rmtree(work)
+    print("failed: " + ", ".join(failed) if failed else "all passed")
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

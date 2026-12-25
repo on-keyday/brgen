@@ -341,6 +341,16 @@ namespace ebm2csharp {
 DEFINE_VISITOR(entry_before) {
     using namespace CODEGEN_NAMESPACE;
     auto& config = ctx.config();
+    // ENCODE_INT_RANGE: how C# holds the value checked (uint below 32 bits and ulong above, int below 32 bits and long above)
+    ctx.config().int_range_storage = [](Context_Statement_LENGTH_CHECK& lctx) -> expected<ebmcodegen::util::IntRangeStorage> {
+        using namespace CODEGEN_NAMESPACE;
+        using ebmcodegen::util::IntRangeStorage;
+        MAYBE(target, ebmcodegen::util::int_range_target(lctx, lctx.length_check.target));
+        if (target.bits == 32 || target.bits == 64) {
+            return IntRangeStorage::exact;
+        }
+        return target.is_signed ? IntRangeStorage::other : IntRangeStorage::wider_unsigned;
+    };
 
     // Block / statement framing
     config.begin_block = "{";

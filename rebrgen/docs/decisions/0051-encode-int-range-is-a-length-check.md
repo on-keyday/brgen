@@ -1,0 +1,57 @@
+# encode が書く整数の範囲検査は LENGTH_CHECK の 1 種類として持つ
+
+## 日付
+
+2026-12-25
+
+## 判断
+
+encode が field の整数 (と enum) を書く前に「値がその field の幅に収まるか」を検査する。
+この検査は新しい StatementKind にせず、`LengthCheckType::ENCODE_INT_RANGE` として
+`LENGTH_CHECK` に載せる。範囲は field の型から分かるので `expected_length` は Nil にする。
+各言語が答えるのは「その言語がこの型をどう持つか」の 1 つの knob だけとし、その答えで検査を省く。
+
+## 動機
+
+- **write once generate any language code**。Python や Java で u8 の field に 300 や -1 を入れると、
+  encode は下位の bit だけを書き、失敗を返さない。setter を持つ言語 (c / go / rust / llvm の bit field) は
+  範囲外を拒むので、言語によって結果が違っていた。検査を ebmgen で 1 回作れば、全言語で同じになる。
+- 別の StatementKind にしない理由: 下ろし方 (lowered statement の `if → ERROR_REPORT`) も、
+  言語側の扱い (既定は lowered を出し、言語が要らないと分かる時だけ省く) も、既存の長さ検査と同じだから。
+  新しい種類にすると、全 backend の visitor に同じ分岐をもう 1 つ置くことになる。
+
+## 具体例
+
+```
+format T:
+    a :u24
+    b :i4
+    c :u8
+```
+
+`a` は C では `uint32_t` で持つので上限 (`a > 0xffffff`) だけを検査する。Java では `int` で持つので
+上限と下限 (`a < 0`) の両方を検査する。`c` は C では `uint8_t` がちょうど表すので検査を出さない。
+Python では型が無いので、`a`、`b`、`c` のどれにも検査を出す。
+
+knob の答えは 3 つ:
+
+| 答え | 出す検査 |
+| --- | --- |
+| ちょうど表す | 出さない |
+| unsigned の広い型で持つ | 上限だけ (下限は常に偽なので、出すと警告になる) |
+| それ以外 (既定) | 上限と下限 |
+
+## これは X を意味しない
+
+- **mask をやめる、という意味ではない。** 検査を省いた言語でも、encode の mask はそのまま残す。
+- **enum の未知の値を拒む、という意味ではない。** enum は基底の型の幅だけを見る。幅に収まる未知の値は今までどおり書く。
+- **float と bool は対象外。**
+- **decode した値への検査を省く、という意味ではない。** encode はその値がどこから来たかを知らないので、
+  decode で得た値にも検査がかかる。
+
+## 代替案（あれば）
+
+- **新しい StatementKind `INT_RANGE_CHECK`**: 却下。上の通り、扱いが `LENGTH_CHECK` と同じになる。
+- **言語ごとに encode の hook で検査を書く**: 却下。同じ判断を backend の数だけ書くことになり、書き忘れた言語は
+  黙って下位の bit を書く。
+- **knob を bool にして、下限は常に出す**: 却下。unsigned で持つ言語 (rust、C#、clang) で、常に偽になる比較の警告が出る。

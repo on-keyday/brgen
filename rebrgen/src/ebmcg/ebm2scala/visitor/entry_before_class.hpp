@@ -288,6 +288,20 @@ def append[T <: scala.AnyRef](a: Array[T], v: T): Array[T] = { val r = java.util
 DEFINE_VISITOR(entry_before) {
     using namespace CODEGEN_NAMESPACE;
     auto& config = ctx.config();
+    // ENCODE_INT_RANGE: how Scala holds the value checked (Int up to 24 bits and Long above, both signed; u64 is the bit pattern of a Long)
+    ctx.config().int_range_storage = [](Context_Statement_LENGTH_CHECK& lctx) -> expected<ebmcodegen::util::IntRangeStorage> {
+        using namespace CODEGEN_NAMESPACE;
+        using ebmcodegen::util::IntRangeStorage;
+        MAYBE(target, ebmcodegen::util::int_range_target(lctx, lctx.length_check.target));
+        if (target.bits == 64 || (target.is_signed && target.bits == 32)) {
+            return IntRangeStorage::exact;
+        }
+        if (target.is_enum && !target.is_signed) {
+            // the check reads the enum widened to u64, which is compared as unsigned: never below 0
+            return IntRangeStorage::wider_unsigned;
+        }
+        return IntRangeStorage::other;
+    };
 
     // Block / statement framing. Trailing semicolons are always legal in
     // Scala and remove every newline-continuation ambiguity, so the

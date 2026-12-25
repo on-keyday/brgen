@@ -27,6 +27,13 @@ namespace CODEGEN_NAMESPACE {
 
 DEFINE_VISITOR(entry_before) {
     using namespace CODEGEN_NAMESPACE;
+    // ENCODE_INT_RANGE: how C++ holds the value checked (the smallest of std::uint8_t .. std::uint64_t / std::int8_t .. std::int64_t)
+    ctx.config().int_range_storage = [](Context_Statement_LENGTH_CHECK& lctx) -> expected<ebmcodegen::util::IntRangeStorage> {
+        using namespace CODEGEN_NAMESPACE;
+        using ebmcodegen::util::IntRangeStorage;
+        MAYBE(target, ebmcodegen::util::int_range_target(lctx, lctx.length_check.target));
+        return ebmcodegen::util::int_range_storage_in_power_of_two(target);
+    };
     using OutputPhase = std::remove_reference_t<decltype(ctx.config())>::OutputPhase;
     auto& config = ctx.config();
 
