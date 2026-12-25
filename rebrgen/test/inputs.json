@@ -3598,5 +3598,69 @@
         "source": "$WORK_DIR/../example/ntp.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "real_apng_two_frames",
+        "binary": "$WORK_DIR/test/binary_data/real_files/apng_two_frames.dat",
+        "format_name": "PNGFile",
+        "source": "$WORK_DIR/../example/png.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "real_apng_actl",
+        "binary": "$WORK_DIR/test/binary_data/real_files/apng_actl.dat",
+        "format_name": "ApngActl",
+        "source": "$WORK_DIR/../example/media/apng.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "real_apng_fctl_first",
+        "binary": "$WORK_DIR/test/binary_data/real_files/apng_fctl_first.dat",
+        "format_name": "ApngFctl",
+        "source": "$WORK_DIR/../example/media/apng.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "real_apng_fctl_second",
+        "binary": "$WORK_DIR/test/binary_data/real_files/apng_fctl_second.dat",
+        "format_name": "ApngFctl",
+        "source": "$WORK_DIR/../example/media/apng.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "real_apng_fdat",
+        "binary": "$WORK_DIR/test/binary_data/real_files/apng_fdat.dat",
+        "format_name": "ApngFdat",
+        "source": "$WORK_DIR/../example/media/apng.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "real_apng_fctl_cut",
+        "binary": "$WORK_DIR/test/binary_data/real_files/apng_fctl_cut.dat",
+        "format_name": "ApngFctl",
+        "source": "$WORK_DIR/../example/media/apng.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "real_apng_actl_cut",
+        "binary": "$WORK_DIR/test/binary_data/real_files/apng_actl_cut.dat",
+        "format_name": "ApngActl",
+        "source": "$WORK_DIR/../example/media/apng.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "real_apng_fdat_cut",
+        "binary": "$WORK_DIR/test/binary_data/real_files/apng_fdat_cut.dat",
+        "format_name": "ApngFdat",
+        "source": "$WORK_DIR/../example/media/apng.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]

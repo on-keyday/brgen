@@ -40,6 +40,23 @@ def main():
         write_dat("gif_no_trailer.dat", gif1[:-1], "goimg/main.go: the 4x4 image without its last byte, the trailer ';'")
 
         write_dat("png_palette_4x4.dat", r("palette_4x4.png"), "goimg/main.go: image/png of a 4x4 image with a palette of 4 colors")
+        apng = r("two_frames.png")
+        apng_chunks = []
+        p = 8
+        while p < len(apng):
+            n = int.from_bytes(apng[p:p + 4], "big")
+            apng_chunks.append((apng[p + 4:p + 8], apng[p + 8:p + 8 + n]))
+            p += 12 + n
+        payload = lambda typ, i=0: [d for t, d in apng_chunks if t == typ][i]
+        how = "goimg/main.go: an animated PNG of two frames; image/png encodes each frame, and acTL, fcTL\nand fdAT are made from the structure in PNG 3rd ed. §11.3.6"
+        write_dat("apng_two_frames.dat", apng, how)
+        write_dat("apng_actl.dat", payload(b"acTL"), how + "\nthe payload of acTL (§11.3.6.1): 2 frames, played forever")
+        write_dat("apng_fctl_first.dat", payload(b"fcTL", 0), how + "\nthe payload of the first fcTL (§11.3.6.2): the 4x4 default image, delay 1/10 s")
+        write_dat("apng_fctl_second.dat", payload(b"fcTL", 1), how + "\nthe payload of the second fcTL: 2x2 at (1, 1), delay 20/100 s (delay_den 0),\ndispose background, blend over")
+        write_dat("apng_fdat.dat", payload(b"fdAT"), how + "\nthe payload of fdAT (§11.3.6.3): sequence number 2 and the zlib data of the second frame")
+        write_dat("apng_fctl_cut.dat", payload(b"fcTL", 1)[:25], how + "\nthe second fcTL payload without its last byte, blend_op")
+        write_dat("apng_actl_cut.dat", payload(b"acTL")[:6], how + "\nthe acTL payload cut after 6 bytes (in num_plays)")
+        write_dat("apng_fdat_cut.dat", payload(b"fdAT")[:3], how + "\nthe fdAT payload cut after 3 bytes (in the sequence number)")
         write_dat("png_rgba_3x2.dat", r("rgba_3x2.png"), "goimg/main.go: image/png of a 3x2 RGBA image")
         write_dat("gzip_name.dat", r("hello_name.gz"), "py_make.py: gzip.GzipFile with the file name hello.txt (FNAME) and mtime 1700000000")
         write_dat("gzip_no_name.dat", r("hello_noname.gz"), "py_make.py: gzip.compress, no file name, mtime 1700000000")
