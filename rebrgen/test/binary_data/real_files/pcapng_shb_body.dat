@@ -1,0 +1,4 @@
+# made by rfc_make.py from draft-ietf-opsawg-pcapng (no example bytes there): a big-endian file of an
+# SHB, an IDB, an EPB, an SPB and an NRB; the Section Header Block (§4.1): Section Length -1, option shb_userappl "brgen", its Block Body
+1a 2b 3c 4d 00 01 00 00 ff ff ff ff ff ff ff ff
+00 04 00 05 62 72 67 65 6e 00 00 00 00 00 00 00

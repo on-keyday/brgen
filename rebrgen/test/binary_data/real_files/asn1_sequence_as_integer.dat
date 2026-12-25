@@ -1,0 +1,3 @@
+# goasn1/main.go: encoding/asn1 Marshal (DER) of SEQUENCE { INTEGER 5, UTF8String "brgen" }, read as an Integer:
+# its identifier is UNIVERSAL 16, not 2
+30 0a 02 01 05 0c 05 62 72 67 65 6e

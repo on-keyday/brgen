@@ -1,0 +1,6 @@
+# goimg/main.go: an animated PNG of two frames; image/png encodes each frame, and acTL, fcTL
+# and fdAT are made from the structure in PNG 3rd ed. §11.3.6
+# the payload of fdAT (§11.3.6.3): sequence number 2 and the zlib data of the second frame
+00 00 00 02 78 9c 00 12 00 ed ff 04 0f 0a 05 f0
+02 01 00 ec 04 04 02 01 d8 02 02 01 ec 03 00 1e
+4e 03 d6

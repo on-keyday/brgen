@@ -276,6 +276,23 @@ namespace ebmgen {
     struct DecoderConverter;
     struct TypeConverter;
 
+    // A condition that must hold before an expression of the user is evaluated: a member of a
+    // union that the data has (AVAILABLE) or an index inside its array. The statement that
+    // evaluates the expression is preceded by `if !(cond) { error }` (decode and encode only).
+    struct Guard {
+        ebm::ExpressionRef cond;
+        std::string message;
+        // what the guard is about, to see that a condition the user wrote already makes it true:
+        // available(available_target) or index < index_base.length
+        std::shared_ptr<ast::Expr> available_target;
+        std::shared_ptr<ast::Expr> index_base;
+        std::shared_ptr<ast::Expr> index;
+    };
+
+    struct GuardScope {
+        std::vector<Guard> guards;
+    };
+
     struct ConverterState {
        private:
         ebm::Endian global_endian = ebm::Endian::big;
@@ -306,6 +323,12 @@ namespace ebmgen {
         std::unordered_map<std::uint64_t, ebm::ExpressionRef> self_ref_map;
         std::unordered_map<std::uint64_t, ebm::TypeRef> struct_variant_map;
         bool on_available_check = false;
+        GuardScope* guard_scope = nullptr;
+        GuardScope* pending_guard_scope = nullptr;
+        bool guard_suppressed = false;
+        const ast::Expr* assign_target = nullptr;
+        // `for i in a.length` whose body does not change a: a[i] is inside a
+        std::vector<std::pair<std::shared_ptr<ast::Expr>, std::shared_ptr<ast::Expr>>> index_ranges;
         ebm::StatementRef current_function_id;
         ebm::TypeRef current_function_return_type;
         ebm::IOInputDesc current_io_input_desc;
@@ -670,6 +693,74 @@ namespace ebmgen {
             return futils::helper::defer([this, old]() {
                 on_available_check = old;
             });
+        }
+
+        // The scope that the next convert_statement takes; any other statement converted on
+        // the way gets no scope, so its guards do not move out of it.
+        void set_pending_guard_scope(GuardScope* scope) {
+            pending_guard_scope = scope;
+        }
+
+        GuardScope* take_pending_guard_scope() {
+            auto s = pending_guard_scope;
+            pending_guard_scope = nullptr;
+            return s;
+        }
+
+        [[nodiscard]] auto enter_guard_scope(GuardScope* scope) {
+            auto old = guard_scope;
+            guard_scope = scope;
+            return futils::helper::defer([this, old]() {
+                guard_scope = old;
+            });
+        }
+
+        bool can_add_guard() const {
+            return guard_scope && !guard_suppressed;
+        }
+
+        void add_guard(Guard&& guard) {
+            if (!can_add_guard()) {
+                return;
+            }
+            for (auto& g : guard_scope->guards) {
+                if (get_id(g.cond) == get_id(guard.cond)) {
+                    return;
+                }
+            }
+            guard_scope->guards.push_back(std::move(guard));
+        }
+
+        [[nodiscard]] auto suppress_guards() {
+            auto old = guard_suppressed;
+            guard_suppressed = true;
+            return futils::helper::defer([this, old]() {
+                guard_suppressed = old;
+            });
+        }
+
+        // the target of `=`: a member of a union is written there, not read
+        [[nodiscard]] auto set_assign_target(const ast::Expr* target) {
+            auto old = assign_target;
+            assign_target = target;
+            return futils::helper::defer([this, old]() {
+                assign_target = old;
+            });
+        }
+
+        bool is_assign_target(const ast::Expr* e) const {
+            return e && e == assign_target;
+        }
+
+        [[nodiscard]] auto push_index_range(std::shared_ptr<ast::Expr> index, std::shared_ptr<ast::Expr> base) {
+            index_ranges.emplace_back(std::move(index), std::move(base));
+            return futils::helper::defer([this]() {
+                index_ranges.pop_back();
+            });
+        }
+
+        const auto& get_index_ranges() const {
+            return index_ranges;
         }
     };
 

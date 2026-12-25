@@ -1,0 +1,7 @@
+# A member of a union that the data does not have is read: kind 3 has no len.
+format AbsentUnionMember:
+    kind :u8
+    match kind:
+        1 => len :u8
+        2 => len :u16
+    data :[len]u8

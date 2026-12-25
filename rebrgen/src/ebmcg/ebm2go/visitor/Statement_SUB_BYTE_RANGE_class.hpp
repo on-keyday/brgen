@@ -162,6 +162,8 @@ DEFINE_VISITOR(Statement_SUB_BYTE_RANGE) {
         }
         else {
             // Encode: allocate buffer from parent io
+            // int(length) of a u64 at or above 2^63 is negative and passes the space check below
+            MAYBE_VOID(checked, write_length_fits_int(ctx, w, length, "subrange"));
             w.writeln("if len(", parent_io_, ") - ", offset_ref(parent_io_), " < int(", length_str.to_writer(), ") {");
             {
                 auto scope = w.indent_scope();

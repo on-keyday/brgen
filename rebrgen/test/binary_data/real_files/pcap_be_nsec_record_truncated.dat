@@ -1,0 +1,6 @@
+# made by rfc_make.py from draft-ietf-opsawg-pcap-09 (no example bytes there): a big-endian file of
+# LinkType 101 (raw IPv4), nanoseconds (magic A1 B2 3C 4D, §4.1): the second Packet Record, the reply cut to
+# 24 octets (Captured Packet Length 24, Original Packet Length 33)
+65 53 f1 01 00 00 00 00 00 00 00 18 00 00 00 21
+45 00 00 21 00 01 00 00 40 01 f6 d7 c0 00 02 02
+c0 00 02 01 00 00 b5 f2

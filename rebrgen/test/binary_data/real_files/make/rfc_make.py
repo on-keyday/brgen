@@ -1,5 +1,5 @@
-# Writes packets made from the structures in the RFCs (the RFCs have no bytes
-# of an example). Each value is chosen, not captured; the checksums are computed.
+# Writes packets and files made from the structures in the RFCs and Internet-Drafts
+# (they have no bytes of an example). Each value is chosen, not captured; the checksums are computed.
 # usage: python rfc_make.py <out dir>
 import os, struct, sys
 
@@ -58,3 +58,56 @@ mac1, mac2 = bytes.fromhex("020000000001"), bytes.fromhex("020000000002")
 ip1, ip2 = bytes([192, 0, 2, 1]), bytes([192, 0, 2, 2])
 w("arp_request.bin", struct.pack("!HHBBH", 1, 0x0800, 6, 4, 1) + mac1 + ip1 + bytes(6) + ip2)
 w("arp_reply.bin", struct.pack("!HHBBH", 1, 0x0800, 6, 4, 2) + mac2 + ip2 + mac1 + ip1)
+
+# draft-ietf-opsawg-pcap-09: big-endian pcap files (§3: the byte order is the writer's; §4.1:
+# A1 B2 C3 D4 is big-endian with microseconds, A1 B2 3C 4D with nanoseconds) of LinkType 101
+# (raw IPv4). The first Packet Record (§5) holds the ICMP echo request above in an IPv4 header;
+# the second holds the reply, cut to 24 octets by a length limit of the capture mechanism
+# (Captured Packet Length 24, Original Packet Length 33).
+def ipv4(src, dst, payload):
+    h = struct.pack("!BBHHHBBH4s4s", 0x45, 0, 20 + len(payload), 1, 0, 64, 1, 0, src, dst)
+    return h[:10] + struct.pack("!H", inet_checksum(h)) + h[12:] + payload
+
+
+request = ipv4(ip1, ip2, open(os.path.join(d, "icmp_echo.bin"), "rb").read())
+reply = ipv4(ip2, ip1, open(os.path.join(d, "icmp_echo_reply.bin"), "rb").read())
+# The same files are written little-endian too (D4 C3 B2 A1 and 4D 3C B2 A1), as most files are.
+for order, o in (("be", "!"), ("le", "<")):
+    for unit, magic, frac in (("usec", 0xA1B2C3D4, 500000), ("nsec", 0xA1B23C4D, 500000000)):
+        header = struct.pack(o + "IHHIIII", magic, 2, 4, 0, 0, 65535, 101)
+        rec1 = struct.pack(o + "IIII", 1700000000, frac, len(request), len(request)) + request
+        rec2 = struct.pack(o + "IIII", 1700000001, 0, 24, len(reply)) + reply[:24]
+        w(f"pcap_{order}_{unit}.bin", header + rec1 + rec2)
+
+
+# draft-ietf-opsawg-pcapng: a big-endian pcapng file (§3.6.1: the byte order of the writer).
+# Each block is §3.1 (type, total length, body padded to 32 bits, total length again); options
+# are §3.5 (code, length, value padded to 32 bits, ending with opt_endofopt).
+def pad4(b):
+    return b + bytes(-len(b) % 4)
+
+
+def option(code, value):
+    return struct.pack("!HH", code, len(value)) + pad4(value)
+
+
+def block(typ, body):
+    n = 12 + len(body)
+    return struct.pack("!II", typ, n) + body + struct.pack("!I", n)
+
+
+end_of_options = struct.pack("!HH", 0, 0)
+# §4.1 SHB: Section Length -1 (not specified), option shb_userappl (4)
+shb = block(0x0A0D0D0A, struct.pack("!IHHq", 0x1A2B3C4D, 1, 0, -1) + option(4, b"brgen") + end_of_options)
+# §4.2 IDB: LinkType 101 (raw IPv4), SnapLen 65535, option if_name (2)
+idb = block(1, struct.pack("!HHI", 101, 0, 65535) + option(2, b"lo") + end_of_options)
+# §4.3 EPB: interface 0, the echo request (33 octets, padded to 36), no options
+ts = 1700000000 * 1000000
+epb = block(6, struct.pack("!IIIII", 0, ts >> 32, ts & 0xFFFFFFFF, len(request), len(request)) + pad4(request))
+# §4.4 SPB: the reply (33 octets, padded to 36)
+spb = block(3, struct.pack("!I", len(reply)) + pad4(reply))
+# §4.5 NRB: an nrb_record_ipv4 (1) of 192.0.2.1 and "a.example\0" (14 octets, padded to 16), then
+# nrb_record_end (type 0, length 0)
+rec = ip1 + b"a.example\0"
+nrb = block(4, struct.pack("!HH", 1, len(rec)) + pad4(rec) + struct.pack("!HH", 0, 0))
+w("pcapng_be.bin", shb + idb + epb + spb + nrb)

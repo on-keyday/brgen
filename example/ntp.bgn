@@ -4,7 +4,7 @@ enum Leap:
     NoWarning
     LastMinute61
     LastMinute59
-    Unsyncronized
+    Unsynchronized
 
 enum Mode:
     :u3

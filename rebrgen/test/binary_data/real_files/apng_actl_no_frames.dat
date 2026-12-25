@@ -1,0 +1,4 @@
+# goimg/main.go: an animated PNG of two frames; image/png encodes each frame, and acTL, fcTL
+# and fdAT are made from the structure in PNG 3rd ed. §11.3.6
+# made from the acTL payload: num_frames 0, which §11.3.6.1 says is not valid
+00 00 00 00 00 00 00 00

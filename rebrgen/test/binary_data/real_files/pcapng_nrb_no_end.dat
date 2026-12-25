@@ -1,0 +1,4 @@
+# made by rfc_make.py from draft-ietf-opsawg-pcapng (no example bytes there): a big-endian file of an
+# SHB, an IDB, an EPB, an SPB and an NRB; the NRB Block Body without nrb_record_end, which MUST be there (§4.5)
+00 01 00 0e c0 00 02 01 61 2e 65 78 61 6d 70 6c
+65 00 00 00

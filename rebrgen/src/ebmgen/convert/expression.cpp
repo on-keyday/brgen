@@ -401,6 +401,294 @@ namespace ebmgen {
         { convert_expr_impl(std::declval<std::shared_ptr<T>>(), std::declval<ebm::ExpressionBody&>()) } -> std::same_as<expected<void>>;
     };
 
+    // ---- guards (see Guard in converter.hpp)
+
+    static std::shared_ptr<ast::Expr> strip_paren(std::shared_ptr<ast::Expr> e) {
+        while (e) {
+            if (auto p = ast::as<ast::Paren>(e)) {
+                e = p->expr;
+            }
+            else if (auto i = ast::as<ast::Identity>(e)) {
+                e = i->expr;
+            }
+            else {
+                break;
+            }
+        }
+        return e;
+    }
+
+    static std::shared_ptr<ast::Ident> defining_ident(const std::shared_ptr<ast::Ident>& i) {
+        auto base = ast::tool::lookup_base(i);
+        return base ? base->first : nullptr;
+    }
+
+    // the same value: the same names, members and literals; anything else is taken as different
+    static bool same_ast(std::shared_ptr<ast::Expr> a, std::shared_ptr<ast::Expr> b) {
+        a = strip_paren(a);
+        b = strip_paren(b);
+        if (!a || !b || a->node_type != b->node_type) {
+            return false;
+        }
+        if (auto x = ast::as<ast::Ident>(a)) {
+            auto y = ast::as<ast::Ident>(b);
+            auto dx = defining_ident(ast::cast_to<ast::Ident>(a));
+            return dx && dx == defining_ident(ast::cast_to<ast::Ident>(b)) && x->ident == y->ident;
+        }
+        if (auto x = ast::as<ast::MemberAccess>(a)) {
+            auto y = ast::as<ast::MemberAccess>(b);
+            return x->member && y->member && x->member->ident == y->member->ident && same_ast(x->target, y->target);
+        }
+        if (auto x = ast::as<ast::IntLiteral>(a)) {
+            return x->value == ast::as<ast::IntLiteral>(b)->value;
+        }
+        if (auto x = ast::as<ast::Index>(a)) {
+            auto y = ast::as<ast::Index>(b);
+            return same_ast(x->expr, y->expr) && same_ast(x->index, y->index);
+        }
+        if (auto x = ast::as<ast::Binary>(a)) {
+            auto y = ast::as<ast::Binary>(b);
+            return x->op == y->op && same_ast(x->left, y->left) && same_ast(x->right, y->right);
+        }
+        return false;
+    }
+
+    static bool is_length_of(const std::shared_ptr<ast::Expr>& e, const std::shared_ptr<ast::Expr>& base) {
+        auto m = ast::as<ast::MemberAccess>(strip_paren(e));
+        return m && m->member && m->member->ident == "length" && same_ast(m->target, base);
+    }
+
+    // an index that the comparison the user wrote sees as it is: an integer literal, or an
+    // unsigned integer of up to 64 bits. A comparison of a u64 with a length is done in u64
+    // (get_common_type), so `i >= a.length || a[i]` keeps a big u64 out in every target.
+    // A signed index is not: a negative one passes `i < a.length`.
+    static bool is_unsigned_index(const std::shared_ptr<ast::Expr>& index) {
+        if (auto lit = ast::as<ast::IntLiteral>(strip_paren(index))) {
+            return lit->parse_as<std::uint64_t>().has_value();
+        }
+        auto int_type = ast::as<ast::IntType>(index->expr_type);
+        return int_type && !int_type->is_signed && int_type->bit_size && *int_type->bit_size <= 64;
+    }
+
+    // whether `cond` being true makes the guard true (`available(x) && ..`, `i < a.length && ..`)
+    static bool implies_guard(std::shared_ptr<ast::Expr> cond, const Guard& g) {
+        cond = strip_paren(cond);
+        if (auto b = ast::as<ast::Binary>(cond)) {
+            if (b->op == ast::BinaryOp::logical_and) {
+                return implies_guard(b->left, g) || implies_guard(b->right, g);
+            }
+            if (g.index && b->op == ast::BinaryOp::less) {
+                // a signed index also needs 0 <= index, which this does not say
+                return is_unsigned_index(g.index) && same_ast(b->left, g.index) && is_length_of(b->right, g.index_base);
+            }
+            if (g.index && b->op == ast::BinaryOp::grater) {
+                return is_unsigned_index(g.index) && same_ast(b->right, g.index) && is_length_of(b->left, g.index_base);
+            }
+            return false;
+        }
+        if (auto a = ast::as<ast::Available>(cond); a && g.available_target) {
+            return same_ast(a->target, g.available_target);
+        }
+        return false;
+    }
+
+    // whether `cond` being false makes the guard true (`!available(x) || ..`)
+    static bool implies_guard_when_false(std::shared_ptr<ast::Expr> cond, const Guard& g) {
+        cond = strip_paren(cond);
+        if (auto u = ast::as<ast::Unary>(cond); u && u->op == ast::UnaryOp::not_) {
+            return implies_guard(u->expr, g);
+        }
+        if (auto b = ast::as<ast::Binary>(cond); b && b->op == ast::BinaryOp::logical_or) {
+            return implies_guard_when_false(b->left, g) || implies_guard_when_false(b->right, g);
+        }
+        // `i >= a.length || a[i]`: false is `i < a.length`
+        if (auto b = ast::as<ast::Binary>(cond); b && g.index && b->op == ast::BinaryOp::grater_or_eq) {
+            return is_unsigned_index(g.index) && same_ast(b->left, g.index) && is_length_of(b->right, g.index_base);
+        }
+        return false;
+    }
+
+    // whether evaluating `e` again could read the stream (input.get(), peek, ...), also in the
+    // body of a function that it calls
+    static bool may_read_stream(const std::shared_ptr<ast::Node>& n, std::unordered_set<const ast::Node*>& seen) {
+        if (!n || !seen.insert(n.get()).second) {
+            return false;
+        }
+        if (ast::as<ast::IOOperation>(n)) {
+            return true;
+        }
+        if (ast::as<ast::Type>(n)) {
+            return false;
+        }
+        if (auto call = ast::as<ast::Call>(n)) {
+            std::shared_ptr<ast::Ident> callee;
+            if (auto i = ast::as<ast::Ident>(call->callee)) {
+                callee = ast::cast_to<ast::Ident>(call->callee);
+            }
+            else if (auto m = ast::as<ast::MemberAccess>(call->callee)) {
+                callee = m->member;
+            }
+            if (callee) {
+                auto def = defining_ident(callee);
+                if (auto fn = def ? ast::as<ast::Function>(def->base.lock()) : nullptr) {
+                    if (may_read_stream(fn->body, seen)) {
+                        return true;
+                    }
+                }
+                else if (!def) {
+                    // cannot tell what is called
+                    return true;
+                }
+            }
+        }
+        bool found = false;
+        ast::traverse(n, [&](auto&& child) {
+            if (!found && may_read_stream(child, seen)) {
+                found = true;
+            }
+        });
+        return found;
+    }
+
+    static bool may_read_stream(const std::shared_ptr<ast::Expr>& e) {
+        std::unordered_set<const ast::Node*> seen;
+        return may_read_stream(ast::cast_to<ast::Node>(e), seen);
+    }
+
+    // `operand` is evaluated only when `cond` is `when`: its guards hold only then
+    expected<ebm::ExpressionRef> convert_conditional_operand(ConverterContext& ctx, const std::shared_ptr<ast::Expr>& cond_ast, ebm::ExpressionRef cond,
+                                                             const std::shared_ptr<ast::Expr>& operand, bool when) {
+        GuardScope scope;
+        ebm::ExpressionRef converted;
+        {
+            const auto _scope = ctx.state().enter_guard_scope(ctx.state().can_add_guard() ? &scope : nullptr);
+            EBMA_CONVERT_EXPRESSION(c, operand);
+            converted = c;
+        }
+        EBMU_BOOL_TYPE(bool_type);
+        for (auto& g : scope.guards) {
+            if (when ? implies_guard(cond_ast, g) : implies_guard_when_false(cond_ast, g)) {
+                continue;
+            }
+            ebm::ExpressionRef skip = cond;
+            if (when) {
+                EBM_UNARY_OP(not_cond, ebm::UnaryOp::logical_not, bool_type, cond);
+                skip = not_cond;
+            }
+            EBM_BINARY_OP(implied, ebm::BinaryOp::logical_or, bool_type, skip, g.cond);
+            auto copy = g;
+            copy.cond = implied;
+            ctx.state().add_guard(std::move(copy));
+        }
+        return converted;
+    }
+
+    // a member of a union is read: the data must have it
+    expected<void> add_union_guard(ConverterContext& ctx, const std::shared_ptr<ast::Expr>& node) {
+        auto available = std::make_shared<ast::Available>();
+        available->loc = node->loc;
+        available->target = node;
+        available->expr_type = std::make_shared<ast::BoolType>(node->loc);
+        ebm::ExpressionRef cond;
+        {
+            const auto _suppress = ctx.state().suppress_guards();
+            EBMA_CONVERT_EXPRESSION(c, available);
+            cond = c;
+        }
+        std::string name = "a member of a union";
+        if (auto i = ast::as<ast::Ident>(node)) {
+            name = i->ident;
+        }
+        else if (auto m = ast::as<ast::MemberAccess>(node); m && m->member) {
+            name = m->member->ident;
+        }
+        ctx.state().add_guard(Guard{.cond = cond, .message = name + " is not present", .available_target = node});
+        return {};
+    }
+
+    // `for i in a.length` with a body that assigns nothing to a: the base `a`, else nullptr
+    std::shared_ptr<ast::Expr> loop_index_range_base(const std::shared_ptr<ast::Expr>& range, const std::shared_ptr<ast::Node>& body) {
+        auto m = ast::as<ast::MemberAccess>(strip_paren(range));
+        if (!m || !m->member || m->member->ident != "length") {
+            return nullptr;
+        }
+        auto root = [](std::shared_ptr<ast::Expr> e) {
+            for (;;) {
+                e = strip_paren(e);
+                if (auto i = ast::as<ast::Index>(e)) {
+                    e = i->expr;
+                }
+                else if (auto a = ast::as<ast::MemberAccess>(e)) {
+                    e = a->target;
+                }
+                else {
+                    return e;
+                }
+            }
+        };
+        auto base_root = root(m->target);
+        bool assigned = false;
+        std::function<void(const std::shared_ptr<ast::Node>&)> walk = [&](const std::shared_ptr<ast::Node>& n) {
+            if (!n || assigned || ast::as<ast::Type>(n)) {
+                return;
+            }
+            if (auto b = ast::as<ast::Binary>(n); b && (b->op == ast::BinaryOp::assign || b->op == ast::BinaryOp::append_assign ||
+                                                         b->op == ast::BinaryOp::add_assign || b->op == ast::BinaryOp::sub_assign)) {
+                if (same_ast(root(b->left), base_root)) {
+                    assigned = true;
+                    return;
+                }
+            }
+            ast::traverse(n, [&](auto&& child) { walk(child); });
+        };
+        walk(body);
+        return assigned ? nullptr : m->target;
+    }
+
+    // `index < base.length` (and `0 <= index` for a signed index), compared as u64 so that a
+    // wide index does not wrap
+    expected<void> add_index_guard(ConverterContext& ctx, const std::shared_ptr<ast::Index>& node, ebm::ExpressionRef base_ref, ebm::ExpressionRef index_ref) {
+        auto array = ast::as<ast::ArrayType>(node->expr->expr_type);
+        if (!array) {
+            return {};
+        }
+        if (auto lit = ast::as<ast::IntLiteral>(strip_paren(node->index)); lit && array->length_value) {
+            if (auto v = lit->parse_as<std::uint64_t>(); v && *v < *array->length_value) {
+                return {};
+            }
+        }
+        for (auto& [index, base] : ctx.state().get_index_ranges()) {
+            if (same_ast(node->index, index) && same_ast(node->expr, base)) {
+                return {};
+            }
+        }
+        if (may_read_stream(node->expr) || may_read_stream(node->index)) {
+            return {};
+        }
+        MAYBE(index_expr, ctx.repository().get_expression(index_ref));
+        const auto index_type = index_expr.body.type;
+        MAYBE(itype, ctx.repository().get_type(index_type));
+        if (itype.body.kind != ebm::TypeKind::INT && itype.body.kind != ebm::TypeKind::UINT) {
+            return {};
+        }
+        EBMU_BOOL_TYPE(bool_type);
+        EBMU_UINT_TYPE(u64_t, 64);
+        EBMU_COUNTER_TYPE(counter_type);
+        EBM_ARRAY_SIZE(size, base_ref);
+        EBM_CAST(index64, u64_t, index_type, index_ref);
+        EBM_CAST(size64, u64_t, counter_type, size);
+        EBM_BINARY_OP(inside, ebm::BinaryOp::less, bool_type, index64, size64);
+        ebm::ExpressionRef cond = inside;
+        if (itype.body.kind == ebm::TypeKind::INT) {
+            EBMU_INT_LITERAL(zero, 0);
+            EBM_BINARY_OP(non_negative, ebm::BinaryOp::greater_or_eq, bool_type, index_ref, zero);
+            EBM_BINARY_OP(both, ebm::BinaryOp::logical_and, bool_type, non_negative, inside);
+            cond = both;
+        }
+        ctx.state().add_guard(Guard{.cond = cond, .message = "index out of range", .index_base = node->expr, .index = node->index});
+        return {};
+    }
+
     expected<ebm::ExpressionRef> ExpressionConverter::convert_expr(const std::shared_ptr<ast::Expr>& node) {
         if (auto identity = ast::as<ast::Identity>(node)) {
             return convert_expr(identity->expr);
@@ -436,6 +724,10 @@ namespace ebmgen {
             ref = ref_inner;
         }
         ctx.repository().add_debug_loc(node->loc, ref);
+        if ((ast::as<ast::Ident>(node) || ast::as<ast::MemberAccess>(node)) && ast::as<ast::UnionType>(node->expr_type) &&
+            ctx.state().can_add_guard() && !ctx.state().is_on_available_check() && !ctx.state().is_assign_target(node.get())) {
+            MAYBE_VOID(guarded, add_union_guard(ctx, node));
+        }
         return ref;
     }
 
@@ -658,7 +950,16 @@ namespace ebmgen {
             return unexpect_error("define_assign/const_assign should be handled as a statement, not an expression");
         }
         EBMA_CONVERT_EXPRESSION(left_ref, node->left);
-        EBMA_CONVERT_EXPRESSION(right_ref, node->right);
+        ebm::ExpressionRef right_ref;
+        if (node->op == ast::BinaryOp::logical_and || node->op == ast::BinaryOp::logical_or) {
+            // the right side is evaluated only when the left side is true (&&) or false (||)
+            MAYBE(r, convert_conditional_operand(ctx, node->left, left_ref, node->right, node->op == ast::BinaryOp::logical_and));
+            right_ref = r;
+        }
+        else {
+            EBMA_CONVERT_EXPRESSION(r, node->right);
+            right_ref = r;
+        }
         // Range membership `x == (a..=b)`: route through convert_equal so it becomes a
         // RANGE_EQUAL (lowered to a<=x && x<=b, or x<b for `a..b`). Only when one side is a RANGE; plain
         // equality keeps the normal cast + BINARY_OP path below. `x != (a..=b)` is its negation.
@@ -759,6 +1060,9 @@ namespace ebmgen {
         EBMA_CONVERT_EXPRESSION(index_ref, node->index);
         body.base(base_ref);
         body.index(index_ref);
+        if (ctx.state().can_add_guard()) {
+            MAYBE_VOID(guarded, add_index_guard(ctx, node, base_ref, index_ref));
+        }
         return {};
     }
 
@@ -852,7 +1156,13 @@ namespace ebmgen {
             }
         }
         auto member_scope = ctx.state().set_current_generate_type(member_gen);
-        EBMA_CONVERT_EXPRESSION(member_ref, node->member);
+        ebm::ExpressionRef member_ref;
+        {
+            // the member alone is not read; the guard is of the whole access (convert_expr)
+            const auto _suppress = ctx.state().suppress_guards();
+            EBMA_CONVERT_EXPRESSION(member_ref_, node->member);
+            member_ref = member_ref_;
+        }
         member_scope.execute();
         body.base(base_ref);
         body.member(member_ref);
@@ -1096,8 +1406,8 @@ namespace ebmgen {
 
     expected<void> ExpressionConverter::convert_expr_impl(const std::shared_ptr<ast::Cond>& node, ebm::ExpressionBody& body) {
         EBMA_CONVERT_EXPRESSION(cond, node->cond);
-        EBMA_CONVERT_EXPRESSION(then, node->then);
-        EBMA_CONVERT_EXPRESSION(els, node->els);
+        MAYBE(then, convert_conditional_operand(ctx, node->cond, cond, node->then, true));
+        MAYBE(els, convert_conditional_operand(ctx, node->cond, cond, node->els, false));
         MAYBE(body_, make_conditional(ctx, body.type, cond, then, els));
         body = std::move(body_);
 
@@ -1252,7 +1562,13 @@ namespace ebmgen {
         // verify the AST kind, not the post-conversion shape.
         bool target_is_qualified_access =
             ast::as<ast::MemberAccess>(node->target) != nullptr;
-        EBMA_CONVERT_EXPRESSION(target, node->target);
+        ebm::ExpressionRef target;
+        {
+            // available(x) does not read x
+            const auto _suppress = ctx.state().suppress_guards();
+            EBMA_CONVERT_EXPRESSION(target_, node->target);
+            target = target_;
+        }
         body.target_expr(target);
         ebm::ExpressionRef additional_base;
         if (target_is_qualified_access) {

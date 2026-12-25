@@ -1,6 +1,6 @@
 # source: ITU-T X.690 Basic Encoding Rules (BER/CER/DER) §8.1 (Identifier octets), §8.1.3 (Length octets)
 # scope: UNIVERSAL tag enum, identifier octet decomposition (Class + P/C + Tag number with long-form), length encoding (short/long form), generic TLV
-# out-of-scope: per-tag value decoding (INTEGER encoding, OID encoding, OCTET STRING, SEQUENCE OF recursion), indefinite-length form, CER canonical rules
+# out-of-scope: per-tag value decoding (INTEGER encoding, OID encoding, OCTET STRING, SEQUENCE OF recursion), indefinite-length form (§8.1.3.6; reading one is an error), CER canonical rules
 # note: ASN.1 BER is big-endian for multi-byte tag numbers and length values. Short-form length encodes 0-127 in one byte; long-form encodes >127 by signalling the number of subsequent length octets.
 
 enum AsnClass:
@@ -84,6 +84,13 @@ format Identifier:
     if tag_number == 0b11111:
         extended :LongFormTag
 
+    fn number() -> u64:
+        # the tag number, of the short or the long form (§8.1.2.2, §8.1.2.4). For the UNIVERSAL class it is
+        # a Tag: compare as `class_ == AsnClass.universal && number() == u64(Tag.SEQUENCE)`.
+        if tag_number == 0b11111:
+            return extended.value()
+        return u64(tag_number)
+
 format Len:
     # §8.1.3 length octets (short form bit 7 = 0, long form bit 7 = 1 with count of subsequent octets in low 7 bits).
     len :u64
@@ -107,7 +114,10 @@ format Len:
             len_of_len := size() - 1
             output.put(u8(0x80 | len_of_len))
             for len_of_len > 0:
-                output.put(u8(len >> (len_of_len - 1) * 8))
+                # §8.1.3.5: the subsequent octets, most significant first. `>>` and `*` are of the
+                # same precedence, so the shift count is in parentheses; the octet is masked, not left
+                # to the cast.
+                output.put(u8((len >> ((len_of_len - 1) * 8)) & 0xff))
                 len_of_len = len_of_len - 1
 
     fn decode():
@@ -116,6 +126,12 @@ format Len:
         if val < 0x80:
             len = val
         else:
+            # §8.1.3.5 c): the initial octet 0xFF shall not be used
+            if val == 0xff:
+                error("the initial length octet 0xFF is reserved")
+            # §8.1.3.6: 0x80 is the indefinite form, which is not supported
+            if val == 0x80:
+                error("the indefinite form of the length octets is not supported")
             len_of_len := val & 0x7f
             len = 0
             for len_of_len > 0:
@@ -127,11 +143,11 @@ format Len:
     fn u64() -> u64: # cast operator
         return len
 
-format TLV: # tag length value (UNIVERSAL-class convenience; use Identifier for cross-class)
-    tag: Tag
+format TLV: # §8.1.1: identifier octets (§8.1.2), length octets (§8.1.3), contents octets
+    identifier: Identifier
     len: Len
     value  :[len.len]u8
 
 format Integer:
     tlv :TLV
-    tlv.tag == Tag.INTEGER
+    tlv.identifier.class_ == AsnClass.universal && tlv.identifier.number() == u64(Tag.INTEGER)

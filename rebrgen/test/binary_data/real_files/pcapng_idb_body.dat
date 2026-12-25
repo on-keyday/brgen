@@ -1,0 +1,4 @@
+# made by rfc_make.py from draft-ietf-opsawg-pcapng (no example bytes there): a big-endian file of an
+# SHB, an IDB, an EPB, an SPB and an NRB; the Interface Description Block (§4.2): LinkType 101, SnapLen 65535, option if_name "lo", its Block Body
+00 65 00 00 00 00 ff ff 00 02 00 02 6c 6f 00 00
+00 00 00 00
