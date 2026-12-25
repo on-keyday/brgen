@@ -716,8 +716,8 @@ namespace {
         check_eq(got["v65535"], "u16", "x := 65535 は u16");
         check_eq(got["v65536"], "u32", "x := 65536 は u32");
         check_eq(got["vmax"], "u64", "x := 0xffffffffffffffff は u64");
-        // - は型を変えない (typing.cpp:788)。リテラル 1 の幅になる。
-        check_eq(got["vneg"], "u8", "x := -1 は 1 の幅 (u8)");
+        // 負のリテラルは、値が収まる最小の幅の符号付き (元の typing とは違う)。
+        check_eq(got["vneg"], "i8", "x := -1 は符号付き (i8)");
         // リテラル同士の演算は両辺をそれぞれの幅にして広い方 (typing.cpp:144)。
         // 1 << 8 は 1 と 8 がどちらも u8 なので u8 (値は収まらない)。
         check_eq(got["vshift"], "u8", "x := 1 << 8 は u8");

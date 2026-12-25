@@ -1061,7 +1061,7 @@ namespace {
         if (!t) {
             return "uint64";
         }
-        auto n = type_name(bind::literal_int_type(a, strip_wrappers(a, t)));
+        auto n = type_name(bind::literal_value_type(a, value, strip_wrappers(a, t)));
         return n && known(*n) && is_go_int(*n) ? *n : "uint64";
     }
 
@@ -1107,7 +1107,7 @@ namespace {
             auto name = names.of(ident_text(a, r->name));
             MAYBE(v, expr(r->value));
             if (auto n = bind::wrapped_literal(a, tables, r->value)) {
-                v = n->text();  // `x := -1` は u8 の 255。Go は uint8(-1) を断る
+                v = n->text();  // `x := 1 << 8` は u8 の 0。Go は uint8(1 << 8) を断る
             }
             auto t = type_of(r->value);
             if (t.empty()) {

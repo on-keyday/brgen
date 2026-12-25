@@ -1656,7 +1656,7 @@ namespace {
             auto name = names.of(ident_text(a, r->name));
             MAYBE(v, expr(r->value));
             if (auto n = bind::wrapped_literal(a, tables, r->value)) {
-                v = const_val(*n);  // `x := -1` は u8 の 255
+                v = const_val(*n);  // `x := 1 << 8` は u8 の 0
             }
             auto rep = v.r;
             std::string text = v.text;

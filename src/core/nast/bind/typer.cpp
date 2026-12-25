@@ -92,17 +92,8 @@ namespace brgen::nast::bind {
             // `x := 0` / `x ::= 300`。リテラルの型のままにせず、値が収まる最小の
             // バイト境界幅の符号なし整数にする (元の define_assign / const_assign の
             // int_literal_to_int_type、src/core/middle/typing.cpp:272 / :279)。
-            // 負の定数 (`K ::= -2`) は、値が収まる最小の幅の符号付き。`x := -1` は元の
-            // typing のまま (リテラル 1 の幅の u8)。
-            auto type = type_of_expr(d->value);
-            auto minus = strip_paren(a, d->value).as_any<Unary>();
-            if (d->op == BinaryOp::const_assign && minus && minus.ref(a)->op == UnaryOp::minus_sign &&
-                type.as_any<IntLiteralType>()) {
-                if (auto t = negative_literal_type(a, type.as_any<IntLiteralType>())) {
-                    return t;
-                }
-            }
-            return literal_int_type(a, type);
+            // 負のリテラル (`K ::= -2` / `x := -1`) は、値が収まる最小の幅の符号付き。
+            return literal_value_type(a, d->value, type_of_expr(d->value));
         }
         if (auto fn = decl.as_any<Function>()) {
             auto d = fn.ref(a);
@@ -522,10 +513,20 @@ namespace brgen::nast::bind {
         return res;
     }
 
+    Node<Type> literal_value_type(Arena& a, Node<Expr> value, Node<Type> t) {
+        auto minus = strip_paren(a, value).as_any<Unary>();
+        if (auto lit = t.as_any<IntLiteralType>(); lit && minus && minus.ref(a)->op == UnaryOp::minus_sign) {
+            if (auto res = negative_literal_type(a, lit)) {
+                return res;
+            }
+        }
+        return literal_int_type(a, t);
+    }
+
     std::optional<ConstInt> wrapped_literal(Arena& a, SideTables& tables, Node<Expr> e) {
         auto n = const_int(a, tables, e);
         auto t = n ? e.ref(a)->type : Node<Type>{};
-        auto it = t ? literal_int_type(a, strip_wrappers(a, t)).as_any<IntType>() : Node<IntType>{};
+        auto it = t ? literal_value_type(a, e, strip_wrappers(a, t)).as_any<IntType>() : Node<IntType>{};
         if (!it) {
             return std::nullopt;
         }
