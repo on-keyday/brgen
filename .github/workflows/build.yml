@@ -848,3 +848,28 @@ jobs:
   unictest:
     needs: [build-linux, build-rebrgen-native]
     uses: ./.github/workflows/unictest.yaml
+
+  # Fails when a case that passed on main does not pass here. Nothing needs this
+  # job, so that a regression that did reach main does not hold back the deploy.
+  # See rebrgen/docs/decisions/0053.
+  unictest-regression:
+    needs: unictest
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Fetch the recorded runs
+        run: git fetch origin unictest-history:refs/remotes/origin/unictest-history
+      - name: Download unictest results
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: unictest-results
+          path: unictest-results
+      - name: Compare with the run of main this commit is based on
+        run: |
+          python3 rebrgen/script/check_unictest_regression.py \
+            --results unictest-results/test_results.json \
+            --out "$GITHUB_STEP_SUMMARY"
