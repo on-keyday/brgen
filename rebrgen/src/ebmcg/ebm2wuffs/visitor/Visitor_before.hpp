@@ -35,3 +35,6 @@ std::vector<std::pair<std::string, ebm::StatementRef>> free_function_uses;
 // a const is computed with ideal numbers, where the tilde operators and the
 // typed literal of a shift are rejected. See binary_op_custom.
 bool in_const_value = false;
+// Set while writing the body of a coroutine (`?` func), which can return a
+// status from anywhere. See index_access_custom.
+bool in_coroutine = false;

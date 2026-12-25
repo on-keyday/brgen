@@ -637,6 +637,78 @@ DEFINE_VISITOR(entry_before) {
     config.array_size_get_function = "length";
     config.surrounded_array_size = false;
     // Only a slice has methods in Wuffs (lang/check/type.go tcheckDot): an
+    // An element of a fixed array at an index the prover cannot bound (a byte
+    // count worked out at run time, the counter of an outer loop, which a
+    // nested `while` does not carry in): in a coroutine, check the index before
+    // the statement, `if i >= N { return "#error" }`, after which the prover
+    // knows `i < N`. An index out of the array is then an error, not a write
+    // outside it. A constant index is left as it is.
+    config.index_access_custom = [](Context_Expression_INDEX_ACCESS& ictx) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        if (!ictx.config().in_coroutine) {
+            return pass;
+        }
+        auto base_type = ictx.get_field<"body.type">(ictx.base);
+        if (!base_type) {
+            return pass;
+        }
+        MAYBE(array_type, ictx.get(*base_type));
+        auto length = array_type.body.length();
+        if (!length || array_type.body.kind != ebm::TypeKind::ARRAY) {
+            return pass;
+        }
+        auto index_ref = ictx.index;
+        if (ictx.get_kind(index_ref) == ebm::ExpressionKind::TYPE_CAST) {
+            if (auto inner = ictx.get_field<"type_cast_desc.source_expr">(index_ref)) {
+                index_ref = *inner;
+            }
+        }
+        if (is_int_literal(ictx.get_kind(index_ref))) {
+            return pass;
+        }
+        auto writer = ictx.get_writer();
+        if (!writer) {
+            return pass;
+        }
+        MAYBE(base_str, ictx.visit(ictx.base));
+        MAYBE(index_str, ictx.visit(ictx.index));
+        auto& w = writer->get();
+        auto guard = [&](const Result& index, std::uint64_t n) {
+            w.writeln("if ", index.to_writer(), " >= ", std::to_string(n), " {");
+            w.writeln("    return \"#error\"");
+            w.writeln("}");
+        };
+        // A reference to a row (`grid[i]`, see variable_decl_custom) is written
+        // as that row where it is used, so its index is checked here too: the
+        // check before the inner loop does not hold inside it.
+        for (auto base_ref = ictx.base;;) {
+            if (ictx.get_kind(base_ref) != ebm::ExpressionKind::IDENTIFIER) {
+                break;
+            }
+            auto id = ictx.get_field<"body.id">(base_ref);
+            auto var = id ? ictx.get_field<"var_decl">(from_weak(*id)) : nullptr;
+            if (!var || !var->is_reference() || ictx.get_kind(var->initial_value) != ebm::ExpressionKind::INDEX_ACCESS) {
+                break;
+            }
+            auto row_base = ictx.get_field<"body.base">(var->initial_value);
+            auto row_index = ictx.get_field<"body.index">(var->initial_value);
+            auto row_base_type = row_base ? ictx.get_field<"body.type">(*row_base) : nullptr;
+            if (!row_base || !row_index || !row_base_type) {
+                break;
+            }
+            MAYBE(row_type, ictx.get(*row_base_type));
+            auto row_length = row_type.body.length();
+            if (!row_length || row_type.body.kind != ebm::TypeKind::ARRAY || is_int_literal(ictx.get_kind(*row_index))) {
+                break;
+            }
+            MAYBE(row_index_str, ictx.visit(*row_index));
+            guard(row_index_str, row_length->value());
+            base_ref = *row_base;
+        }
+        guard(index_str, length->value());
+        return CODE(base_str.to_writer(), "[", index_str.to_writer(), "]");
+    };
+
     // `array[N]` or `roarray[N]` takes no `.length()`, so its size is the N of
     // its type.
     config.array_size_visitor = [](Context_Expression_ARRAY_SIZE& actx) -> expected<Result> {
@@ -939,6 +1011,7 @@ DEFINE_VISITOR(entry_before) {
             emit_name = *inner + emit_name;
         }
         CodeWriter w;
+        fctx.config().in_coroutine = suffix == "?";
         std::string qualified(emit_name);
         const bool free_function = is_nil(fctx.func_decl.parent_format);
         if (!free_function) {
@@ -1620,7 +1693,18 @@ DEFINE_VISITOR(entry_before) {
         if (!ns) {
             return pass;
         }
-        MAYBE(target, rctx.visit(rctx.read_data.target));
+        std::optional<Result> target_holder;
+        // The target may write statements before it (the index check of
+        // index_access_custom); they go before the read.
+        CodeWriter pre;
+        {
+            auto add = rctx.add_writer();
+            MAYBE(target_res, rctx.visit(rctx.read_data.target));
+            MAYBE(got, rctx.get_writer());
+            pre.write(std::move(got.get()));
+            target_holder = std::move(target_res);
+        }
+        auto& target = *target_holder;
         auto io_ = rctx.identifier(rctx.read_data.io_ref);
         auto nbytes = std::to_string(ns->first / 8);  // ns->first is the bit width
         auto fid = std::to_string(get_id(rctx.read_data.field));
@@ -1640,6 +1724,7 @@ DEFINE_VISITOR(entry_before) {
         // length = byte width. See ADR 0032.
         auto lbl = "ebmstok" + std::to_string(get_id(rctx.item_id));
         CodeWriter w;
+        w.write(std::move(pre));
         w.writeln(target.to_writer(), " = args.", io_, ".read_u",
                   std::to_string(ns->first), ns->second, "?()");
         w.writeln("while.", lbl, " true {");
