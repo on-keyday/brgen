@@ -1,5 +1,6 @@
 /*license*/
 #include "field_io.hpp"
+#include "follow.hpp"
 #include "int_bytes.hpp"
 #include "../node/build.h"
 #include "../node/util.h"
@@ -168,7 +169,7 @@ namespace brgen::nast::lowering {
                 if (!arg_type) {
                     return nullref;
                 }
-                if (!arg_type.as_any<ArrayType>()) {
+                if (!is_whole_array_value(c, arg_type)) {
                     whole = nullref;
                     element = args.expected;
                 }
@@ -330,6 +331,10 @@ namespace brgen::nast::lowering {
             s.order = fe && fe->endian == Endian::little ? Endian::little : Endian::big;
         }
         return s;
+    }
+
+    bool is_whole_array_value(Context& c, Node<Type> t) {
+        return t && (t.as_any<ArrayType>() || literal_bytes(c, t));
     }
 
     Node<Body> add_expected_check(Context& c, Node<Expr> target, Node<Body> body,

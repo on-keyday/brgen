@@ -14,6 +14,25 @@ format AllInRange:
 format AllWide:
     a :[2]u16(0x102)
 
+# 文字列は要素ごとではなく、配列全体の期待値
+format WholeString:
+    a :[4]u8("abcd")
+    :[2]u8("ef")
+format UnnamedEach:
+    :[2]u8(5)
+    :[2]u16(3)
+    n :u8
+
+# 下地の無い enum への変換は、値を切らない
+enum Open:
+    p = 1
+    r = 7
+format OpenEnum:
+    a :u64
+    b :u8
+    Open(a) == Open.p
+    Open(b) == Open.r
+
 # 負の定数は符号付き
 format ConstI8:
     x :i8

@@ -1336,6 +1336,13 @@ namespace {
                 }
                 return v;
             }
+            if (auto et = strip_wrappers(a, cast_type).as_any<EnumType>();
+                et && et.ref(a)->base && !et.ref(a)->base.ref(a)->base_type && v.r.is_int()) {
+                // 下地の無い enum は幅を持たないので、値を切らずにそのまま比べる。
+                Repr out = v.r;
+                out.enum_name.clear();
+                return Val{v.text, out, v.top, v.unary};
+            }
             auto to = repr_of_type(cast_type);
             to.enum_name.clear();  // 綴りは number のまま。enum の型へは代入の所で as を付ける
             if (to.k == Repr::K::bool_) {
@@ -1988,9 +1995,14 @@ namespace {
             if (rep.k == Repr::K::bool_) {
                 init = "false";
             }
-            if (rep.k != Repr::K::bytes && strip_wrappers(a, f.ref(a)->type).as_any<ArrayType>()) {
-                auto v = p.default_value(f.ref(a)->type);  // 要素まで在る配列
-                init = v ? *v : "[]";
+            if (auto arr = strip_wrappers(a, f.ref(a)->type).as_any<ArrayType>()) {
+                if (rep.k != Repr::K::bytes) {
+                    auto v = p.default_value(f.ref(a)->type);  // 要素まで在る配列
+                    init = v ? *v : "[]";
+                }
+                else if (auto n = const_uint(a, tables, arr.ref(a)->length)) {
+                    init = std::format("new Uint8Array({})", *n);
+                }
             }
             if (!rep.enum_name.empty()) {
                 init = std::format("{} as {}", init, rep.enum_name);
@@ -2001,13 +2013,12 @@ namespace {
         }
 
         // encode で名前の無い field の値。期待値があればそれ、無ければ 0。
-        Node<Expr> preset_target(Node<Field> f) {
+        expected<Node<Expr>> preset_target(Node<Field> f) {
             auto ref = temp_target(f);
             if (auto ex = field_args(a, f).expected) {
-                if (auto v = p.expr(ex)) {
-                    auto name = p.names.of(derived_name("pad", f));
-                    w.writeln(name, " = ", p.convert(*v, p.locals[name]), ";");
-                }
+                MAYBE(v, p.expr(ex));
+                auto name = p.names.of(derived_name("pad", f));
+                w.writeln(name, " = ", p.convert(v, p.locals[name]), ";");
             }
             return ref;
         }

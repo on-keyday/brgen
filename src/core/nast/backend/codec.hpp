@@ -362,6 +362,9 @@ namespace brgen::nast::backend::codec {
             // encode は数を確かめる。
             auto nbytes = b.bin(BinaryOp::mul, b.paren(count), b.lit(*width), b.int_type(64));
             if (!decode) {
+                if (!target) {
+                    return unexpect_loc_error(f, "encoding an array field without a name whose length is not a constant");
+                }
                 auto r = d().check_count(target, count);
                 if (!r) {
                     return r;
@@ -442,7 +445,7 @@ namespace brgen::nast::backend::codec {
             auto ex = field_args(a, f).expected;
             auto arr = strip_wrappers(a, f.ref(a)->type).template as_any<ArrayType>();
             auto t = ex ? strip_wrappers(a, ex.ref(a)->type) : Node<Type>{};
-            if (!ex || !arr || (t && t.template as_any<ArrayType>())) {
+            if (!ex || !arr || lowering::is_whole_array_value(lc, t)) {
                 return d().preset_target(f);
             }
             auto target = d().temp_target(f);

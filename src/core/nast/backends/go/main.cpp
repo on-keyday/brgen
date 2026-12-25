@@ -1773,12 +1773,21 @@ namespace {
         }
 
         // encode で名前の無い field の値。期待値があればそれ、無ければ 0。
-        Node<Expr> preset_target(Node<Field> f) {
+        expected<Node<Expr>> preset_target(Node<Field> f) {
             auto ref = temp_target(f);
             if (auto ex = field_args(a, f).expected) {
-                if (auto v = p.expr(ex)) {
-                    auto name = p.names.of(derived_name("pad", f));
-                    w.writeln(name, " = ", convert(*v, p.type_of(ex), p.locals[name]));
+                auto name = p.names.of(derived_name("pad", f));
+                auto to = p.locals[name];
+                MAYBE(str, p.string_text(ex));
+                if (str && to.starts_with("[]")) {
+                    w.writeln(name, " = []byte(", *str, ")");
+                }
+                else if (str && to.starts_with("[")) {
+                    w.writeln("copy(", name, "[:], ", *str, ")");  // 長さの違いは後の検査が断る
+                }
+                else {
+                    MAYBE(v, p.expr(ex));
+                    w.writeln(name, " = ", convert(v, p.type_of(ex), to));
                 }
             }
             return ref;
