@@ -259,6 +259,66 @@ DEFINE_VISITOR(entry_before) {
     // The `var`s of a function body: Wuffs wants all of them at the top. Shared by
     // function_body_prologue and struct_definition_close_wrapper (which moves a local
     // of a struct type into the struct; see lifted_locals).
+    // Does a function body assign to a field of its struct (`value = ...`,
+    // `self.a.b[i] = ...`, as an ASSIGNMENT or a FIELD_STORE)? Wuffs lets only an impure (`!`) func do that, both
+    // where it is declared and where it is called.
+    auto assigns_field = [](auto& c, ebm::StatementRef body) -> expected<bool> {
+        using namespace CODEGEN_NAMESPACE;
+        bool found = false;
+        auto writes_field = [&](ebm::ExpressionRef expr) {
+            for (;;) {
+                auto kind = c.get_kind(expr);
+                if (!kind) {
+                    return false;
+                }
+                if (*kind == ebm::ExpressionKind::SELF) {
+                    return true;
+                }
+                if (*kind == ebm::ExpressionKind::MEMBER_ACCESS || *kind == ebm::ExpressionKind::INDEX_ACCESS) {
+                    auto base = c.template get_field<"body.base">(expr);
+                    if (!base) {
+                        return false;
+                    }
+                    expr = *base;
+                    continue;
+                }
+                if (*kind == ebm::ExpressionKind::IDENTIFIER) {
+                    auto id = c.template get_field<"body.id">(expr);
+                    return id && c.get_kind(from_weak(*id)) == ebm::StatementKind::FIELD_DECL;
+                }
+                return false;
+            }
+        };
+        auto finder =
+            make_visitor<void>(c.visitor)
+                .name("WuffsFieldAssign")
+                .not_before_or_after()
+                .not_context("Type")
+                .on([&](auto&& self, Context_Statement_ASSIGNMENT& actx) -> expected<void> {
+                    if (writes_field(actx.target)) {
+                        found = true;
+                    }
+                    return {};
+                })
+                // A store into a field written as a statement (ADR 0032 marker).
+                .on([&](auto&& self, Context_Statement_FIELD_STORE& fctx) -> expected<void> {
+                    if (writes_field(fctx.field_store.target)) {
+                        found = true;
+                    }
+                    return {};
+                })
+                .on([&](auto&& self, Context_Statement_FUNCTION_DECL&) -> expected<void> {
+                    return {};  // only the body given, not the functions it names
+                })
+                .on([&](auto&& self, Context_Statement_STRUCT_DECL&) -> expected<void> {
+                    return {};
+                })
+                .on_default_traverse_children()
+                .build();
+        MAYBE_VOID(_, c.template visit<void>(finder, body));
+        return found;
+    };
+
     auto collect_hoisted = [native_scalar](auto& c, ebm::StatementRef body) -> expected<HoistedVars> {
         using namespace CODEGEN_NAMESPACE;
         HoistedVars result;
@@ -784,7 +844,7 @@ DEFINE_VISITOR(entry_before) {
 
     // pub func Struct.method[?|!](params) ret {
     config.function_definition_start_wrapper =
-        [&](Result return_type, std::string_view name, CodeWriter params,
+        [&, assigns_field](Result return_type, std::string_view name, CodeWriter params,
             Context_Statement_FUNCTION_DECL& fctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         std::string suffix;
@@ -794,6 +854,12 @@ DEFINE_VISITOR(entry_before) {
         }
         else if (is_setter_func(fctx.func_decl.kind)) {
             suffix = "!";  // mutates `this`
+        }
+        else {
+            MAYBE(mutates, assigns_field(fctx, fctx.func_decl.body));
+            if (mutates) {
+                suffix = "!";
+            }
         }
         auto ret_str = return_type.to_string();
         // PROPERTY_GETTER bodies return `this.ebm2wuffs_empty_buf[..0]` for the
@@ -2026,7 +2092,7 @@ DEFINE_VISITOR(entry_before) {
     // Wuffs requires named arguments (`callee(param: value)`) and a `?` suffix
     // when calling a coroutine (encode/decode). Resolve the callee to recover the
     // declared parameter names.
-    config.call_custom = [&](Context_Expression_CALL& cctx) -> expected<Result> {
+    config.call_custom = [&, assigns_field](Context_Expression_CALL& cctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         auto fn = cctx.get_field<"member.body.id.func_decl">(cctx.call_desc.callee);
         if (!fn) {
@@ -2056,6 +2122,15 @@ DEFINE_VISITOR(entry_before) {
         std::string suffix;
         if (fn && (fn->kind == ebm::FunctionKind::ENCODE || fn->kind == ebm::FunctionKind::DECODE)) {
             suffix = "?";
+        }
+        else if (fn && is_setter_func(fn->kind)) {
+            suffix = "!";  // as function_definition_start_wrapper declares it
+        }
+        else if (fn) {
+            MAYBE(mutates, assigns_field(cctx, fn->body));
+            if (mutates) {
+                suffix = "!";
+            }
         }
         CodeWriter w;
         w.write(callee.to_writer(), suffix, "(");
