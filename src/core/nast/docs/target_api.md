@@ -162,6 +162,8 @@
     `X_decode({view, offset})` / `X_encode({view, offset}, v)` を足す。既定の公開面には出さない
   - encode の失敗は `EncodeError extends Error { field }` (DecodeError と対)。number で正確に
     表せない整数は `RangeError`
+  - どの腕も宣言しない field を分岐の外から読むと、decode / encode の失敗 (`DecodeError` /
+    `EncodeError`)。fn の中で読んだ時は `RangeError`
   - enum の field の型は閉じた literal の union (ebm2ts と同じ)。知らない値も decode はするが、
     型の上では表れない
   - 「既存の値に読む」形 (決めたこと 3) は TS では出さない

@@ -580,7 +580,7 @@ namespace {
             if (absent_is_empty) {
                 return "(" + text + " ?? new Uint8Array(0))";
             }
-            text = std::format("present({}, {}, {})", text, js_string(where ? where() : ""), js_string(name));
+            text = std::format("present({}, {}, {}, {})", text, js_string(where ? where() : ""), js_string(name), in_function ? "RangeError" : error_class());
             return p->mixed ? std::format("BigInt({})", text) : text;
         }
 
@@ -2057,6 +2057,11 @@ namespace {
         }
 
         // ---- Walker の既定の無い口 ----
+
+        // 式の中の present() が、無ければ投げる。
+        Node<Expr> member_is_present(Node<Expr>) {
+            return nullref;
+        }
 
         expected<void> emit_statement(Node<Statement> s) {
             return p.stmt(w, s);
@@ -4028,9 +4033,10 @@ function safeInt(value: number, signed: boolean, field: string): number {
 )";
 
     constexpr std::string_view present_helper = R"(
-function present<T>(value: T | undefined, where: string, name: string): T {
+function present<T>(value: T | undefined, where: string, name: string, kind: typeof RangeError | typeof DecodeError | typeof EncodeError): T {
     if (value === undefined) {
-        throw new RangeError(`${where}: ${name} is not present in this value`);
+        const message = `${name} is not present in this value`;
+        throw kind === RangeError ? new RangeError(`${where}: ${message}`) : new (kind as typeof DecodeError)(where, message);
     }
     return value;
 }

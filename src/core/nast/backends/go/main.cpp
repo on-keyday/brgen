@@ -439,6 +439,7 @@ namespace {
         std::string type_of(Node<Expr> e);
         std::string literal_local_type(Node<Expr> value);
         Node<Expr> implicit_int(Node<Expr> e);
+        std::set<std::uint32_t> present_checks;  // 値が持つ腕を見る available() (present_text)
         expected<std::string> range_head(const std::string& name, Node<Range> range);
         Node<Format> format_value(Node<Expr> e);
         expected<std::string> expr(Node<Expr> e);
@@ -479,6 +480,8 @@ namespace {
     }
 
     // メソッドの Go での名前。fn_name と同じ規則に加えて、同じ型の上の名前
+        expected<std::string> present_text(Node<Expr> e);
+
     // (生成する口と、field の Go の名前) とぶつかれば `_` を足す。Go では field と
     // メソッドの同名はコンパイルエラーになる。
     std::string method_name(Arena& a, Node<Function> fn, Node<Format> owner) {
@@ -746,6 +749,24 @@ namespace {
         }
         if (auto lit = e.as_any<IntLiteral>()) {
             if (auto v = const_uint(a, tables, e)) {
+    // 分岐の外から読む field が在るか。条件をもう 1 度評価せず、値が持つ腕を見る。
+    expected<std::string> GoPrinter::present_text(Node<Expr> e) {
+        auto text = [&](const Place* p, std::string_view recv, std::string_view name, bool own) -> std::string {
+            if (!p || arm_var(*p, own) || !p->access || p->access->empty()) {
+                return "true";
+            }
+            return std::format("func() bool {{ _, ok := {}.{}(); return ok }}()", recv, field_name(name));
+        };
+        if (auto m = e.as_any<MemberAccess>()) {
+            auto base = m.ref(a)->base;
+            MAYBE(b, sub(base, precedence::postfix_base<GoPrec>()));
+            return text(member_place(m), b, ident_text(a, m.ref(a)->member), receivers.empty() && strip_paren(a, base).as_any<Self>());
+        }
+        auto name = e.as_any<Reference>().ref(a)->name;
+        auto* res = tables.table<Resolution>().get(name);
+        return text(place_of(res ? res->target : NodeAny{}), receivers.empty() ? std::string("t") : receivers.back(), ident_text(a, name), receivers.empty());
+    }
+
                 return std::format("{}", *v);
             }
             return std::string(lit.ref(a)->value);
@@ -1065,6 +1086,9 @@ namespace {
     // value を Go の型 want の値として綴る。固定長の配列をスライスとして渡すときは
     // 切り出す (`x[:]`)。切り出せるのはアドレスの取れる式だけ。
     std::string GoPrinter::narrow(std::string text, std::string_view go, Node<IntType> t, precedence::Need need) {
+            if (present_checks.contains(av.id())) {
+                return present_text(av.ref(a)->target);
+            }
         auto bits = t.ref(a)->bit_size;
         auto have = static_cast<std::size_t>(int_bits_of(go));
         if (have == 0) {
@@ -1920,6 +1944,15 @@ namespace {
             MAYBE(text, p.sub(count, precedence::operand_need<GoPrec>(BinaryOp::grater, precedence::Side::left)));
             if (p.type_of(count) != "uint64") {
                 text = "uint64(" + text + ")";
+        // 式の中では失敗を返せないので、読む前に確かめる。
+        Node<Expr> member_is_present(Node<Expr> e) {
+            auto av = a.make<Available>(e.ref(a).loc());
+            av->target = e;
+            av->type = builder(e).bool_type();
+            p.present_checks.insert(Node<Available>(av).id());
+            return av;
+        }
+
             }
             block(std::format("if {} > math.MaxInt/{}", text, *size), "return " + short_err());
             return {};

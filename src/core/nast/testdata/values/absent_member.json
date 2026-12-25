@@ -1,0 +1,13 @@
+[
+    ["AbsentLength", "01026162", {"kind": 1, "len": 2, "data": "6162"}],
+    ["AbsentLength", "02000161", {"kind": 2, "len": 1, "data": "61"}],
+    ["AbsentLength", "03", null],
+    ["AbsentLength", "0361", null],
+    ["AbsentGuarded", "010304", {"kind": 1, "n": 3, "size": 4}],
+    ["AbsentGuarded", "0004", {"kind": 0, "size": 4}],
+    ["AbsentGuarded", "010203", null],
+    ["AbsentGuarded", "070400", null],
+    ["AbsentAlways", "000001aa", {"kind": 0, "len": 1, "data": "aa"}],
+    ["AbsentInside", "010161bb", {"len": {"kind": 1, "len": 1, "data": "61"}, "data": "bb"}],
+    ["AbsentInside", "0300", null]
+]
