@@ -712,9 +712,6 @@ DEFINE_VISITOR(entry_before) {
         }
         MAYBE(size_str, get_size_str(ctx, ctx.read_data.size));
         const bool track_offset = !ctx.read_data.attribute.is_peek();
-        if (!track_offset && cand != BytesType::array) {
-            return unexpect_error("peek is supported only for a byte array of fixed size");
-        }
         CodeWriter w;
         if (cand == BytesType::array) {
             // Read only size_str bytes; the backing std::array may be larger (e.g. alignment padding).
@@ -748,6 +745,10 @@ DEFINE_VISITOR(entry_before) {
                 w.writeln("}");
                 if (track_offset) {
                     ebmcodegen::util::append_runtime_offset(ctx, ctx.read_data.io_ref, w, "_sz");
+                }
+                else {
+                    // a peek takes nothing
+                    w.writeln(io_name, ".reset(", io_name, ".offset() - _sz);");
                 }
             }
             w.writeln("}");

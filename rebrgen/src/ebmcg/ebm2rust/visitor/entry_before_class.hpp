@@ -979,7 +979,7 @@ DEFINE_VISITOR(entry_before) {
     };
     config.read_data_bytes_io_wrapper = [zero_copy](Context_Statement_READ_DATA& ctx, BytesType cand, Result target, std::string io_name) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
-        if (ctx.read_data.attribute.is_peek() && (ctx.read_data.lowered_statement() || cand != BytesType::array || !ctx.read_data.size.size())) {
+        if (ctx.read_data.attribute.is_peek() && (ctx.read_data.lowered_statement() || (cand == BytesType::array) != (ctx.read_data.size.size() != nullptr))) {
             // the reads it is lowered to do not know that they peek
             return unexpect_error("peek is supported only for a byte array of fixed size");
         }
@@ -1103,7 +1103,9 @@ DEFINE_VISITOR(entry_before) {
                     w.writeln("let _sz = ", size, " as usize;");
                     emit_direct_bounds_check("_sz");
                     w.writeln(target.to_writer(), " = Cow::Borrowed(&", io_name, "[", off_ref, "..", off_ref, "+_sz]);");
-                    w.writeln(off_ref, " += _sz;");
+                    if (track_offset) {  // a peek takes nothing
+                        w.writeln(off_ref, " += _sz;");
+                    }
                     append_offset(w, "_sz");
                     w.writeln("}");
                 }
@@ -1111,6 +1113,11 @@ DEFINE_VISITOR(entry_before) {
                     w.writeln("{");
                     w.writeln("let _sz = ", size, " as usize;");
                     ebm2rust::write_read_vec(w, io_name, std::string(zero_copy ? "" : "&mut ") + mut_target, ebm2rust::map_io_err(true, err_loc, is_async));
+                    if (!track_offset) {
+                        // A peek takes nothing. Its length comes from the remaining length,
+                        // for which the reader has to be Seek.
+                        w.writeln(is_async ? "tokio::io::AsyncSeekExt" : "std::io::Seek", "::seek(&mut *", io_name, ", std::io::SeekFrom::Current(-(_sz as i64)))", ebm2rust::map_io_err(true, err_loc, is_async), ";");
+                    }
                     append_offset(w, "_sz");
                     w.writeln("}");
                 }

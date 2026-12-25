@@ -69,6 +69,48 @@ DEFINE_VISITOR(Statement_READ_DATA) {
     const bool packed_target = ctx.read_data.lowered_statement() && is_packed_bit_field(ctx, ctx.read_data.target);
     if (ctx.read_data.attribute.is_peek()) {
         // a peek of anything but bytes is lowered to reads that do not know they peek
+        if (is_bytes_type(rctx, rctx.read_data.data_type) == BytesType::vector && ctx.read_data.size.ref()) {
+            // Its length comes from the remaining length, so the reader can seek
+            // (one that cannot is read to its end when that length is taken).
+            MAYBE(target, rctx.visit(rctx.read_data.target));
+            MAYBE(size_str, get_size_str(rctx, rctx.read_data.size));
+            auto io_ = std::string(rctx.identifier(rctx.read_data.io_ref));
+            CodeWriter w;
+            if (!ctx.config().io_strategy.is_reader_writer()) {
+                MAYBE(layer_str, get_identifier_layer_str(rctx, from_weak(rctx.read_data.field)));
+                ctx.config().imports.insert("errors");
+                w.writeln("if len(", io_, ") - ", offset_ref(io_), " < ", size_str, " {");
+                w.indent_writeln("return errors.New(\"not enough data to read for field \\\"", layer_str, "\\\"\")");
+                w.writeln("}");
+                w.writeln(target.to_writer(), " = ", io_, "[", offset_ref(io_), ":", offset_ref(io_), "+", size_str, "]");
+                return w;
+            }
+            ctx.config().imports.insert("io");
+            ctx.config().imports.insert("bytes");
+            w.writeln("{");
+            {
+                auto scope = w.indent_scope();
+                w.writeln("ahead := bytes.NewBuffer(nil)");  // grows with what is read
+                w.writeln("if _, err := io.CopyN(ahead, ", io_, ", int64(", size_str, ")); err != nil {");
+                MAYBE_VOID(returned, error_return(w, "ahead.Len() > 0"));
+                w.writeln("}");
+                std::string seeker = io_;
+                if (ctx.config().io_strategy.is_std_io()) {
+                    ctx.config().imports.insert("errors");
+                    seeker = "seeker";
+                    w.writeln("seeker, ok := ", io_, ".(io.Seeker)");
+                    w.writeln("if !ok {");
+                    w.indent_writeln("return errors.New(\"the reader cannot seek back\")");
+                    w.writeln("}");
+                }
+                w.writeln("if _, err := ", seeker, ".Seek(-int64(ahead.Len()), io.SeekCurrent); err != nil {");
+                w.indent_writeln("return err");
+                w.writeln("}");
+                w.writeln(target.to_writer(), " = ahead.Bytes()");
+            }
+            w.writeln("}");
+            return w;
+        }
         if (is_bytes_type(rctx, rctx.read_data.data_type) != BytesType::array || !ctx.read_data.size.size()) {
             return unexpect_error("peek is supported only for a byte array of fixed size");
         }
