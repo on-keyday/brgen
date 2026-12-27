@@ -76,6 +76,10 @@ std::uint64_t kept_vector_limit = 4096;
 // a const is computed with ideal numbers, where the tilde operators and the
 // typed literal of a shift are rejected. See binary_op_custom.
 bool in_const_value = false;
+// The name of the function (`fn`, not a coroutine, getter or setter) being
+// written, if one is: an index computed in it is refused (ADR 0063). See
+// index_access_custom.
+std::optional<std::string> pure_function;
 // Set while writing the body of a coroutine (`?` func), which can return a
 // status from anywhere. See index_access_custom.
 bool in_coroutine = false;

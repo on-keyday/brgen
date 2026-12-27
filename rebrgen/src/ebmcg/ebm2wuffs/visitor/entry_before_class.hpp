@@ -1393,6 +1393,30 @@ DEFINE_VISITOR(entry_before) {
             }
         }
         if (!ictx.config().in_coroutine) {
+            // A function (`fn`) that is not a coroutine cannot fail. An index
+            // into it that is computed (`data[i + 1]`) is not proved by the
+            // prover after a check of the source (`i + 2 < data.length`:
+            // `~mod+` wraps), so it is refused where it is (ADR 0063). A name
+            // or a literal is left to the checks of the source.
+            if (auto& fn = ictx.config().pure_function) {
+                auto index_ref = ictx.index;
+                while (ictx.get_kind(index_ref) == ebm::ExpressionKind::TYPE_CAST) {
+                    auto inner = ictx.get_field<"type_cast_desc.source_expr">(index_ref);
+                    if (!inner) {
+                        break;
+                    }
+                    index_ref = *inner;
+                }
+                auto index_kind = ictx.get_kind(index_ref);
+                if (index_kind && *index_kind != ebm::ExpressionKind::IDENTIFIER && !is_int_literal(index_kind)) {
+                    std::string where;
+                    if (auto loc = get_visitor(ictx).module_.get_debug_loc(to_any_ref(ictx.item_id))) {
+                        where = std::format(" (line {}, column {})", loc->line.value(), loc->column.value());
+                    }
+                    return unexpect_error("wuffs: an index computed in the function {}{} is not proved to be inside the array: Wuffs cannot prove it after the check of the source, and a function that is not a coroutine cannot fail (ADR 0063)",
+                                          *fn, where);
+                }
+            }
             return pass;
         }
         auto base_type = ictx.get_field<"body.type">(ictx.base);
@@ -2025,6 +2049,10 @@ DEFINE_VISITOR(entry_before) {
         }
         CodeWriter w;
         fctx.config().in_coroutine = suffix == "?";
+        fctx.config().pure_function.reset();
+        if (suffix.empty() && (fctx.func_decl.kind == ebm::FunctionKind::NORMAL || fctx.func_decl.kind == ebm::FunctionKind::METHOD)) {
+            fctx.config().pure_function = std::string(fctx.identifier());
+        }
         std::string qualified(emit_name);
         const bool free_function = is_nil(fctx.func_decl.parent_format);
         if (!free_function) {
