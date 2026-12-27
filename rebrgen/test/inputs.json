@@ -6700,6 +6700,14 @@
         "hex": true
     },
     {
+        "name": "netlink_newroute",
+        "binary": "$WORK_DIR/test/binary_data/netlink_neigh/newroute.dat",
+        "format_name": "NetLinkMessage",
+        "source": "$WORK_DIR/../example/netlink.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
         "name": "subrange_rest_fixed_exact",
         "binary": "$WORK_DIR/test/binary_data/subrange_rest/fixed_exact.dat",
         "format_name": "RestFixed",
