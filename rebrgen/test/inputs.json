@@ -13778,5 +13778,101 @@
         "source": "$WORK_DIR/../example/tzdb.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "qcow2_v2",
+        "binary": "$WORK_DIR/test/binary_data/qcow2/qcow2_v2.dat",
+        "format_name": "Qcow2HeaderV2Prefix",
+        "source": "$WORK_DIR/../example/qcow2.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "qcow2_wrong_version",
+        "binary": "$WORK_DIR/test/binary_data/qcow2/qcow2_wrong_version.dat",
+        "format_name": "Qcow2HeaderV2Prefix",
+        "source": "$WORK_DIR/../example/qcow2.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "qcow2_wrong_backing_file_size",
+        "binary": "$WORK_DIR/test/binary_data/qcow2/qcow2_wrong_backing_file_size.dat",
+        "format_name": "Qcow2HeaderV2Prefix",
+        "source": "$WORK_DIR/../example/qcow2.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "qcow2_wrong_cluster_bits",
+        "binary": "$WORK_DIR/test/binary_data/qcow2/qcow2_wrong_cluster_bits.dat",
+        "format_name": "Qcow2HeaderV2Prefix",
+        "source": "$WORK_DIR/../example/qcow2.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "qcow2_wrong_crypt_method",
+        "binary": "$WORK_DIR/test/binary_data/qcow2/qcow2_wrong_crypt_method.dat",
+        "format_name": "Qcow2HeaderV2Prefix",
+        "source": "$WORK_DIR/../example/qcow2.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "qcow2_wrong_l1_offset",
+        "binary": "$WORK_DIR/test/binary_data/qcow2/qcow2_wrong_l1_offset.dat",
+        "format_name": "Qcow2HeaderV2Prefix",
+        "source": "$WORK_DIR/../example/qcow2.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "qcow2_v3",
+        "binary": "$WORK_DIR/test/binary_data/qcow2/qcow2_v3.dat",
+        "format_name": "Qcow2HeaderV3Extras",
+        "source": "$WORK_DIR/../example/qcow2.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "qcow2_wrong_incompatible",
+        "binary": "$WORK_DIR/test/binary_data/qcow2/qcow2_wrong_incompatible.dat",
+        "format_name": "Qcow2HeaderV3Extras",
+        "source": "$WORK_DIR/../example/qcow2.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "qcow2_wrong_raw_external",
+        "binary": "$WORK_DIR/test/binary_data/qcow2/qcow2_wrong_raw_external.dat",
+        "format_name": "Qcow2HeaderV3Extras",
+        "source": "$WORK_DIR/../example/qcow2.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "qcow2_wrong_refcount_order",
+        "binary": "$WORK_DIR/test/binary_data/qcow2/qcow2_wrong_refcount_order.dat",
+        "format_name": "Qcow2HeaderV3Extras",
+        "source": "$WORK_DIR/../example/qcow2.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "qcow2_wrong_header_short",
+        "binary": "$WORK_DIR/test/binary_data/qcow2/qcow2_wrong_header_short.dat",
+        "format_name": "Qcow2HeaderV3Extras",
+        "source": "$WORK_DIR/../example/qcow2.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "qcow2_wrong_header_length",
+        "binary": "$WORK_DIR/test/binary_data/qcow2/qcow2_wrong_header_length.dat",
+        "format_name": "Qcow2HeaderV3Extras",
+        "source": "$WORK_DIR/../example/qcow2.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]

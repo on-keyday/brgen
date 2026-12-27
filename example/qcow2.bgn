@@ -11,22 +11,33 @@ format Qcow2HeaderV2Prefix:
     # §1 File Header, common portion for v2 and v3. v2 stops here at 72 bytes.
     magic :u32(QCOW2_MAGIC)
     version :u32                             # 2 or 3
+    version == 2 || version == 3
     backing_file_offset :u64                 # 0 = no backing file
     backing_file_size :u32                   # byte length of the backing-file-name string
+    backing_file_offset == 0 || backing_file_size <= 1023
     cluster_bits :u32                        # cluster_size_bytes = 1 << cluster_bits; typical 16 → 64 KiB
+    cluster_bits >= 9 && cluster_bits < 64
     size :u64                                # virtual disk size in bytes
     crypt_method :u32                        # 0 = none, 1 = AES (qcow2 legacy), 2 = LUKS (v3)
+    crypt_method <= 2
     l1_size :u32                             # number of L1 table entries
     l1_table_offset :u64
+    l1_table_offset % (u64(1) << cluster_bits) == 0
     refcount_table_offset :u64
+    refcount_table_offset % (u64(1) << cluster_bits) == 0
     refcount_table_clusters :u32             # byte count / cluster_size
     nb_snapshots :u32
     snapshots_offset :u64
+    snapshots_offset % (u64(1) << cluster_bits) == 0
 
 format Qcow2HeaderV3Extras:
     # §1 Fields present ONLY in v3+ images (follow Qcow2HeaderV2Prefix when version >= 3).
-    incompatible_features :u64               # bits: 0=dirty, 1=corrupt, 2=external_data, 3=compression_type
+    incompatible_features :u64               # bits: 0=dirty, 1=corrupt, 2=external_data, 3=compression_type, 4=extended_l2
+    incompatible_features < 32               # an image with an unknown bit must not be opened
     compatible_features :u64                 # bits: 0=lazy_refcounts
-    autoclear_features :u64                  # bits automatically cleared by older tools
+    autoclear_features :u64                  # bits automatically cleared by older tools: 0=bitmaps, 1=raw_external_data
+    (autoclear_features & 2) == 0 || (incompatible_features & 4) != 0 # raw_external_data needs external_data
     refcount_order :u32                      # log2 of refcount entry width in bits; default 4 → 16-bit entries
+    refcount_order <= 6
     header_length :u32                       # total size of this header in bytes; ≥ 104 for v3
+    header_length >= 104 && header_length % 8 == 0
