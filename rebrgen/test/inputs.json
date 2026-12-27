@@ -14850,5 +14850,29 @@
         "source": "$WORK_DIR/src/test/imported_names.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "append_constant_value",
+        "binary": "$WORK_DIR/test/binary_data/append_constant/value.dat",
+        "format_name": "AppendConstant",
+        "source": "$WORK_DIR/src/test/append_constant.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "append_constant_zero",
+        "binary": "$WORK_DIR/test/binary_data/append_constant/zero.dat",
+        "format_name": "AppendConstant",
+        "source": "$WORK_DIR/src/test/append_constant.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "append_constant_max",
+        "binary": "$WORK_DIR/test/binary_data/append_constant/max.dat",
+        "format_name": "AppendConstant",
+        "source": "$WORK_DIR/src/test/append_constant.bgn",
+        "failure_case": false,
+        "hex": true
     }
 ]
