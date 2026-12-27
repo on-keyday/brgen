@@ -10906,5 +10906,37 @@
         "source": "$WORK_DIR/../example/ipfix.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "hsrp_hello",
+        "binary": "$WORK_DIR/test/binary_data/hsrp/hsrp_hello.dat",
+        "format_name": "HSRPPacket",
+        "source": "$WORK_DIR/../example/hsrp.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "hsrp_resign",
+        "binary": "$WORK_DIR/test/binary_data/hsrp/hsrp_resign.dat",
+        "format_name": "HSRPPacket",
+        "source": "$WORK_DIR/../example/hsrp.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "hsrp_wrong_version",
+        "binary": "$WORK_DIR/test/binary_data/hsrp/hsrp_wrong_version.dat",
+        "format_name": "HSRPPacket",
+        "source": "$WORK_DIR/../example/hsrp.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "hsrp_wrong_hold_time",
+        "binary": "$WORK_DIR/test/binary_data/hsrp/hsrp_wrong_hold_time.dat",
+        "format_name": "HSRPPacket",
+        "source": "$WORK_DIR/../example/hsrp.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]

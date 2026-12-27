@@ -1,0 +1,1 @@
+00 00 10 0a 0a 78 01 00 63 69 73 63 6f 00 00 00 c0 a8 01 01  # the hold time is not greater than the hello time (RFC 2281, 5.1)
