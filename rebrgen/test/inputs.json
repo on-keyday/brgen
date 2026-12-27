@@ -7098,5 +7098,37 @@
         "source": "$WORK_DIR/../example/sctp.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "stun_request",
+        "binary": "$WORK_DIR/test/binary_data/stun/stun_request.dat",
+        "format_name": "StunPacket",
+        "source": "$WORK_DIR/../example/stun.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "stun_response",
+        "binary": "$WORK_DIR/test/binary_data/stun/stun_response.dat",
+        "format_name": "StunPacket",
+        "source": "$WORK_DIR/../example/stun.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "stun_error",
+        "binary": "$WORK_DIR/test/binary_data/stun/stun_error.dat",
+        "format_name": "StunPacket",
+        "source": "$WORK_DIR/../example/stun.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "stun_mapped_address_long",
+        "binary": "$WORK_DIR/test/binary_data/stun/stun_mapped_address_long.dat",
+        "format_name": "StunPacket",
+        "source": "$WORK_DIR/../example/stun.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]
