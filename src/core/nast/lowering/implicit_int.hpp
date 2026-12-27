@@ -27,6 +27,10 @@
 
 namespace brgen::nast::lowering {
 
+    // t が指す format。分岐の中で宣言した field の型 (UnionType) なら、それを持つ分岐の
+    // 全部で同じ format の時だけ。format でなければ null。
+    Node<Format> format_of_type(Context& c, Node<Type> t);
+
     // fmt の cast method (元の is_cast に当たるもの)。宣言の順。
     std::vector<Node<Function>> cast_methods(Context& c, Node<Format> fmt);
 

@@ -659,6 +659,14 @@ namespace {
             return format_of(a, e.ref(a)->type);
         }
 
+        // 変換 (`u64(x)`) の元が format の値なら、その format。分岐の中の field も含む。
+        Node<Format> converted_format(Node<Expr> e) {
+            if (!e || !e.ref(a)->type || implicit_int(e)) {
+                return nullref;
+            }
+            return lowering::format_of_type(lc, e.ref(a)->type);
+        }
+
         // 数 (長さ・回数) として使う式。整数でなければ断る。what (`array length`) を
         // 渡した所に来た format の値は、cast method を選べなかった理由を付けて断る
         // (選べれば implicit_int が呼び出しに置き換えている)。
@@ -1480,10 +1488,10 @@ namespace {
                 return unexpect_loc_error(e, "conversion with other than one argument");
             }
             auto value = args->arguments[0].ref(a)->value;
-            if (auto f = format_value(value); f && cast_enum) {
+            if (auto f = converted_format(value); f && cast_enum) {
                 return unexpect_loc_error(e, "conversion of a value of format {} to {}", name_of(a, f), name_of(a, cast_enum));
             }
-            if (auto f = format_value(value); f && format_of(a, cast_type) != f) {
+            if (auto f = converted_format(value); f && format_of(a, cast_type) != f) {
                 MAYBE(to, type_name(cast_type));
                 return unexpect_loc_error(e, "conversion of a value of format {} to {}", name_of(a, f), to);
             }

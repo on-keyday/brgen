@@ -136,3 +136,14 @@ fn wide(x :u8) -> bool:
 format UsesFn: # ? calls fn wide, which was skipped: 134:12: available(x,u16) is always false: the type of x is u8
     a :u8
     wide(a) == true
+
+# cast method の無い format の値の変換。分岐の中の field でも断る。
+format NoCast:
+    x :u16
+
+format ConvertsArm:
+    kind :u8
+    if kind == 0:
+        v :NoCast
+    if kind == 0:
+        SignedMax(v) == SignedMax.a # ! conversion of a value of format NoCast to SignedMax

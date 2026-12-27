@@ -9,12 +9,29 @@
 
 namespace brgen::nast::lowering {
 
-    namespace {
-        Node<Format> format_of_type(Context& c, Node<Type> t) {
-            auto st = t ? strip_wrappers(c.a, t).as_any<StructType>() : Node<StructType>{};
-            return st ? st.ref(c.a)->base.as_any<Format>() : Node<Format>{};
+    Node<Format> format_of_type(Context& c, Node<Type> t) {
+        t = t ? strip_wrappers(c.a, t) : t;
+        if (auto u = t.as_any<UnionType>()) {
+            // 分岐の中で宣言した field。どの分岐でも同じ format ならその format として扱う。
+            Node<Format> common;
+            for (auto& cand : u.ref(c.a)->candidates) {
+                auto field = cand.ref(c.a)->field;
+                if (!field) {
+                    continue;  // この分岐には無い
+                }
+                auto fmt = format_of_type(c, field.ref(c.a)->type);
+                if (!fmt || (common && fmt != common)) {
+                    return nullref;
+                }
+                common = fmt;
+            }
+            return common;
         }
+        auto st = t.as_any<StructType>();
+        return st ? st.ref(c.a)->base.as_any<Format>() : Node<Format>{};
+    }
 
+    namespace {
         Node<IntType> int_type(Context& c, Node<Type> t) {
             return t ? strip_wrappers(c.a, t).as_any<IntType>() : Node<IntType>{};
         }

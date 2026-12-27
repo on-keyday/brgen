@@ -525,6 +525,7 @@ namespace {
         Node<Expr> implicit_int(Node<Expr> e);
         expected<std::string> range_head(const std::string& name, Node<Range> range);
         Node<Format> format_value(Node<Expr> e);
+        Node<Format> converted_format(Node<Expr> e);
         expected<std::string> expr(Node<Expr> e);
         // need の場所に e を綴る。
         expected<std::string> sub(Node<Expr> e, precedence::Need need) {
@@ -655,6 +656,14 @@ namespace {
         }
         auto* got = tables.table<LoweredImplicitInt>().get(e);
         return got ? got->expr : nullref;
+    }
+
+    // 変換 (`u64(x)`) の元が format の値なら、その format。分岐の中の field も含む。
+    Node<Format> GoPrinter::converted_format(Node<Expr> e) {
+        if (!e || !e.ref(a)->type || implicit_int(e)) {
+            return nullref;
+        }
+        return lowering::format_of_type(lc, e.ref(a)->type);
     }
 
     // e が format の値で、lowering/implicit_int が整数として読む所に拾っていなければ、その
@@ -1137,7 +1146,7 @@ namespace {
             }
             auto value = args->arguments[0].ref(a)->value;
             MAYBE(to, type_name(c.ref(a)->type));
-            if (auto f = format_value(value); f && format_of(a, c.ref(a)->type) != f) {
+            if (auto f = converted_format(value); f && format_of(a, c.ref(a)->type) != f) {
                 return unexpect_loc_error(e, "conversion of a value of format {} to {}", name_of(a, f), to);
             }
             if (auto why = native_float_cast && backend::codec::float_bits(a, c.ref(a)->type) ? std::nullopt : backend::codec::const_out_of_range(a, tables, value, c.ref(a)->type)) {
@@ -1195,7 +1204,7 @@ namespace {
                     return unexpect_loc_error(e, "conversion with other than one argument");
                 }
                 auto arg = args->arguments[0].ref(a)->value;
-                if (auto f = format_value(arg)) {
+                if (auto f = converted_format(arg)) {
                     return unexpect_loc_error(e, "conversion of a value of format {} to {}", name_of(a, f), name_of(a, en));
                 }
                 if (type_of(arg).starts_with("float") && !(en.ref(a)->base_type)) {
