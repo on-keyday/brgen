@@ -2246,6 +2246,34 @@ DEFINE_VISITOR(entry_before) {
                 return CODE("this.", name, "(a: ", left.to_writer(), ", b: ", right.to_writer(), ")");
             }
         }
+        // An unsigned / or %: Wuffs divides only by what it proves positive,
+        // and takes no fact from the left of an `and` (`d != 0 && n % d == 1`)
+        // or from the check of ADR 0056 before the division. The divisor is
+        // taken as at least 1, which it is wherever the division is reached.
+        // A literal, the size of a type and a const are left as they are.
+        if ((bctx.bop == ebm::BinaryOp::div || bctx.bop == ebm::BinaryOp::mod) && !bctx.config().in_const_value) {
+            auto kind = bctx.get_field<"body.kind">(bctx.type);
+            auto divisor_kind = bctx.get_kind(bctx.right);
+            bool known = is_int_literal(divisor_kind) || (divisor_kind && *divisor_kind == ebm::ExpressionKind::SIZEOF);
+            if (divisor_kind && *divisor_kind == ebm::ExpressionKind::IDENTIFIER) {
+                auto id = bctx.get_field<"body.id">(bctx.right);
+                auto var = id ? bctx.get_field<"var_decl">(from_weak(*id)) : nullptr;
+                known = var && var->decl_kind() == ebm::VariableDeclKind::CONSTANT;
+            }
+            if (kind && (*kind == ebm::TypeKind::UINT || *kind == ebm::TypeKind::USIZE) && !known) {
+                MAYBE(left, bctx.visit(bctx.left));
+                MAYBE(right, bctx.visit(bctx.right));
+                // Wuffs calls a method on a name (`this.d`), not on `(x + y)` or
+                // on a number: another divisor is left as it is.
+                auto r = right.to_string();
+                const bool name = !r.empty() && !(r[0] >= '0' && r[0] <= '9') && std::all_of(r.begin(), r.end(), [](char c) {
+                    return c == '_' || c == '.' || (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z');
+                });
+                if (name) {
+                    return CODE("(", left.to_writer(), " ", to_string(bctx.bop), " ", r, ".max(no_less_than: 1))");
+                }
+            }
+        }
         // A signed + or -: Wuffs has no `~mod` on a signed type, and a plain
         // operator in the type of the operands is not proved free of overflow.
         // The operands are taken to base.i64 and added there, where a sum or
