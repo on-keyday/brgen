@@ -101,7 +101,11 @@ func members(v reflect.Value, out map[string]any) {
 			switch inner.Kind() {
 			case reflect.Struct:
 				if f.Kind() == reflect.Struct && noheapUnion.MatchString(f.Type().Name()) {
-					continue // it holds every variant; the getters give the members of the active one
+					// it holds every variant; the getters give the members of the active one
+					if needsState(reflect.PointerTo(t)) {
+						out["#unread"] = 1
+					}
+					continue
 				}
 				members(inner, out)
 				continue
@@ -124,6 +128,17 @@ func members(v reflect.Value, out map[string]any) {
 			out["?"+m.Name] = d
 		}
 	}
+}
+
+// needsState reports whether t has a getter that cannot be called here, because it takes a state.
+func needsState(t reflect.Type) bool {
+	for i := 0; i < t.NumMethod(); i++ {
+		m := t.Method(i)
+		if m.Type.NumIn() > 1 && m.Type.NumOut() == 1 && m.Type.Out(0).Kind() == reflect.Pointer && !strings.HasSuffix(m.Name, "_impl") {
+			return true
+		}
+	}
+	return false
 }
 
 func guard(res *result, phase string, f func() error) (ok bool) {
