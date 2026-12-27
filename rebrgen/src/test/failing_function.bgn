@@ -80,6 +80,7 @@ format FailLength:
 
 format FailLoop:
     n :u8
+    n < 128 # half(i) of an u8 is always less than 128: the loop would not end
     sum :u8
     fn check() -> u8:
         total := u8(0)
