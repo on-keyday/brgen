@@ -15,7 +15,8 @@ format TableDumpV4:
     view_number :u16
     sequence_number :u16
     prefix :[4]u8
-    prefix_length :u8
+    prefix_length :u8 # in bits
+    prefix_length <= 32
     status :u8
     originated_time :u32
     peer_ip :[4]u8
@@ -27,7 +28,8 @@ format TableDumpV6:
     view_number :u16
     sequence_number :u16
     prefix :[16]u8
-    prefix_length :u8
+    prefix_length :u8 # in bits
+    prefix_length <= 128
     status :u8
     originated_time :u32
     peer_ip :[16]u8
@@ -59,14 +61,15 @@ format PeerEntry:
 format AfiSpecificRIB:
     sequence_number :u32
     prefix_length :u8 # in bits
+    prefix_length <= 128
     prefix_length_in_bytes ::= (prefix_length + 7) / 8
     prefix :[prefix_length_in_bytes]u8
     entry_count :u16
     entries :[entry_count]RIBEntry
 
 format ReachabilityInfo:
-    prefix_length :u8
-    prefix_length_in_bytes ::= (prefix_length + 7) / 8
+    prefix_length :u8 # in bits
+    prefix_length_in_bytes ::= (u16(prefix_length) + 7) / 8
     prefix :[prefix_length_in_bytes]u8
 
 format GenericRIB:
@@ -88,6 +91,7 @@ format BGP4MPStateChange:
     local_as :u16
     interface_index :u16
     address_family :u16
+    address_family == 1 || address_family == 2 # IPv4, IPv6
     if address_family == 1:
         peer_ip :[4]u8
         local_ip :[4]u8
@@ -102,6 +106,7 @@ format BGP4MPMessage:
     local_as :u16
     interface_index :u16
     address_family :u16
+    address_family == 1 || address_family == 2 # IPv4, IPv6
     if address_family == 1:
         peer_ip :[4]u8
         local_ip :[4]u8
@@ -115,6 +120,7 @@ format BGP4MPMessageAs4:
     local_as :u32
     interface_index :u16
     address_family :u16
+    address_family == 1 || address_family == 2 # IPv4, IPv6
     if address_family == 1:
         peer_ip :[4]u8
         local_ip :[4]u8
@@ -128,6 +134,7 @@ format BGP4MPStateChangeAs4:
     local_as :u32
     interface_index :u16
     address_family :u16
+    address_family == 1 || address_family == 2 # IPv4, IPv6
     if address_family == 1:
         peer_ip :[4]u8
         local_ip :[4]u8
@@ -139,6 +146,7 @@ format BGP4MPStateChangeAs4:
 
 format OSPFv3Type:
     address_family :u16
+    address_family == 1 || address_family == 2 # IPv4, IPv6
     if address_family == 1:
         remote_ip :[4]u8
         local_ip :[4]u8

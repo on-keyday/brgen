@@ -1,0 +1,1 @@
+00 00 00 01 00 00 00  # a prefix of 0 bits and no entries (RFC 6396, 4.3.2)

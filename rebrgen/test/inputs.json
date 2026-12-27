@@ -12986,5 +12986,109 @@
         "source": "$WORK_DIR/../example/dnssec.bgn",
         "failure_case": false,
         "hex": true
+    },
+    {
+        "name": "mrt_header",
+        "binary": "$WORK_DIR/test/binary_data/mrt/mrt_header.dat",
+        "format_name": "MRTHeader",
+        "source": "$WORK_DIR/../example/mrt.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "mrt_table_dump_v4",
+        "binary": "$WORK_DIR/test/binary_data/mrt/mrt_table_dump_v4.dat",
+        "format_name": "TableDumpV4",
+        "source": "$WORK_DIR/../example/mrt.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "mrt_wrong_table_dump_v4_prefix",
+        "binary": "$WORK_DIR/test/binary_data/mrt/mrt_wrong_table_dump_v4_prefix.dat",
+        "format_name": "TableDumpV4",
+        "source": "$WORK_DIR/../example/mrt.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "mrt_wrong_table_dump_v6_prefix",
+        "binary": "$WORK_DIR/test/binary_data/mrt/mrt_wrong_table_dump_v6_prefix.dat",
+        "format_name": "TableDumpV6",
+        "source": "$WORK_DIR/../example/mrt.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "mrt_peer_index_table",
+        "binary": "$WORK_DIR/test/binary_data/mrt/mrt_peer_index_table.dat",
+        "format_name": "PeerIndexTable",
+        "source": "$WORK_DIR/../example/mrt.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "mrt_rib",
+        "binary": "$WORK_DIR/test/binary_data/mrt/mrt_rib.dat",
+        "format_name": "AfiSpecificRIB",
+        "source": "$WORK_DIR/../example/mrt.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "mrt_rib_default_route",
+        "binary": "$WORK_DIR/test/binary_data/mrt/mrt_rib_default_route.dat",
+        "format_name": "AfiSpecificRIB",
+        "source": "$WORK_DIR/../example/mrt.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "mrt_wrong_rib_prefix",
+        "binary": "$WORK_DIR/test/binary_data/mrt/mrt_wrong_rib_prefix.dat",
+        "format_name": "AfiSpecificRIB",
+        "source": "$WORK_DIR/../example/mrt.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "mrt_generic_rib_long",
+        "binary": "$WORK_DIR/test/binary_data/mrt/mrt_generic_rib_long.dat",
+        "format_name": "GenericRIB",
+        "source": "$WORK_DIR/../example/mrt.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "mrt_state_change_v6",
+        "binary": "$WORK_DIR/test/binary_data/mrt/mrt_state_change_v6.dat",
+        "format_name": "BGP4MPStateChange",
+        "source": "$WORK_DIR/../example/mrt.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "mrt_message_as4",
+        "binary": "$WORK_DIR/test/binary_data/mrt/mrt_message_as4.dat",
+        "format_name": "BGP4MPMessageAs4",
+        "source": "$WORK_DIR/../example/mrt.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "mrt_wrong_message_family",
+        "binary": "$WORK_DIR/test/binary_data/mrt/mrt_wrong_message_family.dat",
+        "format_name": "BGP4MPMessage",
+        "source": "$WORK_DIR/../example/mrt.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "mrt_ospfv3",
+        "binary": "$WORK_DIR/test/binary_data/mrt/mrt_ospfv3.dat",
+        "format_name": "OSPFv3Type",
+        "source": "$WORK_DIR/../example/mrt.bgn",
+        "failure_case": false,
+        "hex": true
     }
 ]
