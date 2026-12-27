@@ -1,0 +1,12 @@
+# an IPv4 fragment (RFC 791 3.1): MF 1 and the largest Fragment Offset, 8191 (13 bits), with 8 octets of data
+45 # Version 4, IHL 5
+b8 # DSCP 46, ECN 0
+00 1c # Total Length: 20 + 8
+1c 46 # Identification
+3f ff # Flags: reserved 0, DF 0, MF 1; Fragment Offset 0x1fff
+40 # TTL 64
+11 # Protocol: UDP
+31 98 # Header Checksum
+c0 00 02 01 # Source 192.0.2.1
+c6 33 64 07 # Destination 198.51.100.7
+70 69 6e 67 70 6f 6e 67 # data: "pingpong"

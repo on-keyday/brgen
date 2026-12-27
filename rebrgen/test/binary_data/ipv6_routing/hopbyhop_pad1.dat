@@ -1,0 +1,5 @@
+# an IPv6 Hop-by-Hop Options header of 8 octets (RFC 8200 4.3) padded with a Pad1 and a PadN (RFC 8200 4.2)
+3a # Next Header: ICMPv6
+00 # Hdr Ext Len: 0 (8 octets)
+00 # Pad1: one octet, no length and no data
+01 03 00 00 00 # PadN, Opt Data Len 3

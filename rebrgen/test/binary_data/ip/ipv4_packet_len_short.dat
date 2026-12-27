@@ -1,0 +1,11 @@
+# failure: Total Length 16, less than the header of IHL 5 * 4 = 20 octets (RFC 791 3.1: Total Length includes the header)
+45 # Version 4, IHL 5
+b8 # DSCP 46, ECN 0
+00 10 # Total Length: 16
+1c 46 # Identification
+40 00 # Flags: reserved 0, DF 1, MF 0; Fragment Offset 0
+40 # TTL 64
+11 # Protocol: UDP
+31 a3 # Header Checksum
+c0 00 02 01 # Source 192.0.2.1
+c6 33 64 07 # Destination 198.51.100.7

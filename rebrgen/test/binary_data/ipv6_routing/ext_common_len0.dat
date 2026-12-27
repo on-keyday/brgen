@@ -1,0 +1,4 @@
+# an IPv6 Destination Options header of the smallest size, 8 octets (RFC 8200 4.6), read as IPv6ExtCommon
+3b # Next Header: No Next Header
+00 # Hdr Ext Len: 0
+01 04 00 00 00 00 # PadN, Opt Data Len 4
