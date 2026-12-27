@@ -658,6 +658,15 @@ DEFINE_VISITOR(entry_before) {
     auto& config = ctx.config();
     const bool is_js = ts_is_javascript(ctx);
     const bool use_bigint = ts_use_bigint(ctx);
+    // The position is counted in a number, and input.offset is a u64
+    config.get_stream_offset_custom = [use_bigint](Context_Expression_GET_STREAM_OFFSET& octx) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        if (!use_bigint || is_nil(octx.lowered_expr.id) || !ts_is_bigint_type(octx, octx.type)) {
+            return pass;
+        }
+        MAYBE(position, octx.visit(octx.lowered_expr.id));
+        return CODE("BigInt(", position.to_writer(), ")");
+    };
 
     // Block / statement framing
     config.begin_block = "{";
