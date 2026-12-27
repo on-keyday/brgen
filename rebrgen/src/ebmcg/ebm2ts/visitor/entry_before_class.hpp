@@ -221,7 +221,9 @@ namespace CODEGEN_NAMESPACE {
 
     // `{a: 0, b: [], ...}`: an object literal with every stored field of the
     // struct at its default value.
-    inline expected<CodeWriter> ts_struct_init_literal(auto& ctx, const auto& struct_ref) {
+    // deep: a field that is a struct gets its fields too, and not `{}`. A decode function written in
+    // the .bgn can store to a part of a field; any other one replaces the whole field.
+    inline expected<CodeWriter> ts_struct_init_literal(auto& ctx, const auto& struct_ref, bool deep = false) {
         CodeWriter init;
         init.write("{");
         bool first = true;
@@ -235,12 +237,24 @@ namespace CODEGEN_NAMESPACE {
                         return {};
                     }
                     auto field_name = ctx.identifier(field_stmt);
-                    MAYBE(default_, as_DEFAULT_VALUE(ctx, fd.field_type));
+                    const ebm::WeakStatementRef* nested = nullptr;
+                    if (deep && ctx.is(ebm::TypeKind::STRUCT, fd.field_type)) {
+                        nested = ctx.template get_field<"body.id">(fd.field_type);
+                    }
+                    CodeWriter default_;
+                    if (nested) {
+                        MAYBE(literal, ts_struct_init_literal(ctx, from_weak(*nested), true));
+                        default_ = CODE("(", literal, ts_is_javascript(ctx) ? std::string() : std::format(" as {}", ctx.identifier(*nested)), ")");
+                    }
+                    else {
+                        MAYBE(default_value, as_DEFAULT_VALUE(ctx, fd.field_type));
+                        default_ = default_value.to_writer();
+                    }
                     if (!first) {
                         init.write(", ");
                     }
                     first = false;
-                    init.write(field_name, ": ", default_.to_writer());
+                    init.write(field_name, ": ", default_);
                     return {};
                 }));
         }
@@ -978,7 +992,7 @@ DEFINE_VISITOR(entry_before) {
             // init for wrappers; declare with `const` (with the proper
             // per-field default) for the underlying impl/non-wrapper form.
             const bool is_wrapper = fctx.func_decl.attribute.is_wrapper();
-            MAYBE(init, ts_struct_init_literal(fctx, fctx.func_decl.parent_format));
+            MAYBE(init, ts_struct_init_literal(fctx, fctx.func_decl.parent_format, fctx.func_decl.attribute.is_user_defined()));
             const char* let_or_const = is_wrapper ? "let" : "const";
             if (is_js) {
                 w.writeln(export_, "function ", fname, "(", params, ") {");
@@ -1079,7 +1093,8 @@ DEFINE_VISITOR(entry_before) {
             // initializes a variant struct, so its fields need their defaults here
             // (`{}` would leave a list undefined, and appending to it throws).
             MAYBE(variant, ictx.get_field<"body.id">(expect_expr.body.type));
-            MAYBE(init, ts_struct_init_literal(ictx, from_weak(variant)));
+            const bool own_decode = ictx.get_field<"func_decl.attribute.is_user_defined">(ictx.init_check.related_function) == true;
+            MAYBE(init, ts_struct_init_literal(ictx, from_weak(variant), own_decode));
             w.writeln("if (", field_txt.to_writer(), " == null) {");
             if (is_js) {
                 w.indent_writeln(field_txt.to_writer(), " = ", init, ";");
