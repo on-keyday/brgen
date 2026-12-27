@@ -1,0 +1,1 @@
+1b 82 02 01 02 03  # two frames of 60 ms, the longest duration (RFC 6716, 3.2.5)

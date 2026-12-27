@@ -14082,5 +14082,69 @@
         "source": "$WORK_DIR/../example/media/opus.bgn",
         "failure_case": false,
         "hex": true
+    },
+    {
+        "name": "opus_code1",
+        "binary": "$WORK_DIR/test/binary_data/opus/opus_code1.dat",
+        "format_name": "OpusPacket",
+        "source": "$WORK_DIR/../example/media/opus.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "opus_code2",
+        "binary": "$WORK_DIR/test/binary_data/opus/opus_code2.dat",
+        "format_name": "OpusPacket",
+        "source": "$WORK_DIR/../example/media/opus.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "opus_code3_cbr",
+        "binary": "$WORK_DIR/test/binary_data/opus/opus_code3_cbr.dat",
+        "format_name": "OpusPacket",
+        "source": "$WORK_DIR/../example/media/opus.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "opus_code3_vbr",
+        "binary": "$WORK_DIR/test/binary_data/opus/opus_code3_vbr.dat",
+        "format_name": "OpusPacket",
+        "source": "$WORK_DIR/../example/media/opus.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "opus_wrong_code1",
+        "binary": "$WORK_DIR/test/binary_data/opus/opus_wrong_code1.dat",
+        "format_name": "OpusPacket",
+        "source": "$WORK_DIR/../example/media/opus.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "opus_wrong_code2",
+        "binary": "$WORK_DIR/test/binary_data/opus/opus_wrong_code2.dat",
+        "format_name": "OpusPacket",
+        "source": "$WORK_DIR/../example/media/opus.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "opus_wrong_duration",
+        "binary": "$WORK_DIR/test/binary_data/opus/opus_wrong_duration.dat",
+        "format_name": "OpusPacket",
+        "source": "$WORK_DIR/../example/media/opus.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "opus_wrong_vbr",
+        "binary": "$WORK_DIR/test/binary_data/opus/opus_wrong_vbr.dat",
+        "format_name": "OpusPacket",
+        "source": "$WORK_DIR/../example/media/opus.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]

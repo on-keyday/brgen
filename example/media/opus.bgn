@@ -1,5 +1,5 @@
-# source: RFC 7845 §5 (Ogg Encapsulation for Opus, fetched 2026-04-24)
-# scope: Opus Identification Header (OpusHead) + Comment Header (OpusTags) packets as carried inside the first two Ogg pages of an Ogg Opus stream
+# source: RFC 7845 §5 (Ogg Encapsulation for Opus, fetched 2026-04-24), RFC 6716 §3 (Internal Framing)
+# scope: Opus Identification Header (OpusHead) + Comment Header (OpusTags) packets as carried inside the first two Ogg pages of an Ogg Opus stream; framing of an audio packet
 # out-of-scope: Ogg page framing (covered in example/media/ogg.bgn); per-frame CELT / SILK bitstream; self-delimiting framing (RFC 6716 Appendix B); Channel Mapping Family 1 / 2 / 255 / 256 specifics beyond the table size itself
 # note: Despite Ogg's default big-endian page headers, the Opus header packets use LITTLE-ENDIAN for all multi-byte fields per RFC 7845 §5.1 / §5.2.
 config.url = "https://datatracker.ietf.org/doc/html/rfc7845"
@@ -63,3 +63,105 @@ format OpusTagsPacket:
     user_comment_list_length :u32
     comments :[user_comment_list_length]OpusTagsComment
     binary :[..]u8                   # padding, or other data if the lowest bit of the first octet is 1
+
+# --- Framing of an audio packet (RFC 6716 §3) ---
+
+format OpusTOC:
+    # §3.1 The TOC Byte
+    input.bit_order = config.bit_order.msb
+    configuration :u5                # mode, bandwidth and frame size (Table 2)
+    stereo :u1
+    code :u2                         # 0: one frame, 1: two of equal size, 2: two, 3: a signaled number
+
+format OpusFrameLength:
+    # §3.2.1 Frame Length Coding: 0..1275
+    first :u8
+    if first >= 252:
+        second :u8
+
+    fn size() -> u32:
+        if first >= 252:
+            return u32(second) * 4 + u32(first)
+        return u32(first)
+
+format OpusPaddingLength:
+    # §3.2.5: 255 stands for 254 octets of padding, and one more length follows
+    full :u32                        # the number of the octets with the value 255
+    last :u8                         # the octet after them, 0..254
+
+    fn encode():
+        if last == 255:
+            error("the last octet of the padding length is 255")
+        for i in full:
+            output.put(u8(255))
+        output.put(last)
+
+    fn decode():
+        data := input.get(u8)
+        full = 0
+        for data == 255:
+            full += 1
+            data = input.get(u8)
+        last = data
+
+    fn size() -> u64:
+        return u64(full) * 254 + u64(last)
+
+# The duration of a frame in units of 2.5 ms (Table 2)
+fn opusFrameDuration(configuration :u8) -> u32:
+    size := configuration % 4
+    if configuration >= 16:
+        return u32(1) << size
+    if configuration >= 12:
+        return u32(4) << (configuration % 2)
+    if size == 3:
+        return 24
+    return u32(4) << size
+
+format OpusPacketCode3:
+    # §3.2.5 A Signaled Number of Frames in the Packet
+    input.bit_order = config.bit_order.msb
+    vbr :u1
+    has_padding :u1
+    frame_count :u6
+    frame_count != 0
+    if has_padding == 1:
+        padding_length :OpusPaddingLength
+    lengths :[u32(vbr) * (u32(frame_count) - 1)]OpusFrameLength # not for the last frame
+    data :[..]u8                     # the frames, and then the padding
+
+    fn isValid() -> bool:
+        rest := u64(data.length)
+        if has_padding == 1:
+            padding := padding_length.size()
+            if padding > rest:
+                return false
+            rest -= padding
+        if vbr == 0:
+            return rest % u64(frame_count) == 0 && rest / u64(frame_count) <= 1275
+        for i in lengths.length:
+            size := u64(lengths[i].size())
+            if size > rest:
+                return false
+            rest -= size
+        return rest <= 1275          # the last frame
+    isValid() == true
+
+format OpusPacket:
+    toc :OpusTOC
+    match toc.code:
+        0:
+            frame :[..]u8
+            frame.length <= 1275
+        1:
+            equal_frames :[..]u8     # two frames of equal size
+            equal_frames.length % 2 == 0 && equal_frames.length <= 2550
+        2:
+            length1 :OpusFrameLength
+            frame1 :[length1.size()]u8
+            frame2 :[..]u8
+            frame2.length <= 1275
+        3:
+            code3 :OpusPacketCode3
+            # at most 120 ms
+            u32(code3.frame_count) * opusFrameDuration(u8(toc.configuration)) <= 48
