@@ -1664,6 +1664,22 @@
         "hex": true
     },
     {
+        "name": "one_bit_mid_byte_msb",
+        "binary": "$WORK_DIR/test/binary_data/one_bit_mid_byte_msb.dat",
+        "format_name": "OneBitMsbList",
+        "source": "$WORK_DIR/src/test/one_bit_mid_byte.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "one_bit_mid_byte_lsb",
+        "binary": "$WORK_DIR/test/binary_data/one_bit_mid_byte_lsb.dat",
+        "format_name": "OneBitLsbList",
+        "source": "$WORK_DIR/src/test/one_bit_mid_byte.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
         "name": "signed_plain_minus_one",
         "binary": "$WORK_DIR/test/binary_data/signed_bit_field/plain_minus_one.dat",
         "format_name": "SignedPlain",

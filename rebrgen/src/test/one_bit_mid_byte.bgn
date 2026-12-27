@@ -1,0 +1,39 @@
+# A field of one bit that starts in the middle of a byte, inside a branch of a group of
+# bits, so its place is known only at run time. Its value decides whether a mark follows
+# (the count of the bytes after the group).
+format OneBitMsb:
+    kind :u2
+    if kind == 1:
+        pad :u3
+        flag :u1
+        rest :u2
+        marks :[flag == 1 ? 1 : 0]u8
+    elif kind == 2:
+        wide :u5
+        low :u1
+        marks2 :[low == 1 ? 1 : 0]u8
+    else:
+        other :u6
+    end :u8(0xAF)
+
+format OneBitMsbList:
+    values :[..]OneBitMsb
+
+format OneBitLsb:
+    input.bit_order = config.bit_order.lsb
+    kind :u2
+    if kind == 1:
+        pad :u3
+        flag :u1
+        rest :u2
+        marks :[flag == 1 ? 1 : 0]u8
+    elif kind == 2:
+        wide :u5
+        low :u1
+        marks2 :[low == 1 ? 1 : 0]u8
+    else:
+        other :u6
+    end :u8(0xAF)
+
+format OneBitLsbList:
+    values :[..]OneBitLsb
