@@ -598,6 +598,27 @@ namespace ebmgen {
         return found;
     }
 
+    // The block of an alternative. The struct of a branch of a match has the branch as its base,
+    // but the structs of the blocks of an if (then, elif, else) all have the if: the block is the
+    // one whose struct is s.
+    static std::shared_ptr<ast::Node> alternative_block(const std::shared_ptr<ast::StructType>& s) {
+        auto base = s->base.lock();
+        auto cur = ast::as<ast::If>(base);
+        while (cur) {
+            if (cur->then && cur->then->struct_type == s) {
+                return cur->then;
+            }
+            if (auto els = ast::as<ast::IndentBlock>(cur->els)) {
+                if (els->struct_type == s) {
+                    return cur->els;
+                }
+                break;
+            }
+            cur = ast::as<ast::If>(cur->els);
+        }
+        return base;
+    }
+
     expected<std::optional<std::pair<ebm::StatementRef, ebm::ExpressionRef>>> handle_variant_alternative(ConverterContext& ctx, const std::shared_ptr<ast::StructType>& s) {
         if (ctx.state().get_current_generate_type() == ebm::GenerateType::Normal) {
             return std::nullopt;
@@ -613,7 +634,7 @@ namespace ebmgen {
             // another alternative left in the union is not written and is not seen through the
             // getters, which look at the tag first.
             // (the struct of the alternative may still be under conversion, so this looks at the .bgn)
-            if (!reads_or_writes_field(s->base.lock())) {
+            if (!reads_or_writes_field(alternative_block(s))) {
                 return std::nullopt;
             }
         }
