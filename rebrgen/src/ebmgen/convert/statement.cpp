@@ -2211,6 +2211,17 @@ namespace ebmgen {
             field_decl.field_type = type_ref;
             field_decl.is_state_variable(node->is_state_variable);
             if (auto locked = node->belong_struct.lock(); locked && node->belong.lock()) {
+                // A field in a function other than encode/decode: its struct is the body of the
+                // function, and nothing reads or writes it.
+                if (auto fn = ast::as<ast::Function>(locked->base.lock())) {
+                    return unexpect_error(
+                        "{}: field {} in fn {} is not supported: only encode and decode read or write a field; "
+                        "use `{} := <expression>` for a local value, or put the field in the format",
+                        std::format("{}:{}", ctx.state().get_source_file(node->loc.file), node->loc.line),
+                        node->ident ? node->ident->ident : std::string("(no name)"),
+                        fn->ident ? fn->ident->ident : std::string("(no name)"),
+                        node->ident ? node->ident->ident : std::string("x"));
+                }
                 MAYBE(parent_member_ref, ctx.get_statement_converter().convert_struct_decl(locked));
                 field_decl.parent_struct = to_weak(parent_member_ref);
             }

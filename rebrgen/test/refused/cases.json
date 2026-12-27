@@ -92,5 +92,12 @@
         "source": "cases/error_in_value_fn.bgn",
         "tool": "ebmgen",
         "message": "error(...) in a function that returns a value (BOOL) is not supported"
+    },
+    {
+        "name": "field_in_value_fn",
+        "source": "cases/field_in_value_fn.bgn",
+        "tool": "ebmgen",
+        "message": "field p in fn f is not supported",
+        "line": 5
     }
 ]
