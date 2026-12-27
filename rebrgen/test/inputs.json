@@ -14690,5 +14690,29 @@
         "source": "$WORK_DIR/src/test/read_into_element.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "compound_assign_state",
+        "binary": "$WORK_DIR/test/binary_data/compound_assign/compound_assign_state.dat",
+        "format_name": "CompoundAssignState",
+        "source": "$WORK_DIR/src/test/compound_assign.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "compound_assign_state_wrong",
+        "binary": "$WORK_DIR/test/binary_data/compound_assign/compound_assign_state_wrong.dat",
+        "format_name": "CompoundAssignState",
+        "source": "$WORK_DIR/src/test/compound_assign.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "compound_assign_element",
+        "binary": "$WORK_DIR/test/binary_data/compound_assign/compound_assign_element.dat",
+        "format_name": "CompoundAssignElement",
+        "source": "$WORK_DIR/src/test/compound_assign.bgn",
+        "failure_case": false,
+        "hex": true
     }
 ]

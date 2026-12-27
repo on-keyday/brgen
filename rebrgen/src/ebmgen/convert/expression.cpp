@@ -905,10 +905,16 @@ namespace ebmgen {
             return *field;
         }
         ebm::ExpressionBody body;
-        if (!node->expr_type) {
+        auto expr_type = node->expr_type;
+        if (auto binary = ast::as<ast::Binary>(node); !expr_type && binary && ast::is_assign_op(binary->op)) {
+            // The type of an assignment to `x` is void; that to `x.y` or `x[i]` has none.
+            // The operation is in the type of the target either way.
+            expr_type = binary->left->expr_type;
+        }
+        if (!expr_type) {
             return unexpect_error("{}", message_without_type(ctx, node));
         }
-        EBMA_CONVERT_TYPE(type_ref, node->expr_type);
+        EBMA_CONVERT_TYPE(type_ref, expr_type);
         body.type = type_ref;
 
         expected<void> result = unexpect_error("Unsupported expression type: {}", node_type_to_string(node->node_type));
