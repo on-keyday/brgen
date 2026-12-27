@@ -1,1 +1,1 @@
-00 01 00 00 00 01 00 01 00 00 00 01 0a 00 00 01 0a 00 00 02 ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff 00 13 04  # a KEEPALIVE (RFC 6396, 4.4.3)
+65 00 00 00 00 10 00 07 00 00 00 27 00 01 00 00 00 01 00 01 00 00 00 01 0a 00 00 01 0a 00 00 02 ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff 00 13 04  # a KEEPALIVE that was sent (RFC 6396, 4.4.6)
