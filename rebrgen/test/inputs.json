@@ -7178,5 +7178,37 @@
         "source": "$WORK_DIR/../example/ospfv3.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "ospfv2_header_password",
+        "binary": "$WORK_DIR/test/binary_data/ospfv2/ospfv2_header_password.dat",
+        "format_name": "OSPFHeader",
+        "source": "$WORK_DIR/../example/ospfv2.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "ospfv2_header_cryptographic",
+        "binary": "$WORK_DIR/test/binary_data/ospfv2/ospfv2_header_cryptographic.dat",
+        "format_name": "OSPFHeader",
+        "source": "$WORK_DIR/../example/ospfv2.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "ospfv2_link_state_request",
+        "binary": "$WORK_DIR/test/binary_data/ospfv2/ospfv2_link_state_request.dat",
+        "format_name": "LinkStateRequest",
+        "source": "$WORK_DIR/../example/ospfv2.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "ospfv2_link_state_acknowledgement",
+        "binary": "$WORK_DIR/test/binary_data/ospfv2/ospfv2_link_state_acknowledgement.dat",
+        "format_name": "LinkStateAcknowledgement",
+        "source": "$WORK_DIR/../example/ospfv2.bgn",
+        "failure_case": false,
+        "hex": true
     }
 ]

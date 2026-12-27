@@ -12,8 +12,12 @@ format OSPFHeader:
     router_id :u32
     area_id :u32
     check_sum :u16
-    auth_type :u8
-    authentication :AuthData
+    auth_type :u16
+    # RFC 2328 D.3: AuthData is the layout with cryptographic authentication; the 64 bits are not examined
+    # with null authentication (D.1) and are a password with simple password authentication (D.2)
+    match auth_type:
+        2 => authentication :AuthData
+        .. => authentication_data :[8]u8
 
 format Options:
     reserved1 :u2(0)
@@ -45,16 +49,19 @@ format DatabaseDescription:
     link_state_headers :[..]u8
 
 format LinkStateRequest:
+    requests :[..]RequestedLSA # RFC 2328 A.3.4
+
+format RequestedLSA:
     link_state_type :u32
     link_state_id :u32
-    advertising_router :[..]u32
+    advertising_router :u32
 
 format LinkStateUpdate:
     num_links :u32
     link_state_headers :[num_links]LSA
 
 format LinkStateAcknowledgement:
-    link_state_header :LSAHeader
+    link_state_header :[..]LSAHeader # RFC 2328 A.3.6: a list
 
 format LSAHeader:
     ls_age :u16
