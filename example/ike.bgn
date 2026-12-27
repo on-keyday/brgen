@@ -1,9 +1,11 @@
 
 format IKEHeader:
     initiators_spi :u64
+    initiators_spi != 0
     responders_spi :u64
     next_payload :u8
     major_version :u4
+    major_version == 2
     minor_version :u4
     exchange_type :u8
     reserved1 :u2
@@ -12,13 +14,15 @@ format IKEHeader:
     initiator :u1
     reserved2 :u3
     message_id :u32
-    length :u32
+    length :u32 # of the message, with this header
+    length >= 28
 
 format GenericPayloadHeader:
     next_payload :u8
     critical :u1
     reserved :u7
-    payload_length :u16
+    payload_length :u16 # with this header
+    payload_length >= 4
 
 format GenericPayload:
     header :GenericPayloadHeader

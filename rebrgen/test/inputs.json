@@ -11242,5 +11242,77 @@
         "source": "$WORK_DIR/../example/pcep.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "ike_sa_init",
+        "binary": "$WORK_DIR/test/binary_data/ike/ike_sa_init.dat",
+        "format_name": "IKEHeader",
+        "source": "$WORK_DIR/../example/ike.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "ike_minor_version",
+        "binary": "$WORK_DIR/test/binary_data/ike/ike_minor_version.dat",
+        "format_name": "IKEHeader",
+        "source": "$WORK_DIR/../example/ike.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "ike_reserved_flags",
+        "binary": "$WORK_DIR/test/binary_data/ike/ike_reserved_flags.dat",
+        "format_name": "IKEHeader",
+        "source": "$WORK_DIR/../example/ike.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "ike_wrong_initiator_spi",
+        "binary": "$WORK_DIR/test/binary_data/ike/ike_wrong_initiator_spi.dat",
+        "format_name": "IKEHeader",
+        "source": "$WORK_DIR/../example/ike.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "ike_wrong_major_version",
+        "binary": "$WORK_DIR/test/binary_data/ike/ike_wrong_major_version.dat",
+        "format_name": "IKEHeader",
+        "source": "$WORK_DIR/../example/ike.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "ike_wrong_length",
+        "binary": "$WORK_DIR/test/binary_data/ike/ike_wrong_length.dat",
+        "format_name": "IKEHeader",
+        "source": "$WORK_DIR/../example/ike.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "ike_payload",
+        "binary": "$WORK_DIR/test/binary_data/ike/ike_payload.dat",
+        "format_name": "GenericPayload",
+        "source": "$WORK_DIR/../example/ike.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "ike_payload_empty",
+        "binary": "$WORK_DIR/test/binary_data/ike/ike_payload_empty.dat",
+        "format_name": "GenericPayload",
+        "source": "$WORK_DIR/../example/ike.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "ike_wrong_payload_length",
+        "binary": "$WORK_DIR/test/binary_data/ike/ike_wrong_payload_length.dat",
+        "format_name": "GenericPayload",
+        "source": "$WORK_DIR/../example/ike.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]
