@@ -40,8 +40,8 @@ format DosDate:
 
 
 format DosDateTime:
-    date :DosDate
     time :DosTime
+    date :DosDate
 
 enum CompressionMethod:
     :u16
