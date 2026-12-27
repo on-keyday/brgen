@@ -129,6 +129,7 @@ namespace brgen::nast {
         for (auto& mod : p.modules) {
             typer.run(mod);
         }
+        typer.replace_bit_casts(p.modules);
         done(opt, Stage::type);
 
         if (!wants(opt, Stage::evaluate)) {

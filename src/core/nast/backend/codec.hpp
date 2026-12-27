@@ -11,6 +11,9 @@
 #include "../node/util.h"
 #include "../parse/unparse.h"
 
+#include <bit>
+#include <cmath>
+#include <limits>
 #include <map>
 #include <set>
 #include <utility>
@@ -109,6 +112,76 @@ namespace brgen::nast::backend::codec {
     // 無限大に丸まる最小の値。
     constexpr std::string_view float_end(std::size_t bits) {
         return bits == 16 ? "65520" : "3.4028235677973366e38";
+    }
+
+    // 浮動小数の値として決まる式 (from_bits(定数) と、その変換) の値。
+    inline std::optional<double> const_float(Arena& a, SideTables& tables, Node<Expr> e, int depth = 0) {
+        e = strip_paren(a, e);
+        if (depth > 16) {
+            return std::nullopt;  // 自分を指す定数
+        }
+        if (auto ref = e.as_any<Reference>()) {
+            auto* r = tables.table<Resolution>().get(ref.ref(a)->name);
+            auto def = r ? r->target.as_any<VariableDefinition>() : Node<VariableDefinition>{};
+            return def && def.ref(a)->op == BinaryOp::const_assign ? const_float(a, tables, def.ref(a)->value, depth + 1) : std::nullopt;
+        }
+        const auto bits = e ? float_bits(a, e.ref(a)->type) : 0;
+        if (auto bc = e.as_any<BitCast>(); bc && bits) {
+            auto v = const_uint(a, tables, strip_paren(a, bc.ref(a)->target));
+            if (!v) {
+                return std::nullopt;
+            }
+            if (bits == 64) {
+                return std::bit_cast<double>(*v);
+            }
+            if (bits == 32) {
+                return std::bit_cast<float>(std::uint32_t(*v));
+            }
+            const int exponent = *v >> 10 & 0x1f;
+            const double fraction = double(*v & 0x3ff);
+            const double x = exponent == 0x1f ? (fraction ? std::numeric_limits<double>::quiet_NaN() : std::numeric_limits<double>::infinity())
+                             : exponent       ? std::ldexp(1024 + fraction, exponent - 25)
+                                              : std::ldexp(fraction, -24);
+            return *v & 0x8000 ? -x : x;
+        }
+        if (auto c = e.as_any<Cast>(); c && bits && c.ref(a)->arguments.ref(a)->arguments.size() == 1) {
+            auto value = c.ref(a)->arguments.ref(a)->arguments[0].ref(a)->value;
+            auto v = const_float(a, tables, value, depth + 1);
+            if (!v || !std::isfinite(*v) || bits == 64) {
+                return v;
+            }
+            if (bits == 32) {
+                return std::abs(*v) >= 0x1.ffffffp127 ? std::nullopt : std::optional<double>(float(*v));
+            }
+            if (std::abs(*v) >= 65520) {
+                return std::nullopt;
+            }
+            const int exponent = *v == 0 ? -14 : std::max(std::ilogb(*v), -14);
+            return std::ldexp(std::nearbyint(std::ldexp(*v, 10 - exponent)), exponent - 10);
+        }
+        return std::nullopt;
+    }
+
+    // 定数 value を to に変換すると範囲を超えるなら、その理由 (ADR 0058)。
+    inline std::optional<std::string> const_out_of_range(Arena& a, SideTables& tables, Node<Expr> value, Node<Type> to) {
+        auto bad = [&](std::string type) { return std::format("{} does not fit in {}", unparse_node(a, strip_paren(a, value)), type); };
+        auto v = const_float(a, tables, value);
+        if (const auto bits = float_bits(a, to)) {
+            auto n = const_int(a, tables, strip_paren(a, value));
+            if ((bits == 16 && n && n->magnitude >= 65520) ||
+                (bits < 64 && v && std::isfinite(*v) && std::abs(*v) >= (bits == 16 ? 65520 : 0x1.ffffffp127))) {
+                return bad(std::format("f{}", bits));
+            }
+            return std::nullopt;
+        }
+        auto it = strip_wrappers(a, to).as_any<IntType>();
+        if (!it || !v) {
+            return std::nullopt;
+        }
+        const bool sign = it.ref(a)->is_signed;
+        const double end = std::ldexp(1.0, int(it.ref(a)->bit_size - sign));
+        const double x = std::trunc(*v);
+        return x < end && x >= (sign ? -end : 0) ? std::nullopt : std::optional(bad(std::format("{}{}", sign ? "i" : "u", it.ref(a)->bit_size)));
     }
 
     template <class Derived>

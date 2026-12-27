@@ -1074,6 +1074,30 @@ namespace {
             auto t = int_type_of(a, u.ref(a)->target.ref(a)->type);
             return t && (minus || !t.ref(a)->is_signed) ? narrow(text, go, t, need) : text;
         }
+        if (auto bc = e.as_any<BitCast>()) {
+            auto target = bc.ref(a)->target;
+            if (auto bits = backend::codec::float_bits(a, bc.ref(a)->type)) {
+                MAYBE(v, as_type(target, std::format("uint{}", bits)));
+                if (bits != 16) {
+                    return std::format("math.Float{}frombits({})", bits, v);
+                }
+                return "func(h uint32) float32 { "
+                       "v := math.Float32frombits(h&0x7fff<<13) * (1 << 112); "
+                       "if h&0x7c00 == 0x7c00 { v = math.Float32frombits(h&0x3ff<<13 | 0x7f800000) }; "
+                       "return math.Float32frombits(math.Float32bits(v) | h&0x8000<<16) }(uint32(" + v + "))";
+            }
+            const auto bits = backend::codec::float_bits(a, target.ref(a)->type);
+            MAYBE(v, as_type(target, bits == 64 ? "float64" : "float32"));
+            if (bits != 16) {
+                return std::format("math.Float{}bits({})", bits, v);
+            }
+            return "func(x float32) uint16 { "
+                   "v := math.Float32bits(x); h := v >> 16 & 0x8000; v &= 0x7fffffff; "
+                   "if v > 0x7f800000 { h |= 0x7c00 | v>>13&0x3ff; if h&0x3ff == 0 { h |= 0x200 }; return uint16(h) }; "
+                   "if v >= 0x477ff000 { return uint16(h | 0x7c00) }; "
+                   "if v >= 0x38800000 { return uint16(h | (v-0x38000000+0xfff+v>>13&1)>>13) }; "
+                   "return uint16(h | uint32(math.RoundToEven(float64(math.Float32frombits(v))*(1<<24)))) }(" + v + ")";
+        }
         if (auto c = e.as_any<Cast>()) {
             auto args = c.ref(a)->arguments.ref(a);
             if (!args || args->arguments.size() != 1) {
@@ -1083,6 +1107,9 @@ namespace {
             MAYBE(to, type_name(c.ref(a)->type));
             if (auto f = format_value(value); f && format_of(a, c.ref(a)->type) != f) {
                 return unexpect_loc_error(e, "conversion of a value of format {} to {}", name_of(a, f), to);
+            }
+            if (auto why = native_float_cast && backend::codec::float_bits(a, c.ref(a)->type) ? std::nullopt : backend::codec::const_out_of_range(a, tables, value, c.ref(a)->type)) {
+                return unexpect_loc_error(value, "{}", *why);
             }
             if (auto it = strip_wrappers(a, c.ref(a)->type).as_any<IntType>()) {
                 // Go は、収まらない定数の変換をコンパイルエラーにする。
@@ -1101,9 +1128,6 @@ namespace {
                 // f16 は float32 で持つので、f16 の値へ自分で丸める。近い方 (真ん中は偶数)、65520 から先は無限大。
                 if (native_float_cast) {
                     return "float32(" + v + ")";
-                }
-                if (auto n = const_int(a, tables, strip_paren(a, value)); n && n->magnitude >= 65520) {
-                    return unexpect_loc_error(value, "{} does not fit in f16", n->text());
                 }
                 return "func(x float64) float32 { "
                        "if x != x || math.IsInf(x, 0) { return float32(x) }; "
@@ -4859,9 +4883,9 @@ NAST_BACKEND_ENTRY(GoConfig) {
                 skip(std::format("skipped constant {}: {}", k.name, k.text.error().message));
                 continue;
             }
-            // 三項 (即時の関数) は Go の定数にならないので var にする。
+            // 三項 (即時の関数) と package math の関数は Go の定数にならないので var にする。
             const_body.writeln();
-            const_body.writeln(k.text->find("func()") == std::string::npos ? "const " : "var ", k.name, " = ", *k.text);
+            const_body.writeln(k.text->find("func(") == std::string::npos && k.text->find("math.") == std::string::npos ? "const " : "var ", k.name, " = ", *k.text);
         }
         // 飛ばした宣言を使うものを落とす。落とすと次が出るので止まるまで。
         for (bool changed = true; changed;) {

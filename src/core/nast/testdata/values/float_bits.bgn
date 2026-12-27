@@ -1,0 +1,80 @@
+# from_bits and to_bits take the bits of a floating point value, and do not convert the number.
+
+format Bits:
+    raw :u32
+    x := f32.from_bits(raw)
+    n :i32
+    n == i32(x)
+    b := x.to_bits()
+    b == raw
+
+format Bits64:
+    high :u32
+    low :u32
+    x :f64
+    x == f64.from_bits(u64(high) << 32 | u64(low))
+    x.to_bits() == u64(high) << 32 | u64(low)
+
+format Bits16:
+    raw :u16
+    x :f32
+    x == f32(f16.from_bits(raw))
+    f16.from_bits(raw).to_bits() == raw
+
+# the order of the bytes belongs to the field
+format Order:
+    x :fl32
+    y :fb16
+    b :u32
+    b == x.to_bits()
+    h :u16
+    h == y.to_bits()
+
+INFINITY ::= f32.from_bits(0x7F800000)
+
+format Constants:
+    one :f32
+    one == f32.from_bits(0x3f800000)
+    inf :f32
+    inf == INFINITY
+    half :f16
+    half == f16.from_bits(0x7C00)
+
+fn sign(x :f32) -> bool:
+    return x.to_bits() >> 31 == 1
+
+format InFn:
+    x :f32
+    s :u8
+    sign(x) == (s != 0)
+
+format Swapped:
+    raw :u32
+    x := f64(f32.from_bits((raw >> 16) | (raw << 16)))
+    y :f64
+    y == x
+
+format NotFloat:
+    to_bits :u8
+    from_bits :u8
+    to_bits == from_bits
+
+format MaxConst:
+    h :f16
+    h == f16(f32.from_bits(0x477FEFFF))
+
+format NarrowConst:
+    h :f16
+    h == f16(f32.from_bits(0x477FF000))
+
+format SingleConst:
+    h :f32
+    h == f32(f64.from_bits(0x47EFFFFFF0000000))
+
+format IntConst:
+    b :u8
+    b == u8(f32.from_bits(0x43800000))
+
+format NanConst:
+    b :u8
+    b == u8(f32.from_bits(0x7fc00000))

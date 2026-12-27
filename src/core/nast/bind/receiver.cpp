@@ -1,6 +1,6 @@
 /*license*/
 #include "receiver.hpp"
-#include "../node/traverse.h"
+#include "rewrite.hpp"
 
 #include <unordered_map>
 #include <unordered_set>
@@ -27,91 +27,6 @@ namespace brgen::nast::bind {
             }
             return belong.as_any<NamedStructTypedStatement>();
         }
-
-        // 表の中から指されているノードを渡す。表そのものは書き換えない
-        // (中の Node は読むだけで、差し替えはノード側のスロットで起きる)。
-        void walk_tables(Arena& a, const SideTables& tables, auto&& fn) {
-            // flag の表は値を持たないので、entry が来ない形でも呼ばれる。
-            auto walk_entry = [&](const auto& entry) {
-                entry.for_each_field([&](const char*, const auto& v, bool) {
-                    using T = std::decay_t<decltype(v)>;
-                    if constexpr (node_of<T>::is_node) {
-                        if (v) {
-                            fn(NodeAny(v));
-                        }
-                    }
-                    else if constexpr (vector_of<T>::is_vector) {
-                        for (auto& e : v) {
-                            if (e) {
-                                fn(NodeAny(e));
-                            }
-                        }
-                    }
-                });
-            };
-            tables.for_each_table([&](const char*, const auto& table) {
-                table.for_each_entry([&](std::uint32_t, const auto&... entry) {
-                    (walk_entry(entry), ...);
-                });
-            });
-        }
-
-        // 差し替え表に沿ってスロットを書き換える。**ノードは作らない** —
-        // arena の pool は vector で、for_each_field の間はそのノードの実体を
-        // 掴んだままなので、途中で make すると移動して無効になる。作るのは
-        // 走査の外で済ませてある。
-        struct Rewriter {
-            Arena& a;
-            const std::unordered_map<std::uint32_t, Node<MemberAccess>>& repl;
-            std::unordered_set<std::uint32_t> seen;
-
-            template <class M>
-            void rewrite(M& slot) {
-                if constexpr (std::is_assignable_v<M&, Node<MemberAccess>>) {
-                    auto it = repl.find(slot.id());
-                    if (it == repl.end()) {
-                        return;
-                    }
-                    slot = it->second;
-                }
-            }
-
-            void run(NodeAny id) {
-                if (!id || !seen.insert(id.id()).second) {
-                    return;
-                }
-                visit_node_type(id.type(), [&](auto tag) {
-                    using U = typename decltype(tag)::type;
-                    auto d = id.as_any<U>().ref(a);
-                    if (!d) {
-                        return;
-                    }
-                    d->for_each_field([&](const char*, auto& v, bool weak) {
-                        // **weak も差し替えるし、weak の先へも降りる。** 元の
-                        // ノードは置き換えるので (書き換えではない)、weak を
-                        // そのままにすると木から外れた参照を指し続ける。
-                        // match の主語のように weak からしか指されていない式も
-                        // ある。循環は seen で止まる。
-                        (void)weak;
-                        using T = std::decay_t<decltype(v)>;
-                        if constexpr (node_of<T>::is_node) {
-                            if (v) {
-                                rewrite(v);
-                                run(NodeAny(v));
-                            }
-                        }
-                        else if constexpr (vector_of<T>::is_vector) {
-                            for (auto& e : v) {
-                                if (e) {
-                                    rewrite(e);
-                                    run(NodeAny(e));
-                                }
-                            }
-                        }
-                    });
-                });
-            }
-        };
     }  // namespace
 
     void MaterializeReceiver::run(Node<Module> mod) {
@@ -174,7 +89,7 @@ namespace brgen::nast::bind {
         }
 
         // 3. スロットを差し替える。元の Reference は木から外れて孤児になる。
-        Rewriter rw{a, repl};
+        Rewriter<Node<MemberAccess>> rw{a, repl};
         rw.run(mod);
         walk_tables(a, tables, [&](NodeAny n) { rw.run(n); });
         materialized += repl.size();

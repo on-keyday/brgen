@@ -11,6 +11,7 @@
 //   符号なしの値と負の値の比較    値の比較、match の分岐、field の期待値のどれでも。
 //                                 bit の並びとして比べるなら `u8(-2)` と書く。両方の値が
 //                                 分かっている比較は、値どうしで比べるので対象にしない
+//   from_bits / to_bits の引数    from_bits は同じ幅の符号なし整数か、その幅に収まる定数だけ
 //   符号なしへの負の定数の代入    `a = -2` と、fn の引数 `f(-2)`、戻り値 `return -2`
 //   戻り値の型の無い fn の `return 値`
 namespace brgen::nast::bind {
@@ -34,6 +35,8 @@ namespace brgen::nast::bind {
         void check_store(Node<Type> type, Node<Expr> value, const std::string& what);
         void check_call(Node<Call> call);
         void check_function(Node<Function> fn);
+        // f32.from_bits(x) / x.to_bits() の引数 (ADR 0058)。
+        void check_bit_cast(Node<BitCast> cast);
     };
 
 }  // namespace brgen::nast::bind

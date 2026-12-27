@@ -936,6 +936,7 @@ namespace brgen::nast::wire {
         };
         struct union_struct_21{
             Ref type;
+            Ref base;
             Ref target;
         };
         struct union_struct_22{
@@ -3824,7 +3825,10 @@ namespace brgen::nast::wire {
         return nullptr;
         }
         if (NodeKind::BitCast==(*this).node_kind) {
-        return nullptr;
+        if(!std::holds_alternative<union_struct_21>(union_variant_1)) {
+            return nullptr;
+        }
+        return std::addressof(std::get<20>((*this).union_variant_1).base);
         }
         if (NodeKind::IsLittleEndian==(*this).node_kind) {
         return nullptr;
@@ -4124,7 +4128,11 @@ namespace brgen::nast::wire {
             return false;
         }
         if (NodeKind::BitCast==(*this).node_kind) {
-            return false;
+            if(!std::holds_alternative<union_struct_21>(union_variant_1)) {
+                union_variant_1 = union_struct_21();
+            }
+            std::get<20>((*this).union_variant_1).base = v;
+            return true;
         }
         if (NodeKind::IsLittleEndian==(*this).node_kind) {
             return false;
@@ -4434,7 +4442,11 @@ namespace brgen::nast::wire {
             return false;
         }
         if (NodeKind::BitCast==(*this).node_kind) {
-            return false;
+            if(!std::holds_alternative<union_struct_21>(union_variant_1)) {
+                union_variant_1 = union_struct_21();
+            }
+            std::get<20>((*this).union_variant_1).base = std::move(v);
+            return true;
         }
         if (NodeKind::IsLittleEndian==(*this).node_kind) {
             return false;
@@ -48421,6 +48433,9 @@ namespace brgen::nast::wire {
             if (auto err = std::get<20>((*this).union_variant_1).type.encode(w)) {
                 return err;
             }
+            if (auto err = std::get<20>((*this).union_variant_1).base.encode(w)) {
+                return err;
+            }
             if (auto err = std::get<20>((*this).union_variant_1).target.encode(w)) {
                 return err;
             }
@@ -49689,6 +49704,9 @@ namespace brgen::nast::wire {
             if (auto err = std::get<20>((*this).union_variant_1).type.decode(r)) {
                 return err;
             }
+            if (auto err = std::get<20>((*this).union_variant_1).base.decode(r)) {
+                return err;
+            }
             if (auto err = std::get<20>((*this).union_variant_1).target.decode(r)) {
                 return err;
             }
@@ -50634,8 +50652,8 @@ namespace brgen::nast::wire {
         if (!w.write(::futils::view::rvec("NAST", 4))) {
             return ::futils::error::Error<>("encode: NastModule::magic: write string failed; \"NAST\"",::futils::error::Category::lib);
         }
-        if (0xdb1ff2da != (*this).layout) {
-            return ::futils::error::Error<>("encode: NastModule::layout: field value is not equal to 0xdb1ff2da",::futils::error::Category::lib);
+        if (0x6a06415e != (*this).layout) {
+            return ::futils::error::Error<>("encode: NastModule::layout: field value is not equal to 0x6a06415e",::futils::error::Category::lib);
         }
         if (!::futils::binary::write_num(w,static_cast<std::uint32_t>((*this).layout) ,true)) {
             return ::futils::error::Error<>("encode: NastModule::layout: write std::uint32_t failed",::futils::error::Category::lib);
@@ -50737,8 +50755,8 @@ namespace brgen::nast::wire {
         if (!::futils::binary::read_num(r,(*this).layout ,true)) {
             return ::futils::error::Error<>("decode: NastModule::layout: read int failed",::futils::error::Category::lib);
         }
-        if ((*this).layout != 0xdb1ff2da) {
-            return ::futils::error::Error<>("decode: NastModule::layout: field value is not equal to 0xdb1ff2da",::futils::error::Category::lib);
+        if ((*this).layout != 0x6a06415e) {
+            return ::futils::error::Error<>("decode: NastModule::layout: field value is not equal to 0x6a06415e",::futils::error::Category::lib);
         }
         if (!::futils::binary::read_num(r,(*this).strings_len ,true)) {
             return ::futils::error::Error<>("decode: NastModule::strings_len: read int failed",::futils::error::Category::lib);

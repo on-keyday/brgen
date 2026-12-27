@@ -698,6 +698,7 @@ export interface WithReceiver extends Expr {
 }
 
 export interface BitCast extends Expr {
+    base: NodeId;
     target: NodeId;
 }
 
@@ -1051,7 +1052,7 @@ export const NODE_FIELDS: Readonly<Record<NodeKind, readonly NodeFieldMeta[]>> =
     Sizeof: [{ name: "type", weak: false, list: false }, { name: "target", weak: false, list: false }],
     Self: [{ name: "type", weak: false, list: false }, { name: "owner", weak: true, list: false }],
     WithReceiver: [{ name: "type", weak: false, list: false }, { name: "receiver", weak: false, list: false }, { name: "expr", weak: false, list: false }],
-    BitCast: [{ name: "type", weak: false, list: false }, { name: "target", weak: false, list: false }],
+    BitCast: [{ name: "type", weak: false, list: false }, { name: "base", weak: true, list: false }, { name: "target", weak: false, list: false }],
     IsLittleEndian: [{ name: "type", weak: false, list: false }, { name: "order", weak: true, list: false }],
     BitSizeof: [{ name: "type", weak: false, list: false }, { name: "target", weak: false, list: false }],
     Available: [{ name: "type", weak: false, list: false }, { name: "target", weak: false, list: false }, { name: "selected_type", weak: false, list: false }],

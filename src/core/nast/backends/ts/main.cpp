@@ -146,7 +146,8 @@ namespace {
         static const LocalNames::Set helpers = {
             "DecodeError", "EncodeError", "Reader", "Writer", "Counter", "nativeLittle", "reader", "writer",
             "need", "room", "sameBytes", "findBytes", "xorBytes", "appendByte", "toNumber", "safeInt",
-            "present", "checkKind", "floatView", "f16FromBits", "f16ToBits", "floatToInt", "intToF32", "fitsFloat"};
+            "present", "checkKind", "floatView", "f16FromBits", "f16ToBits", "floatToInt", "intToF32", "fitsFloat",
+            "f32FromBits", "f32ToBits", "f64FromBits", "f64ToBits"};
         return helpers;
     }
 
@@ -467,6 +468,7 @@ namespace {
         bool* used_float_to_int = nullptr;
         bool* used_int_to_f32 = nullptr;
         bool* used_narrow = nullptr;
+        std::set<std::string>* used_float_bits = nullptr;  // f32FromBits など
         bool native_float_cast = false;  // backend/range_check.hpp
         bool* used_check_kind = nullptr;
         // 分岐の中の field の置き場所。
@@ -1405,6 +1407,27 @@ namespace {
             out.k = Repr::K::num;
             return Val{norm(std::format("{}{}", minus ? "-" : "~", place(inner, to_num(inner), after_unary())), want.bits, want.sign), out, std::nullopt, want.bits == 0 || want.bits > 32};
         }
+        if (auto bc = e.as_any<BitCast>()) {
+            auto target = bc.ref(a)->target;
+            const auto to = backend::codec::float_bits(a, bc.ref(a)->type);
+            const auto bits = to ? to : backend::codec::float_bits(a, target.ref(a)->type);
+            MAYBE(v, expr(target));
+            auto name = std::format("f{}{}", bits, to ? "FromBits" : "ToBits");
+            if (bits == 16) {
+                if (used_f16) {
+                    *used_f16 = true;
+                }
+            }
+            else if (used_float_bits) {
+                used_float_bits->insert(name);
+            }
+            if (to) {
+                return Val{std::format("{}({})", name, bits == 64 ? to_big(v) : to_num(v)), Repr{}};
+            }
+            Repr out = int_repr(bits, false);
+            out.k = bits == 64 ? Repr::K::big : Repr::K::num;
+            return Val{std::format("{}({})", name, v.text), out};
+        }
         // 変換: `T(x)` / `<T>(x)` (Cast) と `Enum(x)` (Call。typer の call_to_cast が呼び出しの
         // 型を enum にしている)。値の範囲は確かめない。
         Node<Type> cast_type;
@@ -1435,6 +1458,9 @@ namespace {
             if (auto f = format_value(value); f && format_of(a, cast_type) != f) {
                 MAYBE(to, type_name(cast_type));
                 return unexpect_loc_error(e, "conversion of a value of format {} to {}", name_of(a, f), to);
+            }
+            if (auto why = native_float_cast && backend::codec::float_bits(a, cast_type) ? std::nullopt : backend::codec::const_out_of_range(a, tables, value, cast_type)) {
+                return unexpect_loc_error(value, "{}", *why);
             }
             if (auto it = strip_wrappers(a, cast_type).as_any<IntType>()) {
                 if (auto n = const_int(a, tables, value)) {
@@ -1484,9 +1510,6 @@ namespace {
                     return Val{bits == 64 ? "(" + text + ")" : "Math.fround(" + text + ")", Repr{}};
                 }
                 if (bits == 16 ? have != 16 : bits < have) {
-                    if (auto n = const_int(a, tables, strip_paren(a, value)); n && n->magnitude >= 65520) {
-                        return unexpect_loc_error(value, "{} does not fit in f16", n->text());
-                    }
                     auto text = have ? v.text : v.r.k == Repr::K::big ? std::format("Number({})", v.text) : to_num(v);
                     if (backend::codec::narrows_float(a, tables, value, cast_type)) {
                         if (used_narrow) {
@@ -3767,6 +3790,7 @@ namespace {
         bool float_to_int = false;
         bool int_to_f32 = false;
         bool narrow = false;
+        std::set<std::string> float_bits;
         bool native_float_cast = false;  // 印でなく設定
         bool check_kind = false;
         UnionTables unions;
@@ -3905,7 +3929,7 @@ namespace {
     }
 
     expected<Emitted> emit_format(Arena& a, SideTables& tables, Node<Format> fmt, const TsConfig& conf, Helpers& used, const LocalNames::Set& globals, bool no_range_check) {
-        TsPrinter p{.a = a, .tables = tables, .lc = lowering::Context{a, tables}, .use_bigint = conf.use_bigint, .used_to_number = &used.to_number, .used_safe_int = &used.safe_int, .used_present = &used.present, .used_f16 = &used.f16, .used_float_to_int = &used.float_to_int, .used_int_to_f32 = &used.int_to_f32, .used_narrow = &used.narrow, .native_float_cast = used.native_float_cast, .used_check_kind = &used.check_kind, .unions = &used.unions, .self_format = fmt};
+        TsPrinter p{.a = a, .tables = tables, .lc = lowering::Context{a, tables}, .use_bigint = conf.use_bigint, .used_to_number = &used.to_number, .used_safe_int = &used.safe_int, .used_present = &used.present, .used_f16 = &used.f16, .used_float_to_int = &used.float_to_int, .used_int_to_f32 = &used.int_to_f32, .used_narrow = &used.narrow, .used_float_bits = &used.float_bits, .native_float_cast = used.native_float_cast, .used_check_kind = &used.check_kind, .unions = &used.unions, .self_format = fmt};
         auto* state = tables.table<FormatState>().get(fmt);
         Node<Function> custom_decode = state && state->decode_kind == FormatKind::custom ? state->decode_custom : nullref;
         Node<Function> custom_encode = state && state->encode_kind == FormatKind::custom ? state->encode_custom : nullref;
@@ -4083,7 +4107,7 @@ namespace {
     // owner があれば、その format のメソッド。export しない function `X_name(v: X, ...)`
     // (案 A)。値を読むだけのもの (check_method)。
     expected<Emitted> emit_function(Arena& a, SideTables& tables, Node<Function> fn, const TsConfig& conf, Helpers& used, const LocalNames::Set& globals, Node<Format> owner = {}) {
-        TsPrinter p{.a = a, .tables = tables, .lc = lowering::Context{a, tables}, .use_bigint = conf.use_bigint, .used_to_number = &used.to_number, .used_safe_int = &used.safe_int, .used_present = &used.present, .used_f16 = &used.f16, .used_float_to_int = &used.float_to_int, .used_int_to_f32 = &used.int_to_f32, .used_narrow = &used.narrow, .native_float_cast = used.native_float_cast, .used_check_kind = &used.check_kind, .unions = &used.unions};
+        TsPrinter p{.a = a, .tables = tables, .lc = lowering::Context{a, tables}, .use_bigint = conf.use_bigint, .used_to_number = &used.to_number, .used_safe_int = &used.safe_int, .used_present = &used.present, .used_f16 = &used.f16, .used_float_to_int = &used.float_to_int, .used_int_to_f32 = &used.int_to_f32, .used_narrow = &used.narrow, .used_float_bits = &used.float_bits, .native_float_cast = used.native_float_cast, .used_check_kind = &used.check_kind, .unions = &used.unions};
         auto name = owner ? method_name(a, tables, fn, owner) : fn_name(a, fn);
         p.where = [name] { return name; };
         std::string params;
@@ -4301,9 +4325,38 @@ function present<T>(value: T | undefined, where: string, name: string, kind: typ
 )";
 
     // f16ToBits は近い方に丸める (真ん中は偶数)。
-    constexpr std::string_view f16_helper = R"(
+    constexpr std::string_view float_view_helper = R"(
 const floatView = new DataView(new ArrayBuffer(8));
+)";
 
+    constexpr std::pair<std::string_view, std::string_view> float_bits_helpers[] = {
+        {"f32FromBits", R"(
+function f32FromBits(bits: number): number {
+    floatView.setUint32(0, bits);
+    return floatView.getFloat32(0);
+}
+)"},
+        {"f32ToBits", R"(
+function f32ToBits(value: number): number {
+    floatView.setFloat32(0, value);
+    return floatView.getUint32(0);
+}
+)"},
+        {"f64FromBits", R"(
+function f64FromBits(bits: bigint): number {
+    floatView.setBigUint64(0, bits);
+    return floatView.getFloat64(0);
+}
+)"},
+        {"f64ToBits", R"(
+function f64ToBits(value: number): bigint {
+    floatView.setFloat64(0, value);
+    return floatView.getBigUint64(0);
+}
+)"},
+    };
+
+    constexpr std::string_view f16_helper = R"(
 function f16FromBits(bits: number): number {
     const exponent = (bits >>> 10) & 0x1f;
     const fraction = bits & 0x3ff;
@@ -4727,7 +4780,7 @@ NAST_BACKEND_ENTRY(TsConfig) {
                     }
                     continue;
                 }
-                TsPrinter p{.a = a, .tables = tables, .lc = lowering::Context{a, tables}, .use_bigint = conf.use_bigint, .used_to_number = &used.to_number, .used_safe_int = &used.safe_int, .used_present = &used.present, .used_f16 = &used.f16, .used_float_to_int = &used.float_to_int, .used_int_to_f32 = &used.int_to_f32, .used_narrow = &used.narrow, .native_float_cast = used.native_float_cast, .used_check_kind = &used.check_kind, .unions = &used.unions};
+                TsPrinter p{.a = a, .tables = tables, .lc = lowering::Context{a, tables}, .use_bigint = conf.use_bigint, .used_to_number = &used.to_number, .used_safe_int = &used.safe_int, .used_present = &used.present, .used_f16 = &used.f16, .used_float_to_int = &used.float_to_int, .used_int_to_f32 = &used.int_to_f32, .used_narrow = &used.narrow, .used_float_bits = &used.float_bits, .native_float_cast = used.native_float_cast, .used_check_kind = &used.check_kind, .unions = &used.unions};
                 auto text = p.expr(def.ref(a)->value);
                 if (auto dead = used.unions.dead_consts.find(def.id()); dead != used.unions.dead_consts.end()) {
                     skip(std::format("skipped constant {}: {}", name, dead->second));
@@ -4792,6 +4845,14 @@ NAST_BACKEND_ENTRY(TsConfig) {
         }
         if (used.present) {
             w.write_unformatted(std::string(present_helper));
+        }
+        if (used.f16 || !used.float_bits.empty()) {
+            w.write_unformatted(std::string(float_view_helper));
+        }
+        for (auto& [name, text] : float_bits_helpers) {
+            if (used.float_bits.contains(std::string(name))) {
+                w.write_unformatted(std::string(text));
+            }
         }
         if (used.f16) {
             w.write_unformatted(std::string(f16_helper));
