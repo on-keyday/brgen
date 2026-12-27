@@ -886,6 +886,19 @@ DEFINE_VISITOR(entry_before) {
         if (auto sz = target_t.body.size()) {
             target_bits = sz->value();
         }
+        // The getter of a member of a union returns a Long or an Integer. Java widens it in a cast,
+        // but has no cast from it to a narrower primitive type.
+        const bool to_int = (tk == ebm::TypeKind::UINT && target_bits != 0 && java_uint_is_int(target_bits)) || (tk == ebm::TypeKind::INT && target_bits != 0 && java_int_is_int(target_bits));
+        const bool to_short = tk == ebm::TypeKind::INT && (target_bits == 8 || target_bits == 16);
+        if (auto member = to_int ? tctx.get_field<"member">(src_expr_id) : nullptr) {
+            MAYBE(prop, analyze_property_member_access(tctx, *member, false));
+            if (prop && prop->getter) {
+                auto unbox = java_boxing_cast(tctx, prop->getter->return_type);
+                if (unbox && (*unbox == "(long)" || to_short)) {
+                    src = CODE("(", *unbox, " ", src.to_writer(), ")");
+                }
+            }
+        }
         if (tk == ebm::TypeKind::BOOL) {
             if (sk == ebm::TypeKind::BOOL) {
                 return src;
