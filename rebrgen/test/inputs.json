@@ -6242,5 +6242,37 @@
         "source": "$WORK_DIR/src/test/division.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "dns_example_com",
+        "binary": "$WORK_DIR/test/binary_data/dns_name/example_com.dat",
+        "format_name": "DNSMessage",
+        "source": "$WORK_DIR/../example/dns.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "dns_answer_pointer",
+        "binary": "$WORK_DIR/test/binary_data/dns_name/answer_pointer.dat",
+        "format_name": "DNSMessage",
+        "source": "$WORK_DIR/../example/dns.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "dns_name_255",
+        "binary": "$WORK_DIR/test/binary_data/dns_name/name_255.dat",
+        "format_name": "DNSQuestion",
+        "source": "$WORK_DIR/../example/dns.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "dns_name_256",
+        "binary": "$WORK_DIR/test/binary_data/dns_name/name_256.dat",
+        "format_name": "DNSQuestion",
+        "source": "$WORK_DIR/../example/dns.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]

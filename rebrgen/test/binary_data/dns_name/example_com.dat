@@ -1,0 +1,13 @@
+# a DNS query for the A record of www.example.com (RFC 1035 4.1)
+12 34 # ID
+01 00 # QR=0, OPCODE=QUERY, RD=1
+00 01 # QDCOUNT = 1
+00 00 # ANCOUNT
+00 00 # NSCOUNT
+00 00 # ARCOUNT
+03 77 77 77 # "www"
+07 65 78 61 6d 70 6c 65 # "example"
+03 63 6f 6d # "com"
+00 # the root
+00 01 # QTYPE A
+00 01 # QCLASS IN

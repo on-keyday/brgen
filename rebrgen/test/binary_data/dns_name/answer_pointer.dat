@@ -1,0 +1,18 @@
+# a DNS response with an answer whose NAME is a pointer to the QNAME (RFC 1035 4.1.4)
+12 34 # ID
+81 80 # QR=1, OPCODE=QUERY, RD=1, RA=1, RCODE=NOERROR
+00 01 # QDCOUNT = 1
+00 01 # ANCOUNT = 1
+00 00 # NSCOUNT
+00 00 # ARCOUNT
+07 65 78 61 6d 70 6c 65 # "example"
+03 63 6f 6d # "com"
+00 # the root
+00 01 # QTYPE A
+00 01 # QCLASS IN
+c0 0c # NAME: a pointer to offset 12, the QNAME
+00 01 # TYPE A
+00 01 # CLASS IN
+00 00 0e 10 # TTL 3600
+00 04 # RDLENGTH
+5d b8 d8 22 # RDATA 93.184.216.34
