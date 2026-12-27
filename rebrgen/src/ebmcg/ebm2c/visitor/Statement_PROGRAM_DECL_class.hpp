@@ -740,6 +740,9 @@ static inline uint64_t ebm_bits_of_f64(double value) {
             else if (ctx.config().omit_union_tag && has_struct_union(ctx)) {
                 w.writeln("// The case of a union is chosen by its condition: when you change a field of the condition, call <format>_free() first, or write the new case with its setter.");
             }
+            if (has_struct_union(ctx) && !ctx.flags().omit_destructor) {
+                w.writeln("// A setter that writes another case of a union does not free what the case before it holds: release that memory yourself before you call the setter.");
+            }
             // The macros and the types of the input (EncoderInput, DecoderInput, FreeFunctionInput)
             // are the same for every format: a member that a format does not use stays NULL. Two
             // generated files in one program then define them once. EBM_C_HELPERS is a hash of
