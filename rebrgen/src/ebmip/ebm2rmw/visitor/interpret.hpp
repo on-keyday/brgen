@@ -1,8 +1,10 @@
 /*license*/
 #pragma once
 #include <bit>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <memory>
 #include <type_traits>
 #include <unordered_map>
@@ -397,6 +399,22 @@ namespace ebm2rmw {
             return futils::view::wvec(bytes_arena[index - 1]);
         }
 
+        static double half_to_double(std::uint16_t bits) {
+            const int exponent = (bits >> 10) & 0x1f;
+            const double fraction = bits & 0x3ff;
+            double magnitude = 0;
+            if (exponent == 0x1f) {
+                magnitude = fraction == 0 ? std::numeric_limits<double>::infinity() : std::numeric_limits<double>::quiet_NaN();
+            }
+            else if (exponent == 0) {
+                magnitude = std::ldexp(fraction, -24);  // zero or subnormal
+            }
+            else {
+                magnitude = std::ldexp(1024 + fraction, exponent - 25);
+            }
+            return (bits & 0x8000) ? -magnitude : magnitude;
+        }
+
         static ebmgen::expected<double> floating_of(Value& value) {
             value.unref();
             auto obj = std::get_if<ObjectRef>(&value.value);
@@ -405,6 +423,8 @@ namespace ebm2rmw {
             }
             MAYBE(bits, decode_uint64(*obj));
             switch (obj->raw_object.size()) {
+                case 2:
+                    return half_to_double(std::uint16_t(bits));
                 case 4:
                     return std::bit_cast<float>(std::uint32_t(bits));
                 case 8:
