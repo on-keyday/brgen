@@ -1,0 +1,6 @@
+# a Label-Index TLV (RFC 8669 3.1) whose 32-bit Label Index does not fit in 24 bits
+01 # Type 1
+00 07 # Length 7
+00 # RESERVED
+00 00 # Flags
+01 00 00 00 # Label Index 0x01000000

@@ -6572,6 +6572,46 @@
         "hex": true
     },
     {
+        "name": "bgp_prefix_sid_label_index",
+        "binary": "$WORK_DIR/test/binary_data/bgp_prefix_sid/label_index.dat",
+        "format_name": "PrefixSIDTLV",
+        "source": "$WORK_DIR/../example/bgp.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "bgp_prefix_sid_label_index_large",
+        "binary": "$WORK_DIR/test/binary_data/bgp_prefix_sid/label_index_large.dat",
+        "format_name": "PrefixSIDTLV",
+        "source": "$WORK_DIR/../example/bgp.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "bgp_prefix_sid_label_index_cut",
+        "binary": "$WORK_DIR/test/binary_data/bgp_prefix_sid/label_index_cut.dat",
+        "format_name": "PrefixSIDTLV",
+        "source": "$WORK_DIR/../example/bgp.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "bgp_prefix_sid_srv6_l3_service",
+        "binary": "$WORK_DIR/test/binary_data/bgp_prefix_sid/srv6_l3_service.dat",
+        "format_name": "PrefixSIDTLV",
+        "source": "$WORK_DIR/../example/bgp.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "bgp_prefix_sid_srv6_other_subsub",
+        "binary": "$WORK_DIR/test/binary_data/bgp_prefix_sid/srv6_l3_service_other_subsub.dat",
+        "format_name": "PrefixSIDTLV",
+        "source": "$WORK_DIR/../example/bgp.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
         "name": "subrange_rest_fixed_exact",
         "binary": "$WORK_DIR/test/binary_data/subrange_rest/fixed_exact.dat",
         "format_name": "RestFixed",

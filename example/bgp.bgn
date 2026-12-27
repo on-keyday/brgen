@@ -458,7 +458,8 @@ format PrefixSIDTLV:
 format LabelIndex:
     reserved :u8
     flags :u16
-    label_index :u24
+    # Length 7: RESERVED, Flags and a 32-bit Label Index (RFC 8669 3.1)
+    label_index :u32
 
 
 format SRGB:
@@ -496,8 +497,9 @@ format SRv6SIDInformationSubTLV:
     reserved2 :u8
     tlvs :[..]SRv6ServiceDataSubSubTLV
 
+# the type of an SRv6 Service Data Sub-Sub-TLV is 1 octet (RFC 9252 3.2)
 enum SRv6ServiceDataSubTLVType:
-    :u16
+    :u8
     SRv6SIDStructureSubSubTLV = 1
 
 format SRv6SIDStructureSubSubTLV:
@@ -513,7 +515,7 @@ format SRv6ServiceDataSubSubTLV:
     length :u16
     match type:
         SRv6ServiceDataSubTLVType.SRv6SIDStructureSubSubTLV => sr_v6_sid_structure :SRv6SIDStructureSubSubTLV(input=input.subrange(length))
-        .. => data :[..]u8
+        .. => data :[length]u8
 
 
 format EVPNRouteType1:

@@ -1,0 +1,4 @@
+# failure: a Label-Index TLV of Length 7 with 6 octets present
+01 # Type 1
+00 07 # Length 7
+00 00 00 00 00 64 # 6 of the 7 octets
