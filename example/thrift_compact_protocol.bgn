@@ -109,7 +109,7 @@ format ListOrSetHeader:
         size :Varint
         size.value <= 0x7fffffff
 
-    fn get_size() -> u64:
+    fn element_count() -> u64:
         if available(size):
             return size.value
         else:
@@ -152,7 +152,7 @@ format ListOrSet:
     header :ListOrSetHeader
     outer_type := container_state.element_type # an element can hold another container
     container_state.element_type = header.element_type
-    elements :[header.get_size()]ListElement
+    elements :[header.element_count()]ListElement
     container_state.element_type = outer_type
 
 format MapEntry:

@@ -1,0 +1,1 @@
+15 06 18 03 616263 11 00  # field 1: i32 3 (zigzag 6), field 2: "abc", field 3: true, stop

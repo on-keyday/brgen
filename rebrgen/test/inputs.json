@@ -16650,5 +16650,45 @@
         "source": "$WORK_DIR/../example/mptcp.bgn",
         "failure_case": false,
         "hex": true
+    },
+    {
+        "name": "thrift_compact_struct",
+        "binary": "$WORK_DIR/test/binary_data/thrift_compact/thrift_compact_struct.dat",
+        "format_name": "Struct",
+        "source": "$WORK_DIR/../example/thrift_compact_protocol.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "thrift_compact_list_short",
+        "binary": "$WORK_DIR/test/binary_data/thrift_compact/thrift_compact_list_short.dat",
+        "format_name": "Struct",
+        "source": "$WORK_DIR/../example/thrift_compact_protocol.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "thrift_compact_list_long",
+        "binary": "$WORK_DIR/test/binary_data/thrift_compact/thrift_compact_list_long.dat",
+        "format_name": "Struct",
+        "source": "$WORK_DIR/../example/thrift_compact_protocol.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "thrift_compact_map_empty",
+        "binary": "$WORK_DIR/test/binary_data/thrift_compact/thrift_compact_map_empty.dat",
+        "format_name": "Struct",
+        "source": "$WORK_DIR/../example/thrift_compact_protocol.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "thrift_compact_list_cut",
+        "binary": "$WORK_DIR/test/binary_data/thrift_compact/thrift_compact_list_cut.dat",
+        "format_name": "Struct",
+        "source": "$WORK_DIR/../example/thrift_compact_protocol.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]
