@@ -6772,6 +6772,54 @@
         "hex": true
     },
     {
+        "name": "tpm2_public_ecc_ecdsa_sym_null",
+        "binary": "$WORK_DIR/test/binary_data/tpm2_public/ecc_ecdsa_sym_null.dat",
+        "format_name": "TPMPublicKey",
+        "source": "$WORK_DIR/../example/tpm2.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "tpm2_public_rsa_rsaes",
+        "binary": "$WORK_DIR/test/binary_data/tpm2_public/rsa_rsaes.dat",
+        "format_name": "TPMPublicKey",
+        "source": "$WORK_DIR/../example/tpm2.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "tpm2_public_ecc_ecdaa",
+        "binary": "$WORK_DIR/test/binary_data/tpm2_public/ecc_ecdaa.dat",
+        "format_name": "TPMPublicKey",
+        "source": "$WORK_DIR/../example/tpm2.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "tpm2_public_keyedhash_xor",
+        "binary": "$WORK_DIR/test/binary_data/tpm2_public/keyedhash_xor.dat",
+        "format_name": "TPMPublicKey",
+        "source": "$WORK_DIR/../example/tpm2.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "tpm2_public_rsa_storage_aes",
+        "binary": "$WORK_DIR/test/binary_data/tpm2_public/rsa_storage_aes.dat",
+        "format_name": "TPMPublicKey",
+        "source": "$WORK_DIR/../example/tpm2.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "tpm2_public_ecc_size_long",
+        "binary": "$WORK_DIR/test/binary_data/tpm2_public/ecc_size_long.dat",
+        "format_name": "TPMPublicKey",
+        "source": "$WORK_DIR/../example/tpm2.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
         "name": "subrange_rest_fixed_exact",
         "binary": "$WORK_DIR/test/binary_data/subrange_rest/fixed_exact.dat",
         "format_name": "RestFixed",

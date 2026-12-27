@@ -1,0 +1,14 @@
+# failure: a TPM2B_PUBLIC whose size 26 is 2 bytes more than its TPMT_PUBLIC of an ECDSA key
+00 1a # size 26
+00 23 # type TPM_ALG_ECC
+00 0b # nameAlg TPM_ALG_SHA256
+00 04 00 72 # objectAttributes
+00 00 # authPolicy: empty
+00 10 # symmetric.algorithm TPM_ALG_NULL
+00 18 # scheme TPM_ALG_ECDSA
+00 0b # scheme hashAlg
+00 03 # curveID
+00 10 # kdf TPM_ALG_NULL
+00 00 # unique.x: empty
+00 00 # unique.y: empty
+00 00 # 2 bytes more

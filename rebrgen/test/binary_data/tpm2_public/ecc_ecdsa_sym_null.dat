@@ -1,0 +1,13 @@
+# a TPM2B_PUBLIC (Part 2 Table 200, 201) of an ECC P-256 signing key with ECDSA; symmetric is TPM_ALG_NULL, 2 bytes only (Table 138, 141)
+00 18 # size 24
+00 23 # type TPM_ALG_ECC
+00 0b # nameAlg TPM_ALG_SHA256
+00 04 00 72 # objectAttributes: fixedTPM, fixedParent, sensitiveDataOrigin, userWithAuth, sign
+00 00 # authPolicy: empty
+00 10 # symmetric.algorithm TPM_ALG_NULL
+00 18 # scheme TPM_ALG_ECDSA
+00 0b # scheme hashAlg TPM_ALG_SHA256
+00 03 # curveID TPM_ECC_NIST_P256
+00 10 # kdf TPM_ALG_NULL
+00 00 # unique.x: empty
+00 00 # unique.y: empty
