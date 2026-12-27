@@ -147,26 +147,26 @@ DEFINE_VISITOR(entry_before) {
         };
         const bool bytes = kotlin_is_bytes(ctx, left_expr.body.type) || kotlin_is_bytes(ctx, right_expr.body.type);
         // a shift by a literal below 64 is the operator of Kotlin; the others give 0 from 64 bits
-        auto shift_literal = [&]() {
-            auto v = right_expr.body.int_value();
-            return v && v->value() < 64;
-        };
+        const bool shift_literal = is_shift_literal_below_64(right_expr);
+        // a comparison, a division and a remainder of a u64 are functions of the runtime
+        if (u64) {
+            if (auto cmp = unsigned_comparison(ctx.bop, l, r, "Bgn.ult")) {
+                return Result(std::move(*cmp));
+            }
+        }
+        static const IntDivisionFunctions division{.div = "Bgn.div", .mod = "Bgn.mod", .udiv = "Bgn.udiv", .umod = "Bgn.umod"};
         switch (ctx.bop) {
             case ebm::BinaryOp::logical_and:
                 return op("&&");
             case ebm::BinaryOp::logical_or:
                 return op("||");
             case ebm::BinaryOp::less:
-                if (u64) return Result(std::format("Bgn.ult({}, {})", l, r));
                 return op("<");
             case ebm::BinaryOp::greater:
-                if (u64) return Result(std::format("Bgn.ult({}, {})", r, l));
                 return op(">");
             case ebm::BinaryOp::less_or_eq:
-                if (u64) return Result(std::format("(!Bgn.ult({}, {}))", r, l));
                 return op("<=");
             case ebm::BinaryOp::greater_or_eq:
-                if (u64) return Result(std::format("(!Bgn.ult({}, {}))", l, r));
                 return op(">=");
             case ebm::BinaryOp::equal:
                 if (bytes) return Result(std::format("({}.contentEquals({}))", l, r));
@@ -182,21 +182,19 @@ DEFINE_VISITOR(entry_before) {
                 return op("*");
             case ebm::BinaryOp::div:
                 if (is_float) return op("/");
-                if (u64) return Result(std::format("Bgn.udiv({}, {})", l, r));
-                return Result(std::format("Bgn.div({}, {})", l, r));
+                return Result(*int_division_call(ctx.bop, u64, l, r, division));
             case ebm::BinaryOp::mod:
                 if (is_float) return op("%");
-                if (u64) return Result(std::format("Bgn.umod({}, {})", l, r));
-                return Result(std::format("Bgn.mod({}, {})", l, r));
+                return Result(*int_division_call(ctx.bop, u64, l, r, division));
             case ebm::BinaryOp::right_shift:
                 if (is_u64(left_type)) {
-                    if (shift_literal()) return Result(std::format("({} ushr ({}).toInt())", l, r));
+                    if (shift_literal) return Result(std::format("({} ushr ({}).toInt())", l, r));
                     return Result(std::format("Bgn.shr({}, {})", l, r));
                 }
-                if (shift_literal()) return Result(std::format("({} shr ({}).toInt())", l, r));
+                if (shift_literal) return Result(std::format("({} shr ({}).toInt())", l, r));
                 return Result(std::format("Bgn.sar({}, {})", l, r));
             case ebm::BinaryOp::left_shift:
-                if (shift_literal()) return Result(std::format("({} shl ({}).toInt())", l, r));
+                if (shift_literal) return Result(std::format("({} shl ({}).toInt())", l, r));
                 return Result(std::format("Bgn.shl({}, {})", l, r));
             case ebm::BinaryOp::bit_and:
                 return op("and");

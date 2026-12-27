@@ -131,22 +131,25 @@ DEFINE_VISITOR(entry_before) {
         auto op = [&](std::string_view o) {
             return Result(std::format("({} {} {})", l, o, r));
         };
+        // a comparison, a division and a remainder of a u64 are functions of the runtime
+        if (u64) {
+            if (auto cmp = unsigned_comparison(ctx.bop, l, r, "Bgn.ult")) {
+                return Result(std::move(*cmp));
+            }
+        }
+        static const IntDivisionFunctions division{.div = "Bgn.div", .mod = "Bgn.mod", .udiv = "Bgn.udiv", .umod = "Bgn.umod"};
         switch (ctx.bop) {
             case ebm::BinaryOp::logical_and:
                 return Result(swift_try_if_needed(std::format("({} && {})", l, r)));
             case ebm::BinaryOp::logical_or:
                 return Result(swift_try_if_needed(std::format("({} || {})", l, r)));
             case ebm::BinaryOp::less:
-                if (u64) return Result(std::format("Bgn.ult({}, {})", l, r));
                 return op("<");
             case ebm::BinaryOp::greater:
-                if (u64) return Result(std::format("Bgn.ult({}, {})", r, l));
                 return op(">");
             case ebm::BinaryOp::less_or_eq:
-                if (u64) return Result(std::format("(!Bgn.ult({}, {}))", r, l));
                 return op("<=");
             case ebm::BinaryOp::greater_or_eq:
-                if (u64) return Result(std::format("(!Bgn.ult({}, {}))", l, r));
                 return op(">=");
             case ebm::BinaryOp::equal:
                 return op("==");
@@ -160,12 +163,10 @@ DEFINE_VISITOR(entry_before) {
                 return op(is_float ? "*" : "&*");
             case ebm::BinaryOp::div:
                 if (is_float) return op("/");
-                if (u64) return Result(swift_try(std::format("Bgn.udiv({}, {})", l, r)));
-                return Result(swift_try(std::format("Bgn.div({}, {})", l, r)));
+                return Result(swift_try(*int_division_call(ctx.bop, u64, l, r, division)));
             case ebm::BinaryOp::mod:
                 if (is_float) return Result(std::format("{}.truncatingRemainder(dividingBy: {})", l, r));
-                if (u64) return Result(swift_try(std::format("Bgn.umod({}, {})", l, r)));
-                return Result(swift_try(std::format("Bgn.mod({}, {})", l, r)));
+                return Result(swift_try(*int_division_call(ctx.bop, u64, l, r, division)));
             case ebm::BinaryOp::right_shift:
                 if (is_u64(left_type)) return Result(std::format("Bgn.shr({}, {})", l, r));
                 return op(">>");

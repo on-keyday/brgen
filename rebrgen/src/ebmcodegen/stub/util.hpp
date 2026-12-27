@@ -1847,6 +1847,53 @@ namespace ebmcodegen::util {
         return ebmgen::unexpect_error("the type {} is not a member of the variant {}", get_id(member), get_id(variant_ref));
     }
 
+    // A comparison of two integers of which one is a u64, for a language whose 64 bit integer is
+    // signed: by `ult`, the function of the runtime for an unsigned `l < r`. nullopt for the other
+    // operators.
+    inline std::optional<std::string> unsigned_comparison(ebm::BinaryOp bop, std::string_view l, std::string_view r, std::string_view ult) {
+        switch (bop) {
+            case ebm::BinaryOp::less:
+                return std::format("{}({}, {})", ult, l, r);
+            case ebm::BinaryOp::greater:
+                return std::format("{}({}, {})", ult, r, l);
+            case ebm::BinaryOp::less_or_eq:
+                return std::format("(!{}({}, {}))", ult, r, l);
+            case ebm::BinaryOp::greater_or_eq:
+                return std::format("(!{}({}, {}))", ult, l, r);
+            default:
+                return std::nullopt;
+        }
+    }
+
+    // The functions of the runtime for the division and the remainder of integers: those for u64
+    // (unsigned) and the others (rounded toward zero, with a check of the divisor)
+    struct IntDivisionFunctions {
+        std::string div;
+        std::string mod;
+        std::string udiv;
+        std::string umod;
+    };
+
+    // The call of a function of `functions` for an integer division or remainder (nullopt for
+    // the other operators). u64 if one of the two is a u64.
+    inline std::optional<std::string> int_division_call(ebm::BinaryOp bop, bool u64, std::string_view l, std::string_view r, const IntDivisionFunctions& functions) {
+        if (bop == ebm::BinaryOp::div) {
+            return std::format("{}({}, {})", u64 ? functions.udiv : functions.div, l, r);
+        }
+        if (bop == ebm::BinaryOp::mod) {
+            return std::format("{}({}, {})", u64 ? functions.umod : functions.mod, l, r);
+        }
+        return std::nullopt;
+    }
+
+    // The amount of a shift is a literal below 64: the shift operator of a language with 64 bit
+    // integers gives the answer, where a function of the runtime is needed for the others
+    // (64 and above give 0, or the sign).
+    inline bool is_shift_literal_below_64(const ebm::Expression& amount) {
+        auto v = amount.body.int_value();
+        return v && v->value() < 64;
+    }
+
     // The spelling of a SUB_BYTE_RANGE of a stream (not at an offset) for the default visitor:
     // a reader of the bytes read from the parent, or a writer whose bytes are checked against the
     // length and written to the parent. Each line ends with statement_end.
