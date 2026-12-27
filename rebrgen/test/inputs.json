@@ -9370,5 +9370,29 @@
         "source": "$WORK_DIR/../example/vxlan.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "radius_disconnect_request",
+        "binary": "$WORK_DIR/test/binary_data/radius/radius_disconnect_request.dat",
+        "format_name": "RadiusPacket",
+        "source": "$WORK_DIR/../example/radius.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "radius_coa_nak",
+        "binary": "$WORK_DIR/test/binary_data/radius/radius_coa_nak.dat",
+        "format_name": "RadiusPacket",
+        "source": "$WORK_DIR/../example/radius.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "radius_status_server",
+        "binary": "$WORK_DIR/test/binary_data/radius/radius_status_server.dat",
+        "format_name": "RadiusPacket",
+        "source": "$WORK_DIR/../example/radius.bgn",
+        "failure_case": false,
+        "hex": true
     }
 ]

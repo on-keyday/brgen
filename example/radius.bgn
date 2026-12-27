@@ -39,12 +39,15 @@ enum RadiusCode:
     password_request = 7
     password_ack = 8
     password_reject = 9
-    disconnect_request = 10
-    disconnect_ack = 11
-    disconnect_reject = 12
-    coa_request = 13
-    coa_ack = 14
-    coa_reject = 15
+    access_challenge = 11
+    status_server = 12
+    status_client = 13
+    disconnect_request = 40
+    disconnect_ack = 41
+    disconnect_reject = 42
+    coa_request = 43
+    coa_ack = 44
+    coa_reject = 45
 
 format RadiusHeader:
     code :RadiusCode
