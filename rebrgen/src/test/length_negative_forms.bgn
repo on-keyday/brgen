@@ -1,0 +1,116 @@
+# A length that is negative, in every form a length can have
+input.endian = config.endian.big
+
+format Signed:
+    v :i8
+    fn i8() -> i8:
+        return v
+    fn next() -> i8:
+        return v + 1
+    fn wide() -> i32:
+        return i32(v)
+
+format ByField:
+    n :i8
+    d :[n]u8
+
+format ByCast:
+    n :Signed
+    d :[n]u8
+
+format ByMember:
+    n :Signed
+    d :[n.v]u8
+
+format ByMethod:
+    n :Signed
+    d :[n.next()]u8
+
+format ByFunction:
+    v :i8
+    fn len() -> i8:
+        return v
+    d :[len()]u8
+
+format ByWideCall:
+    n :Signed
+    d :[n.wide()]u8
+
+format ByVariable:
+    v :i8
+    n := v
+    d :[n]u8
+
+format ByConstant:
+    v :i8
+    n ::= v
+    d :[n]u8
+
+format ByConditional:
+    v :i8
+    d :[v < 0 ? v : i8(1)]u8
+
+format ByArithmetic:
+    v :i8
+    d :[v + 1]u8
+
+format ByParen:
+    v :i8
+    d :[(v)]u8
+
+format OfFormats:
+    n :Signed
+    d :[n]Signed
+
+format OfU16:
+    n :Signed
+    d :[n]u16
+
+format SubrangeByField:
+    n :i8
+    d :[..]u8(input = input.subrange(n))
+
+format SubrangeByCast:
+    n :Signed
+    d :[..]u8(input = input.subrange(n))
+
+format SubrangeByMethod:
+    n :Signed
+    d :[..]u8(input = input.subrange(n.next()))
+
+format SubrangeByVariable:
+    v :i8
+    n := v
+    d :[..]u8(input = input.subrange(n))
+
+# the cast function itself calls the one of another format
+format Wrapped:
+    n :Signed
+    fn i32() -> i32:
+        return i32(n)
+
+format ByNestedCast:
+    n :Wrapped
+    d :[n]u8
+
+format ByUnsignedCast:
+    n :Unsigned
+    d :[n]u8
+
+format Unsigned:
+    v :u8
+    fn u8() -> u8:
+        return v
+
+format ByLaterCast:
+    n :Later
+    d :[n]u8
+
+format SubrangeByLaterCast:
+    n :Later
+    d :[..]u8(input = input.subrange(n))
+
+format Later:
+    v :i8
+    fn i8() -> i8:
+        return v

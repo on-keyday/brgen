@@ -171,6 +171,34 @@ namespace ebmgen {
         return {};
     }
 
+    // The type of the integer that a format used as a length gives: what the function returns that
+    // add_cast_func calls for a cast to the counter type.
+    static expected<ebm::TypeRef> length_type_of_format(ConverterContext& ctx, const ebm::TypeBody& format) {
+        auto id = format.id();
+        if (!id) {
+            return ebm::TypeRef{};
+        }
+        MAYBE(decl, ctx.repository().get_statement(id->id));
+        auto struct_decl = decl.body.struct_decl();
+        auto methods = struct_decl ? struct_decl->methods() : nullptr;
+        ebm::TypeRef found;
+        if (!methods) {
+            return found;
+        }
+        for (auto& method : methods->container) {
+            auto fn = ctx.repository().get_statement(method);
+            auto func_decl = fn ? fn->body.func_decl() : nullptr;
+            if (!func_decl || func_decl->kind != ebm::FunctionKind::CAST) {
+                continue;
+            }
+            MAYBE(result, ctx.repository().get_type(func_decl->return_type));
+            if (result.body.kind == ebm::TypeKind::INT || result.body.kind == ebm::TypeKind::UINT || result.body.kind == ebm::TypeKind::USIZE) {
+                found = func_decl->return_type;
+            }
+        }
+        return found;
+    }
+
     expected<std::optional<ebm::StatementRef>> reject_negative_length(ConverterContext& ctx, ebm::ExpressionRef length) {
         MAYBE(length_expr, ctx.repository().get_expression(length));
         const auto length_type = length_expr.body.type;
@@ -180,11 +208,25 @@ namespace ebmgen {
             EBM_CAST(as_int, base_type, length_type, length);
             return reject_negative_length(ctx, as_int);
         }
+        if (type.body.kind == ebm::TypeKind::STRUCT || type.body.kind == ebm::TypeKind::RECURSIVE_STRUCT) {
+            const auto format = type.body;
+            MAYBE(result_type, length_type_of_format(ctx, format));
+            if (is_nil(result_type)) {
+                return std::nullopt;  // the cast to the counter type is an error later
+            }
+            MAYBE(result, ctx.repository().get_type(result_type));
+            if (result.body.kind != ebm::TypeKind::INT) {
+                return std::nullopt;
+            }
+            EBM_CAST(as_int, result_type, length_type, length);
+            return reject_negative_length(ctx, as_int);
+        }
         if (type.body.kind != ebm::TypeKind::INT) {
             return std::nullopt;
         }
         EBMU_BOOL_TYPE(bool_type);
-        EBMU_INT_LITERAL(zero, 0);
+        // of the same type: Hike does not compile a comparison of an i32 with a u8
+        EBM_AST_EXPRESSION(zero, get_int_literal_body, length_type, 0);
         EBM_BINARY_OP(is_negative, ebm::BinaryOp::less, bool_type, length, zero);
         EBMA_ADD_STRING(error_msg, "Length is negative");
         EBM_ERROR_REPORT(error_report, error_msg, {});

@@ -2032,6 +2032,19 @@ namespace ebmgen {
         return refusal;
     }
 
+    // A format as a number of bytes is what its cast function gives, as for the length of an array
+    static expected<ebm::ExpressionRef> format_as_byte_count(ConverterContext& ctx, ebm::ExpressionRef count) {
+        MAYBE(expr, ctx.repository().get_expression(count));
+        const auto count_type = expr.body.type;
+        MAYBE(type, ctx.repository().get_type(count_type));
+        if (type.body.kind != ebm::TypeKind::STRUCT && type.body.kind != ebm::TypeKind::RECURSIVE_STRUCT) {
+            return count;
+        }
+        EBMU_COUNTER_TYPE(counter_type);
+        EBM_CAST(casted, counter_type, count_type, count);
+        return casted;
+    }
+
     expected<ebm::StatementBody> convert_field_serialize(ConverterContext& ctx, const std::shared_ptr<ast::Field>& node, ebm::StatementRef id) {
         // Reading such a field as an ordinary one would move the position without telling.
         // A constant 0 (or false) means no peek.
@@ -2085,11 +2098,15 @@ namespace ebmgen {
                 if (auto range = ast::as<ast::Range>(node->arguments->sub_byte_length); range && (range->start || range->end)) {
                     return unexpect_error("field {}: the length of a subrange is a number of bytes or `..`; a range with a bound has no meaning there", name_with_format(*node));
                 }
-                EBMA_CONVERT_EXPRESSION(len, node->arguments->sub_byte_length);
+                EBMA_CONVERT_EXPRESSION(written_len, node->arguments->sub_byte_length);
+                MAYBE(len, format_as_byte_count(ctx, written_len));
+                ebm::ExpressionRef written_offset;
                 if (node->arguments->sub_byte_begin) {
                     sr.range_type = ebm::SubByteRangeType::seek_bytes;
                     EBMA_CONVERT_EXPRESSION(offset, node->arguments->sub_byte_begin);
-                    sr.offset(offset);
+                    written_offset = offset;
+                    MAYBE(offset_count, format_as_byte_count(ctx, offset));
+                    sr.offset(offset_count);
                 }
                 if (is_enc && ast::as<ast::Range>(node->arguments->sub_byte_length)) {
                     // `..` is no number; the encode fails before it comes to the write
@@ -2098,12 +2115,12 @@ namespace ebmgen {
                 }
                 sr.length(len);
                 if (!is_enc) {
-                    MAYBE(length_check, reject_negative_length(ctx, len));
+                    MAYBE(length_check, reject_negative_length(ctx, written_len));
                     if (length_check) {
                         sub_range_checks.push_back(*length_check);
                     }
-                    if (auto offset = sr.offset()) {
-                        MAYBE(offset_check, reject_negative_length(ctx, *offset));
+                    if (sr.offset()) {
+                        MAYBE(offset_check, reject_negative_length(ctx, written_offset));
                         if (offset_check) {
                             sub_range_checks.push_back(*offset_check);
                         }

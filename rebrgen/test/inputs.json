@@ -12122,5 +12122,333 @@
         "source": "$WORK_DIR/../example/openpgp.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "length_negative_forms_by_field_negative",
+        "binary": "$WORK_DIR/test/binary_data/length_negative_forms/by_field_negative.dat",
+        "format_name": "ByField",
+        "source": "$WORK_DIR/src/test/length_negative_forms.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "length_negative_forms_by_field_ok",
+        "binary": "$WORK_DIR/test/binary_data/length_negative_forms/by_field_ok.dat",
+        "format_name": "ByField",
+        "source": "$WORK_DIR/src/test/length_negative_forms.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "length_negative_forms_by_cast_negative",
+        "binary": "$WORK_DIR/test/binary_data/length_negative_forms/by_cast_negative.dat",
+        "format_name": "ByCast",
+        "source": "$WORK_DIR/src/test/length_negative_forms.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "length_negative_forms_by_cast_ok",
+        "binary": "$WORK_DIR/test/binary_data/length_negative_forms/by_cast_ok.dat",
+        "format_name": "ByCast",
+        "source": "$WORK_DIR/src/test/length_negative_forms.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "length_negative_forms_by_member_negative",
+        "binary": "$WORK_DIR/test/binary_data/length_negative_forms/by_member_negative.dat",
+        "format_name": "ByMember",
+        "source": "$WORK_DIR/src/test/length_negative_forms.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "length_negative_forms_by_member_ok",
+        "binary": "$WORK_DIR/test/binary_data/length_negative_forms/by_member_ok.dat",
+        "format_name": "ByMember",
+        "source": "$WORK_DIR/src/test/length_negative_forms.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "length_negative_forms_by_function_negative",
+        "binary": "$WORK_DIR/test/binary_data/length_negative_forms/by_function_negative.dat",
+        "format_name": "ByFunction",
+        "source": "$WORK_DIR/src/test/length_negative_forms.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "length_negative_forms_by_function_ok",
+        "binary": "$WORK_DIR/test/binary_data/length_negative_forms/by_function_ok.dat",
+        "format_name": "ByFunction",
+        "source": "$WORK_DIR/src/test/length_negative_forms.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "length_negative_forms_by_wide_call_negative",
+        "binary": "$WORK_DIR/test/binary_data/length_negative_forms/by_wide_call_negative.dat",
+        "format_name": "ByWideCall",
+        "source": "$WORK_DIR/src/test/length_negative_forms.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "length_negative_forms_by_wide_call_ok",
+        "binary": "$WORK_DIR/test/binary_data/length_negative_forms/by_wide_call_ok.dat",
+        "format_name": "ByWideCall",
+        "source": "$WORK_DIR/src/test/length_negative_forms.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "length_negative_forms_by_variable_negative",
+        "binary": "$WORK_DIR/test/binary_data/length_negative_forms/by_variable_negative.dat",
+        "format_name": "ByVariable",
+        "source": "$WORK_DIR/src/test/length_negative_forms.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "length_negative_forms_by_variable_ok",
+        "binary": "$WORK_DIR/test/binary_data/length_negative_forms/by_variable_ok.dat",
+        "format_name": "ByVariable",
+        "source": "$WORK_DIR/src/test/length_negative_forms.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "length_negative_forms_by_constant_negative",
+        "binary": "$WORK_DIR/test/binary_data/length_negative_forms/by_constant_negative.dat",
+        "format_name": "ByConstant",
+        "source": "$WORK_DIR/src/test/length_negative_forms.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "length_negative_forms_by_constant_ok",
+        "binary": "$WORK_DIR/test/binary_data/length_negative_forms/by_constant_ok.dat",
+        "format_name": "ByConstant",
+        "source": "$WORK_DIR/src/test/length_negative_forms.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "length_negative_forms_by_paren_negative",
+        "binary": "$WORK_DIR/test/binary_data/length_negative_forms/by_paren_negative.dat",
+        "format_name": "ByParen",
+        "source": "$WORK_DIR/src/test/length_negative_forms.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "length_negative_forms_by_paren_ok",
+        "binary": "$WORK_DIR/test/binary_data/length_negative_forms/by_paren_ok.dat",
+        "format_name": "ByParen",
+        "source": "$WORK_DIR/src/test/length_negative_forms.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "length_negative_forms_subrange_by_field_negative",
+        "binary": "$WORK_DIR/test/binary_data/length_negative_forms/subrange_by_field_negative.dat",
+        "format_name": "SubrangeByField",
+        "source": "$WORK_DIR/src/test/length_negative_forms.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "length_negative_forms_subrange_by_field_ok",
+        "binary": "$WORK_DIR/test/binary_data/length_negative_forms/subrange_by_field_ok.dat",
+        "format_name": "SubrangeByField",
+        "source": "$WORK_DIR/src/test/length_negative_forms.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "length_negative_forms_subrange_by_cast_negative",
+        "binary": "$WORK_DIR/test/binary_data/length_negative_forms/subrange_by_cast_negative.dat",
+        "format_name": "SubrangeByCast",
+        "source": "$WORK_DIR/src/test/length_negative_forms.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "length_negative_forms_subrange_by_cast_ok",
+        "binary": "$WORK_DIR/test/binary_data/length_negative_forms/subrange_by_cast_ok.dat",
+        "format_name": "SubrangeByCast",
+        "source": "$WORK_DIR/src/test/length_negative_forms.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "length_negative_forms_subrange_by_variable_negative",
+        "binary": "$WORK_DIR/test/binary_data/length_negative_forms/subrange_by_variable_negative.dat",
+        "format_name": "SubrangeByVariable",
+        "source": "$WORK_DIR/src/test/length_negative_forms.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "length_negative_forms_subrange_by_variable_ok",
+        "binary": "$WORK_DIR/test/binary_data/length_negative_forms/subrange_by_variable_ok.dat",
+        "format_name": "SubrangeByVariable",
+        "source": "$WORK_DIR/src/test/length_negative_forms.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "length_negative_forms_by_nested_cast_negative",
+        "binary": "$WORK_DIR/test/binary_data/length_negative_forms/by_nested_cast_negative.dat",
+        "format_name": "ByNestedCast",
+        "source": "$WORK_DIR/src/test/length_negative_forms.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "length_negative_forms_by_nested_cast_ok",
+        "binary": "$WORK_DIR/test/binary_data/length_negative_forms/by_nested_cast_ok.dat",
+        "format_name": "ByNestedCast",
+        "source": "$WORK_DIR/src/test/length_negative_forms.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "length_negative_forms_by_later_cast_negative",
+        "binary": "$WORK_DIR/test/binary_data/length_negative_forms/by_later_cast_negative.dat",
+        "format_name": "ByLaterCast",
+        "source": "$WORK_DIR/src/test/length_negative_forms.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "length_negative_forms_by_later_cast_ok",
+        "binary": "$WORK_DIR/test/binary_data/length_negative_forms/by_later_cast_ok.dat",
+        "format_name": "ByLaterCast",
+        "source": "$WORK_DIR/src/test/length_negative_forms.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "length_negative_forms_subrange_by_later_cast_negative",
+        "binary": "$WORK_DIR/test/binary_data/length_negative_forms/subrange_by_later_cast_negative.dat",
+        "format_name": "SubrangeByLaterCast",
+        "source": "$WORK_DIR/src/test/length_negative_forms.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "length_negative_forms_subrange_by_later_cast_ok",
+        "binary": "$WORK_DIR/test/binary_data/length_negative_forms/subrange_by_later_cast_ok.dat",
+        "format_name": "SubrangeByLaterCast",
+        "source": "$WORK_DIR/src/test/length_negative_forms.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "length_negative_forms_by_method_negative",
+        "binary": "$WORK_DIR/test/binary_data/length_negative_forms/by_method_negative.dat",
+        "format_name": "ByMethod",
+        "source": "$WORK_DIR/src/test/length_negative_forms.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "length_negative_forms_by_method_ok",
+        "binary": "$WORK_DIR/test/binary_data/length_negative_forms/by_method_ok.dat",
+        "format_name": "ByMethod",
+        "source": "$WORK_DIR/src/test/length_negative_forms.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "length_negative_forms_by_conditional_negative",
+        "binary": "$WORK_DIR/test/binary_data/length_negative_forms/by_conditional_negative.dat",
+        "format_name": "ByConditional",
+        "source": "$WORK_DIR/src/test/length_negative_forms.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "length_negative_forms_by_conditional_ok",
+        "binary": "$WORK_DIR/test/binary_data/length_negative_forms/by_conditional_ok.dat",
+        "format_name": "ByConditional",
+        "source": "$WORK_DIR/src/test/length_negative_forms.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "length_negative_forms_by_arithmetic_negative",
+        "binary": "$WORK_DIR/test/binary_data/length_negative_forms/by_arithmetic_negative.dat",
+        "format_name": "ByArithmetic",
+        "source": "$WORK_DIR/src/test/length_negative_forms.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "length_negative_forms_by_arithmetic_ok",
+        "binary": "$WORK_DIR/test/binary_data/length_negative_forms/by_arithmetic_ok.dat",
+        "format_name": "ByArithmetic",
+        "source": "$WORK_DIR/src/test/length_negative_forms.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "length_negative_forms_of_formats_negative",
+        "binary": "$WORK_DIR/test/binary_data/length_negative_forms/of_formats_negative.dat",
+        "format_name": "OfFormats",
+        "source": "$WORK_DIR/src/test/length_negative_forms.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "length_negative_forms_of_formats_ok",
+        "binary": "$WORK_DIR/test/binary_data/length_negative_forms/of_formats_ok.dat",
+        "format_name": "OfFormats",
+        "source": "$WORK_DIR/src/test/length_negative_forms.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "length_negative_forms_of_u16_negative",
+        "binary": "$WORK_DIR/test/binary_data/length_negative_forms/of_u16_negative.dat",
+        "format_name": "OfU16",
+        "source": "$WORK_DIR/src/test/length_negative_forms.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "length_negative_forms_of_u16_ok",
+        "binary": "$WORK_DIR/test/binary_data/length_negative_forms/of_u16_ok.dat",
+        "format_name": "OfU16",
+        "source": "$WORK_DIR/src/test/length_negative_forms.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "length_negative_forms_subrange_by_method_negative",
+        "binary": "$WORK_DIR/test/binary_data/length_negative_forms/subrange_by_method_negative.dat",
+        "format_name": "SubrangeByMethod",
+        "source": "$WORK_DIR/src/test/length_negative_forms.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "length_negative_forms_subrange_by_method_ok",
+        "binary": "$WORK_DIR/test/binary_data/length_negative_forms/subrange_by_method_ok.dat",
+        "format_name": "SubrangeByMethod",
+        "source": "$WORK_DIR/src/test/length_negative_forms.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "length_negative_forms_by_unsigned_cast_ok",
+        "binary": "$WORK_DIR/test/binary_data/length_negative_forms/by_unsigned_cast_ok.dat",
+        "format_name": "ByUnsignedCast",
+        "source": "$WORK_DIR/src/test/length_negative_forms.bgn",
+        "failure_case": false,
+        "hex": true
     }
 ]
