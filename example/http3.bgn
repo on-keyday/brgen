@@ -67,6 +67,12 @@ format FrameBody:
         H3FrameType.MAX_PUSH_ID => max_push_id :MaxPushIdFrame(input = input.subrange(u64(header_state.header.length)))
         .. => unknown :[header_state.header.length]u8
 
+# A whole frame (Section 7.1)
+format Frame:
+    header :FrameHeader
+    header_state.header = header
+    body :FrameBody
+
 # DATA Frame (Section 7.2.1)
 format DataFrame:
     data :[header_state.header.length]u8
