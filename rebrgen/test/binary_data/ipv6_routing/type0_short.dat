@@ -1,0 +1,7 @@
+# an IPv6 Routing header of type 0 that ends before its address: Hdr Ext Len 2 says 24 octets, 20 are present
+3a # Next Header: ICMPv6
+02 # Hdr Ext Len: 2
+00 # Routing Type: 0
+01 # Segments Left: 1
+00 00 00 00 # Reserved
+20 01 0d b8 00 00 00 00 00 00 00 00 # 12 of the 16 octets of Address[1]

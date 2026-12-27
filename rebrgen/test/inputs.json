@@ -6274,5 +6274,29 @@
         "source": "$WORK_DIR/../example/dns.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "ipv6_routing_type0",
+        "binary": "$WORK_DIR/test/binary_data/ipv6_routing/type0.dat",
+        "format_name": "Routing",
+        "source": "$WORK_DIR/../example/ip.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "ipv6_routing_type0_short",
+        "binary": "$WORK_DIR/test/binary_data/ipv6_routing/type0_short.dat",
+        "format_name": "Routing",
+        "source": "$WORK_DIR/../example/ip.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "ipv6_routing_type4",
+        "binary": "$WORK_DIR/test/binary_data/ipv6_routing/type4.dat",
+        "format_name": "Routing",
+        "source": "$WORK_DIR/../example/ip.bgn",
+        "failure_case": false,
+        "hex": true
     }
 ]

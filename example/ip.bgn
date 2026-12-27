@@ -137,8 +137,9 @@ format IPv6ExtCommon:
 format Routing:
     header :IPv6ExtHeader
     routingType :u8 
+    # the header is 8 + hdrExtLen*8 octets (RFC 8200 4.4): after Routing Type, Segments Left and the type-specific data
     if routingType == 0:
-        type0 :Type0Routing(input = input.subrange(header.hdrExtLen*8+4))
+        type0 :Type0Routing(input = input.subrange(header.hdrExtLen*8+5))
     else:
         segmentsLeft :u8
         data :[header.hdrExtLen*8+4]u8

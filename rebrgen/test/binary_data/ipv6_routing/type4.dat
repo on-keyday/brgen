@@ -1,0 +1,6 @@
+# an IPv6 Routing header of another type (4) with 8 + 1 * 8 = 16 octets (RFC 8200 4.4)
+3a # Next Header: ICMPv6
+01 # Hdr Ext Len: 1
+04 # Routing Type: 4
+00 # Segments Left: 0
+00 00 00 00 00 00 00 00 00 00 00 00 # type-specific data: Hdr Ext Len * 8 + 4 = 12 octets
