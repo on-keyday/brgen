@@ -1,6 +1,7 @@
 config.url = "https://datatracker.ietf.org/doc/html/rfc4254"
 
-# RFC 4251 (data types), RFC 4253 (packets, key exchange) and RFC 4254 (channels).
+# RFC 4251 (data types), RFC 4252 (user authentication), RFC 4253 (packets, key exchange) and
+# RFC 4254 (channels).
 # scope: packets that are not encrypted, or are decrypted already, and the fields of messages
 #        after their message number.
 # out-of-scope: encrypted packets, whose packet_len can be encrypted too, and compressed payloads.
@@ -67,10 +68,27 @@ format UserAuthRequest:
     user_name :String
     service_name :String
     method_name :String
-    method_name.data == "publickey"
-    public_key_algorithm :String
-    public_key_blob :String
-    signature :String
+    if method_name.data == "publickey":
+        has_signature :Bool # without a signature it asks if the key is acceptable
+        public_key_algorithm :String
+        public_key_blob :String
+        if has_signature.val != 0:
+            signature :String
+    elif method_name.data == "password":
+        change_password :Bool
+        password :String # the old one, if it is changed
+        if change_password.val != 0:
+            new_password :String
+    elif method_name.data == "hostbased":
+        host_key_algorithm :String
+        host_key :String
+        client_host_name :String
+        client_user_name :String
+        host_signature :String
+    elif method_name.data == "none":
+        ..
+    else:
+        method_specific_data :[..]u8
 
 format UserAuthSuccess:
     public_key_algorithm :String

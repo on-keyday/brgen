@@ -8362,5 +8362,77 @@
         "source": "$WORK_DIR/../example/ssh.bgn",
         "failure_case": false,
         "hex": true
+    },
+    {
+        "name": "ssh_userauth_publickey_query",
+        "binary": "$WORK_DIR/test/binary_data/ssh/ssh_userauth_publickey_query.dat",
+        "format_name": "UserAuthRequest",
+        "source": "$WORK_DIR/../example/ssh.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "ssh_userauth_publickey_signature",
+        "binary": "$WORK_DIR/test/binary_data/ssh/ssh_userauth_publickey_signature.dat",
+        "format_name": "UserAuthRequest",
+        "source": "$WORK_DIR/../example/ssh.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "ssh_userauth_publickey_no_signature",
+        "binary": "$WORK_DIR/test/binary_data/ssh/ssh_userauth_publickey_no_signature.dat",
+        "format_name": "UserAuthRequest",
+        "source": "$WORK_DIR/../example/ssh.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "ssh_userauth_password",
+        "binary": "$WORK_DIR/test/binary_data/ssh/ssh_userauth_password.dat",
+        "format_name": "UserAuthRequest",
+        "source": "$WORK_DIR/../example/ssh.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "ssh_userauth_password_change",
+        "binary": "$WORK_DIR/test/binary_data/ssh/ssh_userauth_password_change.dat",
+        "format_name": "UserAuthRequest",
+        "source": "$WORK_DIR/../example/ssh.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "ssh_userauth_password_change_short",
+        "binary": "$WORK_DIR/test/binary_data/ssh/ssh_userauth_password_change_short.dat",
+        "format_name": "UserAuthRequest",
+        "source": "$WORK_DIR/../example/ssh.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "ssh_userauth_hostbased",
+        "binary": "$WORK_DIR/test/binary_data/ssh/ssh_userauth_hostbased.dat",
+        "format_name": "UserAuthRequest",
+        "source": "$WORK_DIR/../example/ssh.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "ssh_userauth_none",
+        "binary": "$WORK_DIR/test/binary_data/ssh/ssh_userauth_none.dat",
+        "format_name": "UserAuthRequest",
+        "source": "$WORK_DIR/../example/ssh.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "ssh_userauth_other_method",
+        "binary": "$WORK_DIR/test/binary_data/ssh/ssh_userauth_other_method.dat",
+        "format_name": "UserAuthRequest",
+        "source": "$WORK_DIR/../example/ssh.bgn",
+        "failure_case": false,
+        "hex": true
     }
 ]
