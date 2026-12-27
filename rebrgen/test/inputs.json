@@ -9706,5 +9706,117 @@
         "source": "$WORK_DIR/../example/igmp.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "gre_extended_plain",
+        "binary": "$WORK_DIR/test/binary_data/gre/gre_extended_plain.dat",
+        "format_name": "ExtendedGREPacketHeader",
+        "source": "$WORK_DIR/../example/gre.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "gre_extended_key",
+        "binary": "$WORK_DIR/test/binary_data/gre/gre_extended_key.dat",
+        "format_name": "ExtendedGREPacketHeader",
+        "source": "$WORK_DIR/../example/gre.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "gre_extended_all",
+        "binary": "$WORK_DIR/test/binary_data/gre/gre_extended_all.dat",
+        "format_name": "ExtendedGREPacketHeader",
+        "source": "$WORK_DIR/../example/gre.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "gre_extended_reserved_set",
+        "binary": "$WORK_DIR/test/binary_data/gre/gre_extended_reserved_set.dat",
+        "format_name": "ExtendedGREPacketHeader",
+        "source": "$WORK_DIR/../example/gre.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "gre_wrong_extended_routing",
+        "binary": "$WORK_DIR/test/binary_data/gre/gre_wrong_extended_routing.dat",
+        "format_name": "ExtendedGREPacketHeader",
+        "source": "$WORK_DIR/../example/gre.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "gre_wrong_extended_bit4",
+        "binary": "$WORK_DIR/test/binary_data/gre/gre_wrong_extended_bit4.dat",
+        "format_name": "ExtendedGREPacketHeader",
+        "source": "$WORK_DIR/../example/gre.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "gre_wrong_extended_bit5",
+        "binary": "$WORK_DIR/test/binary_data/gre/gre_wrong_extended_bit5.dat",
+        "format_name": "ExtendedGREPacketHeader",
+        "source": "$WORK_DIR/../example/gre.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "gre_wrong_extended_version",
+        "binary": "$WORK_DIR/test/binary_data/gre/gre_wrong_extended_version.dat",
+        "format_name": "ExtendedGREPacketHeader",
+        "source": "$WORK_DIR/../example/gre.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "gre_standard_plain",
+        "binary": "$WORK_DIR/test/binary_data/gre/gre_standard_plain.dat",
+        "format_name": "StandardGREPacketHeader",
+        "source": "$WORK_DIR/../example/gre.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "gre_standard_checksum",
+        "binary": "$WORK_DIR/test/binary_data/gre/gre_standard_checksum.dat",
+        "format_name": "StandardGREPacketHeader",
+        "source": "$WORK_DIR/../example/gre.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "gre_standard_reserved_set",
+        "binary": "$WORK_DIR/test/binary_data/gre/gre_standard_reserved_set.dat",
+        "format_name": "StandardGREPacketHeader",
+        "source": "$WORK_DIR/../example/gre.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "gre_wrong_standard_key",
+        "binary": "$WORK_DIR/test/binary_data/gre/gre_wrong_standard_key.dat",
+        "format_name": "StandardGREPacketHeader",
+        "source": "$WORK_DIR/../example/gre.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "gre_wrong_standard_bit5",
+        "binary": "$WORK_DIR/test/binary_data/gre/gre_wrong_standard_bit5.dat",
+        "format_name": "StandardGREPacketHeader",
+        "source": "$WORK_DIR/../example/gre.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "gre_wrong_standard_version",
+        "binary": "$WORK_DIR/test/binary_data/gre/gre_wrong_standard_version.dat",
+        "format_name": "StandardGREPacketHeader",
+        "source": "$WORK_DIR/../example/gre.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]

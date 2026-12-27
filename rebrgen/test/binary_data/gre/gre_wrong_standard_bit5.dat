@@ -1,0 +1,1 @@
+04000800  # bit 5 must be zero, RFC 2784, 2.3

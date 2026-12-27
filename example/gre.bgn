@@ -3,11 +3,12 @@ config.url = "https://datatracker.ietf.org/doc/html/rfc2890"
 
 format ExtendedGREPacketHeader:
     has_checksum :u1
-    reserved :u1
+    reserved :u1(0)
     has_key :u1
     has_sequence_number :u1
     reserved0 :u9
-    version :u3
+    reserved0 < 0x80 # bits 4 and 5 must be zero, bits 6-12 are ignored on receipt
+    version :u3(0)
     protocol_type :u16
     if has_checksum == 1:
         checksum :u16
@@ -21,7 +22,8 @@ format ExtendedGREPacketHeader:
 format StandardGREPacketHeader:
     has_checksum :u1
     reserved0 :u12
-    version :u3
+    reserved0 < 0x80 # bits 1-5 must be zero, bits 6-12 are ignored on receipt
+    version :u3(0)
     protocol_type :u16
     if has_checksum == 1:
         checksum :u16
