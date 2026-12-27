@@ -2339,6 +2339,56 @@ DEFINE_VISITOR(entry_before) {
                     }
                 }
             }
+            // A getter that returns a struct or an array is left out
+            // (function_definition_custom): Wuffs returns neither. When the
+            // property is one field, in a member of a union of the format, the
+            // access reads that field where decode stored it:
+            // `this.<union field>.<member struct>.<field>`. Wuffs embeds the
+            // struct, so the field is there, holding its zero value, when the
+            // branch was not taken.
+            {
+                auto rk = mctx.get_field<"body.kind">(getter_decl.return_type);
+                if (rk && *rk == ebm::TypeKind::PTR) {
+                    rk = mctx.get_field<"body.pointee_type.body.kind">(getter_decl.return_type);
+                }
+                const bool left_out = rk && (*rk == ebm::TypeKind::STRUCT || *rk == ebm::TypeKind::RECURSIVE_STRUCT ||
+                                             *rk == ebm::TypeKind::ARRAY);
+                const bool on_format = get_id(prop->parent_struct) == get_id(prop->parent_format) || base_ref != mctx.base;
+                if (left_out && on_format && prop->members.container.size() == 1) {
+                    auto member = mctx.get_field<"body.property_member_decl">(prop->members.container[0]);
+                    auto field = member && !is_nil(member->field) ? mctx.get_field<"body.field_decl">(member->field) : nullptr;
+                    if (field) {
+                        std::string path(mctx.identifier(member->field));
+                        auto struct_ref = from_weak(field->parent_struct);
+                        bool reached = false;
+                        for (;;) {
+                            if (get_id(struct_ref) == get_id(prop->parent_format)) {
+                                reached = true;
+                                break;
+                            }
+                            auto struct_decl = mctx.get_field<"body.struct_decl">(struct_ref);
+                            auto variant = struct_decl ? struct_decl->related_variant() : nullptr;
+                            if (!variant) {
+                                break;
+                            }
+                            auto union_field = mctx.get_field<"body.struct_union_desc.related_field">(*variant);
+                            if (!union_field) {
+                                break;
+                            }
+                            auto union_field_decl = mctx.get_field<"body.field_decl">(from_weak(*union_field));
+                            if (!union_field_decl) {
+                                break;
+                            }
+                            path = std::format("{}.{}.{}", mctx.identifier(from_weak(*union_field)), mctx.identifier(struct_ref), path);
+                            struct_ref = from_weak(union_field_decl->parent_struct);
+                        }
+                        if (reached) {
+                            MAYBE(format_base, mctx.visit(base_ref));
+                            return CODE(format_base.to_writer(), ".", path);
+                        }
+                    }
+                }
+            }
             MAYBE(base, mctx.visit(base_ref));
             MAYBE(ident, mctx.identifier(mctx.member));
             // Wuffs requires named args for method calls: `name(param: value)`.
