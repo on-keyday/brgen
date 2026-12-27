@@ -933,9 +933,15 @@ namespace brgen::nast {
                     avail->target = target;
                     // `available(x, u8)` の第 2 引数は型。分岐ごとに型が違う
                     // field で「今どちらか」を訊く形 (example/coap.bgn)。
-                    // 型名は式の位置でも TypeLiteral に解けている。
+                    // 組み込みの型名は式の位置でも TypeLiteral に解けている。format や
+                    // enum の名前は、ここで型の位置の名前 (IdentType) に読み替える。
+                    // `<Name>` と書いた形とは is_explicit で分かれる (unparse が元の綴りに戻す)。
                     if (auto want = nth_argument(call.ref(a)->arguments, 1)) {
                         auto lit = want.as<TypeLiteral>();
+                        if (auto ref = want.as<Reference>().ref(a)) {
+                            auto id = a.make<IdentType>(ref.loc(), NodeData<WrapperType>{}, ref->name);
+                            lit = a.make<TypeLiteral>(ref.loc(), NodeData<Literal>{}, id);
+                        }
                         if (!lit) {
                             s.report_error(want.ref(a).loc(),
                                            "available()'s second argument must be a type");

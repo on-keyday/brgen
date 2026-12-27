@@ -9,6 +9,17 @@
 namespace brgen::nast::lowering {
 
     namespace {
+        // 同じ型か。format と enum は、中身が同じでも別の宣言なら別の型。
+        bool same_type(Arena& a, Node<Type> l, Node<Type> r) {
+            l = strip_wrappers(a, l);
+            r = strip_wrappers(a, r);
+            auto declared = [](Node<Type> t) { return t.as_any<StructType>() || t.as_any<EnumType>(); };
+            if (declared(l) || declared(r)) {
+                return l == r;
+            }
+            return equivalent(a, l, r);
+        }
+
         // その field があるか。分岐の中の分岐で宣言されていれば、型がまた
         // UnionType になっているので、内側の条件まで降りて掛け合わせる。
         Node<Expr> field_available(Context& c, Node<Field> f, Node<Type> want, lexer::Loc loc) {
@@ -30,7 +41,7 @@ namespace brgen::nast::lowering {
             }
             // 型を訊かれている形 (`available(x, u8)`)。候補の型が一致する分岐
             // だけが真。
-            return b.bool_lit(equivalent(a, ty, strip_wrappers(a, want)));
+            return b.bool_lit(same_type(a, ty, want));
         }
 
         // その field が取りうる型。分岐の中の分岐も降りる。
@@ -45,20 +56,26 @@ namespace brgen::nast::lowering {
                 return;
             }
             for (auto& have : out) {
-                if (equivalent(a, have, ty)) {
+                if (same_type(a, have, t)) {
                     return;
                 }
             }
-            out.push_back(ty);
+            out.push_back(t);
         }
 
         expected<void> check_selected_type(Context& c, Node<Available> av, Node<Type> want) {
             auto& a = c.a;
+            if (auto id = want.as_any<IdentType>()) {
+                auto* r = c.tables.table<Resolution>().get(id.ref(a)->ident);
+                if (!r || (!r->target.as_any<Format>() && !r->target.as_any<Enum>())) {
+                    return unexpect_loc_error(id, "{} is not a format or an enum", unparse_node(a, want));
+                }
+            }
             std::vector<Node<Type>> types;
             collect_types(a, av.ref(a)->target.ref(a)->type, types);
             std::string names;
             for (auto& have : types) {
-                if (equivalent(a, have, strip_wrappers(a, want))) {
+                if (same_type(a, have, want)) {
                     return {};
                 }
                 names += (names.empty() ? "" : ", ") + unparse_node(a, have);

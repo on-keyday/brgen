@@ -181,6 +181,10 @@ namespace {
         check_eq(got["available(opt.value)"],
                  "(opt.kind == 1) || (opt.kind == 2)",
                  "修飾された target はレシーバを載せ替える");
+        check_eq(got["available(v,One)"], "kind == 1", "format の名前で訊く");
+        check_eq(got["available(v,Two)"], "!(kind == 1) && (kind == 2)", "中身が同じ format は別の型");
+        check_eq(got["available(v,Mark)"], "!(kind == 1) && (!(kind == 2) && (kind == 3))", "enum の名前で訊く");
+        check_eq(got["available(v,u8)"], "!(kind == 1) && (!(kind == 2) && (!(kind == 3) && (kind == 4)))", "enum は下地の型とは別の型");
     }
 
     void test_enum_defined(const std::filesystem::path& dir) {
