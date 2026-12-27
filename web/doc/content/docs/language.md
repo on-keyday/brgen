@@ -414,7 +414,7 @@ format Sample:
 
 値を返すだけの `fn` の中では、失敗を返す方法が無いため範囲の検査は入らない。範囲に入らない時の結果は生成先の言語による。
 
-`config.<言語>.native_float_cast = true` か、ジェネレーターの `--native-float-cast` で、`f32(x)` と `f16(x)` を生成先の言語の普通の変換にできる。速くなるが、範囲の検査が無くなり、有限の値が無限大になりうる (Python では、書く時と bit にする時に `OverflowError` になる)。f32 の型が無い言語 (Python、Ruby、Lua、PHP、TypeScript、Dart、Kotlin、Swift の生成コードは計算を f64 でする) では f32 の精度に丸めず、f16 の型が無い言語では `f16(x)` は f32 (上の言語では f64) への変換だけで、f16 の精度に丸めない。整数への変換の範囲の検査は残る。
+`config.<言語>.native_float_cast = true` か、ジェネレーターの `--native-float-cast` で、`f32(x)` と `f16(x)` を生成先の言語の普通の変換にできる。速くなるが、範囲の検査が無くなり、有限の値が無限大になりうる (Python では、書く時と bit にする時に `OverflowError` になる)。f32 の型が無い言語 (Python、Ruby、Lua、PHP、TypeScript、Dart、Kotlin、Swift の生成コードは計算を f64 でする) では f32 の精度に丸めず、f16 の型が無い言語では `f16(x)` は f32 (上の言語では f64) への変換だけで、f16 の精度に丸めない。そのため C++、C#、Java などでは、`f16(x)` の bit を書くと f64 から f32、f32 から f16 と 2 回丸める事になり、境目の値では既定の結果と変わる。整数への変換の範囲の検査は残る。
 
 エンコードで、有限の値が f32 か f16 のフィールドの範囲を超え、無限大になる時も失敗になる。この検査は `no_encode_range_check` で外せる([実行モデル](exec_model.md)を参照)。
 
