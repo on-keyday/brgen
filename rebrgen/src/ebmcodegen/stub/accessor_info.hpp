@@ -14,7 +14,7 @@ namespace ebmcodegen {
     struct AccessorName {
         std::string name;
         std::string style;    // method | property
-        std::string returns;  // a setter: none | bool | result
+        std::string returns;  // a setter: none | bool | result; a getter: empty, or pointer | value (Go: nil or always a value)
     };
 
     struct AccessorItem {
@@ -32,6 +32,7 @@ namespace ebmcodegen {
         std::string set_style;     // field | method | property | none
         std::string set_name;      // the name written
         std::string set_returns;   // what a setter method returns: none | bool | result
+        std::string get_returns;   // what a getter returns, when the language says: pointer (nil: the arm is not the current one) | value
         std::string skip;          // not copied, and why (empty: copied)
         std::string length_field;  // vector_setter: the name of the length field it sets (empty: none known)
         std::string vector_field;  // vector_setter: the name of the array field it sets
@@ -51,6 +52,7 @@ namespace ebmcodegen {
         field("set_style", item.set_style);
         field("set_name", item.set_name);
         field("set_returns", item.set_returns);
+        field("get_returns", item.get_returns);
         field("skip", item.skip);
         field("length_field", item.length_field);
         field("vector_field", item.vector_field);
@@ -59,6 +61,7 @@ namespace ebmcodegen {
     // a function of the .bgn on the struct, for the "calls" of an input of unictest
     struct AccessorMethod {
         std::string name;                 // the identifier in the language
+        std::string bgn_name;             // the name in the .bgn, which the "calls" of an input use
         std::vector<std::string> params;  // the type descriptors of the parameters
         std::string returns;              // the type descriptor of the result ("other:VOID" for none)
     };
@@ -66,6 +69,7 @@ namespace ebmcodegen {
     inline void as_json(const AccessorMethod& m, auto&& obj) {
         auto field = obj.object();
         field("name", m.name);
+        field("bgn_name", m.bgn_name);
         field("params", m.params);
         field("returns", m.returns);
     }
