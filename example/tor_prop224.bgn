@@ -7,12 +7,13 @@ format EstablishIntroCellExtension:
 
 format EstablishIntroCell:
     auth_key_type :u8(2..=254)
-    auth_key_len :u8
+    # AUTH_KEY_LEN and SIG_LEN are 2 bytes (rend-spec v3, Extensible ESTABLISH_INTRO protocol)
+    auth_key_len :u16
     auth_key :[auth_key_len]u8
     n_exts :u8
     exts :[n_exts]EstablishIntroCellExtension
     handshake_auth :[32]u8
-    siglen :u8
+    siglen :u16
     signature :[siglen]u8
 
 format OldEstablishIntroCell:
@@ -63,7 +64,8 @@ format IntroducelCellExtension:
     data :[len]u8
 
 format IntroduceAckCell:
-    status :u8
+    # STATUS is 2 bytes (rend-spec v3, INTRODUCE_ACK message format)
+    status :u16
     n_exts :u8
     exts :[n_exts]IntroduceAckCellExtension
 

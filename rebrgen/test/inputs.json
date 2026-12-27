@@ -6732,6 +6732,46 @@
         "hex": true
     },
     {
+        "name": "tor_prop224_establish_intro",
+        "binary": "$WORK_DIR/test/binary_data/tor_prop224/establish_intro.dat",
+        "format_name": "EstablishIntroCell",
+        "source": "$WORK_DIR/../example/tor_prop224.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "tor_prop224_establish_intro_ext",
+        "binary": "$WORK_DIR/test/binary_data/tor_prop224/establish_intro_ext.dat",
+        "format_name": "EstablishIntroCell",
+        "source": "$WORK_DIR/../example/tor_prop224.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "tor_prop224_establish_intro_sig_cut",
+        "binary": "$WORK_DIR/test/binary_data/tor_prop224/establish_intro_sig_cut.dat",
+        "format_name": "EstablishIntroCell",
+        "source": "$WORK_DIR/../example/tor_prop224.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "tor_prop224_introduce_ack_not_recognized",
+        "binary": "$WORK_DIR/test/binary_data/tor_prop224/introduce_ack_not_recognized.dat",
+        "format_name": "IntroduceAckCell",
+        "source": "$WORK_DIR/../example/tor_prop224.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "tor_prop224_introduce_ack_success",
+        "binary": "$WORK_DIR/test/binary_data/tor_prop224/introduce_ack_success.dat",
+        "format_name": "IntroduceAckCell",
+        "source": "$WORK_DIR/../example/tor_prop224.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
         "name": "subrange_rest_fixed_exact",
         "binary": "$WORK_DIR/test/binary_data/subrange_rest/fixed_exact.dat",
         "format_name": "RestFixed",

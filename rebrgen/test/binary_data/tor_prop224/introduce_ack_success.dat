@@ -1,0 +1,3 @@
+# an INTRODUCE_ACK message (rend-spec v3, INTRODUCE_ACK message format): STATUS SUCCESS, no extension
+00 00 # STATUS (2 bytes): SUCCESS
+00 # N_EXTENSIONS 0
