@@ -128,7 +128,7 @@ format AttributeType:
     transitive :u1
     partial :u1
     extended :u1
-    reserved :u4(0)
+    reserved :u4 # unused: MUST be zero when sent and MUST be ignored when received (RFC 4271 4.3)
     code  :AttributeCode
 
 format PathAttribute:
