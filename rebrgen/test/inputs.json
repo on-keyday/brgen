@@ -15674,5 +15674,85 @@
         "source": "$WORK_DIR/src/test/subrange_offset.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "bit_flag_deep_arm_flag_sub",
+        "binary": "$WORK_DIR/test/binary_data/bit_flag_deep_arm/bit_flag_deep_arm_flag_sub.dat",
+        "format_name": "DeepFlag",
+        "source": "$WORK_DIR/src/test/bit_flag_deep_arm.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "bit_flag_deep_arm_flag_no_sub",
+        "binary": "$WORK_DIR/test/binary_data/bit_flag_deep_arm/bit_flag_deep_arm_flag_no_sub.dat",
+        "format_name": "DeepFlag",
+        "source": "$WORK_DIR/src/test/bit_flag_deep_arm.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "bit_flag_deep_arm_flag_off",
+        "binary": "$WORK_DIR/test/binary_data/bit_flag_deep_arm/bit_flag_deep_arm_flag_off.dat",
+        "format_name": "DeepFlag",
+        "source": "$WORK_DIR/src/test/bit_flag_deep_arm.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "bit_flag_deep_arm_flag_other",
+        "binary": "$WORK_DIR/test/binary_data/bit_flag_deep_arm/bit_flag_deep_arm_flag_other.dat",
+        "format_name": "DeepFlag",
+        "source": "$WORK_DIR/src/test/bit_flag_deep_arm.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "bit_flag_deep_arm_flag_short",
+        "binary": "$WORK_DIR/test/binary_data/bit_flag_deep_arm/bit_flag_deep_arm_flag_short.dat",
+        "format_name": "DeepFlag",
+        "source": "$WORK_DIR/src/test/bit_flag_deep_arm.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "bit_flag_deep_arm_shared_sub",
+        "binary": "$WORK_DIR/test/binary_data/bit_flag_deep_arm/bit_flag_deep_arm_shared_sub.dat",
+        "format_name": "DeepShared",
+        "source": "$WORK_DIR/src/test/bit_flag_deep_arm.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "bit_flag_deep_arm_shared_no_sub",
+        "binary": "$WORK_DIR/test/binary_data/bit_flag_deep_arm/bit_flag_deep_arm_shared_no_sub.dat",
+        "format_name": "DeepShared",
+        "source": "$WORK_DIR/src/test/bit_flag_deep_arm.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "bit_flag_deep_arm_shared_off",
+        "binary": "$WORK_DIR/test/binary_data/bit_flag_deep_arm/bit_flag_deep_arm_shared_off.dat",
+        "format_name": "DeepShared",
+        "source": "$WORK_DIR/src/test/bit_flag_deep_arm.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "bit_flag_deep_arm_shared_other",
+        "binary": "$WORK_DIR/test/binary_data/bit_flag_deep_arm/bit_flag_deep_arm_shared_other.dat",
+        "format_name": "DeepShared",
+        "source": "$WORK_DIR/src/test/bit_flag_deep_arm.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "bit_flag_deep_arm_shared_short",
+        "binary": "$WORK_DIR/test/binary_data/bit_flag_deep_arm/bit_flag_deep_arm_shared_short.dat",
+        "format_name": "DeepShared",
+        "source": "$WORK_DIR/src/test/bit_flag_deep_arm.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]
