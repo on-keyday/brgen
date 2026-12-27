@@ -268,7 +268,7 @@ DEFINE_VISITOR(Statement_STRUCT_DECL) {
     // Anon inner descendants' accessors get emitted into the outer
     // struct's impl block; probe first so we only open the impl if needed.
     MAYBE(any_inner_props, ebmcodegen::util::has_anon_inner_properties(ctx));
-    if (ctx.struct_decl.has_encode_decode() || ctx.struct_decl.has_functions() || ctx.struct_decl.has_properties() || any_inner_props) {
+    if (ctx.struct_decl.has_encode_decode() || ctx.struct_decl.has_functions() || ctx.struct_decl.has_properties() || any_inner_props || has_composite()) {
         w.writeln("impl", lifetime, " ", name, lifetime, " {");
         {
             auto impl_scope = w.indent_scope();

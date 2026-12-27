@@ -16186,5 +16186,45 @@
         "source": "$WORK_DIR/src/test/cond_widened.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "state_bits_byte",
+        "binary": "$WORK_DIR/test/binary_data/state_bits/byte.dat",
+        "format_name": "StateBits",
+        "source": "$WORK_DIR/src/test/state_bits.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "state_bits_word",
+        "binary": "$WORK_DIR/test/binary_data/state_bits/word.dat",
+        "format_name": "StateBits",
+        "source": "$WORK_DIR/src/test/state_bits.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "state_bits_none",
+        "binary": "$WORK_DIR/test/binary_data/state_bits/none.dat",
+        "format_name": "StateBits",
+        "source": "$WORK_DIR/src/test/state_bits.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "state_bits_kind",
+        "binary": "$WORK_DIR/test/binary_data/state_bits/kind.dat",
+        "format_name": "StateBits",
+        "source": "$WORK_DIR/src/test/state_bits.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "state_bits_short",
+        "binary": "$WORK_DIR/test/binary_data/state_bits/short.dat",
+        "format_name": "StateBits",
+        "source": "$WORK_DIR/src/test/state_bits.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]
