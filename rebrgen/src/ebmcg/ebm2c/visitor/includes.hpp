@@ -129,8 +129,19 @@ namespace ebm2c {
     // In a free function: the vectors that the statement frees are freed at its end (see deferred_frees).
     ebmgen::expected<void> mark_free_scope(auto&& ctx, ebm::StatementRef body) {
         const auto kind = ctx.get_kind(body);
-        if (kind == ebm::StatementKind::ERROR_RETURN || kind == ebm::StatementKind::ASSERT) {
-            return {};  // frees nothing
+        // These free nothing: none of them is or holds a WRITE_DATA, which is what frees. The
+        // body of an arm is one of them alone when the arm writes no field (ebmgen gives it no
+        // INIT_CHECK, and so no block). A statement that may hold a WRITE_DATA (an if, a loop,
+        // a match) must have a scope of its own, and stops here.
+        switch (kind ? *kind : ebm::StatementKind::BLOCK) {
+            case ebm::StatementKind::ERROR_RETURN:
+            case ebm::StatementKind::ASSERT:
+            case ebm::StatementKind::ERROR_REPORT:
+            case ebm::StatementKind::EXPRESSION:
+            case ebm::StatementKind::YIELD:
+                return {};
+            default:
+                break;
         }
         if (kind != ebm::StatementKind::BLOCK && kind != ebm::StatementKind::WRITE_DATA) {
             return ebmgen::unexpect_error("unsupported body of a function, an if or a loop in a free function: {}", kind ? to_string(*kind) : "unknown");
