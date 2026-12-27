@@ -146,7 +146,7 @@ namespace {
     const LocalNames::Set& helper_names() {
         static const LocalNames::Set helpers = {
             "DecodeError", "EncodeError", "Reader", "Writer", "Counter", "nativeLittle", "reader", "writer",
-            "need", "room", "sameBytes", "findBytes", "xorBytes", "appendByte", "toNumber", "safeInt",
+            "need", "room", "sameBytes", "findBytes", "appendByte", "toNumber", "safeInt",
             "present", "checkKind", "floatView", "f16FromBits", "f16ToBits", "floatToInt", "intToF32", "fitsFloat",
             "f32FromBits", "f32ToBits", "f64FromBits", "f64ToBits"};
         return helpers;
@@ -478,8 +478,6 @@ namespace {
         const UnionTables* unions = nullptr;
         // 代入の左辺を綴っている間だけ立つ。
         bool assigning = false;
-        // 無ければ空のバイト列として読む所 (`input.xor` の鍵)。
-        bool absent_is_empty = false;
         // 呼んだ fn (TS の名前。メソッドは `X_name`)。宣言を出すか・落とすかを決めるのに使う。
         std::set<std::string> called;
         // 今綴っている format (その format の本体か、メソッドの本体)。裸のメソッド
@@ -608,14 +606,11 @@ namespace {
                 return p->in_arm ? std::format("({} as {{ {}: {} }}).{}", recv, name, p->type, name)
                                  : std::format("{}.{}!", recv, name);
             }
-            if (used_present && !absent_is_empty) {
+            if (used_present) {
                 *used_present = true;
             }
             auto text = p->in_arm ? std::format("({} as {{ {}?: {} }}).{}", recv, name, p->type, name)
                                   : std::format("{}.{}", recv, name);
-            if (absent_is_empty) {
-                return "(" + text + " ?? new Uint8Array(0))";
-            }
             text = std::format("present({}, {}, {}, {})", text, place_text(), js_string(name), error_kind());
             return p->mixed ? std::format("BigInt({})", text) : text;
         }
@@ -3593,23 +3588,46 @@ namespace {
             MAYBE(t, p.expr(target));
             MAYBE(nv, p.int_expr(len, "array length"));
             auto n = p.to_num(nv);
-            if (auto key = lowering::xor_key(lc, f)) {
-                // `input.xor = key`: 読んだバイト列を key で XOR したものが値 (書くときも同じ)。
-                // 入力を書き換えないよう、新しい Uint8Array に入れる。
-                p.absent_is_empty = true;
-                auto key_text = p.expr(key);
-                p.absent_is_empty = false;
-                MAYBE(k, std::move(key_text));
+            if (auto m = lowering::byte_map(lc, f)) {
+                // `input = input.map(f, g)`: 読んだバイト列の i 番目を f(b, i) に替えたものが値。
+                // 書くときは g(b, i) を書く。入力を書き換えないよう、新しい Uint8Array に入れる。
+                if (m->after_subrange) {
+                    return unexpect_loc_error(m->call, "input.subrange(...).map(...) is not supported by nast yet");
+                }
+                auto i = p.names.of(derived_name("i", f));
+                auto mapped = p.names.of(derived_name("mapped", f));
+                // src を fn で写した Uint8Array を mapped に置く。
+                auto map_into = [&](Node<Expr> fn, const std::string& src) -> expected<void> {
+                    auto mc = lowering::byte_map_call(lc, fn);
+                    p.replaced[mc.byte.id()] = Val{src + "[" + i + "]", p.int_repr(8, false)};
+                    p.replaced[mc.index.id()] = Val{i, p.int_repr(32, false)};
+                    MAYBE(called, p.call(mc.call));
+                    w.writeln("const ", mapped, " = new Uint8Array(", src, ".length);");
+                    block(std::format("for (let {} = 0; {} < {}.length; {}++)", i, i, src, i), mapped + "[" + i + "] = " + p.to_num(called) + ";");
+                    return {};
+                };
                 if (decode) {
                     auto name = p.names.of(derived_name("n", f));
+                    auto raw = p.names.of(derived_name("raw", f));
                     w.writeln("const ", name, " = ", n, ";");
                     need(name);
-                    w.writeln(t.text, " = xorBytes(", rd, ".buf.subarray(", rd, ".off, ", rd, ".off + ", name, "), ", k.text, ");");
+                    w.writeln("const ", raw, " = ", rd, ".buf.subarray(", rd, ".off, ", rd, ".off + ", name, ");");
                     w.writeln(rd, ".off += ", name, ";");
+                    MAYBE_VOID(r, map_into(m->decode, raw));
+                    w.writeln(t.text, " = ", mapped, ";");
+                    return {};
+                }
+                if (!m->encode) {
+                    w.writeln(p.fail("field " + std::string(name_of(a, f)) + " has no function of encode in input.map"));
                     return {};
                 }
                 MAYBE_VOID(r, check_count(target, len));
-                put_bytes(mode == Mode::count ? t.text : "xorBytes(" + t.text + ", " + k.text + ")");
+                if (mode == Mode::count) {
+                    put_bytes(t.text);  // 1 バイトずつ替えても長さは変わらない
+                    return {};
+                }
+                MAYBE_VOID(r2, map_into(m->encode, t.text));
+                put_bytes(mapped);
                 return {};
             }
             if (decode) {
@@ -4549,14 +4567,6 @@ function findBytes(r: Reader, term: Uint8Array): number {
         }
     }
     return -1;
-}
-
-function xorBytes(src: Uint8Array, key: Uint8Array): Uint8Array {
-    const out = new Uint8Array(src.length);
-    for (let i = 0; i < src.length; i++) {
-        out[i] = key.length > 0 ? src[i] ^ key[i % key.length] : src[i];
-    }
-    return out;
 }
 
 function appendByte(a: Uint8Array, b: number): Uint8Array {

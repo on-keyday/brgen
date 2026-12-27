@@ -1,0 +1,30 @@
+# input = input.map(f, g) (ADR 0068, A): each byte of a field is f(b, i) after it is read,
+# and g(b, i) is written for it. i counts from the first byte of the field.
+
+# RFC 6455 5.3: masked with key when mask is 1
+format Masked:
+    mask :u8
+    if mask == 1:
+        key :[4]u8
+    fn unmask(b :u8, i :u64) -> u8:
+        if mask == 1:
+            return b ^ key[i % 4]
+        return b
+    len :u8
+    data :[len]u8(input = input.map(unmask, unmask))
+
+# not XOR: what is written is not what is read
+format Shifted:
+    k :u8
+    # what goes past 0 or 255 is carried around in u16: languages differ for a u8 that overflows
+    fn add(b :u8, i :u64) -> u8:
+        return u8((u16(b) + u16(k)) % 256)
+    fn sub(b :u8, i :u64) -> u8:
+        return u8((u16(b) + 256 - u16(k)) % 256)
+    data :[4]u8(input = input.map(sub, add))
+
+# no fn of encode: it is read, and it cannot be written
+format DecodeOnly:
+    fn inc(b :u8, i :u64) -> u8:
+        return u8(b + 1)
+    data :[2]u8(input = input.map(inc))

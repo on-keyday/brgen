@@ -473,5 +473,12 @@
         "tool": "src2json",
         "message": "input.map takes the function of decode and, for encode, the function of encode, but got 3 arguments",
         "line": 5
+    },
+    {
+        "name": "input_xor",
+        "source": "cases/input_xor.bgn",
+        "tool": "src2json",
+        "message": "unknown input.xor in the argument of a field",
+        "line": 4
     }
 ]

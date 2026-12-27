@@ -88,9 +88,26 @@ namespace brgen::nast::lowering {
     // `input = input.subrange(n, offset)` の offset。無ければ null (lowering/offset_range)。
     Node<Expr> subrange_offset(Context& c, Node<Field> f);
 
-    // field の名前つきの引数 `input.xor = key` の key。読んだバイト列を key で
-    // (key の長さで巡回して) XOR したものが値 (書くときも同じ)。無ければ null。
-    Node<Expr> xor_key(Context& c, Node<Field> f);
+    // `input = input.map(f, g)` (ADR 0068, A)。読んだバイト列の i 番目を f(b, i) に
+    // 替えたものが値で、書くときは g(b, i) を書く。g が無ければ書くと失敗する。
+    // f と g は fn(b :u8, i :u64) -> u8 (src2json が確かめている)。
+    // `input.subrange(n).map(..)` は after_subrange (nast ではまだ組まない)。
+    struct ByteMap {
+        Node<Call> call;
+        Node<Expr> decode;
+        Node<Expr> encode;
+        bool after_subrange = false;
+    };
+    std::optional<ByteMap> byte_map(Context& c, Node<Field> f);
+
+    // fn(b, i) の呼び出し。b と i は名前だけの参照で、呼ぶ側がその場の式に置き換える
+    // (backend の replaced)。b は u8、i は u64。
+    struct ByteMapCall {
+        Node<Call> call;
+        Node<Expr> byte;
+        Node<Expr> index;
+    };
+    ByteMapCall byte_map_call(Context& c, Node<Expr> fn);
 
     // `f :T(s.n = expr)` (s は state 変数)。field の直前の行に文として書いたのと同じ
     // (配列でも field 全体の前に 1 度だけ)。書かれた順の代入の文を返す。

@@ -1,0 +1,4 @@
+# input.xor was replaced by input = input.map(f, g) (ADR 0068)
+format Masked:
+    key :[4]u8
+    payload :[4]u8(input.xor = key)

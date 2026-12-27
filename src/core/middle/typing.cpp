@@ -2267,8 +2267,8 @@ namespace brgen::middle {
                         error(callee ? callee->member->loc : conf->arguments[0]->loc, "unknown ", conf2->name, " in the argument of a field; a field takes input = input.subrange(...) and input = input.map(...)").report();
                     }
                 }
-                // input.skip and input.xor are warned and ignored by the generators
-                if (conf->name.starts_with("input.") && conf->name != "input.skip" && conf->name != "input.xor") {
+                // input.skip is warned and ignored by the generators
+                if (conf->name.starts_with("input.") && conf->name != "input.skip") {
                     auto left = ast::as<ast::MemberAccess>(ast::as<ast::Binary>(arg)->left);
                     auto order = conf->name.starts_with("input.endian") || conf->name.starts_with("input.bit_order")
                                      ? " (the byte order of a field is written as a statement `input.endian = ...` before the field, or in the type such as ub16 and ul16)"

@@ -1,0 +1,9 @@
+[
+    ["Masked", "000548656c6c6f", {"mask": 0, "len": 5, "data": "48656c6c6f"}],
+    ["Masked", "0137fa213d057f9f4d5158", {"mask": 1, "key": "37fa213d", "len": 5, "data": "48656c6c6f"}],
+    ["Masked", "0137fa213d057f9f4d5159", {"mask": 1, "key": "37fa213d", "len": 5, "data": "48656c6c6e"}],
+    ["Masked", "0137fa213d00", {"mask": 1, "key": "37fa213d", "len": 0, "data": ""}],
+    ["Masked", "0137fa213d0356", null],
+    ["Shifted", "0162636465", {"k": 1, "data": "61626364"}],
+    ["DecodeOnly", "0001", {"data": "0102"}, 0]
+]

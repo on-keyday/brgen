@@ -2195,29 +2195,6 @@ namespace {
             w.writeln("}");
         }
 
-        // dst[i] = src[i] ^ key[i % len(key)]。key が空ならそのまま写す (同じ領域なら何もしない)。
-        void xor_into(std::string_view dst, std::string_view src, std::string_view key) {
-            auto k = p.names.of(derived_name("key", current_field));
-            auto i = p.names.of(derived_name("i", current_field));
-            w.writeln("if ", k, " := ", key, "; len(", k, ") > 0 {");
-            {
-                auto s = w.indent_scope();
-                w.writeln("for ", i, " := range ", src, " {");
-                {
-                    auto s2 = w.indent_scope();
-                    w.writeln(dst, "[", i, "] = ", src, "[", i, "] ^ ", k, "[", i, "%len(", k, ")]");
-                }
-                w.writeln("}");
-            }
-            if (dst != src) {
-                w.writeln("} else {");
-                {
-                    auto s = w.indent_scope();
-                    w.writeln("copy(", dst, ", ", src, ")");
-                }
-            }
-            w.writeln("}");
-        }
 
         std::string ref_name(Node<Expr> e) {
             auto r = p.expr(e);
@@ -3894,31 +3871,46 @@ namespace {
             }
             auto target = lowering::field_ref(lc, f);
             MAYBE(t, p.expr(target));
-            if (auto key = lowering::xor_key(lc, f)) {
-                // `input.xor = key`: 読んだバイト列を key で XOR する。読んだ元を
-                // 書き換えないよう、スライスの口でも別の領域に入れる。
-                MAYBE(k, p.expr(key));
+            if (auto m = lowering::byte_map(lc, f)) {
+                // `input = input.map(f, g)`: 読んだバイト列の i 番目を f(b, i) に替える。
+                // 読んだ元を書き換えないよう、スライスの口でも別の領域に入れる。
+                if (m->after_subrange) {
+                    return unexpect_loc_error(m->call, "input.subrange(...).map(...) is not supported by nast yet");
+                }
                 auto fixed = const_uint(a, tables, len);
+                auto i = p.names.of(derived_name("i", f));
+                auto map_text = [&](Node<Expr> fn, std::string byte) -> expected<std::string> {
+                    auto mc = lowering::byte_map_call(lc, fn);
+                    p.replaced[mc.byte.id()] = std::move(byte);
+                    p.replaced[mc.index.id()] = "uint64(" + i + ")";
+                    return p.call(mc.call);
+                };
                 if (decode) {
                     MAYBE(raw, acquire(f, fixed ? Node<Expr>{} : len, fixed ? *fixed : 0));
                     MAYBE(rt, p.expr(raw));
                     if (!fixed) {
                         w.writeln(t, " = make([]byte, len(", rt, "))");
                     }
-                    xor_into(t + "[:]", rt + "[:]", k + "[:]");
+                    MAYBE(mapped, map_text(m->decode, rt + "[" + i + "]"));
+                    block("for " + i + " := range " + rt, t + "[" + i + "] = " + mapped);
+                    return {};
+                }
+                if (!m->encode) {
+                    w.writeln(p.fail(std::format("errors.New({})", go_string(std::format("field \"{}\" has no function of encode in input.map", where())))));
                     return {};
                 }
                 if (!fixed) {
                     MAYBE_VOID(r, check_count(target, len));
                 }
                 if (mode == Mode::count) {
-                    put_bytes(t);  // XOR しても長さは変わらない
+                    put_bytes(t);  // 1 バイトずつ替えても長さは変わらない
                     return {};
                 }
                 auto start = p.names.of(derived_name("start", f));
                 w.writeln(start, " := len(out)");
                 put_bytes(t + "[:]");
-                xor_into("out[" + start + ":]", "out[" + start + ":]", k + "[:]");
+                MAYBE(mapped, map_text(m->encode, t + "[" + i + "]"));
+                block("for " + i + " := range " + t, "out[" + start + "+" + i + "] = " + mapped);
                 return {};
             }
             if (auto n = const_uint(a, tables, len); n && !p.type_of(target).starts_with("[]")) {

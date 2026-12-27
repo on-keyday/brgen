@@ -476,7 +476,7 @@ visitor が展開形を出しているのは 6 種
   ├ input.align  5  この位置で境界に揃える                       alignment
   ├ qstate.enable_length 2  同じく呼ぶ先の state                 assigns
   ├ input.peek   1  進めずに覗く                                 peek_value
-  └ input.xor    1  原実装も知らない名前。Metadata で生成器に届く
+  └ input.xor    1  原実装も知らない名前。Metadata で生成器に届く (後に input = input.map(..) に置き換えて消した、ADR 0068)
 ```
 
 右端は原実装の `FieldArgument` のどのフィールドに入るか。名前つきはどれも
@@ -1432,7 +1432,7 @@ subrange_align_test / wasm_src2json。止まる理由:
 - `error(...)`、`sizeof`、`available`、import した module
 - 手書きの `fn decode` / `fn encode` (`Walker::run_custom`)。input.get は文の
   前に出す、`xs[xs.length] = v` は末尾に足す、式だけの文は検査
-- `input.xor` (websocket)
+- `input = input.map(f, g)` (websocket。以前は input.xor、ADR 0068)
 - state 変数 (Requirements が伝播させた state を *Impl の引数で渡す。ebm2go の
   *_impl と同じ形) と format の途中の return
 

@@ -873,6 +873,17 @@ namespace brgen::nast::backend::codec {
                 // 読む側は field の後、書く側は前で比べるので、同じ位置にならない
                 return unexpect_loc_error(f, "input.offset in the value of a field; compare the field with it in a statement of its own");
             }
+            if (auto m = lowering::byte_map(lc, f)) {
+                // 配列の口が受け持つのは [n]u8 の形だけ (長さの無い [..]u8 は読む所が別)。
+                if (m->after_subrange) {
+                    return unexpect_loc_error(m->call, "input.subrange(...).map(...) is not supported by nast yet");
+                }
+                auto arr = strip_wrappers(a, f.ref(a)->type).as_any<ArrayType>();
+                auto len = arr ? arr.ref(a)->length : Node<Expr>{};
+                if (!len || len.as_any<Range>()) {
+                    return unexpect_loc_error(m->call, "input.map of a field without a length ([..]u8) is not supported by nast yet");
+                }
+            }
             auto saved_field = current_field;
             current_field = f;
             hoisted.clear();
@@ -1005,8 +1016,8 @@ namespace brgen::nast::backend::codec {
             if (f == subrange_field && n > 0) {
                 n--;
             }
-            if (lowering::xor_key(lc, f) && n > 0) {
-                n--;  // input.xor は配列の口が受け持つ
+            if (lowering::byte_map(lc, f) && n > 0) {
+                n--;  // input = input.map(..) は配列の口が受け持つ
             }
             n -= lowering::state_assignments(lc, f).size();  // field の前に文として出している
             return n;
