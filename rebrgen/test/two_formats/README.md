@@ -31,6 +31,14 @@ depends on the ids: `same_ids` and `bson_msgpack` met when they were chosen, `un
 A change of ebmgen that moves the ids may move them apart; `known.json` then says that a known
 failure is gone.
 
+### Names from the conditions of the arms (planned)
+
+When the structs of the arms get names from the conditions that choose them instead of the
+ids, a last pass over one file makes the names unique in that file: a name that is the same as
+another one (a name of the `.bgn`, or one made from another arm) gets `_2`, `_3`, ... in the
+order of the decode. That pass sees one file only. A made-up name of one file can still be the
+same as a name of another file by chance; this test is where that shows.
+
 ## known.json
 
 `"<language> <pair>": a part of the first error` for each failure that is known. The exit code
