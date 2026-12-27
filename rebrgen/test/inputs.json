@@ -6298,5 +6298,61 @@
         "source": "$WORK_DIR/../example/ip.bgn",
         "failure_case": false,
         "hex": true
+    },
+    {
+        "name": "ipv6_hopbyhop_len32",
+        "binary": "$WORK_DIR/test/binary_data/ipv6_routing/hopbyhop_len32.dat",
+        "format_name": "HopByHopOptionHeader",
+        "source": "$WORK_DIR/../example/ip.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "ipv6_routing_type4_len32",
+        "binary": "$WORK_DIR/test/binary_data/ipv6_routing/type4_len32.dat",
+        "format_name": "Routing",
+        "source": "$WORK_DIR/../example/ip.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "ipv6_ext_common_len32",
+        "binary": "$WORK_DIR/test/binary_data/ipv6_routing/common_len32.dat",
+        "format_name": "IPv6ExtCommon",
+        "source": "$WORK_DIR/../example/ip.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "ipv4_packet_options",
+        "binary": "$WORK_DIR/test/binary_data/ip/ipv4_options.dat",
+        "format_name": "IPv4Packet",
+        "source": "$WORK_DIR/../example/ip.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "ipv4_packet_no_options",
+        "binary": "$WORK_DIR/test/binary_data/ip/ipv4_no_options.dat",
+        "format_name": "IPv4Packet",
+        "source": "$WORK_DIR/../example/ip.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "ipv4_packet_ihl_short",
+        "binary": "$WORK_DIR/test/binary_data/ip/ipv4_ihl_short.dat",
+        "format_name": "IPv4Packet",
+        "source": "$WORK_DIR/../example/ip.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "ipv6_header",
+        "binary": "$WORK_DIR/test/binary_data/ip/ipv6_header.dat",
+        "format_name": "IPv6Header",
+        "source": "$WORK_DIR/../example/ip.bgn",
+        "failure_case": false,
+        "hex": true
     }
 ]

@@ -1,0 +1,13 @@
+# an IPv4 packet (RFC 791 3.1) with IHL 6: one Router Alert option (RFC 2113), and a UDP datagram of 12 octets
+46 # Version 4, IHL 6
+b9 # DSCP 46, ECN 1
+00 24 # Total Length: 24 + 12
+1c 46 # Identification
+21 23 # Flags: reserved 0, DF 0, MF 1; Fragment Offset 0x123
+40 # TTL 64
+11 # Protocol: UDP
+bb 66 # Header Checksum
+c0 00 02 01 # Source 192.0.2.1
+c6 33 64 07 # Destination 198.51.100.7
+94 04 00 00 # options: Router Alert, 4 octets
+00 35 14 e9 00 0c 00 00 70 69 6e 67 # data: UDP header and "ping"
