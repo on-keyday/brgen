@@ -16,6 +16,7 @@
 /*DO NOT EDIT ABOVE SECTION MANUALLY*/
 
 #include "../codegen.hpp"
+#include "ebmcodegen/stub/accessor_collect.hpp"
 #include "ebm/extended_binary_module.hpp"
 #include "ebmcodegen/stub/dependency.hpp"
 #include "ebmcodegen/stub/url.hpp"
@@ -959,6 +960,12 @@ inline std::uint16_t brgen_f32_to_f16(float value) {
             }
         }
         w.writeln(ctx.config().end_block, ctx.config().endof_struct_definition);
+        if (!is_anon_inner) {
+            // the getters and setters for unictest, after they are declared (accessor_collect.hpp).
+            // An arm of a union is not listed: its properties are on the outer struct.
+            MAYBE(accessors, ebmcodegen::util::collect_accessors(ctx));
+            ctx.output().accessors.push_back(std::move(accessors));
+        }
         return w;
     };
 
@@ -1033,6 +1040,19 @@ inline std::uint16_t brgen_f32_to_f16(float value) {
         if (phase == OutputPhase::DeclarationOnly) {
             // Emit signature only (no body)
             w.writeln(ret_type.to_writer(), " ", prefix, name, "(", params, ")", const_suffix, ";");
+            // the name of a getter or setter, for the accessor list of unictest (accessor_collect.hpp):
+            // a getter of a member of a union returns a pointer or a std::optional (empty: another arm), a
+            // setter a bool
+            if (is_getter_func(ctx.func_decl.kind) || is_setter_func(ctx.func_decl.kind)) {
+                ctx.output().accessor_functions[get_id(ctx.item_id)] = ebmcodegen::AccessorName{
+                    .name = prefix + name,
+                    .style = "method",
+                    .returns = !is_getter_func(ctx.func_decl.kind)                      ? "bool"
+                               : ret_type.to_string().ends_with("*")               ? "pointer"
+                               : ret_type.to_string().starts_with("std::optional<") ? "optional"
+                                                                                   : "value",
+                };
+            }
             // Also emit wrapper signature so it gets declared in the struct
             if (auto wrapper_ref = ctx.func_decl.wrapper_function()) {
                 MAYBE(wrapper_sig, ctx.visit(*wrapper_ref));

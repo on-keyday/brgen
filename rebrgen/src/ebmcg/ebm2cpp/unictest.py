@@ -6,6 +6,7 @@ import subprocess
 import pathlib
 import json
 
+import unictest_accessor
 import unictest_report
 
 
@@ -65,6 +66,22 @@ def main():
         if os.name != "nt":
             f.write('target_compile_options(test_runner PRIVATE -Wall -Wextra -Wno-unused-variable -Wno-unused-function)\n')
 
+    # The accessor check (script/unictest_accessor.py): the same program run again with
+    # --accessor copies the decoded object through its getters and setters into a new one,
+    # and prints the result. Its code is accessor.inc, which main.cpp includes if it is there.
+    accessor_structs = unictest_accessor.load(generated_cpp_file.parent / "test_info.json")
+    accessor_entry = unictest_accessor.find_struct(accessor_structs, TEST_TARGET_FORMAT) if accessor_structs else None
+    accessor_skip = None
+    if os.environ.get("UNICTEST_ACCESSOR", "1") == "0":
+        accessor_skip = "turned off (UNICTEST_ACCESSOR=0)"
+    elif accessor_structs is None:
+        accessor_skip = "no accessor list in the test info"
+    elif accessor_entry is None:
+        accessor_skip = f"no accessor list of {TEST_TARGET_FORMAT}"
+    accessor_inc = proj_dir / "accessor.inc"
+    if accessor_skip is None:
+        accessor_inc.write_text(unictest_accessor.cpp_code(accessor_structs, accessor_entry), encoding="utf-8")
+
     # Create main.cpp test harness
     with open(proj_dir / "main.cpp", "w") as f:
         f.write(f"""
@@ -74,6 +91,83 @@ def main():
 #include <cstdint>
 
 #include "{generated_h_name}"
+#if __has_include("accessor.inc")
+#include "accessor.inc"
+#endif
+
+#ifdef HAVE_ACCESSOR_CHECK
+static std::string encode_hex(const {TEST_TARGET_FORMAT}& obj, size_t size, std::string& error) {{
+    std::vector<std::uint8_t> buffer(size);
+    ::futils::binary::writer w{{::futils::view::wvec(buffer.data(), buffer.size())}};
+    if (auto err = obj.encode(w)) {{
+        error = err.error<std::string>();
+        return "";
+    }}
+    return accessor_check::hex(buffer.data(), w.offset());
+}}
+
+static int accessor_main(const std::vector<std::uint8_t>& input, int argc, char* argv[]) {{
+    const size_t size = input.size() * 2 > 1024 ? input.size() * 2 : 1024;
+    {TEST_TARGET_FORMAT} a{{}};
+    ::futils::binary::reader rd{{::futils::view::rvec(input.data(), input.size())}};
+    std::string error;
+    std::string expected;
+    if (a.decode(rd)) {{
+        accessor_check::print_status("skipped", "decode -> encode failed");
+        return 0;
+    }}
+    expected = encode_hex(a, size, error);
+    if (!error.empty()) {{
+        accessor_check::print_status("skipped", "decode -> encode failed");
+        return 0;
+    }}
+    accessor_check::R r;
+    auto b = accessor_check::copy_{accessor_entry["id"] if accessor_entry else 0}(a, r);
+    std::string got = encode_hex(b, size, error);
+    accessor_check::print(r, expected, got, error.empty() ? nullptr : &error);
+    // the calls of the input (unictest_accessor.write_calls_file): `name arg...` per line
+    for (int i = 3; i + 1 < argc; i++) {{
+        if (std::string(argv[i]) != "--calls") {{
+            continue;
+        }}
+        FILE* fp = fopen(argv[i + 1], "r");
+        if (!fp) {{
+            return 0;
+        }}
+        char line[4096];
+        while (fgets(line, sizeof(line), fp)) {{
+            std::vector<std::string> words;
+            for (char* t = strtok(line, " \\t\\r\\n"); t; t = strtok(nullptr, " \\t\\r\\n")) {{
+                words.push_back(t);
+            }}
+            if (words.empty()) {{
+                continue;
+            }}
+            std::vector<long long> args;
+            for (size_t k = 1; k < words.size(); k++) {{
+                args.push_back((long long)strtoull(words[k].c_str(), nullptr, 10));
+            }}
+            std::string before_error, after_error, returned;
+            std::string before = encode_hex(a, size, before_error);
+            bool called = accessor_check::call(a, words[0], args, returned);
+            std::string after = encode_hex(a, size, after_error);
+            std::string fields = "\\"before\\":" + accessor_check::json_str(before);
+            if (!called) {{
+                fields += ",\\"error\\":" + accessor_check::json_str(returned);
+            }}
+            else if (!after_error.empty()) {{
+                fields += ",\\"error\\":" + accessor_check::json_str(after_error);
+            }}
+            else {{
+                fields += ",\\"returned\\":" + accessor_check::json_str(returned) + ",\\"encoded\\":" + accessor_check::json_str(after);
+            }}
+            printf("CALL_RESULT {{%s}}\\n", fields.c_str());
+        }}
+        fclose(fp);
+    }}
+    return 0;
+}}
+#endif
 
 int main(int argc, char* argv[]) {{
     if (argc < 3) {{
@@ -102,6 +196,11 @@ int main(int argc, char* argv[]) {{
         return 1;
     }}
     fclose(fp_in);
+#ifdef HAVE_ACCESSOR_CHECK
+    if (argc > 3 && strcmp(argv[3], "--accessor") == 0) {{
+        return accessor_main(input_buffer, argc, argv);
+    }}
+#endif
 
     // Decode
     {TEST_TARGET_FORMAT} target_obj{{}};
@@ -180,9 +279,19 @@ int main(int argc, char* argv[]) {{
         capture_output=True,
         text=True,
     )
+    compile_error = proj_dir / "accessor_compile_error.txt"
+    if result.returncode != 0 and accessor_inc.exists():
+        # the check does not compile: keep the decode -> encode check, built without it
+        accessor_error = (result.stdout or "") + (result.stderr or "")
+        accessor_inc.unlink()
+        result = subprocess.run(build_command, cwd=build_dir, capture_output=True, text=True)
+        if result.returncode == 0:
+            compile_error.write_text(accessor_error, encoding="utf-8")
     sys.stdout.write(result.stdout or "")
     sys.stderr.write(result.stderr or "")
     if result.returncode != 0:
+        if os.environ.get("UNICTEST_ACCESSOR", "1") != "0":
+            print("UNICTEST_ACCESSOR: skipped: the generated code does not compile | copied=0 absent=0 skipped=-", flush=True)
         print("C++ compilation failed!")
         unictest_report.fail("compile", (result.stdout or "") + (result.stderr or ""))
 
@@ -216,6 +325,9 @@ int main(int argc, char* argv[]) {{
     )
     sys.stdout.write(proc.stdout or "")
     sys.stderr.write(proc.stderr or "")
+
+    unictest_accessor.run_check(proc.returncode, accessor_skip, compile_error,
+                                [executable_path.as_posix(), INPUT_FILE, OUTPUT_FILE], OUTPUT_FILE, r".*\berror:")
 
     if proc.returncode != 0:
         print(f"Test executable failed with exit code {proc.returncode}")

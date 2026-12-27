@@ -725,3 +725,150 @@ def go_code(structs, entry):
         lines.append("\treturn b")
         lines.append("}")
     return "\n".join(lines) + "\n"
+
+
+# ---------------------------------------------------------------- c++
+
+CPP_PRELUDE = r"""
+// the accessor check of unictest (script/unictest_accessor.py), included by main.cpp
+#include <map>
+#include <string>
+#include <vector>
+#define HAVE_ACCESSOR_CHECK 1
+namespace accessor_check {
+struct R {
+    size_t copied = 0, absent = 0;
+    std::map<std::string, size_t> skipped;
+    std::vector<std::string> failures;
+    void skip(const char* reason) { skipped[reason]++; }
+    void fail(std::string text) { failures.push_back(std::move(text)); }
+};
+inline std::string json_str(const std::string& s) {
+    std::string o = "\"";
+    for (unsigned char c : s) {
+        if (c == '"') o += "\\\"";
+        else if (c == '\\') o += "\\\\";
+        else if (c < 0x20) { char buf[8]; snprintf(buf, sizeof(buf), "\\u%04x", c); o += buf; }
+        else o += (char)c;
+    }
+    return o + "\"";
+}
+inline std::string hex(const std::uint8_t* p, size_t n) {
+    std::string o;
+    char buf[3];
+    for (size_t i = 0; i < n; i++) { snprintf(buf, sizeof(buf), "%02x", p[i]); o += buf; }
+    return o;
+}
+inline void print(const R& r, const std::string& expected, const std::string& got, const std::string* encode_error) {
+    std::string skipped, failures;
+    for (auto& [k, v] : r.skipped) skipped += (skipped.empty() ? "" : ",") + json_str(k) + ":" + std::to_string(v);
+    for (auto& f : r.failures) failures += (failures.empty() ? "" : ",") + json_str(f);
+    printf("ACCESSOR_RESULT {\"copied\":%zu,\"absent\":%zu,\"skipped\":{%s},\"failures\":[%s],\"expected\":%s,\"got\":%s,\"encode_error\":%s}\n",
+           r.copied, r.absent, skipped.c_str(), failures.c_str(), json_str(expected).c_str(), json_str(got).c_str(),
+           encode_error ? json_str(*encode_error).c_str() : "null");
+}
+inline void print_status(const char* status, const char* reason) {
+    printf("ACCESSOR_RESULT {\"status\":%s,\"reason\":%s}\n", json_str(status).c_str(), json_str(reason).c_str());
+}
+inline std::string text_of(bool v) { return v ? "true" : "false"; }
+template <class T> std::string text_of(const T& v) { return std::to_string(v); }
+"""
+
+
+def cpp_convert(structs, var, type_, depth=0):
+    """A C++ expression of a copy of the value var (a const reference)."""
+    sid = struct_ref(type_) or recursive_ref(type_)
+    if sid is not None and struct_ref(type_) is not None:
+        return f"copy_{sid}({var}, r)"
+    inner = element_type(type_)
+    if inner is not None and holds_struct(inner) and struct_ref(inner) is not None:
+        e = f"e{depth}"
+        if type_.startswith("vector:") or type_.startswith("array"):
+            return (f"[&] {{ auto o = {var}; size_t i{depth} = 0; for (auto& {e} : {var}) {{ o[i{depth}++] = "
+                    f"{cpp_convert(structs, e, inner, depth + 1)}; }} return o; }}()")
+    return var
+
+
+def cpp_calls_code(struct):
+    """A dispatcher of the methods of the struct whose parameters are integers or bools."""
+    lines = [f"inline bool call({struct['name']}& a, const std::string& name, const std::vector<long long>& args, std::string& out) {{"]
+    for m in struct.get("methods", []):
+        args = []
+        for i, p in enumerate(m["params"]):
+            if p == "bool":
+                args.append(f"args[{i}] != 0")
+            elif re.fullmatch(r"[ui]\d+", p) and int(p[1:]) <= 64:
+                bits = next(b for b in (8, 16, 32, 64) if b >= int(p[1:]))
+                args.append(f"(std::{'u' if p[0] == 'u' else ''}int{bits}_t)args[{i}]")
+            else:
+                args = None
+                break
+        if args is None:
+            continue
+        lines.append(f"    if (name == {json.dumps(m['name'])}) {{")
+        lines.append(f"        if (args.size() != {len(m['params'])}) {{ out = \"{len(m['params'])} arguments\"; return false; }}")
+        call = f"a.{m['name']}({', '.join(args)})"
+        if m["returns"] == "other:VOID":
+            lines.append(f"        {call};")
+            lines.append("        out = \"()\";")
+        else:
+            lines.append(f"        out = text_of({call});")
+        lines.append("        return true;")
+        lines.append("    }")
+    lines += ["    out = \"no function \" + name + \" (or its parameters are not integers)\";", "    return false;", "}"]
+    return "\n".join(lines) + "\n"
+
+
+def cpp_code(structs, entry):
+    """The copy functions of all the structs, and the dispatcher of the calls on entry."""
+    lines = [CPP_PRELUDE]
+    for sid, struct in structs.items():
+        lines.append(f"{struct['name']} copy_{sid}(const {struct['name']}& a, R& r);")
+    lines.append(cpp_calls_code(entry))
+    for sid, struct in structs.items():
+        ty = struct["name"]
+        lines.append(f"{ty} copy_{sid}(const {ty}& a, R& r) {{")
+        lines.append(f"    {ty} b{{}};")
+        has_properties = any(it["kind"] == "property" for it, action, _ in plan(struct) if action != "skip")
+        if has_properties:
+            lines.append("    size_t properties = 0, present = 0;")
+        for it, action, reason in plan(struct):
+            if action in ("skip", "derived"):
+                lines.append(f"    r.skip({json.dumps(reason)});")
+                continue
+            get = f"a.{it['get_name']}()" if it["get_style"] == "method" else f"a.{it['get_name']}"
+            setter = it["set_name"]
+            lines.append("    {")
+            pointer = it["kind"] == "property" and it.get("get_returns") in ("pointer", "optional")
+            if pointer:
+                lines.append(f"        auto p = {get};")
+                lines.append("        properties++;")
+                lines.append("        if (!p) {")
+                lines.append("            r.absent++;")
+                lines.append("        } else {")
+                lines.append("            present++;")
+                lines.append("            const auto& v = *p;")
+                indent = "            "
+            else:
+                lines.append(f"        const auto& v = {get};")
+                indent = "        "
+            value = cpp_convert(structs, "v", it["type"])
+            if it["set_style"] == "method":
+                lines.append(f"{indent}if (!b.{setter}({value})) {{")
+                lines.append(f"{indent}    r.fail({json.dumps('setter ' + setter + ' returned false')});")
+                lines.append(f"{indent}}} else {{")
+                lines.append(f"{indent}    r.copied++;")
+                lines.append(f"{indent}}}")
+            else:
+                lines.append(f"{indent}b.{setter} = {value};")
+                lines.append(f"{indent}r.copied++;")
+            if pointer:
+                lines.append("        }")
+            lines.append("    }")
+        if has_properties:
+            lines.append("    if (properties > 0 && present == 0) r.skip(\"union with no property present\");")
+        lines.append("    return b;")
+        lines.append("}")
+    lines.append("}  // namespace accessor_check")
+    return "\n".join(lines) + "\n"
+
