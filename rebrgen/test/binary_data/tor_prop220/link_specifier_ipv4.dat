@@ -1,0 +1,5 @@
+# a link specifier of type IPv4 (tor-spec, EXTEND2): an address and a port
+00 # LSTYPE 0: TLS-over-TCP, IPv4
+06 # LSLEN 6
+c0 00 02 01 # 192.0.2.1
+23 29 # port 9001

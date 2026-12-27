@@ -22,6 +22,8 @@ format OldEstablishIntroCell:
     handshake_auth :[20]u8
     signature :[..]u8
 
+# MaintEstablishIntroCell, MaintCellCommand, UpdateKeysCommand and KeyUpdate are from an old draft
+# of proposal 224; they are not in the current rend-spec v3
 format MaintEstablishIntroCell:
     prefix :u8(0xFF)
     maint_cell_commands :[..]MaintCellCommand

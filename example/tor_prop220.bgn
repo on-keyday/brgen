@@ -56,3 +56,6 @@ format LinkSpecifier:
         legacy_id :[20]u8
     elif type == LinkSpecifierType.ED25519_ID:
         ed25519_id :[32]u8
+    else:
+        # an unrecognised link specifier is kept as its LSLEN bytes (rend-spec v3, INTRODUCE1: SHOULD NOT reject it)
+        data :[len]u8

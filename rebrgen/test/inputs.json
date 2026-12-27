@@ -6836,6 +6836,22 @@
         "hex": true
     },
     {
+        "name": "tor_prop220_link_specifier_unknown",
+        "binary": "$WORK_DIR/test/binary_data/tor_prop220/link_specifier_unknown.dat",
+        "format_name": "LinkSpecifier",
+        "source": "$WORK_DIR/../example/tor_prop220.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "tor_prop220_link_specifier_ipv4",
+        "binary": "$WORK_DIR/test/binary_data/tor_prop220/link_specifier_ipv4.dat",
+        "format_name": "LinkSpecifier",
+        "source": "$WORK_DIR/../example/tor_prop220.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
         "name": "subrange_rest_fixed_exact",
         "binary": "$WORK_DIR/test/binary_data/subrange_rest/fixed_exact.dat",
         "format_name": "RestFixed",
