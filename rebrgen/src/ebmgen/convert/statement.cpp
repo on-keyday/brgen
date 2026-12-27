@@ -600,7 +600,9 @@ namespace ebmgen {
                 return;
             }
             if (auto field = ast::as<ast::Field>(node)) {
-                if (!field->is_state_variable) {
+                // the union that an if or a match inside makes in the struct of a block is not a
+                // field of its own: the fields of its blocks are found from the if or the match
+                if (!field->is_state_variable && !ast::as<ast::StructUnionType>(field->field_type)) {
                     found = true;
                 }
                 return;
