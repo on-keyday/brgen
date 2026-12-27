@@ -305,6 +305,19 @@ namespace ebmgen {
         }
     }
 
+    // A member of a union that is a number in all arms, as a value of the type that all of them fit
+    // in. A cast to a narrower type is then one between two integers, which cuts the upper bits.
+    expected<std::pair<ebm::ExpressionRef, ebm::TypeRef>> cast_to_common_type(ConverterContext& ctx, ebm::ExpressionRef expr, ebm::TypeRef type) {
+        MAYBE(type_body, ctx.repository().get_type(type));
+        auto desc = type_body.body.variant_desc();
+        if (!desc || is_nil(desc->common_type)) {
+            return std::pair{expr, type};
+        }
+        const auto common = desc->common_type;
+        EBM_CAST(casted, common, type, expr);
+        return std::pair{casted, common};
+    }
+
     expected<ebm::CastType> TypeConverter::get_cast_type(ebm::TypeRef dest_ref, ebm::TypeRef src_ref) {
         auto dest = ctx.repository().get_type(dest_ref);
         auto src = ctx.repository().get_type(src_ref);
@@ -1655,6 +1668,17 @@ namespace ebmgen {
         body.kind = ebm::ExpressionKind::TYPE_CAST;
         EBMA_CONVERT_EXPRESSION(source_expr_ref, node->arguments[0]);
         EBMA_CONVERT_TYPE(source_expr_type_ref, node->arguments[0]->expr_type);
+        {
+            MAYBE(common, cast_to_common_type(ctx, source_expr_ref, source_expr_type_ref));
+            MAYBE(common_type, ctx.repository().get_type(common.second));
+            MAYBE(target_type, ctx.repository().get_type(body.type));
+            auto common_size = common_type.body.size();
+            auto target_size = target_type.body.size();
+            if (common_size && target_size && target_size->value() < common_size->value()) {
+                source_expr_ref = common.first;
+                source_expr_type_ref = common.second;
+            }
+        }
         ebm::TypeCastDesc type_cast;
         type_cast.source_expr = source_expr_ref;
         type_cast.from_type = source_expr_type_ref;

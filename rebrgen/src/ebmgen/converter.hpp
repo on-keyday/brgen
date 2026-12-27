@@ -1183,6 +1183,7 @@ namespace ebmgen {
     // integer compares the values.
     expected<ebm::ExpressionRef> add_binary_op(ConverterContext& ctx, ebm::BinaryOp bop, ebm::TypeRef type, ebm::ExpressionRef left, ebm::ExpressionRef right);
     expected<ebm::BinaryOp> convert_binary_op(ast::BinaryOp op);
+    expected<std::pair<ebm::ExpressionRef, ebm::TypeRef>> cast_to_common_type(ConverterContext& ctx, ebm::ExpressionRef expr, ebm::TypeRef type);
     expected<std::optional<ebm::TypeRef>> get_common_type(ConverterContext& ctx, ebm::TypeRef a, ebm::TypeRef b);
     expected<ebm::ExpressionBody> make_conditional(ConverterContext& ctx, ebm::TypeRef type, ebm::ExpressionRef cond, ebm::ExpressionRef then, ebm::ExpressionRef els);
     expected<std::optional<std::pair<ebm::StatementRef, ebm::ExpressionRef>>> handle_variant_alternative(ConverterContext& ctx, ebm::TypeRef alt_type, ebm::InitCheckType typ, ebm::StatementRef related_function);

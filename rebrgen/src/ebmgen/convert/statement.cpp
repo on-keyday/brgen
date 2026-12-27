@@ -2466,7 +2466,10 @@ namespace ebmgen {
         MAYBE(target_expr, ctx.repository().get_expression(target));
         MAYBE(value_expr, ctx.repository().get_expression(value));
         auto target_type = target_expr.body.type;
-        auto value_type = value_expr.body.type;
+        const auto from_type = value_expr.body.type;
+        MAYBE(common, cast_to_common_type(ctx, value, from_type));
+        value = common.first;
+        const auto value_type = common.second;
         if (get_id(target_type) == get_id(value_type)) {
             return value;
         }
