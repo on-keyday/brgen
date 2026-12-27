@@ -542,7 +542,7 @@ DEFINE_VISITOR(entry_before) {
                     MAYBE(decl, ctx.get_field<"func_decl">(*decode_fn));
                     MAYBE(extra, extra_params(decl));
                     w.writeln();
-                    w.writeln("// offset: where to start, 0 for the first byte. next: where the next one starts");
+                ctx.config().has_decode = true;  // the head of the file says what the arguments of decode are
                     w.writeln("companion object {");
                     {
                         auto scope2 = w.indent_scope();
@@ -812,6 +812,9 @@ DEFINE_VISITOR(entry_before) {
         CodeWriter w;
         write_generated_banner(ctx, w, "//");
         w.writeln("// Kotlin 1.5 or later (JVM)");
+        if (ctx.config().has_decode) {
+            w.writeln("// decode of each format: offset is where to start, 0 for the first byte; the second of the result is where the next one starts");
+        }
         w.writeln();
         if (!ctx.flags().package_name.empty()) {
             w.writeln("package ", ctx.flags().package_name);

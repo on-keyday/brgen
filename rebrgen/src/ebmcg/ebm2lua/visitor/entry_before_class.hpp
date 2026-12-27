@@ -373,7 +373,7 @@ DEFINE_VISITOR(entry_before) {
             MAYBE(params, collect_func_param_names(ctx, decl));
             const bool more = params.params.size() > 1;
             w.writeln();
-            w.writeln("-- pos: where to start, 1 for the first byte. Returns the object and where the next one starts");
+            ctx.config().has_decode = true;  // the head of the file says what the arguments of decode are
             w.writeln("function ", name, ".decode(data, pos", more ? ", ..." : "", ")");
             {
                 auto scope = w.indent_scope();
@@ -508,6 +508,9 @@ DEFINE_VISITOR(entry_before) {
         CodeWriter w;
         write_generated_banner(ctx, w, "--");
         w.writeln("-- Lua 5.3 or later. LuaJIT and Lua 5.1 do not have the integers and string.pack this needs.");
+        if (ctx.config().has_decode) {
+            w.writeln("-- decode of each format: pos is where to start, 1 for the first byte. It returns the object and where the next one starts");
+        }
         w.writeln();
         w.write_unformatted(std::string(lua_runtime));
         w.writeln();

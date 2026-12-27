@@ -431,7 +431,7 @@ DEFINE_VISITOR(entry_before) {
                     MAYBE(params, collect_func_param_names(ctx, decl));
                     const bool more = params.params.size() > 1;
                     w.writeln();
-                    w.writeln("// offset: where to start, 0 for the first byte. next: where the next one starts");
+                ctx.config().has_decode = true;  // the head of the file says what the arguments of decode are
                     w.writeln("public static function decode(string $data, int $offset = 0, ?int &$next = null", more ? ", mixed ...$args" : "", "): self");
                     w.writeln("{");
                     {
@@ -631,6 +631,9 @@ DEFINE_VISITOR(entry_before) {
         w.writeln("<?php");
         write_generated_banner(ctx, w, "//");
         w.writeln("// PHP 8.1 or later");
+        if (ctx.config().has_decode) {
+            w.writeln("// decode of each format: $offset is where to start, 0 for the first byte; $next is set to where the next one starts");
+        }
         w.writeln();
         w.writeln("declare(strict_types=1);");
         w.writeln();

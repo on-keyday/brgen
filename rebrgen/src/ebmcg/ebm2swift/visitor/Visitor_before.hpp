@@ -15,3 +15,5 @@ std::vector<std::string> after_class;
 std::unordered_map<std::string, std::uint64_t> declared_names;
 // a member access is visited as a place to assign to: the field is not converted to an Int
 bool as_place = false;
+// a format of the file has a decode: the head of the file says what its arguments are
+bool has_decode = false;
