@@ -4,7 +4,9 @@
 #include <core/ast/node/deep_copy.h>
 #include <core/ast/traverse.h>
 
+#include <algorithm>
 #include <map>
+#include <string_view>
 #include <unordered_set>
 #include <vector>
 
@@ -67,7 +69,71 @@ namespace brgen::middle {
                     return mangle_name(std::string(gt->base_type->ident->ident), gt->type_arguments);
                 }
             }
+            if (auto arr = ast::as<ast::ArrayType>(t)) {
+                auto length = arr->length_value ? std::to_string(*arr->length_value) : std::string("array");
+                return length + "_" + type_name(arr->element_type);
+            }
+            if (ast::as<ast::StrLiteralType>(t)) {
+                return "str";
+            }
+            if (ast::as<ast::RegexLiteralType>(t)) {
+                return "regex";
+            }
             return "T";
+        }
+
+        bool is_unbounded(const std::shared_ptr<ast::Expr>& length) {
+            auto range = ast::as<ast::Range>(length);
+            return range && !range->start && !range->end;
+        }
+
+        // Whether two type arguments are the same type. The printed name does not
+        // tell: two formats of different scopes or files can have one name. Where
+        // it is not known (a length that is not a constant), they are different.
+        bool same_type(const std::shared_ptr<ast::Type>& a, const std::shared_ptr<ast::Type>& b) {
+            if (a == b) {
+                return true;
+            }
+            if (!a || !b || a->node_type != b->node_type) {
+                return false;
+            }
+            if (auto x = ast::as<ast::IntType>(a)) {
+                auto y = ast::as<ast::IntType>(b);
+                return x->bit_size == y->bit_size && x->is_signed == y->is_signed && x->endian == y->endian;
+            }
+            if (auto x = ast::as<ast::FloatType>(a)) {
+                auto y = ast::as<ast::FloatType>(b);
+                return x->bit_size == y->bit_size && x->endian == y->endian;
+            }
+            if (ast::as<ast::BoolType>(a)) {
+                return true;
+            }
+            if (auto x = ast::as<ast::IdentType>(a)) {
+                auto base = x->base.lock();
+                return base && base == ast::as<ast::IdentType>(b)->base.lock();
+            }
+            if (auto x = ast::as<ast::ArrayType>(a)) {
+                auto y = ast::as<ast::ArrayType>(b);
+                if (!same_type(x->element_type, y->element_type)) {
+                    return false;
+                }
+                if (x->length_value || y->length_value) {
+                    return x->length_value == y->length_value;
+                }
+                return x->length == y->length || (is_unbounded(x->length) && is_unbounded(y->length));
+            }
+            if (auto x = ast::as<ast::StrLiteralType>(a)) {
+                auto l = x->base.lock();
+                auto r = ast::as<ast::StrLiteralType>(b)->base.lock();
+                return l && r && l->value == r->value;
+            }
+            if (auto x = ast::as<ast::GenericType>(a)) {
+                auto y = ast::as<ast::GenericType>(b);
+                return same_type(x->base_type, y->base_type) &&
+                       std::equal(x->type_arguments.begin(), x->type_arguments.end(),
+                                  y->type_arguments.begin(), y->type_arguments.end(), same_type);
+            }
+            return false;
         }
 
         std::string mangle_name(const std::string& base,
@@ -79,6 +145,30 @@ namespace brgen::middle {
             }
             return result;
         }
+
+        // The names of the instances. One that is taken gets a number: Foo_P, Foo_P_2.
+        struct InstanceNames {
+            std::unordered_set<std::string> taken;
+
+            // Generators spell Foo_u8 as FooU8, foo_u8 or FOO_U8
+            static std::string folded(std::string_view name) {
+                std::string out;
+                for (auto c : name) {
+                    if (c != '_') {
+                        out += c >= 'A' && c <= 'Z' ? char(c - 'A' + 'a') : c;
+                    }
+                }
+                return out;
+            }
+
+            std::string unique(const std::string& name) {
+                auto result = name;
+                for (size_t n = 2; !taken.insert(folded(result)).second; n++) {
+                    result = name + "_" + std::to_string(n);
+                }
+                return result;
+            }
+        };
 
         // ast::traverse follows only strong refs, so this yields exactly the
         // subtree owned by `root` (weak back-edges stop the walk).
@@ -156,6 +246,7 @@ namespace brgen::middle {
         std::shared_ptr<ast::Format> instantiate(
             const std::shared_ptr<ast::Format>& target,
             const std::shared_ptr<ast::GenericType>& gt,
+            InstanceNames& names,
             InsideCache& inside_cache,
             LocationError* warnings) {
             assert(target);
@@ -200,8 +291,8 @@ namespace brgen::middle {
             }
             clone->type_parameters.clear();
             if (clone->ident) {
-                clone->ident->ident = mangle_name(
-                    std::string(target->ident->ident), type_arguments);
+                clone->ident->ident = names.unique(mangle_name(
+                    std::string(target->ident->ident), type_arguments));
             }
             clone->generic_base = target;
             clone->generic_arguments = type_arguments;
@@ -348,6 +439,14 @@ namespace brgen::middle {
             });
         }
 
+        // The numbers of the names are given in the order of the source
+        // (src/core/nast/bind/monomorphize.cpp gives the same names).
+        void sort_by_place(std::vector<std::shared_ptr<ast::GenericType>>& generics) {
+            std::stable_sort(generics.begin(), generics.end(), [](auto& a, auto& b) {
+                return a->loc.file != b->loc.file ? a->loc.file < b->loc.file : a->loc.pos.begin < b->loc.pos.begin;
+            });
+        }
+
     }  // namespace
 
     void monomorphize(const std::shared_ptr<ast::Program>& program, LocationError* warnings) {
@@ -371,10 +470,14 @@ namespace brgen::middle {
             return InstKey{target, std::move(arg_ptrs)};
         };
 
-        // Secondary dedup by mangled name: catches structurally equal but
+        // Secondary dedup by the arguments themselves: catches equal but
         // pointer-distinct type arguments (e.g. two separate IntType(u8)).
-        using NameKey = std::pair<const ast::Format*, std::string>;
-        std::map<NameKey, std::shared_ptr<ast::IdentType>> name_cache;
+        struct Instance {
+            std::vector<std::shared_ptr<ast::Type>> arguments;
+            std::shared_ptr<ast::IdentType> ident;
+        };
+        std::map<const ast::Format*, std::vector<Instance>> instances;
+        InstanceNames names;
 
         // Round 1: collect from the whole program.
         std::vector<std::shared_ptr<ast::GenericType>> generics;
@@ -382,6 +485,7 @@ namespace brgen::middle {
             std::unordered_set<const ast::Node*> visited;
             collect_generic_types(program, generics, visited);
         }
+        sort_by_place(generics);
 
         // Fix-point loop: instantiate GenericTypes, then scan newly created
         // clones for further GenericTypes born from substitution (e.g.
@@ -403,15 +507,19 @@ namespace brgen::middle {
                     continue;
                 }
 
-                auto name_key = NameKey{target.get(), mangle_name("", gt->type_arguments)};
-                if (auto cached = name_cache.find(name_key); cached != name_cache.end()) {
-                    gt_to_new_ident[gt] = cached->second;
-                    old_ident_to_new[gt->base_type.get()] = cached->second;
-                    inst_cache[key] = cached->second;
+                auto& known = instances[target.get()];
+                auto cached = std::find_if(known.begin(), known.end(), [&](const Instance& i) {
+                    return std::equal(i.arguments.begin(), i.arguments.end(),
+                                      gt->type_arguments.begin(), gt->type_arguments.end(), same_type);
+                });
+                if (cached != known.end()) {
+                    gt_to_new_ident[gt] = cached->ident;
+                    old_ident_to_new[gt->base_type.get()] = cached->ident;
+                    inst_cache[key] = cached->ident;
                     continue;
                 }
 
-                auto clone = instantiate(target, gt, inside_cache, warnings);
+                auto clone = instantiate(target, gt, names, inside_cache, warnings);
                 if (!clone) {
                     continue;
                 }
@@ -419,7 +527,7 @@ namespace brgen::middle {
                 gt_to_new_ident[gt] = new_it;
                 old_ident_to_new[gt->base_type.get()] = new_it;
                 inst_cache[key] = new_it;
-                name_cache[name_key] = new_it;
+                known.push_back({gt->type_arguments, new_it});
                 round_formats.push_back(clone);
             }
 
@@ -434,6 +542,7 @@ namespace brgen::middle {
                     collect_generic_types(f, generics, visited);
                 }
             }
+            sort_by_place(generics);
         }
 
         if (!generics.empty() && warnings) {

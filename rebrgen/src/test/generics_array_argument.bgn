@@ -1,0 +1,14 @@
+# Arrays of different sizes are different type arguments.
+format Pair[T]:
+    first :T
+    second :u16
+
+FOUR ::= 4
+
+format GenericArrayArgument:
+    short :Pair[[2]u8]
+    long :Pair[[FOUR]u8]
+    same :Pair[[2 + 2]u8]
+    nested :Pair[[2][2]u16]
+    magic :Pair["ab"]
+    other :Pair["cd"]
