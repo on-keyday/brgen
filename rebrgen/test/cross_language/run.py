@@ -3,6 +3,7 @@
 import argparse
 import collections
 import concurrent.futures
+import copy
 import hashlib
 import json
 import os
@@ -388,6 +389,12 @@ class C(Language):
         return f"if ({cond}) {{ {body} }}" if cond else body
 
     def build(self, ebm, dir, formats):
+        # parse() keeps what it found on the object, and the sources are built in parallel:
+        # each build has its own copy (another source's structs gave "conflicting types")
+        if not getattr(self, "is_copy", False):
+            copied = copy.copy(self)
+            copied.is_copy = True
+            return copied.build(ebm, dir, formats)
         header = dir / "generated.h"
         self.generate(ebm, header, [*self.flags, "--test-info", dir / "test_info.json"])
         self.parse(header.read_text(), json.loads((dir / "test_info.json").read_text()))
