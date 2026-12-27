@@ -233,6 +233,9 @@ DEFINE_VISITOR(entry_before) {
         // finding a different `tmp667` from a different scope).
         auto name = ctx.identifier();
         MAYBE(type, ctx.visit(ctx.field_decl.field_type));
+        if (is_whole_input_field(ctx, ctx.item_id)) {
+            type = Result(ctx.config().whole_input_type);
+        }
         auto type_ref = ctx.field_decl.field_type;
         MAYBE(type_info, ctx.get(type_ref));
         std::string init;
@@ -338,6 +341,42 @@ DEFINE_VISITOR(entry_before) {
     // express the absolute offset ADR 0038 requires.
 
     // SUB_BYTE_RANGE: create a sub-reader/writer over a byte range
+    config.subrange_offset_is_followed = true;
+    config.whole_input_type = "::futils::view::rvec";
+    config.whole_input_init_wrapper = [](Context_Statement_ASSIGNMENT& ctx, Result runtime_state, std::string io_) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        CodeWriter w;
+        w.writeln("// Some data is found by its offset, which can be before the current position:");
+        w.writeln("// a stream may have dropped it already.");
+        w.writeln("if (", io_, ".is_stream()) {");
+        w.indent_writeln("return ::futils::error::Error<>(\"decode: this format has data that is found by its offset, so the whole input has to be in memory, not a stream\", ::futils::error::Category::lib);");
+        w.writeln("}");
+        w.writeln(runtime_state.to_writer(), ".whole_input = ", io_, ".remain();");
+        return w;
+    };
+    config.sub_byte_range_at_offset_wrapper = [](Context_Statement_SUB_BYTE_RANGE& ctx, std::string io_, Result offset, std::optional<Result> length, Result do_io) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        CodeWriter w;
+        w.writeln("{");
+        {
+            auto scope = w.indent_scope();
+            w.writeln("const std::uint64_t _sub_offset = ", offset.to_writer(), ";");
+            w.writeln("const std::uint64_t _sub_rest = _sub_offset <= runtime_state.whole_input.size() ? runtime_state.whole_input.size() - _sub_offset : 0;");
+            if (length) {
+                w.writeln("const std::uint64_t _sub_len = ", length->to_writer(), ";");
+            }
+            w.writeln("if (_sub_offset > runtime_state.whole_input.size()", length ? " || _sub_len > _sub_rest" : "", ") {");
+            w.indent_writeln("return ::futils::error::Error<>(\"decode: subrange out of the input\", ::futils::error::Category::lib);");
+            w.writeln("}");
+            w.writeln("::futils::binary::reader ", io_, "{runtime_state.whole_input.substr(static_cast<size_t>(_sub_offset), static_cast<size_t>(", length ? "_sub_len" : "_sub_rest", "))};");
+            w.writeln("const auto _rs_start = runtime_state.offset;");
+            w.writeln("runtime_state.offset = static_cast<size_t>(_sub_offset);");
+            w.write(do_io.to_writer());
+            w.writeln("runtime_state.offset = _rs_start;");
+        }
+        w.writeln("}");
+        return w;
+    };
     config.sub_byte_range_wrapper = [](Context_Statement_SUB_BYTE_RANGE& ctx, std::string io_, std::string parent_io_, Result length_str, Result do_io, bool track_offset) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         CodeWriter w;
