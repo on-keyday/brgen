@@ -2115,7 +2115,7 @@ namespace {
             auto r = loop.ref(a);
             auto init = r->init.as_any<VariableDefinition>();
             auto step = r->step.as_any<Assign>();
-            if (!init || !step || !r->condition) {
+            if (!init || (!step && r->step) || !r->condition) {
                 return unexpect_loc_error(s, "only counting loops are supported");
             }
             auto name = names.of(ident_text(a, init.ref(a)->name));
@@ -2129,12 +2129,18 @@ namespace {
             CodeWriter step_pre;
             if (in_function) {
                 MAYBE_VOID(c_ok, checks(pre, r->condition));
-                MAYBE_VOID(s_ok, checks(step_pre, step));
+                if (step) {
+                    MAYBE_VOID(s_ok, checks(step_pre, step));
+                }
             }
             MAYBE(cond, expr(r->condition));
-            MAYBE(sl, expr(step.ref(a)->assignee));
-            MAYBE(step_value, assigned_value(step));
-            MAYBE(sr, expr(step_value));
+            std::string step_text;  // 増分の無い `for i := 0; 条件; :` は空
+            if (step) {
+                MAYBE(sl, expr(step.ref(a)->assignee));
+                MAYBE(step_value, assigned_value(step));
+                MAYBE(sr, expr(step_value));
+                step_text = " " + sl.text + " = " + to_num(sr);
+            }
             if (!pre.empty() || !step_pre.empty()) {
                 leave_unless(pre, cond.text);  // 条件は回るたびに調べる
             }
@@ -2147,12 +2153,12 @@ namespace {
                 {
                     auto in = w.indent_scope();
                     w.write(std::move(step_pre));
-                    w.writeln(sl.text, " = ", to_num(sr), ";");
+                    w.writeln(step_text.substr(1), ";");
                 }
                 w.writeln("}");
             }
             else {
-                w.writeln("for (let ", name, " = ", to_num(v), "; ", pre.empty() ? cond.text : "", "; ", sl.text, " = ", to_num(sr), ") {");
+                w.writeln("for (let ", name, " = ", to_num(v), "; ", pre.empty() ? cond.text : "", ";", step_text, ") {");
             }
             {
                 auto sc = w.indent_scope();

@@ -1,0 +1,29 @@
+# 増分を書かない for。変数は本体の中で進める。
+
+fn pairs(data :[]u8) -> bool:
+    for i := u64(0); i < data.length; :
+        if data[i] == 0:
+            i += 1
+        else:
+            i + 1 < data.length
+            data[i + 1] == data[i]
+            i += 2
+    return true
+
+# 本体の途中の return。
+fn first_zero(data :[]u8) -> u64:
+    for i := u64(0); i < data.length; :
+        if data[i] == 0:
+            return i
+        i += 1
+    return 99
+
+format Pairs:
+    n :u8
+    data :[n]u8
+    pairs(data) == true
+
+format FirstZero:
+    data :[3]u8
+    at :u8
+    at == first_zero(data)
