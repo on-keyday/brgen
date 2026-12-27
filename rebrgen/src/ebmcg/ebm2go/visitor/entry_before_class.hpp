@@ -363,6 +363,34 @@ namespace CODEGEN_NAMESPACE {
 
 }  // namespace CODEGEN_NAMESPACE
 
+// input.offset is a u64 in the .bgn, but an int here, and Go converts nothing by itself:
+// convert it where it meets a value that has the type of the .bgn.
+static ebmgen::expected<CODEGEN_NAMESPACE::Result> compute_with_offset(CODEGEN_NAMESPACE::Context_Expression_BINARY_OP& ctx) {
+    using namespace CODEGEN_NAMESPACE;
+    const auto left = type_beside_offset(ctx.module(), ctx.left);
+    const auto right = type_beside_offset(ctx.module(), ctx.right);
+    const bool left_is_offset = left == OperandType::offset && right == OperandType::declared;
+    if (!left_is_offset && !(left == OperandType::declared && right == OperandType::offset)) {
+        return pass;
+    }
+    switch (ctx.bop) {
+        case ebm::BinaryOp::left_shift:
+        case ebm::BinaryOp::right_shift:
+        case ebm::BinaryOp::logical_and:
+        case ebm::BinaryOp::logical_or:
+            return pass;
+        default:
+            break;
+    }
+    MAYBE(left_str, ctx.visit(ctx.left));
+    MAYBE(right_str, ctx.visit(ctx.right));
+    MAYBE(type, ctx.get_field<"type">(left_is_offset ? ctx.right : ctx.left));
+    MAYBE(type_str, ctx.visit(type));
+    auto& offset_str = left_is_offset ? left_str : right_str;
+    offset_str = CODE(type_str.to_writer(), "(", offset_str.to_writer(), ")");
+    return CODE("(", left_str.to_writer(), " ", to_string(ctx.bop), " ", right_str.to_writer(), ")");
+}
+
 DEFINE_VISITOR(entry_before) {
     using namespace CODEGEN_NAMESPACE;
     // ENCODE_INT_RANGE: how Go holds the value checked (the smallest of uint8 .. uint64 / int8 .. int64; a field of a bit group through its checked setter)
@@ -1302,7 +1330,7 @@ DEFINE_VISITOR(entry_before) {
     ctx.config().binary_op_custom = [](Context_Expression_BINARY_OP& bctx) -> expected<Result> {
         MAYBE(comparison, byte_sequence_comparison(bctx, true));
         if (!comparison) {
-            return pass;
+            return compute_with_offset(bctx);
         }
         const auto& left = comparison->left;
         const auto& right = comparison->right;

@@ -6954,5 +6954,21 @@
         "source": "$WORK_DIR/src/test/float_cast.bgn",
         "failure_case": false,
         "hex": true
+    },
+    {
+        "name": "offset_compared_ok",
+        "binary": "$WORK_DIR/test/binary_data/offset_compared/ok.dat",
+        "format_name": "OffsetCompared",
+        "source": "$WORK_DIR/src/test/offset_compared.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "offset_compared_other",
+        "binary": "$WORK_DIR/test/binary_data/offset_compared/other.dat",
+        "format_name": "OffsetCompared",
+        "source": "$WORK_DIR/src/test/offset_compared.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]

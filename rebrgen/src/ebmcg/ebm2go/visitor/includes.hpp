@@ -1127,4 +1127,46 @@ namespace ebm2go {
         return found != positions->eof_loops.end() && found->second.lookahead ? &found->second : nullptr;
     }
 
+    enum class OperandType {
+        constant,  // a number without a type
+        offset,    // int: computed from input.offset and constants, or another counter
+        declared,  // the type of the expression in the .bgn
+    };
+
+    inline OperandType type_beside_offset(ebmgen::MappingTable& mapping, ebm::ExpressionRef ref) {
+        auto expr = mapping.get_expression(ref);
+        if (!expr) {
+            return OperandType::declared;
+        }
+        switch (expr->body.kind) {
+            case ebm::ExpressionKind::GET_STREAM_OFFSET:
+                return OperandType::offset;
+            case ebm::ExpressionKind::LITERAL_INT:
+            case ebm::ExpressionKind::LITERAL_INT64:
+            case ebm::ExpressionKind::MAX_VALUE:
+                return OperandType::constant;
+            case ebm::ExpressionKind::IDENTIFIER: {
+                // `o ::= input.offset` is `O := runtimeState.Offset`
+                auto stmt = mapping.get_statement(from_weak(*expr->body.id()));
+                auto variable = stmt ? stmt->body.var_decl() : nullptr;
+                const bool is_offset = variable && !is_nil(variable->initial_value) &&
+                                       type_beside_offset(mapping, variable->initial_value) == OperandType::offset;
+                return is_offset ? OperandType::offset : OperandType::declared;
+            }
+            case ebm::ExpressionKind::BINARY_OP: {
+                const auto left = type_beside_offset(mapping, *expr->body.left());
+                const auto right = type_beside_offset(mapping, *expr->body.right());
+                const auto bop = *expr->body.bop();
+                if (bop == ebm::BinaryOp::left_shift || bop == ebm::BinaryOp::right_shift) {
+                    return left;
+                }
+                return left > right ? left : right;
+            }
+            default: {
+                auto type = mapping.get_type(expr->body.type);
+                return type && type->body.kind == ebm::TypeKind::USIZE ? OperandType::offset : OperandType::declared;
+            }
+        }
+    }
+
 }  // namespace ebm2go
