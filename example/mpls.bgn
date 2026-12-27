@@ -24,6 +24,7 @@ format MPLSLabelStack:
                 break
 
     fn encode():
+        entries.length > 0
         for i in entries.length:
             output.put(entries[i])
             if i == entries.length - 1:

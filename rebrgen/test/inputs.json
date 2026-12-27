@@ -9954,5 +9954,37 @@
         "source": "$WORK_DIR/../example/l2tp.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "mpls_one",
+        "binary": "$WORK_DIR/test/binary_data/mpls/mpls_one.dat",
+        "format_name": "MPLSLabelStack",
+        "source": "$WORK_DIR/../example/mpls.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "mpls_three",
+        "binary": "$WORK_DIR/test/binary_data/mpls/mpls_three.dat",
+        "format_name": "MPLSLabelStack",
+        "source": "$WORK_DIR/../example/mpls.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "mpls_entry",
+        "binary": "$WORK_DIR/test/binary_data/mpls/mpls_entry.dat",
+        "format_name": "MPLS",
+        "source": "$WORK_DIR/../example/mpls.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "mpls_wrong_no_bottom",
+        "binary": "$WORK_DIR/test/binary_data/mpls/mpls_wrong_no_bottom.dat",
+        "format_name": "MPLSLabelStack",
+        "source": "$WORK_DIR/../example/mpls.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]
