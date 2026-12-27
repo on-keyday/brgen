@@ -16,10 +16,16 @@
             "source": "narrow_overflow.bgn"
         },
         {
-            "reason": "the bits of a NaN are not kept: Python, JavaScript and Ruby hold a float as a value, which makes a signalling NaN quiet (Ruby also loses the payload of an f32)",
+            "reason": "the bits of a NaN are not kept: Python, JavaScript, Lua, PHP, Swift, Kotlin, Dart and Ruby make a signalling NaN of an f32 quiet, and Ruby makes every NaN of an f32 0x7fc00000 (the sign and the payload are lost)",
             "source": "float_bits.bgn",
             "kinds": ["encoded bytes"],
-            "variants": ["python", "ts", "ts-bigint", "nast-ts", "nast-ts-bigint", "ruby"]
+            "variants": ["python", "ts", "ts-bigint", "nast-ts", "nast-ts-bigint", "lua", "php", "swift", "kotlin", "dart", "ruby"]
+        },
+        {
+            "reason": "the bits of a NaN are not kept: Ruby makes every NaN of an f32 0x7fc00000 (the sign and the payload are lost)",
+            "source": "float_nan_not_equal.bgn",
+            "kinds": ["encoded bytes"],
+            "variants": ["ruby"]
         },
         {
             "reason": "the bits of a NaN are not kept in an array of f16, as in one of f32: an element passes through an f64 in Java and an array of numbers in JavaScript, which makes a signalling NaN quiet",
