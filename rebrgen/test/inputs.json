@@ -11642,5 +11642,93 @@
         "source": "$WORK_DIR/../example/quic_frame.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "http3_frame_header",
+        "binary": "$WORK_DIR/test/binary_data/http3/http3_frame_header.dat",
+        "format_name": "FrameHeader",
+        "source": "$WORK_DIR/../example/http3.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "http3_settings",
+        "binary": "$WORK_DIR/test/binary_data/http3/http3_settings.dat",
+        "format_name": "SettingsFrame",
+        "source": "$WORK_DIR/../example/http3.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "http3_settings_empty",
+        "binary": "$WORK_DIR/test/binary_data/http3/http3_settings_empty.dat",
+        "format_name": "SettingsFrame",
+        "source": "$WORK_DIR/../example/http3.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "http3_wrong_settings_cut",
+        "binary": "$WORK_DIR/test/binary_data/http3/http3_wrong_settings_cut.dat",
+        "format_name": "SettingsFrame",
+        "source": "$WORK_DIR/../example/http3.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "http3_setting",
+        "binary": "$WORK_DIR/test/binary_data/http3/http3_setting.dat",
+        "format_name": "Setting",
+        "source": "$WORK_DIR/../example/http3.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "http3_wrong_setting_enable_push",
+        "binary": "$WORK_DIR/test/binary_data/http3/http3_wrong_setting_enable_push.dat",
+        "format_name": "Setting",
+        "source": "$WORK_DIR/../example/http3.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "http3_wrong_setting_zero",
+        "binary": "$WORK_DIR/test/binary_data/http3/http3_wrong_setting_zero.dat",
+        "format_name": "Setting",
+        "source": "$WORK_DIR/../example/http3.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "http3_wrong_setting_max_frame_size",
+        "binary": "$WORK_DIR/test/binary_data/http3/http3_wrong_setting_max_frame_size.dat",
+        "format_name": "Setting",
+        "source": "$WORK_DIR/../example/http3.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "http3_push_promise",
+        "binary": "$WORK_DIR/test/binary_data/http3/http3_push_promise.dat",
+        "format_name": "PushPromiseFrame",
+        "source": "$WORK_DIR/../example/http3.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "http3_goaway",
+        "binary": "$WORK_DIR/test/binary_data/http3/http3_goaway.dat",
+        "format_name": "GoAwayFrame",
+        "source": "$WORK_DIR/../example/http3.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "http3_push_stream",
+        "binary": "$WORK_DIR/test/binary_data/http3/http3_push_stream.dat",
+        "format_name": "PushStream",
+        "source": "$WORK_DIR/../example/http3.bgn",
+        "failure_case": false,
+        "hex": true
     }
 ]
