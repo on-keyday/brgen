@@ -159,6 +159,7 @@ namespace ebm2wuffs {
         bool needs_navail = false;  // `var ebm_navail` for streamed-vector token loops
         bool needs_nleft = false;   // `var ebm_nleft` for streamed vectors with a length
         bool needs_asize = false;   // `var ebm_asize` for byte arrays of a size given by an expression
+        bool needs_ncopy = false;   // `var ebm_ncopy` and `ebm_ncopied` for vectors kept in the struct (ADR 0062)
     };
 
     // Endian suffix for read_uN/write_uN. 8-bit reads/writes take no suffix.
@@ -202,6 +203,87 @@ namespace ebm2wuffs {
     // (the round-trip harness rebuilds the input from their lengths), waiting
     // for bytes to arrive and for room in dst. A closed source that ends first
     // fails with `$short read`. See ADR 0032.
+    // A vector field that decode reads again (kept_vectors, ADR 0062), named
+    // by `expr` (`data`, `x.data`): its FIELD_DECL id.
+    inline std::optional<std::uint64_t> kept_vector_of(auto& c, ebm::ExpressionRef expr) {
+        auto kind = c.get_kind(expr);
+        if (kind && *kind == ebm::ExpressionKind::MEMBER_ACCESS) {
+            auto member = c.template get_field<"body.member">(expr);
+            if (!member) {
+                return std::nullopt;
+            }
+            expr = *member;
+            kind = c.get_kind(expr);
+        }
+        if (!kind || *kind != ebm::ExpressionKind::IDENTIFIER) {
+            return std::nullopt;
+        }
+        auto id = c.template get_field<"body.id">(expr);
+        if (!id || !c.config().kept_vectors.contains(get_id(id->id))) {
+            return std::nullopt;
+        }
+        return get_id(id->id);
+    }
+
+    // The status of a kept vector longer than its array (ADR 0062).
+    inline std::string kept_vector_status(std::string_view field, std::uint64_t limit) {
+        return std::format("#{} is longer than the {} elements kept", field, limit);
+    }
+
+    // The field that holds the length of a kept vector: `this.x.data` ->
+    // `this.x.ebm2wuffs_len_data`. A kept vector is written as its array.
+    inline std::string kept_length_name(std::string_view array) {
+        auto dot = array.rfind('.');
+        auto head = dot == std::string_view::npos ? std::string_view{} : array.substr(0, dot + 1);
+        auto name = dot == std::string_view::npos ? array : array.substr(dot + 1);
+        return std::format("{}ebm2wuffs_len_{}", head, name);
+    }
+
+    // The bytes of a vector that decode reads again (ADR 0062), `ebm_nleft` of
+    // them: copied into its array, and given to the token_writer as
+    // write_token_skip does. A copy takes what has arrived, at most 0xFFFF,
+    // and its token is written after it; a full dst suspends the token alone.
+    // The vector is no longer than the array (checked before), so a copy that
+    // takes nothing does not happen; it fails rather than loops. The token
+    // length is taken with min again: the prover drops the bound of ebm_ncopy
+    // at the yield of the token loop.
+    inline void write_token_copy(auto& w, std::string_view reader, std::string_view fid, std::string_view lbl,
+                                 std::string_view array, std::string_view length, std::uint64_t limit) {
+        auto n = std::to_string(limit);
+        w.writeln(length, " = 0");
+        w.writeln("while.", lbl, " ebm_nleft > 0 {");
+        w.writeln("    ebm_navail = ", reader, ".length()");
+        w.writeln("    if ebm_navail <= 0 {");
+        w.writeln("        yield? base.\"$short read\"");
+        w.writeln("        continue.", lbl);
+        w.writeln("    }");
+        w.writeln("    ebm_ncopy = ebm_nleft.min(no_more_than: ebm_navail).min(no_more_than: 0xFFFF)");
+        w.writeln("    ebm_ncopied = ", reader, ".limited_copy_u32_to_slice!(up_to: ebm_ncopy as base.u32, s: ", array, "[", length, " ..])");
+        w.writeln("    ebm_ncopy = ebm_ncopied as base.u64");
+        w.writeln("    if ebm_ncopy <= 0 {");
+        w.writeln("        return \"#error\"");
+        w.writeln("    }");
+        w.writeln("    while.", lbl, "w true {");
+        w.writeln("        if args.dst.length() <= 0 {");
+        w.writeln("            yield? base.\"$short write\"");
+        w.writeln("            continue.", lbl, "w");
+        w.writeln("        }");
+        w.writeln("        if ebm_ncopy < ebm_nleft {");
+        w.writeln("            args.dst.write_simple_token_fast!(value_major: ", ebm2wuffs_version_major, ", value_minor: ", fid, ", continued: 1, length: ebm_ncopy.min(no_more_than: 0xFFFF) as base.u32)");
+        w.writeln("        } else {");
+        w.writeln("            args.dst.write_simple_token_fast!(value_major: ", ebm2wuffs_version_major, ", value_minor: ", fid, ", continued: 0, length: ebm_ncopy.min(no_more_than: 0xFFFF) as base.u32)");
+        w.writeln("        }");
+        w.writeln("        break.", lbl, "w");
+        w.writeln("    }.", lbl, "w");
+        w.writeln("    ebm_nleft ~sat-= ebm_ncopy");
+        w.writeln("    ebm_ncopy = ", length, " ~sat+ ebm_ncopy");
+        w.writeln("    if ebm_ncopy > ", n, " {");
+        w.writeln("        return \"#error\"");
+        w.writeln("    }");
+        w.writeln("    ", length, " = ebm_ncopy");
+        w.writeln("}.", lbl);
+    }
+
     inline void write_token_skip(auto& w, std::string_view reader, std::string_view fid, std::string_view lbl) {
         w.writeln("while.", lbl, " ebm_nleft > 0 {");
         w.writeln("    ebm_navail = ", reader, ".length()");
@@ -684,6 +766,142 @@ DEFINE_VISITOR(entry_before) {
         return unexpect_error("wuffs: a call of {}{}, which is left out because {}", c.identifier(fn_ref), where, reason);
     };
 
+    // A PROPERTY_GETTER that has no Wuffs form and is left out
+    // (function_decl_custom): it returns a struct, a variant or an array.
+    // Omitting it is safe -- decode does not call these (it writes struct
+    // fields directly), and call-site references resolve to the underlying
+    // field via the Variant-member access path (member_access_custom).
+    auto is_left_out_getter = [](auto& c, const ebm::FunctionDecl& fd) -> bool {
+        using namespace CODEGEN_NAMESPACE;
+        if (fd.kind != ebm::FunctionKind::PROPERTY_GETTER) {
+            return false;
+        }
+        // The outer dispatcher for a per-alternative-typed Variant property
+        // is UNCOMMON_TYPE + property_type VARIANT/STRUCT_UNION. Wuffs has
+        // no way to return that, so drop the dispatcher. COMMON_TYPE
+        // properties (e.g. VarInt.value, a u64-typed computed property) are
+        // legitimate scalar getters and must not be omitted here.
+        if (auto prop = fd.property()) {
+            auto mm = c.template get_field<"property_decl.merge_mode">(from_weak(*prop));
+            auto pt_kind = c.template get_field<"property_decl.property_type.body.kind">(from_weak(*prop));
+            if (mm && pt_kind && *mm == ebm::MergeMode::UNCOMMON_TYPE &&
+                (*pt_kind == ebm::TypeKind::VARIANT ||
+                 *pt_kind == ebm::TypeKind::STRUCT_UNION)) {
+                return true;
+            }
+        }
+        auto rk = c.template get_field<"body.kind">(fd.return_type);
+        // EBM wraps the nullable empty case in PTR<...> for present-or-null
+        // getters. Unwrap PTR once before the kind check.
+        if (rk && *rk == ebm::TypeKind::PTR) {
+            rk = c.template get_field<"body.pointee_type.body.kind">(fd.return_type);
+        }
+        if (rk && (*rk == ebm::TypeKind::STRUCT ||
+                   *rk == ebm::TypeKind::RECURSIVE_STRUCT ||
+                   *rk == ebm::TypeKind::STRUCT_UNION ||
+                   *rk == ebm::TypeKind::VARIANT)) {
+            return true;
+        }
+        // Wuffs functions cannot return array / roarray:
+        // writeOutParamZeroValue (wuffs/internal/cgen/func.go) only knows
+        // how to zero-init numbers, slice-of-u8, and a handful of base
+        // types; arrays fall through to `internal error: cannot write the
+        // zero value of type ...`. Properly handling this would mean
+        // lowering array returns to roslice in
+        // function_definition_start_wrapper plus rewriting the body's
+        // `return this.field` into `return this.field[..]` -- substantial
+        // and not on the critical path. Omit the getter for now;
+        // call-site references still resolve to the underlying field via
+        // member_access_custom's variant-member path.
+        if (rk && *rk == ebm::TypeKind::ARRAY) {
+            return true;
+        }
+        return false;
+    };
+
+    // The vector fields that decode reads again (kept_vectors, ADR 0062): a
+    // vector field named by an expression of a function that is written, other
+    // than the read that fills it (READ_DATA, APPEND) and the emptying before
+    // it (`data = <empty>`). Encode is a stub (function_decl_custom), and the
+    // getter and setter of a vector property are left out, so they are not
+    // looked at, nor is a function left out (omitted_func_reason). Only
+    // vectors of bytes for now.
+    config.kept_vector_limit = ctx.flags().kept_vector_limit;
+    {
+        auto is_vector_field = [&](const ebm::StatementRef& ref) {
+            auto fk = ctx.get_field<"field_decl.field_type.body.kind.optional">(ref);
+            return fk && *fk == ebm::TypeKind::VECTOR;
+        };
+        auto is_byte_vector_field = [&](const ebm::StatementRef& ref) {
+            if (!is_vector_field(ref)) {
+                return false;
+            }
+            auto element = ctx.get_field<"field_decl.field_type.body.element_type">(ref);
+            auto element_kind = element ? ctx.get_kind(*element) : std::nullopt;
+            auto element_size = element ? ctx.get_field<"body.size">(*element) : nullptr;
+            return element_kind && *element_kind == ebm::TypeKind::UINT && element_size && element_size->value() == 8;
+        };
+        auto finder =
+            make_visitor<void>(ctx.visitor)
+                .name("WuffsKeptVectors")
+                .not_before_or_after()
+                .not_context("Type")
+                .on([&](auto&& self, Context_Expression_IDENTIFIER& ictx) -> expected<void> {
+                    if (is_byte_vector_field(from_weak(ictx.id))) {
+                        ictx.config().kept_vectors.insert(get_id(ictx.id.id));
+                    }
+                    return {};
+                })
+                .on([&](auto&& self, Context_Statement_READ_DATA& rctx) -> expected<void> {
+                    // the length may read another vector (`sum :[data[0] + len]u8`)
+                    if (auto size = rctx.read_data.size.ref()) {
+                        MAYBE_VOID(size_found, rctx.template visit<void>(self, *size));
+                    }
+                    // the read of a vector, whole or element by element, only fills it
+                    if (is_vector_field(from_weak(rctx.read_data.field))) {
+                        return {};
+                    }
+                    if (auto low = rctx.read_data.lowered_statement()) {
+                        MAYBE_VOID(lowered_found, rctx.template visit<void>(self, low->io_statement.id));
+                    }
+                    return {};
+                })
+                .on([&](auto&& self, Context_Statement_APPEND& actx) -> expected<void> {
+                    return actx.template visit<void>(self, actx.value);
+                })
+                .on([&](auto&& self, Context_Statement_ASSIGNMENT& actx) -> expected<void> {
+                    if (actx.get_kind(actx.value) != ebm::ExpressionKind::DEFAULT_VALUE) {
+                        MAYBE_VOID(target_found, actx.template visit<void>(self, actx.target));
+                    }
+                    return actx.template visit<void>(self, actx.value);
+                })
+                .on([&](auto&& self, Context_Statement_FUNCTION_DECL&) -> expected<void> {
+                    return {};  // only the body given, not the functions it names
+                })
+                .on([&](auto&& self, Context_Statement_STRUCT_DECL&) -> expected<void> {
+                    return {};
+                })
+                .on_default_traverse_children()
+                .build();
+        for (const auto& stmt : ctx.module().module().statements) {
+            auto func = stmt.body.func_decl();
+            if (!func || func->kind == ebm::FunctionKind::ENCODE || func->kind == ebm::FunctionKind::PROPERTY_SETTER) {
+                continue;
+            }
+            if (auto prop = func->property(); prop && (is_setter_func(func->kind) || is_getter_func(func->kind)) && is_vector_field(from_weak(*prop))) {
+                continue;
+            }
+            if (is_left_out_getter(ctx, *func)) {
+                continue;
+            }
+            MAYBE(reason, omitted_func_reason(ctx, stmt.id));
+            if (reason) {
+                continue;
+            }
+            MAYBE_VOID(found, ctx.template visit<void>(finder, func->body));
+        }
+    }
+
     auto collect_hoisted = [native_scalar, is_subrange_var, is_runtime_state_decl](auto& c, ebm::StatementRef body) -> expected<HoistedVars> {
         using namespace CODEGEN_NAMESPACE;
         HoistedVars result;
@@ -821,6 +1039,9 @@ DEFINE_VISITOR(entry_before) {
                         result.needs_navail = true;
                         if (rctx.read_data.size.ref()) {
                             result.needs_nleft = true;  // a vector with a length counts down its bytes
+                        }
+                        if (rctx.config().kept_vectors.contains(get_id(rctx.read_data.field.id))) {
+                            result.needs_ncopy = true;  // write_token_copy
                         }
                     }
                     else if (rctx.read_data.size.ref()) {
@@ -1128,7 +1349,9 @@ DEFINE_VISITOR(entry_before) {
                     MAYBE(base_str, ictx.visit(ictx.base));
                     MAYBE(index_str, ictx.visit(ictx.index));
                     MAYBE(source_str, ictx.visit(var->initial_value));
-                    writer->get().writeln("assert ", index_str.to_writer(), " < ", base_str.to_writer(), ".length() via \"a < b: a == c; c < b\"(c: ",
+                    auto base_length = ebm2wuffs::kept_vector_of(ictx, ictx.base) ? ebm2wuffs::kept_length_name(base_str.to_string())
+                                                                                   : base_str.to_string() + ".length()";
+                    writer->get().writeln("assert ", index_str.to_writer(), " < ", base_length, " via \"a < b: a == c; c < b\"(c: ",
                                           source_str.to_writer(), ")");
                     return CODE(base_str.to_writer(), "[", index_str.to_writer(), "]");
                 }
@@ -1208,6 +1431,9 @@ DEFINE_VISITOR(entry_before) {
             return CODE(std::format("{}", length->value()));
         }
         MAYBE(array, actx.visit(actx.array_expr));
+        if (ebm2wuffs::kept_vector_of(actx, actx.array_expr)) {
+            return CODE(ebm2wuffs::kept_length_name(array.to_string()));  // ADR 0062
+        }
         return CODE(array.to_writer(), ".length()");
     };
 
@@ -1795,7 +2021,7 @@ DEFINE_VISITOR(entry_before) {
     //       builtins (write_u16be? etc.) have no C runtime definition, so even an
     //       all-scalar struct would emit C that does not link. Honest "#error"
     //       stub; encode-side streaming is future work.
-    config.function_decl_custom = [&, omitted_func_reason](Context_Statement_FUNCTION_DECL& fctx) -> expected<Result> {
+    config.function_decl_custom = [&, omitted_func_reason, is_left_out_getter](Context_Statement_FUNCTION_DECL& fctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         // A function outside a format is written only as copies for the structs
         // that call it (free_function_uses), not where it is declared.
@@ -1821,47 +2047,8 @@ DEFINE_VISITOR(entry_before) {
         // getter is safe -- decode does not call these (it writes struct fields
         // directly), and call-site references resolve to the underlying field
         // via the Variant-member access path.
-        if (fctx.func_decl.kind == ebm::FunctionKind::PROPERTY_GETTER) {
-            // The outer dispatcher for a per-alternative-typed Variant property
-            // is UNCOMMON_TYPE + property_type VARIANT/STRUCT_UNION. Wuffs has
-            // no way to return that, so drop the dispatcher. COMMON_TYPE
-            // properties (e.g. VarInt.value, a u64-typed computed property) are
-            // legitimate scalar getters and must not be omitted here.
-            if (auto prop = fctx.func_decl.property()) {
-                auto mm = fctx.get_field<"property_decl.merge_mode">(from_weak(*prop));
-                auto pt_kind = fctx.get_field<"property_decl.property_type.body.kind">(from_weak(*prop));
-                if (mm && pt_kind && *mm == ebm::MergeMode::UNCOMMON_TYPE &&
-                    (*pt_kind == ebm::TypeKind::VARIANT ||
-                     *pt_kind == ebm::TypeKind::STRUCT_UNION)) {
-                    return CodeWriter{};
-                }
-            }
-            auto rk = fctx.get_field<"body.kind">(fctx.func_decl.return_type);
-            // EBM wraps the nullable empty case in PTR<...> for present-or-null
-            // getters. Unwrap PTR once before the kind check.
-            if (rk && *rk == ebm::TypeKind::PTR) {
-                rk = fctx.get_field<"body.pointee_type.body.kind">(fctx.func_decl.return_type);
-            }
-            if (rk && (*rk == ebm::TypeKind::STRUCT ||
-                       *rk == ebm::TypeKind::RECURSIVE_STRUCT ||
-                       *rk == ebm::TypeKind::STRUCT_UNION ||
-                       *rk == ebm::TypeKind::VARIANT)) {
-                return CodeWriter{};
-            }
-            // Wuffs functions cannot return array / roarray:
-            // writeOutParamZeroValue (wuffs/internal/cgen/func.go) only knows
-            // how to zero-init numbers, slice-of-u8, and a handful of base
-            // types; arrays fall through to `internal error: cannot write the
-            // zero value of type ...`. Properly handling this would mean
-            // lowering array returns to roslice in
-            // function_definition_start_wrapper plus rewriting the body's
-            // `return this.field` into `return this.field[..]` -- substantial
-            // and not on the critical path. Omit the getter for now;
-            // call-site references still resolve to the underlying field via
-            // member_access_custom's variant-member path.
-            if (rk && *rk == ebm::TypeKind::ARRAY) {
-                return CodeWriter{};
-            }
+        if (is_left_out_getter(fctx, fctx.func_decl)) {
+            return CodeWriter{};
         }
         // A function that cannot be written in Wuffs (omitted_func_reason) is
         // left out as a comment, and said on stderr; a call of it stops the
@@ -1972,11 +2159,15 @@ DEFINE_VISITOR(entry_before) {
             if (seq.length && *seq.length != *length) {
                 return CODE(comparison->equal ? "false" : "true");
             }
+            // A kept vector is its array, and its length is a field (ADR 0062).
+            auto length_of = [&](const ebm::ExpressionRef& expr, const std::string& str) {
+                return ebm2wuffs::kept_vector_of(bctx, expr) ? ebm2wuffs::kept_length_name(str) : str + ".length()";
+            };
             if (!seq.length) {
-                terms.push_back(std::format("({}.length() == {})", value, *length));
+                terms.push_back(std::format("({} == {})", length_of(seq.expr, value), *length));
             }
             if (!other_bytes && !other.length) {
-                terms.push_back(std::format("({}.length() == {})", other_value, *length));
+                terms.push_back(std::format("({} == {})", length_of(other.expr, other_value), *length));
             }
             for (std::uint64_t i = 0; i < *length; i++) {
                 if (other_bytes) {
@@ -2641,6 +2832,16 @@ DEFINE_VISITOR(entry_before) {
         // (Variant alternative structs also omit them -- Wuffs forbids slice
         // fields entirely. member_access_custom redirects PROPERTY_GETTER reads
         // of these fields to the empty-buf sub-slice so they at least gen.)
+        // A vector that decode reads again is kept in an array of
+        // kept_vector_limit elements and its length (ADR 0062).
+        if (fctx.config().kept_vectors.contains(get_id(fctx.item_id))) {
+            auto fname = fctx.identifier();
+            auto limit = std::to_string(fctx.config().kept_vector_limit);
+            CodeWriter w;
+            w.writeln(fname, " : array[", limit, "] base.u8,");
+            w.writeln(ebm2wuffs::kept_length_name(fname), " : base.u64[..= ", limit, "],");
+            return w;
+        }
         if (auto tk = fctx.get_kind(fctx.field_decl.field_type); tk && *tk == ebm::TypeKind::VECTOR) {
             return CodeWriter{};
         }
@@ -2722,6 +2923,11 @@ DEFINE_VISITOR(entry_before) {
             if (!(element_kind && *element_kind == ebm::TypeKind::UINT && element_size && element_size->value() == 8)) {
                 return CodeWriter{};
             }
+        }
+        // A kept vector is emptied by its length (ADR 0062).
+        if (ebm2wuffs::kept_vector_of(actx, actx.target)) {
+            MAYBE(target, actx.visit(actx.target));
+            return CODELINE(ebm2wuffs::kept_length_name(target.to_string()), " = 0");
         }
         // Only a field that field_decl_custom leaves out of the struct.
         auto field_kind = actx.get_field<"field_decl.field_type.body.kind.optional">(from_weak(*field));
@@ -2859,8 +3065,11 @@ DEFINE_VISITOR(entry_before) {
             // result type), not the field decl -- only slice-typed reads need the
             // redirect; UINT/BOOL/etc. members are still read through their member
             // struct normally.
+            // A vector that decode reads again is kept in its member struct
+            // (ADR 0062), and read there as other members are.
             auto access_type_kind = mctx.get_field<"body.kind">(mctx.type);
-            if (access_type_kind && *access_type_kind == ebm::TypeKind::VECTOR) {
+            if (access_type_kind && *access_type_kind == ebm::TypeKind::VECTOR &&
+                !mctx.config().kept_vectors.contains(get_id(member_stmt.id))) {
                 // Outside a getter (a statement writer is there), say that what
                 // the statement reads, or checks, is the empty array.
                 if (auto writer = mctx.get_writer()) {
@@ -2952,6 +3161,23 @@ DEFINE_VISITOR(entry_before) {
     // so to its reader with the name of the field of the .bgn, and the generator warns on stderr.
     config.append_visitor = [](Context_Statement_APPEND& actx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
+        // A vector that decode reads again is kept in its array (ADR 0062): the
+        // element goes after the ones there, and one more than the array holds
+        // fails the decode.
+        if (auto kept = ebm2wuffs::kept_vector_of(actx, actx.target)) {
+            MAYBE(target, actx.visit(actx.target));
+            MAYBE(value, actx.visit(actx.value));
+            auto array = target.to_string();
+            auto length = ebm2wuffs::kept_length_name(array);
+            auto limit = actx.config().kept_vector_limit;
+            CodeWriter w;
+            w.writeln("if ", length, " >= ", std::to_string(limit), " {");
+            w.writeln("    return \"", ebm2wuffs::kept_vector_status(actx.identifier(ebm::StatementRef{*kept}), limit), "\"");
+            w.writeln("}");
+            w.writeln(array, "[", length, "] = ", value.to_writer());
+            w.writeln(length, " += 1");
+            return w;
+        }
         // the field that the target is, or that it is a part of (a.b, a[i])
         std::string field;
         for (auto expr = actx.target; !is_nil(expr);) {
@@ -3125,6 +3351,17 @@ DEFINE_VISITOR(entry_before) {
                 // No length (`[..]u8`): the rest of the input, or of its window.
                 write_remaining(w, io, "ebm_nleft");
             }
+            // A vector that decode reads again is kept in its array (ADR 0062).
+            // One longer than the array fails the decode.
+            if (*fk == ebm::TypeKind::VECTOR && rctx.config().kept_vectors.contains(get_id(rctx.read_data.field.id))) {
+                auto limit = rctx.config().kept_vector_limit;
+                auto array = target.to_string();
+                w.writeln("if ebm_nleft > ", std::to_string(limit), " {");
+                w.writeln("    return \"", ebm2wuffs::kept_vector_status(rctx.identifier(from_weak(rctx.read_data.field)), limit), "\"");
+                w.writeln("}");
+                ebm2wuffs::write_token_copy(w, reader, fid, lbl, array, ebm2wuffs::kept_length_name(array), limit);
+                return w;
+            }
             ebm2wuffs::write_token_skip(w, reader, fid, lbl);
             return w;
         }
@@ -3250,6 +3487,10 @@ DEFINE_VISITOR(entry_before) {
         }
         if (hoisted.needs_asize) {
             w.writeln("var ebm_asize : base.u32[..= 0xFFFF]");
+        }
+        if (hoisted.needs_ncopy) {
+            w.writeln("var ebm_ncopy : base.u64");
+            w.writeln("var ebm_ncopied : base.u32");
         }
         if (decode) {
             w.writeln("var ebm_rem : base.u64");
@@ -3501,6 +3742,14 @@ DEFINE_VISITOR(entry_before) {
         write_generated_banner(pctx, w);
         w.writeln("pub status \"#validation failed\"");
         w.writeln("pub status \"#error\"");
+        // A kept vector longer than its array (ADR 0062), one per name.
+        std::set<std::string> kept_statuses;
+        for (auto id : pctx.config().kept_vectors) {
+            kept_statuses.insert(ebm2wuffs::kept_vector_status(pctx.identifier(ebm::StatementRef{id}), pctx.config().kept_vector_limit));
+        }
+        for (auto& status : kept_statuses) {
+            w.writeln("pub status \"", status, "\"");
+        }
         w.writeln("");
         return w;
     };
@@ -3861,7 +4110,13 @@ DEFINE_VISITOR(entry_before) {
                     continue;
                 }
             }
-            MAYBE(arg_str, cctx.visit(arg));
+            MAYBE(arg_str_visited, cctx.visit(arg));
+            auto arg_str = std::move(arg_str_visited);
+            // A kept vector is passed as the slice of the elements it holds (ADR 0062).
+            if (ebm2wuffs::kept_vector_of(cctx, io_arg)) {
+                auto array = arg_str.to_string();
+                arg_str = CODE(array, "[.. ", ebm2wuffs::kept_length_name(array), "]");
+            }
             std::string pname;
             if (fn && i < fn->params.container.size()) {
                 pname = cctx.identifier(fn->params.container[i]);
