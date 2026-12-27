@@ -9610,5 +9610,101 @@
         "source": "$WORK_DIR/../example/vrrp.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "igmp_query_general",
+        "binary": "$WORK_DIR/test/binary_data/igmp/igmp_query_general.dat",
+        "format_name": "IGMPPacket",
+        "source": "$WORK_DIR/../example/igmp.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "igmp_query_sources",
+        "binary": "$WORK_DIR/test/binary_data/igmp/igmp_query_sources.dat",
+        "format_name": "IGMPPacket",
+        "source": "$WORK_DIR/../example/igmp.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "igmp_query_reserved_set",
+        "binary": "$WORK_DIR/test/binary_data/igmp/igmp_query_reserved_set.dat",
+        "format_name": "IGMPPacket",
+        "source": "$WORK_DIR/../example/igmp.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "igmp_v1_report",
+        "binary": "$WORK_DIR/test/binary_data/igmp/igmp_v1_report.dat",
+        "format_name": "IGMPPacket",
+        "source": "$WORK_DIR/../example/igmp.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "igmp_v2_report",
+        "binary": "$WORK_DIR/test/binary_data/igmp/igmp_v2_report.dat",
+        "format_name": "IGMPPacket",
+        "source": "$WORK_DIR/../example/igmp.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "igmp_v2_leave",
+        "binary": "$WORK_DIR/test/binary_data/igmp/igmp_v2_leave.dat",
+        "format_name": "IGMPPacket",
+        "source": "$WORK_DIR/../example/igmp.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "igmp_v3_report",
+        "binary": "$WORK_DIR/test/binary_data/igmp/igmp_v3_report.dat",
+        "format_name": "IGMPPacket",
+        "source": "$WORK_DIR/../example/igmp.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "igmp_v3_report_aux_data",
+        "binary": "$WORK_DIR/test/binary_data/igmp/igmp_v3_report_aux_data.dat",
+        "format_name": "IGMPPacket",
+        "source": "$WORK_DIR/../example/igmp.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "igmp_aux_data_64_words",
+        "binary": "$WORK_DIR/test/binary_data/igmp/igmp_aux_data_64_words.dat",
+        "format_name": "GroupRecord",
+        "source": "$WORK_DIR/../example/igmp.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "igmp_aux_data_255_words",
+        "binary": "$WORK_DIR/test/binary_data/igmp/igmp_aux_data_255_words.dat",
+        "format_name": "GroupRecord",
+        "source": "$WORK_DIR/../example/igmp.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "igmp_wrong_aux_data_cut",
+        "binary": "$WORK_DIR/test/binary_data/igmp/igmp_wrong_aux_data_cut.dat",
+        "format_name": "GroupRecord",
+        "source": "$WORK_DIR/../example/igmp.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "igmp_wrong_query_10_octets",
+        "binary": "$WORK_DIR/test/binary_data/igmp/igmp_wrong_query_10_octets.dat",
+        "format_name": "IGMPPacket",
+        "source": "$WORK_DIR/../example/igmp.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]
