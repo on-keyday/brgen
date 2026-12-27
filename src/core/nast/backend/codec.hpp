@@ -372,11 +372,11 @@ namespace brgen::nast::backend::codec {
                     }
                     return d().emit_statement(s);
                 case CodecRole::loop:
-                    return unexpect_loc_error(s, "{} in a format body is not supported yet", to_string(s.type()));
+                    return unexpect_loc_error(s, "{} in a format body is not supported yet", kind_text(s.type()));
                 case CodecRole::not_statement:
                     break;
             }
-            return unexpect_loc_error(s, "{} cannot stand as a statement", to_string(s.type()));
+            return unexpect_loc_error(s, "{} cannot stand as a statement", kind_text(s.type()));
         }
 
         // --- field の振り分け ------------------------------------------------
@@ -534,7 +534,7 @@ namespace brgen::nast::backend::codec {
                 }
                 return d().scalar(f, *shape, target_of(f));
             }
-            return unexpect_loc_error(f, "field of type {} is not supported yet", to_string(type.type()));
+            return unexpect_loc_error(f, "field of type {} is not supported yet", kind_text(type.type()));
         }
 
         // 書き先。名前のある field は field_ref、無い field は Derived が局所変数を作る。
@@ -1223,7 +1223,7 @@ namespace brgen::nast::backend::codec {
                 case CodecRole::not_statement:
                     break;
             }
-            return unexpect_loc_error(s, "{} cannot stand as a statement", to_string(s.type()));
+            return unexpect_loc_error(s, "{} cannot stand as a statement", kind_text(s.type()));
         }
 
         expected<void> fn_branch(Node<ConditionalExpr> c) {
@@ -1289,7 +1289,7 @@ namespace brgen::nast::backend::codec {
                 body = range.ref(a)->body;
             }
             else {
-                return unexpect_loc_error(s, "{} is not a known loop", to_string(s.type()));
+                return unexpect_loc_error(s, "{} is not a known loop", kind_text(s.type()));
             }
             auto body_r = fn_body(body);
             if (!body_r) {
@@ -1370,7 +1370,7 @@ namespace brgen::nast::backend::codec {
 
         expected<void> branch(Node<ConditionalExpr> cond) {
             if (lowering::is_trial_match(a, cond)) {
-                return unexpect_loc_error(cond, "trial match (several default arms) is not supported yet");
+                return unexpect_loc_error(cond, "a match with several default cases is not supported yet");
             }
             auto original = cond;
             for (std::size_t i = 0; i < layout.routed.size(); i++) {

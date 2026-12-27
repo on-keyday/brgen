@@ -470,7 +470,7 @@ namespace {
                 else {
                     check(false, "BigLsb 1 バイト: decode 3 行");
                 }
-                check_eq(build(gs[1]).why, "multi-byte group whose byte order and bit order are off the diagonal", "BE×LSB の 2 バイトは組めない");
+                check_eq(build(gs[1]).why, "a group of several bytes needs big endian with msb or little endian with lsb", "BE×LSB の 2 バイトは組めない");
             }
         }
         {
@@ -577,7 +577,7 @@ namespace {
             check(false, "ArmThenTail が組める: " + why);
         }
         // 腕に入る経路は tail で閉じ、pad を新しいバイトから読む。入らない経路は pad を群の中で読む。
-        check(!routed("NoElse", why) && why == "a route reads a group field again after the group closed",
+        check(!routed("NoElse", why) && why == "a path through the branches reads a field of the group again after its end",
               "NoElse: 閉じた後に群の field を読み直す経路がある");
         if (auto g = routed("RouteMerge", why)) {
             check(g->dynamic && g->max_bytes == 2, "RouteMerge: 経路で位置が変わる、最長 2 バイト");
@@ -634,7 +634,7 @@ namespace {
                 }
                 check(routes.size() == 2 && open == 1, "BreakInside: break の経路だけ閉じない");
                 const char* w = nullptr;
-                check(!lowering::routed_bit_group(c, loop_body, 0, &w) && w && std::string(w) == "a route does not close on a byte boundary",
+                check(!lowering::routed_bit_group(c, loop_body, 0, &w) && w && std::string(w) == "a path through the branches does not end on a byte boundary",
                       "BreakInside: 群ごと断る");
             }
         }
@@ -915,8 +915,8 @@ namespace {
                  "a:a field spans more than 8 bytes b:a field spans more than 8 bytes c:a field spans more than 8 bytes",
                  "WideSpan: 8 バイトを跨ぐ field があれば組めない");
         check_eq(layout_of("CloseThenTail", nullptr),
-                 "prefix:a route reads a group field again after the group closed v:a route reads a group field again after the group closed "
-                 "tail:a route reads a group field again after the group closed pad:position unknown: an earlier group across a branch was refused",
+                 "prefix:a path through the branches reads a field of the group again after its end v:a path through the branches reads a field of the group again after its end "
+                 "tail:a path through the branches reads a field of the group again after its end pad:position unknown: an earlier group across a branch was refused",
                  "CloseThenTail: 腕で閉じた後に tail を読み直す経路があるので組めない");
         check_eq(layout_of("LostAfterOpen", nullptr),
                  "a:statement that reads or writes before the group closes b:position unknown: an earlier group does not close c:position unknown: an earlier group does not close d:position unknown: an earlier group does not close",
@@ -925,7 +925,7 @@ namespace {
                  "sel:- a:statement that reads or writes before the group closes b:position unknown: an earlier group does not close tail:position unknown: an earlier group does not close",
                  "LostInArm: 腕で分からなくなった位置は分岐の後へ持ち越す");
         // break の経路が閉じないので、ループの Body の終わりの位置が分からない。
-        check_eq(layout_of("BreakInside", nullptr), "a:a route does not close on a byte boundary b:a route does not close on a byte boundary",
+        check_eq(layout_of("BreakInside", nullptr), "a:a path through the branches does not end on a byte boundary b:a path through the branches does not end on a byte boundary",
                  "BreakInside: 群ごと断る");
     }
 

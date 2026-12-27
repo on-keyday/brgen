@@ -646,7 +646,7 @@ namespace {
             MAYBE(v, expr(e));
             if (!v.r.is_int() && v.r.k != Repr::K::bool_) {
                 auto t = e && e.ref(a)->type ? strip_wrappers(a, e.ref(a)->type) : Node<Type>{};
-                return unexpect_loc_error(e, "{} used as a number (implicit conversion is not supported in TypeScript)", t ? to_string(t.type()) : "untyped value");
+                return unexpect_loc_error(e, "{} used as a number (implicit conversion is not supported in TypeScript)", t ? kind_text(t.type()) : "untyped value");
             }
             return v;
         }
@@ -840,7 +840,7 @@ namespace {
         if (lowering::literal_bytes(lc, t)) {
             return std::string("Uint8Array");  // 文字列の期待値
         }
-        return unexpect_loc_error(t, "no TypeScript type for {} yet", to_string(t.type()));
+        return unexpect_loc_error(t, "no TypeScript type for {} yet", kind_text(t.type()));
     }
 
     // 型の既定値 (配列を作るときの要素)。固定長の配列は要素まで作る (要素ごとの代入が
@@ -872,7 +872,7 @@ namespace {
             MAYBE(elem, default_value(arr.ref(a)->element_type));
             return std::format("Array.from({{ length: {} }}, () => {})", *n, elem);
         }
-        return unexpect_loc_error(t, "no default value for {} in TypeScript", to_string(t.type()));
+        return unexpect_loc_error(t, "no default value for {} in TypeScript", kind_text(t.type()));
     }
 
     // 式の値の表し方 (綴らずに)。型の付いていない合成した名前は locals から。
@@ -1082,7 +1082,7 @@ namespace {
             if (auto def = target.as_any<VariableDefinition>()) {
                 return Val{names.of(name), repr_of(e)};
             }
-            return unexpect_loc_error(e, "name referring to {}", to_string(target.type()));
+            return unexpect_loc_error(e, "name referring to {}", kind_text(target.type()));
         }
         if (auto il = e.as_any<IsLittleEndian>()) {
             // 実行時に決まる順は endian<id> (little なら true の boolean)、無ければ実行する環境の順。
@@ -1165,7 +1165,7 @@ namespace {
                 }
                 if (st.as_any<StructType>() || st.as_any<UnionType>() || st.as_any<StructUnionType>()) {
                     // format の値を整数として使う (fn による暗黙の変換) は綴れない
-                    return unexpect_loc_error(side, "{} used as an operand of {} (implicit conversion is not supported in TypeScript)", to_string(st.type()), to_string(br->op, 1));
+                    return unexpect_loc_error(side, "{} used as an operand of {} (implicit conversion is not supported in TypeScript)", kind_text(st.type()), to_string(br->op, 1));
                 }
             }
             MAYBE(l, expr(br->left));
@@ -1464,7 +1464,7 @@ namespace {
                 return Val{v.text, to, v.top, v.unary};
             }
             if (!to.is_int() || to.k == Repr::K::lit) {
-                return unexpect_loc_error(e, "conversion to {} is not supported in TypeScript yet", to_string(strip_wrappers(a, cast_type).type()));
+                return unexpect_loc_error(e, "conversion to {} is not supported in TypeScript yet", kind_text(strip_wrappers(a, cast_type).type()));
             }
             if (v.r.k == Repr::K::bool_) {
                 Repr out = to;
@@ -1594,7 +1594,7 @@ namespace {
             }
             return Val{std::format("({} ? {} : {})", cond.text, then.text, els.text), want};
         }
-        return unexpect_loc_error(e, "{} is not supported as a TypeScript expression yet", to_string(e.type()));
+        return unexpect_loc_error(e, "{} is not supported as a TypeScript expression yet", kind_text(e.type()));
     }
 
     expected<void> TsPrinter::body(CodeWriter& w, Node<Body> b) {
@@ -1751,7 +1751,7 @@ namespace {
             }
             else {
                 if (!n.r.is_int()) {
-                    return unexpect_loc_error(s, "for-in over {}", vt ? to_string(vt.type()) : "an untyped value");
+                    return unexpect_loc_error(s, "for-in over {}", vt ? kind_text(vt.type()) : "an untyped value");
                 }
                 auto rep = n.r.k == Repr::K::lit ? int_repr(64, false) : n.r;
                 rep.enum_name.clear();
@@ -1969,7 +1969,7 @@ namespace {
             w.writeln(fail(msg));
             return {};
         }
-        return unexpect_loc_error(s, "{} is not supported as a TypeScript statement yet", to_string(s.type()));
+        return unexpect_loc_error(s, "{} is not supported as a TypeScript statement yet", kind_text(s.type()));
     }
 
     // --- codec -------------------------------------------------------------
@@ -2357,7 +2357,7 @@ namespace {
             auto inner = elem.as_any<ArrayType>();
             auto shape = callee || inner ? std::nullopt : lowering::scalar_shape(lc, f, elem_type);
             if (!callee && !inner && !shape) {
-                return unexpect_loc_error(f, "array of {} elements", to_string(elem.type()));
+                return unexpect_loc_error(f, "array of {} elements", kind_text(elem.type()));
             }
             MAYBE(t, p.expr(target));
             if (!decode) {
@@ -2454,7 +2454,7 @@ namespace {
             auto shape = is_format ? std::nullopt : lowering::scalar_shape(lc, f, elem_type);
             auto inner = elem.as_any<ArrayType>();
             if (!is_format && !shape && !inner) {
-                return unexpect_loc_error(f, "array without length of {} elements", to_string(elem.type()));
+                return unexpect_loc_error(f, "array without length of {} elements", kind_text(elem.type()));
             }
             if (!target) {
                 return unexpect_loc_error(f, "unnamed array without length");
@@ -3386,7 +3386,7 @@ namespace {
         const bool nested = !outer_key.empty();
         auto& a = g.a;
         if (lowering::is_trial_match(a, c)) {
-            return unexpect_loc_error(c, "trial match (several default arms) is not supported yet");
+            return unexpect_loc_error(c, "a match with several default cases is not supported yet");
         }
         lowering::SameType same = [&](Node<Field> l, Node<Field> r) { return same_member_type(g, l.ref(a)->type, r.ref(a)->type); };
         auto info = lowering::classify_union(g.lc, c, same);
@@ -4114,6 +4114,10 @@ namespace {
         return w;
     }
 
+    // 生成物は利用者が読むので、中に日本語の comment、ADR の番号、内部の名前を書かない
+    // (test/comments_test.py)。補助の説明はここに書く:
+    // Reader / Writer の start は公開の関数を呼んだ時点の off。input.align の位置は off - start で、
+    // subrange の中でも 0 に戻さない (ADR 0038)。
     // module の中に閉じた補助。export するのはエラーの型だけ (呼ぶ側が instanceof で見分ける)。
     constexpr std::string_view prelude = R"(export class DecodeError extends Error {
     field: string;
@@ -4133,8 +4137,6 @@ export class EncodeError extends Error {
     }
 }
 
-// start は公開の関数を呼んだ時点の off。input.align の位置は off - start で、
-// subrange の中でも 0 に戻さない (ADR 0038)。
 interface Reader {
     buf: Uint8Array;
     view: DataView;
@@ -4241,6 +4243,7 @@ function present<T>(value: T | undefined, where: string, name: string, kind: typ
 }
 )";
 
+    // f16ToBits は近い方に丸める (真ん中は偶数)。
     constexpr std::string_view f16_helper = R"(
 const floatView = new DataView(new ArrayBuffer(8));
 
@@ -4256,7 +4259,6 @@ function f16FromBits(bits: number): number {
     return (bits & 0x8000) !== 0 ? -magnitude : magnitude;
 }
 
-// rounds to the nearest, and to even in the middle
 function f16ToBits(value: number): number {
     floatView.setFloat64(0, value);
     const high = floatView.getUint32(0);
@@ -4284,13 +4286,14 @@ function f16ToBits(value: number): number {
 }
 )";
 
+    // 最後の + 0 は -0 を 0 にする。
     constexpr std::string_view float_to_int_helper = R"(
 function floatToInt(value: number, min: number, end: number, where: string, message: string, kind: typeof RangeError | typeof DecodeError | typeof EncodeError): number {
     const integer = Math.trunc(value);
     if (!(integer >= min && integer < end)) {
         throw kind === RangeError ? new RangeError(`${where}: ${message}`) : new (kind as typeof DecodeError)(where, message);
     }
-    return integer + 0; // -0 is 0
+    return integer + 0;
 }
 )";
 

@@ -613,7 +613,7 @@ namespace {
         if (auto bytes = lowering::literal_bytes(lc, t)) {
             return std::format("[{}]uint8", bytes->size());  // 文字列の期待値は固定長のバイト列
         }
-        return unexpect_loc_error(t, "no Go type for {} yet", to_string(t.type()));
+        return unexpect_loc_error(t, "no Go type for {} yet", kind_text(t.type()));
     }
 
     // lowering/implicit_int が e を整数として読む呼び出しに置き換えていれば、その式。
@@ -892,7 +892,7 @@ namespace {
             if (target.as_any<StateVariable>()) {
                 return names.of(name);  // 受け取った state (ポインタ)
             }
-            return unexpect_loc_error(e, "name referring to {}", to_string(target.type()));
+            return unexpect_loc_error(e, "name referring to {}", kind_text(target.type()));
         }
         if (auto m = e.as_any<MemberAccess>()) {
             auto mr = m.ref(a);
@@ -1177,7 +1177,7 @@ namespace {
             return std::format("func() {} {{ if {} {{ return {} }}; return {} }}()", t, cond,
                                convert(then, type_of(cr->then), t), convert(els, type_of(cr->els), t));
         }
-        return unexpect_loc_error(e, "{} is not supported as a Go expression yet", to_string(e.type()));
+        return unexpect_loc_error(e, "{} is not supported as a Go expression yet", kind_text(e.type()));
     }
 
     // value を Go の型 want の値として綴る。固定長の配列をスライスとして渡すときは
@@ -1459,7 +1459,7 @@ namespace {
             w.writeln(fail(std::format("errors.New({})", go_string(msg))));
             return {};
         }
-        return unexpect_loc_error(s, "{} is not supported as a Go statement yet", to_string(s.type()));
+        return unexpect_loc_error(s, "{} is not supported as a Go statement yet", kind_text(s.type()));
     }
 
     bool is_bool_type(Arena& a, Node<Type> t) {
@@ -1659,7 +1659,7 @@ namespace {
         auto c = e.as_any<Call>();
         auto args = c ? c.ref(a)->arguments.ref(a) : decltype(c.ref(a)->arguments.ref(a)){};
         if (!args || args->arguments.size() != 1) {
-            return unexpect_loc_error(e, "{} as a value that may fail", to_string(e.type()));
+            return unexpect_loc_error(e, "{} as a value that may fail", kind_text(e.type()));
         }
         MAYBE(format, type_name(e.ref(a)->type));
         if (auto callee = format_of(a, e.ref(a)->type)) {
@@ -1740,7 +1740,7 @@ namespace {
         auto as = s.as_any<Assert>();
         auto cond = as ? as.ref(a)->expr : s.as_any<Expr>();
         if (!cond) {
-            return unexpect_loc_error(s, "{} in a test", to_string(s.type()));
+            return unexpect_loc_error(s, "{} in a test", kind_text(s.type()));
         }
         MAYBE(c, expr(cond));
         w.writeln("if !(", c, ") {");
@@ -2344,7 +2344,7 @@ namespace {
             auto inner = elem.as_any<ArrayType>();
             auto shape = callee || inner ? std::nullopt : lowering::scalar_shape(lc, f, elem_type);
             if (!callee && !inner && !shape) {
-                return unexpect_loc_error(f, "array of {} elements", to_string(elem.type()));
+                return unexpect_loc_error(f, "array of {} elements", kind_text(elem.type()));
             }
             auto b = builder(f);
             auto one = [&](Node<Expr> e) -> expected<void> {
@@ -2459,7 +2459,7 @@ namespace {
             auto shape = is_format ? std::nullopt : lowering::scalar_shape(lc, f, elem_type);
             auto inner = elem.as_any<ArrayType>();
             if (!is_format && !shape && !inner) {
-                return unexpect_loc_error(f, "array without length of {} elements", to_string(elem.type()));
+                return unexpect_loc_error(f, "array without length of {} elements", kind_text(elem.type()));
             }
             MAYBE(elem_name, p.type_name(elem_type));
             auto b = builder(f);
@@ -3664,7 +3664,7 @@ namespace {
         expected<void> branch(Node<ConditionalExpr> c, const std::string& prefix, std::set<std::string>& fields, Shape& out) {
             auto& a = g.a;
             if (lowering::is_trial_match(a, c)) {
-                return unexpect_loc_error(c, "trial match (several default arms) is not supported yet");
+                return unexpect_loc_error(c, "a match with several default cases is not supported yet");
             }
             auto info = lowering::classify_union(g.lc, c, [&](Node<Field> l, Node<Field> r) {
                 auto lt = type_of(l);
@@ -5058,7 +5058,7 @@ NAST_BACKEND_ENTRY(GoConfig) {
             if (!tests.empty()) {
                 auto type = info.prefix + "Value";
                 all.writeln();
-                all.writeln("// ", type, " is the result of decoding: a value, or a failure.");
+                // decode の結果: 値か、失敗
                 all.writeln("type ", type, "[T any] struct {");
                 all.writeln("\tvalue *T");
                 all.writeln("\terr   error");
@@ -5076,7 +5076,7 @@ NAST_BACKEND_ENTRY(GoConfig) {
                 all.writeln();
                 all.writeln("func (v ", type, "[T]) failed() bool { return v.err != nil }");
                 all.writeln();
-                all.writeln("// use returns the value. A failure ends the test.");
+                // use は値を返す。失敗していたら test を終わらせる
                 all.writeln("func (v ", type, "[T]) use(t *testing.T, at string) *T {");
                 all.writeln("\tt.Helper()");
                 all.writeln("\tif v.err != nil {");
