@@ -809,6 +809,23 @@ static inline uint64_t ebm_bits_of_f64(double value) {
             if (ebmcodegen::util::has_f16(ctx)) {
                 write_f16_helpers(w);  // uses MEMCPY
             }
+            if (!ctx.flags().omit_destructor && has_struct_union(ctx)) {
+                // a free function does not choose the arm of a union that is all zero
+                w.write_unformatted(&R"(
+#ifndef EBM_IS_ZERO_DEFINED
+#define EBM_IS_ZERO_DEFINED
+static inline int ebm_is_zero(const void* p, size_t size) {
+    const unsigned char* b = (const unsigned char*)p;
+    for (size_t i = 0; i < size; i++) {
+        if (b[i] != 0) {
+            return 0;
+        }
+    }
+    return 1;
+}
+#endif
+)"[1]);
+            }
 
             w.writeln("");
 

@@ -177,6 +177,12 @@ namespace ebm2c {
         return message && ebmgen::is_guard_message(message->body.data);
     }
 
+    // Whether the module has a union: the free function of its format may check whether the union
+    // is all zero (Statement_IF_STATEMENT_before)
+    inline bool has_struct_union(auto&& ctx) {
+        return std::ranges::any_of(ctx.module().module().types, [](auto& type) { return type.body.kind == ebm::TypeKind::STRUCT_UNION; });
+    }
+
     // Whether the expression is a pointer to a recursive struct (<T>_ptr). Self has the
     // same type inside the struct's own functions, but is spelled as the struct itself.
     inline bool is_recursive_pointer(auto&& ctx, ebm::ExpressionRef expr) {

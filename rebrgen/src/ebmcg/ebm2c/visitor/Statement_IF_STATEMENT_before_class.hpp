@@ -39,17 +39,19 @@ DEFINE_VISITOR(Statement_IF_STATEMENT_before) {
         return ctx.visit(ref);
     };
     CodeWriter w;
+    CodeWriter pre;  // the statements that the condition needs
     std::string condition;
     {
         auto added = ctx.add_writer();
         MAYBE(cond, ctx.visit(ctx.if_statement.condition.cond));
         MAYBE(before, ctx.get_writer());
-        w.write(std::move(before.get()));
+        pre.write(std::move(before.get()));
         condition = tidy_condition_brace(cond.to_string());
     }
     // Decode stopped here if the guard failed: nothing after it is allocated, and what is after it
     // cannot be evaluated. The guard is written only if the statement after it is.
     if (is_guard(ctx, ctx.if_statement)) {
+        w.write(std::move(pre));
         w.writeln("if (", condition, ") {");
         {
             auto scope = w.indent_scope();
@@ -63,25 +65,53 @@ DEFINE_VISITOR(Statement_IF_STATEMENT_before) {
         ctx.config().pending_guards.write(std::move(w));
         return CodeWriter{};
     }
+    auto outer_bases = std::exchange(ctx.config().free_union_bases, {});
     MAYBE(then_block, visit_scope(ctx.if_statement.then_block));
     MAYBE(else_block, visit_scope(ctx.if_statement.else_block));
+    auto bases = std::exchange(ctx.config().free_union_bases, std::move(outer_bases));
+    for (auto& base : bases) {
+        if (std::ranges::find(ctx.config().free_union_bases, base) == ctx.config().free_union_bases.end()) {
+            ctx.config().free_union_bases.push_back(base);
+        }
+    }
     const bool has_else = has_code(else_block.to_string());
     // An `if` with nothing to free is left out. Its condition may read bytes that point into
     // the input buffer, which the user may have released already.
     if (!has_code(then_block.to_string()) && !has_else) {
         return CodeWriter{};
     }
-    w.writeln("if (", condition, ") {");
-    {
-        auto scope = w.indent_scope();
-        w.write(then_block.to_writer());
+    // The `if` chooses an arm of a union. Decode sets the struct to zero and writes an arm only
+    // after its condition held, so a union that is all zero holds nothing to free, and the
+    // condition is not evaluated: decode may have stopped before what it reads (a function of
+    // the .bgn that expects a value that was checked).
+    std::string zero_check;
+    for (auto& base : bases) {
+        zero_check += std::format("{}ebm_is_zero(&{}, sizeof({}))", zero_check.empty() ? "" : " && ", base, base);
     }
-    w.writeln("}");
+    CodeWriter branch;
+    branch.write(std::move(pre));
+    branch.writeln("if (", condition, ") {");
+    {
+        auto scope = branch.indent_scope();
+        branch.write(then_block.to_writer());
+    }
+    branch.writeln("}");
     if (has_else) {
-        w.writeln("else {");
+        branch.writeln("else {");
+        {
+            auto scope = branch.indent_scope();
+            branch.write(else_block.to_writer());
+        }
+        branch.writeln("}");
+    }
+    if (zero_check.empty()) {
+        w.write(std::move(branch));
+    }
+    else {
+        w.writeln("if (!(", zero_check, ")) {");
         {
             auto scope = w.indent_scope();
-            w.write(else_block.to_writer());
+            w.write(std::move(branch));
         }
         w.writeln("}");
     }
