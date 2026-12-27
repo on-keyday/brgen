@@ -16450,5 +16450,21 @@
         "source": "$WORK_DIR/../example/ssh.bgn",
         "failure_case": false,
         "hex": true
+    },
+    {
+        "name": "igmp_query_v2",
+        "binary": "$WORK_DIR/test/binary_data/igmp/igmp_query_v2.dat",
+        "format_name": "IGMPPacket",
+        "source": "$WORK_DIR/../example/igmp.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "igmp_query_additional_data",
+        "binary": "$WORK_DIR/test/binary_data/igmp/igmp_query_additional_data.dat",
+        "format_name": "IGMPPacket",
+        "source": "$WORK_DIR/../example/igmp.bgn",
+        "failure_case": false,
+        "hex": true
     }
 ]
