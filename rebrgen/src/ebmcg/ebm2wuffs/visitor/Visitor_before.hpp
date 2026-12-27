@@ -45,6 +45,13 @@ std::unordered_map<std::uint64_t, std::string> enum_member_names;
 // refused ("shadows top level name"). See pre_visitor and
 // function_body_prologue.
 std::vector<ebm::StatementRef> struct_decls;
+// The signed divisions written as a method of a struct (division_method):
+// (struct, width, remainder or not) as used so far, written at the end of the
+// program (program_decl_end_wrapper).
+std::set<std::tuple<std::string, size_t, bool>> division_uses;
+// The names of the source (the identifiers of the EBM): a name made by the
+// generator for a method is kept off them (division_method_name).
+std::set<std::string> source_names;
 // Constants (VARIABLE_DECL ids) declared in a function (`T ::= 3` in a
 // format, in its decode): Wuffs has no const in a function, so such a constant
 // is a local, declared at the top of the function and given its value where

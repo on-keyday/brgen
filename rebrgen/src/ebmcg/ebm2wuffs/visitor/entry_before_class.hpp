@@ -301,6 +301,56 @@ namespace ebm2wuffs {
     inline std::string state_field_name(std::string_view name) {
         return std::format("ebm2wuffs_state_{}", name);
     }
+    // The name of the method of a signed / (remainder false) or % of a Wuffs
+    // width: `ebm2wuffs_div_i8`, with a `_` after it while a name of the source
+    // has it.
+    inline std::string division_method_name(const std::set<std::string>& source_names, size_t width, bool remainder) {
+        auto name = std::format("ebm2wuffs_{}_i{}", remainder ? "rem" : "div", width);
+        while (source_names.contains(name)) {
+            name += "_";
+        }
+        return name;
+    }
+
+    // A signed / or % of a width as a method of a struct (ADR 0056: toward zero,
+    // the sign of % is that of the dividend). Wuffs divides only what it proves
+    // not negative by what it proves positive, so the magnitudes are taken
+    // under `if` in a base.u64 of at most 2^(W-1). The divisor is taken as at
+    // least 1: a divisor 0 is refused before the division (ADR 0056). The
+    // quotient of the minimum and -1 does not fit: that is refused before too,
+    // and the value here is the maximum.
+    inline std::string division_method(const std::set<std::string>& source_names, const std::string& receiver, size_t width, bool remainder) {
+        auto t = std::format("base.i{}", width);
+        auto half = std::format("0x{:X}", std::uint64_t(1) << (width - 1));
+        auto max = std::format("0x{:X}", (std::uint64_t(1) << (width - 1)) - 1);
+        std::string w;
+        w += std::format("pri func {}.{}(a: {}, b: {}) {} {{\n", receiver, division_method_name(source_names, width, remainder), t, t, t);
+        w += std::format("    var ua : base.u64[..= {}]\n", half);
+        w += std::format("    var ub : base.u64[..= {}]\n", half);
+        w += std::format("    var q : base.u64[..= {}]\n", half);
+        for (auto x : {"a", "b"}) {
+            w += std::format("    if args.{} >= 0 {{\n", x);
+            w += std::format("        u{} = args.{} as base.u64\n", x, x);
+            w += "    } else {\n";
+            w += std::format("        u{} = ((0 - (args.{} + 1)) as base.u64) + 1\n", x, x);
+            w += "    }\n";
+        }
+        w += std::format("    q = ua {} ub.max(no_less_than: 1)\n", remainder ? "%" : "/");
+        if (remainder) {
+            w += "    if args.a >= 0 {\n";
+        }
+        else {
+            w += "    if ((args.a >= 0) and (args.b >= 0)) or ((args.a < 0) and (args.b < 0)) {\n";
+        }
+        w += std::format("        return q.min(no_more_than: {}) as {}\n", max, t);
+        w += "    }\n";
+        w += "    if q == 0 {\n";
+        w += "        return 0\n";
+        w += "    }\n";
+        w += std::format("    return (0 - ((q.max(no_less_than: 1) - 1) as {})) - 1\n", t);
+        w += "}\n\n";
+        return w;
+    }
 }  // namespace ebm2wuffs
 
 DEFINE_VISITOR(entry_before) {
@@ -2172,6 +2222,30 @@ DEFINE_VISITOR(entry_before) {
                 return CODE("(((", b, " & ", low_mask, ") as ", t, ") + ((((", b, " >> ", std::to_string(n - 1), ") & 1) as ", t, ") * -", sign_weight, "))");
             }
         }
+        // A signed / or %: Wuffs divides only what it proves not negative by
+        // what it proves positive, and takes no fact from inside an expression.
+        // It is a call of a method of the struct (division_method), where `if`
+        // gives the facts: ADR 0056 rounds toward zero, and the sign of % is that
+        // of the dividend. One method per width serves every width: an operand
+        // goes to it in its own type, and its result is in that type, which a
+        // method widening to i64 could not return without a proof of the range.
+        if ((bctx.bop == ebm::BinaryOp::div || bctx.bop == ebm::BinaryOp::mod) && !bctx.config().in_const_value) {
+            auto kind = bctx.get_field<"body.kind">(bctx.type);
+            auto size = bctx.get_field<"body.size">(bctx.type);
+            auto wuffs_width = size ? ebm2wuffs::wuffs_int_width(size->value()) : std::nullopt;
+            if (kind && *kind == ebm::TypeKind::INT && wuffs_width) {
+                auto& config = bctx.config();
+                if (config.current_receiver.empty()) {
+                    return unexpect_error("wuffs: a signed {} outside a struct", to_string(bctx.bop));
+                }
+                MAYBE(left, bctx.visit(bctx.left));
+                MAYBE(right, bctx.visit(bctx.right));
+                const bool remainder = bctx.bop == ebm::BinaryOp::mod;
+                config.division_uses.emplace(config.current_receiver, *wuffs_width, remainder);
+                auto name = ebm2wuffs::division_method_name(config.source_names, *wuffs_width, remainder);
+                return CODE("this.", name, "(a: ", left.to_writer(), ", b: ", right.to_writer(), ")");
+            }
+        }
         // A signed + or -: Wuffs has no `~mod` on a signed type, and a plain
         // operator in the type of the operands is not proved free of overflow.
         // The operands are taken to base.i64 and added there, where a sum or
@@ -3258,6 +3332,9 @@ DEFINE_VISITOR(entry_before) {
             config.free_function_receiver.reset();
             MAYBE(func, std::move(code));
             w.write(func.to_writer());
+        }
+        for (auto& [receiver, width, remainder] : config.division_uses) {
+            w.write(ebm2wuffs::division_method(config.source_names, receiver, width, remainder));
         }
         return std::move(w);
     };

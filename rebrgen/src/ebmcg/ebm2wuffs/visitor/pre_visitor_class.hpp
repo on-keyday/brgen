@@ -75,6 +75,9 @@ DEFINE_VISITOR(pre_visitor) {
     });
     {
         InitialContext ictx{.visitor = ctx.visitor};
+        for (auto& ident : ctx.ebm.identifiers) {
+            ictx.config().source_names.insert(std::string(ident.body.data.begin(), ident.body.data.end()));
+        }
         for (auto& stmt : ctx.ebm.statements) {
             if (stmt.body.kind == ebm::StatementKind::STRUCT_DECL) {
                 ictx.config().struct_decls.push_back(stmt.id);
