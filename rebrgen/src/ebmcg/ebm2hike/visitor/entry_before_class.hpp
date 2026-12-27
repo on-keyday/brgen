@@ -276,7 +276,14 @@ DEFINE_VISITOR(entry_before) {
 
     // `==` compares no arrays and no slices: two byte sequences are compared by a helper that
     // takes slices. A string literal is written as its bytes, which may include a zero.
+    // `!=` of floating point numbers is false for a NaN in hikec (`fcmp one`): written with `==`.
     config.binary_op_custom = [](Context_Expression_BINARY_OP& bctx) -> expected<Result> {
+        MAYBE(left_type, bctx.get_field<"body.type">(bctx.left));
+        if (bctx.bop == ebm::BinaryOp::not_equal && bctx.get_kind(left_type) == ebm::TypeKind::FLOAT) {
+            MAYBE(left, bctx.visit(bctx.left));
+            MAYBE(right, bctx.visit(bctx.right));
+            return CODE("!(", left.to_writer(), " == ", right.to_writer(), ")");
+        }
         MAYBE(comparison, byte_sequence_comparison(bctx, false));
         if (!comparison) {
             return pass;
