@@ -1,0 +1,1 @@
+20 1e 78 01 00 09 00 03 61 62 63 00 00 0a 00 02 64 65 00 00  # an OPEN object with two padded TLVs (RFC 5440, 7.1 and 7.3)

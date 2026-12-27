@@ -1,0 +1,1 @@
+01 10 00 00  # the object length is smaller than the header (RFC 5440, 7.2)

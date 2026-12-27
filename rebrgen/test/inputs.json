@@ -11098,5 +11098,149 @@
         "source": "$WORK_DIR/../example/dccp.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "pcep_keepalive",
+        "binary": "$WORK_DIR/test/binary_data/pcep/pcep_keepalive.dat",
+        "format_name": "CommonHeader",
+        "source": "$WORK_DIR/../example/pcep.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "pcep_wrong_message_version",
+        "binary": "$WORK_DIR/test/binary_data/pcep/pcep_wrong_message_version.dat",
+        "format_name": "CommonHeader",
+        "source": "$WORK_DIR/../example/pcep.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "pcep_wrong_message_length",
+        "binary": "$WORK_DIR/test/binary_data/pcep/pcep_wrong_message_length.dat",
+        "format_name": "CommonHeader",
+        "source": "$WORK_DIR/../example/pcep.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "pcep_tlv_aligned",
+        "binary": "$WORK_DIR/test/binary_data/pcep/pcep_tlv_aligned.dat",
+        "format_name": "ObjectTLV",
+        "source": "$WORK_DIR/../example/pcep.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "pcep_tlv_padded",
+        "binary": "$WORK_DIR/test/binary_data/pcep/pcep_tlv_padded.dat",
+        "format_name": "ObjectTLV",
+        "source": "$WORK_DIR/../example/pcep.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "pcep_tlv_empty",
+        "binary": "$WORK_DIR/test/binary_data/pcep/pcep_tlv_empty.dat",
+        "format_name": "ObjectTLV",
+        "source": "$WORK_DIR/../example/pcep.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "pcep_wrong_tlv_padding",
+        "binary": "$WORK_DIR/test/binary_data/pcep/pcep_wrong_tlv_padding.dat",
+        "format_name": "ObjectTLV",
+        "source": "$WORK_DIR/../example/pcep.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "pcep_object_header",
+        "binary": "$WORK_DIR/test/binary_data/pcep/pcep_object_header.dat",
+        "format_name": "CommonObjectHeader",
+        "source": "$WORK_DIR/../example/pcep.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "pcep_wrong_object_length",
+        "binary": "$WORK_DIR/test/binary_data/pcep/pcep_wrong_object_length.dat",
+        "format_name": "CommonObjectHeader",
+        "source": "$WORK_DIR/../example/pcep.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "pcep_wrong_object_length_zero",
+        "binary": "$WORK_DIR/test/binary_data/pcep/pcep_wrong_object_length_zero.dat",
+        "format_name": "CommonObjectHeader",
+        "source": "$WORK_DIR/../example/pcep.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "pcep_open",
+        "binary": "$WORK_DIR/test/binary_data/pcep/pcep_open.dat",
+        "format_name": "PCEPOpen",
+        "source": "$WORK_DIR/../example/pcep.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "pcep_open_tlvs",
+        "binary": "$WORK_DIR/test/binary_data/pcep/pcep_open_tlvs.dat",
+        "format_name": "PCEPOpen",
+        "source": "$WORK_DIR/../example/pcep.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "pcep_wrong_open_version",
+        "binary": "$WORK_DIR/test/binary_data/pcep/pcep_wrong_open_version.dat",
+        "format_name": "PCEPOpen",
+        "source": "$WORK_DIR/../example/pcep.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "pcep_request_parameters",
+        "binary": "$WORK_DIR/test/binary_data/pcep/pcep_request_parameters.dat",
+        "format_name": "PCEPRequestParameters",
+        "source": "$WORK_DIR/../example/pcep.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "pcep_wrong_request_id",
+        "binary": "$WORK_DIR/test/binary_data/pcep/pcep_wrong_request_id.dat",
+        "format_name": "PCEPRequestParameters",
+        "source": "$WORK_DIR/../example/pcep.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "pcep_no_path",
+        "binary": "$WORK_DIR/test/binary_data/pcep/pcep_no_path.dat",
+        "format_name": "PCEPNoPath",
+        "source": "$WORK_DIR/../example/pcep.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "pcep_no_path_vector",
+        "binary": "$WORK_DIR/test/binary_data/pcep/pcep_no_path_vector.dat",
+        "format_name": "PCEPNoPath",
+        "source": "$WORK_DIR/../example/pcep.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "pcep_wrong_no_path_short",
+        "binary": "$WORK_DIR/test/binary_data/pcep/pcep_wrong_no_path_short.dat",
+        "format_name": "PCEPNoPath",
+        "source": "$WORK_DIR/../example/pcep.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]

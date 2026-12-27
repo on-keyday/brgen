@@ -1,0 +1,1 @@
+00 09 00 00  # an empty value has no padding (RFC 5440, 7.1)

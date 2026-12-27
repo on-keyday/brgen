@@ -1,0 +1,1 @@
+00 00 00 3f 00 00 00 01  # the O, B and R flags with priority 7 (RFC 5440, 7.4.1)
