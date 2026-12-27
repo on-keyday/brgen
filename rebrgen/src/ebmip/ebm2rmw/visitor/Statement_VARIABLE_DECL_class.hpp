@@ -43,24 +43,8 @@ DEFINE_VISITOR(Statement_VARIABLE_DECL) {
     ctx.config().env.add_local(ctx.item_id);
     auto offset = ctx.config().env.get_local(ctx.item_id);
     auto& back = ctx.config().env.access_instructions().back();
-    if (back.instr.op == ebm::OpCode::NEW_STRUCT) {
-        auto& last_instr = ctx.config().env.access_instructions().back();
-        LayoutScratch layout_scratch{last_instr.scratch};
-        auto offset = ctx.config().env.struct_area_offset(layout_scratch.size());
-        if (offset >= (1ull << 32)) {
-            return ebmgen::unexpect_error("struct area exceeds 4GB limit");
-        }
-        layout_scratch.offset(static_cast<std::uint32_t>(offset));
-        last_instr.scratch = layout_scratch.scratch.as_value();
-    }
-    else if (back.instr.op == ebm::OpCode::NEW_BYTES) {
-        auto& last_instr = ctx.config().env.access_instructions().back();
-        size_t size = last_instr.instr.imm()->size()->value();
-        auto offset = ctx.config().env.struct_area_offset(size);
-        last_instr.scratch = offset;  // for NEW_BYTES, we directly use scratch as offset to bytes arena
-    }
-    else if (back.instr.op == ebm::OpCode::PUSH_IMM_INT && (ctx.is(ebm::ExpressionKind::LITERAL_INT, ctx.var_decl.initial_value) ||
-                                                            ctx.is(ebm::ExpressionKind::DEFAULT_VALUE, ctx.var_decl.initial_value))) {
+    if (back.instr.op == ebm::OpCode::PUSH_IMM_INT && (ctx.is(ebm::ExpressionKind::LITERAL_INT, ctx.var_decl.initial_value) ||
+                                                       ctx.is(ebm::ExpressionKind::DEFAULT_VALUE, ctx.var_decl.initial_value))) {
         // Not for another expression: the push at the end of one with branches is one of its results.
         instr.op = ebm::OpCode::STORE_LOCAL_IMM;
         instr.reg(ebm::RegisterIndex{.index = ctx.item_id});
