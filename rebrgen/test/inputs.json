@@ -14324,6 +14324,14 @@
         "hex": true
     },
     {
+        "name": "woff2_wrong_collection_pair",
+        "binary": "$WORK_DIR/test/binary_data/woff2/woff2_wrong_collection_pair.dat",
+        "format_name": "Woff2File",
+        "source": "$WORK_DIR/../example/woff2.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
         "name": "netcdf3_empty",
         "binary": "$WORK_DIR/test/binary_data/netcdf3/netcdf3_empty.dat",
         "format_name": "NetCdf3File",
