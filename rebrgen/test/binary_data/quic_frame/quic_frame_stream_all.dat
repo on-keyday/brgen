@@ -1,0 +1,1 @@
+0f 04 41 00 02 aa bb  # an offset, a length and the FIN bit (RFC 9000, 19.8)

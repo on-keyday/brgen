@@ -11314,5 +11314,333 @@
         "source": "$WORK_DIR/../example/ike.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "quic_frame_ping",
+        "binary": "$WORK_DIR/test/binary_data/quic_frame/quic_frame_ping.dat",
+        "format_name": "PingFrame",
+        "source": "$WORK_DIR/../example/quic_frame.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "quic_frame_wrong_ping_type",
+        "binary": "$WORK_DIR/test/binary_data/quic_frame/quic_frame_wrong_ping_type.dat",
+        "format_name": "PingFrame",
+        "source": "$WORK_DIR/../example/quic_frame.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "quic_frame_wrong_ping_long_type",
+        "binary": "$WORK_DIR/test/binary_data/quic_frame/quic_frame_wrong_ping_long_type.dat",
+        "format_name": "PingFrame",
+        "source": "$WORK_DIR/../example/quic_frame.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "quic_frame_ack",
+        "binary": "$WORK_DIR/test/binary_data/quic_frame/quic_frame_ack.dat",
+        "format_name": "AckFrame",
+        "source": "$WORK_DIR/../example/quic_frame.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "quic_frame_ack_ecn",
+        "binary": "$WORK_DIR/test/binary_data/quic_frame/quic_frame_ack_ecn.dat",
+        "format_name": "AckFrame",
+        "source": "$WORK_DIR/../example/quic_frame.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "quic_frame_wrong_ack_type",
+        "binary": "$WORK_DIR/test/binary_data/quic_frame/quic_frame_wrong_ack_type.dat",
+        "format_name": "AckFrame",
+        "source": "$WORK_DIR/../example/quic_frame.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "quic_frame_wrong_ack_first_range",
+        "binary": "$WORK_DIR/test/binary_data/quic_frame/quic_frame_wrong_ack_first_range.dat",
+        "format_name": "AckFrame",
+        "source": "$WORK_DIR/../example/quic_frame.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "quic_frame_reset_stream",
+        "binary": "$WORK_DIR/test/binary_data/quic_frame/quic_frame_reset_stream.dat",
+        "format_name": "ResetStreamFrame",
+        "source": "$WORK_DIR/../example/quic_frame.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "quic_frame_stop_sending",
+        "binary": "$WORK_DIR/test/binary_data/quic_frame/quic_frame_stop_sending.dat",
+        "format_name": "StopSendingFrame",
+        "source": "$WORK_DIR/../example/quic_frame.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "quic_frame_crypto",
+        "binary": "$WORK_DIR/test/binary_data/quic_frame/quic_frame_crypto.dat",
+        "format_name": "CryptoFrame",
+        "source": "$WORK_DIR/../example/quic_frame.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "quic_frame_wrong_crypto_end",
+        "binary": "$WORK_DIR/test/binary_data/quic_frame/quic_frame_wrong_crypto_end.dat",
+        "format_name": "CryptoFrame",
+        "source": "$WORK_DIR/../example/quic_frame.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "quic_frame_new_token",
+        "binary": "$WORK_DIR/test/binary_data/quic_frame/quic_frame_new_token.dat",
+        "format_name": "NewTokenFrame",
+        "source": "$WORK_DIR/../example/quic_frame.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "quic_frame_wrong_new_token_empty",
+        "binary": "$WORK_DIR/test/binary_data/quic_frame/quic_frame_wrong_new_token_empty.dat",
+        "format_name": "NewTokenFrame",
+        "source": "$WORK_DIR/../example/quic_frame.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "quic_frame_stream",
+        "binary": "$WORK_DIR/test/binary_data/quic_frame/quic_frame_stream.dat",
+        "format_name": "StreamFrame",
+        "source": "$WORK_DIR/../example/quic_frame.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "quic_frame_stream_all",
+        "binary": "$WORK_DIR/test/binary_data/quic_frame/quic_frame_stream_all.dat",
+        "format_name": "StreamFrame",
+        "source": "$WORK_DIR/../example/quic_frame.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "quic_frame_stream_offset",
+        "binary": "$WORK_DIR/test/binary_data/quic_frame/quic_frame_stream_offset.dat",
+        "format_name": "StreamFrame",
+        "source": "$WORK_DIR/../example/quic_frame.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "quic_frame_wrong_stream_type",
+        "binary": "$WORK_DIR/test/binary_data/quic_frame/quic_frame_wrong_stream_type.dat",
+        "format_name": "StreamFrame",
+        "source": "$WORK_DIR/../example/quic_frame.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "quic_frame_wrong_stream_low_type",
+        "binary": "$WORK_DIR/test/binary_data/quic_frame/quic_frame_wrong_stream_low_type.dat",
+        "format_name": "StreamFrame",
+        "source": "$WORK_DIR/../example/quic_frame.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "quic_frame_wrong_stream_end",
+        "binary": "$WORK_DIR/test/binary_data/quic_frame/quic_frame_wrong_stream_end.dat",
+        "format_name": "StreamFrame",
+        "source": "$WORK_DIR/../example/quic_frame.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "quic_frame_max_data",
+        "binary": "$WORK_DIR/test/binary_data/quic_frame/quic_frame_max_data.dat",
+        "format_name": "MaxDataFrame",
+        "source": "$WORK_DIR/../example/quic_frame.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "quic_frame_max_stream_data",
+        "binary": "$WORK_DIR/test/binary_data/quic_frame/quic_frame_max_stream_data.dat",
+        "format_name": "MaxStreamDataFrame",
+        "source": "$WORK_DIR/../example/quic_frame.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "quic_frame_max_streams_uni",
+        "binary": "$WORK_DIR/test/binary_data/quic_frame/quic_frame_max_streams_uni.dat",
+        "format_name": "MaxStreamsFrame",
+        "source": "$WORK_DIR/../example/quic_frame.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "quic_frame_wrong_max_streams",
+        "binary": "$WORK_DIR/test/binary_data/quic_frame/quic_frame_wrong_max_streams.dat",
+        "format_name": "MaxStreamsFrame",
+        "source": "$WORK_DIR/../example/quic_frame.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "quic_frame_data_blocked",
+        "binary": "$WORK_DIR/test/binary_data/quic_frame/quic_frame_data_blocked.dat",
+        "format_name": "DataBlockedFrame",
+        "source": "$WORK_DIR/../example/quic_frame.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "quic_frame_stream_data_blocked",
+        "binary": "$WORK_DIR/test/binary_data/quic_frame/quic_frame_stream_data_blocked.dat",
+        "format_name": "StreamDataBlockedFrame",
+        "source": "$WORK_DIR/../example/quic_frame.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "quic_frame_streams_blocked_uni",
+        "binary": "$WORK_DIR/test/binary_data/quic_frame/quic_frame_streams_blocked_uni.dat",
+        "format_name": "StreamsBlockedFrame",
+        "source": "$WORK_DIR/../example/quic_frame.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "quic_frame_wrong_streams_blocked",
+        "binary": "$WORK_DIR/test/binary_data/quic_frame/quic_frame_wrong_streams_blocked.dat",
+        "format_name": "StreamsBlockedFrame",
+        "source": "$WORK_DIR/../example/quic_frame.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "quic_frame_new_connection_id",
+        "binary": "$WORK_DIR/test/binary_data/quic_frame/quic_frame_new_connection_id.dat",
+        "format_name": "NewConnectionIdFrame",
+        "source": "$WORK_DIR/../example/quic_frame.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "quic_frame_wrong_new_connection_id_retire",
+        "binary": "$WORK_DIR/test/binary_data/quic_frame/quic_frame_wrong_new_connection_id_retire.dat",
+        "format_name": "NewConnectionIdFrame",
+        "source": "$WORK_DIR/../example/quic_frame.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "quic_frame_wrong_new_connection_id_empty",
+        "binary": "$WORK_DIR/test/binary_data/quic_frame/quic_frame_wrong_new_connection_id_empty.dat",
+        "format_name": "NewConnectionIdFrame",
+        "source": "$WORK_DIR/../example/quic_frame.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "quic_frame_wrong_new_connection_id_long",
+        "binary": "$WORK_DIR/test/binary_data/quic_frame/quic_frame_wrong_new_connection_id_long.dat",
+        "format_name": "NewConnectionIdFrame",
+        "source": "$WORK_DIR/../example/quic_frame.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "quic_frame_retire_connection_id",
+        "binary": "$WORK_DIR/test/binary_data/quic_frame/quic_frame_retire_connection_id.dat",
+        "format_name": "RetireConnectionIdFrame",
+        "source": "$WORK_DIR/../example/quic_frame.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "quic_frame_path_challenge",
+        "binary": "$WORK_DIR/test/binary_data/quic_frame/quic_frame_path_challenge.dat",
+        "format_name": "PathChallengeFrame",
+        "source": "$WORK_DIR/../example/quic_frame.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "quic_frame_path_response",
+        "binary": "$WORK_DIR/test/binary_data/quic_frame/quic_frame_path_response.dat",
+        "format_name": "PathResponseFrame",
+        "source": "$WORK_DIR/../example/quic_frame.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "quic_frame_wrong_path_response_type",
+        "binary": "$WORK_DIR/test/binary_data/quic_frame/quic_frame_wrong_path_response_type.dat",
+        "format_name": "PathResponseFrame",
+        "source": "$WORK_DIR/../example/quic_frame.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "quic_frame_connection_close",
+        "binary": "$WORK_DIR/test/binary_data/quic_frame/quic_frame_connection_close.dat",
+        "format_name": "ConnectionCloseFrame",
+        "source": "$WORK_DIR/../example/quic_frame.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "quic_frame_connection_close_app",
+        "binary": "$WORK_DIR/test/binary_data/quic_frame/quic_frame_connection_close_app.dat",
+        "format_name": "ConnectionCloseFrame",
+        "source": "$WORK_DIR/../example/quic_frame.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "quic_frame_handshake_done",
+        "binary": "$WORK_DIR/test/binary_data/quic_frame/quic_frame_handshake_done.dat",
+        "format_name": "HandshakeDoneFrame",
+        "source": "$WORK_DIR/../example/quic_frame.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "quic_frame_datagram",
+        "binary": "$WORK_DIR/test/binary_data/quic_frame/quic_frame_datagram.dat",
+        "format_name": "DatagramFrame",
+        "source": "$WORK_DIR/../example/quic_frame.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "quic_frame_datagram_len",
+        "binary": "$WORK_DIR/test/binary_data/quic_frame/quic_frame_datagram_len.dat",
+        "format_name": "DatagramFrame",
+        "source": "$WORK_DIR/../example/quic_frame.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "quic_frame_wrong_datagram_type",
+        "binary": "$WORK_DIR/test/binary_data/quic_frame/quic_frame_wrong_datagram_type.dat",
+        "format_name": "DatagramFrame",
+        "source": "$WORK_DIR/../example/quic_frame.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]

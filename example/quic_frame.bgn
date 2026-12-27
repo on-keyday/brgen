@@ -38,22 +38,24 @@ enum FrameType:
 format FrameHeader:
     type :qpkt.VarInt
 
-fn isMinValue(v :qpkt.VarInt,typ: FrameType) -> bool:
+# whether the prefix is the one of the shortest encoding of the type
+fn isMinValue(prefix :u2, typ :FrameType) -> bool:
     d := u64(typ)
-    if d < u64(!u6(0)):
-        return v.prefix == 0b00
-    elif d < u64(!u14(0)):
-        return v.prefix == 0b01
-    elif d < u64(!u30(0)):
-        return v.prefix == 0b10
-    elif d < u64(!u62(0)):
-        return v.prefix == 0b11
+    if d <= 0x3f:
+        return prefix == 0b00
+    elif d <= 0x3fff:
+        return prefix == 0b01
+    elif d <= 0x3fffffff:
+        return prefix == 0b10
+    elif d <= 0x3fffffffffffffff:
+        return prefix == 0b11
     else:
         return false
 
 format PingFrame:
     hdr :FrameHeader
-    isMinValue(hdr.type,FrameType.PING) == true
+    isMinValue(hdr.type.prefix, FrameType.PING) == true
+    u64(hdr.type) == u64(FrameType.PING)
 
 format AckBlock:
     gap :qpkt.VarInt
@@ -66,44 +68,53 @@ format ECNCounts:
 
 format AckFrame:
     hdr :FrameHeader
-    isMinValue(hdr.type,FrameType.ACK) == true
+    isMinValue(hdr.type.prefix, FrameType.ACK) == true
+    u64(hdr.type) == u64(FrameType.ACK) || u64(hdr.type) == u64(FrameType.ACK_ECN)
     largestAcked :qpkt.VarInt
     ackDelay :qpkt.VarInt
     ackBlockCount :qpkt.VarInt
     firstAckBlock :qpkt.VarInt
+    u64(firstAckBlock) <= u64(largestAcked)
     ackBlocks :[ackBlockCount]AckBlock
     if FrameType(hdr.type) == FrameType.ACK_ECN:
         ecnCounts :ECNCounts
 
 format ResetStreamFrame:
     hdr :FrameHeader
-    isMinValue(hdr.type,FrameType.RESET_STREAM) == true
+    isMinValue(hdr.type.prefix, FrameType.RESET_STREAM) == true
+    u64(hdr.type) == u64(FrameType.RESET_STREAM)
     streamId :qpkt.VarInt
     error :qpkt.VarInt
     finalSize :qpkt.VarInt
 
 format StopSendingFrame:
     hdr :FrameHeader
-    isMinValue(hdr.type,FrameType.STOP_SENDING) == true
+    isMinValue(hdr.type.prefix, FrameType.STOP_SENDING) == true
+    u64(hdr.type) == u64(FrameType.STOP_SENDING)
     streamId :qpkt.VarInt
     error :qpkt.VarInt
 
 format CryptoFrame:
     hdr :FrameHeader
-    isMinValue(hdr.type,FrameType.CRYPTO) == true
+    isMinValue(hdr.type.prefix, FrameType.CRYPTO) == true
+    u64(hdr.type) == u64(FrameType.CRYPTO)
     offset :qpkt.VarInt
     length :qpkt.VarInt
+    u64(offset) + u64(length) <= 0x3fffffffffffffff
     data :[length]u8
 
 format NewTokenFrame:
     hdr :FrameHeader
-    isMinValue(hdr.type,FrameType.NEW_TOKEN) == true
+    isMinValue(hdr.type.prefix, FrameType.NEW_TOKEN) == true
+    u64(hdr.type) == u64(FrameType.NEW_TOKEN)
     length :qpkt.VarInt
+    u64(length) != 0
     token :[length]u8
 
 format StreamFrame:
     hdr :FrameHeader
-    isMinValue(hdr.type,FrameType.STREAM) == true
+    isMinValue(hdr.type.prefix, FrameType.STREAM) == true
+    u64(hdr.type) >= 0x08 && u64(hdr.type) <= 0x0f
     flags ::= u8(hdr.type)
     fin ::= flags & 0x01 == 0x01
     len ::= flags & 0x02 == 0x02
@@ -113,69 +124,86 @@ format StreamFrame:
         offset :qpkt.VarInt
     if len:
         length :qpkt.VarInt
+        if off:
+            u64(offset) + u64(length) <= 0x3fffffffffffffff
         data :[length]u8
     else:
         data :[..]u8
 
 format MaxDataFrame:
     hdr :FrameHeader
-    isMinValue(hdr.type,FrameType.MAX_DATA) == true
+    isMinValue(hdr.type.prefix, FrameType.MAX_DATA) == true
+    u64(hdr.type) == u64(FrameType.MAX_DATA)
     maxData :qpkt.VarInt
 
 format MaxStreamDataFrame:
     hdr :FrameHeader
-    isMinValue(hdr.type,FrameType.MAX_STREAM_DATA) == true
+    isMinValue(hdr.type.prefix, FrameType.MAX_STREAM_DATA) == true
+    u64(hdr.type) == u64(FrameType.MAX_STREAM_DATA)
     streamId :qpkt.VarInt
     maxStreamData :qpkt.VarInt
 
 format MaxStreamsFrame:
     hdr :FrameHeader
-    isMinValue(hdr.type,FrameType.MAX_STREAMS_BIDI) == true
+    isMinValue(hdr.type.prefix, FrameType.MAX_STREAMS_BIDI) == true
+    u64(hdr.type) == u64(FrameType.MAX_STREAMS_BIDI) || u64(hdr.type) == u64(FrameType.MAX_STREAMS_UNI)
     maxStreams :qpkt.VarInt
+    u64(maxStreams) <= 0x1000000000000000
 
 format DataBlockedFrame:
     hdr :FrameHeader
-    isMinValue(hdr.type,FrameType.DATA_BLOCKED) == true
+    isMinValue(hdr.type.prefix, FrameType.DATA_BLOCKED) == true
+    u64(hdr.type) == u64(FrameType.DATA_BLOCKED)
     dataLimit :qpkt.VarInt
 
 format StreamDataBlockedFrame:
     hdr :FrameHeader
-    isMinValue(hdr.type,FrameType.STREAM_DATA_BLOCKED) == true
+    isMinValue(hdr.type.prefix, FrameType.STREAM_DATA_BLOCKED) == true
+    u64(hdr.type) == u64(FrameType.STREAM_DATA_BLOCKED)
     streamId :qpkt.VarInt
     dataLimit :qpkt.VarInt
 
 format StreamsBlockedFrame:
     hdr :FrameHeader
-    isMinValue(hdr.type,FrameType.STREAMS_BLOCKED_BIDI) == true
+    isMinValue(hdr.type.prefix, FrameType.STREAMS_BLOCKED_BIDI) == true
+    u64(hdr.type) == u64(FrameType.STREAMS_BLOCKED_BIDI) || u64(hdr.type) == u64(FrameType.STREAMS_BLOCKED_UNI)
     streamLimit :qpkt.VarInt
+    u64(streamLimit) <= 0x1000000000000000
 
 format NewConnectionIdFrame:
     hdr :FrameHeader
-    isMinValue(hdr.type,FrameType.NEW_CONNECTION_ID) == true
+    isMinValue(hdr.type.prefix, FrameType.NEW_CONNECTION_ID) == true
+    u64(hdr.type) == u64(FrameType.NEW_CONNECTION_ID)
     sequence :qpkt.VarInt
     retirePriorTo :qpkt.VarInt
+    u64(retirePriorTo) <= u64(sequence)
     connIDLen :u8
+    connIDLen >= 1 && connIDLen <= 20
     connID :[connIDLen]u8
     statelessResetToken :[16]u8
 
 format RetireConnectionIdFrame:
     hdr :FrameHeader
-    isMinValue(hdr.type,FrameType.RETIRE_CONNECTION_ID) == true
+    isMinValue(hdr.type.prefix, FrameType.RETIRE_CONNECTION_ID) == true
+    u64(hdr.type) == u64(FrameType.RETIRE_CONNECTION_ID)
     sequence :qpkt.VarInt
 
 format PathChallengeFrame:
     hdr :FrameHeader
-    isMinValue(hdr.type,FrameType.PATH_CHALLENGE) == true
+    isMinValue(hdr.type.prefix, FrameType.PATH_CHALLENGE) == true
+    u64(hdr.type) == u64(FrameType.PATH_CHALLENGE)
     data :[8]u8
 
 format PathResponseFrame:
     hdr :FrameHeader
-    isMinValue(hdr.type,FrameType.PATH_RESPONSE) == true
+    isMinValue(hdr.type.prefix, FrameType.PATH_RESPONSE) == true
+    u64(hdr.type) == u64(FrameType.PATH_RESPONSE)
     data :[8]u8
 
 format ConnectionCloseFrame:
     hdr :FrameHeader
-    isMinValue(hdr.type,FrameType.CONNECTION_CLOSE) == true
+    isMinValue(hdr.type.prefix, FrameType.CONNECTION_CLOSE) == true
+    u64(hdr.type) == u64(FrameType.CONNECTION_CLOSE) || u64(hdr.type) == u64(FrameType.CONNECTION_CLOSE_APP)
     error :qpkt.VarInt
     if FrameType(hdr.type) != FrameType.CONNECTION_CLOSE_APP:
         errFrame :qpkt.VarInt
@@ -186,30 +214,38 @@ format ConnectionCloseFrame:
 
 format HandshakeDoneFrame:
     hdr :FrameHeader
-    isMinValue(hdr.type,FrameType.HANDSHAKE_DONE) == true
+    isMinValue(hdr.type.prefix, FrameType.HANDSHAKE_DONE) == true
+    u64(hdr.type) == u64(FrameType.HANDSHAKE_DONE)
 
 format DatagramFrame:
     hdr :FrameHeader
-    isMinValue(hdr.type,FrameType.DATAGRAM) == true
+    isMinValue(hdr.type.prefix, FrameType.DATAGRAM) == true
+    u64(hdr.type) == u64(FrameType.DATAGRAM) || u64(hdr.type) == u64(FrameType.DATAGRAM_LEN)
     len ::= u8(hdr.type) & 0x01 == 0x01
-    length :qpkt.VarInt
-    data :[length]u8
+    if len:
+        length :qpkt.VarInt
+        data :[length]u8
+    else:
+        data :[..]u8
 
 format AckMPFrame:
     hdr :FrameHeader
-    isMinValue(hdr.type,FrameType.ACK_MP) == true
+    isMinValue(hdr.type.prefix, FrameType.ACK_MP) == true
+    u64(hdr.type) == u64(FrameType.ACK_MP) || u64(hdr.type) == u64(FrameType.ACK_ECN_MP)
     dst_conn_id_seq :qpkt.VarInt
     largestAcked :qpkt.VarInt
     ackDelay :qpkt.VarInt
     ackBlockCount :qpkt.VarInt
     firstAckBlock :qpkt.VarInt
+    u64(firstAckBlock) <= u64(largestAcked)
     ackBlocks :[ackBlockCount]AckBlock
     if FrameType(hdr.type) == FrameType.ACK_ECN_MP:
         ecnCounts :ECNCounts
 
 format PathAbandon:
     hdr :FrameHeader
-    isMinValue(hdr.type,FrameType.PATH_ABANDON) == true
+    isMinValue(hdr.type.prefix, FrameType.PATH_ABANDON) == true
+    u64(hdr.type) == u64(FrameType.PATH_ABANDON)
     dst_conn_id_seq :qpkt.VarInt
     error_code :qpkt.VarInt
     reason_phrase_len :qpkt.VarInt
@@ -217,12 +253,14 @@ format PathAbandon:
 
 format PathStandby:
     hdr :FrameHeader
-    isMinValue(hdr.type,FrameType.PATH_STANDBY) == true
+    isMinValue(hdr.type.prefix, FrameType.PATH_STANDBY) == true
+    u64(hdr.type) == u64(FrameType.PATH_STANDBY)
     dst_conn_id_seq :qpkt.VarInt
     path_status_seq :qpkt.VarInt
 
 format PathAvailable:
     hdr :FrameHeader
-    isMinValue(hdr.type,FrameType.PATH_AVAILABLE) == true
+    isMinValue(hdr.type.prefix, FrameType.PATH_AVAILABLE) == true
+    u64(hdr.type) == u64(FrameType.PATH_AVAILABLE)
     dst_conn_id_seq :qpkt.VarInt
     path_status_seq :qpkt.VarInt

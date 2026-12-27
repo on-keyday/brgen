@@ -1,0 +1,1 @@
+04 0a 00 00 0a  # the type of a RESET_STREAM frame (RFC 9000, 19.3)

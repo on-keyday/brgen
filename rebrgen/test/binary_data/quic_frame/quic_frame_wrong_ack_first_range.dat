@@ -1,0 +1,1 @@
+02 04 00 00 05  # the first range is longer than the largest packet number (RFC 9000, 19.3.1)
