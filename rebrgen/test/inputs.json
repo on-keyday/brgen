@@ -9338,5 +9338,37 @@
         "source": "$WORK_DIR/../example/socks.bgn",
         "failure_case": false,
         "hex": true
+    },
+    {
+        "name": "vxlan_header",
+        "binary": "$WORK_DIR/test/binary_data/vxlan/vxlan_header.dat",
+        "format_name": "VXLANHeader",
+        "source": "$WORK_DIR/../example/vxlan.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "vxlan_reserved_bits",
+        "binary": "$WORK_DIR/test/binary_data/vxlan/vxlan_reserved_bits.dat",
+        "format_name": "VXLANHeader",
+        "source": "$WORK_DIR/../example/vxlan.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "vxlan_no_vni",
+        "binary": "$WORK_DIR/test/binary_data/vxlan/vxlan_no_vni.dat",
+        "format_name": "VXLANHeader",
+        "source": "$WORK_DIR/../example/vxlan.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "vxlan_short",
+        "binary": "$WORK_DIR/test/binary_data/vxlan/vxlan_short.dat",
+        "format_name": "VXLANHeader",
+        "source": "$WORK_DIR/../example/vxlan.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]
