@@ -5,25 +5,70 @@
 
 config.url = "https://redis.io/docs/latest/develop/reference/protocol-spec/"
 
+fn isDecimal(s :[]u8) -> bool:
+    # [<+|->]<digits>, in the range of a signed 64-bit integer.
+    start := u64(0)
+    if s.length > 0 && (s[0] == '-' || s[0] == '+'):
+        start = 1
+    if start == s.length:
+        return false
+    # A 19-digit value is compared in two parts, the first 10 digits and the last 9.
+    digits := u64(0) # without the leading zeros
+    high := u64(0)
+    low := u64(0)
+    for i := start; i < s.length; i += 1:
+        if s[i] < '0' || s[i] > '9':
+            return false
+        if digits > 0 || s[i] != '0':
+            digits += 1
+        if digits <= 10:
+            high = high * 10 + u64(s[i] - '0')
+        elif digits <= 19:
+            low = low * 10 + u64(s[i] - '0')
+    if digits != 19:
+        return digits < 19
+    if high != 9223372036:
+        return high < 9223372036
+    if s[0] == '-':
+        return low <= 854775808
+    return low <= 854775807
+
+fn isLength(s :[]u8) -> bool:
+    # <digits>, or "-1" for null.
+    if s.length == 2 && s[0] == '-' && s[1] == '1':
+        return true
+    if s.length == 0 || s[0] < '0':
+        return false
+    return isDecimal(s)
+
+fn isLine(s :[]u8) -> bool:
+    for i in s.length:
+        if s[i] == '\r' || s[i] == '\n':
+            return false
+    return true
+
 fn parseDecimal(s :[]u8) -> i64:
-    # Parse ASCII signed decimal integer. Assumes s contains only '-' (optional leading) and '0'-'9'.
+    # s satisfies isDecimal. The value is built below zero, which has room for the smallest integer.
     result := i64(0)
     negative := false
     start := u64(0)
-    if s.length > 0 && s[0] == '-':  # '-'
+    if s[0] == '-':
         negative = true
         start = 1
+    elif s[0] == '+':
+        start = 1
     for i := start; i < s.length; i += 1:
-        result = result * 10 + i64(s[i] - '0')
+        result = result * 10 - i64(s[i] - '0')
     if negative:
-        return -result
-    else:
         return result
+    else:
+        return -result
 
 format RespLine:
     # Single line of ASCII content terminated by CRLF. The trailing CRLF is consumed but not stored.
     data :[..]u8
     :"\r\n"
+    isLine(data) == true # no CR and no LF
 
 format RespSimpleString:
     # `+<string>\r\n` e.g. "+OK\r\n"
@@ -34,8 +79,9 @@ format RespError:
     body :RespLine
 
 format RespInteger:
-    # `:<signed decimal>\r\n` e.g. ":1000\r\n", ":-42\r\n"
+    # `:<signed decimal>\r\n` e.g. ":1000\r\n", ":-42\r\n", ":+7\r\n"
     body :RespLine
+    isDecimal(body.data) == true
 
     fn value() -> i64:
         return parseDecimal(body.data)
@@ -43,6 +89,7 @@ format RespInteger:
 format RespBulkString:
     # `$<length>\r\n<data>\r\n`  (length in ASCII decimal; -1 = null, no payload follows)
     length_line :RespLine
+    isLength(length_line.data) == true
     if parseDecimal(length_line.data) >= 0:
         data :[parseDecimal(length_line.data)]u8
         :"\r\n"
@@ -56,6 +103,7 @@ format RespBulkString:
 format RespArray:
     # `*<count>\r\n<element-1>...<element-N>`  (count in ASCII decimal; -1 = null, no elements)
     count_line :RespLine
+    isLength(count_line.data) == true
     if parseDecimal(count_line.data) >= 0:
         items :[parseDecimal(count_line.data)]RespValue
 

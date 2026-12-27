@@ -13186,5 +13186,125 @@
         "source": "$WORK_DIR/../example/archive/snappy_frame.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "redis_resp_simple",
+        "binary": "$WORK_DIR/test/binary_data/redis_resp/redis_resp_simple.dat",
+        "format_name": "RespValue",
+        "source": "$WORK_DIR/../example/net_app/redis_resp.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "redis_resp_error",
+        "binary": "$WORK_DIR/test/binary_data/redis_resp/redis_resp_error.dat",
+        "format_name": "RespValue",
+        "source": "$WORK_DIR/../example/net_app/redis_resp.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "redis_resp_integer_min",
+        "binary": "$WORK_DIR/test/binary_data/redis_resp/redis_resp_integer_min.dat",
+        "format_name": "RespValue",
+        "source": "$WORK_DIR/../example/net_app/redis_resp.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "redis_resp_integer_plus",
+        "binary": "$WORK_DIR/test/binary_data/redis_resp/redis_resp_integer_plus.dat",
+        "format_name": "RespValue",
+        "source": "$WORK_DIR/../example/net_app/redis_resp.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "redis_resp_bulk",
+        "binary": "$WORK_DIR/test/binary_data/redis_resp/redis_resp_bulk.dat",
+        "format_name": "RespValue",
+        "source": "$WORK_DIR/../example/net_app/redis_resp.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "redis_resp_bulk_empty",
+        "binary": "$WORK_DIR/test/binary_data/redis_resp/redis_resp_bulk_empty.dat",
+        "format_name": "RespValue",
+        "source": "$WORK_DIR/../example/net_app/redis_resp.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "redis_resp_array_nested",
+        "binary": "$WORK_DIR/test/binary_data/redis_resp/redis_resp_array_nested.dat",
+        "format_name": "RespValue",
+        "source": "$WORK_DIR/../example/net_app/redis_resp.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "redis_resp_array_null",
+        "binary": "$WORK_DIR/test/binary_data/redis_resp/redis_resp_array_null.dat",
+        "format_name": "RespValue",
+        "source": "$WORK_DIR/../example/net_app/redis_resp.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "redis_resp_wrong_simple_cr",
+        "binary": "$WORK_DIR/test/binary_data/redis_resp/redis_resp_wrong_simple_cr.dat",
+        "format_name": "RespValue",
+        "source": "$WORK_DIR/../example/net_app/redis_resp.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "redis_resp_wrong_integer_range",
+        "binary": "$WORK_DIR/test/binary_data/redis_resp/redis_resp_wrong_integer_range.dat",
+        "format_name": "RespValue",
+        "source": "$WORK_DIR/../example/net_app/redis_resp.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "redis_resp_wrong_integer_text",
+        "binary": "$WORK_DIR/test/binary_data/redis_resp/redis_resp_wrong_integer_text.dat",
+        "format_name": "RespValue",
+        "source": "$WORK_DIR/../example/net_app/redis_resp.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "redis_resp_wrong_integer_empty",
+        "binary": "$WORK_DIR/test/binary_data/redis_resp/redis_resp_wrong_integer_empty.dat",
+        "format_name": "RespValue",
+        "source": "$WORK_DIR/../example/net_app/redis_resp.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "redis_resp_wrong_length_negative",
+        "binary": "$WORK_DIR/test/binary_data/redis_resp/redis_resp_wrong_length_negative.dat",
+        "format_name": "RespValue",
+        "source": "$WORK_DIR/../example/net_app/redis_resp.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "redis_resp_wrong_length_plus",
+        "binary": "$WORK_DIR/test/binary_data/redis_resp/redis_resp_wrong_length_plus.dat",
+        "format_name": "RespValue",
+        "source": "$WORK_DIR/../example/net_app/redis_resp.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "redis_resp_wrong_bulk_end",
+        "binary": "$WORK_DIR/test/binary_data/redis_resp/redis_resp_wrong_bulk_end.dat",
+        "format_name": "RespValue",
+        "source": "$WORK_DIR/../example/net_app/redis_resp.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]
