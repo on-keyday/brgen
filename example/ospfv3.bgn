@@ -93,7 +93,7 @@ enum LSAFunctionCode:
     link_lsa = 0x08 # link local
     intra_area_prefix_lsa = 0x09 # area local
     intra_area_router_lsa = 0x0a # area local
-    router_info_opaque_lsa = 0x0b # dependent 
+    router_info_opaque_lsa = 0x0c # dependent (RFC 7770 2.2)
     srv6_locator_lsa = 42
 
 format LSAType:
@@ -151,7 +151,7 @@ format AddressPrefix:
     prefix_len :u8
     options :PrefixOptions
     reserved2 :u16(0)
-    prefix :[prefix_len]u8
+    prefix :[(u16(prefix_len) + 31) / 32 * 4]u8 # RFC 5340 A.4.1: whole 32-bit words
 
 
 format InterAreaPrefixLSA:
@@ -175,6 +175,7 @@ format ASExternalLSA:
     prefix_len :u8
     prefix_options :PrefixOptions
     referenced_ls_type :u16
+    prefix :[(u16(prefix_len) + 31) / 32 * 4]u8
     if has_forwarding_address == 1:
         forwarding_address :[16]u8
     if has_external_route_tag == 1:
@@ -186,14 +187,21 @@ format LinkLSA:
     rtr_priority :u8
     options :Option
     link_local_interface_address :[16]u8
-    num_prefixes :u16
+    num_prefixes :u32
     prefixes :[num_prefixes]AddressPrefix
 
 format IntraAreaPrefixLSA:
     num_prefixes :u16
     referenced_ls_type :u16
     referenced_link_state_id :u32
-    prefixes :[num_prefixes]AddressPrefix
+    referenced_advertising_router :u32
+    prefixes :[num_prefixes]AddressPrefixWithMetric
+
+format AddressPrefixWithMetric:
+    prefix_len :u8
+    options :PrefixOptions
+    metric :u16
+    prefix :[(u16(prefix_len) + 31) / 32 * 4]u8
 
 config.url = "https://tex2e.github.io/rfc-translater/html/rfc7770.html"
 
@@ -208,6 +216,7 @@ format RouterInformationCapabilities:
     p2p_over_lan :u1
     experimental_te :u1
     reserved :u26
+    rest :[..]u8 # RFC 7770 2.4: a multiple of 4 octets, longer when more capabilities are assigned
 
 format FunctionalCapabilities:
     capabilities :[..]u32
@@ -235,6 +244,7 @@ format Srv6CapabilitiesSubTLV:
     type :u16
     length :u16
     value :[length]u8
+    padding :[(4 - length % 4) % 4]u8
 
 format RouterInfoOpaqueLSATLV:
     type :RouterInfoTLVType
@@ -244,6 +254,7 @@ format RouterInfoOpaqueLSATLV:
         RouterInfoTLVType.functional_capabilities => functional_capabilities :FunctionalCapabilities(input = input.subrange(length))
         RouterInfoTLVType.srv6_capabilities => srv6_capabilities :Srv6Capabilities(input = input.subrange(length))
         .. =>  value :[length]u8
+    padding :[(4 - length % 4) % 4]u8 # RFC 7770 2.3: not included in length
 
 format SRv6LocatorLSA:
     tlvs :[..]SRv6LocatorLSATLV
@@ -258,6 +269,7 @@ format SRv6LocatorLSATLV:
     match type:
         Srv6LocatorLSATLVType.locator => locator :LocatorTLV(input = input.subrange(length))
         .. => value :[length]u8
+    padding :[(4 - length % 4) % 4]u8 # RFC 9513 7: not included in length
 
 enum OSPFRouteType:
     :u8
@@ -274,7 +286,7 @@ format LocatorTLV:
     locator_length :u8 # in bit
     prefix_options :PrefixOptions
     metric :u32
-    locator_in_byte ::= (locator_length + 7) / 8
+    locator_in_byte ::= (u16(locator_length) + 31) / 32 * 4 # RFC 9513 7.1: as in RFC 5340 A.4.1
     locator :[locator_in_byte]u8
     sub_tlvs :[..]LocatorTLVSubTLV
 
@@ -295,6 +307,7 @@ format Srv6EndSIDSubTLV:
     type :u16
     length :u16
     value :[length]u8
+    padding :[(4 - length % 4) % 4]u8
 
 format Srv6EndXSIDSubTLV:
     behavior :srv6.EndpointBehavior
@@ -310,6 +323,7 @@ format Srv6EndXSIDSubTLVSubTLV:
     type :u16
     length :u16
     value :[length]u8
+    padding :[(4 - length % 4) % 4]u8
 
 format Srv6LanEndXSIDSubTLV:
     behavior :srv6.EndpointBehavior
@@ -326,6 +340,7 @@ format Srv6LanEndXSIDSubTLVSubTLV:
     type :u16
     length :u16
     value :[length]u8
+    padding :[(4 - length % 4) % 4]u8
 
 format SRv6SIDStructureSubTLV:
     locator_block_length :u8
@@ -337,9 +352,11 @@ config.url = "https://tex2e.github.io/rfc-translater/html/rfc8362.html#3-10--IPv
 
 format IPv6ForwardingAddress:
     forwarding_address :[16]u8
+    rest :[..]u8 # RFC 8362 5: only the minimum length is checked, so that sub-TLVs can be added
 
 format RouteTag:
     route_tag :u32
+    rest :[..]u8 # RFC 8362 5
 
 
 config.url = "https://tex2e.github.io/rfc-translater/html/rfc9084.html"
@@ -371,6 +388,7 @@ format LocatorTLVSubTLV:
         LocatorTLVSubTLVType.prefix_source_ospf_router_address => prefix_source_ospf_router_address :PrefixSourceRouterAddress(input = input.subrange(length))
         LocatorTLVSubTLVType.srv6_sid_structure => srv6_sid_structure :SRv6SIDStructureSubTLV(input = input.subrange(length))
         .. => value :[length]u8
+    padding :[(4 - length % 4) % 4]u8 # RFC 9513 7: not included in length
 
 
 format LSA:

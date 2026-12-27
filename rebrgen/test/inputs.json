@@ -7146,5 +7146,37 @@
         "source": "$WORK_DIR/../example/ospfv2.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "ospfv3_link_state_update",
+        "binary": "$WORK_DIR/test/binary_data/ospfv3/ospfv3_link_state_update.dat",
+        "format_name": "OSPFPacket",
+        "source": "$WORK_DIR/../example/ospfv3.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "ospfv3_locator_longer_sub_tlvs",
+        "binary": "$WORK_DIR/test/binary_data/ospfv3/ospfv3_locator_longer_sub_tlvs.dat",
+        "format_name": "LSA",
+        "source": "$WORK_DIR/../example/ospfv3.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "ospfv3_link_state_update_extra",
+        "binary": "$WORK_DIR/test/binary_data/ospfv3/ospfv3_link_state_update_extra.dat",
+        "format_name": "OSPFPacket",
+        "source": "$WORK_DIR/../example/ospfv3.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "ospfv3_inter_area_router_extra",
+        "binary": "$WORK_DIR/test/binary_data/ospfv3/ospfv3_inter_area_router_extra.dat",
+        "format_name": "LSA",
+        "source": "$WORK_DIR/../example/ospfv3.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]
