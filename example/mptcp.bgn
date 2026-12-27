@@ -14,95 +14,6 @@ enum SubType:
     MP_TCP_RST = 8
     MP_EXPERIMENTAL = 15
 
-
-format MpJoinSyn:
-    reserved :u3
-    b :u1
-    address_id :u8
-    receiver_token :u32
-    sender_random :u32
-
-format MpJoinSynAck:
-    reserved :u3
-    b :u1
-    address_id :u8
-    sender_truncated_hmac :[8]u8
-    sender_random :u32
-
-format MpJoinAck:
-    reserved :u12
-    sender_truncated_hmac :[20]u8
-
-config.url = "https://www.rfc-editor.org/rfc/rfc8684.html#name-mptcp-operation-and-data-tr"
-
-state MPTCPState:
-    checksum_enabled :bool
-
-mptcp_state :MPTCPState
-
-format MpDSS:
-    reserved :u7
-    fin :u1
-    seq_num_is_8octets :u1
-    dsn_ssn_dl_chksum_present :u1
-    data_ack_is_8octets :u1
-    data_ack_present :u1
-    if data_ack_present == 1:
-        if data_ack_is_8octets == 1:
-            data_ack :u64
-        else:
-            data_ack :u32
-    if seq_num_is_8octets == 1:
-        subflow_seq_num :u64
-    else:
-        subflow_seq_num :u32
-    if dsn_ssn_dl_chksum_present == 1:
-        subflow_seq_num :u32
-        data_level_length :u16
-        if mptcp_state.checksum_enabled:
-            checksum :u16
-
-format DSSPseudoHeader:
-    data_seq_num :u64
-    subflow_seq_num :u32
-    data_level_length :u16
-    zeros :u16(0)
-
-format MpPrio:
-    reserved :u3
-    b :u1
-
-format MpAddressAdd:
-    reserved :u3
-    e :u1
-    addr_id :u8
-    optionLength ::= input.scope_length - 2 # exclude kind and length field
-    hmacLen ::= e == 0 ? 8 : 0
-    optionLength >= u64(hmacLen)
-    addrPortLen ::= optionLength - u64(hmacLen)
-    match addrPortLen:
-        4:
-            address :[4]u8
-        6:
-            address :[4]u8
-            port :u16
-        16:
-            address :[16]u8
-        18:
-            address :[16]u8
-            port :u16
-        .. => error("Invalid address length", addrPortLen)
-    if e == 0:
-        hmac :[8]u8
-
-format MpAddressRemove:
-    reserved :u4
-    addr_id :[..]u8
-
-format MpFastClose:
-    reserved :u12
-    option_receiver_key :u64
-
 enum MpResetReason:
     :u8
     unspecified_error
@@ -113,60 +24,127 @@ enum MpResetReason:
     unacceptable_performance
     middlebox_interference
 
-format MpTcpRst:
-    u :u1
-    v :u1
-    w :u1
-    is_transient :u1
-    reason :u8
-
-format MpFail:
-    reserved :u12
-    data_sequence_number :u64
-
-
-format MpCapable:
-    version :u4
-    checksum_required :u1
-    extensibility :u1(0)
-    no_more_subflow :u1
-    d :u1
-    e :u1
-    f :u1
-    g :u1
-    h :u1
-    optionLength ::= input.scope_length - 2 # exclude kind and length field
-    if optionLength > 2:
-        option_sender_key :[8]u8
-        if optionLength > 10:
-            option_receiver_key :[8]u8
-    data_level_length :u16
-    if checksum_required == 1:
-        checksum :u16
-
-
+# A TCP option (RFC 8684, 3). `length` is the length of the whole option with kind and length, and
+# selects the form of some subtypes.
 format MpOption:
+    kind :u8(30)
+    length :u8
+    length >= 3
     subtype :SubType
     match subtype:
+        # SYN: 4, SYN/ACK: 12, ACK: 20, ACK with the first data: 22, or 24 with a checksum (3.1)
         SubType.MP_CAPABLE:
-            mp_capable :MpCapable
+            length == 4 || length == 12 || length == 20 || length == 22 || length == 24
+            version :u4
+            checksum_required :u1
+            extensibility :u1(0)
+            no_more_subflow :u1
+            crypto_algorithms :u5 # flags D to H; the lowest, H, is HMAC-SHA256
+            crypto_algorithms != 0
+            if length >= 12:
+                option_sender_key :[8]u8
+            if length >= 20:
+                option_receiver_key :[8]u8
+            if length >= 22:
+                data_level_length :u16
+            if length == 24:
+                checksum :u16
+        # SYN: 12, SYN/ACK: 16, ACK: 24 (3.2)
         SubType.MP_JOIN:
-            mp_join :MpJoinSyn
+            join_reserved :u3
+            b :u1 # reserved in the ACK
+            address_id :u8 # reserved in the ACK
+            match length:
+                12:
+                    receiver_token :u32
+                    sender_random :u32
+                16:
+                    sender_truncated_hmac :[8]u8
+                    sender_random :u32
+                24 => sender_hmac :[20]u8
+                .. => error("invalid length of MP_JOIN")
+        # 3.3
         SubType.DSS:
-            dss :MpDSS
+            dss_reserved :u7
+            fin :u1
+            data_seq_num_is_8octets :u1 # m
+            mapping_present :u1 # M: the number of the data, of the subflow, the length and the checksum
+            data_ack_is_8octets :u1 # a
+            data_ack_present :u1 # A
+            ack_length := data_ack_present == 0 ? 0 : data_ack_is_8octets == 1 ? 8 : 4
+            mapping_length := mapping_present == 0 ? 0 : data_seq_num_is_8octets == 1 ? 14 : 10
+            length == 4 + ack_length + mapping_length || (mapping_present == 1 && length == 6 + ack_length + mapping_length)
+            if data_ack_present == 1:
+                if data_ack_is_8octets == 1:
+                    data_ack :u64
+                else:
+                    data_ack :u32
+            if mapping_present == 1:
+                if data_seq_num_is_8octets == 1:
+                    data_seq_num :u64
+                else:
+                    data_seq_num :u32
+                subflow_seq_num :u32
+                data_level_length :u16
+                # there if checksums were negotiated, which the length tells (3.3)
+                if length == 6 + ack_length + mapping_length:
+                    checksum :u16
+        # 3.4.1
         SubType.ADD_ADDR:
-            add_addr :MpAddressAdd
+            add_reserved :u3
+            e :u1 # the echo of an ADD_ADDR, which has no HMAC
+            address_id :u8
+            hmac_length := e == 0 ? 8 : 0
+            length >= 8 + hmac_length
+            match length - 4 - hmac_length:
+                4:
+                    ipv4_address :[4]u8
+                6:
+                    ipv4_address :[4]u8
+                    port :u16
+                16:
+                    ipv6_address :[16]u8
+                18:
+                    ipv6_address :[16]u8
+                    port :u16
+                .. => error("invalid length of ADD_ADDR")
+            if e == 0:
+                truncated_hmac :[8]u8
+        # 3.4.2
         SubType.REMOVE_ADDR:
-            remove_addr :MpAddressRemove
+            length >= 4
+            remove_reserved :u4
+            address_ids :[length - 3]u8
+        # 3.3.8
         SubType.MP_PRIO:
-            mp_prio :MpPrio
+            length == 3
+            prio_reserved :u3
+            b :u1
+        # 3.7
         SubType.MP_FAIL:
-            mp_fail :MpFail
+            length == 12
+            fail_reserved :u12
+            fail_data_seq_num :u64
+        # 3.5
         SubType.MP_FASTCLOSE:
-            mp_fastclose :MpFastClose
+            length == 12
+            close_reserved :u12
+            receiver_key :[8]u8
+        # 3.6
         SubType.MP_TCP_RST:
-            mp_tcp_rst :MpTcpRst
+            length == 4
+            u :u1
+            v :u1
+            w :u1
+            is_transient :u1
+            reason :MpResetReason
         ..:
-            reserved1: u4
-            reserved2 :[..]u8
+            other_reserved :u4
+            data :[length - 3]u8
 
+# what the checksum of a DSS covers before the data (3.3.1)
+format DSSPseudoHeader:
+    data_seq_num :u64
+    subflow_seq_num :u32
+    data_level_length :u16
+    zeros :u16(0)

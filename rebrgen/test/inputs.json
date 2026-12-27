@@ -16530,5 +16530,125 @@
         "source": "$WORK_DIR/../example/minecraft.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "mptcp_capable_syn",
+        "binary": "$WORK_DIR/test/binary_data/mptcp/mptcp_capable_syn.dat",
+        "format_name": "MpOption",
+        "source": "$WORK_DIR/../example/mptcp.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "mptcp_capable_data",
+        "binary": "$WORK_DIR/test/binary_data/mptcp/mptcp_capable_data.dat",
+        "format_name": "MpOption",
+        "source": "$WORK_DIR/../example/mptcp.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "mptcp_capable_no_algorithm",
+        "binary": "$WORK_DIR/test/binary_data/mptcp/mptcp_capable_no_algorithm.dat",
+        "format_name": "MpOption",
+        "source": "$WORK_DIR/../example/mptcp.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "mptcp_join_syn",
+        "binary": "$WORK_DIR/test/binary_data/mptcp/mptcp_join_syn.dat",
+        "format_name": "MpOption",
+        "source": "$WORK_DIR/../example/mptcp.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "mptcp_join_ack",
+        "binary": "$WORK_DIR/test/binary_data/mptcp/mptcp_join_ack.dat",
+        "format_name": "MpOption",
+        "source": "$WORK_DIR/../example/mptcp.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "mptcp_join_wrong_length",
+        "binary": "$WORK_DIR/test/binary_data/mptcp/mptcp_join_wrong_length.dat",
+        "format_name": "MpOption",
+        "source": "$WORK_DIR/../example/mptcp.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "mptcp_dss_ack",
+        "binary": "$WORK_DIR/test/binary_data/mptcp/mptcp_dss_ack.dat",
+        "format_name": "MpOption",
+        "source": "$WORK_DIR/../example/mptcp.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "mptcp_dss_all",
+        "binary": "$WORK_DIR/test/binary_data/mptcp/mptcp_dss_all.dat",
+        "format_name": "MpOption",
+        "source": "$WORK_DIR/../example/mptcp.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "mptcp_dss_wrong_length",
+        "binary": "$WORK_DIR/test/binary_data/mptcp/mptcp_dss_wrong_length.dat",
+        "format_name": "MpOption",
+        "source": "$WORK_DIR/../example/mptcp.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "mptcp_add_addr_ipv4",
+        "binary": "$WORK_DIR/test/binary_data/mptcp/mptcp_add_addr_ipv4.dat",
+        "format_name": "MpOption",
+        "source": "$WORK_DIR/../example/mptcp.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "mptcp_add_addr_ipv6_port_echo",
+        "binary": "$WORK_DIR/test/binary_data/mptcp/mptcp_add_addr_ipv6_port_echo.dat",
+        "format_name": "MpOption",
+        "source": "$WORK_DIR/../example/mptcp.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "mptcp_add_addr_wrong_length",
+        "binary": "$WORK_DIR/test/binary_data/mptcp/mptcp_add_addr_wrong_length.dat",
+        "format_name": "MpOption",
+        "source": "$WORK_DIR/../example/mptcp.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "mptcp_remove_addr",
+        "binary": "$WORK_DIR/test/binary_data/mptcp/mptcp_remove_addr.dat",
+        "format_name": "MpOption",
+        "source": "$WORK_DIR/../example/mptcp.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "mptcp_fastclose",
+        "binary": "$WORK_DIR/test/binary_data/mptcp/mptcp_fastclose.dat",
+        "format_name": "MpOption",
+        "source": "$WORK_DIR/../example/mptcp.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "mptcp_experimental",
+        "binary": "$WORK_DIR/test/binary_data/mptcp/mptcp_experimental.dat",
+        "format_name": "MpOption",
+        "source": "$WORK_DIR/../example/mptcp.bgn",
+        "failure_case": false,
+        "hex": true
     }
 ]
