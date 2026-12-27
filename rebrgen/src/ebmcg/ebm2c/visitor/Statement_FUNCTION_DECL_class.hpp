@@ -181,6 +181,20 @@ DEFINE_VISITOR(Statement_FUNCTION_DECL) {
 
     MAYBE_VOID(claimed, claim_function_name(ctx, func_prefix + std::string(name)));
     w.write(inline_prefix, ret_type.to_writer(), " ", func_prefix, name, "(", params, ")");
+    // the name of a getter or setter, for the accessor list of unictest (accessor_collect.hpp): a
+    // function that takes the struct. A getter of a member of a union returns a pointer or an
+    // OPTIONAL_OF (no value: another arm), a setter a bool
+    if (!ctx.config().on_destructor_generation() && (is_getter_func(ctx.func_decl.kind) || is_setter_func(ctx.func_decl.kind))) {
+        auto ret = ret_type.to_string();
+        ctx.output().accessor_functions[get_id(ctx.item_id)] = ebmcodegen::AccessorName{
+            .name = func_prefix + std::string(name),
+            .style = "function",
+            .returns = !is_getter_func(ctx.func_decl.kind) ? "bool"
+                       : ret.ends_with("*")                ? "pointer"
+                       : ret.starts_with("OPTIONAL_OF(")   ? "optional"
+                                                           : "value",
+        };
+    }
     if (ctx.config().forward_decl) {
         w.writeln(ctx.config().endof_statement);
         return w;

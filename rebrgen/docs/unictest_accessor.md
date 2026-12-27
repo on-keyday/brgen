@@ -94,6 +94,13 @@ UNICTEST_ACCESSOR: ok|fail|unsupported|skipped: <理由> | copied=N absent=M ski
   - どの arm にもある property で型が 1 つなら、getter は値を返す (`get_returns` が `value`)。arm が今のものでなくても 0 を返すので、getter からは「無い」が分からない。そのため setter が false を返したら、`absent` に数える。`a` にある arm を setter が拒んだ場合は、`b` にその arm が無いので、`b` の encode が失敗するか bytes が違って fail になる。
   - 内側の arm の accessor で、Go が外の struct に小文字の名前 (`tmp706Data` など) で書く物は、package の外から使えない。外の accessor が同じ field に届くので、`not exported` として写さない。
   - `calls` の名前は .bgn の名前 (`put_mid`) で書く。Go の method 名 (`PutMid`) は test info の `methods` の `bgn_name` から引く。
+- C++: getter と setter は同じ名前の method (`x()` と `x(v) -> bool`)。配列の長さも書く setter は `set_x`。
+  - union の property の getter は、`const T*` か `std::optional<T>` を返す (`get_returns` が `pointer` か `optional`)。どちらも arm が違えば空で、Go の値を返す getter に当たる物も `std::optional` なので、「無い」が分かる。
+  - 1 bit の property も、getter は `const std::uint8_t*`、setter は `std::uint8_t` を取る (Go と違い、型が揃っている)。
+- C: getter と setter は struct を取る関数 (`Struct_get_x(&a)` と `Struct_set_x(&b, v) -> bool`)。test info の style は `function`。
+  - union の property の getter は、pointer か `OPTIONAL_OF(T)` (`has_value` が false なら無い) を返す。
+  - 写した物は、vector の中身と recursive な struct を `a` と共有する。struct を持つ vector と recursive な struct は、確認の側で確保して写し、終わりに確認の側で解放する。`a` は生成された free 関数で解放する。
+  - 内側の arm の accessor で、C が内側の struct の名前で書く物 (`tmp701_get_settings(Http2Frame*)` など) は、自分の arm の条件だけを見て、外の arm が今のものかを見ない。外の arm が違う時に呼ぶと、別の arm の memory を読む。外の accessor が同じ field に届くので、`accessor of an inner arm` として写さない。
 
 ## 見ていない事
 

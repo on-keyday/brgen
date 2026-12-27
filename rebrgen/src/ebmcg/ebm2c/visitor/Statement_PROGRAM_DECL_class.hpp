@@ -27,6 +27,7 @@
 #include "ebmcg/ebm2c/codegen.hpp"
 #include "ebmcodegen/stub/dependency.hpp"
 #include "ebmcodegen/stub/make_visitor.hpp"
+#include "ebmcodegen/stub/accessor_collect.hpp"
 #include "ebmcodegen/stub/util.hpp"
 #include "ebmgen/common.hpp"
 #include "helper/scoped.h"
@@ -1036,6 +1037,26 @@ static inline uint16_t ebm_f32_to_f16(float value) {
             }
             ctx.config().forward_decl = false;
             MAYBE_VOID(def, foreach_function());
+        }
+        // the getters and setters for unictest (accessor_collect.hpp), after they are written. An
+        // arm of a union is not listed: its properties are on the outer struct.
+        auto accessor_collector =
+            make_visitor<void>(ctx.visitor)
+                .name("AccessorCollector")
+                .not_before_or_after()
+                .on([&](auto&& self, Context_Statement_STRUCT_DECL& sctx) -> expected<void> {
+                    MAYBE(accessors, ebmcodegen::util::collect_accessors(sctx));
+                    sctx.output().accessors.push_back(std::move(accessors));
+                    return {};
+                })
+                .on_default_traverse_children()
+                .build();
+        for (auto& s : c_ctx.structs) {
+            auto struct_ = ctx.get_field<"struct_decl">(s.id);
+            if (!struct_ || struct_->has_related_variant()) {
+                continue;
+            }
+            MAYBE_VOID(collected, ctx.visit(accessor_collector, s.id));
         }
         return w;
     };
