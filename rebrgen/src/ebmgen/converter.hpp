@@ -277,16 +277,17 @@ namespace ebmgen {
     struct TypeConverter;
 
     // A condition that must hold before an expression of the user is evaluated: a member of a
-    // union that the data has (AVAILABLE) or an index inside its array. The statement that
+    // union that the data has (AVAILABLE), an index inside its array, or a divisor that is not 0. The statement that
     // evaluates the expression is preceded by `if !(cond) { error }` (decode and encode only).
     struct Guard {
         ebm::ExpressionRef cond;
         std::string message;
         // what the guard is about, to see that a condition the user wrote already makes it true:
-        // available(available_target) or index < index_base.length
+        // available(available_target), index < index_base.length or divisor != 0
         std::shared_ptr<ast::Expr> available_target;
         std::shared_ptr<ast::Expr> index_base;
         std::shared_ptr<ast::Expr> index;
+        std::shared_ptr<ast::Expr> divisor;
     };
 
     struct GuardScope {

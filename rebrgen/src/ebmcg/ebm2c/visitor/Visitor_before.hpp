@@ -17,6 +17,10 @@ std::unordered_map<std::uint64_t, std::string> free_loop_ends;
 CodeWriter deferred_frees;
 // In a free function: the blocks that are a scope, i.e. the bodies of functions, `if` and loops
 std::unordered_set<std::uint64_t> free_scopes;
+// In a free function: the deferred_frees of the scopes around the current one
+std::vector<CodeWriter*> outer_frees;
+// In a free function: the guards (ebmgen/guard_message.hpp) in front of the next statement
+CodeWriter pending_guards;
 bool is_on_encode_decode = false;
 // the function being written, unless it is a decoder: only a DecoderInput can allocate
 std::optional<ebm::StatementRef> function_without_allocator;

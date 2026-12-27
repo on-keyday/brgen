@@ -1,4 +1,5 @@
 #include "../converter.hpp"
+#include "../guard_message.hpp"
 #include <core/ast/tool/constant.h>
 #include <core/ast/tool/ident.h>
 #include "core/ast/node/ast_enum.h"
@@ -603,7 +604,7 @@ namespace ebmgen {
         else if (auto m = ast::as<ast::MemberAccess>(node); m && m->member) {
             name = m->member->ident;
         }
-        ctx.state().add_guard(Guard{.cond = cond, .message = name + " is not present", .available_target = node});
+        ctx.state().add_guard(Guard{.cond = cond, .message = name + std::string(guard_message::not_present_suffix), .available_target = node});
         return {};
     }
 
@@ -686,7 +687,7 @@ namespace ebmgen {
             EBM_BINARY_OP(both, ebm::BinaryOp::logical_and, bool_type, non_negative, inside);
             cond = both;
         }
-        ctx.state().add_guard(Guard{.cond = cond, .message = "index out of range", .index_base = node->expr, .index = node->index});
+        ctx.state().add_guard(Guard{.cond = cond, .message = std::string(guard_message::index), .index_base = node->expr, .index = node->index});
         return {};
     }
 

@@ -29,19 +29,6 @@ DEFINE_VISITOR(Statement_IF_STATEMENT_before) {
     if (!ctx.config().on_destructor_generation()) {
         return pass;
     }
-    // An `if` with nothing to free is left out. Its condition may read bytes that point into
-    // the input buffer, which the user may have released already.
-    auto has_code = [](const std::string& text) {
-        for (std::string_view rest = text; !rest.empty();) {
-            auto line = rest.substr(0, rest.find('\n'));
-            rest.remove_prefix(std::min(rest.size(), line.size() + 1));
-            auto begin = line.find_first_not_of(" \t\r");
-            if (begin != std::string_view::npos && !line.substr(begin).starts_with("//")) {
-                return true;
-            }
-        }
-        return false;
-    };
     auto visit_scope = [&](ebm::StatementRef ref) -> expected<Result> {
         if (is_nil(ref)) {
             return Result{};
@@ -60,9 +47,27 @@ DEFINE_VISITOR(Statement_IF_STATEMENT_before) {
         w.write(std::move(before.get()));
         condition = tidy_condition_brace(cond.to_string());
     }
+    // Decode stopped here if the guard failed: nothing after it is allocated, and what is after it
+    // cannot be evaluated. The guard is written only if the statement after it is.
+    if (is_guard(ctx, ctx.if_statement)) {
+        w.writeln("if (", condition, ") {");
+        {
+            auto scope = w.indent_scope();
+            w.write(CodeWriter(ctx.config().deferred_frees));
+            for (auto outer : ctx.config().outer_frees | std::views::reverse) {
+                w.write(CodeWriter(*outer));
+            }
+            w.writeln("return 0;");
+        }
+        w.writeln("}");
+        ctx.config().pending_guards.write(std::move(w));
+        return CodeWriter{};
+    }
     MAYBE(then_block, visit_scope(ctx.if_statement.then_block));
     MAYBE(else_block, visit_scope(ctx.if_statement.else_block));
     const bool has_else = has_code(else_block.to_string());
+    // An `if` with nothing to free is left out. Its condition may read bytes that point into
+    // the input buffer, which the user may have released already.
     if (!has_code(then_block.to_string()) && !has_else) {
         return CodeWriter{};
     }

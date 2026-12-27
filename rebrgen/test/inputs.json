@@ -6058,5 +6058,29 @@
         "source": "$WORK_DIR/../example/ttf.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "guard_free_inside",
+        "binary": "$WORK_DIR/test/binary_data/guard_free/inside.dat",
+        "format_name": "GuardFree",
+        "source": "$WORK_DIR/src/test/guard_free.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "guard_free_outside",
+        "binary": "$WORK_DIR/test/binary_data/guard_free/outside.dat",
+        "format_name": "GuardFree",
+        "source": "$WORK_DIR/src/test/guard_free.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "guard_free_truncated",
+        "binary": "$WORK_DIR/test/binary_data/guard_free/truncated.dat",
+        "format_name": "GuardFree",
+        "source": "$WORK_DIR/src/test/guard_free.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]

@@ -11,9 +11,12 @@
 #pragma once
 #include <format>
 #include <optional>
+#include <ranges>
+#include <string_view>
 #include <unordered_set>
 #include "ebm/extended_binary_module.hpp"
 #include "ebmgen/access.hpp"
+#include "ebmgen/guard_message.hpp"
 #include "ebmgen/mapping.hpp"
 namespace ebm2c {
     struct Field {
@@ -148,6 +151,30 @@ namespace ebm2c {
         }
         ctx.config().free_scopes.insert(get_id(body));
         return {};
+    }
+
+    // whether the text is more than comments and blank lines
+    inline bool has_code(std::string_view text) {
+        while (!text.empty()) {
+            auto line = text.substr(0, text.find('\n'));
+            text.remove_prefix(std::min(text.size(), line.size() + 1));
+            auto begin = line.find_first_not_of(" \t\r");
+            if (begin != std::string_view::npos && !line.substr(begin).starts_with("//")) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // whether the `if` only reports that an expression after it cannot be evaluated
+    bool is_guard(auto&& ctx, const ebm::IfStatement& statement) {
+        auto body = ctx.template get_field<"block">(statement.then_block);
+        if (!is_nil(statement.else_block) || !body || body->container.size() != 1) {
+            return false;
+        }
+        auto report = ctx.template get_field<"error_report">(body->container[0]);
+        auto message = report ? ctx.get(report->message) : nullptr;
+        return message && ebmgen::is_guard_message(message->body.data);
     }
 
     // Whether a value of the type holds memory that <format>_free releases:
