@@ -52,6 +52,9 @@ std::set<std::tuple<std::string, size_t, bool>> division_uses;
 // The names of the source (the identifiers of the EBM): a name made by the
 // generator for a method is kept off them (division_method_name).
 std::set<std::string> source_names;
+// References to an element of an array that is not a struct (VARIABLE_DECL
+// ids): their name is the element. See variable_decl_custom.
+std::unordered_set<std::uint64_t> element_references;
 // Constants (VARIABLE_DECL ids) declared in a function (`T ::= 3` in a
 // format, in its decode): Wuffs has no const in a function, so such a constant
 // is a local, declared at the top of the function and given its value where

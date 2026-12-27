@@ -748,6 +748,12 @@ DEFINE_VISITOR(entry_before) {
                             struct_typed = ek && is_wuffs_struct_kind(*ek);
                         }
                     }
+                    // A reference to an element of a number, a bool and so on
+                    // (`tmp = a[i]`) is that element: see variable_decl_custom.
+                    if (vctx.var_decl.is_reference() && !struct_typed &&
+                        vctx.get_kind(vctx.var_decl.initial_value) == ebm::ExpressionKind::INDEX_ACCESS) {
+                        return {};
+                    }
                     result.vars.push_back(HoistedVar{
                         .id = vctx.item_id,
                         .name = std::string(vctx.identifier()),
@@ -1030,6 +1036,10 @@ DEFINE_VISITOR(entry_before) {
         if (auto member = ictx.get_field<"enum_member_decl">(from_weak(ictx.id))) {
             MAYBE(name, enum_member_const_name(ictx, from_weak(member->enum_decl), from_weak(ictx.id)));
             return CODE(name);
+        }
+        if (ictx.config().element_references.contains(get_id(ictx.id.id))) {
+            MAYBE(var, ictx.get_field<"var_decl">(from_weak(ictx.id)));
+            return ictx.visit(var.initial_value);  // see variable_decl_custom
         }
         if (auto found = ictx.config().lifted_locals.find(get_id(ictx.id.id));
             found != ictx.config().lifted_locals.end()) {
@@ -3237,8 +3247,18 @@ DEFINE_VISITOR(entry_before) {
             if (vctx.get_kind(vctx.var_decl.var_type) == ebm::TypeKind::ARRAY) {
                 return pass;
             }
-            if (auto lifted = vctx.config().lifted_locals.find(get_id(vctx.item_id));
-                lifted != vctx.config().lifted_locals.end() &&
+            auto lifted = vctx.config().lifted_locals.find(get_id(vctx.item_id));
+            // So is a reference to an element that is not a struct (`tmp = a[i]`
+            // of a [2]ul32): a copy in a local took the value read, and the
+            // element kept 0. Its name is the element where it is used
+            // (identifier_custom), which checks the index there: a read between
+            // takes the fact of the loop condition away (`yield?`).
+            if (lifted == vctx.config().lifted_locals.end() &&
+                vctx.get_kind(vctx.var_decl.initial_value) == ebm::ExpressionKind::INDEX_ACCESS) {
+                vctx.config().element_references.insert(get_id(vctx.item_id));
+                return CodeWriter{};
+            }
+            if (lifted != vctx.config().lifted_locals.end() &&
                 vctx.get_kind(vctx.var_decl.initial_value) == ebm::ExpressionKind::INDEX_ACCESS) {
                 CodeWriter w;
                 auto add = vctx.add_writer();
