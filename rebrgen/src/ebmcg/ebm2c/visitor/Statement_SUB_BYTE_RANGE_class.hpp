@@ -96,6 +96,13 @@ DEFINE_VISITOR(Statement_SUB_BYTE_RANGE) {
 
     MAYBE(io_stmt, ctx.visit(ctx.sub_byte_range.io_statement));
     w.write(io_stmt.to_writer());
+    if (ctx.sub_byte_range.stream_type == ebm::StreamType::OUTPUT) {
+        // the bytes that were not written would be whatever the buffer of the caller had
+        w.writeln("if (", io_name, "->offset != (size_t)(", io_name, "->data_end - ", io_name, "->data)) {");
+        w.indent_writeln("EBM_EMIT_ERROR(\"Sub-byte range length mismatch\");");
+        w.indent_writeln("return -1;");
+        w.writeln("}");
+    }
     if (track_offset) {
         MAYBE(len, ctx.visit(*ctx.sub_byte_range.length()));
         w.writeln("runtime_state->offset = ", io_name, "_rs_start + (", len.to_writer(), ");");
