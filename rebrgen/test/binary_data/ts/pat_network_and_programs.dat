@@ -1,0 +1,9 @@
+# a program association section (H.222.0 2.4.4.4) with the network PID (program 0) and two programs
+00 b0 15 # table_id 0, section_syntax_indicator 1, '0', reserved, section_length 21
+00 01 # transport_stream_id 1
+c1 # reserved, version_number 0, current_next_indicator 1
+00 00 # section_number 0, last_section_number 0
+00 00 e0 10 # program_number 0, network_PID 0x010
+00 01 e1 00 # program_number 1, program_map_PID 0x100
+00 02 e2 00 # program_number 2, program_map_PID 0x200
+ec 0a fe bc # CRC_32

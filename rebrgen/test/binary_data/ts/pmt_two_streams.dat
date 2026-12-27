@@ -1,0 +1,11 @@
+# a TS program map section (H.222.0 2.4.4.9) with no program descriptor and two streams
+02 b0 1d # table_id 2, section_syntax_indicator 1, '0', reserved, section_length 29
+00 01 # program_number 1
+c1 # reserved, version_number 0, current_next_indicator 1
+00 00 # section_number 0, last_section_number 0
+e1 00 # reserved, PCR_PID 0x100
+f0 00 # reserved, program_info_length 0
+1b e1 00 f0 00 # stream_type 0x1B (AVC), elementary_PID 0x100, ES_info_length 0
+0f e1 01 f0 06 # stream_type 0x0F (AAC), elementary_PID 0x101, ES_info_length 6
+0a 04 65 6e 67 00 # ISO_639_language_descriptor: "eng", audio_type 0
+8d 82 9a 07 # CRC_32

@@ -6612,6 +6612,46 @@
         "hex": true
     },
     {
+        "name": "ts_pat_one_program",
+        "binary": "$WORK_DIR/test/binary_data/ts/pat_one_program.dat",
+        "format_name": "ProgramAssociationTable",
+        "source": "$WORK_DIR/../example/ts.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "ts_pat_network_and_programs",
+        "binary": "$WORK_DIR/test/binary_data/ts/pat_network_and_programs.dat",
+        "format_name": "ProgramAssociationTable",
+        "source": "$WORK_DIR/../example/ts.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "ts_pmt_two_streams",
+        "binary": "$WORK_DIR/test/binary_data/ts/pmt_two_streams.dat",
+        "format_name": "ProgramMapTable",
+        "source": "$WORK_DIR/../example/ts.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "ts_pmt_program_descriptors",
+        "binary": "$WORK_DIR/test/binary_data/ts/pmt_program_descriptors.dat",
+        "format_name": "ProgramMapTable",
+        "source": "$WORK_DIR/../example/ts.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "ts_pmt_section_length_short",
+        "binary": "$WORK_DIR/test/binary_data/ts/pmt_section_length_short.dat",
+        "format_name": "ProgramMapTable",
+        "source": "$WORK_DIR/../example/ts.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
         "name": "subrange_rest_fixed_exact",
         "binary": "$WORK_DIR/test/binary_data/subrange_rest/fixed_exact.dat",
         "format_name": "RestFixed",
