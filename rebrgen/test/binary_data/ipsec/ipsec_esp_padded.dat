@@ -1,0 +1,4 @@
+# 5 octets of payload data and 1 of padding (RFC 4303 2)
+00001000 00000001  # SPI, sequence number
+0102030405 01  # payload data, padding
+01 3b  # pad length, next header

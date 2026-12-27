@@ -16402,5 +16402,37 @@
         "source": "$WORK_DIR/../example/ax25.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "ipsec_esp_padded",
+        "binary": "$WORK_DIR/test/binary_data/ipsec/ipsec_esp_padded.dat",
+        "format_name": "EncapsulingSecurityPayload",
+        "source": "$WORK_DIR/../example/ipsec.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "ipsec_esp_no_payload",
+        "binary": "$WORK_DIR/test/binary_data/ipsec/ipsec_esp_no_payload.dat",
+        "format_name": "EncapsulingSecurityPayload",
+        "source": "$WORK_DIR/../example/ipsec.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "ipsec_esp_pad_length_too_large",
+        "binary": "$WORK_DIR/test/binary_data/ipsec/ipsec_esp_pad_length_too_large.dat",
+        "format_name": "EncapsulingSecurityPayload",
+        "source": "$WORK_DIR/../example/ipsec.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "ipsec_esp_not_aligned",
+        "binary": "$WORK_DIR/test/binary_data/ipsec/ipsec_esp_not_aligned.dat",
+        "format_name": "EncapsulingSecurityPayload",
+        "source": "$WORK_DIR/../example/ipsec.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]
