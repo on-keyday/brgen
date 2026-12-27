@@ -10522,5 +10522,69 @@
         "source": "$WORK_DIR/../example/net/bfd.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "geneve_plain",
+        "binary": "$WORK_DIR/test/binary_data/geneve/geneve_plain.dat",
+        "format_name": "GeneveHeader",
+        "source": "$WORK_DIR/../example/geneve.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "geneve_ipv4_payload",
+        "binary": "$WORK_DIR/test/binary_data/geneve/geneve_ipv4_payload.dat",
+        "format_name": "GeneveHeader",
+        "source": "$WORK_DIR/../example/geneve.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "geneve_options",
+        "binary": "$WORK_DIR/test/binary_data/geneve/geneve_options.dat",
+        "format_name": "GeneveHeader",
+        "source": "$WORK_DIR/../example/geneve.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "geneve_options_max",
+        "binary": "$WORK_DIR/test/binary_data/geneve/geneve_options_max.dat",
+        "format_name": "GeneveHeader",
+        "source": "$WORK_DIR/../example/geneve.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "geneve_reserved_set",
+        "binary": "$WORK_DIR/test/binary_data/geneve/geneve_reserved_set.dat",
+        "format_name": "GeneveHeader",
+        "source": "$WORK_DIR/../example/geneve.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "geneve_wrong_version",
+        "binary": "$WORK_DIR/test/binary_data/geneve/geneve_wrong_version.dat",
+        "format_name": "GeneveHeader",
+        "source": "$WORK_DIR/../example/geneve.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "geneve_wrong_option_length",
+        "binary": "$WORK_DIR/test/binary_data/geneve/geneve_wrong_option_length.dat",
+        "format_name": "GeneveHeader",
+        "source": "$WORK_DIR/../example/geneve.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "geneve_wrong_options_cut",
+        "binary": "$WORK_DIR/test/binary_data/geneve/geneve_wrong_options_cut.dat",
+        "format_name": "GeneveHeader",
+        "source": "$WORK_DIR/../example/geneve.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]
