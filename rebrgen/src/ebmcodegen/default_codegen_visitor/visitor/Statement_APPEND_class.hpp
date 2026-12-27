@@ -21,13 +21,14 @@
 #include "../codegen.hpp"
 DEFINE_VISITOR(Statement_APPEND) {
     using namespace CODEGEN_NAMESPACE;
-    /*here to write the hook*/
+    // The statements of a value that reads the input (`x[i] = input.get()`) come before the store
+    auto reads = ctx.add_writer();
     if (ctx.config().append_visitor) {
         MAYBE(res, ctx.config().append_visitor(ctx));
-        return res;
+        return after_statements_of_value(ctx, std::move(res));
     }
     MAYBE(target_str, ctx.visit(ctx.target));
     MAYBE(value_str, ctx.visit(ctx.value));
 
-    return CODELINE(target_str.to_writer(), ".", ctx.config().append_function, "(", value_str.to_writer(), ")", ctx.config().endof_statement);
+    return after_statements_of_value(ctx, Result(CODELINE(target_str.to_writer(), ".", ctx.config().append_function, "(", value_str.to_writer(), ")", ctx.config().endof_statement)));
 }

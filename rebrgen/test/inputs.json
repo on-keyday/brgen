@@ -14666,5 +14666,29 @@
         "source": "$WORK_DIR/src/test/enum_member_alias.bgn",
         "failure_case": false,
         "hex": true
+    },
+    {
+        "name": "read_into_element",
+        "binary": "$WORK_DIR/test/binary_data/read_into_element/read_into_element.dat",
+        "format_name": "ReadIntoElement",
+        "source": "$WORK_DIR/src/test/read_into_element.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "read_into_element_empty",
+        "binary": "$WORK_DIR/test/binary_data/read_into_element/read_into_element_empty.dat",
+        "format_name": "ReadIntoElement",
+        "source": "$WORK_DIR/src/test/read_into_element.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "read_into_element_short",
+        "binary": "$WORK_DIR/test/binary_data/read_into_element/read_into_element_short.dat",
+        "format_name": "ReadIntoElement",
+        "source": "$WORK_DIR/src/test/read_into_element.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]

@@ -1104,6 +1104,19 @@ namespace ebmcodegen::util {
         return ebmgen::unexpect_error("a cast to a signed integer of {} bits is not supported", bits);
     }
 
+    // A store, with the statements that its value wrote to the writer of the caller (ctx.add_writer())
+    // in front of it: `x[i] = input.get()` reads the input first.
+    template <class Result>
+    ebmgen::expected<Result> after_statements_of_value(auto&& ctx, Result store) {
+        MAYBE(got, ctx.get_writer());
+        if (got.get().empty()) {
+            return store;
+        }
+        auto w = std::move(got.get());
+        w.write(store.to_writer());
+        return Result(std::move(w));
+    }
+
     struct IntegerRange {
         __int128 min = 0;
         __int128 max = 0;
