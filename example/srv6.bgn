@@ -31,15 +31,17 @@ enum EndpointBehavior:
     end_with_usd
     end_with_psp_and_usd
     end_with_usp_and_usd
+    end_with_psp_usp_and_usd
     end_x_with_usd
     end_x_with_psp_and_usd
     end_x_with_usp_and_usd
     end_x_with_psp_usp_and_usd
+    end_t_with_usd
     end_t_with_psp_and_usd
     end_t_with_usp_and_usd
     end_t_with_psp_usp_and_usd
 
     sid_defined_in_rfc8754 = 0x7fff
     reserved_for_private_use_begin = 0x8000
-    reserved_for_private_use_end = 0xfffe
+    reserved_for_private_use_end = 0x87ff
     opaque = 0xffff
