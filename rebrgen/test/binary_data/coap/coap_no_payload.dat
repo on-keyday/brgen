@@ -1,0 +1,1 @@
+40010001 b3666f6f  # GET with one option: a message without a payload has no marker (RFC 7252, 3)

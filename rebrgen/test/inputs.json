@@ -16778,5 +16778,37 @@
         "source": "$WORK_DIR/../example/bgp.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "coap_no_payload",
+        "binary": "$WORK_DIR/test/binary_data/coap/coap_no_payload.dat",
+        "format_name": "COAPPacket",
+        "source": "$WORK_DIR/../example/coap.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "coap_no_options",
+        "binary": "$WORK_DIR/test/binary_data/coap/coap_no_options.dat",
+        "format_name": "COAPPacket",
+        "source": "$WORK_DIR/../example/coap.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "coap_empty_packet",
+        "binary": "$WORK_DIR/test/binary_data/coap/coap_empty_packet.dat",
+        "format_name": "COAPPacket",
+        "source": "$WORK_DIR/../example/coap.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "coap_empty_with_option",
+        "binary": "$WORK_DIR/test/binary_data/coap/coap_empty_with_option.dat",
+        "format_name": "COAPPacket",
+        "source": "$WORK_DIR/../example/coap.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]

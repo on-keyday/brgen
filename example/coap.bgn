@@ -28,32 +28,43 @@ format COAPHeader:
 format COAPPacket:
     header :COAPHeader
     token :[header.token_length]u8
-    options :[..]Option
-    :"\xff"
-    payload :[..]u8
-    payload.length > 0 # nothing after the marker is an error
+    options :[..]OptionOrPayload # a message without a payload ends after its options (3)
+    # nothing comes after the Message ID of an Empty message (4.1)
+    header.code_class != COAPCodeClass.request || header.code_detail != 0 || options.length == 0
 
-format Option:
+# An option, or the Payload Marker (0xFF) and the payload. The payload goes on to the end of the
+# message, so it is always the last element.
+format OptionOrPayload:
     option_delta :u4
     option_length :u4
-    match option_delta:
-        13 => extended_option_delta :u8
-        14 => extended_option_delta :u16
-        15 => error("unexpected marker")
-    match option_length:
-        13 => extended_option_length :u8
-        14 => extended_option_length :u16
-        15 => error("reserved for future but not used")
+    if option_delta == 15:
+        option_length == 15 # any other value is a message format error (3.1)
+        payload :[..]u8
+        payload.length > 0 # a marker without a payload is a message format error (3)
+    else:
+        match option_delta:
+            13 => extended_option_delta :u8
+            14 => extended_option_delta :u16
+        match option_length:
+            13 => extended_option_length :u8
+            14 => extended_option_length :u16
+            15 => error("reserved for future but not used")
+        length ::= option_length == 13 ?
+                    u32(extended_option_length) + 13 :
+                    option_length == 14 ?
+                    u32(extended_option_length) + 269 :
+                    option_length
+        value :[length]u8
+
+    fn is_payload() -> bool:
+        return option_delta == 15
+
+    # 0 for the payload
     fn get_option_delta() -> u32:
         return option_delta == 13 ?
                 u32(extended_option_delta) + 13 :
                 option_delta == 14 ?
                 u32(extended_option_delta) + 269 :
+                option_delta == 15 ?
+                0 :
                 option_delta
-    length ::= option_length == 13 ?
-                u32(extended_option_length) + 13 :
-                option_length == 14 ?
-                u32(extended_option_length) + 269 :
-                option_length
-    value :[length]u8
-
