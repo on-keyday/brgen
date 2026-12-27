@@ -903,9 +903,9 @@ def select_sources(args) -> dict[str, dict[str, list[bytes]]]:
         data = read_input(pl.Path(x["binary"].replace("$WORK_DIR", str(WORK_DIR))), x["hex"])
         sources.setdefault(source, {}).setdefault(x["format_name"], []).append(data)
     for x in json.loads((HERE / "cases/cases.json").read_text()):
-        if args.filter and not re.search(args.filter, f"{x['source']}:{x['format_name']}"):
+        source = str((HERE / "cases" / x["source"]).resolve())  # a file of src/test is given as ../../../src/test/...
+        if args.filter and not re.search(args.filter, f"{pl.Path(source).name}:{x['format_name']}"):
             continue
-        source = str(HERE / "cases" / x["source"])
         sources.setdefault(source, {}).setdefault(x["format_name"], []).extend(map(bytes.fromhex, x["inputs"]))
     return sources
 

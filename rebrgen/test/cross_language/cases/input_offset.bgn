@@ -1,0 +1,21 @@
+# input.offset counts from where the decode or the encode that was called began, also in a
+# nested format and in a subrange. test/inputs.json has only the simplest form.
+input.endian = config.endian.big
+
+format OffsetInner:
+    a :u8
+    copy :[input.offset]u8
+
+format OffsetNested:
+    x :u16
+    inner :OffsetInner
+    end :u8
+    u64(end) == u64(input.offset)
+
+format OffsetSub:
+    len :u8
+    inner :OffsetInner(input = input.subrange(len))
+    tail :OffsetInner
+
+format OffsetLoop:
+    items :[..]OffsetInner

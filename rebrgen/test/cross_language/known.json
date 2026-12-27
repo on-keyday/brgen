@@ -1,6 +1,12 @@
 {
     "differences": [
         {
+            "reason": "the reader of nast2go keeps the input that it has read to reach a field at an offset, and has read more than the decode used",
+            "source": "ntlm.bgn",
+            "kinds": ["consumed bytes"],
+            "variants": ["nast-go-std"]
+        },
+        {
             "reason": "TypeScript without --use-bigint rejects an integer above 2^53",
             "message": "is out of the range a number represents exactly",
             "variants": ["ts", "nast-ts"]
@@ -17,19 +23,19 @@
             "reason": "the bits of a NaN are not kept: Python, JavaScript and Ruby hold a float as a value, which makes a signalling NaN quiet (Ruby also loses the payload of an f32)",
             "source": "float_bits.bgn",
             "kinds": ["encoded bytes"],
-            "variants": ["python", "ts", "ts-bigint", "ruby"]
+            "variants": ["python", "ts", "ts-bigint", "nast-ts", "nast-ts-bigint", "ruby"]
         },
         {
             "reason": "the bits of a NaN are not kept in an array of f16, as in one of f32: an element passes through an f64 in Java and an array of numbers in JavaScript, which makes a signalling NaN quiet",
             "source": "f16_fields.bgn",
             "kinds": ["encoded bytes"],
-            "variants": ["java", "ts", "ts-bigint"]
+            "variants": ["java", "ts", "ts-bigint", "nast-ts", "nast-ts-bigint"]
         },
         {
             "reason": "the bits of a NaN are not kept in an array of f16, as in one of f32: an element passes through an f64 in Java and an array of numbers in JavaScript, which makes a signalling NaN quiet",
             "source": "f16_values.bgn",
             "kinds": ["encoded bytes"],
-            "variants": ["java", "ts", "ts-bigint"]
+            "variants": ["java", "ts", "ts-bigint", "nast-ts", "nast-ts-bigint"]
         },
         {
             "reason": "ebmgen ignores input.xor, with a warning: the payload stays masked",
@@ -87,6 +93,11 @@
             "comment": "same as above",
             "source": "subrange_align.bgn",
             "fields": ["align"]
+        },
+        {
+            "comment": "same as above",
+            "source": "state_and_position.bgn",
+            "fields": ["pad"]
         }
     ]
 }
