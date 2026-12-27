@@ -35,6 +35,11 @@ std::unordered_map<std::uint64_t, std::string> element_scratch;
 std::string current_receiver;
 std::optional<std::string> free_function_receiver;
 std::vector<std::pair<std::string, ebm::StatementRef>> free_function_uses;
+// Constants (VARIABLE_DECL ids) declared in a function (`T ::= 3` in a
+// format, in its decode): Wuffs has no const in a function, so such a constant
+// is a local, declared at the top of the function and given its value where
+// it is declared. See collect_hoisted and variable_decl_custom.
+std::unordered_set<std::uint64_t> local_constants;
 // Set while writing the value of a `pub const` (an enum member or a constant):
 // a const is computed with ideal numbers, where the tilde operators and the
 // typed literal of a shift are rejected. See binary_op_custom.

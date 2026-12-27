@@ -649,8 +649,9 @@ DEFINE_VISITOR(entry_before) {
                     if (!seen.insert(get_id(vctx.item_id)).second) {
                         return {};  // already hoisted (reachable via multiple paths)
                     }
+                    // A constant in a function is a local (local_constants).
                     if (vctx.var_decl.decl_kind() == ebm::VariableDeclKind::CONSTANT) {
-                        return {};  // emitted in place as `pub const`, not hoisted
+                        vctx.config().local_constants.insert(get_id(vctx.item_id));
                     }
                     if (vctx.var_decl.is_reference() &&
                         vctx.get_kind(vctx.var_decl.var_type) == ebm::TypeKind::ARRAY) {
@@ -2859,7 +2860,8 @@ DEFINE_VISITOR(entry_before) {
             return CodeWriter{};
         }
         // Top-level constants become real Wuffs `pub const NAME : type = value`.
-        if (vctx.var_decl.decl_kind() == ebm::VariableDeclKind::CONSTANT) {
+        if (vctx.var_decl.decl_kind() == ebm::VariableDeclKind::CONSTANT &&
+            !vctx.config().local_constants.contains(get_id(vctx.item_id))) {
             auto cname = vctx.identifier();
             // Wuffs only supports scalar (numeric/bool/enum-backed) constants.
             // Array/string/struct constants (e.g. magic byte sequences) have no
