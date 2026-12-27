@@ -1,12 +1,16 @@
+# A VarInt of the protocol: at most 5 octets, and a signed 32-bit integer in two's complement
+# without the ZigZag encoding. `value` has the 32 bits: the uses here are lengths and types,
+# which are not negative.
 format Varint:
-    value :u64
+    value :u32
 
     fn decode():
-        value = 0
         shift := 0
         for:
             v := input.get()
-            value |= u64(v & 0x7f) << shift
+            if shift == 28:
+                v <= 0x0f # the 5th octet is the last one, and has the highest 4 bits
+            value |= u32(v & 0x7f) << shift
             if v < 0x80:
                 return
             shift += 7

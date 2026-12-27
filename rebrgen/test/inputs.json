@@ -16466,5 +16466,69 @@
         "source": "$WORK_DIR/../example/igmp.bgn",
         "failure_case": false,
         "hex": true
+    },
+    {
+        "name": "minecraft_varint_0",
+        "binary": "$WORK_DIR/test/binary_data/minecraft/minecraft_varint_0.dat",
+        "format_name": "Varint",
+        "source": "$WORK_DIR/../example/minecraft.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "minecraft_varint_128",
+        "binary": "$WORK_DIR/test/binary_data/minecraft/minecraft_varint_128.dat",
+        "format_name": "Varint",
+        "source": "$WORK_DIR/../example/minecraft.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "minecraft_varint_max",
+        "binary": "$WORK_DIR/test/binary_data/minecraft/minecraft_varint_max.dat",
+        "format_name": "Varint",
+        "source": "$WORK_DIR/../example/minecraft.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "minecraft_varint_over_32_bits",
+        "binary": "$WORK_DIR/test/binary_data/minecraft/minecraft_varint_over_32_bits.dat",
+        "format_name": "Varint",
+        "source": "$WORK_DIR/../example/minecraft.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "minecraft_varint_6_octets",
+        "binary": "$WORK_DIR/test/binary_data/minecraft/minecraft_varint_6_octets.dat",
+        "format_name": "Varint",
+        "source": "$WORK_DIR/../example/minecraft.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "minecraft_varint_cut",
+        "binary": "$WORK_DIR/test/binary_data/minecraft/minecraft_varint_cut.dat",
+        "format_name": "Varint",
+        "source": "$WORK_DIR/../example/minecraft.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "minecraft_handshake",
+        "binary": "$WORK_DIR/test/binary_data/minecraft/minecraft_handshake.dat",
+        "format_name": "Handshake",
+        "source": "$WORK_DIR/../example/minecraft.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "minecraft_data_cut",
+        "binary": "$WORK_DIR/test/binary_data/minecraft/minecraft_data_cut.dat",
+        "format_name": "Data",
+        "source": "$WORK_DIR/../example/minecraft.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]
