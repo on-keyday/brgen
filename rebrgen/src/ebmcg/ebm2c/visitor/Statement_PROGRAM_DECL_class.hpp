@@ -692,6 +692,7 @@ static inline uint16_t ebm_f32_to_f16(float value) {
                 w.writeln("EBM_U8_TYPE* data_end;");
                 w.writeln("size_t offset;");
                 if (c_ctx.vector_types.size() > 0) {
+                    w.writeln("/* If set, called to write `size` bytes of `data`. It must add the number of bytes it wrote to self->offset, and return 0, or another value to fail. */");
                     w.writeln("int (*emit)(struct EncoderInput* self, const VECTOR_OF(", u8_type, ")* data, size_t size);");
                 }
                 w.writeln("LAST_ERROR_HANDLER;");
