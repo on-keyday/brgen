@@ -104,6 +104,60 @@ fn brgen_unread(reader: anytype, data: []const u8) !void {
 
 )");
     }
+    if (ctx.config().use_whole_input) {
+        w.write_unformatted(R"(// The input from where decode was called. Every byte that was read is kept, for the data
+// that is found by its offset.
+const BrgenWholeInput = struct {
+    source: std.io.AnyReader,
+    allocator: std.mem.Allocator,
+    data: std.ArrayListUnmanaged(u8) = .{},
+    position: usize = 0,
+    const Reader = std.io.GenericReader(*BrgenWholeInput, anyerror, read);
+    fn reader(self: *BrgenWholeInput) Reader {
+        return .{ .context = self };
+    }
+    // Reads until `size` bytes are known, or up to the end.
+    fn fill(self: *BrgenWholeInput, size: usize) anyerror!void {
+        while (self.data.items.len < size) {
+            const old = self.data.items.len;
+            const chunk = try self.data.addManyAsSlice(self.allocator, @min(size - old, 0x10000));
+            const n = self.source.read(chunk) catch |err| {
+                self.data.shrinkRetainingCapacity(old);
+                return err;
+            };
+            self.data.shrinkRetainingCapacity(old + n);
+            if (n == 0) return;
+        }
+    }
+    fn read(self: *BrgenWholeInput, buf: []u8) anyerror!usize {
+        try self.fill(self.position +| buf.len);
+        const n = @min(buf.len, self.data.items.len - self.position);
+        @memcpy(buf[0..n], self.data.items[self.position..][0..n]);
+        self.position += n;
+        return n;
+    }
+    // A copy of `length` bytes, or of all up to the end, at `offset`.
+    fn copyAt(self: *BrgenWholeInput, allocator: std.mem.Allocator, offset: usize, length: ?usize) anyerror![]u8 {
+        const end = if (length) |n| std.math.add(usize, offset, n) catch return error.EndOfStream else std.math.maxInt(usize);
+        try self.fill(end);
+        const size = self.data.items.len;
+        if (offset > size or (length != null and end > size)) return error.EndOfStream;
+        return allocator.dupe(u8, self.data.items[offset..@min(end, size)]);
+    }
+    pub fn getPos(self: *BrgenWholeInput) anyerror!u64 {
+        return self.position;
+    }
+    pub fn getEndPos(self: *BrgenWholeInput) anyerror!u64 {
+        try self.fill(std.math.maxInt(usize));
+        return self.data.items.len;
+    }
+    pub fn seekBy(self: *BrgenWholeInput, amount: i64) anyerror!void {
+        self.position = @intCast(@as(i64, @intCast(self.position)) + amount);
+    }
+};
+
+)");
+    }
     if (ctx.config().use_read_list_helper) {
         // Grows with what was really read: a length far beyond the input ends in
         // error.EndOfStream, not in an allocation of that size.

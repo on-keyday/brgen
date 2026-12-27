@@ -464,7 +464,8 @@ DEFINE_VISITOR(entry_before) {
             return target;
         }
         CodeWriter w;
-        w.write(target.to_writer());
+        const bool whole = kind == ebm::TypeKind::DECODER_INPUT && target.to_string() == ctx.config().whole_input_reader;
+        w.write(whole ? CODE("brgen_whole.reader()") : target.to_writer());
         if (kind == ebm::TypeKind::DECODER_INPUT) {
             w.write(", allocator");
         }
@@ -671,6 +672,9 @@ DEFINE_VISITOR(entry_before) {
             return CodeWriter{};
         }
         auto name = fctx.identifier();
+        if (is_whole_input_field(fctx, fctx.item_id)) {
+            return CODELINE(name, ": *BrgenWholeInput = undefined,");
+        }
         MAYBE(type, ctx.visit(fctx.field_decl.field_type));
         // Determine default value based on type kind
         auto type_kind = fctx.get_kind(fctx.field_decl.field_type);
@@ -1091,6 +1095,42 @@ DEFINE_VISITOR(entry_before) {
     // Creates a sub-stream of fixed length for IO operations.
     // INPUT: read length bytes from parent, create fixedBufferStream, do IO on it
     // OUTPUT: create a buffer, do IO on it, assert length, write to parent
+    config.subrange_offset_is_followed = true;
+    config.whole_input_init_wrapper = [](Context_Statement_ASSIGNMENT& ctx, Result runtime_state, std::string io_) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        ctx.config().use_whole_input = true;
+        ctx.config().whole_input_reader = io_;
+        CodeWriter w;
+        w.writeln("// Some data is found by its offset, which can be before or after the current position. The");
+        w.writeln("// reader is read ahead to that data: afterwards it can be further than the last field.");
+        w.writeln("var brgen_whole = BrgenWholeInput{ .source = if (comptime @TypeOf(", io_, ") == std.io.AnyReader) ", io_, " else ", io_, ".any(), .allocator = allocator };");
+        w.writeln("defer brgen_whole.data.deinit(allocator);");
+        w.writeln(runtime_state.to_writer(), ".whole_input = &brgen_whole;");
+        return w;
+    };
+    config.sub_byte_range_at_offset_wrapper = [](Context_Statement_SUB_BYTE_RANGE& ctx, std::string io_, Result offset, std::optional<Result> length, Result do_io) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        CodeWriter w;
+        w.writeln("{");
+        {
+            auto scope = w.indent_scope();
+            w.writeln("const sub_offset = std.math.cast(usize, ", offset.to_writer(), ") orelse return error.EndOfStream;");
+            if (length) {
+                w.writeln("const sub_len = std.math.cast(usize, ", length->to_writer(), ") orelse return error.EndOfStream;");
+            }
+            w.writeln("const sub_buf = try runtime_state.whole_input.copyAt(allocator, sub_offset, ", length ? "sub_len" : "null", ");");
+            w.writeln("defer allocator.free(sub_buf);");
+            w.writeln("var sub_stream = std.io.fixedBufferStream(sub_buf);");
+            w.writeln("var ", io_, " = sub_stream.reader();");
+            w.writeln("_ = &", io_, ";");
+            w.writeln("const _rs_start = runtime_state.offset;");
+            w.writeln("runtime_state.offset = sub_offset;");
+            w.write(do_io.to_writer());
+            w.writeln("runtime_state.offset = _rs_start;");
+        }
+        w.writeln("}");
+        return w;
+    };
     config.sub_byte_range_wrapper = [&](Context_Statement_SUB_BYTE_RANGE& sctx, std::string io_, std::string parent_io_, Result length_str, Result do_io, bool track_offset) -> expected<Result> {
         CodeWriter w;
         // Use page_allocator as fallback when allocator param is not available (encode functions)
