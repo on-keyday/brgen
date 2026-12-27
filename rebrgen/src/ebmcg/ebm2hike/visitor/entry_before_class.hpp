@@ -284,6 +284,14 @@ DEFINE_VISITOR(entry_before) {
             MAYBE(right, bctx.visit(bctx.right));
             return CODE("!(", left.to_writer(), " == ", right.to_writer(), ")");
         }
+        MAYBE(minus_one_case, remainder_needs_minus_one_case(bctx));
+        if (minus_one_case) {
+            MAYBE(result_type, bctx.visit(bctx.type));
+            MAYBE(left, bctx.visit(bctx.left));
+            MAYBE(right, bctx.visit(bctx.right));
+            bctx.config().use_remainder_helper = true;
+            return CODE(result_type.to_writer(), "(ebmRemainder(int64(", left.to_writer(), "), int64(", right.to_writer(), ")))");
+        }
         MAYBE(comparison, byte_sequence_comparison(bctx, false));
         if (!comparison) {
             return pass;

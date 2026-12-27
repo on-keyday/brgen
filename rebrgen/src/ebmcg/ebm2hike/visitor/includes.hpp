@@ -173,6 +173,15 @@ func ebmFloat64FromBits(v uint64) float64 {
 }
 )";
 
+    // The division for `minimum % -1` stops the program; the remainder is 0 (ADR 0056)
+    constexpr auto remainder_helper = R"(func ebmRemainder(a int64, b int64) int64 {
+	if b == int64(-1) {
+		return int64(0)
+	}
+	return a % b
+}
+)";
+
     constexpr auto bytes_equal_helper = R"(func ebmBytesEqual(a []byte, b []byte) bool {
 	if len(a) != len(b) {
 		return false

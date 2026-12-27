@@ -12,4 +12,5 @@
 bool use_float_bits_helpers = false;
 bool use_bytes_equal_helper = false;
 bool use_length_helper = false;
+bool use_remainder_helper = false;
 bool is_enum_value = false;  // while the value of an enum member is written
