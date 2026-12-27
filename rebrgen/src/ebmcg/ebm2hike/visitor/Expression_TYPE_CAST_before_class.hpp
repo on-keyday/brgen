@@ -100,5 +100,12 @@ DEFINE_VISITOR(Expression_TYPE_CAST_before) {
         return CODE("ebmFloat", std::to_string(float_bits->bits), float_bits->to_float ? "FromBits(" : "Bits(", source.to_writer(), ")");
     }
 
+    // iN of N bits in a wider integer: the sign bit is moved to the top and back
+    MAYBE(extension, sign_extension_of_cast(ctx));
+    if (extension && extension->shift() != 0) {
+        MAYBE(source, ctx.visit(extension->source));
+        return CODE(std::format("(int{0}(uint{0}({1}) << uint{0}({2})) >> int{0}({2}))", extension->storage, source.to_string(), extension->shift()));
+    }
+
     return pass;
 }
