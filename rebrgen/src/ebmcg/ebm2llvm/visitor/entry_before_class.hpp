@@ -378,6 +378,16 @@ namespace ebm2llvm {
         w.get().writeln(f.offset, " = load i64, ptr ", op);
         return f;
     }
+    // *io = { data, size, 0 }
+    void store_stream(auto&& ctx, CodeWriter& w, const std::string& io, const std::string& data, const std::string& size) {
+        const std::pair<const char*, std::string> values[] = {{"ptr", data}, {"i64", size}, {"i64", "0"}};
+        for (size_t i = 0; i < std::size(values); i++) {
+            auto slot = next_tmp(ctx);
+            w.writeln(slot, " = getelementptr inbounds %Stream, ptr ", io, ", i32 0, i32 ", std::to_string(i));
+            w.writeln("store ", values[i].first, " ", values[i].second, ", ptr ", slot);
+        }
+    }
+
     ebmgen::expected<std::string> emit_stream_remaining(auto&& ctx, const std::string& io) {
         MAYBE(f, load_stream_fields(ctx, io));
         MAYBE(w, ctx.get_writer());
@@ -2128,8 +2138,76 @@ DEFINE_VISITOR(entry_before) {
         return w;
     };
 
+    // RuntimeState.whole_input points to a Stream of this function that starts where decode was called
+    config.subrange_offset_is_followed = true;
+    config.whole_input_init_wrapper = [](Context_Statement_ASSIGNMENT& ctx, Result runtime_state, std::string) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        auto init = whole_input_init(ctx, ctx.target, ctx.value);
+        if (!init) {
+            return unexpect_error("llvm: whole_input is not set from the input");
+        }
+        auto added = ctx.add_writer();
+        MAYBE(input, ebm2llvm::var_addr(ctx, init->io));
+        MAYBE(state, ebm2llvm::eval_lvalue(ctx, init->runtime_state));
+        MAYBE(f, ebm2llvm::load_stream_fields(ctx, input));
+        CodeWriter w;
+        w.write(std::move(ctx.get_writer()->get()));
+        ctx.config().function_local_variables.writeln("%whole_input = alloca %Stream");
+        auto data = ebm2llvm::next_tmp(ctx);
+        w.writeln(data, " = getelementptr inbounds i8, ptr ", f.data, ", i64 ", f.offset);
+        auto size = ebm2llvm::next_tmp(ctx);
+        w.writeln(size, " = sub i64 ", f.limit, ", ", f.offset);
+        ebm2llvm::store_stream(ctx, w, "%whole_input", data, size);
+        auto slot = ebm2llvm::next_tmp(ctx);
+        w.writeln(slot, " = getelementptr inbounds %struct.RuntimeState, ptr ", state, ", i32 0, i32 1");
+        w.writeln("store ptr %whole_input, ptr ", slot);
+        return w;
+    };
+    auto read_at_offset = [](Context_Statement_SUB_BYTE_RANGE& ctx) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        CodeWriter w;
+        MAYBE(io, ebm2llvm::var_addr(ctx, ctx.sub_byte_range.io_ref));
+        MAYBE(off_ref, ctx.sub_byte_range.offset());
+        auto whole_slot = ebm2llvm::next_tmp(ctx);
+        w.writeln(whole_slot, " = getelementptr inbounds %struct.RuntimeState, ptr %runtime_state, i32 0, i32 1");
+        auto whole = ebm2llvm::next_tmp(ctx);
+        w.writeln(whole, " = load ptr, ptr ", whole_slot);
+        auto added = ctx.add_writer();
+        MAYBE(f, ebm2llvm::load_stream_fields(ctx, whole));
+        MAYBE(off, ebm2llvm::eval_expr_i64(ctx, off_ref));
+        w.write(std::move(ctx.get_writer()->get()));
+        MAYBE_VOID(off_ok, ebm2llvm::emit_bounds_check(ctx, w, off, f.limit));
+        auto rest = ebm2llvm::next_tmp(ctx);
+        w.writeln(rest, " = sub i64 ", f.limit, ", ", off);
+        auto len = rest;
+        if (!is_subrange_to_end(ctx, ctx.sub_byte_range)) {
+            auto len_added = ctx.add_writer();
+            MAYBE(len_ref, ctx.sub_byte_range.length());
+            MAYBE(len_val, ebm2llvm::eval_expr_i64(ctx, len_ref));
+            w.write(std::move(ctx.get_writer()->get()));
+            len = len_val;
+            MAYBE_VOID(len_ok, ebm2llvm::emit_bounds_check(ctx, w, len, rest));
+        }
+        ctx.config().function_local_variables.writeln(io, " = alloca %Stream");
+        auto data = ebm2llvm::next_tmp(ctx);
+        w.writeln(data, " = getelementptr inbounds i8, ptr ", f.data, ", i64 ", off);
+        ebm2llvm::store_stream(ctx, w, io, data, len);
+        auto rs_slot = ebm2llvm::next_tmp(ctx);
+        w.writeln(rs_slot, " = getelementptr inbounds %struct.RuntimeState, ptr %runtime_state, i32 0, i32 0");
+        auto rs_start = ebm2llvm::next_tmp(ctx);
+        w.writeln(rs_start, " = load i64, ptr ", rs_slot);
+        w.writeln("store i64 ", off, ", ptr ", rs_slot);
+        MAYBE(do_io, ctx.visit(ctx.sub_byte_range.io_statement));
+        w.write(std::move(do_io.to_writer()));
+        w.writeln("store i64 ", rs_start, ", ptr ", rs_slot);
+        return w;
+    };
+
     // sub-range IO: a view Stream over [parent.offset, parent.offset + len)
-    config.sub_byte_range_visitor = [](Context_Statement_SUB_BYTE_RANGE& ctx) -> expected<Result> {
+    config.sub_byte_range_visitor = [read_at_offset](Context_Statement_SUB_BYTE_RANGE& ctx) -> expected<Result> {
+        if (ctx.sub_byte_range.range_type == ebm::SubByteRangeType::seek_bytes && ctx.sub_byte_range.stream_type == ebm::StreamType::INPUT) {
+            return read_at_offset(ctx);
+        }
         CodeWriter w;
         MAYBE(io, ebm2llvm::var_addr(ctx, ctx.sub_byte_range.io_ref));
         MAYBE(parent, ebm2llvm::var_addr(ctx, ctx.sub_byte_range.parent_io_ref));
