@@ -40,18 +40,27 @@ format DNSLabel:
 format DomainName: 
     labels :[]DNSLabel
 
+    # names are 255 octets or less: the label octets and the label length octets (RFC 1035 2.3.4).
+    # The octets up to a pointer are counted; those that the pointer refers to are not.
     fn encode():
+        total := u16(0)
         for i in labels.length:
             output.put(labels[i])
             if available(labels[i].pointer) || u8(labels[i].len) == 0:
                 i + 1 == labels.length
+            if !available(labels[i].pointer):
+                total = total + 1 + u16(labels[i].len)
+                total <= 255
 
     fn decode():
+        total := u16(0)
         for:
             lab := input.get(DNSLabel)
             if available(lab.pointer):
                 labels[labels.length] = lab
                 break
+            total = total + 1 + u16(lab.len)
+            total <= 255
             if u8(lab.len) == 0:
                 labels[labels.length] = lab
                 break

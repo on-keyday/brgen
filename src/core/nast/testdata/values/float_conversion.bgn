@@ -1,0 +1,63 @@
+# A conversion to a floating point type is one of the number, not of the bits. It rounds to the nearest.
+format FromInt:
+    k :u8
+    if k == 0:
+        a :i32
+        single :f32
+        single == f32(a)
+        double :f64
+        double == f64(a)
+    else:
+        b :u8
+        same :f32
+        same == f32(b)
+
+format FromConst:
+    x :f32
+    x > f32(3)
+    x < f32(300)
+
+format Widen:
+    h :f16
+    s :f32
+    s == f32(h)
+    d :f64
+    d == f64(s)
+
+# 64 bits: rounded once.
+format FromWide:
+    text :[8]u8
+    n := u64(text[0]) << 56 | u64(text[1]) << 48 | u64(text[2]) << 40 | u64(text[3]) << 32 | u64(text[4]) << 24 | u64(text[5]) << 16 | u64(text[6]) << 8 | u64(text[7])
+    single :f32
+    single == f32(n)
+
+# A finite value that would become an infinity is a failure. An infinity and a NaN are converted.
+format ToHalf:
+    s :f32
+    h :f16
+    s != s || h == f16(s)
+
+format WideToHalf:
+    d :f64
+    h :f16
+    h == f16(d)
+
+format ToSingle:
+    d :f64
+    s :f32
+    d != d || s == f32(d)
+
+format IntToHalf:
+    k :u8
+    n :i32
+    h :f16
+    k == 1 || h == f16(n)
+
+format SmallToHalf:
+    n :u16
+    h :f16
+    h == f16(n)
+
+format TooLargeConst:
+    h :f16
+    h == f16(65520)

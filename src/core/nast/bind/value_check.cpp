@@ -94,6 +94,51 @@ namespace brgen::nast::bind {
                "; write u", std::to_string(bits), "(", v->text(), ") to compare with ", wrap_const(*v, bits, false).text());
     }
 
+    void ValueCheck::check_bit_cast(Node<BitCast> cast) {
+        auto call = cast.ref(a)->base;
+        if (!call) {
+            return;
+        }
+        auto args = call.ref(a)->arguments;
+        const auto count = std::to_string(args ? args.ref(a)->arguments.size() : 0);
+        auto to = cast.ref(a)->type.as_any<FloatType>();
+        auto target = cast.ref(a)->target;
+        if (!target) {
+            report(call, to ? "from_bits expects 1 argument but got " : "to_bits expects no argument but got ", count);
+            return;
+        }
+        if (!to) {
+            return;
+        }
+        const auto bits = to.ref(a)->bit_size;
+        const auto width = std::to_string(bits);
+        const auto text = unparse_node(a, target);
+        const auto name = "f" + width + ".from_bits";
+        if (to.ref(a)->endian != Endian::unspec) {
+            report(call, "the bits of a value have no byte order; write ", name, "(", text, ")");
+            return;
+        }
+        if (auto v = const_int(a, tables, strip_paren(a, target))) {
+            if (v->negative || (bits < 64 && v->magnitude >> bits != 0)) {
+                report(target, name, "() takes a value of ", width, " bits, and ", v->text(), " does not fit");
+            }
+            return;
+        }
+        auto type = target.ref(a)->type ? strip_wrappers(a, target.ref(a)->type) : Node<Type>{};
+        if (auto u = type.as_any<UnionType>(); u && u.ref(a)->common_type) {
+            type = strip_wrappers(a, u.ref(a)->common_type);
+        }
+        auto from = type.as_any<IntType>();
+        if (from && !from.ref(a)->is_signed && from.ref(a)->bit_size == bits) {
+            return;
+        }
+        std::string got = !type  ? "a value whose type is not known"
+                          : from ? (from.ref(a)->is_signed ? "i" : "u") + std::to_string(from.ref(a)->bit_size)
+                                 : kind_text(type.type());
+        report(target, name, "() takes an unsigned integer of ", width, " bits but got ", got,
+               from ? "; write " + name + "(u" + width + "(" + text + "))" : "");
+    }
+
     void ValueCheck::check_function(Node<Function> fn) {
         auto d = fn.ref(a);
         if (d->return_type && !strip_wrappers(a, d->return_type).as_any<VoidType>()) {
@@ -170,6 +215,9 @@ namespace brgen::nast::bind {
                 }
                 else if (auto as = n.as_any<Assign>(); as && as.ref(a)->op == BinaryOp::assign) {
                     check_store(as.ref(a)->assignee.ref(a)->type, as.ref(a)->value, unparse_node(a, as.ref(a)->assignee));
+                }
+                else if (auto cast = n.as_any<BitCast>()) {
+                    check_bit_cast(cast);
                 }
                 else if (auto call = n.as_any<Call>()) {
                     check_call(call);

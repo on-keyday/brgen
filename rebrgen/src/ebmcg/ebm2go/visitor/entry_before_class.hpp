@@ -650,6 +650,9 @@ DEFINE_VISITOR(entry_before) {
     ctx.config().function_definition_start_wrapper = [&](Result return_type, std::string_view name, CodeWriter params, Context_Statement_FUNCTION_DECL& fctx) -> expected<Result> {
         CodeWriter w;
         std::string_view name_prefix;
+        // the name the user calls, for the accessor list of unictest: a u1 getter or setter is
+        // called through the wrapper of bool that is written here
+        std::string public_name;
         if (is_setter_func(fctx.func_decl.kind)) {
             name_prefix = "Set";
             if (is_nil(fctx.func_decl.name)) {
@@ -661,6 +664,7 @@ DEFINE_VISITOR(entry_before) {
                 if (size->value() == 1) {
                     if (name_prefix == "Set") {
                         name_prefix = "set";
+                        public_name = std::format("Set{}", name);
                         ctx.config().bool_mapped_func.insert(get_id(fctx.item_id));
                         w.writeln("func (", ctx.config().self_value, " *", ctx.identifier(fctx.func_decl.parent_format), ") Set", name, "(value bool) ", ctx.config().function_return_type_separator, " ", return_type.to_writer(), " ", ctx.config().begin_block);
                         {
@@ -695,6 +699,7 @@ DEFINE_VISITOR(entry_before) {
                     }
                     w.writeln("}");
                     ctx.config().bool_mapped_func.insert(get_id(fctx.item_id));
+                    public_name = std::string(name);
                     name = tmp_buffer;
                 }
             }
@@ -761,6 +766,18 @@ DEFINE_VISITOR(entry_before) {
                 emit_name = std::move(combined);
             }
             w.writeln(ctx.config().function_define_keyword, " (", ctx.config().self_value, " *", struct_name, ") ", emit_prefix, emit_name, "(", params, ") ", ctx.config().function_return_type_separator, " ", return_type.to_writer(), " ", ctx.config().begin_block);
+            // the name of a getter or setter, for the accessor list of unictest (accessor_collect.hpp)
+            if (is_getter_func(fctx.func_decl.kind) || is_setter_func(fctx.func_decl.kind)) {
+                fctx.output().accessor_functions[get_id(fctx.item_id)] = ebmcodegen::AccessorName{
+                    .name = public_name.empty() ? std::format("{}{}", emit_prefix, emit_name) : public_name,
+                    .style = "method",
+                    // a getter of a member of a union returns a pointer, nil when the arm is not the
+                    // current one; one that every arm has returns its value
+                    .returns = !is_getter_func(fctx.func_decl.kind)       ? "bool"
+                               : return_type.to_string().starts_with("*") ? "pointer"
+                                                                          : "value",
+                };
+            }
         }
         else {
             w.writeln(ctx.config().function_define_keyword, " ", name_prefix, name, "(", params, ") ", ctx.config().function_return_type_separator, return_type.to_writer(), " ", ctx.config().begin_block);

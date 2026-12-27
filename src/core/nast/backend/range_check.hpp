@@ -16,12 +16,16 @@
 // 効く範囲は import した file の format も含む出力全体。外すと、入らない値は上位の bit が
 // 消えて書かれる (bit 群の mask は残るので、隣の field は壊れない)。長さ、添字、期待値の
 // 検査は外れない。
+//
+// `config.<lang>.native_float_cast` / --native-float-cast も同じ順で読む。式の中の f32(x) / f16(x) を
+// その言語の普通の変換にする (ADR 0058)。有限の値が無限大に丸まる時の検査と、自分で丸める補助が
+// 外れる。f16 は f32 か number で持つので、f16(x) は f32 の値になる。浮動小数 → 整数の検査は残る。
 
 namespace brgen::nast::backend {
 
     // modules[0] が入力の file。import した file に書いた物は効かないので ignored に文を足す。
-    inline expected<bool> no_encode_range_check(Arena& a, const std::vector<Node<Module>>& modules, std::string_view key,
-                                                bool flag, std::vector<std::string>& ignored) {
+    inline expected<bool> check_setting(Arena& a, const std::vector<Node<Module>>& modules, std::string_view key,
+                                        bool flag, std::vector<std::string>& ignored) {
         Node<Metadata> found;
         bool value = flag;
         for (auto& s : modules.front().ref(a)->statements) {

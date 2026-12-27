@@ -1,0 +1,87 @@
+# `/` and `%` round toward zero, and the sign of `%` is the one of the dividend (ADR 0056).
+# The input has the expected quotient and remainder.
+
+format Row8:
+    a :i8
+    b :i8
+    q :i8
+    r :i8
+    q == a / b
+    r == a % b
+
+format Row16:
+    a :i16
+    b :i16
+    q :i16
+    r :i16
+    q == a / b
+    r == a % b
+
+format Row32:
+    a :i32
+    b :i32
+    q :i32
+    r :i32
+    q == a / b
+    r == a % b
+
+format Row64:
+    a :i64
+    b :i64
+    q :i64
+    r :i64
+    q == a / b
+    r == a % b
+
+format DivisionTable:
+    n8 :u8
+    rows8 :[n8]Row8
+    n16 :u8
+    rows16 :[n16]Row16
+    n32 :u8
+    rows32 :[n32]Row32
+    n64 :u8
+    rows64 :[n64]Row64
+
+# the minimum % -1 is 0
+format Remainder:
+    a8 :i8
+    b8 :i8
+    a8 % b8 == 0
+    a32 :i32
+    b32 :i32
+    a32 % b32 == 0
+
+format Remainder64:
+    a64 :i64
+    b64 :i64
+    a64 % b64 == 0
+
+format ByConstant:
+    a :i8
+    q :i8
+    r :i8
+    q == a / -2
+    r == a % -2
+    q == -a / 2
+    a64 :i64
+    q64 :i64
+    q64 == a64 / -10
+
+format DivisionLength:
+    n :u8
+    d :u8
+    x :[n / d]u8
+    m := n
+    m /= d
+    y :[m]u8
+    if d != 0 && n % d == 1:
+        z :u8
+
+format DivisionGuarded:
+    n :i16
+    d :i16
+    if d != 0 && n / d == 2:
+        x :u8
+    if d == 0 || n % d == 1:
+        y :u8

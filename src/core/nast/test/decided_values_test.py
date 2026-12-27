@@ -82,7 +82,20 @@ REJECTED = [(f"format A:\n    x :u8\n    {line}\n", 3 + extra, NEGATIVE + value)
     ("fn f(x :u8):\n    return x\nformat A:\n    x :u8\n", 2,
      "fn f returns a value but has no return type; write the type after the parameters, like `fn f(...) -> u8:`"),
     ("format A:\n    x :u8\n    fn g():\n        return x == 1\n", 4, "like `fn g(...) -> bool:`"),
-]
+] + [(f"format A:\n    s :i32\n    w :u64\n    h :u16\n    r :u32\n    f :f32\n    {line}\n", 7, why) for line, why in [
+    ("f32.from_bits(s) == f", "f32.from_bits() takes an unsigned integer of 32 bits but got i32; write f32.from_bits(u32(s))"),
+    ("f32.from_bits(w) == f", "but got u64; write f32.from_bits(u32(w))"),
+    ("f32.from_bits(h) == f", "but got u16; write f32.from_bits(u32(h))"),
+    ("f32.from_bits(f) == f", "f32.from_bits() takes an unsigned integer of 32 bits but got float type"),
+    ("f32.from_bits(0x100000000) == f", "f32.from_bits() takes a value of 32 bits, and 4294967296 does not fit"),
+    ("f16.from_bits(0x10000) != f16(f)", "f16.from_bits() takes a value of 16 bits, and 65536 does not fit"),
+    ("f32.from_bits(-1) == f", "f32.from_bits() takes a value of 32 bits, and -1 does not fit"),
+    ("fl32.from_bits(r) == f", "the bits of a value have no byte order; write f32.from_bits(r)"),
+    ("fb32.from_bits(r) == f", "the bits of a value have no byte order; write f32.from_bits(r)"),
+    ("f32.from_bits() == f", "from_bits expects 1 argument but got 0"),
+    ("f32.from_bits(r, r) == f", "from_bits expects 1 argument but got 2"),
+    ("f.to_bits(1) == r", "to_bits expects no argument but got 1"),
+]]
 ACCEPTED = "format A:\n    x :i8\n    x == -1\n    fn f():\n        return\n    fn g() -> i8:\n        return -1\n"
 
 

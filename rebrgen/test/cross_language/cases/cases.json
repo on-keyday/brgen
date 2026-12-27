@@ -4,7 +4,7 @@
     {"source": "narrow_overflow.bgn", "format_name": "AddCondition", "inputs": ["ffaa"]},
     {"source": "narrow_overflow.bgn", "format_name": "AddAssert", "inputs": ["ff00"]},
     {"source": "narrow_overflow.bgn", "format_name": "MulU32", "inputs": ["ffffffff"]},
-    {"source": "signed_division.bgn", "format_name": "SignedDivision", "inputs": ["feaa", "ffaa", "fdaa"]},
+    {"source": "signed_division.bgn", "format_name": "SignedDivision", "inputs": ["feaa", "ffaa", "fdaa", "80aa"]},
     {"source": "signed_modulo.bgn", "format_name": "SignedModulo", "inputs": ["ffaa", "fcaa", "feaa"]},
     {"source": "signed_unsigned_compare.bgn", "format_name": "SignedUnsignedCompare", "inputs": ["ffffaa", "0101aa"]},
     {"source": "signed_unsigned_compare.bgn", "format_name": "SignedUnsignedCompare64", "inputs": ["ffffffffffffffffffffffffffffffff0102", "00000000000000010000000000000001aa"]},

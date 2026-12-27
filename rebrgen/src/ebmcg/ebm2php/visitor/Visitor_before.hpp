@@ -18,3 +18,5 @@ std::unordered_map<std::string, std::uint64_t> declared_names;
 // an enum is a backed enum of PHP, or a class of constants when two of its members have the same
 // value (a backed enum does not allow it)
 std::unordered_map<std::uint64_t, bool> backed_enums;
+// a format of the file has a decode: the head of the file says what its arguments are
+bool has_decode = false;

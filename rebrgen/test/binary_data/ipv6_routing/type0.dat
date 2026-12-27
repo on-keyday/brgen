@@ -1,0 +1,7 @@
+# an IPv6 Routing header of type 0 with one address: 8 + Hdr Ext Len * 8 = 24 octets (RFC 8200 4.4)
+3a # Next Header: ICMPv6
+02 # Hdr Ext Len: 2 (16 octets after the first 8)
+00 # Routing Type: 0
+01 # Segments Left: 1
+00 00 00 00 # Reserved
+20 01 0d b8 00 00 00 00 00 00 00 00 00 00 00 01 # Address[1]: 2001:db8::1

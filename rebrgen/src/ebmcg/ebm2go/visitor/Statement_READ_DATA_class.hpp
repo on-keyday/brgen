@@ -336,8 +336,8 @@ DEFINE_VISITOR(Statement_READ_DATA) {
                         w.writeln("} else {");
                         {
                             auto scope = w.indent_scope();
-                            w.writeln("// To mitigate DoS attack, use incremental buffer allocation");
-                            w.writeln("// for more performance, use (assert on DSL or safe-len-limit option) and trust-input-len option");
+                            w.writeln("// A length from the input is not trusted: the bytes are read in steps.");
+                            w.writeln("// A .bgn assertion on the length, --safe-len-limit or --trust-input-len reads them at once.");
                             w.writeln(tempBuf, " := bytes.NewBuffer(nil)");
                             w.writeln("if _, err := io.CopyN(", tempBuf, ", ", io_, ", int64(", size_str, ")); err != nil {");
                             MAYBE_VOID(returned, error_return(w, tempBuf + ".Len() > 0"));

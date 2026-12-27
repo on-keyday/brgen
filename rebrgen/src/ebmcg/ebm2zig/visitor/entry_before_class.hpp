@@ -239,6 +239,21 @@ DEFINE_VISITOR(entry_before) {
             default:
                 break;
         }
+        if (bctx.bop == ebm::BinaryOp::div || bctx.bop == ebm::BinaryOp::mod) {
+            // Zig has no / and % of signed integers: how they round has to be written
+            MAYBE(left_expr, ctx.get(bctx.left));
+            MAYBE(right_expr, ctx.get(bctx.right));
+            if (!ctx.is(ebm::TypeKind::INT, left_expr.body.type) && !ctx.is(ebm::TypeKind::INT, right_expr.body.type)) {
+                return pass;
+            }
+            MAYBE(left, ctx.visit(bctx.left));
+            MAYBE(right, ctx.visit(bctx.right));
+            MAYBE(minus_one, ebmcodegen::util::remainder_needs_minus_one_case(bctx));
+            if (minus_one) {
+                return CODE("(if (", right.to_writer(), " == -1) 0 else @rem(", left.to_writer(), ", ", right.to_writer(), "))");
+            }
+            return CODE(bctx.bop == ebm::BinaryOp::div ? "@divTrunc(" : "@rem(", left.to_writer(), ", ", right.to_writer(), ")");
+        }
         if (bctx.bop != ebm::BinaryOp::left_shift && bctx.bop != ebm::BinaryOp::right_shift) {
             return pass;
         }

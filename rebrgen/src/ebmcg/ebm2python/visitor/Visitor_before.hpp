@@ -21,3 +21,6 @@ bool converts_f32_bits = false;
 std::string property_setter_field;
 // why the failure being generated in such a setter happens (empty: the field is not in the selected branch)
 std::string setter_failure_reason;
+
+// a signed / or % was written: the module needs _bgn_div and _bgn_rem
+bool needs_division_helper = false;

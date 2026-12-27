@@ -1,6 +1,7 @@
 
 
 # Zip file format
+input.endian = config.endian.little
 
 config.export(Zip)
 
@@ -39,8 +40,8 @@ format DosDate:
 
 
 format DosDateTime:
-    date :DosDate
     time :DosTime
+    date :DosDate
 
 enum CompressionMethod:
     :u16
@@ -54,11 +55,10 @@ enum CompressionMethod:
     Deflated = 8
     EnhancedDeflated # this will be 9
     PKWareDCLImploded
-    BZIP2
-    LZMA
-    IBMTERSE
-    IBMLZ77
-    PPMd
+    BZIP2 = 12
+    LZMA = 14
+    IBMTERSE = 18
+    IBMLZ77 = 19
     ZStandard = 93
     Mp3 # this will be 94
     Xz
@@ -83,7 +83,7 @@ format CentralDirEntry:
     diskNumberStart :u16
     internalFileAttributes :u16
     externalFileAttributes :u32
-    relativeOffsetOfLocalHeader :i32
+    relativeOffsetOfLocalHeader :u32
     fileName :[fileNameLength]u8
     # input.subrange(offsetFromCurrentPosition, length?)
     extraField :[..]ExtraField(input = input.subrange(extraFieldLength))

@@ -176,6 +176,16 @@ def normal(v):
     return v
 
 
+def same(got, want):
+    if isinstance(want, dict) and isinstance(got, dict):
+        return got.keys() == want.keys() and all(same(got[k], want[k]) for k in want)
+    if isinstance(want, list) and isinstance(got, list):
+        return len(got) == len(want) and all(map(same, got, want))
+    if isinstance(want, float) and isinstance(got, (int, float)):
+        return float(got) == want  # 大きい数は、少ない桁の整数として書かれてくる
+    return got == want
+
+
 def check(lang, tool, sources, options):
     cases = [(s.stem, *c) for s in sources for c in json.loads(s.with_suffix(".json").read_text(encoding="utf-8"))]
     refused = {(m, f): why for m, f, data, why in cases if data is None}
@@ -207,7 +217,7 @@ def check(lang, tool, sources, options):
     problems = []
     for (module, name, data, want), got in zip([c for c in cases for _ in range(each)], out, strict=True):
         expected = [normal(want), data, len(data) // 2] if want is not None else [None, "", 0]
-        if [normal(got[0]), *got[1:]] != expected:
+        if not same([normal(got[0]), *got[1:]], expected):
             problems.append(f"{module} {name} {data} {options}:\n  got  {got}\n  want {expected}")
     return problems
 

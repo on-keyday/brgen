@@ -32,14 +32,6 @@
             "variants": ["java", "ts", "ts-bigint"]
         },
         {
-            "reason": "the rounding of a signed division is not decided: Python rounds down, the others round to zero",
-            "source": "signed_division.bgn"
-        },
-        {
-            "reason": "the sign of a signed remainder is not decided: Python gives the sign of the divisor, the others the sign of the dividend",
-            "source": "signed_modulo.bgn"
-        },
-        {
             "reason": "ebmgen ignores input.xor, with a warning: the payload stays masked",
             "source": "websocket.bgn",
             "kinds": [

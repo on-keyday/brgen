@@ -6,6 +6,7 @@ import subprocess
 import pathlib
 import json
 
+import unictest_accessor
 import unictest_report
 
 
@@ -64,14 +65,120 @@ def main():
         },
     }
 
+    # The accessor check (script/unictest_accessor.py), std-io only as in Rust: the same
+    # program run again with --accessor copies the decoded object through its getters and
+    # setters into a new one, and prints the result.
+    accessor_structs = unictest_accessor.load(pathlib.Path(TEST_TARGET_FILE).parent / "test_info.json")
+    accessor_entry = unictest_accessor.find_struct(accessor_structs, TEST_TARGET_FORMAT) if accessor_structs else None
+    accessor_skip = None
+    if os.environ.get("UNICTEST_ACCESSOR", "1") == "0":
+        accessor_skip = "turned off (UNICTEST_ACCESSOR=0)"
+    elif OPTION_SET_NAME != "std-io":
+        accessor_skip = f"option set {OPTION_SET_NAME} (std-io only)"
+    elif accessor_structs is None:
+        accessor_skip = "no accessor list in the test info"
+    elif accessor_entry is None:
+        accessor_skip = f"no accessor list of {TEST_TARGET_FORMAT}"
+    accessor_code = None
+    if accessor_skip is None:
+        accessor_code = ACCESSOR_MAIN.replace("__FORMAT__", TEST_TARGET_FORMAT).replace("__ENTRY__", str(accessor_entry["id"]))
+        accessor_code += unictest_accessor.go_code(accessor_structs, accessor_entry)
+
     if OPTION_SET_NAME == "bit-stream":
         write_bit_stream_harness(
             proj_dir, TEST_TARGET_FORMAT, vslow_offset0_only
         )
     else:
-        write_default_harness(proj_dir, TEST_TARGET_FORMAT, OPTION_SET_NAME, io_pattern)
+        write_default_harness(proj_dir, TEST_TARGET_FORMAT, OPTION_SET_NAME, io_pattern, accessor_code is not None)
 
-    build_and_run(proj_dir, TEST_TARGET_FORMAT, INPUT_FILE, OUTPUT_FILE)
+    build_and_run(proj_dir, TEST_TARGET_FORMAT, INPUT_FILE, OUTPUT_FILE, accessor_code, accessor_skip)
+
+
+# The --accessor run of main.go (script/unictest_accessor.py), in accessor.go
+ACCESSOR_MAIN = """package main
+
+import (
+	"bufio"
+	"bytes"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"os"
+	"strconv"
+	"strings"
+)
+
+func accessorMain(inputData []byte, args []string) {
+	var a __FORMAT__
+	if err := a.Read(bytes.NewReader(inputData)); err != nil {
+		accPrintStatus("skipped", "decode -> encode failed")
+		return
+	}
+	var expected bytes.Buffer
+	if err := a.Write(&expected); err != nil {
+		accPrintStatus("skipped", "decode -> encode failed")
+		return
+	}
+	r := &accR{Skipped: map[string]int{}, Failures: []string{}}
+	b := accCopy__ENTRY__(&a, r)
+	var got bytes.Buffer
+	var encodeError *string
+	if err := b.Write(&got); err != nil {
+		text := err.Error()
+		encodeError = &text
+	}
+	accPrint(r, hex.EncodeToString(expected.Bytes()), hex.EncodeToString(got.Bytes()), encodeError)
+	// the calls of the input (unictest_accessor.write_calls_file): `name arg...` per line
+	for i := 0; i+1 < len(args); i++ {
+		if args[i] != "--calls" {
+			continue
+		}
+		f, err := os.Open(args[i+1])
+		if err != nil {
+			return
+		}
+		defer f.Close()
+		encode := func() (string, error) {
+			var out bytes.Buffer
+			if err := a.Write(&out); err != nil {
+				return "", err
+			}
+			return hex.EncodeToString(out.Bytes()), nil
+		}
+		scanner := bufio.NewScanner(f)
+		for scanner.Scan() {
+			words := strings.Fields(scanner.Text())
+			if len(words) == 0 {
+				continue
+			}
+			callArgs := []int64{}
+			for _, w := range words[1:] {
+				n, err := strconv.ParseInt(w, 10, 64)
+				if err != nil {
+					u, _ := strconv.ParseUint(w, 10, 64)
+					n = int64(u)
+				}
+				callArgs = append(callArgs, n)
+			}
+			res := map[string]string{}
+			before, _ := encode()
+			res["before"] = before
+			returned, err := accCall(&a, words[0], callArgs)
+			if err == nil {
+				var after string
+				after, err = encode()
+				res["returned"] = returned
+				res["encoded"] = after
+			}
+			if err != nil {
+				res = map[string]string{"before": before, "error": err.Error()}
+			}
+			out, _ := json.Marshal(res)
+			fmt.Println("CALL_RESULT " + string(out))
+		}
+	}
+}
+"""
 
 
 VSLOW_SHIFTED_SECTION = """	// shifted round-trip: decode/encode each python-shifted input at bit offset k
@@ -298,7 +405,14 @@ def write_bit_stream_harness(proj_dir, format_name, offset0_only):
         f.write(code)
 
 
-def write_default_harness(proj_dir, TEST_TARGET_FORMAT, OPTION_SET_NAME, io_pattern):
+def write_default_harness(proj_dir, TEST_TARGET_FORMAT, OPTION_SET_NAME, io_pattern, accessor=False):
+    # accessorMain is in accessor.go, which is left out (with this call) when it does not compile
+    accessor_branch = """
+	if len(os.Args) > 3 && os.Args[3] == "--accessor" {
+		accessorMain(inputData, os.Args[4:])
+		os.Exit(0)
+	}
+""" if accessor else ""
     with open(proj_dir / "main.go", "w") as f:
         f.write(
             f"""package main
@@ -324,7 +438,7 @@ func main() {{
 		fmt.Fprintf(os.Stderr, "Failed to read input file '%s': %v\\n", inputPath, err)
 		os.Exit(1)
 	}}
-
+{accessor_branch}
 	// Decode
 	var target {TEST_TARGET_FORMAT}
 	{io_pattern[OPTION_SET_NAME]["decode"]}
@@ -359,22 +473,43 @@ func main() {{
         )
 
 
-def build_and_run(proj_dir, TEST_TARGET_FORMAT, INPUT_FILE, OUTPUT_FILE):
+def build_and_run(proj_dir, TEST_TARGET_FORMAT, INPUT_FILE, OUTPUT_FILE, accessor_code=None, accessor_skip=None):
     # Build the Go project
     print("\nBuilding Go project...")
-    result = subprocess.run(
-        [
-            "go",
-            "build",
-            "-o",
-            "test_runner.exe" if os.name == "nt" else "test_runner",
-            ".",
-        ],
-        cwd=proj_dir,
-        capture_output=True,
-        text=True,
-    )
+
+    def build():
+        return subprocess.run(
+            [
+                "go",
+                "build",
+                "-o",
+                "test_runner.exe" if os.name == "nt" else "test_runner",
+                ".",
+            ],
+            cwd=proj_dir,
+            capture_output=True,
+            text=True,
+        )
+
+    compile_error = proj_dir / "accessor_compile_error.txt"
+    if accessor_code is not None:
+        (proj_dir / "accessor.go").write_text(accessor_code, encoding="utf-8")
+    result = build()
+    if result.returncode != 0 and accessor_code is not None:
+        # the check does not compile: keep the decode -> encode check, built without it
+        accessor_error = (result.stdout or "") + (result.stderr or "")
+        (proj_dir / "accessor.go").unlink()
+        main_go = proj_dir / "main.go"
+        text = main_go.read_text(encoding="utf-8")
+        start = text.index("\tif len(os.Args) > 3 && os.Args[3] == \"--accessor\" {")
+        end = text.index("\t}\n", text.index("os.Exit(0)", start)) + 3
+        main_go.write_text(text[:start] + text[end:], encoding="utf-8")
+        result = build()
+        if result.returncode == 0:
+            compile_error.write_text(accessor_error, encoding="utf-8")
     if result.returncode != 0:
+        if os.environ.get("UNICTEST_ACCESSOR", "1") != "0":
+            print("UNICTEST_ACCESSOR: skipped: the generated code does not compile | copied=0 absent=0 skipped=-", flush=True)
         print("Go compilation failed!")
         print(result.stdout)
         print(result.stderr)
@@ -422,6 +557,9 @@ def build_and_run(proj_dir, TEST_TARGET_FORMAT, INPUT_FILE, OUTPUT_FILE):
     if proc.stderr:
         print("--- stderr ---")
         print(proc.stderr)
+
+    unictest_accessor.run_check(proc.returncode, accessor_skip, compile_error,
+                                [executable_path.as_posix(), INPUT_FILE, OUTPUT_FILE], OUTPUT_FILE, r"\S+\.go:\d+:\d+: ")
 
     if proc.returncode != 0:
         print(f"Test executable failed with exit code {proc.returncode}")

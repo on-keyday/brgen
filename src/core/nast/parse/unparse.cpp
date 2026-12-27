@@ -276,10 +276,13 @@ namespace brgen::nast {
                         w.write("self");
                         return;
                     case NodeType::BitCast: {
-                        // 綴りは .bgn の構文には無い。合成した木を印字した
-                        // ときだけ出る (is_little_endian と同じ)。行き先は
-                        // この式自身の型。
                         auto d = e.as<BitCast>().ref(a);
+                        if (d->base) {
+                            expr(d->base);  // f32.from_bits(x) / x.to_bits()
+                            return;
+                        }
+                        // lowering が作った物の綴りは .bgn の構文には無い。合成した木を
+                        // 印字したときだけ出る (is_little_endian と同じ)。行き先はこの式自身の型。
                         w.write("bit_cast<");
                         type(d->type);
                         w.write(">(");

@@ -504,7 +504,7 @@ DEFINE_VISITOR(entry_before) {
                     MAYBE(decl, ctx.get_field<"func_decl">(*decode_fn));
                     MAYBE(extra, extra_params(decl));
                     w.writeln();
-                    w.writeln("// offset: where to start, 0 for the first byte. next: where the next one starts");
+                ctx.config().has_decode = true;  // the head of the file says what the arguments of decode are
                     w.writeln("public static func decode(_ data: [UInt8], at offset: Int = 0", extra.first, ") throws -> (value: ", name, ", next: Int) {");
                     {
                         auto scope2 = w.indent_scope();
@@ -766,6 +766,9 @@ DEFINE_VISITOR(entry_before) {
         CodeWriter w;
         write_generated_banner(ctx, w, "//");
         w.writeln("// Swift 5.5 or later");
+        if (ctx.config().has_decode) {
+            w.writeln("// decode of each format: offset is where to start, 0 for the first byte; next of the result is where the next one starts");
+        }
         w.writeln();
         if (!ctx.flags().no_runtime) {
             w.write_unformatted(std::string(swift_runtime));

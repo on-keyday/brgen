@@ -40,6 +40,11 @@ accessor の確認は、同じ入力でゲッターとセッターを呼ぶ。�
 - 写した数が 0 の時は、`ok` ではなく `skipped` (`nothing copied`) にする。
 - field の無い arm: encode はその arm について何も書かず、tag だけで決まる。そのため、union が未設定の新しい object でも、tag を入れれば encode できる (ebmgen はこの arm に encode の INIT_CHECK を出さない)。
   - 失う物: 値を入れた後で tag を field の無い arm に変えると、残った別の arm の値は黙って捨てられる (encode に書かれず、tag を先に見るゲッターからも見えない)。
+  - if の block (then、elif、else) も、それぞれを 1 つの arm として同じに扱う。
+- 中身が内側の if か match だけの arm: field を書くのは内側の block だけ。そのため、この arm の encode の INIT_CHECK は、自分の先頭ではなく、内側で field を書く各 block の先頭 (内側の INIT_CHECK の前) に出る。
+  - 内側がどの block も選ばない値では、何も書かず、check も無い。
+  - 内側が block を選べば、今までと同じ所で同じ失敗になる。
+  - encode は arm を作らない。確かめるだけで、object を変えない。
 
 ## 手書きの呼び出し (`calls`)
 
@@ -75,12 +80,23 @@ UNICTEST_ACCESSOR: ok|fail|unsupported|skipped: <理由> | copied=N absent=M ski
   - セッターが失敗した。
   - `b` の encode が失敗した。
   - bytes が違った。この時は、写さなかった項目の理由も一緒に出す。
-  - Python では、`a` にある arm を `b` で選ぶセッターが無かった時も fail (`the copy has no arm ...`)。field の無い arm は、選ばなくてよい (下)。
-- Rust で accessor の code が compile できない時は、accessor の code を抜いて建て直す。元の確認はそのまま行い、`fail: compile: <最初の error の行>` を出す。
+  - Python では、`a` にある arm を `b` で選ぶセッターが無かった時も fail (`the copy has no arm ...`)。値を持たない arm (field が無いか、内側の arm も値を持たない) は、選ばなくてよい (上)。
+- Rust と Go で accessor の code が compile できない時は、accessor の code を抜いて建て直す。元の確認はそのまま行い、`fail: compile: <最初の error の行>` を出す。
+- CI の summary (`script/render_unictest_summary.py`) は、runner ごとの表に accessor の ok / fail / unsupported の列を足し、fail の一覧を別に畳んで出す。
 - `UNICTEST_ACCESSOR=0` で accessor の確認を切る。Rust では accessor の code も入れない。時間の比較に使う。
+
+## 言語ごとの事
+
+- Python: getter と setter は property。union の property の getter は、arm が違えば `None` を返す。
+- Rust: getter は `Option` を返し、setter は `Result` を返す。std-io だけ。
+- Go: getter と setter は method (`X()` と `SetX(v) bool`)。std-io だけ。
+  - union の property の getter は、arm が違えば `nil` の pointer を返す (test info の `get_returns` が `pointer`)。
+  - どの arm にもある property で型が 1 つなら、getter は値を返す (`get_returns` が `value`)。arm が今のものでなくても 0 を返すので、getter からは「無い」が分からない。そのため setter が false を返したら、`absent` に数える。`a` にある arm を setter が拒んだ場合は、`b` にその arm が無いので、`b` の encode が失敗するか bytes が違って fail になる。
+  - 内側の arm の accessor で、Go が外の struct に小文字の名前 (`tmp706Data` など) で書く物は、package の外から使えない。外の accessor が同じ field に届くので、`not exported` として写さない。
+  - `calls` の名前は .bgn の名前 (`put_mid`) で書く。Go の method 名 (`PutMid`) は test info の `methods` の `bgn_name` から引く。
 
 ## 見ていない事
 
 - `b` にその arm のセッターを呼んで失敗した時に、`b` が元のまま変わらない事。これは setter_bounds (`test/setter_bounds`) の範囲で、ここでは見ない。
 - セッターが範囲の外の値を拒む事 (同じく setter_bounds と encode_range)。
-- Rust の zero-copy、async、async-zero-copy の option set (試作では std-io だけ。他は `skipped`)。
+- Rust の zero-copy、async、async-zero-copy、Go の slice-io、append-io、bit-stream の option set (std-io だけ。他は `skipped`)。

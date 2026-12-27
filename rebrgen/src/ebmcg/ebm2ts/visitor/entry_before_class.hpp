@@ -1574,8 +1574,12 @@ DEFINE_VISITOR(entry_before) {
         MAYBE(value, ts_render_bigint_not(uctx, *info, uctx.operand));
         return ts_bigint_to_number(uctx, value);
     };
-    config.unary_op_wrapper = [](Context_Expression_UNARY_OP& uctx, Result& operand) -> expected<Result> {
+    config.unary_op_wrapper = [use_bigint](Context_Expression_UNARY_OP& uctx, Result& operand) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
+        // The literal of `-10` has the width of 10, but `x / -10` of an i64 x takes a bigint
+        if (use_bigint && uctx.uop == ebm::UnaryOp::minus_sign && ts_is_bigint_type(uctx, uctx.type) && !ts_is_bigint_expr(uctx, uctx.operand)) {
+            return CODE("(-BigInt(", operand.to_writer(), "))");
+        }
         auto info = ts_int_info(uctx, uctx.type);
         if (uctx.uop != ebm::UnaryOp::bit_not || !info || info->is_signed || info->bits > 32) {
             return pass;

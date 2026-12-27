@@ -49,11 +49,18 @@
 /*DO NOT EDIT ABOVE SECTION MANUALLY*/
 
 #include "../codegen.hpp"
+#include "ebmcodegen/stub/accessor_collect.hpp"
 DEFINE_VISITOR(Statement_STRUCT_DECL_after) {
     using namespace CODEGEN_NAMESPACE;
     /*here to write the hook*/
     auto name = ctx.identifier(ctx.item_id);
     ctx.flags().debug_timing(name.c_str());
+    if (ctx.result && !ctx.struct_decl.has_related_variant()) {
+        // the getters and setters for unictest, after they are written (accessor_collect.hpp). An
+        // arm of a union is not listed: its properties are on the outer struct.
+        MAYBE(accessors, ebmcodegen::util::collect_accessors(ctx));
+        ctx.output().accessors.push_back(std::move(accessors));
+    }
     // Formats written inside this one (`inner :format:`, `x :format Item:`). The program
     // block does not list them, so the enclosing struct emits them after itself.
     auto nested = ctx.struct_decl.nested_types();

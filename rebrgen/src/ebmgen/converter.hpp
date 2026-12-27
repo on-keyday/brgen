@@ -277,16 +277,17 @@ namespace ebmgen {
     struct TypeConverter;
 
     // A condition that must hold before an expression of the user is evaluated: a member of a
-    // union that the data has (AVAILABLE) or an index inside its array. The statement that
+    // union that the data has (AVAILABLE), an index inside its array, or a divisor that is not 0. The statement that
     // evaluates the expression is preceded by `if !(cond) { error }` (decode and encode only).
     struct Guard {
         ebm::ExpressionRef cond;
         std::string message;
         // what the guard is about, to see that a condition the user wrote already makes it true:
-        // available(available_target) or index < index_base.length
+        // available(available_target), index < index_base.length or divisor != 0
         std::shared_ptr<ast::Expr> available_target;
         std::shared_ptr<ast::Expr> index_base;
         std::shared_ptr<ast::Expr> index;
+        std::shared_ptr<ast::Expr> divisor;
     };
 
     struct GuardScope {
@@ -504,6 +505,24 @@ namespace ebmgen {
                 in_bit_group = old;
                 bit_position = end;
             });
+        }
+        // encode: the arms whose blocks hold only an if or a match, outer first. Their union
+        // checks are written at the head of each inner block that writes a field, not at
+        // their own head: an inner match that selects no branch writes nothing and needs no arm.
+        struct DeferredArmCheck {
+            ebm::TypeRef alt_type;
+            ebm::StatementRef function;
+            ebm::ExpressionRef self_ref;
+        };
+        std::vector<DeferredArmCheck> deferred_arm_checks;
+        [[nodiscard]] auto defer_arm_check(DeferredArmCheck check) {
+            deferred_arm_checks.push_back(check);
+            return futils::helper::defer([this]() {
+                deferred_arm_checks.pop_back();
+            });
+        }
+        const std::vector<DeferredArmCheck>& get_deferred_arm_checks() const {
+            return deferred_arm_checks;
         }
         [[nodiscard]] auto enter_struct_bits(bool is_arm) {
             auto old_base = bit_base;

@@ -6058,5 +6058,245 @@
         "source": "$WORK_DIR/../example/ttf.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "guard_free_inside",
+        "binary": "$WORK_DIR/test/binary_data/guard_free/inside.dat",
+        "format_name": "GuardFree",
+        "source": "$WORK_DIR/src/test/guard_free.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "guard_free_outside",
+        "binary": "$WORK_DIR/test/binary_data/guard_free/outside.dat",
+        "format_name": "GuardFree",
+        "source": "$WORK_DIR/src/test/guard_free.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "guard_free_truncated",
+        "binary": "$WORK_DIR/test/binary_data/guard_free/truncated.dat",
+        "format_name": "GuardFree",
+        "source": "$WORK_DIR/src/test/guard_free.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "division_table",
+        "binary": "$WORK_DIR/test/binary_data/division/table.dat",
+        "format_name": "DivisionTable",
+        "source": "$WORK_DIR/src/test/division.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "division_table_wide",
+        "binary": "$WORK_DIR/test/binary_data/division/table_wide.dat",
+        "format_name": "DivisionTable",
+        "source": "$WORK_DIR/src/test/division.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "division_floor",
+        "binary": "$WORK_DIR/test/binary_data/division/floor.dat",
+        "format_name": "DivisionTable",
+        "source": "$WORK_DIR/src/test/division.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "division_zero8",
+        "binary": "$WORK_DIR/test/binary_data/division/zero8.dat",
+        "format_name": "DivisionTable",
+        "source": "$WORK_DIR/src/test/division.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "division_min8",
+        "binary": "$WORK_DIR/test/binary_data/division/min8.dat",
+        "format_name": "DivisionTable",
+        "source": "$WORK_DIR/src/test/division.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "division_zero16",
+        "binary": "$WORK_DIR/test/binary_data/division/zero16.dat",
+        "format_name": "DivisionTable",
+        "source": "$WORK_DIR/src/test/division.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "division_min16",
+        "binary": "$WORK_DIR/test/binary_data/division/min16.dat",
+        "format_name": "DivisionTable",
+        "source": "$WORK_DIR/src/test/division.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "division_zero32",
+        "binary": "$WORK_DIR/test/binary_data/division/zero32.dat",
+        "format_name": "DivisionTable",
+        "source": "$WORK_DIR/src/test/division.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "division_min32",
+        "binary": "$WORK_DIR/test/binary_data/division/min32.dat",
+        "format_name": "DivisionTable",
+        "source": "$WORK_DIR/src/test/division.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "division_zero64",
+        "binary": "$WORK_DIR/test/binary_data/division/zero64.dat",
+        "format_name": "DivisionTable",
+        "source": "$WORK_DIR/src/test/division.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "division_min64",
+        "binary": "$WORK_DIR/test/binary_data/division/min64.dat",
+        "format_name": "DivisionTable",
+        "source": "$WORK_DIR/src/test/division.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "division_remainder",
+        "binary": "$WORK_DIR/test/binary_data/division/remainder.dat",
+        "format_name": "Remainder",
+        "source": "$WORK_DIR/src/test/division.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "division_remainder_wide",
+        "binary": "$WORK_DIR/test/binary_data/division/remainder_wide.dat",
+        "format_name": "Remainder64",
+        "source": "$WORK_DIR/src/test/division.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "division_remainder_zero",
+        "binary": "$WORK_DIR/test/binary_data/division/remainder_zero.dat",
+        "format_name": "Remainder",
+        "source": "$WORK_DIR/src/test/division.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "division_constant",
+        "binary": "$WORK_DIR/test/binary_data/division/constant.dat",
+        "format_name": "ByConstant",
+        "source": "$WORK_DIR/src/test/division.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "division_length",
+        "binary": "$WORK_DIR/test/binary_data/division/length.dat",
+        "format_name": "DivisionLength",
+        "source": "$WORK_DIR/src/test/division.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "division_length_zero",
+        "binary": "$WORK_DIR/test/binary_data/division/length_zero.dat",
+        "format_name": "DivisionLength",
+        "source": "$WORK_DIR/src/test/division.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "division_guarded",
+        "binary": "$WORK_DIR/test/binary_data/division/guarded.dat",
+        "format_name": "DivisionGuarded",
+        "source": "$WORK_DIR/src/test/division.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "division_guarded_zero",
+        "binary": "$WORK_DIR/test/binary_data/division/guarded_zero.dat",
+        "format_name": "DivisionGuarded",
+        "source": "$WORK_DIR/src/test/division.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "division_guarded_min",
+        "binary": "$WORK_DIR/test/binary_data/division/guarded_min.dat",
+        "format_name": "DivisionGuarded",
+        "source": "$WORK_DIR/src/test/division.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "dns_example_com",
+        "binary": "$WORK_DIR/test/binary_data/dns_name/example_com.dat",
+        "format_name": "DNSMessage",
+        "source": "$WORK_DIR/../example/dns.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "dns_answer_pointer",
+        "binary": "$WORK_DIR/test/binary_data/dns_name/answer_pointer.dat",
+        "format_name": "DNSMessage",
+        "source": "$WORK_DIR/../example/dns.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "dns_name_255",
+        "binary": "$WORK_DIR/test/binary_data/dns_name/name_255.dat",
+        "format_name": "DNSQuestion",
+        "source": "$WORK_DIR/../example/dns.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "dns_name_256",
+        "binary": "$WORK_DIR/test/binary_data/dns_name/name_256.dat",
+        "format_name": "DNSQuestion",
+        "source": "$WORK_DIR/../example/dns.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "ipv6_routing_type0",
+        "binary": "$WORK_DIR/test/binary_data/ipv6_routing/type0.dat",
+        "format_name": "Routing",
+        "source": "$WORK_DIR/../example/ip.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "ipv6_routing_type0_short",
+        "binary": "$WORK_DIR/test/binary_data/ipv6_routing/type0_short.dat",
+        "format_name": "Routing",
+        "source": "$WORK_DIR/../example/ip.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "ipv6_routing_type4",
+        "binary": "$WORK_DIR/test/binary_data/ipv6_routing/type4.dat",
+        "format_name": "Routing",
+        "source": "$WORK_DIR/../example/ip.bgn",
+        "failure_case": false,
+        "hex": true
     }
 ]

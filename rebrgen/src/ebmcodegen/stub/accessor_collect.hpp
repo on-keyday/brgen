@@ -204,6 +204,9 @@ namespace ebmcodegen {
                     }
                     AccessorMethod method;
                     method.name = ctx.identifier(method_ref);
+                    if (auto original = ctx.module().get_identifier(method_ref)) {
+                        method.bgn_name = original->body.data;
+                    }
                     for (auto& param_ref : func->params.container) {
                         auto param_type = ctx.template get_field<"param_decl.param_type">(param_ref);
                         if (!param_type) {
@@ -225,6 +228,7 @@ namespace ebmcodegen {
                         item.getter = found->second.name;
                         item.get_style = found->second.style;
                         item.get_name = found->second.name;
+                        item.get_returns = found->second.returns;
                     }
                     else if (item.kind == "property") {
                         item.get_style = "none";

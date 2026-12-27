@@ -1,5 +1,6 @@
 /*license*/
 #include "typer.hpp"
+#include "rewrite.hpp"
 
 #include "../node/util.h"
 
@@ -799,6 +800,66 @@ namespace brgen::nast::bind {
     // 元実装は resolve_io_operation がノードを IOOperation に置き換えてから
     // typing_io_operation (middle/typing.cpp:1381) が型を付けていた。nast は
     // 置き換えず、この場で型だけ付ける。引数の個数・種類の検査はまだしない。
+    Node<Type> Typer::type_of_bit_cast(Node<Call> call) {
+        auto ma = call.ref(a)->callee.as_any<MemberAccess>();
+        if (!ma || !ma.ref(a)->member) {
+            return nullref;
+        }
+        const std::string name = ma.ref(a)->member.ref(a)->identifier;
+        auto args = call.ref(a)->arguments;
+        const std::size_t count = args ? args.ref(a)->arguments.size() : 0;
+        auto base = ma.ref(a)->base;
+        auto lit = base.as_any<TypeLiteral>();
+        if (lit && name == "from_bits") {
+            auto to = lit.ref(a)->literal.as_any<FloatType>();
+            if (!to) {
+                return nullref;
+            }
+            bit_casts_.push_back({call, count == 1 ? args.ref(a)->arguments[0].ref(a)->value : Node<Expr>{}});
+            return to;
+        }
+        if (lit || name != "to_bits") {
+            return nullref;
+        }
+        auto from = type_of_expr(base);
+        from = from ? strip_wrappers(a, from) : from;
+        if (auto u = from.as_any<UnionType>()) {
+            resolve_union_type(u);
+            from = u.ref(a)->common_type ? strip_wrappers(a, u.ref(a)->common_type) : Node<Type>{};
+        }
+        auto fl = from.as_any<FloatType>();
+        if (!fl) {
+            return nullref;  // format の fn か、間違い
+        }
+        const auto bits = fl.ref(a)->bit_size;
+        auto t = a.make<IntType>(call.ref(a).loc());
+        t->bit_size = bits;
+        t->is_signed = false;
+        t->endian = Endian::unspec;
+        bit_casts_.push_back({call, count == 0 ? base : Node<Expr>{}});
+        return t;
+    }
+
+    void Typer::replace_bit_casts(const std::vector<Node<Module>>& modules) {
+        if (bit_casts_.empty()) {
+            return;
+        }
+        std::unordered_map<std::uint32_t, Node<BitCast>> repl;
+        for (auto& c : bit_casts_) {
+            auto bc = a.make<BitCast>(c.call.ref(a).loc());
+            bc->type = c.call.ref(a)->type;
+            bc->base = c.call;
+            bc->target = c.target;
+            repl.emplace(c.call.id(), bc);
+        }
+        bit_casts_.clear();
+        Rewriter<Node<BitCast>> rw{a, repl};
+        for (auto& mod : modules) {
+            rw.run(mod);
+        }
+        walk_tables(a, tables, [&](NodeAny n) { rw.run(n); });
+    }
+
     Node<Type> Typer::type_of_stream_call(Node<Call> call) {
         auto d = call.ref(a);
         auto ma = d->callee.as_any<MemberAccess>();
@@ -1057,7 +1118,10 @@ namespace brgen::nast::bind {
                     type_of_expr(arg.ref(a)->value);
                 }
             }
-            result = type_of_stream_call(call);
+            result = type_of_bit_cast(call);
+            if (!result) {
+                result = type_of_stream_call(call);
+            }
             if (!result) {
                 result = type_of_decode_call(call);
             }

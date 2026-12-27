@@ -28,20 +28,38 @@ DEFINE_VISITOR(Statement_BLOCK_before) {
     if (in_place) {
         return std::move(*in_place);
     }
-    if (!ctx.config().free_scopes.contains(get_id(ctx.item_id))) {
+    if (!ctx.config().on_destructor_generation()) {
         return pass;
     }
-    auto outer = std::exchange(ctx.config().deferred_frees, {});
+    const bool is_scope = ctx.config().free_scopes.contains(get_id(ctx.item_id));
+    CodeWriter outer;
+    if (is_scope) {
+        outer = std::exchange(ctx.config().deferred_frees, {});
+        ctx.config().outer_frees.push_back(&outer);
+    }
+    auto outer_guards = std::exchange(ctx.config().pending_guards, {});
     CodeWriter w;
     for (const auto& ref : ctx.block.container) {
+        auto guards = std::exchange(ctx.config().pending_guards, {});
         MAYBE(stmt, ctx.visit(ref));
+        if (auto& guard = ctx.config().pending_guards; !guard.empty()) {
+            guards.write(std::move(guard));
+            guard = std::move(guards);
+            continue;
+        }
+        if (has_code(stmt.to_string())) {
+            w.write(std::move(guards));
+        }
         const auto kind = ctx.get_kind(ref);
-        if (kind == ebm::StatementKind::RETURN || kind == ebm::StatementKind::ERROR_RETURN) {
+        if (is_scope && (kind == ebm::StatementKind::RETURN || kind == ebm::StatementKind::ERROR_RETURN)) {
             w.write(std::exchange(ctx.config().deferred_frees, {}));
         }
         w.write(stmt.to_writer());
     }
-    w.write(std::exchange(ctx.config().deferred_frees, std::move(outer)));
+    ctx.config().pending_guards = std::move(outer_guards);
+    if (is_scope) {
+        ctx.config().outer_frees.pop_back();
+        w.write(std::exchange(ctx.config().deferred_frees, std::move(outer)));
+    }
     return w;
 }
-

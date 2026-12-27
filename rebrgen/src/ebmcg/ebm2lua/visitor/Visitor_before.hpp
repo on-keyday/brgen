@@ -15,3 +15,5 @@ std::unordered_set<std::uint64_t> global_variables;
 std::vector<std::string> toplevel_names;
 // a value of an f32 field is converted from or to its bits
 bool converts_f32_bits = false;
+// a format of the file has a decode: the head of the file says what its arguments are
+bool has_decode = false;

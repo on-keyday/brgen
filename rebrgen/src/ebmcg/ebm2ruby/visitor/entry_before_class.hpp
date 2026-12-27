@@ -144,6 +144,20 @@ DEFINE_VISITOR(entry_before) {
 
     // Enums are modules (not callables), so `EnumName(value)` would invoke a method.
     // Casting an int to an enum is a no-op in Ruby — just return the source expression.
+    config.binary_op_wrapper = [](Context_Expression_BINARY_OP& ctx, Result& left, Result& right) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        MAYBE(truncating, needs_truncating_division(ctx));
+        if (!truncating) {
+            return pass;
+        }
+        // `/` and `%` round down
+        if (ctx.bop == ebm::BinaryOp::mod) {
+            return CODE("(", left.to_writer(), ").remainder(", right.to_writer(), ")");
+        }
+        ctx.config().needs_division_helper = true;
+        return CODE("_bgn_div(", left.to_writer(), ", ", right.to_writer(), ")");
+    };
+
     config.type_cast_custom = [](Context_Expression_TYPE_CAST& ctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         MAYBE(low_bits, low_bits_of_cast(ctx, [&](ebm::ExpressionRef source) { return ctx.visit(source); }));
@@ -395,6 +409,15 @@ end
             // unpack and pack convert between f32 and the f64 that a Float is
             w.writeln("# A NaN in an f32 field loses its sign and payload: encode writes 0x7fc00000.");
             w.writeln();
+        }
+        if (ctx.config().needs_division_helper) {
+            w.write_unformatted(R"(def _bgn_div(a, b)
+    # toward zero; / rounds down
+    q = a.abs / b.abs
+    return (a < 0) == (b < 0) ? q : -q
+end
+
+)");
         }
         if (ctx.config().needs_can_read_helper) {
             w.write_unformatted(R"(def _bgn_can_read(stream, size)

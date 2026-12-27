@@ -54,6 +54,8 @@ namespace ebmcodegen {
         bool debug_unimplemented = false;
         // leave out the ENCODE_INT_RANGE checks (see util::no_encode_range_check)
         bool no_encode_range_check = false;
+        // write the division of the language as it is (see util::native_division)
+        bool native_division = false;
 
         std::string_view dump_test_file;
         std::string_view dump_test_separator;
@@ -92,6 +94,7 @@ namespace ebmcodegen {
             ctx.VarBool(&debug_unimplemented, "debug-unimplemented", "debug unimplemented node (for debug)");
             ctx.VarBool(&timing, "timing", "show timing info (for debug)");
             ctx.VarBool(&no_encode_range_check, "no-encode-range-check", "do not check that an integer fits its field before encode writes it (faster; a value that does not fit loses its upper bits). config.<lang>.no_encode_range_check in the .bgn comes first");
+            ctx.VarBool(&native_division, "native-division", "write / and % of signed integers as the ones of the language (faster in Python, Ruby and Lua, where they round down and not toward zero). config.<lang>.native_division in the .bgn comes first");
             ctx.VarBoolFunc(&source_map, "source-map", "Generates WebPlayground/API Server compatible source-map output (same as --test-info - --test-separator \"############\")", [&](bool flag, auto) {
                 if (flag) {
                     dump_test_file = "-";

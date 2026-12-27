@@ -28,6 +28,7 @@
 //   Index         base の配列型の要素型
 //   Range         RangeType。基底は両端の共通型
 //   Cast          変換先の型。内側の Call にも同じ型を付ける
+//   BitCast       f32.from_bits(x) は f32、x.to_bits() は同じ幅の符号なし整数。Call から差し替える
 //   Call          呼ぶ先の FunctionType の戻り値。callee が enum / format なら
 //                 cast (元実装の call_to_cast) としてその型
 //   If/Match/Cond 分岐の型をリテラル寄せしてから比べ、揃えばその型、
@@ -125,6 +126,15 @@ namespace brgen::nast::bind {
         // K.decode(bytes)。K が format の名前なら「K、または失敗」(FallibleType)。
         // K の値の `.decode` や、format でない物の名前は nullref。
         Node<Type> type_of_decode_call(Node<Call> call);
+        // f32.from_bits(x) と x.to_bits() (ADR 0058)。違う呼び出しは nullref。
+        Node<Type> type_of_bit_cast(Node<Call> call);
+        struct BitCastCall {
+            Node<Call> call;
+            Node<Expr> target;  // 引数の数が違えば空 (bind/value_check が断る)
+        };
+        std::vector<BitCastCall> bit_casts_;
+        // 型付けで見つけた呼び出しを BitCast に差し替える。全部の Module の型付けの後に呼ぶ。
+        void replace_bit_casts(const std::vector<Node<Module>>& modules);
         Node<Type> type_of_binary(Node<Binary> b);
         Node<Type> type_of_conditional(Node<ConditionalExpr> c);
         // ブロックの値。最後の文が式ならその型。

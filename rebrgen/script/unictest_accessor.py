@@ -312,14 +312,27 @@ def python_copy(structs, a, sid, result):
         result.copied += 1
     if properties and not present:
         result.skip("union with no property present")
-    # an arm that the copy did not select: no setter makes it. An arm without fields needs
-    # none, as encode writes nothing of it and the tag alone selects it.
+    # an arm that the copy did not select: no setter makes it. An arm that holds no value needs
+    # none, as encode writes nothing of it and the tag alone selects it (or checks it only in
+    # its inner arms).
     for it in struct["items"]:
         if it["type"] == "union" and it["kind"] != "property" and it["get_style"] == "field":
             held = getattr(a, it["get_name"], None)
-            if held is not None and vars(held) and getattr(b, it["get_name"], None) is None:
+            if held is not None and python_arm_holds_value(held) and getattr(b, it["get_name"], None) is None:
                 result.fail(f"the copy has no arm {type(held).__name__} of {it['get_name']}: no setter made it")
     return b
+
+
+def python_arm_holds_value(arm):
+    """Whether an arm of a union holds a value: a field, or an inner arm that holds one."""
+    prefix = type(arm).__qualname__ + "."
+    for value in vars(arm).values():
+        if value is None:
+            continue  # an inner union that is not set
+        if type(value).__qualname__.startswith(prefix) and not python_arm_holds_value(value):
+            continue  # an inner arm without a value
+        return True
+    return False
 
 
 def python_convert(structs, value, type_, result):
@@ -463,4 +476,252 @@ def rust_code(structs, crate, entry=None):
         lines.append("        b")
         lines.append("    }")
     lines.append("}")
+    return "\n".join(lines) + "\n"
+
+
+# ---------------------------------------------------------------- the second process
+
+def run_check(first_returncode, skip, compile_error, command, output_file, error_line=r"\s*error\b"):
+    """Runs the accessor check of a compiled program in a second process and prints its line.
+
+    command: the program and its arguments before `--accessor`. compile_error: the file in which
+    the harness saved the errors of the program with the accessor code, when it did not compile
+    (it was built again without that code). error_line: a regular expression of the first line
+    of an error of the compiler. The result does not change the exit code.
+    """
+    import os
+    import subprocess
+    import time
+    import unictest_report
+
+    if os.environ.get("UNICTEST_ACCESSOR", "1") == "0":
+        return
+    if first_returncode != 0:
+        print("UNICTEST_ACCESSOR: skipped: the decode -> encode check failed | copied=0 absent=0 skipped=-", flush=True)
+        return
+    if skip is not None:
+        print(f"UNICTEST_ACCESSOR: skipped: {skip} | copied=0 absent=0 skipped=-", flush=True)
+        return
+    compile_error = pl.Path(compile_error)
+    if compile_error.exists():
+        text = compile_error.read_text(encoding="utf-8")
+        errors = [ln.strip() for ln in text.splitlines() if re.match(error_line, ln)]
+        reason = errors[0] if errors else unictest_report.pick_line(text)
+        print(f"UNICTEST_ACCESSOR: fail: compile: {reason} | copied=0 absent=0 skipped=-", flush=True)
+        return
+    start = time.monotonic()
+    command = list(command) + ["--accessor"]
+    calls = find_calls(os.environ["UNICTEST_ORIGINAL_WORK_DIR"], os.environ["UNICTEST_INPUT_NAME"])
+    if calls:
+        calls_file = output_file + ".calls"
+        write_calls_file(calls, calls_file)
+        command += ["--calls", calls_file]
+    proc = subprocess.run(command, capture_output=True, text=True)
+    line = report_from_output(proc.stdout or "", calls)
+    if line is None:
+        reason = unictest_report.pick_line(proc.stderr or proc.stdout) or "no result"
+        line = f"UNICTEST_ACCESSOR: fail: the accessor run stopped (exit {proc.returncode}): {reason} | copied=0 absent=0 skipped=-"
+    print(f"{line} | seconds={time.monotonic() - start:.2f}", flush=True)
+
+
+# ---------------------------------------------------------------- go
+
+GO_PRELUDE = r"""
+// the accessor check of unictest (script/unictest_accessor.py)
+
+type accR struct {
+	Copied   int            `json:"copied"`
+	Absent   int            `json:"absent"`
+	Skipped  map[string]int `json:"skipped"`
+	Failures []string       `json:"failures"`
+}
+
+func (r *accR) skip(reason string) { r.Skipped[reason]++ }
+func (r *accR) fail(text string)   { r.Failures = append(r.Failures, text) }
+
+func accCloneSlice[E any](s []E) []E {
+	if s == nil {
+		return nil
+	}
+	return append([]E{}, s...)
+}
+
+func accMapSlice[E any](s []E, f func(*E) E) []E {
+	if s == nil {
+		return nil
+	}
+	o := make([]E, len(s))
+	for i := range s {
+		o[i] = f(&s[i])
+	}
+	return o
+}
+
+func accPrint(r *accR, expected, got string, encodeError *string) {
+	out, _ := json.Marshal(struct {
+		*accR
+		Expected    string  `json:"expected"`
+		Got         string  `json:"got"`
+		EncodeError *string `json:"encode_error"`
+	}{r, expected, got, encodeError})
+	fmt.Println("ACCESSOR_RESULT " + string(out))
+}
+
+func accPrintStatus(status, reason string) {
+	out, _ := json.Marshal(map[string]string{"status": status, "reason": reason})
+	fmt.Println("ACCESSOR_RESULT " + string(out))
+}
+"""
+
+GO_INTS = {8: "8", 16: "16", 32: "32", 64: "64"}
+
+
+def go_type(structs, type_):
+    """The Go type of a type descriptor (only what a closure over the elements of an array needs)."""
+    sid = struct_ref(type_)
+    if sid is not None:
+        return structs[sid]["name"]
+    rid = recursive_ref(type_)
+    if rid is not None:
+        return structs[rid]["name"]
+    m = re.fullmatch(r"array(\d+):(.*)", type_)
+    if m:
+        return f"[{m.group(1)}]{go_type(structs, m.group(2))}"
+    if type_.startswith("vector:"):
+        return "[]" + go_type(structs, type_[len("vector:"):])
+    if type_.startswith("optional:"):
+        return "*" + go_type(structs, type_[len("optional:"):])
+    m = re.fullmatch(r"([uif])(\d+)", type_)
+    if m:
+        bits = next(b for b in (8, 16, 32, 64) if b >= int(m.group(2)))
+        return {"u": "uint", "i": "int", "f": "float"}[m.group(1)] + str(bits if m.group(1) != "f" else max(bits, 32))
+    if type_ == "bool":
+        return "bool"
+    raise ValueError(f"no Go type for {type_}")
+
+
+def go_convert(structs, var, type_, depth=0):
+    """A Go expression of a copy of the value in the variable var (addressable)."""
+    sid = struct_ref(type_)
+    if sid is not None:
+        return f"accCopy{sid}(&{var}, r)"
+    rid = recursive_ref(type_)
+    if rid is not None:
+        # Go holds a struct in itself behind a pointer in the arm, but its getter and setter
+        # take the value
+        return f"accCopy{rid}(&{var}, r)"
+    inner = element_type(type_)
+    if inner is not None and holds_struct(inner):
+        e = f"e{depth}"
+        elem_type = go_type(structs, inner)
+        if type_.startswith("vector:"):
+            return f"accMapSlice({var}, func({e} *{elem_type}) {elem_type} {{ return {go_convert(structs, '(*' + e + ')', inner, depth + 1)} }})"
+        if type_.startswith("array"):
+            i = f"i{depth}"
+            return (f"func() (o {go_type(structs, type_)}) {{ for {i} := range {var} {{ o[{i}] = "
+                    f"{go_convert(structs, var + '[' + i + ']', inner, depth + 1)} }}; return }}()")
+        if type_.startswith("optional:"):
+            return f"func() *{elem_type} {{ if {var} == nil {{ return nil }}; c := {go_convert(structs, '(*' + var + ')', inner, depth + 1)}; return &c }}()"
+    if type_.startswith("vector:"):
+        return f"accCloneSlice({var})"
+    return var
+
+
+def go_calls_code(struct):
+    """A dispatcher of the methods of the struct whose parameters are integers or bools."""
+    ty = struct["name"]
+    lines = [f"func accCall(a *{ty}, name string, args []int64) (string, error) {{", "\tswitch name {"]
+    for m in struct.get("methods", []):
+        args = []
+        for i, p in enumerate(m["params"]):
+            if p == "bool":
+                args.append(f"args[{i}] != 0")
+            elif re.fullmatch(r"[ui]\d+", p) and int(p[1:]) <= 64:
+                args.append(f"{go_type({}, p)}(args[{i}])")
+            else:
+                args = None
+                break
+        if args is None:
+            continue
+        names = [m["name"]] + ([m["bgn_name"]] if m.get("bgn_name") and m["bgn_name"] != m["name"] else [])
+        lines.append(f"\tcase {', '.join(json.dumps(n) for n in names)}:")
+        lines.append(f"\t\tif len(args) != {len(m['params'])} {{ return \"\", fmt.Errorf(\"{len(m['params'])} arguments\") }}")
+        call = f"a.{m['name']}({', '.join(args)})"
+        if m["returns"] == "other:VOID":
+            lines.append(f"\t\t{call}")
+            lines.append("\t\treturn \"()\", nil")
+        else:
+            lines.append(f"\t\treturn fmt.Sprint({call}), nil")
+    lines += ["\t}", "\treturn \"\", fmt.Errorf(\"no function %s (or its parameters are not integers)\", name)", "}"]
+    return "\n".join(lines) + "\n"
+
+
+def go_code(structs, entry):
+    """The copy functions of all the structs, and the dispatcher of the calls on entry."""
+    lines = [GO_PRELUDE, go_calls_code(entry)]
+    for sid, struct in structs.items():
+        ty = struct["name"]
+        lines.append(f"func accCopy{sid}(a *{ty}, r *accR) {ty} {{")
+        lines.append(f"\tvar b {ty}")
+        has_properties = any(it["kind"] == "property" for it, action, _ in plan(struct) if action != "skip")
+        if has_properties:
+            lines.append("\tproperties, present := 0, 0")
+        for it, action, reason in plan(struct):
+            if action in ("copy", "set_vector") and any(n[:1].islower() for n in (it["get_name"], it["set_name"])):
+                # not the API of the package: the accessors of an inner arm that Go writes on the
+                # outer struct for its own use, whose properties the outer accessors also reach
+                action, reason = "skip", "not exported"
+            if action in ("skip", "derived"):
+                lines.append(f"\tr.skip({json.dumps(reason)})")
+                continue
+            get = f"a.{it['get_name']}()" if it["get_style"] == "method" else f"a.{it['get_name']}"
+            setter = it["set_name"]
+            lines.append("\t{")
+            lines.append(f"\t\tv := {get}")
+            pointer = it["kind"] == "property" and it.get("get_returns") != "value"
+            if pointer:
+                # the getter returns a pointer: nil when the arm is not the current one
+                lines.append("\t\tproperties++")
+                lines.append("\t\tif v == nil {")
+                lines.append("\t\t\tr.Absent++")
+                lines.append("\t\t} else {")
+                lines.append("\t\t\tpresent++")
+                lines.append("\t\t\tw := *v")
+                value = go_convert(structs, "w", it["type"])
+                if it["type"] == "u1":
+                    # the setter of one bit takes a bool (a wrapper of the setter of uint8), but
+                    # the getter of a member of a union returns *uint8
+                    value = "w != 0"
+                indent = "\t\t\t"
+            else:
+                value = go_convert(structs, "v", it["type"])
+                indent = "\t\t"
+            if it["set_style"] == "method" and it["kind"] == "property" and not pointer:
+                # a getter of a value (one type in all the arms) gives the zero value also when its
+                # arm is not the current one: the setter, which looks at the tag, tells which. A
+                # setter that refuses an arm that `a` holds leaves it out of `b`, and the encode
+                # of `b` then fails or differs.
+                lines.append(f"{indent}if {setter}Ok := b.{setter}({value}); !{setter}Ok {{")
+                lines.append(f"{indent}\tr.Absent++")
+                lines.append(f"{indent}}} else {{")
+                lines.append(f"{indent}\tr.Copied++")
+                lines.append(f"{indent}}}")
+            elif it["set_style"] == "method":
+                lines.append(f"{indent}if {setter}Ok := b.{setter}({value}); !{setter}Ok {{")
+                lines.append(f"{indent}\tr.fail({json.dumps('setter ' + setter + ' returned false')})")
+                lines.append(f"{indent}}} else {{")
+                lines.append(f"{indent}\tr.Copied++")
+                lines.append(f"{indent}}}")
+            else:
+                lines.append(f"{indent}b.{setter} = {value}")
+                lines.append(f"{indent}r.Copied++")
+            if pointer:
+                lines.append("\t\t}")
+            lines.append("\t}")
+        if has_properties:
+            lines.append("\tif properties > 0 && present == 0 {")
+            lines.append("\t\tr.skip(\"union with no property present\")")
+            lines.append("\t}")
+        lines.append("\treturn b")
+        lines.append("}")
     return "\n".join(lines) + "\n"

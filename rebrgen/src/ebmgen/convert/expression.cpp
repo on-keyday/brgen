@@ -1,5 +1,7 @@
 #include "../converter.hpp"
+#include "../guard_message.hpp"
 #include <core/ast/tool/constant.h>
+#include <core/ast/tool/eval.h>
 #include <core/ast/tool/ident.h>
 #include "core/ast/node/ast_enum.h"
 #include "core/ast/node/base.h"
@@ -471,12 +473,25 @@ namespace ebmgen {
         return int_type && !int_type->is_signed && int_type->bit_size && *int_type->bit_size <= 64;
     }
 
-    // whether `cond` being true makes the guard true (`available(x) && ..`, `i < a.length && ..`)
+    static bool is_zero_literal(const std::shared_ptr<ast::Expr>& e) {
+        auto lit = ast::as<ast::IntLiteral>(strip_paren(e));
+        return lit && lit->parse_as<std::uint64_t>() == std::uint64_t(0);
+    }
+
+    // `d <op> 0` or `0 <op> d`
+    static bool compares_with_zero(const ast::Binary* b, ast::BinaryOp op, const std::shared_ptr<ast::Expr>& d) {
+        return b->op == op && ((same_ast(b->left, d) && is_zero_literal(b->right)) || (is_zero_literal(b->left) && same_ast(b->right, d)));
+    }
+
+    // whether `cond` being true makes the guard true (`available(x) && ..`, `i < a.length && ..`, `d != 0 && ..`)
     static bool implies_guard(std::shared_ptr<ast::Expr> cond, const Guard& g) {
         cond = strip_paren(cond);
         if (auto b = ast::as<ast::Binary>(cond)) {
             if (b->op == ast::BinaryOp::logical_and) {
                 return implies_guard(b->left, g) || implies_guard(b->right, g);
+            }
+            if (g.divisor) {
+                return compares_with_zero(b, ast::BinaryOp::not_equal, g.divisor);
             }
             if (g.index && b->op == ast::BinaryOp::less) {
                 // a signed index also needs 0 <= index, which this does not say
@@ -501,6 +516,10 @@ namespace ebmgen {
         }
         if (auto b = ast::as<ast::Binary>(cond); b && b->op == ast::BinaryOp::logical_or) {
             return implies_guard_when_false(b->left, g) || implies_guard_when_false(b->right, g);
+        }
+        // `d == 0 || n / d`
+        if (auto b = ast::as<ast::Binary>(cond); b && g.divisor) {
+            return compares_with_zero(b, ast::BinaryOp::equal, g.divisor);
         }
         // `i >= a.length || a[i]`: false is `i < a.length`
         if (auto b = ast::as<ast::Binary>(cond); b && g.index && b->op == ast::BinaryOp::grater_or_eq) {
@@ -603,7 +622,7 @@ namespace ebmgen {
         else if (auto m = ast::as<ast::MemberAccess>(node); m && m->member) {
             name = m->member->ident;
         }
-        ctx.state().add_guard(Guard{.cond = cond, .message = name + " is not present", .available_target = node});
+        ctx.state().add_guard(Guard{.cond = cond, .message = name + std::string(guard_message::not_present_suffix), .available_target = node});
         return {};
     }
 
@@ -686,7 +705,103 @@ namespace ebmgen {
             EBM_BINARY_OP(both, ebm::BinaryOp::logical_and, bool_type, non_negative, inside);
             cond = both;
         }
-        ctx.state().add_guard(Guard{.cond = cond, .message = "index out of range", .index_base = node->expr, .index = node->index});
+        ctx.state().add_guard(Guard{.cond = cond, .message = std::string(guard_message::index), .index_base = node->expr, .index = node->index});
+        return {};
+    }
+
+    static std::optional<std::int64_t> evaluate_constant(const std::shared_ptr<ast::Expr>& e) {
+        brgen::ast::tool::Evaluator evaluator;
+        evaluator.ident_mode = brgen::ast::tool::EvalIdentMode::resolve_ident;
+        auto value = evaluator.eval(e);
+        if (!value || value->type() != brgen::ast::tool::EResultType::integer) {
+            return std::nullopt;
+        }
+        return value->get<brgen::ast::tool::EResultType::integer>();
+    }
+
+    // `n / divisor` and `n % divisor` (ADR 0056): a constant 0 is an error here, and a divisor
+    // that can be 0 is checked where decode and encode can report an error.
+    expected<void> add_divisor_guard(ConverterContext& ctx, const std::shared_ptr<ast::Expr>& divisor, ebm::ExpressionRef divisor_ref) {
+        MAYBE(expr, ctx.repository().get_expression(divisor_ref));
+        MAYBE(type, ctx.repository().get_type(expr.body.type));
+        if (type.body.kind != ebm::TypeKind::INT && type.body.kind != ebm::TypeKind::UINT && type.body.kind != ebm::TypeKind::USIZE) {
+            return {};  // 0.0 is a divisor of a float
+        }
+        if (ast::as<ast::SizeOf>(strip_paren(divisor))) {
+            return {};
+        }
+        const auto at = std::format("{}:{}", ctx.state().get_source_file(divisor->loc.file), divisor->loc.line);
+        if (auto value = evaluate_constant(divisor)) {
+            if (*value == 0) {
+                return unexpect_error("{}: division by 0", at);
+            }
+            return {};
+        }
+        if (!ctx.state().can_add_guard()) {
+            return {};
+        }
+        if (may_read_stream(divisor)) {
+            return unexpect_error("{}: the divisor reads the stream, so it cannot be checked for 0; read it into a field or a variable first", at);
+        }
+        EBMU_BOOL_TYPE(bool_type);
+        EBMU_INT_LITERAL(zero, 0);
+        EBM_BINARY_OP(cond, ebm::BinaryOp::not_equal, bool_type, divisor_ref, zero);
+        ctx.state().add_guard(Guard{.cond = cond, .message = std::string(guard_message::divisor), .divisor = divisor});
+        return {};
+    }
+
+    // `minimum / -1` does not fit in the type of the division (ADR 0056). `left` and `right` are the
+    // operands after the cast to that type, `left_ref` and `right_ref` those before it.
+    expected<void> add_quotient_guard(ConverterContext& ctx, const std::shared_ptr<ast::Binary>& node,
+                                      ebm::ExpressionRef left_ref, ebm::ExpressionRef right_ref,
+                                      ebm::ExpressionRef left, ebm::ExpressionRef right) {
+        if (!ctx.state().can_add_guard()) {
+            return {};
+        }
+        MAYBE(left_expr, ctx.repository().get_expression(left));
+        const auto type_ref = left_expr.body.type;
+        MAYBE(type, ctx.repository().get_type(type_ref));
+        if (type.body.kind != ebm::TypeKind::INT) {
+            return {};
+        }
+        const auto bits = type.body.size()->value();
+        if (bits < 2 || bits > 64) {
+            return {};
+        }
+        // a value of a narrower type is not the minimum, and an unsigned one of a narrower type not -1
+        MAYBE(from_left, ctx.repository().get_expression(left_ref));
+        MAYBE(from_left_type, ctx.repository().get_type(from_left.body.type));
+        if (auto size = from_left_type.body.size(); size && size->value() < bits) {
+            return {};
+        }
+        MAYBE(from_right, ctx.repository().get_expression(right_ref));
+        MAYBE(from_right_type, ctx.repository().get_type(from_right.body.type));
+        if (auto size = from_right_type.body.size(); from_right_type.body.kind == ebm::TypeKind::UINT && size && size->value() < bits) {
+            return {};
+        }
+        const auto max = std::int64_t(~std::uint64_t(0) >> (65 - bits));
+        const auto dividend = evaluate_constant(node->left);
+        const auto divisor = evaluate_constant(node->right);
+        if ((dividend && *dividend != -max - 1) || (divisor && *divisor != -1)) {
+            return {};
+        }
+        if (may_read_stream(node->left)) {
+            return unexpect_error("{}:{}: the dividend reads the stream, so the quotient cannot be checked; read it into a field or a variable first",
+                                  ctx.state().get_source_file(node->loc.file), node->loc.line);
+        }
+        EBMU_BOOL_TYPE(bool_type);
+        // the minimum itself is not a literal in many languages
+        EBM_AST_EXPRESSION(max_literal, get_int_literal_body, type_ref, std::uint64_t(max));
+        EBM_UNARY_OP(above_min, ebm::UnaryOp::minus_sign, type_ref, max_literal);
+        EBM_BINARY_OP(cond, ebm::BinaryOp::greater_or_eq, bool_type, left, above_min);
+        if (!divisor) {
+            EBM_AST_EXPRESSION(one, get_int_literal_body, type_ref, 1);
+            EBM_UNARY_OP(minus_one, ebm::UnaryOp::minus_sign, type_ref, one);
+            EBM_BINARY_OP(other_divisor, ebm::BinaryOp::not_equal, bool_type, right, minus_one);
+            EBM_BINARY_OP(either, ebm::BinaryOp::logical_or, bool_type, cond, other_divisor);
+            cond = either;
+        }
+        ctx.state().add_guard(Guard{.cond = cond, .message = std::string(guard_message::quotient)});
         return {};
     }
 
@@ -1022,7 +1137,13 @@ namespace ebmgen {
             }
         }
         MAYBE(bop, convert_binary_op(node->op));
+        if (bop == ebm::BinaryOp::div || bop == ebm::BinaryOp::mod) {
+            MAYBE_VOID(checked, add_divisor_guard(ctx, node->right, right_ref));
+        }
         MAYBE(casted, insert_binary_op_cast(ctx, bop, body.type, left_ref, right_ref));
+        if (bop == ebm::BinaryOp::div) {
+            MAYBE_VOID(checked, add_quotient_guard(ctx, node, left_ref, right_ref, casted.first, casted.second));
+        }
         left_ref = casted.first;
         right_ref = casted.second;
         body = make_binary_op(bop, body.type, left_ref, right_ref);

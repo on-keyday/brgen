@@ -278,6 +278,7 @@ format Node:
             expr :Ref
         NodeKind.BitCast:
             type :Ref
+            base :Ref
             target :Ref
         NodeKind.IsLittleEndian:
             type :Ref
@@ -728,7 +729,7 @@ format TypeSizeTable:
 
 format NastModule:
     magic :"NAST"
-    layout :u32(0xdb1ff2da) # layout_hash in wiregen.py
+    layout :u32(0x6a06415e) # layout_hash in wiregen.py
     strings_len :u32
     strings :[strings_len]StringEntry
     nodes_len :u32

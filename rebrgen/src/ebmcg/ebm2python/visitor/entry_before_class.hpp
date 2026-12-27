@@ -33,6 +33,16 @@ DEFINE_VISITOR(entry_before) {
         {ebm::BinaryOp::logical_or, "or"},
         {ebm::BinaryOp::div, "//"},
     };
+    config.binary_op_wrapper = [](Context_Expression_BINARY_OP& ctx, Result& left, Result& right) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        MAYBE(truncating, ebmcodegen::util::needs_truncating_division(ctx));
+        if (!truncating) {
+            return pass;
+        }
+        // `//` and `%` round down
+        ctx.config().needs_division_helper = true;
+        return CODE(ctx.bop == ebm::BinaryOp::div ? "_bgn_div(" : "_bgn_rem(", left.to_writer(), ", ", right.to_writer(), ")");
+    };
     config.alt_unary_op = {
         {ebm::UnaryOp::logical_not, "not"},
     };
@@ -306,6 +316,19 @@ def _bgn_f16_bits(value):
             // struct converts between f32 and the f64 that a float is, which sets the quiet bit
             w.writeln("# A signaling NaN in an f32 field becomes a quiet one: its bytes change after decode and encode.");
             w.writeln();
+        }
+        if (ctx.config().needs_division_helper) {
+            w.write_unformatted(R"(def _bgn_div(a, b):
+    # toward zero; // rounds down
+    q = builtins.abs(a) // builtins.abs(b)
+    return q if (a < 0) == (b < 0) else -q
+
+def _bgn_rem(a, b):
+    # with the sign of a; % has the sign of b
+    r = builtins.abs(a) % builtins.abs(b)
+    return -r if a < 0 else r
+
+)");
         }
         if (ctx.config().needs_remaining_helper) {
             w.write_unformatted(R"(def _bgn_measurable(stream):

@@ -348,4 +348,27 @@ import した file の format にも効く。import した file に書いた物�
   外れない。Go は添字と同じく、式の前に確かめる (`check_reads`)。TS は `floatToInt()` が投げる。
   fn の中は、TS は RangeError、Go はまだ確かめない (失敗しうる fn の仕組みを待つ)。
 
-試験は `test/values_test.py` (`floats`、`float_arithmetic`)、`test/width_test.py`、`test/no_range_check_test.py`。
+- 浮動小数への変換 (`f32(x)`) は数の変換で、近い方 (真ん中は偶数) に 1 度だけ丸める。有限の
+  値が無限大に丸まる時は decode / encode の失敗 (ADR 0058)。最大値に丸まる値と、無限大、NaN は失敗でない。
+  `config.<lang>.native_float_cast` / `--native-float-cast` で検査と
+  自分で丸める補助が外れ、有限の値も無限大になる (f16(x) は f32 に丸めるだけ)。
+  範囲を超える定数は、生成の時に断る。
+- bit の読み替えは `f32.from_bits(x)` と `f.to_bits()` (f16、f64 も同じ)。x は同じ幅の符号なし整数か、その幅に
+  収まる定数だけ (`bind/value_check`)。無限大をわざと入れる時は `f32.from_bits(0x7F800000)`
+  (f16 は `f16.from_bits(0x7C00)`) と書く。木では typer の後に `BitCast` になる。NaN の中身は field の読み書きと同じで、
+  TS では signalling NaN が quiet に変わることがある。
+  fn の中は、整数への変換と同じく TS だけが投げる。
+
+試験は `test/values_test.py` (`floats`、`float_arithmetic`、`float_conversion`、`float_bits`)、`test/width_test.py`、`test/no_range_check_test.py`。
+
+## 整数の割り算 (ADR 0056)
+
+`/` は 0 の方向に丸め、`%` の符号は左辺に合う。Go と TS (`Math.trunc`、bigint) の普通の演算がそうなので、
+`native_division` は意味を変えない。除数が 0 の時と、最小値 / -1 (商が型に入らない) は decode / encode の失敗で、
+設定では外れない。最小値 % -1 は 0。
+
+共通の Walker の `check_division` が、添字の検査と同じく割る前に確かめる。0 でない定数と `sizeof` で割る時、
+`b != 0 && a / b` のように先に調べてある時は出さない。定数の 0 で割る式は生成の時に断る。
+fn の中はまだ確かめない (失敗しうる fn の仕組みを待つ)。
+
+試験は `test/values_test.py` の `division`。

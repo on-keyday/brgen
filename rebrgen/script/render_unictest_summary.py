@@ -66,6 +66,17 @@ def _error_summary(entry):
     return m.group(1).strip()[:300] if m else None
 
 
+# The accessor check (script/unictest_accessor.py) prints one line of its own; it does not
+# change the pass/fail of the case, so it has columns of its own.
+_UNICTEST_ACCESSOR = re.compile(r"^UNICTEST_ACCESSOR: (\w+): ([^|]*)", re.M)
+
+
+def _accessor(entry):
+    """(status, reason) of the accessor line of a case, or None."""
+    m = _UNICTEST_ACCESSOR.search(entry.get("output_stdout") or "")
+    return (m.group(1), m.group(2).strip()) if m else None
+
+
 def _load(path):
     with open(path, encoding="utf-8") as f:
         data = json.load(f)
@@ -129,15 +140,49 @@ def build_report(results, setups):
     totals = _runner_totals(results, attributed_setups)
     lines.append("### Totals per runner")
     lines.append("")
+    accessor = {}  # runner -> {status: count}
+    accessor_fails = []
+    for r in results:
+        found = _accessor(r)
+        if found is None:
+            continue
+        counts = accessor.setdefault(r.get("runner", "?"), {})
+        counts[found[0]] = counts.get(found[0], 0) + 1
+        if found[0] == "fail":
+            accessor_fails.append((r, found[1]))
     rows = []
     for runner in sorted(totals):
         b = totals[runner]
         mark = "✅" if b["fail"] == 0 and b["setup"] == 0 else "❌"
-        rows.append([
+        row = [
             mark, runner, str(b["pass"]), str(b["fail"]),
             str(b["setup"]) if b["setup"] else "",
-        ])
-    _emit_table(lines, ["", "runner", "pass", "fail", "setup fail"], rows)
+        ]
+        if accessor:
+            counts = accessor.get(runner, {})
+            row += [str(counts[k]) if k in counts else "" for k in ("ok", "fail", "unsupported")]
+        rows.append(row)
+    header = ["", "runner", "pass", "fail", "setup fail"]
+    if accessor:
+        header += ["accessor ok", "accessor fail", "accessor unsupported"]
+    _emit_table(lines, header, rows)
+
+    # Failing accessor checks - they do not fail the case, so they are listed apart.
+    if accessor_fails:
+        lines.append("<details>")
+        lines.append("<summary>🟡 {} failing accessor check(s) (docs/unictest_accessor.md)</summary>".format(len(accessor_fails)))
+        lines.append("")
+        rows = []
+        for r, reason in sorted(accessor_fails, key=lambda x: _case_key(x[0])):
+            rows.append([
+                _cell(r.get("runner", "?")),
+                _cell(r.get("input_name", "?")),
+                _cell(r.get("option_set", "?")),
+                _cell(reason),
+            ])
+        _emit_table(lines, ["runner", "input", "option", "reason"], rows)
+        lines.append("</details>")
+        lines.append("")
 
     # Failing cases - collapsed so a green run stays compact.
     if fails:

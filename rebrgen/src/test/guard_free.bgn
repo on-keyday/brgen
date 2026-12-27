@@ -1,0 +1,13 @@
+# The decode fails at the index: what was read until there is freed, and `a[i]` is not evaluated again.
+
+format GuardFreeElement:
+    n :u8
+    v :[n]u8
+
+format GuardFree:
+    n :u8
+    a :[n]u8
+    i :u8
+    if a[i] == 1:
+        e :[2]GuardFreeElement
+    z :[n]u8
