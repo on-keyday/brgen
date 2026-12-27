@@ -16810,5 +16810,21 @@
         "source": "$WORK_DIR/../example/coap.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "bgp_mp_reach_prefix_128",
+        "binary": "$WORK_DIR/test/binary_data/bgp_mp/bgp_mp_reach_prefix_128.dat",
+        "format_name": "PathAttribute",
+        "source": "$WORK_DIR/../example/bgp.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "bgp_mp_reach_prefix_255",
+        "binary": "$WORK_DIR/test/binary_data/bgp_mp/bgp_mp_reach_prefix_255.dat",
+        "format_name": "PathAttribute",
+        "source": "$WORK_DIR/../example/bgp.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]

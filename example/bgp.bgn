@@ -61,6 +61,7 @@ format BGPOption:
 format WithdrawnRoute:
     # <length, prefix>: the length is 1 octet, in bits (RFC 4271 4.3)
     bits :u8
+    bits <= 32
     in_byte ::= (bits + 7) / 8
     prefix :[..]u8(input=input.subrange(in_byte))
 
@@ -188,6 +189,7 @@ format AsPathSegment:
 
 format NetWorkReachabilityInfo:
     prefix_len :u8 # in bits
+    prefix_len <= 128 # of an IPv4 or, in MP_REACH_NLRI and MP_UNREACH_NLRI, an IPv6 address
     prefix_len_in_bytes ::= (prefix_len + 7) / 8
     prefix    :[prefix_len_in_bytes]u8
 
@@ -1026,6 +1028,7 @@ format FlowSpecNLRILength:
 
 format FlowSpecAddrPrefix:
     prefix_len :u8 # in bits
+    prefix_len <= 32 # of an IPv4 address
     prefix_len_in_bytes ::= (prefix_len + 7) / 8
     prefix :[prefix_len_in_bytes]u8
 
