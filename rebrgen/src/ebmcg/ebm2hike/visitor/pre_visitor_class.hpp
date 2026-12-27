@@ -68,6 +68,27 @@ namespace ebm2hike {
         return true;
     }
 
+    // A method (`fn` in a format) gets a `Fn` while its name is the one of a method that ebm2hike
+    // writes or of a field of the struct. Not a `_`: hikec calls any method whose name ends with
+    // `_` for another one that does.
+    inline void rename_method(const ebmgen::MappingTable& mapping, const ebm::FunctionDecl& fn, std::string& name) {
+        std::unordered_set<std::string> taken = {"Encode", "Decode"};
+        auto owner = mapping.get_statement(fn.parent_format.id);
+        if (auto decl = owner ? owner->body.struct_decl() : nullptr) {
+            for (auto& field : decl->fields.container) {
+                if (mapping.get_statement_kind(field) != ebm::StatementKind::FIELD_DECL) {
+                    continue;
+                }
+                if (auto id = mapping.get_identifier(field)) {
+                    taken.insert(is_full_upper(id->body.data) ? id->body.data : to_camel_case(id->body.data, true));
+                }
+            }
+        }
+        while (taken.contains(name)) {
+            name += "Fn";
+        }
+    }
+
 }  // namespace ebm2hike
 
 DEFINE_VISITOR(pre_visitor) {
@@ -86,6 +107,12 @@ DEFINE_VISITOR(pre_visitor) {
                 return;
             }
             auto kind = mapping.get_statement_kind(ref);
+            const auto rename_method = [&] {
+                auto fn = kind == ebm::StatementKind::FUNCTION_DECL ? mapping.get_statement(ref)->body.func_decl() : nullptr;
+                if (fn && fn->kind == ebm::FunctionKind::METHOD) {
+                    ebm2hike::rename_method(mapping, *fn, name);
+                }
+            };
             // hikec's collectTypeParamsFromNode treats every type name of two
             // characters or fewer as a generic type parameter, so a format
             // named `X` makes every struct that mentions it "generic" and
@@ -96,6 +123,7 @@ DEFINE_VISITOR(pre_visitor) {
                 if (is_type && name.size() <= 2) {
                     name += "Type";
                 }
+                rename_method();
                 return;
             }
             // ADR 0039: the synthesized RuntimeState companion. lowerCamel keeps
@@ -113,6 +141,7 @@ DEFINE_VISITOR(pre_visitor) {
             if (is_reserved(name)) {
                 name += "_";
             }
+            rename_method();
         });
     return pass;
 }
