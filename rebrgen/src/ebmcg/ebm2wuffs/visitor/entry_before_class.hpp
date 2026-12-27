@@ -939,6 +939,13 @@ DEFINE_VISITOR(entry_before) {
             }
             return CODE("args.", ictx.identifier(ictx.id));
         }
+        // The value of an enum member that names another member (`same = first`)
+        // names its `pub const` (enum_decl_visitor).
+        if (auto member = ictx.get_field<"enum_member_decl">(from_weak(ictx.id))) {
+            auto enum_prefix = ebm2wuffs_enum_member_to_upper_snake(ictx.identifier(member->enum_decl));
+            auto member_part = ebm2wuffs_enum_member_to_upper_snake(ictx.identifier(ictx.id));
+            return CODE(enum_prefix, "_", member_part);
+        }
         if (auto found = ictx.config().lifted_locals.find(get_id(ictx.id.id));
             found != ictx.config().lifted_locals.end()) {
             return CODE("this.", found->second);
