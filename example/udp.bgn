@@ -9,5 +9,6 @@ format UDPHeader:
 
 format UDPDatagram:
     header :UDPHeader
+    header.length >= 8 # the length includes the header
     data :[header.length-8]u8
 

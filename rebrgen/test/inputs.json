@@ -7506,5 +7506,45 @@
         "source": "$WORK_DIR/../example/avro.bgn",
         "failure_case": false,
         "hex": true
+    },
+    {
+        "name": "udp_data",
+        "binary": "$WORK_DIR/test/binary_data/udp/udp_data.dat",
+        "format_name": "UDPDatagram",
+        "source": "$WORK_DIR/../example/udp.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "udp_empty",
+        "binary": "$WORK_DIR/test/binary_data/udp/udp_empty.dat",
+        "format_name": "UDPDatagram",
+        "source": "$WORK_DIR/../example/udp.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "udp_length_7",
+        "binary": "$WORK_DIR/test/binary_data/udp/udp_length_7.dat",
+        "format_name": "UDPDatagram",
+        "source": "$WORK_DIR/../example/udp.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "udp_length_0",
+        "binary": "$WORK_DIR/test/binary_data/udp/udp_length_0.dat",
+        "format_name": "UDPDatagram",
+        "source": "$WORK_DIR/../example/udp.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "udp_data_short",
+        "binary": "$WORK_DIR/test/binary_data/udp/udp_data_short.dat",
+        "format_name": "UDPDatagram",
+        "source": "$WORK_DIR/../example/udp.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]
