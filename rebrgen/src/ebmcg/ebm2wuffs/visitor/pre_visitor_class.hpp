@@ -73,6 +73,14 @@ DEFINE_VISITOR(pre_visitor) {
             name += "_";
         }
     });
+    {
+        InitialContext ictx{.visitor = ctx.visitor};
+        for (auto& stmt : ctx.ebm.statements) {
+            if (stmt.body.kind == ebm::StatementKind::STRUCT_DECL) {
+                ictx.config().struct_decls.push_back(stmt.id);
+            }
+        }
+    }
     return pass;
 }
 

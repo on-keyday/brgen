@@ -40,6 +40,11 @@ std::vector<std::pair<std::string, ebm::StatementRef>> free_function_uses;
 // (`Reserved` and `RESERVED` in rip) take one name there, so the later ones
 // take a number no other member has. See enum_member_const_name.
 std::unordered_map<std::uint64_t, std::string> enum_member_names;
+// The structs (formats and the structs of their unions, STRUCT_DECL ids),
+// whose names are top level names in Wuffs, where a local of the same name is
+// refused ("shadows top level name"). See pre_visitor and
+// function_body_prologue.
+std::vector<ebm::StatementRef> struct_decls;
 // Constants (VARIABLE_DECL ids) declared in a function (`T ::= 3` in a
 // format, in its decode): Wuffs has no const in a function, so such a constant
 // is a local, declared at the top of the function and given its value where

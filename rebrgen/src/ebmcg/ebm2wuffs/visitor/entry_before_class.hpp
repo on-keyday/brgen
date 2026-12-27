@@ -2843,7 +2843,14 @@ DEFINE_VISITOR(entry_before) {
         for (auto& var : hoisted.vars) {
             names.insert(var.name);
         }
-        std::set<std::string> declared;
+        // A local of the name of a struct (`size := head.len` with a format
+        // `size`) shadows that top level name, and takes a number too.
+        std::set<std::string> struct_names;
+        for (auto& ref : fctx.config().struct_decls) {
+            struct_names.insert(std::string(fctx.identifier(ref)));
+        }
+        std::set<std::string> declared(struct_names.begin(), struct_names.end());
+        names.insert(struct_names.begin(), struct_names.end());
         for (auto& var : hoisted.vars) {
             if (fctx.config().lifted_locals.contains(get_id(var.id))) {
                 continue;  // a field of the struct (struct_definition_close_wrapper)
