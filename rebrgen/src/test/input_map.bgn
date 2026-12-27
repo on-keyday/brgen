@@ -92,10 +92,11 @@ format WsMasked126:
 # not XOR: the bytes are k more on the wire. A fixed array, and the rest in a subrange.
 format Shifted:
     k :u8
+    # what goes past 0 or 255 is carried around in u16: languages differ for a u8 that overflows
     fn add(b :u8, i :u64) -> u8:
-        return u8(b + k)
+        return u8((u16(b) + u16(k)) % 256)
     fn sub(b :u8, i :u64) -> u8:
-        return u8(b - k)
+        return u8((u16(b) + 256 - u16(k)) % 256)
     data :[4]u8(input = input.map(sub, add))
     data == "abcd"
     n :u8
