@@ -14026,5 +14026,61 @@
         "source": "$WORK_DIR/../example/qcow2.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "opus_head",
+        "binary": "$WORK_DIR/test/binary_data/opus/opus_head.dat",
+        "format_name": "OpusHeadPacket",
+        "source": "$WORK_DIR/../example/media/opus.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "opus_head_table",
+        "binary": "$WORK_DIR/test/binary_data/opus/opus_head_table.dat",
+        "format_name": "OpusHeadPacket",
+        "source": "$WORK_DIR/../example/media/opus.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "opus_wrong_head_version",
+        "binary": "$WORK_DIR/test/binary_data/opus/opus_wrong_head_version.dat",
+        "format_name": "OpusHeadPacket",
+        "source": "$WORK_DIR/../example/media/opus.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "opus_wrong_head_channels",
+        "binary": "$WORK_DIR/test/binary_data/opus/opus_wrong_head_channels.dat",
+        "format_name": "OpusHeadPacket",
+        "source": "$WORK_DIR/../example/media/opus.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "opus_wrong_head_mapping",
+        "binary": "$WORK_DIR/test/binary_data/opus/opus_wrong_head_mapping.dat",
+        "format_name": "OpusHeadPacket",
+        "source": "$WORK_DIR/../example/media/opus.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "opus_wrong_head_coupled",
+        "binary": "$WORK_DIR/test/binary_data/opus/opus_wrong_head_coupled.dat",
+        "format_name": "OpusHeadPacket",
+        "source": "$WORK_DIR/../example/media/opus.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "opus_tags",
+        "binary": "$WORK_DIR/test/binary_data/opus/opus_tags.dat",
+        "format_name": "OpusTagsPacket",
+        "source": "$WORK_DIR/../example/media/opus.bgn",
+        "failure_case": false,
+        "hex": true
     }
 ]
