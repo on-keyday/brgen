@@ -1831,6 +1831,37 @@ DEFINE_VISITOR(entry_before) {
                 return CODE("(not ", same, ")");
             }
         }
+        // Two numbers written as literals (`16 + 1`, the value of an enum member
+        // after another one; `24 + 8`, sizes of types of fixed size) are ideal numbers in Wuffs,
+        // and `~mod+` takes a typed operand: they take the plain operator, which
+        // Wuffs computes exactly.
+        if (bctx.bop == ebm::BinaryOp::add || bctx.bop == ebm::BinaryOp::sub || bctx.bop == ebm::BinaryOp::mul) {
+            auto is_ideal = [&](auto&& self, ebm::ExpressionRef ref) -> bool {
+                auto kind = bctx.get_kind(ref);
+                if (is_int_literal(kind)) {
+                    return true;
+                }
+                // The size of a type of fixed size is written as its number.
+                if (kind && *kind == ebm::ExpressionKind::SIZEOF) {
+                    auto size = bctx.get_field<"body.sizeof_desc.size">(ref);
+                    return size && size->size();
+                }
+                if (kind && *kind == ebm::ExpressionKind::BINARY_OP) {
+                    auto op = bctx.get_field<"body.bop">(ref);
+                    auto l = bctx.get_field<"body.left">(ref);
+                    auto r = bctx.get_field<"body.right">(ref);
+                    return op && l && r &&
+                           (*op == ebm::BinaryOp::add || *op == ebm::BinaryOp::sub || *op == ebm::BinaryOp::mul) &&
+                           self(self, *l) && self(self, *r);
+                }
+                return false;
+            };
+            if (is_ideal(is_ideal, bctx.left) && is_ideal(is_ideal, bctx.right)) {
+                MAYBE(left, bctx.visit(bctx.left));
+                MAYBE(right, bctx.visit(bctx.right));
+                return CODE("(", left.to_writer(), " ", to_string(bctx.bop), " ", right.to_writer(), ")");
+            }
+        }
         // An order of a signed value of less than 64 bits and an integer literal
         // (`small < 0`): Wuffs writes a literal that is not negative to C as
         // unsigned (`0u`), and C compares an int8_t..int32_t with an unsigned int
