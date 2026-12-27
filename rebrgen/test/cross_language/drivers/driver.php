@@ -11,6 +11,9 @@ set_error_handler(function (int $no, string $msg, string $file, int $line) {
 $start = (int)$start;
 $before = get_declared_classes();
 require $generated;
+// a format named like a word of PHP (Int, String, List, ...) has another name in the generated code
+$info = dirname($generated) . '/test_info.json';
+$names = is_file($info) ? (json_decode(file_get_contents($info), true)['type_names'] ?? []) : [];
 $classes = [];
 foreach (array_diff(get_declared_classes(), $before) as $c) {
     $parts = explode('\\', $c);
@@ -122,7 +125,7 @@ foreach (file($cases, FILE_IGNORE_NEW_LINES) as $line) {
     if ($i >= $start) {
         [$fmt, $hex] = array_pad(explode("\t", $line, 2), 2, '');
         // a format inside another one is a class of the file as well
-        $parts = explode('.', $fmt);
+        $parts = array_map(fn($part) => $names[$part] ?? $part, explode('.', $fmt));
         $class = $classes[$fmt] ?? $classes[end($parts)] ?? null;
         if ($class === null) {
             $res = ['s' => 'decode', 'e' => "no format $fmt", 'c' => true];
