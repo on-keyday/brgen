@@ -343,6 +343,7 @@ namespace ebmgen {
         ebm::StatementRef current_function_id;
         ebm::TypeRef current_function_return_type;
         ebm::IOInputDesc current_io_input_desc;
+        std::unordered_map<std::uint64_t, ebm::IOInputDesc> variable_io_input_descs;
         bool needs_propagate_io_input_desc = false;
         std::unordered_map<ebm::TypeRef, std::vector<ebm::TypeRef>> propagated_io_input_desc_hierarchy;
         std::unordered_set<ebm::TypeRef> recursive_io_input_descs;
@@ -439,6 +440,18 @@ namespace ebmgen {
 
         ebm::IOInputDesc& get_current_io_input_desc() {
             return current_io_input_desc;
+        }
+
+        // what the conversion of a variable needs of the input, for each function that contains it
+        void keep_io_input_desc_of(ebm::StatementRef variable) {
+            variable_io_input_descs[get_id(variable)] = current_io_input_desc;
+        }
+
+        void add_io_input_desc_of(ebm::StatementRef variable) {
+            if (auto found = variable_io_input_descs.find(get_id(variable)); found != variable_io_input_descs.end()) {
+                current_io_input_desc.has_absolute_offset(current_io_input_desc.has_absolute_offset() || found->second.has_absolute_offset());
+                current_io_input_desc.has_bit_offset(current_io_input_desc.has_bit_offset() || found->second.has_bit_offset());
+            }
         }
 
         void need_propagate_io_input_desc() {
@@ -552,7 +565,7 @@ namespace ebmgen {
             local_names[definition] = std::move(name);
         }
         // The name of a variable, which no other variable of the function has (see name_local_variables), or of
-        // a function or constant, which none of another file has (see separate_module_names)
+        // a declaration of a file, which none of another file has (see separate_module_names)
         const std::string& get_local_name(const ast::Ident* definition) const {
             auto found = local_names.find(definition);
             return found == local_names.end() ? definition->ident : found->second;

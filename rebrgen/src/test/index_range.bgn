@@ -1,0 +1,46 @@
+# An index from the input that is not in the array, also one that is less than 0 before it is one
+format Item:
+    v :u8
+
+format IndexVector:
+    n :u8
+    xs :[n]u8
+    k :u8
+    xs[k] == 7
+
+format IndexArray:
+    xs :[3]u8
+    k :u8
+    xs[k] == 7
+
+format IndexItems:
+    n :u8
+    items :[n]Item
+    k :u8
+    data :[items[k].v]u8
+
+format IndexBefore:
+    n :u8
+    items :[n]Item
+    k :u8
+    data :[items[k - 1].v]u8
+
+format IndexBranch:
+    n :u8
+    xs :[n]u8
+    k :u8
+    if xs[k] == 7:
+        y :u8
+
+format IndexLast:
+    n :u8
+    xs :[n]u8
+    k :u8
+    xs[xs.length - 1] == k
+
+format IndexTwo:
+    n :u8
+    items :[n]Item
+    a :u8
+    b :u8
+    data :[items[a - b - 1].v]u8

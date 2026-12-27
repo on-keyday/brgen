@@ -1,0 +1,5 @@
+format Foo[T]:
+    x :T
+
+format A:
+    f :Foo  # ! Foo needs type arguments

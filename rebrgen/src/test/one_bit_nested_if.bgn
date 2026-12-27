@@ -1,0 +1,42 @@
+# The same group of bits as one_bit_mid_byte.bgn, with the byte after the group read under
+# an if inside an arm of the group (`if flag == 1: mark :u8(0xB1)`).
+format NestedIfMsb:
+    kind :u2
+    if kind == 1:
+        pad :u3
+        flag :u1
+        rest :u2
+        if flag == 1:
+            mark :u8(0xB1)
+    elif kind == 2:
+        wide :u5
+        low :u1
+        if low == 1:
+            mark2 :u8(0xB2)
+    else:
+        other :u6
+    end :u8(0xAF)
+
+format NestedIfMsbList:
+    values :[..]NestedIfMsb
+
+format NestedIfLsb:
+    input.bit_order = config.bit_order.lsb
+    kind :u2
+    if kind == 1:
+        pad :u3
+        flag :u1
+        rest :u2
+        if flag == 1:
+            mark :u8(0xB1)
+    elif kind == 2:
+        wide :u5
+        low :u1
+        if low == 1:
+            mark2 :u8(0xB2)
+    else:
+        other :u6
+    end :u8(0xAF)
+
+format NestedIfLsbList:
+    values :[..]NestedIfLsb

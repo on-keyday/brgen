@@ -7,6 +7,7 @@ import shutil
 import fcntl
 import pathlib as pl
 
+import unictest_names
 import unictest_report
 
 
@@ -63,7 +64,7 @@ def build(kotlinc: str, target_file: pl.Path, format_name: str) -> tuple[pl.Path
         if log.exists():
             return None, log.read_text()
         main_file = build_dir / "test_main.kt"
-        main_file.write_text(harness(format_name))
+        main_file.write_text(harness(unictest_names.generated_name(target_file, format_name)))
         source = build_dir / "test_target.kt"
         shutil.copyfile(target_file, source)
         cmd = [kotlinc, "-nowarn", "-include-runtime", "-d", jar.as_posix(), main_file.as_posix(), source.as_posix()]

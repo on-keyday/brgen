@@ -1,0 +1,23 @@
+# A cast of a bool to an integer: true is 1, false is 0
+input.endian = config.endian.big
+
+format BoolToInt:
+    kind :u8
+    flags :u8
+
+    fn is_large() -> bool:
+        return kind >= 0x80
+
+    fn to_u8(x :bool) -> u8:
+        return (flags & 0xfe) | u8(x)
+
+    fn to_u16() -> u16:
+        return u16(is_large()) << 8
+
+    fn set_flag(x :bool):
+        flags = (flags & 0xfb) | (u8(x) << 2)
+
+    to_u8(kind == 1) == flags
+    bool(flags & 0x04) == true
+    u64(kind == 2) == 0
+    u32(to_u16()) + u32(kind != 2) == u32(kind & 0x80) * 2 + 1

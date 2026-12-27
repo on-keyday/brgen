@@ -1,0 +1,32 @@
+# A one-bit field two branches deep, and a group of bits in an arm whose own branch shares its word.
+format DeepFlag:
+    kind :u2
+    if kind == 1:
+        flag :u1
+        rest :u5
+        if flag == 1:
+            sub :u1
+            more :u7
+            if sub == 1:
+                mark :u8
+            else:
+                other :u16
+    else:
+        x :u6
+    end :u8
+
+format DeepShared:
+    kind :u2
+    if kind == 1:
+        flag :u1
+        rest :u5
+        if flag == 1:
+            sub :u1
+            more :u3
+            if sub == 1:
+                low :u4
+            else:
+                tail :u4
+    else:
+        x :u6
+    end :u8

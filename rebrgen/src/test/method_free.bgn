@@ -1,0 +1,9 @@
+# Functions with the names that a language may generate for a struct
+format MethodFree:
+    n :u8
+    fn free() -> u8:
+        return n + 1
+    fn size() -> u8:
+        return n
+    xs :[free()]u8
+    ys :[size()]u8

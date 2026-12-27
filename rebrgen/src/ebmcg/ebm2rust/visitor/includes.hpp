@@ -213,6 +213,53 @@ namespace ebm2rust {
     // the composite getter/setter when flattening common_type union arm access.
     constexpr auto physical_field = "body.id.struct_decl.related_variant.struct_union_desc.related_field.field_decl";
 
+    // An arm of a union as a value: `base.get_v0()`, or `base.get_mut_v0()` after an INIT_CHECK that
+    // makes the arm. union_expr is the access of the union.
+    inline auto arm_access(auto&& ctx, ebm::ExpressionRef union_expr, ebm::TypeRef arm_type) -> ebmgen::expected<std::string> {
+        MAYBE(base_expr, ctx.get(union_expr));
+        MAYBE(variant_index, get_struct_union_index(ctx, base_expr.body.type, arm_type));
+        MAYBE(base, ctx.visit(union_expr));
+        const auto text = base.to_string();
+        auto mut_it = ctx.config().variant_mutable_contexts.find(get_id(arm_type));
+        if (mut_it != ctx.config().variant_mutable_contexts.end()) {
+            return std::format("{}.{}{}()", text, mut_it->second ? "get_mut_v" : "get_v", variant_index);
+        }
+        // No INIT_CHECK of this function has made sure of the arm (a condition reads a field of
+        // another union): a value built by hand may hold another one, and get_vN panics on it.
+        const auto* kind = ctx.template get_field<"func_decl.kind">(ctx.config().current_function);
+        std::string failed;
+        if (kind && *kind == ebm::FunctionKind::PROPERTY_GETTER) {
+            failed = "return None";
+        }
+        else if (kind && (*kind == ebm::FunctionKind::ENCODE || *kind == ebm::FunctionKind::DECODE)) {
+            failed = "return Err(Error::AssertError(\"unexpected value\"))";
+        }
+        if (failed.empty()) {
+            return std::format("{}.get_v{}()", text, variant_index);
+        }
+        return std::format("(match &{} {{ {}{}::V{}(x) => x, _ => {} }})", text, ctx.config().variant_prefix, get_id(base_expr.body.type), variant_index, failed);
+    }
+
+    // The value whose methods read and write the shared storage word of a union: `union_field` is
+    // the access of the union, `arm_type` one of its arms. The struct that has the word can itself be
+    // an arm of another union (an if inside an arm of a bit group).
+    inline auto packed_union_holder(auto&& ctx, ebm::ExpressionRef union_field, ebm::TypeRef arm_type, bool store) -> ebmgen::expected<std::string> {
+        MAYBE(union_access, ctx.get(union_field));
+        MAYBE(base, union_access.body.base());
+        MAYBE(related_field, ctx.template get_field<"body.id.struct_decl.related_variant.struct_union_desc.related_field">(arm_type));
+        auto outer = get_struct_union_member_from_field(ctx, from_weak(related_field));
+        if (outer && !store) {
+            return arm_access(ctx, base, *outer);
+        }
+        MAYBE(holder, ctx.visit(base));
+        if (!outer) {
+            return holder.to_string();
+        }
+        MAYBE(base_expr, ctx.get(base));
+        MAYBE(variant_index, get_struct_union_index(ctx, base_expr.body.type, *outer));
+        return std::format("{}.get_mut_v{}()", holder.to_string(), variant_index);
+    }
+
     // True when a union's backing field (the STRUCT_UNION's related_field) is
     // folded into a single PREFIXED_UNION_PRIMITIVE composite storage word — i.e.
     // Go's flatten model applies and the union is representable as its common_type.

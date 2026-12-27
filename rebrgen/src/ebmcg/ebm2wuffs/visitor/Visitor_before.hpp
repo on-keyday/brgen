@@ -35,6 +35,31 @@ std::unordered_map<std::uint64_t, std::string> element_scratch;
 std::string current_receiver;
 std::optional<std::string> free_function_receiver;
 std::vector<std::pair<std::string, ebm::StatementRef>> free_function_uses;
+// The `pub const` name of each enum member (ENUM_MEMBER_DECL id):
+// `<ENUM>_<MEMBER>` in upper snake case. Members that differ only in case
+// (`Reserved` and `RESERVED` in rip) take one name there, so the later ones
+// take a number no other member has. See enum_member_const_name.
+std::unordered_map<std::uint64_t, std::string> enum_member_names;
+// The structs (formats and the structs of their unions, STRUCT_DECL ids),
+// whose names are top level names in Wuffs, where a local of the same name is
+// refused ("shadows top level name"). See pre_visitor and
+// function_body_prologue.
+std::vector<ebm::StatementRef> struct_decls;
+// The signed divisions written as a method of a struct (division_method):
+// (struct, width, remainder or not) as used so far, written at the end of the
+// program (program_decl_end_wrapper).
+std::set<std::tuple<std::string, size_t, bool>> division_uses;
+// The names of the source (the identifiers of the EBM): a name made by the
+// generator for a method is kept off them (division_method_name).
+std::set<std::string> source_names;
+// References to an element of an array that is not a struct (VARIABLE_DECL
+// ids): their name is the element. See variable_decl_custom.
+std::unordered_set<std::uint64_t> element_references;
+// Constants (VARIABLE_DECL ids) declared in a function (`T ::= 3` in a
+// format, in its decode): Wuffs has no const in a function, so such a constant
+// is a local, declared at the top of the function and given its value where
+// it is declared. See collect_hoisted and variable_decl_custom.
+std::unordered_set<std::uint64_t> local_constants;
 // Set while writing the value of a `pub const` (an enum member or a constant):
 // a const is computed with ideal numbers, where the tilde operators and the
 // typed literal of a shift are rejected. See binary_op_custom.

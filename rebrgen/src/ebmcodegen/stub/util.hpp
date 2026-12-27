@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstdint>
 #include <format>
+#include <functional>
 #include <optional>
 #include <string>
 #include <ebm/extended_binary_module.hpp>
@@ -18,6 +19,7 @@
 #include <vector>
 #include "core/ast/line_map.h"
 #include "code_writer.hpp"
+#include "strutil/per_line.h"
 #include "context.hpp"
 #include "url.hpp"
 #include "helper/scoped.h"  // temporary added here
@@ -1699,6 +1701,116 @@ namespace ebmcodegen::util {
         return names;
     }
 
+    // The lines of `text` as futils::strutil::per_line splits them ("\r\n", "\r" or "\n" ends a
+    // line), in time linear in the size of the text: per_line looks for "\r" over the whole rest
+    // of the text for each line, which is the square of the size for a text without "\r".
+    constexpr void per_line_linear(std::string_view cur, auto&& apply, auto&& add_line) {
+        while (cur.size()) {
+            auto target = cur.find_first_of("\r\n");
+            if (target == cur.npos) {
+                target = cur.size();
+            }
+            apply(cur.substr(0, target));
+            auto next = cur.substr(target);
+            if (next.starts_with("\r\n")) {
+                cur = next.substr(2);
+                add_line();
+            }
+            else if (next.starts_with("\r") || next.starts_with("\n")) {
+                cur = next.substr(1);
+                add_line();
+            }
+            else {
+                cur = next;
+            }
+        }
+    }
+
+    // futils::code::CodeWriter::write_unformatted (the common indent of the lines removed), by
+    // per_line_linear
+    constexpr void write_unformatted_linear(auto& w, std::string_view text) {
+        int count = -1;
+        per_line_linear(
+            text,
+            [&](std::string_view view) {
+                int ind = futils::strutil::count_indent(view);
+                if (ind >= 0 && (count == -1 || ind < count)) {
+                    count = ind;
+                }
+            },
+            [] {});
+        per_line_linear(
+            text,
+            [&](std::string_view view) {
+                // as write_unformatted: with no indent found (count == -1), every line is empty
+                if (view.size() < static_cast<size_t>(count)) {
+                    w.write("");
+                    return;
+                }
+                w.write(view.substr(count));
+            },
+            [&] {
+                w.line();
+            });
+    }
+
+    // The function that a public decode or encode of a format (bytes in, an object out, and back)
+    // calls: the wrapper that gives the state variables their first values, if there is one, and
+    // the parameters after its reader or writer (the state variables).
+    struct PublicCodecEntry {
+        ebm::StatementRef fn;
+        std::vector<ebm::StatementRef> extra_params;
+    };
+
+    struct PublicCodecEntries {
+        std::optional<PublicCodecEntry> decode;
+        std::optional<PublicCodecEntry> encode;
+    };
+
+    // The public decode and encode of the format of a STRUCT_DECL (ctx), each if the format has
+    // one. A member of a union field (has_related_variant) is left to the caller.
+    ebmgen::expected<PublicCodecEntries> public_codec_entries(auto&& ctx) {
+        PublicCodecEntries entries;
+        auto entry_of = [&](auto fn_) -> ebmgen::expected<std::optional<PublicCodecEntry>> {
+            if (!fn_ || is_nil(*fn_)) {
+                return std::nullopt;
+            }
+            auto fn = fn_;
+            MAYBE(impl, ctx.template get_field<"func_decl">(*fn));
+            if (auto wrapper = impl.wrapper_function(); wrapper && !is_nil(*wrapper)) {
+                fn = wrapper;
+            }
+            MAYBE(decl, ctx.template get_field<"func_decl">(*fn));
+            PublicCodecEntry entry{.fn = *fn};
+            bool first = true;
+            for (auto& p : decl.params.container) {
+                if (first) {
+                    first = false;
+                    continue;
+                }
+                entry.extra_params.push_back(p);
+            }
+            return entry;
+        };
+        MAYBE(decode, entry_of(ctx.struct_decl.decode_fn()));
+        MAYBE(encode, entry_of(ctx.struct_decl.encode_fn()));
+        entries.decode = std::move(decode);
+        entries.encode = std::move(encode);
+        return entries;
+    }
+
+    // The extra parameters of a PublicCodecEntry as written by the language (", a: T, b: U") and
+    // as the arguments of the call (", a, b")
+    ebmgen::expected<std::pair<std::string, std::string>> public_codec_extra_params(auto&& ctx, const PublicCodecEntry& entry) {
+        std::string params, args;
+        for (auto& p : entry.extra_params) {
+            MAYBE(param, ctx.visit(p));
+            params += ", " + param.to_string();
+            args += ", " + std::string(ctx.identifier(p));
+        }
+        return std::make_pair(params, args);
+    }
+
     // parent_struct != parent_format: the property lives on an anon inner
     // variant-arm struct while its accessor is emitted onto the outer format
     // (see collect_anon_inner_descendants / emit_anon_inner_properties).
@@ -1846,12 +1958,93 @@ namespace ebmcodegen::util {
         return ebmgen::unexpect_error("the type {} is not a member of the variant {}", get_id(member), get_id(variant_ref));
     }
 
+    // A comparison of two integers of which one is a u64, for a language whose 64 bit integer is
+    // signed: by `ult`, the function of the runtime for an unsigned `l < r`. nullopt for the other
+    // operators.
+    inline std::optional<std::string> unsigned_comparison(ebm::BinaryOp bop, std::string_view l, std::string_view r, std::string_view ult) {
+        switch (bop) {
+            case ebm::BinaryOp::less:
+                return std::format("{}({}, {})", ult, l, r);
+            case ebm::BinaryOp::greater:
+                return std::format("{}({}, {})", ult, r, l);
+            case ebm::BinaryOp::less_or_eq:
+                return std::format("(!{}({}, {}))", ult, r, l);
+            case ebm::BinaryOp::greater_or_eq:
+                return std::format("(!{}({}, {}))", ult, l, r);
+            default:
+                return std::nullopt;
+        }
+    }
+
+    // The functions of the runtime for the division and the remainder of integers: those for u64
+    // (unsigned) and the others (rounded toward zero, with a check of the divisor)
+    struct IntDivisionFunctions {
+        std::string div;
+        std::string mod;
+        std::string udiv;
+        std::string umod;
+    };
+
+    // The call of a function of `functions` for an integer division or remainder (nullopt for
+    // the other operators). u64 if one of the two is a u64.
+    inline std::optional<std::string> int_division_call(ebm::BinaryOp bop, bool u64, std::string_view l, std::string_view r, const IntDivisionFunctions& functions) {
+        if (bop == ebm::BinaryOp::div) {
+            return std::format("{}({}, {})", u64 ? functions.udiv : functions.div, l, r);
+        }
+        if (bop == ebm::BinaryOp::mod) {
+            return std::format("{}({}, {})", u64 ? functions.umod : functions.mod, l, r);
+        }
+        return std::nullopt;
+    }
+
+    // The amount of a shift is a literal below 64: the shift operator of a language with 64 bit
+    // integers gives the answer, where a function of the runtime is needed for the others
+    // (64 and above give 0, or the sign).
+    inline bool is_shift_literal_below_64(const ebm::Expression& amount) {
+        auto v = amount.body.int_value();
+        return v && v->value() < 64;
+    }
+
+    // The spelling of a SUB_BYTE_RANGE of a stream (not at an offset) for the default visitor:
+    // a reader of the bytes read from the parent, or a writer whose bytes are checked against the
+    // length and written to the parent. Each line ends with statement_end.
+    struct SubByteRangeSpelling {
+        std::string block_begin;   // e.g. "do {": empty for no block
+        std::string block_end;     // e.g. "}"
+        std::string length_decl;   // e.g. "let sub_len: Int = ": empty to repeat the length expression
+        std::string length_name = "sub_len";
+        std::string local_decl;    // e.g. "let ", before io and rs_start
+        std::string statement_end; // e.g. ";"
+        std::string reader_begin;  // e.g. "try BgnReader(": then the parent, read_method, "(", length, "))"
+        std::string read_method;   // e.g. ".read"
+        std::string writer_new;    // e.g. "BgnWriter()"
+        std::string rs_start;      // e.g. "rs_start": the offset before the reader or writer
+        std::string offset;        // e.g. "runtime_state.offset"
+        std::string add = " + ";   // the addition to the offset
+        std::string check_begin;   // e.g. "if (": then io, size, not_equal, length
+        std::string size;          // e.g. ".size()"
+        std::string not_equal = " != ";
+        std::string check_end;     // e.g. ") {"
+        std::string mismatch;      // e.g. "throw BgnError(\"length mismatch\")"
+        std::string check_close;   // e.g. "}"
+        std::string write_method;  // e.g. ".write(": then io, bytes, ")"
+        std::string bytes;         // e.g. ".data"
+    };
+
     // How a language holds the value of an integer (or enum) field, as answered by
     // Visitor::int_range_storage. It decides which part of an ENCODE_INT_RANGE check is written.
     enum class IntRangeStorage {
         exact,           // the type takes exactly the values of the width: no check
         wider_unsigned,  // an unsigned type wider than the width: the upper bound only (value < 0 is always false)
         other,           // signed or untyped, or not known: both bounds
+    };
+
+    // How a language holds the integers, for the answer of int_range_storage when a language does
+    // not give its own
+    enum class IntRangeModel {
+        none,                  // nothing known: both bounds (IntRangeStorage::other)
+        any_int64,             // one 64 bit integer for every width: exact at 64 bits, both bounds below
+        power_of_two_storage,  // types of 8, 16, 32 and 64 bits (int_range_storage_in_power_of_two)
     };
 
     // The value an ENCODE_INT_RANGE check reads. For an enum, `value` is the enum value before
@@ -2787,6 +2980,238 @@ namespace ebmcodegen::util {
             }
         }
         return {};
+    }
+
+    // The type of the value of an expression: a cast to an optional is not written, and the value
+    // is of the type before it
+    ebmgen::expected<ebm::TypeRef> effective_type(auto&& ctx, const ebm::ExpressionRef& ref) {
+        MAYBE(expr, ctx.get(ref));
+        if (expr.body.kind == ebm::ExpressionKind::OPTIONAL_OF || expr.body.kind == ebm::ExpressionKind::ADDRESS_OF) {
+            MAYBE(target, expr.body.target_expr());
+            return effective_type(ctx, target);
+        }
+        if (auto desc = expr.body.type_cast_desc(); desc && !desc->cast_call()) {
+            MAYBE(to, ctx.get(expr.body.type));
+            MAYBE(from, ctx.get(desc->from_type));
+            if (to.body.kind == ebm::TypeKind::OPTIONAL && from.body.kind != ebm::TypeKind::OPTIONAL) {
+                return desc->from_type;
+            }
+        }
+        return expr.body.type;
+    }
+
+    // The name of a getter: a field of the format of the same name (a union member of the same
+    // name as a field) makes it `name_`
+    std::string accessor_name(auto&& ctx, const ebm::StatementRef& format, std::string name) {
+        auto decl = ctx.template get_field<"struct_decl">(format);
+        if (!decl) {
+            return name;
+        }
+        for (auto& f : decl->fields.container) {
+            if (ctx.get_kind(f) == ebm::StatementKind::FIELD_DECL && ctx.identifier(f) == name) {
+                return name + "_";
+            }
+        }
+        return name;
+    }
+
+    // The element type of an array type, if it is one
+    std::optional<ebm::TypeRef> element_type_of(auto&& ctx, const ebm::TypeRef& type_ref) {
+        auto type = ctx.get(type_ref);
+        if (!type || (type->body.kind != ebm::TypeKind::ARRAY && type->body.kind != ebm::TypeKind::VECTOR)) {
+            return std::nullopt;
+        }
+        if (auto elem = type->body.element_type()) {
+            return *elem;
+        }
+        return std::nullopt;
+    }
+
+    // The value of a member of an enum, as the code of the language: a member whose value is
+    // another member has the value of it
+    ebmgen::expected<std::string> enum_member_value(auto&& ctx, ebm::StatementRef member_ref) {
+        MAYBE(member, ctx.template get_field<"enum_member_decl">(member_ref));
+        MAYBE(value, ctx.get(member.value));
+        if (value.body.kind == ebm::ExpressionKind::IDENTIFIER) {
+            MAYBE(id, value.body.id());
+            if (ctx.template get_field<"enum_member_decl">(from_weak(id))) {
+                return enum_member_value(ctx, from_weak(id));
+            }
+        }
+        if (value.body.kind == ebm::ExpressionKind::ENUM_MEMBER) {
+            MAYBE(m, value.body.member());
+            MAYBE(m_expr, ctx.get(m));
+            if (auto id = m_expr.body.id()) {
+                return enum_member_value(ctx, from_weak(*id));
+            }
+        }
+        MAYBE(s, ctx.visit(member.value));
+        return s.to_string();
+    }
+
+    // The enum of a type, if it is an enum type
+    ebmgen::expected<std::optional<ebm::StatementRef>> enum_of(auto&& ctx, const ebm::TypeRef& type_ref) {
+        MAYBE(type, ctx.get(type_ref));
+        if (type.body.kind != ebm::TypeKind::ENUM) {
+            return std::nullopt;
+        }
+        MAYBE(id, type.body.id());
+        return from_weak(id);
+    }
+
+    // u64, or a count or a length (usize), which is unsigned too: a u64 cast to it keeps its bits
+    inline bool is_u64(const ebm::Type& t) {
+        auto size = t.body.size();
+        return t.body.kind == ebm::TypeKind::USIZE || (t.body.kind == ebm::TypeKind::UINT && size && size->value() == 64);
+    }
+
+    // The lowered statements of an integer or a float of whole bytes only take or give its bytes one
+    // by one. Those of a field in a group of bits take it from the bits of the group.
+    inline bool whole_bytes_lowering(const ebm::LoweredIOStatement* lowered) {
+        if (!lowered) {
+            return true;
+        }
+        switch (lowered->lowering_type) {
+            case ebm::LoweringIOType::INT_TO_BYTE_ARRAY:
+            case ebm::LoweringIOType::ENUM_UNDERLYING_TO_INT:
+            case ebm::LoweringIOType::FLOAT_TO_BYTE_ARRAY:
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    // An integer or a float of whole bytes, as a runtime reads or writes it at once
+    struct ScalarIO {
+        enum class Kind {
+            uint,   // an unsigned integer (or an enum of one) of 1 to 8 bytes
+            int_,   // a signed integer (or an enum of one) of 1 to 8 bytes
+            float_  // a float of 4 or 8 bytes
+        };
+        Kind kind = Kind::uint;
+        std::uint64_t bytes = 0;
+        ebm::Endian endian = ebm::Endian::big;  // little, big (unspec too) or native
+
+        // the name of the method of the runtimes that read or write it: uint, int or float
+        constexpr std::string_view method() const {
+            switch (kind) {
+                case Kind::int_:
+                    return "int";
+                case Kind::float_:
+                    return "float";
+                default:
+                    return "uint";
+            }
+        }
+
+        // the spelling of the language for each order of the bytes
+        std::string order(std::string_view little, std::string_view big, std::string_view native) const {
+            return std::string(endian == ebm::Endian::little ? little : endian == ebm::Endian::native ? native
+                                                                                                         : big);
+        }
+    };
+
+    // How an integer or a float of whole bytes is read or written at once; nothing if it is not one
+    // (the lowered statements read or write it)
+    ebmgen::expected<std::optional<ScalarIO>> scalar_io_of(auto&& ctx, const ebm::TypeRef& type_ref, const ebm::IOAttribute& attribute, const ebm::Size& size) {
+        MAYBE(type, ctx.get(type_ref));
+        ScalarIO io;
+        switch (attribute.endian()) {
+            case ebm::Endian::little:
+                io.endian = ebm::Endian::little;
+                break;
+            case ebm::Endian::big:
+            case ebm::Endian::unspec:
+                io.endian = ebm::Endian::big;
+                break;
+            case ebm::Endian::native:
+                io.endian = ebm::Endian::native;
+                break;
+            default:
+                return std::nullopt;
+        }
+        if (size.unit != ebm::SizeUnit::BYTE_FIXED || !size.size()) {
+            return std::nullopt;
+        }
+        io.bytes = size.size()->value();
+        switch (type.body.kind) {
+            case ebm::TypeKind::INT:
+            case ebm::TypeKind::UINT:
+            case ebm::TypeKind::ENUM:
+                if (io.bytes < 1 || io.bytes > 8) {
+                    return std::nullopt;
+                }
+                io.kind = attribute.sign() ? ScalarIO::Kind::int_ : ScalarIO::Kind::uint;
+                return io;
+            case ebm::TypeKind::FLOAT:
+                if (io.bytes != 4 && io.bytes != 8) {
+                    return std::nullopt;
+                }
+                io.kind = ScalarIO::Kind::float_;
+                return io;
+            default:
+                return std::nullopt;
+        }
+    }
+
+    // The names of a language of classes in which a format is a class with its own encode and decode
+    // (hook_proposal A3)
+    struct IdentifierModifierOptions {
+        // the words of the language: a name of any kind that is one gets "_" after it until it is not
+        std::unordered_set<std::string> keywords;
+        // a name of the language's own after the words; returns true if it named it (nothing else is done)
+        std::function<bool(ebm::StatementKind kind, std::string& name)> special;
+        // the names that a type or a function outside of a format must not be (the types of the
+        // language and of the runtime): "_" after it until it is not one
+        std::unordered_set<std::string> top_level_reserved;
+    };
+
+    // Sets the modifier of the names:
+    //  - a word of the language gets "_" after it
+    //  - the encode and decode of a format (ENCODE and DECODE) get "_" before them: they take a reader
+    //    or a writer of the file, and the public ones of the same names take and give bytes
+    //  - a method named encode or decode gets "_" after it
+    //  - a type and a function outside of a format get "_" after a name of top_level_reserved, and
+    //    after a name that another one of them has (config().declared_names keeps them)
+    // InitialContext is the context of the generator for the visitor.
+    template <class InitialContext>
+    void set_class_identifier_modifier(auto&& ctx, IdentifierModifierOptions options) {
+        ctx.module().set_identifier_modifier([&visitor = ctx.visitor, options = std::move(options)](ebm::StatementRef ref, std::string& name) {
+            InitialContext ictx{.visitor = visitor};
+            while (options.keywords.contains(name)) {
+                name += "_";
+            }
+            const auto kind = ictx.get_kind(ref);
+            if (options.special && kind && options.special(*kind, name)) {
+                return;
+            }
+            if (kind == ebm::StatementKind::FUNCTION_DECL) {
+                auto decl = ictx.template get_field<"func_decl">(ref);
+                if (decl && (decl->kind == ebm::FunctionKind::ENCODE || decl->kind == ebm::FunctionKind::DECODE)) {
+                    name.insert(0, "_");
+                    return;
+                }
+                if (!decl || !is_nil(decl->parent_format)) {
+                    if (name == "encode" || name == "decode") {
+                        name += "_";
+                    }
+                    return;
+                }
+            }
+            if (kind == ebm::StatementKind::STRUCT_DECL || kind == ebm::StatementKind::ENUM_DECL || kind == ebm::StatementKind::FUNCTION_DECL) {
+                while (options.top_level_reserved.contains(name)) {
+                    name += "_";
+                }
+                auto& declared = ictx.config().declared_names;
+                while (true) {
+                    auto [it, inserted] = declared.emplace(name, get_id(ref));
+                    if (inserted || it->second == get_id(ref)) {
+                        break;
+                    }
+                    name += "_";
+                }
+            }
+        });
     }
 
 }  // namespace ebmcodegen::util

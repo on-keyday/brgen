@@ -32,6 +32,13 @@ DEFINE_VISITOR(pre_visitor) {
             }
             return l;
         };
+        if (kind == ebm::StatementKind::ENUM_MEMBER_DECL) {
+            // a member is a constant of a class: any word of PHP is a name of one, but `class` (in any case) is not
+            if (lower(name) == "class") {
+                name += "_";
+            }
+            return;
+        }
         if (kind == ebm::StatementKind::FIELD_DECL) {
             // a field outside of all formats is a variable of the file
             if (auto field = ictx.template get_field<"field_decl">(ref); field && is_nil(field->parent_struct)) {

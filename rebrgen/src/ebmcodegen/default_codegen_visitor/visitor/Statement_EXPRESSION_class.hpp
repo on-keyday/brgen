@@ -25,6 +25,17 @@ DEFINE_VISITOR(Statement_EXPRESSION) {
     auto writer_added = ctx.add_writer();
     MAYBE(r, ctx.visit(ctx.expression));
     MAYBE(got, ctx.get_writer());
+    auto& config = ctx.config();
+    if (config.expression_statement_multiline_as_is || !config.expression_statement_prefix.empty() || !config.expression_statement_suffix.empty()) {
+        auto code = r.to_string();
+        if (config.expression_statement_multiline_as_is && code.find('\n') != std::string::npos) {
+            got.get().write_unformatted(code);
+        }
+        else if (!code.empty()) {
+            got.get().writeln(config.expression_statement_prefix, code, config.expression_statement_suffix);
+        }
+        return std::move(got.get());
+    }
     bool empty = r.to_writer().empty();
     if (!empty) {
         got.get().writeln(std::move(r.to_writer()));

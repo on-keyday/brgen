@@ -706,18 +706,22 @@ DEFINE_VISITOR(entry_before) {
                         name_prefix = "set";
                         public_name = std::format("Set{}", name);
                         ctx.config().bool_mapped_func.insert(get_id(fctx.item_id));
-                        w.writeln("func (", ctx.config().self_value, " *", ctx.identifier(fctx.func_decl.parent_format), ") Set", name, "(value bool) ", ctx.config().function_return_type_separator, " ", return_type.to_writer(), " ", ctx.config().begin_block);
-                        {
-                            auto scope = w.indent_scope();
-                            w.writeln("var intVal uint8");
-                            w.writeln("if value {");
-                            w.indent_writeln("intVal = 1");
-                            w.writeln("} else {");
-                            w.indent_writeln("intVal = 0");
+                        // The accessor of a struct in an arm is internal (tmp318setX): only the one of
+                        // the format itself has the name that the user calls.
+                        if (!hoisted_accessor_inner_ident(fctx)) {
+                            w.writeln("func (", ctx.config().self_value, " *", ctx.identifier(fctx.func_decl.parent_format), ") Set", name, "(value bool) ", ctx.config().function_return_type_separator, " ", return_type.to_writer(), " ", ctx.config().begin_block);
+                            {
+                                auto scope = w.indent_scope();
+                                w.writeln("var intVal uint8");
+                                w.writeln("if value {");
+                                w.indent_writeln("intVal = 1");
+                                w.writeln("} else {");
+                                w.indent_writeln("intVal = 0");
+                                w.writeln("}");
+                                w.writeln("return ", ctx.config().self_value, ".", name_prefix, name, "(intVal)");
+                            }
                             w.writeln("}");
-                            w.writeln("return ", ctx.config().self_value, ".", name_prefix, name, "(intVal)");
                         }
-                        w.writeln("}");
                     }
                 }
             }

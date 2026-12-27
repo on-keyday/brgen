@@ -34,9 +34,19 @@ DEFINE_VISITOR(Expression_MEMBER_ACCESS_before) {
         return w;
     }
     MAYBE(body, ctx.get_field<"body.id">(ctx.member));
+    // A recursive struct is held through a pointer (<T>_ptr). Self has the same type
+    // inside the struct's own functions but is (*self).
+    const bool through_pointer = is_recursive_pointer(ctx, ctx.base);
+    auto visit_base = [&]() -> expected<Result> {
+        MAYBE(base, ctx.visit(ctx.base));
+        if (through_pointer) {
+            return CODE("(*", base.to_writer(), ")");
+        }
+        return base;
+    };
     MAYBE(prop_info, analyze_property_member_access(ctx, ctx.member));
     if (prop_info) {
-        MAYBE(base, ctx.visit(ctx.base));
+        MAYBE(base, visit_base());
         if (auto desc = ctx.get_field<"member.body.id.field_decl.field_type.struct_union_desc">(ctx.base)) {
             base = ctx.config().self_value;
         }
@@ -61,7 +71,7 @@ DEFINE_VISITOR(Expression_MEMBER_ACCESS_before) {
                 "{}_get_{}",
                 parent_ident,
                 member_ident);
-            MAYBE(base, ctx.visit(ctx.base));
+            MAYBE(base, visit_base());
             // if state variable, pass as is
             MAYBE(getter_params, collect_func_param_names(ctx, getter_decl));
             auto& args = getter_params.args;
@@ -77,6 +87,11 @@ DEFINE_VISITOR(Expression_MEMBER_ACCESS_before) {
         MAYBE(ident, ctx.identifier(*type_ref));
         MAYBE(member, ctx.visit(ctx.member));
         return CODE(base.to_writer(), ".", ident, ".", member.to_writer());
+    }
+    if (through_pointer) {
+        MAYBE(base, visit_base());
+        MAYBE(member, ctx.visit(ctx.member));
+        return CODE(base.to_writer(), ".", member.to_writer());
     }
     return pass;
 }

@@ -21,65 +21,36 @@ DEFINE_VISITOR(pre_visitor) {
     // A word of Dart is a name with `_` after it. The encode and decode of a format take a reader
     // or a writer of this file: the public ones of the same names take and give a Uint8List.
     // A type and a function outside of a format must not be a type of Dart or of the runtime.
-    ctx.module().set_identifier_modifier([&visitor = ctx.visitor](ebm::StatementRef ref, std::string& name) {
-        InitialContext ictx{.visitor = visitor};
-        // the reserved words and the built-in identifiers (which cannot name a type) of Dart
-        static const std::unordered_set<std::string> keywords = {
-            "abstract", "as", "assert", "async", "await", "base", "break", "case", "catch", "class", "const",
-            "continue", "covariant", "default", "deferred", "do", "dynamic", "else", "enum", "export", "extends",
-            "extension", "external", "factory", "false", "final", "finally", "for", "Function", "get", "hide", "if",
-            "implements", "import", "in", "interface", "is", "late", "library", "mixin", "new", "null", "of", "on",
-            "operator", "part", "required", "rethrow", "return", "sealed", "set", "show", "static", "super", "switch",
-            "sync", "this", "throw", "true", "try", "type", "typedef", "var", "void", "when", "while", "with",
-            "yield", "_",
-            // the types that the generated code names: a member or a variable of the same name
-            // would hide them
-            "int", "double", "bool", "Object", "List", "Uint8List", "Bgn", "BgnReader", "BgnWriter",
-            "BgnException"};
-        while (keywords.contains(name)) {
-            name += "_";
-        }
-        const auto kind = ictx.get_kind(ref);
+    ebmcodegen::util::IdentifierModifierOptions options;
+    // the reserved words and the built-in identifiers (which cannot name a type) of Dart
+    options.keywords = {
+        "abstract", "as", "assert", "async", "await", "base", "break", "case", "catch", "class", "const",
+        "continue", "covariant", "default", "deferred", "do", "dynamic", "else", "enum", "export", "extends",
+        "extension", "external", "factory", "false", "final", "finally", "for", "Function", "get", "hide", "if",
+        "implements", "import", "in", "interface", "is", "late", "library", "mixin", "new", "null", "of", "on",
+        "operator", "part", "required", "rethrow", "return", "sealed", "set", "show", "static", "super", "switch",
+        "sync", "this", "throw", "true", "try", "type", "typedef", "var", "void", "when", "while", "with",
+        "yield", "_",
+        // the types that the generated code names: a member or a variable of the same name
+        // would hide them
+        "int", "double", "bool", "Object", "List", "Uint8List", "Bgn", "BgnReader", "BgnWriter",
+        "BgnException"};
+    options.special = [](ebm::StatementKind kind, std::string& name) {
         if (kind == ebm::StatementKind::ENUM_MEMBER_DECL && name == "value") {
             // the value of an enum is `value`
             name += "_";
-            return;
+            return true;
         }
-        if (kind == ebm::StatementKind::FUNCTION_DECL) {
-            auto decl = ictx.template get_field<"func_decl">(ref);
-            if (decl && (decl->kind == ebm::FunctionKind::ENCODE || decl->kind == ebm::FunctionKind::DECODE)) {
-                // a name with `_` first is private to the file
-                name.insert(0, "_");
-                return;
-            }
-            if (!decl || !is_nil(decl->parent_format)) {
-                if (name == "encode" || name == "decode") {
-                    name += "_";
-                }
-                return;
-            }
-        }
-        if (kind == ebm::StatementKind::STRUCT_DECL || kind == ebm::StatementKind::ENUM_DECL || kind == ebm::StatementKind::FUNCTION_DECL) {
-            static const std::unordered_set<std::string> reserved = {
-                "int", "double", "num", "bool", "String", "Object", "Null", "Never", "List", "Map", "Set", "Iterable",
-                "Iterator", "Record", "Type", "Symbol", "Enum", "Exception", "Error", "ArgumentError", "RangeError",
-                "StateError", "UnsupportedError", "StackTrace", "Comparable", "Pattern", "Match", "RegExp", "BigInt",
-                "Duration", "DateTime", "Uri", "Future", "Stream", "Sink", "Runes", "print", "identical",
-                "Uint8List", "Int8List", "Uint16List", "Float32List", "Float64List", "ByteData", "Endian",
-                "ByteBuffer", "TypedData", "main",
-                "Bgn", "BgnReader", "BgnWriter", "BgnException"};
-            while (reserved.contains(name)) {
-                name += "_";
-            }
-            auto& declared = ictx.config().declared_names;
-            while (true) {
-                auto [it, inserted] = declared.emplace(name, get_id(ref));
-                if (inserted || it->second == get_id(ref)) {
-                    break;
-                }
-                name += "_";
-            }
-        }
-    });
+        return false;
+    };
+    options.top_level_reserved = {
+        "int", "double", "num", "bool", "String", "Object", "Null", "Never", "List", "Map", "Set", "Iterable",
+        "Iterator", "Record", "Type", "Symbol", "Enum", "Exception", "Error", "ArgumentError", "RangeError",
+        "StateError", "UnsupportedError", "StackTrace", "Comparable", "Pattern", "Match", "RegExp", "BigInt",
+        "Duration", "DateTime", "Uri", "Future", "Stream", "Sink", "Runes", "print", "identical",
+        "Uint8List", "Int8List", "Uint16List", "Float32List", "Float64List", "ByteData", "Endian",
+        "ByteBuffer", "TypedData", "main",
+        "Bgn", "BgnReader", "BgnWriter", "BgnException"};
+    ebmcodegen::util::set_class_identifier_modifier<InitialContext>(ctx, std::move(options));
     return pass;
 }

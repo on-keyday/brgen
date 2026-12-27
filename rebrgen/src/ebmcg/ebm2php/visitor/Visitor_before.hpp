@@ -10,8 +10,6 @@
 /*here to write the hook*/
 // the variables declared outside of all functions: constants of the namespace
 std::unordered_set<std::uint64_t> global_variables;
-// the classes written after the class being written: those of the members of its union fields
-std::vector<std::string> after_class;
 // the names of the classes, the enums and the functions, in lower case: PHP does not tell
 // `Foo` from `FOO`
 std::unordered_map<std::string, std::uint64_t> declared_names;

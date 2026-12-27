@@ -26,6 +26,17 @@
 #include "int_type.hpp"
 DEFINE_VISITOR(Expression_TYPE_CAST) {
     using namespace CODEGEN_NAMESPACE;
+    if (auto lowered = ctx.type_cast_desc.cast_call(); lowered && !ctx.config().is_lvalue) {
+        // u64(v) of a format v that has a cast function: the value is what the function returns
+        MAYBE(called, ctx.visit(lowered->id));
+        MAYBE(call, ctx.get(lowered->id));
+        auto returned = ctx.get_kind(call.body.type);
+        if (returned == ebm::TypeKind::INT || returned == ebm::TypeKind::UINT || returned == ebm::TypeKind::ENUM) {
+            extend_sign(ctx, lowered->id);
+            add_int_type(ctx, ctx.type);
+        }
+        return called;
+    }
     MAYBE(source, ctx.visit(ctx.type_cast_desc.source_expr));
     auto from = ctx.get_kind(ctx.type_cast_desc.from_type);
     if (!ctx.config().is_lvalue && (from == ebm::TypeKind::INT || from == ebm::TypeKind::UINT || from == ebm::TypeKind::ENUM)) {

@@ -24,8 +24,22 @@ DEFINE_VISITOR(entry) {
     MAYBE(entry_point, ctx.get_entry_point());
     MAYBE(result, ctx.visit(entry_point));
     ctx.flags().debug_timing("code generated");
+    // the names that the generated code has for the formats (unictest finds a format by them)
+    for (auto& stmt : ctx.module().module().statements) {
+        auto decl = stmt.body.struct_decl();
+        if (!decl || is_nil(decl->name)) {
+            continue;
+        }
+        if (auto raw = ctx.module().get_identifier(stmt.id)) {
+            ctx.output().type_names.emplace_back(raw->body.data, ctx.identifier(stmt.id));
+        }
+    }
     if (ctx.config().auto_output_root) {
-        root.write_unformatted(result.to_string());
+        // the code goes to root at once: root writes the output for each piece of the code, a
+        // system call each
+        futils::code::CodeWriter<std::string> text;
+        write_unformatted_linear(text, result.to_string());
+        root.out().write(text.out());
         ctx.flags().debug_timing("code written");
     }
     convert_location_info(ctx, result.to_writer());

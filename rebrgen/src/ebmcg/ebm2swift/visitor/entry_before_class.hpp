@@ -44,9 +44,15 @@ DEFINE_VISITOR(entry_before) {
     config.elif_keyword = "else if";
     config.conditional_loop_keyword = "while";
     config.endof_statement = "";
+    // an expression as a statement: the value of a call that is not used is assigned to `_`
+    config.expression_statement_prefix = "_ = ";
+    config.expression_statement_multiline_as_is = true;
     config.runtime_offset_add_prefix = "runtime_state.offset &+= (";
     config.runtime_offset_add_suffix = ")";
     config.endof_struct_definition = "";
+    // the classes of the members of the union fields and the formats written inside a format come
+    // after its class
+    config.nested_types_after_class = true;
     config.endof_enum_definition = "";
     config.enum_member_accessor = ".";
     config.methods_inner_class = true;
@@ -120,27 +126,30 @@ DEFINE_VISITOR(entry_before) {
         MAYBE(right, ctx.visit(ctx.right));
         auto l = left.to_string();
         auto r = right.to_string();
-        const bool u64 = swift_is_u64(left_type) || swift_is_u64(right_type);
+        const bool u64 = is_u64(left_type) || is_u64(right_type);
         const bool is_float = left_type.body.kind == ebm::TypeKind::FLOAT || right_type.body.kind == ebm::TypeKind::FLOAT;
         auto op = [&](std::string_view o) {
             return Result(std::format("({} {} {})", l, o, r));
         };
+        // a comparison, a division and a remainder of a u64 are functions of the runtime
+        if (u64) {
+            if (auto cmp = unsigned_comparison(ctx.bop, l, r, "Bgn.ult")) {
+                return Result(std::move(*cmp));
+            }
+        }
+        static const IntDivisionFunctions division{.div = "Bgn.div", .mod = "Bgn.mod", .udiv = "Bgn.udiv", .umod = "Bgn.umod"};
         switch (ctx.bop) {
             case ebm::BinaryOp::logical_and:
                 return Result(swift_try_if_needed(std::format("({} && {})", l, r)));
             case ebm::BinaryOp::logical_or:
                 return Result(swift_try_if_needed(std::format("({} || {})", l, r)));
             case ebm::BinaryOp::less:
-                if (u64) return Result(std::format("Bgn.ult({}, {})", l, r));
                 return op("<");
             case ebm::BinaryOp::greater:
-                if (u64) return Result(std::format("Bgn.ult({}, {})", r, l));
                 return op(">");
             case ebm::BinaryOp::less_or_eq:
-                if (u64) return Result(std::format("(!Bgn.ult({}, {}))", r, l));
                 return op("<=");
             case ebm::BinaryOp::greater_or_eq:
-                if (u64) return Result(std::format("(!Bgn.ult({}, {}))", l, r));
                 return op(">=");
             case ebm::BinaryOp::equal:
                 return op("==");
@@ -154,14 +163,12 @@ DEFINE_VISITOR(entry_before) {
                 return op(is_float ? "*" : "&*");
             case ebm::BinaryOp::div:
                 if (is_float) return op("/");
-                if (u64) return Result(swift_try(std::format("Bgn.udiv({}, {})", l, r)));
-                return Result(swift_try(std::format("Bgn.div({}, {})", l, r)));
+                return Result(swift_try(*int_division_call(ctx.bop, u64, l, r, division)));
             case ebm::BinaryOp::mod:
                 if (is_float) return Result(std::format("{}.truncatingRemainder(dividingBy: {})", l, r));
-                if (u64) return Result(swift_try(std::format("Bgn.umod({}, {})", l, r)));
-                return Result(swift_try(std::format("Bgn.mod({}, {})", l, r)));
+                return Result(swift_try(*int_division_call(ctx.bop, u64, l, r, division)));
             case ebm::BinaryOp::right_shift:
-                if (swift_is_u64(left_type)) return Result(std::format("Bgn.shr({}, {})", l, r));
+                if (is_u64(left_type)) return Result(std::format("Bgn.shr({}, {})", l, r));
                 return op(">>");
             case ebm::BinaryOp::left_shift:
                 return op("<<");
@@ -395,7 +402,7 @@ DEFINE_VISITOR(entry_before) {
         MAYBE(value, ctx.visit(ctx.value));
         MAYBE(got, ctx.get_writer());
         w.write(std::move(got.get()));
-        MAYBE(value_type, swift_effective_type(ctx, ctx.value));
+        MAYBE(value_type, effective_type(ctx, ctx.value));
         MAYBE(assign, swift_store(ctx, ctx.target, value_type, tidy_condition_brace(value.to_string())));
         w.write(assign);
         return w;
@@ -413,7 +420,7 @@ DEFINE_VISITOR(entry_before) {
         MAYBE(value, ctx.visit(ctx.value));
         MAYBE(target_expr, ctx.get(ctx.target));
         MAYBE(value_expr, ctx.get(ctx.value));
-        auto elem = swift_element_type(ctx, target_expr.body.type);
+        auto elem = element_type_of(ctx, target_expr.body.type);
         std::string v = value.to_string();
         if (elem) {
             MAYBE(k, swift_to_kept(ctx, value_expr.body.type, *elem, v));
@@ -479,55 +486,29 @@ DEFINE_VISITOR(entry_before) {
             w.writeln("public init() {}");
             if (!ctx.struct_decl.has_related_variant()) {
                 // The public form of decode and encode: an array of bytes in, one out
-                auto extra_params = [&](const ebm::FunctionDecl& decl) -> expected<std::pair<std::string, std::string>> {
-                    std::string params, args;
-                    bool first = true;
-                    for (auto& p : decl.params.container) {
-                        if (first) {
-                            first = false;
-                            continue;
-                        }
-                        MAYBE(param, ctx.visit(p));
-                        params += ", " + param.to_string();
-                        args += ", " + std::string(ctx.identifier(p));
-                    }
-                    return std::make_pair(params, args);
-                };
-                if (auto decode_fn_ = ctx.struct_decl.decode_fn(); decode_fn_ && !is_nil(*decode_fn_)) {
-                    // The function that gives the state variables their first values, if there is one
-                    auto decode_fn = decode_fn_;
-                    MAYBE(impl, ctx.get_field<"func_decl">(*decode_fn));
-                    if (auto wrapper = impl.wrapper_function(); wrapper && !is_nil(*wrapper)) {
-                        decode_fn = wrapper;
-                    }
-                    MAYBE(decl, ctx.get_field<"func_decl">(*decode_fn));
-                    MAYBE(extra, extra_params(decl));
+                MAYBE(entries, public_codec_entries(ctx));
+                if (auto& decode = entries.decode) {
+                    MAYBE(extra, public_codec_extra_params(ctx, *decode));
                     w.writeln();
-                ctx.config().has_decode = true;  // the head of the file says what the arguments of decode are
+                    ctx.config().has_decode = true;  // the head of the file says what the arguments of decode are
                     w.writeln("public static func decode(_ data: [UInt8], at offset: Int = 0", extra.first, ") throws -> (value: ", name, ", next: Int) {");
                     {
                         auto scope2 = w.indent_scope();
                         w.writeln("let r = try BgnReader(data, offset)");
                         w.writeln("let obj = ", name, "()");
-                        w.writeln("try obj.", ctx.identifier(*decode_fn), "(r", extra.second, ")");
+                        w.writeln("try obj.", ctx.identifier(decode->fn), "(r", extra.second, ")");
                         w.writeln("return (obj, r.pos)");
                     }
                     w.writeln("}");
                 }
-                if (auto encode_fn_ = ctx.struct_decl.encode_fn(); encode_fn_ && !is_nil(*encode_fn_)) {
-                    auto encode_fn = encode_fn_;
-                    MAYBE(impl, ctx.get_field<"func_decl">(*encode_fn));
-                    if (auto wrapper = impl.wrapper_function(); wrapper && !is_nil(*wrapper)) {
-                        encode_fn = wrapper;
-                    }
-                    MAYBE(decl, ctx.get_field<"func_decl">(*encode_fn));
-                    MAYBE(extra, extra_params(decl));
+                if (auto& encode = entries.encode) {
+                    MAYBE(extra, public_codec_extra_params(ctx, *encode));
                     w.writeln();
                     w.writeln("public func encode(", extra.first.empty() ? "" : extra.first.substr(2), ") throws -> [UInt8] {");
                     {
                         auto scope2 = w.indent_scope();
                         w.writeln("let w = BgnWriter()");
-                        w.writeln("try self.", ctx.identifier(*encode_fn), "(w", extra.second, ")");
+                        w.writeln("try self.", ctx.identifier(encode->fn), "(w", extra.second, ")");
                         w.writeln("return w.data");
                     }
                     w.writeln("}");
@@ -570,7 +551,7 @@ DEFINE_VISITOR(entry_before) {
         const bool as_property = method && getter && ctx.func_decl.params.container.empty() && !ret.empty();
         CodeWriter w;
         if (as_property) {
-            name = swift_accessor_name(ctx, from_weak(ctx.func_decl.parent_format), name);
+            name = accessor_name(ctx, from_weak(ctx.func_decl.parent_format), name);
             w.writeln("public var ", name, ": ", ret, " {");
             w.indent_writeln("get throws {");
         }
@@ -645,7 +626,7 @@ DEFINE_VISITOR(entry_before) {
             w.writeln("return");
             return w;
         }
-        MAYBE(value_type, swift_effective_type(ctx, ctx.value));
+        MAYBE(value_type, effective_type(ctx, ctx.value));
         MAYBE(kept, swift_to_kept(ctx, value_type, fd->return_type, tidy_condition_brace(value.to_string())));
         w.writeln("return ", kept);
         return w;
@@ -663,7 +644,7 @@ DEFINE_VISITOR(entry_before) {
             w.writeln("public var rawValue: ", raw);
             w.writeln("public init(rawValue: ", raw, ") { self.rawValue = rawValue }");
             for (auto& m : ctx.enum_decl.members.container) {
-                MAYBE(v, swift_enum_member_value(ctx, m));
+                MAYBE(v, enum_member_value(ctx, m));
                 w.writeln("public static let ", ctx.identifier(m), " = ", name, "(rawValue: ", raw == "Int" ? v : std::format("{}(truncatingIfNeeded: {})", raw, v), ")");
             }
         }
@@ -785,7 +766,7 @@ DEFINE_VISITOR(entry_before) {
             return unexpect_error("peek is supported only for a byte array of fixed size");
         }
         if (is_bytes_type(ctx, ctx.read_data.data_type)) return pass;
-        if (!swift_whole_bytes_lowering(ctx.read_data.lowered_statement())) return pass;
+        if (!whole_bytes_lowering(ctx.read_data.lowered_statement())) return pass;
         MAYBE(io, swift_scalar_io(ctx, ctx.read_data.data_type, ctx.read_data.attribute, ctx.read_data.size));
         if (!io) return pass;
         MAYBE(size_str, get_size_str(ctx, ctx.read_data.size));
@@ -829,7 +810,7 @@ DEFINE_VISITOR(entry_before) {
     config.write_data_custom = [](Context_Statement_WRITE_DATA& ctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         if (is_bytes_type(ctx, ctx.write_data.data_type)) return pass;
-        if (!swift_whole_bytes_lowering(ctx.write_data.lowered_statement())) return pass;
+        if (!whole_bytes_lowering(ctx.write_data.lowered_statement())) return pass;
         MAYBE(io, swift_scalar_io(ctx, ctx.write_data.data_type, ctx.write_data.attribute, ctx.write_data.size));
         if (!io) return pass;
         MAYBE(target, ctx.visit(ctx.write_data.target));
@@ -886,36 +867,28 @@ DEFINE_VISITOR(entry_before) {
         w.writeln("}");
         return w;
     };
-    config.sub_byte_range_wrapper = [](Context_Statement_SUB_BYTE_RANGE& ctx, std::string io_, std::string parent_io_, Result length_str, Result do_io, bool track_offset) -> expected<Result> {
-        using namespace CODEGEN_NAMESPACE;
-        CodeWriter w;
-        w.writeln("do {");
-        {
-            auto scope = w.indent_scope();
-            w.writeln("let sub_len: Int = ", length_str.to_writer());
-            if (ctx.sub_byte_range.stream_type == ebm::StreamType::INPUT) {
-                w.writeln("let ", io_, " = try BgnReader(", parent_io_, ".read(sub_len))");
-            }
-            else {
-                w.writeln("let ", io_, " = BgnWriter()");
-            }
-            if (track_offset) {
-                w.writeln("let rs_start = runtime_state.offset");
-            }
-            w.write(do_io.to_writer());
-            if (track_offset) {
-                w.writeln("runtime_state.offset = rs_start &+ sub_len");
-            }
-            if (ctx.sub_byte_range.stream_type == ebm::StreamType::OUTPUT) {
-                w.writeln("if ", io_, ".size() != sub_len {");
-                w.indent_writeln("throw BgnError(\"length mismatch\")");
-                w.writeln("}");
-                w.writeln(parent_io_, ".write(", io_, ".data)");
-            }
-        }
-        w.writeln("}");
-        return w;
-    };
+    {
+        ebmcodegen::util::SubByteRangeSpelling sp;
+        sp.block_begin = "do {";
+        sp.block_end = "}";
+        sp.length_decl = "let sub_len: Int = ";
+        sp.local_decl = "let ";
+        sp.statement_end = "";
+        sp.reader_begin = "try BgnReader(";
+        sp.read_method = ".read";
+        sp.writer_new = "BgnWriter()";
+        sp.rs_start = "rs_start";
+        sp.offset = "runtime_state.offset";
+        sp.add = " &+ ";
+        sp.check_begin = "if ";
+        sp.size = ".size()";
+        sp.check_end = " {";
+        sp.mismatch = "throw BgnError(\"length mismatch\")";
+        sp.check_close = "}";
+        sp.write_method = ".write(";
+        sp.bytes = ".data";
+        config.sub_byte_range_spelling = std::move(sp);
+    }
 
     // A getter is a property (or a method, with the state variables): its value is nil when the
     // field is not there. A state variable is a parameter of the function.
@@ -932,7 +905,7 @@ DEFINE_VISITOR(entry_before) {
                 MAYBE(base_str, mctx.visit(mctx.base));
                 base = base_str.to_string();
             }
-            std::string call = params.params.empty() ? std::format("{}.{}", base, swift_accessor_name(mctx, from_weak(getter.parent_format), std::string(name))) : std::format("{}.{}({})", base, name, params.state_args);
+            std::string call = params.params.empty() ? std::format("{}.{}", base, accessor_name(mctx, from_weak(getter.parent_format), std::string(name))) : std::format("{}.{}({})", base, name, params.state_args);
             MAYBE(v, swift_to_value(mctx, getter.return_type, swift_try(call)));
             MAYBE(v2, swift_to_value_of(mctx, getter.return_type, mctx.type, v));
             return Result(v2);
@@ -1033,7 +1006,7 @@ DEFINE_VISITOR(entry_before) {
             std::string a = arg_str.to_string();
             if (i < fd->params.container.size()) {
                 MAYBE(param, ctx.template get_field<"param_decl">(fd->params.container[i]));
-                MAYBE(arg_type, swift_effective_type(ctx, arg));
+                MAYBE(arg_type, effective_type(ctx, arg));
                 MAYBE(k, swift_to_kept(ctx, arg_type, param.param_type, a));
                 a = std::move(k);
             }
@@ -1058,11 +1031,7 @@ DEFINE_VISITOR(entry_before) {
     };
 
     // ENCODE_INT_RANGE: a field is kept in the smallest of UInt8 .. UInt64 / Int8 .. Int64
-    config.int_range_storage = [](Context_Statement_LENGTH_CHECK& lctx) -> expected<ebmcodegen::util::IntRangeStorage> {
-        using namespace CODEGEN_NAMESPACE;
-        MAYBE(target, ebmcodegen::util::int_range_target(lctx, lctx.length_check.target));
-        return ebmcodegen::util::int_range_storage_in_power_of_two(target);
-    };
+    config.int_range_model = ebmcodegen::util::IntRangeModel::power_of_two_storage;
 
     return pass;
 }

@@ -67,7 +67,19 @@ std::string metadata_comment_suffix = "*/";
 std::string self_value = "this";
 DefaultValueOption default_value_option;
 std::string endof_statement = "";
+// An expression as a statement (Statement_EXPRESSION): the code of a single line is written as
+// expression_statement_prefix, the code and expression_statement_suffix (e.g. "_ = " for Swift, ";"
+// for Dart). If expression_statement_multiline_as_is, the code of more than one line (statements,
+// such as a read or a write written as an expression) is written as it is.
+std::string expression_statement_prefix = "";
+std::string expression_statement_suffix = "";
+bool expression_statement_multiline_as_is = false;
 std::string endof_struct_definition = "";
+// A class is not written inside another (Statement_STRUCT_DECL_after): if nested_types_after_class,
+// the code in after_class (e.g. the classes of the members of the union fields, which the language
+// pushes there) and then the formats written inside this one are written right after it.
+bool nested_types_after_class = false;
+std::vector<std::string> after_class;
 // If non-empty, replaces `end_block + endof_struct_definition` when closing a
 // struct body. Lets a backend use a delimiter distinct from the global block
 // close (e.g. ")" for Wuffs' `pub struct Name?( ... )` paren-delimited form).
@@ -230,6 +242,9 @@ std::function<expected<Result>(Context_Statement_SUB_BYTE_RANGE& ctx)> sub_byte_
 // runtime_state.offset before the child and pins it to start + length
 // after. Ignored when sub_byte_range_visitor is set.
 std::function<expected<Result>(Context_Statement_SUB_BYTE_RANGE& ctx, std::string io, std::string parent_io, Result length, Result do_io, bool track_offset)> sub_byte_range_wrapper;
+// The same scaffold written by the default visitor, if sub_byte_range_wrapper is empty (see
+// ebmcodegen::util::SubByteRangeSpelling).
+std::optional<ebmcodegen::util::SubByteRangeSpelling> sub_byte_range_spelling;
 std::string meta_type_name = "";                                      // type name for TypeKind::META (e.g. "Any" for Python, "interface{}" for Go)
 std::function<expected<Result>(Result name)> enum_type_name_wrapper;  // wraps the resolved enum name (e.g. "Union[name,int]" for Python)
 
@@ -314,6 +329,9 @@ std::function<expected<Result>(Context_Statement_LENGTH_CHECK& ctx, Result targe
 // does not count, as a field packed with others into one integer is masked, not written alone.
 // Empty -> other: both bounds are written.
 std::function<expected<ebmcodegen::util::IntRangeStorage>(Context_Statement_LENGTH_CHECK& ctx)> int_range_storage;
+// ENCODE_INT_RANGE: the answer of int_range_storage by a model of the integers of the language, if
+// int_range_storage is empty (see ebmcodegen::util::IntRangeModel).
+ebmcodegen::util::IntRangeModel int_range_model = ebmcodegen::util::IntRangeModel::none;
 // ENCODE_INT_RANGE: writes the check in a form of the language's own (e.g. Python's `if not (0 <= v <= max)`,
 // which reads the value once), given what int_range_storage answered (never exact here).
 // Empty -> the lowered statement (two ifs for an unsigned value, one for a signed one).

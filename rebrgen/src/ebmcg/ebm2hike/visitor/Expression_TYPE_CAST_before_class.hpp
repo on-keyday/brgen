@@ -68,6 +68,13 @@ DEFINE_VISITOR(Expression_TYPE_CAST_before) {
         }
     }
 
+    // bool(x) keeps the bits of x, so a value other than 0 and 1 is not true
+    if (ctx.is(ebm::TypeKind::BOOL, ctx.type) && !ctx.is(ebm::TypeKind::BOOL, source_type)) {
+        MAYBE(source, ctx.visit(ctx.type_cast_desc.source_expr));
+        MAYBE(source_type_str, ctx.visit(source_type));
+        return CODE("(", source.to_writer(), " != ", source_type_str.to_writer(), "(0))");
+    }
+
     // A fixed array reaches a slice through a slice expression, not a
     // conversion; Hike has no []T(arrayValue) form. Keyed on the types rather
     // than cast_kind, which is OTHER for some of these.

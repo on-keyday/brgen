@@ -161,6 +161,12 @@ format Woff2CollectionFontEntry:
                 return false
         return true
 
+    fn hasIndex(wanted :u16) -> bool:
+        for i in index.length:
+            if index[i].value() == wanted:
+                return true
+        return false
+
     fn size() -> u64:
         n := num_tables.size() + 4
         for i in index.length:
@@ -250,3 +256,14 @@ format Woff2File:
                 return false                 # in a collection, loca is the next table
         return pending == 2
     isOrdered() == true
+
+    fn isPaired() -> bool:
+        # a font of a collection has the glyf and the loca of the same pair, or none
+        if header.flavor == FLAVOR_TTCF:
+            for i in u16(tables.length):
+                if tables[i].isGlyf() == true:   # isOrdered(): the next table is its loca
+                    for j in collection.fonts.length:
+                        if collection.fonts[j].hasIndex(i) != collection.fonts[j].hasIndex(i + 1):
+                            return false
+        return true
+    isPaired() == true

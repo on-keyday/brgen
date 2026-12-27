@@ -167,25 +167,6 @@ namespace CODEGEN_NAMESPACE {
         return swift_scalar_to_value(info.value, kept);
     }
 
-    // The type of the value of an expression: a cast to an optional is not written, and the value
-    // is of the type before it
-    template <typename Ctx>
-    expected<ebm::TypeRef> swift_effective_type(Ctx& ctx, const ebm::ExpressionRef& ref) {
-        MAYBE(expr, ctx.get(ref));
-        if (expr.body.kind == ebm::ExpressionKind::OPTIONAL_OF || expr.body.kind == ebm::ExpressionKind::ADDRESS_OF) {
-            MAYBE(target, expr.body.target_expr());
-            return swift_effective_type(ctx, target);
-        }
-        if (auto desc = expr.body.type_cast_desc(); desc && !desc->cast_call()) {
-            MAYBE(to, ctx.get(expr.body.type));
-            MAYBE(from, ctx.get(desc->from_type));
-            if (to.body.kind == ebm::TypeKind::OPTIONAL && from.body.kind != ebm::TypeKind::OPTIONAL) {
-                return desc->from_type;
-            }
-        }
-        return expr.body.type;
-    }
-
     // A value of an expression of the type `from`, as a value kept as the type `to`: its low bits,
     // as a cast of .bgn takes them. A value that is not set is an error where one is needed.
     template <typename Ctx>
@@ -217,35 +198,6 @@ namespace CODEGEN_NAMESPACE {
             return swift_try(std::format("Bgn.unwrap({})", value));
         }
         return value;
-    }
-
-    // The name of a getter property: a field of the format of the same name (a union member of
-    // the same name as a field) makes it `name_`
-    template <typename Ctx>
-    std::string swift_accessor_name(Ctx& ctx, const ebm::StatementRef& format, std::string name) {
-        auto decl = ctx.template get_field<"struct_decl">(format);
-        if (!decl) {
-            return name;
-        }
-        for (auto& f : decl->fields.container) {
-            if (ctx.get_kind(f) == ebm::StatementKind::FIELD_DECL && ctx.identifier(f) == name) {
-                return name + "_";
-            }
-        }
-        return name;
-    }
-
-    // The element type of an array type, if it is one
-    template <typename Ctx>
-    std::optional<ebm::TypeRef> swift_element_type(Ctx& ctx, const ebm::TypeRef& type_ref) {
-        auto type = ctx.get(type_ref);
-        if (!type || (type->body.kind != ebm::TypeKind::ARRAY && type->body.kind != ebm::TypeKind::VECTOR)) {
-            return std::nullopt;
-        }
-        if (auto elem = type->body.element_type()) {
-            return *elem;
-        }
-        return std::nullopt;
     }
 
     // A field and an element of an array keep the type of their width; a variable is an Int
@@ -331,28 +283,6 @@ namespace CODEGEN_NAMESPACE {
         return s.to_string();
     }
 
-    // The value of a member of an enum: a member whose value is another member has the value of it
-    template <typename Ctx>
-    expected<std::string> swift_enum_member_value(Ctx& ctx, ebm::StatementRef member_ref) {
-        MAYBE(member, ctx.template get_field<"enum_member_decl">(member_ref));
-        MAYBE(value, ctx.get(member.value));
-        if (value.body.kind == ebm::ExpressionKind::IDENTIFIER) {
-            MAYBE(id, value.body.id());
-            if (ctx.template get_field<"enum_member_decl">(from_weak(id))) {
-                return swift_enum_member_value(ctx, from_weak(id));
-            }
-        }
-        if (value.body.kind == ebm::ExpressionKind::ENUM_MEMBER) {
-            MAYBE(m, value.body.member());
-            MAYBE(m_expr, ctx.get(m));
-            if (auto id = m_expr.body.id()) {
-                return swift_enum_member_value(ctx, from_weak(*id));
-            }
-        }
-        MAYBE(s, ctx.visit(member.value));
-        return s.to_string();
-    }
-
     // The type of the raw value of an enum
     template <typename Ctx>
     expected<std::string> swift_enum_raw_type(Ctx& ctx, ebm::StatementRef enum_ref) {
@@ -364,20 +294,10 @@ namespace CODEGEN_NAMESPACE {
         return base.to_string();
     }
 
-    template <typename Ctx>
-    expected<std::optional<ebm::StatementRef>> swift_enum_of(Ctx& ctx, const ebm::TypeRef& type_ref) {
-        MAYBE(type, ctx.get(type_ref));
-        if (type.body.kind != ebm::TypeKind::ENUM) {
-            return std::nullopt;
-        }
-        MAYBE(id, type.body.id());
-        return from_weak(id);
-    }
-
     // The enum of the type from an Int
     template <typename Ctx>
     expected<std::string> swift_int_to_enum(Ctx& ctx, const ebm::TypeRef& type_ref, std::string_view v) {
-        MAYBE(e, swift_enum_of(ctx, type_ref));
+        MAYBE(e, enum_of(ctx, type_ref));
         if (!e) {
             return std::string(v);
         }
@@ -393,28 +313,6 @@ namespace CODEGEN_NAMESPACE {
         return std::format("Int(truncatingIfNeeded: {}.rawValue)", v);
     }
 
-    inline bool swift_is_u64(const ebm::Type& t) {
-        auto size = t.body.size();
-        // a count or a length (usize) is unsigned too: a u64 cast to it keeps its bits
-        return t.body.kind == ebm::TypeKind::USIZE || (t.body.kind == ebm::TypeKind::UINT && size && size->value() == 64);
-    }
-
-    // The lowered statements of an integer or a float of whole bytes only take or give its bytes one
-    // by one. Those of a field in a group of bits take it from the bits of the group.
-    inline bool swift_whole_bytes_lowering(const ebm::LoweredIOStatement* lowered) {
-        if (!lowered) {
-            return true;
-        }
-        switch (lowered->lowering_type) {
-            case ebm::LoweringIOType::INT_TO_BYTE_ARRAY:
-            case ebm::LoweringIOType::ENUM_UNDERLYING_TO_INT:
-            case ebm::LoweringIOType::FLOAT_TO_BYTE_ARRAY:
-                return true;
-            default:
-                return false;
-        }
-    }
-
     // How the reader or the writer of the runtime takes or gives an integer or a float of whole
     // bytes: the method, the number of bytes and the order of them.
     struct SwiftScalarIO {
@@ -425,44 +323,11 @@ namespace CODEGEN_NAMESPACE {
 
     template <typename Ctx>
     expected<std::optional<SwiftScalarIO>> swift_scalar_io(Ctx& ctx, const ebm::TypeRef& type_ref, const ebm::IOAttribute& attribute, const ebm::Size& size) {
-        MAYBE(type, ctx.get(type_ref));
-        SwiftScalarIO io;
-        switch (attribute.endian()) {
-            case ebm::Endian::little:
-                io.little = "true";
-                break;
-            case ebm::Endian::big:
-            case ebm::Endian::unspec:
-                io.little = "false";
-                break;
-            case ebm::Endian::native:
-                io.little = "Bgn.le()";
-                break;
-            default:
-                return std::nullopt;
-        }
-        if (size.unit != ebm::SizeUnit::BYTE_FIXED || !size.size()) {
+        MAYBE(io, ebmcodegen::util::scalar_io_of(ctx, type_ref, attribute, size));
+        if (!io) {
             return std::nullopt;
         }
-        io.bytes = size.size()->value();
-        switch (type.body.kind) {
-            case ebm::TypeKind::INT:
-            case ebm::TypeKind::UINT:
-            case ebm::TypeKind::ENUM:
-                if (io.bytes < 1 || io.bytes > 8) {
-                    return std::nullopt;
-                }
-                io.method = attribute.sign() ? "int" : "uint";
-                return io;
-            case ebm::TypeKind::FLOAT:
-                if (io.bytes != 4 && io.bytes != 8) {
-                    return std::nullopt;
-                }
-                io.method = "float";
-                return io;
-            default:
-                return std::nullopt;
-        }
+        return std::optional<SwiftScalarIO>(SwiftScalarIO{std::string(io->method()), io->bytes, io->order("true", "false", "Bgn.le()")});
     }
 
 }  // namespace CODEGEN_NAMESPACE

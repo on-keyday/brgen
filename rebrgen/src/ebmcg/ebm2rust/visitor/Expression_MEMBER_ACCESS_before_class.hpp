@@ -31,52 +31,37 @@ DEFINE_VISITOR(Expression_MEMBER_ACCESS_before) {
         // (ebm2go: uint8(v.tmp131())). No VariantNN enum / get_vN indirection;
         // the arm was registered in bulk_primitive by Statement_INIT_CHECK.
         if (ctx.config().bulk_primitive.contains(*type_ref)) {
-            MAYBE(union_access, ctx.get(ctx.base));  // `self.union` access; its base is the receiver
-            if (auto recv_ref = union_access.body.base()) {
-                MAYBE(recv, ctx.visit(*recv_ref));
-                MAYBE(comp_field, (ctx.get_field<ebm2rust::physical_field>(*type_ref)));
-                MAYBE(getter, comp_field.composite_getter());
-                auto getter_name = ctx.identifier(getter.id);
-                MAYBE(arm_type, ctx.get_field<"type">(ctx.member));
-                MAYBE(type_str, ctx.visit(arm_type));
-                return CODE("(", recv.to_writer(), ".", getter_name, "() as ", type_str.to_writer(), ")");
-            }
+            MAYBE(holder, ebm2rust::packed_union_holder(ctx, ctx.base, *type_ref, false));
+            MAYBE(comp_field, (ctx.get_field<ebm2rust::physical_field>(*type_ref)));
+            MAYBE(getter, comp_field.composite_getter());
+            auto getter_name = ctx.identifier(getter.id);
+            MAYBE(arm_type, ctx.get_field<"type">(ctx.member));
+            MAYBE(type_str, ctx.visit(arm_type));
+            return CODE("(", holder, ".", getter_name, "() as ", type_str.to_writer(), ")");
         }
-        MAYBE(base_expr, ctx.get(ctx.base));
-        MAYBE(variant_index, get_struct_union_index(ctx, base_expr.body.type, *type_ref));
-        auto arm_lower = std::string("v") + std::to_string(variant_index);
-        bool is_mutable = false;
-        if (auto mut_it = ctx.config().variant_mutable_contexts.find(get_id(*type_ref));
-            mut_it != ctx.config().variant_mutable_contexts.end()) {
-            is_mutable = mut_it->second;
-        }
-        auto accessor = "." + (is_mutable ? ("get_mut_" + arm_lower) : ("get_" + arm_lower)) + "()";
-        MAYBE(base, ctx.visit(ctx.base));
-        // No INIT_CHECK of this function has made sure of the arm (a condition reads a field of
-        // another union): a value built by hand may hold another one, and get_vN panics on it.
-        if (!ctx.config().variant_mutable_contexts.contains(get_id(*type_ref))) {
-            const auto* kind = ctx.get_field<"func_decl.kind">(ctx.config().current_function);
-            std::string failed;
-            if (kind && *kind == ebm::FunctionKind::PROPERTY_GETTER) {
-                failed = "return None";
-            }
-            else if (kind && (*kind == ebm::FunctionKind::ENCODE || *kind == ebm::FunctionKind::DECODE)) {
-                failed = "return Err(Error::AssertError(\"unexpected value\"))";
-            }
-            if (!failed.empty()) {
-                base = CODE("(match &", base.to_writer(), " { ", ctx.config().variant_prefix, std::to_string(get_id(base_expr.body.type)), "::V", std::to_string(variant_index), "(x) => x, _ => ", failed, " })");
-                accessor.clear();
-            }
-        }
+        MAYBE(arm, ebm2rust::arm_access(ctx, ctx.base, *type_ref));
         // Composite bit-field inside a variant arm: call the arm's getter method
         // (emitted on the arm's own impl) instead of the folded-away field.
         if (auto comp = ebm2rust::get_composite_field(ctx, ctx.member)) {
             MAYBE(member_ident, ctx.identifier(ctx.member));
             std::string g = std::string(member_ident) + (ebm2rust::composite_is_single_bit(ctx, comp) ? "_raw" : "");
-            return CODE(base.to_writer(), accessor, ".", g, "()");
+            return CODE(arm, ".", g, "()");
         }
         MAYBE(member_code, ctx.visit(ctx.member));
-        return CODE(base.to_writer(), accessor, ".", member_code.to_writer());
+        return CODE(arm, ".", member_code.to_writer());
+    }
+    // A recursive struct field is Option<Box<T>>; Statement_INIT_CHECK has made
+    // sure it is set (encode) or created it (decode) before it is used here.
+    // Self has the same type inside the struct's own methods but is not wrapped.
+    MAYBE(base_type, ctx.get_field<"body.type.instance">(ctx.base));
+    MAYBE(base_kind, ctx.get_field<"body.kind">(ctx.base));
+    const char* unwrap = "";
+    if (base_type.body.kind == ebm::TypeKind::RECURSIVE_STRUCT && base_kind != ebm::ExpressionKind::SELF) {
+        bool is_mutable = false;
+        if (auto it = ctx.config().recursive_mutable_contexts.find(get_id(ctx.base)); it != ctx.config().recursive_mutable_contexts.end()) {
+            is_mutable = it->second;
+        }
+        unwrap = is_mutable ? ".as_mut().unwrap()" : ".as_ref().unwrap()";
     }
     // Composite bit-field read → getter call `base.field()` (u1 uses the
     // internal `_raw` u8 accessor; the bool form is the public API).
@@ -84,23 +69,18 @@ DEFINE_VISITOR(Expression_MEMBER_ACCESS_before) {
         MAYBE(base, ctx.visit(ctx.base));
         MAYBE(member_ident, ctx.identifier(ctx.member));
         std::string g = std::string(member_ident) + (ebm2rust::composite_is_single_bit(ctx, comp) ? "_raw" : "");
-        return CODE(base.to_writer(), ".", g, "()");
-    }
-    // A recursive struct field is Option<Box<T>>; Statement_INIT_CHECK has made
-    // sure it is set (encode) or created it (decode) before it is used here.
-    // Self has the same type inside the struct's own methods but is not wrapped.
-    MAYBE(base_type, ctx.get_field<"body.type.instance">(ctx.base));
-    MAYBE(base_kind, ctx.get_field<"body.kind">(ctx.base));
-    if (base_type.body.kind == ebm::TypeKind::RECURSIVE_STRUCT && base_kind != ebm::ExpressionKind::SELF) {
-        bool is_mutable = false;
-        if (auto it = ctx.config().recursive_mutable_contexts.find(get_id(ctx.base)); it != ctx.config().recursive_mutable_contexts.end()) {
-            is_mutable = it->second;
-        }
-        MAYBE(base, ctx.visit(ctx.base));
-        MAYBE(member_code, ctx.visit(ctx.member));
-        return CODE(base.to_writer(), is_mutable ? ".as_mut().unwrap()." : ".as_ref().unwrap().", member_code.to_writer());
+        return CODE(base.to_writer(), unwrap, ".", g, "()");
     }
     MAYBE(prop_info, analyze_property_member_access(ctx, ctx.member));
+    if (*unwrap) {
+        MAYBE(base, ctx.visit(ctx.base));
+        MAYBE(member_code, ctx.visit(ctx.member));
+        auto access = CODE(base.to_writer(), unwrap, ".", member_code.to_writer());
+        if (!prop_info) {
+            return access;
+        }
+        return CODE(access, "(", prop_info->getter_params.args, prop_info->merge_mode == ebm::MergeMode::STRICT_TYPE ? ").unwrap().clone()" : ").unwrap()");
+    }
     if (prop_info) {
         auto& args = prop_info->getter_params.args;
         // For properties whose parent_struct (where the property semantically

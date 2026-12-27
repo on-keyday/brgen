@@ -43,6 +43,9 @@ namespace brgen::nast {
         Stage until = last_stage;
         // 段が 1 つ終わるたびに呼ぶ。計測用 (nast_corpus)。
         std::function<void(Stage)> on_stage_done{};
+        // generic format を型引数ごとの format に展開する (bind/monomorphize)。コードを
+        // 生成する側が立てる。原文の形を見る道具 (dump / lsp) は立てない。
+        bool monomorphize = false;
     };
 
     // 各段が数えたもの。道具が表示に使う。
@@ -51,6 +54,7 @@ namespace brgen::nast {
         std::size_t imports_failed = 0;
         std::size_t names_resolved = 0;
         std::size_t names_unresolved = 0;
+        std::size_t instantiated = 0;  // generic format から作った format
         std::size_t receivers = 0;
         std::size_t constants = 0;
         std::size_t sized_types = 0;

@@ -1,0 +1,17 @@
+# The byte order of a generic format is the one of the place where it is written.
+format Before[T]:
+    value :T
+    number :u16
+
+input.endian = config.endian.little
+
+format After[T]:
+    value :T
+    number :u16
+
+format GenericEndian:
+    before :Before[u32]
+    after :After[u32]
+    own :u16
+    before.value == 1
+    after.value == 1

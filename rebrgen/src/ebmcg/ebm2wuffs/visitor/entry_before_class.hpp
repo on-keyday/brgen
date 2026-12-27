@@ -301,6 +301,58 @@ namespace ebm2wuffs {
     inline std::string state_field_name(std::string_view name) {
         return std::format("ebm2wuffs_state_{}", name);
     }
+    // The name of the method of a signed / (remainder false) or % of a Wuffs
+    // width: `ebm2wuffs_div_i8`, with a `_` after it while a name of the source
+    // has it.
+    inline std::string division_method_name(const std::set<std::string>& source_names, size_t width, bool remainder) {
+        auto name = std::format("ebm2wuffs_{}_i{}", remainder ? "rem" : "div", width);
+        while (source_names.contains(name)) {
+            name += "_";
+        }
+        return name;
+    }
+
+    // A signed / or % of a width as a method of a struct (ADR 0056: toward zero,
+    // the sign of % is that of the dividend). Wuffs divides only what it proves
+    // not negative by what it proves positive, so the magnitudes are taken
+    // under `if` in a base.u64 of at most 2^(W-1). The divisor is taken as at
+    // least 1: a divisor 0 is refused before the division (ADR 0056). A sign
+    // is taken by `> -1`, as Wuffs writes `0` to C as `0u`, against which C
+    // compares an int8_t..int32_t as unsigned (binary_op_custom). The
+    // quotient of the minimum and -1 does not fit: that is refused before too,
+    // and the value here is the maximum.
+    inline std::string division_method(const std::set<std::string>& source_names, const std::string& receiver, size_t width, bool remainder) {
+        auto t = std::format("base.i{}", width);
+        auto half = std::format("0x{:X}", std::uint64_t(1) << (width - 1));
+        auto max = std::format("0x{:X}", (std::uint64_t(1) << (width - 1)) - 1);
+        std::string w;
+        w += std::format("pri func {}.{}(a: {}, b: {}) {} {{\n", receiver, division_method_name(source_names, width, remainder), t, t, t);
+        w += std::format("    var ua : base.u64[..= {}]\n", half);
+        w += std::format("    var ub : base.u64[..= {}]\n", half);
+        w += std::format("    var q : base.u64[..= {}]\n", half);
+        for (auto x : {"a", "b"}) {
+            w += std::format("    if args.{} > -1 {{\n", x);
+            w += std::format("        u{} = args.{} as base.u64\n", x, x);
+            w += "    } else {\n";
+            w += std::format("        u{} = ((0 - (args.{} + 1)) as base.u64) + 1\n", x, x);
+            w += "    }\n";
+        }
+        w += std::format("    q = ua {} ub.max(no_less_than: 1)\n", remainder ? "%" : "/");
+        if (remainder) {
+            w += "    if args.a > -1 {\n";
+        }
+        else {
+            w += "    if ((args.a > -1) and (args.b > -1)) or ((args.a <= -1) and (args.b <= -1)) {\n";
+        }
+        w += std::format("        return q.min(no_more_than: {}) as {}\n", max, t);
+        w += "    }\n";
+        w += "    if q == 0 {\n";
+        w += "        return 0\n";
+        w += "    }\n";
+        w += std::format("    return (0 - ((q.max(no_less_than: 1) - 1) as {})) - 1\n", t);
+        w += "}\n\n";
+        return w;
+    }
 }  // namespace ebm2wuffs
 
 DEFINE_VISITOR(entry_before) {
@@ -649,8 +701,9 @@ DEFINE_VISITOR(entry_before) {
                     if (!seen.insert(get_id(vctx.item_id)).second) {
                         return {};  // already hoisted (reachable via multiple paths)
                     }
+                    // A constant in a function is a local (local_constants).
                     if (vctx.var_decl.decl_kind() == ebm::VariableDeclKind::CONSTANT) {
-                        return {};  // emitted in place as `pub const`, not hoisted
+                        vctx.config().local_constants.insert(get_id(vctx.item_id));
                     }
                     if (vctx.var_decl.is_reference() &&
                         vctx.get_kind(vctx.var_decl.var_type) == ebm::TypeKind::ARRAY) {
@@ -694,6 +747,23 @@ DEFINE_VISITOR(entry_before) {
                             auto ek = vctx.get_kind(*elem);
                             struct_typed = ek && is_wuffs_struct_kind(*ek);
                         }
+                    }
+                    // A local vector of elements that are not bytes: Wuffs has
+                    // no such slice in C, and it is always empty (no vector is
+                    // kept), so it is not declared (assignment_custom).
+                    if (tk && *tk == ebm::TypeKind::VECTOR) {
+                        auto element = vctx.template get_field<"body.element_type">(vctx.var_decl.var_type);
+                        auto element_kind = element ? vctx.get_kind(*element) : std::nullopt;
+                        auto element_size = element ? vctx.template get_field<"body.size">(*element) : nullptr;
+                        if (!(element_kind && *element_kind == ebm::TypeKind::UINT && element_size && element_size->value() == 8)) {
+                            return {};
+                        }
+                    }
+                    // A reference to an element of a number, a bool and so on
+                    // (`tmp = a[i]`) is that element: see variable_decl_custom.
+                    if (vctx.var_decl.is_reference() && !struct_typed &&
+                        vctx.get_kind(vctx.var_decl.initial_value) == ebm::ExpressionKind::INDEX_ACCESS) {
+                        return {};
                     }
                     result.vars.push_back(HoistedVar{
                         .id = vctx.item_id,
@@ -920,7 +990,41 @@ DEFINE_VISITOR(entry_before) {
     // Wuffs accesses function parameters through `args.`. An identifier that
     // resolves to a PARAMETER_DECL is rewritten to `args.<name>`; fields use
     // `this.` (self_value) and locals/constants stay bare.
-    config.identifier_custom = [&, is_subrange_var, resolve_io, is_runtime_state_decl](Context_Expression_IDENTIFIER& ictx) -> expected<Result> {
+    // The `pub const` name of an enum member (enum_member_names), made for all
+    // the members of its enum at once, in their order.
+    auto enum_member_const_name = [](auto& c, ebm::StatementRef enum_ref, ebm::StatementRef member_ref) -> expected<std::string> {
+        auto& names = c.config().enum_member_names;
+        if (auto found = names.find(get_id(member_ref)); found != names.end()) {
+            return found->second;
+        }
+        MAYBE(enum_decl, c.template get_field<"enum_decl">(enum_ref));
+        auto enum_prefix = ebm2wuffs_enum_member_to_upper_snake(c.identifier(enum_ref));
+        std::vector<std::string> bases;
+        std::set<std::string> all;
+        for (auto& ref : enum_decl.members.container) {
+            bases.push_back(std::format("{}_{}", enum_prefix, ebm2wuffs_enum_member_to_upper_snake(c.identifier(ref))));
+            all.insert(bases.back());
+        }
+        std::set<std::string> taken;
+        for (size_t i = 0; i < bases.size(); i++) {
+            auto name = bases[i];
+            if (!taken.insert(name).second) {
+                for (size_t n = 2;; n++) {
+                    name = std::format("{}_{}", bases[i], n);
+                    if (!all.contains(name) && taken.insert(name).second) {
+                        break;
+                    }
+                }
+            }
+            names[get_id(enum_decl.members.container[i])] = name;
+        }
+        if (auto found = names.find(get_id(member_ref)); found != names.end()) {
+            return found->second;
+        }
+        return unexpect_error("wuffs: {} is not a member of the enum {}", c.identifier(member_ref), c.identifier(enum_ref));
+    };
+
+    config.identifier_custom = [&, is_subrange_var, resolve_io, is_runtime_state_decl, enum_member_const_name](Context_Expression_IDENTIFIER& ictx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         // A subrange is the reader of its parent (ADR 0059, resolve_io).
         if (is_subrange_var(ictx, from_weak(ictx.id))) {
@@ -937,6 +1041,16 @@ DEFINE_VISITOR(entry_before) {
                 return CODE("this.", ebm2wuffs::state_field_name(ictx.identifier(ictx.id)));  // see param_visitor
             }
             return CODE("args.", ictx.identifier(ictx.id));
+        }
+        // The value of an enum member that names another member (`same = first`)
+        // names its `pub const` (enum_decl_visitor).
+        if (auto member = ictx.get_field<"enum_member_decl">(from_weak(ictx.id))) {
+            MAYBE(name, enum_member_const_name(ictx, from_weak(member->enum_decl), from_weak(ictx.id)));
+            return CODE(name);
+        }
+        if (ictx.config().element_references.contains(get_id(ictx.id.id))) {
+            MAYBE(var, ictx.get_field<"var_decl">(from_weak(ictx.id)));
+            return ictx.visit(var.initial_value);  // see variable_decl_custom
         }
         if (auto found = ictx.config().lifted_locals.find(get_id(ictx.id.id));
             found != ictx.config().lifted_locals.end()) {
@@ -1184,6 +1298,21 @@ DEFINE_VISITOR(entry_before) {
                     return cast_call;
                 }
                 MAYBE(target_type, ctx.visit(tctx.type));
+                // To a narrower unsigned type it keeps the low bits, as the cast
+                // of an unsigned value does below (`u8(hdr.type)` of a VarInt
+                // whose cast function returns a u64).
+                auto rk = ctx.get_field<"body.kind">(call_expr.body.type);
+                auto rs = ctx.get_field<"body.size">(call_expr.body.type);
+                auto tk = ctx.get_field<"body.kind">(tctx.type);
+                auto ts = ctx.get_field<"body.size">(tctx.type);
+                if (rk && tk && ts && (*rk == ebm::TypeKind::USIZE || (*rk == ebm::TypeKind::UINT && rs)) && *tk == ebm::TypeKind::UINT) {
+                    auto rw = *rk == ebm::TypeKind::USIZE ? std::optional<size_t>(64) : ebm2wuffs::wuffs_int_width(rs->value());
+                    auto tw = ebm2wuffs::wuffs_int_width(ts->value());
+                    if (rw && tw && *tw < *rw) {
+                        auto mask = std::format("0x{:X}", (std::uint64_t(1) << *tw) - 1);
+                        return CODE("((", cast_call.to_writer(), " & ", mask, ") as ", target_type.to_writer(), ")");
+                    }
+                }
                 return CODE("(", cast_call.to_writer(), " as ", target_type.to_writer(), ")");
             }
         }
@@ -1285,6 +1414,109 @@ DEFINE_VISITOR(entry_before) {
             }
         }
         MAYBE(target_type, ctx.visit(tctx.type));
+        // A signed value cast to a narrower signed type (`i12(x)` of an i16)
+        // keeps the low N bits as two's complement, as the cast of an unsigned
+        // value does (int_reinterpret_bits): the bits are taken in a base.u64
+        // as for a signed & (binary_op_custom), and read as a signed value of N
+        // bits. Both may be one type in Wuffs (an i12 is a base.i16), where the
+        // value would be kept as it is otherwise. A source of more than 32 bits
+        // has no wider type for its bits and is left as it is.
+        {
+            auto source_type = ctx.get_field<"body.type">(tctx.type_cast_desc.source_expr);
+            auto sk = source_type ? ctx.get_field<"body.kind">(*source_type) : nullptr;
+            auto ss = source_type ? ctx.get_field<"body.size">(*source_type) : nullptr;
+            auto tk = ctx.get_field<"body.kind">(tctx.type);
+            auto ts = ctx.get_field<"body.size">(tctx.type);
+            auto sw = ss ? ebm2wuffs::wuffs_int_width(ss->value()) : std::nullopt;
+            if (sk && tk && ss && ts && *sk == ebm::TypeKind::INT && *tk == ebm::TypeKind::INT &&
+                ts->value() > 0 && ts->value() < ss->value() && sw && *sw <= 32) {
+                auto n = ts->value();
+                auto bits = std::format("(((({} as base.i64) + 4294967296) as base.u64) & {})", source_expr.to_string(),
+                                        (std::uint64_t(1) << n) - 1);
+                auto low_mask = std::to_string((std::uint64_t(1) << (n - 1)) - 1);
+                auto sign_weight = std::to_string(std::uint64_t(1) << (n - 1));
+                return CODE("(((", bits, " & ", low_mask, ") as ", target_type.to_writer(), ") + ((((", bits, " >> ",
+                            std::to_string(n - 1), ") & 1) as ", target_type.to_writer(), ") * -", sign_weight, "))");
+            }
+        }
+        // An unsigned value cast to a narrower unsigned type keeps its low bits,
+        // as the cast of the EBM does: `((x & (2^N - 1)) as T)`, N the bits of
+        // the target (4 for a u4, which is a base.u8). `x as base.u16` alone is
+        // rejected unless the prover knows x fits. Of one Wuffs type (a u4 of
+        // a u8) it is only the mask, which the value itself would not be.
+        {
+            auto source_type = ctx.get_field<"body.type">(tctx.type_cast_desc.source_expr);
+            auto sk = source_type ? ctx.get_field<"body.kind">(*source_type) : nullptr;
+            auto ss = source_type ? ctx.get_field<"body.size">(*source_type) : nullptr;
+            auto tk = ctx.get_field<"body.kind">(tctx.type);
+            auto ts = ctx.get_field<"body.size">(tctx.type);
+            // USIZE (a count or an offset) is written base.u64.
+            if (sk && tk && ts && (*sk == ebm::TypeKind::USIZE || (*sk == ebm::TypeKind::UINT && ss)) &&
+                *tk == ebm::TypeKind::UINT && ts->value() > 0 && ts->value() < 64) {
+                const size_t source_bits = *sk == ebm::TypeKind::USIZE ? 64 : ss->value();
+                auto sw = *sk == ebm::TypeKind::USIZE ? std::optional<size_t>(64) : ebm2wuffs::wuffs_int_width(ss->value());
+                auto tw = ebm2wuffs::wuffs_int_width(ts->value());
+                // The largest value of a source that masks bits with a literal
+                // and shifts them by one (the read of a bit field, `(b & 192) >> 6`).
+                auto bound = [&](auto&& self, ebm::ExpressionRef ref) -> std::optional<std::uint64_t> {
+                    auto kind = ctx.get_kind(ref);
+                    if (is_int_literal(kind)) {
+                        auto v = ctx.template get_field<"body.int_value">(ref);
+                        return v ? std::optional<std::uint64_t>(v->value()) : std::nullopt;
+                    }
+                    if (kind && *kind == ebm::ExpressionKind::TYPE_CAST) {
+                        auto source = ctx.template get_field<"body.type_cast_desc.source_expr">(ref);
+                        return source ? self(self, *source) : std::nullopt;
+                    }
+                    if (!kind || *kind != ebm::ExpressionKind::BINARY_OP) {
+                        return std::nullopt;
+                    }
+                    auto op = ctx.template get_field<"body.bop">(ref);
+                    auto l = ctx.template get_field<"body.left">(ref);
+                    auto r = ctx.template get_field<"body.right">(ref);
+                    if (!op || !l || !r) {
+                        return std::nullopt;
+                    }
+                    if (*op == ebm::BinaryOp::bit_and) {
+                        auto lb = self(self, *l);
+                        auto rb = self(self, *r);
+                        if (lb && rb) {
+                            return std::min(*lb, *rb);
+                        }
+                        return lb ? lb : rb;
+                    }
+                    if (*op == ebm::BinaryOp::right_shift) {
+                        // a literal shift, maybe under a cast
+                        auto shift_ref = *r;
+                        while (ctx.get_kind(shift_ref) == ebm::ExpressionKind::TYPE_CAST) {
+                            auto source = ctx.template get_field<"body.type_cast_desc.source_expr">(shift_ref);
+                            if (!source) {
+                                break;
+                            }
+                            shift_ref = *source;
+                        }
+                        auto lb = self(self, *l);
+                        auto shift = is_int_literal(ctx.get_kind(shift_ref)) ? ctx.template get_field<"body.int_value">(shift_ref) : nullptr;
+                        if (lb && shift && shift->value() < 64) {
+                            return *lb >> shift->value();
+                        }
+                    }
+                    return std::nullopt;
+                };
+                auto source_bound = bound(bound, tctx.type_cast_desc.source_expr);
+                const std::uint64_t target_max = (std::uint64_t(1) << ts->value()) - 1;
+                // A source known to fit (the read of a bit field) is masked only
+                // to the Wuffs width, which the prover needs for `as`.
+                const bool fits = source_bound && *source_bound <= target_max;
+                if (sw && tw && ts->value() < source_bits && !(fits && *tw == *sw)) {
+                    auto mask = std::format("0x{:X}", fits ? (std::uint64_t(1) << *tw) - 1 : target_max);
+                    if (*tw == *sw) {
+                        return CODE("(", source_expr.to_writer(), " & ", mask, ")");
+                    }
+                    return CODE("((", source_expr.to_writer(), " & ", mask, ") as ", target_type.to_writer(), ")");
+                }
+            }
+        }
         // An integer cast to the integer type it already has in Wuffs (a USIZE
         // length to a u64 counter, a u4 to a u8) is the value itself. Under `as`
         // the prover does not see the value: from `i < (data.length() as
@@ -1364,27 +1596,6 @@ DEFINE_VISITOR(entry_before) {
                 return CODE("((", wrapped, " & ", mask, ") as ", target_type.to_writer(), ")");
             }
             return CODE(wrapped);
-        }
-        // An unsigned value cast to a narrower unsigned type keeps its low bits,
-        // as the cast of the EBM does; `x as base.u16` alone is rejected unless
-        // the prover knows x fits: `((x & (2^W - 1)) as T)`, W the Wuffs width
-        // of the target.
-        {
-            auto source_type = ctx.get_field<"body.type">(tctx.type_cast_desc.source_expr);
-            auto sk = source_type ? ctx.get_field<"body.kind">(*source_type) : nullptr;
-            auto ss = source_type ? ctx.get_field<"body.size">(*source_type) : nullptr;
-            auto tk = ctx.get_field<"body.kind">(tctx.type);
-            auto ts = ctx.get_field<"body.size">(tctx.type);
-            // USIZE (a count or an offset) is written base.u64.
-            if (sk && tk && ts && (*sk == ebm::TypeKind::USIZE || (*sk == ebm::TypeKind::UINT && ss)) &&
-                *tk == ebm::TypeKind::UINT) {
-                auto sw = *sk == ebm::TypeKind::USIZE ? std::optional<size_t>(64) : ebm2wuffs::wuffs_int_width(ss->value());
-                auto tw = ebm2wuffs::wuffs_int_width(ts->value());
-                if (sw && tw && *tw < *sw) {
-                    auto mask = std::format("0x{:X}", (std::uint64_t(1) << *tw) - 1);
-                    return CODE("((", source_expr.to_writer(), " & ", mask, ") as ", target_type.to_writer(), ")");
-                }
-            }
         }
         return CODE("(", source_expr.to_writer(), " as ", target_type.to_writer(), ")");
     };
@@ -1831,6 +2042,250 @@ DEFINE_VISITOR(entry_before) {
                 return CODE("(not ", same, ")");
             }
         }
+        // Two numbers written as literals (`16 + 1`, the value of an enum member
+        // after another one; `24 + 8`, sizes of types of fixed size) are ideal numbers in Wuffs,
+        // and `~mod+` takes a typed operand: they take the plain operator, which
+        // Wuffs computes exactly.
+        if (bctx.bop == ebm::BinaryOp::add || bctx.bop == ebm::BinaryOp::sub || bctx.bop == ebm::BinaryOp::mul) {
+            auto is_ideal = [&](auto&& self, ebm::ExpressionRef ref) -> bool {
+                auto kind = bctx.get_kind(ref);
+                if (is_int_literal(kind)) {
+                    return true;
+                }
+                // A `pub const` is an ideal number where it is named.
+                if (kind && *kind == ebm::ExpressionKind::IDENTIFIER) {
+                    auto id = bctx.get_field<"body.id">(ref);
+                    auto var = id ? bctx.get_field<"var_decl">(from_weak(*id)) : nullptr;
+                    return var && var->decl_kind() == ebm::VariableDeclKind::CONSTANT &&
+                           !bctx.config().local_constants.contains(get_id(id->id));
+                }
+                // The size of a type of fixed size is written as its number.
+                if (kind && *kind == ebm::ExpressionKind::SIZEOF) {
+                    auto size = bctx.get_field<"body.sizeof_desc.size">(ref);
+                    return size && size->size();
+                }
+                if (kind && *kind == ebm::ExpressionKind::BINARY_OP) {
+                    auto op = bctx.get_field<"body.bop">(ref);
+                    auto l = bctx.get_field<"body.left">(ref);
+                    auto r = bctx.get_field<"body.right">(ref);
+                    return op && l && r &&
+                           (*op == ebm::BinaryOp::add || *op == ebm::BinaryOp::sub || *op == ebm::BinaryOp::mul) &&
+                           self(self, *l) && self(self, *r);
+                }
+                return false;
+            };
+            // The value of a const is computed so too, even with the name of
+            // another const in it (`NEXT ::= LIMIT + 1`): Wuffs refuses a tilde
+            // operator there, and checks that the value fits the type.
+            if (bctx.config().in_const_value || (is_ideal(is_ideal, bctx.left) && is_ideal(is_ideal, bctx.right))) {
+                MAYBE(left, bctx.visit(bctx.left));
+                MAYBE(right, bctx.visit(bctx.right));
+                return CODE("(", left.to_writer(), " ", to_string(bctx.bop), " ", right.to_writer(), ")");
+            }
+        }
+        // ADR 0064 compares an i64 and a u64 by value: `(a >= 0) and (u64(a) == b)`,
+        // `(a < 0) or (u64(a) < b)`. Wuffs takes no fact from the left of an
+        // `and` / `or` into the right, so `(a as base.u64)` is refused for an
+        // `a` that may be negative. Where the right side is reached, a is not
+        // negative, and the order of u64(a) and b is that of a and b in an i64:
+        // b above the largest i64 is above every a, and otherwise is
+        // `(b.min(no_more_than: 0x7FFF_FFFF_FFFF_FFFF) as base.i64)`. A literal b
+        // is compared as it is; above every a, the result is that of a and the
+        // largest i64.
+        if (bctx.bop == ebm::BinaryOp::logical_and || bctx.bop == ebm::BinaryOp::logical_or) {
+            auto int_kind_size = [&](ebm::ExpressionRef ref) -> std::optional<std::pair<ebm::TypeKind, std::uint64_t>> {
+                auto type = bctx.get_field<"body.type">(ref);
+                auto kind = type ? bctx.get_field<"body.kind">(*type) : nullptr;
+                auto size = type ? bctx.get_field<"body.size">(*type) : nullptr;
+                if (!kind || !size) {
+                    return std::nullopt;
+                }
+                return std::make_pair(*kind, size->value());
+            };
+            auto guard_op = bctx.get_field<"body.bop">(bctx.left);
+            auto guard_value = bctx.get_field<"body.left">(bctx.left);
+            auto guard_zero = bctx.get_field<"body.right">(bctx.left);
+            auto compare_op = bctx.get_field<"body.bop">(bctx.right);
+            auto compare_left = bctx.get_field<"body.left">(bctx.right);
+            auto compare_right = bctx.get_field<"body.right">(bctx.right);
+            const bool guarded = guard_op && guard_value && guard_zero && is_int_literal(bctx.get_kind(*guard_zero)) &&
+                                 ((bctx.bop == ebm::BinaryOp::logical_and && *guard_op == ebm::BinaryOp::greater_or_eq) ||
+                                  (bctx.bop == ebm::BinaryOp::logical_or && *guard_op == ebm::BinaryOp::less)) &&
+                                 int_kind_size(*guard_value) == std::make_pair(ebm::TypeKind::INT, std::uint64_t(64));
+            auto zero_value = guarded ? bctx.get_field<"body.int_value">(*guard_zero) : nullptr;
+            if (guarded && zero_value && zero_value->value() == 0 && compare_op && compare_left && compare_right) {
+                // u64(a) on one side and b on the other
+                auto cast_source = [&](ebm::ExpressionRef ref) -> std::optional<ebm::ExpressionRef> {
+                    if (bctx.get_kind(ref) != ebm::ExpressionKind::TYPE_CAST) {
+                        return std::nullopt;
+                    }
+                    auto source = bctx.get_field<"body.type_cast_desc.source_expr">(ref);
+                    if (!source || int_kind_size(*source) != std::make_pair(ebm::TypeKind::INT, std::uint64_t(64)) ||
+                        int_kind_size(ref) != std::make_pair(ebm::TypeKind::UINT, std::uint64_t(64))) {
+                        return std::nullopt;
+                    }
+                    return *source;
+                };
+                auto op = *compare_op;
+                std::optional<ebm::ExpressionRef> a_ref = cast_source(*compare_left);
+                ebm::ExpressionRef b_ref = *compare_right;
+                if (!a_ref) {
+                    a_ref = cast_source(*compare_right);
+                    b_ref = *compare_left;
+                    // b OP u64(a) is u64(a) OP' b
+                    switch (op) {
+                        case ebm::BinaryOp::less:
+                            op = ebm::BinaryOp::greater;
+                            break;
+                        case ebm::BinaryOp::less_or_eq:
+                            op = ebm::BinaryOp::greater_or_eq;
+                            break;
+                        case ebm::BinaryOp::greater:
+                            op = ebm::BinaryOp::less;
+                            break;
+                        case ebm::BinaryOp::greater_or_eq:
+                            op = ebm::BinaryOp::less_or_eq;
+                            break;
+                        default:
+                            break;
+                    }
+                }
+                // b above every a: true for != < <=, false for == > >=
+                std::optional<bool> above_all;
+                switch (op) {
+                    case ebm::BinaryOp::equal:
+                    case ebm::BinaryOp::greater:
+                    case ebm::BinaryOp::greater_or_eq:
+                        above_all = false;
+                        break;
+                    case ebm::BinaryOp::not_equal:
+                    case ebm::BinaryOp::less:
+                    case ebm::BinaryOp::less_or_eq:
+                        above_all = true;
+                        break;
+                    default:
+                        break;
+                }
+                auto b_kind = int_kind_size(b_ref);
+                if (a_ref && above_all && b_kind && (b_kind->first == ebm::TypeKind::UINT || b_kind->first == ebm::TypeKind::USIZE)) {
+                    MAYBE(guard_text, bctx.visit(*guard_value));
+                    MAYBE(a_text, bctx.visit(*a_ref));
+                    if (guard_text.to_string() == a_text.to_string()) {
+                        MAYBE(lhs, bctx.visit(bctx.left));
+                        auto op_text = std::string(to_string(op));
+                        if (auto alt = bctx.config().alt_binary_op.find(op); alt != bctx.config().alt_binary_op.end()) {
+                            op_text = alt->second;
+                        }
+                        std::string rhs;
+                        if (is_int_literal(bctx.get_kind(b_ref))) {
+                            MAYBE(b_literal, bctx.get(b_ref));
+                            std::uint64_t b_value = 0;
+                            if (auto v = b_literal.body.int_value()) {
+                                b_value = v->value();
+                            }
+                            else if (auto v64 = b_literal.body.int64_value()) {
+                                b_value = *v64;
+                            }
+                            // Wuffs refuses `true` / `false` in the condition of an `if`
+                            // ("invert called on constant expression"): the result is a
+                            // comparison of a with the largest i64 that always gives it.
+                            if (b_value > 0x7FFFFFFFFFFFFFFF) {
+                                rhs = std::format("({} {} 0x7FFF_FFFF_FFFF_FFFF)", a_text.to_string(), *above_all ? "<=" : ">");
+                            }
+                            else {
+                                rhs = std::format("({} {} {})", a_text.to_string(), op_text, b_value);
+                            }
+                        }
+                        else {
+                            MAYBE(b_text, bctx.visit(b_ref));
+                            auto b = b_text.to_string();
+                            auto clamped = std::format("({}.min(no_more_than: 0x7FFF_FFFF_FFFF_FFFF) as base.i64)", b);
+                            if (*above_all) {
+                                rhs = std::format("(({} > 0x7FFF_FFFF_FFFF_FFFF) or ({} {} {}))", b, a_text.to_string(), op_text, clamped);
+                            }
+                            else {
+                                rhs = std::format("(({} <= 0x7FFF_FFFF_FFFF_FFFF) and ({} {} {}))", b, a_text.to_string(), op_text, clamped);
+                            }
+                        }
+                        auto join = bctx.bop == ebm::BinaryOp::logical_and ? "and" : "or";
+                        return CODE("(", lhs.to_writer(), " ", join, " ", rhs, ")");
+                    }
+                }
+            }
+        }
+        // An order of a signed value of less than 64 bits and an integer literal
+        // (`small < 0`): Wuffs writes a literal that is not negative to C as
+        // unsigned (`0u`), and C compares an int8_t..int32_t with an unsigned int
+        // as unsigned, so -1 was not below 0. A negative literal is written as
+        // it is (`-1`), so the order is written with one: `x < 0` is `x <= -1`
+        // and `x >= 0` is `x > -1`, which the prover reads as the same facts
+        // (a guard `if x <= -1 { return }` still lets `x as base.u64` be
+        // proved). Against another literal N, the negative values are decided
+        // apart: `x < N` is `(x <= -1) or (x < N)`, `x > N` is
+        // `(x > -1) and (x > N)`. `==` and `!=` give the same answer either way;
+        // an int64_t, and a signed + or - (computed in an i64), take the
+        // unsigned int to their own type.
+        if ((bctx.bop == ebm::BinaryOp::less || bctx.bop == ebm::BinaryOp::less_or_eq ||
+             bctx.bop == ebm::BinaryOp::greater || bctx.bop == ebm::BinaryOp::greater_or_eq) &&
+            !bctx.config().in_const_value) {
+            auto signed_narrow = [&](ebm::ExpressionRef ref) -> bool {
+                auto type = bctx.get_field<"body.type">(ref);
+                if (!type) {
+                    return false;
+                }
+                auto kind = bctx.get_kind(*type);
+                auto size = bctx.get_field<"body.size">(*type);
+                auto width = size ? ebm2wuffs::wuffs_int_width(size->value()) : std::nullopt;
+                if (!kind || *kind != ebm::TypeKind::INT || !width || *width >= 64) {
+                    return false;
+                }
+                if (bctx.get_kind(ref) == ebm::ExpressionKind::BINARY_OP) {
+                    auto bop = bctx.get_field<"body.bop">(ref);
+                    if (bop && (*bop == ebm::BinaryOp::add || *bop == ebm::BinaryOp::sub)) {
+                        return false;  // written in a base.i64
+                    }
+                }
+                return true;
+            };
+            // A literal cast to the type of the other side (`i16(200)` beside
+            // `i16(a)`) is written bare too (type_cast_custom).
+            auto literal_side = [&](ebm::ExpressionRef ref) -> bool {
+                if (is_int_literal(bctx.get_kind(ref))) {
+                    return true;
+                }
+                if (bctx.get_kind(ref) != ebm::ExpressionKind::TYPE_CAST) {
+                    return false;
+                }
+                auto source = bctx.get_field<"body.type_cast_desc.source_expr">(ref);
+                return source && is_int_literal(bctx.get_kind(*source));
+            };
+            const bool left_literal = literal_side(bctx.left) && signed_narrow(bctx.right);
+            const bool right_literal = literal_side(bctx.right) && signed_narrow(bctx.left);
+            if (left_literal || right_literal) {
+                auto op = bctx.bop;
+                if (left_literal) {  // `N < x` is `x > N`
+                    op = op == ebm::BinaryOp::less            ? ebm::BinaryOp::greater
+                         : op == ebm::BinaryOp::less_or_eq    ? ebm::BinaryOp::greater_or_eq
+                         : op == ebm::BinaryOp::greater       ? ebm::BinaryOp::less
+                                                              : ebm::BinaryOp::less_or_eq;
+                }
+                MAYBE(value, bctx.visit(left_literal ? bctx.right : bctx.left));
+                MAYBE(literal, bctx.visit(left_literal ? bctx.left : bctx.right));
+                auto x = value.to_string();
+                auto n = literal.to_string();
+                const bool below = op == ebm::BinaryOp::less || op == ebm::BinaryOp::less_or_eq;
+                if (n == "0" && op == ebm::BinaryOp::less) {
+                    return CODE("(", x, " <= -1)");
+                }
+                if (n == "0" && op == ebm::BinaryOp::greater_or_eq) {
+                    return CODE("(", x, " > -1)");
+                }
+                if (below) {
+                    return CODE("((", x, " <= -1) or (", x, " ", to_string(op), " ", n, "))");
+                }
+                return CODE("((", x, " > -1) and (", x, " ", to_string(op), " ", n, "))");
+            }
+        }
         // A signed &, | or ^: Wuffs takes only operands it proves not negative
         // (`bitwise op argument ... is possibly negative`). Other languages work
         // on the two's complement bits, so the operands are taken to their low
@@ -1870,6 +2325,58 @@ DEFINE_VISITOR(entry_before) {
                 auto low_mask = std::to_string((std::uint64_t(1) << (n - 1)) - 1);
                 auto sign_weight = std::to_string(std::uint64_t(1) << (n - 1));
                 return CODE("(((", b, " & ", low_mask, ") as ", t, ") + ((((", b, " >> ", std::to_string(n - 1), ") & 1) as ", t, ") * -", sign_weight, "))");
+            }
+        }
+        // A signed / or %: Wuffs divides only what it proves not negative by
+        // what it proves positive, and takes no fact from inside an expression.
+        // It is a call of a method of the struct (division_method), where `if`
+        // gives the facts: ADR 0056 rounds toward zero, and the sign of % is that
+        // of the dividend. One method per width serves every width: an operand
+        // goes to it in its own type, and its result is in that type, which a
+        // method widening to i64 could not return without a proof of the range.
+        if ((bctx.bop == ebm::BinaryOp::div || bctx.bop == ebm::BinaryOp::mod) && !bctx.config().in_const_value) {
+            auto kind = bctx.get_field<"body.kind">(bctx.type);
+            auto size = bctx.get_field<"body.size">(bctx.type);
+            auto wuffs_width = size ? ebm2wuffs::wuffs_int_width(size->value()) : std::nullopt;
+            if (kind && *kind == ebm::TypeKind::INT && wuffs_width) {
+                auto& config = bctx.config();
+                if (config.current_receiver.empty()) {
+                    return unexpect_error("wuffs: a signed {} outside a struct", to_string(bctx.bop));
+                }
+                MAYBE(left, bctx.visit(bctx.left));
+                MAYBE(right, bctx.visit(bctx.right));
+                const bool remainder = bctx.bop == ebm::BinaryOp::mod;
+                config.division_uses.emplace(config.current_receiver, *wuffs_width, remainder);
+                auto name = ebm2wuffs::division_method_name(config.source_names, *wuffs_width, remainder);
+                return CODE("this.", name, "(a: ", left.to_writer(), ", b: ", right.to_writer(), ")");
+            }
+        }
+        // An unsigned / or %: Wuffs divides only by what it proves positive,
+        // and takes no fact from the left of an `and` (`d != 0 && n % d == 1`)
+        // or from the check of ADR 0056 before the division. The divisor is
+        // taken as at least 1, which it is wherever the division is reached.
+        // A literal, the size of a type and a const are left as they are.
+        if ((bctx.bop == ebm::BinaryOp::div || bctx.bop == ebm::BinaryOp::mod) && !bctx.config().in_const_value) {
+            auto kind = bctx.get_field<"body.kind">(bctx.type);
+            auto divisor_kind = bctx.get_kind(bctx.right);
+            bool known = is_int_literal(divisor_kind) || (divisor_kind && *divisor_kind == ebm::ExpressionKind::SIZEOF);
+            if (divisor_kind && *divisor_kind == ebm::ExpressionKind::IDENTIFIER) {
+                auto id = bctx.get_field<"body.id">(bctx.right);
+                auto var = id ? bctx.get_field<"var_decl">(from_weak(*id)) : nullptr;
+                known = var && var->decl_kind() == ebm::VariableDeclKind::CONSTANT;
+            }
+            if (kind && (*kind == ebm::TypeKind::UINT || *kind == ebm::TypeKind::USIZE) && !known) {
+                MAYBE(left, bctx.visit(bctx.left));
+                MAYBE(right, bctx.visit(bctx.right));
+                // Wuffs calls a method on a name (`this.d`), not on `(x + y)` or
+                // on a number: another divisor is left as it is.
+                auto r = right.to_string();
+                const bool name = !r.empty() && !(r[0] >= '0' && r[0] <= '9') && std::all_of(r.begin(), r.end(), [](char c) {
+                    return c == '_' || c == '.' || (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z');
+                });
+                if (name) {
+                    return CODE("(", left.to_writer(), " ", to_string(bctx.bop), " ", r, ".max(no_less_than: 1))");
+                }
             }
         }
         // A signed + or -: Wuffs has no `~mod` on a signed type, and a plain
@@ -2204,6 +2711,18 @@ DEFINE_VISITOR(entry_before) {
             ebm2wuffs::is_element_of_array_of_vectors(actx, from_weak(*field))) {
             return CodeWriter{};
         }
+        // A local vector of elements that are not bytes (the row of `[n][n]u16`
+        // being read): Wuffs has no such slice in C, and nothing is appended to
+        // it (no vector is kept), so it is not declared (collect_hoisted) and
+        // not assigned.
+        if (actx.get_kind(actx.target) == ebm::ExpressionKind::IDENTIFIER && actx.get_field<"var_decl">(from_weak(*field))) {
+            auto element = actx.get_field<"body.element_type">(*target_type);
+            auto element_kind = element ? actx.get_kind(*element) : std::nullopt;
+            auto element_size = element ? actx.get_field<"body.size">(*element) : nullptr;
+            if (!(element_kind && *element_kind == ebm::TypeKind::UINT && element_size && element_size->value() == 8)) {
+                return CodeWriter{};
+            }
+        }
         // Only a field that field_decl_custom leaves out of the struct.
         auto field_kind = actx.get_field<"field_decl.field_type.body.kind.optional">(from_weak(*field));
         if (!field_kind || *field_kind != ebm::TypeKind::VECTOR) {
@@ -2232,7 +2751,72 @@ DEFINE_VISITOR(entry_before) {
                     return omitted_call_error(mctx, mctx.item_id, prop->getter_function.id, *reason);
                 }
             }
-            MAYBE(base, mctx.visit(mctx.base));
+            // A getter of a member of a union is a method of the format
+            // (function_definition_start_wrapper), while the access reaches it
+            // through the union field of the format (`this.tmp726`): call it on
+            // the format, the base of that field.
+            auto base_ref = mctx.base;
+            if (get_id(prop->parent_struct) != get_id(prop->parent_format) &&
+                mctx.get_kind(base_ref) == ebm::ExpressionKind::MEMBER_ACCESS) {
+                auto base_type = mctx.get_field<"body.type">(base_ref);
+                auto base_kind = base_type ? mctx.get_kind(*base_type) : std::nullopt;
+                if (base_kind && (*base_kind == ebm::TypeKind::STRUCT_UNION || *base_kind == ebm::TypeKind::VARIANT)) {
+                    if (auto outer = mctx.get_field<"body.base">(base_ref)) {
+                        base_ref = *outer;
+                    }
+                }
+            }
+            // A getter that returns a struct or an array is left out
+            // (function_definition_custom): Wuffs returns neither. When the
+            // property is one field, in a member of a union of the format, the
+            // access reads that field where decode stored it:
+            // `this.<union field>.<member struct>.<field>`. Wuffs embeds the
+            // struct, so the field is there, holding its zero value, when the
+            // branch was not taken.
+            {
+                auto rk = mctx.get_field<"body.kind">(getter_decl.return_type);
+                if (rk && *rk == ebm::TypeKind::PTR) {
+                    rk = mctx.get_field<"body.pointee_type.body.kind">(getter_decl.return_type);
+                }
+                const bool left_out = rk && (*rk == ebm::TypeKind::STRUCT || *rk == ebm::TypeKind::RECURSIVE_STRUCT ||
+                                             *rk == ebm::TypeKind::ARRAY);
+                const bool on_format = get_id(prop->parent_struct) == get_id(prop->parent_format) || base_ref != mctx.base;
+                if (left_out && on_format && prop->members.container.size() == 1) {
+                    auto member = mctx.get_field<"body.property_member_decl">(prop->members.container[0]);
+                    auto field = member && !is_nil(member->field) ? mctx.get_field<"body.field_decl">(member->field) : nullptr;
+                    if (field) {
+                        std::string path(mctx.identifier(member->field));
+                        auto struct_ref = from_weak(field->parent_struct);
+                        bool reached = false;
+                        for (;;) {
+                            if (get_id(struct_ref) == get_id(prop->parent_format)) {
+                                reached = true;
+                                break;
+                            }
+                            auto struct_decl = mctx.get_field<"body.struct_decl">(struct_ref);
+                            auto variant = struct_decl ? struct_decl->related_variant() : nullptr;
+                            if (!variant) {
+                                break;
+                            }
+                            auto union_field = mctx.get_field<"body.struct_union_desc.related_field">(*variant);
+                            if (!union_field) {
+                                break;
+                            }
+                            auto union_field_decl = mctx.get_field<"body.field_decl">(from_weak(*union_field));
+                            if (!union_field_decl) {
+                                break;
+                            }
+                            path = std::format("{}.{}.{}", mctx.identifier(from_weak(*union_field)), mctx.identifier(struct_ref), path);
+                            struct_ref = from_weak(union_field_decl->parent_struct);
+                        }
+                        if (reached) {
+                            MAYBE(format_base, mctx.visit(base_ref));
+                            return CODE(format_base.to_writer(), ".", path);
+                        }
+                    }
+                }
+            }
+            MAYBE(base, mctx.visit(base_ref));
             MAYBE(ident, mctx.identifier(mctx.member));
             // Wuffs requires named args for method calls: `name(param: value)`.
             // Property getters are called from contexts that already have the same
@@ -2302,12 +2886,11 @@ DEFINE_VISITOR(entry_before) {
     // `pub const <NAME> : <base> = <value>` (UPPER_SNAKE_CASE per Wuffs const
     // name rules); emit just `<ENUM>_<MEMBER>` (UPPER_SNAKE) to match the
     // declarations produced by enum_decl_visitor.
-    config.enum_member_custom = [&](Context_Expression_ENUM_MEMBER& emctx) -> expected<Result> {
+    config.enum_member_custom = [&, enum_member_const_name](Context_Expression_ENUM_MEMBER& emctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         MAYBE(member_stmt, emctx.get_field<"body.id">(emctx.member));
-        auto enum_prefix = ebm2wuffs_enum_member_to_upper_snake(emctx.identifier(emctx.enum_decl));
-        auto member_part = ebm2wuffs_enum_member_to_upper_snake(emctx.identifier(from_weak(member_stmt)));
-        return CODE(enum_prefix, "_", member_part);
+        MAYBE(name, enum_member_const_name(emctx, emctx.enum_decl, from_weak(member_stmt)));
+        return CODE(name);
     };
 
     // === Type wrappers ===
@@ -2339,27 +2922,28 @@ DEFINE_VISITOR(entry_before) {
     // Wuffs has no enum type. Emit each EnumMemberDecl as a top-level
     // `pub const <NAME> : <base_type> = <value>`; ExpressionKind.ENUM_MEMBER
     // references resolve directly to these (see Expression_ENUM_MEMBER_before).
-    // base_type can be nil for inferred-type enums; default to base.u32 in
-    // that case (same pattern as ebm2rust's Statement_ENUM_DECL_class.hpp).
+    // base_type can be nil for inferred-type enums: such an enum is a number of
+    // any size, so it is base.u64, the widest, and a wider integer cast to it
+    // is not cut before it is compared with a member (`Open(raw) == Open.p`
+    // with a u64 raw; ADR 0064 compares integers by value).
     // Qualify member names with the enum name (UPPER_SNAKE) so different enums
     // with same-named members (e.g. `.Normal`) do not collide at top level.
-    config.enum_decl_visitor = [&](Context_Statement_ENUM_DECL& ectx) -> expected<Result> {
+    config.enum_decl_visitor = [&, enum_member_const_name](Context_Statement_ENUM_DECL& ectx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
-        CodeWriter base_type_w = CODE("base.u32");
+        CodeWriter base_type_w = CODE("base.u64");
         if (!is_nil(ectx.enum_decl.base_type)) {
             MAYBE(base_type_res, ectx.visit(ectx.enum_decl.base_type));
             base_type_w = std::move(base_type_res.to_writer());
         }
-        auto enum_prefix = ebm2wuffs_enum_member_to_upper_snake(ectx.identifier(ectx.item_id));
         CodeWriter w;
         for (auto& member_ref : ectx.enum_decl.members.container) {
             MAYBE(member_decl, ectx.get_field<"enum_member_decl">(member_ref));
-            auto member_part = ebm2wuffs_enum_member_to_upper_snake(ectx.identifier(member_ref));
+            MAYBE(name, enum_member_const_name(ectx, ectx.item_id, member_ref));
             ectx.config().in_const_value = true;
             auto value_res = ectx.visit(member_decl.value);
             ectx.config().in_const_value = false;
             MAYBE(value_text, std::move(value_res));
-            w.writeln("pub const ", enum_prefix, "_", member_part, " : ", base_type_w, " = ", value_text.to_writer());
+            w.writeln("pub const ", name, " : ", base_type_w, " = ", value_text.to_writer());
         }
         return w;
     };
@@ -2630,7 +3214,14 @@ DEFINE_VISITOR(entry_before) {
         for (auto& var : hoisted.vars) {
             names.insert(var.name);
         }
-        std::set<std::string> declared;
+        // A local of the name of a struct (`size := head.len` with a format
+        // `size`) shadows that top level name, and takes a number too.
+        std::set<std::string> struct_names;
+        for (auto& ref : fctx.config().struct_decls) {
+            struct_names.insert(std::string(fctx.identifier(ref)));
+        }
+        std::set<std::string> declared(struct_names.begin(), struct_names.end());
+        names.insert(struct_names.begin(), struct_names.end());
         for (auto& var : hoisted.vars) {
             if (fctx.config().lifted_locals.contains(get_id(var.id))) {
                 continue;  // a field of the struct (struct_definition_close_wrapper)
@@ -2685,7 +3276,8 @@ DEFINE_VISITOR(entry_before) {
             return CodeWriter{};
         }
         // Top-level constants become real Wuffs `pub const NAME : type = value`.
-        if (vctx.var_decl.decl_kind() == ebm::VariableDeclKind::CONSTANT) {
+        if (vctx.var_decl.decl_kind() == ebm::VariableDeclKind::CONSTANT &&
+            !vctx.config().local_constants.contains(get_id(vctx.item_id))) {
             auto cname = vctx.identifier();
             // Wuffs only supports scalar (numeric/bool/enum-backed) constants.
             // Array/string/struct constants (e.g. magic byte sequences) have no
@@ -2735,8 +3327,18 @@ DEFINE_VISITOR(entry_before) {
             if (vctx.get_kind(vctx.var_decl.var_type) == ebm::TypeKind::ARRAY) {
                 return pass;
             }
-            if (auto lifted = vctx.config().lifted_locals.find(get_id(vctx.item_id));
-                lifted != vctx.config().lifted_locals.end() &&
+            auto lifted = vctx.config().lifted_locals.find(get_id(vctx.item_id));
+            // So is a reference to an element that is not a struct (`tmp = a[i]`
+            // of a [2]ul32): a copy in a local took the value read, and the
+            // element kept 0. Its name is the element where it is used
+            // (identifier_custom), which checks the index there: a read between
+            // takes the fact of the loop condition away (`yield?`).
+            if (lifted == vctx.config().lifted_locals.end() &&
+                vctx.get_kind(vctx.var_decl.initial_value) == ebm::ExpressionKind::INDEX_ACCESS) {
+                vctx.config().element_references.insert(get_id(vctx.item_id));
+                return CodeWriter{};
+            }
+            if (lifted != vctx.config().lifted_locals.end() &&
                 vctx.get_kind(vctx.var_decl.initial_value) == ebm::ExpressionKind::INDEX_ACCESS) {
                 CodeWriter w;
                 auto add = vctx.add_writer();
@@ -2815,7 +3417,59 @@ DEFINE_VISITOR(entry_before) {
         if (cond_expr.body.kind == ebm::ExpressionKind::IS_ERROR) {
             return CodeWriter{};
         }
-        return pass;
+        // The condition of an `else if` may need statements before it (the
+        // assert of an index proof for `this.tables[i]`), which the default
+        // writes between `} else` and `if`, where Wuffs takes no statement. When
+        // one of the chain does, the chain is written here up to that one, which
+        // is written in a block of its own: `} else { <statements> if ... }`.
+        // A chain whose conditions need none is left to the default.
+        auto condition_with_statements = [&](ebm::ExpressionRef cond) -> expected<std::pair<CodeWriter, Result>> {
+            auto add = ictx.add_writer();
+            MAYBE(cond_res, ictx.visit(cond));
+            MAYBE(got, ictx.get_writer());
+            return std::make_pair(std::move(got.get()), std::move(cond_res));
+        };
+        std::vector<std::pair<ebm::ExpressionRef, ebm::StatementRef>> chain{{ictx.if_statement.condition.cond, ictx.if_statement.then_block}};
+        std::optional<ebm::StatementRef> nested;
+        for (auto els = ictx.if_statement.else_block; !is_nil(els) && ictx.get_kind(els) == ebm::StatementKind::IF_STATEMENT;) {
+            MAYBE(next_stmt, ictx.get(els));
+            MAYBE(next_if, next_stmt.body.if_statement());
+            MAYBE(probe, condition_with_statements(next_if.condition.cond));
+            if (!probe.first.empty()) {
+                nested = els;
+                break;
+            }
+            chain.emplace_back(next_if.condition.cond, next_if.then_block);
+            els = next_if.else_block;
+        }
+        if (!nested) {
+            return pass;
+        }
+        CodeWriter w;
+        for (size_t i = 0; i < chain.size(); i++) {
+            MAYBE(cond, condition_with_statements(chain[i].first));
+            if (i == 0) {
+                w.write(std::move(cond.first));
+                w.writeln("if ", tidy_condition_brace(cond.second.to_string()), " {");
+            }
+            else {
+                w.writeln(" else if ", tidy_condition_brace(cond.second.to_string()), " {");
+            }
+            MAYBE(then_block, ictx.visit(chain[i].second));
+            {
+                auto scope = w.indent_scope();
+                w.write(then_block.to_writer());
+            }
+            w.write("}");
+        }
+        MAYBE(rest, ictx.visit(*nested));
+        w.writeln(" else {");
+        {
+            auto scope = w.indent_scope();
+            w.write(rest.to_writer());
+        }
+        w.writeln("}");
+        return w;
     };
     // The copies of the functions outside a format, one per calling struct. A
     // copy may call another such function, which adds a use while writing.
@@ -2833,6 +3487,9 @@ DEFINE_VISITOR(entry_before) {
             config.free_function_receiver.reset();
             MAYBE(func, std::move(code));
             w.write(func.to_writer());
+        }
+        for (auto& [receiver, width, remainder] : config.division_uses) {
+            w.write(ebm2wuffs::division_method(config.source_names, receiver, width, remainder));
         }
         return std::move(w);
     };
@@ -3259,11 +3916,11 @@ DEFINE_VISITOR(entry_before) {
     // ENUM-typed values are rendered as the base integer type.
     config.use_base_type_of_enum = true;
     // An enum without a base type (`enum WireType:`) has its members declared
-    // as base.u32 (enum_decl_visitor), and Wuffs has no type of the enum's name:
-    // a value of it (`fn type() -> WireType`) is a base.u32 too.
+    // as base.u64 (enum_decl_visitor), and Wuffs has no type of the enum's name:
+    // a value of it (`fn type() -> WireType`) is a base.u64 too.
     config.enum_type_name_wrapper = [](Result) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
-        return CODE("base.u32");
+        return CODE("base.u64");
     };
 
     return pass;

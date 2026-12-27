@@ -1,0 +1,78 @@
+# Formats whose names are types of a language (Int of Kotlin, String of Swift, Option of
+# Rust, ...). The generated code may name them otherwise; unictest finds them by the names
+# in test_info.json (script/unictest_names.py).
+
+format Int:
+    v :u8
+
+format Long:
+    v :u8
+
+format String:
+    v :u8
+
+format Bool:
+    v :u8
+
+format Float:
+    v :u8
+
+format Double:
+    v :u8
+
+format Set:
+    v :u8
+
+format Map:
+    v :u8
+
+format List:
+    v :u8
+
+format Array:
+    v :u8
+
+format Vec:
+    v :u8
+
+format Option:
+    v :u8
+
+format Result:
+    v :u8
+
+format Box:
+    v :u8
+
+format Error:
+    v :u8
+
+format Buffer:
+    v :u8
+
+format Object:
+    v :u8
+
+format Enum:
+    v :u8
+
+# uses each of them as the type of a field
+format Holder:
+    int_ :Int
+    long_ :Long
+    string_ :String
+    bool_ :Bool
+    float_ :Float
+    double_ :Double
+    set_ :Set
+    map_ :Map
+    list_ :List
+    array_ :Array
+    vec_ :Vec
+    option_ :Option
+    result_ :Result
+    box_ :Box
+    error_ :Error
+    buffer_ :Buffer
+    object_ :Object
+    enum_ :Enum

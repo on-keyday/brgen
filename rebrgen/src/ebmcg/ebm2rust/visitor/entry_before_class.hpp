@@ -455,18 +455,15 @@ DEFINE_VISITOR(entry_before) {
                     if (auto arm_type = get_struct_union_member_from_field(actx, from_weak(*mid))) {
                         if (actx.config().bulk_primitive.contains(*arm_type)) {
                             if (auto union_ref = target_expr.body.base()) {
-                                MAYBE(union_access, actx.get(*union_ref));  // `self.union` access
-                                if (auto recv_ref = union_access.body.base()) {
-                                    MAYBE(recv_w, actx.visit(*recv_ref));
-                                    MAYBE(value_w, actx.visit(actx.value));
-                                    MAYBE(comp_field, (actx.get_field<ebm2rust::physical_field>(*arm_type)));
-                                    MAYBE(setter, comp_field.composite_setter());
-                                    auto setter_name = actx.identifier(setter.id);
-                                    // The setter takes the integer all arms fit in, not the whole storage word.
-                                    MAYBE(union_desc, actx.get_field<"struct_union_desc">(comp_field.field_type));
-                                    MAYBE(cast_w, actx.visit(union_desc.variant_desc.common_type));
-                                    return setter_call(recv_w.to_string() + ".set_" + std::string(setter_name) + "((" + value_w.to_string() + ") as " + cast_w.to_string() + ")", setter_name, std::nullopt);
-                                }
+                                MAYBE(holder, ebm2rust::packed_union_holder(actx, *union_ref, *arm_type, true));
+                                MAYBE(value_w, actx.visit(actx.value));
+                                MAYBE(comp_field, (actx.get_field<ebm2rust::physical_field>(*arm_type)));
+                                MAYBE(setter, comp_field.composite_setter());
+                                auto setter_name = actx.identifier(setter.id);
+                                // The setter takes the integer all arms fit in, not the whole storage word.
+                                MAYBE(union_desc, actx.get_field<"struct_union_desc">(comp_field.field_type));
+                                MAYBE(cast_w, actx.visit(union_desc.variant_desc.common_type));
+                                return setter_call(holder + ".set_" + std::string(setter_name) + "((" + value_w.to_string() + ") as " + cast_w.to_string() + ")", setter_name, std::nullopt);
                             }
                         }
                     }

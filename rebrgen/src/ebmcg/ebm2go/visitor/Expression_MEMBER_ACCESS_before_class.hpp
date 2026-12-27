@@ -74,17 +74,15 @@ DEFINE_VISITOR(Expression_MEMBER_ACCESS_before) {
     if (auto type_ref = get_struct_union_member_from_field(ctx, from_weak(member))) {
         auto got = ctx.config().bulk_primitive.find(*type_ref);
         if (got != ctx.config().bulk_primitive.end()) {
-            // self.x -> self.
-            MAYBE(base, ctx.get_field<"body.base">(ctx.base));
             MAYBE(field, (ctx.get_field<physical_field>(*type_ref)));
             MAYBE(getter, field.composite_getter());
             auto getter_name = ctx.identifier(getter.id);
-            MAYBE(base_str, ctx.visit(base));
+            MAYBE(holder, packed_union_holder(ctx, ctx.base, *type_ref));
             // TODO: cast to original field type
             MAYBE(original_type, ctx.get_field<"type">(ctx.member));
             MAYBE(type_str, ctx.visit(original_type));
             // currently, type_str must be integer type
-            return CODE(type_str.to_writer(), " (", base_str.to_writer(), ".", getter_name, "())");
+            return CODE(type_str.to_writer(), " (", holder, ".", getter_name, "())");
         }
         MAYBE(member, ctx.visit(ctx.member));
         if (ctx.config().no_heap_mode.back()) {

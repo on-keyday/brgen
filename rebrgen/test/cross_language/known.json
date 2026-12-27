@@ -81,6 +81,16 @@
                 "nast-ts",
                 "nast-ts-bigint"
             ]
+        },
+        {
+            "reason": "not decided yet: the width of b + 1 stored into a field of a union that is u8 in one arm and u32 in another: Go wraps it to the u8 and the check after it passes, Python, TypeScript and C++ keep 0x100 and the check fails",
+            "source": "union_store.bgn",
+            "variants": ["go-std", "go-slice"]
+        },
+        {
+            "reason": "not decided yet: the rule for arithmetic that does not fit in the type of its operands, here 0xff + 2 into an element of a [3]u8: Python stops in its bytearray, Go and C++ wrap by the type of the element and TypeScript by its Uint8Array",
+            "source": "compound_assign.bgn",
+            "variants": ["python"]
         }
     ],
     "padded_fields": [
@@ -103,6 +113,11 @@
             "comment": "same as above",
             "source": "align_sizes.bgn",
             "fields": ["pad"]
+        },
+        {
+            "comment": "not decided yet: how a padding is shown (Go and C++ give the bytes of the array, Python and TypeScript none, as above); the encoded bytes are the same",
+            "source": "netlink.bgn",
+            "fields": ["align"]
         }
     ]
 }

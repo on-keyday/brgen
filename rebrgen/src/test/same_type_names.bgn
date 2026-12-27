@@ -1,0 +1,21 @@
+# Formats and enums with the same names as those of an imported file
+lib ::= config.import("./same_type_names_lib.bgn")
+
+enum Kind:
+    :u16
+    large = 1
+    small = 2
+
+format Part:
+    kind :Kind
+    kind == Kind.small
+    data :[3]u8
+
+format SameTypeNames:
+    own :Part
+    other :lib.Part
+    pair :lib.Pair
+    last :lib.Kind
+    last == lib.Kind.large
+    more :Kind
+    more == Kind.large

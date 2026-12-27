@@ -164,6 +164,13 @@ DEFINE_VISITOR(entry_before) {
     config.narrowest_float_bits = 64;
     config.type_cast_custom = [](Context_Expression_TYPE_CAST& ctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
+        const bool from_bool = ctx.is(ebm::TypeKind::BOOL, ctx.type_cast_desc.from_type);
+        const bool to_bool = ctx.is(ebm::TypeKind::BOOL, ctx.type);
+        if (from_bool != to_bool) {
+            // Integer(true) is a TypeError, and 0 is a true value
+            MAYBE(source, ctx.visit(ctx.type_cast_desc.source_expr));
+            return CODE("(", source.to_writer(), to_bool ? " != 0)" : " ? 1 : 0)");
+        }
         MAYBE(low_bits, low_bits_of_cast(ctx, [&](ebm::ExpressionRef source) { return ctx.visit(source); }));
         if (low_bits) {
             return CODE(*low_bits);

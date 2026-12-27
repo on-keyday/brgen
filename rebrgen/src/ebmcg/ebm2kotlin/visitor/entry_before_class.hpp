@@ -46,9 +46,13 @@ DEFINE_VISITOR(entry_before) {
     config.elif_keyword = "else if";
     config.conditional_loop_keyword = "while";
     config.endof_statement = "";
+    config.expression_statement_multiline_as_is = true;
     config.runtime_offset_add_prefix = "runtime_state.offset += (";
     config.runtime_offset_add_suffix = ")";
     config.endof_struct_definition = "";
+    // the classes of the members of the union fields and the formats written inside a format come
+    // after its class
+    config.nested_types_after_class = true;
     config.endof_enum_definition = "";
     config.enum_member_accessor = ".";
     config.methods_inner_class = true;
@@ -65,6 +69,11 @@ DEFINE_VISITOR(entry_before) {
     config.property_setter_return_type = "Boolean";
     config.usize_type_name = "Long";
     config.meta_type_name = "Any?";
+    // An integer of an expression is a Long, as in Expression_LITERAL_INT_before
+    config.sizeof_custom = [](Context_Expression_SIZEOF& sctx) -> expected<Result> {
+        MAYBE(size, get_size_str(sctx, sctx.sizeof_desc.size));
+        return CODE(size, "L");
+    };
     config.make_int_type = [](size_t bits) -> expected<Result> { return Result(kotlin_int_type(bits, true)); };
     config.make_uint_type = [](size_t bits) -> expected<Result> { return Result(kotlin_int_type(bits, false)); };
     config.make_float_type = [](size_t bits) -> expected<Result> { return Result(bits == 32 ? "Float" : "Double"); };
@@ -131,33 +140,33 @@ DEFINE_VISITOR(entry_before) {
         MAYBE(right, ctx.visit(ctx.right));
         auto l = left.to_string();
         auto r = right.to_string();
-        const bool u64 = kotlin_is_u64(left_type) || kotlin_is_u64(right_type);
+        const bool u64 = is_u64(left_type) || is_u64(right_type);
         const bool is_float = left_type.body.kind == ebm::TypeKind::FLOAT || right_type.body.kind == ebm::TypeKind::FLOAT;
         auto op = [&](std::string_view o) {
             return Result(std::format("({} {} {})", l, o, r));
         };
         const bool bytes = kotlin_is_bytes(ctx, left_expr.body.type) || kotlin_is_bytes(ctx, right_expr.body.type);
         // a shift by a literal below 64 is the operator of Kotlin; the others give 0 from 64 bits
-        auto shift_literal = [&]() {
-            auto v = right_expr.body.int_value();
-            return v && v->value() < 64;
-        };
+        const bool shift_literal = is_shift_literal_below_64(right_expr);
+        // a comparison, a division and a remainder of a u64 are functions of the runtime
+        if (u64) {
+            if (auto cmp = unsigned_comparison(ctx.bop, l, r, "Bgn.ult")) {
+                return Result(std::move(*cmp));
+            }
+        }
+        static const IntDivisionFunctions division{.div = "Bgn.div", .mod = "Bgn.mod", .udiv = "Bgn.udiv", .umod = "Bgn.umod"};
         switch (ctx.bop) {
             case ebm::BinaryOp::logical_and:
                 return op("&&");
             case ebm::BinaryOp::logical_or:
                 return op("||");
             case ebm::BinaryOp::less:
-                if (u64) return Result(std::format("Bgn.ult({}, {})", l, r));
                 return op("<");
             case ebm::BinaryOp::greater:
-                if (u64) return Result(std::format("Bgn.ult({}, {})", r, l));
                 return op(">");
             case ebm::BinaryOp::less_or_eq:
-                if (u64) return Result(std::format("(!Bgn.ult({}, {}))", r, l));
                 return op("<=");
             case ebm::BinaryOp::greater_or_eq:
-                if (u64) return Result(std::format("(!Bgn.ult({}, {}))", l, r));
                 return op(">=");
             case ebm::BinaryOp::equal:
                 if (bytes) return Result(std::format("({}.contentEquals({}))", l, r));
@@ -173,21 +182,19 @@ DEFINE_VISITOR(entry_before) {
                 return op("*");
             case ebm::BinaryOp::div:
                 if (is_float) return op("/");
-                if (u64) return Result(std::format("Bgn.udiv({}, {})", l, r));
-                return Result(std::format("Bgn.div({}, {})", l, r));
+                return Result(*int_division_call(ctx.bop, u64, l, r, division));
             case ebm::BinaryOp::mod:
                 if (is_float) return op("%");
-                if (u64) return Result(std::format("Bgn.umod({}, {})", l, r));
-                return Result(std::format("Bgn.mod({}, {})", l, r));
+                return Result(*int_division_call(ctx.bop, u64, l, r, division));
             case ebm::BinaryOp::right_shift:
-                if (kotlin_is_u64(left_type)) {
-                    if (shift_literal()) return Result(std::format("({} ushr ({}).toInt())", l, r));
+                if (is_u64(left_type)) {
+                    if (shift_literal) return Result(std::format("({} ushr ({}).toInt())", l, r));
                     return Result(std::format("Bgn.shr({}, {})", l, r));
                 }
-                if (shift_literal()) return Result(std::format("({} shr ({}).toInt())", l, r));
+                if (shift_literal) return Result(std::format("({} shr ({}).toInt())", l, r));
                 return Result(std::format("Bgn.sar({}, {})", l, r));
             case ebm::BinaryOp::left_shift:
-                if (shift_literal()) return Result(std::format("({} shl ({}).toInt())", l, r));
+                if (shift_literal) return Result(std::format("({} shl ({}).toInt())", l, r));
                 return Result(std::format("Bgn.shl({}, {})", l, r));
             case ebm::BinaryOp::bit_and:
                 return op("and");
@@ -429,7 +436,7 @@ DEFINE_VISITOR(entry_before) {
         MAYBE(value, ctx.visit(ctx.value));
         MAYBE(got, ctx.get_writer());
         w.write(std::move(got.get()));
-        MAYBE(value_type, kotlin_effective_type(ctx, ctx.value));
+        MAYBE(value_type, effective_type(ctx, ctx.value));
         MAYBE(assign, kotlin_store(ctx, ctx.target, value_type, tidy_condition_brace(value.to_string())));
         w.write(assign);
         return w;
@@ -447,7 +454,7 @@ DEFINE_VISITOR(entry_before) {
         MAYBE(value, ctx.visit(ctx.value));
         MAYBE(target_expr, ctx.get(ctx.target));
         MAYBE(value_expr, ctx.get(ctx.value));
-        auto elem = kotlin_element_type(ctx, target_expr.body.type);
+        auto elem = element_type_of(ctx, target_expr.body.type);
         std::string v = value.to_string();
         if (kotlin_is_bytes(ctx, target_expr.body.type)) {
             // a ByteArray does not grow: a new one is made
@@ -516,31 +523,11 @@ DEFINE_VISITOR(entry_before) {
             auto scope = w.indent_scope();
             if (!ctx.struct_decl.has_related_variant()) {
                 // The public form of decode and encode: an array of bytes in, one out
-                auto extra_params = [&](const ebm::FunctionDecl& decl) -> expected<std::pair<std::string, std::string>> {
-                    std::string params, args;
-                    bool first = true;
-                    for (auto& p : decl.params.container) {
-                        if (first) {
-                            first = false;
-                            continue;
-                        }
-                        MAYBE(param, ctx.visit(p));
-                        params += ", " + param.to_string();
-                        args += ", " + std::string(ctx.identifier(p));
-                    }
-                    return std::make_pair(params, args);
-                };
-                if (auto decode_fn_ = ctx.struct_decl.decode_fn(); decode_fn_ && !is_nil(*decode_fn_)) {
-                    // The function that gives the state variables their first values, if there is one
-                    auto decode_fn = decode_fn_;
-                    MAYBE(impl, ctx.get_field<"func_decl">(*decode_fn));
-                    if (auto wrapper = impl.wrapper_function(); wrapper && !is_nil(*wrapper)) {
-                        decode_fn = wrapper;
-                    }
-                    MAYBE(decl, ctx.get_field<"func_decl">(*decode_fn));
-                    MAYBE(extra, extra_params(decl));
+                MAYBE(entries, public_codec_entries(ctx));
+                if (auto& decode = entries.decode) {
+                    MAYBE(extra, public_codec_extra_params(ctx, *decode));
                     w.writeln();
-                ctx.config().has_decode = true;  // the head of the file says what the arguments of decode are
+                    ctx.config().has_decode = true;  // the head of the file says what the arguments of decode are
                     w.writeln("companion object {");
                     {
                         auto scope2 = w.indent_scope();
@@ -549,27 +536,21 @@ DEFINE_VISITOR(entry_before) {
                             auto scope3 = w.indent_scope();
                             w.writeln("val r = BgnReader(data, offset)");
                             w.writeln("val obj = ", name, "()");
-                            w.writeln("obj.", ctx.identifier(*decode_fn), "(r", extra.second, ")");
+                            w.writeln("obj.", ctx.identifier(decode->fn), "(r", extra.second, ")");
                             w.writeln("return Pair(obj, r.pos)");
                         }
                         w.writeln("}");
                     }
                     w.writeln("}");
                 }
-                if (auto encode_fn_ = ctx.struct_decl.encode_fn(); encode_fn_ && !is_nil(*encode_fn_)) {
-                    auto encode_fn = encode_fn_;
-                    MAYBE(impl, ctx.get_field<"func_decl">(*encode_fn));
-                    if (auto wrapper = impl.wrapper_function(); wrapper && !is_nil(*wrapper)) {
-                        encode_fn = wrapper;
-                    }
-                    MAYBE(decl, ctx.get_field<"func_decl">(*encode_fn));
-                    MAYBE(extra, extra_params(decl));
+                if (auto& encode = entries.encode) {
+                    MAYBE(extra, public_codec_extra_params(ctx, *encode));
                     w.writeln();
                     w.writeln("fun encode(", extra.first.empty() ? "" : extra.first.substr(2), "): ByteArray {");
                     {
                         auto scope2 = w.indent_scope();
                         w.writeln("val w = BgnWriter()");
-                        w.writeln("this.", ctx.identifier(*encode_fn), "(w", extra.second, ")");
+                        w.writeln("this.", ctx.identifier(encode->fn), "(w", extra.second, ")");
                         w.writeln("return w.data()");
                     }
                     w.writeln("}");
@@ -612,7 +593,7 @@ DEFINE_VISITOR(entry_before) {
         const bool as_property = method && getter && ctx.func_decl.params.container.empty() && !ret.empty();
         CodeWriter w;
         if (as_property) {
-            name = kotlin_accessor_name(ctx, from_weak(ctx.func_decl.parent_format), name);
+            name = accessor_name(ctx, from_weak(ctx.func_decl.parent_format), name);
             w.writeln("val ", name, ": ", ret);
             w.indent_writeln("get() {");
         }
@@ -686,7 +667,7 @@ DEFINE_VISITOR(entry_before) {
             w.writeln("return");
             return w;
         }
-        MAYBE(value_type, kotlin_effective_type(ctx, ctx.value));
+        MAYBE(value_type, effective_type(ctx, ctx.value));
         MAYBE(kept, kotlin_to_kept(ctx, value_type, fd->return_type, tidy_condition_brace(value.to_string())));
         w.writeln("return ", kept);
         return w;
@@ -706,7 +687,7 @@ DEFINE_VISITOR(entry_before) {
             {
                 auto scope2 = w.indent_scope();
                 for (auto& m : ctx.enum_decl.members.container) {
-                    MAYBE(v, kotlin_enum_member_value(ctx, m));
+                    MAYBE(v, enum_member_value(ctx, m));
                     w.writeln("val ", ctx.identifier(m), " = ", name, "(", raw == "Long" ? v : std::format("({}).to{}()", v, raw), ")");
                 }
             }
@@ -834,7 +815,7 @@ DEFINE_VISITOR(entry_before) {
             return unexpect_error("peek is supported only for a byte array of fixed size");
         }
         if (is_bytes_type(ctx, ctx.read_data.data_type)) return pass;
-        if (!kotlin_whole_bytes_lowering(ctx.read_data.lowered_statement())) return pass;
+        if (!whole_bytes_lowering(ctx.read_data.lowered_statement())) return pass;
         MAYBE(io, kotlin_scalar_io(ctx, ctx.read_data.data_type, ctx.read_data.attribute, ctx.read_data.size));
         if (!io) return pass;
         MAYBE(size_str, get_size_str(ctx, ctx.read_data.size));
@@ -878,7 +859,7 @@ DEFINE_VISITOR(entry_before) {
     config.write_data_custom = [](Context_Statement_WRITE_DATA& ctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         if (is_bytes_type(ctx, ctx.write_data.data_type)) return pass;
-        if (!kotlin_whole_bytes_lowering(ctx.write_data.lowered_statement())) return pass;
+        if (!whole_bytes_lowering(ctx.write_data.lowered_statement())) return pass;
         MAYBE(io, kotlin_scalar_io(ctx, ctx.write_data.data_type, ctx.write_data.attribute, ctx.write_data.size));
         if (!io) return pass;
         MAYBE(target, ctx.visit(ctx.write_data.target));
@@ -935,36 +916,27 @@ DEFINE_VISITOR(entry_before) {
         w.writeln("}");
         return w;
     };
-    config.sub_byte_range_wrapper = [](Context_Statement_SUB_BYTE_RANGE& ctx, std::string io_, std::string parent_io_, Result length_str, Result do_io, bool track_offset) -> expected<Result> {
-        using namespace CODEGEN_NAMESPACE;
-        CodeWriter w;
-        w.writeln("run {");
-        {
-            auto scope = w.indent_scope();
-            w.writeln("val sub_len: Long = ", length_str.to_writer());
-            if (ctx.sub_byte_range.stream_type == ebm::StreamType::INPUT) {
-                w.writeln("val ", io_, " = BgnReader(", parent_io_, ".read(sub_len))");
-            }
-            else {
-                w.writeln("val ", io_, " = BgnWriter()");
-            }
-            if (track_offset) {
-                w.writeln("val rs_start = runtime_state.offset");
-            }
-            w.write(do_io.to_writer());
-            if (track_offset) {
-                w.writeln("runtime_state.offset = rs_start + sub_len");
-            }
-            if (ctx.sub_byte_range.stream_type == ebm::StreamType::OUTPUT) {
-                w.writeln("if (", io_, ".size() != sub_len) {");
-                w.indent_writeln("throw BgnException(\"length mismatch\")");
-                w.writeln("}");
-                w.writeln(parent_io_, ".write(", io_, ".data())");
-            }
-        }
-        w.writeln("}");
-        return w;
-    };
+    {
+        ebmcodegen::util::SubByteRangeSpelling sp;
+        sp.block_begin = "run {";
+        sp.block_end = "}";
+        sp.length_decl = "val sub_len: Long = ";
+        sp.local_decl = "val ";
+        sp.statement_end = "";
+        sp.reader_begin = "BgnReader(";
+        sp.read_method = ".read";
+        sp.writer_new = "BgnWriter()";
+        sp.rs_start = "rs_start";
+        sp.offset = "runtime_state.offset";
+        sp.check_begin = "if (";
+        sp.size = ".size()";
+        sp.check_end = ") {";
+        sp.mismatch = "throw BgnException(\"length mismatch\")";
+        sp.check_close = "}";
+        sp.write_method = ".write(";
+        sp.bytes = ".data()";
+        config.sub_byte_range_spelling = std::move(sp);
+    }
 
     // A getter is a property (or a method, with the state variables): its value is nil when the
     // field is not there. A state variable is a parameter of the function.
@@ -981,7 +953,7 @@ DEFINE_VISITOR(entry_before) {
                 MAYBE(base_str, mctx.visit(mctx.base));
                 base = base_str.to_string();
             }
-            std::string call = params.params.empty() ? std::format("{}.{}", base, kotlin_accessor_name(mctx, from_weak(getter.parent_format), std::string(name))) : std::format("{}.{}({})", base, name, params.state_args);
+            std::string call = params.params.empty() ? std::format("{}.{}", base, accessor_name(mctx, from_weak(getter.parent_format), std::string(name))) : std::format("{}.{}({})", base, name, params.state_args);
             MAYBE(v, kotlin_to_value(mctx, getter.return_type, call));
             MAYBE(v2, kotlin_to_value_of(mctx, getter.return_type, mctx.type, v));
             return Result(v2);
@@ -1082,7 +1054,7 @@ DEFINE_VISITOR(entry_before) {
             std::string a = arg_str.to_string();
             if (i < fd->params.container.size()) {
                 MAYBE(param, ctx.template get_field<"param_decl">(fd->params.container[i]));
-                MAYBE(arg_type, kotlin_effective_type(ctx, arg));
+                MAYBE(arg_type, effective_type(ctx, arg));
                 MAYBE(k, kotlin_to_kept(ctx, arg_type, param.param_type, a));
                 a = std::move(k);
             }
@@ -1106,15 +1078,11 @@ DEFINE_VISITOR(entry_before) {
         return CODE("(", ctx.identifier(ctx.io_ref), ".remaining() >= ", size_str, ")");
     };
 
-    // ENCODE_INT_RANGE: a field is kept in the smallest of UInt8 .. UInt64 / Int8 .. Int64
     // a variable of a byte order known at run time: 1 for little endian (a Long)
     config.little_endian_value = "1L";
 
-    config.int_range_storage = [](Context_Statement_LENGTH_CHECK& lctx) -> expected<ebmcodegen::util::IntRangeStorage> {
-        using namespace CODEGEN_NAMESPACE;
-        MAYBE(target, ebmcodegen::util::int_range_target(lctx, lctx.length_check.target));
-        return ebmcodegen::util::int_range_storage_in_power_of_two(target);
-    };
+    // ENCODE_INT_RANGE: a field is kept in the smallest of UInt8 .. UInt64 / Int8 .. Int64
+    config.int_range_model = ebmcodegen::util::IntRangeModel::power_of_two_storage;
 
     return pass;
 }

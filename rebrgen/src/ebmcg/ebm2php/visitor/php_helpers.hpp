@@ -7,22 +7,6 @@ namespace CODEGEN_NAMESPACE {
     template <typename Ctx>
     expected<std::string> php_place(Ctx& ctx, const ebm::ExpressionRef& target);
 
-    // The lowered statements of an integer or a float of whole bytes only take or give its bytes one
-    // by one. Those of a field in a group of bits take it from the bits of the group.
-    inline bool php_whole_bytes_lowering(const ebm::LoweredIOStatement* lowered) {
-        if (!lowered) {
-            return true;
-        }
-        switch (lowered->lowering_type) {
-            case ebm::LoweringIOType::INT_TO_BYTE_ARRAY:
-            case ebm::LoweringIOType::ENUM_UNDERLYING_TO_INT:
-            case ebm::LoweringIOType::FLOAT_TO_BYTE_ARRAY:
-                return true;
-            default:
-                return false;
-        }
-    }
-
     // How the reader or the writer of the runtime takes or gives an integer or a float of whole
     // bytes: the method, the number of bytes and the order of them.
     struct PhpScalarIO {
@@ -33,44 +17,11 @@ namespace CODEGEN_NAMESPACE {
 
     template <typename Ctx>
     expected<std::optional<PhpScalarIO>> php_scalar_io(Ctx& ctx, const ebm::TypeRef& type_ref, const ebm::IOAttribute& attribute, const ebm::Size& size) {
-        MAYBE(type, ctx.get(type_ref));
-        PhpScalarIO io;
-        switch (attribute.endian()) {
-            case ebm::Endian::little:
-                io.little = "true";
-                break;
-            case ebm::Endian::big:
-            case ebm::Endian::unspec:
-                io.little = "false";
-                break;
-            case ebm::Endian::native:
-                io.little = "Bgn::le()";
-                break;
-            default:
-                return std::nullopt;
-        }
-        if (size.unit != ebm::SizeUnit::BYTE_FIXED || !size.size()) {
+        MAYBE(io, ebmcodegen::util::scalar_io_of(ctx, type_ref, attribute, size));
+        if (!io) {
             return std::nullopt;
         }
-        io.bytes = size.size()->value();
-        switch (type.body.kind) {
-            case ebm::TypeKind::INT:
-            case ebm::TypeKind::UINT:
-            case ebm::TypeKind::ENUM:
-                if (io.bytes < 1 || io.bytes > 8) {
-                    return std::nullopt;
-                }
-                io.method = attribute.sign() ? "int" : "uint";
-                return io;
-            case ebm::TypeKind::FLOAT:
-                if (io.bytes != 4 && io.bytes != 8) {
-                    return std::nullopt;
-                }
-                io.method = "float";
-                return io;
-            default:
-                return std::nullopt;
-        }
+        return std::optional<PhpScalarIO>(PhpScalarIO{std::string(io->method()), io->bytes, io->order("true", "false", "Bgn::le()")});
     }
 
     // `target = value;`. An element of a byte array is a character of the string.
@@ -126,28 +77,6 @@ namespace CODEGEN_NAMESPACE {
         MAYBE(s, ctx.visit(target));
         return s.to_string();
     }
-    // The value of a member of an enum: a member whose value is another member has the value of it
-    template <typename Ctx>
-    expected<std::string> php_enum_member_value(Ctx& ctx, ebm::StatementRef member_ref) {
-        MAYBE(member, ctx.template get_field<"enum_member_decl">(member_ref));
-        MAYBE(value, ctx.get(member.value));
-        if (value.body.kind == ebm::ExpressionKind::IDENTIFIER) {
-            MAYBE(id, value.body.id());
-            if (ctx.template get_field<"enum_member_decl">(from_weak(id))) {
-                return php_enum_member_value(ctx, from_weak(id));
-            }
-        }
-        if (value.body.kind == ebm::ExpressionKind::ENUM_MEMBER) {
-            MAYBE(m, value.body.member());
-            MAYBE(m_expr, ctx.get(m));
-            if (auto id = m_expr.body.id()) {
-                return php_enum_member_value(ctx, from_weak(*id));
-            }
-        }
-        MAYBE(s, ctx.visit(member.value));
-        return s.to_string();
-    }
-
     template <typename Ctx>
     expected<bool> php_is_backed_enum(Ctx& ctx, ebm::StatementRef enum_ref) {
         auto& cache = ctx.config().backed_enums;
@@ -158,7 +87,7 @@ namespace CODEGEN_NAMESPACE {
         std::unordered_set<std::string> values;
         bool backed = true;
         for (auto& m : decl.members.container) {
-            MAYBE(v, php_enum_member_value(ctx, m));
+            MAYBE(v, enum_member_value(ctx, m));
             if (!values.insert(v).second) {
                 backed = false;
             }
@@ -189,12 +118,6 @@ namespace CODEGEN_NAMESPACE {
             return value;
         }
         return std::format("Bgn::enum({}::class, {})", ctx.identifier(*backed), value);
-    }
-
-    inline bool php_is_u64(const ebm::Type& t) {
-        auto size = t.body.size();
-        // a count or a length (usize) is unsigned too
-        return t.body.kind == ebm::TypeKind::USIZE || (t.body.kind == ebm::TypeKind::UINT && size && size->value() == 64);
     }
 
 }  // namespace CODEGEN_NAMESPACE

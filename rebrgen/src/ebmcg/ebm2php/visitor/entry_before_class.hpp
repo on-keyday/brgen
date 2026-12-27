@@ -39,13 +39,7 @@ DEFINE_VISITOR(entry_before) {
     // the largest u64 is -1 here, and the least i64 is the minus of a literal that is not an integer.
     // The same for a field of 64 bits packed with others: every value of an integer is one of 64
     // bits, so the mask cuts nothing.
-    config.int_range_storage = [](Context_Statement_LENGTH_CHECK& lctx) -> expected<ebmcodegen::util::IntRangeStorage> {
-        MAYBE(target, ebmcodegen::util::int_range_target(lctx, lctx.length_check.target));
-        if (target.bits == 64) {
-            return ebmcodegen::util::IntRangeStorage::exact;
-        }
-        return ebmcodegen::util::IntRangeStorage::other;
-    };
+    config.int_range_model = ebmcodegen::util::IntRangeModel::any_int64;
 
     // Names without a name in the .bgn are not for the user of the file (ADR 0044)
     ctx.module().register_default_prefix(ebm::StatementKind::STRUCT_DECL, "_Struct");
@@ -65,9 +59,14 @@ DEFINE_VISITOR(entry_before) {
     config.elif_keyword = "elseif";
     config.conditional_loop_keyword = "while";
     config.endof_statement = ";";
+    // an expression is a statement with `;`
+    config.expression_statement_suffix = ";";
     config.runtime_offset_add_prefix = "$runtime_state->offset += (";
     config.runtime_offset_add_suffix = ");";
     config.endof_struct_definition = "";
+    // the classes of the members of the union fields and the formats written inside a format come
+    // after its class
+    config.nested_types_after_class = true;
     config.endof_enum_definition = "";
     config.enum_member_accessor = "::";
     config.methods_inner_class = true;
@@ -151,7 +150,7 @@ DEFINE_VISITOR(entry_before) {
         MAYBE(right_expr, ctx.get(ctx.right));
         MAYBE(right_type, ctx.get(right_expr.body.type));
         MAYBE(type, ctx.get(ctx.type));
-        const bool u64 = php_is_u64(left_type) || php_is_u64(right_type);
+        const bool u64 = is_u64(left_type) || is_u64(right_type);
         const bool is_float = left_type.body.kind == ebm::TypeKind::FLOAT || right_type.body.kind == ebm::TypeKind::FLOAT;
         const bool is_int = !is_float && (type.body.kind == ebm::TypeKind::INT || type.body.kind == ebm::TypeKind::UINT || type.body.kind == ebm::TypeKind::USIZE);
         // a length or a count (usize) does not come near 2^63
@@ -199,7 +198,7 @@ DEFINE_VISITOR(entry_before) {
                 if (u64) return CODE("Bgn::umod(", l, ", ", r, ")");
                 break;
             case ebm::BinaryOp::right_shift:
-                if (php_is_u64(left_type)) return CODE("Bgn::shr(", l, ", ", r, ")");
+                if (is_u64(left_type)) return CODE("Bgn::shr(", l, ", ", r, ")");
                 break;
             default:
                 break;
@@ -424,46 +423,32 @@ DEFINE_VISITOR(entry_before) {
             w.writeln("}");
             if (!ctx.struct_decl.has_related_variant()) {
                 // The public form of decode and encode: a string in, a string out
-                if (auto decode_fn_ = ctx.struct_decl.decode_fn(); decode_fn_ && !is_nil(*decode_fn_)) {
-                    // The function that gives the state variables their first values, if there is one
-                    auto decode_fn = decode_fn_;
-                    MAYBE(impl, ctx.get_field<"func_decl">(*decode_fn));
-                    if (auto wrapper = impl.wrapper_function(); wrapper && !is_nil(*wrapper)) {
-                        decode_fn = wrapper;
-                    }
-                    MAYBE(decl, ctx.get_field<"func_decl">(*decode_fn));
-                    MAYBE(params, collect_func_param_names(ctx, decl));
-                    const bool more = params.params.size() > 1;
+                MAYBE(entries, public_codec_entries(ctx));
+                if (auto& decode = entries.decode) {
+                    const bool more = !decode->extra_params.empty();
                     w.writeln();
-                ctx.config().has_decode = true;  // the head of the file says what the arguments of decode are
+                    ctx.config().has_decode = true;  // the head of the file says what the arguments of decode are
                     w.writeln("public static function decode(string $data, int $offset = 0, ?int &$next = null", more ? ", mixed ...$args" : "", "): self");
                     w.writeln("{");
                     {
                         auto scope2 = w.indent_scope();
                         w.writeln("$r = new BgnReader($data, $offset);");
                         w.writeln("$obj = new self();");
-                        w.writeln("$obj->", ctx.identifier(*decode_fn), "($r", more ? ", ...$args" : "", ");");
+                        w.writeln("$obj->", ctx.identifier(decode->fn), "($r", more ? ", ...$args" : "", ");");
                         w.writeln("$next = $r->pos;");
                         w.writeln("return $obj;");
                     }
                     w.writeln("}");
                 }
-                if (auto encode_fn_ = ctx.struct_decl.encode_fn(); encode_fn_ && !is_nil(*encode_fn_)) {
-                    auto encode_fn = encode_fn_;
-                    MAYBE(impl, ctx.get_field<"func_decl">(*encode_fn));
-                    if (auto wrapper = impl.wrapper_function(); wrapper && !is_nil(*wrapper)) {
-                        encode_fn = wrapper;
-                    }
-                    MAYBE(decl, ctx.get_field<"func_decl">(*encode_fn));
-                    MAYBE(params, collect_func_param_names(ctx, decl));
-                    const bool more = params.params.size() > 1;
+                if (auto& encode = entries.encode) {
+                    const bool more = !encode->extra_params.empty();
                     w.writeln();
                     w.writeln("public function encode(", more ? "mixed ...$args" : "", "): string");
                     w.writeln("{");
                     {
                         auto scope2 = w.indent_scope();
                         w.writeln("$w = new BgnWriter();");
-                        w.writeln("$this->", ctx.identifier(*encode_fn), "($w", more ? ", ...$args" : "", ");");
+                        w.writeln("$this->", ctx.identifier(encode->fn), "($w", more ? ", ...$args" : "", ");");
                         w.writeln("return $w->data;");
                     }
                     w.writeln("}");
@@ -521,7 +506,7 @@ DEFINE_VISITOR(entry_before) {
         {
             auto scope = w.indent_scope();
             for (auto& m : ctx.enum_decl.members.container) {
-                MAYBE(v, php_enum_member_value(ctx, m));
+                MAYBE(v, enum_member_value(ctx, m));
                 w.writeln(backed ? "case " : "public const ", ctx.identifier(m), " = ", v, ";");
             }
         }
@@ -657,7 +642,7 @@ DEFINE_VISITOR(entry_before) {
             return unexpect_error("peek is supported only for a byte array of fixed size");
         }
         if (is_bytes_type(ctx, ctx.read_data.data_type)) return pass;
-        if (!php_whole_bytes_lowering(ctx.read_data.lowered_statement())) return pass;
+        if (!whole_bytes_lowering(ctx.read_data.lowered_statement())) return pass;
         MAYBE(io, php_scalar_io(ctx, ctx.read_data.data_type, ctx.read_data.attribute, ctx.read_data.size));
         if (!io) return pass;
         MAYBE(size_str, get_size_str(ctx, ctx.read_data.size));
@@ -704,7 +689,7 @@ DEFINE_VISITOR(entry_before) {
         using namespace CODEGEN_NAMESPACE;
         if (is_bytes_type(ctx, ctx.write_data.data_type)) return pass;
         std::optional<PhpScalarIO> io;
-        if (php_whole_bytes_lowering(ctx.write_data.lowered_statement())) {
+        if (whole_bytes_lowering(ctx.write_data.lowered_statement())) {
             MAYBE(io_, php_scalar_io(ctx, ctx.write_data.data_type, ctx.write_data.attribute, ctx.write_data.size));
             io = std::move(io_);
         }
@@ -775,30 +760,24 @@ DEFINE_VISITOR(entry_before) {
         w.writeln("$runtime_state->offset = ", io_, "_start;");
         return w;
     };
-    config.sub_byte_range_wrapper = [](Context_Statement_SUB_BYTE_RANGE& ctx, std::string io_, std::string parent_io_, Result length_str, Result do_io, bool track_offset) -> expected<Result> {
-        using namespace CODEGEN_NAMESPACE;
-        CodeWriter w;
-        if (ctx.sub_byte_range.stream_type == ebm::StreamType::INPUT) {
-            w.writeln(io_, " = new BgnReader(", parent_io_, "->read(", length_str.to_writer(), "));");
-        }
-        else {
-            w.writeln(io_, " = new BgnWriter();");
-        }
-        if (track_offset) {
-            w.writeln("$_rs_start = $runtime_state->offset;");
-        }
-        w.write(do_io.to_writer());
-        if (track_offset) {
-            w.writeln("$runtime_state->offset = $_rs_start + (", length_str.to_writer(), ");");
-        }
-        if (ctx.sub_byte_range.stream_type == ebm::StreamType::OUTPUT) {
-            w.writeln("if (", io_, "->size() !== ", length_str.to_writer(), ") {");
-            w.indent_writeln("throw new \\RuntimeException(\"length mismatch\");");
-            w.writeln("}");
-            w.writeln(parent_io_, "->write(", io_, "->data);");
-        }
-        return w;
-    };
+    {
+        ebmcodegen::util::SubByteRangeSpelling sp;
+        sp.statement_end = ";";
+        sp.reader_begin = "new BgnReader(";
+        sp.read_method = "->read";
+        sp.writer_new = "new BgnWriter()";
+        sp.rs_start = "$_rs_start";
+        sp.offset = "$runtime_state->offset";
+        sp.check_begin = "if (";
+        sp.size = "->size()";
+        sp.not_equal = " !== ";
+        sp.check_end = ") {";
+        sp.mismatch = "throw new \\RuntimeException(\"length mismatch\")";
+        sp.check_close = "}";
+        sp.write_method = "->write(";
+        sp.bytes = "->data";
+        config.sub_byte_range_spelling = std::move(sp);
+    }
 
     // A property is a method: `$obj->name()`. A state variable is a parameter of the function.
     config.member_access_custom = [](Context_Expression_MEMBER_ACCESS& mctx) -> expected<Result> {

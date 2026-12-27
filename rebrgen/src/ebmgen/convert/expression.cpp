@@ -1,6 +1,7 @@
 #include "../converter.hpp"
 #include "../guard_message.hpp"
 #include <core/ast/tool/extract_config.h>
+#include <ranges>
 #include <core/ast/tool/constant.h>
 #include <core/ast/tool/eval.h>
 #include <core/ast/tool/ident.h>
@@ -732,6 +733,32 @@ namespace ebmgen {
 
     // `index < base.length` (and `0 <= index` for a signed index), compared as u64 so that a
     // wide index does not wrap
+    // `k - 1` of an unsigned k is not in the array if k is 0, but what it is differs: the largest
+    // number, -1 (which is the last element in Python and Ruby), or an overflow that stops the program.
+    // So each subtraction in an index is checked before the index is calculated.
+    static expected<void> collect_no_underflow(ConverterContext& ctx, ebm::ExpressionRef ref, std::vector<ebm::ExpressionRef>& conds) {
+        MAYBE(expr, ctx.repository().get_expression(ref));
+        if (auto cast = expr.body.type_cast_desc()) {
+            return collect_no_underflow(ctx, cast->source_expr, conds);
+        }
+        if (expr.body.kind != ebm::ExpressionKind::BINARY_OP) {
+            return {};
+        }
+        const auto op = *expr.body.bop();
+        const auto left = *expr.body.left();
+        const auto right = *expr.body.right();
+        const auto type_ref = expr.body.type;
+        MAYBE_VOID(in_left, collect_no_underflow(ctx, left, conds));
+        MAYBE_VOID(in_right, collect_no_underflow(ctx, right, conds));
+        MAYBE(type, ctx.repository().get_type(type_ref));
+        if (op == ebm::BinaryOp::sub && (type.body.kind == ebm::TypeKind::UINT || type.body.kind == ebm::TypeKind::USIZE)) {
+            EBMU_BOOL_TYPE(bool_type);
+            EBM_BINARY_OP(enough, ebm::BinaryOp::greater_or_eq, bool_type, left, right);
+            conds.push_back(enough);
+        }
+        return {};
+    }
+
     expected<void> add_index_guard(ConverterContext& ctx, const std::shared_ptr<ast::Index>& node, ebm::ExpressionRef base_ref, ebm::ExpressionRef index_ref) {
         auto array = ast::as<ast::ArrayType>(node->expr->expr_type);
         if (!array) {
@@ -768,6 +795,12 @@ namespace ebmgen {
             EBMU_INT_LITERAL(zero, 0);
             EBM_BINARY_OP(non_negative, ebm::BinaryOp::greater_or_eq, bool_type, index_ref, zero);
             EBM_BINARY_OP(both, ebm::BinaryOp::logical_and, bool_type, non_negative, inside);
+            cond = both;
+        }
+        std::vector<ebm::ExpressionRef> no_underflow;
+        MAYBE_VOID(collected, collect_no_underflow(ctx, index_ref, no_underflow));
+        for (auto& enough : no_underflow | std::views::reverse) {
+            EBM_BINARY_OP(both, ebm::BinaryOp::logical_and, bool_type, enough, cond);
             cond = both;
         }
         ctx.state().add_guard(Guard{.cond = cond, .message = std::string(guard_message::index), .index_base = node->expr, .index = node->index});

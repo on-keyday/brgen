@@ -69,6 +69,17 @@ DEFINE_VISITOR(Expression_TYPE_CAST_before) {
     }
     auto target_type = ctx.module().get_type(ctx.type);
     if (!target_type) return pass;
+    // Go has no conversion between a bool and an integer
+    const bool from_bool = source_type->body.kind == ebm::TypeKind::BOOL;
+    const bool to_bool = target_type->body.kind == ebm::TypeKind::BOOL;
+    if (from_bool != to_bool) {
+        MAYBE(source_expr_str, ctx.visit(ctx.type_cast_desc.source_expr));
+        if (to_bool) {
+            return CODE("(", source_expr_str.to_writer(), " != 0)");
+        }
+        MAYBE(target_type_str, ctx.visit(ctx.type));
+        return CODE("func() ", target_type_str.to_writer(), " { if ", source_expr_str.to_writer(), " { return 1 }; return 0 }()");
+    }
     // `<[]u8>(arr)` with arr a [N]u8: Go cannot convert an array to a slice. Slice a copy
     // of it; passing it as an argument works even when arr is not addressable.
     if (source_type->body.kind == ebm::TypeKind::ARRAY && target_type->body.kind == ebm::TypeKind::VECTOR) {

@@ -1,0 +1,7 @@
+format G[T]:
+    v :u8
+    if v != 0:
+        n :G[G[T]]  # ! the instances of a generic format do not end (more than 32 deep)
+
+format A:
+    f :G[u8]

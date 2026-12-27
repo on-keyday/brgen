@@ -369,11 +369,25 @@ namespace ebmgen {
     // gone.
     expected<ebm::StatementRef> StatementConverter::convert_statement(const std::shared_ptr<ast::Node>& node) {
         if (auto it = ctx.state().is_visited(node)) {
+            ctx.state().add_io_input_desc_of(*it);
             return *it;  // may still be in flight: id valid, body not yet stored
         }
         MAYBE(new_ref, ctx.repository().new_statement_id());
         ctx.state().add_visited_node(node, new_ref);
-        return convert_statement(new_ref, node);
+        auto binary = ast::as<ast::Binary>(node);
+        if (!binary || (binary->op != ast::BinaryOp::define_assign && binary->op != ast::BinaryOp::const_assign)) {
+            return convert_statement(new_ref, node);
+        }
+        // A variable is converted where it is used first, which can be a length in the type of a
+        // field, before the encode or decode that contains it. That function has to know as well
+        // that the value needs the position.
+        {
+            const auto _desc = ctx.state().enter_io_input_desc();
+            MAYBE_VOID(converted, convert_statement(new_ref, node));
+            ctx.state().keep_io_input_desc_of(new_ref);
+        }
+        ctx.state().add_io_input_desc_of(new_ref);
+        return new_ref;
     }
 
     expected<ebm::StatementRef> StatementConverter::convert_statement(ebm::StatementRef new_id, const std::shared_ptr<ast::Node>& node) {
@@ -1532,7 +1546,7 @@ namespace ebmgen {
         body.kind = ebm::StatementKind::STRUCT_DECL;
         ebm::IdentifierRef name_ref;
         if (node->ident) {
-            EBMA_ADD_IDENTIFIER(name_ref_, node->ident->ident);
+            EBMA_ADD_IDENTIFIER(name_ref_, ctx.state().get_local_name(node->ident.get()));
             name_ref = name_ref_;
         }
         MAYBE(encoder_input, get_coder_input(ctx, true));
@@ -1680,7 +1694,7 @@ namespace ebmgen {
     expected<void> StatementConverter::convert_statement_impl(const std::shared_ptr<ast::Enum>& node, ebm::StatementRef id, ebm::StatementBody& body) {
         body.kind = ebm::StatementKind::ENUM_DECL;
         ebm::EnumDecl ebm_enum_decl;
-        EBMA_ADD_IDENTIFIER(name_ref, node->ident->ident);
+        EBMA_ADD_IDENTIFIER(name_ref, ctx.state().get_local_name(node->ident.get()));
         ebm_enum_decl.name = name_ref;
         if (node->base_type) {
             EBMA_CONVERT_TYPE(base_type_ref, node->base_type);
@@ -1917,7 +1931,7 @@ namespace ebmgen {
     expected<void> StatementConverter::convert_statement_impl(const std::shared_ptr<ast::State>& node, ebm::StatementRef id, ebm::StatementBody& body) {
         body.kind = ebm::StatementKind::STRUCT_DECL;
         ebm::StructDecl state_decl;
-        EBMA_ADD_IDENTIFIER(name_ref, node->ident->ident);
+        EBMA_ADD_IDENTIFIER(name_ref, ctx.state().get_local_name(node->ident.get()));
         state_decl.name = name_ref;
         ebm::Block state_body_block;
         for (auto& element : node->body->elements) {

@@ -64,6 +64,9 @@ DEFINE_VISITOR(Expression_TYPE_CAST) {
         }
         return CODE(source_expr_str.to_writer(), ".to_vec()");
     }
+    if (ctx.is(ebm::TypeKind::BOOL, ctx.type) && !ctx.is(ebm::TypeKind::BOOL, from_type)) {
+        return CODE("(", source_expr_str.to_writer(), " != 0)");  // `as bool` is an error
+    }
     MAYBE(target_type_str, ctx.visit(ctx.type));
     MAYBE(float_constant, float_literal(ctx, "f32", "f64"));
     if (float_constant) {

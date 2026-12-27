@@ -18,6 +18,7 @@
 
 #include "../codegen.hpp"
 #include <unordered_set>
+#include "../enum_name.hpp"
 
 // Wuffs reserved words and primitive type names. Any EBM identifier (field,
 // enum member, variable, function) that collides with one of these is invalid
@@ -38,9 +39,51 @@ inline bool is_wuffs_reserved(const std::string& name) {
     return reserved.contains(name);
 }
 
+// A Wuffs const name is of A-Z, 0-9 and _ only, and does not start with `__`
+// (validConstName, lang/parse/parse.go).
+inline bool is_wuffs_const_name(const std::string& name) {
+    if (name.empty() || name.starts_with("__")) {
+        return false;
+    }
+    for (char c : name) {
+        if (!(c == '_' || (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z'))) {
+            return false;
+        }
+    }
+    return true;
+}
+
 DEFINE_VISITOR(pre_visitor) {
     using namespace CODEGEN_NAMESPACE;
-    suffix_reserved_identifiers(ctx, is_wuffs_reserved);
+    // A constant (`base ::= u8(1)`) is a Wuffs `pub const`, whose name is in
+    // upper case: a name that is not one is written in upper snake case
+    // (`BASE`), as an enum member is. Other names that are Wuffs reserved
+    // words take a `_` after them.
+    auto& module_ = ctx.module();
+    module_.set_identifier_modifier([&module_](ebm::StatementRef ref, std::string& name) {
+        if (!is_wuffs_const_name(name)) {
+            if (auto stmt = module_.get_statement(ref)) {
+                if (auto var = stmt->body.var_decl(); var && var->decl_kind() == ebm::VariableDeclKind::CONSTANT) {
+                    name = ebm2wuffs_enum_member_to_upper_snake(name);
+                    return;
+                }
+            }
+        }
+        if (is_wuffs_reserved(name)) {
+            name += "_";
+        }
+    });
+    {
+        InitialContext ictx{.visitor = ctx.visitor};
+        for (auto& ident : ctx.ebm.identifiers) {
+            ictx.config().source_names.insert(std::string(ident.body.data.begin(), ident.body.data.end()));
+        }
+        for (auto& stmt : ctx.ebm.statements) {
+            if (stmt.body.kind == ebm::StatementKind::STRUCT_DECL) {
+                ictx.config().struct_decls.push_back(stmt.id);
+            }
+        }
+    }
     return pass;
 }
 

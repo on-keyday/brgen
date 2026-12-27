@@ -1,0 +1,20 @@
+# The names Foo_u8 and Foo_u16 are of the formats written here. The instances get another name.
+format Foo[T]:
+    x :T
+    y :u16
+
+format Foo_u8:
+    q :u32
+
+enum Foo_u16:
+    :u8
+    a = 1
+    b = 2
+
+format GenericName:
+    instance :Foo[u8]
+    written :Foo_u8
+    number :Foo_u16
+    wide :Foo[u16]
+    again :Foo[u8]
+    instance.x == 1

@@ -30,7 +30,12 @@ DEFINE_VISITOR(Expression_MEMBER_ACCESS_before) {
     // same type inside the struct's own methods but is not wrapped.
     MAYBE(base_type, ctx.get_field<"body.type.instance">(ctx.base));
     MAYBE(base_kind, ctx.get_field<"body.kind">(ctx.base));
-    const bool recursive_base = base_type.body.kind == ebm::TypeKind::RECURSIVE_STRUCT && base_kind != ebm::ExpressionKind::SELF;
+    bool recursive_base = base_type.body.kind == ebm::TypeKind::RECURSIVE_STRUCT && base_kind != ebm::ExpressionKind::SELF;
+    if (auto base_member = ctx.get_field<"body.member">(ctx.base); recursive_base && base_member) {
+        // The getter of a property gives ?*T too, and is unwrapped where it is called (below)
+        MAYBE(base_prop, analyze_property_member_access(ctx, *base_member));
+        recursive_base = !base_prop;
+    }
 
     // Check if member is a property (getter function)
     MAYBE(prop_info, analyze_property_member_access(ctx, ctx.member));
@@ -54,13 +59,15 @@ DEFINE_VISITOR(Expression_MEMBER_ACCESS_before) {
             }
             return CODE("self.", method_name, "(", args, ").?.*");
         }
-        MAYBE(base, ctx.visit(ctx.base));
+        MAYBE(base_value, ctx.visit(ctx.base));
+        CodeWriter base;
+        base.write(base_value.to_writer(), recursive_base ? ".?" : "");
         if (prop_info->merge_mode != ebm::MergeMode::STRICT_TYPE) {
             // Returns ?T, unwrap with .?
-            return CODE(base.to_writer(), ".", prop_info->member_ident, "(", args, ").?");
+            return CODE(base, ".", prop_info->member_ident, "(", args, ").?");
         }
         // Returns ?*T, unwrap with .?.*
-        return CODE(base.to_writer(), ".", prop_info->member_ident, "(", args, ").?.*");
+        return CODE(base, ".", prop_info->member_ident, "(", args, ").?.*");
     }
 
     // Check if the member field belongs to a variant member struct

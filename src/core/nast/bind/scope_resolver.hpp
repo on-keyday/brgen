@@ -5,6 +5,7 @@
 #include <core/common/error.h>
 #include <string>
 #include <string_view>
+#include <unordered_set>
 #include <vector>
 
 // 名前を解決して Resolution 表に書く。
@@ -63,6 +64,9 @@ namespace brgen::nast::bind {
         std::size_t unresolved = 0;
 
         void resolve(Node<Module> mod);
+
+        // 解決済みで、降りないノード。別の場所のスコープで書かれた型引数 (bind/monomorphize)。
+        std::unordered_set<std::uint32_t> skip = {};
 
         // Binder と同じく集成体にしておく (corpus が {arena, tables, err} で作る)。
         // 以下は実装の内側。

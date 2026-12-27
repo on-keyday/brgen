@@ -51,10 +51,9 @@
 //   自由メタデータ (config.url = "..")  宣言の無い名前なので解決されず型なしの
 //                            まま。元実装では文位置の形が Metadata ノードに
 //                            なって消える。式位置の読みはどちらにも受け皿が無い
-//   generic の実体化 (monomorphize)。型付けはメンバ参照の場での代入で足りるが、
-//                            サイズ計算・定数評価・instantiation ごとの requires
-//                            にはフロントエンドの lowering として展開の段が要る
-//                            (EBM 無改修が原則なので backend には投げない)
+//   generic の実体化。コードを生成するときは、この段の前に bind/monomorphize が
+//                            普通の format に展開していて、GenericType は来ない。メンバ参照の
+//                            場での代入は、展開しない道具 (dump / lsp) のため
 //
 // input.endian など表に無いストリームのメンバは型なしのまま通す。能力要求の
 // 検査 (peek を使う format は先読み可能な入力を要求する、の類) も意図して

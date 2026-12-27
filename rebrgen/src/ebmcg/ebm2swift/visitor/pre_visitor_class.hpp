@@ -21,51 +21,20 @@ DEFINE_VISITOR(pre_visitor) {
     // A word of Swift is a name with `_` after it. The encode and decode of a format take a reader
     // or a writer of this file: the public ones of the same names take and give an array of bytes.
     // A type and a function outside of a format must not be a type of Swift or of the runtime.
-    ctx.module().set_identifier_modifier([&visitor = ctx.visitor](ebm::StatementRef ref, std::string& name) {
-        InitialContext ictx{.visitor = visitor};
-        static const std::unordered_set<std::string> keywords = {
-            "associatedtype", "class", "deinit", "enum", "extension", "fileprivate", "func", "import", "init",
-            "inout", "internal", "let", "open", "operator", "private", "precedencegroup", "protocol", "public",
-            "rethrows", "static", "struct", "subscript", "typealias", "var", "break", "case", "catch", "continue",
-            "default", "defer", "do", "else", "fallthrough", "for", "guard", "if", "in", "repeat", "return", "throw",
-            "switch", "where", "while", "Any", "as", "await", "false", "is", "nil", "self", "Self", "super", "throws",
-            "throw", "true", "try", "async", "Type", "Protocol", "_"};
-        while (keywords.contains(name)) {
-            name += "_";
-        }
-        const auto kind = ictx.get_kind(ref);
-        if (kind == ebm::StatementKind::FUNCTION_DECL) {
-            auto decl = ictx.template get_field<"func_decl">(ref);
-            if (decl && (decl->kind == ebm::FunctionKind::ENCODE || decl->kind == ebm::FunctionKind::DECODE)) {
-                name.insert(0, "_");
-                return;
-            }
-            if (!decl || !is_nil(decl->parent_format)) {
-                if (name == "encode" || name == "decode") {
-                    name += "_";
-                }
-                return;
-            }
-        }
-        if (kind == ebm::StatementKind::STRUCT_DECL || kind == ebm::StatementKind::ENUM_DECL || kind == ebm::StatementKind::FUNCTION_DECL) {
-            static const std::unordered_set<std::string> reserved = {
-                "Int", "Int8", "Int16", "Int32", "Int64", "UInt", "UInt8", "UInt16", "UInt32", "UInt64",
-                "Bool", "Float", "Double", "String", "Character", "Array", "Dictionary", "Set", "Optional",
-                "Error", "Never", "Void", "AnyObject", "Equatable", "Hashable", "RawRepresentable", "Result",
-                "print", "min", "max", "abs", "precondition", "fatalError", "assert", "type",
-                "Bgn", "BgnReader", "BgnWriter", "BgnError"};
-            while (reserved.contains(name)) {
-                name += "_";
-            }
-            auto& declared = ictx.config().declared_names;
-            while (true) {
-                auto [it, inserted] = declared.emplace(name, get_id(ref));
-                if (inserted || it->second == get_id(ref)) {
-                    break;
-                }
-                name += "_";
-            }
-        }
-    });
+    ebmcodegen::util::IdentifierModifierOptions options;
+    options.keywords = {
+        "associatedtype", "class", "deinit", "enum", "extension", "fileprivate", "func", "import", "init",
+        "inout", "internal", "let", "open", "operator", "private", "precedencegroup", "protocol", "public",
+        "rethrows", "static", "struct", "subscript", "typealias", "var", "break", "case", "catch", "continue",
+        "default", "defer", "do", "else", "fallthrough", "for", "guard", "if", "in", "repeat", "return", "throw",
+        "switch", "where", "while", "Any", "as", "await", "false", "is", "nil", "self", "Self", "super", "throws",
+        "throw", "true", "try", "async", "Type", "Protocol", "_"};
+    options.top_level_reserved = {
+        "Int", "Int8", "Int16", "Int32", "Int64", "UInt", "UInt8", "UInt16", "UInt32", "UInt64",
+        "Bool", "Float", "Double", "String", "Character", "Array", "Dictionary", "Set", "Optional",
+        "Error", "Never", "Void", "AnyObject", "Equatable", "Hashable", "RawRepresentable", "Result",
+        "print", "min", "max", "abs", "precondition", "fatalError", "assert", "type",
+        "Bgn", "BgnReader", "BgnWriter", "BgnError"};
+    ebmcodegen::util::set_class_identifier_modifier<InitialContext>(ctx, std::move(options));
     return pass;
 }

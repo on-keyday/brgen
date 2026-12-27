@@ -42,6 +42,15 @@ DEFINE_VISITOR(Statement_LENGTH_CHECK) {
             MAYBE(answer, ctx.config().int_range_storage(ctx));
             storage = answer;
         }
+        else if (ctx.config().int_range_model != ebmcodegen::util::IntRangeModel::none) {
+            MAYBE(target, ebmcodegen::util::int_range_target(ctx, ctx.length_check.target));
+            if (ctx.config().int_range_model == ebmcodegen::util::IntRangeModel::power_of_two_storage) {
+                storage = ebmcodegen::util::int_range_storage_in_power_of_two(target);
+            }
+            else if (target.bits == 64) {
+                storage = ebmcodegen::util::IntRangeStorage::exact;
+            }
+        }
         if (storage == ebmcodegen::util::IntRangeStorage::exact) {
             return "";
         }

@@ -158,8 +158,24 @@ func stateArgs(t reflect.Type, from int) (args []reflect.Value, ok bool) {
 	return args, true
 }
 
+// wholeBytes is brgenWholeBytes of the generated code, which is there only for a format that
+// reads data at an offset: the public Read and DecodeSlice give it to the state as WholeInput.
+func wholeBytes(data []byte) func(offset uint64, length int64) ([]byte, error) {
+	return func(offset uint64, length int64) ([]byte, error) {
+		size := uint64(len(data))
+		if offset > size || length > 0 && uint64(length) > size-offset {
+			return nil, fmt.Errorf("subrange out of the input: %d bytes at offset %d, but the input has %d", length, offset, size)
+		}
+		if length < 0 {
+			return data[offset:], nil
+		}
+		return data[offset : offset+uint64(length)], nil
+	}
+}
+
 // decode calls the method `name`, or the one that takes the states too, which keeps them in `states`.
-func decode(target format, name string, args ...any) error {
+// whole is the input from the position where decode starts.
+func decode(target format, name string, whole []byte, args ...any) error {
 	v := reflect.ValueOf(target)
 	in := make([]reflect.Value, len(args))
 	for i, a := range args {
@@ -171,6 +187,10 @@ func decode(target format, name string, args ...any) error {
 		for i := len(in); i < m.Type().NumIn(); i++ {
 			if t := m.Type().In(i); t.Kind() == reflect.Pointer && t.Elem().Kind() == reflect.Struct {
 				states[t] = reflect.New(t.Elem())
+				// as the public method does before it calls this one
+				if f := states[t].Elem().FieldByName("WholeInput"); f.IsValid() && f.Kind() == reflect.Func {
+					f.Set(reflect.ValueOf(wholeBytes(whole)))
+				}
 			}
 		}
 		if s, ok := stateArgs(m.Type(), len(in)); ok {
@@ -217,10 +237,10 @@ func run(mode string, name string, data []byte) (res result) {
 	consumed := 0
 	if !guard(&res, "decode", func() error {
 		if mode == "slice" {
-			return decode(target, "DecodeSlice", data, &consumed)
+			return decode(target, "DecodeSlice", data, data, &consumed)
 		}
 		r := bytes.NewReader(data)
-		err := decode(target, "Read", r)
+		err := decode(target, "Read", data, r)
 		consumed = len(data) - r.Len()
 		return err
 	}) {

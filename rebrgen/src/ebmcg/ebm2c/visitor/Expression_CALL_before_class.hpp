@@ -51,7 +51,7 @@ DEFINE_VISITOR(Expression_CALL_before) {
         }
         auto func_name = std::format("{}_{}", base_type_name, ident);
         CodeWriter w;
-        std::string address = base_type.body.kind == ebm::TypeKind::RECURSIVE_STRUCT ? "" : "&";
+        std::string address = is_recursive_pointer(ctx, base) ? "" : "&";
         w.write(func_name, "(", address, base_str.to_writer());
         for (const auto& arg_ref : ctx.call_desc.arguments.container) {
             MAYBE(arg, ctx.visit(arg_ref));

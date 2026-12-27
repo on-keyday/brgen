@@ -38,13 +38,7 @@ DEFINE_VISITOR(entry_before) {
     // either: the largest u64 is -1 here.
     // The same for a field of 64 bits packed with others: every value of an integer is one of 64
     // bits, so the mask cuts nothing.
-    config.int_range_storage = [](Context_Statement_LENGTH_CHECK& lctx) -> expected<ebmcodegen::util::IntRangeStorage> {
-        MAYBE(target, ebmcodegen::util::int_range_target(lctx, lctx.length_check.target));
-        if (target.bits == 64) {
-            return ebmcodegen::util::IntRangeStorage::exact;
-        }
-        return ebmcodegen::util::IntRangeStorage::other;
-    };
+    config.int_range_model = ebmcodegen::util::IntRangeModel::any_int64;
 
     // Names without a name in the .bgn are not for the user of the file (ADR 0044)
     ctx.module().register_default_prefix(ebm::StatementKind::STRUCT_DECL, "_Struct");
@@ -66,6 +60,8 @@ DEFINE_VISITOR(entry_before) {
     config.runtime_offset_add_prefix = "runtime_state.offset = runtime_state.offset + (";
     config.runtime_offset_add_suffix = ")";
     config.endof_struct_definition = "";
+    // the formats written inside a format become tables right after it
+    config.nested_types_after_class = true;
     config.endof_enum_definition = "";
     config.enum_member_separator = ",";
     config.enum_member_accessor = ".";
@@ -119,11 +115,6 @@ DEFINE_VISITOR(entry_before) {
         MAYBE(left_type, ctx.get(left_expr.body.type));
         MAYBE(right_expr, ctx.get(ctx.right));
         MAYBE(right_type, ctx.get(right_expr.body.type));
-        auto is_u64 = [](const ebm::Type& t) {
-            auto size = t.body.size();
-            // a count or a length (usize) is unsigned too
-            return t.body.kind == ebm::TypeKind::USIZE || (t.body.kind == ebm::TypeKind::UINT && size && size->value() == 64);
-        };
         const bool u64 = is_u64(left_type) || is_u64(right_type);
         auto l = left.to_string();
         auto r = right.to_string();
@@ -375,16 +366,9 @@ DEFINE_VISITOR(entry_before) {
             return w;
         }
         // The public form of decode and encode: a string in, a string out
-        if (auto decode_fn_ = ctx.struct_decl.decode_fn(); decode_fn_ && !is_nil(*decode_fn_)) {
-            // The function that gives the state variables their first values, if there is one
-            auto decode_fn = decode_fn_;
-            MAYBE(impl, ctx.get_field<"func_decl">(*decode_fn));
-            if (auto wrapper = impl.wrapper_function(); wrapper && !is_nil(*wrapper)) {
-                decode_fn = wrapper;
-            }
-            MAYBE(decl, ctx.get_field<"func_decl">(*decode_fn));
-            MAYBE(params, collect_func_param_names(ctx, decl));
-            const bool more = params.params.size() > 1;
+        MAYBE(entries, public_codec_entries(ctx));
+        if (auto& decode = entries.decode) {
+            const bool more = !decode->extra_params.empty();
             w.writeln();
             ctx.config().has_decode = true;  // the head of the file says what the arguments of decode are
             w.writeln("function ", name, ".decode(data, pos", more ? ", ..." : "", ")");
@@ -392,27 +376,19 @@ DEFINE_VISITOR(entry_before) {
                 auto scope = w.indent_scope();
                 w.writeln("local r = _bgn.reader(data, pos)");
                 w.writeln("local self = ", name, ".new()");
-                w.writeln("self:", ctx.identifier(*decode_fn), "(r", more ? ", ..." : "", ")");
+                w.writeln("self:", ctx.identifier(decode->fn), "(r", more ? ", ..." : "", ")");
                 w.writeln("return self, r.pos + 1");
             }
             w.writeln("end");
         }
-        if (auto encode_fn_ = ctx.struct_decl.encode_fn(); encode_fn_ && !is_nil(*encode_fn_)) {
-            // The function that gives the state variables their first values, if there is one
-            auto encode_fn = encode_fn_;
-            MAYBE(impl, ctx.get_field<"func_decl">(*encode_fn));
-            if (auto wrapper = impl.wrapper_function(); wrapper && !is_nil(*wrapper)) {
-                encode_fn = wrapper;
-            }
-            MAYBE(decl, ctx.get_field<"func_decl">(*encode_fn));
-            MAYBE(params, collect_func_param_names(ctx, decl));
-            const bool more = params.params.size() > 1;
+        if (auto& encode = entries.encode) {
+            const bool more = !encode->extra_params.empty();
             w.writeln();
             w.writeln("function ", name, ":encode(", more ? "..." : "", ")");
             {
                 auto scope = w.indent_scope();
                 w.writeln("local w = _bgn.writer()");
-                w.writeln("self:", ctx.identifier(*encode_fn), "(w", more ? ", ..." : "", ")");
+                w.writeln("self:", ctx.identifier(encode->fn), "(w", more ? ", ..." : "", ")");
                 w.writeln("return w:result()");
             }
             w.writeln("end");
@@ -566,7 +542,7 @@ DEFINE_VISITOR(entry_before) {
             return unexpect_error("peek is supported only for a byte array of fixed size");
         }
         if (is_bytes_type(ctx, ctx.read_data.data_type)) return pass;
-        if (!lua_packable_lowering(ctx.read_data.lowered_statement())) return pass;
+        if (!whole_bytes_lowering(ctx.read_data.lowered_statement())) return pass;
         MAYBE(fmt, lua_pack_format(ctx, ctx.read_data.data_type, ctx.read_data.attribute, ctx.read_data.size));
         if (!fmt) return pass;
         MAYBE(size_str, get_size_str(ctx, ctx.read_data.size));
@@ -612,7 +588,7 @@ DEFINE_VISITOR(entry_before) {
         using namespace CODEGEN_NAMESPACE;
         if (is_bytes_type(ctx, ctx.write_data.data_type)) return pass;
         std::optional<std::string> fmt;
-        if (lua_packable_lowering(ctx.write_data.lowered_statement())) {
+        if (whole_bytes_lowering(ctx.write_data.lowered_statement())) {
             MAYBE(fmt_, lua_pack_format(ctx, ctx.write_data.data_type, ctx.write_data.attribute, ctx.write_data.size));
             fmt = std::move(fmt_);
         }
@@ -681,30 +657,24 @@ DEFINE_VISITOR(entry_before) {
         w.writeln("end");
         return w;
     };
-    config.sub_byte_range_wrapper = [](Context_Statement_SUB_BYTE_RANGE& ctx, std::string io_, std::string parent_io_, Result length_str, Result do_io, bool track_offset) -> expected<Result> {
-        using namespace CODEGEN_NAMESPACE;
-        CodeWriter w;
-        if (ctx.sub_byte_range.stream_type == ebm::StreamType::INPUT) {
-            w.writeln("local ", io_, " = _bgn.reader(", parent_io_, ":read(", length_str.to_writer(), "))");
-        }
-        else {
-            w.writeln("local ", io_, " = _bgn.writer()");
-        }
-        if (track_offset) {
-            w.writeln("local _rs_start = runtime_state.offset");
-        }
-        w.write(do_io.to_writer());
-        if (track_offset) {
-            w.writeln("runtime_state.offset = _rs_start + (", length_str.to_writer(), ")");
-        }
-        if (ctx.sub_byte_range.stream_type == ebm::StreamType::OUTPUT) {
-            w.writeln("if ", io_, ".size ~= ", length_str.to_writer(), " then");
-            w.indent_writeln("error(\"length mismatch\")");
-            w.writeln("end");
-            w.writeln(parent_io_, ":write(", io_, ":result())");
-        }
-        return w;
-    };
+    {
+        ebmcodegen::util::SubByteRangeSpelling sp;
+        sp.local_decl = "local ";
+        sp.reader_begin = "_bgn.reader(";
+        sp.read_method = ":read";
+        sp.writer_new = "_bgn.writer()";
+        sp.rs_start = "_rs_start";
+        sp.offset = "runtime_state.offset";
+        sp.check_begin = "if ";
+        sp.size = ".size";
+        sp.not_equal = " ~= ";
+        sp.check_end = " then";
+        sp.mismatch = "error(\"length mismatch\")";
+        sp.check_close = "end";
+        sp.write_method = ":write(";
+        sp.bytes = ":result()";
+        config.sub_byte_range_spelling = std::move(sp);
+    }
 
     config.loop_begin_block = "do";
     // The body is a block of its own, so that `goto continue_N` does not jump into the scope of
