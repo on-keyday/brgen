@@ -444,6 +444,9 @@ DEFINE_VISITOR(entry_before) {
             return Result{};
         }
         auto name = fctx.identifier();
+        if (is_whole_input_field(fctx, fctx.item_id)) {
+            return CODELINE("var ", name, " : BgnInput = new BgnInput(new Array[Byte](0));");
+        }
         CodeWriter w;
         // STRUCT_UNION fields carry their variant-arm struct decls; hoist the
         // arm classes to the outer-object level (Scala classes nested in a
@@ -1093,6 +1096,38 @@ DEFINE_VISITOR(entry_before) {
     // SUB_BYTE_RANGE: INPUT slices the next `length` bytes into a child
     // BgnInput; OUTPUT writes into a scratch BgnOutput, then splices into the
     // parent.
+    config.subrange_offset_is_followed = true;
+    config.whole_input_init_wrapper = [](Context_Statement_ASSIGNMENT& ctx, Result runtime_state, std::string io_) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        CodeWriter w;
+        const auto rs = runtime_state.to_string();
+        w.writeln(rs, ".whole_input = new BgnInput(", io_, ".buf);");
+        w.writeln(rs, ".whole_input.offset = ", io_, ".offset;");
+        return w;
+    };
+    config.sub_byte_range_at_offset_wrapper = [](Context_Statement_SUB_BYTE_RANGE& ctx, std::string io_, Result offset, std::optional<Result> length, Result do_io) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        CodeWriter w;
+        w.writeln("{");
+        {
+            auto scope = w.indent_scope();
+            w.writeln("val _whole : BgnInput = runtime_state.whole_input;");
+            w.writeln("val _sub_offset: Long = (", offset.to_writer(), ").toLong;");
+            w.writeln("val _sub_rest: Long = _whole.remaining() - _sub_offset;");
+            w.writeln("val _sub_len: Long = ", length ? CODE("(", length->to_writer(), ").toLong") : CODE("_sub_rest"), ";");
+            w.writeln("if (_sub_offset < 0 || _sub_rest < 0 || _sub_len < 0 || _sub_len > _sub_rest) {");
+            w.writeln("  throw new BgnError(\"subrange out of the input: \" + _sub_len + \" bytes at offset \" + _sub_offset + \", but the input has \" + _whole.remaining());");
+            w.writeln("}");
+            w.writeln("val _sub_start: Int = _whole.offset + _sub_offset.toInt;");
+            w.writeln("val ", io_, " : BgnInput = new BgnInput(java.util.Arrays.copyOfRange(_whole.buf, _sub_start, _sub_start + _sub_len.toInt));");
+            w.writeln("val _rs_start: Long = runtime_state.offset;");
+            w.writeln("runtime_state.offset = _sub_offset;");
+            w.write(do_io.to_writer());
+            w.writeln("runtime_state.offset = _rs_start;");
+        }
+        w.writeln("}");
+        return w;
+    };
     config.sub_byte_range_wrapper = [](Context_Statement_SUB_BYTE_RANGE& sctx, std::string io_, std::string parent_io_, Result length_str, Result inner, bool track_offset) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         CodeWriter w;
