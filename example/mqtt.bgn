@@ -90,4 +90,4 @@ format MQTTConnectVariableHeader:
 
 format MQTTPacket:
     header :FixedHeader
-    input.remain == u64(header.remaining_length.value())
+    body :[header.remaining_length.value()]u8
