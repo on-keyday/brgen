@@ -1,0 +1,72 @@
+# source: https://github.com/on-keyday/agent-harness (MIT), sandboxvm/wire/frame.bgn at commit 41bcd6c3, unchanged below this line
+config.go.package = "wire"
+
+# The frames between the Firecracker runtime's host side (cmd/sandbox-vm) and
+# its guest PID 1 (cmd/sandbox-vm-init), over one vsock connection the guest
+# opens to the host (CID 2, port 1024). Design:
+# docs/superpowers/specs/2026-12-05-sandbox-firecracker-runtime-design.md.
+#
+# The guest is not trusted: the host reads FrameHeader alone, checks length
+# against its limit, and only then reads the payload. A format holding both
+# would have the generated decoder allocate whatever length the guest names.
+
+enum FrameType:
+    :u8
+    manifest = 1      # host -> guest: the run's Manifest, JSON
+    stdin = 2         # host -> guest: bytes for the agent's stdin or PTY
+    stdout = 3        # guest -> host: the agent's stdout (or its PTY)
+    stderr = 4        # guest -> host: the agent's stderr (pipes mode only)
+    winsize = 5       # host -> guest: Winsize
+    stdin_eof = 6     # host -> guest: close the agent's stdin (pipes mode)
+    hangup = 7        # host -> guest: the session is ending; sync at once
+    sync_file = 8     # guest -> host: SyncFile, one chunk of a file
+    sync_symlink = 9  # guest -> host: SyncSymlink
+    sync_dir = 10     # guest -> host: SyncDir
+    sync_delete = 11  # guest -> host: SyncDelete
+    sync_done = 12    # guest -> host: every change has been sent
+    exit = 13         # guest -> host: Exit, the agent's exit code
+    log = 14          # guest -> host: a line for the runner log
+    record = 15       # host -> guest: a chunk of the copy-in record, JSON
+    record_done = 16  # host -> guest: the record is complete
+    sync_round = 17   # guest -> host: one live-sync round is complete (stage 3); not the final sync
+
+fn isFrameTypeDefined(t :FrameType) -> bool:
+    return t.is_defined
+
+format FrameHeader:
+    type :FrameType
+    length :u32
+
+# Rows first, as every harness call that takes a size does.
+format Winsize:
+    rows :u16
+    cols :u16
+
+# One chunk of a regular file: offset is where data goes, total the file's
+# size; the host applies the file when offset + data_len reaches total.
+format SyncFile:
+    path_len :u16
+    path :[path_len]u8
+    mode :u32
+    offset :u64
+    total :u64
+    data_len :u32
+    data :[data_len]u8
+
+format SyncSymlink:
+    path_len :u16
+    path :[path_len]u8
+    target_len :u16
+    target :[target_len]u8
+
+format SyncDir:
+    path_len :u16
+    path :[path_len]u8
+    mode :u32
+
+format SyncDelete:
+    path_len :u16
+    path :[path_len]u8
+
+format Exit:
+    code :i32

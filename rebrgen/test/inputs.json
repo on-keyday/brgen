@@ -15786,5 +15786,317 @@
         "source": "$WORK_DIR/src/test/stream_scalar.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "cli_sshgw_sshwire_pty",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/cli_sshgw_sshwire/pty.dat",
+        "format_name": "PtyReq",
+        "source": "$WORK_DIR/../example/agent_harness/cli_sshgw_sshwire.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "cli_sshgw_sshwire_pty_empty",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/cli_sshgw_sshwire/pty_empty.dat",
+        "format_name": "PtyReq",
+        "source": "$WORK_DIR/../example/agent_harness/cli_sshgw_sshwire.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "cli_sshgw_sshwire_pty_cut_modes",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/cli_sshgw_sshwire/pty_cut_modes.dat",
+        "format_name": "PtyReq",
+        "source": "$WORK_DIR/../example/agent_harness/cli_sshgw_sshwire.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "cli_sshgw_sshwire_window",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/cli_sshgw_sshwire/window.dat",
+        "format_name": "WindowChange",
+        "source": "$WORK_DIR/../example/agent_harness/cli_sshgw_sshwire.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "cli_sshgw_sshwire_exec",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/cli_sshgw_sshwire/exec.dat",
+        "format_name": "ExecReq",
+        "source": "$WORK_DIR/../example/agent_harness/cli_sshgw_sshwire.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "cli_sshgw_sshwire_exec_empty",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/cli_sshgw_sshwire/exec_empty.dat",
+        "format_name": "ExecReq",
+        "source": "$WORK_DIR/../example/agent_harness/cli_sshgw_sshwire.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "cli_sshgw_sshwire_exec_length_max",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/cli_sshgw_sshwire/exec_length_max.dat",
+        "format_name": "ExecReq",
+        "source": "$WORK_DIR/../example/agent_harness/cli_sshgw_sshwire.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "cli_sshgw_sshwire_tcpip",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/cli_sshgw_sshwire/tcpip.dat",
+        "format_name": "DirectTcpip",
+        "source": "$WORK_DIR/../example/agent_harness/cli_sshgw_sshwire.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "cli_sshgw_sshwire_tcpip_cut",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/cli_sshgw_sshwire/tcpip_cut.dat",
+        "format_name": "DirectTcpip",
+        "source": "$WORK_DIR/../example/agent_harness/cli_sshgw_sshwire.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "pubsub_protocol_message_join",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/pubsub_protocol_message/join.dat",
+        "format_name": "PubSubRequest",
+        "source": "$WORK_DIR/../example/agent_harness/pubsub_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "pubsub_protocol_message_join_empty",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/pubsub_protocol_message/join_empty.dat",
+        "format_name": "PubSubRequest",
+        "source": "$WORK_DIR/../example/agent_harness/pubsub_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "pubsub_protocol_message_join_name_max",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/pubsub_protocol_message/join_name_max.dat",
+        "format_name": "PubSubRequest",
+        "source": "$WORK_DIR/../example/agent_harness/pubsub_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "pubsub_protocol_message_join_cut_name",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/pubsub_protocol_message/join_cut_name.dat",
+        "format_name": "PubSubRequest",
+        "source": "$WORK_DIR/../example/agent_harness/pubsub_protocol_message.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "pubsub_protocol_message_leave",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/pubsub_protocol_message/leave.dat",
+        "format_name": "PubSubRequest",
+        "source": "$WORK_DIR/../example/agent_harness/pubsub_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "pubsub_protocol_message_response_forbidden",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/pubsub_protocol_message/response_forbidden.dat",
+        "format_name": "PubSubResponse",
+        "source": "$WORK_DIR/../example/agent_harness/pubsub_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "pubsub_protocol_message_response_cut",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/pubsub_protocol_message/response_cut.dat",
+        "format_name": "PubSubResponse",
+        "source": "$WORK_DIR/../example/agent_harness/pubsub_protocol_message.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "pubsub_protocol_message_frame_empty",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/pubsub_protocol_message/frame_empty.dat",
+        "format_name": "PubSubFrame",
+        "source": "$WORK_DIR/../example/agent_harness/pubsub_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "pubsub_protocol_message_frame_cut",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/pubsub_protocol_message/frame_cut.dat",
+        "format_name": "PubSubFrame",
+        "source": "$WORK_DIR/../example/agent_harness/pubsub_protocol_message.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "pubsub_protocol_message_frame_header",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/pubsub_protocol_message/frame_header.dat",
+        "format_name": "PubSubFrameHeader",
+        "source": "$WORK_DIR/../example/agent_harness/pubsub_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "runner_forwardmux_wire_header",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_forwardmux_wire/header.dat",
+        "format_name": "FrameHeader",
+        "source": "$WORK_DIR/../example/agent_harness/runner_forwardmux_wire.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "runner_forwardmux_wire_header_cut",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_forwardmux_wire/header_cut.dat",
+        "format_name": "FrameHeader",
+        "source": "$WORK_DIR/../example/agent_harness/runner_forwardmux_wire.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "runner_forwardmux_wire_hello",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_forwardmux_wire/hello.dat",
+        "format_name": "Hello",
+        "source": "$WORK_DIR/../example/agent_harness/runner_forwardmux_wire.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "runner_forwardmux_wire_endpoint_tcp",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_forwardmux_wire/endpoint_tcp.dat",
+        "format_name": "Endpoint",
+        "source": "$WORK_DIR/../example/agent_harness/runner_forwardmux_wire.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "runner_forwardmux_wire_endpoint_udp_max",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_forwardmux_wire/endpoint_udp_max.dat",
+        "format_name": "Endpoint",
+        "source": "$WORK_DIR/../example/agent_harness/runner_forwardmux_wire.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "runner_forwardmux_wire_endpoint_cut",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_forwardmux_wire/endpoint_cut.dat",
+        "format_name": "Endpoint",
+        "source": "$WORK_DIR/../example/agent_harness/runner_forwardmux_wire.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "runner_forwardmux_wire_result_ok",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_forwardmux_wire/result_ok.dat",
+        "format_name": "Result",
+        "source": "$WORK_DIR/../example/agent_harness/runner_forwardmux_wire.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "runner_forwardmux_wire_result_error",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_forwardmux_wire/result_error.dat",
+        "format_name": "Result",
+        "source": "$WORK_DIR/../example/agent_harness/runner_forwardmux_wire.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "runner_forwardmux_wire_data_from_empty",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_forwardmux_wire/data_from_empty.dat",
+        "format_name": "DataFrom",
+        "source": "$WORK_DIR/../example/agent_harness/runner_forwardmux_wire.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "runner_forwardmux_wire_window_max",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_forwardmux_wire/window_max.dat",
+        "format_name": "Window",
+        "source": "$WORK_DIR/../example/agent_harness/runner_forwardmux_wire.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "sandboxvm_wire_frame_header",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/sandboxvm_wire_frame/header.dat",
+        "format_name": "FrameHeader",
+        "source": "$WORK_DIR/../example/agent_harness/sandboxvm_wire_frame.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "sandboxvm_wire_frame_winsize",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/sandboxvm_wire_frame/winsize.dat",
+        "format_name": "Winsize",
+        "source": "$WORK_DIR/../example/agent_harness/sandboxvm_wire_frame.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "sandboxvm_wire_frame_file",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/sandboxvm_wire_frame/file.dat",
+        "format_name": "SyncFile",
+        "source": "$WORK_DIR/../example/agent_harness/sandboxvm_wire_frame.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "sandboxvm_wire_frame_file_empty",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/sandboxvm_wire_frame/file_empty.dat",
+        "format_name": "SyncFile",
+        "source": "$WORK_DIR/../example/agent_harness/sandboxvm_wire_frame.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "sandboxvm_wire_frame_file_cut",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/sandboxvm_wire_frame/file_cut.dat",
+        "format_name": "SyncFile",
+        "source": "$WORK_DIR/../example/agent_harness/sandboxvm_wire_frame.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "sandboxvm_wire_frame_symlink",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/sandboxvm_wire_frame/symlink.dat",
+        "format_name": "SyncSymlink",
+        "source": "$WORK_DIR/../example/agent_harness/sandboxvm_wire_frame.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "sandboxvm_wire_frame_symlink_cut",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/sandboxvm_wire_frame/symlink_cut.dat",
+        "format_name": "SyncSymlink",
+        "source": "$WORK_DIR/../example/agent_harness/sandboxvm_wire_frame.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "sandboxvm_wire_frame_dir",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/sandboxvm_wire_frame/dir.dat",
+        "format_name": "SyncDir",
+        "source": "$WORK_DIR/../example/agent_harness/sandboxvm_wire_frame.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "sandboxvm_wire_frame_delete_empty",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/sandboxvm_wire_frame/delete_empty.dat",
+        "format_name": "SyncDelete",
+        "source": "$WORK_DIR/../example/agent_harness/sandboxvm_wire_frame.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "sandboxvm_wire_frame_exit_negative",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/sandboxvm_wire_frame/exit_negative.dat",
+        "format_name": "Exit",
+        "source": "$WORK_DIR/../example/agent_harness/sandboxvm_wire_frame.bgn",
+        "failure_case": false,
+        "hex": true
     }
 ]
