@@ -90,7 +90,9 @@ format UserAuthRequest:
     else:
         method_specific_data :[..]u8
 
-format UserAuthSuccess:
+# SSH_MSG_USERAUTH_PK_OK (60): the key of a "publickey" request without a signature is
+# acceptable (RFC 4252, 7)
+format UserAuthPublicKeyOk:
     public_key_algorithm :String
     public_key_blob :String
 

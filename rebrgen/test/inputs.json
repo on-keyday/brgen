@@ -16442,5 +16442,13 @@
         "source": "$WORK_DIR/../example/sctp.bgn",
         "failure_case": false,
         "hex": true
+    },
+    {
+        "name": "ssh_userauth_pk_ok",
+        "binary": "$WORK_DIR/test/binary_data/ssh/ssh_userauth_pk_ok.dat",
+        "format_name": "UserAuthPublicKeyOk",
+        "source": "$WORK_DIR/../example/ssh.bgn",
+        "failure_case": false,
+        "hex": true
     }
 ]
