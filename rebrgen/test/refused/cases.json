@@ -74,7 +74,6 @@
         "name": "function_accessor_name",
         "source": "cases/function_accessor_name.bgn",
         "tool": [
-            "ebm2c",
             "ebm2csharp",
             "ebm2ts",
             "ebm2llvm"

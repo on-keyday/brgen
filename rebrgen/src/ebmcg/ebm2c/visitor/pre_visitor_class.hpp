@@ -41,10 +41,55 @@ inline bool is_c_reserved(std::string_view name) {
     return reserved.contains(name);
 }
 
+// The names that ebm2c writes for a struct, after the name of the struct and a `_`: the accessors of
+// the fields, and its free function.
+using GeneratedNames = std::unordered_map<std::uint64_t, std::unordered_set<std::string>>;
+
+inline GeneratedNames collect_generated_names(const ebmgen::MappingTable& module, bool has_free) {
+    using namespace CODEGEN_NAMESPACE;
+    GeneratedNames names;
+    for (auto& stmt : module.module().statements) {
+        if (has_free && stmt.body.kind == ebm::StatementKind::STRUCT_DECL) {
+            names[get_id(stmt.id)].insert("free");
+        }
+        auto fn = stmt.body.func_decl();
+        if (!fn || (!is_getter_func(fn->kind) && !is_setter_func(fn->kind))) {
+            continue;
+        }
+        auto owner = get_id(fn->parent_format);
+        if (auto prop = fn->property()) {
+            if (auto decl = module.get_statement(from_weak(*prop)); decl && decl->body.property_decl()) {
+                owner = get_id(decl->body.property_decl()->parent_struct);
+            }
+        }
+        if (auto id = module.get_identifier(stmt.id)) {
+            names[owner].insert((is_getter_func(fn->kind) ? "get_" : "set_") + id->body.data);
+        }
+    }
+    return names;
+}
+
 DEFINE_VISITOR(pre_visitor) {
     using namespace CODEGEN_NAMESPACE;
+    // A function of a format (`fn get_size`) that would have the name of a generated one (the getter
+    // of the field size) gets a `_` suffix, as in Go. The mapping tables are not built yet here, so
+    // the names are collected on first use.
     ctx.module().set_identifier_modifier(
-        [&visitor = ctx.visitor](ebm::StatementRef ref, std::string& name) {
+        [&visitor = ctx.visitor, &module = ctx.module(), has_free = !ctx.flags().omit_destructor,
+         generated = std::optional<GeneratedNames>()](ebm::StatementRef ref, std::string& name) mutable {
+            if (auto stmt = module.get_statement(ref)) {
+                if (auto fn = stmt->body.func_decl(); fn && fn->kind == ebm::FunctionKind::METHOD) {
+                    if (!generated) {
+                        generated = collect_generated_names(module, has_free);
+                    }
+                    if (auto names = generated->find(get_id(fn->parent_format)); names != generated->end()) {
+                        while (names->second.contains(name)) {
+                            name += "_";
+                        }
+                    }
+                    return;
+                }
+            }
             if (!is_c_reserved(name)) {
                 return;
             }

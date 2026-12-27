@@ -15522,5 +15522,29 @@
         "source": "$WORK_DIR/src/test/same_type_names.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "method_free_one",
+        "binary": "$WORK_DIR/test/binary_data/method_free/one.dat",
+        "format_name": "MethodFree",
+        "source": "$WORK_DIR/src/test/method_free.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "method_free_zero",
+        "binary": "$WORK_DIR/test/binary_data/method_free/zero.dat",
+        "format_name": "MethodFree",
+        "source": "$WORK_DIR/src/test/method_free.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "method_free_short",
+        "binary": "$WORK_DIR/test/binary_data/method_free/short.dat",
+        "format_name": "MethodFree",
+        "source": "$WORK_DIR/src/test/method_free.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]
