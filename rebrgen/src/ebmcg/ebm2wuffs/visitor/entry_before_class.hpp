@@ -748,6 +748,17 @@ DEFINE_VISITOR(entry_before) {
                             struct_typed = ek && is_wuffs_struct_kind(*ek);
                         }
                     }
+                    // A local vector of elements that are not bytes: Wuffs has
+                    // no such slice in C, and it is always empty (no vector is
+                    // kept), so it is not declared (assignment_custom).
+                    if (tk && *tk == ebm::TypeKind::VECTOR) {
+                        auto element = vctx.template get_field<"body.element_type">(vctx.var_decl.var_type);
+                        auto element_kind = element ? vctx.get_kind(*element) : std::nullopt;
+                        auto element_size = element ? vctx.template get_field<"body.size">(*element) : nullptr;
+                        if (!(element_kind && *element_kind == ebm::TypeKind::UINT && element_size && element_size->value() == 8)) {
+                            return {};
+                        }
+                    }
                     // A reference to an element of a number, a bool and so on
                     // (`tmp = a[i]`) is that element: see variable_decl_custom.
                     if (vctx.var_decl.is_reference() && !struct_typed &&
@@ -2699,6 +2710,18 @@ DEFINE_VISITOR(entry_before) {
         if (actx.get_kind(actx.target) == ebm::ExpressionKind::IDENTIFIER &&
             ebm2wuffs::is_element_of_array_of_vectors(actx, from_weak(*field))) {
             return CodeWriter{};
+        }
+        // A local vector of elements that are not bytes (the row of `[n][n]u16`
+        // being read): Wuffs has no such slice in C, and nothing is appended to
+        // it (no vector is kept), so it is not declared (collect_hoisted) and
+        // not assigned.
+        if (actx.get_kind(actx.target) == ebm::ExpressionKind::IDENTIFIER && actx.get_field<"var_decl">(from_weak(*field))) {
+            auto element = actx.get_field<"body.element_type">(*target_type);
+            auto element_kind = element ? actx.get_kind(*element) : std::nullopt;
+            auto element_size = element ? actx.get_field<"body.size">(*element) : nullptr;
+            if (!(element_kind && *element_kind == ebm::TypeKind::UINT && element_size && element_size->value() == 8)) {
+                return CodeWriter{};
+            }
         }
         // Only a field that field_decl_custom leaves out of the struct.
         auto field_kind = actx.get_field<"field_decl.field_type.body.kind.optional">(from_weak(*field));
