@@ -14802,5 +14802,53 @@
         "source": "$WORK_DIR/src/test/recursive_function.bgn",
         "failure_case": false,
         "hex": true
+    },
+    {
+        "name": "imported_names_imported_constant",
+        "binary": "$WORK_DIR/test/binary_data/imported_names/imported_constant.dat",
+        "format_name": "ImportedNames",
+        "source": "$WORK_DIR/src/test/imported_names.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "imported_names_own_constant",
+        "binary": "$WORK_DIR/test/binary_data/imported_names/own_constant.dat",
+        "format_name": "ImportedNames",
+        "source": "$WORK_DIR/src/test/imported_names.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "imported_names_own_for_imported_constant",
+        "binary": "$WORK_DIR/test/binary_data/imported_names/own_for_imported_constant.dat",
+        "format_name": "ImportedNames",
+        "source": "$WORK_DIR/src/test/imported_names.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "imported_names_imported_for_own_fn",
+        "binary": "$WORK_DIR/test/binary_data/imported_names/imported_for_own_fn.dat",
+        "format_name": "ImportedNames",
+        "source": "$WORK_DIR/src/test/imported_names.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "imported_names_own_for_imported_fn",
+        "binary": "$WORK_DIR/test/binary_data/imported_names/own_for_imported_fn.dat",
+        "format_name": "ImportedNames",
+        "source": "$WORK_DIR/src/test/imported_names.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "imported_names_own_constant_in_imported_format",
+        "binary": "$WORK_DIR/test/binary_data/imported_names/own_constant_in_imported_format.dat",
+        "format_name": "ImportedNames",
+        "source": "$WORK_DIR/src/test/imported_names.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]

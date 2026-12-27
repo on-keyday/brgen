@@ -134,6 +134,9 @@ namespace ebmgen {
         if (auto identity = ast::as<ast::Identity>(expr)) {
             return constant_float(identity->expr);
         }
+        if (auto constant = ast::tool::imported_constant(expr)) {
+            return constant_float(constant);
+        }
         if (auto ident = ast::as<ast::Ident>(expr)) {
             auto found = ast::tool::lookup_base(ast::cast_to<ast::Ident>(expr));
             auto def = found ? ast::as<ast::Binary>(found->first->base.lock()) : nullptr;

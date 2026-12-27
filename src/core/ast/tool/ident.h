@@ -81,6 +81,14 @@ namespace brgen::ast::tool {
         return defs;
     }
 
+    // `lib.X`, where X is a constant of an imported file: the X in it, which is a reference like
+    // an X in that file. Nothing for other expressions.
+    inline std::shared_ptr<Ident> imported_constant(const std::shared_ptr<ast::Expr>& expr) {
+        auto access = ast::as<ast::MemberAccess>(expr);
+        auto name = access ? ast::as<ast::Ident>(access->base.lock()) : nullptr;
+        return name && name->usage == ast::IdentUsage::define_const ? access->member : nullptr;
+    }
+
     inline std::shared_ptr<Format> belong_format(const std::shared_ptr<ast::Ident>& typ) {
         auto base = lookup_base(typ);
         if (!base) {

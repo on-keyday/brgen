@@ -1831,7 +1831,38 @@ namespace brgen::middle {
             or_cond->constant_level = level;
         }
 
+        // `lib.X`, where `X ::= ...` is at the top level of the file that lib is an import of
+        std::shared_ptr<ast::Ident> find_imported_constant(ast::MemberAccess* selector) {
+            typing_expr(selector->target);
+            auto type = ast::as<ast::StructType>(selector->target->expr_type);
+            auto import_ = type ? ast::as<ast::Import>(type->base.lock()) : nullptr;
+            if (!import_) {
+                return nullptr;
+            }
+            for (auto& element : import_->import_desc->elements) {
+                auto def = ast::as<ast::Binary>(element);
+                auto name = def && def->op == ast::BinaryOp::const_assign ? ast::as<ast::Ident>(def->left) : nullptr;
+                if (name && name->ident == selector->member->ident) {
+                    typing_expr(element);
+                    return ast::cast_to<ast::Ident>(def->left);
+                }
+            }
+            return nullptr;
+        }
+
         void typing_and_maybe_replace_member_access(ast::MemberAccess* selector, NodeReplacer base_node) {
+            if (auto constant = find_imported_constant(selector)) {
+                // the member is the same as `X` in the file that defines it
+                auto& member = selector->member;
+                member->base = constant;
+                member->usage = ast::IdentUsage::reference;
+                member->expr_type = constant->expr_type;
+                member->constant_level = constant->constant_level;
+                selector->base = constant;
+                selector->expr_type = constant->expr_type;
+                selector->constant_level = constant->constant_level;
+                return;
+            }
             typing_member_access(selector);
             if (base_node.place() == ast::NodeType::member_access) {
                 return;  // skip

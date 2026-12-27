@@ -933,6 +933,9 @@ namespace ebmgen {
         if (auto field = ctx.state().get_union_store_field(node.get())) {
             return *field;
         }
+        if (auto constant = ast::tool::imported_constant(node)) {
+            return convert_expr(constant);
+        }
         ebm::ExpressionBody body;
         auto expr_type = node->expr_type;
         if (auto binary = ast::as<ast::Binary>(node); !expr_type && binary && ast::is_assign_op(binary->op)) {

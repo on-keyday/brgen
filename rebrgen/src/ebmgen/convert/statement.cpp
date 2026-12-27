@@ -1791,7 +1791,7 @@ namespace ebmgen {
         else {
             func_decl.kind = ebm::FunctionKind::NORMAL;
         }
-        EBMA_ADD_IDENTIFIER(name_ref, node->ident->ident);
+        EBMA_ADD_IDENTIFIER(name_ref, ctx.state().get_local_name(node->ident.get()));
         func_decl.name = name_ref;
         if (typ == GenerateType::Encode || typ == GenerateType::Decode) {
             MAYBE(coder_return, get_coder_return(ctx, typ == GenerateType::Encode));

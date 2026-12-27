@@ -1,0 +1,11 @@
+# used by imported_names.bgn, which has a LIMIT and a twice of its own
+LIMIT ::= 3
+NEXT ::= LIMIT + 1
+
+fn twice(n :u8) -> u8:
+    return n * 2
+
+format LibPart:
+    n :u8
+    n == LIMIT
+    xs :[twice(n)]u8

@@ -1,0 +1,26 @@
+# The constants and functions of an imported file, some with the same name as one of this file
+lib ::= config.import("./imported_names_lib.bgn")
+
+LIMIT ::= 5
+
+fn twice(n :u8) -> u8:
+    return n + 10
+
+format ImportedNames:
+    a :u8
+    a == LIMIT
+    b :u8
+    b == lib.LIMIT
+    c :[lib.NEXT]u8
+    d :u8
+    d == twice(a)
+    e :u8
+    e == lib.twice(b)
+    kind :u8
+    match kind:
+        lib.LIMIT => x :u8
+        LIMIT => y :u16
+        .. => error("unknown kind")
+    part :lib.LibPart
+    if kind == lib.LIMIT:
+        z :u8(lib.LIMIT + 1)
