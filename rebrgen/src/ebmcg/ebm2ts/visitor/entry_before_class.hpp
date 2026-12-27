@@ -275,9 +275,25 @@ namespace CODEGEN_NAMESPACE {
         return TsIntInfo{.is_signed = t->body.kind == ebm::TypeKind::INT, .bits = t->body.size()->value()};
     }
 
-    // --use-bigint: integers wider than 32 bits are bigint
+    // --use-bigint: integers wider than 32 bits are bigint, and so are enums of such an integer,
+    // all of whose members are bigint
     inline bool ts_is_bigint_type(auto& ctx, ebm::TypeRef type) {
-        auto info = ts_int_info(ctx, type);
+        if (auto info = ts_int_info(ctx, type)) {
+            return info->bits > 32;
+        }
+        auto t = ctx.get(type);
+        if (!t || t->body.kind != ebm::TypeKind::ENUM) {
+            return false;
+        }
+        auto id = t->body.id();
+        if (!id) {
+            return false;
+        }
+        auto decl = ctx.template get_field<"enum_decl">(from_weak(*id));
+        if (!decl || is_nil(decl->base_type)) {
+            return false;
+        }
+        auto info = ts_int_info(ctx, decl->base_type);
         return info && info->bits > 32;
     }
 
@@ -1116,13 +1132,15 @@ DEFINE_VISITOR(entry_before) {
         using namespace CODEGEN_NAMESPACE;
         CodeWriter w;
         auto name = ectx.identifier();
+        const bool bigint_enum = ectx.flags().use_bigint && !is_nil(ectx.enum_decl.base_type) && ts_is_bigint_type(ectx, ectx.enum_decl.base_type);
         w.writeln("export const ", name, " = {");
         {
             auto s = w.indent_scope();
             for (auto& m : ectx.enum_decl.members.container) {
                 MAYBE(member, ectx.get_field<"enum_member_decl">(m));
                 ectx.config().in_enum_value = true;
-                auto value_result = ectx.visit(member.value);
+                // a member of a bigint enum is a bigint literal, whatever type its value has
+                auto value_result = bigint_enum ? ts_render_bigint(ectx, member.value) : ectx.visit(member.value);
                 ectx.config().in_enum_value = false;
                 MAYBE(value_expr, std::move(value_result));
                 auto member_name = ectx.identifier(m);
