@@ -2980,7 +2980,34 @@ DEFINE_VISITOR(entry_before) {
             return pass;
         }
         auto target_type = actx.get_field<"body.type">(actx.target);
-        if (!target_type || actx.get_kind(*target_type) != ebm::TypeKind::VECTOR) {
+        // Wuffs has no value of a struct or an array to store: a struct is reset, and the
+        // elements of an array are cleared.
+        const auto target_kind = target_type ? actx.get_kind(*target_type) : std::nullopt;
+        if (target_kind == ebm::TypeKind::STRUCT || target_kind == ebm::TypeKind::RECURSIVE_STRUCT || target_kind == ebm::TypeKind::STRUCT_UNION) {
+            MAYBE(target, actx.visit(actx.target));
+            return CODELINE(target.to_writer(), ".reset!()");
+        }
+        if (target_kind == ebm::TypeKind::ARRAY) {
+            MAYBE(array, actx.get(*target_type));
+            MAYBE(element, array.body.element_type());
+            MAYBE(length, array.body.length());
+            MAYBE(target, actx.visit(actx.target));
+            if (is_bytes_type(actx, *target_type, BytesType::array)) {
+                return CODELINE(target.to_writer(), "[.. ", std::to_string(length.value()), "].bulk_memset!(byte_value: 0)");
+            }
+            const auto element_kind = actx.get_kind(element);
+            const bool is_struct = element_kind == ebm::TypeKind::STRUCT || element_kind == ebm::TypeKind::RECURSIVE_STRUCT;
+            if (!is_struct && element_kind != ebm::TypeKind::UINT && element_kind != ebm::TypeKind::INT &&
+                element_kind != ebm::TypeKind::ENUM && element_kind != ebm::TypeKind::BOOL && element_kind != ebm::TypeKind::FLOAT) {
+                return unexpect_error("the initial value of an array of {} is not supported", element_kind ? to_string(*element_kind) : "(unknown)");
+            }
+            CodeWriter clear;
+            for (std::uint64_t i = 0; i < length.value(); i++) {
+                clear.writeln(target.to_writer(), "[", std::to_string(i), is_struct ? "].reset!()" : element_kind == ebm::TypeKind::BOOL ? "] = false" : "] = 0");
+            }
+            return clear;
+        }
+        if (target_kind != ebm::TypeKind::VECTOR) {
             return pass;
         }
         auto field = actx.get_kind(actx.target) == ebm::ExpressionKind::MEMBER_ACCESS

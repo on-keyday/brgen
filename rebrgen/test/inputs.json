@@ -16098,5 +16098,61 @@
         "source": "$WORK_DIR/../example/agent_harness/sandboxvm_wire_frame.bgn",
         "failure_case": false,
         "hex": true
+    },
+    {
+        "name": "decode_start_pair",
+        "binary": "$WORK_DIR/test/binary_data/decode_start/pair.dat",
+        "format_name": "DecodeStart",
+        "source": "$WORK_DIR/src/test/decode_start.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "decode_start_none",
+        "binary": "$WORK_DIR/test/binary_data/decode_start/none.dat",
+        "format_name": "DecodeStart",
+        "source": "$WORK_DIR/src/test/decode_start.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "decode_start_small",
+        "binary": "$WORK_DIR/test/binary_data/decode_start/small.dat",
+        "format_name": "DecodeStart",
+        "source": "$WORK_DIR/src/test/decode_start.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "decode_start_large_none",
+        "binary": "$WORK_DIR/test/binary_data/decode_start/large_none.dat",
+        "format_name": "DecodeStart",
+        "source": "$WORK_DIR/src/test/decode_start.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "decode_start_large",
+        "binary": "$WORK_DIR/test/binary_data/decode_start/large.dat",
+        "format_name": "DecodeStart",
+        "source": "$WORK_DIR/src/test/decode_start.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "decode_start_list_max",
+        "binary": "$WORK_DIR/test/binary_data/decode_start/list_max.dat",
+        "format_name": "DecodeStart",
+        "source": "$WORK_DIR/src/test/decode_start.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "decode_start_cut",
+        "binary": "$WORK_DIR/test/binary_data/decode_start/cut.dat",
+        "format_name": "DecodeStart",
+        "source": "$WORK_DIR/src/test/decode_start.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]

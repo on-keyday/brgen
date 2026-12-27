@@ -157,6 +157,7 @@ DEFINE_VISITOR(entry_before) {
     config.default_value_option.encoder_return_init = "Ok(())";
     config.default_value_option.decoder_return_init = "Ok(())";
     config.default_value_option.pointer_init = "None";
+    config.default_value_option.union_init = "Default::default()";
     config.default_value_option.optional_init = "None";
     config.infinity_loop_keyword = "loop";
     // Native endian: cfg! macro evaluates to a bool at compile-time.

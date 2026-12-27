@@ -1225,6 +1225,7 @@ DEFINE_VISITOR(entry_before) {
         return CODE("&", r.to_writer());
     };
     ctx.config().default_value_option.pointer_init = "nil";
+    ctx.config().default_value_option.union_init = "nil";
     ctx.config().default_value_option.decoder_return_init = "nil";
     ctx.config().default_value_option.encoder_return_init = "nil";
     ctx.config().conditional_loop_keyword = "for";

@@ -207,6 +207,7 @@ DEFINE_VISITOR(entry_before) {
     };
 
     config.default_value_option.pointer_init = "null";
+    config.default_value_option.union_init = "null";
     config.default_value_option.optional_init = "null";
     config.default_value_option.bytes_init = "''";
     config.default_value_option.vector_init = "[]";
@@ -415,6 +416,9 @@ DEFINE_VISITOR(entry_before) {
                     if (auto field_decl = field.body.field_decl()) {
                         if (field_decl->is_state_variable()) {
                             return {};
+                        }
+                        if (ctx.is(ebm::TypeKind::STRUCT_UNION, field_decl->field_type)) {
+                            return {};  // null at the declaration
                         }
                         auto default_ = as_DEFAULT_VALUE(ctx, field_decl->field_type);
                         if (!default_) {

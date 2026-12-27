@@ -297,6 +297,7 @@ DEFINE_VISITOR(entry_before) {
         MAYBE(type, dctx.get(dctx.type));
         switch (type.body.kind) {
             case ebm::TypeKind::ARRAY:
+            case ebm::TypeKind::STRUCT_UNION:
             case ebm::TypeKind::STRUCT: {
                 MAYBE(typ_txt, dctx.visit(dctx.type));
                 return CODE(typ_txt.to_string(), "{}");

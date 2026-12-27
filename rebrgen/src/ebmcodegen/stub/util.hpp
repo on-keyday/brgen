@@ -367,6 +367,7 @@ namespace ebmcodegen::util {
         std::string_view bytes_init;
         std::string_view pointer_init = "nullptr";
         std::string_view optional_init = "std::nullopt";
+        std::string_view union_init = "{}";  // the storage of a union that holds none of the arms
         std::string_view encoder_return_init = "{}";
         std::string_view decoder_return_init = "{}";
     };
@@ -479,6 +480,9 @@ namespace ebmcodegen::util {
             }
             case ebm::TypeKind::OPTIONAL: {
                 return std::string(option.optional_init);
+            }
+            case ebm::TypeKind::STRUCT_UNION: {
+                return std::string(option.union_init);
             }
             case ebm::TypeKind::ENCODER_RETURN: {
                 return std::string(option.encoder_return_init);

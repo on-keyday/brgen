@@ -813,6 +813,7 @@ DEFINE_VISITOR(entry_before) {
     config.default_value_option.object_init = "zeroinitializer";
     config.default_value_option.vector_init = "zeroinitializer";
     config.default_value_option.pointer_init = "null";
+    config.default_value_option.union_init = "zeroinitializer";
     config.default_value_option.optional_init = "null";
     config.default_value_custom = [](Context_Expression_DEFAULT_VALUE& ctx) -> expected<Result> {
         if (ctx.is(ebm::TypeKind::FLOAT)) {

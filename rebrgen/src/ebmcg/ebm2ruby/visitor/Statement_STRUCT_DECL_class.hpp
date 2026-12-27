@@ -69,9 +69,12 @@ DEFINE_VISITOR(Statement_STRUCT_DECL) {
                     if (field_decl->is_state_variable()) {
                         return {};
                     }
+                    if (ctx.is(ebm::TypeKind::STRUCT_UNION, field_decl->field_type)) {
+                        return {};  // not set is nil
+                    }
                     auto default_ = as_DEFAULT_VALUE(ctx, field_decl->field_type);
                     if (!default_) {
-                        // No mapped default (e.g. STRUCT_UNION) — Ruby leaves it nil.
+                        // No mapped default — Ruby leaves it nil.
                         return {};
                     }
                     auto field_name = ctx.identifier(field_ref);

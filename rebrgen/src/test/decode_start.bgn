@@ -1,0 +1,56 @@
+# A `fn decode` starts from the values of a new object, also when the object was decoded before.
+input.endian = config.endian.big
+
+format DecodeStartPair:
+    a :u8
+    b :u8
+
+format DecodeStart:
+    kind :u8
+    sum :u16
+    pair :DecodeStartPair
+    bytes :[3]u8
+    list :[]u8
+    match kind:
+        2 => small :u8
+        3 => large :u16
+
+    fn decode():
+        kind = input.get()
+        # read before it is stored
+        for i in 2:
+            sum += input.get()
+        # stored in a branch, as a whole and in part
+        if kind == 1:
+            pair = input.get(DecodeStartPair)
+            bytes[1] = input.get()
+        # stored in the arm that `kind` selects, or not at all
+        if kind == 2:
+            small = input.get()
+        if kind == 3 && sum != 0:
+            large = input.get()
+        for i in sum:
+            list[list.length] = input.get()
+
+    fn encode():
+        sum <= 255
+        list.length == u64(sum)
+        output.put(kind)
+        output.put(u8(0))
+        output.put(u8(sum))
+        if kind == 1:
+            output.put(pair.a)
+            output.put(pair.b)
+            output.put(bytes[1])
+        else:
+            pair.a == 0
+            pair.b == 0
+            bytes[1] == 0
+        if kind == 2:
+            output.put(u8(small))
+        if kind == 3 && sum != 0:
+            output.put(u8(large))
+        for i in list.length:
+            output.put(list[i])
+        bytes[0] == 0
+        bytes[2] == 0

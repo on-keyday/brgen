@@ -4050,6 +4050,52 @@ namespace {
         return {};
     }
 
+    // `fn decode` の本体が、他の事をする前に field 全体へ代入する field。前の値は見えないので、
+    // 新しい値に戻す代入が要らない。見るのは本体の直下の文だけ (分岐や loop の中の代入は
+    // 起きないことがある)。
+    std::set<std::uint32_t> fields_stored_first(Arena& a, SideTables& tables, Node<Function> decode) {
+        std::set<std::uint32_t> stored, used;
+        const auto format = decode.ref(a)->belong;
+        bool use_all = false;
+        auto look = [&](NodeAny root) {
+            if (!root) {
+                return;
+            }
+            visit_all(a, root, [&](NodeAny n) {
+                if (n.as_any<Return>()) {
+                    use_all = true;  // この後の文は実行されないことがある
+                }
+                if (auto id = n.as_any<Ident>()) {
+                    if (auto* r = tables.table<Resolution>().get(id); r && r->target) {
+                        used.insert(r->target.id());
+                        if (auto fn = r->target.as_any<Function>(); fn && fn.ref(a)->belong == format) {
+                            use_all = true;  // メソッドはどの field も使える
+                        }
+                    }
+                }
+                return !use_all;
+            });
+        };
+        for (auto& s : decode.ref(a)->body.ref(a)->statements) {
+            auto assign = s.as_any<Assign>();
+            auto left = assign && assign.ref(a)->op == BinaryOp::assign ? referenced_name(a, assign.ref(a)->assignee) : nullref;
+            if (left) {
+                look(assign.ref(a)->value);
+                auto* r = tables.table<Resolution>().get(left);
+                if (r && r->target.as_any<Field>() && !use_all && !used.contains(r->target.id())) {
+                    stored.insert(r->target.id());
+                }
+            }
+            else {
+                look(s);
+            }
+            if (use_all) {
+                break;
+            }
+        }
+        return stored;
+    }
+
     struct ShapeBuilder {
         GoPrinter& g;
         bool noheap;
@@ -4679,15 +4725,16 @@ namespace {
             auto input_at = g.input_at;
             if (custom) {
                 if (decode) {
-                    // 要素は足していくので、前の decode の配列は残さない。
+                    // 新しい値から始める。前の decode の値は残さない。
+                    const auto stored_first = fields_stored_first(a, tables, custom);
                     for (auto& m : shape.members) {
-                        if (m.type.starts_with("[]")) {
-                            w.writeln("t.", field_name(m.name), " = nil");
+                        if (m.leaves.size() != 1 || !stored_first.contains(m.leaves[0].id())) {
+                            w.writeln("t.", field_name(m.name), " = ", zero_value(m.type));
                         }
                     }
-                    // 腕は代入が作る。これも残さない。
+                    // 腕は代入が作る。
                     for (auto& v : shape.variants) {
-                        w.writeln("t.", v.field, v.noheap ? ".Arm = 0" : " = nil");
+                        w.writeln("t.", v.field, " = ", v.noheap ? v.type + "{}" : "nil");
                     }
                 }
                 MAYBE_VOID(r, g.run_custom(custom, decode));

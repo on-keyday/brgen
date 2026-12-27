@@ -1728,33 +1728,88 @@ namespace ebmgen {
         return {};
     }
 
-    // A `fn decode()` of the user adds to its vectors (`items[items.length] = x`), so what an earlier
-    // decode of the same object left in them has to go first. (The decoder made from the fields
-    // does this for each vector where it reads it, see DecoderConverter::decode_array_type.)
-    static expected<void> append_empty_vectors(ConverterContext& ctx, ebm::Block& block, const std::shared_ptr<ast::Function>& decode) {
+    // The fields that `fn decode()` stores as a whole before it does anything else with them.
+    // Their old values cannot be seen, so there is no need to put the value of a new object first.
+    // Only the statements at the top of the body are looked at: a store in a branch or in a loop
+    // may not happen.
+    static std::set<const ast::Node*> fields_stored_first(const std::shared_ptr<ast::Function>& decode) {
+        std::set<const ast::Node*> stored;
+        std::set<const ast::Node*> used;
+        const auto format = decode->belong.lock();
+        bool use_all = false;
+        std::set<const ast::Node*> seen;
+        std::function<void(const std::shared_ptr<ast::Node>&)> look = [&](const std::shared_ptr<ast::Node>& n) {
+            if (!n || use_all || !seen.insert(n.get()).second) {
+                return;
+            }
+            if (ast::as<ast::Return>(n)) {
+                use_all = true;  // what comes after it may not run
+                return;
+            }
+            if (auto ident = ast::as<ast::Ident>(n)) {
+                if (auto base = ast::tool::lookup_base(ast::cast_to<ast::Ident>(n))) {
+                    auto target = base->first->base.lock();
+                    used.insert(target.get());
+                    if (auto fn = ast::as<ast::Function>(target); fn && fn->belong.lock() == format) {
+                        use_all = true;  // a method can use any field
+                        return;
+                    }
+                }
+            }
+            ast::traverse(n, [&](auto&& child) { look(child); });
+        };
+        for (auto& statement : decode->body->elements) {
+            auto assign = ast::as<ast::Binary>(statement);
+            auto left = assign && assign->op == ast::BinaryOp::assign ? ast::as<ast::Ident>(assign->left) : nullptr;
+            if (left) {
+                look(assign->right);
+                auto base = ast::tool::lookup_base(ast::cast_to<ast::Ident>(assign->left));
+                auto target = base ? base->first->base.lock() : nullptr;
+                if (auto field = ast::as<ast::Field>(target); field && !use_all && !used.contains(target.get())) {
+                    stored.insert(target.get());
+                }
+            }
+            else {
+                look(statement);
+            }
+            if (use_all) {
+                break;
+            }
+        }
+        return stored;
+    }
+
+    // A `fn decode()` of the user starts from the values of a new object, also when the object
+    // was decoded before: it can read a field that it did not store yet (`value = value | x`),
+    // add to a vector (`items[items.length] = x`), or store a field only in a branch.
+    // (The decoder made from the fields stores each field where it reads it.)
+    static expected<void> append_initial_values(ConverterContext& ctx, ebm::Block& block, const std::shared_ptr<ast::Function>& decode) {
         auto format = ast::as<ast::Format>(decode->belong.lock());
         if (!format) {
             return unexpect_error("decode function does not belong to a format");
         }
+        const auto stored_first = fields_stored_first(decode);
         for (auto& member : format->body->struct_type->fields) {
             auto field = ast::as<ast::Field>(member);
-            if (!field || field->is_state_variable) {
+            if (!field || field->is_state_variable || stored_first.contains(member.get())) {
                 continue;
             }
-            auto array = ast::as<ast::ArrayType>(field->field_type);
-            if (!array || array->length_value) {
-                continue;
+            if (ast::as<ast::UnionType>(field->field_type)) {
+                continue;  // a name for the members of the arms; the field of the union itself is another one
+            }
+            if (!field->ident && !ast::as<ast::StructUnionType>(field->field_type)) {
+                continue;  // no statement can store it
             }
             MAYBE(field_id, ctx.state().is_visited(member, GenerateType::Normal));
-            auto vector = ctx.state().get_self_ref_for_id(field_id);
-            if (!vector) {
+            auto self_ref = ctx.state().get_self_ref_for_id(field_id);
+            if (!self_ref) {
                 return unexpect_error("no expression for the field {} of the format of a decode function", field->ident ? field->ident->ident : "(no name)");
             }
-            MAYBE(vector_expr, ctx.repository().get_expression(*vector));
-            const auto vector_type = vector_expr.body.type;
-            EBM_DEFAULT_VALUE(empty, vector_type);
-            EBM_ASSIGNMENT(clear, *vector, empty);
-            append(block, clear);
+            MAYBE(field_expr, ctx.repository().get_expression(*self_ref));
+            const auto field_type = field_expr.body.type;
+            EBM_DEFAULT_VALUE(initial, field_type);
+            EBM_ASSIGNMENT(store, *self_ref, initial);
+            append(block, store);
         }
         return {};
     }
@@ -1837,7 +1892,7 @@ namespace ebmgen {
             EBM_RETURN(ret_stmt, nil_value, func_id);
             ebm::Block fn_body_block;
             if (typ == GenerateType::Decode) {
-                MAYBE_VOID(cleared, append_empty_vectors(ctx, fn_body_block, node));
+                MAYBE_VOID(initialized, append_initial_values(ctx, fn_body_block, node));
             }
             append(fn_body_block, fn_body);
             append(fn_body_block, ret_stmt);

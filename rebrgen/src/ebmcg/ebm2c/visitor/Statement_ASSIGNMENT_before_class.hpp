@@ -47,6 +47,13 @@ DEFINE_VISITOR(Statement_ASSIGNMENT_before) {
         w.writeln(setter_func_name, "(&", base_, ", ", value.to_writer(), ");");
         return w;
     }
+    // C has no value of an array or a union to assign: the initial value is all zero
+    if (auto target_kind = ctx.get_field<"body.type.body.kind">(ctx.target);
+        target_kind && ctx.get_kind(ctx.value) == ebm::ExpressionKind::DEFAULT_VALUE &&
+        (*target_kind == ebm::TypeKind::ARRAY || *target_kind == ebm::TypeKind::STRUCT_UNION)) {
+        MAYBE(target_str, ctx.visit(ctx.target));
+        return CODELINE("MEMSET(&", target_str.to_writer(), ", 0, sizeof(", target_str.to_writer(), "));");
+    }
     // array assignment to memcpy
     if (auto target_type = ctx.get_field<"type.instance">(ctx.target);
         target_type && target_type->body.kind == ebm::TypeKind::ARRAY) {
