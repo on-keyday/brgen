@@ -15,7 +15,8 @@ python test/two_formats/run.py -l go,cpp -p same_ids
 | go | two files of `package main` |
 | cpp | two headers in one translation unit |
 | cpp-link | each header in its own translation unit, linked together; a type of one name with other members in the two units breaks the one definition rule without an error of the linker, so the script lists such names from the headers |
-| c | two headers in one translation unit |
+| c | two headers in one translation unit; the helper types (EncoderInput, DecoderInput, FreeFunctionInput) and the typedefs of arrays, vectors and optionals are defined once |
+| c-versions | as c, with the second header standing for one of another version of ebm2c (another hash in `EBM_C_HELPERS`): it must stop with the `#error` of the helper types, which `known.json` says |
 | swift | two files of one module (the second with `--no-runtime`) |
 | kotlin | two files of one package (the second with `--no-runtime`) |
 | java, csharp | one outer class for each file (`--class-name`): the names inside them do not meet |

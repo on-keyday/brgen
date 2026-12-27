@@ -19,6 +19,7 @@
 */
 /*DO NOT EDIT ABOVE SECTION MANUALLY*/
 
+#include <cctype>
 #include <functional>
 #include <map>
 #include <unordered_map>
@@ -478,12 +479,40 @@ static inline uint64_t ebm_bits_of_f64(double value) {
             w.writeln("#endif");
         };
 
+        // A typedef of an array, a vector or an optional is written by every file that uses the
+        // type: a guard of its name keeps the second file of a program from defining it again.
+        auto type_guard = [](std::string_view type_name) {
+            std::string guard = "EBM_TYPE_";
+            for (char c : type_name) {
+                guard += std::isalnum(static_cast<unsigned char>(c)) ? c : '_';
+            }
+            return guard;
+        };
         auto write_array_type = [&](const ebm2c::ArrayType& a) -> expected<void> {
             MAYBE(elem_type, ctx.visit(a.elem_type));
             MAYBE(self_type, ctx.visit(a.self_type));
+            auto guard = type_guard(self_type.to_string());
+            w.writeln("#ifndef ", guard);
+            w.writeln("#define ", guard);
             w.writeln("typedef ", elem_type.to_writer(), " ", self_type.to_writer(), "[", std::to_string(a.size), "];");
+            w.writeln("#endif");
             w.writeln("");
             return {};
+        };
+        auto write_plain_vector_type = [&](std::string_view self_type, std::string_view elem_type) {
+            auto guard = type_guard(self_type);
+            w.writeln("#ifndef ", guard);
+            w.writeln("#define ", guard);
+            w.writeln("typedef struct {");
+            {
+                auto scope = w.indent_scope();
+                w.writeln(elem_type, "* data;");
+                w.writeln(ctx.config().usize_type_name, " size;");
+                w.writeln(ctx.config().usize_type_name, " capacity;");
+            }
+            w.writeln("} ", self_type, ";");
+            w.writeln("#endif");
+            w.writeln("");
         };
         std::set<std::string> defined_vector_types;
         std::function<expected<void>(const ebm2c::VectorType&)> write_vector_type = [&](const ebm2c::VectorType& v) -> expected<void> {
@@ -503,15 +532,7 @@ static inline uint64_t ebm_bits_of_f64(double value) {
                     MAYBE_VOID(ok, write_vector_type(e));
                 }
             }
-            w.writeln("typedef struct {");
-            {
-                auto scope = w.indent_scope();
-                w.writeln(elem_type.to_writer(), "* data;");
-                w.writeln(ctx.config().usize_type_name, " size;");
-                w.writeln(ctx.config().usize_type_name, " capacity;");
-            }
-            w.writeln("} ", self_type.to_writer(), ";");
-            w.writeln("");
+            write_plain_vector_type(self_type.to_string(), elem_type.to_string());
             return {};
         };
         // Array types over a struct, and vectors of such arrays, follow the definition
@@ -614,6 +635,8 @@ static inline uint64_t ebm_bits_of_f64(double value) {
                 w.writeln("#ifndef ARRAY_OF");
                 w.writeln("#define ARRAY_OF(type, size) ArrayOf_##type##_##size");
                 w.writeln("#define EBM_DEFINE_ARRAY_TYPES");
+                w.writeln("#endif");
+                w.writeln("#ifdef EBM_DEFINE_ARRAY_TYPES");
                 for (auto& a : c_ctx.array_types) {
                     if (array_element_struct(ctx, a.self_type) || depth_around_vector_in_array(ctx, a.self_type)) {
                         continue;  // written after the struct or the vectors
@@ -622,48 +645,30 @@ static inline uint64_t ebm_bits_of_f64(double value) {
                 }
                 w.writeln("#endif");
             }
-            if (c_ctx.vector_types.size() > 0) {
-                w.writeln("// Vector type definitions");
-                w.writeln("#ifndef VECTOR_OF");
-                w.writeln("#define VECTOR_OF(type) type##_vector");
-                w.writeln("#define EBM_DEFINE_VECTOR_TYPES");
-                w.writeln("typedef struct {");
-                {
-                    auto scope = w.indent_scope();
-                    w.writeln("void* data;");
-                    w.writeln("size_t size;");
-                    w.writeln("size_t capacity;");
-                }
-                w.writeln("} VECTOR_OF(void);");
-                // The EncoderInput.emit handler signature references
-                // VECTOR_OF(uint8_t) unconditionally, so always define it even
-                // when no format uses a u8 vector.
-                {
-                    auto u8_name = ctx.config().uint_prefix + "8" + ctx.config().uint_suffix;
-                    // key must match ctx.visit(v.self_type)'s output form used by
-                    // write_vector_type
-                    defined_vector_types.insert("VECTOR_OF(" + u8_name + ")");
-                    w.writeln("typedef struct {");
-                    {
-                        auto scope = w.indent_scope();
-                        w.writeln(u8_name, "* data;");
-                        w.writeln(ctx.config().usize_type_name, " size;");
-                        w.writeln(ctx.config().usize_type_name, " capacity;");
-                    }
-                    w.writeln("} VECTOR_OF(", u8_name, ");");
-                    w.writeln("");
-                }
-                for (auto& v : c_ctx.vector_types) {
-                    if (array_element_struct(ctx, v.elem_type) || depth_around_vector_in_array(ctx, v.self_type)) {
-                        continue;  // written after the struct or the arrays of vectors
-                    }
-                    MAYBE_VOID(ok, write_vector_type(v));
-                }
-                w.writeln("#endif");
-                MAYBE_VOID(arrays, write_arrays_of_vectors());
-                w.writeln("");
-                write_vector_macros(w);
+            // VECTOR_OF(void) and VECTOR_OF(u8) are written by every file: the helper types use them
+            w.writeln("// Vector type definitions");
+            w.writeln("#ifndef VECTOR_OF");
+            w.writeln("#define VECTOR_OF(type) type##_vector");
+            w.writeln("#define EBM_DEFINE_VECTOR_TYPES");
+            w.writeln("#endif");
+            w.writeln("#ifdef EBM_DEFINE_VECTOR_TYPES");
+            {
+                write_plain_vector_type("VECTOR_OF(void)", "void");
+                auto u8_name = ctx.config().uint_prefix + "8" + ctx.config().uint_suffix;
+                // key must match ctx.visit(v.self_type)'s output form used by
+                // write_vector_type
+                defined_vector_types.insert("VECTOR_OF(" + u8_name + ")");
+                write_plain_vector_type("VECTOR_OF(" + u8_name + ")", u8_name);
             }
+            for (auto& v : c_ctx.vector_types) {
+                if (array_element_struct(ctx, v.elem_type) || depth_around_vector_in_array(ctx, v.self_type)) {
+                    continue;  // written after the struct or the arrays of vectors
+                }
+                MAYBE_VOID(ok, write_vector_type(v));
+            }
+            w.writeln("#endif");
+            MAYBE_VOID(arrays, write_arrays_of_vectors());
+            w.writeln("");
 
             // Top-level constants (e.g. `AF_INET ::= u16(2)`); without these the
             // property accessors referencing them do not compile. This visitor may
@@ -703,83 +708,9 @@ static inline uint64_t ebm_bits_of_f64(double value) {
             }
 
 
-            w.writeln("#ifndef EBM_EMIT_ERROR");
-            w.write_unformatted(&R"(
-        #define EBM_EMIT_ERROR(msg) \
-            do { if (input->set_last_error) input->set_last_error(msg); } while(0)
-        #define LAST_ERROR_HANDLER void(*set_last_error)(const char* msg)
-        )"[1]);
-            w.writeln("#endif");
-            w.write_unformatted(&R"(
-        #ifndef EBM_FUNCTION_PROLOGUE
-        #define EBM_FUNCTION_PROLOGUE() do {} while(0)
-        #endif
-        #ifndef EBM_FUNCTION_EPILOGUE
-        #define EBM_FUNCTION_EPILOGUE() do {} while(0)
-        #endif
-        )"[1]);
-
-            write_length_macros(w);
-            write_encoder_macros(w);
-            write_decoder_macros(w);
-            const auto has_bits_cast = [&](std::uint64_t bits) {
-                return ebmcodegen::util::has_float_cast(ctx, ebm::CastType::INT_TO_FLOAT_BIT, bits) || ebmcodegen::util::has_float_cast(ctx, ebm::CastType::FLOAT_TO_INT_BIT, bits);
-            };
-            if (has_bits_cast(32) || has_bits_cast(64)) {
-                write_float_bits_helpers(w);
-            }
-            if (ebmcodegen::util::has_f16(ctx)) {
-                write_f16_helpers(w);
-            }
-            if (c_ctx.has_recursive_struct) {
-                write_allocate_macros(w);
-            }
-
-            w.writeln("typedef struct EncoderInput {");
-            {
-                auto scope = w.indent_scope();
-                w.writeln("EBM_U8_TYPE* data;");
-                w.writeln("EBM_U8_TYPE* data_end;");
-                w.writeln("size_t offset;");
-                if (c_ctx.vector_types.size() > 0) {
-                    w.writeln("/* If set, called to write `size` bytes of `data`. It must add the number of bytes it wrote to self->offset, and return 0, or another value to fail. */");
-                    w.writeln("int (*emit)(struct EncoderInput* self, const VECTOR_OF(", u8_type, ")* data, size_t size);");
-                }
-                w.writeln("LAST_ERROR_HANDLER;");
-            }
-            w.writeln("} EncoderInput;");
-            w.writeln("");
-
             if (ctx.config().has_decode_free_input) {
-                w.writeln("struct FreeFunctionInput;");
                 w.writeln("#define EBM_DECODER_FREE_INPUT 1");
             }
-            w.writeln("typedef struct DecoderInput {");
-            {
-                auto scope = w.indent_scope();
-                w.write_unformatted(&R"a(
-            const EBM_U8_TYPE* data;
-            const EBM_U8_TYPE* data_end;
-            size_t offset;
-        )a"[1]);
-                if (c_ctx.vector_types.size() > 0) {
-                    w.writeln("APPEND_HANDLER;");
-                    w.writeln("RESERVE_HANDLER;");
-                }
-                w.writeln("CAN_READ_HANDLER;");
-                if (c_ctx.has_recursive_struct) {
-                    w.writeln("ALLOCATE_HANDLER;");
-                }
-                if (ctx.config().has_decode_free_input) {
-                    w.writeln("// A struct decoded into a temporary (an element not yet in its vector) is");
-                    w.writeln("// freed with free_input when its decode fails. free_input must always be NULL");
-                    w.writeln("// (nothing is freed) or a valid pointer: zero the DecoderInput, or set it.");
-                    w.writeln("struct FreeFunctionInput* free_input;");
-                }
-                w.writeln("LAST_ERROR_HANDLER;");
-            }
-            w.writeln("} DecoderInput;");
-
             if (!ctx.flags().omit_destructor) {
                 w.writeln("// <format>_free() releases what <format>_decode() allocated. Call it also if the decode");
                 w.writeln("// failed: the fields decoded before the error stay in the struct, the others are zero.");
@@ -788,19 +719,96 @@ static inline uint64_t ebm_bits_of_f64(double value) {
                 w.writeln("// Release the input buffer after that: a vector of bytes points into it, and <format>_free()");
                 w.writeln("// may read the bytes.");
             }
-            w.writeln("typedef struct FreeFunctionInput {");
+            // The macros and the types of the input (EncoderInput, DecoderInput, FreeFunctionInput)
+            // are the same for every format: a member that a format does not use stays NULL. Two
+            // generated files in one program then define them once. EBM_C_HELPERS is a hash of
+            // their text, so that files from another version of ebm2c, or with other options,
+            // stop with an error instead of using another layout.
+            CodeWriter h;
+            h.writeln("#ifndef EBM_EMIT_ERROR");
+            h.write_unformatted(&R"(
+        #define EBM_EMIT_ERROR(msg) \
+            do { if (input->set_last_error) input->set_last_error(msg); } while(0)
+        #define LAST_ERROR_HANDLER void(*set_last_error)(const char* msg)
+        )"[1]);
+            h.writeln("#endif");
+            h.write_unformatted(&R"(
+        #ifndef EBM_FUNCTION_PROLOGUE
+        #define EBM_FUNCTION_PROLOGUE() do {} while(0)
+        #endif
+        #ifndef EBM_FUNCTION_EPILOGUE
+        #define EBM_FUNCTION_EPILOGUE() do {} while(0)
+        #endif
+        )"[1]);
+            write_length_macros(h);
+            write_encoder_macros(h);
+            write_decoder_macros(h);
+            write_vector_macros(h);
+            write_allocate_macros(h);
+            h.writeln("typedef struct EncoderInput {");
             {
-                auto scope = w.indent_scope();
-                if (c_ctx.vector_types.size() > 0) {
-                    w.writeln("void (*free)(struct FreeFunctionInput* self, VECTOR_OF(void)* vector, size_t elem_size);");
-                }
-                if (c_ctx.has_recursive_struct) {
-                    // releases what DecoderInput.allocate returned (a recursive struct field)
-                    w.writeln("DEALLOCATE_HANDLER;");
-                }
-                w.writeln("LAST_ERROR_HANDLER;");
+                auto scope = h.indent_scope();
+                h.writeln("EBM_U8_TYPE* data;");
+                h.writeln("EBM_U8_TYPE* data_end;");
+                h.writeln("size_t offset;");
+                h.writeln("/* If set, called to write `size` bytes of `data`. It must add the number of bytes it wrote to self->offset, and return 0, or another value to fail. */");
+                h.writeln("int (*emit)(struct EncoderInput* self, const VECTOR_OF(", u8_type, ")* data, size_t size);");
+                h.writeln("LAST_ERROR_HANDLER;");
             }
-            w.writeln("} FreeFunctionInput;");
+            h.writeln("} EncoderInput;");
+            h.writeln("");
+            h.writeln("struct FreeFunctionInput;");
+            h.writeln("typedef struct DecoderInput {");
+            {
+                auto scope = h.indent_scope();
+                h.write_unformatted(&R"a(
+            const EBM_U8_TYPE* data;
+            const EBM_U8_TYPE* data_end;
+            size_t offset;
+        )a"[1]);
+                h.writeln("APPEND_HANDLER;");
+                h.writeln("RESERVE_HANDLER;");
+                h.writeln("CAN_READ_HANDLER;");
+                h.writeln("ALLOCATE_HANDLER;");
+                h.writeln("// A struct decoded into a temporary (an element not yet in its vector) is");
+                h.writeln("// freed with free_input when its decode fails. free_input must always be NULL");
+                h.writeln("// (nothing is freed) or a valid pointer: zero the DecoderInput, or set it.");
+                h.writeln("struct FreeFunctionInput* free_input;");
+                h.writeln("LAST_ERROR_HANDLER;");
+            }
+            h.writeln("} DecoderInput;");
+            h.writeln("typedef struct FreeFunctionInput {");
+            {
+                auto scope = h.indent_scope();
+                h.writeln("void (*free)(struct FreeFunctionInput* self, VECTOR_OF(void)* vector, size_t elem_size);");
+                // releases what DecoderInput.allocate returned (a recursive struct field)
+                h.writeln("DEALLOCATE_HANDLER;");
+                h.writeln("LAST_ERROR_HANDLER;");
+            }
+            h.writeln("} FreeFunctionInput;");
+            {
+                auto text = h.to_string();
+                std::uint32_t hash = 2166136261u;  // FNV-1a
+                for (unsigned char c : text) {
+                    hash = (hash ^ c) * 16777619u;
+                }
+                auto value = std::format("0x{:08x}", hash);
+                w.writeln("#ifndef EBM_C_HELPERS");
+                w.writeln("#define EBM_C_HELPERS ", value);
+                w.write(h);
+                w.writeln("#elif EBM_C_HELPERS != ", value);
+                w.writeln("#error \"another version of the helper types of ebm2c (EncoderInput, DecoderInput, FreeFunctionInput) is defined already: generate the files with the same ebm2c and the same options\"");
+                w.writeln("#endif");
+            }
+            const auto has_bits_cast = [&](std::uint64_t bits) {
+                return ebmcodegen::util::has_float_cast(ctx, ebm::CastType::INT_TO_FLOAT_BIT, bits) || ebmcodegen::util::has_float_cast(ctx, ebm::CastType::FLOAT_TO_INT_BIT, bits);
+            };
+            if (has_bits_cast(32) || has_bits_cast(64)) {
+                write_float_bits_helpers(w);  // uses MEMCPY
+            }
+            if (ebmcodegen::util::has_f16(ctx)) {
+                write_f16_helpers(w);  // uses MEMCPY
+            }
 
             w.writeln("");
 
@@ -941,8 +949,14 @@ static inline uint64_t ebm_bits_of_f64(double value) {
                 w.writeln("// Optional type definitions");
                 w.writeln("#ifndef OPTIONAL_OF");
                 w.writeln("#define OPTIONAL_OF(type) Optional_##type");
+                w.writeln("#define EBM_DEFINE_OPTIONAL_TYPES");
+                w.writeln("#endif");
+                w.writeln("#ifdef EBM_DEFINE_OPTIONAL_TYPES");
                 for (auto& o : c_ctx.optional_types) {
                     MAYBE(elem_type, ctx.visit(o.elem_type));
+                    auto guard = type_guard("OPTIONAL_OF(" + elem_type.to_string() + ")");
+                    w.writeln("#ifndef ", guard);
+                    w.writeln("#define ", guard);
                     w.writeln("typedef struct {");
                     {
                         auto scope = w.indent_scope();
@@ -950,6 +964,7 @@ static inline uint64_t ebm_bits_of_f64(double value) {
                         w.writeln(elem_type.to_writer(), " value;");
                     }
                     w.writeln("} OPTIONAL_OF(", elem_type.to_writer(), ");");
+                    w.writeln("#endif");
                     w.writeln("");
                 }
                 w.writeln("#endif");

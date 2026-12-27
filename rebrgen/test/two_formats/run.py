@@ -131,6 +131,21 @@ def build_c(a, b, dir):
     call(["clang", "-fsyntax-only", "-w", dir / "main.c"])
 
 
+def build_c_versions(a, b, dir):
+    """The helper types of two files of other versions of ebm2c (or other options) must not
+    meet silently: b.h stands for such a file with another hash in EBM_C_HELPERS. The known
+    result is the error of the second file."""
+    generate("c", a, dir / "a.h")
+    generate("c", b, dir / "b.h")
+    text = (dir / "b.h").read_text()
+    text, n = re.subn(r"(EBM_C_HELPERS(?: !=)?) 0x[0-9a-f]+", r"\1 0x00000001", text)
+    if n != 2:
+        raise BuildError(f"b.h has {n} places of EBM_C_HELPERS, not 2")
+    (dir / "b.h").write_text(text)
+    (dir / "main.c").write_text('#include "a.h"\n#include "b.h"\nint main(void) { return 0; }\n')
+    call(["clang", "-fsyntax-only", "-w", dir / "main.c"])
+
+
 def build_swift(a, b, dir):
     generate("swift", a, dir / "a.swift")
     generate("swift", b, dir / "b.swift", ["--no-runtime"])
@@ -177,6 +192,7 @@ LANGUAGES = {
     "cpp": build_cpp,
     "cpp-link": build_cpp_link,
     "c": build_c,
+    "c-versions": build_c_versions,
     "swift": build_swift,
     "kotlin": build_kotlin,
     "java": build_java,
