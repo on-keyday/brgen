@@ -15418,5 +15418,29 @@
         "source": "$WORK_DIR/src/test/bool_to_int.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "ogg_continued",
+        "binary": "$WORK_DIR/test/binary_data/ogg/continued.dat",
+        "format_name": "OggPage",
+        "source": "$WORK_DIR/../example/media/ogg.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "ogg_empty_packet",
+        "binary": "$WORK_DIR/test/binary_data/ogg/empty_packet.dat",
+        "format_name": "OggPage",
+        "source": "$WORK_DIR/../example/media/ogg.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "ogg_truncated",
+        "binary": "$WORK_DIR/test/binary_data/ogg/truncated.dat",
+        "format_name": "OggPage",
+        "source": "$WORK_DIR/../example/media/ogg.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]
