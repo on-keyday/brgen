@@ -1112,15 +1112,11 @@ DEFINE_VISITOR(entry_before) {
         return CODE("(", ctx.identifier(ctx.io_ref), ".remaining() >= ", size_str, ")");
     };
 
-    // ENCODE_INT_RANGE: a field is kept in the smallest of UInt8 .. UInt64 / Int8 .. Int64
     // a variable of a byte order known at run time: 1 for little endian (a Long)
     config.little_endian_value = "1L";
 
-    config.int_range_storage = [](Context_Statement_LENGTH_CHECK& lctx) -> expected<ebmcodegen::util::IntRangeStorage> {
-        using namespace CODEGEN_NAMESPACE;
-        MAYBE(target, ebmcodegen::util::int_range_target(lctx, lctx.length_check.target));
-        return ebmcodegen::util::int_range_storage_in_power_of_two(target);
-    };
+    // ENCODE_INT_RANGE: a field is kept in the smallest of UInt8 .. UInt64 / Int8 .. Int64
+    config.int_range_model = ebmcodegen::util::IntRangeModel::power_of_two_storage;
 
     return pass;
 }

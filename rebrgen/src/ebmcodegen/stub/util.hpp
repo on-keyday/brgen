@@ -1854,6 +1854,14 @@ namespace ebmcodegen::util {
         other,           // signed or untyped, or not known: both bounds
     };
 
+    // How a language holds the integers, for the answer of int_range_storage when a language does
+    // not give its own
+    enum class IntRangeModel {
+        none,                  // nothing known: both bounds (IntRangeStorage::other)
+        any_int64,             // one 64 bit integer for every width: exact at 64 bits, both bounds below
+        power_of_two_storage,  // types of 8, 16, 32 and 64 bits (int_range_storage_in_power_of_two)
+    };
+
     // The value an ENCODE_INT_RANGE check reads. For an enum, `value` is the enum value before
     // ebmgen widened it to 64 bits, and bits / is_signed are those of the base type of the enum.
     struct IntRangeTarget {

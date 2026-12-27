@@ -1098,16 +1098,9 @@ DEFINE_VISITOR(entry_before) {
     // a variable of a byte order known at run time: 1 for little endian
     config.little_endian_value = "1";
 
-    config.int_range_storage = [](Context_Statement_LENGTH_CHECK& lctx) -> expected<ebmcodegen::util::IntRangeStorage> {
-        using namespace CODEGEN_NAMESPACE;
-        // An int holds values out of the range below 64 bits: both bounds are written. At 64 bits
-        // there is nothing out of the range (a u64 is its bits), as for ebm2php
-        MAYBE(target, ebmcodegen::util::int_range_target(lctx, lctx.length_check.target));
-        if (target.bits == 64) {
-            return ebmcodegen::util::IntRangeStorage::exact;
-        }
-        return ebmcodegen::util::IntRangeStorage::other;
-    };
+    // An int holds values out of the range below 64 bits: both bounds are written. At 64 bits
+    // there is nothing out of the range (a u64 is its bits), as for ebm2php
+    config.int_range_model = ebmcodegen::util::IntRangeModel::any_int64;
 
     return pass;
 }

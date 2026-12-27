@@ -321,6 +321,9 @@ std::function<expected<Result>(Context_Statement_LENGTH_CHECK& ctx, Result targe
 // does not count, as a field packed with others into one integer is masked, not written alone.
 // Empty -> other: both bounds are written.
 std::function<expected<ebmcodegen::util::IntRangeStorage>(Context_Statement_LENGTH_CHECK& ctx)> int_range_storage;
+// ENCODE_INT_RANGE: the answer of int_range_storage by a model of the integers of the language, if
+// int_range_storage is empty (see ebmcodegen::util::IntRangeModel).
+ebmcodegen::util::IntRangeModel int_range_model = ebmcodegen::util::IntRangeModel::none;
 // ENCODE_INT_RANGE: writes the check in a form of the language's own (e.g. Python's `if not (0 <= v <= max)`,
 // which reads the value once), given what int_range_storage answered (never exact here).
 // Empty -> the lowered statement (two ifs for an unsigned value, one for a signed one).

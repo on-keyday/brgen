@@ -39,13 +39,7 @@ DEFINE_VISITOR(entry_before) {
     // the largest u64 is -1 here, and the least i64 is the minus of a literal that is not an integer.
     // The same for a field of 64 bits packed with others: every value of an integer is one of 64
     // bits, so the mask cuts nothing.
-    config.int_range_storage = [](Context_Statement_LENGTH_CHECK& lctx) -> expected<ebmcodegen::util::IntRangeStorage> {
-        MAYBE(target, ebmcodegen::util::int_range_target(lctx, lctx.length_check.target));
-        if (target.bits == 64) {
-            return ebmcodegen::util::IntRangeStorage::exact;
-        }
-        return ebmcodegen::util::IntRangeStorage::other;
-    };
+    config.int_range_model = ebmcodegen::util::IntRangeModel::any_int64;
 
     // Names without a name in the .bgn are not for the user of the file (ADR 0044)
     ctx.module().register_default_prefix(ebm::StatementKind::STRUCT_DECL, "_Struct");
