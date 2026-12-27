@@ -1410,7 +1410,13 @@ DEFINE_VISITOR(entry_before) {
         else if (auto array_length = array_type.body.length(); array_length && array_type.body.kind == ebm::TypeKind::ARRAY) {
             length = array_length->value();
         }
-        if (!length) {
+        // A slice (a local vector, a parameter) is checked against its
+        // length: the index is computed (`(n - k) - 1` for the run at the end
+        // of `[..]u8(0)`), and the prover takes no fact from the arithmetic
+        // of the check before it. Out of the slice, decode fails, where other
+        // languages fail on the index too.
+        const bool slice = !length && array_type.body.kind == ebm::TypeKind::VECTOR;
+        if (!length && !slice) {
             return pass;
         }
         auto index_ref = ictx.index;
@@ -1461,7 +1467,14 @@ DEFINE_VISITOR(entry_before) {
             guard(row_index_str, row_length->value());
             base_ref = *row_base;
         }
-        guard(index_str, *length);
+        if (slice) {
+            w.writeln("if ", index_str.to_writer(), " >= ", base_str.to_writer(), ".length() {");
+            w.writeln("    return \"#error\"");
+            w.writeln("}");
+        }
+        else {
+            guard(index_str, *length);
+        }
         return CODE(base_str.to_writer(), "[", index_str.to_writer(), "]");
     };
 
