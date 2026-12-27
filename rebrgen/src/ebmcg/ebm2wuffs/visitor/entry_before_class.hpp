@@ -2954,6 +2954,16 @@ DEFINE_VISITOR(entry_before) {
             }
         }
         if (actx.get_kind(actx.value) != ebm::ExpressionKind::DEFAULT_VALUE) {
+            // A store into an element (`bytes[i] = input.get()`): the value is
+            // read first, and the check of the index (index_access_custom)
+            // comes after it, right before the store. The read is a `?` call,
+            // across which the prover drops what it knew of the index (`i <
+            // 2` from the loop).
+            if (actx.config().in_coroutine && actx.get_kind(actx.target) == ebm::ExpressionKind::INDEX_ACCESS) {
+                MAYBE(value, actx.visit(actx.value));
+                MAYBE(target, actx.visit(actx.target));
+                return CODELINE(target.to_writer(), " = ", value.to_writer());
+            }
             return pass;
         }
         auto target_type = actx.get_field<"body.type">(actx.target);
