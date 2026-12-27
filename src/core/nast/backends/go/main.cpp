@@ -4650,7 +4650,13 @@ namespace {
             auto input_at = g.input_at;
             if (custom) {
                 if (decode) {
-                    // 腕は代入が作る。前の decode の腕は残さない。
+                    // 要素は足していくので、前の decode の配列は残さない。
+                    for (auto& m : shape.members) {
+                        if (m.type.starts_with("[]")) {
+                            w.writeln("t.", field_name(m.name), " = nil");
+                        }
+                    }
+                    // 腕は代入が作る。これも残さない。
                     for (auto& v : shape.variants) {
                         w.writeln("t.", v.field, v.noheap ? ".Arm = 0" : " = nil");
                     }
