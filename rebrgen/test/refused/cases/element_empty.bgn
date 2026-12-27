@@ -1,0 +1,6 @@
+# an element without a field: reading elements up to the end would not end
+format Empty:
+    fn one() -> u8:
+        return 1
+format A:
+    items :[..]Empty

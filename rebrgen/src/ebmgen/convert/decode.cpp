@@ -1,5 +1,6 @@
 /*license*/
 #include <optional>
+#include "element_width.hpp"
 #include "ebm/extended_binary_module.hpp"
 #include "float.hpp"
 #include "helper.hpp"
@@ -554,6 +555,47 @@ namespace ebmgen {
         };
         std::optional<ebm::ExpressionRef> length;
         std::optional<ebm::StatementRef> cond_loop;
+        // An element that takes no byte leaves the input as it was, so a loop that reads up to
+        // the end, or up to a terminator, would read it again and again.
+        auto stream_position = [&]() -> expected<ebm::ExpressionRef> {
+            ebm::ExpressionBody body;
+            EBMU_COUNTER_TYPE(counter_type);
+            body.type = counter_type;
+            body.kind = ebm::ExpressionKind::GET_STREAM_OFFSET;
+            body.stream_type(ebm::StreamType::INPUT);
+            body.unit(ebm::SizeUnit::BYTE_FIXED);
+            body.io_ref(io_desc.io_ref);
+            EBMA_ADD_EXPR(position, std::move(body));
+            ctx.state().get_current_io_input_desc().has_absolute_offset(true);
+            ctx.state().need_propagate_io_input_desc();
+            return position;
+        };
+        auto element_decoder_until = [&](auto&& underlying_decoder) -> expected<ebm::StatementRef> {
+            const auto width = decoded_width(aty->element_type);
+            if (width.none && !width.some) {
+                return unexpect_error("{}:{}: field {}: an element of this `[..]` never takes a byte of the input, so reading would not end; use `[n]` with the number of the elements",
+                                      ctx.state().get_source_file(field->loc.file), field->loc.line, field_name(*field));
+            }
+            MAYBE(element_decoder, underlying_decoder(std::nullopt));
+            if (!width.none) {
+                return element_decoder;
+            }
+            EBMU_COUNTER_TYPE(counter_type);
+            EBMU_BOOL_TYPE(bool_type);
+            MAYBE(before, stream_position());
+            EBM_DEFINE_ANONYMOUS_VARIABLE(element_start, counter_type, before);
+            MAYBE(after, stream_position());
+            EBM_BINARY_OP(no_progress, ebm::BinaryOp::equal, bool_type, after, element_start);
+            EBMA_ADD_STRING(error_msg, "An element of an array without a length took no byte, so reading would not end");
+            EBM_ERROR_REPORT(error_report, error_msg, {});
+            EBM_IF_STATEMENT(check, no_progress, error_report, {});
+            ebm::Block block;
+            append(block, element_start_def);
+            append(block, element_decoder);
+            append(block, check);
+            EBM_BLOCK(block_ref, std::move(block));
+            return block_ref;
+        };
         auto underlying_decoder = [&](std::optional<ebm::ExpressionRef> fixed_iter) -> expected<ebm::StatementRef> {
             ebm::Block block;
             if (fixed_iter) {
@@ -597,7 +639,7 @@ namespace ebmgen {
                     if (!is_byte) {
                         const auto single_byte = get_size(8);
                         EBM_CAN_READ_STREAM(can_read, io_desc.io_ref, ebm::StreamType::INPUT, single_byte);
-                        MAYBE(element_decoder, underlying_decoder(std::nullopt));
+                        MAYBE(element_decoder, element_decoder_until(underlying_decoder));
                         EBM_WHILE_LOOP(loop, can_read, element_decoder);
                         cond_loop = loop;
                     }
@@ -620,7 +662,7 @@ namespace ebmgen {
                     if (!is_byte) {
                         EBMU_BOOL_TYPE(bool_type);
                         EBM_BINARY_OP(cond, ebm::BinaryOp::greater, bool_type, remain_bytes, last);
-                        MAYBE(element_decoder, underlying_decoder(std::nullopt));
+                        MAYBE(element_decoder, element_decoder_until(underlying_decoder));
                         EBM_WHILE_LOOP(loop, cond, element_decoder);
                         cond_loop = loop;
                     }
@@ -740,7 +782,7 @@ namespace ebmgen {
                         EBM_BREAK(break_stmt, loop_id);
 
                         EBM_IF_STATEMENT(if_stmt, cond, break_stmt, {});
-                        MAYBE(data_decoder, underlying_decoder(std::nullopt));
+                        MAYBE(data_decoder, element_decoder_until(underlying_decoder));
 
                         ebm::LoopStatement loop_stmt;
                         loop_stmt.loop_type = ebm::LoopType::INFINITE;

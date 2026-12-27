@@ -1185,26 +1185,7 @@ DEFINE_VISITOR(entry_before) {
         }
         std::string io(lctx.identifier(*until_eof_loop_io(lctx, lctx.loop)));
         if (lctx.config().io_strategy.is_reader_writer()) {
-            write_eof_lookahead(lctx, w, io, *lookahead);
-        }
-        else if (lookahead->may_be_empty) {
-            w.writeln("elementFrom := ", offset_ref(io));
-        }
-        return w;
-    };
-    ctx.config().after_loop_body_wrapper = [&](Context_Statement_LOOP_STATEMENT& lctx) -> expected<Result> {
-        CodeWriter w;
-        if (auto lookahead = get_eof_lookahead(lctx, lctx.item_id); lookahead && lookahead->may_be_empty) {
-            // the same input would give empty elements forever
-            lctx.config().imports.insert("errors");
-            if (lctx.config().io_strategy.is_reader_writer()) {
-                w.writeln("if !elementStarted() {");
-            }
-            else {
-                w.writeln("if ", offset_ref(std::string(lctx.identifier(*until_eof_loop_io(lctx, lctx.loop)))), " == elementFrom {");
-            }
-            w.indent_writeln("return errors.New(\"an element read until the end of the input took no byte\")");
-            w.writeln("}");
+            write_eof_lookahead(lctx, w, io);
         }
         return w;
     };

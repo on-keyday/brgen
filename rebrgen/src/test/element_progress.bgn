@@ -1,0 +1,17 @@
+config.url = "https://github.com/on-keyday/brgen"
+
+# An array without a length reads elements up to the end, or up to a terminator. If the size of
+# an element is 0 in the input, no element would ever come to it, so decode fails.
+format ElementProgress:
+    size :u8
+    items :[..][size]u8
+
+format ElementProgressUntil:
+    size :u8
+    items :[..][size]u8
+    end :"\r\n"
+
+format ElementProgressWithin:
+    size :u8
+    within :ElementProgress(input = input.subrange(size))
+    rest :u8

@@ -561,8 +561,6 @@ namespace ebm2go {
         // The end of the input is looked for in front of the element, by a byte of
         // lookahead, as the reads of the element do not tell it apart by themselves.
         bool lookahead = false;
-        // The element can take no byte at all.
-        bool may_be_empty = false;
     };
 
     struct ReadPositions {
@@ -781,8 +779,9 @@ namespace ebm2go {
             element = outer;
             limits = std::move(outer_limits);
             auto& info = result.eof_loops[get_id(ref)];
-            info.may_be_empty = end == ReadProgress::not_started || end == ReadProgress::unknown;
-            info.lookahead = frame.lookahead || info.may_be_empty;
+            // ebmgen puts the check in the loop that an element took a byte
+            const bool may_be_empty = end == ReadProgress::not_started || end == ReadProgress::unknown;
+            info.lookahead = frame.lookahead || may_be_empty;
             for (auto id : frame.sites) {
                 auto& site = result.sites[id];
                 // after the lookahead the input has at least one byte for the element
@@ -1063,7 +1062,7 @@ namespace ebm2go {
 
     // At the top of an element whose reads do not tell the end of the input by
     // themselves: leave the loop if there is no further byte.
-    void write_eof_lookahead(auto&& ctx, auto& w, const std::string& io, const EOFLoop& loop) {
+    void write_eof_lookahead(auto&& ctx, auto& w, const std::string& io) {
         if (ctx.config().io_strategy.is_bytes_io()) {
             w.writeln("if ", io, ".Len() == 0 {");
             w.indent_writeln("break");
@@ -1107,9 +1106,6 @@ namespace ebm2go {
                 w.writeln("}");
             }
             w.writeln("}");
-        }
-        if (loop.may_be_empty) {
-            write_position_probe(ctx, w, io, "elementStarted");
         }
         if (ctx.config().has_byte_io && ctx.config().io_strategy.is_std_io()) {
             w.writeln(byte_io_ref(io), ", _ := ", io, ".(io.ByteReader)");

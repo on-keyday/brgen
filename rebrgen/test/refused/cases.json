@@ -99,5 +99,26 @@
         "tool": "ebmgen",
         "message": "field p in fn f is not supported",
         "line": 5
+    },
+    {
+        "name": "element_empty",
+        "source": "cases/element_empty.bgn",
+        "tool": "ebmgen",
+        "message": "never takes a byte of the input",
+        "line": 6
+    },
+    {
+        "name": "element_at_offset",
+        "source": "cases/element_at_offset.bgn",
+        "tool": "ebmgen",
+        "message": "never takes a byte of the input",
+        "line": 7
+    },
+    {
+        "name": "element_empty_until",
+        "source": "cases/element_empty_until.bgn",
+        "tool": "ebmgen",
+        "message": "never takes a byte of the input",
+        "line": 5
     }
 ]

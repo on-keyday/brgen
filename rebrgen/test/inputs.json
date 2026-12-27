@@ -6994,5 +6994,69 @@
         "source": "$WORK_DIR/src/test/enum_underscore.bgn",
         "failure_case": false,
         "hex": true
+    },
+    {
+        "name": "element_progress_end_two",
+        "binary": "$WORK_DIR/test/binary_data/element_progress/end_two.dat",
+        "format_name": "ElementProgress",
+        "source": "$WORK_DIR/src/test/element_progress.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "element_progress_end_no_element",
+        "binary": "$WORK_DIR/test/binary_data/element_progress/end_no_element.dat",
+        "format_name": "ElementProgress",
+        "source": "$WORK_DIR/src/test/element_progress.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "element_progress_end_stuck",
+        "binary": "$WORK_DIR/test/binary_data/element_progress/end_stuck.dat",
+        "format_name": "ElementProgress",
+        "source": "$WORK_DIR/src/test/element_progress.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "element_progress_until_two",
+        "binary": "$WORK_DIR/test/binary_data/element_progress/until_two.dat",
+        "format_name": "ElementProgressUntil",
+        "source": "$WORK_DIR/src/test/element_progress.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "element_progress_until_no_element",
+        "binary": "$WORK_DIR/test/binary_data/element_progress/until_no_element.dat",
+        "format_name": "ElementProgressUntil",
+        "source": "$WORK_DIR/src/test/element_progress.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "element_progress_until_stuck",
+        "binary": "$WORK_DIR/test/binary_data/element_progress/until_stuck.dat",
+        "format_name": "ElementProgressUntil",
+        "source": "$WORK_DIR/src/test/element_progress.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "element_progress_within_two",
+        "binary": "$WORK_DIR/test/binary_data/element_progress/within_two.dat",
+        "format_name": "ElementProgressWithin",
+        "source": "$WORK_DIR/src/test/element_progress.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "element_progress_within_stuck",
+        "binary": "$WORK_DIR/test/binary_data/element_progress/within_stuck.dat",
+        "format_name": "ElementProgressWithin",
+        "source": "$WORK_DIR/src/test/element_progress.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]

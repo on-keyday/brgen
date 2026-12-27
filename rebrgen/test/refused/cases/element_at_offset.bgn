@@ -1,0 +1,7 @@
+# every byte of an element is read at an offset, so the position never moves
+format P:
+    v :u8
+format AtOffset:
+    p :P(input = input.subrange(1, 0))
+format A:
+    items :[..]AtOffset
