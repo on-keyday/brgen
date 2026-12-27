@@ -55,8 +55,7 @@ go の `io.Reader` から読む形だけは、これまでの検査 (`io.Limited
 
 同じ規則になる場所:
 
-- offset 付きの `input.subrange(n, off)`。off から n byte を読み切る。
-  (off の位置から読む生成器は c だけ。他は、対応するまで生成 error にする)
+- offset 付きの `input.subrange(n, off)`。off から n byte を読み切る。読む位置は ADR 0061。
 - 入れ子。それぞれの subrange の終わりで見る。
 - `if` / `match` の中の field。
 - `[..]T`。要素を終わりまで読むので、余りは要素の途中で切れる時だけで、それは要素の読みの失敗になる。

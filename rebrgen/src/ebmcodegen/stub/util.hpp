@@ -731,6 +731,46 @@ namespace ebmcodegen::util {
         return {};
     }
 
+    // The member of the RuntimeState struct that holds the input from where the public decode was
+    // called (ADR 0061). ebmgen adds it only if a subrange has an offset.
+    bool is_whole_input_field(auto&& ctx, ebm::StatementRef field) {
+        auto decl = ctx.template get_field<"field_decl">(field);
+        if (!decl) {
+            return false;
+        }
+        auto name = ctx.get(decl->name);
+        auto parent = ctx.template get_field<"struct_decl">(from_weak(decl->parent_struct));
+        auto parent_name = parent ? ctx.get(parent->name) : nullptr;
+        return name && parent_name && name->body.data == "whole_input" && parent_name->body.data == "RuntimeState";
+    }
+
+    struct WholeInputInit {
+        ebm::ExpressionRef runtime_state;
+        ebm::StatementRef io;
+    };
+
+    // `runtime_state.whole_input = input` at the start of a public decode function (ADR 0061)
+    std::optional<WholeInputInit> whole_input_init(auto&& ctx, ebm::ExpressionRef target, ebm::ExpressionRef value) {
+        const ebmgen::MappingTable& mapping = get_visitor(ctx).module_;
+        auto access = mapping.get_expression(target);
+        auto input = mapping.get_expression(value);
+        if (!access || !input || access->body.kind != ebm::ExpressionKind::MEMBER_ACCESS || input->body.kind != ebm::ExpressionKind::IDENTIFIER) {
+            return std::nullopt;
+        }
+        auto member = mapping.get_expression(*access->body.member());
+        if (!member || member->body.kind != ebm::ExpressionKind::IDENTIFIER || !is_whole_input_field(ctx, from_weak(*member->body.id()))) {
+            return std::nullopt;
+        }
+        return WholeInputInit{.runtime_state = *access->body.base(), .io = from_weak(*input->body.id())};
+    }
+
+    // `..` as the length of a subrange: up to the end of the input
+    bool is_subrange_to_end(auto&& ctx, const ebm::SubByteRange& range) {
+        auto length = range.length();
+        auto expr = length ? get_visitor(ctx).module_.get_expression(*length) : nullptr;
+        return expr && expr->body.kind == ebm::ExpressionKind::RANGE;
+    }
+
     // `input = input.subrange(n, off)` is read at `off` of the input. A generator that does not
     // look at the offset would read the bytes of the current position instead.
     ebmgen::expected<void> check_no_subrange_at_offset(auto&& ctx) {

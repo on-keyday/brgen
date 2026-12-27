@@ -21,6 +21,12 @@
 #include "../codegen.hpp"
 DEFINE_VISITOR(Statement_ASSIGNMENT) {
     using namespace CODEGEN_NAMESPACE;
+    if (ctx.config().whole_input_init_wrapper) {
+        if (auto init = whole_input_init(ctx, ctx.target, ctx.value)) {
+            MAYBE(runtime_state, ctx.visit(init->runtime_state));
+            return ctx.config().whole_input_init_wrapper(ctx, std::move(runtime_state), std::string(ctx.identifier(init->io)));
+        }
+    }
     if(ctx.config().assignment_custom){
       CALL_OR_PASS(assign,ctx.config().assignment_custom(ctx));
     }

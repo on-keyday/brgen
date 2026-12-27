@@ -2074,11 +2074,19 @@ namespace ebmgen {
             auto sr = ebm::SubByteRange{.range_type = ebm::SubByteRangeType::bytes};
             sr.stream_type = is_enc ? ebm::StreamType::OUTPUT : ebm::StreamType::INPUT;
             if (node->arguments->sub_byte_length) {
+                if (auto range = ast::as<ast::Range>(node->arguments->sub_byte_length); range && (range->start || range->end)) {
+                    return unexpect_error("field {}: the length of a subrange is a number of bytes or `..`; a range with a bound has no meaning there", name_with_format(*node));
+                }
                 EBMA_CONVERT_EXPRESSION(len, node->arguments->sub_byte_length);
                 if (node->arguments->sub_byte_begin) {
                     sr.range_type = ebm::SubByteRangeType::seek_bytes;
                     EBMA_CONVERT_EXPRESSION(offset, node->arguments->sub_byte_begin);
                     sr.offset(offset);
+                }
+                if (is_enc && ast::as<ast::Range>(node->arguments->sub_byte_length)) {
+                    // `..` is no number; the encode fails before it comes to the write
+                    EBMU_INT_LITERAL(zero, 0);
+                    len = zero;
                 }
                 sr.length(len);
                 if (!is_enc) {
@@ -2123,7 +2131,16 @@ namespace ebmgen {
                 auto parent_input_type = is_enc ? io_.encoder_input_type : io_.decoder_input_type;
                 ctx.state().add_propagated_io_input_desc_hierarchy(parent_input_type, input_typ);
             }
+            const bool read_at_offset = !is_enc && sub_range->range_type == ebm::SubByteRangeType::seek_bytes;
+            if (read_at_offset) {
+                // the companion of the offset holds the whole input (ADR 0061)
+                ctx.state().get_current_io_input_desc().has_absolute_offset(true);
+                ctx.state().need_propagate_io_input_desc();
+            }
             const auto io_desc = ctx.state().enter_io_input_desc();
+            if (read_at_offset) {
+                ctx.state().get_current_io_input_desc().has_absolute_offset(true);
+            }
             MAYBE(subrange_body, with_io_changed(ctx, &sub_range->parent_io_ref, sub_byte_io, sub_byte_io_def, input_typ, is_enc, do_io));
             EBMA_ADD_STATEMENT(io_stmt, std::move(subrange_body));
             // `subrange(.., offset)` says where it starts, not where it ends

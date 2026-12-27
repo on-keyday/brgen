@@ -1,5 +1,7 @@
 /*license*/
 #include <unordered_map>
+#include <unordered_set>
+#include <vector>
 #include "ebm/extended_binary_module.hpp"
 #include "../access.hpp"
 #include "../converter.hpp"
@@ -26,6 +28,10 @@ namespace ebmgen {
     //   4. create public wrappers for gated functions lacking one (signature keep)
     //   5. patch call sites: pass the companion down (INOUT), wrappers seed a local
     //   6. lower GET_STREAM_OFFSET: lowered_expr = MEMBER_ACCESS(runtime_state, offset|bit_offset)
+    //
+    // If some subrange has an offset (ADR 0061), the struct also has `whole_input`: the input from
+    // where the public decode was called. The wrapper sets it, and the generators read the
+    // subrange from it.
     //
     // The offset *increment* (`+= size`) is intentionally NOT inserted here; per
     // ADR 0008 it stays in each backend's READ_DATA/WRITE_DATA visitors because
@@ -86,20 +92,32 @@ namespace ebmgen {
             return {};
         }
 
+        // --- 1.5. a subrange with an offset needs the whole input (ADR 0061) ---
+        ebm::TypeRef whole_input_type;
+        for (auto& stmt : tctx.statement_repository().get_all()) {
+            auto* range = stmt.body.sub_byte_range();
+            if (range && range->range_type == ebm::SubByteRangeType::seek_bytes && range->stream_type == ebm::StreamType::INPUT) {
+                MAYBE(io_type, access_field<"var_decl.var_type">(ctx.repository(), range->io_ref));
+                whole_input_type = io_type;
+                break;
+            }
+        }
+
         // --- 2. synthesize the RuntimeState struct ---
         EBMU_COUNTER_TYPE(counter_type);
         MAYBE(struct_id, ctx.repository().new_statement_id());
         ebm::StatementRef offset_field_ref;
         ebm::StatementRef bit_offset_field_ref;
+        ebm::StatementRef whole_input_field_ref;
         {
             ebm::StructDecl runtime_state_decl;
             EBMA_ADD_IDENTIFIER(struct_name, std::string("RuntimeState"));
             runtime_state_decl.name = struct_name;
-            auto make_field = [&](const char* name) -> expected<ebm::StatementRef> {
+            auto make_field = [&](const char* name, ebm::TypeRef type) -> expected<ebm::StatementRef> {
                 EBMA_ADD_IDENTIFIER(field_name, std::string(name));
                 ebm::FieldDecl field;
                 field.name = field_name;
-                field.field_type = counter_type;
+                field.field_type = type;
                 field.parent_struct = to_weak(struct_id);
                 ebm::StatementBody field_body;
                 field_body.kind = ebm::StatementKind::FIELD_DECL;
@@ -109,13 +127,18 @@ namespace ebmgen {
             };
             // byte offset is the base runtime state; bit_offset joins only when some
             // io in the module actually observes bit positions
-            MAYBE(offset_ref, make_field("offset"));
+            MAYBE(offset_ref, make_field("offset", counter_type));
             offset_field_ref = offset_ref;
             append(runtime_state_decl.fields, offset_field_ref);
             if (global_gate.bit) {
-                MAYBE(bit_ref, make_field("bit_offset"));
+                MAYBE(bit_ref, make_field("bit_offset", counter_type));
                 bit_offset_field_ref = bit_ref;
                 append(runtime_state_decl.fields, bit_offset_field_ref);
+            }
+            if (!is_nil(whole_input_type)) {
+                MAYBE(whole_ref, make_field("whole_input", whole_input_type));
+                whole_input_field_ref = whole_ref;
+                append(runtime_state_decl.fields, whole_input_field_ref);
             }
             ebm::StatementBody struct_body;
             struct_body.kind = ebm::StatementKind::STRUCT_DECL;
@@ -246,6 +269,7 @@ namespace ebmgen {
             ebm::ExpressionRef call;
             ebm::StatementRef callee_fn;
             ebm::StatementRef enclosing_fn;
+            bool at_offset = false;  // in a subrange with an offset
         };
         struct OffsetPatch {
             ebm::ExpressionRef expr;
@@ -260,6 +284,7 @@ namespace ebmgen {
         visitor.module_.build_maps(mapping::BuildMapOption::NONE);
         visitor::InitialContext ictx{.visitor = visitor};
         ebm::StatementRef current_fn;
+        size_t offset_depth = 0;
         auto note_seen = [&](ebm::ExpressionRef expr) -> expected<bool> {
             auto [it, inserted] = seen_exprs.try_emplace(get_id(expr), get_id(current_fn));
             if (!inserted && it->second != get_id(current_fn)) {
@@ -281,7 +306,7 @@ namespace ebmgen {
                         if (fn_to_param.contains(get_id(callee_fn))) {
                             MAYBE(fresh, note_seen(vctx.item_id));
                             if (fresh) {
-                                call_patches.push_back({vctx.item_id, callee_fn, current_fn});
+                                call_patches.push_back({vctx.item_id, callee_fn, current_fn, offset_depth != 0});
                             }
                         }
                     }
@@ -293,6 +318,13 @@ namespace ebmgen {
                         offset_patches.push_back({vctx.item_id, vctx.unit, current_fn});
                     }
                     return traverse_children<void>(self, vctx);
+                })
+                .on([&](auto&& self, visitor::Context_Statement_SUB_BYTE_RANGE& vctx) -> expected<void> {
+                    const bool at_offset = vctx.sub_byte_range.range_type == ebm::SubByteRangeType::seek_bytes;
+                    offset_depth += at_offset;
+                    auto result = traverse_children<void>(self, vctx);
+                    offset_depth -= at_offset;
+                    return result;
                 })
                 // lowered paths hold LoweredStatementRef, which generic traversal
                 // does not follow; visit them explicitly because backends emit them
@@ -329,6 +361,39 @@ namespace ebmgen {
             }
         }
 
+        // A format that contains itself ends with the input, because each level reads some of it.
+        // With an offset it can read the same bytes again and never ends (ADR 0061).
+        {
+            std::unordered_map<std::uint64_t, std::vector<ebm::StatementRef>> callees;
+            for (auto& patch : call_patches) {
+                callees[get_id(patch.enclosing_fn)].push_back(patch.callee_fn);
+            }
+            for (auto& patch : call_patches) {
+                if (!patch.at_offset) {
+                    continue;
+                }
+                std::vector<ebm::StatementRef> pending{patch.callee_fn};
+                std::unordered_set<std::uint64_t> reached;
+                while (!pending.empty()) {
+                    auto fn = pending.back();
+                    pending.pop_back();
+                    if (get_id(fn) == get_id(patch.enclosing_fn)) {
+                        MAYBE(func, access_field<"func_decl">(ctx.repository(), fn));
+                        MAYBE(format, access_field<"struct_decl">(ctx.repository(), from_weak(func.parent_format)));
+                        MAYBE(name, tctx.identifier_repository().get(format.name));
+                        return unexpect_error("format {} contains itself through a subrange with an offset (`input.subrange(length, offset)`): it could read the same bytes again and never end, which is not supported",
+                                              name.body.data);
+                    }
+                    if (!reached.insert(get_id(fn)).second) {
+                        continue;
+                    }
+                    for (auto& next : callees[get_id(fn)]) {
+                        pending.push_back(next);
+                    }
+                }
+            }
+        }
+
         // resolve the companion expression usable inside a function:
         // gated impl -> its own parameter; wrapper -> a zero-value local seeded
         // at block head (offset starts at 0 for a top-level stream)
@@ -351,6 +416,18 @@ namespace ebmgen {
             EBM_DEFINE_VARIABLE(local_var, local_name, runtime_state_type, init_expr, ebm::VariableDeclKind::MUTABLE, false);
             MAYBE(block, access_field<"block">(ctx.repository(), body_ref));
             block.container.insert(block.container.begin(), local_var_def);
+            if (!is_nil(whole_input_field_ref) && func.kind == ebm::FunctionKind::DECODE) {
+                if (func.params.container.empty()) {
+                    return unexpect_error("lower_runtime_state: decode function {} has no input", get_id(fn));
+                }
+                auto input_ref = func.params.container[0];
+                MAYBE(input_type, access_field<"param_decl.param_type">(ctx.repository(), input_ref));
+                EBM_IDENTIFIER(input_expr, input_ref, input_type);
+                EBM_IDENTIFIER(field_expr, whole_input_field_ref, whole_input_type);
+                EBM_MEMBER_ACCESS(whole_input, whole_input_type, local_var, field_expr);
+                EBM_ASSIGNMENT(set_whole_input, whole_input, input_expr);
+                block.container.insert(block.container.begin() + 1, set_whole_input);
+            }
             MAYBE(new_len, varint(block.container.size()));
             block.len = new_len;
             local_companion[get_id(fn)] = local_var;

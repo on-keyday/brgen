@@ -1,0 +1,91 @@
+# input.subrange(length, offset): the offset counts from where the decode was called, and the
+# next field goes on from where it was (ADR 0061). The bytes that have to be there are in the
+# input again, as `a` and `b`: a decode that reads another place fails at the comparison.
+# The encode of all of these fails; test/subrange_offset/run.py knows.
+
+format OffPair:
+    a :u8
+    b :u8
+
+format OffsetAt:
+    off :u8
+    n :u8
+    x :OffPair(input = input.subrange(n, off))
+    a :u8
+    b :u8
+    x.a == a
+    x.b == b
+    rest :[..]u8
+
+format OffsetWide:
+    off :u64
+    n :u64
+    x :OffPair(input = input.subrange(n, off))
+    a :u8
+    b :u8
+    x.a == a
+    x.b == b
+    rest :[..]u8
+
+format OffsetSigned:
+    off :i8
+    n :i8
+    x :OffPair(input = input.subrange(n, off))
+    rest :[..]u8
+
+format OffsetBytes:
+    off :u8
+    n :u8
+    x :[n]u8(input = input.subrange(n, off))
+    rest :[..]u8
+
+format OffsetNested:
+    n :u8
+    inner :OffsetAt(input = input.subrange(n))
+    rest :[..]u8
+
+format OffsetInOffset:
+    off :u8
+    n :u8
+    x :OffsetAt(input = input.subrange(n, off))
+    tail :u8
+    tail == 0x77
+    rest :[..]u8
+
+format OffsetToEndPart:
+    a :u8
+    rest :[..]u8
+
+format OffsetToEnd:
+    off :u8
+    count :u64
+    x :OffsetToEndPart(input = input.subrange(.., off))
+    x.rest.length == count
+    a :u8
+    x.a == a
+    rest :[..]u8
+
+format OffsetItems:
+    off :u8
+    n :u8
+    k :u8
+    items :[k]OffPair(input = input.subrange(n, off))
+    a :u8
+    b :u8
+    items[k - 1].a == a
+    items[k - 1].b == b
+    rest :[..]u8
+
+# input.offset in the subrange counts from the offset, and goes on as before after it
+format OffsetPosPart:
+    here ::= u64(input.offset)
+    p :u64
+    here == p
+
+format OffsetPos:
+    off :u8
+    x :OffsetPosPart(input = input.subrange(8, off))
+    here ::= u64(input.offset)
+    q :u64
+    here == q
+    rest :[..]u8
