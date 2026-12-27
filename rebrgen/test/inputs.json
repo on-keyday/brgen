@@ -14874,5 +14874,125 @@
         "source": "$WORK_DIR/src/test/append_constant.bgn",
         "failure_case": false,
         "hex": true
+    },
+    {
+        "name": "java_class_real_long_double",
+        "binary": "$WORK_DIR/test/binary_data/java_class/java_class_real_long_double.dat",
+        "format_name": "ClassFile",
+        "source": "$WORK_DIR/../example/java_class.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "java_class_real_sealed",
+        "binary": "$WORK_DIR/test/binary_data/java_class/java_class_real_sealed.dat",
+        "format_name": "ClassFile",
+        "source": "$WORK_DIR/../example/java_class.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "java_class_stack_map",
+        "binary": "$WORK_DIR/test/binary_data/java_class/java_class_stack_map.dat",
+        "format_name": "StackMapTableAttributeBody",
+        "source": "$WORK_DIR/../example/java_class.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "java_class_type_annotations",
+        "binary": "$WORK_DIR/test/binary_data/java_class/java_class_type_annotations.dat",
+        "format_name": "RuntimeVisibleTypeAnnotationsAttributeBody",
+        "source": "$WORK_DIR/../example/java_class.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "java_class_wrong_tag",
+        "binary": "$WORK_DIR/test/binary_data/java_class/java_class_wrong_tag.dat",
+        "format_name": "ClassFile",
+        "source": "$WORK_DIR/../example/java_class.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "java_class_wrong_long_at_end",
+        "binary": "$WORK_DIR/test/binary_data/java_class/java_class_wrong_long_at_end.dat",
+        "format_name": "ClassFile",
+        "source": "$WORK_DIR/../example/java_class.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "java_class_wrong_minor",
+        "binary": "$WORK_DIR/test/binary_data/java_class/java_class_wrong_minor.dat",
+        "format_name": "Version",
+        "source": "$WORK_DIR/../example/java_class.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "java_class_wrong_utf8",
+        "binary": "$WORK_DIR/test/binary_data/java_class/java_class_wrong_utf8.dat",
+        "format_name": "ConstantUtf8Body",
+        "source": "$WORK_DIR/../example/java_class.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "java_class_wrong_code_empty",
+        "binary": "$WORK_DIR/test/binary_data/java_class/java_class_wrong_code_empty.dat",
+        "format_name": "CodeAttributeBody",
+        "source": "$WORK_DIR/../example/java_class.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "java_class_wrong_exception_range",
+        "binary": "$WORK_DIR/test/binary_data/java_class/java_class_wrong_exception_range.dat",
+        "format_name": "ExceptionTableEntry",
+        "source": "$WORK_DIR/../example/java_class.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "java_class_wrong_frame",
+        "binary": "$WORK_DIR/test/binary_data/java_class/java_class_wrong_frame.dat",
+        "format_name": "StackMapTableAttributeBody",
+        "source": "$WORK_DIR/../example/java_class.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "java_class_wrong_verification",
+        "binary": "$WORK_DIR/test/binary_data/java_class/java_class_wrong_verification.dat",
+        "format_name": "VerificationTypeInfo",
+        "source": "$WORK_DIR/../example/java_class.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "java_class_wrong_target",
+        "binary": "$WORK_DIR/test/binary_data/java_class/java_class_wrong_target.dat",
+        "format_name": "TargetInfo",
+        "source": "$WORK_DIR/../example/java_class.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "java_class_wrong_type_path",
+        "binary": "$WORK_DIR/test/binary_data/java_class/java_class_wrong_type_path.dat",
+        "format_name": "TypePath",
+        "source": "$WORK_DIR/../example/java_class.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "java_class_wrong_element",
+        "binary": "$WORK_DIR/test/binary_data/java_class/java_class_wrong_element.dat",
+        "format_name": "ElementValue",
+        "source": "$WORK_DIR/../example/java_class.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]
