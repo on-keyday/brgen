@@ -7546,5 +7546,61 @@
         "source": "$WORK_DIR/../example/udp.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "dhcp_discover",
+        "binary": "$WORK_DIR/test/binary_data/dhcp/dhcp_discover.dat",
+        "format_name": "DHCPMessage",
+        "source": "$WORK_DIR/../example/dhcp.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "dhcp_offer",
+        "binary": "$WORK_DIR/test/binary_data/dhcp/dhcp_offer.dat",
+        "format_name": "DHCPMessage",
+        "source": "$WORK_DIR/../example/dhcp.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "dhcp_pad_after_end",
+        "binary": "$WORK_DIR/test/binary_data/dhcp/dhcp_pad_after_end.dat",
+        "format_name": "DHCPMessage",
+        "source": "$WORK_DIR/../example/dhcp.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "dhcp_reserved_flags",
+        "binary": "$WORK_DIR/test/binary_data/dhcp/dhcp_reserved_flags.dat",
+        "format_name": "DHCPMessage",
+        "source": "$WORK_DIR/../example/dhcp.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "dhcp_bad_magic",
+        "binary": "$WORK_DIR/test/binary_data/dhcp/dhcp_bad_magic.dat",
+        "format_name": "DHCPMessage",
+        "source": "$WORK_DIR/../example/dhcp.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "dhcp_message_type_length",
+        "binary": "$WORK_DIR/test/binary_data/dhcp/dhcp_message_type_length.dat",
+        "format_name": "DHCPMessage",
+        "source": "$WORK_DIR/../example/dhcp.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "dhcp_option_short",
+        "binary": "$WORK_DIR/test/binary_data/dhcp/dhcp_option_short.dat",
+        "format_name": "DHCPMessage",
+        "source": "$WORK_DIR/../example/dhcp.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]
