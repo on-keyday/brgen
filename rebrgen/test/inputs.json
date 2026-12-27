@@ -11954,5 +11954,53 @@
         "source": "$WORK_DIR/../example/ppp.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "dnssec_dnskey",
+        "binary": "$WORK_DIR/test/binary_data/dnssec/dnssec_dnskey.dat",
+        "format_name": "DNSKeyRData",
+        "source": "$WORK_DIR/../example/dnssec.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "dnssec_dnskey_empty",
+        "binary": "$WORK_DIR/test/binary_data/dnssec/dnssec_dnskey_empty.dat",
+        "format_name": "DNSKeyRData",
+        "source": "$WORK_DIR/../example/dnssec.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "dnssec_wrong_dnskey_protocol",
+        "binary": "$WORK_DIR/test/binary_data/dnssec/dnssec_wrong_dnskey_protocol.dat",
+        "format_name": "DNSKeyRData",
+        "source": "$WORK_DIR/../example/dnssec.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "dnssec_rrsig",
+        "binary": "$WORK_DIR/test/binary_data/dnssec/dnssec_rrsig.dat",
+        "format_name": "RRSIGRData",
+        "source": "$WORK_DIR/../example/dnssec.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "dnssec_rrsig_root",
+        "binary": "$WORK_DIR/test/binary_data/dnssec/dnssec_rrsig_root.dat",
+        "format_name": "RRSIGRData",
+        "source": "$WORK_DIR/../example/dnssec.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "dnssec_wrong_rrsig_name",
+        "binary": "$WORK_DIR/test/binary_data/dnssec/dnssec_wrong_rrsig_name.dat",
+        "format_name": "RRSIGRData",
+        "source": "$WORK_DIR/../example/dnssec.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]

@@ -1,9 +1,11 @@
+config.url = "https://www.rfc-editor.org/rfc/rfc4034"
 
 dns ::= config.import("./dns.bgn")
 
 format DNSKeyRData:
     flags :u16
     protocol :u8
+    protocol == 3 # Section 2.1.2
     algorithm :u8
     public_key :[..]u8
 
