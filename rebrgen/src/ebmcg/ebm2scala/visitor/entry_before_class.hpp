@@ -287,6 +287,8 @@ def append[T <: scala.AnyRef](a: Array[T], v: T): Array[T] = { val r = java.util
 
 DEFINE_VISITOR(entry_before) {
     using namespace CODEGEN_NAMESPACE;
+    // a field or a getter of the format and one of a branch of a match have one name space (val, get, def)
+    MAYBE_VOID(names, ebmcodegen::util::check_member_names(ctx, ebmcodegen::util::MemberFieldNames::shared_with_accessors));
     auto& config = ctx.config();
     // ENCODE_INT_RANGE: how Scala holds the value checked (Int up to 24 bits and Long above, both signed; u64 is the bit pattern of a Long)
     ctx.config().int_range_storage = [](Context_Statement_LENGTH_CHECK& lctx) -> expected<ebmcodegen::util::IntRangeStorage> {

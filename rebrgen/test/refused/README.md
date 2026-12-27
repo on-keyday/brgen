@@ -35,4 +35,4 @@ The exit code is 1 when one of them is not `REFUSED`.
 | `ebmgen_args` | optional: more arguments of ebmgen |
 
 The first line of each `.bgn` says why it is refused. A rule that only some generators have lists
-only those: `match_member_name` is not refused by ebm2kotlin, ebm2dart and ebm2scala yet.
+only those.
