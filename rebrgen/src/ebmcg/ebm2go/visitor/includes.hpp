@@ -441,7 +441,13 @@ namespace ebm2go {
     // emitted as a wrapper returning *bool plus the original under a lower-cased name.
     inline bool is_bool_pointer_getter(auto&& ctx, ebm::StatementRef getter) {
         auto decl = ctx.template get_field<"func_decl">(getter);
-        if (!decl || decl->kind != ebm::FunctionKind::PROPERTY_GETTER) {
+        if (!decl || decl->kind != ebm::FunctionKind::PROPERTY_GETTER || !decl->property()) {
+            return false;
+        }
+        // the accessor of a property of an inner arm is written on the outer format under an
+        // unexported name (tmp53Sub); a wrapper would take the exported name of the outer one
+        auto prop = ctx.template get_field<"property_decl">(decl->property()->id);
+        if (!prop || ebmcodegen::util::is_inner_anon_property(*prop)) {
             return false;
         }
         auto ret = ctx.get(decl->return_type);
