@@ -6300,6 +6300,30 @@
         "hex": true
     },
     {
+        "name": "ipv6_routing_type0_visited",
+        "binary": "$WORK_DIR/test/binary_data/ipv6_routing/type0_visited.dat",
+        "format_name": "Routing",
+        "source": "$WORK_DIR/../example/ip.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "ipv6_routing_type0_all_visited",
+        "binary": "$WORK_DIR/test/binary_data/ipv6_routing/type0_all_visited.dat",
+        "format_name": "Routing",
+        "source": "$WORK_DIR/../example/ip.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "ipv6_routing_type0_odd_len",
+        "binary": "$WORK_DIR/test/binary_data/ipv6_routing/type0_odd_len.dat",
+        "format_name": "Routing",
+        "source": "$WORK_DIR/../example/ip.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
         "name": "ipv6_routing_type4",
         "binary": "$WORK_DIR/test/binary_data/ipv6_routing/type4.dat",
         "format_name": "Routing",

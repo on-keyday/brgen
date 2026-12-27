@@ -1,0 +1,8 @@
+# failure: an IPv6 Routing header of type 0 with Hdr Ext Len 3, not two times a number of addresses (RFC 2460 4.4)
+3a # Next Header: ICMPv6
+03 # Hdr Ext Len: 3 (24 octets after the first 8)
+00 # Routing Type: 0
+01 # Segments Left: 1
+00 00 00 00 # Reserved
+20 01 0d b8 00 00 00 00 00 00 00 00 00 00 00 01 # Address[1]: 2001:db8::1
+00 00 00 00 00 00 00 00 # 8 octets, half of an address

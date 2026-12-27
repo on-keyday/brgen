@@ -1,0 +1,8 @@
+# an IPv6 Routing header of type 0 with two addresses, one of them still to be visited (RFC 2460 4.4)
+3a # Next Header: ICMPv6
+04 # Hdr Ext Len: 4, two times the number of addresses
+00 # Routing Type: 0
+01 # Segments Left: 1, less than the number of addresses
+00 00 00 00 # Reserved
+20 01 0d b8 00 00 00 00 00 00 00 00 00 00 00 01 # Address[1]: 2001:db8::1
+20 01 0d b8 00 00 00 00 00 00 00 00 00 00 00 02 # Address[2]: 2001:db8::2

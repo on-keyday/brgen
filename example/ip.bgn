@@ -147,7 +147,9 @@ format Routing:
 format Type0Routing:
     segmentsLeft :u8
     reserved :u32
-    address :[segmentsLeft][16]u8
+    # Hdr Ext Len is two times the number of addresses (RFC 2460 4.4), so the addresses fill the rest of the header;
+    # Segments Left is the number of the addresses still to be visited, not the number of the addresses
+    address :[..][16]u8
 
 format IPv6ChecksumPseudoHeader:
     srcAddr :[16]u8
