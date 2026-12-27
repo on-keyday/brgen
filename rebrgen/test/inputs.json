@@ -10122,5 +10122,101 @@
         "source": "$WORK_DIR/src/test/available_type.bgn",
         "failure_case": false,
         "hex": true
+    },
+    {
+        "name": "gre_original_plain",
+        "binary": "$WORK_DIR/test/binary_data/gre/gre_original_plain.dat",
+        "format_name": "OriginalGREPacketHeader",
+        "source": "$WORK_DIR/../example/gre.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "gre_original_all",
+        "binary": "$WORK_DIR/test/binary_data/gre/gre_original_all.dat",
+        "format_name": "OriginalGREPacketHeader",
+        "source": "$WORK_DIR/../example/gre.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "gre_original_routing_only",
+        "binary": "$WORK_DIR/test/binary_data/gre/gre_original_routing_only.dat",
+        "format_name": "OriginalGREPacketHeader",
+        "source": "$WORK_DIR/../example/gre.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "gre_original_strict_recursion",
+        "binary": "$WORK_DIR/test/binary_data/gre/gre_original_strict_recursion.dat",
+        "format_name": "OriginalGREPacketHeader",
+        "source": "$WORK_DIR/../example/gre.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "gre_wrong_original_version",
+        "binary": "$WORK_DIR/test/binary_data/gre/gre_wrong_original_version.dat",
+        "format_name": "OriginalGREPacketHeader",
+        "source": "$WORK_DIR/../example/gre.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "gre_wrong_original_no_end",
+        "binary": "$WORK_DIR/test/binary_data/gre/gre_wrong_original_no_end.dat",
+        "format_name": "OriginalGREPacketHeader",
+        "source": "$WORK_DIR/../example/gre.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "gre_wrong_original_entry_length",
+        "binary": "$WORK_DIR/test/binary_data/gre/gre_wrong_original_entry_length.dat",
+        "format_name": "OriginalGREPacketHeader",
+        "source": "$WORK_DIR/../example/gre.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "gre_pptp_data",
+        "binary": "$WORK_DIR/test/binary_data/gre/gre_pptp_data.dat",
+        "format_name": "PPTPGrePacketHeader",
+        "source": "$WORK_DIR/../example/gre.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "gre_pptp_data_ack",
+        "binary": "$WORK_DIR/test/binary_data/gre/gre_pptp_data_ack.dat",
+        "format_name": "PPTPGrePacketHeader",
+        "source": "$WORK_DIR/../example/gre.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "gre_pptp_ack",
+        "binary": "$WORK_DIR/test/binary_data/gre/gre_pptp_ack.dat",
+        "format_name": "PPTPGrePacketHeader",
+        "source": "$WORK_DIR/../example/gre.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "gre_wrong_pptp_protocol",
+        "binary": "$WORK_DIR/test/binary_data/gre/gre_wrong_pptp_protocol.dat",
+        "format_name": "PPTPGrePacketHeader",
+        "source": "$WORK_DIR/../example/gre.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "gre_wrong_pptp_version",
+        "binary": "$WORK_DIR/test/binary_data/gre/gre_wrong_pptp_version.dat",
+        "format_name": "PPTPGrePacketHeader",
+        "source": "$WORK_DIR/../example/gre.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]

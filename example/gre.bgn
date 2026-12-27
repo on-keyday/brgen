@@ -35,6 +35,7 @@ format RoutingField:
     address_family :u16
     sre_offset :u8
     sre_length :u8
+    sre_length != 0 # only the NULL entry that ends the list has no data
     informaton :[sre_length]u8
 
 format RoutingFields:
@@ -49,7 +50,7 @@ format OriginalGREPacketHeader:
     strict_route :u1
     recursion_control :u3
     flags :u5(0)
-    version :u3
+    version :u3(0)
     protocol_type :u16
     if has_checksum == 1 || has_routing == 1:
         checksum :u16
@@ -73,7 +74,7 @@ format PPTPGrePacketHeader:
     has_ack :u1
     flags :u4(0)
     version :u3(1)
-    protocol_type :u16
+    protocol_type :u16(0x880B)
     key_payload_length :u16
     key_call_id :u16
     if has_sequence_number == 1:
