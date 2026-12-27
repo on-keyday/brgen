@@ -36,6 +36,7 @@ DEFINE_VISITOR(entry_before) {
         }
         return ebmcodegen::util::int_range_storage_in_power_of_two(target);
     };
+    ctx.config().subrange_offset_is_followed = true;
     ctx.config().int_prefix = "int";
     ctx.config().int_suffix = "_t";
     ctx.config().uint_prefix = "uint";

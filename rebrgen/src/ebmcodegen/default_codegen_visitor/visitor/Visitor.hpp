@@ -16,6 +16,8 @@ std::optional<std::string> else_begin_block;
 // When false (Python style), end_block is empty so it doesn't matter.
 bool single_end_for_if_chain = false;
 bool auto_output_root = true;
+// Set by a generator that reads a subrange with an offset from there, or that makes no decoder
+bool subrange_offset_is_followed = false;
 // the function that is generated is the setter of a property
 bool in_property_setter = false;
 // Emits a check in front of a block that sets a member of a union field: leave the setter if the

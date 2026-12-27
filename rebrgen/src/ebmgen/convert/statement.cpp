@@ -2007,6 +2007,23 @@ namespace ebmgen {
         return block_ref;
     }
 
+    // An encode function writes front to back and has no place for data at an offset. The write
+    // stays behind the error: ebm2c makes the function that frees the field from it.
+    expected<ebm::StatementRef> refuse_encode_at_offset(ConverterContext& ctx, const ast::Field& field) {
+        const auto name = name_with_format(field);
+        futils::wrap::cerr_wrap() << std::format("{}:{}: warning: encode of \"{}\" always fails: a subrange with an offset cannot be written yet\n",
+                                                 ctx.state().get_source_file(field.loc.file), field.loc.line, name);
+        EBMA_ADD_STRING(message, std::format("{}: a subrange with an offset cannot be written yet", name));
+        EBM_ERROR_REPORT(report, message, {});
+        ebm::Block report_block;
+        append(report_block, report);
+        EBM_BLOCK(report_ref, std::move(report_block));
+        // in an `if`: some languages refuse statements that are never reached
+        EBM_BOOL_LITERAL(always, true);
+        EBM_IF_STATEMENT(refusal, always, report_ref, {});
+        return refusal;
+    }
+
     expected<ebm::StatementBody> convert_field_serialize(ConverterContext& ctx, const std::shared_ptr<ast::Field>& node, ebm::StatementRef id) {
         // Reading such a field as an ordinary one would move the position without telling.
         // A constant 0 (or false) means no peek.
@@ -2081,6 +2098,10 @@ namespace ebmgen {
                 sr.range_type = ebm::SubByteRangeType::expression;
                 EBMA_CONVERT_EXPRESSION(data, node->arguments->sub_byte_expr);
                 sr.expression(data);
+            }
+            if (is_enc && sr.range_type == ebm::SubByteRangeType::seek_bytes) {
+                MAYBE(refusal, refuse_encode_at_offset(ctx, *node));
+                sub_range_checks.push_back(refusal);
             }
             if (assert_stmt || !sub_range_checks.empty()) {  // outer statement exists, so use its own id instead
                 MAYBE(own_id, ctx.repository().new_statement_id());

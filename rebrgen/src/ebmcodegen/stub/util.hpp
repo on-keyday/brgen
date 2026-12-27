@@ -731,6 +731,30 @@ namespace ebmcodegen::util {
         return {};
     }
 
+    // `input = input.subrange(n, off)` is read at `off` of the input. A generator that does not
+    // look at the offset would read the bytes of the current position instead.
+    ebmgen::expected<void> check_no_subrange_at_offset(auto&& ctx) {
+        for (auto& stmt : ctx.module().module().statements) {
+            auto range = stmt.body.sub_byte_range();
+            if (!range || range->range_type != ebm::SubByteRangeType::seek_bytes || range->stream_type != ebm::StreamType::INPUT) {
+                continue;
+            }
+            std::string name = "(unnamed)";
+            for (auto& read : ctx.module().module().statements) {
+                auto io = read.body.read_data();
+                if (!io || get_id(io->io_ref) != get_id(range->io_ref)) {
+                    continue;
+                }
+                if (auto field_name = get_identifier_layer_str(ctx, from_weak(io->field))) {
+                    name = *field_name;
+                    break;
+                }
+            }
+            return ebmgen::unexpect_error("unsupported decode of {}: a subrange with an offset (`input.subrange(length, offset)`) cannot be read yet", name);
+        }
+        return {};
+    }
+
     ebmgen::expected<std::pair<std::string, std::string>> first_enum_name(auto&& visitor, ebm::TypeRef enum_type) {
         const ebmgen::MappingTable& module_ = get_visitor(visitor).module_;
         MAYBE(type, module_.get_type(enum_type));
