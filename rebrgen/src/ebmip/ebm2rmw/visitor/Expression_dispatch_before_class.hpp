@@ -24,7 +24,6 @@ DEFINE_VISITOR(Expression_dispatch_before) {
     // instructions after it would take a wrong value from the stack.
     switch (ctx.in.body.kind) {
         case ebm::ExpressionKind::LITERAL_TYPE:
-        case ebm::ExpressionKind::ENUM_IS_DEFINED:
         case ebm::ExpressionKind::CONDITIONAL_STATEMENT:
         case ebm::ExpressionKind::OR_COND:
         case ebm::ExpressionKind::SETTER_STATUS:
