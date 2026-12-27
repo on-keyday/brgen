@@ -98,6 +98,11 @@
             "comment": "same as above",
             "source": "state_and_position.bgn",
             "fields": ["pad"]
+        },
+        {
+            "comment": "same as above",
+            "source": "align_sizes.bgn",
+            "fields": ["pad"]
         }
     ]
 }
