@@ -242,6 +242,7 @@ format WsFrame:
 - 範囲と組む時は `input = input.subrange(n).map(f, g)` と書く。n バイトを取ってから変換する。`input.map(f, g).subrange(n)` は書けない。
 - 変換したフィールドは、生成されるコードの zero-copy の option でも新しいバイト列になる。呼んだ側の入力は変わらない。
 - まだ書けない物: error(...) を持つ fn、format や利用者が渡す変換を `map` に渡す形。どれも生成時のエラーになる。
+- nast の生成器(nast2go、nast2ts)は、長さの分かる `[n]u8` の `input.map(f, g)` だけを扱う。`[..]u8` の map と `input.subrange(n).map(f, g)` は生成時のエラーになる。
 
 ## 型
 
