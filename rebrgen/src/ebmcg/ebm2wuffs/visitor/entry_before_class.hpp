@@ -1393,6 +1393,31 @@ DEFINE_VISITOR(entry_before) {
             }
         }
         MAYBE(target_type, ctx.visit(tctx.type));
+        // A signed value cast to a narrower signed type (`i12(x)` of an i16)
+        // keeps the low N bits as two's complement, as the cast of an unsigned
+        // value does (int_reinterpret_bits): the bits are taken in a base.u64
+        // as for a signed & (binary_op_custom), and read as a signed value of N
+        // bits. Both may be one type in Wuffs (an i12 is a base.i16), where the
+        // value would be kept as it is otherwise. A source of more than 32 bits
+        // has no wider type for its bits and is left as it is.
+        {
+            auto source_type = ctx.get_field<"body.type">(tctx.type_cast_desc.source_expr);
+            auto sk = source_type ? ctx.get_field<"body.kind">(*source_type) : nullptr;
+            auto ss = source_type ? ctx.get_field<"body.size">(*source_type) : nullptr;
+            auto tk = ctx.get_field<"body.kind">(tctx.type);
+            auto ts = ctx.get_field<"body.size">(tctx.type);
+            auto sw = ss ? ebm2wuffs::wuffs_int_width(ss->value()) : std::nullopt;
+            if (sk && tk && ss && ts && *sk == ebm::TypeKind::INT && *tk == ebm::TypeKind::INT &&
+                ts->value() > 0 && ts->value() < ss->value() && sw && *sw <= 32) {
+                auto n = ts->value();
+                auto bits = std::format("(((({} as base.i64) + 4294967296) as base.u64) & {})", source_expr.to_string(),
+                                        (std::uint64_t(1) << n) - 1);
+                auto low_mask = std::to_string((std::uint64_t(1) << (n - 1)) - 1);
+                auto sign_weight = std::to_string(std::uint64_t(1) << (n - 1));
+                return CODE("(((", bits, " & ", low_mask, ") as ", target_type.to_writer(), ") + ((((", bits, " >> ",
+                            std::to_string(n - 1), ") & 1) as ", target_type.to_writer(), ") * -", sign_weight, "))");
+            }
+        }
         // An integer cast to the integer type it already has in Wuffs (a USIZE
         // length to a u64 counter, a u4 to a u8) is the value itself. Under `as`
         // the prover does not see the value: from `i < (data.length() as
