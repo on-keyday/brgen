@@ -10650,5 +10650,101 @@
         "source": "$WORK_DIR/../example/net/geneve.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "nsh_type1",
+        "binary": "$WORK_DIR/test/binary_data/nsh/nsh_type1.dat",
+        "format_name": "NshHeader",
+        "source": "$WORK_DIR/../example/net/nsh.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "nsh_type2_empty",
+        "binary": "$WORK_DIR/test/binary_data/nsh/nsh_type2_empty.dat",
+        "format_name": "NshHeader",
+        "source": "$WORK_DIR/../example/net/nsh.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "nsh_type2_4_bytes",
+        "binary": "$WORK_DIR/test/binary_data/nsh/nsh_type2_4_bytes.dat",
+        "format_name": "NshHeader",
+        "source": "$WORK_DIR/../example/net/nsh.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "nsh_type2_5_bytes",
+        "binary": "$WORK_DIR/test/binary_data/nsh/nsh_type2_5_bytes.dat",
+        "format_name": "NshHeader",
+        "source": "$WORK_DIR/../example/net/nsh.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "nsh_type2_two",
+        "binary": "$WORK_DIR/test/binary_data/nsh/nsh_type2_two.dat",
+        "format_name": "NshHeader",
+        "source": "$WORK_DIR/../example/net/nsh.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "nsh_type2_unassigned_set",
+        "binary": "$WORK_DIR/test/binary_data/nsh/nsh_type2_unassigned_set.dat",
+        "format_name": "NshHeader",
+        "source": "$WORK_DIR/../example/net/nsh.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "nsh_type2_127_bytes",
+        "binary": "$WORK_DIR/test/binary_data/nsh/nsh_type2_127_bytes.dat",
+        "format_name": "NshHeader",
+        "source": "$WORK_DIR/../example/net/nsh.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "nsh_type_experiment",
+        "binary": "$WORK_DIR/test/binary_data/nsh/nsh_type_experiment.dat",
+        "format_name": "NshHeader",
+        "source": "$WORK_DIR/../example/net/nsh.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "nsh_wrong_version",
+        "binary": "$WORK_DIR/test/binary_data/nsh/nsh_wrong_version.dat",
+        "format_name": "NshHeader",
+        "source": "$WORK_DIR/../example/net/nsh.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "nsh_wrong_type1_length",
+        "binary": "$WORK_DIR/test/binary_data/nsh/nsh_wrong_type1_length.dat",
+        "format_name": "NshHeader",
+        "source": "$WORK_DIR/../example/net/nsh.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "nsh_wrong_type2_length",
+        "binary": "$WORK_DIR/test/binary_data/nsh/nsh_wrong_type2_length.dat",
+        "format_name": "NshHeader",
+        "source": "$WORK_DIR/../example/net/nsh.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "nsh_wrong_type2_overrun",
+        "binary": "$WORK_DIR/test/binary_data/nsh/nsh_wrong_type2_overrun.dat",
+        "format_name": "NshHeader",
+        "source": "$WORK_DIR/../example/net/nsh.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]
