@@ -1,0 +1,15 @@
+config.url = "https://github.com/on-keyday/brgen"
+
+# names that begin with an underscore or a small letter
+enum Width:
+    :u8
+    _32 = 1
+    _64 = 2
+    other = 3
+
+format EnumUnderscore:
+    width :Width
+    match width:
+        Width._32 => value :u32
+        Width._64 => value :u64
+        .. => value :u8

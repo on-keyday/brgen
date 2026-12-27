@@ -6970,5 +6970,29 @@
         "source": "$WORK_DIR/src/test/offset_compared.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "enum_underscore_w32",
+        "binary": "$WORK_DIR/test/binary_data/enum_underscore/w32.dat",
+        "format_name": "EnumUnderscore",
+        "source": "$WORK_DIR/src/test/enum_underscore.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "enum_underscore_w64",
+        "binary": "$WORK_DIR/test/binary_data/enum_underscore/w64.dat",
+        "format_name": "EnumUnderscore",
+        "source": "$WORK_DIR/src/test/enum_underscore.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "enum_underscore_other",
+        "binary": "$WORK_DIR/test/binary_data/enum_underscore/other.dat",
+        "format_name": "EnumUnderscore",
+        "source": "$WORK_DIR/src/test/enum_underscore.bgn",
+        "failure_case": false,
+        "hex": true
     }
 ]
