@@ -2236,6 +2236,13 @@ namespace {
             return js_string(where());
         }
 
+        // 負の個数を 0 回の loop にしない。
+        void refuse_negative(const Val& n) {
+            if (n.r.sign) {
+                block(std::format("if (0 > {})", p.to_num(n)), p.fail("the array length is negative"));
+            }
+        }
+
         // 読む口: 残りが n バイト以上あること。
         void need(std::string_view n) {
             w.writeln("need(", rd, ", ", n, ", ", here(), ");");
@@ -2510,6 +2517,7 @@ namespace {
                 return {};
             }
             MAYBE(n, p.int_expr(len, "array length"));
+            refuse_negative(n);
             // 入力から来た数で先に確保しない。読めた分だけ足す。
             auto i = p.names.of(derived_name("i", f));
             auto e = p.names.of(derived_name("e", f));
@@ -2672,6 +2680,7 @@ namespace {
                 return {};
             }
             MAYBE(n, p.int_expr(len, "array length"));
+            refuse_negative(n);
             // 入力から来た数で先に確保しない。読めた分だけ足す。
             auto i = p.names.of(derived_name("i", f, f, depth));
             w.writeln(t.text, " = [];");

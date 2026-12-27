@@ -2521,8 +2521,8 @@ namespace {
             w.writeln(t, " = nil");
             auto e = p.names.of(derived_name("e", f));
             auto count = "int(" + n + ")";
-            if (auto bits = int_bits_of(p.type_of(len)); bits != 8 && bits != 16) {
-                // int に収まらない個数を 0 回の loop にしない。
+            if (auto lt = p.type_of(len); lt != "uint8" && lt != "uint16") {
+                // 負の個数と、int に収まらない個数を 0 回の loop にしない。
                 block(std::format("if {} < 0", count), "return " + short_err());
             }
             w.writeln("for ", i, " := 0; ", i, " < ", count, "; ", i, "++ {");
@@ -2717,8 +2717,8 @@ namespace {
             }
             MAYBE(n, p.expr(len));
             auto count = "int(" + n + ")";
-            if (auto bits = int_bits_of(p.type_of(len)); bits != 8 && bits != 16) {
-                // int に収まらない個数を 0 回の loop にしない。
+            if (auto lt = p.type_of(len); lt != "uint8" && lt != "uint16") {
+                // 負の個数と、int に収まらない個数を 0 回の loop にしない。
                 block(std::format("if {} < 0", count), "return " + short_err());
             }
             if (bytes) {
