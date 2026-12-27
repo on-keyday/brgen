@@ -76,7 +76,8 @@
         "tool": [
             "ebm2c",
             "ebm2csharp",
-            "ebm2ts"
+            "ebm2ts",
+            "ebm2llvm"
         ],
         "message": "and function get_size of A both become",
         "line": 5

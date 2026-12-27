@@ -1497,6 +1497,7 @@ DEFINE_VISITOR(entry_before) {
             params.write("ptr %optional_out");
         }
         auto func_name = "@" + prefix + ctx.identifier(ctx.item_id);
+        MAYBE_VOID(claimed, claim_function_name(ctx, prefix + std::string(ctx.identifier(ctx.item_id))));
         output.write("define ", optional_return ? "i1" : return_type.to_string(), " ", func_name, "(", params, ")");
         output.writeln(" {");
         output.writeln("entry:");
