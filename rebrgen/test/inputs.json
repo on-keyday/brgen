@@ -16690,5 +16690,45 @@
         "source": "$WORK_DIR/../example/thrift_compact_protocol.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "tor_prop224_introduce",
+        "binary": "$WORK_DIR/test/binary_data/tor_prop224/tor_prop224_introduce.dat",
+        "format_name": "IntroducelCell",
+        "source": "$WORK_DIR/../example/tor_prop224.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "tor_prop224_introduce_mac_cut",
+        "binary": "$WORK_DIR/test/binary_data/tor_prop224/tor_prop224_introduce_mac_cut.dat",
+        "format_name": "IntroducelCell",
+        "source": "$WORK_DIR/../example/tor_prop224.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "tor_prop224_introduce_legacy",
+        "binary": "$WORK_DIR/test/binary_data/tor_prop224/tor_prop224_introduce_legacy.dat",
+        "format_name": "IntroducelCell",
+        "source": "$WORK_DIR/../example/tor_prop224.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "tor_prop224_encrypted",
+        "binary": "$WORK_DIR/test/binary_data/tor_prop224/tor_prop224_encrypted.dat",
+        "format_name": "EncryptedIntroCell",
+        "source": "$WORK_DIR/../example/tor_prop224.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "tor_prop224_encrypted_ntor_length",
+        "binary": "$WORK_DIR/test/binary_data/tor_prop224/tor_prop224_encrypted_ntor_length.dat",
+        "format_name": "EncryptedIntroCell",
+        "source": "$WORK_DIR/../example/tor_prop224.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]

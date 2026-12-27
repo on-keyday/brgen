@@ -53,12 +53,20 @@ format KeyUpdate:
     else:
         key :[key_len]u8
     
+# INTRODUCE1 and INTRODUCE2 (rend-spec v3, Extensible INTRODUCE1 message format). A message whose
+# legacy_key_id is not zero has the old form, which is in tor_rend.bgn.
 format IntroducelCell:
-    auth_key_id :[32]u8
-    enc_key_id :[32]u8
+    legacy_key_id :[20]u8
+    legacy_key_id == "\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0"
+    auth_key_type :u8
+    auth_key_len :u16
+    auth_key :[auth_key_len]u8
     n_exts :u8
     exts :[n_exts]IntroducelCellExtension
-    encrypted_data :[..]u8
+    # ENCRYPTED, in the form of the hs-ntor handshake (Encryption handshake: hs-ntor)
+    client_pk :[32]u8
+    encrypted_data :[..]u8 # EncryptedIntroCell
+    mac :[32]u8
 
 format IntroducelCellExtension:
     type :u8
@@ -78,22 +86,19 @@ format IntroduceAckCellExtension:
 
 enum OnionKeyType:
     :u8
-    tap_key = 0x01
-    ntor_key = 0x02
+    ntor = 0x01
 
 prop220 ::= config.import("tor_prop220.bgn")
 
+# the plaintext of encrypted_data (rend-spec v3, Processing an INTRODUCE2 message)
 format EncryptedIntroCell:
     rend_cookie :[20]u8
     n_exts :u8
     exts :[n_exts]IntroducelCellExtension
     onion_key_type :OnionKeyType
-    match onion_key_type:
-        OnionKeyType.tap_key:
-            tap_onion_key :[128]u8
-        OnionKeyType.ntor_key:
-            ntor_onion_key :[32]u8
-        .. => error("unknown onion key type")
+    onion_key_len :u16
+    onion_key_type != OnionKeyType.ntor || onion_key_len == 32
+    onion_key :[onion_key_len]u8
     nspec :u8
     spec :[nspec]prop220.LinkSpecifier
     pad :[..]u8
