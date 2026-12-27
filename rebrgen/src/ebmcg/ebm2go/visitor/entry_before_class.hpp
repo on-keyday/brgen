@@ -1031,15 +1031,11 @@ DEFINE_VISITOR(entry_before) {
             w.writeln("switch e {");
             {
                 auto scope = w.indent_scope();
+                const auto same_value = enum_members_of_same_value(ectx, ectx.enum_decl);
                 for (auto& member_ref : ectx.enum_decl.members.container) {
                     MAYBE(member, ectx.get_field<"enum_member_decl">(member_ref));
-                    // `B = A` has A's value; a second case for it is a duplicate, so the
-                    // value keeps the name of the member it was defined from.
-                    if (!is_nil(member.value)) {
-                        MAYBE(value, ctx.get(member.value));
-                        if (value.body.kind == ebm::ExpressionKind::IDENTIFIER && ctx.get_field<"enum_member_decl">(from_weak(*value.body.id()))) {
-                            continue;
-                        }
+                    if (same_value.contains(get_id(member_ref))) {
+                        continue;
                     }
                     w.writeln("case ", name, "_", ectx.identifier(member_ref), ":");
                     if (!is_nil(member.string_repr)) {

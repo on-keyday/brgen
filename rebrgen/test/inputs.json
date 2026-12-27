@@ -14642,5 +14642,29 @@
         "source": "$WORK_DIR/src/test/signed_bits_in_arm.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "enum_same_value_first",
+        "binary": "$WORK_DIR/test/binary_data/enum_member_alias/enum_same_value_first.dat",
+        "format_name": "EnumSameValue",
+        "source": "$WORK_DIR/src/test/enum_member_alias.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "enum_same_value_four",
+        "binary": "$WORK_DIR/test/binary_data/enum_member_alias/enum_same_value_four.dat",
+        "format_name": "EnumSameValue",
+        "source": "$WORK_DIR/src/test/enum_member_alias.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "enum_same_value_five",
+        "binary": "$WORK_DIR/test/binary_data/enum_member_alias/enum_same_value_five.dat",
+        "format_name": "EnumSameValue",
+        "source": "$WORK_DIR/src/test/enum_member_alias.bgn",
+        "failure_case": false,
+        "hex": true
     }
 ]

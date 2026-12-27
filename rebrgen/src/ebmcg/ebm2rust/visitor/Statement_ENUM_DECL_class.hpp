@@ -89,7 +89,11 @@ DEFINE_VISITOR(Statement_ENUM_DECL) {
         std::string repr;  // escaped display string
     };
     std::vector<MemberRepr> reprs;
+    const auto same_value = enum_members_of_same_value(ctx, ctx.enum_decl);
     for (auto& member_ref : ctx.enum_decl.members.container) {
+        if (same_value.contains(get_id(member_ref))) {
+            continue;  // a second arm for the value cannot be reached
+        }
         auto member_name = ctx.identifier(member_ref);
         MAYBE(member_stmt, ctx.get(member_ref));
         auto emd = member_stmt.body.enum_member_decl();

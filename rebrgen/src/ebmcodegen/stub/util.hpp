@@ -1274,6 +1274,80 @@ namespace ebmcodegen::util {
         return !range || !range_of_bits(size->value(), to_signed).contains(*range);
     }
 
+    // The value of a constant expression of integers. Gives nothing if it is not one.
+    std::optional<__int128> constant_value_of(auto&& ctx, ebm::ExpressionRef ref) {
+        auto expr = ctx.get(ref);
+        if (!expr) {
+            return std::nullopt;
+        }
+        if (auto id = expr->body.id()) {
+            // `B = A` in an enum, or a constant defined elsewhere
+            if (auto member = ctx.template get_field<"enum_member_decl">(*id)) {
+                return !is_nil(member->value) ? constant_value_of(ctx, member->value) : std::nullopt;
+            }
+            auto var = ctx.template get_field<"var_decl">(*id);
+            return var && var->decl_kind() == ebm::VariableDeclKind::CONSTANT && !is_nil(var->initial_value) ? constant_value_of(ctx, var->initial_value) : std::nullopt;
+        }
+        if (auto cast = expr->body.type_cast_desc()) {
+            const auto value = constant_value_of(ctx, cast->source_expr);
+            const auto range = integer_range_of(ctx, ref);
+            return value && range && range->contains({.min = *value, .max = *value}) ? value : std::nullopt;
+        }
+        if (auto bop = expr->body.bop()) {
+            const auto left = constant_value_of(ctx, *expr->body.left());
+            const auto right = constant_value_of(ctx, *expr->body.right());
+            if (!left || !right) {
+                return std::nullopt;
+            }
+            if (*left >= 0 && *right >= 0) {
+                switch (*bop) {
+                    case ebm::BinaryOp::bit_and:
+                        return *left & *right;
+                    case ebm::BinaryOp::bit_or:
+                        return *left | *right;
+                    case ebm::BinaryOp::bit_xor:
+                        return *left ^ *right;
+                    case ebm::BinaryOp::right_shift:
+                        return *right < 100 ? *left >> int(*right) : 0;
+                    case ebm::BinaryOp::div:
+                        return *right != 0 ? std::optional(*left / *right) : std::nullopt;
+                    case ebm::BinaryOp::mod:
+                        return *right != 0 ? std::optional(*left % *right) : std::nullopt;
+                    default:
+                        break;
+                }
+            }
+        }
+        // the operators that keep a single value a single value in integer_range_of
+        const auto range = integer_range_of(ctx, ref);
+        return range && range->min == range->max ? std::optional(range->min) : std::nullopt;
+    }
+
+    // The members of an enum that have the value of an earlier one, with that one. The value has the
+    // name that was written first; many languages refuse a second case, or a second member, for it.
+    std::unordered_map<std::uint64_t, ebm::StatementRef> enum_members_of_same_value(auto&& ctx, const ebm::EnumDecl& decl) {
+        std::unordered_map<std::uint64_t, ebm::StatementRef> result;
+        std::vector<std::pair<__int128, ebm::StatementRef>> first;
+        for (auto& member_ref : decl.members.container) {
+            auto member = ctx.template get_field<"enum_member_decl">(member_ref);
+            if (!member || is_nil(member->value)) {
+                continue;
+            }
+            const auto value = constant_value_of(ctx, member->value);
+            if (!value) {
+                continue;
+            }
+            auto found = std::ranges::find(first, *value, [](auto& f) { return f.first; });
+            if (found != first.end()) {
+                result.emplace(get_id(member_ref), found->second);
+            }
+            else {
+                first.emplace_back(*value, member_ref);
+            }
+        }
+        return result;
+    }
+
     // The low bits of a cast like u4(x), which a cast to the integer that stores it does not take
     std::optional<std::uint64_t> mask_of_cast(auto&& ctx) {
         auto target = ctx.get(ctx.type);

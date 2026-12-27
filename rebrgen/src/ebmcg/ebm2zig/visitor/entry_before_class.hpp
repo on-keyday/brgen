@@ -359,21 +359,13 @@ DEFINE_VISITOR(entry_before) {
         }
         {
             auto scope = w.indent_scope();
-            std::unordered_map<std::string, std::string> member_of_value;
+            const auto same_value = enum_members_of_same_value(ectx, ectx.enum_decl);
             CodeWriter constants;
             size_t tags = 0;
             for (auto& member_ref : ectx.enum_decl.members.container) {
-                MAYBE(member_decl, ectx.get_field<"enum_member_decl">(member_ref));
-                if (!is_nil(member_decl.value)) {
-                    *in_enum_member = true;
-                    const auto leave = futils::helper::defer([&] { *in_enum_member = false; });
-                    MAYBE(value, ectx.visit(member_decl.value));
-                    auto member_name = std::string(ectx.identifier(member_ref));
-                    auto [first, added] = member_of_value.try_emplace(value.to_string(), member_name);
-                    if (!added) {
-                        constants.writeln("pub const ", member_name, ": ", name, " = .", first->second, ";");
-                        continue;
-                    }
+                if (auto first = same_value.find(get_id(member_ref)); first != same_value.end()) {
+                    constants.writeln("pub const ", ectx.identifier(member_ref), ": ", name, " = .", ectx.identifier(first->second), ";");
+                    continue;
                 }
                 MAYBE(member, ectx.visit(member_ref));
                 w.write(member.to_writer());
