@@ -6002,5 +6002,13 @@
                 "expect_hex": "a00a"
             }
         ]
+    },
+    {
+        "name": "bgp_update_withdrawn_routes",
+        "binary": "$WORK_DIR/test/binary_data/bgp_update/withdrawn_routes.dat",
+        "format_name": "BGPPacket",
+        "source": "$WORK_DIR/../example/bgp.bgn",
+        "failure_case": false,
+        "hex": true
     }
 ]

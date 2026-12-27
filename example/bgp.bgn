@@ -57,7 +57,8 @@ format BGPOption:
         .. => data :[len]u8
 
 format WithdrawnRoute:
-    bits :u16
+    # <length, prefix>: the length is 1 octet, in bits (RFC 4271 4.3)
+    bits :u8
     in_byte ::= (bits + 7) / 8
     prefix :[..]u8(input=input.subrange(in_byte))
 
