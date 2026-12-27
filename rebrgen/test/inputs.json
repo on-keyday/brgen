@@ -14242,5 +14242,117 @@
         "source": "$WORK_DIR/../example/ebml.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "woff2_file",
+        "binary": "$WORK_DIR/test/binary_data/woff2/woff2_file.dat",
+        "format_name": "Woff2File",
+        "source": "$WORK_DIR/../example/woff2.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "woff2_null_transform",
+        "binary": "$WORK_DIR/test/binary_data/woff2/woff2_null_transform.dat",
+        "format_name": "Woff2File",
+        "source": "$WORK_DIR/../example/woff2.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "woff2_collection",
+        "binary": "$WORK_DIR/test/binary_data/woff2/woff2_collection.dat",
+        "format_name": "Woff2File",
+        "source": "$WORK_DIR/../example/woff2.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "woff2_base128_max",
+        "binary": "$WORK_DIR/test/binary_data/woff2/woff2_base128_max.dat",
+        "format_name": "UIntBase128",
+        "source": "$WORK_DIR/../example/woff2.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "woff2_wrong_base128_zero",
+        "binary": "$WORK_DIR/test/binary_data/woff2/woff2_wrong_base128_zero.dat",
+        "format_name": "UIntBase128",
+        "source": "$WORK_DIR/../example/woff2.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "woff2_wrong_base128_large",
+        "binary": "$WORK_DIR/test/binary_data/woff2/woff2_wrong_base128_large.dat",
+        "format_name": "UIntBase128",
+        "source": "$WORK_DIR/../example/woff2.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "woff2_wrong_base128_long",
+        "binary": "$WORK_DIR/test/binary_data/woff2/woff2_wrong_base128_long.dat",
+        "format_name": "UIntBase128",
+        "source": "$WORK_DIR/../example/woff2.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "woff2_wrong_transform",
+        "binary": "$WORK_DIR/test/binary_data/woff2/woff2_wrong_transform.dat",
+        "format_name": "Woff2File",
+        "source": "$WORK_DIR/../example/woff2.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "woff2_wrong_loca_length",
+        "binary": "$WORK_DIR/test/binary_data/woff2/woff2_wrong_loca_length.dat",
+        "format_name": "Woff2File",
+        "source": "$WORK_DIR/../example/woff2.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "woff2_wrong_loca_transform",
+        "binary": "$WORK_DIR/test/binary_data/woff2/woff2_wrong_loca_transform.dat",
+        "format_name": "Woff2File",
+        "source": "$WORK_DIR/../example/woff2.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "woff2_wrong_order",
+        "binary": "$WORK_DIR/test/binary_data/woff2/woff2_wrong_order.dat",
+        "format_name": "Woff2File",
+        "source": "$WORK_DIR/../example/woff2.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "woff2_wrong_collection_index",
+        "binary": "$WORK_DIR/test/binary_data/woff2/woff2_wrong_collection_index.dat",
+        "format_name": "Woff2File",
+        "source": "$WORK_DIR/../example/woff2.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "woff2_wrong_padding",
+        "binary": "$WORK_DIR/test/binary_data/woff2/woff2_wrong_padding.dat",
+        "format_name": "Woff2File",
+        "source": "$WORK_DIR/../example/woff2.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "woff2_wrong_length",
+        "binary": "$WORK_DIR/test/binary_data/woff2/woff2_wrong_length.dat",
+        "format_name": "Woff2File",
+        "source": "$WORK_DIR/../example/woff2.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]

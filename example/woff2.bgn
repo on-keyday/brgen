@@ -1,6 +1,6 @@
 # source: W3C WOFF2 Recommendation (https://www.w3.org/TR/WOFF2/)
-# scope: WOFF2 48-byte file header + TableDirectoryEntry framing
-# out-of-scope: UIntBase128 variable-length integer (1-5 bytes, 7 bits per byte, MSB=continuation — same shape as LEB128 but BIG-ENDIAN like ASN.1 BER length octets); brotli-compressed table data block; glyf/loca transform (Version 3) processing; optional metadata XML (brotli-compressed, 4-byte-aligned); optional private data block; WOFF2 reserved tag index table mapping tag indices 0..62 to well-known sfnt table tags
+# scope: WOFF2 48-byte file header, table directory, collection directory, and the blocks of the file
+# out-of-scope: contents of the brotli-compressed table data block; glyf/loca transform processing; optional metadata XML (brotli-compressed)
 # note: WOFF2 is BIG-ENDIAN throughout. TableDirectoryEntry's `flags` byte packs a 2-bit transform-version number (high bits) and a 6-bit tag index (low bits); value 0x3F means the tag is explicit (4 bytes follow), otherwise the tag is looked up from the well-known table index.
 config.url = "https://www.w3.org/TR/WOFF2/"
 input.endian = config.endian.big
@@ -13,8 +13,7 @@ format Woff2Header:
     flavor :u32                              # "sfnt version": 0x00010000 TTF, 0x4F54544F ("OTTO") CFF/OpenType
     length :u32                              # total WOFF2 file size
     num_tables :u16
-    reserved :u16                            # MUST be 0
-    reserved == 0
+    reserved :u16                            # 0; a decoder must not reject another value
     total_sfnt_size :u32                     # uncompressed original font size
     total_compressed_size :u32               # brotli-compressed table data blob size
     major_version :u16
@@ -27,7 +26,227 @@ format Woff2Header:
 
 format Woff2TableDirectoryEntryFlags:
     # 1-byte flags: 2-bit transform version (high) + 6-bit tag index (low).
-    # transform_version != 0 means a table-type-specific transform is applied; transformLength field follows origLength.
+    # The null transform is version 3 for glyf and loca, and version 0 for the other tables.
     # tag_index == 0x3F means the 4-byte tag is explicit (follows the flags byte).
     transform_version :u2
     tag_index :u6
+
+TAG_GLYF ::= 0x676C7966
+TAG_LOCA ::= 0x6C6F6361
+TAG_HMTX ::= 0x686D7478
+FLAVOR_TTCF ::= 0x74746366                  # a font collection
+
+# A number of 1 to 5 octets with 7 bits each. The first octet has the highest bits.
+format UIntBase128:
+    value :u32
+
+    fn encode():
+        shift := u8(0)
+        for shift < 28 && (value >> (shift + 7)) != 0:
+            shift += 7
+        for shift > 0:
+            output.put(u8((value >> shift) & 0x7f) | 0x80)
+            shift -= 7
+        output.put(u8(value & 0x7f))
+
+    fn decode():
+        data := input.get(u8)
+        if data == 0x80:
+            error("UIntBase128 has a leading zero")
+        value = u32(data & 0x7f)
+        count := 1
+        for (data & 0x80) != 0:
+            if count == 5:
+                error("UIntBase128 is longer than 5 octets")
+            if (value & 0xFE000000) != 0:
+                error("UIntBase128 is larger than 32 bits")
+            data = input.get(u8)
+            value = (value << 7) | u32(data & 0x7f)
+            count += 1
+
+    fn size() -> u64:
+        n := u64(1)
+        rest := value >> 7
+        for rest != 0:
+            n += 1
+            rest >>= 7
+        return n
+
+# A number of 1 to 3 octets. The same number can have more than one form.
+format UInt255:
+    code :u8
+    if code == 253:
+        word :u16
+    elif code >= 254:
+        low :u8
+
+    fn value() -> u16:
+        if code == 253:
+            return word
+        if code == 254:
+            return u16(low) + 506
+        if code == 255:
+            return u16(low) + 253
+        return u16(code)
+
+    fn size() -> u64:
+        if code == 253:
+            return 3
+        if code >= 254:
+            return 2
+        return 1
+
+# 0: null transform, 1: transformed, 2: unknown
+fn transformKind(version :u8, index :u8, tag :u32) -> u8:
+    is_glyf_or_loca := index == 10 || index == 11 || (index == 63 && (tag == TAG_GLYF || tag == TAG_LOCA))
+    if is_glyf_or_loca:
+        if version == 3:
+            return 0
+        if version == 0:
+            return 1
+        return 2
+    if version == 0:
+        return 0
+    if version == 1 && (index == 3 || (index == 63 && tag == TAG_HMTX)):
+        return 1
+    return 2
+
+format Woff2TableDirectoryEntry:
+    flags :Woff2TableDirectoryEntryFlags
+    if flags.tag_index == 63:
+        tag :u32
+
+    fn entryKind() -> u8:
+        if flags.tag_index == 63:
+            return transformKind(u8(flags.transform_version), 63, u32(tag))
+        return transformKind(u8(flags.transform_version), u8(flags.tag_index), 0)
+
+    orig_length :UIntBase128
+    if entryKind() == 1:
+        transform_length :UIntBase128
+    entryKind() != 2                         # an unknown transform
+
+    fn size() -> u64:
+        n := orig_length.size() + 1
+        if flags.tag_index == 63:
+            n += 4
+        if entryKind() == 1:
+            n += transform_length.size()
+        return n
+
+    fn isLoca() -> bool:
+        if flags.tag_index == 63:
+            return u32(tag) == TAG_LOCA
+        return flags.tag_index == 11
+
+    fn isGlyf() -> bool:
+        if flags.tag_index == 63:
+            return u32(tag) == TAG_GLYF
+        return flags.tag_index == 10
+
+    fn isTransformedLocaEmpty() -> bool:
+        if isLoca() == true && entryKind() == 1:
+            return transform_length.value == 0
+        return true
+    isTransformedLocaEmpty() == true
+
+format Woff2CollectionFontEntry:
+    num_tables :UInt255
+    flavor :u32
+    index :[num_tables.value()]UInt255       # indices into the table directory
+
+    fn isIndexInRange(limit :u16) -> bool:
+        for i in index.length:
+            if index[i].value() >= limit:
+                return false
+        return true
+
+    fn size() -> u64:
+        n := num_tables.size() + 4
+        for i in index.length:
+            n += index[i].size()
+        return n
+
+format Woff2CollectionDirectory:
+    version :u32                             # version of the TTC header
+    num_fonts :UInt255
+    fonts :[num_fonts.value()]Woff2CollectionFontEntry
+
+    fn isIndexInRange(limit :u16) -> bool:
+        for i in fonts.length:
+            if fonts[i].isIndexInRange(limit) == false:
+                return false
+        return true
+
+    fn size() -> u64:
+        n := num_fonts.size() + 4
+        for i in fonts.length:
+            n += fonts[i].size()
+        return n
+
+fn isZero(data :[]u8) -> bool:
+    for i in data.length:
+        if data[i] != 0:
+            return false
+    return true
+
+# A whole file
+format Woff2File:
+    header :Woff2Header
+    tables :[header.num_tables]Woff2TableDirectoryEntry
+    if header.flavor == FLAVOR_TTCF:
+        collection :Woff2CollectionDirectory
+        collection.isIndexInRange(header.num_tables) == true
+    compressed_data :[header.total_compressed_size]u8
+
+    fn dataEnd() -> u64:
+        # the offset of the octet after compressed_data
+        n := u64(header.total_compressed_size) + 48
+        for i in tables.length:
+            n += tables[i].size()
+        if header.flavor == FLAVOR_TTCF:
+            n += collection.size()
+        return n
+
+    fn metaEnd() -> u64:
+        if header.meta_length != 0:
+            return u64(header.meta_offset) + u64(header.meta_length)
+        return dataEnd()
+
+    fn privEnd() -> u64:
+        if header.priv_length != 0:
+            return u64(header.priv_offset) + u64(header.priv_length)
+        return metaEnd()
+
+    # Each block that follows begins at a multiple of 4 octets
+    if header.meta_length != 0:
+        meta_padding :[(4 - dataEnd() % 4) % 4]u8
+        isZero(meta_padding) == true
+        u64(header.meta_offset) == (dataEnd() + 3) / 4 * 4
+        meta :[header.meta_length]u8
+    if header.priv_length != 0:
+        priv_padding :[(4 - metaEnd() % 4) % 4]u8
+        isZero(priv_padding) == true
+        u64(header.priv_offset) == (metaEnd() + 3) / 4 * 4
+        priv :[header.priv_length]u8
+    end_padding :[..]u8
+    end_padding.length <= 3 && isZero(end_padding) == true
+    header.priv_length == 0 || end_padding.length == 0
+    privEnd() + end_padding.length == u64(header.length)
+
+    fn isOrdered() -> bool:
+        # each loca follows its glyf, and both have the transform or both do not
+        pending := u8(2)
+        for i in tables.length:
+            if tables[i].isGlyf() == true:
+                if pending != 2:
+                    return false
+                pending = tables[i].entryKind()
+            elif tables[i].isLoca() == true:
+                if pending == 2 || pending != tables[i].entryKind():
+                    return false
+                pending = 2
+            elif pending != 2 && header.flavor == FLAVOR_TTCF:
+                return false                 # in a collection, loca is the next table
+        return pending == 2
+    isOrdered() == true
