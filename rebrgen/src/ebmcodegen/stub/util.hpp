@@ -2789,4 +2789,87 @@ namespace ebmcodegen::util {
         return {};
     }
 
+    // The type of the value of an expression: a cast to an optional is not written, and the value
+    // is of the type before it
+    ebmgen::expected<ebm::TypeRef> effective_type(auto&& ctx, const ebm::ExpressionRef& ref) {
+        MAYBE(expr, ctx.get(ref));
+        if (expr.body.kind == ebm::ExpressionKind::OPTIONAL_OF || expr.body.kind == ebm::ExpressionKind::ADDRESS_OF) {
+            MAYBE(target, expr.body.target_expr());
+            return effective_type(ctx, target);
+        }
+        if (auto desc = expr.body.type_cast_desc(); desc && !desc->cast_call()) {
+            MAYBE(to, ctx.get(expr.body.type));
+            MAYBE(from, ctx.get(desc->from_type));
+            if (to.body.kind == ebm::TypeKind::OPTIONAL && from.body.kind != ebm::TypeKind::OPTIONAL) {
+                return desc->from_type;
+            }
+        }
+        return expr.body.type;
+    }
+
+    // The name of a getter: a field of the format of the same name (a union member of the same
+    // name as a field) makes it `name_`
+    std::string accessor_name(auto&& ctx, const ebm::StatementRef& format, std::string name) {
+        auto decl = ctx.template get_field<"struct_decl">(format);
+        if (!decl) {
+            return name;
+        }
+        for (auto& f : decl->fields.container) {
+            if (ctx.get_kind(f) == ebm::StatementKind::FIELD_DECL && ctx.identifier(f) == name) {
+                return name + "_";
+            }
+        }
+        return name;
+    }
+
+    // The element type of an array type, if it is one
+    std::optional<ebm::TypeRef> element_type_of(auto&& ctx, const ebm::TypeRef& type_ref) {
+        auto type = ctx.get(type_ref);
+        if (!type || (type->body.kind != ebm::TypeKind::ARRAY && type->body.kind != ebm::TypeKind::VECTOR)) {
+            return std::nullopt;
+        }
+        if (auto elem = type->body.element_type()) {
+            return *elem;
+        }
+        return std::nullopt;
+    }
+
+    // The value of a member of an enum, as the code of the language: a member whose value is
+    // another member has the value of it
+    ebmgen::expected<std::string> enum_member_value(auto&& ctx, ebm::StatementRef member_ref) {
+        MAYBE(member, ctx.template get_field<"enum_member_decl">(member_ref));
+        MAYBE(value, ctx.get(member.value));
+        if (value.body.kind == ebm::ExpressionKind::IDENTIFIER) {
+            MAYBE(id, value.body.id());
+            if (ctx.template get_field<"enum_member_decl">(from_weak(id))) {
+                return enum_member_value(ctx, from_weak(id));
+            }
+        }
+        if (value.body.kind == ebm::ExpressionKind::ENUM_MEMBER) {
+            MAYBE(m, value.body.member());
+            MAYBE(m_expr, ctx.get(m));
+            if (auto id = m_expr.body.id()) {
+                return enum_member_value(ctx, from_weak(*id));
+            }
+        }
+        MAYBE(s, ctx.visit(member.value));
+        return s.to_string();
+    }
+
+    // The enum of a type, if it is an enum type
+    ebmgen::expected<std::optional<ebm::StatementRef>> enum_of(auto&& ctx, const ebm::TypeRef& type_ref) {
+        MAYBE(type, ctx.get(type_ref));
+        if (type.body.kind != ebm::TypeKind::ENUM) {
+            return std::nullopt;
+        }
+        MAYBE(id, type.body.id());
+        return from_weak(id);
+    }
+
+    // u64, or a count or a length (usize), which is unsigned too: a u64 cast to it keeps its bits
+    inline bool is_u64(const ebm::Type& t) {
+        auto size = t.body.size();
+        return t.body.kind == ebm::TypeKind::USIZE || (t.body.kind == ebm::TypeKind::UINT && size && size->value() == 64);
+    }
+
 }  // namespace ebmcodegen::util

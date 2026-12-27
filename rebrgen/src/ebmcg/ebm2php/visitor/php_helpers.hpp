@@ -126,28 +126,6 @@ namespace CODEGEN_NAMESPACE {
         MAYBE(s, ctx.visit(target));
         return s.to_string();
     }
-    // The value of a member of an enum: a member whose value is another member has the value of it
-    template <typename Ctx>
-    expected<std::string> php_enum_member_value(Ctx& ctx, ebm::StatementRef member_ref) {
-        MAYBE(member, ctx.template get_field<"enum_member_decl">(member_ref));
-        MAYBE(value, ctx.get(member.value));
-        if (value.body.kind == ebm::ExpressionKind::IDENTIFIER) {
-            MAYBE(id, value.body.id());
-            if (ctx.template get_field<"enum_member_decl">(from_weak(id))) {
-                return php_enum_member_value(ctx, from_weak(id));
-            }
-        }
-        if (value.body.kind == ebm::ExpressionKind::ENUM_MEMBER) {
-            MAYBE(m, value.body.member());
-            MAYBE(m_expr, ctx.get(m));
-            if (auto id = m_expr.body.id()) {
-                return php_enum_member_value(ctx, from_weak(*id));
-            }
-        }
-        MAYBE(s, ctx.visit(member.value));
-        return s.to_string();
-    }
-
     template <typename Ctx>
     expected<bool> php_is_backed_enum(Ctx& ctx, ebm::StatementRef enum_ref) {
         auto& cache = ctx.config().backed_enums;
@@ -158,7 +136,7 @@ namespace CODEGEN_NAMESPACE {
         std::unordered_set<std::string> values;
         bool backed = true;
         for (auto& m : decl.members.container) {
-            MAYBE(v, php_enum_member_value(ctx, m));
+            MAYBE(v, enum_member_value(ctx, m));
             if (!values.insert(v).second) {
                 backed = false;
             }
@@ -189,12 +167,6 @@ namespace CODEGEN_NAMESPACE {
             return value;
         }
         return std::format("Bgn::enum({}::class, {})", ctx.identifier(*backed), value);
-    }
-
-    inline bool php_is_u64(const ebm::Type& t) {
-        auto size = t.body.size();
-        // a count or a length (usize) is unsigned too
-        return t.body.kind == ebm::TypeKind::USIZE || (t.body.kind == ebm::TypeKind::UINT && size && size->value() == 64);
     }
 
 }  // namespace CODEGEN_NAMESPACE

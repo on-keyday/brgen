@@ -119,25 +119,6 @@ namespace CODEGEN_NAMESPACE {
         return kept;
     }
 
-    // The type of the value of an expression: a cast to an optional is not written, and the value
-    // is of the type before it
-    template <typename Ctx>
-    expected<ebm::TypeRef> dart_effective_type(Ctx& ctx, const ebm::ExpressionRef& ref) {
-        MAYBE(expr, ctx.get(ref));
-        if (expr.body.kind == ebm::ExpressionKind::OPTIONAL_OF || expr.body.kind == ebm::ExpressionKind::ADDRESS_OF) {
-            MAYBE(target, expr.body.target_expr());
-            return dart_effective_type(ctx, target);
-        }
-        if (auto desc = expr.body.type_cast_desc(); desc && !desc->cast_call()) {
-            MAYBE(to, ctx.get(expr.body.type));
-            MAYBE(from, ctx.get(desc->from_type));
-            if (to.body.kind == ebm::TypeKind::OPTIONAL && from.body.kind != ebm::TypeKind::OPTIONAL) {
-                return desc->from_type;
-            }
-        }
-        return expr.body.type;
-    }
-
     // A value of an expression of the type `from`, as a value kept as the type `to`: its low bits,
     // as a cast of .bgn takes them. A value that is not set is an error where one is needed.
     template <typename Ctx>
@@ -186,19 +167,6 @@ namespace CODEGEN_NAMESPACE {
         }
     }
 
-    // The element type of an array type, if it is one
-    template <typename Ctx>
-    std::optional<ebm::TypeRef> dart_element_type(Ctx& ctx, const ebm::TypeRef& type_ref) {
-        auto type = ctx.get(type_ref);
-        if (!type || (type->body.kind != ebm::TypeKind::ARRAY && type->body.kind != ebm::TypeKind::VECTOR)) {
-            return std::nullopt;
-        }
-        if (auto elem = type->body.element_type()) {
-            return *elem;
-        }
-        return std::nullopt;
-    }
-
     // An array of bytes is a Uint8List
     template <typename Ctx>
     bool dart_is_bytes(Ctx& ctx, const ebm::TypeRef& type_ref) {
@@ -209,22 +177,6 @@ namespace CODEGEN_NAMESPACE {
     bool dart_is_bytes_expr(Ctx& ctx, const ebm::ExpressionRef& ref) {
         auto expr = ctx.get(ref);
         return expr && dart_is_bytes(ctx, expr->body.type);
-    }
-
-    // The name of a getter property: a field of the format of the same name (a union member of
-    // the same name as a field) makes it `name_`
-    template <typename Ctx>
-    std::string dart_accessor_name(Ctx& ctx, const ebm::StatementRef& format, std::string name) {
-        auto decl = ctx.template get_field<"struct_decl">(format);
-        if (!decl) {
-            return name;
-        }
-        for (auto& f : decl->fields.container) {
-            if (ctx.get_kind(f) == ebm::StatementKind::FIELD_DECL && ctx.identifier(f) == name) {
-                return name + "_";
-            }
-        }
-        return name;
     }
 
     // A field and an element of an array (a variable is not one)
@@ -308,28 +260,6 @@ namespace CODEGEN_NAMESPACE {
         return s.to_string();
     }
 
-    // The value of a member of an enum: a member whose value is another member has the value of it
-    template <typename Ctx>
-    expected<std::string> dart_enum_member_value(Ctx& ctx, ebm::StatementRef member_ref) {
-        MAYBE(member, ctx.template get_field<"enum_member_decl">(member_ref));
-        MAYBE(value, ctx.get(member.value));
-        if (value.body.kind == ebm::ExpressionKind::IDENTIFIER) {
-            MAYBE(id, value.body.id());
-            if (ctx.template get_field<"enum_member_decl">(from_weak(id))) {
-                return dart_enum_member_value(ctx, from_weak(id));
-            }
-        }
-        if (value.body.kind == ebm::ExpressionKind::ENUM_MEMBER) {
-            MAYBE(m, value.body.member());
-            MAYBE(m_expr, ctx.get(m));
-            if (auto id = m_expr.body.id()) {
-                return dart_enum_member_value(ctx, from_weak(*id));
-            }
-        }
-        MAYBE(s, ctx.visit(member.value));
-        return s.to_string();
-    }
-
     // The type of the value of an enum
     template <typename Ctx>
     expected<std::string> dart_enum_raw_type(Ctx& ctx, ebm::StatementRef enum_ref) {
@@ -341,20 +271,10 @@ namespace CODEGEN_NAMESPACE {
         return base.to_string();
     }
 
-    template <typename Ctx>
-    expected<std::optional<ebm::StatementRef>> dart_enum_of(Ctx& ctx, const ebm::TypeRef& type_ref) {
-        MAYBE(type, ctx.get(type_ref));
-        if (type.body.kind != ebm::TypeKind::ENUM) {
-            return std::nullopt;
-        }
-        MAYBE(id, type.body.id());
-        return from_weak(id);
-    }
-
     // The enum of the type from an int
     template <typename Ctx>
     expected<std::string> dart_int_to_enum(Ctx& ctx, const ebm::TypeRef& type_ref, std::string_view v) {
-        MAYBE(e, dart_enum_of(ctx, type_ref));
+        MAYBE(e, enum_of(ctx, type_ref));
         if (!e) {
             return std::string(v);
         }
@@ -363,12 +283,6 @@ namespace CODEGEN_NAMESPACE {
 
     inline std::string dart_enum_to_int(std::string_view v) {
         return std::format("({}).value", v);
-    }
-
-    inline bool dart_is_u64(const ebm::Type& t) {
-        auto size = t.body.size();
-        // a count or a length (usize) is unsigned too: a u64 cast to it keeps its bits
-        return t.body.kind == ebm::TypeKind::USIZE || (t.body.kind == ebm::TypeKind::UINT && size && size->value() == 64);
     }
 
     // The lowered statements of an integer or a float of whole bytes only take or give its bytes one

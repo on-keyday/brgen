@@ -151,7 +151,7 @@ DEFINE_VISITOR(entry_before) {
         MAYBE(right_expr, ctx.get(ctx.right));
         MAYBE(right_type, ctx.get(right_expr.body.type));
         MAYBE(type, ctx.get(ctx.type));
-        const bool u64 = php_is_u64(left_type) || php_is_u64(right_type);
+        const bool u64 = is_u64(left_type) || is_u64(right_type);
         const bool is_float = left_type.body.kind == ebm::TypeKind::FLOAT || right_type.body.kind == ebm::TypeKind::FLOAT;
         const bool is_int = !is_float && (type.body.kind == ebm::TypeKind::INT || type.body.kind == ebm::TypeKind::UINT || type.body.kind == ebm::TypeKind::USIZE);
         // a length or a count (usize) does not come near 2^63
@@ -199,7 +199,7 @@ DEFINE_VISITOR(entry_before) {
                 if (u64) return CODE("Bgn::umod(", l, ", ", r, ")");
                 break;
             case ebm::BinaryOp::right_shift:
-                if (php_is_u64(left_type)) return CODE("Bgn::shr(", l, ", ", r, ")");
+                if (is_u64(left_type)) return CODE("Bgn::shr(", l, ", ", r, ")");
                 break;
             default:
                 break;
@@ -521,7 +521,7 @@ DEFINE_VISITOR(entry_before) {
         {
             auto scope = w.indent_scope();
             for (auto& m : ctx.enum_decl.members.container) {
-                MAYBE(v, php_enum_member_value(ctx, m));
+                MAYBE(v, enum_member_value(ctx, m));
                 w.writeln(backed ? "case " : "public const ", ctx.identifier(m), " = ", v, ";");
             }
         }

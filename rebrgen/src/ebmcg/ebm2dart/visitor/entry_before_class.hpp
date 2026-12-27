@@ -131,7 +131,7 @@ DEFINE_VISITOR(entry_before) {
         MAYBE(right, ctx.visit(ctx.right));
         auto l = left.to_string();
         auto r = right.to_string();
-        const bool u64 = dart_is_u64(left_type) || dart_is_u64(right_type);
+        const bool u64 = is_u64(left_type) || is_u64(right_type);
         const bool is_float = left_type.body.kind == ebm::TypeKind::FLOAT || right_type.body.kind == ebm::TypeKind::FLOAT;
         auto op = [&](std::string_view o) {
             return Result(std::format("({} {} {})", l, o, r));
@@ -180,7 +180,7 @@ DEFINE_VISITOR(entry_before) {
                 if (u64) return Result(std::format("Bgn.umod({}, {})", l, r));
                 return Result(std::format("Bgn.mod({}, {})", l, r));
             case ebm::BinaryOp::right_shift:
-                if (dart_is_u64(left_type)) {
+                if (is_u64(left_type)) {
                     if (shift_literal()) return op(">>>");
                     return Result(std::format("Bgn.shr({}, {})", l, r));
                 }
@@ -427,7 +427,7 @@ DEFINE_VISITOR(entry_before) {
         MAYBE(value, ctx.visit(ctx.value));
         MAYBE(got, ctx.get_writer());
         w.write(std::move(got.get()));
-        MAYBE(value_type, dart_effective_type(ctx, ctx.value));
+        MAYBE(value_type, effective_type(ctx, ctx.value));
         MAYBE(assign, dart_store(ctx, ctx.target, value_type, tidy_condition_brace(value.to_string())));
         w.write(assign);
         return w;
@@ -445,7 +445,7 @@ DEFINE_VISITOR(entry_before) {
         MAYBE(value, ctx.visit(ctx.value));
         MAYBE(target_expr, ctx.get(ctx.target));
         MAYBE(value_expr, ctx.get(ctx.value));
-        auto elem = dart_element_type(ctx, target_expr.body.type);
+        auto elem = element_type_of(ctx, target_expr.body.type);
         std::string v = value.to_string();
         if (dart_is_bytes(ctx, target_expr.body.type)) {
             // a Uint8List does not grow: a new one is made
@@ -498,7 +498,7 @@ DEFINE_VISITOR(entry_before) {
         MAYBE(default_, dart_kept_default(ctx, ctx.field_decl.field_type));
         CodeWriter w;
         MAYBE(field_type, ctx.get(ctx.field_decl.field_type));
-        if (dart_is_u64(field_type)) {
+        if (is_u64(field_type)) {
             w.writeln("/// a u64 as its bits: a value of 2^63 or more is a negative int");
         }
         w.writeln(type.to_writer(), " ", ctx.identifier(), " = ", default_, ";");
@@ -618,7 +618,7 @@ DEFINE_VISITOR(entry_before) {
         const bool as_property = method && getter && ctx.func_decl.params.container.empty() && !ret.empty();
         CodeWriter w;
         if (as_property) {
-            name = dart_accessor_name(ctx, from_weak(ctx.func_decl.parent_format), name);
+            name = accessor_name(ctx, from_weak(ctx.func_decl.parent_format), name);
             w.writeln(ret, " get ", name, " {");
         }
         else {
@@ -680,7 +680,7 @@ DEFINE_VISITOR(entry_before) {
             w.writeln("return;");
             return w;
         }
-        MAYBE(value_type, dart_effective_type(ctx, ctx.value));
+        MAYBE(value_type, effective_type(ctx, ctx.value));
         MAYBE(kept, dart_to_kept(ctx, value_type, fd->return_type, tidy_condition_brace(value.to_string())));
         w.writeln("return ", kept, ";");
         return w;
@@ -698,7 +698,7 @@ DEFINE_VISITOR(entry_before) {
         {
             auto scope = w.indent_scope();
             for (auto& m : ctx.enum_decl.members.container) {
-                MAYBE(v, dart_enum_member_value(ctx, m));
+                MAYBE(v, enum_member_value(ctx, m));
                 w.writeln("static const ", ctx.identifier(m), " = ", name, "(", v, ");");
             }
         }
@@ -967,7 +967,7 @@ DEFINE_VISITOR(entry_before) {
                 MAYBE(base_str, mctx.visit(mctx.base));
                 base = base_str.to_string();
             }
-            std::string call = params.params.empty() ? std::format("{}.{}", base, dart_accessor_name(mctx, from_weak(getter.parent_format), std::string(name))) : std::format("{}.{}({})", base, name, params.state_args);
+            std::string call = params.params.empty() ? std::format("{}.{}", base, accessor_name(mctx, from_weak(getter.parent_format), std::string(name))) : std::format("{}.{}({})", base, name, params.state_args);
             MAYBE(v, dart_to_value(mctx, getter.return_type, call));
             MAYBE(v2, dart_to_value_of(mctx, getter.return_type, mctx.type, v));
             return Result(v2);
@@ -1068,7 +1068,7 @@ DEFINE_VISITOR(entry_before) {
             std::string a = arg_str.to_string();
             if (i < fd->params.container.size()) {
                 MAYBE(param, ctx.template get_field<"param_decl">(fd->params.container[i]));
-                MAYBE(arg_type, dart_effective_type(ctx, arg));
+                MAYBE(arg_type, effective_type(ctx, arg));
                 MAYBE(k, dart_to_kept(ctx, arg_type, param.param_type, a));
                 a = std::move(k);
             }

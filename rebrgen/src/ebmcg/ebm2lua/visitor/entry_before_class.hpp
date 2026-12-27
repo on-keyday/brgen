@@ -119,11 +119,6 @@ DEFINE_VISITOR(entry_before) {
         MAYBE(left_type, ctx.get(left_expr.body.type));
         MAYBE(right_expr, ctx.get(ctx.right));
         MAYBE(right_type, ctx.get(right_expr.body.type));
-        auto is_u64 = [](const ebm::Type& t) {
-            auto size = t.body.size();
-            // a count or a length (usize) is unsigned too
-            return t.body.kind == ebm::TypeKind::USIZE || (t.body.kind == ebm::TypeKind::UINT && size && size->value() == 64);
-        };
         const bool u64 = is_u64(left_type) || is_u64(right_type);
         auto l = left.to_string();
         auto r = right.to_string();
