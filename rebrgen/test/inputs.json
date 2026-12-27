@@ -13970,5 +13970,37 @@
         "source": "$WORK_DIR/../example/capnproto.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "capnproto_stream",
+        "binary": "$WORK_DIR/test/binary_data/capnproto/capnproto_stream.dat",
+        "format_name": "CapnpStreamMessage",
+        "source": "$WORK_DIR/../example/capnproto.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "capnproto_stream_segments",
+        "binary": "$WORK_DIR/test/binary_data/capnproto/capnproto_stream_segments.dat",
+        "format_name": "CapnpStreamMessage",
+        "source": "$WORK_DIR/../example/capnproto.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "capnproto_stream_padding",
+        "binary": "$WORK_DIR/test/binary_data/capnproto/capnproto_stream_padding.dat",
+        "format_name": "CapnpStreamMessage",
+        "source": "$WORK_DIR/../example/capnproto.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "capnproto_wrong_stream_short",
+        "binary": "$WORK_DIR/test/binary_data/capnproto/capnproto_wrong_stream_short.dat",
+        "format_name": "CapnpStreamMessage",
+        "source": "$WORK_DIR/../example/capnproto.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]

@@ -61,7 +61,19 @@ format CapnpSegmentTable:
     if segment_count_minus_one % 2 == 1:
         padding :u32
 
+state CapnpSegmentState:
+    table :CapnpSegmentTable
+    index :u32 # the segment that is being read or written
+
+capnp_segment_state :CapnpSegmentState
+
+format CapnpSegment:
+    data :[u64(capnp_segment_state.table.segment_word_counts[capnp_segment_state.index]) * 8]u8
+    capnp_segment_state.index = capnp_segment_state.index + 1
+
 format CapnpStreamMessage:
     table :CapnpSegmentTable
-    # Segment data follows: segment i occupies table.segment_word_counts[i] * 8 bytes.
-    # FIXME: per-segment variable-length body not expressed declaratively here; consumers iterate segment_word_counts.
+    # Segment i occupies table.segment_word_counts[i] * 8 bytes.
+    capnp_segment_state.table = table
+    capnp_segment_state.index = 0
+    segments :[u64(table.segment_count_minus_one) + 1]CapnpSegment
