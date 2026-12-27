@@ -57,7 +57,21 @@ namespace ebm2rmw {
         return {};
     }
 
-    inline void print_layout(InitialContext& ctx, TmpCodeWriter& w, ObjectRef ref, BytesArena* arena = nullptr, const ObjectRef* parent = nullptr, const VariantEvalFn& variant_eval = nullptr) {
+    inline void print_layout(InitialContext& ctx, TmpCodeWriter& w, ObjectRef ref, BytesArena* arena = nullptr, const ObjectRef* parent = nullptr, const VariantEvalFn& variant_eval = nullptr);
+
+    // the place of an object of a format that contains itself
+    inline void print_recursive_object(InitialContext& ctx, TmpCodeWriter& w, ObjectRef place, BytesArena* arena, const VariantEvalFn& variant_eval) {
+        auto slot = decode_uint64(place);
+        if (!slot) {
+            return;
+        }
+        w.write("slot=", std::to_string(*slot), " ");
+        if (arena && *slot > 0 && *slot <= arena->size()) {
+            print_layout(ctx, w, ObjectRef{place.type, futils::view::wvec((*arena)[*slot - 1])}, arena, nullptr, variant_eval);
+        }
+    }
+
+    inline void print_layout(InitialContext& ctx, TmpCodeWriter& w, ObjectRef ref, BytesArena* arena, const ObjectRef* parent, const VariantEvalFn& variant_eval) {
         LayoutAccess access(ctx);
         if (auto detail = access.get_struct_layout_detail(ref.type)) {
             w.writeln("<object of type ", ctx.identifier(detail->struct_ref), "> {");
@@ -75,6 +89,9 @@ namespace ebm2rmw {
                         w.write("size=", std::to_string(res->raw_object.size()), " ");
                         if (type_kind == ebm::TypeKind::STRUCT || type_kind == ebm::TypeKind::STRUCT_UNION) {
                             print_layout(ctx, w, *res, arena, &ref, variant_eval);
+                        }
+                        else if (type_kind == ebm::TypeKind::RECURSIVE_STRUCT) {
+                            print_recursive_object(ctx, w, *res, arena, variant_eval);
                         }
                         else if (type_kind == ebm::TypeKind::VARIANT) {
                             auto variant_desc = ctx.get_field<"variant_desc">(field.type.type);
@@ -95,7 +112,12 @@ namespace ebm2rmw {
                                             for (size_t ei = 0; ei < count; ei++) {
                                                 w.write("[", std::to_string(ei), "]: ");
                                                 auto elem_raw = futils::view::wvec(byte_array).substr(ei * elem_layout->size, elem_layout->size);
-                                                print_layout(ctx, w, ObjectRef{elem_layout->type, elem_raw}, arena, nullptr, variant_eval);
+                                                if (is_recursive_struct(ctx, elem_layout->type)) {
+                                                    print_recursive_object(ctx, w, ObjectRef{elem_layout->type, elem_raw}, arena, variant_eval);
+                                                }
+                                                else {
+                                                    print_layout(ctx, w, ObjectRef{elem_layout->type, elem_raw}, arena, nullptr, variant_eval);
+                                                }
                                                 w.writeln();
                                             }
                                             w.write("]");
@@ -354,6 +376,21 @@ namespace ebm2rmw {
             bytes_arena_usage += element_size;
             auto elem_place = futils::view::wvec(bytes_arena[actual_index]).substr(bytes_arena[actual_index].size() - element_size, element_size);
             return ObjectRef(element_type, elem_place);
+        }
+
+        // The object that the place refers to; made with zeros when there is none yet
+        ebmgen::expected<ObjectRef> recursive_object(ObjectRef place, size_t size) {
+            MAYBE(index, decode_uint64(place, pointer_size));
+            if (index == 0) {
+                bytes_arena.emplace_back(size);
+                bytes_arena_usage += size;
+                index = bytes_arena.size();  // 1-based index
+                MAYBE_VOID(_, encode_uint64(place, index, pointer_size));
+            }
+            if (index > bytes_arena.size() || bytes_arena[index - 1].size() != size) {
+                return ebmgen::unexpect_error("invalid reference to an object of a recursive format: {} (out of {})", index, bytes_arena.size());
+            }
+            return ObjectRef(place.type, futils::view::wvec(bytes_arena[index - 1]));
         }
 
         ebmgen::expected<futils::view::wvec> get_bytes(ObjectRef& obj_ref, size_t size, ebm::TypeKind type_kind) {
@@ -880,6 +917,18 @@ namespace ebm2rmw {
                             ObjectRef vector(instr.type_info, futils::view::wvec(bytes_arena.emplace_back(pointer_size)));
                             MAYBE_VOID(encoded, encode_uint64(vector, index, pointer_size));
                             stack_push(Value{vector});
+                        }
+                        if (instr.scratch & recursive_object_flag) {
+                            if (stack.empty()) [[unlikely]] {
+                                return ebmgen::unexpect_error("stack underflow on the place of an object");
+                            }
+                            auto place = stack_pop();
+                            place.unref();
+                            if (!std::holds_alternative<ObjectRef>(place.value)) [[unlikely]] {
+                                return ebmgen::unexpect_error("the place of an object is not a reference: {}", instr.str_repr);
+                            }
+                            MAYBE(object, recursive_object(std::get<ObjectRef>(place.value), instr.scratch & 0xffffffff));
+                            stack_push(Value{object});
                         }
                         if (instr.scratch & int_type_flag) {
                             if (stack.empty()) [[unlikely]] {
@@ -1626,7 +1675,12 @@ namespace ebm2rmw {
                             return ebmgen::unexpect_error("VECTOR_PUSH target is not an object");
                         }
                         auto vec_ptr = std::get<ObjectRef>(val.value);
-                        MAYBE(elem_place, vector_alloc_back(ctx, vec_ptr, instr.scratch, instr.type_info));
+                        const bool is_recursive = instr.scratch & recursive_object_flag;
+                        MAYBE(elem_place, vector_alloc_back(ctx, vec_ptr, is_recursive ? pointer_size : instr.scratch, instr.type_info));
+                        if (is_recursive) {
+                            MAYBE(object, recursive_object(elem_place, instr.scratch & 0xffffffff));
+                            elem_place = object;
+                        }
                         if (std::holds_alternative<std::uint64_t>(elem_val.value)) {
                             auto int_val = std::get<std::uint64_t>(elem_val.value);
                             MAYBE_VOID(_, encode_uint64(elem_place, int_val, false));

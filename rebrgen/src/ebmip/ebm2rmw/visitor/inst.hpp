@@ -48,6 +48,10 @@ namespace ebm2rmw {
     constexpr std::uint64_t float_conversion_to_int = std::uint64_t(1) << 38;
     constexpr std::uint64_t float_conversion_signed = std::uint64_t(1) << 39;  // the integer is signed
 
+    // In the scratch of a NOP and of VECTOR_PUSH: the place on the top of the stack, or the new
+    // element, is the one of a format that contains itself. The lower 32 bits are the size of its object.
+    constexpr std::uint64_t recursive_object_flag = std::uint64_t(1) << 40;
+
     // the widths in bits of the operands and of the result
     constexpr std::uint64_t operand_widths(std::uint64_t first, std::uint64_t second, std::uint64_t result = 0) {
         return first << 8 | second << 16 | result << 24;

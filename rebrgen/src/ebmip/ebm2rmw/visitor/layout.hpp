@@ -4,6 +4,7 @@
 #include "../codegen.hpp"
 #include "binary/flags.h"
 #include "ebm/extended_binary_module.hpp"
+#include "helper/defer.h"
 
 namespace std {
     template <>
@@ -78,6 +79,16 @@ namespace ebm2rmw {
         friend struct LayoutAccess;
 
        public:
+        // The formats that contain themselves whose layout is still to be made: it may need the
+        // layout of the struct that is being analyzed.
+        std::vector<ebm::TypeRef> pending_recursive_structs;
+        std::vector<ebm::StatementRef> structs_in_progress;
+
+        const StructLayout* get_struct_layout(ebm::StatementRef struct_ref) const {
+            auto it = struct_layouts.find(struct_ref);
+            return it != struct_layouts.end() ? &it->second : nullptr;
+        }
+
         void set_u8_type(ebm::TypeRef type) {
             u8_type = type;
         }
@@ -142,6 +153,73 @@ namespace ebm2rmw {
 
     constexpr size_t pointer_size = 4;  // we use 4 byte pointer in layout, which can save memory compared to 8 byte pointer, but it can be changed to 8 byte if needed
 
+    inline expected<TypeLayout> analyze_layout(InitialContext& ctx, ebm::TypeRef type);
+
+    // The layout of the struct itself, also of one that contains itself
+    inline expected<TypeLayout> analyze_struct_layout(InitialContext& ctx, ebm::TypeRef type, ebm::StatementRef id) {
+        auto& context = *ctx.config().layout_context;
+        if (auto found = context.get_struct_layout(id)) {
+            return TypeLayout(type, found->size);
+        }
+        MAYBE(struct_stmt, ctx.get(id));
+        if (struct_stmt.body.kind != ebm::StatementKind::STRUCT_DECL) {
+            return ebmgen::unexpect_error("type id does not refer to a struct");
+        }
+        for (auto& in_progress : context.structs_in_progress) {
+            if (in_progress == id) {
+                return ebmgen::unexpect_error("{} contains itself, but its type is not a recursive one", ctx.identifier(id));
+            }
+        }
+        context.structs_in_progress.push_back(id);
+        const auto leave = futils::helper::defer([&] {
+            context.structs_in_progress.pop_back();
+        });
+        StructLayout layout;
+        layout.type = type;
+        layout.struct_ref = id;
+        MAYBE(field_list, struct_stmt.body.struct_decl());
+        auto res = handle_fields(ctx, field_list.fields, true, [&](ebm::StatementRef field_ref, const ebm::Statement& field) -> ebmgen::expected<void> {
+            MAYBE(field_body, field.body.field_decl());
+            MAYBE(field_type_layout, analyze_layout(ctx, field_body.field_type));
+            layout.add_field(field_ref, field_type_layout);
+            return {};
+        });
+        if (!res) {
+            return ebmgen::unexpect_error(std::move(res.error()));
+        }
+        const auto size = layout.size;
+        context.add_struct_layout(id, std::move(layout));
+        return TypeLayout(type, size);
+    }
+
+    // A place of the type of a format that contains itself holds, as the place of a vector,
+    // the index of its bytes: 0 when they are not made yet.
+    inline bool is_recursive_struct(auto&& ctx, ebm::TypeRef type) {
+        return ctx.get_kind(type) == ebm::TypeKind::RECURSIVE_STRUCT;
+    }
+
+    // The size of an object of the type, not of the place that refers to it
+    inline expected<size_t> object_size(InitialContext& ctx, ebm::TypeRef type) {
+        MAYBE(layout, analyze_layout(ctx, type));
+        if (!is_recursive_struct(ctx, type)) {
+            return layout.size;
+        }
+        MAYBE(id, ctx.get_field<"body.id">(type));
+        MAYBE(object_layout, analyze_struct_layout(ctx, type, from_weak(id)));
+        return object_layout.size;
+    }
+
+    // Makes the layouts that waited for the end of the struct that refers to them
+    inline expected<void> analyze_pending_structs(InitialContext& ctx) {
+        auto& context = *ctx.config().layout_context;
+        while (context.structs_in_progress.empty() && !context.pending_recursive_structs.empty()) {
+            auto pending = context.pending_recursive_structs.back();
+            context.pending_recursive_structs.pop_back();
+            MAYBE_VOID(made, object_size(ctx, pending));
+        }
+        return {};
+    }
+
     inline expected<TypeLayout> analyze_layout(InitialContext& ctx, ebm::TypeRef type) {
         auto& context = *ctx.config().layout_context;
         MAYBE(type_stmt, ctx.get(type));
@@ -198,26 +276,17 @@ namespace ebm2rmw {
             return pointer_layout;
         }
         if (auto id = type_stmt.body.id()) {
-            MAYBE(struct_stmt, ctx.get(*id));
-            if (struct_stmt.body.kind != ebm::StatementKind::STRUCT_DECL) {
-                return ebmgen::unexpect_error("type id does not refer to a struct");
+            if (type_stmt.body.kind == ebm::TypeKind::RECURSIVE_STRUCT) {
+                TypeLayout place(type, pointer_size);
+                context.add_type_layout(type, place);
+                context.pending_recursive_structs.push_back(type);
+                MAYBE_VOID(pending, analyze_pending_structs(ctx));
+                return place;
             }
-            StructLayout layout;
-            layout.type = type;
-            layout.struct_ref = from_weak(*id);
-            MAYBE(field_list, struct_stmt.body.struct_decl());
-            auto res = handle_fields(ctx, field_list.fields, true, [&](ebm::StatementRef field_ref, const ebm::Statement& field) -> ebmgen::expected<void> {
-                MAYBE(field_body, field.body.field_decl());
-                MAYBE(field_type_layout, analyze_layout(ctx, field_body.field_type));
-                layout.add_field(field_ref, field_type_layout);
-                return {};
-            });
-            if (!res) {
-                return ebmgen::unexpect_error(std::move(res.error()));
-            }
-            context.add_struct_layout(from_weak(*id), std::move(layout));
-            context.add_type_layout(type, TypeLayout(type, layout.size));
-            return TypeLayout(type, layout.size);
+            MAYBE(layout, analyze_struct_layout(ctx, type, from_weak(*id)));
+            context.add_type_layout(type, layout);
+            MAYBE_VOID(pending, analyze_pending_structs(ctx));
+            return layout;
         }
         if (auto struct_union = type_stmt.body.struct_union_desc()) {
             std::vector<TypeLayout> variant_layouts;
@@ -386,4 +455,14 @@ namespace ebm2rmw {
         bits_flag_alias_method(scratch, 0, offset);
         bits_flag_alias_method(scratch, 1, size);
     };
+
+    // After an instruction that pushed a place: when it refers to its object, pushes the object instead
+    inline expected<void> load_recursive_object(InitialContext& ctx, ebm::TypeRef type, const std::string& str_repr) {
+        if (!is_recursive_struct(ctx, type)) {
+            return {};
+        }
+        MAYBE(size, object_size(ctx, type));
+        ctx.config().env.add_instruction({.op = ebm::OpCode::NOP}, str_repr, recursive_object_flag | size, type);
+        return {};
+    }
 }  // namespace ebm2rmw

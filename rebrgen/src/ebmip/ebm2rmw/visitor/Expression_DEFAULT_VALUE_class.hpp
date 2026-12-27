@@ -73,22 +73,22 @@ DEFINE_VISITOR(Expression_DEFAULT_VALUE) {
         ctx.config().env.add_instruction(instr, "false");
         return Result{.str_repr = "false"};
     }
-    if (ctx.is(ebm::TypeKind::STRUCT)) {
+    if (ctx.is(ebm::TypeKind::STRUCT) || ctx.is(ebm::TypeKind::RECURSIVE_STRUCT)) {
         ebm::Instruction instr;
         instr.op = ebm::OpCode::NEW_STRUCT;
         InitialContext ictx{.visitor = ctx.visitor};
 
-        MAYBE(layout, analyze_layout(ictx, ctx.type));
+        MAYBE(size, object_size(ictx, ctx.type));
         MAYBE(type_impl, ctx.get(ctx.type));
         MAYBE(struct_id, type_impl.body.id());
         instr.struct_id(from_weak(struct_id));
         auto ident = ctx.identifier(struct_id);
         auto str_repr = std::format("new {}", ident);
         LayoutScratch scratch;
-        if (layout.size >= (1ull << 32)) {
+        if (size >= (1ull << 32)) {
             return ebmgen::unexpect_error("struct size exceeds 4GB limit for default value");
         }
-        scratch.size(static_cast<std::uint32_t>(layout.size));  // offset will be filled by caller (for example, STORE_LOCAL)
+        scratch.size(static_cast<std::uint32_t>(size));  // offset will be filled by caller (for example, STORE_LOCAL)
         ctx.config().env.add_instruction(instr, str_repr, scratch.scratch.as_value(), ctx.type);
         return Result{.str_repr = str_repr};
     }

@@ -161,6 +161,7 @@ DEFINE_VISITOR(Expression_MEMBER_ACCESS) {
             back.scratch = layout_scratch.scratch.as_value();
             back.type_info = ctx.type;
             back.str_repr = str_repr;
+            MAYBE_VOID(object, load_recursive_object(ictx, ctx.type, str_repr));
             return Result{.str_repr = str_repr};
         }
     }
@@ -168,5 +169,6 @@ DEFINE_VISITOR(Expression_MEMBER_ACCESS) {
     instr.op = base_is_self ? ebm::OpCode::LOAD_SELF_MEMBER : ebm::OpCode::LOAD_MEMBER;
     instr.member_id(id);
     ctx.config().env.add_instruction(instr, str_repr, layout_scratch.scratch.as_value(), ctx.type);
+    MAYBE_VOID(object, load_recursive_object(ictx, ctx.type, str_repr));
     return Result{.str_repr = str_repr};
 }

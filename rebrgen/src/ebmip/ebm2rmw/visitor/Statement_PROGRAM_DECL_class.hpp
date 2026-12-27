@@ -303,6 +303,14 @@ namespace ebm2rmw {
             ObjectRef current(runtime.decoded_self_type, futils::view::wvec(runtime.decoded_self_bytes));
             auto seq = futils::make_ref_seq(path);
             ObjectRef parent_current;
+            // a place of a format that contains itself refers to its object
+            auto object_at = [&](ObjectRef place) -> expected<ObjectRef> {
+                if (!is_recursive_struct(ictx, place.type)) {
+                    return place;
+                }
+                MAYBE(size, object_size(ictx, place.type));
+                return runtime.recursive_object(place, size);
+            };
             while (!seq.eos()) {
                 if (seq.rptr != 0) {
                     if (seq.current() != '.' && seq.current() != '[') {
@@ -330,7 +338,8 @@ namespace ebm2rmw {
                         if (got.size() != fl.type.size) {
                             return ebmgen::unexpect_error("field size mismatch for '{}'", segment);
                         }
-                        current = ObjectRef(fl.type.type, got);
+                        MAYBE(member, object_at(ObjectRef(fl.type.type, got)));
+                        current = member;
                         found = true;
                     }
                     if (!found) {
@@ -360,9 +369,10 @@ namespace ebm2rmw {
                             return ebmgen::unexpect_error("array index {} out of bounds in '{}'",
                                                           index, segment);
                         }
-                        current = ObjectRef(elem_layout.type,
-                                            current.raw_object.substr(index * elem_layout.size,
-                                                                       elem_layout.size));
+                        MAYBE(elem_obj, object_at(ObjectRef(elem_layout.type,
+                                                            current.raw_object.substr(index * elem_layout.size,
+                                                                                      elem_layout.size))));
+                        current = elem_obj;
                         parent_current = current;
                     }
                     else if (type_kind == ebm::TypeKind::VECTOR) {
@@ -372,7 +382,8 @@ namespace ebm2rmw {
                             MAYBE(new_elem, runtime.vector_alloc_back(
                                                 ictx, current, elem_layout.size,
                                                 elem_layout.type, &element_count));
-                            current = new_elem;
+                            MAYBE(new_obj, object_at(new_elem));
+                            current = new_obj;
                             futils::wrap::cerr_wrap() << "Appended new element to '" << segment
                                                       << "' at index " << element_count - 1 << "\n";
                         }
@@ -382,8 +393,9 @@ namespace ebm2rmw {
                                 return ebmgen::unexpect_error("invalid vector index in '{}'",
                                                               index_str);
                             }
-                            MAYBE(elem_obj, runtime.vector_get_element(
-                                                current, static_cast<size_t>(index), elem_layout));
+                            MAYBE(elem_place, runtime.vector_get_element(
+                                                  current, static_cast<size_t>(index), elem_layout));
+                            MAYBE(elem_obj, object_at(elem_place));
                             current = elem_obj;
                         }
                         parent_current = current;
@@ -424,10 +436,12 @@ namespace ebm2rmw {
                             return ebmgen::unexpect_error("variant {} size mismatch in '{}'",
                                                           index, segment);
                         }
-                        current = ObjectRef(variant_layout.type, variant_raw);
+                        MAYBE(variant_obj, object_at(ObjectRef(variant_layout.type, variant_raw)));
+                        current = variant_obj;
                         parent_current = current;
                     }
-                    else if (type_kind == ebm::TypeKind::STRUCT) {
+                    else if (type_kind == ebm::TypeKind::STRUCT ||
+                             type_kind == ebm::TypeKind::RECURSIVE_STRUCT) {
                         auto* struct_layout = access.get_struct_layout_detail(current.type);
                         if (!struct_layout) {
                             return ebmgen::unexpect_error("struct layout not found for '{}'",
