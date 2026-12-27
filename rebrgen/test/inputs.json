@@ -16730,5 +16730,53 @@
         "source": "$WORK_DIR/../example/tor_prop224.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "bgp_mp_reach_ipv6",
+        "binary": "$WORK_DIR/test/binary_data/bgp_mp/bgp_mp_reach_ipv6.dat",
+        "format_name": "PathAttribute",
+        "source": "$WORK_DIR/../example/bgp.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "bgp_mp_reach_ls",
+        "binary": "$WORK_DIR/test/binary_data/bgp_mp/bgp_mp_reach_ls.dat",
+        "format_name": "PathAttribute",
+        "source": "$WORK_DIR/../example/bgp.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "bgp_mp_reach_ls_srv6_sid",
+        "binary": "$WORK_DIR/test/binary_data/bgp_mp/bgp_mp_reach_ls_srv6_sid.dat",
+        "format_name": "PathAttribute",
+        "source": "$WORK_DIR/../example/bgp.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "bgp_mp_unreach_flowspec",
+        "binary": "$WORK_DIR/test/binary_data/bgp_mp/bgp_mp_unreach_flowspec.dat",
+        "format_name": "PathAttribute",
+        "source": "$WORK_DIR/../example/bgp.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "bgp_mp_unreach_evpn",
+        "binary": "$WORK_DIR/test/binary_data/bgp_mp/bgp_mp_unreach_evpn.dat",
+        "format_name": "PathAttribute",
+        "source": "$WORK_DIR/../example/bgp.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "bgp_mp_reach_ls_cut",
+        "binary": "$WORK_DIR/test/binary_data/bgp_mp/bgp_mp_reach_ls_cut.dat",
+        "format_name": "PathAttribute",
+        "source": "$WORK_DIR/../example/bgp.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]
