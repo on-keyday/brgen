@@ -588,8 +588,9 @@ namespace ebmgen {
         return init_check_ref;
     }
 
-    // Whether a block has a field, in it or in the blocks of its if and match (not in the formats
-    // and functions it defines)
+    // Whether a block has a field that holds a value, in it or in the blocks of its if and match
+    // (not in the formats and functions it defines). A constant (:"\r\n") holds none: encode
+    // writes it without a value of the block.
     static bool reads_or_writes_field(const std::shared_ptr<ast::Node>& block) {
         if (!block) {
             return true;
@@ -602,7 +603,8 @@ namespace ebmgen {
             if (auto field = ast::as<ast::Field>(node)) {
                 // the union that an if or a match inside makes in the struct of a block is not a
                 // field of its own: the fields of its blocks are found from the if or the match
-                if (!field->is_state_variable && !ast::as<ast::StructUnionType>(field->field_type)) {
+                if (!field->is_state_variable && !ast::as<ast::StructUnionType>(field->field_type) &&
+                    !ast::as<ast::StrLiteralType>(field->field_type)) {
                     found = true;
                 }
                 return;
