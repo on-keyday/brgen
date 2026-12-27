@@ -7434,5 +7434,77 @@
         "source": "$WORK_DIR/../example/avro.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "avro_array_example",
+        "binary": "$WORK_DIR/test/binary_data/avro/avro_array_example.dat",
+        "format_name": "LongArray",
+        "source": "$WORK_DIR/../example/avro.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "avro_array_empty",
+        "binary": "$WORK_DIR/test/binary_data/avro/avro_array_empty.dat",
+        "format_name": "LongArray",
+        "source": "$WORK_DIR/../example/avro.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "avro_array_two_blocks",
+        "binary": "$WORK_DIR/test/binary_data/avro/avro_array_two_blocks.dat",
+        "format_name": "LongArray",
+        "source": "$WORK_DIR/../example/avro.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "avro_array_negative_count",
+        "binary": "$WORK_DIR/test/binary_data/avro/avro_array_negative_count.dat",
+        "format_name": "LongArray",
+        "source": "$WORK_DIR/../example/avro.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "avro_array_mixed_blocks",
+        "binary": "$WORK_DIR/test/binary_data/avro/avro_array_mixed_blocks.dat",
+        "format_name": "LongArray",
+        "source": "$WORK_DIR/../example/avro.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "avro_array_block_size_long",
+        "binary": "$WORK_DIR/test/binary_data/avro/avro_array_block_size_long.dat",
+        "format_name": "LongArray",
+        "source": "$WORK_DIR/../example/avro.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "avro_array_block_size_short",
+        "binary": "$WORK_DIR/test/binary_data/avro/avro_array_block_size_short.dat",
+        "format_name": "LongArray",
+        "source": "$WORK_DIR/../example/avro.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "avro_array_no_end",
+        "binary": "$WORK_DIR/test/binary_data/avro/avro_array_no_end.dat",
+        "format_name": "LongArray",
+        "source": "$WORK_DIR/../example/avro.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "avro_enum_3",
+        "binary": "$WORK_DIR/test/binary_data/avro/avro_enum_3.dat",
+        "format_name": "Enum",
+        "source": "$WORK_DIR/../example/avro.bgn",
+        "failure_case": false,
+        "hex": true
     }
 ]

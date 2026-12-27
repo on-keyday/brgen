@@ -53,9 +53,24 @@ format Long:
     fn i64() -> i64:
         return value
 
+# a series of blocks; a block with count zero, which is the byte 0, ends it
 format Array[Item]:
-    length :Long
-    items :[length]Item
+    blocks :[..]Block[Item]
+    end :"\0"
+
+format Block[Item]:
+    count :Long
+    count.value != 0
+    if count.value < 0: # its absolute value is the count
+        size :Long # number of bytes in the block
+        size.value >= 0
+        items :[-count.value]Item(input = input.subrange(size.value))
+    else:
+        items :[count.value]Item
+
+# the example of the specification: {"type": "array", "items": "long"}
+format LongArray:
+    value :Array[Long]
 
 format Float:
     value :fl32
@@ -72,5 +87,5 @@ format Bytes:
     value :[length]u8
 
 format Enum:
-    value :Long
+    value :Int
 
