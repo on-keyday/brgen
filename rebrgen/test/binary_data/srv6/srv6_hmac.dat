@@ -1,0 +1,1 @@
+3b 07 04 00 00 00 00 00 20 01 0d b8 00 00 00 00 00 00 00 00 00 00 00 01 05 26 80 00 00 00 00 07 5a 5a 5a 5a 5a 5a 5a 5a 5a 5a 5a 5a 5a 5a 5a 5a 5a 5a 5a 5a 5a 5a 5a 5a 5a 5a 5a 5a 5a 5a 5a 5a  # an HMAC of 32 octets, with the D bit (RFC 8754, 2.1.2)

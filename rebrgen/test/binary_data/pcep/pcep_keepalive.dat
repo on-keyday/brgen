@@ -1,0 +1,1 @@
+20 02 00 04  # a Keepalive message is only the header (RFC 5440, 6.1)

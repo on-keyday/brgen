@@ -1,0 +1,1 @@
+00 03 aa bb  # the payload is cut (RFC 9114, 7.2)

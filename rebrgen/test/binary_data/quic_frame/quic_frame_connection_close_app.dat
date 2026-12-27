@@ -1,0 +1,1 @@
+1d 41 00 00  # the type 0x1d has no frame type (RFC 9000, 19.19)

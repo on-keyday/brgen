@@ -5,15 +5,20 @@
 #include "self_ref.hpp"
 
 #include <fnet/util/base64.h>
+#include <set>
 
 namespace brgen::nast::lowering {
 
     namespace {
         // 並びの解析から外す field。peek は読み進めない (元実装の
         // ignore_on_follow_analysis と同じ)。
-        bool ignored(Arena& a, Node<Field> f) {
+        bool ignored(Context& c, Node<Field> f) {
+            auto& a = c.a;
             if (!is_layout_field(a, f)) {
                 return true;
+            }
+            if (subrange_offset(c, f)) {
+                return true;  // 別の所を読み、今の位置は動かない
             }
             auto args = f.ref(a)->arguments.ref(a);
             if (!args) {
@@ -53,6 +58,94 @@ namespace brgen::nast::lowering {
         }
     }  // namespace
 
+    namespace {
+        struct LeastBits {
+            Context& c;
+            std::set<std::uint32_t> open = {};
+
+            std::uint64_t of(Node<Type> t) {
+                auto& a = c.a;
+                t = t ? strip_wrappers(a, t) : t;
+                if (!t) {
+                    return 0;
+                }
+                if (auto arr = t.as_any<ArrayType>()) {
+                    auto len = arr.ref(a)->length;
+                    auto n = len && !len.as_any<Range>() ? const_uint(a, c.tables, len) : std::nullopt;
+                    return n && *n > 0 ? of(arr.ref(a)->element_type) : 0;
+                }
+                if (auto st = t.as_any<StructType>()) {
+                    auto fmt = st.ref(a)->base.as_any<Format>();
+                    if (!fmt) {
+                        return 0;
+                    }
+                    auto* state = c.tables.table<FormatState>().get(fmt);
+                    if (state && state->decode_kind == FormatKind::custom) {
+                        return 0;  // fn decode が何を読むかは追わない
+                    }
+                    if (!open.insert(fmt.id()).second) {
+                        return 0;
+                    }
+                    auto n = of(fmt.ref(a)->body);
+                    open.erase(fmt.id());
+                    return n;
+                }
+                return fixed_bits(c, t).value_or(0);
+            }
+
+            // 1 つでも読む物があれば足りるので、和でなく最初の 0 でない物を返す。
+            std::uint64_t of(Node<Body> body) {
+                auto& a = c.a;
+                for (auto& s : body.ref(a)->statements) {
+                    std::uint64_t n = 0;
+                    if (auto f = s.as_any<Field>()) {
+                        if (!ignored(c, f)) {
+                            auto len = subrange_length(c, f);
+                            auto size = len ? const_uint(a, c.tables, len) : std::nullopt;
+                            n = !len ? of(f.ref(a)->type) : size.value_or(0);
+                        }
+                    }
+                    else if (auto br = s.as_any<ConditionalExpr>()) {
+                        n = of(br);
+                    }
+                    else if (s.as_any<ExplicitError>()) {
+                        n = 1;  // ここで失敗するので、次の要素へは行かない
+                    }
+                    if (n > 0) {
+                        return n;
+                    }
+                }
+                return 0;
+            }
+
+            std::uint64_t of(Node<ConditionalExpr> br) {
+                auto& a = c.a;
+                auto& blocks = br.ref(a)->blocks;
+                bool has_default = false;
+                std::uint64_t least = 1;
+                for (auto& blk : blocks) {
+                    auto cs = blk.as_any<ConditionalStatement>();
+                    has_default = has_default || !cs || is_default_cond(a, cs.ref(a)->condition);
+                    if (blk.ref(a)->body && of(blk.ref(a)->body) == 0) {
+                        least = 0;
+                    }
+                }
+                return has_default ? least : 0;
+            }
+        };
+    }  // namespace
+
+    Progress element_progress(Context& c, Node<Type> t) {
+        if (LeastBits{c}.of(t) > 0) {
+            return Progress::some;
+        }
+        auto st = strip_wrappers(c.a, t).as_any<StructType>();
+        auto fmt = st ? st.ref(c.a)->base.as_any<Format>() : Node<Format>{};
+        auto* state = fmt ? c.tables.table<FormatState>().get(fmt) : nullptr;
+        const bool custom = state && state->decode_kind == FormatKind::custom;
+        return !custom && fixed_bits(c, t) == 0 ? Progress::none : Progress::maybe;
+    }
+
     FieldFollow field_follow(Context& c, Node<Body> body, std::size_t index) {
         auto& a = c.a;
         FieldFollow out;
@@ -61,7 +154,7 @@ namespace brgen::nast::lowering {
         std::uint64_t tail = 0;
         for (auto i = index + 1; i < stmts.size(); i++) {
             auto s = stmts[i];
-            if (auto f = s.as_any<Field>(); f && ignored(a, f)) {
+            if (auto f = s.as_any<Field>(); f && ignored(c, f)) {
                 continue;
             }
             if (!s.as_any<Field>() && !s.as_any<ConditionalExpr>()) {
@@ -72,6 +165,9 @@ namespace brgen::nast::lowering {
                 out.kind = k;
                 out.next = s.as_any<Field>();
                 first = false;
+            }
+            else if (k == FieldFollow::Kind::constant && fixed_bits(c, s.as_any<Field>().ref(a)->type)) {
+                k = FieldFollow::Kind::fixed;  // 終端になるのはすぐ後ろの文字列だけ。離れた所の物は長さだけを使う
             }
             if (k != FieldFollow::Kind::fixed) {
                 out.eventual = k;

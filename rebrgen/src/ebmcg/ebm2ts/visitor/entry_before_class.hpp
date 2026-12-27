@@ -58,6 +58,9 @@ namespace CODEGEN_NAMESPACE {
                 complete = false;
                 return {};
             }
+            if (is_whole_input_field(ctx, field_ref)) {
+                return {};  // set right after
+            }
             std::string value;
             const auto kind = ctx.get_kind(field->field_type);
             if (kind == ebm::TypeKind::INT || kind == ebm::TypeKind::UINT || kind == ebm::TypeKind::USIZE) {
@@ -218,7 +221,9 @@ namespace CODEGEN_NAMESPACE {
 
     // `{a: 0, b: [], ...}`: an object literal with every stored field of the
     // struct at its default value.
-    inline expected<CodeWriter> ts_struct_init_literal(auto& ctx, const auto& struct_ref) {
+    // deep: a field that is a struct gets its fields too, and not `{}`. A decode function written in
+    // the .bgn can store to a part of a field; any other one replaces the whole field.
+    inline expected<CodeWriter> ts_struct_init_literal(auto& ctx, const auto& struct_ref, bool deep = false) {
         CodeWriter init;
         init.write("{");
         bool first = true;
@@ -232,12 +237,24 @@ namespace CODEGEN_NAMESPACE {
                         return {};
                     }
                     auto field_name = ctx.identifier(field_stmt);
-                    MAYBE(default_, as_DEFAULT_VALUE(ctx, fd.field_type));
+                    const ebm::WeakStatementRef* nested = nullptr;
+                    if (deep && ctx.is(ebm::TypeKind::STRUCT, fd.field_type)) {
+                        nested = ctx.template get_field<"body.id">(fd.field_type);
+                    }
+                    CodeWriter default_;
+                    if (nested) {
+                        MAYBE(literal, ts_struct_init_literal(ctx, from_weak(*nested), true));
+                        default_ = CODE("(", literal, ts_is_javascript(ctx) ? std::string() : std::format(" as {}", ctx.identifier(*nested)), ")");
+                    }
+                    else {
+                        MAYBE(default_value, as_DEFAULT_VALUE(ctx, fd.field_type));
+                        default_ = default_value.to_writer();
+                    }
                     if (!first) {
                         init.write(", ");
                     }
                     first = false;
-                    init.write(field_name, ": ", default_.to_writer());
+                    init.write(field_name, ": ", default_);
                     return {};
                 }));
         }
@@ -603,6 +620,10 @@ namespace CODEGEN_NAMESPACE {
             if (auto from = ts_int_info(ctx, cast->from_type)) {
                 return ts_render_bigint_cast(ctx, *from, *info, cast->source_expr);
             }
+            if (cast->cast_kind == ebm::CastType::FLOAT_TO_INT) {
+                MAYBE(value, ctx.visit(cast->source_expr));
+                return CODE("BigInt(Math.trunc(", tidy_condition_brace(value.to_string()), "))");
+            }
             MAYBE(float_bits, ebmcodegen::util::float_field_bits(ctx, expr.body.type, *cast));
             if (float_bits) {
                 return ts_render_float_bits(ctx, *float_bits, cast->source_expr);
@@ -651,6 +672,15 @@ DEFINE_VISITOR(entry_before) {
     auto& config = ctx.config();
     const bool is_js = ts_is_javascript(ctx);
     const bool use_bigint = ts_use_bigint(ctx);
+    // The position is counted in a number, and input.offset is a u64
+    config.get_stream_offset_custom = [use_bigint](Context_Expression_GET_STREAM_OFFSET& octx) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        if (!use_bigint || is_nil(octx.lowered_expr.id) || !ts_is_bigint_type(octx, octx.type)) {
+            return pass;
+        }
+        MAYBE(position, octx.visit(octx.lowered_expr.id));
+        return CODE("BigInt(", position.to_writer(), ")");
+    };
 
     // Block / statement framing
     config.begin_block = "{";
@@ -856,7 +886,8 @@ DEFINE_VISITOR(entry_before) {
         }
         MAYBE(type, fctx.visit(fctx.field_decl.field_type));
         // A union field stays unset until the decoder or a setter selects an arm.
-        const bool optional = fctx.get_kind(fctx.field_decl.field_type) == ebm::TypeKind::STRUCT_UNION;
+        const bool optional = fctx.get_kind(fctx.field_decl.field_type) == ebm::TypeKind::STRUCT_UNION ||
+                              is_whole_input_field(fctx, fctx.item_id);
         return CODELINE(name, optional ? "?: " : ": ", type.to_writer(), ";");
     };
     // A field of a union arm: the static type of the base is the whole union, so
@@ -961,7 +992,7 @@ DEFINE_VISITOR(entry_before) {
             // init for wrappers; declare with `const` (with the proper
             // per-field default) for the underlying impl/non-wrapper form.
             const bool is_wrapper = fctx.func_decl.attribute.is_wrapper();
-            MAYBE(init, ts_struct_init_literal(fctx, fctx.func_decl.parent_format));
+            MAYBE(init, ts_struct_init_literal(fctx, fctx.func_decl.parent_format, fctx.func_decl.attribute.is_user_defined()));
             const char* let_or_const = is_wrapper ? "let" : "const";
             if (is_js) {
                 w.writeln(export_, "function ", fname, "(", params, ") {");
@@ -1062,7 +1093,8 @@ DEFINE_VISITOR(entry_before) {
             // initializes a variant struct, so its fields need their defaults here
             // (`{}` would leave a list undefined, and appending to it throws).
             MAYBE(variant, ictx.get_field<"body.id">(expect_expr.body.type));
-            MAYBE(init, ts_struct_init_literal(ictx, from_weak(variant)));
+            const bool own_decode = ictx.get_field<"func_decl.attribute.is_user_defined">(ictx.init_check.related_function) == true;
+            MAYBE(init, ts_struct_init_literal(ictx, from_weak(variant), own_decode));
             w.writeln("if (", field_txt.to_writer(), " == null) {");
             if (is_js) {
                 w.indent_writeln(field_txt.to_writer(), " = ", init, ";");
@@ -1409,6 +1441,41 @@ DEFINE_VISITOR(entry_before) {
     // DataView constructor and offset arithmetic require number, so we
     // coerce via `Number(...)`. JS coerces number->number as identity, so
     // this is safe in both modes.
+    config.subrange_offset_is_followed = true;
+    config.whole_input_init_wrapper = [](Context_Statement_ASSIGNMENT& actx, Result runtime_state, std::string io_) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        return CODELINE(runtime_state.to_writer(), ".whole_input = { view: ", io_, ".view, offset: ", io_, ".offset };");
+    };
+    config.sub_byte_range_at_offset_wrapper = [is_js](Context_Statement_SUB_BYTE_RANGE& sctx, std::string io_, Result offset, std::optional<Result> length, Result inner) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        CodeWriter w;
+        w.writeln("{");
+        {
+            auto s = w.indent_scope();
+            w.writeln("const _whole = runtime_state.whole_input", is_js ? "" : "!", ";");
+            w.writeln("const _whole_len = _whole.view.byteLength - _whole.offset;");
+            w.writeln("const _sub_offset = Number(", offset.to_writer(), ");");
+            if (length) {
+                w.writeln("const _sub_len = Number(", length->to_writer(), ");");
+            }
+            else {
+                w.writeln("const _sub_len = Math.max(_whole_len - _sub_offset, 0);");
+            }
+            w.writeln("if (_sub_offset < 0 || _sub_len < 0 || _sub_offset + _sub_len > _whole_len) {");
+            w.indent_writeln("throw new Error(\"subrange out of the input: \" + _sub_len + \" bytes at offset \" + _sub_offset + \", but the input has \" + _whole_len);");
+            w.writeln("}");
+            w.writeln("const ", io_, " = {");
+            w.indent_writeln("view: new DataView(_whole.view.buffer, _whole.view.byteOffset + _whole.offset + _sub_offset, _sub_len),");
+            w.indent_writeln("offset: 0,");
+            w.writeln("};");
+            w.writeln("const _rs_start = runtime_state.offset;");
+            w.writeln("runtime_state.offset = _sub_offset;");
+            w.write(inner.to_writer());
+            w.writeln("runtime_state.offset = _rs_start;");
+        }
+        w.writeln("}");
+        return w;
+    };
     config.sub_byte_range_wrapper = [](Context_Statement_SUB_BYTE_RANGE& sctx, std::string io_, std::string parent_io_, Result length_str, Result inner, bool track_offset) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         CodeWriter w;
@@ -1643,9 +1710,41 @@ DEFINE_VISITOR(entry_before) {
         const auto src_expr_id = tctx.type_cast_desc.cast_call()
                                      ? tctx.type_cast_desc.cast_call()->id
                                      : tctx.type_cast_desc.source_expr;
+        MAYBE(float_constant, float_literal(tctx));
+        if (float_constant) {
+            return CODE(*float_constant);
+        }
         MAYBE(float_bits, float_field_bits(tctx));
         if (float_bits) {
             return ts_render_float_bits(tctx, *float_bits, src_expr_id);
+        }
+        MAYBE(numeric, float_cast(tctx));
+        if (numeric) {
+            MAYBE(value, tctx.visit(src_expr_id));
+            const auto text = tidy_condition_brace(value.to_string());
+            if (numeric->kind == ebm::CastType::FLOAT_TO_INT) {
+                if (use_bigint && ts_is_bigint_type(tctx, tctx.type)) {
+                    return CODE("BigInt(Math.trunc(", text, "))");
+                }
+                return CODE("(Math.trunc(", text, ") + 0)");  // not -0
+            }
+            const bool from_bigint = numeric->kind == ebm::CastType::INT_TO_FLOAT && use_bigint &&
+                                     ts_is_bigint_type(tctx, tctx.type_cast_desc.from_type) && ts_is_bigint_expr(tctx, src_expr_id);
+            const bool rounds = numeric->needs_rounding(64);
+            if (from_bigint && rounds && numeric->to_bits == 32) {
+                tctx.config().use_bigint_to_f32 = true;
+                return CODE("brgen_bigint_to_f32(", text, ")");
+            }
+            auto number = from_bigint ? std::format("Number({})", text) : value.to_string();
+            if (!rounds) {
+                return CODE(number);
+            }
+            if (numeric->to_bits == 32) {
+                return CODE("Math.fround(", tidy_condition_brace(number), ")");
+            }
+            tctx.config().float_bits_helpers.insert("brgen_f16_to_bits");
+            tctx.config().float_bits_helpers.insert("brgen_bits_to_f16");
+            return CODE("brgen_bits_to_f16(brgen_f16_to_bits(", tidy_condition_brace(number), "))");
         }
         auto target_int = ts_int_info(tctx, tctx.type);
         // The type of what is rendered: from_type is a struct when cast_call unwraps it
@@ -1728,6 +1827,7 @@ DEFINE_VISITOR(entry_before) {
         // Both bigint or both number -> the cast is a no-op at the JS layer.
         return src;
     };
+    config.narrowest_float_bits = 64;
     config.type_cast_custom = [render_type_cast, use_bigint, is_js](Context_Expression_TYPE_CAST& tctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         MAYBE(value, render_type_cast(tctx));
@@ -2030,6 +2130,17 @@ DEFINE_VISITOR(entry_before) {
                 w.indent_writeln("throw new Error(value + \" is not an integer in the range a number represents exactly; generate with --use-bigint to handle it\");");
                 w.writeln("}");
                 w.writeln("return BigInt(value);");
+            }
+            w.writeln("}");
+            w.writeln();
+        }
+        if (pctx.config().use_bigint_to_f32) {
+            w.writeln("// the f32 nearest to an integer: a number drops up to 11 bits of it, so they are kept as one bit first");
+            w.writeln("function brgen_bigint_to_f32(value", is_js ? "" : ": bigint", ")", is_js ? "" : ": number", " {");
+            {
+                auto scope = w.indent_scope();
+                w.writeln("const exact = (value >= -0x20000000000000n && value <= 0x20000000000000n) || (value & 0x7ffn) === 0n;");
+                w.writeln("return Math.fround(Number(exact ? value : (value & ~0x7ffn) | 0x800n));");
             }
             w.writeln("}");
             w.writeln();

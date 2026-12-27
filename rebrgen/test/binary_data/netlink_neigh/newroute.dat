@@ -1,0 +1,19 @@
+# an RTM_NEWROUTE message (linux/rtnetlink.h): struct rtmsg and the attributes RTA_DST and RTA_OIF, in little endian
+2c 00 00 00 # nlmsg_len 44
+18 00 # nlmsg_type RTM_NEWROUTE (24)
+00 06 # nlmsg_flags NLM_F_CREATE | NLM_F_EXCL
+03 00 00 00 # nlmsg_seq 3
+00 00 00 00 # nlmsg_pid 0
+02 # rtm_family AF_INET
+18 # rtm_dst_len 24
+00 # rtm_src_len
+00 # rtm_tos
+fe # rtm_table RT_TABLE_MAIN (254)
+03 # rtm_protocol RTPROT_BOOT
+00 # rtm_scope RT_SCOPE_UNIVERSE
+01 # rtm_type RTN_UNICAST
+00 00 00 00 # rtm_flags
+08 00 01 00 # nla_len 8, RTA_DST (1)
+c6 33 64 00 # 198.51.100.0
+08 00 04 00 # nla_len 8, RTA_OIF (4)
+02 00 00 00 # ifindex 2

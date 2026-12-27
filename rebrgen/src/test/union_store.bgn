@@ -1,0 +1,112 @@
+# Stores to a field in an `if` or `match` in fn decode: the store makes the arm that the
+# conditions select, and is an error if no arm with the field is selected.
+input.endian = config.endian.big
+
+format UnionStoreKey:
+    k :[4]u8
+
+# a format in an arm
+format UnionStoreMask:
+    second :u8
+    if second & 0x80 != 0:
+        key :UnionStoreKey
+    payload :[]u8
+
+    fn decode():
+        second = input.get()
+        if second & 0x80 != 0:
+            key = input.get(UnionStoreKey)
+        for i in second & 0x7f:
+            b := input.get()
+            if second & 0x80 != 0:
+                x := b ^ key.k[i % 4]
+                payload[payload.length] = x
+            else:
+                payload[payload.length] = b
+        payload == "Hello"
+
+    fn encode():
+        payload.length == u64(second & 0x7f)
+        output.put(second)
+        if second & 0x80 != 0:
+            for j in 4:
+                output.put(key.k[j])
+        for i in second & 0x7f:
+            b := payload[i]
+            if second & 0x80 != 0:
+                output.put(b ^ key.k[i % 4])
+            else:
+                output.put(b)
+
+# one name in arms of different widths, two fields in one arm, a compound store,
+# and a store to a part of a field
+format UnionStoreValue:
+    kind :u8
+    match kind:
+        1:
+            value :u8
+            extra :u16
+        2:
+            value :u32
+        3:
+            key :UnionStoreKey
+
+    fn decode():
+        kind = input.get()
+        if kind == 3:
+            for i in 4:
+                b := input.get()
+                key.k[i] = b ^ 0x55
+            key.k[0] == 0x55
+        else:
+            b := input.get()
+            value = b
+            value += 1
+            if kind == 1:
+                extra = 0x1234
+                extra |= 0x8000
+                u8(value) == b + 1
+                u16(extra) == 0x9234
+            else:
+                value = value << 16
+                u32(value) == u32(b + 1) << 16
+
+    fn encode():
+        output.put(kind)
+        match kind:
+            1 => output.put(u8(value - 1))
+            2 => output.put(u8((value >> 16) - 1))
+            3:
+                for i in 4:
+                    output.put(key.k[i] ^ 0x55)
+
+# a match in an arm, and bit fields in an arm
+format UnionStoreNested:
+    outer :u8
+    if outer != 0:
+        inner :u8
+        if inner == 1:
+            high :u4
+            low :u4
+        elif inner == 2:
+            low :u8
+
+    fn decode():
+        outer = input.get()
+        if outer != 0:
+            inner = input.get()
+            b := input.get()
+            low = b & 0x0f
+            if u8(inner) == 1:
+                high = b >> 4
+                u8(high) == b >> 4
+            u8(low) == b & 0x0f
+
+    fn encode():
+        output.put(outer)
+        if outer != 0:
+            output.put(u8(inner))
+            if u8(inner) == 1:
+                output.put((u8(high) << 4) | u8(low))
+            else:
+                output.put(u8(low))

@@ -36,6 +36,9 @@
 DEFINE_VISITOR(Statement_FIELD_DECL) {
     using namespace CODEGEN_NAMESPACE;
     /*here to write the hook*/
+    if (is_nil(ctx.field_decl.parent_struct)) {
+        return {};  // a field outside of a format: nothing encodes or decodes it
+    }
     if (ctx.config().field_decl_custom) {
         CALL_OR_PASS(uniq, ctx.config().field_decl_custom(ctx));
     }
@@ -44,6 +47,9 @@ DEFINE_VISITOR(Statement_FIELD_DECL) {
     }
     auto name = ctx.identifier();
     MAYBE(type, ctx.visit(ctx.field_decl.field_type));
+    if (!ctx.config().whole_input_type.empty() && is_whole_input_field(ctx, ctx.item_id)) {
+        type = Result(ctx.config().whole_input_type);
+    }
     if (ctx.config().field_name_prior_to_type) {
         return CODELINE(name, " ", type.to_writer(), ctx.config().endof_statement);
     }

@@ -1,0 +1,11 @@
+# a DHCPv6 Solicit (RFC 8415 7.3, 8) with a Client Identifier of DUID-LL, an Option Request and an Elapsed Time
+01 # msg-type: SOLICIT
+12 34 56 # transaction-id
+00 01 00 0a # OPTION_CLIENTID, option-len 10 (21.2)
+00 03 # DUID-LL (11.4)
+00 01 # hardware type 1: Ethernet
+00 00 5e 00 53 01 # link-layer address
+00 06 00 04 # OPTION_ORO, option-len 4 (21.7)
+00 17 00 18 # requested option codes 23, 24
+00 08 00 02 # OPTION_ELAPSED_TIME, option-len 2 (21.9)
+00 00 # elapsed-time 0

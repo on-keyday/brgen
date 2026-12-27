@@ -21,10 +21,24 @@
 #include "../codegen.hpp"
 DEFINE_VISITOR(Statement_APPEND) {
     using namespace CODEGEN_NAMESPACE;
-    /*here to write the hook*/
+    auto reads = ctx.add_writer();
     MAYBE(base, ctx.visit(ctx.target));
     MAYBE(val, ctx.visit(ctx.value));
     MAYBE(typ, ctx.get_field<"type">(ctx.value));
     MAYBE(typ_str, ctx.visit(typ));
-    return CODELINE("VECTOR_APPEND(", base.to_writer(), ", ", val.to_writer(), ",\"", typ_str.to_writer(), "\");");
+    if (ctx.is(ebm::ExpressionKind::IDENTIFIER, ctx.value) || ctx.is(ebm::ExpressionKind::MEMBER_ACCESS, ctx.value) ||
+        ctx.is(ebm::ExpressionKind::INDEX_ACCESS, ctx.value)) {
+        return after_statements_of_value(ctx, Result(CODELINE("VECTOR_APPEND(", base.to_writer(), ", ", val.to_writer(), ",\"", typ_str.to_writer(), "\");")));
+    }
+    // VECTOR_APPEND takes the address and the size of the element: a value that is not a
+    // variable (a literal, a cast, a result) is put in a variable of the type of the element
+    CodeWriter w;
+    w.writeln("{");
+    {
+        auto scope = w.indent_scope();
+        w.writeln(typ_str.to_writer(), " ebm_append_value = ", val.to_writer(), ";");
+        w.writeln("VECTOR_APPEND(", base.to_writer(), ", ebm_append_value,\"", typ_str.to_writer(), "\");");
+    }
+    w.writeln("}");
+    return after_statements_of_value(ctx, Result(std::move(w)));
 }

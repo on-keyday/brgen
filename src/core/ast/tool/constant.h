@@ -35,6 +35,9 @@ namespace brgen::ast::tool {
             }
             return -*value;
         }
+        if (auto constant = imported_constant(expr)) {
+            return plain_constant(constant);
+        }
         if (auto ident = ast::as<ast::Ident>(expr)) {
             auto found = lookup_base(ast::cast_to<ast::Ident>(expr));
             auto def = found ? ast::as<ast::Binary>(found->first->base.lock()) : nullptr;

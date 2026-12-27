@@ -16,6 +16,16 @@ std::optional<std::string> else_begin_block;
 // When false (Python style), end_block is empty so it doesn't matter.
 bool single_end_for_if_chain = false;
 bool auto_output_root = true;
+// Set by a generator that reads a subrange with an offset from there
+bool subrange_offset_is_followed = false;
+// The three hooks below are for a subrange with an offset (ADR 0061).
+// The type of RuntimeState.whole_input; the type of the decoder input if it is empty.
+std::string whole_input_type = "";
+// Emits `runtime_state.whole_input = <io>`. It may put another input in the place of `io`.
+std::function<expected<Result>(Context_Statement_ASSIGNMENT& ctx, Result runtime_state, std::string io)> whole_input_init_wrapper;
+// Emits the read at the offset. No length: up to the end of the input. runtime_state.offset is the
+// offset inside, and what it was after it.
+std::function<expected<Result>(Context_Statement_SUB_BYTE_RANGE& ctx, std::string io, Result offset, std::optional<Result> length, Result do_io)> sub_byte_range_at_offset_wrapper;
 // the function that is generated is the setter of a property
 bool in_property_setter = false;
 // Emits a check in front of a block that sets a member of a union field: leave the setter if the
@@ -172,11 +182,13 @@ std::unordered_set<ebm::TypeRef> bulk_primitive;
 // make_pointer_wrapper (ebm2c emits optional-of-value, ebm2rust Option<T>).
 bool ptr_to_owned = false;
 
-// Set while the lowered IO of one floating point field (or element) is emitted. There, a
-// cast between the float and the integer of the same size keeps the bits
-// (ebmcodegen::util::float_field_bits). A cast written in the .bgn has the same
-// CastType, and can even be the same expression, so the cast alone does not tell.
-bool in_float_field_io = false;
+// The width of the narrowest float of the language: 32 (and 64), 64 if every float has 64 bits,
+// 16 if there is an f16 as well. A narrower field is kept in this one, so encode checks that its
+// number stays finite (ENCODE_FLOAT_RANGE), and f16(x) or f32(x) has to round by itself
+// (ebmcodegen::util::FloatCast).
+std::uint64_t narrowest_float_bits = 32;
+// The fields of f32 have a type of 32 bits, although the expressions are computed in 64 bits.
+bool f32_field_is_exact = false;
 
 std::function<expected<Result>(Context_Statement_WRITE_DATA& ctx)> write_data_custom;
 std::function<expected<Result>(Context_Statement_READ_DATA& ctx)> read_data_custom;

@@ -1,0 +1,1 @@
+01 04 00 00 11 22 33 44  # a data chunk with only the checksum (4.3)

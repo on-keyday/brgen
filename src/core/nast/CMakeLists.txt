@@ -190,6 +190,7 @@ add_library(nast_core STATIC
     "lowering/int_bytes.cpp"
     "lowering/lowering.cpp"
     "lowering/match_to_if.cpp"
+    "lowering/offset_range.cpp"
     "lowering/predicate.cpp"
     "lowering/self_ref.cpp"
     "lowering/stream_io.cpp"
@@ -346,6 +347,16 @@ foreach(backend nast2go nast2ts)
     add_test(NAME ${backend}_unused
              COMMAND Python3::Interpreter ${NAST_DIR}/test/unused_test.py $<TARGET_FILE:${backend}>
                      ${NAST_DIR}/testdata/unused.bgn)
+endforeach()
+
+# 型に入らない enum の値、いつも偽になる available()、宣言の無い名前を、場所つきで断ること。
+foreach(backend nast2go nast2ts)
+    add_test(NAME ${backend}_refused_values
+             COMMAND Python3::Interpreter ${NAST_DIR}/test/refused_values_test.py $<TARGET_FILE:${backend}>
+                     ${NAST_DIR}/testdata/refused_values.bgn)
+    add_test(NAME ${backend}_undefined_names
+             COMMAND Python3::Interpreter ${NAST_DIR}/test/refused_values_test.py $<TARGET_FILE:${backend}>
+                     ${NAST_DIR}/testdata/undefined/undefined_names.bgn)
 endforeach()
 
 # 言語内テストを、test を知らない経路で流せる形へ包む道具。

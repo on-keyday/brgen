@@ -1,0 +1,44 @@
+# input.bit_order = lsb without a little input.endian: the fields that share bytes are taken
+# from the least significant bit on, whatever the byte order is. A field of whole bytes that
+# starts and ends at a byte follows input.endian.
+input.bit_order = config.bit_order.lsb
+
+format Wide:
+    a :u4
+    b :u8
+    c :u4
+    d :u16
+
+format Signed:
+    a :u3
+    b :i13
+    c :u8
+
+format Routed:
+    has :u1
+    d :u3
+    if has == 1:
+        e :u16
+    f :u4
+    g :u16
+
+format Long:
+    a :u4
+    b :u40
+    c :u36
+
+format Native:
+    input.endian = config.endian.native
+    a :u4
+    b :u12
+
+# r is whole bytes at a byte, but in the middle of a group: it is not clear which order it follows
+format Open:
+    p :u4
+    q :u4
+    r :u16
+    s :u4
+
+format Unclear:
+    x :Open
+    y :u4

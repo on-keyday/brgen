@@ -1,0 +1,49 @@
+# Data that is left in a subrange is a failure. `rest :[..]u8` at the end takes it.
+
+format Pair:
+    a :u8
+    b :u8
+
+format One:
+    n :u8
+    v :Pair(input = input.subrange(n))
+    t :u8
+
+format Fixed:
+    n :u8
+    v :[2]u8(input = input.subrange(n))
+
+format Many:
+    n :u8
+    v :[..]Pair(input = input.subrange(n))
+    t :u8
+
+format Wide:
+    n :u8
+    v :[..]u16(input = input.subrange(n))
+
+format Open:
+    a :u8
+    rest :[..]u8
+
+format WithRest:
+    n :u8
+    v :Open(input = input.subrange(n))
+    t :u8
+
+format Inner:
+    m :u8
+    p :Pair(input = input.subrange(m))
+
+format Nested:
+    n :u8
+    v :Inner(input = input.subrange(n))
+    t :u8
+
+format Nothing:
+    ..
+
+format Empty:
+    n :u8
+    v :Nothing(input = input.subrange(n))
+    t :u8

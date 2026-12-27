@@ -46,17 +46,23 @@ format BFDControl:
     multipoint :u1
     multipoint == 0  # §4.1: "MUST be zero on both transmit and receipt"
     detect_mult :u8
+    detect_mult != 0  # §6.8.6
     length :u8
     length >= 24
     my_discriminator :u32
+    my_discriminator != 0  # §6.8.6
     your_discriminator :u32
+    if your_discriminator == 0:
+        state_ == BFDState.Down || state_ == BFDState.AdminDown  # §6.8.6
     desired_min_tx_interval :u32
     required_min_rx_interval :u32
     required_min_echo_rx_interval :u32
     # §4.2 optional Authentication Section
     if auth_present == 1:
-        length > 24
+        length >= 26  # §6.8.6
         auth :BFDAuthSection(input = input.subrange(length - 24))
+    else:
+        trailing :[length - 24]u8  # not defined by the RFC, but counted by Length
 
 format BFDAuthSection:
     # §4.2 common header: Auth Type(8), Auth Len(8), Authentication Data(variable)
@@ -64,4 +70,8 @@ format BFDAuthSection:
     auth_type :BFDAuthType
     auth_len :u8
     auth_len >= 2
+    match auth_type:
+        BFDAuthType.simple_password => auth_len >= 4 && auth_len <= 19  # §4.2: key ID and 1 to 16 bytes
+        BFDAuthType.keyed_md5, BFDAuthType.meticulous_keyed_md5 => auth_len == 24  # §4.3
+        BFDAuthType.keyed_sha1, BFDAuthType.meticulous_keyed_sha1 => auth_len == 28  # §4.4
     auth_data :[auth_len - 2]u8

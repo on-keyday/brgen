@@ -9,6 +9,18 @@ pub mod eval;
 mod test;
 pub mod traverse;
 
+/// An error message if the source has `from_bits()` or `to_bits()`. It is for the generators
+/// that write an expression that they do not know as nothing.
+pub fn refuse_bit_cast(ast: &ast::JsonAst) -> Result<(), String> {
+    match ast.node.iter().find(|n| n.node_type == "bit_cast") {
+        Some(n) => Err(format!(
+            "from_bits() and to_bits() are not supported by this generator (line {})",
+            n.loc.line
+        )),
+        None => Ok(()),
+    }
+}
+
 #[derive(Debug)]
 pub enum PtrUnwrapError {
     ExpiredWeakPtr(&'static str),

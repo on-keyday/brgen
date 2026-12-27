@@ -444,6 +444,9 @@ DEFINE_VISITOR(entry_before) {
             return Result{};
         }
         auto name = fctx.identifier();
+        if (is_whole_input_field(fctx, fctx.item_id)) {
+            return CODELINE("var ", name, " : BgnInput = new BgnInput(new Array[Byte](0));");
+        }
         CodeWriter w;
         // STRUCT_UNION fields carry their variant-arm struct decls; hoist the
         // arm classes to the outer-object level (Scala classes nested in a
@@ -843,6 +846,26 @@ DEFINE_VISITOR(entry_before) {
                                      ? tctx.type_cast_desc.cast_call()->id
                                      : tctx.type_cast_desc.source_expr;
         MAYBE(src, tctx.visit(src_expr_id));
+        MAYBE(float_constant, float_literal(tctx, "f"));
+        if (float_constant) {
+            return CODE(*float_constant);
+        }
+        MAYBE(numeric, float_cast(tctx));
+        if (numeric && numeric->kind == ebm::CastType::FLOAT_TO_INT && numeric->to_bits == 64 && !numeric->is_signed) {
+            return CODE("doubleToU64((", src.to_writer(), ").toDouble)");
+        }
+        if (numeric && numeric->kind != ebm::CastType::FLOAT_TO_INT) {
+            // a u64 is the bits of a Long
+            const bool from_u64 = numeric->kind == ebm::CastType::INT_TO_FLOAT && numeric->from_bits == 64 && !numeric->is_signed;
+            const auto to_double = from_u64 ? std::format("u64ToDouble({})", src.to_string()) : std::format("({}).toDouble", src.to_string());
+            if (numeric->needs_rounding(32)) {
+                return CODE("toF16(", to_double, ")");
+            }
+            if (numeric->to_bits == 64) {
+                return CODE(to_double);
+            }
+            return from_u64 ? CODE("u64ToFloat(", src.to_writer(), ")") : CODE("(", src.to_writer(), ").toFloat");
+        }
         MAYBE(float_bits, float_field_bits(tctx));
         if (float_bits && float_bits->bits == 16) {
             return CODE(float_bits->to_float ? "f16ToFloat(" : "floatToF16(", src.to_writer(), ")");
@@ -1093,6 +1116,38 @@ DEFINE_VISITOR(entry_before) {
     // SUB_BYTE_RANGE: INPUT slices the next `length` bytes into a child
     // BgnInput; OUTPUT writes into a scratch BgnOutput, then splices into the
     // parent.
+    config.subrange_offset_is_followed = true;
+    config.whole_input_init_wrapper = [](Context_Statement_ASSIGNMENT& ctx, Result runtime_state, std::string io_) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        CodeWriter w;
+        const auto rs = runtime_state.to_string();
+        w.writeln(rs, ".whole_input = new BgnInput(", io_, ".buf);");
+        w.writeln(rs, ".whole_input.offset = ", io_, ".offset;");
+        return w;
+    };
+    config.sub_byte_range_at_offset_wrapper = [](Context_Statement_SUB_BYTE_RANGE& ctx, std::string io_, Result offset, std::optional<Result> length, Result do_io) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        CodeWriter w;
+        w.writeln("{");
+        {
+            auto scope = w.indent_scope();
+            w.writeln("val _whole : BgnInput = runtime_state.whole_input;");
+            w.writeln("val _sub_offset: Long = (", offset.to_writer(), ").toLong;");
+            w.writeln("val _sub_rest: Long = _whole.remaining() - _sub_offset;");
+            w.writeln("val _sub_len: Long = ", length ? CODE("(", length->to_writer(), ").toLong") : CODE("_sub_rest"), ";");
+            w.writeln("if (_sub_offset < 0 || _sub_rest < 0 || _sub_len < 0 || _sub_len > _sub_rest) {");
+            w.writeln("  throw new BgnError(\"subrange out of the input: \" + _sub_len + \" bytes at offset \" + _sub_offset + \", but the input has \" + _whole.remaining());");
+            w.writeln("}");
+            w.writeln("val _sub_start: Int = _whole.offset + _sub_offset.toInt;");
+            w.writeln("val ", io_, " : BgnInput = new BgnInput(java.util.Arrays.copyOfRange(_whole.buf, _sub_start, _sub_start + _sub_len.toInt));");
+            w.writeln("val _rs_start: Long = runtime_state.offset;");
+            w.writeln("runtime_state.offset = _sub_offset;");
+            w.write(do_io.to_writer());
+            w.writeln("runtime_state.offset = _rs_start;");
+        }
+        w.writeln("}");
+        return w;
+    };
     config.sub_byte_range_wrapper = [](Context_Statement_SUB_BYTE_RANGE& sctx, std::string io_, std::string parent_io_, Result length_str, Result inner, bool track_offset) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         CodeWriter w;
@@ -1295,6 +1350,20 @@ DEFINE_VISITOR(entry_before) {
                 pctx.config().decl_toplevel.clear();
                 w.writeln(d.to_writer());
             }
+            if (has_float_cast(pctx, ebm::CastType::FLOAT_TO_INT, 0, 64)) {
+                w.write_unformatted(R"(// a u64 is the bits of a Long
+def doubleToU64(value: Double): Long =
+    if (value >= 9.223372036854775808e18) (value - 9.223372036854775808e18).toLong ^ Long.MinValue else value.toLong
+)");
+            }
+            if (has_float_cast(pctx, ebm::CastType::INT_TO_FLOAT, 0, 64)) {
+                w.write_unformatted(R"(// a u64 is the bits of a Long. The bit that >>> drops is kept, to round the same way
+def u64ToDouble(value: Long): Double =
+    if (value >= 0) value.toDouble else ((value >>> 1) | (value & 1)).toDouble * 2
+def u64ToFloat(value: Long): Float =
+    if (value >= 0) value.toFloat else ((value >>> 1) | (value & 1)).toFloat * 2
+)");
+            }
             if (has_f16(pctx)) {
                 w.write_unformatted(R"(def f16ToFloat(bits: Int): Float = {
     val sign = (bits & 0x8000) << 16
@@ -1322,6 +1391,16 @@ def floatToF16(value: Float): Int = {
     else if (rest <= 0x33000000) sign
     else if (rest >= 0x38800000) sign | round(rest - 0x38000000, 13)
     else sign | round((rest & 0x7fffff) | 0x800000, 126 - (rest >> 23))
+}
+// the f16 nearest to value: what the Float in between drops is kept as its last bit
+def toF16(value: Double): Float = {
+    val narrow = value.toFloat
+    if (value != value || narrow.toDouble == value) f16ToFloat(floatToF16(narrow))
+    else {
+        val bits = java.lang.Float.floatToRawIntBits(narrow)
+        val below = if (Math.abs(narrow.toDouble) > Math.abs(value)) bits - 1 else bits
+        f16ToFloat(floatToF16(java.lang.Float.intBitsToFloat(below | 1)))
+    }
 }
 )");
             }

@@ -1,0 +1,4 @@
+# failure: an HCI Event packet whose Parameter_Total_Length 4 is longer than the 2 parameter octets present
+0e # Event_Code: HCI_Command_Complete
+04 # Parameter_Total_Length 4
+01 03 # 2 of the 4 octets

@@ -1,0 +1,12 @@
+# an IPv4 packet (RFC 791 3.1) with IHL 5 (no options) and a UDP datagram of 12 octets
+45 # Version 4, IHL 5
+b9 # DSCP 46, ECN 1
+00 20 # Total Length: 20 + 12
+1c 46 # Identification
+40 00 # Flags: reserved 0, DF 1, MF 0; Fragment Offset 0
+40 # TTL 64
+11 # Protocol: UDP
+31 92 # Header Checksum
+c0 00 02 01 # Source 192.0.2.1
+c6 33 64 07 # Destination 198.51.100.7
+00 35 14 e9 00 0c 00 00 70 69 6e 67 # data: UDP header and "ping"

@@ -1,0 +1,1 @@
+01 00 00 0c 04 aa bb cc dd  # a salt of 4 octets (RFC 5155, 4.2)

@@ -1,0 +1,52 @@
+# A string behind fields of a fixed length is not a terminator: only its length decides where the array ends.
+state Mode:
+    wide :bool
+
+s :Mode
+
+format Frame:
+    begin :"\x7e"
+    if s.wide:
+        address :u16
+    else:
+        address :u8
+    data :[..]u8
+    fcs :u16
+    end :"\x7e"
+
+format Bytes:
+    data :[..]u8
+    sum :u8
+    :"END"
+
+format TwoTexts:
+    data :[..]u8
+    sum :u8
+    :"\r\n"
+    kind :u8
+    :"--"
+
+format Pair:
+    a :u8
+    b :u8
+
+format Pairs:
+    items :[..]Pair
+    sum :u8
+    :"\0"
+
+format Words:
+    items :[..]u16
+    sum :u8
+    :"\xff\xff"
+
+format BehindText:
+    data :[..]u8
+    sum :u8
+    :"--"
+    size :u8
+    more :[size]u8
+
+format Link:
+    kind :u8
+    frame :Frame(s.wide = kind == 1)

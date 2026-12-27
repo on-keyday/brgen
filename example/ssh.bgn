@@ -1,5 +1,11 @@
 config.url = "https://datatracker.ietf.org/doc/html/rfc4254"
 
+# RFC 4251 (data types), RFC 4252 (user authentication), RFC 4253 (packets, key exchange) and
+# RFC 4254 (channels).
+# scope: packets that are not encrypted, or are decrypted already, and their messages. Message is
+#        the payload of a packet; the other formats are the fields after the message number.
+# out-of-scope: encrypted packets, whose packet_len can be encrypted too, and compressed payloads.
+
 state SSHState:
     mac_len :u8
 
@@ -9,6 +15,10 @@ format BinaryPacketProtocol:
     packet_len :u32
     padding_length :u8
     packet_len >= u32(padding_length)+1
+    padding_length >= 4
+    # the packet without the mac has at least 16 bytes, and a multiple of 8
+    packet_len >= 12
+    packet_len % 8 == 4
     payload :[packet_len-padding_length-1]u8
     padding :[padding_length]u8
     mac :[ssh_state.mac_len]u8
@@ -58,10 +68,27 @@ format UserAuthRequest:
     user_name :String
     service_name :String
     method_name :String
-    method_name.data == "publickey"
-    public_key_algorithm :String
-    public_key_blob :String
-    signature :String
+    if method_name.data == "publickey":
+        has_signature :Bool # without a signature it asks if the key is acceptable
+        public_key_algorithm :String
+        public_key_blob :String
+        if has_signature.val != 0:
+            signature :String
+    elif method_name.data == "password":
+        change_password :Bool
+        password :String # the old one, if it is changed
+        if change_password.val != 0:
+            new_password :String
+    elif method_name.data == "hostbased":
+        host_key_algorithm :String
+        host_key :String
+        client_host_name :String
+        client_user_name :String
+        host_signature :String
+    elif method_name.data == "none":
+        ..
+    else:
+        method_specific_data :[..]u8
 
 format UserAuthSuccess:
     public_key_algorithm :String
@@ -100,7 +127,7 @@ format ChannnelOpenFailure:
 
 format ChannelData:
     recipient_channel :u32
-    data :[..]u8
+    data :String
 
 format ChennelWindowAdjust:
     recipient_channel :u32
@@ -169,7 +196,7 @@ format ChangeRequestExitSignal:
     language_tag :String
 
 format GlobalRequest:
-    request_type :u8
+    request_type :String
     want_reply :Bool
     request_specific_data :[..]u8
 
@@ -204,6 +231,18 @@ enum TerminalMode:
 
 enum MessageNumber:
     :u8
+    DISCONNECT = 1
+    IGNORE = 2
+    UNIMPLEMENTED = 3
+    DEBUG = 4
+    SERVICE_REQUEST = 5
+    SERVICE_ACCEPT = 6
+    KEXINIT = 20
+    NEWKEYS = 21
+    USERAUTH_REQUEST = 50
+    USERAUTH_FAILURE = 51
+    USERAUTH_SUCCESS = 52
+    USERAUTH_BANNER = 53
     GLOBAL_REQUEST = 80
     REQUEST_SUCCESS = 81
     REQUEST_FAILURE = 82
@@ -218,3 +257,99 @@ enum MessageNumber:
     CHANNEL_REQUEST = 98
     CHANNEL_SUCCESS = 99
     CHANNEL_FAILURE = 100
+
+enum DisconnectReason:
+    :u32
+    HOST_NOT_ALLOWED_TO_CONNECT = 1
+    PROTOCOL_ERROR = 2
+    KEY_EXCHANGE_FAILED = 3
+    RESERVED = 4
+    MAC_ERROR = 5
+    COMPRESSION_ERROR = 6
+    SERVICE_NOT_AVAILABLE = 7
+    PROTOCOL_VERSION_NOT_SUPPORTED = 8
+    HOST_KEY_NOT_VERIFIABLE = 9
+    CONNECTION_LOST = 10
+    BY_APPLICATION = 11
+    TOO_MANY_CONNECTIONS = 12
+    AUTH_CANCELLED_BY_USER = 13
+    NO_MORE_AUTH_METHODS_AVAILABLE = 14
+    ILLEGAL_USER_NAME = 15
+
+format DisconnectMessage:
+    reason_code :DisconnectReason
+    description :String
+    language_tag :String
+
+format IgnoreMessage:
+    data :String
+
+format UnimplementedMessage:
+    packet_sequence_number :u32 # of the rejected message
+
+format DebugMessage:
+    always_display :Bool
+    message :String
+    language_tag :String
+
+format ServiceRequest:
+    service_name :String
+
+format ServiceAccept:
+    service_name :String
+
+format UserAuthBanner:
+    message :String
+    language_tag :String
+
+format GlobalRequestSuccess:
+    response_specific_data :[..]u8
+
+enum ExtendedDataType:
+    :u32
+    STDERR = 1
+
+format ChannelExtendedData:
+    recipient_channel :u32
+    data_type_code :ExtendedDataType
+    data :String
+
+format ChannelSuccess:
+    recipient_channel :u32
+
+format ChannelFailure:
+    recipient_channel :u32
+
+# The numbers 30 to 49 depend on the key exchange method, and 60 to 79 on the authentication
+# method (RFC 4250, 4.1.3), which are not known here: they have their bytes in data, as any
+# number without an assignment.
+format Message:
+    number :MessageNumber
+    match number:
+        MessageNumber.DISCONNECT => disconnect :DisconnectMessage
+        MessageNumber.IGNORE => ignore :IgnoreMessage
+        MessageNumber.UNIMPLEMENTED => unimplemented :UnimplementedMessage
+        MessageNumber.DEBUG => debug :DebugMessage
+        MessageNumber.SERVICE_REQUEST => service_request :ServiceRequest
+        MessageNumber.SERVICE_ACCEPT => service_accept :ServiceAccept
+        MessageNumber.KEXINIT => kexinit :KeyExchangeInit
+        MessageNumber.NEWKEYS => ..
+        MessageNumber.USERAUTH_REQUEST => userauth_request :UserAuthRequest
+        MessageNumber.USERAUTH_FAILURE => userauth_failure :UserAuthFailure
+        MessageNumber.USERAUTH_SUCCESS => ..
+        MessageNumber.USERAUTH_BANNER => userauth_banner :UserAuthBanner
+        MessageNumber.GLOBAL_REQUEST => global_request :GlobalRequest
+        MessageNumber.REQUEST_SUCCESS => request_success :GlobalRequestSuccess
+        MessageNumber.REQUEST_FAILURE => ..
+        MessageNumber.CHANNEL_OPEN => channel_open :ChannelOpen
+        MessageNumber.CHANNEL_OPEN_CONFIRMATION => channel_open_confirmation :ChannelOpenConfirmation
+        MessageNumber.CHANNEL_OPEN_FAILURE => channel_open_failure :ChannnelOpenFailure
+        MessageNumber.CHANNEL_WINDOW_ADJUST => channel_window_adjust :ChennelWindowAdjust
+        MessageNumber.CHANNEL_DATA => channel_data :ChannelData
+        MessageNumber.CHANNEL_EXTENDED_DATA => channel_extended_data :ChannelExtendedData
+        MessageNumber.CHANNEL_EOF => channel_eof :ChannelEOF
+        MessageNumber.CHANNEL_CLOSE => channel_close :ChannelClose
+        MessageNumber.CHANNEL_REQUEST => channel_request :ChannelRequest
+        MessageNumber.CHANNEL_SUCCESS => channel_success :ChannelSuccess
+        MessageNumber.CHANNEL_FAILURE => channel_failure :ChannelFailure
+        .. => data :[..]u8

@@ -165,7 +165,7 @@ namespace {
         std::map<std::string, std::string> got;
         each<Available>(p, [&](Node<Available> av) {
             auto e = lowering::lower_available(c, av);
-            got[unparse_node(a, av)] = e ? unparse_node(a, e) : "(組めない)";
+            got[unparse_node(a, av)] = e ? unparse_node(a, *e) : "(組めない)";
         });
 
         check_eq(got["available(value)"],
@@ -181,6 +181,10 @@ namespace {
         check_eq(got["available(opt.value)"],
                  "(opt.kind == 1) || (opt.kind == 2)",
                  "修飾された target はレシーバを載せ替える");
+        check_eq(got["available(v,One)"], "kind == 1", "format の名前で訊く");
+        check_eq(got["available(v,Two)"], "!(kind == 1) && (kind == 2)", "中身が同じ format は別の型");
+        check_eq(got["available(v,Mark)"], "!(kind == 1) && (!(kind == 2) && (kind == 3))", "enum の名前で訊く");
+        check_eq(got["available(v,u8)"], "!(kind == 1) && (!(kind == 2) && (!(kind == 3) && (kind == 4)))", "enum は下地の型とは別の型");
     }
 
     void test_enum_defined(const std::filesystem::path& dir) {
@@ -470,7 +474,21 @@ namespace {
                 else {
                     check(false, "BigLsb 1 バイト: decode 3 行");
                 }
-                check_eq(build(gs[1]).why, "a group of several bytes needs big endian with msb or little endian with lsb", "BE×LSB の 2 バイトは組めない");
+                auto two = build(gs[1]);
+                check_eq(two.why, "", "BE×LSB の 2 バイトは下から読む");
+                if (two.dec.size() == 3) {
+                    check_eq(two.dec[1], std::format("c = <u4>({} & 15)", bits_name(gs[1])), "BE×LSB も先頭が下位");
+                }
+                else {
+                    check(false, "BigLsb 2 バイト: decode 3 行");
+                }
+            }
+        }
+        {
+            auto gs = groups_of("LittleMsb");
+            check(gs.size() == 1, "LittleMsb: 群が 1 つ");
+            if (gs.size() == 1) {
+                check_eq(build(gs[0]).why, "a group of several bytes in msb order needs big endian", "LE×MSB の 2 バイトは組めない");
             }
         }
         {
@@ -816,7 +834,7 @@ namespace {
         check_eq(offset_of("Parent"), "de", "入れ子の親へ伝わる");
         check_eq(offset_of("InSubrange"), "de", "subrange 越しでも伝わる");
         check_eq(offset_of("Plain"), "--", "使わない format は要らない");
-        check_eq(offset_of("OffsetExpr"), "d-", "式の input.offset は decode だけ");
+        check_eq(offset_of("OffsetExpr"), "de", "式の input.offset は両方向 (encode では書いた位置)");
 
         // 閉じていないビット群の途中の align は対応表が断る。
         auto placed = [&](std::string_view format, std::string_view field) {

@@ -1,0 +1,11 @@
+# a TPM2B_PUBLIC (Part 2 Table 200, 201) of an unrestricted RSA 2048 decryption key with RSAES, whose scheme has no details (TPMS_EMPTY, Table 162)
+00 16 # size 22
+00 01 # type TPM_ALG_RSA
+00 0b # nameAlg TPM_ALG_SHA256
+00 02 00 72 # objectAttributes: fixedTPM, fixedParent, sensitiveDataOrigin, userWithAuth, decrypt
+00 00 # authPolicy: empty
+00 10 # symmetric.algorithm TPM_ALG_NULL
+00 15 # scheme TPM_ALG_RSAES
+08 00 # keyBits 2048
+00 00 00 00 # exponent: the default
+00 00 # unique.rsa: empty

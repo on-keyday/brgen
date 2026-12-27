@@ -16,6 +16,7 @@
 /*DO NOT EDIT ABOVE SECTION MANUALLY*/
 
 #include "../codegen.hpp"
+#include "ebmcodegen/stub/accessor_collect.hpp"
 #include "ebm/extended_binary_module.hpp"
 #include "ebmcodegen/stub/dependency.hpp"
 #include "ebmcodegen/stub/url.hpp"
@@ -232,6 +233,9 @@ DEFINE_VISITOR(entry_before) {
         // finding a different `tmp667` from a different scope).
         auto name = ctx.identifier();
         MAYBE(type, ctx.visit(ctx.field_decl.field_type));
+        if (is_whole_input_field(ctx, ctx.item_id)) {
+            type = Result(ctx.config().whole_input_type);
+        }
         auto type_ref = ctx.field_decl.field_type;
         MAYBE(type_info, ctx.get(type_ref));
         std::string init;
@@ -337,6 +341,42 @@ DEFINE_VISITOR(entry_before) {
     // express the absolute offset ADR 0038 requires.
 
     // SUB_BYTE_RANGE: create a sub-reader/writer over a byte range
+    config.subrange_offset_is_followed = true;
+    config.whole_input_type = "::futils::view::rvec";
+    config.whole_input_init_wrapper = [](Context_Statement_ASSIGNMENT& ctx, Result runtime_state, std::string io_) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        CodeWriter w;
+        w.writeln("// Some data is found by its offset, which can be before the current position:");
+        w.writeln("// a stream may have dropped it already.");
+        w.writeln("if (", io_, ".is_stream()) {");
+        w.indent_writeln("return ::futils::error::Error<>(\"decode: this format has data that is found by its offset, so the whole input has to be in memory, not a stream\", ::futils::error::Category::lib);");
+        w.writeln("}");
+        w.writeln(runtime_state.to_writer(), ".whole_input = ", io_, ".remain();");
+        return w;
+    };
+    config.sub_byte_range_at_offset_wrapper = [](Context_Statement_SUB_BYTE_RANGE& ctx, std::string io_, Result offset, std::optional<Result> length, Result do_io) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        CodeWriter w;
+        w.writeln("{");
+        {
+            auto scope = w.indent_scope();
+            w.writeln("const std::uint64_t _sub_offset = ", offset.to_writer(), ";");
+            w.writeln("const std::uint64_t _sub_rest = _sub_offset <= runtime_state.whole_input.size() ? runtime_state.whole_input.size() - _sub_offset : 0;");
+            if (length) {
+                w.writeln("const std::uint64_t _sub_len = ", length->to_writer(), ";");
+            }
+            w.writeln("if (_sub_offset > runtime_state.whole_input.size()", length ? " || _sub_len > _sub_rest" : "", ") {");
+            w.indent_writeln("return ::futils::error::Error<>(\"decode: subrange out of the input\", ::futils::error::Category::lib);");
+            w.writeln("}");
+            w.writeln("::futils::binary::reader ", io_, "{runtime_state.whole_input.substr(static_cast<size_t>(_sub_offset), static_cast<size_t>(", length ? "_sub_len" : "_sub_rest", "))};");
+            w.writeln("const auto _rs_start = runtime_state.offset;");
+            w.writeln("runtime_state.offset = static_cast<size_t>(_sub_offset);");
+            w.write(do_io.to_writer());
+            w.writeln("runtime_state.offset = _rs_start;");
+        }
+        w.writeln("}");
+        return w;
+    };
     config.sub_byte_range_wrapper = [](Context_Statement_SUB_BYTE_RANGE& ctx, std::string io_, std::string parent_io_, Result length_str, Result do_io, bool track_offset) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         CodeWriter w;
@@ -371,6 +411,9 @@ DEFINE_VISITOR(entry_before) {
                 w.writeln("std::string _sub_buf;");
                 w.writeln("::futils::binary::writer ", io_, "{::futils::binary::resizable_buffer_writer<std::string>(), &_sub_buf, _sub_buf};");
                 w.write(do_io.to_writer());
+                w.writeln("if (_sub_buf.size() != static_cast<size_t>(", length_str.to_writer(), ")) {");
+                w.indent_writeln("return ::futils::error::Error<>(\"encode: sub_byte_range length mismatch\", ::futils::error::Category::lib);");
+                w.writeln("}");
                 w.writeln("if (!", parent_io_, ".write(_sub_buf)) {");
                 {
                     auto scope2 = w.indent_scope();
@@ -563,6 +606,15 @@ DEFINE_VISITOR(entry_before) {
             // The left shift of a negative integer is undefined before C++20, so it is unsigned
             return CODE(std::format("std::int{0}_t(std::int{0}_t(std::uint{0}_t(std::uint{0}_t({1}) << {2})) >> {2})", extension->storage, source.to_string(), extension->shift()));
         }
+        MAYBE(float_constant, float_literal(ctx, "f"));
+        if (float_constant) {
+            return CODE(*float_constant);
+        }
+        MAYBE(numeric, float_cast(ctx));
+        if (numeric && numeric->needs_rounding(32)) {
+            MAYBE(source, ctx.visit(ctx.type_cast_desc.source_expr));
+            return CODE("brgen_to_f16(double(", source.to_writer(), "))");
+        }
         MAYBE(float_bits, float_field_bits(ctx));
         if (float_bits) {
             MAYBE(source, ctx.visit(ctx.type_cast_desc.source_expr));
@@ -691,6 +743,18 @@ inline std::uint16_t brgen_f32_to_f16(float value) {
         rest = (rest & 0x7fffffu) | 0x800000u;
     }
     return std::uint16_t(sign | ((rest + (1u << (shift - 1)) - 1u + ((rest >> shift) & 1u)) >> shift));
+}
+// the f16 nearest to value: what the float in between drops is kept as its last bit
+inline float brgen_to_f16(double value) {
+    float narrow = static_cast<float>(value);
+    if (value == value && narrow != value) {
+        std::uint32_t bits = std::bit_cast<std::uint32_t>(narrow);
+        if ((narrow < 0 ? -double(narrow) : double(narrow)) > (value < 0 ? -value : value)) {
+            bits--;
+        }
+        narrow = std::bit_cast<float>(bits | 1u);
+    }
+    return brgen_f16_to_f32(brgen_f32_to_f16(narrow));
 }
 #endif
 )");
@@ -959,6 +1023,12 @@ inline std::uint16_t brgen_f32_to_f16(float value) {
             }
         }
         w.writeln(ctx.config().end_block, ctx.config().endof_struct_definition);
+        if (!is_anon_inner) {
+            // the getters and setters for unictest, after they are declared (accessor_collect.hpp).
+            // An arm of a union is not listed: its properties are on the outer struct.
+            MAYBE(accessors, ebmcodegen::util::collect_accessors(ctx));
+            ctx.output().accessors.push_back(std::move(accessors));
+        }
         return w;
     };
 
@@ -1033,6 +1103,19 @@ inline std::uint16_t brgen_f32_to_f16(float value) {
         if (phase == OutputPhase::DeclarationOnly) {
             // Emit signature only (no body)
             w.writeln(ret_type.to_writer(), " ", prefix, name, "(", params, ")", const_suffix, ";");
+            // the name of a getter or setter, for the accessor list of unictest (accessor_collect.hpp):
+            // a getter of a member of a union returns a pointer or a std::optional (empty: another arm), a
+            // setter a bool
+            if (is_getter_func(ctx.func_decl.kind) || is_setter_func(ctx.func_decl.kind)) {
+                ctx.output().accessor_functions[get_id(ctx.item_id)] = ebmcodegen::AccessorName{
+                    .name = prefix + name,
+                    .style = "method",
+                    .returns = !is_getter_func(ctx.func_decl.kind)                      ? "bool"
+                               : ret_type.to_string().ends_with("*")               ? "pointer"
+                               : ret_type.to_string().starts_with("std::optional<") ? "optional"
+                                                                                   : "value",
+                };
+            }
             // Also emit wrapper signature so it gets declared in the struct
             if (auto wrapper_ref = ctx.func_decl.wrapper_function()) {
                 MAYBE(wrapper_sig, ctx.visit(*wrapper_ref));

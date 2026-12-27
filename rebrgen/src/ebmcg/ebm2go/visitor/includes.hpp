@@ -211,6 +211,21 @@ namespace ebm2go {
     // (composite field, or a member of a bulk primitive union arm): it has no address, so
     // assign through its setter. nullopt when target is an ordinary field. visit_value()
     // gives the value; it is called only for such a field, after the base is visited.
+    // The arm of a union as a pointer: the variable of its INIT_CHECK, or, where no INIT_CHECK is in
+    // front (a condition that reads a field of an arm), the arm with zero values if the union does
+    // not hold it.
+    inline auto arm_pointer(auto&& ctx, ebm::ExpressionRef base, ebm::TypeRef arm_type) -> ebmgen::expected<std::string> {
+        auto name = std::format("tmp{}", get_id(arm_type));
+        auto& bound = ctx.config().bound_arms;
+        if (std::find(bound.begin(), bound.end(), get_id(arm_type)) != bound.end()) {
+            return name;
+        }
+        MAYBE(holder, ctx.visit(base));
+        MAYBE(type_name, ctx.visit(arm_type));
+        const auto arm = type_name.to_string();
+        return std::format("func() *{0} {{ if arm, ok := {1}.(*{0}); ok {{ return arm }}; return &{0}{{}} }}()", arm, holder.to_string());
+    }
+
     inline auto setter_assignment(auto&& ctx, ebm::ExpressionRef target, auto&& visit_value)
         -> ebmgen::expected<std::optional<std::remove_cvref_t<decltype(visit_value()->to_writer())>>> {
         using Writer = std::remove_cvref_t<decltype(visit_value()->to_writer())>;
@@ -561,8 +576,6 @@ namespace ebm2go {
         // The end of the input is looked for in front of the element, by a byte of
         // lookahead, as the reads of the element do not tell it apart by themselves.
         bool lookahead = false;
-        // The element can take no byte at all.
-        bool may_be_empty = false;
     };
 
     struct ReadPositions {
@@ -781,8 +794,9 @@ namespace ebm2go {
             element = outer;
             limits = std::move(outer_limits);
             auto& info = result.eof_loops[get_id(ref)];
-            info.may_be_empty = end == ReadProgress::not_started || end == ReadProgress::unknown;
-            info.lookahead = frame.lookahead || info.may_be_empty;
+            // ebmgen puts the check in the loop that an element took a byte
+            const bool may_be_empty = end == ReadProgress::not_started || end == ReadProgress::unknown;
+            info.lookahead = frame.lookahead || may_be_empty;
             for (auto id : frame.sites) {
                 auto& site = result.sites[id];
                 // after the lookahead the input has at least one byte for the element
@@ -1063,7 +1077,7 @@ namespace ebm2go {
 
     // At the top of an element whose reads do not tell the end of the input by
     // themselves: leave the loop if there is no further byte.
-    void write_eof_lookahead(auto&& ctx, auto& w, const std::string& io, const EOFLoop& loop) {
+    void write_eof_lookahead(auto&& ctx, auto& w, const std::string& io) {
         if (ctx.config().io_strategy.is_bytes_io()) {
             w.writeln("if ", io, ".Len() == 0 {");
             w.indent_writeln("break");
@@ -1108,9 +1122,6 @@ namespace ebm2go {
             }
             w.writeln("}");
         }
-        if (loop.may_be_empty) {
-            write_position_probe(ctx, w, io, "elementStarted");
-        }
         if (ctx.config().has_byte_io && ctx.config().io_strategy.is_std_io()) {
             w.writeln(byte_io_ref(io), ", _ := ", io, ".(io.ByteReader)");
             w.writeln("_ = ", byte_io_ref(io));
@@ -1125,6 +1136,48 @@ namespace ebm2go {
         }
         auto found = positions->eof_loops.find(get_id(loop));
         return found != positions->eof_loops.end() && found->second.lookahead ? &found->second : nullptr;
+    }
+
+    enum class OperandType {
+        constant,  // a number without a type
+        offset,    // int: computed from input.offset and constants, or another counter
+        declared,  // the type of the expression in the .bgn
+    };
+
+    inline OperandType type_beside_offset(ebmgen::MappingTable& mapping, ebm::ExpressionRef ref) {
+        auto expr = mapping.get_expression(ref);
+        if (!expr) {
+            return OperandType::declared;
+        }
+        switch (expr->body.kind) {
+            case ebm::ExpressionKind::GET_STREAM_OFFSET:
+                return OperandType::offset;
+            case ebm::ExpressionKind::LITERAL_INT:
+            case ebm::ExpressionKind::LITERAL_INT64:
+            case ebm::ExpressionKind::MAX_VALUE:
+                return OperandType::constant;
+            case ebm::ExpressionKind::IDENTIFIER: {
+                // `o ::= input.offset` is `O := runtimeState.Offset`
+                auto stmt = mapping.get_statement(from_weak(*expr->body.id()));
+                auto variable = stmt ? stmt->body.var_decl() : nullptr;
+                const bool is_offset = variable && !is_nil(variable->initial_value) &&
+                                       type_beside_offset(mapping, variable->initial_value) == OperandType::offset;
+                return is_offset ? OperandType::offset : OperandType::declared;
+            }
+            case ebm::ExpressionKind::BINARY_OP: {
+                const auto left = type_beside_offset(mapping, *expr->body.left());
+                const auto right = type_beside_offset(mapping, *expr->body.right());
+                const auto bop = *expr->body.bop();
+                if (bop == ebm::BinaryOp::left_shift || bop == ebm::BinaryOp::right_shift) {
+                    return left;
+                }
+                return left > right ? left : right;
+            }
+            default: {
+                auto type = mapping.get_type(expr->body.type);
+                return type && type->body.kind == ebm::TypeKind::USIZE ? OperandType::offset : OperandType::declared;
+            }
+        }
     }
 
 }  // namespace ebm2go

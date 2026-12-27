@@ -46,7 +46,8 @@ DEFINE_VISITOR(Expression_MEMBER_ACCESS_before) {
             prop_info->member_ident);
         // if state variable, pass as is
         auto args = prop_info->getter_params.args.empty() ? std::string() : ", " + prop_info->getter_params.args;
-        if (prop_info->merge_mode != ebm::MergeMode::STRICT_TYPE) {
+        // a bit field has no address: its getter returns an OPTIONAL_OF, not a pointer
+        if (prop_info->merge_mode != ebm::MergeMode::STRICT_TYPE || ctx.config().ptr_to_optional_targets.contains(get_id(prop_info->getter_ref))) {
             return CODE(getter_func_name, "(&", base.to_writer(), args, ").value");
         }
         return CODE("(*", getter_func_name, "(&", base.to_writer(), args, "))");

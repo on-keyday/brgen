@@ -11,6 +11,7 @@
 #include "ebmgen/common.hpp"
 #include "ebmgen/convert/helper.hpp"
 #include "helper.hpp"
+#include "../guard_message.hpp"
 #include "../access.hpp"
 #include <core/ast/traverse.h>
 #include <core/ast/tool/ident.h>
@@ -101,6 +102,10 @@ namespace ebmgen {
         EBMU_BOOL_TYPE(bool_type);
         for (auto& g : scope.guards) {
             EBM_UNARY_OP(fails, ebm::UnaryOp::logical_not, bool_type, g.cond);
+            MAYBE(cond, ctx.repository().get_expression(g.cond));
+            if (auto uop = cond.body.uop(); g.float_value && uop && *uop == ebm::UnaryOp::logical_not) {
+                fails = *cond.body.operand();
+            }
             EBMA_ADD_STRING(message, g.message);
             EBM_ERROR_REPORT(report, message, {});
             // in a block: ebm2c takes the body of an `if` as a scope of its own
@@ -108,6 +113,10 @@ namespace ebmgen {
             append(report_block, report);
             EBM_BLOCK(report_ref, std::move(report_block));
             EBM_IF_STATEMENT(check, fails, report_ref, {});
+            if (g.float_value) {
+                EBM_LENGTH_CHECK(cast_check, ebm::LengthCheckType::FLOAT_CAST_RANGE, *g.float_value, {}, {}, ctx.state().get_current_function_id(), check);
+                check = cast_check;
+            }
             append(block, check);
         }
         return {};
@@ -149,7 +158,7 @@ namespace ebmgen {
                     return unexpect_error("Invalid loop init target :{}", node_type_to_string(bop->left->node_type));
                 }
                 EBMA_CONVERT_EXPRESSION(target, bop->right);
-                EBMA_ADD_IDENTIFIER(ident_ref, ident->ident);
+                EBMA_ADD_IDENTIFIER(ident_ref, ctx.state().get_local_name(ident));
                 result_loop_stmt.collection(target);
                 if (ast::as<ast::IntType>(bop->right->expr_type) || ast::as<ast::IntLiteralType>(bop->right->expr_type)) {
                     result_loop_stmt.loop_type = ebm::LoopType::FOR_INT;
@@ -579,8 +588,9 @@ namespace ebmgen {
         return init_check_ref;
     }
 
-    // Whether a block has a field, in it or in the blocks of its if and match (not in the formats
-    // and functions it defines)
+    // Whether a block has a field that holds a value, in it or in the blocks of its if and match
+    // (not in the formats and functions it defines). A constant (:"\r\n") holds none: encode
+    // writes it without a value of the block.
     static bool reads_or_writes_field(const std::shared_ptr<ast::Node>& block) {
         if (!block) {
             return true;
@@ -591,7 +601,10 @@ namespace ebmgen {
                 return;
             }
             if (auto field = ast::as<ast::Field>(node)) {
-                if (!field->is_state_variable) {
+                // the union that an if or a match inside makes in the struct of a block is not a
+                // field of its own: the fields of its blocks are found from the if or the match
+                if (!field->is_state_variable && !ast::as<ast::StructUnionType>(field->field_type) &&
+                    !ast::as<ast::StrLiteralType>(field->field_type)) {
                     found = true;
                 }
                 return;
@@ -1417,12 +1430,19 @@ namespace ebmgen {
             // Route through the visited cache (keyed by {node, generate_type}, here Normal)
             // so the same function isn't re-converted when this struct is built more than
             // once (e.g. an imported module reached both as IMPORT_MODULE and as a struct).
+            ebm::StatementRef func_id;
             if (auto v = ctx.state().is_visited(element)) {
-                append(methods_block, *v);
-                return {};
+                if (!ctx.state().take_postponed_method(element)) {
+                    append(methods_block, *v);
+                    return {};
+                }
+                func_id = *v;
             }
-            MAYBE(func_id, ctx.repository().new_statement_id());
-            ctx.state().add_visited_node(element, func_id);
+            else {
+                MAYBE(new_id, ctx.repository().new_statement_id());
+                func_id = new_id;
+                ctx.state().add_visited_node(element, func_id);
+            }
             MAYBE(func_decl, ctx.get_statement_converter().convert_function_decl(func_id, ast::cast_to<ast::Function>(element), GenerateType::Normal, ebm::StatementRef{}));
             func_decl.attribute.is_user_defined(true);
             ebm::StatementBody func_decl_body;
@@ -1725,6 +1745,41 @@ namespace ebmgen {
         return {};
     }
 
+    expected<void> StatementConverter::declare_function_params(ebm::StatementRef func_id, const std::shared_ptr<ast::Function>& node) {
+        if (ctx.state().get_function_params(func_id)) {
+            return {};  // declared at a call that came before the body
+        }
+        std::vector<ebm::StatementRef> params;
+        params.reserve(node->parameters.size());
+        for (auto& param : node->parameters) {
+            EBMA_ADD_IDENTIFIER(param_name_ref, param->ident->ident);
+            EBMA_CONVERT_TYPE(param_type_ref, param->field_type);
+            EBM_DEFINE_PARAMETER(param_ref, param_name_ref, param_type_ref, false, func_id);
+            params.push_back(param_ref_def);
+            ctx.state().add_visited_node(param, param_ref_def);
+        }
+        ctx.state().set_function_params(func_id, std::move(params));
+        return {};
+    }
+
+    // Decides the id of a method at a call of it. The body is converted with its format, so that
+    // the fields that it uses are there, whatever the order of the formats is.
+    expected<void> StatementConverter::prepare_method_call(const std::shared_ptr<ast::Function>& node) {
+        auto parent = node->belong.lock();
+        if (!parent || node->ident->ident == "encode" || node->ident->ident == "decode" || ctx.state().is_visited(node)) {
+            return {};
+        }
+        EBMA_CONVERT_STATEMENT(parent_ref, parent);
+        if (ctx.state().is_visited(node)) {
+            return {};
+        }
+        // the format is being converted, and has not come to this method
+        MAYBE(func_id, ctx.repository().new_statement_id());
+        ctx.state().add_visited_node(node, func_id);
+        ctx.state().add_postponed_method(node);
+        return declare_function_params(func_id, node);
+    }
+
     expected<ebm::FunctionDecl> StatementConverter::convert_function_decl(ebm::StatementRef func_id, const std::shared_ptr<ast::Function>& node, GenerateType typ, ebm::StatementRef coder_input_ref) {
         ebm::FunctionDecl func_decl;
         if (auto parent = node->belong.lock()) {
@@ -1736,7 +1791,7 @@ namespace ebmgen {
         else {
             func_decl.kind = ebm::FunctionKind::NORMAL;
         }
-        EBMA_ADD_IDENTIFIER(name_ref, node->ident->ident);
+        EBMA_ADD_IDENTIFIER(name_ref, ctx.state().get_local_name(node->ident.get()));
         func_decl.name = name_ref;
         if (typ == GenerateType::Encode || typ == GenerateType::Decode) {
             MAYBE(coder_return, get_coder_return(ctx, typ == GenerateType::Encode));
@@ -1757,12 +1812,9 @@ namespace ebmgen {
         const auto _func = ctx.state().set_current_function_id(func_id, func_decl.return_type);
         const auto _mut = ctx.state().enter_function_has_modified_self();
         const auto _mut_decls = ctx.state().enter_mutated_decls();
-        for (auto& param : node->parameters) {
-            EBMA_ADD_IDENTIFIER(param_name_ref, param->ident->ident);
-            EBMA_CONVERT_TYPE(param_type_ref, param->field_type);
-            EBM_DEFINE_PARAMETER(param_ref, param_name_ref, param_type_ref, false, func_id);
-            append(func_decl.params, param_ref_def);
-            ctx.state().add_visited_node(param, param_ref_def);
+        MAYBE_VOID(declared, declare_function_params(func_id, node));
+        for (auto& param_ref : *ctx.state().get_function_params(func_id)) {
+            append(func_decl.params, param_ref);
         }
         EBMA_CONVERT_STATEMENT(fn_body, node->body);
         if (typ != GenerateType::Normal) {
@@ -1976,6 +2028,67 @@ namespace ebmgen {
         return loop_stmt;
     }
 
+    std::string name_with_format(const ast::Field& field) {
+        std::string name = field.ident ? field.ident->ident : "(anonymous)";
+        if (auto belong = field.belong.lock(); belong && belong->ident) {
+            name = belong->ident->ident + "." + name;
+        }
+        return name;
+    }
+
+    // `read`, and an error if it left a part of the subrange: a rest means that the .bgn lacks a
+    // field, and an encode of what was read could not write it back. See ADR 0060.
+    expected<ebm::StatementRef> require_whole_subrange_read(ConverterContext& ctx, const ast::Field& field, ebm::StatementRef io_ref, ebm::StatementRef read) {
+        EBMU_COUNTER_TYPE(counter_type);
+        EBMU_BOOL_TYPE(bool_type);
+        EBMU_INT_LITERAL(zero, 0);
+        EBM_GET_REMAINING_BYTES(remaining, ebm::StreamType::INPUT, io_ref);
+        EBM_BINARY_OP(has_rest, ebm::BinaryOp::not_equal, bool_type, remaining, zero);
+        const auto name = name_with_format(field);
+        EBMA_ADD_STRING(message, std::format("{}: the subrange has more data than was read", name));
+        EBM_ERROR_REPORT(report, message, {});
+        // in a block: ebm2c takes the body of an `if` as a scope of its own
+        ebm::Block report_block;
+        append(report_block, report);
+        EBM_BLOCK(report_ref, std::move(report_block));
+        EBM_IF_STATEMENT(check, has_rest, report_ref, {});
+        ebm::Block block;
+        append(block, read);
+        append(block, check);
+        EBM_BLOCK(block_ref, std::move(block));
+        return block_ref;
+    }
+
+    // An encode function writes front to back and has no place for data at an offset. The write
+    // stays behind the error: ebm2c makes the function that frees the field from it.
+    expected<ebm::StatementRef> refuse_encode_at_offset(ConverterContext& ctx, const ast::Field& field) {
+        const auto name = name_with_format(field);
+        futils::wrap::cerr_wrap() << std::format("{}:{}: warning: encode of \"{}\" always fails: a subrange with an offset cannot be written yet\n",
+                                                 ctx.state().get_source_file(field.loc.file), field.loc.line, name);
+        EBMA_ADD_STRING(message, std::format("{}: a subrange with an offset cannot be written yet", name));
+        EBM_ERROR_REPORT(report, message, {});
+        ebm::Block report_block;
+        append(report_block, report);
+        EBM_BLOCK(report_ref, std::move(report_block));
+        // in an `if`: some languages refuse statements that are never reached
+        EBM_BOOL_LITERAL(always, true);
+        EBM_IF_STATEMENT(refusal, always, report_ref, {});
+        return refusal;
+    }
+
+    // A format as a number of bytes is what its cast function gives, as for the length of an array
+    static expected<ebm::ExpressionRef> format_as_byte_count(ConverterContext& ctx, ebm::ExpressionRef count) {
+        MAYBE(expr, ctx.repository().get_expression(count));
+        const auto count_type = expr.body.type;
+        MAYBE(type, ctx.repository().get_type(count_type));
+        if (type.body.kind != ebm::TypeKind::STRUCT && type.body.kind != ebm::TypeKind::RECURSIVE_STRUCT) {
+            return count;
+        }
+        EBMU_COUNTER_TYPE(counter_type);
+        EBM_CAST(casted, counter_type, count_type, count);
+        return casted;
+    }
+
     expected<ebm::StatementBody> convert_field_serialize(ConverterContext& ctx, const std::shared_ptr<ast::Field>& node, ebm::StatementRef id) {
         // Reading such a field as an ordinary one would move the position without telling.
         // A constant 0 (or false) means no peek.
@@ -2026,20 +2139,32 @@ namespace ebmgen {
             auto sr = ebm::SubByteRange{.range_type = ebm::SubByteRangeType::bytes};
             sr.stream_type = is_enc ? ebm::StreamType::OUTPUT : ebm::StreamType::INPUT;
             if (node->arguments->sub_byte_length) {
-                EBMA_CONVERT_EXPRESSION(len, node->arguments->sub_byte_length);
+                if (auto range = ast::as<ast::Range>(node->arguments->sub_byte_length); range && (range->start || range->end)) {
+                    return unexpect_error("field {}: the length of a subrange is a number of bytes or `..`; a range with a bound has no meaning there", name_with_format(*node));
+                }
+                EBMA_CONVERT_EXPRESSION(written_len, node->arguments->sub_byte_length);
+                MAYBE(len, format_as_byte_count(ctx, written_len));
+                ebm::ExpressionRef written_offset;
                 if (node->arguments->sub_byte_begin) {
                     sr.range_type = ebm::SubByteRangeType::seek_bytes;
                     EBMA_CONVERT_EXPRESSION(offset, node->arguments->sub_byte_begin);
-                    sr.offset(offset);
+                    written_offset = offset;
+                    MAYBE(offset_count, format_as_byte_count(ctx, offset));
+                    sr.offset(offset_count);
+                }
+                if (is_enc && ast::as<ast::Range>(node->arguments->sub_byte_length)) {
+                    // `..` is no number; the encode fails before it comes to the write
+                    EBMU_INT_LITERAL(zero, 0);
+                    len = zero;
                 }
                 sr.length(len);
                 if (!is_enc) {
-                    MAYBE(length_check, reject_negative_length(ctx, len));
+                    MAYBE(length_check, reject_negative_length(ctx, written_len));
                     if (length_check) {
                         sub_range_checks.push_back(*length_check);
                     }
-                    if (auto offset = sr.offset()) {
-                        MAYBE(offset_check, reject_negative_length(ctx, *offset));
+                    if (sr.offset()) {
+                        MAYBE(offset_check, reject_negative_length(ctx, written_offset));
                         if (offset_check) {
                             sub_range_checks.push_back(*offset_check);
                         }
@@ -2050,6 +2175,10 @@ namespace ebmgen {
                 sr.range_type = ebm::SubByteRangeType::expression;
                 EBMA_CONVERT_EXPRESSION(data, node->arguments->sub_byte_expr);
                 sr.expression(data);
+            }
+            if (is_enc && sr.range_type == ebm::SubByteRangeType::seek_bytes) {
+                MAYBE(refusal, refuse_encode_at_offset(ctx, *node));
+                sub_range_checks.push_back(refusal);
             }
             if (assert_stmt || !sub_range_checks.empty()) {  // outer statement exists, so use its own id instead
                 MAYBE(own_id, ctx.repository().new_statement_id());
@@ -2071,9 +2200,23 @@ namespace ebmgen {
                 auto parent_input_type = is_enc ? io_.encoder_input_type : io_.decoder_input_type;
                 ctx.state().add_propagated_io_input_desc_hierarchy(parent_input_type, input_typ);
             }
+            const bool read_at_offset = !is_enc && sub_range->range_type == ebm::SubByteRangeType::seek_bytes;
+            if (read_at_offset) {
+                // the companion of the offset holds the whole input (ADR 0061)
+                ctx.state().get_current_io_input_desc().has_absolute_offset(true);
+                ctx.state().need_propagate_io_input_desc();
+            }
             const auto io_desc = ctx.state().enter_io_input_desc();
+            if (read_at_offset) {
+                ctx.state().get_current_io_input_desc().has_absolute_offset(true);
+            }
             MAYBE(subrange_body, with_io_changed(ctx, &sub_range->parent_io_ref, sub_byte_io, sub_byte_io_def, input_typ, is_enc, do_io));
             EBMA_ADD_STATEMENT(io_stmt, std::move(subrange_body));
+            // `subrange(.., offset)` says where it starts, not where it ends
+            if (!is_enc && !ast::as<ast::Range>(node->arguments->sub_byte_length)) {
+                MAYBE(whole, require_whole_subrange_read(ctx, *node, sub_byte_io_def, io_stmt));
+                io_stmt = whole;
+            }
             sub_range->io_statement = io_stmt;
             body.kind = ebm::StatementKind::SUB_BYTE_RANGE;
             body.sub_byte_range(*sub_range);
@@ -2145,10 +2288,7 @@ namespace ebmgen {
         if (!field.arguments) {
             return;
         }
-        std::string name = field.ident ? field.ident->ident : "(anonymous)";
-        if (auto belong = field.belong.lock(); belong && belong->ident) {
-            name = belong->ident->ident + "." + name;
-        }
+        const auto name = name_with_format(field);
         const auto at = std::format("{}:{}", ctx.state().get_source_file(field.loc.file), field.loc.line);
         auto& cerr = futils::wrap::cerr_wrap();
         std::set<std::string_view> warned;  // the typing pass adds an argument each time it visits the field
@@ -2211,6 +2351,17 @@ namespace ebmgen {
             field_decl.field_type = type_ref;
             field_decl.is_state_variable(node->is_state_variable);
             if (auto locked = node->belong_struct.lock(); locked && node->belong.lock()) {
+                // A field in a function other than encode/decode: its struct is the body of the
+                // function, and nothing reads or writes it.
+                if (auto fn = ast::as<ast::Function>(locked->base.lock())) {
+                    return unexpect_error(
+                        "{}: field {} in fn {} is not supported: only encode and decode read or write a field; "
+                        "use `{} := <expression>` for a local value, or put the field in the format",
+                        std::format("{}:{}", ctx.state().get_source_file(node->loc.file), node->loc.line),
+                        node->ident ? node->ident->ident : std::string("(no name)"),
+                        fn->ident ? fn->ident->ident : std::string("(no name)"),
+                        node->ident ? node->ident->ident : std::string("x"));
+                }
                 MAYBE(parent_member_ref, ctx.get_statement_converter().convert_struct_decl(locked));
                 field_decl.parent_struct = to_weak(parent_member_ref);
             }
@@ -2359,7 +2510,10 @@ namespace ebmgen {
         MAYBE(target_expr, ctx.repository().get_expression(target));
         MAYBE(value_expr, ctx.repository().get_expression(value));
         auto target_type = target_expr.body.type;
-        auto value_type = value_expr.body.type;
+        const auto from_type = value_expr.body.type;
+        MAYBE(common, cast_to_common_type(ctx, value, from_type));
+        value = common.first;
+        const auto value_type = common.second;
         if (get_id(target_type) == get_id(value_type)) {
             return value;
         }
@@ -2376,8 +2530,246 @@ namespace ebmgen {
         return casted;
     }
 
+    std::shared_ptr<ast::Expr> strip_paren(std::shared_ptr<ast::Expr> e);
+
+    // The member of a union that a store goes to or through: `x = v`, `x[i] = v`, `x.y = v`, ...
+    static std::shared_ptr<ast::Expr> union_member_of_store(std::shared_ptr<ast::Expr> target) {
+        while (target) {
+            target = strip_paren(target);
+            if (auto index = ast::as<ast::Index>(target)) {
+                target = index->expr;
+                continue;
+            }
+            if ((ast::as<ast::Ident>(target) || ast::as<ast::MemberAccess>(target)) && ast::as<ast::UnionType>(target->expr_type)) {
+                return target;
+            }
+            auto member = ast::as<ast::MemberAccess>(target);
+            if (!member) {
+                return nullptr;
+            }
+            target = member->target;
+        }
+        return nullptr;
+    }
+
+    // Whether a value of type `value` can be assigned to a field of type `field`: the arms of a
+    // union can have different types, and a store is an error where the arm has another one.
+    static expected<bool> storable_in(ConverterContext& ctx, ebm::TypeRef field, ebm::TypeRef value) {
+        if (get_id(field) == get_id(value)) {
+            return true;
+        }
+        MAYBE(field_type, ctx.repository().get_type(field));
+        MAYBE(value_type, ctx.repository().get_type(value));
+        auto is_integer = [](const ebm::Type& t) {
+            return t.body.kind == ebm::TypeKind::INT || t.body.kind == ebm::TypeKind::UINT || t.body.kind == ebm::TypeKind::USIZE;
+        };
+        return is_integer(field_type) && is_integer(value_type);
+    }
+
+    // A store to a member of a union (a field in an arm of `if` or `match`). The member has no
+    // place of its own, only a getter: the store goes to the field of the arm that the conditions
+    // select, which is made if the union does not hold it yet, as decode does. It is an error if
+    // no arm with the member is selected.
+    expected<void> convert_union_store(ConverterContext& ctx, const std::shared_ptr<ast::Binary>& node, const std::shared_ptr<ast::Expr>& member, ebm::StatementBody& body) {
+        const auto at = std::format("{}:{}", ctx.state().get_source_file(node->loc.file), node->loc.line);
+        auto ident = ast::as<ast::Ident>(member);
+        if (!ident) {
+            return unexpect_error("{}: a store to a field in an `if` or `match` of another value is not supported", at);
+        }
+        if (ctx.state().get_current_generate_type() == GenerateType::Normal) {
+            return unexpect_error("{}: {} is a field in an `if` or `match`, and can be assigned only in fn decode and fn encode: the store is an error if the data does not have it", at, ident->ident);
+        }
+        const bool append_store = node->op == ast::BinaryOp::append_assign;
+        const bool plain_store = node->op == ast::BinaryOp::assign || append_store;
+        const bool direct = !append_store && strip_paren(node->left) == member;
+        ebm::Block block;
+        // the value is calculated once, before the arm is made: it can read the union
+        ebm::ExpressionRef value;
+        if (plain_store) {
+            EBMA_CONVERT_EXPRESSION(value_, node->right);
+            MAYBE(value_body, ctx.repository().get_expression(value_));
+            MAYBE(common, cast_to_common_type(ctx, value_, value_body.body.type));
+            value = common.first;
+        }
+        else {
+            // `x += v`: the operation is on the current value, in the type that all arms fit in
+            EBMA_CONVERT_EXPRESSION(current, node->left);
+            MAYBE(current_expr, ctx.repository().get_expression(current));
+            auto type = current_expr.body.type;
+            MAYBE(current_type, ctx.repository().get_type(type));
+            if (auto desc = current_type.body.variant_desc()) {
+                if (is_nil(desc->common_type)) {
+                    return unexpect_error("{}: {} has different types in the arms of the `if` or `match`, and none that all of them fit in", at, ident->ident);
+                }
+                MAYBE(common, cast_to_common_type(ctx, current, type));
+                current = common.first;
+                type = common.second;
+            }
+            const auto _current = ctx.state().set_union_store_field(node->left.get(), current);
+            EBMA_CONVERT_EXPRESSION(calculated, ast::cast_to<ast::Expr>(node));
+            MAYBE(calculated_expr, ctx.repository().get_expression(calculated));
+            auto typed = calculated_expr.body;  // the type of an assignment is void
+            typed.type = type;
+            EBMA_ADD_EXPR(value_, std::move(typed));
+            value = value_;
+        }
+        MAYBE(value_expr, ctx.repository().get_expression(value));
+        auto value_type = value_expr.body.type;
+        if (value_expr.body.kind != ebm::ExpressionKind::IDENTIFIER && value_expr.body.kind != ebm::ExpressionKind::LITERAL_INT) {
+            EBM_DEFINE_ANONYMOUS_VARIABLE(stored, value_type, value);
+            append(block, stored_def);
+            value = stored;
+        }
+        auto not_present = [&]() -> expected<ebm::StatementRef> {
+            EBMA_ADD_STRING(message, ident->ident + std::string(guard_message::not_present_suffix));
+            EBM_ERROR_REPORT(report, message, {});
+            ebm::Block report_block;
+            append(report_block, report);
+            EBM_BLOCK(report_ref, std::move(report_block));
+            return report_ref;
+        };
+        // the store to the field of one arm, with the checks of its own expressions
+        auto store = [&](ebm::ExpressionRef field_ref, ebm::Block& arm) -> expected<void> {
+            const auto _field = ctx.state().set_union_store_field(member.get(), field_ref);
+            GuardScope guards;
+            ebm::StatementBody store_body;
+            {
+                const auto _guards = ctx.state().enter_guard_scope(&guards);
+                std::shared_ptr<ast::Expr> target_node = node->left;
+                if (append_store) {
+                    auto index = ast::as<ast::Index>(node->left);
+                    if (!index) {
+                        return unexpect_error("Left-hand side of append_assign must be an index expression");
+                    }
+                    target_node = index->expr;
+                }
+                EBMA_CONVERT_EXPRESSION(target, target_node);
+                store_body.kind = append_store ? ebm::StatementKind::APPEND : ebm::StatementKind::ASSIGNMENT;
+                store_body.target(target);
+                auto stored_value = value;
+                if (!append_store) {
+                    MAYBE(casted, cast_assigned_integer(ctx, target, value));
+                    stored_value = casted;
+                }
+                store_body.value(stored_value);
+                MAYBE_VOID(modified, may_mark_self_modified(ctx, target));
+                MAYBE_VOID(wrapped, maybe_wrap_field_store(ctx, store_body, target, stored_value));
+            }
+            MAYBE_VOID(checked, append_guard_checks(ctx, guards, arm));
+            EBMA_ADD_STATEMENT(store_ref, std::move(store_body));
+            append(arm, store_ref);
+            return {};
+        };
+        struct Lowered {
+            ebm::StatementRef statement;
+            std::vector<ebm::WeakStatementRef> arms;  // the arms around a field of it, outermost first
+        };
+        std::optional<ebm::TypeRef> common_type;
+        const auto func = ctx.state().get_current_function_id();
+        // depth: the number of arms that are already made around this union
+        std::function<expected<Lowered>(const std::shared_ptr<ast::UnionType>&, size_t)> lower = [&](const std::shared_ptr<ast::UnionType>& typ, size_t depth) -> expected<Lowered> {
+            Lowered result;
+            ebm::ExpressionRef base_cond;
+            if (auto b = typ->cond.lock()) {
+                EBMA_CONVERT_EXPRESSION(cond, b);
+                base_cond = cond;
+            }
+            struct Arm {
+                ebm::ExpressionRef cond;
+                ebm::StatementRef then;
+            };
+            std::vector<Arm> arms;
+            for (auto& c : typ->candidates) {
+                EBMA_CONVERT_EXPRESSION(cond, c->cond.lock());
+                if (!is_nil(base_cond)) {
+                    MAYBE(eq, ctx.get_expression_converter().convert_equal(base_cond, cond));
+                    cond = eq;
+                }
+                else {
+                    MAYBE(joined, ctx.get_expression_converter().convert_condition_without_target(cond));
+                    cond = joined;
+                }
+                ebm::Block arm;
+                auto make_arms = [&](const std::vector<ebm::WeakStatementRef>& chain, size_t end) -> expected<void> {
+                    for (size_t i = depth; i < end && i < chain.size(); i++) {
+                        // union_set: only if the union holds another arm; union_init_decode may clear the arm
+                        MAYBE(check, variant_check(ctx, chain[i], ebm::InitCheckType::union_set, func));
+                        append(arm, check);
+                    }
+                    return {};
+                };
+                auto field = ast::as<ast::Field>(c->field.lock());
+                if (!field) {
+                    // the data does not have the member in this arm
+                }
+                else if (ast::as<ast::UnionType>(field->field_type)) {
+                    MAYBE(nested, lower(ast::cast_to<ast::UnionType>(field->field_type), depth + 1));
+                    if (!nested.arms.empty()) {
+                        MAYBE_VOID(made, make_arms(nested.arms, depth + 1));
+                        append(arm, nested.statement);
+                        result.arms = nested.arms;
+                    }
+                }
+                else {
+                    MAYBE(field_id, ctx.state().is_visited(c->field.lock(), GenerateType::Normal));
+                    MAYBE(field_ref, ctx.state().get_self_ref_for_id(field_id));
+                    MAYBE(field_stmt, ctx.repository().get_statement(field_id));
+                    MAYBE(field_decl, field_stmt.body.field_decl());
+                    const auto field_type = field_decl.field_type;
+                    const auto parent = field_decl.parent_struct;
+                    bool storable = true;
+                    if (direct) {
+                        MAYBE(storable_, storable_in(ctx, field_type, value_type));
+                        storable = storable_;
+                    }
+                    else if (common_type && get_id(*common_type) != get_id(field_type)) {
+                        return unexpect_error("{}: {} has different types in the arms of the `if` or `match`: a store to a part of it is not supported", at, ident->ident);
+                    }
+                    if (storable) {
+                        common_type = field_type;
+                        MAYBE(chain, variant_chain(ctx, parent, {}));
+                        std::reverse(chain.begin(), chain.end());
+                        MAYBE_VOID(made, make_arms(chain, chain.size()));
+                        MAYBE_VOID(stored_, store(field_ref, arm));
+                        result.arms = std::move(chain);
+                    }
+                }
+                ebm::StatementRef then;
+                if (arm.container.empty()) {
+                    MAYBE(report, not_present());
+                    then = report;
+                }
+                else {
+                    EBM_BLOCK(arm_ref, std::move(arm));
+                    then = arm_ref;
+                }
+                arms.push_back(Arm{cond, then});
+            }
+            MAYBE(els, not_present());
+            for (auto& arm : arms | std::views::reverse) {
+                EBM_IF_STATEMENT(if_ref, arm.cond, arm.then, els);
+                els = if_ref;
+            }
+            result.statement = els;
+            return result;
+        };
+        MAYBE(lowered, lower(ast::cast_to<ast::UnionType>(member->expr_type), 0));
+        if (!common_type) {
+            return unexpect_error("{}: no arm of the `if` or `match` has {} with the type of the value", at, ident->ident);
+        }
+        append(block, lowered.statement);
+        body.kind = ebm::StatementKind::BLOCK;
+        body.block(std::move(block));
+        return {};
+    }
+
     expected<void> StatementConverter::convert_statement_impl(const std::shared_ptr<ast::Binary>& node, ebm::StatementRef id, ebm::StatementBody& body) {
         auto assign_with_op = convert_assignment_binary_op(node->op);
+        if (node->op == ast::BinaryOp::assign || node->op == ast::BinaryOp::append_assign || assign_with_op) {
+            if (auto member = union_member_of_store(node->left)) {
+                return convert_union_store(ctx, node, member, body);
+            }
+        }
         if (node->op == ast::BinaryOp::assign) {
             body.kind = ebm::StatementKind::ASSIGNMENT;
             ebm::ExpressionRef target_ref;
@@ -2412,7 +2804,7 @@ namespace ebmgen {
             if (!name_ident) {
                 return unexpect_error("Left-hand side of define_assign/const_assign must be an identifier");
             }
-            EBMA_ADD_IDENTIFIER(name_ref, name_ident->ident);
+            EBMA_ADD_IDENTIFIER(name_ref, ctx.state().get_local_name(name_ident));
             if (auto import_ = ast::as<ast::Import>(node->right)) {
                 // see convert_statement_impl(ast::Import): pin to Normal so the
                 // imported program is converted/cached once, not per generate_type.

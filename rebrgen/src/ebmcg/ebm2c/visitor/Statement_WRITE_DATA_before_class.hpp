@@ -47,6 +47,15 @@ DEFINE_VISITOR(Statement_WRITE_DATA_before) {
     using namespace CODEGEN_NAMESPACE;
     // the body of a loop over a vector may be this statement alone
     if (ctx.config().free_scopes.erase(get_id(ctx.item_id)) == 0) {
+        const auto kind = ctx.get_kind(ctx.write_data.data_type);
+        if (ctx.config().on_destructor_generation() && (kind == ebm::TypeKind::STRUCT || kind == ebm::TypeKind::RECURSIVE_STRUCT)) {
+            // A struct is freed at the end of the scope, as a vector is (deferred_frees): a C union
+            // has no tag, so a later if or match evaluates its condition again to free the member
+            // of its arm, and the condition may read this struct.
+            MAYBE(body, ctx.main_logic());
+            ctx.config().deferred_frees.write(body.to_writer());
+            return CodeWriter{};
+        }
         return pass;
     }
     auto outer = std::exchange(ctx.config().deferred_frees, {});

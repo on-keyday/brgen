@@ -12,10 +12,28 @@ enum AddressType:
     DomainName = 3
     IPv6 = 4
 
+# RFC 1928, 3
+enum Socks5Method:
+    :u8
+    NoAuthenticationRequired = 0
+    GSSAPI = 1
+    UsernamePassword = 2
+    NoAcceptableMethods = 0xFF
+
+format Socks5ClientMethods:
+    version: u8(5)
+    n_methods: u8
+    n_methods >= 1
+    methods: [n_methods]Socks5Method
+
+format Socks5ServerMethod:
+    version: u8(5)
+    method: Socks5Method
+
 format Socks5Request:
-    version: u8
+    version: u8(5)
     command: Command
-    reserved: u8
+    reserved: u8(0)
     addressType: AddressType
     match addressType:
         AddressType.IPv4:
@@ -35,7 +53,7 @@ enum Command:
     ResolvePointer = 0xF1 # tor specific
 
 format Socks5Reply:
-    version: u8
+    version: u8(5)
     reply: u8
     reserved: u8(0)
     addressType: AddressType
@@ -49,11 +67,30 @@ format Socks5Reply:
         .. => error("unknown address type")
     bind_port: u16
 
+# RFC 1928, 7: the header of a UDP datagram, and its data
+format Socks5UDPDatagram:
+    reserved: u16(0)
+    fragment: u8 # 0 is not a fragment
+    addressType: AddressType
+    match addressType:
+        AddressType.IPv4:
+            address: [4]u8
+        AddressType.DomainName:
+            domainName: DomainName
+        AddressType.IPv6:
+            address: [16]u8
+        .. => error("unknown address type")
+    dst_port: u16
+    data: [..]u8
+
+# RFC 1929: the name and the password have 1 to 255 bytes
 format Socks5ClientUserPassAuth:
     version: u8(1)
     username_len: u8
+    username_len >= 1
     username: [username_len]u8
     password_len: u8
+    password_len >= 1
     password: [password_len]u8
 
 format Socks5ServerUserPassAuth:

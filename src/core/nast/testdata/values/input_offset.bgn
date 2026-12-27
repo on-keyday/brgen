@@ -1,0 +1,52 @@
+# input.offset counts from where the decode that was called began, and in the encoder from
+# where that encode began to write. It goes on through nested formats and subranges.
+input.endian = config.endian.big
+
+format Simple:
+    n :u8
+    off ::= input.offset
+    off == 1
+
+format Inner:
+    a :u8
+    at ::= input.offset
+    copy :[at]u8
+
+format Nested:
+    x :u16
+    inner :Inner
+    end :u8
+    end == input.offset
+
+format Sub:
+    len :u8
+    inner :Inner(input = input.subrange(len))
+    tail :Inner
+
+format Loop:
+    items :[..]Inner
+
+format Late:
+    n :u8
+    if input.offset + n > 2:
+        big :u16
+    xs :[input.offset]u8
+
+format Aligned:
+    a :u8
+    if a == 1:
+        b :u8
+    :[..]u8(input.align = 32)
+    at ::= input.offset
+    at == 4
+    e :u8
+
+format InValue:
+    a :u8
+    b :u8(input.offset)
+
+format InBits:
+    a :u4
+    off ::= input.offset
+    b :u4
+    off == 0

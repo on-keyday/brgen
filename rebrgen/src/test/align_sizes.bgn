@@ -1,0 +1,7 @@
+# Padding of every size up to an alignment. The size depends on the position, which changes while
+# the padding is read: a reader that takes one byte at a time must not calculate it again.
+format AlignSizes:
+    n :u8
+    data :[n]u8
+    pad :[..]u8(input.align = 32)
+    end :u8(0xff)

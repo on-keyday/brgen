@@ -2,11 +2,15 @@
 # Test logic for ebm2c
 import sys
 import os
+import re
+import shutil
 import subprocess
 import pathlib
 import json
 
+import unictest_compile
 import unictest_report
+import unictest_accessor
 
 
 def main():
@@ -17,40 +21,31 @@ def main():
 
     print(f"Testing {TEST_TARGET_FILE} with {INPUT_FILE} and {OUTPUT_FILE}")
 
-    proj_dir = pathlib.Path("c_proj")
-    os.makedirs(proj_dir, exist_ok=True)
+    # The program of a format is built once for all of its inputs (unictest_compile): the
+    # project is next to the generated code, which the inputs of the format share.
+    generated_c_file = pathlib.Path(TEST_TARGET_FILE).resolve()
+    format_name = re.sub(r"\W+", "_", TEST_TARGET_FORMAT)
+    proj_dir = generated_c_file.parent / f"{generated_c_file.stem}_{format_name}_c_proj"
 
-    # Copy generated C code
-    generated_c_file = pathlib.Path(TEST_TARGET_FILE)
-
-    # We copy the content to a file named 'generated.h' to treat it as a single-header library
-    # as per instructions "assume single header".
+    # The generated code is copied to generated.h, a single-header library
     generated_h_name = "generated.h"
-    with open(generated_c_file, "r") as f_src:
-        with open(proj_dir / generated_h_name, "w") as f_dst:
-            f_dst.write(f_src.read())
 
-    # Create CMakeLists.txt
-    with open(proj_dir / "CMakeLists.txt", "w") as f:
-        f.write("cmake_minimum_required(VERSION 3.10)\n")
-        f.write(f"project(test_runner C)\n\n")
-        # We only compile main.c, generated.h is included
-        f.write(f"add_executable(test_runner main.c)\n")
-        f.write(
-            "target_include_directories(test_runner PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})\n"
-        )
-        # Disable some warnings if necessary, as generated code might trigger them
-        if os.name != "nt":
-            f.write(
-                "target_compile_options(test_runner PRIVATE -Wall -Wextra -Wno-unused-variable -Wno-unused-function)\n"
-            )
+    # The accessor check (script/unictest_accessor.py): the same program run again with
+    # --accessor copies the decoded object through its getters and setters into a new one,
+    # and prints the result. Its code is accessor.inc, which main.c includes if it is there.
+    accessor_structs = unictest_accessor.load(generated_c_file.parent / "test_info.json")
+    accessor_entry = unictest_accessor.find_struct(accessor_structs, TEST_TARGET_FORMAT) if accessor_structs else None
+    accessor_skip = None
+    if os.environ.get("UNICTEST_ACCESSOR", "1") == "0":
+        accessor_skip = "turned off (UNICTEST_ACCESSOR=0)"
+    elif accessor_structs is None:
+        accessor_skip = "no accessor list in the test info"
+    elif accessor_entry is None:
+        accessor_skip = f"no accessor list of {TEST_TARGET_FORMAT}"
+    accessor_inc = proj_dir / "accessor.inc"
 
-        # Create main.c
-
-        with open(proj_dir / "main.c", "w") as f:
-
-            f.write(
-                f"""
+    # The test harness
+    main_c = f"""
     #include <stdio.h>
     #include <stdlib.h> 
     #include <string.h>
@@ -140,7 +135,9 @@ def main():
     #endif
     #endif
 
-
+    #if __has_include("accessor.inc")
+    #include "accessor.inc"
+    #endif
 
     int main(int argc, char *argv[]) {{
 
@@ -234,6 +231,14 @@ def main():
         decoder_input.append = default_append;
         #endif
         /* decoder_input.can_read = NULL; */ /* Use default logic */
+
+        #ifdef HAVE_ACCESSOR_CHECK
+        if (argc > 3 && strcmp(argv[3], "--accessor") == 0) {{
+            int accessor_res = accessor_main(input_buffer, (size_t)input_len, &decoder_input, argc, argv);
+            free(input_buffer);
+            return accessor_res;
+        }}
+        #endif
 
         
 
@@ -340,6 +345,10 @@ def main():
 
             fprintf(stderr, "Encode failed with code %d\\n", encode_res);
 
+            #if defined(VECTOR_OF) || defined(EBM_DEALLOCATE)
+            {TEST_TARGET_FORMAT}_free(&target_obj, &free_input);
+            #endif
+
             free(input_buffer);
 
             free(output_buffer);
@@ -383,65 +392,49 @@ def main():
         return 0;
     }}
     """
-            )
 
-    # Configure and build the C project
-    print("\nConfiguring C project with CMake...")
-    build_dir = proj_dir / "build"
-    os.makedirs(build_dir, exist_ok=True)
-
-    cmake_command = [
-        "cmake",
-        "-S",
-        "..",
-        "-B",
-        ".",
-        "-G",
-        "Ninja",
-        "-DCMAKE_BUILD_TYPE=Debug",
-        "-DCMAKE_C_COMPILER=clang",
-    ]
+    executable_name = "test_runner.exe" if os.name == "nt" else "test_runner"
+    executable_path = proj_dir / executable_name
+    compile_error = proj_dir / "accessor_compile_error.txt"
+    # The flags that the CMake project of Debug had
+    build_command = [shutil.which("clang") or "clang", f"-I{proj_dir}"]
     if os.name != "nt":
-        cmake_command.append("-DCMAKE_C_FLAGS=-fsanitize=address")
+        build_command += ["-fsanitize=address"]
+    build_command += ["-g"]
+    if os.name != "nt":
+        build_command += ["-Wall", "-Wextra", "-Wno-unused-variable", "-Wno-unused-function"]
+    build_command += [(proj_dir / "main.c").as_posix(), "-o", executable_path.as_posix()]
 
-    # Capture (rather than pass through) so we can surface the CMake diagnostic
-    # as the failure reason; the full log is still re-emitted for the artifact.
-    result = subprocess.run(
-        cmake_command,
-        cwd=build_dir,
-        capture_output=True,
-        text=True,
-    )
-    sys.stdout.write(result.stdout or "")
-    sys.stderr.write(result.stderr or "")
-    if result.returncode != 0:
-        print("CMake configuration failed!")
-        unictest_report.fail("compile", (result.stdout or "") + (result.stderr or ""))
+    def compile_project(proj_dir: pathlib.Path) -> subprocess.CompletedProcess:
+        shutil.copyfile(generated_c_file, proj_dir / generated_h_name)
+        (proj_dir / "main.c").write_text(main_c, encoding="utf-8")
+        if accessor_skip is None:
+            accessor_inc.write_text(unictest_accessor.c_code(accessor_structs, accessor_entry), encoding="utf-8")
+        print(f"Building: {' '.join(build_command)}", flush=True)
+        # Capture (rather than pass through) so we can surface the clang diagnostic
+        # as the failure reason; the full log is still re-emitted for the artifact.
+        result = subprocess.run(build_command, cwd=proj_dir, capture_output=True, text=True)
+        if result.returncode != 0 and accessor_inc.exists():
+            # the generated code may compile without the accessor check: build it again without it
+            accessor_error = (result.stdout or "") + (result.stderr or "")
+            accessor_inc.unlink()
+            result = subprocess.run(build_command, cwd=proj_dir, capture_output=True, text=True)
+            if result.returncode == 0:
+                compile_error.write_text(accessor_error, encoding="utf-8")
+        return result
 
-    print("Building C project...")
-    build_command = ["cmake", "--build", ".", "--config", "Debug"]
-
-    # Capture (rather than pass through) so we can surface the clang diagnostic
-    # as the failure reason; the full log is still re-emitted for the artifact.
-    result = subprocess.run(
-        build_command,
-        cwd=build_dir,
-        capture_output=True,
-        text=True,
-    )
+    print("\nBuilding the C test program...")
+    result = unictest_compile.compile_once(proj_dir, compile_project)
     sys.stdout.write(result.stdout or "")
     sys.stderr.write(result.stderr or "")
     if result.returncode != 0:
         print("C compilation failed!")
+        print("UNICTEST_ACCESSOR: skipped: the generated code does not compile | copied=0 absent=0 skipped=-", flush=True)
         unictest_report.fail("compile", (result.stdout or "") + (result.stderr or ""))
 
     print("Compilation successful.")
 
     # Run the compiled test executable
-    executable_name = "test_runner.exe" if os.name == "nt" else "test_runner"
-    executable_path = build_dir / executable_name
-
-    executable_path = executable_path.resolve()
 
     print("for VSCode debugging")
     print(
@@ -474,6 +467,9 @@ def main():
     )
     sys.stdout.write(proc.stdout or "")
     sys.stderr.write(proc.stderr or "")
+
+    unictest_accessor.run_check(proc.returncode, accessor_skip, compile_error,
+                                [executable_path.as_posix(), INPUT_FILE, OUTPUT_FILE], OUTPUT_FILE, r".*\berror:")
 
     if proc.returncode != 0:
         print(f"Test executable failed with exit code {proc.returncode}")

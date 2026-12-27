@@ -9,11 +9,29 @@
 /*license*/
 #pragma once
 #include <format>
+#include <optional>
 #include <string>
 #include <string_view>
 
 namespace ebm2llvm {
     // The inside of a c"..." constant: `\HH` is the only escape.
+    // A float constant from its bits. LLVM writes a float as the bits of the double of the same value.
+    inline std::string float_constant(std::uint64_t bits, std::uint64_t width) {
+        if (width == 16) {
+            return std::format("0xH{:04X}", bits);
+        }
+        if (width == 32) {
+            const auto narrow = std::uint32_t(bits);
+            if ((narrow & 0x7fffffff) > 0x7f800000) {
+                bits = std::uint64_t(narrow >> 31) << 63 | 0x7ff0000000000000 | std::uint64_t(narrow & 0x7fffff) << 29;  // a NaN
+            }
+            else {
+                bits = std::bit_cast<std::uint64_t>(double(std::bit_cast<float>(narrow)));
+            }
+        }
+        return std::format("0x{:016X}", bits);
+    }
+
     inline std::string escape_bytes(std::string_view bytes) {
         std::string out;
         for (unsigned char c : bytes) {
@@ -25,5 +43,55 @@ namespace ebm2llvm {
             }
         }
         return out;
+    }
+    // The value of a constant calculated from literals and other constants, or nothing if that is not
+    // possible here: a negative value, one that its type cannot hold, or another kind of expression.
+    std::optional<std::uint64_t> integer_constant(auto&& ctx, ebm::ExpressionRef ref) {
+        auto expr = ctx.get(ref);
+        if (!expr) {
+            return std::nullopt;
+        }
+        const auto& body = expr->body;
+        std::optional<std::uint64_t> value;
+        if (body.kind == ebm::ExpressionKind::LITERAL_INT) {
+            value = body.int_value()->value();
+        }
+        else if (body.kind == ebm::ExpressionKind::LITERAL_INT64) {
+            value = *body.int64_value();
+        }
+        else if (body.kind == ebm::ExpressionKind::TYPE_CAST) {
+            value = integer_constant(ctx, body.type_cast_desc()->source_expr);
+        }
+        else if (body.kind == ebm::ExpressionKind::IDENTIFIER) {
+            auto definition = ctx.get(from_weak(*body.id()));
+            auto var = definition ? definition->body.var_decl() : nullptr;
+            if (var && var->decl_kind() == ebm::VariableDeclKind::CONSTANT) {
+                value = integer_constant(ctx, var->initial_value);
+            }
+        }
+        else if (body.kind == ebm::ExpressionKind::BINARY_OP) {
+            const auto left = integer_constant(ctx, *body.left());
+            const auto right = integer_constant(ctx, *body.right());
+            std::uint64_t result = 0;
+            if (left && right &&
+                ((*body.bop() == ebm::BinaryOp::add && !__builtin_add_overflow(*left, *right, &result)) ||
+                 (*body.bop() == ebm::BinaryOp::sub && !__builtin_sub_overflow(*left, *right, &result)) ||
+                 (*body.bop() == ebm::BinaryOp::mul && !__builtin_mul_overflow(*left, *right, &result)))) {
+                value = result;
+            }
+        }
+        auto type = ctx.get(body.type);
+        if (!value || !type) {
+            return std::nullopt;
+        }
+        const bool is_signed = type->body.kind == ebm::TypeKind::INT;
+        if (!is_signed && type->body.kind != ebm::TypeKind::UINT && type->body.kind != ebm::TypeKind::USIZE) {
+            return std::nullopt;
+        }
+        const auto bits = (type->body.size() ? type->body.size()->value() : 64) - (is_signed ? 1 : 0);
+        if (bits < 64 && (*value >> bits) != 0) {
+            return std::nullopt;
+        }
+        return value;
     }
 }  // namespace ebm2llvm

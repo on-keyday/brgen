@@ -1,0 +1,17 @@
+[
+    ["Lone", "0001aa00", {"v": [{"n": 0, "v": ""}, {"n": 1, "v": "aa"}, {"n": 0, "v": ""}]}],
+    ["Many", "020102", {"n": 2, "items": [{"v": "0102"}]}],
+    ["Many", "02", {"n": 2, "items": []}],
+    ["Many", "00", {"n": 0, "items": []}],
+    ["Many", "0001", null],
+    ["ManyTail", "0101020304", {"n": 1, "items": [{"v": "01"}, {"v": "02"}], "tail": 772}],
+    ["ManyTail", "000304", {"n": 0, "items": [], "tail": 772}],
+    ["ManyTail", "00010304", null],
+    ["ManyUntil", "0101020d0a", {"n": 1, "items": [{"v": "01"}, {"v": "02"}]}],
+    ["ManyUntil", "000d0a", {"n": 0, "items": []}],
+    ["ManyUntil", "00010d0a", null],
+    ["ManyMaybe", "010203", {"n": 1, "items": [{"v": 2}, {"v": 3}]}],
+    ["ManyMaybe", "0002", null],
+    ["ManyNothing", null, "an element of this array takes no bytes"],
+    ["ManyElsewhere", null, "an element of this array takes no bytes"]
+]

@@ -20,7 +20,10 @@ format TransportPacketHeader: # big endian
 
 format ProgramAssociationTable:
     psi_table :PSITable
-    association_infos :[..]AssociationInfo(input = input.subrange(psi_table.section_length))
+    # section_length counts the octets after it up to and including CRC_32 (H.222.0 2.4.4.6):
+    # 5 octets of PSITable, the programs and 4 octets of CRC_32
+    psi_table.section_length >= 9
+    association_infos :[..]AssociationInfo(input = input.subrange(psi_table.section_length - 9))
     crc_32 :u32
 
 format AssociationInfo:
@@ -47,8 +50,12 @@ format ProgramMapTable:
     pcr_pid :u13
     reserved4 :u4
     program_info_length :u12
-    program_infos :Descriptor(input = input.subrange(program_info_length))
-    len_bytes ::= psi_table.section_length - program_info_length - 9
+    # zero or more descriptors (H.222.0 2.4.4.9)
+    program_infos :[..]Descriptor(input = input.subrange(program_info_length))
+    # section_length counts the octets after it up to and including CRC_32 (H.222.0 2.4.4.10):
+    # 5 octets of PSITable, 4 octets up to program_info_length, the descriptors, the streams and 4 octets of CRC_32
+    psi_table.section_length >= program_info_length + 13
+    len_bytes ::= psi_table.section_length - program_info_length - 13
     stream_infos :[..]StreamInfo(input = input.subrange(len_bytes))
     crc_32 :u32
 

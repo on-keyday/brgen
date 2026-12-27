@@ -28,6 +28,7 @@ type format interface {
 }
 
 var anonymous = regexp.MustCompile(`^tmp\d+$`)
+var noheapUnion = regexp.MustCompile(`^Variant\d+$`)
 
 type result struct {
 	I int             `json:"i"`
@@ -59,6 +60,8 @@ func dump(v reflect.Value) any {
 		return dump(reflect.ValueOf([]byte(v.String())))
 	case reflect.Slice, reflect.Array:
 		out := make([]any, v.Len())
+		defer func(s map[reflect.Type]reflect.Value) { states = s }(states)
+		states = nil // an element was decoded with the state of its time, not with the last one
 		for i := range out {
 			out[i] = dump(v.Index(i))
 		}
@@ -86,6 +89,7 @@ func members(v reflect.Value, out map[string]any) {
 		v = c
 	}
 	t := v.Type()
+	noheap := false
 	for i := 0; i < t.NumField(); i++ {
 		name := t.Field(i).Name
 		f := reflect.NewAt(t.Field(i).Type, unsafe.Pointer(v.Field(i).UnsafeAddr())).Elem()
@@ -99,6 +103,11 @@ func members(v reflect.Value, out map[string]any) {
 		if anonymous.MatchString(name) {
 			switch inner.Kind() {
 			case reflect.Struct:
+				if f.Kind() == reflect.Struct && noheapUnion.MatchString(f.Type().Name()) {
+					// it holds every variant; the getters give the members of the active one
+					noheap = true
+					continue
+				}
 				members(inner, out)
 				continue
 			case reflect.Slice, reflect.Array:
@@ -113,6 +122,14 @@ func members(v reflect.Value, out map[string]any) {
 	p := v.Addr()
 	for i := 0; i < p.NumMethod(); i++ {
 		m := p.Type().Method(i)
+		if noheap && isStateGetter(m) {
+			if args, ok := stateArgs(m.Type, 1); !ok {
+				out["#unread"] = 1
+			} else if d := dump(p.Method(i).Call(args)[0]); d != nil {
+				out["?"+m.Name] = d
+			}
+			continue
+		}
 		if m.Type.NumIn() != 1 || m.Type.NumOut() != 1 || m.Name == "String" || strings.HasPrefix(m.Name, "Must") {
 			continue
 		}
@@ -120,6 +137,53 @@ func members(v reflect.Value, out map[string]any) {
 			out["?"+m.Name] = d
 		}
 	}
+}
+
+// states has the states that the current object was decoded with, by the type of the argument.
+var states map[reflect.Type]reflect.Value
+
+func isStateGetter(m reflect.Method) bool {
+	return m.Type.NumIn() > 1 && m.Type.NumOut() == 1 && m.Type.Out(0).Kind() == reflect.Pointer && !strings.HasSuffix(m.Name, "_impl")
+}
+
+// stateArgs gives the states for the arguments of a method from the one at index `from`.
+func stateArgs(t reflect.Type, from int) (args []reflect.Value, ok bool) {
+	for i := from; i < t.NumIn(); i++ {
+		s, ok := states[t.In(i)]
+		if !ok {
+			return nil, false
+		}
+		args = append(args, s)
+	}
+	return args, true
+}
+
+// decode calls the method `name`, or the one that takes the states too, which keeps them in `states`.
+func decode(target format, name string, args ...any) error {
+	v := reflect.ValueOf(target)
+	in := make([]reflect.Value, len(args))
+	for i, a := range args {
+		in[i] = reflect.ValueOf(a)
+	}
+	states = map[reflect.Type]reflect.Value{}
+	m := v.MethodByName(name + "_impl")
+	if m.IsValid() {
+		for i := len(in); i < m.Type().NumIn(); i++ {
+			if t := m.Type().In(i); t.Kind() == reflect.Pointer && t.Elem().Kind() == reflect.Struct {
+				states[t] = reflect.New(t.Elem())
+			}
+		}
+		if s, ok := stateArgs(m.Type(), len(in)); ok {
+			in = append(in, s...)
+		} else {
+			m = reflect.Value{}
+		}
+	}
+	if !m.IsValid() {
+		m = v.MethodByName(name)
+	}
+	err, _ := m.Call(in)[0].Interface().(error)
+	return err
 }
 
 func guard(res *result, phase string, f func() error) (ok bool) {
@@ -153,10 +217,10 @@ func run(mode string, name string, data []byte) (res result) {
 	consumed := 0
 	if !guard(&res, "decode", func() error {
 		if mode == "slice" {
-			return target.DecodeSlice(data, &consumed)
+			return decode(target, "DecodeSlice", data, &consumed)
 		}
 		r := bytes.NewReader(data)
-		err := target.Read(r)
+		err := decode(target, "Read", r)
 		consumed = len(data) - r.Len()
 		return err
 	}) {

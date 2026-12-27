@@ -1,0 +1,57 @@
+# `available(x, T)` is true only in the branches where x is a T.
+
+enum Color:
+    :u8
+    RED = 1
+    BLUE = 2
+
+format Pair:
+    a :u8
+    b :u8
+
+# two branches of the same type, a struct, an enum, a byte order, a sign, and no field at all
+format AvailableType:
+    k :u8
+    match k:
+        1 => x :u8
+        2 => x :u16
+        3 => x :u8
+        4 => x :Pair
+        5 => x :Color
+        6 => x :ul16
+        7 => x :i8
+        8 => other :u8
+        .. => x :u32
+    n ::= available(x, u8) ? u32(1) : available(x, u16) ? u32(2) : available(x, Pair) ? u32(3) : available(x, Color) ? u32(4) : available(x, ul16) ? u32(5) : available(x, i8) ? u32(6) : available(x, u32) ? u32(7) : u32(0)
+    v :[n]u8
+    if available(x):
+        any :u8(0xee)
+    end :u8(0xff)
+
+# the else of an if, and a match in a match
+format AvailableTypeNested:
+    a :u8
+    b :u8
+    if a == 1:
+        match b:
+            1 => y :u8
+            2 => y :u16
+    else:
+        y :u16
+    if available(y, u8):
+        is_u8 :u8(1)
+    if available(y, u16):
+        is_u16 :u8(2)
+    if !available(y, u16):
+        not_u16 :u8(3)
+    end :u8(0xff)
+
+# asked from outside, and in a function
+format AvailableTypeOutside:
+    inner :AvailableTypeNested
+    fn size() -> u8:
+        return available(inner.y, u8) ? u8(1) : available(inner.y, u16) ? u8(2) : u8(0)
+    data :[size()]u8
+    if available(inner.y, u16) && u16(inner.y) == 0x0102:
+        same :u8(4)
+    end :u8(0xfe)

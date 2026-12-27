@@ -18,7 +18,7 @@ format DHCPMessage:
     xid :u32
     secs :u16
     broadcast :u1
-    reserved :u15(0)
+    reserved :u15 # zero from a client; servers and relay agents ignore it
     client_addr :[4]u8
     your_addr :[4]u8
     server_addr :[4]u8

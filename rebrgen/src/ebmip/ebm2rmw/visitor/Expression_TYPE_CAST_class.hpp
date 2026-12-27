@@ -26,13 +26,32 @@
 #include "int_type.hpp"
 DEFINE_VISITOR(Expression_TYPE_CAST) {
     using namespace CODEGEN_NAMESPACE;
-    /*here to write the hook*/
     MAYBE(source, ctx.visit(ctx.type_cast_desc.source_expr));
     auto from = ctx.get_kind(ctx.type_cast_desc.from_type);
     if (!ctx.config().is_lvalue && (from == ebm::TypeKind::INT || from == ebm::TypeKind::UINT || from == ebm::TypeKind::ENUM)) {
         // a wider source keeps its sign, a narrower type takes the low bits
         extend_sign(ctx, ctx.type_cast_desc.source_expr);
         add_int_type(ctx, ctx.type);
+    }
+    // the bits of a float are what is held, so FLOAT_TO_INT_BIT and INT_TO_FLOAT_BIT change nothing
+    const auto cast_kind = ctx.type_cast_desc.cast_kind;
+    if (cast_kind == ebm::CastType::FLOAT_TO_INT) {
+        MAYBE(from_width, floating_width(ctx, ctx.type_cast_desc.from_type));
+        MAYBE(to_type, ctx.get(ctx.type));
+        const auto size = to_type.body.size();
+        const std::uint64_t to_width = size ? size->value() : 64;
+        const auto sign = to_type.body.kind == ebm::TypeKind::INT ? float_conversion_signed : 0;
+        ctx.config().env.add_instruction({.op = ebm::OpCode::NOP}, source.str_repr, float_conversion_flag | float_conversion_to_int | sign | operand_widths(from_width, to_width));
+    }
+    else if (cast_kind == ebm::CastType::INT_TO_FLOAT) {
+        MAYBE(to_width, floating_width(ctx, ctx.type));
+        const auto sign = from == ebm::TypeKind::INT ? float_conversion_signed : 0;
+        ctx.config().env.add_instruction({.op = ebm::OpCode::NOP}, source.str_repr, float_conversion_flag | float_conversion_from_int | sign | operand_widths(0, to_width));
+    }
+    else if (cast_kind == ebm::CastType::FLOAT_TO_FLOAT) {
+        MAYBE(from_width, floating_width(ctx, ctx.type_cast_desc.from_type));
+        MAYBE(to_width, floating_width(ctx, ctx.type));
+        ctx.config().env.add_instruction({.op = ebm::OpCode::NOP}, source.str_repr, float_conversion_flag | operand_widths(from_width, to_width));
     }
     if (from == ebm::TypeKind::ARRAY && ctx.is(ebm::TypeKind::VECTOR)) {
         ctx.config().env.add_instruction({.op = ebm::OpCode::NOP}, source.str_repr, array_to_vector_flag, ctx.type);

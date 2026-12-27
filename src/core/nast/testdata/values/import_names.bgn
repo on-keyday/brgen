@@ -1,0 +1,34 @@
+# import した file の fn と定数を使う。同じ名前の物が別の file にあっても、取り違えない。
+
+part ::= config.import("import_names/part.bgn")
+other ::= config.import("import_names/other/part.bgn")
+
+LIMIT ::= u8(20)
+
+fn add(a :u8) -> u8:
+    return a + 1
+
+# 付け替えた名前の候補を先に使っている fn。
+fn part_add(a :u8) -> u8:
+    return a + 50
+
+format Main:
+    a :u8
+    a <= LIMIT
+    own :u8
+    own == add(a)
+    taken :u8
+    taken == part_add(a)
+    lib :u8
+    lib == part.add(a)
+    lib2 :u8
+    lib2 == other.add(a)
+    only :u8
+    only == part.only(a)
+    limit :u8
+    limit == part.LIMIT || limit == part.ONLY
+
+format Whole:
+    main :Main
+    part :part.Part
+    other :other.Other

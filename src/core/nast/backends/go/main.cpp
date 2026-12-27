@@ -46,6 +46,7 @@
 
 #include <bit>
 #include <format>
+#include <functional>
 #include <map>
 #include <set>
 
@@ -401,6 +402,16 @@ namespace {
         }
     };
 
+    // 失敗した fn が error と一緒に返す値。
+    std::string zero_value(std::string_view go) {
+        if (is_go_int(go) || go.starts_with("float")) {
+            return "0";
+        }
+        return go == "bool" ? "false" : go.starts_with("[]") ? "nil" : std::format("*new({})", go);
+    }
+
+    void leave_unless(CodeWriter& w, std::string_view cond);
+
     struct GoPrinter {
         Arena& a;
         SideTables& tables;
@@ -428,16 +439,19 @@ namespace {
         // 暗黙の変換に置き換えて綴っている元の式 (レシーバとして綴るときは置き換えない)。
         std::set<std::uint32_t> implicit_open;
         // fn の本体を綴っている間だけ立つ。式だけの文 / assert は、偽なら戻り値の
-        // 型が bool なら false を返す (ADR 0033)。bool でない fn は失敗を知らせられないので断る。
+        // 型が bool なら false を返す (ADR 0033)。bool でない fn は error を返す (ADR 0057)。
         bool in_function = false;
         std::string fn_return;
         bool fn_bool = false;
+        bool fn_fails = false;  // error も返す fn (codec::why_fails)
+        std::size_t results = 0;  // 先に呼んだ fn の結果の変数の番号
         // 今綴っている式を置く場所が要求するもの (backend/precedence.hpp)。Go は
         // .bgn と同じ層なので、効くのは別の木に差し替えて綴る所 (available /
         // 範囲との比較の lowering) だけ。
         precedence::Need need_here;
         // 言語内テストの本体を綴っている間だけ。
         const TestNames* test = nullptr;
+        std::string test_at;  // 今の文の場所
         // 分岐の中の field の置き場所と、今いる腕の値を持つ変数 (腕の body から)。
         const UnionTables* unions = nullptr;
         std::map<std::uint32_t, std::string> arm_vars;
@@ -489,6 +503,12 @@ namespace {
 
         // エラーを返す文。Append と encodedSize は値も返す。
         std::string fail(std::string_view err) const {
+            if (test) {
+                return std::format("t.Fatalf(\"%s: %v\", {}, {})", test_at, err);
+            }
+            if (in_function) {
+                return fn_return.empty() ? std::format("return {}", err) : std::format("return {}, {}", zero_value(fn_return), err);
+            }
             switch (mode) {
                 case Mode::append:
                     return std::format("return nil, {}", err);
@@ -505,13 +525,21 @@ namespace {
         Node<Expr> implicit_int(Node<Expr> e);
         expected<std::string> range_head(const std::string& name, Node<Range> range);
         Node<Format> format_value(Node<Expr> e);
+        Node<Format> converted_format(Node<Expr> e);
         expected<std::string> expr(Node<Expr> e);
         // need の場所に e を綴る。
         expected<std::string> sub(Node<Expr> e, precedence::Need need) {
             need_here = need;
             return expr(e);
         }
-        expected<std::string> call(Node<Call> c);
+        // 失敗しうる fn は式の中では呼べない。failing_call だけが checked で呼ぶ。
+        expected<std::string> call(Node<Call> c, bool checked = false);
+        // 失敗しうる fn を、式の前で呼ぶ (codec::ReadChecks の口)。
+        expected<void> failing_call(CodeWriter& w, Node<Call> c, Node<Expr> skip);
+        Node<Expr> float_fits(Node<Expr> value, Node<Type> to);
+        // Walker を通らない文 (fn と test) の、式の前の検査。
+        expected<void> checks(CodeWriter& w, NodeAny n);
+        expected<void> check_conditions(CodeWriter& w, Node<ConditionalExpr> c);
         expected<std::string> as_type(Node<Expr> value, std::string_view want);
         // value が文字列のリテラルか、文字列の定数の名前なら、Go の文字列としての綴り。
         expected<std::optional<std::string>> string_text(Node<Expr> value);
@@ -526,6 +554,8 @@ namespace {
         expected<void> check_or_return(CodeWriter& w, Node<Expr> cond);
         // 言語内テスト。
         std::string position(NodeAny n) const;
+        // 今の位置 (input.offset) の綴り。本体を展開している間だけある。
+        std::function<std::string()> stream_position = {};
         std::string test_member_type(Node<MemberAccess> m);
         expected<std::string> fallible(Node<Expr> e);
         expected<std::string> test_equal(Node<Binary> b);
@@ -628,9 +658,17 @@ namespace {
         return got ? got->expr : nullref;
     }
 
+    // 変換 (`u64(x)`) の元が format の値なら、その format。分岐の中の field も含む。
+    Node<Format> GoPrinter::converted_format(Node<Expr> e) {
+        if (!e || !e.ref(a)->type || implicit_int(e)) {
+            return nullref;
+        }
+        return lowering::format_of_type(lc, e.ref(a)->type);
+    }
+
     // e が format の値で、lowering/implicit_int が整数として読む所に拾っていなければ、その
     // format。整数の要る所 (変換、fn の引数、戻り値、代入、添字) に来ると Go の型の誤りに
-    // なるので、そこで断る。暗黙の変換は配列の長さだけ (docs/size_and_lowering.md)。
+    // なるので、そこで断る。暗黙の変換は配列と subrange の長さだけ (docs/size_and_lowering.md)。
     Node<Format> GoPrinter::format_value(Node<Expr> e) {
         if (!e || !e.ref(a)->type || implicit_int(e)) {
             return nullref;
@@ -877,6 +915,10 @@ namespace {
             auto name = ident_text(a, r.ref(a)->name);
             auto* res = tables.table<Resolution>().get(r.ref(a)->name);
             if (!res) {
+                if (!parse_derived_name(name)) {
+                    // 宣言の無い名前。囲む format の field も、中の format からは見えない。
+                    return unexpect_loc_error(e, "undefined name {}", name);
+                }
                 return names.of(name);  // lowering が合成した名前
             }
             auto target = res->target;
@@ -896,8 +938,9 @@ namespace {
                 if (auto* v = tables.table<ConstantValue>().get(e); v && v->kind == EvalKind::string) {
                     return unexpect_loc_error(e, "string constant {} used as a value", name);
                 }
-                consts.insert(names.of(name));
-                return names.of(name);
+                auto spelled = names.of(name_of(a, target));  // 使う所と違う綴りになりうる (separate_module_names)
+                consts.insert(spelled);
+                return spelled;
             }
             if (target.as_any<Parameter>()) {
                 return names.of(name);
@@ -917,8 +960,15 @@ namespace {
                     return decl_name(name_of(a, res->target)) + camel(member);
                 }
             }
-            if (base.as_any<SpecialLiteral>()) {
+            if (auto sp = base.as_any<SpecialLiteral>()) {
+                if (auto at = sp.ref(a)->kind == SpecialLiteralKind::input_ && member == "offset" && stream_position ? stream_position() : std::string{}; !at.empty()) {
+                    return "uint64(" + at + ")";
+                }
                 return unexpect_loc_error(e, "member {} of input / output", member);
+            }
+            if (auto constant = imported_constant(a, tables, m)) {
+                need_here = need;
+                return expr(constant);
             }
             if (auto lowered = lowering::lower_enum_is_defined(lc, m)) {
                 need_here = need;  // 差し替えた木を、元の式の置き場所に綴る
@@ -942,7 +992,7 @@ namespace {
                 }
             }
             // format の値と整数の演算 (`len != 3` で len :VarInt)。元の front end は型の
-            // 誤りとして拒否する。暗黙の変換は配列の長さだけ (lowering/implicit_int)。
+            // 誤りとして拒否する。暗黙の変換は配列と subrange の長さだけ (lowering/implicit_int)。
             for (auto [side, other] : {std::pair{br->left, br->right}, std::pair{br->right, br->left}}) {
                 auto st = side && side.ref(a)->type ? strip_wrappers(a, side.ref(a)->type).as_any<StructType>() : Node<StructType>{};
                 auto ot = other && other.ref(a)->type ? strip_wrappers(a, other.ref(a)->type) : Node<Type>{};
@@ -1105,7 +1155,7 @@ namespace {
             }
             auto value = args->arguments[0].ref(a)->value;
             MAYBE(to, type_name(c.ref(a)->type));
-            if (auto f = format_value(value); f && format_of(a, c.ref(a)->type) != f) {
+            if (auto f = converted_format(value); f && format_of(a, c.ref(a)->type) != f) {
                 return unexpect_loc_error(e, "conversion of a value of format {} to {}", name_of(a, f), to);
             }
             if (auto why = native_float_cast && backend::codec::float_bits(a, c.ref(a)->type) ? std::nullopt : backend::codec::const_out_of_range(a, tables, value, c.ref(a)->type)) {
@@ -1163,7 +1213,7 @@ namespace {
                     return unexpect_loc_error(e, "conversion with other than one argument");
                 }
                 auto arg = args->arguments[0].ref(a)->value;
-                if (auto f = format_value(arg)) {
+                if (auto f = converted_format(arg)) {
                     return unexpect_loc_error(e, "conversion of a value of format {} to {}", name_of(a, f), name_of(a, en));
                 }
                 if (type_of(arg).starts_with("float") && !(en.ref(a)->base_type)) {
@@ -1180,10 +1230,7 @@ namespace {
             if (present_checks.contains(av.id())) {
                 return present_text(av.ref(a)->target);
             }
-            auto lowered = lowering::lower_available(lc, av);
-            if (!lowered) {
-                return unexpect_loc_error(e, "cannot lower available()");
-            }
+            MAYBE(lowered, lowering::lower_available(lc, av));
             need_here = need;  // 差し替えた木を、元の式の置き場所に綴る
             return expr(lowered);
         }
@@ -1261,7 +1308,8 @@ namespace {
             return std::optional<std::string>{};
         }
         if (auto r = value.as_any<Reference>()) {
-            auto name = names.of(ident_text(a, r.ref(a)->name));
+            auto* res = tables.table<Resolution>().get(r.ref(a)->name);
+            auto name = names.of(res ? name_of(a, res->target) : ident_text(a, r.ref(a)->name));
             consts.insert(name);
             return std::optional(name);
         }
@@ -1295,9 +1343,101 @@ namespace {
         return convert(text, have, want);
     }
 
-    // トップレベルの fn の呼び出し。fn は失敗しない (式だけの文はゼロ値を返す) ので
-    // 式のまま綴る。失敗しうる fn は emit_function が断っている。
-    expected<std::string> GoPrinter::call(Node<Call> c) {
+    Node<Expr> GoPrinter::float_fits(Node<Expr> value, Node<Type> to) {
+        auto av = a.make<Available>(value.ref(a).loc());
+        av->target = value;
+        av->type = Builder{a, value.ref(a).loc()}.bool_type();
+        fit_checks[Node<Available>(av).id()] = to;
+        return av;
+    }
+
+    expected<void> GoPrinter::failing_call(CodeWriter& w, Node<Call> c, Node<Expr> skip) {
+        auto fn = codec::called_fn(a, tables, c);
+        // 受け手は format の値そのもの。整数として読む変換 (この呼び出し) に置き換えない。
+        auto method = callee_method(a, tables, c);
+        const bool opened = method && method->base && implicit_open.insert(method->base.id()).second;
+        auto written = call(c, true);
+        if (opened) {
+            implicit_open.erase(method->base.id());
+        }
+        MAYBE(text, std::move(written));
+        auto line = [&](std::string_view s) {
+            auto sc = w.indent_scope();
+            w.writeln(s);
+        };
+        std::string guard;
+        if (skip) {
+            MAYBE(s, expr(skip));
+            guard = s;
+        }
+        if (!result_type(a, fn)) {
+            if (skip) {
+                return unexpect_loc_error(c, "a value of fn {}, which returns nothing", name_of(a, fn));
+            }
+            w.writeln("if err := ", text, "; err != nil {");
+            line(fail("err"));
+            w.writeln("}");
+            replaced[c.id()] = "";
+            return {};
+        }
+        MAYBE(t, type_name(result_type(a, fn)));
+        auto name = names.of(derived_name("result", c, {}, results ? std::optional(results + 1) : std::nullopt));
+        results++;
+        if (!skip) {
+            w.writeln(name, ", err := ", text);
+            w.writeln("if err != nil {");
+            line(fail("err"));
+            w.writeln("}");
+        }
+        else {
+            w.writeln("var ", name, " ", t);
+            w.writeln("if !(", guard, ") {");
+            {
+                auto sc = w.indent_scope();
+                w.writeln("var err error");
+                w.writeln("if ", name, ", err = ", text, "; err != nil {");
+                line(fail("err"));
+                w.writeln("}");
+            }
+            w.writeln("}");
+        }
+        w.writeln("_ = ", name);
+        replaced[c.id()] = name;
+        return {};
+    }
+
+    struct FnChecks {
+        GoPrinter& p;
+        CodeWriter& w;
+        std::set<std::uint32_t> hoisted = {};
+
+        expected<void> emit_statement(Node<Statement> s) {
+            return p.stmt(w, s);
+        }
+        Node<Expr> float_fits(Node<Expr> value, Node<Type> to) {
+            return p.float_fits(value, to);
+        }
+        Node<Expr> member_is_present(Node<Expr>) {
+            return nullref;
+        }
+        expected<void> failing_call(Node<Call> c, Node<Expr> skip) {
+            return p.failing_call(w, c, skip);
+        }
+        codec::ReadChecks<FnChecks> run() {
+            return {p.a, p.tables, *this, p.native_float_cast, true, hoisted};
+        }
+    };
+
+    expected<void> GoPrinter::checks(CodeWriter& w, NodeAny n) {
+        return FnChecks{*this, w}.run().check_reads(n);
+    }
+
+    expected<void> GoPrinter::check_conditions(CodeWriter& w, Node<ConditionalExpr> c) {
+        return FnChecks{*this, w}.run().check_conditions(c);
+    }
+
+    // トップレベルの fn とメソッドの呼び出し。
+    expected<std::string> GoPrinter::call(Node<Call> c, bool checked) {
         auto fn = callee_fn(a, tables, c);
         std::string head;
         std::string key;
@@ -1331,6 +1471,9 @@ namespace {
         }
         else {
             return unexpect_loc_error(c, "call of something that is not a fn");
+        }
+        if (!checked && codec::why_fails(a, tables, fn, native_float_cast)) {
+            return unexpect_loc_error(c, "fn {} can fail, and a failure cannot be passed on from here", name_of(a, fn));
         }
         auto& params = fn.ref(a)->parameters;
         auto args = c.ref(a)->arguments.ref(a);
@@ -1395,7 +1538,7 @@ namespace {
 
     // 値を捨てる文。呼び出しが無ければ何も出さない (warning は bind/unused_check)。
     expected<void> GoPrinter::discard(CodeWriter& w, Node<Expr> e) {
-        if (!has_call(a, e)) {
+        if (!has_call(a, e) || replaced.contains(e.id())) {
             return {};
         }
         if (auto c = e.as_any<Call>(); c && (callee_fn(a, tables, c) || callee_method(a, tables, c))) {
@@ -1479,10 +1622,13 @@ namespace {
             auto r = loop.ref(a);
             auto init = r->init.as_any<VariableDefinition>();
             auto step = r->step.as_any<Assign>();
-            if (!init || !step || !r->condition) {
+            if (!init || (!step && r->step) || !r->condition) {
                 return unexpect_loc_error(s, "only counting loops are supported");
             }
             auto name = names.of(ident_text(a, init.ref(a)->name));
+            if (in_function) {
+                MAYBE_VOID(ok, checks(w, init.ref(a)->value));
+            }
             MAYBE(v, expr(init.ref(a)->value));
             // fn の中では、型の付いた初期値 (`i := u8(0)`) はその型。lowering が組む
             // ループと型の無いリテラルは uint64 (既存の出力を変えない)。
@@ -1490,15 +1636,45 @@ namespace {
             bool typed = in_function && known(it) && is_go_int(it);
             auto init_text = typed ? v : "uint64(" + v + ")";
             locals[name] = typed ? it : "uint64";
+            CodeWriter pre;
+            CodeWriter step_pre;
+            if (in_function) {
+                MAYBE_VOID(c_ok, checks(pre, r->condition));
+                if (step) {
+                    MAYBE_VOID(s_ok, checks(step_pre, step));
+                }
+            }
             MAYBE(cond, expr(r->condition));
-            MAYBE(sl, expr(step.ref(a)->assignee));
-            MAYBE(sr, expr(step.ref(a)->value));
-            auto sop = step.ref(a)->op;
-            std::string op = sop == BinaryOp::assign ? "=" : to_string(sop, 1);
-            w.writeln("for ", name, " := ", init_text, "; ", cond, "; ", sl, " ", op, " ",
-                      convert(sr, type_of(step.ref(a)->value), locals[name]), " {");
+            std::string step_text;  // 増分の無い `for i := 0; 条件; :` は空
+            if (step) {
+                MAYBE(sl, expr(step.ref(a)->assignee));
+                MAYBE(sr, expr(step.ref(a)->value));
+                auto sop = step.ref(a)->op;
+                std::string op = sop == BinaryOp::assign ? "=" : to_string(sop, 1);
+                step_text = " " + sl + " " + op + " " + convert(sr, type_of(step.ref(a)->value), locals[name]);
+            }
+            if (!pre.empty() || !step_pre.empty()) {
+                leave_unless(pre, cond);  // 条件は回るたびに調べる
+            }
+            if (!step_pre.empty()) {
+                // 増分の検査は、2 回目からの頭で (continue も通る)。
+                auto next = names.of(derived_name("next", loop));
+                w.writeln("for ", name, ", ", next, " := ", init_text, ", false; ; ", next, " = true {");
+                auto sc = w.indent_scope();
+                w.writeln("if ", next, " {");
+                {
+                    auto in = w.indent_scope();
+                    w.write(std::move(step_pre));
+                    w.writeln(step_text.substr(1));
+                }
+                w.writeln("}");
+            }
+            else {
+                w.writeln("for ", name, " := ", init_text, "; ", pre.empty() ? cond : "", ";", step_text, " {");
+            }
             {
                 auto sc = w.indent_scope();
+                w.write(std::move(pre));
                 MAYBE_VOID(b, body(w, r->body));
             }
             w.writeln("}");
@@ -1518,20 +1694,26 @@ namespace {
         return unexpect_loc_error(s, "{} is not supported as a Go statement yet", kind_text(s.type()));
     }
 
+    void leave_unless(CodeWriter& w, std::string_view cond) {
+        w.writeln("if !(", cond, ") {");
+        {
+            auto sc = w.indent_scope();
+            w.writeln("break");
+        }
+        w.writeln("}");
+    }
+
     bool is_bool_type(Arena& a, Node<Type> t) {
         return t && strip_wrappers(a, t).as_any<BoolType>();
     }
 
     // fn の中の検査: 偽なら戻り値の型のゼロ値を返す (ADR 0033、ebm2go / ebm2rust と同じ)。
     expected<void> GoPrinter::check_or_return(CodeWriter& w, Node<Expr> cond) {
-        if (!fn_bool) {
-            return unexpect_loc_error(cond, "the fn can fail (a check in a fn that does not return bool)");
-        }
         MAYBE(c, expr(cond));
         w.writeln("if !(", c, ") {");
         {
             auto sc = w.indent_scope();
-            w.writeln("return false");
+            w.writeln(fn_fails ? "return false, nil" : "return false");
         }
         w.writeln("}");
         return {};
@@ -1539,13 +1721,16 @@ namespace {
 
     // fn の本体の文。読み書きの無い文だけで、それ以外は stmt に任せる。
     expected<void> GoPrinter::fn_stmt(CodeWriter& w, Node<Statement> s) {
+        if (!s.as_any<ConditionalExpr>() && !s.as_any<Loop>() && !s.as_any<RangeLoop>()) {
+            MAYBE_VOID(ok, checks(w, s));
+        }
         if (auto ret = s.as_any<Return>()) {
             auto e = ret.ref(a)->expr;
             if (!e) {
                 if (!fn_return.empty()) {
                     return unexpect_loc_error(s, "return without a value in a fn that returns {}", fn_return);
                 }
-                w.writeln("return");
+                w.writeln(fn_fails ? "return nil" : "return");
                 return {};
             }
             if (fn_return.empty()) {
@@ -1555,7 +1740,7 @@ namespace {
                 return unexpect_loc_error(s, "return of a value of format {} from a fn that returns {}", name_of(a, f), fn_return);
             }
             MAYBE(v, as_type(e, fn_return));
-            w.writeln("return ", v);
+            w.writeln("return ", v, fn_fails ? ", nil" : "");
             return {};
         }
         if (s.as_any<Break>()) {
@@ -1574,11 +1759,13 @@ namespace {
                 }
                 c = lowered;
             }
+            MAYBE_VOID(ok, check_conditions(w, c));
             return if_chain(w, c);
         }
         if (auto rl = s.as_any<RangeLoop>()) {
             // `for i in n:` は 0 から n - 1 まで。`for x in xs:` (配列) は要素を順に。
             auto r = rl.ref(a)->binding.ref(a);
+            MAYBE_VOID(ok, checks(w, r->value));
             auto name = names.of(ident_text(a, r->name));
             if (auto range = strip_paren(a, r->value).as_any<Range>()) {
                 MAYBE(head, range_head(name, range));
@@ -1618,21 +1805,30 @@ namespace {
             return {};
         }
         if (auto loop = s.as_any<Loop>(); loop && !codec::loop_init(a, loop) && !loop.ref(a)->step) {
+            CodeWriter pre;
             if (auto cond = loop.ref(a)->condition) {
+                MAYBE_VOID(ok, checks(pre, cond));
                 MAYBE(c, expr(cond));
-                w.writeln("for ", c, " {");
+                if (pre.empty()) {
+                    w.writeln("for ", c, " {");
+                }
+                else {
+                    w.writeln("for {");  // 条件は回るたびに調べる
+                    leave_unless(pre, c);
+                }
             }
             else {
                 w.writeln("for {");
             }
             {
                 auto sc = w.indent_scope();
+                w.write(std::move(pre));
                 MAYBE_VOID(b, body(w, loop.ref(a)->body));
             }
             w.writeln("}");
             return {};
         }
-        if (auto as = s.as_any<Assert>()) {
+        if (auto as = s.as_any<Assert>(); as && fn_bool) {
             return check_or_return(w, as.ref(a)->expr);
         }
         return stmt(w, s);
@@ -1776,6 +1972,8 @@ namespace {
     }
 
     expected<void> GoPrinter::test_stmt(CodeWriter& w, Node<Statement> s) {
+        test_at = position(s);
+        MAYBE_VOID(ok, checks(w, s));
         if (auto def = s.as_any<VariableDefinition>()) {
             auto r = def.ref(a);
             auto name = names.of(ident_text(a, r->name));
@@ -1878,6 +2076,8 @@ namespace {
         // count は out がそのまま位置なので要らない。
         std::string base;
         std::string pos;
+        // 入力全体から切り出す関数の名前 (lowering/offset_range)。要らない format では空。
+        std::string input_at;
 
         GoCodec(GoPrinter& p, CodeWriter& w, Mode m)
             : Walker(p.a, p.tables), p(p), w(w), mode(m), ind(w) {
@@ -2055,11 +2255,11 @@ namespace {
         }
 
         Node<Expr> float_fits(Node<Expr> value, Node<Type> to) {
-            auto av = a.make<Available>(value.ref(a).loc());
-            av->target = value;
-            av->type = builder(value).bool_type();
-            p.fit_checks[Node<Available>(av).id()] = to;
-            return av;
+            return p.float_fits(value, to);
+        }
+
+        expected<void> failing_call(Node<Call> c, Node<Expr> skip) {
+            return p.failing_call(w, c, skip);
         }
 
         expected<void> emit_statement(Node<Statement> s) {
@@ -2241,6 +2441,12 @@ namespace {
                 }
                 states = ", " + at + states;
             }
+            if (decode && lowering::reads_at_offset(lc, callee)) {
+                if (input_at.empty()) {
+                    return unexpect_loc_error(origin, "nested format reads a field at an offset, which is not tracked here");
+                }
+                states = ", " + input_at + states;
+            }
             switch (mode) {
                 case Mode::slice:
                     block(std::format("if err := {}.{}(buf, off{}); err != nil", target, states.empty() ? "DecodeSlice" : "decodeSliceImpl", states), "return err");
@@ -2315,8 +2521,8 @@ namespace {
             w.writeln(t, " = nil");
             auto e = p.names.of(derived_name("e", f));
             auto count = "int(" + n + ")";
-            if (auto bits = int_bits_of(p.type_of(len)); bits != 8 && bits != 16) {
-                // int に収まらない個数を 0 回の loop にしない。
+            if (auto lt = p.type_of(len); lt != "uint8" && lt != "uint16") {
+                // 負の個数と、int に収まらない個数を 0 回の loop にしない。
                 block(std::format("if {} < 0", count), "return " + short_err());
             }
             w.writeln("for ", i, " := 0; ", i, " < ", count, "; ", i, "++ {");
@@ -2330,11 +2536,72 @@ namespace {
             return {};
         }
 
+        // 読み残しは失敗。余りを許す形式は、最後に rest :[..]u8 と書いて受ける。
+        void check_rest() {
+            block("if *off != len(buf)", p.fail(std::format("errors.New({})", go_string(std::format("data is left after field \"{}\" in its subrange", where())))));
+        }
+
+        // `input = input.subrange(n, at)`: どちらの口も、切り出したスライスを読む。外の位置は動かない。
+        template <class Inner>
+        expected<void> subrange_at(Node<Field> f, Node<Expr> len, Node<Expr> at, Inner&& inner) {
+            if (!decode) {
+                w.writeln(p.fail(std::format("errors.New({})", go_string(std::format("field \"{}\" is read at an offset and cannot be encoded", where())))));
+                return {};
+            }
+            if (input_at.empty()) {
+                return unexpect_loc_error(f, "input.subrange with an offset is not supported here");
+            }
+            const bool to_end = static_cast<bool>(strip_paren(a, len).as_any<Range>());
+            MAYBE_VOID(checked, check_length(f, at, "subrange offset"));
+            MAYBE(start, p.expr(at));
+            std::string n = "0";
+            if (!to_end) {
+                MAYBE_VOID(checked, check_length(f, len, "subrange length"));
+                MAYBE(nt, p.expr(len));
+                n = nt;
+            }
+            auto at_name = p.names.of(derived_name("at", f));
+            auto sub_off = p.names.of(derived_name("subOff", f));
+            w.writeln("{");
+            ind.enter();
+            w.writeln(at_name, " := int64(", start, ")");
+            w.writeln("buf, err := ", input_at, "(", at_name, ", int64(", n, "), ", to_end ? "true" : "false", ")");
+            block("if err != nil", "return " + read_err());
+            auto saved_base = base;
+            auto saved_mode = mode;
+            if (!position().empty()) {  // 中の位置は at から数える
+                base = p.names.of(derived_name("base", f));
+                w.writeln(base, " := int(", at_name, ")");
+                w.writeln("_ = ", base);
+            }
+            w.writeln(sub_off, " := 0");
+            w.writeln("off := &", sub_off);
+            w.writeln("_, _ = buf, off");
+            mode = Mode::slice;
+            auto r = inner();
+            mode = saved_mode;
+            base = saved_base;
+            if (!r) {
+                return r;
+            }
+            if (!to_end) {
+                check_rest();
+            }
+            ind.leave();
+            w.writeln("}");
+            return {};
+        }
+
         // `input = input.subrange(n)`: n バイトの部分範囲を作り、inner をその中で
         // スライスの口として綴る。reader の口は n バイトを読んでからスライスに
         // する。append / count の口は書いた (数えた) 長さが n と合うかを確かめる。
+        // at があれば、入力全体の at から読む。
         template <class Inner>
-        expected<void> subrange(Node<Field> f, Node<Expr> len, Inner&& inner) {
+        expected<void> subrange(Node<Field> f, Node<Expr> len, Node<Expr> at, Inner&& inner) {
+            if (at) {
+                return subrange_at(f, len, at, inner);
+            }
+            MAYBE_VOID(checked, check_length(f, len, "subrange length"));
             MAYBE(n, p.expr(len));
             auto nv = p.names.of(derived_name("sub", f));
             auto sub_off = p.names.of(derived_name("subOff", f));
@@ -2365,6 +2632,7 @@ namespace {
                 base = inner_base;
                 MAYBE_VOID(r, inner());
                 base = saved_base;
+                check_rest();
                 w.writeln("*", outer, " += ", nv);
             }
             else {
@@ -2382,6 +2650,7 @@ namespace {
                 if (!r) {
                     return r;
                 }
+                check_rest();
             }
             ind.leave();
             w.writeln("}");
@@ -2448,8 +2717,8 @@ namespace {
             }
             MAYBE(n, p.expr(len));
             auto count = "int(" + n + ")";
-            if (auto bits = int_bits_of(p.type_of(len)); bits != 8 && bits != 16) {
-                // int に収まらない個数を 0 回の loop にしない。
+            if (auto lt = p.type_of(len); lt != "uint8" && lt != "uint16") {
+                // 負の個数と、int に収まらない個数を 0 回の loop にしない。
                 block(std::format("if {} < 0", count), "return " + short_err());
             }
             if (bytes) {
@@ -2556,9 +2825,32 @@ namespace {
             auto e_name = p.names.of(derived_name("e", f));
             auto e_ref = b.ref(derived_name("e", f), elem_type);
             p.locals[e_name] = elem_name;
+            // 何も読まない要素があると配列が終わらない。reader は読んだ量を LimitedReader で数える。
+            const bool may_stay = element_progress == lowering::Progress::maybe;
             auto body = [&]() -> expected<void> {
+                auto before = may_stay ? p.names.of(derived_name("before", f)) : std::string();
+                if (may_stay && mode == Mode::slice) {
+                    w.writeln(before, " := *off");
+                }
+                else if (may_stay) {
+                    w.writeln(before, " := &io.LimitedReader{R: r, N: math.MaxInt64}");
+                }
                 w.writeln("var ", e_name, " ", elem_name);
+                if (may_stay && mode == Mode::reader) {
+                    w.writeln("{");
+                    ind.enter();
+                    w.writeln("r := io.Reader(", before, ")");
+                    w.writeln("_ = r");
+                }
                 MAYBE_VOID(r, one(e_name, e_ref));
+                if (may_stay && mode == Mode::reader) {
+                    ind.leave();
+                    w.writeln("}");
+                }
+                if (may_stay) {
+                    block(mode == Mode::slice ? std::format("if *off == {}", before) : std::format("if {}.N == math.MaxInt64", before),
+                          p.fail(std::format("errors.New({})", go_string(std::format("an element of \"{}\" takes no bytes, so the array never ends", where())))));
+                }
                 w.writeln(t, " = append(", t, ", ", e_name, ")");
                 return {};
             };
@@ -3003,7 +3295,7 @@ namespace {
             auto ok = p.names.of(derived_name("ok", origin));
             auto var = e.has_members ? name() : std::string("_");
             w.writeln(var, ", ", ok, " := ", at, ".(*", e.type, ")");
-            block(std::format("if !{}", ok), mismatch);
+            block(e.has_members ? std::format("if !{} || {} == nil", ok, var) : std::format("if !{}", ok), mismatch);
             if (e.has_members) {
                 w.writeln("_ = ", var);
             }
@@ -3017,6 +3309,52 @@ namespace {
                 }
             }
             return {};
+        }
+
+        // 分岐の中の field に代入する所。選ばれた腕が Variant に無ければ、空の腕を入れる。
+        expected<void> arm_ensure(Node<Body> body) {
+            auto it = p.unions ? p.unions->arms.find(body.id()) : std::map<std::uint32_t, ArmEntry>::const_iterator{};
+            if (!p.unions || it == p.unions->arms.end()) {
+                return {};  // 腕に分けていない field
+            }
+            auto& e = it->second;
+            std::string base = "t";
+            if (e.parent) {
+                auto outer = p.arm_vars.find(e.parent.id());
+                if (outer == p.arm_vars.end()) {
+                    return unexpect_loc_error(body, "a branch inside a case that has no value");
+                }
+                base = outer->second;
+            }
+            if (e.type.empty() || !e.has_members) {
+                return unexpect_loc_error(body, "a store to a case that has no value");
+            }
+            auto at = base + "." + e.field;
+            auto var = p.arm_vars[body.id()] = p.names.of(derived_name("arm", body));
+            if (e.noheap) {
+                w.writeln("if ", at, ".Arm != ", e.tag, " {");
+                {
+                    auto s = w.indent_scope();
+                    w.writeln(at, ".Arm = ", e.tag);
+                    w.writeln(at, ".", e.arm_field, " = ", e.type, "{}");
+                }
+                w.writeln("}");
+                w.writeln(var, " := &", at, ".", e.arm_field);
+                return {};
+            }
+            w.writeln(var, ", _ := ", at, ".(*", e.type, ")");
+            w.writeln("if ", var, " == nil {");
+            {
+                auto s = w.indent_scope();
+                w.writeln(var, " = &", e.type, "{}");
+                w.writeln(at, " = ", var);
+            }
+            w.writeln("}");
+            return {};
+        }
+
+        void store_absent(Node<Field> f) {
+            w.writeln(p.fail(std::format("errors.New({})", go_string(std::format("{} is not present", name_of(a, f))))));
         }
 
         void arm_leave(Node<Body> body) {
@@ -3476,16 +3814,22 @@ namespace {
             return {};
         }
 
+        // 長さが整数か、整数を返す cast method を持つ format の値か。
+        expected<void> check_length(Node<Field> f, Node<Expr> len, std::string_view what) {
+            if (auto lt = p.type_of(len); known(lt) && !is_go_int(lt)) {
+                std::string why;
+                lowering::lower_implicit_int(lc, len, nullref, &why);
+                return unexpect_loc_error(f, "{} is not an integer ({}){}", what, lt, why.empty() ? "" : ": " + why);
+            }
+            return {};
+        }
+
         // []byte はスライスのまま切り出す / 足す。それ以外は lowering の文の形。
         expected<void> array(Node<Field> f, Node<ArrayType> arr) {
             auto it = strip_wrappers(a, arr.ref(a)->element_type).as_any<IntType>();
             auto len = arr.ref(a)->length;
             if (len && !len.as_any<Range>() && !const_uint(a, tables, len)) {
-                if (auto lt = p.type_of(len); known(lt) && !is_go_int(lt)) {
-                    std::string why;
-                    lowering::lower_implicit_int(lc, len, nullref, &why);
-                    return unexpect_loc_error(f, "array length is not an integer ({}){}", lt, why.empty() ? "" : ": " + why);
-                }
+                MAYBE_VOID(r, check_length(f, len, "array length"));
             }
             auto args = field_args(a, f);
             bool bytes = it && it.ref(a)->bit_size == 8 && !it.ref(a)->is_signed;
@@ -4098,6 +4442,14 @@ namespace {
                 if (v.noheap) {
                     w.writeln(var, " := &", at, ".", arm.field);
                 }
+                else {
+                    w.writeln("if ", var, " == nil {");
+                    {
+                        auto in2 = w.indent_scope();
+                        w.writeln("break");
+                    }
+                    w.writeln("}");
+                }
                 if (auto it = std::ranges::find(arm.shape.members, name, &Member::name); it != arm.shape.members.end()) {
                     emit(var, *it);
                 }
@@ -4247,22 +4599,20 @@ namespace {
         auto name = decl_name(name_of(a, fmt));
         const bool noheap = unions.noheap(fmt);
         MAYBE(shape, value_shape(p, fmt.ref(a)->body, name, noheap));
-        if ((custom_decode || custom_encode) && !shape.variants.empty()) {
-            // 手で書いた decode がどの腕の値を作ったかは、生成器には分からない。
-            return unexpect_loc_error(shape.variants.front().branch, "fields that differ between the cases of a branch, in a format with its own encode / decode fn");
-        }
         for (auto& m : shape.members) {
             p.members[m.name] = m.type;
         }
 
         bool dec_position = needs_position(tables, fmt, true);
         bool enc_position = needs_position(tables, fmt, false);
+        const bool at_offset = lowering::reads_at_offset(p.lc, fmt);
 
         // 口ごとに本体を展開する。局所変数の名前も口ごとに決めるので、位置を受ける引数の
         // 名前 (要らない口では空) は本体と一緒に返す。
         struct Expanded {
             CodeWriter w;
             std::string place;
+            std::string input_at;
         };
         auto expand = [&](Mode mode, bool decode) -> expected<Expanded> {
             CodeWriter w;
@@ -4279,6 +4629,13 @@ namespace {
             GoCodec g{p, w, mode};
             g.no_range_check = no_range_check;
             g.native_float_cast = native_float_cast;
+            p.stream_position = [&g] { return g.position(); };
+            struct Leave {
+                GoPrinter& p;
+                ~Leave() {
+                    p.stream_position = {};
+                }
+            } leave{p};
             if (needs_position(tables, fmt, decode)) {
                 if (mode == Mode::reader) {
                     g.pos = place = p.names.of(derived_name("pos", fmt));
@@ -4287,13 +4644,29 @@ namespace {
                     g.base = place = p.names.of(derived_name("base", fmt));
                 }
             }
+            if (at_offset && decode) {
+                g.input_at = p.names.of(derived_name("inputAt", fmt));
+            }
+            auto input_at = g.input_at;
             if (custom) {
+                if (decode) {
+                    // 要素は足していくので、前の decode の配列は残さない。
+                    for (auto& m : shape.members) {
+                        if (m.type.starts_with("[]")) {
+                            w.writeln("t.", field_name(m.name), " = nil");
+                        }
+                    }
+                    // 腕は代入が作る。これも残さない。
+                    for (auto& v : shape.variants) {
+                        w.writeln("t.", v.field, v.noheap ? ".Arm = 0" : " = nil");
+                    }
+                }
                 MAYBE_VOID(r, g.run_custom(custom, decode));
             }
             else {
                 MAYBE_VOID(r, g.run(fmt, decode));
             }
-            return Expanded{std::move(w), std::move(place)};
+            return Expanded{std::move(w), std::move(place), std::move(input_at)};
         };
         auto use_types = [&](Emitted& out) {
             auto use = [&](const std::string& t, bool by_value) {
@@ -4376,7 +4749,7 @@ namespace {
             return out;
         };
         auto wrapper = [&](std::string_view public_sig, const std::vector<Node<StateVariable>>& v, std::string call,
-                           std::initializer_list<std::string_view> doc = {}) {
+                           std::initializer_list<std::string_view> doc = {}, std::initializer_list<std::string_view> head = {}) {
             w.writeln();
             for (auto line : doc) {
                 w.writeln(line);
@@ -4387,20 +4760,91 @@ namespace {
                 for (auto& line : fresh(v)) {
                     w.writeln(line);
                 }
+                for (auto line : head) {
+                    w.writeln(line);
+                }
                 w.writeln("return ", call);
             }
             w.writeln("}");
         };
-        if (dec_states.empty() && !dec_position) {
+        if (dec_states.empty() && !dec_position && !at_offset) {
             func("DecodeSlice(buf []byte, off *int) error", std::move(slice.w), {}, dec_tail);
             func("Read(r io.Reader) error", std::move(reader.w), {}, dec_tail);
         }
         else {
             auto args = state_args(a, dec_states);
-            func(std::format("decodeSliceImpl(buf []byte, off *int{}{}) error", dec_position ? ", " + slice.place + " int" : "", sig(dec_states)), std::move(slice.w), {}, dec_tail);
-            func(std::format("readImpl(r io.Reader{}{}) error", dec_position ? ", " + reader.place + " *int" : "", sig(dec_states)), std::move(reader.w), {}, dec_tail);
-            wrapper("DecodeSlice(buf []byte, off *int) error", dec_states, std::format("t.decodeSliceImpl(buf, off{}{})", dec_position ? ", -*off" : "", args));
-            wrapper("Read(r io.Reader) error", dec_states, std::format("t.readImpl(r{}{})", dec_position ? ", new(int)" : "", args));
+            // 入力全体の at から n バイト (to_end なら終わりまで) を返す関数。入口で作り、入れ子へ渡す。
+            constexpr std::string_view input_at_type = " func(at, n int64, toEnd bool) ([]byte, error)";
+            auto input_param = [&](const Expanded& e) { return at_offset ? ", " + e.input_at + std::string(input_at_type) : std::string(); };
+            func(std::format("decodeSliceImpl(buf []byte, off *int{}{}{}) error", dec_position ? ", " + slice.place + " int" : "", input_param(slice), sig(dec_states)), std::move(slice.w), {}, dec_tail);
+            func(std::format("readImpl(r io.Reader{}{}{}) error", dec_position ? ", " + reader.place + " *int" : "", input_param(reader), sig(dec_states)), std::move(reader.w), {}, dec_tail);
+            if (at_offset) {
+                // state の引数名と重ならない名前にする
+                LocalNames::Set taken;
+                for (auto sv : dec_states) {
+                    taken.insert(state_name(a, sv));
+                }
+                auto pick = [&](std::string n) {
+                    while (taken.contains(n)) {
+                        n += "_";
+                    }
+                    return n;
+                };
+                auto fn = pick("inputAt"), begin = pick("begin"), seen = pick("seen"), src = pick("src"), in = pick("in");
+                auto head = fn + " :=" + std::string(input_at_type) + " {";
+                wrapper("DecodeSlice(buf []byte, off *int) error", dec_states, std::format("t.decodeSliceImpl(buf, off{}, {}{})", dec_position ? ", -*off" : "", fn, args), {},
+                        {begin + " := *off",
+                         head,
+                         "\tsize := int64(len(buf) - " + begin + ")",
+                         "\tif toEnd {",
+                         "\t\tn = size - at",
+                         "\t}",
+                         "\tif at < 0 || n < 0 || at > size || n > size-at {",
+                         "\t\treturn nil, io.ErrUnexpectedEOF",
+                         "\t}",
+                         "\tat += int64(" + begin + ")",
+                         "\treturn buf[at : at+n : at+n], nil",
+                         "}"});
+                wrapper("Read(r io.Reader) error", dec_states, std::format("t.readImpl({}{}, {}{})", in, dec_position ? ", new(int)" : "", fn, args),
+                        {"// Read keeps all bytes it takes from r in memory until it returns, because some",
+                         "// fields are at an offset from the start of the input. To reach them it reads",
+                         "// ahead, so r may end up past the end of the last field."},
+                        {"var " + seen + " bytes.Buffer",
+                         src + " := io.TeeReader(r, &" + seen + ")",
+                         in + " := &io.LimitedReader{R: " + src + ", N: math.MaxInt64}",
+                         head,
+                         "\tif at < 0 || n < 0 || n > math.MaxInt64-at {",
+                         "\t\treturn nil, io.ErrUnexpectedEOF",
+                         "\t}",
+                         "\tif more := at + n - int64(" + seen + ".Len()); toEnd || more > 0 {",
+                         "\t\tvar err error",
+                         "\t\tif toEnd {",
+                         "\t\t\t_, err = io.Copy(io.Discard, " + src + ")",
+                         "\t\t} else {",
+                         "\t\t\t_, err = io.CopyN(io.Discard, " + src + ", more)",
+                         "\t\t}",
+                         "\t\t// what was read ahead is still to be read by the fields that follow",
+                         "\t\t" + in + ".R = io.MultiReader(bytes.NewReader(" + seen + ".Bytes()[math.MaxInt64-" + in + ".N:]), " + src + ")",
+                         "\t\tif err == io.EOF {",
+                         "\t\t\terr = io.ErrUnexpectedEOF",
+                         "\t\t}",
+                         "\t\tif err != nil {",
+                         "\t\t\treturn nil, err",
+                         "\t\t}",
+                         "\t}",
+                         "\tif toEnd {",
+                         "\t\tn = int64(" + seen + ".Len()) - at",
+                         "\t}",
+                         "\tif n < 0 {",
+                         "\t\treturn nil, io.ErrUnexpectedEOF",
+                         "\t}",
+                         "\treturn " + seen + ".Bytes()[at : at+n : at+n], nil",
+                         "}"});
+            }
+            else {
+                wrapper("DecodeSlice(buf []byte, off *int) error", dec_states, std::format("t.decodeSliceImpl(buf, off{}{})", dec_position ? ", -*off" : "", args));
+                wrapper("Read(r io.Reader) error", dec_states, std::format("t.readImpl(r{}{})", dec_position ? ", new(int)" : "", args));
+            }
         }
         if (enc_states.empty() && !enc_position) {
             func("Append(out []byte) ([]byte, error)", std::move(append.w), {"var err error", "_ = err"}, enc_tail);
@@ -4429,7 +4873,7 @@ namespace {
              {"b, err := t.Append(nil)", "if err != nil {", "\treturn err", "}", "_, err = w.Write(b)"}, "return err");
 
         Emitted out{.w = std::move(w), .fns = p.called, .consts = p.consts};
-        out.note = lowering::word_format_note(p.lc, fmt);
+        out.note = join_notes(lowering::word_format_note(p.lc, fmt), lowering::offset_field_note(p.lc, fmt));
         for (auto* v : {&dec_states, &enc_states}) {
             for (auto sv : *v) {
                 if (auto t = p.type_name(sv.ref(a)->type)) {
@@ -4441,7 +4885,7 @@ namespace {
         return out;
     }
 
-    // トップレベルの fn を Go の関数にする。読み書きの無い、失敗しない fn だけ
+    // トップレベルの fn を Go の関数にする。読み書きの無い fn だけ。失敗しうる fn は error も返す
     // (docs/size_and_lowering.md)。
     // owner があれば、その format のメソッド (`func (t *Owner) name(...)`)。
     expected<Emitted> emit_function(Arena& a, SideTables& tables, Node<Function> fn, const LocalNames::Set& globals, const UnionTables& unions, bool native_float_cast, Node<Format> owner = {}) {
@@ -4465,7 +4909,9 @@ namespace {
             params += (params.empty() ? "" : ", ") + name + " " + t;
         }
         p.in_function = true;
-        if (auto rt = r->return_type) {
+        auto why = codec::why_fails(a, tables, fn, native_float_cast);
+        p.fn_fails = why.has_value();
+        if (auto rt = result_type(a, fn)) {
             MAYBE(t, p.type_name(rt));
             p.fn_return = t;
             p.fn_bool = static_cast<bool>(strip_wrappers(a, rt).as_any<BoolType>());
@@ -4477,13 +4923,24 @@ namespace {
         MAYBE_VOID(b, p.body(body, r->body));
         CodeWriter w;
         auto head = owner ? std::format("func (t *{}) {}", decl_name(name_of(a, owner)), method_name(a, fn, owner)) : "func " + fn_name(a, fn);
-        w.writeln(head, "(", params, ")", p.fn_return.empty() ? "" : " " + p.fn_return, " {");
+        auto result = p.fn_return.empty() ? "" : " " + p.fn_return;
+        if (why) {
+            w.writeln("// It can fail: ", *why, ".");
+            result = p.fn_return.empty() ? " error" : std::format(" ({}, error)", p.fn_return);
+        }
+        w.writeln(head, "(", params, ")", result, " {");
         {
             auto s = w.indent_scope();
             w.write(std::move(body));
+            if (why && p.fn_return.empty() && !returns_on_all_paths(a, tables, r->body)) {
+                w.writeln("return nil");
+            }
         }
         w.writeln("}");
         Emitted out{.w = std::move(w), .fns = p.called, .consts = p.consts};
+        if (why) {
+            out.note = std::format("fn {} can fail: {}", name_of(a, fn), *why);
+        }
         for (auto& [_, t] : p.locals) {
             names_in(t, out.uses);
         }
@@ -4520,9 +4977,7 @@ namespace {
                 if (!v) {
                     return unexpect_loc_error(m, "enum member whose value is not a constant");
                 }
-                if (auto bits = int_bits_of(base); bits > 0 && bits < 64 && *v >> bits) {
-                    return unexpect_loc_error(m, "enum member value {} does not fit in {}", *v, base);
-                }
+                MAYBE_VOID(fits, codec::enum_value_fits(a, m, *v, r->base_type));
                 w.writeln(name, camel(name_of(a, m)), " ", name, " = ", std::to_string(*v));
             }
         }
@@ -4575,7 +5030,7 @@ NAST_BACKEND_ENTRY(GoConfig) {
         bool no_range_check = false;  // 下で、modules を集めてから決める
         bool native_float_cast = false;
         std::vector<Decl> decls;
-        auto globals = module_names(a, [&](Node<Function> fn) { return fn_name(a, fn); }, local_name);
+        LocalNames::Set globals;  // module の名前を分けた後で入れる
         UnionTables unions;
         std::set<std::string> seen;
         std::vector<std::string> skipped;  // 外した宣言 (--unhandled error で失敗にする)
@@ -4702,7 +5157,8 @@ NAST_BACKEND_ENTRY(GoConfig) {
                         d.out = Emitted{.w = std::move(*r)};
                     }
                     else {
-                        d.skipped = r.error().message;
+                        auto loc = r.error().node.ref(a).loc();
+                        d.skipped = std::format("{}:{}: {}", loc.line, loc.col, r.error().message);
                     }
                 }
                 decls.push_back(std::move(d));
@@ -4730,6 +5186,20 @@ NAST_BACKEND_ENTRY(GoConfig) {
             top->statements = m.ref(a)->statements;
             name_inline_formats(a, top, "");
         }
+        auto fn_spelling = [&](Node<Function> fn) { return fn_name(a, fn); };
+        separate_module_names(a, tables, modules, fn_spelling, local_name, [&] {
+            LocalNames::Set out;
+            each_node<Format>(a, [&](Node<Format> f) { out.insert(decl_name(name_of(a, f))); });
+            each_node<State>(a, [&](Node<State> st) { out.insert(decl_name(name_of(a, st))); });
+            each_node<Enum>(a, [&](Node<Enum> en) {
+                out.insert(decl_name(name_of(a, en)));
+                for (auto& mem : en.ref(a)->members) {
+                    out.insert(decl_name(name_of(a, en)) + camel(name_of(a, mem)));
+                }
+            });
+            return out;
+        });
+        globals = module_names(a, fn_spelling, local_name);
         // 分岐の中の field の置き場所。別の format の field も読むので、先に全部集める
         // (組めない format の理由は、その format を出す所で言う)。
         if (auto flag = c.lang_config().union_mode; flag != "interface" && flag != "noheap") {
@@ -4965,7 +5435,7 @@ NAST_BACKEND_ENTRY(GoConfig) {
             body.writeln();
             if (d.out) {
                 if (!d.out->note.empty()) {
-                    report(std::format("{}: {}", d.at, d.out->note));
+                    report(d.is_fn ? d.out->note : std::format("{}: {}", d.at, d.out->note));
                 }
                 body.write(std::move(d.out->w));
                 continue;

@@ -1,0 +1,1 @@
+05 02 00 03  # the length is smaller than the header (RFC 1661, 5)

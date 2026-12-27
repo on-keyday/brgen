@@ -1,0 +1,13 @@
+[
+  ["OneArm", "00", {"flags": 0}],
+  ["OneArm", "0105", {"flags": 1, "offset": {"prefix": 0, "value": 5}}],
+  ["OneArm", "0305405f", {"flags": 3, "offset": {"prefix": 0, "value": 5}, "length": {"prefix": 1, "value": 95}}],
+  ["OneArm", "03054060", null],
+  ["OneArm", "027fff", {"flags": 2, "length": {"prefix": 1, "value": 16383}}],
+  ["BothArms", "0002aabb", {"kind": 0, "size": {"prefix": 0, "value": 2}, "data": "aabb"}],
+  ["BothArms", "01ff4001cc", {"kind": 1, "pad": 255, "size": {"prefix": 1, "value": 1}, "data": "cc"}],
+  ["BothArms", "0000", null],
+  ["Nested", "00", {"kind": 0}],
+  ["Nested", "0201aa", {"kind": 2, "size": {"prefix": 0, "value": 1}, "data": "aa"}],
+  ["Nested", "0202aa", null]
+]

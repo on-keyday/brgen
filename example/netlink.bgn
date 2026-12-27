@@ -34,13 +34,14 @@ enum NetLinkType:
     RTM_DELADDR = 21
     RTM_GETADDR = 22
 
-    RTM_NEWNEIGH = 24
-    RTM_DELNEIGH = 25
-    RTM_GETNEIGH = 26
+    # the values of linux/rtnetlink.h
+    RTM_NEWROUTE = 24
+    RTM_DELROUTE = 25
+    RTM_GETROUTE = 26
 
-    RTM_NEWROUTE = 32
-    RTM_DELROUTE = 33
-    RTM_GETROUTE = 34
+    RTM_NEWNEIGH = 28
+    RTM_DELNEIGH = 29
+    RTM_GETNEIGH = 30
 
 
 IFLA_INFO_KIND ::= 1
@@ -197,14 +198,19 @@ format RtVia:
         AF_INET6:
             addr :[16]u8
 
-# sturct nd_msg
-format NetLinkNdMessage:
+# struct ndmsg
+format NetLinkNdMessageHeader:
     ndm_family :u8
     padding :[3]u8
     ndm_ifindex :u32
     ndm_state :u16
     ndm_flags :u8
     ndm_type :u8
+
+# struct ndmsg and the NDA_* attributes after it (linux/neighbour.h)
+format NetLinkNdMessage:
+    hdr :NetLinkNdMessageHeader
+    attrs :[..]NetLinkRtAttr
 
 # struct nda_cacheinfo
 format NdaCacheInfo:

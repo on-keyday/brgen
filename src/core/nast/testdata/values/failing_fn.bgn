@@ -1,0 +1,175 @@
+# A fn that can fail makes its caller fail. A call that is not evaluated does not fail.
+
+# fails for 0 and for more than 100
+fn half(x :u8) -> u8:
+    if x == 0:
+        error("half of zero")
+    x <= 100
+    return x / 2
+
+fn twice(x :u8) -> u16:
+    return u16(half(x)) + u16(half(x + 2))
+
+# a check of a fn that returns bool gives false, but a call that fails is a failure
+fn small(x :u8) -> bool:
+    x < 10
+    return true
+
+fn half_is(x :u8, y :u8) -> bool:
+    half(x) == y
+    return true
+
+fn must_be_even(x :u8):
+    x % 2 == 0
+
+fn ratio(a :i8, b :i8) -> i8:
+    return a / b
+
+fn cut(x :f32) -> u8:
+    return u8(x)
+
+fn never() -> u8:
+    error("never")
+
+format Direct:
+    x :u8
+    y :u8
+    y == half(x) + 1
+
+format Nested:
+    x :u8
+    y :u16
+    y == twice(x)
+
+format Bool:
+    x :u8
+    y :u8
+    half_is(x, y) == false
+
+format NoFail:
+    x :u8
+    y :u8
+    small(x) == (y == 1)
+
+format Void:
+    x :u8
+    must_be_even(x)
+    y :u8
+
+format Length:
+    n :u8
+    data :[half(n)]u8
+
+format Expected:
+    n :u8
+    m :u8(half(n))
+
+format ShortCircuit:
+    k :u8
+    x :u8
+    k == 0 && x == 1 || k != 0 && half(x) == 3
+    k != 2 || half(x) == 3
+    (k == 0 ? 7 : half(x)) != 50
+
+format Branch:
+    x :u8
+    if x == 0:
+        a :u8
+    elif half(x) == 1:
+        b :u16
+    elif half(x + 1) == 2 && x != 5:
+        c :u24
+    else:
+        d :u32
+
+format Match:
+    x :u8
+    match half(x):
+        1 => a :u8
+        2 => b :u16
+        .. => c :u24
+
+format Division:
+    a :i8
+    b :i8
+    c :i8
+    c == ratio(a, b)
+
+format Conversion:
+    x :f32
+    y :u8
+    y == cut(x)
+
+format Argument:
+    x :u8
+    y :u8
+    y == half(half(x))
+
+format Skipped:
+    x :u8
+    x == 0 || never() == 1
+
+fn count(n :u8) -> u8:
+    i := n
+    c := u8(0)
+    for half(i) > 1:
+        i = half(i)
+        if i == 3:
+            continue
+        c = c + 1
+    return c
+
+fn sum(n :u8) -> u8:
+    s := u8(0)
+    for i in half(n):
+        s = s + i
+    return s
+
+fn counted(n :u8) -> u8:
+    s := u8(0)
+    for i := u8(1); half(i) < n; i += half(i) + 1:
+        if i == 2:
+            continue
+        s = s + 1
+    return s
+
+format Loops:
+    n :u8
+    c :u8
+    c == count(n)
+    s :u8
+    s == sum(n)
+
+format CountedLoop:
+    n :u8
+    c :u8
+    c == counted(n)
+
+format Method:
+    n :u8
+    fn plus() -> u8:
+        return half(n) + 1
+    data :[plus()]u8
+
+format Number:
+    raw :u8
+    fn u8() -> u8:
+        raw != 9
+        return raw & 0xf
+
+format AsLength:
+    n :Number
+    data :[n]u8
+
+format Custom:
+    x :u8
+    y :u8
+    fn decode():
+        x = input.get()
+        y = half(x)
+        for half(y) > 4:
+            y = y - 1
+        if half(y) == 2:
+            y = y + 1
+    fn encode():
+        output.put(x)

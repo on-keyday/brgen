@@ -1,5 +1,5 @@
 
-config.url = "https://en.wikipedia.org/wiki/Datagram_Congestion_Control_Protocol"
+config.url = "https://www.rfc-editor.org/rfc/rfc4340#section-5.1"
 
 format GenericHeader:
     srcPort :u16
@@ -11,9 +11,17 @@ format GenericHeader:
     res :u3
     type :u4
     x :u1
+    # the smallest header of each type, in 32-bit words; the types 10 to 15 are
+    # reserved, and only Data, Ack and DataAck may have x == 0
+    match type:
+        0 => x == 1 && dataOffset >= 5
+        1, 7 => x == 1 && dataOffset >= 7
+        2 => dataOffset >= 4 || (x == 0 && dataOffset == 3)
+        3, 4 => dataOffset >= 6 || (x == 0 && dataOffset >= 4)
+        5, 6, 8, 9 => x == 1 && dataOffset >= 6
+        .. => error("reserved packet type")
     if x == 1:
         reserved :u8
         seqNum :u48
     else:
         seqNum :u24
-    

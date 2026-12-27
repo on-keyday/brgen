@@ -76,7 +76,8 @@
         "tool": [
             "ebm2c",
             "ebm2csharp",
-            "ebm2ts"
+            "ebm2ts",
+            "ebm2llvm"
         ],
         "message": "and function get_size of A both become",
         "line": 5
@@ -92,5 +93,194 @@
         "source": "cases/error_in_value_fn.bgn",
         "tool": "ebmgen",
         "message": "error(...) in a function that returns a value (BOOL) is not supported"
+    },
+    {
+        "name": "field_in_value_fn",
+        "source": "cases/field_in_value_fn.bgn",
+        "tool": "ebmgen",
+        "message": "field p in fn f is not supported",
+        "line": 5
+    },
+    {
+        "name": "element_empty",
+        "source": "cases/element_empty.bgn",
+        "tool": "ebmgen",
+        "message": "never takes a byte of the input",
+        "line": 6
+    },
+    {
+        "name": "element_at_offset",
+        "source": "cases/element_at_offset.bgn",
+        "tool": "ebmgen",
+        "message": "never takes a byte of the input",
+        "line": 7
+    },
+    {
+        "name": "element_empty_until",
+        "source": "cases/element_empty_until.bgn",
+        "tool": "ebmgen",
+        "message": "never takes a byte of the input",
+        "line": 5
+    },
+    {
+        "name": "offset_in_if",
+        "source": "cases/offset_in_if.bgn",
+        "tool": "ebmgen",
+        "message": "input.offset in the condition of a branch that has fields is not supported",
+        "line": 4
+    },
+    {
+        "name": "bit_offset_in_if",
+        "source": "cases/bit_offset_in_if.bgn",
+        "tool": "ebmgen",
+        "message": "input.bit_offset in the condition of a branch that has fields is not supported",
+        "line": 4
+    },
+    {
+        "name": "offset_in_match",
+        "source": "cases/offset_in_match.bgn",
+        "tool": "ebmgen",
+        "message": "input.offset in the condition of a branch that has fields is not supported",
+        "line": 4
+    },
+    {
+        "name": "value_offset",
+        "source": "cases/value_offset.bgn",
+        "tool": "src2json",
+        "message": "input.offset cannot be used in a value of a field: decode compares the value after the field",
+        "line": 4
+    },
+    {
+        "name": "value_bit_offset",
+        "source": "cases/value_bit_offset.bgn",
+        "tool": "src2json",
+        "message": "input.bit_offset cannot be used in a value of a field",
+        "line": 4
+    },
+    {
+        "name": "value_remain",
+        "source": "cases/value_remain.bgn",
+        "tool": "src2json",
+        "message": "input.remain cannot be used in a value of a field",
+        "line": 4
+    },
+    {
+        "name": "value_get",
+        "source": "cases/value_get.bgn",
+        "tool": "src2json",
+        "message": "input.get cannot be used in a value of a field",
+        "line": 4
+    },
+    {
+        "name": "value_peek",
+        "source": "cases/value_peek.bgn",
+        "tool": "src2json",
+        "message": "input.peek cannot be used in a value of a field",
+        "line": 4
+    },
+    {
+        "name": "value_config",
+        "source": "cases/value_config.bgn",
+        "tool": "src2json",
+        "message": "config.endian.big cannot be used in a value of a field",
+        "line": 4
+    },
+    {
+        "name": "value_offset_in_sum",
+        "source": "cases/value_offset_in_sum.bgn",
+        "tool": "src2json",
+        "message": "input.offset cannot be used in a value of a field",
+        "line": 4
+    },
+    {
+        "name": "value_offset_in_range",
+        "source": "cases/value_offset_in_range.bgn",
+        "tool": "src2json",
+        "message": "input.offset cannot be used in a value of a field",
+        "line": 4
+    },
+    {
+        "name": "value_offset_of_elements",
+        "source": "cases/value_offset_of_elements.bgn",
+        "tool": "src2json",
+        "message": "input.offset cannot be used in a value of a field",
+        "line": 4
+    },
+    {
+        "name": "value_of_unknown_name",
+        "source": "cases/value_of_unknown_name.bgn",
+        "tool": "src2json",
+        "message": "the type of this value of a field is not decided",
+        "line": 4
+    },
+    {
+        "name": "value_offset_in_cast",
+        "source": "cases/value_offset_in_cast.bgn",
+        "tool": "ebmgen",
+        "message": "input.offset in the arguments of a field is not supported",
+        "line": 4
+    },
+    {
+        "name": "subrange_of_remain",
+        "source": "cases/subrange_of_remain.bgn",
+        "tool": "ebmgen",
+        "message": "input.remain in the arguments of a field is not supported",
+        "line": 4
+    },
+    {
+        "name": "subrange_at_input_offset",
+        "source": "cases/subrange_at_input_offset.bgn",
+        "tool": "ebmgen",
+        "message": "input.offset in the arguments of a field is not supported",
+        "line": 4
+    },
+    {
+        "name": "compare_changes_field",
+        "source": "cases/compare_changes_field.bgn",
+        "tool": "ebmgen",
+        "message": "the comparison of a signed and an unsigned 64 bit integer uses the signed one twice",
+        "line": 9
+    },
+    {
+        "name": "available_other_type",
+        "source": "cases/available_other_type.bgn",
+        "tool": "ebmgen",
+        "message": "asks for a type that the field never has",
+        "line": 7
+    },
+    {
+        "name": "available_other_type_field",
+        "source": "cases/available_other_type_field.bgn",
+        "tool": "ebmgen",
+        "message": "asks for a type that the field never has",
+        "line": 4
+    },
+    {
+        "name": "union_store_in_function",
+        "source": "cases/union_store_in_function.bgn",
+        "tool": "ebmgen",
+        "message": "can be assigned only in fn decode and fn encode",
+        "line": 7
+    },
+    {
+        "name": "undefined_name",
+        "source": "cases/undefined_name.bgn",
+        "tool": "ebmgen",
+        "message": "nope is not defined, or cannot be used here",
+        "line": 4
+    },
+    {
+        "name": "undefined_imported_name",
+        "source": "cases/undefined_imported_name.bgn",
+        "tool": "ebmgen",
+        "message": "NOPE is not defined, or cannot be used here",
+        "line": 5
+    },
+    {
+        "name": "outer_field_in_element_format",
+        "source": "cases/outer_field_in_element_format.bgn",
+        "tool": "ebmgen",
+        "message": "kind is not defined, or cannot be used here",
+        "line": 6
     }
 ]

@@ -31,6 +31,7 @@ class NodeType(PyEnum):
     IO_OPERATION = "io_operation"
     OR_COND = "or_cond"
     SIZEOF_ = "sizeof_"
+    BIT_CAST = "bit_cast"
     BAD_EXPR = "bad_expr"
     STMT = "stmt"
     LOOP = "loop"
@@ -462,6 +463,11 @@ class Sizeof(Expr):
     base: Optional[Call]
     target: Optional[Expr]
     evaluated_value: Optional[int]
+
+
+class BitCast(Expr):
+    base: Optional[Call]
+    target: Optional[Expr]
 
 
 class BadExpr(Expr):
@@ -995,6 +1001,8 @@ def ast2node(ast :JsonAst) -> Program:
                 node.append(OrCond())
             case NodeType.SIZEOF:
                 node.append(Sizeof())
+            case NodeType.BIT_CAST:
+                node.append(BitCast())
             case NodeType.BAD_EXPR:
                 node.append(BadExpr())
             case NodeType.LOOP:
@@ -1542,6 +1550,23 @@ def ast2node(ast :JsonAst) -> Program:
                     node[i].evaluated_value = x if isinstance(x,int) else raiseError(TypeError('type mismatch at Sizeof::evaluated_value'))
                 else:
                     node[i].evaluated_value = None
+            case NodeType.BIT_CAST:
+                if ast.node[i].body["expr_type"] is not None:
+                    x = node[ast.node[i].body["expr_type"]]
+                    node[i].expr_type = x if isinstance(x,Type) else raiseError(TypeError('type mismatch at BitCast::expr_type'))
+                else:
+                    node[i].expr_type = None
+                node[i].constant_level = ConstantLevel(ast.node[i].body["constant_level"])
+                if ast.node[i].body["base"] is not None:
+                    x = node[ast.node[i].body["base"]]
+                    node[i].base = x if isinstance(x,Call) else raiseError(TypeError('type mismatch at BitCast::base'))
+                else:
+                    node[i].base = None
+                if ast.node[i].body["target"] is not None:
+                    x = node[ast.node[i].body["target"]]
+                    node[i].target = x if isinstance(x,Expr) else raiseError(TypeError('type mismatch at BitCast::target'))
+                else:
+                    node[i].target = None
             case NodeType.BAD_EXPR:
                 if ast.node[i].body["expr_type"] is not None:
                     x = node[ast.node[i].body["expr_type"]]
@@ -2633,6 +2658,16 @@ def walk(node: Node, f: Callable[[Callable,Node],None]) -> None:
               if f(f,x.conds[i]) == False:
                   return
         case x if isinstance(x,Sizeof):
+          if x.expr_type is not None:
+              if f(f,x.expr_type) == False:
+                  return
+          if x.base is not None:
+              if f(f,x.base) == False:
+                  return
+          if x.target is not None:
+              if f(f,x.target) == False:
+                  return
+        case x if isinstance(x,BitCast):
           if x.expr_type is not None:
               if f(f,x.expr_type) == False:
                   return

@@ -1,0 +1,7 @@
+# The format of the elements is a format of its own: the fields around the array are not its fields
+format OuterFieldInElementFormat:
+    kind :u8
+    xs :[2]format:
+        v :u8
+        if kind == 1:
+            w :u8

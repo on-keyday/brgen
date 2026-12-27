@@ -28,6 +28,18 @@ format DHCPRelay:
     peer_address :[16]u8
     options :[..]DHCPv6Option
 
+# the DHCP message in a Relay Message option (RFC 8415 21.10): a Relay-forward or Relay-reply message
+# of another relay agent (RFC 8415 9), or the message of a client or a server (RFC 8415 8)
+format DHCPv6RelayedMessage:
+    msg_type :u8
+    if msg_type == 12 || msg_type == 13:
+        hop_count :u8
+        link_address :[16]u8
+        peer_address :[16]u8
+    else:
+        transaction_id :u24
+    options :[..]DHCPv6Option
+
 format DUID:
     duid_type :u16
     match duid_type:
@@ -35,7 +47,8 @@ format DUID:
         2 => duid_en :DUID_EN
         3 => duid_ll :DUID_LL
         4 => duid_uuid :DUID_UUID
-        .. => error("Unknown DUID type: ", duid_type)
+        # DUIDs are opaque, and other types may be defined (RFC 8415 11)
+        .. => data :[..]u8
 
 format DUID_LLT:
     hardware_type :u16
@@ -65,7 +78,7 @@ format DHCPv6Option:
         DHCPv6OptionCode.OPTION_REQUEST => option_request :OptionRequest(input = input.subrange(len))
         DHCPv6OptionCode.PREFERENCE => preference :PreferenceOption(input = input.subrange(len))
         DHCPv6OptionCode.ELAPSED_TIME => elapsed_time :ElaspedTime(input = input.subrange(len))
-        DHCPv6OptionCode.RELAY_MSG => relay_msg :DHCPRelay(input = input.subrange(len))
+        DHCPv6OptionCode.RELAY_MSG => relay_msg :DHCPv6RelayedMessage(input = input.subrange(len))
         DHCPv6OptionCode.AUTH => auth :Authentication(input = input.subrange(len))
         DHCPv6OptionCode.SERVER_UNICAST => server_unicast :ServerUnicast(input = input.subrange(len))
         DHCPv6OptionCode.STATUS_CODE => status_code :StatusCode(input = input.subrange(len))

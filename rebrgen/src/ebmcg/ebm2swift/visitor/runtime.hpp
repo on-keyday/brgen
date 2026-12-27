@@ -169,17 +169,16 @@ public enum Bgn {
         Int(truncatingIfNeeded: UInt64(truncatingIfNeeded: a) >> UInt64(truncatingIfNeeded: n))
     }
 
-    // an integer of a float that has no fraction
-    public static func int(_ x: Double) throws -> Int {
-        // (Int(exactly:) calls trunc of libm, which a program without Foundation does not link)
+    // the integer of a float, toward zero
+    public static func f2i(_ x: Double) throws -> Int {
         guard x >= -9.2233720368547758e18 && x < 9.2233720368547758e18 else {
-            throw BgnError("not an integer: \(x)")
+            throw BgnError("\(x) does not fit in 64 bits")
         }
-        let v = Int(x)
-        guard Double(v) == x else {
-            throw BgnError("not an integer: \(x)")
-        }
-        return v
+        return Int(x)
+    }
+
+    public static func f2u(_ x: Double) throws -> Int {
+        x >= 9.2233720368547758e18 ? try f2i(x - 9.2233720368547758e18) ^ Int.min : try f2i(x)
     }
 
     // the float of the bits of an f32 or an f64, and the bits of the float
@@ -225,6 +224,14 @@ public enum Bgn {
         let odd = (rest >> shift) & 1
         return sign | ((rest + (1 << (shift - 1)) - 1 + odd) >> shift)
     }
+
+    // the f32 and the f16 nearest to v
+    public static func toF32(_ v: Double) -> Double { Double(Float(v)) }
+    public static func toF16(_ v: Double) -> Double { f16(f16bits(v)) }
+
+    // the f32 nearest to an integer
+    public static func i2f32(_ v: Int) -> Double { Double(Float(v)) }
+    public static func u2f32(_ v: Int) -> Double { Double(Float(UInt64(truncatingIfNeeded: v))) }
 
     // the float of a u64
     public static func u2f(_ v: Int) -> Double { Double(UInt64(truncatingIfNeeded: v)) }

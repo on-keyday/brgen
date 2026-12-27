@@ -59,6 +59,30 @@ namespace ebm2llvm {
         return std::format("%t{}", ctx.config().next_reg());
     }
 
+    // The value of an enum member in the integer type of the enum. The value is an expression of
+    // its own type: `MAX_DATA = 0x10` then `MAX_STREAM_DATA`, whose value is `MAX_DATA + 1`, is an
+    // add of i8, and a parameter of the enum is i64.
+    ebmgen::expected<std::string> enum_member_value(auto&& ctx, ebm::ExpressionRef value, ebm::TypeRef enum_type) {
+        MAYBE(v, ctx.visit(value));
+        MAYBE(from_type, ctx.template get_field<"type">(value));
+        MAYBE(from, ctx.visit(from_type));
+        MAYBE(to, ctx.visit(enum_type));
+        auto fs = from.to_string();
+        auto ts = to.to_string();
+        auto text = v.to_string();
+        const bool constant = !text.empty() && (std::isdigit(static_cast<unsigned char>(text[0])) || text[0] == '-');
+        if (constant || fs == ts || fs.size() < 2 || ts.size() < 2 || fs[0] != 'i' || ts[0] != 'i') {
+            return text;
+        }
+        const size_t fb = std::stoul(fs.substr(1));
+        const size_t tb = std::stoul(ts.substr(1));
+        const bool is_signed = ctx.get_kind(from_type) == ebm::TypeKind::INT;
+        MAYBE(w, ctx.get_writer());
+        auto tmp = next_tmp(ctx);
+        w.get().writeln(tmp, " = ", tb < fb ? "trunc" : (is_signed ? "sext" : "zext"), " ", fs, " ", text, " to ", ts);
+        return tmp;
+    }
+
     // LLVM has no target-endian query instruction. Reading the first byte of
     // an integer constant has the same semantics and folds to a constant once
     // the module's target data layout is known.
@@ -378,6 +402,16 @@ namespace ebm2llvm {
         w.get().writeln(f.offset, " = load i64, ptr ", op);
         return f;
     }
+    // *io = { data, size, 0 }
+    void store_stream(auto&& ctx, CodeWriter& w, const std::string& io, const std::string& data, const std::string& size) {
+        const std::pair<const char*, std::string> values[] = {{"ptr", data}, {"i64", size}, {"i64", "0"}};
+        for (size_t i = 0; i < std::size(values); i++) {
+            auto slot = next_tmp(ctx);
+            w.writeln(slot, " = getelementptr inbounds %Stream, ptr ", io, ", i32 0, i32 ", std::to_string(i));
+            w.writeln("store ", values[i].first, " ", values[i].second, ", ptr ", slot);
+        }
+    }
+
     ebmgen::expected<std::string> emit_stream_remaining(auto&& ctx, const std::string& io) {
         MAYBE(f, load_stream_fields(ctx, io));
         MAYBE(w, ctx.get_writer());
@@ -906,7 +940,8 @@ DEFINE_VISITOR(entry_before) {
         if (is_nil(emd.value)) {
             return unexpect_error("llvm enum member: no explicit value");
         }
-        return ctx.visit(emd.value);
+        MAYBE(value, ebm2llvm::enum_member_value(ctx, emd.value, ctx.type));
+        return Result(value);
     };
 
     // %struct.Name = type { ... } followed by its codec/method functions
@@ -1168,7 +1203,17 @@ DEFINE_VISITOR(entry_before) {
             if (!is_nil(ctx.var_decl.initial_value)) {
                 auto init_ref = ctx.var_decl.initial_value;
                 auto k = ctx.get_kind(init_ref);
+                std::optional<std::uint64_t> float_width;
                 while (k == ebm::ExpressionKind::TYPE_CAST) {
+                    MAYBE(cast_kind, ctx.get_field<"type_cast_desc.cast_kind">(init_ref));
+                    if (cast_kind == ebm::CastType::INT_TO_FLOAT_BIT) {
+                        MAYBE(float_type, ctx.get(ctx.get(init_ref)->body.type));
+                        float_width = float_type.body.size()->value();
+                    }
+                    else if (cast_kind == ebm::CastType::FLOAT_TO_INT_BIT || cast_kind == ebm::CastType::FLOAT_TO_INT ||
+                             cast_kind == ebm::CastType::INT_TO_FLOAT || cast_kind == ebm::CastType::FLOAT_TO_FLOAT) {
+                        return unexpect_error("llvm global {}: non-constant initializer", ctx.identifier());
+                    }
                     MAYBE(src, ctx.get_field<"type_cast_desc.source_expr">(init_ref));
                     init_ref = src;
                     k = ctx.get_kind(init_ref);
@@ -1179,6 +1224,11 @@ DEFINE_VISITOR(entry_before) {
                     k == ebm::ExpressionKind::LITERAL_BOOL) {
                     MAYBE(v, ctx.visit(init_ref));
                     init_str = v.to_string();
+                    if (float_width) {
+                        MAYBE(literal, ctx.get(init_ref));
+                        const auto bits = literal.body.int64_value() ? *literal.body.int64_value() : literal.body.int_value()->value();
+                        init_str = ebm2llvm::float_constant(bits, *float_width);
+                    }
                 }
                 else if (k == ebm::ExpressionKind::UNARY_OP) {
                     MAYBE(uop, ctx.get_field<"uop">(init_ref));
@@ -1188,6 +1238,9 @@ DEFINE_VISITOR(entry_before) {
                     }
                     MAYBE(v, ctx.visit(operand));
                     init_str = "-" + v.to_string();
+                }
+                else if (auto value = ebm2llvm::integer_constant(ctx, init_ref)) {
+                    init_str = std::format("{}", *value);
                 }
                 else if (k != ebm::ExpressionKind::DEFAULT_VALUE) {
                     return unexpect_error("llvm global {}: non-constant initializer", ctx.identifier());
@@ -1472,6 +1525,7 @@ DEFINE_VISITOR(entry_before) {
             params.write("ptr %optional_out");
         }
         auto func_name = "@" + prefix + ctx.identifier(ctx.item_id);
+        MAYBE_VOID(claimed, claim_function_name(ctx, prefix + std::string(ctx.identifier(ctx.item_id))));
         output.write("define ", optional_return ? "i1" : return_type.to_string(), " ", func_name, "(", params, ")");
         output.writeln(" {");
         output.writeln("entry:");
@@ -1585,6 +1639,10 @@ DEFINE_VISITOR(entry_before) {
             case ebm::CastType::FLOAT_TO_INT_BIT:
             case ebm::CastType::INT_TO_FLOAT_BIT:
                 return emit_conv("bitcast");
+            case ebm::CastType::FLOAT_TO_INT:
+                return emit_conv(ctx.is(ebm::TypeKind::INT) ? "fptosi" : "fptoui");
+            case ebm::CastType::INT_TO_FLOAT:
+                return emit_conv(from_signed ? "sitofp" : "uitofp");
             default: {
                 auto fk = ctx.get_kind(ctx.type_cast_desc.from_type);
                 auto tk = ctx.get_kind(ctx.type);
@@ -1688,6 +1746,7 @@ DEFINE_VISITOR(entry_before) {
             }
         }
     };
+    config.narrowest_float_bits = 16;
     config.type_cast_custom = [convert_integer](Context_Expression_TYPE_CAST& ctx) -> expected<Result> {
         MAYBE(converted, convert_integer(ctx));
         MAYBE(extension, sign_extension_of_cast(ctx));
@@ -1839,6 +1898,10 @@ DEFINE_VISITOR(entry_before) {
                 output.get().writeln(tmp, " = xor ", llvm_type.to_writer(), " ", operand.to_writer(), ", -1");
                 return Result(tmp);
             case ebm::UnaryOp::minus_sign:
+                if (ctx.is(ebm::TypeKind::FLOAT, ctx.type)) {
+                    output.get().writeln(tmp, " = fneg ", llvm_type.to_writer(), " ", operand.to_writer());
+                    return Result(tmp);
+                }
                 output.get().writeln(tmp, " = sub ", llvm_type.to_writer(), " 0, ", operand.to_writer());
                 return Result(tmp);
             default:
@@ -2128,8 +2191,76 @@ DEFINE_VISITOR(entry_before) {
         return w;
     };
 
+    // RuntimeState.whole_input points to a Stream of this function that starts where decode was called
+    config.subrange_offset_is_followed = true;
+    config.whole_input_init_wrapper = [](Context_Statement_ASSIGNMENT& ctx, Result runtime_state, std::string) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        auto init = whole_input_init(ctx, ctx.target, ctx.value);
+        if (!init) {
+            return unexpect_error("llvm: whole_input is not set from the input");
+        }
+        auto added = ctx.add_writer();
+        MAYBE(input, ebm2llvm::var_addr(ctx, init->io));
+        MAYBE(state, ebm2llvm::eval_lvalue(ctx, init->runtime_state));
+        MAYBE(f, ebm2llvm::load_stream_fields(ctx, input));
+        CodeWriter w;
+        w.write(std::move(ctx.get_writer()->get()));
+        ctx.config().function_local_variables.writeln("%whole_input = alloca %Stream");
+        auto data = ebm2llvm::next_tmp(ctx);
+        w.writeln(data, " = getelementptr inbounds i8, ptr ", f.data, ", i64 ", f.offset);
+        auto size = ebm2llvm::next_tmp(ctx);
+        w.writeln(size, " = sub i64 ", f.limit, ", ", f.offset);
+        ebm2llvm::store_stream(ctx, w, "%whole_input", data, size);
+        auto slot = ebm2llvm::next_tmp(ctx);
+        w.writeln(slot, " = getelementptr inbounds %struct.RuntimeState, ptr ", state, ", i32 0, i32 1");
+        w.writeln("store ptr %whole_input, ptr ", slot);
+        return w;
+    };
+    auto read_at_offset = [](Context_Statement_SUB_BYTE_RANGE& ctx) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        CodeWriter w;
+        MAYBE(io, ebm2llvm::var_addr(ctx, ctx.sub_byte_range.io_ref));
+        MAYBE(off_ref, ctx.sub_byte_range.offset());
+        auto whole_slot = ebm2llvm::next_tmp(ctx);
+        w.writeln(whole_slot, " = getelementptr inbounds %struct.RuntimeState, ptr %runtime_state, i32 0, i32 1");
+        auto whole = ebm2llvm::next_tmp(ctx);
+        w.writeln(whole, " = load ptr, ptr ", whole_slot);
+        auto added = ctx.add_writer();
+        MAYBE(f, ebm2llvm::load_stream_fields(ctx, whole));
+        MAYBE(off, ebm2llvm::eval_expr_i64(ctx, off_ref));
+        w.write(std::move(ctx.get_writer()->get()));
+        MAYBE_VOID(off_ok, ebm2llvm::emit_bounds_check(ctx, w, off, f.limit));
+        auto rest = ebm2llvm::next_tmp(ctx);
+        w.writeln(rest, " = sub i64 ", f.limit, ", ", off);
+        auto len = rest;
+        if (!is_subrange_to_end(ctx, ctx.sub_byte_range)) {
+            auto len_added = ctx.add_writer();
+            MAYBE(len_ref, ctx.sub_byte_range.length());
+            MAYBE(len_val, ebm2llvm::eval_expr_i64(ctx, len_ref));
+            w.write(std::move(ctx.get_writer()->get()));
+            len = len_val;
+            MAYBE_VOID(len_ok, ebm2llvm::emit_bounds_check(ctx, w, len, rest));
+        }
+        ctx.config().function_local_variables.writeln(io, " = alloca %Stream");
+        auto data = ebm2llvm::next_tmp(ctx);
+        w.writeln(data, " = getelementptr inbounds i8, ptr ", f.data, ", i64 ", off);
+        ebm2llvm::store_stream(ctx, w, io, data, len);
+        auto rs_slot = ebm2llvm::next_tmp(ctx);
+        w.writeln(rs_slot, " = getelementptr inbounds %struct.RuntimeState, ptr %runtime_state, i32 0, i32 0");
+        auto rs_start = ebm2llvm::next_tmp(ctx);
+        w.writeln(rs_start, " = load i64, ptr ", rs_slot);
+        w.writeln("store i64 ", off, ", ptr ", rs_slot);
+        MAYBE(do_io, ctx.visit(ctx.sub_byte_range.io_statement));
+        w.write(std::move(do_io.to_writer()));
+        w.writeln("store i64 ", rs_start, ", ptr ", rs_slot);
+        return w;
+    };
+
     // sub-range IO: a view Stream over [parent.offset, parent.offset + len)
-    config.sub_byte_range_visitor = [](Context_Statement_SUB_BYTE_RANGE& ctx) -> expected<Result> {
+    config.sub_byte_range_visitor = [read_at_offset](Context_Statement_SUB_BYTE_RANGE& ctx) -> expected<Result> {
+        if (ctx.sub_byte_range.range_type == ebm::SubByteRangeType::seek_bytes && ctx.sub_byte_range.stream_type == ebm::StreamType::INPUT) {
+            return read_at_offset(ctx);
+        }
         CodeWriter w;
         MAYBE(io, ebm2llvm::var_addr(ctx, ctx.sub_byte_range.io_ref));
         MAYBE(parent, ebm2llvm::var_addr(ctx, ctx.sub_byte_range.parent_io_ref));
@@ -2174,6 +2305,18 @@ DEFINE_VISITOR(entry_before) {
         }
         MAYBE(do_io, ctx.visit(ctx.sub_byte_range.io_statement));
         w.write(std::move(do_io.to_writer()));
+        if (ctx.sub_byte_range.stream_type == ebm::StreamType::OUTPUT) {
+            // the bytes that were not written would be whatever the buffer of the caller had
+            auto written = ebm2llvm::next_tmp(ctx);
+            w.writeln(written, " = load i64, ptr ", oslot);
+            auto id = ctx.config().next_reg();
+            auto full = ebm2llvm::next_tmp(ctx);
+            w.writeln(full, " = icmp eq i64 ", written, ", ", len_str);
+            w.writeln("br i1 ", full, ", label %.Lio.ok.", std::to_string(id), ", label %.Lio.err.", std::to_string(id));
+            w.writeln_noindent(".Lio.err.", std::to_string(id), ":");
+            w.writeln("ret i32 -1");
+            w.writeln_noindent(".Lio.ok.", std::to_string(id), ":");
+        }
         if (track_offset) {
             auto pinned = ebm2llvm::next_tmp(ctx);
             w.writeln(pinned, " = add i64 ", rs_start, ", ", len_str);

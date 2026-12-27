@@ -272,7 +272,9 @@ DEFINE_VISITOR(entry_before) {
         // Check if RHS is a TYPE_CAST and unwrap it
         auto rhs_kind = bctx.get_kind(bctx.right);
         Result right_inner;
-        if (rhs_kind && *rhs_kind == ebm::ExpressionKind::TYPE_CAST) {
+        const auto rhs_cast_kind = bctx.get_field<"type_cast_desc.cast_kind">(bctx.right);
+        const bool from_float = rhs_cast_kind && (*rhs_cast_kind == ebm::CastType::FLOAT_TO_INT || *rhs_cast_kind == ebm::CastType::FLOAT_TO_INT_BIT);
+        if (rhs_kind && *rhs_kind == ebm::ExpressionKind::TYPE_CAST && !from_float) {
             MAYBE(rhs_cast, bctx.get_field<"type_cast_desc.source_expr">(bctx.right));
             MAYBE(inner, ctx.visit(rhs_cast));
             right_inner = std::move(inner);
@@ -357,21 +359,13 @@ DEFINE_VISITOR(entry_before) {
         }
         {
             auto scope = w.indent_scope();
-            std::unordered_map<std::string, std::string> member_of_value;
+            const auto same_value = enum_members_of_same_value(ectx, ectx.enum_decl);
             CodeWriter constants;
             size_t tags = 0;
             for (auto& member_ref : ectx.enum_decl.members.container) {
-                MAYBE(member_decl, ectx.get_field<"enum_member_decl">(member_ref));
-                if (!is_nil(member_decl.value)) {
-                    *in_enum_member = true;
-                    const auto leave = futils::helper::defer([&] { *in_enum_member = false; });
-                    MAYBE(value, ectx.visit(member_decl.value));
-                    auto member_name = std::string(ectx.identifier(member_ref));
-                    auto [first, added] = member_of_value.try_emplace(value.to_string(), member_name);
-                    if (!added) {
-                        constants.writeln("pub const ", member_name, ": ", name, " = .", first->second, ";");
-                        continue;
-                    }
+                if (auto first = same_value.find(get_id(member_ref)); first != same_value.end()) {
+                    constants.writeln("pub const ", ectx.identifier(member_ref), ": ", name, " = .", ectx.identifier(first->second), ";");
+                    continue;
                 }
                 MAYBE(member, ectx.visit(member_ref));
                 w.write(member.to_writer());
@@ -464,7 +458,8 @@ DEFINE_VISITOR(entry_before) {
             return target;
         }
         CodeWriter w;
-        w.write(target.to_writer());
+        const bool whole = kind == ebm::TypeKind::DECODER_INPUT && target.to_string() == ctx.config().whole_input_reader;
+        w.write(whole ? CODE("brgen_whole.reader()") : target.to_writer());
         if (kind == ebm::TypeKind::DECODER_INPUT) {
             w.write(", allocator");
         }
@@ -671,6 +666,9 @@ DEFINE_VISITOR(entry_before) {
             return CodeWriter{};
         }
         auto name = fctx.identifier();
+        if (is_whole_input_field(fctx, fctx.item_id)) {
+            return CODELINE(name, ": *BrgenWholeInput = undefined,");
+        }
         MAYBE(type, ctx.visit(fctx.field_decl.field_type));
         // Determine default value based on type kind
         auto type_kind = fctx.get_kind(fctx.field_decl.field_type);
@@ -746,6 +744,7 @@ DEFINE_VISITOR(entry_before) {
         return w;
     };
 
+    config.narrowest_float_bits = 16;
     config.type_cast_custom = [&, visit_widened](Context_Expression_TYPE_CAST& tctx) -> expected<Result> {
         const auto is_integer = [&](ebm::TypeRef type) {
             return ctx.is(ebm::TypeKind::INT, type) || ctx.is(ebm::TypeKind::UINT, type) || ctx.is(ebm::TypeKind::USIZE, type);
@@ -764,10 +763,18 @@ DEFINE_VISITOR(entry_before) {
             return CODE("@as(", integer_type.to_writer(), ", @intCast(", value.to_writer(), "))");
         }
         MAYBE(source_expr, visit_widened(visit_widened, tctx.type_cast_desc.source_expr));
-        if (is_int_literal(ctx.get_kind(tctx.type_cast_desc.source_expr))) {
+        const bool literal = is_int_literal(ctx.get_kind(tctx.type_cast_desc.source_expr));
+        if (literal && tctx.type_cast_desc.cast_kind != ebm::CastType::INT_TO_FLOAT_BIT) {
             return source_expr;  // for int literals, just return the literal without a cast (Zig can infer the type)
         }
         MAYBE(target_type, ctx.visit(tctx.type));
+        if (auto negated = tctx.get_field<"operand">(tctx.type_cast_desc.source_expr);
+            negated && tctx.is(ebm::ExpressionKind::UNARY_OP, tctx.type_cast_desc.source_expr) && is_int_literal(ctx.get_kind(*negated)) &&
+            ctx.is(ebm::TypeKind::INT, tctx.type_cast_desc.from_type)) {
+            // `-1` has no width either, and @bitCast and @truncate need one
+            MAYBE(source_type, ctx.visit(tctx.type_cast_desc.from_type));
+            source_expr = CODE("@as(", source_type.to_writer(), ", ", source_expr.to_writer(), ")");
+        }
         if (const auto variant_cast = variant_cast_of(tctx); variant_cast != VariantCast::none) {
             const bool wrap = variant_cast == VariantCast::to_variant;
             const auto from_type = tctx.type_cast_desc.from_type;
@@ -821,9 +828,8 @@ DEFINE_VISITOR(entry_before) {
         }
         auto cast_kind = tctx.type_cast_desc.cast_kind;
         // The getter and the setter of a member of a union that is a float of another size in
-        // each arm convert the value between the type of the arm and the common type. What a
-        // cast like `f32(x)` written in a .bgn means is not decided, so only these change.
-        // the union is written as its common type
+        // each arm convert the value between the type of the arm and the common type.
+        // The union is written as its common type
         const auto is_float = [&](ebm::TypeRef type) {
             if (auto common = ctx.template get_field<"variant_desc.common_type">(type); common && !is_nil(*common)) {
                 type = *common;
@@ -844,7 +850,17 @@ DEFINE_VISITOR(entry_before) {
             auto array = source_expr.to_string();
             return CODE(target_type.to_writer(), "{ .items = @constCast(", array, "[0..]), .capacity = ", array, ".len }");
         }
+        MAYBE(float_constant, float_literal(tctx));
+        if (float_constant) {
+            return CODE("@as(", target_type.to_writer(), ", ", tidy_condition_brace(*float_constant), ")");
+        }
         switch (cast_kind) {
+            case ebm::CastType::FLOAT_TO_INT:
+                return CODE("@as(", target_type.to_writer(), ", @intFromFloat(", source_expr.to_writer(), "))");
+            case ebm::CastType::INT_TO_FLOAT:
+                return CODE("@as(", target_type.to_writer(), ", @floatFromInt(", source_expr.to_writer(), "))");
+            case ebm::CastType::FLOAT_TO_FLOAT:
+                return CODE("@as(", target_type.to_writer(), ", @floatCast(", source_expr.to_writer(), "))");
             case ebm::CastType::ENUM_TO_INT:
                 // Zig: @intFromEnum(expr)
                 if (auto base = ctx.template get_field<"base_type">(tctx.type_cast_desc.from_type); !base || is_nil(*base)) {
@@ -870,6 +886,11 @@ DEFINE_VISITOR(entry_before) {
                 return CODE("@as(", target_type.to_writer(), ", @bitCast(", source_expr.to_writer(), "))");
             case ebm::CastType::FLOAT_TO_INT_BIT:
             case ebm::CastType::INT_TO_FLOAT_BIT:
+                if (literal) {
+                    // a literal has no width, and @bitCast needs one
+                    MAYBE(bits_type, ctx.visit(tctx.type_cast_desc.from_type));
+                    return CODE("@as(", target_type.to_writer(), ", @bitCast(@as(", bits_type.to_writer(), ", ", source_expr.to_writer(), ")))");
+                }
                 // Reinterpret cast. @bitCast takes its target from the result type, which
                 // e.g. a `const x = ...` or an arithmetic operand does not provide
                 return CODE("@as(", target_type.to_writer(), ", @bitCast(", source_expr.to_writer(), "))");
@@ -1091,6 +1112,42 @@ DEFINE_VISITOR(entry_before) {
     // Creates a sub-stream of fixed length for IO operations.
     // INPUT: read length bytes from parent, create fixedBufferStream, do IO on it
     // OUTPUT: create a buffer, do IO on it, assert length, write to parent
+    config.subrange_offset_is_followed = true;
+    config.whole_input_init_wrapper = [](Context_Statement_ASSIGNMENT& ctx, Result runtime_state, std::string io_) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        ctx.config().use_whole_input = true;
+        ctx.config().whole_input_reader = io_;
+        CodeWriter w;
+        w.writeln("// Some data is found by its offset, which can be before or after the current position. The");
+        w.writeln("// reader is read ahead to that data: afterwards it can be further than the last field.");
+        w.writeln("var brgen_whole = BrgenWholeInput{ .source = if (comptime @TypeOf(", io_, ") == std.io.AnyReader) ", io_, " else ", io_, ".any(), .allocator = allocator };");
+        w.writeln("defer brgen_whole.data.deinit(allocator);");
+        w.writeln(runtime_state.to_writer(), ".whole_input = &brgen_whole;");
+        return w;
+    };
+    config.sub_byte_range_at_offset_wrapper = [](Context_Statement_SUB_BYTE_RANGE& ctx, std::string io_, Result offset, std::optional<Result> length, Result do_io) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        CodeWriter w;
+        w.writeln("{");
+        {
+            auto scope = w.indent_scope();
+            w.writeln("const sub_offset = std.math.cast(usize, ", offset.to_writer(), ") orelse return error.EndOfStream;");
+            if (length) {
+                w.writeln("const sub_len = std.math.cast(usize, ", length->to_writer(), ") orelse return error.EndOfStream;");
+            }
+            w.writeln("const sub_buf = try runtime_state.whole_input.copyAt(allocator, sub_offset, ", length ? "sub_len" : "null", ");");
+            w.writeln("defer allocator.free(sub_buf);");
+            w.writeln("var sub_stream = std.io.fixedBufferStream(sub_buf);");
+            w.writeln("var ", io_, " = sub_stream.reader();");
+            w.writeln("_ = &", io_, ";");
+            w.writeln("const _rs_start = runtime_state.offset;");
+            w.writeln("runtime_state.offset = sub_offset;");
+            w.write(do_io.to_writer());
+            w.writeln("runtime_state.offset = _rs_start;");
+        }
+        w.writeln("}");
+        return w;
+    };
     config.sub_byte_range_wrapper = [&](Context_Statement_SUB_BYTE_RANGE& sctx, std::string io_, std::string parent_io_, Result length_str, Result do_io, bool track_offset) -> expected<Result> {
         CodeWriter w;
         // Use page_allocator as fallback when allocator param is not available (encode functions)
@@ -1128,6 +1185,8 @@ DEFINE_VISITOR(entry_before) {
                 w.writeln("var ", io_, " = sub_stream.writer();");
                 w.writeln("_ = &", io_, ";");
                 w.write(do_io.to_writer());
+                // the rest of sub_buf is undefined
+                w.writeln("if (sub_stream.pos != sub_len) return error.LengthMismatch;");
                 w.writeln("try ", parent_io_, ".writeAll(sub_buf);");
             }
             w.writeln("}");

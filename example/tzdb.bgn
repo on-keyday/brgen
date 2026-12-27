@@ -1,21 +1,36 @@
+config.url = "https://www.rfc-editor.org/rfc/rfc9636.html"
 
+input.endian = config.endian.big
+
+# TZif Header (Section 3.1)
 format TZHeader:
     tzMagic: "TZif"
-    tzVersion: u8
+    tzVersion: u8 # 0, '2', '3' or '4'
+    tzVersion == 0 || tzVersion == '2' || tzVersion == '3' || tzVersion == '4'
     tzReserved: [15]u8
     tzTimeIsUTCCount: u32
     tzTimeIsStdCount: u32
     tzTimeLeapCount: u32
     tzTimeCount :u32
     tzTypeCount: u32
+    tzTypeCount != 0
+    tzTimeIsUTCCount == 0 || tzTimeIsUTCCount == tzTypeCount
+    tzTimeIsStdCount == 0 || tzTimeIsStdCount == tzTypeCount
     tzCharCount: u32
+    tzCharCount != 0
 
+# The data block (Section 3.2)
 format TZTime:
-    tzTime: u32
+    tzTime: i32
+
+format TZTime64:
+    tzTime: i64
 
 format TZType:
-    tzGmtOffset: u32
+    tzGmtOffset: i32
+    tzGmtOffset != -2147483648
     tzIsDst: u8
+    tzIsDst <= 1
     tzAbbrIndex: u8
 
 format TZChar:
@@ -23,6 +38,109 @@ format TZChar:
     :"\0"
 
 format TZLeap:
-    tzLeapTime: u32
-    tzLeapGmtOffset: u32
+    tzLeapTime: i32
+    tzLeapGmtOffset: i32
 
+format TZLeap64:
+    tzLeapTime: i64
+    tzLeapGmtOffset: i32
+
+fn allBelow(data :[]u8, limit :u32) -> bool:
+    for i in data.length:
+        if u32(data[i]) >= limit:
+            return false
+    return true
+
+fn stdIfUT(ut :[]u8, std :[]u8) -> bool:
+    # a UT indicator of 1 needs a standard/wall indicator of 1
+    for i in ut.length:
+        if ut[i] == 1 && (i >= std.length || std[i] != 1):
+            return false
+    return true
+
+# The header and the data block of version 1, with times of 32 bits
+format TZBlock:
+    header :TZHeader
+    times :[header.tzTimeCount]TZTime
+    time_types :[header.tzTimeCount]u8
+    allBelow(time_types, header.tzTypeCount) == true
+    types :[header.tzTypeCount]TZType
+    chars :[header.tzCharCount]u8 # designations, each one with a NUL at its end
+    chars[header.tzCharCount - 1] == 0
+    leaps :[header.tzTimeLeapCount]TZLeap
+    is_std :[header.tzTimeIsStdCount]u8
+    allBelow(is_std, 2) == true
+    is_ut :[header.tzTimeIsUTCCount]u8
+    allBelow(is_ut, 2) == true
+    stdIfUT(is_ut, is_std) == true
+
+    fn isOrdered() -> bool:
+        # the times are in strictly ascending order, and every index is in range
+        for i in times.length:
+            if i > 0 && times[i - 1].tzTime >= times[i].tzTime:
+                return false
+        for i in leaps.length:
+            if i == 0 && leaps[i].tzLeapTime < 0:
+                return false
+            if i > 0 && leaps[i - 1].tzLeapTime >= leaps[i].tzLeapTime:
+                return false
+        for i in types.length:
+            if u32(types[i].tzAbbrIndex) >= header.tzCharCount:
+                return false
+        return true
+
+    isOrdered() == true
+
+# The header and the data block of version 2 and higher, with times of 64 bits
+format TZBlock64:
+    header :TZHeader
+    times :[header.tzTimeCount]TZTime64
+    time_types :[header.tzTimeCount]u8
+    allBelow(time_types, header.tzTypeCount) == true
+    types :[header.tzTypeCount]TZType
+    chars :[header.tzCharCount]u8 # designations, each one with a NUL at its end
+    chars[header.tzCharCount - 1] == 0
+    leaps :[header.tzTimeLeapCount]TZLeap64
+    is_std :[header.tzTimeIsStdCount]u8
+    allBelow(is_std, 2) == true
+    is_ut :[header.tzTimeIsUTCCount]u8
+    allBelow(is_ut, 2) == true
+    stdIfUT(is_ut, is_std) == true
+
+    fn isOrdered() -> bool:
+        # the times are in strictly ascending order, and every index is in range
+        for i in times.length:
+            if i > 0 && times[i - 1].tzTime >= times[i].tzTime:
+                return false
+        for i in leaps.length:
+            if i == 0 && leaps[i].tzLeapTime < 0:
+                return false
+            if i > 0 && leaps[i - 1].tzLeapTime >= leaps[i].tzLeapTime:
+                return false
+        for i in types.length:
+            if u32(types[i].tzAbbrIndex) >= header.tzCharCount:
+                return false
+        return true
+
+    isOrdered() == true
+
+fn hasNoNUL(data :[]u8) -> bool:
+    for i in data.length:
+        if data[i] == 0:
+            return false
+    return true
+
+# Footer (Section 3.3)
+format TZFooter:
+    :"\n"
+    tz_string :[..]u8
+    :"\n"
+    hasNoNUL(tz_string) == true
+
+# A whole file
+format TZif:
+    v1 :TZBlock
+    if v1.header.tzVersion != 0:
+        v2 :TZBlock64
+        v2.header.tzVersion == v1.header.tzVersion
+        footer :TZFooter

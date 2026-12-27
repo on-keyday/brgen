@@ -93,7 +93,6 @@ class BgnWriter {
     _len += n;
   }
 
-  // a value out of the range of an f32 is written as an infinity
   void float(double v, int n, bool le) {
     uint(n == 4 ? Bgn.f32bits(v) : Bgn.f64bits(v), n, le);
   }
@@ -177,13 +176,15 @@ abstract final class Bgn {
 
   static int umod(int a, int b) => a - udiv(a, b) * b;
 
-  // an integer of a float that has no fraction
-  static int int_(double x) {
-    if (!(x >= -9.2233720368547758e18 && x < 9.2233720368547758e18) || x.truncateToDouble() != x) {
-      throw BgnException('not an integer: $x');
+  // the integer of a float, toward zero
+  static int f2i(double x) {
+    if (!(x >= -9.2233720368547758e18 && x < 9.2233720368547758e18)) {
+      throw BgnException('$x does not fit in 64 bits');
     }
     return x.toInt();
   }
+
+  static int f2u(double x) => x >= 9.2233720368547758e18 ? f2i(x - 9.2233720368547758e18) ^ 0x8000000000000000 : f2i(x);
 
   static final ByteData _bits = ByteData(8);
 
@@ -209,6 +210,46 @@ abstract final class Bgn {
 
   // the f32 nearest to v
   static double toF32(double v) => f32(f32bits(v));
+
+  static double f16(int bits) {
+    final sign = (bits & 0x8000) << 48, exponent = (bits >> 10) & 0x1f, fraction = bits & 0x3ff;
+    if (exponent == 0) {
+      final value = fraction / 16777216;
+      return sign == 0 ? value : -value;
+    }
+    return f64(sign | ((exponent == 0x1f ? 0x7ff : exponent + 1008) << 52) | (fraction << 42));
+  }
+
+  // rounds to the nearest, and to even in the middle
+  static int f16bits(double v) {
+    final bits = f64bits(v), sign = (bits >> 48) & 0x8000;
+    var rest = bits & 0x7fffffffffffffff;
+    if (rest > 0x7ff0000000000000) {
+      final fraction = (rest >> 42) & 0x3ff;
+      return sign | 0x7c00 | (fraction == 0 ? 0x200 : fraction);
+    }
+    if (rest >= 0x40effe0000000000) {
+      return sign | 0x7c00;
+    }
+    if (rest <= 0x3e60000000000000) {
+      return sign;
+    }
+    var shift = 42;
+    if (rest >= 0x3f10000000000000) {
+      rest -= 0x3f00000000000000;
+    } else {
+      shift = 1051 - (rest >> 52);
+      rest = (rest & 0xfffffffffffff) | 0x10000000000000;
+    }
+    return sign | ((rest + (1 << (shift - 1)) - 1 + ((rest >> shift) & 1)) >> shift);
+  }
+
+  static double toF16(double v) => f16(f16bits(v));
+
+  // the f32 nearest to an integer: a double drops up to 11 bits of it, so they are kept as one bit first
+  static int _sticky(int v) => v & 0x7ff == 0 ? v : (v & ~0x7ff) | 0x800;
+  static double i2f32(int v) => toF32((v >= -0x20000000000000 && v <= 0x20000000000000 ? v : _sticky(v)).toDouble());
+  static double u2f32(int v) => v >= 0 ? i2f32(v) : toF32(u2f(_sticky(v)));
 
   // the float of a u64
   static double u2f(int v) => v >= 0 ? v.toDouble() : ((v >>> 1) | (v & 1)).toDouble() * 2.0;

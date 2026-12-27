@@ -5,6 +5,7 @@
 #include <unordered_set>
 #include <wrap/cout.h>
 #include "../converter.hpp"
+#include "../convert/float.hpp"
 #include "../convert/helper.hpp"
 #include "ebm/extended_binary_module.hpp"
 #include "ebmgen/common.hpp"
@@ -580,12 +581,12 @@ namespace ebmgen {
                         EBM_DEFINE_ANONYMOUS_VARIABLE(read_tmp, un_ty, zero_init);
                         append(block, read_tmp_def);
                         MAYBE_VOID(loop_ok, emit_bit_read(block, io, read_tmp, un_ty, n, msb, msb));
-                        EBM_CAST(final_val, io.data_type, un_ty, read_tmp);
+                        EBM_BITS_CAST(final_val, io.data_type, un_ty, read_tmp);
                         EBM_ASSIGNMENT(store_target, io.target, final_val);
                         append(block, store_target);
                     }
                     else {
-                        EBM_CAST(src_val, un_ty, io.data_type, io.target);
+                        EBM_BITS_CAST(src_val, un_ty, io.data_type, io.target);
                         MAYBE_VOID(loop_ok, emit_bit_write(block, io, src_val, un_ty, n, msb, msb));
                     }
                     return make_block(std::move(block));
@@ -633,6 +634,13 @@ namespace ebmgen {
                             EBMU_COUNTER_TYPE(counter_ty);
                             EBMU_INT_LITERAL(window_off_lit, window_off);
                             ebm::Block block;
+                            if (io.size.ref()) {
+                                // The size may depend on the position (`pad :[..]u8(input.align = 32)`),
+                                // which changes while the loop reads or writes.
+                                EBM_DEFINE_ANONYMOUS_VARIABLE(window_size, counter_ty, count_expr);
+                                append(block, window_size_def);
+                                count_expr = window_size;
+                            }
                             if (!write) {
                                 if (needs_materialize) {
                                     EBM_ARRAY_SIZE(cur_len, io.target);

@@ -125,6 +125,9 @@ DEFINE_VISITOR(entry_before) {
     config.default_value_custom = [](Context_Expression_DEFAULT_VALUE& ctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         MAYBE(type, ctx.get(ctx.type));
+        if (type.body.kind == ebm::TypeKind::DECODER_INPUT) {
+            return Result("nil");  // RuntimeState.whole_input, set right after
+        }
         if (type.body.kind == ebm::TypeKind::ENUM) {
             return Result("0");
         }
@@ -158,11 +161,36 @@ DEFINE_VISITOR(entry_before) {
         return CODE("_bgn_div(", left.to_writer(), ", ", right.to_writer(), ")");
     };
 
+    config.narrowest_float_bits = 64;
     config.type_cast_custom = [](Context_Expression_TYPE_CAST& ctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         MAYBE(low_bits, low_bits_of_cast(ctx, [&](ebm::ExpressionRef source) { return ctx.visit(source); }));
         if (low_bits) {
             return CODE(*low_bits);
+        }
+        MAYBE(float_constant, float_literal(ctx));
+        if (float_constant) {
+            return CODE(*float_constant);
+        }
+        MAYBE(numeric, float_cast(ctx));
+        if (numeric) {
+            MAYBE(source, ctx.visit(ctx.type_cast_desc.source_expr));
+            if (numeric->kind == ebm::CastType::FLOAT_TO_INT) {
+                return CODE("(", source.to_writer(), ").to_i");
+            }
+            const auto to_f64 = [](const std::string& integer) { return std::format("({}).to_f", integer); };
+            if (!numeric->needs_rounding(64)) {
+                return numeric->kind == ebm::CastType::INT_TO_FLOAT ? CODE(to_f64(source.to_string())) : source;
+            }
+            if (numeric->to_bits == 16) {
+                return CODE("_bgn_f16(_bgn_f16_bits(", numeric->kind == ebm::CastType::INT_TO_FLOAT ? to_f64(source.to_string()) : source.to_string(), "))");
+            }
+            if (numeric->kind == ebm::CastType::INT_TO_FLOAT && numeric->from_bits > 53) {
+                ctx.config().needs_int_to_f32 = true;
+                return CODE("_bgn_int_to_f32(", source.to_writer(), ")");
+            }
+            ctx.config().needs_to_f32 = true;
+            return CODE("_bgn_to_f32(", source.to_writer(), ")");
         }
         MAYBE(float_bits, float_field_bits(ctx));
         if (float_bits) {
@@ -171,6 +199,10 @@ DEFINE_VISITOR(entry_before) {
                 return CODE(float_bits->to_float ? "_bgn_f16(" : "_bgn_f16_bits(", tidy_condition_brace(source.to_string()), ")");
             }
             ctx.config().converts_f32_bits = ctx.config().converts_f32_bits || float_bits->bits == 32;
+            if (float_bits->bits == 32 && !float_bits->to_float) {
+                ctx.config().needs_f32_bits = true;
+                return CODE("_bgn_f32_bits(", tidy_condition_brace(source.to_string()), ")");
+            }
             const std::string_view integer = float_bits->bits == 32 ? "N" : "Q>";
             const std::string_view floating = float_bits->bits == 32 ? "g" : "G";
             return CODE(std::format("[{}].pack(\"{}\").unpack1(\"{}\")", tidy_condition_brace(source.to_string()),
@@ -410,6 +442,32 @@ end
             w.writeln("# A NaN in an f32 field loses its sign and payload: encode writes 0x7fc00000.");
             w.writeln();
         }
+        const bool needs_to_f32 = ctx.config().needs_to_f32 || ctx.config().needs_int_to_f32;
+        if (needs_to_f32 || ctx.config().needs_f32_bits) {
+            w.write_unformatted(R"(# pack("g") makes an infinity of every number above the largest f32, also of one that rounds to it
+def _bgn_f32_bits(value)
+    value = value.clamp(-3.4028234663852886e+38, 3.4028234663852886e+38) if value.abs < 3.4028235677973366e+38
+    return [value].pack("g").unpack1("N")
+end
+
+)");
+        }
+        if (needs_to_f32) {
+            w.write_unformatted(R"(def _bgn_to_f32(value)
+    return [_bgn_f32_bits(value)].pack("N").unpack1("g")
+end
+
+)");
+        }
+        if (ctx.config().needs_int_to_f32) {
+            w.write_unformatted(R"(def _bgn_int_to_f32(value)
+    # a Float drops up to 11 bits of the integer: they are kept as one bit first
+    value = (value & ~0x7ff) | 0x800 if value.abs > 1 << 53 && value & 0x7ff != 0
+    return _bgn_to_f32(value)
+end
+
+)");
+        }
         if (ctx.config().needs_division_helper) {
             w.write_unformatted(R"(def _bgn_div(a, b)
     # toward zero; / rounds down
@@ -426,6 +484,63 @@ end
     data = stream.read(size) || ""
     stream.ungetbyte(data)
     return data.bytesize >= size
+end
+
+)");
+        }
+        if (ctx.config().needs_whole_input) {
+            w.write_unformatted(R"(# A stream that cannot seek, with every byte that was read from it kept in memory.
+class BgnWholeReader
+    attr_accessor :pos
+    def initialize(stream)
+        @stream = stream
+        @data = String.new(encoding: Encoding::BINARY)
+        @pos = 0
+    end
+    # Reads until size bytes are known, or all bytes; returns how many are.
+    def fill(size = nil)
+        while size.nil? || @data.bytesize < size
+            limit = 1 << 16
+            part = @stream.read(size.nil? ? limit : [size - @data.bytesize, limit].min)
+            break if part.nil? || part.empty?
+            @data << part.b
+        end
+        return @data.bytesize
+    end
+    def eof?
+        return fill(@pos + 1) <= @pos
+    end
+    def read(size = nil)
+        fill(size.nil? ? nil : @pos + size)
+        data = @data.byteslice(@pos, size || @data.bytesize) || ""
+        @pos += data.bytesize
+        return nil if data.empty? && !size.nil? && size > 0
+        return data
+    end
+    # Only for bytes that were just read.
+    def ungetbyte(bytes)
+        @pos -= bytes.is_a?(Integer) ? 1 : bytes.bytesize
+    end
+end
+
+def _bgn_whole(stream)
+    return stream if stream.is_a?(StringIO) || stream.is_a?(BgnWholeReader)
+    return stream if stream.is_a?(IO) && stream.stat.file?
+    return BgnWholeReader.new(stream)
+end
+
+# Reads size bytes, or all up to the end, at offset from where decode was called. The position stays.
+def _bgn_read_at(whole, offset, size = nil)
+    stream, start = whole
+    current = stream.pos
+    raise EOFError, "subrange out of the input: #{size.inspect} bytes at offset #{offset}" if offset < 0 || (!size.nil? && size < 0)
+    needed = start + offset + (size || 0)
+    last = stream.is_a?(BgnWholeReader) ? stream.fill(needed) : stream.size
+    raise EOFError, "subrange out of the input: #{size || 0} bytes at offset #{offset}, but the input has #{last - start}" if needed > last
+    stream.pos = start + offset
+    return size.nil? ? (stream.read || "") : (size == 0 ? "" : stream.read(size))
+ensure
+    stream.pos = current
 end
 
 )");
@@ -560,6 +675,28 @@ end
     };
 
     // Sub-byte-range: Ruby StringIO slicing.
+    config.subrange_offset_is_followed = true;
+    config.whole_input_init_wrapper = [](Context_Statement_ASSIGNMENT& ctx, Result runtime_state, std::string io_) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        ctx.config().needs_whole_input = true;
+        CodeWriter w;
+        w.writeln("# Some data is found by its offset, which can be before or after the current position. A stream");
+        w.writeln("# that cannot seek is read ahead to that data: afterwards it can be further than the last field.");
+        w.writeln(io_, " = _bgn_whole(", io_, ")");
+        w.writeln(runtime_state.to_writer(), ".whole_input = [", io_, ", ", io_, ".pos]");
+        return w;
+    };
+    config.sub_byte_range_at_offset_wrapper = [](Context_Statement_SUB_BYTE_RANGE& ctx, std::string io_, Result offset, std::optional<Result> length, Result do_io) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        CodeWriter w;
+        w.writeln(io_, "_offset = ", offset.to_writer());
+        w.writeln(io_, " = StringIO.new(_bgn_read_at(runtime_state.whole_input, ", io_, "_offset", length ? CODE(", ", length->to_writer()) : CODE(""), ").b)");
+        w.writeln(io_, "_start = runtime_state.offset");
+        w.writeln("runtime_state.offset = ", io_, "_offset");
+        w.write(do_io.to_writer());
+        w.writeln("runtime_state.offset = ", io_, "_start");
+        return w;
+    };
     config.sub_byte_range_wrapper = [](Context_Statement_SUB_BYTE_RANGE& ctx, std::string io_, std::string parent_io_, Result length_str, Result do_io, bool track_offset) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         CodeWriter w;

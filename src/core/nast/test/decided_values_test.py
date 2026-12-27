@@ -110,6 +110,13 @@ format UsesSkipped:
 format UsesFine:
     x :u8
     x == Fine
+fn nonzero(x :u8) -> u8:
+    x != 0
+    return x
+CanFail ::= nonzero(1)
+format UsesCanFail:
+    x :u8
+    x == CanFail
 """
 
 
@@ -120,9 +127,39 @@ def check_skipped_consts(tool):
         source.write_text(SKIPPED_CONSTS)
         r = subprocess.run([str(tool), "-i", str(source)], capture_output=True, text=True)
     got = {l.split("skipped ")[1].split(":")[0] for l in r.stderr.splitlines() if "skipped " in l}
-    problems = [] if got == {"constant A", "constant B", "constant C", "UsesSkipped"} else [f"skipped {sorted(got)}"]
+    problems = [] if got == {"constant A", "constant B", "constant C", "UsesSkipped", "constant CanFail", "UsesCanFail"} else [f"skipped {sorted(got)}"]
     if "UsesFine" not in r.stdout:
         problems.append("UsesFine is missing")
+    return problems
+
+
+SUBRANGE_ARGS = """\
+format In:
+    v :u8
+format Offset:
+    n :u8
+    v :In(input = input.subrange(1, n))
+format Three:
+    n :u8
+    v :In(input = input.subrange(n, 1, 2))
+format Fine:
+    n :u8
+    v :In(input = input.subrange(n))
+"""
+
+
+def check_subrange_args(tool):
+    # 引数が多すぎる物は出さない。offset の付いた物は出し、書けないことを言う
+    with tempfile.TemporaryDirectory() as d:
+        source = pathlib.Path(d) / "a.bgn"
+        source.write_text(SUBRANGE_ARGS)
+        r = subprocess.run([str(tool), "-i", str(source)], capture_output=True, text=True)
+    problems = []
+    for text in ["encoding Offset always fails at a field that is read at an offset: v", "skipped Three: 8:5: input.subrange takes 1 or 2 arguments, got 3"]:
+        if text not in r.stderr:
+            problems.append(f"want {text!r}, got {r.stderr}")
+    if "skipped Fine" in r.stderr or "skipped Offset" in r.stderr or "Fine" not in r.stdout:
+        problems.append(f"Fine is missing: {r.stderr}")
     return problems
 
 
@@ -155,10 +192,10 @@ def check_rejected(tool):
             r = run(text)
             if r.returncode == 0 or message not in r.stderr or f"a.bgn:{line + 1}:" not in r.stderr:
                 problems.append(f"{text!r}: want line {line + 1} {message!r}, got {r.returncode} {r.stderr}")
-        # 失敗しうる fn は、bool を返す物の他は、使う format ごと理由つきで飛ばす
-        for ret, value, skipped in [("u8", "x", True), ("bool", "true", False)]:
+        # 検査のある fn は、bool を返す物の他は失敗しうる。理由を伝える (ADR 0057)
+        for ret, value, fails in [("u8", "x", True), ("bool", "true", False)]:
             r = run(f"fn f(x :u8) -> {ret}:\n    x == 1\n    return {value}\nformat A:\n    x :u8\n    f(x) == {value}\n")
-            if r.returncode or ("skipped A: calls fn f, which was skipped: 3:7: the fn can fail" in r.stderr) != skipped:
+            if r.returncode or "skipped" in r.stderr or ("fn f can fail: a check at 3:7" in r.stderr) != fails:
                 problems.append(f"fn returning {ret} with a check: {r.returncode} {r.stderr}")
         r = run(ACCEPTED)
         if r.returncode or r.stderr:
@@ -170,7 +207,7 @@ def main():
     lang = sys.argv[1]
     tool, source = (pathlib.Path(p).resolve() for p in sys.argv[2:4])
     count, problems = check_values(lang, tool, source)
-    problems += check_rejected(tool) + check_skipped_consts(tool)
+    problems += check_rejected(tool) + check_skipped_consts(tool) + check_subrange_args(tool)
     for p in problems:
         print(p)
     print(f"{lang}: {count} inputs, {len(REJECTED)} rejected sources, {len(problems)} problems")

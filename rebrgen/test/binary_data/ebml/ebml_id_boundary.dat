@@ -1,0 +1,1 @@
+40 7f 40 02 aa bb  # the smallest identifier of two octets and a size that is not the shortest (RFC 8794, 5)

@@ -12,6 +12,7 @@ format ParquetFileHeader:
 format ParquetFileFooter:
     # §File format — last 8 bytes of every (non-encrypted) Parquet file.
     metadata_length :u32             # byte length of the Thrift-encoded FileMetaData preceding this footer
+    metadata_length != 0             # every file has the metadata
     magic :"PAR1"                    # "PARE" for encrypted files (out-of-scope here)
 
 format ParquetFileLayout:
@@ -22,3 +23,4 @@ format ParquetFileLayout:
     # the Thrift-encoded FileMetaData start.
     body :[..]u8
     footer :ParquetFileFooter
+    u64(footer.metadata_length) <= body.length

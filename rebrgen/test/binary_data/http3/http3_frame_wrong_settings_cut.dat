@@ -1,0 +1,1 @@
+04 02 06 41 00  # a setting goes beyond the end of the frame (RFC 9114, 7.2)

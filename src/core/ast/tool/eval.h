@@ -356,6 +356,9 @@ namespace brgen::ast::tool {
             if (auto p = ast::as<ast::Paren>(expr)) {
                 return eval_expr(p->expr);
             }
+            if (auto constant = imported_constant(expr)) {
+                return eval_expr(constant);
+            }
             if (auto i = ast::as<ast::Ident>(expr)) {
                 if (ident_mode == EvalIdentMode::resolve_ident) {
                     return resolve_ident(ast::cast_to<ast::Ident>(expr));

@@ -1042,8 +1042,11 @@ ADR 0046 の言い方では、ebmgen は 3 軸 (byte / bit stream / bit mapping)
 
 - bit_order の指定が無い → バイト順に従う (big は msb、little は lsb)
 - 1 バイトの群 → バイト順が効かないので bit_order だけで決まる
-- 2 バイト以上で非対角 (LE×MSB / BE×LSB) → 組めない。ADR 0046 で
-  very_slow_bit_ops の側に置いたもの
+- 2 バイト以上の LSB の群 → バイト順が何でも、ビットの並びとして下から読む (リトルの整数)。
+  群の中の field は隣と同じ byte を分け合うので、バイト順には従えない (ebmgen も同じ)。
+  byte 境界から始まり byte 境界で終わる 2 バイト以上の field が群の中に来る時だけは、
+  どちらの順か決まらないので断る
+- 2 バイト以上の LE×MSB → 組めない。8 bit を超える field の意味が決まっていない
 - bit_order が実行時に決まる → 組めない
 
 平らな 350 群のうち組めたのは 338。残り 12 の理由 (`bit_group_refusal`):
@@ -1290,8 +1293,10 @@ input.bit_order の順で bit を field に渡す。2 つの順は別々なの�
   (1 バイトの群の follow と同じ道)。bit_order が無ければ bit の順も一緒に変わる
 - 対象の範囲は ebmgen と同じ (`word_format`)。対象外 (分岐、配列、入れ子など) は field を
   1 つずつ読み、stderr に理由を出す。それで書かれた順に従えない物は断る
-- ebmgen より狭い所: config.type と違うバイト順で 1 つずつ読むことになる形、field の型に
-  バイト順が綴ってある形、実行時に決まる bit_order は断る
+- 型が `ul32` のように順を綴っている時、その順は format の block の頭に置いた `input.endian` と
+  同じに効く。整数を当てられない format も、field をその順で 1 つずつ読む。違う順を綴った field と、
+  format の中の `input.endian` は、どちらの順か決まらないので断る
+- ebmgen より狭い所: 実行時に決まる bit_order は断る
 - 群の途中に置いた config.type の format は断る (ebmgen も error)
 - 試験: values/format_config_type、width (encode の範囲検査。probe.bgn と同じ組)
 
@@ -1306,6 +1311,17 @@ input.bit_order の順で bit を field に渡す。2 つの順は別々なの�
   field から作れない形 (入れ子、bit 群、幅か順の違う整数、名前の無い field) は断る
 - content の要素が T より広く、要素の途中が v の並びに食い込む入力は読めない
 - 試験: values/trailing_repeat、trailing_border_test (encode の検査)
+
+### 固定幅の field の後ろにある文字列 (2026-12-27)
+
+`data :[..]u8`、`fcs :u16`、`end :"\x7e"` の文字列は、終端ではなく長さの決まった field として
+数える (`field_follow`)。data は、入力の残りから後ろの長さの合計 (ここでは 3) を引いた所まで。終端として
+探すのは、配列のすぐ後ろの文字列だけ。文字列が合うかは、その field を読んだ時に調べる。
+
+- data の中に文字列と同じ byte 列があっても良い。文字列の後に余りがあれば、合わずに失敗する
+- 文字列の後ろに長さの決まらない物があれば、今までどおり断る
+- ebmgen は同じ所で断る (`follow: fixed, constant`)
+- 試験: values/text_after_tail
 
 ### 定数個の bit の配列 (R6、2026-12-25)
 
@@ -1462,11 +1478,10 @@ feature_test/recurse_defs は定数の循環)。
 - パッケージ直下の func。名前は .bgn の綴りのまま (トップレベルの定数と同じ。決める所は
   `fn_name` の 1 か所)。出すのは、出せた format から (fn 経由も含めて) 呼ばれる fn だけ。
   呼ばれない fn は組めなくても黙って外し、組めない fn を呼ぶ format はその理由つきで落とす
-- 対象は読み書きの無い、失敗しない fn: input / output / state を触るもの、`error()` を
-  含むもの、format を引数・戻り値に取るもの、format のメソッドは断る。呼び出しは失敗しない
-  ので式のまま綴り、4 つの口で同じ
+- 対象は読み書きの無い fn: input / output / state を触るもの、format を引数・戻り値に取る
+  ものは断る。呼び出しは式のまま綴り、4 つの口で同じ。失敗しうる fn は `target_api.md`
 - fn の中の式だけの文 (と assert) は、bool を返す fn では偽なら false を返す (ADR 0033)。
-  それ以外の fn は失敗を知らせられないので断る。Go の規則で return に届かない本体 (値を返す
+  それ以外の fn では失敗 (ADR 0057)。Go の規則で return に届かない本体 (値を返す
   match の式で終わる fn など) も断る
 - 固定長の配列をスライスとして渡す (`<[]u8>(size)`) は `t.Size[:]` (ebm2go の
   `[]uint8(t.Size)` はコンパイルできない)。`for x in xs:` は `range`
@@ -1481,14 +1496,15 @@ format のメソッドと、format の値を整数として読む所 (暗黙の�
   (fn_name に加えて、生成する口と field の Go の名前を避ける)
 - 配列の長さが format の値 (`data :[length]u8`、length :VarInt) なら、その format の
   cast method (元の is_cast) を呼ぶ (`length.u64()`)。拾うのは lowering/implicit_int、
-  結果は LoweredImplicitInt 表。候補が 2 つ以上で決まらなければ断る
+  結果は LoweredImplicitInt 表。候補が 2 つ以上で決まらなければ断る。`input.subrange(length, at)`
+  の長さと位置も同じ
 - 整数との比較 (`length != 3`) は拾わずに断る。元の front end が型の誤りとして拒否する形
 - 未決: nast の typer は format と整数の比較を拒否しない (元の typing は拒否する)。
   typer でも拒否するか
 - 整数か enum への明示の変換 (`u64(len)`、`E(len)`) も同じ cast method を呼んでから
   変換する (`uint8(t.Flags.u64())`)。ebmgen の add_cast_func と同じ意味で、違いは候補が
   2 つ以上で決まらない時に断ることだけ。cast method の無い format は断る
-- 整数の要る所に来た format の値は、配列の長さと明示の変換以外は全部断る。元の front end
+- 整数の要る所に来た format の値は、配列と subrange の長さ、subrange の位置、明示の変換以外は全部断る。元の front end
   が受け付ける形も拒否する形も同じに扱う (黙ってコンパイルできない Go を出さない)。
   確認は testdata/format_value.bgn と backends/go/refuse_test.cmake (ctest の
   nast2go_refuse_format_value)

@@ -9,12 +9,29 @@
 
 namespace brgen::nast::lowering {
 
-    namespace {
-        Node<Format> format_of_type(Context& c, Node<Type> t) {
-            auto st = t ? strip_wrappers(c.a, t).as_any<StructType>() : Node<StructType>{};
-            return st ? st.ref(c.a)->base.as_any<Format>() : Node<Format>{};
+    Node<Format> format_of_type(Context& c, Node<Type> t) {
+        t = t ? strip_wrappers(c.a, t) : t;
+        if (auto u = t.as_any<UnionType>()) {
+            // 分岐の中で宣言した field。どの分岐でも同じ format ならその format として扱う。
+            Node<Format> common;
+            for (auto& cand : u.ref(c.a)->candidates) {
+                auto field = cand.ref(c.a)->field;
+                if (!field) {
+                    continue;  // この分岐には無い
+                }
+                auto fmt = format_of_type(c, field.ref(c.a)->type);
+                if (!fmt || (common && fmt != common)) {
+                    return nullref;
+                }
+                common = fmt;
+            }
+            return common;
         }
+        auto st = t.as_any<StructType>();
+        return st ? st.ref(c.a)->base.as_any<Format>() : Node<Format>{};
+    }
 
+    namespace {
         Node<IntType> int_type(Context& c, Node<Type> t) {
             return t ? strip_wrappers(c.a, t).as_any<IntType>() : Node<IntType>{};
         }
@@ -103,6 +120,7 @@ namespace brgen::nast::lowering {
             Node<Type> to;
         };
         std::vector<Conversion> conversions;
+        std::vector<Node<Expr>> lengths;
         visit_all(a, root, [&](NodeAny n) {
             if (auto arr = n.as_any<ArrayType>()) {
                 arrays.push_back(arr);
@@ -111,6 +129,12 @@ namespace brgen::nast::lowering {
                 conversions.push_back({cast.ref(a)->arguments, cast.ref(a)->type});
             }
             else if (auto call = n.as_any<Call>()) {
+                // `input.subrange(長さ, 位置)`: typer は長さを型に置いている
+                if (auto st = call.ref(a)->type.as_any<StreamType>(); st && st.ref(a)->length && call.ref(a)->arguments) {
+                    for (auto& arg : call.ref(a)->arguments.ref(a)->arguments) {
+                        lengths.push_back(arg.ref(a)->value);
+                    }
+                }
                 // `Enum(x)`: typer は呼び出しの型を enum にしている
                 auto ref = strip_paren(a, call.ref(a)->callee).as_any<Reference>();
                 auto* res = ref ? c.tables.table<Resolution>().get(ref.ref(a)->name) : nullptr;
@@ -122,7 +146,9 @@ namespace brgen::nast::lowering {
         });
         // ノードを作るのは走査の外 (arena の pool が動くため)。
         for (auto arr : arrays) {
-            auto len = arr.ref(a)->length;
+            lengths.push_back(arr.ref(a)->length);
+        }
+        for (auto len : lengths) {
             if (len && !len.as_any<Range>()) {
                 lower_implicit_int(c, len, nullref);
             }

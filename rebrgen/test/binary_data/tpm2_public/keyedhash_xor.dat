@@ -1,0 +1,10 @@
+# a TPM2B_PUBLIC (Part 2 Table 200, 201) of a keyedHash object with XOR: hashAlg and kdf (TPMS_SCHEME_XOR, Table 155)
+00 12 # size 18
+00 08 # type TPM_ALG_KEYEDHASH
+00 0b # nameAlg TPM_ALG_SHA256
+00 02 00 72 # objectAttributes: fixedTPM, fixedParent, sensitiveDataOrigin, userWithAuth, decrypt
+00 00 # authPolicy: empty
+00 0a # scheme TPM_ALG_XOR
+00 0b # hashAlg TPM_ALG_SHA256
+00 22 # kdf TPM_ALG_KDF1_SP800_108
+00 00 # unique.keyedHash: empty

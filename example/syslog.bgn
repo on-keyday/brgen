@@ -5,35 +5,40 @@ config.cpp.sys_include = "string"
 format Syslog:
     header :Header
 
-fn read_prival() -> u8:
-    count := 0  
-    digits := <[]u8>()
-    for:
-        count < 3
-        if input.peek() == '>':
-            break
-        count += 1
-        digits[digits.length] = input.get()
-    result ::= to_int(digits)
-    1 <= result && result <= 191
-    return u8(result)    
-
-
+# RFC 5424 6: PRIVAL = 1*3DIGIT ; range 0 .. 191
 format Prival:
     val :u8
+
     fn decode():
-        :"<"
-        val = read_prival()
-        :">"
-    
+        input.get() == '<'
+        n := u16(0) # up to 999
+        count := 0
+        for:
+            c := input.get()
+            if c == '>':
+                break
+            digit(c) == true
+            count < 3
+            count == 0 || n != 0 # RFC 5424 6.2.1: no leading 0
+            n = n * 10 + u16(c - '0')
+            count += 1
+        count >= 1
+        n <= 191
+        val = u8(n)
+
     fn encode():
-        :"<"
-        output.put(to_string(u16(val)))
-        :">"
-    
+        val <= 191
+        output.put('<')
+        if val >= 100:
+            output.put(u8(val / 100) + '0')
+        if val >= 10:
+            output.put(u8(val / 10 % 10) + '0')
+        output.put(u8(val % 10) + '0')
+        output.put('>')
+
 
 fn digit(n :u8) -> bool:
-    return n == 32
+    return '0'<=n && n<='9'
 
 
 fn nonzerodigit(n :u8) -> bool:
@@ -42,31 +47,33 @@ fn nonzerodigit(n :u8) -> bool:
 fn nilvalue(n :u8) -> bool:
    return n == '-'
 
-fn to_int(n :[]u8) -> u16:
-    val := 0
-    for i in n:
-        nonzerodigit(i) == true
-        val = val*10 + (i - '0')
-    return val
-
-fn to_string(n :u16) -> []u8:
-    val := n
-    digits := <[]u8>()
-    for val > 0:
-        digits[digits.length] = u8((val % 10) + '0')
-        val = val / 10
-    return digits
-
+# RFC 5424 6: VERSION = NONZERO-DIGIT 0*2DIGIT, and the SP after it, which tells where it ends
 format Version:
     version :u16
+
     fn decode():
-        nonzerodigit(input.peek()) == true
-        data ::= input.get(<[]u8>,3)
-        version = to_int(data)
-    
+        c := input.get()
+        nonzerodigit(c) == true
+        n := u16(c - '0') # up to 999
+        count := 1
+        for:
+            c = input.get()
+            if c == ' ':
+                break
+            digit(c) == true
+            count < 3
+            n = n * 10 + u16(c - '0')
+            count += 1
+        version = n
+
     fn encode():
-        version == (1..=999)
-        output.put(to_string(version))
+        1 <= version && version <= 999
+        if version >= 100:
+            output.put(u8(version / 100) + '0')
+        if version >= 10:
+            output.put(u8(version / 10 % 10) + '0')
+        output.put(u8(version % 10) + '0')
+        output.put(' ')
 
 format Timestamp:
     ..
@@ -74,5 +81,4 @@ format Timestamp:
 format Header:
     pri :Prival
     version :Version
-    :" "
 

@@ -1,0 +1,1 @@
+01 10 00 06  # the object length is not a multiple of 4 (RFC 5440, 7.2)

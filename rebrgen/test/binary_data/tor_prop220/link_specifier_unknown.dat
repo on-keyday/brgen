@@ -1,0 +1,4 @@
+# a link specifier of an unrecognised type (rend-spec v3, INTRODUCE1: LSTYPE, LSLEN, LSPEC; SHOULD NOT reject it)
+04 # LSTYPE 4
+02 # LSLEN 2
+aa bb # LSPEC

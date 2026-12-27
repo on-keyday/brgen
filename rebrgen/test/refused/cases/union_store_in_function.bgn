@@ -1,0 +1,7 @@
+format UnionStoreInFunction:
+    kind :u8
+    if kind == 1:
+        value :u8
+
+    fn clear():
+        value = 0

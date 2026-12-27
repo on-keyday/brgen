@@ -1,0 +1,14 @@
+[
+    ["Simple", "07", {"n": 7}],
+    ["Inner", "05aa", {"a": 5, "copy": "aa"}],
+    ["Nested", "0001050a0b0c07", {"x": 1, "inner": {"a": 5, "copy": "0a0b0c"}, "end": 7}],
+    ["Nested", "0001050a0b0c06", null],
+    ["Sub", "0309aabb01c1c2c3c4c5", {"len": 3, "inner": {"a": 9, "copy": "aabb"}, "tail": {"a": 1, "copy": "c1c2c3c4c5"}}],
+    ["Loop", "01aa02b1b2b3", {"items": [{"a": 1, "copy": "aa"}, {"a": 2, "copy": "b1b2b3"}]}],
+    ["Late", "01aa", {"n": 1, "xs": "aa"}],
+    ["Late", "020003a1a2a3", {"n": 2, "big": 3, "xs": "a1a2a3"}],
+    ["Aligned", "0200000009", {"a": 2, "e": 9}],
+    ["Aligned", "0103000009", {"a": 1, "b": 3, "e": 9}],
+    ["InBits", null, "statement that reads or writes before the group closes"],
+    ["InValue", null, "input.offset in the value of a field"]
+]

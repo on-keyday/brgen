@@ -1,0 +1,7 @@
+# an IPv6 Routing header of type 0 with one address and Segments Left 0: every address is visited (RFC 2460 4.4)
+3a # Next Header: ICMPv6
+02 # Hdr Ext Len: 2, two times the number of addresses
+00 # Routing Type: 0
+00 # Segments Left: 0
+00 00 00 00 # Reserved
+20 01 0d b8 00 00 00 00 00 00 00 00 00 00 00 01 # Address[1]: 2001:db8::1

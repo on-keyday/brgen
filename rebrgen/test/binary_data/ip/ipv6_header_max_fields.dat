@@ -1,0 +1,7 @@
+# an IPv6 header (RFC 8200 3) with every bit of Traffic Class (8 bits) and Flow Label (20 bits) set
+6f ff ff ff # Version 6, Traffic Class 0xff, Flow Label 0xfffff
+00 00 # Payload Length 0
+3b # Next Header: 59, No Next Header (RFC 8200 4.7)
+01 # Hop Limit 1
+fe 80 00 00 00 00 00 00 00 00 00 00 00 00 00 01 # Source fe80::1
+20 01 0d b8 ff ff ff ff ff ff ff ff ff ff ff ff # Destination 2001:db8:ffff:ffff:ffff:ffff:ffff:ffff

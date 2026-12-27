@@ -73,8 +73,12 @@ DEFINE_VISITOR(Statement_STRUCT_DECL) {
         auto size = w.str_size();
         auto result = handle_fields(ctx, ctx.struct_decl.fields, true, [&](auto&& field_ref, auto&& field) -> ebmgen::expected<void> {
             if (auto field_decl = field.body.field_decl()) {
-                MAYBE(default_, as_DEFAULT_VALUE(ctx, field_decl->field_type));
                 auto field_name = ctx.identifier(field_ref);
+                if (is_whole_input_field(ctx, field_ref)) {
+                    w.writeln("self.", field_name, " = None");
+                    return {};
+                }
+                MAYBE(default_, as_DEFAULT_VALUE(ctx, field_decl->field_type));
                 w.writeln("self.", field_name, " = ", default_.to_writer());
             }
             return {};

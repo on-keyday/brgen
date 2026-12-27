@@ -1,0 +1,6 @@
+# a field in a function other than encode/decode: nothing reads or writes it
+format A:
+    x :u8
+    fn f() -> u8:
+        p :u8
+        return p

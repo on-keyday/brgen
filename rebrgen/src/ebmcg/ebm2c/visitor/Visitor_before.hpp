@@ -27,7 +27,6 @@ std::optional<ebm::StatementRef> function_without_allocator;
 std::unordered_set<std::uint64_t> ptr_to_optional_targets;
 // the getter or setter of a field of a bit group wider than 64 bits -> the field (a plain member)
 std::unordered_map<std::uint64_t, ebm::StatementRef> wide_composite_accessors;
-std::unordered_set<std::uint64_t> float_cast_map;
 bool inner_element_type = false;
 // DecoderInput has free_input: the module decodes a struct that owns memory into a temporary
 bool has_decode_free_input = false;

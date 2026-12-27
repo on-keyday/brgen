@@ -1,0 +1,1 @@
+00 00 00 00 00 00 00 00  # the request ID 0 is invalid (RFC 5440, 7.4.1)

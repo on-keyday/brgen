@@ -1,0 +1,13 @@
+# a Relay-forward message (RFC 8415 9) of a second relay agent, carrying the Relay-forward of the first, which carries a Solicit
+0c # msg-type: RELAY-FORW
+01 # hop-count 1
+20 01 0d b8 00 02 00 00 00 00 00 00 00 00 00 01 # link-address 2001:db8:2::1
+20 01 0d b8 00 00 00 00 00 00 00 00 00 00 00 01 # peer-address: the first relay agent
+00 09 00 2a # OPTION_RELAY_MSG, option-len 42
+0c # msg-type: RELAY-FORW
+00 # hop-count 0
+20 01 0d b8 00 00 00 00 00 00 00 00 00 00 00 01 # link-address
+fe 80 00 00 00 00 00 00 02 00 5e ff fe 00 53 01 # peer-address
+00 09 00 04 # OPTION_RELAY_MSG, option-len 4
+01 # msg-type: SOLICIT
+ab cd ef # transaction-id, no option

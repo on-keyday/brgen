@@ -3,9 +3,14 @@ input.endian = config.endian.little
 
 config.url = "https://github.com/huggingface/safetensors/blob/main/safetensors/src/tensor.rs#L510"
 
+utf8 ::= config.import("utf8.bgn")
+
 format SafeTensorHeader:
     header_len :ul64 
-    json_header :[header_len]u8
+    header_len >= 2
+    json_header :[header_len]u8 # a JSON object, with optional spaces after it
+    json_header[0] == '{'
+    utf8.isUTF8(json_header) == true
 
 format SafeTensor:
     header :SafeTensorHeader

@@ -2,19 +2,19 @@
 config.url = "https://www.rfc-editor.org/info/rfc8926/#name-geneve-packet-format-over-i"
 
 format GeneveFixedHeader:
-    version :u2 
+    version :u2(0)
     opt_len :u6 
     is_control :u1 # (o bit)
     critical_options_present :u1 # (c bit)
     reserved1 :u6
-    protocol_type :u8 
+    protocol_type :u16 # ethertype of the payload
     virtual_network_identifier :u24 
     reserved2 :u8 
 
 
 format GeneveHeader:
     header :GeneveFixedHeader
-    options :[..]TunnelOption(input = input.subrange(header.opt_len * 4)) 
+    options :[..]TunnelOption(input = input.subrange(u16(header.opt_len) * 4)) 
 
 
 format TunnelOption:
@@ -22,4 +22,4 @@ format TunnelOption:
     type :u8 
     reserved :u3 
     length :u5 
-    data :[length * 4]u8 
+    data :[u16(length) * 4]u8 

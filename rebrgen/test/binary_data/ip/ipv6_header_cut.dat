@@ -1,0 +1,7 @@
+# failure: an IPv6 header (RFC 8200 3) of 39 octets, one short of the 40
+60 00 00 00 # Version 6, Traffic Class 0, Flow Label 0
+00 00 # Payload Length 0
+3b # Next Header: No Next Header
+40 # Hop Limit 64
+20 01 0d b8 00 00 00 00 00 00 00 00 00 00 00 01 # Source 2001:db8::1
+20 01 0d b8 00 00 00 00 00 00 00 00 00 00 00 # 15 of the 16 octets of Destination

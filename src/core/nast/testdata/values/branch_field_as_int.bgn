@@ -1,0 +1,38 @@
+# u64(x) and [x]T with x a field of a format type that only some branches have.
+
+format VarInt:
+    prefix :u2
+    match prefix:
+        0 => value :u6
+        1 => value :u14
+        2 => value :u30
+        3 => value :u62
+    fn u64() -> u64:
+        return value
+
+format OneArm:
+    flags :u8
+    if flags & 1 == 1:
+        offset :VarInt
+    if flags & 2 == 2:
+        length :VarInt
+        if flags & 1 == 1:
+            u64(offset) + u64(length) <= 100
+
+format BothArms:
+    kind :u8
+    if kind == 0:
+        size :VarInt
+    else:
+        pad :u8
+        size :VarInt
+    u64(size) != 0
+    data :[size]u8
+
+format Nested:
+    kind :u8
+    if kind != 0:
+        if kind != 1:
+            size :VarInt
+    if kind > 1:
+        data :[size]u8

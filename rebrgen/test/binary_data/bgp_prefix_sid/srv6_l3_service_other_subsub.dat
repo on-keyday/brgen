@@ -1,0 +1,14 @@
+# an SRv6 L3 Service TLV (RFC 9252) whose SID Information Sub-TLV has a Sub-Sub-TLV of an unknown type 2 and length 0, then an SID Structure
+05 # Type 5: SRv6 L3 Service TLV
+00 25 # Length 37
+00 # RESERVED
+01 # Sub-TLV Type 1: SRv6 SID Information
+00 21 # Sub-TLV Length 33
+00 # RESERVED1
+20 01 0d b8 00 01 00 02 00 00 00 00 00 00 00 00 # SRv6 SID
+00 # SRv6 SID Flags
+00 13 # SRv6 Endpoint Behavior
+00 # RESERVED2
+02 00 00 # Sub-Sub-TLV Type 2, Length 0
+01 00 06 # Sub-Sub-TLV Type 1, Length 6
+28 18 10 00 10 40 # SID Structure

@@ -67,6 +67,7 @@ namespace brgen::ast {
             CASE(IOOperation)
             CASE(OrCond)
             CASE(SizeOf)
+            CASE(BitCast)
 
             CASE(BadExpr)
 

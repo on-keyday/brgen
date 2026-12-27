@@ -11,11 +11,11 @@ format GeneveOption:
     option_type :u7
     reserved :u3
     length :u5           # data length in 4-byte words
-    data :[length * 4]u8
+    data :[u16(length) * 4]u8
 
 format GeneveHeader:
     # §3.4: |Ver(2)|Opt Len(6)|O(1)|C(1)|Rsvd(6)|Protocol Type(16)|VNI(24)|Reserved(8)|
-    version :u2
+    version :u2(0)
     opt_len :u6          # total options length in 4-byte words
     oam :u1              # O flag: OAM packet
     critical_options :u1 # C flag: any options marked critical
@@ -23,5 +23,5 @@ format GeneveHeader:
     protocol_type :u16   # ethertype of encapsulated payload
     vni :u24             # Virtual Network Identifier
     reserved2 :u8
-    options :[..]GeneveOption(input = input.subrange(opt_len * 4))
+    options :[..]GeneveOption(input = input.subrange(u16(opt_len) * 4))
     # Inner payload (protocol_type dispatched) follows - out-of-scope.

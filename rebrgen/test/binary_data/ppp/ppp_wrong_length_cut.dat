@@ -1,0 +1,1 @@
+05 02 00 06 62  # the packet ends before the length (RFC 1661, 5)

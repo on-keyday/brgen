@@ -66,15 +66,15 @@ format OneByteFloat:
     mantissa :u4
 
 fn calcMaxResCodeFloat(f :OneByteFloat) -> u32:
-    return (u32(f.mantissa) | 0x10) << f.exponent + 3
+    return (u32(f.mantissa) | 0x10) << (f.exponent + 3)
 
 format GroupRecord:
     record_type :u8
-    aux_data_len :u8
+    aux_data_len :u8 # in units of 32-bit words
     num_sources :u16
     multicast_address :[4]u8
     sources :[num_sources][4]u8
-    aux_data :[aux_data_len]u8
+    aux_data :[u16(aux_data_len) * 4]u8
 
 format Version3MembershipReportMessage:
     reserved :u8

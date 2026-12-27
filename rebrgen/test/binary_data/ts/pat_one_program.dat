@@ -1,0 +1,7 @@
+# a program association section (H.222.0 2.4.4.4) with one program
+00 b0 0d # table_id 0, section_syntax_indicator 1, '0', reserved, section_length 13
+00 01 # transport_stream_id 1
+c1 # reserved, version_number 0, current_next_indicator 1
+00 00 # section_number 0, last_section_number 0
+00 01 e1 00 # program_number 1, program_map_PID 0x100
+e8 f9 5e 7d # CRC_32

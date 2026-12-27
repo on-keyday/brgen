@@ -1,0 +1,6 @@
+# a Node NLRI (RFC 9552 5.2, Figure 7) from OSPFv3 (Protocol-ID 6, Table 2)
+06 # Protocol-ID: OSPFv3
+00 00 00 00 00 00 00 01 # Identifier 1
+01 00 00 08 # Local Node Descriptors TLV (Type 256), Length 8
+02 00 00 04 # Autonomous System sub-TLV (Type 512), Length 4
+00 00 fd e9 # AS 65001

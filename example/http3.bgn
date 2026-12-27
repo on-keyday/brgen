@@ -30,7 +30,7 @@ enum H3FrameType:
     CANCEL_PUSH = 0x3
     SETTINGS = 0x4
     PUSH_PROMISE = 0x5
-    GOAWAY = 0x6
+    GOAWAY = 0x7
     MAX_PUSH_ID = 0xd
 
 # Unidirectional Stream Types (Section 6.2)
@@ -53,15 +53,25 @@ header_state :FrameHeaderState
 
 # Frame Body (Section 7.2)
 format FrameBody:
+    # the frame types of HTTP/2 that are not in HTTP/3 (Section 7.2.8)
+    u64(header_state.header.type) != 0x02 && u64(header_state.header.type) != 0x06
+    u64(header_state.header.type) != 0x08 && u64(header_state.header.type) != 0x09
+    # the payload has exactly length bytes (Section 7.1)
     match H3FrameType(header_state.header.type):
-        H3FrameType.DATA => data :DataFrame
-        H3FrameType.HEADERS => headers :HeadersFrame
-        H3FrameType.CANCEL_PUSH => cancel_push :CancelPushFrame
-        H3FrameType.SETTINGS => settings :SettingsFrame
-        H3FrameType.PUSH_PROMISE => push_promise :PushPromiseFrame
-        H3FrameType.GOAWAY => goaway :GoAwayFrame
-        H3FrameType.MAX_PUSH_ID => max_push_id :MaxPushIdFrame
+        H3FrameType.DATA => data :DataFrame(input = input.subrange(u64(header_state.header.length)))
+        H3FrameType.HEADERS => headers :HeadersFrame(input = input.subrange(u64(header_state.header.length)))
+        H3FrameType.CANCEL_PUSH => cancel_push :CancelPushFrame(input = input.subrange(u64(header_state.header.length)))
+        H3FrameType.SETTINGS => settings :SettingsFrame(input = input.subrange(u64(header_state.header.length)))
+        H3FrameType.PUSH_PROMISE => push_promise :PushPromiseFrame(input = input.subrange(u64(header_state.header.length)))
+        H3FrameType.GOAWAY => goaway :GoAwayFrame(input = input.subrange(u64(header_state.header.length)))
+        H3FrameType.MAX_PUSH_ID => max_push_id :MaxPushIdFrame(input = input.subrange(u64(header_state.header.length)))
         .. => unknown :[header_state.header.length]u8
+
+# A whole frame (Section 7.1)
+format Frame:
+    header :FrameHeader
+    header_state.header = header
+    body :FrameBody
 
 # DATA Frame (Section 7.2.1)
 format DataFrame:
@@ -83,12 +93,14 @@ enum SettingsID:
 
 format Setting:
     id :qpkt.VarInt
+    # the settings of HTTP/2 that are not in HTTP/3 (Section 7.2.4.1)
+    u64(id) != 0x00 && (u64(id) < 0x02 || u64(id) > 0x05)
     value :qpkt.VarInt
 
 # SETTINGS Frame (Section 7.2.4)
 # Contains a sequence of Setting pairs filling the frame payload
 format SettingsFrame:
-    settings :[header_state.header.length]Setting
+    settings :[..]Setting
 
 # PUSH_PROMISE Frame (Section 7.2.5)
 format PushPromiseFrame:

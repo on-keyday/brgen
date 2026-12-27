@@ -1,0 +1,6 @@
+# an HCI_Command_Complete event (5.4.4) for HCI_Reset: Event_Code 0x0E, 1 octet
+0e # Event_Code
+04 # Parameter_Total_Length 4
+01 # Num_HCI_Command_Packets 1
+03 0c # Command_Opcode 0x0C03 (HCI_Reset)
+00 # Status: success

@@ -49,6 +49,7 @@ namespace CODEGEN_NAMESPACE {
         bool has_wrapper;
         std::string name;
         CodeWriter empty_cw;
+        bool reads_at_offset = false;  // ADR 0061
 
         // When has_wrapper=true, public functions have no extra params: they delegate
         // to the EBM-generated wrapper, which seeds state vars / the RuntimeState
@@ -132,9 +133,15 @@ namespace CODEGEN_NAMESPACE {
 
         // Emit DecodeExact*[_impl]: checks for remaining bytes
         void write_decode_exact_wrapper(CodeWriter& w, std::string_view exact_fn, std::string_view inner_fn) {
+            auto comment = [&](std::string_view fn) {
+                if (reads_at_offset) {
+                    w.writeln("// ", fn, ": bytes that are only read by their offset do not count: if they follow the last field, this fails.");
+                }
+            };
             if (has_wrapper) {
                 auto impl_inner = std::string(inner_fn) + "_impl";
                 auto impl_exact = std::string(exact_fn) + "_impl";
+                comment(impl_exact);
                 w.writeln("func (s *", name, ") ", impl_exact, "(buf []byte", def, ") error {");
                 {
                     auto scope = w.indent_scope();
@@ -150,6 +157,7 @@ namespace CODEGEN_NAMESPACE {
                 }
                 w.writeln("}");
             }
+            comment(exact_fn);
             w.writeln("func (s *", name, ") ", exact_fn, "(buf []byte", conv_def(), ") error {");
             {
                 auto scope = w.indent_scope();
@@ -362,6 +370,34 @@ namespace CODEGEN_NAMESPACE {
     }
 
 }  // namespace CODEGEN_NAMESPACE
+
+// input.offset is a u64 in the .bgn, but an int here, and Go converts nothing by itself:
+// convert it where it meets a value that has the type of the .bgn.
+static ebmgen::expected<CODEGEN_NAMESPACE::Result> compute_with_offset(CODEGEN_NAMESPACE::Context_Expression_BINARY_OP& ctx) {
+    using namespace CODEGEN_NAMESPACE;
+    const auto left = type_beside_offset(ctx.module(), ctx.left);
+    const auto right = type_beside_offset(ctx.module(), ctx.right);
+    const bool left_is_offset = left == OperandType::offset && right == OperandType::declared;
+    if (!left_is_offset && !(left == OperandType::declared && right == OperandType::offset)) {
+        return pass;
+    }
+    switch (ctx.bop) {
+        case ebm::BinaryOp::left_shift:
+        case ebm::BinaryOp::right_shift:
+        case ebm::BinaryOp::logical_and:
+        case ebm::BinaryOp::logical_or:
+            return pass;
+        default:
+            break;
+    }
+    MAYBE(left_str, ctx.visit(ctx.left));
+    MAYBE(right_str, ctx.visit(ctx.right));
+    MAYBE(type, ctx.get_field<"type">(left_is_offset ? ctx.right : ctx.left));
+    MAYBE(type_str, ctx.visit(type));
+    auto& offset_str = left_is_offset ? left_str : right_str;
+    offset_str = CODE(type_str.to_writer(), "(", offset_str.to_writer(), ")");
+    return CODE("(", left_str.to_writer(), " ", to_string(ctx.bop), " ", right_str.to_writer(), ")");
+}
 
 DEFINE_VISITOR(entry_before) {
     using namespace CODEGEN_NAMESPACE;
@@ -612,6 +648,10 @@ DEFINE_VISITOR(entry_before) {
     ctx.config().struct_decode_start_wrapper = [](Context_Statement_STRUCT_DECL& sctx, ebm::StatementRef decode_fn) -> expected<Result> {
         CodeWriter w;
         MAYBE(h, make_struct_io_helper(sctx, decode_fn));
+        MAYBE(decode_decl, sctx.get_field<"func_decl">(decode_fn));
+        auto public_fn = decode_decl.wrapper_function() ? *decode_decl.wrapper_function() : decode_fn;
+        MAYBE(public_decl, sctx.get_field<"func_decl">(public_fn));
+        h.reads_at_offset = sets_whole_input(sctx, public_decl);
         if (sctx.config().io_mode.bytes_io) {
             sctx.config().decoder_input_type = "*bytes.Reader";
             sctx.config().imports.insert("bytes");
@@ -991,15 +1031,11 @@ DEFINE_VISITOR(entry_before) {
             w.writeln("switch e {");
             {
                 auto scope = w.indent_scope();
+                const auto same_value = enum_members_of_same_value(ectx, ectx.enum_decl);
                 for (auto& member_ref : ectx.enum_decl.members.container) {
                     MAYBE(member, ectx.get_field<"enum_member_decl">(member_ref));
-                    // `B = A` has A's value; a second case for it is a duplicate, so the
-                    // value keeps the name of the member it was defined from.
-                    if (!is_nil(member.value)) {
-                        MAYBE(value, ctx.get(member.value));
-                        if (value.body.kind == ebm::ExpressionKind::IDENTIFIER && ctx.get_field<"enum_member_decl">(from_weak(*value.body.id()))) {
-                            continue;
-                        }
+                    if (same_value.contains(get_id(member_ref))) {
+                        continue;
                     }
                     w.writeln("case ", name, "_", ectx.identifier(member_ref), ":");
                     if (!is_nil(member.string_repr)) {
@@ -1083,6 +1119,9 @@ DEFINE_VISITOR(entry_before) {
             }
             w.writeln("}");
             w.writeln("_ = ", tmpname, " // to prevent unused warnings");
+            ictx.config().bound_arms.push_back(get_id(type));
+            // memoized expression text may read the arm without this variable
+            ictx.config().expression_memoization_config.memoized_items.clear();
             return w;
         }
         return "";
@@ -1145,26 +1184,7 @@ DEFINE_VISITOR(entry_before) {
         }
         std::string io(lctx.identifier(*until_eof_loop_io(lctx, lctx.loop)));
         if (lctx.config().io_strategy.is_reader_writer()) {
-            write_eof_lookahead(lctx, w, io, *lookahead);
-        }
-        else if (lookahead->may_be_empty) {
-            w.writeln("elementFrom := ", offset_ref(io));
-        }
-        return w;
-    };
-    ctx.config().after_loop_body_wrapper = [&](Context_Statement_LOOP_STATEMENT& lctx) -> expected<Result> {
-        CodeWriter w;
-        if (auto lookahead = get_eof_lookahead(lctx, lctx.item_id); lookahead && lookahead->may_be_empty) {
-            // the same input would give empty elements forever
-            lctx.config().imports.insert("errors");
-            if (lctx.config().io_strategy.is_reader_writer()) {
-                w.writeln("if !elementStarted() {");
-            }
-            else {
-                w.writeln("if ", offset_ref(std::string(lctx.identifier(*until_eof_loop_io(lctx, lctx.loop)))), " == elementFrom {");
-            }
-            w.indent_writeln("return errors.New(\"an element read until the end of the input took no byte\")");
-            w.writeln("}");
+            write_eof_lookahead(lctx, w, io);
         }
         return w;
     };
@@ -1250,6 +1270,36 @@ DEFINE_VISITOR(entry_before) {
     };
     // ADR 0008/0039: absolute-offset companion increment line (Go naming).
     ctx.config().runtime_offset_add_prefix = "runtimeState.Offset += int(";
+    ctx.config().subrange_offset_is_followed = true;
+    ctx.config().whole_input_type = "func(offset uint64, length int64) ([]byte, error)";
+    ctx.config().whole_input_init_wrapper = [](Context_Statement_ASSIGNMENT& ctx, Result runtime_state, std::string io) -> expected<Result> {
+        auto& strategy = ctx.config().io_strategy;
+        ctx.config().use_whole_input = true;
+        CodeWriter w;
+        if (!strategy.is_reader_writer()) {
+            w.writeln(runtime_state.to_writer(), ".WholeInput = brgenWholeBytes(", io, "[", offset_ref(io), ":])");
+            return w;
+        }
+        ctx.config().imports.insert("io");
+        if (!strategy.is_std_io()) {
+            // a bytes.Reader has all bytes
+            w.writeln(io, "Rest := make([]byte, ", io, ".Len())");
+            w.writeln("if _, err := ", io, ".ReadAt(", io, "Rest, ", io, ".Size()-int64(", io, ".Len())); err != nil && err != io.EOF {");
+            w.indent_writeln("return err");
+            w.writeln("}");
+            w.writeln(runtime_state.to_writer(), ".WholeInput = brgenWholeBytes(", io, "Rest)");
+            return w;
+        }
+        ctx.config().use_whole_reader = true;
+        w.writeln("// Some data is found by its offset, which can be before or after the current position.");
+        w.writeln("// So every byte that is read is kept, and reading goes ahead to that data: afterwards");
+        w.writeln("// a reader that is not an io.Seeker can be further than the end of the last field.");
+        w.writeln("whole := &brgenWholeReader{source: ", io, "}");
+        w.writeln("defer whole.giveBack()");
+        w.writeln(io, " = whole");
+        w.writeln(runtime_state.to_writer(), ".WholeInput = whole.at");
+        return w;
+    };
     ctx.config().runtime_offset_add_suffix = ")";
     ctx.config().expression_memoization_config.enable = true;
     ctx.config().expression_memoization_config.target_kinds = {
@@ -1272,7 +1322,7 @@ DEFINE_VISITOR(entry_before) {
     ctx.config().binary_op_custom = [](Context_Expression_BINARY_OP& bctx) -> expected<Result> {
         MAYBE(comparison, byte_sequence_comparison(bctx, true));
         if (!comparison) {
-            return pass;
+            return compute_with_offset(bctx);
         }
         const auto& left = comparison->left;
         const auto& right = comparison->right;

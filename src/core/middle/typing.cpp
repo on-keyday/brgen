@@ -8,6 +8,7 @@
 #include "size_eval.h"
 #include <core/ast/tool/compare.h>
 #include <core/ast/tool/constant.h>
+#include <core/ast/tool/source_text.h>
 #include <algorithm>
 #include <list>
 #include <memory>
@@ -22,6 +23,7 @@ namespace brgen::middle {
         std::shared_ptr<ast::Scope> current_global;
 
         std::unordered_set<ast::Ident*> recurse_detect;
+        std::unordered_set<ast::Function*> typing_member_functions;
 
         std::shared_ptr<ast::Type> unwrap_ident_type(const std::shared_ptr<ast::Type>& typ) {
             if (auto ident = ast::as<ast::IdentType>(typ)) {
@@ -1217,7 +1219,102 @@ namespace brgen::middle {
             }
         }
 
+        // the value of a plain_constant, which is less than 65 bits long
+        static std::string constant_text(__int128 value) {
+            const bool negative = value < 0;
+            return (negative ? "-" : "") + nums(std::uint64_t(negative ? -value : value));
+        }
+
+        // f32.from_bits(x) and x.to_bits(): the width of both types is the same
+        void typing_bit_cast(ast::BitCast* cast) {
+            typing_expr(cast->target);
+            cast->constant_level = cast->target->constant_level;
+            if (!cast->target->expr_type) {
+                warn_not_typed(cast);
+                return;
+            }
+            auto to = ast::as<ast::FloatType>(cast->expr_type);
+            if (!to) {
+                return;  // to_bits: the type was made from the one of the target
+            }
+            const auto bits = *to->bit_size;
+            const auto name = brgen::concat("f", nums(bits), ".from_bits()");
+            if (bits != 16 && bits != 32 && bits != 64) {
+                error(cast->loc, name, " is not supported; use f16, f32 or f64").report();
+            }
+            // the type of a constant is only as wide as its value
+            if (auto value = ast::tool::plain_constant(cast->target)) {
+                if (*value < 0 || *value >> bits != 0) {
+                    error(cast->target->loc, name, " takes a value of ", nums(bits), " bits, and ", constant_text(*value), " does not fit").report();
+                }
+                std::shared_ptr<ast::Type> type = std::make_shared<ast::IntType>(cast->loc, bits, ast::Endian::unspec, false);
+                int_type_fitting(cast->target->expr_type, type);
+                return;
+            }
+            const auto expected = brgen::concat("an unsigned integer of ", nums(bits), " bits");
+            auto from = ast::as<ast::IntType>(cast->target->expr_type);
+            if (!from) {
+                error(cast->target->loc, name, " takes ", expected, " but got ", ast::as<ast::FloatType>(cast->target->expr_type) ? "float type" : ast::node_type_to_string(cast->target->expr_type->node_type))
+                    .report();
+            }
+            if (from->is_signed || from->bit_size != bits) {
+                error(cast->target->loc, name, " takes ", expected, " but got ", from->is_signed ? "i" : "u", nums(*from->bit_size),
+                      "; write f", nums(bits), ".from_bits(u", nums(bits), "(", ast::tool::source_text(cast->target), "))")
+                    .report();
+            }
+        }
+
+        // replaces f32.from_bits(x) and x.to_bits() of a float x
+        bool replace_bit_cast(ast::Call* call, NodeReplacer base_node) {
+            auto selector = ast::as<ast::MemberAccess>(call->callee);
+            if (!selector) {
+                return false;
+            }
+            std::shared_ptr<ast::Expr> target;
+            std::shared_ptr<ast::Type> type;
+            const auto& name = selector->member->ident;
+            if (auto lit = ast::as<ast::TypeLiteral>(selector->target); lit && name == "from_bits") {
+                auto to = ast::as<ast::FloatType>(lit->type_literal);
+                if (!to) {
+                    return false;
+                }
+                if (to->endian != ast::Endian::unspec) {
+                    error(lit->loc, "the bits of a value have no byte order; write f", nums(*to->bit_size), ".from_bits(", call->arguments.size() == 1 ? ast::tool::source_text(call->arguments[0]) : "...", ")").report();
+                }
+                if (call->arguments.size() != 1) {
+                    error(call->loc, "from_bits expects 1 argument but got ", nums(call->arguments.size())).report();
+                }
+                target = call->arguments[0];
+                type = lit->type_literal;
+            }
+            else if (!lit && name == "to_bits") {
+                typing_expr(selector->target);
+                auto from = ast::as<ast::FloatType>(selector->target->expr_type);
+                if (!from) {
+                    return false;  // a function of a format, or an error
+                }
+                if (call->arguments.size() != 0) {
+                    error(call->loc, "to_bits expects no argument but got ", nums(call->arguments.size())).report();
+                }
+                target = selector->target;
+                type = std::make_shared<ast::IntType>(call->loc, *from->bit_size, ast::Endian::unspec, false);
+            }
+            else {
+                return false;
+            }
+            selector->member->usage = ast::IdentUsage::reference_builtin_fn;
+            auto cast = std::make_shared<ast::BitCast>(std::move(target), ast::cast_to<ast::Call>(base_node.to_node()));
+            cast->expr_type = std::move(type);
+            auto cast_ptr = cast.get();
+            base_node.replace(std::move(cast));
+            typing_bit_cast(cast_ptr);
+            return true;
+        }
+
         void typing_call(ast::Call* call, NodeReplacer base_node) {
+            if (replace_bit_cast(call, base_node)) {
+                return;
+            }
             typing_expr(call->callee);
             if (auto typ_lit = ast::as<ast::TypeLiteral>(call->callee)) {
                 call_to_cast(call, base_node, typ_lit);
@@ -1371,7 +1468,13 @@ namespace brgen::middle {
                     }
                     return;
                 }
+                else if (auto fn = ast::as<ast::Function>(stmt); fn && !typing_member_functions.insert(fn).second) {
+                    // The body of this function is being typed, and it reaches the function again.
+                    // The declared type is enough here.
+                    typing_object(fn->func_type);
+                }
                 else {
+                    const auto done = futils::helper::defer([&] { typing_member_functions.erase(fn); });
                     typing_object(stmt);
                 }
             }
@@ -1728,7 +1831,38 @@ namespace brgen::middle {
             or_cond->constant_level = level;
         }
 
+        // `lib.X`, where `X ::= ...` is at the top level of the file that lib is an import of
+        std::shared_ptr<ast::Ident> find_imported_constant(ast::MemberAccess* selector) {
+            typing_expr(selector->target);
+            auto type = ast::as<ast::StructType>(selector->target->expr_type);
+            auto import_ = type ? ast::as<ast::Import>(type->base.lock()) : nullptr;
+            if (!import_) {
+                return nullptr;
+            }
+            for (auto& element : import_->import_desc->elements) {
+                auto def = ast::as<ast::Binary>(element);
+                auto name = def && def->op == ast::BinaryOp::const_assign ? ast::as<ast::Ident>(def->left) : nullptr;
+                if (name && name->ident == selector->member->ident) {
+                    typing_expr(element);
+                    return ast::cast_to<ast::Ident>(def->left);
+                }
+            }
+            return nullptr;
+        }
+
         void typing_and_maybe_replace_member_access(ast::MemberAccess* selector, NodeReplacer base_node) {
+            if (auto constant = find_imported_constant(selector)) {
+                // the member is the same as `X` in the file that defines it
+                auto& member = selector->member;
+                member->base = constant;
+                member->usage = ast::IdentUsage::reference;
+                member->expr_type = constant->expr_type;
+                member->constant_level = constant->constant_level;
+                selector->base = constant;
+                selector->expr_type = constant->expr_type;
+                selector->constant_level = constant->constant_level;
+                return;
+            }
             typing_member_access(selector);
             if (base_node.place() == ast::NodeType::member_access) {
                 return;  // skip
@@ -1751,6 +1885,9 @@ namespace brgen::middle {
                     level = decide_constant_level(level, args->constant_level);
                 }
                 c->constant_level = level;
+            }
+            if (auto c = ast::as<ast::BitCast>(expr)) {
+                typing_bit_cast(c);
             }
             if (auto a = ast::as<ast::Available>(expr)) {
                 typing_expr(a->target, false);
@@ -1907,6 +2044,39 @@ namespace brgen::middle {
             return;
         }
 
+        // A value of a field (`k :u8(value)`) that got no type. resolve_io_operation does not look
+        // into the arguments of a field, so input.offset and the like are among them.
+        [[noreturn]] void report_untyped_field_value(const std::shared_ptr<ast::Expr>& arg) {
+            std::string builtin;
+            lexer::Loc loc = arg->loc;
+            auto find = [&](auto&& find, const std::shared_ptr<ast::Node>& node) -> void {
+                if (!node || !builtin.empty()) {
+                    return;
+                }
+                if (ast::as<ast::MemberAccess>(node)) {
+                    builtin = ast::tool::extract_name(node);
+                    if (!builtin.empty()) {
+                        loc = node->loc;
+                        return;
+                    }
+                }
+                ast::traverse(node, [&](auto&& child) {
+                    find(find, child);
+                });
+            };
+            find(find, arg);
+            if (builtin == "input.offset" || builtin == "input.bit_offset") {
+                error(loc, builtin, " cannot be used in a value of a field: decode compares the value after the field and encode before it, so the positions differ; compare it in a statement after the field, like `field == ", builtin, "`").report();
+            }
+            if (builtin.starts_with("config.")) {
+                error(loc, builtin, " cannot be used in a value of a field").report();
+            }
+            if (!builtin.empty()) {
+                error(loc, builtin, " cannot be used in a value of a field; compare it in a statement after the field").report();
+            }
+            error(loc, "the type of this value of a field is not decided").report();
+        }
+
         void typing_field(ast::Field* field) {
             typing_object(field->field_type);
 
@@ -2025,6 +2195,9 @@ namespace brgen::middle {
                 auto array_ty = ast::as<ast::ArrayType>(field->field_type);
                 for (auto& arg : args->arguments) {
                     auto& typ = arg->expr_type;
+                    if (!typ) {
+                        report_untyped_field_value(arg);
+                    }
                     int_type_fitting(field->field_type, typ);
                     literal_range_fitting(field->field_type, arg);
                     if (array_ty) {

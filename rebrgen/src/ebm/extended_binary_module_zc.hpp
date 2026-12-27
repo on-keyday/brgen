@@ -1175,12 +1175,16 @@ namespace ebm::zc {
         ENCODE_VECTOR_LENGTH = 0,
         SETTER_VECTOR_LENGTH = 1,
         ENCODE_INT_RANGE = 2,
+        ENCODE_FLOAT_RANGE = 3,
+        FLOAT_CAST_RANGE = 4,
     };
     constexpr const char* to_string(LengthCheckType e, bool origin_form = false) {
         switch(e) {
             case LengthCheckType::ENCODE_VECTOR_LENGTH: return origin_form ? "ENCODE_VECTOR_LENGTH":"ENCODE_VECTOR_LENGTH" ;
             case LengthCheckType::SETTER_VECTOR_LENGTH: return origin_form ? "SETTER_VECTOR_LENGTH":"SETTER_VECTOR_LENGTH" ;
             case LengthCheckType::ENCODE_INT_RANGE: return origin_form ? "ENCODE_INT_RANGE":"ENCODE_INT_RANGE" ;
+            case LengthCheckType::ENCODE_FLOAT_RANGE: return origin_form ? "ENCODE_FLOAT_RANGE":"ENCODE_FLOAT_RANGE" ;
+            case LengthCheckType::FLOAT_CAST_RANGE: return origin_form ? "FLOAT_CAST_RANGE":"FLOAT_CAST_RANGE" ;
         }
         return "";
     }
@@ -1197,6 +1201,12 @@ namespace ebm::zc {
         }
         if (str == "ENCODE_INT_RANGE") {
             return LengthCheckType::ENCODE_INT_RANGE;
+        }
+        if (str == "ENCODE_FLOAT_RANGE") {
+            return LengthCheckType::ENCODE_FLOAT_RANGE;
+        }
+        if (str == "FLOAT_CAST_RANGE") {
+            return LengthCheckType::FLOAT_CAST_RANGE;
         }
         return std::nullopt;
     }
@@ -1224,6 +1234,9 @@ namespace ebm::zc {
         RECURSIVE_STRUCT_TO_STRUCT = 17,
         FUNCTION_CAST = 18,
         OTHER = 19,
+        FLOAT_TO_INT = 20,
+        INT_TO_FLOAT = 21,
+        FLOAT_TO_FLOAT = 22,
     };
     constexpr const char* to_string(CastType e, bool origin_form = false) {
         switch(e) {
@@ -1247,6 +1260,9 @@ namespace ebm::zc {
             case CastType::RECURSIVE_STRUCT_TO_STRUCT: return origin_form ? "RECURSIVE_STRUCT_TO_STRUCT":"RECURSIVE_STRUCT_TO_STRUCT" ;
             case CastType::FUNCTION_CAST: return origin_form ? "FUNCTION_CAST":"FUNCTION_CAST" ;
             case CastType::OTHER: return origin_form ? "OTHER":"OTHER" ;
+            case CastType::FLOAT_TO_INT: return origin_form ? "FLOAT_TO_INT":"FLOAT_TO_INT" ;
+            case CastType::INT_TO_FLOAT: return origin_form ? "INT_TO_FLOAT":"INT_TO_FLOAT" ;
+            case CastType::FLOAT_TO_FLOAT: return origin_form ? "FLOAT_TO_FLOAT":"FLOAT_TO_FLOAT" ;
         }
         return "";
     }
@@ -1314,6 +1330,15 @@ namespace ebm::zc {
         }
         if (str == "OTHER") {
             return CastType::OTHER;
+        }
+        if (str == "FLOAT_TO_INT") {
+            return CastType::FLOAT_TO_INT;
+        }
+        if (str == "INT_TO_FLOAT") {
+            return CastType::INT_TO_FLOAT;
+        }
+        if (str == "FLOAT_TO_FLOAT") {
+            return CastType::FLOAT_TO_FLOAT;
         }
         return std::nullopt;
     }

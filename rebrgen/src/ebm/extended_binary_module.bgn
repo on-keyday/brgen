@@ -689,6 +689,8 @@ enum LengthCheckType:
     ENCODE_VECTOR_LENGTH
     SETTER_VECTOR_LENGTH
     ENCODE_INT_RANGE # an integer (or enum) written by encode must fit in the width of its field; expected_length is nil because the range follows from the type of the field
+    ENCODE_FLOAT_RANGE # a finite float written by encode must not become infinite in the width of its field; for a language that holds the field in a wider float. expected_length is nil
+    FLOAT_CAST_RANGE # a finite number that f32(x) or f16(x) converts must not become infinite. expected_length is nil. A setting of the generator can leave it out (native_float_cast)
 
 format LengthCheck: # marker statement for length check context (e.g., vector length check, string length check). Besides lengths, it also carries the range check of an integer written by encode
     target :ExpressionRef # Expression to check length of (e.g., vector or string)
@@ -811,8 +813,8 @@ enum CastType:
     INT_TO_ENUM
     USIZE_TO_INT
     INT_TO_USIZE
-    FLOAT_TO_INT_BIT
-    INT_TO_FLOAT_BIT
+    FLOAT_TO_INT_BIT # the bits of the float as an unsigned integer of the same width (f.to_bits(), and an IO of a float)
+    INT_TO_FLOAT_BIT # the float of these bits (f32.from_bits(x), and an IO of a float)
     VECTOR_TO_ARRAY
     ARRAY_TO_VECTOR
     INT_TO_VECTOR
@@ -827,6 +829,9 @@ enum CastType:
     RECURSIVE_STRUCT_TO_STRUCT
     FUNCTION_CAST # call source's cast function
     OTHER
+    FLOAT_TO_INT # the number, toward zero; it fits in the integer, or nothing could report that it does not (ADR 0058)
+    INT_TO_FLOAT # the nearest number, to even in the middle
+    FLOAT_TO_FLOAT # the nearest number, to even in the middle
 
 enum MergeMode:
     :u8

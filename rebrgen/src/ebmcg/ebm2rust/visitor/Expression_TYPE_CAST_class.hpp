@@ -45,6 +45,9 @@ DEFINE_VISITOR(Expression_TYPE_CAST) {
         auto call = ctx.type_cast_desc.cast_call();
         MAYBE(value, ctx.visit(call ? call->id : ctx.type_cast_desc.source_expr));
         MAYBE(type, ctx.visit(ctx.type));
+        if (is_mask_after_cast(ctx, *mask)) {
+            return CODE("((", value.to_writer(), " as ", type.to_writer(), ") & ", std::to_string(*mask), ")");
+        }
         return CODE("((", value.to_writer(), " & ", std::to_string(*mask), ") as ", type.to_writer(), ")");
     }
     auto source_expr = ctx.type_cast_desc.source_expr;
@@ -62,6 +65,14 @@ DEFINE_VISITOR(Expression_TYPE_CAST) {
         return CODE(source_expr_str.to_writer(), ".to_vec()");
     }
     MAYBE(target_type_str, ctx.visit(ctx.type));
+    MAYBE(float_constant, float_literal(ctx, "f32", "f64"));
+    if (float_constant) {
+        return CODE(*float_constant);
+    }
+    MAYBE(numeric, float_cast(ctx));
+    if (numeric && numeric->needs_rounding(32)) {
+        return CODE("brgen_to_f16(", source_expr_str.to_writer(), " as f64)");
+    }
     MAYBE(float_bits, float_field_bits(ctx));
     if (float_bits && float_bits->bits == 16) {
         return CODE(float_bits->to_float ? "brgen_f16_to_f32(" : "brgen_f32_to_f16(", source_expr_str.to_writer(), ")");

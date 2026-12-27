@@ -50,17 +50,33 @@ DEFINE_VISITOR(Expression_MEMBER_ACCESS_before) {
             mut_it != ctx.config().variant_mutable_contexts.end()) {
             is_mutable = mut_it->second;
         }
-        auto accessor = is_mutable ? ("get_mut_" + arm_lower) : ("get_" + arm_lower);
+        auto accessor = "." + (is_mutable ? ("get_mut_" + arm_lower) : ("get_" + arm_lower)) + "()";
         MAYBE(base, ctx.visit(ctx.base));
+        // No INIT_CHECK of this function has made sure of the arm (a condition reads a field of
+        // another union): a value built by hand may hold another one, and get_vN panics on it.
+        if (!ctx.config().variant_mutable_contexts.contains(get_id(*type_ref))) {
+            const auto* kind = ctx.get_field<"func_decl.kind">(ctx.config().current_function);
+            std::string failed;
+            if (kind && *kind == ebm::FunctionKind::PROPERTY_GETTER) {
+                failed = "return None";
+            }
+            else if (kind && (*kind == ebm::FunctionKind::ENCODE || *kind == ebm::FunctionKind::DECODE)) {
+                failed = "return Err(Error::AssertError(\"unexpected value\"))";
+            }
+            if (!failed.empty()) {
+                base = CODE("(match &", base.to_writer(), " { ", ctx.config().variant_prefix, std::to_string(get_id(base_expr.body.type)), "::V", std::to_string(variant_index), "(x) => x, _ => ", failed, " })");
+                accessor.clear();
+            }
+        }
         // Composite bit-field inside a variant arm: call the arm's getter method
         // (emitted on the arm's own impl) instead of the folded-away field.
         if (auto comp = ebm2rust::get_composite_field(ctx, ctx.member)) {
             MAYBE(member_ident, ctx.identifier(ctx.member));
             std::string g = std::string(member_ident) + (ebm2rust::composite_is_single_bit(ctx, comp) ? "_raw" : "");
-            return CODE(base.to_writer(), ".", accessor, "()", ".", g, "()");
+            return CODE(base.to_writer(), accessor, ".", g, "()");
         }
         MAYBE(member_code, ctx.visit(ctx.member));
-        return CODE(base.to_writer(), ".", accessor, "()", ".", member_code.to_writer());
+        return CODE(base.to_writer(), accessor, ".", member_code.to_writer());
     }
     // Composite bit-field read → getter call `base.field()` (u1 uses the
     // internal `_raw` u8 accessor; the bool form is the public API).

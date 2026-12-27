@@ -17,11 +17,50 @@ format ResponseLine:
     reason :[..]u8
     :"\r\n"
 
+# field-line = field-name ":" OWS field-value OWS, and the CRLF after it
 format Field:
-    name :[..]u8
-    :": "
-    value :[..]u8
-    :"\r\n"
+    name :[]u8
+    ows :[]u8 # spaces and tabs in front of the value
+    value :[]u8 # with the spaces and tabs after it, if any
+
+    fn decode():
+        for:
+            c := input.get(u8)
+            if c == ':':
+                break
+            c != '\r' && c != '\n'
+            name[name.length] = c
+        cr := false
+        for:
+            c := input.get(u8)
+            if cr:
+                if c == '\n':
+                    break
+                value[value.length] = '\r'
+                cr = false
+            if c == '\r':
+                cr = true
+            elif value.length == 0 && (c == ' ' || c == '\t'):
+                ows[ows.length] = c
+            else:
+                value[value.length] = c
+
+    fn encode():
+        for i in name.length:
+            name[i] != ':' && name[i] != '\r' && name[i] != '\n'
+            output.put(name[i])
+        output.put(u8(':'))
+        for i in ows.length:
+            ows[i] == ' ' || ows[i] == '\t'
+            output.put(ows[i])
+        if value.length > 0:
+            value[0] != ' ' && value[0] != '\t'
+        for i in value.length:
+            if i > 0 && value[i] == '\n':
+                value[i - 1] != '\r'
+            output.put(value[i])
+        output.put(u8('\r'))
+        output.put(u8('\n'))
 
 format RequestHeader:
     line :RequestLine
@@ -53,19 +92,35 @@ fn parseHexSize(s :[]u8) -> u64:
             break
     return result
 
+# chunk-size is one or more hex digits; spaces, tabs or ';' start the extensions.
+fn isChunkSize(s :[]u8) -> bool:
+    digits := u64(0)
+    for i in s.length:
+        c := s[i]
+        if (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F'):
+            digits = digits + 1
+        else:
+            return digits > 0 && digits <= 16 && (c == ';' || c == ' ' || c == '\t')
+    return digits > 0 && digits <= 16
+
 format ChunkSize:
     # ASCII-hex size, optionally followed by ";chunk-extensions" per RFC 9112 §7.1.1.
     hex_ascii :[..]u8
     :"\r\n"
+    isChunkSize(hex_ascii) == true
 
 format Chunk:
     size :ChunkSize
     data :[parseHexSize(size.hex_ascii)]u8
-    :"\r\n"
+    if parseHexSize(size.hex_ascii) == 0:
+        # the last chunk has no data, but the trailer section of the body
+        trailer :[..]Field
+        :"\r\n"
+    else:
+        :"\r\n"
 
 format ChunkedBody:
-    # Reads chunks until a size-0 chunk is seen. Trailer fields (§7.1.2) after the 0-size chunk
-    # are out-of-scope; the trailing CRLF is consumed by the 0-size Chunk's data/CRLF pair.
+    # Reads chunks until a size-0 chunk is seen, which has the trailer fields (§7.1.2) and the final CRLF.
     chunks :[]Chunk
 
     fn decode():
@@ -74,3 +129,9 @@ format ChunkedBody:
             chunks[chunks.length] = c
             if parseHexSize(<Chunk>(c).size.hex_ascii) == 0:
                 break
+
+    fn encode():
+        chunks.length > 0
+        for i in chunks.length:
+            (parseHexSize(chunks[i].size.hex_ascii) == 0) == (i == chunks.length - 1)
+            output.put(chunks[i])

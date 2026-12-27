@@ -1,5 +1,6 @@
 /*license*/
 #include "ebm/extended_binary_module.hpp"
+#include "../convert/float.hpp"
 #include "ebmgen/convert/helper.hpp"
 #include "transform.hpp"
 #include <testutil/timer.h>
@@ -162,7 +163,7 @@ namespace ebmgen {
         ebm::TypeRef type;
         size_t bit_offset = 0;  // from the first bit of the struct
         size_t bit_size = 0;
-        // the ENCODE_INT_RANGE check that the struct's own encode does before writing
+        // the ENCODE_INT_RANGE or ENCODE_FLOAT_RANGE check that the struct's own encode does before writing
         // the field; the group repeats it on `target` before it writes anything
         std::optional<ebm::StatementRef> range_check;
     };
@@ -223,10 +224,11 @@ namespace ebmgen {
             if (stmt.body.kind == ebm::StatementKind::RETURN || stmt.body.kind == ebm::StatementKind::ENDIAN_VARIABLE) {
                 return {};
             }
-            // The check that an integer fits its width, made just before the field is written.
+            // The check that a number fits its width, made just before the field is written.
             // It is not dropped: the group makes it again on the field reached through the
             // struct (load_group_bits). Any other length check is refused as before.
-            if (auto check = stmt.body.length_check(); check && write && check->length_check_type == ebm::LengthCheckType::ENCODE_INT_RANGE && !pending_range_check) {
+            if (auto check = stmt.body.length_check(); check && write && !pending_range_check &&
+                                                       (check->length_check_type == ebm::LengthCheckType::ENCODE_INT_RANGE || check->length_check_type == ebm::LengthCheckType::ENCODE_FLOAT_RANGE)) {
                 pending_range_check = ref;
                 return {};
             }
@@ -344,6 +346,9 @@ namespace ebmgen {
         MAYBE(value_type_body, tctx.type_repository().get(value_type));
         const bool is_signed = value_type_body.body.kind == ebm::TypeKind::INT;
         auto name = packed_field_name(tctx, from_weak(check.related_field));
+        if (value_type_body.body.kind == ebm::TypeKind::FLOAT) {
+            return make_float_range_check(ctx, value, value_type, field.bit_size, from_weak(check.related_field), name, function);
+        }
         return make_int_range_check(ctx, value, value_type, field.bit_size, is_signed, from_weak(check.related_field), name, function);
     }
 
@@ -375,7 +380,7 @@ namespace ebmgen {
         auto& ctx = tctx.tctx.context();
         MAYBE(fields, packed_fields(tctx, io_, bit_size, false));
         if (fields.empty()) {
-            EBM_CAST(casted, io_.data_type, unsigned_t, value);
+            EBM_BITS_CAST(casted, io_.data_type, unsigned_t, value);
             EBM_ASSIGNMENT(assign, io_.target, casted);
             return assign;
         }
@@ -387,7 +392,7 @@ namespace ebmgen {
             EBM_BINARY_OP(shifted, ebm::BinaryOp::right_shift, unsigned_t, value, shift);
             EBM_BINARY_OP(masked, ebm::BinaryOp::bit_and, unsigned_t, shifted, mask);
             EBM_CAST(narrowed, field_unsigned_t, unsigned_t, masked);
-            EBM_CAST(casted, field.type, field_unsigned_t, narrowed);
+            EBM_BITS_CAST(casted, field.type, field_unsigned_t, narrowed);
             EBM_ASSIGNMENT(assign, field.target, casted);
             append(block, assign);
         }
@@ -401,7 +406,7 @@ namespace ebmgen {
         auto& ctx = tctx.tctx.context();
         MAYBE(fields, packed_fields(tctx, io_, bit_size, true));
         if (fields.empty()) {
-            EBM_CAST(casted, unsigned_t, io_.data_type, io_.target);
+            EBM_BITS_CAST(casted, unsigned_t, io_.data_type, io_.target);
             return casted;
         }
         // every field is checked before any bit of the struct is put together
@@ -417,7 +422,7 @@ namespace ebmgen {
             EBMU_UINT_TYPE(field_unsigned_t, field.bit_size);
             EBMU_INT_LITERAL(shift, packed_shift(field, io_, bit_size));
             MAYBE(mask, get_max_value_expr(ctx, field_unsigned_t));
-            EBM_CAST(as_unsigned, field_unsigned_t, field.type, field.target);
+            EBM_BITS_CAST(as_unsigned, field_unsigned_t, field.type, field.target);
             EBM_CAST(widened, unsigned_t, field_unsigned_t, as_unsigned);
             // a value out of the range of the field must not reach the next one
             EBM_BINARY_OP(masked, ebm::BinaryOp::bit_and, unsigned_t, widened, mask);

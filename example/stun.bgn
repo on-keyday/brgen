@@ -53,6 +53,7 @@ format Attribute:
             message_integrity :MessageIntegrity(input = input.subrange(length))
         ..:
             data :[length]u8
+    padding :[(4 - length % 4) % 4]u8 # RFC 8489 14: not included in length
 
 format MappedAddress:
     padding :u8
@@ -71,6 +72,7 @@ format ErrorCode:
     reserved :u22
     class :u3
     number :u7
+    reason_phrase :[..]u8 # RFC 8489 14.8: UTF-8
 
 format UserName:
     name :[..]u8

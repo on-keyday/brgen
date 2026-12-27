@@ -15,7 +15,8 @@ format TableDumpV4:
     view_number :u16
     sequence_number :u16
     prefix :[4]u8
-    prefix_length :u8
+    prefix_length :u8 # in bits
+    prefix_length <= 32
     status :u8
     originated_time :u32
     peer_ip :[4]u8
@@ -27,7 +28,8 @@ format TableDumpV6:
     view_number :u16
     sequence_number :u16
     prefix :[16]u8
-    prefix_length :u8
+    prefix_length :u8 # in bits
+    prefix_length <= 128
     status :u8
     originated_time :u32
     peer_ip :[16]u8
@@ -59,14 +61,15 @@ format PeerEntry:
 format AfiSpecificRIB:
     sequence_number :u32
     prefix_length :u8 # in bits
+    prefix_length <= 128
     prefix_length_in_bytes ::= (prefix_length + 7) / 8
     prefix :[prefix_length_in_bytes]u8
     entry_count :u16
     entries :[entry_count]RIBEntry
 
 format ReachabilityInfo:
-    prefix_length :u8
-    prefix_length_in_bytes ::= (prefix_length + 7) / 8
+    prefix_length :u8 # in bits
+    prefix_length_in_bytes ::= (u16(prefix_length) + 7) / 8
     prefix :[prefix_length_in_bytes]u8
 
 format GenericRIB:
@@ -88,6 +91,7 @@ format BGP4MPStateChange:
     local_as :u16
     interface_index :u16
     address_family :u16
+    address_family == 1 || address_family == 2 # IPv4, IPv6
     if address_family == 1:
         peer_ip :[4]u8
         local_ip :[4]u8
@@ -102,6 +106,7 @@ format BGP4MPMessage:
     local_as :u16
     interface_index :u16
     address_family :u16
+    address_family == 1 || address_family == 2 # IPv4, IPv6
     if address_family == 1:
         peer_ip :[4]u8
         local_ip :[4]u8
@@ -115,6 +120,7 @@ format BGP4MPMessageAs4:
     local_as :u32
     interface_index :u16
     address_family :u16
+    address_family == 1 || address_family == 2 # IPv4, IPv6
     if address_family == 1:
         peer_ip :[4]u8
         local_ip :[4]u8
@@ -128,6 +134,7 @@ format BGP4MPStateChangeAs4:
     local_as :u32
     interface_index :u16
     address_family :u16
+    address_family == 1 || address_family == 2 # IPv4, IPv6
     if address_family == 1:
         peer_ip :[4]u8
         local_ip :[4]u8
@@ -139,6 +146,7 @@ format BGP4MPStateChangeAs4:
 
 format OSPFv3Type:
     address_family :u16
+    address_family == 1 || address_family == 2 # IPv4, IPv6
     if address_family == 1:
         remote_ip :[4]u8
         local_ip :[4]u8
@@ -146,6 +154,45 @@ format OSPFv3Type:
         remote_ip :[16]u8
         local_ip :[16]u8
     message_content :[..]u8
+
+# A whole record: the common header, the microseconds of the _ET types (Section 3)
+# and the message (Section 4). The length includes the microseconds.
+format MRTRecord:
+    header :MRTHeader
+    extended ::= header.type == TypeCode.BGP4MP_ET || header.type == TypeCode.ISIS_ET || header.type == TypeCode.OSPFv3_ET
+    if extended:
+        header.length >= 4
+        microsecond_timestamp :u32
+    message_length ::= extended ? header.length - 4 : header.length
+    match header.type:
+        TypeCode.OSPFv2 => ospfv2 :OSPFv2Type(input = input.subrange(message_length))
+        TypeCode.TableDump:
+            match header.subtype:
+                1 => table_dump_v4 :TableDumpV4(input = input.subrange(message_length))
+                2 => table_dump_v6 :TableDumpV6(input = input.subrange(message_length))
+                .. => unknown :[message_length]u8
+        TypeCode.TableDumpV2:
+            match header.subtype:
+                1 => peer_index_table :PeerIndexTable(input = input.subrange(message_length))
+                2, 3: # RIB_IPV4_UNICAST, RIB_IPV4_MULTICAST
+                    rib_ipv4 :AfiSpecificRIB(input = input.subrange(message_length))
+                    rib_ipv4.prefix_length <= 32
+                4, 5: # RIB_IPV6_UNICAST, RIB_IPV6_MULTICAST
+                    rib_ipv6 :AfiSpecificRIB(input = input.subrange(message_length))
+                6 => rib_generic :GenericRIB(input = input.subrange(message_length))
+                .. => unknown :[message_length]u8
+        TypeCode.BGP4MP, TypeCode.BGP4MP_ET:
+            match header.subtype:
+                0 => state_change :BGP4MPStateChange(input = input.subrange(message_length))
+                1, 6: # BGP4MP_MESSAGE, BGP4MP_MESSAGE_LOCAL
+                    message :BGP4MPMessage(input = input.subrange(message_length))
+                4, 7: # BGP4MP_MESSAGE_AS4, BGP4MP_MESSAGE_AS4_LOCAL
+                    message_as4 :BGP4MPMessageAs4(input = input.subrange(message_length))
+                5 => state_change_as4 :BGP4MPStateChangeAs4(input = input.subrange(message_length))
+                .. => unknown :[message_length]u8
+        TypeCode.ISIS, TypeCode.ISIS_ET => isis_pdu :[message_length]u8
+        TypeCode.OSPFv3, TypeCode.OSPFv3_ET => ospfv3 :OSPFv3Type(input = input.subrange(message_length))
+        .. => unknown :[message_length]u8
 
 enum TypeCode:
     :u16

@@ -69,7 +69,8 @@ DEFINE_VISITOR(Statement_FUNCTION_DECL) {
             append_param(std::string(param_name) + ": \"" + param_type_str.to_string() + "| None\" = None");
         }
         else {
-            append_param(std::string(param_name) + ": \"" + param_type_str.to_string() + "\"");
+            // no parameter without a default can follow a state variable, which has one
+            append_param(std::string(param_name) + ": \"" + param_type_str.to_string() + (state_params.empty() ? "\"" : "| None\" = None"));
         }
     }
 

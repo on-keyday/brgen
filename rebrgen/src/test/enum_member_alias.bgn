@@ -11,3 +11,24 @@ format EnumMemberAlias:
         value :u16
     if kind == Kind.after:
         rest :[2]u8
+
+# Members with the same value that do not name each other. The first one names the value.
+enum Flags:
+    :u8
+    first = 1
+    also_first = 0x01
+    computed = 1 << 0
+    named = also_first
+    four = 1 << 2
+    also_four = 4
+    masked = 7 & 4
+    five = 4 | 1
+
+format EnumSameValue:
+    flags :Flags
+    if flags == Flags.also_first:
+        value :u16
+    if flags == Flags.masked:
+        rest :[2]u8
+    if flags == Flags.five:
+        last :[3]u8

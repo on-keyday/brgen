@@ -20,7 +20,12 @@
   ["FieldByField", "1abc", {"k": 1, "w": 2748}],
   ["WrongWidth", null, "do not add up to the width of config.type"],
   ["BranchOffOrder", null, "would not follow both input.endian and input.bit_order"],
-  ["BranchOtherOrder", null, "would not follow the byte order of config.type"],
+  ["BranchOtherOrder", "0100", {"k": 1}],
+  ["BranchOtherOrder", "000007", {"k": 0, "v": 7}],
+  ["BranchFieldOrder", null, "would not follow the byte order of config.type"],
+  ["BothOrders", null, "config.type and input.endian both give a byte order"],
   ["FieldWithOrder", null, "a field has a byte order of its own"],
-  ["InGroup", null, "a format in the group has config.type"]
+  ["InGroup", null, "a format in the group has config.type"],
+    ["Spelled", "010002030000040500", {"k": 1, "n": 2, "xs": [3, 1024], "b": 5}],
+    ["SpelledUntouched", "0100", {"k": 256}]
 ]

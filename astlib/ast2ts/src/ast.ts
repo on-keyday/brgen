@@ -2,10 +2,10 @@
 
 export namespace ast2ts {
 
-export type NodeType = "program" | "comment" | "comment_group" | "field_argument" | "expr" | "binary" | "unary" | "cond" | "ident" | "call" | "if" | "member_access" | "paren" | "index" | "match" | "range" | "identity" | "tmp_var" | "import" | "cast" | "available" | "specify_order" | "explicit_error" | "io_operation" | "or_cond" | "sizeof_" | "bad_expr" | "stmt" | "loop" | "indent_block" | "scoped_statement" | "match_branch" | "union_candidate" | "return" | "break" | "continue" | "assert" | "implicit_yield" | "metadata" | "test" | "type" | "int_type" | "float_type" | "ident_type" | "int_literal_type" | "str_literal_type" | "regex_literal_type" | "void_type" | "bool_type" | "array_type" | "function_type" | "struct_type" | "struct_union_type" | "union_type" | "range_type" | "enum_type" | "meta_type" | "optional_type" | "generic_type" | "literal" | "int_literal" | "bool_literal" | "str_literal" | "regex_literal" | "char_literal" | "type_literal" | "special_literal" | "member" | "field" | "format" | "state" | "enum" | "enum_member" | "function" | "type_parameter";
+export type NodeType = "program" | "comment" | "comment_group" | "field_argument" | "expr" | "binary" | "unary" | "cond" | "ident" | "call" | "if" | "member_access" | "paren" | "index" | "match" | "range" | "identity" | "tmp_var" | "import" | "cast" | "available" | "specify_order" | "explicit_error" | "io_operation" | "or_cond" | "sizeof_" | "bit_cast" | "bad_expr" | "stmt" | "loop" | "indent_block" | "scoped_statement" | "match_branch" | "union_candidate" | "return" | "break" | "continue" | "assert" | "implicit_yield" | "metadata" | "test" | "type" | "int_type" | "float_type" | "ident_type" | "int_literal_type" | "str_literal_type" | "regex_literal_type" | "void_type" | "bool_type" | "array_type" | "function_type" | "struct_type" | "struct_union_type" | "union_type" | "range_type" | "enum_type" | "meta_type" | "optional_type" | "generic_type" | "literal" | "int_literal" | "bool_literal" | "str_literal" | "regex_literal" | "char_literal" | "type_literal" | "special_literal" | "member" | "field" | "format" | "state" | "enum" | "enum_member" | "function" | "type_parameter";
 
 export function isNodeType(obj: any): obj is NodeType {
-	return obj && typeof obj === 'string' && (obj === "program" || obj === "comment" || obj === "comment_group" || obj === "field_argument" || obj === "expr" || obj === "binary" || obj === "unary" || obj === "cond" || obj === "ident" || obj === "call" || obj === "if" || obj === "member_access" || obj === "paren" || obj === "index" || obj === "match" || obj === "range" || obj === "identity" || obj === "tmp_var" || obj === "import" || obj === "cast" || obj === "available" || obj === "specify_order" || obj === "explicit_error" || obj === "io_operation" || obj === "or_cond" || obj === "sizeof_" || obj === "bad_expr" || obj === "stmt" || obj === "loop" || obj === "indent_block" || obj === "scoped_statement" || obj === "match_branch" || obj === "union_candidate" || obj === "return" || obj === "break" || obj === "continue" || obj === "assert" || obj === "implicit_yield" || obj === "metadata" || obj === "test" || obj === "type" || obj === "int_type" || obj === "float_type" || obj === "ident_type" || obj === "int_literal_type" || obj === "str_literal_type" || obj === "regex_literal_type" || obj === "void_type" || obj === "bool_type" || obj === "array_type" || obj === "function_type" || obj === "struct_type" || obj === "struct_union_type" || obj === "union_type" || obj === "range_type" || obj === "enum_type" || obj === "meta_type" || obj === "optional_type" || obj === "generic_type" || obj === "literal" || obj === "int_literal" || obj === "bool_literal" || obj === "str_literal" || obj === "regex_literal" || obj === "char_literal" || obj === "type_literal" || obj === "special_literal" || obj === "member" || obj === "field" || obj === "format" || obj === "state" || obj === "enum" || obj === "enum_member" || obj === "function" || obj === "type_parameter")
+	return obj && typeof obj === 'string' && (obj === "program" || obj === "comment" || obj === "comment_group" || obj === "field_argument" || obj === "expr" || obj === "binary" || obj === "unary" || obj === "cond" || obj === "ident" || obj === "call" || obj === "if" || obj === "member_access" || obj === "paren" || obj === "index" || obj === "match" || obj === "range" || obj === "identity" || obj === "tmp_var" || obj === "import" || obj === "cast" || obj === "available" || obj === "specify_order" || obj === "explicit_error" || obj === "io_operation" || obj === "or_cond" || obj === "sizeof_" || obj === "bit_cast" || obj === "bad_expr" || obj === "stmt" || obj === "loop" || obj === "indent_block" || obj === "scoped_statement" || obj === "match_branch" || obj === "union_candidate" || obj === "return" || obj === "break" || obj === "continue" || obj === "assert" || obj === "implicit_yield" || obj === "metadata" || obj === "test" || obj === "type" || obj === "int_type" || obj === "float_type" || obj === "ident_type" || obj === "int_literal_type" || obj === "str_literal_type" || obj === "regex_literal_type" || obj === "void_type" || obj === "bool_type" || obj === "array_type" || obj === "function_type" || obj === "struct_type" || obj === "struct_union_type" || obj === "union_type" || obj === "range_type" || obj === "enum_type" || obj === "meta_type" || obj === "optional_type" || obj === "generic_type" || obj === "literal" || obj === "int_literal" || obj === "bool_literal" || obj === "str_literal" || obj === "regex_literal" || obj === "char_literal" || obj === "type_literal" || obj === "special_literal" || obj === "member" || obj === "field" || obj === "format" || obj === "state" || obj === "enum" || obj === "enum_member" || obj === "function" || obj === "type_parameter")
 }
 
 export const TokenTag = {
@@ -353,6 +353,7 @@ export function isNode(obj: any): obj is Node {
 	if (isIoOperation(obj)) return true;
 	if (isOrCond(obj)) return true;
 	if (isSizeof(obj)) return true;
+	if (isBitCast(obj)) return true;
 	if (isBadExpr(obj)) return true;
 	if (isLoop(obj)) return true;
 	if (isIndentBlock(obj)) return true;
@@ -428,6 +429,7 @@ export function isExpr(obj: any): obj is Expr {
 	if (isIoOperation(obj)) return true;
 	if (isOrCond(obj)) return true;
 	if (isSizeof(obj)) return true;
+	if (isBitCast(obj)) return true;
 	if (isBadExpr(obj)) return true;
 	if (isIntLiteral(obj)) return true;
 	if (isBoolLiteral(obj)) return true;
@@ -782,6 +784,15 @@ export interface Sizeof extends Expr {
 
 export function isSizeof(obj: any): obj is Sizeof {
 	return obj && typeof obj === 'object' && typeof obj?.node_type === 'string' && obj.node_type === "sizeof_"
+}
+
+export interface BitCast extends Expr {
+	base: Call|null;
+	target: Expr|null;
+}
+
+export function isBitCast(obj: any): obj is BitCast {
+	return obj && typeof obj === 'object' && typeof obj?.node_type === 'string' && obj.node_type === "bit_cast"
 }
 
 export interface BadExpr extends Expr {
@@ -1714,6 +1725,18 @@ export function parseAST(obj: JsonAst): ParseResult {
 				base: null,
 				target: null,
 				evaluated_value: null,
+			}
+			c.node.push(n);
+			break;
+		}
+		case "bit_cast": {
+			const n :BitCast = {
+				node_type: "bit_cast",
+				loc: on.loc,
+				expr_type: null,
+				constant_level: ConstantLevel.unknown,
+				base: null,
+				target: null,
 			}
 			c.node.push(n);
 			break;
@@ -3332,6 +3355,39 @@ export function parseAST(obj: JsonAst): ParseResult {
 				throw new Error('invalid node list at Sizeof::evaluated_value');
 			}
 			n.evaluated_value = on.body.evaluated_value;
+			break;
+		}
+		case "bit_cast": {
+			const n :BitCast = cnode as BitCast;
+			if (on.body?.expr_type !== null && typeof on.body?.expr_type !== 'number') {
+				throw new Error('invalid node list at BitCast::expr_type');
+			}
+			const tmpexpr_type = on.body.expr_type === null ? null : c.node[on.body.expr_type];
+			if (!(tmpexpr_type === null || isType(tmpexpr_type))) {
+				throw new Error('invalid node list at BitCast::expr_type');
+			}
+			n.expr_type = tmpexpr_type;
+			const tmpconstant_level = on.body?.constant_level;
+			if (!isConstantLevel(tmpconstant_level)) {
+				throw new Error('invalid node list at BitCast::constant_level');
+			}
+			n.constant_level = tmpconstant_level;
+			if (on.body?.base !== null && typeof on.body?.base !== 'number') {
+				throw new Error('invalid node list at BitCast::base');
+			}
+			const tmpbase = on.body.base === null ? null : c.node[on.body.base];
+			if (!(tmpbase === null || isCall(tmpbase))) {
+				throw new Error('invalid node list at BitCast::base');
+			}
+			n.base = tmpbase;
+			if (on.body?.target !== null && typeof on.body?.target !== 'number') {
+				throw new Error('invalid node list at BitCast::target');
+			}
+			const tmptarget = on.body.target === null ? null : c.node[on.body.target];
+			if (!(tmptarget === null || isExpr(tmptarget))) {
+				throw new Error('invalid node list at BitCast::target');
+			}
+			n.target = tmptarget;
 			break;
 		}
 		case "bad_expr": {
@@ -5347,6 +5403,13 @@ export function getChildCount(node: Node): number {
      const n :Sizeof = node as Sizeof;
 		return  + (n.expr_type === null ? 0 : 1) + (n.base === null ? 0 : 1) + (n.target === null ? 0 : 1);
 	}
+	case "bit_cast": {
+     if (!isBitCast(node)) {
+	    return 0;
+     }
+     const n :BitCast = node as BitCast;
+		return  + (n.expr_type === null ? 0 : 1) + (n.base === null ? 0 : 1) + (n.target === null ? 0 : 1);
+	}
 	case "bad_expr": {
      if (!isBadExpr(node)) {
 	    return 0;
@@ -6270,6 +6333,31 @@ export function walk(node: Node, fn: VisitFn<Node>) {
 				break;
 			}
 			const n :Sizeof = node as Sizeof;
+			if (n.expr_type !== null) {
+				const result = fn(fn, n.expr_type);
+				if (result === false) {
+					return;
+				}
+			}
+			if (n.base !== null) {
+				const result = fn(fn, n.base);
+				if (result === false) {
+					return;
+				}
+			}
+			if (n.target !== null) {
+				const result = fn(fn, n.target);
+				if (result === false) {
+					return;
+				}
+			}
+			break;
+		}
+		case "bit_cast": {
+			if (!isBitCast(node)) {
+				break;
+			}
+			const n :BitCast = node as BitCast;
 			if (n.expr_type !== null) {
 				const result = fn(fn, n.expr_type);
 				if (result === false) {
@@ -7674,6 +7762,31 @@ export async function walkAsync(node: Node, fn: VisitFnAsync<Node>) {
 				break;
 			}
 			const n :Sizeof = node as Sizeof;
+			if (n.expr_type !== null) {
+				const result = await fn(fn, n.expr_type);
+				if (result === false) {
+					return;
+				}
+			}
+			if (n.base !== null) {
+				const result = await fn(fn, n.base);
+				if (result === false) {
+					return;
+				}
+			}
+			if (n.target !== null) {
+				const result = await fn(fn, n.target);
+				if (result === false) {
+					return;
+				}
+			}
+			break;
+		}
+		case "bit_cast": {
+			if (!isBitCast(node)) {
+				break;
+			}
+			const n :BitCast = node as BitCast;
 			if (n.expr_type !== null) {
 				const result = await fn(fn, n.expr_type);
 				if (result === false) {

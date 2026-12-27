@@ -337,9 +337,32 @@ namespace ebm2c {
             if (!decode || decode->arguments.container.empty()) {
                 return ebmgen::unexpect_error("the decode of a format with a state is not a call");
             }
-            for (auto& arg_ref : decode->arguments.container | std::views::drop(1)) {  // the first one is the input
-                MAYBE(arg, ctx.visit(arg_ref));
+            // The free function has the parameters of encode. decode can also have a runtime state
+            // (it reads input.offset or the like) where encode has none.
+            auto is_runtime_state = [&](ebm::StatementRef param) {
+                auto decl = ctx.template get_field<"param_decl">(param);
+                return decl && decl->is_runtime_state();
+            };
+            const bool free_has_runtime_state = std::ranges::any_of(encoder.params.container, is_runtime_state);
+            MAYBE(decoder, ctx.template get_field<"func_decl">(*decl.decode_fn()));
+            const auto& args = decode->arguments.container;
+            const auto& params = decoder.params.container;
+            if (args.size() != params.size()) {
+                return ebmgen::unexpect_error("the call of a decode has {} arguments for {} parameters", args.size(), params.size());
+            }
+            bool runtime_state_given = false;
+            for (size_t i = 1; i < args.size(); i++) {  // the first one is the input
+                if (is_runtime_state(params[i])) {
+                    if (!free_has_runtime_state) {
+                        continue;
+                    }
+                    runtime_state_given = true;
+                }
+                MAYBE(arg, ctx.visit(args[i]));
                 call += ", " + arg.to_string();
+            }
+            if (free_has_runtime_state && !runtime_state_given) {
+                return ebmgen::unexpect_error("{}_free_impl needs a runtime state, which decode does not have", ctx.identifier(tmp.struct_id));
             }
         }
         return call + ");";

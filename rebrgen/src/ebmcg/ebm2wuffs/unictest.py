@@ -112,7 +112,7 @@ typedef wuffs_%PKG%__%FORMAT% PkgStruct;
 
 int main(int argc, char* argv[]) {
     if (argc < 3) {
-        fprintf(stderr, "usage: %s <input> <output>\n", argv[0]);
+        fprintf(stderr, "usage: %s <input> <output> [chunked]\n", argv[0]);
         return 1;
     }
     FILE* fin = fopen(argv[1], "rb");
@@ -126,10 +126,26 @@ int main(int argc, char* argv[]) {
     }
     fclose(fin);
 
-    // src: the whole input, closed (no more bytes will arrive).
-    wuffs_base__io_buffer src = wuffs_base__make_io_buffer(
-        wuffs_base__make_slice_u8(in_buf, (size_t)in_len),
-        wuffs_base__make_io_buffer_meta((size_t)in_len, 0, 0, true));
+    // src: by default the whole input, closed (no more bytes will arrive).
+    // With "chunked" the input arrives one byte at each `$short read`, and the
+    // buffer is compacted before each byte, as a caller that streams the input
+    // would do: what the decoder read is dropped, and positions taken from the
+    // buffer (not position()) move. The decoder must give the same tokens.
+    int chunked = argc >= 4 && strcmp(argv[3], "chunked") == 0;
+    uint8_t* src_buf = (uint8_t*)malloc(in_len ? (size_t)in_len : 1);
+    size_t fed = 0;
+    wuffs_base__io_buffer src;
+    if (chunked) {
+        src = wuffs_base__make_io_buffer(
+            wuffs_base__make_slice_u8(src_buf, (size_t)in_len),
+            wuffs_base__make_io_buffer_meta(0, 0, 0, in_len == 0));
+    } else {
+        memcpy(src_buf, in_buf, (size_t)in_len);
+        fed = (size_t)in_len;
+        src = wuffs_base__make_io_buffer(
+            wuffs_base__make_slice_u8(src_buf, (size_t)in_len),
+            wuffs_base__make_io_buffer_meta((size_t)in_len, 0, 0, true));
+    }
 
     wuffs_base__token tok_array[4096];
     wuffs_base__token_buffer dst = wuffs_base__make_token_buffer(
@@ -166,6 +182,12 @@ int main(int argc, char* argv[]) {
         wuffs_base__token_buffer__compact(&dst);
         if (wuffs_base__status__is_ok(&st)) { break; }
         if (st.repr == wuffs_base__suspension__short_write) { continue; }
+        if (st.repr == wuffs_base__suspension__short_read && fed < (size_t)in_len) {
+            wuffs_base__io_buffer__compact(&src);
+            src.data.ptr[src.meta.wi++] = in_buf[fed++];
+            src.meta.closed = fed == (size_t)in_len;
+            continue;
+        }
         if (st.repr == wuffs_base__suspension__short_read) {
             fprintf(stderr, "unexpected short read (src closed)\n");
             return 10;
@@ -200,6 +222,9 @@ def main():
     INPUT_FILE = sys.argv[2]
     OUTPUT_FILE = sys.argv[3]
     TEST_TARGET_FORMAT = sys.argv[4]  # struct name (PascalCase)
+    # sys.argv[5] is the option set; "--chunked" hands the input to the decoder
+    # one byte at a time, compacting the buffer before each (see MAIN_C_TEMPLATE).
+    CHUNKED = "--chunked" in sys.argv[6:]
 
     print(f"Testing {TEST_TARGET_FILE} (format={TEST_TARGET_FORMAT})")
 
@@ -304,7 +329,7 @@ def main():
         print(f"Running decode round-trip: {exe}")
         # Capture (rather than pass through) so the decode error line can be the
         # failure reason; the full output is still re-emitted for the artifact.
-        rproc = subprocess.run([str(exe), INPUT_FILE, OUTPUT_FILE],
+        rproc = subprocess.run([str(exe), INPUT_FILE, OUTPUT_FILE] + (["chunked"] if CHUNKED else []),
                                capture_output=True, text=True)
         sys.stdout.write(rproc.stdout or "")
         sys.stderr.write(rproc.stderr or "")

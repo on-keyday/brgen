@@ -150,7 +150,8 @@ format PathAttribute:
         AttributeCode.AGGREGATOR => aggregator :Aggregator(input=input.subrange(len_tmp))
         AttributeCode.COMMUNITIES => communities :[..]u32(input=input.subrange(len_tmp))
         AttributeCode.EXTENDED_COMMUNITIES => extended_communities :[..]ExtendedCommunity(input=input.subrange(len_tmp))
-        AttributeCode.BGP_LS => bgp_ls :LinkStateNLRI(input=input.subrange(len_tmp))
+        # the BGP-LS Attribute is a set of TLVs (RFC 9552 5.3)
+        AttributeCode.BGP_LS => bgp_ls :[..]LSTLV(input=input.subrange(len_tmp))
         AttributeCode.MP_REACH_NLRI => mp_reach_nlri :MPReachNLRI(input=input.subrange(len_tmp))
         AttributeCode.MP_UNREACH_NLRI => mp_unreach_nlri :MPUnreachNLRI(input=input.subrange(len_tmp))
         AttributeCode.IPv6AddressSpecificExtendedCommunities => ipv6_address_specific_extended_community :[..]IPv6SpecificExtendedCommunity(input=input.subrange(len_tmp))
@@ -260,6 +261,13 @@ enum SubTLVType:
 
 enum BGPLSProtocolID:
     :u8
+    # RFC 9552 5.2 Table 2
+    ISIS_Level1 = 1
+    ISIS_Level2 = 2
+    OSPFv2 = 3
+    Direct = 4
+    StaticConfiguration = 5
+    OSPFv3 = 6
     SegmentRouting = 9
 
 format NodeNLRI:
@@ -458,7 +466,8 @@ format PrefixSIDTLV:
 format LabelIndex:
     reserved :u8
     flags :u16
-    label_index :u24
+    # Length 7: RESERVED, Flags and a 32-bit Label Index (RFC 8669 3.1)
+    label_index :u32
 
 
 format SRGB:
@@ -496,8 +505,9 @@ format SRv6SIDInformationSubTLV:
     reserved2 :u8
     tlvs :[..]SRv6ServiceDataSubSubTLV
 
+# the type of an SRv6 Service Data Sub-Sub-TLV is 1 octet (RFC 9252 3.2)
 enum SRv6ServiceDataSubTLVType:
-    :u16
+    :u8
     SRv6SIDStructureSubSubTLV = 1
 
 format SRv6SIDStructureSubSubTLV:
@@ -513,7 +523,7 @@ format SRv6ServiceDataSubSubTLV:
     length :u16
     match type:
         SRv6ServiceDataSubTLVType.SRv6SIDStructureSubSubTLV => sr_v6_sid_structure :SRv6SIDStructureSubSubTLV(input=input.subrange(length))
-        .. => data :[..]u8
+        .. => data :[length]u8
 
 
 format EVPNRouteType1:

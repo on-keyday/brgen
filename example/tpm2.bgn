@@ -87,16 +87,25 @@ format TPMSymetricXor:
 
 format TPMSymetric:
     alg :TPMAlgorithmID
+    # TPM_ALG_NULL selects no key bits and no mode (Part 2 Table 137, 138)
     match alg:
         TPMAlgorithmID.TPM_ALG_XOR:
             symmetric_xor :TPMSymetricXor
+        TPMAlgorithmID.TPM_ALG_NULL:
+            ..
         ..:
             symmetric_crypto :TPMSymetricCrypto
 
 format TPMScheme:
     scheme :TPMAlgorithmID
-    if scheme != TPMAlgorithmID.TPM_ALG_NULL:
-        hashAlg :TPMAlgorithmID        
+    # RSAES needs nothing (TPMS_EMPTY, Part 2 Table 162)
+    if scheme != TPMAlgorithmID.TPM_ALG_NULL && scheme != TPMAlgorithmID.TPM_ALG_RSAES:
+        hashAlg :TPMAlgorithmID
+    # TPMS_SCHEME_ECDAA has a count, TPMS_SCHEME_XOR a kdf (Part 2 Table 152, 155)
+    if scheme == TPMAlgorithmID.TPM_ALG_ECDAA:
+        count :u16
+    elif scheme == TPMAlgorithmID.TPM_ALG_XOR:
+        kdf :TPMAlgorithmID
 
 format ECCPoint:
     x: Bytes16 

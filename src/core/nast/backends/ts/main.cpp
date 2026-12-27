@@ -48,6 +48,7 @@
 #include "../../parse/unparse.h"
 
 #include <format>
+#include <functional>
 #include <map>
 #include <bit>
 #include <set>
@@ -405,6 +406,8 @@ namespace {
         bool nested = false;                  // key が別の腕の中にある
         std::vector<Node<Field>> required;    // 在るはずの optional の field
         std::vector<Node<Field>> absent;      // 在ってはいけない optional の field
+        std::vector<Node<Field>> fields;      // 腕の直下の field (代入で腕を作る時に置く)
+        std::vector<std::string> keys;        // 腕の中の分岐の `$kind`
         bool fails = false;
     };
 
@@ -485,10 +488,21 @@ namespace {
         // 暗黙の変換に置き換えて綴っている元の式 (レシーバとして綴るときは置き換えない)。
         std::set<std::uint32_t> implicit_open;
         // fn の本体を綴っている間だけ立つ。式だけの文 / assert は、偽なら戻り値の型の
-        // 型が bool なら false を返す (ADR 0033、nast2go と同じ)。bool でない fn は断る。
+        // 型が bool なら false を返す (ADR 0033、nast2go と同じ)。bool でない fn は投げる (ADR 0057)。
         bool in_function = false;
         Node<Type> fn_return;
         bool fn_bool = false;
+        // 失敗しうる fn (codec::why_fails) が受け取る、呼び出し側の場所とエラーの型。空なら受け取らない。
+        std::string fn_where;
+        std::string fn_kind;
+
+        // 失敗した時に見せる場所の綴り。
+        std::string place_text() const {
+            return !fn_where.empty() ? fn_where : js_string(where ? where() : "");
+        }
+        std::string error_kind() const {
+            return !fn_kind.empty() ? fn_kind : in_function ? "RangeError" : error_class();
+        }
 
         std::string error_class() const {
             return mode == Mode::read ? "DecodeError" : "EncodeError";
@@ -496,8 +510,14 @@ namespace {
 
         // エラーを投げる文。
         std::string fail(std::string_view msg) const {
-            return std::format("throw new {}({}, {});", error_class(), js_string(where ? where() : ""), js_string(msg));
+            if (!fn_kind.empty()) {
+                return std::format("throw new ({} as typeof DecodeError)({}, {});", fn_kind, fn_where, js_string(msg));
+            }
+            return std::format("throw new {}({}, {});", error_class(), place_text(), js_string(msg));
         }
+
+        // 今の位置 (input.offset) の綴り。1 つの式に収まる (括弧か member)。本体を展開している間だけある。
+        std::function<std::string()> stream_position = {};
 
         Repr int_repr(std::size_t bits, bool sign) const {
             Repr r;
@@ -591,7 +611,7 @@ namespace {
             if (absent_is_empty) {
                 return "(" + text + " ?? new Uint8Array(0))";
             }
-            text = std::format("present({}, {}, {}, {})", text, js_string(where ? where() : ""), js_string(name), in_function ? "RangeError" : error_class());
+            text = std::format("present({}, {}, {}, {})", text, place_text(), js_string(name), error_kind());
             return p->mixed ? std::format("BigInt({})", text) : text;
         }
 
@@ -633,12 +653,20 @@ namespace {
 
         // e が format の値で、lowering/implicit_int が整数として読む所に拾っていなければ、その
         // format。整数の要る所 (変換、fn の引数、戻り値、代入、添字) では断る (nast2go と同じ。
-        // 暗黙の変換は配列の長さだけ。docs/size_and_lowering.md)。
+        // 暗黙の変換は配列と subrange の長さだけ。docs/size_and_lowering.md)。
         Node<Format> format_value(Node<Expr> e) {
             if (!e || !e.ref(a)->type || implicit_int(e)) {
                 return nullref;
             }
             return format_of(a, e.ref(a)->type);
+        }
+
+        // 変換 (`u64(x)`) の元が format の値なら、その format。分岐の中の field も含む。
+        Node<Format> converted_format(Node<Expr> e) {
+            if (!e || !e.ref(a)->type || implicit_int(e)) {
+                return nullref;
+            }
+            return lowering::format_of_type(lc, e.ref(a)->type);
         }
 
         // 数 (長さ・回数) として使う式。整数でなければ断る。what (`array length`) を
@@ -662,6 +690,9 @@ namespace {
         expected<void> body(CodeWriter& w, Node<Body> b);
         expected<void> if_chain(CodeWriter& w, Node<ConditionalExpr> c);
         expected<Val> call(Node<Call> c);
+        // Walker を通らない fn の文の、式の前の検査 (codec::ReadChecks)。
+        expected<void> checks(CodeWriter& w, NodeAny n);
+        expected<void> check_conditions(CodeWriter& w, Node<ConditionalExpr> c);
         expected<void> fn_stmt(CodeWriter& w, Node<Statement> s);
         expected<void> discard(CodeWriter& w, Node<Expr> e);
         expected<void> check_or_return(CodeWriter& w, Node<Expr> cond);
@@ -671,14 +702,14 @@ namespace {
             if (used_safe_int) {
                 *used_safe_int = true;
             }
-            return std::format("safeInt({}, {}, {})", text, sign ? "true" : "false", js_string(where ? where() : ""));
+            return std::format("safeInt({}, {}, {})", text, sign ? "true" : "false", place_text());
         }
 
         std::string to_number_call(std::string_view big) {
             if (used_to_number) {
                 *used_to_number = true;
             }
-            return std::format("toNumber({}, {})", big, js_string(where ? where() : ""));
+            return std::format("toNumber({}, {})", big, place_text());
         }
 
         // bigint の綴りにする。
@@ -959,6 +990,9 @@ namespace {
             return repr_of(w.ref(a)->expr);
         }
         if (auto m = s.as_any<MemberAccess>()) {
+            if (auto constant = imported_constant(a, tables, m)) {
+                return repr_of(constant);
+            }
             if (auto* p = member_place(m)) {
                 return p->repr;
             }
@@ -1073,6 +1107,10 @@ namespace {
             auto name = ident_text(a, r.ref(a)->name);
             auto* res = tables.table<Resolution>().get(r.ref(a)->name);
             if (!res) {
+                if (!parse_derived_name(name)) {
+                    // 宣言の無い名前。囲む format の field も、中の format からは見えない。
+                    return unexpect_loc_error(e, "undefined name {}", name);
+                }
                 return Val{names.of(name), repr_of(e)};  // lowering が合成した名前
             }
             auto target = res->target;
@@ -1083,10 +1121,10 @@ namespace {
             if (unions && unions->dead_consts.contains(target.id())) {
                 return unexpect_loc_error(e, "uses constant {}, which was skipped", name);
             }
-            if (target.as_any<VariableDefinition>() || target.as_any<Parameter>() || target.as_any<StateVariable>()) {
-                return Val{names.of(name), repr_of(e)};
+            if (target.as_any<VariableDefinition>()) {
+                return Val{names.of(name_of(a, target)), repr_of(e)};  // 使う所と違う綴りになりうる (separate_module_names)
             }
-            if (auto def = target.as_any<VariableDefinition>()) {
+            if (target.as_any<Parameter>() || target.as_any<StateVariable>()) {
                 return Val{names.of(name), repr_of(e)};
             }
             return unexpect_loc_error(e, "name referring to {}", kind_text(target.type()));
@@ -1128,8 +1166,15 @@ namespace {
                     return Val{type_name_of(name_of(a, res->target)) + "." + sanitize(member), repr_of_type(e.ref(a)->type)};
                 }
             }
-            if (base.as_any<SpecialLiteral>()) {
+            if (auto sp = base.as_any<SpecialLiteral>()) {
+                if (sp.ref(a)->kind == SpecialLiteralKind::input_ && member == "offset" && stream_position) {
+                    auto r = int_repr(64, false);
+                    return Val{r.k == Repr::K::big ? "BigInt(" + stream_position() + ")" : stream_position(), r};
+                }
                 return unexpect_loc_error(e, "member {} of input / output", member);
+            }
+            if (auto constant = imported_constant(a, tables, m)) {
+                return expr(constant);
             }
             if (auto lowered = lowering::lower_enum_is_defined(lc, m)) {
                 return expr(lowered);
@@ -1163,7 +1208,7 @@ namespace {
                 }
             }
             // format の値と整数の演算 (`len != 3` で len :VarInt)。元の front end は型の
-            // 誤りとして拒否する。暗黙の変換は配列の長さだけ (nast2go と同じ文)。
+            // 誤りとして拒否する。暗黙の変換は配列と subrange の長さだけ (nast2go と同じ文)。
             for (auto [side, other] : {std::pair{br->left, br->right}, std::pair{br->right, br->left}}) {
                 auto ot = other && other.ref(a)->type ? strip_wrappers(a, other.ref(a)->type) : Node<Type>{};
                 if (auto f = format_value(side); f && ot && (ot.as_any<IntType>() || ot.as_any<IntLiteralType>())) {
@@ -1229,7 +1274,10 @@ namespace {
                         *x = Val{std::format("({} as {})", x->text, x->r.k == Repr::K::big ? "bigint" : "number"), x->r};
                     }
                 }
-                if (l.r.k == Repr::K::big || r.r.k == Repr::K::big) {
+                // number で正確に表せない定数は、number にすると必ず throw する。相手の値は表せて
+                // いるので、bigint で比べれば答えが出る。
+                auto too_wide = [](const Val& x) { return x.r.k == Repr::K::lit && x.r.value > max_safe; };
+                if (l.r.k == Repr::K::big || r.r.k == Repr::K::big || too_wide(l) || too_wide(r)) {
                     return Val{place(l, to_big(l), left_of(br->op)) + " " + op + " " + place(r, to_big(r), right_of(br->op)), boolr, br->op};
                 }
                 return Val{place(l, to_num(l), left_of(br->op)) + " " + op + " " + place(r, to_num(r), right_of(br->op)), boolr, br->op};
@@ -1452,10 +1500,10 @@ namespace {
                 return unexpect_loc_error(e, "conversion with other than one argument");
             }
             auto value = args->arguments[0].ref(a)->value;
-            if (auto f = format_value(value); f && cast_enum) {
+            if (auto f = converted_format(value); f && cast_enum) {
                 return unexpect_loc_error(e, "conversion of a value of format {} to {}", name_of(a, f), name_of(a, cast_enum));
             }
-            if (auto f = format_value(value); f && format_of(a, cast_type) != f) {
+            if (auto f = converted_format(value); f && format_of(a, cast_type) != f) {
                 MAYBE(to, type_name(cast_type));
                 return unexpect_loc_error(e, "conversion of a value of format {} to {}", name_of(a, f), to);
             }
@@ -1515,8 +1563,8 @@ namespace {
                         if (used_narrow) {
                             *used_narrow = true;
                         }
-                        text = std::format("fitsFloat({}, {}, {}, {}, {})", text, backend::codec::float_end(bits), js_string(where ? where() : ""),
-                                           js_string(std::format("{} does not fit in f{}", names.in_text(unparse_node(a, value)), bits)), in_function ? "RangeError" : error_class());
+                        text = std::format("fitsFloat({}, {}, {}, {}, {})", text, backend::codec::float_end(bits), place_text(),
+                                           js_string(std::format("{} does not fit in f{}", names.in_text(unparse_node(a, value)), bits)), error_kind());
                     }
                     if (bits == 16 && used_f16) {
                         *used_f16 = true;
@@ -1562,8 +1610,8 @@ namespace {
                     *used_float_to_int = true;
                 }
                 const auto end = to.bits - to.sign >= 64 ? std::string("18446744073709551616") : std::to_string(std::uint64_t(1) << (to.bits - to.sign));
-                auto text = std::format("floatToInt({}, {}, {}, {}, {}, {})", v.text, to.sign ? "-" + end : "0", end, js_string(where ? where() : ""),
-                                        js_string(std::format("{} does not fit in {}{}", names.in_text(unparse_node(a, value)), to.sign ? "i" : "u", to.bits)), in_function ? "RangeError" : error_class());
+                auto text = std::format("floatToInt({}, {}, {}, {}, {}, {})", v.text, to.sign ? "-" + end : "0", end, place_text(),
+                                        js_string(std::format("{} does not fit in {}{}", names.in_text(unparse_node(a, value)), to.sign ? "i" : "u", to.bits)), error_kind());
                 Repr out = to;
                 out.k = to.bits > 32 ? Repr::K::big : Repr::K::num;
                 return Val{to.bits > 32 ? "BigInt(" + text + ")" : text, out};
@@ -1609,10 +1657,7 @@ namespace {
             return Val{norm(v.text, to.bits, to.sign), out};
         }
         if (auto av = e.as_any<Available>()) {
-            auto lowered = lowering::lower_available(lc, av);
-            if (!lowered) {
-                return unexpect_loc_error(e, "cannot lower available()");
-            }
+            MAYBE(lowered, lowering::lower_available(lc, av));
             return expr(lowered);
         }
         if (auto sz = e.as_any<Sizeof>()) {
@@ -1684,8 +1729,7 @@ namespace {
         return {};
     }
 
-    // fn の呼び出し。fn は失敗しない (式だけの文は既定値を返す) ので式のまま綴る。
-    // 失敗しうる fn は emit_function が断っている。
+    // fn の呼び出し。失敗しうる fn は、受け取った場所とエラーの型で投げる。
     // メソッドは `X_name(レシーバ, ...)` (案 A。nast2go の `t.name(...)` と同じ意味)。
     expected<Val> TsPrinter::call(Node<Call> c) {
         auto fn = callee_fn(a, tables, c);
@@ -1714,6 +1758,10 @@ namespace {
         else {
             return unexpect_loc_error(c, "call of something that is not a fn");
         }
+        const bool fails = codec::why_fails(a, tables, fn, native_float_cast).has_value();
+        if (fails && !where) {
+            return unexpect_loc_error(c, "fn {} can fail, and a failure cannot be passed on from here", name_of(a, fn));
+        }
         auto& params = fn.ref(a)->parameters;
         auto args = c.ref(a)->arguments.ref(a);
         auto n = args ? args->arguments.size() : 0;
@@ -1734,19 +1782,58 @@ namespace {
             }
             out += (i || !recv.empty() ? ", " : "") + convert(v, want);
         }
+        if (fails) {
+            out += std::format("{}{}, {}", n || !recv.empty() ? ", " : "", place_text(), error_kind());
+        }
         called.insert(name);
         Repr r;
-        if (auto rt = fn.ref(a)->return_type) {
+        if (auto rt = result_type(a, fn)) {
             r = repr_of_type(rt);
         }
         return Val{out + ")", r};
     }
 
+    struct FnChecks {
+        TsPrinter& p;
+        CodeWriter& w;
+        std::set<std::uint32_t> hoisted = {};
+
+        expected<void> emit_statement(Node<Statement> s) {
+            return p.stmt(w, s);
+        }
+        Node<Expr> float_fits(Node<Expr>, Node<Type>) {
+            return nullref;
+        }
+        Node<Expr> member_is_present(Node<Expr>) {
+            return nullref;
+        }
+        expected<void> failing_call(Node<Call>, Node<Expr>) {
+            return {};  // 呼ばれた fn が投げる
+        }
+        codec::ReadChecks<FnChecks> run() {
+            return {p.a, p.tables, *this, p.native_float_cast, true, hoisted};
+        }
+    };
+
+    expected<void> TsPrinter::checks(CodeWriter& w, NodeAny n) {
+        return FnChecks{*this, w}.run().check_reads(n);
+    }
+
+    expected<void> TsPrinter::check_conditions(CodeWriter& w, Node<ConditionalExpr> c) {
+        return FnChecks{*this, w}.run().check_conditions(c);
+    }
+
+    void leave_unless(CodeWriter& w, std::string_view cond) {
+        w.writeln("if (!(", cond, ")) {");
+        {
+            auto sc = w.indent_scope();
+            w.writeln("break;");
+        }
+        w.writeln("}");
+    }
+
     // fn の中の検査: 偽なら戻り値の型の既定値を返す (ADR 0033、nast2go と同じ)。
     expected<void> TsPrinter::check_or_return(CodeWriter& w, Node<Expr> cond) {
-        if (!fn_bool) {
-            return unexpect_loc_error(cond, "the fn can fail (a check in a fn that does not return bool)");
-        }
         MAYBE(c, expr(cond));
         w.writeln("if (!(", c.text, ")) {");
         {
@@ -1759,6 +1846,9 @@ namespace {
 
     // fn の本体の文。読み書きの無い文だけで、それ以外は stmt に任せる (nast2go の fn_stmt と同じ意味)。
     expected<void> TsPrinter::fn_stmt(CodeWriter& w, Node<Statement> s) {
+        if (!s.as_any<ConditionalExpr>() && !s.as_any<Loop>() && !s.as_any<RangeLoop>()) {
+            MAYBE_VOID(ok, checks(w, s));
+        }
         if (auto ret = s.as_any<Return>()) {
             auto e = ret.ref(a)->expr;
             if (!e) {
@@ -1799,11 +1889,13 @@ namespace {
                 }
                 c = lowered;
             }
+            MAYBE_VOID(ok, check_conditions(w, c));
             return if_chain(w, c);
         }
         if (auto rl = s.as_any<RangeLoop>()) {
             // `for i in n:` は 0 から n - 1 まで。`for x in xs:` (配列) は要素を順に。
             auto r = rl.ref(a)->binding.ref(a);
+            MAYBE_VOID(ok, checks(w, r->value));
             auto name = names.of(ident_text(a, r->name));
             if (auto range = strip_paren(a, r->value).as_any<Range>()) {
                 MAYBE(head, range_head(name, range));
@@ -1843,21 +1935,30 @@ namespace {
             return {};
         }
         if (auto loop = s.as_any<Loop>(); loop && !codec::loop_init(a, loop) && !loop.ref(a)->step) {
+            CodeWriter pre;
             if (auto cond = loop.ref(a)->condition) {
+                MAYBE_VOID(ok, checks(pre, cond));
                 MAYBE(c, expr(cond));
-                w.writeln("while (", c.text, ") {");
+                if (pre.empty()) {
+                    w.writeln("while (", c.text, ") {");
+                }
+                else {
+                    w.writeln("for (;;) {");  // 条件は回るたびに調べる
+                    leave_unless(pre, c.text);
+                }
             }
             else {
                 w.writeln("for (;;) {");
             }
             {
                 auto sc = w.indent_scope();
+                w.write(std::move(pre));
                 MAYBE_VOID(b, body(w, loop.ref(a)->body));
             }
             w.writeln("}");
             return {};
         }
-        if (auto as = s.as_any<Assert>()) {
+        if (auto as = s.as_any<Assert>(); as && fn_bool) {
             return check_or_return(w, as.ref(a)->expr);
         }
         return stmt(w, s);
@@ -1891,48 +1992,11 @@ namespace {
         if (r->op != BinaryOp::assign) {
             // `x |= y` は `x = x | y` として綴る (整数の規則を通すため)。
             Builder b{a, as.ref(a).loc()};
-            auto op = r->op;
-            switch (r->op) {
-                case BinaryOp::add_assign:
-                    op = BinaryOp::add;
-                    break;
-                case BinaryOp::sub_assign:
-                    op = BinaryOp::sub;
-                    break;
-                case BinaryOp::mul_assign:
-                    op = BinaryOp::mul;
-                    break;
-                case BinaryOp::div_assign:
-                    op = BinaryOp::div;
-                    break;
-                case BinaryOp::mod_assign:
-                    op = BinaryOp::mod;
-                    break;
-                case BinaryOp::left_logical_shift_assign:
-                    op = BinaryOp::left_logical_shift;
-                    break;
-                case BinaryOp::right_logical_shift_assign:
-                    op = BinaryOp::right_logical_shift;
-                    break;
-                case BinaryOp::left_arithmetic_shift_assign:
-                    op = BinaryOp::left_arithmetic_shift;
-                    break;
-                case BinaryOp::right_arithmetic_shift_assign:
-                    op = BinaryOp::right_arithmetic_shift;
-                    break;
-                case BinaryOp::bit_and_assign:
-                    op = BinaryOp::bit_and;
-                    break;
-                case BinaryOp::bit_or_assign:
-                    op = BinaryOp::bit_or;
-                    break;
-                case BinaryOp::bit_xor_assign:
-                    op = BinaryOp::bit_xor;
-                    break;
-                default:
-                    return unexpect_loc_error(as, "assignment operator {} is not supported yet", to_string(r->op, 1));
+            auto op = backend::compound_op(r->op);
+            if (!op) {
+                return unexpect_loc_error(as, "assignment operator {} is not supported yet", to_string(r->op, 1));
             }
-            value = b.bin(op, r->assignee, r->value, r->assignee.ref(a)->type);
+            value = b.bin(*op, r->assignee, r->value, r->assignee.ref(a)->type);
         }
         return value;
     }
@@ -2016,20 +2080,54 @@ namespace {
             auto r = loop.ref(a);
             auto init = r->init.as_any<VariableDefinition>();
             auto step = r->step.as_any<Assign>();
-            if (!init || !step || !r->condition) {
+            if (!init || (!step && r->step) || !r->condition) {
                 return unexpect_loc_error(s, "only counting loops are supported");
             }
             auto name = names.of(ident_text(a, init.ref(a)->name));
+            if (in_function) {
+                MAYBE_VOID(ok, checks(w, init.ref(a)->value));
+            }
             MAYBE(v, expr(init.ref(a)->value));
             locals[name] = int_repr(53, false);
             locals[name].k = Repr::K::num;
+            CodeWriter pre;
+            CodeWriter step_pre;
+            if (in_function) {
+                MAYBE_VOID(c_ok, checks(pre, r->condition));
+                if (step) {
+                    MAYBE_VOID(s_ok, checks(step_pre, step));
+                }
+            }
             MAYBE(cond, expr(r->condition));
-            MAYBE(sl, expr(step.ref(a)->assignee));
-            MAYBE(step_value, assigned_value(step));
-            MAYBE(sr, expr(step_value));
-            w.writeln("for (let ", name, " = ", to_num(v), "; ", cond.text, "; ", sl.text, " = ", to_num(sr), ") {");
+            std::string step_text;  // 増分の無い `for i := 0; 条件; :` は空
+            if (step) {
+                MAYBE(sl, expr(step.ref(a)->assignee));
+                MAYBE(step_value, assigned_value(step));
+                MAYBE(sr, expr(step_value));
+                step_text = " " + sl.text + " = " + to_num(sr);
+            }
+            if (!pre.empty() || !step_pre.empty()) {
+                leave_unless(pre, cond.text);  // 条件は回るたびに調べる
+            }
+            if (!step_pre.empty()) {
+                // 増分の検査は、2 回目からの頭で (continue も通る)。
+                auto next = names.of(derived_name("next", loop));
+                w.writeln("for (let ", name, " = ", to_num(v), ", ", next, " = false; ; ", next, " = true) {");
+                auto sc = w.indent_scope();
+                w.writeln("if (", next, ") {");
+                {
+                    auto in = w.indent_scope();
+                    w.write(std::move(step_pre));
+                    w.writeln(step_text.substr(1), ";");
+                }
+                w.writeln("}");
+            }
+            else {
+                w.writeln("for (let ", name, " = ", to_num(v), "; ", pre.empty() ? cond.text : "", ";", step_text, ") {");
+            }
             {
                 auto sc = w.indent_scope();
+                w.write(std::move(pre));
                 MAYBE_VOID(b, body(w, r->body));
             }
             w.writeln("}");
@@ -2074,6 +2172,8 @@ namespace {
     using Walker = codec::Walker<struct TsCodec>;
 
     // 本体を 1 つの口に展開する。
+    expected<std::string> zero_value(TsPrinter& p, Node<Type> t, std::set<std::uint32_t> open = {});
+
     struct TsCodec : Walker {
         TsPrinter& p;
         CodeWriter& w;
@@ -2101,6 +2201,13 @@ namespace {
 
         std::string here() {
             return js_string(where());
+        }
+
+        // 負の個数を 0 回の loop にしない。
+        void refuse_negative(const Val& n) {
+            if (n.r.sign) {
+                block(std::format("if (0 > {})", p.to_num(n)), p.fail("the array length is negative"));
+            }
         }
 
         // 読む口: 残りが n バイト以上あること。
@@ -2184,6 +2291,10 @@ namespace {
 
         Node<Expr> member_is_present(Node<Expr>) {
             return nullref;
+        }
+
+        expected<void> failing_call(Node<Call>, Node<Expr>) {
+            return {};  // 呼ばれた fn が投げる
         }
 
         expected<void> emit_statement(Node<Statement> s) {
@@ -2373,6 +2484,7 @@ namespace {
                 return {};
             }
             MAYBE(n, p.int_expr(len, "array length"));
+            refuse_negative(n);
             // 入力から来た数で先に確保しない。読めた分だけ足す。
             auto i = p.names.of(derived_name("i", f));
             auto e = p.names.of(derived_name("e", f));
@@ -2387,11 +2499,57 @@ namespace {
             return {};
         }
 
+        // `input = input.subrange(n, at)`: Reader は常に buf の全体を持つので、start から数えた
+        // at に子の Reader を作る。外の位置は動かない。
+        template <class Inner>
+        expected<void> subrange_at(Node<Field> f, Node<Expr> len, Node<Expr> at, Inner&& inner) {
+            if (!decode) {
+                w.writeln(p.fail("this field is read at an offset and cannot be encoded"));
+                return {};
+            }
+            const bool to_end = static_cast<bool>(strip_paren(a, len).as_any<Range>());
+            MAYBE(start, p.int_expr(at, "subrange offset"));
+            auto at_name = p.names.of(derived_name("at", f));
+            auto nv = p.names.of(derived_name("subLen", f));
+            auto sub = p.names.of(derived_name("sub", f));
+            auto size = std::format("{}.buf.length - {}.start", rd, rd);
+            w.writeln("{");
+            ind.enter();
+            w.writeln("const ", at_name, " = ", p.to_num(start), ";");
+            if (to_end) {
+                w.writeln("const ", nv, " = ", size, " - ", at_name, ";");
+            }
+            else {
+                MAYBE(n, p.int_expr(len, "subrange length"));
+                w.writeln("const ", nv, " = ", p.to_num(n), ";");
+            }
+            block(std::format("if ({} < 0 || {} < 0 || {} + {} > {})", at_name, nv, at_name, nv, size),
+                  std::format("throw new DecodeError({}, `not enough data: need ${{{}}} bytes at offset ${{{}}}, the input has ${{{}}}`);", here(), nv, at_name, size));
+            w.writeln("const ", sub, ": Reader = { buf: ", rd, ".buf, view: ", rd, ".view, off: ", rd, ".start + ", at_name, ", end: ", rd, ".start + ", at_name, " + ", nv, ", start: ", rd, ".start };");
+            auto saved = rd;
+            rd = sub;
+            auto r = inner();
+            rd = saved;
+            if (!r) {
+                return r;
+            }
+            if (!to_end) {
+                block(std::format("if ({}.off !== {}.end)", sub, sub), p.fail("data is left after the field in its subrange"));
+            }
+            ind.leave();
+            w.writeln("}");
+            return {};
+        }
+
         // `input = input.subrange(n)`: 読む口は n バイトの子の Reader を作り、その中で
         // inner を綴る。書く口 / 数える口は書いた長さが n と合うかを確かめる。
+        // at があれば、入力全体の at から読む。
         template <class Inner>
-        expected<void> subrange(Node<Field> f, Node<Expr> len, Inner&& inner) {
-            MAYBE(n, p.int_expr(len));
+        expected<void> subrange(Node<Field> f, Node<Expr> len, Node<Expr> at, Inner&& inner) {
+            if (at) {
+                return subrange_at(f, len, at, inner);
+            }
+            MAYBE(n, p.int_expr(len, "subrange length"));
             w.writeln("{");
             ind.enter();
             if (!decode) {
@@ -2416,6 +2574,8 @@ namespace {
             if (!r) {
                 return r;
             }
+            // 読み残しは失敗。余りを許す形式は、最後に rest :[..]u8 と書いて受ける。
+            block(std::format("if ({}.off !== {}.end)", sub, sub), p.fail("data is left after the field in its subrange"));
             w.writeln(rd, ".off += ", nv, ";");
             ind.leave();
             w.writeln("}");
@@ -2487,6 +2647,7 @@ namespace {
                 return {};
             }
             MAYBE(n, p.int_expr(len, "array length"));
+            refuse_negative(n);
             // 入力から来た数で先に確保しない。読めた分だけ足す。
             auto i = p.names.of(derived_name("i", f, f, depth));
             w.writeln(t.text, " = [];");
@@ -2575,11 +2736,22 @@ namespace {
                 w.writeln("}");
                 return {};
             }
+            // 何も読まない要素があると配列が終わらない。
+            auto element = [&]() -> expected<void> {
+                if (element_progress != lowering::Progress::maybe) {
+                    return one();
+                }
+                auto before = p.names.of(derived_name("before", f));
+                w.writeln("const ", before, " = ", rd, ".off;");
+                MAYBE_VOID(r, one());
+                block(std::format("if ({}.off === {})", rd, before), p.fail("an element takes no bytes, so the array never ends"));
+                return {};
+            };
             auto loop = [&](std::string_view cond) -> expected<void> {
                 w.writeln(t.text, " = [];");
                 w.writeln("while (", cond, ") {");
                 ind.enter();
-                MAYBE_VOID(r, one());
+                MAYBE_VOID(r, element());
                 w.writeln(t.text, ".push(", e_name, ");");
                 ind.leave();
                 w.writeln("}");
@@ -2611,7 +2783,7 @@ namespace {
                 ind.enter();
                 need(n);
                 block(std::format("if (sameBytes({}.buf.subarray({}.off, {}.off + {}), {}))", rd, rd, rd, n, term_name), "break;");
-                MAYBE_VOID(r, one());
+                MAYBE_VOID(r, element());
                 w.writeln(t.text, ".push(", e_name, ");");
                 ind.leave();
                 w.writeln("}");
@@ -2843,6 +3015,44 @@ namespace {
                 }
             }
             return {};
+        }
+
+        // 分岐の中の field に代入する所。値が選ばれた腕の物でなければ、その腕の field を空の値で置く。
+        expected<void> arm_ensure(Node<Body> body) {
+            auto it = p.unions ? p.unions->arms.find(body.id()) : std::map<std::uint32_t, ArmEntry>::const_iterator{};
+            if (!p.unions || it == p.unions->arms.end()) {
+                return {};  // 腕に分けていない field
+            }
+            auto& e = it->second;
+            if (e.fails) {
+                return unexpect_loc_error(body, "a store to a case that has no value");
+            }
+            std::string values;
+            auto add = [&](std::string_view name, std::string_view value) {
+                values += std::format("{}{}: {}", values.empty() ? "" : ", ", name, value);
+            };
+            if (!e.key.empty()) {
+                add(e.key, e.label);
+            }
+            for (auto f : e.key.empty() ? e.required : e.fields) {
+                auto* pl = p.place_of(f);
+                MAYBE(zero, zero_value(p, pl ? pl->type_node : f.ref(a)->type));
+                add(field_name(name_of(a, f)), zero);
+            }
+            for (auto& k : e.keys) {
+                add(k, "null");
+            }
+            if (values.empty()) {
+                return {};
+            }
+            auto missing = e.key.empty() ? std::format("v.{} === undefined", field_name(name_of(a, e.required.front())))
+                                         : std::format("(v as {{ {}?: string | null }}).{} !== {}", e.key, e.key, e.label);
+            block(std::format("if ({})", missing), std::format("Object.assign(v, {{ {} }});", values));
+            return {};
+        }
+
+        void store_absent(Node<Field> f) {
+            w.writeln(p.fail(std::format("{} is not present", name_of(a, f))));
         }
 
         expected<void> no_arm(Node<ConditionalExpr> branch) {
@@ -3516,7 +3726,16 @@ namespace {
                 if (!labels.insert(arm.label).second) {
                     return unexpect_loc_error(arm.block, "two cases of this branch have the same name {}, so a value cannot say which one it is", js_string(arm.label));
                 }
-                out.arms.emplace_back(arm.block.ref(a)->body.id(), ArmEntry{.key = variant.key, .label = js_string(arm.label), .nested = nested});
+                ArmEntry e{.key = variant.key, .label = js_string(arm.label), .nested = nested};
+                for (auto& m : sub.members) {
+                    if (!m.optional) {
+                        e.fields.push_back(m.leaves.front());
+                    }
+                }
+                for (auto& v : sub.variants) {
+                    e.keys.push_back(v.key);
+                }
+                out.arms.emplace_back(arm.block.ref(a)->body.id(), std::move(e));
                 variant.arms.push_back(VariantArm{js_string(arm.label), std::move(sub)});
             }
             else {
@@ -3859,7 +4078,7 @@ namespace {
     }
 
     // t の 0 にあたる値。default_value と違い、format の値も作る (Go の zero value と同じ物)。
-    expected<std::string> zero_value(TsPrinter& p, Node<Type> t, std::set<std::uint32_t> open = {}) {
+    expected<std::string> zero_value(TsPrinter& p, Node<Type> t, std::set<std::uint32_t> open) {
         auto& a = p.a;
         t = strip_wrappers(a, t);
         if (auto arr = t.as_any<ArrayType>()) {
@@ -3970,10 +4189,6 @@ namespace {
         auto fn = fn_suffix(name);
         MAYBE(shape, value_shape(p, fmt.ref(a)->body));
         allow_unread(a, shape, early_returns(a, fmt.ref(a)->body));
-        if ((custom_decode || custom_encode) && !shape.variants.empty()) {
-            // 手で書いた decode がどの腕の値を作ったかは、生成器には分からない。
-            return unexpect_loc_error(shape.variants.front().branch, "fields that differ between the cases of a branch, in a format with its own encode / decode fn");
-        }
 
         if (auto bits = lowering::bits_without_codec(p.lc, fmt)) {
             auto why = lowering::no_codec_message(name, *bits);
@@ -3997,6 +4212,13 @@ namespace {
             p.replaced.clear();
             p.mode = mode;
             TsCodec g{p, w, mode};
+            p.stream_position = [&g] { return g.position(); };
+            struct Leave {
+                TsPrinter& p;
+                ~Leave() {
+                    p.stream_position = {};
+                }
+            } leave{p};
             g.no_range_check = no_range_check;
             if (!custom) {
                 g.fill_unread = [&](CodeWriter& out, Node<Statement> ret) { return fill_unread(p, out, shape, fmt.ref(a)->body, ret); };
@@ -4042,6 +4264,9 @@ namespace {
                     MAYBE(dv, zero_value(p, m.type_node));
                     fields += std::format("{}{}: {}", fields.empty() ? "" : ", ", field_name(m.name), dv);
                 }
+            }
+            for (auto& v : shape.variants) {
+                fields += std::format("{}{}: null", fields.empty() ? "" : ", ", v.key);
             }
             init = fields.empty() ? init : "{ " + fields + " }";
         }
@@ -4089,7 +4314,7 @@ namespace {
         }
 
         Emitted out{.w = std::move(w), .fns = p.called};
-        out.note = lowering::word_format_note(p.lc, fmt);
+        out.note = join_notes(lowering::word_format_note(p.lc, fmt), lowering::offset_field_note(p.lc, fmt));
         each_member(shape, [&](const Member& m, bool) { names_in(m.type, out.uses); });
         // state の型も使う (飛ばされた state を受け取る format は一緒に落とす)
         for (auto* v : {&dec_states, &enc_states}) {
@@ -4102,7 +4327,7 @@ namespace {
         return out;
     }
 
-    // トップレベルの fn を TS の function にする。読み書きの無い、失敗しない fn だけ
+    // トップレベルの fn を TS の function にする。読み書きの無い fn だけ
     // (backend/function.hpp の check_plain_function)。
     // owner があれば、その format のメソッド。export しない function `X_name(v: X, ...)`
     // (案 A)。値を読むだけのもの (check_method)。
@@ -4135,8 +4360,14 @@ namespace {
             names_in(t, out.uses);
         }
         p.in_function = true;
+        auto why = codec::why_fails(a, tables, fn, used.native_float_cast);
+        if (why) {
+            p.fn_where = p.names.of(derived_name("where", fn));
+            p.fn_kind = p.names.of(derived_name("kind", fn));
+            params += std::format("{}{}: string, {}: typeof DecodeError | typeof EncodeError", params.empty() ? "" : ", ", p.fn_where, p.fn_kind);
+        }
         std::string ret = "void";
-        if (auto rt = r->return_type) {
+        if (auto rt = result_type(a, fn)) {
             MAYBE(t, p.type_name(rt));
             ret = t;
             p.fn_return = rt;
@@ -4148,6 +4379,10 @@ namespace {
         }
         CodeWriter body;
         MAYBE_VOID(b, p.body(body, r->body));
+        if (why) {
+            out.w.writeln("// It can fail: ", *why, ".");
+            out.note = std::format("fn {} can fail: {}", name_of(a, fn), *why);
+        }
         out.w.writeln("function ", name, "(", params, "): ", ret, " {");
         {
             auto sc = out.w.indent_scope();
@@ -4165,11 +4400,8 @@ namespace {
         TsPrinter p{.a = a, .tables = tables, .lc = lowering::Context{a, tables}, .use_bigint = conf.use_bigint};
         auto r = en.ref(a);
         bool big = false;
-        std::size_t bits = 64;
         if (r->base_type) {
-            auto rep = p.repr_of_type(r->base_type);
-            big = rep.k == Repr::K::big;
-            bits = rep.bits;
+            big = p.repr_of_type(r->base_type).k == Repr::K::big;
         }
         auto name = type_name_of(name_of(a, en));
         CodeWriter w;
@@ -4181,9 +4413,7 @@ namespace {
                 if (!v) {
                     return unexpect_loc_error(m, "enum member whose value is not a constant");
                 }
-                if (bits > 0 && bits < 64 && *v >> bits) {
-                    return unexpect_loc_error(m, "enum member value {} does not fit in {} bits", *v, bits);
-                }
+                MAYBE_VOID(fits, codec::enum_value_fits(a, m, *v, r->base_type));
                 if (!big && *v > max_safe) {
                     return unexpect_loc_error(m, "enum member value {} is above 2^53-1 (generate with --use-bigint)", *v);
                 }
@@ -4460,7 +4690,7 @@ NAST_BACKEND_ENTRY(TsConfig) {
         };
         bool no_range_check = false;  // 下で、modules を集めてから決める
         std::vector<Decl> decls;
-        auto globals = module_names(a, [&](Node<Function> fn) { return fn_name(a, fn); }, local_name);
+        LocalNames::Set globals;  // module の名前を分けた後で入れる
         std::set<std::string> seen;
         std::vector<std::string> skipped;
         auto skip = [&](std::string msg) {
@@ -4617,7 +4847,8 @@ NAST_BACKEND_ENTRY(TsConfig) {
                         d.out = Emitted{.w = std::move(*r)};
                     }
                     else {
-                        d.skipped = r.error().message;
+                        auto loc = r.error().node.ref(a).loc();
+                        d.skipped = std::format("{}:{}: {}", loc.line, loc.col, r.error().message);
                     }
                 }
                 decls.push_back(std::move(d));
@@ -4652,6 +4883,24 @@ NAST_BACKEND_ENTRY(TsConfig) {
             top->statements = m.ref(a)->statements;
             name_inline_formats(a, top, "");
         }
+        auto fn_spelling = [&](Node<Function> fn) { return fn_name(a, fn); };
+        separate_module_names(a, tables, modules, fn_spelling, local_name, [&] {
+            LocalNames::Set out;
+            each_node<Format>(a, [&](Node<Format> f) { out.insert(type_name_of(name_of(a, f))); });
+            each_node<State>(a, [&](Node<State> st) { out.insert(type_name_of(name_of(a, st))); });
+            each_node<Enum>(a, [&](Node<Enum> en) { out.insert(type_name_of(name_of(a, en))); });
+            std::vector<std::pair<Node<Function>, Node<Format>>> methods;
+            each_node<Function>(a, [&](Node<Function> fn) {
+                if (auto owner = method_owner(a, tables, fn)) {
+                    methods.push_back({fn, owner});
+                }
+            });
+            for (auto& [fn, owner] : methods) {
+                out.insert(method_name(a, tables, fn, owner));
+            }
+            return out;
+        });
+        globals = module_names(a, fn_spelling, local_name);
         // 分岐の中の field の置き場所。別の format の field も読むので、先に全部集める
         // (組めない format の理由は、その format を出す所で言う)。
         {
@@ -4819,7 +5068,7 @@ NAST_BACKEND_ENTRY(TsConfig) {
             body.writeln();
             if (d.out) {
                 if (!d.out->note.empty()) {
-                    report(std::format("{}: {}", d.at, d.out->note));
+                    report(d.is_fn ? d.out->note : std::format("{}: {}", d.at, d.out->note));
                 }
                 body.write(std::move(d.out->w));
                 continue;

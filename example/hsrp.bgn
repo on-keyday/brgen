@@ -18,10 +18,13 @@ enum HSRPState:
 
 format HSRPPacket:
     version :u8
+    version == 0
     opcode :HSRPOpcode
     state_ :HSRPState
     hello_time :u8
     hold_time :u8
+    if opcode == HSRPOpcode.hello:
+        hold_time > hello_time
     priority :u8
     group :u8
     reserved :u8

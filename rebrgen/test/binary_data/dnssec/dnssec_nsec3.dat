@@ -1,0 +1,1 @@
+01 01 00 0c 04 aa bb cc dd 14 5a 5a 5a 5a 5a 5a 5a 5a 5a 5a 5a 5a 5a 5a 5a 5a 5a 5a 5a 5a 00 01 40  # the opt-out flag, a salt and a bit map (RFC 5155, 3.2)

@@ -7,9 +7,11 @@
 testdata/values の <名前>.bgn と <名前>.json の組を全部見る。json は
 [format, 入力 (hex), 期待する値] の列で、値が null なら読めないのが正しい。入力が null の行は、
 その format を生成しないのが正しいことを表し、3 つ目は理由に含まれる文。
+4 つ目がある行は、書き戻せないのが正しい。その数は、読んだ後に残る byte 数。
 byte 列は hex で、数でない浮動小数は "nan" / "inf" / "-inf" と書く。腕の中の field は、腕の外の field と並べて書く。
 field の名前は大文字小文字と _ を無視して比べる。
-Go は slice の口と reader の口 (1 byte ずつしか返さない reader) の両方で読む。
+Go は slice の口と reader の口 (1 byte ずつしか返さない reader) の両方で読む。どちらの言語も、
+前に別の byte がある buffer の途中からも読む (位置は decode を呼んだ所から数える)。
 """
 import json
 import pathlib
@@ -20,13 +22,24 @@ import tempfile
 
 TS_MAIN = """import { readFileSync } from 'node:fs';
 const out = [];
-for (const [module, name, data] of JSON.parse(readFileSync(0, 'utf8'))) {
+for (const [module, name, data, , left] of JSON.parse(readFileSync(0, 'utf8')))
+for (const before of [0, 3]) {
     const m = await import(`./${module}.ts`);
     let v;
     try {
-        v = m[`decode${name}Exact`](new Uint8Array(Buffer.from(data, 'hex')));
+        const buf = new Uint8Array(Buffer.from('ee'.repeat(before) + data, 'hex'));
+        if (left === undefined && before === 0) {
+            v = m[`decode${name}Exact`](buf);
+        } else {
+            const r = m[`decode${name}`](buf, before);
+            if (buf.length - r.offset !== (left ?? 0)) {
+                out.push([null, '', 0]);
+                continue;
+            }
+            v = r.value;
+        }
     } catch (e) {
-        if (!(e instanceof m.DecodeError)) {
+        if (!(e instanceof m.DecodeError || (left !== undefined && e instanceof RangeError && /--use-bigint/.test(e.message)))) {
             throw e;
         }
         out.push([null, '', 0]);
@@ -40,6 +53,19 @@ for (const [module, name, data] of JSON.parse(readFileSync(0, 'utf8'))) {
         if (x !== null && typeof x === 'object') { return Object.fromEntries(Object.entries(x).map(([k, y]) => [k, plain(y)])); }
         return x;
     };
+    if (left !== undefined) {
+        for (const f of ['encode', 'encodedSize']) {
+            try {
+                m[f + name](v);
+            } catch (e) {
+                if (e instanceof m.EncodeError) { continue; }
+                throw e;
+            }
+            throw new Error(`${f}${name} did not fail`);
+        }
+        out.push([plain(v), '', 0]);
+        continue;
+    }
     out.push([plain(v), Buffer.from(m[`encode${name}`](v)).toString('hex'), m[`encodedSize${name}`](v)]);
 }
 console.log(JSON.stringify(out));
@@ -62,7 +88,7 @@ import (
 )
 
 type value interface {
-	Decode([]byte) ([]byte, error)
+	DecodeSlice([]byte, *int) error
 	Read(io.Reader) error
 	Append([]byte) ([]byte, error)
 	EncodedSize() (int, error)
@@ -118,32 +144,54 @@ func main() {
 	makers := map[string]func() value{
 @MAKERS@
 	}
-	var cases [][3]string
+	var cases [][]any
 	must(json.NewDecoder(os.Stdin).Decode(&cases))
 	out := [][]any{}
 	for _, c := range cases {
-		b, _ := hex.DecodeString(c[2])
-		for _, stream := range []bool{false, true} {
-			x := makers[c[0]+"."+c[1]]()
+		b, _ := hex.DecodeString(c[2].(string))
+		left := 0
+		if len(c) == 5 {
+			left = int(c[4].(float64))
+		}
+		for _, way := range []string{"slice", "middle", "stream"} {
+			x := makers[c[0].(string)+"."+c[1].(string)]()
 			rest := []byte{}
 			var err error
-			if stream {
+			if way == "stream" {
 				r := bytes.NewReader(b)
 				err = x.Read(iotest.OneByteReader(r))
 				if err == nil {
 					rest, err = io.ReadAll(r)
 				}
+				if len(c) == 5 && len(rest) <= left {
+					left = len(rest) // it may have read ahead
+				}
 			} else {
-				rest, err = x.Decode(b)
+				off := 0
+				if way == "middle" {
+					off = 3
+				}
+				data := append([]byte("\xee\xee\xee")[:off:off], b...)
+				err = x.DecodeSlice(data, &off)
+				if err == nil {
+					rest = data[off:]
+				}
 			}
-			if err != nil || len(rest) != 0 {
+			if err != nil || len(rest) != left {
 				out = append(out, []any{nil, "", 0})
 				continue
 			}
 			enc, err := x.Append(nil)
+			size, err2 := x.EncodedSize()
+			if len(c) == 5 {
+				if err == nil || err2 == nil {
+					panic(fmt.Sprint(c, " was encoded"))
+				}
+				out = append(out, []any{plain(reflect.ValueOf(x)), "", 0})
+				continue
+			}
 			must(err)
-			size, err := x.EncodedSize()
-			must(err)
+			must(err2)
 			out = append(out, []any{plain(reflect.ValueOf(x)), hex.EncodeToString(enc), size})
 		}
 	}
@@ -188,7 +236,7 @@ def same(got, want):
 
 def check(lang, tool, sources, options):
     cases = [(s.stem, *c) for s in sources for c in json.loads(s.with_suffix(".json").read_text(encoding="utf-8"))]
-    refused = {(m, f): why for m, f, data, why in cases if data is None}
+    refused = {(m, f): why for m, f, data, why, *_ in cases if data is None}
     cases = [c for c in cases if c[2] is not None]
     with tempfile.TemporaryDirectory() as tmp:
         d = pathlib.Path(tmp)
@@ -208,15 +256,15 @@ def check(lang, tool, sources, options):
             main = main.replace("@MAKERS@", "\n".join(f'\t\t"{m}.{f}": func() value {{ return &{m}.{f}{{}} }},' for m, f in makers))
             (d / "main.go").write_text(main, encoding="utf-8")
             (d / "go.mod").write_text("module values\n\ngo 1.21\n", encoding="utf-8")
-            cmd, each = ["go", "run", "."], 2
+            cmd, each = ["go", "run", "."], 3
         else:
             (d / "main.ts").write_text(TS_MAIN, encoding="utf-8")
             (d / "package.json").write_text('{"type": "module"}', encoding="utf-8")
-            cmd, each = ["node", str(d / "main.ts")], 1
-        out = json.loads(run(cmd, cwd=d, input=json.dumps([c[:3] for c in cases])).stdout)
+            cmd, each = ["node", str(d / "main.ts")], 2
+        out = json.loads(run(cmd, cwd=d, input=json.dumps(cases)).stdout)
     problems = []
-    for (module, name, data, want), got in zip([c for c in cases for _ in range(each)], out, strict=True):
-        expected = [normal(want), data, len(data) // 2] if want is not None else [None, "", 0]
+    for (module, name, data, want, *left), got in zip([c for c in cases for _ in range(each)], out, strict=True):
+        expected = [normal(want), *(["", 0] if left else [data, len(data) // 2])] if want is not None else [None, "", 0]
         if not same([normal(got[0]), *got[1:]], expected):
             problems.append(f"{module} {name} {data} {options}:\n  got  {got}\n  want {expected}")
     return problems

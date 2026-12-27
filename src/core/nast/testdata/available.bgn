@@ -31,3 +31,26 @@ format Nest:
             c :u8
     deep ::= available(c)
     mid ::= available(b)
+
+# 型は format や enum の名前でもよい。Two は One と中身が同じだが別の型。
+format One:
+    x :u8
+
+format Two:
+    x :u8
+
+enum Mark:
+    :u8
+    a = 1
+
+format Named:
+    kind :u8
+    match kind:
+        1 => v :One
+        2 => v :Two
+        3 => v :Mark
+        4 => v :u8
+    one ::= available(v,One)
+    two ::= available(v,Two)
+    mark ::= available(v,Mark)
+    byte ::= available(v,u8)

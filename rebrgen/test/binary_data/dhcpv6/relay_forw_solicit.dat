@@ -1,0 +1,14 @@
+# a Relay-forward message (RFC 8415 9) whose Relay Message option (21.10) carries a client's Solicit (8)
+0c # msg-type: RELAY-FORW
+00 # hop-count 0
+20 01 0d b8 00 00 00 00 00 00 00 00 00 00 00 01 # link-address 2001:db8::1
+fe 80 00 00 00 00 00 00 02 00 5e ff fe 00 53 01 # peer-address fe80::200:5eff:fe00:5301
+00 12 00 04 # OPTION_INTERFACE_ID, option-len 4 (21.18)
+65 74 68 30 # "eth0"
+00 09 00 18 # OPTION_RELAY_MSG, option-len 24
+01 # msg-type: SOLICIT
+12 34 56 # transaction-id
+00 01 00 0a # OPTION_CLIENTID, option-len 10
+00 03 00 01 00 00 5e 00 53 01 # DUID-LL, Ethernet
+00 08 00 02 # OPTION_ELAPSED_TIME, option-len 2
+00 00 # elapsed-time 0

@@ -1,3 +1,6 @@
+config.url = "https://www.rfc-editor.org/rfc/rfc8754.html"
+
+# RFC 8986, Section 10.2.2
 enum EndpointBehavior:
     :u16
     reserved
@@ -31,15 +34,61 @@ enum EndpointBehavior:
     end_with_usd
     end_with_psp_and_usd
     end_with_usp_and_usd
+    end_with_psp_usp_and_usd
     end_x_with_usd
     end_x_with_psp_and_usd
     end_x_with_usp_and_usd
     end_x_with_psp_usp_and_usd
+    end_t_with_usd
     end_t_with_psp_and_usd
     end_t_with_usp_and_usd
     end_t_with_psp_usp_and_usd
 
     sid_defined_in_rfc8754 = 0x7fff
     reserved_for_private_use_begin = 0x8000
-    reserved_for_private_use_end = 0xfffe
+    reserved_for_private_use_end = 0x87ff
     opaque = 0xffff
+
+# Segment Routing Header TLVs (RFC 8754, Section 2.1)
+enum SRHTLVType:
+    :u8
+    pad1 = 0
+    pad_n = 4
+    hmac = 5
+
+format SRHTLV:
+    type :SRHTLVType
+    match type:
+        SRHTLVType.pad1 => .. # one byte of padding, without a length
+        SRHTLVType.pad_n:
+            length :u8
+            length <= 5
+            padding :[length]u8 # 0 on transmission, ignored on receipt
+        SRHTLVType.hmac:
+            length :u8
+            # an HMAC of at most 32 octets, in multiples of 8 octets
+            length >= 6 && length <= 38
+            (length - 6) % 8 == 0
+            destination_address_verification_disabled :u1
+            reserved :u15
+            hmac_key_id :u32
+            hmac :[length - 6]u8
+        ..:
+            length :u8
+            value :[length]u8
+
+# Segment Routing Header (RFC 8754, Section 2)
+format SegmentRoutingHeader:
+    next_header :u8
+    hdr_ext_len :u8 # in 8 octets, without the first 8 octets
+    routing_type :u8
+    routing_type == 4
+    segments_left :u8
+    last_entry :u8 # the index of the last segment
+    u16(segments_left) <= u16(last_entry) + 1 # Section 4.3.1.1
+    flags :u8 # 0 on transmission, ignored on receipt
+    tag :u16
+    segment_list_length ::= (u16(last_entry) + 1) * 16
+    u16(hdr_ext_len) * 8 >= segment_list_length
+    segment_list :[u16(last_entry) + 1][16]u8 # from the last segment to the first
+    tlvs :[..]SRHTLV(input = input.subrange(u16(hdr_ext_len) * 8 - segment_list_length))

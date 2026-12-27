@@ -202,6 +202,9 @@ func (g *Generator) Generate(id string, root *ast.Program) (*Type, error) {
 }
 
 func (g *Generator) GenerateAndFormat(file *ast.AstFile) ([]byte, error) {
+	if err := file.Ast.RefuseBitCast(); err != nil {
+		return nil, err
+	}
 	prog, err := ast.ParseAST(file.Ast)
 	if err != nil {
 		return nil, err

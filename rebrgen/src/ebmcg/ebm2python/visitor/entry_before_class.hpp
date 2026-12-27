@@ -220,6 +220,9 @@ DEFINE_VISITOR(entry_before) {
         auto name = ctx.identifier();
         MAYBE(struct_members, struct_union_members(ctx, ctx.field_decl.field_type));
         MAYBE(type_str_val, ctx.visit(ctx.field_decl.field_type));
+        if (is_whole_input_field(ctx, ctx.item_id)) {
+            type_str_val = Result("Any");
+        }
         return CODELINE(SEPARATED(CODELINE(), struct_members.size(), [&](size_t n) { return std::move(struct_members[n].second.to_writer()); }),
                         name, ": \"", type_str_val.to_writer(), "\"");
     };
@@ -317,6 +320,21 @@ def _bgn_f16_bits(value):
             w.writeln("# A signaling NaN in an f32 field becomes a quiet one: its bytes change after decode and encode.");
             w.writeln();
         }
+        if (ctx.config().needs_to_f32 || ctx.config().needs_int_to_f32) {
+            w.write_unformatted(R"(def _bgn_to_f32(value):
+    return struct.unpack(">f", struct.pack(">f", value))[0]
+
+)");
+        }
+        if (ctx.config().needs_int_to_f32) {
+            w.write_unformatted(R"(def _bgn_int_to_f32(value):
+    # a float drops up to 11 bits of the integer: they are kept as one bit first
+    if builtins.abs(value) > 1 << 53 and value & 0x7ff:
+        value = value & ~0x7ff | 0x800
+    return _bgn_to_f32(value)
+
+)");
+        }
         if (ctx.config().needs_division_helper) {
             w.write_unformatted(R"(def _bgn_div(a, b):
     # toward zero; // rounds down
@@ -343,6 +361,64 @@ def _bgn_remaining(stream):
     end = stream.seek(0, 2)
     stream.seek(current)
     return end - current
+
+)");
+        }
+        if (ctx.config().needs_whole_input) {
+            w.write_unformatted(R"(class _BgnWholeReader:
+    """A stream that cannot seek, with every byte that was read from it kept in memory."""
+    def __init__(self, stream):
+        self.stream = stream
+        self.data = bytearray()
+        self.position = 0
+    def fill(self, size=None):
+        """Reads until size bytes are known, or all bytes; returns how many are."""
+        while size is None or builtins.len(self.data) < size:
+            limit = 1 << 16
+            part = self.stream.read(limit if size is None else min(size - builtins.len(self.data), limit))
+            if not part:
+                break
+            self.data += part
+        return builtins.len(self.data)
+    def seekable(self):
+        return True
+    def tell(self):
+        return self.position
+    def seek(self, offset, whence=0):
+        if whence == 1:
+            offset += self.position
+        elif whence == 2:
+            offset += self.fill()
+        self.position = offset
+        return offset
+    def read(self, size=-1):
+        end = self.fill(None if size is None or size < 0 else self.position + size)
+        if size is not None and size >= 0:
+            end = min(end, self.position + size)
+        data = bytes(self.data[self.position:end])
+        self.position += builtins.len(data)
+        return data
+    def peek(self, size=1):
+        data = self.read(size)
+        self.position -= builtins.len(data)
+        return data
+
+def _bgn_read_at(whole, offset, size=None):
+    """Reads size bytes, or all up to the end, at offset from where decode was called. The position stays."""
+    stream, start = whole
+    current = stream.tell()
+    position = start + offset
+    if offset < 0 or (size is not None and size < 0):
+        raise EOFError(f"subrange out of the input: {size} bytes at offset {offset}")
+    try:
+        needed = position + (size or 0)
+        end = stream.fill(needed) if isinstance(stream, _BgnWholeReader) else stream.seek(0, 2)
+        if needed > end:
+            raise EOFError(f"subrange out of the input: {size or 0} bytes at offset {offset}, but the input has {end - start}")
+        stream.seek(position)
+        return stream.read() if size is None else _bgn_read_exact(stream, size)
+    finally:
+        stream.seek(current)
 
 )");
         }
@@ -400,6 +476,33 @@ def _bgn_remaining(stream):
         MAYBE(name, get_identifier_layer_str(ctx, from_weak(ctx.id), "."));
         return Result(name);
     };
+    config.subrange_offset_is_followed = true;
+    config.whole_input_init_wrapper = [](Context_Statement_ASSIGNMENT& ctx, Result runtime_state, std::string io_) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        ctx.config().needs_whole_input = true;
+        CodeWriter w;
+        w.writeln("# Some data is found by its offset, which can be before or after the current position. A stream");
+        w.writeln("# that cannot seek is read ahead to that data: afterwards it can be further than the last field.");
+        w.writeln("if not ", io_, ".seekable():");
+        w.indent_writeln(io_, " = _BgnWholeReader(", io_, ")");
+        w.writeln(runtime_state.to_writer(), ".whole_input = (", io_, ", ", io_, ".tell())");
+        return w;
+    };
+    config.sub_byte_range_at_offset_wrapper = [](Context_Statement_SUB_BYTE_RANGE& ctx, std::string io_, Result offset, std::optional<Result> length, Result do_io) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        CodeWriter w;
+        const std::string start = io_ + "_start";
+        w.write(io_, " = io.BytesIO(_bgn_read_at(runtime_state.whole_input, int(", offset.to_writer(), ")");
+        if (length) {
+            w.write(", int(", length->to_writer(), ")");
+        }
+        w.writeln("))");
+        w.writeln(start, " = runtime_state.offset");
+        w.writeln("runtime_state.offset = int(", offset.to_writer(), ")");
+        w.write(do_io.to_writer());
+        w.writeln("runtime_state.offset = ", start);
+        return w;
+    };
     config.sub_byte_range_wrapper = [](Context_Statement_SUB_BYTE_RANGE& ctx, std::string io_, std::string parent_io_, Result length_str, Result do_io, bool track_offset) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         CodeWriter w;
@@ -423,11 +526,36 @@ def _bgn_remaining(stream):
         return w;
     };
 
+    config.narrowest_float_bits = 64;
     config.type_cast_custom = [](Context_Expression_TYPE_CAST& ctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         MAYBE(low_bits, low_bits_of_cast(ctx, [&](ebm::ExpressionRef source) { return ctx.visit(source); }));
         if (low_bits) {
             return CODE(*low_bits);
+        }
+        MAYBE(float_constant, float_literal(ctx));
+        if (float_constant) {
+            return CODE(*float_constant);
+        }
+        MAYBE(numeric, float_cast(ctx));
+        if (numeric) {
+            MAYBE(source, ctx.visit(ctx.type_cast_desc.source_expr));
+            if (numeric->kind == ebm::CastType::FLOAT_TO_INT) {
+                return CODE("builtins.int(", tidy_condition_brace(source.to_string()), ")");
+            }
+            const auto to_f64 = [](const std::string& integer) { return std::format("builtins.float({})", integer); };
+            if (!numeric->needs_rounding(64)) {
+                return numeric->kind == ebm::CastType::INT_TO_FLOAT ? CODE(to_f64(source.to_string())) : source;
+            }
+            if (numeric->to_bits == 16) {
+                return CODE("_bgn_f16(_bgn_f16_bits(", numeric->kind == ebm::CastType::INT_TO_FLOAT ? to_f64(source.to_string()) : source.to_string(), "))");
+            }
+            if (numeric->kind == ebm::CastType::INT_TO_FLOAT && numeric->from_bits > 53) {
+                ctx.config().needs_int_to_f32 = true;
+                return CODE("_bgn_int_to_f32(", source.to_writer(), ")");
+            }
+            ctx.config().needs_to_f32 = true;
+            return CODE("_bgn_to_f32(", source.to_writer(), ")");
         }
         MAYBE(float_bits, float_field_bits(ctx));
         if (float_bits) {

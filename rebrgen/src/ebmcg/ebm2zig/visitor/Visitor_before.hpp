@@ -24,6 +24,10 @@ bool in_function = false;
 // the kind of the function being emitted (valid while in_function)
 ebm::FunctionKind current_function_kind = ebm::FunctionKind::NORMAL;
 bool use_read_list_helper = false;
+// some data is found by its offset: the file needs BrgenWholeInput
+bool use_whole_input = false;
+// the reader parameter that the function being emitted has put into a BrgenWholeInput
+std::string whole_input_reader;
 // the casts of a union to its member that the setter has checked
 std::unordered_set<std::uint64_t> checked_variant_casts;
 std::unordered_set<std::uint64_t> global_variables;

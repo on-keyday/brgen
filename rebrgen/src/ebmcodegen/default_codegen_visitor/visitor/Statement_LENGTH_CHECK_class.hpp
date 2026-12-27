@@ -57,6 +57,24 @@ DEFINE_VISITOR(Statement_LENGTH_CHECK) {
         }
         return ctx.visit(ctx.length_check.lowered_statement.id);
     }
+    if (ctx.length_check.length_check_type == ebm::LengthCheckType::ENCODE_FLOAT_RANGE) {
+        MAYBE(value, ctx.get(ctx.length_check.target));
+        MAYBE(type, ctx.get(value.body.type));
+        MAYBE(width, type.body.size());
+        MAYBE(no_check, ebmcodegen::util::no_encode_range_check(ctx));
+        const bool exact = width.value() >= ctx.config().narrowest_float_bits || (width.value() == 32 && ctx.config().f32_field_is_exact);
+        if (no_check || exact) {
+            return "";
+        }
+        return ctx.visit(ctx.length_check.lowered_statement.id);
+    }
+    if (ctx.length_check.length_check_type == ebm::LengthCheckType::FLOAT_CAST_RANGE) {
+        MAYBE(native, ebmcodegen::util::native_float_cast(ctx));
+        if (native) {
+            return "";
+        }
+        return ctx.visit(ctx.length_check.lowered_statement.id);
+    }
     if (ctx.config().length_check_custom) {
         CALL_OR_PASS(len_check, ctx.config().length_check_custom(ctx));
     }

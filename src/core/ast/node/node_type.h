@@ -40,6 +40,7 @@ namespace brgen::ast {
         io_operation,
         or_cond,
         sizeof_,
+        bit_cast,
 
         // bad expr
         bad_expr,
@@ -180,6 +181,7 @@ namespace brgen::ast {
         {NodeType::identity, "identity"},
         {NodeType::or_cond, "or_cond"},
         {NodeType::sizeof_, "sizeof_"},
+        {NodeType::bit_cast, "bit_cast"},
         {NodeType::type_parameter, "type_parameter"},
     };
 

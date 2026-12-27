@@ -217,6 +217,9 @@ DEFINE_VISITOR(entry_before) {
     config.default_value_custom = [](Context_Expression_DEFAULT_VALUE& ctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         MAYBE(type, ctx.get(ctx.type));
+        if (type.body.kind == ebm::TypeKind::DECODER_INPUT) {
+            return Result("new BgnReader('')");  // RuntimeState.whole_input, set right after
+        }
         if (type.body.kind == ebm::TypeKind::ENUM) {
             MAYBE(v, php_to_enum(ctx, ctx.type, "0"));
             return Result(v);
@@ -240,6 +243,7 @@ DEFINE_VISITOR(entry_before) {
         return pass;
     };
 
+    config.narrowest_float_bits = 64;
     config.type_cast_custom = [](Context_Expression_TYPE_CAST& ctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         if (auto call = ctx.type_cast_desc.cast_call()) {
@@ -254,6 +258,15 @@ DEFINE_VISITOR(entry_before) {
             }
             const std::uint64_t sign = std::uint64_t(1) << (extension->bits - 1);
             return CODE(std::format("((({} & 0x{:x}) ^ 0x{:x}) - 0x{:x})", source.to_string(), sign | (sign - 1), sign, sign));
+        }
+        MAYBE(float_constant, float_literal(ctx));
+        if (float_constant) {
+            return CODE(*float_constant);
+        }
+        MAYBE(numeric, float_cast(ctx));
+        if (numeric) {
+            MAYBE(source, ctx.visit(ctx.type_cast_desc.source_expr));
+            return CODE(float_cast_call(*numeric, source.to_string(), "Bgn::", [](const std::string& integer) { return std::format("(float)({})", integer); }));
         }
         MAYBE(float_bits, float_field_bits(ctx));
         if (float_bits) {
@@ -297,15 +310,6 @@ DEFINE_VISITOR(entry_before) {
         }
         if (to_kind == ebm::TypeKind::BOOL && from_integer) {
             return CODE("(", src, " !== 0)");
-        }
-        if (to_kind == ebm::TypeKind::FLOAT && from_integer) {
-            if (php_is_u64(from_type)) {
-                return CODE("Bgn::u2f(", src, ")");
-            }
-            return CODE("(float)(", src, ")");
-        }
-        if (is_integer(to_kind) && from_kind == ebm::TypeKind::FLOAT) {
-            return CODE("Bgn::int(", src, ")");
         }
         // arrays are values in PHP: a vector of an array is a copy of it
         return Result(src);
@@ -747,6 +751,30 @@ DEFINE_VISITOR(entry_before) {
         return w;
     };
 
+    config.subrange_offset_is_followed = true;
+    config.whole_input_init_wrapper = [](Context_Statement_ASSIGNMENT& ctx, Result runtime_state, std::string io_) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        CodeWriter w;
+        const auto rs = runtime_state.to_string();
+        w.writeln(rs, "->whole_input = new BgnReader(", io_, "->data, ", io_, "->pos);");
+        return w;
+    };
+    config.sub_byte_range_at_offset_wrapper = [](Context_Statement_SUB_BYTE_RANGE& ctx, std::string io_, Result offset, std::optional<Result> length, Result do_io) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        CodeWriter w;
+        w.writeln(io_, "_whole = $runtime_state->whole_input;");
+        w.writeln(io_, "_offset = ", offset.to_writer(), ";");
+        w.writeln(io_, "_length = ", length ? CODE(length->to_writer()) : CODE(io_, "_whole->remaining() - ", io_, "_offset"), ";");
+        w.writeln("if (", io_, "_offset < 0 || ", io_, "_offset > ", io_, "_whole->remaining() || ", io_, "_length < 0 || ", io_, "_length > ", io_, "_whole->remaining() - ", io_, "_offset) {");
+        w.writeln("    throw new \\RuntimeException(\"subrange out of the input: \" . ", io_, "_length . \" bytes at offset \" . ", io_, "_offset . \", but the input has \" . ", io_, "_whole->remaining());");
+        w.writeln("}");
+        w.writeln(io_, " = new BgnReader(\\substr(", io_, "_whole->data, ", io_, "_whole->pos + ", io_, "_offset, ", io_, "_length));");
+        w.writeln(io_, "_start = $runtime_state->offset;");
+        w.writeln("$runtime_state->offset = ", io_, "_offset;");
+        w.write(do_io.to_writer());
+        w.writeln("$runtime_state->offset = ", io_, "_start;");
+        return w;
+    };
     config.sub_byte_range_wrapper = [](Context_Statement_SUB_BYTE_RANGE& ctx, std::string io_, std::string parent_io_, Result length_str, Result do_io, bool track_offset) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         CodeWriter w;

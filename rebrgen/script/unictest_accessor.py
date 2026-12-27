@@ -725,3 +725,467 @@ def go_code(structs, entry):
         lines.append("\treturn b")
         lines.append("}")
     return "\n".join(lines) + "\n"
+
+
+# ---------------------------------------------------------------- c++
+
+CPP_PRELUDE = r"""
+// the accessor check of unictest (script/unictest_accessor.py), included by main.cpp
+#include <map>
+#include <string>
+#include <vector>
+#define HAVE_ACCESSOR_CHECK 1
+namespace accessor_check {
+struct R {
+    size_t copied = 0, absent = 0;
+    std::map<std::string, size_t> skipped;
+    std::vector<std::string> failures;
+    void skip(const char* reason) { skipped[reason]++; }
+    void fail(std::string text) { failures.push_back(std::move(text)); }
+};
+inline std::string json_str(const std::string& s) {
+    std::string o = "\"";
+    for (unsigned char c : s) {
+        if (c == '"') o += "\\\"";
+        else if (c == '\\') o += "\\\\";
+        else if (c < 0x20) { char buf[8]; snprintf(buf, sizeof(buf), "\\u%04x", c); o += buf; }
+        else o += (char)c;
+    }
+    return o + "\"";
+}
+inline std::string hex(const std::uint8_t* p, size_t n) {
+    std::string o;
+    char buf[3];
+    for (size_t i = 0; i < n; i++) { snprintf(buf, sizeof(buf), "%02x", p[i]); o += buf; }
+    return o;
+}
+inline void print(const R& r, const std::string& expected, const std::string& got, const std::string* encode_error) {
+    std::string skipped, failures;
+    for (auto& [k, v] : r.skipped) skipped += (skipped.empty() ? "" : ",") + json_str(k) + ":" + std::to_string(v);
+    for (auto& f : r.failures) failures += (failures.empty() ? "" : ",") + json_str(f);
+    printf("ACCESSOR_RESULT {\"copied\":%zu,\"absent\":%zu,\"skipped\":{%s},\"failures\":[%s],\"expected\":%s,\"got\":%s,\"encode_error\":%s}\n",
+           r.copied, r.absent, skipped.c_str(), failures.c_str(), json_str(expected).c_str(), json_str(got).c_str(),
+           encode_error ? json_str(*encode_error).c_str() : "null");
+}
+inline void print_status(const char* status, const char* reason) {
+    printf("ACCESSOR_RESULT {\"status\":%s,\"reason\":%s}\n", json_str(status).c_str(), json_str(reason).c_str());
+}
+inline std::string text_of(bool v) { return v ? "true" : "false"; }
+template <class T> std::string text_of(const T& v) { return std::to_string(v); }
+"""
+
+
+def cpp_convert(structs, var, type_, depth=0):
+    """A C++ expression of a copy of the value var (a const reference)."""
+    sid = struct_ref(type_) or recursive_ref(type_)
+    if sid is not None and struct_ref(type_) is not None:
+        return f"copy_{sid}({var}, r)"
+    inner = element_type(type_)
+    if inner is not None and holds_struct(inner) and struct_ref(inner) is not None:
+        e = f"e{depth}"
+        if type_.startswith("vector:") or type_.startswith("array"):
+            return (f"[&] {{ auto o = {var}; size_t i{depth} = 0; for (auto& {e} : {var}) {{ o[i{depth}++] = "
+                    f"{cpp_convert(structs, e, inner, depth + 1)}; }} return o; }}()")
+    return var
+
+
+def cpp_calls_code(struct):
+    """A dispatcher of the methods of the struct whose parameters are integers or bools."""
+    lines = [f"inline bool call({struct['name']}& a, const std::string& name, const std::vector<long long>& args, std::string& out) {{"]
+    for m in struct.get("methods", []):
+        args = []
+        for i, p in enumerate(m["params"]):
+            if p == "bool":
+                args.append(f"args[{i}] != 0")
+            elif re.fullmatch(r"[ui]\d+", p) and int(p[1:]) <= 64:
+                bits = next(b for b in (8, 16, 32, 64) if b >= int(p[1:]))
+                args.append(f"(std::{'u' if p[0] == 'u' else ''}int{bits}_t)args[{i}]")
+            else:
+                args = None
+                break
+        if args is None:
+            continue
+        lines.append(f"    if (name == {json.dumps(m['name'])}) {{")
+        lines.append(f"        if (args.size() != {len(m['params'])}) {{ out = \"{len(m['params'])} arguments\"; return false; }}")
+        call = f"a.{m['name']}({', '.join(args)})"
+        if m["returns"] == "other:VOID":
+            lines.append(f"        {call};")
+            lines.append("        out = \"()\";")
+        else:
+            lines.append(f"        out = text_of({call});")
+        lines.append("        return true;")
+        lines.append("    }")
+    lines += ["    out = \"no function \" + name + \" (or its parameters are not integers)\";", "    return false;", "}"]
+    return "\n".join(lines) + "\n"
+
+
+def cpp_code(structs, entry):
+    """The copy functions of all the structs, and the dispatcher of the calls on entry."""
+    lines = [CPP_PRELUDE]
+    for sid, struct in structs.items():
+        lines.append(f"{struct['name']} copy_{sid}(const {struct['name']}& a, R& r);")
+    lines.append(cpp_calls_code(entry))
+    for sid, struct in structs.items():
+        ty = struct["name"]
+        lines.append(f"{ty} copy_{sid}(const {ty}& a, R& r) {{")
+        lines.append(f"    {ty} b{{}};")
+        has_properties = any(it["kind"] == "property" for it, action, _ in plan(struct) if action != "skip")
+        if has_properties:
+            lines.append("    size_t properties = 0, present = 0;")
+        for it, action, reason in plan(struct):
+            if action in ("skip", "derived"):
+                lines.append(f"    r.skip({json.dumps(reason)});")
+                continue
+            get = f"a.{it['get_name']}()" if it["get_style"] == "method" else f"a.{it['get_name']}"
+            setter = it["set_name"]
+            lines.append("    {")
+            pointer = it["kind"] == "property" and it.get("get_returns") in ("pointer", "optional")
+            if pointer:
+                lines.append(f"        auto p = {get};")
+                lines.append("        properties++;")
+                lines.append("        if (!p) {")
+                lines.append("            r.absent++;")
+                lines.append("        } else {")
+                lines.append("            present++;")
+                lines.append("            const auto& v = *p;")
+                indent = "            "
+            else:
+                lines.append(f"        const auto& v = {get};")
+                indent = "        "
+            value = cpp_convert(structs, "v", it["type"])
+            if it["set_style"] == "method":
+                lines.append(f"{indent}if (!b.{setter}({value})) {{")
+                lines.append(f"{indent}    r.fail({json.dumps('setter ' + setter + ' returned false')});")
+                lines.append(f"{indent}}} else {{")
+                lines.append(f"{indent}    r.copied++;")
+                lines.append(f"{indent}}}")
+            else:
+                lines.append(f"{indent}b.{setter} = {value};")
+                lines.append(f"{indent}r.copied++;")
+            if pointer:
+                lines.append("        }")
+            lines.append("    }")
+        if has_properties:
+            lines.append("    if (properties > 0 && present == 0) r.skip(\"union with no property present\");")
+        lines.append("    return b;")
+        lines.append("}")
+    lines.append("}  // namespace accessor_check")
+    return "\n".join(lines) + "\n"
+
+
+# ---------------------------------------------------------------- c
+
+# The accessor check of C is accessor.inc, which main.c includes after its callbacks: the copy
+# functions, the dispatcher of the calls, and accessor_main. A getter and a setter are functions
+# that take the struct (Struct_get_x(&a), Struct_set_x(&b, v)). The copy shares what the decoded
+# object holds (vectors, recursive structs): only the vectors and boxes the copy makes for itself
+# are freed by the check, and the decoded object is freed by the generated free function.
+C_PRELUDE = r"""
+/* the accessor check of unictest (script/unictest_accessor.py), included by main.c */
+#define HAVE_ACCESSOR_CHECK 1
+#define ACCESSOR_MAX_SKIPS 32
+#define ACCESSOR_MAX_FAILURES 64
+typedef struct {
+    size_t copied, absent;
+    const char* skip_reasons[ACCESSOR_MAX_SKIPS];
+    size_t skip_counts[ACCESSOR_MAX_SKIPS];
+    size_t skips;
+    const char* failures[ACCESSOR_MAX_FAILURES];
+    size_t failure_count;
+} AccessorR;
+static void** accessor_allocs = NULL;
+static size_t accessor_alloc_count = 0;
+static void* accessor_alloc(size_t size) {
+    void* p = calloc(1, size ? size : 1);
+    accessor_allocs = (void**)realloc(accessor_allocs, sizeof(void*) * (accessor_alloc_count + 1));
+    accessor_allocs[accessor_alloc_count++] = p;
+    return p;
+}
+static void accessor_free_all(void) {
+    for (size_t i = 0; i < accessor_alloc_count; i++) free(accessor_allocs[i]);
+    free(accessor_allocs);
+    accessor_allocs = NULL;
+    accessor_alloc_count = 0;
+}
+static void accessor_skip(AccessorR* r, const char* reason) {
+    for (size_t i = 0; i < r->skips; i++) {
+        if (strcmp(r->skip_reasons[i], reason) == 0) { r->skip_counts[i]++; return; }
+    }
+    if (r->skips < ACCESSOR_MAX_SKIPS) { r->skip_reasons[r->skips] = reason; r->skip_counts[r->skips++] = 1; }
+}
+static void accessor_fail(AccessorR* r, const char* text) {
+    if (r->failure_count < ACCESSOR_MAX_FAILURES) r->failures[r->failure_count++] = text;
+}
+static void accessor_json_str(const char* s) {
+    putchar('"');
+    for (const unsigned char* p = (const unsigned char*)s; *p; p++) {
+        if (*p == '"') printf("\\\"");
+        else if (*p == '\\') printf("\\\\");
+        else if (*p < 0x20) printf("\\u%04x", *p);
+        else putchar(*p);
+    }
+    putchar('"');
+}
+static void accessor_print(const AccessorR* r, const char* expected, const char* got, const char* encode_error) {
+    printf("ACCESSOR_RESULT {\"copied\":%zu,\"absent\":%zu,\"skipped\":{", r->copied, r->absent);
+    for (size_t i = 0; i < r->skips; i++) {
+        if (i) putchar(',');
+        accessor_json_str(r->skip_reasons[i]);
+        printf(":%zu", r->skip_counts[i]);
+    }
+    printf("},\"failures\":[");
+    for (size_t i = 0; i < r->failure_count; i++) {
+        if (i) putchar(',');
+        accessor_json_str(r->failures[i]);
+    }
+    printf("],\"expected\":");
+    accessor_json_str(expected);
+    printf(",\"got\":");
+    accessor_json_str(got);
+    printf(",\"encode_error\":");
+    if (encode_error) accessor_json_str(encode_error);
+    else printf("null");
+    printf("}\n");
+}
+static void accessor_print_status(const char* status, const char* reason) {
+    printf("ACCESSOR_RESULT {\"status\":");
+    accessor_json_str(status);
+    printf(",\"reason\":");
+    accessor_json_str(reason);
+    printf("}\n");
+}
+/* the hex of what encode writes (a string from malloc), or NULL with the code in *code */
+#define ACCESSOR_ENCODE_HEX(T, obj, cap, code) accessor_encode_hex_impl((void*)(obj), (cap), (code), (int (*)(void*, EncoderInput*))T##_encode)
+static char* accessor_encode_hex_impl(void* obj, size_t cap, int* code, int (*encode)(void*, EncoderInput*)) {
+    uint8_t* buf = (uint8_t*)calloc(1, cap);
+    EncoderInput e;
+    memset(&e, 0, sizeof(e));
+    e.data = buf;
+    e.data_end = buf + cap;
+    e.offset = 0;
+#ifdef LAST_ERROR_HANDLER
+    e.set_last_error = default_set_last_error;
+#endif
+    *code = encode(obj, &e);
+    if (*code != 0) { free(buf); return NULL; }
+    char* hex = (char*)malloc(e.offset * 2 + 1);
+    for (size_t i = 0; i < e.offset; i++) snprintf(hex + i * 2, 3, "%02x", buf[i]);
+    hex[e.offset * 2] = 0;
+    free(buf);
+    return hex;
+}
+"""
+
+
+def c_convert(structs, dst, src, type_, depth=0):
+    """C statements that copy the value src into dst (both lvalues of the type)."""
+    sid = struct_ref(type_)
+    if sid is not None:
+        return [f"{dst} = copy_{sid}(&({src}), r);"]
+    sid = recursive_ref(type_)
+    if sid is not None:
+        ty = structs[sid]["name"] if sid in structs else None
+        if ty is None:
+            return [f"{dst} = {src};"]
+        return [f"if ({src}) {{ {ty}* box{depth} = ({ty}*)accessor_alloc(sizeof({ty})); *box{depth} = copy_{sid}({src}, r); {dst} = box{depth}; }}",
+                f"else {{ {dst} = NULL; }}"]
+    inner = element_type(type_)
+    if inner is not None and holds_struct(inner):
+        i = f"i{depth}"
+        if type_.startswith("array"):
+            n = int(re.match(r"array(\d+)", type_).group(1))
+            body = c_convert(structs, f"({dst})[{i}]", f"({src})[{i}]", inner, depth + 1)
+            return [f"for (size_t {i} = 0; {i} < {n}; {i}++) {{", *body, "}"]
+        if type_.startswith("vector:"):
+            body = c_convert(structs, f"({dst}).data[{i}]", f"({src}).data[{i}]", inner, depth + 1)
+            return [f"({dst}).size = ({src}).size;",
+                    f"({dst}).capacity = ({src}).size;",
+                    f"({dst}).data = ({src}).size ? accessor_alloc(sizeof(*({src}).data) * ({src}).size) : NULL;",
+                    f"for (size_t {i} = 0; {i} < ({src}).size; {i}++) {{", *body, "}"]
+        if type_.startswith("optional:"):
+            body = c_convert(structs, f"({dst}).value", f"({src}).value", inner, depth + 1)
+            return [f"({dst}).has_value = ({src}).has_value;", f"if (({src}).has_value) {{", *body, "}"]
+    return [f"memcpy(&({dst}), &({src}), sizeof({dst}));"]
+
+
+def c_calls_code(struct):
+    """A dispatcher of the functions of the .bgn on the struct whose parameters are integers or bools."""
+    ty = struct["name"]
+    lines = [f"static bool accessor_call({ty}* a, const char* name, const long long* args, size_t nargs, char* out, size_t out_size) {{"]
+    for m in struct.get("methods", []):
+        args = []
+        for i, p in enumerate(m["params"]):
+            if p == "bool":
+                args.append(f"args[{i}] != 0")
+            elif re.fullmatch(r"[ui]\d+", p) and int(p[1:]) <= 64:
+                bits = next(b for b in (8, 16, 32, 64) if b >= int(p[1:]))
+                args.append(f"({'u' if p[0] == 'u' else ''}int{bits}_t)args[{i}]")
+            else:
+                args = None
+                break
+        ret = m["returns"]
+        if args is None or not (ret in ("other:VOID", "bool") or re.fullmatch(r"[ui]\d+", ret)):
+            continue
+        lines.append(f"    if (strcmp(name, {json.dumps(m['bgn_name'] or m['name'])}) == 0 || strcmp(name, {json.dumps(m['name'])}) == 0) {{")
+        lines.append(f"        if (nargs != {len(m['params'])}) {{ snprintf(out, out_size, \"{len(m['params'])} arguments\"); return false; }}")
+        call = f"{ty}_{m['name']}({', '.join(['a'] + args)})"
+        if ret == "other:VOID":
+            lines.append(f"        {call};")
+            lines.append("        snprintf(out, out_size, \"()\");")
+        elif ret == "bool":
+            lines.append(f"        snprintf(out, out_size, \"%s\", {call} ? \"true\" : \"false\");")
+        elif ret[0] == "u":
+            lines.append(f"        snprintf(out, out_size, \"%llu\", (unsigned long long)({call}));")
+        else:
+            lines.append(f"        snprintf(out, out_size, \"%lld\", (long long)({call}));")
+        lines.append("        return true;")
+        lines.append("    }")
+    lines += ["    snprintf(out, out_size, \"no function %s (or its parameters are not integers)\", name);", "    return false;", "}"]
+    return "\n".join(lines) + "\n"
+
+
+C_MAIN = r"""
+/* decodes the input, copies it through the getters and setters, and encodes both; then runs
+   the calls of the input (`name arg...` per line of the file after --calls) */
+static int accessor_main(const uint8_t* input, size_t input_len, DecoderInput* decoder_input, int argc, char* argv[]) {
+    size_t cap = input_len * 2 > 1024 ? input_len * 2 : 1024;
+    ENTRY a;
+    memset(&a, 0, sizeof(a));
+    int code = 0;
+    AccessorR rr;
+    memset(&rr, 0, sizeof(rr));
+    AccessorR* r = &rr;
+#if defined(VECTOR_OF) || defined(EBM_DEALLOCATE)
+    FreeFunctionInput free_input;
+    memset(&free_input, 0, sizeof(free_input));
+#ifdef VECTOR_OF
+    free_input.free = default_free;
+#endif
+#ifdef EBM_DEALLOCATE
+    free_input.deallocate = default_deallocate;
+#endif
+#define ACCESSOR_FREE() ENTRY_free(&a, &free_input)
+#else
+#define ACCESSOR_FREE() ((void)0)
+#endif
+    if (ENTRY_decode(&a, decoder_input) != 0) {
+        accessor_print_status("skipped", "decode -> encode failed");
+        ACCESSOR_FREE();
+        return 0;
+    }
+    char* expected = ACCESSOR_ENCODE_HEX(ENTRY, &a, cap, &code);
+    if (!expected) {
+        accessor_print_status("skipped", "decode -> encode failed");
+        ACCESSOR_FREE();
+        return 0;
+    }
+    ENTRY b = copy_ENTRY_ID(&a, r);
+    char* got = ACCESSOR_ENCODE_HEX(ENTRY, &b, cap, &code);
+    char error[64];
+    snprintf(error, sizeof(error), "encode failed with code %d", code);
+    accessor_print(r, expected, got ? got : "", got ? NULL : error);
+    free(expected);
+    free(got);
+    for (int i = 3; i + 1 < argc; i++) {
+        if (strcmp(argv[i], "--calls") != 0) continue;
+        FILE* fp = fopen(argv[i + 1], "r");
+        if (!fp) break;
+        char line[4096];
+        while (fgets(line, sizeof(line), fp)) {
+            char* words[17];
+            size_t n = 0;
+            for (char* t = strtok(line, " \t\r\n"); t && n < 17; t = strtok(NULL, " \t\r\n")) words[n++] = t;
+            if (n == 0) continue;
+            long long args[16];
+            for (size_t k = 1; k < n; k++) args[k - 1] = strtoll(words[k], NULL, 0);
+            char returned[256] = "";
+            int before_code = 0, after_code = 0;
+            char* before = ACCESSOR_ENCODE_HEX(ENTRY, &a, cap, &before_code);
+            bool called = accessor_call(&a, words[0], args, n - 1, returned, sizeof(returned));
+            char* after = ACCESSOR_ENCODE_HEX(ENTRY, &a, cap, &after_code);
+            printf("CALL_RESULT {\"before\":");
+            accessor_json_str(before ? before : "");
+            if (!called) {
+                printf(",\"error\":");
+                accessor_json_str(returned);
+            }
+            else if (!after) {
+                char e[64];
+                snprintf(e, sizeof(e), "encode failed with code %d", after_code);
+                printf(",\"error\":");
+                accessor_json_str(e);
+            }
+            else {
+                printf(",\"returned\":");
+                accessor_json_str(returned);
+                printf(",\"encoded\":");
+                accessor_json_str(after);
+            }
+            printf("}\n");
+            free(before);
+            free(after);
+        }
+        fclose(fp);
+        break;
+    }
+    ACCESSOR_FREE();
+    accessor_free_all();
+    return 0;
+}
+"""
+
+
+def c_code(structs, entry):
+    """The copy functions of all the structs, the dispatcher of the calls on entry, and accessor_main."""
+    lines = [C_PRELUDE]
+    for sid, struct in structs.items():
+        lines.append(f"static {struct['name']} copy_{sid}({struct['name']}* a, AccessorR* r);")
+    lines.append(c_calls_code(entry))
+    for sid, struct in structs.items():
+        ty = struct["name"]
+        lines.append(f"static {ty} copy_{sid}({ty}* a, AccessorR* r) {{")
+        lines.append(f"    {ty} b;")
+        lines.append("    memset(&b, 0, sizeof(b));")
+        has_properties = any(it["kind"] == "property" for it, action, _ in plan(struct) if action != "skip")
+        if has_properties:
+            lines.append("    size_t properties = 0, present = 0;")
+        for it, action, reason in plan(struct):
+            if action in ("skip", "derived"):
+                lines.append(f"    accessor_skip(r, {json.dumps(reason)});")
+                continue
+            lines.append("    {")
+            indent = "        "
+            returns = it.get("get_returns") if it["kind"] == "property" else ""
+            if it["get_style"] == "function":
+                lines.append(f"        __typeof__({it['get_name']}(a)) g = {it['get_name']}(a);")
+                src = "g"
+            else:
+                src = f"a->{it['get_name']}"
+            if returns in ("pointer", "optional"):
+                lines.append("        properties++;")
+                lines.append("        if (!g) {" if returns == "pointer" else "        if (!g.has_value) {")
+                lines.append("            r->absent++;")
+                lines.append("        } else {")
+                lines.append("            present++;")
+                src = "(*g)" if returns == "pointer" else "g.value"
+                indent = "            "
+            if it["set_style"] == "function":
+                lines.append(f"{indent}__typeof__({src}) v;")
+                lines += [indent + ln for ln in c_convert(structs, "v", src, it["type"])]
+                lines.append(f"{indent}if (!{it['set_name']}(&b, v)) {{")
+                lines.append(f"{indent}    accessor_fail(r, {json.dumps('setter ' + it['set_name'] + ' returned false')});")
+                lines.append(f"{indent}}} else {{")
+                lines.append(f"{indent}    r->copied++;")
+                lines.append(f"{indent}}}")
+            else:
+                lines += [indent + ln for ln in c_convert(structs, f"b.{it['set_name']}", src, it["type"])]
+                lines.append(f"{indent}r->copied++;")
+            if returns in ("pointer", "optional"):
+                lines.append("        }")
+            lines.append("    }")
+        if has_properties:
+            lines.append("    if (properties > 0 && present == 0) accessor_skip(r, \"union with no property present\");")
+        lines.append("    return b;")
+        lines.append("}")
+    lines.append(C_MAIN.replace("ENTRY_ID", str(entry["id"])).replace("ENTRY", entry["name"]))
+    return "\n".join(lines) + "\n"

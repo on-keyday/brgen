@@ -1,0 +1,8 @@
+# x is never a u32, so the question is a mistake and not always false.
+format AvailableOtherType:
+    k :u8
+    match k:
+        1 => x :u8
+        2 => x :u16
+    if available(x, u32):
+        y :u8

@@ -14,7 +14,7 @@ namespace ebmcodegen {
     struct AccessorName {
         std::string name;
         std::string style;    // method | property
-        std::string returns;  // a setter: none | bool | result; a getter: empty, or pointer | value (Go: nil or always a value)
+        std::string returns;  // a setter: none | bool | result; a getter: empty, or pointer | optional (absent: another arm) | value
     };
 
     struct AccessorItem {
@@ -32,7 +32,7 @@ namespace ebmcodegen {
         std::string set_style;     // field | method | property | none
         std::string set_name;      // the name written
         std::string set_returns;   // what a setter method returns: none | bool | result
-        std::string get_returns;   // what a getter returns, when the language says: pointer (nil: the arm is not the current one) | value
+        std::string get_returns;   // what a getter returns, when the language says: pointer | optional (null or empty: the arm is not the current one) | value
         std::string skip;          // not copied, and why (empty: copied)
         std::string length_field;  // vector_setter: the name of the length field it sets (empty: none known)
         std::string vector_field;  // vector_setter: the name of the array field it sets

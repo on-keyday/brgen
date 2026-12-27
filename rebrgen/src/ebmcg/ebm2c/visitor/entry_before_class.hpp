@@ -36,6 +36,16 @@ DEFINE_VISITOR(entry_before) {
         }
         return ebmcodegen::util::int_range_storage_in_power_of_two(target);
     };
+    ctx.config().subrange_offset_is_followed = true;
+    ctx.config().whole_input_type = "DecoderInput";
+    ctx.config().whole_input_init_wrapper = [](Context_Statement_ASSIGNMENT& ctx, Result runtime_state, std::string io_) -> expected<Result> {
+        CodeWriter w;
+        w.writeln("// Offsets of subranges count from here.");
+        w.writeln(runtime_state.to_writer(), ".whole_input = *", io_, ";");
+        w.writeln(runtime_state.to_writer(), ".whole_input.data += ", io_, "->offset;");
+        w.writeln(runtime_state.to_writer(), ".whole_input.offset = 0;");
+        return w;
+    };
     ctx.config().int_prefix = "int";
     ctx.config().int_suffix = "_t";
     ctx.config().uint_prefix = "uint";

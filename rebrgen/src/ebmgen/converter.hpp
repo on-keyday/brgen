@@ -288,6 +288,9 @@ namespace ebmgen {
         std::shared_ptr<ast::Expr> index_base;
         std::shared_ptr<ast::Expr> index;
         std::shared_ptr<ast::Expr> divisor;
+        // The number that f32(x) or f16(x) converts. Its check is a LENGTH_CHECK (FLOAT_CAST_RANGE),
+        // which a setting of the generator can leave out.
+        std::optional<ebm::ExpressionRef> float_value;
     };
 
     struct GuardScope {
@@ -316,6 +319,7 @@ namespace ebmgen {
         std::shared_ptr<ast::Node> current_node;
         GenerateType current_generate_type = GenerateType::Normal;
         std::vector<std::string> source_files;
+        std::unordered_map<const ast::Ident*, std::string> local_names;
         std::unordered_map<VisitedKey, ebm::StatementRef> visited_nodes;
         std::unordered_map<std::shared_ptr<ast::Node>, FormatEncodeDecode> format_encode_decode;
         std::unordered_map<std::uint64_t, FormatEncodeDecode*> format_encode_decode_cache;
@@ -332,6 +336,8 @@ namespace ebmgen {
         GuardScope* pending_guard_scope = nullptr;
         bool guard_suppressed = false;
         const ast::Expr* assign_target = nullptr;
+        // a member of a union in the target of a store -> the field of the arm that is written
+        std::unordered_map<const ast::Expr*, ebm::ExpressionRef> union_store_fields;
         // `for i in a.length` whose body does not change a: a[i] is inside a
         std::vector<std::pair<std::shared_ptr<ast::Expr>, std::shared_ptr<ast::Expr>>> index_ranges;
         ebm::StatementRef current_function_id;
@@ -344,6 +350,8 @@ namespace ebmgen {
         std::unordered_set<std::uint64_t> mutated_decls;
 
         std::unordered_set<std::shared_ptr<ast::Node>> decode_read_skipped_fields;
+        std::unordered_map<std::uint64_t, std::vector<ebm::StatementRef>> function_params;
+        std::unordered_set<std::shared_ptr<ast::Node>> postponed_methods;
 
         void debug_visited(const char* action, const std::shared_ptr<ast::Node>& node, ebm::StatementRef ref, GenerateType typ) const;
 
@@ -540,6 +548,15 @@ namespace ebmgen {
         const std::optional<std::pair<ebm::Endian, ebm::StatementRef>>& get_bit_order() const {
             return bit_order;
         }
+        void set_local_name(const ast::Ident* definition, std::string name) {
+            local_names[definition] = std::move(name);
+        }
+        // The name of a variable, which no other variable of the function has (see name_local_variables), or of
+        // a function or constant, which none of another file has (see separate_module_names)
+        const std::string& get_local_name(const ast::Ident* definition) const {
+            auto found = local_names.find(definition);
+            return found == local_names.end() ? definition->ident : found->second;
+        }
         // The repository gets the names after the conversion; messages need them during it
         void set_source_files(const std::vector<std::string>& files) {
             source_files = files;
@@ -602,6 +619,27 @@ namespace ebmgen {
             debug_visited("Not found", node, ebm::StatementRef{}, *t);
             auto ident = ast::as<ast::Member>(node);
             return unexpect_error("Node not visited: {} {}", !node ? "(null)" : node_type_to_string(node->node_type), ident && ident->ident ? ident->ident->ident : "(no ident)");
+        }
+
+        // A function gets its id and its parameters before its body, because the body can call
+        // the function again, directly or through another function.
+        void set_function_params(ebm::StatementRef func, std::vector<ebm::StatementRef> params) {
+            function_params[get_id(func)] = std::move(params);
+        }
+
+        const std::vector<ebm::StatementRef>* get_function_params(ebm::StatementRef func) const {
+            auto it = function_params.find(get_id(func));
+            return it == function_params.end() ? nullptr : &it->second;
+        }
+
+        // A method that was called before the conversion of its format came to it.
+        // convert_struct_decl converts the body.
+        void add_postponed_method(const std::shared_ptr<ast::Node>& node) {
+            postponed_methods.insert(node);
+        }
+
+        bool take_postponed_method(const std::shared_ptr<ast::Node>& node) {
+            return postponed_methods.erase(node) != 0;
         }
 
         void mark_decode_read_skipped(const std::shared_ptr<ast::Node>& node) {
@@ -801,6 +839,21 @@ namespace ebmgen {
 
         bool is_assign_target(const ast::Expr* e) const {
             return e && e == assign_target;
+        }
+
+        [[nodiscard]] auto set_union_store_field(const ast::Expr* member, ebm::ExpressionRef field) {
+            union_store_fields[member] = field;
+            return futils::helper::defer([this, member]() {
+                union_store_fields.erase(member);
+            });
+        }
+
+        std::optional<ebm::ExpressionRef> get_union_store_field(const ast::Expr* e) const {
+            auto it = union_store_fields.find(e);
+            if (it == union_store_fields.end()) {
+                return std::nullopt;
+            }
+            return it->second;
         }
 
         [[nodiscard]] auto push_index_range(std::shared_ptr<ast::Expr> index, std::shared_ptr<ast::Expr> base) {
@@ -1026,6 +1079,8 @@ namespace ebmgen {
         expected<ebm::StructDecl> convert_struct_decl(ebm::IdentifierRef name, const std::shared_ptr<ast::StructType>& node, ebm::TypeRef related_variant = {});
         expected<ebm::StatementRef> convert_statement(ebm::StatementRef ref, const std::shared_ptr<ast::Node>& node);
         expected<ebm::FunctionDecl> convert_function_decl(ebm::StatementRef func_id, const std::shared_ptr<ast::Function>& node, GenerateType typ, ebm::StatementRef coder_input_ref);
+        expected<void> declare_function_params(ebm::StatementRef func_id, const std::shared_ptr<ast::Function>& node);
+        expected<void> prepare_method_call(const std::shared_ptr<ast::Function>& node);
         expected<void> derive_match_lowered_if(ebm::MatchStatement& match_stmt, bool trial_match);
         expected<ebm::StatementRef> convert_struct_decl(const std::shared_ptr<ast::StructType>& node, ebm::TypeRef related_variant = {});
 
@@ -1082,6 +1137,9 @@ namespace ebmgen {
         expected<void> convert_expr_impl(const std::shared_ptr<ast::Index>& node, ebm::ExpressionBody& body);
         expected<void> convert_expr_impl(const std::shared_ptr<ast::MemberAccess>& node, ebm::ExpressionBody& body);
         expected<void> convert_expr_impl(const std::shared_ptr<ast::Cast>& node, ebm::ExpressionBody& body);
+        expected<void> convert_expr_impl(const std::shared_ptr<ast::BitCast>& node, ebm::ExpressionBody& body);  // convert/float.cpp
+        // the cast from or to a float; false if it is another one (convert/float.cpp)
+        expected<bool> convert_float_cast(const std::shared_ptr<ast::Cast>& node, ebm::ExpressionBody& body);
         expected<void> convert_expr_impl(const std::shared_ptr<ast::Range>& node, ebm::ExpressionBody& body);
         expected<void> convert_expr_impl(const std::shared_ptr<ast::IOOperation>& node, ebm::ExpressionBody& body);
         expected<void> convert_expr_impl(const std::shared_ptr<ast::Paren>& node, ebm::ExpressionBody& body);
@@ -1164,10 +1222,17 @@ namespace ebmgen {
     expected<std::optional<std::vector<ebm::StatementRef>>> resolve_callee_params(ConverterContext& ctx, ebm::ExpressionRef callee);
     expected<ebm::BinaryOp> convert_assignment_binary_op(ast::BinaryOp op);
     expected<std::pair<ebm::ExpressionRef, ebm::ExpressionRef>> insert_binary_op_cast(ConverterContext& ctx, ebm::BinaryOp bop, ebm::TypeRef dst_type, ebm::ExpressionRef left, ebm::ExpressionRef right);
+    // Adds `left bop right` with the casts it needs. A comparison of a signed and an unsigned
+    // integer compares the values.
+    expected<ebm::ExpressionRef> add_binary_op(ConverterContext& ctx, ebm::BinaryOp bop, ebm::TypeRef type, ebm::ExpressionRef left, ebm::ExpressionRef right);
     expected<ebm::BinaryOp> convert_binary_op(ast::BinaryOp op);
+    expected<std::pair<ebm::ExpressionRef, ebm::TypeRef>> cast_to_common_type(ConverterContext& ctx, ebm::ExpressionRef expr, ebm::TypeRef type);
     expected<std::optional<ebm::TypeRef>> get_common_type(ConverterContext& ctx, ebm::TypeRef a, ebm::TypeRef b);
     expected<ebm::ExpressionBody> make_conditional(ConverterContext& ctx, ebm::TypeRef type, ebm::ExpressionRef cond, ebm::ExpressionRef then, ebm::ExpressionRef els);
     expected<std::optional<std::pair<ebm::StatementRef, ebm::ExpressionRef>>> handle_variant_alternative(ConverterContext& ctx, ebm::TypeRef alt_type, ebm::InitCheckType typ, ebm::StatementRef related_function);
+    // Structs from `current_struct` outward to `parent_format` (exclusive), innermost first: each is an arm of a union
+    expected<std::vector<ebm::WeakStatementRef>> variant_chain(ConverterContext& ctx, ebm::WeakStatementRef current_struct, ebm::WeakStatementRef parent_format);
+    expected<ebm::StatementRef> variant_check(ConverterContext& ctx, ebm::WeakStatementRef alt_struct, ebm::InitCheckType typ, ebm::StatementRef func);
     expected<ebm::StatementRef> make_field_init_check(ConverterContext& ctx, ebm::ExpressionRef base_ref, bool encode, ebm::StatementRef function_ref);
     // ENCODE_INT_RANGE check of `value` against `bits` bits (convert/encode.cpp). Also used by
     // transform/bit_fields.cpp to check the fields of a format packed into a bit group.

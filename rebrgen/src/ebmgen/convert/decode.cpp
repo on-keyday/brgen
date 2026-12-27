@@ -1,6 +1,8 @@
 /*license*/
 #include <optional>
+#include "element_width.hpp"
 #include "ebm/extended_binary_module.hpp"
+#include "float.hpp"
 #include "helper.hpp"
 #include "../converter.hpp"
 #include "../access.hpp"
@@ -35,7 +37,7 @@ namespace ebmgen {
 
         if (n == 1) {  // special case for 1 byte
             EBM_INDEX(array_index, u8_t, buffer, zero);
-            EBM_CAST(cast_ref, cast_to, value_type, array_index);
+            EBM_BITS_CAST(cast_ref, cast_to, value_type, array_index);
             EBM_ASSIGNMENT(assign, to, cast_ref);
             MAYBE(stored, wrap_field_store_ref(ctx, assign, to, cast_ref));
             ebm::Block block;
@@ -81,7 +83,7 @@ namespace ebmgen {
                     MAYBE(mask, generate_mask(prev, i, i));
                     prev = mask;
                 }
-                EBM_CAST(cast_ref, cast_to, value_type, *prev);
+                EBM_BITS_CAST(cast_ref, cast_to, value_type, *prev);
                 EBM_ASSIGNMENT(assign, to, cast_ref);
                 MAYBE(stored, wrap_field_store_ref(ctx, assign, to, cast_ref));
                 EBM_ENDIAN_CONVERT(conv, ebm::StatementKind::ARRAY_TO_INT, ebm::Endian::little, buffer, to, stored);
@@ -94,7 +96,7 @@ namespace ebmgen {
                     MAYBE(mask, generate_mask(prev, i, shift_index));
                     prev = mask;
                 }
-                EBM_CAST(cast_ref, cast_to, value_type, *prev);
+                EBM_BITS_CAST(cast_ref, cast_to, value_type, *prev);
                 EBM_ASSIGNMENT(assign, to, cast_ref);
                 MAYBE(stored, wrap_field_store_ref(ctx, assign, to, cast_ref));
                 EBM_ENDIAN_CONVERT(conv, ebm::StatementKind::ARRAY_TO_INT, ebm::Endian::big, buffer, to, stored);
@@ -169,6 +171,34 @@ namespace ebmgen {
         return {};
     }
 
+    // The type of the integer that a format used as a length gives: what the function returns that
+    // add_cast_func calls for a cast to the counter type.
+    static expected<ebm::TypeRef> length_type_of_format(ConverterContext& ctx, const ebm::TypeBody& format) {
+        auto id = format.id();
+        if (!id) {
+            return ebm::TypeRef{};
+        }
+        MAYBE(decl, ctx.repository().get_statement(id->id));
+        auto struct_decl = decl.body.struct_decl();
+        auto methods = struct_decl ? struct_decl->methods() : nullptr;
+        ebm::TypeRef found;
+        if (!methods) {
+            return found;
+        }
+        for (auto& method : methods->container) {
+            auto fn = ctx.repository().get_statement(method);
+            auto func_decl = fn ? fn->body.func_decl() : nullptr;
+            if (!func_decl || func_decl->kind != ebm::FunctionKind::CAST) {
+                continue;
+            }
+            MAYBE(result, ctx.repository().get_type(func_decl->return_type));
+            if (result.body.kind == ebm::TypeKind::INT || result.body.kind == ebm::TypeKind::UINT || result.body.kind == ebm::TypeKind::USIZE) {
+                found = func_decl->return_type;
+            }
+        }
+        return found;
+    }
+
     expected<std::optional<ebm::StatementRef>> reject_negative_length(ConverterContext& ctx, ebm::ExpressionRef length) {
         MAYBE(length_expr, ctx.repository().get_expression(length));
         const auto length_type = length_expr.body.type;
@@ -178,11 +208,25 @@ namespace ebmgen {
             EBM_CAST(as_int, base_type, length_type, length);
             return reject_negative_length(ctx, as_int);
         }
+        if (type.body.kind == ebm::TypeKind::STRUCT || type.body.kind == ebm::TypeKind::RECURSIVE_STRUCT) {
+            const auto format = type.body;
+            MAYBE(result_type, length_type_of_format(ctx, format));
+            if (is_nil(result_type)) {
+                return std::nullopt;  // the cast to the counter type is an error later
+            }
+            MAYBE(result, ctx.repository().get_type(result_type));
+            if (result.body.kind != ebm::TypeKind::INT) {
+                return std::nullopt;
+            }
+            EBM_CAST(as_int, result_type, length_type, length);
+            return reject_negative_length(ctx, as_int);
+        }
         if (type.body.kind != ebm::TypeKind::INT) {
             return std::nullopt;
         }
         EBMU_BOOL_TYPE(bool_type);
-        EBMU_INT_LITERAL(zero, 0);
+        // of the same type: Hike does not compile a comparison of an i32 with a u8
+        EBM_AST_EXPRESSION(zero, get_int_literal_body, length_type, 0);
         EBM_BINARY_OP(is_negative, ebm::BinaryOp::less, bool_type, length, zero);
         EBMA_ADD_STRING(error_msg, "Length is negative");
         EBM_ERROR_REPORT(error_report, error_msg, {});
@@ -553,6 +597,47 @@ namespace ebmgen {
         };
         std::optional<ebm::ExpressionRef> length;
         std::optional<ebm::StatementRef> cond_loop;
+        // An element that takes no byte leaves the input as it was, so a loop that reads up to
+        // the end, or up to a terminator, would read it again and again.
+        auto stream_position = [&]() -> expected<ebm::ExpressionRef> {
+            ebm::ExpressionBody body;
+            EBMU_COUNTER_TYPE(counter_type);
+            body.type = counter_type;
+            body.kind = ebm::ExpressionKind::GET_STREAM_OFFSET;
+            body.stream_type(ebm::StreamType::INPUT);
+            body.unit(ebm::SizeUnit::BYTE_FIXED);
+            body.io_ref(io_desc.io_ref);
+            EBMA_ADD_EXPR(position, std::move(body));
+            ctx.state().get_current_io_input_desc().has_absolute_offset(true);
+            ctx.state().need_propagate_io_input_desc();
+            return position;
+        };
+        auto element_decoder_until = [&](auto&& underlying_decoder) -> expected<ebm::StatementRef> {
+            const auto width = decoded_width(aty->element_type);
+            if (width.none && !width.some) {
+                return unexpect_error("{}:{}: field {}: an element of this `[..]` never takes a byte of the input, so reading would not end; use `[n]` with the number of the elements",
+                                      ctx.state().get_source_file(field->loc.file), field->loc.line, field_name(*field));
+            }
+            MAYBE(element_decoder, underlying_decoder(std::nullopt));
+            if (!width.none) {
+                return element_decoder;
+            }
+            EBMU_COUNTER_TYPE(counter_type);
+            EBMU_BOOL_TYPE(bool_type);
+            MAYBE(before, stream_position());
+            EBM_DEFINE_ANONYMOUS_VARIABLE(element_start, counter_type, before);
+            MAYBE(after, stream_position());
+            EBM_BINARY_OP(no_progress, ebm::BinaryOp::equal, bool_type, after, element_start);
+            EBMA_ADD_STRING(error_msg, "An element of an array without a length took no byte, so reading would not end");
+            EBM_ERROR_REPORT(error_report, error_msg, {});
+            EBM_IF_STATEMENT(check, no_progress, error_report, {});
+            ebm::Block block;
+            append(block, element_start_def);
+            append(block, element_decoder);
+            append(block, check);
+            EBM_BLOCK(block_ref, std::move(block));
+            return block_ref;
+        };
         auto underlying_decoder = [&](std::optional<ebm::ExpressionRef> fixed_iter) -> expected<ebm::StatementRef> {
             ebm::Block block;
             if (fixed_iter) {
@@ -596,7 +681,7 @@ namespace ebmgen {
                     if (!is_byte) {
                         const auto single_byte = get_size(8);
                         EBM_CAN_READ_STREAM(can_read, io_desc.io_ref, ebm::StreamType::INPUT, single_byte);
-                        MAYBE(element_decoder, underlying_decoder(std::nullopt));
+                        MAYBE(element_decoder, element_decoder_until(underlying_decoder));
                         EBM_WHILE_LOOP(loop, can_read, element_decoder);
                         cond_loop = loop;
                     }
@@ -619,7 +704,7 @@ namespace ebmgen {
                     if (!is_byte) {
                         EBMU_BOOL_TYPE(bool_type);
                         EBM_BINARY_OP(cond, ebm::BinaryOp::greater, bool_type, remain_bytes, last);
-                        MAYBE(element_decoder, underlying_decoder(std::nullopt));
+                        MAYBE(element_decoder, element_decoder_until(underlying_decoder));
                         EBM_WHILE_LOOP(loop, cond, element_decoder);
                         cond_loop = loop;
                     }
@@ -739,7 +824,7 @@ namespace ebmgen {
                         EBM_BREAK(break_stmt, loop_id);
 
                         EBM_IF_STATEMENT(if_stmt, cond, break_stmt, {});
-                        MAYBE(data_decoder, underlying_decoder(std::nullopt));
+                        MAYBE(data_decoder, element_decoder_until(underlying_decoder));
 
                         ebm::LoopStatement loop_stmt;
                         loop_stmt.loop_type = ebm::LoopType::INFINITE;

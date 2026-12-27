@@ -1,4 +1,4 @@
-"""Emit CI shards as a JSON array of ``{"runner", "option_set", "config"}`` objects.
+"""Emit CI shards as a JSON array of ``{"runner", "option_set", "config", "part"}`` objects.
 
 Used by CI to build a dynamic matrix that parallelizes each runner *per option
 set* (e.g. ebm2rust's std-io / zero-copy / async / async-zero-copy each become
@@ -13,10 +13,16 @@ each referenced ``unictest_runner.json`` so we stay robust against renames.
 ``config`` is the test config that declares the runner. The results of all
 shards are merged into one file whose rows are identified by the runner and the
 option set, so a pair declared twice is an error.
+
+``part`` is ``i/n`` for the runners in ``PARTS`` and empty for the others: a job
+has 30 minutes, and these compile too slowly to run every input in one.
 """
 import json
 import pathlib as pl
 import sys
+
+# The number of jobs that share the inputs of a runner (unictest.py --part).
+PARTS = {"ebm2kotlin": 3, "ebm2scala": 3, "ebm2wuffs": 2, "ebm2java": 2, "ebm2hike": 2}
 
 DEFAULT_CONFIGS = [pl.Path("test/unictest.json"), pl.Path("test/unictest_nast.json")]
 
@@ -39,13 +45,16 @@ def list_shards(config_path: pl.Path) -> list[dict]:
         # No declared option sets: one shard, no option-set filter.
         option_sets = [o["name"] for o in runner.get("option_sets") or []] or [""]
         for option_set in option_sets:
-            shards.append(
-                {
-                    "runner": runner["name"],
-                    "option_set": option_set,
-                    "config": config_path.as_posix(),
-                }
-            )
+            count = PARTS.get(runner["name"], 1)
+            for index in range(1, count + 1):
+                shards.append(
+                    {
+                        "runner": runner["name"],
+                        "option_set": option_set,
+                        "config": config_path.as_posix(),
+                        "part": f"{index}/{count}" if count > 1 else "",
+                    }
+                )
     return shards
 
 
@@ -53,7 +62,7 @@ def main() -> int:
     configs = [pl.Path(p) for p in sys.argv[1:]] or DEFAULT_CONFIGS
     shards = {}
     for shard in (s for config in configs for s in list_shards(config)):
-        key = (shard["runner"], shard["option_set"])
+        key = (shard["runner"], shard["option_set"], shard["part"])
         if key in shards:
             print(
                 f"error: runner {key[0]} with option set '{key[1]}' is in both "

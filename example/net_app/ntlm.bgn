@@ -64,6 +64,9 @@ format NtlmTargetInfo:
             if i == pairs.length - 1:
                 pairs[i].av_id == NtlmAvId.MsvAvEOL
 
+# §2.2.2.5 NEGOTIATE: flag S. The table there numbers the most significant bit 0, so S (8) is 1 << 23.
+NTLMSSP_NEGOTIATE_TARGET_INFO ::= 0x00800000
+
 format NtlmChallengeMessage:
     # §2.2.1.2 CHALLENGE_MESSAGE
     signature :"NTLMSSP\x00"
@@ -76,5 +79,10 @@ format NtlmChallengeMessage:
     target_info_fields :NtlmSecurityBuffer
     version :NtlmVersion  # valid only when NTLMSSP_NEGOTIATE_VERSION is set in negotiate_flags; otherwise MUST be zero
     # Payload data accessed at absolute offsets from message start:
+    # The text of §2.2.1.2 says to ignore target_name_fields if NTLMSSP_REQUEST_TARGET (flag C, 1 << 2) is not set.
+    # None of the example messages (§4.2.2.3, §4.2.3.3, §4.2.4.3) sets it, and all of them carry a name there,
+    # so the name is read whatever the flag says.
     target_name :[target_name_fields.len]u8(input = input.subrange(target_name_fields.len, target_name_fields.buffer_offset))
-    target_info :NtlmTargetInfo(input = input.subrange(target_info_fields.len, target_info_fields.buffer_offset))
+    # §2.2.1.2: target_info_fields "MUST be ignored upon receipt" if the flag is clear.
+    if (negotiate_flags & NTLMSSP_NEGOTIATE_TARGET_INFO) != 0:
+        target_info :NtlmTargetInfo(input = input.subrange(target_info_fields.len, target_info_fields.buffer_offset))

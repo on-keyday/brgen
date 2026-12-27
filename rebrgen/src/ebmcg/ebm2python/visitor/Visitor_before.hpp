@@ -9,6 +9,7 @@
 std::map<std::uint64_t, std::string> multi_arg_property;
 // a peek was emitted: the module needs the class _BgnPeekReader
 bool needs_peek_reader = false;
+bool needs_whole_input = false;
 // the remaining length of the input was used: the module needs _bgn_remaining
 bool needs_remaining_helper = false;
 std::unordered_map<std::uint64_t, ebmcodegen::util::RemainingLengthUses> remaining_length_uses;
@@ -24,3 +25,6 @@ std::string setter_failure_reason;
 
 // a signed / or % was written: the module needs _bgn_div and _bgn_rem
 bool needs_division_helper = false;
+// f32(x) of a float, and of an integer of more than 53 bits
+bool needs_to_f32 = false;
+bool needs_int_to_f32 = false;

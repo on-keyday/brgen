@@ -175,6 +175,9 @@ DEFINE_VISITOR(entry_before) {
     config.default_value_custom = [](Context_Expression_DEFAULT_VALUE& ctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         MAYBE(type, ctx.get(ctx.type));
+        if (type.body.kind == ebm::TypeKind::DECODER_INPUT) {
+            return Result("nil");  // RuntimeState.whole_input, set right after
+        }
         if (type.body.kind == ebm::TypeKind::ENUM) {
             return Result("0");
         }
@@ -193,6 +196,7 @@ DEFINE_VISITOR(entry_before) {
         return pass;
     };
 
+    config.narrowest_float_bits = 64;
     config.type_cast_custom = [](Context_Expression_TYPE_CAST& ctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         if (ctx.type_cast_desc.cast_call()) {
@@ -206,6 +210,15 @@ DEFINE_VISITOR(entry_before) {
             }
             const std::uint64_t sign = std::uint64_t(1) << (extension->bits - 1);
             return CODE(std::format("((({} & 0x{:x}) ~ 0x{:x}) - 0x{:x})", source.to_string(), sign | (sign - 1), sign, sign));
+        }
+        MAYBE(float_constant, float_literal(ctx));
+        if (float_constant) {
+            return CODE(*float_constant);
+        }
+        MAYBE(numeric, float_cast(ctx));
+        if (numeric) {
+            MAYBE(source, ctx.visit(ctx.type_cast_desc.source_expr));
+            return CODE(float_cast_call(*numeric, source.to_string(), "_bgn.", [](const std::string& integer) { return std::format("({} + 0.0)", integer); }));
         }
         MAYBE(float_bits, float_field_bits(ctx));
         if (float_bits) {
@@ -637,6 +650,37 @@ DEFINE_VISITOR(entry_before) {
         return w;
     };
 
+    config.subrange_offset_is_followed = true;
+    config.whole_input_init_wrapper = [](Context_Statement_ASSIGNMENT& ctx, Result runtime_state, std::string io_) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        CodeWriter w;
+        const auto rs = runtime_state.to_string();
+        w.writeln(rs, ".whole_input = _bgn.reader(", io_, ".data, ", io_, ".pos + 1)");
+        return w;
+    };
+    config.sub_byte_range_at_offset_wrapper = [](Context_Statement_SUB_BYTE_RANGE& ctx, std::string io_, Result offset, std::optional<Result> length, Result do_io) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        CodeWriter w;
+        w.writeln("do");
+        {
+            auto scope = w.indent_scope();
+            w.writeln("local bgn_whole = runtime_state.whole_input");
+            w.writeln("local bgn_whole_len = #bgn_whole.data - bgn_whole.pos");
+            w.writeln("local bgn_sub_offset = ", offset.to_writer());
+            w.writeln("local bgn_sub_len = ", length ? CODE(length->to_writer()) : CODE("bgn_whole_len - bgn_sub_offset"));
+            w.writeln("if bgn_sub_offset < 0 or bgn_sub_offset > bgn_whole_len or bgn_sub_len < 0 or bgn_sub_len > bgn_whole_len - bgn_sub_offset then");
+            w.writeln("    error(string.format(\"subrange out of the input: %d bytes at offset %d, but the input has %d\", bgn_sub_len, bgn_sub_offset, bgn_whole_len))");
+            w.writeln("end");
+            w.writeln("local bgn_sub_start = bgn_whole.pos + bgn_sub_offset");
+            w.writeln("local ", io_, " = _bgn.reader(string.sub(bgn_whole.data, bgn_sub_start + 1, bgn_sub_start + bgn_sub_len))");
+            w.writeln("local rs_start = runtime_state.offset");
+            w.writeln("runtime_state.offset = bgn_sub_offset");
+            w.write(do_io.to_writer());
+            w.writeln("runtime_state.offset = rs_start");
+        }
+        w.writeln("end");
+        return w;
+    };
     config.sub_byte_range_wrapper = [](Context_Statement_SUB_BYTE_RANGE& ctx, std::string io_, std::string parent_io_, Result length_str, Result do_io, bool track_offset) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         CodeWriter w;

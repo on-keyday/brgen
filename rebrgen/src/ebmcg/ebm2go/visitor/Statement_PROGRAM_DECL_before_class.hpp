@@ -60,6 +60,13 @@ DEFINE_VISITOR(Statement_PROGRAM_DECL_before) {
     if (needs_f16) {
         ctx.config().imports.insert("math");
     }
+    if (ctx.config().use_whole_input) {
+        ctx.config().imports.insert("fmt");
+    }
+    if (ctx.config().use_whole_reader) {
+        ctx.config().imports.insert("errors");
+        ctx.config().imports.insert("io");
+    }
     w.writeln("package ", final_package_name);
     w.writeln();
     if (ctx.config().imports.size()) {
@@ -117,6 +124,143 @@ func brgenFloat32ToF16(value float32) uint16 {
 		rest = rest&0x7fffff | 0x800000
 	}
 	return uint16(sign | (rest+1<<(shift-1)-1+rest>>shift&1)>>shift)
+}
+
+// the f16 nearest to value: what the float32 in between drops is kept as its last bit
+func brgenToF16(value float64) float32 {
+	narrow := float32(value)
+	if value == value && float64(narrow) != value {
+		bits := math.Float32bits(narrow)
+		if math.Abs(float64(narrow)) > math.Abs(value) {
+			bits--
+		}
+		narrow = math.Float32frombits(bits | 1)
+	}
+	return brgenF16ToFloat32(brgenFloat32ToF16(narrow))
+}
+)");
+    }
+    if (ctx.config().use_whole_input) {
+        w.write_unformatted(R"(
+// brgenWholeBytes returns a function that gives length bytes at offset of data, or all bytes from
+// there if length is negative.
+func brgenWholeBytes(data []byte) func(offset uint64, length int64) ([]byte, error) {
+	return func(offset uint64, length int64) ([]byte, error) {
+		size := uint64(len(data))
+		if offset > size || length > 0 && uint64(length) > size-offset {
+			return nil, fmt.Errorf("subrange out of the input: %d bytes at offset %d, but the input has %d", length, offset, size)
+		}
+		if length < 0 {
+			return data[offset:], nil
+		}
+		return data[offset : offset+uint64(length)], nil
+	}
+}
+)");
+    }
+    if (ctx.config().use_whole_reader) {
+        w.write_unformatted(R"(
+// brgenWholeReader keeps what it read from source, to give any part of it again.
+type brgenWholeReader struct {
+	source io.Reader
+	data   []byte
+	pos    int
+}
+
+// fill reads until data has size bytes. It asks for no more than that.
+func (r *brgenWholeReader) fill(size uint64) error {
+	for uint64(len(r.data)) < size {
+		var chunk [4096]byte
+		want := size - uint64(len(r.data))
+		if want > uint64(len(chunk)) {
+			want = uint64(len(chunk))
+		}
+		n, err := io.ReadAtLeast(r.source, chunk[:want], 1)
+		r.data = append(r.data, chunk[:n]...)
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (r *brgenWholeReader) readAll() error {
+	rest, err := io.ReadAll(r.source)
+	r.data = append(r.data, rest...)
+	return err
+}
+
+func (r *brgenWholeReader) at(offset uint64, length int64) ([]byte, error) {
+	var err error
+	if length < 0 {
+		err = r.readAll()
+	} else if end := offset + uint64(length); end >= offset {
+		err = r.fill(end)
+	}
+	if err != nil && err != io.EOF {
+		return nil, err
+	}
+	return brgenWholeBytes(r.data)(offset, length)
+}
+
+// giveBack moves source back to the end of the last field, if it can seek.
+func (r *brgenWholeReader) giveBack() {
+	if ahead := len(r.data) - r.pos; ahead > 0 {
+		if seeker, ok := r.source.(io.Seeker); ok {
+			seeker.Seek(-int64(ahead), io.SeekCurrent)
+		}
+	}
+}
+
+func (r *brgenWholeReader) Read(p []byte) (int, error) {
+	if len(p) == 0 {
+		return 0, nil
+	}
+	if r.pos == len(r.data) {
+		n, err := r.source.Read(p)
+		r.data = append(r.data, p[:n]...)
+		r.pos += n
+		return n, err
+	}
+	n := copy(p, r.data[r.pos:])
+	r.pos += n
+	return n, nil
+}
+
+func (r *brgenWholeReader) ReadByte() (byte, error) {
+	if err := r.fill(uint64(r.pos) + 1); err != nil {
+		return 0, err
+	}
+	r.pos++
+	return r.data[r.pos-1], nil
+}
+
+func (r *brgenWholeReader) UnreadByte() error {
+	if r.pos == 0 {
+		return errors.New("no byte to unread")
+	}
+	r.pos--
+	return nil
+}
+
+func (r *brgenWholeReader) Seek(offset int64, whence int) (int64, error) {
+	switch whence {
+	case io.SeekCurrent:
+		offset += int64(r.pos)
+	case io.SeekEnd:
+		if err := r.readAll(); err != nil {
+			return 0, err
+		}
+		offset += int64(len(r.data))
+	}
+	if offset < 0 {
+		return 0, errors.New("position before the start of the input")
+	}
+	if err := r.fill(uint64(offset)); err != nil {
+		return 0, err
+	}
+	r.pos = int(offset)
+	return offset, nil
 }
 )");
     }

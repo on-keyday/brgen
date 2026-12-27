@@ -24,6 +24,16 @@
 DEFINE_VISITOR(entry_before) {
     using namespace CODEGEN_NAMESPACE;
     auto& config = ctx.config();
+    // An index of a type narrower than int gives LLVM IR with a type error: hikec takes the
+    // type of the index for the type of the offset.
+    ctx.config().index_access_custom = [](Context_Expression_INDEX_ACCESS& ictx) -> expected<Result> {
+        MAYBE(base, ictx.visit(ictx.base));
+        if (auto literal = ictx.get_field<"int_value">(ictx.index)) {
+            return CODE(base.to_writer(), "[", std::to_string(literal->value()), "]");
+        }
+        MAYBE(index, ictx.visit(ictx.index));
+        return CODE(base.to_writer(), "[int(", ebmcodegen::util::tidy_condition_brace(index.to_string()), ")]");
+    };
     // ENCODE_INT_RANGE: how hike holds the value checked (the smallest of uint8 .. uint64 / int8 .. int64)
     ctx.config().int_range_storage = [](Context_Statement_LENGTH_CHECK& lctx) -> expected<ebmcodegen::util::IntRangeStorage> {
         using namespace CODEGEN_NAMESPACE;
@@ -406,6 +416,36 @@ DEFINE_VISITOR(entry_before) {
     // A bounded window over the stream. Reading takes the window out of the
     // parent and decodes from a cursor of its own; writing encodes into a
     // separate buffer and appends it once it is complete.
+    config.subrange_offset_is_followed = true;
+    config.whole_input_type = "ebmDecoder";
+    config.whole_input_init_wrapper = [](Context_Statement_ASSIGNMENT& ctx, Result runtime_state, std::string io_) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        return CODELINE(runtime_state.to_writer(), ".WholeInput = ebmNewDecoder(", io_, ".buf[", io_, ".index : len(", io_, ".buf)])");
+    };
+    config.sub_byte_range_at_offset_wrapper = [](Context_Statement_SUB_BYTE_RANGE& ctx, std::string io_, Result offset, std::optional<Result> length, Result do_io) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        const auto store = io_ + "Storage", whole = io_ + "Whole", off = io_ + "Offset", len = io_ + "Len";
+        CodeWriter w;
+        w.writeln("{");
+        {
+            auto scope = w.indent_scope();
+            w.writeln("var ", whole, " []byte = runtimeState.WholeInput.buf");
+            // a u64 above the range of int is negative here
+            w.writeln("var ", off, " int = int(", offset.to_writer(), ")");
+            w.writeln("var ", len, " int = ", length ? CODE("int(", length->to_writer(), ")") : CODE("len(", whole, ") - ", off));
+            w.writeln("if ", off, " < 0 || ", off, " > len(", whole, ") || ", len, " < 0 || ", len, " > len(", whole, ") - ", off, " {");
+            w.indent_writeln("return -1 // subrange out of the input");
+            w.writeln("}");
+            w.writeln("var ", store, " ebmDecoder = ebmNewDecoder(", whole, "[", off, " : ", off, "+", len, "])");
+            w.writeln("var ", io_, " *ebmDecoder = &", store);
+            w.writeln("var ", io_, "Start int = runtimeState.Offset");
+            w.writeln("runtimeState.Offset = ", off);
+            w.write(do_io.to_writer());
+            w.writeln("runtimeState.Offset = ", io_, "Start");
+        }
+        w.writeln("}");
+        return w;
+    };
     config.sub_byte_range_wrapper = [&](Context_Statement_SUB_BYTE_RANGE& sctx, std::string io_, std::string parent_io_, Result length_str, Result do_io, bool track_offset) -> expected<Result> {
         auto store = io_ + "Storage";
         auto len_var = io_ + "Len";

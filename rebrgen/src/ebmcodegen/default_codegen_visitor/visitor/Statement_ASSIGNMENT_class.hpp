@@ -21,15 +21,22 @@
 #include "../codegen.hpp"
 DEFINE_VISITOR(Statement_ASSIGNMENT) {
     using namespace CODEGEN_NAMESPACE;
-    if(ctx.config().assignment_custom){
-      CALL_OR_PASS(assign,ctx.config().assignment_custom(ctx));
+    if (ctx.config().whole_input_init_wrapper) {
+        if (auto init = whole_input_init(ctx, ctx.target, ctx.value)) {
+            MAYBE(runtime_state, ctx.visit(init->runtime_state));
+            return ctx.config().whole_input_init_wrapper(ctx, std::move(runtime_state), std::string(ctx.identifier(init->io)));
+        }
     }
-    CodeWriter w;
+    // The statements of a value that reads the input (`x[i] = input.get()`) come before the store
+    auto reads = ctx.add_writer();
+    if (ctx.config().assignment_custom) {
+        auto custom = ctx.config().assignment_custom(ctx);
+        if (needs_return(custom)) {
+            MAYBE(store, std::move(custom));
+            return after_statements_of_value(ctx, std::move(store));
+        }
+    }
     MAYBE(result_target, ctx.visit(ctx.target));
-    auto add = ctx.add_writer();
     MAYBE(result_value, ctx.visit(ctx.value));
-    MAYBE(got, ctx.get_writer());
-    w.write(std::move(got.get()));
-    w.writeln(result_target.to_writer(), " = ", tidy_condition_brace(result_value.to_string()), ctx.config().endof_statement);
-    return w;
+    return after_statements_of_value(ctx, Result(CODELINE(result_target.to_writer(), " = ", tidy_condition_brace(result_value.to_string()), ctx.config().endof_statement)));
 }

@@ -1,0 +1,57 @@
+# The whole of a subrange must be read (ADR 0060): the decode fails if something is left.
+# A format that allows a rest receives it with a field at its end.
+input.endian = config.endian.big
+
+format Item:
+    a :u8
+
+format Pair:
+    a :u8
+    b :u16
+
+format WithRest:
+    a :u8
+    rest :[..]u8
+
+# T has a fixed size
+format RestFixed:
+    n :u8
+    x :Item(input = input.subrange(n))
+    tail :u8
+
+# the rest is received
+format RestReceived:
+    n :u8
+    x :WithRest(input = input.subrange(n))
+    tail :u8
+
+format Middle:
+    n :u8
+    x :Item(input = input.subrange(n))
+
+# a rest in the inner one or in the outer one
+format RestNested:
+    n :u8
+    m :Middle(input = input.subrange(n))
+    tail :u8
+
+format RestInArm:
+    kind :u8
+    n :u8
+    match kind:
+        1 => one :Item(input = input.subrange(n))
+        2 => two :Pair(input = input.subrange(n))
+        .. => other :[n]u8
+    tail :u8
+
+# all elements that fit; a part of an element is an error of the element
+format RestArray:
+    n :u8
+    items :[..]Pair(input = input.subrange(n))
+    tail :u8
+
+format RestCount:
+    n :u8
+    k :u8
+    items :[k]Pair(input = input.subrange(n))
+    tail :u8

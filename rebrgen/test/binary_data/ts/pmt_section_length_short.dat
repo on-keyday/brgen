@@ -1,0 +1,8 @@
+# failure: a TS program map section whose section_length 12 is less than the 13 octets of the fields and CRC_32 (H.222.0 2.4.4.10)
+02 b0 0c # table_id 2, section_length 12
+00 01 # program_number 1
+c1 # reserved, version_number 0, current_next_indicator 1
+00 00 # section_number 0, last_section_number 0
+e1 00 # reserved, PCR_PID 0x100
+f0 00 # reserved, program_info_length 0
+00 00 00 # 3 more octets

@@ -1,0 +1,2 @@
+0201002cc00002010000000000000002  # packet header, checksum 0 (D.4.3), AuType 2
+00000710000003e8  # Key ID, Auth Data Len, sequence number

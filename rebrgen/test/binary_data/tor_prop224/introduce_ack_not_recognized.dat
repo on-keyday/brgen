@@ -1,0 +1,3 @@
+# an INTRODUCE_ACK message (rend-spec v3, INTRODUCE_ACK message format): STATUS NOT_RECOGNIZED, no extension
+00 01 # STATUS (2 bytes): NOT_RECOGNIZED
+00 # N_EXTENSIONS 0

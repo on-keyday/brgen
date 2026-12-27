@@ -314,6 +314,39 @@ ADR 0049 のとおり、構文は Go、IO とエラーは C の形 (呼ぶ側の
    - 両立案: 案 A の型に、作者が付けた code を入れる欄を最初から用意しておく。
      案 B は後から足せる
 
+## 部分範囲の読み残し
+
+`input = input.subrange(n)` の field を読んだ後に n バイトの中が余っていれば、decode は失敗する
+(全言語で同じ)。入れ子、空の部分範囲、`[..]T` も同じ。余りを許す形式は、読む format の最後に
+`rest :[..]u8` と書いて受ける。試験は `testdata/values/subrange_rest`。
+
+## 入力全体の先頭から数えた部分範囲 (ADR 0061)
+
+`input = input.subrange(n, offset)` は、入力全体の offset から n バイトを読む。先頭は利用者が呼んだ decode の
+始まった位置で、`input.offset` の 0 と同じ。入れ子の部分範囲の中でも入力全体から数え、親の範囲の外も読める。
+読んでも外側の位置は動かず、次の field は offset の無い所の続きから読む (`lowering/offset_range`)。
+
+- 負の n と offset、入力の終わりを超える物は失敗。n が 0 でも offset が入力の外なら失敗
+- 読み残しは上と同じ失敗。長さが `..` なら入力全体の終わりまでで、読み残しは見ない
+- 並びの中では幅が 0 (`sizeof`、長さの無い配列の終わり方)
+- offset の付いた field を通って自分に戻る format は、入力を消費せず終わらないことがあるので、生成の時に断る
+- encode は、その field に来たら必ず失敗する。どの field かを生成の時に stderr に出す
+- decode の外の fn では使えない (入力をもう持っていない)
+
+TS の Reader は常に buffer の全体を持つので、子の Reader を作るだけ。Go は、入口で「入力全体の at から n バイトを
+返す関数」を作り、要る format にだけ `*Impl` の引数で渡す。reader の口は、読んだ byte を全部覚え、まだ読んでいない
+所が要れば、そこまで少しずつ先に読む。続きの field は覚えた所から読む。そのため、渡した `io.Reader` は最後の field より
+先に進んでいることがあり、戻せない (生成した `Read` の comment にも書く)。
+
+試験は `testdata/values/subrange_offset`。
+
+## 何も読まない要素
+
+長さの無い配列 (`[..]T`) の T が何も読まなければ、入力が減らず、配列が終わらない。T の長さの下限を静的に求め
+(`lowering/follow` の `element_progress`)、必ず 0 なら生成の時に断る。入力によって 0 になりうる物
+(`[n]u8` だけの format、`fn decode` を手で書いた format など) は、1 要素ごとに進んだことを確かめ、
+進まなければ decode の失敗にする。必ず 1 ビット以上読む物には何も出さない。試験は `testdata/values/empty_elements`。
+
 ## 幅に入らない整数
 
 encode は、field の幅に入らない整数を失敗にする (EBM 側と同じ)。mask と shift の前に、共通の
@@ -346,18 +379,17 @@ import した file の format にも効く。import した file に書いた物�
   範囲の外の有限の値を持てないので、見るのは f16 だけ。
 - 整数への変換 (`u8(x)`) は 0 の方向に丸める。入らない値と NaN は decode / encode の失敗。これは設定で
   外れない。Go は添字と同じく、式の前に確かめる (`check_reads`)。TS は `floatToInt()` が投げる。
-  fn の中は、TS は RangeError、Go はまだ確かめない (失敗しうる fn の仕組みを待つ)。
+  fn の中では、その fn の失敗になる (下の「失敗しうる fn」)。
 
 - 浮動小数への変換 (`f32(x)`) は数の変換で、近い方 (真ん中は偶数) に 1 度だけ丸める。有限の
   値が無限大に丸まる時は decode / encode の失敗 (ADR 0058)。最大値に丸まる値と、無限大、NaN は失敗でない。
-  `config.<lang>.native_float_cast` / `--native-float-cast` で検査と
-  自分で丸める補助が外れ、有限の値も無限大になる (f16(x) は f32 に丸めるだけ)。
+  `config.<lang>.native_float_cast` / `--native-float-cast` で検査と自分で丸める補助が外れ、有限の値も
+  無限大になる。この時の f16(x) は f32 への変換だけで、f16 の精度には丸まらない。
   範囲を超える定数は、生成の時に断る。
 - bit の読み替えは `f32.from_bits(x)` と `f.to_bits()` (f16、f64 も同じ)。x は同じ幅の符号なし整数か、その幅に
   収まる定数だけ (`bind/value_check`)。無限大をわざと入れる時は `f32.from_bits(0x7F800000)`
   (f16 は `f16.from_bits(0x7C00)`) と書く。木では typer の後に `BitCast` になる。NaN の中身は field の読み書きと同じで、
   TS では signalling NaN が quiet に変わることがある。
-  fn の中は、整数への変換と同じく TS だけが投げる。
 
 試験は `test/values_test.py` (`floats`、`float_arithmetic`、`float_conversion`、`float_bits`)、`test/width_test.py`、`test/no_range_check_test.py`。
 
@@ -369,6 +401,37 @@ import した file の format にも効く。import した file に書いた物�
 
 共通の Walker の `check_division` が、添字の検査と同じく割る前に確かめる。0 でない定数と `sizeof` で割る時、
 `b != 0 && a / b` のように先に調べてある時は出さない。定数の 0 で割る式は生成の時に断る。
-fn の中はまだ確かめない (失敗しうる fn の仕組みを待つ)。
+fn の中では、その fn の失敗になる。
 
 試験は `test/values_test.py` の `division`。
+
+## input.offset
+
+decode では利用者が呼んだ decode が始まった所から、encode ではその encode が書き始めた所からの byte 数。
+入れ子の format と subrange の中でも 0 に戻さない (ADR 0038)。buffer に前からある byte は数えない。
+位置は、その文に来た時の物。`input.align` と同じ仕組みで追う (Go は要る format だけ引数で渡す)。
+
+- field の値 (`b :u8(input.offset)`) には書けない。読む側は field の後、書く側は前で比べるので位置が違う。
+  `b == input.offset` と文で書く
+- byte の途中 (`:u4` と `:u4` の間) と、fn の中では使えない
+
+試験は `test/values_test.py` の `input_offset`。
+
+## 失敗しうる fn (ADR 0057)
+
+.bgn には何も書かず、本体から決める (`backend/codec.hpp` の `why_fails`)。`error()`、bool を返さない fn の検査、
+割り算 (割る前の検査が要る物)、浮動小数からの範囲を超えうる変換、失敗しうる fn の呼び出しのどれかがあれば、
+失敗しうる。bool を返す fn の検査は false を返すだけだが、その fn が失敗しうる fn を呼べば失敗しうる。
+失敗は必ず呼び出し側に伝わり、decode / encode の失敗になる。.bgn の中では捕まえられない。
+
+- Go は `(T, error)` (戻り値が無ければ `error`) を返す。呼び出しは式の前で済ませ、結果を変数で受ける。
+  `&&` / `||` / 三項 / `elif` で評価しない呼び出しは、しない。loop の条件と増分は回るたびに呼ぶ
+- TS は例外。呼び出し側の場所とエラーの型を引数で受けるので、decode からは `DecodeError`、encode からは
+  `EncodeError` になり、`field` は呼んだ所を指す
+- どの fn がなぜ失敗しうるかを、生成の時に stderr に出し、生成した fn の上の comment に書く
+- 失敗を伝えられない所 (定数 `::=` など) で呼ぶと、理由を付けて断る
+
+fn の中の、範囲の外の添字と、値に無い分岐の field は、まだ失敗にしていない。条件で守られた読みを見分けられず、
+安全な fn まで失敗しうる fn になるため。
+
+検査を出す所と、失敗しうるかを決める所は、同じ `ReadChecks` を使う。試験は `test/values_test.py` の `failing_fn`。

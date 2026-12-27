@@ -137,6 +137,17 @@ format BranchOtherOrder:
     if k == 0:
         v :u8
 
+format BranchFieldOrder:
+    config.type = ul16
+    k :ub16
+    if k == 0:
+        v :u8
+
+format BothOrders:
+    config.type = ul16
+    input.endian = config.endian.little
+    k :u16
+
 format FieldWithOrder:
     config.type = u32
     a :ul16
@@ -146,3 +157,14 @@ format InGroup:
     head :u4
     part :LittleMsb
     tail :u4
+
+# config.type = ul32 that is not read as one integer: the fields are read one by one in little endian
+format Spelled:
+    config.type = ul32
+    k :u16
+    n :u8
+    xs :[n]u16
+    b :ul16
+
+format SpelledUntouched:
+    k :u16

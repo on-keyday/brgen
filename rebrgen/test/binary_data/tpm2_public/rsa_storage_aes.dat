@@ -1,0 +1,13 @@
+# a TPM2B_PUBLIC (Part 2 Table 200, 201) of a restricted RSA 2048 storage key with AES-128-CFB
+00 1a # size 26
+00 01 # type TPM_ALG_RSA
+00 0b # nameAlg TPM_ALG_SHA256
+00 03 00 72 # objectAttributes: fixedTPM, fixedParent, sensitiveDataOrigin, userWithAuth, restricted, decrypt
+00 00 # authPolicy: empty
+00 06 # symmetric.algorithm TPM_ALG_AES
+00 80 # keyBits 128
+00 43 # mode TPM_ALG_CFB
+00 10 # scheme TPM_ALG_NULL
+08 00 # keyBits 2048
+00 00 00 00 # exponent: the default
+00 00 # unique.rsa: empty

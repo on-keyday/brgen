@@ -459,6 +459,9 @@ DEFINE_VISITOR(entry_before) {
             w.write(member.second.to_writer());
         }
         MAYBE(type, fctx.visit(fctx.field_decl.field_type));
+        if (is_whole_input_field(fctx, fctx.item_id)) {
+            return CODELINE("public ", type.to_writer(), " ", name, " = null;");
+        }
         MAYBE(default_, as_DEFAULT_VALUE(fctx, fctx.field_decl.field_type));
         auto default_txt = default_.to_string();
         // Generator-numbered storage (union fields etc.) is private; access
@@ -836,6 +839,25 @@ DEFINE_VISITOR(entry_before) {
                                      ? tctx.type_cast_desc.cast_call()->id
                                      : tctx.type_cast_desc.source_expr;
         MAYBE(src, tctx.visit(src_expr_id));
+        MAYBE(float_constant, float_literal(tctx, "f"));
+        if (float_constant) {
+            return CODE(*float_constant);
+        }
+        MAYBE(numeric, float_cast(tctx));
+        if (numeric && numeric->kind == ebm::CastType::FLOAT_TO_INT && numeric->to_bits == 64 && !numeric->is_signed) {
+            return CODE("doubleToU64(", src.to_writer(), ")");
+        }
+        if (numeric && numeric->kind != ebm::CastType::FLOAT_TO_INT) {
+            // a u64 is the bits of a long
+            const bool from_u64 = numeric->kind == ebm::CastType::INT_TO_FLOAT && numeric->from_bits == 64 && !numeric->is_signed;
+            if (numeric->needs_rounding(32)) {
+                return CODE("toF16(", from_u64 ? "u64ToDouble(" : "(", src.to_writer(), "))");
+            }
+            if (from_u64) {
+                return CODE(numeric->to_bits == 64 ? "u64ToDouble(" : "u64ToFloat(", src.to_writer(), ")");
+            }
+            return CODE("((", numeric->to_bits == 64 ? "double" : "float", ") (", src.to_writer(), "))");
+        }
         MAYBE(float_bits, float_field_bits(tctx));
         if (float_bits && float_bits->bits == 16) {
             return CODE(float_bits->to_float ? "f16ToFloat(" : "floatToF16(", src.to_writer(), ")");
@@ -863,6 +885,19 @@ DEFINE_VISITOR(entry_before) {
         std::uint64_t target_bits = 0;
         if (auto sz = target_t.body.size()) {
             target_bits = sz->value();
+        }
+        // The getter of a member of a union returns a Long or an Integer. Java widens it in a cast,
+        // but has no cast from it to a narrower primitive type.
+        const bool to_int = (tk == ebm::TypeKind::UINT && target_bits != 0 && java_uint_is_int(target_bits)) || (tk == ebm::TypeKind::INT && target_bits != 0 && java_int_is_int(target_bits));
+        const bool to_short = tk == ebm::TypeKind::INT && (target_bits == 8 || target_bits == 16);
+        if (auto member = to_int ? tctx.get_field<"member">(src_expr_id) : nullptr) {
+            MAYBE(prop, analyze_property_member_access(tctx, *member, false));
+            if (prop && prop->getter) {
+                auto unbox = java_boxing_cast(tctx, prop->getter->return_type);
+                if (unbox && (*unbox == "(long)" || to_short)) {
+                    src = CODE("(", *unbox, " ", src.to_writer(), ")");
+                }
+            }
         }
         if (tk == ebm::TypeKind::BOOL) {
             if (sk == ebm::TypeKind::BOOL) {
@@ -956,6 +991,37 @@ DEFINE_VISITOR(entry_before) {
 
     // SUB_BYTE_RANGE: INPUT slices the next `length` bytes into a child Input;
     // OUTPUT writes into a scratch Output, then splices into the parent.
+    config.subrange_offset_is_followed = true;
+    config.whole_input_init_wrapper = [](Context_Statement_ASSIGNMENT& actx, Result runtime_state, std::string io_) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        CodeWriter w;
+        w.writeln(runtime_state.to_writer(), ".whole_input = new BgnInput(", io_, ".buf);");
+        w.writeln(runtime_state.to_writer(), ".whole_input.offset = ", io_, ".offset;");
+        return w;
+    };
+    config.sub_byte_range_at_offset_wrapper = [](Context_Statement_SUB_BYTE_RANGE& sctx, std::string io_, Result offset, std::optional<Result> length, Result inner) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        CodeWriter w;
+        w.writeln("{");
+        {
+            auto s = w.indent_scope();
+            w.writeln("BgnInput _whole = runtime_state.whole_input;");
+            // a u64 above the range of long is negative here
+            w.writeln("long _sub_offset = (long) (", offset.to_writer(), ");");
+            w.writeln("long _sub_len = ", length ? CODE("(long) (", length->to_writer(), ")") : CODE("_whole.remaining() - _sub_offset"), ";");
+            w.writeln("if (_sub_offset < 0 || _sub_offset > _whole.remaining() || _sub_len < 0 || _sub_len > _whole.remaining() - _sub_offset) {");
+            w.indent_writeln("throw new BgnError(\"subrange out of the input: \" + _sub_len + \" bytes at offset \" + _sub_offset + \", but the input has \" + _whole.remaining());");
+            w.writeln("}");
+            w.writeln("int _sub_start = _whole.offset + (int) _sub_offset;");
+            w.writeln("BgnInput ", io_, " = new BgnInput(java.util.Arrays.copyOfRange(_whole.buf, _sub_start, _sub_start + (int) _sub_len));");
+            w.writeln("long _rs_start = runtime_state.offset;");
+            w.writeln("runtime_state.offset = _sub_offset;");
+            w.write(inner.to_writer());
+            w.writeln("runtime_state.offset = _rs_start;");
+        }
+        w.writeln("}");
+        return w;
+    };
     config.sub_byte_range_wrapper = [](Context_Statement_SUB_BYTE_RANGE& sctx, std::string io_, std::string parent_io_, Result length_str, Result inner, bool track_offset) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         CodeWriter w;
@@ -1162,6 +1228,23 @@ DEFINE_VISITOR(entry_before) {
                 }
                 w.writeln(d.to_writer());
             }
+            if (has_float_cast(pctx, ebm::CastType::FLOAT_TO_INT, 0, 64)) {
+                w.write_unformatted(R"(// a u64 is the bits of a long
+static long doubleToU64(double value) {
+    return value >= 0x1p63 ? (long) (value - 0x1p63) ^ Long.MIN_VALUE : (long) value;
+}
+)");
+            }
+            if (has_float_cast(pctx, ebm::CastType::INT_TO_FLOAT, 0, 64)) {
+                w.write_unformatted(R"(// a u64 is the bits of a long. The bit that >>> drops is kept, to round the same way
+static double u64ToDouble(long value) {
+    return value >= 0 ? (double) value : (double) ((value >>> 1) | (value & 1)) * 2;
+}
+static float u64ToFloat(long value) {
+    return value >= 0 ? (float) value : (float) ((value >>> 1) | (value & 1)) * 2;
+}
+)");
+            }
             if (has_f16(pctx)) {
                 w.write_unformatted(R"(static float f16ToFloat(int bits) {
     int sign = (bits & 0x8000) << 16;
@@ -1198,6 +1281,18 @@ static int floatToF16(float value) {
         rest = (rest & 0x7fffff) | 0x800000;
     }
     return (sign | ((rest + (1 << (shift - 1)) - 1 + ((rest >> shift) & 1)) >> shift));
+}
+// the f16 nearest to value: what the float in between drops is kept as its last bit
+static float toF16(double value) {
+    float narrow = (float) value;
+    if (value == value && narrow != value) {
+        int bits = java.lang.Float.floatToRawIntBits(narrow);
+        if (Math.abs((double) narrow) > Math.abs(value)) {
+            bits--;
+        }
+        narrow = java.lang.Float.intBitsToFloat(bits | 1);
+    }
+    return f16ToFloat(floatToF16(narrow));
 }
 )");
             }

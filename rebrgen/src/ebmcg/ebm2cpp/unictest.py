@@ -2,10 +2,14 @@
 # Test logic for ebm2cpp
 import sys
 import os
+import re
+import shutil
 import subprocess
 import pathlib
 import json
 
+import unictest_accessor
+import unictest_compile
 import unictest_report
 
 
@@ -19,15 +23,12 @@ def main():
 
     print(f"Testing {TEST_TARGET_FILE} with {INPUT_FILE} and {OUTPUT_FILE}")
 
-    proj_dir = pathlib.Path("cpp_proj")
-    os.makedirs(proj_dir, exist_ok=True)
-
-    # Copy generated C++ code as a header
-    generated_cpp_file = pathlib.Path(TEST_TARGET_FILE)
+    # The program of a format is built once for all of its inputs (unictest_compile): the
+    # project is next to the generated code, which the inputs of the format share.
+    generated_cpp_file = pathlib.Path(TEST_TARGET_FILE).resolve()
+    format_name = re.sub(r"\W+", "_", TEST_TARGET_FORMAT)
+    proj_dir = generated_cpp_file.parent / f"{generated_cpp_file.stem}_{format_name}_cpp_proj"
     generated_h_name = "generated.hpp"
-    with open(generated_cpp_file, "r") as f_src:
-        with open(proj_dir / generated_h_name, "w") as f_dst:
-            f_dst.write(f_src.read())
 
     # Find futils include path
     original_work_dir = os.environ.get("UNICTEST_ORIGINAL_WORK_DIR", "")
@@ -53,27 +54,105 @@ def main():
     if not os.path.isdir(futils_include):
         futils_include = os.path.join(futils_dir, "include")
 
-    # Create CMakeLists.txt
-    futils_include_escaped = futils_include.replace("\\", "/")
-    with open(proj_dir / "CMakeLists.txt", "w") as f:
-        f.write("cmake_minimum_required(VERSION 3.20)\n")
-        f.write("project(test_runner CXX)\n\n")
-        f.write("set(CMAKE_CXX_STANDARD 20)\n")
-        f.write("set(CMAKE_CXX_STANDARD_REQUIRED ON)\n\n")
-        f.write("add_executable(test_runner main.cpp)\n")
-        f.write(f'target_include_directories(test_runner PRIVATE "${{CMAKE_CURRENT_SOURCE_DIR}}" "{futils_include_escaped}")\n')
-        if os.name != "nt":
-            f.write('target_compile_options(test_runner PRIVATE -Wall -Wextra -Wno-unused-variable -Wno-unused-function)\n')
+    # The accessor check (script/unictest_accessor.py): the same program run again with
+    # --accessor copies the decoded object through its getters and setters into a new one,
+    # and prints the result. Its code is accessor.inc, which main.cpp includes if it is there.
+    accessor_structs = unictest_accessor.load(generated_cpp_file.parent / "test_info.json")
+    accessor_entry = unictest_accessor.find_struct(accessor_structs, TEST_TARGET_FORMAT) if accessor_structs else None
+    accessor_skip = None
+    if os.environ.get("UNICTEST_ACCESSOR", "1") == "0":
+        accessor_skip = "turned off (UNICTEST_ACCESSOR=0)"
+    elif accessor_structs is None:
+        accessor_skip = "no accessor list in the test info"
+    elif accessor_entry is None:
+        accessor_skip = f"no accessor list of {TEST_TARGET_FORMAT}"
+    accessor_inc = proj_dir / "accessor.inc"
 
-    # Create main.cpp test harness
-    with open(proj_dir / "main.cpp", "w") as f:
-        f.write(f"""
+    # The test harness
+    main_cpp = f"""
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <cstdint>
 
 #include "{generated_h_name}"
+#if __has_include("accessor.inc")
+#include "accessor.inc"
+#endif
+
+#ifdef HAVE_ACCESSOR_CHECK
+static std::string encode_hex(const {TEST_TARGET_FORMAT}& obj, size_t size, std::string& error) {{
+    std::vector<std::uint8_t> buffer(size);
+    ::futils::binary::writer w{{::futils::view::wvec(buffer.data(), buffer.size())}};
+    if (auto err = obj.encode(w)) {{
+        error = err.error<std::string>();
+        return "";
+    }}
+    return accessor_check::hex(buffer.data(), w.offset());
+}}
+
+static int accessor_main(const std::vector<std::uint8_t>& input, int argc, char* argv[]) {{
+    const size_t size = input.size() * 2 > 1024 ? input.size() * 2 : 1024;
+    {TEST_TARGET_FORMAT} a{{}};
+    ::futils::binary::reader rd{{::futils::view::rvec(input.data(), input.size())}};
+    std::string error;
+    std::string expected;
+    if (a.decode(rd)) {{
+        accessor_check::print_status("skipped", "decode -> encode failed");
+        return 0;
+    }}
+    expected = encode_hex(a, size, error);
+    if (!error.empty()) {{
+        accessor_check::print_status("skipped", "decode -> encode failed");
+        return 0;
+    }}
+    accessor_check::R r;
+    auto b = accessor_check::copy_{accessor_entry["id"] if accessor_entry else 0}(a, r);
+    std::string got = encode_hex(b, size, error);
+    accessor_check::print(r, expected, got, error.empty() ? nullptr : &error);
+    // the calls of the input (unictest_accessor.write_calls_file): `name arg...` per line
+    for (int i = 3; i + 1 < argc; i++) {{
+        if (std::string(argv[i]) != "--calls") {{
+            continue;
+        }}
+        FILE* fp = fopen(argv[i + 1], "r");
+        if (!fp) {{
+            return 0;
+        }}
+        char line[4096];
+        while (fgets(line, sizeof(line), fp)) {{
+            std::vector<std::string> words;
+            for (char* t = strtok(line, " \\t\\r\\n"); t; t = strtok(nullptr, " \\t\\r\\n")) {{
+                words.push_back(t);
+            }}
+            if (words.empty()) {{
+                continue;
+            }}
+            std::vector<long long> args;
+            for (size_t k = 1; k < words.size(); k++) {{
+                args.push_back((long long)strtoull(words[k].c_str(), nullptr, 10));
+            }}
+            std::string before_error, after_error, returned;
+            std::string before = encode_hex(a, size, before_error);
+            bool called = accessor_check::call(a, words[0], args, returned);
+            std::string after = encode_hex(a, size, after_error);
+            std::string fields = "\\"before\\":" + accessor_check::json_str(before);
+            if (!called) {{
+                fields += ",\\"error\\":" + accessor_check::json_str(returned);
+            }}
+            else if (!after_error.empty()) {{
+                fields += ",\\"error\\":" + accessor_check::json_str(after_error);
+            }}
+            else {{
+                fields += ",\\"returned\\":" + accessor_check::json_str(returned) + ",\\"encoded\\":" + accessor_check::json_str(after);
+            }}
+            printf("CALL_RESULT {{%s}}\\n", fields.c_str());
+        }}
+        fclose(fp);
+    }}
+    return 0;
+}}
+#endif
 
 int main(int argc, char* argv[]) {{
     if (argc < 3) {{
@@ -102,6 +181,11 @@ int main(int argc, char* argv[]) {{
         return 1;
     }}
     fclose(fp_in);
+#ifdef HAVE_ACCESSOR_CHECK
+    if (argc > 3 && strcmp(argv[3], "--accessor") == 0) {{
+        return accessor_main(input_buffer, argc, argv);
+    }}
+#endif
 
     // Decode
     {TEST_TARGET_FORMAT} target_obj{{}};
@@ -133,64 +217,51 @@ int main(int argc, char* argv[]) {{
 
     return 0;
 }}
-""")
+"""
 
-    # Configure and build
-    print("\nConfiguring C++ project with CMake...")
-    build_dir = proj_dir / "build"
-    os.makedirs(build_dir, exist_ok=True)
-
-    # Find clang++ path - on Windows, use full path for CMake/Ninja compatibility
-    import shutil
-    clangpp = shutil.which("clang++")
-    if clangpp:
-        clangpp = clangpp.replace("\\", "/")
-    else:
-        clangpp = "clang++"
-
-    cmake_command = [
-        "cmake",
-        "-S", "..",
-        "-B", ".",
-        "-G", "Ninja",
-        "-DCMAKE_BUILD_TYPE=Debug",
-        f"-DCMAKE_CXX_COMPILER={clangpp}",
-    ]
+    executable_name = "test_runner.exe" if os.name == "nt" else "test_runner"
+    executable_path = proj_dir / executable_name
+    compile_error = proj_dir / "accessor_compile_error.txt"
+    # The flags that the CMake project of Debug had
+    build_command = [shutil.which("clang++") or "clang++", f"-I{proj_dir}", f"-I{futils_include}"]
     if os.name != "nt":
-        cmake_command.append("-DCMAKE_CXX_FLAGS=-fsanitize=address")
+        build_command += ["-fsanitize=address"]
+    build_command += ["-g", "-std=gnu++20"]
+    if os.name != "nt":
+        build_command += ["-Wall", "-Wextra", "-Wno-unused-variable", "-Wno-unused-function"]
+    build_command += [(proj_dir / "main.cpp").as_posix(), "-o", executable_path.as_posix()]
 
-    result = subprocess.run(
-        cmake_command,
-        cwd=build_dir,
-        stderr=sys.stderr,
-        stdout=sys.stdout,
-        text=True,
-    )
-    if result.returncode != 0:
-        print("CMake configuration failed!")
-        sys.exit(1)
+    def compile_project(proj_dir: pathlib.Path) -> subprocess.CompletedProcess:
+        shutil.copyfile(generated_cpp_file, proj_dir / generated_h_name)
+        (proj_dir / "main.cpp").write_text(main_cpp, encoding="utf-8")
+        if accessor_skip is None:
+            accessor_inc.write_text(unictest_accessor.cpp_code(accessor_structs, accessor_entry), encoding="utf-8")
+        print(f"Building: {' '.join(build_command)}", flush=True)
+        # Capture (rather than pass through) so we can surface the clang diagnostic
+        # as the failure reason; the full log is still re-emitted for the artifact.
+        result = subprocess.run(build_command, cwd=proj_dir, capture_output=True, text=True)
+        if result.returncode != 0 and accessor_inc.exists():
+            # the check does not compile: keep the decode -> encode check, built without it
+            accessor_error = (result.stdout or "") + (result.stderr or "")
+            accessor_inc.unlink()
+            result = subprocess.run(build_command, cwd=proj_dir, capture_output=True, text=True)
+            if result.returncode == 0:
+                compile_error.write_text(accessor_error, encoding="utf-8")
+        return result
 
-    print("Building C++ project...")
-    build_command = ["cmake", "--build", ".", "--config", "Debug"]
-    # Capture (rather than pass through) so we can surface the clang diagnostic
-    # as the failure reason; the full log is still re-emitted for the artifact.
-    result = subprocess.run(
-        build_command,
-        cwd=build_dir,
-        capture_output=True,
-        text=True,
-    )
+    print("\nBuilding the C++ test program...")
+    result = unictest_compile.compile_once(proj_dir, compile_project)
     sys.stdout.write(result.stdout or "")
     sys.stderr.write(result.stderr or "")
     if result.returncode != 0:
+        if os.environ.get("UNICTEST_ACCESSOR", "1") != "0":
+            print("UNICTEST_ACCESSOR: skipped: the generated code does not compile | copied=0 absent=0 skipped=-", flush=True)
         print("C++ compilation failed!")
         unictest_report.fail("compile", (result.stdout or "") + (result.stderr or ""))
 
     print("Compilation successful.")
 
     # Run the compiled test executable
-    executable_name = "test_runner.exe" if os.name == "nt" else "test_runner"
-    executable_path = (build_dir / executable_name).resolve()
 
     print("for VSCode debugging")
     print(
@@ -216,6 +287,9 @@ int main(int argc, char* argv[]) {{
     )
     sys.stdout.write(proc.stdout or "")
     sys.stderr.write(proc.stderr or "")
+
+    unictest_accessor.run_check(proc.returncode, accessor_skip, compile_error,
+                                [executable_path.as_posix(), INPUT_FILE, OUTPUT_FILE], OUTPUT_FILE, r".*\berror:")
 
     if proc.returncode != 0:
         print(f"Test executable failed with exit code {proc.returncode}")

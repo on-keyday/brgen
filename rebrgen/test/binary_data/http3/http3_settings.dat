@@ -1,0 +1,1 @@
+01 50 00 06 80 01 00 00 07 10 21 00  # four settings, one of them reserved to be ignored (RFC 9114, 7.2.4)

@@ -1,0 +1,1 @@
+28 00 00 08 aa bb cc dd  # the payload length includes its header (RFC 7296, 3.2)

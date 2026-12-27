@@ -1,0 +1,24 @@
+# The value of a store to an element is read from the input: the read comes before the store.
+input.endian = config.endian.big
+
+format ReadIntoElement:
+    bytes :[2]u8
+    words :[]u16
+    list :[]u8
+
+    fn decode():
+        for i in 2:
+            bytes[i] = input.get()
+        for i in bytes[0]:
+            words[words.length] = input.get(u16)
+        for i in bytes[1]:
+            list[list.length] = input.get()
+
+    fn encode():
+        for i in 2:
+            output.put(bytes[i])
+        for i in words.length:
+            output.put(words[i])
+        for i in list.length:
+            output.put(list[i])
+        words.length == u64(bytes[0])

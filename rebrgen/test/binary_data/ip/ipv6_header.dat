@@ -1,0 +1,7 @@
+# an IPv6 header (RFC 8200 3): 40 octets
+6b 81 23 45 # Version 6, Traffic Class 0xb8, Flow Label 0x12345
+00 10 # Payload Length 16
+3a # Next Header: ICMPv6
+ff # Hop Limit 255
+20 01 0d b8 00 00 00 00 00 00 00 00 00 00 00 01 # Source 2001:db8::1
+ff 02 00 00 00 00 00 00 00 00 00 00 00 00 00 01 # Destination ff02::1

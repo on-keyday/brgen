@@ -10,51 +10,58 @@ format HeaderChunk:
     magic  :"MThd"
     length : ub32(6)
     format_type : ub16
+    # 0: one track, 1: simultaneous tracks, 2: sequentially independent patterns
+    format_type <= 2
     track_count : ub16
     time_division_flag : ub1
     match time_division_flag:
         0 => time_division : ub15
-        1 => time_division : SMPTE
+        1:
+            # The first byte of a negative division is -24, -25, -29 or -30 (SMPTE frames per second).
+            # time_division_flag is its sign bit, and the other 7 bits as a signed number are the same value.
+            frames_per_second : i7
+            ticks_per_frame : ub8
+            frames_per_second == -24 || frames_per_second == -25 || frames_per_second == -29 || frames_per_second == -30
 
-format SMPTE:
-    frames_per_second : ub7
-    ticks_per_frame : ub8
-
-
+# a variable-length quantity: 7 bits per byte, most significant bits first; every byte but the last has bit 7 set
+# the largest number is 0x0fffffff, so it has at most 4 bytes
 format Varint:
     value :u32
 
     fn encode():
         if value > 0x0fffffff:
             error("delta time too long")
-        if value < 128:
-            output.put(u8(value))
-            return
-        data := value
-        for data > 0:
-            output.put(u8(data & 0x7f))
-            data = data >> 7
+        if value >= 0x200000:
+            output.put(u8(value >> 21) | 0x80)
+        if value >= 0x4000:
+            output.put(u8((value >> 14) & 0x7f) | 0x80)
+        if value >= 0x80:
+            output.put(u8((value >> 7) & 0x7f) | 0x80)
+        output.put(u8(value & 0x7f))
 
     fn decode():
         value = 0
-        shift := 0
+        count := 0
         for:
-            if shift > 28:
-                error("delta time too long")
             byte := u8(input.get())
-            value = value | u32(byte & 0x7f) << shift
+            count = count + 1
+            value = (value << 7) | u32(byte & 0x7f)
             if byte & 0x80 == 0:
                 break
-            shift = shift + 7
+            count < 4 # a 5th byte is not allowed
 
     fn u32() -> u32:
         return value
 
+# A chunk of another type than MTrk is to be ignored: its name and bytes are kept
 format TrackChunk:
-    magic  :"MTrk"
+    magic  :[4]u8
     length : ub32
-    running_status.type = u8(0)
-    events : [..]Event(input=input.subrange(length))
+    if magic == "MTrk":
+        running_status.type = u8(0)
+        events : [..]Event(input=input.subrange(length))
+    else:
+        unknown : [length]u8
 
 
 enum EventType:
@@ -77,6 +84,9 @@ running_status : RunningStatus
 
 format Event:
     delta_time : Varint
+    # The status byte. A value below 0x80 is running status: the status byte is that of the last
+    # MIDI event before this one, and this is the first data byte. event() and channel() are those of
+    # the status byte, so they have no meaning for running status.
     event_type : ub8
     fn event() -> EventType:
         if event_type == 0xff:
@@ -85,12 +95,13 @@ format Event:
     fn channel() -> u8:
         return event_type & 0x0f
 
-    if event_type == (0x00..=0x7f):
-        if running_status.type == 0:
-            error("running status not set")
-        event_type = running_status.type
-        input.backward()
     match event_type:
+        0x00..=0x7f:
+            if running_status.type == 0:
+                error("running status not set")
+            # the other data bytes: program change (0xc0) and channel pressure (0xd0) have only one
+            rest_length ::= running_status.type & 0xe0 == 0xc0 ? 0 : 1
+            rest :[rest_length]u8
         0xff => data :MetaEvent
         0xf0 => data :SysExEvent
         0xf7 => data :SysExEvent

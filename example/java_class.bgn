@@ -8,7 +8,9 @@ format ClassFile:
     version :Version
     constant_pool_count :u16
     constant_pool_count > 0
+    constant_pool_state.unusable = 0
     constant_pool :[constant_pool_count - 1]ConstantInfo
+    constant_pool_state.unusable == 0 # the second entry of a long or a double is in the table too
     access_flags :AccessFlags
     this_class :ConstantPoolIndex
     super_class :ConstantPoolIndex
@@ -24,6 +26,7 @@ format ClassFile:
 format Version:
     minor :u16
     major :u16
+    major < 56 || minor == 0 || minor == 65535 # Section 4.1
 
 enum AccessFlags:
     :u16
@@ -76,26 +79,38 @@ enum ConstantTag:
     Module = 19
     Package = 20
 
+# A long and a double take two entries of the table, and the second one has no octets (Section 4.4.5).
+state ConstantPoolState:
+    unusable :u8 # 1 if the next entry is such a second one
+
+constant_pool_state :ConstantPoolState
+
 format ConstantInfo:
-    tag :ConstantTag
-    match tag:
-        ConstantTag.Utf8 => utf8 :ConstantUtf8Body
-        ConstantTag.Integer => integer :ConstantNumericBody
-        ConstantTag.Float => float :ConstantNumericBody
-        ConstantTag.Long => long :ConstantLongNumericBody
-        ConstantTag.Double => double :ConstantLongNumericBody
-        ConstantTag.Class => class :ConstantInfoClassBody
-        ConstantTag.FieldRef => field :ConstantRefBody
-        ConstantTag.MethodRef => method :ConstantRefBody
-        ConstantTag.InterfaceMethodRef => interface_method :ConstantRefBody
-        ConstantTag.String => string :StringInfoBody
-        ConstantTag.NameAndType => name_and_type :ConstantNameAndTypeBody
-        ConstantTag.MethodHandle => method_handle :ConstantMethodHandleBody
-        ConstantTag.MethodType => method_type :ConstantMethodTypeBody
-        ConstantTag.Dynamic => dynamic :ConstantDynamicBody
-        ConstantTag.InvokeDynamic => invoke_dynamic :ConstantDynamicBody
-        ConstantTag.Module => module :ConstantNamedBody
-        ConstantTag.Package => package :ConstantNamedBody
+    if constant_pool_state.unusable == 0:
+        tag :ConstantTag
+        match tag:
+            ConstantTag.Utf8 => utf8 :ConstantUtf8Body
+            ConstantTag.Integer => integer :ConstantNumericBody
+            ConstantTag.Float => float :ConstantNumericBody
+            ConstantTag.Long => long :ConstantLongNumericBody
+            ConstantTag.Double => double :ConstantLongNumericBody
+            ConstantTag.Class => class :ConstantInfoClassBody
+            ConstantTag.FieldRef => field :ConstantRefBody
+            ConstantTag.MethodRef => method :ConstantRefBody
+            ConstantTag.InterfaceMethodRef => interface_method :ConstantRefBody
+            ConstantTag.String => string :StringInfoBody
+            ConstantTag.NameAndType => name_and_type :ConstantNameAndTypeBody
+            ConstantTag.MethodHandle => method_handle :ConstantMethodHandleBody
+            ConstantTag.MethodType => method_type :ConstantMethodTypeBody
+            ConstantTag.Dynamic => dynamic :ConstantDynamicBody
+            ConstantTag.InvokeDynamic => invoke_dynamic :ConstantDynamicBody
+            ConstantTag.Module => module :ConstantNamedBody
+            ConstantTag.Package => package :ConstantNamedBody
+            .. => error("unknown constant pool tag")
+        if tag == ConstantTag.Long || tag == ConstantTag.Double:
+            constant_pool_state.unusable = 1
+    else:
+        constant_pool_state.unusable = 0
 
 format ConstantInfoClassBody:
     name_index :ConstantPoolIndex
@@ -118,9 +133,17 @@ format ConstantNameAndTypeBody:
     name_index :ConstantPoolIndex
     descriptor_index :ConstantPoolIndex
 
+fn isModifiedUTF8(bytes :[]u8) -> bool:
+    # no octet is 0 or 0xf0 to 0xff (Section 4.4.7)
+    for i in bytes.length:
+        if bytes[i] == 0 || bytes[i] >= 0xf0:
+            return false
+    return true
+
 format ConstantUtf8Body:
     length :u16
     bytes :[length]u8
+    isModifiedUTF8(bytes) == true
 
 format ConstantMethodHandleBody:
     reference_kind :u8
@@ -163,6 +186,7 @@ format CodeAttributeBody:
     max_stack :u16
     max_locals :u16
     code_length :u32
+    code_length > 0 && code_length < 65536
     code :[code_length]u8
     exception_table_length :u16
     exception_table :[exception_table_length]ExceptionTableEntry
@@ -172,6 +196,7 @@ format CodeAttributeBody:
 format ExceptionTableEntry:
     start_pc :u16
     end_pc :u16
+    start_pc < end_pc
     handler_pc :u16
     catch_type :ConstantPoolIndex
 
@@ -196,36 +221,40 @@ format VerificationTypeInfo:
     match tag:
         VerificationTypeInfoTag.Object => cpool_index :ConstantPoolIndex
         VerificationTypeInfoTag.Uninitialized => offset :u16
+        VerificationTypeInfoTag.Top, VerificationTypeInfoTag.Integer, VerificationTypeInfoTag.Float, VerificationTypeInfoTag.Long, VerificationTypeInfoTag.Double, VerificationTypeInfoTag.Null, VerificationTypeInfoTag.UninitializedThis => ..
+        .. => error("unknown verification type")
 
+# the first value of each kind (Section 4.7.4)
 enum StackMapFrameType:
     :u8
-    Same = 0..=63
-    SameLocals1StackItem = 64..=127
+    Same = 0 # to 63
+    SameLocals1StackItem = 64 # to 127
     SameLocals1StackItemExtended = 247
-    Chop = 248..=250
+    Chop = 248 # to 250
     SameExtended = 251
-    Append = 252..=254
+    Append = 252 # to 254
     FullFrame = 255
 
 format StackMapFrame:
     frame_type :StackMapFrameType
-    match frame_type:
-        StackMapFrameType.Same => ..
-        StackMapFrameType.SameLocals1StackItem => stack :VerificationTypeInfo
-        StackMapFrameType.SameLocals1StackItemExtended:
+    match u8(frame_type):
+        0..=63 => ..
+        64..=127 => stack :VerificationTypeInfo
+        247:
             offset_delta :u16 
             stack :VerificationTypeInfo
-        StackMapFrameType.Chop => offset_delta :u16
-        StackMapFrameType.SameExtended => offset_delta :u16
-        StackMapFrameType.Append: 
+        248..=250 => offset_delta :u16
+        251 => offset_delta :u16
+        252..=254: 
            offset_delta :u16 
            locals :[u8(frame_type) - 251]VerificationTypeInfo
-        StackMapFrameType.FullFrame: 
+        255: 
             offset_delta :u16 
             number_of_locals :u16 
             locals :[number_of_locals]VerificationTypeInfo
             number_of_stack_items :u16
             stack :[number_of_stack_items]VerificationTypeInfo
+        .. => error("reserved frame type") # 128 to 246
 
 format ExceptionsAttributeBody:
     number_of_exceptions :u16
@@ -339,6 +368,7 @@ format ElementValue:
         ElementValueTag.Array:
             num_values :u16
             values :[num_values]ElementValue
+        .. => error("unknown tag of an element value")
 
 format RuntimeInvisibleAnnotationsAttributeBody:
     num_annotations :u16
@@ -386,12 +416,13 @@ format TargetInfo:
         TargetType.TypeInInstanceofExpression,
         TargetType.TypeInNewExpression,
         TargetType.TypeInfMethodReferenceExpressionUsingGlobalNew,
-        TargetType.TypeInMethodReferenceExpressionUsingGlobalIdentifier,
-        TargetType.TypeInCastExpression => offset_target :OffsetTarget
+        TargetType.TypeInMethodReferenceExpressionUsingGlobalIdentifier => offset_target :OffsetTarget
+        TargetType.TypeInCastExpression,
         TargetType.TypeArgumentForGenericConstructorInNewExpressionOrExplicitConstructorInvocation,
         TargetType.TypeArgumentForGenericMethodInMethodInvocationExpression,
         TargetType.TypeArgumentForGenericConstructorInMethodReferenceExpressionUsingGlobalNew,
         TargetType.TypeArgumentForGenericMethodInMethodReferenceExpressionUsingGlobalIdentifier => type_argument_target :TypeArgumentTarget
+        .. => error("unknown target type")
 
 enum TargetType:
     :u8
@@ -463,8 +494,9 @@ format TypePath:
 
 format TypePathEntry:
     type_path_kind :u8
-    type_path_kind >= 0 && type_path_kind <= 3
+    type_path_kind <= 3
     type_argument_index :u8
+    type_path_kind == 3 || type_argument_index == 0 # Section 4.7.20.2
 
 format AnnotationDefaultAttributeBody:
     default_value :ElementValue

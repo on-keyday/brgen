@@ -1,5 +1,6 @@
 /*license*/
 #pragma once
+#include "../node/error.h"
 #include "lowering.hpp"
 
 // `available(x)` を式に落とす。
@@ -17,15 +18,16 @@
 //
 // 第 2 引数の型は「今どちらの候補か」を訊く形 (example/coap.bgn の
 // `available(extended_option_delta, u8)`)。候補の型が一致する分岐だけが真に
-// なる。**ebmgen はこの引数を見ていない** (`expected_type` の参照が
-// rebrgen に 1 つも無い) ので、あちらでは u8 と u16 の問いが同じ式になる。
+// なる。型は format や enum の名前でもよい (中身が同じでも、別の宣言は別の型)。
+// どの候補の型とも合わない型は、いつも偽になる書き間違いなので断る。
 //
 // 材料は binder が置いた UnionType。分岐ごとに宣言された同名 field を
 // 1 つの Field にまとめるとき、候補 (UnionCandidate) に「その分岐の条件」と
 // 「その分岐にその field があるか (無ければ null)」を並べてある。つまり
 // available に要るものは既に木にある — ここの仕事は畳み方だけ。
 //
-// 分岐の外で宣言された field は常にある。UnionType でなければ `true`。
+// 分岐の外で宣言された field は常にある。UnionType でなければ `true`。型を
+// 訊く形なら、その field の型と合わない型はここでも断る。
 //
 // **修飾された target (`lab.pointer`) はまだ落とせない。** 候補の条件は
 // 内側の format の field を指していて、それを綴ると self に対する参照に
@@ -37,7 +39,7 @@
 
 namespace brgen::nast::lowering {
 
-    // 落とせないときは null。
-    Node<Expr> lower_available(Context& c, Node<Available> av);
+    // 落とせないときは、場所の付いた error。
+    expected<Node<Expr>> lower_available(Context& c, Node<Available> av);
 
 }  // namespace brgen::nast::lowering

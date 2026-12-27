@@ -1,0 +1,6 @@
+input.endian = config.endian.big
+format A:
+    n :u8
+    match input.offset:
+        1 => x :u8
+        .. => y :u16

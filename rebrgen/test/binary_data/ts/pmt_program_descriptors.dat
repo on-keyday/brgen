@@ -1,0 +1,11 @@
+# a TS program map section (H.222.0 2.4.4.9) with two program descriptors and one stream
+02 b0 1d # table_id 2, section_syntax_indicator 1, '0', reserved, section_length 29
+00 01 # program_number 1
+c1 # reserved, version_number 0, current_next_indicator 1
+00 00 # section_number 0, last_section_number 0
+e1 00 # reserved, PCR_PID 0x100
+f0 0b # reserved, program_info_length 11
+05 04 48 44 4d 56 # registration_descriptor: format_identifier "HDMV"
+0e 03 c0 12 34 # maximum_bitrate_descriptor
+1b e1 00 f0 00 # stream_type 0x1B (AVC), elementary_PID 0x100, ES_info_length 0
+8c 49 40 ae # CRC_32

@@ -71,12 +71,12 @@ namespace brgen::nast {
             }
 
             // <u8>(x) と u8(x) は同じ Cast になる。中の型リテラルの is_explicit
-            // (parse_type を通ったか) で書き分ける。組み込み名でない型は
-            // 裸では書けないので常に <> で書く。
+            // (parse_type を通ったか) で書き分ける。組み込み名でない型を裸で書けるのは
+            // available の第 2 引数の名前だけで、それも is_explicit が立たない。
             void type_literal(Node<TypeLiteral> tl) {
                 auto t = tl.ref(a)->literal;
                 bool bare_ok = t.as_any<IntType>() || t.as_any<FloatType>() ||
-                               t.as_any<BoolType>() || t.as_any<VoidType>();
+                               t.as_any<BoolType>() || t.as_any<VoidType>() || t.as_any<IdentType>();
                 if (bare_ok && !t.ref(a)->is_explicit) {
                     type(t);
                     return;

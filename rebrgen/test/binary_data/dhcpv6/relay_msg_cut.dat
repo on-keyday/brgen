@@ -1,0 +1,7 @@
+# failure: a Relay Message option whose relayed Relay-forward message is 10 octets, shorter than its 34 octet header
+0c # msg-type: RELAY-FORW
+00 # hop-count 0
+20 01 0d b8 00 00 00 00 00 00 00 00 00 00 00 01 # link-address
+fe 80 00 00 00 00 00 00 02 00 5e ff fe 00 53 01 # peer-address
+00 09 00 0a # OPTION_RELAY_MSG, option-len 10
+0c 00 20 01 0d b8 00 00 00 00 # 10 octets of a Relay-forward message

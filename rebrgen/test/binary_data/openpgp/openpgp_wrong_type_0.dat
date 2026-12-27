@@ -1,0 +1,1 @@
+c0 00  # the packet type 0 must not be used (RFC 9580, 5)

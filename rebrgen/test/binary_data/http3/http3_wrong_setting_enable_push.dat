@@ -1,0 +1,1 @@
+02 01  # ENABLE_PUSH of HTTP/2 is reserved (RFC 9114, 7.2.4.1 and 11.2.2)

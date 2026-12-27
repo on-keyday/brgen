@@ -1,0 +1,14 @@
+# 解決できない名前。書き方は refused_values.bgn と同じ (test/refused_values_test.py)。
+# testdata の直下は、全部の名前が解決できる物だけを置く (test/pipeline_test.cpp の test_corpus)。
+
+# 宣言の無い名前。
+format Undefined:
+    a :u8
+    a == nothing # ! undefined name nothing
+
+# 囲む format の field は、中の format からは見えない。
+format OuterField: # ? uses skipped OuterItem
+    n :u8
+    items :[2]format OuterItem:
+        x :u8
+        x == n # ! undefined name n

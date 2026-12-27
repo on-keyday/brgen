@@ -1,0 +1,3 @@
+8e3c960c5eed00018379a7cc  # common header, checksum: CRC32c
+01000030112233440001a000000affff00000001000500080a00000180080007  # INIT: IPv4 Address, Supported Extensions (3 bytes, padded), Supported Address Types, Forward-TSN-Supported
+82c0c100000c000800050006c0000004

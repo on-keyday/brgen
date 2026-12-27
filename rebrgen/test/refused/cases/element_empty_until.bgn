@@ -1,0 +1,6 @@
+# an element without a byte in front of a terminator
+format Empty:
+    values :[0]u8
+format A:
+    items :[..]Empty
+    :"end"

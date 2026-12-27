@@ -1,0 +1,1 @@
+00 11 22 33 44 55 66 77 00 00 00 00 00 00 00 00 21 20 22 08 00 00 00 00 00 00 00 1c  # the first message of an exchange, with a responder SPI of 0 (RFC 7296, 3.1)

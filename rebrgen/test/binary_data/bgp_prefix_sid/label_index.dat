@@ -1,0 +1,6 @@
+# a Label-Index TLV of the BGP Prefix-SID attribute (RFC 8669 3.1)
+01 # Type 1
+00 07 # Length 7
+00 # RESERVED
+00 00 # Flags
+00 00 00 64 # Label Index 100

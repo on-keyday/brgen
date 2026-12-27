@@ -42,6 +42,7 @@ format Varint:
 
 format Binary:
     len :Varint
+    len.value <= 0x7fffffff
     data :[len.value]u8
 
 utf8 ::= config.import("utf8.bgn")
@@ -52,9 +53,11 @@ format String:
 
 format Message:
     protocol_id :u8(0x82)
-    message_type :u3 
+    message_type :u3 # 1: call, 2: reply, 3: exception, 4: oneway
+    message_type >= 1 && message_type <= 4
     version :u5(1)
     sequence_id :Varint # not zigzagged
+    sequence_id.value <= 0xffffffff
     name :String
 
 enum FieldType:
@@ -93,14 +96,18 @@ enum ElementType:
 format FieldHeader:
     field_id_delta :u4 
     field_type :FieldType
-    if field_id_delta == 0 && field_type != FieldType.Stop:
-        field_id :Varint # zigzagged i16 
+    if field_type == FieldType.Stop:
+        field_id_delta == 0
+    elif field_id_delta == 0:
+        field_id :Varint # zigzagged i16
+        field_id.value <= 0xffff
 
 format ListOrSetHeader:
     size_bit :u4 
     element_type :ElementType
     if size_bit == 0b1111:
         size :Varint
+        size.value <= 0x7fffffff
 
     fn get_size() -> u64:
         if available(size):
@@ -110,31 +117,86 @@ format ListOrSetHeader:
 
 format MapHeader:
     size :Varint 
+    size.value <= 0x7fffffff
     if size.value > 0:
         key_type :ElementType
         value_type :ElementType
     else:
         size.len == 1 # empty map; key/value types are omitted        
 
+# the types in the header of the list, set or map that is being read or written
+state ContainerState:
+    key_type :ElementType
+    element_type :ElementType
+
+container_state :ContainerState
+
+format ListElement:
+    match container_state.element_type:
+        ElementType.Bool1, ElementType.Bool2:
+            value :u8 # 1: true, 2: false
+            value == 1 || value == 2
+        ElementType.Byte => value :u8 
+        ElementType.I16 => value :Varint # zigzagged i16
+        ElementType.I32 => value :Varint # zigzagged i32
+        ElementType.I64 => value :Varint # zigzagged i64
+        ElementType.Double => value :fl64 # IEEE 754 double-precision binary format
+        ElementType.Binary => value :Binary
+        ElementType.List, ElementType.Set => value :ListOrSet
+        ElementType.Map => value :Map
+        ElementType.Struct => value :Struct
+        ElementType.UUID => value :[16]u8
+        .. => error("unknown element type")
+
 format ListOrSet:
     header :ListOrSetHeader
-    elements :[header.get_size()]format:
-        match header.element_type: # TODO: currently, format's has separated contexts
-            ElementType.Bool1, ElementType.Bool2 => value :u8 
-            ElementType.Byte => value :u8 
-            ElementType.I16 => value :Varint # zigzagged i16
-            ElementType.I32 => value :Varint # zigzagged i32
-            ElementType.I64 => value :Varint # zigzagged i64
-            ElementType.Double => value :fl64 # IEEE 754 double-precision binary format
-            ElementType.Binary => value :Binary
-            ElementType.List, ElementType.Set => value :ListOrSet
-            ElementType.Map => value :Map
-            ElementType.Struct => value :Struct
-            ElementType.UUID => value :[16]u8
+    outer_type := container_state.element_type # an element can hold another container
+    container_state.element_type = header.element_type
+    elements :[header.get_size()]ListElement
+    container_state.element_type = outer_type
+
+format MapEntry:
+    match container_state.key_type:
+        ElementType.Bool1, ElementType.Bool2:
+            key :u8 # 1: true, 2: false
+            key == 1 || key == 2
+        ElementType.Byte => key :u8
+        ElementType.I16 => key :Varint # zigzagged i16
+        ElementType.I32 => key :Varint # zigzagged i32
+        ElementType.I64 => key :Varint # zigzagged i64
+        ElementType.Double => key :fl64 # IEEE 754 double-precision binary format
+        ElementType.Binary => key :Binary
+        ElementType.List, ElementType.Set => key :ListOrSet
+        ElementType.Map => key :Map
+        ElementType.Struct => key :Struct
+        ElementType.UUID => key :[16]u8
+        .. => error("unknown element type")
+    match container_state.element_type:
+        ElementType.Bool1, ElementType.Bool2:
+            value :u8 # 1: true, 2: false
+            value == 1 || value == 2
+        ElementType.Byte => value :u8
+        ElementType.I16 => value :Varint # zigzagged i16
+        ElementType.I32 => value :Varint # zigzagged i32
+        ElementType.I64 => value :Varint # zigzagged i64
+        ElementType.Double => value :fl64 # IEEE 754 double-precision binary format
+        ElementType.Binary => value :Binary
+        ElementType.List, ElementType.Set => value :ListOrSet
+        ElementType.Map => value :Map
+        ElementType.Struct => value :Struct
+        ElementType.UUID => value :[16]u8
+        .. => error("unknown element type")
 
 format Map:
     header :MapHeader
-    entries :[header.size]MapEntry
+    if header.size.value > 0:
+        outer_key := container_state.key_type
+        outer_value := container_state.element_type
+        container_state.key_type = ElementType(header.key_type)
+        container_state.element_type = ElementType(header.value_type)
+        entries :[header.size.value]MapEntry
+        container_state.key_type = outer_key
+        container_state.element_type = outer_value
 
 format Field:
     header :FieldHeader
@@ -150,14 +212,17 @@ format Field:
         FieldType.Map => value :Map
         FieldType.Struct => value :Struct
         FieldType.UUID => value :[16]u8
+        FieldType.Stop => ..
+        .. => error("unknown field type")
 
 format Struct:
     fields :[..]Field
 
     fn encode():
+        fields.length >= 1
         for i in fields.length:
             if i == fields.length - 1:
-                fields[i].header.field_type = FieldType.Stop
+                fields[i].header.field_type == FieldType.Stop
             else:
                 fields[i].header.field_type != FieldType.Stop
             output.put(fields[i])

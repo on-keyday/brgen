@@ -1,0 +1,18 @@
+# Values that are not variables appended to a vector: a literal, a calculation, a cast
+format AppendConstant:
+    bytes :[]u8
+    words :[]u16
+
+    fn decode():
+        n := input.get(u8)
+        bytes[bytes.length] = 13
+        bytes[bytes.length] = n
+        bytes[bytes.length] = n / 2
+        words[words.length] = 258
+        words[words.length] = u16(n)
+
+    fn encode():
+        bytes.length == 3 && words.length == 2
+        bytes[0] == 13 && bytes[2] == bytes[1] / 2
+        words[0] == 258 && words[1] == u16(bytes[1])
+        output.put(bytes[1])

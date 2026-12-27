@@ -1,0 +1,17 @@
+config.url = "https://github.com/on-keyday/brgen"
+
+# input.offset beside other integers
+format OffsetCompared:
+    n :u64
+    size :u8
+    data :[size]u8
+    input.offset == n
+    n >= input.offset
+    input.offset + 3 > n
+    input.offset - n != n + 1
+    data.length != input.offset
+    input.offset < 300
+    start ::= input.offset
+    start == n
+    n != start + 1
+    rest :[input.offset - n + 1]u8

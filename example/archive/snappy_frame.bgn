@@ -27,14 +27,23 @@ format SnappyDataChunkPayload:
 
 format SnappyChunk:
     header :SnappyChunkHeader
+    match header.chunk_type:
+        0x00 => header.length >= 4
+        0x01 => header.length >= 4 && header.length <= 65540
+        0x02..=0x7f => error("reserved unskippable chunk")
+        0xff => header.length == 6
     # Semantics:
-    # - 0x00..0x7f (except 0x00): reserved unskippable — decoder MUST error
+    # - 0x02..0x7f: reserved unskippable — decoder MUST error
     # - 0x80..0xfd: reserved skippable — decoder MUST skip and continue
     # - 0x00 / 0x01: data chunks (payload starts with masked_crc32c)
     # - 0xfe: padding (payload ignored)
     # - 0xff: stream identifier (payload MUST equal "sNaPpY")
     payload :[header.length]u8       # re-parse as SnappyDataChunkPayload for 0x00/0x01
+    if header.chunk_type == 0xff:
+        payload == SNAPPY_STREAM_IDENT_PAYLOAD
 
 format SnappyStream:
     # §3 framing: stream MUST begin with a StreamIdentifier chunk, followed by any sequence of other chunks.
     chunks :[..]SnappyChunk
+    chunks.length >= 1
+    chunks[0].header.chunk_type == 0xff

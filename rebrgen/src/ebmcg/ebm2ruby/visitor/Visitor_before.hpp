@@ -10,6 +10,7 @@
 bool needs_can_read_helper = false;
 // the remaining length of the input was used: the file needs _bgn_remaining
 bool needs_remaining_helper = false;
+bool needs_whole_input = false;
 std::unordered_map<std::uint64_t, ebmcodegen::util::RemainingLengthUses> remaining_length_uses;
 // the variables declared outside of all functions
 std::unordered_set<std::uint64_t> global_variables;
@@ -19,3 +20,8 @@ bool converts_f32_bits = false;
 
 // a signed / was written: the file needs _bgn_div
 bool needs_division_helper = false;
+// f32(x) of a float, and of an integer of more than 53 bits
+bool needs_to_f32 = false;
+// the bits of an f32
+bool needs_f32_bits = false;
+bool needs_int_to_f32 = false;

@@ -108,6 +108,44 @@ namespace ebm2wuffs {
                kind == ebm::TypeKind::STRUCT_UNION || kind == ebm::TypeKind::VARIANT;
     }
 
+    // An array whose elements are vectors, or arrays of them (`[2][n]u16`).
+    // Wuffs has an array of slices neither as a field (a pointer-containing
+    // type) nor as a local (no C form), and the vectors are not kept anyway
+    // (ADR 0032): such a field or local is left out, as a vector is.
+    inline bool is_array_of_vectors(auto& c, ebm::TypeRef type) {
+        bool array = false;
+        for (;;) {
+            auto kind = c.get_kind(type);
+            if (!kind) {
+                return false;
+            }
+            if (*kind == ebm::TypeKind::VECTOR) {
+                return array;
+            }
+            if (*kind != ebm::TypeKind::ARRAY) {
+                return false;
+            }
+            auto elem = c.template get_field<"body.element_type">(type);
+            if (!elem) {
+                return false;
+            }
+            array = true;
+            type = *elem;
+        }
+    }
+
+    // A name of an element of an array of vectors (`tmp = a[i]`): a vector
+    // the decoder empties and reads into, which is not kept either.
+    inline bool is_element_of_array_of_vectors(auto& c, ebm::StatementRef var_ref) {
+        auto var = c.template get_field<"var_decl">(var_ref);
+        if (!var || !var->is_reference() || c.get_kind(var->initial_value) != ebm::ExpressionKind::INDEX_ACCESS) {
+            return false;
+        }
+        auto base = c.template get_field<"body.base">(var->initial_value);
+        auto base_type = base ? c.template get_field<"body.type">(*base) : nullptr;
+        return base_type && is_array_of_vectors(c, *base_type);
+    }
+
     // A local variable of a function, declared at the top of its body.
     struct HoistedVar {
         ebm::StatementRef id;
@@ -120,6 +158,7 @@ namespace ebm2wuffs {
         std::vector<HoistedVar> vars;
         bool needs_navail = false;  // `var ebm_navail` for streamed-vector token loops
         bool needs_nleft = false;   // `var ebm_nleft` for streamed vectors with a length
+        bool needs_asize = false;   // `var ebm_asize` for byte arrays of a size given by an expression
     };
 
     // Endian suffix for read_uN/write_uN. 8-bit reads/writes take no suffix.
@@ -159,6 +198,60 @@ namespace ebm2wuffs {
 
     constexpr auto ebm2wuffs_version_major = "0xEB23F";
 
+    // Pass `ebm_nleft` bytes of `reader` on as tokens of `value_minor` fid
+    // (the round-trip harness rebuilds the input from their lengths), waiting
+    // for bytes to arrive and for room in dst. A closed source that ends first
+    // fails with `$short read`. See ADR 0032.
+    inline void write_token_skip(auto& w, std::string_view reader, std::string_view fid, std::string_view lbl) {
+        w.writeln("while.", lbl, " ebm_nleft > 0 {");
+        w.writeln("    ebm_navail = ", reader, ".length()");
+        w.writeln("    if ebm_navail <= 0 {");
+        w.writeln("        yield? base.\"$short read\"");
+        w.writeln("        continue.", lbl);
+        w.writeln("    }");
+        w.writeln("    if args.dst.length() <= 0 {");
+        w.writeln("        yield? base.\"$short write\"");
+        w.writeln("        continue.", lbl);
+        w.writeln("    }");
+        w.writeln("    if (ebm_nleft > 0xFFFF) and (ebm_navail > 0xFFFF) {");
+        w.writeln("        args.dst.write_simple_token_fast!(value_major: ", ebm2wuffs_version_major, ", value_minor: ", fid, ", continued: 1, length: 0xFFFF)");
+        w.writeln("        ", reader, ".skip_u32?(n: 0xFFFF)");
+        w.writeln("        ebm_nleft -= 0xFFFF");
+        w.writeln("    } else if (ebm_nleft <= 0xFFFF) and (ebm_navail >= ebm_nleft) {");
+        w.writeln("        args.dst.write_simple_token_fast!(value_major: ", ebm2wuffs_version_major, ", value_minor: ", fid, ", continued: 0, length: ebm_nleft as base.u32)");
+        w.writeln("        ", reader, ".skip_u32?(n: ebm_nleft as base.u32)");
+        w.writeln("        ebm_nleft = 0");
+        w.writeln("    } else if (ebm_navail <= 0xFFFF) and (ebm_navail < ebm_nleft) {");
+        w.writeln("        args.dst.write_simple_token_fast!(value_major: ", ebm2wuffs_version_major, ", value_minor: ", fid, ", continued: 1, length: ebm_navail as base.u32)");
+        w.writeln("        ", reader, ".skip_u32?(n: ebm_navail as base.u32)");
+        // ebm_navail < ebm_nleft, but the prover bounds each side alone, so it
+        // cannot see that this does not wrap: use the modular form.
+        w.writeln("        ebm_nleft ~mod-= ebm_navail");
+        w.writeln("    }");
+        w.writeln("}.", lbl);
+    }
+
+    // ADR 0059: a window on the input, see resolve_io in entry_before.
+    struct IoWindow {
+        enum class Kind { none, inherited, local };
+        std::string reader;  // the Wuffs reader expression
+        Kind kind = Kind::none;
+        std::string start;  // local: the window's start and end variables
+        std::string end;
+    };
+
+    // The end of a subrange's window. A child that leaves bytes of the window
+    // unread, or reads past its end, fails the decode, in every generator (ADR
+    // 0059, ADR 0060). A format that allows trailing bytes ends T with
+    // `rest :[..]u8`. If ebmgen's lowering comes to assert the leftover is 0,
+    // this check is no longer needed, and this is the one place to drop it.
+    inline ebmgen::expected<void> write_window_leftover(auto& w, const IoWindow& io) {
+        w.writeln("if ", io.reader, ".position() <> ", io.end, " {");
+        w.writeln("    return \"#error\"");
+        w.writeln("}");
+        return {};
+    }
+
     // `ebm_nleft = <the length of a vector>`. Wuffs has no conditional expression,
     // and the length is visited where no statement writer is available, so a
     // conditional length (`[c ? a : b]u8`, possibly nested or under casts) is
@@ -176,7 +269,12 @@ namespace ebm2wuffs {
         }
         MAYBE(expr, rctx.module().get_expression(conditional));
         if (expr.body.kind != ebm::ExpressionKind::CONDITIONAL) {
+            // The length may write statements before it (the bytes left in the
+            // input, ADR 0059).
+            auto add = rctx.add_writer();
             MAYBE(len, rctx.visit(len_ref));
+            MAYBE(got, rctx.get_writer());
+            w.write(std::move(got.get()));
             w.writeln("ebm_nleft = (", len.to_writer(), ") as base.u64");
             return {};
         }
@@ -350,6 +448,143 @@ DEFINE_VISITOR(entry_before) {
         }
         return size->value();
     };
+    // === Windows of the input (ADR 0059) ===
+    // A decode reader is one of:
+    // - a parameter: the reader the decode was given. Its caller may have put
+    //   it in a window, which it passes in the receiver's ebm2wuffs_win_start /
+    //   ebm2wuffs_win_end1 (end + 1, 0 for no window; see call_custom).
+    // - a subrange (`input.subrange(n)`, a VARIABLE_DECL of SUB_RANGE_INIT):
+    //   not a reader of its own, but the reader of its parent, with the window
+    //   [<name>_start, <name>_end] counted on that reader's position(), which
+    //   stays absolute when the caller compacts its buffer (mark() does not).
+    using IoWindow = ebm2wuffs::IoWindow;
+    auto is_subrange_var = [](auto& c, ebm::StatementRef ref) -> std::optional<ebm::StatementRef> {
+        auto var = c.template get_field<"var_decl">(ref);
+        if (!var || is_nil(var->initial_value) || c.get_kind(var->initial_value) != ebm::ExpressionKind::SUB_RANGE_INIT) {
+            return std::nullopt;
+        }
+        auto sub = c.template get_field<"body.sub_range">(var->initial_value);
+        if (!sub) {
+            return std::nullopt;
+        }
+        return from_weak(*sub);
+    };
+    // The RuntimeState companion of ADR 0039 (lower_runtime_state) carries the
+    // offset of the input for the generators that count it themselves. Wuffs
+    // takes no struct as an in-param, and needs none: the offset is the
+    // reader's position() (get_stream_offset_custom, ADR 0059). So its
+    // parameter, its argument, the local the wrapper makes of it, the stores
+    // into that local and the struct itself are left out; any other read of it
+    // is an error at generation. The struct is known by the type of the
+    // parameters ebmgen marks is_runtime_state.
+    auto runtime_state_structs = std::make_shared<std::optional<std::unordered_set<std::uint64_t>>>();
+    auto is_runtime_state_type = [runtime_state_structs](auto& c, ebm::TypeRef type) -> bool {
+        if (!*runtime_state_structs) {
+            std::unordered_set<std::uint64_t> found;
+            for (auto& stmt : c.module().module().statements) {
+                if (auto param = stmt.body.param_decl(); param && param->is_runtime_state()) {
+                    if (auto id = c.template get_field<"body.id">(param->param_type)) {
+                        found.insert(get_id(from_weak(*id)));
+                    }
+                }
+            }
+            *runtime_state_structs = std::move(found);
+        }
+        if (c.get_kind(type) != ebm::TypeKind::STRUCT) {
+            return false;
+        }
+        auto id = c.template get_field<"body.id">(type);
+        return id && (*runtime_state_structs)->contains(get_id(from_weak(*id)));
+    };
+    // A parameter or a local of the RuntimeState type.
+    auto is_runtime_state_decl = [is_runtime_state_type](auto& c, ebm::StatementRef ref) -> bool {
+        if (auto param = c.template get_field<"param_decl">(ref)) {
+            return param->is_runtime_state() || is_runtime_state_type(c, param->param_type);
+        }
+        if (auto var = c.template get_field<"var_decl">(ref)) {
+            return is_runtime_state_type(c, var->var_type);
+        }
+        return false;
+    };
+    auto resolve_io = [is_subrange_var](auto& c, ebm::StatementRef io_ref) -> expected<IoWindow> {
+        IoWindow io;
+        if (auto sub = is_subrange_var(c, io_ref)) {
+            std::string name(c.identifier(io_ref));
+            io.kind = IoWindow::Kind::local;
+            io.start = name + "_start";
+            io.end = name + "_end";
+            // the reader of the outermost parent
+            auto parent = c.template get_field<"sub_byte_range.parent_io_ref">(*sub);
+            if (!parent) {
+                return unexpect_error("wuffs: a subrange without a parent reader");
+            }
+            auto ref = from_weak(*parent);
+            for (;;) {
+                auto outer = is_subrange_var(c, ref);
+                if (!outer) {
+                    break;
+                }
+                auto p = c.template get_field<"sub_byte_range.parent_io_ref">(*outer);
+                if (!p) {
+                    return unexpect_error("wuffs: a subrange without a parent reader");
+                }
+                ref = from_weak(*p);
+            }
+            io.reader = c.get_kind(ref) == ebm::StatementKind::PARAMETER_DECL ? std::format("args.{}", c.identifier(ref))
+                                                                              : std::string(c.identifier(ref));
+            return io;
+        }
+        if (c.get_kind(io_ref) == ebm::StatementKind::PARAMETER_DECL) {
+            io.kind = IoWindow::Kind::inherited;
+            io.reader = std::format("args.{}", c.identifier(io_ref));
+            return io;
+        }
+        io.reader = std::string(c.identifier(io_ref));
+        return io;
+    };
+    // `<target> = <the bytes left to read>`. In a window it is counted from the
+    // window's end; a position past the end (a read that went over it) is an
+    // error first, so the subtraction does not wrap and a loop over the window
+    // ends. Outside a window it is the rest of the input, which is known only
+    // when the input is closed: wait for that, as `length()` is only what has
+    // arrived and reads a source handed over in pieces short.
+    auto write_remaining = [](auto& w, const IoWindow& io, std::string_view target) {
+        auto wait_closed = [&] {
+            w.writeln("while not ", io.reader, ".is_closed() {");
+            w.writeln("    yield? base.\"$short read\"");
+            w.writeln("}");
+            w.writeln(target, " = ", io.reader, ".length()");
+        };
+        switch (io.kind) {
+            case IoWindow::Kind::local:
+                w.writeln("if ", io.reader, ".position() > ", io.end, " {");
+                w.writeln("    return \"#error\"");
+                w.writeln("}");
+                w.writeln(target, " = ", io.end, " ~sat- ", io.reader, ".position()");
+                return;
+            case IoWindow::Kind::inherited: {
+                w.writeln("if this.ebm2wuffs_win_end1 > 0 {");
+                {
+                    auto scope = w.indent_scope();
+                    w.writeln("if ", io.reader, ".position() >= this.ebm2wuffs_win_end1 {");
+                    w.writeln("    return \"#error\"");
+                    w.writeln("}");
+                    w.writeln(target, " = (this.ebm2wuffs_win_end1 ~sat- 1) ~sat- ", io.reader, ".position()");
+                }
+                w.writeln("} else {");
+                {
+                    auto scope = w.indent_scope();
+                    wait_closed();
+                }
+                w.writeln("}");
+                return;
+            }
+            case IoWindow::Kind::none:
+                wait_closed();
+                return;
+        }
+    };
+
     auto omitted_func_reason = [float_width_of](auto& c, ebm::StatementRef fn_ref) -> expected<std::optional<std::string>> {
         using namespace CODEGEN_NAMESPACE;
         MAYBE(fd, c.template get_field<"func_decl">(fn_ref));
@@ -397,7 +632,7 @@ DEFINE_VISITOR(entry_before) {
         return unexpect_error("wuffs: a call of {}{}, which is left out because {}", c.identifier(fn_ref), where, reason);
     };
 
-    auto collect_hoisted = [native_scalar](auto& c, ebm::StatementRef body) -> expected<HoistedVars> {
+    auto collect_hoisted = [native_scalar, is_subrange_var, is_runtime_state_decl](auto& c, ebm::StatementRef body) -> expected<HoistedVars> {
         using namespace CODEGEN_NAMESPACE;
         HoistedVars result;
         std::unordered_set<std::uint64_t> seen;  // dedup hoisted VARIABLE_DECLs
@@ -427,6 +662,23 @@ DEFINE_VISITOR(entry_before) {
                     if (auto tk = vctx.get_kind(vctx.var_decl.var_type);
                         tk && (*tk == ebm::TypeKind::ENCODER_RETURN ||
                                *tk == ebm::TypeKind::DECODER_RETURN)) {
+                        return {};
+                    }
+                    // The RuntimeState local of a wrapper is left out (ADR 0039 in
+                    // Wuffs: is_runtime_state_type).
+                    if (is_runtime_state_decl(vctx, vctx.item_id)) {
+                        return {};
+                    }
+                    if (ebm2wuffs::is_array_of_vectors(vctx, vctx.var_decl.var_type) ||
+                        ebm2wuffs::is_element_of_array_of_vectors(vctx, vctx.item_id)) {
+                        return {};  // see variable_decl_custom
+                    }
+                    // A subrange is not a reader but a window on its parent's
+                    // (resolve_io): its start and end are the locals.
+                    if (is_subrange_var(vctx, vctx.item_id)) {
+                        std::string name(vctx.identifier());
+                        result.vars.push_back(HoistedVar{.id = vctx.item_id, .name = name + "_start", .type = "base.u64"});
+                        result.vars.push_back(HoistedVar{.id = vctx.item_id, .name = name + "_end", .type = "base.u64"});
                         return {};
                     }
                     MAYBE(vtype, vctx.visit(vctx.var_decl.var_type));
@@ -500,6 +752,9 @@ DEFINE_VISITOR(entry_before) {
                         if (rctx.read_data.size.ref()) {
                             result.needs_nleft = true;  // a vector with a length counts down its bytes
                         }
+                    }
+                    else if (rctx.read_data.size.ref()) {
+                        result.needs_asize = true;  // read_data_bytes_io_wrapper takes the size once
                     }
                     if (native_scalar(rctx, rctx.read_data)) {
                         return {};
@@ -665,8 +920,17 @@ DEFINE_VISITOR(entry_before) {
     // Wuffs accesses function parameters through `args.`. An identifier that
     // resolves to a PARAMETER_DECL is rewritten to `args.<name>`; fields use
     // `this.` (self_value) and locals/constants stay bare.
-    config.identifier_custom = [&](Context_Expression_IDENTIFIER& ictx) -> expected<Result> {
+    config.identifier_custom = [&, is_subrange_var, resolve_io, is_runtime_state_decl](Context_Expression_IDENTIFIER& ictx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
+        // A subrange is the reader of its parent (ADR 0059, resolve_io).
+        if (is_subrange_var(ictx, from_weak(ictx.id))) {
+            MAYBE(io, resolve_io(ictx, from_weak(ictx.id)));
+            return CODE(io.reader);
+        }
+        if (is_runtime_state_decl(ictx, from_weak(ictx.id))) {
+            return unexpect_error("wuffs: {} reads the runtime state of ADR 0039, which Wuffs does not keep (the offset of the input is the position of its reader)",
+                                  ictx.identifier(ictx.id));
+        }
         if (auto kind = ictx.get_kind(ictx.id.id);
             kind && *kind == ebm::StatementKind::PARAMETER_DECL) {
             if (auto param = ictx.get_field<"param_decl">(from_weak(ictx.id)); param && param->is_state_variable()) {
@@ -677,6 +941,10 @@ DEFINE_VISITOR(entry_before) {
         if (auto found = ictx.config().lifted_locals.find(get_id(ictx.id.id));
             found != ictx.config().lifted_locals.end()) {
             return CODE("this.", found->second);
+        }
+        if (auto found = ictx.config().local_names.find(get_id(ictx.id.id));
+            found != ictx.config().local_names.end()) {
+            return CODE(found->second);  // see function_body_prologue
         }
         return pass;
     };
@@ -697,7 +965,7 @@ DEFINE_VISITOR(entry_before) {
     // pass.
     config.param_visitor = [](Context_Statement_PARAMETER_DECL& pctx, Result type) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
-        if (pctx.param_decl.is_state_variable()) {
+        if (pctx.param_decl.is_state_variable() || pctx.param_decl.is_runtime_state()) {
             return CodeWriter{};
         }
         return CODE(pctx.identifier(), ": ", type.to_writer());
@@ -864,7 +1132,7 @@ DEFINE_VISITOR(entry_before) {
     // `x ^ (2^W - 1)`. `-x` of an unsigned value is taken modulo 2^W
     // (`0 ~mod- x`); a plain `-x` is out of the range of the type. The bits
     // above the width of the source type are masked by the EBM for both.
-    config.unary_op_wrapper = [&](Context_Expression_UNARY_OP& uctx, Result& operand) -> expected<Result> {
+    config.unary_op_wrapper = [&, is_float_expr, float_refusal](Context_Expression_UNARY_OP& uctx, Result& operand) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         if (uctx.uop == ebm::UnaryOp::minus_sign && is_float_expr(uctx, uctx.operand)) {
             return float_refusal(uctx, uctx.item_id, "negation");
@@ -896,9 +1164,12 @@ DEFINE_VISITOR(entry_before) {
     };
 
     // Wuffs cast: `(expr as type)`
-    config.type_cast_custom = [&](Context_Expression_TYPE_CAST& tctx) -> expected<Result> {
+    config.type_cast_custom = [&, float_width_of, float_refusal](Context_Expression_TYPE_CAST& tctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         auto cast_kind = tctx.type_cast_desc.cast_kind;
+        if (cast_kind == ebm::CastType::FLOAT_TO_INT || cast_kind == ebm::CastType::INT_TO_FLOAT || cast_kind == ebm::CastType::FLOAT_TO_FLOAT) {
+            return unexpect_error("Wuffs has no floating-point type; a conversion of a float is not supported");
+        }
         // FUNCTION_CAST: source is a struct/format wrapper (e.g. wasm.bgn's
         // `Uint32`). `cast_call` holds the underlying method call expression
         // (e.g. `this.length.u32_()`); emit that instead of the bare struct
@@ -948,6 +1219,14 @@ DEFINE_VISITOR(entry_before) {
             }
         }
         MAYBE(source_expr, ctx.visit(tctx.type_cast_desc.source_expr));
+        // An array where a vector is taken (`fn f(x :[]u8)` called with a
+        // `[12]u8` field; the cast is of the kind OTHER): the slice of the
+        // whole array. Wuffs has no `as` from an array to a slice.
+        if (auto from_kind = tctx.get_field<"body.kind">(tctx.type_cast_desc.from_type),
+            to_kind = tctx.get_field<"body.kind">(tctx.type);
+            from_kind && to_kind && *from_kind == ebm::TypeKind::ARRAY && *to_kind == ebm::TypeKind::VECTOR) {
+            return CODE(source_expr.to_writer(), "[..]");
+        }
         switch (cast_kind) {
             case ebm::CastType::INT_TO_BOOL:
                 return CODE("(", source_expr.to_writer(), " <> 0)");
@@ -961,6 +1240,38 @@ DEFINE_VISITOR(entry_before) {
         // `as` cast is unnecessary (and, in a const value, rejected). Emit bare.
         if (is_int_literal(ctx.get_kind(tctx.type_cast_desc.source_expr))) {
             return source_expr;
+        }
+        // A negative literal (`i8(-1)`, `-2` given the type of a constant) in a
+        // const value: Wuffs takes no `as` there. Of a signed type it is the
+        // number; of an unsigned one the low bits of it, as every cast to a
+        // narrower integer takes. Out of the range of a signed type it is left
+        // for the Wuffs check to refuse.
+        if (tctx.config().in_const_value) {
+            auto source_ref = tctx.type_cast_desc.source_expr;
+            auto uop = tctx.get_field<"uop">(source_ref);
+            auto operand = tctx.get_field<"operand">(source_ref);
+            auto kind = tctx.get_field<"body.kind">(tctx.type);
+            auto size = tctx.get_field<"body.size">(tctx.type);
+            if (ctx.get_kind(source_ref) == ebm::ExpressionKind::UNARY_OP && uop && *uop == ebm::UnaryOp::minus_sign && operand &&
+                is_int_literal(ctx.get_kind(*operand)) && kind && size &&
+                (*kind == ebm::TypeKind::INT || *kind == ebm::TypeKind::UINT)) {
+                std::uint64_t magnitude = 0;
+                MAYBE(literal, tctx.get(*operand));
+                if (auto v = literal.body.int_value()) {
+                    magnitude = v->value();
+                }
+                else if (auto v64 = literal.body.int64_value()) {
+                    magnitude = *v64;
+                }
+                if (*kind == ebm::TypeKind::INT) {
+                    return CODE("-", std::to_string(magnitude));
+                }
+                auto width = ebm2wuffs::wuffs_int_width(size->value());
+                if (width) {
+                    std::uint64_t mask = *width >= 64 ? ~std::uint64_t(0) : ((std::uint64_t(1) << *width) - 1);
+                    return CODE(std::to_string((~magnitude + 1) & mask));
+                }
+            }
         }
         // The size of a fixed array is written as its N (array_size_visitor), a
         // literal too. Under `as` the prover also loses `i < N` from a loop
@@ -1273,7 +1584,7 @@ DEFINE_VISITOR(entry_before) {
     //       builtins (write_u16be? etc.) have no C runtime definition, so even an
     //       all-scalar struct would emit C that does not link. Honest "#error"
     //       stub; encode-side streaming is future work.
-    config.function_decl_custom = [&](Context_Statement_FUNCTION_DECL& fctx) -> expected<Result> {
+    config.function_decl_custom = [&, omitted_func_reason](Context_Statement_FUNCTION_DECL& fctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         // A function outside a format is written only as copies for the structs
         // that call it (free_function_uses), not where it is declared.
@@ -1396,7 +1707,7 @@ DEFINE_VISITOR(entry_before) {
     // without a length (a vector) is checked for the length of the other side
     // first, and the prover takes that fact into the indexing after `and`.
     // Other arrays fall to the default output, which Wuffs rejects.
-    config.binary_op_custom = [&](Context_Expression_BINARY_OP& bctx) -> expected<Result> {
+    config.binary_op_custom = [&, is_float_expr, float_refusal](Context_Expression_BINARY_OP& bctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         if (is_float_expr(bctx, bctx.left) || is_float_expr(bctx, bctx.right)) {
             return float_refusal(bctx, bctx.item_id, std::format("operator {}", to_string(bctx.bop)));
@@ -1520,6 +1831,73 @@ DEFINE_VISITOR(entry_before) {
                 return CODE("(not ", same, ")");
             }
         }
+        // A signed &, | or ^: Wuffs takes only operands it proves not negative
+        // (`bitwise op argument ... is possibly negative`). Other languages work
+        // on the two's complement bits, so the operands are taken to their low
+        // N bits in a base.u64 (N the EBM width; an offset of 2^32 moves the
+        // value up, as a sum of two values of 32 bits, held in an i64, can be
+        // below -2^31), the operator works there, and the result is read back
+        // as a signed value of N bits, as a cast does (type_cast_custom):
+        //   bits(x) = ((((x as base.i64) + 2^32) as base.u64) & (2^N - 1))
+        //   b = bits(l) op bits(r)
+        //   ((b & (2^(N-1) - 1)) as T) + ((((b >> (N-1)) & 1) as T) * -2^(N-1))
+        // Values of more than 32 bits have no wider type to go to, and are
+        // refused as a signed + or - of 64 bits is.
+        if ((bctx.bop == ebm::BinaryOp::bit_and || bctx.bop == ebm::BinaryOp::bit_or || bctx.bop == ebm::BinaryOp::bit_xor) &&
+            !bctx.config().in_const_value) {
+            auto kind = bctx.get_field<"body.kind">(bctx.type);
+            auto size = bctx.get_field<"body.size">(bctx.type);
+            if (kind && *kind == ebm::TypeKind::INT && size && size->value() > 0) {
+                auto op = to_string(bctx.bop);
+                auto n = size->value();
+                auto wuffs_width = ebm2wuffs::wuffs_int_width(n);
+                if (!wuffs_width || *wuffs_width > 32) {
+                    std::string where;
+                    if (auto loc = get_visitor(bctx).module_.get_debug_loc(to_any_ref(bctx.item_id))) {
+                        where = std::format(" (line {}, column {})", loc->line.value(), loc->column.value());
+                    }
+                    return unexpect_error("wuffs: operator {} of signed values of more than 32 bits{} is not supported: Wuffs has no wider type to take their two's complement bits in", op, where);
+                }
+                MAYBE(left, bctx.visit(bctx.left));
+                MAYBE(right, bctx.visit(bctx.right));
+                MAYBE(type, bctx.visit(bctx.type));
+                auto t = type.to_string();
+                auto mask = std::to_string((std::uint64_t(1) << n) - 1);
+                auto bits = [&](const Result& x) {
+                    return std::format("(((({} as base.i64) + 4294967296) as base.u64) & {})", x.to_string(), mask);
+                };
+                auto b = std::format("({} {} {})", bits(left), op, bits(right));
+                auto low_mask = std::to_string((std::uint64_t(1) << (n - 1)) - 1);
+                auto sign_weight = std::to_string(std::uint64_t(1) << (n - 1));
+                return CODE("(((", b, " & ", low_mask, ") as ", t, ") + ((((", b, " >> ", std::to_string(n - 1), ") & 1) as ", t, ") * -", sign_weight, "))");
+            }
+        }
+        // A signed + or -: Wuffs has no `~mod` on a signed type, and a plain
+        // operator in the type of the operands is not proved free of overflow.
+        // The operands are taken to base.i64 and added there, where a sum or
+        // difference of two narrower values cannot overflow: the value is the
+        // number itself, as in python, and the wrap of a narrow type does not
+        // happen. A store into a narrow field still takes the low bits (the
+        // rule for casts). Two 64-bit operands have no wider type to go to, so
+        // they are refused for now. To be aligned with the rule of widths for
+        // all languages when it is decided.
+        if ((bctx.bop == ebm::BinaryOp::add || bctx.bop == ebm::BinaryOp::sub) && !bctx.config().in_const_value) {
+            auto kind = bctx.get_field<"body.kind">(bctx.type);
+            auto size = bctx.get_field<"body.size">(bctx.type);
+            if (kind && *kind == ebm::TypeKind::INT && size) {
+                const char* op = bctx.bop == ebm::BinaryOp::add ? "+" : "-";
+                if (size->value() >= 64) {
+                    std::string where;
+                    if (auto loc = get_visitor(bctx).module_.get_debug_loc(to_any_ref(bctx.item_id))) {
+                        where = std::format(" (line {}, column {})", loc->line.value(), loc->column.value());
+                    }
+                    return unexpect_error("wuffs: operator {} of signed 64-bit values{} is not supported: Wuffs has no wider type to compute it in without overflow", op, where);
+                }
+                MAYBE(left, bctx.visit(bctx.left));
+                MAYBE(right, bctx.visit(bctx.right));
+                return CODE("((", left.to_writer(), " as base.i64) ", op, " (", right.to_writer(), " as base.i64))");
+            }
+        }
         if (bctx.bop != ebm::BinaryOp::left_shift && bctx.bop != ebm::BinaryOp::right_shift) {
             return pass;
         }
@@ -1635,6 +2013,10 @@ DEFINE_VISITOR(entry_before) {
         CodeWriter w;
         w.writeln("    util : base.utility,");
         w.writeln("    ebm2wuffs_empty_buf : array[1] base.u8,");
+        // The window its caller put the input of a decode in (ADR 0059,
+        // resolve_io): its start, and its end + 1, 0 for none.
+        w.writeln("    ebm2wuffs_win_start : base.u64,");
+        w.writeln("    ebm2wuffs_win_end1 : base.u64,");
         auto& extra = sctx.config().struct_typed_fields;
         std::unordered_set<std::string> lifted_names;
         for (auto& stmt : sctx.module().module().statements) {
@@ -1683,6 +2065,17 @@ DEFINE_VISITOR(entry_before) {
         }
         w.writeln(")");
         return w;
+    };
+    // The RuntimeState struct of ADR 0039 is not written (is_runtime_state_type).
+    config.struct_decl_custom = [is_runtime_state_type, runtime_state_structs](Context_Statement_STRUCT_DECL& sctx) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        // the set is filled on the first look at a type
+        ebm::TypeRef none{};
+        (void)is_runtime_state_type(sctx, none);
+        if ((*runtime_state_structs)->contains(get_id(sctx.item_id))) {
+            return CodeWriter{};
+        }
+        return pass;
     };
     config.struct_definition_start_wrapper =
         [&](Context_Statement_STRUCT_DECL& sctx) -> expected<Result> {
@@ -1744,6 +2137,9 @@ DEFINE_VISITOR(entry_before) {
         if (auto tk = fctx.get_kind(fctx.field_decl.field_type); tk && *tk == ebm::TypeKind::VECTOR) {
             return CodeWriter{};
         }
+        if (ebm2wuffs::is_array_of_vectors(fctx, fctx.field_decl.field_type)) {
+            return CodeWriter{};
+        }
         auto fname = fctx.identifier();
         MAYBE(type, ctx.visit(fctx.field_decl.field_type));
         // A field of another struct type goes to the extra-field list; see
@@ -1779,8 +2175,17 @@ DEFINE_VISITOR(entry_before) {
     // behind. Here a vector field is not kept in the struct at all, its
     // elements go to the token_writer (field_decl_custom, ADR 0032), so there
     // is nothing to empty, and the field it would assign does not exist.
-    config.assignment_custom = [&](Context_Statement_ASSIGNMENT& actx) -> expected<Result> {
+    config.assignment_custom = [&, is_runtime_state_decl](Context_Statement_ASSIGNMENT& actx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
+        // A store into the RuntimeState local (`state.whole_input = input`),
+        // which is left out (is_runtime_state_type).
+        {
+            auto base = actx.get_kind(actx.target) == ebm::ExpressionKind::MEMBER_ACCESS ? actx.get_field<"body.base">(actx.target) : nullptr;
+            auto base_id = base && actx.get_kind(*base) == ebm::ExpressionKind::IDENTIFIER ? actx.get_field<"body.id">(*base) : nullptr;
+            if (base_id && is_runtime_state_decl(actx, from_weak(*base_id))) {
+                return CodeWriter{};
+            }
+        }
         if (actx.get_kind(actx.value) != ebm::ExpressionKind::DEFAULT_VALUE) {
             return pass;
         }
@@ -1793,6 +2198,11 @@ DEFINE_VISITOR(entry_before) {
                          : actx.get_field<"body.id">(actx.target);
         if (!field) {
             return pass;
+        }
+        // The element of an array of vectors, left out (variable_decl_custom).
+        if (actx.get_kind(actx.target) == ebm::ExpressionKind::IDENTIFIER &&
+            ebm2wuffs::is_element_of_array_of_vectors(actx, from_weak(*field))) {
+            return CodeWriter{};
         }
         // Only a field that field_decl_custom leaves out of the struct.
         auto field_kind = actx.get_field<"field_decl.field_type.body.kind.optional">(from_weak(*field));
@@ -1809,7 +2219,9 @@ DEFINE_VISITOR(entry_before) {
     // call form: `base.name(<getter params>)`. Same first branch as ebm2go's
     // Expression_MEMBER_ACCESS_before_class.hpp; the Go-specific
     // bool_mapped_func / merge_mode / inner-struct prefix logic does not apply.
-    config.member_access_custom = [&](Context_Expression_MEMBER_ACCESS& mctx) -> expected<Result> {
+    // The variant members not kept, already warned of on stderr (once each).
+    auto unkept_warned = std::make_shared<std::set<std::string>>();
+    config.member_access_custom = [&, omitted_func_reason, omitted_call_error, unkept_warned](Context_Expression_MEMBER_ACCESS& mctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         auto prop = mctx.get_field<"body.id.property_decl">(mctx.member);
         if (prop) {
@@ -1865,6 +2277,15 @@ DEFINE_VISITOR(entry_before) {
             // struct normally.
             auto access_type_kind = mctx.get_field<"body.kind">(mctx.type);
             if (access_type_kind && *access_type_kind == ebm::TypeKind::VECTOR) {
+                // Outside a getter (a statement writer is there), say that what
+                // the statement reads, or checks, is the empty array.
+                if (auto writer = mctx.get_writer()) {
+                    std::string name(mctx.identifier(from_weak(member_stmt)));
+                    writer->get().writeln("// Wuffs has no growable array: ", name, " is not kept, and is an empty array here. A check of it checks the empty array, and passes whatever the input held.");
+                    if (unkept_warned->insert(name).second) {
+                        futils::wrap::cerr_wrap() << "ebm2wuffs: warning: Wuffs has no growable array: " << name << " is not kept, and a check of it checks an empty array, which passes whatever the input held\n";
+                    }
+                }
                 return CODE("this.ebm2wuffs_empty_buf[..0]");
             }
             MAYBE(member_text, mctx.visit(mctx.member));
@@ -1986,7 +2407,7 @@ DEFINE_VISITOR(entry_before) {
     // === IO: scalar integer fast path ===
     // Map byte-aligned 8/16/32/64-bit unsigned reads/writes directly onto Wuffs
     // native primitives, bypassing the generic byte-shift lowering.
-    config.read_data_custom = [&, native_scalar](Context_Statement_READ_DATA& rctx) -> expected<Result> {
+    config.read_data_custom = [&, native_scalar, resolve_io](Context_Statement_READ_DATA& rctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         auto ns = native_scalar(rctx, rctx.read_data);
         if (!ns) {
@@ -2004,7 +2425,8 @@ DEFINE_VISITOR(entry_before) {
             target_holder = std::move(target_res);
         }
         auto& target = *target_holder;
-        auto io_ = rctx.identifier(rctx.read_data.io_ref);
+        MAYBE(io, resolve_io(rctx, rctx.read_data.io_ref));
+        const auto& io_ = io.reader;
         auto nbytes = std::to_string(ns->first / 8);  // ns->first is the bit width
         auto fid = std::to_string(get_id(rctx.read_data.field));
         // Streaming passthrough: read the scalar into its field, then emit a
@@ -2024,7 +2446,7 @@ DEFINE_VISITOR(entry_before) {
         auto lbl = "ebmstok" + std::to_string(get_id(rctx.item_id));
         CodeWriter w;
         w.write(std::move(pre));
-        w.writeln(target.to_writer(), " = args.", io_, ".read_u",
+        w.writeln(target.to_writer(), " = ", io_, ".read_u",
                   std::to_string(ns->first), ns->second, "?()");
         w.writeln("while.", lbl, " true {");
         w.writeln("    if args.dst.length() <= 0 {");
@@ -2053,12 +2475,15 @@ DEFINE_VISITOR(entry_before) {
     // reslices both `array[N] base.u8` and `slice base.u8` to a u8 slice.
     //   read : io_reader.limited_copy_u32_to_slice!(up_to: n, s: dst)
     //   write: io_writer.copy_from_slice!(s: src)
-    config.read_data_bytes_io_wrapper = [&](Context_Statement_READ_DATA& rctx, BytesType cand,
+    config.read_data_bytes_io_wrapper = [&, resolve_io, write_remaining](Context_Statement_READ_DATA& rctx, BytesType cand,
                                             Result target, std::string io_) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         if (rctx.read_data.lowered_statement()) {
             return pass;
         }
+        // The reader, which for a subrange is its parent's (ADR 0059).
+        MAYBE(io, resolve_io(rctx, rctx.read_data.io_ref));
+        const auto& reader = io.reader;
         // A peek (the look at the terminator of `[..]T :"x"`) takes the next N
         // bytes without consuming them, so it writes no token. Its `field` is the
         // vector it ends, so it must be told apart before the streamed VECTOR path
@@ -2080,11 +2505,11 @@ DEFINE_VISITOR(entry_before) {
                 return w;
             }
             auto n_str = std::to_string(n);
-            w.writeln("while args.", io_, ".length() < ", n_str, ", post args.", io_, ".length() >= ", n_str, ", {");
+            w.writeln("while ", reader, ".length() < ", n_str, ", post ", reader, ".length() >= ", n_str, ", {");
             w.writeln("    yield? base.\"$short read\"");
             w.writeln("}");
             for (std::uint64_t i = 0; i < n; i++) {
-                w.writeln(target.to_writer(), "[", std::to_string(i), "] = args.", io_, ".peek_u8_at(offset: ", std::to_string(i), ")");
+                w.writeln(target.to_writer(), "[", std::to_string(i), "] = ", reader, ".peek_u8_at(offset: ", std::to_string(i), ")");
             }
             return w;
         }
@@ -2093,8 +2518,15 @@ DEFINE_VISITOR(entry_before) {
         // a (nonexistent) slice. value_minor = field id. Tokens cap at 0xFFFF and
         // chain via the continued bit; decode suspends ($short write) when dst is
         // full. See ADR 0032.
+        // Only a read of the whole vector: a vector of elements read one by one
+        // (`[len]i8`, each a 1-byte array cast to i8) has the vector as the field
+        // of each element's read too, and that read takes its own bytes below.
+        // The vectors in an array of them (`c :[2][2][n]u8`) are streamed too:
+        // the array is not kept either (is_array_of_vectors).
+        auto field_type = rctx.get_field<"field_decl.field_type">(from_weak(rctx.read_data.field));
         if (auto fk = rctx.get_field<"field_decl.field_type.body.kind.optional">(from_weak(rctx.read_data.field));
-            fk && *fk == ebm::TypeKind::VECTOR) {
+            fk && (*fk == ebm::TypeKind::VECTOR || (field_type && ebm2wuffs::is_array_of_vectors(rctx, *field_type))) &&
+            peek_type.body.kind == ebm::TypeKind::VECTOR) {
             auto fid = std::to_string(get_id(rctx.read_data.field));
             auto lbl = "ebmtok" + fid;  // unique loop label per field
             CodeWriter w;
@@ -2104,57 +2536,20 @@ DEFINE_VISITOR(entry_before) {
                 // decode error. Each branch states the facts the prover needs for its
                 // token length.
                 MAYBE_VOID(len_ok, ebm2wuffs::assign_vector_length(rctx, w, *len_ref));
-                w.writeln("while.", lbl, " ebm_nleft > 0 {");
-                w.writeln("    ebm_navail = args.", io_, ".length()");
-                w.writeln("    if ebm_navail <= 0 {");
-                w.writeln("        yield? base.\"$short read\"");
-                w.writeln("        continue.", lbl);
-                w.writeln("    }");
-                w.writeln("    if args.dst.length() <= 0 {");
-                w.writeln("        yield? base.\"$short write\"");
-                w.writeln("        continue.", lbl);
-                w.writeln("    }");
-                w.writeln("    if (ebm_nleft > 0xFFFF) and (ebm_navail > 0xFFFF) {");
-                w.writeln("        args.dst.write_simple_token_fast!(value_major: ", ebm2wuffs_version_major, ", value_minor: ", fid, ", continued: 1, length: 0xFFFF)");
-                w.writeln("        args.", io_, ".skip_u32?(n: 0xFFFF)");
-                w.writeln("        ebm_nleft -= 0xFFFF");
-                w.writeln("    } else if (ebm_nleft <= 0xFFFF) and (ebm_navail >= ebm_nleft) {");
-                w.writeln("        args.dst.write_simple_token_fast!(value_major: ", ebm2wuffs_version_major, ", value_minor: ", fid, ", continued: 0, length: ebm_nleft as base.u32)");
-                w.writeln("        args.", io_, ".skip_u32?(n: ebm_nleft as base.u32)");
-                w.writeln("        ebm_nleft = 0");
-                w.writeln("    } else if (ebm_navail <= 0xFFFF) and (ebm_navail < ebm_nleft) {");
-                w.writeln("        args.dst.write_simple_token_fast!(value_major: ", ebm2wuffs_version_major, ", value_minor: ", fid, ", continued: 1, length: ebm_navail as base.u32)");
-                w.writeln("        args.", io_, ".skip_u32?(n: ebm_navail as base.u32)");
-                // ebm_navail < ebm_nleft, but the prover bounds each side alone, so it
-                // cannot see that this does not wrap: use the modular form.
-                w.writeln("        ebm_nleft ~mod-= ebm_navail");
-                w.writeln("    }");
-                w.writeln("}.", lbl);
-                return w;
             }
-            // No length (`[..]u8`): the rest of the source.
-            w.writeln("while.", lbl, " args.", io_, ".length() > 0 {");
-            w.writeln("    if args.dst.length() <= 0 {");
-            w.writeln("        yield? base.\"$short write\"");
-            w.writeln("        continue.", lbl);
-            w.writeln("    }");
-            w.writeln("    ebm_navail = args.", io_, ".length()");
-            w.writeln("    if ebm_navail > 0xFFFF {");
-            w.writeln("        args.dst.write_simple_token_fast!(value_major: ", ebm2wuffs_version_major, ", value_minor: ", fid, ", continued: 1, length: 0xFFFF)");
-            w.writeln("        args.", io_, ".skip_u32?(n: 0xFFFF)");
-            w.writeln("    } else {");
-            w.writeln("        args.dst.write_simple_token_fast!(value_major: ", ebm2wuffs_version_major, ", value_minor: ", fid, ", continued: 0, length: ebm_navail as base.u32)");
-            w.writeln("        args.", io_, ".skip_u32?(n: ebm_navail as base.u32)");
-            w.writeln("    }");
-            w.writeln("}.", lbl);
+            else {
+                // No length (`[..]u8`): the rest of the input, or of its window.
+                write_remaining(w, io, "ebm_nleft");
+            }
+            ebm2wuffs::write_token_skip(w, reader, fid, lbl);
             return w;
         }
         MAYBE(size_str, get_size_str(rctx, rctx.read_data.size));
         if (size_str.empty()) {
             // No fixed size (read-until-EOF / remaining): consume what's
             // available. Dynamic length; token passthrough not wired here yet.
-            return CODELINE("args.", io_, ".limited_copy_u32_to_slice!(up_to: args.",
-                            io_, ".length() as base.u32, s: ", target.to_writer(), "[..])");
+            return CODELINE(reader, ".limited_copy_u32_to_slice!(up_to: ",
+                            reader, ".length() as base.u32, s: ", target.to_writer(), "[..])");
         }
         // Fixed byte array: wait until its bytes are there, copy them into the
         // field, then emit a token claiming the full fixed size. The copy takes
@@ -2165,11 +2560,20 @@ DEFINE_VISITOR(entry_before) {
         auto lbl = "ebmatok" + std::to_string(get_id(rctx.item_id));
         auto sz = size_str.to_string();
         CodeWriter w;
-        w.writeln("while args.", io_, ".length() < ((", sz, ") as base.u64), post args.", io_,
+        // A size given by an expression is taken once, before the read: the wait,
+        // the copy and the token use it after the copy has moved the position, so
+        // a size that counts from the position (the padding to an alignment) was
+        // taken again, smaller, for the token. The token length of Wuffs is at
+        // most 0xFFFF, so `ebm_asize` holds no more.
+        if (rctx.read_data.size.ref()) {
+            w.writeln("ebm_asize = ((", sz, ") as base.u32)");
+            sz = "ebm_asize";
+        }
+        w.writeln("while ", reader, ".length() < ((", sz, ") as base.u64), post ", reader,
                   ".length() >= ((", sz, ") as base.u64), {");
         w.writeln("    yield? base.\"$short read\"");
         w.writeln("}");
-        w.writeln("args.", io_, ".limited_copy_u32_to_slice!(up_to: (", sz,
+        w.writeln(reader, ".limited_copy_u32_to_slice!(up_to: (", sz,
                   " as base.u32), s: ", target.to_writer(), "[..])");
         w.writeln("while.", lbl, " true {");
         w.writeln("    if args.dst.length() <= 0 {");
@@ -2219,22 +2623,67 @@ DEFINE_VISITOR(entry_before) {
         using namespace CODEGEN_NAMESPACE;
         CodeWriter w;
         MAYBE(hoisted, collect_hoisted(fctx, fctx.func_decl.body));
+        // Locals of one name in different blocks (`c := input.get(u8)` in two
+        // loops) would be declared twice at the top: the later ones take a
+        // name with a number that no other local has.
+        std::set<std::string> names;
+        for (auto& var : hoisted.vars) {
+            names.insert(var.name);
+        }
+        std::set<std::string> declared;
         for (auto& var : hoisted.vars) {
             if (fctx.config().lifted_locals.contains(get_id(var.id))) {
                 continue;  // a field of the struct (struct_definition_close_wrapper)
             }
-            w.writeln("var ", var.name, " : ", var.type);
+            auto name = var.name;
+            if (!declared.insert(name).second) {
+                for (size_t n = 2;; n++) {
+                    name = std::format("{}_{}", var.name, n);
+                    if (!names.contains(name) && declared.insert(name).second) {
+                        break;
+                    }
+                }
+                fctx.config().local_names[get_id(var.id)] = name;
+            }
+            w.writeln("var ", name, " : ", var.type);
         }
-        if (hoisted.needs_navail) {
+        // A decode may count the bytes left in the input or in a window of it
+        // (write_remaining), and skips what a window leaves unread with the
+        // same loop as a streamed vector (ADR 0059).
+        const bool decode = fctx.func_decl.kind == ebm::FunctionKind::DECODE;
+        if (hoisted.needs_navail || decode) {
             w.writeln("var ebm_navail : base.u64");
         }
-        if (hoisted.needs_nleft) {
+        if (hoisted.needs_nleft || decode) {
             w.writeln("var ebm_nleft : base.u64");
+        }
+        if (hoisted.needs_asize) {
+            w.writeln("var ebm_asize : base.u32[..= 0xFFFF]");
+        }
+        if (decode) {
+            w.writeln("var ebm_rem : base.u64");
+            w.writeln("var ebm_canread : base.bool");
         }
         return w;
     };
-    config.variable_decl_custom = [&](Context_Statement_VARIABLE_DECL& vctx) -> expected<Result> {
+    config.variable_decl_custom = [&, is_subrange_var, is_runtime_state_decl](Context_Statement_VARIABLE_DECL& vctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
+        // An array of vectors is left out, and so is a name of one of its
+        // elements (`tmp = a[i]`): the element is a vector, which the decoder
+        // empties right after (`tmp = <empty>`) and whose bytes go to the
+        // token_writer (is_array_of_vectors).
+        if (ebm2wuffs::is_array_of_vectors(vctx, vctx.var_decl.var_type) ||
+            ebm2wuffs::is_element_of_array_of_vectors(vctx, vctx.item_id)) {
+            return CodeWriter{};
+        }
+        // The RuntimeState local of a wrapper (is_runtime_state_type).
+        if (is_runtime_state_decl(vctx, vctx.item_id)) {
+            return CodeWriter{};
+        }
+        // A subrange is set up where its SUB_BYTE_RANGE is (sub_byte_range_visitor).
+        if (is_subrange_var(vctx, vctx.item_id)) {
+            return CodeWriter{};
+        }
         // Top-level constants become real Wuffs `pub const NAME : type = value`.
         if (vctx.var_decl.decl_kind() == ebm::VariableDeclKind::CONSTANT) {
             auto cname = vctx.identifier();
@@ -2301,11 +2750,30 @@ DEFINE_VISITOR(entry_before) {
         // Local var: the declaration is hoisted to the function top
         // (function_body_prologue); keep only the assignment here. A default-value
         // initializer is redundant because Wuffs zero-initializes declared vars.
-        if (is_nil(vctx.var_decl.initial_value)) {
-            return CodeWriter{};
-        }
-        if (auto k = vctx.get_kind(vctx.var_decl.initial_value);
-            k && *k == ebm::ExpressionKind::DEFAULT_VALUE) {
+        // A local of a struct type is a field of the receiver (lifted_locals),
+        // which keeps what the last pass of a loop left in it: reset it where it
+        // is declared, as every other language starts it anew there (the element
+        // of `[..]WasmSection` read its LEB128 size over the bits of the last one).
+        if (is_nil(vctx.var_decl.initial_value) ||
+            vctx.get_kind(vctx.var_decl.initial_value) == ebm::ExpressionKind::DEFAULT_VALUE) {
+            if (auto lifted = vctx.config().lifted_locals.find(get_id(vctx.item_id));
+                lifted != vctx.config().lifted_locals.end()) {
+                MAYBE(var_type, vctx.get(vctx.var_decl.var_type));
+                if (var_type.body.kind != ebm::TypeKind::ARRAY) {
+                    return CODELINE("this.", lifted->second, ".reset!()");
+                }
+                // An array of a struct has no reset of its own: reset each element.
+                auto length = var_type.body.length();
+                if (!length || length->value() > 256) {
+                    return unexpect_error("wuffs: the local {} is an array of a struct of more than 256 elements (or of no fixed length), which is not reset element by element",
+                                          lifted->second);
+                }
+                CodeWriter w;
+                for (std::uint64_t i = 0; i < length->value(); i++) {
+                    w.writeln("this.", lifted->second, "[", std::to_string(i), "].reset!()");
+                }
+                return w;
+            }
             return CodeWriter{};
         }
         // Add a writer so statement-shaped lowered sub-expressions in the initial
@@ -2320,6 +2788,10 @@ DEFINE_VISITOR(entry_before) {
         if (auto found = vctx.config().lifted_locals.find(get_id(vctx.item_id));
             found != vctx.config().lifted_locals.end()) {
             vname = "this." + found->second;
+        }
+        else if (auto renamed = vctx.config().local_names.find(get_id(vctx.item_id));
+                 renamed != vctx.config().local_names.end()) {
+            vname = renamed->second;
         }
         w.writeln(vname, " = ", init.to_writer());
         return w;
@@ -2430,13 +2902,10 @@ DEFINE_VISITOR(entry_before) {
     // arrived yet as ended. (A constant `true` here never ended a `[..]T` read
     // until the end of the input: the loop went past the end, its reads copied
     // nothing, and their tokens overran the input.)
-    config.can_read_stream_visitor = [&](Context_Expression_CAN_READ_STREAM& cctx) -> expected<Result> {
+    config.can_read_stream_visitor = [&, resolve_io](Context_Expression_CAN_READ_STREAM& cctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
-        // A parameter is reached through `args.`; a sub-stream is a local reader.
-        std::string io_name(cctx.identifier(cctx.io_ref));
-        if (auto kind = cctx.get_kind(cctx.io_ref); kind && *kind == ebm::StatementKind::PARAMETER_DECL) {
-            io_name = "args." + io_name;
-        }
+        MAYBE(io, resolve_io(cctx, cctx.io_ref));
+        const auto& io_name = io.reader;
         std::string n;
         if (auto size = cctx.num_bytes.size()) {
             n = std::to_string(size->value());
@@ -2445,37 +2914,138 @@ DEFINE_VISITOR(entry_before) {
             MAYBE(size_str, ebmcodegen::util::get_size_str(cctx, cctx.num_bytes));
             n = std::format("(({}) as base.u64)", size_str.to_string());
         }
-        if (auto writer = cctx.get_writer()) {
-            auto& w = writer->get();
+        auto writer = cctx.get_writer();
+        if (!writer) {
+            return CODE("(", io_name, ".length() >= ", n, ")");
+        }
+        auto& w = writer->get();
+        auto wait = [&] {
             w.writeln("while (", io_name, ".length() < ", n, ") and (not ", io_name, ".is_closed()) {");
             w.writeln("    yield? base.\"$short read\"");
             w.writeln("}");
+        };
+        if (io.kind == IoWindow::Kind::none) {
+            wait();
+            return CODE("(", io_name, ".length() >= ", n, ")");
         }
-        return CODE("(", io_name, ".length() >= ", n, ")");
+        // In a window (ADR 0059) N more bytes can be read when the window has
+        // them and they have arrived; past the window's end nothing can.
+        auto in_window = [&](std::string_view end) {
+            w.writeln("if ", io_name, ".position() > ", end, " {");
+            w.writeln("    return \"#error\"");
+            w.writeln("}");
+            w.writeln("if (", end, " ~sat- ", io_name, ".position()) >= ", n, " {");
+            {
+                auto scope = w.indent_scope();
+                wait();
+                w.writeln("ebm_canread = ", io_name, ".length() >= ", n);
+            }
+            w.writeln("}");
+        };
+        w.writeln("ebm_canread = false");
+        if (io.kind == IoWindow::Kind::local) {
+            in_window(io.end);
+            return CODE("ebm_canread");
+        }
+        w.writeln("if this.ebm2wuffs_win_end1 > 0 {");
+        {
+            auto scope = w.indent_scope();
+            w.writeln("ebm_rem = this.ebm2wuffs_win_end1 ~sat- 1");
+            in_window("ebm_rem");
+        }
+        w.writeln("} else {");
+        {
+            auto scope = w.indent_scope();
+            wait();
+            w.writeln("ebm_canread = ", io_name, ".length() >= ", n);
+        }
+        w.writeln("}");
+        return CODE("ebm_canread");
     };
     // Wuffs is endianness-explicit; native-endian formats assume little-endian.
     config.native_endian_check = "true";
 
     // === Stream offset / remaining ===
-    // Wuffs exposes the absolute byte position via position() and the number of
-    // currently-available bytes via length().
-    config.get_stream_offset_custom = [&](Context_Expression_GET_STREAM_OFFSET& gso) -> expected<Result> {
+    // Wuffs exposes the absolute byte position via position(). The offset is
+    // counted from the start of the window the reader is in, if any (ADR 0059):
+    // a subrange is an input of its own in the other generators.
+    // The offset in the input counts from the start of the whole input, in a
+    // subrange too (ADR 0038): the position of the outermost reader, which
+    // resolve_io gives for a window as well. It takes the caller to hand the
+    // input from its start (position 0), as the RuntimeState of other
+    // languages starts at 0 (ADR 0039, left out in Wuffs).
+    config.get_stream_offset_custom = [&, resolve_io](Context_Expression_GET_STREAM_OFFSET& gso) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
-        auto io_name = gso.identifier(gso.io_ref);
-        return CODE("args.", io_name, ".position()");
+        MAYBE(io, resolve_io(gso, gso.io_ref));
+        return CODE(io.reader, ".position()");
     };
-    config.get_remaining_bytes_custom = [&](Context_Expression_GET_REMAINING_BYTES& grb) -> expected<Result> {
+    // The bytes left: a statement before the expression (write_remaining).
+    config.get_remaining_bytes_custom = [&, resolve_io, write_remaining](Context_Expression_GET_REMAINING_BYTES& grb) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
-        auto io_name = grb.identifier(grb.io_ref);
-        return CODE("args.", io_name, ".length()");
+        MAYBE(io, resolve_io(grb, grb.io_ref));
+        auto writer = grb.get_writer();
+        if (!writer) {
+            return unexpect_error("wuffs: the bytes left in the input are counted where no statement can be written");
+        }
+        write_remaining(writer->get(), io, "ebm_rem");
+        return CODE("ebm_rem");
     };
 
-    // === Sub-byte range ===
-    // Inline the inner IO statement; the bounded sub-stream framing is dropped
-    // for the scaffold (revisit for semantic correctness / `wuffs gen`).
-    config.sub_byte_range_visitor = [&](Context_Statement_SUB_BYTE_RANGE& sctx) -> expected<Result> {
+    // === Sub-byte range (ADR 0059) ===
+    // `input.subrange(n)` on decode is a window [start, start + n) on the
+    // parent's reader: the child reads the parent's reader (resolve_io), the
+    // bytes left in the window are counted from its end, and a read past it is
+    // an error once it is seen. A window that does not fit in the window it is
+    // in is an error where it starts, as the other generators fail where they
+    // take the n bytes. What the child leaves unread: write_window_leftover.
+    config.sub_byte_range_visitor = [&, resolve_io, write_remaining](Context_Statement_SUB_BYTE_RANGE& sctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
-        return sctx.visit(sctx.sub_byte_range.io_statement);
+        if (sctx.sub_byte_range.stream_type != ebm::StreamType::INPUT ||
+            sctx.sub_byte_range.range_type != ebm::SubByteRangeType::bytes) {
+            return sctx.visit(sctx.sub_byte_range.io_statement);  // encode is a stub (ADR 0032)
+        }
+        MAYBE(io, resolve_io(sctx, sctx.sub_byte_range.io_ref));
+        MAYBE(parent, resolve_io(sctx, from_weak(sctx.sub_byte_range.parent_io_ref)));
+        MAYBE(length_ref, sctx.sub_byte_range.length());
+        CodeWriter w;
+        std::string length;
+        {
+            auto add = sctx.add_writer();
+            MAYBE(length_res, sctx.visit(length_ref));
+            MAYBE(got, sctx.get_writer());
+            w.write(std::move(got.get()));
+            length = length_res.to_string();
+        }
+        // n, held in the end variable until the start is known
+        w.writeln(io.end, " = (", length, ") as base.u64");
+        auto check_fits = [&](const IoWindow& outer) {
+            write_remaining(w, outer, "ebm_rem");
+            w.writeln("if ", io.end, " > ebm_rem {");
+            w.writeln("    return \"#error\"");
+            w.writeln("}");
+        };
+        if (parent.kind == IoWindow::Kind::local) {
+            check_fits(parent);
+        }
+        else if (parent.kind == IoWindow::Kind::inherited) {
+            // only when the caller put the input in a window: the rest of the
+            // whole input is not waited for here
+            IoWindow outer = parent;
+            outer.kind = IoWindow::Kind::local;
+            outer.end = "(this.ebm2wuffs_win_end1 ~sat- 1)";
+            w.writeln("if this.ebm2wuffs_win_end1 > 0 {");
+            {
+                auto scope = w.indent_scope();
+                check_fits(outer);
+            }
+            w.writeln("}");
+        }
+        w.writeln(io.start, " = ", io.reader, ".position()");
+        w.writeln(io.end, " = ", io.start, " ~sat+ ", io.end);
+        MAYBE(child, sctx.visit(sctx.sub_byte_range.io_statement));
+        w.write(child.to_writer());
+        MAYBE_VOID(leftover, ebm2wuffs::write_window_leftover(w, io));
+        return w;
     };
 
     // === Conditional expression ===
@@ -2509,7 +3079,7 @@ DEFINE_VISITOR(entry_before) {
     // Wuffs requires named arguments (`callee(param: value)`) and a `?` suffix
     // when calling a coroutine (encode/decode). Resolve the callee to recover the
     // declared parameter names.
-    config.call_custom = [&, assigns_field](Context_Expression_CALL& cctx) -> expected<Result> {
+    config.call_custom = [&, assigns_field, omitted_func_reason, omitted_call_error, resolve_io](Context_Expression_CALL& cctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         auto fn = cctx.get_field<"member.body.id.func_decl">(cctx.call_desc.callee);
         if (!fn) {
@@ -2593,6 +3163,47 @@ DEFINE_VISITOR(entry_before) {
         }
         size_t i = 0;  // indexes EBM params (excludes the synthetic dst)
         for (auto& arg : cctx.call_desc.arguments.container) {
+            // The input of a decode: tell the callee the window it is in, if
+            // any (ADR 0059). The fields are set before every call, as the
+            // callee keeps them from the call before.
+            auto io_arg = arg;  // an argument is an AS_ARG around its value
+            if (cctx.get_kind(io_arg) == ebm::ExpressionKind::AS_ARG) {
+                if (auto inner = cctx.get_field<"body.as_arg.target_expr">(io_arg)) {
+                    io_arg = *inner;
+                }
+            }
+            if (fn && fn->kind == ebm::FunctionKind::DECODE && i < fn->params.container.size() &&
+                cctx.get_field<"param_decl.param_type.body.kind">(fn->params.container[i]) &&
+                *cctx.get_field<"param_decl.param_type.body.kind">(fn->params.container[i]) == ebm::TypeKind::DECODER_INPUT &&
+                cctx.get_kind(io_arg) == ebm::ExpressionKind::IDENTIFIER) {
+                MAYBE(arg_id, cctx.get_field<"body.id">(io_arg));
+                MAYBE(io, resolve_io(cctx, from_weak(arg_id)));
+                std::string start = "0", end1 = "0";
+                if (io.kind == IoWindow::Kind::local) {
+                    start = io.start;
+                    end1 = std::format("{} ~sat+ 1", io.end);
+                }
+                else if (io.kind == IoWindow::Kind::inherited) {
+                    start = "this.ebm2wuffs_win_start";
+                    end1 = "this.ebm2wuffs_win_end1";
+                }
+                if (receiver == "this") {
+                    if (io.kind == IoWindow::Kind::local) {
+                        return unexpect_error("wuffs: a decode of the same struct in a subrange of its input is not supported: the window is kept in the struct");
+                    }
+                }
+                else {
+                    copy_in.push_back(std::format("{}.ebm2wuffs_win_start = {}", receiver, start));
+                    copy_in.push_back(std::format("{}.ebm2wuffs_win_end1 = {}", receiver, end1));
+                }
+            }
+            // The RuntimeState argument (is_runtime_state_type) is not passed.
+            if (fn && i < fn->params.container.size()) {
+                if (auto param = cctx.get_field<"param_decl">(fn->params.container[i]); param && param->is_runtime_state()) {
+                    i++;
+                    continue;
+                }
+            }
             MAYBE(arg_str, cctx.visit(arg));
             std::string pname;
             if (fn && i < fn->params.container.size()) {
@@ -2647,6 +3258,13 @@ DEFINE_VISITOR(entry_before) {
     // emission settings). Here we just flip the framework knob so usages of
     // ENUM-typed values are rendered as the base integer type.
     config.use_base_type_of_enum = true;
+    // An enum without a base type (`enum WireType:`) has its members declared
+    // as base.u32 (enum_decl_visitor), and Wuffs has no type of the enum's name:
+    // a value of it (`fn type() -> WireType`) is a base.u32 too.
+    config.enum_type_name_wrapper = [](Result) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        return CODE("base.u32");
+    };
 
     return pass;
 }

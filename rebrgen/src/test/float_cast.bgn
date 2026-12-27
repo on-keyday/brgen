@@ -1,0 +1,212 @@
+# f32(x), f16(x), f64(x) and u32(f) convert the number; from_bits and to_bits take the bits (ADR 0058).
+# Each row has what the conversion gives.
+config.url = "https://github.com/on-keyday/brgen"
+
+format F64ToF32:
+    value :f64
+    result :u32
+    f32(value).to_bits() == result
+
+format F64ToF16:
+    value :f64
+    result :u16
+    f16(value).to_bits() == result
+
+format F32ToF16:
+    value :f32
+    result :u16
+    f16(value).to_bits() == result
+
+format F64ToInt8:
+    value :f64
+    signed :i8
+    i8(value) == signed
+
+format F64ToUint8:
+    value :f64
+    unsigned :u8
+    u8(value) == unsigned
+
+format F32ToInt24:
+    value :f32
+    signed :i24
+    i24(value) == signed
+
+format F16ToUint16:
+    value :f16
+    unsigned :u16
+    u16(value) == unsigned
+
+format F64ToInt32:
+    value :f64
+    signed :i32
+    i32(value) == signed
+
+format F64ToUint32:
+    value :f64
+    unsigned :u32
+    u32(value) == unsigned
+
+format Int32ToF32:
+    value :i32
+    result :u32
+    f32(value).to_bits() == result
+
+format Uint32ToF32:
+    value :u32
+    result :u32
+    f32(value).to_bits() == result
+
+format Int32ToF16:
+    value :i32
+    result :u16
+    f16(value).to_bits() == result
+
+format Uint16ToF16:
+    value :u16
+    result :u16
+    f16(value).to_bits() == result
+
+format FloatCastTable:
+    counts :[14]u8
+    f64_to_f32 :[counts[0]]F64ToF32
+    f64_to_f16 :[counts[1]]F64ToF16
+    f32_to_f16 :[counts[2]]F32ToF16
+    f64_to_i8 :[counts[3]]F64ToInt8
+    f64_to_u8 :[counts[4]]F64ToUint8
+    f32_to_i24 :[counts[5]]F32ToInt24
+    f16_to_u16 :[counts[6]]F16ToUint16
+    f64_to_i32 :[counts[7]]F64ToInt32
+    f64_to_u32 :[counts[8]]F64ToUint32
+    i32_to_f32 :[counts[9]]Int32ToF32
+    u32_to_f32 :[counts[10]]Uint32ToF32
+    i32_to_f16 :[counts[11]]Int32ToF16
+    u16_to_f16 :[counts[12]]Uint16ToF16
+    wide :[counts[13]]u8
+
+# integers above 2^53, which a number of JavaScript does not hold
+format F64ToInt64:
+    value :f64
+    signed :i64
+    i64(value) == signed
+
+format F64ToUint64:
+    value :f64
+    unsigned :u64
+    u64(value) == unsigned
+
+format Int64ToF32:
+    value :i64
+    result :u32
+    f32(value).to_bits() == result
+
+format Uint64ToF32:
+    value :u64
+    result :u32
+    f32(value).to_bits() == result
+
+format Int64ToF64:
+    value :i64
+    result :f64
+    f64(value) == result
+
+format Uint64ToF64:
+    value :u64
+    result :f64
+    f64(value) == result
+
+format FloatCastWide:
+    counts :[6]u8
+    f64_to_i64 :[counts[0]]F64ToInt64
+    f64_to_u64 :[counts[1]]F64ToUint64
+    i64_to_f32 :[counts[2]]Int64ToF32
+    u64_to_f32 :[counts[3]]Uint64ToF32
+    i64_to_f64 :[counts[4]]Int64ToF64
+    u64_to_f64 :[counts[5]]Uint64ToF64
+
+# a NaN stays a NaN
+format FloatCastNan:
+    value :f64
+    single := f32(value)
+    single != single
+    half := f16(value)
+    half != half
+    double := f64(half)
+    double != double
+
+format FloatFromBits:
+    raw32 :u32
+    single := f32.from_bits(raw32)
+    single.to_bits() == raw32
+    single == f32.from_bits(raw32)
+    raw16 :u16
+    half := f16.from_bits(raw16)
+    half.to_bits() == raw16
+    f32(half) == single
+    high :u32
+    low :u32
+    double := f64.from_bits(u64(high) << 32 | u64(low))
+    double == f64(single)
+    double.to_bits() == u64(high) << 32 | u64(low)
+    fields :[2]fl32
+    fields[0].to_bits() == raw32
+    fields[1].to_bits() == raw32
+
+ONE_AND_HALF ::= f32.from_bits(0x3fc00000)
+THREE ::= f64(3)
+
+format FloatConstant:
+    value :f32
+    value == ONE_AND_HALF
+    f64(value) + f64(value) == THREE
+    value * f32(2) == f32(THREE)
+    value == f32(f16.from_bits(0x3e00))
+    -value == f32.from_bits(0xbfc00000)
+    -value == -ONE_AND_HALF
+    u8(ONE_AND_HALF) == 1
+    i8(-ONE_AND_HALF) == -1
+    f32(1).to_bits() == 0x3f800000
+    f32(16777217) == f32(16777216)
+    value < f32.from_bits(0x7F800000)
+    f16.from_bits(0x7C00) > f16(value)
+
+# the check is made only where the conversion is
+format FloatCastGuarded:
+    value :f64
+    count :u8
+    bits :[count]u32
+    value != value || value > f64(255) || u8(value) == 7
+    count == 0 || f32.from_bits(bits[0]) == f32.from_bits(0x3f800000)
+    if value > f64(-1) && value < f64(256):
+        small :u8
+        small == u8(value)
+    else:
+        big :u16
+
+format FloatLength:
+    first_length :u8
+    first :[first_length]u8
+    length :f32
+    data :[u8(length)]u8
+    last :u8
+
+# A converted number as an operand of other operators
+format FloatCastMixed:
+    number :f64
+    bits :u32
+    count := u32(number)
+    shifted :u64
+    u64(number) << 3 == shifted
+    down :u32
+    bits >> count == down
+    low :u64
+    u64(number) & 0xff == low
+    joined :u64
+    (u64(number) | u64(bits)) >> 2 == joined
+    masked :u32
+    bits & count == masked
+    next :f64
+    f64(count + 1) == next
+    negated :f64
+    -number == negated
+    f64(i64(-number)) == negated

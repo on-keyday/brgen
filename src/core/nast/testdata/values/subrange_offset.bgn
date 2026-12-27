@@ -1,0 +1,89 @@
+input.endian = config.endian.big
+
+format Pair:
+    a :u8
+    b :u8
+
+# The offset counts from where the decode that was called began.
+format At:
+    n :u8
+    at :u8
+    v :[n]u8(input = input.subrange(n, at))
+    after :u8
+
+format AtFormat:
+    n :u8
+    at :u8
+    v :Pair(input = input.subrange(n, at))
+    after :u8
+
+format ToEnd:
+    at :u8
+    v :[..]u8(input = input.subrange(.., at))
+    after :u8
+
+# A nested range still counts from the whole input, and may leave its own range.
+format Inner:
+    at :u8
+    v :Pair(input = input.subrange(2, at))
+    last :u8
+
+format Nested:
+    head :u8
+    len :u8
+    inner :Inner(input = input.subrange(len))
+    tail :u8
+
+format NestedAt:
+    at :u8
+    inner :Inner(input = input.subrange(2, at))
+    tail :u8
+
+# Tables of entries that point into the input.
+format Entry:
+    at :u8
+    len :u8
+    if len != 0:
+        data :[..]u8(input = input.subrange(len, at))
+
+format Table:
+    count :u8
+    entries :[count]Entry
+    tail :u8
+
+format Signed:
+    n :i8
+    at :i8
+    v :[..]u8(input = input.subrange(n, at))
+
+format Wide:
+    n :u64
+    at :u64
+    v :[..]u8(input = input.subrange(n, at))
+
+# The field at an offset takes no part in where the array before it ends.
+format Trailing:
+    at :u8
+    body :[..]u8
+    v :u8(input = input.subrange(1, at))
+    crc :u16
+
+# Alignment in the range counts from the whole input too.
+format Aligned:
+    n :u8
+    at :u8
+    v :Padded(input = input.subrange(n, at))
+    after :u8
+
+format Loop:
+    next :u8
+    if next != 0:
+        rest :LoopBack
+
+format LoopBack:
+    at :u8
+    v :Loop(input = input.subrange(2, at))
+
+format Padded:
+    a :u8
+    pad :[..]u8(input.align = 32)

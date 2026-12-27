@@ -1,5 +1,10 @@
 /*license*/
 #pragma once
+#include <algorithm>
+#include <bit>
+#include <cmath>
+#include <cstdint>
+#include <format>
 #include <optional>
 #include <string>
 #include <ebm/extended_binary_module.hpp>
@@ -731,6 +736,89 @@ namespace ebmcodegen::util {
         return {};
     }
 
+    // The member of the RuntimeState struct that holds the input from where the public decode was
+    // called (ADR 0061). ebmgen adds it only if a subrange has an offset.
+    bool is_whole_input_field(auto&& ctx, ebm::StatementRef field) {
+        auto decl = ctx.template get_field<"field_decl">(field);
+        if (!decl) {
+            return false;
+        }
+        auto name = ctx.get(decl->name);
+        auto parent = ctx.template get_field<"struct_decl">(from_weak(decl->parent_struct));
+        auto parent_name = parent ? ctx.get(parent->name) : nullptr;
+        return name && parent_name && name->body.data == "whole_input" && parent_name->body.data == "RuntimeState";
+    }
+
+    struct WholeInputInit {
+        ebm::ExpressionRef runtime_state;
+        ebm::StatementRef io;
+    };
+
+    // `runtime_state.whole_input = input` at the start of a public decode function (ADR 0061)
+    std::optional<WholeInputInit> whole_input_init(auto&& ctx, ebm::ExpressionRef target, ebm::ExpressionRef value) {
+        const ebmgen::MappingTable& mapping = get_visitor(ctx).module_;
+        auto access = mapping.get_expression(target);
+        auto input = mapping.get_expression(value);
+        if (!access || !input || access->body.kind != ebm::ExpressionKind::MEMBER_ACCESS || input->body.kind != ebm::ExpressionKind::IDENTIFIER) {
+            return std::nullopt;
+        }
+        auto member = mapping.get_expression(*access->body.member());
+        if (!member || member->body.kind != ebm::ExpressionKind::IDENTIFIER || !is_whole_input_field(ctx, from_weak(*member->body.id()))) {
+            return std::nullopt;
+        }
+        return WholeInputInit{.runtime_state = *access->body.base(), .io = from_weak(*input->body.id())};
+    }
+
+    // A public decode function that sets `whole_input`
+    bool sets_whole_input(auto&& ctx, const ebm::FunctionDecl& fn) {
+        auto body = ctx.get(fn.body);
+        auto block = body ? body->body.block() : nullptr;
+        if (!block) {
+            return false;
+        }
+        for (auto& ref : block->container) {
+            auto stmt = ctx.get(ref);
+            auto target = stmt ? stmt->body.target() : nullptr;
+            auto value = stmt ? stmt->body.value() : nullptr;
+            if (stmt && stmt->body.kind == ebm::StatementKind::ASSIGNMENT && target && value &&
+                whole_input_init(ctx, *target, *value)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // `..` as the length of a subrange: up to the end of the input
+    bool is_subrange_to_end(auto&& ctx, const ebm::SubByteRange& range) {
+        auto length = range.length();
+        auto expr = length ? get_visitor(ctx).module_.get_expression(*length) : nullptr;
+        return expr && expr->body.kind == ebm::ExpressionKind::RANGE;
+    }
+
+    // `input = input.subrange(n, off)` is read at `off` of the input. A generator that does not
+    // look at the offset would read the bytes of the current position instead.
+    ebmgen::expected<void> check_no_subrange_at_offset(auto&& ctx) {
+        for (auto& stmt : ctx.module().module().statements) {
+            auto range = stmt.body.sub_byte_range();
+            if (!range || range->range_type != ebm::SubByteRangeType::seek_bytes || range->stream_type != ebm::StreamType::INPUT) {
+                continue;
+            }
+            std::string name = "(unnamed)";
+            for (auto& read : ctx.module().module().statements) {
+                auto io = read.body.read_data();
+                if (!io || get_id(io->io_ref) != get_id(range->io_ref)) {
+                    continue;
+                }
+                if (auto field_name = get_identifier_layer_str(ctx, from_weak(io->field))) {
+                    name = *field_name;
+                    break;
+                }
+            }
+            return ebmgen::unexpect_error("unsupported decode of {}: a subrange with an offset (`input.subrange(length, offset)`) cannot be read yet", name);
+        }
+        return {};
+    }
+
     ebmgen::expected<std::pair<std::string, std::string>> first_enum_name(auto&& visitor, ebm::TypeRef enum_type) {
         const ebmgen::MappingTable& module_ = get_visitor(visitor).module_;
         MAYBE(type, module_.get_type(enum_type));
@@ -1016,6 +1104,19 @@ namespace ebmcodegen::util {
         return ebmgen::unexpect_error("a cast to a signed integer of {} bits is not supported", bits);
     }
 
+    // A store, with the statements that its value wrote to the writer of the caller (ctx.add_writer())
+    // in front of it: `x[i] = input.get()` reads the input first.
+    template <class Result>
+    ebmgen::expected<Result> after_statements_of_value(auto&& ctx, Result store) {
+        MAYBE(got, ctx.get_writer());
+        if (got.get().empty()) {
+            return store;
+        }
+        auto w = std::move(got.get());
+        w.write(store.to_writer());
+        return Result(std::move(w));
+    }
+
     struct IntegerRange {
         __int128 min = 0;
         __int128 max = 0;
@@ -1186,6 +1287,80 @@ namespace ebmcodegen::util {
         return !range || !range_of_bits(size->value(), to_signed).contains(*range);
     }
 
+    // The value of a constant expression of integers. Gives nothing if it is not one.
+    std::optional<__int128> constant_value_of(auto&& ctx, ebm::ExpressionRef ref) {
+        auto expr = ctx.get(ref);
+        if (!expr) {
+            return std::nullopt;
+        }
+        if (auto id = expr->body.id()) {
+            // `B = A` in an enum, or a constant defined elsewhere
+            if (auto member = ctx.template get_field<"enum_member_decl">(*id)) {
+                return !is_nil(member->value) ? constant_value_of(ctx, member->value) : std::nullopt;
+            }
+            auto var = ctx.template get_field<"var_decl">(*id);
+            return var && var->decl_kind() == ebm::VariableDeclKind::CONSTANT && !is_nil(var->initial_value) ? constant_value_of(ctx, var->initial_value) : std::nullopt;
+        }
+        if (auto cast = expr->body.type_cast_desc()) {
+            const auto value = constant_value_of(ctx, cast->source_expr);
+            const auto range = integer_range_of(ctx, ref);
+            return value && range && range->contains({.min = *value, .max = *value}) ? value : std::nullopt;
+        }
+        if (auto bop = expr->body.bop()) {
+            const auto left = constant_value_of(ctx, *expr->body.left());
+            const auto right = constant_value_of(ctx, *expr->body.right());
+            if (!left || !right) {
+                return std::nullopt;
+            }
+            if (*left >= 0 && *right >= 0) {
+                switch (*bop) {
+                    case ebm::BinaryOp::bit_and:
+                        return *left & *right;
+                    case ebm::BinaryOp::bit_or:
+                        return *left | *right;
+                    case ebm::BinaryOp::bit_xor:
+                        return *left ^ *right;
+                    case ebm::BinaryOp::right_shift:
+                        return *right < 100 ? *left >> int(*right) : 0;
+                    case ebm::BinaryOp::div:
+                        return *right != 0 ? std::optional(*left / *right) : std::nullopt;
+                    case ebm::BinaryOp::mod:
+                        return *right != 0 ? std::optional(*left % *right) : std::nullopt;
+                    default:
+                        break;
+                }
+            }
+        }
+        // the operators that keep a single value a single value in integer_range_of
+        const auto range = integer_range_of(ctx, ref);
+        return range && range->min == range->max ? std::optional(range->min) : std::nullopt;
+    }
+
+    // The members of an enum that have the value of an earlier one, with that one. The value has the
+    // name that was written first; many languages refuse a second case, or a second member, for it.
+    std::unordered_map<std::uint64_t, ebm::StatementRef> enum_members_of_same_value(auto&& ctx, const ebm::EnumDecl& decl) {
+        std::unordered_map<std::uint64_t, ebm::StatementRef> result;
+        std::vector<std::pair<__int128, ebm::StatementRef>> first;
+        for (auto& member_ref : decl.members.container) {
+            auto member = ctx.template get_field<"enum_member_decl">(member_ref);
+            if (!member || is_nil(member->value)) {
+                continue;
+            }
+            const auto value = constant_value_of(ctx, member->value);
+            if (!value) {
+                continue;
+            }
+            auto found = std::ranges::find(first, *value, [](auto& f) { return f.first; });
+            if (found != first.end()) {
+                result.emplace(get_id(member_ref), found->second);
+            }
+            else {
+                first.emplace_back(*value, member_ref);
+            }
+        }
+        return result;
+    }
+
     // The low bits of a cast like u4(x), which a cast to the integer that stores it does not take
     std::optional<std::uint64_t> mask_of_cast(auto&& ctx) {
         auto target = ctx.get(ctx.type);
@@ -1199,6 +1374,18 @@ namespace ebmcodegen::util {
             return std::nullopt;
         }
         return ~std::uint64_t(0) >> (64 - size->value());
+    }
+
+    // The mask of mask_of_cast does not fit in the signed type that stores the source (u15(x) with x i7:
+    // 32767 is not an int8), so the source must be converted to the target before it is masked.
+    bool is_mask_after_cast(auto&& ctx, std::uint64_t mask) {
+        auto source_type = ctx.get(ctx.type_cast_desc.from_type);
+        const auto size = source_type ? source_type->body.size() : nullptr;
+        if (!size || source_type->body.kind != ebm::TypeKind::INT || size->value() == 0 || size->value() > 64) {
+            return false;
+        }
+        const auto storage = std::bit_ceil(std::max<std::uint64_t>(size->value(), 8));
+        return mask > (~std::uint64_t(0) >> (65 - storage));
     }
 
     // A cast to an integer in a language whose integers have no width: `u8(x)` is the low 8 bits
@@ -1226,27 +1413,18 @@ namespace ebmcodegen::util {
         return std::format("((({} & 0x{:x}) ^ 0x{:x}) - 0x{:x})", text.to_string(), mask, sign, sign);
     }
 
-    // Marks the IO of a floating point field until the returned object goes away.
-    auto enter_float_field_io(auto&& ctx, ebm::TypeRef data_type) {
-        bool& flag = ctx.config().in_float_field_io;
-        const bool before = flag;
-        flag = ctx.is(ebm::TypeKind::FLOAT, data_type);
-        return futils::helper::defer([&flag, before] { flag = before; });
-    }
-
     struct FloatBits {
         bool to_float = false;   // from the integer to the float, or the other way
         std::uint64_t bits = 0;  // 16, 32 or 64
     };
 
-    // The cast (of a TYPE_CAST context) if it is the one between the value of a floating point
-    // field and its bits. Gives nothing for a cast that is written in the .bgn.
+    // The cast (of a TYPE_CAST context) if it is the one between a float and its bits: the IO of a
+    // floating point field, f32.from_bits(x) or f.to_bits() (ADR 0058).
     // Most of the languages have no type for f16 and keep the value in a wider float, so 16 bits
     // need a conversion and not only the same bits as another type (see has_f16).
     ebmgen::expected<std::optional<FloatBits>> float_field_bits(auto&& ctx, ebm::TypeRef target_type, const ebm::TypeCastDesc& cast) {
-        const auto cast_kind = cast.cast_kind;
-        const bool to_float = cast_kind == ebm::CastType::INT_TO_FLOAT_BIT;
-        if (!ctx.config().in_float_field_io || (!to_float && cast_kind != ebm::CastType::FLOAT_TO_INT_BIT)) {
+        const bool to_float = cast.cast_kind == ebm::CastType::INT_TO_FLOAT_BIT;
+        if (!to_float && cast.cast_kind != ebm::CastType::FLOAT_TO_INT_BIT) {
             return std::nullopt;
         }
         MAYBE(target, ctx.get(target_type));
@@ -1254,14 +1432,91 @@ namespace ebmcodegen::util {
         MAYBE(target_size, target.body.size());
         MAYBE(source_size, source.body.size());
         const std::uint64_t bits = target_size.value();
+        if (const auto width = to_float ? bits : source_size.value(); width != 16 && width != 32 && width != 64) {
+            return ebmgen::unexpect_error("a float of {} bits is not supported; use f16, f32 or f64", width);
+        }
         if (bits != source_size.value() || (bits != 16 && bits != 32 && bits != 64)) {
-            return std::nullopt;
+            return ebmgen::unexpect_error("the bits of a float of {} bits cannot be an integer of {} bits", to_float ? bits : source_size.value(), to_float ? source_size.value() : bits);
         }
         return FloatBits{.to_float = to_float, .bits = bits};
     }
 
     ebmgen::expected<std::optional<FloatBits>> float_field_bits(auto&& ctx) {
         return float_field_bits(ctx, ctx.type, ctx.type_cast_desc);
+    }
+
+    // The constant that an INT_TO_FLOAT_BIT cast gives, as a decimal literal of a 64 bit float
+    // (`1.5`, `3.4028235677973366e+38`); nothing if it is not a constant, or one without such a
+    // literal (infinity, NaN, -0).
+    // `suffix` is what the language adds to such a literal, `float_suffix` to one of up to 32 bits.
+    ebmgen::expected<std::optional<std::string>> float_literal(auto&& ctx, const ebm::TypeCastDesc& cast, std::uint64_t width, std::string_view float_suffix = "", std::string_view suffix = "") {
+        if (cast.cast_kind != ebm::CastType::INT_TO_FLOAT_BIT) {
+            return std::nullopt;
+        }
+        MAYBE(source, ctx.get(cast.source_expr));
+        std::uint64_t bits = 0;
+        if (auto small = source.body.int_value(); small && source.body.kind == ebm::ExpressionKind::LITERAL_INT) {
+            bits = small->value();
+        }
+        else if (auto large = source.body.int64_value(); large && source.body.kind == ebm::ExpressionKind::LITERAL_INT64) {
+            bits = *large;
+        }
+        else {
+            return std::nullopt;
+        }
+        double value = 0;
+        if (width == 64) {
+            value = std::bit_cast<double>(bits);
+        }
+        else if (width == 32) {
+            value = std::bit_cast<float>(std::uint32_t(bits));
+        }
+        else if ((bits >> 10 & 0x1f) == 0x1f) {
+            return std::nullopt;
+        }
+        else {
+            const int exponent = bits >> 10 & 0x1f;
+            const auto fraction = double(bits & 0x3ff);
+            value = exponent == 0 ? std::ldexp(fraction, -24) : std::ldexp(1024 + fraction, exponent - 25);
+            value = bits >> 15 & 1 ? -value : value;
+        }
+        if (!std::isfinite(value) || (value == 0 && std::signbit(value))) {
+            return std::nullopt;
+        }
+        auto text = std::format("{}", value);
+        if (text.find_first_of(".e") == std::string::npos) {
+            text += ".0";
+        }
+        text += width <= 32 ? float_suffix : suffix;
+        return value < 0 ? "(" + text + ")" : text;
+    }
+
+    ebmgen::expected<std::optional<std::string>> float_literal(auto&& ctx, std::string_view float_suffix = "", std::string_view suffix = "") {
+        MAYBE(type, ctx.get(ctx.type));
+        auto size = type.body.size();
+        return size ? float_literal(ctx, ctx.type_cast_desc, size->value(), float_suffix, suffix) : std::nullopt;
+    }
+
+    // whether the module has a cast of this kind between a float of `bits` and an integer
+    // (`integer_bits`: the width of the unsigned integer; 0 for any)
+    bool has_float_cast(auto&& ctx, ebm::CastType kind, std::uint64_t bits, std::uint64_t integer_bits = 0) {
+        const bool to_float = kind == ebm::CastType::INT_TO_FLOAT || kind == ebm::CastType::INT_TO_FLOAT_BIT;
+        for (auto& expr : ctx.module().module().expressions) {
+            auto cast = expr.body.type_cast_desc();
+            if (!cast || cast->cast_kind != kind) {
+                continue;
+            }
+            auto floating = ctx.get(to_float ? expr.body.type : cast->from_type);
+            auto integer = ctx.get(to_float ? cast->from_type : expr.body.type);
+            if (!floating || !integer || !floating->body.size() || (bits != 0 && floating->body.size()->value() != bits)) {
+                continue;
+            }
+            const auto width = integer->body.size() ? integer->body.size()->value() : 64;
+            if (integer_bits == 0 || (width == integer_bits && integer->body.kind != ebm::TypeKind::INT)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     // whether the module needs the functions that convert between an f16 and its bits
@@ -2047,6 +2302,78 @@ namespace ebmcodegen::util {
     // input (lengths, array bounds) are never left out.
     ebmgen::expected<bool> no_encode_range_check(auto&& visitor) {
         return read_bool_config(visitor, "no_encode_range_check", get_visitor(visitor).flags.no_encode_range_check);
+    }
+
+    // Whether f32(x) and f16(x) are written as the plain conversion of the language (ADR 0058):
+    // no check that a finite number stays finite, and no rounding to a width that the language
+    // does not have. The check of u32(f) and the like stays.
+    ebmgen::expected<bool> native_float_cast(auto&& visitor) {
+        return read_bool_config(visitor, "native_float_cast", get_visitor(visitor).flags.native_float_cast);
+    }
+
+    // The numeric conversion of a TYPE_CAST context from or to a float.
+    struct FloatCast {
+        ebm::CastType kind;           // FLOAT_TO_INT, INT_TO_FLOAT or FLOAT_TO_FLOAT
+        std::uint64_t to_bits = 0;    // the width of the result
+        std::uint64_t from_bits = 0;  // the width of the source (64 for a usize)
+        bool is_signed = false;       // of the integer
+        bool native = false;          // see native_float_cast
+
+        // The result needs a rounding to `to_bits` that the language does not do, because its
+        // narrowest float has `narrowest` bits. An integer that the narrower float holds exactly
+        // needs none.
+        bool needs_rounding(std::uint64_t narrowest) const {
+            if (native || kind == ebm::CastType::FLOAT_TO_INT || to_bits >= narrowest) {
+                return false;
+            }
+            const std::uint64_t digits = to_bits == 16 ? 11 : 24;
+            return kind == ebm::CastType::FLOAT_TO_FLOAT ? to_bits <= from_bits : from_bits - is_signed > digits;
+        }
+    };
+
+    ebmgen::expected<std::optional<FloatCast>> float_cast(auto&& ctx, ebm::TypeRef target_type, const ebm::TypeCastDesc& cast) {
+        const auto kind = cast.cast_kind;
+        if (kind != ebm::CastType::FLOAT_TO_INT && kind != ebm::CastType::INT_TO_FLOAT && kind != ebm::CastType::FLOAT_TO_FLOAT) {
+            return std::nullopt;
+        }
+        MAYBE(target, ctx.get(target_type));
+        MAYBE(source, ctx.get(cast.from_type));
+        MAYBE(target_size, target.body.size());
+        auto source_size = source.body.size();
+        MAYBE(native, native_float_cast(ctx));
+        const auto& integer = kind == ebm::CastType::FLOAT_TO_INT ? target : source;
+        return FloatCast{
+            .kind = kind,
+            .to_bits = target_size.value(),
+            .from_bits = source_size ? source_size->value() : 64,
+            .is_signed = integer.body.kind == ebm::TypeKind::INT,
+            .native = native,
+        };
+    }
+
+    // The conversion in a language that keeps every float in 64 bits, with the functions of its
+    // runtime: f2i and f2u (toward zero, to an i64 or u64), u2f (the f64 of a u64), toF32 and toF16
+    // (the nearest f32 or f16 of an f64), i2f32 and u2f32 (the f32 nearest to an i64 or u64, not
+    // rounded twice). `to_f64` gives the f64 of any other integer.
+    std::string float_cast_call(const FloatCast& cast, const std::string& source, std::string_view prefix, auto&& to_f64) {
+        auto call = [&](std::string_view name, const std::string& argument) { return std::format("{}{}({})", prefix, name, argument); };
+        const bool u64 = !cast.is_signed && (cast.kind == ebm::CastType::FLOAT_TO_INT ? cast.to_bits : cast.from_bits) == 64;
+        if (cast.kind == ebm::CastType::FLOAT_TO_INT) {
+            return call(u64 ? "f2u" : "f2i", source);
+        }
+        const bool rounds = cast.needs_rounding(64);
+        if (rounds && cast.kind == ebm::CastType::INT_TO_FLOAT && cast.to_bits == 32 && cast.from_bits > 53) {
+            return call(u64 ? "u2f32" : "i2f32", source);
+        }
+        std::string value = source;
+        if (cast.kind == ebm::CastType::INT_TO_FLOAT) {
+            value = u64 ? call("u2f", source) : to_f64(source);
+        }
+        return rounds ? call(cast.to_bits == 32 ? "toF32" : "toF16", value) : value;
+    }
+
+    ebmgen::expected<std::optional<FloatCast>> float_cast(auto&& ctx) {
+        return float_cast(ctx, ctx.type, ctx.type_cast_desc);
     }
 
     // `/` and `%` of integers round toward zero (ADR 0056). For a language whose own operators

@@ -30,6 +30,7 @@ ExplicitError,
 IoOperation,
 OrCond,
 Sizeof,
+BitCast,
 BadExpr,
 Stmt,
 Loop,
@@ -482,6 +483,13 @@ public class Sizeof : Expr{
 	public Call? Base{get;set;}
 	public Expr? Target{get;set;}
 	public ulong? EvaluatedValue{get;set;}
+}
+public class BitCast : Expr{
+	public Loc Loc{get;set;}
+	public Type? ExprType{get;set;}
+	public ConstantLevel ConstantLevel{get;set;}
+	public Call? Base{get;set;}
+	public Expr? Target{get;set;}
 }
 public class BadExpr : Expr{
 	public Loc Loc{get;set;}
@@ -1018,6 +1026,9 @@ public static class Ast {
            case NodeType.Sizeof:
                nodes[i] = new Sizeof() { Loc = ast.Node[i].Loc };
                break;
+           case NodeType.BitCast:
+               nodes[i] = new BitCast() { Loc = ast.Node[i].Loc };
+               break;
            case NodeType.BadExpr:
                nodes[i] = new BadExpr() { Loc = ast.Node[i].Loc };
                break;
@@ -1360,6 +1371,13 @@ public static class Ast {
                node.Base = ast.Node[i].Body[base];
                node.Target = ast.Node[i].Body[target];
                node.EvaluatedValue = ast.Node[i].Body[evaluated_value];
+           case NodeType.BitCast:
+               var node = nodes[i] as BitCast;
+               node.Loc = ast.Node[i].Body[loc];
+               node.ExprType = ast.Node[i].Body[expr_type];
+               node.ConstantLevel = ast.Node[i].Body[constant_level];
+               node.Base = ast.Node[i].Body[base];
+               node.Target = ast.Node[i].Body[target];
            case NodeType.BadExpr:
                var node = nodes[i] as BadExpr;
                node.Loc = ast.Node[i].Body[loc];

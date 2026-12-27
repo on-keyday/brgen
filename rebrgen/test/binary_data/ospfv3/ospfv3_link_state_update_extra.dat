@@ -1,0 +1,3 @@
+03040018c0000201000000003ce70000  # packet header
+00000000  # # LSAs
+00000000  # 4 bytes that no LSA covers

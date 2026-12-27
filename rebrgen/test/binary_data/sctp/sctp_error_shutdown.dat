@@ -1,0 +1,9 @@
+8e3c960c5eed0001edc038ad  # common header, checksum: CRC32c
+0a000009c00c1e0001000000  # COOKIE ECHO: 5 bytes, padded
+0900002000010008000500000002000a00000001000700000003000800000000  # ERROR: Invalid Stream Identifier, Missing Mandatory Parameter (10 bytes, padded), Stale Cookie
+0900000b000d000762616400  # ERROR: Protocol Violation, 3 bytes; the padding is not in the chunk length
+0b000004  # COOKIE ACK, length 4
+070000080000000c  # SHUTDOWN, length 8
+08000004  # SHUTDOWN ACK, length 4
+0e010004  # SHUTDOWN COMPLETE, length 4, T
+06000014000c0009717569742100000000040004  # ABORT: User-Initiated Abort (5 bytes, padded), Out of Resource

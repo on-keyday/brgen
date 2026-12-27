@@ -1,0 +1,149 @@
+# 生成器が場所つきで断る値と型。
+# `# ! 文言` の行は、その文言で format / enum ごと断られる (test/refused_values_test.py)。
+# `# ? 文言` は、使っている宣言が断られたため。場所はその中に入る。
+
+enum Small:
+    :u6
+    a = 1
+    b = 192 # ! enum member value 192 does not fit in u6
+
+enum SmallMax:
+    :u6
+    a = 63
+
+enum Byte:
+    :u8
+    a = 256 # ! enum member value 256 does not fit in u8
+
+enum Signed:
+    :i8
+    a = 128 # ! enum member value 128 does not fit in i8
+
+enum SignedMax:
+    :i8
+    a = 127
+
+# どの分岐の型でもない型。
+format NoArm:
+    kind :u8
+    match kind:
+        1 => value :u8
+        2 => value :u16
+    if available(value, u32): # ! available(value,u32) is always false: the type of value is u8, u16
+        x :u8
+
+# 分岐の外で宣言された field。
+format Plain:
+    a :u8
+    if available(a, u16): # ! available(a,u16) is always false: the type of a is u8
+        x :u8
+
+format OneArm:
+    kind :u8
+    if kind == 1:
+        v :u8
+    if available(v, u16): # ! available(v,u16) is always false: the type of v is u8
+        x :u8
+
+# 分岐の中の分岐。内側の型まで見る。
+format Nested:
+    kind :u8
+    if kind == 1:
+        v :u8
+    else:
+        if kind == 2:
+            v :u16
+        else:
+            v :u24
+    if available(v, u24):
+        x :u8
+
+format NestedNoArm:
+    kind :u8
+    if kind == 1:
+        v :u8
+    else:
+        if kind == 2:
+            v :u16
+        else:
+            v :u24
+    if available(v, u32): # ! available(v,u32) is always false: the type of v is u8, u16, u24
+        x :u8
+
+format PlainOk:
+    a :u8
+    if available(a, u8):
+        x :u8
+
+# 型は format や enum の名前でもよい。
+format Pair:
+    p :u7
+    q :u8
+
+# 中身は Pair と同じだが、別の型。
+format Twin:
+    p :u7
+    q :u8
+
+format FormatArm:
+    kind :u1
+    match kind:
+        0 => value :u15
+        1 => value :Pair
+    if available(value, Pair):
+        x :u8
+
+format FormatNoArm:
+    kind :u1
+    match kind:
+        0 => value :u15
+        1 => value :Pair
+    if available(value, Twin): # ! available(value,Twin) is always false: the type of value is u15, Pair
+        x :u8
+
+format EnumArm:
+    kind :u8
+    match kind:
+        0 => value :u8
+        1 => value :SignedMax
+    if available(value, SignedMax):
+        x :u8
+
+# enum は、下地の型とは別の型。
+format EnumNoArm:
+    kind :u8
+    match kind:
+        0 => value :u16
+        1 => value :SignedMax
+    if available(value, i8): # ! available(value,i8) is always false: the type of value is u16, SignedMax
+        x :u8
+
+format NotAType:
+    a :u8
+    b :u8
+    if available(a, b): # ! b is not a format or an enum
+        x :u8
+
+format Qualified:
+    o :PlainOk
+    if available(o.a, u32): # ! available(o.a,u32) is always false: the type of o.a is u8
+        x :u8
+
+# fn の中。使う format は、その fn の理由で断られる。
+fn wide(x :u8) -> bool:
+    return available(x, u16)
+
+format UsesFn: # ? calls fn wide, which was skipped: 134:12: available(x,u16) is always false: the type of x is u8
+    a :u8
+    wide(a) == true
+
+# cast method の無い format の値の変換。分岐の中の field でも断る。
+format NoCast:
+    x :u16
+
+format ConvertsArm:
+    kind :u8
+    if kind == 0:
+        v :NoCast
+    if kind == 0:
+        SignedMax(v) == SignedMax.a # ! conversion of a value of format NoCast to SignedMax

@@ -200,6 +200,9 @@ namespace brgen::nast::bind {
                 }
                 else if (name == "offset" || name == "bit_offset") {
                     out.dec.offset = true;
+                    if (owner_is_format) {
+                        out.enc.offset = true;  // 書く側では、その encode が書き始めた所からの位置
+                    }
                 }
             }
 

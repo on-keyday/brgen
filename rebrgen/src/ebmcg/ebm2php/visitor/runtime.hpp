@@ -335,7 +335,48 @@ namespace CODEGEN_NAMESPACE {
         // the float of a u64
         public static function u2f(int $v): float
         {
-            return $v >= 0 ? (float)$v : (float)$v + 18446744073709551616.0;
+            return $v >= 0 ? (float)$v : (float)((($v >> 1) & \PHP_INT_MAX) | ($v & 1)) * 2.0;
+        }
+
+        // the integer of a float, toward zero
+        public static function f2i(float $x): int
+        {
+            if (!($x >= -9.2233720368547758e18 && $x < 9.2233720368547758e18)) {
+                throw new \RuntimeException("$x does not fit in 64 bits");
+            }
+            return (int)$x;
+        }
+
+        public static function f2u(float $x): int
+        {
+            return $x >= 9.2233720368547758e18 ? self::f2i($x - 9.2233720368547758e18) ^ \PHP_INT_MIN : self::f2i($x);
+        }
+
+        // the f32 and the f16 nearest to v
+        public static function toF32(float $v): float
+        {
+            return self::f32(self::f32bits($v));
+        }
+
+        public static function toF16(float $v): float
+        {
+            return self::f16(self::f16bits($v));
+        }
+
+        // the f32 nearest to an integer: a float drops up to 11 bits of it, so they are kept as one bit first
+        private static function sticky(int $v): int
+        {
+            return ($v & 0x7ff) === 0 ? $v : ($v & ~0x7ff) | 0x800;
+        }
+
+        public static function i2f32(int $v): float
+        {
+            return self::toF32((float)($v >= -0x20000000000000 && $v <= 0x20000000000000 ? $v : self::sticky($v)));
+        }
+
+        public static function u2f32(int $v): float
+        {
+            return $v >= 0 ? self::i2f32($v) : self::toF32(self::u2f(self::sticky($v)));
         }
 
         public static function le(): bool

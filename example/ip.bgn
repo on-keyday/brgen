@@ -12,7 +12,7 @@ format IPv4Header:
 format IPv4Packet:
     hdr :IPv4Header
     hdr.len >= u16(hdr.ihl)*4
-    len ::= hdr.len - u16(hdr.ihl*4) 
+    len ::= hdr.len - u16(hdr.ihl)*4
     data :[len]u8
 
 format IPv6Header:
@@ -71,7 +71,7 @@ fn checkSum(data :[]u8) -> u16:
 
 format HopByHopOptionHeader:
     header :IPv6ExtHeader
-    options :[..]HopOption(input = input.subrange(header.hdrExtLen*8+6))
+    options :[..]HopOption(input = input.subrange(u64(header.hdrExtLen)*8+6))
 
 enum RoutingType:
     :u8 
@@ -132,22 +132,24 @@ format IPv6ExtHeader:
 
 format IPv6ExtCommon:
     header :IPv6ExtHeader
-    data :[6 + header.hdrExtLen*8]u8
+    data :[6 + u64(header.hdrExtLen)*8]u8
 
 format Routing:
     header :IPv6ExtHeader
     routingType :u8 
     # the header is 8 + hdrExtLen*8 octets (RFC 8200 4.4): after Routing Type, Segments Left and the type-specific data
     if routingType == 0:
-        type0 :Type0Routing(input = input.subrange(header.hdrExtLen*8+5))
+        type0 :Type0Routing(input = input.subrange(u64(header.hdrExtLen)*8+5))
     else:
         segmentsLeft :u8
-        data :[header.hdrExtLen*8+4]u8
+        data :[u64(header.hdrExtLen)*8+4]u8
 
 format Type0Routing:
     segmentsLeft :u8
     reserved :u32
-    address :[segmentsLeft][16]u8
+    # Hdr Ext Len is two times the number of addresses (RFC 2460 4.4), so the addresses fill the rest of the header;
+    # Segments Left is the number of the addresses still to be visited, not the number of the addresses
+    address :[..][16]u8
 
 format IPv6ChecksumPseudoHeader:
     srcAddr :[16]u8

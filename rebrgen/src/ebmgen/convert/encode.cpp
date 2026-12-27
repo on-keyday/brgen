@@ -8,6 +8,7 @@
 #include "core/ast/node/type.h"
 #include "ebm/extended_binary_module.hpp"
 #include "ebmgen/common.hpp"
+#include "float.hpp"
 #include "helper.hpp"
 #include <fnet/util/base64.h>
 
@@ -24,7 +25,7 @@ namespace ebmgen {
 
     expected<ebm::StatementRef> EncoderConverter::encode_multi_byte_int_with_fixed_array(ebm::StatementRef io_ref, ebm::StatementRef field_ref, size_t n, ebm::IOAttribute endian, ebm::ExpressionRef from, ebm::TypeRef cast_from) {
         COMMON_BUFFER_SETUP(EBM_WRITE_DATA, write_ref, io_ref, field_ref, ebm::ArrayAnnotation::write_temporary);
-        EBM_CAST(casted, value_type, cast_from, from);  // if value_type == cast_from, then this is a no-op
+        EBM_BITS_CAST(casted, value_type, cast_from, from);  // if value_type == cast_from, then this is a no-op
         MAYBE(fixed_size, make_fixed_size(n, ebm::SizeUnit::BYTE_FIXED));
         ebm::ReserveData reserve_data;
         reserve_data.write_data = to_weak(write_ref);
@@ -515,6 +516,10 @@ namespace ebmgen {
         }
         else if (auto fty = ast::as<ast::FloatType>(typ)) {
             MAYBE_VOID(ok, encode_float_type(io_desc, ast::cast_to<ast::FloatType>(typ), base_ref));
+            if (range_field && (*fty->bit_size == 16 || *fty->bit_size == 32)) {
+                MAYBE(check, make_float_range_check(ctx, base_ref, typ_ref, *fty->bit_size, field_ref, range_field_name(), ctx.state().get_current_function_id()));
+                pre_statements.push_back(check);
+            }
         }
         else if (auto str_lit = ast::as<ast::StrLiteralType>(typ)) {
             MAYBE_VOID(ok, encode_str_literal_type(io_desc, ast::cast_to<ast::StrLiteralType>(typ), base_ref));

@@ -77,6 +77,16 @@ DEFINE_VISITOR(Expression_TYPE_CAST_before) {
         MAYBE(source_expr_str, ctx.visit(ctx.type_cast_desc.source_expr));
         return CODE("func(a ", source_type_str.to_writer(), ") ", target_type_str.to_writer(), " { return a[:] }(", source_expr_str.to_writer(), ")");
     }
+    MAYBE(float_constant, float_literal(ctx));
+    if (float_constant) {
+        MAYBE(target_type_str, ctx.visit(ctx.type));
+        return CODE(target_type_str.to_writer(), "(", tidy_condition_brace(*float_constant), ")");
+    }
+    MAYBE(numeric, float_cast(ctx));
+    if (numeric && numeric->needs_rounding(32)) {
+        MAYBE(source_expr_str, ctx.visit(ctx.type_cast_desc.source_expr));
+        return CODE("brgenToF16(float64(", source_expr_str.to_writer(), "))");
+    }
     if (ctx.type_cast_desc.cast_kind == ebm::CastType::FLOAT_TO_INT_BIT) {
         MAYBE(target_size, target_type->body.size());
         MAYBE(target_type_str, ctx.visit(ctx.type));
@@ -117,6 +127,12 @@ DEFINE_VISITOR(Expression_TYPE_CAST_before) {
     if (extension && extension->shift() != 0) {
         MAYBE(source_expr_str, ctx.visit(extension->source));
         return CODE(std::format("(int{0}(uint{0}({1}) << {2}) >> {2})", extension->storage, source_expr_str.to_string(), extension->shift()));
+    }
+    if (const auto mask = mask_of_cast(ctx); mask && is_mask_after_cast(ctx, *mask)) {
+        auto call = ctx.type_cast_desc.cast_call();
+        MAYBE(source_expr_str, ctx.visit(call ? call->id : ctx.type_cast_desc.source_expr));
+        MAYBE(target_type_str, ctx.visit(ctx.type));
+        return CODE("(", target_type_str.to_writer(), "(", source_expr_str.to_writer(), ") & ", std::to_string(*mask), ")");
     }
     /*here to write the hook*/
     return pass;

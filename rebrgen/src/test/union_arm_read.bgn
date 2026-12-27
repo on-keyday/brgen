@@ -1,0 +1,28 @@
+format UnionArmReadKey:
+    k :[4]u8
+
+# A condition of a union that reads a field of an arm around it, and the value of a bit field in an arm
+format UnionArmReadNested:
+    outer :u8
+    if outer != 0:
+        inner :u8
+        if inner == 1:
+            high :u4
+            low :u4
+        elif inner == 2:
+            low :u8
+    if available(high):
+        u8(high) == 3
+    if available(low):
+        u8(low) <= 9
+
+# u8(x) of a member that is wider in one of the arms cuts the upper bits
+format UnionArmReadCast:
+    kind :u8
+    if kind == 1:
+        key :UnionArmReadKey
+        n :u32
+    elif kind == 2:
+        n :u8
+    if kind == 1:
+        u8(n) == 5

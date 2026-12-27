@@ -12,11 +12,14 @@
 //   end       後ろに何も無い             入力の終わりまで
 //   fixed     後ろは幅の決まった field    eventual が end なら、残りから後ろの
 //                                         固定幅 (tail_bits) を除いたところまで
-//   constant  後ろは文字列の期待値        その値 (終端) が現れるところまで
+//   constant  すぐ後ろが文字列の期待値    その値 (終端) が現れるところまで
 //   normal    後ろは幅の決まらないもの    決められない
 //
+// 固定幅の field より後ろにある文字列の期待値は、終端でなく幅の決まった field として
+// 数える (`data :[..]u8`、`fcs :u16`、`end :"\x7e"`)。値が合うかは、その field が読んだ時に調べる。
+//
 // 元実装の middle (type_attribute.cpp の Follow / eventual_follow /
-// fixed_tail_size) と同じ規則。ebmgen の convert/decode.cpp はこれを見て
+// fixed_tail_size) と、この文字列の扱いのほかは同じ規則。ebmgen の convert/decode.cpp はこれを見て
 // 配列の読み方を変えている。違いは単位で、元実装は struct ごと (分岐の腕は
 // 別の struct)、ここは Body ごと。分岐 (If / Match) は幅の決まらないもの
 // として数える。
@@ -34,13 +37,25 @@ namespace brgen::nast::lowering {
             normal,
         };
         Kind kind = Kind::end;
-        // 後ろで最初に来る固定幅でないもの (end / constant / normal)。
+        // 後ろで最初に来る固定幅でないもの (end / constant / normal)。constant は kind も constant の時だけ。
         Kind eventual = Kind::end;
         // eventual が end のとき、後ろの固定幅の field の合計ビット数。
         std::optional<std::uint64_t> tail_bits;
         // すぐ後ろの field (constant ならその終端)。end なら null。
         Node<Field> next;
     };
+
+    // decode が T を 1 つ読んで進む長さの下限 (ビット)。長さの無い配列の要素が 0 だと、読んでも
+    // 入力が減らず、配列が終わらない。
+    //   none  必ず 0。そういう配列は生成の時に断る
+    //   some  必ず 1 ビット以上
+    //   maybe 入力による。1 要素ごとに進んだことを確かめる
+    enum class Progress : std::uint8_t {
+        none,
+        some,
+        maybe,
+    };
+    Progress element_progress(Context& c, Node<Type> t);
 
     // body の statements[index] にある field について。
     FieldFollow field_follow(Context& c, Node<Body> body, std::size_t index);

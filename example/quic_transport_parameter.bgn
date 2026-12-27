@@ -19,10 +19,10 @@ enum TransportParameterID:
     active_connection_id_limit = 0x000e
     initial_source_connection_id = 0x000f
     retry_source_connection_id = 0x0010
-    max_datagram_frame_size = 0x0011
+    max_datagram_frame_size = 0x0020 # RFC 9221
 
 
 format TransportParameter:
     parameter_id: qpkt.VarInt
     length: qpkt.VarInt
-    value: [length]qpkt.VarInt
+    value: [length]u8 # length is in bytes; an integer value is a VarInt in them

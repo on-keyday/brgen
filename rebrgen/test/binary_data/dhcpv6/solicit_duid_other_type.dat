@@ -1,0 +1,8 @@
+# a DHCPv6 Solicit whose Client Identifier is a DUID of a type not defined in RFC 8415; DUIDs are opaque (RFC 8415 11)
+01 # msg-type: SOLICIT
+ab cd ef # transaction-id
+00 01 00 06 # OPTION_CLIENTID, option-len 6
+00 ff # DUID type 255
+01 02 03 04 # the rest of the DUID
+00 08 00 02 # OPTION_ELAPSED_TIME, option-len 2
+00 64 # elapsed-time 1 second

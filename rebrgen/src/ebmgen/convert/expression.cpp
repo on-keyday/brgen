@@ -1,8 +1,10 @@
 #include "../converter.hpp"
 #include "../guard_message.hpp"
+#include <core/ast/tool/extract_config.h>
 #include <core/ast/tool/constant.h>
 #include <core/ast/tool/eval.h>
 #include <core/ast/tool/ident.h>
+#include <core/ast/tool/source_text.h>
 #include "core/ast/node/ast_enum.h"
 #include "core/ast/node/base.h"
 #include "core/ast/node/literal.h"
@@ -11,6 +13,7 @@
 #include "ebm/extended_binary_module.hpp"
 #include "ebmgen/common.hpp"
 #include "ebmgen/converter.hpp"
+#include "float.hpp"
 #include "helper.hpp"
 #include <fnet/util/base64.h>
 #include <core/ast/traverse.h>
@@ -161,6 +164,9 @@ namespace ebmgen {
                 }
                 return std::nullopt;
             }
+            if (auto cast = ast::as<ast::BitCast>(expr)) {
+                return initializer_not_replaceable(cast->target, visiting);
+            }
             if (auto avail = ast::as<ast::Available>(expr)) {
                 return initializer_not_replaceable(avail->target, visiting);
             }
@@ -300,6 +306,19 @@ namespace ebmgen {
         }
     }
 
+    // A member of a union that is a number in all arms, as a value of the type that all of them fit
+    // in. A cast to a narrower type is then one between two integers, which cuts the upper bits.
+    expected<std::pair<ebm::ExpressionRef, ebm::TypeRef>> cast_to_common_type(ConverterContext& ctx, ebm::ExpressionRef expr, ebm::TypeRef type) {
+        MAYBE(type_body, ctx.repository().get_type(type));
+        auto desc = type_body.body.variant_desc();
+        if (!desc || is_nil(desc->common_type)) {
+            return std::pair{expr, type};
+        }
+        const auto common = desc->common_type;
+        EBM_CAST(casted, common, type, expr);
+        return std::pair{casted, common};
+    }
+
     expected<ebm::CastType> TypeConverter::get_cast_type(ebm::TypeRef dest_ref, ebm::TypeRef src_ref) {
         auto dest = ctx.repository().get_type(dest_ref);
         auto src = ctx.repository().get_type(src_ref);
@@ -313,7 +332,7 @@ namespace ebmgen {
                 return ebm::CastType::ENUM_TO_INT;
             }
             if (src->body.kind == ebm::TypeKind::FLOAT) {
-                return ebm::CastType::FLOAT_TO_INT_BIT;
+                return ebm::CastType::FLOAT_TO_INT;
             }
             if (src->body.kind == ebm::TypeKind::BOOL) {
                 return ebm::CastType::BOOL_TO_INT;
@@ -346,8 +365,11 @@ namespace ebmgen {
             }
         }
         else if (dest->body.kind == ebm::TypeKind::FLOAT) {
-            if (src->body.kind == ebm::TypeKind::INT || src->body.kind == ebm::TypeKind::UINT) {
-                return ebm::CastType::INT_TO_FLOAT_BIT;
+            if (src->body.kind == ebm::TypeKind::INT || src->body.kind == ebm::TypeKind::UINT || src->body.kind == ebm::TypeKind::USIZE) {
+                return ebm::CastType::INT_TO_FLOAT;
+            }
+            if (src->body.kind == ebm::TypeKind::FLOAT) {
+                return ebm::CastType::FLOAT_TO_FLOAT;
             }
         }
         else if (dest->body.kind == ebm::TypeKind::BOOL) {
@@ -406,7 +428,7 @@ namespace ebmgen {
 
     // ---- guards (see Guard in converter.hpp)
 
-    static std::shared_ptr<ast::Expr> strip_paren(std::shared_ptr<ast::Expr> e) {
+    std::shared_ptr<ast::Expr> strip_paren(std::shared_ptr<ast::Expr> e) {
         while (e) {
             if (auto p = ast::as<ast::Paren>(e)) {
                 e = p->expr;
@@ -570,9 +592,52 @@ namespace ebmgen {
         return found;
     }
 
-    static bool may_read_stream(const std::shared_ptr<ast::Expr>& e) {
+    bool may_read_stream(const std::shared_ptr<ast::Expr>& e) {
         std::unordered_set<const ast::Node*> seen;
         return may_read_stream(ast::cast_to<ast::Node>(e), seen);
+    }
+
+    // Whether evaluating the expression twice is not the same as evaluating it once: it reads the
+    // stream, or calls a function that assigns to a field.
+    static bool may_change_field(const std::shared_ptr<ast::Node>& n, std::unordered_set<const ast::Node*>& seen) {
+        if (!n || ast::as<ast::Type>(n) || !seen.insert(n.get()).second) {
+            return false;
+        }
+        if (auto b = ast::as<ast::Binary>(n); b && is_reassignment(b->op)) {
+            auto target = strip_paren(b->left);
+            while (auto index = ast::as<ast::Index>(target)) {
+                target = strip_paren(index->expr);
+            }
+            auto ident = ast::as<ast::Ident>(target) ? defining_ident(ast::cast_to<ast::Ident>(target)) : nullptr;
+            if (!ident || !ast::as<ast::Binary>(ident->base.lock())) {
+                return true;  // not a variable of the function
+            }
+        }
+        if (auto call = ast::as<ast::Call>(n)) {
+            std::shared_ptr<ast::Ident> callee;
+            if (ast::as<ast::Ident>(call->callee)) {
+                callee = ast::cast_to<ast::Ident>(call->callee);
+            }
+            else if (auto m = ast::as<ast::MemberAccess>(call->callee)) {
+                callee = m->member;
+            }
+            auto def = callee ? defining_ident(callee) : nullptr;
+            if (auto fn = def ? ast::as<ast::Function>(def->base.lock()) : nullptr; fn && may_change_field(fn->body, seen)) {
+                return true;
+            }
+        }
+        bool found = false;
+        ast::traverse(n, [&](auto&& child) {
+            if (!found && may_change_field(child, seen)) {
+                found = true;
+            }
+        });
+        return found;
+    }
+
+    static bool may_have_effect(const std::shared_ptr<ast::Expr>& e) {
+        std::unordered_set<const ast::Node*> seen;
+        return may_read_stream(e) || may_change_field(ast::cast_to<ast::Node>(e), seen);
     }
 
     // `operand` is evaluated only when `cond` is `when`: its guards hold only then
@@ -805,15 +870,83 @@ namespace ebmgen {
         return {};
     }
 
+    // input.offset and the like get no type in the arguments of a field: src2json does not look for
+    // them there.
+    static std::string message_without_type(ConverterContext& ctx, const std::shared_ptr<ast::Expr>& expr) {
+        std::string builtin;
+        auto loc = expr->loc;
+        auto find = [&](auto&& find, const std::shared_ptr<ast::Node>& node) -> void {
+            if (!node || !builtin.empty()) {
+                return;
+            }
+            if (ast::as<ast::MemberAccess>(node)) {
+                builtin = ast::tool::extract_name(node);
+                if (!builtin.empty()) {
+                    loc = node->loc;
+                    return;
+                }
+            }
+            ast::traverse(node, [&](auto&& child) {
+                find(find, child);
+            });
+        };
+        find(find, expr);
+        std::string undefined;
+        auto find_undefined = [&](auto&& self, const std::shared_ptr<ast::Node>& node) -> void {
+            if (!node || !undefined.empty() || ast::as<ast::Type>(node)) {
+                return;
+            }
+            if (auto ident = ast::as<ast::Ident>(node); ident && !ident->base.lock()) {
+                undefined = ident->ident;
+                loc = node->loc;
+                return;
+            }
+            if (auto member = ast::as<ast::MemberAccess>(node)) {
+                self(self, member->target);  // the name of a member has no definition if the target has no type
+                if (undefined.empty() && member->target->expr_type && !member->expr_type) {
+                    undefined = ast::tool::source_text(ast::cast_to<ast::Expr>(node));
+                    loc = member->member->loc;
+                }
+                return;
+            }
+            ast::traverse(node, [&](auto&& child) {
+                self(self, child);
+            });
+        };
+        if (builtin.empty()) {
+            find_undefined(find_undefined, expr);
+        }
+        const auto at = std::format("{}:{}", ctx.state().get_source_file(loc.file), loc.line);
+        if (!undefined.empty()) {
+            return std::format("{}: {} is not defined, or cannot be used here", at, undefined);
+        }
+        if (builtin.empty()) {
+            return std::format("{}: the type of `{}` is not decided", at, ast::tool::source_text(expr));
+        }
+        return std::format("{}: {} in the arguments of a field is not supported", at, builtin);
+    }
+
     expected<ebm::ExpressionRef> ExpressionConverter::convert_expr(const std::shared_ptr<ast::Expr>& node) {
         if (auto identity = ast::as<ast::Identity>(node)) {
             return convert_expr(identity->expr);
         }
-        ebm::ExpressionBody body;
-        if (!node->expr_type) {
-            return unexpect_error("Expression has no type");
+        if (auto field = ctx.state().get_union_store_field(node.get())) {
+            return *field;
         }
-        EBMA_CONVERT_TYPE(type_ref, node->expr_type);
+        if (auto constant = ast::tool::imported_constant(node)) {
+            return convert_expr(constant);
+        }
+        ebm::ExpressionBody body;
+        auto expr_type = node->expr_type;
+        if (auto binary = ast::as<ast::Binary>(node); !expr_type && binary && ast::is_assign_op(binary->op)) {
+            // The type of an assignment to `x` is void; that to `x.y` or `x[i]` has none.
+            // The operation is in the type of the target either way.
+            expr_type = binary->left->expr_type;
+        }
+        if (!expr_type) {
+            return unexpect_error("{}", message_without_type(ctx, node));
+        }
+        EBMA_CONVERT_TYPE(type_ref, expr_type);
         body.type = type_ref;
 
         expected<void> result = unexpect_error("Unsupported expression type: {}", node_type_to_string(node->node_type));
@@ -1008,6 +1141,9 @@ namespace ebmgen {
         }
         else {  // switch to normal generate type
             const auto normal = ctx.state().set_current_generate_type(GenerateType::Normal);
+            if (ast::as<ast::Function>(base_locked)) {
+                MAYBE_VOID(prepared, ctx.get_statement_converter().prepare_method_call(ast::cast_to<ast::Function>(base_locked)));
+            }
             EBMA_CONVERT_STATEMENT(id_ref, base_locked);
             body.id(to_weak(id_ref));
             id = id_ref;
@@ -1034,6 +1170,29 @@ namespace ebmgen {
         return {};
     }
 
+    static expected<bool> is_enum_value(ConverterContext& ctx, ebm::ExpressionRef ref) {
+        MAYBE(expr, ctx.repository().get_expression(ref));
+        MAYBE(type, ctx.repository().get_type(expr.body.type));
+        return type.body.kind == ebm::TypeKind::ENUM;
+    }
+
+    // A value of an enum as an integer of the base type, u64 if none is written
+    static expected<ebm::ExpressionRef> enum_as_integer(ConverterContext& ctx, ebm::ExpressionRef ref) {
+        MAYBE(expr, ctx.repository().get_expression(ref));
+        const auto enum_type = expr.body.type;
+        MAYBE(type, ctx.repository().get_type(enum_type));
+        ebm::TypeRef base;
+        if (auto written = type.body.base_type()) {
+            base = *written;
+        }
+        if (is_nil(base)) {
+            EBMU_UINT_TYPE(u64_t, 64);
+            base = u64_t;
+        }
+        EBM_CAST(number, base, enum_type, ref);
+        return number;
+    }
+
     expected<std::pair<ebm::ExpressionRef, ebm::ExpressionRef>> insert_binary_op_cast(ConverterContext& ctx, ebm::BinaryOp bop, ebm::TypeRef dst_type, ebm::ExpressionRef left, ebm::ExpressionRef right) {
         MAYBE(kind, decide_binary_op_kind(bop));
         MAYBE(dst_type_obj, ctx.repository().get_type(dst_type));
@@ -1053,6 +1212,18 @@ namespace ebmgen {
                     left = left_casted;
                     right = right_casted;
                 }
+                if (bop != ebm::BinaryOp::equal && bop != ebm::BinaryOp::not_equal) {
+                    // The members of an enum are ordered by their numbers; the enum type of many
+                    // languages has no order (rust, zig, swift, dart, kotlin).
+                    MAYBE(left_is_enum, is_enum_value(ctx, left));
+                    MAYBE(right_is_enum, is_enum_value(ctx, right));
+                    if (left_is_enum && right_is_enum) {
+                        MAYBE(left_number, enum_as_integer(ctx, left));
+                        MAYBE(right_number, enum_as_integer(ctx, right));
+                        left = left_number;
+                        right = right_number;
+                    }
+                }
             }
             else {
                 EBM_CAST(left_casted, dst_type, left_type, left);
@@ -1062,6 +1233,182 @@ namespace ebmgen {
             }
         }
         return std::make_pair(left, right);
+    }
+
+    // The two sides of a comparison of a signed and an unsigned integer. The VALUES are compared:
+    // `a == b` of an i8 -1 and a u8 255 is false (ADR 0064).
+    struct MixedSignOperands {
+        ebm::ExpressionRef signed_ref;
+        ebm::ExpressionRef unsigned_ref;
+        size_t signed_bits = 0;
+        size_t unsigned_bits = 0;  // 63 for a length, which is never more
+        ebm::TypeRef signed_type;
+        ebm::TypeRef unsigned_type;
+        std::optional<std::uint64_t> unsigned_literal;
+        bool signed_is_left = false;
+    };
+
+    static std::optional<std::uint64_t> int_literal_value(const ebm::ExpressionBody& body) {
+        if (auto v = body.int_value()) {
+            return v->value();
+        }
+        if (auto v = body.int64_value()) {
+            return *v;
+        }
+        return std::nullopt;
+    }
+
+    static expected<std::optional<MixedSignOperands>> get_mixed_sign_operands(ConverterContext& ctx, ebm::ExpressionRef left, ebm::ExpressionRef right) {
+        MixedSignOperands result;
+        size_t signed_count = 0;
+        for (auto ref : {left, right}) {
+            MAYBE(expr, ctx.repository().get_expression(ref));
+            const auto type_ref = expr.body.type;
+            const auto literal = int_literal_value(expr.body);
+            MAYBE(type, ctx.repository().get_type(type_ref));
+            const auto kind = type.body.kind;
+            if (kind != ebm::TypeKind::INT && kind != ebm::TypeKind::UINT && kind != ebm::TypeKind::USIZE) {
+                return std::nullopt;
+            }
+            const size_t bits = kind == ebm::TypeKind::USIZE ? 63 : type.body.size()->value();
+            if (bits == 0 || bits > 64) {
+                return std::nullopt;
+            }
+            // `200` in `a == 200` has the type of `a`, also if that is i8, which does not have the value
+            const bool beyond = kind == ebm::TypeKind::INT && literal && (*literal >> (bits - 1)) != 0;
+            if (kind == ebm::TypeKind::INT && !beyond) {
+                signed_count++;
+                result.signed_ref = ref;
+                result.signed_bits = bits;
+                result.signed_type = type_ref;
+                result.signed_is_left = get_id(ref) == get_id(left);
+                continue;
+            }
+            result.unsigned_ref = ref;
+            result.unsigned_bits = bits;
+            result.unsigned_type = type_ref;
+            result.unsigned_literal = literal;
+            if (beyond) {
+                EBMU_UINT_TYPE(unsigned_type, bits);
+                EBM_AST_EXPRESSION(literal_ref, get_int_literal_body, unsigned_type, *literal);
+                result.unsigned_ref = literal_ref;
+                result.unsigned_type = unsigned_type;
+            }
+        }
+        if (signed_count != 1) {
+            return std::nullopt;
+        }
+        return result;
+    }
+
+    static expected<ebm::TypeRef> get_signed_n_int(ConverterContext& ctx, size_t n) {
+        ebm::TypeBody typ;
+        typ.kind = ebm::TypeKind::INT;
+        MAYBE(bit_size, varint(n));
+        typ.size(bit_size);
+        EBMA_ADD_TYPE(type_ref, std::move(typ));
+        return type_ref;
+    }
+
+    // Compares a signed and an unsigned integer by their values. No integer type has the values of
+    // both an i64 and a u64, so there the signed side is tested for a negative value first.
+    static expected<ebm::ExpressionBody> compare_mixed_sign(ConverterContext& ctx, ebm::BinaryOp bop, ebm::TypeRef bool_type, const MixedSignOperands& operands) {
+        auto make = [&](ebm::ExpressionRef signed_side, ebm::ExpressionRef unsigned_side) {
+            return operands.signed_is_left ? make_binary_op(bop, bool_type, signed_side, unsigned_side)
+                                           : make_binary_op(bop, bool_type, unsigned_side, signed_side);
+        };
+        if (operands.unsigned_literal && (*operands.unsigned_literal >> (operands.signed_bits - 1)) == 0) {
+            EBM_AST_EXPRESSION(literal, get_int_literal_body, operands.signed_type, *operands.unsigned_literal);
+            return make(operands.signed_ref, literal);
+        }
+        if (operands.unsigned_bits < 64) {
+            size_t bits = 8;
+            while (bits < operands.signed_bits || bits < operands.unsigned_bits + 1) {
+                bits *= 2;
+            }
+            MAYBE(common, get_signed_n_int(ctx, bits));
+            EBM_CAST(signed_side, common, operands.signed_type, operands.signed_ref);
+            EBM_CAST(unsigned_side, common, operands.unsigned_type, operands.unsigned_ref);
+            return make(signed_side, unsigned_side);
+        }
+        // a negative value is less than every unsigned one
+        const bool if_negative = bop == ebm::BinaryOp::not_equal ||
+                                 (operands.signed_is_left ? bop == ebm::BinaryOp::less || bop == ebm::BinaryOp::less_or_eq
+                                                          : bop == ebm::BinaryOp::greater || bop == ebm::BinaryOp::greater_or_eq);
+        EBM_AST_EXPRESSION(zero, get_int_literal_body, operands.signed_type, 0);
+        EBM_AST_EXPRESSION(sign_test, make_binary_op, if_negative ? ebm::BinaryOp::less : ebm::BinaryOp::greater_or_eq, bool_type, operands.signed_ref, zero);
+        EBM_CAST(signed_side, operands.unsigned_type, operands.signed_type, operands.signed_ref);
+        EBMA_ADD_EXPR(compared, make(signed_side, operands.unsigned_ref));
+        return make_binary_op(if_negative ? ebm::BinaryOp::logical_or : ebm::BinaryOp::logical_and, bool_type, sign_test, compared);
+    }
+
+    // `-200` in `a > -200` has the type of `a`, also if that is i8, which does not have the value:
+    // both sides are compared in a wider type.
+    static expected<std::optional<ebm::ExpressionBody>> compare_with_too_small_literal(ConverterContext& ctx, ebm::BinaryOp bop, ebm::TypeRef bool_type, ebm::ExpressionRef left, ebm::ExpressionRef right) {
+        size_t bits = 0;
+        std::optional<std::uint64_t> magnitude[2];
+        ebm::TypeRef types[2];
+        for (size_t i = 0; i < 2; i++) {
+            MAYBE(expr, ctx.repository().get_expression(i == 0 ? left : right));
+            types[i] = expr.body.type;
+            const auto operand = expr.body.uop() && *expr.body.uop() == ebm::UnaryOp::minus_sign ? *expr.body.operand() : ebm::ExpressionRef{};
+            MAYBE(type, ctx.repository().get_type(types[i]));
+            if (type.body.kind != ebm::TypeKind::INT) {
+                return std::nullopt;
+            }
+            bits = std::max<size_t>(bits, type.body.size()->value());
+            if (!is_nil(operand)) {
+                MAYBE(literal, ctx.repository().get_expression(operand));
+                magnitude[i] = int_literal_value(literal.body);
+            }
+        }
+        auto too_small = [&](const std::optional<std::uint64_t>& m) {
+            return m && bits <= 64 && *m > (std::uint64_t(1) << (bits - 1));
+        };
+        if (bits == 0 || (!too_small(magnitude[0]) && !too_small(magnitude[1]))) {
+            return std::nullopt;
+        }
+        const auto largest = std::max(magnitude[0].value_or(0), magnitude[1].value_or(0));
+        size_t wide = 8;
+        while (wide < 64 && (wide <= bits || largest > (std::uint64_t(1) << (wide - 1)))) {
+            wide *= 2;
+        }
+        if (largest > (std::uint64_t(1) << (wide - 1))) {
+            return unexpect_error("the constant -{} is less than every value of a signed 64 bit integer", largest);
+        }
+        MAYBE(common, get_signed_n_int(ctx, wide));
+        auto side = [&](size_t i, ebm::ExpressionRef ref) -> expected<ebm::ExpressionRef> {
+            if (magnitude[i]) {
+                EBM_AST_EXPRESSION(literal, get_int_literal_body, common, *magnitude[i]);
+                EBM_UNARY_OP(negative, ebm::UnaryOp::minus_sign, common, literal);
+                return negative;
+            }
+            EBM_CAST(casted, common, types[i], ref);
+            return casted;
+        };
+        MAYBE(l, side(0, left));
+        MAYBE(r, side(1, right));
+        return make_binary_op(bop, bool_type, l, r);
+    }
+
+    expected<ebm::ExpressionRef> add_binary_op(ConverterContext& ctx, ebm::BinaryOp bop, ebm::TypeRef type, ebm::ExpressionRef left, ebm::ExpressionRef right) {
+        MAYBE(kind, decide_binary_op_kind(bop));
+        if (kind == ebm::BinaryOpKind::COMPARISON) {
+            MAYBE(widened, compare_with_too_small_literal(ctx, bop, type, left, right));
+            if (widened) {
+                EBMA_ADD_EXPR(ref, std::move(*widened));
+                return ref;
+            }
+            MAYBE(mixed, get_mixed_sign_operands(ctx, left, right));
+            if (mixed) {
+                MAYBE(compared, compare_mixed_sign(ctx, bop, type, *mixed));
+                EBMA_ADD_EXPR(ref, std::move(compared));
+                return ref;
+            }
+        }
+        MAYBE(casted, insert_binary_op_cast(ctx, bop, type, left, right));
+        EBMA_ADD_EXPR(ref, make_binary_op(bop, type, casted.first, casted.second));
+        return ref;
     }
 
     // The result of a comparison of two constants of which one is negative. No integer type fits
@@ -1139,6 +1486,35 @@ namespace ebmgen {
         MAYBE(bop, convert_binary_op(node->op));
         if (bop == ebm::BinaryOp::div || bop == ebm::BinaryOp::mod) {
             MAYBE_VOID(checked, add_divisor_guard(ctx, node->right, right_ref));
+        }
+        MAYBE(bop_kind, decide_binary_op_kind(bop));
+        if (bop_kind == ebm::BinaryOpKind::COMPARISON) {
+            MAYBE(widened, compare_with_too_small_literal(ctx, bop, body.type, left_ref, right_ref));
+            if (widened) {
+                body = std::move(*widened);
+                return {};
+            }
+            MAYBE(mixed, get_mixed_sign_operands(ctx, left_ref, right_ref));
+            if (mixed) {
+                const auto constant = evaluate_constant(mixed->signed_is_left ? node->left : node->right);
+                if (mixed->unsigned_bits == 64 && constant && *constant < 0) {
+                    // a constant that is negative cannot be converted to u64 in some languages
+                    const bool less = bop == ebm::BinaryOp::less || bop == ebm::BinaryOp::less_or_eq;
+                    const bool greater = bop == ebm::BinaryOp::greater || bop == ebm::BinaryOp::greater_or_eq;
+                    body.kind = ebm::ExpressionKind::LITERAL_BOOL;
+                    body.bool_value(bop == ebm::BinaryOp::not_equal || (mixed->signed_is_left ? less : greater));
+                    return {};
+                }
+                const auto& signed_node = mixed->signed_is_left ? node->left : node->right;
+                MAYBE(compared, compare_mixed_sign(ctx, bop, body.type, *mixed));
+                if (compared.bop() && (*compared.bop() == ebm::BinaryOp::logical_and || *compared.bop() == ebm::BinaryOp::logical_or) &&
+                    may_have_effect(signed_node)) {
+                    return unexpect_error("{}:{}: the comparison of a signed and an unsigned 64 bit integer uses the signed one twice, and it reads the stream or changes a field; put it into a variable first",
+                                          ctx.state().get_source_file(node->loc.file), node->loc.line);
+                }
+                body = std::move(compared);
+                return {};
+            }
         }
         MAYBE(casted, insert_binary_op_cast(ctx, bop, body.type, left_ref, right_ref));
         if (bop == ebm::BinaryOp::div) {
@@ -1364,9 +1740,24 @@ namespace ebmgen {
             }
             return {};
         }
+        MAYBE(is_float_cast, convert_float_cast(node, body));
+        if (is_float_cast) {
+            return {};
+        }
         body.kind = ebm::ExpressionKind::TYPE_CAST;
         EBMA_CONVERT_EXPRESSION(source_expr_ref, node->arguments[0]);
         EBMA_CONVERT_TYPE(source_expr_type_ref, node->arguments[0]->expr_type);
+        {
+            MAYBE(common, cast_to_common_type(ctx, source_expr_ref, source_expr_type_ref));
+            MAYBE(common_type, ctx.repository().get_type(common.second));
+            MAYBE(target_type, ctx.repository().get_type(body.type));
+            auto common_size = common_type.body.size();
+            auto target_size = target_type.body.size();
+            if (common_size && target_size && target_size->value() < common_size->value()) {
+                source_expr_ref = common.first;
+                source_expr_type_ref = common.second;
+            }
+        }
         ebm::TypeCastDesc type_cast;
         type_cast.source_expr = source_expr_ref;
         type_cast.from_type = source_expr_type_ref;
@@ -1399,6 +1790,28 @@ namespace ebmgen {
     }
 
     expected<void> ExpressionConverter::convert_expr_impl(const std::shared_ptr<ast::IOOperation>& node, ebm::ExpressionBody& body) {
+        switch (node->method) {
+            case ast::IOMethod::input_get:
+            case ast::IOMethod::input_peek:
+            case ast::IOMethod::input_offset:
+            case ast::IOMethod::input_bit_offset:
+            case ast::IOMethod::input_remain:
+            case ast::IOMethod::output_put: {
+                if (!ctx.state().get_format_encode_decode(ctx.state().get_current_node())) {
+                    std::string name = ast::to_string(node->method);  // input_bit_offset for input.bit_offset
+                    if (auto separator = name.find('_'); separator != std::string::npos) {
+                        name[separator] = '.';
+                    }
+                    return unexpect_error(
+                        "{} in a function that is not in a format is not supported: the function has no input or output; "
+                        "move the function into the format, or give it the value as an argument",
+                        name);
+                }
+                break;
+            }
+            default:
+                break;
+        }
         switch (node->method) {
             case ast::IOMethod::input_get:
             case ast::IOMethod::input_peek: {
@@ -1737,6 +2150,55 @@ namespace ebmgen {
         return joined;
     }
 
+    // Whether the types are the same as written: also the sign and the byte order. This is the rule
+    // of nast (`equivalent`); ast::tool::equal_type takes i8 and u8, or ul16 and u16, as the same.
+    static bool same_written_type(std::shared_ptr<ast::Type> a, std::shared_ptr<ast::Type> b) {
+        auto unwrap = [](std::shared_ptr<ast::Type> t) {
+            while (auto ident = ast::as<ast::IdentType>(t)) {
+                auto base = ident->base.lock();
+                if (!base) {
+                    break;
+                }
+                t = base;
+            }
+            return t;
+        };
+        a = unwrap(a);
+        b = unwrap(b);
+        if (!a || !b || a->node_type != b->node_type) {
+            return false;
+        }
+        if (a == b) {
+            return true;
+        }
+        if (auto x = ast::as<ast::IntType>(a)) {
+            auto y = ast::as<ast::IntType>(b);
+            return x->bit_size == y->bit_size && x->is_signed == y->is_signed && x->endian == y->endian;
+        }
+        if (auto x = ast::as<ast::FloatType>(a)) {
+            auto y = ast::as<ast::FloatType>(b);
+            return x->bit_size == y->bit_size && x->endian == y->endian;
+        }
+        if (auto x = ast::as<ast::EnumType>(a)) {
+            return x->base.lock() == ast::as<ast::EnumType>(b)->base.lock();
+        }
+        if (auto x = ast::as<ast::ArrayType>(a)) {
+            auto y = ast::as<ast::ArrayType>(b);
+            if (!same_written_type(x->element_type, y->element_type)) {
+                return false;
+            }
+            if (x->length_value || y->length_value) {
+                return x->length_value == y->length_value;
+            }
+            auto to_the_end = [](const std::shared_ptr<ast::Expr>& length) {
+                auto range = ast::as<ast::Range>(strip_paren(length));
+                return range && !range->start && !range->end;
+            };
+            return (to_the_end(x->length) && to_the_end(y->length)) || same_ast(x->length, y->length);
+        }
+        return ast::as<ast::BoolType>(a) != nullptr;
+    }
+
     expected<void> ExpressionConverter::convert_expr_impl(const std::shared_ptr<ast::Available>& node, ebm::ExpressionBody& body) {
         body.kind = ebm::ExpressionKind::AVAILABLE;
         // Look at the AST shape BEFORE EBM conversion: bare `available(field)`
@@ -1773,6 +2235,12 @@ namespace ebmgen {
                 }
             }
         }
+        // The answer would always be false, so it is a mistake
+        auto no_such_type = [&]() {
+            return unexpect_error("{}:{}: available(...) asks for a type that the field never has; write the type as it is in the declaration, with its sign and byte order",
+                                  ctx.state().get_source_file(node->loc.file), node->loc.line);
+        };
+        bool found_type = false;
         EBMU_BOOL_TYPE(bool_type);
         EBM_BOOL_LITERAL(true_, true);
         EBM_BOOL_LITERAL(false_, false);
@@ -1804,7 +2272,11 @@ namespace ebmgen {
                     }
                     auto then = false_;
                     if (auto field = ast::as<ast::Field>(c->field.lock())) {
-                        then = true_;
+                        // `available(x, u8)` asks for the branches where x is a u8
+                        if (!node->expected_type || same_written_type(field->field_type, node->expected_type)) {
+                            then = true_;
+                            found_type = true;
+                        }
                         if (ast::as<ast::UnionType>(field->field_type)) {
                             MAYBE(nested_expr, lower_union(ast::cast_to<ast::UnionType>(field->field_type)));
                             then = nested_expr;
@@ -1833,8 +2305,14 @@ namespace ebmgen {
             else {
                 MAYBE_VOID(ok, make_lowered_expr());
             }
+            if (node->expected_type && !found_type) {
+                return no_such_type();
+            }
         }
         else {
+            if (node->expected_type && !same_written_type(node->target->expr_type, node->expected_type)) {
+                return no_such_type();
+            }
             EBM_BOOL_LITERAL(result, true);
             body.lowered_expr(ebm::LoweredExpressionRef{result});
         }
@@ -1864,6 +2342,10 @@ namespace ebmgen {
             return std::optional<std::vector<ebm::StatementRef>>{};
         }
         MAYBE(wid, fe.body.id());
+        // the body of the function can be in the middle of its conversion, or postponed
+        if (auto declared = ctx.state().get_function_params(from_weak(wid))) {
+            return std::optional<std::vector<ebm::StatementRef>>{*declared};
+        }
         MAYBE(fst, ctx.repository().get_statement(from_weak(wid)));
         if (fst.body.kind != ebm::StatementKind::FUNCTION_DECL) {
             return std::optional<std::vector<ebm::StatementRef>>{};

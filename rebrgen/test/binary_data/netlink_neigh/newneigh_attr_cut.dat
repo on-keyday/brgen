@@ -1,0 +1,11 @@
+# failure: an RTM_NEWNEIGH message whose NDA_DST attribute says 8 octets where the message has 6 left
+22 00 00 00 # nlmsg_len 34
+1c 00 # nlmsg_type RTM_NEWNEIGH (28)
+00 00 # nlmsg_flags
+01 00 00 00 # nlmsg_seq 1
+00 00 00 00 # nlmsg_pid 0
+02 00 00 00 # ndm_family AF_INET, pads
+02 00 00 00 # ndm_ifindex 2
+02 00 00 01 # ndm_state, ndm_flags, ndm_type
+08 00 01 00 # nla_len 8, NDA_DST (1)
+c0 00 # 2 of the 4 octets of the address

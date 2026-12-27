@@ -1,0 +1,2 @@
+8e3c960c5eed0001a637d22d  # common header, checksum: CRC32c
+0700000c0000000c00000000  # SHUTDOWN with length 12; 3.3.8: set to 8
