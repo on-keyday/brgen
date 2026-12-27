@@ -2904,20 +2904,25 @@ namespace {
         // `input.align`: 次の境界までの padding を読む / 書く。field は読んだ padding の
         // バイト列 (長さは位置で決まる)。書くときは field の先頭から padding の長さだけ
         // 書き、足りない分は 0 で埋める (呼ぶ側は padding の長さを知らなくてよい)。
+        // 長い分は黙って捨てずに失敗する (ADR 0051)。
         expected<void> align_padding(Node<Field> f, std::uint64_t unit) {
             auto pad = p.names.of(derived_name("pad", f));
             w.writeln("const ", pad, " = (", std::to_string(unit), " - ", position(), " % ", std::to_string(unit), ") % ", std::to_string(unit), ";");
+            bool named = !name_of(a, f).empty();
+            if (named && (mode == Mode::count || mode == Mode::write)) {
+                MAYBE(t, p.expr(lowering::field_ref(lc, f)));
+                block("if (" + t.text + ".length > " + pad + ")", p.fail("length of " + std::string(name_of(a, f)) + " is longer than the padding"));
+            }
             if (mode == Mode::count) {
                 w.writeln("c.n += ", pad, ";");
                 return {};
             }
-            bool named = !name_of(a, f).empty();
             if (mode == Mode::write) {
                 room(pad);
                 w.writeln("w.buf.fill(0, w.off, w.off + ", pad, ");");
                 if (named) {
                     MAYBE(t, p.expr(lowering::field_ref(lc, f)));
-                    w.writeln("w.buf.set(", t.text, ".subarray(0, ", pad, "), w.off);");
+                    w.writeln("w.buf.set(", t.text, ", w.off);");
                 }
                 w.writeln("w.off += ", pad, ";");
                 return {};

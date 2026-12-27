@@ -3158,7 +3158,7 @@ namespace {
         // `input.align`: 次の境界までの padding を読む / 書く。unit はバイト。
         // field は []uint8 で、読んだ padding の長さを持つ。書くときは field の先頭から
         // padding の長さだけ書き、足りない分は 0 で埋める (呼ぶ側は padding の長さを
-        // 知らなくてよい。nast2ts と同じ)。
+        // 知らなくてよい)。長い分は黙って捨てずに失敗する (ADR 0051)。nast2ts と同じ。
         expected<void> align_padding(Node<Field> f, std::uint64_t unit) {
             auto at = position();
             if (at.empty()) {
@@ -3171,14 +3171,17 @@ namespace {
             else {
                 w.writeln(pad, " := ", std::format("({} - ({})%{}) % {}", unit, at, unit, unit));
             }
-            if (mode == Mode::count) {
-                w.writeln("out += ", pad);
-                return {};
-            }
             std::string t;
             if (!name_of(a, f).empty()) {
                 MAYBE(text, p.expr(lowering::field_ref(lc, f)));
                 t = text;
+            }
+            if (!t.empty() && (mode == Mode::count || mode == Mode::append)) {
+                block("if len(" + t + ") > " + pad, p.fail(assert_error("length of " + std::string(name_of(a, f)) + " is at most the padding")));
+            }
+            if (mode == Mode::count) {
+                w.writeln("out += ", pad);
+                return {};
             }
             if (mode == Mode::append) {
                 auto zero = p.names.of(derived_name("zero", f));
