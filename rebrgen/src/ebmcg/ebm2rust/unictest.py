@@ -39,20 +39,38 @@ def build_tokio(deps_dir: pathlib.Path):
             env={**os.environ, "CARGO_INCREMENTAL": "0"},
         )
         rlib = None
+        # cargo says where each crate is: the directory is not the same in every environment
+        dirs = []
         for line in (result.stdout or "").splitlines():
             if not line.startswith("{"):
                 continue
             message = json.loads(line)
-            if message.get("reason") == "compiler-artifact" and message["target"]["name"] == "tokio":
+            if message.get("reason") != "compiler-artifact":
+                continue
+            dirs += [str(pathlib.Path(f).parent) for f in message["filenames"]]
+            if message["target"]["name"] == "tokio":
                 rlib = next((f for f in message["filenames"] if f.endswith(".rlib")), None)
-        if result.returncode == 0 and rlib is None:
+        if result.returncode != 0:
+            return result
+        if rlib is None:
             return subprocess.CompletedProcess(result.args, 1, "", "no rlib of tokio in the output of cargo\n" + (result.stderr or ""))
-        return subprocess.CompletedProcess(result.args, result.returncode, rlib or "", result.stderr or "")
+        link = [arg for d in dict.fromkeys(dirs) for arg in ("-L", f"dependency={d}")] + ["--extern", f"tokio={rlib}"]
+        # every format of the run would fail in the same way: try the arguments here, and show the artifacts
+        (deps_dir / "probe.rs").write_text("pub use tokio::io::AsyncReadExt;\n", encoding="utf-8")
+        probe = subprocess.run(
+            ["rustc", "--edition=2021", "--crate-type", "lib", "--emit=metadata", "--out-dir", "target", "probe.rs", *link],
+            cwd=deps_dir, capture_output=True, text=True,
+        )
+        if probe.returncode != 0:
+            return subprocess.CompletedProcess(
+                probe.args, 1, "", f"tokio was built but cannot be linked\n{probe.stderr}\nrustc {link}\n{result.stdout}"
+            )
+        return subprocess.CompletedProcess(result.args, 0, json.dumps(link), "")
 
     result = unictest_compile.compile_once(deps_dir, compile_deps)
     if result.returncode != 0:
         return result
-    return ["-L", f"dependency={deps_dir / 'target' / 'debug' / 'deps'}", "--extern", f"tokio={result.stdout}"]
+    return json.loads(result.stdout)
 
 
 def main():
