@@ -220,6 +220,9 @@ DEFINE_VISITOR(entry_before) {
         auto name = ctx.identifier();
         MAYBE(struct_members, struct_union_members(ctx, ctx.field_decl.field_type));
         MAYBE(type_str_val, ctx.visit(ctx.field_decl.field_type));
+        if (is_whole_input_field(ctx, ctx.item_id)) {
+            type_str_val = Result("Any");
+        }
         return CODELINE(SEPARATED(CODELINE(), struct_members.size(), [&](size_t n) { return std::move(struct_members[n].second.to_writer()); }),
                         name, ": \"", type_str_val.to_writer(), "\"");
     };
@@ -346,6 +349,64 @@ def _bgn_remaining(stream):
 
 )");
         }
+        if (ctx.config().needs_whole_input) {
+            w.write_unformatted(R"(class _BgnWholeReader:
+    """A stream that cannot seek, with every byte that was read from it kept in memory."""
+    def __init__(self, stream):
+        self.stream = stream
+        self.data = bytearray()
+        self.position = 0
+    def fill(self, size=None):
+        """Reads until size bytes are known, or all bytes; returns how many are."""
+        while size is None or builtins.len(self.data) < size:
+            limit = 1 << 16
+            part = self.stream.read(limit if size is None else min(size - builtins.len(self.data), limit))
+            if not part:
+                break
+            self.data += part
+        return builtins.len(self.data)
+    def seekable(self):
+        return True
+    def tell(self):
+        return self.position
+    def seek(self, offset, whence=0):
+        if whence == 1:
+            offset += self.position
+        elif whence == 2:
+            offset += self.fill()
+        self.position = offset
+        return offset
+    def read(self, size=-1):
+        end = self.fill(None if size is None or size < 0 else self.position + size)
+        if size is not None and size >= 0:
+            end = min(end, self.position + size)
+        data = bytes(self.data[self.position:end])
+        self.position += builtins.len(data)
+        return data
+    def peek(self, size=1):
+        data = self.read(size)
+        self.position -= builtins.len(data)
+        return data
+
+def _bgn_read_at(whole, offset, size=None):
+    """Reads size bytes, or all up to the end, at offset from where decode was called. The position stays."""
+    stream, start = whole
+    current = stream.tell()
+    position = start + offset
+    if offset < 0 or (size is not None and size < 0):
+        raise EOFError(f"subrange out of the input: {size} bytes at offset {offset}")
+    try:
+        needed = position + (size or 0)
+        end = stream.fill(needed) if isinstance(stream, _BgnWholeReader) else stream.seek(0, 2)
+        if needed > end:
+            raise EOFError(f"subrange out of the input: {size or 0} bytes at offset {offset}, but the input has {end - start}")
+        stream.seek(position)
+        return stream.read() if size is None else _bgn_read_exact(stream, size)
+    finally:
+        stream.seek(current)
+
+)");
+        }
         if (ctx.config().needs_peek_reader || ctx.config().needs_remaining_helper) {
             w.write_unformatted(R"(class _BgnPeekReader:
     """A stream that cannot seek, with bytes put back in front of it."""
@@ -399,6 +460,33 @@ def _bgn_remaining(stream):
         using namespace CODEGEN_NAMESPACE;
         MAYBE(name, get_identifier_layer_str(ctx, from_weak(ctx.id), "."));
         return Result(name);
+    };
+    config.subrange_offset_is_followed = true;
+    config.whole_input_init_wrapper = [](Context_Statement_ASSIGNMENT& ctx, Result runtime_state, std::string io_) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        ctx.config().needs_whole_input = true;
+        CodeWriter w;
+        w.writeln("# Some data is found by its offset, which can be before or after the current position. A stream");
+        w.writeln("# that cannot seek is read ahead to that data: afterwards it can be further than the last field.");
+        w.writeln("if not ", io_, ".seekable():");
+        w.indent_writeln(io_, " = _BgnWholeReader(", io_, ")");
+        w.writeln(runtime_state.to_writer(), ".whole_input = (", io_, ", ", io_, ".tell())");
+        return w;
+    };
+    config.sub_byte_range_at_offset_wrapper = [](Context_Statement_SUB_BYTE_RANGE& ctx, std::string io_, Result offset, std::optional<Result> length, Result do_io) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        CodeWriter w;
+        const std::string start = io_ + "_start";
+        w.write(io_, " = io.BytesIO(_bgn_read_at(runtime_state.whole_input, int(", offset.to_writer(), ")");
+        if (length) {
+            w.write(", int(", length->to_writer(), ")");
+        }
+        w.writeln("))");
+        w.writeln(start, " = runtime_state.offset");
+        w.writeln("runtime_state.offset = int(", offset.to_writer(), ")");
+        w.write(do_io.to_writer());
+        w.writeln("runtime_state.offset = ", start);
+        return w;
     };
     config.sub_byte_range_wrapper = [](Context_Statement_SUB_BYTE_RANGE& ctx, std::string io_, std::string parent_io_, Result length_str, Result do_io, bool track_offset) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
