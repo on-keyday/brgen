@@ -290,6 +290,16 @@ DEFINE_VISITOR(entry_before) {
     // a field or a getter of the format and one of a branch of a match have one name space (val, get, def)
     MAYBE_VOID(names, ebmcodegen::util::check_member_names(ctx, ebmcodegen::util::MemberFieldNames::shared_with_accessors));
     auto& config = ctx.config();
+    // a format named Any would hide scala.Any, which holds the value of a union
+    std::string any_type = "Any";
+    for (const auto& stmt : ctx.module().module().statements) {
+        if (stmt.body.kind != ebm::StatementKind::STRUCT_DECL && stmt.body.kind != ebm::StatementKind::ENUM_DECL) {
+            continue;
+        }
+        if (auto name = ctx.module().get_identifier(stmt.id); name && name->body.data == "Any") {
+            any_type = "scala.Any";
+        }
+    }
     // ENCODE_INT_RANGE: how Scala holds the value checked (Int up to 24 bits and Long above, both signed; u64 is the bit pattern of a Long)
     ctx.config().int_range_storage = [](Context_Statement_LENGTH_CHECK& lctx) -> expected<ebmcodegen::util::IntRangeStorage> {
         using namespace CODEGEN_NAMESPACE;
@@ -319,7 +329,7 @@ DEFINE_VISITOR(entry_before) {
     config.bool_false = "false";
     config.bool_type = "Boolean";
     config.void_type = "Unit";
-    config.meta_type_name = "Any";
+    config.meta_type_name = any_type;
     config.setter_status_ok = "true";
     config.setter_status_failure = "false";
     config.property_setter_return_type = "Boolean";
@@ -418,14 +428,14 @@ DEFINE_VISITOR(entry_before) {
     config.vector_type_wrapper = [](Context_Type_VECTOR& vctx) -> expected<Result> {
         return scala_array_type(vctx, vctx.element_type);
     };
-    config.variant_type_custom = [](Context_Type_VARIANT& vctx) -> expected<Result> {
+    config.variant_type_custom = [any_type](Context_Type_VARIANT& vctx) -> expected<Result> {
         if (is_nil(vctx.variant_desc.common_type)) {
-            return Result("Any");
+            return Result(any_type);
         }
         return pass;  // default resolves the common type
     };
-    config.struct_union_type_custom = [](Context_Type_STRUCT_UNION&) -> expected<Result> {
-        return Result("Any");
+    config.struct_union_type_custom = [any_type](Context_Type_STRUCT_UNION&) -> expected<Result> {
+        return Result(any_type);
     };
     config.struct_type_custom = [](Context_Type_STRUCT& sctx) -> expected<Result> {
         return scala_layer_name(sctx);
@@ -1398,7 +1408,7 @@ def toF16(value: Double): Float = {
     if (value != value || narrow.toDouble == value) f16ToFloat(floatToF16(narrow))
     else {
         val bits = java.lang.Float.floatToRawIntBits(narrow)
-        val below = if (Math.abs(narrow.toDouble) > Math.abs(value)) bits - 1 else bits
+        val below = if (java.lang.Math.abs(narrow.toDouble) > java.lang.Math.abs(value)) bits - 1 else bits
         f16ToFloat(floatToF16(java.lang.Float.intBitsToFloat(below | 1)))
     }
 }

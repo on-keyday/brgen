@@ -35,9 +35,12 @@ namespace CODEGEN_NAMESPACE {
         return reserved.contains(name);
     }
 
-    // BgnInput and BgnOutput, which are in every output, use these types of Scala
+    // The runtime in every output (BgnInput, BgnOutput, append) names these without a package: a
+    // format of the same name would hide them, and no output with it would compile. The other types
+    // of Scala that the code names are written with their package when a format has their name.
     inline bool is_type_of_every_output(const std::string& name) {
-        return name == "Array" || name == "Byte" || name == "Int" || name == "Long" || name == "Unit";
+        static const std::set<std::string> types = {"Array", "Boolean", "Byte", "Double", "Float", "Int", "Long", "System", "Unit"};
+        return types.contains(name);
     }
 }  // namespace CODEGEN_NAMESPACE
 
