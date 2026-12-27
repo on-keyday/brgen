@@ -1,0 +1,4 @@
+# input has no method of this name: it is not ignored
+format A:
+    x :u8
+    input.nosuch(3)

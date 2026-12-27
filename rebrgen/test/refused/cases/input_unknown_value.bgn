@@ -1,0 +1,5 @@
+# input has no member of this name: it is not a value
+format A:
+    x :u8
+    if input.nosuch == 1:
+        y :u8

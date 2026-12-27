@@ -3,7 +3,7 @@ for:
     if config.debug:
         trace()
     data = readfrom()
-    input.buffer = data
+    config.buffer = data
 
 
 

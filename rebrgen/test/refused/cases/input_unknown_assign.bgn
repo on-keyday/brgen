@@ -1,0 +1,4 @@
+# input has no member of this name: an assignment to it is not ignored
+format A:
+    x :u8
+    input.nosuch = 3
