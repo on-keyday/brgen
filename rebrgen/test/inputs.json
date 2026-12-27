@@ -6026,5 +6026,21 @@
         "source": "$WORK_DIR/../example/bgp.bgn",
         "failure_case": false,
         "hex": true
+    },
+    {
+        "name": "bgp_open_hold_time_3",
+        "binary": "$WORK_DIR/test/binary_data/bgp_open/hold_time_3.dat",
+        "format_name": "BGPPacket",
+        "source": "$WORK_DIR/../example/bgp.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "bgp_open_hold_time_2",
+        "binary": "$WORK_DIR/test/binary_data/bgp_open/hold_time_2.dat",
+        "format_name": "BGPPacket",
+        "source": "$WORK_DIR/../example/bgp.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]

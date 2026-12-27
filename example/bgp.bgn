@@ -25,6 +25,8 @@ format Open:
     version :u8
     as      :u16
     hold    :u16
+    # an implementation MUST reject Hold Time values of one or two seconds (RFC 4271 6.2)
+    hold != 1 && hold != 2
     id      :u32
     optlen  :u8
     options     :[..]BGPOption(input=input.subrange(optlen))
