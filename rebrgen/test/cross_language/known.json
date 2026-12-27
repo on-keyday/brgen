@@ -93,12 +93,6 @@
             "variants": ["python"]
         },
         {
-            "reason": "not decided yet: the rule for arithmetic that does not fit in the type of its operands, here items[k - 1] with k = 0: Go and C++ wrap k - 1 to 255 and stop at the check of the index, Python and TypeScript index with -1 and stop with an error of the language",
-            "source": "subrange_offset.bgn",
-            "kinds": ["crash"],
-            "variants": ["python", "ts", "ts-bigint"]
-        },
-        {
             "reason": "not decided yet: with --use-bigint, the value of an enum of more than 32 bits is a number (its members are a number or a bigint, by the type of each literal), and decode loses the bits above 2^53; encode gives other bytes",
             "source": "enum_order.bgn",
             "kinds": ["field values", "encoded bytes"],
