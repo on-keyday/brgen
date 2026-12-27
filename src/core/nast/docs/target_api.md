@@ -314,6 +314,12 @@ ADR 0049 のとおり、構文は Go、IO とエラーは C の形 (呼ぶ側の
    - 両立案: 案 A の型に、作者が付けた code を入れる欄を最初から用意しておく。
      案 B は後から足せる
 
+## 部分範囲の読み残し
+
+`input = input.subrange(n)` の field を読んだ後に n バイトの中が余っていれば、decode は失敗する
+(全言語で同じ)。入れ子、空の部分範囲、`[..]T` も同じ。余りを許す形式は、読む format の最後に
+`rest :[..]u8` と書いて受ける。試験は `testdata/values/subrange_rest`。
+
 ## 幅に入らない整数
 
 encode は、field の幅に入らない整数を失敗にする (EBM 側と同じ)。mask と shift の前に、共通の

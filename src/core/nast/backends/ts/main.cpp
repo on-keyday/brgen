@@ -2521,6 +2521,8 @@ namespace {
             if (!r) {
                 return r;
             }
+            // 読み残しは失敗。余りを許す形式は、最後に rest :[..]u8 と書いて受ける。
+            block(std::format("if ({}.off !== {}.end)", sub, sub), p.fail("data is left after the field in its subrange"));
             w.writeln(rd, ".off += ", nv, ";");
             ind.leave();
             w.writeln("}");

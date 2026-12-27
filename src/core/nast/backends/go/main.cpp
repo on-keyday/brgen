@@ -2522,6 +2522,10 @@ namespace {
                 return {};
             }
             w.writeln(nv, " := int(", n, ")");
+            // 読み残しは失敗。余りを許す形式は、最後に rest :[..]u8 と書いて受ける。
+            auto check_rest = [&] {
+                block("if *off != len(buf)", p.fail(std::format("errors.New({})", go_string(std::format("data is left after field \"{}\" in its subrange", where())))));
+            };
             // 部分範囲の中の位置は外から続ける (ADR 0038)。
             auto saved_base = base;
             auto inner_base = sub_base(f);
@@ -2536,6 +2540,7 @@ namespace {
                 base = inner_base;
                 MAYBE_VOID(r, inner());
                 base = saved_base;
+                check_rest();
                 w.writeln("*", outer, " += ", nv);
             }
             else {
@@ -2553,6 +2558,7 @@ namespace {
                 if (!r) {
                     return r;
                 }
+                check_rest();
             }
             ind.leave();
             w.writeln("}");
