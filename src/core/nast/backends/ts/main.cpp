@@ -1246,7 +1246,10 @@ namespace {
                         *x = Val{std::format("({} as {})", x->text, x->r.k == Repr::K::big ? "bigint" : "number"), x->r};
                     }
                 }
-                if (l.r.k == Repr::K::big || r.r.k == Repr::K::big) {
+                // number で正確に表せない定数は、number にすると必ず throw する。相手の値は表せて
+                // いるので、bigint で比べれば答えが出る。
+                auto too_wide = [](const Val& x) { return x.r.k == Repr::K::lit && x.r.value > max_safe; };
+                if (l.r.k == Repr::K::big || r.r.k == Repr::K::big || too_wide(l) || too_wide(r)) {
                     return Val{place(l, to_big(l), left_of(br->op)) + " " + op + " " + place(r, to_big(r), right_of(br->op)), boolr, br->op};
                 }
                 return Val{place(l, to_num(l), left_of(br->op)) + " " + op + " " + place(r, to_num(r), right_of(br->op)), boolr, br->op};

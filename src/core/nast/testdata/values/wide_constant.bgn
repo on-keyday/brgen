@@ -1,0 +1,21 @@
+# A 64-bit field is compared with a constant above 2^53. The value of the field fits in a
+# TypeScript number, so the comparison has an answer without --use-bigint.
+input.endian = config.endian.big
+
+format AtMost:
+    x :u64
+    x <= 0x7fffffffffffffff
+
+format Below:
+    x :u64
+    0xfffffffffffffff0 > x
+
+format Marker:
+    x :u64
+    if x == 0xffffffffffffffff:
+        y :u8
+    x != 0xfffffffffffffffe
+
+format AboveIt:
+    x :u64
+    x >= 0x20000000000001
