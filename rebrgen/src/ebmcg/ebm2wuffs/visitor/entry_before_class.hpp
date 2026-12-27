@@ -22,6 +22,7 @@
 #include "ebmcodegen/stub/make_visitor.hpp"
 #include "ebmcodegen/stub/util.hpp"
 #include <unordered_set>
+#include <wrap/cout.h>
 #include <cstdint>
 
 // Wuffs (Wrangling Untrusted File Formats Safely) is a memory-safe language
@@ -1777,11 +1778,13 @@ DEFINE_VISITOR(entry_before) {
         return w;
     };
 
-    // Wuffs has no growable vector / append. Emit a parseable placeholder.
+    // Wuffs has no growable vector / append: the element is not kept. The generated code says
+    // so to its reader, and the generator warns on stderr.
     config.append_visitor = [](Context_Statement_APPEND& actx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         MAYBE(target, actx.visit(actx.target));
-        return CODELINE("// TODO(ebm2wuffs): no growable vector; cannot append to ", target.to_string());
+        futils::wrap::cerr_wrap() << "ebm2wuffs: warning: Wuffs has no growable array: the elements of " << target.to_string() << " are not kept\n";
+        return CODELINE("// Wuffs has no growable array: the elements of ", target.to_string(), " are not kept");
     };
 
     // === IO: scalar integer fast path ===
@@ -2046,8 +2049,8 @@ DEFINE_VISITOR(entry_before) {
             bool scalar = ck && (*ck == ebm::TypeKind::UINT || *ck == ebm::TypeKind::INT ||
                                  *ck == ebm::TypeKind::BOOL || *ck == ebm::TypeKind::ENUM);
             if (!scalar) {
-                return CODELINE("// TODO(ebm2wuffs): non-scalar const ", std::string(cname),
-                                " has no Wuffs equivalent");
+                futils::wrap::cerr_wrap() << "ebm2wuffs: warning: Wuffs has no constant of this type: " << std::string(cname) << " is not written\n";
+                return CODELINE("// Wuffs has no constant of this type: ", std::string(cname), " is not written");
             }
             MAYBE(ctype, vctx.visit(vctx.var_decl.var_type));
             if (is_nil(vctx.var_decl.initial_value)) {
