@@ -33,21 +33,21 @@ format HeadTable:
     font_revision :FixPoint16
     check_sum_adjustment :u32
     magic_number :u32
+    # bit 15 first (OpenType head, flags)
     flags :format Flags:
         config.type = u16
-        reserved :u2
-        last_resort :u1
-        font_converted :u1
-        lossless :u1
-        apple_specified :u3
-        deprecated_field :u1
-        force_l_to_r :u1
-        vertical :u1
-        instructions_dependent :u1
-        force_ppm_to_integer :u1
-        left_side_bearing_zero :u1
-        y0_is_zero :u1
-        baseline_at_y0 :u1
+        reserved :u1                         # bit 15: reserved, set to 0
+        last_resort :u1                      # bit 14: Last Resort font
+        cleartype_optimized :u1              # bit 13: font optimized for ClearType
+        font_converted :u1                   # bit 12: font converted (produce compatible metrics)
+        lossless :u1                         # bit 11: font data is "lossless" after an optimizing transformation
+        unused_6_10 :u5                      # bits 6-10: not used in OpenType (legacy use on Apple platforms)
+        vertical :u1                         # bit 5: not used in OpenType (vertical layout on Apple platforms)
+        instructions_alter_advance_width :u1 # bit 4: instructions may alter advance width
+        force_ppm_to_integer :u1             # bit 3: force ppem to integer values
+        instructions_dependent :u1           # bit 2: instructions may depend on point size
+        left_side_bearing_zero :u1           # bit 1: left sidebearing point at x=0
+        baseline_at_y0 :u1                   # bit 0: baseline for font at y=0
     units_per_em :u16
     created :u64
     modified :u64
