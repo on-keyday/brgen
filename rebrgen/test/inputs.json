@@ -16154,5 +16154,37 @@
         "source": "$WORK_DIR/src/test/decode_start.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "cond_widened_first",
+        "binary": "$WORK_DIR/test/binary_data/cond_widened/first.dat",
+        "format_name": "CondWidened",
+        "source": "$WORK_DIR/src/test/cond_widened.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "cond_widened_second",
+        "binary": "$WORK_DIR/test/binary_data/cond_widened/second.dat",
+        "format_name": "CondWidened",
+        "source": "$WORK_DIR/src/test/cond_widened.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "cond_widened_last",
+        "binary": "$WORK_DIR/test/binary_data/cond_widened/last.dat",
+        "format_name": "CondWidened",
+        "source": "$WORK_DIR/src/test/cond_widened.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "cond_widened_last_short",
+        "binary": "$WORK_DIR/test/binary_data/cond_widened/last_short.dat",
+        "format_name": "CondWidened",
+        "source": "$WORK_DIR/src/test/cond_widened.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]

@@ -1218,7 +1218,13 @@ DEFINE_VISITOR(entry_before) {
         MAYBE(cond_str, ctx.visit(ctx.condition));
         MAYBE(then_str, ctx.visit(ctx.then));
         MAYBE(else_str, ctx.visit(ctx.else_));
-        return CODE("if ", tidy_condition_brace(cond_str.to_string()), " {", tidy_condition_brace(then_str.to_string()), "} else {", tidy_condition_brace(else_str.to_string()), "}");
+        // `{if a {b} else {c} as u32}`: a block that begins with `if` ends the expression after the
+        // last brace, so what is around another conditional keeps its parentheses.
+        auto arm = [&](ebm::ExpressionRef expr, const std::string& text) {
+            auto tidy = tidy_condition_brace(text);
+            return tidy.starts_with("if ") && !ctx.is(ebm::ExpressionKind::CONDITIONAL, expr) ? text : tidy;
+        };
+        return CODE("if ", tidy_condition_brace(cond_str.to_string()), " {", arm(ctx.then, then_str.to_string()), "} else {", arm(ctx.else_, else_str.to_string()), "}");
     };
     config.error_return_visitor = [](Context_Statement_ERROR_RETURN& ctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
