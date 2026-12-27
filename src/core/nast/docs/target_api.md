@@ -348,7 +348,10 @@ import した file の format にも効く。import した file に書いた物�
   外れない。Go は添字と同じく、式の前に確かめる (`check_reads`)。TS は `floatToInt()` が投げる。
   fn の中は、TS は RangeError、Go はまだ確かめない (失敗しうる fn の仕組みを待つ)。
 
-試験は `test/values_test.py` (`floats`、`float_arithmetic`)、`test/width_test.py`、`test/no_range_check_test.py`。
+- 浮動小数への変換 (`f32(x)`) は数の変換で、近い方 (真ん中は偶数) に 1 度だけ丸める。範囲を超える値の
+  扱いは決まっていない。f16 への変換は断り、f64 → f32 は Go では無限大、TS では断る。
+
+試験は `test/values_test.py` (`floats`、`float_arithmetic`、`float_conversion`)、`test/width_test.py`、`test/no_range_check_test.py`。
 
 ## 整数の割り算 (ADR 0056)
 

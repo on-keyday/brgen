@@ -1084,6 +1084,9 @@ namespace {
             if (to == "bool" && is_go_int(have)) {
                 return "(" + v + " != 0)";
             }
+            if (backend::codec::float_bits(a, c.ref(a)->type) == 16 && backend::codec::float_bits(a, value.ref(a)->type) != 16) {
+                return unexpect_loc_error(e, "conversion to f16 of a value that may not fit");
+            }
             if (to == "bool" && have.starts_with("float")) {
                 return unexpect_loc_error(e, "conversion of a floating point value to bool");
             }
