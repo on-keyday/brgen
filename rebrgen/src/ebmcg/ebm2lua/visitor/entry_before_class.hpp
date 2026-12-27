@@ -60,6 +60,8 @@ DEFINE_VISITOR(entry_before) {
     config.runtime_offset_add_prefix = "runtime_state.offset = runtime_state.offset + (";
     config.runtime_offset_add_suffix = ")";
     config.endof_struct_definition = "";
+    // the formats written inside a format become tables right after it
+    config.nested_types_after_class = true;
     config.endof_enum_definition = "";
     config.enum_member_separator = ",";
     config.enum_member_accessor = ".";

@@ -48,18 +48,22 @@
 */
 /*DO NOT EDIT ABOVE SECTION MANUALLY*/
 
-
 #include "../codegen.hpp"
 DEFINE_VISITOR(Statement_STRUCT_DECL_after) {
     using namespace CODEGEN_NAMESPACE;
-    // Formats written inside this one become tables right after it, like the other structs.
-    if (!ctx.result) {
+    // see nested_types_after_class of Visitor
+    if (!ctx.config().nested_types_after_class || !ctx.result) {
         return pass;
     }
+    auto& w = ctx.result->to_writer();
+    auto after = std::move(ctx.config().after_class);
+    ctx.config().after_class.clear();
+    for (auto& code : after) {
+        w.write_unformatted(code);
+    }
     MAYBE_VOID(nested, visit_nested_types(ctx, ctx.struct_decl, [&](auto& code) -> expected<void> {
-                   ctx.result->to_writer().write(code.to_writer());
+                   w.write(code.to_writer());
                    return {};
                }));
     return pass;
 }
-

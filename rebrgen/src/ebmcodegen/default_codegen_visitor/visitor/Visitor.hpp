@@ -75,6 +75,11 @@ std::string expression_statement_prefix = "";
 std::string expression_statement_suffix = "";
 bool expression_statement_multiline_as_is = false;
 std::string endof_struct_definition = "";
+// A class is not written inside another (Statement_STRUCT_DECL_after): if nested_types_after_class,
+// the code in after_class (e.g. the classes of the members of the union fields, which the language
+// pushes there) and then the formats written inside this one are written right after it.
+bool nested_types_after_class = false;
+std::vector<std::string> after_class;
 // If non-empty, replaces `end_block + endof_struct_definition` when closing a
 // struct body. Lets a backend use a delimiter distinct from the global block
 // close (e.g. ")" for Wuffs' `pub struct Name?( ... )` paren-delimited form).

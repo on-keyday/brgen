@@ -9,8 +9,6 @@
 
 // the variables declared outside of all functions
 std::unordered_set<std::uint64_t> global_variables;
-// the classes written after the class being written: those of the members of its union fields
-std::vector<std::string> after_class;
 // the names of the types and the functions of the file
 std::unordered_map<std::string, std::uint64_t> declared_names;
 // a member access is visited as a place to assign to: the field is not converted to a Long
