@@ -33,6 +33,14 @@ DEFINE_VISITOR(Expression_UNARY_OP) {
     if (op == ebm::OpCode::NOP) {
         return ebmgen::unexpect_error("unsupported unary operation: {}", to_string(ctx.uop));
     }
-    ctx.config().env.add_instruction({.op = op}, str_repr);
+    std::uint64_t scratch = 0;
+    if (ctx.get_field<"type.kind.optional">(ctx.operand) == ebm::TypeKind::FLOAT) {
+        if (ctx.uop != ebm::UnaryOp::minus_sign) {
+            return ebmgen::unexpect_error("unsupported unary operation on a floating point number: {}", to_string(ctx.uop));
+        }
+        MAYBE(width, floating_width(ctx, ctx.type));
+        scratch = floating_operands | operand_widths(width, 0);
+    }
+    ctx.config().env.add_instruction({.op = op}, str_repr, scratch);
     return Result{.str_repr = str_repr};
 }

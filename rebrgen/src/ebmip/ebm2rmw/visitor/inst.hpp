@@ -42,11 +42,33 @@ namespace ebm2rmw {
     constexpr std::uint64_t array_to_vector_flag = std::uint64_t(1) << 34;
     // pushes Env::byte_strings[lower 32 bits]
     constexpr std::uint64_t push_byte_string_flag = std::uint64_t(1) << 35;
+    // converts a floating point number; the first width is the one of the source
+    constexpr std::uint64_t float_conversion_flag = std::uint64_t(1) << 36;
+    constexpr std::uint64_t float_conversion_from_int = std::uint64_t(1) << 37;
+    constexpr std::uint64_t float_conversion_to_int = std::uint64_t(1) << 38;
+    constexpr std::uint64_t float_conversion_signed = std::uint64_t(1) << 39;  // the integer is signed
+
+    // the widths in bits of the operands and of the result
+    constexpr std::uint64_t operand_widths(std::uint64_t first, std::uint64_t second, std::uint64_t result = 0) {
+        return first << 8 | second << 16 | result << 24;
+    }
+
+    constexpr std::uint64_t first_width(std::uint64_t scratch) {
+        return scratch >> 8 & 0xff;
+    }
+
+    constexpr std::uint64_t second_width(std::uint64_t scratch) {
+        return scratch >> 16 & 0xff;
+    }
+
+    constexpr std::uint64_t result_width(std::uint64_t scratch) {
+        return scratch >> 24 & 0xff;
+    }
 
     // in the scratch of a binary operation
     constexpr std::uint64_t signed_operands = 1;     // a comparison, a division or a right shift of signed integers
     constexpr std::uint64_t elements_operands = 2;   // a comparison of the contents of arrays, vectors and strings
-    constexpr std::uint64_t floating_operands = 4;   // a comparison of floating point numbers
+    constexpr std::uint64_t floating_operands = 4;   // an operation on floating point numbers; with operand_widths, also in the scratch of a unary operation
 
     struct Instruction {
         ebm::Instruction instr;

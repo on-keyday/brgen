@@ -107,14 +107,27 @@ DEFINE_VISITOR(Expression_BINARY_OP) {
         if (!is_floating(ctx.left) || !is_floating(ctx.right)) {
             return ebmgen::unexpect_error("unsupported operation on a floating point number and an integer: {}", to_string(ctx.bop));
         }
+        MAYBE(left_type, ctx.get_field<"type">(ctx.left));
+        MAYBE(right_type, ctx.get_field<"type">(ctx.right));
+        MAYBE(left_width, floating_width(ctx, left_type));
+        MAYBE(right_width, floating_width(ctx, right_type));
+        const auto operands = floating_operands | operand_widths(left_width, right_width);
         switch (ctx.bop) {
+            case ebm::BinaryOp::add:
+            case ebm::BinaryOp::sub:
+            case ebm::BinaryOp::mul:
+            case ebm::BinaryOp::div: {
+                MAYBE(width, floating_width(ctx, ctx.type));
+                ctx.config().env.add_instruction({.op = op}, str_repr, operands | operand_widths(0, 0, width));
+                return Result{.str_repr = str_repr};
+            }
             case ebm::BinaryOp::equal:
             case ebm::BinaryOp::not_equal:
             case ebm::BinaryOp::less:
             case ebm::BinaryOp::less_or_eq:
             case ebm::BinaryOp::greater:
             case ebm::BinaryOp::greater_or_eq:
-                ctx.config().env.add_instruction({.op = op}, str_repr, floating_operands);
+                ctx.config().env.add_instruction({.op = op}, str_repr, operands);
                 return Result{.str_repr = str_repr};
             default:
                 return ebmgen::unexpect_error("unsupported operation on floating point numbers: {}", to_string(ctx.bop));

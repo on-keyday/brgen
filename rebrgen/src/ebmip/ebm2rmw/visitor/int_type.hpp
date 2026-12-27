@@ -1,6 +1,7 @@
 /*license*/
 #pragma once
 #include "../codegen.hpp"
+#include "floating.hpp"
 
 namespace ebm2rmw {
     // Makes the top of the stack a value of the type, if it is an integer type of a
@@ -31,5 +32,16 @@ namespace ebm2rmw {
             return false;
         }
         return add_int_type(ctx, expr->body.type);
+    }
+
+    // The width in bits of a floating point type that the interpreter can hold.
+    template <class Context>
+    ebmgen::expected<std::uint64_t> floating_width(Context&& ctx, ebm::TypeRef type_ref) {
+        MAYBE(type, ctx.get(type_ref));
+        auto size = type.body.size();
+        if (type.body.kind != ebm::TypeKind::FLOAT || !size || !is_floating_width(size->value())) {
+            return ebmgen::unexpect_error("not a floating point type of 16, 32 or 64 bits");
+        }
+        return size->value();
     }
 }  // namespace ebm2rmw

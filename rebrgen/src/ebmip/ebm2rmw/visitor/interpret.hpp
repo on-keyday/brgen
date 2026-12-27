@@ -14,6 +14,7 @@
 #include "ebm/extended_binary_module.hpp"
 #include "ebmgen/common.hpp"
 #include "inst.hpp"
+#include "floating.hpp"
 #include "ebmcodegen/stub/ops_macros.hpp"
 #include "layout.hpp"
 #include "number/hex/bin2hex.h"
@@ -401,39 +402,12 @@ namespace ebm2rmw {
             return futils::view::wvec(bytes_arena[index - 1]);
         }
 
-        static double half_to_double(std::uint16_t bits) {
-            const int exponent = (bits >> 10) & 0x1f;
-            const double fraction = bits & 0x3ff;
-            double magnitude = 0;
-            if (exponent == 0x1f) {
-                magnitude = fraction == 0 ? std::numeric_limits<double>::infinity() : std::numeric_limits<double>::quiet_NaN();
+        static ebmgen::expected<double> floating_of(Value& value, std::uint64_t width) {
+            value.as_int();
+            if (!std::holds_alternative<std::uint64_t>(value.value)) {
+                return ebmgen::unexpect_error("the operand is not a floating point number");
             }
-            else if (exponent == 0) {
-                magnitude = std::ldexp(fraction, -24);  // zero or subnormal
-            }
-            else {
-                magnitude = std::ldexp(1024 + fraction, exponent - 25);
-            }
-            return (bits & 0x8000) ? -magnitude : magnitude;
-        }
-
-        static ebmgen::expected<double> floating_of(Value& value) {
-            value.unref();
-            auto obj = std::get_if<ObjectRef>(&value.value);
-            if (!obj) {
-                return ebmgen::unexpect_error("the operand is not a floating point field");
-            }
-            MAYBE(bits, decode_uint64(*obj));
-            switch (obj->raw_object.size()) {
-                case 2:
-                    return half_to_double(std::uint16_t(bits));
-                case 4:
-                    return std::bit_cast<float>(std::uint32_t(bits));
-                case 8:
-                    return std::bit_cast<double>(bits);
-                default:
-                    return ebmgen::unexpect_error("unsupported size of a floating point number: {}", obj->raw_object.size());
-            }
+            return floating_from_bits(std::get<std::uint64_t>(value.value), width);
         }
 
        private:
@@ -774,9 +748,26 @@ namespace ebm2rmw {
                             return {};
                         }
                         if (instr.scratch & floating_operands) {
-                            MAYBE(l, floating_of(left));
-                            MAYBE(r, floating_of(right));
+                            MAYBE(l, floating_of(left, first_width(instr.scratch)));
+                            MAYBE(r, floating_of(right, second_width(instr.scratch)));
                             using enum ebm::BinaryOp;
+                            // a double has more than twice the bits of the narrower types, so rounding its result again is exact
+                            auto number = [&](double result) {
+                                stack_push(Value{floating_to_bits(result, result_width(instr.scratch))});
+                                return ebmgen::expected<void>{};
+                            };
+                            switch (*bop) {
+                                case add:
+                                    return number(l + r);
+                                case sub:
+                                    return number(l - r);
+                                case mul:
+                                    return number(l * r);
+                                case div:
+                                    return number(l / r);
+                                default:
+                                    break;
+                            }
                             const bool result = *bop == equal        ? l == r
                                                 : *bop == not_equal  ? l != r
                                                 : *bop == less       ? l < r
@@ -841,6 +832,10 @@ namespace ebm2rmw {
                                 return ebmgen::unexpect_error("unary operation operand must be an integer");
                             }
                             auto val = std::get<std::uint64_t>(operand.value);
+                            if (instr.scratch & floating_operands) {  // a minus sign; also of a zero and a NaN
+                                stack_push(Value{val ^ std::uint64_t(1) << (first_width(instr.scratch) - 1)});
+                                return ebmgen::expected<void>{};
+                            }
                             auto result = op(val);
                             stack_push(Value{result});
                             return ebmgen::expected<void>{};
@@ -896,6 +891,21 @@ namespace ebm2rmw {
                                 return ebmgen::unexpect_error("a cast to an integer type needs an integer: {}", instr.str_repr);
                             }
                             stack_push(Value{to_int_type(std::get<std::uint64_t>(value.value), instr.scratch)});
+                        }
+                        if (instr.scratch & float_conversion_flag) {
+                            if (stack.empty()) [[unlikely]] {
+                                return ebmgen::unexpect_error("stack underflow on a conversion of a floating point number");
+                            }
+                            auto value = stack_pop();
+                            value.as_int();
+                            if (!std::holds_alternative<std::uint64_t>(value.value)) [[unlikely]] {
+                                return ebmgen::unexpect_error("a conversion of a floating point number needs a number: {}", instr.str_repr);
+                            }
+                            auto converted = convert_floating(std::get<std::uint64_t>(value.value), instr.scratch);
+                            if (!converted) {
+                                return ebmgen::unexpect_error("the floating point number does not fit in the integer type: {}", instr.str_repr);
+                            }
+                            stack_push(Value{*converted});
                         }
                         break;
                     case ebm::OpCode::PUSH_SUB_INPUT: {
