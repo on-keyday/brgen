@@ -6354,5 +6354,165 @@
         "source": "$WORK_DIR/../example/ip.bgn",
         "failure_case": false,
         "hex": true
+    },
+    {
+        "name": "subrange_rest_fixed_exact",
+        "binary": "$WORK_DIR/test/binary_data/subrange_rest/fixed_exact.dat",
+        "format_name": "RestFixed",
+        "source": "$WORK_DIR/src/test/subrange_rest.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "subrange_rest_fixed_rest",
+        "binary": "$WORK_DIR/test/binary_data/subrange_rest/fixed_rest.dat",
+        "format_name": "RestFixed",
+        "source": "$WORK_DIR/src/test/subrange_rest.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "subrange_rest_fixed_empty",
+        "binary": "$WORK_DIR/test/binary_data/subrange_rest/fixed_empty.dat",
+        "format_name": "RestFixed",
+        "source": "$WORK_DIR/src/test/subrange_rest.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "subrange_rest_received_none",
+        "binary": "$WORK_DIR/test/binary_data/subrange_rest/received_none.dat",
+        "format_name": "RestReceived",
+        "source": "$WORK_DIR/src/test/subrange_rest.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "subrange_rest_received_one",
+        "binary": "$WORK_DIR/test/binary_data/subrange_rest/received_one.dat",
+        "format_name": "RestReceived",
+        "source": "$WORK_DIR/src/test/subrange_rest.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "subrange_rest_nested_exact",
+        "binary": "$WORK_DIR/test/binary_data/subrange_rest/nested_exact.dat",
+        "format_name": "RestNested",
+        "source": "$WORK_DIR/src/test/subrange_rest.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "subrange_rest_nested_inner",
+        "binary": "$WORK_DIR/test/binary_data/subrange_rest/nested_inner.dat",
+        "format_name": "RestNested",
+        "source": "$WORK_DIR/src/test/subrange_rest.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "subrange_rest_nested_outer",
+        "binary": "$WORK_DIR/test/binary_data/subrange_rest/nested_outer.dat",
+        "format_name": "RestNested",
+        "source": "$WORK_DIR/src/test/subrange_rest.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "subrange_rest_arm_one",
+        "binary": "$WORK_DIR/test/binary_data/subrange_rest/arm_one.dat",
+        "format_name": "RestInArm",
+        "source": "$WORK_DIR/src/test/subrange_rest.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "subrange_rest_arm_one_rest",
+        "binary": "$WORK_DIR/test/binary_data/subrange_rest/arm_one_rest.dat",
+        "format_name": "RestInArm",
+        "source": "$WORK_DIR/src/test/subrange_rest.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "subrange_rest_arm_two",
+        "binary": "$WORK_DIR/test/binary_data/subrange_rest/arm_two.dat",
+        "format_name": "RestInArm",
+        "source": "$WORK_DIR/src/test/subrange_rest.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "subrange_rest_arm_two_rest",
+        "binary": "$WORK_DIR/test/binary_data/subrange_rest/arm_two_rest.dat",
+        "format_name": "RestInArm",
+        "source": "$WORK_DIR/src/test/subrange_rest.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "subrange_rest_arm_other",
+        "binary": "$WORK_DIR/test/binary_data/subrange_rest/arm_other.dat",
+        "format_name": "RestInArm",
+        "source": "$WORK_DIR/src/test/subrange_rest.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "subrange_rest_array_exact",
+        "binary": "$WORK_DIR/test/binary_data/subrange_rest/array_exact.dat",
+        "format_name": "RestArray",
+        "source": "$WORK_DIR/src/test/subrange_rest.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "subrange_rest_array_empty",
+        "binary": "$WORK_DIR/test/binary_data/subrange_rest/array_empty.dat",
+        "format_name": "RestArray",
+        "source": "$WORK_DIR/src/test/subrange_rest.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "subrange_rest_array_part",
+        "binary": "$WORK_DIR/test/binary_data/subrange_rest/array_part.dat",
+        "format_name": "RestArray",
+        "source": "$WORK_DIR/src/test/subrange_rest.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "subrange_rest_count_exact",
+        "binary": "$WORK_DIR/test/binary_data/subrange_rest/count_exact.dat",
+        "format_name": "RestCount",
+        "source": "$WORK_DIR/src/test/subrange_rest.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "subrange_rest_count_rest",
+        "binary": "$WORK_DIR/test/binary_data/subrange_rest/count_rest.dat",
+        "format_name": "RestCount",
+        "source": "$WORK_DIR/src/test/subrange_rest.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "subrange_rest_count_none",
+        "binary": "$WORK_DIR/test/binary_data/subrange_rest/count_none.dat",
+        "format_name": "RestCount",
+        "source": "$WORK_DIR/src/test/subrange_rest.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "subrange_rest_count_none_rest",
+        "binary": "$WORK_DIR/test/binary_data/subrange_rest/count_none_rest.dat",
+        "format_name": "RestCount",
+        "source": "$WORK_DIR/src/test/subrange_rest.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]

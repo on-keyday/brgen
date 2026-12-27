@@ -114,6 +114,11 @@ DEFINE_VISITOR(Statement_SUB_BYTE_RANGE) {
                 }
             }
 
+            // the check below tells the lengths
+            auto whole_check = ebmcodegen::util::find_whole_subrange_check(get_visitor(ctx).module_, ctx.sub_byte_range);
+            if (!is_nil(whole_check)) {
+                ctx.config().tail_checks_in_read.insert(get_id(whole_check));
+            }
             begin_offset_window();
             MAYBE(do_io, ctx.visit(ctx.sub_byte_range.io_statement));
             w.write(do_io.to_writer());

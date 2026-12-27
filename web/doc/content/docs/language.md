@@ -172,6 +172,31 @@ format F:
     x :C(config.type = u8)
 ```
 
+### 範囲を区切ったフィールド
+
+`input = input.subrange(n)` を書いたフィールドは、入力のうち n バイトの範囲だけを読む。
+
+```
+format Item:
+    a :u8
+
+format Packet:
+    n :u8
+    x :Item(input = input.subrange(n))
+```
+
+フィールドを読み終えた時に範囲の中のバイトが残っていれば、decode は失敗する。
+余りを許す場合は、型の最後に残り全部を受けるフィールドを書く(余りが無ければ空になる)。
+
+```
+format Item:
+    a :u8
+    rest :[..]u8
+```
+
+encode では、書いたバイト数が n と違えば失敗する。
+入力全体の後ろに残ったバイトは失敗にしない。
+
 ## 型
 
 brgen(lang)の型は以下のようなものがある。

@@ -1976,6 +1976,37 @@ namespace ebmgen {
         return loop_stmt;
     }
 
+    std::string name_with_format(const ast::Field& field) {
+        std::string name = field.ident ? field.ident->ident : "(anonymous)";
+        if (auto belong = field.belong.lock(); belong && belong->ident) {
+            name = belong->ident->ident + "." + name;
+        }
+        return name;
+    }
+
+    // `read`, and an error if it left a part of the subrange: a rest means that the .bgn lacks a
+    // field, and an encode of what was read could not write it back. See ADR 0060.
+    expected<ebm::StatementRef> require_whole_subrange_read(ConverterContext& ctx, const ast::Field& field, ebm::StatementRef io_ref, ebm::StatementRef read) {
+        EBMU_COUNTER_TYPE(counter_type);
+        EBMU_BOOL_TYPE(bool_type);
+        EBMU_INT_LITERAL(zero, 0);
+        EBM_GET_REMAINING_BYTES(remaining, ebm::StreamType::INPUT, io_ref);
+        EBM_BINARY_OP(has_rest, ebm::BinaryOp::not_equal, bool_type, remaining, zero);
+        const auto name = name_with_format(field);
+        EBMA_ADD_STRING(message, std::format("{}: the subrange has more data than was read", name));
+        EBM_ERROR_REPORT(report, message, {});
+        // in a block: ebm2c takes the body of an `if` as a scope of its own
+        ebm::Block report_block;
+        append(report_block, report);
+        EBM_BLOCK(report_ref, std::move(report_block));
+        EBM_IF_STATEMENT(check, has_rest, report_ref, {});
+        ebm::Block block;
+        append(block, read);
+        append(block, check);
+        EBM_BLOCK(block_ref, std::move(block));
+        return block_ref;
+    }
+
     expected<ebm::StatementBody> convert_field_serialize(ConverterContext& ctx, const std::shared_ptr<ast::Field>& node, ebm::StatementRef id) {
         // Reading such a field as an ordinary one would move the position without telling.
         // A constant 0 (or false) means no peek.
@@ -2074,6 +2105,11 @@ namespace ebmgen {
             const auto io_desc = ctx.state().enter_io_input_desc();
             MAYBE(subrange_body, with_io_changed(ctx, &sub_range->parent_io_ref, sub_byte_io, sub_byte_io_def, input_typ, is_enc, do_io));
             EBMA_ADD_STATEMENT(io_stmt, std::move(subrange_body));
+            // `subrange(.., offset)` says where it starts, not where it ends
+            if (!is_enc && !ast::as<ast::Range>(node->arguments->sub_byte_length)) {
+                MAYBE(whole, require_whole_subrange_read(ctx, *node, sub_byte_io_def, io_stmt));
+                io_stmt = whole;
+            }
             sub_range->io_statement = io_stmt;
             body.kind = ebm::StatementKind::SUB_BYTE_RANGE;
             body.sub_byte_range(*sub_range);
@@ -2145,10 +2181,7 @@ namespace ebmgen {
         if (!field.arguments) {
             return;
         }
-        std::string name = field.ident ? field.ident->ident : "(anonymous)";
-        if (auto belong = field.belong.lock(); belong && belong->ident) {
-            name = belong->ident->ident + "." + name;
-        }
+        const auto name = name_with_format(field);
         const auto at = std::format("{}:{}", ctx.state().get_source_file(field.loc.file), field.loc.line);
         auto& cerr = futils::wrap::cerr_wrap();
         std::set<std::string_view> warned;  // the typing pass adds an argument each time it visits the field

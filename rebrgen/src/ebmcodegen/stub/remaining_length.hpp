@@ -27,6 +27,27 @@ namespace ebmcodegen::util {
         std::vector<ebm::StatementRef> all_ranges;
     };
 
+    // The `if remaining != 0 { error }` that ebmgen puts after the read of a subrange (ADR 0060), or nil
+    inline ebm::StatementRef find_whole_subrange_check(const ebmgen::MappingTable& mapping, const ebm::SubByteRange& range) {
+        auto io = mapping.get_statement(range.io_statement);
+        auto block = io ? io->body.block() : nullptr;
+        if (!block || block->container.size() != 2) {
+            return {};
+        }
+        auto check = mapping.get_statement(block->container[1]);
+        auto if_ = check ? check->body.if_statement() : nullptr;
+        auto cond = if_ ? mapping.get_expression(if_->condition.cond) : nullptr;
+        if (!cond || cond->body.bop() == nullptr || *cond->body.bop() != ebm::BinaryOp::not_equal) {
+            return {};
+        }
+        auto remaining = mapping.get_expression(*cond->body.left());
+        if (!remaining || remaining->body.kind != ebm::ExpressionKind::GET_REMAINING_BYTES ||
+            get_id(*remaining->body.io_ref()) != get_id(range.io_ref)) {
+            return {};
+        }
+        return block->container[1];
+    }
+
     // Collects the uses in one decode function. Both a statement and its lowered form are
     // walked: a use too many costs a check at run time, one missed would be a wrong length.
     struct RemainingLengthCollector {
@@ -140,6 +161,11 @@ namespace ebmcodegen::util {
                     }
                     result.all_ranges.push_back(ref);
                     ranges.push_back({range->io_ref, ref});
+                    // a subrange knows whether it was read to its end without knowing its length
+                    auto check = find_whole_subrange_check(mapping, *range);
+                    if (!is_nil(check)) {
+                        active.insert(get_id(check));
+                    }
                     MAYBE_VOID(ok, visit(range->io_statement));
                     ranges.pop_back();
                     return {};
