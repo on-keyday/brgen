@@ -1944,12 +1944,43 @@ DEFINE_VISITOR(entry_before) {
     };
 
     // Wuffs has no growable vector / append: the element is not kept. The generated code says
-    // so to its reader, and the generator warns on stderr.
+    // so to its reader with the name of the field of the .bgn, and the generator warns on stderr.
     config.append_visitor = [](Context_Statement_APPEND& actx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
-        MAYBE(target, actx.visit(actx.target));
-        futils::wrap::cerr_wrap() << "ebm2wuffs: warning: Wuffs has no growable array: the elements of " << target.to_string() << " are not kept\n";
-        return CODELINE("// Wuffs has no growable array: the elements of ", target.to_string(), " are not kept");
+        // the field that the target is, or that it is a part of (a.b, a[i])
+        std::string field;
+        for (auto expr = actx.target; !is_nil(expr);) {
+            auto kind = actx.get_kind(expr);
+            if (!kind) {
+                break;
+            }
+            if (*kind == ebm::ExpressionKind::MEMBER_ACCESS) {
+                auto member = actx.template get_field<"body.member">(expr);
+                if (!member) {
+                    break;
+                }
+                expr = *member;
+                continue;
+            }
+            if (*kind == ebm::ExpressionKind::INDEX_ACCESS) {
+                auto base = actx.template get_field<"body.base">(expr);
+                if (!base) {
+                    break;
+                }
+                expr = *base;
+                continue;
+            }
+            if (*kind == ebm::ExpressionKind::IDENTIFIER) {
+                auto id = actx.template get_field<"body.id">(expr);
+                if (id && actx.get_kind(from_weak(*id)) == ebm::StatementKind::FIELD_DECL) {
+                    field = actx.identifier(from_weak(*id));
+                }
+            }
+            break;
+        }
+        std::string what = field.empty() ? "a value appended here is not kept" : "the elements of the field " + field + " are not kept";
+        futils::wrap::cerr_wrap() << "ebm2wuffs: warning: Wuffs has no growable array: " << what << "\n";
+        return CODELINE("// Wuffs has no growable array: ", what);
     };
 
     // === IO: scalar integer fast path ===
