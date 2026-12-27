@@ -160,6 +160,19 @@ func ebmFloat64FromBits(v uint64) float64 {
 }
 )";
 
+    // 2^31 - 1 for a 32 bit int, 2^63 - 1 for a 64 bit one
+    constexpr auto length_helper = R"(func ebmLength(v uint64) int {
+	n := int(v)
+	if n >= 0 && uint64(n) == v {
+		return n
+	}
+	if uint64(int(uint64(4294967295))) == uint64(4294967295) {
+		return int(uint64(9223372036854775807))
+	}
+	return int(uint64(2147483647))
+}
+)";
+
     constexpr auto bytes_equal_helper = R"(func ebmBytesEqual(a []byte, b []byte) bool {
 	if len(a) != len(b) {
 		return false

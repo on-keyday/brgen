@@ -90,6 +90,17 @@ DEFINE_VISITOR(Expression_TYPE_CAST_before) {
         return ctx.visit(ctx.type_cast_desc.source_expr);
     }
 
+    // `int` is signed: a length over its maximum would become negative, and a loop up to it would
+    // read nothing. It becomes the maximum, which no input reaches.
+    if (ctx.get_kind(ctx.type) == ebm::TypeKind::USIZE && ctx.get_kind(source_type) == ebm::TypeKind::UINT) {
+        MAYBE(size, ctx.get_field<"size">(source_type));
+        if (size.value() >= 32) {
+            ctx.config().use_length_helper = true;
+            MAYBE(source, ctx.visit(ctx.type_cast_desc.source_expr));
+            return CODE("ebmLength(uint64(", source.to_writer(), "))");
+        }
+    }
+
     MAYBE(float_bits, float_field_bits(ctx));
     if (float_bits && float_bits->bits == 16) {
         return unexpect_error("unsupported float size: 16 (Hike has no 16-bit floating-point type)");
