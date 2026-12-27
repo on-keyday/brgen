@@ -2880,4 +2880,93 @@ namespace ebmcodegen::util {
         return t.body.kind == ebm::TypeKind::USIZE || (t.body.kind == ebm::TypeKind::UINT && size && size->value() == 64);
     }
 
+    // The lowered statements of an integer or a float of whole bytes only take or give its bytes one
+    // by one. Those of a field in a group of bits take it from the bits of the group.
+    inline bool whole_bytes_lowering(const ebm::LoweredIOStatement* lowered) {
+        if (!lowered) {
+            return true;
+        }
+        switch (lowered->lowering_type) {
+            case ebm::LoweringIOType::INT_TO_BYTE_ARRAY:
+            case ebm::LoweringIOType::ENUM_UNDERLYING_TO_INT:
+            case ebm::LoweringIOType::FLOAT_TO_BYTE_ARRAY:
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    // An integer or a float of whole bytes, as a runtime reads or writes it at once
+    struct ScalarIO {
+        enum class Kind {
+            uint,   // an unsigned integer (or an enum of one) of 1 to 8 bytes
+            int_,   // a signed integer (or an enum of one) of 1 to 8 bytes
+            float_  // a float of 4 or 8 bytes
+        };
+        Kind kind = Kind::uint;
+        std::uint64_t bytes = 0;
+        ebm::Endian endian = ebm::Endian::big;  // little, big (unspec too) or native
+
+        // the name of the method of the runtimes that read or write it: uint, int or float
+        constexpr std::string_view method() const {
+            switch (kind) {
+                case Kind::int_:
+                    return "int";
+                case Kind::float_:
+                    return "float";
+                default:
+                    return "uint";
+            }
+        }
+
+        // the spelling of the language for each order of the bytes
+        std::string order(std::string_view little, std::string_view big, std::string_view native) const {
+            return std::string(endian == ebm::Endian::little ? little : endian == ebm::Endian::native ? native
+                                                                                                         : big);
+        }
+    };
+
+    // How an integer or a float of whole bytes is read or written at once; nothing if it is not one
+    // (the lowered statements read or write it)
+    ebmgen::expected<std::optional<ScalarIO>> scalar_io_of(auto&& ctx, const ebm::TypeRef& type_ref, const ebm::IOAttribute& attribute, const ebm::Size& size) {
+        MAYBE(type, ctx.get(type_ref));
+        ScalarIO io;
+        switch (attribute.endian()) {
+            case ebm::Endian::little:
+                io.endian = ebm::Endian::little;
+                break;
+            case ebm::Endian::big:
+            case ebm::Endian::unspec:
+                io.endian = ebm::Endian::big;
+                break;
+            case ebm::Endian::native:
+                io.endian = ebm::Endian::native;
+                break;
+            default:
+                return std::nullopt;
+        }
+        if (size.unit != ebm::SizeUnit::BYTE_FIXED || !size.size()) {
+            return std::nullopt;
+        }
+        io.bytes = size.size()->value();
+        switch (type.body.kind) {
+            case ebm::TypeKind::INT:
+            case ebm::TypeKind::UINT:
+            case ebm::TypeKind::ENUM:
+                if (io.bytes < 1 || io.bytes > 8) {
+                    return std::nullopt;
+                }
+                io.kind = attribute.sign() ? ScalarIO::Kind::int_ : ScalarIO::Kind::uint;
+                return io;
+            case ebm::TypeKind::FLOAT:
+                if (io.bytes != 4 && io.bytes != 8) {
+                    return std::nullopt;
+                }
+                io.kind = ScalarIO::Kind::float_;
+                return io;
+            default:
+                return std::nullopt;
+        }
+    }
+
 }  // namespace ebmcodegen::util

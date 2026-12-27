@@ -653,7 +653,7 @@ DEFINE_VISITOR(entry_before) {
             return unexpect_error("peek is supported only for a byte array of fixed size");
         }
         if (is_bytes_type(ctx, ctx.read_data.data_type)) return pass;
-        if (!php_whole_bytes_lowering(ctx.read_data.lowered_statement())) return pass;
+        if (!whole_bytes_lowering(ctx.read_data.lowered_statement())) return pass;
         MAYBE(io, php_scalar_io(ctx, ctx.read_data.data_type, ctx.read_data.attribute, ctx.read_data.size));
         if (!io) return pass;
         MAYBE(size_str, get_size_str(ctx, ctx.read_data.size));
@@ -700,7 +700,7 @@ DEFINE_VISITOR(entry_before) {
         using namespace CODEGEN_NAMESPACE;
         if (is_bytes_type(ctx, ctx.write_data.data_type)) return pass;
         std::optional<PhpScalarIO> io;
-        if (php_whole_bytes_lowering(ctx.write_data.lowered_statement())) {
+        if (whole_bytes_lowering(ctx.write_data.lowered_statement())) {
             MAYBE(io_, php_scalar_io(ctx, ctx.write_data.data_type, ctx.write_data.attribute, ctx.write_data.size));
             io = std::move(io_);
         }

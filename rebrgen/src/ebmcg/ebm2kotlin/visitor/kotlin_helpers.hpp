@@ -340,22 +340,6 @@ namespace CODEGEN_NAMESPACE {
         return std::format("({}).value.toLong()", v);
     }
 
-    // The lowered statements of an integer or a float of whole bytes only take or give its bytes one
-    // by one. Those of a field in a group of bits take it from the bits of the group.
-    inline bool kotlin_whole_bytes_lowering(const ebm::LoweredIOStatement* lowered) {
-        if (!lowered) {
-            return true;
-        }
-        switch (lowered->lowering_type) {
-            case ebm::LoweringIOType::INT_TO_BYTE_ARRAY:
-            case ebm::LoweringIOType::ENUM_UNDERLYING_TO_INT:
-            case ebm::LoweringIOType::FLOAT_TO_BYTE_ARRAY:
-                return true;
-            default:
-                return false;
-        }
-    }
-
     // How the reader or the writer of the runtime takes or gives an integer or a float of whole
     // bytes: the method, the number of bytes and the order of them.
     struct KotlinScalarIO {
@@ -366,44 +350,11 @@ namespace CODEGEN_NAMESPACE {
 
     template <typename Ctx>
     expected<std::optional<KotlinScalarIO>> kotlin_scalar_io(Ctx& ctx, const ebm::TypeRef& type_ref, const ebm::IOAttribute& attribute, const ebm::Size& size) {
-        MAYBE(type, ctx.get(type_ref));
-        KotlinScalarIO io;
-        switch (attribute.endian()) {
-            case ebm::Endian::little:
-                io.little = "true";
-                break;
-            case ebm::Endian::big:
-            case ebm::Endian::unspec:
-                io.little = "false";
-                break;
-            case ebm::Endian::native:
-                io.little = "Bgn.le()";
-                break;
-            default:
-                return std::nullopt;
-        }
-        if (size.unit != ebm::SizeUnit::BYTE_FIXED || !size.size()) {
+        MAYBE(io, ebmcodegen::util::scalar_io_of(ctx, type_ref, attribute, size));
+        if (!io) {
             return std::nullopt;
         }
-        io.bytes = size.size()->value();
-        switch (type.body.kind) {
-            case ebm::TypeKind::INT:
-            case ebm::TypeKind::UINT:
-            case ebm::TypeKind::ENUM:
-                if (io.bytes < 1 || io.bytes > 8) {
-                    return std::nullopt;
-                }
-                io.method = attribute.sign() ? "int" : "uint";
-                return io;
-            case ebm::TypeKind::FLOAT:
-                if (io.bytes != 4 && io.bytes != 8) {
-                    return std::nullopt;
-                }
-                io.method = "float";
-                return io;
-            default:
-                return std::nullopt;
-        }
+        return std::optional<KotlinScalarIO>(KotlinScalarIO{std::string(io->method()), io->bytes, io->order("true", "false", "Bgn.le()")});
     }
 
 }  // namespace CODEGEN_NAMESPACE

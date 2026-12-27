@@ -4,66 +4,22 @@
 
 namespace CODEGEN_NAMESPACE {
 
-    // The lowered statements of an integer or a float of whole bytes only take or give its bytes one
-    // by one. Those of a field in a group of bits take it from the bits of the group.
-    inline bool lua_packable_lowering(const ebm::LoweredIOStatement* lowered) {
-        if (!lowered) {
-            return true;
-        }
-        switch (lowered->lowering_type) {
-            case ebm::LoweringIOType::INT_TO_BYTE_ARRAY:
-            case ebm::LoweringIOType::ENUM_UNDERLYING_TO_INT:
-            case ebm::LoweringIOType::FLOAT_TO_BYTE_ARRAY:
-                return true;
-            default:
-                return false;
-        }
-    }
-
     // The format of string.pack and string.unpack for an integer or a float of whole bytes.
     // nullopt: the value is not one (the lowered statements read or write it)
     template <typename Ctx>
     expected<std::optional<std::string>> lua_pack_format(Ctx& ctx, const ebm::TypeRef& type_ref, const ebm::IOAttribute& attribute, const ebm::Size& size) {
-        MAYBE(type, ctx.get(type_ref));
-        std::string endian;
-        switch (attribute.endian()) {
-            case ebm::Endian::little:
-                endian = "<";
-                break;
-            case ebm::Endian::big:
-            case ebm::Endian::unspec:
-                endian = ">";
-                break;
-            case ebm::Endian::native:
-                endian = "=";
-                break;
-            default:
-                return std::nullopt;
-        }
-        if (size.unit != ebm::SizeUnit::BYTE_FIXED || !size.size()) {
+        MAYBE(io, ebmcodegen::util::scalar_io_of(ctx, type_ref, attribute, size));
+        if (!io) {
             return std::nullopt;
         }
-        const auto bytes = size.size()->value();
-        switch (type.body.kind) {
-            case ebm::TypeKind::INT:
-            case ebm::TypeKind::UINT:
-            case ebm::TypeKind::ENUM: {
-                if (bytes < 1 || bytes > 8) {
-                    return std::nullopt;
-                }
-                return std::format("{}{}{}", endian, attribute.sign() ? "i" : "I", bytes);
-            }
-            case ebm::TypeKind::FLOAT: {
-                if (bytes == 4) {
-                    return endian + "f";
-                }
-                if (bytes == 8) {
-                    return endian + "d";
-                }
-                return std::nullopt;
-            }
+        auto endian = io->order("<", ">", "=");
+        switch (io->kind) {
+            case ebmcodegen::util::ScalarIO::Kind::float_:
+                return endian + (io->bytes == 4 ? "f" : "d");
+            case ebmcodegen::util::ScalarIO::Kind::int_:
+                return std::format("{}i{}", endian, io->bytes);
             default:
-                return std::nullopt;
+                return std::format("{}I{}", endian, io->bytes);
         }
     }
 

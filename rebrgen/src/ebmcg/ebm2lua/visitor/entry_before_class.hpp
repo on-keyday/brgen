@@ -555,7 +555,7 @@ DEFINE_VISITOR(entry_before) {
             return unexpect_error("peek is supported only for a byte array of fixed size");
         }
         if (is_bytes_type(ctx, ctx.read_data.data_type)) return pass;
-        if (!lua_packable_lowering(ctx.read_data.lowered_statement())) return pass;
+        if (!whole_bytes_lowering(ctx.read_data.lowered_statement())) return pass;
         MAYBE(fmt, lua_pack_format(ctx, ctx.read_data.data_type, ctx.read_data.attribute, ctx.read_data.size));
         if (!fmt) return pass;
         MAYBE(size_str, get_size_str(ctx, ctx.read_data.size));
@@ -601,7 +601,7 @@ DEFINE_VISITOR(entry_before) {
         using namespace CODEGEN_NAMESPACE;
         if (is_bytes_type(ctx, ctx.write_data.data_type)) return pass;
         std::optional<std::string> fmt;
-        if (lua_packable_lowering(ctx.write_data.lowered_statement())) {
+        if (whole_bytes_lowering(ctx.write_data.lowered_statement())) {
             MAYBE(fmt_, lua_pack_format(ctx, ctx.write_data.data_type, ctx.write_data.attribute, ctx.write_data.size));
             fmt = std::move(fmt_);
         }
