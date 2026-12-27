@@ -10354,5 +10354,173 @@
         "source": "$WORK_DIR/../example/rip.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "bfd_down",
+        "binary": "$WORK_DIR/test/binary_data/bfd/bfd_down.dat",
+        "format_name": "BFDControl",
+        "source": "$WORK_DIR/../example/net/bfd.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "bfd_up",
+        "binary": "$WORK_DIR/test/binary_data/bfd/bfd_up.dat",
+        "format_name": "BFDControl",
+        "source": "$WORK_DIR/../example/net/bfd.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "bfd_admin_down",
+        "binary": "$WORK_DIR/test/binary_data/bfd/bfd_admin_down.dat",
+        "format_name": "BFDControl",
+        "source": "$WORK_DIR/../example/net/bfd.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "bfd_auth_password",
+        "binary": "$WORK_DIR/test/binary_data/bfd/bfd_auth_password.dat",
+        "format_name": "BFDControl",
+        "source": "$WORK_DIR/../example/net/bfd.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "bfd_auth_password_max",
+        "binary": "$WORK_DIR/test/binary_data/bfd/bfd_auth_password_max.dat",
+        "format_name": "BFDControl",
+        "source": "$WORK_DIR/../example/net/bfd.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "bfd_auth_md5",
+        "binary": "$WORK_DIR/test/binary_data/bfd/bfd_auth_md5.dat",
+        "format_name": "BFDControl",
+        "source": "$WORK_DIR/../example/net/bfd.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "bfd_auth_sha1",
+        "binary": "$WORK_DIR/test/binary_data/bfd/bfd_auth_sha1.dat",
+        "format_name": "BFDControl",
+        "source": "$WORK_DIR/../example/net/bfd.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "bfd_auth_unknown",
+        "binary": "$WORK_DIR/test/binary_data/bfd/bfd_auth_unknown.dat",
+        "format_name": "BFDControl",
+        "source": "$WORK_DIR/../example/net/bfd.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "bfd_trailing",
+        "binary": "$WORK_DIR/test/binary_data/bfd/bfd_trailing.dat",
+        "format_name": "BFDControl",
+        "source": "$WORK_DIR/../example/net/bfd.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "bfd_wrong_version",
+        "binary": "$WORK_DIR/test/binary_data/bfd/bfd_wrong_version.dat",
+        "format_name": "BFDControl",
+        "source": "$WORK_DIR/../example/net/bfd.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "bfd_wrong_multipoint",
+        "binary": "$WORK_DIR/test/binary_data/bfd/bfd_wrong_multipoint.dat",
+        "format_name": "BFDControl",
+        "source": "$WORK_DIR/../example/net/bfd.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "bfd_wrong_detect_mult",
+        "binary": "$WORK_DIR/test/binary_data/bfd/bfd_wrong_detect_mult.dat",
+        "format_name": "BFDControl",
+        "source": "$WORK_DIR/../example/net/bfd.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "bfd_wrong_my_discriminator",
+        "binary": "$WORK_DIR/test/binary_data/bfd/bfd_wrong_my_discriminator.dat",
+        "format_name": "BFDControl",
+        "source": "$WORK_DIR/../example/net/bfd.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "bfd_wrong_your_discriminator",
+        "binary": "$WORK_DIR/test/binary_data/bfd/bfd_wrong_your_discriminator.dat",
+        "format_name": "BFDControl",
+        "source": "$WORK_DIR/../example/net/bfd.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "bfd_wrong_length",
+        "binary": "$WORK_DIR/test/binary_data/bfd/bfd_wrong_length.dat",
+        "format_name": "BFDControl",
+        "source": "$WORK_DIR/../example/net/bfd.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "bfd_wrong_length_auth",
+        "binary": "$WORK_DIR/test/binary_data/bfd/bfd_wrong_length_auth.dat",
+        "format_name": "BFDControl",
+        "source": "$WORK_DIR/../example/net/bfd.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "bfd_wrong_length_above_payload",
+        "binary": "$WORK_DIR/test/binary_data/bfd/bfd_wrong_length_above_payload.dat",
+        "format_name": "BFDControl",
+        "source": "$WORK_DIR/../example/net/bfd.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "bfd_wrong_password_empty",
+        "binary": "$WORK_DIR/test/binary_data/bfd/bfd_wrong_password_empty.dat",
+        "format_name": "BFDControl",
+        "source": "$WORK_DIR/../example/net/bfd.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "bfd_wrong_password_17",
+        "binary": "$WORK_DIR/test/binary_data/bfd/bfd_wrong_password_17.dat",
+        "format_name": "BFDControl",
+        "source": "$WORK_DIR/../example/net/bfd.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "bfd_wrong_md5_length",
+        "binary": "$WORK_DIR/test/binary_data/bfd/bfd_wrong_md5_length.dat",
+        "format_name": "BFDControl",
+        "source": "$WORK_DIR/../example/net/bfd.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "bfd_wrong_sha1_length",
+        "binary": "$WORK_DIR/test/binary_data/bfd/bfd_wrong_sha1_length.dat",
+        "format_name": "BFDControl",
+        "source": "$WORK_DIR/../example/net/bfd.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]
