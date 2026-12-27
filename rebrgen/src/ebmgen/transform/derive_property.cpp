@@ -4,27 +4,36 @@
 #include "../convert/helper.hpp"
 
 namespace ebmgen {
-    namespace {
-        // Structs from `current_struct` outward to `parent_format` (exclusive), innermost
-        // first. Each of them is an alternative of a variant and needs an INIT_CHECK
-        // before a field of it can be read or written.
-        expected<std::vector<ebm::WeakStatementRef>> variant_chain(ConverterContext& ctx, ebm::WeakStatementRef current_struct, ebm::WeakStatementRef parent_format) {
-            std::vector<ebm::WeakStatementRef> chain;
-            while (get_id(current_struct) != get_id(parent_format)) {
-                auto variant_ref = ctx.state().get_struct_variant_for_id(from_weak(current_struct));
-                if (!variant_ref) {
-                    break;
-                }
-                chain.push_back(current_struct);
-                MAYBE(variant_type, ctx.repository().get_type(*variant_ref));
-                MAYBE(desc, variant_type.body.struct_union_desc());
-                MAYBE(rf_stmt, ctx.repository().get_statement(from_weak(desc.related_field)));
-                MAYBE(rf_decl, rf_stmt.body.field_decl());
-                current_struct = rf_decl.parent_struct;
+    // Structs from `current_struct` outward to `parent_format` (exclusive), innermost
+    // first. Each of them is an alternative of a variant and needs an INIT_CHECK
+    // before a field of it can be read or written.
+    expected<std::vector<ebm::WeakStatementRef>> variant_chain(ConverterContext& ctx, ebm::WeakStatementRef current_struct, ebm::WeakStatementRef parent_format) {
+        std::vector<ebm::WeakStatementRef> chain;
+        while (get_id(current_struct) != get_id(parent_format)) {
+            auto variant_ref = ctx.state().get_struct_variant_for_id(from_weak(current_struct));
+            if (!variant_ref) {
+                break;
             }
-            return chain;
+            chain.push_back(current_struct);
+            MAYBE(variant_type, ctx.repository().get_type(*variant_ref));
+            MAYBE(desc, variant_type.body.struct_union_desc());
+            MAYBE(rf_stmt, ctx.repository().get_statement(from_weak(desc.related_field)));
+            MAYBE(rf_decl, rf_stmt.body.field_decl());
+            current_struct = rf_decl.parent_struct;
         }
+        return chain;
+    }
 
+    expected<ebm::StatementRef> variant_check(ConverterContext& ctx, ebm::WeakStatementRef alt_struct, ebm::InitCheckType typ, ebm::StatementRef func) {
+        ebm::TypeBody body{.kind = ebm::TypeKind::STRUCT};
+        body.id(alt_struct);
+        EBMA_ADD_TYPE(struct_type_ref, std::move(body));
+        MAYBE(init_check_opt, handle_variant_alternative(ctx, struct_type_ref, typ, func));
+        MAYBE(init_check_pair, init_check_opt);
+        return init_check_pair.first;
+    }
+
+    namespace {
         // A property condition is evaluated before any branch body runs, so a field of
         // a variant alternative it reads must have its INIT_CHECKs in front of the
         // match, not inside a branch. Returns those structs, outermost first.
@@ -98,15 +107,6 @@ namespace ebmgen {
                 result.push_back(s);
             }
             return result;
-        }
-
-        expected<ebm::StatementRef> variant_check(ConverterContext& ctx, ebm::WeakStatementRef alt_struct, ebm::InitCheckType typ, ebm::StatementRef func) {
-            ebm::TypeBody body{.kind = ebm::TypeKind::STRUCT};
-            body.id(alt_struct);
-            EBMA_ADD_TYPE(struct_type_ref, std::move(body));
-            MAYBE(init_check_opt, handle_variant_alternative(ctx, struct_type_ref, typ, func));
-            MAYBE(init_check_pair, init_check_opt);
-            return init_check_pair.first;
         }
     }  // namespace
 

@@ -254,5 +254,12 @@
         "tool": "ebmgen",
         "message": "asks for a type that the field never has",
         "line": 4
+    },
+    {
+        "name": "union_store_in_function",
+        "source": "cases/union_store_in_function.bgn",
+        "tool": "ebmgen",
+        "message": "can be assigned only in fn decode and fn encode",
+        "line": 7
     }
 ]

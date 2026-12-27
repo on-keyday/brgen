@@ -336,6 +336,8 @@ namespace ebmgen {
         GuardScope* pending_guard_scope = nullptr;
         bool guard_suppressed = false;
         const ast::Expr* assign_target = nullptr;
+        // a member of a union in the target of a store -> the field of the arm that is written
+        std::unordered_map<const ast::Expr*, ebm::ExpressionRef> union_store_fields;
         // `for i in a.length` whose body does not change a: a[i] is inside a
         std::vector<std::pair<std::shared_ptr<ast::Expr>, std::shared_ptr<ast::Expr>>> index_ranges;
         ebm::StatementRef current_function_id;
@@ -815,6 +817,21 @@ namespace ebmgen {
             return e && e == assign_target;
         }
 
+        [[nodiscard]] auto set_union_store_field(const ast::Expr* member, ebm::ExpressionRef field) {
+            union_store_fields[member] = field;
+            return futils::helper::defer([this, member]() {
+                union_store_fields.erase(member);
+            });
+        }
+
+        std::optional<ebm::ExpressionRef> get_union_store_field(const ast::Expr* e) const {
+            auto it = union_store_fields.find(e);
+            if (it == union_store_fields.end()) {
+                return std::nullopt;
+            }
+            return it->second;
+        }
+
         [[nodiscard]] auto push_index_range(std::shared_ptr<ast::Expr> index, std::shared_ptr<ast::Expr> base) {
             index_ranges.emplace_back(std::move(index), std::move(base));
             return futils::helper::defer([this]() {
@@ -1187,6 +1204,9 @@ namespace ebmgen {
     expected<std::optional<ebm::TypeRef>> get_common_type(ConverterContext& ctx, ebm::TypeRef a, ebm::TypeRef b);
     expected<ebm::ExpressionBody> make_conditional(ConverterContext& ctx, ebm::TypeRef type, ebm::ExpressionRef cond, ebm::ExpressionRef then, ebm::ExpressionRef els);
     expected<std::optional<std::pair<ebm::StatementRef, ebm::ExpressionRef>>> handle_variant_alternative(ConverterContext& ctx, ebm::TypeRef alt_type, ebm::InitCheckType typ, ebm::StatementRef related_function);
+    // Structs from `current_struct` outward to `parent_format` (exclusive), innermost first: each is an arm of a union
+    expected<std::vector<ebm::WeakStatementRef>> variant_chain(ConverterContext& ctx, ebm::WeakStatementRef current_struct, ebm::WeakStatementRef parent_format);
+    expected<ebm::StatementRef> variant_check(ConverterContext& ctx, ebm::WeakStatementRef alt_struct, ebm::InitCheckType typ, ebm::StatementRef func);
     expected<ebm::StatementRef> make_field_init_check(ConverterContext& ctx, ebm::ExpressionRef base_ref, bool encode, ebm::StatementRef function_ref);
     // ENCODE_INT_RANGE check of `value` against `bits` bits (convert/encode.cpp). Also used by
     // transform/bit_fields.cpp to check the fields of a format packed into a bit group.

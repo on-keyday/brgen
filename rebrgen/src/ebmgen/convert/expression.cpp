@@ -427,7 +427,7 @@ namespace ebmgen {
 
     // ---- guards (see Guard in converter.hpp)
 
-    static std::shared_ptr<ast::Expr> strip_paren(std::shared_ptr<ast::Expr> e) {
+    std::shared_ptr<ast::Expr> strip_paren(std::shared_ptr<ast::Expr> e) {
         while (e) {
             if (auto p = ast::as<ast::Paren>(e)) {
                 e = p->expr;
@@ -900,6 +900,9 @@ namespace ebmgen {
     expected<ebm::ExpressionRef> ExpressionConverter::convert_expr(const std::shared_ptr<ast::Expr>& node) {
         if (auto identity = ast::as<ast::Identity>(node)) {
             return convert_expr(identity->expr);
+        }
+        if (auto field = ctx.state().get_union_store_field(node.get())) {
+            return *field;
         }
         ebm::ExpressionBody body;
         if (!node->expr_type) {

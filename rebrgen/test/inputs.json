@@ -14490,5 +14490,133 @@
         "source": "$WORK_DIR/../example/parquet.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "union_store_plain",
+        "binary": "$WORK_DIR/test/binary_data/union_store/union_store_plain.dat",
+        "format_name": "UnionStoreMask",
+        "source": "$WORK_DIR/src/test/union_store.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "union_store_masked",
+        "binary": "$WORK_DIR/test/binary_data/union_store/union_store_masked.dat",
+        "format_name": "UnionStoreMask",
+        "source": "$WORK_DIR/src/test/union_store.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "union_store_masked_wrong",
+        "binary": "$WORK_DIR/test/binary_data/union_store/union_store_masked_wrong.dat",
+        "format_name": "UnionStoreMask",
+        "source": "$WORK_DIR/src/test/union_store.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "union_store_u8",
+        "binary": "$WORK_DIR/test/binary_data/union_store/union_store_u8.dat",
+        "format_name": "UnionStoreValue",
+        "source": "$WORK_DIR/src/test/union_store.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "union_store_u32",
+        "binary": "$WORK_DIR/test/binary_data/union_store/union_store_u32.dat",
+        "format_name": "UnionStoreValue",
+        "source": "$WORK_DIR/src/test/union_store.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "union_store_part",
+        "binary": "$WORK_DIR/test/binary_data/union_store/union_store_part.dat",
+        "format_name": "UnionStoreValue",
+        "source": "$WORK_DIR/src/test/union_store.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "union_store_no_arm",
+        "binary": "$WORK_DIR/test/binary_data/union_store/union_store_no_arm.dat",
+        "format_name": "UnionStoreValue",
+        "source": "$WORK_DIR/src/test/union_store.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "union_store_nested_bits",
+        "binary": "$WORK_DIR/test/binary_data/union_store/union_store_nested_bits.dat",
+        "format_name": "UnionStoreNested",
+        "source": "$WORK_DIR/src/test/union_store.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "union_store_nested_u8",
+        "binary": "$WORK_DIR/test/binary_data/union_store/union_store_nested_u8.dat",
+        "format_name": "UnionStoreNested",
+        "source": "$WORK_DIR/src/test/union_store.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "union_store_nested_no_arm",
+        "binary": "$WORK_DIR/test/binary_data/union_store/union_store_nested_no_arm.dat",
+        "format_name": "UnionStoreNested",
+        "source": "$WORK_DIR/src/test/union_store.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "union_arm_read_bits",
+        "binary": "$WORK_DIR/test/binary_data/union_arm_read/union_arm_read_bits.dat",
+        "format_name": "UnionArmReadNested",
+        "source": "$WORK_DIR/src/test/union_arm_read.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "union_arm_read_u8",
+        "binary": "$WORK_DIR/test/binary_data/union_arm_read/union_arm_read_u8.dat",
+        "format_name": "UnionArmReadNested",
+        "source": "$WORK_DIR/src/test/union_arm_read.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "union_arm_read_none",
+        "binary": "$WORK_DIR/test/binary_data/union_arm_read/union_arm_read_none.dat",
+        "format_name": "UnionArmReadNested",
+        "source": "$WORK_DIR/src/test/union_arm_read.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "union_arm_read_bits_wrong",
+        "binary": "$WORK_DIR/test/binary_data/union_arm_read/union_arm_read_bits_wrong.dat",
+        "format_name": "UnionArmReadNested",
+        "source": "$WORK_DIR/src/test/union_arm_read.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "union_arm_read_cast",
+        "binary": "$WORK_DIR/test/binary_data/union_arm_read/union_arm_read_cast.dat",
+        "format_name": "UnionArmReadCast",
+        "source": "$WORK_DIR/src/test/union_arm_read.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "union_arm_read_cast_wrong",
+        "binary": "$WORK_DIR/test/binary_data/union_arm_read/union_arm_read_cast_wrong.dat",
+        "format_name": "UnionArmReadCast",
+        "source": "$WORK_DIR/src/test/union_arm_read.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]
