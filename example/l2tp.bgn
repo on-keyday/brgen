@@ -11,25 +11,29 @@ format L2TPHeader:
     version :u4
 
     version == 2 || version == 3
-    if version == 3:
-        has_len == 1 && has_seq == 1 && has_offset == 0
-    elif type == 1: # a control message
-        has_len == 1 && has_seq == 1 && has_offset == 0 && priority == 0
-    
-    if has_len == 1:
+    if type == 1: # a control message
+        has_len == 1 && has_seq == 1
+        if version == 2:
+            has_offset == 0 && priority == 0
+
+    if version == 3 && type == 0: # over UDP, a data message of version 3 has no optional field
+        reserved4 :u16
+    elif has_len == 1:
         length :u16
-    
+
+    # version 2: Tunnel ID (16) and Session ID (16)
+    # version 3: Control Connection ID, or Session ID before the cookie
     id :u32
-    if has_seq == 1:
+    if has_seq == 1 && (version == 2 || type == 1):
         ns :u16
         nr :u16
-    
-    if has_offset == 1:
+
+    if has_offset == 1 && version == 2:
         ofsset :u16
         padding :[ofsset]u8
 
-    if version == 2 && has_len == 1: # length counts the header too
-        u32(length) >= u32(has_seq) * 4 + (has_offset == 1 ? u32(ofsset) + 2 : 0) + 8
+    if has_len == 1 && (version == 2 || type == 1): # length counts the header too
+        u32(length) >= u32(has_seq) * 4 + (has_offset == 1 && version == 2 ? u32(ofsset) + 2 : 0) + 8
 
 format AVP:
     mandatory :u1
