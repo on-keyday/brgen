@@ -49,6 +49,9 @@ std::vector<ebm::StatementRef> struct_decls;
 // (struct, width, remainder or not) as used so far, written at the end of the
 // program (program_decl_end_wrapper).
 std::set<std::tuple<std::string, size_t, bool>> division_uses;
+// The structs (receivers) whose methods compare two kept vectors of bytes
+// (equal_bytes_method, ADR 0062), written at the end of the program.
+std::set<std::string> equal_bytes_uses;
 // The names of the source (the identifiers of the EBM): a name made by the
 // generator for a method is kept off them (division_method_name).
 std::set<std::string> source_names;
@@ -62,7 +65,7 @@ std::unordered_set<std::uint64_t> element_references;
 std::unordered_set<std::uint64_t> local_constants;
 // The vector fields (FIELD_DECL ids) that decode reads again after reading
 // them (`isUTF8(data)`, `data[0]`, `data.length()`), of elements that are
-// bytes: the struct keeps them in an array of kept_vector_limit elements and
+// integers or enums: the struct keeps them in an array of kept_vector_limit elements and
 // their length (ADR 0062). Other vector fields are not kept; their bytes go
 // to the token_writer only (ADR 0032). See the start of entry_before.
 std::unordered_set<std::uint64_t> kept_vectors;

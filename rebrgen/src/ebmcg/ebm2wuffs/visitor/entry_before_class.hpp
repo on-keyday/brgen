@@ -386,6 +386,40 @@ namespace ebm2wuffs {
     // The name of the method of a signed / (remainder false) or % of a Wuffs
     // width: `ebm2wuffs_div_i8`, with a `_` after it while a name of the source
     // has it.
+    // Two vectors of bytes compared (`left == right`, both kept, ADR 0062): a
+    // method of the struct that compares their lengths, then their bytes one by
+    // one over slices that shrink from the front, whose length the prover
+    // follows. Its name is kept off the names of the source.
+    inline std::string equal_bytes_method_name(const std::set<std::string>& source_names) {
+        std::string name = "ebm2wuffs_equal_bytes";
+        while (source_names.contains(name)) {
+            name += "_";
+        }
+        return name;
+    }
+
+    inline std::string equal_bytes_method(const std::set<std::string>& source_names, const std::string& receiver) {
+        std::string w;
+        w += std::format("pri func {}.{}(a: roslice base.u8, b: roslice base.u8) base.bool {{\n", receiver, equal_bytes_method_name(source_names));
+        w += "    var x : roslice base.u8\n";
+        w += "    var y : roslice base.u8\n";
+        w += "    if args.a.length() <> args.b.length() {\n";
+        w += "        return false\n";
+        w += "    }\n";
+        w += "    x = args.a\n";
+        w += "    y = args.b\n";
+        w += "    while (x.length() > 0) and (y.length() > 0) {\n";
+        w += "        if x[0] <> y[0] {\n";
+        w += "            return false\n";
+        w += "        }\n";
+        w += "        x = x[1 ..]\n";
+        w += "        y = y[1 ..]\n";
+        w += "    }\n";
+        w += "    return true\n";
+        w += "}\n\n";
+        return w;
+    }
+
     inline std::string division_method_name(const std::set<std::string>& source_names, size_t width, bool remainder) {
         auto name = std::format("ebm2wuffs_{}_i{}", remainder ? "rem" : "div", width);
         while (source_names.contains(name)) {
@@ -825,21 +859,22 @@ DEFINE_VISITOR(entry_before) {
     // it (`data = <empty>`). Encode is a stub (function_decl_custom), and the
     // getter and setter of a vector property are left out, so they are not
     // looked at, nor is a function left out (omitted_func_reason). Only
-    // vectors of bytes for now.
+    // vectors of integers and of enums: Wuffs cannot embed a struct of the
+    // package in an array of a struct field (ADR 0032).
     config.kept_vector_limit = ctx.flags().kept_vector_limit;
     {
         auto is_vector_field = [&](const ebm::StatementRef& ref) {
             auto fk = ctx.get_field<"field_decl.field_type.body.kind.optional">(ref);
             return fk && *fk == ebm::TypeKind::VECTOR;
         };
-        auto is_byte_vector_field = [&](const ebm::StatementRef& ref) {
+        auto is_kept_vector_field = [&](const ebm::StatementRef& ref) {
             if (!is_vector_field(ref)) {
                 return false;
             }
             auto element = ctx.get_field<"field_decl.field_type.body.element_type">(ref);
             auto element_kind = element ? ctx.get_kind(*element) : std::nullopt;
-            auto element_size = element ? ctx.get_field<"body.size">(*element) : nullptr;
-            return element_kind && *element_kind == ebm::TypeKind::UINT && element_size && element_size->value() == 8;
+            return element_kind && (*element_kind == ebm::TypeKind::UINT || *element_kind == ebm::TypeKind::INT ||
+                                    *element_kind == ebm::TypeKind::ENUM);
         };
         auto finder =
             make_visitor<void>(ctx.visitor)
@@ -847,7 +882,7 @@ DEFINE_VISITOR(entry_before) {
                 .not_before_or_after()
                 .not_context("Type")
                 .on([&](auto&& self, Context_Expression_IDENTIFIER& ictx) -> expected<void> {
-                    if (is_byte_vector_field(from_weak(ictx.id))) {
+                    if (is_kept_vector_field(from_weak(ictx.id))) {
                         ictx.config().kept_vectors.insert(get_id(ictx.id.id));
                     }
                     return {};
@@ -1365,8 +1400,17 @@ DEFINE_VISITOR(entry_before) {
             return pass;
         }
         MAYBE(array_type, ictx.get(*base_type));
-        auto length = array_type.body.length();
-        if (!length || array_type.body.kind != ebm::TypeKind::ARRAY) {
+        // A kept vector is its array of kept_vector_limit elements (ADR 0062).
+        // The check of the index against its length (`i < len`) does not give
+        // the prover `i < N`, though the length is at most N.
+        std::optional<std::uint64_t> length;
+        if (ebm2wuffs::kept_vector_of(ictx, ictx.base)) {
+            length = ictx.config().kept_vector_limit;
+        }
+        else if (auto array_length = array_type.body.length(); array_length && array_type.body.kind == ebm::TypeKind::ARRAY) {
+            length = array_length->value();
+        }
+        if (!length) {
             return pass;
         }
         auto index_ref = ictx.index;
@@ -1417,7 +1461,7 @@ DEFINE_VISITOR(entry_before) {
             guard(row_index_str, row_length->value());
             base_ref = *row_base;
         }
-        guard(index_str, length->value());
+        guard(index_str, *length);
         return CODE(base_str.to_writer(), "[", index_str.to_writer(), "]");
     };
 
@@ -2148,10 +2192,22 @@ DEFINE_VISITOR(entry_before) {
             if (!length) {
                 length = seq.length;
                 if (!length) {
-                    // Two vectors: no length to unroll. Both are streamed and not
-                    // held (ADR 0032), so the default output fails the Wuffs check
-                    // on the missing fields. An error here would drop the whole
-                    // file's inputs from the test results instead.
+                    // Two vectors: no length to unroll. Both kept (ADR 0062):
+                    // compared by equal_bytes_method over what they hold.
+                    auto& config = bctx.config();
+                    if (ebm2wuffs::kept_vector_of(bctx, seq.expr) && ebm2wuffs::kept_vector_of(bctx, other.expr) &&
+                        !config.current_receiver.empty()) {
+                        config.equal_bytes_uses.insert(config.current_receiver);
+                        auto call = std::format("this.{}(a: {}[.. {}], b: {}[.. {}])", ebm2wuffs::equal_bytes_method_name(config.source_names),
+                                                value, ebm2wuffs::kept_length_name(value), other_value, ebm2wuffs::kept_length_name(other_value));
+                        if (comparison->equal) {
+                            return CODE(call);
+                        }
+                        return CODE("(not ", call, ")");
+                    }
+                    // Otherwise not held (ADR 0032), so the default output fails
+                    // the Wuffs check on the missing fields. An error here would
+                    // drop the whole file's inputs from the test results instead.
                     return pass;
                 }
             }
@@ -2837,8 +2893,10 @@ DEFINE_VISITOR(entry_before) {
         if (fctx.config().kept_vectors.contains(get_id(fctx.item_id))) {
             auto fname = fctx.identifier();
             auto limit = std::to_string(fctx.config().kept_vector_limit);
+            MAYBE(element_type, fctx.get_field<"body.element_type">(fctx.field_decl.field_type));
+            MAYBE(element, fctx.visit(element_type));
             CodeWriter w;
-            w.writeln(fname, " : array[", limit, "] base.u8,");
+            w.writeln(fname, " : array[", limit, "] ", element.to_writer(), ",");
             w.writeln(ebm2wuffs::kept_length_name(fname), " : base.u64[..= ", limit, "],");
             return w;
         }
@@ -3731,6 +3789,9 @@ DEFINE_VISITOR(entry_before) {
         }
         for (auto& [receiver, width, remainder] : config.division_uses) {
             w.write(ebm2wuffs::division_method(config.source_names, receiver, width, remainder));
+        }
+        for (auto& receiver : config.equal_bytes_uses) {
+            w.write(ebm2wuffs::equal_bytes_method(config.source_names, receiver));
         }
         return std::move(w);
     };
