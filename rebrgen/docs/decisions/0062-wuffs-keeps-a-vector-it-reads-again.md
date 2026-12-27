@@ -12,7 +12,7 @@
 
 ebm2wuffs は、decode の中で後から読まれる vector field (要素が整数か enum の物) を、struct が持つ `array[N] base.uK` と長さに保存する。
 
-- N は program 全体で 1 つの config の値で、既定は 4096 とする。field ごとの指定は、要る形式が出てから足す。
+- N は program 全体で 1 つの config の値 (`--kept-vector-limit`) で、既定は 4096 とする。小さくすれば struct も小さくなる。field ごとの指定は、要る形式が出てから足す。生成物の field にも、この上限と flag の名前を comment で書く。
 - N を超える入力は、decode の失敗 (`"#<field> is longer than the N elements kept"`) にする。
 - 後で読まれない vector は今のまま保存せず、token だけを出す。
 - token の流れ (ADR 0032) は、保存する vector でも今のまま出す。
@@ -32,7 +32,7 @@ ebm2wuffs は、decode の中で後から読まれる vector field (要素が整
 ## 失う物
 
 - 要素が N (既定 4096) を超える vector を持つ入力は、他の言語が読めても、ebm2wuffs では decode の失敗になる。言語の間で、受け入れる入力の集合が N で割れる。
-- 保存する vector 1 つにつき、struct が N × 要素の大きさ + 8 byte 大きくなる (下の表)。
+- 保存する vector 1 つにつき、struct が N × 要素の大きさ + 8 byte 大きくなる (下の表)。その struct を埋め込む struct は、埋め込む数だけ大きくなる (下の「実装した後に測った大きさ」)。
 
 ## 数 (example/ と test/inputs.json の形式)
 
@@ -55,7 +55,28 @@ save/gD (442 個の .bgn。ebm2wuffs が通る 372 個) の生成物を調べた
 | 4104 | U64LessThanLength | src/test/unsigned_length_compare.bgn |
 | 4104 | S64LessThanLength | src/test/unsigned_length_compare.bgn |
 
-- 今の struct は、同じ package の struct を field に持たない (ADR 0032) ので、入れ子で掛け算にはならない。
+- 上の表は struct が直接持つ分だけである。struct は同じ package の struct を埋め込むので、入れ子で掛け算になる (下。案の時は「掛け算にはならない」と書いたが、測ると違った)。
+
+### 実装した後に測った大きさ (2026-12-27、N = 4096)
+
+save/gR の 268 EBM の生成物を数えた (e24719038 と 55155d983 の後)。
+
+- 保存する field は 71 個 (31 file、58 struct)。struct が直接持つ分の合計は 352,824 byte。直接持つ分の最大は safetensor の TensorInfo (u64 の vector 1 つで 32,776 byte)。
+- struct は、同じ package の struct を `)+(` の一覧に埋め込む (field の型が struct の物、variant の選択肢、struct に移した local)。Wuffs には union が無いので、variant の選択肢は重ならずに全部並ぶ。そのため、保存する vector を持つ struct を埋め込むと、埋め込む数だけ大きさが掛かる。埋め込みを含めた大きさの上位:
+
+| byte | struct | .bgn | 理由 |
+|---|---|---|---|
+| 164,160 | Message | example/ssh.bgn | 保存する String.data (4,104 byte) を、variant の選択肢などで 40 回埋め込む |
+| 114,744 | CapnpStreamMessage | example/capnproto.bgn | segment_word_counts (u32) を持つ struct を埋め込む |
+| 53,352 | UserAuthRequest | example/ssh.bgn | 同じく String |
+| 49,248 | Hello | example/softether.bgn | 保存する UniStr を埋め込む |
+| 41,040 | KeyExchangeInit | example/ssh.bgn | 同じく String |
+
+- 16 KiB を超える struct は 30 個。
+
+減らす案 (見積もりだけ。実装はしていない):
+- 長さの field が u8 の vector を 255 個にする: 該当は 20 field (大半は src/test。example は dnssec の bitmap、media_opus の mapping)。直接持つ分の合計が 352,824 → 283,686 byte (-20%)。最大の struct (ssh Message) は変わらず、16 KiB を超える struct は 30 → 28 個。
+- variant の選択肢の間で保存の場所を共有する (選択肢の最大だけを持つ): ssh Message は 164,160 → 41,040 byte。最大は capnproto CapnpStreamMessage 114,744 byte になり、16 KiB を超える struct は 30 → 26 個。
 - 実際の入力で 4096 を超える物: 0 件。保存の対象を持つ形式の入力 127 件は、どれも file 全体で 4096 byte 以下である。
 
 ## 候補の比較
@@ -111,7 +132,7 @@ save/gD (442 個の .bgn。ebm2wuffs が通る 372 個) の生成物を調べた
 - 全部の vector を保存する、ではない。後で読まれない vector (token を出すだけで足りる物) は今のまま保存しない。memory は、後で読む vector の分だけ増える。
 - token の流れをやめる、ではない (下記)。
 - `[]format` (要素が struct の vector) を扱う、ではない。生成時の error のまま残す。
-- N を超える入力を受け入れる、ではない。超えたら decode の失敗であり、上限は config で変える。
+- N を超える入力を受け入れる、ではない。超えたら decode の失敗であり、上限は config (`--kept-vector-limit`) で変える。
 
 ## token の流れ (FIELD_STORE) を残すか
 

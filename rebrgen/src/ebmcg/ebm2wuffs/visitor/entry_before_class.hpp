@@ -2896,7 +2896,8 @@ DEFINE_VISITOR(entry_before) {
             MAYBE(element_type, fctx.get_field<"body.element_type">(fctx.field_decl.field_type));
             MAYBE(element, fctx.visit(element_type));
             CodeWriter w;
-            w.writeln(fname, " : array[", limit, "] ", element.to_writer(), ",");
+            w.writeln(fname, " : array[", limit, "] ", element.to_writer(), ",  // decode reads it again: at most ", limit,
+                      " elements are kept (--kept-vector-limit), more fail the decode");
             w.writeln(ebm2wuffs::kept_length_name(fname), " : base.u64[..= ", limit, "],");
             return w;
         }
