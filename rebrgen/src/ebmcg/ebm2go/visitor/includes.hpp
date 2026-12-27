@@ -226,6 +226,24 @@ namespace ebm2go {
         return std::format("func() *{0} {{ if arm, ok := {1}.(*{0}); ok {{ return arm }}; return &{0}{{}} }}()", arm, holder.to_string());
     }
 
+    // The value whose methods read and write the shared storage word of a union: `union_field` is
+    // the access of the union, `arm_type` one of its arms. The struct that has the word can itself be
+    // an arm of another union (an if inside an arm of a bit group).
+    inline auto packed_union_holder(auto&& ctx, ebm::ExpressionRef union_field, ebm::TypeRef arm_type) -> ebmgen::expected<std::string> {
+        MAYBE(base, ctx.template get_field<"body.base">(union_field));
+        MAYBE(related_field, ctx.template get_field<"body.id.struct_decl.related_variant.struct_union_desc.related_field">(arm_type));
+        if (auto outer = get_struct_union_member_from_field(ctx, from_weak(related_field))) {
+            if (ctx.config().no_heap_mode.back()) {
+                MAYBE(holder, ctx.visit(base));
+                MAYBE(id, ctx.template get_field<"body.id">(*outer));
+                return std::format("{}.tmp{}", holder.to_string(), get_id(id));
+            }
+            return arm_pointer(ctx, base, *outer);
+        }
+        MAYBE(holder, ctx.visit(base));
+        return holder.to_string();
+    }
+
     inline auto setter_assignment(auto&& ctx, ebm::ExpressionRef target, auto&& visit_value)
         -> ebmgen::expected<std::optional<std::remove_cvref_t<decltype(visit_value()->to_writer())>>> {
         using Writer = std::remove_cvref_t<decltype(visit_value()->to_writer())>;
@@ -271,8 +289,8 @@ namespace ebm2go {
         if (auto type_ref = get_struct_union_member_from_field(ctx, *may_variant)) {
             if (ctx.config().bulk_primitive.contains(*type_ref)) {
                 // bulk primitive assignment
-                MAYBE(base, ctx.template get_field<"base.base">(target));
-                MAYBE(base_str, ctx.visit(base));
+                MAYBE(union_field, ctx.template get_field<"base">(target));
+                MAYBE(holder, packed_union_holder(ctx, union_field, *type_ref));
                 MAYBE(value, visit_value());
                 MAYBE(comp_field, (ctx.template get_field<physical_field>(*type_ref)));
                 MAYBE(setter, comp_field.composite_setter());
@@ -282,7 +300,7 @@ namespace ebm2go {
                 MAYBE(cast_str, ctx.visit(union_desc.variant_desc.common_type));
                 Writer w;
                 Writer call;
-                call.write(std::move(base_str.to_writer()), ".", setter_func_name, "(", std::move(cast_str.to_writer()), "(", value.to_writer(), "))");
+                call.write(holder, ".", setter_func_name, "(", std::move(cast_str.to_writer()), "(", value.to_writer(), "))");
                 write_setter_call(ctx, w, call);
                 return w;
             }
