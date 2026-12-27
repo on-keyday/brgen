@@ -7,7 +7,7 @@
 testdata/values の <名前>.bgn と <名前>.json の組を全部見る。json は
 [format, 入力 (hex), 期待する値] の列で、値が null なら読めないのが正しい。入力が null の行は、
 その format を生成しないのが正しいことを表し、3 つ目は理由に含まれる文。
-byte 列は hex で書く。腕の中の field は、腕の外の field と並べて書く。
+byte 列は hex で、数でない浮動小数は "nan" / "inf" / "-inf" と書く。腕の中の field は、腕の外の field と並べて書く。
 field の名前は大文字小文字と _ を無視して比べる。
 Go は slice の口と reader の口 (1 byte ずつしか返さない reader) の両方で読む。
 """
@@ -34,6 +34,7 @@ for (const [module, name, data] of JSON.parse(readFileSync(0, 'utf8'))) {
     }
     const plain = (x: any): any => {
         if (x instanceof Uint8Array) { return Buffer.from(x).toString('hex'); }
+        if (typeof x === 'number' && !Number.isFinite(x)) { return Number.isNaN(x) ? 'nan' : x > 0 ? 'inf' : '-inf'; }
         if (typeof x === 'bigint') { return `n${x}`; }
         if (Array.isArray(x)) { return x.map(plain); }
         if (x !== null && typeof x === 'object') { return Object.fromEntries(Object.entries(x).map(([k, y]) => [k, plain(y)])); }
@@ -50,9 +51,12 @@ import (
 	"bytes"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"io"
+	"math"
 	"os"
 	"reflect"
+	"strings"
 	"testing/iotest"
 @IMPORTS@
 )
@@ -92,6 +96,14 @@ func plain(v reflect.Value) any {
 			l = append(l, plain(v.Index(i)))
 		}
 		return l
+	case reflect.Float32, reflect.Float64:
+		if x := v.Float(); math.IsNaN(x) {
+			return "nan"
+		} else if math.IsInf(x, 0) {
+			return strings.TrimPrefix(strings.ToLower(fmt.Sprint(x)), "+")
+		} else {
+			return x // the digits of a float64: those of a float32 are fewer
+		}
 	}
 	return v.Interface()
 }

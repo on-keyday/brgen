@@ -1156,8 +1156,8 @@ namespace {
             }
             for (auto side : {br->left, br->right}) {
                 auto st = side && side.ref(a)->type && !implicit_int(side) ? strip_wrappers(a, side.ref(a)->type) : Node<Type>{};
-                if (st.as_any<UnionType>() && repr_of(side).is_int()) {
-                    continue;  // どの腕でも整数の field
+                if (st.as_any<UnionType>() && (repr_of(side).is_int() || backend::codec::float_bits(a, st))) {
+                    continue;  // どの腕でも整数 (浮動小数) の field
                 }
                 if (st.as_any<StructType>() || st.as_any<UnionType>() || st.as_any<StructUnionType>()) {
                     // format の値を整数として使う (fn による暗黙の変換) は綴れない
@@ -1199,6 +1199,10 @@ namespace {
                     // バイト列の比較は中身で (=== は同じ object かどうかになる)
                     return Val{std::format("{}sameBytes({}, {})", br->op == BinaryOp::not_equal ? "!" : "", l.text, r.text), boolr, std::nullopt, br->op == BinaryOp::not_equal};
                 }
+                if ((backend::codec::float_bits(a, br->left.ref(a)->type) && r.r.is_int() && r.r.k != Repr::K::lit) ||
+                    (backend::codec::float_bits(a, br->right.ref(a)->type) && l.r.is_int() && l.r.k != Repr::K::lit)) {
+                    return unexpect_loc_error(e, "`{}` between a floating point value and an integer", to_string(br->op, 1));
+                }
                 if (l.r.k == Repr::K::bool_ || r.r.k == Repr::K::bool_ || !l.r.is_int() || !r.r.is_int()) {
                     return Val{place(l, left_of(br->op)) + " " + op + " " + place(r, right_of(br->op)), boolr, br->op};
                 }
@@ -1213,6 +1217,19 @@ namespace {
                     return Val{place(l, to_big(l), left_of(br->op)) + " " + op + " " + place(r, to_big(r), right_of(br->op)), boolr, br->op};
                 }
                 return Val{place(l, to_num(l), left_of(br->op)) + " " + op + " " + place(r, to_num(r), right_of(br->op)), boolr, br->op};
+            }
+            if (auto lf = backend::codec::float_bits(a, br->left.ref(a)->type), rf = backend::codec::float_bits(a, br->right.ref(a)->type); lf || rf) {
+                // f32 (と、f32 で持つ f16) の計算は f64 でしてから f32 に丸めても同じ値になる。
+                bool both = (lf || l.r.k == Repr::K::lit) && (rf || r.r.k == Repr::K::lit);
+                if (!both || (br->op != BinaryOp::add && br->op != BinaryOp::sub && br->op != BinaryOp::mul && br->op != BinaryOp::div)) {
+                    return unexpect_loc_error(e, "`{}` {}", to_string(br->op, 1), both ? "of floating point values" : "between a floating point value and an integer");
+                }
+                auto text = std::format("{} {} {}", lf ? place(l, left_of(br->op)) : place(l, to_num(l), left_of(br->op)), to_string(br->op, 1),
+                                        rf ? place(r, right_of(br->op)) : place(r, to_num(r), right_of(br->op)));
+                if (std::max(lf, rf) == 64) {
+                    return Val{text, Repr{}, br->op};
+                }
+                return Val{"Math.fround(" + text + ")", Repr{}};
             }
             // 算術とビット演算。結果の型は typer が付けたもの。型の無い定数どうしなら
             // 畳めているはずだが、畳めていなければ 64 ビットの符号なしとして扱う。
@@ -1352,6 +1369,12 @@ namespace {
             MAYBE(inner, expr(u.ref(a)->target));
             if (inner.r.k == Repr::K::bool_) {
                 return Val{"!" + place(inner, after_unary()), inner.r, std::nullopt, true};
+            }
+            if (backend::codec::float_bits(a, u.ref(a)->target.ref(a)->type)) {
+                if (u.ref(a)->op != UnaryOp::minus_sign) {
+                    return unexpect_loc_error(e, "`~` of a floating point value");
+                }
+                return Val{"-" + place(inner, after_unary()), inner.r, std::nullopt, true};
             }
             Repr want = repr_of_type(e.ref(a)->type);
             if (!want.is_int() || want.k == Repr::K::lit) {

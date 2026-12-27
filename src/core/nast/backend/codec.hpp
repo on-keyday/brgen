@@ -64,6 +64,29 @@ namespace brgen::nast::backend::codec {
         return r->init;
     }
 
+    // 浮動小数の型なら、その幅 (どの腕でも浮動小数の field なら一番広い幅)。違えば 0。
+    inline std::size_t float_bits(Arena& a, Node<Type> t) {
+        t = t ? strip_wrappers(a, t) : t;
+        if (auto f = t.as_any<FloatType>()) {
+            return f.ref(a)->bit_size;
+        }
+        auto u = t.as_any<UnionType>();
+        if (!u) {
+            return 0;
+        }
+        std::size_t bits = 0;
+        for (auto& cand : u.ref(a)->candidates) {
+            if (auto f = cand.ref(a)->field) {
+                auto one = float_bits(a, f.ref(a)->type);
+                if (one == 0) {
+                    return 0;
+                }
+                bits = std::max(bits, one);
+            }
+        }
+        return bits;
+    }
+
     template <class Derived>
     struct Walker {
         Arena& a;
@@ -512,6 +535,9 @@ namespace brgen::nast::backend::codec {
         // 要素を 1 つずつ読み書きする。
         bool by_element(Node<ArrayType> arr) {
             auto elem = strip_wrappers(a, arr.ref(a)->element_type);
+            if (strip_arrays(a, elem).template as_any<FloatType>()) {
+                return true;  // 要素ごとの読み書きは scalar の口が綴る
+            }
             return elem.template as_any<ArrayType>() && (has_format_element(elem) || !lowering::byte_width(lc, arr.ref(a)->element_type));
         }
 
@@ -586,11 +612,11 @@ namespace brgen::nast::backend::codec {
             auto width = lowering::byte_width(lc, arr.ref(a)->element_type);
             if (by_element(arr)) {
                 if (named_args(f) || args.positional) {
-                    return unexpect_loc_error(f, "array of arrays with arguments");
+                    return unexpect_loc_error(f, "array of arrays or of floating point numbers with arguments");
                 }
                 auto target = target_of(f);
                 if (!target) {
-                    return unexpect_loc_error(f, "unnamed array of arrays");
+                    return unexpect_loc_error(f, "unnamed array of arrays or of floating point numbers");
                 }
                 return d().array_elements(f, arr, target, 0);
             }

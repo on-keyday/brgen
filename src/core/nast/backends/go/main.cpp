@@ -991,6 +991,14 @@ namespace {
             if (br->op == BinaryOp::logical_and || br->op == BinaryOp::logical_or) {
                 return l + " " + op + " " + r;
             }
+            if (lt.starts_with("float") || rt.starts_with("float")) {
+                if (is_go_int(lt) || is_go_int(rt)) {
+                    return unexpect_loc_error(e, "`{}` between a floating point value and an integer", to_string(br->op, 1));
+                }
+                if (!is_compare(br->op) && br->op != BinaryOp::add && br->op != BinaryOp::sub && br->op != BinaryOp::mul && br->op != BinaryOp::div) {
+                    return unexpect_loc_error(e, "`{}` of floating point values", to_string(br->op, 1));
+                }
+            }
             if (is_compare(br->op)) {
                 if (auto text = compare_by_value(l, lt, const_int(a, tables, br->left), op, r, rt, const_int(a, tables, br->right)); !text.empty()) {
                     return text;
@@ -1025,6 +1033,9 @@ namespace {
             MAYBE(inner, sub(u.ref(a)->target, precedence::unary_operand<GoPrec>()));
             auto go = type_of(u.ref(a)->target);
             bool minus = u.ref(a)->op == UnaryOp::minus_sign;
+            if (!minus && go.starts_with("float")) {
+                return unexpect_loc_error(e, "`~` of a floating point value");
+            }
             auto text = (minus ? "-" : go == "bool" ? "!" : "^") + inner;
             // 半端な幅 (u4) の値は、その幅で折り返す。符号付きの `!` は幅を出ない。
             auto t = int_type_of(a, u.ref(a)->target.ref(a)->type);
@@ -1052,6 +1063,9 @@ namespace {
             auto have = type_of(value);
             if (to == "bool" && is_go_int(have)) {
                 return "(" + v + " != 0)";
+            }
+            if (to == "bool" && have.starts_with("float")) {
+                return unexpect_loc_error(e, "conversion of a floating point value to bool");
             }
             if (have == "bool" && is_go_int(to)) {
                 return std::format("func() {} {{ if {} {{ return 1 }}; return 0 }}()", to, v);
