@@ -27,7 +27,7 @@ enum SizeOfListElement:
 format ListPointer:
     config.type = u64
     magic :u2(1)
-    offset :u30
+    offset :i30
     sizeOfElement :SizeOfListElement
     # if sizeOfElemet == SizeOfListElement.composite
     # then sizeOfList is the word count in list
@@ -54,7 +54,7 @@ format CapnpSegmentTable:
     # (4 bytes) segment count minus one (so 0 = exactly 1 segment)
     segment_count_minus_one :u32
     # (N * 4 bytes) word count of each segment
-    segment_word_counts :[segment_count_minus_one + 1]u32
+    segment_word_counts :[u64(segment_count_minus_one) + 1]u32
     # (0 or 4 bytes) pad to next 8-byte boundary.
     # Header size before pad = 4 + 4 * (segment_count_minus_one + 1) bytes.
     # Pad is needed iff that size is not a multiple of 8, i.e. when (segment_count_minus_one + 1) is even.

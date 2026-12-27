@@ -13922,5 +13922,53 @@
         "source": "$WORK_DIR/../example/safetensor.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "capnproto_struct_empty",
+        "binary": "$WORK_DIR/test/binary_data/capnproto/capnproto_struct_empty.dat",
+        "format_name": "StructPointer",
+        "source": "$WORK_DIR/../example/capnproto.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "capnproto_list_backward",
+        "binary": "$WORK_DIR/test/binary_data/capnproto/capnproto_list_backward.dat",
+        "format_name": "ListPointer",
+        "source": "$WORK_DIR/../example/capnproto.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "capnproto_far",
+        "binary": "$WORK_DIR/test/binary_data/capnproto/capnproto_far.dat",
+        "format_name": "InterSegmentPointer",
+        "source": "$WORK_DIR/../example/capnproto.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "capnproto_capability",
+        "binary": "$WORK_DIR/test/binary_data/capnproto/capnproto_capability.dat",
+        "format_name": "Capabilities",
+        "source": "$WORK_DIR/../example/capnproto.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "capnproto_wrong_struct",
+        "binary": "$WORK_DIR/test/binary_data/capnproto/capnproto_wrong_struct.dat",
+        "format_name": "StructPointer",
+        "source": "$WORK_DIR/../example/capnproto.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "capnproto_wrong_capability",
+        "binary": "$WORK_DIR/test/binary_data/capnproto/capnproto_wrong_capability.dat",
+        "format_name": "Capabilities",
+        "source": "$WORK_DIR/../example/capnproto.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]
