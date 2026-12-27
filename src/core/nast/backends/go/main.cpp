@@ -485,6 +485,14 @@ namespace {
             }
             return array_elem(*p.access).empty() ? *p.access : "[]" + std::string(array_elem(*p.access));
         }
+        // 腕の中の field などは即時の関数の戻り値で、番地が取れない。メソッドと getter の
+        // 受け手は pointer なので、写しの番地にする。
+        static std::string addressable(std::string recv, std::string_view type) {
+            if (!recv.starts_with("func() ")) {
+                return recv;
+            }
+            return std::format("func() *{} {{ v := {}; return &v }}()", type, recv);
+        }
         // recv の、腕の中の field を読む綴り。own は recv が今の値そのものか。
         expected<std::string> place_text(NodeAny origin, const Place& p, std::string_view recv, std::string_view name, bool own) {
             if (auto* var = arm_var(p, own)) {
@@ -980,7 +988,7 @@ namespace {
                 return std::format("{}(len({}))", known(t) ? t : "uint64", b);
             }
             if (auto* pl = member_place(m)) {
-                return place_text(e, *pl, b, member, receivers.empty() && base.as_any<Self>());
+                return place_text(e, *pl, addressable(b, type_of(mr->base)), member, receivers.empty() && base.as_any<Self>());
             }
             return b + "." + field_name(member);
         }
@@ -1441,11 +1449,8 @@ namespace {
             if (m->base) {
                 MAYBE(b, sub(m->base, precedence::postfix_base<GoPrec>()));
                 recv = b;
-                if (recv.starts_with("func() ")) {
-                    // 腕の中の field などは即時の関数の戻り値で、番地が取れない。メソッドの
-                    // 受け手は pointer なので、写しを渡す (メソッドは値を変えない。check_method)。
-                    recv = std::format("func() *{} {{ v := {}; return &v }}()", decl_name(name_of(a, m->owner)), recv);
-                }
+                // メソッドは値を変えない (check_method) ので、写しを渡せる。
+                recv = addressable(recv, decl_name(name_of(a, m->owner)));
             }
             else if (!receivers.empty()) {
                 recv = receivers.back();

@@ -15330,5 +15330,69 @@
         "source": "$WORK_DIR/src/test/generics_sizeof.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "recursive_member_chain",
+        "binary": "$WORK_DIR/test/binary_data/recursive_member/chain.dat",
+        "format_name": "Node",
+        "source": "$WORK_DIR/src/test/recursive_member.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "recursive_member_second_wrong",
+        "binary": "$WORK_DIR/test/binary_data/recursive_member/second_wrong.dat",
+        "format_name": "Node",
+        "source": "$WORK_DIR/src/test/recursive_member.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "recursive_member_third_wrong",
+        "binary": "$WORK_DIR/test/binary_data/recursive_member/third_wrong.dat",
+        "format_name": "Node",
+        "source": "$WORK_DIR/src/test/recursive_member.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "recursive_member_holder",
+        "binary": "$WORK_DIR/test/binary_data/recursive_member/holder.dat",
+        "format_name": "NodeHolder",
+        "source": "$WORK_DIR/src/test/recursive_member.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "recursive_member_holder_wrong",
+        "binary": "$WORK_DIR/test/binary_data/recursive_member/holder_wrong.dat",
+        "format_name": "NodeHolder",
+        "source": "$WORK_DIR/src/test/recursive_member.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "recursive_member_holder_one",
+        "binary": "$WORK_DIR/test/binary_data/recursive_member/holder_one.dat",
+        "format_name": "NodeHolder",
+        "source": "$WORK_DIR/src/test/recursive_member.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "recursive_member_bits",
+        "binary": "$WORK_DIR/test/binary_data/recursive_member/bits.dat",
+        "format_name": "BitNodeHolder",
+        "source": "$WORK_DIR/src/test/recursive_member.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "recursive_member_bits_wrong",
+        "binary": "$WORK_DIR/test/binary_data/recursive_member/bits_wrong.dat",
+        "format_name": "BitNodeHolder",
+        "source": "$WORK_DIR/src/test/recursive_member.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]

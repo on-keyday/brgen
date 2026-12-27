@@ -1,0 +1,46 @@
+# The members of a recursive format that is in a branch, or outside of it, from a fn that
+# does not call itself
+format Node:
+    value :u8
+    if value & 0x80 != 0:
+        next :Node
+    fn second() -> u8:
+        if value & 0x80 != 0:
+            return next.value
+        return 0
+    fn third() -> u8:
+        if value & 0x80 != 0:
+            if next.value & 0x80 != 0:
+                return next.next.value
+        return 0
+    second() <= 0x90
+    third() <= 0x10
+
+format NodeHolder:
+    node :Node
+    if node.value & 0x80 != 0:
+        node.next.value == 0x05
+    node.second() == node.third() + 5
+    end :u8
+
+# the same with bit fields
+format BitNode:
+    more :u1
+    value :u7
+    if more == 1:
+        next :BitNode
+    fn second() -> u8:
+        if more == 1:
+            return u8(next.value)
+        return 0
+    fn third() -> u8:
+        if more == 1:
+            if next.more == 1:
+                return u8(next.next.value)
+        return 0
+
+format BitNodeHolder:
+    node :BitNode
+    node.value == 1
+    node.second() == node.third() + 5
+    end :u8
