@@ -13658,5 +13658,37 @@
         "source": "$WORK_DIR/../example/srv6.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "tzdb_wrong_version",
+        "binary": "$WORK_DIR/test/binary_data/tzdb/tzdb_wrong_version.dat",
+        "format_name": "TZHeader",
+        "source": "$WORK_DIR/../example/tzdb.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "tzdb_wrong_no_types",
+        "binary": "$WORK_DIR/test/binary_data/tzdb/tzdb_wrong_no_types.dat",
+        "format_name": "TZHeader",
+        "source": "$WORK_DIR/../example/tzdb.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "tzdb_wrong_std_count",
+        "binary": "$WORK_DIR/test/binary_data/tzdb/tzdb_wrong_std_count.dat",
+        "format_name": "TZHeader",
+        "source": "$WORK_DIR/../example/tzdb.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "tzdb_wrong_dst",
+        "binary": "$WORK_DIR/test/binary_data/tzdb/tzdb_wrong_dst.dat",
+        "format_name": "TZType",
+        "source": "$WORK_DIR/../example/tzdb.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]

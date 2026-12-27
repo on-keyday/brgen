@@ -1,21 +1,33 @@
+config.url = "https://www.rfc-editor.org/rfc/rfc9636.html"
 
+input.endian = config.endian.big
+
+# TZif Header (Section 3.1)
 format TZHeader:
     tzMagic: "TZif"
-    tzVersion: u8
+    tzVersion: u8 # 0, '2', '3' or '4'
+    tzVersion == 0 || tzVersion == '2' || tzVersion == '3' || tzVersion == '4'
     tzReserved: [15]u8
     tzTimeIsUTCCount: u32
     tzTimeIsStdCount: u32
     tzTimeLeapCount: u32
     tzTimeCount :u32
     tzTypeCount: u32
+    tzTypeCount != 0
+    tzTimeIsUTCCount == 0 || tzTimeIsUTCCount == tzTypeCount
+    tzTimeIsStdCount == 0 || tzTimeIsStdCount == tzTypeCount
     tzCharCount: u32
+    tzCharCount != 0
 
+# The data block (Section 3.2)
 format TZTime:
-    tzTime: u32
+    tzTime: i32
 
 format TZType:
-    tzGmtOffset: u32
+    tzGmtOffset: i32
+    tzGmtOffset != -2147483648
     tzIsDst: u8
+    tzIsDst <= 1
     tzAbbrIndex: u8
 
 format TZChar:
@@ -23,6 +35,5 @@ format TZChar:
     :"\0"
 
 format TZLeap:
-    tzLeapTime: u32
-    tzLeapGmtOffset: u32
-
+    tzLeapTime: i32
+    tzLeapGmtOffset: i32
