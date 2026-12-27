@@ -232,6 +232,11 @@ DEFINE_VISITOR(entry_before) {
         if (is_setter_func(fctx.func_decl.kind)) {
             method_name = "Set" + method_name;
         }
+        // a property of an arm of a union: a method of the format, which may have a property
+        // with the same name
+        if (auto inner = hoisted_accessor_inner_ident(fctx)) {
+            method_name = *inner + method_name;
+        }
         if (!is_nil(fctx.func_decl.parent_format)) {
             auto struct_name = fctx.identifier(fctx.func_decl.parent_format);
             w.writeln(fctx.config().function_define_keyword, " (", fctx.config().self_value, " *", struct_name,

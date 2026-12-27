@@ -36,7 +36,7 @@ DEFINE_VISITOR(Expression_MEMBER_ACCESS_before) {
         // here, so the STRICT_TYPE "pointer to the field" form and the
         // by-value form have the same shape (unlike ebm2zig's ?T / ?*T split).
         if (prop_info->inner_anon) {
-            return CODE("(*self.", prop_info->hoisted_method_name(), "(", args, "))");
+            return CODE("(*self.", prop_info->hoisted_method_name(""), "(", args, "))");
         }
         MAYBE(base, ctx.visit(ctx.base));
         return CODE("(*", base.to_writer(), ".", prop_info->member_ident, "(", args, "))");
