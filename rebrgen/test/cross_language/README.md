@@ -84,7 +84,7 @@ python test/cross_language/run.py --reuse -l go,python,cpp,java,ruby,csharp,c
    a string is an array of bytes; absent members are left out. A language without u64 gives a
    negative 64 bit integer as `"i64:<value>"`; it is equal to `<value>` and to `<value>` + 2^64,
    and the last line counts the inputs where the second was used (`i64 taken as u64`). An object
-   with the key `"#unread"` has members that the driver could not read (C and Go: a union whose getters
+   with the key `"#unread"` has members that the driver could not read (C, and Go in an array: a union whose getters
    need a state argument); a member that only the other side has is then not a difference, and
    the last line counts these inputs (`members a driver could not read`).
 2. A subclass of `Language` in `run.py`, added to `LANGUAGES` (and to `DEFAULT_LANGUAGES` if
