@@ -28,6 +28,7 @@ type format interface {
 }
 
 var anonymous = regexp.MustCompile(`^tmp\d+$`)
+var noheapUnion = regexp.MustCompile(`^Variant\d+$`)
 
 type result struct {
 	I int             `json:"i"`
@@ -99,6 +100,9 @@ func members(v reflect.Value, out map[string]any) {
 		if anonymous.MatchString(name) {
 			switch inner.Kind() {
 			case reflect.Struct:
+				if f.Kind() == reflect.Struct && noheapUnion.MatchString(f.Type().Name()) {
+					continue // it holds every variant; the getters give the members of the active one
+				}
 				members(inner, out)
 				continue
 			case reflect.Slice, reflect.Array:

@@ -86,6 +86,13 @@ func members(v reflect.Value, out map[string]any) {
 			}
 			continue
 		}
+		if f.Kind() == reflect.Struct && f.NumField() > 0 && f.Type().Field(0).Name == "Arm" && f.Field(0).Type().Name() == t.Name()+"_Arm" {
+			// --union noheap: every variant is there, and Arm n says that the n-th is in use
+			if arm := int(f.Field(0).Uint()); arm != 0 {
+				members(f.Field(arm), out)
+			}
+			continue
+		}
 		if d := dump(f); d != nil {
 			out[t.Field(i).Name] = d
 		}
