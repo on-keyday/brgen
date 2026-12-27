@@ -58,6 +58,9 @@ namespace CODEGEN_NAMESPACE {
                 complete = false;
                 return {};
             }
+            if (is_whole_input_field(ctx, field_ref)) {
+                return {};  // set right after
+            }
             std::string value;
             const auto kind = ctx.get_kind(field->field_type);
             if (kind == ebm::TypeKind::INT || kind == ebm::TypeKind::UINT || kind == ebm::TypeKind::USIZE) {
@@ -856,7 +859,8 @@ DEFINE_VISITOR(entry_before) {
         }
         MAYBE(type, fctx.visit(fctx.field_decl.field_type));
         // A union field stays unset until the decoder or a setter selects an arm.
-        const bool optional = fctx.get_kind(fctx.field_decl.field_type) == ebm::TypeKind::STRUCT_UNION;
+        const bool optional = fctx.get_kind(fctx.field_decl.field_type) == ebm::TypeKind::STRUCT_UNION ||
+                              is_whole_input_field(fctx, fctx.item_id);
         return CODELINE(name, optional ? "?: " : ": ", type.to_writer(), ";");
     };
     // A field of a union arm: the static type of the base is the whole union, so
@@ -1409,6 +1413,41 @@ DEFINE_VISITOR(entry_before) {
     // DataView constructor and offset arithmetic require number, so we
     // coerce via `Number(...)`. JS coerces number->number as identity, so
     // this is safe in both modes.
+    config.subrange_offset_is_followed = true;
+    config.whole_input_init_wrapper = [](Context_Statement_ASSIGNMENT& actx, Result runtime_state, std::string io_) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        return CODELINE(runtime_state.to_writer(), ".whole_input = { view: ", io_, ".view, offset: ", io_, ".offset };");
+    };
+    config.sub_byte_range_at_offset_wrapper = [is_js](Context_Statement_SUB_BYTE_RANGE& sctx, std::string io_, Result offset, std::optional<Result> length, Result inner) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        CodeWriter w;
+        w.writeln("{");
+        {
+            auto s = w.indent_scope();
+            w.writeln("const _whole = runtime_state.whole_input", is_js ? "" : "!", ";");
+            w.writeln("const _whole_len = _whole.view.byteLength - _whole.offset;");
+            w.writeln("const _sub_offset = Number(", offset.to_writer(), ");");
+            if (length) {
+                w.writeln("const _sub_len = Number(", length->to_writer(), ");");
+            }
+            else {
+                w.writeln("const _sub_len = Math.max(_whole_len - _sub_offset, 0);");
+            }
+            w.writeln("if (_sub_offset < 0 || _sub_len < 0 || _sub_offset + _sub_len > _whole_len) {");
+            w.indent_writeln("throw new Error(\"subrange out of the input: \" + _sub_len + \" bytes at offset \" + _sub_offset + \", but the input has \" + _whole_len);");
+            w.writeln("}");
+            w.writeln("const ", io_, " = {");
+            w.indent_writeln("view: new DataView(_whole.view.buffer, _whole.view.byteOffset + _whole.offset + _sub_offset, _sub_len),");
+            w.indent_writeln("offset: 0,");
+            w.writeln("};");
+            w.writeln("const _rs_start = runtime_state.offset;");
+            w.writeln("runtime_state.offset = _sub_offset;");
+            w.write(inner.to_writer());
+            w.writeln("runtime_state.offset = _rs_start;");
+        }
+        w.writeln("}");
+        return w;
+    };
     config.sub_byte_range_wrapper = [](Context_Statement_SUB_BYTE_RANGE& sctx, std::string io_, std::string parent_io_, Result length_str, Result inner, bool track_offset) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         CodeWriter w;
