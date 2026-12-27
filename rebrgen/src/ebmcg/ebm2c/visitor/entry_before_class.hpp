@@ -289,7 +289,7 @@ DEFINE_VISITOR(entry_before) {
         // would otherwise follow its lowered block (build the constant into a
         // reserved output buffer), which a free function has no output for.
         if (lw->lowering_type == ebm::LoweringIOType::STRING_FOR_EACH) {
-            return CODELINE("// WRITE_DATA skipped in free function generation");
+            return CodeWriter{};
         }
         // bytes型はbytes_io_wrapperに委ねる（destructor modeのEBM_FREE_VECTOR/no-opはそちらで処理）
         if (is_bytes_type(ctx, ctx.write_data.data_type)) return pass;
@@ -298,7 +298,7 @@ DEFINE_VISITOR(entry_before) {
         }
         if (lw->lowering_type != ebm::LoweringIOType::STRUCT_CALL &&
             lw->lowering_type != ebm::LoweringIOType::ARRAY_FOR_EACH) {
-            return CODELINE("// WRITE_DATA skipped in free function generation");
+            return CodeWriter{};  // a field of a primitive type holds nothing to free
         }
         const bool is_vector = lw->lowering_type == ebm::LoweringIOType::ARRAY_FOR_EACH &&
                                ctx.get_kind(ctx.write_data.data_type) == ebm::TypeKind::VECTOR;
