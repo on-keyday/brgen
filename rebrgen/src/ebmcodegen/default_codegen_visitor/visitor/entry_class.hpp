@@ -38,7 +38,7 @@ DEFINE_VISITOR(entry) {
         // the code goes to root at once: root writes the output for each piece of the code, a
         // system call each
         futils::code::CodeWriter<std::string> text;
-        write_unformatted_linear(text, result.to_string());
+        text.write_unformatted(result.to_string());
         root.out().write(text.out());
         ctx.flags().debug_timing("code written");
     }

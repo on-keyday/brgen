@@ -19,7 +19,6 @@
 #include <vector>
 #include "core/ast/line_map.h"
 #include "code_writer.hpp"
-#include "strutil/per_line.h"
 #include "context.hpp"
 #include "url.hpp"
 #include "helper/scoped.h"  // temporary added here
@@ -1743,59 +1742,6 @@ namespace ebmcodegen::util {
             }
         }
         return names;
-    }
-
-    // The lines of `text` as futils::strutil::per_line splits them ("\r\n", "\r" or "\n" ends a
-    // line), in time linear in the size of the text: per_line looks for "\r" over the whole rest
-    // of the text for each line, which is the square of the size for a text without "\r".
-    constexpr void per_line_linear(std::string_view cur, auto&& apply, auto&& add_line) {
-        while (cur.size()) {
-            auto target = cur.find_first_of("\r\n");
-            if (target == cur.npos) {
-                target = cur.size();
-            }
-            apply(cur.substr(0, target));
-            auto next = cur.substr(target);
-            if (next.starts_with("\r\n")) {
-                cur = next.substr(2);
-                add_line();
-            }
-            else if (next.starts_with("\r") || next.starts_with("\n")) {
-                cur = next.substr(1);
-                add_line();
-            }
-            else {
-                cur = next;
-            }
-        }
-    }
-
-    // futils::code::CodeWriter::write_unformatted (the common indent of the lines removed), by
-    // per_line_linear
-    constexpr void write_unformatted_linear(auto& w, std::string_view text) {
-        int count = -1;
-        per_line_linear(
-            text,
-            [&](std::string_view view) {
-                int ind = futils::strutil::count_indent(view);
-                if (ind >= 0 && (count == -1 || ind < count)) {
-                    count = ind;
-                }
-            },
-            [] {});
-        per_line_linear(
-            text,
-            [&](std::string_view view) {
-                // as write_unformatted: with no indent found (count == -1), every line is empty
-                if (view.size() < static_cast<size_t>(count)) {
-                    w.write("");
-                    return;
-                }
-                w.write(view.substr(count));
-            },
-            [&] {
-                w.line();
-            });
     }
 
     // The function that a public decode or encode of a format (bytes in, an object out, and back)
