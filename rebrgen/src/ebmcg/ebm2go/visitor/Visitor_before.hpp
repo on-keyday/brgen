@@ -39,6 +39,8 @@ std::string read_started;
 
 std::vector<bool> no_heap_mode;
 bool has_byte_io = false;
+bool use_whole_input = false;
+bool use_whole_reader = false;
 
 IOMode io_mode;
 IOStrategy io_strategy;

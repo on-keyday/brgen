@@ -1250,6 +1250,36 @@ DEFINE_VISITOR(entry_before) {
     };
     // ADR 0008/0039: absolute-offset companion increment line (Go naming).
     ctx.config().runtime_offset_add_prefix = "runtimeState.Offset += int(";
+    ctx.config().subrange_offset_is_followed = true;
+    ctx.config().whole_input_type = "func(offset uint64, length int64) ([]byte, error)";
+    ctx.config().whole_input_init_wrapper = [](Context_Statement_ASSIGNMENT& ctx, Result runtime_state, std::string io) -> expected<Result> {
+        auto& strategy = ctx.config().io_strategy;
+        ctx.config().use_whole_input = true;
+        CodeWriter w;
+        if (!strategy.is_reader_writer()) {
+            w.writeln(runtime_state.to_writer(), ".WholeInput = brgenWholeBytes(", io, "[", offset_ref(io), ":])");
+            return w;
+        }
+        ctx.config().imports.insert("io");
+        if (!strategy.is_std_io()) {
+            // a bytes.Reader has all bytes
+            w.writeln(io, "Rest := make([]byte, ", io, ".Len())");
+            w.writeln("if _, err := ", io, ".ReadAt(", io, "Rest, ", io, ".Size()-int64(", io, ".Len())); err != nil && err != io.EOF {");
+            w.indent_writeln("return err");
+            w.writeln("}");
+            w.writeln(runtime_state.to_writer(), ".WholeInput = brgenWholeBytes(", io, "Rest)");
+            return w;
+        }
+        ctx.config().use_whole_reader = true;
+        w.writeln("// Some data is found by its offset, which can be before or after the current position.");
+        w.writeln("// So every byte that is read is kept, and reading goes ahead to that data: afterwards");
+        w.writeln("// a reader that is not an io.Seeker can be further than the end of the last field.");
+        w.writeln("whole := &brgenWholeReader{source: ", io, "}");
+        w.writeln("defer whole.giveBack()");
+        w.writeln(io, " = whole");
+        w.writeln(runtime_state.to_writer(), ".WholeInput = whole.at");
+        return w;
+    };
     ctx.config().runtime_offset_add_suffix = ")";
     ctx.config().expression_memoization_config.enable = true;
     ctx.config().expression_memoization_config.target_kinds = {

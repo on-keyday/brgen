@@ -34,6 +34,69 @@ DEFINE_VISITOR(Statement_SUB_BYTE_RANGE) {
 
     CodeWriter w;
 
+    const bool at_offset = ctx.sub_byte_range.range_type == ebm::SubByteRangeType::seek_bytes;
+    if (at_offset && ctx.sub_byte_range.stream_type == ebm::StreamType::INPUT) {
+        MAYBE(offset, ctx.sub_byte_range.offset());
+        MAYBE(offset_str, ctx.visit(offset));
+        auto length_str = CODE("-1");
+        if (!is_subrange_to_end(ctx, ctx.sub_byte_range)) {
+            MAYBE(length, ctx.sub_byte_range.length());
+            MAYBE_VOID(checked, write_length_fits_int(ctx, w, length, "subrange"));
+            MAYBE(visited, ctx.visit(length));
+            length_str = CODE("int64(", visited.to_writer(), ")");
+        }
+        const std::string data = std::string(io_) + "Data";
+        const std::string start = std::string(io_) + "Start";
+        w.writeln(data, ", err := runtimeState.WholeInput(uint64(", offset_str.to_writer(), "), ", length_str, ")");
+        w.writeln("if err != nil {");
+        w.indent_writeln("return err");
+        w.writeln("}");
+        if (!ctx.config().io_strategy.is_reader_writer()) {
+            w.writeln(io_, " := ", data);
+            w.writeln(offset_var(io_), "Base := 0");
+            w.writeln(offset_var(io_), " := &", offset_var(io_), "Base");
+        }
+        else {
+            ctx.config().imports.insert("bytes");
+            if (ctx.config().io_strategy.is_std_io()) {
+                ctx.config().imports.insert("io");
+                w.writeln("var ", io_, " io.Reader = bytes.NewReader(", data, ")");
+                if (ctx.config().has_byte_io) {
+                    w.writeln(byte_io_ref(io_), ", _ := ", io_, ".(io.ByteReader)");
+                    w.writeln("_ = ", byte_io_ref(io_));
+                }
+            }
+            else {
+                w.writeln(io_, " := bytes.NewReader(", data, ")");
+            }
+            auto whole_check = ebmcodegen::util::find_whole_subrange_check(get_visitor(ctx).module_, ctx.sub_byte_range);
+            if (!is_nil(whole_check)) {
+                ctx.config().tail_checks_in_read.insert(get_id(whole_check));
+            }
+        }
+        w.writeln(start, " := runtimeState.Offset");
+        w.writeln("runtimeState.Offset = int(", offset_str.to_writer(), ")");
+        MAYBE(do_io, ctx.visit(ctx.sub_byte_range.io_statement));
+        w.write(do_io.to_writer());
+        w.writeln("runtimeState.Offset = ", start);
+        if (ctx.config().io_strategy.is_reader_writer() && !is_subrange_to_end(ctx, ctx.sub_byte_range)) {
+            ctx.config().imports.insert("fmt");
+            const auto left = std::string(io_) + (ctx.config().io_strategy.is_std_io() ? ".(*bytes.Reader).Len()" : ".Len()");
+            w.writeln("if ", left, " != 0 {");
+            w.indent_writeln("return fmt.Errorf(\"subrange length mismatch: expected %d, but remains %d\", ", length_str, ", ", left, ")");
+            w.writeln("}");
+        }
+        CodeWriter scoped;
+        scoped.writeln("{");
+        {
+            auto scope = scoped.indent_scope();
+            scoped.write(std::move(w));
+        }
+        scoped.writeln("}");
+        return scoped;
+    }
+
+    // an encode at an offset fails before it comes here
     if (ctx.sub_byte_range.range_type == ebm::SubByteRangeType::bytes) {
         MAYBE(length, ctx.sub_byte_range.length());
         MAYBE(length_str, ctx.visit(length));
