@@ -12,7 +12,7 @@ format IPv4Header:
 format IPv4Packet:
     hdr :IPv4Header
     hdr.len >= u16(hdr.ihl)*4
-    len ::= hdr.len - u16(hdr.ihl*4) 
+    len ::= hdr.len - u16(hdr.ihl)*4
     data :[len]u8
 
 format IPv6Header:
