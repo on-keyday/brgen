@@ -15450,5 +15450,37 @@
         "source": "$WORK_DIR/../example/media/ogg.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "offset_in_variable_zero",
+        "binary": "$WORK_DIR/test/binary_data/offset_in_variable/zero.dat",
+        "format_name": "OffsetInVariable",
+        "source": "$WORK_DIR/src/test/offset_in_variable.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "offset_in_variable_two",
+        "binary": "$WORK_DIR/test/binary_data/offset_in_variable/two.dat",
+        "format_name": "OffsetInVariable",
+        "source": "$WORK_DIR/src/test/offset_in_variable.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "offset_in_variable_short",
+        "binary": "$WORK_DIR/test/binary_data/offset_in_variable/short.dat",
+        "format_name": "OffsetInVariable",
+        "source": "$WORK_DIR/src/test/offset_in_variable.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "offset_in_variable_no_xs",
+        "binary": "$WORK_DIR/test/binary_data/offset_in_variable/no_xs.dat",
+        "format_name": "OffsetInVariable",
+        "source": "$WORK_DIR/src/test/offset_in_variable.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]

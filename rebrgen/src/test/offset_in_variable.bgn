@@ -1,0 +1,9 @@
+# A length that is a variable made from the position in the input
+format OffsetInVariable:
+    n :u8
+    l ::= input.offset
+    m := l + u64(n)
+    xs :[l]u8
+    ys :[m]u8
+    after := input.offset
+    zs :[after - 3]u8

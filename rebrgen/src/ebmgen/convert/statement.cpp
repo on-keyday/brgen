@@ -369,11 +369,25 @@ namespace ebmgen {
     // gone.
     expected<ebm::StatementRef> StatementConverter::convert_statement(const std::shared_ptr<ast::Node>& node) {
         if (auto it = ctx.state().is_visited(node)) {
+            ctx.state().add_io_input_desc_of(*it);
             return *it;  // may still be in flight: id valid, body not yet stored
         }
         MAYBE(new_ref, ctx.repository().new_statement_id());
         ctx.state().add_visited_node(node, new_ref);
-        return convert_statement(new_ref, node);
+        auto binary = ast::as<ast::Binary>(node);
+        if (!binary || (binary->op != ast::BinaryOp::define_assign && binary->op != ast::BinaryOp::const_assign)) {
+            return convert_statement(new_ref, node);
+        }
+        // A variable is converted where it is used first, which can be a length in the type of a
+        // field, before the encode or decode that contains it. That function has to know as well
+        // that the value needs the position.
+        {
+            const auto _desc = ctx.state().enter_io_input_desc();
+            MAYBE_VOID(converted, convert_statement(new_ref, node));
+            ctx.state().keep_io_input_desc_of(new_ref);
+        }
+        ctx.state().add_io_input_desc_of(new_ref);
+        return new_ref;
     }
 
     expected<ebm::StatementRef> StatementConverter::convert_statement(ebm::StatementRef new_id, const std::shared_ptr<ast::Node>& node) {
