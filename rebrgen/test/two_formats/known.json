@@ -1,0 +1,15 @@
+{
+    "go same_ids": "redeclared in this block",
+    "go bson_msgpack": "redeclared in this block",
+    "cpp same_ids": "error: redefinition of 'tmp",
+    "cpp bson_msgpack": "error: redefinition of 'tmp",
+    "cpp-link same_ids": "one definition rule:",
+    "cpp-link bson_msgpack": "one definition rule:",
+    "c unions": "redefinition of 'EncoderInput'",
+    "c same_ids": "redefinition of 'EncoderInput'",
+    "c bson_msgpack": "redefinition of 'EncoderInput'",
+    "swift same_ids": "invalid redeclaration of '_Struct",
+    "swift bson_msgpack": "invalid redeclaration of '_Struct",
+    "kotlin same_ids": "redeclaration: class _Struct",
+    "kotlin bson_msgpack": "redeclaration: class _Struct"
+}

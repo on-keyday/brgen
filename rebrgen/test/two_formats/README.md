@@ -1,0 +1,37 @@
+# Two formats in one program
+
+`run.py` generates the code of two `.bgn` files with one generator, puts both in one program
+and compiles it (it does not run it). A name that a generator makes up must then not be the
+same in the two files.
+
+```bash
+ninja -C built/native/Debug install       # the generators in tool/ are used
+python test/two_formats/run.py            # all languages and pairs, about 2 minutes
+python test/two_formats/run.py -l go,cpp -p same_ids
+```
+
+| language | how the two files meet |
+|---|---|
+| go | two files of `package main` |
+| cpp | two headers in one translation unit |
+| cpp-link | each header in its own translation unit, linked together; a type of one name with other members in the two units breaks the one definition rule without an error of the linker, so the script lists such names from the headers |
+| c | two headers in one translation unit |
+| swift | two files of one module (the second with `--no-runtime`) |
+| kotlin | two files of one package (the second with `--no-runtime`) |
+| java, csharp | one outer class for each file (`--class-name`): the names inside them do not meet |
+
+Dart, Zig, Rust, TypeScript and Python are not in the list: a file is a module of its own.
+
+## The pairs
+
+The names made up for the structs of the arms of a union are `tmp<id>` (Swift and Kotlin:
+`_Struct<id>`), where the id is that of the statement in the EBM. Whether two files meet
+depends on the ids: `same_ids` and `bson_msgpack` met when they were chosen, `unions` did not.
+A change of ebmgen that moves the ids may move them apart; `known.json` then says that a known
+failure is gone.
+
+## known.json
+
+`"<language> <pair>": a part of the first error` for each failure that is known. The exit code
+is 1 when a result is not the known one: a new failure, another error, or a known failure that
+is gone (remove it).
