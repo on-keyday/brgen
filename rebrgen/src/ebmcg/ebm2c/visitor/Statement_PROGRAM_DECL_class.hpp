@@ -1023,32 +1023,28 @@ static inline uint64_t ebm_bits_of_f64(double value) {
                             }
                             w.writeln(" {");
                             CodeWriter all_free_code;
-                            for (auto& field : s.fields) {
-                                auto typ = ctx.get_field<"field_decl.field_type">(field.id);
-                                if (!typ) {
-                                    continue;
-                                }
+                            // releases what `root`, of type `typ`, holds
+                            auto free_value = [&](ebm::TypeRef typ, std::string root) -> expected<CodeWriter> {
                                 CodeWriter user_free_func;
                                 std::vector<std::string> field_names;
-                                auto field_access_root = std::format("{}.{}", ctx.config().self_value, ctx.identifier(field.id));
-                                field_names.push_back(field_access_root);
+                                field_names.push_back(std::move(root));
                                 auto do_free =
                                     make_visitor<void>(ctx.visitor)
                                         .not_before_or_after()
                                         .not_context("Statement")
                                         .not_context("Expression")
                                         .on([&](auto&& self, Context_Type_VECTOR& ctx) -> expected<void> {
+                                            const auto vector = field_names.back();
                                             auto elem_var = std::format("i_{}", get_id(ctx.item_id));
-                                            auto elem_access = std::format("{}.data[{}]", field_names.back(), elem_var);
-                                            auto sizeof_zero = std::format("{}.data[0]", field_names.back());
-                                            user_free_func.writeln("for (size_t ", elem_var, " = 0; ", elem_var, " < ", field_names.back(), ".size; ", elem_var, "++) {");
+                                            user_free_func.writeln("for (size_t ", elem_var, " = 0; ", elem_var, " < ", vector, ".size; ", elem_var, "++) {");
                                             {
                                                 auto scope = user_free_func.indent_scope();
-                                                field_names.push_back(elem_access);
+                                                field_names.push_back(std::format("{}.data[{}]", vector, elem_var));
                                                 MAYBE_VOID(typ, ctx.visit(self, ctx.element_type));
+                                                field_names.pop_back();
                                             }
                                             user_free_func.writeln("}");
-                                            user_free_func.writeln("EBM_FREE_VECTOR(", field_access_root, ", sizeof(", sizeof_zero, "));");
+                                            user_free_func.writeln("EBM_FREE_VECTOR(", vector, ", sizeof(", vector, ".data[0]));");
                                             return {};
                                         })
                                         .on([&](auto&& self, Context_Type_STRUCT& ctx) -> expected<void> {
@@ -1064,8 +1060,43 @@ static inline uint64_t ebm_bits_of_f64(double value) {
                                         })
                                         .on_default_traverse_children()
                                         .build();
-                                MAYBE_VOID(ok, ctx.visit(do_free, *typ));
-                                all_free_code.write(user_free_func);
+                                MAYBE_VOID(ok, ctx.visit(do_free, typ));
+                                return user_free_func;
+                            };
+                            for (auto& field : s.fields) {
+                                auto typ = ctx.get_field<"field_decl.field_type">(field.id);
+                                // the arms of a union are released through the getters below
+                                if (!typ || ctx.is(ebm::TypeKind::STRUCT_UNION, *typ)) {
+                                    continue;
+                                }
+                                MAYBE(freed, free_value(*typ, std::format("{}.{}", ctx.config().self_value, ctx.identifier(field.id))));
+                                all_free_code.write(freed);
+                            }
+                            for (auto& prop_ref : s.properties) {
+                                auto prop = ctx.get_field<"property_decl">(prop_ref);
+                                if (!prop || prop->merge_mode != ebm::MergeMode::STRICT_TYPE || get_id(prop->parent_struct) != get_id(s.id)) {
+                                    continue;  // a function, a number, or a member that is reached through its outer arm
+                                }
+                                auto member = std::format("(*member_{})", get_id(prop_ref));
+                                MAYBE(freed, free_value(prop->property_type, member));
+                                if (freed.empty()) {
+                                    continue;
+                                }
+                                MAYBE(getter, ctx.get_field<"func_decl">(prop->getter_function.id));
+                                MAYBE(getter_params, collect_func_param_names(ctx, getter));
+                                if (!getter_params.args.empty()) {
+                                    return unexpect_error("{}: the free function of a format with its own encode function cannot release {}, because a state decides whether the data has it", struct_name, ctx.identifier(prop_ref));
+                                }
+                                MAYBE(member_type, ctx.visit(prop->property_type));
+                                all_free_code.writeln("{");
+                                {
+                                    auto scope = all_free_code.indent_scope();
+                                    all_free_code.writeln(member_type.to_writer(), "* member_", std::to_string(get_id(prop_ref)), " = ", struct_name, "_get_", ctx.identifier(prop_ref), "(self);");
+                                    all_free_code.writeln("if (member_", std::to_string(get_id(prop_ref)), " != NULL) {");
+                                    all_free_code.indent_writeln(freed);
+                                    all_free_code.writeln("}");
+                                }
+                                all_free_code.writeln("}");
                             }
                             {
                                 auto scope = w.indent_scope();
