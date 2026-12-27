@@ -9538,5 +9538,77 @@
         "source": "$WORK_DIR/src/test/align_sizes.bgn",
         "failure_case": false,
         "hex": true
+    },
+    {
+        "name": "vrrp_ipv4",
+        "binary": "$WORK_DIR/test/binary_data/vrrp/vrrp_ipv4.dat",
+        "format_name": "IPv4VrrpPacket",
+        "source": "$WORK_DIR/../example/vrrp.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "vrrp_ipv4_two",
+        "binary": "$WORK_DIR/test/binary_data/vrrp/vrrp_ipv4_two.dat",
+        "format_name": "IPv4VrrpPacket",
+        "source": "$WORK_DIR/../example/vrrp.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "vrrp_ipv6",
+        "binary": "$WORK_DIR/test/binary_data/vrrp/vrrp_ipv6.dat",
+        "format_name": "IPv6VrrpPacket",
+        "source": "$WORK_DIR/../example/vrrp.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "vrrp_interval_max",
+        "binary": "$WORK_DIR/test/binary_data/vrrp/vrrp_interval_max.dat",
+        "format_name": "IPv4VrrpPacket",
+        "source": "$WORK_DIR/../example/vrrp.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "vrrp_reserved_set",
+        "binary": "$WORK_DIR/test/binary_data/vrrp/vrrp_reserved_set.dat",
+        "format_name": "IPv4VrrpPacket",
+        "source": "$WORK_DIR/../example/vrrp.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "vrrp_wrong_version",
+        "binary": "$WORK_DIR/test/binary_data/vrrp/vrrp_wrong_version.dat",
+        "format_name": "IPv4VrrpPacket",
+        "source": "$WORK_DIR/../example/vrrp.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "vrrp_wrong_type",
+        "binary": "$WORK_DIR/test/binary_data/vrrp/vrrp_wrong_type.dat",
+        "format_name": "IPv4VrrpPacket",
+        "source": "$WORK_DIR/../example/vrrp.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "vrrp_wrong_no_address",
+        "binary": "$WORK_DIR/test/binary_data/vrrp/vrrp_wrong_no_address.dat",
+        "format_name": "IPv4VrrpPacket",
+        "source": "$WORK_DIR/../example/vrrp.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "vrrp_wrong_cut",
+        "binary": "$WORK_DIR/test/binary_data/vrrp/vrrp_wrong_cut.dat",
+        "format_name": "IPv4VrrpPacket",
+        "source": "$WORK_DIR/../example/vrrp.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]

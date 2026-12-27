@@ -1,12 +1,13 @@
 config.url = "https://tex2e.github.io/rfc-translater/html/rfc9568.html#5-1--VRRP-Packet-Format"
 format VRRPPacket:
-    version :u4
-    type :u4
+    version :u4(3)
+    type :u4(1) # ADVERTISEMENT, the only type
     vrid :u8
     priority :u8
     addr_count :u8
-    reserved :u4
-    max_advertise_interval :u20
+    addr_count >= 1
+    reserved :u4 # ignored on reception
+    max_advertise_interval :u12 # in centiseconds
     checksum :u16
 
 
