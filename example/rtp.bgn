@@ -14,5 +14,5 @@ format RTPHeader:
 
 format RTPExtensionHeader:
     profile :u16
-    length :u16
-    data :[length]u8
+    length :u16 # number of 32-bit words
+    data :[u32(length) * 4]u8

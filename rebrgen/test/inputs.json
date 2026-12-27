@@ -8034,5 +8034,45 @@
         "source": "$WORK_DIR/../example/http.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "rtp_header_csrc",
+        "binary": "$WORK_DIR/test/binary_data/rtp/rtp_header_csrc.dat",
+        "format_name": "RTPHeader",
+        "source": "$WORK_DIR/../example/rtp.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rtp_header_csrc_short",
+        "binary": "$WORK_DIR/test/binary_data/rtp/rtp_header_csrc_short.dat",
+        "format_name": "RTPHeader",
+        "source": "$WORK_DIR/../example/rtp.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "rtp_extension",
+        "binary": "$WORK_DIR/test/binary_data/rtp/rtp_extension.dat",
+        "format_name": "RTPExtensionHeader",
+        "source": "$WORK_DIR/../example/rtp.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rtp_extension_empty",
+        "binary": "$WORK_DIR/test/binary_data/rtp/rtp_extension_empty.dat",
+        "format_name": "RTPExtensionHeader",
+        "source": "$WORK_DIR/../example/rtp.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rtp_extension_short",
+        "binary": "$WORK_DIR/test/binary_data/rtp/rtp_extension_short.dat",
+        "format_name": "RTPExtensionHeader",
+        "source": "$WORK_DIR/../example/rtp.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]
