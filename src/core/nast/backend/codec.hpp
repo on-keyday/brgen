@@ -1121,7 +1121,23 @@ namespace brgen::nast::backend::codec {
             return {};
         }
 
-        // 後ろに残す長さ: 走査で数えた物があればその変数、無ければ固定幅。
+        // `payload :[..]u8`、`next :u8`、`icv :[state.n]u8`: 後ろの長さの和を payload の前に求める。
+        expected<void> count_tail(Node<Field> f, const lowering::FieldFollow& follow) {
+            for (auto& t : follow.tail_lengths) {
+                auto r = check_reads(t.count);
+                if (!r) {
+                    return r;
+                }
+            }
+            auto tail = d().sum_tail(f, follow);
+            if (!tail) {
+                return unexpect(std::move(tail.error()));
+            }
+            run_tails[f.id()] = *tail;
+            return {};
+        }
+
+        // 後ろに残す長さ: 走査や計算で求めた物があればその変数、無ければ固定幅。
         std::string tail_text(Node<Field> f, const lowering::FieldFollow& follow) {
             auto it = run_tails.find(f.id());
             return it != run_tails.end() ? it->second : std::to_string(*follow.tail_bits / 8);
@@ -1140,6 +1156,9 @@ namespace brgen::nast::backend::codec {
                 }
                 else {
                     auto r = trailing_repeat(f, follow);
+                    if (r && decode && !follow.tail_lengths.empty()) {
+                        r = count_tail(f, follow);
+                    }
                     if (!r) {
                         return r;
                     }

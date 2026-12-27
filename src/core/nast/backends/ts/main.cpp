@@ -2796,6 +2796,19 @@ namespace {
             return unexpect_loc_error(f, "array without length followed by a variable-width field");
         }
 
+        // 後ろの field の長さの和を求め、その変数を返す。残りの入力より長ければ失敗。
+        expected<std::string> sum_tail(Node<Field> f, const lowering::FieldFollow& follow) {
+            auto tail = p.names.of(derived_name("tail", f));
+            w.writeln("let ", tail, " = ", std::to_string(*follow.tail_bits / 8), ";");
+            for (auto& t : follow.tail_lengths) {
+                MAYBE(count, p.int_expr(t.count, "array length"));
+                refuse_negative(count);
+                w.writeln(tail, " += ", t.element_bytes == 1 ? p.to_num(count) : std::format("({}) * {}", p.to_num(count), t.element_bytes), ";");
+            }
+            need(tail);
+            return tail;
+        }
+
         // 入力の末尾に続く r.expected の長さを数え、r.fixed_bytes を足した値の変数を返す。
         expected<std::string> scan_run(Node<Field> f, const lowering::TrailingRepeat& r) {
             auto n = std::to_string(r.shape.bytes);

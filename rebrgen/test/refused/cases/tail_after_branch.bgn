@@ -1,0 +1,7 @@
+# A branch after `[..]`.
+format TailBranch:
+    n :u8
+    body :[..]u8
+    if n == 1:
+        a :u8
+    mac :[n]u8

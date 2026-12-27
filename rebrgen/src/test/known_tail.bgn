@@ -1,0 +1,59 @@
+# `[..]T` in front of fields whose length is known before the array is read: it takes the input
+# up to the bytes that they need.
+input.endian = config.endian.big
+
+state KnownTailState:
+    mac_length :u8
+
+known_tail_state :KnownTailState
+
+# the length is a field in front of the array
+format KnownTailField:
+    count :u8
+    body :[..]u8
+    kind :u8
+    mac :[count]u8
+
+# more than one, elements of more than a byte, a length that is computed, a check in between
+format KnownTailMany:
+    words :u8
+    bytes :u8
+    body :[..]u16
+    kind :u8
+    kind != 0
+    numbers :[words]u32
+    rest :[(bytes + 1) * 2]u8
+
+# a length that an input can make longer than everything
+format KnownTailWide:
+    count :u64
+    body :[..]u8
+    numbers :[count]u16
+
+format KnownTailItem:
+    size :u8
+    data :[size]u8
+
+format KnownTailItems:
+    count :u8
+    items :[..]KnownTailItem
+    mac :[count]u8
+
+# the length is a state
+format KnownTailPacket:
+    payload :[..]u8
+    next :u8
+    mac :[known_tail_state.mac_length]u8
+
+format KnownTail:
+    kind :u8
+    match kind:
+        1 => field :KnownTailField
+        2 => many :KnownTailMany
+        3 => wide :KnownTailWide
+        4 => items :KnownTailItems
+        5:
+            mac_length :u8
+            known_tail_state.mac_length = mac_length
+            packet :KnownTailPacket
+        .. => error("no such kind")

@@ -1,0 +1,4 @@
+# The length after `[..]` is that of the array itself.
+format TailOfItself:
+    body :[..]u8
+    mac :[body.length]u8

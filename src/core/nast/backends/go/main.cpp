@@ -2978,6 +2978,28 @@ namespace {
             return unexpect_loc_error(f, "array without length followed by a variable-width field");
         }
 
+        // 後ろの field の長さの和を求め、その変数を返す。残りの入力より長ければ失敗。
+        expected<std::string> sum_tail(Node<Field> f, const lowering::FieldFollow& follow) {
+            std::string left = "len(buf)-*off";
+            if (mode != Mode::slice) {
+                // reader は残りの長さが分からないので、全部読んで後の field に戻す。
+                auto all = p.names.of(derived_name("rest", follow.next));
+                left = "len(" + all + ")";
+                w.writeln(all, ", err := io.ReadAll(r)");
+                block("if err != nil", "return err");
+                w.writeln("r = bytes.NewReader(", all, ")");
+            }
+            auto tail = p.names.of(derived_name("tail", f));
+            w.writeln(tail, " := ", std::to_string(*follow.tail_bits / 8));
+            for (auto& t : follow.tail_lengths) {
+                MAYBE(count, p.expr(t.count));
+                auto size = t.element_bytes == 1 ? "" : std::format("/{}", t.element_bytes);
+                block(std::format("if {} < {} || uint64({}) > uint64({}-{}){}", left, tail, count, left, tail, size), "return " + short_err());
+                w.writeln(tail, " += int(", count, ")", t.element_bytes == 1 ? "" : std::format(" * {}", t.element_bytes));
+            }
+            return tail;
+        }
+
         // 入力の末尾に続く r.expected の長さを数え、r.fixed_bytes を足した値の変数を返す。
         expected<std::string> scan_run(Node<Field> f, const lowering::TrailingRepeat& r) {
             auto n = std::to_string(r.shape.bytes);

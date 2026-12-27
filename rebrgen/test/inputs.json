@@ -16250,5 +16250,157 @@
         "source": "$WORK_DIR/src/test/own_codec_recursive.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "known_tail_field",
+        "binary": "$WORK_DIR/test/binary_data/known_tail/field.dat",
+        "format_name": "KnownTail",
+        "source": "$WORK_DIR/src/test/known_tail.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "known_tail_field_empty_body",
+        "binary": "$WORK_DIR/test/binary_data/known_tail/field_empty_body.dat",
+        "format_name": "KnownTail",
+        "source": "$WORK_DIR/src/test/known_tail.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "known_tail_field_none",
+        "binary": "$WORK_DIR/test/binary_data/known_tail/field_none.dat",
+        "format_name": "KnownTail",
+        "source": "$WORK_DIR/src/test/known_tail.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "known_tail_field_short",
+        "binary": "$WORK_DIR/test/binary_data/known_tail/field_short.dat",
+        "format_name": "KnownTail",
+        "source": "$WORK_DIR/src/test/known_tail.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "known_tail_many",
+        "binary": "$WORK_DIR/test/binary_data/known_tail/many.dat",
+        "format_name": "KnownTail",
+        "source": "$WORK_DIR/src/test/known_tail.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "known_tail_many_odd",
+        "binary": "$WORK_DIR/test/binary_data/known_tail/many_odd.dat",
+        "format_name": "KnownTail",
+        "source": "$WORK_DIR/src/test/known_tail.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "known_tail_many_cut",
+        "binary": "$WORK_DIR/test/binary_data/known_tail/many_cut.dat",
+        "format_name": "KnownTail",
+        "source": "$WORK_DIR/src/test/known_tail.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "known_tail_wide",
+        "binary": "$WORK_DIR/test/binary_data/known_tail/wide.dat",
+        "format_name": "KnownTail",
+        "source": "$WORK_DIR/src/test/known_tail.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "known_tail_wide_overflow",
+        "binary": "$WORK_DIR/test/binary_data/known_tail/wide_overflow.dat",
+        "format_name": "KnownTail",
+        "source": "$WORK_DIR/src/test/known_tail.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "known_tail_wide_max",
+        "binary": "$WORK_DIR/test/binary_data/known_tail/wide_max.dat",
+        "format_name": "KnownTail",
+        "source": "$WORK_DIR/src/test/known_tail.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "known_tail_items",
+        "binary": "$WORK_DIR/test/binary_data/known_tail/items.dat",
+        "format_name": "KnownTail",
+        "source": "$WORK_DIR/src/test/known_tail.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "known_tail_items_past_tail",
+        "binary": "$WORK_DIR/test/binary_data/known_tail/items_past_tail.dat",
+        "format_name": "KnownTail",
+        "source": "$WORK_DIR/src/test/known_tail.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "known_tail_state",
+        "binary": "$WORK_DIR/test/binary_data/known_tail/state.dat",
+        "format_name": "KnownTail",
+        "source": "$WORK_DIR/src/test/known_tail.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "known_tail_state_zero",
+        "binary": "$WORK_DIR/test/binary_data/known_tail/state_zero.dat",
+        "format_name": "KnownTail",
+        "source": "$WORK_DIR/src/test/known_tail.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "known_tail_state_short",
+        "binary": "$WORK_DIR/test/binary_data/known_tail/state_short.dat",
+        "format_name": "KnownTail",
+        "source": "$WORK_DIR/src/test/known_tail.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "ax25_frame",
+        "binary": "$WORK_DIR/test/binary_data/ax25/frame.dat",
+        "format_name": "AX25Frame",
+        "source": "$WORK_DIR/../example/ax25.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "ax25_no_data",
+        "binary": "$WORK_DIR/test/binary_data/ax25/no_data.dat",
+        "format_name": "AX25Frame",
+        "source": "$WORK_DIR/../example/ax25.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "ax25_end_magic",
+        "binary": "$WORK_DIR/test/binary_data/ax25/end_magic.dat",
+        "format_name": "AX25Frame",
+        "source": "$WORK_DIR/../example/ax25.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "ax25_short",
+        "binary": "$WORK_DIR/test/binary_data/ax25/short.dat",
+        "format_name": "AX25Frame",
+        "source": "$WORK_DIR/../example/ax25.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]

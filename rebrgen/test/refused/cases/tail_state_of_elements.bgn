@@ -1,0 +1,13 @@
+# The elements of `[..]` can change the state that is the length after it.
+state TailState:
+    n :u8
+
+tail_state :TailState
+
+format TailItem:
+    n :u8
+    tail_state.n = n
+
+format TailOfElements:
+    items :[..]TailItem
+    mac :[tail_state.n]u8

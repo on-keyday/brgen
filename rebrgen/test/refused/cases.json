@@ -323,5 +323,41 @@
         "tool": "src2json",
         "message": "unknown input.endian in the argument of a field; a field takes input.align, input.peek and input = ... (the byte order of a field is written as a statement `input.endian = ...`",
         "line": 4
+    },
+    {
+        "name": "tail_own_length",
+        "source": "cases/tail_own_length.bgn",
+        "tool": "ebmgen",
+        "message": "where `[..]` ends is not known"
+    },
+    {
+        "name": "tail_of_itself",
+        "source": "cases/tail_of_itself.bgn",
+        "tool": "ebmgen",
+        "message": "where `[..]` ends is not known"
+    },
+    {
+        "name": "tail_state_assigned",
+        "source": "cases/tail_state_assigned.bgn",
+        "tool": "ebmgen",
+        "message": "where `[..]` ends is not known"
+    },
+    {
+        "name": "tail_length_calls",
+        "source": "cases/tail_length_calls.bgn",
+        "tool": "ebmgen",
+        "message": "where `[..]` ends is not known"
+    },
+    {
+        "name": "tail_state_of_elements",
+        "source": "cases/tail_state_of_elements.bgn",
+        "tool": "ebmgen",
+        "message": "where `[..]` ends is not known"
+    },
+    {
+        "name": "tail_after_branch",
+        "source": "cases/tail_after_branch.bgn",
+        "tool": "ebmgen",
+        "message": "where `[..]` ends is not known"
     }
 ]

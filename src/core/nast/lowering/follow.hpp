@@ -5,6 +5,7 @@
 
 #include <optional>
 #include <string>
+#include <vector>
 
 // field の後ろに何が来るか。長さの書かれていない配列 (`[..]u8`) をどこまで
 // 読むかはこれで決まる:
@@ -14,6 +15,10 @@
 //                                         固定幅 (tail_bits) を除いたところまで
 //   constant  すぐ後ろが文字列の期待値    その値 (終端) が現れるところまで
 //   normal    後ろは幅の決まらないもの    決められない
+//
+// 後ろに `[n]T` があっても、n が配列を読む前に決まっている値 (前の field、state、定数) だけで
+// 書かれていれば fixed / end として数え、個数の式を tail_lengths に置く。読む前にその和を求める。
+// n が後ろの field を使う物、間に代入や fn の呼び出しがある物は normal のまま。
 //
 // 固定幅の field より後ろにある文字列の期待値は、終端でなく幅の決まった field として
 // 数える (`data :[..]u8`、`fcs :u16`、`end :"\x7e"`)。値が合うかは、その field が読んだ時に調べる。
@@ -41,6 +46,12 @@ namespace brgen::nast::lowering {
         Kind eventual = Kind::end;
         // eventual が end のとき、後ろの固定幅の field の合計ビット数。
         std::optional<std::uint64_t> tail_bits;
+        // 後ろの、個数が実行時に決まる配列。長さは tail_bits に入っていない。
+        struct TailLength {
+            Node<Expr> count;
+            std::uint64_t element_bytes = 0;
+        };
+        std::vector<TailLength> tail_lengths;
         // すぐ後ろの field (constant ならその終端)。end なら null。
         Node<Field> next;
     };

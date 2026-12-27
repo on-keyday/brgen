@@ -6,6 +6,8 @@
 #include "helper.hpp"
 #include "../converter.hpp"
 #include "../access.hpp"
+#include <core/ast/expr_layer.h>
+#include <core/ast/tool/ident.h>
 
 namespace ebmgen {
 
@@ -314,6 +316,266 @@ namespace ebmgen {
             return TrailingRepeat{next, element, integer, previous, fixed_bits / 8};
         }
         return std::nullopt;
+    }
+
+    // `payload :[..]u8`, `next :u8`, `icv :[state.n]u8`: the fields after payload take a number of
+    // bytes that is known before payload is read.
+    struct KnownTail {
+        struct Counted {
+            std::shared_ptr<ast::Expr> count;
+            size_t element_bytes = 0;
+        };
+        size_t fixed_bytes = 0;
+        std::vector<Counted> counted;
+    };
+
+    // Whether the value of an expression is settled before content is read and stays the same
+    // until the end of the body. An expression of an unknown form is not.
+    static bool is_settled_before(const std::shared_ptr<ast::Expr>& expr, const ast::Field& content, bool& uses_state) {
+        auto recurse = [&](const std::shared_ptr<ast::Expr>& e) {
+            return is_settled_before(e, content, uses_state);
+        };
+        auto literal = [](const std::shared_ptr<ast::Expr>& e) -> std::optional<uint64_t> {
+            auto lit = ast::as<ast::IntLiteral>(e);
+            return lit ? lit->parse_as<uint64_t>() : std::nullopt;
+        };
+        if (!expr) {
+            return false;
+        }
+        if (ast::as<ast::IntLiteral>(expr)) {
+            return true;
+        }
+        if (auto paren = ast::as<ast::Paren>(expr)) {
+            return recurse(paren->expr);
+        }
+        if (auto identity = ast::as<ast::Identity>(expr)) {
+            return recurse(identity->expr);
+        }
+        if (auto cast = ast::as<ast::Cast>(expr)) {
+            return cast->arguments.size() == 1 && recurse(cast->arguments[0]);
+        }
+        if (auto access = ast::as<ast::MemberAccess>(expr)) {
+            return recurse(access->target);
+        }
+        if (ast::as<ast::Ident>(expr)) {
+            auto found = ast::tool::lookup_base(ast::cast_to<ast::Ident>(expr));
+            if (!found) {
+                return false;
+            }
+            const auto& definition = found->first;
+            if (definition->usage == ast::IdentUsage::define_const || definition->usage == ast::IdentUsage::define_enum_member || definition->usage == ast::IdentUsage::define_enum) {
+                return true;
+            }
+            if (definition->usage != ast::IdentUsage::define_field && definition->usage != ast::IdentUsage::define_variable) {
+                return false;
+            }
+            if (auto field = ast::as<ast::Field>(definition->base.lock()); field && field->is_state_variable) {
+                uses_state = true;
+                return true;
+            }
+            return definition->loc.file == content.loc.file && definition->loc.pos.begin < content.loc.pos.begin;
+        }
+        if (auto binary = ast::as<ast::Binary>(expr)) {
+            switch (binary->op) {
+                case ast::BinaryOp::add:
+                case ast::BinaryOp::sub:
+                case ast::BinaryOp::mul:
+                case ast::BinaryOp::bit_and:
+                case ast::BinaryOp::bit_or:
+                    return recurse(binary->left) && recurse(binary->right);
+                case ast::BinaryOp::div:
+                case ast::BinaryOp::mod:
+                case ast::BinaryOp::left_logical_shift:
+                case ast::BinaryOp::right_logical_shift:
+                    return literal(binary->right).value_or(0) != 0 && recurse(binary->left);
+                default:
+                    return false;
+            }
+        }
+        return false;
+    }
+
+    static bool has_side_effect(const std::shared_ptr<ast::Node>& node) {
+        bool found = false;
+        auto visit = [&](auto&& self, const std::shared_ptr<ast::Node>& n) -> void {
+            if (found || !n || ast::as<ast::Type>(n)) {
+                return;
+            }
+            if (auto cast = ast::as<ast::Cast>(n)) {  // it also holds the call that it was written as
+                for (auto& value : cast->arguments) {
+                    self(self, value);
+                }
+                return;
+            }
+            if (ast::as<ast::Call>(n) || ast::as<ast::IOOperation>(n)) {
+                found = true;
+                return;
+            }
+            if (auto binary = ast::as<ast::Binary>(n);
+                binary && ast::is_assign_op(binary->op) && binary->op != ast::BinaryOp::define_assign && binary->op != ast::BinaryOp::const_assign) {
+                found = true;
+                return;
+            }
+            ast::traverse(n, [&](auto&& child) {
+                self(self, child);
+            });
+        };
+        visit(visit, node);
+        return found;
+    }
+
+    static bool holds_struct(std::shared_ptr<ast::Type> type) {
+        while (true) {
+            if (auto ident = ast::as<ast::IdentType>(type)) {
+                type = ident->base.lock();
+            }
+            else if (auto array = ast::as<ast::ArrayType>(type)) {
+                type = array->element_type;
+            }
+            else {
+                return ast::as<ast::StructType>(type) != nullptr;
+            }
+        }
+    }
+
+    // The statements of the body that has these fields.
+    static const ast::node_list* body_of(const std::shared_ptr<ast::StructType>& type) {
+        auto owner = type ? type->base.lock() : nullptr;
+        std::vector<std::shared_ptr<ast::Node>> bodies;
+        if (auto format = ast::as<ast::Format>(owner)) {
+            bodies.push_back(format->body);
+        }
+        else if (auto branch = ast::as<ast::MatchBranch>(owner)) {
+            bodies.push_back(branch->then);
+        }
+        else if (auto if_ = ast::as<ast::If>(owner)) {
+            bodies.push_back(if_->then);
+            bodies.push_back(if_->els);
+        }
+        for (auto& body : bodies) {
+            if (auto block = ast::as<ast::IndentBlock>(body); block && block->struct_type == type) {
+                return &block->elements;
+            }
+        }
+        return nullptr;
+    }
+
+    static std::optional<KnownTail> find_known_tail(const std::shared_ptr<ast::Field>& content) {
+        auto statements = body_of(content->belong_struct.lock());
+        if (!statements) {
+            return std::nullopt;
+        }
+        KnownTail tail;
+        size_t fixed_bits = 0;
+        bool uses_state = false;
+        bool nested = holds_struct(content->field_type);
+        bool after = false;
+        for (auto& statement : *statements) {
+            if (!after) {
+                after = statement == content;
+                continue;
+            }
+            auto field = ast::as<ast::Field>(statement);
+            if (!field) {
+                if (ast::as<ast::Comment>(statement) || ast::as<ast::CommentGroup>(statement) || ast::as<ast::Function>(statement) ||
+                    ast::as<ast::Metadata>(statement) || ast::as<ast::SpecifyOrder>(statement) || ast::as<ast::Format>(statement) || ast::as<ast::Enum>(statement)) {
+                    continue;
+                }
+                auto binary = ast::as<ast::Binary>(statement);
+                const bool defines = binary && (binary->op == ast::BinaryOp::define_assign || binary->op == ast::BinaryOp::const_assign);
+                if ((!defines && !ast::as<ast::Assert>(statement)) || has_side_effect(statement)) {
+                    return std::nullopt;  // an assignment, a branch, ...
+                }
+                continue;
+            }
+            if (field->is_state_variable || field->follow == ast::Follow::unknown) {
+                continue;  // reads nothing from here
+            }
+            if (const auto& args = field->arguments) {
+                if (args->sub_byte_length || args->sub_byte_expr || args->alignment || args->peek || args->type_map || !args->assigns.empty()) {
+                    return std::nullopt;
+                }
+                for (auto& value : args->arguments) {
+                    if (has_side_effect(value)) {
+                        return std::nullopt;
+                    }
+                }
+            }
+            nested = nested || holds_struct(field->field_type);
+            if (field->field_type->bit_size) {
+                fixed_bits += *field->field_type->bit_size;
+                continue;
+            }
+            auto array = ast::as<ast::ArrayType>(field->field_type);
+            if (!array || !array->length || ast::is_any_range(array->length)) {
+                return std::nullopt;
+            }
+            const auto element_bits = array->element_type->bit_size;
+            if (!element_bits || *element_bits == 0 || *element_bits % 8 != 0 || !is_settled_before(array->length, *content, uses_state)) {
+                return std::nullopt;
+            }
+            tail.counted.push_back({array->length, *element_bits / 8});
+        }
+        if (!after || fixed_bits % 8 != 0 || (uses_state && nested)) {
+            return std::nullopt;  // a nested format can change the state
+        }
+        tail.fixed_bytes = fixed_bits / 8;
+        return tail;
+    }
+
+    // The number of bytes after content, checked not to be more than the input has.
+    //    left = remaining
+    //    if left < fixed: error
+    //    tail = fixed
+    //    if n > (left - tail) / size: error      # for each array
+    //    tail = tail + n * size
+    static expected<ebm::ExpressionRef> sum_known_tail(ConverterContext& ctx, const KnownTail& known, ebm::IOData& io_desc, std::vector<ebm::StatementRef>& pre_statements) {
+        EBMU_COUNTER_TYPE(counter_type);
+        EBMU_BOOL_TYPE(bool_type);
+        EBMU_INT_LITERAL(fixed_literal, known.fixed_bytes);
+        EBMU_U8(u8_t);
+        EBM_CAST(fixed, counter_type, u8_t, fixed_literal);
+        EBMA_ADD_STRING(error_msg, "Input is too short for the fields after the array");
+        EBM_ERROR_REPORT(error_report, error_msg, {});
+        EBM_GET_REMAINING_BYTES(remaining_now, ebm::StreamType::INPUT, io_desc.io_ref);
+        EBM_DEFINE_ANONYMOUS_VARIABLE(left, counter_type, remaining_now);
+        pre_statements.push_back(left_def);
+        EBM_BINARY_OP(too_short, ebm::BinaryOp::less, bool_type, left, fixed);
+        EBM_IF_STATEMENT(check_fixed, too_short, error_report, {});
+        pre_statements.push_back(check_fixed);
+        EBM_DEFINE_ANONYMOUS_VARIABLE(tail, counter_type, fixed);
+        pre_statements.push_back(tail_def);
+        for (auto& counted : known.counted) {
+            EBMA_CONVERT_EXPRESSION(count, counted.count);
+            MAYBE(negative_check, reject_negative_length(ctx, count));
+            if (negative_check) {
+                pre_statements.push_back(*negative_check);
+            }
+            MAYBE(count_expr, ctx.repository().get_expression(count));
+            const auto count_type = count_expr.body.type;
+            EBM_CAST(number, counter_type, count_type, count);
+            EBM_BINARY_OP(room, ebm::BinaryOp::sub, counter_type, left, tail);
+            auto most = room;
+            auto bytes = number;
+            if (counted.element_bytes != 1) {
+                EBMU_INT_LITERAL(size, counted.element_bytes);
+                EBM_BINARY_OP(elements, ebm::BinaryOp::div, counter_type, room, size);
+                EBM_BINARY_OP(product, ebm::BinaryOp::mul, counter_type, number, size);
+                most = elements;
+                bytes = product;
+            }
+            // compared as u64: the counter type can be signed, or narrower than the count
+            EBMU_UINT_TYPE(wide_type, 64);
+            EBM_CAST(wide_count, wide_type, count_type, count);
+            EBM_CAST(wide_most, wide_type, counter_type, most);
+            EBM_BINARY_OP(too_many, ebm::BinaryOp::greater, bool_type, wide_count, wide_most);
+            EBM_IF_STATEMENT(check_count, too_many, error_report, {});
+            pre_statements.push_back(check_count);
+            EBM_BINARY_OP(sum, ebm::BinaryOp::add, counter_type, tail, bytes);
+            EBM_ASSIGNMENT(grow, tail, sum);
+            pre_statements.push_back(grow);
+        }
+        return tail;
     }
 
     static expected<ebm::Endian> static_byte_order(ConverterContext& ctx, const ast::Field& field, const ast::IntType& type) {
@@ -670,6 +932,10 @@ namespace ebmgen {
         else if (ast::is_any_range(aty->length)) {
             if (field) {
                 MAYBE(repeat, find_trailing_repeat(field));
+                std::optional<KnownTail> known_tail;
+                if (!repeat && field->follow != ast::Follow::end && field->follow != ast::Follow::constant && field->eventual_follow != ast::Follow::end) {
+                    known_tail = find_known_tail(field);
+                }
                 if (is_alignment_vector(field)) {
                     MAYBE(req_size, get_alignment_requirement(ctx, *field->arguments->alignment_value / 8, ebm::StreamType::INPUT, io_desc.io_ref));
                     MAYBE_VOID(ok, set_dynamic_size(req_size));
@@ -689,10 +955,14 @@ namespace ebmgen {
                     EBM_GET_REMAINING_BYTES(remain_size, ebm::StreamType::INPUT, io_desc.io_ref);
                     MAYBE_VOID(ok, set_dynamic_size(remain_size));
                 }
-                else if (repeat || (field->eventual_follow == ast::Follow::end && field->follow == ast::Follow::fixed)) {
+                else if (repeat || known_tail || (field->eventual_follow == ast::Follow::end && field->follow == ast::Follow::fixed)) {
                     ebm::ExpressionRef last;
                     if (repeat) {
                         MAYBE(tail_size, scan_trailing_repeat(ctx, *repeat, io_desc, pre_statements));
+                        last = tail_size;
+                    }
+                    else if (known_tail) {
+                        MAYBE(tail_size, sum_known_tail(ctx, *known_tail, io_desc, pre_statements));
                         last = tail_size;
                     }
                     else {
@@ -850,7 +1120,7 @@ namespace ebmgen {
                     }
                 }
                 else {
-                    return unexpect_error("field {}: where `[..]` ends is not known (follow: {}, {}); after it there can be nothing, a string literal, fields of a fixed length, or fields of a fixed length and a last field like `[..]u8(0)`",
+                    return unexpect_error("field {}: where `[..]` ends is not known (follow: {}, {}); after it there can be nothing, a string literal, fields whose length is known before the array is read, or fields of a fixed length and a last field like `[..]u8(0)`",
                                           field_name(*field), to_string(field->follow), to_string(field->eventual_follow));
                 }
             }
