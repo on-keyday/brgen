@@ -35,7 +35,7 @@ DEFINE_VISITOR(entry) {
         }
     }
     if (ctx.config().auto_output_root) {
-        root.write_unformatted(result.to_string());
+        write_unformatted_linear(root, result.to_string());
         ctx.flags().debug_timing("code written");
     }
     convert_location_info(ctx, result.to_writer());
