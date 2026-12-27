@@ -1,0 +1,7 @@
+# a function that returns a value cannot tell that the setter of a field of bits failed
+format F:
+    hi :u4
+    lo :u4
+    fn put(v :u16) -> u8:
+        hi = u8(v)
+        return hi

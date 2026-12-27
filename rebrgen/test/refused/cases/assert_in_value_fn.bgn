@@ -1,0 +1,6 @@
+# an assert in a function that returns an integer: its failure would look like a result
+format A:
+    x :u8
+    fn f() -> u8:
+        x > 3
+        return x

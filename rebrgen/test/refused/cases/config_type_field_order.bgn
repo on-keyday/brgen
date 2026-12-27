@@ -1,0 +1,5 @@
+# a field of a format read as one integer has no byte order of its own (ADR 0052)
+format A:
+    config.type = u32
+    a :ul16
+    b :u16

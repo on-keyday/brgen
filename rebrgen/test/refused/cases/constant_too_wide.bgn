@@ -1,0 +1,3 @@
+# the value of a field does not fit in its type
+format A:
+    x :u8(300)

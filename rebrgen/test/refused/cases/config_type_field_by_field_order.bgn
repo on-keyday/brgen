@@ -1,0 +1,6 @@
+# ul32 is read field by field in little endian (it has an if): a field in big endian is not clear
+format K:
+    config.type = ul32
+    k :ub16
+    if k == 1:
+        x :u16

@@ -1,0 +1,7 @@
+# the order of ul32 and input.endian in the format do not agree
+format K:
+    config.type = ul32
+    input.endian = config.endian.big
+    k :u16
+    if k == 1:
+        x :u16
