@@ -32,7 +32,8 @@ DEFINE_VISITOR(Expression_READ_DATA) {
     w.get().write(define_variable.to_writer());
     w.get().write(io_logic.to_writer());
     MAYBE(addr, ebm2llvm::var_addr(ctx, ctx.target_stmt));
-    if (ebm2llvm::is_ptr_operand_type(ctx, ctx.type)) {
+    // the variable of a format inside of itself holds the pointer to it (is_stored_as_pointer)
+    if (ebm2llvm::is_ptr_operand_type(ctx, ctx.type) && ctx.get_kind(ctx.type) != ebm::TypeKind::RECURSIVE_STRUCT) {
         return Result(addr);
     }
     MAYBE(llvm_type, ctx.visit(ctx.type));
