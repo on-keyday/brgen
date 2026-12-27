@@ -129,8 +129,19 @@ namespace ebm2c {
     // In a free function: the vectors that the statement frees are freed at its end (see deferred_frees).
     ebmgen::expected<void> mark_free_scope(auto&& ctx, ebm::StatementRef body) {
         const auto kind = ctx.get_kind(body);
-        if (kind == ebm::StatementKind::ERROR_RETURN || kind == ebm::StatementKind::ASSERT) {
-            return {};  // frees nothing
+        // These free nothing: none of them is or holds a WRITE_DATA, which is what frees. The
+        // body of an arm is one of them alone when the arm writes no field (ebmgen gives it no
+        // INIT_CHECK, and so no block). A statement that may hold a WRITE_DATA (an if, a loop,
+        // a match) must have a scope of its own, and stops here.
+        switch (kind ? *kind : ebm::StatementKind::BLOCK) {
+            case ebm::StatementKind::ERROR_RETURN:
+            case ebm::StatementKind::ASSERT:
+            case ebm::StatementKind::ERROR_REPORT:
+            case ebm::StatementKind::EXPRESSION:
+            case ebm::StatementKind::YIELD:
+                return {};
+            default:
+                break;
         }
         if (kind != ebm::StatementKind::BLOCK && kind != ebm::StatementKind::WRITE_DATA) {
             return ebmgen::unexpect_error("unsupported body of a function, an if or a loop in a free function: {}", kind ? to_string(*kind) : "unknown");
@@ -154,8 +165,13 @@ namespace ebm2c {
                 auto elem = t->body.element_type();
                 return elem && type_owns_memory(ctx, *elem, seen);
             }
-            case ebm::TypeKind::VARIANT: {
-                if (auto desc = t->body.variant_desc()) {
+            case ebm::TypeKind::VARIANT:
+            case ebm::TypeKind::STRUCT_UNION: {
+                auto desc = t->body.variant_desc();
+                if (auto union_desc = t->body.struct_union_desc()) {
+                    desc = &union_desc->variant_desc;
+                }
+                if (desc) {
                     for (auto& member : desc->members.container) {
                         if (type_owns_memory(ctx, member, seen)) {
                             return true;
@@ -230,6 +246,76 @@ namespace ebm2c {
             return std::nullopt;
         }
         return DecodeTemporary{.struct_id = from_weak(*struct_id), .is_pointer = type->body.kind == ebm::TypeKind::RECURSIVE_STRUCT};
+    }
+
+    // { element = {}; decode(element); vector.append(element) } where the element is a vector, or an
+    // array that holds one. If the decode fails, <format>_free does not reach what is in the element
+    // yet. So the empty element is appended first, and decoded where it is in the vector.
+    // (An element that is a struct is freed by decode_failure_cleanup.)
+    inline ebmgen::expected<std::optional<ebmcodegen::util::CodeWriter>> decode_element_in_place(auto&& ctx, const ebm::Block& block) {
+        if (ctx.config().on_destructor_generation() || block.container.size() != 3) {
+            return std::nullopt;
+        }
+        const auto element_ref = block.container[0];
+        auto element = ctx.template get_field<"var_decl">(element_ref);
+        auto read = ctx.template get_field<"read_data">(block.container[1]);
+        if (!element || element->is_reference() || !read) {
+            return std::nullopt;
+        }
+        auto is_element = [&](ebm::ExpressionRef expr) {
+            auto id = ctx.template get_field<"body.id">(expr);
+            return id && ctx.is(ebm::ExpressionKind::IDENTIFIER, expr) && get_id(*id) == get_id(element_ref);
+        };
+        auto store = ctx.get(block.container[2]);
+        if (store && store->body.field_store()) {
+            store = ctx.get(store->body.field_store()->lowered_statement.id);
+        }
+        if (!store || store->body.kind != ebm::StatementKind::APPEND || !is_element(read->target) || !is_element(*store->body.value())) {
+            return std::nullopt;
+        }
+        const auto type = element->var_type;
+        std::unordered_set<std::uint64_t> seen;
+        if ((!ctx.is(ebm::TypeKind::VECTOR, type) && !ctx.is(ebm::TypeKind::ARRAY, type)) || is_bytes_type(ctx, type) ||
+            !type_owns_memory(ctx, type, seen)) {
+            return std::nullopt;
+        }
+        MAYBE(vector, ctx.visit(*store->body.target()));
+        MAYBE(decl, ctx.visit(element_ref));
+        MAYBE(type_str, ctx.visit(type));
+        ebmcodegen::util::CodeWriter w;
+        w.write(decl.to_writer());
+        w.writeln("VECTOR_APPEND(", vector.to_writer(), ", ", ctx.identifier(element_ref), ",\"", type_str.to_writer(), "\");");
+        ctx.module().directly_map_statement_identifier(element_ref, std::format("{0}.data[{0}.size - 1]", vector.to_string()));
+        MAYBE(decode, ctx.visit(block.container[1]));
+        w.write(decode.to_writer());
+        return w;
+    }
+
+    // The call that frees such a temporary. What a format with a state has to free depends on
+    // the state, so <T>_free_impl gets the state that the decode got.
+    inline ebmgen::expected<std::string> free_decode_temporary(auto&& ctx, const DecodeTemporary& tmp, const ebm::LoweredIOStatement& lowered, std::string_view target, std::string_view io) {
+        MAYBE(decl, ctx.template get_field<"struct_decl">(tmp.struct_id));
+        MAYBE(encoder, ctx.template get_field<"func_decl">(*decl.encode_fn()));
+        const bool with_state = encoder.attribute.has_wrapper() && !encoder.attribute.is_user_defined();
+        auto call = std::format("{}_{}({}{}, {}->free_input", ctx.identifier(tmp.struct_id), with_state ? "free_impl" : "free", tmp.is_pointer ? "" : "&", target, io);
+        if (with_state) {
+            const ebm::CallDesc* decode = nullptr;
+            MAYBE(block, ctx.template get_field<"block">(lowered.io_statement.id));
+            for (auto& stmt : block.container) {
+                if (auto result = ctx.template get_field<"var_decl">(stmt)) {
+                    decode = ctx.template get_field<"call_desc">(result->initial_value);
+                    break;
+                }
+            }
+            if (!decode || decode->arguments.container.empty()) {
+                return ebmgen::unexpect_error("the decode of a format with a state is not a call");
+            }
+            for (auto& arg_ref : decode->arguments.container | std::views::drop(1)) {  // the first one is the input
+                MAYBE(arg, ctx.visit(arg_ref));
+                call += ", " + arg.to_string();
+            }
+        }
+        return call + ");";
     }
 
     // Whether any decode in the module has a temporary to free on failure

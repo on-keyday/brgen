@@ -1,0 +1,12 @@
+# the ext format family with application types
+99  # array of 9
+d4 01 aa  # ExtType(code=1, data=b'\xaa')
+d5 7f bb cc  # ExtType(code=127, data=b'\xbb\xcc')
+d6 02 00 01 02 03  # ExtType(code=2, data=b'\x00\x01\x02\x03')
+d7 03 00 01 02 03 04 05 06 07  # ExtType(code=3, data=b'\x00\x01\x02\x03\x04\x05\x06\x07')
+d8 04 00 01 02 03 04 05 06 07 08 09 0a 0b 0c 0d  # ExtType(code=4, data=b'\x00\x01\x02\x03\x04\x05\x06\x07\x08\t\n\x0b\x0c\r\x0e\x0f')
+0e 0f
+c7 03 05 78 79 7a  # ExtType(code=5, data=b'xyz')
+c7 0c 06 00 01 02 03 04 05 06 07 08 09 0a 0b  # ExtType(code=6, data=b'\x00\x01\x02\x03\x04\x05\x06\x07\x08\t\n\x0b')
+c8 00 01 07 ee  # ExtType(code=7, data=b'\xee')
+c9 00 00 00 01 08 ef  # ExtType(code=8, data=b'\xef')

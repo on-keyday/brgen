@@ -1,0 +1,9 @@
+# BGP UPDATE message withdrawing 10.0.0.0/8 and 192.168.1.0/24 (RFC 4271 4.3)
+# a withdrawn route is <length (1 octet, in bits), prefix>
+FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF # marker
+00 1D # length = 29 (19 header + 10 body)
+02    # type = UPDATE
+00 06 # Withdrawn Routes Length = 6
+08 0A       # 10.0.0.0/8
+18 C0 A8 01 # 192.168.1.0/24
+00 00 # Total Path Attribute Length = 0: no path attributes and no NLRI

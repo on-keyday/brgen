@@ -18,6 +18,7 @@
 #include <format>
 #include <string>
 #include "../codegen.hpp"
+#include "ebmcodegen/stub/util.hpp"
 #include "ebm/extended_binary_module.hpp"
 #include "ebmcodegen/stub/url.hpp"
 #include "escape/escape.h"
@@ -46,25 +47,25 @@ namespace CODEGEN_NAMESPACE {
 
     inline std::string java_box_type(const std::string& t) {
         if (t == "int") {
-            return "Integer";
+            return "java.lang.Integer";
         }
         if (t == "long") {
-            return "Long";
+            return "java.lang.Long";
         }
         if (t == "boolean") {
-            return "Boolean";
+            return "java.lang.Boolean";
         }
         if (t == "byte") {
-            return "Byte";
+            return "java.lang.Byte";
         }
         if (t == "short") {
-            return "Short";
+            return "java.lang.Short";
         }
         if (t == "float") {
-            return "Float";
+            return "java.lang.Float";
         }
         if (t == "double") {
-            return "Double";
+            return "java.lang.Double";
         }
         return t;
     }
@@ -185,7 +186,7 @@ namespace CODEGEN_NAMESPACE {
     // (readBytes + shift composition), so the runtime only provides the
     // byte-level primitives the lowered/bytes paths actually call.
     inline const char* java_runtime_source() {
-        return R"(public static class BgnError extends RuntimeException {
+        return R"(public static class BgnError extends java.lang.RuntimeException {
     public BgnError(java.lang.String msg) { super(msg); }
 }
 public static final class BgnInput {
@@ -220,7 +221,7 @@ public static final class BgnOutput {
     public void writeBytes(byte[] b, long n) {
         int len = (int) n;
         ensure(len);
-        System.arraycopy(b, 0, buf, offset, len);
+        java.lang.System.arraycopy(b, 0, buf, offset, len);
         offset += len;
     }
     public byte[] toBytes() { return java.util.Arrays.copyOf(buf, offset); }
@@ -306,6 +307,7 @@ static <T> T[] append(T[] a, T v) { T[] r = java.util.Arrays.copyOf(a, a.length 
 
 DEFINE_VISITOR(entry_before) {
     using namespace CODEGEN_NAMESPACE;
+    MAYBE_VOID(names, check_member_names(ctx, MemberFieldNames::separate));
     auto& config = ctx.config();
     // ENCODE_INT_RANGE: how Java holds the value checked (int up to 24 bits and long above, both signed; u64 is the bit pattern of a long)
     ctx.config().int_range_storage = [](Context_Statement_LENGTH_CHECK& lctx) -> expected<ebmcodegen::util::IntRangeStorage> {
@@ -334,7 +336,7 @@ DEFINE_VISITOR(entry_before) {
     config.bool_false = "false";
     config.bool_type = "boolean";
     config.void_type = "void";
-    config.meta_type_name = "Object";
+    config.meta_type_name = "java.lang.Object";
     config.setter_status_ok = "true";
     config.setter_status_failure = "false";
     config.property_setter_return_type = "boolean";
@@ -427,12 +429,12 @@ DEFINE_VISITOR(entry_before) {
     };
     config.variant_type_custom = [](Context_Type_VARIANT& vctx) -> expected<Result> {
         if (is_nil(vctx.variant_desc.common_type)) {
-            return Result("Object");
+            return Result("java.lang.Object");
         }
         return pass;  // default resolves the common type
     };
     config.struct_union_type_custom = [](Context_Type_STRUCT_UNION&) -> expected<Result> {
-        return Result("Object");
+        return Result("java.lang.Object");
     };
     config.struct_type_custom = [](Context_Type_STRUCT& sctx) -> expected<Result> {
         return java_layer_name(sctx);
@@ -810,11 +812,11 @@ DEFINE_VISITOR(entry_before) {
             case ebm::BinaryOp::right_shift:
                 return CODE("(", l.to_writer(), " >>> ", r.to_writer(), ")");
             case ebm::BinaryOp::div:
-                return CODE("Long.divideUnsigned(", l.to_writer(), ", ", r.to_writer(), ")");
+                return CODE("java.lang.Long.divideUnsigned(", l.to_writer(), ", ", r.to_writer(), ")");
             case ebm::BinaryOp::mod:
-                return CODE("Long.remainderUnsigned(", l.to_writer(), ", ", r.to_writer(), ")");
+                return CODE("java.lang.Long.remainderUnsigned(", l.to_writer(), ", ", r.to_writer(), ")");
             default:
-                return CODE("(Long.compareUnsigned(", l.to_writer(), ", ", r.to_writer(), ") ", to_string(bctx.bop), " 0)");
+                return CODE("(java.lang.Long.compareUnsigned(", l.to_writer(), ", ", r.to_writer(), ") ", to_string(bctx.bop), " 0)");
         }
     };
 
@@ -835,6 +837,9 @@ DEFINE_VISITOR(entry_before) {
                                      : tctx.type_cast_desc.source_expr;
         MAYBE(src, tctx.visit(src_expr_id));
         MAYBE(float_bits, float_field_bits(tctx));
+        if (float_bits && float_bits->bits == 16) {
+            return CODE(float_bits->to_float ? "f16ToFloat(" : "floatToF16(", src.to_writer(), ")");
+        }
         if (float_bits && float_bits->bits == 32) {
             // a u32 is a long here
             if (float_bits->to_float) {
@@ -1156,6 +1161,45 @@ DEFINE_VISITOR(entry_before) {
                     w.write("static ");
                 }
                 w.writeln(d.to_writer());
+            }
+            if (has_f16(pctx)) {
+                w.write_unformatted(R"(static float f16ToFloat(int bits) {
+    int sign = (bits & 0x8000) << 16;
+    int exponent = (bits >> 10) & 0x1f;
+    int fraction = bits & 0x3ff;
+    if (exponent == 0) {
+        float value = fraction / 16777216.0f;
+        return sign != 0 ? -value : value;
+    }
+    exponent = exponent == 0x1f ? 0xff : exponent + 112;
+    return java.lang.Float.intBitsToFloat(sign | (exponent << 23) | (fraction << 13));
+}
+// rounds to the nearest, and to even in the middle
+static int floatToF16(float value) {
+    int bits = java.lang.Float.floatToRawIntBits(value);
+    int sign = (bits >> 16) & 0x8000;
+    int rest = bits & 0x7fffffff;
+    if (rest > 0x7f800000) {
+        int fraction = (rest >> 13) & 0x3ff;
+        return (sign | 0x7c00 | (fraction != 0 ? fraction : 0x200));
+    }
+    if (rest >= 0x477ff000) {
+        return (sign | 0x7c00);
+    }
+    if (rest <= 0x33000000) {
+        return (sign);
+    }
+    int shift = 13;
+    if (rest >= 0x38800000) {
+        rest -= 0x38000000;
+    }
+    else {
+        shift = 126 - (rest >> 23);
+        rest = (rest & 0x7fffff) | 0x800000;
+    }
+    return (sign | ((rest + (1 << (shift - 1)) - 1 + ((rest >> shift) & 1)) >> shift));
+}
+)");
             }
         }
         w.writeln("}");

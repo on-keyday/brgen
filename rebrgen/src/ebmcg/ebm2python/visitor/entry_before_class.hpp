@@ -16,10 +16,12 @@
 /*DO NOT EDIT ABOVE SECTION MANUALLY*/
 
 #include "../codegen.hpp"
+#include "ebmcodegen/stub/util.hpp"
 #include "ebm/extended_binary_module.hpp"
 #include "ebmcodegen/stub/url.hpp"
 #include "io_helpers.hpp"
 DEFINE_VISITOR(entry_before) {
+    MAYBE_VOID(names, ebmcodegen::util::check_member_names(ctx, ebmcodegen::util::MemberFieldNames::shared_with_accessors));
     auto& config = ctx.config();
     config.begin_block = ":";
     config.end_block = "";
@@ -285,6 +287,21 @@ DEFINE_VISITOR(entry_before) {
             MAYBE(d, ctx.visit(stmt_ref));
             body.writeln(d.to_writer());
         }
+        if (has_f16(ctx)) {
+            // struct has the format "e", which loses the payload of a NaN
+            w.write_unformatted(R"(def _bgn_f16(bits):
+    if bits & 0x7fff > 0x7c00:
+        return struct.unpack(">d", struct.pack(">Q", (bits & 0x8000) << 48 | 0x7ff << 52 | (bits & 0x3ff) << 42))[0]
+    return struct.unpack(">e", struct.pack(">H", bits))[0]
+
+def _bgn_f16_bits(value):
+    if value != value:
+        bits = struct.unpack(">Q", struct.pack(">d", value))[0]
+        return bits >> 48 & 0x8000 | 0x7c00 | (bits >> 42 & 0x3ff or 0x200)
+    return struct.unpack(">H", struct.pack(">e", value))[0]
+
+)");
+        }
         if (ctx.config().converts_f32_bits) {
             // struct converts between f32 and the f64 that a float is, which sets the quiet bit
             w.writeln("# A signaling NaN in an f32 field becomes a quiet one: its bytes change after decode and encode.");
@@ -385,28 +402,21 @@ def _bgn_remaining(stream):
 
     config.type_cast_custom = [](Context_Expression_TYPE_CAST& ctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
-        MAYBE(extension, sign_extension_of_cast(ctx));
-        if (extension) {
-            // An integer has no width here: take the low bits and give the sign bit its weight
-            MAYBE(source, ctx.visit(extension->source));
-            const std::uint64_t sign = std::uint64_t(1) << (extension->bits - 1);
-            return CODE(std::format("((({} & 0x{:x}) ^ 0x{:x}) - 0x{:x})", source.to_string(), sign | (sign - 1), sign, sign));
+        MAYBE(low_bits, low_bits_of_cast(ctx, [&](ebm::ExpressionRef source) { return ctx.visit(source); }));
+        if (low_bits) {
+            return CODE(*low_bits);
         }
         MAYBE(float_bits, float_field_bits(ctx));
         if (float_bits) {
             MAYBE(source, ctx.visit(ctx.type_cast_desc.source_expr));
+            if (float_bits->bits == 16) {
+                return CODE(float_bits->to_float ? "_bgn_f16(" : "_bgn_f16_bits(", tidy_condition_brace(source.to_string()), ")");
+            }
             ctx.config().converts_f32_bits = ctx.config().converts_f32_bits || float_bits->bits == 32;
             const std::string_view integer = float_bits->bits == 32 ? ">I" : ">Q";
             const std::string_view floating = float_bits->bits == 32 ? ">f" : ">d";
             return CODE(std::format("struct.unpack(\"{}\", struct.pack(\"{}\", {}))[0]", float_bits->to_float ? floating : integer,
                                     float_bits->to_float ? integer : floating, tidy_condition_brace(source.to_string())));
-        }
-        // The way back: a negative integer is its low bits as an unsigned one
-        MAYBE(cast_type, ctx.get(ctx.type));
-        const auto unsigned_size = cast_type.body.size();
-        if (cast_type.body.kind == ebm::TypeKind::UINT && ctx.is(ebm::TypeKind::INT, ctx.type_cast_desc.from_type) && unsigned_size && unsigned_size->value() <= 64) {
-            MAYBE(source, ctx.visit(ctx.type_cast_desc.source_expr));
-            return CODE(std::format("({} & 0x{:x})", source.to_string(), ~std::uint64_t(0) >> (64 - unsigned_size->value())));
         }
         return pass;
     };

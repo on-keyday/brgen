@@ -1,0 +1,4 @@
+# bits that do not end on a byte are not written without --very-slow-bit-ops
+format A:
+    x :u3
+    y :u8

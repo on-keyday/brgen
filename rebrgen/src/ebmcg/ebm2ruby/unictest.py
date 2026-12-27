@@ -2,6 +2,7 @@
 # Test logic for ebm2ruby
 import sys
 import os
+import re
 import subprocess
 import json
 import shutil
@@ -22,6 +23,11 @@ def main():
     # Use forward slashes for Ruby path compatibility on Windows
     target_path = os.path.abspath(TEST_TARGET_FILE).replace("\\", "/")
     target_path_repr = repr(target_path)
+
+    # ebm2ruby adds _ebm to a name of Ruby, such as Integer
+    with open(TEST_TARGET_FILE, encoding="utf-8") as f:
+        if re.search(rf"^\s*class {TEST_TARGET_FORMAT}_ebm\b", f.read(), re.MULTILINE):
+            TEST_TARGET_FORMAT += "_ebm"
 
     ruby_script = f"""require 'stringio'
 load {target_path_repr}

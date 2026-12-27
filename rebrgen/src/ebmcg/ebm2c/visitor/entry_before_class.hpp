@@ -186,18 +186,18 @@ DEFINE_VISITOR(entry_before) {
             if (auto tmp = ebm2c::decode_temporary_to_free(ctx, ctx.read_data)) {
                 MAYBE(target, ctx.visit(ctx.read_data.target));
                 auto io_name = ctx.identifier(ctx.read_data.io_ref);
-                auto free_fn = ctx.identifier(tmp->struct_id) + "_free";
                 auto target_str = target.to_string();
+                MAYBE(free_call, ebm2c::free_decode_temporary(ctx, *tmp, *lw, target_str, io_name));
                 std::vector<std::string> cleanup;
                 cleanup.push_back(std::format("if ({}->free_input) {{", io_name));
                 if (tmp->is_pointer) {
                     cleanup.push_back(std::format("    if ({}) {{", target_str));
-                    cleanup.push_back(std::format("        {}({}, {}->free_input);", free_fn, target_str, io_name));
+                    cleanup.push_back("        " + free_call);
                     cleanup.push_back(std::format("        EBM_DEALLOCATE({}->free_input, {});", io_name, target_str));
                     cleanup.push_back("    }");
                 }
                 else {
-                    cleanup.push_back(std::format("    {}(&{}, {}->free_input);", free_fn, target_str, io_name));
+                    cleanup.push_back("    " + free_call);
                 }
                 cleanup.push_back("}");
                 auto prev = std::exchange(ctx.config().decode_failure_cleanup, std::move(cleanup));
@@ -215,10 +215,17 @@ DEFINE_VISITOR(entry_before) {
             // reserve applies to vectors only; fixed arrays are plain C arrays
             if (ctx.get_kind(ctx.read_data.data_type) == ebm::TypeKind::VECTOR) {
                 if (auto length = get_element_count_default(ctx, ctx.read_data.data_type, ctx.read_data.size)) {
+                    // { vector = empty; the loop }: the vector is made empty before the memory is reserved
+                    auto block = ctx.get_field<"block">(lw->io_statement.id);
+                    if (!block || block->container.size() != 2) {
+                        return unexpect_error("the decode of a vector is not an empty vector and a loop");
+                    }
                     CodeWriter w;
+                    MAYBE(empty, ctx.visit(block->container[0]));
+                    w.write(empty.to_writer());
                     w.writeln("EBM_RESERVE_VECTOR(", target.to_writer(), ", ", *length, ");");
-                    MAYBE(lowered, ctx.visit(lw->io_statement.id));
-                    w.write(std::move(lowered.to_writer()));
+                    MAYBE(loop, ctx.visit(block->container[1]));
+                    w.write(loop.to_writer());
                     return w;
                 }
             }
@@ -282,7 +289,7 @@ DEFINE_VISITOR(entry_before) {
         // would otherwise follow its lowered block (build the constant into a
         // reserved output buffer), which a free function has no output for.
         if (lw->lowering_type == ebm::LoweringIOType::STRING_FOR_EACH) {
-            return CODELINE("// WRITE_DATA skipped in free function generation");
+            return CodeWriter{};
         }
         // bytes型はbytes_io_wrapperに委ねる（destructor modeのEBM_FREE_VECTOR/no-opはそちらで処理）
         if (is_bytes_type(ctx, ctx.write_data.data_type)) return pass;
@@ -291,7 +298,7 @@ DEFINE_VISITOR(entry_before) {
         }
         if (lw->lowering_type != ebm::LoweringIOType::STRUCT_CALL &&
             lw->lowering_type != ebm::LoweringIOType::ARRAY_FOR_EACH) {
-            return CODELINE("// WRITE_DATA skipped in free function generation");
+            return CodeWriter{};  // a field of a primitive type holds nothing to free
         }
         const bool is_vector = lw->lowering_type == ebm::LoweringIOType::ARRAY_FOR_EACH &&
                                ctx.get_kind(ctx.write_data.data_type) == ebm::TypeKind::VECTOR;

@@ -84,6 +84,9 @@ DEFINE_VISITOR(Expression_TYPE_CAST_before) {
     }
 
     MAYBE(float_bits, float_field_bits(ctx));
+    if (float_bits && float_bits->bits == 16) {
+        return unexpect_error("unsupported float size: 16 (Hike has no 16-bit floating-point type)");
+    }
     if (float_bits) {
         ctx.config().use_float_bits_helpers = true;
         MAYBE(source, ctx.visit(ctx.type_cast_desc.source_expr));

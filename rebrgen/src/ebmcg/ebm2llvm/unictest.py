@@ -98,6 +98,20 @@ int main(int argc, char* argv[]) {{
     fwrite(output_buffer, 1, enc.offset, fp_out);
     fclose(fp_out);
 
+    /* What an earlier decode left in the object must not be seen after the next one, also when
+       the earlier one failed. */
+    Stream cut = {{ input_buffer, (size_t)input_len / 2, 0 }};
+    {format}_decode(self_storage, &cut);
+    Stream dec_again = {{ input_buffer, (size_t)input_len, 0 }};
+    uint8_t* again_buffer = (uint8_t*)malloc(output_capacity);
+    Stream enc_again = {{ again_buffer, output_capacity, 0 }};
+    if (!again_buffer || {format}_decode(self_storage, &dec_again) != 0 || {format}_encode(self_storage, &enc_again) != 0 ||
+        enc_again.offset != enc.offset || memcmp(again_buffer, output_buffer, enc.offset) != 0) {{
+        fprintf(stderr, "A second decode into the same object gives another value\\n");
+        return 30;
+    }}
+    free(again_buffer);
+
     free(input_buffer);
     free(output_buffer);
     return 0;

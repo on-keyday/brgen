@@ -80,6 +80,10 @@ DEFINE_VISITOR(Expression_TYPE_CAST_before) {
     if (ctx.type_cast_desc.cast_kind == ebm::CastType::FLOAT_TO_INT_BIT) {
         MAYBE(target_size, target_type->body.size());
         MAYBE(target_type_str, ctx.visit(ctx.type));
+        if (target_size.value() == 16) {
+            MAYBE(source_expr_str, ctx.visit(ctx.type_cast_desc.source_expr));
+            return CODE("(", target_type_str.to_writer(), "(brgenFloat32ToF16(float32(", source_expr_str.to_writer(), "))))");
+        }
         if (target_size.value() == 32) {
             MAYBE(source_expr_str, ctx.visit(ctx.type_cast_desc.source_expr));
             ctx.config().imports.insert("math");
@@ -94,6 +98,10 @@ DEFINE_VISITOR(Expression_TYPE_CAST_before) {
     if (ctx.type_cast_desc.cast_kind == ebm::CastType::INT_TO_FLOAT_BIT) {
         MAYBE(target_size, target_type->body.size());
         MAYBE(target_type_str, ctx.visit(ctx.type));
+        if (target_size.value() == 16) {
+            MAYBE(source_expr_str, ctx.visit(ctx.type_cast_desc.source_expr));
+            return CODE("brgenF16ToFloat32(uint16(", source_expr_str.to_writer(), "))");
+        }
         if (target_size.value() == 32) {
             MAYBE(source_expr_str, ctx.visit(ctx.type_cast_desc.source_expr));
             ctx.config().imports.insert("math");

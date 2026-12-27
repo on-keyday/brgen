@@ -22,6 +22,7 @@
 
 DEFINE_VISITOR(entry_before) {
     using namespace CODEGEN_NAMESPACE;
+    MAYBE_VOID(names, ebmcodegen::util::check_member_names(ctx, ebmcodegen::util::MemberFieldNames::shared_with_accessors));
     MAYBE(globals, global_variables_of(ctx));
     ctx.config().global_variables = std::move(globals);
     auto& config = ctx.config();
@@ -272,7 +273,7 @@ DEFINE_VISITOR(entry_before) {
         MAYBE(float_bits, float_field_bits(ctx));
         if (float_bits) {
             MAYBE(source, ctx.visit(ctx.type_cast_desc.source_expr));
-            const std::string_view fn = float_bits->to_float ? (float_bits->bits == 32 ? "f32" : "f64") : (float_bits->bits == 32 ? "f32bits" : "f64bits");
+            const auto fn = std::format("f{}{}", float_bits->bits, float_bits->to_float ? "" : "bits");
             return CODE("Bgn.", fn, "(", source.to_writer(), ")");
         }
         MAYBE(cast_type, ctx.get(ctx.type));

@@ -219,6 +219,62 @@ namespace {
         return std::format("{}int{}", sign ? "" : "u", bits);
     }
 
+    // 符号の違う整数を、値で比べる。型をそろえて比べると、-1 と u8 の 255 が等しくなる。
+    // have が空の側は型の無い定数で、その値が value。同じ型にそろえてよければ空を返す。
+    std::string compare_by_value(std::string_view l, std::string_view lt, std::optional<ConstInt> lv, std::string_view op,
+                                 std::string_view r, std::string_view rt, std::optional<ConstInt> rv) {
+        struct Side {
+            bool sign = false;
+            size_t bits = 0;  // 値を持てる整数の幅
+        };
+        auto side = [](std::string_view t, const std::optional<ConstInt>& v) -> std::optional<Side> {
+            if (!t.empty()) {
+                return is_go_int(t) ? std::optional(Side{t.starts_with("int"), size_t(int_bits_of(t))}) : std::nullopt;
+            }
+            if (!v) {
+                return std::nullopt;
+            }
+            size_t bits = v->negative ? std::bit_width(v->magnitude - 1) + 1 : std::bit_width(v->magnitude);
+            return bits <= 64 ? std::optional(Side{v->negative, bits}) : std::nullopt;
+        };
+        auto ls = side(lt, lv);
+        auto rs = side(rt, rv);
+        if (!ls || !rs) {
+            return {};
+        }
+        if (lt.empty() || rt.empty()) {
+            // 定数が相手の型に入るなら、そのまま比べられる。
+            auto& c = lt.empty() ? *ls : *rs;
+            auto& t = lt.empty() ? *rs : *ls;
+            if (c.sign ? t.sign && c.bits <= t.bits : c.bits <= t.bits - (t.sign ? 1 : 0)) {
+                return {};
+            }
+        }
+        else if (ls->sign == rs->sign) {
+            return {};
+        }
+        auto fits = [&](const Side& x) { return x.sign || x.bits < 64; };
+        auto as = [](std::string_view text, std::string_view t, std::string_view to) {
+            return t == to || t.empty() ? std::string(text) : std::format("{}({})", to, text);
+        };
+        if (fits(*ls) && fits(*rs)) {
+            auto need = [](const Side& x) { return x.bits + (x.sign ? 0 : 1); };
+            auto to = std::format("int{}", std::bit_ceil(std::max({need(*ls), need(*rs), size_t(8)})));
+            return std::format("{} {} {}", as(l, lt, to), op, as(r, rt, to));
+        }
+        if (ls->sign == rs->sign) {
+            return std::format("{} {} {}", as(l, lt, "uint64"), op, as(r, rt, "uint64"));
+        }
+        // 片方が 64 bit の符号なし。両方を持てる型は無いので、負かどうかを先に見る。
+        auto less = op.starts_with("<") || op == "!=";
+        auto greater = op.starts_with(">") || op == "!=";
+        auto name = [](const Side& x) { return x.sign ? "int64" : "uint64"; };
+        bool negative_holds = ls->sign ? less : greater;
+        return std::format("func(l {}, r {}) bool {{ return {} {} {} }}({}, {})", name(*ls), name(*rs),
+                           std::format("{} {} 0", ls->sign ? "l" : "r", negative_holds ? "<" : ">="), negative_holds ? "||" : "&&",
+                           ls->sign ? std::format("uint64(l) {} r", op) : std::format("l {} uint64(r)", op), as(l, lt, name(*ls)), as(r, rt, name(*rs)));
+    }
+
     // 配列かスライスの型の、要素の型。それ以外は空。
     std::string_view array_elem(std::string_view t) {
         auto p = t.find(']');
@@ -383,6 +439,8 @@ namespace {
         // 分岐の中の field の置き場所と、今いる腕の値を持つ変数 (腕の body から)。
         const UnionTables* unions = nullptr;
         std::map<std::uint32_t, std::string> arm_vars;
+        std::set<std::uint32_t> present_checks;  // 値が持つ腕を見る available() (present_text)
+        std::map<std::uint32_t, Node<IntType>> fit_checks;  // 整数にできる値かを見る available() (fits_text)
 
         const Place* place_of(NodeAny f) const {
             if (!f || !unions) {
@@ -422,6 +480,9 @@ namespace {
             bool array = !p.access->starts_with("[]") && !array_elem(*p.access).empty();
             return std::format("func() {} {{ v, _ := {}.{}(); return v{} }}()", place_type(p, own), recv, field_name(name), array ? "[:]" : "");
         }
+
+        expected<std::string> present_text(Node<Expr> e);
+        expected<std::string> fits_text(Node<Expr> value, Node<IntType> to);
 
         // エラーを返す文。Append と encodedSize は値も返す。
         std::string fail(std::string_view err) const {
@@ -520,7 +581,7 @@ namespace {
             return std::format("{}int{}", r->is_signed ? "" : "u", go_bits);
         }
         if (auto f = t.as_any<FloatType>()) {
-            return std::format("float{}", f.ref(a)->bit_size);
+            return std::string(f.ref(a)->bit_size == 64 ? "float64" : "float32");  // Go に f16 は無い。広い方で持つ
         }
         if (t.as_any<BoolType>()) {
             return std::string("bool");
@@ -552,7 +613,7 @@ namespace {
         if (auto bytes = lowering::literal_bytes(lc, t)) {
             return std::format("[{}]uint8", bytes->size());  // 文字列の期待値は固定長のバイト列
         }
-        return unexpect_loc_error(t, "no Go type for {} yet", to_string(t.type()));
+        return unexpect_loc_error(t, "no Go type for {} yet", kind_text(t.type()));
     }
 
     // lowering/implicit_int が e を整数として読む呼び出しに置き換えていれば、その式。
@@ -690,6 +751,37 @@ namespace {
     // struct に直に置く field の型を g.members に入れる。
     expected<void> set_members(GoPrinter& g, Node<Body> b);
 
+    // 分岐の外から読む field が在るか。条件をもう 1 度評価せず、値が持つ腕を見る。
+    expected<std::string> GoPrinter::present_text(Node<Expr> e) {
+        auto text = [&](const Place* p, std::string_view recv, std::string_view name, bool own) -> std::string {
+            if (!p || arm_var(*p, own) || !p->access || p->access->empty()) {
+                return "true";
+            }
+            return std::format("func() bool {{ _, ok := {}.{}(); return ok }}()", recv, field_name(name));
+        };
+        if (auto m = e.as_any<MemberAccess>()) {
+            auto base = m.ref(a)->base;
+            MAYBE(b, sub(base, precedence::postfix_base<GoPrec>()));
+            return text(member_place(m), b, ident_text(a, m.ref(a)->member), receivers.empty() && strip_paren(a, base).as_any<Self>());
+        }
+        auto name = e.as_any<Reference>().ref(a)->name;
+        auto* res = tables.table<Resolution>().get(name);
+        return text(place_of(res ? res->target : NodeAny{}), receivers.empty() ? std::string("t") : receivers.back(), ident_text(a, name), receivers.empty());
+    }
+
+    // 浮動小数の値が、0 の方向に丸めて to に入るか。NaN はどの比較も偽になる。
+    expected<std::string> GoPrinter::fits_text(Node<Expr> value, Node<IntType> to) {
+        MAYBE(v, sub(value, precedence::operand_need<GoPrec>(BinaryOp::grater, precedence::Side::left)));
+        const std::size_t digits = backend::codec::float_bits(a, value.ref(a)->type) == 64 ? 53 : 24;
+        const bool sign = to.ref(a)->is_signed;
+        const std::size_t bits = to.ref(a)->bit_size - sign;
+        auto end = bits == 64 ? std::string("18446744073709551616") : std::to_string(std::uint64_t(1) << bits);
+        auto low = !sign ? std::string("> -1")
+                   : bits < digits ? std::format("> -{}", (std::uint64_t(1) << bits) + 1)
+                                   : std::format(">= -{}", std::uint64_t(1) << bits);  // -2^n - 1 は持てない値
+        return std::format("({} {} && {} < {})", v, low, v, end);
+    }
+
     expected<std::string> GoPrinter::expr(Node<Expr> e) {
         auto need = std::exchange(need_here, precedence::Need{});
         if (!e) {
@@ -800,7 +892,7 @@ namespace {
             if (target.as_any<StateVariable>()) {
                 return names.of(name);  // 受け取った state (ポインタ)
             }
-            return unexpect_loc_error(e, "name referring to {}", to_string(target.type()));
+            return unexpect_loc_error(e, "name referring to {}", kind_text(target.type()));
         }
         if (auto m = e.as_any<MemberAccess>()) {
             auto mr = m.ref(a);
@@ -914,7 +1006,18 @@ namespace {
             if (br->op == BinaryOp::logical_and || br->op == BinaryOp::logical_or) {
                 return l + " " + op + " " + r;
             }
+            if (lt.starts_with("float") || rt.starts_with("float")) {
+                if (is_go_int(lt) || is_go_int(rt)) {
+                    return unexpect_loc_error(e, "`{}` between a floating point value and an integer", to_string(br->op, 1));
+                }
+                if (!is_compare(br->op) && br->op != BinaryOp::add && br->op != BinaryOp::sub && br->op != BinaryOp::mul && br->op != BinaryOp::div) {
+                    return unexpect_loc_error(e, "`{}` of floating point values", to_string(br->op, 1));
+                }
+            }
             if (is_compare(br->op)) {
+                if (auto text = compare_by_value(l, lt, const_int(a, tables, br->left), op, r, rt, const_int(a, tables, br->right)); !text.empty()) {
+                    return text;
+                }
                 if (known(lt) && known(rt) && lt != rt) {
                     auto w = wider(lt, rt);
                     return convert(l, lt, w) + " " + op + " " + convert(r, rt, w);
@@ -945,6 +1048,9 @@ namespace {
             MAYBE(inner, sub(u.ref(a)->target, precedence::unary_operand<GoPrec>()));
             auto go = type_of(u.ref(a)->target);
             bool minus = u.ref(a)->op == UnaryOp::minus_sign;
+            if (!minus && go.starts_with("float")) {
+                return unexpect_loc_error(e, "`~` of a floating point value");
+            }
             auto text = (minus ? "-" : go == "bool" ? "!" : "^") + inner;
             // 半端な幅 (u4) の値は、その幅で折り返す。符号付きの `!` は幅を出ない。
             auto t = int_type_of(a, u.ref(a)->target.ref(a)->type);
@@ -972,6 +1078,9 @@ namespace {
             auto have = type_of(value);
             if (to == "bool" && is_go_int(have)) {
                 return "(" + v + " != 0)";
+            }
+            if (to == "bool" && have.starts_with("float")) {
+                return unexpect_loc_error(e, "conversion of a floating point value to bool");
             }
             if (have == "bool" && is_go_int(to)) {
                 return std::format("func() {} {{ if {} {{ return 1 }}; return 0 }}()", to, v);
@@ -1001,11 +1110,20 @@ namespace {
                 if (auto f = format_value(arg)) {
                     return unexpect_loc_error(e, "conversion of a value of format {} to {}", name_of(a, f), name_of(a, en));
                 }
+                if (type_of(arg).starts_with("float") && !(en.ref(a)->base_type)) {
+                    return unexpect_loc_error(e, "conversion of a floating point value to an enum without a base type");
+                }
                 MAYBE(v, expr(arg));
                 return decl_name(name_of(a, en)) + "(" + v + ")";
             }
         }
         if (auto av = e.as_any<Available>()) {
+            if (auto it = fit_checks.find(av.id()); it != fit_checks.end()) {
+                return fits_text(av.ref(a)->target, it->second);
+            }
+            if (present_checks.contains(av.id())) {
+                return present_text(av.ref(a)->target);
+            }
             auto lowered = lowering::lower_available(lc, av);
             if (!lowered) {
                 return unexpect_loc_error(e, "cannot lower available()");
@@ -1059,7 +1177,7 @@ namespace {
             return std::format("func() {} {{ if {} {{ return {} }}; return {} }}()", t, cond,
                                convert(then, type_of(cr->then), t), convert(els, type_of(cr->els), t));
         }
-        return unexpect_loc_error(e, "{} is not supported as a Go expression yet", to_string(e.type()));
+        return unexpect_loc_error(e, "{} is not supported as a Go expression yet", kind_text(e.type()));
     }
 
     // value を Go の型 want の値として綴る。固定長の配列をスライスとして渡すときは
@@ -1283,10 +1401,20 @@ namespace {
         if (auto as = s.as_any<Assert>()) {
             auto cond = as.ref(a)->expr;
             MAYBE(c, expr(cond));
+            auto what = assert_error(names.in_text(unparse_node(a, cond)));
+            auto last = strip_paren(a, cond);
+            if (auto either = last.as_any<Binary>(); either && either.ref(a)->op == BinaryOp::logical_or) {
+                last = strip_paren(a, either.ref(a)->right);
+            }
+            if (auto it = fit_checks.find(last.id()); it != fit_checks.end()) {
+                auto to = it->second.ref(a);
+                what = std::format("errors.New({})", go_string(std::format("{} does not fit in {}{}", names.in_text(unparse_node(a, last.as_any<Available>().ref(a)->target)),
+                                                                           to->is_signed ? "i" : "u", to->bit_size)));
+            }
             w.writeln("if !(", c, ") {");
             {
                 auto sc = w.indent_scope();
-                w.writeln(fail(assert_error((names.in_text(unparse_node(a, cond))))));
+                w.writeln(fail(what));
             }
             w.writeln("}");
             return {};
@@ -1331,7 +1459,7 @@ namespace {
             w.writeln(fail(std::format("errors.New({})", go_string(msg))));
             return {};
         }
-        return unexpect_loc_error(s, "{} is not supported as a Go statement yet", to_string(s.type()));
+        return unexpect_loc_error(s, "{} is not supported as a Go statement yet", kind_text(s.type()));
     }
 
     bool is_bool_type(Arena& a, Node<Type> t) {
@@ -1531,7 +1659,7 @@ namespace {
         auto c = e.as_any<Call>();
         auto args = c ? c.ref(a)->arguments.ref(a) : decltype(c.ref(a)->arguments.ref(a)){};
         if (!args || args->arguments.size() != 1) {
-            return unexpect_loc_error(e, "{} as a value that may fail", to_string(e.type()));
+            return unexpect_loc_error(e, "{} as a value that may fail", kind_text(e.type()));
         }
         MAYBE(format, type_name(e.ref(a)->type));
         if (auto callee = format_of(a, e.ref(a)->type)) {
@@ -1612,7 +1740,7 @@ namespace {
         auto as = s.as_any<Assert>();
         auto cond = as ? as.ref(a)->expr : s.as_any<Expr>();
         if (!cond) {
-            return unexpect_loc_error(s, "{} in a test", to_string(s.type()));
+            return unexpect_loc_error(s, "{} in a test", kind_text(s.type()));
         }
         MAYBE(c, expr(cond));
         w.writeln("if !(", c, ") {");
@@ -1860,6 +1988,23 @@ namespace {
         }
 
         // ---- Walker の既定の無い口 ----
+
+        // 式の中では失敗を返せないので、読む前に確かめる。
+        Node<Expr> member_is_present(Node<Expr> e) {
+            auto av = a.make<Available>(e.ref(a).loc());
+            av->target = e;
+            av->type = builder(e).bool_type();
+            p.present_checks.insert(Node<Available>(av).id());
+            return av;
+        }
+
+        Node<Expr> float_fits(Node<Expr> value, Node<IntType> to) {
+            auto av = a.make<Available>(value.ref(a).loc());
+            av->target = value;
+            av->type = builder(value).bool_type();
+            p.fit_checks[Node<Available>(av).id()] = to;
+            return av;
+        }
 
         expected<void> emit_statement(Node<Statement> s) {
             return p.stmt(w, s);
@@ -2199,7 +2344,7 @@ namespace {
             auto inner = elem.as_any<ArrayType>();
             auto shape = callee || inner ? std::nullopt : lowering::scalar_shape(lc, f, elem_type);
             if (!callee && !inner && !shape) {
-                return unexpect_loc_error(f, "array of {} elements", to_string(elem.type()));
+                return unexpect_loc_error(f, "array of {} elements", kind_text(elem.type()));
             }
             auto b = builder(f);
             auto one = [&](Node<Expr> e) -> expected<void> {
@@ -2314,7 +2459,7 @@ namespace {
             auto shape = is_format ? std::nullopt : lowering::scalar_shape(lc, f, elem_type);
             auto inner = elem.as_any<ArrayType>();
             if (!is_format && !shape && !inner) {
-                return unexpect_loc_error(f, "array without length of {} elements", to_string(elem.type()));
+                return unexpect_loc_error(f, "array without length of {} elements", kind_text(elem.type()));
             }
             MAYBE(elem_name, p.type_name(elem_type));
             auto b = builder(f);
@@ -3055,6 +3200,65 @@ namespace {
             return {};
         }
 
+        // float32 / float64 の Go の値は幅を出ない。f16 は float32 で持つので、65504 に
+        // 丸まらない有限の値を断る。無限大と NaN は f16 にもある。
+        expected<void> float_width_check(Node<Field> f, Node<Expr> target, std::size_t depth, std::size_t bits) {
+            if (bits != 16) {
+                return {};
+            }
+            MAYBE(text, p.expr(target));
+            for (std::size_t i = 0; i < depth; i++) {
+                auto elem = p.names.of(derived_name("elem", f, f, i));
+                w.writeln("for _, ", elem, " := range ", text, " {");
+                ind.enter();
+                text = elem;
+            }
+            block(std::format("if x := math.Abs(float64({})); x >= 65520 && x <= math.MaxFloat32", text),
+                  p.fail(std::format("errors.New({})", go_string(std::format("the value of field \"{}\" does not fit in f16", where())))));
+            for (std::size_t i = 0; i < depth; i++) {
+                ind.leave();
+                w.writeln("}");
+            }
+            return {};
+        }
+
+        // f16 の bit 列から float32 の変数を作り、その名前を返す。
+        std::string f16_value(Node<Field> f, std::string_view raw) {
+            auto h = p.names.of(derived_name("half", f));
+            auto v = p.names.of(derived_name("value", f));
+            w.writeln(h, " := uint32(", raw, ")");
+            w.writeln(v, " := math.Float32frombits(", h, "&0x7fff<<13) * (1 << 112)");
+            block(std::format("if {}&0x7c00 == 0x7c00", h), std::format("{} = math.Float32frombits({}&0x3ff<<13 | 0x7f800000)", v, h));  // 無限大と NaN
+            return std::format("math.Float32frombits(math.Float32bits({}) | {}&0x8000<<16)", v, h);
+        }
+
+        // float32 の値から f16 の bit 列の変数を作り、その名前を返す。近い方 (真ん中は偶数) に丸める。
+        std::string f16_bits(Node<Field> f, std::string_view text) {
+            auto h = p.names.of(derived_name("half", f));
+            auto v = p.names.of(derived_name("value", f));
+            w.writeln(v, " := math.Float32bits(float32(", text, "))");
+            w.writeln(h, " := ", v, " >> 16 & 0x8000");
+            w.writeln("switch ", v, " &= 0x7fffffff; {");
+            w.writeln("case ", v, " > 0x7f800000:");  // NaN。中身の上位を残す
+            auto line = [&](std::string_view s) {
+                auto sc = w.indent_scope();
+                w.writeln(s);
+            };
+            line(std::format("{} |= 0x7c00 | {}>>13&0x3ff", h, v));
+            {
+                auto sc = w.indent_scope();
+                block(std::format("if {}&0x3ff == 0", h), std::format("{} |= 0x200", h));
+            }
+            w.writeln("case ", v, " >= 0x477ff000:");  // 65520
+            line(std::format("{} |= 0x7c00", h));
+            w.writeln("case ", v, " >= 0x38800000:");  // 2^-14
+            line(std::format("{} |= ({} - 0x38000000 + 0xfff + {}>>13&1) >> 13", h, v, v));
+            w.writeln("default:");
+            line(std::format("{} |= uint32(math.RoundToEven(float64(math.Float32frombits({})) * (1 << 24)))", h, v));
+            w.writeln("}");
+            return h;
+        }
+
         expected<void> check_equal(Node<Field> f, Node<Expr> target, Node<Expr> ex) {
             auto b = builder(f);
             return p.stmt(w, b.assert_(b.bin(BinaryOp::equal, target, ex, b.bool_type())));
@@ -3089,8 +3293,8 @@ namespace {
                 std::string have;
                 switch (s.kind) {
                     case lowering::ScalarShape::Kind::float_:
-                        value = std::format("math.Float{}frombits({})", bits, raw);
-                        have = "float" + bits;
+                        value = s.bytes == 2 ? f16_value(f, raw) : std::format("math.Float{}frombits({})", bits, raw);
+                        have = s.bytes == 8 ? "float64" : "float32";
                         break;
                     case lowering::ScalarShape::Kind::enum_: {
                         MAYBE(en, p.type_name(s.type));
@@ -3126,8 +3330,8 @@ namespace {
                 w.writeln("var ", name, " ", tn, " = ", convert(text, p.type_of(ex), tn));
                 text = name;
             }
-            if (s.kind == lowering::ScalarShape::Kind::float_) {
-                text = std::format("math.Float{}bits({})", bits, text);
+            if (s.kind == lowering::ScalarShape::Kind::float_ && mode != Mode::count) {
+                text = s.bytes == 2 ? f16_bits(f, text) : std::format("math.Float{}bits({})", bits, text);
             }
             if (dynamic.empty() || mode == Mode::count) {
                 put_uint(order, s.bytes, text);
@@ -3460,7 +3664,7 @@ namespace {
         expected<void> branch(Node<ConditionalExpr> c, const std::string& prefix, std::set<std::string>& fields, Shape& out) {
             auto& a = g.a;
             if (lowering::is_trial_match(a, c)) {
-                return unexpect_loc_error(c, "trial match (several default arms) is not supported yet");
+                return unexpect_loc_error(c, "a match with several default cases is not supported yet");
             }
             auto info = lowering::classify_union(g.lc, c, [&](Node<Field> l, Node<Field> r) {
                 auto lt = type_of(l);
@@ -3849,8 +4053,11 @@ namespace {
         }
     }
 
-    // 型 t の value が、field m の .bgn の整数の幅に入らない条件。必ず入るなら空。
+    // 型 t の value が、field m の .bgn の幅に入らない条件 (if の頭)。必ず入るなら空。
     std::string overflow(Arena& a, const Member& m, std::string_view t) {
+        if (backend::codec::float_bits(a, m.leaves.front().ref(a)->type) == 16) {
+            return "x := math.Abs(float64(value)); x >= 65520 && x <= math.MaxFloat32";
+        }
         auto it = strip_wrappers(a, m.leaves.front().ref(a)->type).as_any<IntType>();
         if (!it || !is_go_int(t)) {
             return {};
@@ -4851,7 +5058,7 @@ NAST_BACKEND_ENTRY(GoConfig) {
             if (!tests.empty()) {
                 auto type = info.prefix + "Value";
                 all.writeln();
-                all.writeln("// ", type, " is the result of decoding: a value, or a failure.");
+                // decode の結果: 値か、失敗
                 all.writeln("type ", type, "[T any] struct {");
                 all.writeln("\tvalue *T");
                 all.writeln("\terr   error");
@@ -4869,7 +5076,7 @@ NAST_BACKEND_ENTRY(GoConfig) {
                 all.writeln();
                 all.writeln("func (v ", type, "[T]) failed() bool { return v.err != nil }");
                 all.writeln();
-                all.writeln("// use returns the value. A failure ends the test.");
+                // use は値を返す。失敗していたら test を終わらせる
                 all.writeln("func (v ", type, "[T]) use(t *testing.T, at string) *T {");
                 all.writeln("\tt.Helper()");
                 all.writeln("\tif v.err != nil {");

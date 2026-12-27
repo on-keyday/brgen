@@ -1,0 +1,7 @@
+# WebSocket Binary frame whose 64-bit ExtendedPayloadLength has the most significant bit set:
+# rejected, the most significant bit MUST be 0 (RFC 6455 5.2)
+# (the payload is not present: the length is checked before it is read)
+8 # FIN=true, RSV1-RSV3=false
+2 # BinaryFrame
+7f # Mask=false, PayloadLength=127
+80 00 00 00 00 00 00 00 # ExtendedPayloadLength = 2^63

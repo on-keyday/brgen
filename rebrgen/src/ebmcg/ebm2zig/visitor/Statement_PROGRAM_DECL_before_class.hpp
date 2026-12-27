@@ -43,13 +43,14 @@ DEFINE_VISITOR(Statement_PROGRAM_DECL_before) {
         w.writeln("fn brgen_remaining_bytes(reader: anytype) !usize {");
         {
             auto scope = w.indent_scope();
-            w.writeln("const reader_context_type = @TypeOf(reader.context);");
-            w.writeln("if (comptime !(std.meta.hasMethod(reader_context_type, \"getPos\") and std.meta.hasMethod(reader_context_type, \"getEndPos\"))) {");
-            w.indent_writeln("@compileError(\"this format needs a reader whose context has getPos and getEndPos, found \" ++ @typeName(reader_context_type));");
+            // Zig refuses a local name that is also a name of the file, such as a format `Context`
+            w.writeln("const brgen_context = @TypeOf(reader.context);");
+            w.writeln("if (comptime !(std.meta.hasMethod(brgen_context, \"getPos\") and std.meta.hasMethod(brgen_context, \"getEndPos\"))) {");
+            w.indent_writeln("@compileError(\"this format needs a reader whose context has getPos and getEndPos, found \" ++ @typeName(brgen_context));");
             w.writeln("}");
-            w.writeln("const pos = try reader.context.getPos();");
-            w.writeln("const end = try reader.context.getEndPos();");
-            w.writeln("return if (end > pos) @intCast(end - pos) else 0;");
+            w.writeln("const brgen_pos = try reader.context.getPos();");
+            w.writeln("const brgen_end = try reader.context.getEndPos();");
+            w.writeln("return if (brgen_end > brgen_pos) @intCast(brgen_end - brgen_pos) else 0;");
         }
         w.writeln("}");
         w.writeln();

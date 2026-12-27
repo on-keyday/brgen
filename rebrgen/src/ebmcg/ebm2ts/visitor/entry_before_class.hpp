@@ -513,6 +513,49 @@ namespace CODEGEN_NAMESPACE {
 
     // The value of a floating point field from its bits, or the bits from the value. The
     // bits of an f64 are a bigint, with or without --use-bigint.
+    // DataView has getFloat16 only in new engines
+    inline std::string ts_f16_helper(bool to_float, bool is_js) {
+        const std::string_view head = is_js ? "(value) {\n" : "(value: number): number {\n";
+        if (to_float) {
+            return std::format("function brgen_bits_to_f16{}{}", head, R"(    const exponent = (value >>> 10) & 0x1f;
+    const fraction = value & 0x3ff;
+    if (exponent === 0x1f) {
+        brgen_float_view.setUint32(0, (((value & 0x8000) << 16) | 0x7ff00000 | (fraction << 10)) >>> 0);
+        brgen_float_view.setUint32(4, 0);
+        return brgen_float_view.getFloat64(0);
+    }
+    const magnitude = exponent === 0 ? fraction * 2 ** -24 : (1024 + fraction) * 2 ** (exponent - 25);
+    return (value & 0x8000) !== 0 ? -magnitude : magnitude;
+}
+)");
+        }
+        return std::format("// rounds to the nearest, and to even in the middle\nfunction brgen_f16_to_bits{}{}", head, R"(    brgen_float_view.setFloat64(0, value);
+    const high = brgen_float_view.getUint32(0);
+    const sign = (high >>> 16) & 0x8000;
+    const magnitude = Math.abs(value);
+    if (Number.isNaN(value)) {
+        return sign | 0x7c00 | (((high >>> 10) & 0x3ff) || 0x200);
+    }
+    if (magnitude >= 65520) {
+        return sign | 0x7c00;
+    }
+    let base = 0;
+    let scaled = magnitude * 2 ** 24;
+    if (magnitude >= 2 ** -14) {
+        const exponent = ((high >>> 20) & 0x7ff) - 1023;
+        base = (exponent + 14) << 10;
+        scaled = magnitude * 2 ** (10 - exponent);
+    }
+    let bits = Math.floor(scaled);
+    const rest = scaled - bits;
+    if (rest > 0.5 || (rest === 0.5 && (bits & 1) !== 0)) {
+        bits++;
+    }
+    return sign | (base + bits);
+}
+)");
+    }
+
     inline expected<Result> ts_render_float_bits(auto& ctx, const ebmcodegen::util::FloatBits& cast, ebm::ExpressionRef source) {
         const bool from_bigint = cast.to_float && cast.bits == 64 && !ctx.flags().use_bigint;
         MAYBE(value, from_bigint ? ts_render_bigint(ctx, source) : ctx.visit(source));
@@ -2000,6 +2043,10 @@ DEFINE_VISITOR(entry_before) {
             }
             w.writeln("const brgen_float_view = new DataView(new ArrayBuffer(8));");
             for (auto& name : pctx.config().float_bits_helpers) {
+                if (name.contains("f16")) {
+                    w.write_unformatted(ts_f16_helper(name.starts_with("brgen_bits"), is_js));
+                    continue;
+                }
                 const bool to_float = name.starts_with("brgen_bits");
                 const std::string bits = name.contains("f32") ? "32" : "64";
                 const std::string_view integer_type = is_js ? "" : bits == "32" ? ": number" : ": bigint";

@@ -188,6 +188,44 @@ public enum Bgn {
     public static func f32bits(_ v: Double) -> Int { Int(Float(v).bitPattern) }
     public static func f64bits(_ v: Double) -> Int { Int(truncatingIfNeeded: v.bitPattern) }
 
+    // the same for an f16. Float16 is not on every platform
+    public static func f16(_ bits: Int) -> Double {
+        let sign = (bits & 0x8000) << 48
+        let exponent = (bits >> 10) & 0x1f
+        let fraction = bits & 0x3ff
+        if exponent == 0 {
+            let value = Double(fraction) / 16777216
+            return sign == 0 ? value : -value
+        }
+        return f64(sign | ((exponent == 0x1f ? 0x7ff : exponent + 1008) << 52) | (fraction << 42))
+    }
+
+    // rounds to the nearest, and to even in the middle
+    public static func f16bits(_ v: Double) -> Int {
+        let bits = f64bits(v)
+        let sign = (bits >> 48) & 0x8000
+        var rest = bits & Int.max
+        if rest > 0x7ff0000000000000 {
+            let fraction = (rest >> 42) & 0x3ff
+            return sign | 0x7c00 | (fraction == 0 ? 0x200 : fraction)
+        }
+        if rest >= 0x40effe0000000000 {
+            return sign | 0x7c00
+        }
+        if rest <= 0x3e60000000000000 {
+            return sign
+        }
+        var shift = 42
+        if rest >= 0x3f10000000000000 {
+            rest -= 0x3f00000000000000
+        } else {
+            shift = 1051 - (rest >> 52)
+            rest = (rest & 0xfffffffffffff) | 0x10000000000000
+        }
+        let odd = (rest >> shift) & 1
+        return sign | ((rest + (1 << (shift - 1)) - 1 + odd) >> shift)
+    }
+
     // the float of a u64
     public static func u2f(_ v: Int) -> Double { Double(UInt64(truncatingIfNeeded: v)) }
 

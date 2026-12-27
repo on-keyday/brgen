@@ -1,0 +1,96 @@
+[
+    {
+        "name": "config_type_field_order",
+        "source": "cases/config_type_field_order.bgn",
+        "tool": "ebmgen",
+        "message": "has no byte order of its own",
+        "line": 4
+    },
+    {
+        "name": "config_type_field_by_field_order",
+        "source": "cases/config_type_field_by_field_order.bgn",
+        "tool": "ebmgen",
+        "message": "field k is ub16, but config.type = ul32 of format K is not applied",
+        "line": 4
+    },
+    {
+        "name": "config_type_input_endian",
+        "source": "cases/config_type_input_endian.bgn",
+        "tool": "ebmgen",
+        "message": "input.endian is set in format K",
+        "line": 4
+    },
+    {
+        "name": "bits_not_byte_aligned",
+        "source": "cases/bits_not_byte_aligned.bgn",
+        "tool": "ebm2go",
+        "message": "that is not part of a byte aligned group"
+    },
+    {
+        "name": "constant_too_wide",
+        "source": "cases/constant_too_wide.bgn",
+        "tool": "src2json",
+        "message": "bit size 9 is too large",
+        "line": 3
+    },
+    {
+        "name": "duplicate_member",
+        "source": "cases/duplicate_member.bgn",
+        "tool": "src2json",
+        "message": "duplicate definition of x",
+        "line": 4
+    },
+    {
+        "name": "setter_in_value_fn",
+        "source": "cases/setter_in_value_fn.bgn",
+        "tool": "ebm2rust",
+        "message": "has no way to tell the failure"
+    },
+    {
+        "name": "match_member_name",
+        "source": "cases/match_member_name.bgn",
+        "tool": [
+            "ebm2c",
+            "ebm2cpp",
+            "ebm2csharp",
+            "ebm2dart",
+            "ebm2go",
+            "ebm2java",
+            "ebm2kotlin",
+            "ebm2lua",
+            "ebm2php",
+            "ebm2python",
+            "ebm2ruby",
+            "ebm2rust",
+            "ebm2scala",
+            "ebm2swift",
+            "ebm2ts",
+            "ebm2zig"
+        ],
+        "message": "name collision: ",
+        "line": 7
+    },
+    {
+        "name": "function_accessor_name",
+        "source": "cases/function_accessor_name.bgn",
+        "tool": [
+            "ebm2c",
+            "ebm2csharp",
+            "ebm2ts"
+        ],
+        "message": "and function get_size of A both become",
+        "line": 5
+    },
+    {
+        "name": "assert_in_value_fn",
+        "source": "cases/assert_in_value_fn.bgn",
+        "tool": "ebmgen",
+        "message": "assert in a function that returns UINT is not supported"
+    },
+    {
+        "name": "error_in_value_fn",
+        "source": "cases/error_in_value_fn.bgn",
+        "tool": "ebmgen",
+        "message": "error(...) in a function that returns a value (BOOL) is not supported"
+    }
+]

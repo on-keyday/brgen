@@ -1,0 +1,6 @@
+# Explicit VR Little Endian data element with a 32-bit length (PS3.5 7.1.2, Table 7.1-1)
+0200 0100 # tag (0002,0001)
+4f42 # VR OB
+0000 # reserved
+02000000 # value length 2
+0001 # value

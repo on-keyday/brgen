@@ -1,0 +1,15 @@
+# BGP UPDATE message with an MP_UNREACH_NLRI attribute withdrawing 2001:db8::/32 (RFC 4760 4)
+# MP_UNREACH_NLRI is <AFI (2 octets), SAFI (1 octet), Withdrawn Routes>: no next hop
+FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF # marker
+00 22 # length = 34 (19 header + 15 body)
+02    # type = UPDATE
+00 00 # Withdrawn Routes Length = 0
+00 0B # Total Path Attribute Length = 11
+# PathAttribute: MP_UNREACH_NLRI
+80 # optional=1 transitive=0 partial=0 extended=0
+0F # code = MP_UNREACH_NLRI
+08 # len (u8)
+00 02 # AFI = IPv6
+01    # SAFI = Unicast
+20 20 01 0D B8 # 2001:db8::/32
+# no NLRI

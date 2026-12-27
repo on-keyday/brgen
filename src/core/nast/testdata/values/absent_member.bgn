@@ -1,0 +1,31 @@
+# A field of a branch that is read from outside the branch, when no case declares it:
+# the read fails, it is not 0. The right side of && and ||, and the two sides of ?:,
+# are checked only when they are evaluated.
+
+format AbsentLength:
+    kind :u8
+    match kind:
+        1 => len :u8
+        2 => len :u16
+    data :[len]u8
+
+format AbsentGuarded:
+    kind :u8
+    if kind == 1:
+        n :u8
+    size :u8
+    size == (kind == 1 ? n + 1 : 4)
+    kind != 1 || n > 2
+    if kind == 7 && n == 0:
+        x :u8
+
+format AbsentAlways:
+    kind :u8
+    match kind:
+        1 => len :u8
+        .. => len :u16
+    data :[len]u8
+
+format AbsentInside:
+    len :AbsentLength
+    data :[len.len]u8

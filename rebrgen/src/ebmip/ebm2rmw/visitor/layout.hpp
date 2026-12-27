@@ -158,6 +158,11 @@ namespace ebm2rmw {
             }
             return layout;
         }
+        if (type_stmt.body.kind == ebm::TypeKind::BOOL) {
+            TypeLayout layout(type, 1);
+            context.add_type_layout(type, layout);
+            return layout;
+        }
         if (auto base_type = type_stmt.body.base_type()) {  // enum
             MAYBE(base_layout, analyze_layout(ctx, *base_type));
             context.add_type_layout(type, base_layout);
@@ -259,7 +264,7 @@ namespace ebm2rmw {
                                            });
             return layout;
         }
-        return ebmgen::unexpect_error("unable to analyze layout for type");
+        return ebmgen::unexpect_error("unable to analyze layout for type {}", to_string(type_stmt.body.kind));
     }
 
     struct ObjectRef {

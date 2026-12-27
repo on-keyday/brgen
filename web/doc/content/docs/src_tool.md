@@ -17,7 +17,8 @@ src/tool 内には brgen の様々なツールのソースコードが含まれ�
 
 ## brgen
 
-コードジェネレータードライバーである。Go 言語で書かれている。
+第1世代のジェネレーター(json2cpp2、json2go など)を実行するドライバーである。Go 言語で書かれている。
+現在は積極的に開発していない。今の入口は rebrgen の ebmgen と ebm2\<lang\> である。
 このプログラムはカレントディレクトリにある brgen.json もしくは-c オプションで指定したファイルを
 読み込んでコードジェネレーターを実行する。
 このプログラムは src2json に brgen(lang)が記述されたファイルを渡し、
@@ -39,9 +40,9 @@ https://github.com/on-keyday/brgen/blob/main/spec/generator_spec_file.md
 
 brgen(lang)が記述されたソースファイルを AST に変換し、JSON 形式にして出力する。
 C++で記述されている。
-このプログラムは brgen から呼び出される。
+このプログラムは brgen や LSP サーバーから呼び出される。
 また、libs2j というオーバーヘッド削減のために動的ライブラリ化された
-モジュールも存在し、brgen(gen) は使用可能であればそちらを使う。
+モジュールも存在し、brgen は使用可能であればそちらを使う。ebmgen も .bgn を直接読むときに libs2j を使う。
 
 ## s2jgo
 

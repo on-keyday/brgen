@@ -93,6 +93,26 @@ pub fn main() !void {{
         std.process.exit(1);
     }};
 
+    // What an earlier decode left in the object must not be seen after the next one, also when
+    // the earlier one failed.
+    var cut_stream = std.io.fixedBufferStream(input_data[0 .. input_data.len / 2]);
+    target.decode(cut_stream.reader(), allocator) catch {{}};
+    var again_stream = std.io.fixedBufferStream(input_data);
+    target.decode(again_stream.reader(), allocator) catch |err| {{
+        std.debug.print("Error of a second decode into the same object: {{}}\\n", .{{err}});
+        std.process.exit(30);
+    }};
+    var again_buf: std.ArrayList(u8) = .{{}};
+    defer again_buf.deinit(allocator);
+    target.encode(again_buf.writer(allocator)) catch |err| {{
+        std.debug.print("Encode error after a second decode into the same object: {{}}\\n", .{{err}});
+        std.process.exit(30);
+    }};
+    if (!std.mem.eql(u8, again_buf.items, output_buf.items)) {{
+        std.debug.print("A second decode into the same object gives another value: {{any}}\\n", .{{again_buf.items}});
+        std.process.exit(30);
+    }}
+
     std.process.exit(0);
 }}
 """

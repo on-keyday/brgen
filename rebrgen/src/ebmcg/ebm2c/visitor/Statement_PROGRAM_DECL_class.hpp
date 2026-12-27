@@ -20,6 +20,7 @@
 /*DO NOT EDIT ABOVE SECTION MANUALLY*/
 
 #include <functional>
+#include <map>
 #include <unordered_map>
 #include "../codegen.hpp"
 #include "ebm/extended_binary_module.hpp"
@@ -144,6 +145,55 @@ DEFINE_VISITOR_CLASS(Statement_PROGRAM_DECL) {
 )a");
     }
 
+    void write_f16_helpers(CodeWriter & w) {
+        w.write_unformatted(R"a(#ifndef EBM_F16_HELPERS
+#define EBM_F16_HELPERS
+/* an f16 field is kept in a float */
+static inline float ebm_f16_to_f32(uint16_t half) {
+    uint32_t bits = half;
+    uint32_t sign = (bits & 0x8000u) << 16;
+    uint32_t exponent = (bits >> 10) & 0x1fu;
+    uint32_t fraction = bits & 0x3ffu;
+    if (exponent == 0) {
+        float value = (float)fraction / 16777216.0f;
+        return sign != 0 ? -value : value;
+    }
+    exponent = exponent == 0x1fu ? 0xffu : exponent + 112u;
+    bits = sign | (exponent << 23) | (fraction << 13);
+    float value;
+    MEMCPY(&value, &bits, sizeof(value));
+    return value;
+}
+/* rounds to the nearest, and to even in the middle */
+static inline uint16_t ebm_f32_to_f16(float value) {
+    uint32_t bits;
+    MEMCPY(&bits, &value, sizeof(bits));
+    uint32_t sign = (bits >> 16) & 0x8000u;
+    uint32_t rest = bits & 0x7fffffffu;
+    if (rest > 0x7f800000u) {
+        uint32_t fraction = (rest >> 13) & 0x3ffu;
+        return (uint16_t)(sign | 0x7c00u | (fraction != 0 ? fraction : 0x200u));
+    }
+    if (rest >= 0x477ff000u) {
+        return (uint16_t)(sign | 0x7c00u);
+    }
+    if (rest <= 0x33000000u) {
+        return (uint16_t)(sign);
+    }
+    uint32_t shift = 13;
+    if (rest >= 0x38800000u) {
+        rest -= 0x38000000u;
+    }
+    else {
+        shift = 126 - (rest >> 23);
+        rest = (rest & 0x7fffffu) | 0x800000u;
+    }
+    return (uint16_t)(sign | ((rest + (1u << (shift - 1)) - 1u + ((rest >> shift) & 1u)) >> shift));
+}
+#endif
+)a");
+    }
+
     void write_allocate_macros(CodeWriter & w) {
         w.write_unformatted(R"a(
     #ifndef EBM_ALLOCATE
@@ -189,6 +239,10 @@ DEFINE_VISITOR_CLASS(Statement_PROGRAM_DECL) {
             return -1; \
         } \
     } while(0)
+
+    #ifndef MEMSET
+    #define MEMSET(dest, value, size) __builtin_memset((dest), (value), (size))
+    #endif
 
     #ifndef MEMCPY
     #define MEMCPY(dest, src, size) __builtin_memcpy((dest), (src), (size))
@@ -256,6 +310,25 @@ DEFINE_VISITOR_CLASS(Statement_PROGRAM_DECL) {
                 return get_id(*type->body.id());
             }
             return std::nullopt;
+        }
+    }
+
+    // The number of arrays and vectors around the innermost element, if one of the arrays
+    // is around a vector ([2][n]u16); otherwise 0. The typedef of such an array needs that
+    // of the vector, and the typedef of a vector around it needs that of the array.
+    static size_t depth_around_vector_in_array(Context & ctx, ebm::TypeRef type_ref) {
+        size_t depth = 0;
+        bool in_array = false;
+        bool is_vector_in_array = false;
+        for (;;) {
+            auto type = ctx.get(type_ref);
+            if (!type || (type->body.kind != ebm::TypeKind::ARRAY && type->body.kind != ebm::TypeKind::VECTOR)) {
+                return is_vector_in_array ? depth : 0;
+            }
+            is_vector_in_array = is_vector_in_array || (in_array && type->body.kind == ebm::TypeKind::VECTOR);
+            in_array = in_array || type->body.kind == ebm::TypeKind::ARRAY;
+            type_ref = *type->body.element_type();
+            depth++;
         }
     }
 
@@ -431,6 +504,35 @@ DEFINE_VISITOR_CLASS(Statement_PROGRAM_DECL) {
             return {};
         };
 
+        // Each typedef after those of its elements
+        auto write_arrays_of_vectors = [&]() -> expected<void> {
+            std::multimap<size_t, std::function<expected<void>()>> by_depth;
+            for (auto& a : c_ctx.array_types) {
+                if (auto depth = depth_around_vector_in_array(ctx, a.self_type)) {
+                    by_depth.emplace(depth, [&]() -> expected<void> {
+                        w.writeln("#ifdef EBM_DEFINE_ARRAY_TYPES");
+                        MAYBE_VOID(ok, write_array_type(a));
+                        w.writeln("#endif");
+                        return {};
+                    });
+                }
+            }
+            for (auto& v : c_ctx.vector_types) {
+                if (auto depth = depth_around_vector_in_array(ctx, v.self_type)) {
+                    by_depth.emplace(depth, [&]() -> expected<void> {
+                        w.writeln("#ifdef EBM_DEFINE_VECTOR_TYPES");
+                        MAYBE_VOID(ok, write_vector_type(v));
+                        w.writeln("#endif");
+                        return {};
+                    });
+                }
+            }
+            for (auto& [depth, write] : by_depth) {
+                MAYBE_VOID(ok, write());
+            }
+            return {};
+        };
+
         auto header_prologue = [&]() -> expected<void> {
             w.writeln("#pragma once");
             if (!ctx.flags().no_std_header) {
@@ -468,8 +570,8 @@ DEFINE_VISITOR_CLASS(Statement_PROGRAM_DECL) {
                 w.writeln("#define ARRAY_OF(type, size) ArrayOf_##type##_##size");
                 w.writeln("#define EBM_DEFINE_ARRAY_TYPES");
                 for (auto& a : c_ctx.array_types) {
-                    if (array_element_struct(ctx, a.self_type)) {
-                        continue;  // written after the struct
+                    if (array_element_struct(ctx, a.self_type) || depth_around_vector_in_array(ctx, a.self_type)) {
+                        continue;  // written after the struct or the vectors
                     }
                     MAYBE_VOID(ok, write_array_type(a));
                 }
@@ -507,12 +609,13 @@ DEFINE_VISITOR_CLASS(Statement_PROGRAM_DECL) {
                     w.writeln("");
                 }
                 for (auto& v : c_ctx.vector_types) {
-                    if (array_element_struct(ctx, v.elem_type)) {
-                        continue;  // written after the struct
+                    if (array_element_struct(ctx, v.elem_type) || depth_around_vector_in_array(ctx, v.self_type)) {
+                        continue;  // written after the struct or the arrays of vectors
                     }
                     MAYBE_VOID(ok, write_vector_type(v));
                 }
                 w.writeln("#endif");
+                MAYBE_VOID(arrays, write_arrays_of_vectors());
                 w.writeln("");
                 write_vector_macros(w);
             }
@@ -574,6 +677,9 @@ DEFINE_VISITOR_CLASS(Statement_PROGRAM_DECL) {
             write_length_macros(w);
             write_encoder_macros(w);
             write_decoder_macros(w);
+            if (ebmcodegen::util::has_f16(ctx)) {
+                write_f16_helpers(w);
+            }
             if (c_ctx.has_recursive_struct) {
                 write_allocate_macros(w);
             }
@@ -624,8 +730,9 @@ DEFINE_VISITOR_CLASS(Statement_PROGRAM_DECL) {
 
             if (!ctx.flags().omit_destructor) {
                 w.writeln("// <format>_free() releases what <format>_decode() allocated. Call it also if the decode");
-                w.writeln("// failed: the fields decoded before the error stay in the struct. Set the struct to zero");
-                w.writeln("// before the decode, so that the other fields are empty.");
+                w.writeln("// failed: the fields decoded before the error stay in the struct, the others are zero.");
+                w.writeln("// Call it before a second decode into the same struct: <format>_decode() sets the struct");
+                w.writeln("// to zero first, and does not free what an earlier decode allocated.");
                 w.writeln("// Release the input buffer after that: a vector of bytes points into it, and <format>_free()");
                 w.writeln("// may read the bytes.");
             }

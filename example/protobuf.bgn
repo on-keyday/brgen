@@ -58,6 +58,8 @@ enum WireType:
 
 format Tag:
     tag :Varint
+    # a tag is a uint32 varint (the field number below 2^29)
+    tag.value <= 0xffffffff
     fn type() -> WireType:
         return WireType(tag.value & 0x7)
     fn set_type(w :WireType):
@@ -101,6 +103,7 @@ format TTRPCHeader:
     len :u32 
     stream_id :u32
     msg_type :TTRPCMessageType
+    flags :TTRPCFlags
     
 format TTRPCFlags:
     reserved :u5
@@ -110,6 +113,6 @@ format TTRPCFlags:
 
 enum TTRPCMessageType:
     :u8 
-    request
-    response
-    data 
+    request = 0x01
+    response = 0x02
+    data = 0x03 

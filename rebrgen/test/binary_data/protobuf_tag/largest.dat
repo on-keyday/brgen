@@ -1,0 +1,3 @@
+# a field with the largest tag: field number 2^29-1, wire type LEN (2); the tag is 0xfffffffa, a uint32 varint
+faffffff0f # tag
+00 # length 0

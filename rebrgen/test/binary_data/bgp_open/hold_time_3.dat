@@ -1,0 +1,9 @@
+# BGP OPEN message with a Hold Time of 3 seconds, the smallest nonzero value (RFC 4271 4.2)
+FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF # marker
+00 1D # length = 29 (19 header + 10 body)
+01    # type = OPEN
+04          # version
+FD E8       # my AS = 65000
+00 03       # hold time = 3
+0A 00 00 01 # BGP identifier = 10.0.0.1
+00          # optional parameters length = 0

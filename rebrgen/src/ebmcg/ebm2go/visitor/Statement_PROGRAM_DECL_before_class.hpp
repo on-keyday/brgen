@@ -56,6 +56,10 @@ DEFINE_VISITOR(Statement_PROGRAM_DECL_before) {
     }
     CodeWriter w;
     write_generated_banner(ctx, w);
+    const bool needs_f16 = has_f16(ctx);
+    if (needs_f16) {
+        ctx.config().imports.insert("math");
+    }
     w.writeln("package ", final_package_name);
     w.writeln();
     if (ctx.config().imports.size()) {
@@ -70,5 +74,51 @@ DEFINE_VISITOR(Statement_PROGRAM_DECL_before) {
         w.writeln();
     }
     w.write(main.to_writer());
+    if (needs_f16) {
+        w.write_unformatted(R"(
+func brgenF16ToFloat32(half uint16) float32 {
+	bits := uint32(half)
+	sign := (bits & 0x8000) << 16
+	exponent := (bits >> 10) & 0x1f
+	fraction := bits & 0x3ff
+	if exponent == 0 {
+		return math.Float32frombits(sign | math.Float32bits(float32(fraction)/16777216))
+	}
+	exponent += 112
+	if exponent == 0x1f+112 {
+		exponent = 0xff
+	}
+	return math.Float32frombits(sign | exponent<<23 | fraction<<13)
+}
+
+// rounds to the nearest, and to even in the middle
+func brgenFloat32ToF16(value float32) uint16 {
+	bits := math.Float32bits(value)
+	sign := (bits >> 16) & 0x8000
+	rest := bits & 0x7fffffff
+	if rest > 0x7f800000 {
+		fraction := (rest >> 13) & 0x3ff
+		if fraction == 0 {
+			fraction = 0x200
+		}
+		return uint16(sign | 0x7c00 | fraction)
+	}
+	if rest >= 0x477ff000 {
+		return uint16(sign | 0x7c00)
+	}
+	if rest <= 0x33000000 {
+		return uint16(sign)
+	}
+	shift := uint32(13)
+	if rest >= 0x38800000 {
+		rest -= 0x38000000
+	} else {
+		shift = 126 - rest>>23
+		rest = rest&0x7fffff | 0x800000
+	}
+	return uint16(sign | (rest+1<<(shift-1)-1+rest>>shift&1)>>shift)
+}
+)");
+    }
     return w;
 }

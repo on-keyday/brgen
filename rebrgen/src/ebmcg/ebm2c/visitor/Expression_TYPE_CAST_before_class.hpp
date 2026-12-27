@@ -57,6 +57,13 @@ DEFINE_VISITOR(Expression_TYPE_CAST_before) {
             MAYBE(source_type_str, ctx.visit(ctx.type_cast_desc.from_type));
             auto tmp_var = "tmpi" + std::to_string(get_id(ctx.item_id));
             got.get().writeln(source_type_str.to_writer(), " ", tmp_var, " = ", source_expr_str.to_writer(), ";");
+            const bool to_float = ctx.type_cast_desc.cast_kind == ebm::CastType::INT_TO_FLOAT_BIT;
+            MAYBE(float_type, ctx.get(to_float ? ctx.type : ctx.type_cast_desc.from_type));
+            if (auto size = float_type.body.size(); size && size->value() == 16) {
+                // the float is wider than its bits
+                got.get().writeln(target_type_str.to_writer(), " ", result_var, " = ", to_float ? "ebm_f16_to_f32(" : "ebm_f32_to_f16(", tmp_var, ");");
+                return CODE(result_var);
+            }
             got.get().writeln(target_type_str.to_writer(), " ", result_var, ";");
             got.get().writeln("MEMCPY(&", result_var, ", &", tmp_var, ", sizeof(", source_type_str.to_writer(), "));");
         }

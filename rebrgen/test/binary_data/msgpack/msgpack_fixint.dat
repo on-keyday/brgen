@@ -1,0 +1,6 @@
+# the ends of positive fixint (0x00, 0x7f) and of negative fixint (0xff, 0xe0)
+94  # array of 4
+00  # 0
+7f  # 127
+ff  # -1
+e0  # -32

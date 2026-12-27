@@ -23,14 +23,61 @@
 #include "../codegen.hpp"
 #include "ebm/extended_binary_module.hpp"
 #include <ebmcodegen/stub/ops_macros.hpp>
+#include "int_type.hpp"
 DEFINE_VISITOR(Expression_BINARY_OP) {
     using namespace CODEGEN_NAMESPACE;
     /*here to write the hook*/
     MAYBE(left, ctx.visit(ctx.left));
+    if (ctx.bop == ebm::BinaryOp::logical_and || ctx.bop == ebm::BinaryOp::logical_or) {
+        // the right side is evaluated only when the left side does not decide the result
+        auto& env = ctx.config().env;
+        const bool is_and = ctx.bop == ebm::BinaryOp::logical_and;
+        auto count = [&] { return env.access_instructions().size(); };
+        auto jump_to_here = [&](size_t from) -> expected<void> {
+            MAYBE(distance, varint(count() - from));
+            ebm::JumpOffset target;
+            target.backward(false);
+            target.offset = distance;
+            env.access_instructions()[from].instr.target(target);
+            return {};
+        };
+        auto push_decided = [&] {
+            ebm::Instruction decided;
+            decided.op = ebm::OpCode::PUSH_IMM_INT;
+            decided.value(*varint(is_and ? 0 : 1));
+            env.add_instruction(decided, is_and ? "false" : "true");
+        };
+        const size_t branch = count();
+        env.add_instruction({.op = ebm::OpCode::JUMP_IF_FALSE}, left.str_repr);
+        if (!is_and) {
+            push_decided();
+        }
+        std::string right_repr;
+        size_t to_end = count();
+        if (is_and) {
+            MAYBE(right, ctx.visit(ctx.right));
+            right_repr = right.str_repr;
+            to_end = count();
+        }
+        env.add_instruction({.op = ebm::OpCode::JUMP}, is_and ? "&& end" : "|| end");
+        MAYBE_VOID(branch_ok, jump_to_here(branch));
+        if (is_and) {
+            push_decided();
+        }
+        else {
+            MAYBE(right, ctx.visit(ctx.right));
+            right_repr = right.str_repr;
+        }
+        MAYBE_VOID(end_ok, jump_to_here(to_end));
+        return Result{.str_repr = std::format("({} {} {})", left.str_repr, to_string(ctx.bop), right_repr)};
+    }
+    const bool left_signed = extend_sign(ctx, ctx.left);
     MAYBE(right, ctx.visit(ctx.right));
+    const bool right_signed = extend_sign(ctx, ctx.right);
     auto str_repr = std::format("({} {} {})", left.str_repr, to_string(ctx.bop), right.str_repr);
     auto& back = ctx.config().env.access_instructions().back();
-    if (back.instr.op == ebm::OpCode::PUSH_IMM_INT && ctx.bop == ebm::BinaryOp::equal) {
+    // only a literal: the last instruction of an expression with branches is one of its results
+    if (back.instr.op == ebm::OpCode::PUSH_IMM_INT && ctx.is(ebm::ExpressionKind::LITERAL_INT, ctx.right) && ctx.bop == ebm::BinaryOp::equal) {
         ebm::Instruction instr;
         instr.op = ebm::OpCode::EQ_IMM;
         instr.value(*back.instr.value());
@@ -42,6 +89,38 @@ DEFINE_VISITOR(Expression_BINARY_OP) {
     if (op == ebm::OpCode::NOP) {
         return ebmgen::unexpect_error("unsupported binary operation: {}", to_string(ctx.bop));
     }
-    ctx.config().env.add_instruction({.op = op}, str_repr);
+    auto is_elements = [&](ebm::ExpressionRef operand) {
+        auto kind = ctx.get_field<"type.kind.optional">(operand);
+        return ctx.is(ebm::ExpressionKind::LITERAL_STRING, operand) || kind == ebm::TypeKind::ARRAY || kind == ebm::TypeKind::VECTOR;
+    };
+    if (is_elements(ctx.left) || is_elements(ctx.right)) {
+        if (ctx.bop != ebm::BinaryOp::equal && ctx.bop != ebm::BinaryOp::not_equal) {
+            return ebmgen::unexpect_error("unsupported operation on an array or a string: {}", to_string(ctx.bop));
+        }
+        ctx.config().env.add_instruction({.op = op}, str_repr, elements_operands);
+        return Result{.str_repr = str_repr};
+    }
+    auto is_floating = [&](ebm::ExpressionRef operand) {
+        return ctx.get_field<"type.kind.optional">(operand) == ebm::TypeKind::FLOAT;
+    };
+    if (is_floating(ctx.left) || is_floating(ctx.right)) {
+        if (!is_floating(ctx.left) || !is_floating(ctx.right)) {
+            return ebmgen::unexpect_error("unsupported operation on a floating point number and an integer: {}", to_string(ctx.bop));
+        }
+        switch (ctx.bop) {
+            case ebm::BinaryOp::equal:
+            case ebm::BinaryOp::not_equal:
+            case ebm::BinaryOp::less:
+            case ebm::BinaryOp::less_or_eq:
+            case ebm::BinaryOp::greater:
+            case ebm::BinaryOp::greater_or_eq:
+                ctx.config().env.add_instruction({.op = op}, str_repr, floating_operands);
+                return Result{.str_repr = str_repr};
+            default:
+                return ebmgen::unexpect_error("unsupported operation on floating point numbers: {}", to_string(ctx.bop));
+        }
+    }
+    const bool is_signed = ctx.bop == ebm::BinaryOp::right_shift ? left_signed : left_signed || right_signed;
+    ctx.config().env.add_instruction({.op = op}, str_repr, is_signed ? signed_operands : 0);
     return Result{.str_repr = str_repr};
 }

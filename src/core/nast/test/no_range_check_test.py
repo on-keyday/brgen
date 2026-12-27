@@ -30,13 +30,21 @@ format Wide:
     a :u24
     b :u8
 
+format Half:
+    a :f16
+
+format Single:
+    a :f32
+
 format List:
     n :u8
     items :[n]u8
     n < 4
 """
 # (format, 入力, 入れる値, 検査を外した時の出力)。a だけが幅に入らない
-VALUES = [("Bits", "00", 0x0A, "40"), ("Word", "0000", 0x0A, "0040"), ("Wide", "00000000", 0x1000002, "00000200")]
+VALUES = [("Bits", "00", 0x0A, "40"), ("Word", "0000", 0x0A, "0040"), ("Wide", "00000000", 0x1000002, "00000200"),
+          ("Half", "0000", 1e30, "7c00")]
+TS_VALUES = [("Single", "00000000", 1e39, "7f800000")]  # Go の float32 はこの値を持てない
 
 
 def generate(tool, d, text, *flags):
@@ -48,7 +56,7 @@ def generate(tool, d, text, *flags):
 def run(lang, d, code):
     if lang == "ts":
         lines = ["import * as m from './gen.ts';", "const out: string[] = [];"]
-        for fmt, data, value, _ in VALUES:
+        for fmt, data, value, _ in VALUES + TS_VALUES:
             lines.append(f"{{ const v = m.decode{fmt}Exact(Buffer.from('{data}', 'hex')); v.a = {value}; m.encodedSize{fmt}(v); out.push(Buffer.from(m.encode{fmt}(v)).toString('hex')); }}")
         lines.append("console.log(JSON.stringify(out));")
         name, main, cmd = "gen.ts", "main.ts", ["node", "main.ts"]
@@ -82,8 +90,9 @@ def main():
                 problems.append(f"{label}: the check of an assert is gone")
             if label == "flag":
                 got = run(lang, d, out)
-                if got != [v[3] for v in VALUES]:
-                    problems.append(f"written without the check: {got}, want {[v[3] for v in VALUES]}")
+                want = [v[3] for v in VALUES + (TS_VALUES if lang == "ts" else [])]
+                if got != want:
+                    problems.append(f"written without the check: {got}, want {want}")
         for label, text, want in (
             ("not a bool", f"{key} = 1\n{BODY}", f"{key} takes true or false"),
             ("twice", f"{key} = true\n{key} = false\n{BODY}", f"{key} is set twice"),

@@ -1,4 +1,10 @@
 config.go.package = "ether"
+fn isZero(data :[]u8) -> bool:
+    for i in data.length:
+        if data[i] != 0:
+            return false
+    return true
+
 format TCPHeaderFixed:
     srcPort :u16
     dstPort :u16
@@ -48,7 +54,10 @@ enum TCPOptionKind:
 format TCPOption:
     kind :TCPOptionKind
     match kind:
-        TCPOptionKind.END_OF_OPTIONS_LIST => ..
+        TCPOptionKind.END_OF_OPTIONS_LIST:
+            # the header beyond the End of Option List Option is header padding of zeros (RFC 9293 3.1, MUST-69)
+            padding :[..]u8
+            isZero(padding) == true
         TCPOptionKind.NOP => ..
         TCPOptionKind.MAXIMUM_SEGMENT_SIZE:
             length :u8

@@ -1,0 +1,8 @@
+# fn get_size next to a field size in a branch: the getter of the field is also get_size
+format A:
+    t :u8
+    match t:
+        1 => size :u8
+        2 => other :u16
+    fn get_size() -> u8:
+        return 1

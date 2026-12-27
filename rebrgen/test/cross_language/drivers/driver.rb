@@ -78,12 +78,15 @@ def message(e)
   "#{e.class.name}: #{e.message}".scrub
 end
 
+# --reuse: one object for all inputs of a format
+REUSED = ENV.key?("EBM_CROSS_REUSE") ? {} : nil
+
 def run(cls, data)
   res = {}
   input = StringIO.new(data)
   target = nil
   begin
-    target = cls.new
+    target = REUSED ? (REUSED[cls] ||= cls.new) : cls.new
     target.decode(input)
   rescue Exception => e # rubocop:disable Lint/RescueException -- SystemStackError is a crash to report
     return { "s" => "decode", "e" => message(e), "c" => crash?(e) }

@@ -23,8 +23,19 @@
 /*DO NOT EDIT ABOVE SECTION MANUALLY*/
 
 #include "../codegen.hpp"
+#include "int_type.hpp"
 DEFINE_VISITOR(Expression_TYPE_CAST) {
     using namespace CODEGEN_NAMESPACE;
     /*here to write the hook*/
-    return ctx.visit(ctx.type_cast_desc.source_expr);
+    MAYBE(source, ctx.visit(ctx.type_cast_desc.source_expr));
+    auto from = ctx.get_kind(ctx.type_cast_desc.from_type);
+    if (!ctx.config().is_lvalue && (from == ebm::TypeKind::INT || from == ebm::TypeKind::UINT || from == ebm::TypeKind::ENUM)) {
+        // a wider source keeps its sign, a narrower type takes the low bits
+        extend_sign(ctx, ctx.type_cast_desc.source_expr);
+        add_int_type(ctx, ctx.type);
+    }
+    if (from == ebm::TypeKind::ARRAY && ctx.is(ebm::TypeKind::VECTOR)) {
+        ctx.config().env.add_instruction({.op = ebm::OpCode::NOP}, source.str_repr, array_to_vector_flag, ctx.type);
+    }
+    return source;
 }

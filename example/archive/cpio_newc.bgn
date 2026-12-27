@@ -5,8 +5,16 @@
 
 config.url = "https://www.systutorials.com/docs/linux/man/5-cpio/"
 
+fn isHex(s :[8]u8) -> bool:
+    # true when all 8 characters are ASCII hex digits
+    for i in s.length:
+        c := s[i]
+        if !(c >= '0' && c <= '9') && !(c >= 'a' && c <= 'f') && !(c >= 'A' && c <= 'F'):
+            return false
+    return true
+
 fn parseHex(s :[8]u8) -> u32:
-    # Parse 8-character (or fewer) ASCII hex into u32.
+    # Parse 8 ASCII hex characters into u32 (checked by isHex in CpioNewcHeader).
     result := u32(0)
     for i in s.length:
         c := s[i]
@@ -25,6 +33,7 @@ fn parseHex(s :[8]u8) -> u32:
 format CpioNewcHeader:
     # 110-byte fixed ASCII header (all numeric fields stored as 8-char hex strings)
     magic :[6]u8                  # "070701" (newc) or "070702" (newc+CRC)
+    magic == "070701" || magic == "070702"
     ino :[8]u8                    # inode number
     mode :[8]u8                   # file mode + type bits
     uid :[8]u8
@@ -38,6 +47,9 @@ format CpioNewcHeader:
     rdevminor :[8]u8
     namesize :[8]u8               # pathname length INCLUDING terminating NUL
     check :[8]u8                  # 0 for newc; byte-sum of file data for newc+CRC
+    # the numbers of the header are hexadecimal numbers
+    isHex(ino) && isHex(mode) && isHex(uid) && isHex(gid) && isHex(nlink) && isHex(mtime) && isHex(filesize)
+    isHex(devmajor) && isHex(devminor) && isHex(rdevmajor) && isHex(rdevminor) && isHex(namesize) && isHex(check)
 
 format CpioNewcEntry:
     # One cpio entry: header + filename (NUL-terminated, 4-byte-aligned) + data (4-byte-aligned)

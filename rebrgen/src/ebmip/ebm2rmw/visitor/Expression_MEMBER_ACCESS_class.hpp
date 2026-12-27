@@ -45,16 +45,25 @@ DEFINE_VISITOR(Expression_MEMBER_ACCESS) {
         return Result{.str_repr = std::move(identifier)};
     }
     Result base;
-    bool base_is_self = ctx.is(ebm::ExpressionKind::SELF, ctx.base);
+    auto base_ref = ctx.base;
+    if (ctx.is(ebm::StatementKind::PROPERTY_DECL, id)) {
+        // The getter of a field in the arm of a branch is a function of the format:
+        // the union that is written between them is not its object.
+        while (ctx.is(ebm::ExpressionKind::MEMBER_ACCESS, base_ref) && ctx.get_field<"type.kind.optional">(base_ref) == ebm::TypeKind::STRUCT_UNION) {
+            MAYBE(outer, ctx.get_field<"base">(base_ref));
+            base_ref = outer;
+        }
+    }
+    bool base_is_self = ctx.is(ebm::ExpressionKind::SELF, base_ref);
     if (!base_is_self) {
         auto current_lvalue = ctx.config().is_lvalue;
         ctx.config().is_lvalue = true;  // set lvalue context for member access
-        MAYBE(base_, ctx.visit(ctx.base));
+        MAYBE(base_, ctx.visit(base_ref));
         ctx.config().is_lvalue = current_lvalue;  // restore lvalue context
         base = std::move(base_);
     }
     else {
-        MAYBE(self_type, ctx.get_field<"type">(ctx.base));
+        MAYBE(self_type, ctx.get_field<"type">(base_ref));
         MAYBE(self_type_str, ctx.identifier(self_type));
         base = Result{.str_repr = std::format("self<{}>", self_type_str)};
     }
@@ -68,14 +77,40 @@ DEFINE_VISITOR(Expression_MEMBER_ACCESS) {
         }
         if (base_is_self) {
             // CALL_GETTER takes the object from the stack
-            MAYBE_VOID(self_, ctx.visit(ctx.base));
+            MAYBE_VOID(self_, ctx.visit(base_ref));
+        }
+        // The state variables that the getter takes: the parameters of this function
+        // with the same name, as the generated code of the other languages passes them.
+        size_t state_count = 0;
+        MAYBE(getter, ctx.get_field<"func_decl">(prop->getter_function.id));
+        for (auto& param : getter.params.container) {
+            MAYBE(param_decl, ctx.get_field<"param_decl">(param));
+            if (!param_decl.is_state_variable()) {
+                continue;
+            }
+            auto name = ctx.identifier(param);
+            std::optional<std::pair<ebm::StatementRef, size_t>> own;
+            for (auto& [own_param, index] : ctx.config().env.get_current_function()->param_indices) {
+                if (ctx.identifier(own_param) == name) {
+                    own = std::pair{own_param, index};
+                    break;
+                }
+            }
+            if (!own) {
+                return ebmgen::unexpect_error("getter of {} needs the state variable {}, which this function does not have", ctx.identifier(id), name);
+            }
+            ebm::Instruction load;
+            load.op = ebm::OpCode::LOAD_PARAM;
+            load.reg(ebm::RegisterIndex{.index = own->first});
+            ctx.config().env.add_instruction(load, name, own->second);
+            state_count++;
         }
         ebm::Instruction instr;
         instr.op = ebm::OpCode::CALL_GETTER;
         instr.func_id(prop->getter_function.id);
         auto identifier = ctx.identifier(id);
         auto str_repr = std::format("{}.{}", base.str_repr, identifier);
-        ctx.config().env.add_instruction(instr, str_repr);
+        ctx.config().env.add_instruction(instr, str_repr, state_count);
         return Result{.str_repr = str_repr};
     }
     auto identifier = ctx.identifier(id);

@@ -1016,6 +1016,216 @@ namespace ebmcodegen::util {
         return ebmgen::unexpect_error("a cast to a signed integer of {} bits is not supported", bits);
     }
 
+    struct IntegerRange {
+        __int128 min = 0;
+        __int128 max = 0;
+
+        bool contains(const IntegerRange& other) const {
+            return min <= other.min && other.max <= max;
+        }
+    };
+
+    inline IntegerRange range_of_bits(std::uint64_t bits, bool is_signed) {
+        if (is_signed) {
+            return {.min = -(__int128(1) << (bits - 1)), .max = (__int128(1) << (bits - 1)) - 1};
+        }
+        return {.min = 0, .max = (__int128(1) << bits) - 1};
+    }
+
+    // The values that an expression can have if its operators are not limited to the width of
+    // their type, as in Python and Ruby. A field, a variable or the result of a call has a value
+    // of its type. Gives nothing for what is not an integer of up to 64 bits.
+    std::optional<IntegerRange> integer_range_of(auto&& ctx, ebm::ExpressionRef ref) {
+        auto expr = ctx.get(ref);
+        auto type = expr ? ctx.get(expr->body.type) : nullptr;
+        if (!expr || !type) {
+            return std::nullopt;
+        }
+        std::optional<IntegerRange> of_type;
+        const auto size = type->body.size();
+        if (type->body.kind == ebm::TypeKind::USIZE) {
+            of_type = range_of_bits(64, false);
+        }
+        else if ((type->body.kind == ebm::TypeKind::INT || type->body.kind == ebm::TypeKind::UINT) && size && size->value() > 0 && size->value() <= 64) {
+            of_type = range_of_bits(size->value(), type->body.kind == ebm::TypeKind::INT);
+        }
+        const auto limited = [](__int128 min, __int128 max) -> std::optional<IntegerRange> {
+            constexpr auto limit = __int128(1) << 100;  // far from the limits of __int128
+            if (min < -limit || max > limit) {
+                return std::nullopt;
+            }
+            return IntegerRange{.min = min, .max = max};
+        };
+        switch (expr->body.kind) {
+            case ebm::ExpressionKind::LITERAL_INT: {
+                const auto value = __int128(expr->body.int_value()->value());
+                return IntegerRange{.min = value, .max = value};
+            }
+            case ebm::ExpressionKind::LITERAL_INT64: {
+                const auto value = __int128(*expr->body.int64_value());
+                return IntegerRange{.min = value, .max = value};
+            }
+            case ebm::ExpressionKind::TYPE_CAST: {
+                auto source = integer_range_of(ctx, expr->body.type_cast_desc()->source_expr);
+                return source && of_type && of_type->contains(*source) ? source : of_type;
+            }
+            case ebm::ExpressionKind::UNARY_OP: {
+                auto operand = integer_range_of(ctx, *expr->body.operand());
+                if (!operand) {
+                    return std::nullopt;
+                }
+                switch (*expr->body.uop()) {
+                    case ebm::UnaryOp::minus_sign:
+                        return limited(-operand->max, -operand->min);
+                    case ebm::UnaryOp::bit_not:
+                        return limited(-operand->max - 1, -operand->min - 1);
+                    default:
+                        return std::nullopt;
+                }
+            }
+            case ebm::ExpressionKind::BINARY_OP: {
+                const auto left = integer_range_of(ctx, *expr->body.left());
+                const auto right = integer_range_of(ctx, *expr->body.right());
+                if (!left || !right) {
+                    return std::nullopt;
+                }
+                const bool not_negative = left->min >= 0 && right->min >= 0;
+                switch (*expr->body.bop()) {
+                    case ebm::BinaryOp::add:
+                        return limited(left->min + right->min, left->max + right->max);
+                    case ebm::BinaryOp::sub:
+                        return limited(left->min - right->max, left->max - right->min);
+                    case ebm::BinaryOp::mul: {
+                        constexpr auto limit = __int128(1) << 64;
+                        if (left->min < -limit || right->min < -limit || left->max > limit || right->max > limit) {
+                            return std::nullopt;
+                        }
+                        const auto products = {left->min / 4 * right->min, left->min / 4 * right->max, left->max / 4 * right->min, left->max / 4 * right->max};
+                        if (std::max(products) > (__int128(1) << 97) || std::min(products) < -(__int128(1) << 97)) {
+                            return std::nullopt;
+                        }
+                        const auto exact = {left->min * right->min, left->min * right->max, left->max * right->min, left->max * right->max};
+                        return limited(std::min(exact), std::max(exact));
+                    }
+                    case ebm::BinaryOp::div:
+                        return not_negative ? std::optional(IntegerRange{.min = 0, .max = left->max}) : std::nullopt;
+                    case ebm::BinaryOp::mod:
+                        return not_negative ? std::optional(IntegerRange{.min = 0, .max = std::min(left->max, right->max)}) : std::nullopt;
+                    case ebm::BinaryOp::left_shift:
+                        if (!not_negative || right->max >= 64 || left->max > (__int128(1) << 64)) {
+                            return std::nullopt;
+                        }
+                        return left->max > ((__int128(1) << 100) >> int(right->max)) ? std::nullopt : limited(left->min << int(right->min), left->max << int(right->max));
+                    case ebm::BinaryOp::right_shift:
+                        if (!not_negative) {
+                            return left;
+                        }
+                        return IntegerRange{.min = 0, .max = right->min >= 100 ? 0 : left->max >> int(right->min)};
+                    case ebm::BinaryOp::bit_and:
+                        if (left->min < 0 && right->min < 0) {
+                            return std::nullopt;
+                        }
+                        return IntegerRange{.min = 0, .max = left->min < 0 ? right->max : (right->min < 0 ? left->max : std::min(left->max, right->max))};
+                    case ebm::BinaryOp::bit_or:
+                    case ebm::BinaryOp::bit_xor: {
+                        if (!not_negative) {
+                            return std::nullopt;
+                        }
+                        __int128 all_bits = 0;
+                        while (all_bits < std::max(left->max, right->max)) {
+                            all_bits = all_bits * 2 + 1;
+                        }
+                        return IntegerRange{.min = 0, .max = all_bits};
+                    }
+                    default:
+                        return std::nullopt;
+                }
+            }
+            default:
+                return of_type;
+        }
+    }
+
+    // The parameter of the setter of a union field or of a vector, or its length. The setter
+    // casts it, not the user: a value that does not fit must not become another one.
+    bool is_value_given_to_setter(auto&& ctx, ebm::ExpressionRef ref) {
+        if (auto array = ctx.template get_field<"array_expr">(ref)) {
+            ref = *array;
+        }
+        auto param = ctx.template get_field<"body.id.param_decl">(ref);
+        auto function = param ? ctx.template get_field<"func_decl">(ebm::StatementRef(param->related_function.id)) : nullptr;
+        return function && (function->kind == ebm::FunctionKind::PROPERTY_SETTER || function->kind == ebm::FunctionKind::VECTOR_SETTER);
+    }
+
+    // Whether the value of the cast can be outside of the integer type it is cast to.
+    bool cast_can_lose_bits(auto&& ctx, ebm::TypeRef target_ref, ebm::ExpressionRef source) {
+        if (is_value_given_to_setter(ctx, source)) {
+            return false;
+        }
+        auto target = ctx.get(target_ref);
+        const auto size = target ? target->body.size() : nullptr;
+        if (!size || size->value() == 0 || size->value() > 64 || (target->body.kind != ebm::TypeKind::INT && target->body.kind != ebm::TypeKind::UINT)) {
+            return false;
+        }
+        auto expr = ctx.get(source);
+        const auto kind = expr ? ctx.get_kind(expr->body.type) : std::nullopt;
+        if (kind != ebm::TypeKind::INT && kind != ebm::TypeKind::UINT && kind != ebm::TypeKind::USIZE) {
+            return false;
+        }
+        // What an operator does with a value outside of its own type is not a matter of this cast
+        const bool to_signed = target->body.kind == ebm::TypeKind::INT;
+        const auto source_type = ctx.get(expr->body.type);
+        const auto source_size = source_type->body.size();
+        const auto source_bits = kind == ebm::TypeKind::USIZE || !source_size ? 64 : source_size->value();
+        const bool from_signed = kind == ebm::TypeKind::INT;
+        const bool sign_changes = to_signed ? !from_signed && size->value() == source_bits : from_signed;
+        if (size->value() >= source_bits && !sign_changes) {
+            return false;
+        }
+        const auto range = integer_range_of(ctx, source);
+        return !range || !range_of_bits(size->value(), to_signed).contains(*range);
+    }
+
+    // The low bits of a cast like u4(x), which a cast to the integer that stores it does not take
+    std::optional<std::uint64_t> mask_of_cast(auto&& ctx) {
+        auto target = ctx.get(ctx.type);
+        const auto size = target ? target->body.size() : nullptr;
+        if (!size || target->body.kind != ebm::TypeKind::UINT || size->value() == 0 || size->value() >= 64 ||
+            size->value() == 8 || size->value() == 16 || size->value() == 32) {
+            return std::nullopt;
+        }
+        auto call = ctx.type_cast_desc.cast_call();
+        if (!cast_can_lose_bits(ctx, ctx.type, call ? call->id : ctx.type_cast_desc.source_expr)) {
+            return std::nullopt;
+        }
+        return ~std::uint64_t(0) >> (64 - size->value());
+    }
+
+    // A cast to an integer in a language whose integers have no width: `u8(x)` is the low 8 bits
+    // of x, and for a signed type the sign bit gets its weight. Gives nothing where the value
+    // is one of the type already. render gives the text of an expression.
+    ebmgen::expected<std::optional<std::string>> low_bits_of_cast(auto&& ctx, auto&& render) {
+        MAYBE(extension, sign_extension_of_cast(ctx));
+        MAYBE(target, ctx.get(ctx.type));
+        auto source = ctx.type_cast_desc.source_expr;
+        if (auto call = ctx.type_cast_desc.cast_call()) {
+            source = call->id;
+        }
+        const bool is_setter = is_value_given_to_setter(ctx, source);
+        const auto size = target.body.size();
+        const bool from_signed = target.body.kind == ebm::TypeKind::UINT && size && size->value() <= 64 && ctx.is(ebm::TypeKind::INT, ctx.type_cast_desc.from_type);
+        if (is_setter ? !extension && !from_signed : !cast_can_lose_bits(ctx, ctx.type, source)) {
+            return std::nullopt;
+        }
+        MAYBE(text, render(source));
+        const std::uint64_t mask = ~std::uint64_t(0) >> (64 - size->value());
+        if (target.body.kind == ebm::TypeKind::UINT) {
+            return std::format("({} & 0x{:x})", text.to_string(), mask);
+        }
+        const std::uint64_t sign = std::uint64_t(1) << (size->value() - 1);
+        return std::format("((({} & 0x{:x}) ^ 0x{:x}) - 0x{:x})", text.to_string(), mask, sign, sign);
+    }
+
     // Marks the IO of a floating point field until the returned object goes away.
     auto enter_float_field_io(auto&& ctx, ebm::TypeRef data_type) {
         bool& flag = ctx.config().in_float_field_io;
@@ -1026,12 +1236,13 @@ namespace ebmcodegen::util {
 
     struct FloatBits {
         bool to_float = false;   // from the integer to the float, or the other way
-        std::uint64_t bits = 0;  // 32 or 64
+        std::uint64_t bits = 0;  // 16, 32 or 64
     };
 
     // The cast (of a TYPE_CAST context) if it is the one between the value of a floating point
-    // field and its bits. Gives nothing for a cast that is written in the .bgn, and for f16,
-    // which most of the languages have no type for.
+    // field and its bits. Gives nothing for a cast that is written in the .bgn.
+    // Most of the languages have no type for f16 and keep the value in a wider float, so 16 bits
+    // need a conversion and not only the same bits as another type (see has_f16).
     ebmgen::expected<std::optional<FloatBits>> float_field_bits(auto&& ctx, ebm::TypeRef target_type, const ebm::TypeCastDesc& cast) {
         const auto cast_kind = cast.cast_kind;
         const bool to_float = cast_kind == ebm::CastType::INT_TO_FLOAT_BIT;
@@ -1043,7 +1254,7 @@ namespace ebmcodegen::util {
         MAYBE(target_size, target.body.size());
         MAYBE(source_size, source.body.size());
         const std::uint64_t bits = target_size.value();
-        if (bits != source_size.value() || (bits != 32 && bits != 64)) {
+        if (bits != source_size.value() || (bits != 16 && bits != 32 && bits != 64)) {
             return std::nullopt;
         }
         return FloatBits{.to_float = to_float, .bits = bits};
@@ -1051,6 +1262,16 @@ namespace ebmcodegen::util {
 
     ebmgen::expected<std::optional<FloatBits>> float_field_bits(auto&& ctx) {
         return float_field_bits(ctx, ctx.type, ctx.type_cast_desc);
+    }
+
+    // whether the module needs the functions that convert between an f16 and its bits
+    bool has_f16(auto&& ctx) {
+        for (auto& type : ctx.module().module().types) {
+            if (type.body.kind == ebm::TypeKind::FLOAT && type.body.size() && type.body.size()->value() == 16) {
+                return true;
+            }
+        }
+        return false;
     }
 
     void modify_keyword_identifier(ebm::ExtendedBinaryModule& m, const std::unordered_set<std::string_view>& keyword_list, auto&& change_rule) {
@@ -1443,6 +1664,21 @@ namespace ebmcodegen::util {
         return target.is_signed ? IntRangeStorage::other : IntRangeStorage::wider_unsigned;
     }
 
+    // The type that the variant holds for a field of the type member. The integers of a union of
+    // several integers and other types are one member of it, with their common type: it is not
+    // the type of the field then, and the value has to be converted.
+    ebmgen::expected<ebm::TypeRef> variant_held_type(auto&& ctx, ebm::TypeRef variant_ref, ebm::TypeRef member) {
+        MAYBE(index, variant_member_index(ctx, variant_ref, member));
+        MAYBE(variant, ctx.get(variant_ref));
+        MAYBE(desc, variant.body.variant_desc());
+        const auto held = desc.members.container[index];
+        MAYBE(held_type, ctx.get(held));
+        if (auto held_desc = held_type.body.variant_desc(); held_desc && get_id(held) != get_id(member) && !is_nil(held_desc->common_type)) {
+            return held_desc->common_type;
+        }
+        return held;
+    }
+
     // `field = (member type)value` in the setter of a union field
     struct VariantUnwrap {
         ebm::ExpressionRef cast;
@@ -1511,6 +1747,92 @@ namespace ebmcodegen::util {
         MAYBE(first, describe(it->second));
         MAYBE(second, describe(ctx.item_id));
         return ebmgen::unexpect_error("name collision: {} and {} both become {}; rename one of them", first, second, name);
+    }
+
+    // Whether a field and an accessor of the same name (a method, or a getter) are the same name in a language
+    enum class MemberFieldNames {
+        shared_with_accessors,
+        separate,
+    };
+
+    // src2json refuses a name that is used twice in one scope. The branches of a match are scopes of
+    // their own, but their fields and functions become members of the format, next to its own fields and to those of
+    // other matches. Two of them with one name do not compile, or the last one silently wins (Python, Ruby).
+    // Like claim_function_name, this is an error and not a renaming.
+    ebmgen::expected<void> check_member_names(auto&& ctx, MemberFieldNames field_names) {
+        struct Member {
+            ebm::StatementRef ref;
+            const char* what;
+        };
+        auto describe = [&](const Member& member, const std::string& name) {
+            auto text = std::format("{} {}", member.what, name);
+            auto loc = get_visitor(ctx).module_.get_debug_loc(to_any_ref(member.ref));
+            if (auto property = ctx.template get_field<"property_decl">(member.ref)) {
+                for (auto& branch : property->members.container) {
+                    if (loc) {
+                        break;
+                    }
+                    loc = get_visitor(ctx).module_.get_debug_loc(to_any_ref(branch));
+                }
+            }
+            if (loc) {
+                text += std::format(" (line {}, column {})", loc->line.value(), loc->column.value());
+            }
+            return text;
+        };
+        // A function in a branch is a method of the struct of that branch, but its self is the format
+        std::unordered_map<std::uint64_t, std::vector<ebm::StatementRef>> functions;
+        for (auto& stmt : ctx.module().module().statements) {
+            auto func = stmt.body.func_decl();
+            if (func && func->attribute.is_user_defined() && !is_nil(func->parent_format) &&
+                func->kind != ebm::FunctionKind::ENCODE && func->kind != ebm::FunctionKind::DECODE) {
+                functions[get_id(func->parent_format)].push_back(stmt.id);
+            }
+        }
+        for (auto& stmt : ctx.module().module().statements) {
+            auto decl = stmt.body.struct_decl();
+            if (!decl) {
+                continue;
+            }
+            std::unordered_map<std::string, Member> members;
+            auto claim = [&](const Member& member) -> ebmgen::expected<void> {
+                auto name = ctx.module().get_identifier(member.ref);
+                if (!name) {
+                    return {};  // the storage of a union or of bit fields
+                }
+                auto [it, inserted] = members.try_emplace(name->body.data, member);
+                if (inserted || get_id(it->second.ref) == get_id(member.ref)) {
+                    return {};
+                }
+                return ebmgen::unexpect_error("name collision: {} and {} are both members of {}; rename one of them",
+                                              describe(it->second, name->body.data), describe(member, name->body.data),
+                                              std::string(ctx.identifier(stmt.id)));
+            };
+            for (auto& ref : decl->fields.container) {
+                if (auto composite = ctx.template get_field<"composite_field_decl">(ref)) {
+                    for (auto& bit_field : composite->fields.container) {
+                        MAYBE_VOID(claimed, claim({bit_field, "field"}));
+                    }
+                }
+                else if (field_names == MemberFieldNames::shared_with_accessors) {
+                    MAYBE_VOID(claimed, claim({ref, "field"}));
+                }
+            }
+            if (auto properties = decl->properties()) {
+                for (auto& ref : properties->container) {
+                    // the others are the accessors of a vector or of bit fields
+                    if (ctx.is(ebm::StatementKind::PROPERTY_DECL, ref)) {
+                        MAYBE_VOID(claimed, claim({ref, "field in a branch"}));
+                    }
+                }
+            }
+            if (auto it = functions.find(get_id(stmt.id)); it != functions.end()) {
+                for (auto& ref : it->second) {
+                    MAYBE_VOID(claimed, claim({ref, "function"}));
+                }
+            }
+        }
+        return {};
     }
 
     // Is the cast one of a struct or an enum to the type it has? An integer is left out: in C a

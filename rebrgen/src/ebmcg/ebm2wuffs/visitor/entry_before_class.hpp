@@ -22,6 +22,7 @@
 #include "ebmcodegen/stub/make_visitor.hpp"
 #include "ebmcodegen/stub/util.hpp"
 #include <unordered_set>
+#include <wrap/cout.h>
 #include <cstdint>
 
 // Wuffs (Wrangling Untrusted File Formats Safely) is a memory-safe language
@@ -259,6 +260,66 @@ DEFINE_VISITOR(entry_before) {
     // The `var`s of a function body: Wuffs wants all of them at the top. Shared by
     // function_body_prologue and struct_definition_close_wrapper (which moves a local
     // of a struct type into the struct; see lifted_locals).
+    // Does a function body assign to a field of its struct (`value = ...`,
+    // `self.a.b[i] = ...`, as an ASSIGNMENT or a FIELD_STORE)? Wuffs lets only an impure (`!`) func do that, both
+    // where it is declared and where it is called.
+    auto assigns_field = [](auto& c, ebm::StatementRef body) -> expected<bool> {
+        using namespace CODEGEN_NAMESPACE;
+        bool found = false;
+        auto writes_field = [&](ebm::ExpressionRef expr) {
+            for (;;) {
+                auto kind = c.get_kind(expr);
+                if (!kind) {
+                    return false;
+                }
+                if (*kind == ebm::ExpressionKind::SELF) {
+                    return true;
+                }
+                if (*kind == ebm::ExpressionKind::MEMBER_ACCESS || *kind == ebm::ExpressionKind::INDEX_ACCESS) {
+                    auto base = c.template get_field<"body.base">(expr);
+                    if (!base) {
+                        return false;
+                    }
+                    expr = *base;
+                    continue;
+                }
+                if (*kind == ebm::ExpressionKind::IDENTIFIER) {
+                    auto id = c.template get_field<"body.id">(expr);
+                    return id && c.get_kind(from_weak(*id)) == ebm::StatementKind::FIELD_DECL;
+                }
+                return false;
+            }
+        };
+        auto finder =
+            make_visitor<void>(c.visitor)
+                .name("WuffsFieldAssign")
+                .not_before_or_after()
+                .not_context("Type")
+                .on([&](auto&& self, Context_Statement_ASSIGNMENT& actx) -> expected<void> {
+                    if (writes_field(actx.target)) {
+                        found = true;
+                    }
+                    return {};
+                })
+                // A store into a field written as a statement (ADR 0032 marker).
+                .on([&](auto&& self, Context_Statement_FIELD_STORE& fctx) -> expected<void> {
+                    if (writes_field(fctx.field_store.target)) {
+                        found = true;
+                    }
+                    return {};
+                })
+                .on([&](auto&& self, Context_Statement_FUNCTION_DECL&) -> expected<void> {
+                    return {};  // only the body given, not the functions it names
+                })
+                .on([&](auto&& self, Context_Statement_STRUCT_DECL&) -> expected<void> {
+                    return {};
+                })
+                .on_default_traverse_children()
+                .build();
+        MAYBE_VOID(_, c.template visit<void>(finder, body));
+        return found;
+    };
+
     auto collect_hoisted = [native_scalar](auto& c, ebm::StatementRef body) -> expected<HoistedVars> {
         using namespace CODEGEN_NAMESPACE;
         HoistedVars result;
@@ -577,6 +638,102 @@ DEFINE_VISITOR(entry_before) {
     config.array_size_get_function = "length";
     config.surrounded_array_size = false;
     // Only a slice has methods in Wuffs (lang/check/type.go tcheckDot): an
+    // An element of a fixed array at an index the prover cannot bound (a byte
+    // count worked out at run time, the counter of an outer loop, which a
+    // nested `while` does not carry in): in a coroutine, check the index before
+    // the statement, `if i >= N { return "#error" }`, after which the prover
+    // knows `i < N`. An index out of the array is then an error, not a write
+    // outside it. A constant index is left as it is.
+    //
+    // An element of a slice at the item variable of a `for i in data.length`:
+    // the item is a copy of the counter (`i = tmp`), and the loop condition
+    // gives the prover `tmp < data.length()` only. It does not carry that over
+    // to `i` through `i == tmp` by itself, so say how, before the statement:
+    // `assert i < data.length() via "a < b: a == c; c < b"(c: tmp)`. The
+    // assert only names a proof; where the prover lacks a fact it still fails.
+    config.index_access_custom = [](Context_Expression_INDEX_ACCESS& ictx) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        if (auto base_kind = ictx.get_field<"body.type.body.kind">(ictx.base); base_kind && *base_kind == ebm::TypeKind::VECTOR) {
+            auto id = ictx.get_kind(ictx.index) == ebm::ExpressionKind::IDENTIFIER ? ictx.get_field<"body.id">(ictx.index) : nullptr;
+            auto var = id ? ictx.get_field<"var_decl">(from_weak(*id)) : nullptr;
+            auto writer = ictx.get_writer();
+            if (var && writer && !is_nil(var->initial_value) &&
+                ictx.get_kind(var->initial_value) == ebm::ExpressionKind::IDENTIFIER) {
+                auto source_id = ictx.get_field<"body.id">(var->initial_value);
+                if (source_id && ictx.get_kind(from_weak(*source_id)) == ebm::StatementKind::VARIABLE_DECL) {
+                    MAYBE(base_str, ictx.visit(ictx.base));
+                    MAYBE(index_str, ictx.visit(ictx.index));
+                    MAYBE(source_str, ictx.visit(var->initial_value));
+                    writer->get().writeln("assert ", index_str.to_writer(), " < ", base_str.to_writer(), ".length() via \"a < b: a == c; c < b\"(c: ",
+                                          source_str.to_writer(), ")");
+                    return CODE(base_str.to_writer(), "[", index_str.to_writer(), "]");
+                }
+            }
+        }
+        if (!ictx.config().in_coroutine) {
+            return pass;
+        }
+        auto base_type = ictx.get_field<"body.type">(ictx.base);
+        if (!base_type) {
+            return pass;
+        }
+        MAYBE(array_type, ictx.get(*base_type));
+        auto length = array_type.body.length();
+        if (!length || array_type.body.kind != ebm::TypeKind::ARRAY) {
+            return pass;
+        }
+        auto index_ref = ictx.index;
+        if (ictx.get_kind(index_ref) == ebm::ExpressionKind::TYPE_CAST) {
+            if (auto inner = ictx.get_field<"type_cast_desc.source_expr">(index_ref)) {
+                index_ref = *inner;
+            }
+        }
+        if (is_int_literal(ictx.get_kind(index_ref))) {
+            return pass;
+        }
+        auto writer = ictx.get_writer();
+        if (!writer) {
+            return pass;
+        }
+        MAYBE(base_str, ictx.visit(ictx.base));
+        MAYBE(index_str, ictx.visit(ictx.index));
+        auto& w = writer->get();
+        auto guard = [&](const Result& index, std::uint64_t n) {
+            w.writeln("if ", index.to_writer(), " >= ", std::to_string(n), " {");
+            w.writeln("    return \"#error\"");
+            w.writeln("}");
+        };
+        // A reference to a row (`grid[i]`, see variable_decl_custom) is written
+        // as that row where it is used, so its index is checked here too: the
+        // check before the inner loop does not hold inside it.
+        for (auto base_ref = ictx.base;;) {
+            if (ictx.get_kind(base_ref) != ebm::ExpressionKind::IDENTIFIER) {
+                break;
+            }
+            auto id = ictx.get_field<"body.id">(base_ref);
+            auto var = id ? ictx.get_field<"var_decl">(from_weak(*id)) : nullptr;
+            if (!var || !var->is_reference() || ictx.get_kind(var->initial_value) != ebm::ExpressionKind::INDEX_ACCESS) {
+                break;
+            }
+            auto row_base = ictx.get_field<"body.base">(var->initial_value);
+            auto row_index = ictx.get_field<"body.index">(var->initial_value);
+            auto row_base_type = row_base ? ictx.get_field<"body.type">(*row_base) : nullptr;
+            if (!row_base || !row_index || !row_base_type) {
+                break;
+            }
+            MAYBE(row_type, ictx.get(*row_base_type));
+            auto row_length = row_type.body.length();
+            if (!row_length || row_type.body.kind != ebm::TypeKind::ARRAY || is_int_literal(ictx.get_kind(*row_index))) {
+                break;
+            }
+            MAYBE(row_index_str, ictx.visit(*row_index));
+            guard(row_index_str, row_length->value());
+            base_ref = *row_base;
+        }
+        guard(index_str, length->value());
+        return CODE(base_str.to_writer(), "[", index_str.to_writer(), "]");
+    };
+
     // `array[N]` or `roarray[N]` takes no `.length()`, so its size is the N of
     // its type.
     config.array_size_visitor = [](Context_Expression_ARRAY_SIZE& actx) -> expected<Result> {
@@ -602,6 +759,37 @@ DEFINE_VISITOR(entry_before) {
     config.alt_binary_op[ebm::BinaryOp::sub] = "~mod-";
     config.alt_binary_op[ebm::BinaryOp::mul] = "~mod*";
     config.alt_unary_op[ebm::UnaryOp::logical_not] = "not ";
+    // Wuffs has no unary `~`. Of an unsigned value of Wuffs width W it is
+    // `x ^ (2^W - 1)`. `-x` of an unsigned value is taken modulo 2^W
+    // (`0 ~mod- x`); a plain `-x` is out of the range of the type. The bits
+    // above the width of the source type are masked by the EBM for both.
+    config.unary_op_wrapper = [&](Context_Expression_UNARY_OP& uctx, Result& operand) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        if (uctx.uop != ebm::UnaryOp::bit_not && uctx.uop != ebm::UnaryOp::minus_sign) {
+            return pass;
+        }
+        auto type = uctx.get_field<"body.type">(uctx.operand);
+        if (!type) {
+            return pass;
+        }
+        auto kind = uctx.get_field<"body.kind">(*type);
+        auto size = uctx.get_field<"body.size">(*type);
+        if (!kind || *kind != ebm::TypeKind::UINT || !size) {
+            return pass;
+        }
+        auto width = ebm2wuffs::wuffs_int_width(size->value());
+        if (!width) {
+            return pass;
+        }
+        if (uctx.uop == ebm::UnaryOp::minus_sign) {
+            if (is_int_literal(uctx.get_kind(uctx.operand))) {
+                return pass;  // `-1` is a negative literal, not a wrap
+            }
+            return CODE("(0 ~mod- ", operand.to_writer(), ")");
+        }
+        std::uint64_t mask = *width == 64 ? ~std::uint64_t(0) : (std::uint64_t(1) << *width) - 1;
+        return CODE("(", operand.to_writer(), " ^ ", std::format("0x{:X}", mask), ")");
+    };
 
     // Wuffs cast: `(expr as type)`
     config.type_cast_custom = [&](Context_Expression_TYPE_CAST& tctx) -> expected<Result> {
@@ -651,6 +839,22 @@ DEFINE_VISITOR(entry_before) {
             }
         }
         MAYBE(target_type, ctx.visit(tctx.type));
+        // An integer cast to the integer type it already has in Wuffs (a USIZE
+        // length to a u64 counter, a u4 to a u8) is the value itself. Under `as`
+        // the prover does not see the value: from `i < (data.length() as
+        // base.u64)` it cannot take `i < data.length()` for `data[i]`.
+        {
+            auto is_int_kind = [](auto k) {
+                return k && (*k == ebm::TypeKind::UINT || *k == ebm::TypeKind::INT || *k == ebm::TypeKind::USIZE);
+            };
+            auto source_type = ctx.get_field<"body.type">(tctx.type_cast_desc.source_expr);
+            if (source_type && is_int_kind(ctx.get_field<"body.kind">(*source_type)) && is_int_kind(ctx.get_field<"body.kind">(tctx.type))) {
+                MAYBE(source_type_str, ctx.visit(*source_type));
+                if (source_type_str.to_string() == target_type.to_string()) {
+                    return source_expr;
+                }
+            }
+        }
         // An unsigned value read as a signed one of at most its width (an i8
         // from a byte, an i4 from 4 bits): `x as base.i8` is rejected because
         // the prover sees x up to 255. Build the two's complement value of the
@@ -673,6 +877,38 @@ DEFINE_VISITOR(entry_before) {
         //   (((((x as base.i64) + 2^(W-1)) as base.u64) ~mod- 2^(W-1)) & (2^M - 1)) as T
         // W is the Wuffs width of the source (its range for the prover), M the
         // bits of the target. A 64-bit source is left as it is.
+        // `-x` of a signed value of at most 32 bits is computed in an i64, where
+        // it cannot overflow (-MIN is 2^(W-1)), and checked where it is stored:
+        // the cast. To an unsigned type it is wrapped as two's complement like
+        // the case below, with an offset of 2^32 that covers the i64 value; to
+        // an i64 it is the value itself.
+        if (auto src_kind = ctx.get_kind(tctx.type_cast_desc.source_expr); src_kind == ebm::ExpressionKind::UNARY_OP) {
+            auto uop = ctx.get_field<"body.uop">(tctx.type_cast_desc.source_expr);
+            auto operand = ctx.get_field<"body.operand">(tctx.type_cast_desc.source_expr);
+            auto src_type = ctx.get_field<"body.type">(tctx.type_cast_desc.source_expr);
+            auto sk = src_type ? ctx.get_field<"body.kind">(*src_type) : nullptr;
+            auto ss = src_type ? ctx.get_field<"body.size">(*src_type) : nullptr;
+            auto tk = ctx.get_field<"body.kind">(tctx.type);
+            auto ts = ctx.get_field<"body.size">(tctx.type);
+            auto sw = ss ? ebm2wuffs::wuffs_int_width(ss->value()) : std::nullopt;
+            if (uop && *uop == ebm::UnaryOp::minus_sign && operand && !is_int_literal(ctx.get_kind(*operand)) &&
+                sk && *sk == ebm::TypeKind::INT && sw && *sw <= 32 && tk && ts) {
+                MAYBE(operand_str, ctx.visit(*operand));
+                auto wide = std::format("(0 - ({} as base.i64))", operand_str.to_string());
+                if (*tk == ebm::TypeKind::INT && ts->value() == 64) {
+                    return CODE(wide);
+                }
+                if (*tk == ebm::TypeKind::UINT) {
+                    auto wrapped = std::format("((({} + 4294967296) as base.u64) ~mod- 4294967296)", wide);
+                    auto m = ts->value();
+                    if (m < 64) {
+                        auto mask = std::to_string((std::uint64_t(1) << m) - 1);
+                        return CODE("((", wrapped, " & ", mask, ") as ", target_type.to_writer(), ")");
+                    }
+                    return CODE(wrapped);
+                }
+            }
+        }
         if (auto conv = int_to_uint_bits(tctx, tctx.type_cast_desc.source_expr)) {
             auto [w, m] = *conv;
             auto offset = std::to_string(std::uint64_t(1) << (w - 1));
@@ -682,6 +918,27 @@ DEFINE_VISITOR(entry_before) {
                 return CODE("((", wrapped, " & ", mask, ") as ", target_type.to_writer(), ")");
             }
             return CODE(wrapped);
+        }
+        // An unsigned value cast to a narrower unsigned type keeps its low bits,
+        // as the cast of the EBM does; `x as base.u16` alone is rejected unless
+        // the prover knows x fits: `((x & (2^W - 1)) as T)`, W the Wuffs width
+        // of the target.
+        {
+            auto source_type = ctx.get_field<"body.type">(tctx.type_cast_desc.source_expr);
+            auto sk = source_type ? ctx.get_field<"body.kind">(*source_type) : nullptr;
+            auto ss = source_type ? ctx.get_field<"body.size">(*source_type) : nullptr;
+            auto tk = ctx.get_field<"body.kind">(tctx.type);
+            auto ts = ctx.get_field<"body.size">(tctx.type);
+            // USIZE (a count or an offset) is written base.u64.
+            if (sk && tk && ts && (*sk == ebm::TypeKind::USIZE || (*sk == ebm::TypeKind::UINT && ss)) &&
+                *tk == ebm::TypeKind::UINT) {
+                auto sw = *sk == ebm::TypeKind::USIZE ? std::optional<size_t>(64) : ebm2wuffs::wuffs_int_width(ss->value());
+                auto tw = ebm2wuffs::wuffs_int_width(ts->value());
+                if (sw && tw && *tw < *sw) {
+                    auto mask = std::format("0x{:X}", (std::uint64_t(1) << *tw) - 1);
+                    return CODE("((", source_expr.to_writer(), " & ", mask, ") as ", target_type.to_writer(), ")");
+                }
+            }
         }
         return CODE("(", source_expr.to_writer(), " as ", target_type.to_writer(), ")");
     };
@@ -753,7 +1010,7 @@ DEFINE_VISITOR(entry_before) {
 
     // pub func Struct.method[?|!](params) ret {
     config.function_definition_start_wrapper =
-        [&](Result return_type, std::string_view name, CodeWriter params,
+        [&, assigns_field](Result return_type, std::string_view name, CodeWriter params,
             Context_Statement_FUNCTION_DECL& fctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         std::string suffix;
@@ -763,6 +1020,12 @@ DEFINE_VISITOR(entry_before) {
         }
         else if (is_setter_func(fctx.func_decl.kind)) {
             suffix = "!";  // mutates `this`
+        }
+        else {
+            MAYBE(mutates, assigns_field(fctx, fctx.func_decl.body));
+            if (mutates) {
+                suffix = "!";
+            }
         }
         auto ret_str = return_type.to_string();
         // PROPERTY_GETTER bodies return `this.ebm2wuffs_empty_buf[..0]` for the
@@ -821,6 +1084,7 @@ DEFINE_VISITOR(entry_before) {
             emit_name = *inner + emit_name;
         }
         CodeWriter w;
+        fctx.config().in_coroutine = suffix == "?";
         std::string qualified(emit_name);
         const bool free_function = is_nil(fctx.func_decl.parent_format);
         if (!free_function) {
@@ -1140,6 +1404,12 @@ DEFINE_VISITOR(entry_before) {
         std::uint64_t mask = bit_width - 1;
         MAYBE(left_visited, bctx.visit(bctx.left));
         MAYBE(right, bctx.visit(bctx.right));
+        // In a const (`SIGNED = 1 << 0`) the operands are ideal numbers, which
+        // take the plain operator only.
+        if (bctx.config().in_const_value) {
+            const char* plain = (bctx.bop == ebm::BinaryOp::left_shift) ? " << " : " >> ";
+            return CODE("(", left_visited.to_writer(), plain, right.to_writer(), ")");
+        }
         // An integer literal is an ideal number in Wuffs, which cannot be
         // shifted by a non-ideal amount (`1 ~mod<< n`): give it the type of the
         // result. A cast around the literal is written bare (type_cast_custom),
@@ -1345,6 +1615,34 @@ DEFINE_VISITOR(entry_before) {
         return CODELINE(fname, " : ", type.to_writer(), ",");
     };
 
+    // The decoder empties a vector field before it reads into it again (`data =
+    // <empty>`), so that an earlier decode of the same object leaves nothing
+    // behind. Here a vector field is not kept in the struct at all, its
+    // elements go to the token_writer (field_decl_custom, ADR 0032), so there
+    // is nothing to empty, and the field it would assign does not exist.
+    config.assignment_custom = [&](Context_Statement_ASSIGNMENT& actx) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        if (actx.get_kind(actx.value) != ebm::ExpressionKind::DEFAULT_VALUE) {
+            return pass;
+        }
+        auto target_type = actx.get_field<"body.type">(actx.target);
+        if (!target_type || actx.get_kind(*target_type) != ebm::TypeKind::VECTOR) {
+            return pass;
+        }
+        auto field = actx.get_kind(actx.target) == ebm::ExpressionKind::MEMBER_ACCESS
+                         ? actx.get_field<"member.body.id">(actx.target)
+                         : actx.get_field<"body.id">(actx.target);
+        if (!field) {
+            return pass;
+        }
+        // Only a field that field_decl_custom leaves out of the struct.
+        auto field_kind = actx.get_field<"field_decl.field_type.body.kind.optional">(from_weak(*field));
+        if (!field_kind || *field_kind != ebm::TypeKind::VECTOR) {
+            return pass;
+        }
+        return CodeWriter{};
+    };
+
     // === Expression member access ===
     // Property access: PROPERTY_GETTER yields `base.name` by default, but Wuffs
     // treats it as referencing a function value (not calling it), so the type
@@ -1471,17 +1769,22 @@ DEFINE_VISITOR(entry_before) {
         for (auto& member_ref : ectx.enum_decl.members.container) {
             MAYBE(member_decl, ectx.get_field<"enum_member_decl">(member_ref));
             auto member_part = ebm2wuffs_enum_member_to_upper_snake(ectx.identifier(member_ref));
-            MAYBE(value_text, ectx.visit(member_decl.value));
+            ectx.config().in_const_value = true;
+            auto value_res = ectx.visit(member_decl.value);
+            ectx.config().in_const_value = false;
+            MAYBE(value_text, std::move(value_res));
             w.writeln("pub const ", enum_prefix, "_", member_part, " : ", base_type_w, " = ", value_text.to_writer());
         }
         return w;
     };
 
-    // Wuffs has no growable vector / append. Emit a parseable placeholder.
+    // Wuffs has no growable vector / append: the element is not kept. The generated code says
+    // so to its reader, and the generator warns on stderr.
     config.append_visitor = [](Context_Statement_APPEND& actx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         MAYBE(target, actx.visit(actx.target));
-        return CODELINE("// TODO(ebm2wuffs): no growable vector; cannot append to ", target.to_string());
+        futils::wrap::cerr_wrap() << "ebm2wuffs: warning: Wuffs has no growable array: the elements of " << target.to_string() << " are not kept\n";
+        return CODELINE("// Wuffs has no growable array: the elements of ", target.to_string(), " are not kept");
     };
 
     // === IO: scalar integer fast path ===
@@ -1493,7 +1796,18 @@ DEFINE_VISITOR(entry_before) {
         if (!ns) {
             return pass;
         }
-        MAYBE(target, rctx.visit(rctx.read_data.target));
+        std::optional<Result> target_holder;
+        // The target may write statements before it (the index check of
+        // index_access_custom); they go before the read.
+        CodeWriter pre;
+        {
+            auto add = rctx.add_writer();
+            MAYBE(target_res, rctx.visit(rctx.read_data.target));
+            MAYBE(got, rctx.get_writer());
+            pre.write(std::move(got.get()));
+            target_holder = std::move(target_res);
+        }
+        auto& target = *target_holder;
         auto io_ = rctx.identifier(rctx.read_data.io_ref);
         auto nbytes = std::to_string(ns->first / 8);  // ns->first is the bit width
         auto fid = std::to_string(get_id(rctx.read_data.field));
@@ -1513,6 +1827,7 @@ DEFINE_VISITOR(entry_before) {
         // length = byte width. See ADR 0032.
         auto lbl = "ebmstok" + std::to_string(get_id(rctx.item_id));
         CodeWriter w;
+        w.write(std::move(pre));
         w.writeln(target.to_writer(), " = args.", io_, ".read_u",
                   std::to_string(ns->first), ns->second, "?()");
         w.writeln("while.", lbl, " true {");
@@ -1734,14 +2049,17 @@ DEFINE_VISITOR(entry_before) {
             bool scalar = ck && (*ck == ebm::TypeKind::UINT || *ck == ebm::TypeKind::INT ||
                                  *ck == ebm::TypeKind::BOOL || *ck == ebm::TypeKind::ENUM);
             if (!scalar) {
-                return CODELINE("// TODO(ebm2wuffs): non-scalar const ", std::string(cname),
-                                " has no Wuffs equivalent");
+                futils::wrap::cerr_wrap() << "ebm2wuffs: warning: Wuffs has no constant of this type: " << std::string(cname) << " is not written\n";
+                return CODELINE("// Wuffs has no constant of this type: ", std::string(cname), " is not written");
             }
             MAYBE(ctype, vctx.visit(vctx.var_decl.var_type));
             if (is_nil(vctx.var_decl.initial_value)) {
                 return CODELINE("pub const ", cname, " : ", ctype.to_writer());
             }
-            MAYBE(cinit, vctx.visit(vctx.var_decl.initial_value));
+            vctx.config().in_const_value = true;
+            auto cinit_res = vctx.visit(vctx.var_decl.initial_value);
+            vctx.config().in_const_value = false;
+            MAYBE(cinit, std::move(cinit_res));
             return CODELINE("pub const ", cname, " : ", ctype.to_writer(), " = ", cinit.to_writer());
         }
         // Fallible-call result (encoder/decoder return type): the call propagates
@@ -1995,7 +2313,7 @@ DEFINE_VISITOR(entry_before) {
     // Wuffs requires named arguments (`callee(param: value)`) and a `?` suffix
     // when calling a coroutine (encode/decode). Resolve the callee to recover the
     // declared parameter names.
-    config.call_custom = [&](Context_Expression_CALL& cctx) -> expected<Result> {
+    config.call_custom = [&, assigns_field](Context_Expression_CALL& cctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         auto fn = cctx.get_field<"member.body.id.func_decl">(cctx.call_desc.callee);
         if (!fn) {
@@ -2025,6 +2343,15 @@ DEFINE_VISITOR(entry_before) {
         std::string suffix;
         if (fn && (fn->kind == ebm::FunctionKind::ENCODE || fn->kind == ebm::FunctionKind::DECODE)) {
             suffix = "?";
+        }
+        else if (fn && is_setter_func(fn->kind)) {
+            suffix = "!";  // as function_definition_start_wrapper declares it
+        }
+        else if (fn) {
+            MAYBE(mutates, assigns_field(cctx, fn->body));
+            if (mutates) {
+                suffix = "!";
+            }
         }
         CodeWriter w;
         w.write(callee.to_writer(), suffix, "(");

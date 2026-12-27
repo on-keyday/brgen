@@ -245,6 +245,8 @@ namespace ebm2llvm {
         }
     }
 
+    ebmgen::expected<std::string> eval_expr_i64(auto&& ctx, ebm::ExpressionRef ref);
+
     // address of an assignable/addressable expression; instructions go to the ambient writer
     ebmgen::expected<std::string> eval_lvalue(auto&& ctx, ebm::ExpressionRef expr) {
         MAYBE(slot, eval_slot(ctx, expr));
@@ -305,7 +307,15 @@ namespace ebm2llvm {
             }
             case ebm::ExpressionKind::INDEX_ACCESS: {
                 MAYBE(base_ptr, eval_lvalue(ctx, *obj.body.base()));
-                MAYBE(idx_val, ctx.visit(*obj.body.index()));
+                std::string idx_val;
+                if (ctx.is(ebm::ExpressionKind::LITERAL_INT, *obj.body.index())) {
+                    MAYBE(literal, ctx.visit(*obj.body.index()));
+                    idx_val = literal.to_string();
+                }
+                else {
+                    MAYBE(extended, eval_expr_i64(ctx, *obj.body.index()));  // getelementptr below takes an i64
+                    idx_val = extended;
+                }
                 MAYBE(base_obj, ctx.get(*obj.body.base()));
                 auto btype = base_obj.body.type;
                 auto bkind = ctx.get_kind(btype);
@@ -313,7 +323,7 @@ namespace ebm2llvm {
                 if (bkind == ebm::TypeKind::ARRAY) {
                     MAYBE(arr_ty, ctx.visit(btype));
                     auto tmp = next_tmp(ctx);
-                    w.get().writeln(tmp, " = getelementptr inbounds ", arr_ty.to_string(), ", ptr ", base_ptr, ", i64 0, i64 ", idx_val.to_string());
+                    w.get().writeln(tmp, " = getelementptr inbounds ", arr_ty.to_string(), ", ptr ", base_ptr, ", i64 0, i64 ", idx_val);
                     return tmp;
                 }
                 if (bkind == ebm::TypeKind::VECTOR) {
@@ -324,7 +334,7 @@ namespace ebm2llvm {
                     auto dptr = next_tmp(ctx);
                     w.get().writeln(dptr, " = load ptr, ptr ", dptr_slot);
                     auto tmp = next_tmp(ctx);
-                    w.get().writeln(tmp, " = getelementptr inbounds ", elem_ty.to_string(), ", ptr ", dptr, ", i64 ", idx_val.to_string());
+                    w.get().writeln(tmp, " = getelementptr inbounds ", elem_ty.to_string(), ", ptr ", dptr, ", i64 ", idx_val);
                     return tmp;
                 }
                 return unexpect_error("llvm lvalue: unsupported index base type kind");
@@ -463,7 +473,7 @@ namespace ebm2llvm {
                 return LayoutInfo{8, 8};
             case ebm::TypeKind::FLOAT: {
                 MAYBE(bits, get_type_size_bit(ctx, type_ref));
-                return bits <= 32 ? LayoutInfo{4, 4} : LayoutInfo{8, 8};
+                return bits <= 16 ? LayoutInfo{2, 2} : bits <= 32 ? LayoutInfo{4, 4} : LayoutInfo{8, 8};
             }
             case ebm::TypeKind::VECTOR:
                 return LayoutInfo{24, 8};  // %Vec
@@ -622,7 +632,8 @@ namespace ebm2llvm {
                     case ebm::BinaryOp::equal:
                         return std::make_pair(rel("oeq", "eq", "eq"), type_str.to_string());
                     case ebm::BinaryOp::not_equal:
-                        return std::make_pair(rel("one", "ne", "ne"), type_str.to_string());
+                        // une, not one: NaN is not equal to anything, itself included
+                        return std::make_pair(rel("une", "ne", "ne"), type_str.to_string());
                     case ebm::BinaryOp::less:
                         return std::make_pair(rel("olt", "slt", "ult"), type_str.to_string());
                     case ebm::BinaryOp::less_or_eq:
@@ -766,6 +777,10 @@ DEFINE_VISITOR(entry_before) {
     config.encoder_input_type = "ptr";
     config.decoder_input_type = "ptr";
     config.use_base_type_of_enum = true;
+    // only of an enum without a base type, whose values can be of any width
+    config.enum_type_name_wrapper = [](Result) -> expected<Result> {
+        return Result("i64");
+    };
     config.default_value_option.decoder_return_init = "0";
     config.default_value_option.encoder_return_init = "0";
     config.default_value_option.object_init = "zeroinitializer";
@@ -783,6 +798,9 @@ DEFINE_VISITOR(entry_before) {
     };
 
     config.make_float_type = [](size_t bit_size) -> expected<Result> {
+        if (bit_size == 16) {
+            return Result("half");
+        }
         if (bit_size == 32) {
             return Result("float");
         }
@@ -1003,6 +1021,7 @@ DEFINE_VISITOR(entry_before) {
         auto final_label = std::format(".L.{}", ctx.config().next_reg());
         CodeWriter output;
         std::string next_label = std::format(".L.{}", ctx.config().next_reg());
+        bool is_final_reached = false;
         for (size_t i = 0; i < if_thens.size(); i++) {
             const auto& if_then = if_thens[i];
             if (i > 0) {
@@ -1016,11 +1035,13 @@ DEFINE_VISITOR(entry_before) {
                 MAYBE(cond_str, ctx.visit(*if_then.condition));
                 output.write(std::move(ctx.get_writer()->get()));
                 output.writeln("br i1 ", cond_str.to_writer(), ", label %", then_label, ", label %", else_label);
+                is_final_reached = is_final_reached || else_label == final_label;
                 output.writeln_noindent(then_label, ":");
                 MAYBE(then_str, ctx.visit(if_then.then_branch));
                 auto then_txt = then_str.to_string();
                 output.write(std::move(then_str.to_writer()));
                 if (!ebm2llvm::ends_with_terminator(then_txt)) {
+                    is_final_reached = true;
                     output.writeln("br label %", final_label);
                 }
                 next_label = else_label;
@@ -1032,11 +1053,15 @@ DEFINE_VISITOR(entry_before) {
                 auto else_txt = else_str.to_string();
                 output.write(std::move(else_str.to_writer()));
                 if (!ebm2llvm::ends_with_terminator(else_txt)) {
+                    is_final_reached = true;
                     output.writeln("br label %", final_label);
                 }
             }
         }
         output.writeln_noindent(final_label, ":");
+        if (!is_final_reached) {
+            output.writeln("unreachable");  // every branch returns, and a block needs an end
+        }
         return output;
     };
 
@@ -1083,15 +1108,16 @@ DEFINE_VISITOR(entry_before) {
         if (byte_size != 2 && byte_size != 4 && byte_size != 8) {
             return pass;
         }
-        if (ebm2llvm::bulk_composite_member(ctx, ctx.endian_convert.target)) {
-            return pass;
+        if (auto member = ctx.get_field<"member">(ctx.endian_convert.target); member && ebm2llvm::bulk_composite_member(ctx, *member)) {
+            return pass;  // it has no address: the lowered statement writes it with its setter
         }
         MAYBE(target_type, ctx.get_field<"type">(ctx.endian_convert.target));
         MAYBE(target_type_str, ctx.visit(target_type));
         auto target_llvm_type = target_type_str.to_string();
         auto bit_size = byte_size * 8;
         auto int_type = "i" + std::to_string(bit_size);
-        bool matching_float = (target_llvm_type == "float" && bit_size == 32) ||
+        bool matching_float = (target_llvm_type == "half" && bit_size == 16) ||
+                              (target_llvm_type == "float" && bit_size == 32) ||
                               (target_llvm_type == "double" && bit_size == 64);
         if (target_llvm_type != int_type && !matching_float) {
             return pass;
@@ -1104,7 +1130,7 @@ DEFINE_VISITOR(entry_before) {
         w.get().writeln(raw, " = load ", int_type, ", ptr ", source, ", align 1");
         MAYBE(adjusted, ebm2llvm::adjust_fixed_endian(ctx, raw, bit_size, ctx.endian_convert.endian()));
         auto value = adjusted;
-        if (target_llvm_type == "float" || target_llvm_type == "double") {
+        if (matching_float) {
             value = ebm2llvm::next_tmp(ctx);
             w.get().writeln(value, " = bitcast ", int_type, " ", adjusted, " to ", target_llvm_type);
         }
@@ -1160,6 +1186,15 @@ DEFINE_VISITOR(entry_before) {
                     k == ebm::ExpressionKind::LITERAL_BOOL) {
                     MAYBE(v, ctx.visit(init_ref));
                     init_str = v.to_string();
+                }
+                else if (k == ebm::ExpressionKind::UNARY_OP) {
+                    MAYBE(uop, ctx.get_field<"uop">(init_ref));
+                    MAYBE(operand, ctx.get_field<"operand">(init_ref));
+                    if (uop != ebm::UnaryOp::minus_sign || ctx.get_kind(operand) != ebm::ExpressionKind::LITERAL_INT) {
+                        return unexpect_error("llvm global {}: non-constant initializer", ctx.identifier());
+                    }
+                    MAYBE(v, ctx.visit(operand));
+                    init_str = "-" + v.to_string();
                 }
                 else if (k != ebm::ExpressionKind::DEFAULT_VALUE) {
                     return unexpect_error("llvm global {}: non-constant initializer", ctx.identifier());
@@ -1465,7 +1500,11 @@ DEFINE_VISITOR(entry_before) {
                 MAYBE(cleared, ebm2llvm::clear_pointers(ctx, ctx.func_decl.parent_format));
                 output.write(std::move(cleared));
             }
+            const bool is_open = !ebm2llvm::ends_with_terminator(body.to_string());
             output.write(std::move(body.to_writer()));
+            if (is_open && ctx.is(ebm::TypeKind::VOID, ctx.func_decl.return_type)) {
+                output.writeln("ret void");
+            }
         }
         output.writeln("}");
         if (auto wrapper_ref = ctx.func_decl.wrapper_function()) {
@@ -1559,7 +1598,7 @@ DEFINE_VISITOR(entry_before) {
                 // the getter and the setter of a union member cast to and from an optional
                 // of the float, which is rendered as the float itself
                 auto is_float_ty = [](const std::string& t) {
-                    return t == "float" || t == "double";
+                    return t == "half" || t == "float" || t == "double";
                 };
                 bool from_float = fk == ebm::TypeKind::FLOAT || is_float_ty(from_type.to_string());
                 bool to_float = tk == ebm::TypeKind::FLOAT || is_float_ty(to_type.to_string());
@@ -1569,7 +1608,7 @@ DEFINE_VISITOR(entry_before) {
                     if (fs == ts) {
                         return value_str;
                     }
-                    return emit_conv(ts == "double" ? "fpext" : "fptrunc");
+                    return emit_conv(ts == "double" || fs == "half" ? "fpext" : "fptrunc");
                 }
                 if (from_float && !to_float) {
                     return emit_conv(tk == ebm::TypeKind::INT ? "fptosi" : "fptoui");
@@ -1639,6 +1678,19 @@ DEFINE_VISITOR(entry_before) {
                 if (fs.starts_with("%union.") && !ts.empty() && ts[0] == '[') {
                     return value_str;
                 }
+                // a fixed array as a vector: a view of the bytes of the array, which are not copied
+                if (type_info.body.kind == ebm::TypeKind::ARRAY && ts == "%Vec") {
+                    MAYBE(length, type_info.body.length());
+                    auto slot = std::format("%cast{}", ctx.config().next_reg());
+                    ctx.config().function_local_variables.writeln(slot, " = alloca ", ts);
+                    got.get().writeln("store ptr ", value_str.to_writer(), ", ptr ", slot);
+                    for (int field : {1, 2}) {  // size, capacity
+                        auto address = ebm2llvm::next_tmp(ctx);
+                        got.get().writeln(address, " = getelementptr inbounds %Vec, ptr ", slot, ", i32 0, i32 ", std::to_string(field));
+                        got.get().writeln("store i64 ", std::to_string(length.value()), ", ptr ", address);
+                    }
+                    return Result(slot);
+                }
                 return unexpect_error("llvm cast: unsupported cast kind {} ({} -> {})", to_string(ctx.type_cast_desc.cast_kind), fs, ts);
             }
         }
@@ -1646,6 +1698,13 @@ DEFINE_VISITOR(entry_before) {
     config.type_cast_custom = [convert_integer](Context_Expression_TYPE_CAST& ctx) -> expected<Result> {
         MAYBE(converted, convert_integer(ctx));
         MAYBE(extension, sign_extension_of_cast(ctx));
+        if (const auto mask = mask_of_cast(ctx)) {
+            MAYBE(w, ctx.get_writer());
+            MAYBE(int_type, ctx.visit(ctx.type));
+            auto masked = ebm2llvm::next_tmp(ctx);
+            w.get().writeln(masked, " = and ", int_type.to_writer(), " ", converted.to_writer(), ", ", std::to_string(*mask));
+            return Result(masked);
+        }
         if (!extension || extension->shift() == 0) {
             return converted;
         }
@@ -2062,8 +2121,7 @@ DEFINE_VISITOR(entry_before) {
             return w;
         }
         // no init tracking at the IR level: fields live in a zeroed arena and
-        // union storage is byte-shared, so the other init checks are no-ops
-        w.writeln("; init check (", to_string(ctx.init_check.init_check_type), "): no-op");
+        // union storage is byte-shared, so the other init checks write nothing
         return w;
     };
 

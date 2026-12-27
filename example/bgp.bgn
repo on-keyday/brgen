@@ -25,6 +25,8 @@ format Open:
     version :u8
     as      :u16
     hold    :u16
+    # an implementation MUST reject Hold Time values of one or two seconds (RFC 4271 6.2)
+    hold != 1 && hold != 2
     id      :u32
     optlen  :u8
     options     :[..]BGPOption(input=input.subrange(optlen))
@@ -57,7 +59,8 @@ format BGPOption:
         .. => data :[len]u8
 
 format WithdrawnRoute:
-    bits :u16
+    # <length, prefix>: the length is 1 octet, in bits (RFC 4271 4.3)
+    bits :u8
     in_byte ::= (bits + 7) / 8
     prefix :[..]u8(input=input.subrange(in_byte))
 
@@ -127,7 +130,7 @@ format AttributeType:
     transitive :u1
     partial :u1
     extended :u1
-    reserved :u4(0)
+    reserved :u4 # unused: MUST be zero when sent and MUST be ignored when received (RFC 4271 4.3)
     code  :AttributeCode
 
 format PathAttribute:
@@ -149,7 +152,7 @@ format PathAttribute:
         AttributeCode.EXTENDED_COMMUNITIES => extended_communities :[..]ExtendedCommunity(input=input.subrange(len_tmp))
         AttributeCode.BGP_LS => bgp_ls :LinkStateNLRI(input=input.subrange(len_tmp))
         AttributeCode.MP_REACH_NLRI => mp_reach_nlri :MPReachNLRI(input=input.subrange(len_tmp))
-        AttributeCode.MP_UNREACH_NLRI => mp_unreach_nlri :MPReachNLRI(input=input.subrange(len_tmp))
+        AttributeCode.MP_UNREACH_NLRI => mp_unreach_nlri :MPUnreachNLRI(input=input.subrange(len_tmp))
         AttributeCode.IPv6AddressSpecificExtendedCommunities => ipv6_address_specific_extended_community :[..]IPv6SpecificExtendedCommunity(input=input.subrange(len_tmp))
         AttributeCode.BGP_Prefix_SID => prefix_sid_attribute :PrefixSIDAttribute(input=input.subrange(len_tmp))
         .. => data :[len_tmp]u8
@@ -163,6 +166,7 @@ enum AsPathSegmentType:
 
 
 format Aggregator:
+    # the AS is 2 octets here; it is 4 octets between speakers that both support 4-octet AS numbers (RFC 6793), which the message does not tell
     as :u16
     addr :[..]u8
 
@@ -176,6 +180,7 @@ format AsPath:
     segments :[..]AsPathSegment
 
 format AsPathSegment:
+    # an AS is 2 octets here; it is 4 octets between speakers that both support 4-octet AS numbers (RFC 6793), which the message does not tell
     type :AsPathSegmentType
     len  :u8
     data :[len]u16
@@ -984,6 +989,7 @@ format FlowSpecNLRILength:
 
     # RFC 8955 §4: under 240 (0xf0) octets the length is 1 octet; otherwise
     # 2 octets 0xfnnn, a 12-bit length (up to 4095) under a 0xf nibble.
+    # a length under 240 written in 2 octets is read, and is written back in 1 octet (RFC 8955 §4 allows both).
     fn encode():
         if length < 0xf0:
             output.put(u8(length))

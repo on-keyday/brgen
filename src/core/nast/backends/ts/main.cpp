@@ -143,7 +143,8 @@ namespace {
     const LocalNames::Set& helper_names() {
         static const LocalNames::Set helpers = {
             "DecodeError", "EncodeError", "Reader", "Writer", "Counter", "nativeLittle", "reader", "writer",
-            "need", "room", "sameBytes", "findBytes", "xorBytes", "appendByte", "toNumber", "safeInt"};
+            "need", "room", "sameBytes", "findBytes", "xorBytes", "appendByte", "toNumber", "safeInt",
+            "present", "checkKind", "floatView", "f16FromBits", "f16ToBits", "floatToInt"};
         return helpers;
     }
 
@@ -459,6 +460,9 @@ namespace {
         bool* used_safe_int = nullptr;
         // present / checkKind を使ったか。
         bool* used_present = nullptr;
+        // f16FromBits / f16ToBits、floatToInt を使ったか。
+        bool* used_f16 = nullptr;
+        bool* used_float_to_int = nullptr;
         bool* used_check_kind = nullptr;
         // 分岐の中の field の置き場所。
         const UnionTables* unions = nullptr;
@@ -580,7 +584,7 @@ namespace {
             if (absent_is_empty) {
                 return "(" + text + " ?? new Uint8Array(0))";
             }
-            text = std::format("present({}, {}, {})", text, js_string(where ? where() : ""), js_string(name));
+            text = std::format("present({}, {}, {}, {})", text, js_string(where ? where() : ""), js_string(name), in_function ? "RangeError" : error_class());
             return p->mixed ? std::format("BigInt({})", text) : text;
         }
 
@@ -642,7 +646,7 @@ namespace {
             MAYBE(v, expr(e));
             if (!v.r.is_int() && v.r.k != Repr::K::bool_) {
                 auto t = e && e.ref(a)->type ? strip_wrappers(a, e.ref(a)->type) : Node<Type>{};
-                return unexpect_loc_error(e, "{} used as a number (implicit conversion is not supported in TypeScript)", t ? to_string(t.type()) : "untyped value");
+                return unexpect_loc_error(e, "{} used as a number (implicit conversion is not supported in TypeScript)", t ? kind_text(t.type()) : "untyped value");
             }
             return v;
         }
@@ -836,7 +840,7 @@ namespace {
         if (lowering::literal_bytes(lc, t)) {
             return std::string("Uint8Array");  // 文字列の期待値
         }
-        return unexpect_loc_error(t, "no TypeScript type for {} yet", to_string(t.type()));
+        return unexpect_loc_error(t, "no TypeScript type for {} yet", kind_text(t.type()));
     }
 
     // 型の既定値 (配列を作るときの要素)。固定長の配列は要素まで作る (要素ごとの代入が
@@ -868,7 +872,7 @@ namespace {
             MAYBE(elem, default_value(arr.ref(a)->element_type));
             return std::format("Array.from({{ length: {} }}, () => {})", *n, elem);
         }
-        return unexpect_loc_error(t, "no default value for {} in TypeScript", to_string(t.type()));
+        return unexpect_loc_error(t, "no default value for {} in TypeScript", kind_text(t.type()));
     }
 
     // 式の値の表し方 (綴らずに)。型の付いていない合成した名前は locals から。
@@ -1078,7 +1082,7 @@ namespace {
             if (auto def = target.as_any<VariableDefinition>()) {
                 return Val{names.of(name), repr_of(e)};
             }
-            return unexpect_loc_error(e, "name referring to {}", to_string(target.type()));
+            return unexpect_loc_error(e, "name referring to {}", kind_text(target.type()));
         }
         if (auto il = e.as_any<IsLittleEndian>()) {
             // 実行時に決まる順は endian<id> (little なら true の boolean)、無ければ実行する環境の順。
@@ -1156,12 +1160,12 @@ namespace {
             }
             for (auto side : {br->left, br->right}) {
                 auto st = side && side.ref(a)->type && !implicit_int(side) ? strip_wrappers(a, side.ref(a)->type) : Node<Type>{};
-                if (st.as_any<UnionType>() && repr_of(side).is_int()) {
-                    continue;  // どの腕でも整数の field
+                if (st.as_any<UnionType>() && (repr_of(side).is_int() || backend::codec::float_bits(a, st))) {
+                    continue;  // どの腕でも整数 (浮動小数) の field
                 }
                 if (st.as_any<StructType>() || st.as_any<UnionType>() || st.as_any<StructUnionType>()) {
                     // format の値を整数として使う (fn による暗黙の変換) は綴れない
-                    return unexpect_loc_error(side, "{} used as an operand of {} (implicit conversion is not supported in TypeScript)", to_string(st.type()), to_string(br->op, 1));
+                    return unexpect_loc_error(side, "{} used as an operand of {} (implicit conversion is not supported in TypeScript)", kind_text(st.type()), to_string(br->op, 1));
                 }
             }
             MAYBE(l, expr(br->left));
@@ -1199,6 +1203,10 @@ namespace {
                     // バイト列の比較は中身で (=== は同じ object かどうかになる)
                     return Val{std::format("{}sameBytes({}, {})", br->op == BinaryOp::not_equal ? "!" : "", l.text, r.text), boolr, std::nullopt, br->op == BinaryOp::not_equal};
                 }
+                if ((backend::codec::float_bits(a, br->left.ref(a)->type) && r.r.is_int() && r.r.k != Repr::K::lit) ||
+                    (backend::codec::float_bits(a, br->right.ref(a)->type) && l.r.is_int() && l.r.k != Repr::K::lit)) {
+                    return unexpect_loc_error(e, "`{}` between a floating point value and an integer", to_string(br->op, 1));
+                }
                 if (l.r.k == Repr::K::bool_ || r.r.k == Repr::K::bool_ || !l.r.is_int() || !r.r.is_int()) {
                     return Val{place(l, left_of(br->op)) + " " + op + " " + place(r, right_of(br->op)), boolr, br->op};
                 }
@@ -1213,6 +1221,19 @@ namespace {
                     return Val{place(l, to_big(l), left_of(br->op)) + " " + op + " " + place(r, to_big(r), right_of(br->op)), boolr, br->op};
                 }
                 return Val{place(l, to_num(l), left_of(br->op)) + " " + op + " " + place(r, to_num(r), right_of(br->op)), boolr, br->op};
+            }
+            if (auto lf = backend::codec::float_bits(a, br->left.ref(a)->type), rf = backend::codec::float_bits(a, br->right.ref(a)->type); lf || rf) {
+                // f32 (と、f32 で持つ f16) の計算は f64 でしてから f32 に丸めても同じ値になる。
+                bool both = (lf || l.r.k == Repr::K::lit) && (rf || r.r.k == Repr::K::lit);
+                if (!both || (br->op != BinaryOp::add && br->op != BinaryOp::sub && br->op != BinaryOp::mul && br->op != BinaryOp::div)) {
+                    return unexpect_loc_error(e, "`{}` {}", to_string(br->op, 1), both ? "of floating point values" : "between a floating point value and an integer");
+                }
+                auto text = std::format("{} {} {}", lf ? place(l, left_of(br->op)) : place(l, to_num(l), left_of(br->op)), to_string(br->op, 1),
+                                        rf ? place(r, right_of(br->op)) : place(r, to_num(r), right_of(br->op)));
+                if (std::max(lf, rf) == 64) {
+                    return Val{text, Repr{}, br->op};
+                }
+                return Val{"Math.fround(" + text + ")", Repr{}};
             }
             // 算術とビット演算。結果の型は typer が付けたもの。型の無い定数どうしなら
             // 畳めているはずだが、畳めていなければ 64 ビットの符号なしとして扱う。
@@ -1353,6 +1374,12 @@ namespace {
             if (inner.r.k == Repr::K::bool_) {
                 return Val{"!" + place(inner, after_unary()), inner.r, std::nullopt, true};
             }
+            if (backend::codec::float_bits(a, u.ref(a)->target.ref(a)->type)) {
+                if (u.ref(a)->op != UnaryOp::minus_sign) {
+                    return unexpect_loc_error(e, "`~` of a floating point value");
+                }
+                return Val{"-" + place(inner, after_unary()), inner.r, std::nullopt, true};
+            }
             Repr want = repr_of_type(e.ref(a)->type);
             if (!want.is_int() || want.k == Repr::K::lit) {
                 want = inner.r.k == Repr::K::lit ? int_repr(64, false) : inner.r;
@@ -1437,7 +1464,7 @@ namespace {
                 return Val{v.text, to, v.top, v.unary};
             }
             if (!to.is_int() || to.k == Repr::K::lit) {
-                return unexpect_loc_error(e, "conversion to {} is not supported in TypeScript yet", to_string(strip_wrappers(a, cast_type).type()));
+                return unexpect_loc_error(e, "conversion to {} is not supported in TypeScript yet", kind_text(strip_wrappers(a, cast_type).type()));
             }
             if (v.r.k == Repr::K::bool_) {
                 Repr out = to;
@@ -1448,6 +1475,21 @@ namespace {
                 Repr out = v.r;
                 out.enum_name.clear();  // 綴りは number のまま。enum の型へは代入の所で as を付ける
                 return Val{v.text, out, v.top, v.unary};
+            }
+            if (backend::codec::float_bits(a, value.ref(a)->type)) {
+                // 0 の方向に丸める。入らない値と NaN は投げる。
+                if (to.bits == 0) {
+                    return unexpect_loc_error(e, "conversion of a floating point value to an enum without a base type");
+                }
+                if (used_float_to_int) {
+                    *used_float_to_int = true;
+                }
+                const auto end = to.bits - to.sign >= 64 ? std::string("18446744073709551616") : std::to_string(std::uint64_t(1) << (to.bits - to.sign));
+                auto text = std::format("floatToInt({}, {}, {}, {}, {}, {})", v.text, to.sign ? "-" + end : "0", end, js_string(where ? where() : ""),
+                                        js_string(std::format("{} does not fit in {}{}", names.in_text(unparse_node(a, value)), to.sign ? "i" : "u", to.bits)), in_function ? "RangeError" : error_class());
+                Repr out = to;
+                out.k = to.bits > 32 ? Repr::K::big : Repr::K::num;
+                return Val{to.bits > 32 ? "BigInt(" + text + ")" : text, out};
             }
             if (!v.r.is_int()) {
                 return unexpect_loc_error(e, "conversion from a non-integer to an integer");
@@ -1552,7 +1594,7 @@ namespace {
             }
             return Val{std::format("({} ? {} : {})", cond.text, then.text, els.text), want};
         }
-        return unexpect_loc_error(e, "{} is not supported as a TypeScript expression yet", to_string(e.type()));
+        return unexpect_loc_error(e, "{} is not supported as a TypeScript expression yet", kind_text(e.type()));
     }
 
     expected<void> TsPrinter::body(CodeWriter& w, Node<Body> b) {
@@ -1709,7 +1751,7 @@ namespace {
             }
             else {
                 if (!n.r.is_int()) {
-                    return unexpect_loc_error(s, "for-in over {}", vt ? to_string(vt.type()) : "an untyped value");
+                    return unexpect_loc_error(s, "for-in over {}", vt ? kind_text(vt.type()) : "an untyped value");
                 }
                 auto rep = n.r.k == Repr::K::lit ? int_repr(64, false) : n.r;
                 rep.enum_name.clear();
@@ -1927,7 +1969,7 @@ namespace {
             w.writeln(fail(msg));
             return {};
         }
-        return unexpect_loc_error(s, "{} is not supported as a TypeScript statement yet", to_string(s.type()));
+        return unexpect_loc_error(s, "{} is not supported as a TypeScript statement yet", kind_text(s.type()));
     }
 
     // --- codec -------------------------------------------------------------
@@ -2057,6 +2099,15 @@ namespace {
         }
 
         // ---- Walker の既定の無い口 ----
+
+        // 式の中の present() が、無ければ投げる。
+        Node<Expr> float_fits(Node<Expr>, Node<IntType>) {
+            return nullref;  // floatToInt() が投げる
+        }
+
+        Node<Expr> member_is_present(Node<Expr>) {
+            return nullref;
+        }
 
         expected<void> emit_statement(Node<Statement> s) {
             return p.stmt(w, s);
@@ -2306,7 +2357,7 @@ namespace {
             auto inner = elem.as_any<ArrayType>();
             auto shape = callee || inner ? std::nullopt : lowering::scalar_shape(lc, f, elem_type);
             if (!callee && !inner && !shape) {
-                return unexpect_loc_error(f, "array of {} elements", to_string(elem.type()));
+                return unexpect_loc_error(f, "array of {} elements", kind_text(elem.type()));
             }
             MAYBE(t, p.expr(target));
             if (!decode) {
@@ -2403,7 +2454,7 @@ namespace {
             auto shape = is_format ? std::nullopt : lowering::scalar_shape(lc, f, elem_type);
             auto inner = elem.as_any<ArrayType>();
             if (!is_format && !shape && !inner) {
-                return unexpect_loc_error(f, "array without length of {} elements", to_string(elem.type()));
+                return unexpect_loc_error(f, "array without length of {} elements", kind_text(elem.type()));
             }
             if (!target) {
                 return unexpect_loc_error(f, "unnamed array without length");
@@ -2844,6 +2895,9 @@ namespace {
             return {};
         }
 
+        // 途中の return の前に、まだ読んでいない field を埋める (UnreadFields)。
+        std::function<expected<void>(CodeWriter&, Node<Statement>)> fill_unread;
+
         expected<void> flow(Node<Statement> s) {
             if (s.as_any<Break>()) {
                 w.writeln("break;");
@@ -2854,6 +2908,12 @@ namespace {
             else {
                 if (s.as_any<Return>().ref(a)->expr) {
                     return unexpect_loc_error(s, "return with a value in encode / decode");
+                }
+                if (mode == Mode::read && fill_unread) {
+                    auto r = fill_unread(w, s);
+                    if (!r) {
+                        return r;
+                    }
                 }
                 w.writeln(mode == Mode::read ? "return v;" : "return;");
             }
@@ -2876,7 +2936,7 @@ namespace {
         // DataView の get / set の名前 (Uint16、BigInt64、Float32 ...)。
         static std::string view_kind(const lowering::ScalarShape& s) {
             auto bits = s.bytes * 8;
-            if (s.kind == lowering::ScalarShape::Kind::float_) {
+            if (s.kind == lowering::ScalarShape::Kind::float_ && bits != 16) {
                 return std::format("Float{}", bits);
             }
             if (bits == 64) {
@@ -2922,6 +2982,28 @@ namespace {
             return {};
         }
 
+        // number は f64 なので、f32 / f16 では無限大に丸まる有限の値を断る。
+        expected<void> float_width_check(Node<Field> f, Node<Expr> target, std::size_t depth, std::size_t bits) {
+            if (bits == 64) {
+                return {};
+            }
+            MAYBE(v, p.expr(target));
+            auto text = v.text;
+            for (std::size_t i = 0; i < depth; i++) {
+                auto elem = p.names.of(derived_name("elem", f, f, i));
+                w.writeln("for (const ", elem, " of ", text, ") {");
+                ind.enter();
+                text = elem;
+            }
+            block(std::format("if (Number.isFinite({}) && {})", text, bits == 16 ? std::format("Math.abs({}) >= 65520", text) : std::format("!Number.isFinite(Math.fround({}))", text)),
+                  p.fail(std::format("{} does not fit in f{}", name_of(a, f), bits)));
+            for (std::size_t i = 0; i < depth; i++) {
+                ind.leave();
+                w.writeln("}");
+            }
+            return {};
+        }
+
         expected<void> check_equal(Node<Field> f, Node<Expr> target, Node<Expr> ex) {
             auto b = builder(f);
             return p.stmt(w, b.assert_(b.bin(BinaryOp::equal, target, ex, b.bool_type())));
@@ -2943,6 +3025,10 @@ namespace {
             auto n = std::to_string(s.bytes);
             auto ex = field_args(a, f).expected;
             bool is_float = s.kind == lowering::ScalarShape::Kind::float_;
+            bool is_f16 = is_float && s.bytes == 2;
+            if (is_f16 && p.used_f16) {
+                *p.used_f16 = true;
+            }
             Repr raw;
             if (is_float) {
                 raw.k = Repr::K::other;
@@ -2958,6 +3044,9 @@ namespace {
                                                : std::format("{}.view.get{}({}.off, {})", rd, kind, rd, little);
                 MAYBE(t, p.expr(target));
                 auto want = p.repr_of(target);
+                if (is_f16) {
+                    get = "f16FromBits(" + get + ")";  // DataView の getFloat16 は新しい engine だけ
+                }
                 if (is_float) {
                     w.writeln(t.text, " = ", get, ";");
                 }
@@ -2982,7 +3071,7 @@ namespace {
             if (v) {
                 MAYBE(val, p.expr(v));
                 if (is_float) {
-                    text = val.text;
+                    text = is_f16 ? "f16ToBits(" + val.text + ")" : val.text;
                 }
                 else if (s.bytes == 8) {
                     text = p.to_big(val);
@@ -3297,7 +3386,7 @@ namespace {
         const bool nested = !outer_key.empty();
         auto& a = g.a;
         if (lowering::is_trial_match(a, c)) {
-            return unexpect_loc_error(c, "trial match (several default arms) is not supported yet");
+            return unexpect_loc_error(c, "a match with several default cases is not supported yet");
         }
         lowering::SameType same = [&](Node<Field> l, Node<Field> r) { return same_member_type(g, l.ref(a)->type, r.ref(a)->type); };
         auto info = lowering::classify_union(g.lc, c, same);
@@ -3620,6 +3709,8 @@ namespace {
         bool to_number = false;
         bool safe_int = false;
         bool present = false;
+        bool f16 = false;
+        bool float_to_int = false;
         bool check_kind = false;
         UnionTables unions;
     };
@@ -3647,8 +3738,117 @@ namespace {
         }
     }
 
+    // format の本体の途中の return (fn の中は見ない)。
+    std::vector<Node<Return>> early_returns(Arena& a, NodeAny n) {
+        std::vector<Node<Return>> out;
+        std::function<void(NodeAny)> walk = [&](NodeAny x) {
+            if (!x || x.as_any<Function>() || x.as_any<Type>() || x.as_any<Format>()) {
+                return;
+            }
+            if (auto r = x.as_any<Return>()) {
+                out.push_back(r);
+            }
+            traverse(a, x, walk);
+        };
+        walk(n);
+        return out;
+    }
+
+    bool is_after(Arena& a, NodeAny x, NodeAny y) {
+        return x.ref(a).loc().pos.begin > y.ref(a).loc().pos.begin;
+    }
+
+    bool contains(Arena& a, NodeAny outer, NodeAny inner) {
+        bool found = false;
+        visit_all(a, outer, [&](NodeAny x) { found = found || x.id() == inner.id(); });
+        return found;
+    }
+
+    // 途中の return より後ろの分岐は、どの腕にも入らないことがある。
+    void allow_unread(Arena& a, Shape& s, const std::vector<Node<Return>>& returns) {
+        for (auto& v : s.variants) {
+            bool skipped = std::ranges::any_of(returns, [&](auto r) { return is_after(a, v.branch, r) && !contains(a, v.branch, r); });
+            if (skipped && std::ranges::none_of(v.arms, [](auto& arm) { return arm.label == "null"; })) {
+                v.arms.push_back(VariantArm{"null", {}});
+            }
+            for (auto& arm : v.arms) {
+                allow_unread(a, arm.shape, returns);
+            }
+        }
+    }
+
+    // t の 0 にあたる値。default_value と違い、format の値も作る (Go の zero value と同じ物)。
+    expected<std::string> zero_value(TsPrinter& p, Node<Type> t, std::set<std::uint32_t> open = {}) {
+        auto& a = p.a;
+        t = strip_wrappers(a, t);
+        if (auto arr = t.as_any<ArrayType>()) {
+            auto elem = strip_wrappers(a, arr.ref(a)->element_type);
+            auto len = arr.ref(a)->length;
+            auto n = len && !len.as_any<Range>() ? const_uint(a, p.tables, len) : std::nullopt;
+            if (n && elem.as_any<StructType>()) {
+                MAYBE(e, zero_value(p, elem, open));
+                return std::format("Array.from({{ length: {} }}, () => ({}))", *n, e);
+            }
+        }
+        auto st = t.as_any<StructType>();
+        auto f = st ? st.ref(a)->base.as_any<Format>() : Node<Format>{};
+        if (!f) {
+            return p.default_value(t);
+        }
+        if (!open.insert(f.id()).second) {
+            return unexpect_loc_error(t, "no default value for {}, which holds itself, in TypeScript", name_of(a, f));
+        }
+        MAYBE(shape, value_shape(p, f.ref(a)->body));
+        std::string text;
+        for (auto& m : shape.members) {
+            if (!m.optional) {
+                MAYBE(v, zero_value(p, m.type_node, open));
+                text += std::format("{}{}: {}", text.empty() ? "" : ", ", field_name(m.name), v);
+            }
+        }
+        for (auto& v : shape.variants) {
+            text += std::format("{}{}: null", text.empty() ? "" : ", ", v.key);
+        }
+        text = text.empty() ? "{}" : "{ " + text + " }";
+        return shape.variants.empty() ? text : std::format("({} as unknown as {})", text, type_name_of(name_of(a, f)));
+    }
+
+    // ret で終わる時に、まだ読んでいない field と分岐を埋める。型はどれも在ると言うので、
+    // undefined のままだと、使う所で落ちるか黙って NaN になる。scope は s の field を探す所。
+    expected<void> fill_unread(TsPrinter& p, CodeWriter& w, const Shape& s, NodeAny scope, Node<Statement> ret, bool in_arm = false) {
+        auto& a = p.a;
+        for (auto& m : s.members) {
+            bool unread = std::ranges::any_of(m.leaves, [&](auto f) { return is_after(a, f, ret) && contains(a, scope, f); });
+            if (m.optional || !unread) {
+                continue;
+            }
+            MAYBE(v, zero_value(p, m.type_node));
+            auto name = field_name(m.name);
+            w.writeln(in_arm ? std::format("(v as {{ {}: {} }}).{}", name, m.type, name) : "v." + name, " ??= ", v, ";");
+        }
+        for (auto& v : s.variants) {
+            if (contains(a, v.branch, ret)) {
+                for (auto& blk : v.branch.ref(a)->blocks) {
+                    if (!contains(a, blk, ret)) {
+                        continue;
+                    }
+                    for (auto& arm : v.arms) {
+                        auto r = fill_unread(p, w, arm.shape, blk, ret, true);
+                        if (!r) {
+                            return r;
+                        }
+                    }
+                }
+            }
+            else if (is_after(a, v.branch, ret) && contains(a, scope, v.branch)) {
+                w.writeln("(v as { ", v.key, ": string | null }).", v.key, " = null;");
+            }
+        }
+        return {};
+    }
+
     expected<Emitted> emit_format(Arena& a, SideTables& tables, Node<Format> fmt, const TsConfig& conf, Helpers& used, const LocalNames::Set& globals, bool no_range_check) {
-        TsPrinter p{.a = a, .tables = tables, .lc = lowering::Context{a, tables}, .use_bigint = conf.use_bigint, .used_to_number = &used.to_number, .used_safe_int = &used.safe_int, .used_present = &used.present, .used_check_kind = &used.check_kind, .unions = &used.unions, .self_format = fmt};
+        TsPrinter p{.a = a, .tables = tables, .lc = lowering::Context{a, tables}, .use_bigint = conf.use_bigint, .used_to_number = &used.to_number, .used_safe_int = &used.safe_int, .used_present = &used.present, .used_f16 = &used.f16, .used_float_to_int = &used.float_to_int, .used_check_kind = &used.check_kind, .unions = &used.unions, .self_format = fmt};
         auto* state = tables.table<FormatState>().get(fmt);
         Node<Function> custom_decode = state && state->decode_kind == FormatKind::custom ? state->decode_custom : nullref;
         Node<Function> custom_encode = state && state->encode_kind == FormatKind::custom ? state->encode_custom : nullref;
@@ -3688,6 +3888,7 @@ namespace {
         auto name = type_name_of(name_of(a, fmt));
         auto fn = fn_suffix(name);
         MAYBE(shape, value_shape(p, fmt.ref(a)->body));
+        allow_unread(a, shape, early_returns(a, fmt.ref(a)->body));
         if ((custom_decode || custom_encode) && !shape.variants.empty()) {
             // 手で書いた decode がどの腕の値を作ったかは、生成器には分からない。
             return unexpect_loc_error(shape.variants.front().branch, "fields that differ between the cases of a branch, in a format with its own encode / decode fn");
@@ -3716,6 +3917,9 @@ namespace {
             p.mode = mode;
             TsCodec g{p, w, mode};
             g.no_range_check = no_range_check;
+            if (!custom) {
+                g.fill_unread = [&](CodeWriter& out, Node<Statement> ret) { return fill_unread(p, out, shape, fmt.ref(a)->body, ret); };
+            }
             if (custom) {
                 MAYBE_VOID(r, g.run_custom(custom, decode));
             }
@@ -3748,13 +3952,13 @@ namespace {
             }
             w.writeln("}");
         };
-        // 手で書いた decode は配列に要素を足していくので、空の配列から始める。
+        // 手で書いた decode は、配列に要素を足していき、代入しない field があってもよい。
         std::string init = "{}";
         if (custom_decode) {
             std::string fields;
             for (auto& m : shape.members) {
-                if (auto arr = strip_wrappers(a, m.type_node).as_any<ArrayType>(); arr && !m.optional) {
-                    MAYBE(dv, p.default_value(m.type_node));
+                if (!m.optional) {
+                    MAYBE(dv, zero_value(p, m.type_node));
                     fields += std::format("{}{}: {}", fields.empty() ? "" : ", ", field_name(m.name), dv);
                 }
             }
@@ -3822,7 +4026,7 @@ namespace {
     // owner があれば、その format のメソッド。export しない function `X_name(v: X, ...)`
     // (案 A)。値を読むだけのもの (check_method)。
     expected<Emitted> emit_function(Arena& a, SideTables& tables, Node<Function> fn, const TsConfig& conf, Helpers& used, const LocalNames::Set& globals, Node<Format> owner = {}) {
-        TsPrinter p{.a = a, .tables = tables, .lc = lowering::Context{a, tables}, .use_bigint = conf.use_bigint, .used_to_number = &used.to_number, .used_safe_int = &used.safe_int, .used_present = &used.present, .used_check_kind = &used.check_kind, .unions = &used.unions};
+        TsPrinter p{.a = a, .tables = tables, .lc = lowering::Context{a, tables}, .use_bigint = conf.use_bigint, .used_to_number = &used.to_number, .used_safe_int = &used.safe_int, .used_present = &used.present, .used_f16 = &used.f16, .used_float_to_int = &used.float_to_int, .used_check_kind = &used.check_kind, .unions = &used.unions};
         auto name = owner ? method_name(a, tables, fn, owner) : fn_name(a, fn);
         p.where = [name] { return name; };
         std::string params;
@@ -3910,6 +4114,10 @@ namespace {
         return w;
     }
 
+    // 生成物は利用者が読むので、中に日本語の comment、ADR の番号、内部の名前を書かない
+    // (test/comments_test.py)。補助の説明はここに書く:
+    // Reader / Writer の start は公開の関数を呼んだ時点の off。input.align の位置は off - start で、
+    // subrange の中でも 0 に戻さない (ADR 0038)。
     // module の中に閉じた補助。export するのはエラーの型だけ (呼ぶ側が instanceof で見分ける)。
     constexpr std::string_view prelude = R"(export class DecodeError extends Error {
     field: string;
@@ -3929,8 +4137,6 @@ export class EncodeError extends Error {
     }
 }
 
-// start は公開の関数を呼んだ時点の off。input.align の位置は off - start で、
-// subrange の中でも 0 に戻さない (ADR 0038)。
 interface Reader {
     buf: Uint8Array;
     view: DataView;
@@ -4028,11 +4234,66 @@ function safeInt(value: number, signed: boolean, field: string): number {
 )";
 
     constexpr std::string_view present_helper = R"(
-function present<T>(value: T | undefined, where: string, name: string): T {
+function present<T>(value: T | undefined, where: string, name: string, kind: typeof RangeError | typeof DecodeError | typeof EncodeError): T {
     if (value === undefined) {
-        throw new RangeError(`${where}: ${name} is not present in this value`);
+        const message = `${name} is not present in this value`;
+        throw kind === RangeError ? new RangeError(`${where}: ${message}`) : new (kind as typeof DecodeError)(where, message);
     }
     return value;
+}
+)";
+
+    // f16ToBits は近い方に丸める (真ん中は偶数)。
+    constexpr std::string_view f16_helper = R"(
+const floatView = new DataView(new ArrayBuffer(8));
+
+function f16FromBits(bits: number): number {
+    const exponent = (bits >>> 10) & 0x1f;
+    const fraction = bits & 0x3ff;
+    if (exponent === 0x1f) {
+        floatView.setUint32(0, (((bits & 0x8000) << 16) | 0x7ff00000 | (fraction << 10)) >>> 0);
+        floatView.setUint32(4, 0);
+        return floatView.getFloat64(0);
+    }
+    const magnitude = exponent === 0 ? fraction * 2 ** -24 : (1024 + fraction) * 2 ** (exponent - 25);
+    return (bits & 0x8000) !== 0 ? -magnitude : magnitude;
+}
+
+function f16ToBits(value: number): number {
+    floatView.setFloat64(0, value);
+    const high = floatView.getUint32(0);
+    const sign = (high >>> 16) & 0x8000;
+    const magnitude = Math.abs(value);
+    if (Number.isNaN(value)) {
+        return sign | 0x7c00 | (((high >>> 10) & 0x3ff) || 0x200);
+    }
+    if (magnitude >= 65520) {
+        return sign | 0x7c00;
+    }
+    let base = 0;
+    let scaled = magnitude * 2 ** 24;
+    if (magnitude >= 2 ** -14) {
+        const exponent = ((high >>> 20) & 0x7ff) - 1023;
+        base = (exponent + 14) << 10;
+        scaled = magnitude * 2 ** (10 - exponent);
+    }
+    let bits = Math.floor(scaled);
+    const rest = scaled - bits;
+    if (rest > 0.5 || (rest === 0.5 && (bits & 1) !== 0)) {
+        bits++;
+    }
+    return sign | (base + bits);
+}
+)";
+
+    // 最後の + 0 は -0 を 0 にする。
+    constexpr std::string_view float_to_int_helper = R"(
+function floatToInt(value: number, min: number, end: number, where: string, message: string, kind: typeof RangeError | typeof DecodeError | typeof EncodeError): number {
+    const integer = Math.trunc(value);
+    if (!(integer >= min && integer < end)) {
+        throw kind === RangeError ? new RangeError(`${where}: ${message}`) : new (kind as typeof DecodeError)(where, message);
+    }
+    return integer + 0;
 }
 )";
 
@@ -4388,7 +4649,7 @@ NAST_BACKEND_ENTRY(TsConfig) {
                     }
                     continue;
                 }
-                TsPrinter p{.a = a, .tables = tables, .lc = lowering::Context{a, tables}, .use_bigint = conf.use_bigint, .used_to_number = &used.to_number, .used_safe_int = &used.safe_int, .used_present = &used.present, .used_check_kind = &used.check_kind, .unions = &used.unions};
+                TsPrinter p{.a = a, .tables = tables, .lc = lowering::Context{a, tables}, .use_bigint = conf.use_bigint, .used_to_number = &used.to_number, .used_safe_int = &used.safe_int, .used_present = &used.present, .used_f16 = &used.f16, .used_float_to_int = &used.float_to_int, .used_check_kind = &used.check_kind, .unions = &used.unions};
                 auto text = p.expr(def.ref(a)->value);
                 if (auto dead = used.unions.dead_consts.find(def.id()); dead != used.unions.dead_consts.end()) {
                     skip(std::format("skipped constant {}: {}", name, dead->second));
@@ -4453,6 +4714,12 @@ NAST_BACKEND_ENTRY(TsConfig) {
         }
         if (used.present) {
             w.write_unformatted(std::string(present_helper));
+        }
+        if (used.f16) {
+            w.write_unformatted(std::string(f16_helper));
+        }
+        if (used.float_to_int) {
+            w.write_unformatted(std::string(float_to_int_helper));
         }
         if (used.check_kind) {
             w.write_unformatted(std::string(check_kind_helper));

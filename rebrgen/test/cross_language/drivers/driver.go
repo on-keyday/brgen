@@ -135,8 +135,21 @@ func guard(res *result, phase string, f func() error) (ok bool) {
 	return true
 }
 
+// --reuse: one object for all inputs of a format
+var reused = map[string]format{}
+
+func targetOf(name string) format {
+	if _, reuse := os.LookupEnv("EBM_CROSS_REUSE"); !reuse {
+		return newFormat(name)
+	}
+	if _, ok := reused[name]; !ok {
+		reused[name] = newFormat(name)
+	}
+	return reused[name]
+}
+
 func run(mode string, name string, data []byte) (res result) {
-	target := newFormat(name)
+	target := targetOf(name)
 	consumed := 0
 	if !guard(&res, "decode", func() error {
 		if mode == "slice" {

@@ -1,0 +1,10 @@
+# str 8, str 16, str 32, bin 8, bin 16, bin 32
+96  # array of 6
+d9 20 61 61 61 61 61 61 61 61 61 61 61 61 61 61  # 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'
+61 61 61 61 61 61 61 61 61 61 61 61 61 61 61 61
+61 61
+da 00 01 62  # 'b'
+db 00 00 00 01 63  # 'c'
+c4 00  # b''
+c5 00 01 fe  # b'\xfe'
+c6 00 00 00 01 ff  # b'\xff'

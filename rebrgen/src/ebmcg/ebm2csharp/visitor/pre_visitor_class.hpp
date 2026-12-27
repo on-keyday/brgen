@@ -67,7 +67,10 @@ DEFINE_VISITOR(pre_visitor) {
                     }
                 }
             }
-            if (is_csharp_reserved(name)) {
+            // a class `System` in the generated one hides the namespace that every output uses
+            const auto statement = module_->get_statement(ref);
+            const bool hides_system = name == "System" && statement && statement->body.kind == ebm::StatementKind::STRUCT_DECL;
+            if (is_csharp_reserved(name) || hides_system) {
                 name += "_";
             }
         });

@@ -34,11 +34,23 @@ namespace CODEGEN_NAMESPACE {
         };
         return reserved.contains(name);
     }
+
+    // BgnInput and BgnOutput, which are in every output, use these types of Scala
+    inline bool is_type_of_every_output(const std::string& name) {
+        return name == "Array" || name == "Byte" || name == "Int" || name == "Long" || name == "Unit";
+    }
 }  // namespace CODEGEN_NAMESPACE
 
 DEFINE_VISITOR(pre_visitor) {
     using namespace CODEGEN_NAMESPACE;
-    suffix_reserved_identifiers(ctx, is_scala_reserved);
+    ctx.module().set_identifier_modifier([&visitor = ctx.visitor](ebm::StatementRef ref, std::string& name) {
+        InitialContext ictx{.visitor = visitor};
+        const auto kind = ictx.get_kind(ref);
+        const bool is_class = kind == ebm::StatementKind::STRUCT_DECL || kind == ebm::StatementKind::ENUM_DECL;
+        if (is_scala_reserved(name) || (is_class && is_type_of_every_output(name))) {
+            name += "_";
+        }
+    });
     return pass;
 }
 

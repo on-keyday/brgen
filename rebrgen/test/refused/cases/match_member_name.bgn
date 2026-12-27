@@ -1,0 +1,7 @@
+# two matches of one format each with a field x in a branch: both become members of the format
+format A:
+    t :u8
+    match t:
+        1 => x :u8
+    match t:
+        2 => x :u16

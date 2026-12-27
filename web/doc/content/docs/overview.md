@@ -13,37 +13,34 @@ weight: 1
 
 brgen はバイナリパーサジェネレーター、およびその定義言語、ジェネレーター開発ツールの総称です。
 
-以下 brgen(gen)をジェネレーター(正確にはジェネレータードライバー)、brgen(lang)を定義言語、brgen(tool)を開発ツールのこととして記載しています。
+以下 brgen(gen) をコードジェネレーター群、brgen(lang) を定義言語、brgen(tool) を開発ツールのこととして記載しています。
 
 brgen(gen) はネットワークプロトコルやファイルフォーマットのバイナリエンコーダー/デコーダーを自動生成するためのツールです。
-brgen(gen) は正確にはジェネレータードライバーといって、設定ファイル(brgen.json)にしたがって適切な brgen(lang)パーサーを呼び出し、その結果をジェネレーターに渡し、さらにその結果をファイルに書き込むというプログラムです。
+定義ファイル(.bgn)を `ebmgen` が EBM (Extended Binary Module) という中間表現に変換し、言語ごとのジェネレーター `ebm2<lang>` がそこからソースコードを生成します。
 
-brgen(CLI)
+CLI
+
+```bash
+./tool/ebmgen -i format.bgn -o format.ebm   # 定義ファイル → EBM
+./tool/ebm2go -i format.ebm -o format.go    # EBM → Go
+```
+
+ビルド方法は [Setup]({{< relref "setup" >}})、EBM と各ツールの詳細は [EBM / rebrgen]({{< relref "rebrgen/overview" >}}) を参照してください。
 
 ```mermaid
 flowchart
-brgen.json-.->|入力|brgen
-brgen-->|呼び出し|src2json
-input_file[定義ファイル]-.->|入力|src2json
-src2json-.->|読み込み|input_file[定義ファイル]
-src2json-->|AST|brgen
-brgen-->|呼び出し/AST|generator
-generator-->|生成結果|brgen
-brgen-.->|生成結果書き出し|output_file[生成ファイル]
+input_file[定義ファイル]-.->|入力|ebmgen
+ebmgen-->|呼び出し|libs2j
+libs2j-->|AST|ebmgen
+ebmgen-.->|書き出し|ebm_file[EBMファイル]
+ebm_file-.->|入力|generator[ebm2go など]
+generator-.->|生成結果書き出し|output_file[生成ファイル]
 
 ```
 
-```mermaid
-sequenceDiagram
-FileSystem ->>+ brgen: brgen.json
-brgen ->>+ src2json: 定義ファイル名+オプション(brgen.jsonに基づく)
-FileSystem ->>+ src2json: 定義ファイル読み込み
-src2json ->>+ brgen: 解析結果(AST)
-brgen ->>+ generator: 起動/AST受け渡し(brgen.jsonに基づく)
-generator ->>+ brgen: 生成結果(ソースコード)
-brgen ->>+ FileSystem :生成結果書き込み
+`libs2j` は定義ファイルのパーサー `src2json` を動的ライブラリにしたものです。
 
-```
+AST を直接変換する第1世代のジェネレーター(`json2cpp2`、`json2go` など)と、それを `brgen.json` に従って実行するドライバー `tool/brgen` もありますが、現在は積極的に開発していません。設定は [Config]({{< relref "config" >}}) を参照してください。
 
 VSCode Extension
 

@@ -1,5 +1,6 @@
 /*license*/
 #pragma once
+#include <deque>
 
 #include <cstddef>
 #include <unordered_map>
@@ -8,7 +9,44 @@
 #include "helper/defer.h"
 namespace ebm2rmw {
     // In the scratch of READ_BYTES, with the TypeKind of the target: input_pos stays.
+    // flags in the scratch of READ_BYTE and READ_BYTES
     constexpr std::uint64_t read_bytes_peek = std::uint64_t(1) << 32;
+    // the offset in the target is on the top of the stack, not in the instruction
+    constexpr std::uint64_t read_offset_on_stack = std::uint64_t(1) << 33;
+
+    // The interpreter holds every integer in 64 bits. A NOP with this flag makes the top
+    // of the stack a value of an integer type: the lower bits of the scratch are its
+    // width, and int_type_signed extends the sign of it.
+    constexpr std::uint64_t int_type_flag = std::uint64_t(1) << 32;
+    constexpr std::uint64_t int_type_signed = std::uint64_t(1) << 33;
+
+    constexpr std::uint64_t to_int_type(std::uint64_t value, std::uint64_t int_type) {
+        auto bits = int_type & 0xffffffff;
+        if (bits == 0 || bits >= 64) {
+            return value;
+        }
+        auto mask = (std::uint64_t(1) << bits) - 1;
+        value &= mask;
+        if ((int_type & int_type_signed) && (value >> (bits - 1))) {
+            value |= ~mask;
+        }
+        return value;
+    }
+
+    static_assert(to_int_type(0x0f, int_type_flag | int_type_signed | 4) == ~std::uint64_t(0));
+    static_assert(to_int_type(0x17, int_type_flag | int_type_signed | 4) == 7);
+    static_assert(to_int_type(0x1ff, int_type_flag | 8) == 0xff);
+
+    // A NOP with one of these flags:
+    // makes a vector with the elements of the array on the top of the stack
+    constexpr std::uint64_t array_to_vector_flag = std::uint64_t(1) << 34;
+    // pushes Env::byte_strings[lower 32 bits]
+    constexpr std::uint64_t push_byte_string_flag = std::uint64_t(1) << 35;
+
+    // in the scratch of a binary operation
+    constexpr std::uint64_t signed_operands = 1;     // a comparison or a right shift of signed integers
+    constexpr std::uint64_t elements_operands = 2;   // a comparison of the contents of arrays, vectors and strings
+    constexpr std::uint64_t floating_operands = 4;   // a comparison of floating point numbers
 
     struct Instruction {
         ebm::Instruction instr;
@@ -27,6 +65,9 @@ namespace ebm2rmw {
     };
 
     struct Env {
+        // of string literals; a deque, because objects point at them
+        std::deque<std::vector<std::uint8_t>> byte_strings;
+
        private:
         FunctionDecl* instructions;
 
@@ -57,6 +98,10 @@ namespace ebm2rmw {
             size_t offset = func.structs_area;
             func.structs_area += size;
             return offset;
+        }
+
+        bool has_local(ebm::StatementRef local_id) const {
+            return instructions->local_indices.contains(local_id);
         }
 
         size_t get_local(ebm::StatementRef local_id) const {

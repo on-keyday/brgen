@@ -64,6 +64,29 @@ namespace brgen::nast::backend::codec {
         return r->init;
     }
 
+    // 浮動小数の型なら、その幅 (どの腕でも浮動小数の field なら一番広い幅)。違えば 0。
+    inline std::size_t float_bits(Arena& a, Node<Type> t) {
+        t = t ? strip_wrappers(a, t) : t;
+        if (auto f = t.as_any<FloatType>()) {
+            return f.ref(a)->bit_size;
+        }
+        auto u = t.as_any<UnionType>();
+        if (!u) {
+            return 0;
+        }
+        std::size_t bits = 0;
+        for (auto& cand : u.ref(a)->candidates) {
+            if (auto f = cand.ref(a)->field) {
+                auto one = float_bits(a, f.ref(a)->type);
+                if (one == 0) {
+                    return 0;
+                }
+                bits = std::max(bits, one);
+            }
+        }
+        return bits;
+    }
+
     template <class Derived>
     struct Walker {
         Arena& a;
@@ -165,42 +188,109 @@ namespace brgen::nast::backend::codec {
             return {};
         }
 
-        // 式を評価する前に、添字が配列の中にあることを確かめる。範囲の外を読んだ時の
+        // e が、分岐の中の field を外から読む式で、それを持たない腕があるか。
+        bool may_be_absent(Node<Expr> e) {
+            if (!e.as_any<Reference>() && !e.as_any<MemberAccess>()) {
+                return false;
+            }
+            return e.ref(a)->type && lacks_member(strip_wrappers(a, e.ref(a)->type).template as_any<UnionType>());
+        }
+
+        bool lacks_member(Node<UnionType> u) {
+            if (!u) {
+                return false;
+            }
+            bool has_default = false;
+            for (auto& cand : u.ref(a)->candidates) {
+                auto f = cand.ref(a)->field;
+                if (!f || lacks_member(strip_wrappers(a, f.ref(a)->type).template as_any<UnionType>())) {
+                    return true;
+                }
+                has_default = has_default || is_default_cond(a, cand.ref(a)->cond);
+            }
+            return !has_default;
+        }
+
+        // e が浮動小数の値から整数 (か、下地のある enum) への変換なら、その値と行き先。
+        struct FloatToInt {
+            Node<Expr> value;
+            Node<IntType> to;
+        };
+        std::optional<FloatToInt> float_to_int(Node<Expr> e) {
+            Node<Arguments> args;
+            if (auto c = e.as_any<Cast>()) {
+                args = c.ref(a)->arguments;
+            }
+            else if (auto c = e.as_any<Call>()) {
+                args = c.ref(a)->arguments;  // Enum(x)
+            }
+            if (!args || args.ref(a)->arguments.size() != 1 || !e.ref(a)->type) {
+                return std::nullopt;
+            }
+            auto to = strip_wrappers(a, e.ref(a)->type);
+            if (auto en = to.template as_any<EnumType>()) {
+                auto base = en.ref(a)->base;
+                to = base && base.ref(a)->base_type ? strip_wrappers(a, base.ref(a)->base_type) : Node<Type>{};
+            }
+            else if (e.as_any<Call>()) {
+                return std::nullopt;
+            }
+            auto it = to ? to.template as_any<IntType>() : Node<IntType>{};
+            auto value = args.ref(a)->arguments[0].ref(a)->value;
+            if (!it || float_bits(a, value.ref(a)->type) == 0) {
+                return std::nullopt;
+            }
+            return FloatToInt{value, it};
+        }
+
+        // 式を評価する前に、添字が配列の中にあることと、分岐の中の field を外から読むなら
+        // それが在ること、整数にする浮動小数の値がその型に入ることを確かめる。範囲の外を読んだ時の
         // 動きは言語ごとに違う (Go は panic、TS は undefined)。&& / || / 三項の片側は、
-        // skip が真ならその側は評価しないので確かめない。式に添字が無ければ何も出さない。
+        // skip が真ならその側は評価しないので確かめない。式にどちらも無ければ何も出さない。
         // format の本体の式だけで、手書きの fn の中は見ない。
-        expected<void> check_indexes(NodeAny n, Node<Expr> skip = nullref) {
-            if (!n || n.as_any<Type>()) {
-                return {};
+        expected<void> check_reads(NodeAny n, Node<Expr> skip = nullref) {
+            if (!n || n.as_any<Type>() || n.as_any<Available>()) {
+                return {};  // available(x) は x を読まない
             }
             auto b = builder(n);
             auto either = [&](Node<Expr> l, Node<Expr> r) { return b.join(BinaryOp::logical_or, l, r, b.bool_type()); };
             auto negate = [&](Node<Expr> e) { return b.not_(e, b.bool_type()); };
             if (auto bin = n.as_any<Binary>(); bin && (bin.ref(a)->op == BinaryOp::logical_and || bin.ref(a)->op == BinaryOp::logical_or)) {
                 auto l = bin.ref(a)->left;
-                auto r = check_indexes(l, skip);
+                auto r = check_reads(l, skip);
                 if (!r) {
                     return r;
                 }
-                return check_indexes(bin.ref(a)->right, either(skip, bin.ref(a)->op == BinaryOp::logical_and ? negate(l) : l));
+                return check_reads(bin.ref(a)->right, either(skip, bin.ref(a)->op == BinaryOp::logical_and ? negate(l) : l));
             }
             if (auto c = n.as_any<Cond>()) {
                 auto cond = c.ref(a)->cond;
-                auto r = check_indexes(cond, skip);
+                auto r = check_reads(cond, skip);
                 if (r) {
-                    r = check_indexes(c.ref(a)->then, either(skip, negate(cond)));
+                    r = check_reads(c.ref(a)->then, either(skip, negate(cond)));
                 }
                 if (r) {
-                    r = check_indexes(c.ref(a)->els, either(skip, cond));
+                    r = check_reads(c.ref(a)->els, either(skip, cond));
                 }
                 return r;
             }
             expected<void> r;
             traverse(a, n, [&](NodeAny child) {
                 if (r) {
-                    r = check_indexes(child, skip);
+                    r = check_reads(child, skip);
                 }
             });
+            if (auto e = n.as_any<Expr>(); r && e && may_be_absent(e)) {
+                if (auto ok = d().member_is_present(e)) {
+                    return d().emit_statement(b.assert_(either(skip, ok)));
+                }
+            }
+            if (auto e = n.as_any<Expr>(); r && e) {
+                if (auto conv = float_to_int(e)) {
+                    auto ok = d().float_fits(conv->value, conv->to);
+                    return ok ? d().emit_statement(b.assert_(either(skip, ok))) : r;
+                }
+            }
             auto ix = n.as_any<Index>();
             if (!r || !ix) {
                 return r;
@@ -231,18 +321,18 @@ namespace brgen::nast::backend::codec {
             return d().emit_statement(b.assert_(either(skip, ok)));
         }
 
-        // field の型の長さ、部分範囲の長さ、期待値の中の添字。
-        expected<void> check_field_indexes(Node<Field> f) {
+        // field の型の長さ、部分範囲の長さ、期待値の中の、添字と分岐の中の field。
+        expected<void> check_field_reads(Node<Field> f) {
             if (!current_fn.empty()) {
                 return {};
             }
-            auto r = check_indexes(lowering::subrange_length(lc, f));
+            auto r = check_reads(lowering::subrange_length(lc, f));
             auto type = strip_wrappers(a, f.ref(a)->type);
             while (auto arr = r ? type.template as_any<ArrayType>() : Node<ArrayType>{}) {
-                r = check_indexes(arr.ref(a)->length);
+                r = check_reads(arr.ref(a)->length);
                 type = strip_wrappers(a, arr.ref(a)->element_type);
             }
-            return r ? check_indexes(field_args(a, f).expected) : r;
+            return r ? check_reads(field_args(a, f).expected) : r;
         }
 
         // 文を codec_role (nodes.json が正本、nodegen が全ノードに付いていることを
@@ -259,7 +349,7 @@ namespace brgen::nast::backend::codec {
                 case CodecRole::check:
                 case CodecRole::error:
                     if (current_fn.empty()) {
-                        auto r = check_indexes(s);
+                        auto r = check_reads(s);
                         if (!r) {
                             return r;
                         }
@@ -282,11 +372,11 @@ namespace brgen::nast::backend::codec {
                     }
                     return d().emit_statement(s);
                 case CodecRole::loop:
-                    return unexpect_loc_error(s, "{} in a format body is not supported yet", to_string(s.type()));
+                    return unexpect_loc_error(s, "{} in a format body is not supported yet", kind_text(s.type()));
                 case CodecRole::not_statement:
                     break;
             }
-            return unexpect_loc_error(s, "{} cannot stand as a statement", to_string(s.type()));
+            return unexpect_loc_error(s, "{} cannot stand as a statement", kind_text(s.type()));
         }
 
         // --- field の振り分け ------------------------------------------------
@@ -299,7 +389,7 @@ namespace brgen::nast::backend::codec {
             current_field = f;
             auto r = expected<void>{};
             for (auto s : lowering::state_assignments(lc, f)) {
-                r = check_indexes(s);
+                r = check_reads(s);
                 if (r) {
                     r = d().emit_statement(s);
                 }
@@ -345,6 +435,9 @@ namespace brgen::nast::backend::codec {
             if (auto e = type.template as_any<EnumType>()) {
                 type = strip_wrappers(a, e.ref(a)->base.ref(a)->base_type);
             }
+            if (auto fl = type.template as_any<FloatType>()) {
+                return d().float_width_check(f, lowering::field_ref(lc, f), depth, fl.ref(a)->bit_size);
+            }
             auto it = type.template as_any<IntType>();
             if (!it) {
                 return {};
@@ -356,7 +449,7 @@ namespace brgen::nast::backend::codec {
             if (decode && consumed.contains(f.id())) {
                 return {};
             }
-            auto checked = check_field_indexes(f);
+            auto checked = check_field_reads(f);
             if (!checked) {
                 return checked;
             }
@@ -441,7 +534,7 @@ namespace brgen::nast::backend::codec {
                 }
                 return d().scalar(f, *shape, target_of(f));
             }
-            return unexpect_loc_error(f, "field of type {} is not supported yet", to_string(type.type()));
+            return unexpect_loc_error(f, "field of type {} is not supported yet", kind_text(type.type()));
         }
 
         // 書き先。名前のある field は field_ref、無い field は Derived が局所変数を作る。
@@ -483,6 +576,9 @@ namespace brgen::nast::backend::codec {
         // 要素を 1 つずつ読み書きする。
         bool by_element(Node<ArrayType> arr) {
             auto elem = strip_wrappers(a, arr.ref(a)->element_type);
+            if (strip_arrays(a, elem).template as_any<FloatType>()) {
+                return true;  // 要素ごとの読み書きは scalar の口が綴る
+            }
             return elem.template as_any<ArrayType>() && (has_format_element(elem) || !lowering::byte_width(lc, arr.ref(a)->element_type));
         }
 
@@ -557,11 +653,11 @@ namespace brgen::nast::backend::codec {
             auto width = lowering::byte_width(lc, arr.ref(a)->element_type);
             if (by_element(arr)) {
                 if (named_args(f) || args.positional) {
-                    return unexpect_loc_error(f, "array of arrays with arguments");
+                    return unexpect_loc_error(f, "array of arrays or of floating point numbers with arguments");
                 }
                 auto target = target_of(f);
                 if (!target) {
-                    return unexpect_loc_error(f, "unnamed array of arrays");
+                    return unexpect_loc_error(f, "unnamed array of arrays or of floating point numbers");
                 }
                 return d().array_elements(f, arr, target, 0);
             }
@@ -1127,7 +1223,7 @@ namespace brgen::nast::backend::codec {
                 case CodecRole::not_statement:
                     break;
             }
-            return unexpect_loc_error(s, "{} cannot stand as a statement", to_string(s.type()));
+            return unexpect_loc_error(s, "{} cannot stand as a statement", kind_text(s.type()));
         }
 
         expected<void> fn_branch(Node<ConditionalExpr> c) {
@@ -1193,7 +1289,7 @@ namespace brgen::nast::backend::codec {
                 body = range.ref(a)->body;
             }
             else {
-                return unexpect_loc_error(s, "{} is not a known loop", to_string(s.type()));
+                return unexpect_loc_error(s, "{} is not a known loop", kind_text(s.type()));
             }
             auto body_r = fn_body(body);
             if (!body_r) {
@@ -1274,7 +1370,7 @@ namespace brgen::nast::backend::codec {
 
         expected<void> branch(Node<ConditionalExpr> cond) {
             if (lowering::is_trial_match(a, cond)) {
-                return unexpect_loc_error(cond, "trial match (several default arms) is not supported yet");
+                return unexpect_loc_error(cond, "a match with several default cases is not supported yet");
             }
             auto original = cond;
             for (std::size_t i = 0; i < layout.routed.size(); i++) {
@@ -1301,7 +1397,7 @@ namespace brgen::nast::backend::codec {
                     if (!cs || is_default_cond(a, cs.ref(a)->condition)) {
                         break;
                     }
-                    auto r = check_indexes(cs.ref(a)->condition, skip);
+                    auto r = check_reads(cs.ref(a)->condition, skip);
                     if (!r) {
                         return r;
                     }

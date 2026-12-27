@@ -1,0 +1,13 @@
+# The function of a format that writes a field of a bit group, called by the "calls" of an input of
+# unictest (docs/unictest_accessor.md): the bits next to the field do not change.
+format CallBits:
+    hi :u4
+    mid :u8
+    lo :u4
+
+    # false for a value of more than 8 bits
+    fn put_mid(v :u16) -> bool:
+        if v > 0xff:
+            return false
+        mid = u8(v)
+        return true

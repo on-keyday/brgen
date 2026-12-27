@@ -1,0 +1,25 @@
+format Lists:
+    n :u8
+    big :[n]f32
+    fixed :[2]fl64
+    nested :[2][2]f32
+    rest :[..]f64
+
+# The result of f32 is f32: it is rounded after each operator.
+format Arithmetic:
+    a :f32
+    b :f32
+    k :u8
+    if k == 0:
+        sum :f32
+        sum == a + b
+        difference :f32
+        difference == a - b
+        product :f32
+        product == a * b
+        quotient :f32
+        quotient == a / b
+    else:
+        c := a * a + b * b
+        twice :f32
+        twice == c - -b

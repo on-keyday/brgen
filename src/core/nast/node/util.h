@@ -247,6 +247,24 @@ namespace brgen::nast {
         visit(visit, body);
     }
 
+    // 利用者に見せる文での node の種類。型の名前 (`BitCast`) は内部の物なので、語に分ける。
+    inline std::string kind_text(NodeType t) {
+        if (t == NodeType::IdentType) {
+            return "a type name that is not known";
+        }
+        std::string out;
+        for (char ch : std::string_view(to_string(t))) {
+            if (ch >= 'A' && ch <= 'Z') {
+                if (!out.empty()) {
+                    out += ' ';
+                }
+                ch = char(ch - 'A' + 'a');
+            }
+            out += ch;
+        }
+        return out;
+    }
+
     // 括弧を剥がす。綴りの都合で付いているだけなので、式の中身で分岐する
     // 側は剥がしてから見る。
     inline Node<Expr> strip_paren(Arena& a, Node<Expr> e) {

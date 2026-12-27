@@ -22,10 +22,12 @@
 #include "../codegen.hpp"
 #include "ebm/extended_binary_module.hpp"
 #include <ebmcodegen/stub/ops_macros.hpp>
+#include "int_type.hpp"
 DEFINE_VISITOR(Expression_UNARY_OP) {
     using namespace CODEGEN_NAMESPACE;
     /*here to write the hook*/
     MAYBE(operand, ctx.visit(ctx.operand));
+    extend_sign(ctx, ctx.operand);
     auto str_repr = std::format("({} {})", to_string(ctx.uop), operand.str_repr);
     auto op = UnaryOp_to_OpCode(ctx.uop);
     if (op == ebm::OpCode::NOP) {

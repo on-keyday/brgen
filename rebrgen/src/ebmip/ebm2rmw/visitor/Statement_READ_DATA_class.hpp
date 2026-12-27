@@ -55,22 +55,44 @@ DEFINE_VISITOR(Statement_READ_DATA) {
                     lowered->lowering_type == ebm::LoweringIOType::STRING_FOR_EACH)) {
         return ctx.visit(lowered->io_statement.id);
     }
-    if (ctx.read_data.size.unit == ebm::SizeUnit::BYTE_FIXED &&
-        ctx.read_data.size.size()->value() == 1) {
+    // The place in the target where the bytes go: a constant, or a value on the stack.
+    auto put_offset = [&](ebm::Instruction& instr, std::uint64_t& scratch) -> expected<void> {
+        auto offset = ctx.read_data.attribute.has_offset() ? ctx.read_data.offset() : nullptr;
+        if (!offset) {
+            instr.offset(ebm::Varint{});
+            return {};
+        }
+        if (auto value = offset->size()) {
+            instr.offset(*value);
+            return {};
+        }
+        auto ref = offset->ref();
+        if (!ref) {
+            return unexpect_error("Offset of READ_DATA has neither a constant nor an expression");
+        }
+        MAYBE(offset_expr, ctx.visit(*ref));
+        instr.offset(ebm::Varint{});
+        scratch |= read_offset_on_stack;
+        return {};
+    };
+    // A format of one byte, or an array of one such format, is not a byte: its own
+    // decode has the fields and the checks.
+    auto kind = ctx.get_kind(ctx.read_data.data_type);
+    const bool is_one_byte = ctx.read_data.size.unit == ebm::SizeUnit::BYTE_FIXED &&
+                             ctx.read_data.size.size()->value() == 1 &&
+                             (kind == ebm::TypeKind::UINT || kind == ebm::TypeKind::INT || kind == ebm::TypeKind::ENUM ||
+                              kind == ebm::TypeKind::BOOL || is_bytes_type(ctx, ctx.read_data.data_type));
+    if (is_one_byte) {
         auto current_lvalue = ctx.config().is_lvalue;
         ctx.config().is_lvalue = true;
         MAYBE(target, ctx.visit(ctx.read_data.target));
         ctx.config().is_lvalue = current_lvalue;
         ebm::Instruction instr;
         instr.op = ebm::OpCode::READ_BYTE;
-        ebm::Varint offset;
-        if (auto offset_var = ctx.read_data.offset()) {
-            MAYBE(offset_expr, offset_var->size());
-            offset = offset_expr;
-        }
-        instr.offset(offset);
+        std::uint64_t scratch = ctx.read_data.attribute.is_peek() ? read_bytes_peek : 0;
+        MAYBE_VOID(offset_ok, put_offset(instr, scratch));
         std::string str_repr = std::format("{} = read_byte()", target.str_repr);
-        ctx.config().env.add_instruction(instr, str_repr);
+        ctx.config().env.add_instruction(instr, str_repr, scratch);
         return Result{.str_repr = str_repr};
     }
     auto is_bytes = is_bytes_type(ctx, ctx.read_data.data_type);
@@ -97,19 +119,12 @@ DEFINE_VISITOR(Statement_READ_DATA) {
             MAYBE(size_expr, ctx.visit(*ref));
             str_repr = std::format("read_bytes({}, {})", target.str_repr, size_expr.str_repr);
         }
-        auto offset = ctx.read_data.attribute.has_offset() ? ctx.read_data.offset() : nullptr;
-        if (offset) {
-            auto value = offset->size();
-            if (!value) {
-                return unexpect_error("Offset expression must be an integer literal");
-            }
-            instr.offset(*value);
-        }
         instr.imm(imm);
-        size_t read_target = is_bytes == BytesType::array ? size_t(ebm::TypeKind::ARRAY) : size_t(ebm::TypeKind::VECTOR);
+        std::uint64_t read_target = is_bytes == BytesType::array ? size_t(ebm::TypeKind::ARRAY) : size_t(ebm::TypeKind::VECTOR);
         if (ctx.read_data.attribute.is_peek()) {
             read_target |= read_bytes_peek;
         }
+        MAYBE_VOID(offset_ok, put_offset(instr, read_target));
         ctx.config().env.add_instruction(instr, str_repr, read_target);
         return Result{.str_repr = str_repr};
     }

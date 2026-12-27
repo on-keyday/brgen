@@ -41,6 +41,12 @@ DEFINE_VISITOR(Expression_TYPE_CAST) {
         MAYBE(source_expr_str, ctx.visit(extension->source));
         return CODE(std::format("((((({1}) as u{0}) << {2}) as i{0}) >> {2})", extension->storage, source_expr_str.to_string(), extension->shift()));
     }
+    if (const auto mask = mask_of_cast(ctx)) {
+        auto call = ctx.type_cast_desc.cast_call();
+        MAYBE(value, ctx.visit(call ? call->id : ctx.type_cast_desc.source_expr));
+        MAYBE(type, ctx.visit(ctx.type));
+        return CODE("((", value.to_writer(), " & ", std::to_string(*mask), ") as ", type.to_writer(), ")");
+    }
     auto source_expr = ctx.type_cast_desc.source_expr;
     auto from_type = ctx.type_cast_desc.from_type;
     auto cast_kind = ctx.type_cast_desc.cast_kind;
@@ -57,6 +63,9 @@ DEFINE_VISITOR(Expression_TYPE_CAST) {
     }
     MAYBE(target_type_str, ctx.visit(ctx.type));
     MAYBE(float_bits, float_field_bits(ctx));
+    if (float_bits && float_bits->bits == 16) {
+        return CODE(float_bits->to_float ? "brgen_f16_to_f32(" : "brgen_f32_to_f16(", source_expr_str.to_writer(), ")");
+    }
     if (float_bits) {
         if (float_bits->to_float) {
             return CODE(target_type_str.to_writer(), "::from_bits(", source_expr_str.to_writer(), ")");

@@ -1,7 +1,10 @@
 /*license*/
 #pragma once
+#include <bit>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <memory>
 #include <type_traits>
 #include <unordered_map>
@@ -376,6 +379,61 @@ namespace ebm2rmw {
             return {};
         }
 
+        // the bytes of the elements of an array, a vector or a string literal
+        ebmgen::expected<futils::view::wvec> elements_of(InitialContext& ctx, Value& value) {
+            value.unref();
+            auto obj = std::get_if<ObjectRef>(&value.value);
+            if (!obj) {
+                return ebmgen::unexpect_error("the operand is not an array, a vector or a string");
+            }
+            if (is_nil(obj->type) || ctx.get_kind(obj->type) != ebm::TypeKind::VECTOR) {
+                return obj->raw_object;
+            }
+            MAYBE(index, decode_uint64(*obj));
+            if (index == 0) {  // no element was added
+                return futils::view::wvec{};
+            }
+            if (index > bytes_arena.size()) {
+                return ebmgen::unexpect_error("invalid vector index: {} (out of {})", index - 1, bytes_arena.size());
+            }
+            return futils::view::wvec(bytes_arena[index - 1]);
+        }
+
+        static double half_to_double(std::uint16_t bits) {
+            const int exponent = (bits >> 10) & 0x1f;
+            const double fraction = bits & 0x3ff;
+            double magnitude = 0;
+            if (exponent == 0x1f) {
+                magnitude = fraction == 0 ? std::numeric_limits<double>::infinity() : std::numeric_limits<double>::quiet_NaN();
+            }
+            else if (exponent == 0) {
+                magnitude = std::ldexp(fraction, -24);  // zero or subnormal
+            }
+            else {
+                magnitude = std::ldexp(1024 + fraction, exponent - 25);
+            }
+            return (bits & 0x8000) ? -magnitude : magnitude;
+        }
+
+        static ebmgen::expected<double> floating_of(Value& value) {
+            value.unref();
+            auto obj = std::get_if<ObjectRef>(&value.value);
+            if (!obj) {
+                return ebmgen::unexpect_error("the operand is not a floating point field");
+            }
+            MAYBE(bits, decode_uint64(*obj));
+            switch (obj->raw_object.size()) {
+                case 2:
+                    return half_to_double(std::uint16_t(bits));
+                case 4:
+                    return std::bit_cast<float>(std::uint32_t(bits));
+                case 8:
+                    return std::bit_cast<double>(bits);
+                default:
+                    return ebmgen::unexpect_error("unsupported size of a floating point number: {}", obj->raw_object.size());
+            }
+        }
+
        private:
         std::vector<std::shared_ptr<StackFrame>> frame_pool;
 
@@ -706,6 +764,26 @@ namespace ebm2rmw {
                     auto right = stack_pop();
                     auto left = stack_pop();
                     auto r = [&]() -> ebmgen::expected<void> {
+                        if (instr.scratch & elements_operands) {
+                            MAYBE(l, elements_of(ctx, left));
+                            MAYBE(r, elements_of(ctx, right));
+                            const bool same = l.size() == r.size() && std::equal(l.begin(), l.end(), r.begin());
+                            stack_push(Value{std::uint64_t(same == (*bop == ebm::BinaryOp::equal))});
+                            return {};
+                        }
+                        if (instr.scratch & floating_operands) {
+                            MAYBE(l, floating_of(left));
+                            MAYBE(r, floating_of(right));
+                            using enum ebm::BinaryOp;
+                            const bool result = *bop == equal        ? l == r
+                                                : *bop == not_equal  ? l != r
+                                                : *bop == less       ? l < r
+                                                : *bop == less_or_eq ? l <= r
+                                                : *bop == greater    ? l > r
+                                                                     : l >= r;
+                            stack_push(Value{std::uint64_t(result)});
+                            return {};
+                        }
                         APPLY_BINARY_OP(*bop, [&](auto&& op) -> ebmgen::expected<void> {
                             right.as_int();
                             left.as_int();
@@ -714,6 +792,17 @@ namespace ebm2rmw {
                             }
                             auto lval = std::get<std::uint64_t>(left.value);
                             auto rval = std::get<std::uint64_t>(right.value);
+                            if (instr.scratch & signed_operands) {
+                                using enum ebm::BinaryOp;
+                                if (*bop == less || *bop == less_or_eq || *bop == greater || *bop == greater_or_eq) {
+                                    stack_push(Value{std::uint64_t(op(std::int64_t(lval), std::int64_t(rval)))});
+                                    return ebmgen::expected<void>{};
+                                }
+                                if (*bop == right_shift) {
+                                    stack_push(Value{std::uint64_t(op(std::int64_t(lval), rval))});
+                                    return ebmgen::expected<void>{};
+                                }
+                            }
                             auto result = op(lval, rval);
                             stack_push(Value{result});
                             return ebmgen::expected<void>{};
@@ -746,8 +835,52 @@ namespace ebm2rmw {
                     ip++;
                     continue;
                 }
+                // the place in the target of READ_BYTE and READ_BYTES
+                auto read_offset = [&]() -> ebmgen::expected<std::size_t> {
+                    if (!(instr.scratch & read_offset_on_stack)) {
+                        auto offset = instr.instr.offset();
+                        return offset ? std::size_t(offset->value()) : 0;
+                    }
+                    if (stack.empty()) [[unlikely]] {
+                        return ebmgen::unexpect_error("stack underflow on the offset of a read");
+                    }
+                    auto offset = stack_pop();
+                    offset.as_int();
+                    if (!std::holds_alternative<std::uint64_t>(offset.value)) [[unlikely]] {
+                        return ebmgen::unexpect_error("the offset of a read is not an integer");
+                    }
+                    return std::size_t(std::get<std::uint64_t>(offset.value));
+                };
                 switch (instr.instr.op) {
                     case ebm::OpCode::NOP:
+                        if (instr.scratch & push_byte_string_flag) {
+                            auto& bytes = env.byte_strings[instr.scratch & 0xffffffff];
+                            stack_push(Value{ObjectRef(ebm::TypeRef{}, futils::view::wvec(bytes))});
+                        }
+                        if (instr.scratch & array_to_vector_flag) {
+                            if (stack.empty()) [[unlikely]] {
+                                return ebmgen::unexpect_error("stack underflow on a cast to a vector");
+                            }
+                            auto array = stack_pop();
+                            MAYBE(elements, elements_of(ctx, array));
+                            bytes_arena.emplace_back(elements.begin(), elements.end());
+                            auto index = bytes_arena.size();  // 1-based index
+                            // the arena keeps the place of the index too: its buffers do not move
+                            ObjectRef vector(instr.type_info, futils::view::wvec(bytes_arena.emplace_back(pointer_size)));
+                            MAYBE_VOID(encoded, encode_uint64(vector, index, pointer_size));
+                            stack_push(Value{vector});
+                        }
+                        if (instr.scratch & int_type_flag) {
+                            if (stack.empty()) [[unlikely]] {
+                                return ebmgen::unexpect_error("stack underflow on a cast to an integer type");
+                            }
+                            auto value = stack_pop();
+                            value.as_int();
+                            if (!std::holds_alternative<std::uint64_t>(value.value)) [[unlikely]] {
+                                return ebmgen::unexpect_error("a cast to an integer type needs an integer: {}", instr.str_repr);
+                            }
+                            stack_push(Value{to_int_type(std::get<std::uint64_t>(value.value), instr.scratch)});
+                        }
                         break;
                     case ebm::OpCode::PUSH_SUB_INPUT: {
                         if (stack.empty()) {
@@ -950,7 +1083,7 @@ namespace ebm2rmw {
                             return ebmgen::unexpect_error("stack underflow on ASSERT");
                         }
                         auto cond = stack_pop();
-                        cond.unref();
+                        cond.as_int();  // a bool field is a reference to its byte
                         if (!std::holds_alternative<std::uint64_t>(cond.value)) {
                             return ebmgen::unexpect_error("ASSERT condition is not an integer");
                         }
@@ -1091,7 +1224,7 @@ namespace ebm2rmw {
                         if (stack.empty()) [[unlikely]] {
                             return ebmgen::unexpect_error("stack underflow on READ_BYTE");
                         }
-                        MAYBE(offset, instr.instr.offset());
+                        MAYBE(offset, read_offset());
                         if (input_pos >= input.size()) [[unlikely]] {
                             return ebmgen::unexpect_error("READ_BYTE: end of input (pos={}, size={})", input_pos, input.size());
                         }
@@ -1101,16 +1234,16 @@ namespace ebm2rmw {
                             auto& inner = **ref;
                             if (auto obj = std::get_if<ObjectRef>(&inner.value)) {
                                 // underlying is ObjectRef: write byte into the object buffer
-                                if (obj->raw_object.size() < offset.value() + 1) [[unlikely]] {
+                                if (obj->raw_object.size() < offset + 1) [[unlikely]] {
                                     return ebmgen::unexpect_error("READ_BYTE target array is too small");
                                 }
-                                obj->raw_object[offset.value()] = input[input_pos];
+                                obj->raw_object[offset] = input[input_pos];
                             }
                             else {
                                 // underlying is uint64_t or similar: store byte as integer
                                 inner.value = static_cast<std::uint64_t>(static_cast<unsigned char>(input[input_pos]));
                             }
-                            input_pos += 1;
+                            input_pos += instr.scratch & read_bytes_peek ? 0 : 1;
                             break;
                         }
                         target.unref();
@@ -1118,15 +1251,16 @@ namespace ebm2rmw {
                             return ebmgen::unexpect_error("READ_BYTE target is not an object");
                         }
                         auto& arr = std::get<ObjectRef>(target.value);
-                        if (arr.raw_object.size() < offset.value() + 1) [[unlikely]] {
+                        if (arr.raw_object.size() < offset + 1) [[unlikely]] {
                             return ebmgen::unexpect_error("READ_BYTE target array is too small");
                         }
-                        arr.raw_object[offset.value()] = input[input_pos];
-                        input_pos += 1;
+                        arr.raw_object[offset] = input[input_pos];
+                        input_pos += instr.scratch & read_bytes_peek ? 0 : 1;
                         break;
                     }
                     case ebm::OpCode::READ_BYTES: {
                         MAYBE(imm, instr.instr.imm());
+                        MAYBE(offset_value, read_offset());
                         std::size_t size = 0;
                         if (auto static_size = imm.size()) {
                             size = static_size->value();
@@ -1145,13 +1279,8 @@ namespace ebm2rmw {
                         if (stack.empty()) [[unlikely]] {
                             return ebmgen::unexpect_error("stack underflow on READ_BYTES target");
                         }
-                        size_t offset_value = 0;
-                        auto offset = instr.instr.offset();
-                        if (offset) {
-                            offset_value = offset->value();
-                        }
                         auto target = stack_pop();
-                        auto kind = ebm::TypeKind(instr.scratch & ~read_bytes_peek);
+                        auto kind = ebm::TypeKind(instr.scratch & ~(read_bytes_peek | read_offset_on_stack));
                         target.unref();
                         if (!std::holds_alternative<ObjectRef>(target.value)) [[unlikely]] {
                             return ebmgen::unexpect_error("READ_BYTES target is not an object");
@@ -1201,8 +1330,14 @@ namespace ebm2rmw {
                         break;
                     }
                     case ebm::OpCode::CALL_GETTER: {
-                        if (stack.empty()) {
+                        // the object, then the state variables (scratch: how many)
+                        if (stack.size() < instr.scratch + 1) {
                             return ebmgen::unexpect_error("stack underflow on CALL_GETTER");
+                        }
+                        std::vector<Value> state_params(instr.scratch);
+                        for (size_t i = state_params.size(); i > 0; i--) {
+                            state_params[i - 1] = stack_pop();
+                            state_params[i - 1].unref();
                         }
                         auto obj_val = stack_pop();
                         obj_val.unref();
@@ -1214,12 +1349,16 @@ namespace ebm2rmw {
                         const auto frame = new_frame(no_error);
                         auto& new_this = *call_stack.back();
                         new_this.self = std::get<ObjectRef>(obj_val.value);
+                        new_this.params = std::move(state_params);
                         size_t func_ip = 0;
                         MAYBE_VOID(r, interpret_impl(ctx, func_ip));
                         no_error = true;
                         break;
                     }
                     case ebm::OpCode::LOAD_PARAM: {
+                        if (instr.scratch >= params.size()) {
+                            return ebmgen::unexpect_error("parameter {} was not passed to the function", instr.str_repr);
+                        }
                         stack_push(Value{params[instr.scratch]});
                         break;
                     }
@@ -1316,7 +1455,7 @@ namespace ebm2rmw {
                             return ebmgen::unexpect_error("stack underflow on JUMP_IF_FALSE");
                         }
                         auto cond = stack_pop();
-                        cond.unref();
+                        cond.as_int();  // a bool field is a reference to its byte
                         if (!std::holds_alternative<std::uint64_t>(cond.value)) {
                             return ebmgen::unexpect_error("JUMP_IF_FALSE condition is not an integer");
                         }

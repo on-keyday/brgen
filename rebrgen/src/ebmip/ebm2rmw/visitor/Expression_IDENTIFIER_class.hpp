@@ -26,6 +26,16 @@ DEFINE_VISITOR(Expression_IDENTIFIER) {
     /*here to write the hook*/
     auto ident = ctx.identifier(ctx.id);
     if (ctx.is(ebm::StatementKind::VARIABLE_DECL, ctx.id)) {
+        if (!ctx.config().env.has_local(from_weak(ctx.id))) {
+            // A constant of the program or of a format is not declared in this function:
+            // push its value here.
+            MAYBE(var_decl, ctx.get_field<"var_decl">(ctx.id));
+            if (var_decl.decl_kind() != ebm::VariableDeclKind::CONSTANT) {
+                return ebmgen::unexpect_error("variable {} is not declared in this function", ident);
+            }
+            MAYBE(value, ctx.visit(var_decl.initial_value));
+            return Result{.str_repr = std::move(ident)};
+        }
         ebm::Instruction instr;
         instr.op = ctx.config().is_lvalue ? ebm::OpCode::LOAD_LOCAL_REF : ebm::OpCode::LOAD_LOCAL;
         instr.reg(ebm::RegisterIndex{.index = from_weak(ctx.id)});
@@ -41,6 +51,10 @@ DEFINE_VISITOR(Expression_IDENTIFIER) {
         auto offset = ctx.config().env.get_param(from_weak(ctx.id));
         ctx.config().env.add_instruction(instr, ident, offset);
         return Result{.str_repr = std::move(ident)};
+    }
+    if (auto member = ctx.get_field<"enum_member_decl">(ctx.id)) {
+        // a member whose value is another member
+        return ctx.visit(member->value);
     }
     auto kind = ctx.get_kind(ctx.id);
     return ebmgen::unexpect_error("identifier does not refer to a variable declaration: {}", kind ? to_string(*kind) : "unknown");

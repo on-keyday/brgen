@@ -1,0 +1,8 @@
+# "Timestamp extension type": the timestamp extension (ext type -1): timestamp 32, timestamp 64, timestamp 96
+96  # array of 6
+d6 ff 00 00 00 00  # Timestamp(seconds=0, nanoseconds=0)
+d6 ff ff ff ff ff  # Timestamp(seconds=4294967295, nanoseconds=0)
+d7 ff ee 6b 27 fc ff ff ff ff  # Timestamp(seconds=4294967295, nanoseconds=999999999)
+d7 ff 00 00 00 07 ff ff ff ff  # Timestamp(seconds=17179869183, nanoseconds=1)
+c7 0c ff 3b 9a c9 ff ff ff ff ff ff ff ff ff  # Timestamp(seconds=-1, nanoseconds=999999999)
+c7 0c ff 00 00 00 00 00 00 00 04 00 00 00 00  # Timestamp(seconds=17179869184, nanoseconds=0)

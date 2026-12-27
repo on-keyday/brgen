@@ -1,0 +1,6 @@
+# the reserved bytes are not 0000H: they shall not be used or decoded (PS3.5 7.1.2)
+0200 0100 # tag (0002,0001)
+4f42 # VR OB
+3412 # reserved
+02000000 # value length 2
+0001 # value

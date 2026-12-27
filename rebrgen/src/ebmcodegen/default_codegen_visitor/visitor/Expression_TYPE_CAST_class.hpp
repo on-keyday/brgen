@@ -36,6 +36,14 @@ DEFINE_VISITOR(Expression_TYPE_CAST) {
 
     CodeWriter w;
 
+    if (const auto mask = mask_of_cast(ctx)) {
+        auto call = ctx.type_cast_desc.cast_call();
+        MAYBE(source, ctx.visit(call ? call->id : ctx.type_cast_desc.source_expr));
+        MAYBE(type, ctx.visit(ctx.type));
+        const bool is_function = ctx.config().func_style_cast;
+        return CODE(is_function ? "" : "(", type.to_writer(), is_function ? "(" : ")(", source.to_writer(), " & ", std::to_string(*mask), ")");
+    }
+
     if (auto lw = ctx.type_cast_desc.cast_call()) {
         MAYBE(cast_call, ctx.visit(lw->id));
         // FUNCTION_CAST returns whatever the underlying method returns

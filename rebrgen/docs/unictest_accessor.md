@@ -38,6 +38,8 @@ accessor の確認は、同じ入力でゲッターとセッターを呼ぶ。�
   - `no getter`、`no setter`
   - `no name in the .bgn`: 名前の無い field (ADR 0044 で利用者向けでない物)。定数か、予約の bit
 - 写した数が 0 の時は、`ok` ではなく `skipped` (`nothing copied`) にする。
+- field の無い arm: encode はその arm について何も書かず、tag だけで決まる。そのため、union が未設定の新しい object でも、tag を入れれば encode できる (ebmgen はこの arm に encode の INIT_CHECK を出さない)。
+  - 失う物: 値を入れた後で tag を field の無い arm に変えると、残った別の arm の値は黙って捨てられる (encode に書かれず、tag を先に見るゲッターからも見えない)。
 
 ## 手書きの呼び出し (`calls`)
 
@@ -54,7 +56,7 @@ accessor の確認は、同じ入力でゲッターとセッターを呼ぶ。�
 - `expect_hex`: 呼んだ後の encode の bytes。
 - `"expect": "unchanged"`: 呼ぶ前と同じ bytes である事。範囲の外で false を返す時に、何も変わらない事を見る。
 - 引数は整数か bool の関数だけを呼べる。関数の一覧と引数の型は test info の `methods` にある。
-- 上限ちょうど、1 つ上、隣の bit を壊さない事は、それぞれ別の呼び出しとして書く (例: `src/test/accessor_calls.bgn`)。
+- 上限ちょうど、1 つ上、隣の bit を壊さない事は、それぞれ別の呼び出しとして書く (例: `src/test/accessor_calls.bgn` と `src/test/accessor_calls_bits.bgn`)。
 - `calls` の無い入力は、今までどおり。
 - 結果は同じ行の `calls=<通った数>/<数>` に出し、通らなかった物があれば `fail` にする。
 
@@ -73,7 +75,7 @@ UNICTEST_ACCESSOR: ok|fail|unsupported|skipped: <理由> | copied=N absent=M ski
   - セッターが失敗した。
   - `b` の encode が失敗した。
   - bytes が違った。この時は、写さなかった項目の理由も一緒に出す。
-  - Python では、`a` にある arm を `b` で選ぶセッターが無かった時も fail (`no setter selects the arm ...`)。
+  - Python では、`a` にある arm を `b` で選ぶセッターが無かった時も fail (`the copy has no arm ...`)。field の無い arm は、選ばなくてよい (下)。
 - Rust で accessor の code が compile できない時は、accessor の code を抜いて建て直す。元の確認はそのまま行い、`fail: compile: <最初の error の行>` を出す。
 - `UNICTEST_ACCESSOR=0` で accessor の確認を切る。Rust では accessor の code も入れない。時間の比較に使う。
 

@@ -1,0 +1,6 @@
+# WebSocket frame with opcode 0x3, reserved for further non-control frames:
+# rejected, if an unknown opcode is received, the receiving endpoint MUST _Fail the WebSocket Connection_ (RFC 6455 5.2)
+8 # FIN=true, RSV1-RSV3=false
+3 # reserved opcode
+05 # Mask=false, PayloadLength=5
+68 65 6c 6c 6f # payload

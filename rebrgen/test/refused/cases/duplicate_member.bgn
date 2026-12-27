@@ -1,0 +1,5 @@
+# a function with the name of a field
+format A:
+    x :u8
+    fn x() -> u8:
+        return 1

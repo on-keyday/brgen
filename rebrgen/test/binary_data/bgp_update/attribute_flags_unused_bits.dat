@@ -1,0 +1,13 @@
+# BGP UPDATE message with an ORIGIN attribute whose unused lower-order four bits of the Attribute Flags are set:
+# they MUST be ignored when received (RFC 4271 4.3)
+FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF # marker
+00 1B # length = 27 (19 header + 8 body)
+02    # type = UPDATE
+00 00 # Withdrawn Routes Length = 0
+00 04 # Total Path Attribute Length = 4
+# PathAttribute: ORIGIN
+4F # optional=0 transitive=1 partial=0 extended=0, unused bits 1111
+01 # code = ORIGIN
+01 # len (u8)
+00 # Origin.IGP
+# no NLRI

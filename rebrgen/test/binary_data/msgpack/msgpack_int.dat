@@ -1,0 +1,13 @@
+# the int format family: the ends of each type
+9b  # array of 11
+cc 80  # 128
+cc ff  # 255
+cd ff ff  # 65535
+ce ff ff ff ff  # 4294967295
+cf ff ff ff ff ff ff ff ff  # 18446744073709551615
+d0 df  # -33
+d0 80  # -128
+d1 80 00  # -32768
+d2 80 00 00 00  # -2147483648
+d3 80 00 00 00 00 00 00 00  # -9223372036854775808
+d3 7f ff ff ff ff ff ff ff  # 9223372036854775807

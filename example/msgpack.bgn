@@ -1,9 +1,25 @@
+# MessagePack specification: https://github.com/msgpack/msgpack/blob/master/spec.md
+# The names in quotes are the titles of its sections.
 
+# "Overview" of "Formats": the first byte
 enum Type:
     :u8
+    # 0x00 ..= 0x7f: positive fixint
+    # 0x80 ..= 0x8f: fixmap
+    # 0x90 ..= 0x9f: fixarray
+    # 0xa0 ..= 0xbf: fixstr
     nil = 0xc0
-    true_ = 0xc3
+    # 0xc1: never used
     false_ = 0xc2
+    true_ = 0xc3
+    bin8 = 0xc4
+    bin16 = 0xc5
+    bin32 = 0xc6
+    ext8 = 0xc7
+    ext16 = 0xc8
+    ext32 = 0xc9
+    f32 = 0xca
+    f64 = 0xcb
     u8 = 0xcc
     u16 = 0xcd
     u32 = 0xce
@@ -12,71 +28,55 @@ enum Type:
     s16 = 0xd1
     s32 = 0xd2
     s64 = 0xd3
-    f32 = 0xca
-    f64 = 0xcb
-    str8 = 0xd9
-    str16 = 0xda
-    str32 = 0xdb
-    bin8 = 0xc4
-    bin16 = 0xc5
-    bin32 = 0xc6
-    array16 = 0xdc
-    array32 = 0xdd
-    map16 = 0xde
-    map32 = 0xdf
     fixext1 = 0xd4
     fixext2 = 0xd5
     fixext4 = 0xd6
     fixext8 = 0xd7
     fixext16 = 0xd8
-    ext8 = 0xc7
-    ext16 = 0xc8
-    ext32 = 0xc9
-    timestamp32 = 0xd6
-    timestamp64 = 0xd7
-    timestamp96 = 0xd8
+    str8 = 0xd9
+    str16 = 0xda
+    str32 = 0xdb
+    array16 = 0xdc
+    array32 = 0xdd
+    map16 = 0xde
+    map32 = 0xdf
+    # 0xe0 ..= 0xff: negative fixint
+
+# "Extension types": 0 to 127 are for applications, -1 to -128 are reserved.
+# "Timestamp extension type": -1
+EXT_TIMESTAMP ::= i8(-1)
 
 format MapPair:
     key :MsgPack
     value :MsgPack
 
+# "Timestamp extension type": in fixext4, fixext8 and ext8 with a length of 12
+format Timestamp32:
+    sec :u32
+
 format Timestamp64:
     nanosec :u30
+    nanosec <= 999999999
     sec :u34
 
+format Timestamp96:
+    nanosec :u32
+    nanosec <= 999999999
+    sec :i64
+
 format MsgPack:
-   type :Type
-   match type:
-        Type.nil => ..
-        Type.true_ => ..
-        Type.false_ => ..
-        Type(0x00)..=Type(0x7f):
-            fn value() -> u8:
-                return u8(type)
+    type :Type
+    match type:
+        Type(0x00)..=Type(0x7f) => ..
         Type(0x80)..=Type(0x8f):
-            fn value() -> i8:
-                return i8(type)
-        Type.u8 => value :u8
-        Type.u16 => value :u16
-        Type.u32 => value :u32
-        Type.u64 => value :u64
-        Type.s8 => value :i8
-        Type.s16 => value :i16
-        Type.s32 => value :i32
-        Type.s64 => value :i64
-        Type.f32 => value :f32
-        Type.f64 => value :f64
+            value :[u8(type)&0x0f]MapPair
+        Type(0x90)..=Type(0x9f):
+            value :[u8(type)&0x0f]MsgPack
         Type(0xa0)..=Type(0xbf):
             value :[u8(type)&0x1f]u8
-        Type.str8:
-            length :u8
-            value :[length]u8
-        Type.str16:
-            length :u16
-            value :[length]u8
-        Type.str32:
-            length :u32
-            value :[length]u8
+        Type.nil => ..
+        Type.false_ => ..
+        Type.true_ => ..
         Type.bin8:
             length :u8
             value :[length]u8
@@ -86,57 +86,80 @@ format MsgPack:
         Type.bin32:
             length :u32
             value :[length]u8
-        Type(0x90)..=Type(0x9f):
-            value :[u8(type)&0x0f]MsgPack
+        Type.ext8:
+            length :u8
+            ext_type :i8
+            if ext_type == EXT_TIMESTAMP && length == 12:
+                timestamp :Timestamp96
+            else:
+                value :[length]u8
+        Type.ext16:
+            length :u16
+            ext_type :i8
+            value :[length]u8
+        Type.ext32:
+            length :u32
+            ext_type :i8
+            value :[length]u8
+        Type.f32 => value :f32
+        Type.f64 => value :f64
+        Type.u8 => value :u8
+        Type.u16 => value :u16
+        Type.u32 => value :u32
+        Type.u64 => value :u64
+        Type.s8 => value :i8
+        Type.s16 => value :i16
+        Type.s32 => value :i32
+        Type.s64 => value :i64
+        Type.fixext1:
+            ext_type :i8
+            value :[1]u8
+        Type.fixext2:
+            ext_type :i8
+            value :[2]u8
+        Type.fixext4:
+            ext_type :i8
+            if ext_type == EXT_TIMESTAMP:
+                timestamp :Timestamp32
+            else:
+                value :[4]u8
+        Type.fixext8:
+            ext_type :i8
+            if ext_type == EXT_TIMESTAMP:
+                timestamp :Timestamp64
+            else:
+                value :[8]u8
+        Type.fixext16:
+            ext_type :i8
+            value :[16]u8
+        Type.str8:
+            length :u8
+            value :[length]u8
+        Type.str16:
+            length :u16
+            value :[length]u8
+        Type.str32:
+            length :u32
+            value :[length]u8
         Type.array16:
             length :u16
             value :[length]MsgPack
         Type.array32:
             length :u32
             value :[length]MsgPack
-        Type(0x80)..=Type(0x8f):
-            value :[u8(type)&0x0f]MapPair
         Type.map16:
             length :u16
             value :[length]MapPair
         Type.map32:
             length :u32
             value :[length]MapPair
-        Type.fixext1:
-            type :i8
-            value :[1]u8
-        Type.fixext2:
-            type :i8
-            value :[2]u8
-        Type.fixext4:
-            type :i8
-            value :[4]u8
-        Type.fixext8:   
-            type :i8
-            value :[8]u8
-        Type.fixext16:
-            type :i8
-            value :[16]u8
-        Type.ext8:
-            length :u8
-            type :i8
-            value :[length]u8
-        Type.ext16:
-            length :u16
-            type :i8
-            value :[length]u8
-        Type.ext32:
-            length :u32
-            type :i8
-            value :[length]u8
-        Type.timestamp32:
-            type :i8(-1)
-            sec :u32
-        Type.timestamp64:
-            type :i8(-1)
-            timestamp :Timestamp64
-        Type.timestamp96:
-            type :i8(-1)
-            nanosec :u32
-            sec :u64
+        Type(0xe0)..=Type(0xff) => ..
         .. => error("invalid type")
+
+    # the value of a positive fixint
+    fn positive_fixint() -> u8:
+        return u8(type)
+
+    # the value of a negative fixint
+    fn negative_fixint() -> i8:
+        return i8(type)

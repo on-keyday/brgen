@@ -1,0 +1,47 @@
+# What an earlier decode left in an object must not be seen after the next decode
+# (test/cross_language/run.py --reuse, and the second decode in the unictest of rust, zig and llvm)
+
+format AgainInner:
+    n :u8
+    items :[n]u16
+
+format DecodeAgain:
+    kind :u8
+    len :u8
+    bytes :[len]u8
+    words :[len]u16
+    fixed :[3]u16
+    fixed_bytes :[3]u8
+    inner :AgainInner
+    inners :[len]AgainInner
+    if kind == 1:
+        branch :u8
+    elif kind == 2:
+        list :[len]u16
+    elif kind == 3:
+        list :[len]AgainInner
+    if kind & 0x80 != 0:
+        opt :u32
+
+format DecodeAgainRestBytes:
+    k :u8
+    rest :[..]u8
+
+format DecodeAgainRest:
+    k :u8
+    rest :[..]u16
+
+format DecodeAgainUntil:
+    data :[..]u16
+    end :"\xff\xff"
+
+format DecodeAgainBranch:
+    k :u8
+    if k == 1:
+        a :[k]u16
+    elif k == 2:
+        a :[k]u16
+    if k > 1:
+        b :[k]AgainInner
+    else:
+        c :u8

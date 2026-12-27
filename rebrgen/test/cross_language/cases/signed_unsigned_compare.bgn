@@ -3,3 +3,11 @@ format SignedUnsignedCompare:
     b :u8
     if a == b:
         x :u8
+
+format SignedUnsignedCompare64:
+    a :i64
+    b :u64
+    if a == b:
+        x :u8
+    if a < b:
+        y :u16

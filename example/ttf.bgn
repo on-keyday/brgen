@@ -63,18 +63,22 @@ format HeadTable:
 
 
 format MaxpTable:
+    # version 0.5 (0x00005000) has only numGlyphs (fonts with CFF or CFF2 outlines);
+    # version 1.0 (0x00010000) has all the fields (fonts with TrueType outlines)
     version :FixPoint16
+    (version.integer == 0 && version.fraction == 0x5000) || (version.integer == 1 && version.fraction == 0)
     num_glyphs :u16
-    max_points :u16
-    max_contours :u16
-    max_composite_points :u16
-    max_composite_contours :u16
-    max_zones :u16
-    max_twilight_points :u16
-    max_storage :u16
-    max_function_defs :u16
-    max_instruction_defs :u16
-    max_stack_elements :u16
-    max_size_of_instructions :u16
-    max_component_elements :u16
-    max_component_depth :u16
+    if version.integer == 1:
+        max_points :u16
+        max_contours :u16
+        max_composite_points :u16
+        max_composite_contours :u16
+        max_zones :u16
+        max_twilight_points :u16
+        max_storage :u16
+        max_function_defs :u16
+        max_instruction_defs :u16
+        max_stack_elements :u16
+        max_size_of_instructions :u16
+        max_component_elements :u16
+        max_component_depth :u16

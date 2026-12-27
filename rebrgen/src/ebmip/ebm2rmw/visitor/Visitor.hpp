@@ -12,3 +12,4 @@ struct Env env;
 struct TypeLayoutContext* layout_context;
 bool is_lvalue = false;
 std::vector<size_t> pending_breaks;
+std::vector<size_t> pending_continues;

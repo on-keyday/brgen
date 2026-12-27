@@ -1,0 +1,30 @@
+# u8(x) is the low 8 bits of x, and i8(x) the same bits with a sign. Every match is followed
+# by a mark, so a cast that keeps the other bits, or stops at them, does not decode.
+format CastLowBits:
+    x :u16
+    if u8(x) == 0x34:
+        is_low :u8(0xA1)
+    if u8(x) == 0xFF:
+        is_all :u8(0xA2)
+    if u8(x) == 0:
+        is_zero :u8(0xA3)
+    if i8(x) == -1:
+        is_minus_one :u8(0xA4)
+    if u4(x) == 4:
+        is_nibble :u8(0xA5)
+    small :i8
+    if u16(small) == 0xFFFE:
+        is_extended :u8(0xB1)
+    if u8(small) == 0xFE:
+        is_same_width :u8(0xB2)
+    wide :u64
+    if i64(wide) == -1:
+        is_signed :u8(0xC1)
+    if u8(wide >> 8) == 0x12:
+        is_shifted :u8(0xC2)
+    signed_wide :i32
+    if u8(signed_wide) == 0xFE:
+        is_low_of_signed :u8(0xD1)
+    if u16(signed_wide) == 0xFFFE:
+        is_two_bytes_of_signed :u8(0xD2)
+    end :u8(0xE0)

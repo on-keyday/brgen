@@ -46,10 +46,15 @@ static int cross_append(struct DecoderInput* self, VECTOR_OF(void)* vector, cons
     return 0;
 }
 
+/* the input that is being decoded */
+static const uint8_t* cross_data;
+static size_t cross_size;
+
 static void cross_free(FreeFunctionInput* self, VECTOR_OF(void)* vector, size_t elem_size) {
     (void)self;
-    if (elem_size == 1) {
-        return; /* a vector of bytes points into the input */
+    if (elem_size == 1 && (uintptr_t)vector->data >= (uintptr_t)cross_data &&
+        (uintptr_t)vector->data <= (uintptr_t)cross_data + cross_size) {
+        return; /* a vector of bytes that was read at once points into the input */
     }
     /* the vector is left as it is: a free callback of a user need not clear it, so a
        vector that the generated code frees twice has to be a double free here too */
@@ -205,19 +210,28 @@ static void cross_error_text(const char* where, int code) {
 #define CROSS_SET_FREE_INPUT(in, f) ((void)(f))
 #endif
 
+#ifdef EBM_DEFINE_VECTOR_TYPES
+#define CROSS_SET_DATA(d, n) (cross_data = (d), cross_size = (n))
+#else
+#define CROSS_SET_DATA(d, n) ((void)0)
+#endif
+
 #define CROSS_DEFINE_RUN(T)                                                     \
     static void cross_run_##T(const uint8_t* data, size_t size) {               \
         static uint8_t buffer[1 << 20];                                         \
         DecoderInput in;                                                        \
         EncoderInput out;                                                       \
         FreeFunctionInput f;                                                    \
-        T obj;                                                                  \
+        static T obj; /* --reuse: one object for all inputs of a format */      \
         int res;                                                                \
         char b[32];                                                             \
-        memset(&obj, 0, sizeof(obj));                                           \
+        if (!getenv("EBM_CROSS_REUSE")) {                                       \
+            memset(&obj, 0, sizeof(obj));                                       \
+        }                                                                       \
         cross_input(&in, data, size);                                           \
         cross_free_input(&f);                                                   \
         CROSS_SET_FREE_INPUT(&in, &f);                                          \
+        CROSS_SET_DATA(data, size);                                             \
         cross_error[0] = 0;                                                     \
         res = T##_decode(&obj, &in);                                            \
         if (res != 0) {                                                         \
@@ -302,5 +316,8 @@ int main(int argc, char** argv) {
         }
         i++;
     }
+    free(line);
+    free(cross_out);
+    fclose(fp);
     return 0;
 }

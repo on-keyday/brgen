@@ -16,7 +16,7 @@ namespace brgen::nast::lowering {
 
     namespace {
         constexpr const char* lost_after_open = "position unknown: an earlier group does not close";
-        constexpr const char* route_not_aligned = "a route does not close on a byte boundary";
+        constexpr const char* route_not_aligned = "a path through the branches does not end on a byte boundary";
 
 
         // 式が入出力に触れうるか。呼び出し (input.get() も fn も) と、
@@ -222,7 +222,7 @@ namespace brgen::nast::lowering {
             if (first->bit_order != BitOrder::unspec) {
                 o.lsb = first->bit_order == BitOrder::lsb;
                 if (multi && o.lsb != (o.byte == Endian::little)) {
-                    *why = "multi-byte group whose byte order and bit order are off the diagonal";
+                    *why = "a group of several bytes needs big endian with msb or little endian with lsb";
                     return std::nullopt;
                 }
                 return o;
@@ -898,7 +898,7 @@ namespace brgen::nast::lowering {
                         return !hit;
                     });
                     if (hit) {
-                        *why = "a route reads a group field again after the group closed";
+                        *why = "a path through the branches reads a field of the group again after its end";
                         return std::nullopt;
                     }
                 }

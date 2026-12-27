@@ -1,0 +1,5 @@
+format F16Fields:
+    a :f16
+    b :fl16
+    count :u8
+    rest :[count]f16

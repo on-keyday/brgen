@@ -34,6 +34,7 @@ DEFINE_VISITOR(entry_before) {
         MAYBE(target, ebmcodegen::util::int_range_target(lctx, lctx.length_check.target));
         return ebmcodegen::util::int_range_storage_in_power_of_two(target);
     };
+    MAYBE_VOID(names, check_member_names(ctx, MemberFieldNames::shared_with_accessors));
     using OutputPhase = std::remove_reference_t<decltype(ctx.config())>::OutputPhase;
     auto& config = ctx.config();
 
@@ -533,7 +534,8 @@ DEFINE_VISITOR(entry_before) {
     config.variant_setter_guard = [](Context_Statement_BLOCK& bctx, const VariantUnwrap& unwrap) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         MAYBE(value, bctx.visit(unwrap.value));
-        MAYBE(type, bctx.visit(unwrap.member));
+        MAYBE(held, variant_held_type(bctx, unwrap.variant, unwrap.member));
+        MAYBE(type, bctx.visit(held));
         CodeWriter w;
         w.writeln("if (!std::holds_alternative<", type.to_writer(), ">(", value.to_writer(), ")) {");
         w.indent_writeln("return false;");
@@ -542,8 +544,8 @@ DEFINE_VISITOR(entry_before) {
     };
     // `Uint64(variant)` is invalid C++; emit `std::get<Uint64>(variant)`
     // for casts that extract a member out of a pure VARIANT type.
-    // (Casts in the opposite direction — member -> variant — work via
-    // std::variant's implicit converting constructor.)
+    // In the opposite direction std::variant's converting constructor takes the value, but it
+    // chooses the member by the type, so an integer is converted to the type of the member first.
     config.type_cast_custom = [](Context_Expression_TYPE_CAST& ctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         MAYBE_VOID(enum_value, check_integer_to_enum(ctx));
@@ -557,6 +559,9 @@ DEFINE_VISITOR(entry_before) {
         if (float_bits) {
             MAYBE(source, ctx.visit(ctx.type_cast_desc.source_expr));
             MAYBE(target, ctx.visit(ctx.type));
+            if (float_bits->bits == 16) {
+                return CODE(float_bits->to_float ? "brgen_f16_to_f32(" : "brgen_f32_to_f16(", source.to_writer(), ")");
+            }
             if (float_bits->to_float) {
                 // bit_cast takes the size of what it gets, which an integer promotion can change
                 return CODE("std::bit_cast<", target.to_writer(), ">(std::uint", std::to_string(float_bits->bits), "_t(", source.to_writer(), "))");
@@ -573,22 +578,27 @@ DEFINE_VISITOR(entry_before) {
             MAYBE(vector_type, ctx.visit(ctx.type));
             return CODE("[](const auto& array) { return ", vector_type.to_writer(), "(array.begin(), array.end()); }(", source.to_writer(), ")");
         }
-        MAYBE(from_type_full, ctx.get(from_type));
-        if (from_type_full.body.kind != ebm::TypeKind::VARIANT) {
+        const auto variant_cast = variant_cast_of(ctx);
+        if (variant_cast == VariantCast::none) {
             return pass;
         }
-        auto vd = from_type_full.body.variant_desc();
-        if (!vd || !is_nil(vd->common_type)) {
+        const bool wrap = variant_cast == VariantCast::to_variant;
+        const auto member = wrap ? from_type : ctx.type;
+        MAYBE(held, variant_held_type(ctx, wrap ? ctx.type : from_type, member));
+        if (wrap && get_id(held) == get_id(member)) {
             return pass;
         }
-        for (auto& m : vd->members.container) {
-            if (get_id(m) == get_id(ctx.type)) {
-                MAYBE(source, ctx.visit(ctx.type_cast_desc.source_expr));
-                MAYBE(target_type_str, ctx.visit(ctx.type));
-                return CODE("std::get<", target_type_str.to_writer(), ">(", source.to_writer(), ")");
-            }
+        MAYBE(source, ctx.visit(ctx.type_cast_desc.source_expr));
+        MAYBE(held_type, ctx.visit(held));
+        MAYBE(target_type, ctx.visit(ctx.type));
+        if (wrap) {
+            return CODE(target_type.to_writer(), "(", held_type.to_writer(), "(", source.to_writer(), "))");
         }
-        return pass;
+        auto value = CODE("std::get<", held_type.to_writer(), ">(", source.to_writer(), ")");
+        if (get_id(held) == get_id(member)) {
+            return value;
+        }
+        return CODE(target_type.to_writer(), "(", value, ")");
     };
     config.struct_union_type_custom = [](Context_Type_STRUCT_UNION& ctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
@@ -633,6 +643,51 @@ DEFINE_VISITOR(entry_before) {
         w.writeln("#include <binary/number.h>");
         w.writeln("#include <error/error.h>");
         w.writeln("");
+        if (has_f16(ctx)) {
+            w.write_unformatted(R"(#ifndef BRGEN_F16_HELPERS
+#define BRGEN_F16_HELPERS
+// an f16 field is kept in a float
+inline float brgen_f16_to_f32(std::uint16_t half) {
+    std::uint32_t bits = half;
+    std::uint32_t sign = (bits & 0x8000u) << 16;
+    std::uint32_t exponent = (bits >> 10) & 0x1fu;
+    std::uint32_t fraction = bits & 0x3ffu;
+    if (exponent == 0) {
+        float value = float(fraction) / 16777216.0f;
+        return sign != 0 ? -value : value;
+    }
+    exponent = exponent == 0x1fu ? 0xffu : exponent + 112u;
+    return std::bit_cast<float>(sign | (exponent << 23) | (fraction << 13));
+}
+// rounds to the nearest, and to even in the middle
+inline std::uint16_t brgen_f32_to_f16(float value) {
+    std::uint32_t bits = std::bit_cast<std::uint32_t>(value);
+    std::uint32_t sign = (bits >> 16) & 0x8000u;
+    std::uint32_t rest = bits & 0x7fffffffu;
+    if (rest > 0x7f800000u) {
+        std::uint32_t fraction = (rest >> 13) & 0x3ffu;
+        return std::uint16_t(sign | 0x7c00u | (fraction != 0 ? fraction : 0x200u));
+    }
+    if (rest >= 0x477ff000u) {
+        return std::uint16_t(sign | 0x7c00u);
+    }
+    if (rest <= 0x33000000u) {
+        return std::uint16_t(sign);
+    }
+    std::uint32_t shift = 13;
+    if (rest >= 0x38800000u) {
+        rest -= 0x38000000u;
+    }
+    else {
+        shift = 126 - (rest >> 23);
+        rest = (rest & 0x7fffffu) | 0x800000u;
+    }
+    return std::uint16_t(sign | ((rest + (1u << (shift - 1)) - 1u + ((rest >> shift) & 1u)) >> shift));
+}
+#endif
+)");
+            w.writeln("");
+        }
 
         // Phase 1: Enum definitions + top-level constants + struct forward declarations
         for (const auto& stmt : ctx.module().module().statements) {

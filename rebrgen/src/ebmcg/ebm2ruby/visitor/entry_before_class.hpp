@@ -16,11 +16,13 @@
 /*DO NOT EDIT ABOVE SECTION MANUALLY*/
 
 #include "../codegen.hpp"
+#include "ebmcodegen/stub/util.hpp"
 #include "ebm/extended_binary_module.hpp"
 #include "ebmcodegen/stub/url.hpp"
 #include "io_helpers.hpp"
 DEFINE_VISITOR(entry_before) {
     using namespace CODEGEN_NAMESPACE;
+    MAYBE_VOID(names, check_member_names(ctx, MemberFieldNames::shared_with_accessors));
     MAYBE(globals, global_variables_of(ctx));
     ctx.config().global_variables = std::move(globals);
     // Two classes of the same name would silently become one
@@ -144,28 +146,21 @@ DEFINE_VISITOR(entry_before) {
     // Casting an int to an enum is a no-op in Ruby — just return the source expression.
     config.type_cast_custom = [](Context_Expression_TYPE_CAST& ctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
-        MAYBE(extension, sign_extension_of_cast(ctx));
-        if (extension) {
-            // An integer has no width here: take the low bits and give the sign bit its weight
-            MAYBE(source, ctx.visit(extension->source));
-            const std::uint64_t sign = std::uint64_t(1) << (extension->bits - 1);
-            return CODE(std::format("((({} & 0x{:x}) ^ 0x{:x}) - 0x{:x})", source.to_string(), sign | (sign - 1), sign, sign));
+        MAYBE(low_bits, low_bits_of_cast(ctx, [&](ebm::ExpressionRef source) { return ctx.visit(source); }));
+        if (low_bits) {
+            return CODE(*low_bits);
         }
         MAYBE(float_bits, float_field_bits(ctx));
         if (float_bits) {
             MAYBE(source, ctx.visit(ctx.type_cast_desc.source_expr));
+            if (float_bits->bits == 16) {
+                return CODE(float_bits->to_float ? "_bgn_f16(" : "_bgn_f16_bits(", tidy_condition_brace(source.to_string()), ")");
+            }
             ctx.config().converts_f32_bits = ctx.config().converts_f32_bits || float_bits->bits == 32;
             const std::string_view integer = float_bits->bits == 32 ? "N" : "Q>";
             const std::string_view floating = float_bits->bits == 32 ? "g" : "G";
             return CODE(std::format("[{}].pack(\"{}\").unpack1(\"{}\")", tidy_condition_brace(source.to_string()),
                                     float_bits->to_float ? integer : floating, float_bits->to_float ? floating : integer));
-        }
-        // The way back: a negative integer is its low bits as an unsigned one
-        MAYBE(cast_type, ctx.get(ctx.type));
-        const auto unsigned_size = cast_type.body.size();
-        if (cast_type.body.kind == ebm::TypeKind::UINT && ctx.is(ebm::TypeKind::INT, ctx.type_cast_desc.from_type) && unsigned_size && unsigned_size->value() <= 64) {
-            MAYBE(source, ctx.visit(ctx.type_cast_desc.source_expr));
-            return CODE(std::format("({} & 0x{:x})", source.to_string(), ~std::uint64_t(0) >> (64 - unsigned_size->value())));
         }
         MAYBE(vector_cast, vector_cast_of(ctx));
         if (vector_cast != VectorCast::none) {
@@ -359,6 +354,42 @@ end
         for (auto& stmt_ref : ctx.block.container) {
             MAYBE(d, ctx.visit(stmt_ref));
             body.writeln(d.to_writer());
+        }
+        if (has_f16(ctx)) {
+            w.write_unformatted(R"(def _bgn_f16(bits)
+    sign = (bits & 0x8000) << 48
+    exponent = (bits >> 10) & 0x1f
+    fraction = bits & 0x3ff
+    if exponent == 0
+        value = Math.ldexp(fraction, -24)
+        return sign == 0 ? value : -value
+    end
+    exponent = exponent == 0x1f ? 0x7ff : exponent + 1008
+    return [sign | (exponent << 52) | (fraction << 42)].pack("Q>").unpack1("G")
+end
+
+# rounds to the nearest, and to even in the middle
+def _bgn_f16_bits(value)
+    bits = [value].pack("G").unpack1("Q>")
+    sign = (bits >> 48) & 0x8000
+    rest = bits & 0x7fffffffffffffff
+    if rest > 0x7ff0000000000000
+        fraction = (rest >> 42) & 0x3ff
+        return sign | 0x7c00 | (fraction == 0 ? 0x200 : fraction)
+    end
+    return sign | 0x7c00 if rest >= 0x40effe0000000000
+    return sign if rest <= 0x3e60000000000000
+    shift = 42
+    if rest >= 0x3f10000000000000
+        rest -= 0x3f00000000000000
+    else
+        shift = 1051 - (rest >> 52)
+        rest = (rest & 0xfffffffffffff) | 0x10000000000000
+    end
+    return sign | ((rest + (1 << (shift - 1)) - 1 + ((rest >> shift) & 1)) >> shift)
+end
+
+)");
         }
         if (ctx.config().converts_f32_bits) {
             // unpack and pack convert between f32 and the f64 that a Float is

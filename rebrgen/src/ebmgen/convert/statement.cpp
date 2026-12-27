@@ -572,6 +572,32 @@ namespace ebmgen {
         return std::pair{init_check_ref, self_ref};
     }
 
+    // Whether a block has a field, in it or in the blocks of its if and match (not in the formats
+    // and functions it defines)
+    static bool reads_or_writes_field(const std::shared_ptr<ast::Node>& block) {
+        if (!block) {
+            return true;
+        }
+        bool found = false;
+        std::function<void(const std::shared_ptr<ast::Node>&)> walk = [&](const std::shared_ptr<ast::Node>& node) {
+            if (!node || found) {
+                return;
+            }
+            if (auto field = ast::as<ast::Field>(node)) {
+                if (!field->is_state_variable) {
+                    found = true;
+                }
+                return;
+            }
+            if (ast::as<ast::Member>(node)) {
+                return;
+            }
+            ast::traverse(node, walk);
+        };
+        walk(block);
+        return found;
+    }
+
     expected<std::optional<std::pair<ebm::StatementRef, ebm::ExpressionRef>>> handle_variant_alternative(ConverterContext& ctx, const std::shared_ptr<ast::StructType>& s) {
         if (ctx.state().get_current_generate_type() == ebm::GenerateType::Normal) {
             return std::nullopt;
@@ -580,8 +606,19 @@ namespace ebmgen {
         if (is_nil(alt_type)) {
             return std::nullopt;
         }
+        const bool encode = ctx.state().get_current_generate_type() == ebm::GenerateType::Encode;
+        if (encode) {
+            // An alternative with no field writes nothing, so encode needs no value of it: the tag
+            // alone selects it, and a new object whose union is not set yet encodes. A value of
+            // another alternative left in the union is not written and is not seen through the
+            // getters, which look at the tag first.
+            // (the struct of the alternative may still be under conversion, so this looks at the .bgn)
+            if (!reads_or_writes_field(s->base.lock())) {
+                return std::nullopt;
+            }
+        }
         auto func = ctx.state().get_current_function_id();
-        return handle_variant_alternative(ctx, alt_type, ctx.state().get_current_generate_type() == ebm::GenerateType::Encode ? ebm::InitCheckType::union_init_encode : ebm::InitCheckType::union_init_decode, func);
+        return handle_variant_alternative(ctx, alt_type, encode ? ebm::InitCheckType::union_init_encode : ebm::InitCheckType::union_init_decode, func);
     }
 
     // `x :T(state.n = expr)`: the assignments go before the read or write of the field, as if
@@ -1216,6 +1253,35 @@ namespace ebmgen {
         }
     }
 
+    // The struct of a branch is the base of If or MatchBranch
+    static bool is_branch_struct(const std::shared_ptr<ast::StructType>& type) {
+        const auto base = type ? type->base.lock() : nullptr;
+        return ast::as<ast::MatchBranch>(base) || ast::as<ast::If>(base);
+    }
+
+    // The first field of a branch that is used by its name in the function
+    static std::shared_ptr<ast::Field> used_branch_field(const std::shared_ptr<ast::Node>& node) {
+        std::shared_ptr<ast::Field> found;
+        auto visit = [&](auto&& self, const std::shared_ptr<ast::Node>& n) -> void {
+            if (!n || found) {
+                return;
+            }
+            if (ast::as<ast::Ident>(n)) {
+                auto base = ast::tool::lookup_base(ast::cast_to<ast::Ident>(n));
+                auto def = base ? base->first->base.lock() : nullptr;
+                if (auto field = ast::as<ast::Field>(def); field && is_branch_struct(field->belong_struct.lock())) {
+                    found = ast::cast_to<ast::Field>(def);
+                }
+                return;
+            }
+            ast::traverse(n, [&](auto&& child) {
+                self(self, child);
+            });
+        };
+        visit(visit, node);
+        return found;
+    }
+
     expected<ebm::StructDecl> StatementConverter::convert_struct_decl(ebm::IdentifierRef name, const std::shared_ptr<ast::StructType>& node, ebm::TypeRef related_variant) {
         ebm::StructDecl struct_decl;
         struct_decl.name = name;
@@ -1240,6 +1306,54 @@ namespace ebmgen {
         ebm::Block methods_block;
         ebm::Block properties_block;
         ebm::Block nested_types;
+        const auto add_method = [&](const std::shared_ptr<ast::Member>& element) -> expected<void> {
+            if (element->ident->ident == "encode" || element->ident->ident == "decode") {
+                return {};
+            }
+            // Route through the visited cache (keyed by {node, generate_type}, here Normal)
+            // so the same function isn't re-converted when this struct is built more than
+            // once (e.g. an imported module reached both as IMPORT_MODULE and as a struct).
+            if (auto v = ctx.state().is_visited(element)) {
+                append(methods_block, *v);
+                return {};
+            }
+            MAYBE(func_id, ctx.repository().new_statement_id());
+            ctx.state().add_visited_node(element, func_id);
+            MAYBE(func_decl, ctx.get_statement_converter().convert_function_decl(func_id, ast::cast_to<ast::Function>(element), GenerateType::Normal, ebm::StatementRef{}));
+            func_decl.attribute.is_user_defined(true);
+            ebm::StatementBody func_decl_body;
+            func_decl_body.kind = ebm::StatementKind::FUNCTION_DECL;
+            func_decl_body.func_decl(std::move(func_decl));
+            EBMA_ADD_STATEMENT(func_decl_ref, func_id, std::move(func_decl_body));
+            append(methods_block, func_decl_ref);
+            return {};
+        };
+        // A function in a branch belongs to the format: self is the format in it. So it is a
+        // method of the format and not of the struct that holds the fields of the branch.
+        // The fields of the branch are not there in another branch. A function outside of the
+        // branches reads them with their getters, but inside of one the names are the fields.
+        const bool is_branch = is_branch_struct(node);
+        const auto add_methods_of_branches = [&](auto&& self, const std::shared_ptr<ast::Member>& element) -> expected<void> {
+            auto field = ast::as<ast::Field>(element);
+            auto branches = field ? ast::as<ast::StructUnionType>(field->field_type) : nullptr;
+            if (!branches) {
+                return {};
+            }
+            for (auto& branch : branches->structs) {
+                for (auto& member : branch->fields) {
+                    if (auto fn = ast::as<ast::Function>(member)) {
+                        if (auto used = used_branch_field(fn->body)) {
+                            return unexpect_error("fn {} in a branch uses {}, a field of a branch, which is not supported; declare the fn outside of the branch", fn->ident->ident, used->ident ? used->ident->ident : "<anonymous>");
+                        }
+                        MAYBE_VOID(added, add_method(member));
+                    }
+                    else {
+                        MAYBE_VOID(nested, self(self, member));
+                    }
+                }
+            }
+            return {};
+        };
         {
             const auto _mode = ctx.state().set_current_generate_type(GenerateType::Normal);
             for (auto& element : node->fields) {
@@ -1257,28 +1371,18 @@ namespace ebmgen {
                     append(nested_types, stmt_ref);
                 }
                 else if (ast::as<ast::Function>(element)) {
-                    if (element->ident->ident == "encode" || element->ident->ident == "decode") {
+                    if (is_branch) {
                         continue;
                     }
-                    // Route through the visited cache (keyed by {node, generate_type}, here Normal)
-                    // so the same function isn't re-converted when this struct is built more than
-                    // once (e.g. an imported module reached both as IMPORT_MODULE and as a struct).
-                    if (auto v = ctx.state().is_visited(element)) {
-                        append(methods_block, *v);
-                        continue;
-                    }
-                    MAYBE(func_id, ctx.repository().new_statement_id());
-                    ctx.state().add_visited_node(element, func_id);
-                    MAYBE(func_decl, ctx.get_statement_converter().convert_function_decl(func_id, ast::cast_to<ast::Function>(element), GenerateType::Normal, ebm::StatementRef{}));
-                    func_decl.attribute.is_user_defined(true);
-                    ebm::StatementBody func_decl_body;
-                    func_decl_body.kind = ebm::StatementKind::FUNCTION_DECL;
-                    func_decl_body.func_decl(std::move(func_decl));
-                    EBMA_ADD_STATEMENT(func_decl_ref, func_id, std::move(func_decl_body));
-                    append(methods_block, func_decl_ref);
+                    MAYBE_VOID(added, add_method(element));
                 }
                 else {
                     return unexpect_error("Unsupported struct element type: {}", node_type_to_string(element->node_type));
+                }
+            }
+            if (!is_branch) {
+                for (auto& element : node->fields) {
+                    MAYBE_VOID(added, add_methods_of_branches(add_methods_of_branches, element));
                 }
             }
         }
@@ -1324,7 +1428,7 @@ namespace ebmgen {
             ctx.state().set_recursive_io_input_desc(decoder_input);
         }
 
-        auto set_self = ctx.state().set_self_ref(self_expr);
+        auto set_self = ctx.state().set_format_self_ref(self_expr);
 
         auto get_type = [&](const std::shared_ptr<ast::Function>& fn, GenerateType typ) -> expected<ebm::TypeRef> {
             ebm::TypeBody b;
@@ -1486,6 +1590,37 @@ namespace ebmgen {
         return {};
     }
 
+    // A `fn decode()` of the user adds to its vectors (`items[items.length] = x`), so what an earlier
+    // decode of the same object left in them has to go first. (The decoder made from the fields
+    // does this for each vector where it reads it, see DecoderConverter::decode_array_type.)
+    static expected<void> append_empty_vectors(ConverterContext& ctx, ebm::Block& block, const std::shared_ptr<ast::Function>& decode) {
+        auto format = ast::as<ast::Format>(decode->belong.lock());
+        if (!format) {
+            return unexpect_error("decode function does not belong to a format");
+        }
+        for (auto& member : format->body->struct_type->fields) {
+            auto field = ast::as<ast::Field>(member);
+            if (!field || field->is_state_variable) {
+                continue;
+            }
+            auto array = ast::as<ast::ArrayType>(field->field_type);
+            if (!array || array->length_value) {
+                continue;
+            }
+            MAYBE(field_id, ctx.state().is_visited(member, GenerateType::Normal));
+            auto vector = ctx.state().get_self_ref_for_id(field_id);
+            if (!vector) {
+                return unexpect_error("no expression for the field {} of the format of a decode function", field->ident ? field->ident->ident : "(no name)");
+            }
+            MAYBE(vector_expr, ctx.repository().get_expression(*vector));
+            const auto vector_type = vector_expr.body.type;
+            EBM_DEFAULT_VALUE(empty, vector_type);
+            EBM_ASSIGNMENT(clear, *vector, empty);
+            append(block, clear);
+        }
+        return {};
+    }
+
     expected<ebm::FunctionDecl> StatementConverter::convert_function_decl(ebm::StatementRef func_id, const std::shared_ptr<ast::Function>& node, GenerateType typ, ebm::StatementRef coder_input_ref) {
         ebm::FunctionDecl func_decl;
         if (auto parent = node->belong.lock()) {
@@ -1531,6 +1666,9 @@ namespace ebmgen {
             EBM_DEFAULT_VALUE(nil_value, func_decl.return_type);
             EBM_RETURN(ret_stmt, nil_value, func_id);
             ebm::Block fn_body_block;
+            if (typ == GenerateType::Decode) {
+                MAYBE_VOID(cleared, append_empty_vectors(ctx, fn_body_block, node));
+            }
             append(fn_body_block, fn_body);
             append(fn_body_block, ret_stmt);
             EBM_BLOCK(fn_body_ref, std::move(fn_body_block));
@@ -1553,6 +1691,8 @@ namespace ebmgen {
     expected<void> StatementConverter::convert_statement_impl(const std::shared_ptr<ast::Function>& node, ebm::StatementRef id, ebm::StatementBody& body) {
         body.kind = ebm::StatementKind::FUNCTION_DECL;
         const auto _mode = ctx.state().set_current_generate_type(GenerateType::Normal);
+        // The first call of the function can be in a branch
+        const auto _self = ctx.state().set_self_ref(ctx.state().get_format_self_ref());
         if (auto self_ = ctx.state().get_self_ref()) {
             MAYBE(func_type, ctx.get_type_converter().convert_function_type(node->func_type));
             EBMA_ADD_TYPE(fn_type, std::move(func_type));
@@ -1964,6 +2104,19 @@ namespace ebmgen {
     }
 
     expected<void> StatementConverter::convert_statement_impl(const std::shared_ptr<ast::ExplicitError>& node, ebm::StatementRef id, ebm::StatementBody& body) {
+        if (ctx.state().get_current_generate_type() == GenerateType::Normal) {
+            // Only decode and encode can report an error to the caller.
+            auto ret_type = ctx.state().get_current_function_return_type();
+            if (!is_nil(ret_type)) {
+                MAYBE(ret_type_body, ctx.repository().get_type(ret_type));
+                if (ret_type_body.body.kind != ebm::TypeKind::VOID) {
+                    return unexpect_error(
+                        "error(...) in a function that returns a value ({}) is not supported: the caller is not told of the failure; "
+                        "return a value that means failure (`false` from a function that returns bool) and check it in the format",
+                        to_string(ret_type_body.body.kind));
+                }
+            }
+        }
         body.kind = ebm::StatementKind::ERROR_REPORT;
         ebm::ErrorReport error_report;
         MAYBE(decoded, decode_base64(node->message));

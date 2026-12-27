@@ -28,7 +28,7 @@ DEFINE_VISITOR(Statement_ERROR_REPORT) {
     /*here to write the hook*/
     // a free function releases what it can even from an object that would not encode
     if (ctx.config().on_destructor_generation()) {
-        return CODELINE("// ERROR_REPORT skipped in free function generation");
+        return CodeWriter{};
     }
     MAYBE(msg, ctx.get(ctx.error_report.message));
     CodeWriter w;
