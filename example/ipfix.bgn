@@ -1,8 +1,9 @@
 config.url = "https://www.rfc-editor.org/rfc/rfc7011"
 
 format MessageHeader:
-    version :u16
-    length :u16 
+    version :u16(10)
+    length :u16 # including this header
+    length >= 16
     export_time :u32
     sequence_number :u32
     observation_domain_id :u32
@@ -10,12 +11,14 @@ format MessageHeader:
 format FieldSpecifier:
     enterprise :u1
     information_element_id :u15
-    field_length :u8
-    enterprise_number :u32 
+    field_length :u16 # 65535 is the variable length
+    if enterprise == 1:
+        enterprise_number :u32
 
 format SetHeader:
     set_id :u16
-    length :u16
+    length :u16 # including this header
+    length >= 4
 
 format Set:
     header :SetHeader
@@ -32,11 +35,12 @@ format TemplateRecord:
 
 format OptionTemplateRecord:
     header :RecordHeader
-    scope_field_count :u16
-    header.field_count > scope_field_count
-    scope_field_count != 0
-    fields :[header.field_count - scope_field_count]FieldSpecifier
-    scope_fields :[scope_field_count]FieldSpecifier
+    if header.field_count != 0: # 0 is a withdrawal, which ends here
+        scope_field_count :u16
+        header.field_count >= scope_field_count # field_count includes the scope fields
+        scope_field_count != 0
+        scope_fields :[scope_field_count]FieldSpecifier # the scope fields come first
+        fields :[header.field_count - scope_field_count]FieldSpecifier
 
 format DataRecord:
     template_id :u16

@@ -10746,5 +10746,165 @@
         "source": "$WORK_DIR/../example/net/nsh.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "ipfix_message_header",
+        "binary": "$WORK_DIR/test/binary_data/ipfix/ipfix_message_header.dat",
+        "format_name": "MessageHeader",
+        "source": "$WORK_DIR/../example/ipfix.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "ipfix_field",
+        "binary": "$WORK_DIR/test/binary_data/ipfix/ipfix_field.dat",
+        "format_name": "FieldSpecifier",
+        "source": "$WORK_DIR/../example/ipfix.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "ipfix_field_enterprise",
+        "binary": "$WORK_DIR/test/binary_data/ipfix/ipfix_field_enterprise.dat",
+        "format_name": "FieldSpecifier",
+        "source": "$WORK_DIR/../example/ipfix.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "ipfix_field_variable",
+        "binary": "$WORK_DIR/test/binary_data/ipfix/ipfix_field_variable.dat",
+        "format_name": "FieldSpecifier",
+        "source": "$WORK_DIR/../example/ipfix.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "ipfix_template",
+        "binary": "$WORK_DIR/test/binary_data/ipfix/ipfix_template.dat",
+        "format_name": "TemplateRecord",
+        "source": "$WORK_DIR/../example/ipfix.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "ipfix_template_withdrawal",
+        "binary": "$WORK_DIR/test/binary_data/ipfix/ipfix_template_withdrawal.dat",
+        "format_name": "TemplateRecord",
+        "source": "$WORK_DIR/../example/ipfix.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "ipfix_options_template",
+        "binary": "$WORK_DIR/test/binary_data/ipfix/ipfix_options_template.dat",
+        "format_name": "OptionTemplateRecord",
+        "source": "$WORK_DIR/../example/ipfix.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "ipfix_options_template_scope_only",
+        "binary": "$WORK_DIR/test/binary_data/ipfix/ipfix_options_template_scope_only.dat",
+        "format_name": "OptionTemplateRecord",
+        "source": "$WORK_DIR/../example/ipfix.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "ipfix_options_template_withdrawal",
+        "binary": "$WORK_DIR/test/binary_data/ipfix/ipfix_options_template_withdrawal.dat",
+        "format_name": "OptionTemplateRecord",
+        "source": "$WORK_DIR/../example/ipfix.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "ipfix_set",
+        "binary": "$WORK_DIR/test/binary_data/ipfix/ipfix_set.dat",
+        "format_name": "Set",
+        "source": "$WORK_DIR/../example/ipfix.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "ipfix_set_empty",
+        "binary": "$WORK_DIR/test/binary_data/ipfix/ipfix_set_empty.dat",
+        "format_name": "Set",
+        "source": "$WORK_DIR/../example/ipfix.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "ipfix_element_short",
+        "binary": "$WORK_DIR/test/binary_data/ipfix/ipfix_element_short.dat",
+        "format_name": "InformationElement",
+        "source": "$WORK_DIR/../example/ipfix.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "ipfix_element_long",
+        "binary": "$WORK_DIR/test/binary_data/ipfix/ipfix_element_long.dat",
+        "format_name": "InformationElement",
+        "source": "$WORK_DIR/../example/ipfix.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "ipfix_element_long_form_short",
+        "binary": "$WORK_DIR/test/binary_data/ipfix/ipfix_element_long_form_short.dat",
+        "format_name": "InformationElement",
+        "source": "$WORK_DIR/../example/ipfix.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "ipfix_wrong_message_version",
+        "binary": "$WORK_DIR/test/binary_data/ipfix/ipfix_wrong_message_version.dat",
+        "format_name": "MessageHeader",
+        "source": "$WORK_DIR/../example/ipfix.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "ipfix_wrong_message_length",
+        "binary": "$WORK_DIR/test/binary_data/ipfix/ipfix_wrong_message_length.dat",
+        "format_name": "MessageHeader",
+        "source": "$WORK_DIR/../example/ipfix.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "ipfix_wrong_template_id",
+        "binary": "$WORK_DIR/test/binary_data/ipfix/ipfix_wrong_template_id.dat",
+        "format_name": "TemplateRecord",
+        "source": "$WORK_DIR/../example/ipfix.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "ipfix_wrong_scope_zero",
+        "binary": "$WORK_DIR/test/binary_data/ipfix/ipfix_wrong_scope_zero.dat",
+        "format_name": "OptionTemplateRecord",
+        "source": "$WORK_DIR/../example/ipfix.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "ipfix_wrong_scope_above_fields",
+        "binary": "$WORK_DIR/test/binary_data/ipfix/ipfix_wrong_scope_above_fields.dat",
+        "format_name": "OptionTemplateRecord",
+        "source": "$WORK_DIR/../example/ipfix.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "ipfix_wrong_set_length",
+        "binary": "$WORK_DIR/test/binary_data/ipfix/ipfix_wrong_set_length.dat",
+        "format_name": "Set",
+        "source": "$WORK_DIR/../example/ipfix.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]
