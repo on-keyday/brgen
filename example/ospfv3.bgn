@@ -55,10 +55,13 @@ format DatabaseDescriptionPacket:
     lsa_headers :[..]LSAHeader
 
 format OSPFLinkStateRequestPacket:
-    reserved :u8(0)
+    requests :[..]RequestedLSA # RFC 5340 A.3.4
+
+format RequestedLSA:
+    reserved :u16(0)
     link_state_type :u16
     link_state_id :u32
-    advertising_router :[..]u32
+    advertising_router :u32
 
 format OSPFLinkStateUpdatePacket:
     num_lsa :u32
@@ -68,7 +71,9 @@ format OSPFLinkStateAcknowledgementPacket:
     lsa_headers :[..]LSAHeader
 
 format PrefixOptions:
-    reserved :u3(0)
+    anycast :u1 # AC: RFC 9513 6
+    el :u1 # EL: RFC 9513 6, Figure 2
+    node :u1 # N: RFC 8362 3.1.1
     dn :u1
     propagate: u1
     multicast :u1
@@ -232,10 +237,9 @@ config.url = "https://datatracker.ietf.org/doc/rfc9513/"
 config.url = "https://www.rfc-editor.org/rfc/rfc9259.pdf"
 
 format Srv6Capabilities:
-    reserved1 :u8(0)
-    reserved2 :u1
-    oam :u1
-    reserved3 :u6
+    reserved1 :u1
+    oam :u1 # RFC 9513 2: the O-flag is bit 1 of the 2-octet flags
+    reserved3 :u14
     reserved4 :u16(0)
     tlvs :[..]Srv6CapabilitiesSubTLV
 
