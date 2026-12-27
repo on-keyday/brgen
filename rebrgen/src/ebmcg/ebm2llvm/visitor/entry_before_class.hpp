@@ -2174,6 +2174,18 @@ DEFINE_VISITOR(entry_before) {
         }
         MAYBE(do_io, ctx.visit(ctx.sub_byte_range.io_statement));
         w.write(std::move(do_io.to_writer()));
+        if (ctx.sub_byte_range.stream_type == ebm::StreamType::OUTPUT) {
+            // the bytes that were not written would be whatever the buffer of the caller had
+            auto written = ebm2llvm::next_tmp(ctx);
+            w.writeln(written, " = load i64, ptr ", oslot);
+            auto id = ctx.config().next_reg();
+            auto full = ebm2llvm::next_tmp(ctx);
+            w.writeln(full, " = icmp eq i64 ", written, ", ", len_str);
+            w.writeln("br i1 ", full, ", label %.Lio.ok.", std::to_string(id), ", label %.Lio.err.", std::to_string(id));
+            w.writeln_noindent(".Lio.err.", std::to_string(id), ":");
+            w.writeln("ret i32 -1");
+            w.writeln_noindent(".Lio.ok.", std::to_string(id), ":");
+        }
         if (track_offset) {
             auto pinned = ebm2llvm::next_tmp(ctx);
             w.writeln(pinned, " = add i64 ", rs_start, ", ", len_str);
