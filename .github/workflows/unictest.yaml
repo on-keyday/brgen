@@ -155,7 +155,7 @@ jobs:
       matrix:
         check:
           - name: generate
-            deps: ebm2go ebm2cpp ebm2c ebm2swift ebm2kotlin ebm2java ebm2csharp ebm2rust ebm2llvm ebm2python ebm2ruby ebm2ts ebm2scala ebm2lua ebm2php ebm2dart
+            deps: ebm2go ebm2cpp ebm2c ebm2swift ebm2kotlin ebm2java ebm2csharp ebm2rust ebm2zig ebm2llvm ebm2python ebm2ruby ebm2ts ebm2scala ebm2lua ebm2php ebm2dart
             tests: |
               refused/run.py
               generated_comments/run.py
