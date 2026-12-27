@@ -9394,5 +9394,109 @@
         "source": "$WORK_DIR/../example/radius.bgn",
         "failure_case": false,
         "hex": true
+    },
+    {
+        "name": "socks_methods",
+        "binary": "$WORK_DIR/test/binary_data/socks/socks_methods.dat",
+        "format_name": "Socks5ClientMethods",
+        "source": "$WORK_DIR/../example/socks.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "socks_methods_other",
+        "binary": "$WORK_DIR/test/binary_data/socks/socks_methods_other.dat",
+        "format_name": "Socks5ClientMethods",
+        "source": "$WORK_DIR/../example/socks.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "socks_methods_none",
+        "binary": "$WORK_DIR/test/binary_data/socks/socks_methods_none.dat",
+        "format_name": "Socks5ClientMethods",
+        "source": "$WORK_DIR/../example/socks.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "socks_methods_version",
+        "binary": "$WORK_DIR/test/binary_data/socks/socks_methods_version.dat",
+        "format_name": "Socks5ClientMethods",
+        "source": "$WORK_DIR/../example/socks.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "socks_methods_short",
+        "binary": "$WORK_DIR/test/binary_data/socks/socks_methods_short.dat",
+        "format_name": "Socks5ClientMethods",
+        "source": "$WORK_DIR/../example/socks.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "socks_method",
+        "binary": "$WORK_DIR/test/binary_data/socks/socks_method.dat",
+        "format_name": "Socks5ServerMethod",
+        "source": "$WORK_DIR/../example/socks.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "socks_method_not_acceptable",
+        "binary": "$WORK_DIR/test/binary_data/socks/socks_method_not_acceptable.dat",
+        "format_name": "Socks5ServerMethod",
+        "source": "$WORK_DIR/../example/socks.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "socks_udp_ipv4",
+        "binary": "$WORK_DIR/test/binary_data/socks/socks_udp_ipv4.dat",
+        "format_name": "Socks5UDPDatagram",
+        "source": "$WORK_DIR/../example/socks.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "socks_udp_domain_fragment",
+        "binary": "$WORK_DIR/test/binary_data/socks/socks_udp_domain_fragment.dat",
+        "format_name": "Socks5UDPDatagram",
+        "source": "$WORK_DIR/../example/socks.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "socks_udp_reserved",
+        "binary": "$WORK_DIR/test/binary_data/socks/socks_udp_reserved.dat",
+        "format_name": "Socks5UDPDatagram",
+        "source": "$WORK_DIR/../example/socks.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "socks_udp_address_type",
+        "binary": "$WORK_DIR/test/binary_data/socks/socks_udp_address_type.dat",
+        "format_name": "Socks5UDPDatagram",
+        "source": "$WORK_DIR/../example/socks.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "socks_user_pass_no_name",
+        "binary": "$WORK_DIR/test/binary_data/socks/socks_user_pass_no_name.dat",
+        "format_name": "Socks5ClientUserPassAuth",
+        "source": "$WORK_DIR/../example/socks.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "socks_user_pass_no_password",
+        "binary": "$WORK_DIR/test/binary_data/socks/socks_user_pass_no_password.dat",
+        "format_name": "Socks5ClientUserPassAuth",
+        "source": "$WORK_DIR/../example/socks.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]
