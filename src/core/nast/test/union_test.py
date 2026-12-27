@@ -244,6 +244,7 @@ func main() {
 	v := &Opt{Kind: KindMss}
 @HOLD@
 	encodes(v, "02040506")
+@NIL@
 	// 型の無い accessor: Mixed の v と FlatWide の n は、腕によって 1 つの型にできない
 	var x any = &Mixed{}
 	_, ok = x.(interface{ SetV([]uint8) bool })
@@ -254,6 +255,19 @@ func main() {
 GO_HOLD = {
     "interface": "\tv.Variant = &Opt_Mss{Len: 4, Mss: 0x506}",
     "noheap": "\tv.Variant.Arm = Opt_Arm_Mss\n\tv.Variant.Mss = Opt_Mss{Len: 4, Mss: 0x506}",
+}
+
+# 腕の型だけがあって指す物の無い値。腕が無いのと同じで、encode は断り、accessor は false
+GO_NIL = {
+    "interface": """	v.Variant = (*Opt_Mss)(nil)
+	refused("Opt with a nil arm", v, "Opt_Variant is not Opt_Mss, which the other fields select")
+	_, ok = v.Mss()
+	check(!ok && !v.SetMss(1), "Opt.Mss is present in a nil arm")
+	nested := &Nested{A: 1, B: 2, C: 2, Variant: (*Nested_1)(nil)}
+	refused("Nested with a nil arm", nested, "Nested_Variant is not Nested_1, which the other fields select")
+	_, ok = nested.Q()
+	check(!ok && !nested.SetQ(1), "Nested.Q is present in a nil arm")""",
+    "noheap": "",
 }
 
 # (.bgn の前と中に足す行、flag、結果。None は既定の形、error は文の一部)
@@ -280,7 +294,7 @@ def check_go(tool, source, mode):
             return ["a format was not generated:\n" + r.stderr]
         (d / "go.mod").write_text("module unions\n\ngo 1.22\n")
         rounds = "".join(f'\tround(&{name}{{}}, "{data}")\n' for name, data, _ in TS_VALUES)
-        (d / "main.go").write_text(GO_MAIN.replace("@ROUND@", rounds).replace("@HOLD@", GO_HOLD[mode]), encoding="utf-8")
+        (d / "main.go").write_text(GO_MAIN.replace("@ROUND@", rounds).replace("@HOLD@", GO_HOLD[mode]).replace("@NIL@", GO_NIL[mode]), encoding="utf-8")
         r = subprocess.run(["go", "run", "."], cwd=d, capture_output=True, text=True, encoding="utf-8")
         if r.returncode:
             return [r.stdout + r.stderr]

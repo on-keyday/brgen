@@ -3265,7 +3265,7 @@ namespace {
             auto ok = p.names.of(derived_name("ok", origin));
             auto var = e.has_members ? name() : std::string("_");
             w.writeln(var, ", ", ok, " := ", at, ".(*", e.type, ")");
-            block(std::format("if !{}", ok), mismatch);
+            block(e.has_members ? std::format("if !{} || {} == nil", ok, var) : std::format("if !{}", ok), mismatch);
             if (e.has_members) {
                 w.writeln("_ = ", var);
             }
@@ -4359,6 +4359,14 @@ namespace {
                 auto in = w.indent_scope();
                 if (v.noheap) {
                     w.writeln(var, " := &", at, ".", arm.field);
+                }
+                else {
+                    w.writeln("if ", var, " == nil {");
+                    {
+                        auto in2 = w.indent_scope();
+                        w.writeln("break");
+                    }
+                    w.writeln("}");
                 }
                 if (auto it = std::ranges::find(arm.shape.members, name, &Member::name); it != arm.shape.members.end()) {
                     emit(var, *it);
