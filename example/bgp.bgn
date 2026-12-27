@@ -166,6 +166,7 @@ enum AsPathSegmentType:
 
 
 format Aggregator:
+    # the AS is 2 octets here; it is 4 octets between speakers that both support 4-octet AS numbers (RFC 6793), which the message does not tell
     as :u16
     addr :[..]u8
 
@@ -179,6 +180,7 @@ format AsPath:
     segments :[..]AsPathSegment
 
 format AsPathSegment:
+    # an AS is 2 octets here; it is 4 octets between speakers that both support 4-octet AS numbers (RFC 6793), which the message does not tell
     type :AsPathSegmentType
     len  :u8
     data :[len]u16
@@ -987,6 +989,7 @@ format FlowSpecNLRILength:
 
     # RFC 8955 §4: under 240 (0xf0) octets the length is 1 octet; otherwise
     # 2 octets 0xfnnn, a 12-bit length (up to 4095) under a 0xf nibble.
+    # a length under 240 written in 2 octets is read, and is written back in 1 octet (RFC 8955 §4 allows both).
     fn encode():
         if length < 0xf0:
             output.put(u8(length))
