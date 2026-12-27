@@ -18,6 +18,14 @@ def find_kotlinc():
     return os.environ.get("KOTLINC")
 
 
+# The compiler starts once per program, so the JVM has no time to profit from the optimizing
+# compiler and the parallel GC: without them a compile takes about half the CPU time.
+def kotlinc_env() -> dict[str, str]:
+    env = dict(os.environ)
+    env.setdefault("JAVA_OPTS", "-Xmx1g -XX:TieredStopAtLevel=1 -XX:+UseSerialGC")
+    return env
+
+
 def harness(format_name: str) -> str:
     return f"""import kotlin.system.exitProcess
 
@@ -60,7 +68,7 @@ def build(kotlinc: str, target_file: pl.Path, format_name: str) -> tuple[pl.Path
         shutil.copyfile(target_file, source)
         cmd = [kotlinc, "-nowarn", "-include-runtime", "-d", jar.as_posix(), main_file.as_posix(), source.as_posix()]
         print(f"Running: {' '.join(cmd)}", flush=True)
-        proc = subprocess.run(cmd, capture_output=True, text=True)
+        proc = subprocess.run(cmd, capture_output=True, text=True, env=kotlinc_env())
         if proc.returncode != 0 or not jar.exists():
             log.write_text(proc.stdout + proc.stderr)
             return None, proc.stdout + proc.stderr
