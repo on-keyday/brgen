@@ -49,7 +49,11 @@ DEFINE_VISITOR(Expression_MEMBER_ACCESS_before) {
     auto needs_address = [&](ebm::ExpressionRef expr) -> expected<bool> {
         if (!ctx.is(ebm::ExpressionKind::MEMBER_ACCESS, expr) &&
             !ctx.is(ebm::ExpressionKind::INDEX_ACCESS, expr)) {
-            return false;
+            // the element of an array that is decoded is a reference variable, written as `self.a[i]`
+            MAYBE(text, ctx.visit(expr));
+            if (!text.to_string().ends_with("]")) {
+                return false;
+            }
         }
         MAYBE(type, ctx.get_field<"body.type">(expr));
         auto kind = ctx.get_kind(type);
