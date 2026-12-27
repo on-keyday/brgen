@@ -1128,6 +1128,8 @@ DEFINE_VISITOR(entry_before) {
                 w.writeln("var ", io_, " = sub_stream.writer();");
                 w.writeln("_ = &", io_, ";");
                 w.write(do_io.to_writer());
+                // the rest of sub_buf is undefined
+                w.writeln("if (sub_stream.pos != sub_len) return error.LengthMismatch;");
                 w.writeln("try ", parent_io_, ".writeAll(sub_buf);");
             }
             w.writeln("}");
