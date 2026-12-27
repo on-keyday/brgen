@@ -74,6 +74,27 @@ enum AttributeType:
     callback_number = 19
     callback_id = 20
     framed_route = 22
+    framed_ipx_network = 23
+    state_ = 24,"state"
+    class_ = 25,"class"
+    vendor_specific = 26
+    session_timeout = 27
+    idle_timeout = 28
+    termination_action = 29
+    called_station_id = 30
+    calling_station_id = 31
+    nas_identifier = 32
+    proxy_state = 33
+    login_lat_service = 34
+    login_lat_node = 35
+    login_lat_group = 36
+    framed_appletalk_link = 37
+    framed_appletalk_network = 38
+    framed_appletalk_zone = 39
+    chap_challenge = 60
+    nas_port_type = 61
+    port_limit = 62
+    login_lat_port = 63
 
 format Attribute:
     type :AttributeType
@@ -84,4 +105,5 @@ format Attribute:
 format RadiusPacket:
     header :RadiusHeader
     header.length >= 20
+    header.length <= 4096
     attributes :[..]Attribute(input = input.subrange(header.length - 20))

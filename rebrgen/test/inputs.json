@@ -9058,5 +9058,93 @@
         "source": "$WORK_DIR/../example/tftp.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "radius_access_request",
+        "binary": "$WORK_DIR/test/binary_data/radius/radius_access_request.dat",
+        "format_name": "RadiusPacket",
+        "source": "$WORK_DIR/../example/radius.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "radius_access_accept",
+        "binary": "$WORK_DIR/test/binary_data/radius/radius_access_accept.dat",
+        "format_name": "RadiusPacket",
+        "source": "$WORK_DIR/../example/radius.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "radius_access_request_chap",
+        "binary": "$WORK_DIR/test/binary_data/radius/radius_access_request_chap.dat",
+        "format_name": "RadiusPacket",
+        "source": "$WORK_DIR/../example/radius.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "radius_access_accept_framed",
+        "binary": "$WORK_DIR/test/binary_data/radius/radius_access_accept_framed.dat",
+        "format_name": "RadiusPacket",
+        "source": "$WORK_DIR/../example/radius.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "radius_access_challenge",
+        "binary": "$WORK_DIR/test/binary_data/radius/radius_access_challenge.dat",
+        "format_name": "RadiusPacket",
+        "source": "$WORK_DIR/../example/radius.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "radius_no_attributes",
+        "binary": "$WORK_DIR/test/binary_data/radius/radius_no_attributes.dat",
+        "format_name": "RadiusPacket",
+        "source": "$WORK_DIR/../example/radius.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "radius_length_19",
+        "binary": "$WORK_DIR/test/binary_data/radius/radius_length_19.dat",
+        "format_name": "RadiusPacket",
+        "source": "$WORK_DIR/../example/radius.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "radius_length_4097",
+        "binary": "$WORK_DIR/test/binary_data/radius/radius_length_4097.dat",
+        "format_name": "RadiusPacket",
+        "source": "$WORK_DIR/../example/radius.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "radius_packet_short",
+        "binary": "$WORK_DIR/test/binary_data/radius/radius_packet_short.dat",
+        "format_name": "RadiusPacket",
+        "source": "$WORK_DIR/../example/radius.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "radius_attribute_length_1",
+        "binary": "$WORK_DIR/test/binary_data/radius/radius_attribute_length_1.dat",
+        "format_name": "RadiusPacket",
+        "source": "$WORK_DIR/../example/radius.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "radius_attribute_too_long",
+        "binary": "$WORK_DIR/test/binary_data/radius/radius_attribute_too_long.dat",
+        "format_name": "RadiusPacket",
+        "source": "$WORK_DIR/../example/radius.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]
