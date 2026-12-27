@@ -5,8 +5,11 @@ format SCTPHeader:
     verificationTag :u32
     checksum :u32
 
+# The highest 2 bits are the action for a receiver that does not know the type (RFC 9260, 3.2):
+#   0: discard the packet from here on, 1: the same, and report the chunk
+#   2: skip the chunk, 3: the same, and report the chunk
 enum ChunkType:
-    :u6
+    :u8
     DATA = 0
     INIT = 1
     INIT_ACK = 2
@@ -23,21 +26,15 @@ enum ChunkType:
     CWR = 13
     SHUTDOWN_COMPLETE = 14
     AUTH = 15
+    I_DATA = 64
+    ASCONF_ACK = 128
+    RE_CONFIG = 130
+    PAD = 132
     FORWARD_TSN = 192
-    ASCONF_ACK = 193
-    RE_CONFIG = 194
-    PAD = 195
-    RESERVED = 196  
-
-enum ChunkAction:
-    :u2
-    ABORT = 0
-    DISCARD = 1
-    KEEP = 2
-    SEND = 3
+    ASCONF = 193
+    I_FORWARD_TSN = 194
 
 format SCTPChunkHeaderFlags:
-    checkAction :ChunkAction
     chunkType :ChunkType
     match chunkType:
         ChunkType.DATA:
@@ -57,7 +54,6 @@ format SCTPChunkHeaderFlags:
 
 
 format SCTPChunkHeader:
-    chunkAction :ChunkAction
     chunkType :ChunkType
     chunkFlags :u8
     chunkLength :u16

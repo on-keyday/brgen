@@ -16434,5 +16434,13 @@
         "source": "$WORK_DIR/../example/ipsec.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "sctp_other_types",
+        "binary": "$WORK_DIR/test/binary_data/sctp/sctp_other_types.dat",
+        "format_name": "SCTP",
+        "source": "$WORK_DIR/../example/sctp.bgn",
+        "failure_case": false,
+        "hex": true
     }
 ]

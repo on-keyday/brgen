@@ -1,0 +1,4 @@
+8e3c960c5eed000113652c55  # common header, checksum: CRC32c
+c000000800000064  # FORWARD TSN (192), RFC 3758, 3.2
+8200000800000001  # RE-CONFIG (130), RFC 6525, 3.1
+8400000600000000  # PAD (132): 2 octets, and the padding of the chunk, RFC 4820, 3
