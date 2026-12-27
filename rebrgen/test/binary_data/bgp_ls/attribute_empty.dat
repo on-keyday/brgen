@@ -1,0 +1,4 @@
+# a BGP-LS Attribute (RFC 9552 5.3) with no TLV
+80 # Attribute Flags: optional, non-transitive
+1d # Attribute Type Code 29: BGP-LS Attribute
+00 # Attribute Length 0

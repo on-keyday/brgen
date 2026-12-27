@@ -6652,6 +6652,30 @@
         "hex": true
     },
     {
+        "name": "bgp_ls_attribute_node",
+        "binary": "$WORK_DIR/test/binary_data/bgp_ls/attribute_node.dat",
+        "format_name": "PathAttribute",
+        "source": "$WORK_DIR/../example/bgp.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "bgp_ls_attribute_empty",
+        "binary": "$WORK_DIR/test/binary_data/bgp_ls/attribute_empty.dat",
+        "format_name": "PathAttribute",
+        "source": "$WORK_DIR/../example/bgp.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "bgp_ls_attribute_tlv_cut",
+        "binary": "$WORK_DIR/test/binary_data/bgp_ls/attribute_tlv_cut.dat",
+        "format_name": "PathAttribute",
+        "source": "$WORK_DIR/../example/bgp.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
         "name": "subrange_rest_fixed_exact",
         "binary": "$WORK_DIR/test/binary_data/subrange_rest/fixed_exact.dat",
         "format_name": "RestFixed",

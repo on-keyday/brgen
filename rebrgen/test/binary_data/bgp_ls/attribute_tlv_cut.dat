@@ -1,0 +1,7 @@
+# failure: a TLV in a BGP-LS Attribute that does not fit in the 7 octets of the attribute
+80 # Attribute Flags: optional, non-transitive
+1d # Attribute Type Code 29: BGP-LS Attribute
+07 # Attribute Length 7
+04 00 00 01 # Node Flag Bits TLV, Length 1
+00 # flags
+04 02 # Type of a Node Name TLV; the attribute ends before its Length

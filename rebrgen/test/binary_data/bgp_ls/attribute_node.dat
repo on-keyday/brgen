@@ -1,0 +1,8 @@
+# a BGP-LS Attribute (RFC 9552 5.3) of a Node NLRI: a Node Flag Bits TLV and a Node Name TLV
+80 # Attribute Flags: optional, non-transitive
+1d # Attribute Type Code 29: BGP-LS Attribute
+0b # Attribute Length 11
+04 00 00 01 # Node Flag Bits TLV (Type 1024), Length 1 (5.3.1.1)
+00 # flags
+04 02 00 02 # Node Name TLV (Type 1026), Length 2 (5.3.1.3)
+72 31 # "r1"
