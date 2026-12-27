@@ -886,6 +886,11 @@ namespace brgen::nast::backend::codec {
                 }
             }
             if (auto len = lowering::subrange_length(lc, f)) {
+                // offset は入力全体の先頭から。今の位置から読むと別のバイトを読むので、断る。
+                if (auto n = lowering::subrange_arg_count(lc, f); n > 1) {
+                    return n == 2 ? unexpect_loc_error(f, "input.subrange with an offset is not supported yet: only a subrange at the current position can be read or written")
+                                  : unexpect_loc_error(f, "input.subrange takes 1 or 2 arguments, got {}", n);
+                }
                 // `input = input.subrange(n)`: その field を長さ n の部分範囲の
                 // 中で読み書きする。範囲の作り方は言語の口。
                 auto saved = subrange_field;

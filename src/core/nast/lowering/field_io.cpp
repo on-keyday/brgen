@@ -190,7 +190,8 @@ namespace brgen::nast::lowering {
     //
     // 位置は読み書きを挟む向き: 読む側は読んでから、書く側は書く前に。
     // 書いてから検査しても、失敗したときには既にバッファが汚れている。
-    Node<Expr> subrange_length(Context& c, Node<Field> f) {
+    // `input = ..` の右辺のうち、input.subrange(..) の値になる物。
+    static Node<Expr> subrange_value(Context& c, Node<Field> f) {
         auto& a = c.a;
         auto args = f.ref(a)->arguments.ref(a);
         if (!args) {
@@ -208,10 +209,25 @@ namespace brgen::nast::lowering {
             auto value = na.ref(a)->value;
             auto st = value ? value.ref(a)->type.as_any<StreamType>() : Node<StreamType>{};
             if (st && st.ref(a)->kind == SpecialLiteralKind::input_ && st.ref(a)->length) {
-                return st.ref(a)->length;
+                return value;
             }
         }
         return nullref;
+    }
+
+    Node<Expr> subrange_length(Context& c, Node<Field> f) {
+        auto value = subrange_value(c, f);
+        return value ? value.ref(c.a)->type.as_any<StreamType>().ref(c.a)->length : Node<Expr>{};
+    }
+
+    std::size_t subrange_arg_count(Context& c, Node<Field> f) {
+        auto value = subrange_value(c, f);
+        auto call = value ? strip_paren(c.a, value).as_any<Call>() : Node<Call>{};
+        if (!call) {
+            return 0;
+        }
+        auto args = call.ref(c.a)->arguments.ref(c.a);
+        return args ? args->arguments.size() : 0;
     }
 
     Node<Expr> xor_key(Context& c, Node<Field> f) {

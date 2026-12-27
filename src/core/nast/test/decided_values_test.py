@@ -133,6 +133,36 @@ def check_skipped_consts(tool):
     return problems
 
 
+SUBRANGE_ARGS = """\
+format In:
+    v :u8
+format Offset:
+    n :u8
+    v :In(input = input.subrange(n, 1))
+format Three:
+    n :u8
+    v :In(input = input.subrange(n, 1, 2))
+format Fine:
+    n :u8
+    v :In(input = input.subrange(n))
+"""
+
+
+def check_subrange_args(tool):
+    # offset を黙って捨てると別のバイトを読む。出さずに理由を言う
+    with tempfile.TemporaryDirectory() as d:
+        source = pathlib.Path(d) / "a.bgn"
+        source.write_text(SUBRANGE_ARGS)
+        r = subprocess.run([str(tool), "-i", str(source)], capture_output=True, text=True)
+    problems = []
+    for text in ["skipped Offset: 5:5: input.subrange with an offset is not supported yet", "skipped Three: 8:5: input.subrange takes 1 or 2 arguments, got 3"]:
+        if text not in r.stderr:
+            problems.append(f"want {text!r}, got {r.stderr}")
+    if "skipped Fine" in r.stderr or "Fine" not in r.stdout:
+        problems.append(f"Fine is missing: {r.stderr}")
+    return problems
+
+
 def check_values(lang, tool, source):
     cases, want = [], []
     for name, good, bad in CASES:
@@ -177,7 +207,7 @@ def main():
     lang = sys.argv[1]
     tool, source = (pathlib.Path(p).resolve() for p in sys.argv[2:4])
     count, problems = check_values(lang, tool, source)
-    problems += check_rejected(tool) + check_skipped_consts(tool)
+    problems += check_rejected(tool) + check_skipped_consts(tool) + check_subrange_args(tool)
     for p in problems:
         print(p)
     print(f"{lang}: {count} inputs, {len(REJECTED)} rejected sources, {len(problems)} problems")

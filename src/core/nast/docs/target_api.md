@@ -320,6 +320,9 @@ ADR 0049 のとおり、構文は Go、IO とエラーは C の形 (呼ぶ側の
 (全言語で同じ)。入れ子、空の部分範囲、`[..]T` も同じ。余りを許す形式は、読む format の最後に
 `rest :[..]u8` と書いて受ける。試験は `testdata/values/subrange_rest`。
 
+`input.subrange(n, offset)` は入力全体の先頭から offset の位置を読む形で、まだ持っていない。その field を
+持つ format は、理由を言って出さない (offset を捨てて今の位置から読むことはしない)。
+
 ## 幅に入らない整数
 
 encode は、field の幅に入らない整数を失敗にする (EBM 側と同じ)。mask と shift の前に、共通の
