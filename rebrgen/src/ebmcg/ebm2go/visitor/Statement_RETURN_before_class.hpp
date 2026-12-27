@@ -52,6 +52,19 @@ DEFINE_VISITOR(Statement_RETURN_before) {
         w.writeln("return ", value.to_writer(), ", nil");
         return w;
     }
+    // A getter of a value that can be absent returns a pointer (getter_returns_pointer):
+    // nil for the absent value EBM returns, else a pointer to a copy of the value.
+    if (!is_nil(ctx.related_function.id) && getter_returns_pointer(ctx, from_weak(ctx.related_function))) {
+        if (ctx.is(ebm::ExpressionKind::DEFAULT_VALUE, ctx.value)) {
+            return CODELINE("return nil");
+        }
+        MAYBE(value, ctx.visit(ctx.value));
+        auto copy = std::format("tmp{}", get_id(ctx.item_id));
+        CodeWriter w;
+        w.writeln(copy, " := ", value.to_writer());
+        w.writeln("return &", copy);
+        return w;
+    }
     // Append and Count return the io (buffer / count) with the error
     if (ctx.config().io_strategy.returns_io()) {
         if (ctx.is(ebm::ExpressionKind::CALL, ctx.value)) {

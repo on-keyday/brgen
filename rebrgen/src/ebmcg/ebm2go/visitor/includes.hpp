@@ -157,6 +157,305 @@ namespace ebm2go {
         return name;
     }
 
+    // The case structs of unions that are only an error: a block that checks that the union
+    // holds the case (the last INIT_CHECK, after those of the outer cases) and then reports the
+    // error (`.. => error("...")`). Such a case has no field.
+    inline const std::unordered_set<std::uint64_t>& error_case_structs(auto&& ctx) {
+        auto& cache = ctx.config().error_case_structs;
+        if (cache) {
+            return *cache;
+        }
+        cache.emplace();
+        ebmgen::MappingTable& mt = get_visitor(ctx).module_;
+        for (auto& stmt : mt.module().statements) {
+            auto block = stmt.body.block();
+            if (!block || block->container.size() < 2) {
+                continue;
+            }
+            auto& c = block->container;
+            for (size_t i = 0; i + 1 < c.size(); i++) {
+                auto err = mt.get_statement(c[i + 1]);
+                auto check_stmt = mt.get_statement(c[i]);
+                if (!err || err->body.kind != ebm::StatementKind::ERROR_REPORT || !check_stmt) {
+                    continue;
+                }
+                auto check = check_stmt->body.init_check();
+                if (!check || (check->init_check_type != ebm::InitCheckType::union_init_decode &&
+                               check->init_check_type != ebm::InitCheckType::union_init_encode)) {
+                    continue;
+                }
+                auto expect = mt.get_expression(check->expect_value);
+                if (!expect) {
+                    continue;
+                }
+                auto type = mt.get_type(expect->body.type);
+                if (!type || !type->body.id()) {
+                    continue;
+                }
+                auto case_struct = mt.get_statement(*type->body.id());
+                if (case_struct && case_struct->body.struct_decl() && case_struct->body.struct_decl()->fields.container.empty()) {
+                    cache->insert(get_id(*type->body.id()));
+                }
+            }
+        }
+        return *cache;
+    }
+
+    // Whether branch `index` of `match` is a `..` that the other branches leave no value for: the
+    // target is an unsigned integer of at most 16 bits, and the integers and ranges of integers of
+    // the other branches cover all its values. The branches are in the order of the cases of the
+    // union (`count`); false when the numbers differ.
+    inline bool wildcard_left_no_value(auto&& ctx, const ebm::MatchStatement& match, size_t index, size_t count) {
+        ebmgen::MappingTable& mt = get_visitor(ctx).module_;
+        auto& branches = match.branches.container;
+        if (branches.size() != count) {
+            return false;
+        }
+        auto cond_of = [&](size_t i) -> const ebm::Expression* {
+            auto b = mt.get_statement(branches[i]);
+            if (!b || !b->body.match_branch()) {
+                return nullptr;
+            }
+            return mt.get_expression(b->body.match_branch()->condition.cond);
+        };
+        auto wildcard = cond_of(index);
+        if (!wildcard || wildcard->body.kind != ebm::ExpressionKind::RANGE ||
+            !is_nil(*wildcard->body.start()) || !is_nil(*wildcard->body.end())) {
+            return false;
+        }
+        auto target = mt.get_expression(match.target);
+        auto target_type = target ? mt.get_type(target->body.type) : nullptr;
+        if (!target_type || target_type->body.kind != ebm::TypeKind::UINT || !target_type->body.size() || target_type->body.size()->value() > 16) {
+            return false;
+        }
+        const std::uint64_t limit = std::uint64_t(1) << target_type->body.size()->value();
+        std::vector<bool> seen(limit, false);
+        auto literal = [&](ebm::ExpressionRef ref) -> std::optional<std::uint64_t> {
+            auto e = mt.get_expression(ref);
+            if (!e || e->body.kind != ebm::ExpressionKind::LITERAL_INT || !e->body.int_value()) {
+                return std::nullopt;
+            }
+            return e->body.int_value()->value();
+        };
+        for (size_t i = 0; i < branches.size(); i++) {
+            if (i == index) {
+                continue;
+            }
+            auto c = cond_of(i);
+            if (!c) {
+                return false;
+            }
+            std::uint64_t lo = 0, hi = 0;  // [lo, hi)
+            if (c->body.kind == ebm::ExpressionKind::LITERAL_INT) {
+                lo = c->body.int_value()->value();
+                hi = lo + 1;
+            }
+            else if (c->body.kind == ebm::ExpressionKind::RANGE) {
+                lo = 0;
+                hi = limit;
+                if (!is_nil(*c->body.start())) {
+                    auto v = literal(*c->body.start());
+                    if (!v) {
+                        return false;
+                    }
+                    lo = *v;
+                }
+                if (!is_nil(*c->body.end())) {
+                    auto v = literal(*c->body.end());
+                    if (!v) {
+                        return false;
+                    }
+                    hi = *v + (c->body.is_inclusive() && *c->body.is_inclusive() ? 1 : 0);
+                }
+            }
+            else {
+                return false;
+            }
+            for (auto v = lo; v < hi && v < limit; v++) {
+                seen[v] = true;
+            }
+        }
+        return std::find(seen.begin(), seen.end(), false) == seen.end();
+    }
+
+    // Whether the value of property `prop_ref` can be absent: some case of its union has
+    // no member of it, or no case matches (the match of the union is not exhaustive), at
+    // the union of the property or at a union inside one of its cases that holds the
+    // member. Built from the union structure, not from the getter, whose conditions do
+    // not tell whether they cover every value.
+    inline bool property_may_be_absent(auto&& ctx, ebm::StatementRef prop_ref) {
+        ebmgen::MappingTable& mt = get_visitor(ctx).module_;
+        auto prop_stmt = mt.get_statement(prop_ref);
+        if (!prop_stmt || !prop_stmt->body.property_decl()) {
+            return false;
+        }
+        const auto parent_struct = get_id(prop_stmt->body.property_decl()->parent_struct);
+        // the fields that are members of the property, through the properties it is made of
+        std::unordered_set<std::uint64_t> visited;
+        std::vector<ebm::StatementRef> fields;
+        auto collect = [&](auto&& self, ebm::StatementRef ref) -> void {
+            if (!visited.insert(get_id(ref)).second) {
+                return;
+            }
+            auto stmt = mt.get_statement(ref);
+            if (!stmt) {
+                return;
+            }
+            if (stmt->body.field_decl()) {
+                fields.push_back(ref);
+                return;
+            }
+            auto prop = stmt->body.property_decl();
+            if (!prop) {
+                return;
+            }
+            for (auto& m : prop->members.container) {
+                auto member_stmt = mt.get_statement(m);
+                if (!member_stmt || !member_stmt->body.property_member_decl()) {
+                    continue;
+                }
+                auto field = member_stmt->body.property_member_decl()->field;
+                if (!is_nil(field)) {
+                    self(self, field);
+                }
+            }
+            if (auto derived = prop->derived_from()) {
+                for (auto& d : derived->container) {
+                    self(self, d);
+                }
+            }
+        };
+        collect(collect, prop_ref);
+        struct UnionInfo {
+            const ebm::StructUnionDesc* desc = nullptr;
+        };
+        std::unordered_map<std::uint64_t, UnionInfo> unions;            // union type -> its desc
+        std::unordered_set<std::uint64_t> structs_with_field;              // structs that have a member field
+        std::unordered_map<std::uint64_t, std::vector<std::uint64_t>> unions_in_struct;  // struct -> unions it has on the way to a member
+        for (auto& f : fields) {
+            auto field = mt.get_statement(f);
+            ebm::WeakStatementRef current = field->body.field_decl()->parent_struct;
+            structs_with_field.insert(get_id(current));
+            while (get_id(current) != parent_struct) {
+                auto s = mt.get_statement(current);
+                if (!s || !s->body.struct_decl() || !s->body.struct_decl()->related_variant()) {
+                    return true;  // not in a case of a union under the property: unknown
+                }
+                auto u_ref = *s->body.struct_decl()->related_variant();
+                auto u = mt.get_type(u_ref);
+                if (!u || !u->body.struct_union_desc()) {
+                    return true;
+                }
+                auto desc = u->body.struct_union_desc();
+                auto holder_field = mt.get_statement(desc->related_field);
+                if (!holder_field || !holder_field->body.field_decl()) {
+                    return true;
+                }
+                auto holder = holder_field->body.field_decl()->parent_struct;
+                if (unions.emplace(get_id(u_ref), UnionInfo{desc}).second) {
+                    unions_in_struct[get_id(holder)].push_back(get_id(u_ref));
+                }
+                current = holder;
+            }
+        }
+        auto& error_cases = error_case_structs(ctx);
+        // a union is covered when its match is exhaustive and each case has a member field or a
+        // covered union, or is an error-only `..` that the values of the other cases leave no
+        // value for (`len :u2` with `0 => .. 1 => .. 2 => .. 3 => .. .. => error(..)`). An error-only
+        // case that a value can select still makes the value absent (`kind = 3` then the getter).
+        std::unordered_map<std::uint64_t, bool> memo;
+        auto covered = [&](auto&& self, std::uint64_t u) -> bool {
+            if (auto found = memo.find(u); found != memo.end()) {
+                return found->second;
+            }
+            memo[u] = false;
+            auto desc = unions[u].desc;
+            auto match = mt.get_statement(desc->lowered_match_statement.id);
+            if (!match || !match->body.match_statement() || !match->body.match_statement()->is_exhaustive()) {
+                return false;
+            }
+            auto& members = desc->variant_desc.members.container;
+            for (size_t i = 0; i < members.size(); i++) {
+                auto case_type = mt.get_type(members[i]);
+                if (!case_type || !case_type->body.id()) {
+                    return false;
+                }
+                auto case_struct = get_id(*case_type->body.id());
+                if (structs_with_field.contains(case_struct)) {
+                    continue;
+                }
+                if (error_cases.contains(case_struct) && wildcard_left_no_value(ctx, *match->body.match_statement(), i, members.size())) {
+                    continue;
+                }
+                bool inner = false;
+                if (auto found = unions_in_struct.find(case_struct); found != unions_in_struct.end()) {
+                    for (auto v : found->second) {
+                        if (self(self, v)) {
+                            inner = true;
+                            break;
+                        }
+                    }
+                }
+                if (!inner) {
+                    return false;
+                }
+            }
+            memo[u] = true;
+            return true;
+        };
+        auto roots = unions_in_struct.find(parent_struct);
+        if (roots == unions_in_struct.end()) {
+            return true;
+        }
+        for (auto u : roots->second) {
+            if (covered(covered, u)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    // Whether the getter `getter` returns a pointer to the value, nil when it is absent, where
+    // EBM says it returns an optional value: the property can be absent (property_may_be_absent).
+    // A property that is always there returns its value. A property of types with no common
+    // type returns `any`, nil when absent, and is left so.
+    inline bool getter_returns_pointer(auto&& ctx, ebm::StatementRef getter) {
+        auto& cache = ctx.config().pointer_getters;
+        if (auto found = cache.find(get_id(getter)); found != cache.end()) {
+            return found->second;
+        }
+        bool result = false;
+        auto decl = ctx.template get_field<"func_decl">(getter);
+        if (decl && decl->kind == ebm::FunctionKind::PROPERTY_GETTER && decl->property()) {
+            auto ret = ctx.get(decl->return_type);
+            auto prop = ctx.template get_field<"property_decl">(decl->property()->id);
+            if (ret && ret->body.kind == ebm::TypeKind::OPTIONAL && prop && prop->merge_mode == ebm::MergeMode::COMMON_TYPE) {
+                result = property_may_be_absent(ctx, from_weak(*decl->property()));
+            }
+        }
+        cache[get_id(getter)] = result;
+        return result;
+    }
+
+    // Whether the getter returns a pointer to a 1-bit value (a property of one type): it is
+    // emitted as a wrapper returning *bool plus the original under a lower-cased name.
+    inline bool is_bool_pointer_getter(auto&& ctx, ebm::StatementRef getter) {
+        auto decl = ctx.template get_field<"func_decl">(getter);
+        if (!decl || decl->kind != ebm::FunctionKind::PROPERTY_GETTER) {
+            return false;
+        }
+        auto ret = ctx.get(decl->return_type);
+        if (!ret || ret->body.kind != ebm::TypeKind::PTR || !ret->body.pointee_type()) {
+            return false;
+        }
+        auto pointee = ctx.get(*ret->body.pointee_type());
+        if (!pointee) {
+            return false;
+        }
+        auto size = pointee->body.size();
+        return size && size->value() == 1;
+    }
+
     // Whether the getter returning a 1-bit value is emitted as a bool wrapper (exported)
     // plus the original under a lower-cased name (function_definition_start_wrapper).
     // Decided from the declaration itself, not from bool_mapped_func, which is filled only
@@ -171,7 +470,7 @@ namespace ebm2go {
             return false;
         }
         auto size = ret->body.size();
-        return size && size->value() == 1;
+        return (size && size->value() == 1) || is_bool_pointer_getter(ctx, getter);
     }
 
     // Whether the setter taking a 1-bit value is emitted as a bool wrapper (exported Set<name>)

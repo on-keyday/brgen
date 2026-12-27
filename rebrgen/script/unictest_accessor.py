@@ -688,10 +688,6 @@ def go_code(structs, entry):
                 lines.append("\t\t\tpresent++")
                 lines.append("\t\t\tw := *v")
                 value = go_convert(structs, "w", it["type"])
-                if it["type"] == "u1":
-                    # the setter of one bit takes a bool (a wrapper of the setter of uint8), but
-                    # the getter of a member of a union returns *uint8
-                    value = "w != 0"
                 indent = "\t\t\t"
             else:
                 value = go_convert(structs, "v", it["type"])

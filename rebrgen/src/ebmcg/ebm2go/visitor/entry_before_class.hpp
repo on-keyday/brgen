@@ -728,6 +728,30 @@ DEFINE_VISITOR(entry_before) {
         }
         std::string tmp_buffer;
         if (is_getter_func(fctx.func_decl.kind)) {
+            // a value that can be absent: a pointer to it, nil when absent
+            if (getter_returns_pointer(ctx, fctx.item_id)) {
+                return_type = CODE("*", return_type.to_writer());
+            }
+            // a pointer to a 1-bit value: a wrapper returning *bool, like the bool of a 1-bit getter
+            if (is_bool_pointer_getter(ctx, fctx.item_id)) {
+                tmp_buffer = std::string(name);
+                tmp_buffer[0] = std::tolower(tmp_buffer[0]);
+                tmp_buffer = escape_go_keyword(std::move(tmp_buffer));
+                w.writeln("func (", ctx.config().self_value, " *", ctx.identifier(fctx.func_decl.parent_format), ") ", name, "() ", ctx.config().function_return_type_separator, " *bool ", ctx.config().begin_block);
+                {
+                    auto scope = w.indent_scope();
+                    w.writeln("intVal := ", ctx.config().self_value, ".", tmp_buffer, "()");
+                    w.writeln("if intVal == nil {");
+                    w.indent_writeln("return nil");
+                    w.writeln("}");
+                    w.writeln("boolVal := *intVal != 0");
+                    w.writeln("return &boolVal");
+                }
+                w.writeln("}");
+                ctx.config().bool_mapped_func.insert(get_id(fctx.item_id));
+                public_name = std::string(name);
+                name = tmp_buffer;
+            }
             // if return type is u1, change to bool
             MAYBE(ret_type, fctx.get_field<"func_decl.return_type.instance">(fctx.item_id));
             if (auto size = ret_type.body.size()) {
@@ -1137,9 +1161,14 @@ DEFINE_VISITOR(entry_before) {
                     w.writeln("return ", nil, "errors.New(\"invalid union type for encoding\")");
                 }
                 else if (ictx.init_check.init_check_type == ebm::InitCheckType::union_get) {
-                    MAYBE(func_decl, ictx.get_field<"id.func_decl">(ictx.init_check.related_function));
-                    MAYBE(default_, as_DEFAULT_VALUE(ctx, func_decl.return_type));
-                    w.writeln("return ", default_.to_writer());
+                    if (getter_returns_pointer(ctx, from_weak(ictx.init_check.related_function))) {
+                        w.writeln("return nil");
+                    }
+                    else {
+                        MAYBE(func_decl, ictx.get_field<"id.func_decl">(ictx.init_check.related_function));
+                        MAYBE(default_, as_DEFAULT_VALUE(ctx, func_decl.return_type));
+                        w.writeln("return ", default_.to_writer());
+                    }
                 }
                 else {
                     w.writeln(tmpname, " = &", type_txt.to_writer(), "{}");

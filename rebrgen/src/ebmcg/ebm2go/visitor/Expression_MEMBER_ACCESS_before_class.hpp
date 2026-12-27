@@ -43,7 +43,7 @@ DEFINE_VISITOR(Expression_MEMBER_ACCESS_before) {
             base = CODE(ctx.config().self_value);
         }
         ident = escape_go_keyword(std::move(ident));
-        if (prop_info->merge_mode != ebm::MergeMode::STRICT_TYPE) {
+        if (prop_info->merge_mode != ebm::MergeMode::STRICT_TYPE && !getter_returns_pointer(ctx, prop_info->getter_ref)) {
             return CODE(base.to_writer(), ".", ident, "(", args, ")");
         }
         return CODE("(*", base.to_writer(), ".", ident, "(", args, "))");
