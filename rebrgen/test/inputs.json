@@ -12722,5 +12722,133 @@
         "source": "$WORK_DIR/src/test/short_type_names.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "wasm_u32_max",
+        "binary": "$WORK_DIR/test/binary_data/varint_limits/wasm_u32_max.dat",
+        "format_name": "Uint32",
+        "source": "$WORK_DIR/../example/wasm.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "wasm_u32_too_many_bits",
+        "binary": "$WORK_DIR/test/binary_data/varint_limits/wasm_u32_too_many_bits.dat",
+        "format_name": "Uint32",
+        "source": "$WORK_DIR/../example/wasm.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "wasm_u32_too_long",
+        "binary": "$WORK_DIR/test/binary_data/varint_limits/wasm_u32_too_long.dat",
+        "format_name": "Uint32",
+        "source": "$WORK_DIR/../example/wasm.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "wasm_u64_max",
+        "binary": "$WORK_DIR/test/binary_data/varint_limits/wasm_u64_max.dat",
+        "format_name": "Uint64",
+        "source": "$WORK_DIR/../example/wasm.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "wasm_u64_too_many_bits",
+        "binary": "$WORK_DIR/test/binary_data/varint_limits/wasm_u64_too_many_bits.dat",
+        "format_name": "Uint64",
+        "source": "$WORK_DIR/../example/wasm.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "wasm_u64_too_long",
+        "binary": "$WORK_DIR/test/binary_data/varint_limits/wasm_u64_too_long.dat",
+        "format_name": "Uint64",
+        "source": "$WORK_DIR/../example/wasm.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "mqtt_length_321",
+        "binary": "$WORK_DIR/test/binary_data/varint_limits/mqtt_length_321.dat",
+        "format_name": "MQTTRemainingLengthCheck",
+        "source": "$WORK_DIR/src/test/varint_limits.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "mqtt_length_max",
+        "binary": "$WORK_DIR/test/binary_data/varint_limits/mqtt_length_max.dat",
+        "format_name": "MQTTRemainingLengthCheck",
+        "source": "$WORK_DIR/src/test/varint_limits.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "mqtt_length_long_form",
+        "binary": "$WORK_DIR/test/binary_data/varint_limits/mqtt_length_long_form.dat",
+        "format_name": "MQTTRemainingLengthCheck",
+        "source": "$WORK_DIR/src/test/varint_limits.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "mqtt_length_too_long",
+        "binary": "$WORK_DIR/test/binary_data/varint_limits/mqtt_length_too_long.dat",
+        "format_name": "MQTTRemainingLengthCheck",
+        "source": "$WORK_DIR/src/test/varint_limits.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "smf_varint_one_byte",
+        "binary": "$WORK_DIR/test/binary_data/varint_limits/smf_varint_one_byte.dat",
+        "format_name": "SMFVarintCheck",
+        "source": "$WORK_DIR/src/test/varint_limits.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "smf_varint_two_bytes",
+        "binary": "$WORK_DIR/test/binary_data/varint_limits/smf_varint_two_bytes.dat",
+        "format_name": "SMFVarintCheck",
+        "source": "$WORK_DIR/src/test/varint_limits.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "smf_varint_three_bytes",
+        "binary": "$WORK_DIR/test/binary_data/varint_limits/smf_varint_three_bytes.dat",
+        "format_name": "SMFVarintCheck",
+        "source": "$WORK_DIR/src/test/varint_limits.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "smf_varint_four_bytes",
+        "binary": "$WORK_DIR/test/binary_data/varint_limits/smf_varint_four_bytes.dat",
+        "format_name": "SMFVarintCheck",
+        "source": "$WORK_DIR/src/test/varint_limits.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "smf_varint_max",
+        "binary": "$WORK_DIR/test/binary_data/varint_limits/smf_varint_max.dat",
+        "format_name": "SMFVarintCheck",
+        "source": "$WORK_DIR/src/test/varint_limits.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "smf_varint_too_long",
+        "binary": "$WORK_DIR/test/binary_data/varint_limits/smf_varint_too_long.dat",
+        "format_name": "SMFVarintCheck",
+        "source": "$WORK_DIR/src/test/varint_limits.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]

@@ -21,6 +21,8 @@ format Uint32:
         shift := 0
         for:
             byte := u8(input.get())
+            # at most ceil(32/7) = 5 bytes, and the 5th has only the bits 28 to 31 (core spec, Values, Integers)
+            shift < 28 || byte <= 0x0f
             value = value | (u32(byte & 0x7f) << shift)
             if byte & 0x80 == 0:
                 break
@@ -48,6 +50,8 @@ format Uint64:
         shift := 0
         for:
             byte ::= input.get()
+            # at most ceil(64/7) = 10 bytes, and the 10th has only the bit 63
+            shift < 63 || byte <= 0x01
             value = value | u64(byte & 0x7f) << shift
             if byte & 0x80 == 0:
                 break

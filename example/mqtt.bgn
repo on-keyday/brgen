@@ -35,6 +35,7 @@ format MQTTRemainingLength:
     fn decode():
         for:
             b := input.get(MQTTRemainingLengthByte)
+            bytes.length < 4          # a 5th byte is malformed
             bytes[bytes.length] = b
             if b.continuation == 0:
                 break

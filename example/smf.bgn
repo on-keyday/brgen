@@ -21,31 +21,32 @@ format SMPTE:
     ticks_per_frame : ub8
 
 
+# a variable-length quantity: 7 bits per byte, most significant bits first; every byte but the last has bit 7 set
+# the largest number is 0x0fffffff, so it has at most 4 bytes
 format Varint:
     value :u32
 
     fn encode():
         if value > 0x0fffffff:
             error("delta time too long")
-        if value < 128:
-            output.put(u8(value))
-            return
-        data := value
-        for data > 0:
-            output.put(u8(data & 0x7f))
-            data = data >> 7
+        if value >= 0x200000:
+            output.put(u8(value >> 21) | 0x80)
+        if value >= 0x4000:
+            output.put(u8((value >> 14) & 0x7f) | 0x80)
+        if value >= 0x80:
+            output.put(u8((value >> 7) & 0x7f) | 0x80)
+        output.put(u8(value & 0x7f))
 
     fn decode():
         value = 0
-        shift := 0
+        count := 0
         for:
-            if shift > 28:
-                error("delta time too long")
             byte := u8(input.get())
-            value = value | u32(byte & 0x7f) << shift
+            count = count + 1
+            value = (value << 7) | u32(byte & 0x7f)
             if byte & 0x80 == 0:
                 break
-            shift = shift + 7
+            count < 4 # a 5th byte is not allowed
 
     fn u32() -> u32:
         return value

@@ -1,0 +1,75 @@
+# The variable-length integers of example/mqtt.bgn and example/smf.bgn. These files are not generated
+# as a whole yet (input.remain while encoding, input.backward), so the formats are repeated here.
+# Each check format has the number after the encoded form, so that a wrong order of the bytes is found.
+input.endian = config.endian.big
+
+format MQTTRemainingLengthByte:
+    # §2.2.3: |continuation(1)|value(7)| per byte. Low 7 bits are value chunk, high bit = "more bytes follow".
+    continuation :u1
+    value :u7
+
+format MQTTRemainingLength:
+    # §2.2.3: 1-4 bytes, LSB-accumulated 7-bit chunks. Max encoded value = 268,435,455 (256 MB - 1).
+    bytes :[]MQTTRemainingLengthByte
+
+    fn decode():
+        for:
+            b := input.get(MQTTRemainingLengthByte)
+            bytes.length < 4          # a 5th byte is malformed
+            bytes[bytes.length] = b
+            if b.continuation == 0:
+                break
+
+    fn encode():
+        for i in bytes.length:
+            output.put(bytes[i])
+            if i == bytes.length - 1:
+                bytes[i].continuation == 0
+
+    fn value() -> u32:
+        v := u32(0)
+        shift := u32(0)
+        for i in bytes.length:
+            v = v | (u32(bytes[i].value) << shift)
+            shift = shift + 7
+        return v
+
+format MQTTRemainingLengthCheck:
+    encoded :MQTTRemainingLength
+    number :u32
+    encoded.value() == number
+
+# a variable-length quantity: 7 bits per byte, most significant bits first; every byte but the last has bit 7 set
+# the largest number is 0x0fffffff, so it has at most 4 bytes
+format SMFVarint:
+    value :u32
+
+    fn encode():
+        if value > 0x0fffffff:
+            error("delta time too long")
+        if value >= 0x200000:
+            output.put(u8(value >> 21) | 0x80)
+        if value >= 0x4000:
+            output.put(u8((value >> 14) & 0x7f) | 0x80)
+        if value >= 0x80:
+            output.put(u8((value >> 7) & 0x7f) | 0x80)
+        output.put(u8(value & 0x7f))
+
+    fn decode():
+        value = 0
+        count := 0
+        for:
+            byte := u8(input.get())
+            count = count + 1
+            value = (value << 7) | u32(byte & 0x7f)
+            if byte & 0x80 == 0:
+                break
+            count < 4 # a 5th byte is not allowed
+
+    fn u32() -> u32:
+        return value
+
+format SMFVarintCheck:
+    encoded :SMFVarint
+    number :u32
+    encoded.value == number
