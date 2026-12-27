@@ -15,6 +15,7 @@
 
 #include <bit>
 #include <cmath>
+#include <functional>
 #include <limits>
 #include <map>
 #include <set>
@@ -1637,6 +1638,259 @@ namespace brgen::nast::backend::codec {
             return ix.ref(a)->base;
         }
 
+        // ---- 分岐の中の field への代入 (rebrgen の ADR 0065) ----
+        //
+        // 条件が選ぶ腕を (無ければ) 作って、その腕の field に書く。field を持つ腕が選ばれて
+        // いなければ失敗する。値は先に 1 度だけ計算する。
+
+        // f (binder が合成した UnionType の field) になる、腕の中の field。
+        std::vector<Node<Field>> arm_fields(Node<Field> f) {
+            std::vector<Node<Field>> out;
+            std::vector<Node<Field>> stack{f};
+            while (!stack.empty()) {
+                auto cur = stack.back();
+                stack.pop_back();
+                auto u = cur.ref(a)->type.template as_any<UnionType>();
+                if (!u) {
+                    out.push_back(cur);
+                    continue;
+                }
+                for (auto& cand : u.ref(a)->candidates) {
+                    if (auto cf = cand.ref(a)->field) {
+                        stack.push_back(cf);
+                    }
+                }
+            }
+            return out;
+        }
+
+        // 代入先 `x` / `x[i]` / `x.y` の x が分岐の中の field なら、それ。
+        Node<Field> stored_union(Node<Expr> target) {
+            for (;;) {
+                target = strip_paren(a, target);
+                Node<Ident> name;
+                Node<Expr> base;
+                if (auto ix = target.as_any<Index>()) {
+                    base = ix.ref(a)->base;
+                }
+                else if (auto m = target.as_any<MemberAccess>()) {
+                    base = m.ref(a)->base;
+                    name = m.ref(a)->member;
+                }
+                else if (auto r = target.as_any<Reference>()) {
+                    name = r.ref(a)->name;
+                }
+                if (name && (!base || strip_paren(a, base).template as_any<Self>())) {
+                    auto* res = tables.template table<Resolution>().get(name);
+                    auto f = res ? res->target.template as_any<Field>() : Node<Field>{};
+                    return f && f.ref(a)->type.template as_any<UnionType>() ? f : Node<Field>{};
+                }
+                if (!base) {
+                    return nullref;
+                }
+                target = base;
+            }
+        }
+
+        // target の中の分岐の field を、腕の field f に替えた式。f がその形で使えなければ null。
+        Node<Expr> store_target(Node<Expr> target, Node<Field> f) {
+            target = strip_paren(a, target);
+            if (auto ix = target.as_any<Index>()) {
+                auto base = store_target(ix.ref(a)->base, f);
+                if (!base || !strip_wrappers(a, base.ref(a)->type).template as_any<ArrayType>()) {
+                    return nullref;
+                }
+                return builder(target).index(base, ix.ref(a)->index, target.ref(a)->type);
+            }
+            if (auto m = target.as_any<MemberAccess>(); m && !strip_paren(a, m.ref(a)->base).template as_any<Self>()) {
+                auto base = store_target(m.ref(a)->base, f);
+                auto* res = tables.template table<Resolution>().get(m.ref(a)->member);
+                auto member = res ? res->target.template as_any<Field>() : Node<Field>{};
+                if (!base || !member || format_of(a, base.ref(a)->type) != member.ref(a)->belong.template as_any<Format>()) {
+                    return nullref;
+                }
+                auto n = a.template make<MemberAccess>(target.ref(a).loc());
+                n->base = base;
+                n->member = m.ref(a)->member;
+                n->type = target.ref(a)->type;
+                return n;
+            }
+            return lowering::field_ref(lc, f);
+        }
+
+        // value を f に入れられるか。整数どうしは f の幅に変換する。入らなければ null。
+        Node<Expr> store_value(Node<Expr> value, Node<Type> to) {
+            auto from = value.ref(a)->type;
+            if (format_of(a, from) != format_of(a, to)) {
+                return nullref;
+            }
+            auto l = strip_wrappers(a, to);
+            auto r = from ? strip_wrappers(a, from) : Node<Type>{};
+            if (l.template as_any<IntType>() && r && (r.template as_any<IntType>() || r.template as_any<IntLiteralType>())) {
+                return builder(value).cast(to, value);
+            }
+            return value;
+        }
+
+        // 腕の中での代入。空なら、この腕の field には入らない。
+        using Stores = std::function<expected<void>()>;
+
+        expected<void> union_store(Node<Assign> as, Node<Field> field, Node<Expr> append) {
+            auto r = as.ref(a);
+            auto target = append ? append : r->assignee;
+            const bool whole = !strip_paren(a, target).template as_any<Index>() && stored_whole(target);
+            auto leaves = arm_fields(field);
+            auto value = r->value;
+            auto b = builder(as);
+            if (r->op != BinaryOp::assign) {
+                // 計算は、全部の腕が収まる型で行う。
+                auto type = r->assignee.ref(a)->type;
+                if (whole) {
+                    std::size_t bits = 0;
+                    bool is_signed = false;
+                    for (auto f : leaves) {
+                        auto it = strip_wrappers(a, f.ref(a)->type).template as_any<IntType>();
+                        if (!it) {
+                            return unexpect_loc_error(as, "{} is not an integer in every case of the branch", name_of(a, field));
+                        }
+                        bits = std::max(bits, std::size_t(it.ref(a)->bit_size));
+                        is_signed = is_signed || it.ref(a)->is_signed;
+                    }
+                    type = b.int_type(bits, is_signed);
+                }
+                auto op = compound_op(r->op);
+                if (!op) {
+                    return unexpect_loc_error(as, "{} to a field in a branch", to_string(r->op, 1));
+                }
+                value = b.bin(*op, r->assignee, value, type);
+            }
+            auto name = derived_name("value", as);
+            auto def = b.define(name, value);
+            if (auto ok = d().emit_statement(def); !ok) {
+                return ok;
+            }
+            auto kept = b.ref(name, value.ref(a)->type);
+            auto format = current_format;
+            auto holder = holding_branch(format.ref(a)->body, leaves);
+            if (!holder) {
+                return unexpect_loc_error(as, "cannot find the branch that holds {}", name_of(a, field));
+            }
+            return store_arms(holder, field, leaves, [&](Node<Field> f) -> expected<Stores> {
+                auto to = store_target(target, f);
+                if (!to) {
+                    return Stores{};
+                }
+                auto elem = to.ref(a)->type;
+                if (append) {
+                    auto arr = strip_wrappers(a, elem).template as_any<ArrayType>();
+                    if (!arr) {
+                        return Stores{};
+                    }
+                    elem = arr.ref(a)->element_type;
+                }
+                auto v = whole || append ? store_value(kept, elem) : kept;
+                if (!v) {
+                    return Stores{};
+                }
+                return Stores{[this, to, v, append, loc = as.ref(a).loc()]() -> expected<void> {
+                    return append ? d().append_element(to, v) : d().emit_statement(Builder{a, loc}.assign(to, v));
+                }};
+            });
+        }
+
+        // target が分岐の field そのもの (`x` / `self.x`) か。
+        bool stored_whole(Node<Expr> target) {
+            target = strip_paren(a, target);
+            auto m = target.as_any<MemberAccess>();
+            return target.as_any<Reference>() || (m && strip_paren(a, m.ref(a)->base).template as_any<Self>());
+        }
+
+        // leaves のどれかを (腕の中の分岐も含めて) 持つ、b の直下の分岐。
+        Node<ConditionalExpr> holding_branch(Node<Body> b, const std::vector<Node<Field>>& leaves) {
+            for (auto& s : b.ref(a)->statements) {
+                auto c = s.template as_any<ConditionalExpr>();
+                if (!c) {
+                    continue;
+                }
+                for (auto& blk : c.ref(a)->blocks) {
+                    if (direct_field(blk.ref(a)->body, leaves) || holding_branch(blk.ref(a)->body, leaves)) {
+                        return c;
+                    }
+                }
+            }
+            return nullref;
+        }
+
+        Node<Field> direct_field(Node<Body> b, const std::vector<Node<Field>>& leaves) {
+            for (auto& s : b.ref(a)->statements) {
+                if (auto f = s.template as_any<Field>(); f && std::find(leaves.begin(), leaves.end(), f) != leaves.end()) {
+                    return f;
+                }
+            }
+            return nullref;
+        }
+
+        template <class Store>
+        expected<void> store_arms(Node<ConditionalExpr> c, Node<Field> field, const std::vector<Node<Field>>& leaves, Store&& store) {
+            if (lowering::is_trial_match(a, c)) {
+                return unexpect_loc_error(c, "a match with several default cases is not supported yet");
+            }
+            auto original = c;
+            if (auto m = c.as_any<Match>()) {
+                auto lowered = lowering::lower_match(lc, m);
+                if (!lowered) {
+                    return unexpect_loc_error(c, "cannot lower match to if");
+                }
+                c = lowered;
+            }
+            if (auto r = checks().check_conditions(c); !r) {
+                return r;
+            }
+            bool first = true;
+            bool has_else = false;
+            for (auto& blk : c.ref(a)->blocks) {
+                Node<Expr> cond;
+                if (auto cs = blk.template as_any<ConditionalStatement>(); cs && !is_default_cond(a, cs.ref(a)->condition)) {
+                    cond = cs.ref(a)->condition;
+                }
+                auto arm = blk.ref(a)->body;
+                enter_arm(original, blk);
+                if (auto r = d().branch_arm(cond, first); !r) {
+                    return r;
+                }
+                first = false;
+                has_else = has_else || !cond;
+                auto f = direct_field(arm, leaves);
+                auto inner = f ? Node<ConditionalExpr>{} : holding_branch(arm, leaves);
+                Stores stores;
+                if (f) {
+                    auto r = store(f);
+                    if (!r) {
+                        return unexpect(std::move(r.error()));
+                    }
+                    stores = std::move(*r);
+                }
+                if (!stores && !inner) {
+                    d().store_absent(field);
+                    continue;
+                }
+                if (auto r = d().arm_ensure(arm); !r) {
+                    return r;
+                }
+                if (auto r = inner ? store_arms(inner, field, leaves, store) : stores(); !r) {
+                    return r;
+                }
+                d().arm_leave(arm);
+            }
+            if (!has_else) {
+                if (auto r = d().branch_arm(nullref, false); !r) {
+                    return r;
+                }
+                d().store_absent(field);
+            }
+            return d().branch_end();
+        }
+
         expected<void> fn_statement(Node<Statement> s) {
             hoisted.clear();
             switch (codec_role(s.type())) {
@@ -1655,7 +1909,11 @@ namespace brgen::nast::backend::codec {
                     if (r = check_reads(s); !r) {
                         return r;
                     }
-                    if (auto base = append_target(as)) {
+                    auto base = append_target(as);
+                    if (auto f = decode ? stored_union(base ? base : as.ref(a)->assignee) : Node<Field>{}) {
+                        return union_store(as, f, base);
+                    }
+                    if (base) {
                         return d().append_element(base, as.ref(a)->value);
                     }
                     return d().emit_statement(s);

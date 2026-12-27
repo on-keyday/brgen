@@ -406,6 +406,8 @@ namespace {
         bool nested = false;                  // key が別の腕の中にある
         std::vector<Node<Field>> required;    // 在るはずの optional の field
         std::vector<Node<Field>> absent;      // 在ってはいけない optional の field
+        std::vector<Node<Field>> fields;      // 腕の直下の field (代入で腕を作る時に置く)
+        std::vector<std::string> keys;        // 腕の中の分岐の `$kind`
         bool fails = false;
     };
 
@@ -1990,48 +1992,11 @@ namespace {
         if (r->op != BinaryOp::assign) {
             // `x |= y` は `x = x | y` として綴る (整数の規則を通すため)。
             Builder b{a, as.ref(a).loc()};
-            auto op = r->op;
-            switch (r->op) {
-                case BinaryOp::add_assign:
-                    op = BinaryOp::add;
-                    break;
-                case BinaryOp::sub_assign:
-                    op = BinaryOp::sub;
-                    break;
-                case BinaryOp::mul_assign:
-                    op = BinaryOp::mul;
-                    break;
-                case BinaryOp::div_assign:
-                    op = BinaryOp::div;
-                    break;
-                case BinaryOp::mod_assign:
-                    op = BinaryOp::mod;
-                    break;
-                case BinaryOp::left_logical_shift_assign:
-                    op = BinaryOp::left_logical_shift;
-                    break;
-                case BinaryOp::right_logical_shift_assign:
-                    op = BinaryOp::right_logical_shift;
-                    break;
-                case BinaryOp::left_arithmetic_shift_assign:
-                    op = BinaryOp::left_arithmetic_shift;
-                    break;
-                case BinaryOp::right_arithmetic_shift_assign:
-                    op = BinaryOp::right_arithmetic_shift;
-                    break;
-                case BinaryOp::bit_and_assign:
-                    op = BinaryOp::bit_and;
-                    break;
-                case BinaryOp::bit_or_assign:
-                    op = BinaryOp::bit_or;
-                    break;
-                case BinaryOp::bit_xor_assign:
-                    op = BinaryOp::bit_xor;
-                    break;
-                default:
-                    return unexpect_loc_error(as, "assignment operator {} is not supported yet", to_string(r->op, 1));
+            auto op = backend::compound_op(r->op);
+            if (!op) {
+                return unexpect_loc_error(as, "assignment operator {} is not supported yet", to_string(r->op, 1));
             }
-            value = b.bin(op, r->assignee, r->value, r->assignee.ref(a)->type);
+            value = b.bin(*op, r->assignee, r->value, r->assignee.ref(a)->type);
         }
         return value;
     }
@@ -2207,6 +2172,8 @@ namespace {
     using Walker = codec::Walker<struct TsCodec>;
 
     // 本体を 1 つの口に展開する。
+    expected<std::string> zero_value(TsPrinter& p, Node<Type> t, std::set<std::uint32_t> open = {});
+
     struct TsCodec : Walker {
         TsPrinter& p;
         CodeWriter& w;
@@ -3050,6 +3017,44 @@ namespace {
             return {};
         }
 
+        // 分岐の中の field に代入する所。値が選ばれた腕の物でなければ、その腕の field を空の値で置く。
+        expected<void> arm_ensure(Node<Body> body) {
+            auto it = p.unions ? p.unions->arms.find(body.id()) : std::map<std::uint32_t, ArmEntry>::const_iterator{};
+            if (!p.unions || it == p.unions->arms.end()) {
+                return {};  // 腕に分けていない field
+            }
+            auto& e = it->second;
+            if (e.fails) {
+                return unexpect_loc_error(body, "a store to a case that has no value");
+            }
+            std::string values;
+            auto add = [&](std::string_view name, std::string_view value) {
+                values += std::format("{}{}: {}", values.empty() ? "" : ", ", name, value);
+            };
+            if (!e.key.empty()) {
+                add(e.key, e.label);
+            }
+            for (auto f : e.key.empty() ? e.required : e.fields) {
+                auto* pl = p.place_of(f);
+                MAYBE(zero, zero_value(p, pl ? pl->type_node : f.ref(a)->type));
+                add(field_name(name_of(a, f)), zero);
+            }
+            for (auto& k : e.keys) {
+                add(k, "null");
+            }
+            if (values.empty()) {
+                return {};
+            }
+            auto missing = e.key.empty() ? std::format("v.{} === undefined", field_name(name_of(a, e.required.front())))
+                                         : std::format("(v as {{ {}?: string | null }}).{} !== {}", e.key, e.key, e.label);
+            block(std::format("if ({})", missing), std::format("Object.assign(v, {{ {} }});", values));
+            return {};
+        }
+
+        void store_absent(Node<Field> f) {
+            w.writeln(p.fail(std::format("{} is not present", name_of(a, f))));
+        }
+
         expected<void> no_arm(Node<ConditionalExpr> branch) {
             if (p.unions) {
                 if (auto it = p.unions->no_arm.find(branch.id()); it != p.unions->no_arm.end() && (!decode || !it->second.key.empty())) {
@@ -3721,7 +3726,16 @@ namespace {
                 if (!labels.insert(arm.label).second) {
                     return unexpect_loc_error(arm.block, "two cases of this branch have the same name {}, so a value cannot say which one it is", js_string(arm.label));
                 }
-                out.arms.emplace_back(arm.block.ref(a)->body.id(), ArmEntry{.key = variant.key, .label = js_string(arm.label), .nested = nested});
+                ArmEntry e{.key = variant.key, .label = js_string(arm.label), .nested = nested};
+                for (auto& m : sub.members) {
+                    if (!m.optional) {
+                        e.fields.push_back(m.leaves.front());
+                    }
+                }
+                for (auto& v : sub.variants) {
+                    e.keys.push_back(v.key);
+                }
+                out.arms.emplace_back(arm.block.ref(a)->body.id(), std::move(e));
                 variant.arms.push_back(VariantArm{js_string(arm.label), std::move(sub)});
             }
             else {
@@ -4064,7 +4078,7 @@ namespace {
     }
 
     // t の 0 にあたる値。default_value と違い、format の値も作る (Go の zero value と同じ物)。
-    expected<std::string> zero_value(TsPrinter& p, Node<Type> t, std::set<std::uint32_t> open = {}) {
+    expected<std::string> zero_value(TsPrinter& p, Node<Type> t, std::set<std::uint32_t> open) {
         auto& a = p.a;
         t = strip_wrappers(a, t);
         if (auto arr = t.as_any<ArrayType>()) {
@@ -4175,10 +4189,6 @@ namespace {
         auto fn = fn_suffix(name);
         MAYBE(shape, value_shape(p, fmt.ref(a)->body));
         allow_unread(a, shape, early_returns(a, fmt.ref(a)->body));
-        if ((custom_decode || custom_encode) && !shape.variants.empty()) {
-            // 手で書いた decode がどの腕の値を作ったかは、生成器には分からない。
-            return unexpect_loc_error(shape.variants.front().branch, "fields that differ between the cases of a branch, in a format with its own encode / decode fn");
-        }
 
         if (auto bits = lowering::bits_without_codec(p.lc, fmt)) {
             auto why = lowering::no_codec_message(name, *bits);
@@ -4254,6 +4264,9 @@ namespace {
                     MAYBE(dv, zero_value(p, m.type_node));
                     fields += std::format("{}{}: {}", fields.empty() ? "" : ", ", field_name(m.name), dv);
                 }
+            }
+            for (auto& v : shape.variants) {
+                fields += std::format("{}{}: null", fields.empty() ? "" : ", ", v.key);
             }
             init = fields.empty() ? init : "{ " + fields + " }";
         }

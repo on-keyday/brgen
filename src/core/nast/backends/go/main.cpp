@@ -3311,6 +3311,52 @@ namespace {
             return {};
         }
 
+        // 分岐の中の field に代入する所。選ばれた腕が Variant に無ければ、空の腕を入れる。
+        expected<void> arm_ensure(Node<Body> body) {
+            auto it = p.unions ? p.unions->arms.find(body.id()) : std::map<std::uint32_t, ArmEntry>::const_iterator{};
+            if (!p.unions || it == p.unions->arms.end()) {
+                return {};  // 腕に分けていない field
+            }
+            auto& e = it->second;
+            std::string base = "t";
+            if (e.parent) {
+                auto outer = p.arm_vars.find(e.parent.id());
+                if (outer == p.arm_vars.end()) {
+                    return unexpect_loc_error(body, "a branch inside a case that has no value");
+                }
+                base = outer->second;
+            }
+            if (e.type.empty() || !e.has_members) {
+                return unexpect_loc_error(body, "a store to a case that has no value");
+            }
+            auto at = base + "." + e.field;
+            auto var = p.arm_vars[body.id()] = p.names.of(derived_name("arm", body));
+            if (e.noheap) {
+                w.writeln("if ", at, ".Arm != ", e.tag, " {");
+                {
+                    auto s = w.indent_scope();
+                    w.writeln(at, ".Arm = ", e.tag);
+                    w.writeln(at, ".", e.arm_field, " = ", e.type, "{}");
+                }
+                w.writeln("}");
+                w.writeln(var, " := &", at, ".", e.arm_field);
+                return {};
+            }
+            w.writeln(var, ", _ := ", at, ".(*", e.type, ")");
+            w.writeln("if ", var, " == nil {");
+            {
+                auto s = w.indent_scope();
+                w.writeln(var, " = &", e.type, "{}");
+                w.writeln(at, " = ", var);
+            }
+            w.writeln("}");
+            return {};
+        }
+
+        void store_absent(Node<Field> f) {
+            w.writeln(p.fail(std::format("errors.New({})", go_string(std::format("{} is not present", name_of(a, f))))));
+        }
+
         void arm_leave(Node<Body> body) {
             p.arm_vars.erase(body.id());
         }
@@ -4553,10 +4599,6 @@ namespace {
         auto name = decl_name(name_of(a, fmt));
         const bool noheap = unions.noheap(fmt);
         MAYBE(shape, value_shape(p, fmt.ref(a)->body, name, noheap));
-        if ((custom_decode || custom_encode) && !shape.variants.empty()) {
-            // 手で書いた decode がどの腕の値を作ったかは、生成器には分からない。
-            return unexpect_loc_error(shape.variants.front().branch, "fields that differ between the cases of a branch, in a format with its own encode / decode fn");
-        }
         for (auto& m : shape.members) {
             p.members[m.name] = m.type;
         }
@@ -4607,6 +4649,12 @@ namespace {
             }
             auto input_at = g.input_at;
             if (custom) {
+                if (decode) {
+                    // 腕は代入が作る。前の decode の腕は残さない。
+                    for (auto& v : shape.variants) {
+                        w.writeln("t.", v.field, v.noheap ? ".Arm = 0" : " = nil");
+                    }
+                }
                 MAYBE_VOID(r, g.run_custom(custom, decode));
             }
             else {

@@ -17,6 +17,38 @@
 
 namespace brgen::nast::backend {
 
+    // `x += v` の計算 (`+`)。複合代入でなければ空。
+    inline std::optional<BinaryOp> compound_op(BinaryOp op) {
+        switch (op) {
+            case BinaryOp::add_assign:
+                return BinaryOp::add;
+            case BinaryOp::sub_assign:
+                return BinaryOp::sub;
+            case BinaryOp::mul_assign:
+                return BinaryOp::mul;
+            case BinaryOp::div_assign:
+                return BinaryOp::div;
+            case BinaryOp::mod_assign:
+                return BinaryOp::mod;
+            case BinaryOp::left_logical_shift_assign:
+                return BinaryOp::left_logical_shift;
+            case BinaryOp::right_logical_shift_assign:
+                return BinaryOp::right_logical_shift;
+            case BinaryOp::left_arithmetic_shift_assign:
+                return BinaryOp::left_arithmetic_shift;
+            case BinaryOp::right_arithmetic_shift_assign:
+                return BinaryOp::right_arithmetic_shift;
+            case BinaryOp::bit_and_assign:
+                return BinaryOp::bit_and;
+            case BinaryOp::bit_or_assign:
+                return BinaryOp::bit_or;
+            case BinaryOp::bit_xor_assign:
+                return BinaryOp::bit_xor;
+            default:
+                return std::nullopt;
+        }
+    }
+
     // 本体の最後が return か、抜ける break の無い条件なしのループか。
     inline bool ends_terminal(Arena& a, Node<Body> b) {
         if (!b || b.ref(a)->statements.empty()) {
