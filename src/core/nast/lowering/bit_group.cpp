@@ -163,16 +163,23 @@ namespace brgen::nast::lowering {
             return o;
         }
 
-        // 群の順を決める。field ごとの FieldEndian が全員一致していること。
+        // 2 バイト以上の field で、群の中でも byte 境界から始まり byte 境界で終わる。
+        bool whole_bytes(std::size_t offset, std::size_t bits) {
+            return offset % 8 == 0 && bits % 8 == 0 && bits > 8;
+        }
+
+        // 群の順を決める。aligned は、群の中に whole_bytes の field があるか。field ごとの FieldEndian が全員一致していること。
         //
         // bit_order の指定が無ければバイト順に従う (big は msb から、little は
         // lsb から)。既存の生成器は全部この対角の 2 象限で動いている (ebmgen は
         // 2 軸を 1 つの Endian に潰していて、bit_manipulator の shift が
         // `big ? 8 - n - off : off`)。1 バイトの群はバイト順が効かないので
         // bit_order だけで決まる。2 バイト以上で対角でない組み合わせ
-        // (LE×MSB / BE×LSB) は組まない — ADR 0046 で very_slow_bit_ops の側に
-        // 置いたもの。
-        std::optional<Order> order_of(Context& c, const BitGroup& g, const char** why) {
+        // LSB の群は、バイト順が何でもビットの並びとして下から読む (= リトルの整数)。
+        // 群の中の field は隣の field と同じ byte を分け合うので、バイト順に従うと隣の
+        // bit を読んでしまう。LE×MSB は 8 bit を超える field の意味が決まっていないので
+        // 組まない。
+        std::optional<Order> order_of(Context& c, const BitGroup& g, const char** why, bool aligned = false) {
             if (g.word) {
                 return word_order(c, g, why);
             }
@@ -213,6 +220,15 @@ namespace brgen::nast::lowering {
             }
             bool multi = g.bits > 8;
             bool byte_known = !first->dynamic && first->endian != Endian::native;
+            if (multi && first->bit_order == BitOrder::lsb) {
+                if (first->dynamic || first->endian != Endian::little) {
+                    if (aligned) {
+                        *why = "a field of several whole bytes inside a group in lsb order could follow input.endian or input.bit_order";
+                        return std::nullopt;
+                    }
+                }
+                return Order{.byte = Endian::little, .lsb = true};
+            }
             if (multi && !byte_known) {
                 *why = "multi-byte group whose byte order is decided at run time or by the target";
                 return std::nullopt;
@@ -221,8 +237,8 @@ namespace brgen::nast::lowering {
             o.byte = first->endian == Endian::little ? Endian::little : Endian::big;
             if (first->bit_order != BitOrder::unspec) {
                 o.lsb = first->bit_order == BitOrder::lsb;
-                if (multi && o.lsb != (o.byte == Endian::little)) {
-                    *why = "a group of several bytes needs big endian with msb or little endian with lsb";
+                if (multi && o.byte == Endian::little) {
+                    *why = "a group of several bytes in msb order needs big endian";
                     return std::nullopt;
                 }
                 return o;
@@ -410,7 +426,16 @@ namespace brgen::nast::lowering {
             if (g.bits > 64) {
                 return refuse("group is wider than 64 bits");
             }
-            auto o = order_of(c, g, why);
+            bool aligned = false;
+            std::size_t at = 0;
+            for (auto f : g.fields) {
+                const char* ignored = nullptr;
+                for (auto& m : field_members(c, f, &ignored)) {
+                    aligned = aligned || whole_bytes(at, m.bits);
+                    at += m.bits;
+                }
+            }
+            auto o = order_of(c, g, why, aligned);
             if (!o) {
                 return {};
             }
@@ -905,7 +930,8 @@ namespace brgen::nast::lowering {
             }
         }
         all.close = BitGroup::Close::flat;
-        auto o = order_of(c, all, why);
+        const bool aligned = std::ranges::any_of(by_place, [](auto& kv) { return whole_bytes(kv.second.offset, kv.second.bits); });
+        auto o = order_of(c, all, why, aligned);
         if (!o) {
             return std::nullopt;
         }

@@ -75,13 +75,20 @@ format Little:
     d :u12
 
 # ビッグエンディアンに bit_order = lsb。1 バイトはバイト順が効かないので
-# bit_order だけで決まる。2 バイトは非対角 (BE×LSB) なので組めない。
+# bit_order だけで決まる。2 バイトもビットの並びとして下から読む (リトルの整数)。
+# その逆の LE×MSB は、8 bit を超える field の意味が決まっていないので組めない。
 format BigLsb:
     input.bit_order = config.bit_order.lsb
     a :u2
     b :u6
     c :u4
     d :u12
+
+format LittleMsb:
+    input.endian = config.endian.little
+    input.bit_order = config.bit_order.msb
+    a :u4
+    b :u12
 
 # bit_order が実行時に決まる。
 format DynamicBitOrder:

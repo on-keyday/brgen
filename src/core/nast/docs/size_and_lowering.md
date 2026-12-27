@@ -1042,8 +1042,11 @@ ADR 0046 の言い方では、ebmgen は 3 軸 (byte / bit stream / bit mapping)
 
 - bit_order の指定が無い → バイト順に従う (big は msb、little は lsb)
 - 1 バイトの群 → バイト順が効かないので bit_order だけで決まる
-- 2 バイト以上で非対角 (LE×MSB / BE×LSB) → 組めない。ADR 0046 で
-  very_slow_bit_ops の側に置いたもの
+- 2 バイト以上の LSB の群 → バイト順が何でも、ビットの並びとして下から読む (リトルの整数)。
+  群の中の field は隣と同じ byte を分け合うので、バイト順には従えない (ebmgen も同じ)。
+  byte 境界から始まり byte 境界で終わる 2 バイト以上の field が群の中に来る時だけは、
+  どちらの順か決まらないので断る
+- 2 バイト以上の LE×MSB → 組めない。8 bit を超える field の意味が決まっていない
 - bit_order が実行時に決まる → 組めない
 
 平らな 350 群のうち組めたのは 338。残り 12 の理由 (`bit_group_refusal`):

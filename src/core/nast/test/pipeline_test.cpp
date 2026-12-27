@@ -470,7 +470,21 @@ namespace {
                 else {
                     check(false, "BigLsb 1 バイト: decode 3 行");
                 }
-                check_eq(build(gs[1]).why, "a group of several bytes needs big endian with msb or little endian with lsb", "BE×LSB の 2 バイトは組めない");
+                auto two = build(gs[1]);
+                check_eq(two.why, "", "BE×LSB の 2 バイトは下から読む");
+                if (two.dec.size() == 3) {
+                    check_eq(two.dec[1], std::format("c = <u4>({} & 15)", bits_name(gs[1])), "BE×LSB も先頭が下位");
+                }
+                else {
+                    check(false, "BigLsb 2 バイト: decode 3 行");
+                }
+            }
+        }
+        {
+            auto gs = groups_of("LittleMsb");
+            check(gs.size() == 1, "LittleMsb: 群が 1 つ");
+            if (gs.size() == 1) {
+                check_eq(build(gs[0]).why, "a group of several bytes in msb order needs big endian", "LE×MSB の 2 バイトは組めない");
             }
         }
         {
