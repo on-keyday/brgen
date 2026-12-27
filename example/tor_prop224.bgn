@@ -56,8 +56,7 @@ format KeyUpdate:
 # INTRODUCE1 and INTRODUCE2 (rend-spec v3, Extensible INTRODUCE1 message format). A message whose
 # legacy_key_id is not zero has the old form, which is in tor_rend.bgn.
 format IntroducelCell:
-    legacy_key_id :[20]u8
-    legacy_key_id == "\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0"
+    legacy_key_id :[20]u8(0)
     auth_key_type :u8
     auth_key_len :u16
     auth_key :[auth_key_len]u8
