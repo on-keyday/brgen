@@ -38,6 +38,15 @@ DEFINE_VISITOR(Statement_BLOCK_before) {
             ctx.config().tail_checks_in_read.insert(get_id(check));
         }
     }
+    // the variables of the INIT_CHECKs in this block end with it
+    auto& bound_arms = ctx.config().bound_arms;
+    const auto bound_outside = bound_arms.size();
+    const auto unbind = futils::helper::defer([&] {
+        if (bound_arms.size() != bound_outside) {
+            bound_arms.resize(bound_outside);
+            ctx.config().expression_memoization_config.memoized_items.clear();
+        }
+    });
     auto& anchors = ctx.config().remaining_length.anchors;
     if (!anchors.empty() && ctx.config().io_strategy.is_std_io()) {
         CodeWriter w;
@@ -55,5 +64,5 @@ DEFINE_VISITOR(Statement_BLOCK_before) {
         }
         return w;
     }
-    return pass;
+    return ctx.visit(ctx.block);
 }

@@ -38,6 +38,8 @@ std::unordered_set<std::uint64_t> tail_checks_in_read;
 std::string read_started;
 
 std::vector<bool> no_heap_mode;
+// the arms of unions that an INIT_CHECK of an enclosing block has bound to a variable (tmp{type id})
+std::vector<std::uint64_t> bound_arms;
 bool has_byte_io = false;
 bool use_whole_input = false;
 bool use_whole_reader = false;

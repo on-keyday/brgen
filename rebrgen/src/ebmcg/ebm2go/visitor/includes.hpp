@@ -211,6 +211,21 @@ namespace ebm2go {
     // (composite field, or a member of a bulk primitive union arm): it has no address, so
     // assign through its setter. nullopt when target is an ordinary field. visit_value()
     // gives the value; it is called only for such a field, after the base is visited.
+    // The arm of a union as a pointer: the variable of its INIT_CHECK, or, where no INIT_CHECK is in
+    // front (a condition that reads a field of an arm), the arm with zero values if the union does
+    // not hold it.
+    inline auto arm_pointer(auto&& ctx, ebm::ExpressionRef base, ebm::TypeRef arm_type) -> ebmgen::expected<std::string> {
+        auto name = std::format("tmp{}", get_id(arm_type));
+        auto& bound = ctx.config().bound_arms;
+        if (std::find(bound.begin(), bound.end(), get_id(arm_type)) != bound.end()) {
+            return name;
+        }
+        MAYBE(holder, ctx.visit(base));
+        MAYBE(type_name, ctx.visit(arm_type));
+        const auto arm = type_name.to_string();
+        return std::format("func() *{0} {{ if arm, ok := {1}.(*{0}); ok {{ return arm }}; return &{0}{{}} }}()", arm, holder.to_string());
+    }
+
     inline auto setter_assignment(auto&& ctx, ebm::ExpressionRef target, auto&& visit_value)
         -> ebmgen::expected<std::optional<std::remove_cvref_t<decltype(visit_value()->to_writer())>>> {
         using Writer = std::remove_cvref_t<decltype(visit_value()->to_writer())>;

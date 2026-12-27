@@ -1123,6 +1123,9 @@ DEFINE_VISITOR(entry_before) {
             }
             w.writeln("}");
             w.writeln("_ = ", tmpname, " // to prevent unused warnings");
+            ictx.config().bound_arms.push_back(get_id(type));
+            // memoized expression text may read the arm without this variable
+            ictx.config().expression_memoization_config.memoized_items.clear();
             return w;
         }
         return "";

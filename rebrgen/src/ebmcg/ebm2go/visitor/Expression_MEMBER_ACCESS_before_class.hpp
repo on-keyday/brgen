@@ -61,8 +61,8 @@ DEFINE_VISITOR(Expression_MEMBER_ACCESS_before) {
             if (auto variant_type = get_struct_union_member_from_field(ctx, from_weak(member_stmt))) {
                 // variant member composite field: use INIT_CHECK-asserted variable (tmp{type_id})
                 // instead of base.parent_ident which doesn't work in Go (interface has no fields)
-                auto variant_hold = std::format("tmp{}", get_id(*variant_type));
-                base_ = CODE(variant_hold);
+                MAYBE(arm, arm_pointer(ctx, ctx.base, *variant_type));
+                base_ = CODE(arm);
             }
             if (ctx.config().bool_mapped_func.contains(get_id(comp->id)) || is_bool_mapped_getter(ctx, comp->id)) {
                 member_ident[0] = std::tolower(member_ident[0]);
@@ -93,8 +93,8 @@ DEFINE_VISITOR(Expression_MEMBER_ACCESS_before) {
             auto x = std::format("tmp{}", get_id(id));
             return CODE(base.to_writer(), ".", x, ".", member.to_writer());
         }
-        auto variant_hold = std::format("tmp{}", get_id(*type_ref));
-        return CODE(variant_hold, ".", member.to_writer());
+        MAYBE(arm, arm_pointer(ctx, ctx.base, *type_ref));
+        return CODE(arm, ".", member.to_writer());
     }
     return pass;
 }
