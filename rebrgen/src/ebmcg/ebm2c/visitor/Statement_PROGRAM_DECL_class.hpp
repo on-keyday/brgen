@@ -351,6 +351,9 @@ static inline uint16_t ebm_f32_to_f16(float value) {
 
         auto get_field_type = [&](ebm::StatementRef field_ref) -> expected<std::pair<Result, ebm::TypeRef>> {
             if (auto field = ctx.get_field<"field_decl.field_type">(field_ref)) {
+                if (is_whole_input_field(ctx, field_ref)) {
+                    return std::make_pair(Result(ctx.config().whole_input_type), *field);
+                }
                 return ctx.visit(*field).transform([&](auto&& x) {
                     return std::make_pair(x, *field);
                 });

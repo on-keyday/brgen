@@ -367,6 +367,10 @@ def main():
 
             fprintf(stderr, "Encode failed with code %d\\n", encode_res);
 
+            #if defined(VECTOR_OF) || defined(EBM_DEALLOCATE)
+            {TEST_TARGET_FORMAT}_free(&target_obj, &free_input);
+            #endif
+
             free(input_buffer);
 
             free(output_buffer);

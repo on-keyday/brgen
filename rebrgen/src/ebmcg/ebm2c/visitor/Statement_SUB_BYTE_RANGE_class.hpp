@@ -38,6 +38,10 @@ DEFINE_VISITOR(Statement_SUB_BYTE_RANGE) {
         type_name.pop_back();
     }
 
+    // an encode has failed before it gets here (ebmgen)
+    const bool at_offset = ctx.sub_byte_range.range_type == ebm::SubByteRangeType::seek_bytes &&
+                           ctx.sub_byte_range.stream_type == ebm::StreamType::INPUT;
+
     CodeWriter w;
     if (ctx.config().on_destructor_generation()) {
         // simply point to parent io
@@ -76,22 +80,34 @@ DEFINE_VISITOR(Statement_SUB_BYTE_RANGE) {
             w.writeln("size_t ", io_name, "_rs_start = runtime_state->offset;");
         }
     }
-    else if (ctx.sub_byte_range.range_type == ebm::SubByteRangeType::seek_bytes) {
-        MAYBE(len, ctx.visit(*ctx.sub_byte_range.length()));
+    else if (at_offset) {
+        // the offset counts from the place where the decode called by the user started (ADR 0061)
         MAYBE(off, ctx.visit(*ctx.sub_byte_range.offset()));
-        // before the length is added to a pointer
-        const auto parent_size = CODE("(size_t)(", parent_io_name, "->data_end - ", parent_io_name, "->data)");
-        w.writeln("if (!EBM_LENGTH_FITS(", off.to_writer(), ", ", parent_size, ") ||");
-        w.indent_writeln("!EBM_LENGTH_FITS(", len.to_writer(), ", ", parent_size, " - (size_t)(", off.to_writer(), "))) {");
-        w.indent_writeln("EBM_EMIT_ERROR(\"Sub-byte range exceeds parent IO data end\");");
+        const auto whole = std::string("runtime_state->whole_input");
+        const auto off_name = io_name + "_offset";
+        const auto len_name = io_name + "_length";
+        w.writeln("const uint64_t ", off_name, " = (uint64_t)(", off.to_writer(), ");");
+        // before the offset and the length are added to a pointer
+        w.writeln("if (!EBM_LENGTH_FITS(", off_name, ", EBM_BYTES_LEFT(&", whole, "))) {");
+        w.indent_writeln("EBM_EMIT_ERROR(\"Sub-byte range is out of the input\");");
         w.indent_writeln("return -1;");
         w.writeln("}");
-        w.write(io_name_base, ".data = ", parent_io_name, "->data + ", off.to_writer(), ";");
-        w.writeln("");
-        w.write(io_name_base, ".data_end = ", io_name_base, ".data + ", len.to_writer(), ";");
-        w.writeln("");
-        w.write(io_name_base, ".offset = 0;");
-        w.writeln("");
+        if (is_subrange_to_end(ctx, ctx.sub_byte_range)) {
+            w.writeln("const uint64_t ", len_name, " = EBM_BYTES_LEFT(&", whole, ") - ", off_name, ";");
+        }
+        else {
+            MAYBE(len, ctx.visit(*ctx.sub_byte_range.length()));
+            w.writeln("const uint64_t ", len_name, " = (uint64_t)(", len.to_writer(), ");");
+            w.writeln("if (!EBM_LENGTH_FITS(", len_name, ", EBM_BYTES_LEFT(&", whole, ") - ", off_name, ")) {");
+            w.indent_writeln("EBM_EMIT_ERROR(\"Sub-byte range is out of the input\");");
+            w.indent_writeln("return -1;");
+            w.writeln("}");
+        }
+        w.writeln(io_name_base, ".data = ", whole, ".data + ", off_name, ";");
+        w.writeln(io_name_base, ".data_end = ", io_name_base, ".data + ", len_name, ";");
+        w.writeln(io_name_base, ".offset = 0;");
+        w.writeln("const size_t ", io_name, "_rs_start = runtime_state->offset;");
+        w.writeln("runtime_state->offset = (size_t)", off_name, ";");
     }
 
     MAYBE(io_stmt, ctx.visit(ctx.sub_byte_range.io_statement));
@@ -102,6 +118,9 @@ DEFINE_VISITOR(Statement_SUB_BYTE_RANGE) {
         w.indent_writeln("EBM_EMIT_ERROR(\"Sub-byte range length mismatch\");");
         w.indent_writeln("return -1;");
         w.writeln("}");
+    }
+    if (at_offset) {
+        w.writeln("runtime_state->offset = ", io_name, "_rs_start;");
     }
     if (track_offset) {
         MAYBE(len, ctx.visit(*ctx.sub_byte_range.length()));
