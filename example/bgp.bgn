@@ -150,7 +150,7 @@ format PathAttribute:
         AttributeCode.EXTENDED_COMMUNITIES => extended_communities :[..]ExtendedCommunity(input=input.subrange(len_tmp))
         AttributeCode.BGP_LS => bgp_ls :LinkStateNLRI(input=input.subrange(len_tmp))
         AttributeCode.MP_REACH_NLRI => mp_reach_nlri :MPReachNLRI(input=input.subrange(len_tmp))
-        AttributeCode.MP_UNREACH_NLRI => mp_unreach_nlri :MPReachNLRI(input=input.subrange(len_tmp))
+        AttributeCode.MP_UNREACH_NLRI => mp_unreach_nlri :MPUnreachNLRI(input=input.subrange(len_tmp))
         AttributeCode.IPv6AddressSpecificExtendedCommunities => ipv6_address_specific_extended_community :[..]IPv6SpecificExtendedCommunity(input=input.subrange(len_tmp))
         AttributeCode.BGP_Prefix_SID => prefix_sid_attribute :PrefixSIDAttribute(input=input.subrange(len_tmp))
         .. => data :[len_tmp]u8
