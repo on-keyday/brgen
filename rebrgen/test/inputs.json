@@ -12002,5 +12002,125 @@
         "source": "$WORK_DIR/../example/dnssec.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "openpgp_legacy_length_1",
+        "binary": "$WORK_DIR/test/binary_data/openpgp/openpgp_legacy_length_1.dat",
+        "format_name": "OpenPgpOldFormatHeader",
+        "source": "$WORK_DIR/../example/openpgp.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "openpgp_legacy_length_4",
+        "binary": "$WORK_DIR/test/binary_data/openpgp/openpgp_legacy_length_4.dat",
+        "format_name": "OpenPgpOldFormatHeader",
+        "source": "$WORK_DIR/../example/openpgp.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "openpgp_legacy_indeterminate",
+        "binary": "$WORK_DIR/test/binary_data/openpgp/openpgp_legacy_indeterminate.dat",
+        "format_name": "OpenPgpOldFormatHeader",
+        "source": "$WORK_DIR/../example/openpgp.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "openpgp_wrong_legacy_type_0",
+        "binary": "$WORK_DIR/test/binary_data/openpgp/openpgp_wrong_legacy_type_0.dat",
+        "format_name": "OpenPgpOldFormatHeader",
+        "source": "$WORK_DIR/../example/openpgp.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "openpgp_length_191",
+        "binary": "$WORK_DIR/test/binary_data/openpgp/openpgp_length_191.dat",
+        "format_name": "OpenPgpNewFormatHeader",
+        "source": "$WORK_DIR/../example/openpgp.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "openpgp_length_192",
+        "binary": "$WORK_DIR/test/binary_data/openpgp/openpgp_length_192.dat",
+        "format_name": "OpenPgpNewFormatHeader",
+        "source": "$WORK_DIR/../example/openpgp.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "openpgp_length_8383",
+        "binary": "$WORK_DIR/test/binary_data/openpgp/openpgp_length_8383.dat",
+        "format_name": "OpenPgpNewFormatHeader",
+        "source": "$WORK_DIR/../example/openpgp.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "openpgp_length_100000",
+        "binary": "$WORK_DIR/test/binary_data/openpgp/openpgp_length_100000.dat",
+        "format_name": "OpenPgpNewFormatHeader",
+        "source": "$WORK_DIR/../example/openpgp.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "openpgp_partial_512",
+        "binary": "$WORK_DIR/test/binary_data/openpgp/openpgp_partial_512.dat",
+        "format_name": "OpenPgpNewFormatHeader",
+        "source": "$WORK_DIR/../example/openpgp.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "openpgp_partial_max",
+        "binary": "$WORK_DIR/test/binary_data/openpgp/openpgp_partial_max.dat",
+        "format_name": "OpenPgpNewFormatHeader",
+        "source": "$WORK_DIR/../example/openpgp.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "openpgp_wrong_partial_256",
+        "binary": "$WORK_DIR/test/binary_data/openpgp/openpgp_wrong_partial_256.dat",
+        "format_name": "OpenPgpNewFormatHeader",
+        "source": "$WORK_DIR/../example/openpgp.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "openpgp_wrong_partial_type",
+        "binary": "$WORK_DIR/test/binary_data/openpgp/openpgp_wrong_partial_type.dat",
+        "format_name": "OpenPgpNewFormatHeader",
+        "source": "$WORK_DIR/../example/openpgp.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "openpgp_wrong_type_0",
+        "binary": "$WORK_DIR/test/binary_data/openpgp/openpgp_wrong_type_0.dat",
+        "format_name": "OpenPgpNewFormatHeader",
+        "source": "$WORK_DIR/../example/openpgp.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "openpgp_wrong_format",
+        "binary": "$WORK_DIR/test/binary_data/openpgp/openpgp_wrong_format.dat",
+        "format_name": "OpenPgpNewFormatHeader",
+        "source": "$WORK_DIR/../example/openpgp.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "openpgp_wrong_length_cut",
+        "binary": "$WORK_DIR/test/binary_data/openpgp/openpgp_wrong_length_cut.dat",
+        "format_name": "OpenPgpNewFormatHeader",
+        "source": "$WORK_DIR/../example/openpgp.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]

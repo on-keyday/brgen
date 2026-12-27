@@ -29,12 +29,13 @@ enum OpenPgpPacketTag:
     padding = 21                                 # new in RFC 9580
 
 format OpenPgpOldFormatHeader:
-    # §4.2.1 Old-format packet header: bit 7 = 1, bit 6 = 0, bits 5-2 = 4-bit tag, bits 1-0 = length_type.
+    # §4.2.2 Old-format (Legacy) packet header: bit 7 = 1, bit 6 = 0, bits 5-2 = 4-bit tag, bits 1-0 = length_type.
     always_one :u1                               # MUST be 1
     always_one == 1
     old_format_marker :u1                        # MUST be 0 for old format
     old_format_marker == 0
     tag :u4                                      # 4-bit packet tag (only values 0..15)
+    tag != 0                                     # §5: 0 MUST NOT be used
     length_type :u2                              # 0..3; dispatches length field width
 
     # Body length dispatch. length_type == 3 means "indeterminate" — body extends to end of data, no length field.
@@ -46,14 +47,15 @@ format OpenPgpOldFormatHeader:
         length_4 :u32
 
 format OpenPgpNewFormatHeader:
-    # §4.2.2 New-format packet header: bit 7 = 1, bit 6 = 1, bits 5-0 = 6-bit tag.
+    # §4.2 New-format packet header: bit 7 = 1, bit 6 = 1, bits 5-0 = 6-bit tag.
     always_one :u1                               # MUST be 1
     always_one == 1
     new_format_marker :u1                        # MUST be 1 for new format
     new_format_marker == 1
     tag :u6                                      # 6-bit packet tag
+    tag != 0                                     # §5: 0 MUST NOT be used
 
-    # §4.2.2 Length encoding:
+    # §4.2.1 Length encoding:
     #   first_len_byte < 192    → 1-byte length = first_len_byte (range 0..191)
     #   192..=223               → 2-byte length = ((first_len_byte - 192) << 8) + second + 192 (range 192..8383)
     #   224..=254               → partial body length: 1 << (first_len_byte & 0x1F); more partials / final length follow
@@ -62,6 +64,12 @@ format OpenPgpNewFormatHeader:
 
     if first_len_byte >= 192 && first_len_byte <= 223:
         second_len_byte :u8
+
+    if first_len_byte >= 224 && first_len_byte <= 254:
+        # §4.2.1.4: the first partial length is at least 512 octets, and only
+        # literal, compressed and encrypted data packets may have one
+        first_len_byte >= 233
+        tag == 8 || tag == 9 || tag == 11 || tag == 18
 
     if first_len_byte == 255:
         long_length :u32
