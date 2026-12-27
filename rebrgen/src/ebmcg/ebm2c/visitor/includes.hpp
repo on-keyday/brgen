@@ -135,6 +135,20 @@ namespace ebm2c {
         Source
     };
 
+    // A byte vector that is a field of the struct itself, not of an arm of a union: the free
+    // function frees it from the declaration (Visitor_before.hpp free_fields).
+    inline bool owned_bytes_field(auto&& ctx, ebm::StatementRef field) {
+        if (!ctx.config().free_fields_struct || is_nil(field)) {
+            return false;
+        }
+        auto decl = ctx.template get_field<"field_decl">(field);
+        if (!decl || decl->is_state_variable() || get_id(decl->parent_struct) != *ctx.config().free_fields_struct) {
+            return false;
+        }
+        auto bytes = is_bytes_type(ctx, decl->field_type);
+        return bytes && *bytes == ebmcodegen::util::BytesType::vector;
+    }
+
     // In a free function: the vectors that the statement frees are freed at its end (see deferred_frees).
     ebmgen::expected<void> mark_free_scope(auto&& ctx, ebm::StatementRef body) {
         const auto kind = ctx.get_kind(body);

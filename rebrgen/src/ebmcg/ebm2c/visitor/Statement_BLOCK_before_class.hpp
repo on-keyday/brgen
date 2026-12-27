@@ -36,6 +36,9 @@ DEFINE_VISITOR(Statement_BLOCK_before) {
     if (is_scope) {
         outer = std::exchange(ctx.config().deferred_frees, {});
         ctx.config().outer_frees.push_back(&outer);
+        if (get_id(ctx.item_id) == ctx.config().free_fields_scope) {
+            ctx.config().deferred_frees.write(CodeWriter(ctx.config().free_fields));
+        }
     }
     auto outer_guards = std::exchange(ctx.config().pending_guards, {});
     CodeWriter w;
