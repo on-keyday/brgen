@@ -10266,5 +10266,93 @@
         "source": "$WORK_DIR/../example/l2tp.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "rip_request_all",
+        "binary": "$WORK_DIR/test/binary_data/rip/rip_request_all.dat",
+        "format_name": "RIPPacket",
+        "source": "$WORK_DIR/../example/rip.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rip_response",
+        "binary": "$WORK_DIR/test/binary_data/rip/rip_response.dat",
+        "format_name": "RIPPacket",
+        "source": "$WORK_DIR/../example/rip.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rip_version_1",
+        "binary": "$WORK_DIR/test/binary_data/rip/rip_version_1.dat",
+        "format_name": "RIPPacket",
+        "source": "$WORK_DIR/../example/rip.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rip_authentication",
+        "binary": "$WORK_DIR/test/binary_data/rip/rip_authentication.dat",
+        "format_name": "RIPPacket",
+        "source": "$WORK_DIR/../example/rip.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rip_unused_set",
+        "binary": "$WORK_DIR/test/binary_data/rip/rip_unused_set.dat",
+        "format_name": "RIPPacket",
+        "source": "$WORK_DIR/../example/rip.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rip_no_entries",
+        "binary": "$WORK_DIR/test/binary_data/rip/rip_no_entries.dat",
+        "format_name": "RIPPacket",
+        "source": "$WORK_DIR/../example/rip.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rip_entries_25",
+        "binary": "$WORK_DIR/test/binary_data/rip/rip_entries_25.dat",
+        "format_name": "RIPPacket",
+        "source": "$WORK_DIR/../example/rip.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rip_wrong_entries_26",
+        "binary": "$WORK_DIR/test/binary_data/rip/rip_wrong_entries_26.dat",
+        "format_name": "RIPPacket",
+        "source": "$WORK_DIR/../example/rip.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "rip_wrong_version_0",
+        "binary": "$WORK_DIR/test/binary_data/rip/rip_wrong_version_0.dat",
+        "format_name": "RIPPacket",
+        "source": "$WORK_DIR/../example/rip.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "rip_wrong_version_1_zero",
+        "binary": "$WORK_DIR/test/binary_data/rip/rip_wrong_version_1_zero.dat",
+        "format_name": "RIPPacket",
+        "source": "$WORK_DIR/../example/rip.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "rip_wrong_entry_cut",
+        "binary": "$WORK_DIR/test/binary_data/rip/rip_wrong_entry_cut.dat",
+        "format_name": "RIPPacket",
+        "source": "$WORK_DIR/../example/rip.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]

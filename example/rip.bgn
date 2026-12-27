@@ -3,8 +3,12 @@ config.url = "https://datatracker.ietf.org/doc/html/rfc2453"
 format RIPPacket:
     command :u8
     version :u8
+    version != 0
     zero :u16
+    if version == 1:
+        zero == 0
     entries :[..]RIPEntry
+    entries.length <= 25
 
 format RIPEntry:
     addr_family :u16

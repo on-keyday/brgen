@@ -1,0 +1,1 @@
+01020000  # a request without entries is processed, RFC 2453, 3.9.1
