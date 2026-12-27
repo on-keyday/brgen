@@ -1428,6 +1428,84 @@ DEFINE_VISITOR(entry_before) {
                             std::to_string(n - 1), ") & 1) as ", target_type.to_writer(), ") * -", sign_weight, "))");
             }
         }
+        // An unsigned value cast to a narrower unsigned type keeps its low bits,
+        // as the cast of the EBM does: `((x & (2^N - 1)) as T)`, N the bits of
+        // the target (4 for a u4, which is a base.u8). `x as base.u16` alone is
+        // rejected unless the prover knows x fits. Of one Wuffs type (a u4 of
+        // a u8) it is only the mask, which the value itself would not be.
+        {
+            auto source_type = ctx.get_field<"body.type">(tctx.type_cast_desc.source_expr);
+            auto sk = source_type ? ctx.get_field<"body.kind">(*source_type) : nullptr;
+            auto ss = source_type ? ctx.get_field<"body.size">(*source_type) : nullptr;
+            auto tk = ctx.get_field<"body.kind">(tctx.type);
+            auto ts = ctx.get_field<"body.size">(tctx.type);
+            // USIZE (a count or an offset) is written base.u64.
+            if (sk && tk && ts && (*sk == ebm::TypeKind::USIZE || (*sk == ebm::TypeKind::UINT && ss)) &&
+                *tk == ebm::TypeKind::UINT && ts->value() > 0 && ts->value() < 64) {
+                const size_t source_bits = *sk == ebm::TypeKind::USIZE ? 64 : ss->value();
+                auto sw = *sk == ebm::TypeKind::USIZE ? std::optional<size_t>(64) : ebm2wuffs::wuffs_int_width(ss->value());
+                auto tw = ebm2wuffs::wuffs_int_width(ts->value());
+                // The largest value of a source that masks bits with a literal
+                // and shifts them by one (the read of a bit field, `(b & 192) >> 6`).
+                auto bound = [&](auto&& self, ebm::ExpressionRef ref) -> std::optional<std::uint64_t> {
+                    auto kind = ctx.get_kind(ref);
+                    if (is_int_literal(kind)) {
+                        auto v = ctx.template get_field<"body.int_value">(ref);
+                        return v ? std::optional<std::uint64_t>(v->value()) : std::nullopt;
+                    }
+                    if (kind && *kind == ebm::ExpressionKind::TYPE_CAST) {
+                        auto source = ctx.template get_field<"body.type_cast_desc.source_expr">(ref);
+                        return source ? self(self, *source) : std::nullopt;
+                    }
+                    if (!kind || *kind != ebm::ExpressionKind::BINARY_OP) {
+                        return std::nullopt;
+                    }
+                    auto op = ctx.template get_field<"body.bop">(ref);
+                    auto l = ctx.template get_field<"body.left">(ref);
+                    auto r = ctx.template get_field<"body.right">(ref);
+                    if (!op || !l || !r) {
+                        return std::nullopt;
+                    }
+                    if (*op == ebm::BinaryOp::bit_and) {
+                        auto lb = self(self, *l);
+                        auto rb = self(self, *r);
+                        if (lb && rb) {
+                            return std::min(*lb, *rb);
+                        }
+                        return lb ? lb : rb;
+                    }
+                    if (*op == ebm::BinaryOp::right_shift) {
+                        // a literal shift, maybe under a cast
+                        auto shift_ref = *r;
+                        while (ctx.get_kind(shift_ref) == ebm::ExpressionKind::TYPE_CAST) {
+                            auto source = ctx.template get_field<"body.type_cast_desc.source_expr">(shift_ref);
+                            if (!source) {
+                                break;
+                            }
+                            shift_ref = *source;
+                        }
+                        auto lb = self(self, *l);
+                        auto shift = is_int_literal(ctx.get_kind(shift_ref)) ? ctx.template get_field<"body.int_value">(shift_ref) : nullptr;
+                        if (lb && shift && shift->value() < 64) {
+                            return *lb >> shift->value();
+                        }
+                    }
+                    return std::nullopt;
+                };
+                auto source_bound = bound(bound, tctx.type_cast_desc.source_expr);
+                const std::uint64_t target_max = (std::uint64_t(1) << ts->value()) - 1;
+                // A source known to fit (the read of a bit field) is masked only
+                // to the Wuffs width, which the prover needs for `as`.
+                const bool fits = source_bound && *source_bound <= target_max;
+                if (sw && tw && ts->value() < source_bits && !(fits && *tw == *sw)) {
+                    auto mask = std::format("0x{:X}", fits ? (std::uint64_t(1) << *tw) - 1 : target_max);
+                    if (*tw == *sw) {
+                        return CODE("(", source_expr.to_writer(), " & ", mask, ")");
+                    }
+                    return CODE("((", source_expr.to_writer(), " & ", mask, ") as ", target_type.to_writer(), ")");
+                }
+            }
+        }
         // An integer cast to the integer type it already has in Wuffs (a USIZE
         // length to a u64 counter, a u4 to a u8) is the value itself. Under `as`
         // the prover does not see the value: from `i < (data.length() as
@@ -1507,27 +1585,6 @@ DEFINE_VISITOR(entry_before) {
                 return CODE("((", wrapped, " & ", mask, ") as ", target_type.to_writer(), ")");
             }
             return CODE(wrapped);
-        }
-        // An unsigned value cast to a narrower unsigned type keeps its low bits,
-        // as the cast of the EBM does; `x as base.u16` alone is rejected unless
-        // the prover knows x fits: `((x & (2^W - 1)) as T)`, W the Wuffs width
-        // of the target.
-        {
-            auto source_type = ctx.get_field<"body.type">(tctx.type_cast_desc.source_expr);
-            auto sk = source_type ? ctx.get_field<"body.kind">(*source_type) : nullptr;
-            auto ss = source_type ? ctx.get_field<"body.size">(*source_type) : nullptr;
-            auto tk = ctx.get_field<"body.kind">(tctx.type);
-            auto ts = ctx.get_field<"body.size">(tctx.type);
-            // USIZE (a count or an offset) is written base.u64.
-            if (sk && tk && ts && (*sk == ebm::TypeKind::USIZE || (*sk == ebm::TypeKind::UINT && ss)) &&
-                *tk == ebm::TypeKind::UINT) {
-                auto sw = *sk == ebm::TypeKind::USIZE ? std::optional<size_t>(64) : ebm2wuffs::wuffs_int_width(ss->value());
-                auto tw = ebm2wuffs::wuffs_int_width(ts->value());
-                if (sw && tw && *tw < *sw) {
-                    auto mask = std::format("0x{:X}", (std::uint64_t(1) << *tw) - 1);
-                    return CODE("((", source_expr.to_writer(), " & ", mask, ") as ", target_type.to_writer(), ")");
-                }
-            }
         }
         return CODE("(", source_expr.to_writer(), " as ", target_type.to_writer(), ")");
     };
