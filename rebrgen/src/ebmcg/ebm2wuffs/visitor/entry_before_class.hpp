@@ -1184,6 +1184,21 @@ DEFINE_VISITOR(entry_before) {
                     return cast_call;
                 }
                 MAYBE(target_type, ctx.visit(tctx.type));
+                // To a narrower unsigned type it keeps the low bits, as the cast
+                // of an unsigned value does below (`u8(hdr.type)` of a VarInt
+                // whose cast function returns a u64).
+                auto rk = ctx.get_field<"body.kind">(call_expr.body.type);
+                auto rs = ctx.get_field<"body.size">(call_expr.body.type);
+                auto tk = ctx.get_field<"body.kind">(tctx.type);
+                auto ts = ctx.get_field<"body.size">(tctx.type);
+                if (rk && tk && ts && (*rk == ebm::TypeKind::USIZE || (*rk == ebm::TypeKind::UINT && rs)) && *tk == ebm::TypeKind::UINT) {
+                    auto rw = *rk == ebm::TypeKind::USIZE ? std::optional<size_t>(64) : ebm2wuffs::wuffs_int_width(rs->value());
+                    auto tw = ebm2wuffs::wuffs_int_width(ts->value());
+                    if (rw && tw && *tw < *rw) {
+                        auto mask = std::format("0x{:X}", (std::uint64_t(1) << *tw) - 1);
+                        return CODE("((", cast_call.to_writer(), " & ", mask, ") as ", target_type.to_writer(), ")");
+                    }
+                }
                 return CODE("(", cast_call.to_writer(), " as ", target_type.to_writer(), ")");
             }
         }
