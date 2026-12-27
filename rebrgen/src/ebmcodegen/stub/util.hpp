@@ -768,6 +768,25 @@ namespace ebmcodegen::util {
         return WholeInputInit{.runtime_state = *access->body.base(), .io = from_weak(*input->body.id())};
     }
 
+    // A public decode function that sets `whole_input`
+    bool sets_whole_input(auto&& ctx, const ebm::FunctionDecl& fn) {
+        auto body = ctx.get(fn.body);
+        auto block = body ? body->body.block() : nullptr;
+        if (!block) {
+            return false;
+        }
+        for (auto& ref : block->container) {
+            auto stmt = ctx.get(ref);
+            auto target = stmt ? stmt->body.target() : nullptr;
+            auto value = stmt ? stmt->body.value() : nullptr;
+            if (stmt && stmt->body.kind == ebm::StatementKind::ASSIGNMENT && target && value &&
+                whole_input_init(ctx, *target, *value)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     // `..` as the length of a subrange: up to the end of the input
     bool is_subrange_to_end(auto&& ctx, const ebm::SubByteRange& range) {
         auto length = range.length();

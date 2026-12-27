@@ -49,6 +49,7 @@ namespace CODEGEN_NAMESPACE {
         bool has_wrapper;
         std::string name;
         CodeWriter empty_cw;
+        bool reads_at_offset = false;  // ADR 0061
 
         // When has_wrapper=true, public functions have no extra params: they delegate
         // to the EBM-generated wrapper, which seeds state vars / the RuntimeState
@@ -132,9 +133,15 @@ namespace CODEGEN_NAMESPACE {
 
         // Emit DecodeExact*[_impl]: checks for remaining bytes
         void write_decode_exact_wrapper(CodeWriter& w, std::string_view exact_fn, std::string_view inner_fn) {
+            auto comment = [&](std::string_view fn) {
+                if (reads_at_offset) {
+                    w.writeln("// ", fn, ": bytes that are only read by their offset do not count: if they follow the last field, this fails.");
+                }
+            };
             if (has_wrapper) {
                 auto impl_inner = std::string(inner_fn) + "_impl";
                 auto impl_exact = std::string(exact_fn) + "_impl";
+                comment(impl_exact);
                 w.writeln("func (s *", name, ") ", impl_exact, "(buf []byte", def, ") error {");
                 {
                     auto scope = w.indent_scope();
@@ -150,6 +157,7 @@ namespace CODEGEN_NAMESPACE {
                 }
                 w.writeln("}");
             }
+            comment(exact_fn);
             w.writeln("func (s *", name, ") ", exact_fn, "(buf []byte", conv_def(), ") error {");
             {
                 auto scope = w.indent_scope();
@@ -640,6 +648,10 @@ DEFINE_VISITOR(entry_before) {
     ctx.config().struct_decode_start_wrapper = [](Context_Statement_STRUCT_DECL& sctx, ebm::StatementRef decode_fn) -> expected<Result> {
         CodeWriter w;
         MAYBE(h, make_struct_io_helper(sctx, decode_fn));
+        MAYBE(decode_decl, sctx.get_field<"func_decl">(decode_fn));
+        auto public_fn = decode_decl.wrapper_function() ? *decode_decl.wrapper_function() : decode_fn;
+        MAYBE(public_decl, sctx.get_field<"func_decl">(public_fn));
+        h.reads_at_offset = sets_whole_input(sctx, public_decl);
         if (sctx.config().io_mode.bytes_io) {
             sctx.config().decoder_input_type = "*bytes.Reader";
             sctx.config().imports.insert("bytes");

@@ -17,25 +17,6 @@ namespace ebm2rust {
         return false;
     }
 
-    // A public decode function that sets `whole_input`
-    inline bool sets_whole_input(auto&& ctx, const ebm::FunctionDecl& fn) {
-        auto body = ctx.get(fn.body);
-        auto block = body ? body->body.block() : nullptr;
-        if (!block) {
-            return false;
-        }
-        for (auto& ref : block->container) {
-            auto stmt = ctx.get(ref);
-            auto target = stmt ? stmt->body.target() : nullptr;
-            auto value = stmt ? stmt->body.value() : nullptr;
-            if (stmt && stmt->body.kind == ebm::StatementKind::ASSIGNMENT && target && value &&
-                ebmcodegen::util::whole_input_init(ctx, *target, *value)) {
-                return true;
-            }
-        }
-        return false;
-    }
-
     inline std::string whole_input_source(bool is_async) {
         std::string src = R"(/// The input from where decode was called, for the data that is found by its offset.
 #[derive(Default)]

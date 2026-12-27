@@ -926,7 +926,7 @@ DEFINE_VISITOR(entry_before) {
                                            fctx.func_decl.kind == ebm::FunctionKind::COMPOSITE_SETTER;
         const char* visibility = is_composite_accessor && !fctx.module().get_identifier(fctx.item_id) ? "" : "pub ";
         if (!fctx.config().in_direct_decode && fctx.func_decl.kind == ebm::FunctionKind::DECODE && fctx.func_decl.attribute.is_wrapper() &&
-            ebm2rust::sets_whole_input(fctx, fctx.func_decl)) {
+            ebmcodegen::util::sets_whole_input(fctx, fctx.func_decl)) {
             std::string args;
             for (auto& param : fctx.func_decl.params.container) {
                 args += std::string(fctx.identifier(param)) + ", ";
@@ -1070,17 +1070,18 @@ DEFINE_VISITOR(entry_before) {
         const bool is_async = sctx.flags().use_async;
         const char* fn_kw = is_async ? "pub async fn " : "pub fn ";
         const char* aw = is_async ? ".await" : "";
+        ebm::StatementRef public_fn = decode_fn;
+        if (auto wrapper = fn_decl_p->wrapper_function()) {
+            public_fn = *wrapper;
+        }
+        MAYBE(public_decl, sctx.get_field<"func_decl">(public_fn));
+        const bool reads_at_offset = ebmcodegen::util::sets_whole_input(sctx, public_decl);
         w.writeln(fn_kw, "decode_slice<'buf>(data: &'buf [u8]", sig, ") -> Result<(Self, &'buf [u8]), Error> {");
         {
             auto s = w.indent_scope();
             w.writeln("let mut r = std::io::Cursor::new(data);");
             w.writeln("let mut result = Self::default();");
-            ebm::StatementRef public_fn = decode_fn;
-            if (auto wrapper = fn_decl_p->wrapper_function()) {
-                public_fn = *wrapper;
-            }
-            MAYBE(public_decl, sctx.get_field<"func_decl">(public_fn));
-            if (ebm2rust::sets_whole_input(sctx, public_decl)) {
+            if (reads_at_offset) {
                 // the reader can be ahead of the last field
                 w.writeln("let mut position = 0;");
                 w.writeln("result.decode_from(&mut r", args, ", &mut position)", aw, "?;");
@@ -1092,6 +1093,12 @@ DEFINE_VISITOR(entry_before) {
             }
         }
         w.writeln("}");
+        auto exact_comment = [&] {
+            if (reads_at_offset) {
+                w.writeln("/// Bytes that are only read by their offset do not count: if they follow the last field, this fails.");
+            }
+        };
+        exact_comment();
         w.writeln(fn_kw, "decode_exact(data: &[u8]", sig, ") -> Result<Self, Error> {");
         {
             auto s = w.indent_scope();
@@ -1113,6 +1120,7 @@ DEFINE_VISITOR(entry_before) {
                 w.writeln("Ok((result, &data[offset..]))");
             }
             w.writeln("}");
+            exact_comment();
             w.writeln("pub fn decode_exact_direct(data: &'a [u8]", sig, ") -> Result<Self, Error> {");
             {
                 auto s = w.indent_scope();
