@@ -11850,5 +11850,109 @@
         "source": "$WORK_DIR/../example/http3.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "ppp_frame",
+        "binary": "$WORK_DIR/test/binary_data/ppp/ppp_frame.dat",
+        "format_name": "PPP",
+        "source": "$WORK_DIR/../example/ppp.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "ppp_frame_empty",
+        "binary": "$WORK_DIR/test/binary_data/ppp/ppp_frame_empty.dat",
+        "format_name": "PPP",
+        "source": "$WORK_DIR/../example/ppp.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "ppp_wrong_address",
+        "binary": "$WORK_DIR/test/binary_data/ppp/ppp_wrong_address.dat",
+        "format_name": "PPP",
+        "source": "$WORK_DIR/../example/ppp.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "ppp_wrong_closing_flag",
+        "binary": "$WORK_DIR/test/binary_data/ppp/ppp_wrong_closing_flag.dat",
+        "format_name": "PPP",
+        "source": "$WORK_DIR/../example/ppp.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "ppp_configure_request",
+        "binary": "$WORK_DIR/test/binary_data/ppp/ppp_configure_request.dat",
+        "format_name": "LCP",
+        "source": "$WORK_DIR/../example/ppp.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "ppp_configure_ack_empty",
+        "binary": "$WORK_DIR/test/binary_data/ppp/ppp_configure_ack_empty.dat",
+        "format_name": "LCP",
+        "source": "$WORK_DIR/../example/ppp.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "ppp_terminate_request",
+        "binary": "$WORK_DIR/test/binary_data/ppp/ppp_terminate_request.dat",
+        "format_name": "LCP",
+        "source": "$WORK_DIR/../example/ppp.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "ppp_code_reject_ipcp",
+        "binary": "$WORK_DIR/test/binary_data/ppp/ppp_code_reject_ipcp.dat",
+        "format_name": "IPCP",
+        "source": "$WORK_DIR/../example/ppp.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "ppp_option_flag",
+        "binary": "$WORK_DIR/test/binary_data/ppp/ppp_option_flag.dat",
+        "format_name": "LCPData",
+        "source": "$WORK_DIR/../example/ppp.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "ppp_wrong_length",
+        "binary": "$WORK_DIR/test/binary_data/ppp/ppp_wrong_length.dat",
+        "format_name": "LCP",
+        "source": "$WORK_DIR/../example/ppp.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "ppp_wrong_length_cut",
+        "binary": "$WORK_DIR/test/binary_data/ppp/ppp_wrong_length_cut.dat",
+        "format_name": "LCP",
+        "source": "$WORK_DIR/../example/ppp.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "ppp_wrong_option_length",
+        "binary": "$WORK_DIR/test/binary_data/ppp/ppp_wrong_option_length.dat",
+        "format_name": "LCPData",
+        "source": "$WORK_DIR/../example/ppp.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "ppp_wrong_option_beyond",
+        "binary": "$WORK_DIR/test/binary_data/ppp/ppp_wrong_option_beyond.dat",
+        "format_name": "LCP",
+        "source": "$WORK_DIR/../example/ppp.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]

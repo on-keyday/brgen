@@ -1,3 +1,4 @@
+config.url = "https://www.rfc-editor.org/rfc/rfc1662#section-3.1"
 
 format PPP:
     flag :u8(0x7e)
@@ -5,19 +6,23 @@ format PPP:
     control :u8(0x03)
     protocol :u16
     data :[..]u8
-    checksum :u16
+    checksum :ul16 # the least significant octet comes first
     flag2 :u8(0x7e)
 
 format LCP:
     code :u8
     identifier :u8
-    length :u16
-    data :LCPData
+    length :u16 # with the code, the identifier and this field
+    length >= 4
+    match code:
+        1, 2, 3, 4 => data :[..]LCPData(input = input.subrange(length - 4)) # Configure-*
+        .. => data :[length - 4]u8
 
 format LCPData:
     type :u8
-    length :u8
-    data :[length]u8
+    length :u8 # with the type and this field
+    length >= 2
+    data :[length - 2]u8
 
 format IPCP:
     data :LCP
