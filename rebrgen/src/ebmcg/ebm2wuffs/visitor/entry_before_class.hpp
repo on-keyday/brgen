@@ -1928,6 +1928,136 @@ DEFINE_VISITOR(entry_before) {
                 return CODE("(", left.to_writer(), " ", to_string(bctx.bop), " ", right.to_writer(), ")");
             }
         }
+        // ADR 0064 compares an i64 and a u64 by value: `(a >= 0) and (u64(a) == b)`,
+        // `(a < 0) or (u64(a) < b)`. Wuffs takes no fact from the left of an
+        // `and` / `or` into the right, so `(a as base.u64)` is refused for an
+        // `a` that may be negative. Where the right side is reached, a is not
+        // negative, and the order of u64(a) and b is that of a and b in an i64:
+        // b above the largest i64 is above every a, and otherwise is
+        // `(b.min(no_more_than: 0x7FFF_FFFF_FFFF_FFFF) as base.i64)`. A literal b
+        // is compared as it is; above every a, the result is that of a and the
+        // largest i64.
+        if (bctx.bop == ebm::BinaryOp::logical_and || bctx.bop == ebm::BinaryOp::logical_or) {
+            auto int_kind_size = [&](ebm::ExpressionRef ref) -> std::optional<std::pair<ebm::TypeKind, std::uint64_t>> {
+                auto type = bctx.get_field<"body.type">(ref);
+                auto kind = type ? bctx.get_field<"body.kind">(*type) : nullptr;
+                auto size = type ? bctx.get_field<"body.size">(*type) : nullptr;
+                if (!kind || !size) {
+                    return std::nullopt;
+                }
+                return std::make_pair(*kind, size->value());
+            };
+            auto guard_op = bctx.get_field<"body.bop">(bctx.left);
+            auto guard_value = bctx.get_field<"body.left">(bctx.left);
+            auto guard_zero = bctx.get_field<"body.right">(bctx.left);
+            auto compare_op = bctx.get_field<"body.bop">(bctx.right);
+            auto compare_left = bctx.get_field<"body.left">(bctx.right);
+            auto compare_right = bctx.get_field<"body.right">(bctx.right);
+            const bool guarded = guard_op && guard_value && guard_zero && is_int_literal(bctx.get_kind(*guard_zero)) &&
+                                 ((bctx.bop == ebm::BinaryOp::logical_and && *guard_op == ebm::BinaryOp::greater_or_eq) ||
+                                  (bctx.bop == ebm::BinaryOp::logical_or && *guard_op == ebm::BinaryOp::less)) &&
+                                 int_kind_size(*guard_value) == std::make_pair(ebm::TypeKind::INT, std::uint64_t(64));
+            auto zero_value = guarded ? bctx.get_field<"body.int_value">(*guard_zero) : nullptr;
+            if (guarded && zero_value && zero_value->value() == 0 && compare_op && compare_left && compare_right) {
+                // u64(a) on one side and b on the other
+                auto cast_source = [&](ebm::ExpressionRef ref) -> std::optional<ebm::ExpressionRef> {
+                    if (bctx.get_kind(ref) != ebm::ExpressionKind::TYPE_CAST) {
+                        return std::nullopt;
+                    }
+                    auto source = bctx.get_field<"body.type_cast_desc.source_expr">(ref);
+                    if (!source || int_kind_size(*source) != std::make_pair(ebm::TypeKind::INT, std::uint64_t(64)) ||
+                        int_kind_size(ref) != std::make_pair(ebm::TypeKind::UINT, std::uint64_t(64))) {
+                        return std::nullopt;
+                    }
+                    return *source;
+                };
+                auto op = *compare_op;
+                std::optional<ebm::ExpressionRef> a_ref = cast_source(*compare_left);
+                ebm::ExpressionRef b_ref = *compare_right;
+                if (!a_ref) {
+                    a_ref = cast_source(*compare_right);
+                    b_ref = *compare_left;
+                    // b OP u64(a) is u64(a) OP' b
+                    switch (op) {
+                        case ebm::BinaryOp::less:
+                            op = ebm::BinaryOp::greater;
+                            break;
+                        case ebm::BinaryOp::less_or_eq:
+                            op = ebm::BinaryOp::greater_or_eq;
+                            break;
+                        case ebm::BinaryOp::greater:
+                            op = ebm::BinaryOp::less;
+                            break;
+                        case ebm::BinaryOp::greater_or_eq:
+                            op = ebm::BinaryOp::less_or_eq;
+                            break;
+                        default:
+                            break;
+                    }
+                }
+                // b above every a: true for != < <=, false for == > >=
+                std::optional<bool> above_all;
+                switch (op) {
+                    case ebm::BinaryOp::equal:
+                    case ebm::BinaryOp::greater:
+                    case ebm::BinaryOp::greater_or_eq:
+                        above_all = false;
+                        break;
+                    case ebm::BinaryOp::not_equal:
+                    case ebm::BinaryOp::less:
+                    case ebm::BinaryOp::less_or_eq:
+                        above_all = true;
+                        break;
+                    default:
+                        break;
+                }
+                auto b_kind = int_kind_size(b_ref);
+                if (a_ref && above_all && b_kind && (b_kind->first == ebm::TypeKind::UINT || b_kind->first == ebm::TypeKind::USIZE)) {
+                    MAYBE(guard_text, bctx.visit(*guard_value));
+                    MAYBE(a_text, bctx.visit(*a_ref));
+                    if (guard_text.to_string() == a_text.to_string()) {
+                        MAYBE(lhs, bctx.visit(bctx.left));
+                        auto op_text = std::string(to_string(op));
+                        if (auto alt = bctx.config().alt_binary_op.find(op); alt != bctx.config().alt_binary_op.end()) {
+                            op_text = alt->second;
+                        }
+                        std::string rhs;
+                        if (is_int_literal(bctx.get_kind(b_ref))) {
+                            MAYBE(b_literal, bctx.get(b_ref));
+                            std::uint64_t b_value = 0;
+                            if (auto v = b_literal.body.int_value()) {
+                                b_value = v->value();
+                            }
+                            else if (auto v64 = b_literal.body.int64_value()) {
+                                b_value = *v64;
+                            }
+                            // Wuffs refuses `true` / `false` in the condition of an `if`
+                            // ("invert called on constant expression"): the result is a
+                            // comparison of a with the largest i64 that always gives it.
+                            if (b_value > 0x7FFFFFFFFFFFFFFF) {
+                                rhs = std::format("({} {} 0x7FFF_FFFF_FFFF_FFFF)", a_text.to_string(), *above_all ? "<=" : ">");
+                            }
+                            else {
+                                rhs = std::format("({} {} {})", a_text.to_string(), op_text, b_value);
+                            }
+                        }
+                        else {
+                            MAYBE(b_text, bctx.visit(b_ref));
+                            auto b = b_text.to_string();
+                            auto clamped = std::format("({}.min(no_more_than: 0x7FFF_FFFF_FFFF_FFFF) as base.i64)", b);
+                            if (*above_all) {
+                                rhs = std::format("(({} > 0x7FFF_FFFF_FFFF_FFFF) or ({} {} {}))", b, a_text.to_string(), op_text, clamped);
+                            }
+                            else {
+                                rhs = std::format("(({} <= 0x7FFF_FFFF_FFFF_FFFF) and ({} {} {}))", b, a_text.to_string(), op_text, clamped);
+                            }
+                        }
+                        auto join = bctx.bop == ebm::BinaryOp::logical_and ? "and" : "or";
+                        return CODE("(", lhs.to_writer(), " ", join, " ", rhs, ")");
+                    }
+                }
+            }
+        }
         // An order of a signed value of less than 64 bits and an integer literal
         // (`small < 0`): Wuffs writes a literal that is not negative to C as
         // unsigned (`0u`), and C compares an int8_t..int32_t with an unsigned int
