@@ -1,0 +1,1 @@
+20 04 8000ffff  # max_datagram_frame_size (RFC 9221), 65535

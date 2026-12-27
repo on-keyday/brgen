@@ -8074,5 +8074,13 @@
         "source": "$WORK_DIR/../example/rtp.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "quic_tp_max_datagram_frame_size",
+        "binary": "$WORK_DIR/test/binary_data/quic_transport_parameter/quic_tp_max_datagram_frame_size.dat",
+        "format_name": "TransportParameter",
+        "source": "$WORK_DIR/../example/quic_transport_parameter.bgn",
+        "failure_case": false,
+        "hex": true
     }
 ]
