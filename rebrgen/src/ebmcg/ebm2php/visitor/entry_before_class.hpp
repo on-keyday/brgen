@@ -287,6 +287,12 @@ DEFINE_VISITOR(entry_before) {
                 return source;
             }
             src = std::format("Bgn::ev({})", src);
+            // the value is one of the base type of the enum: an i8 of an enum of u8 takes the sign bit
+            MAYBE(enum_bits, enum_cast_bits(ctx));
+            if (enum_bits) {
+                return CODE(enum_bits->is_signed ? std::format("((({} & 0x{:x}) ^ 0x{:x}) - 0x{:x})", src, enum_bits->mask(), enum_bits->sign(), enum_bits->sign())
+                                                 : std::format("({} & 0x{:x})", src, enum_bits->mask()));
+            }
         }
         if (to_kind == ebm::TypeKind::ENUM) {
             MAYBE(v, php_to_enum(ctx, ctx.type, src));

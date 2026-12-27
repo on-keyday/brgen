@@ -28,7 +28,14 @@ DEFINE_VISITOR(Expression_TYPE_CAST_before) {
     if (ctx.type_cast_desc.cast_kind == ebm::CastType::ENUM_TO_INT) {
         MAYBE(source_expr_str, ctx.visit(ctx.type_cast_desc.source_expr));
         MAYBE(target_type_str, ctx.visit(ctx.type));
-        return CODE(target_type_str.to_writer(), "(", source_expr_str.to_writer(), ".value if isinstance(", source_expr_str.to_writer(), ",enum.Enum) else ", source_expr_str.to_writer(), ")");
+        auto value = std::format("{}({}.value if isinstance({},enum.Enum) else {})", target_type_str.to_string(), source_expr_str.to_string(), source_expr_str.to_string(), source_expr_str.to_string());
+        // the value is one of the base type of the enum: an i8 of an enum of u8 takes the sign bit
+        MAYBE(bits, ebmcodegen::util::enum_cast_bits(ctx));
+        if (bits) {
+            return CODE(bits->is_signed ? std::format("((({} & 0x{:x}) ^ 0x{:x}) - 0x{:x})", value, bits->mask(), bits->sign(), bits->sign())
+                                        : std::format("({} & 0x{:x})", value, bits->mask()));
+        }
+        return CODE(value);
     }
     if (ctx.get_kind(ctx.type) == ebm::TypeKind::ENUM) {
         MAYBE(source_expr_str, ctx.visit(ctx.type_cast_desc.source_expr));

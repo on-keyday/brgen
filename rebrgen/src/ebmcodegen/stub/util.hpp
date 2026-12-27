@@ -1415,6 +1415,50 @@ namespace ebmcodegen::util {
         return std::format("((({} & 0x{:x}) ^ 0x{:x}) - 0x{:x})", text.to_string(), mask, sign, sign);
     }
 
+    // A cast from an enum to an integer that does not hold every value of the base type of the enum
+    // (an enum of u8 to i8). Gives the bits of the target and whether it is signed, for a language
+    // whose integers have no width, where the value of the enum is a number of its base type.
+    struct EnumCastBits {
+        std::uint64_t bits = 0;
+        bool is_signed = false;
+        std::uint64_t mask() const {
+            return ~std::uint64_t(0) >> (64 - bits);
+        }
+        std::uint64_t sign() const {
+            return std::uint64_t(1) << (bits - 1);
+        }
+    };
+    ebmgen::expected<std::optional<EnumCastBits>> enum_cast_bits(auto&& ctx) {
+        if (ctx.type_cast_desc.cast_kind != ebm::CastType::ENUM_TO_INT) {
+            return std::nullopt;
+        }
+        MAYBE(target, ctx.get(ctx.type));
+        const auto size = target.body.size();
+        if (!size || size->value() == 0 || size->value() > 64 || (target.body.kind != ebm::TypeKind::INT && target.body.kind != ebm::TypeKind::UINT)) {
+            return std::nullopt;
+        }
+        MAYBE(from, ctx.get(ctx.type_cast_desc.from_type));
+        auto id = from.body.id();
+        auto decl = id ? ctx.template get_field<"enum_decl">(from_weak(*id)) : nullptr;
+        if (!decl || is_nil(decl->base_type)) {
+            return std::nullopt;
+        }
+        MAYBE(base, ctx.get(decl->base_type));
+        const auto base_size = base.body.size();
+        if (!base_size || (base.body.kind != ebm::TypeKind::INT && base.body.kind != ebm::TypeKind::UINT)) {
+            return std::nullopt;
+        }
+        const bool to_signed = target.body.kind == ebm::TypeKind::INT;
+        const bool from_signed = base.body.kind == ebm::TypeKind::INT;
+        const auto bits = size->value();
+        const auto base_bits = base_size->value();
+        const bool holds = (to_signed == from_signed && bits >= base_bits) || (!from_signed && to_signed && bits > base_bits);
+        if (holds) {
+            return std::nullopt;
+        }
+        return EnumCastBits{.bits = bits, .is_signed = to_signed};
+    }
+
     struct FloatBits {
         bool to_float = false;   // from the integer to the float, or the other way
         std::uint64_t bits = 0;  // 16, 32 or 64

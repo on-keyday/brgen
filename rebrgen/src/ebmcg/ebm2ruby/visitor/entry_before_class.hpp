@@ -175,6 +175,14 @@ DEFINE_VISITOR(entry_before) {
         if (low_bits) {
             return CODE(*low_bits);
         }
+        // the value of an enum is one of its base type: an i8 of an enum of u8 takes the sign bit
+        MAYBE(enum_bits, enum_cast_bits(ctx));
+        if (enum_bits) {
+            MAYBE(source, ctx.visit(ctx.type_cast_desc.source_expr));
+            const auto value = std::format("Integer({})", source.to_string());
+            return CODE(enum_bits->is_signed ? std::format("((({} & 0x{:x}) ^ 0x{:x}) - 0x{:x})", value, enum_bits->mask(), enum_bits->sign(), enum_bits->sign())
+                                             : std::format("({} & 0x{:x})", value, enum_bits->mask()));
+        }
         MAYBE(float_constant, float_literal(ctx));
         if (float_constant) {
             return CODE(*float_constant);
