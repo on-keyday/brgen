@@ -101,6 +101,9 @@ DEFINE_VISITOR(Statement_FUNCTION_DECL_before) {
     ctx.config().can_move_exprs = std::move(last_uses);
     ctx.config().parent_format_stmt_id = get_id(ctx.func_decl.parent_format.id);
     ctx.config().current_function = ctx.item_id;
+    // the arms that the INIT_CHECKs of this function make sure of, not those of the one before
+    auto prev_variants = std::move(ctx.config().variant_mutable_contexts);
+    ctx.config().variant_mutable_contexts.clear();
     // A STRICT_TYPE property getter that addresses a composite bit-field must
     // return owned (Option<T>) instead of Option<&T>; see config.ptr_to_owned.
     ctx.config().ptr_to_owned = ctx.func_decl.kind == ebm::FunctionKind::PROPERTY_GETTER && addresses_composite;
@@ -108,6 +111,7 @@ DEFINE_VISITOR(Statement_FUNCTION_DECL_before) {
         ctx.config().can_move_exprs = std::move(prev_can_move);
         ctx.config().parent_format_stmt_id = prev_parent_fmt;
         ctx.config().current_function = prev_current;
+        ctx.config().variant_mutable_contexts = std::move(prev_variants);
         ctx.config().ptr_to_owned = prev_ptr_to_owned;
     });
     return ctx.main_logic();
