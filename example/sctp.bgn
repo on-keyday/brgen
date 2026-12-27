@@ -68,6 +68,7 @@ format OptionalParameter:
     parameterLength :u16
     parameterLength >= 4
     parameterValue :[parameterLength - 4]u8
+    padding :[(4 - parameterLength % 4) % 4]u8 # RFC 9260 3.2.1: not included in parameterLength
 
 format DataChunk:
     tsn :u32
@@ -125,8 +126,10 @@ format HeartbeatChunk:
 format HeartBeatInfo:
     heartbeatInfo :u16
     heartbeatInfo >= 1
-    heartbeatLength :u16
-    sender_spec_data :[heartbeatLength]u8
+    heartbeatLength :u16 # RFC 9260 3.2.1: includes heartbeatInfo and heartbeatLength
+    heartbeatLength >= 4
+    sender_spec_data :[heartbeatLength - 4]u8
+    padding :[(4 - heartbeatLength % 4) % 4]u8
 
 format HeartbeatAckChunk:
     info :HeartBeatInfo
@@ -155,6 +158,7 @@ format ErrorCause:
     cause_length :u16
     cause_length >= 4
     cause_value :[cause_length - 4]u8
+    padding :[(4 - cause_length % 4) % 4]u8 # RFC 9260 3.3.10: the format of 3.2.1
 
 format ShutdownChunk:
     cumulativeTsnAck :u32
@@ -163,7 +167,8 @@ format ShutdownAckChunk:
     ..
 
 format OperationErrorChunk:
-    errorCauseData :[1..]ErrorCause
+    errorCauseData :[..]ErrorCause
+    errorCauseData.length >= 1 # RFC 9260 3.3.10: one or more
 
 format InvalidStreamIdentifier:
     streamIdentifier :u16
@@ -223,35 +228,42 @@ format ShutdownComplete:
 format SCTPChunk:
     hdr :SCTPChunkHeader
     SIZEOF_SCTPChunk ::= 4    
+    # RFC 9260 3.2: a chunk is padded to a multiple of 4 bytes. chunkLength does not count the padding at the
+    # end, but a receiver accepts one that does. In a chunk that ends with parameters or error causes, that
+    # padding is the one of the last of them, so they are read from the padded length.
+    padded_length ::= (u32(hdr.chunkLength) + 3) / 4 * 4 - SIZEOF_SCTPChunk
     match hdr.chunkType:
         ChunkType.DATA:
             data :DataChunk(input = input.subrange(hdr.chunkLength-SIZEOF_SCTPChunk))
+            padding :[(4 - hdr.chunkLength % 4) % 4]u8
         ChunkType.INIT:
-            init :InitChunk(input = input.subrange(hdr.chunkLength - SIZEOF_SCTPChunk))
+            init :InitChunk(input = input.subrange(padded_length))
         ChunkType.INIT_ACK:
-            initAck :InitACK(input = input.subrange(hdr.chunkLength - SIZEOF_SCTPChunk))
+            initAck :InitACK(input = input.subrange(padded_length))
         ChunkType.SACK:
             sack :SackChunk(input = input.subrange(hdr.chunkLength - SIZEOF_SCTPChunk))
         ChunkType.HEARTBEAT:
-            heartbeat :HeartbeatChunk(input = input.subrange(hdr.chunkLength - SIZEOF_SCTPChunk))
+            heartbeat :HeartbeatChunk(input = input.subrange(padded_length))
         ChunkType.HEARTBEAT_ACK:
-            heartbeatAck :HeartbeatAckChunk(input = input.subrange(hdr.chunkLength - SIZEOF_SCTPChunk))
+            heartbeatAck :HeartbeatAckChunk(input = input.subrange(padded_length))
         ChunkType.ABORT:
-            abort :AbortAssociationChunk(input = input.subrange(hdr.chunkLength - SIZEOF_SCTPChunk))
+            abort :AbortAssociationChunk(input = input.subrange(padded_length))
         ChunkType.SHUTDOWN:
             shutdown :ShutdownChunk(input = input.subrange(hdr.chunkLength - SIZEOF_SCTPChunk))
         ChunkType.SHUTDOWN_ACK:
             shutdownAck :ShutdownAckChunk(input = input.subrange(hdr.chunkLength - SIZEOF_SCTPChunk))
         ChunkType.ERROR:
-            error :OperationErrorChunk(input = input.subrange(hdr.chunkLength - SIZEOF_SCTPChunk))
+            error :OperationErrorChunk(input = input.subrange(padded_length))
         ChunkType.COOKIE_ECHO:
             cookieEcho :CookieEchoChunk(input = input.subrange(hdr.chunkLength - SIZEOF_SCTPChunk))
+            padding :[(4 - hdr.chunkLength % 4) % 4]u8
         ChunkType.COOKIE_ACK:
             cookieAck :CookieAckChunk(input = input.subrange(hdr.chunkLength - SIZEOF_SCTPChunk))
         ChunkType.SHUTDOWN_COMPLETE:
             shutdownComplete :ShutdownComplete(input = input.subrange(hdr.chunkLength - SIZEOF_SCTPChunk))
         ..:
-            unknown :[..]u8
+            unknown :[hdr.chunkLength - SIZEOF_SCTPChunk]u8
+            padding :[(4 - hdr.chunkLength % 4) % 4]u8
 
 format SCTP:
     hdr :SCTPHeader

@@ -7058,5 +7058,45 @@
         "source": "$WORK_DIR/src/test/element_progress.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "sctp_init",
+        "binary": "$WORK_DIR/test/binary_data/sctp/sctp_init.dat",
+        "format_name": "SCTP",
+        "source": "$WORK_DIR/../example/sctp.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "sctp_data_heartbeat",
+        "binary": "$WORK_DIR/test/binary_data/sctp/sctp_data_heartbeat.dat",
+        "format_name": "SCTP",
+        "source": "$WORK_DIR/../example/sctp.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "sctp_error_shutdown",
+        "binary": "$WORK_DIR/test/binary_data/sctp/sctp_error_shutdown.dat",
+        "format_name": "SCTP",
+        "source": "$WORK_DIR/../example/sctp.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "sctp_shutdown_long",
+        "binary": "$WORK_DIR/test/binary_data/sctp/sctp_shutdown_long.dat",
+        "format_name": "SCTP",
+        "source": "$WORK_DIR/../example/sctp.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "sctp_sack_extra",
+        "binary": "$WORK_DIR/test/binary_data/sctp/sctp_sack_extra.dat",
+        "format_name": "SCTP",
+        "source": "$WORK_DIR/../example/sctp.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]
