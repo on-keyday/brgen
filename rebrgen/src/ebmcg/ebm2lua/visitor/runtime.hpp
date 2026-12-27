@@ -163,6 +163,15 @@ function _bgn.f16bits(value)
     return sign | ((rest + (1 << (shift - 1)) - 1 + ((rest >> shift) & 1)) >> shift)
 end
 
+-- the division of two signed integers, toward zero (`//` rounds down)
+function _bgn.idiv(a, b)
+    local q = a // b
+    if q < 0 and q * b ~= a then
+        q = q + 1
+    end
+    return q
+end
+
 -- the division of two u64
 function _bgn.udiv(a, b)
     if b == 0 then

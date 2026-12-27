@@ -2022,15 +2022,12 @@ namespace ebmcodegen::util {
         return get_metadata(visitor, entry_point.id);
     }
 
-    // Whether the ENCODE_INT_RANGE checks are left out (ADR 0051), for speed. Read in this order:
-    // `config.<lang>.no_encode_range_check = true|false` in the .bgn, the flag
-    // --no-encode-range-check, and the default false (the checks are written).
-    // Only the check of the range of a value: the checks that guard against broken
-    // input (lengths, array bounds) are never left out.
-    ebmgen::expected<bool> no_encode_range_check(auto&& visitor) {
+    // A setting that gives up a check or a common meaning for speed. Read in this order:
+    // `config.<lang>.<name> = true|false` in the .bgn, the flag of the generator, and its default.
+    ebmgen::expected<bool> read_bool_config(auto&& visitor, std::string_view name, bool flag) {
         auto& v = get_visitor(visitor);
         MAYBE(meta, get_global_metadata(visitor));
-        auto key = std::format("config.{}.no_encode_range_check", v.flags.lang_name);
+        auto key = std::format("config.{}.{}", v.flags.lang_name, name);
         if (auto found = meta.get_first(key)) {
             if (found->data->values.container.size() != 1) {
                 return ebmgen::unexpect_error("{} takes one value, true or false", key);
@@ -2042,7 +2039,61 @@ namespace ebmcodegen::util {
             }
             return *value != 0;
         }
-        return v.flags.no_encode_range_check;
+        return flag;
+    }
+
+    // Whether the ENCODE_INT_RANGE checks are left out (ADR 0051), for speed.
+    // Only the check of the range of a value: the checks that guard against broken
+    // input (lengths, array bounds) are never left out.
+    ebmgen::expected<bool> no_encode_range_check(auto&& visitor) {
+        return read_bool_config(visitor, "no_encode_range_check", get_visitor(visitor).flags.no_encode_range_check);
+    }
+
+    // `/` and `%` of integers round toward zero (ADR 0056). For a language whose own operators
+    // round down: whether this one has to be written in another way. Two unsigned operands give
+    // the same value in both, and config.<lang>.native_division asks for the plain operator.
+    ebmgen::expected<bool> needs_truncating_division(auto&& ctx) {
+        if (ctx.bop != ebm::BinaryOp::div && ctx.bop != ebm::BinaryOp::mod) {
+            return false;
+        }
+        bool is_signed = false;
+        for (auto operand : {ctx.left, ctx.right}) {
+            MAYBE(expr, ctx.get(operand));
+            MAYBE(type, ctx.get(expr.body.type));
+            if (type.body.kind == ebm::TypeKind::FLOAT) {
+                return false;
+            }
+            is_signed = is_signed || type.body.kind == ebm::TypeKind::INT;
+        }
+        if (!is_signed) {
+            return false;
+        }
+        MAYBE(native, read_bool_config(ctx, "native_division", get_visitor(ctx).flags.native_division));
+        return !native;
+    }
+
+    // `minimum % -1` is 0 (ADR 0056), but C, C++, Rust, C# and LLVM fail in the division they do
+    // for it. Whether a `%` can come to that: signed, and the divisor is not a literal.
+    ebmgen::expected<bool> remainder_needs_minus_one_case(auto&& ctx) {
+        if (ctx.bop != ebm::BinaryOp::mod || !ctx.is(ebm::TypeKind::INT, ctx.type)) {
+            return false;
+        }
+        ebm::ExpressionRef divisor = ctx.right;
+        for (;;) {
+            MAYBE(expr, ctx.get(divisor));
+            if (expr.body.kind == ebm::ExpressionKind::LITERAL_INT) {
+                return false;
+            }
+            if (expr.body.kind == ebm::ExpressionKind::UNARY_OP && *expr.body.uop() == ebm::UnaryOp::minus_sign) {
+                MAYBE(operand, ctx.get(*expr.body.operand()));
+                auto value = operand.body.int_value();
+                return !value || value->value() == 1;
+            }
+            if (expr.body.kind != ebm::ExpressionKind::TYPE_CAST) {
+                return true;
+            }
+            divisor = expr.body.type_cast_desc()->source_expr;
+        }
     }
 
     constexpr bool is_composite_func(ebm::FunctionKind kind) {

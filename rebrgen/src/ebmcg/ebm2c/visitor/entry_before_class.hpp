@@ -48,6 +48,14 @@ DEFINE_VISITOR(entry_before) {
     ctx.config().variable_type_separator = " ";
     ctx.config().field_name_prior_to_type = false;
     ctx.config().variable_name_prior_to_type = false;
+    ctx.config().binary_op_wrapper = [](Context_Expression_BINARY_OP& ctx, Result& left, Result& right) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        MAYBE(minus_one, ebmcodegen::util::remainder_needs_minus_one_case(ctx));
+        if (!minus_one) {
+            return pass;
+        }
+        return CODE("(", right.to_writer(), " == -1 ? 0 : ", left.to_writer(), " % ", right.to_writer(), ")");
+    };
     ctx.config().binary_op_custom = [](Context_Expression_BINARY_OP& bctx) -> expected<Result> {
         MAYBE(compared, compare_wide_integer_as_enum(bctx, [](bool is_signed, const std::string& value) {
             return std::format("({}){}", is_signed ? "int64_t" : "uint64_t", value);

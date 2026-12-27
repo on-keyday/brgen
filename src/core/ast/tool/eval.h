@@ -1,5 +1,6 @@
 /*license*/
 #pragma once
+#include <limits>
 #include <variant>
 #include "../ast.h"
 #include "../../common/error.h"
@@ -162,6 +163,9 @@ namespace brgen::ast::tool {
                         if (r == 0) {
                             return unexpect(LocError{bin->loc, "div by zero"});
                         }
+                        if (r == -1 && left->get<EResultType::integer>() == (std::numeric_limits<std::int64_t>::min)()) {
+                            return unexpect(LocError{bin->loc, "the quotient does not fit in 64 bits"});
+                        }
                         return make_result<EResultType::integer>(left->get<EResultType::integer>() / r);
                     }
                     return unexpect(LocError{bin->loc, "cannot mul"});
@@ -171,6 +175,9 @@ namespace brgen::ast::tool {
                         auto r = right->get<EResultType::integer>();
                         if (r == 0) {
                             return unexpect(LocError{bin->loc, "mod by zero"});
+                        }
+                        if (r == -1) {
+                            return make_result<EResultType::integer>(0);  // the minimum % -1 is undefined in C++
                         }
                         return make_result<EResultType::integer>(left->get<EResultType::integer>() % r);
                     }

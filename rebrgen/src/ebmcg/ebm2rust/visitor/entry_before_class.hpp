@@ -297,6 +297,14 @@ DEFINE_VISITOR(entry_before) {
     };
     // A string literal is a &str, which has no `==` with bytes. An array and a slice of it
     // have one with an array.
+    config.binary_op_wrapper = [](Context_Expression_BINARY_OP& ctx, Result& left, Result& right) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        MAYBE(minus_one, ebmcodegen::util::remainder_needs_minus_one_case(ctx));
+        if (!minus_one) {
+            return pass;
+        }
+        return CODE("(if ", right.to_writer(), " == -1 { 0 } else { ", left.to_writer(), " % ", right.to_writer(), " })");
+    };
     config.binary_op_custom = [](Context_Expression_BINARY_OP& bctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         MAYBE(comparison, byte_sequence_comparison(bctx, true));

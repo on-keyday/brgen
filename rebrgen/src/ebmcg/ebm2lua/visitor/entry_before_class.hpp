@@ -127,6 +127,8 @@ DEFINE_VISITOR(entry_before) {
         const bool u64 = is_u64(left_type) || is_u64(right_type);
         auto l = left.to_string();
         auto r = right.to_string();
+        // `//` and `%` of Lua round down
+        MAYBE(truncating, ebmcodegen::util::needs_truncating_division(ctx));
         switch (ctx.bop) {
             case ebm::BinaryOp::less:
                 if (u64) return CODE("math.ult(", l, ", ", r, ")");
@@ -142,9 +144,11 @@ DEFINE_VISITOR(entry_before) {
                 break;
             case ebm::BinaryOp::div:
                 if (u64) return CODE("_bgn.udiv(", l, ", ", r, ")");
+                if (truncating) return CODE("_bgn.idiv(", l, ", ", r, ")");
                 break;
             case ebm::BinaryOp::mod:
                 if (u64) return CODE("_bgn.umod(", l, ", ", r, ")");
+                if (truncating) return CODE("math.fmod(", l, ", ", r, ")");
                 break;
             case ebm::BinaryOp::right_shift:
                 if (left_type.body.kind == ebm::TypeKind::INT) return CODE("_bgn.sar(", l, ", ", r, ")");

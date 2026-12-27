@@ -16,3 +16,6 @@ std::unordered_set<std::uint64_t> global_variables;
 
 // a value of an f32 field is converted from or to its bits
 bool converts_f32_bits = false;
+
+// a signed / was written: the file needs _bgn_div
+bool needs_division_helper = false;

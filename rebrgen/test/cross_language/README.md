@@ -58,7 +58,7 @@ applies only if the variants that do not give its message agree with each other,
 it to a file and to kinds of difference.
 A run of all formats with all languages (every name of `-l`, no `-f` and no `--source`) also fails
 when an item of `known.json` applied to no input: the difference is gone, so remove the item.
-Differences whose rule is not decided yet: the width of integers, the rounding of a negative division.
+Differences whose rule is not decided yet: the width of integers.
 
 For C, memory that `<format>_free` did not release, also after a decode that failed, is a problem.
 
