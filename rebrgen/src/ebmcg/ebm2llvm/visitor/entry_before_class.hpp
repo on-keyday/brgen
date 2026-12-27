@@ -1239,6 +1239,9 @@ DEFINE_VISITOR(entry_before) {
                     MAYBE(v, ctx.visit(operand));
                     init_str = "-" + v.to_string();
                 }
+                else if (auto value = ebm2llvm::integer_constant(ctx, init_ref)) {
+                    init_str = std::format("{}", *value);
+                }
                 else if (k != ebm::ExpressionKind::DEFAULT_VALUE) {
                     return unexpect_error("llvm global {}: non-constant initializer", ctx.identifier());
                 }
