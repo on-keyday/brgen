@@ -288,6 +288,9 @@ namespace ebmgen {
         std::shared_ptr<ast::Expr> index_base;
         std::shared_ptr<ast::Expr> index;
         std::shared_ptr<ast::Expr> divisor;
+        // The number that f32(x) or f16(x) converts. Its check is a LENGTH_CHECK (FLOAT_CAST_RANGE),
+        // which a setting of the generator can leave out.
+        std::optional<ebm::ExpressionRef> float_value;
     };
 
     struct GuardScope {
@@ -1082,6 +1085,9 @@ namespace ebmgen {
         expected<void> convert_expr_impl(const std::shared_ptr<ast::Index>& node, ebm::ExpressionBody& body);
         expected<void> convert_expr_impl(const std::shared_ptr<ast::MemberAccess>& node, ebm::ExpressionBody& body);
         expected<void> convert_expr_impl(const std::shared_ptr<ast::Cast>& node, ebm::ExpressionBody& body);
+        expected<void> convert_expr_impl(const std::shared_ptr<ast::BitCast>& node, ebm::ExpressionBody& body);  // convert/float.cpp
+        // the cast from or to a float; false if it is another one (convert/float.cpp)
+        expected<bool> convert_float_cast(const std::shared_ptr<ast::Cast>& node, ebm::ExpressionBody& body);
         expected<void> convert_expr_impl(const std::shared_ptr<ast::Range>& node, ebm::ExpressionBody& body);
         expected<void> convert_expr_impl(const std::shared_ptr<ast::IOOperation>& node, ebm::ExpressionBody& body);
         expected<void> convert_expr_impl(const std::shared_ptr<ast::Paren>& node, ebm::ExpressionBody& body);

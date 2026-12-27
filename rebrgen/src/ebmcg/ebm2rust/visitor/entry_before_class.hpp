@@ -1564,6 +1564,16 @@ fn brgen_f32_to_f16(value: f32) -> u16 {
     };
     (sign | half) as u16
 }
+// the f16 nearest to value: what the f32 in between drops is kept as its last bit
+#[allow(dead_code)]
+fn brgen_to_f16(value: f64) -> f32 {
+    let mut narrow = value as f32;
+    if !value.is_nan() && narrow as f64 != value {
+        let bits = narrow.to_bits() - if (narrow as f64).abs() > value.abs() { 1 } else { 0 };
+        narrow = f32::from_bits(bits | 1);
+    }
+    brgen_f16_to_f32(brgen_f32_to_f16(narrow))
+}
 )");
             w.writeln();
         }

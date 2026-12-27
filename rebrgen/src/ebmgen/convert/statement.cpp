@@ -101,6 +101,10 @@ namespace ebmgen {
         EBMU_BOOL_TYPE(bool_type);
         for (auto& g : scope.guards) {
             EBM_UNARY_OP(fails, ebm::UnaryOp::logical_not, bool_type, g.cond);
+            MAYBE(cond, ctx.repository().get_expression(g.cond));
+            if (auto uop = cond.body.uop(); g.float_value && uop && *uop == ebm::UnaryOp::logical_not) {
+                fails = *cond.body.operand();
+            }
             EBMA_ADD_STRING(message, g.message);
             EBM_ERROR_REPORT(report, message, {});
             // in a block: ebm2c takes the body of an `if` as a scope of its own
@@ -108,6 +112,10 @@ namespace ebmgen {
             append(report_block, report);
             EBM_BLOCK(report_ref, std::move(report_block));
             EBM_IF_STATEMENT(check, fails, report_ref, {});
+            if (g.float_value) {
+                EBM_LENGTH_CHECK(cast_check, ebm::LengthCheckType::FLOAT_CAST_RANGE, *g.float_value, {}, {}, ctx.state().get_current_function_id(), check);
+                check = cast_check;
+            }
             append(block, check);
         }
         return {};

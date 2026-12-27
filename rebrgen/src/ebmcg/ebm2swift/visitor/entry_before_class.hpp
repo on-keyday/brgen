@@ -255,6 +255,8 @@ DEFINE_VISITOR(entry_before) {
         }
     };
 
+    config.narrowest_float_bits = 64;
+    config.f32_field_is_exact = true;
     config.type_cast_custom = [](Context_Expression_TYPE_CAST& ctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         if (auto call = ctx.type_cast_desc.cast_call()) {
@@ -269,6 +271,16 @@ DEFINE_VISITOR(entry_before) {
             }
             const std::uint64_t sign = std::uint64_t(1) << (extension->bits - 1);
             return CODE(std::format("((({} & 0x{:x}) ^ 0x{:x}) &- 0x{:x})", source.to_string(), sign | (sign - 1), sign, sign));
+        }
+        MAYBE(float_constant, float_literal(ctx));
+        if (float_constant) {
+            return CODE(*float_constant);
+        }
+        MAYBE(numeric, float_cast(ctx));
+        if (numeric) {
+            MAYBE(source, ctx.visit(ctx.type_cast_desc.source_expr));
+            auto call = float_cast_call(*numeric, source.to_string(), "Bgn.", [](const std::string& integer) { return std::format("Double({})", integer); });
+            return CODE(numeric->kind == ebm::CastType::FLOAT_TO_INT ? swift_try(call) : call);
         }
         MAYBE(float_bits, float_field_bits(ctx));
         if (float_bits) {
@@ -354,22 +366,6 @@ DEFINE_VISITOR(entry_before) {
         }
         if (to_kind == ebm::TypeKind::BOOL && from_integer) {
             return CODE("(", src, " != 0)");
-        }
-        if (to_kind == ebm::TypeKind::FLOAT && from_integer) {
-            if (swift_is_u64(from_type)) {
-                return CODE("Bgn.u2f(", src, ")");
-            }
-            return CODE("Double(", src, ")");
-        }
-        if (to_kind == ebm::TypeKind::FLOAT && from_kind == ebm::TypeKind::FLOAT) {
-            auto to_size = cast_type.body.size();
-            if (to_size && to_size->value() == 32) {
-                return CODE("Double(Float(", src, "))");
-            }
-            return Result(src);
-        }
-        if (is_integer(to_kind) && from_kind == ebm::TypeKind::FLOAT) {
-            return Result(swift_try(std::format("Bgn.int({})", src)));
         }
         // An array of one integer type as one of another
         if ((to_kind == ebm::TypeKind::ARRAY || to_kind == ebm::TypeKind::VECTOR) && (from_kind == ebm::TypeKind::ARRAY || from_kind == ebm::TypeKind::VECTOR)) {

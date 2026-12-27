@@ -839,6 +839,25 @@ DEFINE_VISITOR(entry_before) {
                                      ? tctx.type_cast_desc.cast_call()->id
                                      : tctx.type_cast_desc.source_expr;
         MAYBE(src, tctx.visit(src_expr_id));
+        MAYBE(float_constant, float_literal(tctx, "f"));
+        if (float_constant) {
+            return CODE(*float_constant);
+        }
+        MAYBE(numeric, float_cast(tctx));
+        if (numeric && numeric->kind == ebm::CastType::FLOAT_TO_INT && numeric->to_bits == 64 && !numeric->is_signed) {
+            return CODE("doubleToU64(", src.to_writer(), ")");
+        }
+        if (numeric && numeric->kind != ebm::CastType::FLOAT_TO_INT) {
+            // a u64 is the bits of a long
+            const bool from_u64 = numeric->kind == ebm::CastType::INT_TO_FLOAT && numeric->from_bits == 64 && !numeric->is_signed;
+            if (numeric->needs_rounding(32)) {
+                return CODE("toF16(", from_u64 ? "u64ToDouble(" : "(", src.to_writer(), "))");
+            }
+            if (from_u64) {
+                return CODE(numeric->to_bits == 64 ? "u64ToDouble(" : "u64ToFloat(", src.to_writer(), ")");
+            }
+            return CODE("((", numeric->to_bits == 64 ? "double" : "float", ") (", src.to_writer(), "))");
+        }
         MAYBE(float_bits, float_field_bits(tctx));
         if (float_bits && float_bits->bits == 16) {
             return CODE(float_bits->to_float ? "f16ToFloat(" : "floatToF16(", src.to_writer(), ")");
@@ -1196,6 +1215,23 @@ DEFINE_VISITOR(entry_before) {
                 }
                 w.writeln(d.to_writer());
             }
+            if (has_float_cast(pctx, ebm::CastType::FLOAT_TO_INT, 0, 64)) {
+                w.write_unformatted(R"(// a u64 is the bits of a long
+static long doubleToU64(double value) {
+    return value >= 0x1p63 ? (long) (value - 0x1p63) ^ Long.MIN_VALUE : (long) value;
+}
+)");
+            }
+            if (has_float_cast(pctx, ebm::CastType::INT_TO_FLOAT, 0, 64)) {
+                w.write_unformatted(R"(// a u64 is the bits of a long. The bit that >>> drops is kept, to round the same way
+static double u64ToDouble(long value) {
+    return value >= 0 ? (double) value : (double) ((value >>> 1) | (value & 1)) * 2;
+}
+static float u64ToFloat(long value) {
+    return value >= 0 ? (float) value : (float) ((value >>> 1) | (value & 1)) * 2;
+}
+)");
+            }
             if (has_f16(pctx)) {
                 w.write_unformatted(R"(static float f16ToFloat(int bits) {
     int sign = (bits & 0x8000) << 16;
@@ -1232,6 +1268,18 @@ static int floatToF16(float value) {
         rest = (rest & 0x7fffff) | 0x800000;
     }
     return (sign | ((rest + (1 << (shift - 1)) - 1 + ((rest >> shift) & 1)) >> shift));
+}
+// the f16 nearest to value: what the float in between drops is kept as its last bit
+static float toF16(double value) {
+    float narrow = (float) value;
+    if (value == value && narrow != value) {
+        int bits = java.lang.Float.floatToRawIntBits(narrow);
+        if (Math.abs((double) narrow) > Math.abs(value)) {
+            bits--;
+        }
+        narrow = java.lang.Float.intBitsToFloat(bits | 1);
+    }
+    return f16ToFloat(floatToF16(narrow));
 }
 )");
             }

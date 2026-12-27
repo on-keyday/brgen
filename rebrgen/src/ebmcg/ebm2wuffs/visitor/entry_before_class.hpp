@@ -1071,6 +1071,9 @@ DEFINE_VISITOR(entry_before) {
     config.type_cast_custom = [&, float_width_of, float_refusal](Context_Expression_TYPE_CAST& tctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         auto cast_kind = tctx.type_cast_desc.cast_kind;
+        if (cast_kind == ebm::CastType::FLOAT_TO_INT || cast_kind == ebm::CastType::INT_TO_FLOAT || cast_kind == ebm::CastType::FLOAT_TO_FLOAT) {
+            return unexpect_error("Wuffs has no floating-point type; a conversion of a float is not supported");
+        }
         // FUNCTION_CAST: source is a struct/format wrapper (e.g. wasm.bgn's
         // `Uint32`). `cast_call` holds the underlying method call expression
         // (e.g. `this.length.u32_()`); emit that instead of the bare struct

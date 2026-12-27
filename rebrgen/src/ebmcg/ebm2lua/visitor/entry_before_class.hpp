@@ -196,6 +196,7 @@ DEFINE_VISITOR(entry_before) {
         return pass;
     };
 
+    config.narrowest_float_bits = 64;
     config.type_cast_custom = [](Context_Expression_TYPE_CAST& ctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         if (ctx.type_cast_desc.cast_call()) {
@@ -209,6 +210,15 @@ DEFINE_VISITOR(entry_before) {
             }
             const std::uint64_t sign = std::uint64_t(1) << (extension->bits - 1);
             return CODE(std::format("((({} & 0x{:x}) ~ 0x{:x}) - 0x{:x})", source.to_string(), sign | (sign - 1), sign, sign));
+        }
+        MAYBE(float_constant, float_literal(ctx));
+        if (float_constant) {
+            return CODE(*float_constant);
+        }
+        MAYBE(numeric, float_cast(ctx));
+        if (numeric) {
+            MAYBE(source, ctx.visit(ctx.type_cast_desc.source_expr));
+            return CODE(float_cast_call(*numeric, source.to_string(), "_bgn.", [](const std::string& integer) { return std::format("({} + 0.0)", integer); }));
         }
         MAYBE(float_bits, float_field_bits(ctx));
         if (float_bits) {

@@ -272,7 +272,9 @@ DEFINE_VISITOR(entry_before) {
         // Check if RHS is a TYPE_CAST and unwrap it
         auto rhs_kind = bctx.get_kind(bctx.right);
         Result right_inner;
-        if (rhs_kind && *rhs_kind == ebm::ExpressionKind::TYPE_CAST) {
+        const auto rhs_cast_kind = bctx.get_field<"type_cast_desc.cast_kind">(bctx.right);
+        const bool from_float = rhs_cast_kind && (*rhs_cast_kind == ebm::CastType::FLOAT_TO_INT || *rhs_cast_kind == ebm::CastType::FLOAT_TO_INT_BIT);
+        if (rhs_kind && *rhs_kind == ebm::ExpressionKind::TYPE_CAST && !from_float) {
             MAYBE(rhs_cast, bctx.get_field<"type_cast_desc.source_expr">(bctx.right));
             MAYBE(inner, ctx.visit(rhs_cast));
             right_inner = std::move(inner);
@@ -750,6 +752,7 @@ DEFINE_VISITOR(entry_before) {
         return w;
     };
 
+    config.narrowest_float_bits = 16;
     config.type_cast_custom = [&, visit_widened](Context_Expression_TYPE_CAST& tctx) -> expected<Result> {
         const auto is_integer = [&](ebm::TypeRef type) {
             return ctx.is(ebm::TypeKind::INT, type) || ctx.is(ebm::TypeKind::UINT, type) || ctx.is(ebm::TypeKind::USIZE, type);
@@ -768,10 +771,18 @@ DEFINE_VISITOR(entry_before) {
             return CODE("@as(", integer_type.to_writer(), ", @intCast(", value.to_writer(), "))");
         }
         MAYBE(source_expr, visit_widened(visit_widened, tctx.type_cast_desc.source_expr));
-        if (is_int_literal(ctx.get_kind(tctx.type_cast_desc.source_expr))) {
+        const bool literal = is_int_literal(ctx.get_kind(tctx.type_cast_desc.source_expr));
+        if (literal && tctx.type_cast_desc.cast_kind != ebm::CastType::INT_TO_FLOAT_BIT) {
             return source_expr;  // for int literals, just return the literal without a cast (Zig can infer the type)
         }
         MAYBE(target_type, ctx.visit(tctx.type));
+        if (auto negated = tctx.get_field<"operand">(tctx.type_cast_desc.source_expr);
+            negated && tctx.is(ebm::ExpressionKind::UNARY_OP, tctx.type_cast_desc.source_expr) && is_int_literal(ctx.get_kind(*negated)) &&
+            ctx.is(ebm::TypeKind::INT, tctx.type_cast_desc.from_type)) {
+            // `-1` has no width either, and @bitCast and @truncate need one
+            MAYBE(source_type, ctx.visit(tctx.type_cast_desc.from_type));
+            source_expr = CODE("@as(", source_type.to_writer(), ", ", source_expr.to_writer(), ")");
+        }
         if (const auto variant_cast = variant_cast_of(tctx); variant_cast != VariantCast::none) {
             const bool wrap = variant_cast == VariantCast::to_variant;
             const auto from_type = tctx.type_cast_desc.from_type;
@@ -825,9 +836,8 @@ DEFINE_VISITOR(entry_before) {
         }
         auto cast_kind = tctx.type_cast_desc.cast_kind;
         // The getter and the setter of a member of a union that is a float of another size in
-        // each arm convert the value between the type of the arm and the common type. What a
-        // cast like `f32(x)` written in a .bgn means is not decided, so only these change.
-        // the union is written as its common type
+        // each arm convert the value between the type of the arm and the common type.
+        // The union is written as its common type
         const auto is_float = [&](ebm::TypeRef type) {
             if (auto common = ctx.template get_field<"variant_desc.common_type">(type); common && !is_nil(*common)) {
                 type = *common;
@@ -848,7 +858,17 @@ DEFINE_VISITOR(entry_before) {
             auto array = source_expr.to_string();
             return CODE(target_type.to_writer(), "{ .items = @constCast(", array, "[0..]), .capacity = ", array, ".len }");
         }
+        MAYBE(float_constant, float_literal(tctx));
+        if (float_constant) {
+            return CODE("@as(", target_type.to_writer(), ", ", tidy_condition_brace(*float_constant), ")");
+        }
         switch (cast_kind) {
+            case ebm::CastType::FLOAT_TO_INT:
+                return CODE("@as(", target_type.to_writer(), ", @intFromFloat(", source_expr.to_writer(), "))");
+            case ebm::CastType::INT_TO_FLOAT:
+                return CODE("@as(", target_type.to_writer(), ", @floatFromInt(", source_expr.to_writer(), "))");
+            case ebm::CastType::FLOAT_TO_FLOAT:
+                return CODE("@as(", target_type.to_writer(), ", @floatCast(", source_expr.to_writer(), "))");
             case ebm::CastType::ENUM_TO_INT:
                 // Zig: @intFromEnum(expr)
                 if (auto base = ctx.template get_field<"base_type">(tctx.type_cast_desc.from_type); !base || is_nil(*base)) {
@@ -874,6 +894,11 @@ DEFINE_VISITOR(entry_before) {
                 return CODE("@as(", target_type.to_writer(), ", @bitCast(", source_expr.to_writer(), "))");
             case ebm::CastType::FLOAT_TO_INT_BIT:
             case ebm::CastType::INT_TO_FLOAT_BIT:
+                if (literal) {
+                    // a literal has no width, and @bitCast needs one
+                    MAYBE(bits_type, ctx.visit(tctx.type_cast_desc.from_type));
+                    return CODE("@as(", target_type.to_writer(), ", @bitCast(@as(", bits_type.to_writer(), ", ", source_expr.to_writer(), ")))");
+                }
                 // Reinterpret cast. @bitCast takes its target from the result type, which
                 // e.g. a `const x = ...` or an arithmetic operand does not provide
                 return CODE("@as(", target_type.to_writer(), ", @bitCast(", source_expr.to_writer(), "))");

@@ -8,6 +8,7 @@
 #include "size_eval.h"
 #include <core/ast/tool/compare.h>
 #include <core/ast/tool/constant.h>
+#include <core/ast/tool/source_text.h>
 #include <algorithm>
 #include <list>
 #include <memory>
@@ -1217,6 +1218,12 @@ namespace brgen::middle {
             }
         }
 
+        // the value of a plain_constant, which is less than 65 bits long
+        static std::string constant_text(__int128 value) {
+            const bool negative = value < 0;
+            return (negative ? "-" : "") + nums(std::uint64_t(negative ? -value : value));
+        }
+
         // f32.from_bits(x) and x.to_bits(): the width of both types is the same
         void typing_bit_cast(ast::BitCast* cast) {
             typing_expr(cast->target);
@@ -1237,7 +1244,7 @@ namespace brgen::middle {
             // the type of a constant is only as wide as its value
             if (auto value = ast::tool::plain_constant(cast->target)) {
                 if (*value < 0 || *value >> bits != 0) {
-                    error(cast->target->loc, name, " takes a value of ", nums(bits), " bits").report();
+                    error(cast->target->loc, name, " takes a value of ", nums(bits), " bits, and ", constant_text(*value), " does not fit").report();
                 }
                 std::shared_ptr<ast::Type> type = std::make_shared<ast::IntType>(cast->loc, bits, ast::Endian::unspec, false);
                 int_type_fitting(cast->target->expr_type, type);
@@ -1246,13 +1253,12 @@ namespace brgen::middle {
             const auto expected = brgen::concat("an unsigned integer of ", nums(bits), " bits");
             auto from = ast::as<ast::IntType>(cast->target->expr_type);
             if (!from) {
-                error(cast->target->loc, name, " takes ", expected, " but not")
-                    .error(cast->target->expr_type->loc, "type is ", ast::node_type_to_string(cast->target->expr_type->node_type))
+                error(cast->target->loc, name, " takes ", expected, " but got ", ast::as<ast::FloatType>(cast->target->expr_type) ? "float type" : ast::node_type_to_string(cast->target->expr_type->node_type))
                     .report();
             }
             if (from->is_signed || from->bit_size != bits) {
-                error(cast->target->loc, name, " takes ", expected, " but got ", from->is_signed ? "a signed" : "an unsigned", " one of ", nums(*from->bit_size),
-                      " bits; convert it with u", nums(bits), "(...) first")
+                error(cast->target->loc, name, " takes ", expected, " but got ", from->is_signed ? "i" : "u", nums(*from->bit_size),
+                      "; write f", nums(bits), ".from_bits(u", nums(bits), "(", ast::tool::source_text(cast->target), "))")
                     .report();
             }
         }
@@ -1272,7 +1278,7 @@ namespace brgen::middle {
                     return false;
                 }
                 if (to->endian != ast::Endian::unspec) {
-                    error(lit->loc, "the bits of a value have no byte order; write f", nums(*to->bit_size), ".from_bits(...)").report();
+                    error(lit->loc, "the bits of a value have no byte order; write f", nums(*to->bit_size), ".from_bits(", call->arguments.size() == 1 ? ast::tool::source_text(call->arguments[0]) : "...", ")").report();
                 }
                 if (call->arguments.size() != 1) {
                     error(call->loc, "from_bits expects 1 argument but got ", nums(call->arguments.size())).report();

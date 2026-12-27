@@ -44,30 +44,24 @@ DEFINE_VISITOR(Expression_TYPE_CAST_before) {
         return CODE("((", vector_type.to_writer(), "){ .data = ", source.to_writer(), ", .size = ", size, ", .capacity = ", size, " })");
     }
 
-    if (ctx.type_cast_desc.cast_kind == ebm::CastType::INT_TO_FLOAT_BIT ||
-        ctx.type_cast_desc.cast_kind == ebm::CastType::FLOAT_TO_INT_BIT) {
-        // should use temporary variable to avoid multiple evaluation
-        auto result_var = "tmpf" + std::to_string(get_id(ctx.item_id));
-        if (ctx.config().float_cast_map.insert(get_id(ctx.item_id)).second) {
-            MAYBE(got, ctx.get_writer());
-            MAYBE(target_type_str, ctx.visit(ctx.type));
-
-            MAYBE(source_expr_str, ctx.visit(ctx.type_cast_desc.source_expr));
-            // src expr may not be a single variable
-            MAYBE(source_type_str, ctx.visit(ctx.type_cast_desc.from_type));
-            auto tmp_var = "tmpi" + std::to_string(get_id(ctx.item_id));
-            got.get().writeln(source_type_str.to_writer(), " ", tmp_var, " = ", source_expr_str.to_writer(), ";");
-            const bool to_float = ctx.type_cast_desc.cast_kind == ebm::CastType::INT_TO_FLOAT_BIT;
-            MAYBE(float_type, ctx.get(to_float ? ctx.type : ctx.type_cast_desc.from_type));
-            if (auto size = float_type.body.size(); size && size->value() == 16) {
-                // the float is wider than its bits
-                got.get().writeln(target_type_str.to_writer(), " ", result_var, " = ", to_float ? "ebm_f16_to_f32(" : "ebm_f32_to_f16(", tmp_var, ");");
-                return CODE(result_var);
-            }
-            got.get().writeln(target_type_str.to_writer(), " ", result_var, ";");
-            got.get().writeln("MEMCPY(&", result_var, ", &", tmp_var, ", sizeof(", source_type_str.to_writer(), "));");
+    MAYBE(float_constant, float_literal(ctx, "f"));
+    if (float_constant) {
+        return CODE(*float_constant);
+    }
+    MAYBE(numeric, float_cast(ctx));
+    if (numeric && numeric->needs_rounding(32)) {
+        MAYBE(source, ctx.visit(ctx.type_cast_desc.source_expr));
+        return CODE("ebm_to_f16((double)(", source.to_writer(), "))");
+    }
+    MAYBE(float_bits, float_field_bits(ctx));
+    if (float_bits) {
+        MAYBE(source, ctx.visit(ctx.type_cast_desc.source_expr));
+        const auto argument = tidy_condition_brace(source.to_string());
+        if (float_bits->bits == 16) {
+            // the float is wider than its bits
+            return CODE(float_bits->to_float ? "ebm_f16_to_f32(" : "ebm_f32_to_f16(", argument, ")");
         }
-        return CODE(result_var);
+        return CODE(std::format("ebm_{}{}({})", float_bits->to_float ? "bits_to_f" : "bits_of_f", float_bits->bits, argument));
     }
 
     if (auto variant_desc = target_type->body.variant_desc(); variant_desc && is_nil(variant_desc->common_type)) {

@@ -118,18 +118,65 @@ object Bgn {
     fun udiv(a: Long, b: Long): Long = if (b == 0L) throw BgnException("division by zero") else java.lang.Long.divideUnsigned(a, b)
     fun umod(a: Long, b: Long): Long = if (b == 0L) throw BgnException("division by zero") else java.lang.Long.remainderUnsigned(a, b)
 
-    // an integer of a float that has no fraction
-    fun int(x: Double): Long {
-        if (!(x >= -9.2233720368547758e18 && x < 9.2233720368547758e18) || x.toLong().toDouble() != x) {
-            throw BgnException("not an integer: $x")
+    // the integer of a float, toward zero
+    fun f2i(x: Double): Long {
+        if (!(x >= -9.2233720368547758e18 && x < 9.2233720368547758e18)) {
+            throw BgnException("$x does not fit in 64 bits")
         }
         return x.toLong()
     }
+
+    fun f2u(x: Double): Long = if (x >= 9.2233720368547758e18) f2i(x - 9.2233720368547758e18) xor Long.MIN_VALUE else f2i(x)
 
     fun f32(bits: Long): Double = Float.fromBits(bits.toInt()).toDouble()
     fun f64(bits: Long): Double = Double.fromBits(bits)
     fun f32bits(v: Double): Long = v.toFloat().toRawBits().toLong() and 0xffffffffL
     fun f64bits(v: Double): Long = v.toRawBits()
+
+    // the f32 nearest to v
+    fun toF32(v: Double): Double = v.toFloat().toDouble()
+
+    fun f16(bits: Long): Double {
+        val sign = (bits and 0x8000) shl 48
+        val exponent = (bits shr 10) and 0x1f
+        val fraction = bits and 0x3ff
+        if (exponent == 0L) {
+            val value = fraction.toDouble() / 16777216
+            return if (sign == 0L) value else -value
+        }
+        return f64(sign or ((if (exponent == 0x1fL) 0x7ffL else exponent + 1008) shl 52) or (fraction shl 42))
+    }
+
+    // rounds to the nearest, and to even in the middle
+    fun f16bits(v: Double): Long {
+        val bits = f64bits(v)
+        val sign = (bits shr 48) and 0x8000
+        var rest = bits and Long.MAX_VALUE
+        if (rest > 0x7ff0000000000000L) {
+            val fraction = (rest shr 42) and 0x3ff
+            return sign or 0x7c00 or (if (fraction == 0L) 0x200L else fraction)
+        }
+        if (rest >= 0x40effe0000000000L) {
+            return sign or 0x7c00
+        }
+        if (rest <= 0x3e60000000000000L) {
+            return sign
+        }
+        var shift = 42
+        if (rest >= 0x3f10000000000000L) {
+            rest -= 0x3f00000000000000L
+        } else {
+            shift = 1051 - (rest shr 52).toInt()
+            rest = (rest and 0xfffffffffffffL) or 0x10000000000000L
+        }
+        return sign or ((rest + (1L shl (shift - 1)) - 1 + ((rest shr shift) and 1)) shr shift)
+    }
+
+    fun toF16(v: Double): Double = f16(f16bits(v))
+
+    // the f32 nearest to an integer
+    fun i2f32(v: Long): Double = v.toFloat().toDouble()
+    fun u2f32(v: Long): Double = if (v >= 0) i2f32(v) else i2f32((v ushr 1) or (v and 1)) * 2.0
 
     // the float of a u64
     fun u2f(v: Long): Double = if (v >= 0) v.toDouble() else (v ushr 1 or (v and 1)).toDouble() * 2.0

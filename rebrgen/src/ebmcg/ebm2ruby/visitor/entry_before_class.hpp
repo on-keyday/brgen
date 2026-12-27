@@ -161,11 +161,36 @@ DEFINE_VISITOR(entry_before) {
         return CODE("_bgn_div(", left.to_writer(), ", ", right.to_writer(), ")");
     };
 
+    config.narrowest_float_bits = 64;
     config.type_cast_custom = [](Context_Expression_TYPE_CAST& ctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         MAYBE(low_bits, low_bits_of_cast(ctx, [&](ebm::ExpressionRef source) { return ctx.visit(source); }));
         if (low_bits) {
             return CODE(*low_bits);
+        }
+        MAYBE(float_constant, float_literal(ctx));
+        if (float_constant) {
+            return CODE(*float_constant);
+        }
+        MAYBE(numeric, float_cast(ctx));
+        if (numeric) {
+            MAYBE(source, ctx.visit(ctx.type_cast_desc.source_expr));
+            if (numeric->kind == ebm::CastType::FLOAT_TO_INT) {
+                return CODE("(", source.to_writer(), ").to_i");
+            }
+            const auto to_f64 = [](const std::string& integer) { return std::format("({}).to_f", integer); };
+            if (!numeric->needs_rounding(64)) {
+                return numeric->kind == ebm::CastType::INT_TO_FLOAT ? CODE(to_f64(source.to_string())) : source;
+            }
+            if (numeric->to_bits == 16) {
+                return CODE("_bgn_f16(_bgn_f16_bits(", numeric->kind == ebm::CastType::INT_TO_FLOAT ? to_f64(source.to_string()) : source.to_string(), "))");
+            }
+            if (numeric->kind == ebm::CastType::INT_TO_FLOAT && numeric->from_bits > 53) {
+                ctx.config().needs_int_to_f32 = true;
+                return CODE("_bgn_int_to_f32(", source.to_writer(), ")");
+            }
+            ctx.config().needs_to_f32 = true;
+            return CODE("_bgn_to_f32(", source.to_writer(), ")");
         }
         MAYBE(float_bits, float_field_bits(ctx));
         if (float_bits) {
@@ -174,6 +199,10 @@ DEFINE_VISITOR(entry_before) {
                 return CODE(float_bits->to_float ? "_bgn_f16(" : "_bgn_f16_bits(", tidy_condition_brace(source.to_string()), ")");
             }
             ctx.config().converts_f32_bits = ctx.config().converts_f32_bits || float_bits->bits == 32;
+            if (float_bits->bits == 32 && !float_bits->to_float) {
+                ctx.config().needs_f32_bits = true;
+                return CODE("_bgn_f32_bits(", tidy_condition_brace(source.to_string()), ")");
+            }
             const std::string_view integer = float_bits->bits == 32 ? "N" : "Q>";
             const std::string_view floating = float_bits->bits == 32 ? "g" : "G";
             return CODE(std::format("[{}].pack(\"{}\").unpack1(\"{}\")", tidy_condition_brace(source.to_string()),
@@ -412,6 +441,32 @@ end
             // unpack and pack convert between f32 and the f64 that a Float is
             w.writeln("# A NaN in an f32 field loses its sign and payload: encode writes 0x7fc00000.");
             w.writeln();
+        }
+        const bool needs_to_f32 = ctx.config().needs_to_f32 || ctx.config().needs_int_to_f32;
+        if (needs_to_f32 || ctx.config().needs_f32_bits) {
+            w.write_unformatted(R"(# pack("g") makes an infinity of every number above the largest f32, also of one that rounds to it
+def _bgn_f32_bits(value)
+    value = value.clamp(-3.4028234663852886e+38, 3.4028234663852886e+38) if value.abs < 3.4028235677973366e+38
+    return [value].pack("g").unpack1("N")
+end
+
+)");
+        }
+        if (needs_to_f32) {
+            w.write_unformatted(R"(def _bgn_to_f32(value)
+    return [_bgn_f32_bits(value)].pack("N").unpack1("g")
+end
+
+)");
+        }
+        if (ctx.config().needs_int_to_f32) {
+            w.write_unformatted(R"(def _bgn_int_to_f32(value)
+    # a Float drops up to 11 bits of the integer: they are kept as one bit first
+    value = (value & ~0x7ff) | 0x800 if value.abs > 1 << 53 && value & 0x7ff != 0
+    return _bgn_to_f32(value)
+end
+
+)");
         }
         if (ctx.config().needs_division_helper) {
             w.write_unformatted(R"(def _bgn_div(a, b)

@@ -14,6 +14,23 @@
 
 namespace ebm2llvm {
     // The inside of a c"..." constant: `\HH` is the only escape.
+    // A float constant from its bits. LLVM writes a float as the bits of the double of the same value.
+    inline std::string float_constant(std::uint64_t bits, std::uint64_t width) {
+        if (width == 16) {
+            return std::format("0xH{:04X}", bits);
+        }
+        if (width == 32) {
+            const auto narrow = std::uint32_t(bits);
+            if ((narrow & 0x7fffffff) > 0x7f800000) {
+                bits = std::uint64_t(narrow >> 31) << 63 | 0x7ff0000000000000 | std::uint64_t(narrow & 0x7fffff) << 29;  // a NaN
+            }
+            else {
+                bits = std::bit_cast<std::uint64_t>(double(std::bit_cast<float>(narrow)));
+            }
+        }
+        return std::format("0x{:016X}", bits);
+    }
+
     inline std::string escape_bytes(std::string_view bytes) {
         std::string out;
         for (unsigned char c : bytes) {

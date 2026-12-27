@@ -2,6 +2,7 @@
 #include "ebm/extended_binary_module.hpp"
 #include "ebmgen/converter.hpp"
 #include "transform.hpp"
+#include "../convert/float.hpp"
 #include "../convert/helper.hpp"
 #include <testutil/timer.h>
 #include <cstddef>
@@ -155,7 +156,7 @@ namespace ebmgen {
         EBMU_INT_LITERAL(shift_right, total_size - (offset + current_size));
         EBM_BINARY_OP(shifted, ebm::BinaryOp::right_shift, composite_type, composite_expr, shift_right);
         EBM_BINARY_OP(masked, ebm::BinaryOp::bit_and, composite_type, shifted, mask);
-        EBM_CAST(getter_expr, original_field_type, composite_type, masked);
+        EBM_BITS_CAST(getter_expr, original_field_type, composite_type, masked);
         EBM_RETURN(getter_return, getter_expr, getter_id);
         getter_decl.body = getter_return;
 
@@ -172,7 +173,7 @@ namespace ebmgen {
         EBM_BINARY_OP(clear_mask, ebm::BinaryOp::left_shift, composite_type, mask, shift_left);
         EBM_UNARY_OP(clear_set_mask, ebm::UnaryOp::bit_not, composite_type, clear_mask);
         EBM_BINARY_OP(cleared_composite, ebm::BinaryOp::bit_and, composite_type, composite_expr, clear_set_mask);
-        EBM_CAST(input_casted, composite_type, original_field_type, input_param);
+        EBM_BITS_CAST(input_casted, composite_type, original_field_type, input_param);
         EBM_BINARY_OP(input_masked, ebm::BinaryOp::bit_and, composite_type, input_casted, mask);
         EBM_BINARY_OP(set_value, ebm::BinaryOp::left_shift, composite_type, input_masked, shift_left);
         EBM_BINARY_OP(updated_composite, ebm::BinaryOp::bit_or, composite_type, cleared_composite, set_value);

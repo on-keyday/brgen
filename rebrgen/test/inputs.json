@@ -6530,5 +6530,429 @@
         "source": "$WORK_DIR/src/test/state_and_position.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "float_cast_table",
+        "binary": "$WORK_DIR/test/binary_data/float_cast/table.dat",
+        "format_name": "FloatCastTable",
+        "source": "$WORK_DIR/src/test/float_cast.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "float_cast_wide",
+        "binary": "$WORK_DIR/test/binary_data/float_cast/wide.dat",
+        "format_name": "FloatCastWide",
+        "source": "$WORK_DIR/src/test/float_cast.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "float_cast_not_equal",
+        "binary": "$WORK_DIR/test/binary_data/float_cast/not_equal.dat",
+        "format_name": "FloatCastTable",
+        "source": "$WORK_DIR/src/test/float_cast.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "float_cast_f32_overflow",
+        "binary": "$WORK_DIR/test/binary_data/float_cast/f32_overflow.dat",
+        "format_name": "FloatCastTable",
+        "source": "$WORK_DIR/src/test/float_cast.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "float_cast_f16_overflow",
+        "binary": "$WORK_DIR/test/binary_data/float_cast/f16_overflow.dat",
+        "format_name": "FloatCastTable",
+        "source": "$WORK_DIR/src/test/float_cast.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "float_cast_f32_to_f16_overflow",
+        "binary": "$WORK_DIR/test/binary_data/float_cast/f32_to_f16_overflow.dat",
+        "format_name": "FloatCastTable",
+        "source": "$WORK_DIR/src/test/float_cast.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "float_cast_i32_to_f16_overflow",
+        "binary": "$WORK_DIR/test/binary_data/float_cast/i32_to_f16_overflow.dat",
+        "format_name": "FloatCastTable",
+        "source": "$WORK_DIR/src/test/float_cast.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "float_cast_f32_overflow_max",
+        "binary": "$WORK_DIR/test/binary_data/float_cast/f32_overflow_max.dat",
+        "format_name": "FloatCastTable",
+        "source": "$WORK_DIR/src/test/float_cast.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "float_cast_f32_overflow_negative",
+        "binary": "$WORK_DIR/test/binary_data/float_cast/f32_overflow_negative.dat",
+        "format_name": "FloatCastTable",
+        "source": "$WORK_DIR/src/test/float_cast.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "float_cast_f16_overflow_negative",
+        "binary": "$WORK_DIR/test/binary_data/float_cast/f16_overflow_negative.dat",
+        "format_name": "FloatCastTable",
+        "source": "$WORK_DIR/src/test/float_cast.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "float_cast_f32_to_f16_overflow_negative",
+        "binary": "$WORK_DIR/test/binary_data/float_cast/f32_to_f16_overflow_negative.dat",
+        "format_name": "FloatCastTable",
+        "source": "$WORK_DIR/src/test/float_cast.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "float_cast_i32_to_f16_overflow_negative",
+        "binary": "$WORK_DIR/test/binary_data/float_cast/i32_to_f16_overflow_negative.dat",
+        "format_name": "FloatCastTable",
+        "source": "$WORK_DIR/src/test/float_cast.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "float_cast_f32_overflow_max_negative",
+        "binary": "$WORK_DIR/test/binary_data/float_cast/f32_overflow_max_negative.dat",
+        "format_name": "FloatCastTable",
+        "source": "$WORK_DIR/src/test/float_cast.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "float_cast_u16_to_f16_overflow",
+        "binary": "$WORK_DIR/test/binary_data/float_cast/u16_to_f16_overflow.dat",
+        "format_name": "FloatCastTable",
+        "source": "$WORK_DIR/src/test/float_cast.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "float_cast_i8_high",
+        "binary": "$WORK_DIR/test/binary_data/float_cast/i8_high.dat",
+        "format_name": "FloatCastTable",
+        "source": "$WORK_DIR/src/test/float_cast.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "float_cast_i8_low",
+        "binary": "$WORK_DIR/test/binary_data/float_cast/i8_low.dat",
+        "format_name": "FloatCastTable",
+        "source": "$WORK_DIR/src/test/float_cast.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "float_cast_i8_nan",
+        "binary": "$WORK_DIR/test/binary_data/float_cast/i8_nan.dat",
+        "format_name": "FloatCastTable",
+        "source": "$WORK_DIR/src/test/float_cast.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "float_cast_i8_infinity",
+        "binary": "$WORK_DIR/test/binary_data/float_cast/i8_infinity.dat",
+        "format_name": "FloatCastTable",
+        "source": "$WORK_DIR/src/test/float_cast.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "float_cast_u8_high",
+        "binary": "$WORK_DIR/test/binary_data/float_cast/u8_high.dat",
+        "format_name": "FloatCastTable",
+        "source": "$WORK_DIR/src/test/float_cast.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "float_cast_u8_high_saturated",
+        "binary": "$WORK_DIR/test/binary_data/float_cast/u8_high_saturated.dat",
+        "format_name": "FloatCastTable",
+        "source": "$WORK_DIR/src/test/float_cast.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "float_cast_u8_low",
+        "binary": "$WORK_DIR/test/binary_data/float_cast/u8_low.dat",
+        "format_name": "FloatCastTable",
+        "source": "$WORK_DIR/src/test/float_cast.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "float_cast_u8_low_saturated",
+        "binary": "$WORK_DIR/test/binary_data/float_cast/u8_low_saturated.dat",
+        "format_name": "FloatCastTable",
+        "source": "$WORK_DIR/src/test/float_cast.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "float_cast_u8_nan",
+        "binary": "$WORK_DIR/test/binary_data/float_cast/u8_nan.dat",
+        "format_name": "FloatCastTable",
+        "source": "$WORK_DIR/src/test/float_cast.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "float_cast_i24_high",
+        "binary": "$WORK_DIR/test/binary_data/float_cast/i24_high.dat",
+        "format_name": "FloatCastTable",
+        "source": "$WORK_DIR/src/test/float_cast.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "float_cast_i24_low",
+        "binary": "$WORK_DIR/test/binary_data/float_cast/i24_low.dat",
+        "format_name": "FloatCastTable",
+        "source": "$WORK_DIR/src/test/float_cast.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "float_cast_u16_infinity",
+        "binary": "$WORK_DIR/test/binary_data/float_cast/u16_infinity.dat",
+        "format_name": "FloatCastTable",
+        "source": "$WORK_DIR/src/test/float_cast.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "float_cast_u16_low",
+        "binary": "$WORK_DIR/test/binary_data/float_cast/u16_low.dat",
+        "format_name": "FloatCastTable",
+        "source": "$WORK_DIR/src/test/float_cast.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "float_cast_i32_high",
+        "binary": "$WORK_DIR/test/binary_data/float_cast/i32_high.dat",
+        "format_name": "FloatCastTable",
+        "source": "$WORK_DIR/src/test/float_cast.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "float_cast_i32_low",
+        "binary": "$WORK_DIR/test/binary_data/float_cast/i32_low.dat",
+        "format_name": "FloatCastTable",
+        "source": "$WORK_DIR/src/test/float_cast.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "float_cast_u32_high",
+        "binary": "$WORK_DIR/test/binary_data/float_cast/u32_high.dat",
+        "format_name": "FloatCastTable",
+        "source": "$WORK_DIR/src/test/float_cast.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "float_cast_u32_nan",
+        "binary": "$WORK_DIR/test/binary_data/float_cast/u32_nan.dat",
+        "format_name": "FloatCastTable",
+        "source": "$WORK_DIR/src/test/float_cast.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "float_cast_i64_high",
+        "binary": "$WORK_DIR/test/binary_data/float_cast/i64_high.dat",
+        "format_name": "FloatCastWide",
+        "source": "$WORK_DIR/src/test/float_cast.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "float_cast_i64_low",
+        "binary": "$WORK_DIR/test/binary_data/float_cast/i64_low.dat",
+        "format_name": "FloatCastWide",
+        "source": "$WORK_DIR/src/test/float_cast.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "float_cast_u64_high",
+        "binary": "$WORK_DIR/test/binary_data/float_cast/u64_high.dat",
+        "format_name": "FloatCastWide",
+        "source": "$WORK_DIR/src/test/float_cast.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "float_cast_u64_low",
+        "binary": "$WORK_DIR/test/binary_data/float_cast/u64_low.dat",
+        "format_name": "FloatCastWide",
+        "source": "$WORK_DIR/src/test/float_cast.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "float_cast_u64_nan",
+        "binary": "$WORK_DIR/test/binary_data/float_cast/u64_nan.dat",
+        "format_name": "FloatCastWide",
+        "source": "$WORK_DIR/src/test/float_cast.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "float_cast_nan",
+        "binary": "$WORK_DIR/test/binary_data/float_cast/nan.dat",
+        "format_name": "FloatCastNan",
+        "source": "$WORK_DIR/src/test/float_cast.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "float_cast_nan_number",
+        "binary": "$WORK_DIR/test/binary_data/float_cast/nan_number.dat",
+        "format_name": "FloatCastNan",
+        "source": "$WORK_DIR/src/test/float_cast.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "float_cast_bits",
+        "binary": "$WORK_DIR/test/binary_data/float_cast/bits.dat",
+        "format_name": "FloatFromBits",
+        "source": "$WORK_DIR/src/test/float_cast.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "float_cast_bits_subnormal",
+        "binary": "$WORK_DIR/test/binary_data/float_cast/bits_subnormal.dat",
+        "format_name": "FloatFromBits",
+        "source": "$WORK_DIR/src/test/float_cast.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "float_cast_bits_zero",
+        "binary": "$WORK_DIR/test/binary_data/float_cast/bits_zero.dat",
+        "format_name": "FloatFromBits",
+        "source": "$WORK_DIR/src/test/float_cast.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "float_cast_bits_infinity",
+        "binary": "$WORK_DIR/test/binary_data/float_cast/bits_infinity.dat",
+        "format_name": "FloatFromBits",
+        "source": "$WORK_DIR/src/test/float_cast.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "float_cast_bits_order",
+        "binary": "$WORK_DIR/test/binary_data/float_cast/bits_order.dat",
+        "format_name": "FloatFromBits",
+        "source": "$WORK_DIR/src/test/float_cast.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "float_cast_constant",
+        "binary": "$WORK_DIR/test/binary_data/float_cast/constant.dat",
+        "format_name": "FloatConstant",
+        "source": "$WORK_DIR/src/test/float_cast.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "float_cast_guarded",
+        "binary": "$WORK_DIR/test/binary_data/float_cast/guarded.dat",
+        "format_name": "FloatCastGuarded",
+        "source": "$WORK_DIR/src/test/float_cast.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "float_cast_guarded_nan",
+        "binary": "$WORK_DIR/test/binary_data/float_cast/guarded_nan.dat",
+        "format_name": "FloatCastGuarded",
+        "source": "$WORK_DIR/src/test/float_cast.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "float_cast_guarded_big",
+        "binary": "$WORK_DIR/test/binary_data/float_cast/guarded_big.dat",
+        "format_name": "FloatCastGuarded",
+        "source": "$WORK_DIR/src/test/float_cast.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "float_cast_guarded_low",
+        "binary": "$WORK_DIR/test/binary_data/float_cast/guarded_low.dat",
+        "format_name": "FloatCastGuarded",
+        "source": "$WORK_DIR/src/test/float_cast.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "float_cast_length",
+        "binary": "$WORK_DIR/test/binary_data/float_cast/length.dat",
+        "format_name": "FloatLength",
+        "source": "$WORK_DIR/src/test/float_cast.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "float_cast_length_low",
+        "binary": "$WORK_DIR/test/binary_data/float_cast/length_low.dat",
+        "format_name": "FloatLength",
+        "source": "$WORK_DIR/src/test/float_cast.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "float_cast_length_truncated",
+        "binary": "$WORK_DIR/test/binary_data/float_cast/length_truncated.dat",
+        "format_name": "FloatLength",
+        "source": "$WORK_DIR/src/test/float_cast.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "float_cast_mixed",
+        "binary": "$WORK_DIR/test/binary_data/float_cast/mixed.dat",
+        "format_name": "FloatCastMixed",
+        "source": "$WORK_DIR/src/test/float_cast.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "float_cast_mixed_last_bit",
+        "binary": "$WORK_DIR/test/binary_data/float_cast/mixed_last_bit.dat",
+        "format_name": "FloatCastMixed",
+        "source": "$WORK_DIR/src/test/float_cast.bgn",
+        "failure_case": false,
+        "hex": true
     }
 ]

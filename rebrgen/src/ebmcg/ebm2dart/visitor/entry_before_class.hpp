@@ -284,6 +284,7 @@ DEFINE_VISITOR(entry_before) {
         }
     };
 
+    config.narrowest_float_bits = 64;
     config.type_cast_custom = [](Context_Expression_TYPE_CAST& ctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         if (auto call = ctx.type_cast_desc.cast_call()) {
@@ -300,10 +301,19 @@ DEFINE_VISITOR(entry_before) {
             (void)sign;
             return CODE(std::format("({}).toSigned({})", source.to_string(), extension->bits));
         }
+        MAYBE(float_constant, float_literal(ctx));
+        if (float_constant) {
+            return CODE(*float_constant);
+        }
+        MAYBE(numeric, float_cast(ctx));
+        if (numeric) {
+            MAYBE(source, ctx.visit(ctx.type_cast_desc.source_expr));
+            return CODE(float_cast_call(*numeric, source.to_string(), "Bgn.", [](const std::string& integer) { return std::format("({}).toDouble()", integer); }));
+        }
         MAYBE(float_bits, float_field_bits(ctx));
         if (float_bits) {
             MAYBE(source, ctx.visit(ctx.type_cast_desc.source_expr));
-            const std::string_view fn = float_bits->to_float ? (float_bits->bits == 32 ? "f32" : "f64") : (float_bits->bits == 32 ? "f32bits" : "f64bits");
+            const auto fn = std::format("f{}{}", float_bits->bits, float_bits->to_float ? "" : "bits");
             return CODE("Bgn.", fn, "(", source.to_writer(), ")");
         }
         MAYBE(cast_type, ctx.get(ctx.type));
@@ -384,22 +394,6 @@ DEFINE_VISITOR(entry_before) {
         }
         if (to_kind == ebm::TypeKind::BOOL && from_integer) {
             return CODE("(", src, " != 0)");
-        }
-        if (to_kind == ebm::TypeKind::FLOAT && from_integer) {
-            if (dart_is_u64(from_type)) {
-                return CODE("Bgn.u2f(", src, ")");
-            }
-            return CODE("(", src, ").toDouble()");
-        }
-        if (to_kind == ebm::TypeKind::FLOAT && from_kind == ebm::TypeKind::FLOAT) {
-            auto to_size = cast_type.body.size();
-            if (to_size && to_size->value() == 32) {
-                return CODE("Bgn.toF32(", src, ")");
-            }
-            return Result(src);
-        }
-        if (is_integer(to_kind) && from_kind == ebm::TypeKind::FLOAT) {
-            return Result(std::format("Bgn.int_({})", src));
         }
         // An array of one integer type as one of another
         if ((to_kind == ebm::TypeKind::ARRAY || to_kind == ebm::TypeKind::VECTOR) && (from_kind == ebm::TypeKind::ARRAY || from_kind == ebm::TypeKind::VECTOR)) {

@@ -56,6 +56,8 @@ namespace ebmcodegen {
         bool no_encode_range_check = false;
         // write the division of the language as it is (see util::native_division)
         bool native_division = false;
+        // convert floats as the language does it (see util::native_float_cast)
+        bool native_float_cast = false;
 
         std::string_view dump_test_file;
         std::string_view dump_test_separator;
@@ -95,6 +97,7 @@ namespace ebmcodegen {
             ctx.VarBool(&timing, "timing", "show timing info (for debug)");
             ctx.VarBool(&no_encode_range_check, "no-encode-range-check", "do not check that an integer fits its field before encode writes it (faster; a value that does not fit loses its upper bits). config.<lang>.no_encode_range_check in the .bgn comes first");
             ctx.VarBool(&native_division, "native-division", "write / and % of signed integers as the ones of the language (faster in Python, Ruby and Lua, where they round down and not toward zero). config.<lang>.native_division in the .bgn comes first");
+            ctx.VarBool(&native_float_cast, "native-float-cast", "write f32(x) and f16(x) as the conversion of the language (faster; a language that has only 64 bit floats does not round, and a number out of the range becomes infinite and not an error). config.<lang>.native_float_cast in the .bgn comes first");
             ctx.VarBoolFunc(&source_map, "source-map", "Generates WebPlayground/API Server compatible source-map output (same as --test-info - --test-separator \"############\")", [&](bool flag, auto) {
                 if (flag) {
                     dump_test_file = "-";

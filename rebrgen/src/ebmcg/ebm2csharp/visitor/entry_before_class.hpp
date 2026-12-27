@@ -893,6 +893,17 @@ DEFINE_VISITOR(entry_before) {
                                      ? tctx.type_cast_desc.cast_call()->id
                                      : tctx.type_cast_desc.source_expr;
         MAYBE(src, tctx.visit(src_expr_id));
+        MAYBE(float_constant, float_literal(tctx, "f"));
+        if (float_constant) {
+            return CODE(*float_constant);
+        }
+        MAYBE(numeric, float_cast(tctx));
+        if (numeric && numeric->needs_rounding(32)) {
+            return CODE("ToF16(", src.to_writer(), ")");
+        }
+        if (numeric && numeric->kind == ebm::CastType::INT_TO_FLOAT && numeric->to_bits >= 32 && numeric->from_bits == 64 && !numeric->is_signed) {
+            return CODE(numeric->to_bits == 32 ? "UInt64ToSingle(" : "UInt64ToDouble(", src.to_writer(), ")");
+        }
         MAYBE(float_bits, float_field_bits(tctx));
         if (float_bits) {
             if (float_bits->bits == 16) {
@@ -1267,6 +1278,20 @@ DEFINE_VISITOR(entry_before) {
                 }
                 w.writeln(d.to_writer());
             }
+            if (has_float_cast(pctx, ebm::CastType::INT_TO_FLOAT, 32, 64)) {
+                w.write_unformatted(R"(// (float) of a ulong goes through a double, which rounds twice; of a long it does not
+internal static float UInt64ToSingle(ulong value) {
+    return value <= long.MaxValue ? (float)(long)value : (float)(long)((value >> 1) | (value & 1)) * 2;
+}
+)");
+            }
+            if (has_float_cast(pctx, ebm::CastType::INT_TO_FLOAT, 64, 64)) {
+                w.write_unformatted(R"(// (double) of a ulong rounds twice too
+internal static double UInt64ToDouble(ulong value) {
+    return value <= long.MaxValue ? (double)(long)value : (double)(long)((value >> 1) | (value & 1)) * 2;
+}
+)");
+            }
             if (has_f16(pctx)) {
                 w.write_unformatted(R"(internal static float F16ToSingle(uint bits) {
     uint sign = (bits & 0x8000u) << 16;
@@ -1303,6 +1328,18 @@ internal static ushort SingleToF16(float value) {
         rest = (rest & 0x7fffffu) | 0x800000u;
     }
     return (ushort)(sign | ((rest + (1u << (shift - 1)) - 1u + ((rest >> shift) & 1u)) >> shift));
+}
+// the f16 nearest to value: what the float in between drops is kept as its last bit
+internal static float ToF16(double value) {
+    float narrow = (float)value;
+    if (!double.IsNaN(value) && narrow != value) {
+        uint bits = System.BitConverter.SingleToUInt32Bits(narrow);
+        if (System.Math.Abs((double)narrow) > System.Math.Abs(value)) {
+            bits--;
+        }
+        narrow = System.BitConverter.UInt32BitsToSingle(bits | 1u);
+    }
+    return F16ToSingle(SingleToF16(narrow));
 }
 )");
             }

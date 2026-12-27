@@ -135,6 +135,7 @@ add_library(ebmgen_lib STATIC
     "src/ebmgen/json_conv.cpp"
     "src/ebmgen/convert/statement.cpp"
     "src/ebmgen/convert/expression.cpp"
+    "src/ebmgen/convert/float.cpp"
     "src/ebmgen/convert/type.cpp"
     "src/ebmgen/convert/helper.cpp"
     "src/ebmgen/convert/encode.cpp"

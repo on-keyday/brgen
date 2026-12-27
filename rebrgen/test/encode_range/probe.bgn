@@ -119,3 +119,9 @@ format WB:
     x :u4
     y :u64
     z :u4
+
+# floats (ENCODE_FLOAT_RANGE): a finite number that would be written as an infinity
+format FR:
+    fx :f32
+    fh :f16
+    fa :[2]f16

@@ -182,11 +182,13 @@ std::unordered_set<ebm::TypeRef> bulk_primitive;
 // make_pointer_wrapper (ebm2c emits optional-of-value, ebm2rust Option<T>).
 bool ptr_to_owned = false;
 
-// Set while the lowered IO of one floating point field (or element) is emitted. There, a
-// cast between the float and the integer of the same size keeps the bits
-// (ebmcodegen::util::float_field_bits). A cast written in the .bgn has the same
-// CastType, and can even be the same expression, so the cast alone does not tell.
-bool in_float_field_io = false;
+// The width of the narrowest float of the language: 32 (and 64), 64 if every float has 64 bits,
+// 16 if there is an f16 as well. A narrower field is kept in this one, so encode checks that its
+// number stays finite (ENCODE_FLOAT_RANGE), and f16(x) or f32(x) has to round by itself
+// (ebmcodegen::util::FloatCast).
+std::uint64_t narrowest_float_bits = 32;
+// The fields of f32 have a type of 32 bits, although the expressions are computed in 64 bits.
+bool f32_field_is_exact = false;
 
 std::function<expected<Result>(Context_Statement_WRITE_DATA& ctx)> write_data_custom;
 std::function<expected<Result>(Context_Statement_READ_DATA& ctx)> read_data_custom;

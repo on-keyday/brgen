@@ -3754,6 +3754,18 @@ namespace ebm {
                 obj = CastType::OTHER;
                 return true;
             }
+            if (s == "FLOAT_TO_INT") {
+                obj = CastType::FLOAT_TO_INT;
+                return true;
+            }
+            if (s == "INT_TO_FLOAT") {
+                obj = CastType::INT_TO_FLOAT;
+                return true;
+            }
+            if (s == "FLOAT_TO_FLOAT") {
+                obj = CastType::FLOAT_TO_FLOAT;
+                return true;
+            }
             return false;
         }
         return false;
@@ -4092,6 +4104,14 @@ namespace ebm {
             }
             if (s == "ENCODE_INT_RANGE") {
                 obj = LengthCheckType::ENCODE_INT_RANGE;
+                return true;
+            }
+            if (s == "ENCODE_FLOAT_RANGE") {
+                obj = LengthCheckType::ENCODE_FLOAT_RANGE;
+                return true;
+            }
+            if (s == "FLOAT_CAST_RANGE") {
+                obj = LengthCheckType::FLOAT_CAST_RANGE;
                 return true;
             }
             return false;

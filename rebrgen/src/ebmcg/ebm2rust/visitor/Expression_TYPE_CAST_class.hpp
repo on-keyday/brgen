@@ -62,6 +62,14 @@ DEFINE_VISITOR(Expression_TYPE_CAST) {
         return CODE(source_expr_str.to_writer(), ".to_vec()");
     }
     MAYBE(target_type_str, ctx.visit(ctx.type));
+    MAYBE(float_constant, float_literal(ctx, "f32", "f64"));
+    if (float_constant) {
+        return CODE(*float_constant);
+    }
+    MAYBE(numeric, float_cast(ctx));
+    if (numeric && numeric->needs_rounding(32)) {
+        return CODE("brgen_to_f16(", source_expr_str.to_writer(), " as f64)");
+    }
     MAYBE(float_bits, float_field_bits(ctx));
     if (float_bits && float_bits->bits == 16) {
         return CODE(float_bits->to_float ? "brgen_f16_to_f32(" : "brgen_f32_to_f16(", source_expr_str.to_writer(), ")");

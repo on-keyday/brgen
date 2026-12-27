@@ -20,3 +20,8 @@ bool converts_f32_bits = false;
 
 // a signed / was written: the file needs _bgn_div
 bool needs_division_helper = false;
+// f32(x) of a float, and of an integer of more than 53 bits
+bool needs_to_f32 = false;
+// the bits of an f32
+bool needs_f32_bits = false;
+bool needs_int_to_f32 = false;

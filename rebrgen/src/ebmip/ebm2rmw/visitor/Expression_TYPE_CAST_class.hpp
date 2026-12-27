@@ -26,7 +26,11 @@
 #include "int_type.hpp"
 DEFINE_VISITOR(Expression_TYPE_CAST) {
     using namespace CODEGEN_NAMESPACE;
-    /*here to write the hook*/
+    // a float is held as its bits, which these kinds would have to change
+    const auto cast_kind = ctx.type_cast_desc.cast_kind;
+    if (cast_kind == ebm::CastType::FLOAT_TO_INT || cast_kind == ebm::CastType::INT_TO_FLOAT || cast_kind == ebm::CastType::FLOAT_TO_FLOAT) {
+        return unexpect_error("a conversion of a float is not supported");
+    }
     MAYBE(source, ctx.visit(ctx.type_cast_desc.source_expr));
     auto from = ctx.get_kind(ctx.type_cast_desc.from_type);
     if (!ctx.config().is_lvalue && (from == ebm::TypeKind::INT || from == ebm::TypeKind::UINT || from == ebm::TypeKind::ENUM)) {

@@ -21,7 +21,7 @@
 
 | 設定 (`config.<lang>.<名前>` / `--<名前>`、既定は false) | 外れる物 |
 |---|---|
-| `native_float_cast` | 4 の丸めと補助の関数、5 の検査。その言語の普通の変換を出す。3 の検査は残る |
+| `native_float_cast` | 4 の丸めと補助の関数、5 の検査。その言語の普通の変換を出す。3 の検査は残る。f16 の型が無い言語の `f16(x)` は、その言語で f16 を持つ型 (f32 か f64) への変換だけで、f16 の精度に丸めない |
 | `no_encode_range_check` ([[0051-encode-int-range-is-a-length-check]]) | 6 の検査 |
 
 ## 動機
@@ -85,7 +85,12 @@ EBM では `TYPE_CAST` のままで、`CastType` に数の変換の `FLOAT_TO_IN
 
 ## 状態
 
-- 決めたのは意味と AST の形で、実装はこれからである。
+- 実装した。範囲の境界は `rebrgen/src/test/float_cast.bgn` と `rebrgen/test/encode_range` で試す。
+- 5 の検査は EBM では `LENGTH_CHECK` の `FLOAT_CAST_RANGE`、6 は `ENCODE_FLOAT_RANGE` で、生成器が外せる。
+  3 の検査は、割り算の検査と同じ普通の `if` で、外せない。
+- 定数の変換は ebmgen で計算し、生成 code には bit の決まった定数で出る。
+- 第 1 世代の json2* は `bit_cast` を見ると「対応していない」と言って止まる。
+- wuffs は float を持たないので、これらの変換を断る。rmw も断る。hike は f16 だけを断る (f32 と f64 は変換できる)。
 
 ## これは X を意味しない
 

@@ -11,6 +11,7 @@
 #include "ebm/extended_binary_module.hpp"
 #include "ebmgen/common.hpp"
 #include "ebmgen/converter.hpp"
+#include "float.hpp"
 #include "helper.hpp"
 #include <fnet/util/base64.h>
 #include <core/ast/traverse.h>
@@ -160,6 +161,9 @@ namespace ebmgen {
                     }
                 }
                 return std::nullopt;
+            }
+            if (auto cast = ast::as<ast::BitCast>(expr)) {
+                return initializer_not_replaceable(cast->target, visiting);
             }
             if (auto avail = ast::as<ast::Available>(expr)) {
                 return initializer_not_replaceable(avail->target, visiting);
@@ -313,7 +317,7 @@ namespace ebmgen {
                 return ebm::CastType::ENUM_TO_INT;
             }
             if (src->body.kind == ebm::TypeKind::FLOAT) {
-                return ebm::CastType::FLOAT_TO_INT_BIT;
+                return ebm::CastType::FLOAT_TO_INT;
             }
             if (src->body.kind == ebm::TypeKind::BOOL) {
                 return ebm::CastType::BOOL_TO_INT;
@@ -346,8 +350,11 @@ namespace ebmgen {
             }
         }
         else if (dest->body.kind == ebm::TypeKind::FLOAT) {
-            if (src->body.kind == ebm::TypeKind::INT || src->body.kind == ebm::TypeKind::UINT) {
-                return ebm::CastType::INT_TO_FLOAT_BIT;
+            if (src->body.kind == ebm::TypeKind::INT || src->body.kind == ebm::TypeKind::UINT || src->body.kind == ebm::TypeKind::USIZE) {
+                return ebm::CastType::INT_TO_FLOAT;
+            }
+            if (src->body.kind == ebm::TypeKind::FLOAT) {
+                return ebm::CastType::FLOAT_TO_FLOAT;
             }
         }
         else if (dest->body.kind == ebm::TypeKind::BOOL) {
@@ -570,7 +577,7 @@ namespace ebmgen {
         return found;
     }
 
-    static bool may_read_stream(const std::shared_ptr<ast::Expr>& e) {
+    bool may_read_stream(const std::shared_ptr<ast::Expr>& e) {
         std::unordered_set<const ast::Node*> seen;
         return may_read_stream(ast::cast_to<ast::Node>(e), seen);
     }
@@ -1362,6 +1369,10 @@ namespace ebmgen {
                 body.kind = ebm::ExpressionKind::LITERAL_INT64;
                 body.int64_value(*bits);
             }
+            return {};
+        }
+        MAYBE(is_float_cast, convert_float_cast(node, body));
+        if (is_float_cast) {
             return {};
         }
         body.kind = ebm::ExpressionKind::TYPE_CAST;

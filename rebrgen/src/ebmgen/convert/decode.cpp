@@ -1,6 +1,7 @@
 /*license*/
 #include <optional>
 #include "ebm/extended_binary_module.hpp"
+#include "float.hpp"
 #include "helper.hpp"
 #include "../converter.hpp"
 #include "../access.hpp"
@@ -35,7 +36,7 @@ namespace ebmgen {
 
         if (n == 1) {  // special case for 1 byte
             EBM_INDEX(array_index, u8_t, buffer, zero);
-            EBM_CAST(cast_ref, cast_to, value_type, array_index);
+            EBM_BITS_CAST(cast_ref, cast_to, value_type, array_index);
             EBM_ASSIGNMENT(assign, to, cast_ref);
             MAYBE(stored, wrap_field_store_ref(ctx, assign, to, cast_ref));
             ebm::Block block;
@@ -81,7 +82,7 @@ namespace ebmgen {
                     MAYBE(mask, generate_mask(prev, i, i));
                     prev = mask;
                 }
-                EBM_CAST(cast_ref, cast_to, value_type, *prev);
+                EBM_BITS_CAST(cast_ref, cast_to, value_type, *prev);
                 EBM_ASSIGNMENT(assign, to, cast_ref);
                 MAYBE(stored, wrap_field_store_ref(ctx, assign, to, cast_ref));
                 EBM_ENDIAN_CONVERT(conv, ebm::StatementKind::ARRAY_TO_INT, ebm::Endian::little, buffer, to, stored);
@@ -94,7 +95,7 @@ namespace ebmgen {
                     MAYBE(mask, generate_mask(prev, i, shift_index));
                     prev = mask;
                 }
-                EBM_CAST(cast_ref, cast_to, value_type, *prev);
+                EBM_BITS_CAST(cast_ref, cast_to, value_type, *prev);
                 EBM_ASSIGNMENT(assign, to, cast_ref);
                 MAYBE(stored, wrap_field_store_ref(ctx, assign, to, cast_ref));
                 EBM_ENDIAN_CONVERT(conv, ebm::StatementKind::ARRAY_TO_INT, ebm::Endian::big, buffer, to, stored);

@@ -1178,7 +1178,17 @@ DEFINE_VISITOR(entry_before) {
             if (!is_nil(ctx.var_decl.initial_value)) {
                 auto init_ref = ctx.var_decl.initial_value;
                 auto k = ctx.get_kind(init_ref);
+                std::optional<std::uint64_t> float_width;
                 while (k == ebm::ExpressionKind::TYPE_CAST) {
+                    MAYBE(cast_kind, ctx.get_field<"type_cast_desc.cast_kind">(init_ref));
+                    if (cast_kind == ebm::CastType::INT_TO_FLOAT_BIT) {
+                        MAYBE(float_type, ctx.get(ctx.get(init_ref)->body.type));
+                        float_width = float_type.body.size()->value();
+                    }
+                    else if (cast_kind == ebm::CastType::FLOAT_TO_INT_BIT || cast_kind == ebm::CastType::FLOAT_TO_INT ||
+                             cast_kind == ebm::CastType::INT_TO_FLOAT || cast_kind == ebm::CastType::FLOAT_TO_FLOAT) {
+                        return unexpect_error("llvm global {}: non-constant initializer", ctx.identifier());
+                    }
                     MAYBE(src, ctx.get_field<"type_cast_desc.source_expr">(init_ref));
                     init_ref = src;
                     k = ctx.get_kind(init_ref);
@@ -1189,6 +1199,11 @@ DEFINE_VISITOR(entry_before) {
                     k == ebm::ExpressionKind::LITERAL_BOOL) {
                     MAYBE(v, ctx.visit(init_ref));
                     init_str = v.to_string();
+                    if (float_width) {
+                        MAYBE(literal, ctx.get(init_ref));
+                        const auto bits = literal.body.int64_value() ? *literal.body.int64_value() : literal.body.int_value()->value();
+                        init_str = ebm2llvm::float_constant(bits, *float_width);
+                    }
                 }
                 else if (k == ebm::ExpressionKind::UNARY_OP) {
                     MAYBE(uop, ctx.get_field<"uop">(init_ref));
@@ -1595,6 +1610,10 @@ DEFINE_VISITOR(entry_before) {
             case ebm::CastType::FLOAT_TO_INT_BIT:
             case ebm::CastType::INT_TO_FLOAT_BIT:
                 return emit_conv("bitcast");
+            case ebm::CastType::FLOAT_TO_INT:
+                return emit_conv(ctx.is(ebm::TypeKind::INT) ? "fptosi" : "fptoui");
+            case ebm::CastType::INT_TO_FLOAT:
+                return emit_conv(from_signed ? "sitofp" : "uitofp");
             default: {
                 auto fk = ctx.get_kind(ctx.type_cast_desc.from_type);
                 auto tk = ctx.get_kind(ctx.type);
@@ -1698,6 +1717,7 @@ DEFINE_VISITOR(entry_before) {
             }
         }
     };
+    config.narrowest_float_bits = 16;
     config.type_cast_custom = [convert_integer](Context_Expression_TYPE_CAST& ctx) -> expected<Result> {
         MAYBE(converted, convert_integer(ctx));
         MAYBE(extension, sign_extension_of_cast(ctx));
@@ -1849,6 +1869,10 @@ DEFINE_VISITOR(entry_before) {
                 output.get().writeln(tmp, " = xor ", llvm_type.to_writer(), " ", operand.to_writer(), ", -1");
                 return Result(tmp);
             case ebm::UnaryOp::minus_sign:
+                if (ctx.is(ebm::TypeKind::FLOAT, ctx.type)) {
+                    output.get().writeln(tmp, " = fneg ", llvm_type.to_writer(), " ", operand.to_writer());
+                    return Result(tmp);
+                }
                 output.get().writeln(tmp, " = sub ", llvm_type.to_writer(), " 0, ", operand.to_writer());
                 return Result(tmp);
             default:

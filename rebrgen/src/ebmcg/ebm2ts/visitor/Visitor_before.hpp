@@ -14,5 +14,7 @@ bool use_present_helper = false;
 std::vector<ebm::ExpressionRef> nullable_reads;
 bool string_literal_as_text = false;
 bool in_enum_value = false;
+// brgen_bigint_to_f32 is used
+bool use_bigint_to_f32 = false;
 // which of brgen_f32_to_bits, brgen_bits_to_f32, brgen_f64_to_bits and brgen_bits_to_f64 are used
 std::set<std::string> float_bits_helpers;

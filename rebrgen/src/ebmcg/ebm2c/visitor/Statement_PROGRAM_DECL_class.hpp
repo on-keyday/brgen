@@ -191,6 +191,47 @@ static inline uint16_t ebm_f32_to_f16(float value) {
     }
     return (uint16_t)(sign | ((rest + (1u << (shift - 1)) - 1u + ((rest >> shift) & 1u)) >> shift));
 }
+/* the f16 nearest to value: what the float in between drops is kept as its last bit */
+static inline float ebm_to_f16(double value) {
+    float narrow = (float)value;
+    if (value == value && narrow != value) {
+        uint32_t bits;
+        MEMCPY(&bits, &narrow, sizeof(bits));
+        if ((narrow < 0 ? -(double)narrow : (double)narrow) > (value < 0 ? -value : value)) {
+            bits--;
+        }
+        bits |= 1u;
+        MEMCPY(&narrow, &bits, sizeof(narrow));
+    }
+    return ebm_f16_to_f32(ebm_f32_to_f16(narrow));
+}
+#endif
+)a");
+    }
+
+    void write_float_bits_helpers(CodeWriter & w) {
+        w.write_unformatted(R"a(#ifndef EBM_FLOAT_BITS_HELPERS
+#define EBM_FLOAT_BITS_HELPERS
+static inline float ebm_bits_to_f32(uint32_t bits) {
+    float value;
+    MEMCPY(&value, &bits, sizeof(value));
+    return value;
+}
+static inline uint32_t ebm_bits_of_f32(float value) {
+    uint32_t bits;
+    MEMCPY(&bits, &value, sizeof(bits));
+    return bits;
+}
+static inline double ebm_bits_to_f64(uint64_t bits) {
+    double value;
+    MEMCPY(&value, &bits, sizeof(value));
+    return value;
+}
+static inline uint64_t ebm_bits_of_f64(double value) {
+    uint64_t bits;
+    MEMCPY(&bits, &value, sizeof(bits));
+    return bits;
+}
 #endif
 )a");
     }
@@ -681,6 +722,12 @@ static inline uint16_t ebm_f32_to_f16(float value) {
             write_length_macros(w);
             write_encoder_macros(w);
             write_decoder_macros(w);
+            const auto has_bits_cast = [&](std::uint64_t bits) {
+                return ebmcodegen::util::has_float_cast(ctx, ebm::CastType::INT_TO_FLOAT_BIT, bits) || ebmcodegen::util::has_float_cast(ctx, ebm::CastType::FLOAT_TO_INT_BIT, bits);
+            };
+            if (has_bits_cast(32) || has_bits_cast(64)) {
+                write_float_bits_helpers(w);
+            }
             if (ebmcodegen::util::has_f16(ctx)) {
                 write_f16_helpers(w);
             }

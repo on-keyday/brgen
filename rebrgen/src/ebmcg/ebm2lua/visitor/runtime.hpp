@@ -163,6 +163,54 @@ function _bgn.f16bits(value)
     return sign | ((rest + (1 << (shift - 1)) - 1 + ((rest >> shift) & 1)) >> shift)
 end
 
+-- the f32 and the f16 nearest to a float
+function _bgn.toF32(v)
+    return (string.unpack("<f", string.pack("<f", v)))
+end
+
+function _bgn.toF16(v)
+    return _bgn.f16(_bgn.f16bits(v))
+end
+
+-- the integer of a float, toward zero
+function _bgn.f2i(x)
+    if not (x >= -0x1p63 and x < 0x1p63) then
+        error(string.format("%s does not fit in 64 bits", x), 2)
+    end
+    return math.tointeger(x < 0 and math.ceil(x) or math.floor(x))
+end
+
+function _bgn.f2u(x)
+    if x >= 0x1p63 then
+        return _bgn.f2i(x - 0x1p63) ~ math.mininteger
+    end
+    return _bgn.f2i(x)
+end
+
+-- the float of a u64
+function _bgn.u2f(v)
+    if v >= 0 then
+        return v + 0.0
+    end
+    return ((v >> 1) | (v & 1)) * 2.0
+end
+
+-- the f32 nearest to an integer: a float drops up to 11 bits of it, so they are kept as one bit first
+local function sticky(v)
+    return v & 0x7ff == 0 and v or (v & ~0x7ff) | 0x800
+end
+
+function _bgn.i2f32(v)
+    if v < -0x20000000000000 or v > 0x20000000000000 then
+        v = sticky(v)
+    end
+    return _bgn.toF32(v + 0.0)
+end
+
+function _bgn.u2f32(v)
+    return v >= 0 and _bgn.i2f32(v) or _bgn.toF32(_bgn.u2f(sticky(v)))
+end
+
 -- the division of two signed integers, toward zero (`//` rounds down)
 function _bgn.idiv(a, b)
     local q = a // b

@@ -606,6 +606,15 @@ DEFINE_VISITOR(entry_before) {
             // The left shift of a negative integer is undefined before C++20, so it is unsigned
             return CODE(std::format("std::int{0}_t(std::int{0}_t(std::uint{0}_t(std::uint{0}_t({1}) << {2})) >> {2})", extension->storage, source.to_string(), extension->shift()));
         }
+        MAYBE(float_constant, float_literal(ctx, "f"));
+        if (float_constant) {
+            return CODE(*float_constant);
+        }
+        MAYBE(numeric, float_cast(ctx));
+        if (numeric && numeric->needs_rounding(32)) {
+            MAYBE(source, ctx.visit(ctx.type_cast_desc.source_expr));
+            return CODE("brgen_to_f16(double(", source.to_writer(), "))");
+        }
         MAYBE(float_bits, float_field_bits(ctx));
         if (float_bits) {
             MAYBE(source, ctx.visit(ctx.type_cast_desc.source_expr));
@@ -734,6 +743,18 @@ inline std::uint16_t brgen_f32_to_f16(float value) {
         rest = (rest & 0x7fffffu) | 0x800000u;
     }
     return std::uint16_t(sign | ((rest + (1u << (shift - 1)) - 1u + ((rest >> shift) & 1u)) >> shift));
+}
+// the f16 nearest to value: what the float in between drops is kept as its last bit
+inline float brgen_to_f16(double value) {
+    float narrow = static_cast<float>(value);
+    if (value == value && narrow != value) {
+        std::uint32_t bits = std::bit_cast<std::uint32_t>(narrow);
+        if ((narrow < 0 ? -double(narrow) : double(narrow)) > (value < 0 ? -value : value)) {
+            bits--;
+        }
+        narrow = std::bit_cast<float>(bits | 1u);
+    }
+    return brgen_f16_to_f32(brgen_f32_to_f16(narrow));
 }
 #endif
 )");

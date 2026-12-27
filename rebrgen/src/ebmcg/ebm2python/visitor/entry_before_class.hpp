@@ -320,6 +320,21 @@ def _bgn_f16_bits(value):
             w.writeln("# A signaling NaN in an f32 field becomes a quiet one: its bytes change after decode and encode.");
             w.writeln();
         }
+        if (ctx.config().needs_to_f32 || ctx.config().needs_int_to_f32) {
+            w.write_unformatted(R"(def _bgn_to_f32(value):
+    return struct.unpack(">f", struct.pack(">f", value))[0]
+
+)");
+        }
+        if (ctx.config().needs_int_to_f32) {
+            w.write_unformatted(R"(def _bgn_int_to_f32(value):
+    # a float drops up to 11 bits of the integer: they are kept as one bit first
+    if builtins.abs(value) > 1 << 53 and value & 0x7ff:
+        value = value & ~0x7ff | 0x800
+    return _bgn_to_f32(value)
+
+)");
+        }
         if (ctx.config().needs_division_helper) {
             w.write_unformatted(R"(def _bgn_div(a, b):
     # toward zero; // rounds down
@@ -511,11 +526,36 @@ def _bgn_read_at(whole, offset, size=None):
         return w;
     };
 
+    config.narrowest_float_bits = 64;
     config.type_cast_custom = [](Context_Expression_TYPE_CAST& ctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         MAYBE(low_bits, low_bits_of_cast(ctx, [&](ebm::ExpressionRef source) { return ctx.visit(source); }));
         if (low_bits) {
             return CODE(*low_bits);
+        }
+        MAYBE(float_constant, float_literal(ctx));
+        if (float_constant) {
+            return CODE(*float_constant);
+        }
+        MAYBE(numeric, float_cast(ctx));
+        if (numeric) {
+            MAYBE(source, ctx.visit(ctx.type_cast_desc.source_expr));
+            if (numeric->kind == ebm::CastType::FLOAT_TO_INT) {
+                return CODE("builtins.int(", tidy_condition_brace(source.to_string()), ")");
+            }
+            const auto to_f64 = [](const std::string& integer) { return std::format("builtins.float({})", integer); };
+            if (!numeric->needs_rounding(64)) {
+                return numeric->kind == ebm::CastType::INT_TO_FLOAT ? CODE(to_f64(source.to_string())) : source;
+            }
+            if (numeric->to_bits == 16) {
+                return CODE("_bgn_f16(_bgn_f16_bits(", numeric->kind == ebm::CastType::INT_TO_FLOAT ? to_f64(source.to_string()) : source.to_string(), "))");
+            }
+            if (numeric->kind == ebm::CastType::INT_TO_FLOAT && numeric->from_bits > 53) {
+                ctx.config().needs_int_to_f32 = true;
+                return CODE("_bgn_int_to_f32(", source.to_writer(), ")");
+            }
+            ctx.config().needs_to_f32 = true;
+            return CODE("_bgn_to_f32(", source.to_writer(), ")");
         }
         MAYBE(float_bits, float_field_bits(ctx));
         if (float_bits) {

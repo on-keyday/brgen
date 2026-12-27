@@ -25,3 +25,6 @@ std::string setter_failure_reason;
 
 // a signed / or % was written: the module needs _bgn_div and _bgn_rem
 bool needs_division_helper = false;
+// f32(x) of a float, and of an integer of more than 53 bits
+bool needs_to_f32 = false;
+bool needs_int_to_f32 = false;

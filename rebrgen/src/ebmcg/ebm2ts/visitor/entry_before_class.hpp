@@ -606,6 +606,10 @@ namespace CODEGEN_NAMESPACE {
             if (auto from = ts_int_info(ctx, cast->from_type)) {
                 return ts_render_bigint_cast(ctx, *from, *info, cast->source_expr);
             }
+            if (cast->cast_kind == ebm::CastType::FLOAT_TO_INT) {
+                MAYBE(value, ctx.visit(cast->source_expr));
+                return CODE("BigInt(Math.trunc(", tidy_condition_brace(value.to_string()), "))");
+            }
             MAYBE(float_bits, ebmcodegen::util::float_field_bits(ctx, expr.body.type, *cast));
             if (float_bits) {
                 return ts_render_float_bits(ctx, *float_bits, cast->source_expr);
@@ -1682,9 +1686,41 @@ DEFINE_VISITOR(entry_before) {
         const auto src_expr_id = tctx.type_cast_desc.cast_call()
                                      ? tctx.type_cast_desc.cast_call()->id
                                      : tctx.type_cast_desc.source_expr;
+        MAYBE(float_constant, float_literal(tctx));
+        if (float_constant) {
+            return CODE(*float_constant);
+        }
         MAYBE(float_bits, float_field_bits(tctx));
         if (float_bits) {
             return ts_render_float_bits(tctx, *float_bits, src_expr_id);
+        }
+        MAYBE(numeric, float_cast(tctx));
+        if (numeric) {
+            MAYBE(value, tctx.visit(src_expr_id));
+            const auto text = tidy_condition_brace(value.to_string());
+            if (numeric->kind == ebm::CastType::FLOAT_TO_INT) {
+                if (use_bigint && ts_is_bigint_type(tctx, tctx.type)) {
+                    return CODE("BigInt(Math.trunc(", text, "))");
+                }
+                return CODE("(Math.trunc(", text, ") + 0)");  // not -0
+            }
+            const bool from_bigint = numeric->kind == ebm::CastType::INT_TO_FLOAT && use_bigint &&
+                                     ts_is_bigint_type(tctx, tctx.type_cast_desc.from_type) && ts_is_bigint_expr(tctx, src_expr_id);
+            const bool rounds = numeric->needs_rounding(64);
+            if (from_bigint && rounds && numeric->to_bits == 32) {
+                tctx.config().use_bigint_to_f32 = true;
+                return CODE("brgen_bigint_to_f32(", text, ")");
+            }
+            auto number = from_bigint ? std::format("Number({})", text) : value.to_string();
+            if (!rounds) {
+                return CODE(number);
+            }
+            if (numeric->to_bits == 32) {
+                return CODE("Math.fround(", tidy_condition_brace(number), ")");
+            }
+            tctx.config().float_bits_helpers.insert("brgen_f16_to_bits");
+            tctx.config().float_bits_helpers.insert("brgen_bits_to_f16");
+            return CODE("brgen_bits_to_f16(brgen_f16_to_bits(", tidy_condition_brace(number), "))");
         }
         auto target_int = ts_int_info(tctx, tctx.type);
         // The type of what is rendered: from_type is a struct when cast_call unwraps it
@@ -1767,6 +1803,7 @@ DEFINE_VISITOR(entry_before) {
         // Both bigint or both number -> the cast is a no-op at the JS layer.
         return src;
     };
+    config.narrowest_float_bits = 64;
     config.type_cast_custom = [render_type_cast, use_bigint, is_js](Context_Expression_TYPE_CAST& tctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         MAYBE(value, render_type_cast(tctx));
@@ -2069,6 +2106,17 @@ DEFINE_VISITOR(entry_before) {
                 w.indent_writeln("throw new Error(value + \" is not an integer in the range a number represents exactly; generate with --use-bigint to handle it\");");
                 w.writeln("}");
                 w.writeln("return BigInt(value);");
+            }
+            w.writeln("}");
+            w.writeln();
+        }
+        if (pctx.config().use_bigint_to_f32) {
+            w.writeln("// the f32 nearest to an integer: a number drops up to 11 bits of it, so they are kept as one bit first");
+            w.writeln("function brgen_bigint_to_f32(value", is_js ? "" : ": bigint", ")", is_js ? "" : ": number", " {");
+            {
+                auto scope = w.indent_scope();
+                w.writeln("const exact = (value >= -0x20000000000000n && value <= 0x20000000000000n) || (value & 0x7ffn) === 0n;");
+                w.writeln("return Math.fround(Number(exact ? value : (value & ~0x7ffn) | 0x800n));");
             }
             w.writeln("}");
             w.writeln();

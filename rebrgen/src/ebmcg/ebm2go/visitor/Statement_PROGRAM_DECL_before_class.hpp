@@ -125,6 +125,19 @@ func brgenFloat32ToF16(value float32) uint16 {
 	}
 	return uint16(sign | (rest+1<<(shift-1)-1+rest>>shift&1)>>shift)
 }
+
+// the f16 nearest to value: what the float32 in between drops is kept as its last bit
+func brgenToF16(value float64) float32 {
+	narrow := float32(value)
+	if value == value && float64(narrow) != value {
+		bits := math.Float32bits(narrow)
+		if math.Abs(float64(narrow)) > math.Abs(value) {
+			bits--
+		}
+		narrow = math.Float32frombits(bits | 1)
+	}
+	return brgenF16ToFloat32(brgenFloat32ToF16(narrow))
+}
 )");
     }
     if (ctx.config().use_whole_input) {

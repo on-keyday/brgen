@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Checks the range check of encode (ENCODE_INT_RANGE).
+"""Checks the range check of encode (ENCODE_INT_RANGE and ENCODE_FLOAT_RANGE).
 
 unictest only decodes and encodes again, where every value fits in its field, so it
 does not see what encode does with a value that does not fit. This generates probe.bgn
@@ -21,6 +21,7 @@ ts-bigint is ebm2ts with --use-bigint, where an integer of more than 32 bits is 
 """
 
 import argparse
+import math
 import os
 import re
 import pathlib as pl
@@ -90,12 +91,21 @@ CASES = [
     for value, ok in (((-(1 << 63), True), ((1 << 63) - 1, True), (-1, True), (0, True), ((1 << 63), False), (-(1 << 63) - 1, False))
                       if signed else
                       ((0, True), ((1 << 64) - 1, True), ((1 << 64), False), (-1, False)))
+] + [
+    # an f32 or f16 (ADR 0058): what rounds to the largest number is written, what rounds to infinity is not
+    # (65519.99609375 is the largest f32 below 65520: some languages hold an f16 in an f32)
+    ("FR", field, index, sign * value, ok)
+    for field, index, end, largest in (("fx", None, 2.0**128 - 2.0**103, 2.0**128 - 2.0**104), ("fh", None, 65520.0, 65504.0), ("fa", 1, 65520.0, 65504.0))
+    for sign in (1, -1)
+    for value, ok in ((0.1, True), (largest, True), (math.nextafter(end, 0) if field == "fx" else 65519.99609375, True), (end, False), (1e300, False))
 ]
 
 # the values the field of each language can hold: (signed, bits); None: any integer
 S32, U32, S64, U64 = (True, 32), (False, 32), (True, 64), (False, 64)
 # a u64 held in a signed integer of 64 bits as its bits: 2^63 and above are written as negative
 U64_BITS = "u64 as bits"
+# a float of 32 bits holds only the numbers that are an f32
+F32 = "f32"
 INNER = ["inner.p", "inner.k", "inner.q"]
 STORAGE = {
     "python": {},
@@ -119,6 +129,9 @@ STORAGE = {
               "g": (False, 8), "h": (True, 8), "inner.p": (False, 8), "inner.k": (False, 8), "inner.q": (True, 8),
               "k": U32, "l": (True, 8), "m": (False, 8), "s": S64, "w": S64, "t": U64, "v": U64, "y": U64},
 }
+for lang_ in ("java", "scala", "csharp", "cpp", "c"):
+    STORAGE[lang_].update({"fx": F32, "fh": F32, "fa": F32})
+STORAGE["swift"].update({"fx": F32})
 # the same widths: UInt for u24, UByte for an enum of u8 and u2
 STORAGE["kotlin"] = STORAGE["swift"]
 # an int of 64 bits, as PHP
@@ -131,6 +144,8 @@ def holds(lang: str, field: str, value: int) -> bool:
         return False
     if field not in storage:
         return True
+    if storage[field] == F32:
+        return abs(value) < 2.0**128 - 2.0**103
     if storage[field] == U64_BITS:
         signed, bits = U64
     else:
@@ -146,8 +161,10 @@ def stored(lang: str, field: str, value: int) -> int:
     return value
 
 
-def c_literal(value: int) -> str:
-    """An integer literal of C and C++ for any value of i64 and u64."""
+def c_literal(value) -> str:
+    """A literal of C and C++ for any value of i64, u64 and f64."""
+    if isinstance(value, float):
+        return repr(value)
     if value == -(1 << 63):
         return "(-9223372036854775807LL - 1)"
     return f"{value}ULL" if value > (1 << 63) - 1 else f"{value}LL"
@@ -165,7 +182,7 @@ NO_CHECK = False
 BIT_FIELDS = {"g": (False, 3), "h": (True, 5), "inner.p": (False, 3), "inner.k": (False, 2), "inner.q": (True, 3)}
 REFERENCE = "~cut"
 # the message of the check that the generators write ("g does not fit in 3 bits")
-GENERATED_CHECK = re.compile(r"does not fit in \d+ bits")
+GENERATED_CHECK = re.compile(r"does not fit in (\d+ bits|f\d+)")
 # Lua and PHP: the write of the runtime refuses a value out of the width of what it writes
 # ("8 does not fit in u3"), also of a field of a bit group, as Python's ValueError for a byte.
 # The value is not written, so no neighbour is reached.
@@ -239,7 +256,9 @@ def run_ts(dir: pl.Path, ebm: pl.Path, bigint: bool = False) -> list:
     return [["node", dir / "main.ts"]]
 
 
-def java_literal(lang: str, field: str, value: int) -> str:
+def java_literal(lang: str, field: str, value) -> str:
+    if isinstance(value, float):
+        return f"{value!r}f"
     if STORAGE[lang][field] == U64_BITS or STORAGE[lang][field][1] == 64:
         value = stored(lang, field, value)
         # -2^63 has no literal of its own: 9223372036854775808L is out of the range of a long
@@ -306,9 +325,9 @@ def run_csharp(dir: pl.Path, ebm: pl.Path) -> list:
              "            System.Console.WriteLine(\"CASE \" + name + \" fail \" + e.GetType().Name + \" \" + e.Message);",
              "        }", "    }", "    public static int Main(string[] args) {"]
     for i, (name, fmt, field, index, value, _) in enumerate(cases("csharp")):
-        signed, bits = STORAGE["csharp"][field]
-        type_ = {(True, 32): "int", (False, 32): "uint", (True, 64): "long", (False, 64): "ulong"}[(signed, bits)]
+        type_ = {S32: "int", U32: "uint", S64: "long", U64: "ulong", F32: "float"}[STORAGE["csharp"][field]]
         literal = f"{value}UL" if value > (1 << 63) - 1 else ("(-9223372036854775807L - 1L)" if value == -(1 << 63) else f"{value}L")
+        literal = repr(value) if isinstance(value, float) else literal
         lines.append(f"        {{ var o = new BgnGenerated.{fmt}(); {lvalue('o', field, index)} = unchecked(({type_})({literal})); "
                      f"T(\"{name}\", () => o.encode(new System.IO.MemoryStream())); }}")
     lines += ["        return 0;", "    }", "}"]
@@ -411,7 +430,7 @@ def run_swift(dir: pl.Path, ebm: pl.Path) -> list:
 
 def run_kotlin(dir: pl.Path, ebm: pl.Path) -> list:
     (dir / "probe.kt").write_bytes(generate("kotlin", ebm))
-    unsigned = {f for f, (signed, _) in STORAGE["kotlin"].items() if not signed}
+    unsigned = {f for f, storage in STORAGE["kotlin"].items() if storage != F32 and not storage[0]}
     lines = ["fun t(name: String, body: () -> ByteArray) {",
              "    try {", "        body()", '        println("CASE $name ok")',
              "    } catch (e: Exception) {", '        println("CASE $name fail $e")', "    }", "}",
@@ -420,6 +439,8 @@ def run_kotlin(dir: pl.Path, ebm: pl.Path) -> list:
         enum = {"e": "E", "inner.k": "K"}.get(field)
         # an unsigned field takes an unsigned literal; an enum, its raw value
         v = f"{enum}(({value}).toUByte())" if enum else f"{value}u" if field in unsigned else str(value)
+        if STORAGE["kotlin"].get(field) == F32:
+            v += "f"
         if value == -(1 << 63):
             v = "Long.MIN_VALUE"  # 9223372036854775808 is not a literal of Kotlin
         lines.append(f'    t("{name}") {{ val o = {fmt}(); {lvalue("o", field, index)} = {v}; o.encode() }}')
