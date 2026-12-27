@@ -15250,5 +15250,21 @@
         "source": "$WORK_DIR/src/test/generics_array_argument.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "generics_name_ok",
+        "binary": "$WORK_DIR/test/binary_data/generics/generics_name_ok.dat",
+        "format_name": "GenericName",
+        "source": "$WORK_DIR/src/test/generics_name.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "generics_name_wrong",
+        "binary": "$WORK_DIR/test/binary_data/generics/generics_name_wrong.dat",
+        "format_name": "GenericName",
+        "source": "$WORK_DIR/src/test/generics_name.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]

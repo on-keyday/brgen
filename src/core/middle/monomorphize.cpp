@@ -447,6 +447,42 @@ namespace brgen::middle {
             });
         }
 
+        // The names written in the source keep their owner: types everywhere,
+        // functions and constants at the top of a file.
+        void collect_names(const std::shared_ptr<ast::Node>& root, InstanceNames& names,
+                           std::unordered_set<const ast::Node*>& visited) {
+            if (!root || !visited.insert(root.get()).second) {
+                return;
+            }
+            auto add = [&](const std::shared_ptr<ast::Ident>& ident) {
+                if (ident) {
+                    names.taken.insert(InstanceNames::folded(ident->ident));
+                }
+            };
+            if (auto fmt = ast::as<ast::Format>(root)) {
+                add(fmt->ident);
+            }
+            else if (auto enum_ = ast::as<ast::Enum>(root)) {
+                add(enum_->ident);
+            }
+            else if (auto state = ast::as<ast::State>(root)) {
+                add(state->ident);
+            }
+            else if (auto file = ast::as<ast::Program>(root)) {
+                for (auto& element : file->elements) {
+                    if (auto fn = ast::as<ast::Function>(element)) {
+                        add(fn->ident);
+                    }
+                    else if (auto def = ast::as<ast::Binary>(element); def && ast::as<ast::Ident>(def->left) && ast::is_define_op(def->op)) {
+                        add(ast::cast_to<ast::Ident>(def->left));
+                    }
+                }
+            }
+            ast::traverse(root, [&](auto&& sub) {
+                collect_names(sub, names, visited);
+            });
+        }
+
     }  // namespace
 
     void monomorphize(const std::shared_ptr<ast::Program>& program, LocationError* warnings) {
@@ -478,6 +514,10 @@ namespace brgen::middle {
         };
         std::map<const ast::Format*, std::vector<Instance>> instances;
         InstanceNames names;
+        {
+            std::unordered_set<const ast::Node*> visited;
+            collect_names(program, names, visited);
+        }
 
         // Round 1: collect from the whole program.
         std::vector<std::shared_ptr<ast::GenericType>> generics;
