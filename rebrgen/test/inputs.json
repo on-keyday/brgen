@@ -15754,5 +15754,37 @@
         "source": "$WORK_DIR/src/test/bit_flag_deep_arm.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "stream_scalar_big",
+        "binary": "$WORK_DIR/test/binary_data/stream_scalar/stream_scalar_big.dat",
+        "format_name": "StreamScalar",
+        "source": "$WORK_DIR/src/test/stream_scalar.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "stream_scalar_little",
+        "binary": "$WORK_DIR/test/binary_data/stream_scalar/stream_scalar_little.dat",
+        "format_name": "StreamScalar",
+        "source": "$WORK_DIR/src/test/stream_scalar.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "stream_scalar_short",
+        "binary": "$WORK_DIR/test/binary_data/stream_scalar/stream_scalar_short.dat",
+        "format_name": "StreamScalar",
+        "source": "$WORK_DIR/src/test/stream_scalar.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "stream_scalar_short_inner",
+        "binary": "$WORK_DIR/test/binary_data/stream_scalar/stream_scalar_short_inner.dat",
+        "format_name": "StreamScalar",
+        "source": "$WORK_DIR/src/test/stream_scalar.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]

@@ -427,8 +427,6 @@ namespace {
         // WithReceiver が積むレシーバの綴り。空なら self (t)。
         std::vector<std::string> receivers;
         Mode mode = Mode::slice;
-        // input.align の padding を入れるメンバ (型は揃える単位 - 1 の固定長)。
-        std::set<std::string> paddings;
         // 呼んだ fn (Go の名前。メソッドは `Format.name`)。宣言を出すか・落とすかを決めるのに使う。
         std::set<std::string> called;
         // 使ったトップレベルの定数 (Go の名前)。飛ばした定数を使う宣言を落とすのに使う。
@@ -441,6 +439,10 @@ namespace {
         // fn の本体を綴っている間だけ立つ。式だけの文 / assert は、偽なら戻り値の
         // 型が bool なら false を返す (ADR 0033)。bool でない fn は error を返す (ADR 0057)。
         bool in_function = false;
+        // encode / decode の中の、計算だけのループ。文の綴りと検査は fn の中と同じで、失敗の返し方は codec のまま。
+        bool in_local_loop = false;
+        // そのループが format の本体に直にある。codec は失敗を返せるので、添字も分岐の中の field も確かめる。
+        bool loop_in_format = false;
         std::string fn_return;
         bool fn_bool = false;
         bool fn_fails = false;  // error も返す fn (codec::why_fails)
@@ -1431,7 +1433,7 @@ namespace {
             return p.failing_call(w, c, skip);
         }
         codec::ReadChecks<FnChecks> run() {
-            return {p.a, p.tables, *this, p.native_float_cast, true, hoisted, nullptr, p.fn_safe ? &*p.fn_safe : nullptr};
+            return {p.a, p.tables, *this, p.native_float_cast, !p.loop_in_format, hoisted, nullptr, p.fn_safe ? &*p.fn_safe : nullptr};
         }
     };
 
@@ -1505,7 +1507,7 @@ namespace {
             return unexpect_loc_error(b, "missing body");
         }
         for (auto& s : b.ref(a)->statements) {
-            MAYBE_VOID(r, in_function ? fn_stmt(w, s) : stmt(w, s));
+            MAYBE_VOID(r, in_function || in_local_loop ? fn_stmt(w, s) : stmt(w, s));
         }
         return {};
     }
@@ -1630,19 +1632,19 @@ namespace {
                 return unexpect_loc_error(s, "only counting loops are supported");
             }
             auto name = names.of(ident_text(a, init.ref(a)->name));
-            if (in_function) {
+            if (in_function || in_local_loop) {
                 MAYBE_VOID(ok, checks(w, init.ref(a)->value));
             }
             MAYBE(v, expr(init.ref(a)->value));
             // fn の中では、型の付いた初期値 (`i := u8(0)`) はその型。lowering が組む
             // ループと型の無いリテラルは uint64 (既存の出力を変えない)。
             auto it = type_of(init.ref(a)->value);
-            bool typed = in_function && known(it) && is_go_int(it);
+            bool typed = (in_function || in_local_loop) && known(it) && is_go_int(it);
             auto init_text = typed ? v : "uint64(" + v + ")";
             locals[name] = typed ? it : "uint64";
             CodeWriter pre;
             CodeWriter step_pre;
-            if (in_function) {
+            if (in_function || in_local_loop) {
                 MAYBE_VOID(c_ok, checks(pre, r->condition));
                 if (step) {
                     MAYBE_VOID(s_ok, checks(step_pre, step));
@@ -2264,6 +2266,15 @@ namespace {
 
         expected<void> emit_statement(Node<Statement> s) {
             return p.stmt(w, s);
+        }
+
+        expected<void> local_loop(Node<Statement> s) {
+            p.in_local_loop = true;
+            p.loop_in_format = current_fn.empty();
+            auto r = p.fn_stmt(w, s);
+            p.in_local_loop = false;
+            p.loop_in_format = false;
+            return r;
         }
 
         expected<void> emit_body(Node<Body> b) {
@@ -3145,8 +3156,9 @@ namespace {
         }
 
         // `input.align`: 次の境界までの padding を読む / 書く。unit はバイト。
-        // field は [unit-1]uint8 で、使うのは先頭の pad バイトだけ (呼ぶ側は
-        // padding の長さを知らなくてよい)。
+        // field は []uint8 で、読んだ padding の長さを持つ。書くときは field の先頭から
+        // padding の長さだけ書き、足りない分は 0 で埋める (呼ぶ側は padding の長さを
+        // 知らなくてよい)。長い分は黙って捨てずに失敗する (ADR 0051)。nast2ts と同じ。
         expected<void> align_padding(Node<Field> f, std::uint64_t unit) {
             auto at = position();
             if (at.empty()) {
@@ -3159,33 +3171,43 @@ namespace {
             else {
                 w.writeln(pad, " := ", std::format("({} - ({})%{}) % {}", unit, at, unit, unit));
             }
+            std::string t;
+            if (!name_of(a, f).empty()) {
+                MAYBE(text, p.expr(lowering::field_ref(lc, f)));
+                t = text;
+            }
+            if (!t.empty() && (mode == Mode::count || mode == Mode::append)) {
+                block("if len(" + t + ") > " + pad, p.fail(assert_error("length of " + std::string(name_of(a, f)) + " is at most the padding")));
+            }
             if (mode == Mode::count) {
                 w.writeln("out += ", pad);
                 return {};
             }
-            std::string t;
-            if (name_of(a, f).empty()) {
-                t = p.names.of(derived_name("skip", f));
-                w.writeln("var ", t, " [", std::to_string(unit - 1), "]uint8");
-            }
-            else {
-                MAYBE(text, p.expr(lowering::field_ref(lc, f)));
-                t = text;
-            }
             if (mode == Mode::append) {
-                put_bytes(t + "[:" + pad + "]");
+                auto zero = p.names.of(derived_name("zero", f));
+                w.writeln("var ", zero, " [", std::to_string(unit - 1), "]byte");
+                if (!t.empty()) {
+                    w.writeln("copy(", zero, "[:", pad, "], ", t, ")");
+                }
+                put_bytes(zero + "[:" + pad + "]");
                 return {};
             }
-            if (!name_of(a, f).empty()) {
-                // 値を使い回しても、前に読んだ padding が後ろに残らないように。
-                w.writeln(t, " = [", std::to_string(unit - 1), "]uint8{}");
-            }
             if (mode == Mode::reader) {
-                read_full(t + "[:" + pad + "]");
+                if (t.empty()) {
+                    auto skip = p.names.of(derived_name("skip", f));
+                    w.writeln("var ", skip, " [", std::to_string(unit - 1), "]byte");
+                    t = skip + "[:" + pad + "]";
+                }
+                else {
+                    w.writeln(t, " = make([]uint8, ", pad, ")");
+                }
+                read_full(t);
                 return {};
             }
             need(pad);
-            w.writeln("copy(", t, "[:], buf[*off:*off+", pad, "])");
+            if (!t.empty()) {
+                w.writeln(t, " = buf[*off : *off+", pad, "]");
+            }
             w.writeln("*off += ", pad);
             return {};
         }
@@ -3374,6 +3396,14 @@ namespace {
         // ---- 手書きの fn の口 ----
 
         expected<void> stream_get(Node<Call> call) {
+            MAYBE(value, stream_value(call));
+            if (value) {
+                auto target = temp_target(value->field);
+                MAYBE_VOID(r, scalar(value->field, value->shape, target));
+                MAYBE(text, p.expr(target));
+                p.replaced[call.id()] = text;
+                return {};
+            }
             auto name = p.names.of(derived_name("g", call));
             auto args = call.ref(a)->arguments.ref(a);
             Node<Type> fmt_type;
@@ -3385,7 +3415,7 @@ namespace {
                     // input.get(u8) / input.get(i8) は引数なしと同じ 1 バイト
                 }
                 else if (!st || !st.ref(a)->base.as_any<Format>()) {
-                    return unexpect_loc_error(call, "input.get with a type argument other than a format or a byte");
+                    return unexpect_loc_error(call, "input.get takes numbers and enums of whole bytes, and formats");
                 }
                 else {
                     fmt_type = t;
@@ -3421,6 +3451,10 @@ namespace {
                 return unexpect_loc_error(call, "output.put with other than one argument");
             }
             auto v = args->arguments[0].ref(a)->value;
+            MAYBE(value, stream_value(call));
+            if (value) {
+                return scalar(value->field, value->shape, v);
+            }
             MAYBE(text, p.expr(v));
             auto t = strip_wrappers(a, v.ref(a)->type);
             if (auto st = t.as_any<StructType>(); st && st.ref(a)->base.as_any<Format>()) {
@@ -3428,7 +3462,7 @@ namespace {
             }
             auto have = p.type_of(v);
             if (known(have) && have != "uint8" && have != "int8") {
-                return unexpect_loc_error(call, "output.put of {} (only bytes and formats)", have);
+                return unexpect_loc_error(call, "output.put of {} (only numbers and enums of whole bytes, and formats)", have);
             }
             if (mode == Mode::count) {
                 w.writeln("out++");
@@ -3926,7 +3960,6 @@ namespace {
     struct Member {
         std::string name;
         std::string type;
-        bool padding = false;
         std::vector<Node<Field>> leaves;  // この member になる field (平らなら腕の数だけ)
     };
     struct Variant;
@@ -4044,7 +4077,7 @@ namespace {
                         continue;
                     }
                     MAYBE(t, type_of(f));
-                    out.members.push_back(Member{.name = name, .type = t.first, .padding = t.second, .leaves = {f}});
+                    out.members.push_back(Member{.name = name, .type = t, .leaves = {f}});
                 }
                 else if (auto c = s.as_any<ConditionalExpr>()) {
                     MAYBE_VOID(r, branch(c, prefix, fields, out));
@@ -4053,12 +4086,8 @@ namespace {
             return {};
         }
 
-        // field の Go の型と、input.align の padding か。
-        expected<std::pair<std::string, bool>> type_of(Node<Field> f) {
-            const char* why = nullptr;
-            auto unit = lowering::align_bytes(g.lc, f, &why);
-            MAYBE(plain, g.type_name(f.ref(g.a)->type));
-            return std::pair{unit ? std::format("[{}]uint8", *unit - 1) : plain, unit.has_value()};
+        expected<std::string> type_of(Node<Field> f) {
+            return g.type_name(f.ref(g.a)->type);
         }
 
         expected<void> branch(Node<ConditionalExpr> c, const std::string& prefix, std::set<std::string>& fields, Shape& out) {
@@ -4974,12 +5003,12 @@ namespace {
                 if (auto [it, fresh] = go.emplace(camel(name_of(a, m)), name_of(a, m)); !fresh) {
                     return unexpect_loc_error(m, "enum members {} and {} have the same Go name {}{}", it->second, name_of(a, m), name, it->first);
                 }
-                auto v = const_uint(a, tables, m.ref(a)->value);
+                auto v = const_int(a, tables, m.ref(a)->value);
                 if (!v) {
                     return unexpect_loc_error(m, "enum member whose value is not a constant");
                 }
                 MAYBE_VOID(fits, codec::enum_value_fits(a, m, *v, r->base_type));
-                w.writeln(name, camel(name_of(a, m)), " ", name, " = ", std::to_string(*v));
+                w.writeln(name, camel(name_of(a, m)), " ", name, " = ", v->text());
             }
         }
         w.writeln(")");

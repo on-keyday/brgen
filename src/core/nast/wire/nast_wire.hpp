@@ -204,6 +204,8 @@ namespace brgen::nast::wire {
     struct UnionLayoutTable;
     struct FieldEndianEntry;
     struct FieldEndianTable;
+    struct StreamFieldEntry;
+    struct StreamFieldTable;
     struct LoweredAvailableEntry;
     struct LoweredAvailableTable;
     struct LoweredEnumIsDefinedEntry;
@@ -636,6 +638,28 @@ namespace brgen::nast::wire {
     struct FieldEndianTable{
         std::uint32_t len = 0;
         std::vector<FieldEndianEntry> entries;
+        bool set_entries(auto&& v) {
+            if(v.size()> 0xffffffff) {
+                return false;
+            }
+            (*this).len = v.size();
+            (*this).entries = std::forward<decltype(v)>(v);
+            return true;
+        }
+        ::futils::error::Error<> encode(::futils::binary::writer& w) const ;
+        ::futils::error::Error<> decode(::futils::binary::reader& r);
+        static constexpr size_t fixed_header_size = 4;
+    };
+    struct StreamFieldEntry{
+        Ref key;
+        Ref field;
+        ::futils::error::Error<> encode(::futils::binary::writer& w) const ;
+        ::futils::error::Error<> decode(::futils::binary::reader& r);
+        static constexpr size_t fixed_header_size = 8;
+    };
+    struct StreamFieldTable{
+        std::uint32_t len = 0;
+        std::vector<StreamFieldEntry> entries;
         bool set_entries(auto&& v) {
             if(v.size()> 0xffffffff) {
                 return false;
@@ -1634,6 +1658,7 @@ namespace brgen::nast::wire {
         ConstantValueTable constant_value;
         UnionLayoutTable union_layout;
         FieldEndianTable field_endian;
+        StreamFieldTable stream_field;
         LoweredAvailableTable lowered_available;
         LoweredEnumIsDefinedTable lowered_enum_is_defined;
         LoweredImplicitIntTable lowered_implicit_int;
@@ -47679,6 +47704,54 @@ namespace brgen::nast::wire {
         }
         return ::futils::error::Error<>();
     }
+    inline ::futils::error::Error<> StreamFieldEntry::encode(::futils::binary::writer& w) const {
+        if (auto err = (*this).key.encode(w)) {
+            return err;
+        }
+        if (auto err = (*this).field.encode(w)) {
+            return err;
+        }
+        return ::futils::error::Error<>();
+    }
+    inline ::futils::error::Error<> StreamFieldEntry::decode(::futils::binary::reader& r) {
+        if (auto err = (*this).key.decode(r)) {
+            return err;
+        }
+        if (auto err = (*this).field.decode(r)) {
+            return err;
+        }
+        return ::futils::error::Error<>();
+    }
+    inline ::futils::error::Error<> StreamFieldTable::encode(::futils::binary::writer& w) const {
+        if (!::futils::binary::write_num(w,static_cast<std::uint32_t>((*this).len) ,true)) {
+            return ::futils::error::Error<>("encode: StreamFieldTable::len: write std::uint32_t failed",::futils::error::Category::lib);
+        }
+        auto tmp_225_ = (*this).len;
+        if (tmp_225_!=(*this).entries.size()) {
+            return ::futils::error::Error<>("encode: StreamFieldTable::entries: dynamic length is not compatible with its length; tmp_225_!=(*this).entries.size()",::futils::error::Category::lib);
+        }
+        for (auto& tmp_226_ : (*this).entries) {
+            if (auto err = tmp_226_.encode(w)) {
+                return err;
+            }
+        }
+        return ::futils::error::Error<>();
+    }
+    inline ::futils::error::Error<> StreamFieldTable::decode(::futils::binary::reader& r) {
+        if (!::futils::binary::read_num(r,(*this).len ,true)) {
+            return ::futils::error::Error<>("decode: StreamFieldTable::len: read int failed",::futils::error::Category::lib);
+        }
+        auto tmp_227_ = (*this).len;
+        (*this).entries.clear();
+        for (size_t  tmp_229_= 0; tmp_229_<tmp_227_; ++tmp_229_ ) {
+            StreamFieldEntry tmp_228_;
+            if (auto err = tmp_228_.decode(r)) {
+                return err;
+            }
+            (*this).entries.push_back(std::move(tmp_228_));
+        }
+        return ::futils::error::Error<>();
+    }
     inline ::futils::error::Error<> LoweredAvailableEntry::encode(::futils::binary::writer& w) const {
         if (auto err = (*this).key.encode(w)) {
             return err;
@@ -47701,12 +47774,12 @@ namespace brgen::nast::wire {
         if (!::futils::binary::write_num(w,static_cast<std::uint32_t>((*this).len) ,true)) {
             return ::futils::error::Error<>("encode: LoweredAvailableTable::len: write std::uint32_t failed",::futils::error::Category::lib);
         }
-        auto tmp_225_ = (*this).len;
-        if (tmp_225_!=(*this).entries.size()) {
-            return ::futils::error::Error<>("encode: LoweredAvailableTable::entries: dynamic length is not compatible with its length; tmp_225_!=(*this).entries.size()",::futils::error::Category::lib);
+        auto tmp_230_ = (*this).len;
+        if (tmp_230_!=(*this).entries.size()) {
+            return ::futils::error::Error<>("encode: LoweredAvailableTable::entries: dynamic length is not compatible with its length; tmp_230_!=(*this).entries.size()",::futils::error::Category::lib);
         }
-        for (auto& tmp_226_ : (*this).entries) {
-            if (auto err = tmp_226_.encode(w)) {
+        for (auto& tmp_231_ : (*this).entries) {
+            if (auto err = tmp_231_.encode(w)) {
                 return err;
             }
         }
@@ -47716,14 +47789,14 @@ namespace brgen::nast::wire {
         if (!::futils::binary::read_num(r,(*this).len ,true)) {
             return ::futils::error::Error<>("decode: LoweredAvailableTable::len: read int failed",::futils::error::Category::lib);
         }
-        auto tmp_227_ = (*this).len;
+        auto tmp_232_ = (*this).len;
         (*this).entries.clear();
-        for (size_t  tmp_229_= 0; tmp_229_<tmp_227_; ++tmp_229_ ) {
-            LoweredAvailableEntry tmp_228_;
-            if (auto err = tmp_228_.decode(r)) {
+        for (size_t  tmp_234_= 0; tmp_234_<tmp_232_; ++tmp_234_ ) {
+            LoweredAvailableEntry tmp_233_;
+            if (auto err = tmp_233_.decode(r)) {
                 return err;
             }
-            (*this).entries.push_back(std::move(tmp_228_));
+            (*this).entries.push_back(std::move(tmp_233_));
         }
         return ::futils::error::Error<>();
     }
@@ -47749,12 +47822,12 @@ namespace brgen::nast::wire {
         if (!::futils::binary::write_num(w,static_cast<std::uint32_t>((*this).len) ,true)) {
             return ::futils::error::Error<>("encode: LoweredEnumIsDefinedTable::len: write std::uint32_t failed",::futils::error::Category::lib);
         }
-        auto tmp_230_ = (*this).len;
-        if (tmp_230_!=(*this).entries.size()) {
-            return ::futils::error::Error<>("encode: LoweredEnumIsDefinedTable::entries: dynamic length is not compatible with its length; tmp_230_!=(*this).entries.size()",::futils::error::Category::lib);
+        auto tmp_235_ = (*this).len;
+        if (tmp_235_!=(*this).entries.size()) {
+            return ::futils::error::Error<>("encode: LoweredEnumIsDefinedTable::entries: dynamic length is not compatible with its length; tmp_235_!=(*this).entries.size()",::futils::error::Category::lib);
         }
-        for (auto& tmp_231_ : (*this).entries) {
-            if (auto err = tmp_231_.encode(w)) {
+        for (auto& tmp_236_ : (*this).entries) {
+            if (auto err = tmp_236_.encode(w)) {
                 return err;
             }
         }
@@ -47764,14 +47837,14 @@ namespace brgen::nast::wire {
         if (!::futils::binary::read_num(r,(*this).len ,true)) {
             return ::futils::error::Error<>("decode: LoweredEnumIsDefinedTable::len: read int failed",::futils::error::Category::lib);
         }
-        auto tmp_232_ = (*this).len;
+        auto tmp_237_ = (*this).len;
         (*this).entries.clear();
-        for (size_t  tmp_234_= 0; tmp_234_<tmp_232_; ++tmp_234_ ) {
-            LoweredEnumIsDefinedEntry tmp_233_;
-            if (auto err = tmp_233_.decode(r)) {
+        for (size_t  tmp_239_= 0; tmp_239_<tmp_237_; ++tmp_239_ ) {
+            LoweredEnumIsDefinedEntry tmp_238_;
+            if (auto err = tmp_238_.decode(r)) {
                 return err;
             }
-            (*this).entries.push_back(std::move(tmp_233_));
+            (*this).entries.push_back(std::move(tmp_238_));
         }
         return ::futils::error::Error<>();
     }
@@ -47797,12 +47870,12 @@ namespace brgen::nast::wire {
         if (!::futils::binary::write_num(w,static_cast<std::uint32_t>((*this).len) ,true)) {
             return ::futils::error::Error<>("encode: LoweredImplicitIntTable::len: write std::uint32_t failed",::futils::error::Category::lib);
         }
-        auto tmp_235_ = (*this).len;
-        if (tmp_235_!=(*this).entries.size()) {
-            return ::futils::error::Error<>("encode: LoweredImplicitIntTable::entries: dynamic length is not compatible with its length; tmp_235_!=(*this).entries.size()",::futils::error::Category::lib);
+        auto tmp_240_ = (*this).len;
+        if (tmp_240_!=(*this).entries.size()) {
+            return ::futils::error::Error<>("encode: LoweredImplicitIntTable::entries: dynamic length is not compatible with its length; tmp_240_!=(*this).entries.size()",::futils::error::Category::lib);
         }
-        for (auto& tmp_236_ : (*this).entries) {
-            if (auto err = tmp_236_.encode(w)) {
+        for (auto& tmp_241_ : (*this).entries) {
+            if (auto err = tmp_241_.encode(w)) {
                 return err;
             }
         }
@@ -47812,14 +47885,14 @@ namespace brgen::nast::wire {
         if (!::futils::binary::read_num(r,(*this).len ,true)) {
             return ::futils::error::Error<>("decode: LoweredImplicitIntTable::len: read int failed",::futils::error::Category::lib);
         }
-        auto tmp_237_ = (*this).len;
+        auto tmp_242_ = (*this).len;
         (*this).entries.clear();
-        for (size_t  tmp_239_= 0; tmp_239_<tmp_237_; ++tmp_239_ ) {
-            LoweredImplicitIntEntry tmp_238_;
-            if (auto err = tmp_238_.decode(r)) {
+        for (size_t  tmp_244_= 0; tmp_244_<tmp_242_; ++tmp_244_ ) {
+            LoweredImplicitIntEntry tmp_243_;
+            if (auto err = tmp_243_.decode(r)) {
                 return err;
             }
-            (*this).entries.push_back(std::move(tmp_238_));
+            (*this).entries.push_back(std::move(tmp_243_));
         }
         return ::futils::error::Error<>();
     }
@@ -47845,12 +47918,12 @@ namespace brgen::nast::wire {
         if (!::futils::binary::write_num(w,static_cast<std::uint32_t>((*this).len) ,true)) {
             return ::futils::error::Error<>("encode: LoweredRangeCompareTable::len: write std::uint32_t failed",::futils::error::Category::lib);
         }
-        auto tmp_240_ = (*this).len;
-        if (tmp_240_!=(*this).entries.size()) {
-            return ::futils::error::Error<>("encode: LoweredRangeCompareTable::entries: dynamic length is not compatible with its length; tmp_240_!=(*this).entries.size()",::futils::error::Category::lib);
+        auto tmp_245_ = (*this).len;
+        if (tmp_245_!=(*this).entries.size()) {
+            return ::futils::error::Error<>("encode: LoweredRangeCompareTable::entries: dynamic length is not compatible with its length; tmp_245_!=(*this).entries.size()",::futils::error::Category::lib);
         }
-        for (auto& tmp_241_ : (*this).entries) {
-            if (auto err = tmp_241_.encode(w)) {
+        for (auto& tmp_246_ : (*this).entries) {
+            if (auto err = tmp_246_.encode(w)) {
                 return err;
             }
         }
@@ -47860,14 +47933,14 @@ namespace brgen::nast::wire {
         if (!::futils::binary::read_num(r,(*this).len ,true)) {
             return ::futils::error::Error<>("decode: LoweredRangeCompareTable::len: read int failed",::futils::error::Category::lib);
         }
-        auto tmp_242_ = (*this).len;
+        auto tmp_247_ = (*this).len;
         (*this).entries.clear();
-        for (size_t  tmp_244_= 0; tmp_244_<tmp_242_; ++tmp_244_ ) {
-            LoweredRangeCompareEntry tmp_243_;
-            if (auto err = tmp_243_.decode(r)) {
+        for (size_t  tmp_249_= 0; tmp_249_<tmp_247_; ++tmp_249_ ) {
+            LoweredRangeCompareEntry tmp_248_;
+            if (auto err = tmp_248_.decode(r)) {
                 return err;
             }
-            (*this).entries.push_back(std::move(tmp_243_));
+            (*this).entries.push_back(std::move(tmp_248_));
         }
         return ::futils::error::Error<>();
     }
@@ -47893,12 +47966,12 @@ namespace brgen::nast::wire {
         if (!::futils::binary::write_num(w,static_cast<std::uint32_t>((*this).len) ,true)) {
             return ::futils::error::Error<>("encode: LoweredMatchTable::len: write std::uint32_t failed",::futils::error::Category::lib);
         }
-        auto tmp_245_ = (*this).len;
-        if (tmp_245_!=(*this).entries.size()) {
-            return ::futils::error::Error<>("encode: LoweredMatchTable::entries: dynamic length is not compatible with its length; tmp_245_!=(*this).entries.size()",::futils::error::Category::lib);
+        auto tmp_250_ = (*this).len;
+        if (tmp_250_!=(*this).entries.size()) {
+            return ::futils::error::Error<>("encode: LoweredMatchTable::entries: dynamic length is not compatible with its length; tmp_250_!=(*this).entries.size()",::futils::error::Category::lib);
         }
-        for (auto& tmp_246_ : (*this).entries) {
-            if (auto err = tmp_246_.encode(w)) {
+        for (auto& tmp_251_ : (*this).entries) {
+            if (auto err = tmp_251_.encode(w)) {
                 return err;
             }
         }
@@ -47908,14 +47981,14 @@ namespace brgen::nast::wire {
         if (!::futils::binary::read_num(r,(*this).len ,true)) {
             return ::futils::error::Error<>("decode: LoweredMatchTable::len: read int failed",::futils::error::Category::lib);
         }
-        auto tmp_247_ = (*this).len;
+        auto tmp_252_ = (*this).len;
         (*this).entries.clear();
-        for (size_t  tmp_249_= 0; tmp_249_<tmp_247_; ++tmp_249_ ) {
-            LoweredMatchEntry tmp_248_;
-            if (auto err = tmp_248_.decode(r)) {
+        for (size_t  tmp_254_= 0; tmp_254_<tmp_252_; ++tmp_254_ ) {
+            LoweredMatchEntry tmp_253_;
+            if (auto err = tmp_253_.decode(r)) {
                 return err;
             }
-            (*this).entries.push_back(std::move(tmp_248_));
+            (*this).entries.push_back(std::move(tmp_253_));
         }
         return ::futils::error::Error<>();
     }
@@ -47947,12 +48020,12 @@ namespace brgen::nast::wire {
         if (!::futils::binary::write_num(w,static_cast<std::uint32_t>((*this).len) ,true)) {
             return ::futils::error::Error<>("encode: LoweredEndianVariableTable::len: write std::uint32_t failed",::futils::error::Category::lib);
         }
-        auto tmp_250_ = (*this).len;
-        if (tmp_250_!=(*this).entries.size()) {
-            return ::futils::error::Error<>("encode: LoweredEndianVariableTable::entries: dynamic length is not compatible with its length; tmp_250_!=(*this).entries.size()",::futils::error::Category::lib);
+        auto tmp_255_ = (*this).len;
+        if (tmp_255_!=(*this).entries.size()) {
+            return ::futils::error::Error<>("encode: LoweredEndianVariableTable::entries: dynamic length is not compatible with its length; tmp_255_!=(*this).entries.size()",::futils::error::Category::lib);
         }
-        for (auto& tmp_251_ : (*this).entries) {
-            if (auto err = tmp_251_.encode(w)) {
+        for (auto& tmp_256_ : (*this).entries) {
+            if (auto err = tmp_256_.encode(w)) {
                 return err;
             }
         }
@@ -47962,14 +48035,14 @@ namespace brgen::nast::wire {
         if (!::futils::binary::read_num(r,(*this).len ,true)) {
             return ::futils::error::Error<>("decode: LoweredEndianVariableTable::len: read int failed",::futils::error::Category::lib);
         }
-        auto tmp_252_ = (*this).len;
+        auto tmp_257_ = (*this).len;
         (*this).entries.clear();
-        for (size_t  tmp_254_= 0; tmp_254_<tmp_252_; ++tmp_254_ ) {
-            LoweredEndianVariableEntry tmp_253_;
-            if (auto err = tmp_253_.decode(r)) {
+        for (size_t  tmp_259_= 0; tmp_259_<tmp_257_; ++tmp_259_ ) {
+            LoweredEndianVariableEntry tmp_258_;
+            if (auto err = tmp_258_.decode(r)) {
                 return err;
             }
-            (*this).entries.push_back(std::move(tmp_253_));
+            (*this).entries.push_back(std::move(tmp_258_));
         }
         return ::futils::error::Error<>();
     }
@@ -48013,12 +48086,12 @@ namespace brgen::nast::wire {
         if (!::futils::binary::write_num(w,static_cast<std::uint32_t>((*this).len) ,true)) {
             return ::futils::error::Error<>("encode: LoweredCondTable::len: write std::uint32_t failed",::futils::error::Category::lib);
         }
-        auto tmp_255_ = (*this).len;
-        if (tmp_255_!=(*this).entries.size()) {
-            return ::futils::error::Error<>("encode: LoweredCondTable::entries: dynamic length is not compatible with its length; tmp_255_!=(*this).entries.size()",::futils::error::Category::lib);
+        auto tmp_260_ = (*this).len;
+        if (tmp_260_!=(*this).entries.size()) {
+            return ::futils::error::Error<>("encode: LoweredCondTable::entries: dynamic length is not compatible with its length; tmp_260_!=(*this).entries.size()",::futils::error::Category::lib);
         }
-        for (auto& tmp_256_ : (*this).entries) {
-            if (auto err = tmp_256_.encode(w)) {
+        for (auto& tmp_261_ : (*this).entries) {
+            if (auto err = tmp_261_.encode(w)) {
                 return err;
             }
         }
@@ -48028,14 +48101,14 @@ namespace brgen::nast::wire {
         if (!::futils::binary::read_num(r,(*this).len ,true)) {
             return ::futils::error::Error<>("decode: LoweredCondTable::len: read int failed",::futils::error::Category::lib);
         }
-        auto tmp_257_ = (*this).len;
+        auto tmp_262_ = (*this).len;
         (*this).entries.clear();
-        for (size_t  tmp_259_= 0; tmp_259_<tmp_257_; ++tmp_259_ ) {
-            LoweredCondEntry tmp_258_;
-            if (auto err = tmp_258_.decode(r)) {
+        for (size_t  tmp_264_= 0; tmp_264_<tmp_262_; ++tmp_264_ ) {
+            LoweredCondEntry tmp_263_;
+            if (auto err = tmp_263_.decode(r)) {
                 return err;
             }
-            (*this).entries.push_back(std::move(tmp_258_));
+            (*this).entries.push_back(std::move(tmp_263_));
         }
         return ::futils::error::Error<>();
     }
@@ -48043,8 +48116,8 @@ namespace brgen::nast::wire {
         if (auto err = (*this).key.encode(w)) {
             return err;
         }
-        auto tmp_260_ = static_cast<std::uint8_t>((*this).kind_size_kind);
-        if (!::futils::binary::write_num(w,static_cast<std::uint8_t>(tmp_260_) ,true)) {
+        auto tmp_265_ = static_cast<std::uint8_t>((*this).kind_size_kind);
+        if (!::futils::binary::write_num(w,static_cast<std::uint8_t>(tmp_265_) ,true)) {
             return ::futils::error::Error<>("encode: TypeSizeEntry::kind_size_kind: write std::uint8_t failed",::futils::error::Category::lib);
         }
         if (!::futils::binary::write_num(w,static_cast<std::uint64_t>((*this).bits) ,true)) {
@@ -48059,11 +48132,11 @@ namespace brgen::nast::wire {
         if (auto err = (*this).key.decode(r)) {
             return err;
         }
-        std::uint8_t tmp_261_ = 0;
-        if (!::futils::binary::read_num(r,tmp_261_ ,true)) {
+        std::uint8_t tmp_266_ = 0;
+        if (!::futils::binary::read_num(r,tmp_266_ ,true)) {
             return ::futils::error::Error<>("decode: TypeSizeEntry::kind_size_kind: read int failed",::futils::error::Category::lib);
         }
-        (*this).kind_size_kind = static_cast<SizeKind>(tmp_261_);
+        (*this).kind_size_kind = static_cast<SizeKind>(tmp_266_);
         if (!::futils::binary::read_num(r,(*this).bits ,true)) {
             return ::futils::error::Error<>("decode: TypeSizeEntry::bits: read int failed",::futils::error::Category::lib);
         }
@@ -48076,12 +48149,12 @@ namespace brgen::nast::wire {
         if (!::futils::binary::write_num(w,static_cast<std::uint32_t>((*this).len) ,true)) {
             return ::futils::error::Error<>("encode: TypeSizeTable::len: write std::uint32_t failed",::futils::error::Category::lib);
         }
-        auto tmp_262_ = (*this).len;
-        if (tmp_262_!=(*this).entries.size()) {
-            return ::futils::error::Error<>("encode: TypeSizeTable::entries: dynamic length is not compatible with its length; tmp_262_!=(*this).entries.size()",::futils::error::Category::lib);
+        auto tmp_267_ = (*this).len;
+        if (tmp_267_!=(*this).entries.size()) {
+            return ::futils::error::Error<>("encode: TypeSizeTable::entries: dynamic length is not compatible with its length; tmp_267_!=(*this).entries.size()",::futils::error::Category::lib);
         }
-        for (auto& tmp_263_ : (*this).entries) {
-            if (auto err = tmp_263_.encode(w)) {
+        for (auto& tmp_268_ : (*this).entries) {
+            if (auto err = tmp_268_.encode(w)) {
                 return err;
             }
         }
@@ -48091,20 +48164,20 @@ namespace brgen::nast::wire {
         if (!::futils::binary::read_num(r,(*this).len ,true)) {
             return ::futils::error::Error<>("decode: TypeSizeTable::len: read int failed",::futils::error::Category::lib);
         }
-        auto tmp_264_ = (*this).len;
+        auto tmp_269_ = (*this).len;
         (*this).entries.clear();
-        for (size_t  tmp_266_= 0; tmp_266_<tmp_264_; ++tmp_266_ ) {
-            TypeSizeEntry tmp_265_;
-            if (auto err = tmp_265_.decode(r)) {
+        for (size_t  tmp_271_= 0; tmp_271_<tmp_269_; ++tmp_271_ ) {
+            TypeSizeEntry tmp_270_;
+            if (auto err = tmp_270_.decode(r)) {
                 return err;
             }
-            (*this).entries.push_back(std::move(tmp_265_));
+            (*this).entries.push_back(std::move(tmp_270_));
         }
         return ::futils::error::Error<>();
     }
     inline ::futils::error::Error<> Node::encode(::futils::binary::writer& w) const {
-        auto tmp_267_ = static_cast<std::uint32_t>((*this).node_kind);
-        if (!::futils::binary::write_num(w,static_cast<std::uint32_t>(tmp_267_) ,true)) {
+        auto tmp_272_ = static_cast<std::uint32_t>((*this).node_kind);
+        if (!::futils::binary::write_num(w,static_cast<std::uint32_t>(tmp_272_) ,true)) {
             return ::futils::error::Error<>("encode: Node::node_kind: write std::uint32_t failed",::futils::error::Category::lib);
         }
         if (auto err = (*this).loc.encode(w)) {
@@ -48117,12 +48190,12 @@ namespace brgen::nast::wire {
             if (!::futils::binary::write_num(w,static_cast<std::uint32_t>(std::get<1>((*this).union_variant_1).statements_len) ,true)) {
                 return ::futils::error::Error<>("encode: Node::statements_len: write std::uint32_t failed",::futils::error::Category::lib);
             }
-            auto tmp_268_ = std::get<1>((*this).union_variant_1).statements_len;
-            if (tmp_268_!=std::get<1>((*this).union_variant_1).statements.size()) {
-                return ::futils::error::Error<>("encode: Node::statements: dynamic length is not compatible with its length; tmp_268_!=std::get<1>((*this).union_variant_1).statements.size()",::futils::error::Category::lib);
+            auto tmp_273_ = std::get<1>((*this).union_variant_1).statements_len;
+            if (tmp_273_!=std::get<1>((*this).union_variant_1).statements.size()) {
+                return ::futils::error::Error<>("encode: Node::statements: dynamic length is not compatible with its length; tmp_273_!=std::get<1>((*this).union_variant_1).statements.size()",::futils::error::Category::lib);
             }
-            for (auto& tmp_269_ : std::get<1>((*this).union_variant_1).statements) {
-                if (auto err = tmp_269_.encode(w)) {
+            for (auto& tmp_274_ : std::get<1>((*this).union_variant_1).statements) {
+                if (auto err = tmp_274_.encode(w)) {
                     return err;
                 }
             }
@@ -48205,12 +48278,12 @@ namespace brgen::nast::wire {
             if (!::futils::binary::write_num(w,static_cast<std::uint32_t>(std::get<6>((*this).union_variant_1).type_parameters_len) ,true)) {
                 return ::futils::error::Error<>("encode: Node::type_parameters_len: write std::uint32_t failed",::futils::error::Category::lib);
             }
-            auto tmp_270_ = std::get<6>((*this).union_variant_1).type_parameters_len;
-            if (tmp_270_!=std::get<6>((*this).union_variant_1).type_parameters.size()) {
-                return ::futils::error::Error<>("encode: Node::type_parameters: dynamic length is not compatible with its length; tmp_270_!=std::get<6>((*this).union_variant_1).type_parameters.size()",::futils::error::Category::lib);
+            auto tmp_275_ = std::get<6>((*this).union_variant_1).type_parameters_len;
+            if (tmp_275_!=std::get<6>((*this).union_variant_1).type_parameters.size()) {
+                return ::futils::error::Error<>("encode: Node::type_parameters: dynamic length is not compatible with its length; tmp_275_!=std::get<6>((*this).union_variant_1).type_parameters.size()",::futils::error::Category::lib);
             }
-            for (auto& tmp_271_ : std::get<6>((*this).union_variant_1).type_parameters) {
-                if (auto err = tmp_271_.encode(w)) {
+            for (auto& tmp_276_ : std::get<6>((*this).union_variant_1).type_parameters) {
+                if (auto err = tmp_276_.encode(w)) {
                     return err;
                 }
             }
@@ -48231,12 +48304,12 @@ namespace brgen::nast::wire {
             if (!::futils::binary::write_num(w,static_cast<std::uint32_t>(std::get<7>((*this).union_variant_1).parameters_len) ,true)) {
                 return ::futils::error::Error<>("encode: Node::parameters_len: write std::uint32_t failed",::futils::error::Category::lib);
             }
-            auto tmp_272_ = std::get<7>((*this).union_variant_1).parameters_len;
-            if (tmp_272_!=std::get<7>((*this).union_variant_1).parameters.size()) {
-                return ::futils::error::Error<>("encode: Node::parameters: dynamic length is not compatible with its length; tmp_272_!=std::get<7>((*this).union_variant_1).parameters.size()",::futils::error::Category::lib);
+            auto tmp_277_ = std::get<7>((*this).union_variant_1).parameters_len;
+            if (tmp_277_!=std::get<7>((*this).union_variant_1).parameters.size()) {
+                return ::futils::error::Error<>("encode: Node::parameters: dynamic length is not compatible with its length; tmp_277_!=std::get<7>((*this).union_variant_1).parameters.size()",::futils::error::Category::lib);
             }
-            for (auto& tmp_273_ : std::get<7>((*this).union_variant_1).parameters) {
-                if (auto err = tmp_273_.encode(w)) {
+            for (auto& tmp_278_ : std::get<7>((*this).union_variant_1).parameters) {
+                if (auto err = tmp_278_.encode(w)) {
                     return err;
                 }
             }
@@ -48268,12 +48341,12 @@ namespace brgen::nast::wire {
             if (!::futils::binary::write_num(w,static_cast<std::uint32_t>(std::get<9>((*this).union_variant_1).blocks_len) ,true)) {
                 return ::futils::error::Error<>("encode: Node::blocks_len: write std::uint32_t failed",::futils::error::Category::lib);
             }
-            auto tmp_274_ = std::get<9>((*this).union_variant_1).blocks_len;
-            if (tmp_274_!=std::get<9>((*this).union_variant_1).blocks.size()) {
-                return ::futils::error::Error<>("encode: Node::blocks: dynamic length is not compatible with its length; tmp_274_!=std::get<9>((*this).union_variant_1).blocks.size()",::futils::error::Category::lib);
+            auto tmp_279_ = std::get<9>((*this).union_variant_1).blocks_len;
+            if (tmp_279_!=std::get<9>((*this).union_variant_1).blocks.size()) {
+                return ::futils::error::Error<>("encode: Node::blocks: dynamic length is not compatible with its length; tmp_279_!=std::get<9>((*this).union_variant_1).blocks.size()",::futils::error::Category::lib);
             }
-            for (auto& tmp_275_ : std::get<9>((*this).union_variant_1).blocks) {
-                if (auto err = tmp_275_.encode(w)) {
+            for (auto& tmp_280_ : std::get<9>((*this).union_variant_1).blocks) {
+                if (auto err = tmp_280_.encode(w)) {
                     return err;
                 }
             }
@@ -48288,12 +48361,12 @@ namespace brgen::nast::wire {
             if (!::futils::binary::write_num(w,static_cast<std::uint32_t>(std::get<10>((*this).union_variant_1).blocks_len) ,true)) {
                 return ::futils::error::Error<>("encode: Node::blocks_len: write std::uint32_t failed",::futils::error::Category::lib);
             }
-            auto tmp_276_ = std::get<10>((*this).union_variant_1).blocks_len;
-            if (tmp_276_!=std::get<10>((*this).union_variant_1).blocks.size()) {
-                return ::futils::error::Error<>("encode: Node::blocks: dynamic length is not compatible with its length; tmp_276_!=std::get<10>((*this).union_variant_1).blocks.size()",::futils::error::Category::lib);
+            auto tmp_281_ = std::get<10>((*this).union_variant_1).blocks_len;
+            if (tmp_281_!=std::get<10>((*this).union_variant_1).blocks.size()) {
+                return ::futils::error::Error<>("encode: Node::blocks: dynamic length is not compatible with its length; tmp_281_!=std::get<10>((*this).union_variant_1).blocks.size()",::futils::error::Category::lib);
             }
-            for (auto& tmp_277_ : std::get<10>((*this).union_variant_1).blocks) {
-                if (auto err = tmp_277_.encode(w)) {
+            for (auto& tmp_282_ : std::get<10>((*this).union_variant_1).blocks) {
+                if (auto err = tmp_282_.encode(w)) {
                     return err;
                 }
             }
@@ -48345,8 +48418,8 @@ namespace brgen::nast::wire {
             if (auto err = std::get<13>((*this).union_variant_1).value_ref.encode(w)) {
                 return err;
             }
-            auto tmp_278_ = static_cast<std::uint8_t>(std::get<13>((*this).union_variant_1).op_binary_op);
-            if (!::futils::binary::write_num(w,static_cast<std::uint8_t>(tmp_278_) ,true)) {
+            auto tmp_283_ = static_cast<std::uint8_t>(std::get<13>((*this).union_variant_1).op_binary_op);
+            if (!::futils::binary::write_num(w,static_cast<std::uint8_t>(tmp_283_) ,true)) {
                 return ::futils::error::Error<>("encode: Node::op_binary_op: write std::uint8_t failed",::futils::error::Category::lib);
             }
         }
@@ -48360,8 +48433,8 @@ namespace brgen::nast::wire {
             if (auto err = std::get<14>((*this).union_variant_1).value_ref.encode(w)) {
                 return err;
             }
-            auto tmp_279_ = static_cast<std::uint8_t>(std::get<14>((*this).union_variant_1).op_binary_op);
-            if (!::futils::binary::write_num(w,static_cast<std::uint8_t>(tmp_279_) ,true)) {
+            auto tmp_284_ = static_cast<std::uint8_t>(std::get<14>((*this).union_variant_1).op_binary_op);
+            if (!::futils::binary::write_num(w,static_cast<std::uint8_t>(tmp_284_) ,true)) {
                 return ::futils::error::Error<>("encode: Node::op_binary_op: write std::uint8_t failed",::futils::error::Category::lib);
             }
         }
@@ -48505,8 +48578,8 @@ namespace brgen::nast::wire {
             if (auto err = std::get<26>((*this).union_variant_1).type.encode(w)) {
                 return err;
             }
-            auto tmp_280_ = static_cast<std::uint8_t>(std::get<26>((*this).union_variant_1).op_binary_op);
-            if (!::futils::binary::write_num(w,static_cast<std::uint8_t>(tmp_280_) ,true)) {
+            auto tmp_285_ = static_cast<std::uint8_t>(std::get<26>((*this).union_variant_1).op_binary_op);
+            if (!::futils::binary::write_num(w,static_cast<std::uint8_t>(tmp_285_) ,true)) {
                 return ::futils::error::Error<>("encode: Node::op_binary_op: write std::uint8_t failed",::futils::error::Category::lib);
             }
             if (auto err = std::get<26>((*this).union_variant_1).left.encode(w)) {
@@ -48523,8 +48596,8 @@ namespace brgen::nast::wire {
             if (auto err = std::get<27>((*this).union_variant_1).type.encode(w)) {
                 return err;
             }
-            auto tmp_281_ = static_cast<std::uint8_t>(std::get<27>((*this).union_variant_1).op_unary_op);
-            if (!::futils::binary::write_num(w,static_cast<std::uint8_t>(tmp_281_) ,true)) {
+            auto tmp_286_ = static_cast<std::uint8_t>(std::get<27>((*this).union_variant_1).op_unary_op);
+            if (!::futils::binary::write_num(w,static_cast<std::uint8_t>(tmp_286_) ,true)) {
                 return ::futils::error::Error<>("encode: Node::op_unary_op: write std::uint8_t failed",::futils::error::Category::lib);
             }
             if (auto err = std::get<27>((*this).union_variant_1).target.encode(w)) {
@@ -48613,12 +48686,12 @@ namespace brgen::nast::wire {
             if (!::futils::binary::write_num(w,static_cast<std::uint32_t>(std::get<34>((*this).union_variant_1).statements_len) ,true)) {
                 return ::futils::error::Error<>("encode: Node::statements_len: write std::uint32_t failed",::futils::error::Category::lib);
             }
-            auto tmp_282_ = std::get<34>((*this).union_variant_1).statements_len;
-            if (tmp_282_!=std::get<34>((*this).union_variant_1).statements.size()) {
-                return ::futils::error::Error<>("encode: Node::statements: dynamic length is not compatible with its length; tmp_282_!=std::get<34>((*this).union_variant_1).statements.size()",::futils::error::Category::lib);
+            auto tmp_287_ = std::get<34>((*this).union_variant_1).statements_len;
+            if (tmp_287_!=std::get<34>((*this).union_variant_1).statements.size()) {
+                return ::futils::error::Error<>("encode: Node::statements: dynamic length is not compatible with its length; tmp_287_!=std::get<34>((*this).union_variant_1).statements.size()",::futils::error::Category::lib);
             }
-            for (auto& tmp_283_ : std::get<34>((*this).union_variant_1).statements) {
-                if (auto err = tmp_283_.encode(w)) {
+            for (auto& tmp_288_ : std::get<34>((*this).union_variant_1).statements) {
+                if (auto err = tmp_288_.encode(w)) {
                     return err;
                 }
             }
@@ -48633,12 +48706,12 @@ namespace brgen::nast::wire {
             if (!::futils::binary::write_num(w,static_cast<std::uint32_t>(std::get<35>((*this).union_variant_1).arguments_list_len) ,true)) {
                 return ::futils::error::Error<>("encode: Node::arguments_list_len: write std::uint32_t failed",::futils::error::Category::lib);
             }
-            auto tmp_284_ = std::get<35>((*this).union_variant_1).arguments_list_len;
-            if (tmp_284_!=std::get<35>((*this).union_variant_1).arguments_list.size()) {
-                return ::futils::error::Error<>("encode: Node::arguments_list: dynamic length is not compatible with its length; tmp_284_!=std::get<35>((*this).union_variant_1).arguments_list.size()",::futils::error::Category::lib);
+            auto tmp_289_ = std::get<35>((*this).union_variant_1).arguments_list_len;
+            if (tmp_289_!=std::get<35>((*this).union_variant_1).arguments_list.size()) {
+                return ::futils::error::Error<>("encode: Node::arguments_list: dynamic length is not compatible with its length; tmp_289_!=std::get<35>((*this).union_variant_1).arguments_list.size()",::futils::error::Category::lib);
             }
-            for (auto& tmp_285_ : std::get<35>((*this).union_variant_1).arguments_list) {
-                if (auto err = tmp_285_.encode(w)) {
+            for (auto& tmp_290_ : std::get<35>((*this).union_variant_1).arguments_list) {
+                if (auto err = tmp_290_.encode(w)) {
                     return err;
                 }
             }
@@ -48686,8 +48759,8 @@ namespace brgen::nast::wire {
             if (!::futils::binary::write_num(w,static_cast<std::uint8_t>(std::get<39>((*this).union_variant_1).is_signed) ,true)) {
                 return ::futils::error::Error<>("encode: Node::is_signed: write std::uint8_t failed",::futils::error::Category::lib);
             }
-            auto tmp_286_ = static_cast<std::uint8_t>(std::get<39>((*this).union_variant_1).endian);
-            if (!::futils::binary::write_num(w,static_cast<std::uint8_t>(tmp_286_) ,true)) {
+            auto tmp_291_ = static_cast<std::uint8_t>(std::get<39>((*this).union_variant_1).endian);
+            if (!::futils::binary::write_num(w,static_cast<std::uint8_t>(tmp_291_) ,true)) {
                 return ::futils::error::Error<>("encode: Node::endian: write std::uint8_t failed",::futils::error::Category::lib);
             }
         }
@@ -48759,8 +48832,8 @@ namespace brgen::nast::wire {
             if (auto err = std::get<45>((*this).union_variant_1).type.encode(w)) {
                 return err;
             }
-            auto tmp_287_ = static_cast<std::uint8_t>(std::get<45>((*this).union_variant_1).kind_special_literal_kind);
-            if (!::futils::binary::write_num(w,static_cast<std::uint8_t>(tmp_287_) ,true)) {
+            auto tmp_292_ = static_cast<std::uint8_t>(std::get<45>((*this).union_variant_1).kind_special_literal_kind);
+            if (!::futils::binary::write_num(w,static_cast<std::uint8_t>(tmp_292_) ,true)) {
                 return ::futils::error::Error<>("encode: Node::kind_special_literal_kind: write std::uint8_t failed",::futils::error::Category::lib);
             }
         }
@@ -48828,8 +48901,8 @@ namespace brgen::nast::wire {
             if (auto err = std::get<49>((*this).union_variant_1).end.encode(w)) {
                 return err;
             }
-            auto tmp_288_ = static_cast<std::uint8_t>(std::get<49>((*this).union_variant_1).op_binary_op);
-            if (!::futils::binary::write_num(w,static_cast<std::uint8_t>(tmp_288_) ,true)) {
+            auto tmp_293_ = static_cast<std::uint8_t>(std::get<49>((*this).union_variant_1).op_binary_op);
+            if (!::futils::binary::write_num(w,static_cast<std::uint8_t>(tmp_293_) ,true)) {
                 return ::futils::error::Error<>("encode: Node::op_binary_op: write std::uint8_t failed",::futils::error::Category::lib);
             }
         }
@@ -48865,8 +48938,8 @@ namespace brgen::nast::wire {
             if (!::futils::binary::write_num(w,static_cast<std::uint32_t>(std::get<52>((*this).union_variant_1).bit_size) ,true)) {
                 return ::futils::error::Error<>("encode: Node::bit_size: write std::uint32_t failed",::futils::error::Category::lib);
             }
-            auto tmp_289_ = static_cast<std::uint8_t>(std::get<52>((*this).union_variant_1).endian);
-            if (!::futils::binary::write_num(w,static_cast<std::uint8_t>(tmp_289_) ,true)) {
+            auto tmp_294_ = static_cast<std::uint8_t>(std::get<52>((*this).union_variant_1).endian);
+            if (!::futils::binary::write_num(w,static_cast<std::uint8_t>(tmp_294_) ,true)) {
                 return ::futils::error::Error<>("encode: Node::endian: write std::uint8_t failed",::futils::error::Category::lib);
             }
         }
@@ -48982,8 +49055,8 @@ namespace brgen::nast::wire {
             if (!::futils::binary::write_num(w,static_cast<std::uint8_t>(std::get<62>((*this).union_variant_1).is_explicit) ,true)) {
                 return ::futils::error::Error<>("encode: Node::is_explicit: write std::uint8_t failed",::futils::error::Category::lib);
             }
-            auto tmp_290_ = static_cast<std::uint8_t>(std::get<62>((*this).union_variant_1).kind_special_literal_kind);
-            if (!::futils::binary::write_num(w,static_cast<std::uint8_t>(tmp_290_) ,true)) {
+            auto tmp_295_ = static_cast<std::uint8_t>(std::get<62>((*this).union_variant_1).kind_special_literal_kind);
+            if (!::futils::binary::write_num(w,static_cast<std::uint8_t>(tmp_295_) ,true)) {
                 return ::futils::error::Error<>("encode: Node::kind_special_literal_kind: write std::uint8_t failed",::futils::error::Category::lib);
             }
             if (auto err = std::get<62>((*this).union_variant_1).length.encode(w)) {
@@ -49003,12 +49076,12 @@ namespace brgen::nast::wire {
             if (!::futils::binary::write_num(w,static_cast<std::uint32_t>(std::get<63>((*this).union_variant_1).parameters_len) ,true)) {
                 return ::futils::error::Error<>("encode: Node::parameters_len: write std::uint32_t failed",::futils::error::Category::lib);
             }
-            auto tmp_291_ = std::get<63>((*this).union_variant_1).parameters_len;
-            if (tmp_291_!=std::get<63>((*this).union_variant_1).parameters.size()) {
-                return ::futils::error::Error<>("encode: Node::parameters: dynamic length is not compatible with its length; tmp_291_!=std::get<63>((*this).union_variant_1).parameters.size()",::futils::error::Category::lib);
+            auto tmp_296_ = std::get<63>((*this).union_variant_1).parameters_len;
+            if (tmp_296_!=std::get<63>((*this).union_variant_1).parameters.size()) {
+                return ::futils::error::Error<>("encode: Node::parameters: dynamic length is not compatible with its length; tmp_296_!=std::get<63>((*this).union_variant_1).parameters.size()",::futils::error::Category::lib);
             }
-            for (auto& tmp_292_ : std::get<63>((*this).union_variant_1).parameters) {
-                if (auto err = tmp_292_.encode(w)) {
+            for (auto& tmp_297_ : std::get<63>((*this).union_variant_1).parameters) {
+                if (auto err = tmp_297_.encode(w)) {
                     return err;
                 }
             }
@@ -49048,12 +49121,12 @@ namespace brgen::nast::wire {
             if (!::futils::binary::write_num(w,static_cast<std::uint32_t>(std::get<66>((*this).union_variant_1).candidates_len) ,true)) {
                 return ::futils::error::Error<>("encode: Node::candidates_len: write std::uint32_t failed",::futils::error::Category::lib);
             }
-            auto tmp_293_ = std::get<66>((*this).union_variant_1).candidates_len;
-            if (tmp_293_!=std::get<66>((*this).union_variant_1).candidates.size()) {
-                return ::futils::error::Error<>("encode: Node::candidates: dynamic length is not compatible with its length; tmp_293_!=std::get<66>((*this).union_variant_1).candidates.size()",::futils::error::Category::lib);
+            auto tmp_298_ = std::get<66>((*this).union_variant_1).candidates_len;
+            if (tmp_298_!=std::get<66>((*this).union_variant_1).candidates.size()) {
+                return ::futils::error::Error<>("encode: Node::candidates: dynamic length is not compatible with its length; tmp_298_!=std::get<66>((*this).union_variant_1).candidates.size()",::futils::error::Category::lib);
             }
-            for (auto& tmp_294_ : std::get<66>((*this).union_variant_1).candidates) {
-                if (auto err = tmp_294_.encode(w)) {
+            for (auto& tmp_299_ : std::get<66>((*this).union_variant_1).candidates) {
+                if (auto err = tmp_299_.encode(w)) {
                     return err;
                 }
             }
@@ -49082,12 +49155,12 @@ namespace brgen::nast::wire {
             if (!::futils::binary::write_num(w,static_cast<std::uint32_t>(std::get<68>((*this).union_variant_1).candidates_len) ,true)) {
                 return ::futils::error::Error<>("encode: Node::candidates_len: write std::uint32_t failed",::futils::error::Category::lib);
             }
-            auto tmp_295_ = std::get<68>((*this).union_variant_1).candidates_len;
-            if (tmp_295_!=std::get<68>((*this).union_variant_1).candidates.size()) {
-                return ::futils::error::Error<>("encode: Node::candidates: dynamic length is not compatible with its length; tmp_295_!=std::get<68>((*this).union_variant_1).candidates.size()",::futils::error::Category::lib);
+            auto tmp_300_ = std::get<68>((*this).union_variant_1).candidates_len;
+            if (tmp_300_!=std::get<68>((*this).union_variant_1).candidates.size()) {
+                return ::futils::error::Error<>("encode: Node::candidates: dynamic length is not compatible with its length; tmp_300_!=std::get<68>((*this).union_variant_1).candidates.size()",::futils::error::Category::lib);
             }
-            for (auto& tmp_296_ : std::get<68>((*this).union_variant_1).candidates) {
-                if (auto err = tmp_296_.encode(w)) {
+            for (auto& tmp_301_ : std::get<68>((*this).union_variant_1).candidates) {
+                if (auto err = tmp_301_.encode(w)) {
                     return err;
                 }
             }
@@ -49103,12 +49176,12 @@ namespace brgen::nast::wire {
             if (!::futils::binary::write_num(w,static_cast<std::uint32_t>(std::get<68>((*this).union_variant_1).member_candidates_len) ,true)) {
                 return ::futils::error::Error<>("encode: Node::member_candidates_len: write std::uint32_t failed",::futils::error::Category::lib);
             }
-            auto tmp_297_ = std::get<68>((*this).union_variant_1).member_candidates_len;
-            if (tmp_297_!=std::get<68>((*this).union_variant_1).member_candidates.size()) {
-                return ::futils::error::Error<>("encode: Node::member_candidates: dynamic length is not compatible with its length; tmp_297_!=std::get<68>((*this).union_variant_1).member_candidates.size()",::futils::error::Category::lib);
+            auto tmp_302_ = std::get<68>((*this).union_variant_1).member_candidates_len;
+            if (tmp_302_!=std::get<68>((*this).union_variant_1).member_candidates.size()) {
+                return ::futils::error::Error<>("encode: Node::member_candidates: dynamic length is not compatible with its length; tmp_302_!=std::get<68>((*this).union_variant_1).member_candidates.size()",::futils::error::Category::lib);
             }
-            for (auto& tmp_298_ : std::get<68>((*this).union_variant_1).member_candidates) {
-                if (auto err = tmp_298_.encode(w)) {
+            for (auto& tmp_303_ : std::get<68>((*this).union_variant_1).member_candidates) {
+                if (auto err = tmp_303_.encode(w)) {
                     return err;
                 }
             }
@@ -49170,12 +49243,12 @@ namespace brgen::nast::wire {
             if (!::futils::binary::write_num(w,static_cast<std::uint32_t>(std::get<73>((*this).union_variant_1).type_arguments_len) ,true)) {
                 return ::futils::error::Error<>("encode: Node::type_arguments_len: write std::uint32_t failed",::futils::error::Category::lib);
             }
-            auto tmp_299_ = std::get<73>((*this).union_variant_1).type_arguments_len;
-            if (tmp_299_!=std::get<73>((*this).union_variant_1).type_arguments.size()) {
-                return ::futils::error::Error<>("encode: Node::type_arguments: dynamic length is not compatible with its length; tmp_299_!=std::get<73>((*this).union_variant_1).type_arguments.size()",::futils::error::Category::lib);
+            auto tmp_304_ = std::get<73>((*this).union_variant_1).type_arguments_len;
+            if (tmp_304_!=std::get<73>((*this).union_variant_1).type_arguments.size()) {
+                return ::futils::error::Error<>("encode: Node::type_arguments: dynamic length is not compatible with its length; tmp_304_!=std::get<73>((*this).union_variant_1).type_arguments.size()",::futils::error::Category::lib);
             }
-            for (auto& tmp_300_ : std::get<73>((*this).union_variant_1).type_arguments) {
-                if (auto err = tmp_300_.encode(w)) {
+            for (auto& tmp_305_ : std::get<73>((*this).union_variant_1).type_arguments) {
+                if (auto err = tmp_305_.encode(w)) {
                     return err;
                 }
             }
@@ -49248,12 +49321,12 @@ namespace brgen::nast::wire {
             if (!::futils::binary::write_num(w,static_cast<std::uint32_t>(std::get<79>((*this).union_variant_1).members_len) ,true)) {
                 return ::futils::error::Error<>("encode: Node::members_len: write std::uint32_t failed",::futils::error::Category::lib);
             }
-            auto tmp_301_ = std::get<79>((*this).union_variant_1).members_len;
-            if (tmp_301_!=std::get<79>((*this).union_variant_1).members.size()) {
-                return ::futils::error::Error<>("encode: Node::members: dynamic length is not compatible with its length; tmp_301_!=std::get<79>((*this).union_variant_1).members.size()",::futils::error::Category::lib);
+            auto tmp_306_ = std::get<79>((*this).union_variant_1).members_len;
+            if (tmp_306_!=std::get<79>((*this).union_variant_1).members.size()) {
+                return ::futils::error::Error<>("encode: Node::members: dynamic length is not compatible with its length; tmp_306_!=std::get<79>((*this).union_variant_1).members.size()",::futils::error::Category::lib);
             }
-            for (auto& tmp_302_ : std::get<79>((*this).union_variant_1).members) {
-                if (auto err = tmp_302_.encode(w)) {
+            for (auto& tmp_307_ : std::get<79>((*this).union_variant_1).members) {
+                if (auto err = tmp_307_.encode(w)) {
                     return err;
                 }
             }
@@ -49347,12 +49420,12 @@ namespace brgen::nast::wire {
             if (!::futils::binary::write_num(w,static_cast<std::uint32_t>(std::get<85>((*this).union_variant_1).conds_len) ,true)) {
                 return ::futils::error::Error<>("encode: Node::conds_len: write std::uint32_t failed",::futils::error::Category::lib);
             }
-            auto tmp_303_ = std::get<85>((*this).union_variant_1).conds_len;
-            if (tmp_303_!=std::get<85>((*this).union_variant_1).conds.size()) {
-                return ::futils::error::Error<>("encode: Node::conds: dynamic length is not compatible with its length; tmp_303_!=std::get<85>((*this).union_variant_1).conds.size()",::futils::error::Category::lib);
+            auto tmp_308_ = std::get<85>((*this).union_variant_1).conds_len;
+            if (tmp_308_!=std::get<85>((*this).union_variant_1).conds.size()) {
+                return ::futils::error::Error<>("encode: Node::conds: dynamic length is not compatible with its length; tmp_308_!=std::get<85>((*this).union_variant_1).conds.size()",::futils::error::Category::lib);
             }
-            for (auto& tmp_304_ : std::get<85>((*this).union_variant_1).conds) {
-                if (auto err = tmp_304_.encode(w)) {
+            for (auto& tmp_309_ : std::get<85>((*this).union_variant_1).conds) {
+                if (auto err = tmp_309_.encode(w)) {
                     return err;
                 }
             }
@@ -49371,11 +49444,11 @@ namespace brgen::nast::wire {
         return ::futils::error::Error<>();
     }
     inline ::futils::error::Error<> Node::decode(::futils::binary::reader& r) {
-        std::uint32_t tmp_305_ = 0;
-        if (!::futils::binary::read_num(r,tmp_305_ ,true)) {
+        std::uint32_t tmp_310_ = 0;
+        if (!::futils::binary::read_num(r,tmp_310_ ,true)) {
             return ::futils::error::Error<>("decode: Node::node_kind: read int failed",::futils::error::Category::lib);
         }
-        (*this).node_kind = static_cast<NodeKind>(tmp_305_);
+        (*this).node_kind = static_cast<NodeKind>(tmp_310_);
         if (auto err = (*this).loc.decode(r)) {
             return err;
         }
@@ -49386,14 +49459,14 @@ namespace brgen::nast::wire {
             if (!::futils::binary::read_num(r,std::get<1>((*this).union_variant_1).statements_len ,true)) {
                 return ::futils::error::Error<>("decode: Node::statements_len: read int failed",::futils::error::Category::lib);
             }
-            auto tmp_306_ = std::get<1>((*this).union_variant_1).statements_len;
+            auto tmp_311_ = std::get<1>((*this).union_variant_1).statements_len;
             std::get<1>((*this).union_variant_1).statements.clear();
-            for (size_t  tmp_308_= 0; tmp_308_<tmp_306_; ++tmp_308_ ) {
-                Ref tmp_307_;
-                if (auto err = tmp_307_.decode(r)) {
+            for (size_t  tmp_313_= 0; tmp_313_<tmp_311_; ++tmp_313_ ) {
+                Ref tmp_312_;
+                if (auto err = tmp_312_.decode(r)) {
                     return err;
                 }
-                std::get<1>((*this).union_variant_1).statements.push_back(std::move(tmp_307_));
+                std::get<1>((*this).union_variant_1).statements.push_back(std::move(tmp_312_));
             }
             if (auto err = std::get<1>((*this).union_variant_1).struct_type.decode(r)) {
                 return err;
@@ -49474,14 +49547,14 @@ namespace brgen::nast::wire {
             if (!::futils::binary::read_num(r,std::get<6>((*this).union_variant_1).type_parameters_len ,true)) {
                 return ::futils::error::Error<>("decode: Node::type_parameters_len: read int failed",::futils::error::Category::lib);
             }
-            auto tmp_309_ = std::get<6>((*this).union_variant_1).type_parameters_len;
+            auto tmp_314_ = std::get<6>((*this).union_variant_1).type_parameters_len;
             std::get<6>((*this).union_variant_1).type_parameters.clear();
-            for (size_t  tmp_311_= 0; tmp_311_<tmp_309_; ++tmp_311_ ) {
-                Ref tmp_310_;
-                if (auto err = tmp_310_.decode(r)) {
+            for (size_t  tmp_316_= 0; tmp_316_<tmp_314_; ++tmp_316_ ) {
+                Ref tmp_315_;
+                if (auto err = tmp_315_.decode(r)) {
                     return err;
                 }
-                std::get<6>((*this).union_variant_1).type_parameters.push_back(std::move(tmp_310_));
+                std::get<6>((*this).union_variant_1).type_parameters.push_back(std::move(tmp_315_));
             }
         }
         else if (NodeKind::Function==(*this).node_kind) {
@@ -49500,14 +49573,14 @@ namespace brgen::nast::wire {
             if (!::futils::binary::read_num(r,std::get<7>((*this).union_variant_1).parameters_len ,true)) {
                 return ::futils::error::Error<>("decode: Node::parameters_len: read int failed",::futils::error::Category::lib);
             }
-            auto tmp_312_ = std::get<7>((*this).union_variant_1).parameters_len;
+            auto tmp_317_ = std::get<7>((*this).union_variant_1).parameters_len;
             std::get<7>((*this).union_variant_1).parameters.clear();
-            for (size_t  tmp_314_= 0; tmp_314_<tmp_312_; ++tmp_314_ ) {
-                Ref tmp_313_;
-                if (auto err = tmp_313_.decode(r)) {
+            for (size_t  tmp_319_= 0; tmp_319_<tmp_317_; ++tmp_319_ ) {
+                Ref tmp_318_;
+                if (auto err = tmp_318_.decode(r)) {
                     return err;
                 }
-                std::get<7>((*this).union_variant_1).parameters.push_back(std::move(tmp_313_));
+                std::get<7>((*this).union_variant_1).parameters.push_back(std::move(tmp_318_));
             }
             if (auto err = std::get<7>((*this).union_variant_1).return_type.decode(r)) {
                 return err;
@@ -49537,14 +49610,14 @@ namespace brgen::nast::wire {
             if (!::futils::binary::read_num(r,std::get<9>((*this).union_variant_1).blocks_len ,true)) {
                 return ::futils::error::Error<>("decode: Node::blocks_len: read int failed",::futils::error::Category::lib);
             }
-            auto tmp_315_ = std::get<9>((*this).union_variant_1).blocks_len;
+            auto tmp_320_ = std::get<9>((*this).union_variant_1).blocks_len;
             std::get<9>((*this).union_variant_1).blocks.clear();
-            for (size_t  tmp_317_= 0; tmp_317_<tmp_315_; ++tmp_317_ ) {
-                Ref tmp_316_;
-                if (auto err = tmp_316_.decode(r)) {
+            for (size_t  tmp_322_= 0; tmp_322_<tmp_320_; ++tmp_322_ ) {
+                Ref tmp_321_;
+                if (auto err = tmp_321_.decode(r)) {
                     return err;
                 }
-                std::get<9>((*this).union_variant_1).blocks.push_back(std::move(tmp_316_));
+                std::get<9>((*this).union_variant_1).blocks.push_back(std::move(tmp_321_));
             }
         }
         else if (NodeKind::Match==(*this).node_kind) {
@@ -49557,14 +49630,14 @@ namespace brgen::nast::wire {
             if (!::futils::binary::read_num(r,std::get<10>((*this).union_variant_1).blocks_len ,true)) {
                 return ::futils::error::Error<>("decode: Node::blocks_len: read int failed",::futils::error::Category::lib);
             }
-            auto tmp_318_ = std::get<10>((*this).union_variant_1).blocks_len;
+            auto tmp_323_ = std::get<10>((*this).union_variant_1).blocks_len;
             std::get<10>((*this).union_variant_1).blocks.clear();
-            for (size_t  tmp_320_= 0; tmp_320_<tmp_318_; ++tmp_320_ ) {
-                Ref tmp_319_;
-                if (auto err = tmp_319_.decode(r)) {
+            for (size_t  tmp_325_= 0; tmp_325_<tmp_323_; ++tmp_325_ ) {
+                Ref tmp_324_;
+                if (auto err = tmp_324_.decode(r)) {
                     return err;
                 }
-                std::get<10>((*this).union_variant_1).blocks.push_back(std::move(tmp_319_));
+                std::get<10>((*this).union_variant_1).blocks.push_back(std::move(tmp_324_));
             }
             if (auto err = std::get<10>((*this).union_variant_1).condition.decode(r)) {
                 return err;
@@ -49614,11 +49687,11 @@ namespace brgen::nast::wire {
             if (auto err = std::get<13>((*this).union_variant_1).value_ref.decode(r)) {
                 return err;
             }
-            std::uint8_t tmp_321_ = 0;
-            if (!::futils::binary::read_num(r,tmp_321_ ,true)) {
+            std::uint8_t tmp_326_ = 0;
+            if (!::futils::binary::read_num(r,tmp_326_ ,true)) {
                 return ::futils::error::Error<>("decode: Node::op_binary_op: read int failed",::futils::error::Category::lib);
             }
-            std::get<13>((*this).union_variant_1).op_binary_op = static_cast<BinaryOp>(tmp_321_);
+            std::get<13>((*this).union_variant_1).op_binary_op = static_cast<BinaryOp>(tmp_326_);
         }
         else if (NodeKind::VariableDefinition==(*this).node_kind) {
             if(!std::holds_alternative<union_struct_15>(union_variant_1)) {
@@ -49630,11 +49703,11 @@ namespace brgen::nast::wire {
             if (auto err = std::get<14>((*this).union_variant_1).value_ref.decode(r)) {
                 return err;
             }
-            std::uint8_t tmp_322_ = 0;
-            if (!::futils::binary::read_num(r,tmp_322_ ,true)) {
+            std::uint8_t tmp_327_ = 0;
+            if (!::futils::binary::read_num(r,tmp_327_ ,true)) {
                 return ::futils::error::Error<>("decode: Node::op_binary_op: read int failed",::futils::error::Category::lib);
             }
-            std::get<14>((*this).union_variant_1).op_binary_op = static_cast<BinaryOp>(tmp_322_);
+            std::get<14>((*this).union_variant_1).op_binary_op = static_cast<BinaryOp>(tmp_327_);
         }
         else if (NodeKind::Metadata==(*this).node_kind) {
             if(!std::holds_alternative<union_struct_16>(union_variant_1)) {
@@ -49776,11 +49849,11 @@ namespace brgen::nast::wire {
             if (auto err = std::get<26>((*this).union_variant_1).type.decode(r)) {
                 return err;
             }
-            std::uint8_t tmp_323_ = 0;
-            if (!::futils::binary::read_num(r,tmp_323_ ,true)) {
+            std::uint8_t tmp_328_ = 0;
+            if (!::futils::binary::read_num(r,tmp_328_ ,true)) {
                 return ::futils::error::Error<>("decode: Node::op_binary_op: read int failed",::futils::error::Category::lib);
             }
-            std::get<26>((*this).union_variant_1).op_binary_op = static_cast<BinaryOp>(tmp_323_);
+            std::get<26>((*this).union_variant_1).op_binary_op = static_cast<BinaryOp>(tmp_328_);
             if (auto err = std::get<26>((*this).union_variant_1).left.decode(r)) {
                 return err;
             }
@@ -49795,11 +49868,11 @@ namespace brgen::nast::wire {
             if (auto err = std::get<27>((*this).union_variant_1).type.decode(r)) {
                 return err;
             }
-            std::uint8_t tmp_324_ = 0;
-            if (!::futils::binary::read_num(r,tmp_324_ ,true)) {
+            std::uint8_t tmp_329_ = 0;
+            if (!::futils::binary::read_num(r,tmp_329_ ,true)) {
                 return ::futils::error::Error<>("decode: Node::op_unary_op: read int failed",::futils::error::Category::lib);
             }
-            std::get<27>((*this).union_variant_1).op_unary_op = static_cast<UnaryOp>(tmp_324_);
+            std::get<27>((*this).union_variant_1).op_unary_op = static_cast<UnaryOp>(tmp_329_);
             if (auto err = std::get<27>((*this).union_variant_1).target.decode(r)) {
                 return err;
             }
@@ -49886,14 +49959,14 @@ namespace brgen::nast::wire {
             if (!::futils::binary::read_num(r,std::get<34>((*this).union_variant_1).statements_len ,true)) {
                 return ::futils::error::Error<>("decode: Node::statements_len: read int failed",::futils::error::Category::lib);
             }
-            auto tmp_325_ = std::get<34>((*this).union_variant_1).statements_len;
+            auto tmp_330_ = std::get<34>((*this).union_variant_1).statements_len;
             std::get<34>((*this).union_variant_1).statements.clear();
-            for (size_t  tmp_327_= 0; tmp_327_<tmp_325_; ++tmp_327_ ) {
-                Ref tmp_326_;
-                if (auto err = tmp_326_.decode(r)) {
+            for (size_t  tmp_332_= 0; tmp_332_<tmp_330_; ++tmp_332_ ) {
+                Ref tmp_331_;
+                if (auto err = tmp_331_.decode(r)) {
                     return err;
                 }
-                std::get<34>((*this).union_variant_1).statements.push_back(std::move(tmp_326_));
+                std::get<34>((*this).union_variant_1).statements.push_back(std::move(tmp_331_));
             }
             if (auto err = std::get<34>((*this).union_variant_1).end_loc.decode(r)) {
                 return err;
@@ -49906,14 +49979,14 @@ namespace brgen::nast::wire {
             if (!::futils::binary::read_num(r,std::get<35>((*this).union_variant_1).arguments_list_len ,true)) {
                 return ::futils::error::Error<>("decode: Node::arguments_list_len: read int failed",::futils::error::Category::lib);
             }
-            auto tmp_328_ = std::get<35>((*this).union_variant_1).arguments_list_len;
+            auto tmp_333_ = std::get<35>((*this).union_variant_1).arguments_list_len;
             std::get<35>((*this).union_variant_1).arguments_list.clear();
-            for (size_t  tmp_330_= 0; tmp_330_<tmp_328_; ++tmp_330_ ) {
-                Ref tmp_329_;
-                if (auto err = tmp_329_.decode(r)) {
+            for (size_t  tmp_335_= 0; tmp_335_<tmp_333_; ++tmp_335_ ) {
+                Ref tmp_334_;
+                if (auto err = tmp_334_.decode(r)) {
                     return err;
                 }
-                std::get<35>((*this).union_variant_1).arguments_list.push_back(std::move(tmp_329_));
+                std::get<35>((*this).union_variant_1).arguments_list.push_back(std::move(tmp_334_));
             }
             if (auto err = std::get<35>((*this).union_variant_1).end_loc.decode(r)) {
                 return err;
@@ -49959,11 +50032,11 @@ namespace brgen::nast::wire {
             if (!::futils::binary::read_num(r,std::get<39>((*this).union_variant_1).is_signed ,true)) {
                 return ::futils::error::Error<>("decode: Node::is_signed: read int failed",::futils::error::Category::lib);
             }
-            std::uint8_t tmp_331_ = 0;
-            if (!::futils::binary::read_num(r,tmp_331_ ,true)) {
+            std::uint8_t tmp_336_ = 0;
+            if (!::futils::binary::read_num(r,tmp_336_ ,true)) {
                 return ::futils::error::Error<>("decode: Node::endian: read int failed",::futils::error::Category::lib);
             }
-            std::get<39>((*this).union_variant_1).endian = static_cast<Endian>(tmp_331_);
+            std::get<39>((*this).union_variant_1).endian = static_cast<Endian>(tmp_336_);
         }
         else if (NodeKind::IntLiteral==(*this).node_kind) {
             if(!std::holds_alternative<union_struct_41>(union_variant_1)) {
@@ -50033,11 +50106,11 @@ namespace brgen::nast::wire {
             if (auto err = std::get<45>((*this).union_variant_1).type.decode(r)) {
                 return err;
             }
-            std::uint8_t tmp_332_ = 0;
-            if (!::futils::binary::read_num(r,tmp_332_ ,true)) {
+            std::uint8_t tmp_337_ = 0;
+            if (!::futils::binary::read_num(r,tmp_337_ ,true)) {
                 return ::futils::error::Error<>("decode: Node::kind_special_literal_kind: read int failed",::futils::error::Category::lib);
             }
-            std::get<45>((*this).union_variant_1).kind_special_literal_kind = static_cast<SpecialLiteralKind>(tmp_332_);
+            std::get<45>((*this).union_variant_1).kind_special_literal_kind = static_cast<SpecialLiteralKind>(tmp_337_);
         }
         else if (NodeKind::Paren==(*this).node_kind) {
             if(!std::holds_alternative<union_struct_47>(union_variant_1)) {
@@ -50103,11 +50176,11 @@ namespace brgen::nast::wire {
             if (auto err = std::get<49>((*this).union_variant_1).end.decode(r)) {
                 return err;
             }
-            std::uint8_t tmp_333_ = 0;
-            if (!::futils::binary::read_num(r,tmp_333_ ,true)) {
+            std::uint8_t tmp_338_ = 0;
+            if (!::futils::binary::read_num(r,tmp_338_ ,true)) {
                 return ::futils::error::Error<>("decode: Node::op_binary_op: read int failed",::futils::error::Category::lib);
             }
-            std::get<49>((*this).union_variant_1).op_binary_op = static_cast<BinaryOp>(tmp_333_);
+            std::get<49>((*this).union_variant_1).op_binary_op = static_cast<BinaryOp>(tmp_338_);
         }
         else if (NodeKind::BadExpr==(*this).node_kind) {
             if(!std::holds_alternative<union_struct_51>(union_variant_1)) {
@@ -50141,11 +50214,11 @@ namespace brgen::nast::wire {
             if (!::futils::binary::read_num(r,std::get<52>((*this).union_variant_1).bit_size ,true)) {
                 return ::futils::error::Error<>("decode: Node::bit_size: read int failed",::futils::error::Category::lib);
             }
-            std::uint8_t tmp_334_ = 0;
-            if (!::futils::binary::read_num(r,tmp_334_ ,true)) {
+            std::uint8_t tmp_339_ = 0;
+            if (!::futils::binary::read_num(r,tmp_339_ ,true)) {
                 return ::futils::error::Error<>("decode: Node::endian: read int failed",::futils::error::Category::lib);
             }
-            std::get<52>((*this).union_variant_1).endian = static_cast<Endian>(tmp_334_);
+            std::get<52>((*this).union_variant_1).endian = static_cast<Endian>(tmp_339_);
         }
         else if (NodeKind::BoolType==(*this).node_kind) {
             if(!std::holds_alternative<union_struct_54>(union_variant_1)) {
@@ -50259,11 +50332,11 @@ namespace brgen::nast::wire {
             if (!::futils::binary::read_num(r,std::get<62>((*this).union_variant_1).is_explicit ,true)) {
                 return ::futils::error::Error<>("decode: Node::is_explicit: read int failed",::futils::error::Category::lib);
             }
-            std::uint8_t tmp_335_ = 0;
-            if (!::futils::binary::read_num(r,tmp_335_ ,true)) {
+            std::uint8_t tmp_340_ = 0;
+            if (!::futils::binary::read_num(r,tmp_340_ ,true)) {
                 return ::futils::error::Error<>("decode: Node::kind_special_literal_kind: read int failed",::futils::error::Category::lib);
             }
-            std::get<62>((*this).union_variant_1).kind_special_literal_kind = static_cast<SpecialLiteralKind>(tmp_335_);
+            std::get<62>((*this).union_variant_1).kind_special_literal_kind = static_cast<SpecialLiteralKind>(tmp_340_);
             if (auto err = std::get<62>((*this).union_variant_1).length.decode(r)) {
                 return err;
             }
@@ -50281,14 +50354,14 @@ namespace brgen::nast::wire {
             if (!::futils::binary::read_num(r,std::get<63>((*this).union_variant_1).parameters_len ,true)) {
                 return ::futils::error::Error<>("decode: Node::parameters_len: read int failed",::futils::error::Category::lib);
             }
-            auto tmp_336_ = std::get<63>((*this).union_variant_1).parameters_len;
+            auto tmp_341_ = std::get<63>((*this).union_variant_1).parameters_len;
             std::get<63>((*this).union_variant_1).parameters.clear();
-            for (size_t  tmp_338_= 0; tmp_338_<tmp_336_; ++tmp_338_ ) {
-                Ref tmp_337_;
-                if (auto err = tmp_337_.decode(r)) {
+            for (size_t  tmp_343_= 0; tmp_343_<tmp_341_; ++tmp_343_ ) {
+                Ref tmp_342_;
+                if (auto err = tmp_342_.decode(r)) {
                     return err;
                 }
-                std::get<63>((*this).union_variant_1).parameters.push_back(std::move(tmp_337_));
+                std::get<63>((*this).union_variant_1).parameters.push_back(std::move(tmp_342_));
             }
         }
         else if (NodeKind::StructType==(*this).node_kind) {
@@ -50326,14 +50399,14 @@ namespace brgen::nast::wire {
             if (!::futils::binary::read_num(r,std::get<66>((*this).union_variant_1).candidates_len ,true)) {
                 return ::futils::error::Error<>("decode: Node::candidates_len: read int failed",::futils::error::Category::lib);
             }
-            auto tmp_339_ = std::get<66>((*this).union_variant_1).candidates_len;
+            auto tmp_344_ = std::get<66>((*this).union_variant_1).candidates_len;
             std::get<66>((*this).union_variant_1).candidates.clear();
-            for (size_t  tmp_341_= 0; tmp_341_<tmp_339_; ++tmp_341_ ) {
-                Ref tmp_340_;
-                if (auto err = tmp_340_.decode(r)) {
+            for (size_t  tmp_346_= 0; tmp_346_<tmp_344_; ++tmp_346_ ) {
+                Ref tmp_345_;
+                if (auto err = tmp_345_.decode(r)) {
                     return err;
                 }
-                std::get<66>((*this).union_variant_1).candidates.push_back(std::move(tmp_340_));
+                std::get<66>((*this).union_variant_1).candidates.push_back(std::move(tmp_345_));
             }
         }
         else if (NodeKind::StructUnionCandidate==(*this).node_kind) {
@@ -50360,14 +50433,14 @@ namespace brgen::nast::wire {
             if (!::futils::binary::read_num(r,std::get<68>((*this).union_variant_1).candidates_len ,true)) {
                 return ::futils::error::Error<>("decode: Node::candidates_len: read int failed",::futils::error::Category::lib);
             }
-            auto tmp_342_ = std::get<68>((*this).union_variant_1).candidates_len;
+            auto tmp_347_ = std::get<68>((*this).union_variant_1).candidates_len;
             std::get<68>((*this).union_variant_1).candidates.clear();
-            for (size_t  tmp_344_= 0; tmp_344_<tmp_342_; ++tmp_344_ ) {
-                Ref tmp_343_;
-                if (auto err = tmp_343_.decode(r)) {
+            for (size_t  tmp_349_= 0; tmp_349_<tmp_347_; ++tmp_349_ ) {
+                Ref tmp_348_;
+                if (auto err = tmp_348_.decode(r)) {
                     return err;
                 }
-                std::get<68>((*this).union_variant_1).candidates.push_back(std::move(tmp_343_));
+                std::get<68>((*this).union_variant_1).candidates.push_back(std::move(tmp_348_));
             }
             if (auto err = std::get<68>((*this).union_variant_1).base_type.decode(r)) {
                 return err;
@@ -50381,14 +50454,14 @@ namespace brgen::nast::wire {
             if (!::futils::binary::read_num(r,std::get<68>((*this).union_variant_1).member_candidates_len ,true)) {
                 return ::futils::error::Error<>("decode: Node::member_candidates_len: read int failed",::futils::error::Category::lib);
             }
-            auto tmp_345_ = std::get<68>((*this).union_variant_1).member_candidates_len;
+            auto tmp_350_ = std::get<68>((*this).union_variant_1).member_candidates_len;
             std::get<68>((*this).union_variant_1).member_candidates.clear();
-            for (size_t  tmp_347_= 0; tmp_347_<tmp_345_; ++tmp_347_ ) {
-                Ref tmp_346_;
-                if (auto err = tmp_346_.decode(r)) {
+            for (size_t  tmp_352_= 0; tmp_352_<tmp_350_; ++tmp_352_ ) {
+                Ref tmp_351_;
+                if (auto err = tmp_351_.decode(r)) {
                     return err;
                 }
-                std::get<68>((*this).union_variant_1).member_candidates.push_back(std::move(tmp_346_));
+                std::get<68>((*this).union_variant_1).member_candidates.push_back(std::move(tmp_351_));
             }
         }
         else if (NodeKind::RangeType==(*this).node_kind) {
@@ -50448,14 +50521,14 @@ namespace brgen::nast::wire {
             if (!::futils::binary::read_num(r,std::get<73>((*this).union_variant_1).type_arguments_len ,true)) {
                 return ::futils::error::Error<>("decode: Node::type_arguments_len: read int failed",::futils::error::Category::lib);
             }
-            auto tmp_348_ = std::get<73>((*this).union_variant_1).type_arguments_len;
+            auto tmp_353_ = std::get<73>((*this).union_variant_1).type_arguments_len;
             std::get<73>((*this).union_variant_1).type_arguments.clear();
-            for (size_t  tmp_350_= 0; tmp_350_<tmp_348_; ++tmp_350_ ) {
-                Ref tmp_349_;
-                if (auto err = tmp_349_.decode(r)) {
+            for (size_t  tmp_355_= 0; tmp_355_<tmp_353_; ++tmp_355_ ) {
+                Ref tmp_354_;
+                if (auto err = tmp_354_.decode(r)) {
                     return err;
                 }
-                std::get<73>((*this).union_variant_1).type_arguments.push_back(std::move(tmp_349_));
+                std::get<73>((*this).union_variant_1).type_arguments.push_back(std::move(tmp_354_));
             }
         }
         else if (NodeKind::MatchBranch==(*this).node_kind) {
@@ -50526,14 +50599,14 @@ namespace brgen::nast::wire {
             if (!::futils::binary::read_num(r,std::get<79>((*this).union_variant_1).members_len ,true)) {
                 return ::futils::error::Error<>("decode: Node::members_len: read int failed",::futils::error::Category::lib);
             }
-            auto tmp_351_ = std::get<79>((*this).union_variant_1).members_len;
+            auto tmp_356_ = std::get<79>((*this).union_variant_1).members_len;
             std::get<79>((*this).union_variant_1).members.clear();
-            for (size_t  tmp_353_= 0; tmp_353_<tmp_351_; ++tmp_353_ ) {
-                Ref tmp_352_;
-                if (auto err = tmp_352_.decode(r)) {
+            for (size_t  tmp_358_= 0; tmp_358_<tmp_356_; ++tmp_358_ ) {
+                Ref tmp_357_;
+                if (auto err = tmp_357_.decode(r)) {
                     return err;
                 }
-                std::get<79>((*this).union_variant_1).members.push_back(std::move(tmp_352_));
+                std::get<79>((*this).union_variant_1).members.push_back(std::move(tmp_357_));
             }
             if (auto err = std::get<79>((*this).union_variant_1).enum_type.decode(r)) {
                 return err;
@@ -50625,14 +50698,14 @@ namespace brgen::nast::wire {
             if (!::futils::binary::read_num(r,std::get<85>((*this).union_variant_1).conds_len ,true)) {
                 return ::futils::error::Error<>("decode: Node::conds_len: read int failed",::futils::error::Category::lib);
             }
-            auto tmp_354_ = std::get<85>((*this).union_variant_1).conds_len;
+            auto tmp_359_ = std::get<85>((*this).union_variant_1).conds_len;
             std::get<85>((*this).union_variant_1).conds.clear();
-            for (size_t  tmp_356_= 0; tmp_356_<tmp_354_; ++tmp_356_ ) {
-                Ref tmp_355_;
-                if (auto err = tmp_355_.decode(r)) {
+            for (size_t  tmp_361_= 0; tmp_361_<tmp_359_; ++tmp_361_ ) {
+                Ref tmp_360_;
+                if (auto err = tmp_360_.decode(r)) {
                     return err;
                 }
-                std::get<85>((*this).union_variant_1).conds.push_back(std::move(tmp_355_));
+                std::get<85>((*this).union_variant_1).conds.push_back(std::move(tmp_360_));
             }
         }
         else if (NodeKind::Import==(*this).node_kind) {
@@ -50652,8 +50725,8 @@ namespace brgen::nast::wire {
         if (!w.write(::futils::view::rvec("NAST", 4))) {
             return ::futils::error::Error<>("encode: NastModule::magic: write string failed; \"NAST\"",::futils::error::Category::lib);
         }
-        if (0x6a06415e != (*this).layout) {
-            return ::futils::error::Error<>("encode: NastModule::layout: field value is not equal to 0x6a06415e",::futils::error::Category::lib);
+        if (0x14da51a9 != (*this).layout) {
+            return ::futils::error::Error<>("encode: NastModule::layout: field value is not equal to 0x14da51a9",::futils::error::Category::lib);
         }
         if (!::futils::binary::write_num(w,static_cast<std::uint32_t>((*this).layout) ,true)) {
             return ::futils::error::Error<>("encode: NastModule::layout: write std::uint32_t failed",::futils::error::Category::lib);
@@ -50661,24 +50734,24 @@ namespace brgen::nast::wire {
         if (!::futils::binary::write_num(w,static_cast<std::uint32_t>((*this).strings_len) ,true)) {
             return ::futils::error::Error<>("encode: NastModule::strings_len: write std::uint32_t failed",::futils::error::Category::lib);
         }
-        auto tmp_357_ = (*this).strings_len;
-        if (tmp_357_!=(*this).strings.size()) {
-            return ::futils::error::Error<>("encode: NastModule::strings: dynamic length is not compatible with its length; tmp_357_!=(*this).strings.size()",::futils::error::Category::lib);
+        auto tmp_362_ = (*this).strings_len;
+        if (tmp_362_!=(*this).strings.size()) {
+            return ::futils::error::Error<>("encode: NastModule::strings: dynamic length is not compatible with its length; tmp_362_!=(*this).strings.size()",::futils::error::Category::lib);
         }
-        for (auto& tmp_358_ : (*this).strings) {
-            if (auto err = tmp_358_.encode(w)) {
+        for (auto& tmp_363_ : (*this).strings) {
+            if (auto err = tmp_363_.encode(w)) {
                 return err;
             }
         }
         if (!::futils::binary::write_num(w,static_cast<std::uint32_t>((*this).nodes_len) ,true)) {
             return ::futils::error::Error<>("encode: NastModule::nodes_len: write std::uint32_t failed",::futils::error::Category::lib);
         }
-        auto tmp_359_ = (*this).nodes_len;
-        if (tmp_359_!=(*this).nodes.size()) {
-            return ::futils::error::Error<>("encode: NastModule::nodes: dynamic length is not compatible with its length; tmp_359_!=(*this).nodes.size()",::futils::error::Category::lib);
+        auto tmp_364_ = (*this).nodes_len;
+        if (tmp_364_!=(*this).nodes.size()) {
+            return ::futils::error::Error<>("encode: NastModule::nodes: dynamic length is not compatible with its length; tmp_364_!=(*this).nodes.size()",::futils::error::Category::lib);
         }
-        for (auto& tmp_360_ : (*this).nodes) {
-            if (auto err = tmp_360_.encode(w)) {
+        for (auto& tmp_365_ : (*this).nodes) {
+            if (auto err = tmp_365_.encode(w)) {
                 return err;
             }
         }
@@ -50718,6 +50791,9 @@ namespace brgen::nast::wire {
         if (auto err = (*this).field_endian.encode(w)) {
             return err;
         }
+        if (auto err = (*this).stream_field.encode(w)) {
+            return err;
+        }
         if (auto err = (*this).lowered_available.encode(w)) {
             return err;
         }
@@ -50745,42 +50821,42 @@ namespace brgen::nast::wire {
         return ::futils::error::Error<>();
     }
     inline ::futils::error::Error<> NastModule::decode(::futils::binary::reader& r) {
-        ::futils::view::rvec tmp_361_ = {};
-        if (!r.read_direct(tmp_361_, 4)) {
+        ::futils::view::rvec tmp_366_ = {};
+        if (!r.read_direct(tmp_366_, 4)) {
             return ::futils::error::Error<>("decode: NastModule::magic: read string failed",::futils::error::Category::lib);
         }
-        if (tmp_361_ != ::futils::view::rvec("NAST",4)) {
+        if (tmp_366_ != ::futils::view::rvec("NAST",4)) {
             return ::futils::error::Error<>("decode: NastModule::magic: read string failed; not match to \"NAST\"",::futils::error::Category::lib);
         }
         if (!::futils::binary::read_num(r,(*this).layout ,true)) {
             return ::futils::error::Error<>("decode: NastModule::layout: read int failed",::futils::error::Category::lib);
         }
-        if ((*this).layout != 0x6a06415e) {
-            return ::futils::error::Error<>("decode: NastModule::layout: field value is not equal to 0x6a06415e",::futils::error::Category::lib);
+        if ((*this).layout != 0x14da51a9) {
+            return ::futils::error::Error<>("decode: NastModule::layout: field value is not equal to 0x14da51a9",::futils::error::Category::lib);
         }
         if (!::futils::binary::read_num(r,(*this).strings_len ,true)) {
             return ::futils::error::Error<>("decode: NastModule::strings_len: read int failed",::futils::error::Category::lib);
         }
-        auto tmp_362_ = (*this).strings_len;
+        auto tmp_367_ = (*this).strings_len;
         (*this).strings.clear();
-        for (size_t  tmp_364_= 0; tmp_364_<tmp_362_; ++tmp_364_ ) {
-            StringEntry tmp_363_;
-            if (auto err = tmp_363_.decode(r)) {
+        for (size_t  tmp_369_= 0; tmp_369_<tmp_367_; ++tmp_369_ ) {
+            StringEntry tmp_368_;
+            if (auto err = tmp_368_.decode(r)) {
                 return err;
             }
-            (*this).strings.push_back(std::move(tmp_363_));
+            (*this).strings.push_back(std::move(tmp_368_));
         }
         if (!::futils::binary::read_num(r,(*this).nodes_len ,true)) {
             return ::futils::error::Error<>("decode: NastModule::nodes_len: read int failed",::futils::error::Category::lib);
         }
-        auto tmp_365_ = (*this).nodes_len;
+        auto tmp_370_ = (*this).nodes_len;
         (*this).nodes.clear();
-        for (size_t  tmp_367_= 0; tmp_367_<tmp_365_; ++tmp_367_ ) {
-            Node tmp_366_;
-            if (auto err = tmp_366_.decode(r)) {
+        for (size_t  tmp_372_= 0; tmp_372_<tmp_370_; ++tmp_372_ ) {
+            Node tmp_371_;
+            if (auto err = tmp_371_.decode(r)) {
                 return err;
             }
-            (*this).nodes.push_back(std::move(tmp_366_));
+            (*this).nodes.push_back(std::move(tmp_371_));
         }
         if (auto err = (*this).root.decode(r)) {
             return err;
@@ -50816,6 +50892,9 @@ namespace brgen::nast::wire {
             return err;
         }
         if (auto err = (*this).field_endian.decode(r)) {
+            return err;
+        }
+        if (auto err = (*this).stream_field.decode(r)) {
             return err;
         }
         if (auto err = (*this).lowered_available.decode(r)) {

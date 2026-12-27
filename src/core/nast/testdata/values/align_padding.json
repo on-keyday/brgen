@@ -1,0 +1,9 @@
+[
+    ["AlignPadding", "00aabbcc07", {"n": 0, "data": "", "pad": "aabbcc", "end": 7}],
+    ["AlignPadding", "01aabbcc07", {"n": 1, "data": "aa", "pad": "bbcc", "end": 7}],
+    ["AlignPadding", "02aabbcc07", {"n": 2, "data": "aabb", "pad": "cc", "end": 7}],
+    ["AlignPadding", "03aabbcc07", {"n": 3, "data": "aabbcc", "pad": "", "end": 7}],
+    ["AlignPadding", "01aabb", null],
+    ["AlignUnnamed", "01aa0007", {"n": 1, "data": "aa", "end": 7}],
+    ["AlignUnnamed", "02aabb07", {"n": 2, "data": "aabb", "end": 7}]
+]

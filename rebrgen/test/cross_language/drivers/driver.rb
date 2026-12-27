@@ -108,13 +108,16 @@ end
 
 generated, cases, start = ARGV[0], ARGV[1], Integer(ARGV[2])
 load generated
+# a format named like a class of Ruby (String, Set, Integer, ...) has another name in the generated code
+info = File.join(File.dirname(generated), "test_info.json")
+names = File.exist?(info) ? (JSON.parse(File.read(info))["type_names"] || {}) : {}
 $stdout.sync = true
 classes = {}
 File.foreach(cases).with_index do |line, i|
   next if i < start
   fmt, hexa = line.chomp.split("\t", 2)
   hexa ||= ""
-  cls = (classes[fmt] ||= Object.const_get(fmt.gsub(".", "::")))
+  cls = (classes[fmt] ||= Object.const_get(fmt.split(".").map { |part| names.fetch(part, part) }.join("::")))
   res = run(cls, [hexa].pack("H*"))
   res["i"] = i
   puts JSON.generate(res)

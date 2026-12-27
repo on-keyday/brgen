@@ -68,6 +68,8 @@ namespace brgen::nast::bind {
         void walk_format(Node<Body> body);
         void walk_statement(Node<Statement> s);
         void apply(Node<Field> f);
+        // 文 s の式の中の input.get(T) と output.put(v) に、今の順を持つ field を付ける。
+        void apply_stream_calls(Node<Statement> s);
         bool set_from(Node<SpecifyOrder> order);
     };
 

@@ -296,6 +296,19 @@
             "description": "Byte order and bit order in effect where this field is read or written"
         },
         {
+            "name": "StreamField",
+            "over": "Call",
+            "storage": "sparse",
+            "fields": [
+                {
+                    "name": "field",
+                    "type": "Node<Field>",
+                    "description": "A field without a name that has the type of the value, and its own FieldEndian. It is not in any body"
+                }
+            ],
+            "description": "Set on input.get(T) and output.put(v) of a number or an enum that is wider than a byte (or a float or an enum). The value is read and written like this field"
+        },
+        {
             "name": "LoweredAvailable",
             "over": "Available",
             "storage": "sparse",

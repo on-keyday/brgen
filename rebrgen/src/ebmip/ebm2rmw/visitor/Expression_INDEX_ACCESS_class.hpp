@@ -52,5 +52,6 @@ DEFINE_VISITOR(Expression_INDEX_ACCESS) {
     layout_scratch.offset(element_layout.size);
     layout_scratch.size(base_kind ? size_t(*base_kind) : size_t(ebm::TypeKind::ARRAY));
     ctx.config().env.add_instruction(instr, str_repr, layout_scratch.scratch.as_value(), ctx.type);
+    MAYBE_VOID(object, load_recursive_object(ictx, ctx.type, str_repr));
     return Result{.str_repr = str_repr};
 }

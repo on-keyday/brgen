@@ -1,0 +1,65 @@
+# A loop in the body of a format calculates with local variables. It reads and writes nothing.
+input.endian = config.endian.big
+
+format LoopInFormat:
+    n :u8
+    data :[n]u8
+    t := u16(0)
+    for i := u8(0); i < n; i += 1:
+        if data[i] == 0xff:
+            break
+        t += u16(data[i])
+    for x in data:
+        if x == 0:
+            continue
+        t += 1
+    for i in 3:
+        t += u16(i)
+    for t > 500:
+        t -= 500
+    sum :u16
+    sum == t
+
+format LoopInArm:
+    kind :u8
+    if kind == 1:
+        a :[2]u8
+        t := u8(0)
+        for i := u8(1); i < 3; i += 1:
+            t += a[i - 1]
+        t == 5
+    last :u8
+
+# The element does not exist: the read of the value fails.
+format LoopOutOfRange:
+    n :u8
+    data :[2]u8
+    t := u8(0)
+    for i := u8(0); i < n; i += 1:
+        t |= data[i]
+    last :u8
+
+# A field that is only in a branch, read in a loop.
+format LoopReadsArm:
+    kind :u8
+    if kind == 1:
+        v :u8
+    t := u8(0)
+    for i in 2:
+        t += v
+    last :u8
+    last == t
+
+format LoopInOwnFn:
+    n :u8
+    sum :u16
+    fn decode():
+        n = input.get()
+        t := u16(0)
+        for i := u8(0); i < n; i += 1:
+            t += u16(i) * 2
+        sum = input.get(u16)
+        sum == t
+    fn encode():
+        output.put(n)
+        output.put(sum)

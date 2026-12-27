@@ -246,7 +246,8 @@ class Ruby(Language):
     name = "ruby"
 
     def build(self, ebm, dir, formats):
-        self.generate(ebm, dir / "generated.rb")
+        # test_info.json has the names that the generator gave to the formats (the driver reads it)
+        self.generate(ebm, dir / "generated.rb", [*self.flags, "--test-info", dir / "test_info.json"])
         call(["ruby", "-c", dir / "generated.rb"])  # a syntax error is a problem of the build
         return {"ruby": ["ruby", DRIVERS / "driver.rb", dir / "generated.rb"]}
 
@@ -273,7 +274,7 @@ class Php(Language):
         self.php = shutil.which("php") or os.environ.get("PHP") or "php"
 
     def build(self, ebm, dir, formats):
-        self.generate(ebm, dir / "generated.php")
+        self.generate(ebm, dir / "generated.php", [*self.flags, "--test-info", dir / "test_info.json"])
         call([self.php, "-l", dir / "generated.php"])
         return {"php": [self.php, DRIVERS / "driver.php", dir / "generated.php"]}
 

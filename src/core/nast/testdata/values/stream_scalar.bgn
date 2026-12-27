@@ -1,0 +1,62 @@
+# input.get(T) and output.put(v) of numbers, enums and floating point values that are not a plain byte.
+# The order is the one in effect where the call is written.
+input.endian = config.endian.big
+
+enum StreamKind:
+    :u16
+    first = 1
+    second = 0x0203
+
+format StreamScalar:
+    little :u8
+    a :u16
+    b :u32
+    c :u64
+    d :i16
+    e :u32
+    f :u24
+    g :u8
+    kind :StreamKind
+    x :f32
+    words :[2]u32
+    run :u16
+
+    fn decode():
+        little = input.get()
+        a = input.get(u16)
+        if a == 0x0102:
+            input.endian = config.endian.little
+            b = input.get(u32)
+        else:
+            b = input.get(u32)
+        c = input.get(u64)
+        d = input.get(i16)
+        e = input.get(ul32)
+        f = input.get(u24)
+        g = input.get(u8)
+        kind = input.get(StreamKind)
+        x = input.get(f32)
+        for i in 2:
+            words[i] = input.get(u32)
+        input.endian = little == 1 ? config.endian.little : config.endian.big
+        run = input.get(u16)
+
+    fn encode():
+        output.put(little)
+        output.put(a)
+        if a == 0x0102:
+            input.endian = config.endian.little
+            output.put(b)
+        else:
+            output.put(b)
+        output.put(c)
+        output.put(d)
+        output.put(ul32(e))
+        output.put(f)
+        output.put(g)
+        output.put(kind)
+        output.put(x)
+        for i in 2:
+            output.put(words[i])
+        input.endian = little == 1 ? config.endian.little : config.endian.big
+        output.put(run)

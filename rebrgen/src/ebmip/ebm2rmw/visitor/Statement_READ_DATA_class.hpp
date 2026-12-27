@@ -128,5 +128,6 @@ DEFINE_VISITOR(Statement_READ_DATA) {
         ctx.config().env.add_instruction(instr, str_repr, read_target);
         return Result{.str_repr = str_repr};
     }
+    MAYBE_VOID(whole_bytes, check_whole_bytes_io(ctx, ctx.read_data.size, ctx.read_data.field, "read"));
     return ebmgen::unexpect_error("READ_DATA only supports byte array type in this implementation");
 }

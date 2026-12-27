@@ -26,6 +26,8 @@
 /*DO NOT EDIT ABOVE SECTION MANUALLY*/
 
 #include "../codegen.hpp"
+#include "inst.hpp"
+#include "int_type.hpp"
 DEFINE_VISITOR(Statement_SUB_BYTE_RANGE) {
     using namespace CODEGEN_NAMESPACE;
 
@@ -54,14 +56,22 @@ DEFINE_VISITOR(Statement_SUB_BYTE_RANGE) {
         // seek_bytes: stack order — offset pushed first, length on top
         MAYBE(offset_expr, ctx.sub_byte_range.offset());
         MAYBE(off_res, ctx.visit(offset_expr));
-        MAYBE(length_expr, ctx.sub_byte_range.length());
-        MAYBE(len_res, ctx.visit(length_expr));
+        extend_sign(ctx, offset_expr);
+        const bool to_end = is_input && ebmcodegen::util::is_subrange_to_end(ctx, ctx.sub_byte_range);
+        Result len_res{.str_repr = ".."};
+        if (!to_end) {
+            MAYBE(length_expr, ctx.sub_byte_range.length());
+            MAYBE(length, ctx.visit(length_expr));
+            extend_sign(ctx, length_expr);
+            len_res = std::move(length);
+        }
 
         ebm::Instruction push_instr;
         push_instr.op = is_input ? ebm::OpCode::PUSH_SEEK_SUB_INPUT : ebm::OpCode::PUSH_SUB_OUTPUT;
         ctx.config().env.add_instruction(push_instr,
             std::format("push_seek_sub_{}({}, {}) {{",
-                is_input ? "input" : "output", off_res.str_repr, len_res.str_repr));
+                is_input ? "input" : "output", off_res.str_repr, len_res.str_repr),
+            to_end ? seek_to_end : 0);
 
         MAYBE(io_res, ctx.visit(ctx.sub_byte_range.io_statement));
 

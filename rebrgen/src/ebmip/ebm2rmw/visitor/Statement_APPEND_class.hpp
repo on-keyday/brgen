@@ -32,6 +32,11 @@ DEFINE_VISITOR(Statement_APPEND) {
     MAYBE(element_type, ctx.get_field<"type.element_type">(ctx.target));
     InitialContext ictx{.visitor = ctx.visitor};
     MAYBE(element_layout, analyze_layout(ictx, element_type));
-    ctx.config().env.add_instruction({.op = ebm::OpCode::VECTOR_PUSH}, std::format("{}.append({})", target.str_repr, value.str_repr), element_layout.size, element_type);
+    std::uint64_t scratch = element_layout.size;
+    if (is_recursive_struct(ctx, element_type)) {
+        MAYBE(size, object_size(ictx, element_type));
+        scratch = recursive_object_flag | size;
+    }
+    ctx.config().env.add_instruction({.op = ebm::OpCode::VECTOR_PUSH}, std::format("{}.append({})", target.str_repr, value.str_repr), scratch, element_type);
     return {};
 }

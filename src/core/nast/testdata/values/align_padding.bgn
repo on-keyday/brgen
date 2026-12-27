@@ -1,0 +1,13 @@
+# The field of a padding holds the bytes that were read, not the longest padding there can be.
+format AlignPadding:
+    n :u8
+    data :[n]u8
+    pad :[..]u8(input.align = 32)
+    end :u8
+
+# The unit is not a power of 2, and the padding has no name.
+format AlignUnnamed:
+    n :u8
+    data :[n]u8
+    :[..]u8(input.align = 24)
+    end :u8

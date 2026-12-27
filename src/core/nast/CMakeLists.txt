@@ -401,6 +401,9 @@ if(NAST_GO)
     add_test(NAME nast2go_values
              COMMAND Python3::Interpreter ${NAST_DIR}/test/values_test.py go $<TARGET_FILE:nast2go>
                      ${NAST_DIR}/testdata/values)
+    add_test(NAME nast2go_align_padding
+             COMMAND Python3::Interpreter ${NAST_DIR}/test/align_padding_test.py go $<TARGET_FILE:nast2go>
+                     ${NAST_DIR}/testdata/values/align_padding.bgn)
     add_test(NAME nast2go_trailing_border
              COMMAND Python3::Interpreter ${NAST_DIR}/test/trailing_border_test.py go $<TARGET_FILE:nast2go>
                      ${NAST_DIR}/testdata/values/trailing_repeat.bgn)
@@ -445,6 +448,9 @@ if(NAST_NODE)
     add_test(NAME nast2ts_values
              COMMAND Python3::Interpreter ${NAST_DIR}/test/values_test.py ts $<TARGET_FILE:nast2ts>
                      ${NAST_DIR}/testdata/values)
+    add_test(NAME nast2ts_align_padding
+             COMMAND Python3::Interpreter ${NAST_DIR}/test/align_padding_test.py ts $<TARGET_FILE:nast2ts>
+                     ${NAST_DIR}/testdata/values/align_padding.bgn)
     add_test(NAME nast2ts_trailing_border
              COMMAND Python3::Interpreter ${NAST_DIR}/test/trailing_border_test.py ts $<TARGET_FILE:nast2ts>
                      ${NAST_DIR}/testdata/values/trailing_repeat.bgn)

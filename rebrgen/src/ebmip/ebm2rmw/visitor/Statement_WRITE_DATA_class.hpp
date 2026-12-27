@@ -97,5 +97,6 @@ DEFINE_VISITOR(Statement_WRITE_DATA) {
         ctx.config().env.add_instruction(instr, str_repr, layout_scratch.scratch.as_value());
         return Result{.str_repr = str_repr};
     }
+    MAYBE_VOID(whole_bytes, check_whole_bytes_io(ctx, ctx.write_data.size, ctx.write_data.field, "write"));
     return ebmgen::unexpect_error("WRITE_DATA only supports byte array type in this implementation");
 }

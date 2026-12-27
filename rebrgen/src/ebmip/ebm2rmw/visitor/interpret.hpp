@@ -57,7 +57,21 @@ namespace ebm2rmw {
         return {};
     }
 
-    inline void print_layout(InitialContext& ctx, TmpCodeWriter& w, ObjectRef ref, BytesArena* arena = nullptr, const ObjectRef* parent = nullptr, const VariantEvalFn& variant_eval = nullptr) {
+    inline void print_layout(InitialContext& ctx, TmpCodeWriter& w, ObjectRef ref, BytesArena* arena = nullptr, const ObjectRef* parent = nullptr, const VariantEvalFn& variant_eval = nullptr);
+
+    // the place of an object of a format that contains itself
+    inline void print_recursive_object(InitialContext& ctx, TmpCodeWriter& w, ObjectRef place, BytesArena* arena, const VariantEvalFn& variant_eval) {
+        auto slot = decode_uint64(place);
+        if (!slot) {
+            return;
+        }
+        w.write("slot=", std::to_string(*slot), " ");
+        if (arena && *slot > 0 && *slot <= arena->size()) {
+            print_layout(ctx, w, ObjectRef{place.type, futils::view::wvec((*arena)[*slot - 1])}, arena, nullptr, variant_eval);
+        }
+    }
+
+    inline void print_layout(InitialContext& ctx, TmpCodeWriter& w, ObjectRef ref, BytesArena* arena, const ObjectRef* parent, const VariantEvalFn& variant_eval) {
         LayoutAccess access(ctx);
         if (auto detail = access.get_struct_layout_detail(ref.type)) {
             w.writeln("<object of type ", ctx.identifier(detail->struct_ref), "> {");
@@ -75,6 +89,9 @@ namespace ebm2rmw {
                         w.write("size=", std::to_string(res->raw_object.size()), " ");
                         if (type_kind == ebm::TypeKind::STRUCT || type_kind == ebm::TypeKind::STRUCT_UNION) {
                             print_layout(ctx, w, *res, arena, &ref, variant_eval);
+                        }
+                        else if (type_kind == ebm::TypeKind::RECURSIVE_STRUCT) {
+                            print_recursive_object(ctx, w, *res, arena, variant_eval);
                         }
                         else if (type_kind == ebm::TypeKind::VARIANT) {
                             auto variant_desc = ctx.get_field<"variant_desc">(field.type.type);
@@ -95,7 +112,12 @@ namespace ebm2rmw {
                                             for (size_t ei = 0; ei < count; ei++) {
                                                 w.write("[", std::to_string(ei), "]: ");
                                                 auto elem_raw = futils::view::wvec(byte_array).substr(ei * elem_layout->size, elem_layout->size);
-                                                print_layout(ctx, w, ObjectRef{elem_layout->type, elem_raw}, arena, nullptr, variant_eval);
+                                                if (is_recursive_struct(ctx, elem_layout->type)) {
+                                                    print_recursive_object(ctx, w, ObjectRef{elem_layout->type, elem_raw}, arena, variant_eval);
+                                                }
+                                                else {
+                                                    print_layout(ctx, w, ObjectRef{elem_layout->type, elem_raw}, arena, nullptr, variant_eval);
+                                                }
                                                 w.writeln();
                                             }
                                             w.write("]");
@@ -354,6 +376,21 @@ namespace ebm2rmw {
             bytes_arena_usage += element_size;
             auto elem_place = futils::view::wvec(bytes_arena[actual_index]).substr(bytes_arena[actual_index].size() - element_size, element_size);
             return ObjectRef(element_type, elem_place);
+        }
+
+        // The object that the place refers to; made with zeros when there is none yet
+        ebmgen::expected<ObjectRef> recursive_object(ObjectRef place, size_t size) {
+            MAYBE(index, decode_uint64(place, pointer_size));
+            if (index == 0) {
+                bytes_arena.emplace_back(size);
+                bytes_arena_usage += size;
+                index = bytes_arena.size();  // 1-based index
+                MAYBE_VOID(_, encode_uint64(place, index, pointer_size));
+            }
+            if (index > bytes_arena.size() || bytes_arena[index - 1].size() != size) {
+                return ebmgen::unexpect_error("invalid reference to an object of a recursive format: {} (out of {})", index, bytes_arena.size());
+            }
+            return ObjectRef(place.type, futils::view::wvec(bytes_arena[index - 1]));
         }
 
         ebmgen::expected<futils::view::wvec> get_bytes(ObjectRef& obj_ref, size_t size, ebm::TypeKind type_kind) {
@@ -881,6 +918,18 @@ namespace ebm2rmw {
                             MAYBE_VOID(encoded, encode_uint64(vector, index, pointer_size));
                             stack_push(Value{vector});
                         }
+                        if (instr.scratch & recursive_object_flag) {
+                            if (stack.empty()) [[unlikely]] {
+                                return ebmgen::unexpect_error("stack underflow on the place of an object");
+                            }
+                            auto place = stack_pop();
+                            place.unref();
+                            if (!std::holds_alternative<ObjectRef>(place.value)) [[unlikely]] {
+                                return ebmgen::unexpect_error("the place of an object is not a reference: {}", instr.str_repr);
+                            }
+                            MAYBE(object, recursive_object(std::get<ObjectRef>(place.value), instr.scratch & 0xffffffff));
+                            stack_push(Value{object});
+                        }
                         if (instr.scratch & int_type_flag) {
                             if (stack.empty()) [[unlikely]] {
                                 return ebmgen::unexpect_error("stack underflow on a cast to an integer type");
@@ -940,25 +989,36 @@ namespace ebm2rmw {
                         break;
                     }
                     case ebm::OpCode::PUSH_SEEK_SUB_INPUT: {
-                        if (stack.size() < 2) {
+                        const bool to_end = instr.scratch & seek_to_end;
+                        if (stack.size() < (to_end ? 1 : 2)) {
                             return ebmgen::unexpect_error("stack underflow on PUSH_SEEK_SUB_INPUT");
                         }
-                        auto len_val = stack_pop();
-                        len_val.unref();
-                        auto off_val = stack_pop();
-                        off_val.unref();
-                        if (!std::holds_alternative<std::uint64_t>(len_val.value) ||
-                            !std::holds_alternative<std::uint64_t>(off_val.value)) {
-                            return ebmgen::unexpect_error("PUSH_SEEK_SUB_INPUT: non-integer operand");
+                        auto pop_integer = [&]() -> ebmgen::expected<std::uint64_t> {
+                            auto value = stack_pop();
+                            value.as_int();
+                            if (!std::holds_alternative<std::uint64_t>(value.value)) {
+                                return ebmgen::unexpect_error("PUSH_SEEK_SUB_INPUT: non-integer operand");
+                            }
+                            return std::get<std::uint64_t>(value.value);
+                        };
+                        std::uint64_t length = 0;
+                        if (!to_end) {
+                            MAYBE(length_, pop_integer());
+                            length = length_;
                         }
-                        size_t length = static_cast<size_t>(std::get<std::uint64_t>(len_val.value));
-                        size_t offset = static_cast<size_t>(std::get<std::uint64_t>(off_val.value));
-                        auto sub = input.substr(offset, length);
-                        if (sub.size() < length) {
-                            return ebmgen::unexpect_error("PUSH_SEEK_SUB_INPUT: need {} bytes at offset {} but only {} available", length, offset, sub.size());
+                        MAYBE(offset, pop_integer());
+                        // the offset is one of the whole input, also inside of a subrange
+                        const auto whole = sub_input_stack.empty() ? input : sub_input_stack.front().saved_input;
+                        const std::uint64_t available = offset <= whole.size() ? whole.size() - offset : 0;
+                        if (to_end) {
+                            length = available;
                         }
+                        if (offset > whole.size() || length > available) {
+                            return ebmgen::unexpect_error("PUSH_SEEK_SUB_INPUT: need {} bytes at offset {} of an input of {} bytes", length, offset, whole.size());
+                        }
+                        auto sub = whole.substr(offset, length);
                         sub_input_stack.push_back({input, input_pos, input_base, 0});
-                        input_base += offset;
+                        input_base = offset;
                         input = sub;
                         input_pos = 0;
                         break;
@@ -1589,16 +1649,15 @@ namespace ebm2rmw {
                         size_t actual_written = 0;
                         if (kind == ebm::TypeKind::VECTOR) {
                             MAYBE(index, decode_uint64(arr));
-                            if (index == 0) {
-                                return ebmgen::unexpect_error("WRITE_BYTES vector is uninitialized");
+                            if (index != 0) {  // 0: no element was added
+                                size_t actual_index = index - 1;
+                                if (actual_index >= bytes_arena.size()) [[unlikely]] {
+                                    return ebmgen::unexpect_error("WRITE_BYTES invalid vector index: {} (out of {})", actual_index, bytes_arena.size());
+                                }
+                                auto& byte_array = bytes_arena[actual_index];
+                                actual_written = byte_array.size();
+                                output_buf.insert(output_buf.end(), byte_array.begin(), byte_array.end());
                             }
-                            size_t actual_index = index - 1;
-                            if (actual_index >= bytes_arena.size()) [[unlikely]] {
-                                return ebmgen::unexpect_error("WRITE_BYTES invalid vector index: {} (out of {})", actual_index, bytes_arena.size());
-                            }
-                            auto& byte_array = bytes_arena[actual_index];
-                            actual_written = byte_array.size();
-                            output_buf.insert(output_buf.end(), byte_array.begin(), byte_array.end());
                         }
                         else {
                             size_t bytes_to_write = is_dynamic ? expected_size : static_size;
@@ -1625,7 +1684,12 @@ namespace ebm2rmw {
                             return ebmgen::unexpect_error("VECTOR_PUSH target is not an object");
                         }
                         auto vec_ptr = std::get<ObjectRef>(val.value);
-                        MAYBE(elem_place, vector_alloc_back(ctx, vec_ptr, instr.scratch, instr.type_info));
+                        const bool is_recursive = instr.scratch & recursive_object_flag;
+                        MAYBE(elem_place, vector_alloc_back(ctx, vec_ptr, is_recursive ? pointer_size : instr.scratch, instr.type_info));
+                        if (is_recursive) {
+                            MAYBE(object, recursive_object(elem_place, instr.scratch & 0xffffffff));
+                            elem_place = object;
+                        }
                         if (std::holds_alternative<std::uint64_t>(elem_val.value)) {
                             auto int_val = std::get<std::uint64_t>(elem_val.value);
                             MAYBE_VOID(_, encode_uint64(elem_place, int_val, false));
