@@ -346,18 +346,17 @@ import した file の format にも効く。import した file に書いた物�
   範囲の外の有限の値を持てないので、見るのは f16 だけ。
 - 整数への変換 (`u8(x)`) は 0 の方向に丸める。入らない値と NaN は decode / encode の失敗。これは設定で
   外れない。Go は添字と同じく、式の前に確かめる (`check_reads`)。TS は `floatToInt()` が投げる。
-  fn の中は、TS は RangeError、Go はまだ確かめない (失敗しうる fn の仕組みを待つ)。
+  fn の中では、その fn の失敗になる (下の「失敗しうる fn」)。
 
 - 浮動小数への変換 (`f32(x)`) は数の変換で、近い方 (真ん中は偶数) に 1 度だけ丸める。有限の
   値が無限大に丸まる時は decode / encode の失敗 (ADR 0058)。最大値に丸まる値と、無限大、NaN は失敗でない。
-  `config.<lang>.native_float_cast` / `--native-float-cast` で検査と
-  自分で丸める補助が外れ、有限の値も無限大になる (f16(x) は f32 に丸めるだけ)。
+  `config.<lang>.native_float_cast` / `--native-float-cast` で検査と自分で丸める補助が外れ、有限の値も
+  無限大になる。この時の f16(x) は f32 への変換だけで、f16 の精度には丸まらない。
   範囲を超える定数は、生成の時に断る。
 - bit の読み替えは `f32.from_bits(x)` と `f.to_bits()` (f16、f64 も同じ)。x は同じ幅の符号なし整数か、その幅に
   収まる定数だけ (`bind/value_check`)。無限大をわざと入れる時は `f32.from_bits(0x7F800000)`
   (f16 は `f16.from_bits(0x7C00)`) と書く。木では typer の後に `BitCast` になる。NaN の中身は field の読み書きと同じで、
   TS では signalling NaN が quiet に変わることがある。
-  fn の中は、整数への変換と同じく TS だけが投げる。
 
 試験は `test/values_test.py` (`floats`、`float_arithmetic`、`float_conversion`、`float_bits`)、`test/width_test.py`、`test/no_range_check_test.py`。
 
@@ -369,6 +368,25 @@ import した file の format にも効く。import した file に書いた物�
 
 共通の Walker の `check_division` が、添字の検査と同じく割る前に確かめる。0 でない定数と `sizeof` で割る時、
 `b != 0 && a / b` のように先に調べてある時は出さない。定数の 0 で割る式は生成の時に断る。
-fn の中はまだ確かめない (失敗しうる fn の仕組みを待つ)。
+fn の中では、その fn の失敗になる。
 
 試験は `test/values_test.py` の `division`。
+
+## 失敗しうる fn (ADR 0057)
+
+.bgn には何も書かず、本体から決める (`backend/codec.hpp` の `why_fails`)。`error()`、bool を返さない fn の検査、
+割り算 (割る前の検査が要る物)、浮動小数からの範囲を超えうる変換、失敗しうる fn の呼び出しのどれかがあれば、
+失敗しうる。bool を返す fn の検査は false を返すだけだが、その fn が失敗しうる fn を呼べば失敗しうる。
+失敗は必ず呼び出し側に伝わり、decode / encode の失敗になる。.bgn の中では捕まえられない。
+
+- Go は `(T, error)` (戻り値が無ければ `error`) を返す。呼び出しは式の前で済ませ、結果を変数で受ける。
+  `&&` / `||` / 三項 / `elif` で評価しない呼び出しは、しない。loop の条件と増分は回るたびに呼ぶ
+- TS は例外。呼び出し側の場所とエラーの型を引数で受けるので、decode からは `DecodeError`、encode からは
+  `EncodeError` になり、`field` は呼んだ所を指す
+- どの fn がなぜ失敗しうるかを、生成の時に stderr に出し、生成した fn の上の comment に書く
+- 失敗を伝えられない所 (定数 `::=` など) で呼ぶと、理由を付けて断る
+
+fn の中の、範囲の外の添字と、値に無い分岐の field は、まだ失敗にしていない。条件で守られた読みを見分けられず、
+安全な fn まで失敗しうる fn になるため。
+
+検査を出す所と、失敗しうるかを決める所は、同じ `ReadChecks` を使う。試験は `test/values_test.py` の `failing_fn`。

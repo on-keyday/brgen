@@ -10,6 +10,7 @@
 #include "../node/error.h"
 #include "../node/util.h"
 #include "../parse/unparse.h"
+#include "function.hpp"
 
 #include <bit>
 #include <cmath>
@@ -184,115 +185,56 @@ namespace brgen::nast::backend::codec {
         return x < end && x >= (sign ? -end : 0) ? std::nullopt : std::optional(bad(std::format("{}{}", sign ? "i" : "u", it.ref(a)->bit_size)));
     }
 
-    template <class Derived>
-    struct Walker {
+    // 配列の一番内側の要素が format か。
+    inline bool has_format_element(Arena& a, Node<Type> t) {
+        while (auto arr = t.as_any<ArrayType>()) {
+            t = strip_wrappers(a, arr.ref(a)->element_type);
+        }
+        auto s = t.as_any<StructType>();
+        return s && s.ref(a)->base.as_any<Format>();
+    }
+
+    // 式を評価する前の検査と、失敗しうる fn の呼び出し。Walker (format の本体) と、言語の fn の
+    // 出力と、fn が失敗しうるかの判定 (why_fails) が同じ物を使うので、印と検査は食い違わない。
+    //
+    // Sink の口:
+    //   emit_statement(Assert)        検査の文を出す
+    //   float_fits(value, to)         value を to に変換できるかを聞く式。言語が式の中で投げるなら空
+    //   member_is_present(e)          分岐の中の field が在るかを聞く式。同上
+    //   failing_call(call, skip)      失敗しうる fn の呼び出しを、式の前で済ませる。skip が真なら呼ばない
+    template <class Sink>
+    struct ReadChecks {
         Arena& a;
         SideTables& tables;
-        lowering::Context lc;
-        bool decode = true;
-        // encode を書かずに数える。decode が false のときだけ意味を持つ。
-        bool counting = false;
-        lowering::BitLayout layout;
-        std::set<std::size_t> routed_started;
-        // 今歩いている文の場所 (配列の後ろに何が来るかを引くため)。
-        Node<Body> cur_body;
-        std::size_t cur_index = 0;
-        // decode: 手前の配列が終端として読み終えた field。その field 自身では読まない。
-        std::set<std::uint32_t> consumed;
-        // 部分範囲の中で読んでいる field。
-        Node<Field> subrange_field;
-        // 今どこを読み書きしているか (エラーメッセージ用)。
-        Node<Format> current_format;
-        Node<Field> current_field;
-        std::string_view current_fn;
-        // 今いる分岐 (lower_match する前の元のノード) と腕の body。branch_arm を
-        // 呼ぶ前に入れる。腕の body は lower_match が複製せず元を指すので、元の
-        // 腕 (match の値や if の条件) を body で引ける。判別子つきの union を
-        // 出す言語が「どの腕か」を知るためのもので、使わない言語は読まなくてよい。
-        Node<ConditionalExpr> cur_branch;
-        Node<Body> cur_arm;
+        Sink& sink;
+        bool native_float_cast;
+        bool in_fn;
+        std::set<std::uint32_t>& hoisted;                 // この文でもう呼んだ呼び出し
+        std::set<std::uint32_t>* visiting = nullptr;      // why_fails が見た fn
+        std::set<std::uint32_t> open = {};
 
-        // 分岐の腕に入った所と、どの腕にも入らない所 (else の無い分岐の最後)。どの腕の
-        // 値かを確かめる / 残す言語が上書きする。
-        expected<void> arm_begin(Node<Body>) {
-            return {};
-        }
-        expected<void> no_arm(Node<ConditionalExpr>) {
-            return {};
-        }
-        void arm_leave(Node<Body>) {}
-
-        // `Format::field` (custom fn の中なら `Format::decode`)。.bgn の名前のまま。
-        // どの言語のエラーメッセージにも同じ場所が出るよう、ここで決める。
-        std::string where() {
-            std::string out(current_format ? name_of(a, current_format) : "");
-            if (current_field && !name_of(a, current_field).empty()) {
-                return out + "::" + std::string(name_of(a, current_field));
-            }
-            if (current_field) {
-                return out + "::(unnamed field)";
-            }
-            if (!current_fn.empty()) {
-                return out + "::" + std::string(current_fn);
-            }
-            return out;
+        Builder builder(NodeAny n) {
+            return Builder{a, a.header_at(n.id())->loc};
         }
 
-        // 値が field の幅に入るかの検査を出さない (backend/range_check.hpp)
-        bool no_range_check = false;
-        // f32(x) / f16(x) で有限の値が範囲を超えるかの検査を出さない (同上)
-        bool native_float_cast = false;
+        bool callee_fails(Node<Call> c);
 
-        Walker(Arena& a, SideTables& t)
-            : a(a), tables(t), lc{a, t} {}
-
-        Derived& d() {
-            return static_cast<Derived&>(*this);
-        }
-
-        Builder builder(NodeAny origin) {
-            return Builder{a, origin.ref(a).loc()};
-        }
-
-        // fmt を 1 方向ぶん歩く。
-        expected<void> run(Node<Format> fmt, bool dec) {
-            decode = dec;
-            current_format = fmt;
-            current_field = nullref;
-            current_fn = {};
-            layout = lowering::bit_layout(lc, fmt);
-            routed_started.clear();
-            consumed.clear();
-            run_tails.clear();
-            return body(fmt.ref(a)->body);
-        }
-
-        expected<void> body(Node<Body> b) {
-            if (!b) {
-                return {};
-            }
-            auto saved_body = cur_body;
-            auto saved_index = cur_index;
-            auto& stmts = b.ref(a)->statements;
-            for (std::size_t i = 0; i < stmts.size(); i++) {
-                cur_body = b;
-                cur_index = i;
-                auto r = statement(stmts[i]);
+        // if / elif の条件。2 つ目からは、手前が全部偽の時だけ評価する。
+        expected<void> check_conditions(Node<ConditionalExpr> chain) {
+            Node<Expr> skip;
+            auto b = builder(chain);
+            for (auto& blk : chain.ref(a)->blocks) {
+                auto cs = blk.template as_any<ConditionalStatement>();
+                if (!cs || is_default_cond(a, cs.ref(a)->condition)) {
+                    break;
+                }
+                auto r = check_reads(cs.ref(a)->condition, skip);
                 if (!r) {
                     return r;
                 }
+                skip = b.join(BinaryOp::logical_or, skip, cs.ref(a)->condition, b.bool_type());
             }
-            cur_body = saved_body;
-            cur_index = saved_index;
             return {};
-        }
-
-        // e が、分岐の中の field を外から読む式で、それを持たない腕があるか。
-        bool may_be_absent(Node<Expr> e) {
-            if (!e.as_any<Reference>() && !e.as_any<MemberAccess>()) {
-                return false;
-            }
-            return e.ref(a)->type && lacks_member(strip_wrappers(a, e.ref(a)->type).template as_any<UnionType>());
         }
 
         bool lacks_member(Node<UnionType> u) {
@@ -308,6 +250,14 @@ namespace brgen::nast::backend::codec {
                 has_default = has_default || is_default_cond(a, cand.ref(a)->cond);
             }
             return !has_default;
+        }
+
+        // e が、分岐の中の field を外から読む式で、それを持たない腕があるか。
+        bool may_be_absent(Node<Expr> e) {
+            if (!e.as_any<Reference>() && !e.as_any<MemberAccess>()) {
+                return false;
+            }
+            return e.ref(a)->type && lacks_member(strip_wrappers(a, e.ref(a)->type).template as_any<UnionType>());
         }
 
         // e が浮動小数の値から整数 (か、下地のある enum) への変換なら、その値と行き先。
@@ -389,7 +339,7 @@ namespace brgen::nast::backend::codec {
             }
             auto either = [&](Node<Expr> r) { return b.join(BinaryOp::logical_or, skip, r, b.bool_type()); };
             if (!n && !strip_paren(a, right).template as_any<Sizeof>() && !(skip && skips_zero(skip, right))) {
-                auto r = d().emit_statement(b.assert_(either(b.bin(BinaryOp::not_equal, right, b.lit(0), b.bool_type()))));
+                auto r = sink.emit_statement(b.assert_(either(b.bin(BinaryOp::not_equal, right, b.lit(0), b.bool_type()))));
                 if (!r) {
                     return r;
                 }
@@ -427,17 +377,24 @@ namespace brgen::nast::backend::codec {
             if (!bad) {
                 return unexpect_loc_error(right, "the quotient does not fit in i{}", bits);
             }
-            return d().emit_statement(b.assert_(either(b.not_(bad, b.bool_type()))));
+            return sink.emit_statement(b.assert_(either(b.not_(bad, b.bool_type()))));
         }
 
         // 式を評価する前に、添字が配列の中にあることと、分岐の中の field を外から読むなら
         // それが在ること、整数にする浮動小数の値がその型に入ること、割り算ができることを確かめる。範囲の外を読んだ時の
         // 動きは言語ごとに違う (Go は panic、TS は undefined)。&& / || / 三項の片側は、
         // skip が真ならその側は評価しないので確かめない。式にどちらも無ければ何も出さない。
-        // format の本体の式だけで、手書きの fn の中は見ない。
+        // fn の中 (in_fn) では、添字と分岐の中の field は見ない。条件で守られた安全な読みを
+        // 見分けられないので、見ると、失敗しない fn まで失敗しうる fn になる。
         expected<void> check_reads(NodeAny n, Node<Expr> skip = nullref) {
             if (!n || n.as_any<Type>() || n.as_any<Available>()) {
                 return {};  // available(x) は x を読まない
+            }
+            if (auto* low = n.as_any<Expr>() ? tables.table<LoweredImplicitInt>().get(n.as_any<Expr>()) : nullptr; low && open.insert(n.id()).second) {
+                // 整数として読む format の値。値そのものでなく、変換する fn の呼び出しになる。
+                auto r = check_reads(low->expr, skip);
+                open.erase(n.id());
+                return r;
             }
             auto b = builder(n);
             auto either = [&](Node<Expr> l, Node<Expr> r) { return b.join(BinaryOp::logical_or, l, r, b.bool_type()); };
@@ -467,9 +424,9 @@ namespace brgen::nast::backend::codec {
                     r = check_reads(child, skip);
                 }
             });
-            if (auto e = n.as_any<Expr>(); r && e && may_be_absent(e)) {
-                if (auto ok = d().member_is_present(e)) {
-                    return d().emit_statement(b.assert_(either(skip, ok)));
+            if (auto e = n.as_any<Expr>(); r && e && !in_fn && may_be_absent(e)) {
+                if (auto ok = sink.member_is_present(e)) {
+                    return sink.emit_statement(b.assert_(either(skip, ok)));
                 }
             }
             if (auto bin = n.as_any<Binary>(); r && bin && (bin.ref(a)->op == BinaryOp::div || bin.ref(a)->op == BinaryOp::mod)) {
@@ -482,26 +439,31 @@ namespace brgen::nast::backend::codec {
             if (auto e = n.as_any<Expr>(); r && e) {
                 Node<Expr> ok;
                 if (auto conv = float_to_int(e)) {
-                    ok = d().float_fits(conv->value, conv->to);
+                    ok = sink.float_fits(conv->value, conv->to);
                 }
                 else if (auto c = e.as_any<Cast>(); c && !native_float_cast && c.ref(a)->arguments.ref(a)->arguments.size() == 1) {
                     auto value = c.ref(a)->arguments.ref(a)->arguments[0].ref(a)->value;
                     if (narrows_float(a, tables, value, c.ref(a)->type)) {
-                        ok = d().float_fits(value, c.ref(a)->type);
+                        ok = sink.float_fits(value, c.ref(a)->type);
                     }
                 }
                 if (ok) {
-                    return d().emit_statement(b.assert_(either(skip, ok)));
+                    return sink.emit_statement(b.assert_(either(skip, ok)));
                 }
             }
+            if (auto c = n.as_any<Call>(); r && c && !hoisted.contains(c.id()) && callee_fails(c)) {
+                // 木は同じ呼び出しを 2 か所から持つことがある (match の値)。先に評価する方で 1 度だけ呼ぶ。
+                hoisted.insert(c.id());
+                return sink.failing_call(c, skip);
+            }
             auto ix = n.as_any<Index>();
-            if (!r || !ix) {
+            if (!r || !ix || in_fn) {
                 return r;
             }
             auto base = ix.ref(a)->base;
             auto index = ix.ref(a)->index;
             auto arr = base && base.ref(a)->type ? strip_wrappers(a, base.ref(a)->type).template as_any<ArrayType>() : Node<ArrayType>{};
-            if (!arr || (index.ref(a)->type && has_format_element(strip_wrappers(a, index.ref(a)->type)))) {
+            if (!arr || (index.ref(a)->type && has_format_element(a, strip_wrappers(a, index.ref(a)->type)))) {
                 return r;  // format の値の添字は、式を綴る所が理由を付けて断る
             }
             auto len = arr.ref(a)->length;
@@ -521,7 +483,248 @@ namespace brgen::nast::backend::codec {
             if (it && it.ref(a)->is_signed) {
                 ok = b.bin(BinaryOp::logical_and, b.bin(BinaryOp::grater_or_eq, index, b.lit(0), b.bool_type()), ok, b.bool_type());
             }
-            return d().emit_statement(b.assert_(either(skip, ok)));
+            return sink.emit_statement(b.assert_(either(skip, ok)));
+        }
+    };
+
+    // fn が失敗しうるなら、最初に見つけた理由 (利用者に見せる文)。書いた人は何も書かないので、本体から決める:
+    // error()、bool を返さない fn の検査、割り算、浮動小数からの変換、失敗しうる fn の呼び出し。
+    // bool を返す fn の検査は false を返すだけで、失敗ではない (ADR 0033)。
+    struct WhyFails {
+        Arena& a;
+        SideTables& tables;
+        bool native_float_cast;
+        std::set<std::uint32_t> visiting = {};
+        std::set<std::uint32_t> hoisted = {};
+        std::optional<std::string> why = std::nullopt;
+
+        void found(NodeAny at, std::string_view what) {
+            if (!why) {
+                auto loc = a.header_at(at.id())->loc;
+                why = std::format("{} at {}:{}", what, loc.line, loc.col);
+            }
+        }
+        expected<void> emit_statement(Node<Statement> s) {
+            found(s, "a division");
+            return {};
+        }
+        Node<Expr> float_fits(Node<Expr> value, Node<Type>) {
+            found(value, "a conversion");
+            return nullref;
+        }
+        Node<Expr> member_is_present(Node<Expr>) {
+            return nullref;
+        }
+        expected<void> failing_call(Node<Call> c, Node<Expr>);
+
+        void expression(NodeAny n) {
+            hoisted.clear();
+            // 出せない式の理由は、その式を出す所で言う。
+            (void)ReadChecks<WhyFails>{a, tables, *this, native_float_cast, true, hoisted, &visiting}.check_reads(n);
+        }
+
+        std::optional<std::string> of(Node<Function> fn) {
+            if (!fn || !visiting.insert(fn.id()).second) {
+                return std::nullopt;
+            }
+            auto rt = fn.ref(a)->return_type;
+            body(fn.ref(a)->body, rt && strip_wrappers(a, rt).as_any<BoolType>());
+            return why;
+        }
+
+        void body(Node<Body> b, bool returns_bool) {
+            if (!b) {
+                return;
+            }
+            for (auto& s : std::vector(b.ref(a)->statements)) {
+                if (why) {
+                    return;
+                }
+                statement(s, returns_bool);
+            }
+        }
+
+        void statement(Node<Statement> s, bool returns_bool) {
+            if (auto ee = s.as_any<ExplicitError>()) {
+                found(s, unparse_node(a, s));
+            }
+            else if (auto as = s.as_any<Assert>()) {
+                expression(as.ref(a)->expr);
+                if (!returns_bool) {
+                    found(s, "a check");
+                }
+            }
+            else if (auto c = s.as_any<ConditionalExpr>()) {
+                if (auto m = c.as_any<Match>()) {
+                    lowering::Context lc{a, tables};
+                    c = lowering::lower_match(lc, m);
+                }
+                if (!c) {
+                    return;
+                }
+                hoisted.clear();
+                (void)ReadChecks<WhyFails>{a, tables, *this, native_float_cast, true, hoisted, &visiting}.check_conditions(c);
+                for (auto& blk : std::vector(c.ref(a)->blocks)) {
+                    body(blk.ref(a)->body, returns_bool);
+                }
+            }
+            else if (auto loop = s.as_any<Loop>()) {
+                for (NodeAny part : {NodeAny(loop.ref(a)->init), NodeAny(loop.ref(a)->condition), NodeAny(loop.ref(a)->step)}) {
+                    expression(part);
+                }
+                body(loop.ref(a)->body, returns_bool);
+            }
+            else if (auto rl = s.as_any<RangeLoop>()) {
+                expression(rl.ref(a)->binding.ref(a)->value);
+                body(rl.ref(a)->body, returns_bool);
+            }
+            else if (!s.as_any<Function>() && !s.as_any<Format>()) {
+                expression(s);
+            }
+        }
+    };
+
+    inline Node<Function> called_fn(Arena& a, SideTables& tables, Node<Call> c) {
+        if (auto fn = callee_fn(a, tables, c)) {
+            return fn;
+        }
+        auto m = callee_method(a, tables, c);
+        return m ? m->fn : Node<Function>{};
+    }
+
+    inline std::optional<std::string> why_fails(Arena& a, SideTables& tables, Node<Function> fn, bool native_float_cast) {
+        return WhyFails{a, tables, native_float_cast}.of(fn);
+    }
+
+    inline expected<void> WhyFails::failing_call(Node<Call> c, Node<Expr>) {
+        found(c, std::format("a call of {}", name_of(a, called_fn(a, tables, c))));
+        return {};
+    }
+
+    template <class Sink>
+    bool ReadChecks<Sink>::callee_fails(Node<Call> c) {
+        auto fn = called_fn(a, tables, c);
+        if (!fn) {
+            return false;
+        }
+        if (visiting) {
+            WhyFails inner{a, tables, native_float_cast, *visiting};
+            auto bad = inner.of(fn).has_value();
+            *visiting = std::move(inner.visiting);
+            return bad;
+        }
+        return why_fails(a, tables, fn, native_float_cast).has_value();
+    }
+
+    template <class Derived>
+    struct Walker {
+        Arena& a;
+        SideTables& tables;
+        lowering::Context lc;
+        bool decode = true;
+        // encode を書かずに数える。decode が false のときだけ意味を持つ。
+        bool counting = false;
+        lowering::BitLayout layout;
+        std::set<std::size_t> routed_started;
+        // 今歩いている文の場所 (配列の後ろに何が来るかを引くため)。
+        Node<Body> cur_body;
+        std::size_t cur_index = 0;
+        // decode: 手前の配列が終端として読み終えた field。その field 自身では読まない。
+        std::set<std::uint32_t> consumed;
+        // 部分範囲の中で読んでいる field。
+        Node<Field> subrange_field;
+        // 今どこを読み書きしているか (エラーメッセージ用)。
+        Node<Format> current_format;
+        Node<Field> current_field;
+        std::string_view current_fn;
+        // 今いる分岐 (lower_match する前の元のノード) と腕の body。branch_arm を
+        // 呼ぶ前に入れる。腕の body は lower_match が複製せず元を指すので、元の
+        // 腕 (match の値や if の条件) を body で引ける。判別子つきの union を
+        // 出す言語が「どの腕か」を知るためのもので、使わない言語は読まなくてよい。
+        Node<ConditionalExpr> cur_branch;
+        Node<Body> cur_arm;
+
+        // 分岐の腕に入った所と、どの腕にも入らない所 (else の無い分岐の最後)。どの腕の
+        // 値かを確かめる / 残す言語が上書きする。
+        expected<void> arm_begin(Node<Body>) {
+            return {};
+        }
+        expected<void> no_arm(Node<ConditionalExpr>) {
+            return {};
+        }
+        void arm_leave(Node<Body>) {}
+
+        // `Format::field` (custom fn の中なら `Format::decode`)。.bgn の名前のまま。
+        // どの言語のエラーメッセージにも同じ場所が出るよう、ここで決める。
+        std::string where() {
+            std::string out(current_format ? name_of(a, current_format) : "");
+            if (current_field && !name_of(a, current_field).empty()) {
+                return out + "::" + std::string(name_of(a, current_field));
+            }
+            if (current_field) {
+                return out + "::(unnamed field)";
+            }
+            if (!current_fn.empty()) {
+                return out + "::" + std::string(current_fn);
+            }
+            return out;
+        }
+
+        // 値が field の幅に入るかの検査を出さない (backend/range_check.hpp)
+        bool no_range_check = false;
+        // f32(x) / f16(x) で有限の値が範囲を超えるかの検査を出さない (同上)
+        bool native_float_cast = false;
+        std::set<std::uint32_t> hoisted;  // この文でもう呼んだ、失敗しうる fn の呼び出し
+
+        Walker(Arena& a, SideTables& t)
+            : a(a), tables(t), lc{a, t} {}
+
+        Derived& d() {
+            return static_cast<Derived&>(*this);
+        }
+
+        Builder builder(NodeAny origin) {
+            return Builder{a, origin.ref(a).loc()};
+        }
+
+        // fmt を 1 方向ぶん歩く。
+        expected<void> run(Node<Format> fmt, bool dec) {
+            decode = dec;
+            current_format = fmt;
+            current_field = nullref;
+            current_fn = {};
+            layout = lowering::bit_layout(lc, fmt);
+            routed_started.clear();
+            consumed.clear();
+            run_tails.clear();
+            return body(fmt.ref(a)->body);
+        }
+
+        expected<void> body(Node<Body> b) {
+            if (!b) {
+                return {};
+            }
+            auto saved_body = cur_body;
+            auto saved_index = cur_index;
+            auto& stmts = b.ref(a)->statements;
+            for (std::size_t i = 0; i < stmts.size(); i++) {
+                cur_body = b;
+                cur_index = i;
+                auto r = statement(stmts[i]);
+                if (!r) {
+                    return r;
+                }
+            }
+            cur_body = saved_body;
+            cur_index = saved_index;
+            return {};
+        }
+
+        ReadChecks<Derived> checks() {
+            return {a, tables, d(), native_float_cast, !current_fn.empty(), hoisted};
+        }
+        expected<void> check_reads(NodeAny n) {
+            return checks().check_reads(n);
         }
 
         // field の型の長さ、部分範囲の長さ、期待値の中の、添字と分岐の中の field。
@@ -542,6 +745,7 @@ namespace brgen::nast::backend::codec {
         // 確かめる) で振り分ける。ノードの種類を足しても役割さえ書けばここは
         // 変わらない。役割を足したら switch が網羅していないと警告が出る。
         expected<void> statement(Node<Statement> s) {
+            hoisted.clear();
             switch (codec_role(s.type())) {
                 case CodecRole::field:
                     return field(s.as_any<Field>());
@@ -573,6 +777,9 @@ namespace brgen::nast::backend::codec {
                     if (!has_call(a, s.as_any<Expr>())) {
                         return {};
                     }
+                    if (auto r = check_reads(s); !r) {
+                        return r;
+                    }
                     return d().emit_statement(s);
                 case CodecRole::loop:
                     return unexpect_loc_error(s, "{} in a format body is not supported yet", kind_text(s.type()));
@@ -590,6 +797,7 @@ namespace brgen::nast::backend::codec {
             }
             auto saved_field = current_field;
             current_field = f;
+            hoisted.clear();
             auto r = expected<void>{};
             for (auto s : lowering::state_assignments(lc, f)) {
                 r = check_reads(s);
@@ -766,15 +974,6 @@ namespace brgen::nast::backend::codec {
             return lowered_field(f, target, nullref, s.bytes);
         }
 
-        // 配列の一番内側の要素が format か。
-        bool has_format_element(Node<Type> t) {
-            while (auto arr = t.as_any<ArrayType>()) {
-                t = strip_wrappers(a, arr.ref(a)->element_type);
-            }
-            auto s = t.as_any<StructType>();
-            return s && s.ref(a)->base.template as_any<Format>();
-        }
-
         // `[n][n]u16`、`[2][2]Choice`: 要素が配列で、まとめて読めない。array_elements で
         // 要素を 1 つずつ読み書きする。
         bool by_element(Node<ArrayType> arr) {
@@ -782,7 +981,7 @@ namespace brgen::nast::backend::codec {
             if (strip_arrays(a, elem).template as_any<FloatType>()) {
                 return true;  // 要素ごとの読み書きは scalar の口が綴る
             }
-            return elem.template as_any<ArrayType>() && (has_format_element(elem) || !lowering::byte_width(lc, arr.ref(a)->element_type));
+            return elem.template as_any<ArrayType>() && (has_format_element(a, elem) || !lowering::byte_width(lc, arr.ref(a)->element_type));
         }
 
         // `content :[..]u8`、固定幅の field、`zeros :[..]T(v)` (ADR 0055)。content を読む前に、
@@ -1374,6 +1573,7 @@ namespace brgen::nast::backend::codec {
         }
 
         expected<void> fn_statement(Node<Statement> s) {
+            hoisted.clear();
             switch (codec_role(s.type())) {
                 case CodecRole::branch:
                     return fn_branch(s.as_any<ConditionalExpr>());
@@ -1387,6 +1587,9 @@ namespace brgen::nast::backend::codec {
                     if (!r) {
                         return r;
                     }
+                    if (r = check_reads(s); !r) {
+                        return r;
+                    }
                     if (auto base = append_target(as)) {
                         return d().append_element(base, as.ref(a)->value);
                     }
@@ -1397,12 +1600,18 @@ namespace brgen::nast::backend::codec {
                     if (!r) {
                         return r;
                     }
+                    if (r = check_reads(s); !r) {
+                        return r;
+                    }
                     return d().emit_statement(s);
                 }
                 case CodecRole::check:
                 case CodecRole::error: {
                     auto r = hoist_gets(s);
                     if (!r) {
+                        return r;
+                    }
+                    if (r = check_reads(s); !r) {
                         return r;
                     }
                     return d().emit_statement(s);
@@ -1451,6 +1660,9 @@ namespace brgen::nast::backend::codec {
                 }
                 c = lowered;
             }
+            if (auto r = checks().check_conditions(c); !r) {
+                return r;
+            }
             bool first = true;
             for (auto& blk : c.ref(a)->blocks) {
                 Node<Expr> cond;
@@ -1478,14 +1690,33 @@ namespace brgen::nast::backend::codec {
                 if (loop_init(a, loop) || r->step) {
                     return unexpect_loc_error(s, "loop with init or step");
                 }
-                auto b = d().loop_begin(r->condition);
+                auto cond = r->condition;
+                WhyFails fails{a, tables, native_float_cast};
+                fails.expression(cond);
+                auto b = d().loop_begin(fails.why ? Node<Expr>{} : cond);
+                if (b && fails.why) {
+                    // 条件は回るたびに調べる。
+                    b = check_reads(cond);
+                    if (b) {
+                        b = d().branch_arm(builder(cond).not_(cond, builder(cond).bool_type()), true);
+                    }
+                    if (b) {
+                        b = d().flow(a.make<Break>(loop.ref(a).loc()));
+                    }
+                    if (b) {
+                        b = d().branch_end();
+                    }
+                }
                 if (!b) {
                     return b;
                 }
                 body = r->body;
             }
             else if (auto range = s.as_any<RangeLoop>()) {
-                auto b = d().range_begin(range.ref(a)->binding);
+                auto b = check_reads(range.ref(a)->binding.ref(a)->value);
+                if (b) {
+                    b = d().range_begin(range.ref(a)->binding);
+                }
                 if (!b) {
                     return b;
                 }
@@ -1541,7 +1772,10 @@ namespace brgen::nast::backend::codec {
                         if (!r) {
                             return r;
                         }
-                        r = check_put(value);
+                        r = check_reads(value);
+                        if (r) {
+                            r = check_put(value);
+                        }
                         if (!r) {
                             return r;
                         }
@@ -1556,10 +1790,10 @@ namespace brgen::nast::backend::codec {
                 return {};
             }
             auto r = hoist_gets(e);
-            if (!r) {
-                return r;
+            if (r) {
+                r = check_reads(e);
             }
-            return d().emit_statement(e);
+            return r ? d().emit_statement(e) : r;
         }
 
         // --- 分岐 ------------------------------------------------------------
@@ -1592,19 +1826,10 @@ namespace brgen::nast::backend::codec {
                 cond = lowered;
             }
             if (current_fn.empty()) {
-                // 2 つ目からの条件は、手前が全部偽の時だけ評価する。
-                Node<Expr> skip;
-                auto b = builder(cond);
-                for (auto& blk : cond.ref(a)->blocks) {
-                    auto cs = blk.as_any<ConditionalStatement>();
-                    if (!cs || is_default_cond(a, cs.ref(a)->condition)) {
-                        break;
-                    }
-                    auto r = check_reads(cs.ref(a)->condition, skip);
-                    if (!r) {
-                        return r;
-                    }
-                    skip = b.join(BinaryOp::logical_or, skip, cs.ref(a)->condition, b.bool_type());
+                hoisted.clear();
+                auto r = checks().check_conditions(cond);
+                if (!r) {
+                    return r;
                 }
             }
             bool first = true;

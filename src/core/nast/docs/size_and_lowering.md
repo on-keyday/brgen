@@ -1462,11 +1462,10 @@ feature_test/recurse_defs は定数の循環)。
 - パッケージ直下の func。名前は .bgn の綴りのまま (トップレベルの定数と同じ。決める所は
   `fn_name` の 1 か所)。出すのは、出せた format から (fn 経由も含めて) 呼ばれる fn だけ。
   呼ばれない fn は組めなくても黙って外し、組めない fn を呼ぶ format はその理由つきで落とす
-- 対象は読み書きの無い、失敗しない fn: input / output / state を触るもの、`error()` を
-  含むもの、format を引数・戻り値に取るもの、format のメソッドは断る。呼び出しは失敗しない
-  ので式のまま綴り、4 つの口で同じ
+- 対象は読み書きの無い fn: input / output / state を触るもの、format を引数・戻り値に取る
+  ものは断る。呼び出しは式のまま綴り、4 つの口で同じ。失敗しうる fn は `target_api.md`
 - fn の中の式だけの文 (と assert) は、bool を返す fn では偽なら false を返す (ADR 0033)。
-  それ以外の fn は失敗を知らせられないので断る。Go の規則で return に届かない本体 (値を返す
+  それ以外の fn では失敗 (ADR 0057)。Go の規則で return に届かない本体 (値を返す
   match の式で終わる fn など) も断る
 - 固定長の配列をスライスとして渡す (`<[]u8>(size)`) は `t.Size[:]` (ebm2go の
   `[]uint8(t.Size)` はコンパイルできない)。`for x in xs:` は `range`

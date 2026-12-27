@@ -485,10 +485,21 @@ namespace {
         // 暗黙の変換に置き換えて綴っている元の式 (レシーバとして綴るときは置き換えない)。
         std::set<std::uint32_t> implicit_open;
         // fn の本体を綴っている間だけ立つ。式だけの文 / assert は、偽なら戻り値の型の
-        // 型が bool なら false を返す (ADR 0033、nast2go と同じ)。bool でない fn は断る。
+        // 型が bool なら false を返す (ADR 0033、nast2go と同じ)。bool でない fn は投げる (ADR 0057)。
         bool in_function = false;
         Node<Type> fn_return;
         bool fn_bool = false;
+        // 失敗しうる fn (codec::why_fails) が受け取る、呼び出し側の場所とエラーの型。空なら受け取らない。
+        std::string fn_where;
+        std::string fn_kind;
+
+        // 失敗した時に見せる場所の綴り。
+        std::string place_text() const {
+            return !fn_where.empty() ? fn_where : js_string(where ? where() : "");
+        }
+        std::string error_kind() const {
+            return !fn_kind.empty() ? fn_kind : in_function ? "RangeError" : error_class();
+        }
 
         std::string error_class() const {
             return mode == Mode::read ? "DecodeError" : "EncodeError";
@@ -496,7 +507,10 @@ namespace {
 
         // エラーを投げる文。
         std::string fail(std::string_view msg) const {
-            return std::format("throw new {}({}, {});", error_class(), js_string(where ? where() : ""), js_string(msg));
+            if (!fn_kind.empty()) {
+                return std::format("throw new ({} as typeof DecodeError)({}, {});", fn_kind, fn_where, js_string(msg));
+            }
+            return std::format("throw new {}({}, {});", error_class(), place_text(), js_string(msg));
         }
 
         Repr int_repr(std::size_t bits, bool sign) const {
@@ -591,7 +605,7 @@ namespace {
             if (absent_is_empty) {
                 return "(" + text + " ?? new Uint8Array(0))";
             }
-            text = std::format("present({}, {}, {}, {})", text, js_string(where ? where() : ""), js_string(name), in_function ? "RangeError" : error_class());
+            text = std::format("present({}, {}, {}, {})", text, place_text(), js_string(name), error_kind());
             return p->mixed ? std::format("BigInt({})", text) : text;
         }
 
@@ -662,6 +676,9 @@ namespace {
         expected<void> body(CodeWriter& w, Node<Body> b);
         expected<void> if_chain(CodeWriter& w, Node<ConditionalExpr> c);
         expected<Val> call(Node<Call> c);
+        // Walker を通らない fn の文の、式の前の検査 (codec::ReadChecks)。
+        expected<void> checks(CodeWriter& w, NodeAny n);
+        expected<void> check_conditions(CodeWriter& w, Node<ConditionalExpr> c);
         expected<void> fn_stmt(CodeWriter& w, Node<Statement> s);
         expected<void> discard(CodeWriter& w, Node<Expr> e);
         expected<void> check_or_return(CodeWriter& w, Node<Expr> cond);
@@ -671,14 +688,14 @@ namespace {
             if (used_safe_int) {
                 *used_safe_int = true;
             }
-            return std::format("safeInt({}, {}, {})", text, sign ? "true" : "false", js_string(where ? where() : ""));
+            return std::format("safeInt({}, {}, {})", text, sign ? "true" : "false", place_text());
         }
 
         std::string to_number_call(std::string_view big) {
             if (used_to_number) {
                 *used_to_number = true;
             }
-            return std::format("toNumber({}, {})", big, js_string(where ? where() : ""));
+            return std::format("toNumber({}, {})", big, place_text());
         }
 
         // bigint の綴りにする。
@@ -1515,8 +1532,8 @@ namespace {
                         if (used_narrow) {
                             *used_narrow = true;
                         }
-                        text = std::format("fitsFloat({}, {}, {}, {}, {})", text, backend::codec::float_end(bits), js_string(where ? where() : ""),
-                                           js_string(std::format("{} does not fit in f{}", names.in_text(unparse_node(a, value)), bits)), in_function ? "RangeError" : error_class());
+                        text = std::format("fitsFloat({}, {}, {}, {}, {})", text, backend::codec::float_end(bits), place_text(),
+                                           js_string(std::format("{} does not fit in f{}", names.in_text(unparse_node(a, value)), bits)), error_kind());
                     }
                     if (bits == 16 && used_f16) {
                         *used_f16 = true;
@@ -1562,8 +1579,8 @@ namespace {
                     *used_float_to_int = true;
                 }
                 const auto end = to.bits - to.sign >= 64 ? std::string("18446744073709551616") : std::to_string(std::uint64_t(1) << (to.bits - to.sign));
-                auto text = std::format("floatToInt({}, {}, {}, {}, {}, {})", v.text, to.sign ? "-" + end : "0", end, js_string(where ? where() : ""),
-                                        js_string(std::format("{} does not fit in {}{}", names.in_text(unparse_node(a, value)), to.sign ? "i" : "u", to.bits)), in_function ? "RangeError" : error_class());
+                auto text = std::format("floatToInt({}, {}, {}, {}, {}, {})", v.text, to.sign ? "-" + end : "0", end, place_text(),
+                                        js_string(std::format("{} does not fit in {}{}", names.in_text(unparse_node(a, value)), to.sign ? "i" : "u", to.bits)), error_kind());
                 Repr out = to;
                 out.k = to.bits > 32 ? Repr::K::big : Repr::K::num;
                 return Val{to.bits > 32 ? "BigInt(" + text + ")" : text, out};
@@ -1684,8 +1701,7 @@ namespace {
         return {};
     }
 
-    // fn の呼び出し。fn は失敗しない (式だけの文は既定値を返す) ので式のまま綴る。
-    // 失敗しうる fn は emit_function が断っている。
+    // fn の呼び出し。失敗しうる fn は、受け取った場所とエラーの型で投げる。
     // メソッドは `X_name(レシーバ, ...)` (案 A。nast2go の `t.name(...)` と同じ意味)。
     expected<Val> TsPrinter::call(Node<Call> c) {
         auto fn = callee_fn(a, tables, c);
@@ -1714,6 +1730,10 @@ namespace {
         else {
             return unexpect_loc_error(c, "call of something that is not a fn");
         }
+        const bool fails = codec::why_fails(a, tables, fn, native_float_cast).has_value();
+        if (fails && !where) {
+            return unexpect_loc_error(c, "fn {} can fail, and a failure cannot be passed on from here", name_of(a, fn));
+        }
         auto& params = fn.ref(a)->parameters;
         auto args = c.ref(a)->arguments.ref(a);
         auto n = args ? args->arguments.size() : 0;
@@ -1734,19 +1754,58 @@ namespace {
             }
             out += (i || !recv.empty() ? ", " : "") + convert(v, want);
         }
+        if (fails) {
+            out += std::format("{}{}, {}", n || !recv.empty() ? ", " : "", place_text(), error_kind());
+        }
         called.insert(name);
         Repr r;
-        if (auto rt = fn.ref(a)->return_type) {
+        if (auto rt = result_type(a, fn)) {
             r = repr_of_type(rt);
         }
         return Val{out + ")", r};
     }
 
+    struct FnChecks {
+        TsPrinter& p;
+        CodeWriter& w;
+        std::set<std::uint32_t> hoisted = {};
+
+        expected<void> emit_statement(Node<Statement> s) {
+            return p.stmt(w, s);
+        }
+        Node<Expr> float_fits(Node<Expr>, Node<Type>) {
+            return nullref;
+        }
+        Node<Expr> member_is_present(Node<Expr>) {
+            return nullref;
+        }
+        expected<void> failing_call(Node<Call>, Node<Expr>) {
+            return {};  // 呼ばれた fn が投げる
+        }
+        codec::ReadChecks<FnChecks> run() {
+            return {p.a, p.tables, *this, p.native_float_cast, true, hoisted};
+        }
+    };
+
+    expected<void> TsPrinter::checks(CodeWriter& w, NodeAny n) {
+        return FnChecks{*this, w}.run().check_reads(n);
+    }
+
+    expected<void> TsPrinter::check_conditions(CodeWriter& w, Node<ConditionalExpr> c) {
+        return FnChecks{*this, w}.run().check_conditions(c);
+    }
+
+    void leave_unless(CodeWriter& w, std::string_view cond) {
+        w.writeln("if (!(", cond, ")) {");
+        {
+            auto sc = w.indent_scope();
+            w.writeln("break;");
+        }
+        w.writeln("}");
+    }
+
     // fn の中の検査: 偽なら戻り値の型の既定値を返す (ADR 0033、nast2go と同じ)。
     expected<void> TsPrinter::check_or_return(CodeWriter& w, Node<Expr> cond) {
-        if (!fn_bool) {
-            return unexpect_loc_error(cond, "the fn can fail (a check in a fn that does not return bool)");
-        }
         MAYBE(c, expr(cond));
         w.writeln("if (!(", c.text, ")) {");
         {
@@ -1759,6 +1818,9 @@ namespace {
 
     // fn の本体の文。読み書きの無い文だけで、それ以外は stmt に任せる (nast2go の fn_stmt と同じ意味)。
     expected<void> TsPrinter::fn_stmt(CodeWriter& w, Node<Statement> s) {
+        if (!s.as_any<ConditionalExpr>() && !s.as_any<Loop>() && !s.as_any<RangeLoop>()) {
+            MAYBE_VOID(ok, checks(w, s));
+        }
         if (auto ret = s.as_any<Return>()) {
             auto e = ret.ref(a)->expr;
             if (!e) {
@@ -1799,11 +1861,13 @@ namespace {
                 }
                 c = lowered;
             }
+            MAYBE_VOID(ok, check_conditions(w, c));
             return if_chain(w, c);
         }
         if (auto rl = s.as_any<RangeLoop>()) {
             // `for i in n:` は 0 から n - 1 まで。`for x in xs:` (配列) は要素を順に。
             auto r = rl.ref(a)->binding.ref(a);
+            MAYBE_VOID(ok, checks(w, r->value));
             auto name = names.of(ident_text(a, r->name));
             if (auto range = strip_paren(a, r->value).as_any<Range>()) {
                 MAYBE(head, range_head(name, range));
@@ -1843,21 +1907,30 @@ namespace {
             return {};
         }
         if (auto loop = s.as_any<Loop>(); loop && !codec::loop_init(a, loop) && !loop.ref(a)->step) {
+            CodeWriter pre;
             if (auto cond = loop.ref(a)->condition) {
+                MAYBE_VOID(ok, checks(pre, cond));
                 MAYBE(c, expr(cond));
-                w.writeln("while (", c.text, ") {");
+                if (pre.empty()) {
+                    w.writeln("while (", c.text, ") {");
+                }
+                else {
+                    w.writeln("for (;;) {");  // 条件は回るたびに調べる
+                    leave_unless(pre, c.text);
+                }
             }
             else {
                 w.writeln("for (;;) {");
             }
             {
                 auto sc = w.indent_scope();
+                w.write(std::move(pre));
                 MAYBE_VOID(b, body(w, loop.ref(a)->body));
             }
             w.writeln("}");
             return {};
         }
-        if (auto as = s.as_any<Assert>()) {
+        if (auto as = s.as_any<Assert>(); as && fn_bool) {
             return check_or_return(w, as.ref(a)->expr);
         }
         return stmt(w, s);
@@ -2020,16 +2093,44 @@ namespace {
                 return unexpect_loc_error(s, "only counting loops are supported");
             }
             auto name = names.of(ident_text(a, init.ref(a)->name));
+            if (in_function) {
+                MAYBE_VOID(ok, checks(w, init.ref(a)->value));
+            }
             MAYBE(v, expr(init.ref(a)->value));
             locals[name] = int_repr(53, false);
             locals[name].k = Repr::K::num;
+            CodeWriter pre;
+            CodeWriter step_pre;
+            if (in_function) {
+                MAYBE_VOID(c_ok, checks(pre, r->condition));
+                MAYBE_VOID(s_ok, checks(step_pre, step));
+            }
             MAYBE(cond, expr(r->condition));
             MAYBE(sl, expr(step.ref(a)->assignee));
             MAYBE(step_value, assigned_value(step));
             MAYBE(sr, expr(step_value));
-            w.writeln("for (let ", name, " = ", to_num(v), "; ", cond.text, "; ", sl.text, " = ", to_num(sr), ") {");
+            if (!pre.empty() || !step_pre.empty()) {
+                leave_unless(pre, cond.text);  // 条件は回るたびに調べる
+            }
+            if (!step_pre.empty()) {
+                // 増分の検査は、2 回目からの頭で (continue も通る)。
+                auto next = names.of(derived_name("next", loop));
+                w.writeln("for (let ", name, " = ", to_num(v), ", ", next, " = false; ; ", next, " = true) {");
+                auto sc = w.indent_scope();
+                w.writeln("if (", next, ") {");
+                {
+                    auto in = w.indent_scope();
+                    w.write(std::move(step_pre));
+                    w.writeln(sl.text, " = ", to_num(sr), ";");
+                }
+                w.writeln("}");
+            }
+            else {
+                w.writeln("for (let ", name, " = ", to_num(v), "; ", pre.empty() ? cond.text : "", "; ", sl.text, " = ", to_num(sr), ") {");
+            }
             {
                 auto sc = w.indent_scope();
+                w.write(std::move(pre));
                 MAYBE_VOID(b, body(w, r->body));
             }
             w.writeln("}");
@@ -2184,6 +2285,10 @@ namespace {
 
         Node<Expr> member_is_present(Node<Expr>) {
             return nullref;
+        }
+
+        expected<void> failing_call(Node<Call>, Node<Expr>) {
+            return {};  // 呼ばれた fn が投げる
         }
 
         expected<void> emit_statement(Node<Statement> s) {
@@ -4102,7 +4207,7 @@ namespace {
         return out;
     }
 
-    // トップレベルの fn を TS の function にする。読み書きの無い、失敗しない fn だけ
+    // トップレベルの fn を TS の function にする。読み書きの無い fn だけ
     // (backend/function.hpp の check_plain_function)。
     // owner があれば、その format のメソッド。export しない function `X_name(v: X, ...)`
     // (案 A)。値を読むだけのもの (check_method)。
@@ -4135,8 +4240,14 @@ namespace {
             names_in(t, out.uses);
         }
         p.in_function = true;
+        auto why = codec::why_fails(a, tables, fn, used.native_float_cast);
+        if (why) {
+            p.fn_where = p.names.of(derived_name("where", fn));
+            p.fn_kind = p.names.of(derived_name("kind", fn));
+            params += std::format("{}{}: string, {}: typeof DecodeError | typeof EncodeError", params.empty() ? "" : ", ", p.fn_where, p.fn_kind);
+        }
         std::string ret = "void";
-        if (auto rt = r->return_type) {
+        if (auto rt = result_type(a, fn)) {
             MAYBE(t, p.type_name(rt));
             ret = t;
             p.fn_return = rt;
@@ -4148,6 +4259,10 @@ namespace {
         }
         CodeWriter body;
         MAYBE_VOID(b, p.body(body, r->body));
+        if (why) {
+            out.w.writeln("// It can fail: ", *why, ".");
+            out.note = std::format("fn {} can fail: {}", name_of(a, fn), *why);
+        }
         out.w.writeln("function ", name, "(", params, "): ", ret, " {");
         {
             auto sc = out.w.indent_scope();
@@ -4819,7 +4934,7 @@ NAST_BACKEND_ENTRY(TsConfig) {
             body.writeln();
             if (d.out) {
                 if (!d.out->note.empty()) {
-                    report(std::format("{}: {}", d.at, d.out->note));
+                    report(d.is_fn ? d.out->note : std::format("{}: {}", d.at, d.out->note));
                 }
                 body.write(std::move(d.out->w));
                 continue;

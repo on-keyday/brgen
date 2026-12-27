@@ -9,8 +9,8 @@
 
 // .bgn の fn を言語の関数にするときの、言語に依らない判定。
 //
-// 対象は読み書きの無い、失敗しない fn (docs/size_and_lowering.md の nast2go の fn の節)。
-// 呼び出しは失敗しないので式のまま綴れる。断る理由の文は nast2go が出していた文面と
+// 対象は読み書きの無い fn (docs/size_and_lowering.md の nast2go の fn の節)。失敗しうるかは
+// codec.hpp の why_fails が決める (ADR 0057)。断る理由の文は nast2go が出していた文面と
 // 同じにする (nast2go をここへ切り替えても出力が変わらないように)。
 //
 // 綴り (名前・型・ゼロ値・式だけの文を「偽なら既定値を返す」に組む形) は言語の側。
@@ -57,6 +57,12 @@ namespace brgen::nast::backend {
         return fn && !fn.ref(a)->belong.as_any<Format>();
     }
 
+    // fn の戻り値の型。値を返さなければ空。
+    inline Node<Type> result_type(Arena& a, Node<Function> fn) {
+        auto rt = fn.ref(a)->return_type;
+        return rt && !strip_wrappers(a, rt).as_any<VoidType>() ? rt : Node<Type>{};
+    }
+
     // 呼び出しの先が、関数として呼べる fn ならそれ。
     inline Node<Function> callee_fn(Arena& a, SideTables& tables, Node<Call> c) {
         auto ref = strip_paren(a, c.ref(a)->callee).as_any<Reference>();
@@ -68,7 +74,7 @@ namespace brgen::nast::backend {
         return fn;
     }
 
-    // 読み書きの無い、失敗しない fn か。そうでなければ断る理由。
+    // 読み書きの無い fn か。そうでなければ断る理由。
     inline expected<void> check_plain_function(Arena& a, SideTables& tables, Node<Function> fn) {
         auto r = fn.ref(a);
         if (auto* req = tables.table<Requirements>().get(fn)) {
@@ -81,9 +87,6 @@ namespace brgen::nast::backend {
         visit_all(a, r->body, [&](NodeAny n) {
             if (n.as_any<SpecialLiteral>()) {
                 bad = unexpect_loc_error(n, "fn {} uses input / output", name_of(a, fn));
-            }
-            else if (n.as_any<ExplicitError>()) {
-                bad = unexpect_loc_error(n, "fn {} can fail (error())", name_of(a, fn));
             }
             return !bad;
         });
@@ -101,14 +104,14 @@ namespace brgen::nast::backend {
         return {};
     }
 
-    // 本体がどの道でも return で終わるか。最後の文が return / 抜けないループか、default の
+    // 本体がどの道でも return か error() で終わるか。最後の文が return / error() / 抜けないループか、default の
     // ある分岐で全部の腕がそうなっているもの (Go の "missing return"、TS の TS2366)。
     inline bool returns_on_all_paths(Arena& a, SideTables& tables, Node<Body> b) {
         if (!b || b.ref(a)->statements.empty()) {
             return false;
         }
         auto last = b.ref(a)->statements.back();
-        if (last.as_any<Return>()) {
+        if (last.as_any<Return>() || last.as_any<ExplicitError>()) {
             return true;
         }
         if (auto c = last.as_any<ConditionalExpr>()) {
