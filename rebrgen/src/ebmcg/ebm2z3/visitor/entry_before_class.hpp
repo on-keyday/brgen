@@ -16,6 +16,7 @@
 /*DO NOT EDIT ABOVE SECTION MANUALLY*/
 
 #include "../codegen.hpp"
+#include <wrap/cout.h>
 #include "ebm/extended_binary_module.hpp"
 #include "ebmcodegen/stub/url.hpp"
 namespace ebm2z3 {
@@ -49,7 +50,7 @@ DEFINE_VISITOR(entry_before) {
         CodeWriter w;
         // Output is Python (z3 bindings): "#" comments, not "//".
         write_generated_banner(ctx, w, "#");
-        w.writeln("# Work in progress");
+        futils::wrap::cerr_wrap() << "ebm2z3: warning: the verification is not complete\n";
         w.writeln("import z3");
         return w;
     };

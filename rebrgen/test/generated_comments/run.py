@@ -36,6 +36,7 @@ FORBIDDEN = [
     (re.compile(r"\bno-op\b"), "a step of the generator"),
     (re.compile(r"\bTODO\b|\bFIXME\b|\bXXX\b"), "a mark of development"),
     (re.compile(r"not implemented", re.I), "a mark of development"),
+    (re.compile(r"work in progress", re.I), "a mark of development"),
     (re.compile(r"\bADR[- ]?\d+"), "an ADR number"),
     (re.compile(r"\bconfig\.(?!url\b|rfc\b)[A-Za-z_][\w.]*\("), "a config for the generators"),
 ]
