@@ -13690,5 +13690,93 @@
         "source": "$WORK_DIR/../example/tzdb.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "tzdb_real_utc",
+        "binary": "$WORK_DIR/test/binary_data/tzdb/tzdb_real_utc.dat",
+        "format_name": "TZif",
+        "source": "$WORK_DIR/../example/tzdb.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "tzdb_real_transitions",
+        "binary": "$WORK_DIR/test/binary_data/tzdb/tzdb_real_transitions.dat",
+        "format_name": "TZif",
+        "source": "$WORK_DIR/../example/tzdb.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "tzdb_v1",
+        "binary": "$WORK_DIR/test/binary_data/tzdb/tzdb_v1.dat",
+        "format_name": "TZif",
+        "source": "$WORK_DIR/../example/tzdb.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "tzdb_v4_leap",
+        "binary": "$WORK_DIR/test/binary_data/tzdb/tzdb_v4_leap.dat",
+        "format_name": "TZif",
+        "source": "$WORK_DIR/../example/tzdb.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "tzdb_wrong_type_index",
+        "binary": "$WORK_DIR/test/binary_data/tzdb/tzdb_wrong_type_index.dat",
+        "format_name": "TZif",
+        "source": "$WORK_DIR/../example/tzdb.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "tzdb_wrong_abbr_index",
+        "binary": "$WORK_DIR/test/binary_data/tzdb/tzdb_wrong_abbr_index.dat",
+        "format_name": "TZif",
+        "source": "$WORK_DIR/../example/tzdb.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "tzdb_wrong_abbr_end",
+        "binary": "$WORK_DIR/test/binary_data/tzdb/tzdb_wrong_abbr_end.dat",
+        "format_name": "TZif",
+        "source": "$WORK_DIR/../example/tzdb.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "tzdb_wrong_order",
+        "binary": "$WORK_DIR/test/binary_data/tzdb/tzdb_wrong_order.dat",
+        "format_name": "TZif",
+        "source": "$WORK_DIR/../example/tzdb.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "tzdb_wrong_ut",
+        "binary": "$WORK_DIR/test/binary_data/tzdb/tzdb_wrong_ut.dat",
+        "format_name": "TZif",
+        "source": "$WORK_DIR/../example/tzdb.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "tzdb_wrong_footer_nul",
+        "binary": "$WORK_DIR/test/binary_data/tzdb/tzdb_wrong_footer_nul.dat",
+        "format_name": "TZif",
+        "source": "$WORK_DIR/../example/tzdb.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "tzdb_wrong_second_version",
+        "binary": "$WORK_DIR/test/binary_data/tzdb/tzdb_wrong_second_version.dat",
+        "format_name": "TZif",
+        "source": "$WORK_DIR/../example/tzdb.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]
