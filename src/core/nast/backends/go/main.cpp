@@ -427,8 +427,6 @@ namespace {
         // WithReceiver が積むレシーバの綴り。空なら self (t)。
         std::vector<std::string> receivers;
         Mode mode = Mode::slice;
-        // input.align の padding を入れるメンバ (型は揃える単位 - 1 の固定長)。
-        std::set<std::string> paddings;
         // 呼んだ fn (Go の名前。メソッドは `Format.name`)。宣言を出すか・落とすかを決めるのに使う。
         std::set<std::string> called;
         // 使ったトップレベルの定数 (Go の名前)。飛ばした定数を使う宣言を落とすのに使う。
@@ -3158,8 +3156,9 @@ namespace {
         }
 
         // `input.align`: 次の境界までの padding を読む / 書く。unit はバイト。
-        // field は [unit-1]uint8 で、使うのは先頭の pad バイトだけ (呼ぶ側は
-        // padding の長さを知らなくてよい)。
+        // field は []uint8 で、読んだ padding の長さを持つ。書くときは field の先頭から
+        // padding の長さだけ書き、足りない分は 0 で埋める (呼ぶ側は padding の長さを
+        // 知らなくてよい。nast2ts と同じ)。
         expected<void> align_padding(Node<Field> f, std::uint64_t unit) {
             auto at = position();
             if (at.empty()) {
@@ -3177,28 +3176,35 @@ namespace {
                 return {};
             }
             std::string t;
-            if (name_of(a, f).empty()) {
-                t = p.names.of(derived_name("skip", f));
-                w.writeln("var ", t, " [", std::to_string(unit - 1), "]uint8");
-            }
-            else {
+            if (!name_of(a, f).empty()) {
                 MAYBE(text, p.expr(lowering::field_ref(lc, f)));
                 t = text;
             }
             if (mode == Mode::append) {
-                put_bytes(t + "[:" + pad + "]");
+                auto zero = p.names.of(derived_name("zero", f));
+                w.writeln("var ", zero, " [", std::to_string(unit - 1), "]byte");
+                if (!t.empty()) {
+                    w.writeln("copy(", zero, "[:", pad, "], ", t, ")");
+                }
+                put_bytes(zero + "[:" + pad + "]");
                 return {};
             }
-            if (!name_of(a, f).empty()) {
-                // 値を使い回しても、前に読んだ padding が後ろに残らないように。
-                w.writeln(t, " = [", std::to_string(unit - 1), "]uint8{}");
-            }
             if (mode == Mode::reader) {
-                read_full(t + "[:" + pad + "]");
+                if (t.empty()) {
+                    auto skip = p.names.of(derived_name("skip", f));
+                    w.writeln("var ", skip, " [", std::to_string(unit - 1), "]byte");
+                    t = skip + "[:" + pad + "]";
+                }
+                else {
+                    w.writeln(t, " = make([]uint8, ", pad, ")");
+                }
+                read_full(t);
                 return {};
             }
             need(pad);
-            w.writeln("copy(", t, "[:], buf[*off:*off+", pad, "])");
+            if (!t.empty()) {
+                w.writeln(t, " = buf[*off : *off+", pad, "]");
+            }
             w.writeln("*off += ", pad);
             return {};
         }
@@ -3951,7 +3957,6 @@ namespace {
     struct Member {
         std::string name;
         std::string type;
-        bool padding = false;
         std::vector<Node<Field>> leaves;  // この member になる field (平らなら腕の数だけ)
     };
     struct Variant;
@@ -4069,7 +4074,7 @@ namespace {
                         continue;
                     }
                     MAYBE(t, type_of(f));
-                    out.members.push_back(Member{.name = name, .type = t.first, .padding = t.second, .leaves = {f}});
+                    out.members.push_back(Member{.name = name, .type = t, .leaves = {f}});
                 }
                 else if (auto c = s.as_any<ConditionalExpr>()) {
                     MAYBE_VOID(r, branch(c, prefix, fields, out));
@@ -4078,12 +4083,8 @@ namespace {
             return {};
         }
 
-        // field の Go の型と、input.align の padding か。
-        expected<std::pair<std::string, bool>> type_of(Node<Field> f) {
-            const char* why = nullptr;
-            auto unit = lowering::align_bytes(g.lc, f, &why);
-            MAYBE(plain, g.type_name(f.ref(g.a)->type));
-            return std::pair{unit ? std::format("[{}]uint8", *unit - 1) : plain, unit.has_value()};
+        expected<std::string> type_of(Node<Field> f) {
+            return g.type_name(f.ref(g.a)->type);
         }
 
         expected<void> branch(Node<ConditionalExpr> c, const std::string& prefix, std::set<std::string>& fields, Shape& out) {
