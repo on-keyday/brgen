@@ -2,7 +2,7 @@
 
 ## 状態
 
-案 (2026-12-27)。coroutine の中の分 (下の 1、2) は実装した。pure な関数の中の分 (3) は、決めてもらう所がある。
+決定 (2026-12-27)。3 は getter を (d)、`fn` を当面 (c)、先で (b) とする。(a) は採らない。
 
 ## 日付
 
@@ -15,7 +15,10 @@ ebm2wuffs は、証明できない添字の前に、添字を長さと比べる�
 
 1. coroutine (decode) の中では、範囲の外なら `return "#error"` にする。固定長の配列 (前から)、保存した vector (ADR 0062、N と比べる)、slice (長さと比べる) のどれも同じ形。
 2. 要素への代入 (`bytes[i] = input.get()`) では、値を読んでから添字を検査する。読むのは `?` の呼び出しで、prover はそこで添字について知っていたこと (loop の `i < 2`) を捨てるため。
-3. pure な関数 (`fn` と property の getter) の中では、status を返せない。ここは案を下に並べる。
+3. pure な関数 (`fn` と property の getter) の中では、status を返せない。
+   - getter は (d): decode が union のどの member を取ったかを `case_of_<union の field> : base.u8` (0 は何も無い、k は k 番目) に覚え、getter は条件を計算し直さず、それを見る。名前と値は ebm2c の案に揃える。条件を計算し直すと、decode の時と食い違い得る。
+   - `fn` は当面 (c): 計算した添字 (`data[i + 1]`) を、場所と理由を付けて生成時の error にする。名前と literal の添字は source の検査に任せる。
+   - ADR 0057 (fn の失敗を呼び出し側へ伝える) が統合に入り、ebmgen が「失敗し得る fn の呼び出し」を扱う形になったら、(b) を見直す。
 
 ## 動機
 
@@ -46,14 +49,20 @@ ebm2wuffs は、証明できない添字の前に、添字を長さと比べる�
 | (c) 生成時の error | 証明できない添字を持つ pure な関数を、理由を付けて生成時の error にする | 生成しない (見える) | 小 |
 | (d) getter は decode の結果を使う | getter は条件を計算し直さず、decode が選んだ枝 (variant の選択肢) を struct に持って、それを見る | 添字が無くなる | 中。getter だけ |
 
-勧め: getter は (d)、`fn` は (b)。
+勧めは getter が (d)、`fn` が (b) で、上のとおり決まった。
 - getter の条件は decode で 1 度検査してある (1)。計算し直さなければ、添字も `or` の左の問題も消える。
 - `fn` (isUTF8) は、他の言語と同じく範囲の外で失敗させるには (b) しかない。(a) は黙った違いになる。
 - (b) が大きすぎるなら、それまでは (c) にして、見える失敗のままにする。
 
-決めてほしい点:
-1. getter を (d) にしてよいか。
-2. `fn` を (b) にするか、当面 (c) か。(a) は採らない、でよいか。
+isUTF8 を `~mod+` でない足し算で書けば (c) を待たずに通るか、手で試した (save/p63/t1.wuffs)。通らなかった:
+- `i + 1` は、`i < len` だけでは u64 に収まると言えない (`(i + 1)` の範囲が 2^64 まで)。i を `base.u64[..= 0xFFFF_FFFF]` にし、長さを先に比べても、
+- `(i + 2) < len` から `(i + 1) < len` を prover は出さない。`assert ... via "a < b: a < c; c <= b"(c: i + 2)` も、`(i + 1) < (i + 2)` を証明できずに止まる。`((i + 2) - 1)` と書いても同じ。
+- 通すには、添字ごとに source の検査を指す assert が要る。どの検査が効くかは generator に分からない。
+
+## 実装した後に残る物 (2026-12-28)
+
+- 1 の検査は、式の前の文として書く。`i >= data.length || data[i] == 2` の右の `data[i]` の検査も式の前に来るので、左が真で右を見ない時にも働く。unsigned_length_compare の i = 2^31、2^32 の 4 入力が、他の言語では通るのに `#error` で失敗する (前は wuffs gen で落ちていた)。`and` / `or` の右の検査を、左の結果の下に置く形が要る。
+- 268 EBM で: 5dfa1b4b3 で 5 file が生成時の error (どれも前から wuffs gen で落ちていた)。1cc656e40 で 153 file が変わり、129 file が wuffs gen と入力を通る (2048 PASS / 10 FAIL。FAIL は tls_record 6、unsigned_length_compare 4)。
 
 ## これは X を意味しない
 
