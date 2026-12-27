@@ -48,12 +48,33 @@
 
 /*here to write the hook*/
 #include "../codegen.hpp"
+#include "whole_input.hpp"
 #include "ebmcodegen/stub/util.hpp"
 #include "ebmcodegen/stub/accessor_collect.hpp"
 
 DEFINE_VISITOR(Statement_STRUCT_DECL) {
     using namespace CODEGEN_NAMESPACE;
     auto name = ctx.identifier();
+    if (ebm2rust::has_whole_input(ctx, ctx.struct_decl)) {
+        // it holds a borrowed reader, which has none of the usual traits
+        ctx.config().decl_toplevel.push_back(CODE(ebm2rust::whole_input_source(ctx.flags().use_async)));
+        CodeWriter w;
+        w.writeln("#[derive(Default)]");
+        w.writeln("pub struct ", name, "<'w> {");
+        {
+            auto scope = w.indent_scope();
+            for (auto& field : ctx.struct_decl.fields.container) {
+                if (is_whole_input_field(ctx, field)) {
+                    w.writeln("pub ", ctx.identifier(field), ": BrgenWholeInput<'w>,");
+                    continue;
+                }
+                MAYBE(field_str, ctx.visit(field));
+                w.write(field_str.to_writer());
+            }
+        }
+        w.writeln("}");
+        return w;
+    }
     const bool zero_copy = ctx.flags().zero_copy;
     const std::string lifetime = zero_copy ? "<'a>" : "";
     // Detect variant-alternative structs (the per-arm structs ebmgen lifts

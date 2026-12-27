@@ -17,6 +17,7 @@
 
 /*here to write the hook*/
 #include "../codegen.hpp"
+#include "whole_input.hpp"
 #include "ebmcodegen/stub/util.hpp"
 #include "ebm/extended_binary_module.hpp"
 #include "ebmcodegen/stub/url.hpp"
@@ -267,6 +268,12 @@ DEFINE_VISITOR(entry_before) {
         using namespace CODEGEN_NAMESPACE;
         if (!ctx.flags().zero_copy) return pass;
         auto name = ctx.identifier(ctx.id);
+        if (!ctx.config().in_direct_decode) {
+            auto decl = ctx.get_field<"struct_decl">(from_weak(ctx.id));
+            if (decl && ebm2rust::has_whole_input(ctx, *decl)) {
+                return Result(name + "<'_>");  // it borrows the reader, which does not live as long as the object
+            }
+        }
         return Result(name + "<'a>");
     };
     config.struct_union_type_custom = [](Context_Type_STRUCT_UNION& ctx) -> expected<Result> {
@@ -918,6 +925,22 @@ DEFINE_VISITOR(entry_before) {
         const bool is_composite_accessor = fctx.func_decl.kind == ebm::FunctionKind::COMPOSITE_GETTER ||
                                            fctx.func_decl.kind == ebm::FunctionKind::COMPOSITE_SETTER;
         const char* visibility = is_composite_accessor && !fctx.module().get_identifier(fctx.item_id) ? "" : "pub ";
+        if (!fctx.config().in_direct_decode && fctx.func_decl.kind == ebm::FunctionKind::DECODE && fctx.func_decl.attribute.is_wrapper() &&
+            ebm2rust::sets_whole_input(fctx, fctx.func_decl)) {
+            std::string args;
+            for (auto& param : fctx.func_decl.params.container) {
+                args += std::string(fctx.identifier(param)) + ", ";
+            }
+            w.writeln("/// Some data is found by its offset, which can be before or after the current position. So every");
+            w.writeln("/// byte that is read is kept, and reading goes ahead to that data: afterwards the reader can be");
+            w.writeln("/// further than the end of the last field. `decode_from` tells where that end is.");
+            w.writeln("pub ", async_fn ? "async fn " : "fn ", name, generic_clause, "(&mut self, ", params, ") -> ", ret_type.to_writer(), " {");
+            w.indent_writeln("self.", name, "_from(", args, "&mut 0)", async_fn ? ".await" : "");
+            w.writeln("}");
+            w.writeln("/// Decodes, and sets `whole_position` to how many bytes the fields took from the reader.");
+            name += "_from";
+            params.write(", whole_position: &mut usize");
+        }
         w.write(visibility, async_fn ? "async fn " : "fn ", name, generic_clause, "(");
         bool first = true;
         if (!is_nil(fctx.func_decl.parent_format)) {
@@ -937,6 +960,19 @@ DEFINE_VISITOR(entry_before) {
         }
         w.writeln(") -> ", ret_type.to_writer(), " {");
         return Result(std::move(w));
+    };
+    config.subrange_offset_is_followed = true;
+    config.whole_input_init_wrapper = [](Context_Statement_ASSIGNMENT& ctx, Result runtime_state, std::string io) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        CodeWriter w;
+        if (ctx.config().in_direct_decode) {
+            w.writeln(runtime_state.to_writer(), ".whole_input = BrgenWholeInput::Slice(&", io, "[", ebm2rust::offset_ref(io), "..]);");
+            return w;
+        }
+        w.writeln("let whole = std::rc::Rc::new(std::cell::RefCell::new(BrgenWholeStream { source: Box::new(", io, "), data: Vec::new() }));");
+        w.writeln(runtime_state.to_writer(), ".whole_input = BrgenWholeInput::Stream(whole.clone());");
+        w.writeln("let ", io, " = &mut BrgenWholeReader { stream: whole, position: whole_position, ahead: Vec::new()", ctx.flags().use_async ? ", seek_to: None" : "", " };");
+        return w;
     };
     // Ergonomic codec entry points ported from bm2rust: collect a codec fn's
     // non-io parameters (the single reader/writer is skipped — the wrapper
@@ -1039,8 +1075,21 @@ DEFINE_VISITOR(entry_before) {
             auto s = w.indent_scope();
             w.writeln("let mut r = std::io::Cursor::new(data);");
             w.writeln("let mut result = Self::default();");
-            w.writeln("result.decode(&mut r", args, ")", aw, "?;");
-            w.writeln("Ok((result, &data[r.position() as usize..]))");
+            ebm::StatementRef public_fn = decode_fn;
+            if (auto wrapper = fn_decl_p->wrapper_function()) {
+                public_fn = *wrapper;
+            }
+            MAYBE(public_decl, sctx.get_field<"func_decl">(public_fn));
+            if (ebm2rust::sets_whole_input(sctx, public_decl)) {
+                // the reader can be ahead of the last field
+                w.writeln("let mut position = 0;");
+                w.writeln("result.decode_from(&mut r", args, ", &mut position)", aw, "?;");
+                w.writeln("Ok((result, &data[position..]))");
+            }
+            else {
+                w.writeln("result.decode(&mut r", args, ")", aw, "?;");
+                w.writeln("Ok((result, &data[r.position() as usize..]))");
+            }
         }
         w.writeln("}");
         w.writeln(fn_kw, "decode_exact(data: &[u8]", sig, ") -> Result<Self, Error> {");
@@ -1095,6 +1144,13 @@ DEFINE_VISITOR(entry_before) {
         if (ctx.param_decl.is_state_variable() || ctx.param_decl.is_runtime_state()) {
             // ADR 0039: the RuntimeState companion is INOUT like a state variable
             w.write(name, ": &mut ", type.to_writer());
+            auto decl = ctx.get_field<"param_decl.param_type.instance">(ctx.item_id);
+            auto struct_ref = decl ? decl->body.id() : nullptr;
+            auto struct_decl = struct_ref ? ctx.get_field<"struct_decl">(from_weak(*struct_ref)) : nullptr;
+            if (ctx.param_decl.is_runtime_state() && struct_decl && ebm2rust::has_whole_input(ctx, *struct_decl)) {
+                // --zero-copy gives <'a> to every struct; a reader does not live that long
+                w = CODE(name, ": &mut RuntimeState<", ctx.config().in_direct_decode ? "'a" : "'_", ">");
+            }
         }
         else {
             w.write(name, ": ", type.to_writer());

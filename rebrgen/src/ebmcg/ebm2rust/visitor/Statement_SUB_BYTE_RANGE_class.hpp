@@ -28,7 +28,44 @@
 /*here to write the hook*/
 
 #include "../codegen.hpp"
+#include "whole_input.hpp"
 DEFINE_VISITOR(Statement_SUB_BYTE_RANGE) {
+    if (ctx.sub_byte_range.range_type == ebm::SubByteRangeType::seek_bytes && ctx.sub_byte_range.stream_type == ebm::StreamType::INPUT) {
+        const auto io = std::string(ctx.identifier(ctx.sub_byte_range.io_ref));
+        const bool direct = ctx.config().in_direct_decode;
+        MAYBE(offset, ctx.sub_byte_range.offset());
+        MAYBE(offset_str, ctx.visit(offset));
+        auto length_arg = CODE("None");
+        if (!ebmcodegen::util::is_subrange_to_end(ctx, ctx.sub_byte_range)) {
+            MAYBE(length, ctx.sub_byte_range.length());
+            MAYBE(visited, ctx.visit(length));
+            length_arg = CODE("Some((", visited.to_writer(), ") as u64)");
+        }
+        MAYBE(do_io, ctx.visit(ctx.sub_byte_range.io_statement));
+        CodeWriter w;
+        w.writeln("let ", io, "_at = (", offset_str.to_writer(), ") as u64;");
+        if (direct) {
+            const std::string off = ebm2rust::offset_var(io);
+            w.writeln("let ", io, ": &'a [u8] = runtime_state.whole_input.slice_at(", io, "_at, ", length_arg, ")?;");
+            w.writeln("let mut ", off, "_base: usize = 0;");
+            w.writeln("let ", off, ": &mut usize = &mut ", off, "_base;");
+        }
+        else {
+            if (!ctx.flags().use_async) {
+                ctx.config().imports.insert("use std::io::Read as _;");  // the child is a std::io::Cursor
+            }
+            w.writeln("let mut ", io, " = std::io::Cursor::new(runtime_state.whole_input.read_at(", io, "_at, ", length_arg, ")", ctx.flags().use_async ? ".await" : "", "?);");
+        }
+        w.writeln("let ", io, "_rs_start = runtime_state.offset;");
+        w.writeln("runtime_state.offset = ", io, "_at as usize;");
+        w.write(do_io.to_writer());
+        w.writeln("runtime_state.offset = ", io, "_rs_start;");
+        auto& flags = ctx.config().function_markers[get_id(ctx.config().current_function)];
+        if (!direct && has_flag(flags, ebm2rust::FunctionFlags::HasFillBuf)) {
+            ctx.config().imports.insert(ctx.flags().use_async ? "use tokio::io::AsyncBufReadExt;" : "use std::io::BufRead;");
+        }
+        return w;
+    }
     auto io_ = ctx.identifier(ctx.sub_byte_range.io_ref);
     auto parent_io_ = ctx.identifier(ctx.sub_byte_range.parent_io_ref);
     MAYBE(length, ctx.sub_byte_range.length());
