@@ -6676,6 +6676,30 @@
         "hex": true
     },
     {
+        "name": "dhcpv6_relay_forw_solicit",
+        "binary": "$WORK_DIR/test/binary_data/dhcpv6/relay_forw_solicit.dat",
+        "format_name": "DHCPRelay",
+        "source": "$WORK_DIR/../example/dhcpv6.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "dhcpv6_relay_forw_nested",
+        "binary": "$WORK_DIR/test/binary_data/dhcpv6/relay_forw_nested.dat",
+        "format_name": "DHCPRelay",
+        "source": "$WORK_DIR/../example/dhcpv6.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "dhcpv6_relay_msg_cut",
+        "binary": "$WORK_DIR/test/binary_data/dhcpv6/relay_msg_cut.dat",
+        "format_name": "DHCPRelay",
+        "source": "$WORK_DIR/../example/dhcpv6.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
         "name": "subrange_rest_fixed_exact",
         "binary": "$WORK_DIR/test/binary_data/subrange_rest/fixed_exact.dat",
         "format_name": "RestFixed",
