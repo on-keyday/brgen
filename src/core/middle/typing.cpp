@@ -9,6 +9,7 @@
 #include <core/ast/tool/compare.h>
 #include <core/ast/tool/constant.h>
 #include <core/ast/tool/source_text.h>
+#include <core/ast/tool/ident.h>
 #include <algorithm>
 #include <list>
 #include <memory>
@@ -2132,6 +2133,24 @@ namespace brgen::middle {
             // this function runs each time the traversal reaches the field
             args->assigns.clear();
             args->metadata.clear();
+            // input.subrange(length_in_bytes,[offset_in_bytes_of_full_input = input.offset])
+            auto set_subrange = [&](ast::tool::ConfigDesc& sub, lexer::Loc loc) {
+                if (sub.arguments.size() == 1) {
+                    // subrange(length) become subrange(length,input.offset)
+                    typing_expr(sub.arguments[0]);
+                    args->sub_byte_length = std::move(sub.arguments[0]);
+                }
+                else if (sub.arguments.size() == 2) {
+                    // subrange(offset,length) become subrange(input.offset+offset,input.offset+offset+length)
+                    typing_expr(sub.arguments[0]);
+                    typing_expr(sub.arguments[1]);
+                    args->sub_byte_length = std::move(sub.arguments[0]);
+                    args->sub_byte_begin = std::move(sub.arguments[1]);
+                }
+                else {
+                    error(loc, "expect 1 or 2 arguments but got ", nums(sub.arguments.size())).report();
+                }
+            };
             for (auto a : args->collected_arguments) {
                 auto arg = a.lock();
                 auto conf = ast::tool::extract_config(arg, ast::tool::ExtractMode::assign);
@@ -2190,6 +2209,46 @@ namespace brgen::middle {
                     continue;
                 }
                 if (conf->name == "input") {
+                    // input = input.map(f[, g]) or input = input.subrange(...).map(f[, g]) (ADR 0068).
+                    // The functions are kept as the metadata "input.map" (check_map_function).
+                    auto map_call = ast::as<ast::Call>(conf->arguments[0]);
+                    auto map_callee = map_call ? ast::as<ast::MemberAccess>(map_call->callee) : nullptr;
+                    if (map_callee && map_callee->member->ident == "map") {
+                        auto special = ast::as<ast::SpecialLiteral>(map_callee->target);
+                        auto before = ast::tool::extract_config(map_callee->target, ast::tool::ExtractMode::call);
+                        if (special && special->kind == ast::SpecialLiteralKind::input_) {
+                            ast::tool::marking_builtin(map_call->callee);
+                        }
+                        else if (before && before->name == "input.subrange") {
+                            ast::tool::marking_builtin(ast::as<ast::Call>(map_callee->target)->callee);
+                            map_callee->member->usage = ast::IdentUsage::reference_builtin_fn;
+                            set_subrange(*before, map_callee->target->loc);
+                        }
+                        else if (before && before->name.starts_with("input.")) {
+                            error(map_callee->member->loc, "input.map is not supported after ", before->name, "; it is written as input.map(...) or input.subrange(...).map(...)").report();
+                        }
+                        else {
+                            error(map_callee->member->loc, "input.map is not supported here; it is written as input.map(...) or input.subrange(...).map(...)").report();
+                        }
+                        if (map_call->arguments.size() != 1 && map_call->arguments.size() != 2) {
+                            error(map_call->loc, "input.map takes the function of decode and, for encode, the function of encode, but got ", nums(map_call->arguments.size()), " arguments").report();
+                        }
+                        auto m = std::make_shared<ast::Metadata>(ast::cast_to<ast::Expr>(arg), "input.map");
+                        m->values = map_call->arguments;
+                        for (auto& v : m->values) {
+                            typing_expr(v);
+                            check_map_function(field, v);
+                        }
+                        args->metadata.push_back(std::move(m));
+                        continue;
+                    }
+                    // input.map(...).subrange(...): what is left after the subrange is not decided (ADR 0068)
+                    if (map_callee) {
+                        auto inner = ast::tool::extract_config(map_callee->target, ast::tool::ExtractMode::call);
+                        if (inner && inner->name == "input.map") {
+                            error(map_callee->member->loc, "input.map(...).", map_callee->member->ident, "(...) is not supported yet; the subrange is written before the map: input.subrange(...).map(...)").report();
+                        }
+                    }
                     auto conf2 = ast::tool::extract_config(conf->arguments[0], ast::tool::ExtractMode::call);
                     // input = expr
                     if (!conf2) {
@@ -2200,27 +2259,12 @@ namespace brgen::middle {
                     // input.subrange(length_in_bytes,[offset_in_bytes_of_full_input = input.offset])
                     if (conf2->name == "input.subrange") {
                         ast::tool::marking_builtin(ast::as<ast::Call>(conf->arguments[0])->callee);
-                        auto loc = conf->arguments[0]->loc;
-                        if (conf2->arguments.size() == 1) {
-                            // subrange(length) become subrange(length,input.offset)
-                            typing_expr(conf2->arguments[0]);
-                            args->sub_byte_length = std::move(conf2->arguments[0]);
-                        }
-                        else if (conf2->arguments.size() == 2) {
-                            // subrange(offset,length) become subrange(input.offset+offset,input.offset+offset+length)
-                            typing_expr(conf2->arguments[0]);
-                            typing_expr(conf2->arguments[1]);
-                            args->sub_byte_length = std::move(conf2->arguments[0]);
-                            args->sub_byte_begin = std::move(conf2->arguments[1]);
-                        }
-                        else {
-                            error(loc, "expect 1 or 2 arguments but got ", nums(conf2->arguments.size())).report();
-                        }
+                        set_subrange(*conf2, conf->arguments[0]->loc);
                         continue;
                     }
                     if (conf2->name.starts_with("input.")) {
                         auto callee = ast::as<ast::MemberAccess>(ast::as<ast::Call>(conf->arguments[0])->callee);
-                        error(callee ? callee->member->loc : conf->arguments[0]->loc, "unknown ", conf2->name, " in the argument of a field; a field takes input = input.subrange(...)").report();
+                        error(callee ? callee->member->loc : conf->arguments[0]->loc, "unknown ", conf2->name, " in the argument of a field; a field takes input = input.subrange(...) and input = input.map(...)").report();
                     }
                 }
                 // input.skip and input.xor are warned and ignored by the generators
@@ -2300,6 +2344,82 @@ namespace brgen::middle {
                     }
                 }
             }
+        }
+
+        static bool is_unsigned_int(const std::shared_ptr<ast::Type>& type, size_t bits) {
+            auto i = ast::as<ast::IntType>(type);
+            return i && !i->is_signed && i->bit_size && *i->bit_size == bits;
+        }
+
+        // input = input.map(f, g) (ADR 0068, A): f and g are fn(b :u8, i :u64) -> u8 written before
+        // the field. They use only the fields read before it and have no error() (ADR 0057 is not
+        // done yet). A format (B) and a function given by the caller (C) are not made yet.
+        void check_map_function(ast::Field* field, const std::shared_ptr<ast::Expr>& given) {
+            auto array = ast::as<ast::ArrayType>(field->field_type);
+            if (!array || !is_unsigned_int(array->element_type, 8)) {
+                error(field->field_type->loc, "input.map is for [n]u8 and [..]u8; other types are not supported yet").report();
+            }
+            if (ast::as<ast::TypeLiteral>(given)) {
+                error(given->loc, "input.map of a format is not supported yet; input.map takes a fn(b :u8, i :u64) -> u8").report();
+            }
+            auto ident = ast::as<ast::Ident>(given) ? ast::cast_to<ast::Ident>(given) : nullptr;
+            if (!ident) {
+                error(given->loc, "input.map of a value given by the caller is not supported yet; input.map takes the name of a fn(b :u8, i :u64) -> u8").report();
+            }
+            auto base = ast::tool::lookup_base(ident);
+            auto definition = base ? base->first->base.lock() : nullptr;
+            if (!definition) {
+                error(given->loc, ident->ident, " is not defined before the field; the fn of input.map is written before the field").report();
+            }
+            auto fn = ast::cast_to<ast::Function>(definition);
+            if (!fn) {
+                error(given->loc, ident->ident, " given to input.map is not a fn; input.map takes a fn(b :u8, i :u64) -> u8").report();
+            }
+            if (fn->parameters.size() != 2 || !is_unsigned_int(fn->parameters[0]->field_type, 8) ||
+                !is_unsigned_int(fn->parameters[1]->field_type, 64) || !is_unsigned_int(fn->return_type, 8)) {
+                error(given->loc, "fn ", ident->ident, " given to input.map is not fn(b :u8, i :u64) -> u8").error(fn->loc, "fn ", ident->ident, " is defined here").report();
+            }
+            // the fields of the format from this one on
+            std::set<const ast::Field*> not_read;
+            std::set<std::string_view> not_read_names;
+            auto own_struct = field->belong_struct.lock();
+            if (own_struct) {
+                bool after = false;
+                for (auto& f : own_struct->fields) {
+                    auto fd = ast::as<ast::Field>(f);
+                    after = after || fd == field;
+                    if (after && fd) {
+                        not_read.insert(fd);
+                        if (fd->ident) {
+                            not_read_names.insert(fd->ident->ident);
+                        }
+                    }
+                }
+            }
+            std::set<const ast::Function*> visited{fn.get()};
+            std::function<void(const std::shared_ptr<ast::Node>&, const ast::Function&)> walk = [&](const std::shared_ptr<ast::Node>& node, const ast::Function& in) {
+                if (!node) {
+                    return;
+                }
+                if (ast::as<ast::ExplicitError>(node)) {
+                    error(node->loc, "fn ", in.ident->ident, " given to input.map has error(...); a fn of input.map that can fail is not supported yet").error(field->loc, "the field is here").report();
+                }
+                if (auto id = ast::as<ast::Ident>(node)) {
+                    auto b = ast::tool::lookup_base(ast::cast_to<ast::Ident>(node));
+                    auto def = b ? b->first->base.lock() : nullptr;
+                    auto f = ast::as<ast::Field>(def);
+                    // a field after the fn is not seen from it, and stays without a definition
+                    if ((f && not_read.contains(f)) || (!def && not_read_names.contains(id->ident))) {
+                        error(node->loc, "fn ", in.ident->ident, " given to input.map uses ", id->ident, ", which is not read before the field; this is not supported yet").error(field->loc, "the field is here").report();
+                    }
+                    if (auto callee = ast::as<ast::Function>(def); callee && visited.insert(callee).second) {
+                        walk(callee->body, *callee);
+                    }
+                    return;
+                }
+                ast::traverse(node, [&](auto&& child) { walk(child, in); });
+            };
+            walk(fn->body, *fn);
         }
 
         void typing_union_type(ast::UnionType* u) {

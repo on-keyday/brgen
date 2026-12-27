@@ -2242,6 +2242,139 @@ namespace ebmgen {
         return casted;
     }
 
+    // input = input.map(f[, g]) (ADR 0068, A): the metadata "input.map" holds f and g
+    static const ast::Metadata* find_input_map(const ast::Field& field) {
+        if (!field.arguments) {
+            return nullptr;
+        }
+        for (auto& meta : field.arguments->metadata) {
+            if (meta->name == "input.map") {
+                return meta.get();
+            }
+        }
+        return nullptr;
+    }
+
+    static bool is_unsigned_int(const std::shared_ptr<ast::Type>& type, size_t bits) {
+        auto i = ast::as<ast::IntType>(type);
+        return i && !i->is_signed && i->bit_size && *i->bit_size == bits;
+    }
+
+    // The fn given to input.map. src2json has checked it (fn(b :u8, i :u64) -> u8 written before
+    // the field, which uses only the fields before it and has no error()).
+    static expected<void> check_map_function(ConverterContext& ctx, const ast::Field& field, const std::shared_ptr<ast::Expr>& given) {
+        auto base = ast::as<ast::Ident>(given) ? ast::tool::lookup_base(ast::cast_to<ast::Ident>(given)) : std::nullopt;
+        if (!base || !ast::as<ast::Function>(base->first->base.lock())) {
+            return unexpect_error("{}:{}: field {}: input.map takes the name of a fn(b :u8, i :u64) -> u8",
+                                  ctx.state().get_source_file(given->loc.file), given->loc.line, name_with_format(field));
+        }
+        return {};
+    }
+
+    // fn(byte, index) of input.map, index as u64
+    static expected<ebm::ExpressionRef> call_map_function(ConverterContext& ctx, const std::shared_ptr<ast::Expr>& fn_expr, ebm::ExpressionRef byte, ebm::ExpressionRef counter) {
+        EBMU_U8(u8_type);
+        EBMU_UINT_TYPE(u64_type, 64);
+        EBMU_COUNTER_TYPE(counter_type);
+        EBM_CAST(index, u64_type, counter_type, counter);
+        EBMA_CONVERT_EXPRESSION(callee, fn_expr);
+        MAYBE(params, resolve_callee_params(ctx, callee));
+        ebm::CallDesc call;
+        call.callee = callee;
+        const ebm::ExpressionRef call_args[] = {byte, index};
+        const ebm::TypeRef arg_types[] = {u8_type, u64_type};
+        for (size_t k = 0; k < 2; k++) {
+            ebm::StatementRef param{};
+            if (params && k < params->size()) {
+                param = (*params)[k];
+            }
+            EBM_AS_ARG_PARAM(as_arg, arg_types[k], call_args[k], param);
+            append(call.arguments, as_arg);
+        }
+        EBM_CALL(called, u8_type, std::move(call));
+        return called;
+    }
+
+    // decode: the bytes read into the field are replaced by a new array of f(byte, index), also
+    // with the zero-copy options (ADR 0068).
+    // encode: g(byte, index) is written for each byte; the field itself is not changed.
+    static expected<ebm::StatementBody> map_field_bytes(ConverterContext& ctx, const std::shared_ptr<ast::Field>& field, const ast::Metadata& map, bool is_enc,
+                                                         ebm::ExpressionRef field_ref, ebm::StatementRef def_ref,
+                                                         std::function<expected<ebm::StatementBody>(ebm::ExpressionRef)> io) {
+        const auto name = name_with_format(*field);
+        auto array = ast::as<ast::ArrayType>(field->field_type) ? ast::cast_to<ast::ArrayType>(field->field_type) : nullptr;
+        if (!array || !is_unsigned_int(array->element_type, 8)) {
+            return unexpect_error("{}:{}: field {}: input.map is for [n]u8 and [..]u8; other types are not supported yet",
+                                  ctx.state().get_source_file(field->loc.file), field->loc.line, name);
+        }
+        for (auto& v : map.values) {
+            MAYBE_VOID(checked, check_map_function(ctx, *field, v));
+        }
+        ebm::Block block;
+        if (is_enc) {
+            if (map.values.size() < 2) {
+                EBMA_ADD_STRING(message, std::format("{}: input.map has no function of encode", name));
+                EBM_ERROR_REPORT(report, message, {});
+                ebm::Block report_block;
+                append(report_block, report);
+                EBM_BLOCK(report_ref, std::move(report_block));
+                // in an `if`: some languages refuse statements that are never reached
+                EBM_BOOL_LITERAL(always, true);
+                EBM_IF_STATEMENT(refusal, always, report_ref, {});
+                append(block, refusal);
+                MAYBE(write, io(field_ref));
+                EBMA_ADD_STATEMENT(write_ref, std::move(write));
+                append(block, write_ref);
+            }
+            else {
+                auto g = map.values[1];
+                MAYBE(write, ctx.get_encoder_converter().encode_mapped_bytes(array, field_ref, field, def_ref, [&](ebm::ExpressionRef byte, ebm::ExpressionRef index) {
+                    return call_map_function(ctx, g, byte, index);
+                }));
+                EBMA_ADD_STATEMENT(write_ref, std::move(write));
+                append(block, write_ref);
+            }
+        }
+        else {
+            MAYBE(read, io(field_ref));
+            EBMA_ADD_STATEMENT(read_ref, std::move(read));
+            append(block, read_ref);
+            MAYBE(field_stmt, ctx.repository().get_statement(def_ref));
+            MAYBE(field_decl, field_stmt.body.field_decl());
+            const auto field_type = field_decl.field_type;
+            MAYBE(type_body, ctx.repository().get_type(field_type));
+            EBMU_U8(u8_type);
+            EBM_DEFAULT_VALUE(init, field_type);
+            EBM_DEFINE_ANONYMOUS_VARIABLE(mapped, field_type, init);
+            append(block, mapped_def);
+            EBM_ARRAY_SIZE(size, field_ref);
+            EBM_COUNTER_LOOP_START(i);
+            EBM_INDEX(byte, u8_type, field_ref, i);
+            MAYBE(called, call_map_function(ctx, map.values[0], byte, i));
+            ebm::StatementRef put;
+            if (type_body.body.kind == ebm::TypeKind::VECTOR) {
+                EBM_APPEND(appended, mapped, called);
+                put = appended;
+            }
+            else {
+                EBM_INDEX(slot, u8_type, mapped, i);
+                EBM_ASSIGNMENT(assigned, slot, called);
+                put = assigned;
+            }
+            ebm::Block loop_body;
+            append(loop_body, put);
+            EBM_BLOCK(loop_body_ref, std::move(loop_body));
+            EBM_COUNTER_LOOP_END(loop, i, size, loop_body_ref);
+            append(block, loop);
+            EBM_ASSIGNMENT(store, field_ref, mapped);
+            append(block, store);
+        }
+        ebm::StatementBody body;
+        body.kind = ebm::StatementKind::BLOCK;
+        body.block(std::move(block));
+        return body;
+    }
+
     expected<ebm::StatementBody> convert_field_serialize(ConverterContext& ctx, const std::shared_ptr<ast::Field>& node, ebm::StatementRef id) {
         // Reading such a field as an ordinary one would move the position without telling.
         // A constant 0 (or false) means no peek.
@@ -2266,15 +2399,22 @@ namespace ebmgen {
         std::optional<ebm::SubByteRange> sub_range;
         ebm::StatementRef sub_range_id = id;
         std::vector<ebm::StatementRef> sub_range_checks;
-        auto do_io = [&] -> expected<ebm::StatementBody> {
+        auto field_io = [&](ebm::ExpressionRef target) -> expected<ebm::StatementBody> {
             if (is_enc) {
-                MAYBE(body, ctx.get_encoder_converter().encode_field_type(node->field_type, def_id, node, def_ref));
+                MAYBE(body, ctx.get_encoder_converter().encode_field_type(node->field_type, target, node, def_ref));
                 return body;
             }
             else {
-                MAYBE(body, ctx.get_decoder_converter().decode_field_type(node->field_type, def_id, node, def_ref));
+                MAYBE(body, ctx.get_decoder_converter().decode_field_type(node->field_type, target, node, def_ref));
                 return body;
             }
+        };
+        const auto input_map = find_input_map(*node);
+        auto do_io = [&] -> expected<ebm::StatementBody> {
+            if (input_map) {
+                return map_field_bytes(ctx, node, *input_map, is_enc, def_id, def_ref, field_io);
+            }
+            return field_io(def_id);
         };
         MAYBE(border, check_trailing_repeat_border(ctx, node, is_enc));
         if (node->arguments && node->arguments->arguments.size()) {
@@ -2446,6 +2586,9 @@ namespace ebmgen {
         auto& cerr = futils::wrap::cerr_wrap();
         std::set<std::string_view> warned;  // the typing pass adds an argument each time it visits the field
         for (auto& meta : field.arguments->metadata) {
+            if (meta->name == "input.map") {  // ADR 0068, read by convert_field_serialize
+                continue;
+            }
             if (warned.insert(meta->name).second) {
                 cerr << std::format("{}: warning: unknown argument \"{}\" of field \"{}\" is ignored\n", at, meta->name, name);
             }

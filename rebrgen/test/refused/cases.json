@@ -410,5 +410,68 @@
         "tool": "src2json",
         "message": "expect array type but not",
         "line": 8
+    },
+    {
+        "name": "map_fn_type",
+        "source": "cases/map_fn_type.bgn",
+        "tool": "src2json",
+        "message": "fn f given to input.map is not fn(b :u8, i :u64) -> u8",
+        "line": 5
+    },
+    {
+        "name": "map_later_field",
+        "source": "cases/map_later_field.bgn",
+        "tool": "src2json",
+        "message": "fn f given to input.map uses key, which is not read before the field; this is not supported yet",
+        "line": 4
+    },
+    {
+        "name": "map_own_field",
+        "source": "cases/map_own_field.bgn",
+        "tool": "src2json",
+        "message": "fn f given to input.map uses data, which is not read before the field",
+        "line": 4
+    },
+    {
+        "name": "map_then_subrange",
+        "source": "cases/map_then_subrange.bgn",
+        "tool": "src2json",
+        "message": "input.map(...).subrange(...) is not supported yet",
+        "line": 5
+    },
+    {
+        "name": "map_format",
+        "source": "cases/map_format.bgn",
+        "tool": "src2json",
+        "message": "input.map of a format is not supported yet",
+        "line": 5
+    },
+    {
+        "name": "map_state",
+        "source": "cases/map_state.bgn",
+        "tool": "src2json",
+        "message": "input.map of a value given by the caller is not supported yet",
+        "line": 6
+    },
+    {
+        "name": "map_fn_error",
+        "source": "cases/map_fn_error.bgn",
+        "tool": "src2json",
+        "message": "fn f given to input.map has error(...); a fn of input.map that can fail is not supported yet",
+        "line": 5
+    },
+    {
+        "name": "map_not_bytes",
+        "source": "cases/map_not_bytes.bgn",
+        "tool": "src2json",
+        "message": "input.map is for [n]u8 and [..]u8",
+        "line": 5
+    },
+    {
+        "name": "map_arguments",
+        "source": "cases/map_arguments.bgn",
+        "tool": "src2json",
+        "message": "input.map takes the function of decode and, for encode, the function of encode, but got 3 arguments",
+        "line": 5
     }
 ]

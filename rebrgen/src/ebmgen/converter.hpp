@@ -1269,6 +1269,9 @@ namespace ebmgen {
         // e.g. for the elements of an array field. The range check (ENCODE_INT_RANGE) is made only
         // for the values of a field; `output.put(x)` and the inner write of an enum have none.
         expected<ebm::StatementBody> encode_field_type(const std::shared_ptr<ast::Type>& typ, ebm::ExpressionRef base_ref, const std::shared_ptr<ast::Field>& field, ebm::StatementRef field_ref, const std::shared_ptr<ast::Field>& range_field = nullptr);
+        // input = input.map(f, g) (ADR 0068): writes map(byte, index) for each byte of the field
+        expected<ebm::StatementBody> encode_mapped_bytes(const std::shared_ptr<ast::ArrayType>& aty, ebm::ExpressionRef base_ref, const std::shared_ptr<ast::Field>& field, ebm::StatementRef field_ref,
+                                                         const std::function<expected<ebm::ExpressionRef>(ebm::ExpressionRef byte, ebm::ExpressionRef index)>& map);
         // internally, this method casts base_ref to unsigned n int type if necessary
         // so no need to cast it before calling this method
         expected<ebm::StatementRef> encode_multi_byte_int_with_fixed_array(ebm::StatementRef io_ref, ebm::StatementRef field, size_t n, ebm::IOAttribute endian, ebm::ExpressionRef from, ebm::TypeRef cast_from);

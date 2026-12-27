@@ -474,6 +474,36 @@ namespace ebmgen {
         return check;
     }
 
+    expected<ebm::StatementBody> EncoderConverter::encode_mapped_bytes(const std::shared_ptr<ast::ArrayType>& aty, ebm::ExpressionRef base_ref, const std::shared_ptr<ast::Field>& field, ebm::StatementRef field_ref,
+                                                                       const std::function<expected<ebm::ExpressionRef>(ebm::ExpressionRef byte, ebm::ExpressionRef index)>& map) {
+        ebm::Block block;
+        EBM_ARRAY_SIZE(array_size, base_ref);
+        // [len]u8: the length is checked as for a field without map
+        if (!aty->length_value && aty->length && !ast::is_any_range(aty->length)) {
+            EBMA_CONVERT_EXPRESSION(len_init_raw, aty->length);
+            MAYBE(len_body, ctx.repository().get_expression(len_init_raw));
+            EBMU_COUNTER_TYPE(counter_type);
+            EBM_CAST(len_init, counter_type, len_body.body.type, len_init_raw);
+            EBMU_BOOL_TYPE(bool_type);
+            EBM_BINARY_OP(eq, ebm::BinaryOp::equal, bool_type, array_size, len_init);
+            MAYBE(assert_stmt, assert_statement(ctx, eq));
+            EBM_LENGTH_CHECK(check, ebm::LengthCheckType::ENCODE_VECTOR_LENGTH, array_size, len_init, field_ref, ctx.state().get_current_function_id(), assert_stmt);
+            append(block, check);
+        }
+        EBMA_CONVERT_TYPE(element_type, aty->element_type);
+        EBM_COUNTER_LOOP_START(counter);
+        EBM_INDEX(indexed, element_type, base_ref, counter);
+        MAYBE(mapped, map(indexed, counter));
+        MAYBE(encode_info, encode_field_type(aty->element_type, mapped, nullptr, field_ref, field));
+        EBMA_ADD_STATEMENT(encode_stmt, std::move(encode_info));
+        EBM_COUNTER_LOOP_END(loop_stmt, counter, array_size, encode_stmt);
+        append(block, loop_stmt);
+        ebm::StatementBody body;
+        body.kind = ebm::StatementKind::BLOCK;
+        body.block(std::move(block));
+        return body;
+    }
+
     expected<ebm::StatementBody> EncoderConverter::encode_field_type(const std::shared_ptr<ast::Type>& typ, ebm::ExpressionRef base_ref, const std::shared_ptr<ast::Field>& field, ebm::StatementRef field_ref, const std::shared_ptr<ast::Field>& range_field_arg) {
         if (auto ity = ast::as<ast::IdentType>(typ)) {
             return encode_field_type(ity->base.lock(), base_ref, field, field_ref, range_field_arg);

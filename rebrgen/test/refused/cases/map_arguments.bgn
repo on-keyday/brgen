@@ -1,0 +1,5 @@
+# input.map takes the fn of decode and the fn of encode
+format A:
+    fn f(b :u8, i :u64) -> u8:
+        return b
+    data :[2]u8(input = input.map(f, f, f))

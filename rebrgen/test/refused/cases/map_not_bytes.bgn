@@ -1,0 +1,5 @@
+# input.map is for [n]u8 and [..]u8
+format A:
+    fn f(b :u8, i :u64) -> u8:
+        return b
+    data :[2]u16(input = input.map(f, f))

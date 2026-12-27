@@ -217,6 +217,32 @@ format Item:
 encode では、書いたバイト数が n と違えば失敗する。
 入力全体の後ろに残ったバイトは失敗にしない。
 
+### バイトを変換して読むフィールド
+
+`input = input.map(f, g)` を書いた `[n]u8` と `[..]u8` のフィールドは、読んだバイトを 1 つずつ fn `f` に通してから持つ。
+encode では、持っているバイトを 1 つずつ fn `g` に通してから書く。フィールドの値は変わらない。
+
+```
+format WsFrame:
+    ...
+    if Mask == 1:
+        MaskingKey :[4]u8
+    len ::= available(ExtendedPayloadLength) ? ExtendedPayloadLength : PayloadLength
+    fn unmask(b :u8, i :u64) -> u8:
+        if Mask == 1:
+            return b ^ MaskingKey[i % 4]
+        return b
+    Payload :[len]u8(input = input.map(unmask, unmask))
+```
+
+- fn は `fn(b :u8, i :u64) -> u8` で、フィールドより前に書く。`b` は 1 バイト、`i` はフィールドの先頭から数えた位置。
+- fn が使えるのは、そのフィールドより前に読んだフィールドだけ。
+- `g` を書かなければ、encode は必ず失敗する。読み書きで同じ fn を使う時も(XOR など)、`map(unmask, unmask)` と 2 回書く。
+- 長さ(`len`)、`input.offset`、`input.remain`、error の位置は、変換の前のバイト列(wire)で数える。変換でバイトの数は変わらない。
+- 範囲と組む時は `input = input.subrange(n).map(f, g)` と書く。n バイトを取ってから変換する。`input.map(f, g).subrange(n)` は書けない。
+- 変換したフィールドは、生成されるコードの zero-copy の option でも新しいバイト列になる。呼んだ側の入力は変わらない。
+- まだ書けない物: error(...) を持つ fn、format や利用者が渡す変換を `map` に渡す形。どれも生成時のエラーになる。
+
 ## 型
 
 brgen(lang)の型は以下のようなものがある。

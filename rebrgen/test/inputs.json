@@ -17242,5 +17242,133 @@
         "source": "$WORK_DIR/src/test/union_index.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "input_map_hello_unmasked",
+        "binary": "$WORK_DIR/test/binary_data/input_map/hello_unmasked.dat",
+        "format_name": "WsHello",
+        "source": "$WORK_DIR/src/test/input_map.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "input_map_hello_masked",
+        "binary": "$WORK_DIR/test/binary_data/input_map/hello_masked.dat",
+        "format_name": "WsHello",
+        "source": "$WORK_DIR/src/test/input_map.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "input_map_hello_masked_last_differs",
+        "binary": "$WORK_DIR/test/binary_data/input_map/hello_masked_last_differs.dat",
+        "format_name": "WsHello",
+        "source": "$WORK_DIR/src/test/input_map.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "input_map_fragments",
+        "binary": "$WORK_DIR/test/binary_data/input_map/fragments.dat",
+        "format_name": "WsFragments",
+        "source": "$WORK_DIR/src/test/input_map.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "input_map_ping",
+        "binary": "$WORK_DIR/test/binary_data/input_map/ping.dat",
+        "format_name": "WsPing",
+        "source": "$WORK_DIR/src/test/input_map.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "input_map_pong_masked",
+        "binary": "$WORK_DIR/test/binary_data/input_map/pong_masked.dat",
+        "format_name": "WsPong",
+        "source": "$WORK_DIR/src/test/input_map.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "input_map_binary_256",
+        "binary": "$WORK_DIR/test/binary_data/input_map/binary_256.dat",
+        "format_name": "WsBinary",
+        "source": "$WORK_DIR/src/test/input_map.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "input_map_binary_65536",
+        "binary": "$WORK_DIR/test/binary_data/input_map/binary_65536.bin",
+        "format_name": "WsBinary",
+        "source": "$WORK_DIR/src/test/input_map.bgn",
+        "failure_case": false,
+        "hex": false
+    },
+    {
+        "name": "input_map_masked_0",
+        "binary": "$WORK_DIR/test/binary_data/input_map/masked_0.dat",
+        "format_name": "WsMasked0",
+        "source": "$WORK_DIR/src/test/input_map.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "input_map_masked_1",
+        "binary": "$WORK_DIR/test/binary_data/input_map/masked_1.dat",
+        "format_name": "WsMasked1",
+        "source": "$WORK_DIR/src/test/input_map.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "input_map_masked_2",
+        "binary": "$WORK_DIR/test/binary_data/input_map/masked_2.dat",
+        "format_name": "WsMasked2",
+        "source": "$WORK_DIR/src/test/input_map.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "input_map_masked_3",
+        "binary": "$WORK_DIR/test/binary_data/input_map/masked_3.dat",
+        "format_name": "WsMasked3",
+        "source": "$WORK_DIR/src/test/input_map.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "input_map_masked_126",
+        "binary": "$WORK_DIR/test/binary_data/input_map/masked_126.dat",
+        "format_name": "WsMasked126",
+        "source": "$WORK_DIR/src/test/input_map.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "input_map_masked_126_last_differs",
+        "binary": "$WORK_DIR/test/binary_data/input_map/masked_126_last_differs.dat",
+        "format_name": "WsMasked126",
+        "source": "$WORK_DIR/src/test/input_map.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "input_map_shifted",
+        "binary": "$WORK_DIR/test/binary_data/input_map/shifted.dat",
+        "format_name": "Shifted",
+        "source": "$WORK_DIR/src/test/input_map.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "input_map_shifted_last_differs",
+        "binary": "$WORK_DIR/test/binary_data/input_map/shifted_last_differs.dat",
+        "format_name": "Shifted",
+        "source": "$WORK_DIR/src/test/input_map.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]
