@@ -7882,5 +7882,157 @@
         "source": "$WORK_DIR/../example/quic_transport_parameter.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "http_request",
+        "binary": "$WORK_DIR/test/binary_data/http/http_request.dat",
+        "format_name": "RequestHeader",
+        "source": "$WORK_DIR/../example/http.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "http_field_without_space",
+        "binary": "$WORK_DIR/test/binary_data/http/http_field_without_space.dat",
+        "format_name": "RequestHeader",
+        "source": "$WORK_DIR/../example/http.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "http_field_white_space",
+        "binary": "$WORK_DIR/test/binary_data/http/http_field_white_space.dat",
+        "format_name": "RequestHeader",
+        "source": "$WORK_DIR/../example/http.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "http_field_empty_value",
+        "binary": "$WORK_DIR/test/binary_data/http/http_field_empty_value.dat",
+        "format_name": "RequestHeader",
+        "source": "$WORK_DIR/../example/http.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "http_field_cr_in_value",
+        "binary": "$WORK_DIR/test/binary_data/http/http_field_cr_in_value.dat",
+        "format_name": "RequestHeader",
+        "source": "$WORK_DIR/../example/http.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "http_field_without_colon",
+        "binary": "$WORK_DIR/test/binary_data/http/http_field_without_colon.dat",
+        "format_name": "RequestHeader",
+        "source": "$WORK_DIR/../example/http.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "http_no_end",
+        "binary": "$WORK_DIR/test/binary_data/http/http_no_end.dat",
+        "format_name": "RequestHeader",
+        "source": "$WORK_DIR/../example/http.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "http_response",
+        "binary": "$WORK_DIR/test/binary_data/http/http_response.dat",
+        "format_name": "ResponseHeader",
+        "source": "$WORK_DIR/../example/http.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "http_response_no_reason",
+        "binary": "$WORK_DIR/test/binary_data/http/http_response_no_reason.dat",
+        "format_name": "ResponseHeader",
+        "source": "$WORK_DIR/../example/http.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "http_chunked",
+        "binary": "$WORK_DIR/test/binary_data/http/http_chunked.dat",
+        "format_name": "ChunkedBody",
+        "source": "$WORK_DIR/../example/http.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "http_chunked_empty",
+        "binary": "$WORK_DIR/test/binary_data/http/http_chunked_empty.dat",
+        "format_name": "ChunkedBody",
+        "source": "$WORK_DIR/../example/http.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "http_chunked_extension",
+        "binary": "$WORK_DIR/test/binary_data/http/http_chunked_extension.dat",
+        "format_name": "ChunkedBody",
+        "source": "$WORK_DIR/../example/http.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "http_chunked_trailer",
+        "binary": "$WORK_DIR/test/binary_data/http/http_chunked_trailer.dat",
+        "format_name": "ChunkedBody",
+        "source": "$WORK_DIR/../example/http.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "http_chunked_not_hex",
+        "binary": "$WORK_DIR/test/binary_data/http/http_chunked_not_hex.dat",
+        "format_name": "ChunkedBody",
+        "source": "$WORK_DIR/../example/http.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "http_chunked_no_size",
+        "binary": "$WORK_DIR/test/binary_data/http/http_chunked_no_size.dat",
+        "format_name": "ChunkedBody",
+        "source": "$WORK_DIR/../example/http.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "http_chunked_size_then_letter",
+        "binary": "$WORK_DIR/test/binary_data/http/http_chunked_size_then_letter.dat",
+        "format_name": "ChunkedBody",
+        "source": "$WORK_DIR/../example/http.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "http_chunked_size_17_digits",
+        "binary": "$WORK_DIR/test/binary_data/http/http_chunked_size_17_digits.dat",
+        "format_name": "ChunkedBody",
+        "source": "$WORK_DIR/../example/http.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "http_chunked_data_long",
+        "binary": "$WORK_DIR/test/binary_data/http/http_chunked_data_long.dat",
+        "format_name": "ChunkedBody",
+        "source": "$WORK_DIR/../example/http.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "http_chunked_no_last",
+        "binary": "$WORK_DIR/test/binary_data/http/http_chunked_no_last.dat",
+        "format_name": "ChunkedBody",
+        "source": "$WORK_DIR/../example/http.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]
