@@ -1589,16 +1589,15 @@ namespace ebm2rmw {
                         size_t actual_written = 0;
                         if (kind == ebm::TypeKind::VECTOR) {
                             MAYBE(index, decode_uint64(arr));
-                            if (index == 0) {
-                                return ebmgen::unexpect_error("WRITE_BYTES vector is uninitialized");
+                            if (index != 0) {  // 0: no element was added
+                                size_t actual_index = index - 1;
+                                if (actual_index >= bytes_arena.size()) [[unlikely]] {
+                                    return ebmgen::unexpect_error("WRITE_BYTES invalid vector index: {} (out of {})", actual_index, bytes_arena.size());
+                                }
+                                auto& byte_array = bytes_arena[actual_index];
+                                actual_written = byte_array.size();
+                                output_buf.insert(output_buf.end(), byte_array.begin(), byte_array.end());
                             }
-                            size_t actual_index = index - 1;
-                            if (actual_index >= bytes_arena.size()) [[unlikely]] {
-                                return ebmgen::unexpect_error("WRITE_BYTES invalid vector index: {} (out of {})", actual_index, bytes_arena.size());
-                            }
-                            auto& byte_array = bytes_arena[actual_index];
-                            actual_written = byte_array.size();
-                            output_buf.insert(output_buf.end(), byte_array.begin(), byte_array.end());
                         }
                         else {
                             size_t bytes_to_write = is_dynamic ? expected_size : static_size;
