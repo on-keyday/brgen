@@ -12,9 +12,9 @@ enum HSRPState:
     INITIAL = 0
     LEARN = 1
     LISTEN = 2
-    ACTIVE = 4
+    SPEAK = 4
     STANDBY = 8
-    FAULT = 16
+    ACTIVE = 16
 
 format HSRPPacket:
     version :u8
