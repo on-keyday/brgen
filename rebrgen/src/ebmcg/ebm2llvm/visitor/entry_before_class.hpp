@@ -59,6 +59,30 @@ namespace ebm2llvm {
         return std::format("%t{}", ctx.config().next_reg());
     }
 
+    // The value of an enum member in the integer type of the enum. The value is an expression of
+    // its own type: `MAX_DATA = 0x10` then `MAX_STREAM_DATA`, whose value is `MAX_DATA + 1`, is an
+    // add of i8, and a parameter of the enum is i64.
+    ebmgen::expected<std::string> enum_member_value(auto&& ctx, ebm::ExpressionRef value, ebm::TypeRef enum_type) {
+        MAYBE(v, ctx.visit(value));
+        MAYBE(from_type, ctx.template get_field<"type">(value));
+        MAYBE(from, ctx.visit(from_type));
+        MAYBE(to, ctx.visit(enum_type));
+        auto fs = from.to_string();
+        auto ts = to.to_string();
+        auto text = v.to_string();
+        const bool constant = !text.empty() && (std::isdigit(static_cast<unsigned char>(text[0])) || text[0] == '-');
+        if (constant || fs == ts || fs.size() < 2 || ts.size() < 2 || fs[0] != 'i' || ts[0] != 'i') {
+            return text;
+        }
+        const size_t fb = std::stoul(fs.substr(1));
+        const size_t tb = std::stoul(ts.substr(1));
+        const bool is_signed = ctx.get_kind(from_type) == ebm::TypeKind::INT;
+        MAYBE(w, ctx.get_writer());
+        auto tmp = next_tmp(ctx);
+        w.get().writeln(tmp, " = ", tb < fb ? "trunc" : (is_signed ? "sext" : "zext"), " ", fs, " ", text, " to ", ts);
+        return tmp;
+    }
+
     // LLVM has no target-endian query instruction. Reading the first byte of
     // an integer constant has the same semantics and folds to a constant once
     // the module's target data layout is known.
@@ -916,7 +940,8 @@ DEFINE_VISITOR(entry_before) {
         if (is_nil(emd.value)) {
             return unexpect_error("llvm enum member: no explicit value");
         }
-        return ctx.visit(emd.value);
+        MAYBE(value, ebm2llvm::enum_member_value(ctx, emd.value, ctx.type));
+        return Result(value);
     };
 
     // %struct.Name = type { ... } followed by its codec/method functions
