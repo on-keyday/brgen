@@ -15042,5 +15042,157 @@
         "source": "$WORK_DIR/src/test/enum_order.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "builtin_type_name_int",
+        "binary": "$WORK_DIR/test/binary_data/builtin_type_names/int.dat",
+        "format_name": "Int",
+        "source": "$WORK_DIR/src/test/builtin_type_names.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "builtin_type_name_long",
+        "binary": "$WORK_DIR/test/binary_data/builtin_type_names/long.dat",
+        "format_name": "Long",
+        "source": "$WORK_DIR/src/test/builtin_type_names.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "builtin_type_name_string",
+        "binary": "$WORK_DIR/test/binary_data/builtin_type_names/string.dat",
+        "format_name": "String",
+        "source": "$WORK_DIR/src/test/builtin_type_names.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "builtin_type_name_bool",
+        "binary": "$WORK_DIR/test/binary_data/builtin_type_names/bool.dat",
+        "format_name": "Bool",
+        "source": "$WORK_DIR/src/test/builtin_type_names.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "builtin_type_name_float",
+        "binary": "$WORK_DIR/test/binary_data/builtin_type_names/float.dat",
+        "format_name": "Float",
+        "source": "$WORK_DIR/src/test/builtin_type_names.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "builtin_type_name_double",
+        "binary": "$WORK_DIR/test/binary_data/builtin_type_names/double.dat",
+        "format_name": "Double",
+        "source": "$WORK_DIR/src/test/builtin_type_names.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "builtin_type_name_set",
+        "binary": "$WORK_DIR/test/binary_data/builtin_type_names/set.dat",
+        "format_name": "Set",
+        "source": "$WORK_DIR/src/test/builtin_type_names.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "builtin_type_name_map",
+        "binary": "$WORK_DIR/test/binary_data/builtin_type_names/map.dat",
+        "format_name": "Map",
+        "source": "$WORK_DIR/src/test/builtin_type_names.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "builtin_type_name_list",
+        "binary": "$WORK_DIR/test/binary_data/builtin_type_names/list.dat",
+        "format_name": "List",
+        "source": "$WORK_DIR/src/test/builtin_type_names.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "builtin_type_name_array",
+        "binary": "$WORK_DIR/test/binary_data/builtin_type_names/array.dat",
+        "format_name": "Array",
+        "source": "$WORK_DIR/src/test/builtin_type_names.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "builtin_type_name_vec",
+        "binary": "$WORK_DIR/test/binary_data/builtin_type_names/vec.dat",
+        "format_name": "Vec",
+        "source": "$WORK_DIR/src/test/builtin_type_names.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "builtin_type_name_option",
+        "binary": "$WORK_DIR/test/binary_data/builtin_type_names/option.dat",
+        "format_name": "Option",
+        "source": "$WORK_DIR/src/test/builtin_type_names.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "builtin_type_name_result",
+        "binary": "$WORK_DIR/test/binary_data/builtin_type_names/result.dat",
+        "format_name": "Result",
+        "source": "$WORK_DIR/src/test/builtin_type_names.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "builtin_type_name_box",
+        "binary": "$WORK_DIR/test/binary_data/builtin_type_names/box.dat",
+        "format_name": "Box",
+        "source": "$WORK_DIR/src/test/builtin_type_names.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "builtin_type_name_error",
+        "binary": "$WORK_DIR/test/binary_data/builtin_type_names/error.dat",
+        "format_name": "Error",
+        "source": "$WORK_DIR/src/test/builtin_type_names.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "builtin_type_name_buffer",
+        "binary": "$WORK_DIR/test/binary_data/builtin_type_names/buffer.dat",
+        "format_name": "Buffer",
+        "source": "$WORK_DIR/src/test/builtin_type_names.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "builtin_type_name_object",
+        "binary": "$WORK_DIR/test/binary_data/builtin_type_names/object.dat",
+        "format_name": "Object",
+        "source": "$WORK_DIR/src/test/builtin_type_names.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "builtin_type_name_enum",
+        "binary": "$WORK_DIR/test/binary_data/builtin_type_names/enum.dat",
+        "format_name": "Enum",
+        "source": "$WORK_DIR/src/test/builtin_type_names.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "builtin_type_name_holder",
+        "binary": "$WORK_DIR/test/binary_data/builtin_type_names/holder.dat",
+        "format_name": "Holder",
+        "source": "$WORK_DIR/src/test/builtin_type_names.bgn",
+        "failure_case": false,
+        "hex": true
     }
 ]

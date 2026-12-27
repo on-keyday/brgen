@@ -10,6 +10,7 @@ import json
 
 import unictest_accessor
 import unictest_compile
+import unictest_names
 import unictest_report
 
 
@@ -96,6 +97,8 @@ def main():
     print(f"Testing {TEST_TARGET_FILE} with {INPUT_FILE} and {OUTPUT_FILE} (option_set={OPTION_SET_NAME})")
 
     target_file = pathlib.Path(TEST_TARGET_FILE).resolve()
+    # the name in the code may differ from the one of the .bgn (Option_ for Option)
+    type_name = unictest_names.generated_name(target_file, TEST_TARGET_FORMAT)
     format_name = re.sub(r"\W+", "_", TEST_TARGET_FORMAT)
     proj_dir = target_file.parent / f"{target_file.stem}_{format_name}_cargo_proj"
 
@@ -116,7 +119,7 @@ edition = "2021"
     # For zero-copy option-set: use decode_direct(&data, &mut offset) against the raw slice.
     # For std-io option-set: use conventional Cursor+decode.
     if OPTION_SET_NAME == "zero-copy":
-        decode_block = f"""    let mut target = test_runner::{TEST_TARGET_FORMAT}::default();
+        decode_block = f"""    let mut target = test_runner::{type_name}::default();
     let mut __offset: usize = 0;
     if let Err(e) = target.decode_direct(&input_data, &mut __offset) {{
         eprintln!("Decode error: {{:?}}", e);
@@ -124,7 +127,7 @@ edition = "2021"
     }}"""
     else:
         decode_block = f"""    let mut reader = Cursor::new(&input_data);
-    let mut target = test_runner::{TEST_TARGET_FORMAT}::default();
+    let mut target = test_runner::{type_name}::default();
     if let Err(e) = target.decode(&mut reader){await_kw} {{
         eprintln!("Decode error: {{:?}}", e);
         std::process::exit(10);
@@ -134,7 +137,7 @@ edition = "2021"
     # same program run again with --accessor copies the decoded object through its getters
     # and setters into a new one, and prints the result.
     accessor_structs = unictest_accessor.load(target_file.parent / "test_info.json")
-    accessor_entry = unictest_accessor.find_struct(accessor_structs, TEST_TARGET_FORMAT) if accessor_structs else None
+    accessor_entry = unictest_accessor.find_struct(accessor_structs, type_name) if accessor_structs else None
     accessor_skip = None
     if os.environ.get("UNICTEST_ACCESSOR", "1") == "0":
         accessor_skip = "turned off (UNICTEST_ACCESSOR=0)"
@@ -151,7 +154,7 @@ edition = "2021"
         accessor_branch = f"""
     if args.iter().any(|a| a == "--accessor") {{
         let mut reader = Cursor::new(&input_data);
-        let mut a = test_runner::{TEST_TARGET_FORMAT}::default();
+        let mut a = test_runner::{type_name}::default();
         #[allow(unused_mut)]
         let mut expected = Vec::new();
         if a.decode(&mut reader).is_err() || a.encode(&mut Cursor::new(&mut expected)).is_err() {{
@@ -166,7 +169,7 @@ edition = "2021"
         // the calls of the input (unictest_accessor.write_calls_file): `name arg...` per line
         if let Some(pos) = args.iter().position(|a| a == "--calls") {{
             let text = fs::read_to_string(&args[pos + 1]).unwrap_or_default();
-            let encode = |a: &test_runner::{TEST_TARGET_FORMAT}| {{
+            let encode = |a: &test_runner::{type_name}| {{
                 let mut out = Vec::new();
                 a.encode(&mut Cursor::new(&mut out)).map(|_| accessor_check::hex(&out)).map_err(|e| format!("{{:?}}", e))
             }};

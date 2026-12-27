@@ -7,6 +7,7 @@ import shutil
 import fcntl
 import pathlib as pl
 
+import unictest_names
 import unictest_report
 
 
@@ -56,7 +57,7 @@ def build(swiftc: str, target_file: pl.Path, format_name: str) -> tuple[pl.Path 
         if log.exists():
             return None, log.read_text()
         main_file = build_dir / "main.swift"
-        main_file.write_text(harness(format_name))
+        main_file.write_text(harness(unictest_names.generated_name(target_file, format_name)))
         source = build_dir / "test_target.swift"
         shutil.copyfile(target_file, source)
         cmd = [swiftc, "-Onone", "-module-cache-path", (build_dir / "module_cache").as_posix(),

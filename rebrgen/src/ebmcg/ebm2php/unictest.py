@@ -5,6 +5,7 @@ import os
 import subprocess
 import shutil
 
+import unictest_names
 import unictest_report
 
 
@@ -78,7 +79,9 @@ def main():
     with open(test_script, "w", encoding="utf-8") as f:
         f.write(HARNESS)
 
-    args = [os.path.abspath(TEST_TARGET_FILE), INPUT_FILE, OUTPUT_FILE, TEST_TARGET_FORMAT]
+    # the name in the code may differ from the one of the .bgn (Int_ for Int)
+    class_name = unictest_names.generated_name(TEST_TARGET_FILE, TEST_TARGET_FORMAT)
+    args = [os.path.abspath(TEST_TARGET_FILE), INPUT_FILE, OUTPUT_FILE, class_name]
     print(f"\nRunning test harness: {php_bin} {test_script} {' '.join(args)}", flush=True)
     proc = subprocess.run(
         [php_bin, "-d", "error_reporting=E_ALL", "-d", "display_errors=stderr", "-d", "zend.assertions=1", test_script, *args],

@@ -8,6 +8,7 @@ import subprocess as sp
 import sys
 
 import unictest_compile
+import unictest_names
 import unictest_report
 
 
@@ -35,7 +36,8 @@ def main():
 
     # Formats are flat classes in the BgnGenerated object; nested layer paths
     # are "_"-joined by the generator.
-    format_class = TEST_TARGET_FORMAT.replace(".", "_")
+    # (the name in the code may differ from the one of the .bgn: Int_ for Int)
+    format_class = unictest_names.generated_name(TEST_TARGET_FILE, TEST_TARGET_FORMAT).replace(".", "_")
 
     driver_src = f"""object Main {{
   def main(args: Array[String]): Unit = {{
