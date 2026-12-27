@@ -7,6 +7,7 @@ import shutil
 import fcntl
 import pathlib as pl
 
+import unictest_compile
 import unictest_names
 import unictest_report
 
@@ -49,6 +50,53 @@ fun main(args: Array<String>) {{
 """
 
 
+# The test of a format as a function: the main of harness, for the program of all the formats
+def harness_function(index: int, format_name: str) -> str:
+    main = harness(format_name).split("fun main(args: Array<String>) {", 1)[1]
+    return f"fun bgnTest{index}(args: Array<String>) {{" + main
+
+
+# One program for all the formats of the source: the third argument names the format
+def harness_all(names: list[tuple[str, str]]) -> str:
+    code = "import kotlin.system.exitProcess\n\n"
+    for i, (_, generated) in enumerate(names):
+        code += harness_function(i, generated) + "\n"
+    code += "fun main(args: Array<String>) {\n    when (args[2]) {\n"
+    for i, (format_name, _) in enumerate(names):
+        code += f'        "{format_name}" -> bgnTest{i}(args)\n'
+    code += '        else -> {\n            System.err.println("no test of the format ${args[2]}")\n            exitProcess(2)\n        }\n'
+    code += "    }\n}\n"
+    return code
+
+
+# The program of all the formats of the source, built once for all its inputs: the first test
+# builds it, and the others wait for it. None if it does not compile: each format is built alone
+# then, so that a format that does not compile fails only its own inputs, as before.
+def build_all(kotlinc: str, target_file: pl.Path, formats: list[str]) -> pl.Path | None:
+    build_dir = target_file.parent / "kotlin-build-all-formats"
+    jar = build_dir / "test_main.jar"
+    log = build_dir / "build.log"
+    build_dir.mkdir(exist_ok=True)
+    with open(build_dir / "lock", "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        if jar.exists():
+            return jar
+        if log.exists():
+            return None
+        names = [(f, unictest_names.generated_name(target_file, f)) for f in formats]
+        main_file = build_dir / "test_main.kt"
+        main_file.write_text(harness_all(names))
+        source = build_dir / "test_target.kt"
+        shutil.copyfile(target_file, source)
+        cmd = [kotlinc, "-nowarn", "-include-runtime", "-d", jar.as_posix(), main_file.as_posix(), source.as_posix()]
+        print(f"Running: {' '.join(cmd)}", flush=True)
+        proc = subprocess.run(cmd, capture_output=True, text=True, env=kotlinc_env())
+        if proc.returncode != 0 or not jar.exists():
+            log.write_text(proc.stdout + proc.stderr)
+            return None
+        return jar
+
+
 # The program of a format is built once for all the inputs of the source: the first test builds
 # it, and the others wait for it
 def build(kotlinc: str, target_file: pl.Path, format_name: str) -> tuple[pl.Path | None, str]:
@@ -89,14 +137,23 @@ def main():
         unictest_report.fail("compile", "no kotlinc on PATH and KOTLINC is not set", code=1)
         sys.exit(1)
 
-    exe, errors = build(kotlinc, pl.Path(TEST_TARGET_FILE).resolve(), TEST_TARGET_FORMAT)
+    target_file = pl.Path(TEST_TARGET_FILE).resolve()
+    args = [INPUT_FILE, OUTPUT_FILE]
+    exe = None
+    formats = unictest_compile.candidate_formats(target_file.parent, TEST_TARGET_FORMAT)
+    if formats is not None:
+        exe = build_all(kotlinc, target_file, formats)
+        if exe is not None:
+            args.append(TEST_TARGET_FORMAT)
+    if exe is None:
+        exe, errors = build(kotlinc, target_file, TEST_TARGET_FORMAT)
     if exe is None:
         print(errors)
         unictest_report.fail("compile", errors, code=1)
         sys.exit(1)
 
-    print(f"\nRunning: {exe} {INPUT_FILE} {OUTPUT_FILE}", flush=True)
-    proc = subprocess.run(["java", "-Xss16m", "-jar", exe.as_posix(), INPUT_FILE, OUTPUT_FILE], capture_output=True, text=True)
+    print(f"\nRunning: {exe} {' '.join(args)}", flush=True)
+    proc = subprocess.run(["java", "-Xss16m", "-jar", exe.as_posix()] + args, capture_output=True, text=True)
     if proc.stdout:
         print("--- stdout ---")
         print(proc.stdout)

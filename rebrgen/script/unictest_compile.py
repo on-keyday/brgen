@@ -48,3 +48,21 @@ def compile_once(
     with open(result_path, encoding="utf-8") as f:
         code, out, err = json.load(f)
     return sp.CompletedProcess([], code, out, err)
+
+
+def candidate_formats(runner_dir: pl.Path, format_name: str) -> list[str] | None:
+    """The formats of the source that the inputs test, written by the setup.
+
+    A runner compiles the generated code once for all of them, with a test
+    program that takes the format as an argument, instead of once for each.
+    None if the list is not there (a setup of an older form) or does not have
+    format_name: the runner compiles for format_name alone.
+    """
+    try:
+        with open(runner_dir / "candidate_formats.json", encoding="utf-8") as f:
+            formats = json.load(f)
+    except (OSError, ValueError):
+        return None
+    if not isinstance(formats, list) or format_name not in formats:
+        return None
+    return [f for f in formats if isinstance(f, str)]

@@ -127,6 +127,11 @@ if mode == "setup" and is_nast:
         f.write(result.stdout)
 
 elif mode == "setup":
+    # The formats of this source that the inputs test: a runner may compile the generated code
+    # once for all of them (see candidate_formats in unictest_compile.py)
+    candidate_formats = [f for f in unictest_env_vars.get("UNICTEST_CANDIDATE_FORMATS", "").split(",") if f]
+    with open(pl.Path(runner_dir) / "candidate_formats.json", "w", encoding="utf-8") as f:
+        json.dump(candidate_formats, f)
 
     ebmgen = (pl.Path(original_workdir) / "tool/ebmgen").as_posix()
     if os.name == "nt":
