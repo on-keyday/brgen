@@ -1,0 +1,49 @@
+# Loops of one function whose variables have the same name.
+input.endian = config.endian.big
+
+format Consecutive:
+    n :u8
+    sum :u8
+    fn total() -> u8:
+        t := u8(0)
+        for i := u8(0); i < n; i += 1:
+            t += i
+        for i := u8(1); i < 4; i += 1:
+            t += i
+        return t
+    sum == total()
+
+format Nested:
+    n :u8
+    sum :u8
+    fn total() -> u8:
+        t := u8(0)
+        for i := u8(0); i < n; i += 1:
+            for i := u8(1); i < 4; i += 1:
+                t += i
+            t += i
+        return t
+    sum == total()
+
+format InAndAfterIf:
+    n :u8
+    sum :u8
+    fn total() -> u8:
+        t := u8(0)
+        if n > 2:
+            for i := u8(0); i < n; i += 1:
+                t += i
+        for i := u8(1); i < 4; i += 1:
+            t += i
+        return t
+    sum == total()
+
+format InFormat:
+    n :u8
+    sum :u8
+    t := u8(0)
+    for i := u8(0); i < n; i += 1:
+        t += i
+    for i := u8(1); i < 4; i += 1:
+        t += i
+    sum == t

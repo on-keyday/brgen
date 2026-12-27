@@ -319,6 +319,7 @@ namespace ebmgen {
         std::shared_ptr<ast::Node> current_node;
         GenerateType current_generate_type = GenerateType::Normal;
         std::vector<std::string> source_files;
+        std::unordered_map<const ast::Ident*, std::string> local_names;
         std::unordered_map<VisitedKey, ebm::StatementRef> visited_nodes;
         std::unordered_map<std::shared_ptr<ast::Node>, FormatEncodeDecode> format_encode_decode;
         std::unordered_map<std::uint64_t, FormatEncodeDecode*> format_encode_decode_cache;
@@ -542,6 +543,14 @@ namespace ebmgen {
         }
         const std::optional<std::pair<ebm::Endian, ebm::StatementRef>>& get_bit_order() const {
             return bit_order;
+        }
+        void set_local_name(const ast::Ident* definition, std::string name) {
+            local_names[definition] = std::move(name);
+        }
+        // The name of a variable, which no other variable of the function has (see name_local_variables)
+        const std::string& get_local_name(const ast::Ident* definition) const {
+            auto found = local_names.find(definition);
+            return found == local_names.end() ? definition->ident : found->second;
         }
         // The repository gets the names after the conversion; messages need them during it
         void set_source_files(const std::vector<std::string>& files) {

@@ -157,7 +157,7 @@ namespace ebmgen {
                     return unexpect_error("Invalid loop init target :{}", node_type_to_string(bop->left->node_type));
                 }
                 EBMA_CONVERT_EXPRESSION(target, bop->right);
-                EBMA_ADD_IDENTIFIER(ident_ref, ident->ident);
+                EBMA_ADD_IDENTIFIER(ident_ref, ctx.state().get_local_name(ident));
                 result_loop_stmt.collection(target);
                 if (ast::as<ast::IntType>(bop->right->expr_type) || ast::as<ast::IntLiteralType>(bop->right->expr_type)) {
                     result_loop_stmt.loop_type = ebm::LoopType::FOR_INT;
@@ -2519,7 +2519,7 @@ namespace ebmgen {
             if (!name_ident) {
                 return unexpect_error("Left-hand side of define_assign/const_assign must be an identifier");
             }
-            EBMA_ADD_IDENTIFIER(name_ref, name_ident->ident);
+            EBMA_ADD_IDENTIFIER(name_ref, ctx.state().get_local_name(name_ident));
             if (auto import_ = ast::as<ast::Import>(node->right)) {
                 // see convert_statement_impl(ast::Import): pin to Normal so the
                 // imported program is converted/cached once, not per generate_type.

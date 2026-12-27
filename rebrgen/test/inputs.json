@@ -12458,5 +12458,69 @@
         "source": "$WORK_DIR/src/test/field_outside_format.bgn",
         "failure_case": false,
         "hex": true
+    },
+    {
+        "name": "same_name_loops_consecutive",
+        "binary": "$WORK_DIR/test/binary_data/same_name_loops/consecutive.dat",
+        "format_name": "Consecutive",
+        "source": "$WORK_DIR/src/test/same_name_loops.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "same_name_loops_consecutive_wrong",
+        "binary": "$WORK_DIR/test/binary_data/same_name_loops/consecutive_wrong.dat",
+        "format_name": "Consecutive",
+        "source": "$WORK_DIR/src/test/same_name_loops.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "same_name_loops_nested",
+        "binary": "$WORK_DIR/test/binary_data/same_name_loops/nested.dat",
+        "format_name": "Nested",
+        "source": "$WORK_DIR/src/test/same_name_loops.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "same_name_loops_nested_none",
+        "binary": "$WORK_DIR/test/binary_data/same_name_loops/nested_none.dat",
+        "format_name": "Nested",
+        "source": "$WORK_DIR/src/test/same_name_loops.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "same_name_loops_in_and_after_if",
+        "binary": "$WORK_DIR/test/binary_data/same_name_loops/in_and_after_if.dat",
+        "format_name": "InAndAfterIf",
+        "source": "$WORK_DIR/src/test/same_name_loops.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "same_name_loops_after_if_only",
+        "binary": "$WORK_DIR/test/binary_data/same_name_loops/after_if_only.dat",
+        "format_name": "InAndAfterIf",
+        "source": "$WORK_DIR/src/test/same_name_loops.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "same_name_loops_in_format",
+        "binary": "$WORK_DIR/test/binary_data/same_name_loops/in_format.dat",
+        "format_name": "InFormat",
+        "source": "$WORK_DIR/src/test/same_name_loops.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "same_name_loops_in_format_wrong",
+        "binary": "$WORK_DIR/test/binary_data/same_name_loops/in_format_wrong.dat",
+        "format_name": "InFormat",
+        "source": "$WORK_DIR/src/test/same_name_loops.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]

@@ -2,9 +2,12 @@
 #include "transform/transform.hpp"
 #include "convert.hpp"
 #include <core/ast/traverse.h>
+#include <format>
 #include <functional>
 #include <map>
 #include <set>
+#include <string>
+#include <vector>
 
 namespace ebmgen {
 
@@ -100,9 +103,66 @@ namespace ebmgen {
         }
     }
 
+    // The generators write the first statement of a `for` in front of the loop, and many languages
+    // have one scope for a function or refuse a name that hides another. So variables of a function
+    // (or a format) with the same name get a name each: i, i_2, i_3 ..
+    static void name_local_variables(ConverterContext& ctx, const std::shared_ptr<brgen::ast::Node>& root) {
+        namespace ast = brgen::ast;
+        std::function<void(const std::shared_ptr<ast::Node>&)> name_variables_of = [&](const std::shared_ptr<ast::Node>& owner) {
+            std::vector<const ast::Ident*> definitions;
+            std::vector<std::shared_ptr<ast::Node>> inner_owners;
+            std::set<std::string> written;  // every name in owner
+            std::function<void(const std::shared_ptr<ast::Node>&)> collect = [&](const std::shared_ptr<ast::Node>& node) {
+                if (!node) {
+                    return;
+                }
+                if (ast::as<ast::Format>(node) || ast::as<ast::Function>(node)) {
+                    inner_owners.push_back(node);
+                    return;
+                }
+                if (auto ident = ast::as<ast::Ident>(node)) {
+                    written.insert(ident->ident);
+                }
+                if (auto bin = ast::as<ast::Binary>(node);
+                    bin && (bin->op == ast::BinaryOp::define_assign || bin->op == ast::BinaryOp::const_assign || bin->op == ast::BinaryOp::in_assign)) {
+                    if (auto ident = ast::as<ast::Ident>(bin->left)) {
+                        definitions.push_back(ident);
+                    }
+                }
+                ast::traverse(node, collect);
+            };
+            ast::traverse(owner, collect);
+            if (ast::as<ast::Format>(owner) || ast::as<ast::Function>(owner)) {
+                std::set<std::string> taken;
+                if (auto fn = ast::as<ast::Function>(owner)) {
+                    for (auto& param : fn->parameters) {
+                        if (param->ident) {
+                            taken.insert(param->ident->ident);
+                        }
+                    }
+                }
+                for (auto definition : definitions) {
+                    if (taken.insert(definition->ident).second) {
+                        continue;
+                    }
+                    std::string name;
+                    for (size_t n = 2; name.empty() || written.contains(name) || !taken.insert(name).second; n++) {
+                        name = std::format("{}_{}", definition->ident, n);
+                    }
+                    ctx.state().set_local_name(definition, std::move(name));
+                }
+            }
+            for (auto& inner : inner_owners) {
+                name_variables_of(inner);
+            }
+        };
+        name_variables_of(root);
+    }
+
     expected<Output> convert_ast_to_ebm(std::shared_ptr<brgen::ast::Node>& ast_root, std::vector<std::string>&& file_names, ebm::ExtendedBinaryModule& ebm, Option opt) {
         ConverterContext converter;
         converter.state().set_source_files(file_names);
+        name_local_variables(converter, ast_root);
         MAYBE(s, converter.convert_statement(ast_root));
         warn_unconditional_recursion(converter, ast_root);
         if (opt.timer_cb) {
