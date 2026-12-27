@@ -291,10 +291,22 @@ namespace ebmgen {
         // The number that f32(x) or f16(x) converts. Its check is a LENGTH_CHECK (FLOAT_CAST_RANGE),
         // which a setting of the generator can leave out.
         std::optional<ebm::ExpressionRef> float_value;
+        // not a condition but a part of the expression that is evaluated before the statement:
+        // `declaration` defines a variable that `statement` sets (one of them may be null).
+        // They are apart because the statement may go into a branch. See ADR 0057.
+        ebm::StatementRef declaration;
+        ebm::StatementRef statement;
+
+        bool is_hoisted() const {
+            return !is_nil(declaration) || !is_nil(statement);
+        }
     };
 
     struct GuardScope {
         std::vector<Guard> guards;
+        // the statement has a call of a function that can fail: every call and every read of the
+        // stream is moved in front of the statement, to keep their order
+        bool hoist_all = false;
     };
 
     struct ConverterState {
@@ -335,6 +347,10 @@ namespace ebmgen {
         GuardScope* guard_scope = nullptr;
         GuardScope* pending_guard_scope = nullptr;
         bool guard_suppressed = false;
+        // functions whose call can fail, with the reason
+        std::unordered_map<const ast::Function*, std::string> failing_functions;
+        bool current_function_can_fail = false;
+        const ast::Call* statement_call = nullptr;
         const ast::Expr* assign_target = nullptr;
         // a member of a union in the target of a store -> the field of the arm that is written
         std::unordered_map<const ast::Expr*, ebm::ExpressionRef> union_store_fields;
@@ -821,6 +837,61 @@ namespace ebmgen {
             return guard_scope && !guard_suppressed;
         }
 
+        GuardScope* get_guard_scope() const {
+            return guard_scope;
+        }
+
+        void set_failing_function(const ast::Function* fn, std::string reason) {
+            failing_functions[fn] = std::move(reason);
+        }
+
+        bool has_failing_functions() const {
+            return !failing_functions.empty();
+        }
+
+        // nullptr: the function cannot fail
+        const std::string* get_fail_reason(const ast::Function* fn) const {
+            auto found = failing_functions.find(fn);
+            return found == failing_functions.end() ? nullptr : &found->second;
+        }
+
+        [[nodiscard]] auto set_current_function_can_fail(bool value) {
+            auto old = current_function_can_fail;
+            current_function_can_fail = value;
+            return futils::helper::defer([this, old]() {
+                current_function_can_fail = old;
+            });
+        }
+
+        bool is_current_function_can_fail() const {
+            return current_function_can_fail;
+        }
+
+        // the call that is a statement by itself: it stays where it is
+        [[nodiscard]] auto set_statement_call(const ast::Call* call) {
+            auto old = statement_call;
+            statement_call = call;
+            return futils::helper::defer([this, old]() {
+                statement_call = old;
+            });
+        }
+
+        bool is_statement_call(const ast::Call* call) const {
+            return call == statement_call;
+        }
+
+        bool can_hoist() const {
+            return can_add_guard();
+        }
+
+        bool should_hoist_all() const {
+            return can_hoist() && guard_scope->hoist_all;
+        }
+
+        void hoist(ebm::StatementRef declaration, ebm::StatementRef statement) {
+            guard_scope->guards.push_back(Guard{.declaration = declaration, .statement = statement});
+        }
+
         void add_guard(Guard&& guard) {
             if (!can_add_guard()) {
                 return;
@@ -1084,6 +1155,26 @@ namespace ebmgen {
     ebm::ExpressionBody get_int_literal_body(ebm::TypeRef type, std::uint64_t value);
 
     expected<std::string> decode_base64(const std::shared_ptr<ast::StrLiteral>& lit);
+
+    // convert/statement.cpp
+    expected<void> append_guard_checks(ConverterContext& ctx, GuardScope& scope, ebm::Block& block);
+
+    // convert/failing_function.cpp (ADR 0057)
+
+    // the function that `callee` of a call names, or nullptr
+    std::shared_ptr<ast::Function> called_function(const std::shared_ptr<ast::Expr>& callee);
+    // marks the functions that can fail and names them on stderr
+    expected<void> find_failing_functions(ConverterContext& ctx, const std::shared_ptr<ast::Node>& root);
+    bool has_failing_call(ConverterContext& ctx, const std::shared_ptr<ast::Node>& node);
+    // The condition of a branch that has fields: the accessors of the fields evaluate it too, and
+    // have no way to report a failure
+    expected<void> check_branch_condition(ConverterContext& ctx, const std::shared_ptr<ast::Expr>& cond);
+    // `body` (a CALL of `fn`) becomes a variable that a statement in front sets
+    expected<void> hoist_failing_call(ConverterContext& ctx, const std::shared_ptr<ast::Call>& node, const std::shared_ptr<ast::Function>& fn, ebm::ExpressionBody& body);
+    // a variable that has the value, defined in front of the statement
+    expected<ebm::ExpressionRef> hoist_value(ConverterContext& ctx, ebm::ExpressionRef value);
+    // `f(x)` as a statement, if f can fail; false: it is something else, and body is not changed
+    expected<bool> convert_failing_call_statement(ConverterContext& ctx, const std::shared_ptr<ast::Expr>& node, ebm::StatementBody& body);
 
     struct StatementConverter {
         ConverterContext& ctx;

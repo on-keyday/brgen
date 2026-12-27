@@ -20,6 +20,7 @@ namespace ebmcodegen {
             body.enum_member_decl({});
             body.error_report({});
             body.expression({});
+            body.fallible_call({});
             body.field_decl({});
             body.field_store({});
             body.func_decl({});

@@ -28,8 +28,10 @@
           is_mutable: bool
           is_wrapper: bool
           is_very_slow: bool
+          can_fail: bool
           reserved: std::uint8_t
         wrapper_function: *StatementRef
+        fail_reason: *StringRef
         body: StatementRef
 */
 /*DO NOT EDIT ABOVE SECTION MANUALLY*/
@@ -53,6 +55,7 @@ DEFINE_VISITOR(Statement_FUNCTION_DECL) {
         params.write(param.to_writer());
     }
     CodeWriter w;
+    write_fail_reason(ctx, w);
     if (ctx.config().function_definition_start_wrapper) {
         MAYBE(func_start, ctx.config().function_definition_start_wrapper(ret_type, name, params, ctx));
         w.write(func_start.to_writer());

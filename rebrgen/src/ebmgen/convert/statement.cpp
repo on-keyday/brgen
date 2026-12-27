@@ -95,12 +95,22 @@ namespace ebmgen {
 
     // `if !(cond) { error }` for each guard, in the order of evaluation. Only decode and encode
     // can report an error; elsewhere (the body of a function) the guards are dropped.
+    // What was moved out of the expression is always kept.
     expected<void> append_guard_checks(ConverterContext& ctx, GuardScope& scope, ebm::Block& block) {
-        if (ctx.state().get_current_generate_type() == GenerateType::Normal) {
-            return {};
-        }
         EBMU_BOOL_TYPE(bool_type);
         for (auto& g : scope.guards) {
+            if (g.is_hoisted()) {
+                if (!is_nil(g.declaration)) {
+                    append(block, g.declaration);
+                }
+                if (!is_nil(g.statement)) {
+                    append(block, g.statement);
+                }
+                continue;
+            }
+            if (ctx.state().get_current_generate_type() == GenerateType::Normal) {
+                continue;
+            }
             EBM_UNARY_OP(fails, ebm::UnaryOp::logical_not, bool_type, g.cond);
             MAYBE(cond, ctx.repository().get_expression(g.cond));
             if (auto uop = cond.body.uop(); g.float_value && uop && *uop == ebm::UnaryOp::logical_not) {
@@ -126,6 +136,7 @@ namespace ebmgen {
     // the checks of its own expressions in a block before it.
     expected<ebm::StatementRef> convert_guarded_statement(ConverterContext& ctx, const std::shared_ptr<ast::Node>& node) {
         GuardScope scope;
+        scope.hoist_all = has_failing_call(ctx, node);
         ctx.state().set_pending_guard_scope(&scope);
         auto ref = ctx.convert_statement(node);
         ctx.state().set_pending_guard_scope(nullptr);
@@ -296,11 +307,20 @@ namespace ebmgen {
                 return make_loop(std::move(result_loop_stmt));
             }
             result_loop_stmt.loop_type = ebm::LoopType::FOR;  // C-like for loop (e.g., for (int i = 0; i < n; i++))
-            EBMA_CONVERT_STATEMENT(init_ref, node->init);
-            init_v = init_ref;
+            if (ctx.state().should_hoist_all()) {
+                // evaluated once, before the loop
+                ctx.state().set_pending_guard_scope(ctx.state().get_guard_scope());
+            }
+            auto init_ref = ctx.convert_statement(node->init);
+            ctx.state().set_pending_guard_scope(nullptr);
+            if (!init_ref) {
+                return unexpect_error(std::move(init_ref.error()));
+            }
+            init_v = *init_ref;
         }
         GuardScope cond_scope;
         if (node->cond) {
+            cond_scope.hoist_all = has_failing_call(ctx, node->cond);
             const auto _scope = ctx.state().enter_guard_scope(&cond_scope);
             EBMA_CONVERT_EXPRESSION(cond_ref, node->cond);
             cond_v = cond_ref;
@@ -324,9 +344,56 @@ namespace ebmgen {
                 cond_v = std::nullopt;
             }
         }
-        if (node->step) {
+        // a `for` has a condition in the EBM: without it, it becomes a loop without an end
+        const bool can_split = ctx.state().can_hoist();
+        const bool cond_moved = node->cond && !cond_v && can_split;
+        const bool step_in_body = node->step && can_split && (cond_moved || has_failing_call(ctx, node->step));
+        if (step_in_body) {
+            // the increment is an expression of the loop statement in many languages, and `continue`
+            // must come to it: `first = true; loop { if first { first = false } else { step } .. }`
+            MAYBE(step_ref, convert_guarded_statement(ctx, node->step));
+            if (cond_v) {
+                EBMU_BOOL_TYPE(cond_type);
+                EBM_UNARY_OP(not_cond, ebm::UnaryOp::logical_not, cond_type, *cond_v);
+                MAYBE(loop_id, ctx.state().get_current_loop_id());
+                EBM_BREAK(break_ref, loop_id);
+                ebm::Block exit_block;
+                append(exit_block, break_ref);
+                EBM_BLOCK(exit_ref, std::move(exit_block));
+                EBM_IF_STATEMENT(exit, not_cond, exit_ref, {});
+                ebm::Block block;
+                append(block, exit);
+                append(block, body);
+                EBM_BLOCK(checked_body, std::move(block));
+                body = checked_body;
+                cond_v = std::nullopt;
+            }
+            EBMU_BOOL_TYPE(bool_type);
+            EBM_BOOL_LITERAL(true_, true);
+            EBM_BOOL_LITERAL(false_, false);
+            EBM_DEFINE_ANONYMOUS_VARIABLE(first, bool_type, true_);
+            EBM_ASSIGNMENT(not_first, first, false_);
+            ebm::Block first_block;
+            append(first_block, not_first);
+            EBM_BLOCK(first_ref, std::move(first_block));
+            ebm::Block step_block;
+            append(step_block, step_ref);
+            EBM_BLOCK(step_block_ref, std::move(step_block));
+            EBM_IF_STATEMENT(advance, first, first_ref, step_block_ref);
+            ebm::Block block;
+            append(block, advance);
+            append(block, body);
+            EBM_BLOCK(stepped_body, std::move(block));
+            body = stepped_body;
+            ctx.state().hoist(first_def, {});
+        }
+        else if (node->step) {
             EBMA_CONVERT_STATEMENT(step_ref, node->step);
             step_v = step_ref;
+        }
+        if (init_v && (cond_moved || step_in_body)) {
+            ctx.state().hoist(*init_v, {});
+            init_v = std::nullopt;
         }
         if (init_v || step_v) {
             result_loop_stmt.loop_type = ebm::LoopType::FOR;  // C-like for loop (e.g., for (int i = 0; i < n; i++))
@@ -1268,6 +1335,7 @@ namespace ebmgen {
                 }
                 MAYBE_VOID(assigned, append_field_argument_assigns(ctx, block_body, element));
                 GuardScope guards;
+                guards.hoist_all = has_failing_call(ctx, element);
                 ctx.state().set_pending_guard_scope(&guards);
                 auto converted = ctx.convert_statement(element);
                 ctx.state().set_pending_guard_scope(nullptr);
@@ -1881,6 +1949,13 @@ namespace ebmgen {
         const auto _func = ctx.state().set_current_function_id(func_id, func_decl.return_type);
         const auto _mut = ctx.state().enter_function_has_modified_self();
         const auto _mut_decls = ctx.state().enter_mutated_decls();
+        const auto* fail_reason = typ == GenerateType::Normal ? ctx.state().get_fail_reason(node.get()) : nullptr;
+        const auto _can_fail = ctx.state().set_current_function_can_fail(fail_reason != nullptr);
+        if (fail_reason) {
+            EBMA_ADD_STRING(reason, *fail_reason);
+            func_decl.attribute.can_fail(true);
+            func_decl.fail_reason(reason);
+        }
         MAYBE_VOID(declared, declare_function_params(func_id, node));
         for (auto& param_ref : *ctx.state().get_function_params(func_id)) {
             append(func_decl.params, param_ref);
@@ -1894,6 +1969,15 @@ namespace ebmgen {
             if (typ == GenerateType::Decode) {
                 MAYBE_VOID(initialized, append_initial_values(ctx, fn_body_block, node));
             }
+            append(fn_body_block, fn_body);
+            append(fn_body_block, ret_stmt);
+            EBM_BLOCK(fn_body_ref, std::move(fn_body_block));
+            fn_body = fn_body_ref;
+        }
+        else if (fail_reason && (!node->return_type || ast::as<ast::VoidType>(node->return_type))) {
+            // success is a value in some languages, so the end of the body returns too
+            EBM_RETURN(ret_stmt, {}, func_id);
+            ebm::Block fn_body_block;
             append(fn_body_block, fn_body);
             append(fn_body_block, ret_stmt);
             EBM_BLOCK(fn_body_ref, std::move(fn_body_block));
@@ -2443,19 +2527,6 @@ namespace ebmgen {
     }
 
     expected<void> StatementConverter::convert_statement_impl(const std::shared_ptr<ast::ExplicitError>& node, ebm::StatementRef id, ebm::StatementBody& body) {
-        if (ctx.state().get_current_generate_type() == GenerateType::Normal) {
-            // Only decode and encode can report an error to the caller.
-            auto ret_type = ctx.state().get_current_function_return_type();
-            if (!is_nil(ret_type)) {
-                MAYBE(ret_type_body, ctx.repository().get_type(ret_type));
-                if (ret_type_body.body.kind != ebm::TypeKind::VOID) {
-                    return unexpect_error(
-                        "error(...) in a function that returns a value ({}) is not supported: the caller is not told of the failure; "
-                        "return a value that means failure (`false` from a function that returns bool) and check it in the format",
-                        to_string(ret_type_body.body.kind));
-                }
-            }
-        }
         body.kind = ebm::StatementKind::ERROR_REPORT;
         ebm::ErrorReport error_report;
         MAYBE(decoded, decode_base64(node->message));
@@ -2938,6 +3009,10 @@ namespace ebmgen {
 
     expected<void> StatementConverter::convert_statement_impl(const std::shared_ptr<ast::Node>& node, ebm::StatementRef id, ebm::StatementBody& body) {
         if (ast::as<ast::Expr>(node)) {
+            MAYBE(failing, convert_failing_call_statement(ctx, ast::cast_to<ast::Expr>(node), body));
+            if (failing) {
+                return {};
+            }
             body.kind = ebm::StatementKind::EXPRESSION;
             EBMA_CONVERT_EXPRESSION(expr_ref, ast::cast_to<ast::Expr>(node));
             body.expression(expr_ref);

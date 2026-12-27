@@ -46,6 +46,7 @@ DEFINE_VISITOR(entry_before) {
         w.writeln(runtime_state.to_writer(), ".whole_input.offset = 0;");
         return w;
     };
+    ctx.config().has_fallible_call_hook = true;
     ctx.config().int_prefix = "int";
     ctx.config().int_suffix = "_t";
     ctx.config().uint_prefix = "uint";

@@ -28,6 +28,8 @@ std::vector<std::string> free_union_bases;
 ebm2c::UnionTags union_tags;
 bool omit_union_tag = false;
 bool is_on_encode_decode = false;
+// the function being written can fail (ADR 0057): it returns 0 or -1, and its result goes to *ebm_result
+bool in_failing_function = false;
 // the function being written, unless it is a decoder: only a DecoderInput can allocate
 std::optional<ebm::StatementRef> function_without_allocator;
 std::unordered_set<std::uint64_t> ptr_to_optional_targets;

@@ -39,6 +39,19 @@ DEFINE_VISITOR(Statement_RETURN_before) {
             return w;
         }
     }
+    // success of a function that can fail (ADR 0057)
+    if (ctx.config().failing_function_prefix) {
+        if (is_nil(ctx.value)) {
+            return CODELINE("return nil");
+        }
+        CodeWriter w;
+        auto add = ctx.add_writer();
+        MAYBE(value, ctx.visit(ctx.value));
+        MAYBE(got, ctx.get_writer());
+        w.write(std::move(got.get()));
+        w.writeln("return ", value.to_writer(), ", nil");
+        return w;
+    }
     // Append and Count return the io (buffer / count) with the error
     if (ctx.config().io_strategy.returns_io()) {
         if (ctx.is(ebm::ExpressionKind::CALL, ctx.value)) {

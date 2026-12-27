@@ -46,6 +46,12 @@ bool use_whole_reader = false;
 
 IOMode io_mode;
 IOStrategy io_strategy;
+// in a function that can fail (ADR 0057): what goes before the error in its return statements
+std::optional<std::string> failing_function_prefix;
+
+const char* error_return_prefix() const {
+    return failing_function_prefix ? failing_function_prefix->c_str() : io_strategy.error_return_prefix();
+}
 
 futils::helper::Scoped<bool> on_native_endian{false};
 

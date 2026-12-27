@@ -185,31 +185,24 @@ namespace ebmgen {
 
         // The failure action of an assertion depends on the surrounding function context.
         ebm::StatementRef then_stmt;
+        const auto ret_type = ctx.state().get_current_function_return_type();
+        bool returns_bool = false;
         if (ctx.state().get_current_generate_type() == ebm::GenerateType::Normal) {
-            // Pure-function context: there is no encoder/decoder error channel here, so an
-            // assertion failure must yield the function's return value: `false` for a bool
-            // predicate like isUTF8. See ADR 0033.
-            auto ret_type = ctx.state().get_current_function_return_type();
             MAYBE(ret_type_body, ctx.repository().get_type(ret_type));
-            if (ret_type_body.body.kind == ebm::TypeKind::VOID) {
-                // A void-returning normal function has no value with which to signal failure.
-                // Not supported yet; write an explicit `if (!cond): return` instead.
-                return unexpect_error("assert in a void-returning (non-coder) function is not supported yet");
+            returns_bool = ret_type_body.body.kind == ebm::TypeKind::BOOL;
+            if (!returns_bool && !ctx.state().is_current_function_can_fail()) {
+                return unexpect_error("assert in a function that returns {}, which is not known to be able to fail", to_string(ret_type_body.body.kind));
             }
-            if (ret_type_body.body.kind != ebm::TypeKind::BOOL) {
-                // The default of any other type is also a value the function can compute, so
-                // the caller could not tell a failure from a result.
-                return unexpect_error(
-                    "assert in a function that returns {} is not supported: only bool has a value that means failure, and a default value would be taken for a result; "
-                    "check the condition before the call (in the format, or in a function that returns bool), or return a value of your choice with an explicit `if`",
-                    to_string(ret_type_body.body.kind));
-            }
+        }
+        if (returns_bool) {
+            // A predicate like isUTF8: an assertion that fails is the result `false`. See ADR 0033.
             EBM_DEFAULT_VALUE(default_value, ret_type);
             EBM_RETURN(return_stmt, default_value, ctx.state().get_current_function_id());
             then_stmt = return_stmt;
         }
         else {
-            // Encoder/decoder context: report an error on assertion failure.
+            // Encoder/decoder context, or a function that can fail (ADR 0057): report an error
+            // on assertion failure.
             // TODO: add more specific error message
             EBMA_ADD_STRING(error_msg, "Assertion failed");
             EBM_ERROR_REPORT(error_report, error_msg, {});

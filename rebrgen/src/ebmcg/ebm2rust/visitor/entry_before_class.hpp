@@ -956,6 +956,9 @@ DEFINE_VISITOR(entry_before) {
             }
             w.write(params);
         }
+        if (fctx.func_decl.attribute.can_fail()) {
+            ret_type = CODE("Result<", ret_type.to_writer(), ", Error>");
+        }
         w.writeln(") -> ", ret_type.to_writer(), " {");
         return Result(std::move(w));
     };
@@ -1235,6 +1238,21 @@ DEFINE_VISITOR(entry_before) {
         MAYBE(literal, ctx.get(ctx.error_report.message));
         auto text = futils::escape::escape_str<std::string>(literal.body.data);
         return CODELINE(std::format("return Err(Error::AssertError(\"{}\"));", text));
+    };
+    config.fallible_call_visitor = [](Context_Statement_FALLIBLE_CALL& ctx) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        CodeWriter w;
+        auto add = ctx.add_writer();
+        MAYBE(call, ctx.visit(ctx.fallible_call.call));
+        MAYBE(got, ctx.get_writer());
+        w.write(std::move(got.get()));
+        if (is_nil(ctx.fallible_call.target)) {
+            w.writeln(call.to_writer(), "?;");
+            return w;
+        }
+        MAYBE(target, ctx.visit(ctx.fallible_call.target));
+        w.writeln(target.to_writer(), " = ", call.to_writer(), "?;");
+        return w;
     };
     config.enum_member_decl_visitor = [](Context_Statement_ENUM_MEMBER_DECL& ctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;

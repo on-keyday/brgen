@@ -766,6 +766,10 @@ DEFINE_VISITOR(entry_before) {
                 }
             }
         }
+        if (fctx.func_decl.attribute.can_fail()) {
+            const bool is_void = fctx.is(ebm::TypeKind::VOID, fctx.func_decl.return_type);
+            return_type = is_void ? CODE("error") : CODE("(", return_type.to_writer(), ", error)");
+        }
         bool has_wrapper = fctx.func_decl.attribute.has_wrapper();
         if (fctx.func_decl.kind == ebm::FunctionKind::ENCODE) {
             name = fctx.config().encode_fn_name;
@@ -1001,7 +1005,28 @@ DEFINE_VISITOR(entry_before) {
         auto escaped_msg = futils::escape::escape_str<std::string>(err_expr.body.data);
         CodeWriter w;
         rptctx.config().imports.insert("errors");
-        w.writeln("return ", ctx.config().io_strategy.error_return_prefix(), "errors.New(\"", escaped_msg, "\")");
+        w.writeln("return ", ctx.config().error_return_prefix(), "errors.New(\"", escaped_msg, "\")");
+        return w;
+    };
+    ctx.config().fallible_call_visitor = [&](Context_Statement_FALLIBLE_CALL& fctx) -> expected<Result> {
+        CodeWriter w;
+        auto add = fctx.add_writer();
+        MAYBE(call, fctx.visit(fctx.fallible_call.call));
+        MAYBE(got, fctx.get_writer());
+        w.write(std::move(got.get()));
+        MAYBE(call_type, fctx.get_field<"type">(fctx.fallible_call.call));
+        const bool has_result = !fctx.is(ebm::TypeKind::VOID, call_type);
+        const bool use_result = !is_nil(fctx.fallible_call.target);
+        w.writeln("if ", !has_result ? "err" : use_result ? "result, err"
+                                                          : "_, err",
+                  " := ", call.to_writer(), "; err != nil {");
+        w.indent_writeln("return ", fctx.config().error_return_prefix(), "err");
+        if (use_result) {
+            MAYBE(target, fctx.visit(fctx.fallible_call.target));
+            w.writeln("} else {");
+            w.indent_writeln(target.to_writer(), " = result");
+        }
+        w.writeln("}");
         return w;
     };
     ctx.config().variable_type_separator = "";

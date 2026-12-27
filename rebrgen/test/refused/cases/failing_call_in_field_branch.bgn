@@ -1,0 +1,9 @@
+# the accessor of `b` evaluates the condition too (ADR 0057)
+fn half(n :u8) -> u8:
+    n % 2 == 0
+    return n / 2
+
+format A:
+    a :u8
+    if half(a) == 1:
+        b :u8

@@ -444,6 +444,10 @@ namespace CODEGEN_NAMESPACE {
     template<typename Result = Result, typename UserContext,typename TypeContext>
     expected<Result> traverse_children_Statement_FIELD_STORE(UserContext&& ctx,TypeContext&& type_ctx);
     template<typename Result = Result,typename Context>
+    expected<Result> dispatch_Statement_FALLIBLE_CALL(Context&& ctx,const ebm::Statement& in,ebm::StatementRef alias_ref = {});
+    template<typename Result = Result, typename UserContext,typename TypeContext>
+    expected<Result> traverse_children_Statement_FALLIBLE_CALL(UserContext&& ctx,TypeContext&& type_ctx);
+    template<typename Result = Result,typename Context>
     expected<Result> dispatch_Statement(Context&& ctx,const ebm::Statement& in,ebm::StatementRef alias_ref = {});
     template<typename Result = Result, typename Context>
     expected<Result> dispatch_Statement_default(Context&& ctx,const ebm::Statement& in,ebm::StatementRef alias_ref = {}) {
@@ -570,6 +574,9 @@ namespace CODEGEN_NAMESPACE {
             }
             case ebm::StatementKind::FIELD_STORE: {
                 return dispatch_Statement_FIELD_STORE<Result>(std::forward<Context>(ctx),in,alias_ref);
+            }
+            case ebm::StatementKind::FALLIBLE_CALL: {
+                return dispatch_Statement_FALLIBLE_CALL<Result>(std::forward<Context>(ctx),in,alias_ref);
             }
             default: {
                 return unexpect_error("Unknown Statement kind: {}", to_string(in.body.kind));
@@ -1303,6 +1310,7 @@ namespace CODEGEN_NAMESPACE {
     struct Context_Statement_INT_TO_ARRAY;
     struct Context_Statement_LENGTH_CHECK;
     struct Context_Statement_FIELD_STORE;
+    struct Context_Statement_FALLIBLE_CALL;
     struct Context_Statement;
     struct Context_Block;
     struct Context_Expression_LITERAL_INT;
@@ -3080,6 +3088,47 @@ namespace CODEGEN_NAMESPACE {
     // Deconstruct context fields
     #define CODEGEN_NAMESPACE_DECONSTRUCT_STATEMENT_FIELD_STORE_AFTER(instance_name) \
     auto& visitor = instance_name.visitor;auto& item_id = instance_name.item_id;auto& kind = instance_name.kind;auto& field_store = instance_name.field_store;auto& main_logic = instance_name.main_logic;auto& result = instance_name.result;
+    struct Context_Statement_FALLIBLE_CALL : ebmcodegen::util::ContextBase<Context_Statement_FALLIBLE_CALL> {
+        constexpr static std::string_view context_name = "Statement_FALLIBLE_CALL";
+        BaseVisitor& visitor;
+        ebm::StatementRef item_id;
+        const ebm::StatementKind& kind;
+        const ebm::FallibleCall& fallible_call;
+        const ebm::WeakStatementRef& related_function;
+    };
+    struct VisitorTag_Statement_FALLIBLE_CALL {};
+    // Deconstruct context fields
+    #define CODEGEN_NAMESPACE_DECONSTRUCT_STATEMENT_FALLIBLE_CALL(instance_name) \
+    auto& visitor = instance_name.visitor;auto& item_id = instance_name.item_id;auto& kind = instance_name.kind;auto& fallible_call = instance_name.fallible_call;auto& related_function = instance_name.related_function;
+    template <typename Result>
+    struct Context_Statement_FALLIBLE_CALL_before : ebmcodegen::util::ContextBase<Context_Statement_FALLIBLE_CALL_before<Result>> {
+        constexpr static std::string_view context_name = "Statement_FALLIBLE_CALL_before";
+        BaseVisitor& visitor;
+        ebm::StatementRef item_id;
+        const ebm::StatementKind& kind;
+        const ebm::FallibleCall& fallible_call;
+        const ebm::WeakStatementRef& related_function;
+        ebmcodegen::util::MainLogicWrapper<Result> main_logic;
+    };
+    struct VisitorTag_Statement_FALLIBLE_CALL_before {};
+    // Deconstruct context fields
+    #define CODEGEN_NAMESPACE_DECONSTRUCT_STATEMENT_FALLIBLE_CALL_BEFORE(instance_name) \
+    auto& visitor = instance_name.visitor;auto& item_id = instance_name.item_id;auto& kind = instance_name.kind;auto& fallible_call = instance_name.fallible_call;auto& related_function = instance_name.related_function;auto& main_logic = instance_name.main_logic;
+    template <typename Result>
+    struct Context_Statement_FALLIBLE_CALL_after : ebmcodegen::util::ContextBase<Context_Statement_FALLIBLE_CALL_after<Result>> {
+        constexpr static std::string_view context_name = "Statement_FALLIBLE_CALL_after";
+        BaseVisitor& visitor;
+        ebm::StatementRef item_id;
+        const ebm::StatementKind& kind;
+        const ebm::FallibleCall& fallible_call;
+        const ebm::WeakStatementRef& related_function;
+        ebmcodegen::util::MainLogicWrapper<Result> main_logic;
+        expected<Result>& result;
+    };
+    struct VisitorTag_Statement_FALLIBLE_CALL_after {};
+    // Deconstruct context fields
+    #define CODEGEN_NAMESPACE_DECONSTRUCT_STATEMENT_FALLIBLE_CALL_AFTER(instance_name) \
+    auto& visitor = instance_name.visitor;auto& item_id = instance_name.item_id;auto& kind = instance_name.kind;auto& fallible_call = instance_name.fallible_call;auto& related_function = instance_name.related_function;auto& main_logic = instance_name.main_logic;auto& result = instance_name.result;
     struct Context_Statement : ebmcodegen::util::ContextBase<Context_Statement> {
         constexpr static std::string_view context_name = "Statement";
         BaseVisitor& visitor;
@@ -6034,6 +6083,12 @@ namespace CODEGEN_NAMESPACE {
     #define CODEGEN_NAMESPACE_CODEGEN_CONTEXT_Statement_FIELD_STORE_before CODEGEN_NAMESPACE::Context_Statement_FIELD_STORE_before<Result>
     #define CODEGEN_NAMESPACE_CODEGEN_VISITOR_Statement_FIELD_STORE_after CODEGEN_NAMESPACE::Visitor<CODEGEN_NAMESPACE::UserHook<CODEGEN_NAMESPACE::VisitorTag_Statement_FIELD_STORE_after>>
     #define CODEGEN_NAMESPACE_CODEGEN_CONTEXT_Statement_FIELD_STORE_after CODEGEN_NAMESPACE::Context_Statement_FIELD_STORE_after<Result>
+    #define CODEGEN_NAMESPACE_CODEGEN_VISITOR_Statement_FALLIBLE_CALL CODEGEN_NAMESPACE::Visitor<CODEGEN_NAMESPACE::UserHook<CODEGEN_NAMESPACE::VisitorTag_Statement_FALLIBLE_CALL>>
+    #define CODEGEN_NAMESPACE_CODEGEN_CONTEXT_Statement_FALLIBLE_CALL CODEGEN_NAMESPACE::Context_Statement_FALLIBLE_CALL
+    #define CODEGEN_NAMESPACE_CODEGEN_VISITOR_Statement_FALLIBLE_CALL_before CODEGEN_NAMESPACE::Visitor<CODEGEN_NAMESPACE::UserHook<CODEGEN_NAMESPACE::VisitorTag_Statement_FALLIBLE_CALL_before>>
+    #define CODEGEN_NAMESPACE_CODEGEN_CONTEXT_Statement_FALLIBLE_CALL_before CODEGEN_NAMESPACE::Context_Statement_FALLIBLE_CALL_before<Result>
+    #define CODEGEN_NAMESPACE_CODEGEN_VISITOR_Statement_FALLIBLE_CALL_after CODEGEN_NAMESPACE::Visitor<CODEGEN_NAMESPACE::UserHook<CODEGEN_NAMESPACE::VisitorTag_Statement_FALLIBLE_CALL_after>>
+    #define CODEGEN_NAMESPACE_CODEGEN_CONTEXT_Statement_FALLIBLE_CALL_after CODEGEN_NAMESPACE::Context_Statement_FALLIBLE_CALL_after<Result>
     #define CODEGEN_NAMESPACE_CODEGEN_VISITOR_Statement_dispatch CODEGEN_NAMESPACE::Visitor<CODEGEN_NAMESPACE::UserHook<CODEGEN_NAMESPACE::VisitorTag_Statement>>
     #define CODEGEN_NAMESPACE_CODEGEN_CONTEXT_Statement_dispatch CODEGEN_NAMESPACE::Context_Statement
     #define CODEGEN_NAMESPACE_CODEGEN_VISITOR_Statement_dispatch_before CODEGEN_NAMESPACE::Visitor<CODEGEN_NAMESPACE::UserHook<CODEGEN_NAMESPACE::VisitorTag_Statement_before>>

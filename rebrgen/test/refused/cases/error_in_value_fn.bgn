@@ -1,7 +1,0 @@
-# error(...) in a function that returns a value: the caller is not told of the failure
-format A:
-    x :u8
-    fn f() -> bool:
-        if x > 3:
-            error("too big")
-        return true

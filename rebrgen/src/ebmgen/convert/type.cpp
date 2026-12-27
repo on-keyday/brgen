@@ -38,6 +38,8 @@ namespace ebmgen {
         if (auto found = ctx.state().get_cached_type(type); !is_nil(found)) {
             return found;
         }
+        // an expression in a type (the length of an array) is not evaluated here
+        const auto _no_scope = ctx.state().enter_guard_scope(nullptr);
         ebm::TypeBody body;
         expected<void> result = {};  // To capture errors from within the lambda
 
@@ -52,6 +54,12 @@ namespace ebmgen {
             std::optional<std::uint64_t> max_bit_size;
             ebm::MatchStatement m;
             m.is_exhaustive(n->exhaustive);
+            // branches of statements only: nobody asks which one was taken
+            const bool no_fields = std::ranges::all_of(n->structs, [](auto& s) {
+                return std::ranges::none_of(s->fields, [](auto& member) { return ast::as<ast::Field>(member) != nullptr; });
+            });
+            const bool calls_failing = has_failing_call(ctx, n->cond) || std::ranges::any_of(n->conds, [&](auto& c) { return has_failing_call(ctx, c); });
+            const bool has_selector = !(no_fields && calls_failing);
             for (size_t i = 0; i < n->structs.size(); i++) {
                 auto& struct_member = n->structs[i];
                 MAYBE(member_type_ref, ctx.get_statement_converter().convert_struct_decl(struct_member, varint_id));
@@ -59,7 +67,8 @@ namespace ebmgen {
                 body.kind = ebm::TypeKind::STRUCT;
                 body.id(to_weak(member_type_ref));
                 EBMA_ADD_TYPE(member_type_ref2, std::move(body));
-                if (i < n->conds.size() && n->conds[i]) {
+                if (i < n->conds.size() && n->conds[i] && has_selector) {
+                    MAYBE_VOID(no_failure, check_branch_condition(ctx, n->conds[i]));
                     // TODO(on-keyday): currently, use encode for condition evaluation, but ideally,
                     // we should use other mechanism by analyzing expressions strictly
                     const auto _mode = ctx.state().set_current_generate_type(GenerateType::Encode);
@@ -96,7 +105,8 @@ namespace ebmgen {
                 }
             }
             desc.variant_desc.members = std::move(members);
-            if (n->cond) {
+            if (n->cond && has_selector) {
+                MAYBE_VOID(no_failure, check_branch_condition(ctx, n->cond->expr));
                 // TODO(on-keyday): currently, use Encode for condition evaluation, but ideally,
                 // we should use other mechanism by analyzing expressions strictly
                 const auto _mode = ctx.state().set_current_generate_type(GenerateType::Encode);
@@ -107,11 +117,13 @@ namespace ebmgen {
                 EBMU_UINT_TYPE(variant_common, *max_bit_size);
                 desc.variant_desc.common_type = variant_common;
             }
-            MAYBE_VOID(setter_lowered, ctx.get_statement_converter().derive_match_lowered_if(m, false));
-            ebm::StatementBody m_body{.kind = ebm::StatementKind::MATCH_STATEMENT};
-            m_body.match_statement(std::move(m));
-            EBMA_ADD_STATEMENT(match_stmt_ref, std::move(m_body));
-            desc.lowered_match_statement = ebm::LoweredStatementRef{match_stmt_ref};
+            if (has_selector) {
+                MAYBE_VOID(setter_lowered, ctx.get_statement_converter().derive_match_lowered_if(m, false));
+                ebm::StatementBody m_body{.kind = ebm::StatementKind::MATCH_STATEMENT};
+                m_body.match_statement(std::move(m));
+                EBMA_ADD_STATEMENT(match_stmt_ref, std::move(m_body));
+                desc.lowered_match_statement = ebm::LoweredStatementRef{match_stmt_ref};
+            }
             body.struct_union_desc(std::move(desc));
             EBMA_ADD_TYPE(type_ref, varint_id, std::move(body));
             return type_ref;
@@ -166,6 +178,11 @@ namespace ebmgen {
                     body.kind = ebm::TypeKind::ARRAY;
                     MAYBE(expected_len, varint(vector_len));
                     body.length(expected_len);
+                }
+                else if (has_failing_call(ctx, n->length)) {
+                    // the length is a description, which cannot say that it fails; the read and
+                    // the write evaluate it themselves (ADR 0057)
+                    body.length_expr(ebm::ExpressionRef{});
                 }
                 else if (n->length) {
                     if (auto mode = ctx.state().get_current_generate_type(); mode == GenerateType::Normal) {

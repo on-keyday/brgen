@@ -480,7 +480,8 @@ format FunctionAttribute:
     is_mutable :u1 # whether this function has mutable self
     is_wrapper :u1
     is_very_slow :u1 # 1: bit-stream (very_slow_bit_ops) variant of an ENCODE/DECODE function (see ADR 0046)
-    reserved :u3 # Reserved for future use
+    can_fail :u1 # 1: a call of this user-defined function can fail; it is called by a FALLIBLE_CALL statement (see ADR 0057)
+    reserved :u2 # Reserved for future use
 
 format FunctionDecl:
     name :IdentifierRef # Function name
@@ -493,6 +494,8 @@ format FunctionDecl:
     attribute :FunctionAttribute
     if attribute.has_wrapper == 1:
         wrapper_function :StatementRef # Reference to the convenience wrapper FunctionDecl
+    if attribute.can_fail == 1:
+        fail_reason :StringRef # why it can fail (the first reason found), for a comment in the generated code
     body :StatementRef
 
 format EnumDecl:
@@ -597,6 +600,7 @@ enum StatementKind:
     INT_TO_ARRAY # for endian conversion on encode
     LENGTH_CHECK # checking length context
     FIELD_STORE # marker: store decoded value into output field (DOM: lowered_statement; streaming: emit)
+    FALLIBLE_CALL # call a function whose attribute has can_fail; if it fails, the caller fails here with the same error
     #UPDATE_OFFSET # update absolute offset counter for alignment tracking
 
 
@@ -612,6 +616,10 @@ format LoopFlowControl:
 format ErrorReport:
     message :StringRef # Reference to error message string
     arguments : Expressions # Optional arguments for the error message
+
+format FallibleCall:
+    target :ExpressionRef # variable that receives the result (null: the function returns nothing, or the result is not used)
+    call :ExpressionRef # the CALL expression
 
 format AssertDesc:
     condition :Condition # Condition to assert
@@ -773,6 +781,9 @@ format StatementBody:
             import_decl :ImportDecl
         StatementKind.ERROR_REPORT:
             error_report :ErrorReport
+        StatementKind.FALLIBLE_CALL:
+            related_function :WeakStatementRef # Reference to the function declaration that has this statement
+            fallible_call :FallibleCall
         StatementKind.EXPRESSION:
             expression :ExpressionRef # Expression statement
         StatementKind.SUB_BYTE_RANGE:

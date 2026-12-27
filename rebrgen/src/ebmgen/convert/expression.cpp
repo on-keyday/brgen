@@ -641,10 +641,12 @@ namespace ebmgen {
         return may_read_stream(e) || may_change_field(ast::cast_to<ast::Node>(e), seen);
     }
 
-    // `operand` is evaluated only when `cond` is `when`: its guards hold only then
-    expected<ebm::ExpressionRef> convert_conditional_operand(ConverterContext& ctx, const std::shared_ptr<ast::Expr>& cond_ast, ebm::ExpressionRef cond,
+    // `operand` is evaluated only when `cond` is `when`: its guards hold only then.
+    // `cond` becomes a variable if a part of `operand` is moved in front of the statement.
+    expected<ebm::ExpressionRef> convert_conditional_operand(ConverterContext& ctx, const std::shared_ptr<ast::Expr>& cond_ast, ebm::ExpressionRef& cond,
                                                              const std::shared_ptr<ast::Expr>& operand, bool when) {
         GuardScope scope;
+        scope.hoist_all = ctx.state().should_hoist_all();
         ebm::ExpressionRef converted;
         {
             const auto _scope = ctx.state().enter_guard_scope(ctx.state().can_add_guard() ? &scope : nullptr);
@@ -652,6 +654,28 @@ namespace ebmgen {
             converted = c;
         }
         EBMU_BOOL_TYPE(bool_type);
+        if (std::ranges::any_of(scope.guards, [](auto& g) { return g.is_hoisted(); })) {
+            MAYBE(cond_value, hoist_value(ctx, cond));
+            cond = cond_value;
+            for (auto& g : scope.guards) {
+                if (!is_nil(g.declaration)) {
+                    ctx.state().hoist(g.declaration, {});  // the operand refers to it
+                    g.declaration = {};
+                }
+            }
+            std::erase_if(scope.guards, [](auto& g) { return !g.is_hoisted() && is_nil(g.cond); });
+            ebm::ExpressionRef enter = cond;
+            if (!when) {
+                EBM_UNARY_OP(not_cond, ebm::UnaryOp::logical_not, bool_type, cond);
+                enter = not_cond;
+            }
+            ebm::Block block;
+            MAYBE_VOID(ok, append_guard_checks(ctx, scope, block));
+            EBM_BLOCK(block_ref, std::move(block));
+            EBM_IF_STATEMENT(evaluate, enter, block_ref, {});
+            ctx.state().hoist({}, evaluate);
+            return converted;
+        }
         for (auto& g : scope.guards) {
             if (when ? implies_guard(cond_ast, g) : implies_guard_when_false(cond_ast, g)) {
                 continue;
@@ -1984,6 +2008,10 @@ namespace ebmgen {
 
         const auto _defer = ctx.state().set_current_yield_statement(var_def);
 
+        if (ctx.state().should_hoist_all()) {
+            // the condition is evaluated where the expression is
+            ctx.state().set_pending_guard_scope(ctx.state().get_guard_scope());
+        }
         EBMA_CONVERT_STATEMENT(conditional_stmt_ref, node);
         body.conditional_stmt(conditional_stmt_ref);
 
@@ -2411,6 +2439,19 @@ namespace ebmgen {
             ++arg_idx;
         }
         body.call_desc(std::move(call));
+        if (ctx.state().is_statement_call(node.get())) {
+            return {};
+        }
+        if (auto fn = called_function(node->callee); fn && ctx.state().get_fail_reason(fn.get())) {
+            return hoist_failing_call(ctx, node, fn, body);
+        }
+        if (ctx.state().should_hoist_all() && !ast::as<ast::VoidType>(node->expr_type)) {
+            const auto type = body.type;
+            EBMA_ADD_EXPR(value, std::move(body));
+            MAYBE(variable, hoist_value(ctx, value));
+            MAYBE(variable_expr, ctx.repository().get_expression(variable));
+            body = variable_expr.body;
+        }
         return {};
     }
 

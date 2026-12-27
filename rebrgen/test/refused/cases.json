@@ -82,18 +82,6 @@
         "line": 5
     },
     {
-        "name": "assert_in_value_fn",
-        "source": "cases/assert_in_value_fn.bgn",
-        "tool": "ebmgen",
-        "message": "assert in a function that returns UINT is not supported"
-    },
-    {
-        "name": "error_in_value_fn",
-        "source": "cases/error_in_value_fn.bgn",
-        "tool": "ebmgen",
-        "message": "error(...) in a function that returns a value (BOOL) is not supported"
-    },
-    {
         "name": "field_in_value_fn",
         "source": "cases/field_in_value_fn.bgn",
         "tool": "ebmgen",
@@ -359,5 +347,61 @@
         "source": "cases/tail_after_branch.bgn",
         "tool": "ebmgen",
         "message": "where `[..]` ends is not known"
+    },
+    {
+        "name": "failing_function_language",
+        "source": "cases/failing_function_language.bgn",
+        "tool": [
+            "ebm2cpp",
+            "ebm2csharp",
+            "ebm2dart",
+            "ebm2hike",
+            "ebm2java",
+            "ebm2kotlin",
+            "ebm2llvm",
+            "ebm2lua",
+            "ebm2php",
+            "ebm2ruby",
+            "ebm2scala",
+            "ebm2swift",
+            "ebm2ts",
+            "ebm2zig"
+        ],
+        "message": "can fail (assert at failing_function_language.bgn:3); a function that can fail is not supported for this language yet"
+    },
+    {
+        "name": "failing_cast_function",
+        "source": "cases/failing_cast_function.bgn",
+        "tool": "ebmgen",
+        "message": "can fail (assert at failing_cast_function.bgn:5), but a cast has no way to report it",
+        "line": 4
+    },
+    {
+        "name": "failing_call_in_field_branch",
+        "source": "cases/failing_call_in_field_branch.bgn",
+        "tool": "ebmgen",
+        "message": "cannot be called in the condition of a branch that has fields",
+        "line": 8
+    },
+    {
+        "name": "failing_call_in_field_match",
+        "source": "cases/failing_call_in_field_match.bgn",
+        "tool": "ebmgen",
+        "message": "cannot be called in the condition of a branch that has fields",
+        "line": 8
+    },
+    {
+        "name": "failing_call_in_constant",
+        "source": "cases/failing_call_in_constant.bgn",
+        "tool": "ebmgen",
+        "message": "cannot be called here",
+        "line": 6
+    },
+    {
+        "name": "failing_call_in_enum",
+        "source": "cases/failing_call_in_enum.bgn",
+        "tool": "ebmgen",
+        "message": "cannot be called here",
+        "line": 8
     }
 ]

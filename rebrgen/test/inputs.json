@@ -16826,5 +16826,389 @@
         "source": "$WORK_DIR/../example/bgp.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "failing_function_call_ok",
+        "binary": "$WORK_DIR/test/binary_data/failing_function/call_ok.dat",
+        "format_name": "FailCall",
+        "source": "$WORK_DIR/src/test/failing_function.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "failing_function_call_other",
+        "binary": "$WORK_DIR/test/binary_data/failing_function/call_other.dat",
+        "format_name": "FailCall",
+        "source": "$WORK_DIR/src/test/failing_function.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "failing_function_call_fails",
+        "binary": "$WORK_DIR/test/binary_data/failing_function/call_fails.dat",
+        "format_name": "FailCall",
+        "source": "$WORK_DIR/src/test/failing_function.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "failing_function_nested_ok",
+        "binary": "$WORK_DIR/test/binary_data/failing_function/nested_ok.dat",
+        "format_name": "FailNested",
+        "source": "$WORK_DIR/src/test/failing_function.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "failing_function_nested_inner",
+        "binary": "$WORK_DIR/test/binary_data/failing_function/nested_inner.dat",
+        "format_name": "FailNested",
+        "source": "$WORK_DIR/src/test/failing_function.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "failing_function_nested_outer",
+        "binary": "$WORK_DIR/test/binary_data/failing_function/nested_outer.dat",
+        "format_name": "FailNested",
+        "source": "$WORK_DIR/src/test/failing_function.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "failing_function_void_ok",
+        "binary": "$WORK_DIR/test/binary_data/failing_function/void_ok.dat",
+        "format_name": "FailVoid",
+        "source": "$WORK_DIR/src/test/failing_function.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "failing_function_void_fails",
+        "binary": "$WORK_DIR/test/binary_data/failing_function/void_fails.dat",
+        "format_name": "FailVoid",
+        "source": "$WORK_DIR/src/test/failing_function.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "failing_function_unused_ok",
+        "binary": "$WORK_DIR/test/binary_data/failing_function/unused_ok.dat",
+        "format_name": "FailUnused",
+        "source": "$WORK_DIR/src/test/failing_function.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "failing_function_unused_fails",
+        "binary": "$WORK_DIR/test/binary_data/failing_function/unused_fails.dat",
+        "format_name": "FailUnused",
+        "source": "$WORK_DIR/src/test/failing_function.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "failing_function_bool_ok",
+        "binary": "$WORK_DIR/test/binary_data/failing_function/bool_ok.dat",
+        "format_name": "FailBool",
+        "source": "$WORK_DIR/src/test/failing_function.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "failing_function_bool_false",
+        "binary": "$WORK_DIR/test/binary_data/failing_function/bool_false.dat",
+        "format_name": "FailBool",
+        "source": "$WORK_DIR/src/test/failing_function.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "failing_function_bool_assert",
+        "binary": "$WORK_DIR/test/binary_data/failing_function/bool_assert.dat",
+        "format_name": "FailBool",
+        "source": "$WORK_DIR/src/test/failing_function.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "failing_function_bool_fails",
+        "binary": "$WORK_DIR/test/binary_data/failing_function/bool_fails.dat",
+        "format_name": "FailBool",
+        "source": "$WORK_DIR/src/test/failing_function.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "failing_function_short_not_called",
+        "binary": "$WORK_DIR/test/binary_data/failing_function/short_not_called.dat",
+        "format_name": "FailShort",
+        "source": "$WORK_DIR/src/test/failing_function.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "failing_function_short_ok",
+        "binary": "$WORK_DIR/test/binary_data/failing_function/short_ok.dat",
+        "format_name": "FailShort",
+        "source": "$WORK_DIR/src/test/failing_function.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "failing_function_short_fails",
+        "binary": "$WORK_DIR/test/binary_data/failing_function/short_fails.dat",
+        "format_name": "FailShort",
+        "source": "$WORK_DIR/src/test/failing_function.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "failing_function_short_other",
+        "binary": "$WORK_DIR/test/binary_data/failing_function/short_other.dat",
+        "format_name": "FailShort",
+        "source": "$WORK_DIR/src/test/failing_function.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "failing_function_short_second_not_called",
+        "binary": "$WORK_DIR/test/binary_data/failing_function/short_second_not_called.dat",
+        "format_name": "FailShort",
+        "source": "$WORK_DIR/src/test/failing_function.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "failing_function_cond_half",
+        "binary": "$WORK_DIR/test/binary_data/failing_function/cond_half.dat",
+        "format_name": "FailCond",
+        "source": "$WORK_DIR/src/test/failing_function.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "failing_function_cond_half_fails",
+        "binary": "$WORK_DIR/test/binary_data/failing_function/cond_half_fails.dat",
+        "format_name": "FailCond",
+        "source": "$WORK_DIR/src/test/failing_function.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "failing_function_cond_never",
+        "binary": "$WORK_DIR/test/binary_data/failing_function/cond_never.dat",
+        "format_name": "FailCond",
+        "source": "$WORK_DIR/src/test/failing_function.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "failing_function_cond_neither",
+        "binary": "$WORK_DIR/test/binary_data/failing_function/cond_neither.dat",
+        "format_name": "FailCond",
+        "source": "$WORK_DIR/src/test/failing_function.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "failing_function_elif_first",
+        "binary": "$WORK_DIR/test/binary_data/failing_function/elif_first.dat",
+        "format_name": "FailElif",
+        "source": "$WORK_DIR/src/test/failing_function.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "failing_function_elif_second",
+        "binary": "$WORK_DIR/test/binary_data/failing_function/elif_second.dat",
+        "format_name": "FailElif",
+        "source": "$WORK_DIR/src/test/failing_function.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "failing_function_elif_else",
+        "binary": "$WORK_DIR/test/binary_data/failing_function/elif_else.dat",
+        "format_name": "FailElif",
+        "source": "$WORK_DIR/src/test/failing_function.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "failing_function_elif_fails",
+        "binary": "$WORK_DIR/test/binary_data/failing_function/elif_fails.dat",
+        "format_name": "FailElif",
+        "source": "$WORK_DIR/src/test/failing_function.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "failing_function_length_ok",
+        "binary": "$WORK_DIR/test/binary_data/failing_function/length_ok.dat",
+        "format_name": "FailLength",
+        "source": "$WORK_DIR/src/test/failing_function.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "failing_function_length_empty",
+        "binary": "$WORK_DIR/test/binary_data/failing_function/length_empty.dat",
+        "format_name": "FailLength",
+        "source": "$WORK_DIR/src/test/failing_function.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "failing_function_length_fails",
+        "binary": "$WORK_DIR/test/binary_data/failing_function/length_fails.dat",
+        "format_name": "FailLength",
+        "source": "$WORK_DIR/src/test/failing_function.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "failing_function_loop_none",
+        "binary": "$WORK_DIR/test/binary_data/failing_function/loop_none.dat",
+        "format_name": "FailLoop",
+        "source": "$WORK_DIR/src/test/failing_function.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "failing_function_loop_some",
+        "binary": "$WORK_DIR/test/binary_data/failing_function/loop_some.dat",
+        "format_name": "FailLoop",
+        "source": "$WORK_DIR/src/test/failing_function.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "failing_function_loop_other",
+        "binary": "$WORK_DIR/test/binary_data/failing_function/loop_other.dat",
+        "format_name": "FailLoop",
+        "source": "$WORK_DIR/src/test/failing_function.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "failing_function_match_zero",
+        "binary": "$WORK_DIR/test/binary_data/failing_function/match_zero.dat",
+        "format_name": "FailMatch",
+        "source": "$WORK_DIR/src/test/failing_function.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "failing_function_match_one",
+        "binary": "$WORK_DIR/test/binary_data/failing_function/match_one.dat",
+        "format_name": "FailMatch",
+        "source": "$WORK_DIR/src/test/failing_function.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "failing_function_match_other",
+        "binary": "$WORK_DIR/test/binary_data/failing_function/match_other.dat",
+        "format_name": "FailMatch",
+        "source": "$WORK_DIR/src/test/failing_function.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "failing_function_match_fails",
+        "binary": "$WORK_DIR/test/binary_data/failing_function/match_fails.dat",
+        "format_name": "FailMatch",
+        "source": "$WORK_DIR/src/test/failing_function.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "failing_function_method_ok",
+        "binary": "$WORK_DIR/test/binary_data/failing_function/method_ok.dat",
+        "format_name": "FailMethod",
+        "source": "$WORK_DIR/src/test/failing_function.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "failing_function_method_fails",
+        "binary": "$WORK_DIR/test/binary_data/failing_function/method_fails.dat",
+        "format_name": "FailMethod",
+        "source": "$WORK_DIR/src/test/failing_function.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "failing_function_divide_ok",
+        "binary": "$WORK_DIR/test/binary_data/failing_function/divide_ok.dat",
+        "format_name": "FailDivide",
+        "source": "$WORK_DIR/src/test/failing_function.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "failing_function_divide_other",
+        "binary": "$WORK_DIR/test/binary_data/failing_function/divide_other.dat",
+        "format_name": "FailDivide",
+        "source": "$WORK_DIR/src/test/failing_function.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "failing_function_divide_zero",
+        "binary": "$WORK_DIR/test/binary_data/failing_function/divide_zero.dat",
+        "format_name": "FailDivide",
+        "source": "$WORK_DIR/src/test/failing_function.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "failing_function_divide_fails",
+        "binary": "$WORK_DIR/test/binary_data/failing_function/divide_fails.dat",
+        "format_name": "FailDivide",
+        "source": "$WORK_DIR/src/test/failing_function.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "failing_function_divide_not_called",
+        "binary": "$WORK_DIR/test/binary_data/failing_function/divide_not_called.dat",
+        "format_name": "FailDivide",
+        "source": "$WORK_DIR/src/test/failing_function.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "failing_function_index_ok",
+        "binary": "$WORK_DIR/test/binary_data/failing_function/index_ok.dat",
+        "format_name": "FailIndex",
+        "source": "$WORK_DIR/src/test/failing_function.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "failing_function_index_outside",
+        "binary": "$WORK_DIR/test/binary_data/failing_function/index_outside.dat",
+        "format_name": "FailIndex",
+        "source": "$WORK_DIR/src/test/failing_function.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "failing_function_index_fails",
+        "binary": "$WORK_DIR/test/binary_data/failing_function/index_fails.dat",
+        "format_name": "FailIndex",
+        "source": "$WORK_DIR/src/test/failing_function.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "failing_function_index_not_called",
+        "binary": "$WORK_DIR/test/binary_data/failing_function/index_not_called.dat",
+        "format_name": "FailIndex",
+        "source": "$WORK_DIR/src/test/failing_function.bgn",
+        "failure_case": false,
+        "hex": true
     }
 ]

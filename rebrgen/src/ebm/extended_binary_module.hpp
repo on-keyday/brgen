@@ -860,6 +860,7 @@ namespace ebm {
         INT_TO_ARRAY = 38,
         LENGTH_CHECK = 39,
         FIELD_STORE = 40,
+        FALLIBLE_CALL = 41,
     };
     constexpr const char* to_string(StatementKind e, bool origin_form = false) {
         switch(e) {
@@ -904,6 +905,7 @@ namespace ebm {
             case StatementKind::INT_TO_ARRAY: return origin_form ? "INT_TO_ARRAY":"INT_TO_ARRAY" ;
             case StatementKind::LENGTH_CHECK: return origin_form ? "LENGTH_CHECK":"LENGTH_CHECK" ;
             case StatementKind::FIELD_STORE: return origin_form ? "FIELD_STORE":"FIELD_STORE" ;
+            case StatementKind::FALLIBLE_CALL: return origin_form ? "FALLIBLE_CALL":"FALLIBLE_CALL" ;
         }
         return "";
     }
@@ -1034,6 +1036,9 @@ namespace ebm {
         }
         if (str == "FIELD_STORE") {
             return StatementKind::FIELD_STORE;
+        }
+        if (str == "FALLIBLE_CALL") {
+            return StatementKind::FALLIBLE_CALL;
         }
         return std::nullopt;
     }
@@ -2060,6 +2065,7 @@ namespace ebm {
     struct WeakStatementRef;
     struct LoweredIOStatement;
     struct LoopFlowControl;
+    struct FallibleCall;
     struct Condition;
     struct AnyRef;
     struct RefAlias;
@@ -2145,13 +2151,14 @@ namespace ebm {
         }
     };
     struct EBM_API FunctionAttribute{
-        ::futils::binary::flags_t<std::uint8_t, 1, 1, 1, 1, 1, 3> flags_2_;
+        ::futils::binary::flags_t<std::uint8_t, 1, 1, 1, 1, 1, 1, 2> flags_2_;
         bits_flag_alias_method(flags_2_,0,is_user_defined);
         bits_flag_alias_method(flags_2_,1,has_wrapper);
         bits_flag_alias_method(flags_2_,2,is_mutable);
         bits_flag_alias_method(flags_2_,3,is_wrapper);
         bits_flag_alias_method(flags_2_,4,is_very_slow);
-        bits_flag_alias_method(flags_2_,5,reserved);
+        bits_flag_alias_method(flags_2_,5,can_fail);
+        bits_flag_alias_method(flags_2_,6,reserved);
         ::futils::error::Error<> encode(::futils::binary::writer& w) const ;
         ::futils::error::Error<> decode(::futils::binary::reader& r);
         static constexpr size_t fixed_header_size = 1;
@@ -2163,6 +2170,7 @@ namespace ebm {
             v(v, "is_mutable",(*this).is_mutable());
             v(v, "is_wrapper",(*this).is_wrapper());
             v(v, "is_very_slow",(*this).is_very_slow());
+            v(v, "can_fail",(*this).can_fail());
             v(v, "reserved",(*this).reserved());
         }
         template<typename Visitor>
@@ -2172,6 +2180,7 @@ namespace ebm {
             v(v, "is_mutable",(*this).is_mutable());
             v(v, "is_wrapper",(*this).is_wrapper());
             v(v, "is_very_slow",(*this).is_very_slow());
+            v(v, "can_fail",(*this).can_fail());
             v(v, "reserved",(*this).reserved());
         }
         template<typename T,bool rvalue = false>
@@ -2186,6 +2195,7 @@ namespace ebm {
             v(v, "is_mutable",visitor_tag<decltype(std::declval<FunctionAttribute>().is_mutable()),true>{});
             v(v, "is_wrapper",visitor_tag<decltype(std::declval<FunctionAttribute>().is_wrapper()),true>{});
             v(v, "is_very_slow",visitor_tag<decltype(std::declval<FunctionAttribute>().is_very_slow()),true>{});
+            v(v, "can_fail",visitor_tag<decltype(std::declval<FunctionAttribute>().can_fail()),true>{});
             v(v, "reserved",visitor_tag<decltype(std::declval<FunctionAttribute>().reserved()),true>{});
         }
     };
@@ -2640,6 +2650,33 @@ namespace ebm {
         template<typename Visitor>
         static constexpr void visit_static(Visitor&& v) {
             v(v, "related_statement",visitor_tag<decltype(std::declval<LoopFlowControl>().related_statement),false>{});
+        }
+    };
+    struct EBM_API FallibleCall{
+        ExpressionRef target;
+        ExpressionRef call;
+        ::futils::error::Error<> encode(::futils::binary::writer& w) const ;
+        ::futils::error::Error<> decode(::futils::binary::reader& r);
+        constexpr static const char* visitor_name = "FallibleCall";
+        template<typename Visitor>
+        constexpr void visit(Visitor&& v) {
+            v(v, "target",(*this).target);
+            v(v, "call",(*this).call);
+        }
+        template<typename Visitor>
+        constexpr void visit(Visitor&& v) const {
+            v(v, "target",(*this).target);
+            v(v, "call",(*this).call);
+        }
+        template<typename T,bool rvalue = false>
+        struct visitor_tag {
+            using type = T;
+            static constexpr bool is_rvalue = rvalue;
+        };
+        template<typename Visitor>
+        static constexpr void visit_static(Visitor&& v) {
+            v(v, "target",visitor_tag<decltype(std::declval<FallibleCall>().target),false>{});
+            v(v, "call",visitor_tag<decltype(std::declval<FallibleCall>().call),false>{});
         }
     };
     struct EBM_API Condition{
@@ -4045,6 +4082,14 @@ namespace ebm {
         StatementRef* wrapper_function();
         bool wrapper_function(StatementRef&& v);
         bool wrapper_function(const StatementRef& v);
+        struct EBM_API union_struct_96{
+            StringRef fail_reason;
+        };
+        std::variant<std::monostate, union_struct_96> union_variant_95;
+        const StringRef* fail_reason() const;
+        StringRef* fail_reason();
+        bool fail_reason(StringRef&& v);
+        bool fail_reason(const StringRef& v);
         StatementRef body;
         ::futils::error::Error<> encode(::futils::binary::writer& w) const ;
         ::futils::error::Error<> decode(::futils::binary::reader& r);
@@ -4059,6 +4104,7 @@ namespace ebm {
             v(v, "property",(*this).property());
             v(v, "attribute",(*this).attribute);
             v(v, "wrapper_function",(*this).wrapper_function());
+            v(v, "fail_reason",(*this).fail_reason());
             v(v, "body",(*this).body);
         }
         template<typename Visitor>
@@ -4071,6 +4117,7 @@ namespace ebm {
             v(v, "property",(*this).property());
             v(v, "attribute",(*this).attribute);
             v(v, "wrapper_function",(*this).wrapper_function());
+            v(v, "fail_reason",(*this).fail_reason());
             v(v, "body",(*this).body);
         }
         template<typename T,bool rvalue = false>
@@ -4088,6 +4135,7 @@ namespace ebm {
             v(v, "property",visitor_tag<decltype(std::declval<FunctionDecl>().property()),false>{});
             v(v, "attribute",visitor_tag<decltype(std::declval<FunctionDecl>().attribute),false>{});
             v(v, "wrapper_function",visitor_tag<decltype(std::declval<FunctionDecl>().wrapper_function()),false>{});
+            v(v, "fail_reason",visitor_tag<decltype(std::declval<FunctionDecl>().fail_reason()),false>{});
             v(v, "body",visitor_tag<decltype(std::declval<FunctionDecl>().body),false>{});
         }
     };
@@ -4095,11 +4143,11 @@ namespace ebm {
         IdentifierRef name;
         TypeRef var_type;
         ExpressionRef initial_value;
-        ::futils::binary::flags_t<std::uint8_t, 2, 1, 1, 4> flags_94_;
-        bits_flag_alias_method_with_enum(flags_94_,0,decl_kind,VariableDeclKind);
-        bits_flag_alias_method(flags_94_,1,is_reference);
-        bits_flag_alias_method(flags_94_,2,is_mutated);
-        bits_flag_alias_method(flags_94_,3,reserved);
+        ::futils::binary::flags_t<std::uint8_t, 2, 1, 1, 4> flags_97_;
+        bits_flag_alias_method_with_enum(flags_97_,0,decl_kind,VariableDeclKind);
+        bits_flag_alias_method(flags_97_,1,is_reference);
+        bits_flag_alias_method(flags_97_,2,is_mutated);
+        bits_flag_alias_method(flags_97_,3,reserved);
         ::futils::error::Error<> encode(::futils::binary::writer& w) const ;
         ::futils::error::Error<> decode(::futils::binary::reader& r);
         constexpr static const char* visitor_name = "VariableDecl";
@@ -4142,11 +4190,11 @@ namespace ebm {
     struct EBM_API ParameterDecl{
         IdentifierRef name;
         TypeRef param_type;
-        ::futils::binary::flags_t<std::uint8_t, 1, 1, 1, 5> flags_95_;
-        bits_flag_alias_method(flags_95_,0,is_state_variable);
-        bits_flag_alias_method(flags_95_,1,is_mutated);
-        bits_flag_alias_method(flags_95_,2,is_runtime_state);
-        bits_flag_alias_method(flags_95_,3,reserved);
+        ::futils::binary::flags_t<std::uint8_t, 1, 1, 1, 5> flags_98_;
+        bits_flag_alias_method(flags_98_,0,is_state_variable);
+        bits_flag_alias_method(flags_98_,1,is_mutated);
+        bits_flag_alias_method(flags_98_,2,is_runtime_state);
+        bits_flag_alias_method(flags_98_,3,reserved);
         WeakStatementRef related_function;
         ::futils::error::Error<> encode(::futils::binary::writer& w) const ;
         ::futils::error::Error<> decode(::futils::binary::reader& r);
@@ -4191,18 +4239,18 @@ namespace ebm {
         IdentifierRef name;
         TypeRef field_type;
         WeakStatementRef parent_struct;
-        ::futils::binary::flags_t<std::uint8_t, 1, 1, 1, 1, 4> flags_96_;
-        bits_flag_alias_method(flags_96_,0,is_state_variable);
-        bits_flag_alias_method(flags_96_,1,inner_composite);
-        bits_flag_alias_method(flags_96_,2,has_metadata);
-        bits_flag_alias_method(flags_96_,3,has_range);
-        bits_flag_alias_method(flags_96_,4,reserved);
-        struct EBM_API union_struct_99{
+        ::futils::binary::flags_t<std::uint8_t, 1, 1, 1, 1, 4> flags_99_;
+        bits_flag_alias_method(flags_99_,0,is_state_variable);
+        bits_flag_alias_method(flags_99_,1,inner_composite);
+        bits_flag_alias_method(flags_99_,2,has_metadata);
+        bits_flag_alias_method(flags_99_,3,has_range);
+        bits_flag_alias_method(flags_99_,4,reserved);
+        struct EBM_API union_struct_102{
             WeakStatementRef composite_field;
             LoweredStatementRef composite_getter;
             LoweredStatementRef composite_setter;
         };
-        std::variant<std::monostate, union_struct_99> union_variant_98;
+        std::variant<std::monostate, union_struct_102> union_variant_101;
         const WeakStatementRef* composite_field() const;
         WeakStatementRef* composite_field();
         bool composite_field(WeakStatementRef&& v);
@@ -4215,18 +4263,18 @@ namespace ebm {
         LoweredStatementRef* composite_setter();
         bool composite_setter(LoweredStatementRef&& v);
         bool composite_setter(const LoweredStatementRef& v);
-        struct EBM_API union_struct_102{
+        struct EBM_API union_struct_105{
             Block metadata;
         };
-        std::variant<std::monostate, union_struct_102> union_variant_101;
+        std::variant<std::monostate, union_struct_105> union_variant_104;
         const Block* metadata() const;
         Block* metadata();
         bool metadata(Block&& v);
         bool metadata(const Block& v);
-        struct EBM_API union_struct_105{
+        struct EBM_API union_struct_108{
             WeakStatementRef range_statement;
         };
-        std::variant<std::monostate, union_struct_105> union_variant_104;
+        std::variant<std::monostate, union_struct_108> union_variant_107;
         const WeakStatementRef* range_statement() const;
         WeakStatementRef* range_statement();
         bool range_statement(WeakStatementRef&& v);
@@ -4357,36 +4405,36 @@ namespace ebm {
     struct EBM_API StructDecl{
         IdentifierRef name;
         Block fields;
-        ::futils::binary::flags_t<std::uint8_t, 1, 1, 1, 1, 1, 1, 1, 1> flags_106_;
-        bits_flag_alias_method(flags_106_,0,is_recursive);
-        bits_flag_alias_method(flags_106_,1,is_fixed_size);
-        bits_flag_alias_method(flags_106_,2,has_related_variant);
-        bits_flag_alias_method(flags_106_,3,has_encode_decode);
-        bits_flag_alias_method(flags_106_,4,has_functions);
-        bits_flag_alias_method(flags_106_,5,has_properties);
-        bits_flag_alias_method(flags_106_,6,has_parent);
-        bits_flag_alias_method(flags_106_,7,has_nested_types);
-        struct EBM_API union_struct_109{
+        ::futils::binary::flags_t<std::uint8_t, 1, 1, 1, 1, 1, 1, 1, 1> flags_109_;
+        bits_flag_alias_method(flags_109_,0,is_recursive);
+        bits_flag_alias_method(flags_109_,1,is_fixed_size);
+        bits_flag_alias_method(flags_109_,2,has_related_variant);
+        bits_flag_alias_method(flags_109_,3,has_encode_decode);
+        bits_flag_alias_method(flags_109_,4,has_functions);
+        bits_flag_alias_method(flags_109_,5,has_properties);
+        bits_flag_alias_method(flags_109_,6,has_parent);
+        bits_flag_alias_method(flags_109_,7,has_nested_types);
+        struct EBM_API union_struct_112{
             TypeRef related_variant;
         };
-        std::variant<std::monostate, union_struct_109> union_variant_108;
+        std::variant<std::monostate, union_struct_112> union_variant_111;
         const TypeRef* related_variant() const;
         TypeRef* related_variant();
         bool related_variant(TypeRef&& v);
         bool related_variant(const TypeRef& v);
-        struct EBM_API union_struct_112{
+        struct EBM_API union_struct_115{
             Size size;
         };
-        std::variant<std::monostate, union_struct_112> union_variant_111;
+        std::variant<std::monostate, union_struct_115> union_variant_114;
         const Size* size() const;
         Size* size();
         bool size(Size&& v);
         bool size(const Size& v);
-        struct EBM_API union_struct_115{
+        struct EBM_API union_struct_118{
             StatementRef encode_fn;
             StatementRef decode_fn;
         };
-        std::variant<std::monostate, union_struct_115> union_variant_114;
+        std::variant<std::monostate, union_struct_118> union_variant_117;
         const StatementRef* decode_fn() const;
         StatementRef* decode_fn();
         bool decode_fn(StatementRef&& v);
@@ -4395,34 +4443,34 @@ namespace ebm {
         StatementRef* encode_fn();
         bool encode_fn(StatementRef&& v);
         bool encode_fn(const StatementRef& v);
-        struct EBM_API union_struct_118{
+        struct EBM_API union_struct_121{
             Block methods;
         };
-        std::variant<std::monostate, union_struct_118> union_variant_117;
+        std::variant<std::monostate, union_struct_121> union_variant_120;
         const Block* methods() const;
         Block* methods();
         bool methods(Block&& v);
         bool methods(const Block& v);
-        struct EBM_API union_struct_121{
+        struct EBM_API union_struct_124{
             Block properties;
         };
-        std::variant<std::monostate, union_struct_121> union_variant_120;
+        std::variant<std::monostate, union_struct_124> union_variant_123;
         const Block* properties() const;
         Block* properties();
         bool properties(Block&& v);
         bool properties(const Block& v);
-        struct EBM_API union_struct_124{
+        struct EBM_API union_struct_127{
             WeakStatementRef parent_struct;
         };
-        std::variant<std::monostate, union_struct_124> union_variant_123;
+        std::variant<std::monostate, union_struct_127> union_variant_126;
         const WeakStatementRef* parent_struct() const;
         WeakStatementRef* parent_struct();
         bool parent_struct(WeakStatementRef&& v);
         bool parent_struct(const WeakStatementRef& v);
-        struct EBM_API union_struct_127{
+        struct EBM_API union_struct_130{
             Block nested_types;
         };
-        std::variant<std::monostate, union_struct_127> union_variant_126;
+        std::variant<std::monostate, union_struct_130> union_variant_129;
         const Block* nested_types() const;
         Block* nested_types();
         bool nested_types(Block&& v);
@@ -4510,10 +4558,10 @@ namespace ebm {
         Block members;
         LoweredStatementRef setter_function;
         LoweredStatementRef getter_function;
-        struct EBM_API union_struct_130{
+        struct EBM_API union_struct_133{
             Block derived_from;
         };
-        std::variant<std::monostate, union_struct_130> union_variant_129;
+        std::variant<std::monostate, union_struct_133> union_variant_132;
         const Block* derived_from() const;
         Block* derived_from();
         bool derived_from(Block&& v);
@@ -4630,17 +4678,17 @@ namespace ebm {
     struct EBM_API SubByteRange{
         StreamType stream_type{};
         SubByteRangeType range_type{};
-        struct EBM_API union_struct_133{
+        struct EBM_API union_struct_136{
             ExpressionRef length;
         };
-        struct EBM_API union_struct_134{
+        struct EBM_API union_struct_137{
             ExpressionRef offset;
             ExpressionRef length;
         };
-        struct EBM_API union_struct_135{
+        struct EBM_API union_struct_138{
             ExpressionRef expression;
         };
-        std::variant<std::monostate, union_struct_133, union_struct_134, union_struct_135> union_variant_132;
+        std::variant<std::monostate, union_struct_136, union_struct_137, union_struct_138> union_variant_135;
         const ExpressionRef* expression() const;
         ExpressionRef* expression();
         bool expression(ExpressionRef&& v);
@@ -4815,130 +4863,134 @@ namespace ebm {
     };
     struct EBM_API StatementBody{
         StatementKind kind{};
-        struct EBM_API union_struct_138{
+        struct EBM_API union_struct_141{
             Block block;
         };
-        struct EBM_API union_struct_139{
-            ExpressionRef target;
-            ExpressionRef value;
-        };
-        struct EBM_API union_struct_140{
-            ExpressionRef target;
-            ExpressionRef value;
-        };
-        struct EBM_API union_struct_141{
-            ExpressionRef target;
-            ExpressionRef value;
-        };
         struct EBM_API union_struct_142{
-            WeakStatementRef related_function;
+            ExpressionRef target;
             ExpressionRef value;
         };
         struct EBM_API union_struct_143{
+            ExpressionRef target;
+            ExpressionRef value;
+        };
+        struct EBM_API union_struct_144{
+            ExpressionRef target;
+            ExpressionRef value;
+        };
+        struct EBM_API union_struct_145{
+            WeakStatementRef related_function;
+            ExpressionRef value;
+        };
+        struct EBM_API union_struct_146{
             WeakStatementRef related_field;
             WeakStatementRef related_function;
             ExpressionRef value;
         };
-        struct EBM_API union_struct_144{
+        struct EBM_API union_struct_147{
             AssertDesc assert_desc;
         };
-        struct EBM_API union_struct_145{
+        struct EBM_API union_struct_148{
             IOData read_data;
         };
-        struct EBM_API union_struct_146{
+        struct EBM_API union_struct_149{
             IOData write_data;
         };
-        struct EBM_API union_struct_147{
+        struct EBM_API union_struct_150{
             ReserveData reserve_data;
         };
-        struct EBM_API union_struct_148{
+        struct EBM_API union_struct_151{
             IfStatement if_statement;
         };
-        struct EBM_API union_struct_149{
+        struct EBM_API union_struct_152{
             LoopStatement loop;
         };
-        struct EBM_API union_struct_150{
+        struct EBM_API union_struct_153{
             MatchStatement match_statement;
         };
-        struct EBM_API union_struct_151{
+        struct EBM_API union_struct_154{
             MatchBranch match_branch;
         };
-        struct EBM_API union_struct_152{
+        struct EBM_API union_struct_155{
             LoopFlowControl break_;
         };
-        struct EBM_API union_struct_153{
+        struct EBM_API union_struct_156{
             LoopFlowControl continue_;
         };
-        struct EBM_API union_struct_154{
+        struct EBM_API union_struct_157{
             FunctionDecl func_decl;
         };
-        struct EBM_API union_struct_155{
+        struct EBM_API union_struct_158{
             VariableDecl var_decl;
         };
-        struct EBM_API union_struct_156{
+        struct EBM_API union_struct_159{
             ParameterDecl param_decl;
         };
-        struct EBM_API union_struct_157{
+        struct EBM_API union_struct_160{
             FieldDecl field_decl;
         };
-        struct EBM_API union_struct_158{
+        struct EBM_API union_struct_161{
             CompositeFieldDecl composite_field_decl;
         };
-        struct EBM_API union_struct_159{
+        struct EBM_API union_struct_162{
             EnumDecl enum_decl;
         };
-        struct EBM_API union_struct_160{
+        struct EBM_API union_struct_163{
             EnumMemberDecl enum_member_decl;
         };
-        struct EBM_API union_struct_161{
+        struct EBM_API union_struct_164{
             StructDecl struct_decl;
         };
-        struct EBM_API union_struct_162{
+        struct EBM_API union_struct_165{
             Block block;
         };
-        struct EBM_API union_struct_163{
+        struct EBM_API union_struct_166{
             PropertyDecl property_decl;
         };
-        struct EBM_API union_struct_164{
+        struct EBM_API union_struct_167{
             PropertyMemberDecl property_member_decl;
         };
-        struct EBM_API union_struct_165{
+        struct EBM_API union_struct_168{
             Metadata metadata;
         };
-        struct EBM_API union_struct_166{
+        struct EBM_API union_struct_169{
             ImportDecl import_decl;
         };
-        struct EBM_API union_struct_167{
+        struct EBM_API union_struct_170{
             ErrorReport error_report;
         };
-        struct EBM_API union_struct_168{
-            ExpressionRef expression;
-        };
-        struct EBM_API union_struct_169{
-            SubByteRange sub_byte_range;
-        };
-        struct EBM_API union_struct_170{
-            InitCheck init_check;
-        };
         struct EBM_API union_struct_171{
-            EndianVariable endian_variable;
+            WeakStatementRef related_function;
+            FallibleCall fallible_call;
         };
         struct EBM_API union_struct_172{
-            LoweredIOStatements lowered_io_statements;
+            ExpressionRef expression;
         };
         struct EBM_API union_struct_173{
-            EndianConvertDesc endian_convert;
+            SubByteRange sub_byte_range;
         };
         struct EBM_API union_struct_174{
-            EndianConvertDesc endian_convert;
+            InitCheck init_check;
         };
         struct EBM_API union_struct_175{
-            LengthCheck length_check;
+            EndianVariable endian_variable;
         };
         struct EBM_API union_struct_176{
+            LoweredIOStatements lowered_io_statements;
+        };
+        struct EBM_API union_struct_177{
+            EndianConvertDesc endian_convert;
+        };
+        struct EBM_API union_struct_178{
+            EndianConvertDesc endian_convert;
+        };
+        struct EBM_API union_struct_179{
+            LengthCheck length_check;
+        };
+        struct EBM_API union_struct_180{
             FieldStoreDesc field_store;
         };
-        std::variant<std::monostate, union_struct_138, union_struct_139, union_struct_140, union_struct_141, union_struct_142, union_struct_143, union_struct_144, union_struct_145, union_struct_146, union_struct_147, union_struct_148, union_struct_149, union_struct_150, union_struct_151, union_struct_152, union_struct_153, union_struct_154, union_struct_155, union_struct_156, union_struct_157, union_struct_158, union_struct_159, union_struct_160, union_struct_161, union_struct_162, union_struct_163, union_struct_164, union_struct_165, union_struct_166, union_struct_167, union_struct_168, union_struct_169, union_struct_170, union_struct_171, union_struct_172, union_struct_173, union_struct_174, union_struct_175, union_struct_176> union_variant_137;
+        std::variant<std::monostate, union_struct_141, union_struct_142, union_struct_143, union_struct_144, union_struct_145, union_struct_146, union_struct_147, union_struct_148, union_struct_149, union_struct_150, union_struct_151, union_struct_152, union_struct_153, union_struct_154, union_struct_155, union_struct_156, union_struct_157, union_struct_158, union_struct_159, union_struct_160, union_struct_161, union_struct_162, union_struct_163, union_struct_164, union_struct_165, union_struct_166, union_struct_167, union_struct_168, union_struct_169, union_struct_170, union_struct_171, union_struct_172, union_struct_173, union_struct_174, union_struct_175, union_struct_176, union_struct_177, union_struct_178, union_struct_179, union_struct_180> union_variant_140;
         const AssertDesc* assert_desc() const;
         AssertDesc* assert_desc();
         bool assert_desc(AssertDesc&& v);
@@ -4983,6 +5035,10 @@ namespace ebm {
         ExpressionRef* expression();
         bool expression(ExpressionRef&& v);
         bool expression(const ExpressionRef& v);
+        const FallibleCall* fallible_call() const;
+        FallibleCall* fallible_call();
+        bool fallible_call(FallibleCall&& v);
+        bool fallible_call(const FallibleCall& v);
         const FieldDecl* field_decl() const;
         FieldDecl* field_decl();
         bool field_decl(FieldDecl&& v);
@@ -5101,6 +5157,7 @@ namespace ebm {
             v(v, "enum_member_decl",(*this).enum_member_decl());
             v(v, "error_report",(*this).error_report());
             v(v, "expression",(*this).expression());
+            v(v, "fallible_call",(*this).fallible_call());
             v(v, "field_decl",(*this).field_decl());
             v(v, "field_store",(*this).field_store());
             v(v, "func_decl",(*this).func_decl());
@@ -5141,6 +5198,7 @@ namespace ebm {
             v(v, "enum_member_decl",(*this).enum_member_decl());
             v(v, "error_report",(*this).error_report());
             v(v, "expression",(*this).expression());
+            v(v, "fallible_call",(*this).fallible_call());
             v(v, "field_decl",(*this).field_decl());
             v(v, "field_store",(*this).field_store());
             v(v, "func_decl",(*this).func_decl());
@@ -5186,6 +5244,7 @@ namespace ebm {
             v(v, "enum_member_decl",visitor_tag<decltype(std::declval<StatementBody>().enum_member_decl()),false>{});
             v(v, "error_report",visitor_tag<decltype(std::declval<StatementBody>().error_report()),false>{});
             v(v, "expression",visitor_tag<decltype(std::declval<StatementBody>().expression()),false>{});
+            v(v, "fallible_call",visitor_tag<decltype(std::declval<StatementBody>().fallible_call()),false>{});
             v(v, "field_decl",visitor_tag<decltype(std::declval<StatementBody>().field_decl()),false>{});
             v(v, "field_store",visitor_tag<decltype(std::declval<StatementBody>().field_store()),false>{});
             v(v, "func_decl",visitor_tag<decltype(std::declval<StatementBody>().func_decl()),false>{});
@@ -5328,9 +5387,9 @@ namespace ebm {
     struct EBM_API FuncTypeDesc{
         TypeRef return_type;
         Types params;
-        ::futils::binary::flags_t<std::uint8_t, 2, 6> flags_177_;
-        bits_flag_alias_method_with_enum(flags_177_,0,annotation,FuncTypeAnnotation);
-        bits_flag_alias_method(flags_177_,1,reserved);
+        ::futils::binary::flags_t<std::uint8_t, 2, 6> flags_181_;
+        bits_flag_alias_method_with_enum(flags_181_,0,annotation,FuncTypeAnnotation);
+        bits_flag_alias_method(flags_181_,1,reserved);
         ::futils::error::Error<> encode(::futils::binary::writer& w) const ;
         ::futils::error::Error<> decode(::futils::binary::reader& r);
         constexpr static const char* visitor_name = "FuncTypeDesc";
@@ -5363,61 +5422,61 @@ namespace ebm {
     };
     struct EBM_API TypeBody{
         TypeKind kind{};
-        struct EBM_API union_struct_180{
-            Varint size;
-        };
-        struct EBM_API union_struct_181{
-            Varint size;
-        };
-        struct EBM_API union_struct_182{
-            Varint size;
-        };
-        struct EBM_API union_struct_183{
-        };
         struct EBM_API union_struct_184{
+            Varint size;
+        };
+        struct EBM_API union_struct_185{
+            Varint size;
+        };
+        struct EBM_API union_struct_186{
+            Varint size;
+        };
+        struct EBM_API union_struct_187{
+        };
+        struct EBM_API union_struct_188{
             TypeRef element_type;
             Varint length;
             ArrayAnnotation array_annotation{};
         };
-        struct EBM_API union_struct_185{
+        struct EBM_API union_struct_189{
             TypeRef element_type;
             ExpressionRef length_expr;
         };
-        struct EBM_API union_struct_186{
-            WeakStatementRef id;
-        };
-        struct EBM_API union_struct_187{
-            WeakStatementRef id;
-        };
-        struct EBM_API union_struct_188{
-            WeakStatementRef id;
-            TypeRef base_type;
-        };
-        struct EBM_API union_struct_189{
-            VariantDesc variant_desc;
-        };
         struct EBM_API union_struct_190{
-            StructUnionDesc struct_union_desc;
+            WeakStatementRef id;
         };
         struct EBM_API union_struct_191{
-            TypeRef inner_type;
+            WeakStatementRef id;
         };
         struct EBM_API union_struct_192{
-            TypeRef pointee_type;
-        };
-        struct EBM_API union_struct_193{
+            WeakStatementRef id;
             TypeRef base_type;
         };
+        struct EBM_API union_struct_193{
+            VariantDesc variant_desc;
+        };
         struct EBM_API union_struct_194{
-            FuncTypeDesc func_desc;
+            StructUnionDesc struct_union_desc;
         };
         struct EBM_API union_struct_195{
-            IOInputDesc io_input_desc;
+            TypeRef inner_type;
         };
         struct EBM_API union_struct_196{
+            TypeRef pointee_type;
+        };
+        struct EBM_API union_struct_197{
+            TypeRef base_type;
+        };
+        struct EBM_API union_struct_198{
+            FuncTypeDesc func_desc;
+        };
+        struct EBM_API union_struct_199{
             IOInputDesc io_input_desc;
         };
-        std::variant<std::monostate, union_struct_180, union_struct_181, union_struct_182, union_struct_183, union_struct_184, union_struct_185, union_struct_186, union_struct_187, union_struct_188, union_struct_189, union_struct_190, union_struct_191, union_struct_192, union_struct_193, union_struct_194, union_struct_195, union_struct_196> union_variant_179;
+        struct EBM_API union_struct_200{
+            IOInputDesc io_input_desc;
+        };
+        std::variant<std::monostate, union_struct_184, union_struct_185, union_struct_186, union_struct_187, union_struct_188, union_struct_189, union_struct_190, union_struct_191, union_struct_192, union_struct_193, union_struct_194, union_struct_195, union_struct_196, union_struct_197, union_struct_198, union_struct_199, union_struct_200> union_variant_183;
         const ArrayAnnotation* array_annotation() const;
         ArrayAnnotation* array_annotation();
         bool array_annotation(ArrayAnnotation&& v);
@@ -5692,91 +5751,91 @@ namespace ebm {
     };
     struct EBM_API Instruction{
         OpCode op{};
-        struct EBM_API union_struct_199{
-            JumpOffset target;
-        };
-        struct EBM_API union_struct_200{
-            JumpOffset target;
-        };
-        struct EBM_API union_struct_201{
-            JumpOffset target;
-        };
-        struct EBM_API union_struct_202{
-            Varint arg_num;
-        };
         struct EBM_API union_struct_203{
-            StringRef msg_id;
+            JumpOffset target;
         };
         struct EBM_API union_struct_204{
-            StringRef msg_id;
+            JumpOffset target;
         };
         struct EBM_API union_struct_205{
-            Varint value;
+            JumpOffset target;
         };
         struct EBM_API union_struct_206{
-            StringRef str_id;
+            Varint arg_num;
         };
         struct EBM_API union_struct_207{
-            RegisterIndex reg;
+            StringRef msg_id;
         };
         struct EBM_API union_struct_208{
-            RegisterIndex reg;
+            StringRef msg_id;
         };
         struct EBM_API union_struct_209{
-            RegisterIndex reg;
+            Varint value;
         };
         struct EBM_API union_struct_210{
-            RegisterIndex reg;
-            Varint value;
+            StringRef str_id;
         };
         struct EBM_API union_struct_211{
             RegisterIndex reg;
         };
         struct EBM_API union_struct_212{
-            Varint value;
+            RegisterIndex reg;
         };
         struct EBM_API union_struct_213{
+            RegisterIndex reg;
+        };
+        struct EBM_API union_struct_214{
+            RegisterIndex reg;
+            Varint value;
+        };
+        struct EBM_API union_struct_215{
+            RegisterIndex reg;
+        };
+        struct EBM_API union_struct_216{
+            Varint value;
+        };
+        struct EBM_API union_struct_217{
             OptionalImmediateSize imm;
             Varint offset;
         };
-        struct EBM_API union_struct_214{
+        struct EBM_API union_struct_218{
             Varint offset;
         };
-        struct EBM_API union_struct_215{
+        struct EBM_API union_struct_219{
             SetEndian set_endian;
         };
-        struct EBM_API union_struct_216{
+        struct EBM_API union_struct_220{
             CastType cast_type{};
         };
-        struct EBM_API union_struct_217{
+        struct EBM_API union_struct_221{
             StatementRef struct_id;
         };
-        struct EBM_API union_struct_218{
+        struct EBM_API union_struct_222{
             StatementRef member_id;
         };
-        struct EBM_API union_struct_219{
+        struct EBM_API union_struct_223{
             StatementRef member_id;
         };
-        struct EBM_API union_struct_220{
+        struct EBM_API union_struct_224{
             StatementRef func_id;
         };
-        struct EBM_API union_struct_221{
+        struct EBM_API union_struct_225{
             StatementRef func_id;
             Varint arg_num;
         };
-        struct EBM_API union_struct_222{
+        struct EBM_API union_struct_226{
             StatementRef func_id;
         };
-        struct EBM_API union_struct_223{
+        struct EBM_API union_struct_227{
             OptionalImmediateSize imm;
         };
-        struct EBM_API union_struct_224{
+        struct EBM_API union_struct_228{
             RetValue ret_value;
         };
-        struct EBM_API union_struct_225{
+        struct EBM_API union_struct_229{
             Varint index;
         };
-        std::variant<std::monostate, union_struct_199, union_struct_200, union_struct_201, union_struct_202, union_struct_203, union_struct_204, union_struct_205, union_struct_206, union_struct_207, union_struct_208, union_struct_209, union_struct_210, union_struct_211, union_struct_212, union_struct_213, union_struct_214, union_struct_215, union_struct_216, union_struct_217, union_struct_218, union_struct_219, union_struct_220, union_struct_221, union_struct_222, union_struct_223, union_struct_224, union_struct_225> union_variant_198;
+        std::variant<std::monostate, union_struct_203, union_struct_204, union_struct_205, union_struct_206, union_struct_207, union_struct_208, union_struct_209, union_struct_210, union_struct_211, union_struct_212, union_struct_213, union_struct_214, union_struct_215, union_struct_216, union_struct_217, union_struct_218, union_struct_219, union_struct_220, union_struct_221, union_struct_222, union_struct_223, union_struct_224, union_struct_225, union_struct_226, union_struct_227, union_struct_228, union_struct_229> union_variant_202;
         const Varint* arg_num() const;
         Varint* arg_num();
         bool arg_num(Varint&& v);

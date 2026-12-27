@@ -1,0 +1,10 @@
+# a constant has no statement that could fail (ADR 0057)
+fn half(n :u8) -> u8:
+    n % 2 == 0
+    return n / 2
+
+C ::= half(4)
+
+format A:
+    a :u8
+    a == C

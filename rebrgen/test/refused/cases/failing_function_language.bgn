@@ -1,0 +1,9 @@
+# a function that can fail, for a language that cannot pass the failure on yet (ADR 0057)
+fn half(n :u8) -> u8:
+    n % 2 == 0
+    return n / 2
+
+format A:
+    a :u8
+    b :u8
+    b == half(a)
