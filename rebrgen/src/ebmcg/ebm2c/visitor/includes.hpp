@@ -177,6 +177,14 @@ namespace ebm2c {
         return message && ebmgen::is_guard_message(message->body.data);
     }
 
+    // Whether the expression is a pointer to a recursive struct (<T>_ptr). Self has the
+    // same type inside the struct's own functions, but is spelled as the struct itself.
+    inline bool is_recursive_pointer(auto&& ctx, ebm::ExpressionRef expr) {
+        auto type = ctx.template get_field<"body.type.instance">(expr);
+        auto kind = ctx.template get_field<"body.kind">(expr);
+        return type && kind && type->body.kind == ebm::TypeKind::RECURSIVE_STRUCT && *kind != ebm::ExpressionKind::SELF;
+    }
+
     // Whether a value of the type holds memory that <format>_free releases:
     // a vector, a recursive struct, or a struct, array or union that holds one.
     inline bool type_owns_memory(auto&& ctx, ebm::TypeRef type, std::unordered_set<std::uint64_t>& seen) {
