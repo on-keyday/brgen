@@ -1,0 +1,36 @@
+# Members of an enum are compared by their numbers.
+input.endian = config.endian.big
+
+enum Level:
+    :u8
+    low = 1
+    middle = 0x20
+    high = 0xf0
+
+enum Wide:
+    :u64
+    small = 1
+    big = 0xf000000000
+
+enum Negative:
+    :i8
+    minus = -5
+    zero = 0
+    plus = 5
+
+enum NoBase:
+    first
+    second
+    third
+
+format EnumOrder:
+    level :Level
+    level >= Level.low && level <= Level.high
+    wide :Wide
+    wide > Wide.small
+    negative :Negative
+    negative < Negative.plus
+    plain :u8
+    NoBase(plain) >= NoBase.second
+    if level > Level.middle:
+        rest :u8

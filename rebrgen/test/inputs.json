@@ -14994,5 +14994,53 @@
         "source": "$WORK_DIR/../example/java_class.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "enum_order_high",
+        "binary": "$WORK_DIR/test/binary_data/enum_order/enum_order_high.dat",
+        "format_name": "EnumOrder",
+        "source": "$WORK_DIR/src/test/enum_order.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "enum_order_middle",
+        "binary": "$WORK_DIR/test/binary_data/enum_order/enum_order_middle.dat",
+        "format_name": "EnumOrder",
+        "source": "$WORK_DIR/src/test/enum_order.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "enum_order_wrong_level",
+        "binary": "$WORK_DIR/test/binary_data/enum_order/enum_order_wrong_level.dat",
+        "format_name": "EnumOrder",
+        "source": "$WORK_DIR/src/test/enum_order.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "enum_order_wrong_wide",
+        "binary": "$WORK_DIR/test/binary_data/enum_order/enum_order_wrong_wide.dat",
+        "format_name": "EnumOrder",
+        "source": "$WORK_DIR/src/test/enum_order.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "enum_order_wrong_negative",
+        "binary": "$WORK_DIR/test/binary_data/enum_order/enum_order_wrong_negative.dat",
+        "format_name": "EnumOrder",
+        "source": "$WORK_DIR/src/test/enum_order.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "enum_order_wrong_no_base",
+        "binary": "$WORK_DIR/test/binary_data/enum_order/enum_order_wrong_no_base.dat",
+        "format_name": "EnumOrder",
+        "source": "$WORK_DIR/src/test/enum_order.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]

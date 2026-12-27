@@ -1170,6 +1170,29 @@ namespace ebmgen {
         return {};
     }
 
+    static expected<bool> is_enum_value(ConverterContext& ctx, ebm::ExpressionRef ref) {
+        MAYBE(expr, ctx.repository().get_expression(ref));
+        MAYBE(type, ctx.repository().get_type(expr.body.type));
+        return type.body.kind == ebm::TypeKind::ENUM;
+    }
+
+    // A value of an enum as an integer of the base type, u64 if none is written
+    static expected<ebm::ExpressionRef> enum_as_integer(ConverterContext& ctx, ebm::ExpressionRef ref) {
+        MAYBE(expr, ctx.repository().get_expression(ref));
+        const auto enum_type = expr.body.type;
+        MAYBE(type, ctx.repository().get_type(enum_type));
+        ebm::TypeRef base;
+        if (auto written = type.body.base_type()) {
+            base = *written;
+        }
+        if (is_nil(base)) {
+            EBMU_UINT_TYPE(u64_t, 64);
+            base = u64_t;
+        }
+        EBM_CAST(number, base, enum_type, ref);
+        return number;
+    }
+
     expected<std::pair<ebm::ExpressionRef, ebm::ExpressionRef>> insert_binary_op_cast(ConverterContext& ctx, ebm::BinaryOp bop, ebm::TypeRef dst_type, ebm::ExpressionRef left, ebm::ExpressionRef right) {
         MAYBE(kind, decide_binary_op_kind(bop));
         MAYBE(dst_type_obj, ctx.repository().get_type(dst_type));
@@ -1188,6 +1211,18 @@ namespace ebmgen {
                     EBM_CAST(right_casted, *common_type, right_type, right);
                     left = left_casted;
                     right = right_casted;
+                }
+                if (bop != ebm::BinaryOp::equal && bop != ebm::BinaryOp::not_equal) {
+                    // The members of an enum are ordered by their numbers; the enum type of many
+                    // languages has no order (rust, zig, swift, dart, kotlin).
+                    MAYBE(left_is_enum, is_enum_value(ctx, left));
+                    MAYBE(right_is_enum, is_enum_value(ctx, right));
+                    if (left_is_enum && right_is_enum) {
+                        MAYBE(left_number, enum_as_integer(ctx, left));
+                        MAYBE(right_number, enum_as_integer(ctx, right));
+                        left = left_number;
+                        right = right_number;
+                    }
                 }
             }
             else {
