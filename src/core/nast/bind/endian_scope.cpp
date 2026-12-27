@@ -136,6 +136,28 @@ namespace brgen::nast::bind {
         current = saved;
     }
 
+    void EndianScope::walk_format(Node<Body> body) {
+        if (!body) {
+            return;
+        }
+        auto saved = current;
+        for (auto& s : body.ref(a)->statements) {
+            auto meta = s.as_any<Metadata>();
+            auto args = meta && meta.ref(a)->name == "config.type" ? meta.ref(a)->arguments : Node<Arguments>{};
+            if (!args || args.ref(a)->arguments.size() != 1) {
+                continue;
+            }
+            auto lit = args.ref(a)->arguments[0].ref(a)->value.as_any<TypeLiteral>();
+            auto written = lit ? written_endian(a, lit.ref(a)->literal) : Endian::unspec;
+            if (written != Endian::unspec) {
+                current.endian = written;
+                current.dynamic = nullref;
+            }
+        }
+        walk_body(body);
+        current = saved;
+    }
+
     void EndianScope::walk_statement(Node<Statement> s) {
         if (!s) {
             return;
@@ -148,7 +170,7 @@ namespace brgen::nast::bind {
             apply(f);
             // 型の位置に書いた format も、入れ子の宣言と同じ
             if (auto fmt = inline_format_of(a, f.ref(a)->type)) {
-                walk_body(fmt.ref(a)->body);
+                walk_format(fmt.ref(a)->body);
             }
             return;
         }
@@ -171,6 +193,10 @@ namespace brgen::nast::bind {
         // 入れ子の宣言。字句としては内側なので外の指定を引き継ぐが、body は
         // 独立した block なので出るときに戻る。呼び出し経由では及ばない
         // (この歩き方は呼び出しを辿らない)。
+        if (auto fmt = s.as_any<Format>()) {
+            walk_format(fmt.ref(a)->body);
+            return;
+        }
         if (auto named = s.as_any<NamedBodyStatement>()) {
             walk_body(named.ref(a)->body);
             return;

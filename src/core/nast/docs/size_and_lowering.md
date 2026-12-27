@@ -1293,8 +1293,10 @@ input.bit_order の順で bit を field に渡す。2 つの順は別々なの�
   (1 バイトの群の follow と同じ道)。bit_order が無ければ bit の順も一緒に変わる
 - 対象の範囲は ebmgen と同じ (`word_format`)。対象外 (分岐、配列、入れ子など) は field を
   1 つずつ読み、stderr に理由を出す。それで書かれた順に従えない物は断る
-- ebmgen より狭い所: config.type と違うバイト順で 1 つずつ読むことになる形、field の型に
-  バイト順が綴ってある形、実行時に決まる bit_order は断る
+- 型が `ul32` のように順を綴っている時、その順は format の block の頭に置いた `input.endian` と
+  同じに効く。整数を当てられない format も、field をその順で 1 つずつ読む。違う順を綴った field と、
+  format の中の `input.endian` は、どちらの順か決まらないので断る
+- ebmgen より狭い所: 実行時に決まる bit_order は断る
 - 群の途中に置いた config.type の format は断る (ebmgen も error)
 - 試験: values/format_config_type、width (encode の範囲検査。probe.bgn と同じ組)
 

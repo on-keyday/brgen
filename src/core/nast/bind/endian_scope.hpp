@@ -14,6 +14,9 @@
 //   本体・fn の本体・if/match/loop の本体。トップレベルの代入は block では
 //   ないので、そこから先のファイル全体に効く。
 //
+// format の直下の `config.type = ul32` は、その format の block の頭に置いた
+// `input.endian = config.endian.little` と同じに効く (ADR 0052)。
+//
 // 型に綴りとして書かれた endian (型記述子が持つ) はスコープより強い。
 // 未指定 (`unspec`) のときにスコープが埋める。スコープにも何も無ければ
 // big — 言語の既定。
@@ -62,6 +65,7 @@ namespace brgen::nast::bind {
         State current;
 
         void walk_body(Node<Body> body);
+        void walk_format(Node<Body> body);
         void walk_statement(Node<Statement> s);
         void apply(Node<Field> f);
         bool set_from(Node<SpecifyOrder> order);

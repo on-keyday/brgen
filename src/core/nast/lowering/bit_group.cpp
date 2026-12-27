@@ -1110,6 +1110,23 @@ namespace brgen::nast::lowering {
             return "?";
         }
 
+        // `config.type = ul32` のように順を綴った型と、input.endian の両方がある。
+        const char* two_orders_refusal(Context& c, Node<Format> fmt, const WordFormat& word) {
+            if (!word.type || word.type.ref(c.a)->endian == Endian::unspec) {
+                return nullptr;
+            }
+            bool both = false;
+            visit_all(c.a, fmt.ref(c.a)->body, [&](NodeAny n) {
+                if (n.as_any<Format>()) {
+                    return false;
+                }
+                auto order = n.as_any<SpecifyOrder>();
+                both = both || (order && order.ref(c.a)->name == "input.endian");
+                return !both;
+            });
+            return both ? "config.type and input.endian both give a byte order; remove input.endian, or write config.type without a byte order (u32)" : nullptr;
+        }
+
         // config.type を当てられない format の field を 1 つずつ読むと、書かれた順に従えないなら
         // その理由。従えるなら null。1 バイトなら順は 1 つしか無い。
         const char* one_by_one_refusal(Context& c, Node<Format> fmt, const WordFormat& word) {
@@ -1311,11 +1328,15 @@ namespace brgen::nast::lowering {
         }
         LayoutWalk w{c, out};
         auto word = word_format(c, fmt);
-        if (word && word->not_applied.empty()) {
+        auto why = word ? two_orders_refusal(c, fmt, *word) : nullptr;
+        if (!why && word && word->not_applied.empty()) {
             w.place_word(*word);
             return out;
         }
-        if (auto why = word ? one_by_one_refusal(c, fmt, *word) : nullptr) {
+        if (!why && word) {
+            why = one_by_one_refusal(c, fmt, *word);
+        }
+        if (why) {
             visit_all(c.a, fmt.ref(c.a)->body, [&](NodeAny n) {
                 if (n.as_any<Format>()) {
                     return false;
@@ -1405,7 +1426,9 @@ namespace brgen::nast::lowering {
         if (!word || word->not_applied.empty()) {
             return {};
         }
-        return std::format("config.type of {} is not applied, the fields are read one by one: {}", name_of(c.a, fmt), word->not_applied);
+        auto order = word->type ? word->type.ref(c.a)->endian : Endian::unspec;
+        return std::format("config.type of {} is not applied, the fields are read one by one{}: {}", name_of(c.a, fmt),
+                           order == Endian::little ? " in little endian" : order == Endian::big ? " in big endian" : "", word->not_applied);
     }
 
     std::vector<BitGroupMember> nested_bit_members(Context& c, Node<Field> f) {
