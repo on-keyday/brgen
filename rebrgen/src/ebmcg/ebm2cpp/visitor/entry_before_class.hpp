@@ -23,6 +23,15 @@
 #include "ebmcodegen/stub/util.hpp"
 
 namespace CODEGEN_NAMESPACE {
+    // A const getter that returns `const T*` (a member of a union) also gets `T* name()`, for a
+    // setter that writes through it (the length of a vector in that member). Its return type.
+    inline std::optional<std::string> mutable_getter_return(auto&& fctx, const std::string& ret, const std::string& const_suffix) {
+        if (const_suffix.empty() || !ebmcodegen::util::is_getter_func(fctx.func_decl.kind) ||
+            !ret.starts_with("const ") || !ret.ends_with("*")) {
+            return std::nullopt;
+        }
+        return ret.substr(6);
+    }
 
 }  // namespace CODEGEN_NAMESPACE
 
@@ -1103,6 +1112,9 @@ inline float brgen_to_f16(double value) {
         if (phase == OutputPhase::DeclarationOnly) {
             // Emit signature only (no body)
             w.writeln(ret_type.to_writer(), " ", prefix, name, "(", params, ")", const_suffix, ";");
+            if (auto mut_ret = mutable_getter_return(ctx, ret_type.to_string(), const_suffix); mut_ret && ctx.func_decl.params.len.value() == 0) {
+                w.writeln(*mut_ret, " ", prefix, name, "(", params, ");");
+            }
             // the name of a getter or setter, for the accessor list of unictest (accessor_collect.hpp):
             // a getter of a member of a union returns a pointer or a std::optional (empty: another arm), a
             // setter a bool
@@ -1132,6 +1144,15 @@ inline float brgen_to_f16(double value) {
             w.write(body.to_writer());
         }
         w.writeln("}");
+        // a setter writes through the getter of a member of a union (the length of a vector there)
+        if (auto mut_ret = mutable_getter_return(ctx, ret_type.to_string(), const_suffix); mut_ret && ctx.func_decl.params.len.value() == 0) {
+            w.writeln("inline ", *mut_ret, " ", struct_name, "::", prefix, name, "() {");
+            {
+                auto scope = w.indent_scope();
+                w.writeln("return const_cast<", *mut_ret, ">(std::as_const(*this).", prefix, name, "());");
+            }
+            w.writeln("}");
+        }
         if (auto wrapper_ref = ctx.func_decl.wrapper_function()) {
             w.writeln();
             MAYBE(wrapper, ctx.visit(*wrapper_ref));
