@@ -14618,5 +14618,29 @@
         "source": "$WORK_DIR/src/test/union_arm_read.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "signed_bits_in_arm_value",
+        "binary": "$WORK_DIR/test/binary_data/signed_bits_in_arm/signed_bits_in_arm_value.dat",
+        "format_name": "SignedBitsInArm",
+        "source": "$WORK_DIR/src/test/signed_bits_in_arm.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "signed_bits_in_arm_negative",
+        "binary": "$WORK_DIR/test/binary_data/signed_bits_in_arm/signed_bits_in_arm_negative.dat",
+        "format_name": "SignedBitsInArm",
+        "source": "$WORK_DIR/src/test/signed_bits_in_arm.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "signed_bits_in_arm_positive",
+        "binary": "$WORK_DIR/test/binary_data/signed_bits_in_arm/signed_bits_in_arm_positive.dat",
+        "format_name": "SignedBitsInArm",
+        "source": "$WORK_DIR/src/test/signed_bits_in_arm.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]

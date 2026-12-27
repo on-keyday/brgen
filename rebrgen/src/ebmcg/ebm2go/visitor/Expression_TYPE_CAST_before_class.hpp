@@ -128,6 +128,12 @@ DEFINE_VISITOR(Expression_TYPE_CAST_before) {
         MAYBE(source_expr_str, ctx.visit(extension->source));
         return CODE(std::format("(int{0}(uint{0}({1}) << {2}) >> {2})", extension->storage, source_expr_str.to_string(), extension->shift()));
     }
+    if (const auto mask = mask_of_cast(ctx); mask && is_mask_after_cast(ctx, *mask)) {
+        auto call = ctx.type_cast_desc.cast_call();
+        MAYBE(source_expr_str, ctx.visit(call ? call->id : ctx.type_cast_desc.source_expr));
+        MAYBE(target_type_str, ctx.visit(ctx.type));
+        return CODE("(", target_type_str.to_writer(), "(", source_expr_str.to_writer(), ") & ", std::to_string(*mask), ")");
+    }
     /*here to write the hook*/
     return pass;
 }

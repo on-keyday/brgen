@@ -1,5 +1,6 @@
 /*license*/
 #pragma once
+#include <algorithm>
 #include <bit>
 #include <cmath>
 #include <cstdint>
@@ -1286,6 +1287,18 @@ namespace ebmcodegen::util {
             return std::nullopt;
         }
         return ~std::uint64_t(0) >> (64 - size->value());
+    }
+
+    // The mask of mask_of_cast does not fit in the signed type that stores the source (u15(x) with x i7:
+    // 32767 is not an int8), so the source must be converted to the target before it is masked.
+    bool is_mask_after_cast(auto&& ctx, std::uint64_t mask) {
+        auto source_type = ctx.get(ctx.type_cast_desc.from_type);
+        const auto size = source_type ? source_type->body.size() : nullptr;
+        if (!size || source_type->body.kind != ebm::TypeKind::INT || size->value() == 0 || size->value() > 64) {
+            return false;
+        }
+        const auto storage = std::bit_ceil(std::max<std::uint64_t>(size->value(), 8));
+        return mask > (~std::uint64_t(0) >> (65 - storage));
     }
 
     // A cast to an integer in a language whose integers have no width: `u8(x)` is the low 8 bits

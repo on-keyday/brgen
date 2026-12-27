@@ -1,0 +1,12 @@
+# Signed bits in an arm of a union that is packed with the flag in front of it: the setter
+# masks them with the 15 bits of the arm, which an i8 cannot hold.
+input.endian = config.endian.big
+
+format SignedBitsInArm:
+    flag :u1
+    match flag:
+        0 => value :u15
+        1:
+            high :i7
+            low :u8
+            high < 0

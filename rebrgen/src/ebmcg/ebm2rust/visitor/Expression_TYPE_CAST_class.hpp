@@ -45,6 +45,9 @@ DEFINE_VISITOR(Expression_TYPE_CAST) {
         auto call = ctx.type_cast_desc.cast_call();
         MAYBE(value, ctx.visit(call ? call->id : ctx.type_cast_desc.source_expr));
         MAYBE(type, ctx.visit(ctx.type));
+        if (is_mask_after_cast(ctx, *mask)) {
+            return CODE("((", value.to_writer(), " as ", type.to_writer(), ") & ", std::to_string(*mask), ")");
+        }
         return CODE("((", value.to_writer(), " & ", std::to_string(*mask), ") as ", type.to_writer(), ")");
     }
     auto source_expr = ctx.type_cast_desc.source_expr;
