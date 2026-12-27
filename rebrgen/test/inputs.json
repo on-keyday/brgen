@@ -7242,5 +7242,61 @@
         "source": "$WORK_DIR/../example/ospfv3.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "syslog_pri_165",
+        "binary": "$WORK_DIR/test/binary_data/syslog/syslog_pri_165.dat",
+        "format_name": "Syslog",
+        "source": "$WORK_DIR/../example/syslog.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "syslog_pri_0",
+        "binary": "$WORK_DIR/test/binary_data/syslog/syslog_pri_0.dat",
+        "format_name": "Syslog",
+        "source": "$WORK_DIR/../example/syslog.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "syslog_version_300",
+        "binary": "$WORK_DIR/test/binary_data/syslog/syslog_version_300.dat",
+        "format_name": "Syslog",
+        "source": "$WORK_DIR/../example/syslog.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "syslog_pri_300",
+        "binary": "$WORK_DIR/test/binary_data/syslog/syslog_pri_300.dat",
+        "format_name": "Syslog",
+        "source": "$WORK_DIR/../example/syslog.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "syslog_pri_leading_zero",
+        "binary": "$WORK_DIR/test/binary_data/syslog/syslog_pri_leading_zero.dat",
+        "format_name": "Syslog",
+        "source": "$WORK_DIR/../example/syslog.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "syslog_version_0",
+        "binary": "$WORK_DIR/test/binary_data/syslog/syslog_version_0.dat",
+        "format_name": "Syslog",
+        "source": "$WORK_DIR/../example/syslog.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "syslog_version_4_digits",
+        "binary": "$WORK_DIR/test/binary_data/syslog/syslog_version_4_digits.dat",
+        "format_name": "Syslog",
+        "source": "$WORK_DIR/../example/syslog.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]
