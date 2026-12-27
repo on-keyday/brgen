@@ -505,6 +505,24 @@ namespace ebmgen {
                 bit_position = end;
             });
         }
+        // encode: the arms whose blocks hold only an if or a match, outer first. Their union
+        // checks are written at the head of each inner block that writes a field, not at
+        // their own head: an inner match that selects no branch writes nothing and needs no arm.
+        struct DeferredArmCheck {
+            ebm::TypeRef alt_type;
+            ebm::StatementRef function;
+            ebm::ExpressionRef self_ref;
+        };
+        std::vector<DeferredArmCheck> deferred_arm_checks;
+        [[nodiscard]] auto defer_arm_check(DeferredArmCheck check) {
+            deferred_arm_checks.push_back(check);
+            return futils::helper::defer([this]() {
+                deferred_arm_checks.pop_back();
+            });
+        }
+        const std::vector<DeferredArmCheck>& get_deferred_arm_checks() const {
+            return deferred_arm_checks;
+        }
         [[nodiscard]] auto enter_struct_bits(bool is_arm) {
             auto old_base = bit_base;
             auto old_position = bit_position;

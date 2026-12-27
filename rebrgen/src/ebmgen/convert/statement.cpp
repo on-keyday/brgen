@@ -549,6 +549,8 @@ namespace ebmgen {
         return {};
     }
 
+    expected<ebm::StatementRef> make_union_init_check(ConverterContext& ctx, ebm::TypeRef alt_type, ebm::InitCheckType typ, ebm::StatementRef related_function, ebm::ExpressionRef self_ref);
+
     expected<std::optional<std::pair<ebm::StatementRef, ebm::ExpressionRef>>> handle_variant_alternative(ConverterContext& ctx, ebm::TypeRef alt_type, ebm::InitCheckType typ, ebm::StatementRef related_function) {
         MAYBE(struct_type, ctx.repository().get_type(alt_type));
         MAYBE(base_struct_id, struct_type.body.id());
@@ -559,6 +561,11 @@ namespace ebmgen {
         MAYBE(related_variant, ctx.repository().get_type(*related_variant_ref));
         MAYBE(desc, related_variant.body.struct_union_desc());
         MAYBE(self_ref, ctx.state().get_self_ref_for_id(from_weak(desc.related_field)));
+        MAYBE(init_check_ref, make_union_init_check(ctx, alt_type, typ, related_function, self_ref));
+        return std::pair{init_check_ref, self_ref};
+    }
+
+    expected<ebm::StatementRef> make_union_init_check(ConverterContext& ctx, ebm::TypeRef alt_type, ebm::InitCheckType typ, ebm::StatementRef related_function, ebm::ExpressionRef self_ref) {
         ebm::InitCheck check;
         check.init_check_type = typ;
         check.target_field = self_ref;
@@ -569,7 +576,7 @@ namespace ebmgen {
         init_check.kind = ebm::StatementKind::INIT_CHECK;
         init_check.init_check(std::move(check));
         EBMA_ADD_STATEMENT(init_check_ref, std::move(init_check));
-        return std::pair{init_check_ref, self_ref};
+        return init_check_ref;
     }
 
     // Whether a block has a field, in it or in the blocks of its if and match (not in the formats
@@ -619,7 +626,42 @@ namespace ebmgen {
         return base;
     }
 
-    expected<std::optional<std::pair<ebm::StatementRef, ebm::ExpressionRef>>> handle_variant_alternative(ConverterContext& ctx, const std::shared_ptr<ast::StructType>& s) {
+    // Whether the block of an alternative holds only an if or a match (and `..`): nothing in it
+    // reads or writes the alternative but the blocks of those, which have checks of their own.
+    static bool holds_only_conditionals(const std::shared_ptr<ast::Node>& block) {
+        std::shared_ptr<ast::Node> node = block;
+        if (auto branch = ast::as<ast::MatchBranch>(node)) {
+            node = branch->then;
+        }
+        std::vector<std::shared_ptr<ast::Node>> elements;
+        if (auto indent = ast::as<ast::IndentBlock>(node)) {
+            elements = indent->elements;
+        }
+        else if (auto scoped = ast::as<ast::ScopedStatement>(node)) {
+            elements.push_back(scoped->statement);
+        }
+        else {
+            return false;
+        }
+        bool conditional = false;
+        for (auto& element : elements) {
+            if (ast::as<ast::If>(element) || ast::as<ast::Match>(element)) {
+                conditional = true;
+            }
+            else if (auto range = ast::as<ast::Range>(element); !range || range->start || range->end) {
+                return false;
+            }
+        }
+        return conditional;
+    }
+
+    struct VariantAlternative {
+        std::vector<ebm::StatementRef> checks;  // the checks of the outer arms deferred to here, then its own
+        ebm::ExpressionRef self_ref;
+        std::optional<ConverterState::DeferredArmCheck> deferred;  // its own check, deferred to the inner blocks
+    };
+
+    expected<std::optional<VariantAlternative>> handle_variant_alternative(ConverterContext& ctx, const std::shared_ptr<ast::StructType>& s) {
         if (ctx.state().get_current_generate_type() == ebm::GenerateType::Normal) {
             return std::nullopt;
         }
@@ -628,18 +670,51 @@ namespace ebmgen {
             return std::nullopt;
         }
         const bool encode = ctx.state().get_current_generate_type() == ebm::GenerateType::Encode;
-        if (encode) {
-            // An alternative with no field writes nothing, so encode needs no value of it: the tag
-            // alone selects it, and a new object whose union is not set yet encodes. A value of
-            // another alternative left in the union is not written and is not seen through the
-            // getters, which look at the tag first.
-            // (the struct of the alternative may still be under conversion, so this looks at the .bgn)
-            if (!reads_or_writes_field(alternative_block(s))) {
+        auto func = ctx.state().get_current_function_id();
+        if (!encode) {
+            MAYBE(alt, handle_variant_alternative(ctx, alt_type, ebm::InitCheckType::union_init_decode, func));
+            if (!alt) {
                 return std::nullopt;
             }
+            return VariantAlternative{.checks = {alt->first}, .self_ref = alt->second};
         }
-        auto func = ctx.state().get_current_function_id();
-        return handle_variant_alternative(ctx, alt_type, encode ? ebm::InitCheckType::union_init_encode : ebm::InitCheckType::union_init_decode, func);
+        // An alternative with no field writes nothing, so encode needs no value of it: the tag
+        // alone selects it, and a new object whose union is not set yet encodes. A value of
+        // another alternative left in the union is not written and is not seen through the
+        // getters, which look at the tag first.
+        // (the struct of the alternative may still be under conversion, so this looks at the .bgn)
+        auto block = alternative_block(s);
+        if (!reads_or_writes_field(block)) {
+            return std::nullopt;
+        }
+        MAYBE(struct_type, ctx.repository().get_type(alt_type));
+        MAYBE(base_struct_id, struct_type.body.id());
+        auto related_variant_ref = ctx.state().get_struct_variant_for_id(base_struct_id.id);
+        if (!related_variant_ref) {
+            return std::nullopt;
+        }
+        MAYBE(related_variant, ctx.repository().get_type(*related_variant_ref));
+        MAYBE(desc, related_variant.body.struct_union_desc());
+        MAYBE(self_ref, ctx.state().get_self_ref_for_id(from_weak(desc.related_field)));
+        VariantAlternative result{.self_ref = self_ref};
+        if (holds_only_conditionals(block)) {
+            // An alternative that holds only an if or a match writes a field only in their blocks;
+            // with no block of them selected, it writes nothing, like an alternative with no field.
+            // Its check goes to the head of each inner block that writes a field. Encode does not
+            // make the alternative: it checks it where it is needed, and changes nothing.
+            result.deferred = ConverterState::DeferredArmCheck{.alt_type = alt_type, .function = func, .self_ref = self_ref};
+            return result;
+        }
+        for (auto& outer : ctx.state().get_deferred_arm_checks()) {
+            if (get_id(outer.function) != get_id(func)) {
+                continue;  // of a function that is converted around this one
+            }
+            MAYBE(outer_check, make_union_init_check(ctx, outer.alt_type, ebm::InitCheckType::union_init_encode, func, outer.self_ref));
+            result.checks.push_back(outer_check);
+        }
+        MAYBE(own_check, make_union_init_check(ctx, alt_type, ebm::InitCheckType::union_init_encode, func, self_ref));
+        result.checks.push_back(own_check);
+        return result;
     }
 
     // `x :T(state.n = expr)`: the assignments go before the read or write of the field, as if
@@ -1179,9 +1254,17 @@ namespace ebmgen {
             return {};
         };
         if (variant_alt) {
-            append(block_body, variant_alt->first);
-            auto set_self = ctx.state().set_self_ref(variant_alt->second);
-            MAYBE_VOID(ok, for_each_node());
+            for (auto& check : variant_alt->checks) {
+                append(block_body, check);
+            }
+            auto set_self = ctx.state().set_self_ref(variant_alt->self_ref);
+            if (variant_alt->deferred) {
+                auto deferred = ctx.state().defer_arm_check(*variant_alt->deferred);
+                MAYBE_VOID(ok, for_each_node());
+            }
+            else {
+                MAYBE_VOID(ok, for_each_node());
+            }
         }
         else {
             MAYBE_VOID(ok, for_each_node());
@@ -1745,11 +1828,26 @@ namespace ebmgen {
         if (variant_alt) {
             const auto struct_bits = ctx.state().enter_struct_bits(true);
             ebm::Block block_body;
-            append(block_body, variant_alt->first);
-            auto set_self = ctx.state().set_self_ref(variant_alt->second);
+            for (auto& check : variant_alt->checks) {
+                append(block_body, check);
+            }
+            auto set_self = ctx.state().set_self_ref(variant_alt->self_ref);
             MAYBE_VOID(assigned, append_field_argument_assigns(ctx, block_body, node->statement));
-            EBMA_CONVERT_STATEMENT(stmt_ref, node->statement);
-            append(block_body, stmt_ref);
+            auto convert = [&]() -> expected<ebm::StatementRef> {
+                EBMA_CONVERT_STATEMENT(stmt_ref, node->statement);
+                return stmt_ref;
+            };
+            std::optional<ebm::StatementRef> converted;
+            if (variant_alt->deferred) {
+                auto deferred = ctx.state().defer_arm_check(*variant_alt->deferred);
+                MAYBE(stmt_ref, convert());
+                converted = stmt_ref;
+            }
+            else {
+                MAYBE(stmt_ref, convert());
+                converted = stmt_ref;
+            }
+            append(block_body, *converted);
             body.kind = ebm::StatementKind::BLOCK;
             body.block(std::move(block_body));
             return {};
