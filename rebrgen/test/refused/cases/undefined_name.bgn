@@ -1,0 +1,4 @@
+# A name that is nowhere defined
+format UndefinedName:
+    x :u8
+    x == nope

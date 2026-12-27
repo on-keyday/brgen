@@ -4,6 +4,7 @@
 #include <core/ast/tool/constant.h>
 #include <core/ast/tool/eval.h>
 #include <core/ast/tool/ident.h>
+#include <core/ast/tool/source_text.h>
 #include "core/ast/node/ast_enum.h"
 #include "core/ast/node/base.h"
 #include "core/ast/node/literal.h"
@@ -890,9 +891,37 @@ namespace ebmgen {
             });
         };
         find(find, expr);
-        const auto at = std::format("{}:{}", ctx.state().get_source_file(loc.file), loc.line);
+        std::string undefined;
+        auto find_undefined = [&](auto&& self, const std::shared_ptr<ast::Node>& node) -> void {
+            if (!node || !undefined.empty() || ast::as<ast::Type>(node)) {
+                return;
+            }
+            if (auto ident = ast::as<ast::Ident>(node); ident && !ident->base.lock()) {
+                undefined = ident->ident;
+                loc = node->loc;
+                return;
+            }
+            if (auto member = ast::as<ast::MemberAccess>(node)) {
+                self(self, member->target);  // the name of a member has no definition if the target has no type
+                if (undefined.empty() && member->target->expr_type && !member->expr_type) {
+                    undefined = ast::tool::source_text(ast::cast_to<ast::Expr>(node));
+                    loc = member->member->loc;
+                }
+                return;
+            }
+            ast::traverse(node, [&](auto&& child) {
+                self(self, child);
+            });
+        };
         if (builtin.empty()) {
-            return std::format("{}: the type of an expression is not decided", at);
+            find_undefined(find_undefined, expr);
+        }
+        const auto at = std::format("{}:{}", ctx.state().get_source_file(loc.file), loc.line);
+        if (!undefined.empty()) {
+            return std::format("{}: {} is not defined, or cannot be used here", at, undefined);
+        }
+        if (builtin.empty()) {
+            return std::format("{}: the type of `{}` is not decided", at, ast::tool::source_text(expr));
         }
         return std::format("{}: {} in the arguments of a field is not supported", at, builtin);
     }

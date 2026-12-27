@@ -1,0 +1,5 @@
+# A name that the imported file does not have
+lib ::= config.import("./imported_lib.bgn")
+format UndefinedImportedName:
+    x :u8
+    x == lib.NOPE

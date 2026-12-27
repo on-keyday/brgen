@@ -261,5 +261,26 @@
         "tool": "ebmgen",
         "message": "can be assigned only in fn decode and fn encode",
         "line": 7
+    },
+    {
+        "name": "undefined_name",
+        "source": "cases/undefined_name.bgn",
+        "tool": "ebmgen",
+        "message": "nope is not defined, or cannot be used here",
+        "line": 4
+    },
+    {
+        "name": "undefined_imported_name",
+        "source": "cases/undefined_imported_name.bgn",
+        "tool": "ebmgen",
+        "message": "NOPE is not defined, or cannot be used here",
+        "line": 5
+    },
+    {
+        "name": "outer_field_in_element_format",
+        "source": "cases/outer_field_in_element_format.bgn",
+        "tool": "ebmgen",
+        "message": "kind is not defined, or cannot be used here",
+        "line": 6
     }
 ]
