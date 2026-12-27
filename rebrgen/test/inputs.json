@@ -13090,5 +13090,101 @@
         "source": "$WORK_DIR/../example/mrt.bgn",
         "failure_case": false,
         "hex": true
+    },
+    {
+        "name": "snappy_frame_identifier",
+        "binary": "$WORK_DIR/test/binary_data/snappy_frame/snappy_frame_identifier.dat",
+        "format_name": "SnappyStream",
+        "source": "$WORK_DIR/../example/archive/snappy_frame.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "snappy_frame_uncompressed",
+        "binary": "$WORK_DIR/test/binary_data/snappy_frame/snappy_frame_uncompressed.dat",
+        "format_name": "SnappyStream",
+        "source": "$WORK_DIR/../example/archive/snappy_frame.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "snappy_frame_all",
+        "binary": "$WORK_DIR/test/binary_data/snappy_frame/snappy_frame_all.dat",
+        "format_name": "SnappyStream",
+        "source": "$WORK_DIR/../example/archive/snappy_frame.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "snappy_frame_empty_data",
+        "binary": "$WORK_DIR/test/binary_data/snappy_frame/snappy_frame_empty_data.dat",
+        "format_name": "SnappyChunk",
+        "source": "$WORK_DIR/../example/archive/snappy_frame.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "snappy_frame_wrong_empty",
+        "binary": "$WORK_DIR/test/binary_data/snappy_frame/snappy_frame_wrong_empty.dat",
+        "format_name": "SnappyStream",
+        "source": "$WORK_DIR/../example/archive/snappy_frame.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "snappy_frame_wrong_first_chunk",
+        "binary": "$WORK_DIR/test/binary_data/snappy_frame/snappy_frame_wrong_first_chunk.dat",
+        "format_name": "SnappyStream",
+        "source": "$WORK_DIR/../example/archive/snappy_frame.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "snappy_frame_wrong_identifier",
+        "binary": "$WORK_DIR/test/binary_data/snappy_frame/snappy_frame_wrong_identifier.dat",
+        "format_name": "SnappyChunk",
+        "source": "$WORK_DIR/../example/archive/snappy_frame.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "snappy_frame_wrong_identifier_length",
+        "binary": "$WORK_DIR/test/binary_data/snappy_frame/snappy_frame_wrong_identifier_length.dat",
+        "format_name": "SnappyChunk",
+        "source": "$WORK_DIR/../example/archive/snappy_frame.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "snappy_frame_wrong_unskippable",
+        "binary": "$WORK_DIR/test/binary_data/snappy_frame/snappy_frame_wrong_unskippable.dat",
+        "format_name": "SnappyChunk",
+        "source": "$WORK_DIR/../example/archive/snappy_frame.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "snappy_frame_wrong_unskippable_last",
+        "binary": "$WORK_DIR/test/binary_data/snappy_frame/snappy_frame_wrong_unskippable_last.dat",
+        "format_name": "SnappyChunk",
+        "source": "$WORK_DIR/../example/archive/snappy_frame.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "snappy_frame_wrong_data_short",
+        "binary": "$WORK_DIR/test/binary_data/snappy_frame/snappy_frame_wrong_data_short.dat",
+        "format_name": "SnappyChunk",
+        "source": "$WORK_DIR/../example/archive/snappy_frame.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "snappy_frame_wrong_cut",
+        "binary": "$WORK_DIR/test/binary_data/snappy_frame/snappy_frame_wrong_cut.dat",
+        "format_name": "SnappyChunk",
+        "source": "$WORK_DIR/../example/archive/snappy_frame.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]
