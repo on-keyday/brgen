@@ -12914,5 +12914,77 @@
         "source": "$WORK_DIR/src/test/varint_limits.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "dnssec_ds",
+        "binary": "$WORK_DIR/test/binary_data/dnssec/dnssec_ds.dat",
+        "format_name": "DSRData",
+        "source": "$WORK_DIR/../example/dnssec.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "dnssec_nsec",
+        "binary": "$WORK_DIR/test/binary_data/dnssec/dnssec_nsec.dat",
+        "format_name": "NSECRData",
+        "source": "$WORK_DIR/../example/dnssec.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "dnssec_wrong_nsec_no_types",
+        "binary": "$WORK_DIR/test/binary_data/dnssec/dnssec_wrong_nsec_no_types.dat",
+        "format_name": "NSECRData",
+        "source": "$WORK_DIR/../example/dnssec.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "dnssec_wrong_nsec_bitmap_long",
+        "binary": "$WORK_DIR/test/binary_data/dnssec/dnssec_wrong_nsec_bitmap_long.dat",
+        "format_name": "NSECRData",
+        "source": "$WORK_DIR/../example/dnssec.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "dnssec_wrong_nsec_trailing_zero",
+        "binary": "$WORK_DIR/test/binary_data/dnssec/dnssec_wrong_nsec_trailing_zero.dat",
+        "format_name": "NSECRData",
+        "source": "$WORK_DIR/../example/dnssec.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "dnssec_nsec3",
+        "binary": "$WORK_DIR/test/binary_data/dnssec/dnssec_nsec3.dat",
+        "format_name": "NSEC3RData",
+        "source": "$WORK_DIR/../example/dnssec.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "dnssec_nsec3_no_salt",
+        "binary": "$WORK_DIR/test/binary_data/dnssec/dnssec_nsec3_no_salt.dat",
+        "format_name": "NSEC3RData",
+        "source": "$WORK_DIR/../example/dnssec.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "dnssec_wrong_nsec3_flags",
+        "binary": "$WORK_DIR/test/binary_data/dnssec/dnssec_wrong_nsec3_flags.dat",
+        "format_name": "NSEC3RData",
+        "source": "$WORK_DIR/../example/dnssec.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "dnssec_nsec3param",
+        "binary": "$WORK_DIR/test/binary_data/dnssec/dnssec_nsec3param.dat",
+        "format_name": "NSEC3PARAMRData",
+        "source": "$WORK_DIR/../example/dnssec.bgn",
+        "failure_case": false,
+        "hex": true
     }
 ]

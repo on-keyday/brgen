@@ -1,0 +1,1 @@
+00 00 02 40 00  # the last octet of a bit map is zero (RFC 4034, 4.1.2)

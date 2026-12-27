@@ -20,6 +20,54 @@ format RRSIGRData:
     signer_name :dns.DomainName
     signature :[..]u8
 
+config.url = "https://www.rfc-editor.org/rfc/rfc4034#section-5.1"
+
+format DSRData:
+    key_tag :u16
+    algorithm :u8
+    digest_type :u8
+    digest :[..]u8
+
+# the types from 256 * window_block; the first bit of bitmap is the first type (Section 4.1.2)
+format TypeBitMap:
+    window_block :u8
+    length :u8
+    length >= 1 && length <= 32
+    bitmap :[length]u8
+    bitmap[length - 1] != 0 # the last octet is not zero
+
+config.url = "https://www.rfc-editor.org/rfc/rfc4034#section-4.1"
+
+format NSECRData:
+    next_domain_name :dns.DomainName
+    type_bit_maps :[..]TypeBitMap
+    type_bit_maps.length >= 1
+
+config.url = "https://www.rfc-editor.org/rfc/rfc5155#section-3.2"
+
+format NSEC3RData:
+    hash_algorithm :u8
+    reserved :u7
+    opt_out :u1
+    reserved == 0
+    iterations :u16
+    salt_length :u8
+    salt :[salt_length]u8
+    hash_length :u8
+    hash_length >= 1
+    next_hashed_owner_name :[hash_length]u8
+    type_bit_maps :[..]TypeBitMap
+
+config.url = "https://www.rfc-editor.org/rfc/rfc5155#section-4.2"
+
+format NSEC3PARAMRData:
+    hash_algorithm :u8
+    flags :u8
+    flags == 0
+    iterations :u16
+    salt_length :u8
+    salt :[salt_length]u8
+
 #    unsigned int
 #   keytag (
 #           unsigned char key[],  /* the RDATA part of the DNSKEY RR */
