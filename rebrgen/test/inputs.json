@@ -6708,6 +6708,30 @@
         "hex": true
     },
     {
+        "name": "netlink_newneigh",
+        "binary": "$WORK_DIR/test/binary_data/netlink_neigh/newneigh.dat",
+        "format_name": "NetLinkMessage",
+        "source": "$WORK_DIR/../example/netlink.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "netlink_getneigh_no_attr",
+        "binary": "$WORK_DIR/test/binary_data/netlink_neigh/getneigh_no_attr.dat",
+        "format_name": "NetLinkMessage",
+        "source": "$WORK_DIR/../example/netlink.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "netlink_newneigh_attr_cut",
+        "binary": "$WORK_DIR/test/binary_data/netlink_neigh/newneigh_attr_cut.dat",
+        "format_name": "NetLinkMessage",
+        "source": "$WORK_DIR/../example/netlink.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
         "name": "subrange_rest_fixed_exact",
         "binary": "$WORK_DIR/test/binary_data/subrange_rest/fixed_exact.dat",
         "format_name": "RestFixed",

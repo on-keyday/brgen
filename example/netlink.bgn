@@ -198,14 +198,19 @@ format RtVia:
         AF_INET6:
             addr :[16]u8
 
-# sturct nd_msg
-format NetLinkNdMessage:
+# struct ndmsg
+format NetLinkNdMessageHeader:
     ndm_family :u8
     padding :[3]u8
     ndm_ifindex :u32
     ndm_state :u16
     ndm_flags :u8
     ndm_type :u8
+
+# struct ndmsg and the NDA_* attributes after it (linux/neighbour.h)
+format NetLinkNdMessage:
+    hdr :NetLinkNdMessageHeader
+    attrs :[..]NetLinkRtAttr
 
 # struct nda_cacheinfo
 format NdaCacheInfo:

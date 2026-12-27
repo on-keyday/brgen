@@ -1,0 +1,17 @@
+# an RTM_NEWNEIGH message (linux/rtnetlink.h, linux/neighbour.h): struct ndmsg and the attributes NDA_DST and NDA_LLADDR, in little endian
+30 00 00 00 # nlmsg_len 48
+1c 00 # nlmsg_type RTM_NEWNEIGH (28)
+00 00 # nlmsg_flags
+01 00 00 00 # nlmsg_seq 1
+00 00 00 00 # nlmsg_pid 0
+02 # ndm_family AF_INET
+00 00 00 # ndm_pad1, ndm_pad2
+02 00 00 00 # ndm_ifindex 2
+02 00 # ndm_state NUD_REACHABLE
+00 # ndm_flags
+01 # ndm_type RTN_UNICAST
+08 00 01 00 # nla_len 8, NDA_DST (1)
+c0 00 02 01 # 192.0.2.1
+0a 00 02 00 # nla_len 10, NDA_LLADDR (2)
+00 00 5e 00 53 01 # link-layer address
+00 00 # padding to 4 octets

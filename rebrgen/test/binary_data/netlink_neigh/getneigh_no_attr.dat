@@ -1,0 +1,12 @@
+# an RTM_GETNEIGH request (linux/rtnetlink.h) of struct ndmsg only, no attribute, in little endian
+1c 00 00 00 # nlmsg_len 28
+1e 00 # nlmsg_type RTM_GETNEIGH (30)
+01 03 # nlmsg_flags NLM_F_REQUEST | NLM_F_DUMP
+02 00 00 00 # nlmsg_seq 2
+00 00 00 00 # nlmsg_pid 0
+0a # ndm_family AF_INET6
+00 00 00 # ndm_pad1, ndm_pad2
+00 00 00 00 # ndm_ifindex 0
+00 00 # ndm_state
+00 # ndm_flags
+00 # ndm_type
