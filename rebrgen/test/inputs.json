@@ -6514,5 +6514,21 @@
         "source": "$WORK_DIR/src/test/subrange_rest.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "state_and_position_ok",
+        "binary": "$WORK_DIR/test/binary_data/state_and_position/ok.dat",
+        "format_name": "StateAndPosition",
+        "source": "$WORK_DIR/src/test/state_and_position.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "state_and_position_other_state",
+        "binary": "$WORK_DIR/test/binary_data/state_and_position/other_state.dat",
+        "format_name": "StateAndPosition",
+        "source": "$WORK_DIR/src/test/state_and_position.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]

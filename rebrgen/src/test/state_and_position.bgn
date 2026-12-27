@@ -1,0 +1,17 @@
+# A format that takes both a state variable and the position (for input.align)
+state S:
+    kind :u8
+
+s :S
+
+format AlignedPart:
+    a :u8
+    pad :[..]u8(input.align = 32)
+    s.kind == 1
+    b :u8
+
+format StateAndPosition:
+    kind :u8
+    s.kind = kind
+    x :AlignedPart
+    tail :u8
