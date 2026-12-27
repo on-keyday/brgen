@@ -1,0 +1,24 @@
+# A format with its own codec holds elements that hold the format again.
+format OwnCodecNode:
+    kind :u8
+    match kind:
+        0 => ..
+        1 => value :u8
+        2 => list :OwnCodecList
+        .. => error("no such kind")
+
+# up to and with an element of kind 0
+format OwnCodecList:
+    nodes :[..]OwnCodecNode
+
+    fn decode():
+        for:
+            node := input.get(OwnCodecNode)
+            nodes[nodes.length] = node
+            if node.kind == 0:
+                break
+
+    fn encode():
+        nodes.length >= 1
+        for i in nodes.length:
+            output.put(nodes[i])

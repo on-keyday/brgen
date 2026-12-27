@@ -16226,5 +16226,29 @@
         "source": "$WORK_DIR/src/test/state_bits.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "own_codec_recursive_flat",
+        "binary": "$WORK_DIR/test/binary_data/own_codec_recursive/flat.dat",
+        "format_name": "OwnCodecList",
+        "source": "$WORK_DIR/src/test/own_codec_recursive.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "own_codec_recursive_nested",
+        "binary": "$WORK_DIR/test/binary_data/own_codec_recursive/nested.dat",
+        "format_name": "OwnCodecList",
+        "source": "$WORK_DIR/src/test/own_codec_recursive.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "own_codec_recursive_cut",
+        "binary": "$WORK_DIR/test/binary_data/own_codec_recursive/cut.dat",
+        "format_name": "OwnCodecList",
+        "source": "$WORK_DIR/src/test/own_codec_recursive.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]
