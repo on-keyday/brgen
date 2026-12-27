@@ -8082,5 +8082,285 @@
         "source": "$WORK_DIR/../example/quic_transport_parameter.bgn",
         "failure_case": false,
         "hex": true
+    },
+    {
+        "name": "ssh_packet_newkeys",
+        "binary": "$WORK_DIR/test/binary_data/ssh/ssh_packet_newkeys.dat",
+        "format_name": "BinaryPacketProtocol",
+        "source": "$WORK_DIR/../example/ssh.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "ssh_packet_service_request",
+        "binary": "$WORK_DIR/test/binary_data/ssh/ssh_packet_service_request.dat",
+        "format_name": "BinaryPacketProtocol",
+        "source": "$WORK_DIR/../example/ssh.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "ssh_packet_padding_3",
+        "binary": "$WORK_DIR/test/binary_data/ssh/ssh_packet_padding_3.dat",
+        "format_name": "BinaryPacketProtocol",
+        "source": "$WORK_DIR/../example/ssh.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "ssh_packet_not_multiple_of_8",
+        "binary": "$WORK_DIR/test/binary_data/ssh/ssh_packet_not_multiple_of_8.dat",
+        "format_name": "BinaryPacketProtocol",
+        "source": "$WORK_DIR/../example/ssh.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "ssh_packet_too_small",
+        "binary": "$WORK_DIR/test/binary_data/ssh/ssh_packet_too_small.dat",
+        "format_name": "BinaryPacketProtocol",
+        "source": "$WORK_DIR/../example/ssh.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "ssh_packet_padding_too_long",
+        "binary": "$WORK_DIR/test/binary_data/ssh/ssh_packet_padding_too_long.dat",
+        "format_name": "BinaryPacketProtocol",
+        "source": "$WORK_DIR/../example/ssh.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "ssh_packet_short",
+        "binary": "$WORK_DIR/test/binary_data/ssh/ssh_packet_short.dat",
+        "format_name": "BinaryPacketProtocol",
+        "source": "$WORK_DIR/../example/ssh.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "ssh_string_testing",
+        "binary": "$WORK_DIR/test/binary_data/ssh/ssh_string_testing.dat",
+        "format_name": "String",
+        "source": "$WORK_DIR/../example/ssh.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "ssh_string_empty",
+        "binary": "$WORK_DIR/test/binary_data/ssh/ssh_string_empty.dat",
+        "format_name": "String",
+        "source": "$WORK_DIR/../example/ssh.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "ssh_name_list",
+        "binary": "$WORK_DIR/test/binary_data/ssh/ssh_name_list.dat",
+        "format_name": "String",
+        "source": "$WORK_DIR/../example/ssh.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "ssh_string_short",
+        "binary": "$WORK_DIR/test/binary_data/ssh/ssh_string_short.dat",
+        "format_name": "String",
+        "source": "$WORK_DIR/../example/ssh.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "ssh_mpint_zero",
+        "binary": "$WORK_DIR/test/binary_data/ssh/ssh_mpint_zero.dat",
+        "format_name": "MPInt",
+        "source": "$WORK_DIR/../example/ssh.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "ssh_mpint_positive",
+        "binary": "$WORK_DIR/test/binary_data/ssh/ssh_mpint_positive.dat",
+        "format_name": "MPInt",
+        "source": "$WORK_DIR/../example/ssh.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "ssh_mpint_leading_zero",
+        "binary": "$WORK_DIR/test/binary_data/ssh/ssh_mpint_leading_zero.dat",
+        "format_name": "MPInt",
+        "source": "$WORK_DIR/../example/ssh.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "ssh_mpint_negative",
+        "binary": "$WORK_DIR/test/binary_data/ssh/ssh_mpint_negative.dat",
+        "format_name": "MPInt",
+        "source": "$WORK_DIR/../example/ssh.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "ssh_mpint_negative_5",
+        "binary": "$WORK_DIR/test/binary_data/ssh/ssh_mpint_negative_5.dat",
+        "format_name": "MPInt",
+        "source": "$WORK_DIR/../example/ssh.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "ssh_kexinit",
+        "binary": "$WORK_DIR/test/binary_data/ssh/ssh_kexinit.dat",
+        "format_name": "KeyExchangeInit",
+        "source": "$WORK_DIR/../example/ssh.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "ssh_kexinit_reserved",
+        "binary": "$WORK_DIR/test/binary_data/ssh/ssh_kexinit_reserved.dat",
+        "format_name": "KeyExchangeInit",
+        "source": "$WORK_DIR/../example/ssh.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "ssh_exchange_hash",
+        "binary": "$WORK_DIR/test/binary_data/ssh/ssh_exchange_hash.dat",
+        "format_name": "SharedHash",
+        "source": "$WORK_DIR/../example/ssh.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "ssh_channel_open_session",
+        "binary": "$WORK_DIR/test/binary_data/ssh/ssh_channel_open_session.dat",
+        "format_name": "ChannelOpen",
+        "source": "$WORK_DIR/../example/ssh.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "ssh_channel_open_direct_tcpip",
+        "binary": "$WORK_DIR/test/binary_data/ssh/ssh_channel_open_direct_tcpip.dat",
+        "format_name": "ChannelOpen",
+        "source": "$WORK_DIR/../example/ssh.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "ssh_direct_tcpip",
+        "binary": "$WORK_DIR/test/binary_data/ssh/ssh_direct_tcpip.dat",
+        "format_name": "ChannelOpenDirectTcpip",
+        "source": "$WORK_DIR/../example/ssh.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "ssh_channel_open_confirmation",
+        "binary": "$WORK_DIR/test/binary_data/ssh/ssh_channel_open_confirmation.dat",
+        "format_name": "ChannelOpenConfirmation",
+        "source": "$WORK_DIR/../example/ssh.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "ssh_channel_open_failure",
+        "binary": "$WORK_DIR/test/binary_data/ssh/ssh_channel_open_failure.dat",
+        "format_name": "ChannnelOpenFailure",
+        "source": "$WORK_DIR/../example/ssh.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "ssh_channel_data",
+        "binary": "$WORK_DIR/test/binary_data/ssh/ssh_channel_data.dat",
+        "format_name": "ChannelData",
+        "source": "$WORK_DIR/../example/ssh.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "ssh_channel_data_empty",
+        "binary": "$WORK_DIR/test/binary_data/ssh/ssh_channel_data_empty.dat",
+        "format_name": "ChannelData",
+        "source": "$WORK_DIR/../example/ssh.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "ssh_channel_data_short",
+        "binary": "$WORK_DIR/test/binary_data/ssh/ssh_channel_data_short.dat",
+        "format_name": "ChannelData",
+        "source": "$WORK_DIR/../example/ssh.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "ssh_window_adjust",
+        "binary": "$WORK_DIR/test/binary_data/ssh/ssh_window_adjust.dat",
+        "format_name": "ChennelWindowAdjust",
+        "source": "$WORK_DIR/../example/ssh.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "ssh_channel_request_exec",
+        "binary": "$WORK_DIR/test/binary_data/ssh/ssh_channel_request_exec.dat",
+        "format_name": "ChannelRequest",
+        "source": "$WORK_DIR/../example/ssh.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "ssh_pty_req",
+        "binary": "$WORK_DIR/test/binary_data/ssh/ssh_pty_req.dat",
+        "format_name": "ChannelRequestPtyReq",
+        "source": "$WORK_DIR/../example/ssh.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "ssh_x11_req",
+        "binary": "$WORK_DIR/test/binary_data/ssh/ssh_x11_req.dat",
+        "format_name": "X11Forwarding",
+        "source": "$WORK_DIR/../example/ssh.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "ssh_exit_signal",
+        "binary": "$WORK_DIR/test/binary_data/ssh/ssh_exit_signal.dat",
+        "format_name": "ChangeRequestExitSignal",
+        "source": "$WORK_DIR/../example/ssh.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "ssh_global_request",
+        "binary": "$WORK_DIR/test/binary_data/ssh/ssh_global_request.dat",
+        "format_name": "GlobalRequest",
+        "source": "$WORK_DIR/../example/ssh.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "ssh_global_request_short",
+        "binary": "$WORK_DIR/test/binary_data/ssh/ssh_global_request_short.dat",
+        "format_name": "GlobalRequest",
+        "source": "$WORK_DIR/../example/ssh.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "ssh_tcpip_forward",
+        "binary": "$WORK_DIR/test/binary_data/ssh/ssh_tcpip_forward.dat",
+        "format_name": "GlobalRequestTcpipForward",
+        "source": "$WORK_DIR/../example/ssh.bgn",
+        "failure_case": false,
+        "hex": true
     }
 ]

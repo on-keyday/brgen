@@ -1,0 +1,1 @@
+0000000c 0a 15 00000000000000000000  # SSH_MSG_NEWKEYS, 10 bytes of padding, no mac
