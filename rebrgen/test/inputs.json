@@ -6820,6 +6820,22 @@
         "hex": true
     },
     {
+        "name": "bgp_ls_node_nlri_isis_l2",
+        "binary": "$WORK_DIR/test/binary_data/bgp_ls/node_nlri_isis_l2.dat",
+        "format_name": "NodeNLRI",
+        "source": "$WORK_DIR/../example/bgp.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "bgp_ls_node_nlri_ospfv3",
+        "binary": "$WORK_DIR/test/binary_data/bgp_ls/node_nlri_ospfv3.dat",
+        "format_name": "NodeNLRI",
+        "source": "$WORK_DIR/../example/bgp.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
         "name": "subrange_rest_fixed_exact",
         "binary": "$WORK_DIR/test/binary_data/subrange_rest/fixed_exact.dat",
         "format_name": "RestFixed",

@@ -261,6 +261,13 @@ enum SubTLVType:
 
 enum BGPLSProtocolID:
     :u8
+    # RFC 9552 5.2 Table 2
+    ISIS_Level1 = 1
+    ISIS_Level2 = 2
+    OSPFv2 = 3
+    Direct = 4
+    StaticConfiguration = 5
+    OSPFv3 = 6
     SegmentRouting = 9
 
 format NodeNLRI:

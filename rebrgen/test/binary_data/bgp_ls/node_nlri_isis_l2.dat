@@ -1,0 +1,6 @@
+# a Node NLRI (RFC 9552 5.2, Figure 7) from IS-IS Level 2 (Protocol-ID 2, Table 2)
+02 # Protocol-ID: IS-IS Level 2
+00 00 00 00 00 00 00 00 # Identifier 0
+01 00 00 08 # Local Node Descriptors TLV (Type 256), Length 8
+02 00 00 04 # Autonomous System sub-TLV (Type 512), Length 4
+00 00 fd e8 # AS 65000
