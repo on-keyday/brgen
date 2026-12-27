@@ -14146,5 +14146,101 @@
         "source": "$WORK_DIR/../example/media/opus.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "ebml_element",
+        "binary": "$WORK_DIR/test/binary_data/ebml/ebml_element.dat",
+        "format_name": "EbmlElement",
+        "source": "$WORK_DIR/../example/ebml.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "ebml_id_boundary",
+        "binary": "$WORK_DIR/test/binary_data/ebml/ebml_id_boundary.dat",
+        "format_name": "EbmlElement",
+        "source": "$WORK_DIR/../example/ebml.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "ebml_size_127",
+        "binary": "$WORK_DIR/test/binary_data/ebml/ebml_size_127.dat",
+        "format_name": "EbmlElement",
+        "source": "$WORK_DIR/../example/ebml.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "ebml_size_long",
+        "binary": "$WORK_DIR/test/binary_data/ebml/ebml_size_long.dat",
+        "format_name": "EbmlElement",
+        "source": "$WORK_DIR/../example/ebml.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "ebml_document",
+        "binary": "$WORK_DIR/test/binary_data/ebml/ebml_document.dat",
+        "format_name": "EbmlDocument",
+        "source": "$WORK_DIR/../example/ebml.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "ebml_wrong_id_zero",
+        "binary": "$WORK_DIR/test/binary_data/ebml/ebml_wrong_id_zero.dat",
+        "format_name": "EbmlElement",
+        "source": "$WORK_DIR/../example/ebml.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "ebml_wrong_id_ones",
+        "binary": "$WORK_DIR/test/binary_data/ebml/ebml_wrong_id_ones.dat",
+        "format_name": "EbmlElement",
+        "source": "$WORK_DIR/../example/ebml.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "ebml_wrong_id_long",
+        "binary": "$WORK_DIR/test/binary_data/ebml/ebml_wrong_id_long.dat",
+        "format_name": "EbmlElement",
+        "source": "$WORK_DIR/../example/ebml.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "ebml_wrong_width",
+        "binary": "$WORK_DIR/test/binary_data/ebml/ebml_wrong_width.dat",
+        "format_name": "EbmlElement",
+        "source": "$WORK_DIR/../example/ebml.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "ebml_wrong_size",
+        "binary": "$WORK_DIR/test/binary_data/ebml/ebml_wrong_size.dat",
+        "format_name": "EbmlElement",
+        "source": "$WORK_DIR/../example/ebml.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "ebml_wrong_header",
+        "binary": "$WORK_DIR/test/binary_data/ebml/ebml_wrong_header.dat",
+        "format_name": "EbmlDocument",
+        "source": "$WORK_DIR/../example/ebml.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "ebml_wrong_header_size",
+        "binary": "$WORK_DIR/test/binary_data/ebml/ebml_wrong_header_size.dat",
+        "format_name": "EbmlDocument",
+        "source": "$WORK_DIR/../example/ebml.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]

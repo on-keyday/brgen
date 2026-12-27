@@ -5,88 +5,77 @@ state VarintConfig:
 
 varint_config :VarintConfig
 
+# A Variable-Size Integer (Section 4). value is the VINT_DATA, without the marker.
+# width is the number of octets. If it is 0, the encoder takes the shortest width.
 format Varint:
     value :u64
+    width :u8
 
     fn encode():
-        len := 0
-        varint_marker := u8(0)
-        if   value < 0x80 && varint_config.least_byte <= 1:
+        len := width
+        limit := u64(0x7f)
+        if len == 0:
+            # A VINT_DATA of only ones is reserved, so it takes one more octet
             len = 1
-            varint_marker = 0x80
-        elif value < 0x4000  && varint_config.least_byte <= 2:
-            len = 2
-            varint_marker = 0x40
-        elif value < 0x200000 && varint_config.least_byte <= 3:
-            len = 3
-            varint_marker = 0x20
-        elif value < 0x10000000 && varint_config.least_byte <= 4:
-            len = 4
-            varint_marker = 0x10
-        elif value < 0x0800000000 && varint_config.least_byte <= 5:
-            len = 5
-            varint_marker = 0x08
-        elif value < 0x040000000000 && varint_config.least_byte <= 6:
-            len = 6
-            varint_marker = 0x04
-        elif value < 0x02000000000000 && varint_config.least_byte <= 7:
-            len = 7
-            varint_marker = 0x02
-        elif value < 0x0100000000000000 && varint_config.least_byte <= 8:
-            len = 8
-            varint_marker = 0x01
-        else:
-            error("Value too large for varint")
-        mask ::= varint_marker - 1 
-        first_byte ::= (u8((value >> ((len - 1) * 8)) & 0xff) & mask) | varint_marker
-        output.put(first_byte)
+            for len < 8 && (value >= limit || len < varint_config.least_byte):
+                len += 1
+                limit = (limit << 7) | 0x7f
+            if value >= limit:
+                error("Value too large for varint")
+        if len > 8:
+            error("Varint is longer than 8 octets")
+        rest := u64(value >> (u64(len) * 7))
+        if rest != 0:
+            error("Value too large for the width of varint")
+        marker := u8(0x80) >> (len - 1)
+        output.put(u8((value >> (u64(len - 1) * 8)) & 0xff) | marker)
         for i in len - 1:
-            output.put(u8((value >> ((len - 2 - i) * 8)) & 0xff))
-    
+            output.put(u8((value >> (u64(len - 2 - i) * 8)) & 0xff))
+
     fn decode():
         first_byte := input.get(u8)
-        len := 0
-        varint_marker := u8(0)
-        if first_byte & 0x80 == 0x80:
-            len = 1
-            varint_marker = 0x80
-        elif first_byte & 0xC0 == 0x40:
-            len = 2
-            varint_marker = 0x40
-        elif first_byte & 0xE0 == 0x20:
-            len = 3
-            varint_marker = 0x20
-        elif first_byte & 0xF0 == 0x10:
-            len = 4
-            varint_marker = 0x10
-        elif first_byte & 0xF8 == 0x08:
-            len = 5
-            varint_marker = 0x08
-        elif first_byte & 0xFC == 0x04:
-            len = 6
-            varint_marker = 0x04
-        elif first_byte & 0xFE == 0x02:
-            len = 7
-            varint_marker = 0x02
-        elif first_byte & 0xFF == 0x01:
-            len = 8
-            varint_marker = 0x01
-        else:
+        if first_byte == 0:
             error("Invalid varint")
-        mask ::= varint_marker - 1
-        value = u64(first_byte & mask) << ((len - 1) * 8)
+        marker := u8(0x80)
+        len := u8(1)
+        for (first_byte & marker) == 0:
+            marker >>= 1
+            len += 1
+        width = len
+        value = u64(first_byte & (marker - 1))
         for i in len - 1:
             next_byte := input.get(u8)
-            value |= u64(next_byte) << ((len - 2 - i) * 8)
+            value = (value << 8) | u64(next_byte)
 
 # --- EBML element framing + Matroska top-level IDs (https://www.matroska.org/technical/elements.html) ---
 
+# All the bits of the VINT_DATA are ones
+fn isAllOnes(value :u64, width :u8) -> bool:
+    return value == (u64(1) << (u64(width) * 7)) - 1
+
+# Section 5: not all zeros, not all ones, and the shortest width
+fn isElementID(value :u64, width :u8) -> bool:
+    if value == 0 || isAllOnes(value, width) == true:
+        return false
+    return width == 1 || value >= (u64(1) << (u64(width - 1) * 7)) - 1
+
+# Section 6.2: a size of only ones is unknown
+fn knownSize(value :u64, width :u8) -> u64:
+    if isAllOnes(value, width) == true:
+        return 0
+    return value
+
 format EbmlElement:
     # RFC 8794 §3: Element = VINT Element_ID + VINT Element_Size + Element_Content.
-    # Element_ID VINT retains the marker bits (unlike length VINTs where marker is stripped).
+    # id.value does not have the marker bits. idWithMarker() has them, like the IDs below.
     id :Varint
+    isElementID(id.value, id.width) == true
     size :Varint
-    body :[size.value]u8
+    # An unknown size has no body here: the elements that follow are the children (Section 6.2).
+    body :[knownSize(size.value, size.width)]u8
+
+    fn idWithMarker() -> u64:
+        return id.value | (u64(1) << (u64(id.width) * 7))
 
 # Matroska Top-Level Element IDs (Level 0/1). Values shown as the full ID including VINT marker bits.
 EBML_HEADER_ID ::= 0x1A45DFA3                # Level 0 header
@@ -108,3 +97,31 @@ TRACK_ENTRY_ID ::= 0xAE                      # inside Tracks
 TRACK_NUMBER_ID ::= 0xD7                     # inside TrackEntry
 TRACK_TYPE_ID ::= 0x83
 CODEC_ID_ID ::= 0x86                         # yes the name is literal "CodecID"
+
+# Elements of the EBML Header (Section 11.2)
+EBML_VERSION_ID ::= 0x4286
+EBML_READ_VERSION_ID ::= 0x42F7
+EBML_MAX_ID_LENGTH_ID ::= 0x42F2
+EBML_MAX_SIZE_LENGTH_ID ::= 0x42F3
+DOC_TYPE_ID ::= 0x4282
+DOC_TYPE_VERSION_ID ::= 0x4287
+DOC_TYPE_READ_VERSION_ID ::= 0x4285
+DOC_TYPE_EXTENSION_ID ::= 0x4281
+DOC_TYPE_EXTENSION_NAME_ID ::= 0x4283
+DOC_TYPE_EXTENSION_VERSION_ID ::= 0x4284
+
+# Global Elements (Section 11.3)
+CRC_32_ID ::= 0xBF
+VOID_ID ::= 0xEC
+
+# The EBML Header (Section 8.1)
+format EbmlHeader:
+    id :u32(EBML_HEADER_ID)
+    size :Varint
+    isAllOnes(size.value, size.width) == false
+    elements :[..]EbmlElement(input = input.subrange(size.value))
+
+# An EBML Document (Section 8). A master element of unknown size is followed by its children.
+format EbmlDocument:
+    header :EbmlHeader
+    body :[..]EbmlElement

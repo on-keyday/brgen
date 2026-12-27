@@ -1,0 +1,1 @@
+ec 82 00  # the data is shorter than the size (RFC 8794, 6.1)
