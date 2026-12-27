@@ -59,7 +59,6 @@ enum CompressionMethod:
     LZMA = 14
     IBMTERSE = 18
     IBMLZ77 = 19
-    PPMd = 15
     ZStandard = 93
     Mp3 # this will be 94
     Xz
