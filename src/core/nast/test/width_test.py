@@ -48,6 +48,22 @@ FIELDS = [
     ("Packed", "0000", "inner.q", "i3"),
 ]
 
+# (場所, 幅, 入れる値, 読み直した値)。None は断るのが正しい
+FLOATS = [
+    ("a", "f16", "65504", "65504"), ("a", "f16", "65519.5", "65504"), ("a", "f16", "65520", None), ("a", "f16", "-65520", None),
+    ("a", "f16", "1e30", None), ("a", "f16", "Infinity", "Infinity"), ("a", "f16", "-Infinity", "-Infinity"), ("a", "f16", "NaN", "NaN"),
+    ("a", "f16", "2049", "2048"), ("a", "f16", "2051", "2052"), ("a", "f16", "2050", "2050"),
+    # 2^-24 が最小の非正規化数。半分は偶数の 0 へ、それより大きければ上へ。最大の非正規化数の上は 2^-14
+    ("a", "f16", "5.960464477539063e-8", "5.960464477539063e-8"), ("a", "f16", "2.9802322387695312e-8", "0"), ("a", "f16", "2.9802325940409414e-8", "5.960464477539063e-8"),
+    ("a", "f16", "8.940696716308594e-8", "1.1920928955078125e-7"), ("a", "f16", "6.103515625e-5", "0.00006103515625"), ("a", "f16", "6.1005353927612305e-5", "0.00006103515625"),
+    ("list[1]", "f16", "1.5", "1.5"), ("list[1]", "f16", "65520", None),
+    ("b", "f32", "0.5", "0.5"), ("b", "f32", "3.4028234663852886e38", "3.4028234663852886e+38"), ("b", "f32", "Infinity", "Infinity"),
+    ("c", "f64", "1e300", "1e+300"),
+]
+# number は f64 なので f32 に入らない値も持てる。Go の float32 は持てない
+TS_FLOATS = [("b", "f32", "3.4028235677973366e38", None), ("b", "f32", "-1e39", None), ("b", "f32", "3.402823567797336e38", "3.4028234663852886e+38"), ("b", "f32", "0.1", "0.10000000149011612")]
+FLOAT_INPUT = ("Floats", "00" * 18)
+
 
 def limits(width):
     bits = int(width[1:])
@@ -95,6 +111,8 @@ def check_ts(tool, source, big):
             cases += [((name, data, path, str(x)), width, ok) for x, ok in ((0, True), (2 * hi + 2, False), (lo - 4096, False))]
         if not (big and int(width[1:]) > 32):
             cases += [((name, data, path, x), width, False) for x in ("0.5", "NaN")]
+    floats = FLOATS + TS_FLOATS
+    cases += [((*FLOAT_INPUT, path, text), width, back is not None) for path, width, text, back in floats]
     with tempfile.TemporaryDirectory() as tmp:
         d = pathlib.Path(tmp)
         r = subprocess.run([str(tool), "-i", str(source), "-o", str(d / "gen.ts")] + (["--use-bigint"] if big else []), capture_output=True, text=True, encoding="utf-8")
@@ -105,8 +123,9 @@ def check_ts(tool, source, big):
         if r.returncode:
             return [r.stderr]
     problems = []
-    for (case, width, accept), (errors, back, value) in zip(cases, json.loads(r.stdout), strict=True):
-        judge(problems, case, width, accept, errors, back == value)
+    wants = [None] * (len(cases) - len(floats)) + [f[3] for f in floats]
+    for (case, width, accept), (errors, back, value), want in zip(cases, json.loads(r.stdout), wants, strict=True):
+        judge(problems, case, width, accept, errors, back == (want or value))
     return problems
 
 
@@ -115,6 +134,7 @@ GO_MAIN = """package main
 import (
 	"encoding/hex"
 	"encoding/json"
+	"math"
 	"os"
 )
 
@@ -176,6 +196,15 @@ def check_go(tool, source):
             else:
                 set_, same = f"v.{field} = {x}", f"return v.{field} == {x}"
             lines.append(f'\tone(&{name}{{}}, &{name}{{}}, "{data}", func(v *{name}) {{ {set_} }}, func(v *{name}) bool {{ {same} }})')
+    def spell(text):
+        return {"NaN": "math.NaN()", "Infinity": "math.Inf(1)", "-Infinity": "math.Inf(-1)"}.get(text, text)
+
+    for path, width, text, back in FLOATS:
+        cases.append(((*FLOAT_INPUT, path, text), width, back is not None))
+        kind = "float64" if width == "f64" else "float32"
+        field = path[0].upper() + path[1:]
+        same = f"v.{field} != v.{field}" if back == "NaN" else f"v.{field} == {kind}({spell(back or '0')})"
+        lines.append(f'\tone(&Floats{{}}, &Floats{{}}, "{FLOAT_INPUT[1]}", func(v *Floats) {{ v.{field} = {kind}({spell(text)}) }}, func(v *Floats) bool {{ return {same} }})')
     with tempfile.TemporaryDirectory() as tmp:
         d = pathlib.Path(tmp)
         r = subprocess.run([str(tool), "-i", str(source), "-o", str(d / "gen.go")], capture_output=True, text=True, encoding="utf-8")

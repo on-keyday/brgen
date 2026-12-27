@@ -336,7 +336,7 @@ namespace brgen::nast::lowering {
         }
         else if (auto fl = stripped.as_any<FloatType>()) {
             auto bits = fl.ref(a)->bit_size;
-            if (bits != 32 && bits != 64) {
+            if (bits != 16 && bits != 32 && bits != 64) {
                 return std::nullopt;
             }
             Builder b{a, stripped.ref(a).loc()};

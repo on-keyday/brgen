@@ -1,0 +1,78 @@
+# The value of a floating point field is the number. An f16 is kept in a wider type.
+format Half:
+    a :f16
+    b :fl16
+    list :[2]f16
+
+format Runs:
+    n :u8
+    half :[n]f16
+    single :[n]fl32
+    double :[..]f64
+
+format Order:
+    a :f16
+    b :f16
+    if a < b:
+        less :u8
+    if a == b:
+        equal :u8
+
+# A conversion to an integer rounds toward zero. A value that does not fit, and a NaN, is a failure.
+format ToInt:
+    x :f32
+    k :u8
+    if k == 0:
+        u8x :u8
+        u8x == u8(x)
+    elif k == 1:
+        i8x :i8
+        i8x == i8(x)
+    elif k == 2:
+        i32x :i32
+        i32x == i32(x)
+    elif k == 3:
+        u4x :u8
+        u4x == u8(u4(x))
+    else:
+        # not evaluated for a k of 4
+        k == 4 || u8(x) == 1
+
+format ToWide:
+    x :f64
+    k :u8
+    if k == 0:
+        u64x :u64
+        u64x == u64(x)
+    elif k == 1:
+        i64x :i64
+        i64x == i64(x)
+    else:
+        i32x :i32
+        i32x == i32(x)
+
+format FloatLength:
+    x :f16
+    data :[u8(x)]u8
+
+enum Kind:
+    :u8
+    one = 1
+    two = 2
+
+format ToEnum:
+    x :f32
+    k :Kind
+    k == Kind(x)
+
+# The same for a field that is floating point in every case.
+format InCases:
+    t :u8
+    if t == 1:
+        a :f16
+    elif t == 2:
+        a :f16
+    k :u8
+    if t != 3:
+        k == u8(a)
+        a < a + a

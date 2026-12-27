@@ -51,7 +51,7 @@ namespace brgen::nast::lowering {
         enum class Kind : std::uint8_t {
             int_,
             enum_,   // 下地の整数として読み、enum に落とす
-            float_,  // 同じ幅の整数として読み、ビット列のまま浮動小数点にする
+            float_,  // 同じ幅の整数として読み、ビット列のまま浮動小数点にする (f16 は広い型で持つ)
         };
         Kind kind = Kind::int_;
         Node<Type> type;     // 値の型 (enum / float ならそれ自体)

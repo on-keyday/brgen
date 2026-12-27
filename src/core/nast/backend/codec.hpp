@@ -211,8 +211,40 @@ namespace brgen::nast::backend::codec {
             return !has_default;
         }
 
+        // e が浮動小数の値から整数 (か、下地のある enum) への変換なら、その値と行き先。
+        struct FloatToInt {
+            Node<Expr> value;
+            Node<IntType> to;
+        };
+        std::optional<FloatToInt> float_to_int(Node<Expr> e) {
+            Node<Arguments> args;
+            if (auto c = e.as_any<Cast>()) {
+                args = c.ref(a)->arguments;
+            }
+            else if (auto c = e.as_any<Call>()) {
+                args = c.ref(a)->arguments;  // Enum(x)
+            }
+            if (!args || args.ref(a)->arguments.size() != 1 || !e.ref(a)->type) {
+                return std::nullopt;
+            }
+            auto to = strip_wrappers(a, e.ref(a)->type);
+            if (auto en = to.template as_any<EnumType>()) {
+                auto base = en.ref(a)->base;
+                to = base && base.ref(a)->base_type ? strip_wrappers(a, base.ref(a)->base_type) : Node<Type>{};
+            }
+            else if (e.as_any<Call>()) {
+                return std::nullopt;
+            }
+            auto it = to ? to.template as_any<IntType>() : Node<IntType>{};
+            auto value = args.ref(a)->arguments[0].ref(a)->value;
+            if (!it || float_bits(a, value.ref(a)->type) == 0) {
+                return std::nullopt;
+            }
+            return FloatToInt{value, it};
+        }
+
         // 式を評価する前に、添字が配列の中にあることと、分岐の中の field を外から読むなら
-        // それが在ることを確かめる。範囲の外を読んだ時の
+        // それが在ること、整数にする浮動小数の値がその型に入ることを確かめる。範囲の外を読んだ時の
         // 動きは言語ごとに違う (Go は panic、TS は undefined)。&& / || / 三項の片側は、
         // skip が真ならその側は評価しないので確かめない。式にどちらも無ければ何も出さない。
         // format の本体の式だけで、手書きの fn の中は見ない。
@@ -251,6 +283,12 @@ namespace brgen::nast::backend::codec {
             if (auto e = n.as_any<Expr>(); r && e && may_be_absent(e)) {
                 if (auto ok = d().member_is_present(e)) {
                     return d().emit_statement(b.assert_(either(skip, ok)));
+                }
+            }
+            if (auto e = n.as_any<Expr>(); r && e) {
+                if (auto conv = float_to_int(e)) {
+                    auto ok = d().float_fits(conv->value, conv->to);
+                    return ok ? d().emit_statement(b.assert_(either(skip, ok))) : r;
                 }
             }
             auto ix = n.as_any<Index>();
@@ -396,6 +434,9 @@ namespace brgen::nast::backend::codec {
             }
             if (auto e = type.template as_any<EnumType>()) {
                 type = strip_wrappers(a, e.ref(a)->base.ref(a)->base_type);
+            }
+            if (auto fl = type.template as_any<FloatType>()) {
+                return d().float_width_check(f, lowering::field_ref(lc, f), depth, fl.ref(a)->bit_size);
             }
             auto it = type.template as_any<IntType>();
             if (!it) {

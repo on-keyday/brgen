@@ -36,6 +36,13 @@ format Native:
     f :i64
     list :[2]u16
 
+# 近い値に丸まるのは通し、無限大に丸まる有限の値だけを断る。
+format Floats:
+    a :f16
+    b :fl32
+    c :f64
+    list :[2]f16
+
 # config.type の format と、群の中の format も、field ごとに確かめる
 # (rebrgen/test/encode_range/probe.bgn と同じ組)。
 state Endian:

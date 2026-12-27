@@ -334,3 +334,18 @@ import した file の format にも効く。import した file に書いた物�
 隣の field は変わらない。長さ、添字、期待値、assert の検査は残る。検査が有る時の encode の時間は、無い時に
 比べて nast2go で 1.56 倍 (BGP UPDATE) と 1.55 倍 (OSPFv3、LSA header 50 個)、nast2ts で約 1.2 倍
 (11 回の中央値。TS はばらつきが大きい)。
+
+## 浮動小数
+
+- field の値は数。f16 は 16 bit の型が無い言語では広い型 (Go は float32、TS は number) で持ち、読み書きで
+  変換する。書く時は近い方 (真ん中は偶数) に丸める。NaN は上位 10 bit の中身を残す。
+- f32 と f16 の計算は、演算ごとに f32 に丸める (TS は `Math.fround`)。浮動小数と整数を混ぜた演算と比較は
+  src2json と同じく断る。
+- 有限の値が無限大に丸まる時 (f16 は 65520 以上、f32 は約 3.4e38 以上) は encode の失敗。無限大と NaN は通す。
+  整数の幅と同じ検査で、`no_encode_range_check` で一緒に外れ、外すと無限大を書く。Go の float32 は f32 の
+  範囲の外の有限の値を持てないので、見るのは f16 だけ。
+- 整数への変換 (`u8(x)`) は 0 の方向に丸める。入らない値と NaN は decode / encode の失敗。これは設定で
+  外れない。Go は添字と同じく、式の前に確かめる (`check_reads`)。TS は `floatToInt()` が投げる。
+  fn の中は、TS は RangeError、Go はまだ確かめない (失敗しうる fn の仕組みを待つ)。
+
+試験は `test/values_test.py` (`floats`、`float_arithmetic`)、`test/width_test.py`、`test/no_range_check_test.py`。
