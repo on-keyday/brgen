@@ -47,5 +47,11 @@ DEFINE_VISITOR(Statement_FUNCTION_DECL) {
         }
         ctx.config().env.add_param(param);
     }
+    // A function is added where it is used first, which may be inside of an assigned expression
+    const auto current_lvalue = ctx.config().is_lvalue;
+    ctx.config().is_lvalue = false;
+    const auto restore = futils::helper::defer([&] {
+        ctx.config().is_lvalue = current_lvalue;
+    });
     return ctx.visit(ctx.func_decl.body);
 }
