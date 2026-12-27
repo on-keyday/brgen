@@ -1,0 +1,4 @@
+input.endian = config.endian.big
+format A:
+    n :u8
+    k :u8(config.endian.big)

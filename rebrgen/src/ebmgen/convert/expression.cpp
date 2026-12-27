@@ -1,5 +1,6 @@
 #include "../converter.hpp"
 #include "../guard_message.hpp"
+#include <core/ast/tool/extract_config.h>
 #include <core/ast/tool/constant.h>
 #include <core/ast/tool/eval.h>
 #include <core/ast/tool/ident.h>
@@ -812,13 +813,41 @@ namespace ebmgen {
         return {};
     }
 
+    // input.offset and the like get no type in the arguments of a field: src2json does not look for
+    // them there.
+    static std::string message_without_type(ConverterContext& ctx, const std::shared_ptr<ast::Expr>& expr) {
+        std::string builtin;
+        auto loc = expr->loc;
+        auto find = [&](auto&& find, const std::shared_ptr<ast::Node>& node) -> void {
+            if (!node || !builtin.empty()) {
+                return;
+            }
+            if (ast::as<ast::MemberAccess>(node)) {
+                builtin = ast::tool::extract_name(node);
+                if (!builtin.empty()) {
+                    loc = node->loc;
+                    return;
+                }
+            }
+            ast::traverse(node, [&](auto&& child) {
+                find(find, child);
+            });
+        };
+        find(find, expr);
+        const auto at = std::format("{}:{}", ctx.state().get_source_file(loc.file), loc.line);
+        if (builtin.empty()) {
+            return std::format("{}: the type of an expression is not decided", at);
+        }
+        return std::format("{}: {} in the arguments of a field is not supported", at, builtin);
+    }
+
     expected<ebm::ExpressionRef> ExpressionConverter::convert_expr(const std::shared_ptr<ast::Expr>& node) {
         if (auto identity = ast::as<ast::Identity>(node)) {
             return convert_expr(identity->expr);
         }
         ebm::ExpressionBody body;
         if (!node->expr_type) {
-            return unexpect_error("Expression has no type");
+            return unexpect_error("{}", message_without_type(ctx, node));
         }
         EBMA_CONVERT_TYPE(type_ref, node->expr_type);
         body.type = type_ref;

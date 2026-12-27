@@ -2006,6 +2006,39 @@ namespace brgen::middle {
             return;
         }
 
+        // A value of a field (`k :u8(value)`) that got no type. resolve_io_operation does not look
+        // into the arguments of a field, so input.offset and the like are among them.
+        [[noreturn]] void report_untyped_field_value(const std::shared_ptr<ast::Expr>& arg) {
+            std::string builtin;
+            lexer::Loc loc = arg->loc;
+            auto find = [&](auto&& find, const std::shared_ptr<ast::Node>& node) -> void {
+                if (!node || !builtin.empty()) {
+                    return;
+                }
+                if (ast::as<ast::MemberAccess>(node)) {
+                    builtin = ast::tool::extract_name(node);
+                    if (!builtin.empty()) {
+                        loc = node->loc;
+                        return;
+                    }
+                }
+                ast::traverse(node, [&](auto&& child) {
+                    find(find, child);
+                });
+            };
+            find(find, arg);
+            if (builtin == "input.offset" || builtin == "input.bit_offset") {
+                error(loc, builtin, " cannot be used in a value of a field: decode compares the value after the field and encode before it, so the positions differ; compare it in a statement after the field, like `field == ", builtin, "`").report();
+            }
+            if (builtin.starts_with("config.")) {
+                error(loc, builtin, " cannot be used in a value of a field").report();
+            }
+            if (!builtin.empty()) {
+                error(loc, builtin, " cannot be used in a value of a field; compare it in a statement after the field").report();
+            }
+            error(loc, "the type of this value of a field is not decided").report();
+        }
+
         void typing_field(ast::Field* field) {
             typing_object(field->field_type);
 
@@ -2124,6 +2157,9 @@ namespace brgen::middle {
                 auto array_ty = ast::as<ast::ArrayType>(field->field_type);
                 for (auto& arg : args->arguments) {
                     auto& typ = arg->expr_type;
+                    if (!typ) {
+                        report_untyped_field_value(arg);
+                    }
                     int_type_fitting(field->field_type, typ);
                     literal_range_fitting(field->field_type, arg);
                     if (array_ty) {

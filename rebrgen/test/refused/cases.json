@@ -141,5 +141,96 @@
         "tool": "ebmgen",
         "message": "input.offset in the condition of a branch that has fields is not supported",
         "line": 4
+    },
+    {
+        "name": "value_offset",
+        "source": "cases/value_offset.bgn",
+        "tool": "src2json",
+        "message": "input.offset cannot be used in a value of a field: decode compares the value after the field",
+        "line": 4
+    },
+    {
+        "name": "value_bit_offset",
+        "source": "cases/value_bit_offset.bgn",
+        "tool": "src2json",
+        "message": "input.bit_offset cannot be used in a value of a field",
+        "line": 4
+    },
+    {
+        "name": "value_remain",
+        "source": "cases/value_remain.bgn",
+        "tool": "src2json",
+        "message": "input.remain cannot be used in a value of a field",
+        "line": 4
+    },
+    {
+        "name": "value_get",
+        "source": "cases/value_get.bgn",
+        "tool": "src2json",
+        "message": "input.get cannot be used in a value of a field",
+        "line": 4
+    },
+    {
+        "name": "value_peek",
+        "source": "cases/value_peek.bgn",
+        "tool": "src2json",
+        "message": "input.peek cannot be used in a value of a field",
+        "line": 4
+    },
+    {
+        "name": "value_config",
+        "source": "cases/value_config.bgn",
+        "tool": "src2json",
+        "message": "config.endian.big cannot be used in a value of a field",
+        "line": 4
+    },
+    {
+        "name": "value_offset_in_sum",
+        "source": "cases/value_offset_in_sum.bgn",
+        "tool": "src2json",
+        "message": "input.offset cannot be used in a value of a field",
+        "line": 4
+    },
+    {
+        "name": "value_offset_in_range",
+        "source": "cases/value_offset_in_range.bgn",
+        "tool": "src2json",
+        "message": "input.offset cannot be used in a value of a field",
+        "line": 4
+    },
+    {
+        "name": "value_offset_of_elements",
+        "source": "cases/value_offset_of_elements.bgn",
+        "tool": "src2json",
+        "message": "input.offset cannot be used in a value of a field",
+        "line": 4
+    },
+    {
+        "name": "value_of_unknown_name",
+        "source": "cases/value_of_unknown_name.bgn",
+        "tool": "src2json",
+        "message": "the type of this value of a field is not decided",
+        "line": 4
+    },
+    {
+        "name": "value_offset_in_cast",
+        "source": "cases/value_offset_in_cast.bgn",
+        "tool": "ebmgen",
+        "message": "input.offset in the arguments of a field is not supported",
+        "line": 4
+    },
+    {
+        "name": "subrange_of_remain",
+        "source": "cases/subrange_of_remain.bgn",
+        "tool": "ebmgen",
+        "message": "input.remain in the arguments of a field is not supported",
+        "line": 4
+    },
+    {
+        "name": "subrange_at_input_offset",
+        "source": "cases/subrange_at_input_offset.bgn",
+        "tool": "ebmgen",
+        "message": "input.offset in the arguments of a field is not supported",
+        "line": 4
     }
 ]
