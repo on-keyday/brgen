@@ -366,16 +366,9 @@ DEFINE_VISITOR(entry_before) {
             return w;
         }
         // The public form of decode and encode: a string in, a string out
-        if (auto decode_fn_ = ctx.struct_decl.decode_fn(); decode_fn_ && !is_nil(*decode_fn_)) {
-            // The function that gives the state variables their first values, if there is one
-            auto decode_fn = decode_fn_;
-            MAYBE(impl, ctx.get_field<"func_decl">(*decode_fn));
-            if (auto wrapper = impl.wrapper_function(); wrapper && !is_nil(*wrapper)) {
-                decode_fn = wrapper;
-            }
-            MAYBE(decl, ctx.get_field<"func_decl">(*decode_fn));
-            MAYBE(params, collect_func_param_names(ctx, decl));
-            const bool more = params.params.size() > 1;
+        MAYBE(entries, public_codec_entries(ctx));
+        if (auto& decode = entries.decode) {
+            const bool more = !decode->extra_params.empty();
             w.writeln();
             ctx.config().has_decode = true;  // the head of the file says what the arguments of decode are
             w.writeln("function ", name, ".decode(data, pos", more ? ", ..." : "", ")");
@@ -383,27 +376,19 @@ DEFINE_VISITOR(entry_before) {
                 auto scope = w.indent_scope();
                 w.writeln("local r = _bgn.reader(data, pos)");
                 w.writeln("local self = ", name, ".new()");
-                w.writeln("self:", ctx.identifier(*decode_fn), "(r", more ? ", ..." : "", ")");
+                w.writeln("self:", ctx.identifier(decode->fn), "(r", more ? ", ..." : "", ")");
                 w.writeln("return self, r.pos + 1");
             }
             w.writeln("end");
         }
-        if (auto encode_fn_ = ctx.struct_decl.encode_fn(); encode_fn_ && !is_nil(*encode_fn_)) {
-            // The function that gives the state variables their first values, if there is one
-            auto encode_fn = encode_fn_;
-            MAYBE(impl, ctx.get_field<"func_decl">(*encode_fn));
-            if (auto wrapper = impl.wrapper_function(); wrapper && !is_nil(*wrapper)) {
-                encode_fn = wrapper;
-            }
-            MAYBE(decl, ctx.get_field<"func_decl">(*encode_fn));
-            MAYBE(params, collect_func_param_names(ctx, decl));
-            const bool more = params.params.size() > 1;
+        if (auto& encode = entries.encode) {
+            const bool more = !encode->extra_params.empty();
             w.writeln();
             w.writeln("function ", name, ":encode(", more ? "..." : "", ")");
             {
                 auto scope = w.indent_scope();
                 w.writeln("local w = _bgn.writer()");
-                w.writeln("self:", ctx.identifier(*encode_fn), "(w", more ? ", ..." : "", ")");
+                w.writeln("self:", ctx.identifier(encode->fn), "(w", more ? ", ..." : "", ")");
                 w.writeln("return w:result()");
             }
             w.writeln("end");

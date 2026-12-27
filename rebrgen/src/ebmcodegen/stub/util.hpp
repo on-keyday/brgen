@@ -1700,6 +1700,63 @@ namespace ebmcodegen::util {
         return names;
     }
 
+    // The function that a public decode or encode of a format (bytes in, an object out, and back)
+    // calls: the wrapper that gives the state variables their first values, if there is one, and
+    // the parameters after its reader or writer (the state variables).
+    struct PublicCodecEntry {
+        ebm::StatementRef fn;
+        std::vector<ebm::StatementRef> extra_params;
+    };
+
+    struct PublicCodecEntries {
+        std::optional<PublicCodecEntry> decode;
+        std::optional<PublicCodecEntry> encode;
+    };
+
+    // The public decode and encode of the format of a STRUCT_DECL (ctx), each if the format has
+    // one. A member of a union field (has_related_variant) is left to the caller.
+    ebmgen::expected<PublicCodecEntries> public_codec_entries(auto&& ctx) {
+        PublicCodecEntries entries;
+        auto entry_of = [&](auto fn_) -> ebmgen::expected<std::optional<PublicCodecEntry>> {
+            if (!fn_ || is_nil(*fn_)) {
+                return std::nullopt;
+            }
+            auto fn = fn_;
+            MAYBE(impl, ctx.template get_field<"func_decl">(*fn));
+            if (auto wrapper = impl.wrapper_function(); wrapper && !is_nil(*wrapper)) {
+                fn = wrapper;
+            }
+            MAYBE(decl, ctx.template get_field<"func_decl">(*fn));
+            PublicCodecEntry entry{.fn = *fn};
+            bool first = true;
+            for (auto& p : decl.params.container) {
+                if (first) {
+                    first = false;
+                    continue;
+                }
+                entry.extra_params.push_back(p);
+            }
+            return entry;
+        };
+        MAYBE(decode, entry_of(ctx.struct_decl.decode_fn()));
+        MAYBE(encode, entry_of(ctx.struct_decl.encode_fn()));
+        entries.decode = std::move(decode);
+        entries.encode = std::move(encode);
+        return entries;
+    }
+
+    // The extra parameters of a PublicCodecEntry as written by the language (", a: T, b: U") and
+    // as the arguments of the call (", a, b")
+    ebmgen::expected<std::pair<std::string, std::string>> public_codec_extra_params(auto&& ctx, const PublicCodecEntry& entry) {
+        std::string params, args;
+        for (auto& p : entry.extra_params) {
+            MAYBE(param, ctx.visit(p));
+            params += ", " + param.to_string();
+            args += ", " + std::string(ctx.identifier(p));
+        }
+        return std::make_pair(params, args);
+    }
+
     // parent_struct != parent_format: the property lives on an anon inner
     // variant-arm struct while its accessor is emitted onto the outer format
     // (see collect_anon_inner_descendants / emit_anon_inner_properties).

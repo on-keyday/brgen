@@ -486,55 +486,29 @@ DEFINE_VISITOR(entry_before) {
             w.writeln("public init() {}");
             if (!ctx.struct_decl.has_related_variant()) {
                 // The public form of decode and encode: an array of bytes in, one out
-                auto extra_params = [&](const ebm::FunctionDecl& decl) -> expected<std::pair<std::string, std::string>> {
-                    std::string params, args;
-                    bool first = true;
-                    for (auto& p : decl.params.container) {
-                        if (first) {
-                            first = false;
-                            continue;
-                        }
-                        MAYBE(param, ctx.visit(p));
-                        params += ", " + param.to_string();
-                        args += ", " + std::string(ctx.identifier(p));
-                    }
-                    return std::make_pair(params, args);
-                };
-                if (auto decode_fn_ = ctx.struct_decl.decode_fn(); decode_fn_ && !is_nil(*decode_fn_)) {
-                    // The function that gives the state variables their first values, if there is one
-                    auto decode_fn = decode_fn_;
-                    MAYBE(impl, ctx.get_field<"func_decl">(*decode_fn));
-                    if (auto wrapper = impl.wrapper_function(); wrapper && !is_nil(*wrapper)) {
-                        decode_fn = wrapper;
-                    }
-                    MAYBE(decl, ctx.get_field<"func_decl">(*decode_fn));
-                    MAYBE(extra, extra_params(decl));
+                MAYBE(entries, public_codec_entries(ctx));
+                if (auto& decode = entries.decode) {
+                    MAYBE(extra, public_codec_extra_params(ctx, *decode));
                     w.writeln();
-                ctx.config().has_decode = true;  // the head of the file says what the arguments of decode are
+                    ctx.config().has_decode = true;  // the head of the file says what the arguments of decode are
                     w.writeln("public static func decode(_ data: [UInt8], at offset: Int = 0", extra.first, ") throws -> (value: ", name, ", next: Int) {");
                     {
                         auto scope2 = w.indent_scope();
                         w.writeln("let r = try BgnReader(data, offset)");
                         w.writeln("let obj = ", name, "()");
-                        w.writeln("try obj.", ctx.identifier(*decode_fn), "(r", extra.second, ")");
+                        w.writeln("try obj.", ctx.identifier(decode->fn), "(r", extra.second, ")");
                         w.writeln("return (obj, r.pos)");
                     }
                     w.writeln("}");
                 }
-                if (auto encode_fn_ = ctx.struct_decl.encode_fn(); encode_fn_ && !is_nil(*encode_fn_)) {
-                    auto encode_fn = encode_fn_;
-                    MAYBE(impl, ctx.get_field<"func_decl">(*encode_fn));
-                    if (auto wrapper = impl.wrapper_function(); wrapper && !is_nil(*wrapper)) {
-                        encode_fn = wrapper;
-                    }
-                    MAYBE(decl, ctx.get_field<"func_decl">(*encode_fn));
-                    MAYBE(extra, extra_params(decl));
+                if (auto& encode = entries.encode) {
+                    MAYBE(extra, public_codec_extra_params(ctx, *encode));
                     w.writeln();
                     w.writeln("public func encode(", extra.first.empty() ? "" : extra.first.substr(2), ") throws -> [UInt8] {");
                     {
                         auto scope2 = w.indent_scope();
                         w.writeln("let w = BgnWriter()");
-                        w.writeln("try self.", ctx.identifier(*encode_fn), "(w", extra.second, ")");
+                        w.writeln("try self.", ctx.identifier(encode->fn), "(w", extra.second, ")");
                         w.writeln("return w.data");
                     }
                     w.writeln("}");
