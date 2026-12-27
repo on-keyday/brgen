@@ -13874,5 +13874,53 @@
         "source": "$WORK_DIR/../example/qcow2.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "safetensor_empty",
+        "binary": "$WORK_DIR/test/binary_data/safetensor/safetensor_empty.dat",
+        "format_name": "SafeTensor",
+        "source": "$WORK_DIR/../example/safetensor.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "safetensor_tensor",
+        "binary": "$WORK_DIR/test/binary_data/safetensor/safetensor_tensor.dat",
+        "format_name": "SafeTensor",
+        "source": "$WORK_DIR/../example/safetensor.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "safetensor_wrong_start",
+        "binary": "$WORK_DIR/test/binary_data/safetensor/safetensor_wrong_start.dat",
+        "format_name": "SafeTensor",
+        "source": "$WORK_DIR/../example/safetensor.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "safetensor_wrong_utf8",
+        "binary": "$WORK_DIR/test/binary_data/safetensor/safetensor_wrong_utf8.dat",
+        "format_name": "SafeTensor",
+        "source": "$WORK_DIR/../example/safetensor.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "safetensor_wrong_no_header",
+        "binary": "$WORK_DIR/test/binary_data/safetensor/safetensor_wrong_no_header.dat",
+        "format_name": "SafeTensor",
+        "source": "$WORK_DIR/../example/safetensor.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "safetensor_wrong_length",
+        "binary": "$WORK_DIR/test/binary_data/safetensor/safetensor_wrong_length.dat",
+        "format_name": "SafeTensor",
+        "source": "$WORK_DIR/../example/safetensor.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]
