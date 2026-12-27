@@ -13,6 +13,48 @@ import unictest_compile
 import unictest_report
 
 
+# tokio with the features that the async code needs. It is built once for a run (build_tokio):
+# built for each format, it took most of the time of the async option sets.
+TOKIO_DEPENDENCY = 'tokio = { version = "1", default-features = false, features = ["rt", "macros", "io-util"] }\n'
+# the flags that cargo gives rustc for a crate of this project (the dev profile)
+RUSTC_FLAGS = ["--crate-name", "test_runner", "--edition=2021", "-C", "embed-bitcode=no", "-C", "debuginfo=2"]
+
+
+def build_tokio(deps_dir: pathlib.Path):
+    """Build tokio in deps_dir once; give the arguments of rustc that link it, or the failed build."""
+
+    def compile_deps(deps_dir: pathlib.Path) -> subprocess.CompletedProcess:
+        (deps_dir / "src").mkdir()
+        (deps_dir / "src" / "lib.rs").write_text("", encoding="utf-8")
+        (deps_dir / "Cargo.toml").write_text(
+            '[package]\nname = "tokio_deps"\nversion = "0.1.0"\nedition = "2021"\n\n[dependencies]\n' + TOKIO_DEPENDENCY,
+            encoding="utf-8",
+        )
+        # the messages for a reader go to stderr, the artifacts as JSON to stdout
+        result = subprocess.run(
+            ["cargo", "build", "--color=never", "--message-format=json-render-diagnostics"],
+            cwd=deps_dir,
+            capture_output=True,
+            text=True,
+            env={**os.environ, "CARGO_INCREMENTAL": "0"},
+        )
+        rlib = None
+        for line in (result.stdout or "").splitlines():
+            if not line.startswith("{"):
+                continue
+            message = json.loads(line)
+            if message.get("reason") == "compiler-artifact" and message["target"]["name"] == "tokio":
+                rlib = next((f for f in message["filenames"] if f.endswith(".rlib")), None)
+        if result.returncode == 0 and rlib is None:
+            return subprocess.CompletedProcess(result.args, 1, "", "no rlib of tokio in the output of cargo\n" + (result.stderr or ""))
+        return subprocess.CompletedProcess(result.args, result.returncode, rlib or "", result.stderr or "")
+
+    result = unictest_compile.compile_once(deps_dir, compile_deps)
+    if result.returncode != 0:
+        return result
+    return ["-L", f"dependency={deps_dir / 'target' / 'debug' / 'deps'}", "--extern", f"tokio={result.stdout}"]
+
+
 def main():
     TEST_TARGET_FILE = sys.argv[1]
     INPUT_FILE = sys.argv[2]
@@ -50,9 +92,7 @@ edition = "2021"
         # Minimal features only: current-thread runtime + macros + async io
         # traits. Avoids tokio's networking stack (mio/WinSock) which is heavy
         # to compile and unnecessary for byte-buffer round-trip tests.
-        cargo_toml += (
-            'tokio = { version = "1", default-features = false, features = ["rt", "macros", "io-util"] }\n'
-        )
+        cargo_toml += TOKIO_DEPENDENCY
 
     # Create main.rs to run the test
     # For zero-copy option-set: use decode_direct(&data, &mut offset) against the raw slice.
@@ -216,6 +256,8 @@ ACCESSOR_BRANCH
 
         def build(source):
             (src_dir / "main.rs").write_text(source, encoding="utf-8")
+            if is_async:
+                return build_with_rustc()
             return subprocess.run(
                 ["cargo", "build", "--color=never"],
                 cwd=proj_dir,
@@ -223,6 +265,24 @@ ACCESSOR_BRANCH
                 text=True,
                 # nothing is built twice here, and the incremental data is large
                 env={**os.environ, "CARGO_INCREMENTAL": "0"},
+            )
+
+        def build_with_rustc():
+            # rustc as cargo calls it, with the tokio of the run (build_tokio)
+            tokio = build_tokio(target_file.parent.parent / "rust_tokio_deps")
+            if isinstance(tokio, subprocess.CompletedProcess):
+                return tokio
+            os.makedirs(proj_dir / "target" / "debug", exist_ok=True)
+            lib = subprocess.run(
+                ["rustc", *RUSTC_FLAGS, "src/lib.rs", "--crate-type", "lib", "--out-dir", "target", *tokio],
+                cwd=proj_dir, capture_output=True, text=True,
+            )
+            if lib.returncode != 0:
+                return lib
+            return subprocess.run(
+                ["rustc", *RUSTC_FLAGS, "src/main.rs", "--crate-type", "bin", "-o", f"target/debug/{executable_path.name}",
+                 *tokio, "--extern", "test_runner=target/libtest_runner.rlib"],
+                cwd=proj_dir, capture_output=True, text=True,
             )
 
         if accessor_branch:
