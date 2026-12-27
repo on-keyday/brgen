@@ -110,6 +110,12 @@ namespace ebm2c {
         return nullptr;
     }
 
+    // A state is passed as a pointer.
+    bool is_state_param(auto&& ctx, auto expr) {
+        auto param = ebmgen::access_field<"body.id.param_decl">(get_visitor(ctx).module_, expr);
+        return param && (param->is_state_variable() || param->is_runtime_state());
+    }
+
     bool is_optionalized_pointer_element(auto&& ctx, ebm::TypeRef pointee_ref) {
         ebmgen::MappingTable& mapping = get_visitor(ctx).module_;
         auto pointee_type = mapping.get_type(pointee_ref);

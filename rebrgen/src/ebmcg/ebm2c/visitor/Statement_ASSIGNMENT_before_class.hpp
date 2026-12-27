@@ -44,7 +44,7 @@ DEFINE_VISITOR(Statement_ASSIGNMENT_before) {
             "{}_set_{}",
             parent_ident,
             member_ident);
-        w.writeln(setter_func_name, "(&", base_, ", ", value.to_writer(), ");");
+        w.writeln(setter_func_name, is_state_param(ctx, base) ? "(" : "(&", base_, ", ", value.to_writer(), ");");
         return w;
     }
     // C has no value of an array or a union to assign: the initial value is all zero
