@@ -897,8 +897,8 @@ DEFINE_VISITOR(entry_before) {
                 // e.g. a `const x = ...` or an arithmetic operand does not provide
                 return CODE("@as(", target_type.to_writer(), ", @bitCast(", source_expr.to_writer(), "))");
             case ebm::CastType::BOOL_TO_INT:
-                // Zig: @intFromBool(expr)
-                return CODE("@intFromBool(", source_expr.to_writer(), ")");
+                // @intFromBool gives a u1, which e.g. a shift does not widen
+                return CODE("@as(", target_type.to_writer(), ", @intFromBool(", source_expr.to_writer(), "))");
             case ebm::CastType::INT_TO_BOOL:
                 // Zig: expr != 0
                 return CODE("(", source_expr.to_writer(), " != 0)");

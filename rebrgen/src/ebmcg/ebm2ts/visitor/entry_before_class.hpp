@@ -1759,6 +1759,11 @@ DEFINE_VISITOR(entry_before) {
                 return unexpect_error("unsupported cast of a format to an integer or enum: the format has no function that converts it");
             }
         }
+        if (target_int && tctx.is(ebm::TypeKind::BOOL, source_type)) {
+            MAYBE(value, tctx.visit(src_expr_id));
+            const bool to_bigint = use_bigint && ts_is_bigint_type(tctx, tctx.type);
+            return CODE("(", value.to_writer(), to_bigint ? " ? 1n : 0n)" : " ? 1 : 0)");
+        }
         auto source_int = ts_int_info(tctx, source_type);
         if (!source_int && target_int && target_int->bits <= 32 && tctx.is(ebm::TypeKind::USIZE, source_type)) {
             source_int = TsIntInfo{.is_signed = false, .bits = 64};

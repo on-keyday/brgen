@@ -15394,5 +15394,29 @@
         "source": "$WORK_DIR/src/test/recursive_member.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "bool_to_int_large",
+        "binary": "$WORK_DIR/test/binary_data/bool_to_int/large.dat",
+        "format_name": "BoolToInt",
+        "source": "$WORK_DIR/src/test/bool_to_int.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "bool_to_int_small",
+        "binary": "$WORK_DIR/test/binary_data/bool_to_int/small.dat",
+        "format_name": "BoolToInt",
+        "source": "$WORK_DIR/src/test/bool_to_int.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "bool_to_int_wrong",
+        "binary": "$WORK_DIR/test/binary_data/bool_to_int/wrong.dat",
+        "format_name": "BoolToInt",
+        "source": "$WORK_DIR/src/test/bool_to_int.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]
