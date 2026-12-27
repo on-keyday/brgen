@@ -45,6 +45,8 @@ DEFINE_VISITOR(entry_before) {
         }
         config.declared_names[scope].insert(std::string(ctx.identifier(stmt.id)));
     }
+    // every file starts with `const std = @import("std");`
+    config.declared_names[0].insert("std");
 
     // === Scalar configuration fields ===
 
