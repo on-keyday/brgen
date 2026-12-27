@@ -1,0 +1,5 @@
+# k is always a u8.
+format AvailableOtherTypeField:
+    k :u8
+    if available(k, i8):
+        y :u8

@@ -2047,6 +2047,55 @@ namespace ebmgen {
         return joined;
     }
 
+    // Whether the types are the same as written: also the sign and the byte order. This is the rule
+    // of nast (`equivalent`); ast::tool::equal_type takes i8 and u8, or ul16 and u16, as the same.
+    static bool same_written_type(std::shared_ptr<ast::Type> a, std::shared_ptr<ast::Type> b) {
+        auto unwrap = [](std::shared_ptr<ast::Type> t) {
+            while (auto ident = ast::as<ast::IdentType>(t)) {
+                auto base = ident->base.lock();
+                if (!base) {
+                    break;
+                }
+                t = base;
+            }
+            return t;
+        };
+        a = unwrap(a);
+        b = unwrap(b);
+        if (!a || !b || a->node_type != b->node_type) {
+            return false;
+        }
+        if (a == b) {
+            return true;
+        }
+        if (auto x = ast::as<ast::IntType>(a)) {
+            auto y = ast::as<ast::IntType>(b);
+            return x->bit_size == y->bit_size && x->is_signed == y->is_signed && x->endian == y->endian;
+        }
+        if (auto x = ast::as<ast::FloatType>(a)) {
+            auto y = ast::as<ast::FloatType>(b);
+            return x->bit_size == y->bit_size && x->endian == y->endian;
+        }
+        if (auto x = ast::as<ast::EnumType>(a)) {
+            return x->base.lock() == ast::as<ast::EnumType>(b)->base.lock();
+        }
+        if (auto x = ast::as<ast::ArrayType>(a)) {
+            auto y = ast::as<ast::ArrayType>(b);
+            if (!same_written_type(x->element_type, y->element_type)) {
+                return false;
+            }
+            if (x->length_value || y->length_value) {
+                return x->length_value == y->length_value;
+            }
+            auto to_the_end = [](const std::shared_ptr<ast::Expr>& length) {
+                auto range = ast::as<ast::Range>(strip_paren(length));
+                return range && !range->start && !range->end;
+            };
+            return (to_the_end(x->length) && to_the_end(y->length)) || same_ast(x->length, y->length);
+        }
+        return ast::as<ast::BoolType>(a) != nullptr;
+    }
+
     expected<void> ExpressionConverter::convert_expr_impl(const std::shared_ptr<ast::Available>& node, ebm::ExpressionBody& body) {
         body.kind = ebm::ExpressionKind::AVAILABLE;
         // Look at the AST shape BEFORE EBM conversion: bare `available(field)`
@@ -2083,6 +2132,12 @@ namespace ebmgen {
                 }
             }
         }
+        // The answer would always be false, so it is a mistake
+        auto no_such_type = [&]() {
+            return unexpect_error("{}:{}: available(...) asks for a type that the field never has; write the type as it is in the declaration, with its sign and byte order",
+                                  ctx.state().get_source_file(node->loc.file), node->loc.line);
+        };
+        bool found_type = false;
         EBMU_BOOL_TYPE(bool_type);
         EBM_BOOL_LITERAL(true_, true);
         EBM_BOOL_LITERAL(false_, false);
@@ -2114,7 +2169,11 @@ namespace ebmgen {
                     }
                     auto then = false_;
                     if (auto field = ast::as<ast::Field>(c->field.lock())) {
-                        then = true_;
+                        // `available(x, u8)` asks for the branches where x is a u8
+                        if (!node->expected_type || same_written_type(field->field_type, node->expected_type)) {
+                            then = true_;
+                            found_type = true;
+                        }
                         if (ast::as<ast::UnionType>(field->field_type)) {
                             MAYBE(nested_expr, lower_union(ast::cast_to<ast::UnionType>(field->field_type)));
                             then = nested_expr;
@@ -2143,8 +2202,14 @@ namespace ebmgen {
             else {
                 MAYBE_VOID(ok, make_lowered_expr());
             }
+            if (node->expected_type && !found_type) {
+                return no_such_type();
+            }
         }
         else {
+            if (node->expected_type && !same_written_type(node->target->expr_type, node->expected_type)) {
+                return no_such_type();
+            }
             EBM_BOOL_LITERAL(result, true);
             body.lowered_expr(ebm::LoweredExpressionRef{result});
         }

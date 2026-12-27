@@ -9986,5 +9986,141 @@
         "source": "$WORK_DIR/../example/mpls.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "available_type_u8",
+        "binary": "$WORK_DIR/test/binary_data/available_type/available_type_u8.dat",
+        "format_name": "AvailableType",
+        "source": "$WORK_DIR/src/test/available_type.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "available_type_u16",
+        "binary": "$WORK_DIR/test/binary_data/available_type/available_type_u16.dat",
+        "format_name": "AvailableType",
+        "source": "$WORK_DIR/src/test/available_type.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "available_type_second_u8",
+        "binary": "$WORK_DIR/test/binary_data/available_type/available_type_second_u8.dat",
+        "format_name": "AvailableType",
+        "source": "$WORK_DIR/src/test/available_type.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "available_type_struct",
+        "binary": "$WORK_DIR/test/binary_data/available_type/available_type_struct.dat",
+        "format_name": "AvailableType",
+        "source": "$WORK_DIR/src/test/available_type.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "available_type_enum",
+        "binary": "$WORK_DIR/test/binary_data/available_type/available_type_enum.dat",
+        "format_name": "AvailableType",
+        "source": "$WORK_DIR/src/test/available_type.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "available_type_ul16",
+        "binary": "$WORK_DIR/test/binary_data/available_type/available_type_ul16.dat",
+        "format_name": "AvailableType",
+        "source": "$WORK_DIR/src/test/available_type.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "available_type_i8",
+        "binary": "$WORK_DIR/test/binary_data/available_type/available_type_i8.dat",
+        "format_name": "AvailableType",
+        "source": "$WORK_DIR/src/test/available_type.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "available_type_no_field",
+        "binary": "$WORK_DIR/test/binary_data/available_type/available_type_no_field.dat",
+        "format_name": "AvailableType",
+        "source": "$WORK_DIR/src/test/available_type.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "available_type_u32",
+        "binary": "$WORK_DIR/test/binary_data/available_type/available_type_u32.dat",
+        "format_name": "AvailableType",
+        "source": "$WORK_DIR/src/test/available_type.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "available_type_nested_u8",
+        "binary": "$WORK_DIR/test/binary_data/available_type/available_type_nested_u8.dat",
+        "format_name": "AvailableTypeNested",
+        "source": "$WORK_DIR/src/test/available_type.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "available_type_outside_u8",
+        "binary": "$WORK_DIR/test/binary_data/available_type/available_type_outside_u8.dat",
+        "format_name": "AvailableTypeOutside",
+        "source": "$WORK_DIR/src/test/available_type.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "available_type_nested_u16",
+        "binary": "$WORK_DIR/test/binary_data/available_type/available_type_nested_u16.dat",
+        "format_name": "AvailableTypeNested",
+        "source": "$WORK_DIR/src/test/available_type.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "available_type_outside_u16",
+        "binary": "$WORK_DIR/test/binary_data/available_type/available_type_outside_u16.dat",
+        "format_name": "AvailableTypeOutside",
+        "source": "$WORK_DIR/src/test/available_type.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "available_type_nested_absent",
+        "binary": "$WORK_DIR/test/binary_data/available_type/available_type_nested_absent.dat",
+        "format_name": "AvailableTypeNested",
+        "source": "$WORK_DIR/src/test/available_type.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "available_type_outside_absent",
+        "binary": "$WORK_DIR/test/binary_data/available_type/available_type_outside_absent.dat",
+        "format_name": "AvailableTypeOutside",
+        "source": "$WORK_DIR/src/test/available_type.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "available_type_nested_else",
+        "binary": "$WORK_DIR/test/binary_data/available_type/available_type_nested_else.dat",
+        "format_name": "AvailableTypeNested",
+        "source": "$WORK_DIR/src/test/available_type.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "available_type_outside_else",
+        "binary": "$WORK_DIR/test/binary_data/available_type/available_type_outside_else.dat",
+        "format_name": "AvailableTypeOutside",
+        "source": "$WORK_DIR/src/test/available_type.bgn",
+        "failure_case": false,
+        "hex": true
     }
 ]

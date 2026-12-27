@@ -239,5 +239,19 @@
         "tool": "ebmgen",
         "message": "the comparison of a signed and an unsigned 64 bit integer uses the signed one twice",
         "line": 9
+    },
+    {
+        "name": "available_other_type",
+        "source": "cases/available_other_type.bgn",
+        "tool": "ebmgen",
+        "message": "asks for a type that the field never has",
+        "line": 7
+    },
+    {
+        "name": "available_other_type_field",
+        "source": "cases/available_other_type_field.bgn",
+        "tool": "ebmgen",
+        "message": "asks for a type that the field never has",
+        "line": 4
     }
 ]
