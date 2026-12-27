@@ -23,7 +23,7 @@ enum SizeOfListElement:
 format ListPointer:
     config.type = u64
     magic :u2(1)
-    offset :u30
+    offset :i30
     sizeOfElement :SizeOfListElement
     # if sizeOfElemet == SizeOfListElement.composite
     # then sizeOfList is the word count in list
