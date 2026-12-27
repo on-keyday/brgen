@@ -22,7 +22,7 @@ format KnownTailMany:
     kind :u8
     kind != 0
     numbers :[words]u32
-    rest :[(bytes + 1) * 2]u8
+    rest :[(u16(bytes) + 1) * 2]u8
 
 # a length that an input can make longer than everything
 format KnownTailWide:
