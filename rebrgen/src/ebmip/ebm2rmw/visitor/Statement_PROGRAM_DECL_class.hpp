@@ -261,6 +261,7 @@ namespace ebm2rmw {
         auto decode_params = build_state_params(ctx, runtime, decl, true);
         runtime.input = futils::view::rvec(file.data(), file.size());
         runtime.input_pos = 0;
+        runtime.input_base = 0;
         MAYBE_VOID(_, runtime.interpret(ictx, entry_stmt_id, decode_params));
         return {};
     }

@@ -256,6 +256,14 @@
         "hex": true
     },
     {
+        "name": "subrange_align_in_nested",
+        "binary": "$WORK_DIR/test/binary_data/subrange_align_in_nested.dat",
+        "format_name": "AlignInNested",
+        "source": "$WORK_DIR/src/test/subrange_align.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
         "name": "signed_bytes_test",
         "binary": "$WORK_DIR/test/binary_data/signed_bytes.dat",
         "format_name": "SignedBytes",

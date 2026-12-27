@@ -283,6 +283,7 @@ namespace ebm2rmw {
     struct SubInputContext {
         futils::view::rvec saved_input;
         size_t saved_input_pos;
+        size_t saved_input_base;
         size_t advance_length;  // bytes to advance parent input_pos on pop (0 = no advance, for seek variants)
     };
 
@@ -295,6 +296,7 @@ namespace ebm2rmw {
     struct RuntimeEnv {
         futils::view::rvec input;
         size_t input_pos = 0;
+        size_t input_base = 0;  // where input starts in the whole input: not 0 in a subrange
         std::vector<std::uint8_t> output_buf;
         std::vector<SubInputContext> sub_input_stack;
         std::vector<SubOutputContext> sub_output_stack;
@@ -910,7 +912,8 @@ namespace ebm2rmw {
                         if (sub.size() < length) {
                             return ebmgen::unexpect_error("PUSH_SUB_INPUT: need {} bytes but only {} available", length, sub.size());
                         }
-                        sub_input_stack.push_back({input, input_pos, length});
+                        sub_input_stack.push_back({input, input_pos, input_base, length});
+                        input_base += input_pos;
                         input = sub;
                         input_pos = 0;
                         break;
@@ -921,6 +924,7 @@ namespace ebm2rmw {
                         }
                         auto& saved = sub_input_stack.back();
                         input = saved.saved_input;
+                        input_base = saved.saved_input_base;
                         input_pos = saved.saved_input_pos + saved.advance_length;
                         sub_input_stack.pop_back();
                         break;
@@ -943,7 +947,8 @@ namespace ebm2rmw {
                         if (sub.size() < length) {
                             return ebmgen::unexpect_error("PUSH_SEEK_SUB_INPUT: need {} bytes at offset {} but only {} available", length, offset, sub.size());
                         }
-                        sub_input_stack.push_back({input, input_pos, 0});
+                        sub_input_stack.push_back({input, input_pos, input_base, 0});
+                        input_base += offset;
                         input = sub;
                         input_pos = 0;
                         break;
@@ -954,6 +959,7 @@ namespace ebm2rmw {
                         }
                         auto& saved = sub_input_stack.back();
                         input = saved.saved_input;
+                        input_base = saved.saved_input_base;
                         input_pos = saved.saved_input_pos;
                         sub_input_stack.pop_back();
                         break;
@@ -1231,7 +1237,7 @@ namespace ebm2rmw {
                         break;
                     }
                     case ebm::OpCode::GET_OFFSET: {
-                        stack_push(Value{static_cast<std::uint64_t>(is_encoding ? output_buf.size() : input_pos)});
+                        stack_push(Value{static_cast<std::uint64_t>(is_encoding ? output_buf.size() : input_base + input_pos)});
                         break;
                     }
                     case ebm::OpCode::READ_BYTE: {

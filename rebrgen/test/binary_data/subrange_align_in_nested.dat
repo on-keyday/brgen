@@ -1,0 +1,2 @@
+# the inner subrange starts at 3: 1 byte of padding, then the value
+04 aa 02 00 55

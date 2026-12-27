@@ -8,3 +8,17 @@ format EdgeCase:
 
 format Inner:
     align :[..]u8(input.align = 32)
+
+# The position counts from the start of the whole input, also two subranges deep
+format AlignInNested:
+    len :u8
+    middle :AlignInMiddle(input = input.subrange(len))
+
+format AlignInMiddle:
+    head :u8
+    len :u8
+    inner :ValueAfterAlign(input = input.subrange(len))
+
+format ValueAfterAlign:
+    align :[..]u8(input.align = 32)
+    value :u8(0x55)
