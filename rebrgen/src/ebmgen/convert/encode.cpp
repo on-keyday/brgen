@@ -6,6 +6,8 @@
 #include "core/ast/ast.h"
 #include "core/ast/node/statement.h"
 #include "core/ast/node/type.h"
+#include "core/ast/traverse.h"
+#include <functional>
 #include "ebm/extended_binary_module.hpp"
 #include "ebmgen/common.hpp"
 #include "float.hpp"
@@ -13,6 +15,48 @@
 #include <fnet/util/base64.h>
 
 namespace ebmgen {
+    // The length of a vector field read through a member of a union (`data :[inner.n]u8` where
+    // inner is in an `if`): the setter of the vector writes the length there, and the data may
+    // not have that member. Record whether it has, for the setter to refuse the value then.
+    static expected<void> record_length_availability(ConverterContext& ctx, const std::shared_ptr<ast::Expr>& length, ebm::StatementRef field) {
+        if (is_nil(field)) {
+            return {};
+        }
+        std::vector<std::shared_ptr<ast::Expr>> members;
+        std::function<void(const std::shared_ptr<ast::Node>&)> walk = [&](const std::shared_ptr<ast::Node>& n) {
+            if (!n || ast::as<ast::Type>(n)) {
+                return;
+            }
+            if (auto e = ast::as<ast::Expr>(n); e && (ast::as<ast::Ident>(n) || ast::as<ast::MemberAccess>(n)) && ast::as<ast::UnionType>(e->expr_type)) {
+                members.push_back(ast::cast_to<ast::Expr>(n));
+            }
+            ast::traverse(n, [&](auto&& child) { walk(child); });
+        };
+        walk(length);
+        if (members.empty()) {
+            return {};
+        }
+        const auto _suppress = ctx.state().suppress_guards();
+        EBMU_BOOL_TYPE(bool_type);
+        ebm::ExpressionRef all;
+        for (auto& m : members) {
+            auto available = std::make_shared<ast::Available>();
+            available->loc = m->loc;
+            available->target = m;
+            available->expr_type = std::make_shared<ast::BoolType>(m->loc);
+            EBMA_CONVERT_EXPRESSION(cond, available);
+            if (is_nil(all)) {
+                all = cond;
+            }
+            else {
+                EBM_BINARY_OP(both, ebm::BinaryOp::logical_and, bool_type, all, cond);
+                all = both;
+            }
+        }
+        ctx.state().set_length_availability(field, all);
+        return {};
+    }
+
 
     ebm::Size get_size(size_t bit_size) {
         if (bit_size % 8 == 0) {
@@ -259,6 +303,7 @@ namespace ebmgen {
             }
             else {
                 EBMA_CONVERT_EXPRESSION(len_init_raw, aty->length);
+                MAYBE_VOID(avail, record_length_availability(ctx, aty->length, from_weak(io_desc.field)));
                 auto len_body = ctx.repository().get_expression(len_init_raw);
                 if (!len_body) {
                     return unexpect_error("Array length expression is not found");

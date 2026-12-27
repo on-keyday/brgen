@@ -185,7 +185,20 @@ namespace ebmgen {
             EBM_SETTER_STATUS(status, setter_return_type, ebm::SetterStatus::FAILED);
             EBM_RETURN(return_stmt, status, func_ref);
             EBM_IF_STATEMENT(length_check_statement, check_len, return_stmt, {});
-            EBM_LENGTH_CHECK(length_check, ebm::LengthCheckType::SETTER_VECTOR_LENGTH, to_set_len, limit, array_info.array_field_ref, func_ref, length_check_statement);
+            EBM_LENGTH_CHECK(length_check_, ebm::LengthCheckType::SETTER_VECTOR_LENGTH, to_set_len, limit, array_info.array_field_ref, func_ref, length_check_statement);
+            auto length_check = length_check_;
+            // the length is written through a member of a union: the data must have it
+            if (auto avail = ctx.state().get_length_availability(array_info.array_field_ref)) {
+                EBM_UNARY_OP(absent, ebm::UnaryOp::logical_not, bool_type, *avail);
+                EBM_SETTER_STATUS(absent_status, setter_return_type, ebm::SetterStatus::FAILED);
+                EBM_RETURN(absent_return, absent_status, func_ref);
+                EBM_IF_STATEMENT(absent_check, absent, absent_return, {});
+                ebm::Block checks;
+                append(checks, absent_check);
+                append(checks, length_check_);
+                EBM_BLOCK(checks_ref, std::move(checks));
+                length_check = checks_ref;
+            }
             // constructs:
             // length_field = (cast)value.length;
             EBM_CAST(casted_len, array_info.length_type, usize_type, to_set_len);

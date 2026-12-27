@@ -354,6 +354,9 @@ namespace ebmgen {
         const ast::Expr* assign_target = nullptr;
         // a member of a union in the target of a store -> the field of the arm that is written
         std::unordered_map<const ast::Expr*, ebm::ExpressionRef> union_store_fields;
+        // a vector field whose length is read through a member of a union -> whether the data has
+        // that member, for the setter that writes the length
+        std::unordered_map<std::uint64_t, ebm::ExpressionRef> length_availability;
         // `for i in a.length` whose body does not change a: a[i] is inside a
         std::vector<std::pair<std::shared_ptr<ast::Expr>, std::shared_ptr<ast::Expr>>> index_ranges;
         ebm::StatementRef current_function_id;
@@ -930,6 +933,18 @@ namespace ebmgen {
             return futils::helper::defer([this, member]() {
                 union_store_fields.erase(member);
             });
+        }
+
+        void set_length_availability(ebm::StatementRef field, ebm::ExpressionRef cond) {
+            length_availability[get_id(field)] = cond;
+        }
+
+        std::optional<ebm::ExpressionRef> get_length_availability(ebm::StatementRef field) const {
+            auto it = length_availability.find(get_id(field));
+            if (it == length_availability.end()) {
+                return std::nullopt;
+            }
+            return it->second;
         }
 
         std::optional<ebm::ExpressionRef> get_union_store_field(const ast::Expr* e) const {

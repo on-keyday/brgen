@@ -17370,5 +17370,29 @@
         "source": "$WORK_DIR/src/test/input_map.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "union_member_length_first",
+        "binary": "$WORK_DIR/test/binary_data/union_member_length/first.dat",
+        "format_name": "UnionMemberLength",
+        "source": "$WORK_DIR/src/test/union_member_length.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "union_member_length_second",
+        "binary": "$WORK_DIR/test/binary_data/union_member_length/second.dat",
+        "format_name": "UnionMemberLength",
+        "source": "$WORK_DIR/src/test/union_member_length.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "union_member_length_absent",
+        "binary": "$WORK_DIR/test/binary_data/union_member_length/absent.dat",
+        "format_name": "UnionMemberLength",
+        "source": "$WORK_DIR/src/test/union_member_length.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]
