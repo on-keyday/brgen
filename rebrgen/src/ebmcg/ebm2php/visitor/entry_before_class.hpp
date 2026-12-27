@@ -65,6 +65,8 @@ DEFINE_VISITOR(entry_before) {
     config.elif_keyword = "elseif";
     config.conditional_loop_keyword = "while";
     config.endof_statement = ";";
+    // an expression is a statement with `;`
+    config.expression_statement_suffix = ";";
     config.runtime_offset_add_prefix = "$runtime_state->offset += (";
     config.runtime_offset_add_suffix = ");";
     config.endof_struct_definition = "";

@@ -46,6 +46,7 @@ DEFINE_VISITOR(entry_before) {
     config.elif_keyword = "else if";
     config.conditional_loop_keyword = "while";
     config.endof_statement = "";
+    config.expression_statement_multiline_as_is = true;
     config.runtime_offset_add_prefix = "runtime_state.offset += (";
     config.runtime_offset_add_suffix = ")";
     config.endof_struct_definition = "";

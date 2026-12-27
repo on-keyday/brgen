@@ -67,6 +67,13 @@ std::string metadata_comment_suffix = "*/";
 std::string self_value = "this";
 DefaultValueOption default_value_option;
 std::string endof_statement = "";
+// An expression as a statement (Statement_EXPRESSION): the code of a single line is written as
+// expression_statement_prefix, the code and expression_statement_suffix (e.g. "_ = " for Swift, ";"
+// for Dart). If expression_statement_multiline_as_is, the code of more than one line (statements,
+// such as a read or a write written as an expression) is written as it is.
+std::string expression_statement_prefix = "";
+std::string expression_statement_suffix = "";
+bool expression_statement_multiline_as_is = false;
 std::string endof_struct_definition = "";
 // If non-empty, replaces `end_block + endof_struct_definition` when closing a
 // struct body. Lets a backend use a delimiter distinct from the global block
