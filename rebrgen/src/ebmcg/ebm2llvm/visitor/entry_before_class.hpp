@@ -307,15 +307,7 @@ namespace ebm2llvm {
             }
             case ebm::ExpressionKind::INDEX_ACCESS: {
                 MAYBE(base_ptr, eval_lvalue(ctx, *obj.body.base()));
-                std::string idx_val;
-                if (ctx.is(ebm::ExpressionKind::LITERAL_INT, *obj.body.index())) {
-                    MAYBE(literal, ctx.visit(*obj.body.index()));
-                    idx_val = literal.to_string();
-                }
-                else {
-                    MAYBE(extended, eval_expr_i64(ctx, *obj.body.index()));  // getelementptr below takes an i64
-                    idx_val = extended;
-                }
+                MAYBE(idx_val, eval_expr_i64(ctx, *obj.body.index()));
                 MAYBE(base_obj, ctx.get(*obj.body.base()));
                 auto btype = base_obj.body.type;
                 auto bkind = ctx.get_kind(btype);
@@ -400,7 +392,8 @@ namespace ebm2llvm {
         MAYBE(ty, ctx.template get_field<"type">(ref));
         MAYBE(tyr, ctx.visit(ty));
         auto t = tyr.to_string();
-        if (t == "i64") {
+        // a literal has no type of its own in LLVM
+        if (t == "i64" || std::ranges::all_of(v.to_string(), [](char c) { return c >= '0' && c <= '9'; })) {
             return v.to_string();
         }
         if (t.size() < 2 || t[0] != 'i') {
@@ -1816,6 +1809,16 @@ DEFINE_VISITOR(entry_before) {
         }
         MAYBE(left_val, ctx.visit(ctx.left));
         MAYBE(right_val, ctx.visit(ctx.right));
+        MAYBE(minus_one, ebmcodegen::util::remainder_needs_minus_one_case(ctx));
+        if (minus_one) {
+            // the remainder by 1 is 0 too
+            MAYBE(type, ctx.visit(ctx.type));
+            auto is_minus_one = ebm2llvm::next_tmp(ctx);
+            output.get().writeln(is_minus_one, " = icmp eq ", type.to_writer(), " ", right_val.to_writer(), ", -1");
+            auto divisor = ebm2llvm::next_tmp(ctx);
+            output.get().writeln(divisor, " = select i1 ", is_minus_one, ", ", type.to_writer(), " 1, ", type.to_writer(), " ", right_val.to_writer());
+            right_val = Result(divisor);
+        }
         std::string result_reg = ebm2llvm::next_tmp(ctx);
         MAYBE(llvm_op, ebm2llvm::to_llvm_op(ctx));
         output.get().writeln(result_reg, " = ", llvm_op.first, " ", llvm_op.second, " ",
