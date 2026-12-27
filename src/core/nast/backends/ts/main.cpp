@@ -1145,6 +1145,11 @@ namespace {
         }
         if (auto bin = e.as_any<Binary>()) {
             auto br = bin.ref(a);
+            if ((br->op == BinaryOp::div || br->op == BinaryOp::mod) && !backend::codec::float_bits(a, br->left.ref(a)->type)) {
+                if (auto n = const_int(a, tables, strip_paren(a, br->right)); n && n->magnitude == 0) {
+                    return unexpect_loc_error(br->right, "division by zero");
+                }
+            }
             if (br->op == BinaryOp::equal || br->op == BinaryOp::not_equal) {
                 if (auto lowered = lowering::lower_range_compare(lc, bin)) {
                     return expr(lowered);

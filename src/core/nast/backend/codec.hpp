@@ -243,8 +243,96 @@ namespace brgen::nast::backend::codec {
             return FloatToInt{value, it};
         }
 
+        // skip の中に、b が 0 なら真になる項 (`b == 0`、`!(b != 0)`) があるか。書いた人が
+        // `b != 0 && a / b` と先に調べている。
+        bool skips_zero(Node<Expr> skip, Node<Expr> b) {
+            auto e = strip_paren(a, skip);
+            auto want = BinaryOp::equal;
+            if (auto u = e.as_any<Unary>(); u && u.ref(a)->op == UnaryOp::not_) {
+                e = strip_paren(a, u.ref(a)->target);
+                want = BinaryOp::not_equal;
+            }
+            auto bin = e.as_any<Binary>();
+            if (!bin) {
+                return false;
+            }
+            auto l = bin.ref(a)->left;
+            auto r = bin.ref(a)->right;
+            // x || y と !(x && y) は、片方が決めれば全体が真
+            if (want == BinaryOp::equal && bin.ref(a)->op == BinaryOp::logical_or) {
+                return skips_zero(l, b) || skips_zero(r, b);
+            }
+            if (want == BinaryOp::not_equal && bin.ref(a)->op == BinaryOp::logical_and) {
+                auto not_ = [&](Node<Expr> x) { return builder(x).not_(x, builder(x).bool_type()); };
+                return skips_zero(not_(l), b) || skips_zero(not_(r), b);
+            }
+            if (bin.ref(a)->op != want) {
+                return false;
+            }
+            auto is_zero = [&](Node<Expr> x) {
+                auto n = const_int(a, tables, strip_paren(a, x));
+                return n && n->magnitude == 0;
+            };
+            auto same = [&](Node<Expr> x) { return unparse_node(a, strip_paren(a, x)) == unparse_node(a, strip_paren(a, b)); };
+            return (is_zero(r) && same(l)) || (is_zero(l) && same(r));
+        }
+
+        // 整数の割り算 (ADR 0056): 除数が 0 でないことと、商が型に入ることを、割る前に確かめる。
+        // 最小値 / -1 だけが入らない。最小値 % -1 は 0。
+        expected<void> check_division(BinaryOp op, Node<Expr> left, Node<Expr> right, Node<Type> type, Node<Expr> skip) {
+            if (float_bits(a, left.ref(a)->type) || float_bits(a, right.ref(a)->type)) {
+                return {};
+            }
+            auto b = builder(right);
+            auto n = const_int(a, tables, strip_paren(a, right));
+            if (n && n->magnitude == 0) {
+                return unexpect_loc_error(right, "division by zero");
+            }
+            auto either = [&](Node<Expr> r) { return b.join(BinaryOp::logical_or, skip, r, b.bool_type()); };
+            if (!n && !strip_paren(a, right).template as_any<Sizeof>() && !(skip && skips_zero(skip, right))) {
+                auto r = d().emit_statement(b.assert_(either(b.bin(BinaryOp::not_equal, right, b.lit(0), b.bool_type()))));
+                if (!r) {
+                    return r;
+                }
+            }
+            auto it = type ? strip_wrappers(a, type).template as_any<IntType>() : Node<IntType>{};
+            if (op != BinaryOp::div || !it || !it.ref(a)->is_signed || (n && !(n->negative && n->magnitude == 1))) {
+                return {};
+            }
+            auto signed_bits = [&](Node<Expr> e) -> std::size_t {
+                auto t = e.ref(a)->type ? strip_wrappers(a, e.ref(a)->type).template as_any<IntType>() : Node<IntType>{};
+                return !t ? 64 : t.ref(a)->is_signed ? std::size_t(t.ref(a)->bit_size) : 0;
+            };
+            const std::size_t bits = it.ref(a)->bit_size;
+            auto minimum = std::uint64_t(1) << (bits - 1);
+            auto l = const_int(a, tables, strip_paren(a, left));
+            if (l ? !(l->negative && l->magnitude == minimum) : signed_bits(left) < bits || (!n && signed_bits(right) == 0)) {
+                return {};  // 左が最小値になれないか、右が -1 になれない
+            }
+            auto negative = [&](std::uint64_t v) {
+                auto lit = a.make<IntLiteral>(b.loc);
+                lit->value = std::to_string(v);
+                lit->type = it;
+                auto u = a.make<Unary>(b.loc);
+                u->op = UnaryOp::minus_sign;
+                u->target = lit;
+                u->type = it;
+                Node<Expr> e = u;
+                tables.template table<ConstantValue>().set(e, ConstantValue{.kind = EvalKind::integer, .integer = v, .is_negative = true});
+                return e;
+            };
+            Node<Expr> bad = l ? Node<Expr>{} : b.bin(BinaryOp::equal, left, negative(minimum), b.bool_type());
+            if (!n) {
+                bad = b.join(BinaryOp::logical_and, bad, b.bin(BinaryOp::equal, right, negative(1), b.bool_type()), b.bool_type());
+            }
+            if (!bad) {
+                return unexpect_loc_error(right, "the quotient does not fit in i{}", bits);
+            }
+            return d().emit_statement(b.assert_(either(b.not_(bad, b.bool_type()))));
+        }
+
         // 式を評価する前に、添字が配列の中にあることと、分岐の中の field を外から読むなら
-        // それが在ること、整数にする浮動小数の値がその型に入ることを確かめる。範囲の外を読んだ時の
+        // それが在ること、整数にする浮動小数の値がその型に入ること、割り算ができることを確かめる。範囲の外を読んだ時の
         // 動きは言語ごとに違う (Go は panic、TS は undefined)。&& / || / 三項の片側は、
         // skip が真ならその側は評価しないので確かめない。式にどちらも無ければ何も出さない。
         // format の本体の式だけで、手書きの fn の中は見ない。
@@ -284,6 +372,13 @@ namespace brgen::nast::backend::codec {
                 if (auto ok = d().member_is_present(e)) {
                     return d().emit_statement(b.assert_(either(skip, ok)));
                 }
+            }
+            if (auto bin = n.as_any<Binary>(); r && bin && (bin.ref(a)->op == BinaryOp::div || bin.ref(a)->op == BinaryOp::mod)) {
+                return check_division(bin.ref(a)->op, bin.ref(a)->left, bin.ref(a)->right, bin.ref(a)->type, skip);
+            }
+            if (auto as = n.as_any<Assign>(); r && as && (as.ref(a)->op == BinaryOp::div_assign || as.ref(a)->op == BinaryOp::mod_assign)) {
+                auto op = as.ref(a)->op == BinaryOp::div_assign ? BinaryOp::div : BinaryOp::mod;
+                return check_division(op, as.ref(a)->assignee, as.ref(a)->value, as.ref(a)->assignee.ref(a)->type, skip);
             }
             if (auto e = n.as_any<Expr>(); r && e) {
                 if (auto conv = float_to_int(e)) {

@@ -25,3 +25,57 @@ format AfterCall:
     r == a[0] / a[1]
     s :u8
     s == (a[0]) / a[1]
+
+# A divisor of 0 is a failure, and so is the lowest value / -1. The lowest value % -1 is 0.
+format Checked:
+    a :i8
+    b :i8
+    k :u8
+    if k == 0:
+        q :i8
+        q == a / b
+    elif k == 1:
+        r :i8
+        r == a % b
+    elif k == 2:
+        # not evaluated for a b of 0
+        b == 0 || a / b == 1
+    elif k == 3:
+        b != 0 && a / b == 1
+    elif k == 4:
+        (b == 0 ? 7 : a / b) == 7
+    elif k == 5:
+        b != 0 || a / b == 1
+    else:
+        a / -1 != 3
+
+format CheckedWide:
+    a :i64
+    b :i64
+    a / b != 7
+
+format CheckedLength:
+    size :u8
+    entry :u8
+    rows :[size / entry]u8
+
+format CheckedAssign:
+    a :i32
+    b :u8
+    x := a
+    x /= i32(b)
+    y :i32
+    y == x
+
+QUOTIENT ::= -7 / 2
+REMAINDER ::= -7 % 2
+
+format Constants:
+    q :i8
+    q == QUOTIENT
+    r :i8
+    r == REMAINDER
+
+format ByZero:
+    a :u8
+    a / 0 == 1

@@ -349,3 +349,15 @@ import した file の format にも効く。import した file に書いた物�
   fn の中は、TS は RangeError、Go はまだ確かめない (失敗しうる fn の仕組みを待つ)。
 
 試験は `test/values_test.py` (`floats`、`float_arithmetic`)、`test/width_test.py`、`test/no_range_check_test.py`。
+
+## 整数の割り算 (ADR 0056)
+
+`/` は 0 の方向に丸め、`%` の符号は左辺に合う。Go と TS (`Math.trunc`、bigint) の普通の演算がそうなので、
+`native_division` は意味を変えない。除数が 0 の時と、最小値 / -1 (商が型に入らない) は decode / encode の失敗で、
+設定では外れない。最小値 % -1 は 0。
+
+共通の Walker の `check_division` が、添字の検査と同じく割る前に確かめる。0 でない定数と `sizeof` で割る時、
+`b != 0 && a / b` のように先に調べてある時は出さない。定数の 0 で割る式は生成の時に断る。
+fn の中はまだ確かめない (失敗しうる fn の仕組みを待つ)。
+
+試験は `test/values_test.py` の `division`。

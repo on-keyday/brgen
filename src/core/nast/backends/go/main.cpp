@@ -923,6 +923,11 @@ namespace {
         }
         if (auto bin = e.as_any<Binary>()) {
             auto br = bin.ref(a);
+            if ((br->op == BinaryOp::div || br->op == BinaryOp::mod) && !backend::codec::float_bits(a, br->left.ref(a)->type)) {
+                if (auto n = const_int(a, tables, strip_paren(a, br->right)); n && n->magnitude == 0) {
+                    return unexpect_loc_error(br->right, "division by zero");
+                }
+            }
             // format の値と整数の演算 (`len != 3` で len :VarInt)。元の front end は型の
             // 誤りとして拒否する。暗黙の変換は配列の長さだけ (lowering/implicit_int)。
             for (auto [side, other] : {std::pair{br->left, br->right}, std::pair{br->right, br->left}}) {
