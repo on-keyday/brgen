@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstdint>
 #include <format>
+#include <functional>
 #include <optional>
 #include <string>
 #include <ebm/extended_binary_module.hpp>
@@ -2967,6 +2968,66 @@ namespace ebmcodegen::util {
             default:
                 return std::nullopt;
         }
+    }
+
+    // The names of a language of classes in which a format is a class with its own encode and decode
+    // (hook_proposal A3)
+    struct IdentifierModifierOptions {
+        // the words of the language: a name of any kind that is one gets "_" after it until it is not
+        std::unordered_set<std::string> keywords;
+        // a name of the language's own after the words; returns true if it named it (nothing else is done)
+        std::function<bool(ebm::StatementKind kind, std::string& name)> special;
+        // the names that a type or a function outside of a format must not be (the types of the
+        // language and of the runtime): "_" after it until it is not one
+        std::unordered_set<std::string> top_level_reserved;
+    };
+
+    // Sets the modifier of the names:
+    //  - a word of the language gets "_" after it
+    //  - the encode and decode of a format (ENCODE and DECODE) get "_" before them: they take a reader
+    //    or a writer of the file, and the public ones of the same names take and give bytes
+    //  - a method named encode or decode gets "_" after it
+    //  - a type and a function outside of a format get "_" after a name of top_level_reserved, and
+    //    after a name that another one of them has (config().declared_names keeps them)
+    // InitialContext is the context of the generator for the visitor.
+    template <class InitialContext>
+    void set_class_identifier_modifier(auto&& ctx, IdentifierModifierOptions options) {
+        ctx.module().set_identifier_modifier([&visitor = ctx.visitor, options = std::move(options)](ebm::StatementRef ref, std::string& name) {
+            InitialContext ictx{.visitor = visitor};
+            while (options.keywords.contains(name)) {
+                name += "_";
+            }
+            const auto kind = ictx.get_kind(ref);
+            if (options.special && kind && options.special(*kind, name)) {
+                return;
+            }
+            if (kind == ebm::StatementKind::FUNCTION_DECL) {
+                auto decl = ictx.template get_field<"func_decl">(ref);
+                if (decl && (decl->kind == ebm::FunctionKind::ENCODE || decl->kind == ebm::FunctionKind::DECODE)) {
+                    name.insert(0, "_");
+                    return;
+                }
+                if (!decl || !is_nil(decl->parent_format)) {
+                    if (name == "encode" || name == "decode") {
+                        name += "_";
+                    }
+                    return;
+                }
+            }
+            if (kind == ebm::StatementKind::STRUCT_DECL || kind == ebm::StatementKind::ENUM_DECL || kind == ebm::StatementKind::FUNCTION_DECL) {
+                while (options.top_level_reserved.contains(name)) {
+                    name += "_";
+                }
+                auto& declared = ictx.config().declared_names;
+                while (true) {
+                    auto [it, inserted] = declared.emplace(name, get_id(ref));
+                    if (inserted || it->second == get_id(ref)) {
+                        break;
+                    }
+                    name += "_";
+                }
+            }
+        });
     }
 
 }  // namespace ebmcodegen::util

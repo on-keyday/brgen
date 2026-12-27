@@ -21,48 +21,17 @@ DEFINE_VISITOR(pre_visitor) {
     // A word of Kotlin is a name with `_` after it. The encode and decode of a format take a reader
     // or a writer of this file: the public ones of the same names take and give a ByteArray.
     // A type and a function outside of a format must not be a type of Kotlin or of the runtime.
-    ctx.module().set_identifier_modifier([&visitor = ctx.visitor](ebm::StatementRef ref, std::string& name) {
-        InitialContext ictx{.visitor = visitor};
-        static const std::unordered_set<std::string> keywords = {
-            "as", "break", "class", "continue", "do", "else", "false", "for", "fun", "if", "in", "interface", "is",
-            "null", "object", "package", "return", "super", "this", "throw", "true", "try", "typealias", "typeof",
-            "val", "var", "when", "while", "_"};
-        while (keywords.contains(name)) {
-            name += "_";
-        }
-        const auto kind = ictx.get_kind(ref);
-        if (kind == ebm::StatementKind::FUNCTION_DECL) {
-            auto decl = ictx.template get_field<"func_decl">(ref);
-            if (decl && (decl->kind == ebm::FunctionKind::ENCODE || decl->kind == ebm::FunctionKind::DECODE)) {
-                name.insert(0, "_");
-                return;
-            }
-            if (!decl || !is_nil(decl->parent_format)) {
-                if (name == "encode" || name == "decode") {
-                    name += "_";
-                }
-                return;
-            }
-        }
-        if (kind == ebm::StatementKind::STRUCT_DECL || kind == ebm::StatementKind::ENUM_DECL || kind == ebm::StatementKind::FUNCTION_DECL) {
-            static const std::unordered_set<std::string> reserved = {
-                "Byte", "Short", "Int", "Long", "UByte", "UShort", "UInt", "ULong", "Boolean", "Float", "Double",
-                "String", "Char", "Any", "Unit", "Nothing", "Array", "ByteArray", "List", "MutableList", "Pair",
-                "Triple", "Map", "Set", "Exception", "RuntimeException", "Throwable", "Number", "Comparable",
-                "println", "print", "require", "check", "error", "maxOf", "minOf", "run", "let", "also", "apply",
-                "Bgn", "BgnReader", "BgnWriter", "BgnException"};
-            while (reserved.contains(name)) {
-                name += "_";
-            }
-            auto& declared = ictx.config().declared_names;
-            while (true) {
-                auto [it, inserted] = declared.emplace(name, get_id(ref));
-                if (inserted || it->second == get_id(ref)) {
-                    break;
-                }
-                name += "_";
-            }
-        }
-    });
+    ebmcodegen::util::IdentifierModifierOptions options;
+    options.keywords = {
+        "as", "break", "class", "continue", "do", "else", "false", "for", "fun", "if", "in", "interface", "is",
+        "null", "object", "package", "return", "super", "this", "throw", "true", "try", "typealias", "typeof",
+        "val", "var", "when", "while", "_"};
+    options.top_level_reserved = {
+        "Byte", "Short", "Int", "Long", "UByte", "UShort", "UInt", "ULong", "Boolean", "Float", "Double",
+        "String", "Char", "Any", "Unit", "Nothing", "Array", "ByteArray", "List", "MutableList", "Pair",
+        "Triple", "Map", "Set", "Exception", "RuntimeException", "Throwable", "Number", "Comparable",
+        "println", "print", "require", "check", "error", "maxOf", "minOf", "run", "let", "also", "apply",
+        "Bgn", "BgnReader", "BgnWriter", "BgnException"};
+    ebmcodegen::util::set_class_identifier_modifier<InitialContext>(ctx, std::move(options));
     return pass;
 }
