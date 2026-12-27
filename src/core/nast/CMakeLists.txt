@@ -190,6 +190,7 @@ add_library(nast_core STATIC
     "lowering/int_bytes.cpp"
     "lowering/lowering.cpp"
     "lowering/match_to_if.cpp"
+    "lowering/offset_range.cpp"
     "lowering/predicate.cpp"
     "lowering/self_ref.cpp"
     "lowering/stream_io.cpp"

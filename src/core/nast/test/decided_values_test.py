@@ -138,7 +138,7 @@ format In:
     v :u8
 format Offset:
     n :u8
-    v :In(input = input.subrange(n, 1))
+    v :In(input = input.subrange(1, n))
 format Three:
     n :u8
     v :In(input = input.subrange(n, 1, 2))
@@ -149,16 +149,16 @@ format Fine:
 
 
 def check_subrange_args(tool):
-    # offset を黙って捨てると別のバイトを読む。出さずに理由を言う
+    # 引数が多すぎる物は出さない。offset の付いた物は出し、書けないことを言う
     with tempfile.TemporaryDirectory() as d:
         source = pathlib.Path(d) / "a.bgn"
         source.write_text(SUBRANGE_ARGS)
         r = subprocess.run([str(tool), "-i", str(source)], capture_output=True, text=True)
     problems = []
-    for text in ["skipped Offset: 5:5: input.subrange with an offset is not supported yet", "skipped Three: 8:5: input.subrange takes 1 or 2 arguments, got 3"]:
+    for text in ["encoding Offset always fails at a field that is read at an offset: v", "skipped Three: 8:5: input.subrange takes 1 or 2 arguments, got 3"]:
         if text not in r.stderr:
             problems.append(f"want {text!r}, got {r.stderr}")
-    if "skipped Fine" in r.stderr or "Fine" not in r.stdout:
+    if "skipped Fine" in r.stderr or "skipped Offset" in r.stderr or "Fine" not in r.stdout:
         problems.append(f"Fine is missing: {r.stderr}")
     return problems
 

@@ -320,8 +320,25 @@ ADR 0049 のとおり、構文は Go、IO とエラーは C の形 (呼ぶ側の
 (全言語で同じ)。入れ子、空の部分範囲、`[..]T` も同じ。余りを許す形式は、読む format の最後に
 `rest :[..]u8` と書いて受ける。試験は `testdata/values/subrange_rest`。
 
-`input.subrange(n, offset)` は入力全体の先頭から offset の位置を読む形で、まだ持っていない。その field を
-持つ format は、理由を言って出さない (offset を捨てて今の位置から読むことはしない)。
+## 入力全体の先頭から数えた部分範囲 (ADR 0061)
+
+`input = input.subrange(n, offset)` は、入力全体の offset から n バイトを読む。先頭は利用者が呼んだ decode の
+始まった位置で、`input.offset` の 0 と同じ。入れ子の部分範囲の中でも入力全体から数え、親の範囲の外も読める。
+読んでも外側の位置は動かず、次の field は offset の無い所の続きから読む (`lowering/offset_range`)。
+
+- 負の n と offset、入力の終わりを超える物は失敗。n が 0 でも offset が入力の外なら失敗
+- 読み残しは上と同じ失敗。長さが `..` なら入力全体の終わりまでで、読み残しは見ない
+- 並びの中では幅が 0 (`sizeof`、長さの無い配列の終わり方)
+- offset の付いた field を通って自分に戻る format は、入力を消費せず終わらないことがあるので、生成の時に断る
+- encode は、その field に来たら必ず失敗する。どの field かを生成の時に stderr に出す
+- decode の外の fn では使えない (入力をもう持っていない)
+
+TS の Reader は常に buffer の全体を持つので、子の Reader を作るだけ。Go は、入口で「入力全体の at から n バイトを
+返す関数」を作り、要る format にだけ `*Impl` の引数で渡す。reader の口は、読んだ byte を全部覚え、まだ読んでいない
+所が要れば、そこまで少しずつ先に読む。続きの field は覚えた所から読む。そのため、渡した `io.Reader` は最後の field より
+先に進んでいることがあり、戻せない (生成した `Read` の comment にも書く)。
+
+試験は `testdata/values/subrange_offset`。
 
 ## 幅に入らない整数
 

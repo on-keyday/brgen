@@ -44,6 +44,11 @@ namespace brgen::nast::backend {
         return !breaks;
     }
 
+    // 生成の時に伝える知らせを 1 行にまとめる。
+    inline std::string join_notes(std::string x, const std::string& y) {
+        return x.empty() || y.empty() ? x + y : x + "; " + y;
+    }
+
     // 型が format の値なら、その format。
     inline Node<Format> format_of(Arena& a, Node<Type> t) {
         auto s = strip_wrappers(a, t).as_any<StructType>();

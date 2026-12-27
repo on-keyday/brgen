@@ -2492,10 +2492,56 @@ namespace {
             return {};
         }
 
+        // `input = input.subrange(n, at)`: Reader は常に buf の全体を持つので、start から数えた
+        // at に子の Reader を作る。外の位置は動かない。
+        template <class Inner>
+        expected<void> subrange_at(Node<Field> f, Node<Expr> len, Node<Expr> at, Inner&& inner) {
+            if (!decode) {
+                w.writeln(p.fail("this field is read at an offset and cannot be encoded"));
+                return {};
+            }
+            const bool to_end = static_cast<bool>(strip_paren(a, len).as_any<Range>());
+            MAYBE(start, p.int_expr(at));
+            auto at_name = p.names.of(derived_name("at", f));
+            auto nv = p.names.of(derived_name("subLen", f));
+            auto sub = p.names.of(derived_name("sub", f));
+            auto size = std::format("{}.buf.length - {}.start", rd, rd);
+            w.writeln("{");
+            ind.enter();
+            w.writeln("const ", at_name, " = ", p.to_num(start), ";");
+            if (to_end) {
+                w.writeln("const ", nv, " = ", size, " - ", at_name, ";");
+            }
+            else {
+                MAYBE(n, p.int_expr(len));
+                w.writeln("const ", nv, " = ", p.to_num(n), ";");
+            }
+            block(std::format("if ({} < 0 || {} < 0 || {} + {} > {})", at_name, nv, at_name, nv, size),
+                  std::format("throw new DecodeError({}, `not enough data: need ${{{}}} bytes at offset ${{{}}}, the input has ${{{}}}`);", here(), nv, at_name, size));
+            w.writeln("const ", sub, ": Reader = { buf: ", rd, ".buf, view: ", rd, ".view, off: ", rd, ".start + ", at_name, ", end: ", rd, ".start + ", at_name, " + ", nv, ", start: ", rd, ".start };");
+            auto saved = rd;
+            rd = sub;
+            auto r = inner();
+            rd = saved;
+            if (!r) {
+                return r;
+            }
+            if (!to_end) {
+                block(std::format("if ({}.off !== {}.end)", sub, sub), p.fail("data is left after the field in its subrange"));
+            }
+            ind.leave();
+            w.writeln("}");
+            return {};
+        }
+
         // `input = input.subrange(n)`: 読む口は n バイトの子の Reader を作り、その中で
         // inner を綴る。書く口 / 数える口は書いた長さが n と合うかを確かめる。
+        // at があれば、入力全体の at から読む。
         template <class Inner>
-        expected<void> subrange(Node<Field> f, Node<Expr> len, Inner&& inner) {
+        expected<void> subrange(Node<Field> f, Node<Expr> len, Node<Expr> at, Inner&& inner) {
+            if (at) {
+                return subrange_at(f, len, at, inner);
+            }
             MAYBE(n, p.int_expr(len));
             w.writeln("{");
             ind.enter();
@@ -4196,7 +4242,7 @@ namespace {
         }
 
         Emitted out{.w = std::move(w), .fns = p.called};
-        out.note = lowering::word_format_note(p.lc, fmt);
+        out.note = join_notes(lowering::word_format_note(p.lc, fmt), lowering::offset_field_note(p.lc, fmt));
         each_member(shape, [&](const Member& m, bool) { names_in(m.type, out.uses); });
         // state の型も使う (飛ばされた state を受け取る format は一緒に落とす)
         for (auto* v : {&dec_states, &enc_states}) {

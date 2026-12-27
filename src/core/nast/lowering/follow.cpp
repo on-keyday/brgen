@@ -11,9 +11,13 @@ namespace brgen::nast::lowering {
     namespace {
         // 並びの解析から外す field。peek は読み進めない (元実装の
         // ignore_on_follow_analysis と同じ)。
-        bool ignored(Arena& a, Node<Field> f) {
+        bool ignored(Context& c, Node<Field> f) {
+            auto& a = c.a;
             if (!is_layout_field(a, f)) {
                 return true;
+            }
+            if (subrange_offset(c, f)) {
+                return true;  // 別の所を読み、今の位置は動かない
             }
             auto args = f.ref(a)->arguments.ref(a);
             if (!args) {
@@ -61,7 +65,7 @@ namespace brgen::nast::lowering {
         std::uint64_t tail = 0;
         for (auto i = index + 1; i < stmts.size(); i++) {
             auto s = stmts[i];
-            if (auto f = s.as_any<Field>(); f && ignored(a, f)) {
+            if (auto f = s.as_any<Field>(); f && ignored(c, f)) {
                 continue;
             }
             if (!s.as_any<Field>() && !s.as_any<ConditionalExpr>()) {

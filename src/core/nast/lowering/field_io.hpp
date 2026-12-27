@@ -85,6 +85,8 @@ namespace brgen::nast::lowering {
     Node<Expr> subrange_length(Context& c, Node<Field> f);
     // 同じ引数の input.subrange(..) に渡した引数の数。呼び出しをその場に書いていなければ 0。
     std::size_t subrange_arg_count(Context& c, Node<Field> f);
+    // `input = input.subrange(n, offset)` の offset。無ければ null (lowering/offset_range)。
+    Node<Expr> subrange_offset(Context& c, Node<Field> f);
 
     // field の名前つきの引数 `input.xor = key` の key。読んだバイト列を key で
     // (key の長さで巡回して) XOR したものが値 (書くときも同じ)。無ければ null。

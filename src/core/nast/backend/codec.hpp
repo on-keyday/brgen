@@ -5,6 +5,7 @@
 #include "../lowering/field_io.hpp"
 #include "../lowering/follow.hpp"
 #include "../lowering/match_to_if.hpp"
+#include "../lowering/offset_range.hpp"
 #include "../lowering/self_ref.hpp"
 #include "../node/build.h"
 #include "../node/error.h"
@@ -733,6 +734,7 @@ namespace brgen::nast::backend::codec {
                 return {};
             }
             auto r = check_reads(lowering::subrange_length(lc, f));
+            r = r ? check_reads(lowering::subrange_offset(lc, f)) : r;
             auto type = strip_wrappers(a, f.ref(a)->type);
             while (auto arr = r ? type.template as_any<ArrayType>() : Node<ArrayType>{}) {
                 r = check_reads(arr.ref(a)->length);
@@ -886,20 +888,38 @@ namespace brgen::nast::backend::codec {
                 }
             }
             if (auto len = lowering::subrange_length(lc, f)) {
-                // offset は入力全体の先頭から。今の位置から読むと別のバイトを読むので、断る。
-                if (auto n = lowering::subrange_arg_count(lc, f); n > 1) {
-                    return n == 2 ? unexpect_loc_error(f, "input.subrange with an offset is not supported yet: only a subrange at the current position can be read or written")
-                                  : unexpect_loc_error(f, "input.subrange takes 1 or 2 arguments, got {}", n);
+                if (auto n = lowering::subrange_arg_count(lc, f); n > 2) {
+                    return unexpect_loc_error(f, "input.subrange takes 1 or 2 arguments, got {}", n);
+                }
+                auto at = lowering::subrange_offset(lc, f);
+                if (at) {
+                    if (auto ok = check_offset_recursion(f); !ok) {
+                        return ok;
+                    }
                 }
                 // `input = input.subrange(n)`: その field を長さ n の部分範囲の
                 // 中で読み書きする。範囲の作り方は言語の口。
                 auto saved = subrange_field;
                 subrange_field = f;
-                auto r = d().subrange(f, len, [&]() { return typed_field(f); });
+                auto r = d().subrange(f, len, at, [&]() { return typed_field(f); });
                 subrange_field = saved;
                 return r;
             }
             return typed_field(f);
+        }
+
+        // offset の付いた field を通って自分に戻る形式は断る (lowering/offset_range)。
+        expected<void> check_offset_recursion(Node<Field> f) {
+            auto t = strip_wrappers(a, f.ref(a)->type);
+            while (auto arr = t.template as_any<ArrayType>()) {
+                t = strip_wrappers(a, arr.ref(a)->element_type);
+            }
+            auto callee = format_of(a, t);
+            auto self = current_format;
+            if (callee && self && lowering::decode_reaches(lc, callee, self)) {
+                return unexpect_loc_error(f, "format {} reads itself again through input.subrange with an offset, which can go on without end", name_of(a, self));
+            }
+            return {};
         }
 
         // 名前つきの引数の数。部分範囲の中で読んでいる field の `input = ...` は数えない

@@ -2049,6 +2049,8 @@ namespace {
         // count は out がそのまま位置なので要らない。
         std::string base;
         std::string pos;
+        // 入力全体から切り出す関数の名前 (lowering/offset_range)。要らない format では空。
+        std::string input_at;
 
         GoCodec(GoPrinter& p, CodeWriter& w, Mode m)
             : Walker(p.a, p.tables), p(p), w(w), mode(m), ind(w) {
@@ -2412,6 +2414,12 @@ namespace {
                 }
                 states = ", " + at + states;
             }
+            if (decode && lowering::reads_at_offset(lc, callee)) {
+                if (input_at.empty()) {
+                    return unexpect_loc_error(origin, "nested format reads a field at an offset, which is not tracked here");
+                }
+                states = ", " + input_at + states;
+            }
             switch (mode) {
                 case Mode::slice:
                     block(std::format("if err := {}.{}(buf, off{}); err != nil", target, states.empty() ? "DecodeSlice" : "decodeSliceImpl", states), "return err");
@@ -2501,11 +2509,69 @@ namespace {
             return {};
         }
 
+        // 読み残しは失敗。余りを許す形式は、最後に rest :[..]u8 と書いて受ける。
+        void check_rest() {
+            block("if *off != len(buf)", p.fail(std::format("errors.New({})", go_string(std::format("data is left after field \"{}\" in its subrange", where())))));
+        }
+
+        // `input = input.subrange(n, at)`: どちらの口も、切り出したスライスを読む。外の位置は動かない。
+        template <class Inner>
+        expected<void> subrange_at(Node<Field> f, Node<Expr> len, Node<Expr> at, Inner&& inner) {
+            if (!decode) {
+                w.writeln(p.fail(std::format("errors.New({})", go_string(std::format("field \"{}\" is read at an offset and cannot be encoded", where())))));
+                return {};
+            }
+            if (input_at.empty()) {
+                return unexpect_loc_error(f, "input.subrange with an offset is not supported here");
+            }
+            const bool to_end = static_cast<bool>(strip_paren(a, len).as_any<Range>());
+            MAYBE(start, p.expr(at));
+            std::string n = "0";
+            if (!to_end) {
+                MAYBE(nt, p.expr(len));
+                n = nt;
+            }
+            auto at_name = p.names.of(derived_name("at", f));
+            auto sub_off = p.names.of(derived_name("subOff", f));
+            w.writeln("{");
+            ind.enter();
+            w.writeln(at_name, " := int64(", start, ")");
+            w.writeln("buf, err := ", input_at, "(", at_name, ", int64(", n, "), ", to_end ? "true" : "false", ")");
+            block("if err != nil", "return " + read_err());
+            auto saved_base = base;
+            auto saved_mode = mode;
+            if (!position().empty()) {  // 中の位置は at から数える
+                base = p.names.of(derived_name("base", f));
+                w.writeln(base, " := int(", at_name, ")");
+                w.writeln("_ = ", base);
+            }
+            w.writeln(sub_off, " := 0");
+            w.writeln("off := &", sub_off);
+            w.writeln("_, _ = buf, off");
+            mode = Mode::slice;
+            auto r = inner();
+            mode = saved_mode;
+            base = saved_base;
+            if (!r) {
+                return r;
+            }
+            if (!to_end) {
+                check_rest();
+            }
+            ind.leave();
+            w.writeln("}");
+            return {};
+        }
+
         // `input = input.subrange(n)`: n バイトの部分範囲を作り、inner をその中で
         // スライスの口として綴る。reader の口は n バイトを読んでからスライスに
         // する。append / count の口は書いた (数えた) 長さが n と合うかを確かめる。
+        // at があれば、入力全体の at から読む。
         template <class Inner>
-        expected<void> subrange(Node<Field> f, Node<Expr> len, Inner&& inner) {
+        expected<void> subrange(Node<Field> f, Node<Expr> len, Node<Expr> at, Inner&& inner) {
+            if (at) {
+                return subrange_at(f, len, at, inner);
+            }
             MAYBE(n, p.expr(len));
             auto nv = p.names.of(derived_name("sub", f));
             auto sub_off = p.names.of(derived_name("subOff", f));
@@ -2522,10 +2588,6 @@ namespace {
                 return {};
             }
             w.writeln(nv, " := int(", n, ")");
-            // 読み残しは失敗。余りを許す形式は、最後に rest :[..]u8 と書いて受ける。
-            auto check_rest = [&] {
-                block("if *off != len(buf)", p.fail(std::format("errors.New({})", go_string(std::format("data is left after field \"{}\" in its subrange", where())))));
-            };
             // 部分範囲の中の位置は外から続ける (ADR 0038)。
             auto saved_base = base;
             auto inner_base = sub_base(f);
@@ -4434,12 +4496,14 @@ namespace {
 
         bool dec_position = needs_position(tables, fmt, true);
         bool enc_position = needs_position(tables, fmt, false);
+        const bool at_offset = lowering::reads_at_offset(p.lc, fmt);
 
         // 口ごとに本体を展開する。局所変数の名前も口ごとに決めるので、位置を受ける引数の
         // 名前 (要らない口では空) は本体と一緒に返す。
         struct Expanded {
             CodeWriter w;
             std::string place;
+            std::string input_at;
         };
         auto expand = [&](Mode mode, bool decode) -> expected<Expanded> {
             CodeWriter w;
@@ -4464,13 +4528,17 @@ namespace {
                     g.base = place = p.names.of(derived_name("base", fmt));
                 }
             }
+            if (at_offset && decode) {
+                g.input_at = p.names.of(derived_name("inputAt", fmt));
+            }
+            auto input_at = g.input_at;
             if (custom) {
                 MAYBE_VOID(r, g.run_custom(custom, decode));
             }
             else {
                 MAYBE_VOID(r, g.run(fmt, decode));
             }
-            return Expanded{std::move(w), std::move(place)};
+            return Expanded{std::move(w), std::move(place), std::move(input_at)};
         };
         auto use_types = [&](Emitted& out) {
             auto use = [&](const std::string& t, bool by_value) {
@@ -4553,7 +4621,7 @@ namespace {
             return out;
         };
         auto wrapper = [&](std::string_view public_sig, const std::vector<Node<StateVariable>>& v, std::string call,
-                           std::initializer_list<std::string_view> doc = {}) {
+                           std::initializer_list<std::string_view> doc = {}, std::initializer_list<std::string_view> head = {}) {
             w.writeln();
             for (auto line : doc) {
                 w.writeln(line);
@@ -4564,20 +4632,91 @@ namespace {
                 for (auto& line : fresh(v)) {
                     w.writeln(line);
                 }
+                for (auto line : head) {
+                    w.writeln(line);
+                }
                 w.writeln("return ", call);
             }
             w.writeln("}");
         };
-        if (dec_states.empty() && !dec_position) {
+        if (dec_states.empty() && !dec_position && !at_offset) {
             func("DecodeSlice(buf []byte, off *int) error", std::move(slice.w), {}, dec_tail);
             func("Read(r io.Reader) error", std::move(reader.w), {}, dec_tail);
         }
         else {
             auto args = state_args(a, dec_states);
-            func(std::format("decodeSliceImpl(buf []byte, off *int{}{}) error", dec_position ? ", " + slice.place + " int" : "", sig(dec_states)), std::move(slice.w), {}, dec_tail);
-            func(std::format("readImpl(r io.Reader{}{}) error", dec_position ? ", " + reader.place + " *int" : "", sig(dec_states)), std::move(reader.w), {}, dec_tail);
-            wrapper("DecodeSlice(buf []byte, off *int) error", dec_states, std::format("t.decodeSliceImpl(buf, off{}{})", dec_position ? ", -*off" : "", args));
-            wrapper("Read(r io.Reader) error", dec_states, std::format("t.readImpl(r{}{})", dec_position ? ", new(int)" : "", args));
+            // 入力全体の at から n バイト (to_end なら終わりまで) を返す関数。入口で作り、入れ子へ渡す。
+            constexpr std::string_view input_at_type = " func(at, n int64, toEnd bool) ([]byte, error)";
+            auto input_param = [&](const Expanded& e) { return at_offset ? ", " + e.input_at + std::string(input_at_type) : std::string(); };
+            func(std::format("decodeSliceImpl(buf []byte, off *int{}{}{}) error", dec_position ? ", " + slice.place + " int" : "", input_param(slice), sig(dec_states)), std::move(slice.w), {}, dec_tail);
+            func(std::format("readImpl(r io.Reader{}{}{}) error", dec_position ? ", " + reader.place + " *int" : "", input_param(reader), sig(dec_states)), std::move(reader.w), {}, dec_tail);
+            if (at_offset) {
+                // state の引数名と重ならない名前にする
+                LocalNames::Set taken;
+                for (auto sv : dec_states) {
+                    taken.insert(state_name(a, sv));
+                }
+                auto pick = [&](std::string n) {
+                    while (taken.contains(n)) {
+                        n += "_";
+                    }
+                    return n;
+                };
+                auto fn = pick("inputAt"), begin = pick("begin"), seen = pick("seen"), src = pick("src"), in = pick("in");
+                auto head = fn + " :=" + std::string(input_at_type) + " {";
+                wrapper("DecodeSlice(buf []byte, off *int) error", dec_states, std::format("t.decodeSliceImpl(buf, off{}, {}{})", dec_position ? ", -*off" : "", fn, args), {},
+                        {begin + " := *off",
+                         head,
+                         "\tsize := int64(len(buf) - " + begin + ")",
+                         "\tif toEnd {",
+                         "\t\tn = size - at",
+                         "\t}",
+                         "\tif at < 0 || n < 0 || at > size || n > size-at {",
+                         "\t\treturn nil, io.ErrUnexpectedEOF",
+                         "\t}",
+                         "\tat += int64(" + begin + ")",
+                         "\treturn buf[at : at+n : at+n], nil",
+                         "}"});
+                wrapper("Read(r io.Reader) error", dec_states, std::format("t.readImpl({}{}, {}{})", in, dec_position ? ", new(int)" : "", fn, args),
+                        {"// Read keeps all bytes it takes from r in memory until it returns, because some",
+                         "// fields are at an offset from the start of the input. To reach them it reads",
+                         "// ahead, so r may end up past the end of the last field."},
+                        {"var " + seen + " bytes.Buffer",
+                         src + " := io.TeeReader(r, &" + seen + ")",
+                         in + " := &io.LimitedReader{R: " + src + ", N: math.MaxInt64}",
+                         head,
+                         "\tif at < 0 || n < 0 || n > math.MaxInt64-at {",
+                         "\t\treturn nil, io.ErrUnexpectedEOF",
+                         "\t}",
+                         "\tif more := at + n - int64(" + seen + ".Len()); toEnd || more > 0 {",
+                         "\t\tvar err error",
+                         "\t\tif toEnd {",
+                         "\t\t\t_, err = io.Copy(io.Discard, " + src + ")",
+                         "\t\t} else {",
+                         "\t\t\t_, err = io.CopyN(io.Discard, " + src + ", more)",
+                         "\t\t}",
+                         "\t\t// what was read ahead is still to be read by the fields that follow",
+                         "\t\t" + in + ".R = io.MultiReader(bytes.NewReader(" + seen + ".Bytes()[math.MaxInt64-" + in + ".N:]), " + src + ")",
+                         "\t\tif err == io.EOF {",
+                         "\t\t\terr = io.ErrUnexpectedEOF",
+                         "\t\t}",
+                         "\t\tif err != nil {",
+                         "\t\t\treturn nil, err",
+                         "\t\t}",
+                         "\t}",
+                         "\tif toEnd {",
+                         "\t\tn = int64(" + seen + ".Len()) - at",
+                         "\t}",
+                         "\tif n < 0 {",
+                         "\t\treturn nil, io.ErrUnexpectedEOF",
+                         "\t}",
+                         "\treturn " + seen + ".Bytes()[at : at+n : at+n], nil",
+                         "}"});
+            }
+            else {
+                wrapper("DecodeSlice(buf []byte, off *int) error", dec_states, std::format("t.decodeSliceImpl(buf, off{}{})", dec_position ? ", -*off" : "", args));
+                wrapper("Read(r io.Reader) error", dec_states, std::format("t.readImpl(r{}{})", dec_position ? ", new(int)" : "", args));
+            }
         }
         if (enc_states.empty() && !enc_position) {
             func("Append(out []byte) ([]byte, error)", std::move(append.w), {"var err error", "_ = err"}, enc_tail);
@@ -4606,7 +4745,7 @@ namespace {
              {"b, err := t.Append(nil)", "if err != nil {", "\treturn err", "}", "_, err = w.Write(b)"}, "return err");
 
         Emitted out{.w = std::move(w), .fns = p.called, .consts = p.consts};
-        out.note = lowering::word_format_note(p.lc, fmt);
+        out.note = join_notes(lowering::word_format_note(p.lc, fmt), lowering::offset_field_note(p.lc, fmt));
         for (auto* v : {&dec_states, &enc_states}) {
             for (auto sv : *v) {
                 if (auto t = p.type_name(sv.ref(a)->type)) {

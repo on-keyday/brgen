@@ -220,14 +220,20 @@ namespace brgen::nast::lowering {
         return value ? value.ref(c.a)->type.as_any<StreamType>().ref(c.a)->length : Node<Expr>{};
     }
 
-    std::size_t subrange_arg_count(Context& c, Node<Field> f) {
+    static Node<Arguments> subrange_args(Context& c, Node<Field> f) {
         auto value = subrange_value(c, f);
         auto call = value ? strip_paren(c.a, value).as_any<Call>() : Node<Call>{};
-        if (!call) {
-            return 0;
-        }
-        auto args = call.ref(c.a)->arguments.ref(c.a);
-        return args ? args->arguments.size() : 0;
+        return call ? call.ref(c.a)->arguments : Node<Arguments>{};
+    }
+
+    std::size_t subrange_arg_count(Context& c, Node<Field> f) {
+        auto args = subrange_args(c, f);
+        return args ? args.ref(c.a)->arguments.size() : 0;
+    }
+
+    Node<Expr> subrange_offset(Context& c, Node<Field> f) {
+        auto args = subrange_args(c, f);
+        return args && args.ref(c.a)->arguments.size() == 2 ? args.ref(c.a)->arguments[1].ref(c.a)->value : Node<Expr>{};
     }
 
     Node<Expr> xor_key(Context& c, Node<Field> f) {
