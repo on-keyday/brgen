@@ -198,6 +198,7 @@ add_library(nast_core STATIC
     "bind/endian_scope.cpp"
     "bind/evaluator.cpp"
     "bind/import_resolver.cpp"
+    "bind/monomorphize.cpp"
     "bind/pipeline.cpp"
     "bind/receiver.cpp"
     "bind/requires.cpp"
@@ -357,6 +358,13 @@ foreach(backend nast2go nast2ts)
     add_test(NAME ${backend}_undefined_names
              COMMAND Python3::Interpreter ${NAST_DIR}/test/refused_values_test.py $<TARGET_FILE:${backend}>
                      ${NAST_DIR}/testdata/undefined/undefined_names.bgn)
+endforeach()
+
+# 展開できない generic format を、場所つきで断ること。
+foreach(backend nast2go nast2ts)
+    add_test(NAME ${backend}_refused_generics
+             COMMAND Python3::Interpreter ${NAST_DIR}/test/refused_generics_test.py $<TARGET_FILE:${backend}>
+                     ${NAST_DIR}/testdata/generics)
 endforeach()
 
 # 言語内テストを、test を知らない経路で流せる形へ包む道具。

@@ -1,0 +1,11 @@
+format Pair[T, U]:
+    a :T
+    b :U
+
+format H[T]:
+    v :u8
+    if v != 0:
+        n :H[Pair[T, T]]  # ! the instances of H do not end: the type arguments have more than 256 types
+
+format A:
+    f :H[u8]

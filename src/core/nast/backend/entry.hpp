@@ -287,7 +287,7 @@ namespace brgen::nast::backend {
         RunOne run_one(std::string_view path, UnhandledMode mode, EntryFlags& flags, Lang& lang, Setup setup) {
             RunOne res;
             Program program;
-            if (auto r = analyze(program, path); r != AnalyzeResult::ok) {
+            if (auto r = analyze(program, path, {.monomorphize = true}); r != AnalyzeResult::ok) {
                 auto why = first_error(program);
                 futils::wrap::cerr_wrap()
                     << flags.program_name << ": " << path << ": "

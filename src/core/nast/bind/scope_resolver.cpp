@@ -151,7 +151,7 @@ namespace brgen::nast::bind {
     }
 
     void ScopeResolver::walk(Env& env, NodeAny n, std::size_t position) {
-        if (!n) {
+        if (!n || skip.contains(n.id())) {
             return;
         }
 

@@ -26,9 +26,9 @@
 // common_type が存在すれば辺を張り、先行する最小の隣へ合流させる
 // (推移閉包は取らない)。合流型はクラスタ内を出現順に common_type で畳む。
 //
-// generic format の body の union (value :T など) は型パラメータのまま
-// 解析される。instantiation ごとの layout (Either[u16,u32] は common だが
-// Either[Foo,Plain] は uncommon) は monomorphize の後段の話。
+// generic format の元の宣言の union (value :T など) は型パラメータのまま
+// 解析される。型引数ごとの layout (Either[u16,u32] は common だが
+// Either[Foo,Plain] は uncommon) は、bind/monomorphize が作った format に付く。
 
 namespace brgen::nast::bind {
 

@@ -21,7 +21,12 @@ namespace brgen::nast::bind {
         Node<NamedBodyStatement> owner;
 
         void bind(Node<Module> mod) {
-            visit_all(a, mod, [&]<class T>(Node<T> n) {
+            bind_formats(mod);
+        }
+
+        // root 自身と、その中の format の全部。
+        void bind_formats(NodeAny root) {
+            visit_all(a, root, [&]<class T>(Node<T> n) {
                 if (auto bound = n.template as_any<Format>()) {
                     bind_body(bound);
                 }

@@ -144,6 +144,6 @@ remain は分からない。
 - encode 時の入力条件式の読み替え規則 (段階 2-1)
 - 出力能力語彙の命名と、出力巻き戻し構文を言語に入れるか (段階 2-2)
 - GenericFormat は requires の owner 収集対象外のまま。instantiation ごとの
-  要求は monomorphize の後段
+  要求は、bind/monomorphize が作った Format のものとして集まる
 - field 引数の `peek = true` (指示子) を peek 要求に数える件は方向分離と
   独立に入れられる

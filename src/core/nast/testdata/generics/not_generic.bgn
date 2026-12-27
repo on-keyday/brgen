@@ -1,0 +1,5 @@
+format P:
+    x :u8
+
+format A:
+    f :P[u8]  # ! P has no type parameters

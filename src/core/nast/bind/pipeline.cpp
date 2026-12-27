@@ -5,6 +5,7 @@
 #include "endian_scope.hpp"
 #include "evaluator.hpp"
 #include "import_resolver.hpp"
+#include "monomorphize.hpp"
 #include "receiver.hpp"
 #include "requires.hpp"
 #include "scope_resolver.hpp"
@@ -110,6 +111,13 @@ namespace brgen::nast {
             binder.bind(mod);
             resolver.resolve(mod);
         }
+        std::size_t generic_errors = 0;
+        if (opt.monomorphize) {
+            bind::Monomorphize mono{p.arena, p.tables, p.err, resolver};
+            mono.run(p.modules);
+            generic_errors = mono.errors;
+            p.stats.instantiated = mono.instantiated;
+        }
         p.stats.names_resolved = resolver.resolved;
         p.stats.names_unresolved = resolver.unresolved;
         // レシーバの実体化は名前解決の後。解決先が決まっていないと、その参照が
@@ -174,7 +182,7 @@ namespace brgen::nast {
         bind::UnusedCheck unused{p.arena, p.err};
         unused.run(p.modules);
         p.stats.unused_warnings = unused.warnings;
-        p.stats.check_errors = tests.errors + values.errors;
+        p.stats.check_errors = generic_errors + tests.errors + values.errors;
         done(opt, Stage::require);
 
         if (!wants(opt, Stage::layout)) {

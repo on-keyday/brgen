@@ -1,0 +1,6 @@
+format Foo[T]:
+    x :T
+
+format A:
+    n :u8
+    f :Foo[[n]u8]  # ! the length of an array in a type argument cannot use a field of the format

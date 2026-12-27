@@ -1,0 +1,5 @@
+format Foo[T]:
+    x :T
+
+format A:
+    f :Foo[u8, u16]  # ! Foo has 1 type parameters, but 2 type arguments are given
