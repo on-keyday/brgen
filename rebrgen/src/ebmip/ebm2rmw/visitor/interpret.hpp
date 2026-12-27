@@ -944,21 +944,23 @@ namespace ebm2rmw {
                             return ebmgen::unexpect_error("stack underflow on PUSH_SEEK_SUB_INPUT");
                         }
                         auto len_val = stack_pop();
-                        len_val.unref();
+                        len_val.as_int();
                         auto off_val = stack_pop();
-                        off_val.unref();
+                        off_val.as_int();
                         if (!std::holds_alternative<std::uint64_t>(len_val.value) ||
                             !std::holds_alternative<std::uint64_t>(off_val.value)) {
                             return ebmgen::unexpect_error("PUSH_SEEK_SUB_INPUT: non-integer operand");
                         }
                         size_t length = static_cast<size_t>(std::get<std::uint64_t>(len_val.value));
                         size_t offset = static_cast<size_t>(std::get<std::uint64_t>(off_val.value));
-                        auto sub = input.substr(offset, length);
+                        // the offset is one of the whole input, also inside of a subrange
+                        const auto whole = sub_input_stack.empty() ? input : sub_input_stack.front().saved_input;
+                        auto sub = whole.substr(offset, length);
                         if (sub.size() < length) {
                             return ebmgen::unexpect_error("PUSH_SEEK_SUB_INPUT: need {} bytes at offset {} but only {} available", length, offset, sub.size());
                         }
                         sub_input_stack.push_back({input, input_pos, input_base, 0});
-                        input_base += offset;
+                        input_base = offset;
                         input = sub;
                         input_pos = 0;
                         break;
