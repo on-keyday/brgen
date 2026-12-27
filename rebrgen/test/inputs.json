@@ -13514,5 +13514,101 @@
         "source": "$WORK_DIR/../example/net_app/redis_resp.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "srv6_one_segment",
+        "binary": "$WORK_DIR/test/binary_data/srv6/srv6_one_segment.dat",
+        "format_name": "SegmentRoutingHeader",
+        "source": "$WORK_DIR/../example/srv6.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "srv6_reduced",
+        "binary": "$WORK_DIR/test/binary_data/srv6/srv6_reduced.dat",
+        "format_name": "SegmentRoutingHeader",
+        "source": "$WORK_DIR/../example/srv6.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "srv6_padding",
+        "binary": "$WORK_DIR/test/binary_data/srv6/srv6_padding.dat",
+        "format_name": "SegmentRoutingHeader",
+        "source": "$WORK_DIR/../example/srv6.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "srv6_hmac",
+        "binary": "$WORK_DIR/test/binary_data/srv6/srv6_hmac.dat",
+        "format_name": "SegmentRoutingHeader",
+        "source": "$WORK_DIR/../example/srv6.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "srv6_unknown_tlv",
+        "binary": "$WORK_DIR/test/binary_data/srv6/srv6_unknown_tlv.dat",
+        "format_name": "SegmentRoutingHeader",
+        "source": "$WORK_DIR/../example/srv6.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "srv6_wrong_type",
+        "binary": "$WORK_DIR/test/binary_data/srv6/srv6_wrong_type.dat",
+        "format_name": "SegmentRoutingHeader",
+        "source": "$WORK_DIR/../example/srv6.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "srv6_wrong_segments_left",
+        "binary": "$WORK_DIR/test/binary_data/srv6/srv6_wrong_segments_left.dat",
+        "format_name": "SegmentRoutingHeader",
+        "source": "$WORK_DIR/../example/srv6.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "srv6_wrong_ext_len",
+        "binary": "$WORK_DIR/test/binary_data/srv6/srv6_wrong_ext_len.dat",
+        "format_name": "SegmentRoutingHeader",
+        "source": "$WORK_DIR/../example/srv6.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "srv6_wrong_pad_n",
+        "binary": "$WORK_DIR/test/binary_data/srv6/srv6_wrong_pad_n.dat",
+        "format_name": "SegmentRoutingHeader",
+        "source": "$WORK_DIR/../example/srv6.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "srv6_wrong_hmac_length",
+        "binary": "$WORK_DIR/test/binary_data/srv6/srv6_wrong_hmac_length.dat",
+        "format_name": "SegmentRoutingHeader",
+        "source": "$WORK_DIR/../example/srv6.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "srv6_wrong_hmac_long",
+        "binary": "$WORK_DIR/test/binary_data/srv6/srv6_wrong_hmac_long.dat",
+        "format_name": "SegmentRoutingHeader",
+        "source": "$WORK_DIR/../example/srv6.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "srv6_wrong_tlv_boundary",
+        "binary": "$WORK_DIR/test/binary_data/srv6/srv6_wrong_tlv_boundary.dat",
+        "format_name": "SegmentRoutingHeader",
+        "source": "$WORK_DIR/../example/srv6.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]
