@@ -2121,8 +2121,7 @@ DEFINE_VISITOR(entry_before) {
             return w;
         }
         // no init tracking at the IR level: fields live in a zeroed arena and
-        // union storage is byte-shared, so the other init checks are no-ops
-        w.writeln("; init check (", to_string(ctx.init_check.init_check_type), "): no-op");
+        // union storage is byte-shared, so the other init checks write nothing
         return w;
     };
 
