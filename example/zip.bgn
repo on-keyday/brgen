@@ -1,6 +1,7 @@
 
 
 # Zip file format
+input.endian = config.endian.little
 
 config.export(Zip)
 
