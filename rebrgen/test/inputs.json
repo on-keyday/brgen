@@ -14450,5 +14450,45 @@
         "source": "$WORK_DIR/../example/netcdf3.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "parquet_file",
+        "binary": "$WORK_DIR/test/binary_data/parquet/parquet_file.dat",
+        "format_name": "ParquetFileLayout",
+        "source": "$WORK_DIR/../example/parquet.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "parquet_only_metadata",
+        "binary": "$WORK_DIR/test/binary_data/parquet/parquet_only_metadata.dat",
+        "format_name": "ParquetFileLayout",
+        "source": "$WORK_DIR/../example/parquet.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "parquet_wrong_length",
+        "binary": "$WORK_DIR/test/binary_data/parquet/parquet_wrong_length.dat",
+        "format_name": "ParquetFileLayout",
+        "source": "$WORK_DIR/../example/parquet.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "parquet_wrong_no_metadata",
+        "binary": "$WORK_DIR/test/binary_data/parquet/parquet_wrong_no_metadata.dat",
+        "format_name": "ParquetFileLayout",
+        "source": "$WORK_DIR/../example/parquet.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "parquet_wrong_magic",
+        "binary": "$WORK_DIR/test/binary_data/parquet/parquet_wrong_magic.dat",
+        "format_name": "ParquetFileLayout",
+        "source": "$WORK_DIR/../example/parquet.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]
