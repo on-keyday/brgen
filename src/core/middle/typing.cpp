@@ -972,32 +972,66 @@ namespace brgen::middle {
                 return min_dist + 1;  // これ以上の距離の候補は無視する
             }
 
-            // 2次元DPテーブル
-            // 転置をチェックするために、i-2, j-2 の参照が必要なため、2つ前の状態を保持する
-            std::vector<std::vector<int>> dp(n + 1, std::vector<int>(m + 1, 0));
+            // a lower bound of the distance without the table: an insertion, a deletion or a
+            // substitution changes by one at most the characters that one has more than the other
+            // (on each side), a transposition changes none
+            {
+                int counts[256] = {};
+                for (unsigned char c : s1) counts[c]++;
+                for (unsigned char c : s2) counts[c]--;
+                int more = 0, less = 0;
+                for (int c : counts) {
+                    if (c > 0) more += c;
+                    else less -= c;
+                }
+                if (static_cast<size_t>(std::max(more, less)) >= min_dist) {
+                    return min_dist + 1;  // これ以上の距離の候補は無視する
+                }
+            }
 
-            for (size_t i = 0; i <= n; ++i) dp[i][0] = i;
-            for (size_t j = 0; j <= m; ++j) dp[0][j] = j;
+            // 3 行の DP 表 (転置で 2 つ前の行を見る)。行を使い回すので割り当ては呼び出しごとに無い。
+            // the caller takes a distance only if it is below min_dist: when two rows in a row are all
+            // min_dist or more, so are the rows after them (each value comes from the two rows above or
+            // from the left with + 1), and the distance is min_dist or more
+            thread_local std::vector<int> rows;
+            rows.assign(3 * (m + 1), 0);
+            int* prev2 = rows.data();
+            int* prev = prev2 + (m + 1);
+            int* cur = prev + (m + 1);
+            for (size_t j = 0; j <= m; ++j) prev[j] = j;
+            int prev_min = 0;
+            const int limit = static_cast<int>(min_dist);
 
             for (size_t i = 1; i <= n; ++i) {
+                cur[0] = i;
+                int row_min = cur[0];
                 for (size_t j = 1; j <= m; ++j) {
                     int cost = (s1[i - 1] == s2[j - 1]) ? 0 : 1;
 
                     // 基本の3操作（挿入、削除、置換）
-                    dp[i][j] = std::min({
-                        dp[i - 1][j] + 1,        // 削除
-                        dp[i][j - 1] + 1,        // 挿入
-                        dp[i - 1][j - 1] + cost  // 置換
+                    cur[j] = std::min({
+                        prev[j] + 1,          // 削除
+                        cur[j - 1] + 1,       // 挿入
+                        prev[j - 1] + cost    // 置換
                     });
 
                     // 隣接文字の入れ替え（転置）のチェック
                     if (i > 1 && j > 1 &&
                         s1[i - 1] == s2[j - 2] && s1[i - 2] == s2[j - 1]) {
-                        dp[i][j] = std::min(dp[i][j], dp[i - 2][j - 2] + cost);
+                        cur[j] = std::min(cur[j], prev2[j - 2] + cost);
                     }
+                    row_min = std::min(row_min, cur[j]);
                 }
+                if (row_min >= limit && prev_min >= limit) {
+                    return min_dist + 1;  // これ以上の距離の候補は無視する
+                }
+                prev_min = row_min;
+                int* old = prev2;
+                prev2 = prev;
+                prev = cur;
+                cur = old;
             }
-            return dp[n][m];
+            return prev[m];
         }
 
         std::optional<std::shared_ptr<ast::Ident>> find_matching_ident(ast::Ident* ident, std::shared_ptr<ast::Ident>* levenshtein_candidate = nullptr) {
