@@ -1,0 +1,1 @@
+00000b 07 00 00000000 80000005 00000001 6279 65  # GOAWAY with debug data; the reserved bit is ignored

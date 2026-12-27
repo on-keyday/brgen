@@ -7602,5 +7602,245 @@
         "source": "$WORK_DIR/../example/dhcp.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "http2_data",
+        "binary": "$WORK_DIR/test/binary_data/http2/http2_data.dat",
+        "format_name": "Frame",
+        "source": "$WORK_DIR/../example/http2.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "http2_data_padded",
+        "binary": "$WORK_DIR/test/binary_data/http2/http2_data_padded.dat",
+        "format_name": "Frame",
+        "source": "$WORK_DIR/../example/http2.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "http2_data_only_padding",
+        "binary": "$WORK_DIR/test/binary_data/http2/http2_data_only_padding.dat",
+        "format_name": "Frame",
+        "source": "$WORK_DIR/../example/http2.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "http2_data_padding_255",
+        "binary": "$WORK_DIR/test/binary_data/http2/http2_data_padding_255.dat",
+        "format_name": "Frame",
+        "source": "$WORK_DIR/../example/http2.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "http2_data_padding_too_long",
+        "binary": "$WORK_DIR/test/binary_data/http2/http2_data_padding_too_long.dat",
+        "format_name": "Frame",
+        "source": "$WORK_DIR/../example/http2.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "http2_headers",
+        "binary": "$WORK_DIR/test/binary_data/http2/http2_headers.dat",
+        "format_name": "Frame",
+        "source": "$WORK_DIR/../example/http2.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "http2_headers_priority",
+        "binary": "$WORK_DIR/test/binary_data/http2/http2_headers_priority.dat",
+        "format_name": "Frame",
+        "source": "$WORK_DIR/../example/http2.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "http2_headers_padded",
+        "binary": "$WORK_DIR/test/binary_data/http2/http2_headers_padded.dat",
+        "format_name": "Frame",
+        "source": "$WORK_DIR/../example/http2.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "http2_headers_padded_priority",
+        "binary": "$WORK_DIR/test/binary_data/http2/http2_headers_padded_priority.dat",
+        "format_name": "Frame",
+        "source": "$WORK_DIR/../example/http2.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "http2_headers_padding_too_long",
+        "binary": "$WORK_DIR/test/binary_data/http2/http2_headers_padding_too_long.dat",
+        "format_name": "Frame",
+        "source": "$WORK_DIR/../example/http2.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "http2_headers_priority_short",
+        "binary": "$WORK_DIR/test/binary_data/http2/http2_headers_priority_short.dat",
+        "format_name": "Frame",
+        "source": "$WORK_DIR/../example/http2.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "http2_priority",
+        "binary": "$WORK_DIR/test/binary_data/http2/http2_priority.dat",
+        "format_name": "Frame",
+        "source": "$WORK_DIR/../example/http2.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "http2_priority_length",
+        "binary": "$WORK_DIR/test/binary_data/http2/http2_priority_length.dat",
+        "format_name": "Frame",
+        "source": "$WORK_DIR/../example/http2.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "http2_rst_stream",
+        "binary": "$WORK_DIR/test/binary_data/http2/http2_rst_stream.dat",
+        "format_name": "Frame",
+        "source": "$WORK_DIR/../example/http2.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "http2_settings",
+        "binary": "$WORK_DIR/test/binary_data/http2/http2_settings.dat",
+        "format_name": "Frame",
+        "source": "$WORK_DIR/../example/http2.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "http2_settings_ack",
+        "binary": "$WORK_DIR/test/binary_data/http2/http2_settings_ack.dat",
+        "format_name": "Frame",
+        "source": "$WORK_DIR/../example/http2.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "http2_settings_ack_length",
+        "binary": "$WORK_DIR/test/binary_data/http2/http2_settings_ack_length.dat",
+        "format_name": "Frame",
+        "source": "$WORK_DIR/../example/http2.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "http2_settings_length",
+        "binary": "$WORK_DIR/test/binary_data/http2/http2_settings_length.dat",
+        "format_name": "Frame",
+        "source": "$WORK_DIR/../example/http2.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "http2_settings_unused_flags",
+        "binary": "$WORK_DIR/test/binary_data/http2/http2_settings_unused_flags.dat",
+        "format_name": "Frame",
+        "source": "$WORK_DIR/../example/http2.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "http2_push_promise",
+        "binary": "$WORK_DIR/test/binary_data/http2/http2_push_promise.dat",
+        "format_name": "Frame",
+        "source": "$WORK_DIR/../example/http2.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "http2_push_promise_padded",
+        "binary": "$WORK_DIR/test/binary_data/http2/http2_push_promise_padded.dat",
+        "format_name": "Frame",
+        "source": "$WORK_DIR/../example/http2.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "http2_push_promise_padding_too_long",
+        "binary": "$WORK_DIR/test/binary_data/http2/http2_push_promise_padding_too_long.dat",
+        "format_name": "Frame",
+        "source": "$WORK_DIR/../example/http2.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "http2_ping",
+        "binary": "$WORK_DIR/test/binary_data/http2/http2_ping.dat",
+        "format_name": "Frame",
+        "source": "$WORK_DIR/../example/http2.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "http2_ping_length",
+        "binary": "$WORK_DIR/test/binary_data/http2/http2_ping_length.dat",
+        "format_name": "Frame",
+        "source": "$WORK_DIR/../example/http2.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "http2_goaway",
+        "binary": "$WORK_DIR/test/binary_data/http2/http2_goaway.dat",
+        "format_name": "Frame",
+        "source": "$WORK_DIR/../example/http2.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "http2_goaway_length",
+        "binary": "$WORK_DIR/test/binary_data/http2/http2_goaway_length.dat",
+        "format_name": "Frame",
+        "source": "$WORK_DIR/../example/http2.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "http2_window_update",
+        "binary": "$WORK_DIR/test/binary_data/http2/http2_window_update.dat",
+        "format_name": "Frame",
+        "source": "$WORK_DIR/../example/http2.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "http2_continuation",
+        "binary": "$WORK_DIR/test/binary_data/http2/http2_continuation.dat",
+        "format_name": "Frame",
+        "source": "$WORK_DIR/../example/http2.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "http2_unknown_type",
+        "binary": "$WORK_DIR/test/binary_data/http2/http2_unknown_type.dat",
+        "format_name": "Frame",
+        "source": "$WORK_DIR/../example/http2.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "http2_payload_short",
+        "binary": "$WORK_DIR/test/binary_data/http2/http2_payload_short.dat",
+        "format_name": "Frame",
+        "source": "$WORK_DIR/../example/http2.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]
