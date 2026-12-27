@@ -80,8 +80,8 @@ format LinkInfo:
     link_id :u32
     link_data :u32
     type :u8
-    num_tos :u8(0)
-    metric :u32
+    num_tos :u8
+    metric :u16
     tos_infos :[num_tos]TOSInfo
 
 format TOSInfo:
@@ -97,6 +97,9 @@ format SummaryLSA:
     network_mask :u32
     reserved1 :u8(0)
     metric :u24
+    tos_infos :[..]SummaryTOSInfo # RFC 2328 A.4.4: optional
+
+format SummaryTOSInfo:
     tos :u8
     tos_metric :u24
 

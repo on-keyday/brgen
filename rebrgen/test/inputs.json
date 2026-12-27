@@ -7130,5 +7130,21 @@
         "source": "$WORK_DIR/../example/stun.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "ospfv2_link_state_update",
+        "binary": "$WORK_DIR/test/binary_data/ospfv2/ospfv2_link_state_update.dat",
+        "format_name": "LinkStateUpdate",
+        "source": "$WORK_DIR/../example/ospfv2.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "ospfv2_router_lsa_extra",
+        "binary": "$WORK_DIR/test/binary_data/ospfv2/ospfv2_router_lsa_extra.dat",
+        "format_name": "LSA",
+        "source": "$WORK_DIR/../example/ospfv2.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]
