@@ -95,8 +95,23 @@ DEFINE_VISITOR(entry_before) {
     config.function_define_keyword = "func";
     config.function_return_type_separator = "";
 
-    // Go spells bitwise NOT `^`; Hike follows.
-    config.alt_unary_op[ebm::UnaryOp::bit_not] = "^";
+    // hikec compiles the unary `^x` as `-x`, so ~x is written as (0 - x) - 1, which is the same
+    // number. The operand of a minus may be an unsigned literal: it takes the type of the result.
+    config.unary_op_wrapper = [](Context_Expression_UNARY_OP& uctx, Result& operand) -> expected<Result> {
+        if (uctx.uop != ebm::UnaryOp::bit_not && uctx.uop != ebm::UnaryOp::minus_sign) {
+            return pass;
+        }
+        MAYBE(kind, uctx.get_kind(uctx.type));
+        if (kind != ebm::TypeKind::INT && kind != ebm::TypeKind::UINT) {
+            return pass;
+        }
+        MAYBE(type, uctx.visit(uctx.type));
+        auto typed = CODE(type.to_writer(), "(", operand.to_writer(), ")");
+        if (uctx.uop == ebm::UnaryOp::minus_sign) {
+            return CODE("(- ", typed, ")");
+        }
+        return CODE("((", type.to_writer(), "(0) - ", typed, ") - ", type.to_writer(), "(1))");
+    };
 
     // === IO and error model ===
     // See visitor/includes.hpp for why this is ebm2c's model rather than
