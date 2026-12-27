@@ -15,12 +15,14 @@ enum COAPCodeClass:
     server_error = 5
 
 format COAPHeader:
-    version :u2
+    version :u2(1)
     type :u2
     token_length :u4
     token_length <= 8
     code_class :COAPCodeClass
     code_detail :u5
+    if code_class == COAPCodeClass.request && code_detail == 0:
+        token_length == 0 # an Empty message has only the header
     message_id :u16
 
 format COAPPacket:
@@ -29,6 +31,7 @@ format COAPPacket:
     options :[..]Option
     :"\xff"
     payload :[..]u8
+    payload.length > 0 # nothing after the marker is an error
 
 format Option:
     option_delta :u4
@@ -42,15 +45,15 @@ format Option:
         14 => extended_option_length :u16
         15 => error("reserved for future but not used")
     fn get_option_delta() -> u32:
-        return available(extended_option_delta,u8) ?
-                u32(extended_option_delta) + 13:
-                available(extended_option_delta,u16) ?
+        return option_delta == 13 ?
+                u32(extended_option_delta) + 13 :
+                option_delta == 14 ?
                 u32(extended_option_delta) + 269 :
                 option_delta
-    length ::= available(extended_option_length,u8) ? 
-                u32(extended_option_length) + 13 : 
-                available(extended_option_length,u16)?
-                 u32(extended_option_length) + 269 :
-                 option_length
+    length ::= option_length == 13 ?
+                u32(extended_option_length) + 13 :
+                option_length == 14 ?
+                u32(extended_option_length) + 269 :
+                option_length
     value :[length]u8
 

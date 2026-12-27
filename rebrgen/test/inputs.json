@@ -9146,5 +9146,93 @@
         "source": "$WORK_DIR/../example/radius.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "coap_response",
+        "binary": "$WORK_DIR/test/binary_data/coap/coap_response.dat",
+        "format_name": "COAPPacket",
+        "source": "$WORK_DIR/../example/coap.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "coap_request",
+        "binary": "$WORK_DIR/test/binary_data/coap/coap_request.dat",
+        "format_name": "COAPPacket",
+        "source": "$WORK_DIR/../example/coap.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "coap_extended_8",
+        "binary": "$WORK_DIR/test/binary_data/coap/coap_extended_8.dat",
+        "format_name": "COAPPacket",
+        "source": "$WORK_DIR/../example/coap.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "coap_extended_16",
+        "binary": "$WORK_DIR/test/binary_data/coap/coap_extended_16.dat",
+        "format_name": "COAPPacket",
+        "source": "$WORK_DIR/../example/coap.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "coap_version_2",
+        "binary": "$WORK_DIR/test/binary_data/coap/coap_version_2.dat",
+        "format_name": "COAPPacket",
+        "source": "$WORK_DIR/../example/coap.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "coap_token_length_9",
+        "binary": "$WORK_DIR/test/binary_data/coap/coap_token_length_9.dat",
+        "format_name": "COAPPacket",
+        "source": "$WORK_DIR/../example/coap.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "coap_empty_payload",
+        "binary": "$WORK_DIR/test/binary_data/coap/coap_empty_payload.dat",
+        "format_name": "COAPPacket",
+        "source": "$WORK_DIR/../example/coap.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "coap_empty_with_token",
+        "binary": "$WORK_DIR/test/binary_data/coap/coap_empty_with_token.dat",
+        "format_name": "COAPPacket",
+        "source": "$WORK_DIR/../example/coap.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "coap_delta_15",
+        "binary": "$WORK_DIR/test/binary_data/coap/coap_delta_15.dat",
+        "format_name": "COAPPacket",
+        "source": "$WORK_DIR/../example/coap.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "coap_length_15",
+        "binary": "$WORK_DIR/test/binary_data/coap/coap_length_15.dat",
+        "format_name": "COAPPacket",
+        "source": "$WORK_DIR/../example/coap.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "coap_empty_message",
+        "binary": "$WORK_DIR/test/binary_data/coap/coap_empty_message.dat",
+        "format_name": "COAPHeader",
+        "source": "$WORK_DIR/../example/coap.bgn",
+        "failure_case": false,
+        "hex": true
     }
 ]
