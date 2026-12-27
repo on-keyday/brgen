@@ -1,4 +1,6 @@
 
+# RFC 1350, with the options of RFC 2347
+
 enum OpCode:
     :u16
     RRQ = 1 # Read Request
@@ -6,6 +8,7 @@ enum OpCode:
     DATA = 3  # Data
     ACK = 4 # Acknowledgment
     ERROR = 5 # Error
+    OACK = 6 # Option Acknowledgment (RFC 2347)
 
 format Packet:
     op :OpCode
@@ -15,12 +18,24 @@ format Packet:
         OpCode.DATA => data :Data
         OpCode.ACK => ack :Ack
         OpCode.ERROR => error :Error
+        OpCode.OACK => optionAck :OptionAck
+        .. => error("unknown opcode")
 
 format Request:
     fileName :[..]u8
     :"\0"
     mode :[..]u8
     :"\0"
+    options :[..]Option # up to the end of the packet
+
+format Option:
+    name :[..]u8
+    :"\0"
+    value :[..]u8
+    :"\0"
+
+format OptionAck:
+    options :[..]Option # up to the end of the packet
 
 format Data:
     blockNumber :u16

@@ -8946,5 +8946,117 @@
         "source": "$WORK_DIR/src/test/compare_by_value.bgn",
         "failure_case": false,
         "hex": true
+    },
+    {
+        "name": "tftp_rrq",
+        "binary": "$WORK_DIR/test/binary_data/tftp/tftp_rrq.dat",
+        "format_name": "Packet",
+        "source": "$WORK_DIR/../example/tftp.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "tftp_wrq",
+        "binary": "$WORK_DIR/test/binary_data/tftp/tftp_wrq.dat",
+        "format_name": "Packet",
+        "source": "$WORK_DIR/../example/tftp.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "tftp_rrq_blksize",
+        "binary": "$WORK_DIR/test/binary_data/tftp/tftp_rrq_blksize.dat",
+        "format_name": "Packet",
+        "source": "$WORK_DIR/../example/tftp.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "tftp_wrq_two_options",
+        "binary": "$WORK_DIR/test/binary_data/tftp/tftp_wrq_two_options.dat",
+        "format_name": "Packet",
+        "source": "$WORK_DIR/../example/tftp.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "tftp_data",
+        "binary": "$WORK_DIR/test/binary_data/tftp/tftp_data.dat",
+        "format_name": "Packet",
+        "source": "$WORK_DIR/../example/tftp.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "tftp_data_empty",
+        "binary": "$WORK_DIR/test/binary_data/tftp/tftp_data_empty.dat",
+        "format_name": "Packet",
+        "source": "$WORK_DIR/../example/tftp.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "tftp_ack",
+        "binary": "$WORK_DIR/test/binary_data/tftp/tftp_ack.dat",
+        "format_name": "Packet",
+        "source": "$WORK_DIR/../example/tftp.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "tftp_error",
+        "binary": "$WORK_DIR/test/binary_data/tftp/tftp_error.dat",
+        "format_name": "Packet",
+        "source": "$WORK_DIR/../example/tftp.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "tftp_error_no_message",
+        "binary": "$WORK_DIR/test/binary_data/tftp/tftp_error_no_message.dat",
+        "format_name": "Packet",
+        "source": "$WORK_DIR/../example/tftp.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "tftp_oack",
+        "binary": "$WORK_DIR/test/binary_data/tftp/tftp_oack.dat",
+        "format_name": "Packet",
+        "source": "$WORK_DIR/../example/tftp.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "tftp_unknown_opcode",
+        "binary": "$WORK_DIR/test/binary_data/tftp/tftp_unknown_opcode.dat",
+        "format_name": "Packet",
+        "source": "$WORK_DIR/../example/tftp.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "tftp_rrq_no_mode",
+        "binary": "$WORK_DIR/test/binary_data/tftp/tftp_rrq_no_mode.dat",
+        "format_name": "Packet",
+        "source": "$WORK_DIR/../example/tftp.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "tftp_rrq_option_no_value",
+        "binary": "$WORK_DIR/test/binary_data/tftp/tftp_rrq_option_no_value.dat",
+        "format_name": "Packet",
+        "source": "$WORK_DIR/../example/tftp.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "tftp_error_no_end",
+        "binary": "$WORK_DIR/test/binary_data/tftp/tftp_error_no_end.dat",
+        "format_name": "Packet",
+        "source": "$WORK_DIR/../example/tftp.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]
