@@ -7298,5 +7298,133 @@
         "source": "$WORK_DIR/../example/syslog.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "avro_int_minus_64",
+        "binary": "$WORK_DIR/test/binary_data/avro/avro_int_minus_64.dat",
+        "format_name": "Int",
+        "source": "$WORK_DIR/../example/avro.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "avro_int_64",
+        "binary": "$WORK_DIR/test/binary_data/avro/avro_int_64.dat",
+        "format_name": "Int",
+        "source": "$WORK_DIR/../example/avro.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "avro_int_300",
+        "binary": "$WORK_DIR/test/binary_data/avro/avro_int_300.dat",
+        "format_name": "Int",
+        "source": "$WORK_DIR/../example/avro.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "avro_int_max",
+        "binary": "$WORK_DIR/test/binary_data/avro/avro_int_max.dat",
+        "format_name": "Int",
+        "source": "$WORK_DIR/../example/avro.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "avro_int_min",
+        "binary": "$WORK_DIR/test/binary_data/avro/avro_int_min.dat",
+        "format_name": "Int",
+        "source": "$WORK_DIR/../example/avro.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "avro_long_64",
+        "binary": "$WORK_DIR/test/binary_data/avro/avro_long_64.dat",
+        "format_name": "Long",
+        "source": "$WORK_DIR/../example/avro.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "avro_long_2e40",
+        "binary": "$WORK_DIR/test/binary_data/avro/avro_long_2e40.dat",
+        "format_name": "Long",
+        "source": "$WORK_DIR/../example/avro.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "avro_long_min",
+        "binary": "$WORK_DIR/test/binary_data/avro/avro_long_min.dat",
+        "format_name": "Long",
+        "source": "$WORK_DIR/../example/avro.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "avro_long_max",
+        "binary": "$WORK_DIR/test/binary_data/avro/avro_long_max.dat",
+        "format_name": "Long",
+        "source": "$WORK_DIR/../example/avro.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "avro_int_33_bits",
+        "binary": "$WORK_DIR/test/binary_data/avro/avro_int_33_bits.dat",
+        "format_name": "Int",
+        "source": "$WORK_DIR/../example/avro.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "avro_int_6_bytes",
+        "binary": "$WORK_DIR/test/binary_data/avro/avro_int_6_bytes.dat",
+        "format_name": "Int",
+        "source": "$WORK_DIR/../example/avro.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "avro_long_65_bits",
+        "binary": "$WORK_DIR/test/binary_data/avro/avro_long_65_bits.dat",
+        "format_name": "Long",
+        "source": "$WORK_DIR/../example/avro.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "avro_long_11_bytes",
+        "binary": "$WORK_DIR/test/binary_data/avro/avro_long_11_bytes.dat",
+        "format_name": "Long",
+        "source": "$WORK_DIR/../example/avro.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "avro_string_foo",
+        "binary": "$WORK_DIR/test/binary_data/avro/avro_string_foo.dat",
+        "format_name": "String",
+        "source": "$WORK_DIR/../example/avro.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "avro_string_300",
+        "binary": "$WORK_DIR/test/binary_data/avro/avro_string_300.dat",
+        "format_name": "String",
+        "source": "$WORK_DIR/../example/avro.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "avro_string_negative",
+        "binary": "$WORK_DIR/test/binary_data/avro/avro_string_negative.dat",
+        "format_name": "String",
+        "source": "$WORK_DIR/../example/avro.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]
