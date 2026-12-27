@@ -42,6 +42,18 @@ namespace brgen::nast::lowering {
         Node<Field> next;
     };
 
+    // decode が T を 1 つ読んで進む長さの下限 (ビット)。長さの無い配列の要素が 0 だと、読んでも
+    // 入力が減らず、配列が終わらない。
+    //   none  必ず 0。そういう配列は生成の時に断る
+    //   some  必ず 1 ビット以上
+    //   maybe 入力による。1 要素ごとに進んだことを確かめる
+    enum class Progress : std::uint8_t {
+        none,
+        some,
+        maybe,
+    };
+    Progress element_progress(Context& c, Node<Type> t);
+
     // body の statements[index] にある field について。
     FieldFollow field_follow(Context& c, Node<Body> body, std::size_t index);
 

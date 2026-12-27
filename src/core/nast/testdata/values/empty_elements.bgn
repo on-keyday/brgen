@@ -1,0 +1,56 @@
+input.endian = config.endian.big
+
+# An element that takes no bytes would repeat without end.
+format Bytes:
+    n :u8
+    v :[n]u8
+
+format Lone:
+    v :[..]Bytes
+
+state Ctx:
+    n :u8
+ctx :Ctx
+
+format Sized:
+    v :[ctx.n]u8
+
+format Many:
+    n :u8
+    ctx.n = n
+    items :[..]Sized
+
+format ManyTail:
+    n :u8
+    ctx.n = n
+    items :[..]Sized
+    tail :u16
+
+format ManyUntil:
+    n :u8
+    ctx.n = n
+    items :[..]Sized
+    :"\r\n"
+
+format Maybe:
+    if ctx.n == 1:
+        v :u8
+
+format ManyMaybe:
+    n :u8
+    ctx.n = n
+    items :[..]Maybe
+
+format Nothing:
+    x ::= 1
+
+format ManyNothing:
+    n :u8
+    items :[..]Nothing
+
+format Elsewhere:
+    v :u8(input = input.subrange(1, 0))
+
+format ManyElsewhere:
+    n :u8
+    items :[..]Elsewhere

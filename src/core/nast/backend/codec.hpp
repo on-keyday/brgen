@@ -634,6 +634,8 @@ namespace brgen::nast::backend::codec {
         std::set<std::uint32_t> consumed;
         // 部分範囲の中で読んでいる field。
         Node<Field> subrange_field;
+        // 今の長さの無い配列の要素が進むか。maybe なら、言語の口が 1 要素ごとに確かめる。
+        lowering::Progress element_progress = lowering::Progress::some;
         // 今どこを読み書きしているか (エラーメッセージ用)。
         Node<Format> current_format;
         Node<Field> current_field;
@@ -1068,7 +1070,13 @@ namespace brgen::nast::backend::codec {
                         return r;
                     }
                 }
-                return d().array_until_end(f, arr, target_of(f), follow);
+                element_progress = decode ? lowering::element_progress(lc, arr.ref(a)->element_type) : lowering::Progress::some;
+                if (element_progress == lowering::Progress::none) {
+                    return unexpect_loc_error(f, "an element of this array takes no bytes, so an array without a length never ends");
+                }
+                auto r = d().array_until_end(f, arr, target_of(f), follow);
+                element_progress = lowering::Progress::some;
+                return r;
             }
             const auto args = field_args(a, f);
             if (auto s = elem.as_any<StructType>(); s && s.ref(a)->base.as_any<Format>()) {

@@ -2728,11 +2728,22 @@ namespace {
                 w.writeln("}");
                 return {};
             }
+            // 何も読まない要素があると配列が終わらない。
+            auto element = [&]() -> expected<void> {
+                if (element_progress != lowering::Progress::maybe) {
+                    return one();
+                }
+                auto before = p.names.of(derived_name("before", f));
+                w.writeln("const ", before, " = ", rd, ".off;");
+                MAYBE_VOID(r, one());
+                block(std::format("if ({}.off === {})", rd, before), p.fail("an element takes no bytes, so the array never ends"));
+                return {};
+            };
             auto loop = [&](std::string_view cond) -> expected<void> {
                 w.writeln(t.text, " = [];");
                 w.writeln("while (", cond, ") {");
                 ind.enter();
-                MAYBE_VOID(r, one());
+                MAYBE_VOID(r, element());
                 w.writeln(t.text, ".push(", e_name, ");");
                 ind.leave();
                 w.writeln("}");
@@ -2764,7 +2775,7 @@ namespace {
                 ind.enter();
                 need(n);
                 block(std::format("if (sameBytes({}.buf.subarray({}.off, {}.off + {}), {}))", rd, rd, rd, n, term_name), "break;");
-                MAYBE_VOID(r, one());
+                MAYBE_VOID(r, element());
                 w.writeln(t.text, ".push(", e_name, ");");
                 ind.leave();
                 w.writeln("}");

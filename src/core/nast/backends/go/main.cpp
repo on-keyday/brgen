@@ -2795,9 +2795,32 @@ namespace {
             auto e_name = p.names.of(derived_name("e", f));
             auto e_ref = b.ref(derived_name("e", f), elem_type);
             p.locals[e_name] = elem_name;
+            // 何も読まない要素があると配列が終わらない。reader は読んだ量を LimitedReader で数える。
+            const bool may_stay = element_progress == lowering::Progress::maybe;
             auto body = [&]() -> expected<void> {
+                auto before = may_stay ? p.names.of(derived_name("before", f)) : std::string();
+                if (may_stay && mode == Mode::slice) {
+                    w.writeln(before, " := *off");
+                }
+                else if (may_stay) {
+                    w.writeln(before, " := &io.LimitedReader{R: r, N: math.MaxInt64}");
+                }
                 w.writeln("var ", e_name, " ", elem_name);
+                if (may_stay && mode == Mode::reader) {
+                    w.writeln("{");
+                    ind.enter();
+                    w.writeln("r := io.Reader(", before, ")");
+                    w.writeln("_ = r");
+                }
                 MAYBE_VOID(r, one(e_name, e_ref));
+                if (may_stay && mode == Mode::reader) {
+                    ind.leave();
+                    w.writeln("}");
+                }
+                if (may_stay) {
+                    block(mode == Mode::slice ? std::format("if *off == {}", before) : std::format("if {}.N == math.MaxInt64", before),
+                          p.fail(std::format("errors.New({})", go_string(std::format("an element of \"{}\" takes no bytes, so the array never ends", where())))));
+                }
                 w.writeln(t, " = append(", t, ", ", e_name, ")");
                 return {};
             };

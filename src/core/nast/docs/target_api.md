@@ -340,6 +340,13 @@ TS の Reader は常に buffer の全体を持つので、子の Reader を作�
 
 試験は `testdata/values/subrange_offset`。
 
+## 何も読まない要素
+
+長さの無い配列 (`[..]T`) の T が何も読まなければ、入力が減らず、配列が終わらない。T の長さの下限を静的に求め
+(`lowering/follow` の `element_progress`)、必ず 0 なら生成の時に断る。入力によって 0 になりうる物
+(`[n]u8` だけの format、`fn decode` を手で書いた format など) は、1 要素ごとに進んだことを確かめ、
+進まなければ decode の失敗にする。必ず 1 ビット以上読む物には何も出さない。試験は `testdata/values/empty_elements`。
+
 ## 幅に入らない整数
 
 encode は、field の幅に入らない整数を失敗にする (EBM 側と同じ)。mask と shift の前に、共通の
