@@ -136,8 +136,7 @@ namespace ebmgen {
 #define EBM_BINARY_OP(ref_name, bop_ebm, typ, left_ebm, right_ebm)                                     \
     ebm::ExpressionRef ref_name;                                                                       \
     {                                                                                                  \
-        MAYBE(casted, insert_binary_op_cast(ctx, bop_ebm, typ, left_ebm, right_ebm));                  \
-        EBM_AST_EXPRESSION(ref_name##_ebm, make_binary_op, bop_ebm, typ, casted.first, casted.second); \
+        MAYBE(ref_name##_ebm, add_binary_op(ctx, bop_ebm, typ, left_ebm, right_ebm));                  \
         ref_name = ref_name##_ebm;                                                                     \
     }
 

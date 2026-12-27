@@ -232,5 +232,12 @@
         "tool": "ebmgen",
         "message": "input.offset in the arguments of a field is not supported",
         "line": 4
+    },
+    {
+        "name": "compare_changes_field",
+        "source": "cases/compare_changes_field.bgn",
+        "tool": "ebmgen",
+        "message": "the comparison of a signed and an unsigned 64 bit integer uses the signed one twice",
+        "line": 9
     }
 ]

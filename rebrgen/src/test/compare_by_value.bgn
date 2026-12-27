@@ -1,0 +1,161 @@
+# An integer with a sign and one without are compared by their values: no bits of a negative
+# number are taken as a large one, and a constant that a type cannot hold is not cut to it.
+format CompareI8WithU8:
+    a :i8
+    b :u8
+    if a == b:
+        l0 :u8(1)
+    if a != b:
+        l1 :u8(2)
+    if a < b:
+        l2 :u8(3)
+    if a <= b:
+        l3 :u8(4)
+    if a > b:
+        l4 :u8(5)
+    if a >= b:
+        l5 :u8(6)
+    if b == a:
+        r0 :u8(17)
+    if b != a:
+        r1 :u8(18)
+    if b < a:
+        r2 :u8(19)
+    if b <= a:
+        r3 :u8(20)
+    if b > a:
+        r4 :u8(21)
+    if b >= a:
+        r5 :u8(22)
+    end :u8(0xff)
+
+format CompareI16WithU16:
+    a :i16
+    b :u16
+    if a == b:
+        l0 :u8(1)
+    if a != b:
+        l1 :u8(2)
+    if a < b:
+        l2 :u8(3)
+    if a <= b:
+        l3 :u8(4)
+    if a > b:
+        l4 :u8(5)
+    if a >= b:
+        l5 :u8(6)
+    if b == a:
+        r0 :u8(17)
+    if b != a:
+        r1 :u8(18)
+    if b < a:
+        r2 :u8(19)
+    if b <= a:
+        r3 :u8(20)
+    if b > a:
+        r4 :u8(21)
+    if b >= a:
+        r5 :u8(22)
+    end :u8(0xff)
+
+format CompareI32WithU32:
+    a :i32
+    b :u32
+    if a == b:
+        l0 :u8(1)
+    if a != b:
+        l1 :u8(2)
+    if a < b:
+        l2 :u8(3)
+    if a <= b:
+        l3 :u8(4)
+    if a > b:
+        l4 :u8(5)
+    if a >= b:
+        l5 :u8(6)
+    if b == a:
+        r0 :u8(17)
+    if b != a:
+        r1 :u8(18)
+    if b < a:
+        r2 :u8(19)
+    if b <= a:
+        r3 :u8(20)
+    if b > a:
+        r4 :u8(21)
+    if b >= a:
+        r5 :u8(22)
+    end :u8(0xff)
+
+format CompareI64WithU64:
+    a :i64
+    b :u64
+    if a == b:
+        l0 :u8(1)
+    if a != b:
+        l1 :u8(2)
+    if a < b:
+        l2 :u8(3)
+    if a <= b:
+        l3 :u8(4)
+    if a > b:
+        l4 :u8(5)
+    if a >= b:
+        l5 :u8(6)
+    if b == a:
+        r0 :u8(17)
+    if b != a:
+        r1 :u8(18)
+    if b < a:
+        r2 :u8(19)
+    if b <= a:
+        r3 :u8(20)
+    if b > a:
+        r4 :u8(21)
+    if b >= a:
+        r5 :u8(22)
+    end :u8(0xff)
+
+format CompareWithLength:
+    n :u8
+    data :[n]u8
+    x :i64
+    if x < data.length:
+        a :u8(1)
+    if x == data.length:
+        b :u8(2)
+    if data.length >= x:
+        c :u8(3)
+    if x > data.length:
+        d :u8(4)
+    end :u8(0xff)
+
+format CompareWithConstant:
+    a :i8
+    b :u64
+    c :i64
+    if a == 200:
+        x0 :u8(1)
+    if a != 200:
+        x1 :u8(2)
+    if a < 200:
+        x2 :u8(3)
+    if 200 <= a:
+        x3 :u8(4)
+    if a > -200:
+        x4 :u8(5)
+    if c == 0xffffffffffffffff:
+        x5 :u8(6)
+    if c < 0x8000000000000000:
+        x6 :u8(7)
+    if c >= 5:
+        x7 :u8(8)
+    match a:
+        200 => m0 :u8(0x21)
+        100..=200 => m1 :u8(0x22)
+        -56 => m2 :u8(0x23)
+        .. => m3 :u8(0x24)
+    match b:
+        0..=5 => n1 :u8(0x32)
+        .. => n2 :u8(0x33)
+    end :u8(0xff)

@@ -583,6 +583,49 @@ namespace ebmgen {
         return may_read_stream(ast::cast_to<ast::Node>(e), seen);
     }
 
+    // Whether evaluating the expression twice is not the same as evaluating it once: it reads the
+    // stream, or calls a function that assigns to a field.
+    static bool may_change_field(const std::shared_ptr<ast::Node>& n, std::unordered_set<const ast::Node*>& seen) {
+        if (!n || ast::as<ast::Type>(n) || !seen.insert(n.get()).second) {
+            return false;
+        }
+        if (auto b = ast::as<ast::Binary>(n); b && is_reassignment(b->op)) {
+            auto target = strip_paren(b->left);
+            while (auto index = ast::as<ast::Index>(target)) {
+                target = strip_paren(index->expr);
+            }
+            auto ident = ast::as<ast::Ident>(target) ? defining_ident(ast::cast_to<ast::Ident>(target)) : nullptr;
+            if (!ident || !ast::as<ast::Binary>(ident->base.lock())) {
+                return true;  // not a variable of the function
+            }
+        }
+        if (auto call = ast::as<ast::Call>(n)) {
+            std::shared_ptr<ast::Ident> callee;
+            if (ast::as<ast::Ident>(call->callee)) {
+                callee = ast::cast_to<ast::Ident>(call->callee);
+            }
+            else if (auto m = ast::as<ast::MemberAccess>(call->callee)) {
+                callee = m->member;
+            }
+            auto def = callee ? defining_ident(callee) : nullptr;
+            if (auto fn = def ? ast::as<ast::Function>(def->base.lock()) : nullptr; fn && may_change_field(fn->body, seen)) {
+                return true;
+            }
+        }
+        bool found = false;
+        ast::traverse(n, [&](auto&& child) {
+            if (!found && may_change_field(child, seen)) {
+                found = true;
+            }
+        });
+        return found;
+    }
+
+    static bool may_have_effect(const std::shared_ptr<ast::Expr>& e) {
+        std::unordered_set<const ast::Node*> seen;
+        return may_read_stream(e) || may_change_field(ast::cast_to<ast::Node>(e), seen);
+    }
+
     // `operand` is evaluated only when `cond` is `when`: its guards hold only then
     expected<ebm::ExpressionRef> convert_conditional_operand(ConverterContext& ctx, const std::shared_ptr<ast::Expr>& cond_ast, ebm::ExpressionRef cond,
                                                              const std::shared_ptr<ast::Expr>& operand, bool when) {
@@ -1100,6 +1143,182 @@ namespace ebmgen {
         return std::make_pair(left, right);
     }
 
+    // The two sides of a comparison of a signed and an unsigned integer. The VALUES are compared:
+    // `a == b` of an i8 -1 and a u8 255 is false (ADR 0064).
+    struct MixedSignOperands {
+        ebm::ExpressionRef signed_ref;
+        ebm::ExpressionRef unsigned_ref;
+        size_t signed_bits = 0;
+        size_t unsigned_bits = 0;  // 63 for a length, which is never more
+        ebm::TypeRef signed_type;
+        ebm::TypeRef unsigned_type;
+        std::optional<std::uint64_t> unsigned_literal;
+        bool signed_is_left = false;
+    };
+
+    static std::optional<std::uint64_t> int_literal_value(const ebm::ExpressionBody& body) {
+        if (auto v = body.int_value()) {
+            return v->value();
+        }
+        if (auto v = body.int64_value()) {
+            return *v;
+        }
+        return std::nullopt;
+    }
+
+    static expected<std::optional<MixedSignOperands>> get_mixed_sign_operands(ConverterContext& ctx, ebm::ExpressionRef left, ebm::ExpressionRef right) {
+        MixedSignOperands result;
+        size_t signed_count = 0;
+        for (auto ref : {left, right}) {
+            MAYBE(expr, ctx.repository().get_expression(ref));
+            const auto type_ref = expr.body.type;
+            const auto literal = int_literal_value(expr.body);
+            MAYBE(type, ctx.repository().get_type(type_ref));
+            const auto kind = type.body.kind;
+            if (kind != ebm::TypeKind::INT && kind != ebm::TypeKind::UINT && kind != ebm::TypeKind::USIZE) {
+                return std::nullopt;
+            }
+            const size_t bits = kind == ebm::TypeKind::USIZE ? 63 : type.body.size()->value();
+            if (bits == 0 || bits > 64) {
+                return std::nullopt;
+            }
+            // `200` in `a == 200` has the type of `a`, also if that is i8, which does not have the value
+            const bool beyond = kind == ebm::TypeKind::INT && literal && (*literal >> (bits - 1)) != 0;
+            if (kind == ebm::TypeKind::INT && !beyond) {
+                signed_count++;
+                result.signed_ref = ref;
+                result.signed_bits = bits;
+                result.signed_type = type_ref;
+                result.signed_is_left = get_id(ref) == get_id(left);
+                continue;
+            }
+            result.unsigned_ref = ref;
+            result.unsigned_bits = bits;
+            result.unsigned_type = type_ref;
+            result.unsigned_literal = literal;
+            if (beyond) {
+                EBMU_UINT_TYPE(unsigned_type, bits);
+                EBM_AST_EXPRESSION(literal_ref, get_int_literal_body, unsigned_type, *literal);
+                result.unsigned_ref = literal_ref;
+                result.unsigned_type = unsigned_type;
+            }
+        }
+        if (signed_count != 1) {
+            return std::nullopt;
+        }
+        return result;
+    }
+
+    static expected<ebm::TypeRef> get_signed_n_int(ConverterContext& ctx, size_t n) {
+        ebm::TypeBody typ;
+        typ.kind = ebm::TypeKind::INT;
+        MAYBE(bit_size, varint(n));
+        typ.size(bit_size);
+        EBMA_ADD_TYPE(type_ref, std::move(typ));
+        return type_ref;
+    }
+
+    // Compares a signed and an unsigned integer by their values. No integer type has the values of
+    // both an i64 and a u64, so there the signed side is tested for a negative value first.
+    static expected<ebm::ExpressionBody> compare_mixed_sign(ConverterContext& ctx, ebm::BinaryOp bop, ebm::TypeRef bool_type, const MixedSignOperands& operands) {
+        auto make = [&](ebm::ExpressionRef signed_side, ebm::ExpressionRef unsigned_side) {
+            return operands.signed_is_left ? make_binary_op(bop, bool_type, signed_side, unsigned_side)
+                                           : make_binary_op(bop, bool_type, unsigned_side, signed_side);
+        };
+        if (operands.unsigned_literal && (*operands.unsigned_literal >> (operands.signed_bits - 1)) == 0) {
+            EBM_AST_EXPRESSION(literal, get_int_literal_body, operands.signed_type, *operands.unsigned_literal);
+            return make(operands.signed_ref, literal);
+        }
+        if (operands.unsigned_bits < 64) {
+            size_t bits = 8;
+            while (bits < operands.signed_bits || bits < operands.unsigned_bits + 1) {
+                bits *= 2;
+            }
+            MAYBE(common, get_signed_n_int(ctx, bits));
+            EBM_CAST(signed_side, common, operands.signed_type, operands.signed_ref);
+            EBM_CAST(unsigned_side, common, operands.unsigned_type, operands.unsigned_ref);
+            return make(signed_side, unsigned_side);
+        }
+        // a negative value is less than every unsigned one
+        const bool if_negative = bop == ebm::BinaryOp::not_equal ||
+                                 (operands.signed_is_left ? bop == ebm::BinaryOp::less || bop == ebm::BinaryOp::less_or_eq
+                                                          : bop == ebm::BinaryOp::greater || bop == ebm::BinaryOp::greater_or_eq);
+        EBM_AST_EXPRESSION(zero, get_int_literal_body, operands.signed_type, 0);
+        EBM_AST_EXPRESSION(sign_test, make_binary_op, if_negative ? ebm::BinaryOp::less : ebm::BinaryOp::greater_or_eq, bool_type, operands.signed_ref, zero);
+        EBM_CAST(signed_side, operands.unsigned_type, operands.signed_type, operands.signed_ref);
+        EBMA_ADD_EXPR(compared, make(signed_side, operands.unsigned_ref));
+        return make_binary_op(if_negative ? ebm::BinaryOp::logical_or : ebm::BinaryOp::logical_and, bool_type, sign_test, compared);
+    }
+
+    // `-200` in `a > -200` has the type of `a`, also if that is i8, which does not have the value:
+    // both sides are compared in a wider type.
+    static expected<std::optional<ebm::ExpressionBody>> compare_with_too_small_literal(ConverterContext& ctx, ebm::BinaryOp bop, ebm::TypeRef bool_type, ebm::ExpressionRef left, ebm::ExpressionRef right) {
+        size_t bits = 0;
+        std::optional<std::uint64_t> magnitude[2];
+        ebm::TypeRef types[2];
+        for (size_t i = 0; i < 2; i++) {
+            MAYBE(expr, ctx.repository().get_expression(i == 0 ? left : right));
+            types[i] = expr.body.type;
+            const auto operand = expr.body.uop() && *expr.body.uop() == ebm::UnaryOp::minus_sign ? *expr.body.operand() : ebm::ExpressionRef{};
+            MAYBE(type, ctx.repository().get_type(types[i]));
+            if (type.body.kind != ebm::TypeKind::INT) {
+                return std::nullopt;
+            }
+            bits = std::max<size_t>(bits, type.body.size()->value());
+            if (!is_nil(operand)) {
+                MAYBE(literal, ctx.repository().get_expression(operand));
+                magnitude[i] = int_literal_value(literal.body);
+            }
+        }
+        auto too_small = [&](const std::optional<std::uint64_t>& m) {
+            return m && bits <= 64 && *m > (std::uint64_t(1) << (bits - 1));
+        };
+        if (bits == 0 || (!too_small(magnitude[0]) && !too_small(magnitude[1]))) {
+            return std::nullopt;
+        }
+        const auto largest = std::max(magnitude[0].value_or(0), magnitude[1].value_or(0));
+        size_t wide = 8;
+        while (wide < 64 && (wide <= bits || largest > (std::uint64_t(1) << (wide - 1)))) {
+            wide *= 2;
+        }
+        if (largest > (std::uint64_t(1) << (wide - 1))) {
+            return unexpect_error("the constant -{} is less than every value of a signed 64 bit integer", largest);
+        }
+        MAYBE(common, get_signed_n_int(ctx, wide));
+        auto side = [&](size_t i, ebm::ExpressionRef ref) -> expected<ebm::ExpressionRef> {
+            if (magnitude[i]) {
+                EBM_AST_EXPRESSION(literal, get_int_literal_body, common, *magnitude[i]);
+                EBM_UNARY_OP(negative, ebm::UnaryOp::minus_sign, common, literal);
+                return negative;
+            }
+            EBM_CAST(casted, common, types[i], ref);
+            return casted;
+        };
+        MAYBE(l, side(0, left));
+        MAYBE(r, side(1, right));
+        return make_binary_op(bop, bool_type, l, r);
+    }
+
+    expected<ebm::ExpressionRef> add_binary_op(ConverterContext& ctx, ebm::BinaryOp bop, ebm::TypeRef type, ebm::ExpressionRef left, ebm::ExpressionRef right) {
+        MAYBE(kind, decide_binary_op_kind(bop));
+        if (kind == ebm::BinaryOpKind::COMPARISON) {
+            MAYBE(widened, compare_with_too_small_literal(ctx, bop, type, left, right));
+            if (widened) {
+                EBMA_ADD_EXPR(ref, std::move(*widened));
+                return ref;
+            }
+            MAYBE(mixed, get_mixed_sign_operands(ctx, left, right));
+            if (mixed) {
+                MAYBE(compared, compare_mixed_sign(ctx, bop, type, *mixed));
+                EBMA_ADD_EXPR(ref, std::move(compared));
+                return ref;
+            }
+        }
+        MAYBE(casted, insert_binary_op_cast(ctx, bop, type, left, right));
+        EBMA_ADD_EXPR(ref, make_binary_op(bop, type, casted.first, casted.second));
+        return ref;
+    }
+
     // The result of a comparison of two constants of which one is negative. No integer type fits
     // both `n ::= 20` (u8) and `-10` (i8), so it is not left to the generated code.
     static std::optional<bool> compare_negative_constant(const std::shared_ptr<ast::Binary>& node) {
@@ -1175,6 +1394,35 @@ namespace ebmgen {
         MAYBE(bop, convert_binary_op(node->op));
         if (bop == ebm::BinaryOp::div || bop == ebm::BinaryOp::mod) {
             MAYBE_VOID(checked, add_divisor_guard(ctx, node->right, right_ref));
+        }
+        MAYBE(bop_kind, decide_binary_op_kind(bop));
+        if (bop_kind == ebm::BinaryOpKind::COMPARISON) {
+            MAYBE(widened, compare_with_too_small_literal(ctx, bop, body.type, left_ref, right_ref));
+            if (widened) {
+                body = std::move(*widened);
+                return {};
+            }
+            MAYBE(mixed, get_mixed_sign_operands(ctx, left_ref, right_ref));
+            if (mixed) {
+                const auto constant = evaluate_constant(mixed->signed_is_left ? node->left : node->right);
+                if (mixed->unsigned_bits == 64 && constant && *constant < 0) {
+                    // a constant that is negative cannot be converted to u64 in some languages
+                    const bool less = bop == ebm::BinaryOp::less || bop == ebm::BinaryOp::less_or_eq;
+                    const bool greater = bop == ebm::BinaryOp::greater || bop == ebm::BinaryOp::greater_or_eq;
+                    body.kind = ebm::ExpressionKind::LITERAL_BOOL;
+                    body.bool_value(bop == ebm::BinaryOp::not_equal || (mixed->signed_is_left ? less : greater));
+                    return {};
+                }
+                const auto& signed_node = mixed->signed_is_left ? node->left : node->right;
+                MAYBE(compared, compare_mixed_sign(ctx, bop, body.type, *mixed));
+                if (compared.bop() && (*compared.bop() == ebm::BinaryOp::logical_and || *compared.bop() == ebm::BinaryOp::logical_or) &&
+                    may_have_effect(signed_node)) {
+                    return unexpect_error("{}:{}: the comparison of a signed and an unsigned 64 bit integer uses the signed one twice, and it reads the stream or changes a field; put it into a variable first",
+                                          ctx.state().get_source_file(node->loc.file), node->loc.line);
+                }
+                body = std::move(compared);
+                return {};
+            }
         }
         MAYBE(casted, insert_binary_op_cast(ctx, bop, body.type, left_ref, right_ref));
         if (bop == ebm::BinaryOp::div) {

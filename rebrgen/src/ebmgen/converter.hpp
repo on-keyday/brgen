@@ -1170,6 +1170,9 @@ namespace ebmgen {
     expected<std::optional<std::vector<ebm::StatementRef>>> resolve_callee_params(ConverterContext& ctx, ebm::ExpressionRef callee);
     expected<ebm::BinaryOp> convert_assignment_binary_op(ast::BinaryOp op);
     expected<std::pair<ebm::ExpressionRef, ebm::ExpressionRef>> insert_binary_op_cast(ConverterContext& ctx, ebm::BinaryOp bop, ebm::TypeRef dst_type, ebm::ExpressionRef left, ebm::ExpressionRef right);
+    // Adds `left bop right` with the casts it needs. A comparison of a signed and an unsigned
+    // integer compares the values.
+    expected<ebm::ExpressionRef> add_binary_op(ConverterContext& ctx, ebm::BinaryOp bop, ebm::TypeRef type, ebm::ExpressionRef left, ebm::ExpressionRef right);
     expected<ebm::BinaryOp> convert_binary_op(ast::BinaryOp op);
     expected<std::optional<ebm::TypeRef>> get_common_type(ConverterContext& ctx, ebm::TypeRef a, ebm::TypeRef b);
     expected<ebm::ExpressionBody> make_conditional(ConverterContext& ctx, ebm::TypeRef type, ebm::ExpressionRef cond, ebm::ExpressionRef then, ebm::ExpressionRef els);

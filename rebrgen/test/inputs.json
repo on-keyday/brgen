@@ -8690,5 +8690,261 @@
         "source": "$WORK_DIR/../example/ssh.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "compare_i8_u8_minus_one",
+        "binary": "$WORK_DIR/test/binary_data/compare_by_value/compare_i8_u8_minus_one.dat",
+        "format_name": "CompareI8WithU8",
+        "source": "$WORK_DIR/src/test/compare_by_value.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "compare_i8_u8_minimum",
+        "binary": "$WORK_DIR/test/binary_data/compare_by_value/compare_i8_u8_minimum.dat",
+        "format_name": "CompareI8WithU8",
+        "source": "$WORK_DIR/src/test/compare_by_value.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "compare_i8_u8_same",
+        "binary": "$WORK_DIR/test/binary_data/compare_by_value/compare_i8_u8_same.dat",
+        "format_name": "CompareI8WithU8",
+        "source": "$WORK_DIR/src/test/compare_by_value.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "compare_i8_u8_less",
+        "binary": "$WORK_DIR/test/binary_data/compare_by_value/compare_i8_u8_less.dat",
+        "format_name": "CompareI8WithU8",
+        "source": "$WORK_DIR/src/test/compare_by_value.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "compare_i8_u8_greater",
+        "binary": "$WORK_DIR/test/binary_data/compare_by_value/compare_i8_u8_greater.dat",
+        "format_name": "CompareI8WithU8",
+        "source": "$WORK_DIR/src/test/compare_by_value.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "compare_i8_u8_negative_zero",
+        "binary": "$WORK_DIR/test/binary_data/compare_by_value/compare_i8_u8_negative_zero.dat",
+        "format_name": "CompareI8WithU8",
+        "source": "$WORK_DIR/src/test/compare_by_value.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "compare_i16_u16_minus_one",
+        "binary": "$WORK_DIR/test/binary_data/compare_by_value/compare_i16_u16_minus_one.dat",
+        "format_name": "CompareI16WithU16",
+        "source": "$WORK_DIR/src/test/compare_by_value.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "compare_i16_u16_minimum",
+        "binary": "$WORK_DIR/test/binary_data/compare_by_value/compare_i16_u16_minimum.dat",
+        "format_name": "CompareI16WithU16",
+        "source": "$WORK_DIR/src/test/compare_by_value.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "compare_i16_u16_same",
+        "binary": "$WORK_DIR/test/binary_data/compare_by_value/compare_i16_u16_same.dat",
+        "format_name": "CompareI16WithU16",
+        "source": "$WORK_DIR/src/test/compare_by_value.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "compare_i16_u16_less",
+        "binary": "$WORK_DIR/test/binary_data/compare_by_value/compare_i16_u16_less.dat",
+        "format_name": "CompareI16WithU16",
+        "source": "$WORK_DIR/src/test/compare_by_value.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "compare_i16_u16_greater",
+        "binary": "$WORK_DIR/test/binary_data/compare_by_value/compare_i16_u16_greater.dat",
+        "format_name": "CompareI16WithU16",
+        "source": "$WORK_DIR/src/test/compare_by_value.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "compare_i16_u16_negative_zero",
+        "binary": "$WORK_DIR/test/binary_data/compare_by_value/compare_i16_u16_negative_zero.dat",
+        "format_name": "CompareI16WithU16",
+        "source": "$WORK_DIR/src/test/compare_by_value.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "compare_i32_u32_minus_one",
+        "binary": "$WORK_DIR/test/binary_data/compare_by_value/compare_i32_u32_minus_one.dat",
+        "format_name": "CompareI32WithU32",
+        "source": "$WORK_DIR/src/test/compare_by_value.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "compare_i32_u32_minimum",
+        "binary": "$WORK_DIR/test/binary_data/compare_by_value/compare_i32_u32_minimum.dat",
+        "format_name": "CompareI32WithU32",
+        "source": "$WORK_DIR/src/test/compare_by_value.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "compare_i32_u32_same",
+        "binary": "$WORK_DIR/test/binary_data/compare_by_value/compare_i32_u32_same.dat",
+        "format_name": "CompareI32WithU32",
+        "source": "$WORK_DIR/src/test/compare_by_value.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "compare_i32_u32_less",
+        "binary": "$WORK_DIR/test/binary_data/compare_by_value/compare_i32_u32_less.dat",
+        "format_name": "CompareI32WithU32",
+        "source": "$WORK_DIR/src/test/compare_by_value.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "compare_i32_u32_greater",
+        "binary": "$WORK_DIR/test/binary_data/compare_by_value/compare_i32_u32_greater.dat",
+        "format_name": "CompareI32WithU32",
+        "source": "$WORK_DIR/src/test/compare_by_value.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "compare_i32_u32_negative_zero",
+        "binary": "$WORK_DIR/test/binary_data/compare_by_value/compare_i32_u32_negative_zero.dat",
+        "format_name": "CompareI32WithU32",
+        "source": "$WORK_DIR/src/test/compare_by_value.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "compare_i64_u64_minus_one",
+        "binary": "$WORK_DIR/test/binary_data/compare_by_value/compare_i64_u64_minus_one.dat",
+        "format_name": "CompareI64WithU64",
+        "source": "$WORK_DIR/src/test/compare_by_value.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "compare_i64_u64_minimum",
+        "binary": "$WORK_DIR/test/binary_data/compare_by_value/compare_i64_u64_minimum.dat",
+        "format_name": "CompareI64WithU64",
+        "source": "$WORK_DIR/src/test/compare_by_value.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "compare_i64_u64_same",
+        "binary": "$WORK_DIR/test/binary_data/compare_by_value/compare_i64_u64_same.dat",
+        "format_name": "CompareI64WithU64",
+        "source": "$WORK_DIR/src/test/compare_by_value.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "compare_i64_u64_less",
+        "binary": "$WORK_DIR/test/binary_data/compare_by_value/compare_i64_u64_less.dat",
+        "format_name": "CompareI64WithU64",
+        "source": "$WORK_DIR/src/test/compare_by_value.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "compare_i64_u64_greater",
+        "binary": "$WORK_DIR/test/binary_data/compare_by_value/compare_i64_u64_greater.dat",
+        "format_name": "CompareI64WithU64",
+        "source": "$WORK_DIR/src/test/compare_by_value.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "compare_i64_u64_negative_zero",
+        "binary": "$WORK_DIR/test/binary_data/compare_by_value/compare_i64_u64_negative_zero.dat",
+        "format_name": "CompareI64WithU64",
+        "source": "$WORK_DIR/src/test/compare_by_value.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "compare_length_negative",
+        "binary": "$WORK_DIR/test/binary_data/compare_by_value/compare_length_negative.dat",
+        "format_name": "CompareWithLength",
+        "source": "$WORK_DIR/src/test/compare_by_value.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "compare_length_same",
+        "binary": "$WORK_DIR/test/binary_data/compare_by_value/compare_length_same.dat",
+        "format_name": "CompareWithLength",
+        "source": "$WORK_DIR/src/test/compare_by_value.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "compare_length_greater",
+        "binary": "$WORK_DIR/test/binary_data/compare_by_value/compare_length_greater.dat",
+        "format_name": "CompareWithLength",
+        "source": "$WORK_DIR/src/test/compare_by_value.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "compare_length_minimum",
+        "binary": "$WORK_DIR/test/binary_data/compare_by_value/compare_length_minimum.dat",
+        "format_name": "CompareWithLength",
+        "source": "$WORK_DIR/src/test/compare_by_value.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "compare_constant_negative",
+        "binary": "$WORK_DIR/test/binary_data/compare_by_value/compare_constant_negative.dat",
+        "format_name": "CompareWithConstant",
+        "source": "$WORK_DIR/src/test/compare_by_value.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "compare_constant_small",
+        "binary": "$WORK_DIR/test/binary_data/compare_by_value/compare_constant_small.dat",
+        "format_name": "CompareWithConstant",
+        "source": "$WORK_DIR/src/test/compare_by_value.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "compare_constant_large",
+        "binary": "$WORK_DIR/test/binary_data/compare_by_value/compare_constant_large.dat",
+        "format_name": "CompareWithConstant",
+        "source": "$WORK_DIR/src/test/compare_by_value.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "compare_constant_minimum",
+        "binary": "$WORK_DIR/test/binary_data/compare_by_value/compare_constant_minimum.dat",
+        "format_name": "CompareWithConstant",
+        "source": "$WORK_DIR/src/test/compare_by_value.bgn",
+        "failure_case": false,
+        "hex": true
     }
 ]

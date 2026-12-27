@@ -1,0 +1,10 @@
+# The signed side of an i64 and a u64 comparison is used twice, so it must not change a field.
+format CompareChangesField:
+    a :i64
+    n :u8
+    fn next() -> i64:
+        n = n + 1
+        return a
+    b :u64
+    if next() == b:
+        x :u8
