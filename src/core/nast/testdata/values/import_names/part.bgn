@@ -1,0 +1,17 @@
+# import_names.bgn から読む。名前の多くが、読む側と同じ。
+
+LIMIT ::= u8(5)
+ONLY ::= u8(7)
+
+fn add(a :u8) -> u8:
+    return a + LIMIT
+
+fn only(a :u8) -> u8:
+    return add(a) + 1
+
+format Part:
+    tag :"pt"
+    a :u8
+    a <= LIMIT
+    b :u8
+    b == add(a)

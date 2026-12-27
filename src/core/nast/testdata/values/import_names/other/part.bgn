@@ -1,0 +1,9 @@
+# もう 1 つの part.bgn。file の名前まで同じ。
+
+fn add(a :u8) -> u8:
+    return a + 100
+
+format Other:
+    a :u8
+    b :u8
+    b == add(a)

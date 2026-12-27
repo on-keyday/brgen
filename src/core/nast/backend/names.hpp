@@ -169,4 +169,88 @@ namespace brgen::nast {
         return out;
     }
 
+    // import した file の fn と定数は、import する側と同じ 1 つの名前空間に出る。別の file の物と
+    // 同じ名前になる物だけ、file の名前を頭に付ける (`lib.bgn` の f は lib_f)。それも使われていれば
+    // 番号を足す。同じ名前のまま出すと、片方の fn や定数が黙ってもう片方の代わりに使われる。
+    // 先の module (根が先頭) が元の名前を持つ。taken は他の宣言が使う名前で、要る時だけ聞く。
+    inline void separate_module_names(Arena& a, SideTables& tables, const std::vector<Node<Module>>& modules,
+                                      auto&& fn_name, auto&& const_name, auto&& other_names) {
+        struct Item {
+            Node<NamedStatement> def;
+            std::uint32_t module;
+        };
+        auto spelled = [&](Node<NamedStatement> def) -> std::string {
+            auto fn = def.template as_any<Function>();
+            return fn ? fn_name(fn) : const_name(name_of(a, def));
+        };
+        std::map<std::string, std::uint32_t> owner;
+        LocalNames::Set taken;
+        std::vector<Item> again;
+        for (auto m : modules) {
+            for (auto& s : m.ref(a)->statements) {
+                auto var = s.template as_any<VariableDefinition>();
+                if (!s.template as_any<Function>() && (!var || strip_paren(a, var.ref(a)->value).template as_any<Import>())) {
+                    continue;
+                }
+                auto def = s.template as_any<NamedStatement>();
+                auto name = spelled(def);
+                taken.insert(name);
+                if (owner.emplace(name, m.id()).first->second != m.id()) {
+                    again.push_back({def, m.id()});
+                }
+            }
+        }
+        if (again.empty()) {
+            return;
+        }
+        for (auto& name : other_names()) {
+            taken.insert(name);
+        }
+        std::map<std::uint32_t, std::string> files;
+        each_node<Import>(a, [&](Node<Import> imp) {
+            auto* res = tables.table<ImportResolution>().get(imp);
+            if (res && res->module) {
+                std::string path = imp.ref(a)->path;
+                path = path.substr(path.find_last_of("/\\") + 1);
+                path = path.substr(0, path.find('.'));
+                for (auto& ch : path) {
+                    if (static_cast<unsigned char>(ch) < 0x80 && !std::isalnum(static_cast<unsigned char>(ch))) {
+                        ch = '_';
+                    }
+                }
+                if (path.empty() || std::isdigit(static_cast<unsigned char>(path[0]))) {
+                    path = "_" + path;
+                }
+                files.emplace(res->module.id(), path);
+            }
+        });
+        for (auto& [def, module] : again) {
+            auto base = files[module] + "_" + std::string(name_of(a, def));
+            std::string_view sep = std::isdigit(static_cast<unsigned char>(base.back())) ? "_" : "";
+            auto name = a.make<Ident>(def.ref(a).loc());
+            name->identifier = base;
+            def.ref(a)->name = name;
+            for (std::size_t n = 2; !taken.insert(spelled(def)).second; n++) {
+                def.ref(a)->name.ref(a)->identifier = std::format("{}{}{}", base, sep, n);
+            }
+        }
+    }
+
+    // `lib.X` が import した file の定数なら、同じ定数を指す裸の参照。それ以外は空。
+    inline Node<Expr> imported_constant(Arena& a, SideTables& tables, Node<MemberAccess> m) {
+        auto* res = tables.table<Resolution>().get(m.ref(a)->member);
+        if (!res || !res->target.as_any<VariableDefinition>()) {
+            return nullref;
+        }
+        auto ref = a.make<Reference>(m.ref(a).loc());
+        ref->name = m.ref(a)->member;
+        ref->type = m.ref(a)->type;
+        Node<Expr> out = ref;
+        if (auto* v = tables.table<ConstantValue>().get(m)) {
+            auto copy = *v;
+            tables.table<ConstantValue>().set(out, std::move(copy));
+        }
+        return out;
+    }
+
 }  // namespace brgen::nast

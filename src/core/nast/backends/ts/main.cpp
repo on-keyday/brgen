@@ -988,6 +988,9 @@ namespace {
             return repr_of(w.ref(a)->expr);
         }
         if (auto m = s.as_any<MemberAccess>()) {
+            if (auto constant = imported_constant(a, tables, m)) {
+                return repr_of(constant);
+            }
             if (auto* p = member_place(m)) {
                 return p->repr;
             }
@@ -1116,10 +1119,10 @@ namespace {
             if (unions && unions->dead_consts.contains(target.id())) {
                 return unexpect_loc_error(e, "uses constant {}, which was skipped", name);
             }
-            if (target.as_any<VariableDefinition>() || target.as_any<Parameter>() || target.as_any<StateVariable>()) {
-                return Val{names.of(name), repr_of(e)};
+            if (target.as_any<VariableDefinition>()) {
+                return Val{names.of(name_of(a, target)), repr_of(e)};  // 使う所と違う綴りになりうる (separate_module_names)
             }
-            if (auto def = target.as_any<VariableDefinition>()) {
+            if (target.as_any<Parameter>() || target.as_any<StateVariable>()) {
                 return Val{names.of(name), repr_of(e)};
             }
             return unexpect_loc_error(e, "name referring to {}", kind_text(target.type()));
@@ -1167,6 +1170,9 @@ namespace {
                     return Val{r.k == Repr::K::big ? "BigInt(" + stream_position() + ")" : stream_position(), r};
                 }
                 return unexpect_loc_error(e, "member {} of input / output", member);
+            }
+            if (auto constant = imported_constant(a, tables, m)) {
+                return expr(constant);
             }
             if (auto lowered = lowering::lower_enum_is_defined(lc, m)) {
                 return expr(lowered);
@@ -4656,7 +4662,7 @@ NAST_BACKEND_ENTRY(TsConfig) {
         };
         bool no_range_check = false;  // 下で、modules を集めてから決める
         std::vector<Decl> decls;
-        auto globals = module_names(a, [&](Node<Function> fn) { return fn_name(a, fn); }, local_name);
+        LocalNames::Set globals;  // module の名前を分けた後で入れる
         std::set<std::string> seen;
         std::vector<std::string> skipped;
         auto skip = [&](std::string msg) {
@@ -4849,6 +4855,24 @@ NAST_BACKEND_ENTRY(TsConfig) {
             top->statements = m.ref(a)->statements;
             name_inline_formats(a, top, "");
         }
+        auto fn_spelling = [&](Node<Function> fn) { return fn_name(a, fn); };
+        separate_module_names(a, tables, modules, fn_spelling, local_name, [&] {
+            LocalNames::Set out;
+            each_node<Format>(a, [&](Node<Format> f) { out.insert(type_name_of(name_of(a, f))); });
+            each_node<State>(a, [&](Node<State> st) { out.insert(type_name_of(name_of(a, st))); });
+            each_node<Enum>(a, [&](Node<Enum> en) { out.insert(type_name_of(name_of(a, en))); });
+            std::vector<std::pair<Node<Function>, Node<Format>>> methods;
+            each_node<Function>(a, [&](Node<Function> fn) {
+                if (auto owner = method_owner(a, tables, fn)) {
+                    methods.push_back({fn, owner});
+                }
+            });
+            for (auto& [fn, owner] : methods) {
+                out.insert(method_name(a, tables, fn, owner));
+            }
+            return out;
+        });
+        globals = module_names(a, fn_spelling, local_name);
         // 分岐の中の field の置き場所。別の format の field も読むので、先に全部集める
         // (組めない format の理由は、その format を出す所で言う)。
         {

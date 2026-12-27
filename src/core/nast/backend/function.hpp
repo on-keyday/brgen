@@ -70,8 +70,14 @@ namespace brgen::nast::backend {
 
     // 呼び出しの先が、関数として呼べる fn ならそれ。
     inline Node<Function> callee_fn(Arena& a, SideTables& tables, Node<Call> c) {
-        auto ref = strip_paren(a, c.ref(a)->callee).as_any<Reference>();
-        auto* res = ref ? tables.table<Resolution>().get(ref.ref(a)->name) : nullptr;
+        auto callee = strip_paren(a, c.ref(a)->callee);
+        const Resolution* res = nullptr;
+        if (auto ref = callee.as_any<Reference>()) {
+            res = tables.table<Resolution>().get(ref.ref(a)->name);
+        }
+        else if (auto m = callee.as_any<MemberAccess>()) {
+            res = tables.table<Resolution>().get(m.ref(a)->member);  // import した file の fn (`lib.f(x)`)
+        }
         auto fn = res ? res->target.as_any<Function>() : Node<Function>{};
         if (!callable_fn(a, fn)) {
             return nullref;

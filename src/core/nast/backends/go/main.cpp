@@ -938,8 +938,9 @@ namespace {
                 if (auto* v = tables.table<ConstantValue>().get(e); v && v->kind == EvalKind::string) {
                     return unexpect_loc_error(e, "string constant {} used as a value", name);
                 }
-                consts.insert(names.of(name));
-                return names.of(name);
+                auto spelled = names.of(name_of(a, target));  // 使う所と違う綴りになりうる (separate_module_names)
+                consts.insert(spelled);
+                return spelled;
             }
             if (target.as_any<Parameter>()) {
                 return names.of(name);
@@ -964,6 +965,10 @@ namespace {
                     return "uint64(" + at + ")";
                 }
                 return unexpect_loc_error(e, "member {} of input / output", member);
+            }
+            if (auto constant = imported_constant(a, tables, m)) {
+                need_here = need;
+                return expr(constant);
             }
             if (auto lowered = lowering::lower_enum_is_defined(lc, m)) {
                 need_here = need;  // 差し替えた木を、元の式の置き場所に綴る
@@ -1303,7 +1308,8 @@ namespace {
             return std::optional<std::string>{};
         }
         if (auto r = value.as_any<Reference>()) {
-            auto name = names.of(ident_text(a, r.ref(a)->name));
+            auto* res = tables.table<Resolution>().get(r.ref(a)->name);
+            auto name = names.of(res ? name_of(a, res->target) : ident_text(a, r.ref(a)->name));
             consts.insert(name);
             return std::optional(name);
         }
@@ -4956,7 +4962,7 @@ NAST_BACKEND_ENTRY(GoConfig) {
         bool no_range_check = false;  // 下で、modules を集めてから決める
         bool native_float_cast = false;
         std::vector<Decl> decls;
-        auto globals = module_names(a, [&](Node<Function> fn) { return fn_name(a, fn); }, local_name);
+        LocalNames::Set globals;  // module の名前を分けた後で入れる
         UnionTables unions;
         std::set<std::string> seen;
         std::vector<std::string> skipped;  // 外した宣言 (--unhandled error で失敗にする)
@@ -5112,6 +5118,20 @@ NAST_BACKEND_ENTRY(GoConfig) {
             top->statements = m.ref(a)->statements;
             name_inline_formats(a, top, "");
         }
+        auto fn_spelling = [&](Node<Function> fn) { return fn_name(a, fn); };
+        separate_module_names(a, tables, modules, fn_spelling, local_name, [&] {
+            LocalNames::Set out;
+            each_node<Format>(a, [&](Node<Format> f) { out.insert(decl_name(name_of(a, f))); });
+            each_node<State>(a, [&](Node<State> st) { out.insert(decl_name(name_of(a, st))); });
+            each_node<Enum>(a, [&](Node<Enum> en) {
+                out.insert(decl_name(name_of(a, en)));
+                for (auto& mem : en.ref(a)->members) {
+                    out.insert(decl_name(name_of(a, en)) + camel(name_of(a, mem)));
+                }
+            });
+            return out;
+        });
+        globals = module_names(a, fn_spelling, local_name);
         // 分岐の中の field の置き場所。別の format の field も読むので、先に全部集める
         // (組めない format の理由は、その format を出す所で言う)。
         if (auto flag = c.lang_config().union_mode; flag != "interface" && flag != "noheap") {
