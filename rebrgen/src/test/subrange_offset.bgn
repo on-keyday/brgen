@@ -89,3 +89,18 @@ format OffsetPos:
     q :u64
     here == q
     rest :[..]u8
+
+# the offset and the length are formats with a fn that converts them
+format OffsetNumber:
+    v :i8
+    fn i8() -> i8:
+        return v
+
+format OffsetCast:
+    off :OffsetNumber
+    n :OffsetNumber
+    x :OffPair(input = input.subrange(n, off))
+    a :u8
+    b :u8
+    x.a == a
+    x.b == b

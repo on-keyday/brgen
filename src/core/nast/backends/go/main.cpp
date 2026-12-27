@@ -668,7 +668,7 @@ namespace {
 
     // e が format の値で、lowering/implicit_int が整数として読む所に拾っていなければ、その
     // format。整数の要る所 (変換、fn の引数、戻り値、代入、添字) に来ると Go の型の誤りに
-    // なるので、そこで断る。暗黙の変換は配列の長さだけ (docs/size_and_lowering.md)。
+    // なるので、そこで断る。暗黙の変換は配列と subrange の長さだけ (docs/size_and_lowering.md)。
     Node<Format> GoPrinter::format_value(Node<Expr> e) {
         if (!e || !e.ref(a)->type || implicit_int(e)) {
             return nullref;
@@ -992,7 +992,7 @@ namespace {
                 }
             }
             // format の値と整数の演算 (`len != 3` で len :VarInt)。元の front end は型の
-            // 誤りとして拒否する。暗黙の変換は配列の長さだけ (lowering/implicit_int)。
+            // 誤りとして拒否する。暗黙の変換は配列と subrange の長さだけ (lowering/implicit_int)。
             for (auto [side, other] : {std::pair{br->left, br->right}, std::pair{br->right, br->left}}) {
                 auto st = side && side.ref(a)->type ? strip_wrappers(a, side.ref(a)->type).as_any<StructType>() : Node<StructType>{};
                 auto ot = other && other.ref(a)->type ? strip_wrappers(a, other.ref(a)->type) : Node<Type>{};
@@ -2552,9 +2552,11 @@ namespace {
                 return unexpect_loc_error(f, "input.subrange with an offset is not supported here");
             }
             const bool to_end = static_cast<bool>(strip_paren(a, len).as_any<Range>());
+            MAYBE_VOID(checked, check_length(f, at, "subrange offset"));
             MAYBE(start, p.expr(at));
             std::string n = "0";
             if (!to_end) {
+                MAYBE_VOID(checked, check_length(f, len, "subrange length"));
                 MAYBE(nt, p.expr(len));
                 n = nt;
             }
@@ -2599,6 +2601,7 @@ namespace {
             if (at) {
                 return subrange_at(f, len, at, inner);
             }
+            MAYBE_VOID(checked, check_length(f, len, "subrange length"));
             MAYBE(n, p.expr(len));
             auto nv = p.names.of(derived_name("sub", f));
             auto sub_off = p.names.of(derived_name("subOff", f));
@@ -3765,16 +3768,22 @@ namespace {
             return {};
         }
 
+        // 長さが整数か、整数を返す cast method を持つ format の値か。
+        expected<void> check_length(Node<Field> f, Node<Expr> len, std::string_view what) {
+            if (auto lt = p.type_of(len); known(lt) && !is_go_int(lt)) {
+                std::string why;
+                lowering::lower_implicit_int(lc, len, nullref, &why);
+                return unexpect_loc_error(f, "{} is not an integer ({}){}", what, lt, why.empty() ? "" : ": " + why);
+            }
+            return {};
+        }
+
         // []byte はスライスのまま切り出す / 足す。それ以外は lowering の文の形。
         expected<void> array(Node<Field> f, Node<ArrayType> arr) {
             auto it = strip_wrappers(a, arr.ref(a)->element_type).as_any<IntType>();
             auto len = arr.ref(a)->length;
             if (len && !len.as_any<Range>() && !const_uint(a, tables, len)) {
-                if (auto lt = p.type_of(len); known(lt) && !is_go_int(lt)) {
-                    std::string why;
-                    lowering::lower_implicit_int(lc, len, nullref, &why);
-                    return unexpect_loc_error(f, "array length is not an integer ({}){}", lt, why.empty() ? "" : ": " + why);
-                }
+                MAYBE_VOID(r, check_length(f, len, "array length"));
             }
             auto args = field_args(a, f);
             bool bytes = it && it.ref(a)->bit_size == 8 && !it.ref(a)->is_signed;

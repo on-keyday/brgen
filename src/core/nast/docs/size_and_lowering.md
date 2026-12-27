@@ -1496,14 +1496,15 @@ format のメソッドと、format の値を整数として読む所 (暗黙の�
   (fn_name に加えて、生成する口と field の Go の名前を避ける)
 - 配列の長さが format の値 (`data :[length]u8`、length :VarInt) なら、その format の
   cast method (元の is_cast) を呼ぶ (`length.u64()`)。拾うのは lowering/implicit_int、
-  結果は LoweredImplicitInt 表。候補が 2 つ以上で決まらなければ断る
+  結果は LoweredImplicitInt 表。候補が 2 つ以上で決まらなければ断る。`input.subrange(length, at)`
+  の長さと位置も同じ
 - 整数との比較 (`length != 3`) は拾わずに断る。元の front end が型の誤りとして拒否する形
 - 未決: nast の typer は format と整数の比較を拒否しない (元の typing は拒否する)。
   typer でも拒否するか
 - 整数か enum への明示の変換 (`u64(len)`、`E(len)`) も同じ cast method を呼んでから
   変換する (`uint8(t.Flags.u64())`)。ebmgen の add_cast_func と同じ意味で、違いは候補が
   2 つ以上で決まらない時に断ることだけ。cast method の無い format は断る
-- 整数の要る所に来た format の値は、配列の長さと明示の変換以外は全部断る。元の front end
+- 整数の要る所に来た format の値は、配列と subrange の長さ、subrange の位置、明示の変換以外は全部断る。元の front end
   が受け付ける形も拒否する形も同じに扱う (黙ってコンパイルできない Go を出さない)。
   確認は testdata/format_value.bgn と backends/go/refuse_test.cmake (ctest の
   nast2go_refuse_format_value)

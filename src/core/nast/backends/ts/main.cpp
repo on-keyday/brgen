@@ -651,7 +651,7 @@ namespace {
 
         // e が format の値で、lowering/implicit_int が整数として読む所に拾っていなければ、その
         // format。整数の要る所 (変換、fn の引数、戻り値、代入、添字) では断る (nast2go と同じ。
-        // 暗黙の変換は配列の長さだけ。docs/size_and_lowering.md)。
+        // 暗黙の変換は配列と subrange の長さだけ。docs/size_and_lowering.md)。
         Node<Format> format_value(Node<Expr> e) {
             if (!e || !e.ref(a)->type || implicit_int(e)) {
                 return nullref;
@@ -1206,7 +1206,7 @@ namespace {
                 }
             }
             // format の値と整数の演算 (`len != 3` で len :VarInt)。元の front end は型の
-            // 誤りとして拒否する。暗黙の変換は配列の長さだけ (nast2go と同じ文)。
+            // 誤りとして拒否する。暗黙の変換は配列と subrange の長さだけ (nast2go と同じ文)。
             for (auto [side, other] : {std::pair{br->left, br->right}, std::pair{br->right, br->left}}) {
                 auto ot = other && other.ref(a)->type ? strip_wrappers(a, other.ref(a)->type) : Node<Type>{};
                 if (auto f = format_value(side); f && ot && (ot.as_any<IntType>() || ot.as_any<IntLiteralType>())) {
@@ -2533,7 +2533,7 @@ namespace {
                 return {};
             }
             const bool to_end = static_cast<bool>(strip_paren(a, len).as_any<Range>());
-            MAYBE(start, p.int_expr(at));
+            MAYBE(start, p.int_expr(at, "subrange offset"));
             auto at_name = p.names.of(derived_name("at", f));
             auto nv = p.names.of(derived_name("subLen", f));
             auto sub = p.names.of(derived_name("sub", f));
@@ -2545,7 +2545,7 @@ namespace {
                 w.writeln("const ", nv, " = ", size, " - ", at_name, ";");
             }
             else {
-                MAYBE(n, p.int_expr(len));
+                MAYBE(n, p.int_expr(len, "subrange length"));
                 w.writeln("const ", nv, " = ", p.to_num(n), ";");
             }
             block(std::format("if ({} < 0 || {} < 0 || {} + {} > {})", at_name, nv, at_name, nv, size),
@@ -2574,7 +2574,7 @@ namespace {
             if (at) {
                 return subrange_at(f, len, at, inner);
             }
-            MAYBE(n, p.int_expr(len));
+            MAYBE(n, p.int_expr(len, "subrange length"));
             w.writeln("{");
             ind.enter();
             if (!decode) {

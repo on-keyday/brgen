@@ -120,6 +120,7 @@ namespace brgen::nast::lowering {
             Node<Type> to;
         };
         std::vector<Conversion> conversions;
+        std::vector<Node<Expr>> lengths;
         visit_all(a, root, [&](NodeAny n) {
             if (auto arr = n.as_any<ArrayType>()) {
                 arrays.push_back(arr);
@@ -128,6 +129,12 @@ namespace brgen::nast::lowering {
                 conversions.push_back({cast.ref(a)->arguments, cast.ref(a)->type});
             }
             else if (auto call = n.as_any<Call>()) {
+                // `input.subrange(長さ, 位置)`: typer は長さを型に置いている
+                if (auto st = call.ref(a)->type.as_any<StreamType>(); st && st.ref(a)->length && call.ref(a)->arguments) {
+                    for (auto& arg : call.ref(a)->arguments.ref(a)->arguments) {
+                        lengths.push_back(arg.ref(a)->value);
+                    }
+                }
                 // `Enum(x)`: typer は呼び出しの型を enum にしている
                 auto ref = strip_paren(a, call.ref(a)->callee).as_any<Reference>();
                 auto* res = ref ? c.tables.table<Resolution>().get(ref.ref(a)->name) : nullptr;
@@ -139,7 +146,9 @@ namespace brgen::nast::lowering {
         });
         // ノードを作るのは走査の外 (arena の pool が動くため)。
         for (auto arr : arrays) {
-            auto len = arr.ref(a)->length;
+            lengths.push_back(arr.ref(a)->length);
+        }
+        for (auto len : lengths) {
             if (len && !len.as_any<Range>()) {
                 lower_implicit_int(c, len, nullref);
             }
