@@ -9498,5 +9498,45 @@
         "source": "$WORK_DIR/../example/socks.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "align_sizes_pad3",
+        "binary": "$WORK_DIR/test/binary_data/align_sizes/align_sizes_pad3.dat",
+        "format_name": "AlignSizes",
+        "source": "$WORK_DIR/src/test/align_sizes.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "align_sizes_pad2",
+        "binary": "$WORK_DIR/test/binary_data/align_sizes/align_sizes_pad2.dat",
+        "format_name": "AlignSizes",
+        "source": "$WORK_DIR/src/test/align_sizes.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "align_sizes_pad1",
+        "binary": "$WORK_DIR/test/binary_data/align_sizes/align_sizes_pad1.dat",
+        "format_name": "AlignSizes",
+        "source": "$WORK_DIR/src/test/align_sizes.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "align_sizes_pad0",
+        "binary": "$WORK_DIR/test/binary_data/align_sizes/align_sizes_pad0.dat",
+        "format_name": "AlignSizes",
+        "source": "$WORK_DIR/src/test/align_sizes.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "align_sizes_pad3_long",
+        "binary": "$WORK_DIR/test/binary_data/align_sizes/align_sizes_pad3_long.dat",
+        "format_name": "AlignSizes",
+        "source": "$WORK_DIR/src/test/align_sizes.bgn",
+        "failure_case": false,
+        "hex": true
     }
 ]

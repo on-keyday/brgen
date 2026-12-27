@@ -634,6 +634,13 @@ namespace ebmgen {
                             EBMU_COUNTER_TYPE(counter_ty);
                             EBMU_INT_LITERAL(window_off_lit, window_off);
                             ebm::Block block;
+                            if (io.size.ref()) {
+                                // The size may depend on the position (`pad :[..]u8(input.align = 32)`),
+                                // which changes while the loop reads or writes.
+                                EBM_DEFINE_ANONYMOUS_VARIABLE(window_size, counter_ty, count_expr);
+                                append(block, window_size_def);
+                                count_expr = window_size;
+                            }
                             if (!write) {
                                 if (needs_materialize) {
                                     EBM_ARRAY_SIZE(cur_len, io.target);
