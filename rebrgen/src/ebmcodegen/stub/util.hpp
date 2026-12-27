@@ -1847,6 +1847,32 @@ namespace ebmcodegen::util {
         return ebmgen::unexpect_error("the type {} is not a member of the variant {}", get_id(member), get_id(variant_ref));
     }
 
+    // The spelling of a SUB_BYTE_RANGE of a stream (not at an offset) for the default visitor:
+    // a reader of the bytes read from the parent, or a writer whose bytes are checked against the
+    // length and written to the parent. Each line ends with statement_end.
+    struct SubByteRangeSpelling {
+        std::string block_begin;   // e.g. "do {": empty for no block
+        std::string block_end;     // e.g. "}"
+        std::string length_decl;   // e.g. "let sub_len: Int = ": empty to repeat the length expression
+        std::string length_name = "sub_len";
+        std::string local_decl;    // e.g. "let ", before io and rs_start
+        std::string statement_end; // e.g. ";"
+        std::string reader_begin;  // e.g. "try BgnReader(": then the parent, read_method, "(", length, "))"
+        std::string read_method;   // e.g. ".read"
+        std::string writer_new;    // e.g. "BgnWriter()"
+        std::string rs_start;      // e.g. "rs_start": the offset before the reader or writer
+        std::string offset;        // e.g. "runtime_state.offset"
+        std::string add = " + ";   // the addition to the offset
+        std::string check_begin;   // e.g. "if (": then io, size, not_equal, length
+        std::string size;          // e.g. ".size()"
+        std::string not_equal = " != ";
+        std::string check_end;     // e.g. ") {"
+        std::string mismatch;      // e.g. "throw BgnError(\"length mismatch\")"
+        std::string check_close;   // e.g. "}"
+        std::string write_method;  // e.g. ".write(": then io, bytes, ")"
+        std::string bytes;         // e.g. ".data"
+    };
+
     // How a language holds the value of an integer (or enum) field, as answered by
     // Visitor::int_range_storage. It decides which part of an ENCODE_INT_RANGE check is written.
     enum class IntRangeStorage {

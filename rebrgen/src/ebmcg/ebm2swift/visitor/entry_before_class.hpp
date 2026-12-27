@@ -892,36 +892,28 @@ DEFINE_VISITOR(entry_before) {
         w.writeln("}");
         return w;
     };
-    config.sub_byte_range_wrapper = [](Context_Statement_SUB_BYTE_RANGE& ctx, std::string io_, std::string parent_io_, Result length_str, Result do_io, bool track_offset) -> expected<Result> {
-        using namespace CODEGEN_NAMESPACE;
-        CodeWriter w;
-        w.writeln("do {");
-        {
-            auto scope = w.indent_scope();
-            w.writeln("let sub_len: Int = ", length_str.to_writer());
-            if (ctx.sub_byte_range.stream_type == ebm::StreamType::INPUT) {
-                w.writeln("let ", io_, " = try BgnReader(", parent_io_, ".read(sub_len))");
-            }
-            else {
-                w.writeln("let ", io_, " = BgnWriter()");
-            }
-            if (track_offset) {
-                w.writeln("let rs_start = runtime_state.offset");
-            }
-            w.write(do_io.to_writer());
-            if (track_offset) {
-                w.writeln("runtime_state.offset = rs_start &+ sub_len");
-            }
-            if (ctx.sub_byte_range.stream_type == ebm::StreamType::OUTPUT) {
-                w.writeln("if ", io_, ".size() != sub_len {");
-                w.indent_writeln("throw BgnError(\"length mismatch\")");
-                w.writeln("}");
-                w.writeln(parent_io_, ".write(", io_, ".data)");
-            }
-        }
-        w.writeln("}");
-        return w;
-    };
+    {
+        ebmcodegen::util::SubByteRangeSpelling sp;
+        sp.block_begin = "do {";
+        sp.block_end = "}";
+        sp.length_decl = "let sub_len: Int = ";
+        sp.local_decl = "let ";
+        sp.statement_end = "";
+        sp.reader_begin = "try BgnReader(";
+        sp.read_method = ".read";
+        sp.writer_new = "BgnWriter()";
+        sp.rs_start = "rs_start";
+        sp.offset = "runtime_state.offset";
+        sp.add = " &+ ";
+        sp.check_begin = "if ";
+        sp.size = ".size()";
+        sp.check_end = " {";
+        sp.mismatch = "throw BgnError(\"length mismatch\")";
+        sp.check_close = "}";
+        sp.write_method = ".write(";
+        sp.bytes = ".data";
+        config.sub_byte_range_spelling = std::move(sp);
+    }
 
     // A getter is a property (or a method, with the state variables): its value is nil when the
     // field is not there. A state variable is a parameter of the function.

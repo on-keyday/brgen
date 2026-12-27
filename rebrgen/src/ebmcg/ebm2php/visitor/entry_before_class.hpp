@@ -774,30 +774,24 @@ DEFINE_VISITOR(entry_before) {
         w.writeln("$runtime_state->offset = ", io_, "_start;");
         return w;
     };
-    config.sub_byte_range_wrapper = [](Context_Statement_SUB_BYTE_RANGE& ctx, std::string io_, std::string parent_io_, Result length_str, Result do_io, bool track_offset) -> expected<Result> {
-        using namespace CODEGEN_NAMESPACE;
-        CodeWriter w;
-        if (ctx.sub_byte_range.stream_type == ebm::StreamType::INPUT) {
-            w.writeln(io_, " = new BgnReader(", parent_io_, "->read(", length_str.to_writer(), "));");
-        }
-        else {
-            w.writeln(io_, " = new BgnWriter();");
-        }
-        if (track_offset) {
-            w.writeln("$_rs_start = $runtime_state->offset;");
-        }
-        w.write(do_io.to_writer());
-        if (track_offset) {
-            w.writeln("$runtime_state->offset = $_rs_start + (", length_str.to_writer(), ");");
-        }
-        if (ctx.sub_byte_range.stream_type == ebm::StreamType::OUTPUT) {
-            w.writeln("if (", io_, "->size() !== ", length_str.to_writer(), ") {");
-            w.indent_writeln("throw new \\RuntimeException(\"length mismatch\");");
-            w.writeln("}");
-            w.writeln(parent_io_, "->write(", io_, "->data);");
-        }
-        return w;
-    };
+    {
+        ebmcodegen::util::SubByteRangeSpelling sp;
+        sp.statement_end = ";";
+        sp.reader_begin = "new BgnReader(";
+        sp.read_method = "->read";
+        sp.writer_new = "new BgnWriter()";
+        sp.rs_start = "$_rs_start";
+        sp.offset = "$runtime_state->offset";
+        sp.check_begin = "if (";
+        sp.size = "->size()";
+        sp.not_equal = " !== ";
+        sp.check_end = ") {";
+        sp.mismatch = "throw new \\RuntimeException(\"length mismatch\")";
+        sp.check_close = "}";
+        sp.write_method = "->write(";
+        sp.bytes = "->data";
+        config.sub_byte_range_spelling = std::move(sp);
+    }
 
     // A property is a method: `$obj->name()`. A state variable is a parameter of the function.
     config.member_access_custom = [](Context_Expression_MEMBER_ACCESS& mctx) -> expected<Result> {

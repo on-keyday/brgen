@@ -242,6 +242,9 @@ std::function<expected<Result>(Context_Statement_SUB_BYTE_RANGE& ctx)> sub_byte_
 // runtime_state.offset before the child and pins it to start + length
 // after. Ignored when sub_byte_range_visitor is set.
 std::function<expected<Result>(Context_Statement_SUB_BYTE_RANGE& ctx, std::string io, std::string parent_io, Result length, Result do_io, bool track_offset)> sub_byte_range_wrapper;
+// The same scaffold written by the default visitor, if sub_byte_range_wrapper is empty (see
+// ebmcodegen::util::SubByteRangeSpelling).
+std::optional<ebmcodegen::util::SubByteRangeSpelling> sub_byte_range_spelling;
 std::string meta_type_name = "";                                      // type name for TypeKind::META (e.g. "Any" for Python, "interface{}" for Go)
 std::function<expected<Result>(Result name)> enum_type_name_wrapper;  // wraps the resolved enum name (e.g. "Union[name,int]" for Python)
 

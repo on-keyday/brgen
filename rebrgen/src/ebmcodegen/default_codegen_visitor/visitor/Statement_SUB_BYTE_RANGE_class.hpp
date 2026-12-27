@@ -45,7 +45,7 @@ DEFINE_VISITOR(Statement_SUB_BYTE_RANGE) {
     if (ctx.config().sub_byte_range_visitor) {
         return ctx.config().sub_byte_range_visitor(ctx);
     }
-    if (ctx.config().sub_byte_range_wrapper) {
+    if (ctx.config().sub_byte_range_wrapper || ctx.config().sub_byte_range_spelling) {
         auto io_ = std::string(ctx.identifier(ctx.sub_byte_range.io_ref));
         auto parent_io_ = std::string(ctx.identifier(ctx.sub_byte_range.parent_io_ref));
         MAYBE(length, ctx.sub_byte_range.length());
@@ -58,7 +58,54 @@ DEFINE_VISITOR(Statement_SUB_BYTE_RANGE) {
         // child ran when track_offset is set.
         const bool track_offset = has_absolute_offset(ctx, ctx.sub_byte_range.io_ref) &&
                                   ctx.sub_byte_range.stream_type == ebm::StreamType::INPUT;
-        return ctx.config().sub_byte_range_wrapper(ctx, std::move(io_), std::move(parent_io_), std::move(length_str), std::move(do_io), track_offset);
+        if (ctx.config().sub_byte_range_wrapper) {
+            return ctx.config().sub_byte_range_wrapper(ctx, std::move(io_), std::move(parent_io_), std::move(length_str), std::move(do_io), track_offset);
+        }
+        const auto& sp = *ctx.config().sub_byte_range_spelling;
+        const bool input = ctx.sub_byte_range.stream_type == ebm::StreamType::INPUT;
+        const bool has_block = !sp.block_begin.empty();
+        CodeWriter w;
+        if (has_block) {
+            w.writeln(sp.block_begin);
+        }
+        {
+            auto scope = has_block ? std::optional(w.indent_scope()) : std::nullopt;
+            // the length as it is written in the reader, the check and the write; with
+            // parentheses where it is added to the offset
+            CodeWriter length, added_length;
+            if (!sp.length_decl.empty()) {
+                w.writeln(sp.length_decl, length_str.to_writer(), sp.statement_end);
+                length.write(sp.length_name);
+                added_length.write(sp.length_name);
+            }
+            else {
+                length.write(length_str.to_writer());
+                added_length.write("(", length_str.to_writer(), ")");
+            }
+            if (input) {
+                w.writeln(sp.local_decl, io_, " = ", sp.reader_begin, parent_io_, sp.read_method, "(", length, "))", sp.statement_end);
+            }
+            else {
+                w.writeln(sp.local_decl, io_, " = ", sp.writer_new, sp.statement_end);
+            }
+            if (track_offset) {
+                w.writeln(sp.local_decl, sp.rs_start, " = ", sp.offset, sp.statement_end);
+            }
+            w.write(do_io.to_writer());
+            if (track_offset) {
+                w.writeln(sp.offset, " = ", sp.rs_start, sp.add, added_length, sp.statement_end);
+            }
+            if (!input) {
+                w.writeln(sp.check_begin, io_, sp.size, sp.not_equal, length, sp.check_end);
+                w.indent_writeln(sp.mismatch, sp.statement_end);
+                w.writeln(sp.check_close);
+                w.writeln(parent_io_, sp.write_method, io_, sp.bytes, ")", sp.statement_end);
+            }
+        }
+        if (has_block) {
+            w.writeln(sp.block_end);
+        }
+        return w;
     }
     return ctx.get_impl<expected<Result>>([&](auto&& impl) {
         return impl.visitor_Statement_SUB_BYTE_RANGE_GeneratorDefaultHook.visit(ctx);

@@ -672,30 +672,24 @@ DEFINE_VISITOR(entry_before) {
         w.writeln("end");
         return w;
     };
-    config.sub_byte_range_wrapper = [](Context_Statement_SUB_BYTE_RANGE& ctx, std::string io_, std::string parent_io_, Result length_str, Result do_io, bool track_offset) -> expected<Result> {
-        using namespace CODEGEN_NAMESPACE;
-        CodeWriter w;
-        if (ctx.sub_byte_range.stream_type == ebm::StreamType::INPUT) {
-            w.writeln("local ", io_, " = _bgn.reader(", parent_io_, ":read(", length_str.to_writer(), "))");
-        }
-        else {
-            w.writeln("local ", io_, " = _bgn.writer()");
-        }
-        if (track_offset) {
-            w.writeln("local _rs_start = runtime_state.offset");
-        }
-        w.write(do_io.to_writer());
-        if (track_offset) {
-            w.writeln("runtime_state.offset = _rs_start + (", length_str.to_writer(), ")");
-        }
-        if (ctx.sub_byte_range.stream_type == ebm::StreamType::OUTPUT) {
-            w.writeln("if ", io_, ".size ~= ", length_str.to_writer(), " then");
-            w.indent_writeln("error(\"length mismatch\")");
-            w.writeln("end");
-            w.writeln(parent_io_, ":write(", io_, ":result())");
-        }
-        return w;
-    };
+    {
+        ebmcodegen::util::SubByteRangeSpelling sp;
+        sp.local_decl = "local ";
+        sp.reader_begin = "_bgn.reader(";
+        sp.read_method = ":read";
+        sp.writer_new = "_bgn.writer()";
+        sp.rs_start = "_rs_start";
+        sp.offset = "runtime_state.offset";
+        sp.check_begin = "if ";
+        sp.size = ".size";
+        sp.not_equal = " ~= ";
+        sp.check_end = " then";
+        sp.mismatch = "error(\"length mismatch\")";
+        sp.check_close = "end";
+        sp.write_method = ":write(";
+        sp.bytes = ":result()";
+        config.sub_byte_range_spelling = std::move(sp);
+    }
 
     config.loop_begin_block = "do";
     // The body is a block of its own, so that `goto continue_N` does not jump into the scope of
