@@ -15546,5 +15546,133 @@
         "source": "$WORK_DIR/src/test/method_free.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "index_range_vector_ok",
+        "binary": "$WORK_DIR/test/binary_data/index_range/vector_ok.dat",
+        "format_name": "IndexVector",
+        "source": "$WORK_DIR/src/test/index_range.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "index_range_vector_bad",
+        "binary": "$WORK_DIR/test/binary_data/index_range/vector_bad.dat",
+        "format_name": "IndexVector",
+        "source": "$WORK_DIR/src/test/index_range.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "index_range_array_ok",
+        "binary": "$WORK_DIR/test/binary_data/index_range/array_ok.dat",
+        "format_name": "IndexArray",
+        "source": "$WORK_DIR/src/test/index_range.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "index_range_array_bad",
+        "binary": "$WORK_DIR/test/binary_data/index_range/array_bad.dat",
+        "format_name": "IndexArray",
+        "source": "$WORK_DIR/src/test/index_range.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "index_range_items_ok",
+        "binary": "$WORK_DIR/test/binary_data/index_range/items_ok.dat",
+        "format_name": "IndexItems",
+        "source": "$WORK_DIR/src/test/index_range.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "index_range_items_bad",
+        "binary": "$WORK_DIR/test/binary_data/index_range/items_bad.dat",
+        "format_name": "IndexItems",
+        "source": "$WORK_DIR/src/test/index_range.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "index_range_before_ok",
+        "binary": "$WORK_DIR/test/binary_data/index_range/before_ok.dat",
+        "format_name": "IndexBefore",
+        "source": "$WORK_DIR/src/test/index_range.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "index_range_before_bad",
+        "binary": "$WORK_DIR/test/binary_data/index_range/before_bad.dat",
+        "format_name": "IndexBefore",
+        "source": "$WORK_DIR/src/test/index_range.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "index_range_branch_ok",
+        "binary": "$WORK_DIR/test/binary_data/index_range/branch_ok.dat",
+        "format_name": "IndexBranch",
+        "source": "$WORK_DIR/src/test/index_range.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "index_range_branch_bad",
+        "binary": "$WORK_DIR/test/binary_data/index_range/branch_bad.dat",
+        "format_name": "IndexBranch",
+        "source": "$WORK_DIR/src/test/index_range.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "index_range_last_ok",
+        "binary": "$WORK_DIR/test/binary_data/index_range/last_ok.dat",
+        "format_name": "IndexLast",
+        "source": "$WORK_DIR/src/test/index_range.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "index_range_last_bad",
+        "binary": "$WORK_DIR/test/binary_data/index_range/last_bad.dat",
+        "format_name": "IndexLast",
+        "source": "$WORK_DIR/src/test/index_range.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "index_range_two_ok",
+        "binary": "$WORK_DIR/test/binary_data/index_range/two_ok.dat",
+        "format_name": "IndexTwo",
+        "source": "$WORK_DIR/src/test/index_range.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "index_range_two_bad",
+        "binary": "$WORK_DIR/test/binary_data/index_range/two_bad.dat",
+        "format_name": "IndexTwo",
+        "source": "$WORK_DIR/src/test/index_range.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "index_range_two2_bad",
+        "binary": "$WORK_DIR/test/binary_data/index_range/two2_bad.dat",
+        "format_name": "IndexTwo",
+        "source": "$WORK_DIR/src/test/index_range.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "index_range_offset_items_before",
+        "binary": "$WORK_DIR/test/binary_data/index_range/offset_items_before.dat",
+        "format_name": "OffsetItems",
+        "source": "$WORK_DIR/src/test/subrange_offset.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]
