@@ -1,0 +1,29 @@
+# A fixed header, a count, and a variable number of fixed-size records.
+#
+# The wire layout is deliberately plain so that every byte of the test inputs
+# can be derived by hand:
+#
+#   magic   : 2 bytes, always 0x52 0x45 ("RE")
+#   version : u8, always 1
+#   count   : u8, the number of records that follow
+#   records : count x Record, each Record is exactly 3 bytes
+#   end     : u8(0xff), the last byte of the input
+#
+# A Record is a fixed-size struct (one byte tag, one big-endian u16 value), so
+# the position of the last byte moves with the count: a reader that holds the
+# count in a local must not calculate the length again after the records have
+# been read.
+input.endian = config.endian.big
+
+format Record:
+    tag :u8
+    value :u16
+
+# The whole of the input: a header, a count, the records, and a last byte.
+format RecordStream:
+    magic :[2]u8
+    magic == "RE"
+    version :u8(1)
+    count :u8
+    records :[count]Record
+    end :u8(0xff)

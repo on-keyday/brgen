@@ -15786,5 +15786,29 @@
         "source": "$WORK_DIR/src/test/stream_scalar.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "record_stream_two",
+        "binary": "$WORK_DIR/test/binary_data/record_stream/record_stream_two.dat",
+        "format_name": "RecordStream",
+        "source": "$WORK_DIR/src/test/record_stream.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "record_stream_empty",
+        "binary": "$WORK_DIR/test/binary_data/record_stream/record_stream_empty.dat",
+        "format_name": "RecordStream",
+        "source": "$WORK_DIR/src/test/record_stream.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "record_stream_short",
+        "binary": "$WORK_DIR/test/binary_data/record_stream/record_stream_short.dat",
+        "format_name": "RecordStream",
+        "source": "$WORK_DIR/src/test/record_stream.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]
