@@ -372,6 +372,9 @@ DEFINE_VISITOR(entry_before) {
                 w.writeln("std::string _sub_buf;");
                 w.writeln("::futils::binary::writer ", io_, "{::futils::binary::resizable_buffer_writer<std::string>(), &_sub_buf, _sub_buf};");
                 w.write(do_io.to_writer());
+                w.writeln("if (_sub_buf.size() != static_cast<size_t>(", length_str.to_writer(), ")) {");
+                w.indent_writeln("return ::futils::error::Error<>(\"encode: sub_byte_range length mismatch\", ::futils::error::Category::lib);");
+                w.writeln("}");
                 w.writeln("if (!", parent_io_, ".write(_sub_buf)) {");
                 {
                     auto scope2 = w.indent_scope();
