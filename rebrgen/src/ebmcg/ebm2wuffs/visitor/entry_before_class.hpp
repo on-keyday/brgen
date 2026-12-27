@@ -2092,8 +2092,20 @@ DEFINE_VISITOR(entry_before) {
                 }
                 return true;
             };
-            const bool left_literal = is_int_literal(bctx.get_kind(bctx.left)) && signed_narrow(bctx.right);
-            const bool right_literal = is_int_literal(bctx.get_kind(bctx.right)) && signed_narrow(bctx.left);
+            // A literal cast to the type of the other side (`i16(200)` beside
+            // `i16(a)`) is written bare too (type_cast_custom).
+            auto literal_side = [&](ebm::ExpressionRef ref) -> bool {
+                if (is_int_literal(bctx.get_kind(ref))) {
+                    return true;
+                }
+                if (bctx.get_kind(ref) != ebm::ExpressionKind::TYPE_CAST) {
+                    return false;
+                }
+                auto source = bctx.get_field<"body.type_cast_desc.source_expr">(ref);
+                return source && is_int_literal(bctx.get_kind(*source));
+            };
+            const bool left_literal = literal_side(bctx.left) && signed_narrow(bctx.right);
+            const bool right_literal = literal_side(bctx.right) && signed_narrow(bctx.left);
             if (left_literal || right_literal) {
                 auto op = bctx.bop;
                 if (left_literal) {  // `N < x` is `x > N`
