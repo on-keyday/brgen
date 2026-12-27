@@ -842,7 +842,7 @@ namespace brgen::nast::backend::codec {
                     }
                     return d().emit_statement(s);
                 case CodecRole::loop:
-                    return unexpect_loc_error(s, "{} in a format body is not supported yet", kind_text(s.type()));
+                    return calculating_loop(s);
                 case CodecRole::not_statement:
                     break;
             }
@@ -2078,12 +2078,56 @@ namespace brgen::nast::backend::codec {
             return first ? expected<void>{} : d().branch_end();
         }
 
+        // 読み書きの無い、計算だけのループ。fn の中と同じ文で綴る。
+        expected<void> calculating_loop(Node<Statement> s) {
+            NodeAny bad;
+            std::string_view what;
+            auto refuse = [&](NodeAny n, std::string_view text) {
+                bad = n;
+                what = text;
+            };
+            visit_all(a, s, [&](NodeAny n) {
+                if (bad) {
+                    return false;
+                }
+                if (n.as_any<Field>()) {
+                    refuse(n, "a field");
+                }
+                else if (n.as_any<Return>()) {
+                    refuse(n, "return");
+                }
+                else if (n.as_any<SpecifyOrder>()) {
+                    refuse(n, "an order");
+                }
+                else if (n.as_any<NamedBodyStatement>()) {
+                    refuse(n, "a declaration");
+                }
+                else if (auto call = n.as_any<Call>(); call && (is_stream_call(call, SpecialLiteralKind::input_, "get") ||
+                                                                is_stream_call(call, SpecialLiteralKind::output_, "put"))) {
+                    refuse(n, "input.get / output.put");
+                }
+                else if (auto as = n.as_any<Assign>()) {
+                    if (append_target(as)) {
+                        refuse(n, "an append to an array");
+                    }
+                    else if (stored_union(as.ref(a)->assignee)) {
+                        refuse(n, "a store to a field in a branch");
+                    }
+                }
+                return !bad;
+            });
+            if (bad) {
+                return unexpect_loc_error(bad, "{} in this loop is not supported yet (only calculation)", what);
+            }
+            return d().local_loop(s);
+        }
+
         expected<void> fn_loop(Node<Statement> s) {
             Node<Body> body;
             if (auto loop = s.as_any<Loop>()) {
                 auto r = loop.ref(a);
                 if (loop_init(a, loop) || r->step) {
-                    return unexpect_loc_error(s, "loop with init or step");
+                    return calculating_loop(s);
                 }
                 auto cond = r->condition;
                 WhyFails fails{a, tables, native_float_cast};

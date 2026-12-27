@@ -1,0 +1,15 @@
+[
+    ["LoopInFormat", "030102ff0009", {"n": 3, "data": "0102ff", "sum": 9}],
+    ["LoopInFormat", "0201000005", {"n": 2, "data": "0100", "sum": 5}],
+    ["LoopInFormat", "04fefefefe0017", {"n": 4, "data": "fefefefe", "sum": 23}],
+    ["LoopInFormat", "01010000", null],
+    ["LoopInArm", "01020307", {"kind": 1, "a": "0203", "last": 7}],
+    ["LoopInArm", "01020407", null],
+    ["LoopInArm", "0007", {"kind": 0, "last": 7}],
+    ["LoopOutOfRange", "02010207", {"n": 2, "data": "0102", "last": 7}],
+    ["LoopOutOfRange", "03010207", null],
+    ["LoopReadsArm", "010408", {"kind": 1, "v": 4, "last": 8}],
+    ["LoopReadsArm", "0008", null],
+    ["LoopInOwnFn", "04000c", {"n": 4, "sum": 12}],
+    ["LoopInOwnFn", "04000d", null]
+]

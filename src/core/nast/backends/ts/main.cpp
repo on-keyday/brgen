@@ -490,6 +490,10 @@ namespace {
         // fn の本体を綴っている間だけ立つ。式だけの文 / assert は、偽なら戻り値の型の
         // 型が bool なら false を返す (ADR 0033、nast2go と同じ)。bool でない fn は投げる (ADR 0057)。
         bool in_function = false;
+        // encode / decode の中の、計算だけのループ。文の綴りと検査は fn の中と同じで、失敗の返し方は codec のまま。
+        bool in_local_loop = false;
+        // そのループが format の本体に直にある。codec は失敗を返せるので、添字も分岐の中の field も確かめる。
+        bool loop_in_format = false;
         Node<Type> fn_return;
         bool fn_bool = false;
         // 失敗しうる fn (codec::why_fails) が受け取る、呼び出し側の場所とエラーの型。空なら受け取らない。
@@ -1715,7 +1719,7 @@ namespace {
             return unexpect_loc_error(b, "missing body");
         }
         for (auto& s : b.ref(a)->statements) {
-            MAYBE_VOID(r, in_function ? fn_stmt(w, s) : stmt(w, s));
+            MAYBE_VOID(r, in_function || in_local_loop ? fn_stmt(w, s) : stmt(w, s));
         }
         return {};
     }
@@ -1802,7 +1806,7 @@ namespace {
             return {};  // 呼ばれた fn が投げる
         }
         codec::ReadChecks<FnChecks> run() {
-            return {p.a, p.tables, *this, p.native_float_cast, true, hoisted, nullptr, p.fn_safe ? &*p.fn_safe : nullptr};
+            return {p.a, p.tables, *this, p.native_float_cast, !p.loop_in_format, hoisted, nullptr, p.fn_safe ? &*p.fn_safe : nullptr};
         }
     };
 
@@ -2075,7 +2079,7 @@ namespace {
                 return unexpect_loc_error(s, "only counting loops are supported");
             }
             auto name = names.of(ident_text(a, init.ref(a)->name));
-            if (in_function) {
+            if (in_function || in_local_loop) {
                 MAYBE_VOID(ok, checks(w, init.ref(a)->value));
             }
             MAYBE(v, expr(init.ref(a)->value));
@@ -2083,7 +2087,7 @@ namespace {
             locals[name].k = Repr::K::num;
             CodeWriter pre;
             CodeWriter step_pre;
-            if (in_function) {
+            if (in_function || in_local_loop) {
                 MAYBE_VOID(c_ok, checks(pre, r->condition));
                 if (step) {
                     MAYBE_VOID(s_ok, checks(step_pre, step));
@@ -2290,6 +2294,15 @@ namespace {
 
         expected<void> emit_statement(Node<Statement> s) {
             return p.stmt(w, s);
+        }
+
+        expected<void> local_loop(Node<Statement> s) {
+            p.in_local_loop = true;
+            p.loop_in_format = current_fn.empty();
+            auto r = p.fn_stmt(w, s);
+            p.in_local_loop = false;
+            p.loop_in_format = false;
+            return r;
         }
 
         expected<void> emit_body(Node<Body> b) {

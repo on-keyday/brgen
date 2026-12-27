@@ -193,3 +193,15 @@ enum NegativeTooLow:
 enum NegativeUnsigned:
     :u8
     a = -1 # ! enum member value -1 does not fit in u8
+
+# format の本体のループは計算だけ。
+format LoopReads:
+    n :u8
+    for i in n:
+        x :u8 # ! a field in this loop is not supported yet (only calculation)
+
+format LoopAppends:
+    n :u8
+    xs :[n]u8
+    for i in n:
+        xs[xs.length] = 1 # ! an append to an array in this loop is not supported yet (only calculation)
