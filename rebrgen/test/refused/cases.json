@@ -120,5 +120,26 @@
         "tool": "ebmgen",
         "message": "never takes a byte of the input",
         "line": 5
+    },
+    {
+        "name": "offset_in_if",
+        "source": "cases/offset_in_if.bgn",
+        "tool": "ebmgen",
+        "message": "input.offset in the condition of a branch that has fields is not supported",
+        "line": 4
+    },
+    {
+        "name": "bit_offset_in_if",
+        "source": "cases/bit_offset_in_if.bgn",
+        "tool": "ebmgen",
+        "message": "input.bit_offset in the condition of a branch that has fields is not supported",
+        "line": 4
+    },
+    {
+        "name": "offset_in_match",
+        "source": "cases/offset_in_match.bgn",
+        "tool": "ebmgen",
+        "message": "input.offset in the condition of a branch that has fields is not supported",
+        "line": 4
     }
 ]

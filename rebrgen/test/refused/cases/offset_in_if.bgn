@@ -1,0 +1,5 @@
+input.endian = config.endian.big
+format A:
+    n :u64
+    if input.offset == n:
+        x :u8

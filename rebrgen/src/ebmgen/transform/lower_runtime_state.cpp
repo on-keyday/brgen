@@ -285,9 +285,35 @@ namespace ebmgen {
         visitor::InitialContext ictx{.visitor = visitor};
         ebm::StatementRef current_fn;
         size_t offset_depth = 0;
+        // The accessors of the fields in a branch evaluate its condition again after the decode, and
+        // they have no position of the input.
+        auto refuse_position_in_accessor = [&](ebm::ExpressionRef expr, ebm::StatementRef other_fn) -> expected<void> {
+            MAYBE(body, ctx.repository().get_expression(expr));
+            if (body.body.kind != ebm::ExpressionKind::GET_STREAM_OFFSET) {
+                return {};
+            }
+            for (auto fn : {current_fn, other_fn}) {
+                MAYBE(func, access_field<"func_decl">(ctx.repository(), fn));
+                if (func.kind != ebm::FunctionKind::PROPERTY_GETTER && func.kind != ebm::FunctionKind::PROPERTY_SETTER) {
+                    continue;
+                }
+                std::string at;
+                for (auto& loc : tctx.debug_locations()) {
+                    if (get_id(loc.ident) == get_id(expr)) {
+                        at = std::format("{}:{}: ", ctx.state().get_source_file(loc.file_id.value()), loc.line.value());
+                        break;
+                    }
+                }
+                const auto unit = body.body.unit();
+                return unexpect_error("{}{} in the condition of a branch that has fields is not supported: the condition also tells which fields exist after the decode, when there is no position; use the value of a field instead",
+                                      at, unit && *unit == ebm::SizeUnit::BIT_FIXED ? "input.bit_offset" : "input.offset");
+            }
+            return {};
+        };
         auto note_seen = [&](ebm::ExpressionRef expr) -> expected<bool> {
             auto [it, inserted] = seen_exprs.try_emplace(get_id(expr), get_id(current_fn));
             if (!inserted && it->second != get_id(current_fn)) {
+                MAYBE_VOID(not_a_position, refuse_position_in_accessor(expr, ebm::StatementRef{*varint(it->second)}));
                 // expressions live in a central table; the lowering below binds an
                 // expression to the enclosing function's companion param, so a
                 // shared expression across functions would be ambiguous
