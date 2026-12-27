@@ -356,14 +356,14 @@ namespace ebmgen {
             }
             // try connecting to existing cluster
             auto& edges = edge[i];
-            size_t min_index = cluster.size();
+            size_t min_index = properties.size();
             for (auto& e : edges) {
                 if (e >= i) {
                     continue;
                 }
                 min_index = std::min(min_index, e);
             }
-            if (min_index == cluster.size()) {
+            if (min_index == properties.size()) {
                 // new cluster
                 cluster.push_back({{i}, {i}});
                 continue;
