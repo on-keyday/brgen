@@ -21,6 +21,9 @@
 #include "../codegen.hpp"
 DEFINE_VISITOR(Statement_ASSIGNMENT) {
     using namespace CODEGEN_NAMESPACE;
+    if (whole_input_init(ctx, ctx.target, ctx.value)) {
+        return {};  // the interpreter has the whole input itself
+    }
     /*here to write the hook*/
     auto current_lvalue = ctx.config().is_lvalue;
     ctx.config().is_lvalue = false;

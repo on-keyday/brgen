@@ -35,11 +35,11 @@
 
 | 入力の形 | 言語 | `off` の読み方 |
 |---|---|---|
-| 全体が memory にある | go (slice-io, append-io, bit-stream)、rust (zero-copy, async-zero-copy の slice の decode)、c、ts、java、csharp、scala、kotlin、dart、swift、php、lua、hike、llvm | 全体から切り出す |
+| 全体が memory にある | go (slice-io, append-io, bit-stream)、rust (zero-copy, async-zero-copy の slice の decode)、c、ts、java、csharp、scala、kotlin、dart、swift、php、lua、hike、llvm、rmw | 全体から切り出す |
 | 作り方による | cpp (`futils::binary::reader`) | memory の上の reader は全体から切り出す。`ReadStreamHandler` 付きの reader は、読んだ所を捨てる事があるので、理由を書いた実行時の失敗 |
 | seek できるかは object による | python (`BinaryIO`)、ruby (`IO`) | seek できれば動かして戻す。できなければ「覚える入力」 |
 | 前にしか進めない | go (std-io)、rust (std-io, async)、zig (`anytype` の reader。seek できる reader も同じに扱う) | 「覚える入力」 |
-| 未対応 | rmw、wuffs、p4、z3 | 生成 error |
+| 未対応 | wuffs、p4、z3 | 生成 error |
 
 対応していない生成器は生成 error で止まる (`check_no_subrange_at_offset`)。対応した生成器が
 `config.subrange_offset_is_followed` を立てる。

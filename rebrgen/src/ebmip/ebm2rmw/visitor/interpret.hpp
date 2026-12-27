@@ -989,25 +989,34 @@ namespace ebm2rmw {
                         break;
                     }
                     case ebm::OpCode::PUSH_SEEK_SUB_INPUT: {
-                        if (stack.size() < 2) {
+                        const bool to_end = instr.scratch & seek_to_end;
+                        if (stack.size() < (to_end ? 1 : 2)) {
                             return ebmgen::unexpect_error("stack underflow on PUSH_SEEK_SUB_INPUT");
                         }
-                        auto len_val = stack_pop();
-                        len_val.as_int();
-                        auto off_val = stack_pop();
-                        off_val.as_int();
-                        if (!std::holds_alternative<std::uint64_t>(len_val.value) ||
-                            !std::holds_alternative<std::uint64_t>(off_val.value)) {
-                            return ebmgen::unexpect_error("PUSH_SEEK_SUB_INPUT: non-integer operand");
+                        auto pop_integer = [&]() -> ebmgen::expected<std::uint64_t> {
+                            auto value = stack_pop();
+                            value.as_int();
+                            if (!std::holds_alternative<std::uint64_t>(value.value)) {
+                                return ebmgen::unexpect_error("PUSH_SEEK_SUB_INPUT: non-integer operand");
+                            }
+                            return std::get<std::uint64_t>(value.value);
+                        };
+                        std::uint64_t length = 0;
+                        if (!to_end) {
+                            MAYBE(length_, pop_integer());
+                            length = length_;
                         }
-                        size_t length = static_cast<size_t>(std::get<std::uint64_t>(len_val.value));
-                        size_t offset = static_cast<size_t>(std::get<std::uint64_t>(off_val.value));
+                        MAYBE(offset, pop_integer());
                         // the offset is one of the whole input, also inside of a subrange
                         const auto whole = sub_input_stack.empty() ? input : sub_input_stack.front().saved_input;
-                        auto sub = whole.substr(offset, length);
-                        if (sub.size() < length) {
-                            return ebmgen::unexpect_error("PUSH_SEEK_SUB_INPUT: need {} bytes at offset {} but only {} available", length, offset, sub.size());
+                        const std::uint64_t available = offset <= whole.size() ? whole.size() - offset : 0;
+                        if (to_end) {
+                            length = available;
                         }
+                        if (offset > whole.size() || length > available) {
+                            return ebmgen::unexpect_error("PUSH_SEEK_SUB_INPUT: need {} bytes at offset {} of an input of {} bytes", length, offset, whole.size());
+                        }
+                        auto sub = whole.substr(offset, length);
                         sub_input_stack.push_back({input, input_pos, input_base, 0});
                         input_base = offset;
                         input = sub;

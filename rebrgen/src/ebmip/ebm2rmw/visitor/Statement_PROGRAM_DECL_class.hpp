@@ -560,7 +560,10 @@ namespace ebm2rmw {
     expected<void> encode_output(Context_Statement_PROGRAM_DECL& ctx,
                                  RuntimeEnv& runtime,
                                  ebm::StatementRef entry_encode_fn) {
-        MAYBE_VOID(_, run_encode(ctx, runtime, entry_encode_fn));
+        if (auto encoded = run_encode(ctx, runtime, entry_encode_fn); !encoded) {
+            ctx.output().exit_code = 20;  // as 10 for a decode
+            return ebmgen::unexpect_error(std::move(encoded.error()));
+        }
         if (ctx.flags().dump_output) {
             std::string hex_output;
             futils::number::hex::to_hex(hex_output, futils::view::rvec(runtime.output_buf));

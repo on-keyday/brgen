@@ -59,10 +59,9 @@ def main():
     sys.stderr.write(result.stderr or "")
 
     if result.returncode != 0:
-        # ebm2rmw sets exit_code=10 on decode failure (interpret.hpp); encode and
-        # other failures fall through to the interpreter's generic exit 1, so only
-        # 10 maps to a distinct phase. Everything else is classified as 'run'.
-        phase = {10: "decode"}.get(result.returncode, "run")
+        # ebm2rmw sets exit_code=10 on decode failure and 20 on encode failure; other
+        # failures fall through to the interpreter's generic exit 1, classified as 'run'.
+        phase = {10: "decode", 20: "encode"}.get(result.returncode, "run")
         unictest_report.fail(phase, result.stderr or result.stdout, code=result.returncode)
 
     sys.exit(result.returncode)

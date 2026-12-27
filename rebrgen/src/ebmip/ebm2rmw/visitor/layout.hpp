@@ -179,6 +179,9 @@ namespace ebm2rmw {
         layout.struct_ref = id;
         MAYBE(field_list, struct_stmt.body.struct_decl());
         auto res = handle_fields(ctx, field_list.fields, true, [&](ebm::StatementRef field_ref, const ebm::Statement& field) -> ebmgen::expected<void> {
+            if (is_whole_input_field(ctx, field_ref)) {
+                return {};  // the interpreter has the whole input itself
+            }
             MAYBE(field_body, field.body.field_decl());
             MAYBE(field_type_layout, analyze_layout(ctx, field_body.field_type));
             layout.add_field(field_ref, field_type_layout);
