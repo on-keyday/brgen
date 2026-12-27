@@ -35,7 +35,11 @@ DEFINE_VISITOR(Expression_TYPE_CAST_before) {
     // A VARIANT with no common type is a struct with one field per arm (see
     // Statement_FIELD_DECL / variant_type_custom), so moving between an arm and
     // the variant selects a field rather than converting a value.
-    auto arm_index = [&](ebm::TypeRef variant, ebm::TypeRef arm) -> std::optional<size_t> {
+    struct Arm {
+        size_t index = 0;
+        ebm::TypeRef stored;  // set if the numbers of several arms share one wider type
+    };
+    auto find_arm = [&](ebm::TypeRef variant, ebm::TypeRef arm) -> std::optional<Arm> {
         auto desc = ctx.get_field<"variant_desc">(variant);
         if (!desc) {
             return std::nullopt;
@@ -48,23 +52,44 @@ DEFINE_VISITOR(Expression_TYPE_CAST_before) {
         auto& members = desc->members.container;
         for (size_t i = 0; i < members.size(); i++) {
             if (members[i] == arm) {
-                return i;
+                return Arm{.index = i};
+            }
+        }
+        for (size_t i = 0; i < members.size(); i++) {
+            auto shared = ctx.get_field<"variant_desc">(members[i]);
+            if (!shared || is_nil(shared->common_type)) {
+                continue;
+            }
+            for (auto& number : shared->members.container) {
+                if (number == arm) {
+                    return Arm{.index = i, .stored = shared->common_type};
+                }
             }
         }
         return std::nullopt;
     };
 
     if (ctx.get_kind(ctx.type) == ebm::TypeKind::VARIANT) {
-        if (auto index = arm_index(ctx.type, source_type)) {
+        if (auto arm = find_arm(ctx.type, source_type)) {
             MAYBE(variant_name, ctx.visit(ctx.type));
             MAYBE(source, ctx.visit(ctx.type_cast_desc.source_expr));
-            return CODE(variant_name.to_writer(), "{V", std::format("{}", *index), ": ", source.to_writer(), "}");
+            auto value = source.to_writer();
+            if (!is_nil(arm->stored)) {
+                MAYBE(stored, ctx.visit(arm->stored));
+                value = CODE(stored.to_writer(), "(", std::move(value), ")");
+            }
+            return CODE(variant_name.to_writer(), "{V", std::format("{}", arm->index), ": ", value, "}");
         }
     }
     if (ctx.get_kind(source_type) == ebm::TypeKind::VARIANT) {
-        if (auto index = arm_index(source_type, ctx.type)) {
+        if (auto arm = find_arm(source_type, ctx.type)) {
             MAYBE(source, ctx.visit(ctx.type_cast_desc.source_expr));
-            return CODE("(", source.to_writer(), ").V", std::format("{}", *index));
+            auto value = CODE("(", source.to_writer(), ").V", std::format("{}", arm->index));
+            if (!is_nil(arm->stored)) {
+                MAYBE(type, ctx.visit(ctx.type));
+                return CODE(type.to_writer(), "(", value, ")");
+            }
+            return value;
         }
     }
 
