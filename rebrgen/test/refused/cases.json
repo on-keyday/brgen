@@ -403,5 +403,12 @@
         "tool": "ebmgen",
         "message": "cannot be called here",
         "line": 8
+    },
+    {
+        "name": "union_index_no_common_type",
+        "source": "cases/union_index_no_common_type.bgn",
+        "tool": "src2json",
+        "message": "expect array type but not",
+        "line": 8
     }
 ]

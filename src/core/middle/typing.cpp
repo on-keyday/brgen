@@ -1423,6 +1423,13 @@ namespace brgen::middle {
                 return;
             }
             auto arr_ty = ast::as<ast::ArrayType>(idx->expr->expr_type);
+            // a field in an `if` (`if Mask == 1: MaskingKey :[4]u8`) is indexed through the type
+            // its present candidates share, as a member access is. Whether it is there is the
+            // author's responsibility.
+            if (auto union_ = ast::as<ast::UnionType>(idx->expr->expr_type); !arr_ty && union_) {
+                typing_union_type(union_);
+                arr_ty = ast::as<ast::ArrayType>(union_->common_type);
+            }
             if (!arr_ty) {
                 error(idx->expr->loc, "expect array type but not")
                     .error(idx->expr->expr_type->loc, "type is ", ast::node_type_to_string(idx->expr->expr_type->node_type))

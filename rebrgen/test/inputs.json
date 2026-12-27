@@ -17210,5 +17210,37 @@
         "source": "$WORK_DIR/src/test/failing_function.bgn",
         "failure_case": false,
         "hex": true
+    },
+    {
+        "name": "union_index_first",
+        "binary": "$WORK_DIR/test/binary_data/union_index/first.dat",
+        "format_name": "UnionIndex",
+        "source": "$WORK_DIR/src/test/union_index.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "union_index_second",
+        "binary": "$WORK_DIR/test/binary_data/union_index/second.dat",
+        "format_name": "UnionIndex",
+        "source": "$WORK_DIR/src/test/union_index.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "union_index_absent",
+        "binary": "$WORK_DIR/test/binary_data/union_index/absent.dat",
+        "format_name": "UnionIndex",
+        "source": "$WORK_DIR/src/test/union_index.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "union_index_short",
+        "binary": "$WORK_DIR/test/binary_data/union_index/short.dat",
+        "format_name": "UnionIndex",
+        "source": "$WORK_DIR/src/test/union_index.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]
