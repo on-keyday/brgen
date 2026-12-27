@@ -13,9 +13,9 @@ enum AddressType:
     IPv6 = 4
 
 format Socks5Request:
-    version: u8
+    version: u8(5)
     command: Command
-    reserved: u8
+    reserved: u8(0)
     addressType: AddressType
     match addressType:
         AddressType.IPv4:
@@ -35,7 +35,7 @@ enum Command:
     ResolvePointer = 0xF1 # tor specific
 
 format Socks5Reply:
-    version: u8
+    version: u8(5)
     reply: u8
     reserved: u8(0)
     addressType: AddressType
