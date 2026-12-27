@@ -15306,5 +15306,29 @@
         "source": "$WORK_DIR/src/test/generics_recursive.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "generics_sizeof_ok",
+        "binary": "$WORK_DIR/test/binary_data/generics/generics_sizeof_ok.dat",
+        "format_name": "GenericSizeof",
+        "source": "$WORK_DIR/src/test/generics_sizeof.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "generics_sizeof_wrong_length",
+        "binary": "$WORK_DIR/test/binary_data/generics/generics_sizeof_wrong_length.dat",
+        "format_name": "GenericSizeof",
+        "source": "$WORK_DIR/src/test/generics_sizeof.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "generics_sizeof_wrong_width",
+        "binary": "$WORK_DIR/test/binary_data/generics/generics_sizeof_wrong_width.dat",
+        "format_name": "GenericSizeof",
+        "source": "$WORK_DIR/src/test/generics_sizeof.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]

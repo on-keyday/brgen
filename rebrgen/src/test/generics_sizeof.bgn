@@ -1,0 +1,21 @@
+# sizeof of a type argument
+enum Kind:
+    :u16
+    one = 1
+    two = 2
+
+format Item:
+    a :u8
+    b :u32
+
+format Items[T]:
+    length :u8
+    length % sizeof(T) == 0
+    data :[length / sizeof(T)]T
+
+format GenericSizeof:
+    numbers :Items[u32]
+    kinds :Items[Kind]
+    items :Items[Item]
+    width :u64
+    width == sizeof(u64) + sizeof(<Item>) + sizeof(Item)

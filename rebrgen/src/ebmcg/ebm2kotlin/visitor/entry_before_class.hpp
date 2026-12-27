@@ -65,6 +65,11 @@ DEFINE_VISITOR(entry_before) {
     config.property_setter_return_type = "Boolean";
     config.usize_type_name = "Long";
     config.meta_type_name = "Any?";
+    // An integer of an expression is a Long, as in Expression_LITERAL_INT_before
+    config.sizeof_custom = [](Context_Expression_SIZEOF& sctx) -> expected<Result> {
+        MAYBE(size, get_size_str(sctx, sctx.sizeof_desc.size));
+        return CODE(size, "L");
+    };
     config.make_int_type = [](size_t bits) -> expected<Result> { return Result(kotlin_int_type(bits, true)); };
     config.make_uint_type = [](size_t bits) -> expected<Result> { return Result(kotlin_int_type(bits, false)); };
     config.make_float_type = [](size_t bits) -> expected<Result> { return Result(bits == 32 ? "Float" : "Double"); };
