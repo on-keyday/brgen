@@ -166,6 +166,9 @@ namespace brgen::nast::lowering {
                 out.next = s.as_any<Field>();
                 first = false;
             }
+            else if (k == FieldFollow::Kind::constant && fixed_bits(c, s.as_any<Field>().ref(a)->type)) {
+                k = FieldFollow::Kind::fixed;  // 終端になるのはすぐ後ろの文字列だけ。離れた所の物は長さだけを使う
+            }
             if (k != FieldFollow::Kind::fixed) {
                 out.eventual = k;
                 return out;

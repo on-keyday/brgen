@@ -1,0 +1,23 @@
+[
+    ["Bytes", "010209454e44", {"data": "0102", "sum": 9}],
+    ["Bytes", "09454e44", {"data": "", "sum": 9}],
+    ["Bytes", "454e4409454e44", {"data": "454e44", "sum": 9}],
+    ["Bytes", "454e44", null],
+    ["Bytes", "010209454e45", null],
+    ["Bytes", "09454e4400", null],
+    ["TwoTexts", "2d2d0d0a010d0a022d2d", {"data": "2d2d0d0a", "sum": 1, "kind": 2}],
+    ["TwoTexts", "010d0a022d2d", {"data": "", "sum": 1, "kind": 2}],
+    ["TwoTexts", "010d0b022d2d", null],
+    ["TwoTexts", "0d0a022d2d", null],
+    ["Pairs", "000000010900", {"items": [{"a": 0, "b": 0}, {"a": 0, "b": 1}], "sum": 9}],
+    ["Pairs", "0900", {"items": [], "sum": 9}],
+    ["Pairs", "010900", null],
+    ["Pairs", "00", null],
+    ["Words", "ffff000109ffff", {"items": [65535, 1], "sum": 9}],
+    ["Words", "0109ffff", null],
+    ["BehindText", null, "array without length followed by a variable-width field"],
+    ["Link", "007e057e7e12347e", {"kind": 0, "frame": {"begin": "7e", "address": 5, "data": "7e7e", "fcs": 4660, "end": "7e"}}],
+    ["Link", "017e05067e12347e", {"kind": 1, "frame": {"begin": "7e", "address": 1286, "data": "7e", "fcs": 4660, "end": "7e"}}],
+    ["Link", "017e050612347f", null],
+    ["Link", "017e0506347e", null]
+]

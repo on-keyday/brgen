@@ -1312,6 +1312,17 @@ input.bit_order の順で bit を field に渡す。2 つの順は別々なの�
 - content の要素が T より広く、要素の途中が v の並びに食い込む入力は読めない
 - 試験: values/trailing_repeat、trailing_border_test (encode の検査)
 
+### 固定幅の field の後ろにある文字列 (2026-12-27)
+
+`data :[..]u8`、`fcs :u16`、`end :"\x7e"` の文字列は、終端ではなく長さの決まった field として
+数える (`field_follow`)。data は、入力の残りから後ろの長さの合計 (ここでは 3) を引いた所まで。終端として
+探すのは、配列のすぐ後ろの文字列だけ。文字列が合うかは、その field を読んだ時に調べる。
+
+- data の中に文字列と同じ byte 列があっても良い。文字列の後に余りがあれば、合わずに失敗する
+- 文字列の後ろに長さの決まらない物があれば、今までどおり断る
+- ebmgen は同じ所で断る (`follow: fixed, constant`)
+- 試験: values/text_after_tail
+
 ### 定数個の bit の配列 (R6、2026-12-25)
 
 `[N]uK` (N は定数、K < 8、要素は整数か enum) は、N 個の field が並んでいるのと同じに
