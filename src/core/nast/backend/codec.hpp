@@ -795,9 +795,27 @@ namespace brgen::nast::backend::codec {
 
         // --- field の振り分け ------------------------------------------------
 
+        // 式が input.offset を使うか。
+        bool reads_offset(NodeAny n) {
+            bool found = false;
+            if (n) {
+                visit_all(a, n, [&](NodeAny x) {
+                    auto m = x.as_any<MemberAccess>();
+                    auto base = m ? strip_paren(a, m.ref(a)->base).template as_any<SpecialLiteral>() : Node<SpecialLiteral>{};
+                    found = found || (base && base.ref(a)->kind == SpecialLiteralKind::input_ && ident_text(a, m.ref(a)->member) == "offset");
+                    return !found;
+                });
+            }
+            return found;
+        }
+
         expected<void> field(Node<Field> f) {
             if (!is_layout_field(a, f)) {
                 return {};
+            }
+            if (auto args = field_args(a, f); reads_offset(args.expected)) {
+                // 読む側は field の後、書く側は前で比べるので、同じ位置にならない
+                return unexpect_loc_error(f, "input.offset in the value of a field; compare the field with it in a statement of its own");
             }
             auto saved_field = current_field;
             current_field = f;

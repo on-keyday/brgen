@@ -405,6 +405,18 @@ fn の中では、その fn の失敗になる。
 
 試験は `test/values_test.py` の `division`。
 
+## input.offset
+
+decode では利用者が呼んだ decode が始まった所から、encode ではその encode が書き始めた所からの byte 数。
+入れ子の format と subrange の中でも 0 に戻さない (ADR 0038)。buffer に前からある byte は数えない。
+位置は、その文に来た時の物。`input.align` と同じ仕組みで追う (Go は要る format だけ引数で渡す)。
+
+- field の値 (`b :u8(input.offset)`) には書けない。読む側は field の後、書く側は前で比べるので位置が違う。
+  `b == input.offset` と文で書く
+- byte の途中 (`:u4` と `:u4` の間) と、fn の中では使えない
+
+試験は `test/values_test.py` の `input_offset`。
+
 ## 失敗しうる fn (ADR 0057)
 
 .bgn には何も書かず、本体から決める (`backend/codec.hpp` の `why_fails`)。`error()`、bool を返さない fn の検査、

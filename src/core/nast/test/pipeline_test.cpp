@@ -830,7 +830,7 @@ namespace {
         check_eq(offset_of("Parent"), "de", "入れ子の親へ伝わる");
         check_eq(offset_of("InSubrange"), "de", "subrange 越しでも伝わる");
         check_eq(offset_of("Plain"), "--", "使わない format は要らない");
-        check_eq(offset_of("OffsetExpr"), "d-", "式の input.offset は decode だけ");
+        check_eq(offset_of("OffsetExpr"), "de", "式の input.offset は両方向 (encode では書いた位置)");
 
         // 閉じていないビット群の途中の align は対応表が断る。
         auto placed = [&](std::string_view format, std::string_view field) {

@@ -48,6 +48,7 @@
 #include "../../parse/unparse.h"
 
 #include <format>
+#include <functional>
 #include <map>
 #include <bit>
 #include <set>
@@ -512,6 +513,9 @@ namespace {
             }
             return std::format("throw new {}({}, {});", error_class(), place_text(), js_string(msg));
         }
+
+        // 今の位置 (input.offset) の綴り。1 つの式に収まる (括弧か member)。本体を展開している間だけある。
+        std::function<std::string()> stream_position = {};
 
         Repr int_repr(std::size_t bits, bool sign) const {
             Repr r;
@@ -1145,7 +1149,11 @@ namespace {
                     return Val{type_name_of(name_of(a, res->target)) + "." + sanitize(member), repr_of_type(e.ref(a)->type)};
                 }
             }
-            if (base.as_any<SpecialLiteral>()) {
+            if (auto sp = base.as_any<SpecialLiteral>()) {
+                if (sp.ref(a)->kind == SpecialLiteralKind::input_ && member == "offset" && stream_position) {
+                    auto r = int_repr(64, false);
+                    return Val{r.k == Repr::K::big ? "BigInt(" + stream_position() + ")" : stream_position(), r};
+                }
                 return unexpect_loc_error(e, "member {} of input / output", member);
             }
             if (auto lowered = lowering::lower_enum_is_defined(lc, m)) {
@@ -4164,6 +4172,13 @@ namespace {
             p.replaced.clear();
             p.mode = mode;
             TsCodec g{p, w, mode};
+            p.stream_position = [&g] { return g.position(); };
+            struct Leave {
+                TsPrinter& p;
+                ~Leave() {
+                    p.stream_position = {};
+                }
+            } leave{p};
             g.no_range_check = no_range_check;
             if (!custom) {
                 g.fill_unread = [&](CodeWriter& out, Node<Statement> ret) { return fill_unread(p, out, shape, fmt.ref(a)->body, ret); };

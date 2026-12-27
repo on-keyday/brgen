@@ -132,8 +132,9 @@ remain は分からない。
    宣言に従い encode では出さない / 断る
 2. encode での `if input.remain < 4:` の分岐。案: 保持データ (どの field が
    あるか) で選ぶ (段階 2-1) / 断る
-3. encode での offset の値 (`x ::= input.offset` → `copy :[x]u8`、subrange の
-   引数)。案: 書いた位置 (out_offset、段階 2-2) を使う / 断る
+3. (決定、実装済み) encode での offset の値は、その encode が書き始めた所からの位置。
+   decode の「呼んだ decode が始まった位置」と対になる。入れ子と subrange の中でも
+   0 に戻さない (ADR 0038)。詳しくは target_api.md
 4. reader decode での remain。案: 実行時に失敗を返す / その format の reader の
    口を出さない (公開 API が format ごとに変わる) / format ごと断る
 

@@ -46,6 +46,7 @@
 
 #include <bit>
 #include <format>
+#include <functional>
 #include <map>
 #include <set>
 
@@ -552,6 +553,8 @@ namespace {
         expected<void> check_or_return(CodeWriter& w, Node<Expr> cond);
         // 言語内テスト。
         std::string position(NodeAny n) const;
+        // 今の位置 (input.offset) の綴り。本体を展開している間だけある。
+        std::function<std::string()> stream_position = {};
         std::string test_member_type(Node<MemberAccess> m);
         expected<std::string> fallible(Node<Expr> e);
         expected<std::string> test_equal(Node<Binary> b);
@@ -943,7 +946,10 @@ namespace {
                     return decl_name(name_of(a, res->target)) + camel(member);
                 }
             }
-            if (base.as_any<SpecialLiteral>()) {
+            if (auto sp = base.as_any<SpecialLiteral>()) {
+                if (auto at = sp.ref(a)->kind == SpecialLiteralKind::input_ && member == "offset" && stream_position ? stream_position() : std::string{}; !at.empty()) {
+                    return "uint64(" + at + ")";
+                }
                 return unexpect_loc_error(e, "member {} of input / output", member);
             }
             if (auto lowered = lowering::lower_enum_is_defined(lc, m)) {
@@ -4551,6 +4557,13 @@ namespace {
             GoCodec g{p, w, mode};
             g.no_range_check = no_range_check;
             g.native_float_cast = native_float_cast;
+            p.stream_position = [&g] { return g.position(); };
+            struct Leave {
+                GoPrinter& p;
+                ~Leave() {
+                    p.stream_position = {};
+                }
+            } leave{p};
             if (needs_position(tables, fmt, decode)) {
                 if (mode == Mode::reader) {
                     g.pos = place = p.names.of(derived_name("pos", fmt));
