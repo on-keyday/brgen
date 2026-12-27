@@ -125,7 +125,8 @@ def main():
     harness = HARNESS_TEMPLATE.format(
         input_path=pl.Path(INPUT_FILE).resolve().as_posix(),
         output_path=pl.Path(OUTPUT_FILE).resolve().as_posix(),
-        format_name=TEST_TARGET_FORMAT,
+        # ebm2hike lengthens the names that hikec would take for a type parameter
+        format_name=TEST_TARGET_FORMAT + ("Type" if len(TEST_TARGET_FORMAT) <= 2 else ""),
     )
     (proj_dir / "main.hike").write_text(harness, encoding="utf-8")
 

@@ -12522,5 +12522,21 @@
         "source": "$WORK_DIR/src/test/same_name_loops.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "short_type_names_ok",
+        "binary": "$WORK_DIR/test/binary_data/short_type_names/ok.dat",
+        "format_name": "ShortTypeNames",
+        "source": "$WORK_DIR/src/test/short_type_names.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "short_type_names_other_state",
+        "binary": "$WORK_DIR/test/binary_data/short_type_names/other_state.dat",
+        "format_name": "ShortTypeNames",
+        "source": "$WORK_DIR/src/test/short_type_names.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]

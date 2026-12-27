@@ -1,0 +1,30 @@
+# Types with names of one or two letters. A compiler may take them for something else (Hike: for the
+# parameters of a generic type).
+input.endian = config.endian.big
+
+enum E:
+    :u8
+    a = 1
+    b = 2
+
+format N:
+    v :u8
+
+format AB:
+    n :N
+    list :[n.v]N
+
+state S:
+    kind :u8
+
+s :S
+
+format P:
+    s.kind == 2
+    x :u8
+
+format ShortTypeNames:
+    e :E
+    ab :AB
+    s.kind = u8(e)
+    p :P

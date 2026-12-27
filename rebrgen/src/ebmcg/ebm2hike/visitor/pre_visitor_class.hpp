@@ -82,7 +82,20 @@ DEFINE_VISITOR(pre_visitor) {
     auto& mapping = ctx.module();
     ctx.module().set_identifier_modifier(
         [&mapping](ebm::StatementRef ref, std::string& name) {
-            if (name.contains(".") || ebm2hike::is_full_upper(name)) {
+            if (name.contains(".")) {
+                return;
+            }
+            auto kind = mapping.get_statement_kind(ref);
+            // hikec's collectTypeParamsFromNode treats every type name of two
+            // characters or fewer as a generic type parameter, so a format
+            // named `X` makes every struct that mentions it "generic" and
+            // unusable. Type names are lengthened to get out of that range.
+            const bool is_type = kind && (*kind == ebm::StatementKind::STRUCT_DECL ||
+                                          *kind == ebm::StatementKind::ENUM_DECL);
+            if (ebm2hike::is_full_upper(name)) {
+                if (is_type && name.size() <= 2) {
+                    name += "Type";
+                }
                 return;
             }
             // ADR 0039: the synthesized RuntimeState companion. lowerCamel keeps
@@ -91,16 +104,9 @@ DEFINE_VISITOR(pre_visitor) {
                 name = "runtimeState";
                 return;
             }
-            auto kind = mapping.get_statement_kind(ref);
             bool is_local = kind && (*kind == ebm::StatementKind::VARIABLE_DECL ||
                                      *kind == ebm::StatementKind::PARAMETER_DECL);
             name = ebm2hike::to_camel_case(name, !is_local);
-            // hikec's collectTypeParamsFromNode treats every type name of two
-            // characters or fewer as a generic type parameter, so a format
-            // named `X` makes every struct that mentions it "generic" and
-            // unusable. Type names are lengthened to get out of that range.
-            bool is_type = kind && (*kind == ebm::StatementKind::STRUCT_DECL ||
-                                    *kind == ebm::StatementKind::ENUM_DECL);
             if (is_type && name.size() <= 2) {
                 name += "Type";
             }
