@@ -1,5 +1,6 @@
 # 生成器が場所つきで断る値と型。
 # `# ! 文言` の行は、その文言で format / enum ごと断られる (test/refused_values_test.py)。
+# `# ? 文言` は、使っている宣言が断られたため。場所はその中に入る。
 
 enum Small:
     :u6
@@ -21,3 +22,68 @@ enum Signed:
 enum SignedMax:
     :i8
     a = 127
+
+# どの分岐の型でもない型。
+format NoArm:
+    kind :u8
+    match kind:
+        1 => value :u8
+        2 => value :u16
+    if available(value, u32): # ! available(value,u32) is always false: the type of value is u8, u16
+        x :u8
+
+# 分岐の外で宣言された field。
+format Plain:
+    a :u8
+    if available(a, u16): # ! available(a,u16) is always false: the type of a is u8
+        x :u8
+
+format OneArm:
+    kind :u8
+    if kind == 1:
+        v :u8
+    if available(v, u16): # ! available(v,u16) is always false: the type of v is u8
+        x :u8
+
+# 分岐の中の分岐。内側の型まで見る。
+format Nested:
+    kind :u8
+    if kind == 1:
+        v :u8
+    else:
+        if kind == 2:
+            v :u16
+        else:
+            v :u24
+    if available(v, u24):
+        x :u8
+
+format NestedNoArm:
+    kind :u8
+    if kind == 1:
+        v :u8
+    else:
+        if kind == 2:
+            v :u16
+        else:
+            v :u24
+    if available(v, u32): # ! available(v,u32) is always false: the type of v is u8, u16, u24
+        x :u8
+
+format PlainOk:
+    a :u8
+    if available(a, u8):
+        x :u8
+
+format Qualified:
+    o :PlainOk
+    if available(o.a, u32): # ! available(o.a,u32) is always false: the type of o.a is u8
+        x :u8
+
+# fn の中。使う format は、その fn の理由で断られる。
+fn wide(x :u8) -> bool:
+    return available(x, u16)
+
+format UsesFn: # ? calls fn wide, which was skipped: 85:12: available(x,u16) is always false: the type of x is u8
+    a :u8
+    wide(a) == true

@@ -165,7 +165,7 @@ namespace {
         std::map<std::string, std::string> got;
         each<Available>(p, [&](Node<Available> av) {
             auto e = lowering::lower_available(c, av);
-            got[unparse_node(a, av)] = e ? unparse_node(a, e) : "(組めない)";
+            got[unparse_node(a, av)] = e ? unparse_node(a, *e) : "(組めない)";
         });
 
         check_eq(got["available(value)"],

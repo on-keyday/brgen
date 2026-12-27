@@ -1212,10 +1212,7 @@ namespace {
             if (present_checks.contains(av.id())) {
                 return present_text(av.ref(a)->target);
             }
-            auto lowered = lowering::lower_available(lc, av);
-            if (!lowered) {
-                return unexpect_loc_error(e, "cannot lower available()");
-            }
+            MAYBE(lowered, lowering::lower_available(lc, av));
             need_here = need;  // 差し替えた木を、元の式の置き場所に綴る
             return expr(lowered);
         }

@@ -1637,10 +1637,7 @@ namespace {
             return Val{norm(v.text, to.bits, to.sign), out};
         }
         if (auto av = e.as_any<Available>()) {
-            auto lowered = lowering::lower_available(lc, av);
-            if (!lowered) {
-                return unexpect_loc_error(e, "cannot lower available()");
-            }
+            MAYBE(lowered, lowering::lower_available(lc, av));
             return expr(lowered);
         }
         if (auto sz = e.as_any<Sizeof>()) {

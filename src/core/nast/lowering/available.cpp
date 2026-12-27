@@ -4,6 +4,7 @@
 #include "../node/build.h"
 #include "../node/compare.h"
 #include "../node/util.h"
+#include "../parse/unparse.h"
 
 namespace brgen::nast::lowering {
 
@@ -31,23 +32,60 @@ namespace brgen::nast::lowering {
             // だけが真。
             return b.bool_lit(equivalent(a, ty, strip_wrappers(a, want)));
         }
+
+        // その field が取りうる型。分岐の中の分岐も降りる。
+        void collect_types(Arena& a, Node<Type> t, std::vector<Node<Type>>& out) {
+            auto ty = strip_wrappers(a, t);
+            if (auto u = ty.as_any<UnionType>()) {
+                for (auto& cd : u.ref(a)->candidates) {
+                    if (auto f = cd.ref(a)->field) {
+                        collect_types(a, f.ref(a)->type, out);
+                    }
+                }
+                return;
+            }
+            for (auto& have : out) {
+                if (equivalent(a, have, ty)) {
+                    return;
+                }
+            }
+            out.push_back(ty);
+        }
+
+        expected<void> check_selected_type(Context& c, Node<Available> av, Node<Type> want) {
+            auto& a = c.a;
+            std::vector<Node<Type>> types;
+            collect_types(a, av.ref(a)->target.ref(a)->type, types);
+            std::string names;
+            for (auto& have : types) {
+                if (equivalent(a, have, strip_wrappers(a, want))) {
+                    return {};
+                }
+                names += (names.empty() ? "" : ", ") + unparse_node(a, have);
+            }
+            return unexpect_loc_error(av, "{} is always false: the type of {} is {}", unparse_node(a, av),
+                                      unparse_node(a, av.ref(a)->target), names);
+        }
     }  // namespace
 
-    Node<Expr> lower_available(Context& c, Node<Available> av) {
+    expected<Node<Expr>> lower_available(Context& c, Node<Available> av) {
         auto& a = c.a;
-        if (!av) {
-            return nullref;
-        }
         if (auto* got = c.tables.table<LoweredAvailable>().get(av)) {
             return got->expr;
         }
         auto d = av.ref(a);
-        if (!d->target) {
-            return nullref;
+        if (!d->target || !d->target.ref(a)->type) {
+            return unexpect_loc_error(av, "available() without a target of a known type");
         }
         auto loc = av.ref(a).loc();
         Builder b{a, loc};
 
+        Node<Type> want = d->selected_type ? d->selected_type.ref(a)->literal : nullref;
+        if (want) {
+            if (auto ok = check_selected_type(c, av, want); !ok) {
+                return unexpect(std::move(ok.error()));
+            }
+        }
         auto u = strip_wrappers(a, d->target.ref(a)->type).as_any<UnionType>();
         if (!u) {
             // 分岐で宣言された field ではない = いつでもある。
@@ -61,15 +99,14 @@ namespace brgen::nast::lowering {
         if (!referenced_name(a, d->target)) {
             auto ma = d->target.as_any<MemberAccess>();
             if (!ma) {
-                return nullref;
+                return unexpect_loc_error(av, "available() of something that is not a field");
             }
             receiver = ma.ref(a)->base;
             if (!receiver) {
-                return nullref;
+                return unexpect_loc_error(av, "available() of a member without a base");
             }
         }
         auto ud = u.ref(a);
-        Node<Type> want = d->selected_type ? d->selected_type.ref(a)->literal : nullref;
         auto e = branch_chain(c, ud->candidates, ud->cond, b.bool_type(), b.bool_lit(false), loc,
                               [&](auto cd) { return field_available(c, cd->field, want, loc); });
         if (e && receiver) {
@@ -79,9 +116,10 @@ namespace brgen::nast::lowering {
             wrapped->type = e.ref(a)->type;
             e = wrapped;
         }
-        if (e) {
-            c.tables.table<LoweredAvailable>().set(av, LoweredAvailable{.expr = e});
+        if (!e) {
+            return unexpect_loc_error(av, "cannot lower available()");
         }
+        c.tables.table<LoweredAvailable>().set(av, LoweredAvailable{.expr = e});
         return e;
     }
 

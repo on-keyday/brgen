@@ -349,7 +349,7 @@ foreach(backend nast2go nast2ts)
                      ${NAST_DIR}/testdata/unused.bgn)
 endforeach()
 
-# 型に入らない enum の値を、場所つきで断ること。
+# 型に入らない enum の値と、いつも偽になる available() を、場所つきで断ること。
 foreach(backend nast2go nast2ts)
     add_test(NAME ${backend}_refused_values
              COMMAND Python3::Interpreter ${NAST_DIR}/test/refused_values_test.py $<TARGET_FILE:${backend}>

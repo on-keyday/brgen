@@ -121,8 +121,8 @@ namespace brgen::nast::query {
                 r.text += "(not lowered)\n";
                 return r;
             }
-            r.made.push_back({"expr", e});
-            r.text += unparse_node(a, e) + "\n";
+            r.made.push_back({"expr", *e});
+            r.text += unparse_node(a, *e) + "\n";
             return r;
         }
         if (auto cond = n.as_any<Cond>()) {
