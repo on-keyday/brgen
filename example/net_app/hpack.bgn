@@ -16,16 +16,20 @@ format HPackIntegerTail:
 
     fn decode():
         for:
+            bytes.length < 9 # 63 bits; sum() has no room for more
             b := input.get(HPackIntContByte)
             bytes[bytes.length] = b
             if b.more == 0:
                 break
 
     fn encode():
+        bytes.length >= 1 && bytes.length <= 9
         for i in bytes.length:
-            output.put(bytes[i])
             if i == bytes.length - 1:
                 bytes[i].more == 0
+            else:
+                bytes[i].more == 1
+            output.put(bytes[i])
 
     # Accumulated value of the continuation portion per §5.1:
     #   sum = Σ (bytes[i].partial << (7 * i))  for i in [0, bytes.length)
@@ -46,6 +50,7 @@ format IndexedHeaderField:
     flag :u1
     flag == 1
     initial :u7
+    initial != 0 # the index 0 is not used
     if initial == 0b1111111:
         tail :HPackIntegerTail
 
