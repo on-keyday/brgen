@@ -1897,6 +1897,13 @@ DEFINE_VISITOR(entry_before) {
                 if (is_int_literal(kind)) {
                     return true;
                 }
+                // A `pub const` is an ideal number where it is named.
+                if (kind && *kind == ebm::ExpressionKind::IDENTIFIER) {
+                    auto id = bctx.get_field<"body.id">(ref);
+                    auto var = id ? bctx.get_field<"var_decl">(from_weak(*id)) : nullptr;
+                    return var && var->decl_kind() == ebm::VariableDeclKind::CONSTANT &&
+                           !bctx.config().local_constants.contains(get_id(id->id));
+                }
                 // The size of a type of fixed size is written as its number.
                 if (kind && *kind == ebm::ExpressionKind::SIZEOF) {
                     auto size = bctx.get_field<"body.sizeof_desc.size">(ref);
@@ -1912,7 +1919,10 @@ DEFINE_VISITOR(entry_before) {
                 }
                 return false;
             };
-            if (is_ideal(is_ideal, bctx.left) && is_ideal(is_ideal, bctx.right)) {
+            // The value of a const is computed so too, even with the name of
+            // another const in it (`NEXT ::= LIMIT + 1`): Wuffs refuses a tilde
+            // operator there, and checks that the value fits the type.
+            if (bctx.config().in_const_value || (is_ideal(is_ideal, bctx.left) && is_ideal(is_ideal, bctx.right))) {
                 MAYBE(left, bctx.visit(bctx.left));
                 MAYBE(right, bctx.visit(bctx.right));
                 return CODE("(", left.to_writer(), " ", to_string(bctx.bop), " ", right.to_writer(), ")");
