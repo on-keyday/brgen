@@ -447,6 +447,49 @@ namespace brgen::middle {
             });
         }
 
+        // Each clone goes right after its template. An `input.endian` between two
+        // elements of a file is for the formats that are written after it.
+        void insert_after_templates(const std::shared_ptr<ast::Node>& root,
+                                    std::vector<std::shared_ptr<ast::Format>>& clones,
+                                    std::unordered_set<const ast::Node*>& visited) {
+            std::vector<std::shared_ptr<ast::Program>> files;
+            auto find_files = [&](auto&& self, const std::shared_ptr<ast::Node>& node) -> void {
+                if (!node || !visited.insert(node.get()).second) {
+                    return;
+                }
+                if (ast::as<ast::Program>(node)) {
+                    files.push_back(ast::cast_to<ast::Program>(node));
+                }
+                ast::traverse(node, [&](auto&& sub) {
+                    self(self, sub);
+                });
+            };
+            find_files(find_files, root);
+            std::unordered_set<const ast::Format*> placed;
+            for (auto& file : files) {
+                ast::node_list elements;
+                for (auto& element : file->elements) {
+                    elements.push_back(element);
+                    auto fmt = ast::as<ast::Format>(element);
+                    if (!fmt || fmt->type_parameters.empty()) {
+                        continue;
+                    }
+                    for (auto& clone : clones) {
+                        if (clone->generic_base.lock().get() == fmt && placed.insert(clone.get()).second) {
+                            elements.push_back(clone);
+                        }
+                    }
+                }
+                file->elements = std::move(elements);
+            }
+            // a template inside of a format
+            for (auto& clone : clones) {
+                if (!placed.contains(clone.get())) {
+                    files.front()->elements.push_back(clone);
+                }
+            }
+        }
+
         // The names written in the source keep their owner: types everywhere,
         // functions and constants at the top of a file.
         void collect_names(const std::shared_ptr<ast::Node>& root, InstanceNames& names,
@@ -597,9 +640,10 @@ namespace brgen::middle {
             return;
         }
 
-        // Append clones first so rewrite passes cover them too.
-        for (auto& f : all_new_formats) {
-            program->elements.push_back(f);
+        // Insert the clones first so rewrite passes cover them too.
+        {
+            std::unordered_set<const ast::Node*> visited;
+            insert_after_templates(program, all_new_formats, visited);
         }
 
         {

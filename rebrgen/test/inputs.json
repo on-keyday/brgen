@@ -15266,5 +15266,29 @@
         "source": "$WORK_DIR/src/test/generics_name.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "generics_endian_ok",
+        "binary": "$WORK_DIR/test/binary_data/generics/generics_endian_ok.dat",
+        "format_name": "GenericEndian",
+        "source": "$WORK_DIR/src/test/generics_endian.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "generics_endian_wrong_before",
+        "binary": "$WORK_DIR/test/binary_data/generics/generics_endian_wrong_before.dat",
+        "format_name": "GenericEndian",
+        "source": "$WORK_DIR/src/test/generics_endian.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "generics_endian_wrong_after",
+        "binary": "$WORK_DIR/test/binary_data/generics/generics_endian_wrong_after.dat",
+        "format_name": "GenericEndian",
+        "source": "$WORK_DIR/src/test/generics_endian.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]
