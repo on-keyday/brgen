@@ -9,6 +9,9 @@
 namespace ebmcodegen {
     struct Output {
         std::vector<std::string> struct_names;
+        // the name of each format in the .bgn -> its name in the generated code, which may differ
+        // (a name of the language, such as Int or String, gets a mark); for unictest
+        std::vector<std::pair<std::string, std::string>> type_names;
         std::vector<brgen::ast::LineMap> line_maps;
         // the getters and setters of the structs, for unictest (see accessor_info.hpp); empty if the language does not tell them
         std::vector<AccessorStruct> accessors;

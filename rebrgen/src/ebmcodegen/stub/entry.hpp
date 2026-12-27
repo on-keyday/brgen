@@ -191,6 +191,14 @@ namespace ebmcodegen {
                     auto obj = str.object();
                     obj("line_map", output.line_maps);
                     obj("structs", output.struct_names);
+                    if (!output.type_names.empty()) {
+                        obj("type_names", [&](auto& s) {
+                            auto names = s.object();
+                            for (auto& [bgn_name, generated] : output.type_names) {
+                                names(bgn_name, generated);
+                            }
+                        });
+                    }
                     if (!output.accessors.empty()) {
                         obj("accessors", output.accessors);
                     }
