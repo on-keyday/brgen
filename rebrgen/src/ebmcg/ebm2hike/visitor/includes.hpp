@@ -133,10 +133,12 @@ func ebmEncoderBytes(e *ebmEncoder) []byte {
 }
 
 // An optional is a pointer. The value is passed in by parameter so that a
-// conversion result, which & cannot take the address of, still works; Hike's
-// escape analysis moves it to the heap.
+// conversion result, which & cannot take the address of, still works. &v would be
+// an address on the stack: hikec does not move v to the heap.
 func ebmPtr[T](v T) *T {
-	return &v
+	var held []T = make([]T, 1)
+	held[0] = v
+	return &held[0]
 }
 )";
 
