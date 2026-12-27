@@ -18,22 +18,42 @@
 */
 /*DO NOT EDIT ABOVE SECTION MANUALLY*/
 
-CodeWriter w;
-w.write(visitor.metadata_comment_prefix);
+// Only the source of the format (config.url, config.rfc) is written, as a comment of its text.
+// The other config (config.type, config.go.package, ...) is for the generators and not for the reader.
 auto name = module_.get_associated_identifier(item_id);
-w.write(" ", name);
-if (metadata.values.container.size()) {
-    w.write("(");
-    bool first = true;
-    for (auto& v : metadata.values.container) {
-        if (!first) {
-            w.write(", ");
-        }
-        first = false;
+if (name != "config.url" && name != "config.rfc") {
+    return CodeWriter{};
+}
+CodeWriter w;
+w.write(visitor.metadata_comment_prefix, " ", name, "(");
+bool first = true;
+for (auto& v : metadata.values.container) {
+    if (!first) {
+        w.write(", ");
+    }
+    first = false;
+    auto expr = module_.get_expression(v);
+    auto str_value = expr ? expr->body.string_value() : nullptr;
+    if (!str_value) {
         MAYBE(val, visit_Expression(*this, v));
         w.write(val.to_writer());
+        continue;
     }
-    w.write(")");
+    MAYBE(literal, module_.get_string_literal(*str_value));
+    std::string text;
+    for (char c : literal.body.data) {
+        if (c == '"' || c == '\\') {
+            text += '\\';
+        }
+        if (c == '/' && text.ends_with("*")) {
+            text += ' ';  // "*/" would end a block comment
+        }
+        if (c == '\n' || c == '\r') {
+            c = ' ';
+        }
+        text += c;
+    }
+    w.write("\"", text, "\"");
 }
-w.writeln(visitor.metadata_comment_suffix);
+w.writeln(")", visitor.metadata_comment_suffix);
 return w;
