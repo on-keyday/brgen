@@ -12,10 +12,6 @@
             "variants": ["ts", "nast-ts"]
         },
         {
-            "reason": "the rest of a subrange that the inner format does not read: the check exists in Go (io.Reader) and in the encoders except C++ and C, which do not agree with each other on the bytes",
-            "message": "subrange length mismatch|sub-range size mismatch|^AssertionError"
-        },
-        {
             "reason": "the rule for arithmetic that does not fit in the type of its operands is not decided: Go wraps, Python and TypeScript do not, C++ depends on the integer promotion",
             "source": "narrow_overflow.bgn"
         },
@@ -83,14 +79,14 @@
             ]
         },
         {
-            "reason": "not decided yet: the width of b + 1 stored into a field of a union that is u8 in one arm and u32 in another: Go wraps it to the u8 and the check after it passes, Python, TypeScript and C++ keep 0x100 and the check fails",
+            "reason": "the width of arithmetic, decided, not implemented yet (remove this when it is): b + 1 stored into a field of a union that is u8 in one arm and u32 in another; Go and nast wrap it to the u8 and the check after it passes, the others keep 0x100 and the check fails",
             "source": "union_store.bgn",
-            "variants": ["go-std", "go-slice"]
+            "variants": ["go-std", "go-slice", "nast-go-std", "nast-go-slice", "nast-ts", "nast-ts-bigint"]
         },
         {
-            "reason": "not decided yet: the rule for arithmetic that does not fit in the type of its operands, here 0xff + 2 into an element of a [3]u8: Python stops in its bytearray, Go and C++ wrap by the type of the element and TypeScript by its Uint8Array",
+            "reason": "the width of arithmetic, decided, not implemented yet (remove this when it is): 0xff + 2 into an element of a [3]u8; Python, Lua and PHP stop, Ruby keeps 273, Go, C++ and the others wrap by the type of the element and TypeScript by its Uint8Array",
             "source": "compound_assign.bgn",
-            "variants": ["python"]
+            "variants": ["python", "lua", "php", "ruby"]
         }
     ],
     "padded_fields": [
