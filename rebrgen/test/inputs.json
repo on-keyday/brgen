@@ -10938,5 +10938,165 @@
         "source": "$WORK_DIR/../example/hsrp.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "dccp_request",
+        "binary": "$WORK_DIR/test/binary_data/dccp/dccp_request.dat",
+        "format_name": "GenericHeader",
+        "source": "$WORK_DIR/../example/dccp.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "dccp_response",
+        "binary": "$WORK_DIR/test/binary_data/dccp/dccp_response.dat",
+        "format_name": "GenericHeader",
+        "source": "$WORK_DIR/../example/dccp.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "dccp_data_short",
+        "binary": "$WORK_DIR/test/binary_data/dccp/dccp_data_short.dat",
+        "format_name": "GenericHeader",
+        "source": "$WORK_DIR/../example/dccp.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "dccp_data_extended",
+        "binary": "$WORK_DIR/test/binary_data/dccp/dccp_data_extended.dat",
+        "format_name": "GenericHeader",
+        "source": "$WORK_DIR/../example/dccp.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "dccp_ack_short",
+        "binary": "$WORK_DIR/test/binary_data/dccp/dccp_ack_short.dat",
+        "format_name": "GenericHeader",
+        "source": "$WORK_DIR/../example/dccp.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "dccp_data_ack_extended",
+        "binary": "$WORK_DIR/test/binary_data/dccp/dccp_data_ack_extended.dat",
+        "format_name": "GenericHeader",
+        "source": "$WORK_DIR/../example/dccp.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "dccp_close",
+        "binary": "$WORK_DIR/test/binary_data/dccp/dccp_close.dat",
+        "format_name": "GenericHeader",
+        "source": "$WORK_DIR/../example/dccp.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "dccp_reset",
+        "binary": "$WORK_DIR/test/binary_data/dccp/dccp_reset.dat",
+        "format_name": "GenericHeader",
+        "source": "$WORK_DIR/../example/dccp.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "dccp_sync_ack",
+        "binary": "$WORK_DIR/test/binary_data/dccp/dccp_sync_ack.dat",
+        "format_name": "GenericHeader",
+        "source": "$WORK_DIR/../example/dccp.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "dccp_reserved_bits",
+        "binary": "$WORK_DIR/test/binary_data/dccp/dccp_reserved_bits.dat",
+        "format_name": "GenericHeader",
+        "source": "$WORK_DIR/../example/dccp.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "dccp_wrong_reserved_type",
+        "binary": "$WORK_DIR/test/binary_data/dccp/dccp_wrong_reserved_type.dat",
+        "format_name": "GenericHeader",
+        "source": "$WORK_DIR/../example/dccp.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "dccp_wrong_request_short",
+        "binary": "$WORK_DIR/test/binary_data/dccp/dccp_wrong_request_short.dat",
+        "format_name": "GenericHeader",
+        "source": "$WORK_DIR/../example/dccp.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "dccp_wrong_reset_short",
+        "binary": "$WORK_DIR/test/binary_data/dccp/dccp_wrong_reset_short.dat",
+        "format_name": "GenericHeader",
+        "source": "$WORK_DIR/../example/dccp.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "dccp_wrong_request_offset",
+        "binary": "$WORK_DIR/test/binary_data/dccp/dccp_wrong_request_offset.dat",
+        "format_name": "GenericHeader",
+        "source": "$WORK_DIR/../example/dccp.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "dccp_wrong_reset_offset",
+        "binary": "$WORK_DIR/test/binary_data/dccp/dccp_wrong_reset_offset.dat",
+        "format_name": "GenericHeader",
+        "source": "$WORK_DIR/../example/dccp.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "dccp_wrong_data_offset",
+        "binary": "$WORK_DIR/test/binary_data/dccp/dccp_wrong_data_offset.dat",
+        "format_name": "GenericHeader",
+        "source": "$WORK_DIR/../example/dccp.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "dccp_wrong_data_short_offset",
+        "binary": "$WORK_DIR/test/binary_data/dccp/dccp_wrong_data_short_offset.dat",
+        "format_name": "GenericHeader",
+        "source": "$WORK_DIR/../example/dccp.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "dccp_wrong_ack_offset",
+        "binary": "$WORK_DIR/test/binary_data/dccp/dccp_wrong_ack_offset.dat",
+        "format_name": "GenericHeader",
+        "source": "$WORK_DIR/../example/dccp.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "dccp_wrong_ack_short_offset",
+        "binary": "$WORK_DIR/test/binary_data/dccp/dccp_wrong_ack_short_offset.dat",
+        "format_name": "GenericHeader",
+        "source": "$WORK_DIR/../example/dccp.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "dccp_wrong_sync_offset",
+        "binary": "$WORK_DIR/test/binary_data/dccp/dccp_wrong_sync_offset.dat",
+        "format_name": "GenericHeader",
+        "source": "$WORK_DIR/../example/dccp.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]
