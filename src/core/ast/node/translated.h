@@ -146,6 +146,27 @@ namespace brgen::ast {
         }
     };
 
+    // BitCast represents f32.from_bits(int) or float.to_bits(): the bits of the value as the other type.
+    // expr_type is the float type for from_bits, and the unsigned integer of the same width for to_bits.
+    // f32(int) and u32(float) are a Cast, which converts the number.
+    struct BitCast : Expr {
+        define_node_type(NodeType::bit_cast);
+        std::shared_ptr<Call> base;
+        std::shared_ptr<Expr> target;
+
+        BitCast(std::shared_ptr<Expr>&& a, std::shared_ptr<Call>&& c)
+            : Expr(c->loc, NodeType::bit_cast), base(std::move(c)), target(std::move(a)) {}
+
+        BitCast()
+            : Expr({}, NodeType::bit_cast) {}
+
+        void dump(auto&& field_) {
+            Expr::dump(field_);
+            sdebugf_omit(base);
+            sdebugf(target);
+        }
+    };
+
     struct SpecifyOrder : Expr {
         define_node_type(NodeType::specify_order);
         OrderType order_type = OrderType::byte;

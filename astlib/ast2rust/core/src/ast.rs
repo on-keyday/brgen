@@ -72,6 +72,7 @@ impl From<&Node> for NodeType {
 			Node::IoOperation(_) => Self::IoOperation,
 			Node::OrCond(_) => Self::OrCond,
 			Node::Sizeof(_) => Self::Sizeof,
+			Node::BitCast(_) => Self::BitCast,
 			Node::BadExpr(_) => Self::BadExpr,
 			Node::Loop(_) => Self::Loop,
 			Node::IndentBlock(_) => Self::IndentBlock,
@@ -155,6 +156,7 @@ impl From<&NodeWeak> for NodeType {
 			NodeWeak::IoOperation(_) => Self::IoOperation,
 			NodeWeak::OrCond(_) => Self::OrCond,
 			NodeWeak::Sizeof(_) => Self::Sizeof,
+			NodeWeak::BitCast(_) => Self::BitCast,
 			NodeWeak::BadExpr(_) => Self::BadExpr,
 			NodeWeak::Loop(_) => Self::Loop,
 			NodeWeak::IndentBlock(_) => Self::IndentBlock,
@@ -239,6 +241,7 @@ pub enum NodeType {
 	IoOperation,
 	OrCond,
 	Sizeof,
+	BitCast,
 	BadExpr,
 	Stmt,
 	Loop,
@@ -319,6 +322,7 @@ impl TryFrom<&str> for NodeType {
 			"io_operation" =>Ok(Self::IoOperation),
 			"or_cond" =>Ok(Self::OrCond),
 			"sizeof_" =>Ok(Self::Sizeof),
+			"bit_cast" =>Ok(Self::BitCast),
 			"bad_expr" =>Ok(Self::BadExpr),
 			"stmt" =>Ok(Self::Stmt),
 			"loop" =>Ok(Self::Loop),
@@ -402,6 +406,7 @@ impl NodeType {
 			Self::IoOperation => "io_operation",
 			Self::OrCond => "or_cond",
 			Self::Sizeof => "sizeof_",
+			Self::BitCast => "bit_cast",
 			Self::BadExpr => "bad_expr",
 			Self::Stmt => "stmt",
 			Self::Loop => "loop",
@@ -1260,6 +1265,7 @@ pub enum Node {
 	IoOperation(Rc<RefCell<IoOperation>>),
 	OrCond(Rc<RefCell<OrCond>>),
 	Sizeof(Rc<RefCell<Sizeof>>),
+	BitCast(Rc<RefCell<BitCast>>),
 	BadExpr(Rc<RefCell<BadExpr>>),
 	Loop(Rc<RefCell<Loop>>),
 	IndentBlock(Rc<RefCell<IndentBlock>>),
@@ -1334,6 +1340,7 @@ pub enum NodeWeak {
 	IoOperation(Weak<RefCell<IoOperation>>),
 	OrCond(Weak<RefCell<OrCond>>),
 	Sizeof(Weak<RefCell<Sizeof>>),
+	BitCast(Weak<RefCell<BitCast>>),
 	BadExpr(Weak<RefCell<BadExpr>>),
 	Loop(Weak<RefCell<Loop>>),
 	IndentBlock(Weak<RefCell<IndentBlock>>),
@@ -1409,6 +1416,7 @@ impl Node {
             Node::IoOperation(node)=>node.borrow().loc.clone(),
             Node::OrCond(node)=>node.borrow().loc.clone(),
             Node::Sizeof(node)=>node.borrow().loc.clone(),
+            Node::BitCast(node)=>node.borrow().loc.clone(),
             Node::BadExpr(node)=>node.borrow().loc.clone(),
             Node::Loop(node)=>node.borrow().loc.clone(),
             Node::IndentBlock(node)=>node.borrow().loc.clone(),
@@ -1486,6 +1494,7 @@ impl From<&Node> for NodeWeak {
 			Node::IoOperation(node)=>Self::IoOperation(Rc::downgrade(node)),
 			Node::OrCond(node)=>Self::OrCond(Rc::downgrade(node)),
 			Node::Sizeof(node)=>Self::Sizeof(Rc::downgrade(node)),
+			Node::BitCast(node)=>Self::BitCast(Rc::downgrade(node)),
 			Node::BadExpr(node)=>Self::BadExpr(Rc::downgrade(node)),
 			Node::Loop(node)=>Self::Loop(Rc::downgrade(node)),
 			Node::IndentBlock(node)=>Self::IndentBlock(Rc::downgrade(node)),
@@ -1570,6 +1579,7 @@ impl TryFrom<&NodeWeak> for Node {
 			NodeWeak::IoOperation(node)=>Ok(Self::IoOperation(node.upgrade().ok_or(Error::InvalidNodeType(NodeType::IoOperation))?)),
 			NodeWeak::OrCond(node)=>Ok(Self::OrCond(node.upgrade().ok_or(Error::InvalidNodeType(NodeType::OrCond))?)),
 			NodeWeak::Sizeof(node)=>Ok(Self::Sizeof(node.upgrade().ok_or(Error::InvalidNodeType(NodeType::Sizeof))?)),
+			NodeWeak::BitCast(node)=>Ok(Self::BitCast(node.upgrade().ok_or(Error::InvalidNodeType(NodeType::BitCast))?)),
 			NodeWeak::BadExpr(node)=>Ok(Self::BadExpr(node.upgrade().ok_or(Error::InvalidNodeType(NodeType::BadExpr))?)),
 			NodeWeak::Loop(node)=>Ok(Self::Loop(node.upgrade().ok_or(Error::InvalidNodeType(NodeType::Loop))?)),
 			NodeWeak::IndentBlock(node)=>Ok(Self::IndentBlock(node.upgrade().ok_or(Error::InvalidNodeType(NodeType::IndentBlock))?)),
@@ -1655,6 +1665,7 @@ pub enum Expr {
 	IoOperation(Rc<RefCell<IoOperation>>),
 	OrCond(Rc<RefCell<OrCond>>),
 	Sizeof(Rc<RefCell<Sizeof>>),
+	BitCast(Rc<RefCell<BitCast>>),
 	BadExpr(Rc<RefCell<BadExpr>>),
 	IntLiteral(Rc<RefCell<IntLiteral>>),
 	BoolLiteral(Rc<RefCell<BoolLiteral>>),
@@ -1688,6 +1699,7 @@ pub enum ExprWeak {
 	IoOperation(Weak<RefCell<IoOperation>>),
 	OrCond(Weak<RefCell<OrCond>>),
 	Sizeof(Weak<RefCell<Sizeof>>),
+	BitCast(Weak<RefCell<BitCast>>),
 	BadExpr(Weak<RefCell<BadExpr>>),
 	IntLiteral(Weak<RefCell<IntLiteral>>),
 	BoolLiteral(Weak<RefCell<BoolLiteral>>),
@@ -1722,6 +1734,7 @@ impl Expr {
             Expr::IoOperation(node)=>node.borrow().loc.clone(),
             Expr::OrCond(node)=>node.borrow().loc.clone(),
             Expr::Sizeof(node)=>node.borrow().loc.clone(),
+            Expr::BitCast(node)=>node.borrow().loc.clone(),
             Expr::BadExpr(node)=>node.borrow().loc.clone(),
             Expr::IntLiteral(node)=>node.borrow().loc.clone(),
             Expr::BoolLiteral(node)=>node.borrow().loc.clone(),
@@ -1755,6 +1768,7 @@ impl Expr {
             Expr::IoOperation(node)=>node.borrow().expr_type.clone(),
             Expr::OrCond(node)=>node.borrow().expr_type.clone(),
             Expr::Sizeof(node)=>node.borrow().expr_type.clone(),
+            Expr::BitCast(node)=>node.borrow().expr_type.clone(),
             Expr::BadExpr(node)=>node.borrow().expr_type.clone(),
             Expr::IntLiteral(node)=>node.borrow().expr_type.clone(),
             Expr::BoolLiteral(node)=>node.borrow().expr_type.clone(),
@@ -1788,6 +1802,7 @@ impl Expr {
             Expr::IoOperation(node)=>node.borrow().constant_level.clone(),
             Expr::OrCond(node)=>node.borrow().constant_level.clone(),
             Expr::Sizeof(node)=>node.borrow().constant_level.clone(),
+            Expr::BitCast(node)=>node.borrow().constant_level.clone(),
             Expr::BadExpr(node)=>node.borrow().constant_level.clone(),
             Expr::IntLiteral(node)=>node.borrow().constant_level.clone(),
             Expr::BoolLiteral(node)=>node.borrow().constant_level.clone(),
@@ -1824,6 +1839,7 @@ impl From<&Expr> for ExprWeak {
 			Expr::IoOperation(node)=>Self::IoOperation(Rc::downgrade(node)),
 			Expr::OrCond(node)=>Self::OrCond(Rc::downgrade(node)),
 			Expr::Sizeof(node)=>Self::Sizeof(Rc::downgrade(node)),
+			Expr::BitCast(node)=>Self::BitCast(Rc::downgrade(node)),
 			Expr::BadExpr(node)=>Self::BadExpr(Rc::downgrade(node)),
 			Expr::IntLiteral(node)=>Self::IntLiteral(Rc::downgrade(node)),
 			Expr::BoolLiteral(node)=>Self::BoolLiteral(Rc::downgrade(node)),
@@ -1867,6 +1883,7 @@ impl TryFrom<&ExprWeak> for Expr {
 			ExprWeak::IoOperation(node)=>Ok(Self::IoOperation(node.upgrade().ok_or(Error::InvalidNodeType(NodeType::IoOperation))?)),
 			ExprWeak::OrCond(node)=>Ok(Self::OrCond(node.upgrade().ok_or(Error::InvalidNodeType(NodeType::OrCond))?)),
 			ExprWeak::Sizeof(node)=>Ok(Self::Sizeof(node.upgrade().ok_or(Error::InvalidNodeType(NodeType::Sizeof))?)),
+			ExprWeak::BitCast(node)=>Ok(Self::BitCast(node.upgrade().ok_or(Error::InvalidNodeType(NodeType::BitCast))?)),
 			ExprWeak::BadExpr(node)=>Ok(Self::BadExpr(node.upgrade().ok_or(Error::InvalidNodeType(NodeType::BadExpr))?)),
 			ExprWeak::IntLiteral(node)=>Ok(Self::IntLiteral(node.upgrade().ok_or(Error::InvalidNodeType(NodeType::IntLiteral))?)),
 			ExprWeak::BoolLiteral(node)=>Ok(Self::BoolLiteral(node.upgrade().ok_or(Error::InvalidNodeType(NodeType::BoolLiteral))?)),
@@ -1917,6 +1934,7 @@ impl TryFrom<&Node> for Expr {
 			Node::IoOperation(node)=>Ok(Self::IoOperation(node.clone())),
 			Node::OrCond(node)=>Ok(Self::OrCond(node.clone())),
 			Node::Sizeof(node)=>Ok(Self::Sizeof(node.clone())),
+			Node::BitCast(node)=>Ok(Self::BitCast(node.clone())),
 			Node::BadExpr(node)=>Ok(Self::BadExpr(node.clone())),
 			Node::IntLiteral(node)=>Ok(Self::IntLiteral(node.clone())),
 			Node::BoolLiteral(node)=>Ok(Self::BoolLiteral(node.clone())),
@@ -1961,6 +1979,7 @@ impl From<&Expr> for Node {
 			Expr::IoOperation(node)=>Self::IoOperation(node.clone()),
 			Expr::OrCond(node)=>Self::OrCond(node.clone()),
 			Expr::Sizeof(node)=>Self::Sizeof(node.clone()),
+			Expr::BitCast(node)=>Self::BitCast(node.clone()),
 			Expr::BadExpr(node)=>Self::BadExpr(node.clone()),
 			Expr::IntLiteral(node)=>Self::IntLiteral(node.clone()),
 			Expr::BoolLiteral(node)=>Self::BoolLiteral(node.clone()),
@@ -2004,6 +2023,7 @@ impl TryFrom<&ExprWeak> for Node {
 			ExprWeak::IoOperation(node)=>Ok(Self::IoOperation(node.upgrade().ok_or(Error::InvalidNodeType(NodeType::IoOperation))?)),
 			ExprWeak::OrCond(node)=>Ok(Self::OrCond(node.upgrade().ok_or(Error::InvalidNodeType(NodeType::OrCond))?)),
 			ExprWeak::Sizeof(node)=>Ok(Self::Sizeof(node.upgrade().ok_or(Error::InvalidNodeType(NodeType::Sizeof))?)),
+			ExprWeak::BitCast(node)=>Ok(Self::BitCast(node.upgrade().ok_or(Error::InvalidNodeType(NodeType::BitCast))?)),
 			ExprWeak::BadExpr(node)=>Ok(Self::BadExpr(node.upgrade().ok_or(Error::InvalidNodeType(NodeType::BadExpr))?)),
 			ExprWeak::IntLiteral(node)=>Ok(Self::IntLiteral(node.upgrade().ok_or(Error::InvalidNodeType(NodeType::IntLiteral))?)),
 			ExprWeak::BoolLiteral(node)=>Ok(Self::BoolLiteral(node.upgrade().ok_or(Error::InvalidNodeType(NodeType::BoolLiteral))?)),
@@ -2047,6 +2067,7 @@ impl From<&ExprWeak> for NodeWeak {
 			ExprWeak::IoOperation(node)=>Self::IoOperation(node.clone()),
 			ExprWeak::OrCond(node)=>Self::OrCond(node.clone()),
 			ExprWeak::Sizeof(node)=>Self::Sizeof(node.clone()),
+			ExprWeak::BitCast(node)=>Self::BitCast(node.clone()),
 			ExprWeak::BadExpr(node)=>Self::BadExpr(node.clone()),
 			ExprWeak::IntLiteral(node)=>Self::IntLiteral(node.clone()),
 			ExprWeak::BoolLiteral(node)=>Self::BoolLiteral(node.clone()),
@@ -2090,6 +2111,7 @@ impl TryFrom<&NodeWeak> for ExprWeak {
 			NodeWeak::IoOperation(node)=>Ok(Self::IoOperation(node.clone())),
 			NodeWeak::OrCond(node)=>Ok(Self::OrCond(node.clone())),
 			NodeWeak::Sizeof(node)=>Ok(Self::Sizeof(node.clone())),
+			NodeWeak::BitCast(node)=>Ok(Self::BitCast(node.clone())),
 			NodeWeak::BadExpr(node)=>Ok(Self::BadExpr(node.clone())),
 			NodeWeak::IntLiteral(node)=>Ok(Self::IntLiteral(node.clone())),
 			NodeWeak::BoolLiteral(node)=>Ok(Self::BoolLiteral(node.clone())),
@@ -2135,6 +2157,7 @@ impl TryFrom<&Node> for ExprWeak {
 			Node::IoOperation(node)=>Ok(Self::IoOperation(Rc::downgrade(node))),
 			Node::OrCond(node)=>Ok(Self::OrCond(Rc::downgrade(node))),
 			Node::Sizeof(node)=>Ok(Self::Sizeof(Rc::downgrade(node))),
+			Node::BitCast(node)=>Ok(Self::BitCast(Rc::downgrade(node))),
 			Node::BadExpr(node)=>Ok(Self::BadExpr(Rc::downgrade(node))),
 			Node::IntLiteral(node)=>Ok(Self::IntLiteral(Rc::downgrade(node))),
 			Node::BoolLiteral(node)=>Ok(Self::BoolLiteral(Rc::downgrade(node))),
@@ -2179,6 +2202,7 @@ impl From<&Expr> for NodeType {
 			Expr::IoOperation(_)=>NodeType::IoOperation,
 			Expr::OrCond(_)=>NodeType::OrCond,
 			Expr::Sizeof(_)=>NodeType::Sizeof,
+			Expr::BitCast(_)=>NodeType::BitCast,
 			Expr::BadExpr(_)=>NodeType::BadExpr,
 			Expr::IntLiteral(_)=>NodeType::IntLiteral,
 			Expr::BoolLiteral(_)=>NodeType::BoolLiteral,
@@ -5572,6 +5596,85 @@ impl From<&Rc<RefCell<Sizeof>>> for Node {
 
 impl From<Rc<RefCell<Sizeof>>> for Node {
 	fn from(node:Rc<RefCell<Sizeof>>)-> Self{
+		Self::from(&node)
+	}
+}
+
+#[derive(Debug,Clone)]
+pub struct BitCast {
+	pub loc: Loc,
+	pub expr_type: Option<Type>,
+	pub constant_level: ConstantLevel,
+	pub base: Option<Rc<RefCell<Call>>>,
+	pub target: Option<Expr>,
+}
+
+impl From<&Rc<RefCell<BitCast>>> for NodeType {
+	fn from(_:&Rc<RefCell<BitCast>>)-> Self{
+       NodeType::BitCast
+	}
+}
+
+impl From<Rc<RefCell<BitCast>>> for NodeType {
+	fn from(node:Rc<RefCell<BitCast>>)-> Self{
+		Self::from(&node)
+	}
+}
+
+impl TryFrom<&Expr> for Rc<RefCell<BitCast>> {
+	type Error = Error;
+	fn try_from(node:&Expr)->Result<Self,Self::Error>{
+		match node {
+			Expr::BitCast(node)=>Ok(node.clone()),
+			_=> Err(Error::InvalidNodeType(Node::from(node).into())),
+		}
+	}
+}
+
+impl TryFrom<Expr> for Rc<RefCell<BitCast>> {
+	type Error = Error;
+	fn try_from(node:Expr)->Result<Self,Self::Error>{
+		Self::try_from(&node)
+	}
+}
+
+impl From<&Rc<RefCell<BitCast>>> for Expr {
+	fn from(node:&Rc<RefCell<BitCast>>)-> Self{
+		Expr::BitCast(node.clone())
+	}
+}
+
+impl From<Rc<RefCell<BitCast>>> for Expr {
+	fn from(node:Rc<RefCell<BitCast>>)-> Self{
+		Self::from(&node)
+	}
+}
+
+impl TryFrom<&Node> for Rc<RefCell<BitCast>> {
+	type Error = Error;
+	fn try_from(node:&Node)->Result<Self,Self::Error>{
+		match node {
+			Node::BitCast(node)=>Ok(node.clone()),
+			_=> Err(Error::InvalidNodeType(node.into())),
+		}
+	}
+}
+
+impl TryFrom<Node> for Rc<RefCell<BitCast>> {
+	type Error = Error;
+	fn try_from(node:Node)->Result<Self,Self::Error>{
+		Self::try_from(&node)
+	}
+}
+
+impl From<&Rc<RefCell<BitCast>>> for Node {
+	fn from(node:&Rc<RefCell<BitCast>>)-> Self{
+		Node::BitCast(node.clone())
+	}
+}
+
+impl From<Rc<RefCell<BitCast>>> for Node {
+	fn from(node:Rc<RefCell<BitCast>>)-> Self{
 		Self::from(&node)
 	}
 }
@@ -9955,6 +10058,15 @@ pub fn parse_ast(ast:JsonAst)->Result<Rc<RefCell<Program>> ,Error>{
 				evaluated_value: None,
 				})))
 			},
+			NodeType::BitCast => {
+				Node::BitCast(Rc::new(RefCell::new(BitCast {
+				loc: raw_node.loc.clone(),
+				expr_type: None,
+				constant_level: ConstantLevel::Unknown,
+				base: None,
+				target: None,
+				})))
+			},
 			NodeType::BadExpr => {
 				Node::BadExpr(Rc::new(RefCell::new(BadExpr {
 				loc: raw_node.loc.clone(),
@@ -12438,6 +12550,73 @@ pub fn parse_ast(ast:JsonAst)->Result<Rc<RefCell<Program>> ,Error>{
 						false=>return Err(Error::MismatchJSONType(evaluated_value_body.into(),JSONType::Number)),
 					},
 				};
+			},
+			NodeType::BitCast => {
+				let node = nodes[i].clone();
+				let node = match node {
+					Node::BitCast(node)=>node,
+					_=>return Err(Error::MismatchNodeType(node_type,node.into())),
+				};
+				let expr_type_body = match raw_node.body.get("expr_type") {
+					Some(v)=>v,
+					None=>return Err(Error::MissingField(node_type,"expr_type")),
+				};
+ 				if !expr_type_body.is_null() {
+					let expr_type_body = match expr_type_body.as_u64() {
+						Some(v)=>v,
+						None=>return Err(Error::MismatchJSONType(expr_type_body.into(),JSONType::Number)),
+					};
+					let expr_type_body = match nodes.get(expr_type_body as usize) {
+						Some(v)=>v,
+						None => return Err(Error::IndexOutOfBounds(expr_type_body as usize)),
+					};
+					node.borrow_mut().expr_type = Some(expr_type_body.try_into()?);
+				}
+				let constant_level_body = match raw_node.body.get("constant_level") {
+					Some(v)=>v,
+					None=>return Err(Error::MissingField(node_type,"constant_level")),
+				};
+				node.borrow_mut().constant_level = match constant_level_body.as_str() {
+					Some(v)=>match ConstantLevel::try_from(v) {
+						Ok(v)=>v,
+						Err(_) => return Err(Error::InvalidEnumValue(v.to_string())),
+					},
+					None=>return Err(Error::MismatchJSONType(constant_level_body.into(),JSONType::String)),
+				};
+				let base_body = match raw_node.body.get("base") {
+					Some(v)=>v,
+					None=>return Err(Error::MissingField(node_type,"base")),
+				};
+ 				if !base_body.is_null() {
+					let base_body = match base_body.as_u64() {
+						Some(v)=>v,
+						None=>return Err(Error::MismatchJSONType(base_body.into(),JSONType::Number)),
+					};
+					let base_body = match nodes.get(base_body as usize) {
+						Some(v)=>v,
+						None => return Err(Error::IndexOutOfBounds(base_body as usize)),
+					};
+					let base_body = match base_body {
+						Node::Call(node)=>node,
+						x =>return Err(Error::MismatchNodeType(x.into(),base_body.into())),
+					};
+					node.borrow_mut().base = Some(base_body.clone());
+				}
+				let target_body = match raw_node.body.get("target") {
+					Some(v)=>v,
+					None=>return Err(Error::MissingField(node_type,"target")),
+				};
+ 				if !target_body.is_null() {
+					let target_body = match target_body.as_u64() {
+						Some(v)=>v,
+						None=>return Err(Error::MismatchJSONType(target_body.into(),JSONType::Number)),
+					};
+					let target_body = match nodes.get(target_body as usize) {
+						Some(v)=>v,
+						None => return Err(Error::IndexOutOfBounds(target_body as usize)),
+					};
+					node.borrow_mut().target = Some(target_body.try_into()?);
+				}
 			},
 			NodeType::BadExpr => {
 				let node = nodes[i].clone();
@@ -16474,6 +16653,23 @@ where
 			}
 		},
 		Node::Sizeof(node)=>{
+			if let Some(node) = &node.borrow().expr_type{
+				if !f.visit(&node.into()){
+					return;
+				}
+			}
+			if let Some(node) = &node.borrow().base{
+				if !f.visit(&node.into()){
+					return;
+				}
+			}
+			if let Some(node) = &node.borrow().target{
+				if !f.visit(&node.into()){
+					return;
+				}
+			}
+		},
+		Node::BitCast(node)=>{
 			if let Some(node) = &node.borrow().expr_type{
 				if !f.visit(&node.into()){
 					return;

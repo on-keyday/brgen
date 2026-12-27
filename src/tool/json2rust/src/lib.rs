@@ -11,7 +11,11 @@ pub fn json2rust(input: &str) -> String {
         return format!("error: {:?}", e);
     }
     let file = file.unwrap();
-    let prog = ast::parse_ast(file.ast.unwrap());
+    let file_ast = file.ast.unwrap();
+    if let Err(e) = ast2rust::refuse_bit_cast(&file_ast) {
+        return format!("error: {}", e);
+    }
+    let prog = ast::parse_ast(file_ast);
     if let Err(e) = prog {
         return format!("error: {:?}", e);
     }

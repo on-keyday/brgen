@@ -37,6 +37,7 @@ const char* ast2c_NodeType_to_string(ast2c_NodeType val) {
 	case AST2C_NODETYPE_IO_OPERATION: return "io_operation";
 	case AST2C_NODETYPE_OR_COND: return "or_cond";
 	case AST2C_NODETYPE_SIZEOF_: return "sizeof_";
+	case AST2C_NODETYPE_BIT_CAST: return "bit_cast";
 	case AST2C_NODETYPE_BAD_EXPR: return "bad_expr";
 	case AST2C_NODETYPE_STMT: return "stmt";
 	case AST2C_NODETYPE_LOOP: return "loop";
@@ -195,6 +196,10 @@ int ast2c_NodeType_from_string(const char* str, ast2c_NodeType* out) {
 	}
 	if (strcmp(str, "sizeof_") == 0) {
 		*out = AST2C_NODETYPE_SIZEOF_;
+		return 1;
+	}
+	if (strcmp(str, "bit_cast") == 0) {
+		*out = AST2C_NODETYPE_BIT_CAST;
 		return 1;
 	}
 	if (strcmp(str, "bad_expr") == 0) {
@@ -2233,6 +2238,36 @@ int ast2c_Sizeof_parse(ast2c_Ast* ast,ast2c_Sizeof* s,ast2c_json_handlers* h, vo
 	}
 	if(!h->number_get(h,evaluated_value,&s->evaluated_value)) {
 		if(h->error) { h->error(h,evaluated_value, "failed to parse ast2c_Sizeof::evaluated_value"); }
+		goto error;
+	}
+	return 1;
+error:
+	return 0;
+}
+
+// returns 1 if succeed 0 if failed
+int ast2c_BitCast_parse(ast2c_Ast* ast,ast2c_BitCast* s,ast2c_json_handlers* h, void* obj) {
+	if (!ast||!s||!h||!obj) {
+		if(h->error) { h->error(h,NULL, "invalid argument"); }
+		return 0;
+	}
+	void* loc = h->object_get(h, obj, "loc");
+	void* obj_body = h->object_get(h, obj, "body");
+	if (!obj_body) { if(h->error) { h->error(h,obj_body, "RawNode::obj_body is null"); } return 0; }
+	s->expr_type = NULL;
+	s->base = NULL;
+	s->target = NULL;
+	void* expr_type = h->object_get(h, obj_body, "expr_type");
+	void* constant_level = h->object_get(h, obj_body, "constant_level");
+	void* base = h->object_get(h, obj_body, "base");
+	void* target = h->object_get(h, obj_body, "target");
+	if (!loc) { if(h->error) { h->error(h,loc, "ast2c_BitCast::loc is null"); } return 0; }
+	if (!expr_type) { if(h->error) { h->error(h,expr_type, "ast2c_BitCast::expr_type is null"); } return 0; }
+	if (!constant_level) { if(h->error) { h->error(h,constant_level, "ast2c_BitCast::constant_level is null"); } return 0; }
+	if (!base) { if(h->error) { h->error(h,base, "ast2c_BitCast::base is null"); } return 0; }
+	if (!target) { if(h->error) { h->error(h,target, "ast2c_BitCast::target is null"); } return 0; }
+	if(!ast2c_Loc_parse(&s->loc,h,loc)) {
+		if(h->error) { h->error(h,loc, "failed to parse ast2c_BitCast::loc"); }
 		goto error;
 	}
 	return 1;

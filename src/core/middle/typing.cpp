@@ -1217,7 +1217,97 @@ namespace brgen::middle {
             }
         }
 
+        // f32.from_bits(x) and x.to_bits(): the width of both types is the same
+        void typing_bit_cast(ast::BitCast* cast) {
+            typing_expr(cast->target);
+            cast->constant_level = cast->target->constant_level;
+            if (!cast->target->expr_type) {
+                warn_not_typed(cast);
+                return;
+            }
+            auto to = ast::as<ast::FloatType>(cast->expr_type);
+            if (!to) {
+                return;  // to_bits: the type was made from the one of the target
+            }
+            const auto bits = *to->bit_size;
+            const auto name = brgen::concat("f", nums(bits), ".from_bits()");
+            if (bits != 16 && bits != 32 && bits != 64) {
+                error(cast->loc, name, " is not supported; use f16, f32 or f64").report();
+            }
+            // the type of a constant is only as wide as its value
+            if (auto value = ast::tool::plain_constant(cast->target)) {
+                if (*value < 0 || *value >> bits != 0) {
+                    error(cast->target->loc, name, " takes a value of ", nums(bits), " bits").report();
+                }
+                std::shared_ptr<ast::Type> type = std::make_shared<ast::IntType>(cast->loc, bits, ast::Endian::unspec, false);
+                int_type_fitting(cast->target->expr_type, type);
+                return;
+            }
+            const auto expected = brgen::concat("an unsigned integer of ", nums(bits), " bits");
+            auto from = ast::as<ast::IntType>(cast->target->expr_type);
+            if (!from) {
+                error(cast->target->loc, name, " takes ", expected, " but not")
+                    .error(cast->target->expr_type->loc, "type is ", ast::node_type_to_string(cast->target->expr_type->node_type))
+                    .report();
+            }
+            if (from->is_signed || from->bit_size != bits) {
+                error(cast->target->loc, name, " takes ", expected, " but got ", from->is_signed ? "a signed" : "an unsigned", " one of ", nums(*from->bit_size),
+                      " bits; convert it with u", nums(bits), "(...) first")
+                    .report();
+            }
+        }
+
+        // replaces f32.from_bits(x) and x.to_bits() of a float x
+        bool replace_bit_cast(ast::Call* call, NodeReplacer base_node) {
+            auto selector = ast::as<ast::MemberAccess>(call->callee);
+            if (!selector) {
+                return false;
+            }
+            std::shared_ptr<ast::Expr> target;
+            std::shared_ptr<ast::Type> type;
+            const auto& name = selector->member->ident;
+            if (auto lit = ast::as<ast::TypeLiteral>(selector->target); lit && name == "from_bits") {
+                auto to = ast::as<ast::FloatType>(lit->type_literal);
+                if (!to) {
+                    return false;
+                }
+                if (to->endian != ast::Endian::unspec) {
+                    error(lit->loc, "the bits of a value have no byte order; write f", nums(*to->bit_size), ".from_bits(...)").report();
+                }
+                if (call->arguments.size() != 1) {
+                    error(call->loc, "from_bits expects 1 argument but got ", nums(call->arguments.size())).report();
+                }
+                target = call->arguments[0];
+                type = lit->type_literal;
+            }
+            else if (!lit && name == "to_bits") {
+                typing_expr(selector->target);
+                auto from = ast::as<ast::FloatType>(selector->target->expr_type);
+                if (!from) {
+                    return false;  // a function of a format, or an error
+                }
+                if (call->arguments.size() != 0) {
+                    error(call->loc, "to_bits expects no argument but got ", nums(call->arguments.size())).report();
+                }
+                target = selector->target;
+                type = std::make_shared<ast::IntType>(call->loc, *from->bit_size, ast::Endian::unspec, false);
+            }
+            else {
+                return false;
+            }
+            selector->member->usage = ast::IdentUsage::reference_builtin_fn;
+            auto cast = std::make_shared<ast::BitCast>(std::move(target), ast::cast_to<ast::Call>(base_node.to_node()));
+            cast->expr_type = std::move(type);
+            auto cast_ptr = cast.get();
+            base_node.replace(std::move(cast));
+            typing_bit_cast(cast_ptr);
+            return true;
+        }
+
         void typing_call(ast::Call* call, NodeReplacer base_node) {
+            if (replace_bit_cast(call, base_node)) {
+                return;
+            }
             typing_expr(call->callee);
             if (auto typ_lit = ast::as<ast::TypeLiteral>(call->callee)) {
                 call_to_cast(call, base_node, typ_lit);
@@ -1751,6 +1841,9 @@ namespace brgen::middle {
                     level = decide_constant_level(level, args->constant_level);
                 }
                 c->constant_level = level;
+            }
+            if (auto c = ast::as<ast::BitCast>(expr)) {
+                typing_bit_cast(c);
             }
             if (auto a = ast::as<ast::Available>(expr)) {
                 typing_expr(a->target, false);

@@ -352,6 +352,11 @@ func (s *ExprStringer) ExprString(e ast2go.Expr) string {
 		return b.String()
 	case *ast2go.Paren:
 		return s.ExprString(e.Expr)
+	case *ast2go.BitCast:
+		if to, ok := e.ExprType.(*ast2go.FloatType); ok {
+			return fmt.Sprintf("f%d.from_bits(%s)", *to.BitSize, s.ExprString(e.Target))
+		}
+		return s.ExprString(e.Target) + ".to_bits()"
 	default:
 		return ""
 	}

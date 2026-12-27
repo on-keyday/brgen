@@ -99,6 +99,9 @@ namespace brgen::ast {
         if (ast::as<SizeOf>(node)) {
             return deep_copy(ast::cast_to<SizeOf>(node), std::forward<NodeM>(node_map), std::forward<ScopeM>(scope_map), std::forward<Subst>(subst));
         }
+        if (ast::as<BitCast>(node)) {
+            return deep_copy(ast::cast_to<BitCast>(node), std::forward<NodeM>(node_map), std::forward<ScopeM>(scope_map), std::forward<Subst>(subst));
+        }
         if (ast::as<BadExpr>(node)) {
             return deep_copy(ast::cast_to<BadExpr>(node), std::forward<NodeM>(node_map), std::forward<ScopeM>(scope_map), std::forward<Subst>(subst));
         }
@@ -304,6 +307,9 @@ namespace brgen::ast {
         }
         if (ast::as<SizeOf>(node)) {
             return deep_copy(ast::cast_to<SizeOf>(node), std::forward<NodeM>(node_map), std::forward<ScopeM>(scope_map), std::forward<Subst>(subst));
+        }
+        if (ast::as<BitCast>(node)) {
+            return deep_copy(ast::cast_to<BitCast>(node), std::forward<NodeM>(node_map), std::forward<ScopeM>(scope_map), std::forward<Subst>(subst));
         }
         if (ast::as<BadExpr>(node)) {
             return deep_copy(ast::cast_to<BadExpr>(node), std::forward<NodeM>(node_map), std::forward<ScopeM>(scope_map), std::forward<Subst>(subst));
@@ -1063,6 +1069,26 @@ namespace brgen::ast {
         new_node->base = deep_copy(node->base, std::forward<NodeM>(node_map), std::forward<ScopeM>(scope_map), std::forward<Subst>(subst));
         new_node->target = deep_copy(node->target, std::forward<NodeM>(node_map), std::forward<ScopeM>(scope_map), std::forward<Subst>(subst));
         new_node->evaluated_value = node->evaluated_value;
+        return new_node;
+    }
+    template <class NodeM, class ScopeM, class Subst = NullSubst>
+    std::shared_ptr<BitCast> deep_copy(const std::shared_ptr<BitCast>& node, NodeM&& node_map, ScopeM&& scope_map, Subst&& subst = Subst{}) {
+        if (!node) {
+            return nullptr;
+        }
+        if (auto r = subst(node)) {
+            return r;
+        }
+        if (auto it = node_map.find(node); it != node_map.end()) {
+            return ast::cast_to<BitCast>(it->second);
+        }
+        auto new_node = std::make_shared<BitCast>();
+        node_map[node] = new_node;
+        new_node->loc = node->loc;
+        new_node->expr_type = deep_copy(node->expr_type, std::forward<NodeM>(node_map), std::forward<ScopeM>(scope_map), std::forward<Subst>(subst));
+        new_node->constant_level = node->constant_level;
+        new_node->base = deep_copy(node->base, std::forward<NodeM>(node_map), std::forward<ScopeM>(scope_map), std::forward<Subst>(subst));
+        new_node->target = deep_copy(node->target, std::forward<NodeM>(node_map), std::forward<ScopeM>(scope_map), std::forward<Subst>(subst));
         return new_node;
     }
     template <class NodeM, class ScopeM, class Subst = NullSubst>
@@ -2269,6 +2295,13 @@ namespace brgen::ast {
             }
             return deep_equal(ast::cast_to<SizeOf>(a), ast::cast_to<SizeOf>(b), std::forward<NodeM>(node_map), std::forward<ScopeM>(scope_map), std::forward<BackTracer>(trace));
         }
+        if (ast::as<BitCast>(a)) {
+            if (!ast::as<BitCast>(b)) {
+                trace(a, b, "Node::node_type", -1);
+                return false;
+            }
+            return deep_equal(ast::cast_to<BitCast>(a), ast::cast_to<BitCast>(b), std::forward<NodeM>(node_map), std::forward<ScopeM>(scope_map), std::forward<BackTracer>(trace));
+        }
         if (ast::as<BadExpr>(a)) {
             if (!ast::as<BadExpr>(b)) {
                 trace(a, b, "Node::node_type", -1);
@@ -2739,6 +2772,13 @@ namespace brgen::ast {
                 return false;
             }
             return deep_equal(ast::cast_to<SizeOf>(a), ast::cast_to<SizeOf>(b), std::forward<NodeM>(node_map), std::forward<ScopeM>(scope_map), std::forward<BackTracer>(trace));
+        }
+        if (ast::as<BitCast>(a)) {
+            if (!ast::as<BitCast>(b)) {
+                trace(a, b, "Expr::node_type", -1);
+                return false;
+            }
+            return deep_equal(ast::cast_to<BitCast>(a), ast::cast_to<BitCast>(b), std::forward<NodeM>(node_map), std::forward<ScopeM>(scope_map), std::forward<BackTracer>(trace));
         }
         if (ast::as<BadExpr>(a)) {
             if (!ast::as<BadExpr>(b)) {
@@ -4248,6 +4288,43 @@ namespace brgen::ast {
         }
         if (a->evaluated_value != b->evaluated_value) {
             trace(a->evaluated_value, b->evaluated_value, "SizeOf::evaluated_value", -1);
+            return false;
+        }
+        return true;
+    }
+    template <class NodeM, class ScopeM, class BackTracer = NullBackTracer>
+    constexpr bool deep_equal(const std::shared_ptr<BitCast>& a, const std::shared_ptr<BitCast>& b, NodeM&& node_map, ScopeM&& scope_map, BackTracer&& trace = BackTracer{}) {
+        if (!a && !b) return true;
+        if (!a || !b) {
+            trace(a, b, "BitCast", -1);
+            return false;
+        }
+        if (auto it = node_map.find(a); it != node_map.end()) {
+            if (it->second != b) {
+                trace(a, b, "BitCast", -1);
+                return false;
+            }
+            return true;
+        }
+        node_map[a] = b;
+        if (a->loc != b->loc) {
+            trace(a->loc, b->loc, "BitCast::loc", -1);
+            return false;
+        }
+        if (!deep_equal(a->expr_type, b->expr_type, std::forward<NodeM>(node_map), std::forward<ScopeM>(scope_map), std::forward<BackTracer>(trace))) {
+            trace(a->expr_type, b->expr_type, "BitCast::expr_type", -1);
+            return false;
+        }
+        if (a->constant_level != b->constant_level) {
+            trace(a->constant_level, b->constant_level, "BitCast::constant_level", -1);
+            return false;
+        }
+        if (!deep_equal(a->base, b->base, std::forward<NodeM>(node_map), std::forward<ScopeM>(scope_map), std::forward<BackTracer>(trace))) {
+            trace(a->base, b->base, "BitCast::base", -1);
+            return false;
+        }
+        if (!deep_equal(a->target, b->target, std::forward<NodeM>(node_map), std::forward<ScopeM>(scope_map), std::forward<BackTracer>(trace))) {
+            trace(a->target, b->target, "BitCast::target", -1);
             return false;
         }
         return true;

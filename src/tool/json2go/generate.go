@@ -1584,6 +1584,9 @@ func (g *Generator) writeProgram(p *ast2go.Program) {
 }
 
 func (g *Generator) Generate(file *ast2go.AstFile) error {
+	if err := file.Ast.RefuseBitCast(); err != nil {
+		return err
+	}
 	p, err := ast2go.ParseAST(file.Ast)
 	if err != nil {
 		return err

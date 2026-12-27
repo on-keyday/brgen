@@ -63,7 +63,12 @@ fn main() -> ExitCode {
         return ExitCode::FAILURE;
     }
     let file = file.unwrap();
-    let prog = ast::parse_ast(file.ast.unwrap());
+    let file_ast = file.ast.unwrap();
+    if let Err(e) = ast2rust::refuse_bit_cast(&file_ast) {
+        eprintln!("error: {}", e);
+        return ExitCode::FAILURE;
+    }
+    let prog = ast::parse_ast(file_ast);
     if let Err(e) = prog {
         eprintln!("error: {:?}", e);
         return ExitCode::FAILURE;

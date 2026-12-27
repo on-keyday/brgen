@@ -63,7 +63,7 @@ func streamingMode() {
 var exitcode int
 
 func main() {
-	defer os.Exit(exitcode)
+	defer func() { os.Exit(exitcode) }()
 	flag.Parse()
 	if *spec {
 		if *filename {

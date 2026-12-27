@@ -36,7 +36,8 @@ const (
 	NodeTypeIoOperation      NodeType = 65555
 	NodeTypeOrCond           NodeType = 65556
 	NodeTypeSizeof           NodeType = 65557
-	NodeTypeBadExpr          NodeType = 65558
+	NodeTypeBitCast          NodeType = 65558
+	NodeTypeBadExpr          NodeType = 65559
 	NodeTypeStmt             NodeType = 131072
 	NodeTypeLoop             NodeType = 131073
 	NodeTypeIndentBlock      NodeType = 131074
@@ -141,6 +142,8 @@ func (n NodeType) String() string {
 		return "or_cond"
 	case NodeTypeSizeof:
 		return "sizeof_"
+	case NodeTypeBitCast:
+		return "bit_cast"
 	case NodeTypeBadExpr:
 		return "bad_expr"
 	case NodeTypeStmt:
@@ -302,6 +305,8 @@ func (n *NodeType) UnmarshalJSON(data []byte) error {
 		*n = NodeTypeOrCond
 	case "sizeof_":
 		*n = NodeTypeSizeof
+	case "bit_cast":
+		*n = NodeTypeBitCast
 	case "bad_expr":
 		*n = NodeTypeBadExpr
 	case "stmt":
@@ -504,6 +509,10 @@ func (n *OrCond) GetNodeType() NodeType {
 
 func (n *Sizeof) GetNodeType() NodeType {
 	return NodeTypeSizeof
+}
+
+func (n *BitCast) GetNodeType() NodeType {
+	return NodeTypeBitCast
 }
 
 func (n *BadExpr) GetNodeType() NodeType {
@@ -2436,6 +2445,30 @@ func (n *Sizeof) GetLoc() Loc {
 	return n.Loc
 }
 
+type BitCast struct {
+	Loc           Loc
+	ExprType      Type
+	ConstantLevel ConstantLevel
+	Base          *Call
+	Target        Expr
+}
+
+func (n *BitCast) isExpr() {}
+
+func (n *BitCast) GetExprType() Type {
+	return n.ExprType
+}
+
+func (n *BitCast) GetConstantLevel() ConstantLevel {
+	return n.ConstantLevel
+}
+
+func (n *BitCast) isNode() {}
+
+func (n *BitCast) GetLoc() Loc {
+	return n.Loc
+}
+
 type BadExpr struct {
 	Loc           Loc
 	ExprType      Type
@@ -3859,6 +3892,8 @@ func ParseAST(aux *JsonAst) (prog *Program, err error) {
 			n.node[i] = &OrCond{Loc: raw.Loc}
 		case NodeTypeSizeof:
 			n.node[i] = &Sizeof{Loc: raw.Loc}
+		case NodeTypeBitCast:
+			n.node[i] = &BitCast{Loc: raw.Loc}
 		case NodeTypeBadExpr:
 			n.node[i] = &BadExpr{Loc: raw.Loc}
 		case NodeTypeLoop:
@@ -4562,6 +4597,27 @@ func ParseAST(aux *JsonAst) (prog *Program, err error) {
 				v.Target = n.node[*tmp.Target].(Expr)
 			}
 			v.EvaluatedValue = tmp.EvaluatedValue
+		case NodeTypeBitCast:
+			v := n.node[i].(*BitCast)
+			var tmp struct {
+				ExprType      *uintptr      `json:"expr_type"`
+				ConstantLevel ConstantLevel `json:"constant_level"`
+				Base          *uintptr      `json:"base"`
+				Target        *uintptr      `json:"target"`
+			}
+			if err := json.Unmarshal(raw.Body, &tmp); err != nil {
+				return nil, err
+			}
+			if tmp.ExprType != nil {
+				v.ExprType = n.node[*tmp.ExprType].(Type)
+			}
+			v.ConstantLevel = tmp.ConstantLevel
+			if tmp.Base != nil {
+				v.Base = n.node[*tmp.Base].(*Call)
+			}
+			if tmp.Target != nil {
+				v.Target = n.node[*tmp.Target].(Expr)
+			}
 		case NodeTypeBadExpr:
 			v := n.node[i].(*BadExpr)
 			var tmp struct {
@@ -6036,6 +6092,22 @@ func Walk(n Node, f Visitor) {
 			}
 		}
 	case *Sizeof:
+		if v.ExprType != nil {
+			if !f.Visit(f, v.ExprType) {
+				return
+			}
+		}
+		if v.Base != nil {
+			if !f.Visit(f, v.Base) {
+				return
+			}
+		}
+		if v.Target != nil {
+			if !f.Visit(f, v.Target) {
+				return
+			}
+		}
+	case *BitCast:
 		if v.ExprType != nil {
 			if !f.Visit(f, v.ExprType) {
 				return

@@ -53,6 +53,8 @@ IoOperation,
 OrCond,
 @JsonValue('sizeof_')
 Sizeof,
+@JsonValue('bit_cast')
+BitCast,
 @JsonValue('bad_expr')
 BadExpr,
 @JsonValue('stmt')
@@ -691,6 +693,12 @@ class Sizeof extends Expr {
     Expr? target;
     int? evaluatedValue;
 factory Sizeof.fromJson(Map<String, dynamic> json) => _$SizeofFromJson(json);
+}
+@JsonSerializable()
+class BitCast extends Expr {
+    Call? base;
+    Expr? target;
+factory BitCast.fromJson(Map<String, dynamic> json) => _$BitCastFromJson(json);
 }
 @JsonSerializable()
 class BadExpr extends Expr {
