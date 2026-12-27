@@ -12,6 +12,7 @@
 #include "../node/util.h"
 #include "../parse/unparse.h"
 #include "function.hpp"
+#include "safe_reads.hpp"
 
 #include <bit>
 #include <cmath>
@@ -227,10 +228,15 @@ namespace brgen::nast::backend::codec {
         bool in_fn;
         std::set<std::uint32_t>& hoisted;                 // この文でもう呼んだ呼び出し
         std::set<std::uint32_t>* visiting = nullptr;      // why_fails が見た fn
+        const std::set<std::uint32_t>* safe = nullptr;    // in_fn: 守られた読み (safe_reads)。無ければ添字と分岐の field は見ない
         std::set<std::uint32_t> open = {};
 
         Builder builder(NodeAny n) {
             return Builder{a, a.header_at(n.id())->loc};
+        }
+
+        bool unguarded(NodeAny n) {
+            return !in_fn || (safe && !safe->contains(n.id()));
         }
 
         bool callee_fails(Node<Call> c);
@@ -400,8 +406,7 @@ namespace brgen::nast::backend::codec {
         // それが在ること、整数にする浮動小数の値がその型に入ること、割り算ができることを確かめる。範囲の外を読んだ時の
         // 動きは言語ごとに違う (Go は panic、TS は undefined)。&& / || / 三項の片側は、
         // skip が真ならその側は評価しないので確かめない。式にどちらも無ければ何も出さない。
-        // fn の中 (in_fn) では、添字と分岐の中の field は見ない。条件で守られた安全な読みを
-        // 見分けられないので、見ると、失敗しない fn まで失敗しうる fn になる。
+        // fn の中 (in_fn) では、守られていて失敗しない読みを除く (safe_reads.hpp)。
         expected<void> check_reads(NodeAny n, Node<Expr> skip = nullref) {
             if (!n || n.as_any<Type>() || n.as_any<Available>()) {
                 return {};  // available(x) は x を読まない
@@ -440,7 +445,10 @@ namespace brgen::nast::backend::codec {
                     r = check_reads(child, skip);
                 }
             });
-            if (auto e = n.as_any<Expr>(); r && e && !in_fn && may_be_absent(e)) {
+            if (auto e = n.as_any<Expr>(); r && e && unguarded(e) && may_be_absent(e)) {
+                if constexpr (requires { sink.unguarded_member(e); }) {
+                    sink.unguarded_member(e);
+                }
                 if (auto ok = sink.member_is_present(e)) {
                     return sink.emit_statement(b.assert_(either(skip, ok)));
                 }
@@ -473,7 +481,7 @@ namespace brgen::nast::backend::codec {
                 return sink.failing_call(c, skip);
             }
             auto ix = n.as_any<Index>();
-            if (!r || !ix || in_fn) {
+            if (!r || !ix || !unguarded(ix)) {
                 return r;
             }
             auto base = ix.ref(a)->base;
@@ -487,6 +495,9 @@ namespace brgen::nast::backend::codec {
             auto at = const_uint(a, tables, index);
             if (fixed && at && *at < *fixed) {
                 return r;
+            }
+            if constexpr (requires { sink.unguarded_index(ix); }) {
+                sink.unguarded_index(ix);
             }
             auto member = a.make<Ident>(b.loc);
             member->identifier = "length";
@@ -513,6 +524,9 @@ namespace brgen::nast::backend::codec {
         std::set<std::uint32_t> visiting = {};
         std::set<std::uint32_t> hoisted = {};
         std::optional<std::string> why = std::nullopt;
+        std::string hint = {};  // .bgn をどう書けば、失敗しない fn のままになるか
+        std::set<std::uint32_t> safe = {};
+        bool in_body = false;
 
         void found(NodeAny at, std::string_view what) {
             if (!why) {
@@ -531,18 +545,39 @@ namespace brgen::nast::backend::codec {
         Node<Expr> member_is_present(Node<Expr>) {
             return nullref;
         }
+        void unguarded_index(Node<Index> ix) {
+            auto base = unparse_node(a, ix.ref(a)->base);
+            auto index = unparse_node(a, strip_paren(a, ix.ref(a)->index));
+            if (!why) {
+                hint = std::format("a condition such as `{} < {}.length` around it, or `for i in {}.length` with {}[i], shows that it cannot", index, base, base, base);
+            }
+            found(ix, std::format("{}[{}], which may be out of range,", base, index));
+        }
+        void unguarded_member(Node<Expr> e) {
+            auto text = unparse_node(a, e);
+            if (!why) {
+                hint = std::format("a condition `available({})` around it shows that it cannot", text);
+            }
+            found(e, std::format("{}, which may be absent,", text));
+        }
         expected<void> failing_call(Node<Call> c, Node<Expr>);
+
+        const std::set<std::uint32_t>* guarded() const {
+            return in_body ? &safe : nullptr;
+        }
 
         void expression(NodeAny n) {
             hoisted.clear();
             // 出せない式の理由は、その式を出す所で言う。
-            (void)ReadChecks<WhyFails>{a, tables, *this, native_float_cast, true, hoisted, &visiting}.check_reads(n);
+            (void)ReadChecks<WhyFails>{a, tables, *this, native_float_cast, true, hoisted, &visiting, guarded()}.check_reads(n);
         }
 
         std::optional<std::string> of(Node<Function> fn) {
             if (!fn || !visiting.insert(fn.id()).second) {
                 return std::nullopt;
             }
+            safe = safe_reads(a, tables, fn);
+            in_body = true;
             auto rt = fn.ref(a)->return_type;
             body(fn.ref(a)->body, rt && strip_wrappers(a, rt).as_any<BoolType>());
             return why;
@@ -579,7 +614,7 @@ namespace brgen::nast::backend::codec {
                     return;
                 }
                 hoisted.clear();
-                (void)ReadChecks<WhyFails>{a, tables, *this, native_float_cast, true, hoisted, &visiting}.check_conditions(c);
+                (void)ReadChecks<WhyFails>{a, tables, *this, native_float_cast, true, hoisted, &visiting, guarded()}.check_conditions(c);
                 for (auto& blk : std::vector(c.ref(a)->blocks)) {
                     body(blk.ref(a)->body, returns_bool);
                 }
@@ -610,6 +645,13 @@ namespace brgen::nast::backend::codec {
 
     inline std::optional<std::string> why_fails(Arena& a, SideTables& tables, Node<Function> fn, bool native_float_cast) {
         return WhyFails{a, tables, native_float_cast}.of(fn);
+    }
+
+    // fn が失敗しうるなら、生成の時に伝える文。
+    inline std::string failing_fn_note(Arena& a, SideTables& tables, Node<Function> fn, bool native_float_cast) {
+        WhyFails w{a, tables, native_float_cast};
+        auto why = w.of(fn);
+        return why ? std::format("fn {} can fail: {}{}", name_of(a, fn), *why, w.hint.empty() ? "" : "; " + w.hint) : "";
     }
 
     inline expected<void> WhyFails::failing_call(Node<Call> c, Node<Expr>) {

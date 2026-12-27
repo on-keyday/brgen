@@ -495,6 +495,7 @@ namespace {
         // 失敗しうる fn (codec::why_fails) が受け取る、呼び出し側の場所とエラーの型。空なら受け取らない。
         std::string fn_where;
         std::string fn_kind;
+        std::optional<std::set<std::uint32_t>> fn_safe = std::nullopt;  // fn の中の守られた読み (codec::safe_reads)
 
         // 失敗した時に見せる場所の綴り。
         std::string place_text() const {
@@ -1801,7 +1802,7 @@ namespace {
             return {};  // 呼ばれた fn が投げる
         }
         codec::ReadChecks<FnChecks> run() {
-            return {p.a, p.tables, *this, p.native_float_cast, true, hoisted};
+            return {p.a, p.tables, *this, p.native_float_cast, true, hoisted, nullptr, p.fn_safe ? &*p.fn_safe : nullptr};
         }
     };
 
@@ -4351,6 +4352,7 @@ namespace {
         }
         p.in_function = true;
         auto why = codec::why_fails(a, tables, fn, used.native_float_cast);
+        p.fn_safe = codec::safe_reads(a, tables, fn);
         if (why) {
             p.fn_where = p.names.of(derived_name("where", fn));
             p.fn_kind = p.names.of(derived_name("kind", fn));
@@ -4371,7 +4373,7 @@ namespace {
         MAYBE_VOID(b, p.body(body, r->body));
         if (why) {
             out.w.writeln("// It can fail: ", *why, ".");
-            out.note = std::format("fn {} can fail: {}", name_of(a, fn), *why);
+            out.note = codec::failing_fn_note(a, tables, fn, used.native_float_cast);
         }
         out.w.writeln("function ", name, "(", params, "): ", ret, " {");
         {

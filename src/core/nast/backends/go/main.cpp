@@ -444,6 +444,7 @@ namespace {
         std::string fn_return;
         bool fn_bool = false;
         bool fn_fails = false;  // error も返す fn (codec::why_fails)
+        std::optional<std::set<std::uint32_t>> fn_safe = std::nullopt;  // fn の中の守られた読み (codec::safe_reads)
         std::size_t results = 0;  // 先に呼んだ fn の結果の変数の番号
         // 今綴っている式を置く場所が要求するもの (backend/precedence.hpp)。Go は
         // .bgn と同じ層なので、効くのは別の木に差し替えて綴る所 (available /
@@ -507,6 +508,14 @@ namespace {
         }
 
         expected<std::string> present_text(Node<Expr> e);
+        // 分岐の中の field が在るかを聞く式。
+        Node<Expr> is_present_expr(Node<Expr> e) {
+            auto av = a.make<Available>(e.ref(a).loc());
+            av->target = e;
+            av->type = Builder{a, a.header_at(e.id())->loc}.bool_type();
+            present_checks.insert(Node<Available>(av).id());
+            return av;
+        }
         expected<std::string> fits_text(Node<Expr> value, Node<Type> to);
 
         // エラーを返す文。Append と encodedSize は値も返す。
@@ -1415,14 +1424,14 @@ namespace {
         Node<Expr> float_fits(Node<Expr> value, Node<Type> to) {
             return p.float_fits(value, to);
         }
-        Node<Expr> member_is_present(Node<Expr>) {
-            return nullref;
+        Node<Expr> member_is_present(Node<Expr> e) {
+            return p.is_present_expr(e);
         }
         expected<void> failing_call(Node<Call> c, Node<Expr> skip) {
             return p.failing_call(w, c, skip);
         }
         codec::ReadChecks<FnChecks> run() {
-            return {p.a, p.tables, *this, p.native_float_cast, true, hoisted};
+            return {p.a, p.tables, *this, p.native_float_cast, true, hoisted, nullptr, p.fn_safe ? &*p.fn_safe : nullptr};
         }
     };
 
@@ -2242,11 +2251,7 @@ namespace {
 
         // 式の中では失敗を返せないので、読む前に確かめる。
         Node<Expr> member_is_present(Node<Expr> e) {
-            auto av = a.make<Available>(e.ref(a).loc());
-            av->target = e;
-            av->type = builder(e).bool_type();
-            p.present_checks.insert(Node<Available>(av).id());
-            return av;
+            return p.is_present_expr(e);
         }
 
         Node<Expr> float_fits(Node<Expr> value, Node<Type> to) {
@@ -4906,6 +4911,7 @@ namespace {
         p.in_function = true;
         auto why = codec::why_fails(a, tables, fn, native_float_cast);
         p.fn_fails = why.has_value();
+        p.fn_safe = codec::safe_reads(a, tables, fn);
         if (auto rt = result_type(a, fn)) {
             MAYBE(t, p.type_name(rt));
             p.fn_return = t;
@@ -4934,7 +4940,7 @@ namespace {
         w.writeln("}");
         Emitted out{.w = std::move(w), .fns = p.called, .consts = p.consts};
         if (why) {
-            out.note = std::format("fn {} can fail: {}", name_of(a, fn), *why);
+            out.note = codec::failing_fn_note(a, tables, fn, native_float_cast);
         }
         for (auto& [_, t] : p.locals) {
             names_in(t, out.uses);

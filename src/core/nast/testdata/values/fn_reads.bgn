@@ -1,0 +1,151 @@
+input.endian = config.endian.big
+
+# In a fn, an index out of range and a field of a case that does not apply are failures.
+format Var:
+    n :u8
+    i :u8
+    xs :[n]u8
+    fn at() -> u8:
+        return xs[i]
+    fn is_one() -> bool:
+        return xs[i] == 1
+    fn guarded() -> u8:
+        if i < xs.length:
+            return xs[i]
+        return 0
+    fn sum() -> u64:
+        r := u64(0)
+        for x in xs.length:
+            r += xs[x]
+        return r
+
+format At:
+    v :Var
+    v.at() == 1
+
+format AtNe:
+    v :Var
+    v.at() != 1
+
+format IsOne:
+    v :Var
+    v.is_one() == false
+
+format Guarded:
+    v :Var
+    v.guarded() == 0
+
+format Sum:
+    v :Var
+    out :[v.sum()]u8
+
+format Len:
+    v :Var
+    data :[v.at()]u8
+
+format Item:
+    a :u8
+
+format Items:
+    n :u8
+    i :u8
+    xs :[n]Item
+    fn at() -> u8:
+        return xs[i].a
+    at() == 1
+
+fn pick(xs :[4]u8, i :u8) -> u8:
+    return xs[i]
+
+format Pick:
+    i :u8
+    xs :[4]u8
+    pick(xs, i) == 1
+
+format Kind:
+    kind :u8
+    if kind == 1:
+        a :u8
+    elif kind == 2:
+        b :u16
+    fn get_a() -> u8:
+        return a
+    fn is_zero() -> bool:
+        return a == 0
+    fn same() -> u8:
+        if kind == 1:
+            return a
+        return 9
+
+format GetA:
+    v :Kind
+    v.get_a() != 5
+
+format IsZero:
+    v :Kind
+    v.is_zero() == false
+
+format Same:
+    v :Kind
+    v.same() == 9
+
+# Changing the index or the array ends what a condition said about it.
+fn moved(xs :[]u8) -> u8:
+    i := u64(0)
+    if i < xs.length:
+        i += 1
+        return xs[i]
+    return 0
+
+format Moved:
+    n :u8
+    xs :[n]u8
+    moved(xs) != 7
+
+fn last(xs :[]u8) -> u8:
+    if xs.length == 0:
+        return 0
+    return xs[0]
+
+format First:
+    n :u8
+    xs :[n]u8
+    last(xs) != 7
+
+fn next(xs :[]u8, i :u8) -> u8:
+    if i + 2 < xs.length:
+        return xs[i + 1]
+    return 0
+
+format Next:
+    i :u8
+    n :u8
+    xs :[n]u8
+    next(xs, i) != 7
+
+fn late(xs :[]u8) -> u8:
+    r := u8(0)
+    for i := u64(0); i < xs.length; i += 1:
+        r = xs[i]
+        i += 1
+        r = xs[i]
+    return r
+
+format Late:
+    n :u8
+    xs :[n]u8
+    late(xs) != 7
+
+format Cover:
+    p :u2
+    match p:
+        0 => value :u6
+        1 => value :u14
+        2 => value :u30
+        3 => value :u62
+    fn get() -> u64:
+        return value
+
+format CoverUse:
+    v :Cover
+    v.get() != 5
