@@ -3059,6 +3059,14 @@ namespace {
         // ---- 手書きの fn の口 ----
 
         expected<void> stream_get(Node<Call> call) {
+            MAYBE(value, stream_value(call));
+            if (value) {
+                auto target = temp_target(value->field);
+                MAYBE_VOID(r, scalar(value->field, value->shape, target));
+                MAYBE(text, p.expr(target));
+                p.replaced[call.id()] = text;
+                return {};
+            }
             auto name = p.names.of(derived_name("g", call));
             auto args = call.ref(a)->arguments.ref(a);
             Node<Type> fmt_type;
@@ -3070,7 +3078,7 @@ namespace {
                     // input.get(u8) は引数なしと同じ 1 バイト
                 }
                 else if (!st || !st.ref(a)->base.as_any<Format>()) {
-                    return unexpect_loc_error(call, "input.get with a type argument other than a format or a byte");
+                    return unexpect_loc_error(call, "input.get takes numbers and enums of whole bytes, and formats");
                 }
                 else {
                     fmt_type = t;
@@ -3096,13 +3104,17 @@ namespace {
                 return unexpect_loc_error(call, "output.put with other than one argument");
             }
             auto v = args->arguments[0].ref(a)->value;
+            MAYBE(value, stream_value(call));
+            if (value) {
+                return scalar(value->field, value->shape, v);
+            }
             MAYBE(text, p.expr(v));
             auto t = strip_wrappers(a, v.ref(a)->type);
             if (auto st = t.as_any<StructType>(); st && st.ref(a)->base.as_any<Format>()) {
                 return call_nested(call, text.text, format_of(a, t));
             }
             if (text.r.is_int() && text.r.bits > 8) {
-                return unexpect_loc_error(call, "output.put of a {}-bit integer (only bytes and formats)", text.r.bits);
+                return unexpect_loc_error(call, "output.put of a {}-bit integer (only numbers and enums of whole bytes, and formats)", text.r.bits);
             }
             if (mode == Mode::count) {
                 w.writeln("c.n += 1;");
@@ -3223,6 +3235,12 @@ namespace {
             return std::format("{}{}", s.is_signed ? "Int" : "Uint", bits);
         }
 
+        // 検査の文言に出す名前。output.put(xs[i]) の f は名前を持たないので、xs の方を出す。
+        std::string_view checked_name(Node<Field> f) {
+            auto name = name_of(a, f);
+            return name.empty() && current_field ? name_of(a, current_field) : name;
+        }
+
         // number / bigint は幅を持たないので、どの整数も確かめる。number なら整数であることも。
         expected<void> width_check(Node<Field> f, Node<Expr> target, std::size_t depth, std::size_t bits, bool is_signed) {
             auto type = strip_wrappers(a, f.ref(a)->type);
@@ -3252,7 +3270,7 @@ namespace {
             if (!big) {
                 cond = std::format("Number.isInteger({}) && {}", text, cond);
             }
-            block(std::format("if (!({}))", cond), p.fail(std::format("{} does not fit in {}{}", name_of(a, f), is_signed ? "i" : "u", bits)));
+            block(std::format("if (!({}))", cond), p.fail(std::format("{} does not fit in {}{}", checked_name(f), is_signed ? "i" : "u", bits)));
             for (std::size_t i = 0; i < depth; i++) {
                 ind.leave();
                 w.writeln("}");
@@ -3274,7 +3292,7 @@ namespace {
                 text = elem;
             }
             block(std::format("if (Number.isFinite({}) && {})", text, bits == 16 ? std::format("Math.abs({}) >= 65520", text) : std::format("!Number.isFinite(Math.fround({}))", text)),
-                  p.fail(std::format("{} does not fit in f{}", name_of(a, f), bits)));
+                  p.fail(std::format("{} does not fit in f{}", checked_name(f), bits)));
             for (std::size_t i = 0; i < depth; i++) {
                 ind.leave();
                 w.writeln("}");

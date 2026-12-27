@@ -147,3 +147,35 @@ format ConvertsArm:
         v :NoCast
     if kind == 0:
         SignedMax(v) == SignedMax.a # ! conversion of a value of format NoCast to SignedMax
+
+# fn の中の input.get / output.put。順が fn の外で実行時に決まる時と、バイトの倍数でない幅は断る。
+format OuterOrder:
+    k :u8
+    input.endian = k == 1 ? config.endian.little : config.endian.big
+    v :u16
+    fn decode():
+        k = input.get()
+        v = input.get(u16) # ! the byte order is decided at run time outside of this function; set input.endian in the function, or write the order in the type
+    fn encode():
+        output.put(k)
+        output.put(v)
+
+format PartOfByte:
+    v :u12
+    w :u4
+    fn decode():
+        v = input.get(u12) # ! u12: input.get and output.put take numbers and enums of whole bytes (at most 64 bits), and formats
+
+format PutTooWide:
+    v :u16
+    fn decode():
+        v = input.get(u16)
+    fn encode():
+        output.put(300) # ! 300 does not fit in the byte output.put writes
+
+format PutWideOk:
+    v :u16
+    fn decode():
+        v = input.get(u16)
+    fn encode():
+        output.put(u16(300))

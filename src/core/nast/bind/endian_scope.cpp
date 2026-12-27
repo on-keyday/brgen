@@ -124,6 +124,39 @@ namespace brgen::nast::bind {
         analyzed++;
     }
 
+    void EndianScope::apply_stream_calls(Node<Statement> s) {
+        visit_all(a, s, [&](NodeAny n) {
+            if (n.as_any<Body>()) {
+                return false;  // 中の文は自分の番で見る
+            }
+            auto call = n.as_any<Call>();
+            if (!call || tables.table<StreamField>().get(call)) {
+                return true;
+            }
+            auto args = call.ref(a)->arguments.ref(a);
+            if (!args || args->arguments.size() != 1) {
+                return true;
+            }
+            Node<Type> type;
+            if (is_stream_call(a, call, SpecialLiteralKind::input_, "get")) {
+                type = call.ref(a)->type;
+            }
+            else if (is_stream_call(a, call, SpecialLiteralKind::output_, "put")) {
+                type = args->arguments[0].ref(a)->value.ref(a)->type;
+            }
+            auto t = type ? strip_wrappers(a, type) : Node<Type>{};
+            auto i = t.as_any<IntType>();
+            if (!t || !((i && i.ref(a)->bit_size > 8) || t.as_any<FloatType>() || t.as_any<EnumType>())) {
+                return true;
+            }
+            auto f = a.make<Field>(call.ref(a).loc());
+            f->type = type;
+            apply(f);
+            tables.table<StreamField>().set(call, StreamField{f});
+            return true;
+        });
+    }
+
     void EndianScope::walk_body(Node<Body> body) {
         if (!body) {
             return;
@@ -162,6 +195,7 @@ namespace brgen::nast::bind {
         if (!s) {
             return;
         }
+        apply_stream_calls(s);
         if (auto order = s.as_any<SpecifyOrder>()) {
             set_from(order);
             return;

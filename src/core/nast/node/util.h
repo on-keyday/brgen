@@ -300,6 +300,20 @@ namespace brgen::nast {
         return r && !r.ref(a)->start && !r.ref(a)->end;
     }
 
+    // `input.get(...)` / `output.put(...)` の形の呼び出しか。
+    inline bool is_stream_call(Arena& a, Node<Expr> e, SpecialLiteralKind kind, std::string_view member) {
+        auto call = strip_paren(a, e).as_any<Call>();
+        if (!call) {
+            return false;
+        }
+        auto callee = strip_paren(a, call.ref(a)->callee).as_any<MemberAccess>();
+        if (!callee || ident_text(a, callee.ref(a)->member) != member) {
+            return false;
+        }
+        auto base = strip_paren(a, callee.ref(a)->base).as_any<SpecialLiteral>();
+        return base && base.ref(a)->kind == kind;
+    }
+
     // 式のどこかに呼び出し (fn、input.get) がある。値を捨てる文でも評価が要る。
     inline bool has_call(Arena& a, Node<Expr> e) {
         bool found = false;

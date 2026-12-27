@@ -1196,6 +1196,10 @@ export interface FieldEndian {
     bit_order_dynamic: NodeId;
 }
 
+export interface StreamField {
+    field: NodeId;
+}
+
 export interface LoweredAvailable {
     expr: NodeId;
 }
@@ -1246,6 +1250,7 @@ export const SIDE_TABLES = {
     ConstantValue: { over: "Expr", storage: "sparse" },
     UnionLayout: { over: "UnionType", storage: "sparse" },
     FieldEndian: { over: "Field", storage: "sparse" },
+    StreamField: { over: "Call", storage: "sparse" },
     LoweredAvailable: { over: "Available", storage: "sparse" },
     LoweredEnumIsDefined: { over: "MemberAccess", storage: "sparse" },
     LoweredImplicitInt: { over: "Expr", storage: "sparse" },

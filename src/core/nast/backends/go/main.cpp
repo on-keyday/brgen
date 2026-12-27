@@ -3374,6 +3374,14 @@ namespace {
         // ---- 手書きの fn の口 ----
 
         expected<void> stream_get(Node<Call> call) {
+            MAYBE(value, stream_value(call));
+            if (value) {
+                auto target = temp_target(value->field);
+                MAYBE_VOID(r, scalar(value->field, value->shape, target));
+                MAYBE(text, p.expr(target));
+                p.replaced[call.id()] = text;
+                return {};
+            }
             auto name = p.names.of(derived_name("g", call));
             auto args = call.ref(a)->arguments.ref(a);
             Node<Type> fmt_type;
@@ -3385,7 +3393,7 @@ namespace {
                     // input.get(u8) / input.get(i8) は引数なしと同じ 1 バイト
                 }
                 else if (!st || !st.ref(a)->base.as_any<Format>()) {
-                    return unexpect_loc_error(call, "input.get with a type argument other than a format or a byte");
+                    return unexpect_loc_error(call, "input.get takes numbers and enums of whole bytes, and formats");
                 }
                 else {
                     fmt_type = t;
@@ -3421,6 +3429,10 @@ namespace {
                 return unexpect_loc_error(call, "output.put with other than one argument");
             }
             auto v = args->arguments[0].ref(a)->value;
+            MAYBE(value, stream_value(call));
+            if (value) {
+                return scalar(value->field, value->shape, v);
+            }
             MAYBE(text, p.expr(v));
             auto t = strip_wrappers(a, v.ref(a)->type);
             if (auto st = t.as_any<StructType>(); st && st.ref(a)->base.as_any<Format>()) {
@@ -3428,7 +3440,7 @@ namespace {
             }
             auto have = p.type_of(v);
             if (known(have) && have != "uint8" && have != "int8") {
-                return unexpect_loc_error(call, "output.put of {} (only bytes and formats)", have);
+                return unexpect_loc_error(call, "output.put of {} (only numbers and enums of whole bytes, and formats)", have);
             }
             if (mode == Mode::count) {
                 w.writeln("out++");

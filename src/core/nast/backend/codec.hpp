@@ -1625,16 +1625,33 @@ namespace brgen::nast::backend::codec {
         }
 
         bool is_stream_call(Node<Expr> e, SpecialLiteralKind kind, std::string_view member) {
-            auto call = strip_paren(a, e).as_any<Call>();
-            if (!call) {
-                return false;
+            return nast::is_stream_call(a, e, kind, member);
+        }
+
+        // 手書きの fn の中で通った input.endian の指定。順の変数 (endian<id>) はここで作る。
+        std::set<std::uint32_t> fn_orders;
+
+        // `input.get(T)` / `output.put(v)` を 1 つの値として読み書きする形。field は bind の
+        // EndianScope が付けた物 (型と、その位置の順を持つ)。バイトと format では空。
+        struct StreamValue {
+            Node<Field> field;
+            lowering::ScalarShape shape;
+        };
+
+        expected<std::optional<StreamValue>> stream_value(Node<Call> call) {
+            auto* sf = tables.template table<StreamField>().get(call);
+            if (!sf) {
+                return std::nullopt;
             }
-            auto callee = strip_paren(a, call.ref(a)->callee).as_any<MemberAccess>();
-            if (!callee || ident_text(a, callee.ref(a)->member) != member) {
-                return false;
+            auto shape = lowering::scalar_shape(lc, sf->field, sf->field.ref(a)->type);
+            if (!shape) {
+                return unexpect_loc_error(call, "{}: input.get and output.put take numbers and enums of whole bytes (at most 64 bits), and formats",
+                                          unparse_node(a, sf->field.ref(a)->type));
             }
-            auto base = strip_paren(a, callee.ref(a)->base).as_any<SpecialLiteral>();
-            return base && base.ref(a)->kind == kind;
+            if (shape->dynamic_order && shape->bytes > 1 && !fn_orders.contains(shape->dynamic_order.id())) {
+                return unexpect_loc_error(call, "the byte order is decided at run time outside of this function; set input.endian in the function, or write the order in the type");
+            }
+            return StreamValue{sf->field, *shape};
         }
 
         // root の中の input.get(...) を、現れる順に文の前へ出す。
@@ -1981,7 +1998,21 @@ namespace brgen::nast::backend::codec {
                     }
                     return d().emit_statement(s);
                 }
-                case CodecRole::directive:
+                case CodecRole::directive: {
+                    auto so = s.as_any<SpecifyOrder>();
+                    if (!so) {
+                        return {};
+                    }
+                    auto r = hoist_gets(s);
+                    if (!r) {
+                        return r;
+                    }
+                    if (r = check_reads(s); !r) {
+                        return r;
+                    }
+                    fn_orders.insert(so.id());
+                    return d().directive(s);
+                }
                 case CodecRole::declaration:
                     return {};
                 case CodecRole::expression:
@@ -2097,31 +2128,53 @@ namespace brgen::nast::backend::codec {
             return d().loop_end();
         }
 
-        // output.put(x) の x が入るか。field をそのまま書くなら field と同じ検査、定数は生成の時に断る。
-        // 計算した値は見ない (計算の幅で値が変わるので、ここで決めない)。
-        expected<void> check_put(Node<Expr> value) {
-            if (auto v = const_int(a, tables, value)) {
-                if (v->negative || v->magnitude > 255) {
-                    return unexpect_loc_error(value, "{} does not fit in the byte output.put writes", v->text());
+        // output.put(x) の x が入るか。field や配列の要素をそのまま書くなら field と同じ検査、定数は
+        // 生成の時に断る。計算した値は見ない (計算の幅で値が変わるので、ここで決めない)。
+        expected<void> check_put(Node<Call> call, Node<Expr> value) {
+            auto* sf = tables.template table<StreamField>().get(call);
+            auto type = sf ? strip_wrappers(a, sf->field.ref(a)->type) : Node<Type>{};
+            auto it = type ? type.template as_any<IntType>() : Node<IntType>{};
+            if (auto v = const_int(a, tables, value); v && (it || !type)) {
+                std::size_t bits = it ? it.ref(a)->bit_size : 8;
+                bool is_signed = it && it.ref(a)->is_signed;
+                if (bits <= 64 && wrap_const(*v, bits, is_signed) != *v) {
+                    return unexpect_loc_error(value, "{} does not fit in the {} output.put writes", v->text(),
+                                              it ? (is_signed ? "i" : "u") + std::to_string(bits) : std::string("byte"));
                 }
                 return {};
             }
             auto e = strip_paren(a, value);
+            auto place = e;
+            while (auto ix = sf ? place.template as_any<Index>() : Node<Index>{}) {
+                place = strip_paren(a, ix.ref(a)->base);
+            }
             Node<Ident> name;
-            if (auto ref = e.as_any<Reference>()) {
+            if (auto ref = place.template as_any<Reference>()) {
                 name = ref.ref(a)->name;
             }
-            else if (auto m = e.as_any<MemberAccess>()) {
+            else if (auto m = place.template as_any<MemberAccess>()) {
                 name = m.ref(a)->member;
             }
             auto* res = name ? tables.template table<Resolution>().get(name) : nullptr;
             auto f = res ? res->target.template as_any<Field>() : Node<Field>{};
-            auto it = f ? strip_wrappers(a, f.ref(a)->type).template as_any<IntType>() : Node<IntType>{};
-            if (!it || no_range_check) {
+            if (!f || no_range_check) {
                 return {};
             }
+            auto checked = f;
+            if (sf) {
+                checked = sf->field;  // 値の型を持つ方。f は配列のことがある
+            }
+            else {
+                it = strip_wrappers(a, f.ref(a)->type).template as_any<IntType>();
+            }
             auto outer = std::exchange(current_field, f);  // 文言に field の名前を出す
-            auto r = d().width_check(f, e, 0, it.ref(a)->bit_size, it.ref(a)->is_signed);
+            expected<void> r;
+            if (it) {
+                r = d().width_check(checked, e, 0, it.ref(a)->bit_size, it.ref(a)->is_signed);
+            }
+            else if (auto fl = type ? type.template as_any<FloatType>() : Node<FloatType>{}) {
+                r = d().float_width_check(checked, e, 0, fl.ref(a)->bit_size);
+            }
             current_field = outer;
             return r;
         }
@@ -2139,7 +2192,7 @@ namespace brgen::nast::backend::codec {
                         }
                         r = check_reads(value);
                         if (r) {
-                            r = check_put(value);
+                            r = check_put(call, value);
                         }
                         if (!r) {
                             return r;
