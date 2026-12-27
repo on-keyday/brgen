@@ -6042,5 +6042,21 @@
         "source": "$WORK_DIR/../example/bgp.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "ttf_maxp_version_0_5",
+        "binary": "$WORK_DIR/test/binary_data/ttf_maxp/version_0_5.dat",
+        "format_name": "MaxpTable",
+        "source": "$WORK_DIR/../example/ttf.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "ttf_maxp_version_2_0",
+        "binary": "$WORK_DIR/test/binary_data/ttf_maxp/version_2_0.dat",
+        "format_name": "MaxpTable",
+        "source": "$WORK_DIR/../example/ttf.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]
