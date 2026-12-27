@@ -1,0 +1,10 @@
+# A generic format that uses itself with the same argument
+format Node[T]:
+    value :T
+    more :u8
+    if more != 0:
+        next :Node[T]
+
+format GenericRecursive:
+    bytes :Node[u8]
+    words :Node[u16]

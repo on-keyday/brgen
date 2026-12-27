@@ -229,7 +229,12 @@ namespace brgen::middle {
                 if (warnings) warnings->warning(gt->loc, "monomorphize: generic type target is not a format; skipped");
                 return nullptr;
             }
-            return ast::cast_to<ast::Format>(fmt_base);
+            auto fmt = ast::cast_to<ast::Format>(fmt_base);
+            // In a clone, a use of the template itself (next :List[T]) refers to the clone
+            if (auto generic_base = fmt->generic_base.lock()) {
+                return generic_base;
+            }
+            return fmt;
         }
 
         void seed_scope_boundary(const std::shared_ptr<ast::Format>& fmt, ScopeMap& sm) {
@@ -415,6 +420,25 @@ namespace brgen::middle {
             });
         }
 
+        // The number of the types an argument is written with, not counted beyond limit.
+        // A template that uses itself with a larger argument (H[Pair[T, T]]) can
+        // double it in each round.
+        size_t count_types(const std::shared_ptr<ast::Type>& t, size_t limit) {
+            size_t count = 1;
+            if (auto gt = ast::as<ast::GenericType>(t)) {
+                for (auto& arg : gt->type_arguments) {
+                    if (count >= limit) {
+                        break;
+                    }
+                    count += count_types(arg, limit - count);
+                }
+            }
+            else if (auto arr = ast::as<ast::ArrayType>(t)) {
+                count += count_types(arr->element_type, limit);
+            }
+            return count;
+        }
+
         void collect_generic_types(const std::shared_ptr<ast::Node>& root,
                                    std::vector<std::shared_ptr<ast::GenericType>>& out,
                                    std::unordered_set<const ast::Node*>& visited) {
@@ -583,6 +607,13 @@ namespace brgen::middle {
                     continue;
                 }
 
+                constexpr size_t max_types = 256;
+                if (count_types(ast::cast_to<ast::Type>(gt), max_types) >= max_types) {
+                    if (warnings) {
+                        warnings->warning(gt->loc, "monomorphize: more than ", nums(max_types), " types in the type arguments; this GenericType was not resolved");
+                    }
+                    continue;
+                }
                 auto key = make_key(target.get(), gt);
                 if (auto cached = inst_cache.find(key); cached != inst_cache.end()) {
                     gt_to_new_ident[gt] = cached->second;

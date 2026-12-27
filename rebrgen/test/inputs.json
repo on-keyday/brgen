@@ -15290,5 +15290,21 @@
         "source": "$WORK_DIR/src/test/generics_endian.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "generics_recursive_ok",
+        "binary": "$WORK_DIR/test/binary_data/generics/generics_recursive_ok.dat",
+        "format_name": "GenericRecursive",
+        "source": "$WORK_DIR/src/test/generics_recursive.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "generics_recursive_short",
+        "binary": "$WORK_DIR/test/binary_data/generics/generics_recursive_short.dat",
+        "format_name": "GenericRecursive",
+        "source": "$WORK_DIR/src/test/generics_recursive.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]
