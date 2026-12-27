@@ -15482,5 +15482,45 @@
         "source": "$WORK_DIR/src/test/offset_in_variable.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "same_type_names_ok",
+        "binary": "$WORK_DIR/test/binary_data/same_type_names/ok.dat",
+        "format_name": "SameTypeNames",
+        "source": "$WORK_DIR/src/test/same_type_names.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "same_type_names_own_kind",
+        "binary": "$WORK_DIR/test/binary_data/same_type_names/own_kind.dat",
+        "format_name": "SameTypeNames",
+        "source": "$WORK_DIR/src/test/same_type_names.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "same_type_names_lib_kind",
+        "binary": "$WORK_DIR/test/binary_data/same_type_names/lib_kind.dat",
+        "format_name": "SameTypeNames",
+        "source": "$WORK_DIR/src/test/same_type_names.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "same_type_names_lib_enum",
+        "binary": "$WORK_DIR/test/binary_data/same_type_names/lib_enum.dat",
+        "format_name": "SameTypeNames",
+        "source": "$WORK_DIR/src/test/same_type_names.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "same_type_names_own_enum",
+        "binary": "$WORK_DIR/test/binary_data/same_type_names/own_enum.dat",
+        "format_name": "SameTypeNames",
+        "source": "$WORK_DIR/src/test/same_type_names.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]

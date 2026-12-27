@@ -565,7 +565,7 @@ namespace ebmgen {
             local_names[definition] = std::move(name);
         }
         // The name of a variable, which no other variable of the function has (see name_local_variables), or of
-        // a function or constant, which none of another file has (see separate_module_names)
+        // a declaration of a file, which none of another file has (see separate_module_names)
         const std::string& get_local_name(const ast::Ident* definition) const {
             auto found = local_names.find(definition);
             return found == local_names.end() ? definition->ident : found->second;

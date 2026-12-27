@@ -1,0 +1,16 @@
+# used by same_type_names.bgn, which has a Part, a Kind and a size of its own
+enum Kind:
+    :u8
+    small = 1
+    large = 2
+
+format Part:
+    kind :Kind
+    match kind:
+        Kind.small => value :u8
+        Kind.large => value :u16
+        .. => error("unknown kind")
+
+format Pair:
+    first :Part
+    second :Part

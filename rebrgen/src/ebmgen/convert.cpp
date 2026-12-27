@@ -160,7 +160,7 @@ namespace ebmgen {
         name_variables_of(root);
     }
 
-    // The functions and constants of every file are written side by side. One that has the same name
+    // The functions, constants, formats and enums of every file are written side by side. One that has the same name
     // as one of another file gets the name of its file in front (f of lib.bgn: lib_f, and a number if
     // that is taken too); otherwise one of them would silently be used for the other.
     static void separate_module_names(ConverterContext& ctx, const std::shared_ptr<brgen::ast::Node>& root) {
@@ -209,6 +209,15 @@ namespace ebmgen {
                 const ast::Ident* definition = nullptr;
                 if (auto fn = ast::as<ast::Function>(element)) {
                     definition = fn->ident.get();
+                }
+                else if (auto format = ast::as<ast::Format>(element); format && format->type_parameters.empty()) {
+                    definition = format->ident.get();
+                }
+                else if (auto enum_ = ast::as<ast::Enum>(element)) {
+                    definition = enum_->ident.get();
+                }
+                else if (auto state = ast::as<ast::State>(element)) {
+                    definition = state->ident.get();
                 }
                 else if (auto bin = ast::as<ast::Binary>(element);
                          bin && (bin->op == ast::BinaryOp::define_assign || bin->op == ast::BinaryOp::const_assign) && !ast::as<ast::Import>(bin->right)) {
