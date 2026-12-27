@@ -1,6 +1,6 @@
 # source: NetCDF Classic Format Specification (https://docs.unidata.ucar.edu/netcdf-c/current/file_format_specifications.html)
-# scope: NetCDF classic (v1 "CDF\x01") and 64-bit offset (v2 "CDF\x02") file header — magic + numrecs + dim / attr / var list tags and records
-# out-of-scope: per-type attribute values (NC_BYTE / NC_CHAR / NC_SHORT / NC_INT / NC_FLOAT / NC_DOUBLE decoded to native types); variable data section layout (fixed-size vars concatenated at their begin offset, record vars interleaved by record number); NetCDF-4 HDF5-based format (uses example/hdf5_superblock.bgn structure); PnetCDF parallel extensions
+# scope: NetCDF classic (v1 "CDF\x01") and 64-bit offset (v2 "CDF\x02") file header — magic + numrecs + dim / attr / var lists with the attribute values
+# out-of-scope: variable data section layout (fixed-size vars concatenated at their begin offset, record vars interleaved by record number); NetCDF-4 HDF5-based format (uses example/hdf5_superblock.bgn structure); PnetCDF parallel extensions
 # note: NetCDF classic is BIG-ENDIAN throughout. Every name / value block is padded with zero bytes to a 4-byte boundary. Absent lists are encoded as two consecutive zero int32 words (tag = 0, count = 0). Present lists have a type tag (NC_DIMENSION=10 / NC_VARIABLE=11 / NC_ATTRIBUTE=12) followed by an int32 count and the records.
 config.url = "https://docs.unidata.ucar.edu/netcdf-c/current/file_format_specifications.html"
 input.endian = config.endian.big
@@ -24,12 +24,18 @@ enum NcType:
     nc_double = 6                        # IEEE 754 64-bit
     # v2 64-bit-offset adds nc_ubyte=7 / nc_ushort=8 / nc_uint=9 / nc_int64=10 / nc_uint64=11 / nc_string=12 (these are used by netCDF-4 layer)
 
+fn isZero(data :[]u8) -> bool:
+    for i in data.length:
+        if data[i] != 0:
+            return false
+    return true
+
 format NcName:
     # §name — int32 length prefix + length bytes of ASCII + zero-padding to 4-byte boundary.
-    # Padding count is not stored; consumers compute (-length % 4 + 4) % 4.
     length :u32
     name :[length]u8
-    # Zero-padding bytes follow; their count is implicit.
+    padding :[(4 - length % 4) % 4]u8
+    isZero(padding) == true
 
 format NcDim:
     # §dim — name + int32 dim_length (0 = unlimited dimension)
@@ -41,7 +47,67 @@ format NcAttr:
     name :NcName
     nc_type :NcType
     nelems :u32
-    # values follow; byte count = nelems * sizeof(nc_type), then zero-padded to 4-byte boundary.
+    match nc_type:
+        NcType.nc_byte => bytes :[nelems]i8
+        NcType.nc_char => chars :[nelems]u8
+        NcType.nc_short => shorts :[nelems]i16
+        NcType.nc_int => ints :[nelems]i32
+        NcType.nc_float => floats :[nelems]f32
+        NcType.nc_double => doubles :[nelems]f64
+        .. => error("unknown nc_type")
+    if nc_type == NcType.nc_byte || nc_type == NcType.nc_char:
+        padding :[(4 - nelems % 4) % 4]u8
+        isZero(padding) == true
+    elif nc_type == NcType.nc_short:
+        padding :[(nelems % 2) * 2]u8
+        isZero(padding) == true
+
+# Each list has a tag and a count. An empty list has two zeros.
+format NcDimList:
+    tag :NcTag
+    tag == NcTag.dimension || tag == NcTag.absent
+    nelems :u32
+    tag == NcTag.dimension || nelems == 0
+    dims :[nelems]NcDim
+    fn hasOneRecordDim() -> bool:
+        count := 0
+        for i in dims.length:
+            if dims[i].dim_length == 0:
+                count += 1
+        return count <= 1
+    hasOneRecordDim() == true            # at most one dimension has the length 0
+
+format NcAttrList:
+    tag :NcTag
+    tag == NcTag.attribute || tag == NcTag.absent
+    nelems :u32
+    tag == NcTag.attribute || nelems == 0
+    attrs :[nelems]NcAttr
+
+state NcState:
+    version :u8                          # the version in the magic: 2 has offsets of 64 bits
+
+nc_state :NcState
+
+format NcVar:
+    name :NcName
+    ndims :u32                           # rank; 0 for a scalar
+    dimids :[ndims]u32                   # indices into the list of dimensions
+    attrs :NcAttrList
+    nc_type :NcType
+    nc_type >= NcType.nc_byte && nc_type <= NcType.nc_double
+    vsize :u32                           # 0xFFFFFFFF if the size is too large for this field
+    if nc_state.version == 2:
+        begin :u64
+    else:
+        begin :u32
+
+format NcVarList:
+    tag :NcTag
+    tag == NcTag.variable || tag == NcTag.absent
+    nelems :u32
+    tag == NcTag.variable || nelems == 0
+    vars :[nelems]NcVar
 
 format NetCdf3Magic:
     # 4 bytes. "CDF\x01" = classic 32-bit offset, "CDF\x02" = 64-bit offset (2005 extension),
@@ -51,8 +117,14 @@ format NetCdf3Magic:
 
 format NetCdf3Header:
     magic :NetCdf3Magic
+    magic.magic[3] != 5                  # the header of CDF-5 has other widths
     numrecs :u32                         # number of record variable entries; NC_UNLIMITED_NUMRECS for streaming files
-    # Followed by three list sections, each either "absent" (tag=0, count=0) or "present" with records.
-    # Dim list: NcDim × dim_count
-    # Gatt list: NcAttr × gatt_count (global attributes)
-    # Var list: variables with names, dimension references, attributes, nc_type, vsize, begin_offset
+    dims :NcDimList
+    gatts :NcAttrList                    # global attributes
+    nc_state.version = magic.magic[3]
+    vars :NcVarList
+
+# A whole file. The variables have their data at the offset in begin.
+format NetCdf3File:
+    header :NetCdf3Header
+    data :[..]u8

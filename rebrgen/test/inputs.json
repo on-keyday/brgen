@@ -14354,5 +14354,101 @@
         "source": "$WORK_DIR/../example/woff2.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "netcdf3_empty",
+        "binary": "$WORK_DIR/test/binary_data/netcdf3/netcdf3_empty.dat",
+        "format_name": "NetCdf3File",
+        "source": "$WORK_DIR/../example/netcdf3.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "netcdf3_tiny",
+        "binary": "$WORK_DIR/test/binary_data/netcdf3/netcdf3_tiny.dat",
+        "format_name": "NetCdf3File",
+        "source": "$WORK_DIR/../example/netcdf3.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "netcdf3_offset64",
+        "binary": "$WORK_DIR/test/binary_data/netcdf3/netcdf3_offset64.dat",
+        "format_name": "NetCdf3Header",
+        "source": "$WORK_DIR/../example/netcdf3.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "netcdf3_wrong_version",
+        "binary": "$WORK_DIR/test/binary_data/netcdf3/netcdf3_wrong_version.dat",
+        "format_name": "NetCdf3File",
+        "source": "$WORK_DIR/../example/netcdf3.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "netcdf3_wrong_tag",
+        "binary": "$WORK_DIR/test/binary_data/netcdf3/netcdf3_wrong_tag.dat",
+        "format_name": "NetCdf3File",
+        "source": "$WORK_DIR/../example/netcdf3.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "netcdf3_wrong_absent",
+        "binary": "$WORK_DIR/test/binary_data/netcdf3/netcdf3_wrong_absent.dat",
+        "format_name": "NetCdf3File",
+        "source": "$WORK_DIR/../example/netcdf3.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "netcdf3_wrong_type",
+        "binary": "$WORK_DIR/test/binary_data/netcdf3/netcdf3_wrong_type.dat",
+        "format_name": "NetCdf3File",
+        "source": "$WORK_DIR/../example/netcdf3.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "netcdf3_wrong_var_type",
+        "binary": "$WORK_DIR/test/binary_data/netcdf3/netcdf3_wrong_var_type.dat",
+        "format_name": "NetCdf3File",
+        "source": "$WORK_DIR/../example/netcdf3.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "netcdf3_wrong_name_padding",
+        "binary": "$WORK_DIR/test/binary_data/netcdf3/netcdf3_wrong_name_padding.dat",
+        "format_name": "NetCdf3File",
+        "source": "$WORK_DIR/../example/netcdf3.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "netcdf3_wrong_value_padding",
+        "binary": "$WORK_DIR/test/binary_data/netcdf3/netcdf3_wrong_value_padding.dat",
+        "format_name": "NetCdf3File",
+        "source": "$WORK_DIR/../example/netcdf3.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "netcdf3_wrong_two_records",
+        "binary": "$WORK_DIR/test/binary_data/netcdf3/netcdf3_wrong_two_records.dat",
+        "format_name": "NetCdf3File",
+        "source": "$WORK_DIR/../example/netcdf3.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "netcdf3_wrong_cut",
+        "binary": "$WORK_DIR/test/binary_data/netcdf3/netcdf3_wrong_cut.dat",
+        "format_name": "NetCdf3File",
+        "source": "$WORK_DIR/../example/netcdf3.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]
