@@ -1,6 +1,6 @@
 # source: QEMU qcow2 disk image format documentation (docs/interop/qcow2.txt in QEMU source tree)
-# scope: QCOW2 (QEMU Copy-On-Write v2/v3) file header including v3-additional fields
-# out-of-scope: Header extensions (optional TLV list between fixed header and backing-file-name string — backing_format_name "bfmt", feature_name table with extension type 0x6803f857, crypto-LUKS parameters, external data file "data"); Refcount table + refcount blocks (maps cluster numbers to reference counts); L1/L2 table cluster mapping (two-level paging for virtual→physical cluster lookup); snapshot headers and snapshot tables; internal LUKS encryption header for crypt_method==2; per-cluster compression + deduplication semantics; header_length may cover trailing padding — consumers trust it rather than the sum of fixed fields
+# scope: QCOW2 (QEMU Copy-On-Write v2/v3) file header including v3-additional fields and the header extensions
+# out-of-scope: Refcount table + refcount blocks (maps cluster numbers to reference counts); L1/L2 table cluster mapping (two-level paging for virtual→physical cluster lookup); snapshot headers and snapshot tables; internal LUKS encryption header for crypt_method==2; per-cluster compression + deduplication semantics; header_length may cover trailing padding — consumers trust it rather than the sum of fixed fields
 # note: QCOW2 is BIG-ENDIAN throughout. Header version selects field presence: v2 stops at snapshots_offset (72 bytes); v3 adds incompatible/compatible/autoclear feature flags + refcount_order + header_length for a minimum of 104 bytes.
 config.url = "https://gitlab.com/qemu-project/qemu/-/blob/master/docs/interop/qcow2.txt"
 input.endian = config.endian.big
@@ -41,3 +41,83 @@ format Qcow2HeaderV3Extras:
     refcount_order <= 6
     header_length :u32                       # total size of this header in bytes; ≥ 104 for v3
     header_length >= 104 && header_length % 8 == 0
+
+enum Qcow2HeaderExtensionType:
+    :u32
+    end = 0x00000000
+    backing_file_format = 0xe2792aca
+    feature_name_table = 0x6803f857
+    bitmaps = 0x23852875
+    full_disk_encryption = 0x0537be77
+    external_data_file = 0x44415441
+
+format Qcow2FeatureName:
+    feature_type :u8                         # 0 = incompatible, 1 = compatible, 2 = autoclear
+    feature_type <= 2
+    bit_number :u8
+    bit_number <= 63
+    name :[46]u8                             # padded with zeros
+
+format Qcow2BitmapsExtension:
+    nb_bitmaps :u32
+    nb_bitmaps != 0
+    reserved :u32
+    reserved == 0
+    bitmap_directory_size :u64
+    bitmap_directory_offset :u64             # aligned to a cluster boundary
+
+format Qcow2EncryptionHeaderPointer:
+    offset :u64                              # aligned to a cluster boundary
+    length :u64
+
+format Qcow2HeaderExtension:
+    ext_type :Qcow2HeaderExtensionType
+    length :u32
+    match ext_type:
+        Qcow2HeaderExtensionType.feature_name_table:
+            length % 48 == 0
+            features :[length / 48]Qcow2FeatureName
+        Qcow2HeaderExtensionType.bitmaps:
+            length == 24
+            bitmaps :Qcow2BitmapsExtension
+        Qcow2HeaderExtensionType.full_disk_encryption:
+            length == 16
+            encryption :Qcow2EncryptionHeaderPointer
+        .. => data :[length]u8               # a name, or an unknown extension
+    padding :[(8 - length % 8) % 8]u8        # the octets can have any value
+
+fn hasCompressionType(additional :[]u8) -> bool:
+    return additional.length != 0 && additional[0] != 0
+
+# The header and its extensions, at the start of the first cluster
+format Qcow2Header:
+    prefix :Qcow2HeaderV2Prefix
+    if prefix.version == 3:
+        extras :Qcow2HeaderV3Extras
+        (extras.incompatible_features & 16) == 0 || prefix.cluster_bits >= 14          # extended_l2
+        (extras.autoclear_features & 2) == 0 || prefix.backing_file_offset == 0        # raw_external_data
+        u64(extras.header_length) <= (u64(1) << prefix.cluster_bits)
+        additional :[extras.header_length - 104]u8 # the first octet is compression_type: 0 = deflate, 1 = zstd
+        hasCompressionType(additional) == ((extras.incompatible_features & 8) != 0)
+    extensions :[..]Qcow2HeaderExtension
+    end :"\x00\x00\x00\x00"
+    end_length :u32
+
+    fn count(ext_type :Qcow2HeaderExtensionType) -> u32:
+        n := u32(0)
+        for i in extensions.length:
+            if extensions[i].ext_type == ext_type:
+                n += 1
+        return n
+    # each known type at most once
+    count(Qcow2HeaderExtensionType.backing_file_format) <= 1
+    count(Qcow2HeaderExtensionType.feature_name_table) <= 1
+    count(Qcow2HeaderExtensionType.bitmaps) <= 1
+    count(Qcow2HeaderExtensionType.external_data_file) <= 1
+    # only LUKS has the encryption header
+    if prefix.crypt_method == 2:
+        count(Qcow2HeaderExtensionType.full_disk_encryption) == 1
+    else:
+        count(Qcow2HeaderExtensionType.full_disk_encryption) == 0
+    if prefix.version == 3:
+        (extras.autoclear_features & 1) == 0 || count(Qcow2HeaderExtensionType.bitmaps) == 1

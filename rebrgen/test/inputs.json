@@ -14002,5 +14002,29 @@
         "source": "$WORK_DIR/../example/capnproto.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "qcow2_header_v2",
+        "binary": "$WORK_DIR/test/binary_data/qcow2/qcow2_header_v2.dat",
+        "format_name": "Qcow2Header",
+        "source": "$WORK_DIR/../example/qcow2.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "qcow2_header_v3",
+        "binary": "$WORK_DIR/test/binary_data/qcow2/qcow2_header_v3.dat",
+        "format_name": "Qcow2Header",
+        "source": "$WORK_DIR/../example/qcow2.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "qcow2_wrong_compression_type",
+        "binary": "$WORK_DIR/test/binary_data/qcow2/qcow2_wrong_compression_type.dat",
+        "format_name": "Qcow2Header",
+        "source": "$WORK_DIR/../example/qcow2.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]
