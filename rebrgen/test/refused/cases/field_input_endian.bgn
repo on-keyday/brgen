@@ -1,0 +1,4 @@
+# the byte order of a field is not an argument of the field: it was ignored
+format A:
+    x :u8
+    y :u16(input.endian = config.endian.little)

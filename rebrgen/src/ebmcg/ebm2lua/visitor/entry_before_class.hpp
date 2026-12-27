@@ -202,6 +202,14 @@ DEFINE_VISITOR(entry_before) {
             const std::uint64_t sign = std::uint64_t(1) << (extension->bits - 1);
             return CODE(std::format("((({} & 0x{:x}) ~ 0x{:x}) - 0x{:x})", source.to_string(), sign | (sign - 1), sign, sign));
         }
+        // the value of an enum is one of its base type: an i8 of an enum of u8 takes the sign bit
+        MAYBE(enum_bits, enum_cast_bits(ctx));
+        if (enum_bits) {
+            MAYBE(source, ctx.visit(ctx.type_cast_desc.source_expr));
+            const auto value = source.to_string();
+            return CODE(enum_bits->is_signed ? std::format("((({} & 0x{:x}) ~ 0x{:x}) - 0x{:x})", value, enum_bits->mask(), enum_bits->sign(), enum_bits->sign())
+                                             : std::format("({} & 0x{:x})", value, enum_bits->mask()));
+        }
         MAYBE(float_constant, float_literal(ctx));
         if (float_constant) {
             return CODE(*float_constant);

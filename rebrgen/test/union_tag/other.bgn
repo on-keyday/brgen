@@ -1,0 +1,8 @@
+# Generated with --omit-union-tag next to union_tag.bgn with the tag (run.py): the helpers of the
+# two headers must not clash.
+format Other:
+    kind :u8
+    len :u8
+    match kind:
+        1 => a :[len]u16
+        2 => b :[len]u8

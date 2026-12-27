@@ -163,6 +163,7 @@ jobs:
               setter_bounds/run.py
               subrange_length/run.py
               encode_range/run.py
+              union_tag/run.py
           - name: cross_language
             deps: ebm2go ebm2python ebm2ts ebm2cpp
             tests: |

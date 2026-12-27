@@ -25,4 +25,6 @@
 
 /*here to write the hook*/
 
+DEFINE_INT_FLAG(kept_vector_limit, std::uint64_t, 4096, "kept-vector-limit", "elements of a vector that decode reads again, kept in the struct; a longer vector fails the decode (ADR 0062)", "N");
+
 FILE_EXTENSIONS(".wuffs");

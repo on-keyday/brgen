@@ -1,0 +1,78 @@
+# Each format holds a case of a union that owns memory, or bytes that point into the input,
+# next to another case. run.py decodes one case, changes a field of the condition, and calls
+# the getter, encode and free (test/union_tag/README.md).
+
+# two cases: a vector of the decoder, and bytes in the input
+format TwoCases:
+    kind :u8
+    len :u8
+    match kind:
+        1 => a :[len]u16
+        2 => b :[len]u8
+
+# the case of `..`
+format ElseCase:
+    kind :u8
+    len :u8
+    match kind:
+        1 => a :[len]u16
+        .. => b :[len]u8
+
+# a union in a case of another union
+format Nested:
+    kind :u8
+    len :u8
+    match kind:
+        1 => a :[len]u16
+        .. :
+            match kind:
+                2 => b :[len]u8
+                3 => c :[len]u16
+
+# a union in a case that holds only a match: the check of the outer case is in the inner cases.
+# The inner cases have other layouts: free must not take one for the other (mrt.bgn)
+format NestedLayout:
+    kind :u8
+    len :u8
+    match kind:
+        1 => a :[len]u16
+        .. :
+            match kind:
+                2 => b :[len]u8
+                3 :
+                    x :u64
+                    c :[len]u16
+
+# cases of one type
+format SameType:
+    kind :u8
+    len :u8
+    match kind:
+        1 => data :[len]u16
+        2 => data :[len]u16
+
+# a case in a bit group
+format Bits:
+    kind :u8
+    len :u8
+    match kind:
+        1 :
+            hi :u4
+            lo :u4
+        2 => c :[len]u16
+
+# a field that is there only if its condition holds: one case
+format OneCase:
+    flag :u8
+    len :u8
+    if flag == 1:
+        v :[len]u16
+
+# a format inside of itself
+format Chain:
+    kind :u8
+    if kind == 1:
+        next :Chain
+    if kind == 2:
+        pair :[2]Chain
+    value :u8

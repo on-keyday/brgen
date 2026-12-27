@@ -21,6 +21,12 @@ std::unordered_set<std::uint64_t> free_scopes;
 std::vector<CodeWriter*> outer_frees;
 // In a free function: the guards (ebmgen/guard_message.hpp) in front of the next statement
 CodeWriter pending_guards;
+// In a free function: the unions whose arms the statements visited so far free (`(*self).tmp1`).
+// An `if` that chooses the arm is not evaluated when they are all zero (Statement_IF_STATEMENT_before).
+std::vector<std::string> free_union_bases;
+// the tags of the unions (includes.hpp UnionTag); empty with --omit-union-tag or config.c.omit_union_tag
+ebm2c::UnionTags union_tags;
+bool omit_union_tag = false;
 bool is_on_encode_decode = false;
 // the function being written, unless it is a decoder: only a DecoderInput can allocate
 std::optional<ebm::StatementRef> function_without_allocator;

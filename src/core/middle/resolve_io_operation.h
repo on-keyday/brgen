@@ -7,6 +7,29 @@
 
 namespace brgen::middle {
 
+    // A member of `input` outside a field argument (`(input.align = 8)` and the others are looked
+    // at by the typing of the field): a name that is not one of these is an error, not ignored.
+    // input.get, input.peek, input.backward and input.subrange come here as the callee of a call
+    // before the call is resolved.
+    inline void check_input_member(std::string_view name, const std::shared_ptr<ast::Node>& n) {
+        if (!name.starts_with("input.")) {
+            return;
+        }
+        constexpr std::string_view known[] = {
+            "input.offset", "input.remain", "input.scope_length", "input.bit_offset",  // values
+            "input.endian", "input.bit_order",                                         // assigned
+            "input.bit_order.stream", "input.bit_order.mapping",
+            "input.get", "input.peek", "input.backward", "input.subrange",             // called
+        };
+        for (auto k : known) {
+            if (name == k) {
+                return;
+            }
+        }
+        auto ac = ast::as<ast::MemberAccess>(n);
+        error(ac ? ac->member->loc : n->loc, "unknown ", name, "; input has offset, remain, scope_length, bit_offset, endian, bit_order (.stream, .mapping), get, peek, backward and subrange (align, peek and the others of a field are written in the arguments of the field)").report();
+    }
+
     result<void> resolve_io_operation(auto& node) {
         auto f = [](auto&& f, NodeReplacer node) -> void {
             auto n = node.to_node();
@@ -51,6 +74,7 @@ namespace brgen::middle {
                     method = ast::IOMethod::config_bit_order_lsb;
                 }
                 else {
+                    check_input_member(name, n);
                     return;
                 }
                 auto ac = ast::as<ast::MemberAccess>(n);

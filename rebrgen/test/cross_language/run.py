@@ -3,6 +3,7 @@
 import argparse
 import collections
 import concurrent.futures
+import copy
 import hashlib
 import json
 import os
@@ -325,7 +326,12 @@ class C(Language):
         if not args.no_asan:
             self.command.append("-fsanitize=address")
 
-    def parse(self, text):
+    def parse(self, text, test_info):
+        # the getters of fields; another X_get_Y is a method of the .bgn named get_Y, which C may
+        # rename (get_option_delta is X_get_option_delta_ when a field option_delta has a getter)
+        fields = {i.get("getter") for a in test_info.get("accessors", []) for i in a["items"]}
+        # case_of_<f> is the tag of a union (docs/decisions/0069), unless a field of the .bgn has the name
+        self.field_names = {i["name"] for a in test_info.get("accessors", []) for i in a["items"]}
         self.scalars = set(self.SCALARS) | set(re.findall(r"^enum (\w+) \{", text, re.M))
         self.structs = {m[1]: [(x[1] + x[2], x[3]) for line in m[2].splitlines() if (x := self.MEMBER.match(line))]
                         for m in re.finditer(r"^struct (\w+) \{\n(.*?)^\};", text, re.M | re.S)}
@@ -342,7 +348,8 @@ class C(Language):
             if m[5]:
                 self.unread.add(m[2])
             else:
-                self.getters[m[2]].append((m[1].strip(), m[3]))
+                name = m[3] if f"{m[2]}_get_{m[3]}" in fields else "get_" + m[3]
+                self.getters[m[2]].append((m[1].strip(), name, f"{m[2]}_get_{m[3]}"))
 
     def present(self, t, e):
         """(condition or None, type and expression of the value)"""
@@ -382,15 +389,23 @@ class C(Language):
         return f"if ({cond}) {{ {body} }}" if cond else body
 
     def build(self, ebm, dir, formats):
+        # parse() keeps what it found on the object, and the sources are built in parallel:
+        # each build has its own copy (another source's structs gave "conflicting types")
+        if not getattr(self, "is_copy", False):
+            copied = copy.copy(self)
+            copied.is_copy = True
+            return copied.build(ebm, dir, formats)
         header = dir / "generated.h"
-        self.generate(ebm, header)
-        self.parse(header.read_text())
+        self.generate(ebm, header, [*self.flags, "--test-info", dir / "test_info.json"])
+        self.parse(header.read_text(), json.loads((dir / "test_info.json").read_text()))
         main = ['#include "generated.h"\n', f'#include "{DRIVERS / "driver_c.h"}"\n']
         main += [f"static void cross_dump_{n}(struct {n}* self);\n" for n in self.structs]
         for n, members in self.structs.items():
             body = []
             unread = n in self.unread
             for t, name in members:
+                if name.startswith("case_of_") and name not in self.field_names:
+                    continue
                 bare = t[7:] if t.startswith("struct ") else t
                 if re.fullmatch(r"tmp\d+", name):
                     # the storage of packed bit fields or of a union: read through the getters
@@ -404,8 +419,8 @@ class C(Language):
                         unread = True
                     continue
                 body.append(self.member(name, t, f"self->{name}"))
-            for t, name in self.getters.get(n, []):
-                body.append(f"{{ {t} g = {n}_get_{name}(self); {self.member('?' + name, t, 'g')} }}")
+            for t, name, getter in self.getters.get(n, []):
+                body.append(f"{{ {t} g = {getter}(self); {self.member('?' + name, t, 'g')} }}")
             if unread:
                 body.append(f'cross_key("{UNREAD}"); cross_u64(1);')
             main.append(f"static void cross_dump_{n}(struct {n}* self) {{\n" + "".join(f"    {b}\n" for b in body) + "}\n")

@@ -1,0 +1,4 @@
+# a field takes input.align, input.peek and input = ...: another member of input is not ignored
+format A:
+    x :u8
+    y :[2]u8(input.nosuch = 1)

@@ -444,6 +444,21 @@ static inline uint64_t ebm_bits_of_f64(double value) {
 
         auto u8_type = ctx.config().uint_prefix + "8" + ctx.config().uint_suffix;
 
+        // config.c.omit_union_tag = true (or "true") in the .bgn, or --omit-union-tag
+        ctx.config().omit_union_tag = ctx.flags().omit_union_tag;
+        if (auto omit = meta.get_first("config.c.omit_union_tag"); omit && !omit->data->values.container.empty()) {
+            auto value = ctx.get(omit->data->values.container[0]);
+            auto flag = value ? value->body.bool_value() : nullptr;
+            auto text = omit->get_string(ctx, 0);
+            if ((flag && *flag) || (text && *text == "true")) {
+                ctx.config().omit_union_tag = true;
+            }
+        }
+        if (!ctx.config().omit_union_tag) {
+            MAYBE(tags, collect_union_tags(ctx, u8_type, ctx.config().uint_prefix + "16" + ctx.config().uint_suffix));
+            ctx.config().union_tags = std::move(tags);
+        }
+
         auto insert_user_include = [&]() {
             auto includes = meta.get("config.c.include");
             if (includes) {
@@ -719,6 +734,15 @@ static inline uint64_t ebm_bits_of_f64(double value) {
                 w.writeln("// Release the input buffer after that: a vector of bytes points into it, and <format>_free()");
                 w.writeln("// may read the bytes.");
             }
+            if (!ctx.config().union_tags.by_field.empty()) {
+                w.writeln("// A union holds the case that its case_of_* field names. When you write a member of a union directly, set that field to the constant of the case too (0: no case).");
+            }
+            else if (ctx.config().omit_union_tag && has_struct_union(ctx)) {
+                w.writeln("// The case of a union is chosen by its condition: when you change a field of the condition, call <format>_free() first, or write the new case with its setter.");
+            }
+            if (has_struct_union(ctx) && !ctx.flags().omit_destructor) {
+                w.writeln("// A setter that writes another case of a union does not free what the case before it holds: release that memory yourself before you call the setter.");
+            }
             // The macros and the types of the input (EncoderInput, DecoderInput, FreeFunctionInput)
             // are the same for every format: a member that a format does not use stays NULL. Two
             // generated files in one program then define them once. EBM_C_HELPERS is a hash of
@@ -808,6 +832,23 @@ static inline uint64_t ebm_bits_of_f64(double value) {
             }
             if (ebmcodegen::util::has_f16(ctx)) {
                 write_f16_helpers(w);  // uses MEMCPY
+            }
+            if (!ctx.flags().omit_destructor && ctx.config().omit_union_tag && has_struct_union(ctx)) {
+                // without a tag, a free function does not choose the case of a union that is all zero
+                w.write_unformatted(&R"(
+#ifndef EBM_IS_ZERO_DEFINED
+#define EBM_IS_ZERO_DEFINED
+static inline int ebm_is_zero(const void* p, size_t size) {
+    const unsigned char* b = (const unsigned char*)p;
+    for (size_t i = 0; i < size; i++) {
+        if (b[i] != 0) {
+            return 0;
+        }
+    }
+    return 1;
+}
+#endif
+)"[1]);
             }
 
             w.writeln("");
@@ -910,10 +951,56 @@ static inline uint64_t ebm_bits_of_f64(double value) {
                         MAYBE_VOID(ok, write_union(write_union, found->second));
                     }
                 }
+                auto& union_tags = ctx.config().union_tags;
+                if (auto e = union_tags.enums.find(get_id(s.id)); e != union_tags.enums.end()) {
+                    w.writeln("enum ", e->second.first, " {");
+                    {
+                        auto enum_scope = w.indent_scope();
+                        w.writeln(e->second.second, " = 0,");
+                        for (auto field_id : union_tags.fields_of_format[get_id(s.id)]) {
+                            auto& tag = union_tags.by_field[field_id];
+                            for (size_t i = 0; i < tag.cases.size(); i++) {
+                                w.writeln(tag.cases[i], " = ", std::to_string(i + 1), ",");
+                            }
+                        }
+                    }
+                    w.writeln("};");
+                    w.writeln("");
+                }
+                // The tags of the unions of the struct are put together after the first members if
+                // they are of 1 or 2 bytes, where the alignment of the next member leaves a gap.
+                std::vector<const UnionTag*> tags_here;
+                for (auto& f : s.fields) {
+                    if (auto t = union_tags.by_field.find(get_id(f.id)); t != union_tags.by_field.end()) {
+                        tags_here.push_back(&t->second);
+                    }
+                }
+                auto is_small = [&](ebm::TypeRef type_ref) {
+                    auto type = ctx.module().get_type(type_ref);
+                    if (!type) {
+                        return false;
+                    }
+                    if (type->body.kind == ebm::TypeKind::BOOL) {
+                        return true;
+                    }
+                    auto size = type->body.size();
+                    return (type->body.kind == ebm::TypeKind::UINT || type->body.kind == ebm::TypeKind::INT) && size && size->value() <= 16;
+                };
                 w.writeln("struct ", ident, " {");
                 auto scope = w.indent_scope();
                 std::optional<std::uint64_t> last_wide_composite;
+                auto write_tags = [&] {
+                    for (auto t : std::exchange(tags_here, {})) {
+                        w.writeln(t->type, " ", t->field, ";");
+                    }
+                };
                 for (auto& f : s.fields) {
+                    if (!tags_here.empty()) {
+                        MAYBE(field_type, get_field_type(f.id));
+                        if (!is_small(field_type.second)) {
+                            write_tags();
+                        }
+                    }
                     auto field_ident = ctx.identifier(f.id);
                     MAYBE(typ, get_field_type(f.id));
                     if (auto field = ctx.get_field<"field_decl">(f.id)) {
@@ -926,6 +1013,7 @@ static inline uint64_t ebm_bits_of_f64(double value) {
                     w.writeln(typ.first.to_writer(), " ", field_ident, ";");
                     MAYBE_VOID(ok, collect_composite_fn(f.id));
                 }
+                write_tags();
                 scope.execute();
                 w.writeln("};");
                 w.writeln("");

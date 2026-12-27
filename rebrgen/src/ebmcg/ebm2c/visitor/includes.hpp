@@ -177,6 +177,12 @@ namespace ebm2c {
         return message && ebmgen::is_guard_message(message->body.data);
     }
 
+    // Whether the module has a union: the free function of its format may check whether the union
+    // is all zero (Statement_IF_STATEMENT_before)
+    inline bool has_struct_union(auto&& ctx) {
+        return std::ranges::any_of(ctx.module().module().types, [](auto& type) { return type.body.kind == ebm::TypeKind::STRUCT_UNION; });
+    }
+
     // Whether the expression is a pointer to a recursive struct (<T>_ptr). Self has the
     // same type inside the struct's own functions, but is spelled as the struct itself.
     inline bool is_recursive_pointer(auto&& ctx, ebm::ExpressionRef expr) {
@@ -384,6 +390,233 @@ namespace ebm2c {
             }
         }
         return false;
+    }
+
+    // The tag of a union (left out with --omit-union-tag or config.c.omit_union_tag): a member
+    // case_of_<f> of the struct that holds the union, which names the case that decode or a setter
+    // wrote. Free, the getters and encode read the case that the tag names, not the one that the
+    // condition chooses: the fields of the condition may be changed after the case was written.
+    struct UnionTag {
+        std::string field;                  // case_of_<f>: <f> is the first field of the first case that has one
+        std::string type;                   // uint8_t, or uint16_t for more than 255 cases
+        std::vector<std::string> cases;     // the constant of case i + 1 (<Format>_CASE_<g>)
+        std::vector<std::uint64_t> types;   // the struct of case i + 1
+        std::vector<std::string> first;     // the first field of case i + 1, or "" (for messages)
+        std::uint64_t holder = 0;           // the struct that has the union and the tag
+        std::uint64_t format = 0;           // the format whose enum <Format>_case has the constants
+        std::string format_name;
+    };
+
+    struct UnionTags {
+        // the field of a union -> its tag
+        std::unordered_map<std::uint64_t, UnionTag> by_field;
+        // a format -> the name of its enum and its constant for no case
+        std::unordered_map<std::uint64_t, std::pair<std::string, std::string>> enums;
+        // a format -> the fields of the unions of the format and of its cases, in the order of the constants
+        std::unordered_map<std::uint64_t, std::vector<std::uint64_t>> fields_of_format;
+    };
+
+    // the format of the .bgn that a struct is: a struct of a case is reached through its union
+    inline std::optional<ebm::StatementRef> format_of_struct(auto&& ctx, ebm::StatementRef s) {
+        for (size_t depth = 0; depth < 64; depth++) {
+            auto decl = ctx.template get_field<"struct_decl">(s);
+            if (!decl) {
+                return std::nullopt;
+            }
+            auto variant = decl->related_variant();
+            if (!variant || is_nil(*variant)) {
+                return s;
+            }
+            auto type = ctx.get(*variant);
+            auto desc = type ? type->body.struct_union_desc() : nullptr;
+            if (!desc) {
+                return s;
+            }
+            auto field = ctx.template get_field<"field_decl">(from_weak(desc->related_field));
+            if (!field) {
+                return s;
+            }
+            s = from_weak(field->parent_struct);
+        }
+        return std::nullopt;
+    }
+
+    // the names in the header that a constant or the enum of a tag must not take
+    inline std::unordered_set<std::string> names_of_header(auto&& ctx) {
+        std::unordered_set<std::string> names;
+        for (auto& stmt : ctx.module().module().statements) {
+            switch (stmt.body.kind) {
+                case ebm::StatementKind::STRUCT_DECL:
+                case ebm::StatementKind::ENUM_DECL:
+                    names.insert(ctx.identifier(stmt.id));
+                    break;
+                case ebm::StatementKind::ENUM_MEMBER_DECL: {
+                    auto member = stmt.body.enum_member_decl();
+                    names.insert(ctx.identifier(from_weak(member->enum_decl)) + "_" + ctx.identifier(stmt.id));
+                    break;
+                }
+                case ebm::StatementKind::FUNCTION_DECL: {
+                    auto func = stmt.body.func_decl();
+                    if (!is_nil(from_weak(func->parent_format))) {
+                        names.insert(ctx.identifier(from_weak(func->parent_format)) + "_" + ctx.identifier(stmt.id));
+                    }
+                    names.insert(ctx.identifier(stmt.id));
+                    break;
+                }
+                default:
+                    break;
+            }
+        }
+        return names;
+    }
+
+    // `name`, with '_' added until it is not in `taken` (as a method that clashes with a field is named)
+    inline std::string unique_name(std::string name, std::unordered_set<std::string>& taken) {
+        while (taken.contains(name)) {
+            name += "_";
+        }
+        taken.insert(name);
+        return name;
+    }
+
+    inline ebmgen::expected<UnionTags> collect_union_tags(auto&& ctx, std::string_view u8_type, std::string_view u16_type) {
+        UnionTags tags;
+        auto taken = names_of_header(ctx);
+        // the members of each struct, which a tag must not take
+        std::unordered_map<std::uint64_t, std::unordered_set<std::string>> members;
+        std::vector<std::pair<ebm::StatementRef, const ebm::FieldDecl*>> union_fields;
+        for (auto& stmt : ctx.module().module().statements) {
+            auto field = stmt.body.field_decl();
+            if (!field) {
+                continue;
+            }
+            members[get_id(field->parent_struct)].insert(ctx.identifier(stmt.id));
+            auto type = ctx.get(field->field_type);
+            if (type && type->body.kind == ebm::TypeKind::STRUCT_UNION && !field->is_state_variable()) {
+                union_fields.emplace_back(stmt.id, field);
+            }
+        }
+        std::ranges::sort(union_fields, {}, [](auto& f) { return get_id(f.first); });
+        for (auto& [ref, field] : union_fields) {
+            auto desc = ctx.get(field->field_type)->body.struct_union_desc();
+            auto format = format_of_struct(ctx, from_weak(field->parent_struct));
+            if (!desc || !format) {
+                return ebmgen::unexpect_error("the union {} has no format", ctx.identifier(ref));
+            }
+            auto format_name = ctx.identifier(*format);
+            UnionTag tag;
+            tag.holder = get_id(field->parent_struct);
+            tag.format = get_id(*format);
+            tag.format_name = format_name;
+            auto& cases = desc->variant_desc.members.container;
+            tag.type = cases.size() > 255 ? std::string(u16_type) : std::string(u8_type);
+            std::unordered_map<std::string, size_t> count;
+            size_t fields_in_cases = 0;
+            for (auto& c : cases) {
+                std::string first;
+                auto type = ctx.get(c);
+                auto id = type ? type->body.id() : nullptr;
+                auto decl = id ? ctx.template get_field<"struct_decl">(from_weak(*id)) : nullptr;
+                if (decl) {
+                    fields_in_cases += decl->fields.container.size();
+                    // the fields of a bit group are in its composite_field_decl
+                    auto first_named = [&](auto&& self, const ebm::Block& fields) -> bool {
+                        for (auto& f : fields.container) {
+                            if (auto comp = ctx.template get_field<"composite_field_decl">(f)) {
+                                if (self(self, comp->fields)) {
+                                    return true;
+                                }
+                                continue;
+                            }
+                            auto fd = ctx.template get_field<"field_decl">(f);
+                            if (fd && !is_nil(fd->name) && !fd->is_state_variable()) {
+                                first = ctx.identifier(f);
+                                return true;
+                            }
+                        }
+                        return false;
+                    };
+                    first_named(first_named, decl->fields);
+                }
+                tag.types.push_back(get_id(c));
+                tag.first.push_back(first);
+                if (!first.empty()) {
+                    count[first]++;
+                }
+            }
+            // a union without fields in any case (an `if` that only checks) holds nothing to read
+            if (fields_in_cases == 0) {
+                continue;
+            }
+            for (size_t i = 0; i < cases.size(); i++) {
+                auto& g = tag.first[i];
+                auto n = std::to_string(i + 1);
+                auto name = g.empty() ? std::format("{}_CASE_{}", format_name, n)
+                            : count[g] > 1 ? std::format("{}_CASE_{}_{}", format_name, g, n)
+                                           : std::format("{}_CASE_{}", format_name, g);
+                tag.cases.push_back(unique_name(std::move(name), taken));
+            }
+            auto f = std::ranges::find_if(tag.first, [](auto& s) { return !s.empty(); });
+            tag.field = unique_name(std::format("case_of_{}", f != tag.first.end() ? *f : ctx.identifier(ref)), members[tag.holder]);
+            if (!tags.enums.contains(tag.format)) {
+                auto enum_name = unique_name(format_name + "_case", taken);
+                tags.enums[tag.format] = {enum_name, unique_name(format_name + "_CASE_NONE", taken)};
+            }
+            tags.fields_of_format[tag.format].push_back(get_id(ref));
+            tags.by_field[get_id(ref)] = std::move(tag);
+        }
+        return tags;
+    }
+
+    // A check of the case of a union (INIT_CHECK union_*) with a tag
+    struct UnionCase {
+        const UnionTag* tag = nullptr;
+        size_t index = 0;   // of the case in tag->cases
+        std::string tag_member;  // `(*self).case_of_a`
+        std::string target;      // the union, `(*self).tmp61`
+        std::string field_name;  // for a message: `W::a`
+    };
+
+    inline ebmgen::expected<std::optional<UnionCase>> union_case_of(auto&& ctx, const ebm::InitCheck& check) {
+        switch (check.init_check_type) {
+            case ebm::InitCheckType::union_init_encode:
+            case ebm::InitCheckType::union_init_decode:
+            case ebm::InitCheckType::union_get:
+            case ebm::InitCheckType::union_set:
+                break;
+            default:
+                return std::nullopt;
+        }
+        auto& tags = ctx.config().union_tags.by_field;
+        auto field = ctx.template get_field<"body.member.body.id">(check.target_field);
+        if (!field) {
+            return std::nullopt;
+        }
+        auto found = tags.find(get_id(*field));
+        if (found == tags.end()) {
+            return std::nullopt;
+        }
+        UnionCase c;
+        c.tag = &found->second;
+        auto type = ctx.template get_field<"body.type">(check.expect_value);
+        if (!type) {
+            return ebmgen::unexpect_error("the case of the union {} has no type", ctx.identifier(from_weak(*field)));
+        }
+        auto it = std::ranges::find(c.tag->types, get_id(*type));
+        if (it == c.tag->types.end()) {
+            return ebmgen::unexpect_error("the type of the case is not a case of the union {}", ctx.identifier(from_weak(*field)));
+        }
+        c.index = it - c.tag->types.begin();
+        MAYBE(target, ctx.visit(check.target_field));
+        c.target = target.to_string();
+        auto member = "." + ctx.identifier(from_weak(*field));
+        if (!c.target.ends_with(member)) {
+            return ebmgen::unexpect_error("the union {} is not a member of a struct: {}", member, c.target);
+        }
+        c.tag_member = c.target.substr(0, c.target.size() - member.size()) + "." + c.tag->field;
+        auto first = c.tag->first[c.index];
+        c.field_name = c.tag->format_name + "::" + (first.empty() ? c.tag->field : first);
+        return c;
     }
 
 }  // namespace ebm2c

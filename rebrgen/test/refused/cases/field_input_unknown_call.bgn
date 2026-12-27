@@ -1,0 +1,4 @@
+# a field reads input or input.subrange(...): another method of input is not ignored
+format A:
+    x :u8
+    y :[2]u8(input = input.nosuch(1))
