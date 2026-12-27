@@ -349,6 +349,13 @@ foreach(backend nast2go nast2ts)
                      ${NAST_DIR}/testdata/unused.bgn)
 endforeach()
 
+# 型に入らない enum の値を、場所つきで断ること。
+foreach(backend nast2go nast2ts)
+    add_test(NAME ${backend}_refused_values
+             COMMAND Python3::Interpreter ${NAST_DIR}/test/refused_values_test.py $<TARGET_FILE:${backend}>
+                     ${NAST_DIR}/testdata/refused_values.bgn)
+endforeach()
+
 # 言語内テストを、test を知らない経路で流せる形へ包む道具。
 add_test(NAME nast_wrap_tests
          COMMAND Python3::Interpreter ${NAST_DIR}/test/wrap_tests_test.py $<TARGET_FILE:nast_wrap_tests>

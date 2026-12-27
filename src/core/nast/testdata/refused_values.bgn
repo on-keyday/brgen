@@ -1,0 +1,23 @@
+# 生成器が場所つきで断る値と型。
+# `# ! 文言` の行は、その文言で format / enum ごと断られる (test/refused_values_test.py)。
+
+enum Small:
+    :u6
+    a = 1
+    b = 192 # ! enum member value 192 does not fit in u6
+
+enum SmallMax:
+    :u6
+    a = 63
+
+enum Byte:
+    :u8
+    a = 256 # ! enum member value 256 does not fit in u8
+
+enum Signed:
+    :i8
+    a = 128 # ! enum member value 128 does not fit in i8
+
+enum SignedMax:
+    :i8
+    a = 127

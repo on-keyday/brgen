@@ -4357,11 +4357,8 @@ namespace {
         TsPrinter p{.a = a, .tables = tables, .lc = lowering::Context{a, tables}, .use_bigint = conf.use_bigint};
         auto r = en.ref(a);
         bool big = false;
-        std::size_t bits = 64;
         if (r->base_type) {
-            auto rep = p.repr_of_type(r->base_type);
-            big = rep.k == Repr::K::big;
-            bits = rep.bits;
+            big = p.repr_of_type(r->base_type).k == Repr::K::big;
         }
         auto name = type_name_of(name_of(a, en));
         CodeWriter w;
@@ -4373,9 +4370,7 @@ namespace {
                 if (!v) {
                     return unexpect_loc_error(m, "enum member whose value is not a constant");
                 }
-                if (bits > 0 && bits < 64 && *v >> bits) {
-                    return unexpect_loc_error(m, "enum member value {} does not fit in {} bits", *v, bits);
-                }
+                MAYBE_VOID(fits, codec::enum_value_fits(a, m, *v, r->base_type));
                 if (!big && *v > max_safe) {
                     return unexpect_loc_error(m, "enum member value {} is above 2^53-1 (generate with --use-bigint)", *v);
                 }
@@ -4809,7 +4804,8 @@ NAST_BACKEND_ENTRY(TsConfig) {
                         d.out = Emitted{.w = std::move(*r)};
                     }
                     else {
-                        d.skipped = r.error().message;
+                        auto loc = r.error().node.ref(a).loc();
+                        d.skipped = std::format("{}:{}: {}", loc.line, loc.col, r.error().message);
                     }
                 }
                 decls.push_back(std::move(d));

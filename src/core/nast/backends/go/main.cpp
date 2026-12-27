@@ -4893,9 +4893,7 @@ namespace {
                 if (!v) {
                     return unexpect_loc_error(m, "enum member whose value is not a constant");
                 }
-                if (auto bits = int_bits_of(base); bits > 0 && bits < 64 && *v >> bits) {
-                    return unexpect_loc_error(m, "enum member value {} does not fit in {}", *v, base);
-                }
+                MAYBE_VOID(fits, codec::enum_value_fits(a, m, *v, r->base_type));
                 w.writeln(name, camel(name_of(a, m)), " ", name, " = ", std::to_string(*v));
             }
         }
@@ -5075,7 +5073,8 @@ NAST_BACKEND_ENTRY(GoConfig) {
                         d.out = Emitted{.w = std::move(*r)};
                     }
                     else {
-                        d.skipped = r.error().message;
+                        auto loc = r.error().node.ref(a).loc();
+                        d.skipped = std::format("{}:{}: {}", loc.line, loc.col, r.error().message);
                     }
                 }
                 decls.push_back(std::move(d));
