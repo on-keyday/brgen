@@ -1236,17 +1236,7 @@ namespace {
         }
         if (auto sz = e.as_any<Sizeof>()) {
             // 幅の決まった型か値のバイト数。TypeSize から。
-            auto target = strip_paren(a, sz.ref(a)->target);
-            Node<Type> t;
-            if (auto r = target.as_any<Reference>()) {
-                auto* res = tables.table<Resolution>().get(r.ref(a)->name);
-                if (auto f = res ? res->target.as_any<Format>() : Node<Format>{}) {
-                    t = f.ref(a)->struct_type;
-                }
-            }
-            if (!t && target) {
-                t = target.ref(a)->type;
-            }
+            auto t = sizeof_type(a, tables, sz);
             auto* size = t ? tables.table<TypeSize>().get(t) : nullptr;
             if (!size || size->kind != SizeKind::fixed || size->bits % 8 != 0) {
                 return unexpect_loc_error(e, "sizeof of a type without a fixed byte size");

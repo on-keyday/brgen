@@ -278,6 +278,22 @@ namespace brgen::nast {
         return e;
     }
 
+    // sizeof が幅を問う型。`sizeof(u16)` `sizeof(<Foo>)` は書かれた型、`sizeof(Foo)` は
+    // その format、それ以外は式の値の型。
+    inline Node<Type> sizeof_type(Arena& a, SideTables& tables, Node<Sizeof> e) {
+        auto target = strip_paren(a, e.ref(a)->target);
+        if (auto lit = target.as_any<TypeLiteral>()) {
+            return lit.ref(a)->literal;
+        }
+        if (auto r = target.as_any<Reference>()) {
+            auto* res = tables.table<Resolution>().get(r.ref(a)->name);
+            if (auto f = res ? res->target.as_any<Format>() : Node<Format>{}; f && f.ref(a)->struct_type) {
+                return f.ref(a)->struct_type;
+            }
+        }
+        return target ? target.ref(a)->type : Node<Type>{};
+    }
+
     // `..` だけの文。何もしない腕の置き場。
     inline bool is_empty_statement(Arena& a, Node<Statement> s) {
         auto r = s.as_any<Range>();
