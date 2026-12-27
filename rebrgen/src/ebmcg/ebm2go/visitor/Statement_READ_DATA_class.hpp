@@ -426,5 +426,5 @@ DEFINE_VISITOR(Statement_READ_DATA) {
     }
     // Nothing above handles this node
     MAYBE_VOID(whole_bytes, ebmcodegen::util::check_whole_bytes_io(rctx, rctx.read_data.size, rctx.read_data.field, "read"));
-    return "/* not implemented read data */";
+    return unexpect_error("a read of data that no case above handles");
 }
