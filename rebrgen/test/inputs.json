@@ -9818,5 +9818,141 @@
         "source": "$WORK_DIR/../example/gre.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "l2tp_control",
+        "binary": "$WORK_DIR/test/binary_data/l2tp/l2tp_control.dat",
+        "format_name": "L2TPHeader",
+        "source": "$WORK_DIR/../example/l2tp.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "l2tp_data_plain",
+        "binary": "$WORK_DIR/test/binary_data/l2tp/l2tp_data_plain.dat",
+        "format_name": "L2TPHeader",
+        "source": "$WORK_DIR/../example/l2tp.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "l2tp_data_all",
+        "binary": "$WORK_DIR/test/binary_data/l2tp/l2tp_data_all.dat",
+        "format_name": "L2TPHeader",
+        "source": "$WORK_DIR/../example/l2tp.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "l2tp_data_offset_zero",
+        "binary": "$WORK_DIR/test/binary_data/l2tp/l2tp_data_offset_zero.dat",
+        "format_name": "L2TPHeader",
+        "source": "$WORK_DIR/../example/l2tp.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "l2tp_data_reserved_set",
+        "binary": "$WORK_DIR/test/binary_data/l2tp/l2tp_data_reserved_set.dat",
+        "format_name": "L2TPHeader",
+        "source": "$WORK_DIR/../example/l2tp.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "l2tp_version_3",
+        "binary": "$WORK_DIR/test/binary_data/l2tp/l2tp_version_3.dat",
+        "format_name": "L2TPHeader",
+        "source": "$WORK_DIR/../example/l2tp.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "l2tp_wrong_version",
+        "binary": "$WORK_DIR/test/binary_data/l2tp/l2tp_wrong_version.dat",
+        "format_name": "L2TPHeader",
+        "source": "$WORK_DIR/../example/l2tp.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "l2tp_wrong_control_no_length",
+        "binary": "$WORK_DIR/test/binary_data/l2tp/l2tp_wrong_control_no_length.dat",
+        "format_name": "L2TPHeader",
+        "source": "$WORK_DIR/../example/l2tp.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "l2tp_wrong_control_no_sequence",
+        "binary": "$WORK_DIR/test/binary_data/l2tp/l2tp_wrong_control_no_sequence.dat",
+        "format_name": "L2TPHeader",
+        "source": "$WORK_DIR/../example/l2tp.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "l2tp_wrong_control_offset",
+        "binary": "$WORK_DIR/test/binary_data/l2tp/l2tp_wrong_control_offset.dat",
+        "format_name": "L2TPHeader",
+        "source": "$WORK_DIR/../example/l2tp.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "l2tp_wrong_control_priority",
+        "binary": "$WORK_DIR/test/binary_data/l2tp/l2tp_wrong_control_priority.dat",
+        "format_name": "L2TPHeader",
+        "source": "$WORK_DIR/../example/l2tp.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "l2tp_wrong_control_length",
+        "binary": "$WORK_DIR/test/binary_data/l2tp/l2tp_wrong_control_length.dat",
+        "format_name": "L2TPHeader",
+        "source": "$WORK_DIR/../example/l2tp.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "l2tp_wrong_data_length",
+        "binary": "$WORK_DIR/test/binary_data/l2tp/l2tp_wrong_data_length.dat",
+        "format_name": "L2TPHeader",
+        "source": "$WORK_DIR/../example/l2tp.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "l2tp_avp",
+        "binary": "$WORK_DIR/test/binary_data/l2tp/l2tp_avp.dat",
+        "format_name": "AVP",
+        "source": "$WORK_DIR/../example/l2tp.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "l2tp_avp_empty",
+        "binary": "$WORK_DIR/test/binary_data/l2tp/l2tp_avp_empty.dat",
+        "format_name": "AVP",
+        "source": "$WORK_DIR/../example/l2tp.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "l2tp_wrong_avp_length",
+        "binary": "$WORK_DIR/test/binary_data/l2tp/l2tp_wrong_avp_length.dat",
+        "format_name": "AVP",
+        "source": "$WORK_DIR/../example/l2tp.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "l2tp_wrong_avp_cut",
+        "binary": "$WORK_DIR/test/binary_data/l2tp/l2tp_wrong_avp_cut.dat",
+        "format_name": "AVP",
+        "source": "$WORK_DIR/../example/l2tp.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]

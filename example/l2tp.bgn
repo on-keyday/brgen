@@ -13,6 +13,8 @@ format L2TPHeader:
     version == 2 || version == 3
     if version == 3:
         has_len == 1 && has_seq == 1 && has_offset == 0
+    elif type == 1: # a control message
+        has_len == 1 && has_seq == 1 && has_offset == 0 && priority == 0
     
     if has_len == 1:
         length :u16
@@ -25,7 +27,10 @@ format L2TPHeader:
     if has_offset == 1:
         ofsset :u16
         padding :[ofsset]u8
-    
+
+    if version == 2 && has_len == 1: # length counts the header too
+        u32(length) >= u32(has_seq) * 4 + (has_offset == 1 ? u32(ofsset) + 2 : 0) + 8
+
 format AVP:
     mandatory :u1
     hidden :u1

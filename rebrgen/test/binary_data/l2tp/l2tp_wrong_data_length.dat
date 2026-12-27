@@ -1,0 +1,1 @@
+4b02000f00010002000400000002ffff  # the length counts the header of 16 octets, RFC 2661, 3.1
