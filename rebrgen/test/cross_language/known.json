@@ -81,6 +81,28 @@
                 "nast-ts",
                 "nast-ts-bigint"
             ]
+        },
+        {
+            "reason": "not decided yet: the width of b + 1 stored into a field of a union that is u8 in one arm and u32 in another: Go wraps it to the u8 and the check after it passes, Python, TypeScript and C++ keep 0x100 and the check fails",
+            "source": "union_store.bgn",
+            "variants": ["go-std", "go-slice"]
+        },
+        {
+            "reason": "not decided yet: the rule for arithmetic that does not fit in the type of its operands, here 0xff + 2 into an element of a [3]u8: Python stops in its bytearray, Go and C++ wrap by the type of the element and TypeScript by its Uint8Array",
+            "source": "compound_assign.bgn",
+            "variants": ["python"]
+        },
+        {
+            "reason": "not decided yet: the rule for arithmetic that does not fit in the type of its operands, here items[k - 1] with k = 0: Go and C++ wrap k - 1 to 255 and stop at the check of the index, Python and TypeScript index with -1 and stop with an error of the language",
+            "source": "subrange_offset.bgn",
+            "kinds": ["crash"],
+            "variants": ["python", "ts", "ts-bigint"]
+        },
+        {
+            "reason": "not decided yet: with --use-bigint, the value of an enum of more than 32 bits is a number (its members are a number or a bigint, by the type of each literal), and decode loses the bits above 2^53; encode gives other bytes",
+            "source": "enum_order.bgn",
+            "kinds": ["field values", "encoded bytes"],
+            "variants": ["ts-bigint"]
         }
     ],
     "padded_fields": [
@@ -103,6 +125,11 @@
             "comment": "same as above",
             "source": "align_sizes.bgn",
             "fields": ["pad"]
+        },
+        {
+            "comment": "not decided yet: how a padding is shown (Go and C++ give the bytes of the array, Python and TypeScript none, as above); the encoded bytes are the same",
+            "source": "netlink.bgn",
+            "fields": ["align"]
         }
     ]
 }
