@@ -1146,17 +1146,10 @@ def c_code(structs, entry):
         lines.append(f"static {ty} copy_{sid}({ty}* a, AccessorR* r) {{")
         lines.append(f"    {ty} b;")
         lines.append("    memset(&b, 0, sizeof(b));")
-        has_properties = any(it["kind"] == "property" and (it["get_style"] != "function" or it["get_name"].startswith(ty + "_"))
-                             for it, action, _ in plan(struct) if action != "skip")
+        has_properties = any(it["kind"] == "property" for it, action, _ in plan(struct) if action != "skip")
         if has_properties:
             lines.append("    size_t properties = 0, present = 0;")
         for it, action, reason in plan(struct):
-            if action not in ("skip", "derived") and it["kind"] == "property" and it["get_style"] == "function" \
-                    and not it["get_name"].startswith(ty + "_"):
-                # the accessor of an arm inside an arm, which C names after the inner struct
-                # (tmpNNN_get_x): it checks only its own arm, and is right only when the outer
-                # arm is the current one, so it is not one for the user of the struct
-                action, reason = "skip", "accessor of an inner arm (checks only its own arm)"
             if action in ("skip", "derived"):
                 lines.append(f"    accessor_skip(r, {json.dumps(reason)});")
                 continue

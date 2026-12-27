@@ -100,7 +100,7 @@ UNICTEST_ACCESSOR: ok|fail|unsupported|skipped: <理由> | copied=N absent=M ski
 - C: getter と setter は struct を取る関数 (`Struct_get_x(&a)` と `Struct_set_x(&b, v) -> bool`)。test info の style は `function`。
   - union の property の getter は、pointer か `OPTIONAL_OF(T)` (`has_value` が false なら無い) を返す。
   - 写した物は、vector の中身と recursive な struct を `a` と共有する。struct を持つ vector と recursive な struct は、確認の側で確保して写し、終わりに確認の側で解放する。`a` は生成された free 関数で解放する。
-  - 内側の arm の accessor で、C が内側の struct の名前で書く物 (`tmp701_get_settings(Http2Frame*)` など) は、自分の arm の条件だけを見て、外の arm が今のものかを見ない。外の arm が違う時に呼ぶと、別の arm の memory を読む。外の accessor が同じ field に届くので、`accessor of an inner arm` として写さない。
+  - 内側の arm の accessor で、C が内側の struct の名前で書く物 (`tmp724_get_settings(Http2Frame*)` など) も写す。これらは外の arm の条件も見る (ebmgen の derive_property が外の property の match から作る)。C の union には今の arm を示す物が無いので、条件で見るしかない。
 
 ## 見ていない事
 

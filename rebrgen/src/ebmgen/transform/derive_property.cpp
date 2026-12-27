@@ -114,11 +114,39 @@ namespace ebmgen {
         auto& ctx = tctx.context();
         auto& all_stmts = tctx.statement_repository().get_all();
         size_t current_index = all_stmts.size();
+        // A property of an arm (a union inside an arm of another union) is also a member of the
+        // property of the outer struct. Its own conditions say nothing of the outer arm, so its
+        // accessors are built from the outermost property, through only the branches that lead
+        // to it: they then check that the outer arms are the current ones (ebm2c has no tag of
+        // a union to check them with an INIT_CHECK).
+        std::unordered_map<std::uint64_t, ebm::StatementRef> enclosing_property;  // property -> property that has it as a member
+        for (size_t i = 0; i < current_index; i++) {
+            if (auto outer = all_stmts[i].body.property_decl()) {
+                for (auto& b : outer->members.container) {
+                    MAYBE(member_stmt, ctx.repository().get_statement(b));
+                    MAYBE(member, member_stmt.body.property_member_decl());
+                    if (is_nil(member.field)) {
+                        continue;
+                    }
+                    MAYBE(field_stmt, ctx.repository().get_statement(member.field));
+                    if (field_stmt.body.property_decl()) {
+                        enclosing_property[get_id(member.field)] = all_stmts[i].id;
+                    }
+                }
+            }
+        }
         for (size_t i = 0; i < current_index; i++) {
             auto& s = all_stmts[i];
             if (auto prop = s.body.property_decl()) {
                 auto copy = *prop;  // avoid effect of memory relocation of adding object
                 prop = &copy;
+                std::vector<ebm::StatementRef> path{s.id};  // see build_accessor
+                for (auto found = enclosing_property.find(get_id(s.id)); found != enclosing_property.end(); found = enclosing_property.find(get_id(found->second))) {
+                    if (std::find_if(path.begin(), path.end(), [&](auto& r) { return get_id(r) == get_id(found->second); }) != path.end()) {
+                        return unexpect_error("a property and the properties that enclose it make a cycle");
+                    }
+                    path.insert(path.begin(), found->second);
+                }
                 ebm::FunctionDecl getter, setter;
                 MAYBE(getter_id, ctx.repository().new_statement_id());
                 MAYBE(setter_id, ctx.repository().new_statement_id());
@@ -198,16 +226,25 @@ namespace ebmgen {
                 // the accessor follows the inner property's own conditions and returns
                 // "absent" / FAILED when they do not hold, instead of dereferencing the
                 // inner getter's result.
-                std::function<expected<ebm::StatementRef>(const ebm::PropertyDecl&, bool)> build_accessor;
-                build_accessor = [&](const ebm::PropertyDecl& p, bool is_getter) -> expected<ebm::StatementRef> {
+                //
+                // path: the properties from the outermost one in to this one (see enclosing_property);
+                // at depth < path.size() - 1, only the branch to path[depth + 1] is built.
+                std::function<expected<ebm::StatementRef>(const ebm::PropertyDecl&, bool, size_t)> build_accessor;
+                build_accessor = [&](const ebm::PropertyDecl& p, bool is_getter, size_t depth) -> expected<ebm::StatementRef> {
                     const auto func_id = is_getter ? getter_id : setter_id;
                     const auto check_type = is_getter ? ebm::InitCheckType::union_get : ebm::InitCheckType::union_set;
                     std::vector<ebm::ExpressionRef> conditions{is_getter ? p.getter_condition : p.setter_condition};
                     std::vector<ebm::PropertyMemberDecl> members;  // copies: adding objects may relocate the repository
+                    const bool to_inner = depth + 1 < path.size();
                     for (auto& b : p.members.container) {
                         MAYBE(stmt, ctx.repository().get_statement(b));
                         MAYBE(member, stmt.body.property_member_decl());
                         members.push_back(member);
+                        if (to_inner && get_id(member.field) != get_id(path[depth + 1])) {
+                            // not the branch to the property of the arm: it stays, so that a branch
+                            // before that one still comes first, but gives "absent" / FAILED
+                            members.back().field = {};
+                        }
                         conditions.push_back(is_getter ? member.getter_condition : member.setter_condition);
                     }
                     MAYBE(hoisted, structs_read_by_conditions(ctx, conditions, p.parent_format, prop_name));
@@ -244,7 +281,7 @@ namespace ebmgen {
                                 parent_struct = field_decl->parent_struct;
                             }
                             if (nested) {
-                                MAYBE(nested_body, build_accessor(*nested, is_getter));
+                                MAYBE(nested_body, build_accessor(*nested, is_getter, to_inner ? depth + 1 : path.size()));
                                 br.body = nested_body;
                             }
                             else {
@@ -314,9 +351,12 @@ namespace ebmgen {
                     EBM_BLOCK(block_ref, std::move(accessor_block));
                     return block_ref;
                 };
-                MAYBE(gblock, build_accessor(*prop, true));
+                MAYBE(outermost_stmt, ctx.repository().get_statement(path.front()));
+                MAYBE(outermost_decl, outermost_stmt.body.property_decl());
+                const auto outermost = outermost_decl;  // copy: adding objects may relocate the repository
+                MAYBE(gblock, build_accessor(outermost, true, 0));
                 getter.body = gblock;
-                MAYBE(sblock, build_accessor(*prop, false));
+                MAYBE(sblock, build_accessor(outermost, false, 0));
                 setter.body = sblock;
                 ebm::StatementBody func{.kind = ebm::StatementKind::FUNCTION_DECL};
                 func.func_decl(std::move(getter));
