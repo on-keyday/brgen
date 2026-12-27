@@ -915,6 +915,10 @@ namespace {
             auto name = ident_text(a, r.ref(a)->name);
             auto* res = tables.table<Resolution>().get(r.ref(a)->name);
             if (!res) {
+                if (!parse_derived_name(name)) {
+                    // 宣言の無い名前。囲む format の field も、中の format からは見えない。
+                    return unexpect_loc_error(e, "undefined name {}", name);
+                }
                 return names.of(name);  // lowering が合成した名前
             }
             auto target = res->target;

@@ -17,7 +17,7 @@ def main():
     names = []
     with open(source, encoding="utf-8") as f:
         for number, line in enumerate(f, 1):
-            if m := re.match(r"(?:format|enum) (\w+):", line):
+            if m := re.match(r"(?:format|enum| +\w+ :\[\d+\]format) (\w+):", line):
                 names.append(m[1])
             if names and " # ? " in line:
                 want[names[-1]] = line.rstrip("\n").split(" # ? ", 1)[1]
