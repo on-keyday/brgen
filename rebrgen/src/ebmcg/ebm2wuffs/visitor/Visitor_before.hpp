@@ -69,6 +69,11 @@ std::unordered_set<std::uint64_t> local_constants;
 // their length (ADR 0062). Other vector fields are not kept; their bytes go
 // to the token_writer only (ADR 0032). See the start of entry_before.
 std::unordered_set<std::uint64_t> kept_vectors;
+// The vector fields (FIELD_DECL ids) of elements that cannot be kept (a
+// struct) of which decode reads only the length (`v3.length <= 1`): the
+// struct keeps the count of their elements in
+// `ebm2wuffs_len_<name> : base.u64`, not the elements (ADR 0062).
+std::unordered_set<std::uint64_t> counted_vectors;
 // The elements a kept vector holds at most (--kept-vector-limit, ADR 0062).
 // A longer one fails the decode.
 std::uint64_t kept_vector_limit = 4096;
