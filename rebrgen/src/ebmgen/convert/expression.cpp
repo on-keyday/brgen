@@ -1109,6 +1109,9 @@ namespace ebmgen {
         }
         else {  // switch to normal generate type
             const auto normal = ctx.state().set_current_generate_type(GenerateType::Normal);
+            if (ast::as<ast::Function>(base_locked)) {
+                MAYBE_VOID(prepared, ctx.get_statement_converter().prepare_method_call(ast::cast_to<ast::Function>(base_locked)));
+            }
             EBMA_CONVERT_STATEMENT(id_ref, base_locked);
             body.id(to_weak(id_ref));
             id = id_ref;
@@ -2272,6 +2275,10 @@ namespace ebmgen {
             return std::optional<std::vector<ebm::StatementRef>>{};
         }
         MAYBE(wid, fe.body.id());
+        // the body of the function can be in the middle of its conversion, or postponed
+        if (auto declared = ctx.state().get_function_params(from_weak(wid))) {
+            return std::optional<std::vector<ebm::StatementRef>>{*declared};
+        }
         MAYBE(fst, ctx.repository().get_statement(from_weak(wid)));
         if (fst.body.kind != ebm::StatementKind::FUNCTION_DECL) {
             return std::optional<std::vector<ebm::StatementRef>>{};

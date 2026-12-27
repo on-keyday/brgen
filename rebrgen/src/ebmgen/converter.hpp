@@ -350,6 +350,8 @@ namespace ebmgen {
         std::unordered_set<std::uint64_t> mutated_decls;
 
         std::unordered_set<std::shared_ptr<ast::Node>> decode_read_skipped_fields;
+        std::unordered_map<std::uint64_t, std::vector<ebm::StatementRef>> function_params;
+        std::unordered_set<std::shared_ptr<ast::Node>> postponed_methods;
 
         void debug_visited(const char* action, const std::shared_ptr<ast::Node>& node, ebm::StatementRef ref, GenerateType typ) const;
 
@@ -616,6 +618,27 @@ namespace ebmgen {
             debug_visited("Not found", node, ebm::StatementRef{}, *t);
             auto ident = ast::as<ast::Member>(node);
             return unexpect_error("Node not visited: {} {}", !node ? "(null)" : node_type_to_string(node->node_type), ident && ident->ident ? ident->ident->ident : "(no ident)");
+        }
+
+        // A function gets its id and its parameters before its body, because the body can call
+        // the function again, directly or through another function.
+        void set_function_params(ebm::StatementRef func, std::vector<ebm::StatementRef> params) {
+            function_params[get_id(func)] = std::move(params);
+        }
+
+        const std::vector<ebm::StatementRef>* get_function_params(ebm::StatementRef func) const {
+            auto it = function_params.find(get_id(func));
+            return it == function_params.end() ? nullptr : &it->second;
+        }
+
+        // A method that was called before the conversion of its format came to it.
+        // convert_struct_decl converts the body.
+        void add_postponed_method(const std::shared_ptr<ast::Node>& node) {
+            postponed_methods.insert(node);
+        }
+
+        bool take_postponed_method(const std::shared_ptr<ast::Node>& node) {
+            return postponed_methods.erase(node) != 0;
         }
 
         void mark_decode_read_skipped(const std::shared_ptr<ast::Node>& node) {
@@ -1055,6 +1078,8 @@ namespace ebmgen {
         expected<ebm::StructDecl> convert_struct_decl(ebm::IdentifierRef name, const std::shared_ptr<ast::StructType>& node, ebm::TypeRef related_variant = {});
         expected<ebm::StatementRef> convert_statement(ebm::StatementRef ref, const std::shared_ptr<ast::Node>& node);
         expected<ebm::FunctionDecl> convert_function_decl(ebm::StatementRef func_id, const std::shared_ptr<ast::Function>& node, GenerateType typ, ebm::StatementRef coder_input_ref);
+        expected<void> declare_function_params(ebm::StatementRef func_id, const std::shared_ptr<ast::Function>& node);
+        expected<void> prepare_method_call(const std::shared_ptr<ast::Function>& node);
         expected<void> derive_match_lowered_if(ebm::MatchStatement& match_stmt, bool trial_match);
         expected<ebm::StatementRef> convert_struct_decl(const std::shared_ptr<ast::StructType>& node, ebm::TypeRef related_variant = {});
 

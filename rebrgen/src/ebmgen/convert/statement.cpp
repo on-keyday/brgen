@@ -1430,12 +1430,19 @@ namespace ebmgen {
             // Route through the visited cache (keyed by {node, generate_type}, here Normal)
             // so the same function isn't re-converted when this struct is built more than
             // once (e.g. an imported module reached both as IMPORT_MODULE and as a struct).
+            ebm::StatementRef func_id;
             if (auto v = ctx.state().is_visited(element)) {
-                append(methods_block, *v);
-                return {};
+                if (!ctx.state().take_postponed_method(element)) {
+                    append(methods_block, *v);
+                    return {};
+                }
+                func_id = *v;
             }
-            MAYBE(func_id, ctx.repository().new_statement_id());
-            ctx.state().add_visited_node(element, func_id);
+            else {
+                MAYBE(new_id, ctx.repository().new_statement_id());
+                func_id = new_id;
+                ctx.state().add_visited_node(element, func_id);
+            }
             MAYBE(func_decl, ctx.get_statement_converter().convert_function_decl(func_id, ast::cast_to<ast::Function>(element), GenerateType::Normal, ebm::StatementRef{}));
             func_decl.attribute.is_user_defined(true);
             ebm::StatementBody func_decl_body;
@@ -1738,6 +1745,41 @@ namespace ebmgen {
         return {};
     }
 
+    expected<void> StatementConverter::declare_function_params(ebm::StatementRef func_id, const std::shared_ptr<ast::Function>& node) {
+        if (ctx.state().get_function_params(func_id)) {
+            return {};  // declared at a call that came before the body
+        }
+        std::vector<ebm::StatementRef> params;
+        params.reserve(node->parameters.size());
+        for (auto& param : node->parameters) {
+            EBMA_ADD_IDENTIFIER(param_name_ref, param->ident->ident);
+            EBMA_CONVERT_TYPE(param_type_ref, param->field_type);
+            EBM_DEFINE_PARAMETER(param_ref, param_name_ref, param_type_ref, false, func_id);
+            params.push_back(param_ref_def);
+            ctx.state().add_visited_node(param, param_ref_def);
+        }
+        ctx.state().set_function_params(func_id, std::move(params));
+        return {};
+    }
+
+    // Decides the id of a method at a call of it. The body is converted with its format, so that
+    // the fields that it uses are there, whatever the order of the formats is.
+    expected<void> StatementConverter::prepare_method_call(const std::shared_ptr<ast::Function>& node) {
+        auto parent = node->belong.lock();
+        if (!parent || node->ident->ident == "encode" || node->ident->ident == "decode" || ctx.state().is_visited(node)) {
+            return {};
+        }
+        EBMA_CONVERT_STATEMENT(parent_ref, parent);
+        if (ctx.state().is_visited(node)) {
+            return {};
+        }
+        // the format is being converted, and has not come to this method
+        MAYBE(func_id, ctx.repository().new_statement_id());
+        ctx.state().add_visited_node(node, func_id);
+        ctx.state().add_postponed_method(node);
+        return declare_function_params(func_id, node);
+    }
+
     expected<ebm::FunctionDecl> StatementConverter::convert_function_decl(ebm::StatementRef func_id, const std::shared_ptr<ast::Function>& node, GenerateType typ, ebm::StatementRef coder_input_ref) {
         ebm::FunctionDecl func_decl;
         if (auto parent = node->belong.lock()) {
@@ -1770,12 +1812,9 @@ namespace ebmgen {
         const auto _func = ctx.state().set_current_function_id(func_id, func_decl.return_type);
         const auto _mut = ctx.state().enter_function_has_modified_self();
         const auto _mut_decls = ctx.state().enter_mutated_decls();
-        for (auto& param : node->parameters) {
-            EBMA_ADD_IDENTIFIER(param_name_ref, param->ident->ident);
-            EBMA_CONVERT_TYPE(param_type_ref, param->field_type);
-            EBM_DEFINE_PARAMETER(param_ref, param_name_ref, param_type_ref, false, func_id);
-            append(func_decl.params, param_ref_def);
-            ctx.state().add_visited_node(param, param_ref_def);
+        MAYBE_VOID(declared, declare_function_params(func_id, node));
+        for (auto& param_ref : *ctx.state().get_function_params(func_id)) {
+            append(func_decl.params, param_ref);
         }
         EBMA_CONVERT_STATEMENT(fn_body, node->body);
         if (typ != GenerateType::Normal) {

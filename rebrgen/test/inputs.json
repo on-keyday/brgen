@@ -14738,5 +14738,69 @@
         "source": "$WORK_DIR/../example/smf.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "recursive_function_chain_one",
+        "binary": "$WORK_DIR/test/binary_data/recursive_function/chain_one.dat",
+        "format_name": "ChainSize",
+        "source": "$WORK_DIR/src/test/recursive_function.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "recursive_function_chain_limit",
+        "binary": "$WORK_DIR/test/binary_data/recursive_function/chain_limit.dat",
+        "format_name": "ChainSize",
+        "source": "$WORK_DIR/src/test/recursive_function.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "recursive_function_chain_over",
+        "binary": "$WORK_DIR/test/binary_data/recursive_function/chain_over.dat",
+        "format_name": "ChainSize",
+        "source": "$WORK_DIR/src/test/recursive_function.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "recursive_function_chain_short",
+        "binary": "$WORK_DIR/test/binary_data/recursive_function/chain_short.dat",
+        "format_name": "ChainSize",
+        "source": "$WORK_DIR/src/test/recursive_function.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "recursive_function_left_right_one",
+        "binary": "$WORK_DIR/test/binary_data/recursive_function/left_right_one.dat",
+        "format_name": "LeftRight",
+        "source": "$WORK_DIR/src/test/recursive_function.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "recursive_function_left_right_limit",
+        "binary": "$WORK_DIR/test/binary_data/recursive_function/left_right_limit.dat",
+        "format_name": "LeftRight",
+        "source": "$WORK_DIR/src/test/recursive_function.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "recursive_function_left_right_over",
+        "binary": "$WORK_DIR/test/binary_data/recursive_function/left_right_over.dat",
+        "format_name": "LeftRight",
+        "source": "$WORK_DIR/src/test/recursive_function.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "recursive_function_left_right_depth",
+        "binary": "$WORK_DIR/test/binary_data/recursive_function/left_right_depth.dat",
+        "format_name": "LeftRight",
+        "source": "$WORK_DIR/src/test/recursive_function.bgn",
+        "failure_case": false,
+        "hex": true
     }
 ]

@@ -1,0 +1,53 @@
+# A fn that calls itself: directly, and through the fn of another format
+input.endian = config.endian.big
+
+# the size of a chain, from a fn that follows it
+format Chain:
+    value :u8
+    if value == 255:
+        next :Chain
+    fn size() -> u32:
+        if value == 255:
+            return next.size() + 1
+        return 1
+
+format ChainSize:
+    chain :Chain
+    chain.size() <= 3
+    data :[chain.size()]u8
+
+# the two formats hold each other, and so do their fns
+format Left:
+    value :u8
+    if value == 255:
+        next :Right
+    fn size() -> u32:
+        if value == 255:
+            return next.size() + 1
+        return 1
+    fn depth(limit :u32) -> u32:
+        if limit == 0:
+            return 0
+        if value == 255:
+            return next.depth(limit - 1) + 1
+        return 0
+
+format Right:
+    kind :u8
+    if kind == 1:
+        inner :Left
+    fn size() -> u32:
+        if kind == 1:
+            return inner.size() + 1
+        return 1
+    fn depth(limit :u32) -> u32:
+        if limit == 0:
+            return 0
+        if kind == 1:
+            return inner.depth(limit - 1) + 1
+        return 0
+
+format LeftRight:
+    left :Left
+    left.size() <= 4
+    data :[left.depth(2)]u8
