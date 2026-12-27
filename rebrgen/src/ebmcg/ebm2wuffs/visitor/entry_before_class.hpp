@@ -225,6 +225,37 @@ namespace ebm2wuffs {
         return get_id(id->id);
     }
 
+    // The field that holds which member of a union decode took (ADR 0063):
+    // `this.tmp121` -> `this.case_of_tmp121`. 0 is none, k is the k-th member.
+    inline std::string union_case_name(std::string_view union_field) {
+        auto dot = union_field.rfind('.');
+        auto head = dot == std::string_view::npos ? std::string_view{} : union_field.substr(0, dot + 1);
+        auto name = dot == std::string_view::npos ? union_field : union_field.substr(dot + 1);
+        return std::format("{}case_of_{}", head, name);
+    }
+
+    // The member of a union that an INIT_CHECK names: k (1-based) in the
+    // members of the type of the union field.
+    inline std::optional<size_t> union_case_of(auto& c, const ebm::InitCheck& ic) {
+        auto union_type = c.template get_field<"body.type">(ic.target_field);
+        auto expect_type = c.template get_field<"body.type">(ic.expect_value);
+        if (!union_type || !expect_type) {
+            return std::nullopt;
+        }
+        auto members = c.template get_field<"body.struct_union_desc.variant_desc.members">(*union_type);
+        auto expect_struct = c.template get_field<"body.id">(*expect_type);
+        if (!members || !expect_struct) {
+            return std::nullopt;
+        }
+        for (size_t i = 0; i < members->container.size(); i++) {
+            auto member_struct = c.template get_field<"body.id">(members->container[i]);
+            if (member_struct && get_id(member_struct->id) == get_id(expect_struct->id)) {
+                return i + 1;
+            }
+        }
+        return std::nullopt;
+    }
+
     // The status of a kept vector longer than its array (ADR 0062).
     inline std::string kept_vector_status(std::string_view field, std::uint64_t limit) {
         return std::format("#{} is longer than the {} elements kept", field, limit);
@@ -2050,6 +2081,7 @@ DEFINE_VISITOR(entry_before) {
         CodeWriter w;
         fctx.config().in_coroutine = suffix == "?";
         fctx.config().pure_function.reset();
+        fctx.config().in_getter = fctx.func_decl.kind == ebm::FunctionKind::PROPERTY_GETTER;
         if (suffix.empty() && (fctx.func_decl.kind == ebm::FunctionKind::NORMAL || fctx.func_decl.kind == ebm::FunctionKind::METHOD)) {
             fctx.config().pure_function = std::string(fctx.identifier());
         }
@@ -2956,6 +2988,10 @@ DEFINE_VISITOR(entry_before) {
             CodeWriter fw;
             fw.writeln(fname, " : ", type.to_writer(), ",");
             fctx.config().struct_typed_fields[get_id(fctx.field_decl.parent_struct)].push_back(std::move(fw));
+            // Which member of a union decode took, for its getters (ADR 0063).
+            if (struct_members.size() > 0) {
+                return CODELINE(ebm2wuffs::union_case_name(fname), " : base.u8,  // the member of ", fname, " decode took: 0 is none, k is the k-th");
+            }
             return CodeWriter{};
         }
         // A floating point field is kept as its bits (make_float_type); say so
@@ -3633,6 +3669,36 @@ DEFINE_VISITOR(entry_before) {
             w.writeln("var ebm_rem : base.u64");
             w.writeln("var ebm_canread : base.bool");
         }
+        // No member of a union is taken yet (ADR 0063): an earlier decode of
+        // the same object may have taken one that this one does not.
+        // So is none of a union in a member of a union (`this.tmp746.Struct747`).
+        if (decode && !is_nil(fctx.func_decl.parent_format)) {
+            auto reset_cases = [&](auto&& self, ebm::StatementRef struct_ref, const std::string& path, size_t depth) -> void {
+                auto fields = fctx.get_field<"struct_decl.fields">(struct_ref);
+                if (!fields || depth > 16) {
+                    return;
+                }
+                for (auto& field : fields->container) {
+                    auto field_type = fctx.get_field<"field_decl.field_type">(field);
+                    if (!field_type || fctx.get_kind(*field_type) != ebm::TypeKind::STRUCT_UNION) {
+                        continue;
+                    }
+                    auto name = std::string(fctx.identifier(field));
+                    w.writeln(path, ".", ebm2wuffs::union_case_name(name), " = 0");
+                    auto members = fctx.get_field<"body.struct_union_desc.variant_desc.members">(*field_type);
+                    if (!members) {
+                        continue;
+                    }
+                    for (auto& member : members->container) {
+                        if (auto member_struct = fctx.get_field<"body.id">(member)) {
+                            auto member_ref = from_weak(*member_struct);
+                            self(self, member_ref, std::format("{}.{}.{}", path, name, fctx.identifier(member_ref)), depth + 1);
+                        }
+                    }
+                }
+            };
+            reset_cases(reset_cases, from_weak(fctx.func_decl.parent_format), "this", 0);
+        }
         return w;
     };
     config.variable_decl_custom = [&, is_subrange_var, is_runtime_state_decl](Context_Statement_VARIABLE_DECL& vctx) -> expected<Result> {
@@ -3807,6 +3873,102 @@ DEFINE_VISITOR(entry_before) {
             MAYBE(got, ictx.get_writer());
             return std::make_pair(std::move(got.get()), std::move(cond_res));
         };
+        // In a getter, a branch that reads a member of a union (its block
+        // starts with the union_get INIT_CHECK) is the member decode took:
+        // `this.case_of_<union> == k`, not its condition again, which may
+        // index what Wuffs cannot prove there and could not fail on (ADR 0063).
+        auto union_case_condition = [&](ebm::StatementRef then_block) -> expected<std::optional<std::string>> {
+            MAYBE(then_stmt, ictx.get(then_block));
+            auto block = then_stmt.body.block();
+            if (!block || block->container.empty()) {
+                return std::nullopt;
+            }
+            // A member of a union in a member of another one is read after a
+            // union_get of each, the outer first: all of them hold.
+            std::vector<std::string> cases;
+            for (auto& stmt_ref : block->container) {
+                MAYBE(stmt, ictx.get(stmt_ref));
+                auto ic = stmt.body.init_check();
+                if (!ic || ic->init_check_type != ebm::InitCheckType::union_get) {
+                    break;
+                }
+                auto k = ebm2wuffs::union_case_of(ictx, *ic);
+                if (!k) {
+                    return std::nullopt;
+                }
+                MAYBE(target, ictx.visit(ic->target_field));
+                cases.push_back(std::format("{} == {}", ebm2wuffs::union_case_name(target.to_string()), *k));
+            }
+            if (cases.empty()) {
+                return std::nullopt;
+            }
+            if (cases.size() == 1) {
+                return cases[0];
+            }
+            std::string joined;
+            for (auto& c : cases) {
+                if (!joined.empty()) {
+                    joined += " and ";
+                }
+                joined += std::format("({})", c);
+            }
+            return joined;
+        };
+        if (ictx.config().in_getter) {
+            std::vector<std::pair<ebm::ExpressionRef, ebm::StatementRef>> branches{{ictx.if_statement.condition.cond, ictx.if_statement.then_block}};
+            auto tail = ictx.if_statement.else_block;
+            while (!is_nil(tail) && ictx.get_kind(tail) == ebm::StatementKind::IF_STATEMENT) {
+                MAYBE(next_stmt, ictx.get(tail));
+                MAYBE(next_if, next_stmt.body.if_statement());
+                branches.emplace_back(next_if.condition.cond, next_if.then_block);
+                tail = next_if.else_block;
+            }
+            bool any = false;
+            std::vector<std::optional<std::string>> cases;
+            for (auto& b : branches) {
+                MAYBE(c, union_case_condition(b.second));
+                any = any || c.has_value();
+                cases.push_back(std::move(c));
+            }
+            if (any) {
+                CodeWriter w;
+                for (size_t i = 0; i < branches.size(); i++) {
+                    std::string cond;
+                    if (cases[i]) {
+                        cond = *cases[i];
+                    }
+                    else {
+                        auto add = ictx.add_writer();
+                        MAYBE(cond_res, ictx.visit(branches[i].first));
+                        MAYBE(got, ictx.get_writer());
+                        if (!got.get().empty()) {
+                            return unexpect_error("wuffs: a getter with a condition that needs statements before it, next to a member of a union");
+                        }
+                        cond = tidy_condition_brace(cond_res.to_string());
+                    }
+                    w.writeln(i == 0 ? "if " : " else if ", cond, " {");
+                    MAYBE(then_block, ictx.visit(branches[i].second));
+                    {
+                        auto scope = w.indent_scope();
+                        w.write(then_block.to_writer());
+                    }
+                    w.write("}");
+                }
+                if (!is_nil(tail)) {
+                    MAYBE(rest, ictx.visit(tail));
+                    w.writeln(" else {");
+                    {
+                        auto scope = w.indent_scope();
+                        w.write(rest.to_writer());
+                    }
+                    w.writeln("}");
+                }
+                else {
+                    w.writeln("");
+                }
+                return w;
+            }
+        }
         std::vector<std::pair<ebm::ExpressionRef, ebm::StatementRef>> chain{{ictx.if_statement.condition.cond, ictx.if_statement.then_block}};
         std::optional<ebm::StatementRef> nested;
         for (auto els = ictx.if_statement.else_block; !is_nil(els) && ictx.get_kind(els) == ebm::StatementKind::IF_STATEMENT;) {
@@ -3932,8 +4094,17 @@ DEFINE_VISITOR(entry_before) {
 
     // === Init check ===
     // Wuffs zero-initializes struct fields, so init bookkeeping is a no-op.
+    // Decode records which member of a union it takes (ADR 0063): a getter
+    // looks at that instead of the condition of the branch again
+    // (if_statement_custom).
     config.init_check_visitor = [&](Context_Statement_INIT_CHECK& ictx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
+        if (ictx.init_check.init_check_type == ebm::InitCheckType::union_init_decode) {
+            if (auto k = ebm2wuffs::union_case_of(ictx, ictx.init_check)) {
+                MAYBE(target, ictx.visit(ictx.init_check.target_field));
+                return CODELINE(ebm2wuffs::union_case_name(target.to_string()), " = ", std::to_string(*k));
+            }
+        }
         return CodeWriter{};
     };
 

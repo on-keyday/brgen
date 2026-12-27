@@ -80,6 +80,9 @@ bool in_const_value = false;
 // written, if one is: an index computed in it is refused (ADR 0063). See
 // index_access_custom.
 std::optional<std::string> pure_function;
+// Set while writing a property getter: a branch that reads a member of a
+// union looks at the member decode took (ADR 0063). See if_statement_custom.
+bool in_getter = false;
 // Set while writing the body of a coroutine (`?` func), which can return a
 // status from anywhere. See index_access_custom.
 bool in_coroutine = false;
