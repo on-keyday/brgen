@@ -169,8 +169,8 @@ DEFINE_VISITOR(entry_before) {
 
     // An optional is a pointer, and the value it points at is often a
     // conversion result rather than an lvalue, which `&` cannot take. The
-    // generic prelude helper takes the value as a parameter instead, and Hike's
-    // escape analysis promotes it to the heap.
+    // generic prelude helper takes the value as a parameter instead, and puts it
+    // on the heap.
     //
     // A composite literal is the exception: `&T{...}` is addressable in Hike,
     // and the helper is not usable there because hikec's emitter mis-types a
@@ -254,13 +254,34 @@ DEFINE_VISITOR(entry_before) {
         return w;
     };
 
+    // `same = first`: hikec takes any name that ends with `First` for a bare `First`, a different one
+    // each time if there are several.
+    config.identifier_custom = [](Context_Expression_IDENTIFIER& ictx) -> expected<Result> {
+        if (!ictx.config().is_enum_value) {
+            return pass;
+        }
+        auto member = ictx.get_field<"enum_member_decl">(from_weak(ictx.id));
+        if (!member) {
+            return pass;
+        }
+        auto name = ictx.identifier(member->enum_decl) + "_" + ictx.identifier(ictx.id);
+        if (auto decl = ictx.get_field<"enum_decl">(from_weak(member->enum_decl)); decl && !is_nil(decl->base_type)) {
+            MAYBE(base, ictx.visit(decl->base_type));
+            return CODE(base.to_writer(), "(", name, ")");
+        }
+        return CODE("int(", name, ")");
+    };
+
     config.enum_member_decl_visitor = [&](Context_Statement_ENUM_MEMBER_DECL& mctx) -> expected<Result> {
         auto enum_name = mctx.identifier(mctx.enum_member_decl.enum_decl);
         auto member_name = mctx.identifier();
         if (is_nil(mctx.enum_member_decl.value)) {
             return CODELINE("var ", enum_name, "_", member_name, " ", enum_name, " = ", enum_name, "(0)");
         }
-        MAYBE(value_expr, mctx.visit(mctx.enum_member_decl.value));
+        mctx.config().is_enum_value = true;
+        auto value = mctx.visit(mctx.enum_member_decl.value);
+        mctx.config().is_enum_value = false;
+        MAYBE(value_expr, value);
         return CODELINE("var ", enum_name, "_", member_name, " ", enum_name, " = ", enum_name, "(", value_expr.to_writer(), ")");
     };
 

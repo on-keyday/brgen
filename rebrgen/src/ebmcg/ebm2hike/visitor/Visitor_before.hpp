@@ -10,3 +10,4 @@
 
 // a floating point field is converted from or to its bits
 bool use_float_bits_helpers = false;
+bool is_enum_value = false;  // while the value of an enum member is written
