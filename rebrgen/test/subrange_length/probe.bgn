@@ -1,0 +1,38 @@
+# The length of a subrange when it is written. run.py makes an object with all fields 0,
+# sets one length and encodes: the bytes written into the subrange must be as many as the
+# length says, or the encode fails.
+input.endian = config.endian.big
+
+format One:
+    n :u8
+    x :Inner(input = input.subrange(n))
+    tail :u8
+
+format Inner:
+    a :u16
+
+# a subrange in a subrange: the length of the outer one, and of the inner one (the length is
+# the first field, also of the object: the driver of LLVM sets the first byte)
+format Outer:
+    n :u8
+    m :Fixed(input = input.subrange(n))
+    tail :u8
+
+format Fixed:
+    y :Inner(input = input.subrange(2))
+    w :u8
+
+format Nested:
+    m :Variable(input = input.subrange(4))
+    tail :u8
+
+format Variable:
+    n :u8
+    y :Inner(input = input.subrange(n))
+    w :u8
+
+# no element is there: only the length 0 is right
+format Items:
+    n :u8
+    xs :[..]Inner(input = input.subrange(n))
+    tail :u8
