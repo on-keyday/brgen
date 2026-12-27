@@ -73,6 +73,27 @@ def run(lang, d, code):
     return json.loads(r.stdout) if r.returncode == 0 else r.stderr
 
 
+def check_native_float_cast(lang, tool, d):
+    """f32(x) の範囲の検査を外す設定も、読む順は同じ。"""
+    body = "format Cast:\n    d :f64\n    s :f32\n    s == f32(d)\n    h :f16\n    h == f16(d)\n"
+    name, flag = f"config.{lang}.native_float_cast", "--native-float-cast"
+    code = {
+        "ts": "import * as m from './gen.ts';\nlet s = 'ok';\ntry { m.decodeCastExact(Buffer.from('@', 'hex')); } catch (e) { s = (e as Error).message; }\nconsole.log(JSON.stringify(s));\n",
+        "go": 'package main\nimport ("encoding/hex"; "encoding/json"; "os")\nfunc main() {\n\tb, _ := hex.DecodeString("@")\n\tvar v Cast\n\ts := "ok"\n\tif _, err := v.Decode(b); err != nil { s = err.Error() }\n\tjson.NewEncoder(os.Stdout).Encode(s)\n}\n',
+    }[lang].replace("@", "7e37e43c8800759c" + "7f800000" + "7c00")  # 1e300 と無限大
+    problems = []
+    for label, text, flags, checked in (("default", body, [], True), ("flag", body, [flag], False), ("true", f"{name} = true\n{body}", [], False), ("false over the flag", f"{name} = false\n{body}", [flag], True)):
+        _, out, err = generate(tool, d, text, *flags)
+        (d / f"gen.{lang}").write_text(out, encoding="utf-8")
+        (d / f"main.{lang}").write_text(code, encoding="utf-8")
+        (d / "go.mod").write_text("module opt\n\ngo 1.21\n", encoding="utf-8")
+        r = subprocess.run(["node", "main.ts"] if lang == "ts" else ["go", "run", "gen.go", "main.go"], cwd=d, capture_output=True, text=True, encoding="utf-8")
+        got = json.loads(r.stdout) if r.returncode == 0 else r.stderr
+        if ("d does not fit in f32" not in got) if checked else got != "ok":
+            problems.append(f"native_float_cast, {label}: {got} {err}")
+    return problems
+
+
 def main():
     lang, tool = sys.argv[1], pathlib.Path(sys.argv[2]).resolve()
     key = f"config.{lang}.no_encode_range_check"
@@ -105,6 +126,7 @@ def main():
         code, out, err = generate(tool, d, 'sub ::= config.import("sub.bgn")\nformat Main:\n    s :sub.Sub\n')
         if code or "does not fit in" not in out or "in an imported file has no effect" not in err:
             problems.append(f"imported: exit {code}, {err!r}")
+        problems += check_native_float_cast(lang, tool, d)
     if problems:
         sys.exit("\n".join(problems))
 

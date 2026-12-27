@@ -348,8 +348,11 @@ import した file の format にも効く。import した file に書いた物�
   外れない。Go は添字と同じく、式の前に確かめる (`check_reads`)。TS は `floatToInt()` が投げる。
   fn の中は、TS は RangeError、Go はまだ確かめない (失敗しうる fn の仕組みを待つ)。
 
-- 浮動小数への変換 (`f32(x)`) は数の変換で、近い方 (真ん中は偶数) に 1 度だけ丸める。範囲を超える値の
-  扱いは決まっていない。f16 への変換は断り、f64 → f32 は Go では無限大、TS では断る。
+- 浮動小数への変換 (`f32(x)`) は数の変換で、近い方 (真ん中は偶数) に 1 度だけ丸める。有限の
+  値が無限大に丸まる時は decode / encode の失敗 (ADR 0058)。最大値に丸まる値と、無限大、NaN は失敗でない。
+  `config.<lang>.native_float_cast` / `--native-float-cast` で検査と
+  自分で丸める補助が外れ、有限の値も無限大になる (f16(x) は f32 に丸めるだけ)。
+  fn の中は、整数への変換と同じく TS だけが投げる。
 
 試験は `test/values_test.py` (`floats`、`float_arithmetic`、`float_conversion`)、`test/width_test.py`、`test/no_range_check_test.py`。
 

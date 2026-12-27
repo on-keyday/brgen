@@ -87,6 +87,30 @@ namespace brgen::nast::backend::codec {
         return bits;
     }
 
+    // 浮動小数の型 to への変換で、有限の値が無限大に丸まりうるか。整数で届くのは f16 だけ。
+    inline bool narrows_float(Arena& a, SideTables& tables, Node<Expr> value, Node<Type> to) {
+        auto bits = float_bits(a, to);
+        if (bits == 0) {
+            return false;
+        }
+        if (auto have = float_bits(a, value.ref(a)->type)) {
+            return bits < have;
+        }
+        if (bits != 16) {
+            return false;
+        }
+        if (auto n = const_int(a, tables, strip_paren(a, value))) {
+            return n->magnitude >= 65520;
+        }
+        auto it = value.ref(a)->type ? strip_wrappers(a, value.ref(a)->type).as_any<IntType>() : Node<IntType>{};
+        return !it || it.ref(a)->bit_size - it.ref(a)->is_signed >= 16;
+    }
+
+    // 無限大に丸まる最小の値。
+    constexpr std::string_view float_end(std::size_t bits) {
+        return bits == 16 ? "65520" : "3.4028235677973366e38";
+    }
+
     template <class Derived>
     struct Walker {
         Arena& a;
@@ -143,6 +167,8 @@ namespace brgen::nast::backend::codec {
 
         // 値が field の幅に入るかの検査を出さない (backend/range_check.hpp)
         bool no_range_check = false;
+        // f32(x) / f16(x) で有限の値が範囲を超えるかの検査を出さない (同上)
+        bool native_float_cast = false;
 
         Walker(Arena& a, SideTables& t)
             : a(a), tables(t), lc{a, t} {}
@@ -381,9 +407,18 @@ namespace brgen::nast::backend::codec {
                 return check_division(op, as.ref(a)->assignee, as.ref(a)->value, as.ref(a)->assignee.ref(a)->type, skip);
             }
             if (auto e = n.as_any<Expr>(); r && e) {
+                Node<Expr> ok;
                 if (auto conv = float_to_int(e)) {
-                    auto ok = d().float_fits(conv->value, conv->to);
-                    return ok ? d().emit_statement(b.assert_(either(skip, ok))) : r;
+                    ok = d().float_fits(conv->value, conv->to);
+                }
+                else if (auto c = e.as_any<Cast>(); c && !native_float_cast && c.ref(a)->arguments.ref(a)->arguments.size() == 1) {
+                    auto value = c.ref(a)->arguments.ref(a)->arguments[0].ref(a)->value;
+                    if (narrows_float(a, tables, value, c.ref(a)->type)) {
+                        ok = d().float_fits(value, c.ref(a)->type);
+                    }
+                }
+                if (ok) {
+                    return d().emit_statement(b.assert_(either(skip, ok)));
                 }
             }
             auto ix = n.as_any<Index>();

@@ -31,8 +31,33 @@ format FromWide:
     single :f32
     single == f32(n)
 
-# Not decided: a value out of the range of f16.
+# A finite value that would become an infinity is a failure. An infinity and a NaN are converted.
 format ToHalf:
     s :f32
     h :f16
-    h == f16(s)
+    s != s || h == f16(s)
+
+format WideToHalf:
+    d :f64
+    h :f16
+    h == f16(d)
+
+format ToSingle:
+    d :f64
+    s :f32
+    d != d || s == f32(d)
+
+format IntToHalf:
+    k :u8
+    n :i32
+    h :f16
+    k == 1 || h == f16(n)
+
+format SmallToHalf:
+    n :u16
+    h :f16
+    h == f16(n)
+
+format TooLargeConst:
+    h :f16
+    h == f16(65520)

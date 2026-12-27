@@ -71,11 +71,13 @@ struct GoConfig {
     // 分岐の中の field の持ち方の既定 (.bgn の config.go.union が勝つ)。
     std::string_view union_mode = "interface";
     bool no_encode_range_check = false;
+    bool native_float_cast = false;
 
     void bind(futils::cmdline::option::Context& ctx) {
         ctx.VarString<true>(&package, "package", "package name of the generated file", "NAME");
         ctx.VarString<true>(&union_mode, "union", "how to hold the fields inside a branch when config.go.union does not say: interface or noheap", "MODE");
         ctx.VarBool(&no_encode_range_check, "no-encode-range-check", "do not check that an integer fits its field before encode writes it (faster; a value that does not fit loses its upper bits) when config.go.no_encode_range_check does not say");
+        ctx.VarBool(&native_float_cast, "native-float-cast", "convert with f32(x) and f16(x) the way the language does (faster; a finite value that is too large gives an infinity and does not fail, and f16(x) is only rounded to f32) when config.go.native_float_cast does not say");
         ctx.VarString<true>(&test_output, "test-output", "also write the test blocks of the input as a Go test (name it *_test.go)", "FILE");
     }
 
@@ -440,7 +442,8 @@ namespace {
         const UnionTables* unions = nullptr;
         std::map<std::uint32_t, std::string> arm_vars;
         std::set<std::uint32_t> present_checks;  // 値が持つ腕を見る available() (present_text)
-        std::map<std::uint32_t, Node<IntType>> fit_checks;  // 整数にできる値かを見る available() (fits_text)
+        bool native_float_cast = false;  // backend/range_check.hpp
+        std::map<std::uint32_t, Node<Type>> fit_checks;  // 変換できる値かを見る available() (fits_text)
 
         const Place* place_of(NodeAny f) const {
             if (!f || !unions) {
@@ -482,7 +485,7 @@ namespace {
         }
 
         expected<std::string> present_text(Node<Expr> e);
-        expected<std::string> fits_text(Node<Expr> value, Node<IntType> to);
+        expected<std::string> fits_text(Node<Expr> value, Node<Type> to);
 
         // エラーを返す文。Append と encodedSize は値も返す。
         std::string fail(std::string_view err) const {
@@ -770,8 +773,18 @@ namespace {
     }
 
     // 浮動小数の値が、0 の方向に丸めて to に入るか。NaN はどの比較も偽になる。
-    expected<std::string> GoPrinter::fits_text(Node<Expr> value, Node<IntType> to) {
+    // to が浮動小数なら、有限の値が無限大に丸まらないか。無限大と NaN は入る。
+    expected<std::string> GoPrinter::fits_text(Node<Expr> value, Node<Type> want) {
         MAYBE(v, sub(value, precedence::operand_need<GoPrec>(BinaryOp::grater, precedence::Side::left)));
+        if (auto bits = backend::codec::float_bits(a, want)) {
+            auto end = backend::codec::float_end(bits);
+            if (backend::codec::float_bits(a, value.ref(a)->type) == 0) {
+                auto t = int_type_of(a, value.ref(a)->type);
+                return t && t.ref(a)->is_signed ? std::format("({} < {} && {} > -{})", v, end, v, end) : std::format("({} < {})", v, end);
+            }
+            return std::format("({} < {} && {} > -{} || {} != {} || math.IsInf(float64({}), 0))", v, end, v, end, v, v, v);
+        }
+        auto to = strip_wrappers(a, want).as_any<IntType>();
         const std::size_t digits = backend::codec::float_bits(a, value.ref(a)->type) == 64 ? 53 : 24;
         const bool sign = to.ref(a)->is_signed;
         const std::size_t bits = to.ref(a)->bit_size - sign;
@@ -1085,7 +1098,18 @@ namespace {
                 return "(" + v + " != 0)";
             }
             if (backend::codec::float_bits(a, c.ref(a)->type) == 16 && backend::codec::float_bits(a, value.ref(a)->type) != 16) {
-                return unexpect_loc_error(e, "conversion to f16 of a value that may not fit");
+                // f16 は float32 で持つので、f16 の値へ自分で丸める。近い方 (真ん中は偶数)、65520 から先は無限大。
+                if (native_float_cast) {
+                    return "float32(" + v + ")";
+                }
+                if (auto n = const_int(a, tables, strip_paren(a, value)); n && n->magnitude >= 65520) {
+                    return unexpect_loc_error(value, "{} does not fit in f16", n->text());
+                }
+                return "func(x float64) float32 { "
+                       "if x != x || math.IsInf(x, 0) { return float32(x) }; "
+                       "if x >= 65520 || x <= -65520 { return float32(math.Copysign(math.Inf(1), x)) }; "
+                       "e := math.Ilogb(x); if e < -14 { e = -14 }; "
+                       "return float32(math.Ldexp(math.RoundToEven(math.Ldexp(x, 10-e)), e-10)) }(float64(" + v + "))";
             }
             if (to == "bool" && have.starts_with("float")) {
                 return unexpect_loc_error(e, "conversion of a floating point value to bool");
@@ -1415,9 +1439,9 @@ namespace {
                 last = strip_paren(a, either.ref(a)->right);
             }
             if (auto it = fit_checks.find(last.id()); it != fit_checks.end()) {
-                auto to = it->second.ref(a);
-                what = std::format("errors.New({})", go_string(std::format("{} does not fit in {}{}", names.in_text(unparse_node(a, last.as_any<Available>().ref(a)->target)),
-                                                                           to->is_signed ? "i" : "u", to->bit_size)));
+                auto to = strip_wrappers(a, it->second).as_any<IntType>();
+                auto kind = to ? std::format("{}{}", to.ref(a)->is_signed ? "i" : "u", to.ref(a)->bit_size) : std::format("f{}", backend::codec::float_bits(a, it->second));
+                what = std::format("errors.New({})", go_string(std::format("{} does not fit in {}", names.in_text(unparse_node(a, last.as_any<Available>().ref(a)->target)), kind)));
             }
             w.writeln("if !(", c, ") {");
             {
@@ -2006,7 +2030,7 @@ namespace {
             return av;
         }
 
-        Node<Expr> float_fits(Node<Expr> value, Node<IntType> to) {
+        Node<Expr> float_fits(Node<Expr> value, Node<Type> to) {
             auto av = a.make<Available>(value.ref(a).loc());
             av->target = value;
             av->type = builder(value).bool_type();
@@ -4182,8 +4206,8 @@ namespace {
         }
     }
 
-    expected<Emitted> emit_format(Arena& a, SideTables& tables, Node<Format> fmt, const LocalNames::Set& globals, const UnionTables& unions, bool no_range_check) {
-        GoPrinter p{.a = a, .tables = tables, .lc = lowering::Context{a, tables}, .self_format = fmt, .unions = &unions};
+    expected<Emitted> emit_format(Arena& a, SideTables& tables, Node<Format> fmt, const LocalNames::Set& globals, const UnionTables& unions, bool no_range_check, bool native_float_cast) {
+        GoPrinter p{.a = a, .tables = tables, .lc = lowering::Context{a, tables}, .self_format = fmt, .unions = &unions, .native_float_cast = native_float_cast};
         auto* state = tables.table<FormatState>().get(fmt);
         Node<Function> custom_decode = state && state->decode_kind == FormatKind::custom ? state->decode_custom : nullref;
         Node<Function> custom_encode = state && state->encode_kind == FormatKind::custom ? state->encode_custom : nullref;
@@ -4230,6 +4254,7 @@ namespace {
             p.arm_vars.clear();
             GoCodec g{p, w, mode};
             g.no_range_check = no_range_check;
+            g.native_float_cast = native_float_cast;
             if (needs_position(tables, fmt, decode)) {
                 if (mode == Mode::reader) {
                     g.pos = place = p.names.of(derived_name("pos", fmt));
@@ -4395,8 +4420,8 @@ namespace {
     // トップレベルの fn を Go の関数にする。読み書きの無い、失敗しない fn だけ
     // (docs/size_and_lowering.md)。
     // owner があれば、その format のメソッド (`func (t *Owner) name(...)`)。
-    expected<Emitted> emit_function(Arena& a, SideTables& tables, Node<Function> fn, const LocalNames::Set& globals, const UnionTables& unions, Node<Format> owner = {}) {
-        GoPrinter p{.a = a, .tables = tables, .lc = lowering::Context{a, tables}, .unions = &unions};
+    expected<Emitted> emit_function(Arena& a, SideTables& tables, Node<Function> fn, const LocalNames::Set& globals, const UnionTables& unions, bool native_float_cast, Node<Format> owner = {}) {
+        GoPrinter p{.a = a, .tables = tables, .lc = lowering::Context{a, tables}, .unions = &unions, .native_float_cast = native_float_cast};
         auto r = fn.ref(a);
         if (owner) {
             MAYBE_VOID(ok, check_method(a, tables, fn));
@@ -4524,6 +4549,7 @@ NAST_BACKEND_ENTRY(GoConfig) {
             std::optional<Emitted> unused = {};
         };
         bool no_range_check = false;  // 下で、modules を集めてから決める
+        bool native_float_cast = false;
         std::vector<Decl> decls;
         auto globals = module_names(a, [&](Node<Function> fn) { return fn_name(a, fn); }, local_name);
         UnionTables unions;
@@ -4557,7 +4583,7 @@ NAST_BACKEND_ENTRY(GoConfig) {
                         continue;
                     }
                     Decl d{.name = key, .is_fn = true};
-                    if (auto r = emit_function(a, tables, fn, globals, unions)) {
+                    if (auto r = emit_function(a, tables, fn, globals, unions, native_float_cast)) {
                         d.out = std::move(*r);
                     }
                     else {
@@ -4578,7 +4604,7 @@ NAST_BACKEND_ENTRY(GoConfig) {
                         continue;
                     }
                     Decl d{.name = key, .is_fn = true};
-                    if (auto r = emit_function(a, tables, fn, globals, unions, owner)) {
+                    if (auto r = emit_function(a, tables, fn, globals, unions, native_float_cast, owner)) {
                         d.out = std::move(*r);
                     }
                     else {
@@ -4637,7 +4663,7 @@ NAST_BACKEND_ENTRY(GoConfig) {
                 }
                 Decl d{.name = decl_name(name), .at = at(s)};
                 if (f) {
-                    auto r = emit_format(a, tables, f, globals, unions, no_range_check);
+                    auto r = emit_format(a, tables, f, globals, unions, no_range_check, native_float_cast);
                     if (r) {
                         d.out = std::move(*r);
                     }
@@ -4686,8 +4712,10 @@ NAST_BACKEND_ENTRY(GoConfig) {
             return unexpect_loc_error(n, "unknown value \"{}\" for --union; use \"interface\" or \"noheap\"", flag);
         }
         std::vector<std::string> ignored;
-        MAYBE(range_opt_out, no_encode_range_check(a, modules, "config.go.no_encode_range_check", c.lang_config().no_encode_range_check, ignored));
+        MAYBE(range_opt_out, check_setting(a, modules, "config.go.no_encode_range_check", c.lang_config().no_encode_range_check, ignored));
         no_range_check = range_opt_out;
+        MAYBE(float_opt_out, check_setting(a, modules, "config.go.native_float_cast", c.lang_config().native_float_cast, ignored));
+        native_float_cast = float_opt_out;
         for (auto& msg : ignored) {
             report(msg);
         }
@@ -4772,7 +4800,7 @@ NAST_BACKEND_ENTRY(GoConfig) {
             }
             // `TypeA ::= u16(1)` のような型つきの定数。定数どうしの参照が自分へ
             // 戻るものは Go で初期化できない。
-            GoPrinter p{.a = a, .tables = tables, .lc = lowering::Context{a, tables}};
+            GoPrinter p{.a = a, .tables = tables, .lc = lowering::Context{a, tables}, .native_float_cast = native_float_cast};
             if (auto* v = tables.table<ConstantValue>().get(def.ref(a)->value); v && v->kind == EvalKind::string) {
                 std::string bytes;
                 if (futils::base64::decode(v->string, bytes)) {
@@ -5033,7 +5061,7 @@ NAST_BACKEND_ENTRY(GoConfig) {
                 if (!futils::base64::decode(name.ref(a)->binary_value, text)) {
                     return unexpect_loc_error(t, "test name that cannot be decoded");
                 }
-                GoPrinter p{.a = a, .tables = tables, .lc = lowering::Context{a, tables}, .test = &info, .unions = &unions};
+                GoPrinter p{.a = a, .tables = tables, .lc = lowering::Context{a, tables}, .test = &info, .unions = &unions, .native_float_cast = native_float_cast};
                 p.names.begin(globals, t.ref(a)->body);
                 CodeWriter w;
                 std::string why;

@@ -69,10 +69,12 @@ struct TsConfig {
     bool use_bigint = false;
     bool unictest_compat = false;
     bool no_encode_range_check = false;
+    bool native_float_cast = false;
 
     void bind(futils::cmdline::option::Context& ctx) {
         ctx.VarBool(&use_bigint, "use-bigint", "hold integers wider than 32 bits as bigint (otherwise number, which fails above 2^53-1)");
         ctx.VarBool(&no_encode_range_check, "no-encode-range-check", "do not check that an integer fits its field before encode writes it (faster; a value that does not fit loses its upper bits) when config.ts.no_encode_range_check does not say");
+        ctx.VarBool(&native_float_cast, "native-float-cast", "convert with f32(x) and f16(x) the way the language does (faster; a finite value that is too large gives an infinity and does not fail, and f16(x) is only rounded to f32) when config.ts.native_float_cast does not say");
         ctx.VarBool(&unictest_compat, "unictest-compat", "also export X_decode / X_encode taking {view, offset} (the unictest harness of ebm2ts)");
     }
 };
@@ -144,7 +146,7 @@ namespace {
         static const LocalNames::Set helpers = {
             "DecodeError", "EncodeError", "Reader", "Writer", "Counter", "nativeLittle", "reader", "writer",
             "need", "room", "sameBytes", "findBytes", "xorBytes", "appendByte", "toNumber", "safeInt",
-            "present", "checkKind", "floatView", "f16FromBits", "f16ToBits", "floatToInt", "intToF32"};
+            "present", "checkKind", "floatView", "f16FromBits", "f16ToBits", "floatToInt", "intToF32", "fitsFloat"};
         return helpers;
     }
 
@@ -464,6 +466,8 @@ namespace {
         bool* used_f16 = nullptr;
         bool* used_float_to_int = nullptr;
         bool* used_int_to_f32 = nullptr;
+        bool* used_narrow = nullptr;
+        bool native_float_cast = false;  // backend/range_check.hpp
         bool* used_check_kind = nullptr;
         // 分岐の中の field の置き場所。
         const UnionTables* unions = nullptr;
@@ -1472,8 +1476,29 @@ namespace {
             if (auto bits = backend::codec::float_bits(a, cast_type)) {
                 // 数の変換。近い方に丸める。
                 auto have = backend::codec::float_bits(a, value.ref(a)->type);
-                if (have ? bits < have : bits == 16 || !v.r.is_int()) {
-                    return unexpect_loc_error(e, "conversion to f{} of a value that may not fit", bits);
+                if (!have && !v.r.is_int()) {
+                    return unexpect_loc_error(e, "conversion to f{} of a value that is not a number", bits);
+                }
+                if (native_float_cast && (bits != 64 || !have) && have != bits) {
+                    auto text = have ? v.text : v.r.k == Repr::K::big ? std::format("Number({})", v.text) : to_num(v);
+                    return Val{bits == 64 ? "(" + text + ")" : "Math.fround(" + text + ")", Repr{}};
+                }
+                if (bits == 16 ? have != 16 : bits < have) {
+                    if (auto n = const_int(a, tables, strip_paren(a, value)); n && n->magnitude >= 65520) {
+                        return unexpect_loc_error(value, "{} does not fit in f16", n->text());
+                    }
+                    auto text = have ? v.text : v.r.k == Repr::K::big ? std::format("Number({})", v.text) : to_num(v);
+                    if (backend::codec::narrows_float(a, tables, value, cast_type)) {
+                        if (used_narrow) {
+                            *used_narrow = true;
+                        }
+                        text = std::format("fitsFloat({}, {}, {}, {}, {})", text, backend::codec::float_end(bits), js_string(where ? where() : ""),
+                                           js_string(std::format("{} does not fit in f{}", names.in_text(unparse_node(a, value)), bits)), in_function ? "RangeError" : error_class());
+                    }
+                    if (bits == 16 && used_f16) {
+                        *used_f16 = true;
+                    }
+                    return Val{(bits == 16 ? "f16FromBits(f16ToBits(" + text + "))" : "Math.fround(" + text + ")"), Repr{}};
                 }
                 if (have) {
                     return Val{v.text, Repr{}, v.top, v.unary};
@@ -2130,8 +2155,8 @@ namespace {
         // ---- Walker の既定の無い口 ----
 
         // 式の中の present() が、無ければ投げる。
-        Node<Expr> float_fits(Node<Expr>, Node<IntType>) {
-            return nullref;  // floatToInt() が投げる
+        Node<Expr> float_fits(Node<Expr>, Node<Type>) {
+            return nullref;  // floatToInt() / fitsFloat() が投げる
         }
 
         Node<Expr> member_is_present(Node<Expr>) {
@@ -3741,6 +3766,8 @@ namespace {
         bool f16 = false;
         bool float_to_int = false;
         bool int_to_f32 = false;
+        bool narrow = false;
+        bool native_float_cast = false;  // 印でなく設定
         bool check_kind = false;
         UnionTables unions;
     };
@@ -3878,7 +3905,7 @@ namespace {
     }
 
     expected<Emitted> emit_format(Arena& a, SideTables& tables, Node<Format> fmt, const TsConfig& conf, Helpers& used, const LocalNames::Set& globals, bool no_range_check) {
-        TsPrinter p{.a = a, .tables = tables, .lc = lowering::Context{a, tables}, .use_bigint = conf.use_bigint, .used_to_number = &used.to_number, .used_safe_int = &used.safe_int, .used_present = &used.present, .used_f16 = &used.f16, .used_float_to_int = &used.float_to_int, .used_int_to_f32 = &used.int_to_f32, .used_check_kind = &used.check_kind, .unions = &used.unions, .self_format = fmt};
+        TsPrinter p{.a = a, .tables = tables, .lc = lowering::Context{a, tables}, .use_bigint = conf.use_bigint, .used_to_number = &used.to_number, .used_safe_int = &used.safe_int, .used_present = &used.present, .used_f16 = &used.f16, .used_float_to_int = &used.float_to_int, .used_int_to_f32 = &used.int_to_f32, .used_narrow = &used.narrow, .native_float_cast = used.native_float_cast, .used_check_kind = &used.check_kind, .unions = &used.unions, .self_format = fmt};
         auto* state = tables.table<FormatState>().get(fmt);
         Node<Function> custom_decode = state && state->decode_kind == FormatKind::custom ? state->decode_custom : nullref;
         Node<Function> custom_encode = state && state->encode_kind == FormatKind::custom ? state->encode_custom : nullref;
@@ -4056,7 +4083,7 @@ namespace {
     // owner があれば、その format のメソッド。export しない function `X_name(v: X, ...)`
     // (案 A)。値を読むだけのもの (check_method)。
     expected<Emitted> emit_function(Arena& a, SideTables& tables, Node<Function> fn, const TsConfig& conf, Helpers& used, const LocalNames::Set& globals, Node<Format> owner = {}) {
-        TsPrinter p{.a = a, .tables = tables, .lc = lowering::Context{a, tables}, .use_bigint = conf.use_bigint, .used_to_number = &used.to_number, .used_safe_int = &used.safe_int, .used_present = &used.present, .used_f16 = &used.f16, .used_float_to_int = &used.float_to_int, .used_int_to_f32 = &used.int_to_f32, .used_check_kind = &used.check_kind, .unions = &used.unions};
+        TsPrinter p{.a = a, .tables = tables, .lc = lowering::Context{a, tables}, .use_bigint = conf.use_bigint, .used_to_number = &used.to_number, .used_safe_int = &used.safe_int, .used_present = &used.present, .used_f16 = &used.f16, .used_float_to_int = &used.float_to_int, .used_int_to_f32 = &used.int_to_f32, .used_narrow = &used.narrow, .native_float_cast = used.native_float_cast, .used_check_kind = &used.check_kind, .unions = &used.unions};
         auto name = owner ? method_name(a, tables, fn, owner) : fn_name(a, fn);
         p.where = [name] { return name; };
         std::string params;
@@ -4337,6 +4364,15 @@ function intToF32(value: bigint): number {
 }
 )";
 
+    constexpr std::string_view fits_float_helper = R"(
+function fitsFloat(value: number, end: number, where: string, message: string, kind: typeof RangeError | typeof DecodeError | typeof EncodeError): number {
+    if (Number.isFinite(value) && Math.abs(value) >= end) {
+        throw kind === RangeError ? new RangeError(`${where}: ${message}`) : new (kind as typeof DecodeError)(where, message);
+    }
+    return value;
+}
+)";
+
     constexpr std::string_view check_kind_helper = R"(
 function checkKind(got: string | null | undefined, want: string | null, field: string, key: string): void {
     if (got !== want) {
@@ -4546,8 +4582,10 @@ NAST_BACKEND_ENTRY(TsConfig) {
             }
         });
         std::vector<std::string> ignored;
-        MAYBE(range_opt_out, no_encode_range_check(a, modules, "config.ts.no_encode_range_check", conf.no_encode_range_check, ignored));
+        MAYBE(range_opt_out, check_setting(a, modules, "config.ts.no_encode_range_check", conf.no_encode_range_check, ignored));
         no_range_check = range_opt_out;
+        MAYBE(float_opt_out, check_setting(a, modules, "config.ts.native_float_cast", conf.native_float_cast, ignored));
+        used.native_float_cast = float_opt_out;
         for (auto& msg : ignored) {
             report(msg);
         }
@@ -4689,7 +4727,7 @@ NAST_BACKEND_ENTRY(TsConfig) {
                     }
                     continue;
                 }
-                TsPrinter p{.a = a, .tables = tables, .lc = lowering::Context{a, tables}, .use_bigint = conf.use_bigint, .used_to_number = &used.to_number, .used_safe_int = &used.safe_int, .used_present = &used.present, .used_f16 = &used.f16, .used_float_to_int = &used.float_to_int, .used_int_to_f32 = &used.int_to_f32, .used_check_kind = &used.check_kind, .unions = &used.unions};
+                TsPrinter p{.a = a, .tables = tables, .lc = lowering::Context{a, tables}, .use_bigint = conf.use_bigint, .used_to_number = &used.to_number, .used_safe_int = &used.safe_int, .used_present = &used.present, .used_f16 = &used.f16, .used_float_to_int = &used.float_to_int, .used_int_to_f32 = &used.int_to_f32, .used_narrow = &used.narrow, .native_float_cast = used.native_float_cast, .used_check_kind = &used.check_kind, .unions = &used.unions};
                 auto text = p.expr(def.ref(a)->value);
                 if (auto dead = used.unions.dead_consts.find(def.id()); dead != used.unions.dead_consts.end()) {
                     skip(std::format("skipped constant {}: {}", name, dead->second));
@@ -4763,6 +4801,9 @@ NAST_BACKEND_ENTRY(TsConfig) {
         }
         if (used.int_to_f32) {
             w.write_unformatted(std::string(int_to_f32_helper));
+        }
+        if (used.narrow) {
+            w.write_unformatted(std::string(fits_float_helper));
         }
         if (used.check_kind) {
             w.write_unformatted(std::string(check_kind_helper));
