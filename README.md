@@ -54,8 +54,8 @@ Contributions to test cases, the test framework, and backend development are ver
 
 brgen has two generations of code generators:
 
-- **1st generation — AST-to-Code** (`src/tool/json2*`): generators that translate the AST directly. Targets include C++ (`json2cpp2`), C, Go, TypeScript, Rust, Kaitai Struct, Mermaid, and Graphviz. These power the Web Playground and the AST library generation. Each is written in its target's ecosystem language (C++/Go/Rust) as a proof that the AST can be consumed from any language.
-- **2nd generation — AST-to-IR-to-Code** ([`rebrgen/`](rebrgen/)): the current main line of development. The AST is lowered to the Extended Binary Module (EBM) intermediate representation, and `ebm2<lang>` generators are built on a shared visitor framework. Targets: C, C++, C#, Go, Java, LLVM IR, P4, Python, Ruby, Rust, TypeScript, Wuffs, Z3, Zig — plus non-source backends (JSON dump, ASCII visualization, and an interpreter used for structured fuzzing). These are the generators verified by unictest above.
+- **1st generation — AST-to-Code** (`src/tool/json2*`): generators that translate the AST directly. Targets include C++ (`json2cpp2`), C, Go, TypeScript, Rust, Kaitai Struct, Mermaid, and Graphviz. These are used for the AST library generation and are still available in the Web Playground, next to the 2nd generation. Each is written in its target's ecosystem language (C++/Go/Rust) as a proof that the AST can be consumed from any language.
+- **2nd generation — AST-to-IR-to-Code** ([`rebrgen/`](rebrgen/)): the current main line of development. The AST is lowered to the Extended Binary Module (EBM) intermediate representation, and `ebm2<lang>` generators are built on a shared visitor framework. Targets: C, C++, C#, Dart, Go, Hike, Java, Kotlin, LLVM IR, Lua, P4, PHP, Python, Ruby, Rust, Scala, Swift, TypeScript, Wuffs, Z3, Zig — plus non-source backends (JSON dump, ASCII visualization, and an interpreter used for structured fuzzing). These are the generators verified by unictest above.
 
 See [`rebrgen/README.md`](rebrgen/README.md) for the 2nd-generation architecture in detail.
 
@@ -80,7 +80,21 @@ python build.py web      # WASM build for the playground
 python build.py all      # native + wasm + npm + generate + lsp
 ```
 
-To run the whole pipeline against `example/`, configure `brgen.json` (input/output directories, generators) and run `tool/brgen`.
+To generate code from a `.bgn` file, build the 2nd-generation tools and run `ebmgen`, then the `ebm2<lang>` of your target language:
+
+```bash
+python build.py native              # src2json, libs2j → tool/
+cd rebrgen
+python script/auto_setup.py         # ebmgen, ebm2<lang> → rebrgen/tool/ (later builds: python script/build.py)
+
+mkdir -p save
+./tool/ebmgen -i ../example/udp.bgn -o save/udp.ebm   # .bgn → EBM
+./tool/ebm2go -i save/udp.ebm -o save/udp.go          # EBM → Go
+```
+
+Each generator lists its options with `--help`. See [`rebrgen/README.md`](rebrgen/README.md) for the build configuration.
+
+`tool/brgen`, the driver that runs the 1st-generation generators over a directory according to `brgen.json`, is no longer actively developed.
 
 ## Documentation
 

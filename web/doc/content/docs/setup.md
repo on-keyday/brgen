@@ -31,7 +31,15 @@ TODO(on-keyday): apt-get,brew,winget 等への対応
 4. `python build.py native`を実行（`build.sh`/`build.bat` は `build.py` への薄いラッパーです）
 5. `tool`ディレクトリに実行可能ファイルが入っていることを確認
 6. `tool/src2json --version`でバージョンが確認できます(TODO(on-keyday):現在、プログラムのバージョンはリリースのバージョンと同期していません)
-7. `tool/brgen`を実行すると`ignore/example`ディレクトリにコードが生成されます
+7. `cd rebrgen`を実行し、`python script/auto_setup.py`を実行（ビルドまで行います。2回目以降は`python script/build.py`）
+8. `rebrgen/tool`ディレクトリに`ebmgen`と`ebm2<lang>`が入っていることを確認
+9. `rebrgen`ディレクトリで次を実行すると、定義ファイルから Go のコードが生成されます(他の言語は`ebm2go`を`ebm2rust`などに置き換えます)
+
+```bash
+mkdir -p save
+./tool/ebmgen -i ../example/udp.bgn -o save/udp.ebm
+./tool/ebm2go -i save/udp.ebm -o save/udp.go
+```
 
 ### internals
 

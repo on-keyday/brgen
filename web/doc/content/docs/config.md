@@ -9,6 +9,10 @@ weight: 1
 # bookSearchExclude: false
 ---
 
+{{< hint info >}}
+この文書は、第1世代のジェネレーター(`json2cpp2`、`json2go` など)を実行するドライバー `tool/brgen` の設定ファイルについての物です。`tool/brgen` は現在は積極的に開発していません。`ebmgen` と `ebm2<lang>` は `brgen.json` を使いません。コードの生成方法は [Overview]({{< relref "overview" >}}) を参照してください。
+{{< /hint >}}
+
 # brgen（バイナリエンコーダ/デコーダジェネレータドライバー）設定ファイルスキーマ
 
 ###### documented by chatgpt
@@ -144,6 +148,10 @@ weight: 1
 
 - **input_dir**: 対象の入力ディレクトリを指定。
 - **output**: 出力を構成。
+
+{{< hint info >}}
+This page is about the configuration file of `tool/brgen`, the driver of the 1st-generation generators (`json2cpp2`, `json2go`, ...). `tool/brgen` is no longer actively developed. `ebmgen` and `ebm2<lang>` do not use `brgen.json`; see [Overview]({{< relref "overview" >}}) for how to generate code.
+{{< /hint >}}
 
 # brgen Configuration File Schema
 
