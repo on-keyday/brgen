@@ -23,6 +23,7 @@ namespace brgen::middle {
         std::shared_ptr<ast::Scope> current_global;
 
         std::unordered_set<ast::Ident*> recurse_detect;
+        std::unordered_set<ast::Function*> typing_member_functions;
 
         std::shared_ptr<ast::Type> unwrap_ident_type(const std::shared_ptr<ast::Type>& typ) {
             if (auto ident = ast::as<ast::IdentType>(typ)) {
@@ -1467,7 +1468,13 @@ namespace brgen::middle {
                     }
                     return;
                 }
+                else if (auto fn = ast::as<ast::Function>(stmt); fn && !typing_member_functions.insert(fn).second) {
+                    // The body of this function is being typed, and it reaches the function again.
+                    // The declared type is enough here.
+                    typing_object(fn->func_type);
+                }
                 else {
+                    const auto done = futils::helper::defer([&] { typing_member_functions.erase(fn); });
                     typing_object(stmt);
                 }
             }
