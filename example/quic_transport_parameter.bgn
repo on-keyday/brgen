@@ -25,4 +25,4 @@ enum TransportParameterID:
 format TransportParameter:
     parameter_id: qpkt.VarInt
     length: qpkt.VarInt
-    value: [length]qpkt.VarInt
+    value: [length]u8 # length is in bytes; an integer value is a VarInt in them

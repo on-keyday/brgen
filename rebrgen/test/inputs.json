@@ -7842,5 +7842,45 @@
         "source": "$WORK_DIR/../example/http2.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "quic_tp_connection_id",
+        "binary": "$WORK_DIR/test/binary_data/quic_transport_parameter/quic_tp_connection_id.dat",
+        "format_name": "TransportParameter",
+        "source": "$WORK_DIR/../example/quic_transport_parameter.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "quic_tp_integer",
+        "binary": "$WORK_DIR/test/binary_data/quic_transport_parameter/quic_tp_integer.dat",
+        "format_name": "TransportParameter",
+        "source": "$WORK_DIR/../example/quic_transport_parameter.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "quic_tp_empty",
+        "binary": "$WORK_DIR/test/binary_data/quic_transport_parameter/quic_tp_empty.dat",
+        "format_name": "TransportParameter",
+        "source": "$WORK_DIR/../example/quic_transport_parameter.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "quic_tp_reserved",
+        "binary": "$WORK_DIR/test/binary_data/quic_transport_parameter/quic_tp_reserved.dat",
+        "format_name": "TransportParameter",
+        "source": "$WORK_DIR/../example/quic_transport_parameter.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "quic_tp_short",
+        "binary": "$WORK_DIR/test/binary_data/quic_transport_parameter/quic_tp_short.dat",
+        "format_name": "TransportParameter",
+        "source": "$WORK_DIR/../example/quic_transport_parameter.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]
