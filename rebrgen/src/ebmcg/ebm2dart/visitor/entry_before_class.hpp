@@ -483,6 +483,9 @@ DEFINE_VISITOR(entry_before) {
         if (ctx.field_decl.is_state_variable()) {
             return Result{};
         }
+        if (is_whole_input_field(ctx, ctx.item_id)) {
+            return CODELINE("BgnReader ", ctx.identifier(), " = BgnReader(Uint8List(0));");
+        }
         MAYBE(struct_members, struct_union_members(ctx, ctx.field_decl.field_type));
         for (auto& m : struct_members) {
             ctx.config().after_class.push_back(m.second.to_string());
@@ -893,6 +896,37 @@ DEFINE_VISITOR(entry_before) {
         return w;
     };
 
+    config.subrange_offset_is_followed = true;
+    config.whole_input_init_wrapper = [](Context_Statement_ASSIGNMENT& ctx, Result runtime_state, std::string io_) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        CodeWriter w;
+        const auto rs = runtime_state.to_string();
+        w.writeln(rs, ".whole_input = BgnReader(", io_, ".data, ", io_, ".pos);");
+        return w;
+    };
+    config.sub_byte_range_at_offset_wrapper = [](Context_Statement_SUB_BYTE_RANGE& ctx, std::string io_, Result offset, std::optional<Result> length, Result do_io) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        CodeWriter w;
+        w.writeln("{");
+        {
+            auto scope = w.indent_scope();
+            w.writeln("final bgn_whole = runtime_state.whole_input;");
+            w.writeln("final int bgn_sub_offset = ", offset.to_writer(), ";");
+            w.writeln("final int bgn_sub_rest = bgn_whole.remaining() - bgn_sub_offset;");
+            w.writeln("final int bgn_sub_len = ", length ? CODE(length->to_writer()) : CODE("bgn_sub_rest"), ";");
+            w.writeln("if (bgn_sub_offset < 0 || bgn_sub_rest < 0 || bgn_sub_len < 0 || bgn_sub_len > bgn_sub_rest) {");
+            w.writeln("  throw BgnException('subrange out of the input: $bgn_sub_len bytes at offset $bgn_sub_offset, but the input has ${bgn_whole.remaining()}');");
+            w.writeln("}");
+            w.writeln("final int bgn_sub_start = bgn_whole.pos + bgn_sub_offset;");
+            w.writeln("final ", io_, " = BgnReader(Uint8List.sublistView(bgn_whole.data, bgn_sub_start, bgn_sub_start + bgn_sub_len));");
+            w.writeln("final rs_start = runtime_state.offset;");
+            w.writeln("runtime_state.offset = bgn_sub_offset;");
+            w.write(do_io.to_writer());
+            w.writeln("runtime_state.offset = rs_start;");
+        }
+        w.writeln("}");
+        return w;
+    };
     config.sub_byte_range_wrapper = [](Context_Statement_SUB_BYTE_RANGE& ctx, std::string io_, std::string parent_io_, Result length_str, Result do_io, bool track_offset) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         CodeWriter w;
