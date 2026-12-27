@@ -1,0 +1,10 @@
+# A field outside of a format, whose type is a format and not a state, is read by nobody
+input.endian = config.endian.big
+
+top :Outside
+number :u16
+list :[]u8
+
+format Outside:
+    x :u8
+    y :u8

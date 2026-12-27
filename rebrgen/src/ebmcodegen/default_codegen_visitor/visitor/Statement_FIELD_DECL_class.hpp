@@ -36,6 +36,9 @@
 DEFINE_VISITOR(Statement_FIELD_DECL) {
     using namespace CODEGEN_NAMESPACE;
     /*here to write the hook*/
+    if (is_nil(ctx.field_decl.parent_struct)) {
+        return {};  // a field outside of a format: nothing encodes or decodes it
+    }
     if (ctx.config().field_decl_custom) {
         CALL_OR_PASS(uniq, ctx.config().field_decl_custom(ctx));
     }

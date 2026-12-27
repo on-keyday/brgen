@@ -39,6 +39,9 @@ DEFINE_VISITOR(Statement_FIELD_DECL) {
     if (ctx.field_decl.is_state_variable()) {
         return Result("");  // Ignore state variables
     }
+    if (is_nil(ctx.field_decl.parent_struct)) {
+        return Result("");  // a field outside of a format: nothing encodes or decodes it
+    }
     MAYBE(struct_members, struct_union_members(ctx, ctx.field_decl.field_type));
 
     if (struct_members.size() > 0) {
