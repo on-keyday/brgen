@@ -1,0 +1,5 @@
+# failure: a DHCPv6 Solicit whose option-len 10 is longer than the 4 octets present
+01 # msg-type: SOLICIT
+12 34 56 # transaction-id
+00 01 00 0a # OPTION_CLIENTID, option-len 10
+00 03 00 01 # 4 of the 10 octets

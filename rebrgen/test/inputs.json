@@ -6548,6 +6548,30 @@
         "hex": true
     },
     {
+        "name": "dhcpv6_solicit_duid_ll",
+        "binary": "$WORK_DIR/test/binary_data/dhcpv6/solicit_duid_ll.dat",
+        "format_name": "DHCPv6",
+        "source": "$WORK_DIR/../example/dhcpv6.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "dhcpv6_solicit_duid_other_type",
+        "binary": "$WORK_DIR/test/binary_data/dhcpv6/solicit_duid_other_type.dat",
+        "format_name": "DHCPv6",
+        "source": "$WORK_DIR/../example/dhcpv6.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "dhcpv6_solicit_option_cut",
+        "binary": "$WORK_DIR/test/binary_data/dhcpv6/solicit_option_cut.dat",
+        "format_name": "DHCPv6",
+        "source": "$WORK_DIR/../example/dhcpv6.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
         "name": "subrange_rest_fixed_exact",
         "binary": "$WORK_DIR/test/binary_data/subrange_rest/fixed_exact.dat",
         "format_name": "RestFixed",

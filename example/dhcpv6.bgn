@@ -35,7 +35,8 @@ format DUID:
         2 => duid_en :DUID_EN
         3 => duid_ll :DUID_LL
         4 => duid_uuid :DUID_UUID
-        .. => error("Unknown DUID type: ", duid_type)
+        # DUIDs are opaque, and other types may be defined (RFC 8415 11)
+        .. => data :[..]u8
 
 format DUID_LLT:
     hardware_type :u16
