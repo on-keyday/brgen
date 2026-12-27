@@ -8434,5 +8434,261 @@
         "source": "$WORK_DIR/../example/ssh.bgn",
         "failure_case": false,
         "hex": true
+    },
+    {
+        "name": "ssh_message_disconnect",
+        "binary": "$WORK_DIR/test/binary_data/ssh/ssh_message_disconnect.dat",
+        "format_name": "Message",
+        "source": "$WORK_DIR/../example/ssh.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "ssh_message_disconnect_other_reason",
+        "binary": "$WORK_DIR/test/binary_data/ssh/ssh_message_disconnect_other_reason.dat",
+        "format_name": "Message",
+        "source": "$WORK_DIR/../example/ssh.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "ssh_message_ignore",
+        "binary": "$WORK_DIR/test/binary_data/ssh/ssh_message_ignore.dat",
+        "format_name": "Message",
+        "source": "$WORK_DIR/../example/ssh.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "ssh_message_unimplemented",
+        "binary": "$WORK_DIR/test/binary_data/ssh/ssh_message_unimplemented.dat",
+        "format_name": "Message",
+        "source": "$WORK_DIR/../example/ssh.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "ssh_message_debug",
+        "binary": "$WORK_DIR/test/binary_data/ssh/ssh_message_debug.dat",
+        "format_name": "Message",
+        "source": "$WORK_DIR/../example/ssh.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "ssh_message_service_request",
+        "binary": "$WORK_DIR/test/binary_data/ssh/ssh_message_service_request.dat",
+        "format_name": "Message",
+        "source": "$WORK_DIR/../example/ssh.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "ssh_message_service_accept",
+        "binary": "$WORK_DIR/test/binary_data/ssh/ssh_message_service_accept.dat",
+        "format_name": "Message",
+        "source": "$WORK_DIR/../example/ssh.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "ssh_message_kexinit",
+        "binary": "$WORK_DIR/test/binary_data/ssh/ssh_message_kexinit.dat",
+        "format_name": "Message",
+        "source": "$WORK_DIR/../example/ssh.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "ssh_message_newkeys",
+        "binary": "$WORK_DIR/test/binary_data/ssh/ssh_message_newkeys.dat",
+        "format_name": "Message",
+        "source": "$WORK_DIR/../example/ssh.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "ssh_message_kexdh_init",
+        "binary": "$WORK_DIR/test/binary_data/ssh/ssh_message_kexdh_init.dat",
+        "format_name": "Message",
+        "source": "$WORK_DIR/../example/ssh.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "ssh_message_userauth_request",
+        "binary": "$WORK_DIR/test/binary_data/ssh/ssh_message_userauth_request.dat",
+        "format_name": "Message",
+        "source": "$WORK_DIR/../example/ssh.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "ssh_message_userauth_failure",
+        "binary": "$WORK_DIR/test/binary_data/ssh/ssh_message_userauth_failure.dat",
+        "format_name": "Message",
+        "source": "$WORK_DIR/../example/ssh.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "ssh_message_userauth_success",
+        "binary": "$WORK_DIR/test/binary_data/ssh/ssh_message_userauth_success.dat",
+        "format_name": "Message",
+        "source": "$WORK_DIR/../example/ssh.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "ssh_message_userauth_banner",
+        "binary": "$WORK_DIR/test/binary_data/ssh/ssh_message_userauth_banner.dat",
+        "format_name": "Message",
+        "source": "$WORK_DIR/../example/ssh.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "ssh_message_userauth_60",
+        "binary": "$WORK_DIR/test/binary_data/ssh/ssh_message_userauth_60.dat",
+        "format_name": "Message",
+        "source": "$WORK_DIR/../example/ssh.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "ssh_message_global_request",
+        "binary": "$WORK_DIR/test/binary_data/ssh/ssh_message_global_request.dat",
+        "format_name": "Message",
+        "source": "$WORK_DIR/../example/ssh.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "ssh_message_request_success",
+        "binary": "$WORK_DIR/test/binary_data/ssh/ssh_message_request_success.dat",
+        "format_name": "Message",
+        "source": "$WORK_DIR/../example/ssh.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "ssh_message_request_failure",
+        "binary": "$WORK_DIR/test/binary_data/ssh/ssh_message_request_failure.dat",
+        "format_name": "Message",
+        "source": "$WORK_DIR/../example/ssh.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "ssh_message_channel_open",
+        "binary": "$WORK_DIR/test/binary_data/ssh/ssh_message_channel_open.dat",
+        "format_name": "Message",
+        "source": "$WORK_DIR/../example/ssh.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "ssh_message_channel_open_confirmation",
+        "binary": "$WORK_DIR/test/binary_data/ssh/ssh_message_channel_open_confirmation.dat",
+        "format_name": "Message",
+        "source": "$WORK_DIR/../example/ssh.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "ssh_message_channel_open_failure",
+        "binary": "$WORK_DIR/test/binary_data/ssh/ssh_message_channel_open_failure.dat",
+        "format_name": "Message",
+        "source": "$WORK_DIR/../example/ssh.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "ssh_message_channel_window_adjust",
+        "binary": "$WORK_DIR/test/binary_data/ssh/ssh_message_channel_window_adjust.dat",
+        "format_name": "Message",
+        "source": "$WORK_DIR/../example/ssh.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "ssh_message_channel_data",
+        "binary": "$WORK_DIR/test/binary_data/ssh/ssh_message_channel_data.dat",
+        "format_name": "Message",
+        "source": "$WORK_DIR/../example/ssh.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "ssh_message_channel_extended_data",
+        "binary": "$WORK_DIR/test/binary_data/ssh/ssh_message_channel_extended_data.dat",
+        "format_name": "Message",
+        "source": "$WORK_DIR/../example/ssh.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "ssh_message_channel_eof",
+        "binary": "$WORK_DIR/test/binary_data/ssh/ssh_message_channel_eof.dat",
+        "format_name": "Message",
+        "source": "$WORK_DIR/../example/ssh.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "ssh_message_channel_close",
+        "binary": "$WORK_DIR/test/binary_data/ssh/ssh_message_channel_close.dat",
+        "format_name": "Message",
+        "source": "$WORK_DIR/../example/ssh.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "ssh_message_channel_request",
+        "binary": "$WORK_DIR/test/binary_data/ssh/ssh_message_channel_request.dat",
+        "format_name": "Message",
+        "source": "$WORK_DIR/../example/ssh.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "ssh_message_channel_success",
+        "binary": "$WORK_DIR/test/binary_data/ssh/ssh_message_channel_success.dat",
+        "format_name": "Message",
+        "source": "$WORK_DIR/../example/ssh.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "ssh_message_channel_failure",
+        "binary": "$WORK_DIR/test/binary_data/ssh/ssh_message_channel_failure.dat",
+        "format_name": "Message",
+        "source": "$WORK_DIR/../example/ssh.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "ssh_message_unassigned",
+        "binary": "$WORK_DIR/test/binary_data/ssh/ssh_message_unassigned.dat",
+        "format_name": "Message",
+        "source": "$WORK_DIR/../example/ssh.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "ssh_message_channel_data_short",
+        "binary": "$WORK_DIR/test/binary_data/ssh/ssh_message_channel_data_short.dat",
+        "format_name": "Message",
+        "source": "$WORK_DIR/../example/ssh.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "ssh_message_empty",
+        "binary": "$WORK_DIR/test/binary_data/ssh/ssh_message_empty.dat",
+        "format_name": "Message",
+        "source": "$WORK_DIR/../example/ssh.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]
