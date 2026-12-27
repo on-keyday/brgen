@@ -42,6 +42,8 @@ PAIRS = {
     "same_ids": ("src/test/union_field_length.bgn", "src/test/union_fixed_array.bgn"),
     # two formats of example/ that a program may well hold together
     "bson_msgpack": ("../example/bson.bgn", "../example/msgpack.bgn"),
+    # a subrange with an offset in both: each has a struct RuntimeState with the whole input
+    "runtime_states": ("src/test/subrange_offset.bgn", "../example/net_app/ntlm.bgn"),
 }
 
 

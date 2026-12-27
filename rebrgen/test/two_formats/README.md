@@ -31,6 +31,9 @@ depends on the ids: `same_ids` and `bson_msgpack` met when they were chosen, `un
 A change of ebmgen that moves the ids may move them apart; `known.json` then says that a known
 failure is gone.
 
+`runtime_states` has a subrange with an offset in both files: ebmgen adds a struct
+`RuntimeState`, which holds the whole input, under that one name in each file.
+
 ### Names from the conditions of the arms (planned)
 
 When the structs of the arms get names from the conditions that choose them instead of the
