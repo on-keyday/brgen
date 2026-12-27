@@ -44,7 +44,7 @@ namespace ebm2rmw {
     constexpr std::uint64_t push_byte_string_flag = std::uint64_t(1) << 35;
 
     // in the scratch of a binary operation
-    constexpr std::uint64_t signed_operands = 1;     // a comparison or a right shift of signed integers
+    constexpr std::uint64_t signed_operands = 1;     // a comparison, a division or a right shift of signed integers
     constexpr std::uint64_t elements_operands = 2;   // a comparison of the contents of arrays, vectors and strings
     constexpr std::uint64_t floating_operands = 4;   // a comparison of floating point numbers
 

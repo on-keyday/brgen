@@ -792,6 +792,20 @@ namespace ebm2rmw {
                             }
                             auto lval = std::get<std::uint64_t>(left.value);
                             auto rval = std::get<std::uint64_t>(right.value);
+                            if (*bop == ebm::BinaryOp::div || *bop == ebm::BinaryOp::mod) {
+                                if (rval == 0) {
+                                    return ebmgen::unexpect_error("division by zero");
+                                }
+                                if (instr.scratch & signed_operands) {
+                                    // toward zero (ADR 0056); INT64_MIN / -1 would trap
+                                    const bool is_div = *bop == ebm::BinaryOp::div;
+                                    const auto dividend = std::int64_t(lval), divisor = std::int64_t(rval);
+                                    const auto result = divisor == -1 ? (is_div ? std::uint64_t(0) - lval : 0)
+                                                                      : std::uint64_t(is_div ? dividend / divisor : dividend % divisor);
+                                    stack_push(Value{result});
+                                    return {};
+                                }
+                            }
                             if (instr.scratch & signed_operands) {
                                 using enum ebm::BinaryOp;
                                 if (*bop == less || *bop == less_or_eq || *bop == greater || *bop == greater_or_eq) {
