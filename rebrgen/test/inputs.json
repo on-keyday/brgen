@@ -6476,6 +6476,78 @@
         "hex": true
     },
     {
+        "name": "hci_command_reset",
+        "binary": "$WORK_DIR/test/binary_data/hci/command_reset.dat",
+        "format_name": "HCICommand",
+        "source": "$WORK_DIR/../example/hci.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "hci_command_read_bd_addr",
+        "binary": "$WORK_DIR/test/binary_data/hci/command_read_bd_addr.dat",
+        "format_name": "HCICommand",
+        "source": "$WORK_DIR/../example/hci.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "hci_command_vendor",
+        "binary": "$WORK_DIR/test/binary_data/hci/command_vendor.dat",
+        "format_name": "HCICommand",
+        "source": "$WORK_DIR/../example/hci.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "hci_command_cut",
+        "binary": "$WORK_DIR/test/binary_data/hci/command_cut.dat",
+        "format_name": "HCICommand",
+        "source": "$WORK_DIR/../example/hci.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "hci_acl_length_261",
+        "binary": "$WORK_DIR/test/binary_data/hci/acl_length_261.dat",
+        "format_name": "ACLData",
+        "source": "$WORK_DIR/../example/hci.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "hci_acl_flags",
+        "binary": "$WORK_DIR/test/binary_data/hci/acl_flags.dat",
+        "format_name": "ACLData",
+        "source": "$WORK_DIR/../example/hci.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "hci_acl_cut",
+        "binary": "$WORK_DIR/test/binary_data/hci/acl_cut.dat",
+        "format_name": "ACLData",
+        "source": "$WORK_DIR/../example/hci.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "hci_event_command_complete",
+        "binary": "$WORK_DIR/test/binary_data/hci/event_command_complete.dat",
+        "format_name": "HCIEvent",
+        "source": "$WORK_DIR/../example/hci.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "hci_event_cut",
+        "binary": "$WORK_DIR/test/binary_data/hci/event_cut.dat",
+        "format_name": "HCIEvent",
+        "source": "$WORK_DIR/../example/hci.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
         "name": "subrange_rest_fixed_exact",
         "binary": "$WORK_DIR/test/binary_data/subrange_rest/fixed_exact.dat",
         "format_name": "RestFixed",

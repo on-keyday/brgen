@@ -1,0 +1,4 @@
+# failure: an HCI ACL Data packet whose Data_Total_Length 0x0100 (256) is longer than the 4 data octets present
+01 20 # Handle 0x001, Packet_Boundary_Flag 0b10
+00 01 # Data_Total_Length 256, little endian
+00 00 40 00 # 4 of the 256 octets

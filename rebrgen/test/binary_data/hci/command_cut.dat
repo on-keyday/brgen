@@ -1,0 +1,4 @@
+# failure: an HCI Command packet whose Parameter_Total_Length 5 is longer than the 2 parameter octets present
+05 0c # Opcode 0x0C05: OGF 0x03, OCF 0x005
+05 # Parameter_Total_Length 5
+01 00 # 2 of the 5 octets

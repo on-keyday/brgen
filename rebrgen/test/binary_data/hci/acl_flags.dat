@@ -1,0 +1,4 @@
+# an HCI ACL Data packet (5.4.2) with the largest Handle 0xEFF, Packet_Boundary_Flag 0b01 and Broadcast_Flag 0b01
+ff 5e # Handle 0xEFF in the lower 12 bits; 0x5 in the upper 4: Packet_Boundary_Flag 0b01, Broadcast_Flag 0b01
+04 00 # Data_Total_Length 4
+00 00 40 00 # data

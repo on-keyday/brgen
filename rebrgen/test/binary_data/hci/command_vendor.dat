@@ -1,0 +1,4 @@
+# a vendor-specific debug command (5.4.1): OGF 0x3F and the largest OCF 0x3FF, Opcode 0xFFFF
+ff ff # Opcode
+02 # Parameter_Total_Length 2
+aa 55 # parameters
