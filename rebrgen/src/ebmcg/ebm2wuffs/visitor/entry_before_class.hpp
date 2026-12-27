@@ -921,7 +921,41 @@ DEFINE_VISITOR(entry_before) {
     // Wuffs accesses function parameters through `args.`. An identifier that
     // resolves to a PARAMETER_DECL is rewritten to `args.<name>`; fields use
     // `this.` (self_value) and locals/constants stay bare.
-    config.identifier_custom = [&, is_subrange_var, resolve_io, is_runtime_state_decl](Context_Expression_IDENTIFIER& ictx) -> expected<Result> {
+    // The `pub const` name of an enum member (enum_member_names), made for all
+    // the members of its enum at once, in their order.
+    auto enum_member_const_name = [](auto& c, ebm::StatementRef enum_ref, ebm::StatementRef member_ref) -> expected<std::string> {
+        auto& names = c.config().enum_member_names;
+        if (auto found = names.find(get_id(member_ref)); found != names.end()) {
+            return found->second;
+        }
+        MAYBE(enum_decl, c.template get_field<"enum_decl">(enum_ref));
+        auto enum_prefix = ebm2wuffs_enum_member_to_upper_snake(c.identifier(enum_ref));
+        std::vector<std::string> bases;
+        std::set<std::string> all;
+        for (auto& ref : enum_decl.members.container) {
+            bases.push_back(std::format("{}_{}", enum_prefix, ebm2wuffs_enum_member_to_upper_snake(c.identifier(ref))));
+            all.insert(bases.back());
+        }
+        std::set<std::string> taken;
+        for (size_t i = 0; i < bases.size(); i++) {
+            auto name = bases[i];
+            if (!taken.insert(name).second) {
+                for (size_t n = 2;; n++) {
+                    name = std::format("{}_{}", bases[i], n);
+                    if (!all.contains(name) && taken.insert(name).second) {
+                        break;
+                    }
+                }
+            }
+            names[get_id(enum_decl.members.container[i])] = name;
+        }
+        if (auto found = names.find(get_id(member_ref)); found != names.end()) {
+            return found->second;
+        }
+        return unexpect_error("wuffs: {} is not a member of the enum {}", c.identifier(member_ref), c.identifier(enum_ref));
+    };
+
+    config.identifier_custom = [&, is_subrange_var, resolve_io, is_runtime_state_decl, enum_member_const_name](Context_Expression_IDENTIFIER& ictx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         // A subrange is the reader of its parent (ADR 0059, resolve_io).
         if (is_subrange_var(ictx, from_weak(ictx.id))) {
@@ -942,9 +976,8 @@ DEFINE_VISITOR(entry_before) {
         // The value of an enum member that names another member (`same = first`)
         // names its `pub const` (enum_decl_visitor).
         if (auto member = ictx.get_field<"enum_member_decl">(from_weak(ictx.id))) {
-            auto enum_prefix = ebm2wuffs_enum_member_to_upper_snake(ictx.identifier(member->enum_decl));
-            auto member_part = ebm2wuffs_enum_member_to_upper_snake(ictx.identifier(ictx.id));
-            return CODE(enum_prefix, "_", member_part);
+            MAYBE(name, enum_member_const_name(ictx, from_weak(member->enum_decl), from_weak(ictx.id)));
+            return CODE(name);
         }
         if (auto found = ictx.config().lifted_locals.find(get_id(ictx.id.id));
             found != ictx.config().lifted_locals.end()) {
@@ -2482,12 +2515,11 @@ DEFINE_VISITOR(entry_before) {
     // `pub const <NAME> : <base> = <value>` (UPPER_SNAKE_CASE per Wuffs const
     // name rules); emit just `<ENUM>_<MEMBER>` (UPPER_SNAKE) to match the
     // declarations produced by enum_decl_visitor.
-    config.enum_member_custom = [&](Context_Expression_ENUM_MEMBER& emctx) -> expected<Result> {
+    config.enum_member_custom = [&, enum_member_const_name](Context_Expression_ENUM_MEMBER& emctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         MAYBE(member_stmt, emctx.get_field<"body.id">(emctx.member));
-        auto enum_prefix = ebm2wuffs_enum_member_to_upper_snake(emctx.identifier(emctx.enum_decl));
-        auto member_part = ebm2wuffs_enum_member_to_upper_snake(emctx.identifier(from_weak(member_stmt)));
-        return CODE(enum_prefix, "_", member_part);
+        MAYBE(name, enum_member_const_name(emctx, emctx.enum_decl, from_weak(member_stmt)));
+        return CODE(name);
     };
 
     // === Type wrappers ===
@@ -2525,23 +2557,22 @@ DEFINE_VISITOR(entry_before) {
     // with a u64 raw; ADR 0064 compares integers by value).
     // Qualify member names with the enum name (UPPER_SNAKE) so different enums
     // with same-named members (e.g. `.Normal`) do not collide at top level.
-    config.enum_decl_visitor = [&](Context_Statement_ENUM_DECL& ectx) -> expected<Result> {
+    config.enum_decl_visitor = [&, enum_member_const_name](Context_Statement_ENUM_DECL& ectx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         CodeWriter base_type_w = CODE("base.u64");
         if (!is_nil(ectx.enum_decl.base_type)) {
             MAYBE(base_type_res, ectx.visit(ectx.enum_decl.base_type));
             base_type_w = std::move(base_type_res.to_writer());
         }
-        auto enum_prefix = ebm2wuffs_enum_member_to_upper_snake(ectx.identifier(ectx.item_id));
         CodeWriter w;
         for (auto& member_ref : ectx.enum_decl.members.container) {
             MAYBE(member_decl, ectx.get_field<"enum_member_decl">(member_ref));
-            auto member_part = ebm2wuffs_enum_member_to_upper_snake(ectx.identifier(member_ref));
+            MAYBE(name, enum_member_const_name(ectx, ectx.item_id, member_ref));
             ectx.config().in_const_value = true;
             auto value_res = ectx.visit(member_decl.value);
             ectx.config().in_const_value = false;
             MAYBE(value_text, std::move(value_res));
-            w.writeln("pub const ", enum_prefix, "_", member_part, " : ", base_type_w, " = ", value_text.to_writer());
+            w.writeln("pub const ", name, " : ", base_type_w, " = ", value_text.to_writer());
         }
         return w;
     };
