@@ -1241,7 +1241,19 @@ static inline uint64_t ebm_bits_of_f64(double value) {
         for (auto& exprs : ctx.module().module().expressions) {
             if (exprs.body.kind == ebm::ExpressionKind::CAN_READ_STREAM) {
                 c_ctx.has_can_read_stream = true;
-                break;
+            }
+            // A getter of a bit field has no address to return: it returns an optional of the
+            // value (ptr_to_optional_targets), also for the common sizes.
+            if (exprs.body.kind == ebm::ExpressionKind::ADDRESS_OF) {
+                auto member = ctx.get_field<"member">(*exprs.body.target_expr());
+                if (!member || !get_composite_field(ctx, member)) {
+                    continue;
+                }
+                MAYBE(elem_type, ctx.get_field<"type">(*exprs.body.target_expr()));
+                MAYBE(text_repr, ctx.visit(elem_type));
+                if (c_ctx.optional_used.insert(std::format("OPTIONAL_OF({})", text_repr.to_string())).second) {
+                    c_ctx.optional_types.push_back(ebm2c::OptionalType{.elem_type = elem_type});
+                }
             }
         }
         return {};
