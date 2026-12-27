@@ -3036,7 +3036,59 @@ DEFINE_VISITOR(entry_before) {
         if (cond_expr.body.kind == ebm::ExpressionKind::IS_ERROR) {
             return CodeWriter{};
         }
-        return pass;
+        // The condition of an `else if` may need statements before it (the
+        // assert of an index proof for `this.tables[i]`), which the default
+        // writes between `} else` and `if`, where Wuffs takes no statement. When
+        // one of the chain does, the chain is written here up to that one, which
+        // is written in a block of its own: `} else { <statements> if ... }`.
+        // A chain whose conditions need none is left to the default.
+        auto condition_with_statements = [&](ebm::ExpressionRef cond) -> expected<std::pair<CodeWriter, Result>> {
+            auto add = ictx.add_writer();
+            MAYBE(cond_res, ictx.visit(cond));
+            MAYBE(got, ictx.get_writer());
+            return std::make_pair(std::move(got.get()), std::move(cond_res));
+        };
+        std::vector<std::pair<ebm::ExpressionRef, ebm::StatementRef>> chain{{ictx.if_statement.condition.cond, ictx.if_statement.then_block}};
+        std::optional<ebm::StatementRef> nested;
+        for (auto els = ictx.if_statement.else_block; !is_nil(els) && ictx.get_kind(els) == ebm::StatementKind::IF_STATEMENT;) {
+            MAYBE(next_stmt, ictx.get(els));
+            MAYBE(next_if, next_stmt.body.if_statement());
+            MAYBE(probe, condition_with_statements(next_if.condition.cond));
+            if (!probe.first.empty()) {
+                nested = els;
+                break;
+            }
+            chain.emplace_back(next_if.condition.cond, next_if.then_block);
+            els = next_if.else_block;
+        }
+        if (!nested) {
+            return pass;
+        }
+        CodeWriter w;
+        for (size_t i = 0; i < chain.size(); i++) {
+            MAYBE(cond, condition_with_statements(chain[i].first));
+            if (i == 0) {
+                w.write(std::move(cond.first));
+                w.writeln("if ", tidy_condition_brace(cond.second.to_string()), " {");
+            }
+            else {
+                w.writeln(" else if ", tidy_condition_brace(cond.second.to_string()), " {");
+            }
+            MAYBE(then_block, ictx.visit(chain[i].second));
+            {
+                auto scope = w.indent_scope();
+                w.write(then_block.to_writer());
+            }
+            w.write("}");
+        }
+        MAYBE(rest, ictx.visit(*nested));
+        w.writeln(" else {");
+        {
+            auto scope = w.indent_scope();
+            w.write(rest.to_writer());
+        }
+        w.writeln("}");
+        return w;
     };
     // The copies of the functions outside a format, one per calling struct. A
     // copy may call another such function, which adds a use while writing.
