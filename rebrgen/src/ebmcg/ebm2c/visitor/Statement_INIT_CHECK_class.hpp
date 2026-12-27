@@ -96,5 +96,58 @@ DEFINE_VISITOR(Statement_INIT_CHECK) {
         }
     }
     /*here to write the hook*/
-    return "";
+    MAYBE(union_case, union_case_of(ctx, ctx.init_check));
+    if (!union_case) {
+        return "";
+    }
+    auto& c = *union_case;
+    auto& constant = c.tag->cases[c.index];
+    CodeWriter w;
+    switch (ctx.init_check.init_check_type) {
+        case ebm::InitCheckType::union_init_decode:
+        case ebm::InitCheckType::union_set: {
+            // The members of another case are not members of this one: they are set to zero. What
+            // the other case allocated is not freed (a setter has no FreeFunctionInput).
+            w.writeln("if (", c.tag_member, " != ", constant, ") {");
+            {
+                auto scope = w.indent_scope();
+                w.writeln("MEMSET(&", c.target, ", 0, sizeof(", c.target, "));");
+                w.writeln(c.tag_member, " = ", constant, ";");
+            }
+            w.writeln("}");
+            return w;
+        }
+        case ebm::InitCheckType::union_get: {
+            // the return after the cases, which gives no value
+            MAYBE(body, ctx.get_field<"func_decl.body">(ctx.init_check.related_function));
+            MAYBE(block, ctx.get_field<"block">(body));
+            if (block.container.empty()) {
+                return unexpect_error("the getter of the union {} has an empty body", c.field_name);
+            }
+            MAYBE(none, ctx.visit(block.container.back()));
+            w.writeln("if (", c.tag_member, " != ", constant, ") {");
+            {
+                auto scope = w.indent_scope();
+                w.write(none.to_writer());
+            }
+            w.writeln("}");
+            return w;
+        }
+        case ebm::InitCheckType::union_init_encode: {
+            // a free function chooses the case by the tag (Statement_IF_STATEMENT_before)
+            if (ctx.config().on_destructor_generation()) {
+                return "";
+            }
+            w.writeln("if (", c.tag_member, " != ", constant, ") {");
+            {
+                auto scope = w.indent_scope();
+                w.writeln("EBM_EMIT_ERROR(\"", c.field_name, ": the condition chooses the case ", constant, ", but ", c.tag->field, " names another case\");");
+                w.writeln("return -1;");
+            }
+            w.writeln("}");
+            return w;
+        }
+        default:
+            return "";
+    }
 }

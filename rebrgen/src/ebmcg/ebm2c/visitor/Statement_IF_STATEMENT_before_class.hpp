@@ -41,7 +41,27 @@ DEFINE_VISITOR(Statement_IF_STATEMENT_before) {
     CodeWriter w;
     CodeWriter pre;  // the statements that the condition needs
     std::string condition;
-    {
+    // The `if` chooses a case of a union that has a tag: the tag chooses it instead of the
+    // condition, whose fields may have been changed after the case was written. The block of the
+    // case starts with its check, after those of the outer cases that hold only an if or a match
+    // (ebmgen: DeferredArmCheck), which no `if` of their own chooses: all of them must hold.
+    std::string tag_condition;
+    if (auto then = ctx.get_field<"block">(ctx.if_statement.then_block)) {
+        for (auto& stmt : then->container) {
+            auto check = ctx.get_field<"init_check">(stmt);
+            if (!check || check->init_check_type != ebm::InitCheckType::union_init_encode) {
+                break;
+            }
+            MAYBE(found, union_case_of(ctx, *check));
+            if (found) {
+                tag_condition += std::format("{}{} == {}", tag_condition.empty() ? "" : " && ", found->tag_member, found->tag->cases[found->index]);
+            }
+        }
+    }
+    if (!tag_condition.empty()) {
+        condition = std::move(tag_condition);
+    }
+    else {
         auto added = ctx.add_writer();
         MAYBE(cond, ctx.visit(ctx.if_statement.condition.cond));
         MAYBE(before, ctx.get_writer());
@@ -80,7 +100,7 @@ DEFINE_VISITOR(Statement_IF_STATEMENT_before) {
     if (!has_code(then_block.to_string()) && !has_else) {
         return CodeWriter{};
     }
-    // The `if` chooses an arm of a union. Decode sets the struct to zero and writes an arm only
+    // Without a tag (--omit-union-tag), the `if` chooses a case of a union by its condition. Decode sets the struct to zero and writes an arm only
     // after its condition held, so a union that is all zero holds nothing to free, and the
     // condition is not evaluated: decode may have stopped before what it reads (a function of
     // the .bgn that expects a value that was checked).

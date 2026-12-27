@@ -329,6 +329,8 @@ class C(Language):
         # the getters of fields; another X_get_Y is a method of the .bgn named get_Y, which C may
         # rename (get_option_delta is X_get_option_delta_ when a field option_delta has a getter)
         fields = {i.get("getter") for a in test_info.get("accessors", []) for i in a["items"]}
+        # case_of_<f> is the tag of a union (docs/decisions/0069), unless a field of the .bgn has the name
+        self.field_names = {i["name"] for a in test_info.get("accessors", []) for i in a["items"]}
         self.scalars = set(self.SCALARS) | set(re.findall(r"^enum (\w+) \{", text, re.M))
         self.structs = {m[1]: [(x[1] + x[2], x[3]) for line in m[2].splitlines() if (x := self.MEMBER.match(line))]
                         for m in re.finditer(r"^struct (\w+) \{\n(.*?)^\};", text, re.M | re.S)}
@@ -395,6 +397,8 @@ class C(Language):
             body = []
             unread = n in self.unread
             for t, name in members:
+                if name.startswith("case_of_") and name not in self.field_names:
+                    continue
                 bare = t[7:] if t.startswith("struct ") else t
                 if re.fullmatch(r"tmp\d+", name):
                     # the storage of packed bit fields or of a union: read through the getters

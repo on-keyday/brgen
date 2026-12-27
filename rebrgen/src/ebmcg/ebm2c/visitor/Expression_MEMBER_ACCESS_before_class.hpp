@@ -84,7 +84,7 @@ DEFINE_VISITOR(Expression_MEMBER_ACCESS_before) {
     }
     if (auto type_ref = get_struct_union_member_from_field(ctx, from_weak(body))) {
         MAYBE(base, ctx.visit(ctx.base));
-        if (ctx.config().on_destructor_generation()) {
+        if (ctx.config().on_destructor_generation() && ctx.config().omit_union_tag) {
             auto& bases = ctx.config().free_union_bases;
             if (auto text = base.to_string(); std::ranges::find(bases, text) == bases.end()) {
                 bases.push_back(std::move(text));
