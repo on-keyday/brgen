@@ -4986,12 +4986,12 @@ namespace {
                 if (auto [it, fresh] = go.emplace(camel(name_of(a, m)), name_of(a, m)); !fresh) {
                     return unexpect_loc_error(m, "enum members {} and {} have the same Go name {}{}", it->second, name_of(a, m), name, it->first);
                 }
-                auto v = const_uint(a, tables, m.ref(a)->value);
+                auto v = const_int(a, tables, m.ref(a)->value);
                 if (!v) {
                     return unexpect_loc_error(m, "enum member whose value is not a constant");
                 }
                 MAYBE_VOID(fits, codec::enum_value_fits(a, m, *v, r->base_type));
-                w.writeln(name, camel(name_of(a, m)), " ", name, " = ", std::to_string(*v));
+                w.writeln(name, camel(name_of(a, m)), " ", name, " = ", v->text());
             }
         }
         w.writeln(")");

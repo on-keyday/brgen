@@ -4419,15 +4419,15 @@ namespace {
         {
             auto s = w.indent_scope();
             for (auto& m : r->members) {
-                auto v = const_uint(a, tables, m.ref(a)->value);
+                auto v = const_int(a, tables, m.ref(a)->value);
                 if (!v) {
                     return unexpect_loc_error(m, "enum member whose value is not a constant");
                 }
                 MAYBE_VOID(fits, codec::enum_value_fits(a, m, *v, r->base_type));
-                if (!big && *v > max_safe) {
-                    return unexpect_loc_error(m, "enum member value {} is above 2^53-1 (generate with --use-bigint)", *v);
+                if (!big && v->magnitude > max_safe) {
+                    return unexpect_loc_error(m, "enum member value {} is above 2^53-1 (generate with --use-bigint)", v->text());
                 }
-                w.writeln(sanitize(name_of(a, m)), ": ", std::to_string(*v), big ? "n" : "", ",");
+                w.writeln(sanitize(name_of(a, m)), ": ", v->text(), big ? "n" : "", ",");
             }
         }
         w.writeln("} as const;");

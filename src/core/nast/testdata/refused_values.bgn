@@ -179,3 +179,17 @@ format PutWideOk:
         v = input.get(u16)
     fn encode():
         output.put(u16(300))
+
+# 負の値の member。
+enum NegativeOk:
+    :i8
+    low = -128
+    high = 127
+
+enum NegativeTooLow:
+    :i8
+    a = -129 # ! enum member value -129 does not fit in i8
+
+enum NegativeUnsigned:
+    :u8
+    a = -1 # ! enum member value -1 does not fit in u8

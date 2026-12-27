@@ -72,15 +72,14 @@ namespace brgen::nast::backend::codec {
     }
 
     // enum の値が下地の型に入ること。u6 のように、対象の言語の整数より狭い型もここで断る。
-    inline expected<void> enum_value_fits(Arena& a, Node<EnumMember> m, std::uint64_t value, Node<Type> base) {
+    inline expected<void> enum_value_fits(Arena& a, Node<EnumMember> m, ConstInt value, Node<Type> base) {
         auto t = base ? strip_wrappers(a, base).as_any<IntType>() : Node<IntType>{};
         if (!t) {
             return {};
         }
         auto r = t.ref(a);
-        auto bits = r->is_signed ? r->bit_size - 1 : r->bit_size;
-        if (bits < 64 && value >> bits) {
-            return unexpect_loc_error(m, "enum member value {} does not fit in {}", value, unparse_node(a, t));
+        if (wrap_const(value, r->bit_size, r->is_signed) != value) {
+            return unexpect_loc_error(m, "enum member value {} does not fit in {}", value.text(), unparse_node(a, t));
         }
         return {};
     }
