@@ -56,6 +56,10 @@ DEFINE_VISITOR(Statement_PROGRAM_DECL_before) {
         w.write(ebm2hike::float_bits_helpers);
         w.writeln();
     }
+    if (ctx.config().use_bytes_equal_helper) {
+        w.write(ebm2hike::bytes_equal_helper);
+        w.writeln();
+    }
     w.write(main.to_writer());
     return w;
 }

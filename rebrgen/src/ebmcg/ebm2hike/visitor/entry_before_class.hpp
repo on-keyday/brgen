@@ -269,6 +269,32 @@ DEFINE_VISITOR(entry_before) {
         return w;
     };
 
+    // `==` compares no arrays and no slices: two byte sequences are compared by a helper that
+    // takes slices. A string literal is written as its bytes, which may include a zero.
+    config.binary_op_custom = [](Context_Expression_BINARY_OP& bctx) -> expected<Result> {
+        MAYBE(comparison, byte_sequence_comparison(bctx, false));
+        if (!comparison) {
+            return pass;
+        }
+        auto as_slice = [&](ByteSequence seq) -> expected<Result> {
+            if (auto constant = bctx.get_field<"body.id.var_decl">(seq.expr); constant && !seq.literal) {
+                if (auto string_value = bctx.get_field<"string_value">(constant->initial_value)) {
+                    MAYBE(literal, bctx.module().get_string_literal(*string_value));
+                    seq.literal = std::string(literal.body.data);
+                }
+            }
+            if (seq.literal) {
+                return CODE("[]byte{", join_byte_values(*seq.literal), "}");
+            }
+            MAYBE(value, bctx.visit(seq.expr));
+            return seq.length ? Result(CODE(value.to_writer(), "[:]")) : value;
+        };
+        MAYBE(left, as_slice(comparison->left));
+        MAYBE(right, as_slice(comparison->right));
+        bctx.config().use_bytes_equal_helper = true;
+        return CODE(comparison->equal ? "" : "!", "ebmBytesEqual(", left.to_writer(), ", ", right.to_writer(), ")");
+    };
+
     // `same = first`: hikec takes any name that ends with `First` for a bare `First`, a different one
     // each time if there are several.
     config.identifier_custom = [](Context_Expression_IDENTIFIER& ictx) -> expected<Result> {

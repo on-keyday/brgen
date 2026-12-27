@@ -160,6 +160,19 @@ func ebmFloat64FromBits(v uint64) float64 {
 }
 )";
 
+    constexpr auto bytes_equal_helper = R"(func ebmBytesEqual(a []byte, b []byte) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := 0; i < len(a); i++ {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
+)";
+
     // Names for the temporaries a bytes read needs. EBM statement ids keep them
     // apart when several reads land in one scope.
     inline std::string tmp_name(auto&& ctx) {
