@@ -316,7 +316,9 @@ namespace ebm2wuffs {
     // the sign of % is that of the dividend). Wuffs divides only what it proves
     // not negative by what it proves positive, so the magnitudes are taken
     // under `if` in a base.u64 of at most 2^(W-1). The divisor is taken as at
-    // least 1: a divisor 0 is refused before the division (ADR 0056). The
+    // least 1: a divisor 0 is refused before the division (ADR 0056). A sign
+    // is taken by `> -1`, as Wuffs writes `0` to C as `0u`, against which C
+    // compares an int8_t..int32_t as unsigned (binary_op_custom). The
     // quotient of the minimum and -1 does not fit: that is refused before too,
     // and the value here is the maximum.
     inline std::string division_method(const std::set<std::string>& source_names, const std::string& receiver, size_t width, bool remainder) {
@@ -329,7 +331,7 @@ namespace ebm2wuffs {
         w += std::format("    var ub : base.u64[..= {}]\n", half);
         w += std::format("    var q : base.u64[..= {}]\n", half);
         for (auto x : {"a", "b"}) {
-            w += std::format("    if args.{} >= 0 {{\n", x);
+            w += std::format("    if args.{} > -1 {{\n", x);
             w += std::format("        u{} = args.{} as base.u64\n", x, x);
             w += "    } else {\n";
             w += std::format("        u{} = ((0 - (args.{} + 1)) as base.u64) + 1\n", x, x);
@@ -337,10 +339,10 @@ namespace ebm2wuffs {
         }
         w += std::format("    q = ua {} ub.max(no_less_than: 1)\n", remainder ? "%" : "/");
         if (remainder) {
-            w += "    if args.a >= 0 {\n";
+            w += "    if args.a > -1 {\n";
         }
         else {
-            w += "    if ((args.a >= 0) and (args.b >= 0)) or ((args.a < 0) and (args.b < 0)) {\n";
+            w += "    if ((args.a > -1) and (args.b > -1)) or ((args.a <= -1) and (args.b <= -1)) {\n";
         }
         w += std::format("        return q.min(no_more_than: {}) as {}\n", max, t);
         w += "    }\n";
