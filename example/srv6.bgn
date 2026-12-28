@@ -26,8 +26,8 @@ enum EndpointBehavior:
     end_dt46
     end_dx2
     end_dx2v
-    end_dx2u
-    end_dx2m
+    end_dt2u
+    end_dt2m
     reserved2
     unassigned2
     end_b6_encaps_red

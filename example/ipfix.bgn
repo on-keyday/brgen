@@ -42,9 +42,7 @@ format OptionTemplateRecord:
         scope_fields :[scope_field_count]FieldSpecifier # the scope fields come first
         fields :[header.field_count - scope_field_count]FieldSpecifier
 
-format DataRecord:
-    template_id :u16
-
+# A Data Record has no header: it is only the values of the fields that its template lists (3.4.3).
 
 format InformationElement:
     length :u8

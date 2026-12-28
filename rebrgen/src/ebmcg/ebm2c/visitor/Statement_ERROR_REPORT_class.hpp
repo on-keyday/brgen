@@ -30,6 +30,10 @@ DEFINE_VISITOR(Statement_ERROR_REPORT) {
     if (ctx.config().on_destructor_generation()) {
         return CodeWriter{};
     }
+    if (ctx.config().in_failing_function) {
+        // no input here to report the message to: the caller reports the reason of the function
+        return CODELINE("return -1;");
+    }
     MAYBE(msg, ctx.get(ctx.error_report.message));
     CodeWriter w;
     w.writeln("EBM_EMIT_ERROR(\"", futils::escape::escape_str<std::string>(msg.body.data), "\");");

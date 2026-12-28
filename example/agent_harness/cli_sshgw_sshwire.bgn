@@ -1,0 +1,65 @@
+# source: https://github.com/on-keyday/agent-harness (MIT), cli/sshgw/sshwire/sshwire.bgn at commit 41bcd6c3, unchanged below this line
+config.go.package = "sshwire"
+
+# The SSH payloads the harness ssh gateway reads, as RFC 4254 defines them:
+# three channel REQUESTS (pty-req, window-change, exec) and one channel OPEN
+# (direct-tcpip). Big-endian, which is both SSH's rule and the default here.
+#
+# Described rather than indexed by hand because the field ORDER is the trap:
+# SSH sends COLUMNS before ROWS, while every harness call that consumes them
+# (SetTerminalWindowSize, applyInitialWindowSize) takes rows first. A
+# transposed size renders a screen that looks plausible and is wrong, which is
+# the kind of defect that survives a demo. Named fields make the swap a
+# compile-time mismatch instead.
+
+# PtyReq is the `pty-req` payload (RFC 4254 §6.2).
+#
+# term is decoded and then discarded by the gateway: the runner-side PTY's TERM
+# is fixed when the session is created, and changing it mid-session would change
+# what the already-running agent renders. It is described here anyway — it is on
+# the wire, and a format that skipped it could not find the fields after it.
+format PtyReq:
+    term_len :u32
+    term :[term_len]u8
+    columns :u32
+    rows :u32
+    width_px :u32
+    height_px :u32
+    modes_len :u32
+    modes :[modes_len]u8
+
+# WindowChange is the `window-change` payload (RFC 4254 §6.7): the same four
+# numbers, with no TERM and no encoded modes.
+format WindowChange:
+    columns :u32
+    rows :u32
+    width_px :u32
+    height_px :u32
+
+# ExecReq is the `exec` payload (RFC 4254 §6.5): one length-prefixed command
+# line, which is what `ssh host <cmd>` puts on the wire.
+#
+# One field is still worth describing rather than indexing: the length is a
+# big-endian u32 that must be checked against the payload's own size, and a
+# hand-rolled read that trusts it turns a malformed request from a stranger's
+# client into a panic. The generated decoder does that check.
+format ExecReq:
+    command_len :u32
+    command :[command_len]u8
+
+# DirectTcpip is the `direct-tcpip` channel-open payload (RFC 4254 §7.2), which
+# is what `ssh -L` and `ssh -W` put on the wire. Unlike the three above it rides
+# a channel OPEN rather than a channel request, so it is the only one here whose
+# decode failure is answered by rejecting the channel instead of writing to it.
+#
+# The originator pair is decoded and discarded: it names the socket on the SSH
+# CLIENT's side that is being forwarded, which is a fact about the client's own
+# machine and has no bearing on what the runner dials. It is described because
+# it is on the wire, for the same reason PtyReq describes term.
+format DirectTcpip:
+    host_len :u32
+    host :[host_len]u8
+    port :u32
+    origin_addr_len :u32
+    origin_addr :[origin_addr_len]u8
+    origin_port :u32

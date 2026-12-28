@@ -1,0 +1,121 @@
+# Functions whose call can fail (ADR 0057). `never(n)` fails for every n, so a format that
+# decodes shows that the call was not made.
+input.endian = config.endian.big
+
+fn never(n :u8) -> u8:
+    if n == n:
+        error("never() was called")
+    return n
+
+fn half(n :u8) -> u8:
+    n % 2 == 0
+    return n / 2
+
+fn quarter(n :u8) -> u8:
+    return half(half(n))
+
+fn small(n :u8):
+    if n > 9:
+        error("not small")
+
+# false for an odd n, and fails if half(n) does
+fn is_double_of_even(n :u8) -> bool:
+    n != 1
+    return half(n) % 2 == 0
+
+fn plain(n :u8) -> u8:
+    return n + 1
+
+format FailCall:
+    a :u8
+    b :u8
+    b == half(a)
+
+format FailNested:
+    a :u8
+    b :u8
+    b == plain(1) + quarter(a) * 2
+
+format FailVoid:
+    a :u8
+    small(a)
+    b :u8
+
+format FailUnused:
+    a :u8
+    half(a)
+    b :u8
+
+format FailBool:
+    a :u8
+    is_double_of_even(a) == true
+    b :u8
+
+format FailShort:
+    a :u8
+    b :u8
+    a == 0 || half(b) == 1
+    a != 0 && b != 0 && half(b) == 1 || a == 0
+
+format FailCond:
+    a :u8
+    b :u8
+    c :u8
+    c == (a == 0 ? half(b) : a == 1 ? never(b) : b)
+
+format FailElif:
+    a :u8
+    b :u8
+    if a == 0:
+        b == 1
+    elif half(a) == 1:
+        b == 2
+    else:
+        b == 3
+
+format FailLength:
+    a :u8
+    data :[half(a)]u8
+    tail :u8
+
+format FailLoop:
+    n :u8
+    n < 128 # half(i) of an u8 is always less than 128: the loop would not end
+    sum :u8
+    fn check() -> u8:
+        total := u8(0)
+        for i := u8(0); half(i) < n; i += half(4):
+            if i == 4:
+                continue
+            total += i
+        for j := u8(1); j < 4; j = plain(half(j * 2)):
+            total += half(j * 2)
+        return total
+    sum == check()
+
+format FailMatch:
+    a :u8
+    b :u8
+    match half(a):
+        0 => b == 1
+        1 => b == 2
+        .. => b == 3
+
+format FailMethod:
+    a :u8
+    fn get() -> u8:
+        a < 10
+        return a * 2
+    b :u8
+    b == get()
+
+# The result of the call is the divisor and the index: their checks come after the call
+format FailDivide:
+    a :u8
+    b :u8
+    a == 1 || b == 12 / half(a)
+
+format FailIndex:
+    a :u8
+    data :[3]u8
+    a == 1 || data[half(a)] == 7

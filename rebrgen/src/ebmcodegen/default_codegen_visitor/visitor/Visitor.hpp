@@ -217,6 +217,11 @@ std::function<expected<Result>(Context_Statement_RETURN& ctx)> return_visitor;
 std::function<expected<Result>(Context_Expression_IS_ERROR& ctx)> is_error_visitor;
 std::function<expected<Result>(Context_Statement_ERROR_RETURN& ctx)> error_return_visitor;
 std::function<expected<Result>(Context_Statement_ERROR_REPORT& ctx)> error_report_visitor;
+// A function that can fail (FunctionAttribute.can_fail, ADR 0057). One of these two has to be set,
+// or a module with such a function is an error. error_report_visitor is also used in the function.
+bool failure_is_exception = false;  // a call needs nothing to pass on the failure
+bool has_fallible_call_hook = false;  // the language has its own Statement_FALLIBLE_CALL_class
+std::function<expected<Result>(Context_Statement_FALLIBLE_CALL& ctx)> fallible_call_visitor;
 
 // Runtime check for native (system) endianness: should evaluate to true when running on little-endian.
 // Set to a language-specific boolean expression string (e.g. Python: "sys.byteorder == 'little'").

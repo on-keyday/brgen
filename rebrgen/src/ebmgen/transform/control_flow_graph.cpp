@@ -207,6 +207,14 @@ namespace ebmgen {
             MAYBE(expr_node, analyze_expression(tctx, *expr));
             current->condition = std::move(expr_node);
         }
+        else if (auto call = stmt.body.fallible_call()) {
+            MAYBE(expr_node, analyze_expression(tctx, call->call));
+            current->condition = std::move(expr_node);
+            link(current, tctx.stack.end_of_function);  // if the function fails (ADR 0057)
+            auto next = std::make_shared<CFG>();
+            link(current, next);
+            current = std::move(next);
+        }
         else if (auto assert_ = stmt.body.assert_desc()) {
             MAYBE(expr_node, analyze_expression(tctx, assert_->condition.cond));
             current->condition = std::move(expr_node);

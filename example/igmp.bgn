@@ -48,17 +48,24 @@ format V2LeaveGroup:
     check_sum :u16
     group_address :[4]u8
 
-format MembershipQuery:
-    max_resp_time :u8
-    checksum :u16
-    group_address :[4]u8
+# the fields that only a query of version 3 has (RFC 3376, 4.1)
+format V3Part:
     reserved :u4
     s :u1
     qrv :u3
     qqic :u8
     num_sources :u16
     sources :[num_sources][4]u8
-    
+    additional_data :[..]u8 # ignored, but in the checksum (RFC 3376, 4.1.10)
+
+# A query of 8 octets is of version 1 (max_resp_time is 0) or 2, and one of 12 octets or more is of
+# version 3. Any other length is not valid (RFC 3376, 7.1)
+format MembershipQuery:
+    max_resp_time :u8
+    checksum :u16
+    group_address :[4]u8
+    v3 :[..]V3Part
+    v3.length <= 1
 
 format OneByteFloat:
     flag :u1(1)

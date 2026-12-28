@@ -1,0 +1,8 @@
+# A length that calls a function.
+fn tail_size(n :u8) -> u8:
+    return n
+
+format TailCalls:
+    n :u8
+    body :[..]u8
+    mac :[tail_size(n)]u8

@@ -1,0 +1,81 @@
+# source: https://github.com/on-keyday/agent-harness (MIT), runner/forwardmux/wire/wire.bgn at commit 41bcd6c3, unchanged below this line
+config.go.package = "wire"
+
+# The frames between a runner and the helper it starts where a task's agent
+# runs (the profile's forwardEntry), over the helper's stdin and stdout. The
+# helper opens sockets there for the task's forwards. Design:
+# docs/superpowers/specs/2026-12-23-forward-place-design.md §4.
+#
+# The helper shares a uid with the agent, so the runner does not trust it: it
+# reads FrameHeader alone, checks length against the limit, and only then reads
+# the payload. A format holding both would have the generated decoder allocate
+# whatever length the far end names.
+
+enum FrameType:
+    :u8
+    hello = 1       # helper -> runner, first and once: Hello
+    dial = 2        # runner -> helper: Endpoint; answered by result
+    listen = 3      # runner -> helper: Endpoint; answered by result
+    result = 4      # helper -> runner: Result of that channel's dial or listen
+    accepted = 5    # helper -> runner, on a tcp listener's channel: Accepted
+    data = 6        # both: raw tcp bytes, or one udp datagram of a dialled socket
+    data_from = 7   # both, on a udp listener's channel: DataFrom, then the datagram
+    window = 8      # both, tcp only: Window
+    close = 9       # both, no payload: the channel is over
+    drops = 10      # helper -> runner, udp only: Drops
+
+fn isFrameTypeDefined(t :FrameType) -> bool:
+    return t.is_defined
+
+enum Network:
+    :u8
+    tcp = 1
+    udp = 2
+
+# channel names a dialled socket, a listener or an accepted connection. The
+# runner issues even numbers (dial, listen) and the helper odd ones (accepted).
+# hello uses 0.
+format FrameHeader:
+    type    :FrameType
+    channel :u32
+    length  :u32   # of the payload that follows
+
+format Hello:
+    version :u16
+
+format Endpoint:
+    network  :Network
+    port     :u16
+    host_len :u8
+    host     :[host_len]u8
+
+format Result:
+    ok         :u1
+    reserved   :u7
+    addr_len   :u8
+    addr       :[addr_len]u8     # ok on a listen: the address bound
+    detail_len :u16
+    detail     :[detail_len]u8   # not ok: the socket error's text
+
+# A connection arrived on the listener the frame's channel names. conn is the
+# channel of that connection, issued by the helper.
+format Accepted:
+    conn :u32
+
+# The peer of one datagram on a udp listener: where it came from (helper ->
+# runner) or where it goes (runner -> helper), as host:port. The datagram is
+# the rest of the frame.
+format DataFrom:
+    addr_len :u8
+    addr     :[addr_len]u8
+
+# The sender may send this many more bytes on the channel: the receiver has
+# consumed them.
+format Window:
+    bytes :u32
+
+# Datagrams the helper dropped on this channel since its last drops frame,
+# because the queue toward the runner was full. The runner adds them to the
+# forward's own counters.
+format Drops:
+    count :u32

@@ -1,0 +1,35 @@
+# A floating point field next to a field whose width is not 8, 16, 32 or 64 bits. It is read as
+# it is and does not become a part of the integer that the neighbours are packed into.
+input.endian = config.endian.big
+
+format FloatAfterOddWidth:
+    n :u24
+    x :f32
+    x == f32(1)
+    m :u24
+    y :f64
+    y == f64(1)
+    a :u12
+    b :u12
+    z :f32
+    z == f32(1)
+    k :u8
+
+    n == 0x010203
+    m == 0x040506
+    a == 0x070
+    b == 0x809
+    k == 0xff
+
+format FloatBeforeOddWidth:
+    x :f32
+    x == f32(1)
+    a :u4
+    b :u28
+    y :f32
+    y == f32(1)
+    n :u40
+
+    a == 1
+    b == 0x2345678
+    n == 0x0102030405

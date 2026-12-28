@@ -82,18 +82,6 @@
         "line": 5
     },
     {
-        "name": "assert_in_value_fn",
-        "source": "cases/assert_in_value_fn.bgn",
-        "tool": "ebmgen",
-        "message": "assert in a function that returns UINT is not supported"
-    },
-    {
-        "name": "error_in_value_fn",
-        "source": "cases/error_in_value_fn.bgn",
-        "tool": "ebmgen",
-        "message": "error(...) in a function that returns a value (BOOL) is not supported"
-    },
-    {
         "name": "field_in_value_fn",
         "source": "cases/field_in_value_fn.bgn",
         "tool": "ebmgen",
@@ -323,5 +311,202 @@
         "tool": "src2json",
         "message": "unknown input.endian in the argument of a field; a field takes input.align, input.peek and input = ... (the byte order of a field is written as a statement `input.endian = ...`",
         "line": 4
+    },
+    {
+        "name": "tail_own_length",
+        "source": "cases/tail_own_length.bgn",
+        "tool": "ebmgen",
+        "message": "where `[..]` ends is not known"
+    },
+    {
+        "name": "tail_of_itself",
+        "source": "cases/tail_of_itself.bgn",
+        "tool": "ebmgen",
+        "message": "where `[..]` ends is not known"
+    },
+    {
+        "name": "tail_state_assigned",
+        "source": "cases/tail_state_assigned.bgn",
+        "tool": "ebmgen",
+        "message": "where `[..]` ends is not known"
+    },
+    {
+        "name": "tail_length_calls",
+        "source": "cases/tail_length_calls.bgn",
+        "tool": "ebmgen",
+        "message": "where `[..]` ends is not known"
+    },
+    {
+        "name": "tail_state_of_elements",
+        "source": "cases/tail_state_of_elements.bgn",
+        "tool": "ebmgen",
+        "message": "where `[..]` ends is not known"
+    },
+    {
+        "name": "tail_after_branch",
+        "source": "cases/tail_after_branch.bgn",
+        "tool": "ebmgen",
+        "message": "where `[..]` ends is not known"
+    },
+    {
+        "name": "failing_function_language",
+        "source": "cases/failing_function_language.bgn",
+        "tool": [
+            "ebm2cpp",
+            "ebm2csharp",
+            "ebm2dart",
+            "ebm2hike",
+            "ebm2java",
+            "ebm2kotlin",
+            "ebm2llvm",
+            "ebm2lua",
+            "ebm2php",
+            "ebm2ruby",
+            "ebm2scala",
+            "ebm2swift",
+            "ebm2ts",
+            "ebm2zig"
+        ],
+        "message": "can fail (assert at failing_function_language.bgn:3); a function that can fail is not supported for this language yet"
+    },
+    {
+        "name": "failing_cast_function",
+        "source": "cases/failing_cast_function.bgn",
+        "tool": "ebmgen",
+        "message": "can fail (assert at failing_cast_function.bgn:5), but a cast has no way to report it",
+        "line": 4
+    },
+    {
+        "name": "failing_call_in_field_branch",
+        "source": "cases/failing_call_in_field_branch.bgn",
+        "tool": "ebmgen",
+        "message": "cannot be called in the condition of a branch that has fields",
+        "line": 8
+    },
+    {
+        "name": "failing_call_in_field_match",
+        "source": "cases/failing_call_in_field_match.bgn",
+        "tool": "ebmgen",
+        "message": "cannot be called in the condition of a branch that has fields",
+        "line": 8
+    },
+    {
+        "name": "failing_call_in_constant",
+        "source": "cases/failing_call_in_constant.bgn",
+        "tool": "ebmgen",
+        "message": "cannot be called here",
+        "line": 6
+    },
+    {
+        "name": "failing_call_in_enum",
+        "source": "cases/failing_call_in_enum.bgn",
+        "tool": "ebmgen",
+        "message": "cannot be called here",
+        "line": 8
+    },
+    {
+        "name": "union_index_no_common_type",
+        "source": "cases/union_index_no_common_type.bgn",
+        "tool": "src2json",
+        "message": "expect array type but not",
+        "line": 8
+    },
+    {
+        "name": "map_fn_type",
+        "source": "cases/map_fn_type.bgn",
+        "tool": "src2json",
+        "message": "fn f given to input.map is not fn(b :u8, i :u64) -> u8",
+        "line": 5
+    },
+    {
+        "name": "map_later_field",
+        "source": "cases/map_later_field.bgn",
+        "tool": "src2json",
+        "message": "fn f given to input.map uses key, which is not read before the field; this is not supported yet",
+        "line": 4
+    },
+    {
+        "name": "map_own_field",
+        "source": "cases/map_own_field.bgn",
+        "tool": "src2json",
+        "message": "fn f given to input.map uses data, which is not read before the field",
+        "line": 4
+    },
+    {
+        "name": "map_then_subrange",
+        "source": "cases/map_then_subrange.bgn",
+        "tool": "src2json",
+        "message": "input.map(...).subrange(...) is not supported yet",
+        "line": 5
+    },
+    {
+        "name": "map_format",
+        "source": "cases/map_format.bgn",
+        "tool": "src2json",
+        "message": "input.map of a format is not supported yet",
+        "line": 5
+    },
+    {
+        "name": "map_state",
+        "source": "cases/map_state.bgn",
+        "tool": "src2json",
+        "message": "input.map of a value given by the caller is not supported yet",
+        "line": 6
+    },
+    {
+        "name": "map_fn_error",
+        "source": "cases/map_fn_error.bgn",
+        "tool": "src2json",
+        "message": "fn f given to input.map has error(...); a fn of input.map that can fail is not supported yet",
+        "line": 5
+    },
+    {
+        "name": "map_not_bytes",
+        "source": "cases/map_not_bytes.bgn",
+        "tool": "src2json",
+        "message": "input.map is for [n]u8 and [..]u8",
+        "line": 5
+    },
+    {
+        "name": "map_arguments",
+        "source": "cases/map_arguments.bgn",
+        "tool": "src2json",
+        "message": "input.map takes the function of decode and, for encode, the function of encode, but got 3 arguments",
+        "line": 5
+    },
+    {
+        "name": "input_xor",
+        "source": "cases/input_xor.bgn",
+        "tool": "src2json",
+        "message": "unknown input.xor in the argument of a field",
+        "line": 4
+    },
+    {
+        "name": "state_decides_field_in_fn",
+        "source": "cases/state_decides_field_in_fn.bgn",
+        "tool": "ebmgen",
+        "message": "value cannot be read in a fn: the state variable refused_state decides whether the data has it",
+        "line": 12
+    },
+    {
+        "name": "state_decides_other_field_in_fn",
+        "source": "cases/state_decides_other_field_in_fn.bgn",
+        "tool": "ebmgen",
+        "message": "after cannot be read in a fn: the state variable refused_state decides whether the data has it",
+        "line": 14
+    },
+    {
+        "name": "state_in_fn",
+        "source": "cases/state_in_fn.bgn",
+        "tool": "ebmgen",
+        "message": "the state variable refused_state cannot be used in a fn",
+        "line": 9
+    },
+    {
+        "name": "input_from_bytes",
+        "source": "cases/input_from_bytes.bgn",
+        "tool": "ebmgen",
+        "message": "`input = data` is not supported",
+        "line": 6
     }
 ]

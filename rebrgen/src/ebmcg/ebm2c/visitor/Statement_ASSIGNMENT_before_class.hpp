@@ -30,6 +30,8 @@ DEFINE_VISITOR(Statement_ASSIGNMENT_before) {
         if (!setter) {
             return pass;
         }
+        // The statements of a value that reads the input (`x = u4(input.get(u8))`) come before the call
+        auto reads = ctx.add_writer();
         MAYBE(base, ctx.get_field<"base">(ctx.target));
         MAYBE(base_str, ctx.visit(base));
         MAYBE(value, ctx.visit(ctx.value));
@@ -44,8 +46,15 @@ DEFINE_VISITOR(Statement_ASSIGNMENT_before) {
             "{}_set_{}",
             parent_ident,
             member_ident);
-        w.writeln(setter_func_name, "(&", base_, ", ", value.to_writer(), ");");
-        return w;
+        w.writeln(setter_func_name, is_state_param(ctx, base) ? "(" : "(&", base_, ", ", value.to_writer(), ");");
+        return after_statements_of_value(ctx, Result(std::move(w)));
+    }
+    // C has no value of an array or a union to assign: the initial value is all zero
+    if (auto target_kind = ctx.get_field<"body.type.body.kind">(ctx.target);
+        target_kind && ctx.get_kind(ctx.value) == ebm::ExpressionKind::DEFAULT_VALUE &&
+        (*target_kind == ebm::TypeKind::ARRAY || *target_kind == ebm::TypeKind::STRUCT_UNION)) {
+        MAYBE(target_str, ctx.visit(ctx.target));
+        return CODELINE("MEMSET(&", target_str.to_writer(), ", 0, sizeof(", target_str.to_writer(), "));");
     }
     // array assignment to memcpy
     if (auto target_type = ctx.get_field<"type.instance">(ctx.target);

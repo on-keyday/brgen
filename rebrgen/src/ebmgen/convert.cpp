@@ -241,6 +241,7 @@ namespace ebmgen {
         converter.state().set_source_files(file_names);
         name_local_variables(converter, ast_root);
         separate_module_names(converter, ast_root);
+        MAYBE_VOID(marked, find_failing_functions(converter, ast_root));
         MAYBE(s, converter.convert_statement(ast_root));
         warn_unconditional_recursion(converter, ast_root);
         if (opt.timer_cb) {

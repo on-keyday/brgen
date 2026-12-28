@@ -160,6 +160,47 @@ func ebmFloat64FromBits(v uint64) float64 {
 }
 )";
 
+    // 2^31 - 1 for a 32 bit int, 2^63 - 1 for a 64 bit one
+    constexpr auto length_helper = R"(func ebmLength(v uint64) int {
+	n := int(v)
+	if n >= 0 && uint64(n) == v {
+		return n
+	}
+	if uint64(int(uint64(4294967295))) == uint64(4294967295) {
+		return int(uint64(9223372036854775807))
+	}
+	return int(uint64(2147483647))
+}
+)";
+
+    // The division for `minimum % -1` stops the program; the remainder is 0 (ADR 0056)
+    constexpr auto remainder_helper = R"(func ebmRemainder(a int64, b int64) int64 {
+	if b == int64(-1) {
+		return int64(0)
+	}
+	return a % b
+}
+)";
+
+    constexpr auto bytes_equal_helper = R"(func ebmBytesEqual(a []byte, b []byte) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := 0; i < len(a); i++ {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
+)";
+
+    // hikec f66c294ff2bb takes a wrong address for the elements of a slice if they are arrays:
+    // `rows[1] = ...` of a [][2]uint8 writes into rows[0]. So the element is a struct that holds the
+    // array: `[]Array2Uint8` with `type Array2Uint8 struct { V [2]uint8 }`. With false here, the
+    // slices are `[][2]uint8` again; nothing else has to change when hikec is correct.
+    constexpr bool wrap_array_in_slice = true;
+
     // Names for the temporaries a bytes read needs. EBM statement ids keep them
     // apart when several reads land in one scope.
     inline std::string tmp_name(auto&& ctx) {

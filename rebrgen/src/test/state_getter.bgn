@@ -1,0 +1,45 @@
+# The getter of a field of a branch takes only the states that decide whether the data has the
+# field, so a fn, which is not given the states, can read the other fields of branches.
+state StateGetterState:
+    wide :u8
+    extra :u8
+
+state_getter :StateGetterState
+
+format StateGetterItem:
+    kind :u8
+    if kind == 1:
+        size :u8
+    else:
+        size :u16
+    if state_getter.wide == 1:
+        value :u16
+    else:
+        value :u8
+    # reads value, so its getter needs the state too
+    if u16(value) == 3:
+        after :u8
+    # the outer branch is decided by a state, the inner one is not
+    if state_getter.extra == 1:
+        if kind == 2:
+            inner :u8
+        else:
+            inner :u16
+    # and the other way
+    if kind == 3:
+        if state_getter.extra == 1:
+            other :u8
+        else:
+            other :u16
+
+    fn double_size() -> u32:
+        return u32(size) * 2
+
+format StateGetter:
+    wide :u8
+    extra :u8
+    state_getter.wide = wide
+    state_getter.extra = extra
+    item :StateGetterItem
+    twice :u32
+    item.double_size() == twice

@@ -2195,29 +2195,6 @@ namespace {
             w.writeln("}");
         }
 
-        // dst[i] = src[i] ^ key[i % len(key)]。key が空ならそのまま写す (同じ領域なら何もしない)。
-        void xor_into(std::string_view dst, std::string_view src, std::string_view key) {
-            auto k = p.names.of(derived_name("key", current_field));
-            auto i = p.names.of(derived_name("i", current_field));
-            w.writeln("if ", k, " := ", key, "; len(", k, ") > 0 {");
-            {
-                auto s = w.indent_scope();
-                w.writeln("for ", i, " := range ", src, " {");
-                {
-                    auto s2 = w.indent_scope();
-                    w.writeln(dst, "[", i, "] = ", src, "[", i, "] ^ ", k, "[", i, "%len(", k, ")]");
-                }
-                w.writeln("}");
-            }
-            if (dst != src) {
-                w.writeln("} else {");
-                {
-                    auto s = w.indent_scope();
-                    w.writeln("copy(", dst, ", ", src, ")");
-                }
-            }
-            w.writeln("}");
-        }
 
         std::string ref_name(Node<Expr> e) {
             auto r = p.expr(e);
@@ -2976,6 +2953,28 @@ namespace {
                 return {};
             }
             return unexpect_loc_error(f, "array without length followed by a variable-width field");
+        }
+
+        // 後ろの field の長さの和を求め、その変数を返す。残りの入力より長ければ失敗。
+        expected<std::string> sum_tail(Node<Field> f, const lowering::FieldFollow& follow) {
+            std::string left = "len(buf)-*off";
+            if (mode != Mode::slice) {
+                // reader は残りの長さが分からないので、全部読んで後の field に戻す。
+                auto all = p.names.of(derived_name("rest", follow.next));
+                left = "len(" + all + ")";
+                w.writeln(all, ", err := io.ReadAll(r)");
+                block("if err != nil", "return err");
+                w.writeln("r = bytes.NewReader(", all, ")");
+            }
+            auto tail = p.names.of(derived_name("tail", f));
+            w.writeln(tail, " := ", std::to_string(*follow.tail_bits / 8));
+            for (auto& t : follow.tail_lengths) {
+                MAYBE(count, p.expr(t.count));
+                auto size = t.element_bytes == 1 ? "" : std::format("/{}", t.element_bytes);
+                block(std::format("if {} < {} || uint64({}) > uint64({}-{}){}", left, tail, count, left, tail, size), "return " + short_err());
+                w.writeln(tail, " += int(", count, ")", t.element_bytes == 1 ? "" : std::format(" * {}", t.element_bytes));
+            }
+            return tail;
         }
 
         // 入力の末尾に続く r.expected の長さを数え、r.fixed_bytes を足した値の変数を返す。
@@ -3872,31 +3871,46 @@ namespace {
             }
             auto target = lowering::field_ref(lc, f);
             MAYBE(t, p.expr(target));
-            if (auto key = lowering::xor_key(lc, f)) {
-                // `input.xor = key`: 読んだバイト列を key で XOR する。読んだ元を
-                // 書き換えないよう、スライスの口でも別の領域に入れる。
-                MAYBE(k, p.expr(key));
+            if (auto m = lowering::byte_map(lc, f)) {
+                // `input = input.map(f, g)`: 読んだバイト列の i 番目を f(b, i) に替える。
+                // 読んだ元を書き換えないよう、スライスの口でも別の領域に入れる。
+                if (m->after_subrange) {
+                    return unexpect_loc_error(m->call, "input.subrange(...).map(...) is not supported by nast yet");
+                }
                 auto fixed = const_uint(a, tables, len);
+                auto i = p.names.of(derived_name("i", f));
+                auto map_text = [&](Node<Expr> fn, std::string byte) -> expected<std::string> {
+                    auto mc = lowering::byte_map_call(lc, fn);
+                    p.replaced[mc.byte.id()] = std::move(byte);
+                    p.replaced[mc.index.id()] = "uint64(" + i + ")";
+                    return p.call(mc.call);
+                };
                 if (decode) {
                     MAYBE(raw, acquire(f, fixed ? Node<Expr>{} : len, fixed ? *fixed : 0));
                     MAYBE(rt, p.expr(raw));
                     if (!fixed) {
                         w.writeln(t, " = make([]byte, len(", rt, "))");
                     }
-                    xor_into(t + "[:]", rt + "[:]", k + "[:]");
+                    MAYBE(mapped, map_text(m->decode, rt + "[" + i + "]"));
+                    block("for " + i + " := range " + rt, t + "[" + i + "] = " + mapped);
+                    return {};
+                }
+                if (!m->encode) {
+                    w.writeln(p.fail(std::format("errors.New({})", go_string(std::format("field \"{}\" has no function of encode in input.map", where())))));
                     return {};
                 }
                 if (!fixed) {
                     MAYBE_VOID(r, check_count(target, len));
                 }
                 if (mode == Mode::count) {
-                    put_bytes(t);  // XOR しても長さは変わらない
+                    put_bytes(t);  // 1 バイトずつ替えても長さは変わらない
                     return {};
                 }
                 auto start = p.names.of(derived_name("start", f));
                 w.writeln(start, " := len(out)");
                 put_bytes(t + "[:]");
-                xor_into("out[" + start + ":]", "out[" + start + ":]", k + "[:]");
+                MAYBE(mapped, map_text(m->encode, t + "[" + i + "]"));
+                block("for " + i + " := range " + t, "out[" + start + "+" + i + "] = " + mapped);
                 return {};
             }
             if (auto n = const_uint(a, tables, len); n && !p.type_of(target).starts_with("[]")) {
@@ -4048,6 +4062,52 @@ namespace {
             return "[]" + std::string(array_elem(l));
         }
         return {};
+    }
+
+    // `fn decode` の本体が、他の事をする前に field 全体へ代入する field。前の値は見えないので、
+    // 新しい値に戻す代入が要らない。見るのは本体の直下の文だけ (分岐や loop の中の代入は
+    // 起きないことがある)。
+    std::set<std::uint32_t> fields_stored_first(Arena& a, SideTables& tables, Node<Function> decode) {
+        std::set<std::uint32_t> stored, used;
+        const auto format = decode.ref(a)->belong;
+        bool use_all = false;
+        auto look = [&](NodeAny root) {
+            if (!root) {
+                return;
+            }
+            visit_all(a, root, [&](NodeAny n) {
+                if (n.as_any<Return>()) {
+                    use_all = true;  // この後の文は実行されないことがある
+                }
+                if (auto id = n.as_any<Ident>()) {
+                    if (auto* r = tables.table<Resolution>().get(id); r && r->target) {
+                        used.insert(r->target.id());
+                        if (auto fn = r->target.as_any<Function>(); fn && fn.ref(a)->belong == format) {
+                            use_all = true;  // メソッドはどの field も使える
+                        }
+                    }
+                }
+                return !use_all;
+            });
+        };
+        for (auto& s : decode.ref(a)->body.ref(a)->statements) {
+            auto assign = s.as_any<Assign>();
+            auto left = assign && assign.ref(a)->op == BinaryOp::assign ? referenced_name(a, assign.ref(a)->assignee) : nullref;
+            if (left) {
+                look(assign.ref(a)->value);
+                auto* r = tables.table<Resolution>().get(left);
+                if (r && r->target.as_any<Field>() && !use_all && !used.contains(r->target.id())) {
+                    stored.insert(r->target.id());
+                }
+            }
+            else {
+                look(s);
+            }
+            if (use_all) {
+                break;
+            }
+        }
+        return stored;
     }
 
     struct ShapeBuilder {
@@ -4679,15 +4739,16 @@ namespace {
             auto input_at = g.input_at;
             if (custom) {
                 if (decode) {
-                    // 要素は足していくので、前の decode の配列は残さない。
+                    // 新しい値から始める。前の decode の値は残さない。
+                    const auto stored_first = fields_stored_first(a, tables, custom);
                     for (auto& m : shape.members) {
-                        if (m.type.starts_with("[]")) {
-                            w.writeln("t.", field_name(m.name), " = nil");
+                        if (m.leaves.size() != 1 || !stored_first.contains(m.leaves[0].id())) {
+                            w.writeln("t.", field_name(m.name), " = ", zero_value(m.type));
                         }
                     }
-                    // 腕は代入が作る。これも残さない。
+                    // 腕は代入が作る。
                     for (auto& v : shape.variants) {
-                        w.writeln("t.", v.field, v.noheap ? ".Arm = 0" : " = nil");
+                        w.writeln("t.", v.field, " = ", v.noheap ? v.type + "{}" : "nil");
                     }
                 }
                 MAYBE_VOID(r, g.run_custom(custom, decode));

@@ -1,0 +1,11 @@
+# the checks of a divisor and of an index in a match arm of one line, in decode as in encode
+format MatchArmChecks:
+    n :u8
+    d :u8
+    xs :[4]u8
+    kind :u8
+    match kind:
+        0 => n / d == 3
+        1 => n % d == 1
+        2 => xs[n] == 7
+        .. => ..

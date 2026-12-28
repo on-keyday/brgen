@@ -1,0 +1,5 @@
+# input.map of a format (ADR 0068, B) is not made yet
+format Unescaped:
+    data :[..]u8
+format A:
+    data :[..]u8(input = input.subrange(2).map(Unescaped))

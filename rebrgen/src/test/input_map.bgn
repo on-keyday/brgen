@@ -1,0 +1,106 @@
+# input = input.map(f, g) (ADR 0068, A): each byte of a field is changed by fn f(b, i) after it is
+# read, and by fn g(b, i) before it is written. i counts from the first byte of the field.
+# The decoded values are compared here; the round trip of unictest checks the encode.
+
+# RFC 6455 5.2: the payload is masked with MaskingKey when Mask is 1
+format WsFrame:
+    FIN :u1
+    RSV1 :u1
+    RSV2 :u1
+    RSV3 :u1
+    Opcode :u4
+    Mask :u1
+    PayloadLength :u7
+    match PayloadLength:
+        126 => ExtendedPayloadLength :u16
+        127 => ExtendedPayloadLength :u64
+    if Mask == 1:
+        MaskingKey :[4]u8
+    len ::= available(ExtendedPayloadLength) ? ExtendedPayloadLength : PayloadLength
+    fn unmask(b :u8, i :u64) -> u8:
+        if Mask == 1:
+            return b ^ MaskingKey[i % 4]
+        return b
+    Payload :[len]u8(input = input.map(unmask, unmask))
+
+# RFC 6455 5.7: "Hello" unmasked (810548656c6c6f) and masked (818537fa213d7f9f4d5158)
+format WsHello:
+    frame :WsFrame
+    frame.Opcode == 1
+    frame.Payload == "Hello"
+
+# RFC 6455 5.7: "Hello" in two frames, "Hel" (010348656c) and "lo" (80026c6f)
+format WsFragments:
+    first :WsFrame
+    first.FIN == 0
+    first.Payload == "Hel"
+    last :WsFrame
+    last.FIN == 1
+    last.Opcode == 0
+    last.Payload == "lo"
+
+# RFC 6455 5.7: an unmasked Ping and a masked Pong, both with "Hello"
+format WsPing:
+    frame :WsFrame
+    frame.Opcode == 9
+    frame.Payload == "Hello"
+
+format WsPong:
+    frame :WsFrame
+    frame.Opcode == 10
+    frame.Payload == "Hello"
+
+# RFC 6455 5.7: 256 and 65536 bytes in an unmasked binary frame. The bytes are i % 256.
+format WsBinary:
+    frame :WsFrame
+    frame.Opcode == 2
+    frame.Payload.length == 256 || frame.Payload.length == 65536
+    frame.Payload[0] == 0
+    frame.Payload[1] == 1
+    frame.Payload[255] == 255
+
+# masked with the key 37fa213d: "", "a", "ab", "abc" (shorter than the key) and 126 bytes "a".."z"..
+format WsMasked0:
+    frame :WsFrame
+    frame.Mask == 1
+    frame.Payload.length == 0
+
+format WsMasked1:
+    frame :WsFrame
+    frame.Mask == 1
+    frame.Payload == "a"
+
+format WsMasked2:
+    frame :WsFrame
+    frame.Mask == 1
+    frame.Payload == "ab"
+
+format WsMasked3:
+    frame :WsFrame
+    frame.Mask == 1
+    frame.Payload == "abc"
+
+format WsMasked126:
+    frame :WsFrame
+    frame.Mask == 1
+    frame.Payload.length == 126
+    frame.Payload[0] == 0x61
+    frame.Payload[3] == 0x64
+    frame.Payload[4] == 0x65
+    frame.Payload[125] == 0x76
+
+# not XOR: the bytes are k more on the wire. A fixed array, and the rest in a subrange.
+format Shifted:
+    k :u8
+    # what goes past 0 or 255 is carried around in u16: languages differ for a u8 that overflows
+    fn add(b :u8, i :u64) -> u8:
+        return u8((u16(b) + u16(k)) % 256)
+    fn sub(b :u8, i :u64) -> u8:
+        return u8((u16(b) + 256 - u16(k)) % 256)
+    data :[4]u8(input = input.map(sub, add))
+    data == "abcd"
+    n :u8
+    rest :[..]u8(input = input.subrange(n).map(sub, add))
+    rest == "xyz"
+    tail :u8
+    tail == 0xEE

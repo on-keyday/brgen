@@ -19,9 +19,12 @@ config.url = "https://www.rfc-editor.org/rfc/rfc4303"
 format EncapsulingSecurityPayload:
     security_parameters_index :u32
     sequence_number :u32
-    offset ::= input.offset
-    payload_and_padding :[..]u8
+    payload_and_padding :[..]u8 # the payload data, and then pad_length octets of padding
     pad_length :u8
-    payload :[..]u8(input = input.subrange(payload_and_padding.length - pad_length,offset))
+    u64(pad_length) <= payload_and_padding.length
+    (payload_and_padding.length + 2) % 4 == 0 # the ICV is on a 4-octet boundary (2.4)
     next_header :u8
     integrity_check_value :[spi_state.integrity_check_value_length]u8
+
+    fn payload_length() -> u64:
+        return payload_and_padding.length - pad_length

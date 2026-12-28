@@ -1,0 +1,6 @@
+# input.map of a function given by the caller (ADR 0068, C) is not made yet
+state Codec:
+    level :u8
+codec :Codec
+format A:
+    data :[..]u8(input = input.subrange(2).map(codec.level))

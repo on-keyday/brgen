@@ -39,6 +39,8 @@ namespace ebm {
     
     bool from_json(ExtendedBinaryModule& obj, const futils::json::JSON& j);
     
+    bool from_json(FallibleCall& obj, const futils::json::JSON& j);
+    
     bool from_json(FieldDecl& obj, const futils::json::JSON& j);
     
     bool from_json(FieldStoreDesc& obj, const futils::json::JSON& j);

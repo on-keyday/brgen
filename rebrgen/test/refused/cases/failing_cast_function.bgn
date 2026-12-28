@@ -1,0 +1,10 @@
+# a cast function that can fail: the cast is an expression with no way to report it (ADR 0057)
+format N:
+    v :u8
+    fn u8() -> u8:
+        v < 10
+        return v
+
+format A:
+    n :N
+    d :[n]u8

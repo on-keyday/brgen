@@ -205,3 +205,52 @@ format LoopAppends:
     xs :[n]u8
     for i in n:
         xs[xs.length] = 1 # ! an append to an array in this loop is not supported yet (only calculation)
+
+# `[..]T` の後ろの長さが、配列を読む前に決まらない物。
+state TailState:
+    n :u8
+
+tail_state :TailState
+
+format TailOwnLength:
+    body :[..]u8 # ! array without length followed by a variable-width field
+    n :u8
+    mac :[n]u8
+
+format TailOfItself:
+    body :[..]u8 # ! array without length followed by a variable-width field
+    mac :[body.length]u8
+
+format TailAssigned:
+    body :[..]u8 # ! array without length followed by a variable-width field
+    n :u8
+    tail_state.n = n
+    mac :[tail_state.n]u8
+
+fn tail_size(n :u8) -> u8:
+    return n
+
+format TailCalls:
+    n :u8
+    body :[..]u8 # ! array without length followed by a variable-width field
+    mac :[tail_size(n)]u8
+
+format TailItem:
+    n :u8
+    tail_state.n = n
+
+format TailOfElements:
+    items :[..]TailItem # ! array without length followed by a variable-width field
+    mac :[tail_state.n]u8
+
+format TailBranch:
+    n :u8
+    body :[..]u8 # ! array without length followed by a variable-width field
+    if n == 1:
+        a :u8
+    mac :[n]u8
+
+format TailKnown:
+    n :u8
+    body :[..]u8
+    mac :[n]u8

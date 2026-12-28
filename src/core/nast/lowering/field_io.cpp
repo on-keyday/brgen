@@ -236,27 +236,62 @@ namespace brgen::nast::lowering {
         return args && args.ref(c.a)->arguments.size() == 2 ? args.ref(c.a)->arguments[1].ref(c.a)->value : Node<Expr>{};
     }
 
-    Node<Expr> xor_key(Context& c, Node<Field> f) {
+    std::optional<ByteMap> byte_map(Context& c, Node<Field> f) {
         auto& a = c.a;
         auto args = f.ref(a)->arguments.ref(a);
         if (!args) {
-            return nullref;
+            return std::nullopt;
         }
         for (auto& arg : args->arguments) {
             auto na = arg.as_any<NamedArgument>();
             if (!na) {
                 continue;
             }
-            auto m = strip_paren(a, na.ref(a)->name).as_any<MemberAccess>();
-            if (!m || ident_text(a, m.ref(a)->member) != "xor") {
+            auto name = strip_paren(a, na.ref(a)->name).as_any<SpecialLiteral>();
+            if (!name || name.ref(a)->kind != SpecialLiteralKind::input_) {
                 continue;
             }
-            auto base = strip_paren(a, m.ref(a)->base).as_any<SpecialLiteral>();
-            if (base && base.ref(a)->kind == SpecialLiteralKind::input_) {
-                return na.ref(a)->value;
+            auto call = strip_paren(a, na.ref(a)->value).as_any<Call>();
+            auto m = call ? strip_paren(a, call.ref(a)->callee).as_any<MemberAccess>() : Node<MemberAccess>{};
+            if (!m || ident_text(a, m.ref(a)->member) != "map") {
+                continue;
             }
+            ByteMap out{.call = call};
+            auto base = strip_paren(a, m.ref(a)->base);
+            if (auto lit = base.as_any<SpecialLiteral>(); !lit || lit.ref(a)->kind != SpecialLiteralKind::input_) {
+                out.after_subrange = true;
+            }
+            if (auto margs = call.ref(a)->arguments.ref(a)) {
+                if (margs->arguments.size() > 0) {
+                    out.decode = margs->arguments[0].ref(a)->value;
+                }
+                if (margs->arguments.size() > 1) {
+                    out.encode = margs->arguments[1].ref(a)->value;
+                }
+            }
+            return out;
         }
-        return nullref;
+        return std::nullopt;
+    }
+
+    ByteMapCall byte_map_call(Context& c, Node<Expr> fn) {
+        auto& a = c.a;
+        Builder b{a, fn.ref(a).loc()};
+        ByteMapCall out;
+        out.byte = b.ref("b", b.int_type(8));
+        out.index = b.ref("i", b.int_type(64));
+        auto args = a.make<Arguments>(b.loc);
+        for (auto v : {out.byte, out.index}) {
+            auto one = a.make<Argument>(b.loc);
+            one->value = v;
+            args->arguments.push_back(one);
+        }
+        auto call = a.make<Call>(b.loc);
+        call->callee = fn;
+        call->arguments = args;
+        call->type = b.int_type(8);
+        out.call = call;
+        return out;
     }
 
     std::vector<Node<Statement>> state_assignments(Context& c, Node<Field> f) {

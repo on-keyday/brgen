@@ -46,6 +46,18 @@ bool use_whole_reader = false;
 
 IOMode io_mode;
 IOStrategy io_strategy;
+// in a function that can fail (ADR 0057): what goes before the error in its return statements
+std::optional<std::string> failing_function_prefix;
+
+const char* error_return_prefix() const {
+    return failing_function_prefix ? failing_function_prefix->c_str() : io_strategy.error_return_prefix();
+}
 
 futils::helper::Scoped<bool> on_native_endian{false};
 
+// getter id -> whether it returns a pointer, nil when the value is absent (getter_returns_pointer)
+std::unordered_map<std::uint64_t, bool> pointer_getters;
+// VARIANT type id -> the Go type all its members are written as, empty if they differ (uniform_variant_type)
+std::unordered_map<std::uint64_t, std::string> uniform_variants;
+// the case structs of unions that are only an error (error_case_structs), built on first use
+std::optional<std::unordered_set<std::uint64_t>> error_case_structs;

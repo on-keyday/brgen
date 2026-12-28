@@ -30,6 +30,18 @@ DEFINE_VISITOR(Statement_RETURN_before) {
         w.write(std::move(main.to_writer()));
         return w;
     }
+    if (ctx.config().in_failing_function) {
+        CodeWriter w;
+        if (!is_nil(ctx.value)) {
+            auto add = ctx.add_writer();
+            MAYBE(value, ctx.visit(ctx.value));
+            MAYBE(got, ctx.get_writer());
+            w.write(std::move(got.get()));
+            w.writeln("*ebm_result = ", value.to_writer(), ";");
+        }
+        w.writeln("return 0;");
+        return w;
+    }
     /*here to write the hook*/
     return pass;
 }

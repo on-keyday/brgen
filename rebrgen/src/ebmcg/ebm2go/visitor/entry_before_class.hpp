@@ -728,6 +728,30 @@ DEFINE_VISITOR(entry_before) {
         }
         std::string tmp_buffer;
         if (is_getter_func(fctx.func_decl.kind)) {
+            // a value that can be absent: a pointer to it, nil when absent
+            if (getter_returns_pointer(ctx, fctx.item_id)) {
+                return_type = CODE("*", return_type.to_writer());
+            }
+            // a pointer to a 1-bit value: a wrapper returning *bool, like the bool of a 1-bit getter
+            if (is_bool_pointer_getter(ctx, fctx.item_id)) {
+                tmp_buffer = std::string(name);
+                tmp_buffer[0] = std::tolower(tmp_buffer[0]);
+                tmp_buffer = escape_go_keyword(std::move(tmp_buffer));
+                w.writeln("func (", ctx.config().self_value, " *", ctx.identifier(fctx.func_decl.parent_format), ") ", name, "() ", ctx.config().function_return_type_separator, " *bool ", ctx.config().begin_block);
+                {
+                    auto scope = w.indent_scope();
+                    w.writeln("intVal := ", ctx.config().self_value, ".", tmp_buffer, "()");
+                    w.writeln("if intVal == nil {");
+                    w.indent_writeln("return nil");
+                    w.writeln("}");
+                    w.writeln("boolVal := *intVal != 0");
+                    w.writeln("return &boolVal");
+                }
+                w.writeln("}");
+                ctx.config().bool_mapped_func.insert(get_id(fctx.item_id));
+                public_name = std::string(name);
+                name = tmp_buffer;
+            }
             // if return type is u1, change to bool
             MAYBE(ret_type, fctx.get_field<"func_decl.return_type.instance">(fctx.item_id));
             if (auto size = ret_type.body.size()) {
@@ -765,6 +789,10 @@ DEFINE_VISITOR(entry_before) {
                     params = CODE(param_name, " ", typ.to_writer());
                 }
             }
+        }
+        if (fctx.func_decl.attribute.can_fail()) {
+            const bool is_void = fctx.is(ebm::TypeKind::VOID, fctx.func_decl.return_type);
+            return_type = is_void ? CODE("error") : CODE("(", return_type.to_writer(), ", error)");
         }
         bool has_wrapper = fctx.func_decl.attribute.has_wrapper();
         if (fctx.func_decl.kind == ebm::FunctionKind::ENCODE) {
@@ -1001,7 +1029,28 @@ DEFINE_VISITOR(entry_before) {
         auto escaped_msg = futils::escape::escape_str<std::string>(err_expr.body.data);
         CodeWriter w;
         rptctx.config().imports.insert("errors");
-        w.writeln("return ", ctx.config().io_strategy.error_return_prefix(), "errors.New(\"", escaped_msg, "\")");
+        w.writeln("return ", ctx.config().error_return_prefix(), "errors.New(\"", escaped_msg, "\")");
+        return w;
+    };
+    ctx.config().fallible_call_visitor = [&](Context_Statement_FALLIBLE_CALL& fctx) -> expected<Result> {
+        CodeWriter w;
+        auto add = fctx.add_writer();
+        MAYBE(call, fctx.visit(fctx.fallible_call.call));
+        MAYBE(got, fctx.get_writer());
+        w.write(std::move(got.get()));
+        MAYBE(call_type, fctx.get_field<"type">(fctx.fallible_call.call));
+        const bool has_result = !fctx.is(ebm::TypeKind::VOID, call_type);
+        const bool use_result = !is_nil(fctx.fallible_call.target);
+        w.writeln("if ", !has_result ? "err" : use_result ? "result, err"
+                                                          : "_, err",
+                  " := ", call.to_writer(), "; err != nil {");
+        w.indent_writeln("return ", fctx.config().error_return_prefix(), "err");
+        if (use_result) {
+            MAYBE(target, fctx.visit(fctx.fallible_call.target));
+            w.writeln("} else {");
+            w.indent_writeln(target.to_writer(), " = result");
+        }
+        w.writeln("}");
         return w;
     };
     ctx.config().variable_type_separator = "";
@@ -1112,9 +1161,14 @@ DEFINE_VISITOR(entry_before) {
                     w.writeln("return ", nil, "errors.New(\"invalid union type for encoding\")");
                 }
                 else if (ictx.init_check.init_check_type == ebm::InitCheckType::union_get) {
-                    MAYBE(func_decl, ictx.get_field<"id.func_decl">(ictx.init_check.related_function));
-                    MAYBE(default_, as_DEFAULT_VALUE(ctx, func_decl.return_type));
-                    w.writeln("return ", default_.to_writer());
+                    if (getter_returns_pointer(ctx, from_weak(ictx.init_check.related_function))) {
+                        w.writeln("return nil");
+                    }
+                    else {
+                        MAYBE(func_decl, ictx.get_field<"id.func_decl">(ictx.init_check.related_function));
+                        MAYBE(default_, as_DEFAULT_VALUE(ctx, func_decl.return_type));
+                        w.writeln("return ", default_.to_writer());
+                    }
                 }
                 else {
                     w.writeln(tmpname, " = &", type_txt.to_writer(), "{}");
@@ -1132,6 +1186,9 @@ DEFINE_VISITOR(entry_before) {
     };
     ctx.config().variant_type_custom = [&](Context_Type_VARIANT& vctx) -> expected<Result> {
         if (is_nil(vctx.variant_desc.common_type)) {
+            if (auto one = uniform_variant_type(vctx, vctx.item_id); !one.empty()) {
+                return CODE(one);
+            }
             ctx.config().any_variant.insert(get_id(vctx.item_id));
             return CODE("any");
         }
@@ -1153,6 +1210,10 @@ DEFINE_VISITOR(entry_before) {
         if (type.body.kind == ebm::TypeKind::VARIANT) {
             if (auto memb = type.body.variant_desc(); memb && !is_nil(memb->common_type)) {
                 return as_DEFAULT_VALUE(dctx, memb->common_type);
+            }
+            // all its types are one Go type (uniform_variant_type): the zero value of that type
+            if (auto memb = type.body.variant_desc(); memb && !uniform_variant_type(dctx, dctx.type).empty()) {
+                return as_DEFAULT_VALUE(dctx, memb->members.container[0]);
             }
             return CODE("nil");
         }
@@ -1225,6 +1286,7 @@ DEFINE_VISITOR(entry_before) {
         return CODE("&", r.to_writer());
     };
     ctx.config().default_value_option.pointer_init = "nil";
+    ctx.config().default_value_option.union_init = "nil";
     ctx.config().default_value_option.decoder_return_init = "nil";
     ctx.config().default_value_option.encoder_return_init = "nil";
     ctx.config().conditional_loop_keyword = "for";

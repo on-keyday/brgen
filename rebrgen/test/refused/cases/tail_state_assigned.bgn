@@ -1,0 +1,11 @@
+# The state is written between `[..]` and the field whose length it is.
+state TailState:
+    n :u8
+
+tail_state :TailState
+
+format TailAssigned:
+    body :[..]u8
+    n :u8
+    tail_state.n = n
+    mac :[tail_state.n]u8

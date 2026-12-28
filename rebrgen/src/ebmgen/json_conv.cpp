@@ -935,6 +935,26 @@ namespace ebm {
         return true;
     }
     
+    bool from_json(FallibleCall& obj, const futils::json::JSON& j) {
+        if (auto got = j.at("target")) {
+            if(!futils::json::convert_from_json(*got, obj.target)) {
+                return false;
+            }
+        }
+        else {
+            return false;
+        }
+        if (auto got = j.at("call")) {
+            if(!futils::json::convert_from_json(*got, obj.call)) {
+                return false;
+            }
+        }
+        else {
+            return false;
+        }
+        return true;
+    }
+    
     bool from_json(FieldDecl& obj, const futils::json::JSON& j) {
         if (auto got = j.at("name")) {
             if(!futils::json::convert_from_json(*got, obj.name)) {
@@ -1191,6 +1211,16 @@ namespace ebm {
         else {
             return false;
         }
+        if (auto got = j.at("can_fail")) {
+            bool tmp;
+            if(!futils::json::convert_from_json(*got, tmp)) {
+                return false;
+            }
+            obj.can_fail(std::move(tmp));
+        }
+        else {
+            return false;
+        }
         if (auto got = j.at("reserved")) {
             std::uint8_t tmp;
             if(!futils::json::convert_from_json(*got, tmp)) {
@@ -1270,6 +1300,15 @@ namespace ebm {
                 return false;
             }
             if(!obj.wrapper_function(std::move(tmp))) {
+                return false;
+            }
+        }
+        if (auto got = j.at("fail_reason")) {
+            StringRef tmp;
+            if(!futils::json::convert_from_json(*got, tmp)) {
+                return false;
+            }
+            if(!obj.fail_reason(std::move(tmp))) {
                 return false;
             }
         }
@@ -2651,6 +2690,15 @@ namespace ebm {
                 return false;
             }
             if(!obj.expression(std::move(tmp))) {
+                return false;
+            }
+        }
+        if (auto got = j.at("fallible_call")) {
+            FallibleCall tmp;
+            if(!futils::json::convert_from_json(*got, tmp)) {
+                return false;
+            }
+            if(!obj.fallible_call(std::move(tmp))) {
                 return false;
             }
         }
@@ -4780,6 +4828,10 @@ namespace ebm {
             }
             if (s == "FIELD_STORE") {
                 obj = StatementKind::FIELD_STORE;
+                return true;
+            }
+            if (s == "FALLIBLE_CALL") {
+                obj = StatementKind::FALLIBLE_CALL;
                 return true;
             }
             return false;

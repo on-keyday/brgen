@@ -1142,8 +1142,15 @@ static inline int ebm_is_zero(const void* p, size_t size) {
                                         })
                                         .on([&](auto&& self, Context_Type_RECURSIVE_STRUCT& ctx) -> expected<void> {
                                             auto struct_ident = ctx.identifier(ctx.id);
-                                            user_free_func.writeln(struct_ident, "_free(", field_names.back(), ",input);");
-                                            // TODO: need to also free the pointer itself if it's an optionalized pointer
+                                            const auto& pointer = field_names.back();
+                                            user_free_func.writeln("if (", pointer, ") {");
+                                            {
+                                                auto scope = user_free_func.indent_scope();
+                                                user_free_func.writeln(struct_ident, "_free(", pointer, ",input);");
+                                                user_free_func.writeln("EBM_DEALLOCATE(input, ", pointer, ");");
+                                                user_free_func.writeln(pointer, " = NULL;");
+                                            }
+                                            user_free_func.writeln("}");
                                             return {};
                                         })
                                         .on_default_traverse_children()

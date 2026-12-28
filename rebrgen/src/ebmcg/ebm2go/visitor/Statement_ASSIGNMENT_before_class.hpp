@@ -22,9 +22,11 @@
 #include "../codegen.hpp"
 DEFINE_VISITOR(Statement_ASSIGNMENT_before) {
     using namespace CODEGEN_NAMESPACE;
+    // The statements of a value that reads the input (`x = u4(input.get(u8))`) come before the call
+    auto reads = ctx.add_writer();
     MAYBE(assigned, setter_assignment(ctx, ctx.target, [&] { return ctx.visit(ctx.value); }));
     if (!assigned) {
         return pass;
     }
-    return std::move(*assigned);
+    return after_statements_of_value(ctx, Result(std::move(*assigned)));
 }

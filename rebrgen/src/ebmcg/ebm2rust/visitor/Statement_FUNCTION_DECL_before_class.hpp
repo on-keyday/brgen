@@ -28,8 +28,10 @@
           is_mutable: bool
           is_wrapper: bool
           is_very_slow: bool
+          can_fail: bool
           reserved: std::uint8_t
         wrapper_function: *StatementRef
+        fail_reason: *StringRef
         body: StatementRef
       main_logic: ebmcodegen::util::MainLogicWrapper<Result>
 */

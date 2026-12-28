@@ -69,6 +69,17 @@ std::unordered_set<std::uint64_t> local_constants;
 // their length (ADR 0062). Other vector fields are not kept; their bytes go
 // to the token_writer only (ADR 0032). See the start of entry_before.
 std::unordered_set<std::uint64_t> kept_vectors;
+// The vector fields (FIELD_DECL ids) of elements that cannot be kept (a
+// struct) of which decode reads only the length (`v3.length <= 1`): the
+// struct keeps the count of their elements in
+// `ebm2wuffs_len_<name> : base.u64`, not the elements (ADR 0062).
+std::unordered_set<std::uint64_t> counted_vectors;
+// The local vectors (VARIABLE_DECL ids) that are stored whole into a kept
+// vector field (`Payload = tmp` after the loop of `input.map`, ADR 0068), to
+// that field (FIELD_DECL id). They are in kept_vectors too: a local array of
+// kept_vector_limit elements and its length `ebm2wuffs_len_<name>`, and one
+// element more fails the decode with the status of the field (ADR 0062).
+std::unordered_map<std::uint64_t, std::uint64_t> kept_local_vectors;
 // The elements a kept vector holds at most (--kept-vector-limit, ADR 0062).
 // A longer one fails the decode.
 std::uint64_t kept_vector_limit = 4096;
@@ -76,6 +87,13 @@ std::uint64_t kept_vector_limit = 4096;
 // a const is computed with ideal numbers, where the tilde operators and the
 // typed literal of a shift are rejected. See binary_op_custom.
 bool in_const_value = false;
+// The name of the function (`fn`, not a coroutine, getter or setter) being
+// written, if one is: an index computed in it is refused (ADR 0063). See
+// index_access_custom.
+std::optional<std::string> pure_function;
+// Set while writing a property getter: a branch that reads a member of a
+// union looks at the member decode took (ADR 0063). See if_statement_custom.
+bool in_getter = false;
 // Set while writing the body of a coroutine (`?` func), which can return a
 // status from anywhere. See index_access_custom.
 bool in_coroutine = false;

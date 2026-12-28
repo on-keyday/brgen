@@ -1,0 +1,19 @@
+state RefusedState:
+    wide :u8
+
+refused_state :RefusedState
+
+format Item:
+    if refused_state.wide == 1:
+        value :u16
+    else:
+        value :u8
+    if u16(value) == 3:
+        after :u8
+    fn has() -> bool:
+        return available(after)
+
+format Holder:
+    wide :u8
+    refused_state.wide = wide
+    item :Item

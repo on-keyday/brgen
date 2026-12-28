@@ -225,9 +225,100 @@ namespace ebm2wuffs {
         return get_id(id->id);
     }
 
+    // The field that holds which member of a union decode took (ADR 0063):
+    // `this.tmp121` -> `this.case_of_tmp121`. 0 is none, k is the k-th member.
+    inline std::string union_case_name(std::string_view union_field) {
+        auto dot = union_field.rfind('.');
+        auto head = dot == std::string_view::npos ? std::string_view{} : union_field.substr(0, dot + 1);
+        auto name = dot == std::string_view::npos ? union_field : union_field.substr(dot + 1);
+        return std::format("{}case_of_{}", head, name);
+    }
+
+    // The member of a union that an INIT_CHECK names: k (1-based) in the
+    // members of the type of the union field.
+    inline std::optional<size_t> union_case_of(auto& c, const ebm::InitCheck& ic) {
+        auto union_type = c.template get_field<"body.type">(ic.target_field);
+        auto expect_type = c.template get_field<"body.type">(ic.expect_value);
+        if (!union_type || !expect_type) {
+            return std::nullopt;
+        }
+        auto members = c.template get_field<"body.struct_union_desc.variant_desc.members">(*union_type);
+        auto expect_struct = c.template get_field<"body.id">(*expect_type);
+        if (!members || !expect_struct) {
+            return std::nullopt;
+        }
+        for (size_t i = 0; i < members->container.size(); i++) {
+            auto member_struct = c.template get_field<"body.id">(members->container[i]);
+            if (member_struct && get_id(member_struct->id) == get_id(expect_struct->id)) {
+                return i + 1;
+            }
+        }
+        return std::nullopt;
+    }
+
     // The status of a kept vector longer than its array (ADR 0062).
     inline std::string kept_vector_status(std::string_view field, std::uint64_t limit) {
         return std::format("#{} is longer than the {} elements kept", field, limit);
+    }
+
+    // A vector field of which decode reads only the length (counted_vectors,
+    // ADR 0062), named by `expr`: its FIELD_DECL id.
+    inline std::optional<std::uint64_t> counted_vector_of(auto& c, ebm::ExpressionRef expr) {
+        if (c.get_kind(expr) == ebm::ExpressionKind::MEMBER_ACCESS) {
+            auto member = c.template get_field<"body.member">(expr);
+            if (!member) {
+                return std::nullopt;
+            }
+            expr = *member;
+        }
+        if (c.get_kind(expr) != ebm::ExpressionKind::IDENTIFIER) {
+            return std::nullopt;
+        }
+        auto id = c.template get_field<"body.id">(expr);
+        if (!id || !c.config().counted_vectors.contains(get_id(id->id))) {
+            return std::nullopt;
+        }
+        return get_id(id->id);
+    }
+
+    // The values of an index, as the Wuffs prover bounds them by itself:
+    // integer_range_of, but `x % k` with a constant k > 0 is below k, as the
+    // prover takes it (`i % 4` is 0 to 3, not 0 to 4).
+    inline std::optional<ebmcodegen::util::IntegerRange> index_range_of(auto& c, ebm::ExpressionRef ref) {
+        auto expr = c.get(ref);
+        if (expr && expr->body.kind == ebm::ExpressionKind::BINARY_OP && *expr->body.bop() == ebm::BinaryOp::mod) {
+            auto left = index_range_of(c, *expr->body.left());
+            auto right = ebmcodegen::util::integer_range_of(c, *expr->body.right());
+            if (left && right && left->min >= 0 && right->min > 0 && right->min == right->max) {
+                return ebmcodegen::util::IntegerRange{.min = 0, .max = std::min(left->max, right->max - 1)};
+            }
+        }
+        if (expr && expr->body.kind == ebm::ExpressionKind::TYPE_CAST) {
+            auto source = index_range_of(c, expr->body.type_cast_desc()->source_expr);
+            auto of_type = ebmcodegen::util::integer_range_of(c, ref);
+            if (source && of_type && of_type->contains(*source)) {
+                return source;
+            }
+            return of_type;
+        }
+        return ebmcodegen::util::integer_range_of(c, ref);
+    }
+
+    // Whether every value of `index` is inside `base`, an array of a fixed
+    // length that is not a kept vector (its length is the elements kept, not
+    // N). The prover then needs no fact from before (ADR 0063).
+    inline bool index_inside_fixed_array(auto& c, ebm::ExpressionRef base, ebm::ExpressionRef index) {
+        if (kept_vector_of(c, base) || counted_vector_of(c, base)) {
+            return false;
+        }
+        auto base_type = c.template get_field<"body.type">(base);
+        auto array_type = base_type ? c.get(*base_type) : nullptr;
+        if (!array_type || array_type->body.kind != ebm::TypeKind::ARRAY) {
+            return false;
+        }
+        auto length = array_type->body.length();
+        auto range = index_range_of(c, index);
+        return length && range && range->min >= 0 && range->max < __int128(length->value());
     }
 
     // The field that holds the length of a kept vector: `this.x.data` ->
@@ -861,6 +952,9 @@ DEFINE_VISITOR(entry_before) {
     // looked at, nor is a function left out (omitted_func_reason). Only
     // vectors of integers and of enums: Wuffs cannot embed a struct of the
     // package in an array of a struct field (ADR 0032).
+    // A vector of elements that cannot be kept (a struct) of which decode
+    // reads only the length (`v3.length <= 1`) keeps only the count of its
+    // elements (counted_vectors).
     config.kept_vector_limit = ctx.flags().kept_vector_limit;
     {
         auto is_vector_field = [&](const ebm::StatementRef& ref) {
@@ -876,16 +970,36 @@ DEFINE_VISITOR(entry_before) {
             return element_kind && (*element_kind == ebm::TypeKind::UINT || *element_kind == ebm::TypeKind::INT ||
                                     *element_kind == ebm::TypeKind::ENUM);
         };
+        std::unordered_set<std::uint64_t> read_elements, read_lengths;
+        std::vector<std::pair<std::uint64_t, std::uint64_t>> stored_locals;  // (VARIABLE_DECL, FIELD_DECL)
         auto finder =
             make_visitor<void>(ctx.visitor)
                 .name("WuffsKeptVectors")
                 .not_before_or_after()
                 .not_context("Type")
                 .on([&](auto&& self, Context_Expression_IDENTIFIER& ictx) -> expected<void> {
-                    if (is_kept_vector_field(from_weak(ictx.id))) {
-                        ictx.config().kept_vectors.insert(get_id(ictx.id.id));
+                    if (is_vector_field(from_weak(ictx.id))) {
+                        read_elements.insert(get_id(ictx.id.id));
                     }
                     return {};
+                })
+                // the length alone (`data.length`, `x.data.length`)
+                .on([&](auto&& self, Context_Expression_ARRAY_SIZE& actx) -> expected<void> {
+                    auto array = actx.array_expr;
+                    if (actx.get_kind(array) == ebm::ExpressionKind::MEMBER_ACCESS) {
+                        if (auto base = actx.template get_field<"body.base">(array)) {
+                            MAYBE_VOID(base_found, actx.template visit<void>(self, *base));
+                        }
+                        if (auto member = actx.template get_field<"body.member">(array)) {
+                            array = *member;
+                        }
+                    }
+                    auto id = actx.get_kind(array) == ebm::ExpressionKind::IDENTIFIER ? actx.template get_field<"body.id">(array) : nullptr;
+                    if (id && is_vector_field(from_weak(*id))) {
+                        read_lengths.insert(get_id(id->id));
+                        return {};
+                    }
+                    return actx.template visit<void>(self, actx.array_expr);
                 })
                 .on([&](auto&& self, Context_Statement_READ_DATA& rctx) -> expected<void> {
                     // the length may read another vector (`sum :[data[0] + len]u8`)
@@ -907,6 +1021,22 @@ DEFINE_VISITOR(entry_before) {
                 .on([&](auto&& self, Context_Statement_ASSIGNMENT& actx) -> expected<void> {
                     if (actx.get_kind(actx.value) != ebm::ExpressionKind::DEFAULT_VALUE) {
                         MAYBE_VOID(target_found, actx.template visit<void>(self, actx.target));
+                        // a local vector stored whole into a vector field (`Payload = tmp`)
+                        auto target = actx.target;
+                        if (actx.get_kind(target) == ebm::ExpressionKind::MEMBER_ACCESS) {
+                            if (auto member = actx.template get_field<"body.member">(target)) {
+                                target = *member;
+                            }
+                        }
+                        auto field_id = actx.get_kind(target) == ebm::ExpressionKind::IDENTIFIER ? actx.template get_field<"body.id">(target) : nullptr;
+                        auto var_id = actx.get_kind(actx.value) == ebm::ExpressionKind::IDENTIFIER ? actx.template get_field<"body.id">(actx.value) : nullptr;
+                        if (field_id && var_id && is_vector_field(from_weak(*field_id))) {
+                            auto var_type = actx.template get_field<"var_decl.var_type">(from_weak(*var_id));
+                            auto var_kind = var_type ? actx.get_kind(*var_type) : std::nullopt;
+                            if (var_kind && *var_kind == ebm::TypeKind::VECTOR) {
+                                stored_locals.emplace_back(get_id(var_id->id), get_id(field_id->id));
+                            }
+                        }
                     }
                     return actx.template visit<void>(self, actx.value);
                 })
@@ -934,6 +1064,35 @@ DEFINE_VISITOR(entry_before) {
                 continue;
             }
             MAYBE_VOID(found, ctx.template visit<void>(finder, func->body));
+        }
+        for (auto id : read_elements) {
+            if (is_kept_vector_field(ebm::StatementRef{id})) {
+                config.kept_vectors.insert(id);
+            }
+        }
+        // Only of elements that cannot be kept: a kept vector's length is at
+        // most N (`base.u64[..= N]`), which a cast to base.i64 needs
+        // (`data.length` compared with an i64), and a count is not.
+        for (auto id : read_lengths) {
+            if (!config.kept_vectors.contains(id) && !is_kept_vector_field(ebm::StatementRef{id})) {
+                config.counted_vectors.insert(id);
+            }
+        }
+        for (auto id : read_lengths) {
+            if (!config.counted_vectors.contains(id)) {
+                config.kept_vectors.insert(id);
+            }
+        }
+        // A local vector stored whole into a kept vector field is kept as the
+        // field is: the field is then copied from it (assignment_custom).
+        for (auto [var, field] : stored_locals) {
+            auto element = ctx.get_field<"var_decl.var_type.body.element_type">(ebm::StatementRef{var});
+            auto element_kind = element ? ctx.get_kind(*element) : std::nullopt;
+            if (config.kept_vectors.contains(field) && element_kind &&
+                (*element_kind == ebm::TypeKind::UINT || *element_kind == ebm::TypeKind::INT || *element_kind == ebm::TypeKind::ENUM)) {
+                config.kept_vectors.insert(var);
+                config.kept_local_vectors[var] = field;
+            }
         }
     }
 
@@ -1000,6 +1159,17 @@ DEFINE_VISITOR(entry_before) {
                             auto ek = vctx.get_kind(*elem);
                             struct_typed = ek && is_wuffs_struct_kind(*ek);
                         }
+                    }
+                    // A kept local vector (kept_local_vectors) is an array of
+                    // kept_vector_limit elements and its length, as a kept field.
+                    if (tk && *tk == ebm::TypeKind::VECTOR && vctx.config().kept_vectors.contains(get_id(vctx.item_id))) {
+                        MAYBE(element, vctx.template get_field<"body.element_type">(vctx.var_decl.var_type));
+                        MAYBE(element_type, vctx.visit(element));
+                        auto name = std::string(vctx.identifier());
+                        auto limit = std::to_string(vctx.config().kept_vector_limit);
+                        result.vars.push_back(HoistedVar{.id = vctx.item_id, .name = name, .type = "array[" + limit + "] " + element_type.to_string()});
+                        result.vars.push_back(HoistedVar{.id = vctx.item_id, .name = ebm2wuffs::kept_length_name(name), .type = "base.u64[..= " + limit + "]"});
+                        return {};
                     }
                     // A local vector of elements that are not bytes: Wuffs has
                     // no such slice in C, and it is always empty (no vector is
@@ -1393,6 +1563,34 @@ DEFINE_VISITOR(entry_before) {
             }
         }
         if (!ictx.config().in_coroutine) {
+            // A function (`fn`) that is not a coroutine cannot fail. An index
+            // into it that is computed (`data[i + 1]`) is not proved by the
+            // prover after a check of the source (`i + 2 < data.length`:
+            // `~mod+` wraps), so it is refused where it is (ADR 0063). A name
+            // or a literal is left to the checks of the source, and so is an
+            // index whose values all fall inside an array of a fixed length
+            // (`key[i % 4]` into `[4]u8`): the prover bounds `%` and `&` by
+            // their constant by itself.
+            if (auto& fn = ictx.config().pure_function) {
+                auto index_ref = ictx.index;
+                while (ictx.get_kind(index_ref) == ebm::ExpressionKind::TYPE_CAST) {
+                    auto inner = ictx.get_field<"type_cast_desc.source_expr">(index_ref);
+                    if (!inner) {
+                        break;
+                    }
+                    index_ref = *inner;
+                }
+                auto index_kind = ictx.get_kind(index_ref);
+                if (index_kind && *index_kind != ebm::ExpressionKind::IDENTIFIER && !is_int_literal(index_kind) &&
+                    !ebm2wuffs::index_inside_fixed_array(ictx, ictx.base, ictx.index)) {
+                    std::string where;
+                    if (auto loc = get_visitor(ictx).module_.get_debug_loc(to_any_ref(ictx.item_id))) {
+                        where = std::format(" (line {}, column {})", loc->line.value(), loc->column.value());
+                    }
+                    return unexpect_error("wuffs: an index computed in the function {}{} is not proved to be inside the array: Wuffs cannot prove it after the check of the source, and a function that is not a coroutine cannot fail (ADR 0063)",
+                                          *fn, where);
+                }
+            }
             return pass;
         }
         auto base_type = ictx.get_field<"body.type">(ictx.base);
@@ -1488,7 +1686,7 @@ DEFINE_VISITOR(entry_before) {
             return CODE(std::format("{}", length->value()));
         }
         MAYBE(array, actx.visit(actx.array_expr));
-        if (ebm2wuffs::kept_vector_of(actx, actx.array_expr)) {
+        if (ebm2wuffs::kept_vector_of(actx, actx.array_expr) || ebm2wuffs::counted_vector_of(actx, actx.array_expr)) {
             return CODE(ebm2wuffs::kept_length_name(array.to_string()));  // ADR 0062
         }
         return CODE(array.to_writer(), ".length()");
@@ -2025,6 +2223,11 @@ DEFINE_VISITOR(entry_before) {
         }
         CodeWriter w;
         fctx.config().in_coroutine = suffix == "?";
+        fctx.config().pure_function.reset();
+        fctx.config().in_getter = fctx.func_decl.kind == ebm::FunctionKind::PROPERTY_GETTER;
+        if (suffix.empty() && (fctx.func_decl.kind == ebm::FunctionKind::NORMAL || fctx.func_decl.kind == ebm::FunctionKind::METHOD)) {
+            fctx.config().pure_function = std::string(fctx.identifier());
+        }
         std::string qualified(emit_name);
         const bool free_function = is_nil(fctx.func_decl.parent_format);
         if (!free_function) {
@@ -2914,6 +3117,9 @@ DEFINE_VISITOR(entry_before) {
             w.writeln(ebm2wuffs::kept_length_name(fname), " : base.u64[..= ", limit, "],");
             return w;
         }
+        if (fctx.config().counted_vectors.contains(get_id(fctx.item_id))) {
+            return CODELINE(ebm2wuffs::kept_length_name(fctx.identifier()), " : base.u64,  // decode reads only the length of ", fctx.identifier(), ": its elements are not kept");
+        }
         if (auto tk = fctx.get_kind(fctx.field_decl.field_type); tk && *tk == ebm::TypeKind::VECTOR) {
             return CodeWriter{};
         }
@@ -2928,6 +3134,10 @@ DEFINE_VISITOR(entry_before) {
             CodeWriter fw;
             fw.writeln(fname, " : ", type.to_writer(), ",");
             fctx.config().struct_typed_fields[get_id(fctx.field_decl.parent_struct)].push_back(std::move(fw));
+            // Which member of a union decode took, for its getters (ADR 0063).
+            if (struct_members.size() > 0) {
+                return CODELINE(ebm2wuffs::union_case_name(fname), " : base.u8,  // the member of ", fname, " decode took: 0 is none, k is the k-th");
+            }
             return CodeWriter{};
         }
         // A floating point field is kept as its bits (make_float_type); say so
@@ -2977,10 +3187,50 @@ DEFINE_VISITOR(entry_before) {
                 MAYBE(target, actx.visit(actx.target));
                 return CODELINE(target.to_writer(), " = ", value.to_writer());
             }
+            // A kept local vector stored whole into its kept field
+            // (kept_local_vectors): Wuffs assigns no array to another, so
+            // the elements it holds are copied, and then its length.
+            if (auto local = ebm2wuffs::kept_vector_of(actx, actx.value); local && actx.config().kept_local_vectors.contains(*local) &&
+                                                                         ebm2wuffs::kept_vector_of(actx, actx.target)) {
+                MAYBE(value, actx.visit(actx.value));
+                MAYBE(target, actx.visit(actx.target));
+                auto value_length = ebm2wuffs::kept_length_name(value.to_string());
+                CodeWriter w;
+                w.writeln(target.to_writer(), "[..].copy_from_slice!(s: ", value.to_writer(), "[.. ", value_length, "])");
+                w.writeln(ebm2wuffs::kept_length_name(target.to_string()), " = ", value_length);
+                return w;
+            }
             return pass;
         }
         auto target_type = actx.get_field<"body.type">(actx.target);
-        if (!target_type || actx.get_kind(*target_type) != ebm::TypeKind::VECTOR) {
+        // Wuffs has no value of a struct or an array to store: a struct is reset, and the
+        // elements of an array are cleared.
+        const auto target_kind = target_type ? actx.get_kind(*target_type) : std::nullopt;
+        if (target_kind == ebm::TypeKind::STRUCT || target_kind == ebm::TypeKind::RECURSIVE_STRUCT || target_kind == ebm::TypeKind::STRUCT_UNION) {
+            MAYBE(target, actx.visit(actx.target));
+            return CODELINE(target.to_writer(), ".reset!()");
+        }
+        if (target_kind == ebm::TypeKind::ARRAY) {
+            MAYBE(array, actx.get(*target_type));
+            MAYBE(element, array.body.element_type());
+            MAYBE(length, array.body.length());
+            MAYBE(target, actx.visit(actx.target));
+            if (is_bytes_type(actx, *target_type, BytesType::array)) {
+                return CODELINE(target.to_writer(), "[.. ", std::to_string(length.value()), "].bulk_memset!(byte_value: 0)");
+            }
+            const auto element_kind = actx.get_kind(element);
+            const bool is_struct = element_kind == ebm::TypeKind::STRUCT || element_kind == ebm::TypeKind::RECURSIVE_STRUCT;
+            if (!is_struct && element_kind != ebm::TypeKind::UINT && element_kind != ebm::TypeKind::INT &&
+                element_kind != ebm::TypeKind::ENUM && element_kind != ebm::TypeKind::BOOL && element_kind != ebm::TypeKind::FLOAT) {
+                return unexpect_error("the initial value of an array of {} is not supported", element_kind ? to_string(*element_kind) : "(unknown)");
+            }
+            CodeWriter clear;
+            for (std::uint64_t i = 0; i < length.value(); i++) {
+                clear.writeln(target.to_writer(), "[", std::to_string(i), is_struct ? "].reset!()" : element_kind == ebm::TypeKind::BOOL ? "] = false" : "] = 0");
+            }
+            return clear;
+        }
+        if (target_kind != ebm::TypeKind::VECTOR) {
             return pass;
         }
         auto field = actx.get_kind(actx.target) == ebm::ExpressionKind::MEMBER_ACCESS
@@ -2997,8 +3247,9 @@ DEFINE_VISITOR(entry_before) {
         // A local vector of elements that are not bytes (the row of `[n][n]u16`
         // being read): Wuffs has no such slice in C, and nothing is appended to
         // it (no vector is kept), so it is not declared (collect_hoisted) and
-        // not assigned.
-        if (actx.get_kind(actx.target) == ebm::ExpressionKind::IDENTIFIER && actx.get_field<"var_decl">(from_weak(*field))) {
+        // not assigned. A kept one is emptied by its length below.
+        if (actx.get_kind(actx.target) == ebm::ExpressionKind::IDENTIFIER && actx.get_field<"var_decl">(from_weak(*field)) &&
+            !ebm2wuffs::kept_vector_of(actx, actx.target)) {
             auto element = actx.get_field<"body.element_type">(*target_type);
             auto element_kind = element ? actx.get_kind(*element) : std::nullopt;
             auto element_size = element ? actx.get_field<"body.size">(*element) : nullptr;
@@ -3007,7 +3258,7 @@ DEFINE_VISITOR(entry_before) {
             }
         }
         // A kept vector is emptied by its length (ADR 0062).
-        if (ebm2wuffs::kept_vector_of(actx, actx.target)) {
+        if (ebm2wuffs::kept_vector_of(actx, actx.target) || ebm2wuffs::counted_vector_of(actx, actx.target)) {
             MAYBE(target, actx.visit(actx.target));
             return CODELINE(ebm2wuffs::kept_length_name(target.to_string()), " = 0");
         }
@@ -3151,7 +3402,8 @@ DEFINE_VISITOR(entry_before) {
             // (ADR 0062), and read there as other members are.
             auto access_type_kind = mctx.get_field<"body.kind">(mctx.type);
             if (access_type_kind && *access_type_kind == ebm::TypeKind::VECTOR &&
-                !mctx.config().kept_vectors.contains(get_id(member_stmt.id))) {
+                !mctx.config().kept_vectors.contains(get_id(member_stmt.id)) &&
+                !mctx.config().counted_vectors.contains(get_id(member_stmt.id))) {
                 // Outside a getter (a statement writer is there), say that what
                 // the statement reads, or checks, is the empty array.
                 if (auto writer = mctx.get_writer()) {
@@ -3254,7 +3506,9 @@ DEFINE_VISITOR(entry_before) {
             auto limit = actx.config().kept_vector_limit;
             CodeWriter w;
             w.writeln("if ", length, " >= ", std::to_string(limit), " {");
-            w.writeln("    return \"", ebm2wuffs::kept_vector_status(actx.identifier(ebm::StatementRef{*kept}), limit), "\"");
+            // a kept local vector fails as the field it is stored into
+            auto field = actx.config().kept_local_vectors.contains(*kept) ? actx.config().kept_local_vectors.at(*kept) : *kept;
+            w.writeln("    return \"", ebm2wuffs::kept_vector_status(actx.identifier(ebm::StatementRef{field}), limit), "\"");
             w.writeln("}");
             w.writeln(array, "[", length, "] = ", value.to_writer());
             w.writeln(length, " += 1");
@@ -3290,6 +3544,11 @@ DEFINE_VISITOR(entry_before) {
                 }
             }
             break;
+        }
+        // A vector of which decode reads only the length counts its elements.
+        if (ebm2wuffs::counted_vector_of(actx, actx.target)) {
+            MAYBE(target, actx.visit(actx.target));
+            return CODELINE(ebm2wuffs::kept_length_name(target.to_string()), " ~sat+= 1");
         }
         std::string what = field.empty() ? "a value appended here is not kept" : "the elements of the field " + field + " are not kept";
         futils::wrap::cerr_wrap() << "ebm2wuffs: warning: Wuffs has no growable array: " << what << "\n";
@@ -3444,6 +3703,9 @@ DEFINE_VISITOR(entry_before) {
                 ebm2wuffs::write_token_copy(w, reader, fid, lbl, array, ebm2wuffs::kept_length_name(array), limit);
                 return w;
             }
+            if (*fk == ebm::TypeKind::VECTOR && rctx.config().counted_vectors.contains(get_id(rctx.read_data.field.id))) {
+                w.writeln(ebm2wuffs::kept_length_name(target.to_string()), " = ebm_nleft");  // the count alone
+            }
             ebm2wuffs::write_token_skip(w, reader, fid, lbl);
             return w;
         }
@@ -3577,6 +3839,36 @@ DEFINE_VISITOR(entry_before) {
         if (decode) {
             w.writeln("var ebm_rem : base.u64");
             w.writeln("var ebm_canread : base.bool");
+        }
+        // No member of a union is taken yet (ADR 0063): an earlier decode of
+        // the same object may have taken one that this one does not.
+        // So is none of a union in a member of a union (`this.tmp746.Struct747`).
+        if (decode && !is_nil(fctx.func_decl.parent_format)) {
+            auto reset_cases = [&](auto&& self, ebm::StatementRef struct_ref, const std::string& path, size_t depth) -> void {
+                auto fields = fctx.get_field<"struct_decl.fields">(struct_ref);
+                if (!fields || depth > 16) {
+                    return;
+                }
+                for (auto& field : fields->container) {
+                    auto field_type = fctx.get_field<"field_decl.field_type">(field);
+                    if (!field_type || fctx.get_kind(*field_type) != ebm::TypeKind::STRUCT_UNION) {
+                        continue;
+                    }
+                    auto name = std::string(fctx.identifier(field));
+                    w.writeln(path, ".", ebm2wuffs::union_case_name(name), " = 0");
+                    auto members = fctx.get_field<"body.struct_union_desc.variant_desc.members">(*field_type);
+                    if (!members) {
+                        continue;
+                    }
+                    for (auto& member : members->container) {
+                        if (auto member_struct = fctx.get_field<"body.id">(member)) {
+                            auto member_ref = from_weak(*member_struct);
+                            self(self, member_ref, std::format("{}.{}.{}", path, name, fctx.identifier(member_ref)), depth + 1);
+                        }
+                    }
+                }
+            };
+            reset_cases(reset_cases, from_weak(fctx.func_decl.parent_format), "this", 0);
         }
         return w;
     };
@@ -3752,6 +4044,102 @@ DEFINE_VISITOR(entry_before) {
             MAYBE(got, ictx.get_writer());
             return std::make_pair(std::move(got.get()), std::move(cond_res));
         };
+        // In a getter, a branch that reads a member of a union (its block
+        // starts with the union_get INIT_CHECK) is the member decode took:
+        // `this.case_of_<union> == k`, not its condition again, which may
+        // index what Wuffs cannot prove there and could not fail on (ADR 0063).
+        auto union_case_condition = [&](ebm::StatementRef then_block) -> expected<std::optional<std::string>> {
+            MAYBE(then_stmt, ictx.get(then_block));
+            auto block = then_stmt.body.block();
+            if (!block || block->container.empty()) {
+                return std::nullopt;
+            }
+            // A member of a union in a member of another one is read after a
+            // union_get of each, the outer first: all of them hold.
+            std::vector<std::string> cases;
+            for (auto& stmt_ref : block->container) {
+                MAYBE(stmt, ictx.get(stmt_ref));
+                auto ic = stmt.body.init_check();
+                if (!ic || ic->init_check_type != ebm::InitCheckType::union_get) {
+                    break;
+                }
+                auto k = ebm2wuffs::union_case_of(ictx, *ic);
+                if (!k) {
+                    return std::nullopt;
+                }
+                MAYBE(target, ictx.visit(ic->target_field));
+                cases.push_back(std::format("{} == {}", ebm2wuffs::union_case_name(target.to_string()), *k));
+            }
+            if (cases.empty()) {
+                return std::nullopt;
+            }
+            if (cases.size() == 1) {
+                return cases[0];
+            }
+            std::string joined;
+            for (auto& c : cases) {
+                if (!joined.empty()) {
+                    joined += " and ";
+                }
+                joined += std::format("({})", c);
+            }
+            return joined;
+        };
+        if (ictx.config().in_getter) {
+            std::vector<std::pair<ebm::ExpressionRef, ebm::StatementRef>> branches{{ictx.if_statement.condition.cond, ictx.if_statement.then_block}};
+            auto tail = ictx.if_statement.else_block;
+            while (!is_nil(tail) && ictx.get_kind(tail) == ebm::StatementKind::IF_STATEMENT) {
+                MAYBE(next_stmt, ictx.get(tail));
+                MAYBE(next_if, next_stmt.body.if_statement());
+                branches.emplace_back(next_if.condition.cond, next_if.then_block);
+                tail = next_if.else_block;
+            }
+            bool any = false;
+            std::vector<std::optional<std::string>> cases;
+            for (auto& b : branches) {
+                MAYBE(c, union_case_condition(b.second));
+                any = any || c.has_value();
+                cases.push_back(std::move(c));
+            }
+            if (any) {
+                CodeWriter w;
+                for (size_t i = 0; i < branches.size(); i++) {
+                    std::string cond;
+                    if (cases[i]) {
+                        cond = *cases[i];
+                    }
+                    else {
+                        auto add = ictx.add_writer();
+                        MAYBE(cond_res, ictx.visit(branches[i].first));
+                        MAYBE(got, ictx.get_writer());
+                        if (!got.get().empty()) {
+                            return unexpect_error("wuffs: a getter with a condition that needs statements before it, next to a member of a union");
+                        }
+                        cond = tidy_condition_brace(cond_res.to_string());
+                    }
+                    w.writeln(i == 0 ? "if " : " else if ", cond, " {");
+                    MAYBE(then_block, ictx.visit(branches[i].second));
+                    {
+                        auto scope = w.indent_scope();
+                        w.write(then_block.to_writer());
+                    }
+                    w.write("}");
+                }
+                if (!is_nil(tail)) {
+                    MAYBE(rest, ictx.visit(tail));
+                    w.writeln(" else {");
+                    {
+                        auto scope = w.indent_scope();
+                        w.write(rest.to_writer());
+                    }
+                    w.writeln("}");
+                }
+                else {
+                    w.writeln("");
+                }
+                return w;
+            }
+        }
         std::vector<std::pair<ebm::ExpressionRef, ebm::StatementRef>> chain{{ictx.if_statement.condition.cond, ictx.if_statement.then_block}};
         std::optional<ebm::StatementRef> nested;
         for (auto els = ictx.if_statement.else_block; !is_nil(els) && ictx.get_kind(els) == ebm::StatementKind::IF_STATEMENT;) {
@@ -3830,6 +4218,9 @@ DEFINE_VISITOR(entry_before) {
         // A kept vector longer than its array (ADR 0062), one per name.
         std::set<std::string> kept_statuses;
         for (auto id : pctx.config().kept_vectors) {
+            if (pctx.config().kept_local_vectors.contains(id)) {
+                continue;  // fails with the status of its field
+            }
             kept_statuses.insert(ebm2wuffs::kept_vector_status(pctx.identifier(ebm::StatementRef{id}), pctx.config().kept_vector_limit));
         }
         for (auto& status : kept_statuses) {
@@ -3877,8 +4268,17 @@ DEFINE_VISITOR(entry_before) {
 
     // === Init check ===
     // Wuffs zero-initializes struct fields, so init bookkeeping is a no-op.
+    // Decode records which member of a union it takes (ADR 0063): a getter
+    // looks at that instead of the condition of the branch again
+    // (if_statement_custom).
     config.init_check_visitor = [&](Context_Statement_INIT_CHECK& ictx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
+        if (ictx.init_check.init_check_type == ebm::InitCheckType::union_init_decode) {
+            if (auto k = ebm2wuffs::union_case_of(ictx, ictx.init_check)) {
+                MAYBE(target, ictx.visit(ictx.init_check.target_field));
+                return CODELINE(ebm2wuffs::union_case_name(target.to_string()), " = ", std::to_string(*k));
+            }
+        }
         return CodeWriter{};
     };
 

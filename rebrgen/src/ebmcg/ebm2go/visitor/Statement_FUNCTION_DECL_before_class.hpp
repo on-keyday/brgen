@@ -28,8 +28,10 @@
           is_mutable: bool
           is_wrapper: bool
           is_very_slow: bool
+          can_fail: bool
           reserved: std::uint8_t
         wrapper_function: *StatementRef
+        fail_reason: *StringRef
         body: StatementRef
       main_logic: ebmcodegen::util::MainLogicWrapper<Result>
 */
@@ -49,6 +51,16 @@ DEFINE_VISITOR(Statement_FUNCTION_DECL_before) {
         ctx.config().encoder_return_type = "error";
         ctx.config().encode_fn_name = "EncodeBitStream";
         ctx.config().decode_fn_name = "DecodeBitStream";
+    }
+    ctx.config().failing_function_prefix.reset();
+    if (ctx.func_decl.attribute.can_fail()) {
+        if (ctx.is(ebm::TypeKind::VOID, ctx.func_decl.return_type)) {
+            ctx.config().failing_function_prefix = "";
+        }
+        else {
+            MAYBE(result, ctx.visit(ctx.func_decl.return_type));
+            ctx.config().failing_function_prefix = "*new(" + result.to_string() + "), ";
+        }
     }
     ctx.config().read_positions.reset();
     ctx.config().remaining_length = {};

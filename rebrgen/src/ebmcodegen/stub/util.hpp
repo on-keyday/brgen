@@ -367,6 +367,7 @@ namespace ebmcodegen::util {
         std::string_view bytes_init;
         std::string_view pointer_init = "nullptr";
         std::string_view optional_init = "std::nullopt";
+        std::string_view union_init = "{}";  // the storage of a union that holds none of the arms
         std::string_view encoder_return_init = "{}";
         std::string_view decoder_return_init = "{}";
     };
@@ -479,6 +480,9 @@ namespace ebmcodegen::util {
             }
             case ebm::TypeKind::OPTIONAL: {
                 return std::string(option.optional_init);
+            }
+            case ebm::TypeKind::STRUCT_UNION: {
+                return std::string(option.union_init);
             }
             case ebm::TypeKind::ENCODER_RETURN: {
                 return std::string(option.encoder_return_init);
@@ -818,6 +822,46 @@ namespace ebmcodegen::util {
             return ebmgen::unexpect_error("unsupported decode of {}: a subrange with an offset (`input.subrange(length, offset)`) cannot be read yet", name);
         }
         return {};
+    }
+
+    // For a generator that has no way yet to pass on the failure of a function (ADR 0057)
+    ebmgen::expected<void> check_no_failing_function(auto&& ctx) {
+        for (auto& stmt : ctx.module().module().statements) {
+            auto fn = stmt.body.func_decl();
+            if (!fn || !fn->attribute.can_fail()) {
+                continue;
+            }
+            std::string reason;
+            if (auto ref = fn->fail_reason()) {
+                MAYBE(text, ctx.get(*ref));
+                reason = text.body.data;
+            }
+            return ebmgen::unexpect_error("fn {} can fail ({}); a function that can fail is not supported for this language yet",
+                                          ctx.identifier(stmt.id), reason);
+        }
+        return {};
+    }
+
+    // `// can fail: <reason>` above a function that can fail (ADR 0057)
+    void write_fail_reason(auto&& ctx, auto& w) {
+        auto ref = ctx.func_decl.fail_reason();
+        if (!ref) {
+            return;
+        }
+        auto text = ctx.get(*ref);
+        if (!text) {
+            return;
+        }
+        std::string reason = text->body.data;
+        auto& prefix = ctx.config().metadata_comment_prefix;
+        auto& suffix = ctx.config().metadata_comment_suffix;
+        // the reason has text of the .bgn, which must not end the comment
+        if (!suffix.empty()) {
+            for (auto pos = reason.find(suffix); pos != std::string::npos; pos = reason.find(suffix)) {
+                reason.replace(pos, suffix.size(), " ");
+            }
+        }
+        w.writeln(prefix, " can fail: ", reason, suffix.empty() ? "" : " ", suffix);
     }
 
     ebmgen::expected<std::pair<std::string, std::string>> first_enum_name(auto&& visitor, ebm::TypeRef enum_type) {

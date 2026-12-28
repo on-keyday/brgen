@@ -1,0 +1,10 @@
+# The last branch of a conditional is a conditional of a narrower type, which is widened as a whole.
+format CondWidened:
+    kind :u8
+    small :u4
+    flags :u4
+
+    fn size() -> u32:
+        return kind == 1 ? u32(small) + 2 : kind == 2 ? 0 : small
+
+    data :[size()]u8

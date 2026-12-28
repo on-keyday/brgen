@@ -64,6 +64,16 @@ DEFINE_VISITOR(Expression_TYPE_CAST) {
         MAYBE(to_width, floating_width(ctx, ctx.type));
         ctx.config().env.add_instruction({.op = ebm::OpCode::NOP}, source.str_repr, float_conversion_flag | operand_widths(from_width, to_width));
     }
+    else if (cast_kind == ebm::CastType::INT_TO_BOOL && !ctx.config().is_lvalue) {
+        // true is held as 1, whatever the number was
+        ebm::Instruction zero;
+        zero.op = ebm::OpCode::PUSH_IMM_INT;
+        MAYBE(zero_value, varint(0));
+        zero.value(zero_value);
+        ctx.config().env.add_instruction(zero, "0");
+        source.str_repr = std::format("({} != 0)", source.str_repr);
+        ctx.config().env.add_instruction({.op = ebm::OpCode::NEQ}, source.str_repr);
+    }
     if (from == ebm::TypeKind::ARRAY && ctx.is(ebm::TypeKind::VECTOR)) {
         ctx.config().env.add_instruction({.op = ebm::OpCode::NOP}, source.str_repr, array_to_vector_flag, ctx.type);
     }

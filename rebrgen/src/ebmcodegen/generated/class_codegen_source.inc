@@ -3186,6 +3186,78 @@ static_assert(sizeof(CODEGEN_NAMESPACE::Visitor<CODEGEN_NAMESPACE::UserHook<CODE
 template <>
 struct CODEGEN_NAMESPACE::Visitor<CODEGEN_NAMESPACE::UserHook<CODEGEN_NAMESPACE::VisitorTag_Statement_FIELD_STORE_after>> {}; // Unimplemented
 #endif
+#if __has_include("visitor/Statement_FALLIBLE_CALL_class.hpp")
+#define CODEGEN_VISITOR(dummy_name) CODEGEN_NAMESPACE::Visitor<CODEGEN_NAMESPACE::UserHook<CODEGEN_NAMESPACE::VisitorTag_Statement_FALLIBLE_CALL>>
+#define CODEGEN_CONTEXT(dummy_name) Context_Statement_FALLIBLE_CALL
+#include "visitor/Statement_FALLIBLE_CALL_class.hpp"
+#define TEMPORARY_CHECK_MACRO(x) static_assert(std::string_view(#x) == std::string_view("Context_Statement_FALLIBLE_CALL"))
+#define PASS_TO_CHECK(x) TEMPORARY_CHECK_MACRO(x)
+PASS_TO_CHECK(CODEGEN_CONTEXT(dummy_name));
+#undef TEMPORARY_CHECK_MACRO
+#undef PASS_TO_CHECK
+#undef CODEGEN_CONTEXT
+#define TEMPORARY_CHECK_MACRO(x) static_assert(std::string_view(#x) == std::string_view(EBMCG_STRINGIFY(CODEGEN_NAMESPACE) "::Visitor<" EBMCG_STRINGIFY(CODEGEN_NAMESPACE) "::UserHook<" EBMCG_STRINGIFY(CODEGEN_NAMESPACE) "::VisitorTag_Statement_FALLIBLE_CALL>>"))
+#define PASS_TO_CHECK(x) TEMPORARY_CHECK_MACRO(x)
+PASS_TO_CHECK(CODEGEN_VISITOR(dummy_name));
+#undef TEMPORARY_CHECK_MACRO
+#undef PASS_TO_CHECK
+#undef CODEGEN_VISITOR
+static_assert(sizeof(CODEGEN_NAMESPACE::Visitor<CODEGEN_NAMESPACE::UserHook<CODEGEN_NAMESPACE::VisitorTag_Statement_FALLIBLE_CALL>>)); // ensure included
+#if !defined(CODEGEN_EXPECTED_PRIORITY_STATEMENT_FALLIBLE_CALL)
+#define CODEGEN_EXPECTED_PRIORITY_STATEMENT_FALLIBLE_CALL 0
+#endif
+#else
+template <>
+struct CODEGEN_NAMESPACE::Visitor<CODEGEN_NAMESPACE::UserHook<CODEGEN_NAMESPACE::VisitorTag_Statement_FALLIBLE_CALL>> {}; // Unimplemented
+#endif
+#if __has_include("visitor/Statement_FALLIBLE_CALL_before_class.hpp")
+#define CODEGEN_VISITOR(dummy_name) CODEGEN_NAMESPACE::Visitor<CODEGEN_NAMESPACE::UserHook<CODEGEN_NAMESPACE::VisitorTag_Statement_FALLIBLE_CALL_before>>
+#define CODEGEN_CONTEXT(dummy_name) Context_Statement_FALLIBLE_CALL_before<Result>
+#include "visitor/Statement_FALLIBLE_CALL_before_class.hpp"
+#define TEMPORARY_CHECK_MACRO(x) static_assert(std::string_view(#x) == std::string_view("Context_Statement_FALLIBLE_CALL_before<Result>"))
+#define PASS_TO_CHECK(x) TEMPORARY_CHECK_MACRO(x)
+PASS_TO_CHECK(CODEGEN_CONTEXT(dummy_name));
+#undef TEMPORARY_CHECK_MACRO
+#undef PASS_TO_CHECK
+#undef CODEGEN_CONTEXT
+#define TEMPORARY_CHECK_MACRO(x) static_assert(std::string_view(#x) == std::string_view(EBMCG_STRINGIFY(CODEGEN_NAMESPACE) "::Visitor<" EBMCG_STRINGIFY(CODEGEN_NAMESPACE) "::UserHook<" EBMCG_STRINGIFY(CODEGEN_NAMESPACE) "::VisitorTag_Statement_FALLIBLE_CALL_before>>"))
+#define PASS_TO_CHECK(x) TEMPORARY_CHECK_MACRO(x)
+PASS_TO_CHECK(CODEGEN_VISITOR(dummy_name));
+#undef TEMPORARY_CHECK_MACRO
+#undef PASS_TO_CHECK
+#undef CODEGEN_VISITOR
+static_assert(sizeof(CODEGEN_NAMESPACE::Visitor<CODEGEN_NAMESPACE::UserHook<CODEGEN_NAMESPACE::VisitorTag_Statement_FALLIBLE_CALL_before>>)); // ensure included
+#if !defined(CODEGEN_EXPECTED_PRIORITY_STATEMENT_FALLIBLE_CALL_BEFORE)
+#define CODEGEN_EXPECTED_PRIORITY_STATEMENT_FALLIBLE_CALL_BEFORE 0
+#endif
+#else
+template <>
+struct CODEGEN_NAMESPACE::Visitor<CODEGEN_NAMESPACE::UserHook<CODEGEN_NAMESPACE::VisitorTag_Statement_FALLIBLE_CALL_before>> {}; // Unimplemented
+#endif
+#if __has_include("visitor/Statement_FALLIBLE_CALL_after_class.hpp")
+#define CODEGEN_VISITOR(dummy_name) CODEGEN_NAMESPACE::Visitor<CODEGEN_NAMESPACE::UserHook<CODEGEN_NAMESPACE::VisitorTag_Statement_FALLIBLE_CALL_after>>
+#define CODEGEN_CONTEXT(dummy_name) Context_Statement_FALLIBLE_CALL_after<Result>
+#include "visitor/Statement_FALLIBLE_CALL_after_class.hpp"
+#define TEMPORARY_CHECK_MACRO(x) static_assert(std::string_view(#x) == std::string_view("Context_Statement_FALLIBLE_CALL_after<Result>"))
+#define PASS_TO_CHECK(x) TEMPORARY_CHECK_MACRO(x)
+PASS_TO_CHECK(CODEGEN_CONTEXT(dummy_name));
+#undef TEMPORARY_CHECK_MACRO
+#undef PASS_TO_CHECK
+#undef CODEGEN_CONTEXT
+#define TEMPORARY_CHECK_MACRO(x) static_assert(std::string_view(#x) == std::string_view(EBMCG_STRINGIFY(CODEGEN_NAMESPACE) "::Visitor<" EBMCG_STRINGIFY(CODEGEN_NAMESPACE) "::UserHook<" EBMCG_STRINGIFY(CODEGEN_NAMESPACE) "::VisitorTag_Statement_FALLIBLE_CALL_after>>"))
+#define PASS_TO_CHECK(x) TEMPORARY_CHECK_MACRO(x)
+PASS_TO_CHECK(CODEGEN_VISITOR(dummy_name));
+#undef TEMPORARY_CHECK_MACRO
+#undef PASS_TO_CHECK
+#undef CODEGEN_VISITOR
+static_assert(sizeof(CODEGEN_NAMESPACE::Visitor<CODEGEN_NAMESPACE::UserHook<CODEGEN_NAMESPACE::VisitorTag_Statement_FALLIBLE_CALL_after>>)); // ensure included
+#if !defined(CODEGEN_EXPECTED_PRIORITY_STATEMENT_FALLIBLE_CALL_AFTER)
+#define CODEGEN_EXPECTED_PRIORITY_STATEMENT_FALLIBLE_CALL_AFTER 0
+#endif
+#else
+template <>
+struct CODEGEN_NAMESPACE::Visitor<CODEGEN_NAMESPACE::UserHook<CODEGEN_NAMESPACE::VisitorTag_Statement_FALLIBLE_CALL_after>> {}; // Unimplemented
+#endif
 #if __has_include("visitor/Statement_dispatch_class.hpp")
 #define CODEGEN_VISITOR(dummy_name) CODEGEN_NAMESPACE::Visitor<CODEGEN_NAMESPACE::UserHook<CODEGEN_NAMESPACE::VisitorTag_Statement>>
 #define CODEGEN_CONTEXT(dummy_name) Context_Statement
@@ -12101,6 +12173,99 @@ static_assert(sizeof(CODEGEN_NAMESPACE::Visitor<CODEGEN_NAMESPACE::UserInlinedHo
 #else
 template <>
 struct CODEGEN_NAMESPACE::Visitor<CODEGEN_NAMESPACE::UserInlinedHook<CODEGEN_NAMESPACE::VisitorTag_Statement_FIELD_STORE_after>> {}; // Unimplemented
+#endif
+#if __has_include("visitor/Statement_FALLIBLE_CALL.hpp")
+// Inlined hook for Statement_FALLIBLE_CALL for backward compatibility
+template <>
+struct CODEGEN_NAMESPACE::Visitor<CODEGEN_NAMESPACE::UserInlinedHook<CODEGEN_NAMESPACE::VisitorTag_Statement_FALLIBLE_CALL>> {
+    // for backward compatibility
+    CODEGEN_NAMESPACE::MergedVisitor* __legacy_compat_ptr = nullptr;
+    expected<Result> visit(Context_Statement_FALLIBLE_CALL& ctx) {
+        CODEGEN_NAMESPACE_DECONSTRUCT_STATEMENT_FALLIBLE_CALL(ctx);
+        auto& program_name = ctx.visitor.program_name;
+        auto& flags = ctx.visitor.flags;
+        auto& output = ctx.visitor.output;
+        auto& wm = ctx.visitor.wm;
+        auto& module_ = ctx.visitor.module_;
+        __legacy_compat_ptr = ctx.visitor.__legacy_compat_ptr;
+        // for backward compatibility
+        auto& root = wm.root;
+        auto add_writer = [&]{ return wm.add_writer(); };
+        auto get_writer = [&]{ return wm.get_writer(); };
+        using namespace CODEGEN_NAMESPACE;
+        #include "visitor/Statement_FALLIBLE_CALL.hpp"
+        return {};
+    }
+};
+static_assert(sizeof(CODEGEN_NAMESPACE::Visitor<CODEGEN_NAMESPACE::UserInlinedHook<CODEGEN_NAMESPACE::VisitorTag_Statement_FALLIBLE_CALL>>)); // ensure included
+#if !defined(CODEGEN_EXPECTED_PRIORITY_STATEMENT_FALLIBLE_CALL)
+#define CODEGEN_EXPECTED_PRIORITY_STATEMENT_FALLIBLE_CALL 1
+#endif
+#else
+template <>
+struct CODEGEN_NAMESPACE::Visitor<CODEGEN_NAMESPACE::UserInlinedHook<CODEGEN_NAMESPACE::VisitorTag_Statement_FALLIBLE_CALL>> {}; // Unimplemented
+#endif
+#if __has_include("visitor/Statement_FALLIBLE_CALL_before.hpp")
+// Inlined hook for Statement_FALLIBLE_CALL_before for backward compatibility
+template <>
+struct CODEGEN_NAMESPACE::Visitor<CODEGEN_NAMESPACE::UserInlinedHook<CODEGEN_NAMESPACE::VisitorTag_Statement_FALLIBLE_CALL_before>> {
+    // for backward compatibility
+    CODEGEN_NAMESPACE::MergedVisitor* __legacy_compat_ptr = nullptr;
+    expected<Result> visit(Context_Statement_FALLIBLE_CALL_before<Result>& ctx) {
+        CODEGEN_NAMESPACE_DECONSTRUCT_STATEMENT_FALLIBLE_CALL_BEFORE(ctx);
+        auto& program_name = ctx.visitor.program_name;
+        auto& flags = ctx.visitor.flags;
+        auto& output = ctx.visitor.output;
+        auto& wm = ctx.visitor.wm;
+        auto& module_ = ctx.visitor.module_;
+        __legacy_compat_ptr = ctx.visitor.__legacy_compat_ptr;
+        // for backward compatibility
+        auto& root = wm.root;
+        auto add_writer = [&]{ return wm.add_writer(); };
+        auto get_writer = [&]{ return wm.get_writer(); };
+        using namespace CODEGEN_NAMESPACE;
+        #include "visitor/Statement_FALLIBLE_CALL_before.hpp"
+        return pass;
+    }
+};
+static_assert(sizeof(CODEGEN_NAMESPACE::Visitor<CODEGEN_NAMESPACE::UserInlinedHook<CODEGEN_NAMESPACE::VisitorTag_Statement_FALLIBLE_CALL_before>>)); // ensure included
+#if !defined(CODEGEN_EXPECTED_PRIORITY_STATEMENT_FALLIBLE_CALL_BEFORE)
+#define CODEGEN_EXPECTED_PRIORITY_STATEMENT_FALLIBLE_CALL_BEFORE 1
+#endif
+#else
+template <>
+struct CODEGEN_NAMESPACE::Visitor<CODEGEN_NAMESPACE::UserInlinedHook<CODEGEN_NAMESPACE::VisitorTag_Statement_FALLIBLE_CALL_before>> {}; // Unimplemented
+#endif
+#if __has_include("visitor/Statement_FALLIBLE_CALL_after.hpp")
+// Inlined hook for Statement_FALLIBLE_CALL_after for backward compatibility
+template <>
+struct CODEGEN_NAMESPACE::Visitor<CODEGEN_NAMESPACE::UserInlinedHook<CODEGEN_NAMESPACE::VisitorTag_Statement_FALLIBLE_CALL_after>> {
+    // for backward compatibility
+    CODEGEN_NAMESPACE::MergedVisitor* __legacy_compat_ptr = nullptr;
+    expected<Result> visit(Context_Statement_FALLIBLE_CALL_after<Result>& ctx) {
+        CODEGEN_NAMESPACE_DECONSTRUCT_STATEMENT_FALLIBLE_CALL_AFTER(ctx);
+        auto& program_name = ctx.visitor.program_name;
+        auto& flags = ctx.visitor.flags;
+        auto& output = ctx.visitor.output;
+        auto& wm = ctx.visitor.wm;
+        auto& module_ = ctx.visitor.module_;
+        __legacy_compat_ptr = ctx.visitor.__legacy_compat_ptr;
+        // for backward compatibility
+        auto& root = wm.root;
+        auto add_writer = [&]{ return wm.add_writer(); };
+        auto get_writer = [&]{ return wm.get_writer(); };
+        using namespace CODEGEN_NAMESPACE;
+        #include "visitor/Statement_FALLIBLE_CALL_after.hpp"
+        return pass;
+    }
+};
+static_assert(sizeof(CODEGEN_NAMESPACE::Visitor<CODEGEN_NAMESPACE::UserInlinedHook<CODEGEN_NAMESPACE::VisitorTag_Statement_FALLIBLE_CALL_after>>)); // ensure included
+#if !defined(CODEGEN_EXPECTED_PRIORITY_STATEMENT_FALLIBLE_CALL_AFTER)
+#define CODEGEN_EXPECTED_PRIORITY_STATEMENT_FALLIBLE_CALL_AFTER 1
+#endif
+#else
+template <>
+struct CODEGEN_NAMESPACE::Visitor<CODEGEN_NAMESPACE::UserInlinedHook<CODEGEN_NAMESPACE::VisitorTag_Statement_FALLIBLE_CALL_after>> {}; // Unimplemented
 #endif
 #if __has_include("visitor/Statement_dispatch.hpp")
 // Inlined hook for Statement for backward compatibility
@@ -21501,6 +21666,78 @@ static_assert(sizeof(CODEGEN_NAMESPACE::Visitor<CODEGEN_NAMESPACE::UserDSLHook<C
 template <>
 struct CODEGEN_NAMESPACE::Visitor<CODEGEN_NAMESPACE::UserDSLHook<CODEGEN_NAMESPACE::VisitorTag_Statement_FIELD_STORE_after>> {}; // Unimplemented
 #endif
+#if __has_include("visitor/dsl/Statement_FALLIBLE_CALL_dsl_class.hpp")
+#define CODEGEN_VISITOR(dummy_name) CODEGEN_NAMESPACE::Visitor<CODEGEN_NAMESPACE::UserDSLHook<CODEGEN_NAMESPACE::VisitorTag_Statement_FALLIBLE_CALL>>
+#define CODEGEN_CONTEXT(dummy_name) Context_Statement_FALLIBLE_CALL
+#include "visitor/dsl/Statement_FALLIBLE_CALL_dsl_class.hpp"
+#define TEMPORARY_CHECK_MACRO(x) static_assert(std::string_view(#x) == std::string_view("Context_Statement_FALLIBLE_CALL"))
+#define PASS_TO_CHECK(x) TEMPORARY_CHECK_MACRO(x)
+PASS_TO_CHECK(CODEGEN_CONTEXT(dummy_name));
+#undef TEMPORARY_CHECK_MACRO
+#undef PASS_TO_CHECK
+#undef CODEGEN_CONTEXT
+#define TEMPORARY_CHECK_MACRO(x) static_assert(std::string_view(#x) == std::string_view(EBMCG_STRINGIFY(CODEGEN_NAMESPACE) "::Visitor<" EBMCG_STRINGIFY(CODEGEN_NAMESPACE) "::UserDSLHook<" EBMCG_STRINGIFY(CODEGEN_NAMESPACE) "::VisitorTag_Statement_FALLIBLE_CALL>>"))
+#define PASS_TO_CHECK(x) TEMPORARY_CHECK_MACRO(x)
+PASS_TO_CHECK(CODEGEN_VISITOR(dummy_name));
+#undef TEMPORARY_CHECK_MACRO
+#undef PASS_TO_CHECK
+#undef CODEGEN_VISITOR
+static_assert(sizeof(CODEGEN_NAMESPACE::Visitor<CODEGEN_NAMESPACE::UserDSLHook<CODEGEN_NAMESPACE::VisitorTag_Statement_FALLIBLE_CALL>>)); // ensure included
+#if !defined(CODEGEN_EXPECTED_PRIORITY_STATEMENT_FALLIBLE_CALL)
+#define CODEGEN_EXPECTED_PRIORITY_STATEMENT_FALLIBLE_CALL 2
+#endif
+#else
+template <>
+struct CODEGEN_NAMESPACE::Visitor<CODEGEN_NAMESPACE::UserDSLHook<CODEGEN_NAMESPACE::VisitorTag_Statement_FALLIBLE_CALL>> {}; // Unimplemented
+#endif
+#if __has_include("visitor/dsl/Statement_FALLIBLE_CALL_before_dsl_class.hpp")
+#define CODEGEN_VISITOR(dummy_name) CODEGEN_NAMESPACE::Visitor<CODEGEN_NAMESPACE::UserDSLHook<CODEGEN_NAMESPACE::VisitorTag_Statement_FALLIBLE_CALL_before>>
+#define CODEGEN_CONTEXT(dummy_name) Context_Statement_FALLIBLE_CALL_before<Result>
+#include "visitor/dsl/Statement_FALLIBLE_CALL_before_dsl_class.hpp"
+#define TEMPORARY_CHECK_MACRO(x) static_assert(std::string_view(#x) == std::string_view("Context_Statement_FALLIBLE_CALL_before<Result>"))
+#define PASS_TO_CHECK(x) TEMPORARY_CHECK_MACRO(x)
+PASS_TO_CHECK(CODEGEN_CONTEXT(dummy_name));
+#undef TEMPORARY_CHECK_MACRO
+#undef PASS_TO_CHECK
+#undef CODEGEN_CONTEXT
+#define TEMPORARY_CHECK_MACRO(x) static_assert(std::string_view(#x) == std::string_view(EBMCG_STRINGIFY(CODEGEN_NAMESPACE) "::Visitor<" EBMCG_STRINGIFY(CODEGEN_NAMESPACE) "::UserDSLHook<" EBMCG_STRINGIFY(CODEGEN_NAMESPACE) "::VisitorTag_Statement_FALLIBLE_CALL_before>>"))
+#define PASS_TO_CHECK(x) TEMPORARY_CHECK_MACRO(x)
+PASS_TO_CHECK(CODEGEN_VISITOR(dummy_name));
+#undef TEMPORARY_CHECK_MACRO
+#undef PASS_TO_CHECK
+#undef CODEGEN_VISITOR
+static_assert(sizeof(CODEGEN_NAMESPACE::Visitor<CODEGEN_NAMESPACE::UserDSLHook<CODEGEN_NAMESPACE::VisitorTag_Statement_FALLIBLE_CALL_before>>)); // ensure included
+#if !defined(CODEGEN_EXPECTED_PRIORITY_STATEMENT_FALLIBLE_CALL_BEFORE)
+#define CODEGEN_EXPECTED_PRIORITY_STATEMENT_FALLIBLE_CALL_BEFORE 2
+#endif
+#else
+template <>
+struct CODEGEN_NAMESPACE::Visitor<CODEGEN_NAMESPACE::UserDSLHook<CODEGEN_NAMESPACE::VisitorTag_Statement_FALLIBLE_CALL_before>> {}; // Unimplemented
+#endif
+#if __has_include("visitor/dsl/Statement_FALLIBLE_CALL_after_dsl_class.hpp")
+#define CODEGEN_VISITOR(dummy_name) CODEGEN_NAMESPACE::Visitor<CODEGEN_NAMESPACE::UserDSLHook<CODEGEN_NAMESPACE::VisitorTag_Statement_FALLIBLE_CALL_after>>
+#define CODEGEN_CONTEXT(dummy_name) Context_Statement_FALLIBLE_CALL_after<Result>
+#include "visitor/dsl/Statement_FALLIBLE_CALL_after_dsl_class.hpp"
+#define TEMPORARY_CHECK_MACRO(x) static_assert(std::string_view(#x) == std::string_view("Context_Statement_FALLIBLE_CALL_after<Result>"))
+#define PASS_TO_CHECK(x) TEMPORARY_CHECK_MACRO(x)
+PASS_TO_CHECK(CODEGEN_CONTEXT(dummy_name));
+#undef TEMPORARY_CHECK_MACRO
+#undef PASS_TO_CHECK
+#undef CODEGEN_CONTEXT
+#define TEMPORARY_CHECK_MACRO(x) static_assert(std::string_view(#x) == std::string_view(EBMCG_STRINGIFY(CODEGEN_NAMESPACE) "::Visitor<" EBMCG_STRINGIFY(CODEGEN_NAMESPACE) "::UserDSLHook<" EBMCG_STRINGIFY(CODEGEN_NAMESPACE) "::VisitorTag_Statement_FALLIBLE_CALL_after>>"))
+#define PASS_TO_CHECK(x) TEMPORARY_CHECK_MACRO(x)
+PASS_TO_CHECK(CODEGEN_VISITOR(dummy_name));
+#undef TEMPORARY_CHECK_MACRO
+#undef PASS_TO_CHECK
+#undef CODEGEN_VISITOR
+static_assert(sizeof(CODEGEN_NAMESPACE::Visitor<CODEGEN_NAMESPACE::UserDSLHook<CODEGEN_NAMESPACE::VisitorTag_Statement_FALLIBLE_CALL_after>>)); // ensure included
+#if !defined(CODEGEN_EXPECTED_PRIORITY_STATEMENT_FALLIBLE_CALL_AFTER)
+#define CODEGEN_EXPECTED_PRIORITY_STATEMENT_FALLIBLE_CALL_AFTER 2
+#endif
+#else
+template <>
+struct CODEGEN_NAMESPACE::Visitor<CODEGEN_NAMESPACE::UserDSLHook<CODEGEN_NAMESPACE::VisitorTag_Statement_FALLIBLE_CALL_after>> {}; // Unimplemented
+#endif
 #if __has_include("visitor/dsl/Statement_dispatch_dsl_class.hpp")
 #define CODEGEN_VISITOR(dummy_name) CODEGEN_NAMESPACE::Visitor<CODEGEN_NAMESPACE::UserDSLHook<CODEGEN_NAMESPACE::VisitorTag_Statement>>
 #define CODEGEN_CONTEXT(dummy_name) Context_Statement
@@ -30416,6 +30653,99 @@ static_assert(sizeof(CODEGEN_NAMESPACE::Visitor<CODEGEN_NAMESPACE::UserInlinedDS
 #else
 template <>
 struct CODEGEN_NAMESPACE::Visitor<CODEGEN_NAMESPACE::UserInlinedDSLHook<CODEGEN_NAMESPACE::VisitorTag_Statement_FIELD_STORE_after>> {}; // Unimplemented
+#endif
+#if __has_include("visitor/dsl/Statement_FALLIBLE_CALL_dsl.hpp")
+// Inlined hook for Statement_FALLIBLE_CALL for backward compatibility
+template <>
+struct CODEGEN_NAMESPACE::Visitor<CODEGEN_NAMESPACE::UserInlinedDSLHook<CODEGEN_NAMESPACE::VisitorTag_Statement_FALLIBLE_CALL>> {
+    // for backward compatibility
+    CODEGEN_NAMESPACE::MergedVisitor* __legacy_compat_ptr = nullptr;
+    expected<Result> visit(Context_Statement_FALLIBLE_CALL& ctx) {
+        CODEGEN_NAMESPACE_DECONSTRUCT_STATEMENT_FALLIBLE_CALL(ctx);
+        auto& program_name = ctx.visitor.program_name;
+        auto& flags = ctx.visitor.flags;
+        auto& output = ctx.visitor.output;
+        auto& wm = ctx.visitor.wm;
+        auto& module_ = ctx.visitor.module_;
+        __legacy_compat_ptr = ctx.visitor.__legacy_compat_ptr;
+        // for backward compatibility
+        auto& root = wm.root;
+        auto add_writer = [&]{ return wm.add_writer(); };
+        auto get_writer = [&]{ return wm.get_writer(); };
+        using namespace CODEGEN_NAMESPACE;
+        #include "visitor/dsl/Statement_FALLIBLE_CALL_dsl.hpp"
+        return {};
+    }
+};
+static_assert(sizeof(CODEGEN_NAMESPACE::Visitor<CODEGEN_NAMESPACE::UserInlinedDSLHook<CODEGEN_NAMESPACE::VisitorTag_Statement_FALLIBLE_CALL>>)); // ensure included
+#if !defined(CODEGEN_EXPECTED_PRIORITY_STATEMENT_FALLIBLE_CALL)
+#define CODEGEN_EXPECTED_PRIORITY_STATEMENT_FALLIBLE_CALL 3
+#endif
+#else
+template <>
+struct CODEGEN_NAMESPACE::Visitor<CODEGEN_NAMESPACE::UserInlinedDSLHook<CODEGEN_NAMESPACE::VisitorTag_Statement_FALLIBLE_CALL>> {}; // Unimplemented
+#endif
+#if __has_include("visitor/dsl/Statement_FALLIBLE_CALL_before_dsl.hpp")
+// Inlined hook for Statement_FALLIBLE_CALL_before for backward compatibility
+template <>
+struct CODEGEN_NAMESPACE::Visitor<CODEGEN_NAMESPACE::UserInlinedDSLHook<CODEGEN_NAMESPACE::VisitorTag_Statement_FALLIBLE_CALL_before>> {
+    // for backward compatibility
+    CODEGEN_NAMESPACE::MergedVisitor* __legacy_compat_ptr = nullptr;
+    expected<Result> visit(Context_Statement_FALLIBLE_CALL_before<Result>& ctx) {
+        CODEGEN_NAMESPACE_DECONSTRUCT_STATEMENT_FALLIBLE_CALL_BEFORE(ctx);
+        auto& program_name = ctx.visitor.program_name;
+        auto& flags = ctx.visitor.flags;
+        auto& output = ctx.visitor.output;
+        auto& wm = ctx.visitor.wm;
+        auto& module_ = ctx.visitor.module_;
+        __legacy_compat_ptr = ctx.visitor.__legacy_compat_ptr;
+        // for backward compatibility
+        auto& root = wm.root;
+        auto add_writer = [&]{ return wm.add_writer(); };
+        auto get_writer = [&]{ return wm.get_writer(); };
+        using namespace CODEGEN_NAMESPACE;
+        #include "visitor/dsl/Statement_FALLIBLE_CALL_before_dsl.hpp"
+        return pass;
+    }
+};
+static_assert(sizeof(CODEGEN_NAMESPACE::Visitor<CODEGEN_NAMESPACE::UserInlinedDSLHook<CODEGEN_NAMESPACE::VisitorTag_Statement_FALLIBLE_CALL_before>>)); // ensure included
+#if !defined(CODEGEN_EXPECTED_PRIORITY_STATEMENT_FALLIBLE_CALL_BEFORE)
+#define CODEGEN_EXPECTED_PRIORITY_STATEMENT_FALLIBLE_CALL_BEFORE 3
+#endif
+#else
+template <>
+struct CODEGEN_NAMESPACE::Visitor<CODEGEN_NAMESPACE::UserInlinedDSLHook<CODEGEN_NAMESPACE::VisitorTag_Statement_FALLIBLE_CALL_before>> {}; // Unimplemented
+#endif
+#if __has_include("visitor/dsl/Statement_FALLIBLE_CALL_after_dsl.hpp")
+// Inlined hook for Statement_FALLIBLE_CALL_after for backward compatibility
+template <>
+struct CODEGEN_NAMESPACE::Visitor<CODEGEN_NAMESPACE::UserInlinedDSLHook<CODEGEN_NAMESPACE::VisitorTag_Statement_FALLIBLE_CALL_after>> {
+    // for backward compatibility
+    CODEGEN_NAMESPACE::MergedVisitor* __legacy_compat_ptr = nullptr;
+    expected<Result> visit(Context_Statement_FALLIBLE_CALL_after<Result>& ctx) {
+        CODEGEN_NAMESPACE_DECONSTRUCT_STATEMENT_FALLIBLE_CALL_AFTER(ctx);
+        auto& program_name = ctx.visitor.program_name;
+        auto& flags = ctx.visitor.flags;
+        auto& output = ctx.visitor.output;
+        auto& wm = ctx.visitor.wm;
+        auto& module_ = ctx.visitor.module_;
+        __legacy_compat_ptr = ctx.visitor.__legacy_compat_ptr;
+        // for backward compatibility
+        auto& root = wm.root;
+        auto add_writer = [&]{ return wm.add_writer(); };
+        auto get_writer = [&]{ return wm.get_writer(); };
+        using namespace CODEGEN_NAMESPACE;
+        #include "visitor/dsl/Statement_FALLIBLE_CALL_after_dsl.hpp"
+        return pass;
+    }
+};
+static_assert(sizeof(CODEGEN_NAMESPACE::Visitor<CODEGEN_NAMESPACE::UserInlinedDSLHook<CODEGEN_NAMESPACE::VisitorTag_Statement_FALLIBLE_CALL_after>>)); // ensure included
+#if !defined(CODEGEN_EXPECTED_PRIORITY_STATEMENT_FALLIBLE_CALL_AFTER)
+#define CODEGEN_EXPECTED_PRIORITY_STATEMENT_FALLIBLE_CALL_AFTER 3
+#endif
+#else
+template <>
+struct CODEGEN_NAMESPACE::Visitor<CODEGEN_NAMESPACE::UserInlinedDSLHook<CODEGEN_NAMESPACE::VisitorTag_Statement_FALLIBLE_CALL_after>> {}; // Unimplemented
 #endif
 #if __has_include("visitor/dsl/Statement_dispatch_dsl.hpp")
 // Inlined hook for Statement for backward compatibility
@@ -39816,6 +40146,78 @@ static_assert(sizeof(CODEGEN_NAMESPACE::Visitor<CODEGEN_NAMESPACE::DefaultCodege
 template <>
 struct CODEGEN_NAMESPACE::Visitor<CODEGEN_NAMESPACE::DefaultCodegenVisitorHook<CODEGEN_NAMESPACE::VisitorTag_Statement_FIELD_STORE_after>> {}; // Unimplemented
 #endif
+#if __has_include("ebmcodegen/default_codegen_visitor/visitor/Statement_FALLIBLE_CALL_class.hpp")
+#define CODEGEN_VISITOR(dummy_name) CODEGEN_NAMESPACE::Visitor<CODEGEN_NAMESPACE::DefaultCodegenVisitorHook<CODEGEN_NAMESPACE::VisitorTag_Statement_FALLIBLE_CALL>>
+#define CODEGEN_CONTEXT(dummy_name) Context_Statement_FALLIBLE_CALL
+#include "ebmcodegen/default_codegen_visitor/visitor/Statement_FALLIBLE_CALL_class.hpp"
+#define TEMPORARY_CHECK_MACRO(x) static_assert(std::string_view(#x) == std::string_view("Context_Statement_FALLIBLE_CALL"))
+#define PASS_TO_CHECK(x) TEMPORARY_CHECK_MACRO(x)
+PASS_TO_CHECK(CODEGEN_CONTEXT(dummy_name));
+#undef TEMPORARY_CHECK_MACRO
+#undef PASS_TO_CHECK
+#undef CODEGEN_CONTEXT
+#define TEMPORARY_CHECK_MACRO(x) static_assert(std::string_view(#x) == std::string_view(EBMCG_STRINGIFY(CODEGEN_NAMESPACE) "::Visitor<" EBMCG_STRINGIFY(CODEGEN_NAMESPACE) "::DefaultCodegenVisitorHook<" EBMCG_STRINGIFY(CODEGEN_NAMESPACE) "::VisitorTag_Statement_FALLIBLE_CALL>>"))
+#define PASS_TO_CHECK(x) TEMPORARY_CHECK_MACRO(x)
+PASS_TO_CHECK(CODEGEN_VISITOR(dummy_name));
+#undef TEMPORARY_CHECK_MACRO
+#undef PASS_TO_CHECK
+#undef CODEGEN_VISITOR
+static_assert(sizeof(CODEGEN_NAMESPACE::Visitor<CODEGEN_NAMESPACE::DefaultCodegenVisitorHook<CODEGEN_NAMESPACE::VisitorTag_Statement_FALLIBLE_CALL>>)); // ensure included
+#if !defined(CODEGEN_EXPECTED_PRIORITY_STATEMENT_FALLIBLE_CALL)
+#define CODEGEN_EXPECTED_PRIORITY_STATEMENT_FALLIBLE_CALL 4
+#endif
+#else
+template <>
+struct CODEGEN_NAMESPACE::Visitor<CODEGEN_NAMESPACE::DefaultCodegenVisitorHook<CODEGEN_NAMESPACE::VisitorTag_Statement_FALLIBLE_CALL>> {}; // Unimplemented
+#endif
+#if __has_include("ebmcodegen/default_codegen_visitor/visitor/Statement_FALLIBLE_CALL_before_class.hpp")
+#define CODEGEN_VISITOR(dummy_name) CODEGEN_NAMESPACE::Visitor<CODEGEN_NAMESPACE::DefaultCodegenVisitorHook<CODEGEN_NAMESPACE::VisitorTag_Statement_FALLIBLE_CALL_before>>
+#define CODEGEN_CONTEXT(dummy_name) Context_Statement_FALLIBLE_CALL_before<Result>
+#include "ebmcodegen/default_codegen_visitor/visitor/Statement_FALLIBLE_CALL_before_class.hpp"
+#define TEMPORARY_CHECK_MACRO(x) static_assert(std::string_view(#x) == std::string_view("Context_Statement_FALLIBLE_CALL_before<Result>"))
+#define PASS_TO_CHECK(x) TEMPORARY_CHECK_MACRO(x)
+PASS_TO_CHECK(CODEGEN_CONTEXT(dummy_name));
+#undef TEMPORARY_CHECK_MACRO
+#undef PASS_TO_CHECK
+#undef CODEGEN_CONTEXT
+#define TEMPORARY_CHECK_MACRO(x) static_assert(std::string_view(#x) == std::string_view(EBMCG_STRINGIFY(CODEGEN_NAMESPACE) "::Visitor<" EBMCG_STRINGIFY(CODEGEN_NAMESPACE) "::DefaultCodegenVisitorHook<" EBMCG_STRINGIFY(CODEGEN_NAMESPACE) "::VisitorTag_Statement_FALLIBLE_CALL_before>>"))
+#define PASS_TO_CHECK(x) TEMPORARY_CHECK_MACRO(x)
+PASS_TO_CHECK(CODEGEN_VISITOR(dummy_name));
+#undef TEMPORARY_CHECK_MACRO
+#undef PASS_TO_CHECK
+#undef CODEGEN_VISITOR
+static_assert(sizeof(CODEGEN_NAMESPACE::Visitor<CODEGEN_NAMESPACE::DefaultCodegenVisitorHook<CODEGEN_NAMESPACE::VisitorTag_Statement_FALLIBLE_CALL_before>>)); // ensure included
+#if !defined(CODEGEN_EXPECTED_PRIORITY_STATEMENT_FALLIBLE_CALL_BEFORE)
+#define CODEGEN_EXPECTED_PRIORITY_STATEMENT_FALLIBLE_CALL_BEFORE 4
+#endif
+#else
+template <>
+struct CODEGEN_NAMESPACE::Visitor<CODEGEN_NAMESPACE::DefaultCodegenVisitorHook<CODEGEN_NAMESPACE::VisitorTag_Statement_FALLIBLE_CALL_before>> {}; // Unimplemented
+#endif
+#if __has_include("ebmcodegen/default_codegen_visitor/visitor/Statement_FALLIBLE_CALL_after_class.hpp")
+#define CODEGEN_VISITOR(dummy_name) CODEGEN_NAMESPACE::Visitor<CODEGEN_NAMESPACE::DefaultCodegenVisitorHook<CODEGEN_NAMESPACE::VisitorTag_Statement_FALLIBLE_CALL_after>>
+#define CODEGEN_CONTEXT(dummy_name) Context_Statement_FALLIBLE_CALL_after<Result>
+#include "ebmcodegen/default_codegen_visitor/visitor/Statement_FALLIBLE_CALL_after_class.hpp"
+#define TEMPORARY_CHECK_MACRO(x) static_assert(std::string_view(#x) == std::string_view("Context_Statement_FALLIBLE_CALL_after<Result>"))
+#define PASS_TO_CHECK(x) TEMPORARY_CHECK_MACRO(x)
+PASS_TO_CHECK(CODEGEN_CONTEXT(dummy_name));
+#undef TEMPORARY_CHECK_MACRO
+#undef PASS_TO_CHECK
+#undef CODEGEN_CONTEXT
+#define TEMPORARY_CHECK_MACRO(x) static_assert(std::string_view(#x) == std::string_view(EBMCG_STRINGIFY(CODEGEN_NAMESPACE) "::Visitor<" EBMCG_STRINGIFY(CODEGEN_NAMESPACE) "::DefaultCodegenVisitorHook<" EBMCG_STRINGIFY(CODEGEN_NAMESPACE) "::VisitorTag_Statement_FALLIBLE_CALL_after>>"))
+#define PASS_TO_CHECK(x) TEMPORARY_CHECK_MACRO(x)
+PASS_TO_CHECK(CODEGEN_VISITOR(dummy_name));
+#undef TEMPORARY_CHECK_MACRO
+#undef PASS_TO_CHECK
+#undef CODEGEN_VISITOR
+static_assert(sizeof(CODEGEN_NAMESPACE::Visitor<CODEGEN_NAMESPACE::DefaultCodegenVisitorHook<CODEGEN_NAMESPACE::VisitorTag_Statement_FALLIBLE_CALL_after>>)); // ensure included
+#if !defined(CODEGEN_EXPECTED_PRIORITY_STATEMENT_FALLIBLE_CALL_AFTER)
+#define CODEGEN_EXPECTED_PRIORITY_STATEMENT_FALLIBLE_CALL_AFTER 4
+#endif
+#else
+template <>
+struct CODEGEN_NAMESPACE::Visitor<CODEGEN_NAMESPACE::DefaultCodegenVisitorHook<CODEGEN_NAMESPACE::VisitorTag_Statement_FALLIBLE_CALL_after>> {}; // Unimplemented
+#endif
 #if __has_include("ebmcodegen/default_codegen_visitor/visitor/Statement_dispatch_class.hpp")
 #define CODEGEN_VISITOR(dummy_name) CODEGEN_NAMESPACE::Visitor<CODEGEN_NAMESPACE::DefaultCodegenVisitorHook<CODEGEN_NAMESPACE::VisitorTag_Statement>>
 #define CODEGEN_CONTEXT(dummy_name) Context_Statement
@@ -48732,6 +49134,99 @@ static_assert(sizeof(CODEGEN_NAMESPACE::Visitor<CODEGEN_NAMESPACE::DefaultCodege
 template <>
 struct CODEGEN_NAMESPACE::Visitor<CODEGEN_NAMESPACE::DefaultCodegenVisitorInlinedHook<CODEGEN_NAMESPACE::VisitorTag_Statement_FIELD_STORE_after>> {}; // Unimplemented
 #endif
+#if __has_include("ebmcodegen/default_codegen_visitor/visitor/Statement_FALLIBLE_CALL.hpp")
+// Inlined hook for Statement_FALLIBLE_CALL for backward compatibility
+template <>
+struct CODEGEN_NAMESPACE::Visitor<CODEGEN_NAMESPACE::DefaultCodegenVisitorInlinedHook<CODEGEN_NAMESPACE::VisitorTag_Statement_FALLIBLE_CALL>> {
+    // for backward compatibility
+    CODEGEN_NAMESPACE::MergedVisitor* __legacy_compat_ptr = nullptr;
+    expected<Result> visit(Context_Statement_FALLIBLE_CALL& ctx) {
+        CODEGEN_NAMESPACE_DECONSTRUCT_STATEMENT_FALLIBLE_CALL(ctx);
+        auto& program_name = ctx.visitor.program_name;
+        auto& flags = ctx.visitor.flags;
+        auto& output = ctx.visitor.output;
+        auto& wm = ctx.visitor.wm;
+        auto& module_ = ctx.visitor.module_;
+        __legacy_compat_ptr = ctx.visitor.__legacy_compat_ptr;
+        // for backward compatibility
+        auto& root = wm.root;
+        auto add_writer = [&]{ return wm.add_writer(); };
+        auto get_writer = [&]{ return wm.get_writer(); };
+        using namespace CODEGEN_NAMESPACE;
+        #include "ebmcodegen/default_codegen_visitor/visitor/Statement_FALLIBLE_CALL.hpp"
+        return {};
+    }
+};
+static_assert(sizeof(CODEGEN_NAMESPACE::Visitor<CODEGEN_NAMESPACE::DefaultCodegenVisitorInlinedHook<CODEGEN_NAMESPACE::VisitorTag_Statement_FALLIBLE_CALL>>)); // ensure included
+#if !defined(CODEGEN_EXPECTED_PRIORITY_STATEMENT_FALLIBLE_CALL)
+#define CODEGEN_EXPECTED_PRIORITY_STATEMENT_FALLIBLE_CALL 5
+#endif
+#else
+template <>
+struct CODEGEN_NAMESPACE::Visitor<CODEGEN_NAMESPACE::DefaultCodegenVisitorInlinedHook<CODEGEN_NAMESPACE::VisitorTag_Statement_FALLIBLE_CALL>> {}; // Unimplemented
+#endif
+#if __has_include("ebmcodegen/default_codegen_visitor/visitor/Statement_FALLIBLE_CALL_before.hpp")
+// Inlined hook for Statement_FALLIBLE_CALL_before for backward compatibility
+template <>
+struct CODEGEN_NAMESPACE::Visitor<CODEGEN_NAMESPACE::DefaultCodegenVisitorInlinedHook<CODEGEN_NAMESPACE::VisitorTag_Statement_FALLIBLE_CALL_before>> {
+    // for backward compatibility
+    CODEGEN_NAMESPACE::MergedVisitor* __legacy_compat_ptr = nullptr;
+    expected<Result> visit(Context_Statement_FALLIBLE_CALL_before<Result>& ctx) {
+        CODEGEN_NAMESPACE_DECONSTRUCT_STATEMENT_FALLIBLE_CALL_BEFORE(ctx);
+        auto& program_name = ctx.visitor.program_name;
+        auto& flags = ctx.visitor.flags;
+        auto& output = ctx.visitor.output;
+        auto& wm = ctx.visitor.wm;
+        auto& module_ = ctx.visitor.module_;
+        __legacy_compat_ptr = ctx.visitor.__legacy_compat_ptr;
+        // for backward compatibility
+        auto& root = wm.root;
+        auto add_writer = [&]{ return wm.add_writer(); };
+        auto get_writer = [&]{ return wm.get_writer(); };
+        using namespace CODEGEN_NAMESPACE;
+        #include "ebmcodegen/default_codegen_visitor/visitor/Statement_FALLIBLE_CALL_before.hpp"
+        return pass;
+    }
+};
+static_assert(sizeof(CODEGEN_NAMESPACE::Visitor<CODEGEN_NAMESPACE::DefaultCodegenVisitorInlinedHook<CODEGEN_NAMESPACE::VisitorTag_Statement_FALLIBLE_CALL_before>>)); // ensure included
+#if !defined(CODEGEN_EXPECTED_PRIORITY_STATEMENT_FALLIBLE_CALL_BEFORE)
+#define CODEGEN_EXPECTED_PRIORITY_STATEMENT_FALLIBLE_CALL_BEFORE 5
+#endif
+#else
+template <>
+struct CODEGEN_NAMESPACE::Visitor<CODEGEN_NAMESPACE::DefaultCodegenVisitorInlinedHook<CODEGEN_NAMESPACE::VisitorTag_Statement_FALLIBLE_CALL_before>> {}; // Unimplemented
+#endif
+#if __has_include("ebmcodegen/default_codegen_visitor/visitor/Statement_FALLIBLE_CALL_after.hpp")
+// Inlined hook for Statement_FALLIBLE_CALL_after for backward compatibility
+template <>
+struct CODEGEN_NAMESPACE::Visitor<CODEGEN_NAMESPACE::DefaultCodegenVisitorInlinedHook<CODEGEN_NAMESPACE::VisitorTag_Statement_FALLIBLE_CALL_after>> {
+    // for backward compatibility
+    CODEGEN_NAMESPACE::MergedVisitor* __legacy_compat_ptr = nullptr;
+    expected<Result> visit(Context_Statement_FALLIBLE_CALL_after<Result>& ctx) {
+        CODEGEN_NAMESPACE_DECONSTRUCT_STATEMENT_FALLIBLE_CALL_AFTER(ctx);
+        auto& program_name = ctx.visitor.program_name;
+        auto& flags = ctx.visitor.flags;
+        auto& output = ctx.visitor.output;
+        auto& wm = ctx.visitor.wm;
+        auto& module_ = ctx.visitor.module_;
+        __legacy_compat_ptr = ctx.visitor.__legacy_compat_ptr;
+        // for backward compatibility
+        auto& root = wm.root;
+        auto add_writer = [&]{ return wm.add_writer(); };
+        auto get_writer = [&]{ return wm.get_writer(); };
+        using namespace CODEGEN_NAMESPACE;
+        #include "ebmcodegen/default_codegen_visitor/visitor/Statement_FALLIBLE_CALL_after.hpp"
+        return pass;
+    }
+};
+static_assert(sizeof(CODEGEN_NAMESPACE::Visitor<CODEGEN_NAMESPACE::DefaultCodegenVisitorInlinedHook<CODEGEN_NAMESPACE::VisitorTag_Statement_FALLIBLE_CALL_after>>)); // ensure included
+#if !defined(CODEGEN_EXPECTED_PRIORITY_STATEMENT_FALLIBLE_CALL_AFTER)
+#define CODEGEN_EXPECTED_PRIORITY_STATEMENT_FALLIBLE_CALL_AFTER 5
+#endif
+#else
+template <>
+struct CODEGEN_NAMESPACE::Visitor<CODEGEN_NAMESPACE::DefaultCodegenVisitorInlinedHook<CODEGEN_NAMESPACE::VisitorTag_Statement_FALLIBLE_CALL_after>> {}; // Unimplemented
+#endif
 #if __has_include("ebmcodegen/default_codegen_visitor/visitor/Statement_dispatch.hpp")
 // Inlined hook for Statement for backward compatibility
 template <>
@@ -57367,6 +57862,67 @@ namespace CODEGEN_NAMESPACE {
         return {};
     }
     template<typename Result,typename Context>
+    expected<Result> dispatch_Statement_FALLIBLE_CALL(Context&& ctx,const ebm::Statement& in,ebm::StatementRef alias_ref){
+        auto& kind = in.body.kind;
+        if (!in.body.fallible_call()) {
+            return unexpect_error("Unexpected null pointer for StatementBody::fallible_call");
+        }
+        auto& fallible_call = *in.body.fallible_call();
+        if (!in.body.related_function()) {
+            return unexpect_error("Unexpected null pointer for StatementBody::related_function");
+        }
+        auto& related_function = *in.body.related_function();
+        auto main_logic = [&]() -> expected<Result>{
+            Context_Statement_FALLIBLE_CALL new_ctx{
+                .visitor = get_visitor_arg_from_context(ctx),
+                .item_id = is_nil(alias_ref) ? in.id : alias_ref,
+                .kind = kind,
+                .fallible_call = fallible_call,
+                .related_function = related_function,
+            };
+            return get_visitor_from_context<Result>(ctx,new_ctx).visit(new_ctx);
+        };
+        Context_Statement_FALLIBLE_CALL_before<Result> before_ctx{
+            .visitor = get_visitor_arg_from_context(ctx),
+            .item_id = is_nil(alias_ref) ? in.id : alias_ref,
+            .kind = kind,
+            .fallible_call = fallible_call,
+            .related_function = related_function,
+            .main_logic = main_logic,
+        };
+        expected<Result> before_result = get_visitor_from_context<Result>(ctx,before_ctx).visit(before_ctx);
+        CODEGEN_MAY_HIJACK(before_result);
+        expected<Result> main_result = main_logic();
+        Context_Statement_FALLIBLE_CALL_after<Result> after_ctx{
+            .visitor = get_visitor_arg_from_context(ctx),
+            .item_id = is_nil(alias_ref) ? in.id : alias_ref,
+            .kind = kind,
+            .fallible_call = fallible_call,
+            .related_function = related_function,
+            .main_logic = main_logic,
+            .result = main_result,
+        };
+        expected<Result> after_result = get_visitor_from_context<Result>(ctx,after_ctx).visit(after_ctx);
+        CODEGEN_MAY_HIJACK(after_result);
+        return main_result;
+    }
+    template<typename Result, typename UserContext,typename TypeContext>
+    expected<Result> traverse_children_Statement_FALLIBLE_CALL(UserContext&& ctx,TypeContext&& type_ctx) {
+        if (!is_nil(type_ctx.fallible_call.target)) {
+            auto result_target = visit_Object<Result>(std::forward<UserContext>(ctx),type_ctx.fallible_call.target);
+            if (!result_target) {
+                return unexpect_error(std::move(result_target.error()));
+            }
+        }
+        if (!is_nil(type_ctx.fallible_call.call)) {
+            auto result_call = visit_Object<Result>(std::forward<UserContext>(ctx),type_ctx.fallible_call.call);
+            if (!result_call) {
+                return unexpect_error(std::move(result_call.error()));
+            }
+        }
+        return {};
+    }
+    template<typename Result,typename Context>
     expected<Result> dispatch_Statement(Context&& ctx,const ebm::Statement& in,ebm::StatementRef alias_ref){
         auto main_logic = [&]() -> expected<Result>{
             Context_Statement new_ctx{
@@ -61126,6 +61682,9 @@ namespace CODEGEN_NAMESPACE {
         else if constexpr (std::is_same_v<TypeContextType,Context_Statement_FIELD_STORE> || std::is_same_v<TypeContextType,Context_Statement_FIELD_STORE_before<Result>> || std::is_same_v<TypeContextType,Context_Statement_FIELD_STORE_after<Result>>) {
             return traverse_children_Statement_FIELD_STORE<Result>(std::forward<UserContext>(uctx),std::forward<TypeContext>(type_ctx));
         }
+        else if constexpr (std::is_same_v<TypeContextType,Context_Statement_FALLIBLE_CALL> || std::is_same_v<TypeContextType,Context_Statement_FALLIBLE_CALL_before<Result>> || std::is_same_v<TypeContextType,Context_Statement_FALLIBLE_CALL_after<Result>>) {
+            return traverse_children_Statement_FALLIBLE_CALL<Result>(std::forward<UserContext>(uctx),std::forward<TypeContext>(type_ctx));
+        }
         else if constexpr (std::is_same_v<TypeContextType,Context_Statement> || std::is_same_v<TypeContextType,Context_Statement_before<Result>> || std::is_same_v<TypeContextType,Context_Statement_after<Result>>) {
             return traverse_children_Statement<Result>(std::forward<UserContext>(uctx),std::forward<TypeContext>(type_ctx));
         }
@@ -62650,6 +63209,36 @@ namespace CODEGEN_NAMESPACE {
     };
     #if !defined(CODEGEN_EXPECTED_PRIORITY_STATEMENT_FIELD_STORE_AFTER)
     #define CODEGEN_EXPECTED_PRIORITY_STATEMENT_FIELD_STORE_AFTER 6
+    #endif
+    template <>
+    struct Visitor<GeneratorDefaultHook<VisitorTag_Statement_FALLIBLE_CALL>> {
+        template<typename Context>
+        auto visit(Context&& ctx) {
+            return visit_unimplemented(get_visitor_from_context<void>(ctx,ctx),"Statement_FALLIBLE_CALL",get_id(ctx.item_id));
+        }
+    };
+    #if !defined(CODEGEN_EXPECTED_PRIORITY_STATEMENT_FALLIBLE_CALL)
+    #define CODEGEN_EXPECTED_PRIORITY_STATEMENT_FALLIBLE_CALL 6
+    #endif
+    template <>
+    struct Visitor<GeneratorDefaultHook<VisitorTag_Statement_FALLIBLE_CALL_before>> {
+        template<typename Context>
+        auto visit(Context&& ctx) {
+            return pass;
+        }
+    };
+    #if !defined(CODEGEN_EXPECTED_PRIORITY_STATEMENT_FALLIBLE_CALL_BEFORE)
+    #define CODEGEN_EXPECTED_PRIORITY_STATEMENT_FALLIBLE_CALL_BEFORE 6
+    #endif
+    template <>
+    struct Visitor<GeneratorDefaultHook<VisitorTag_Statement_FALLIBLE_CALL_after>> {
+        template<typename Context>
+        auto visit(Context&& ctx) {
+            return pass;
+        }
+    };
+    #if !defined(CODEGEN_EXPECTED_PRIORITY_STATEMENT_FALLIBLE_CALL_AFTER)
+    #define CODEGEN_EXPECTED_PRIORITY_STATEMENT_FALLIBLE_CALL_AFTER 6
     #endif
     template <>
     struct Visitor<GeneratorDefaultHook<VisitorTag_Statement>> {
@@ -69016,6 +69605,105 @@ namespace CODEGEN_NAMESPACE {
             }
             else {
                 static_assert(CODEGEN_EXPECTED_PRIORITY_STATEMENT_FIELD_STORE_AFTER>= 0 && CODEGEN_EXPECTED_PRIORITY_STATEMENT_FIELD_STORE_AFTER < 7, "No suitable visitor hook found for Statement_FIELD_STORE_after");
+            }
+        }
+        Visitor<UserHook<VisitorTag_Statement_FALLIBLE_CALL>> visitor_Statement_FALLIBLE_CALL_UserHook;
+        Visitor<UserInlinedHook<VisitorTag_Statement_FALLIBLE_CALL>> visitor_Statement_FALLIBLE_CALL_UserInlinedHook;
+        Visitor<UserDSLHook<VisitorTag_Statement_FALLIBLE_CALL>> visitor_Statement_FALLIBLE_CALL_UserDSLHook;
+        Visitor<UserInlinedDSLHook<VisitorTag_Statement_FALLIBLE_CALL>> visitor_Statement_FALLIBLE_CALL_UserInlinedDSLHook;
+        Visitor<DefaultCodegenVisitorHook<VisitorTag_Statement_FALLIBLE_CALL>> visitor_Statement_FALLIBLE_CALL_DefaultCodegenVisitorHook;
+        Visitor<DefaultCodegenVisitorInlinedHook<VisitorTag_Statement_FALLIBLE_CALL>> visitor_Statement_FALLIBLE_CALL_DefaultCodegenVisitorInlinedHook;
+        Visitor<GeneratorDefaultHook<VisitorTag_Statement_FALLIBLE_CALL>> visitor_Statement_FALLIBLE_CALL_GeneratorDefaultHook;
+        auto& get_visitor_Statement_FALLIBLE_CALL(const Context_Statement_FALLIBLE_CALL&) {
+            if constexpr (CODEGEN_EXPECTED_PRIORITY_STATEMENT_FALLIBLE_CALL == 0) {
+                return visitor_Statement_FALLIBLE_CALL_UserHook;
+            }
+            else if constexpr (CODEGEN_EXPECTED_PRIORITY_STATEMENT_FALLIBLE_CALL == 1) {
+                return visitor_Statement_FALLIBLE_CALL_UserInlinedHook;
+            }
+            else if constexpr (CODEGEN_EXPECTED_PRIORITY_STATEMENT_FALLIBLE_CALL == 2) {
+                return visitor_Statement_FALLIBLE_CALL_UserDSLHook;
+            }
+            else if constexpr (CODEGEN_EXPECTED_PRIORITY_STATEMENT_FALLIBLE_CALL == 3) {
+                return visitor_Statement_FALLIBLE_CALL_UserInlinedDSLHook;
+            }
+            else if constexpr (CODEGEN_EXPECTED_PRIORITY_STATEMENT_FALLIBLE_CALL == 4) {
+                return visitor_Statement_FALLIBLE_CALL_DefaultCodegenVisitorHook;
+            }
+            else if constexpr (CODEGEN_EXPECTED_PRIORITY_STATEMENT_FALLIBLE_CALL == 5) {
+                return visitor_Statement_FALLIBLE_CALL_DefaultCodegenVisitorInlinedHook;
+            }
+            else if constexpr (CODEGEN_EXPECTED_PRIORITY_STATEMENT_FALLIBLE_CALL == 6) {
+                return visitor_Statement_FALLIBLE_CALL_GeneratorDefaultHook;
+            }
+            else {
+                static_assert(CODEGEN_EXPECTED_PRIORITY_STATEMENT_FALLIBLE_CALL>= 0 && CODEGEN_EXPECTED_PRIORITY_STATEMENT_FALLIBLE_CALL < 7, "No suitable visitor hook found for Statement_FALLIBLE_CALL");
+            }
+        }
+        Visitor<UserHook<VisitorTag_Statement_FALLIBLE_CALL_before>> visitor_Statement_FALLIBLE_CALL_before_UserHook;
+        Visitor<UserInlinedHook<VisitorTag_Statement_FALLIBLE_CALL_before>> visitor_Statement_FALLIBLE_CALL_before_UserInlinedHook;
+        Visitor<UserDSLHook<VisitorTag_Statement_FALLIBLE_CALL_before>> visitor_Statement_FALLIBLE_CALL_before_UserDSLHook;
+        Visitor<UserInlinedDSLHook<VisitorTag_Statement_FALLIBLE_CALL_before>> visitor_Statement_FALLIBLE_CALL_before_UserInlinedDSLHook;
+        Visitor<DefaultCodegenVisitorHook<VisitorTag_Statement_FALLIBLE_CALL_before>> visitor_Statement_FALLIBLE_CALL_before_DefaultCodegenVisitorHook;
+        Visitor<DefaultCodegenVisitorInlinedHook<VisitorTag_Statement_FALLIBLE_CALL_before>> visitor_Statement_FALLIBLE_CALL_before_DefaultCodegenVisitorInlinedHook;
+        Visitor<GeneratorDefaultHook<VisitorTag_Statement_FALLIBLE_CALL_before>> visitor_Statement_FALLIBLE_CALL_before_GeneratorDefaultHook;
+        auto& get_visitor_Statement_FALLIBLE_CALL_before(const Context_Statement_FALLIBLE_CALL_before<Result>&) {
+            if constexpr (CODEGEN_EXPECTED_PRIORITY_STATEMENT_FALLIBLE_CALL_BEFORE == 0) {
+                return visitor_Statement_FALLIBLE_CALL_before_UserHook;
+            }
+            else if constexpr (CODEGEN_EXPECTED_PRIORITY_STATEMENT_FALLIBLE_CALL_BEFORE == 1) {
+                return visitor_Statement_FALLIBLE_CALL_before_UserInlinedHook;
+            }
+            else if constexpr (CODEGEN_EXPECTED_PRIORITY_STATEMENT_FALLIBLE_CALL_BEFORE == 2) {
+                return visitor_Statement_FALLIBLE_CALL_before_UserDSLHook;
+            }
+            else if constexpr (CODEGEN_EXPECTED_PRIORITY_STATEMENT_FALLIBLE_CALL_BEFORE == 3) {
+                return visitor_Statement_FALLIBLE_CALL_before_UserInlinedDSLHook;
+            }
+            else if constexpr (CODEGEN_EXPECTED_PRIORITY_STATEMENT_FALLIBLE_CALL_BEFORE == 4) {
+                return visitor_Statement_FALLIBLE_CALL_before_DefaultCodegenVisitorHook;
+            }
+            else if constexpr (CODEGEN_EXPECTED_PRIORITY_STATEMENT_FALLIBLE_CALL_BEFORE == 5) {
+                return visitor_Statement_FALLIBLE_CALL_before_DefaultCodegenVisitorInlinedHook;
+            }
+            else if constexpr (CODEGEN_EXPECTED_PRIORITY_STATEMENT_FALLIBLE_CALL_BEFORE == 6) {
+                return visitor_Statement_FALLIBLE_CALL_before_GeneratorDefaultHook;
+            }
+            else {
+                static_assert(CODEGEN_EXPECTED_PRIORITY_STATEMENT_FALLIBLE_CALL_BEFORE>= 0 && CODEGEN_EXPECTED_PRIORITY_STATEMENT_FALLIBLE_CALL_BEFORE < 7, "No suitable visitor hook found for Statement_FALLIBLE_CALL_before");
+            }
+        }
+        Visitor<UserHook<VisitorTag_Statement_FALLIBLE_CALL_after>> visitor_Statement_FALLIBLE_CALL_after_UserHook;
+        Visitor<UserInlinedHook<VisitorTag_Statement_FALLIBLE_CALL_after>> visitor_Statement_FALLIBLE_CALL_after_UserInlinedHook;
+        Visitor<UserDSLHook<VisitorTag_Statement_FALLIBLE_CALL_after>> visitor_Statement_FALLIBLE_CALL_after_UserDSLHook;
+        Visitor<UserInlinedDSLHook<VisitorTag_Statement_FALLIBLE_CALL_after>> visitor_Statement_FALLIBLE_CALL_after_UserInlinedDSLHook;
+        Visitor<DefaultCodegenVisitorHook<VisitorTag_Statement_FALLIBLE_CALL_after>> visitor_Statement_FALLIBLE_CALL_after_DefaultCodegenVisitorHook;
+        Visitor<DefaultCodegenVisitorInlinedHook<VisitorTag_Statement_FALLIBLE_CALL_after>> visitor_Statement_FALLIBLE_CALL_after_DefaultCodegenVisitorInlinedHook;
+        Visitor<GeneratorDefaultHook<VisitorTag_Statement_FALLIBLE_CALL_after>> visitor_Statement_FALLIBLE_CALL_after_GeneratorDefaultHook;
+        auto& get_visitor_Statement_FALLIBLE_CALL_after(const Context_Statement_FALLIBLE_CALL_after<Result>&) {
+            if constexpr (CODEGEN_EXPECTED_PRIORITY_STATEMENT_FALLIBLE_CALL_AFTER == 0) {
+                return visitor_Statement_FALLIBLE_CALL_after_UserHook;
+            }
+            else if constexpr (CODEGEN_EXPECTED_PRIORITY_STATEMENT_FALLIBLE_CALL_AFTER == 1) {
+                return visitor_Statement_FALLIBLE_CALL_after_UserInlinedHook;
+            }
+            else if constexpr (CODEGEN_EXPECTED_PRIORITY_STATEMENT_FALLIBLE_CALL_AFTER == 2) {
+                return visitor_Statement_FALLIBLE_CALL_after_UserDSLHook;
+            }
+            else if constexpr (CODEGEN_EXPECTED_PRIORITY_STATEMENT_FALLIBLE_CALL_AFTER == 3) {
+                return visitor_Statement_FALLIBLE_CALL_after_UserInlinedDSLHook;
+            }
+            else if constexpr (CODEGEN_EXPECTED_PRIORITY_STATEMENT_FALLIBLE_CALL_AFTER == 4) {
+                return visitor_Statement_FALLIBLE_CALL_after_DefaultCodegenVisitorHook;
+            }
+            else if constexpr (CODEGEN_EXPECTED_PRIORITY_STATEMENT_FALLIBLE_CALL_AFTER == 5) {
+                return visitor_Statement_FALLIBLE_CALL_after_DefaultCodegenVisitorInlinedHook;
+            }
+            else if constexpr (CODEGEN_EXPECTED_PRIORITY_STATEMENT_FALLIBLE_CALL_AFTER == 6) {
+                return visitor_Statement_FALLIBLE_CALL_after_GeneratorDefaultHook;
+            }
+            else {
+                static_assert(CODEGEN_EXPECTED_PRIORITY_STATEMENT_FALLIBLE_CALL_AFTER>= 0 && CODEGEN_EXPECTED_PRIORITY_STATEMENT_FALLIBLE_CALL_AFTER < 7, "No suitable visitor hook found for Statement_FALLIBLE_CALL_after");
             }
         }
         Visitor<UserHook<VisitorTag_Statement>> visitor_Statement_UserHook;
@@ -76182,6 +76870,18 @@ namespace CODEGEN_NAMESPACE {
         }
         expected<Result> visit(Context_Statement_FIELD_STORE_after<Result>& ctx) {
             auto& visitor = impl.get_visitor_Statement_FIELD_STORE_after(ctx);
+            return visitor.visit(ctx);
+        }
+        expected<Result> visit(Context_Statement_FALLIBLE_CALL& ctx) {
+            auto& visitor = impl.get_visitor_Statement_FALLIBLE_CALL(ctx);
+            return visitor.visit(ctx);
+        }
+        expected<Result> visit(Context_Statement_FALLIBLE_CALL_before<Result>& ctx) {
+            auto& visitor = impl.get_visitor_Statement_FALLIBLE_CALL_before(ctx);
+            return visitor.visit(ctx);
+        }
+        expected<Result> visit(Context_Statement_FALLIBLE_CALL_after<Result>& ctx) {
+            auto& visitor = impl.get_visitor_Statement_FALLIBLE_CALL_after(ctx);
             return visitor.visit(ctx);
         }
         expected<Result> visit(Context_Statement& ctx) {

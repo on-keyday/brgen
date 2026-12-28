@@ -917,6 +917,13 @@ namespace brgen::nast::bind {
                 result = t;
             }
         }
+        else if (kind == SpecialLiteralKind::input_ && member->identifier == "map") {
+            // input.map(f, g) (ADR 0068, A): 入力のまま。長さは持たない
+            // (subrange の後の map は backend が場所付きで断る)。
+            auto t = a.make<StreamType>(loc);
+            t->kind = kind;
+            result = t;
+        }
         else if ((kind == SpecialLiteralKind::input_ && member->identifier == "backward") ||
                  (kind == SpecialLiteralKind::output_ && member->identifier == "put")) {
             result = a.make<VoidType>(loc);

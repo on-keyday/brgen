@@ -1,0 +1,5 @@
+# the fn of input.map uses the field it changes
+format A:
+    fn f(b :u8, i :u64) -> u8:
+        return b ^ data[0]
+    data :[2]u8(input = input.map(f, f))

@@ -62,6 +62,19 @@ ebm2go を写すが、IO とエラーの runtime モデルは ebm2c を写す。
   コピーに書いてしまい黙って消えるため、各段で `(&outer.inner).field`
   とアドレスを取る。
 - 固定配列からスライスへは変換ではなくスライス式 `arr[:]` を使う。
+- 要素が配列のスライス (`[][2]uint8`) は、hikec (f66c294ff2bb) が要素の
+  番地を誤り、`rows[1] = ...` が `rows[0]` を壊す。要素を
+  `type Array2Uint8 struct { V [2]uint8 }` に包み、`(&rows[i]).V` で触る。
+  field、getter、setter の型が全てこの形になるので、利用者にも見える。
+  固定長の配列 (`[2][3]uint8` など) は包まない。
+  - 名前は配列の型だけで決まる: `[4]uint8` は `Array4Uint8`、
+    `[2][3]uint8` は `Array2Array3Uint8`、`[2]Color` は `Array2Color`。
+    同じ package に複数の生成 file を置いても (`--no-prelude`)、同じ名前は
+    同じ中身になり、hikec は同じ宣言の重複を受け取る。
+  - .bgn の型、fn、定数が同じ名前を持つ時は、包む側に `_` を付ける。
+    別の file の .bgn の型と重なる場合は分からない。
+  - hikec が直ったら、`includes.hpp` の `wrap_array_in_slice` を `false` に
+    すると `[][2]uint8` に戻る。
 
 これらは ebm2hike の hook 内に閉じており、共有 Visitor.hpp には
 何も足していない。

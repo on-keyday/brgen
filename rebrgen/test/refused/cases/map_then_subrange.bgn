@@ -1,0 +1,5 @@
+# input.map(..).subrange(..): what is left after the subrange is not decided (ADR 0068)
+format A:
+    fn f(b :u8, i :u64) -> u8:
+        return b
+    data :[..]u8(input = input.map(f, f).subrange(2))

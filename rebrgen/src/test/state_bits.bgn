@@ -1,0 +1,26 @@
+# The fields of a state are narrower than a byte, one of them an enum.
+enum StateBitsKind:
+    :u4
+    byte = 1
+    word = 2
+
+state StateBitsState:
+    kind :StateBitsKind
+    count :u4
+
+state_bits :StateBitsState
+
+format StateBitsItem:
+    match state_bits.kind:
+        StateBitsKind.byte => one :u8
+        StateBitsKind.word => two :u16
+        .. => error("no such kind")
+
+format StateBits:
+    kind :StateBitsKind
+    count :u4
+    outer := state_bits.kind
+    state_bits.kind = kind
+    state_bits.count = count
+    items :[state_bits.count]StateBitsItem
+    state_bits.kind = outer

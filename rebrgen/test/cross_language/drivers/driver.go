@@ -81,7 +81,7 @@ func dump(v reflect.Value) any {
 
 // members puts the fields of v into out. A key that starts with "?" comes from a getter:
 // a getter exists for a packed bit field, which has no field of its own, but also for a
-// member of a union, where it gives a zero value when the member is absent.
+// member of a union, where it gives nil when the member is absent.
 func members(v reflect.Value, out map[string]any) {
 	if !v.CanAddr() {
 		c := reflect.New(v.Type()).Elem()

@@ -1,0 +1,11 @@
+# A field in an `if` is indexed through the type its present candidates share, as a member access is.
+# When the field is not there, decode fails.
+
+format UnionIndex:
+    kind :u8
+    if kind == 1:
+        key :[2]u8
+    elif kind == 2:
+        key :[2]u8
+        extra :u8
+    data :[key[1]]u8

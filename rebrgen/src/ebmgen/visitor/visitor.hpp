@@ -198,6 +198,10 @@ namespace ebmgen::visitor {
     template<typename Result = Result, typename UserContext,typename TypeContext>
     expected<Result> traverse_children_Statement_FIELD_STORE(UserContext&& ctx,TypeContext&& type_ctx);
     template<typename Result = Result,typename Context>
+    expected<Result> dispatch_Statement_FALLIBLE_CALL(Context&& ctx,const ebm::Statement& in,ebm::StatementRef alias_ref = {});
+    template<typename Result = Result, typename UserContext,typename TypeContext>
+    expected<Result> traverse_children_Statement_FALLIBLE_CALL(UserContext&& ctx,TypeContext&& type_ctx);
+    template<typename Result = Result,typename Context>
     expected<Result> dispatch_Statement(Context&& ctx,const ebm::Statement& in,ebm::StatementRef alias_ref = {});
     template<typename Result = Result, typename Context>
     expected<Result> dispatch_Statement_default(Context&& ctx,const ebm::Statement& in,ebm::StatementRef alias_ref = {}) {
@@ -324,6 +328,9 @@ namespace ebmgen::visitor {
             }
             case ebm::StatementKind::FIELD_STORE: {
                 return dispatch_Statement_FIELD_STORE<Result>(std::forward<Context>(ctx),in,alias_ref);
+            }
+            case ebm::StatementKind::FALLIBLE_CALL: {
+                return dispatch_Statement_FALLIBLE_CALL<Result>(std::forward<Context>(ctx),in,alias_ref);
             }
             default: {
                 return unexpect_error("Unknown Statement kind: {}", to_string(in.body.kind));
@@ -2119,6 +2126,35 @@ namespace ebmgen::visitor {
         ebm::StatementRef item_id;
         const ebm::StatementKind& kind;
         const ebm::FieldStoreDesc& field_store;
+        ebmcodegen::util::MainLogicWrapper<Result> main_logic;
+        expected<Result>& result;
+    };
+    struct Context_Statement_FALLIBLE_CALL : ebmcodegen::util::ContextBase<Context_Statement_FALLIBLE_CALL> {
+        constexpr static std::string_view context_name = "Statement_FALLIBLE_CALL";
+        BaseVisitor& visitor;
+        ebm::StatementRef item_id;
+        const ebm::StatementKind& kind;
+        const ebm::FallibleCall& fallible_call;
+        const ebm::WeakStatementRef& related_function;
+    };
+    template <typename Result>
+    struct Context_Statement_FALLIBLE_CALL_before : ebmcodegen::util::ContextBase<Context_Statement_FALLIBLE_CALL_before<Result>> {
+        constexpr static std::string_view context_name = "Statement_FALLIBLE_CALL_before";
+        BaseVisitor& visitor;
+        ebm::StatementRef item_id;
+        const ebm::StatementKind& kind;
+        const ebm::FallibleCall& fallible_call;
+        const ebm::WeakStatementRef& related_function;
+        ebmcodegen::util::MainLogicWrapper<Result> main_logic;
+    };
+    template <typename Result>
+    struct Context_Statement_FALLIBLE_CALL_after : ebmcodegen::util::ContextBase<Context_Statement_FALLIBLE_CALL_after<Result>> {
+        constexpr static std::string_view context_name = "Statement_FALLIBLE_CALL_after";
+        BaseVisitor& visitor;
+        ebm::StatementRef item_id;
+        const ebm::StatementKind& kind;
+        const ebm::FallibleCall& fallible_call;
+        const ebm::WeakStatementRef& related_function;
         ebmcodegen::util::MainLogicWrapper<Result> main_logic;
         expected<Result>& result;
     };
@@ -6409,6 +6445,67 @@ namespace ebmgen::visitor {
         return {};
     }
     template<typename Result,typename Context>
+    expected<Result> dispatch_Statement_FALLIBLE_CALL(Context&& ctx,const ebm::Statement& in,ebm::StatementRef alias_ref){
+        auto& kind = in.body.kind;
+        if (!in.body.fallible_call()) {
+            return unexpect_error("Unexpected null pointer for StatementBody::fallible_call");
+        }
+        auto& fallible_call = *in.body.fallible_call();
+        if (!in.body.related_function()) {
+            return unexpect_error("Unexpected null pointer for StatementBody::related_function");
+        }
+        auto& related_function = *in.body.related_function();
+        auto main_logic = [&]() -> expected<Result>{
+            Context_Statement_FALLIBLE_CALL new_ctx{
+                .visitor = get_visitor_arg_from_context(ctx),
+                .item_id = is_nil(alias_ref) ? in.id : alias_ref,
+                .kind = kind,
+                .fallible_call = fallible_call,
+                .related_function = related_function,
+            };
+            return get_visitor_from_context<Result>(ctx,new_ctx).visit(new_ctx);
+        };
+        Context_Statement_FALLIBLE_CALL_before<Result> before_ctx{
+            .visitor = get_visitor_arg_from_context(ctx),
+            .item_id = is_nil(alias_ref) ? in.id : alias_ref,
+            .kind = kind,
+            .fallible_call = fallible_call,
+            .related_function = related_function,
+            .main_logic = main_logic,
+        };
+        expected<Result> before_result = get_visitor_from_context<Result>(ctx,before_ctx).visit(before_ctx);
+        CODEGEN_MAY_HIJACK(before_result);
+        expected<Result> main_result = main_logic();
+        Context_Statement_FALLIBLE_CALL_after<Result> after_ctx{
+            .visitor = get_visitor_arg_from_context(ctx),
+            .item_id = is_nil(alias_ref) ? in.id : alias_ref,
+            .kind = kind,
+            .fallible_call = fallible_call,
+            .related_function = related_function,
+            .main_logic = main_logic,
+            .result = main_result,
+        };
+        expected<Result> after_result = get_visitor_from_context<Result>(ctx,after_ctx).visit(after_ctx);
+        CODEGEN_MAY_HIJACK(after_result);
+        return main_result;
+    }
+    template<typename Result, typename UserContext,typename TypeContext>
+    expected<Result> traverse_children_Statement_FALLIBLE_CALL(UserContext&& ctx,TypeContext&& type_ctx) {
+        if (!is_nil(type_ctx.fallible_call.target)) {
+            auto result_target = visit_Object<Result>(std::forward<UserContext>(ctx),type_ctx.fallible_call.target);
+            if (!result_target) {
+                return unexpect_error(std::move(result_target.error()));
+            }
+        }
+        if (!is_nil(type_ctx.fallible_call.call)) {
+            auto result_call = visit_Object<Result>(std::forward<UserContext>(ctx),type_ctx.fallible_call.call);
+            if (!result_call) {
+                return unexpect_error(std::move(result_call.error()));
+            }
+        }
+        return {};
+    }
+    template<typename Result,typename Context>
     expected<Result> dispatch_Statement(Context&& ctx,const ebm::Statement& in,ebm::StatementRef alias_ref){
         auto main_logic = [&]() -> expected<Result>{
             Context_Statement new_ctx{
@@ -10167,6 +10264,9 @@ namespace ebmgen::visitor {
         }
         else if constexpr (std::is_same_v<TypeContextType,Context_Statement_FIELD_STORE> || std::is_same_v<TypeContextType,Context_Statement_FIELD_STORE_before<Result>> || std::is_same_v<TypeContextType,Context_Statement_FIELD_STORE_after<Result>>) {
             return traverse_children_Statement_FIELD_STORE<Result>(std::forward<UserContext>(uctx),std::forward<TypeContext>(type_ctx));
+        }
+        else if constexpr (std::is_same_v<TypeContextType,Context_Statement_FALLIBLE_CALL> || std::is_same_v<TypeContextType,Context_Statement_FALLIBLE_CALL_before<Result>> || std::is_same_v<TypeContextType,Context_Statement_FALLIBLE_CALL_after<Result>>) {
+            return traverse_children_Statement_FALLIBLE_CALL<Result>(std::forward<UserContext>(uctx),std::forward<TypeContext>(type_ctx));
         }
         else if constexpr (std::is_same_v<TypeContextType,Context_Statement> || std::is_same_v<TypeContextType,Context_Statement_before<Result>> || std::is_same_v<TypeContextType,Context_Statement_after<Result>>) {
             return traverse_children_Statement<Result>(std::forward<UserContext>(uctx),std::forward<TypeContext>(type_ctx));

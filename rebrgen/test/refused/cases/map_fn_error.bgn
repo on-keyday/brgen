@@ -1,0 +1,7 @@
+# a fn of input.map that can fail: ADR 0057 is not done yet
+format A:
+    fn f(b :u8, i :u64) -> u8:
+        if b == 0:
+            error("zero")
+        return b
+    data :[2]u8(input = input.map(f, f))

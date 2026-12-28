@@ -25,10 +25,12 @@
 #include "includes.hpp"
 DEFINE_VISITOR(Expression_MEMBER_ACCESS_before) {
     using namespace CODEGEN_NAMESPACE;
-    auto param = ctx.get_field<"body.id.param_decl">(ctx.base);
-    if (param && (param->is_state_variable() || param->is_runtime_state())) {
+    if (is_state_param(ctx, ctx.base)) {
         MAYBE(base_str, ctx.visit(ctx.base));
         MAYBE(member_ident, ctx.identifier(ctx.member));
+        if (auto comp = get_composite_field(ctx, ctx.member); comp && comp->composite_getter()) {
+            return CODE(ctx.identifier(comp->parent_struct), "_get_", member_ident, "(", base_str.to_writer(), ")");
+        }
         CodeWriter w;
         w.write(base_str.to_writer(), "->", member_ident);
         return w;

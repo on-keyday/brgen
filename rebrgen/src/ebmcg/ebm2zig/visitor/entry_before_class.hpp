@@ -148,6 +148,7 @@ DEFINE_VISITOR(entry_before) {
     config.default_value_option.decoder_return_init = "";
     config.default_value_option.object_init = "{}";
     config.default_value_option.pointer_init = "null";
+    config.default_value_option.union_init = ".none";
     config.default_value_option.optional_init = "null";
     config.default_value_option.vector_init = ".{}";
 

@@ -11,10 +11,8 @@ enum NshMdType:
 
 format NshTlv:
     # §2.5.1: |Metadata Class(16)|Type(8)|U(1)|Length(7)| + Length bytes metadata, padded to 4 bytes
-    # Note: RFC 8300 text specifies the Type field's high-order bit as the Critical (C) flag.
     metadata_class :u16
-    critical :u1
-    option_type :u7
+    type :u8
     unassigned :u1
     length :u7           # metadata length in bytes, without the padding
     metadata :[length]u8

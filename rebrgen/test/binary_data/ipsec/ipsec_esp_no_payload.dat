@@ -1,0 +1,4 @@
+# a dummy packet of padding only (RFC 4303 2.6)
+00001000 00000001  # SPI, sequence number
+0102  # padding only
+02 3b

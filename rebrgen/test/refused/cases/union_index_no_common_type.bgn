@@ -1,0 +1,8 @@
+# a field in an `if` with no type that its candidates share cannot be indexed
+format A:
+    kind :u8
+    if kind == 1:
+        key :[2]u8
+    else:
+        key :u16
+    data :[key[1]]u8

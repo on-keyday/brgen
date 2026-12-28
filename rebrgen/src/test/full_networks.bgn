@@ -899,7 +899,12 @@ format WebSocketFrame:
     len ::= available(ExtendedPayloadLength) ?  # if ExtendedPayloadLength (u16 or u64) is available
             ExtendedPayloadLength :  # use ExtendedPayloadLength
             PayloadLength  # otherwise use PayloadLength
-    Payload :[len]u8(input.xor = MaskingKey)
+    # the payload of a frame from the client is masked with MaskingKey (RFC 6455 5.3)
+    fn unmask(b :u8, i :u64) -> u8:
+        if Mask == 1:
+            return b ^ MaskingKey[i % 4]
+        return b
+    Payload :[len]u8(input = input.map(unmask, unmask))
     
 
 

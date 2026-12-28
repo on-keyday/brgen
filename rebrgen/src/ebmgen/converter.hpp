@@ -256,6 +256,10 @@ namespace ebmgen {
 
     using StateVariables = std::vector<StateVariable>;
 
+    inline std::string state_decides_field_message(std::string_view field, std::string_view state) {
+        return std::format("{} cannot be read in a fn: the state variable {} decides whether the data has it, and a fn is not given the state", field, state);
+    }
+
     struct FormatEncodeDecode {
         ebm::ExpressionRef encode;
         ebm::TypeRef encode_type;
@@ -291,10 +295,22 @@ namespace ebmgen {
         // The number that f32(x) or f16(x) converts. Its check is a LENGTH_CHECK (FLOAT_CAST_RANGE),
         // which a setting of the generator can leave out.
         std::optional<ebm::ExpressionRef> float_value;
+        // not a condition but a part of the expression that is evaluated before the statement:
+        // `declaration` defines a variable that `statement` sets (one of them may be null).
+        // They are apart because the statement may go into a branch. See ADR 0057.
+        ebm::StatementRef declaration;
+        ebm::StatementRef statement;
+
+        bool is_hoisted() const {
+            return !is_nil(declaration) || !is_nil(statement);
+        }
     };
 
     struct GuardScope {
         std::vector<Guard> guards;
+        // the statement has a call of a function that can fail: every call and every read of the
+        // stream is moved in front of the statement, to keep their order
+        bool hoist_all = false;
     };
 
     struct ConverterState {
@@ -335,9 +351,17 @@ namespace ebmgen {
         GuardScope* guard_scope = nullptr;
         GuardScope* pending_guard_scope = nullptr;
         bool guard_suppressed = false;
+        // functions whose call can fail, with the reason
+        std::unordered_map<const ast::Function*, std::string> failing_functions;
+        bool current_function_can_fail = false;
+        const ast::Call* statement_call = nullptr;
+        std::shared_ptr<ast::Expr> union_read;
         const ast::Expr* assign_target = nullptr;
         // a member of a union in the target of a store -> the field of the arm that is written
         std::unordered_map<const ast::Expr*, ebm::ExpressionRef> union_store_fields;
+        // a vector field whose length is read through a member of a union -> whether the data has
+        // that member, for the setter that writes the length
+        std::unordered_map<std::uint64_t, ebm::ExpressionRef> length_availability;
         // `for i in a.length` whose body does not change a: a[i] is inside a
         std::vector<std::pair<std::shared_ptr<ast::Expr>, std::shared_ptr<ast::Expr>>> index_ranges;
         ebm::StatementRef current_function_id;
@@ -821,6 +845,61 @@ namespace ebmgen {
             return guard_scope && !guard_suppressed;
         }
 
+        GuardScope* get_guard_scope() const {
+            return guard_scope;
+        }
+
+        void set_failing_function(const ast::Function* fn, std::string reason) {
+            failing_functions[fn] = std::move(reason);
+        }
+
+        bool has_failing_functions() const {
+            return !failing_functions.empty();
+        }
+
+        // nullptr: the function cannot fail
+        const std::string* get_fail_reason(const ast::Function* fn) const {
+            auto found = failing_functions.find(fn);
+            return found == failing_functions.end() ? nullptr : &found->second;
+        }
+
+        [[nodiscard]] auto set_current_function_can_fail(bool value) {
+            auto old = current_function_can_fail;
+            current_function_can_fail = value;
+            return futils::helper::defer([this, old]() {
+                current_function_can_fail = old;
+            });
+        }
+
+        bool is_current_function_can_fail() const {
+            return current_function_can_fail;
+        }
+
+        // the call that is a statement by itself: it stays where it is
+        [[nodiscard]] auto set_statement_call(const ast::Call* call) {
+            auto old = statement_call;
+            statement_call = call;
+            return futils::helper::defer([this, old]() {
+                statement_call = old;
+            });
+        }
+
+        bool is_statement_call(const ast::Call* call) const {
+            return call == statement_call;
+        }
+
+        bool can_hoist() const {
+            return can_add_guard();
+        }
+
+        bool should_hoist_all() const {
+            return can_hoist() && guard_scope->hoist_all;
+        }
+
+        void hoist(ebm::StatementRef declaration, ebm::StatementRef statement) {
+            guard_scope->guards.push_back(Guard{.declaration = declaration, .statement = statement});
+        }
+
         void add_guard(Guard&& guard) {
             if (!can_add_guard()) {
                 return;
@@ -831,6 +910,21 @@ namespace ebmgen {
                 }
             }
             guard_scope->guards.push_back(std::move(guard));
+        }
+
+        // The place in the source that reads a member of a union, while its conditions are converted.
+        [[nodiscard]] auto set_union_read(const std::shared_ptr<ast::Expr>& node) {
+            auto old = union_read;
+            if (!union_read) {
+                union_read = node;
+            }
+            return futils::helper::defer([this, old]() {
+                union_read = old;
+            });
+        }
+
+        const std::shared_ptr<ast::Expr>& get_union_read() const {
+            return union_read;
         }
 
         [[nodiscard]] auto suppress_guards() {
@@ -859,6 +953,18 @@ namespace ebmgen {
             return futils::helper::defer([this, member]() {
                 union_store_fields.erase(member);
             });
+        }
+
+        void set_length_availability(ebm::StatementRef field, ebm::ExpressionRef cond) {
+            length_availability[get_id(field)] = cond;
+        }
+
+        std::optional<ebm::ExpressionRef> get_length_availability(ebm::StatementRef field) const {
+            auto it = length_availability.find(get_id(field));
+            if (it == length_availability.end()) {
+                return std::nullopt;
+            }
+            return it->second;
         }
 
         std::optional<ebm::ExpressionRef> get_union_store_field(const ast::Expr* e) const {
@@ -1085,6 +1191,26 @@ namespace ebmgen {
 
     expected<std::string> decode_base64(const std::shared_ptr<ast::StrLiteral>& lit);
 
+    // convert/statement.cpp
+    expected<void> append_guard_checks(ConverterContext& ctx, GuardScope& scope, ebm::Block& block);
+
+    // convert/failing_function.cpp (ADR 0057)
+
+    // the function that `callee` of a call names, or nullptr
+    std::shared_ptr<ast::Function> called_function(const std::shared_ptr<ast::Expr>& callee);
+    // marks the functions that can fail and names them on stderr
+    expected<void> find_failing_functions(ConverterContext& ctx, const std::shared_ptr<ast::Node>& root);
+    bool has_failing_call(ConverterContext& ctx, const std::shared_ptr<ast::Node>& node);
+    // The condition of a branch that has fields: the accessors of the fields evaluate it too, and
+    // have no way to report a failure
+    expected<void> check_branch_condition(ConverterContext& ctx, const std::shared_ptr<ast::Expr>& cond);
+    // `body` (a CALL of `fn`) becomes a variable that a statement in front sets
+    expected<void> hoist_failing_call(ConverterContext& ctx, const std::shared_ptr<ast::Call>& node, const std::shared_ptr<ast::Function>& fn, ebm::ExpressionBody& body);
+    // a variable that has the value, defined in front of the statement
+    expected<ebm::ExpressionRef> hoist_value(ConverterContext& ctx, ebm::ExpressionRef value);
+    // `f(x)` as a statement, if f can fail; false: it is something else, and body is not changed
+    expected<bool> convert_failing_call_statement(ConverterContext& ctx, const std::shared_ptr<ast::Expr>& node, ebm::StatementBody& body);
+
     struct StatementConverter {
         ConverterContext& ctx;
         expected<ebm::StatementRef> convert_statement(const std::shared_ptr<ast::Node>& node);
@@ -1178,6 +1304,9 @@ namespace ebmgen {
         // e.g. for the elements of an array field. The range check (ENCODE_INT_RANGE) is made only
         // for the values of a field; `output.put(x)` and the inner write of an enum have none.
         expected<ebm::StatementBody> encode_field_type(const std::shared_ptr<ast::Type>& typ, ebm::ExpressionRef base_ref, const std::shared_ptr<ast::Field>& field, ebm::StatementRef field_ref, const std::shared_ptr<ast::Field>& range_field = nullptr);
+        // input = input.map(f, g) (ADR 0068): writes map(byte, index) for each byte of the field
+        expected<ebm::StatementBody> encode_mapped_bytes(const std::shared_ptr<ast::ArrayType>& aty, ebm::ExpressionRef base_ref, const std::shared_ptr<ast::Field>& field, ebm::StatementRef field_ref,
+                                                         const std::function<expected<ebm::ExpressionRef>(ebm::ExpressionRef byte, ebm::ExpressionRef index)>& map);
         // internally, this method casts base_ref to unsigned n int type if necessary
         // so no need to cast it before calling this method
         expected<ebm::StatementRef> encode_multi_byte_int_with_fixed_array(ebm::StatementRef io_ref, ebm::StatementRef field, size_t n, ebm::IOAttribute endian, ebm::ExpressionRef from, ebm::TypeRef cast_from);

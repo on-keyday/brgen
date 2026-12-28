@@ -1,0 +1,2 @@
+# a field: the input is one byte shorter than what follows the body
+01 02 07 c1

@@ -46,6 +46,7 @@ DEFINE_VISITOR(entry_before) {
         w.writeln(runtime_state.to_writer(), ".whole_input.offset = 0;");
         return w;
     };
+    ctx.config().has_fallible_call_hook = true;
     ctx.config().int_prefix = "int";
     ctx.config().int_suffix = "_t";
     ctx.config().uint_prefix = "uint";
@@ -350,7 +351,8 @@ DEFINE_VISITOR(entry_before) {
     ctx.config().write_data_bytes_io_wrapper = [](Context_Statement_WRITE_DATA& ctx, BytesType cand, Result target, std::string io_) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         if (ctx.config().on_destructor_generation()) {
-            if (cand == BytesType::vector) {
+            // a field of the struct itself is freed from its declaration (free_fields)
+            if (cand == BytesType::vector && !ebm2c::owned_bytes_field(ctx, from_weak(ctx.write_data.field))) {
                 ctx.config().deferred_frees.writeln("EBM_FREE_VECTOR(", target.to_writer(), ",1);");
             }
             return {};  // no need to free for array in free function

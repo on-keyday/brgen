@@ -1,0 +1,5 @@
+# The length after `[..]` is a field after it.
+format TailOwnLength:
+    body :[..]u8
+    n :u8
+    mac :[n]u8

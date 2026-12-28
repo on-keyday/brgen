@@ -46,12 +46,15 @@ DEFINE_VISITOR(Expression_DEFAULT_VALUE) {
             imm.size(size);
             instr.imm(imm);
             auto str_repr = std::format("new byte[{}]{{}}", size.value());
-            ctx.config().env.add_instruction(instr, str_repr, 0, ctx.type);
+            // a place of its own: a variable is not the only one that gets it
+            const auto offset = ctx.config().env.struct_area_offset(size.value());
+            ctx.config().env.add_instruction(instr, str_repr, offset, ctx.type);
             return Result{.str_repr = str_repr};
         }
     }
-    if (ctx.is(ebm::TypeKind::VECTOR) || ctx.is(ebm::TypeKind::ARRAY)) {
+    if (ctx.is(ebm::TypeKind::VECTOR) || ctx.is(ebm::TypeKind::ARRAY) || ctx.is(ebm::TypeKind::STRUCT_UNION)) {
         // an array: its elements. A vector: the place of the index of the elements; 0 is an empty vector
+        // a union: the bytes that its arms share; the condition of an arm selects it, not the union
         InitialContext ictx{.visitor = ctx.visitor};
         MAYBE(layout, analyze_layout(ictx, ctx.type));
         ebm::Instruction instr;
@@ -63,8 +66,9 @@ DEFINE_VISITOR(Expression_DEFAULT_VALUE) {
         instr.imm(imm);
         // Not only a variable gets it: a decoder assigns it to a field that it appends to
         const auto offset = ctx.config().env.struct_area_offset(layout.size);
-        ctx.config().env.add_instruction(instr, "new elements", offset, ctx.type);
-        return Result{.str_repr = "new elements"};
+        const auto str_repr = ctx.is(ebm::TypeKind::STRUCT_UNION) ? "new union" : "new elements";
+        ctx.config().env.add_instruction(instr, str_repr, offset, ctx.type);
+        return Result{.str_repr = str_repr};
     }
     if (ctx.is(ebm::TypeKind::BOOL)) {
         ebm::Instruction instr;
@@ -88,7 +92,12 @@ DEFINE_VISITOR(Expression_DEFAULT_VALUE) {
         if (size >= (1ull << 32)) {
             return ebmgen::unexpect_error("struct size exceeds 4GB limit for default value");
         }
-        scratch.size(static_cast<std::uint32_t>(size));  // offset will be filled by caller (for example, STORE_LOCAL)
+        const auto offset = ctx.config().env.struct_area_offset(size);
+        if (offset >= (1ull << 32)) {
+            return ebmgen::unexpect_error("struct area exceeds 4GB limit");
+        }
+        scratch.size(static_cast<std::uint32_t>(size));
+        scratch.offset(static_cast<std::uint32_t>(offset));
         ctx.config().env.add_instruction(instr, str_repr, scratch.scratch.as_value(), ctx.type);
         return Result{.str_repr = str_repr};
     }

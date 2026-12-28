@@ -868,11 +868,11 @@
       "name": "読みながらのマスク解除",
       "kind": "language",
       "category": "stream",
-      "summary": "input.xor = key で、読み取ったバイト列に鍵を XOR する。",
+      "summary": "input = input.map(f, g) で、読み取ったバイト列の各バイトを f(b, i) に替える (書くときは g)。input.xor = key はこれに置き換えて消した (ADR 0068)。",
       "covers": [
         "example/websocket.bgn"
       ],
-      "notes": "意味論が未実装。F0070 と同じく F0072 の機構で生成器まで届くが、消費する生成器が無い。拡張点として作られて意味論が後回しになったまま残っている形。汎化してストリーム変換にする案があり、その場合この ID は消える可能性がある。"
+      "notes": "ADR 0068 の A。fn は (b :u8, i :u64) -> u8 に固定。ebmgen と nast (Go / TS) が実装。input.subrange(n).map(..) は ebmgen のみ。"
     },
     {
       "id": "F0072",

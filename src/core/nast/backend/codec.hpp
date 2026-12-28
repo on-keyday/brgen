@@ -873,6 +873,17 @@ namespace brgen::nast::backend::codec {
                 // 読む側は field の後、書く側は前で比べるので、同じ位置にならない
                 return unexpect_loc_error(f, "input.offset in the value of a field; compare the field with it in a statement of its own");
             }
+            if (auto m = lowering::byte_map(lc, f)) {
+                // 配列の口が受け持つのは [n]u8 の形だけ (長さの無い [..]u8 は読む所が別)。
+                if (m->after_subrange) {
+                    return unexpect_loc_error(m->call, "input.subrange(...).map(...) is not supported by nast yet");
+                }
+                auto arr = strip_wrappers(a, f.ref(a)->type).as_any<ArrayType>();
+                auto len = arr ? arr.ref(a)->length : Node<Expr>{};
+                if (!len || len.as_any<Range>()) {
+                    return unexpect_loc_error(m->call, "input.map of a field without a length ([..]u8) is not supported by nast yet");
+                }
+            }
             auto saved_field = current_field;
             current_field = f;
             hoisted.clear();
@@ -1005,8 +1016,8 @@ namespace brgen::nast::backend::codec {
             if (f == subrange_field && n > 0) {
                 n--;
             }
-            if (lowering::xor_key(lc, f) && n > 0) {
-                n--;  // input.xor は配列の口が受け持つ
+            if (lowering::byte_map(lc, f) && n > 0) {
+                n--;  // input = input.map(..) は配列の口が受け持つ
             }
             n -= lowering::state_assignments(lc, f).size();  // field の前に文として出している
             return n;
@@ -1121,7 +1132,23 @@ namespace brgen::nast::backend::codec {
             return {};
         }
 
-        // 後ろに残す長さ: 走査で数えた物があればその変数、無ければ固定幅。
+        // `payload :[..]u8`、`next :u8`、`icv :[state.n]u8`: 後ろの長さの和を payload の前に求める。
+        expected<void> count_tail(Node<Field> f, const lowering::FieldFollow& follow) {
+            for (auto& t : follow.tail_lengths) {
+                auto r = check_reads(t.count);
+                if (!r) {
+                    return r;
+                }
+            }
+            auto tail = d().sum_tail(f, follow);
+            if (!tail) {
+                return unexpect(std::move(tail.error()));
+            }
+            run_tails[f.id()] = *tail;
+            return {};
+        }
+
+        // 後ろに残す長さ: 走査や計算で求めた物があればその変数、無ければ固定幅。
         std::string tail_text(Node<Field> f, const lowering::FieldFollow& follow) {
             auto it = run_tails.find(f.id());
             return it != run_tails.end() ? it->second : std::to_string(*follow.tail_bits / 8);
@@ -1140,6 +1167,9 @@ namespace brgen::nast::backend::codec {
                 }
                 else {
                     auto r = trailing_repeat(f, follow);
+                    if (r && decode && !follow.tail_lengths.empty()) {
+                        r = count_tail(f, follow);
+                    }
                     if (!r) {
                         return r;
                     }

@@ -19,6 +19,13 @@ CodeWriter deferred_frees;
 std::unordered_set<std::uint64_t> free_scopes;
 // In a free function: the deferred_frees of the scopes around the current one
 std::vector<CodeWriter*> outer_frees;
+// In a free function: the struct whose own byte vectors (not those in an arm of a union) are
+// freed from their declarations, not where encode writes them (ebm2c::owned_bytes_field), the
+// body of the function, and the EBM_FREE_VECTOR lines. They are freed with the other frees of
+// the body: encode may write the bytes one by one (input.map, ADR 0068), and so not as a vector.
+std::optional<std::uint64_t> free_fields_struct;
+std::uint64_t free_fields_scope = 0;
+CodeWriter free_fields;
 // In a free function: the guards (ebmgen/guard_message.hpp) in front of the next statement
 CodeWriter pending_guards;
 // In a free function: the unions whose arms the statements visited so far free (`(*self).tmp1`).
@@ -28,6 +35,8 @@ std::vector<std::string> free_union_bases;
 ebm2c::UnionTags union_tags;
 bool omit_union_tag = false;
 bool is_on_encode_decode = false;
+// the function being written can fail (ADR 0057): it returns 0 or -1, and its result goes to *ebm_result
+bool in_failing_function = false;
 // the function being written, unless it is a decoder: only a DecoderInput can allocate
 std::optional<ebm::StatementRef> function_without_allocator;
 std::unordered_set<std::uint64_t> ptr_to_optional_targets;

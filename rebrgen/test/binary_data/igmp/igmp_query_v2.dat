@@ -1,0 +1,1 @@
+1164ee9b00000000  # a query of 8 octets is of version 2, or of version 1 if max_resp_time is 0, RFC 3376, 7.1

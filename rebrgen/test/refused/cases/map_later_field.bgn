@@ -1,0 +1,6 @@
+# the fn of input.map uses a field that is read after the bytes it changes
+format A:
+    fn f(b :u8, i :u64) -> u8:
+        return b ^ key
+    data :[2]u8(input = input.map(f, f))
+    key :u8

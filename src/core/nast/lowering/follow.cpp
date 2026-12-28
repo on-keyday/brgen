@@ -146,6 +146,145 @@ namespace brgen::nast::lowering {
         return !custom && fixed_bits(c, t) == 0 ? Progress::none : Progress::maybe;
     }
 
+    namespace {
+        // content を読む前に値が決まっていて、いつ計算しても同じ値になる式か。
+        // 分からない形は false に倒す。
+        struct KnownBefore {
+            Context& c;
+            Node<Field> content;
+            bool uses_state = false;
+
+            bool target(Node<Ident> name) {
+                auto& a = c.a;
+                auto* res = name ? c.tables.table<Resolution>().get(name) : nullptr;
+                if (!res || !res->target) {
+                    return false;
+                }
+                if (res->target.as_any<StateVariable>()) {
+                    uses_state = true;
+                    return true;
+                }
+                if (res->target.as_any<EnumMember>()) {
+                    return true;
+                }
+                if (!res->target.as_any<Field>() && !res->target.as_any<VariableDefinition>()) {
+                    return false;
+                }
+                auto at = res->target.ref(a).loc();
+                auto here = content.ref(a).loc();
+                return at.file == here.file && at.pos.begin < here.pos.begin;
+            }
+
+            bool operator()(Node<Expr> e) {
+                auto& a = c.a;
+                if (!e) {
+                    return false;
+                }
+                if (const_uint(a, c.tables, e)) {
+                    return true;
+                }
+                if (auto p = e.as_any<Paren>()) {
+                    return (*this)(p.ref(a)->expr);
+                }
+                if (auto r = e.as_any<Reference>()) {
+                    return target(r.ref(a)->name);
+                }
+                if (auto m = e.as_any<MemberAccess>()) {
+                    auto base = m.ref(a)->base;
+                    return base.as_any<Self>() ? target(m.ref(a)->member) : (*this)(base);
+                }
+                if (auto cast = e.as_any<Cast>()) {
+                    auto args = cast.ref(a)->arguments.ref(a);
+                    return args && args->arguments.size() == 1 && !args->arguments[0].as_any<NamedArgument>() && (*this)(args->arguments[0].ref(a)->value);
+                }
+                if (auto bin = e.as_any<Binary>()) {
+                    auto d = bin.ref(a);
+                    switch (d->op) {
+                        case BinaryOp::add:
+                        case BinaryOp::sub:
+                        case BinaryOp::mul:
+                        case BinaryOp::bit_and:
+                        case BinaryOp::bit_or:
+                            return (*this)(d->left) && (*this)(d->right);
+                        case BinaryOp::div:
+                        case BinaryOp::mod:
+                        case BinaryOp::left_logical_shift:
+                        case BinaryOp::right_logical_shift:
+                            // 0 で割る物と幅を超える shift は、field を読む時の検査に任せる
+                            return const_uint(a, c.tables, d->right).value_or(0) != 0 && (*this)(d->left);
+                        default:
+                            return false;
+                    }
+                }
+                return false;
+            }
+        };
+
+        // 後ろに個数が実行時に決まる配列がある時の答え。決められなければ空。
+        std::optional<FieldFollow> variable_tail(Context& c, Node<Body> body, std::size_t index) {
+            auto& a = c.a;
+            auto& stmts = body.ref(a)->statements;
+            auto content = stmts[index].as_any<Field>();
+            if (!content) {
+                return std::nullopt;
+            }
+            auto content_type = strip_wrappers(a, content.ref(a)->type).as_any<ArrayType>();
+            if (!content_type) {
+                return std::nullopt;
+            }
+            FieldFollow out;
+            KnownBefore known{c, content};
+            bool nested = bool(strip_arrays(a, strip_wrappers(a, content_type.ref(a)->element_type)).as_any<StructType>());
+            std::uint64_t tail = 0;
+            for (auto i = index + 1; i < stmts.size(); i++) {
+                auto s = stmts[i];
+                auto f = s.as_any<Field>();
+                if (!f) {
+                    if (s.as_any<Assert>() || s.as_any<VariableDefinition>()) {
+                        if (!is_side_effect_free(a, s)) {
+                            return std::nullopt;
+                        }
+                        continue;
+                    }
+                    if (codec_role(s.type()) == CodecRole::declaration || codec_role(s.type()) == CodecRole::directive) {
+                        continue;
+                    }
+                    return std::nullopt;  // 代入や分岐
+                }
+                if (!is_layout_field(a, f)) {
+                    continue;
+                }
+                auto args = field_args(a, f);
+                if (args.named || (args.expected && !is_side_effect_free(a, args.expected))) {
+                    return std::nullopt;
+                }
+                auto type = strip_wrappers(a, f.ref(a)->type);
+                nested = nested || bool(strip_arrays(a, type).as_any<StructType>());
+                if (!out.next) {
+                    out.next = f;
+                }
+                if (auto bits = fixed_bits(c, f.ref(a)->type)) {
+                    tail += *bits;
+                    continue;
+                }
+                auto arr = type.as_any<ArrayType>();
+                auto count = arr ? arr.ref(a)->length : Node<Expr>{};
+                auto bits = arr ? fixed_bits(c, arr.ref(a)->element_type) : std::nullopt;
+                if (!count || count.as_any<Range>() || !bits || *bits % 8 != 0 || !known(count)) {
+                    return std::nullopt;
+                }
+                out.tail_lengths.push_back({count, *bits / 8});
+            }
+            if (known.uses_state && nested) {
+                return std::nullopt;  // 中の format が state を変えうる
+            }
+            out.kind = FieldFollow::Kind::fixed;
+            out.eventual = FieldFollow::Kind::end;
+            out.tail_bits = tail;
+            return out;
+        }
+    }  // namespace
+
     FieldFollow field_follow(Context& c, Node<Body> body, std::size_t index) {
         auto& a = c.a;
         FieldFollow out;
@@ -171,6 +310,11 @@ namespace brgen::nast::lowering {
             }
             if (k != FieldFollow::Kind::fixed) {
                 out.eventual = k;
+                if (out.kind != FieldFollow::Kind::constant) {
+                    if (auto variable = variable_tail(c, body, index)) {
+                        return *variable;
+                    }
+                }
                 return out;
             }
             tail += *fixed_bits(c, s.as_any<Field>().ref(a)->type);

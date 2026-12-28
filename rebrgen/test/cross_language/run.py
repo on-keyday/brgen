@@ -976,7 +976,7 @@ def main():
         stats.update(r["stats"])
         name = pl.Path(r["source"]).name
         for lang, text in r["problems"]:
-            if m := re.search(r"error: (unsupported .*)", text):
+            if m := re.search(r"error: (?:.*; )?(unsupported .*|.*not supported for this language yet)", text):
                 unsupported[name, PATTERN.sub("N", m[1].partition(" (")[0].partition(":")[0])].append(lang)
                 continue
             problems += 1

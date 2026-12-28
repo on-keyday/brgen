@@ -28,8 +28,10 @@
           is_mutable: bool
           is_wrapper: bool
           is_very_slow: bool
+          can_fail: bool
           reserved: std::uint8_t
         wrapper_function: *StatementRef
+        fail_reason: *StringRef
         body: StatementRef
 */
 /*DO NOT EDIT ABOVE SECTION MANUALLY*/
@@ -179,6 +181,17 @@ DEFINE_VISITOR(Statement_FUNCTION_DECL) {
 
     MAYBE(ret_type, ctx.visit(ctx.func_decl.return_type));
 
+    if (ctx.func_decl.attribute.can_fail()) {
+        if (!ctx.is(ebm::TypeKind::VOID, ctx.func_decl.return_type)) {
+            if (!params.empty()) {
+                params.write(", ");
+            }
+            params.write(ret_type.to_writer(), "* ebm_result");
+        }
+        ret_type = CODE("int");
+        write_fail_reason(ctx, w);
+    }
+
     MAYBE_VOID(claimed, claim_function_name(ctx, func_prefix + std::string(name)));
     w.write(inline_prefix, ret_type.to_writer(), " ", func_prefix, name, "(", params, ")");
     // the name of a getter or setter, for the accessor list of unictest (accessor_collect.hpp): a
@@ -204,6 +217,7 @@ DEFINE_VISITOR(Statement_FUNCTION_DECL) {
         auto scope = w.indent_scope();
         ctx.config().is_on_encode_decode = !ctx.config().on_destructor_generation() &&
                                            (ctx.func_decl.kind == ebm::FunctionKind::ENCODE || ctx.func_decl.kind == ebm::FunctionKind::DECODE);
+        ctx.config().in_failing_function = ctx.func_decl.attribute.can_fail();
         if (ctx.config().is_on_encode_decode) {
             w.writeln("EBM_FUNCTION_PROLOGUE();");
         }
@@ -214,6 +228,23 @@ DEFINE_VISITOR(Statement_FUNCTION_DECL) {
         }
         if (ctx.config().on_destructor_generation()) {
             MAYBE_VOID(marked, mark_free_scope(ctx, ctx.func_decl.body));
+        }
+        // the byte vectors of the struct are freed from their declarations (Visitor_before.hpp)
+        ctx.config().free_fields_struct = std::nullopt;
+        ctx.config().free_fields_scope = 0;
+        ctx.config().free_fields = {};
+        // a wrapper calls free_impl, which frees them
+        if (ctx.config().on_destructor_generation() && ctx.func_decl.kind == ebm::FunctionKind::ENCODE &&
+            !ctx.func_decl.attribute.is_wrapper() && !is_nil(ctx.func_decl.parent_format)) {
+            ctx.config().free_fields_struct = get_id(ctx.func_decl.parent_format);
+            ctx.config().free_fields_scope = get_id(ctx.func_decl.body);
+            if (auto fields = ctx.get_field<"struct_decl.fields">(ctx.func_decl.parent_format)) {
+                for (auto& field : fields->container) {
+                    if (ebm2c::owned_bytes_field(ctx, field)) {
+                        ctx.config().free_fields.writeln("EBM_FREE_VECTOR(", ctx.config().self_value, ".", ctx.identifier(field), ",1);");
+                    }
+                }
+            }
         }
         if (auto found = ctx.config().wide_composite_accessors.find(get_id(ctx.item_id)); found != ctx.config().wide_composite_accessors.end()) {
             MAYBE(body, write_wide_composite_accessor(ctx, found->second));

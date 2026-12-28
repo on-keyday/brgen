@@ -28,8 +28,10 @@
           is_mutable: bool
           is_wrapper: bool
           is_very_slow: bool
+          can_fail: bool
           reserved: std::uint8_t
         wrapper_function: *StatementRef
+        fail_reason: *StringRef
         body: StatementRef
 */
 /*DO NOT EDIT ABOVE SECTION MANUALLY*/
@@ -134,6 +136,7 @@ DEFINE_VISITOR(Statement_FUNCTION_DECL) {
             .returns = returns,
         };
     }
+    ebmcodegen::util::write_fail_reason(ctx, w);
     if (!property_setter_field.empty()) {
         w.writeln("def ", func_name, "(", params_str, ") -> \"None\":");
     }

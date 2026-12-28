@@ -3,6 +3,7 @@
 #include "../access.hpp"
 #include "../converter.hpp"
 #include "../visitor/visitor.hpp"
+#include "transform.hpp"
 #include "ebmgen/converter.hpp"
 #include "ebmgen/mapping.hpp"
 #include "to_mapping_table.hpp"
@@ -185,7 +186,20 @@ namespace ebmgen {
             EBM_SETTER_STATUS(status, setter_return_type, ebm::SetterStatus::FAILED);
             EBM_RETURN(return_stmt, status, func_ref);
             EBM_IF_STATEMENT(length_check_statement, check_len, return_stmt, {});
-            EBM_LENGTH_CHECK(length_check, ebm::LengthCheckType::SETTER_VECTOR_LENGTH, to_set_len, limit, array_info.array_field_ref, func_ref, length_check_statement);
+            EBM_LENGTH_CHECK(length_check_, ebm::LengthCheckType::SETTER_VECTOR_LENGTH, to_set_len, limit, array_info.array_field_ref, func_ref, length_check_statement);
+            auto length_check = length_check_;
+            // the length is written through a member of a union: the data must have it
+            if (auto avail = ctx.state().get_length_availability(array_info.array_field_ref)) {
+                EBM_UNARY_OP(absent, ebm::UnaryOp::logical_not, bool_type, *avail);
+                EBM_SETTER_STATUS(absent_status, setter_return_type, ebm::SetterStatus::FAILED);
+                EBM_RETURN(absent_return, absent_status, func_ref);
+                EBM_IF_STATEMENT(absent_check, absent, absent_return, {});
+                ebm::Block checks;
+                append(checks, absent_check);
+                append(checks, length_check_);
+                EBM_BLOCK(checks_ref, std::move(checks));
+                length_check = checks_ref;
+            }
             // constructs:
             // length_field = (cast)value.length;
             EBM_CAST(casted_len, array_info.length_type, usize_type, to_set_len);
@@ -294,10 +308,6 @@ namespace ebmgen {
                 MAYBE(param_decl, param_stmt.body.param_decl());
                 param_decl.is_mutated(true);
             }
-            MAYBE(state_params, ctx.state().get_format_encode_decode(from_weak(func_decl.parent_format)));
-            for (auto& param : state_params.state_variables) {
-                append(func_decl.params, param.prop_set_var_def);
-            }
             // assign parameter to value_ref
             // INVALIDATES above references ^^^^
             // constructs:
@@ -319,6 +329,7 @@ namespace ebmgen {
             new_body.kind = ebm::StatementKind::FUNCTION_DECL;
             new_body.func_decl(std::move(func_decl));
             EBMA_ADD_STATEMENT(new_stmt, new_fn_id, std::move(new_body));
+            MAYBE_VOID(state_params, add_state_params_of_setter(tctx, new_stmt));
             // INVALIDATES above references ^^^^
             // insert properties to the struct
             MAYBE(struct_decl, access_field<"struct_decl">(tctx.context().repository(), func_decl.parent_format));

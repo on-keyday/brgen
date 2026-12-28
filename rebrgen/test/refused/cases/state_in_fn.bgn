@@ -1,0 +1,14 @@
+state RefusedState:
+    wide :u8
+
+refused_state :RefusedState
+
+format Item:
+    kind :u8
+    fn is_wide() -> bool:
+        return refused_state.wide == 1
+
+format Holder:
+    wide :u8
+    refused_state.wide = wide
+    item :Item

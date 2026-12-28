@@ -1797,11 +1797,23 @@ DEFINE_VISITOR(entry_before) {
                 return ts_bigint_to_number(tctx, value);
             }
         }
-        MAYBE(src, tctx.visit(src_expr_id));
-
         const auto tk = target_t.body.kind;
         const bool target_bigint = use_bigint && ts_is_bigint_type(tctx, tctx.type);
         const bool source_bigint = use_bigint && ts_is_bigint_type(tctx, source_type) && ts_is_bigint_expr(tctx, src_expr_id);
+        const bool needs_wrap = target_int && source_int && ts_cast_needs_wrap(tctx, *source_int, *target_int, src_expr_id);
+        // Before the source is written below: writing it twice would read `u4(input.get(u8))` twice
+        const bool wraps_number = needs_wrap && !target_bigint && !source_bigint;
+        if (wraps_number && target_int->bits <= 32) {
+            // JS reduces a wider operand modulo 2^32 first, so this is exact for any
+            // integer a number can hold
+            MAYBE(bits, ts_render_int32(tctx, src_expr_id));
+            return ts_int32_to_value(*target_int, bits);
+        }
+        if (wraps_number) {
+            MAYBE(value, ts_render_bigint_cast(tctx, *source_int, *target_int, src_expr_id));
+            return ts_bigint_to_number(tctx, value);
+        }
+        MAYBE(src, tctx.visit(src_expr_id));
 
         // Variants render as `T | U | ...` unions; structural casts onto
         // composite types drop at runtime.
@@ -1824,7 +1836,6 @@ DEFINE_VISITOR(entry_before) {
                 return CODE("Number(", src.to_writer(), ")");
             }
         }
-        const bool needs_wrap = target_int && source_int && ts_cast_needs_wrap(tctx, *source_int, *target_int, src_expr_id);
         if (target_bigint && needs_wrap) {
             return ts_wrap_bigint(*target_int, source_bigint ? src : Result(CODE("BigInt(", src.to_writer(), ")")));
         }
@@ -1836,16 +1847,6 @@ DEFINE_VISITOR(entry_before) {
                 return CODE("Number(", ts_wrap_bigint(*target_int, src).to_writer(), ")");
             }
             return CODE("Number(", src.to_writer(), ")");
-        }
-        if (needs_wrap && target_int->bits <= 32) {
-            // JS reduces a wider operand modulo 2^32 first, so this is exact for any
-            // integer a number can hold
-            MAYBE(bits, ts_render_int32(tctx, src_expr_id));
-            return ts_int32_to_value(*target_int, bits);
-        }
-        if (needs_wrap) {
-            MAYBE(value, ts_render_bigint_cast(tctx, *source_int, *target_int, src_expr_id));
-            return ts_bigint_to_number(tctx, value);
         }
         // Both bigint or both number -> the cast is a no-op at the JS layer.
         return src;

@@ -1,0 +1,16 @@
+# The length of an array is a member of a format that the branches of an `if` have in common.
+# The data without the member is refused when it is read and when it is written, and the setter
+# of the array, which writes the length there, refuses the value.
+
+format Inner:
+    a :u8
+    b :u8
+
+format UnionMemberLength:
+    kind :u8
+    if kind == 1:
+        inner :Inner
+    elif kind == 2:
+        inner :Inner
+        extra :u8
+    data :[inner.b]u8

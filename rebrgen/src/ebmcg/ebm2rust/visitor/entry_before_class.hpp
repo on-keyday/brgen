@@ -157,6 +157,7 @@ DEFINE_VISITOR(entry_before) {
     config.default_value_option.encoder_return_init = "Ok(())";
     config.default_value_option.decoder_return_init = "Ok(())";
     config.default_value_option.pointer_init = "None";
+    config.default_value_option.union_init = "Default::default()";
     config.default_value_option.optional_init = "None";
     config.infinity_loop_keyword = "loop";
     // Native endian: cfg! macro evaluates to a bool at compile-time.
@@ -955,6 +956,9 @@ DEFINE_VISITOR(entry_before) {
             }
             w.write(params);
         }
+        if (fctx.func_decl.attribute.can_fail()) {
+            ret_type = CODE("Result<", ret_type.to_writer(), ", Error>");
+        }
         w.writeln(") -> ", ret_type.to_writer(), " {");
         return Result(std::move(w));
     };
@@ -1217,7 +1221,13 @@ DEFINE_VISITOR(entry_before) {
         MAYBE(cond_str, ctx.visit(ctx.condition));
         MAYBE(then_str, ctx.visit(ctx.then));
         MAYBE(else_str, ctx.visit(ctx.else_));
-        return CODE("if ", tidy_condition_brace(cond_str.to_string()), " {", tidy_condition_brace(then_str.to_string()), "} else {", tidy_condition_brace(else_str.to_string()), "}");
+        // `{if a {b} else {c} as u32}`: a block that begins with `if` ends the expression after the
+        // last brace, so what is around another conditional keeps its parentheses.
+        auto arm = [&](ebm::ExpressionRef expr, const std::string& text) {
+            auto tidy = tidy_condition_brace(text);
+            return tidy.starts_with("if ") && !ctx.is(ebm::ExpressionKind::CONDITIONAL, expr) ? text : tidy;
+        };
+        return CODE("if ", tidy_condition_brace(cond_str.to_string()), " {", arm(ctx.then, then_str.to_string()), "} else {", arm(ctx.else_, else_str.to_string()), "}");
     };
     config.error_return_visitor = [](Context_Statement_ERROR_RETURN& ctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
@@ -1228,6 +1238,21 @@ DEFINE_VISITOR(entry_before) {
         MAYBE(literal, ctx.get(ctx.error_report.message));
         auto text = futils::escape::escape_str<std::string>(literal.body.data);
         return CODELINE(std::format("return Err(Error::AssertError(\"{}\"));", text));
+    };
+    config.fallible_call_visitor = [](Context_Statement_FALLIBLE_CALL& ctx) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        CodeWriter w;
+        auto add = ctx.add_writer();
+        MAYBE(call, ctx.visit(ctx.fallible_call.call));
+        MAYBE(got, ctx.get_writer());
+        w.write(std::move(got.get()));
+        if (is_nil(ctx.fallible_call.target)) {
+            w.writeln(call.to_writer(), "?;");
+            return w;
+        }
+        MAYBE(target, ctx.visit(ctx.fallible_call.target));
+        w.writeln(target.to_writer(), " = ", call.to_writer(), "?;");
+        return w;
     };
     config.enum_member_decl_visitor = [](Context_Statement_ENUM_MEMBER_DECL& ctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;

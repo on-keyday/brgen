@@ -35,7 +35,11 @@ DEFINE_VISITOR(Expression_TYPE_CAST_before) {
     // A VARIANT with no common type is a struct with one field per arm (see
     // Statement_FIELD_DECL / variant_type_custom), so moving between an arm and
     // the variant selects a field rather than converting a value.
-    auto arm_index = [&](ebm::TypeRef variant, ebm::TypeRef arm) -> std::optional<size_t> {
+    struct Arm {
+        size_t index = 0;
+        ebm::TypeRef stored;  // set if the numbers of several arms share one wider type
+    };
+    auto find_arm = [&](ebm::TypeRef variant, ebm::TypeRef arm) -> std::optional<Arm> {
         auto desc = ctx.get_field<"variant_desc">(variant);
         if (!desc) {
             return std::nullopt;
@@ -48,23 +52,44 @@ DEFINE_VISITOR(Expression_TYPE_CAST_before) {
         auto& members = desc->members.container;
         for (size_t i = 0; i < members.size(); i++) {
             if (members[i] == arm) {
-                return i;
+                return Arm{.index = i};
+            }
+        }
+        for (size_t i = 0; i < members.size(); i++) {
+            auto shared = ctx.get_field<"variant_desc">(members[i]);
+            if (!shared || is_nil(shared->common_type)) {
+                continue;
+            }
+            for (auto& number : shared->members.container) {
+                if (number == arm) {
+                    return Arm{.index = i, .stored = shared->common_type};
+                }
             }
         }
         return std::nullopt;
     };
 
     if (ctx.get_kind(ctx.type) == ebm::TypeKind::VARIANT) {
-        if (auto index = arm_index(ctx.type, source_type)) {
+        if (auto arm = find_arm(ctx.type, source_type)) {
             MAYBE(variant_name, ctx.visit(ctx.type));
             MAYBE(source, ctx.visit(ctx.type_cast_desc.source_expr));
-            return CODE(variant_name.to_writer(), "{V", std::format("{}", *index), ": ", source.to_writer(), "}");
+            auto value = source.to_writer();
+            if (!is_nil(arm->stored)) {
+                MAYBE(stored, ctx.visit(arm->stored));
+                value = CODE(stored.to_writer(), "(", std::move(value), ")");
+            }
+            return CODE(variant_name.to_writer(), "{V", std::format("{}", arm->index), ": ", value, "}");
         }
     }
     if (ctx.get_kind(source_type) == ebm::TypeKind::VARIANT) {
-        if (auto index = arm_index(source_type, ctx.type)) {
+        if (auto arm = find_arm(source_type, ctx.type)) {
             MAYBE(source, ctx.visit(ctx.type_cast_desc.source_expr));
-            return CODE("(", source.to_writer(), ").V", std::format("{}", *index));
+            auto value = CODE("(", source.to_writer(), ").V", std::format("{}", arm->index));
+            if (!is_nil(arm->stored)) {
+                MAYBE(type, ctx.visit(ctx.type));
+                return CODE(type.to_writer(), "(", value, ")");
+            }
+            return value;
         }
     }
 
@@ -80,6 +105,10 @@ DEFINE_VISITOR(Expression_TYPE_CAST_before) {
     // than cast_kind, which is OTHER for some of these.
     if (ctx.get_kind(ctx.type) == ebm::TypeKind::VECTOR &&
         ctx.get_kind(source_type) == ebm::TypeKind::ARRAY) {
+        MAYBE(wrapped, ebm2hike::slice_array_type(ctx, ctx.type));
+        if (wrapped) {
+            return unexpect_error("a fixed array of arrays as a slice of arrays is not supported: its elements are not of the type {}", *wrapped);
+        }
         MAYBE(source, ctx.visit(ctx.type_cast_desc.source_expr));
         return CODE(source.to_writer(), "[:]");
     }
@@ -90,6 +119,17 @@ DEFINE_VISITOR(Expression_TYPE_CAST_before) {
         return ctx.visit(ctx.type_cast_desc.source_expr);
     }
 
+    // `int` is signed: a length over its maximum would become negative, and a loop up to it would
+    // read nothing. It becomes the maximum, which no input reaches.
+    if (ctx.get_kind(ctx.type) == ebm::TypeKind::USIZE && ctx.get_kind(source_type) == ebm::TypeKind::UINT) {
+        MAYBE(size, ctx.get_field<"size">(source_type));
+        if (size.value() >= 32) {
+            ctx.config().use_length_helper = true;
+            MAYBE(source, ctx.visit(ctx.type_cast_desc.source_expr));
+            return CODE("ebmLength(uint64(", source.to_writer(), "))");
+        }
+    }
+
     MAYBE(float_bits, float_field_bits(ctx));
     if (float_bits && float_bits->bits == 16) {
         return unexpect_error("unsupported float size: 16 (Hike has no 16-bit floating-point type)");
@@ -98,6 +138,13 @@ DEFINE_VISITOR(Expression_TYPE_CAST_before) {
         ctx.config().use_float_bits_helpers = true;
         MAYBE(source, ctx.visit(ctx.type_cast_desc.source_expr));
         return CODE("ebmFloat", std::to_string(float_bits->bits), float_bits->to_float ? "FromBits(" : "Bits(", source.to_writer(), ")");
+    }
+
+    // iN of N bits in a wider integer: the sign bit is moved to the top and back
+    MAYBE(extension, sign_extension_of_cast(ctx));
+    if (extension && extension->shift() != 0) {
+        MAYBE(source, ctx.visit(extension->source));
+        return CODE(std::format("(int{0}(uint{0}({1}) << uint{0}({2})) >> int{0}({2}))", extension->storage, source.to_string(), extension->shift()));
     }
 
     return pass;

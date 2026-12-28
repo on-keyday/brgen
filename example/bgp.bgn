@@ -61,6 +61,7 @@ format BGPOption:
 format WithdrawnRoute:
     # <length, prefix>: the length is 1 octet, in bits (RFC 4271 4.3)
     bits :u8
+    bits <= 32
     in_byte ::= (bits + 7) / 8
     prefix :[..]u8(input=input.subrange(in_byte))
 
@@ -188,6 +189,7 @@ format AsPathSegment:
 
 format NetWorkReachabilityInfo:
     prefix_len :u8 # in bits
+    prefix_len <= 128 # of an IPv4 or, in MP_REACH_NLRI and MP_UNREACH_NLRI, an IPv6 address
     prefix_len_in_bytes ::= (prefix_len + 7) / 8
     prefix    :[prefix_len_in_bytes]u8
 
@@ -222,7 +224,7 @@ format LinkStateNLRI:
         NLRIType.IPv4TopologyPrefix => prefix_nlri :PrefixNLRI(input=input.subrange(nlri_length))
         NLRIType.IPv6TopologyPrefix => prefix_nlri :PrefixNLRI(input=input.subrange(nlri_length))
         NLRIType.SRPolicyCandidatePath => sr_policy_candidate_path_nlri :SRPolicyCandidatePathNLRI(input=input.subrange(nlri_length))
-        NLRIType.SRv6_SID_NLRI => sr_v6_sid_nlri :[..]SRv6SIDNLRI(input=input.subrange(nlri_length))
+        NLRIType.SRv6_SID_NLRI => sr_v6_sid_nlri :SRv6SIDNLRI(input=input.subrange(nlri_length))
         .. => data :[nlri_length]u8
 
 enum SubTLVType:
@@ -276,23 +278,21 @@ format NodeNLRI:
     local_node_descriptors :NodeDescriptors
 
 format LinkNLRI:
-    link_local_id :u32
+    protocol_id :BGPLSProtocolID
+    identifier :u64
     local_node_descriptors :NodeDescriptors
     remote_node_descriptors :NodeDescriptors
-    link_descriptors :LinkDescriptors
+    # the descriptors of a link, a prefix and an SRv6 SID are TLVs without a TLV around them
+    # (RFC 9552 5.2, RFC 9514 6)
+    link_descriptors :[..]LinkDescriptorTLV
 
 format PrefixNLRI:
     protocol_id :BGPLSProtocolID
     identifier :u64
     local_node_descriptors :NodeDescriptors
-    prefix_descriptors :PrefixDescriptors
+    prefix_descriptors :[..]PrefixDescriptorTLV
 
-format LinkDescriptors:
-    type :u16
-    length :u16
-    descriptor :[..]LinkDescriptorSubTLV(input=input.subrange(length))
-
-format LinkDescriptorSubTLV:
+format LinkDescriptorTLV:
     type :u16
     length :u16
     data :[length]u8 # FIX: data is temporary used
@@ -310,19 +310,12 @@ format NodeDescriptorSubTLV:
     length :u16
     match  type:
         SubTLVType.AutonomousSystem => autonomous_system :[4]u8(input=input.subrange(length))
-        SubTLVType.OSPFAreaID => bgp_ls_identifier :[4]u8(input=input.subrange(length))
-        SubTLVType.BGPLSID => ospf_area_id :[4]u8(input=input.subrange(length))
+        SubTLVType.OSPFAreaID => ospf_area_id :[4]u8(input=input.subrange(length))
+        SubTLVType.BGPLSID => bgp_ls_identifier :[4]u8(input=input.subrange(length))
         SubTLVType.IGPRouterID => igp_router_id :[length]u8
         .. => data :[length]u8
 
-format PrefixDescriptors:
-    type :u16
-    length :u16
-    descriptor :[..]PrefixDescriptorSubTLV(input=input.subrange(length))
-
-
-
-format PrefixDescriptorSubTLV:
+format PrefixDescriptorTLV:
     type :SubTLVType
     length :u16
     match type:
@@ -879,12 +872,28 @@ format MPReachNLRI:
     next_hop_len :u8
     next_hop :[next_hop_len]u8
     reserved :u8
-    nlri :[..]NetWorkReachabilityInfo
+    # the address family decides the form of the NLRI
+    if address_family == AFI.LS && sub_seq_addr_family_id == SAFI.LS:
+        link_state_nlri :[..]LinkStateNLRI # RFC 9552 5.2
+    elif address_family == AFI.IPv4 && sub_seq_addr_family_id == SAFI.FLOW_SPEC_UNICAST:
+        flow_spec_nlri :[..]FlowSpecNLRI # RFC 8955 4
+    elif (address_family == AFI.IPv4 || address_family == AFI.IPv6) && (sub_seq_addr_family_id == SAFI.Unicast || sub_seq_addr_family_id == SAFI.Multicast):
+        nlri :[..]NetWorkReachabilityInfo # RFC 4760 5
+    else:
+        data :[..]u8
 
 format MPUnreachNLRI:
-    address_family :u16
-    sub_seq_addr_family_id :u8
-    nlri :[..]NetWorkReachabilityInfo
+    address_family :AFI
+    sub_seq_addr_family_id :SAFI
+    # the address family decides the form of the NLRI
+    if address_family == AFI.LS && sub_seq_addr_family_id == SAFI.LS:
+        link_state_nlri :[..]LinkStateNLRI # RFC 9552 5.2
+    elif address_family == AFI.IPv4 && sub_seq_addr_family_id == SAFI.FLOW_SPEC_UNICAST:
+        flow_spec_nlri :[..]FlowSpecNLRI # RFC 8955 4
+    elif (address_family == AFI.IPv4 || address_family == AFI.IPv6) && (sub_seq_addr_family_id == SAFI.Unicast || sub_seq_addr_family_id == SAFI.Multicast):
+        nlri :[..]NetWorkReachabilityInfo # RFC 4760 5
+    else:
+        data :[..]u8
 
 enum AFI:
     :u16
@@ -1019,6 +1028,7 @@ format FlowSpecNLRILength:
 
 format FlowSpecAddrPrefix:
     prefix_len :u8 # in bits
+    prefix_len <= 32 # of an IPv4 address
     prefix_len_in_bytes ::= (prefix_len + 7) / 8
     prefix :[prefix_len_in_bytes]u8
 
@@ -1127,14 +1137,9 @@ format SRv6SIDNLRI:
     protocol_id :BGPLSProtocolID
     identifier :u64
     local_node_descriptors :NodeDescriptors
-    srv6_sid_descriptors :SRv6SIDDescriptors
+    srv6_sid_descriptors :[..]SRv6SIDDescriptorTLV
 
-format SRv6SIDDescriptors:
-    type :u16
-    length :u16
-    descriptor :[..]SRv6SIDDescriptorSubTLV(input=input.subrange(length))
-
-format SRv6SIDDescriptorSubTLV:
+format SRv6SIDDescriptorTLV:
     type :u16
     length :u16
     data :[length]u8

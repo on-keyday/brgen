@@ -110,6 +110,12 @@ namespace ebm2c {
         return nullptr;
     }
 
+    // A state is passed as a pointer.
+    bool is_state_param(auto&& ctx, auto expr) {
+        auto param = ebmgen::access_field<"body.id.param_decl">(get_visitor(ctx).module_, expr);
+        return param && (param->is_state_variable() || param->is_runtime_state());
+    }
+
     bool is_optionalized_pointer_element(auto&& ctx, ebm::TypeRef pointee_ref) {
         ebmgen::MappingTable& mapping = get_visitor(ctx).module_;
         auto pointee_type = mapping.get_type(pointee_ref);
@@ -128,6 +134,20 @@ namespace ebm2c {
         HeaderOnly,
         Source
     };
+
+    // A byte vector that is a field of the struct itself, not of an arm of a union: the free
+    // function frees it from the declaration (Visitor_before.hpp free_fields).
+    inline bool owned_bytes_field(auto&& ctx, ebm::StatementRef field) {
+        if (!ctx.config().free_fields_struct || is_nil(field)) {
+            return false;
+        }
+        auto decl = ctx.template get_field<"field_decl">(field);
+        if (!decl || decl->is_state_variable() || get_id(decl->parent_struct) != *ctx.config().free_fields_struct) {
+            return false;
+        }
+        auto bytes = is_bytes_type(ctx, decl->field_type);
+        return bytes && *bytes == ebmcodegen::util::BytesType::vector;
+    }
 
     // In a free function: the vectors that the statement frees are freed at its end (see deferred_frees).
     ebmgen::expected<void> mark_free_scope(auto&& ctx, ebm::StatementRef body) {

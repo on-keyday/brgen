@@ -239,6 +239,7 @@ DEFINE_VISITOR(entry_before) {
 
     // Default values
     config.default_value_option.pointer_init = "nil";
+    config.default_value_option.union_init = "nil";
     config.default_value_option.optional_init = "nil";
     config.default_value_option.bytes_init = "[]";
     config.default_value_option.vector_init = "[]";

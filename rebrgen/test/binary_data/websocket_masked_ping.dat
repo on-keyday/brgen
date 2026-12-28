@@ -1,4 +1,4 @@
-# WebSocket Ping frame, masked (Mask=1 pulls in MaskingKey and the input.xor payload)
+# WebSocket Ping frame, masked (Mask=1 pulls in MaskingKey and the payload unmasked by input.map)
 8 # FIN=true, RSV1-RSV3=false
 9 # Ping
 85 # Mask=true, PayloadLength=5

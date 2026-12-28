@@ -6,6 +6,8 @@
 #include "core/ast/ast.h"
 #include "core/ast/node/statement.h"
 #include "core/ast/node/type.h"
+#include "core/ast/traverse.h"
+#include <functional>
 #include "ebm/extended_binary_module.hpp"
 #include "ebmgen/common.hpp"
 #include "float.hpp"
@@ -13,6 +15,48 @@
 #include <fnet/util/base64.h>
 
 namespace ebmgen {
+    // The length of a vector field read through a member of a union (`data :[inner.n]u8` where
+    // inner is in an `if`): the setter of the vector writes the length there, and the data may
+    // not have that member. Record whether it has, for the setter to refuse the value then.
+    static expected<void> record_length_availability(ConverterContext& ctx, const std::shared_ptr<ast::Expr>& length, ebm::StatementRef field) {
+        if (is_nil(field)) {
+            return {};
+        }
+        std::vector<std::shared_ptr<ast::Expr>> members;
+        std::function<void(const std::shared_ptr<ast::Node>&)> walk = [&](const std::shared_ptr<ast::Node>& n) {
+            if (!n || ast::as<ast::Type>(n)) {
+                return;
+            }
+            if (auto e = ast::as<ast::Expr>(n); e && (ast::as<ast::Ident>(n) || ast::as<ast::MemberAccess>(n)) && ast::as<ast::UnionType>(e->expr_type)) {
+                members.push_back(ast::cast_to<ast::Expr>(n));
+            }
+            ast::traverse(n, [&](auto&& child) { walk(child); });
+        };
+        walk(length);
+        if (members.empty()) {
+            return {};
+        }
+        const auto _suppress = ctx.state().suppress_guards();
+        EBMU_BOOL_TYPE(bool_type);
+        ebm::ExpressionRef all;
+        for (auto& m : members) {
+            auto available = std::make_shared<ast::Available>();
+            available->loc = m->loc;
+            available->target = m;
+            available->expr_type = std::make_shared<ast::BoolType>(m->loc);
+            EBMA_CONVERT_EXPRESSION(cond, available);
+            if (is_nil(all)) {
+                all = cond;
+            }
+            else {
+                EBM_BINARY_OP(both, ebm::BinaryOp::logical_and, bool_type, all, cond);
+                all = both;
+            }
+        }
+        ctx.state().set_length_availability(field, all);
+        return {};
+    }
+
 
     ebm::Size get_size(size_t bit_size) {
         if (bit_size % 8 == 0) {
@@ -185,31 +229,24 @@ namespace ebmgen {
 
         // The failure action of an assertion depends on the surrounding function context.
         ebm::StatementRef then_stmt;
+        const auto ret_type = ctx.state().get_current_function_return_type();
+        bool returns_bool = false;
         if (ctx.state().get_current_generate_type() == ebm::GenerateType::Normal) {
-            // Pure-function context: there is no encoder/decoder error channel here, so an
-            // assertion failure must yield the function's return value: `false` for a bool
-            // predicate like isUTF8. See ADR 0033.
-            auto ret_type = ctx.state().get_current_function_return_type();
             MAYBE(ret_type_body, ctx.repository().get_type(ret_type));
-            if (ret_type_body.body.kind == ebm::TypeKind::VOID) {
-                // A void-returning normal function has no value with which to signal failure.
-                // Not supported yet; write an explicit `if (!cond): return` instead.
-                return unexpect_error("assert in a void-returning (non-coder) function is not supported yet");
+            returns_bool = ret_type_body.body.kind == ebm::TypeKind::BOOL;
+            if (!returns_bool && !ctx.state().is_current_function_can_fail()) {
+                return unexpect_error("assert in a function that returns {}, which is not known to be able to fail", to_string(ret_type_body.body.kind));
             }
-            if (ret_type_body.body.kind != ebm::TypeKind::BOOL) {
-                // The default of any other type is also a value the function can compute, so
-                // the caller could not tell a failure from a result.
-                return unexpect_error(
-                    "assert in a function that returns {} is not supported: only bool has a value that means failure, and a default value would be taken for a result; "
-                    "check the condition before the call (in the format, or in a function that returns bool), or return a value of your choice with an explicit `if`",
-                    to_string(ret_type_body.body.kind));
-            }
+        }
+        if (returns_bool) {
+            // A predicate like isUTF8: an assertion that fails is the result `false`. See ADR 0033.
             EBM_DEFAULT_VALUE(default_value, ret_type);
             EBM_RETURN(return_stmt, default_value, ctx.state().get_current_function_id());
             then_stmt = return_stmt;
         }
         else {
-            // Encoder/decoder context: report an error on assertion failure.
+            // Encoder/decoder context, or a function that can fail (ADR 0057): report an error
+            // on assertion failure.
             // TODO: add more specific error message
             EBMA_ADD_STRING(error_msg, "Assertion failed");
             EBM_ERROR_REPORT(error_report, error_msg, {});
@@ -266,6 +303,7 @@ namespace ebmgen {
             }
             else {
                 EBMA_CONVERT_EXPRESSION(len_init_raw, aty->length);
+                MAYBE_VOID(avail, record_length_availability(ctx, aty->length, from_weak(io_desc.field)));
                 auto len_body = ctx.repository().get_expression(len_init_raw);
                 if (!len_body) {
                     return unexpect_error("Array length expression is not found");
@@ -479,6 +517,36 @@ namespace ebmgen {
         }
         EBM_LENGTH_CHECK(check, ebm::LengthCheckType::ENCODE_INT_RANGE, value, {}, field_ref, related_function, lowered);
         return check;
+    }
+
+    expected<ebm::StatementBody> EncoderConverter::encode_mapped_bytes(const std::shared_ptr<ast::ArrayType>& aty, ebm::ExpressionRef base_ref, const std::shared_ptr<ast::Field>& field, ebm::StatementRef field_ref,
+                                                                       const std::function<expected<ebm::ExpressionRef>(ebm::ExpressionRef byte, ebm::ExpressionRef index)>& map) {
+        ebm::Block block;
+        EBM_ARRAY_SIZE(array_size, base_ref);
+        // [len]u8: the length is checked as for a field without map
+        if (!aty->length_value && aty->length && !ast::is_any_range(aty->length)) {
+            EBMA_CONVERT_EXPRESSION(len_init_raw, aty->length);
+            MAYBE(len_body, ctx.repository().get_expression(len_init_raw));
+            EBMU_COUNTER_TYPE(counter_type);
+            EBM_CAST(len_init, counter_type, len_body.body.type, len_init_raw);
+            EBMU_BOOL_TYPE(bool_type);
+            EBM_BINARY_OP(eq, ebm::BinaryOp::equal, bool_type, array_size, len_init);
+            MAYBE(assert_stmt, assert_statement(ctx, eq));
+            EBM_LENGTH_CHECK(check, ebm::LengthCheckType::ENCODE_VECTOR_LENGTH, array_size, len_init, field_ref, ctx.state().get_current_function_id(), assert_stmt);
+            append(block, check);
+        }
+        EBMA_CONVERT_TYPE(element_type, aty->element_type);
+        EBM_COUNTER_LOOP_START(counter);
+        EBM_INDEX(indexed, element_type, base_ref, counter);
+        MAYBE(mapped, map(indexed, counter));
+        MAYBE(encode_info, encode_field_type(aty->element_type, mapped, nullptr, field_ref, field));
+        EBMA_ADD_STATEMENT(encode_stmt, std::move(encode_info));
+        EBM_COUNTER_LOOP_END(loop_stmt, counter, array_size, encode_stmt);
+        append(block, loop_stmt);
+        ebm::StatementBody body;
+        body.kind = ebm::StatementKind::BLOCK;
+        body.block(std::move(block));
+        return body;
     }
 
     expected<ebm::StatementBody> EncoderConverter::encode_field_type(const std::shared_ptr<ast::Type>& typ, ebm::ExpressionRef base_ref, const std::shared_ptr<ast::Field>& field, ebm::StatementRef field_ref, const std::shared_ptr<ast::Field>& range_field_arg) {

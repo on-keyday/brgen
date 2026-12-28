@@ -1,0 +1,20 @@
+# Stores in fn decode to fields that share one integer: the value is read from the input first.
+input.endian = config.endian.big
+
+format BitFieldStore:
+    x :u4
+    y :u4
+    z :u16
+
+    fn decode():
+        x = u4(input.get(u8))
+        y = u4(input.get(u8))
+        z = input.get(u16)
+        x == 3
+        y == 9
+        z == 0x1234
+
+    fn encode():
+        output.put(u8(x))
+        output.put(u8(y))
+        output.put(z)

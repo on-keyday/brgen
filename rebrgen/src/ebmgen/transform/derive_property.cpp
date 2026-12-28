@@ -1,9 +1,14 @@
 /*license*/
 #include "transform.hpp"
 #include "ebm/extended_binary_module.hpp"
+#include "../access.hpp"
 #include "../convert/helper.hpp"
+#include <map>
+#include <unordered_set>
 
 namespace ebmgen {
+    using StateSet = std::unordered_set<const brgen::ast::Field*>;
+
     // Structs from `current_struct` outward to `parent_format` (exclusive), innermost
     // first. Each of them is an alternative of a variant and needs an INIT_CHECK
     // before a field of it can be read or written.
@@ -108,7 +113,214 @@ namespace ebmgen {
             }
             return result;
         }
+
+        struct CodeRefs {
+            std::unordered_set<std::uint64_t> declarations;                            // that an expression refers to
+            std::vector<std::pair<ebm::StatementRef, ebm::ExpressionRef>> properties;  // that are read, and where
+        };
+
+        // What the code of a function refers to. A declaration that it refers to is not a part of the code.
+        expected<CodeRefs> collect_refs(ConverterContext& ctx, ebm::StatementRef code) {
+            CodeRefs refs;
+            std::unordered_set<std::uint64_t> seen;
+            expected<void> result = {};
+            std::function<void(ebm::StatementRef)> walk_stmt;
+            std::function<void(ebm::ExpressionRef)> walk_expr;
+            auto walk_refs = [&](auto& body) {
+                body.visit([&](auto&& visitor, std::string_view name, auto&& value) -> void {
+                    using T = std::decay_t<decltype(value)>;
+                    if constexpr (std::is_same_v<T, ebm::WeakStatementRef>) {
+                        // a declaration
+                    }
+                    else if constexpr (std::is_same_v<T, ebm::StatementRef>) {
+                        walk_stmt(value);
+                    }
+                    else if constexpr (std::is_same_v<T, ebm::ExpressionRef>) {
+                        walk_expr(value);
+                    }
+                    else {
+                        VISITOR_RECURSE(visitor, name, value)
+                        else VISITOR_RECURSE_ARRAY(visitor, name, value)
+                    }
+                });
+            };
+            walk_stmt = [&](ebm::StatementRef ref) {
+                if (!result || is_nil(ref) || !seen.insert(get_id(ref)).second) {
+                    return;
+                }
+                auto stmt = ctx.repository().get_statement(ref);
+                if (!stmt) {
+                    result = unexpect_error("statement {} not found", get_id(ref));
+                    return;
+                }
+                walk_refs(stmt->body);
+            };
+            auto note_member = [&](ebm::ExpressionRef access, ebm::ExpressionRef member) -> expected<void> {
+                MAYBE(member_expr, ctx.repository().get_expression(member));
+                if (auto id = member_expr.body.id()) {
+                    MAYBE(decl, ctx.repository().get_statement(from_weak(*id)));
+                    if (decl.body.property_decl()) {
+                        refs.properties.emplace_back(from_weak(*id), access);
+                    }
+                }
+                return {};
+            };
+            walk_expr = [&](ebm::ExpressionRef ref) {
+                if (!result || is_nil(ref) || !seen.insert(get_id(ref)).second) {
+                    return;
+                }
+                auto expr = ctx.repository().get_expression(ref);
+                if (!expr) {
+                    result = unexpect_error("expression {} not found", get_id(ref));
+                    return;
+                }
+                if (auto id = expr->body.id()) {
+                    refs.declarations.insert(get_id(*id));
+                }
+                if (auto member = expr->body.member(); member && expr->body.kind == ebm::ExpressionKind::MEMBER_ACCESS) {
+                    result = note_member(ref, *member);
+                }
+                walk_refs(expr->body);
+            };
+            walk_stmt(code);
+            MAYBE_VOID(walked, result);
+            return refs;
+        }
+
+        // The states of `format` that are in `declarations`. The length that a setter of an array stores
+        // is the expression of the decoder or the encoder, so the parameters of those count too.
+        expected<void> add_states(ConverterContext& ctx, ebm::WeakStatementRef format, const std::unordered_set<std::uint64_t>& declarations, StateSet& states) {
+            MAYBE(encdec, ctx.state().get_format_encode_decode(from_weak(format)));
+            for (auto& v : encdec.state_variables) {
+                for (auto& def : {v.prop_get_var_def, v.prop_set_var_def, v.enc_var_def, v.dec_var_def}) {
+                    if (declarations.contains(get_id(def))) {
+                        states.insert(v.ast_field.get());
+                    }
+                }
+            }
+            return {};
+        }
+
+        expected<void> append_state_params(ConverterContext& ctx, ebm::StatementRef func_ref, const StateSet& states, bool is_getter) {
+            MAYBE(func, access_field<"func_decl">(ctx.repository(), func_ref));
+            MAYBE(encdec, ctx.state().get_format_encode_decode(from_weak(func.parent_format)));
+            for (auto& v : encdec.state_variables) {
+                if (!states.contains(v.ast_field.get())) {
+                    continue;
+                }
+                const auto def = is_getter ? v.prop_get_var_def : v.prop_set_var_def;
+                append(func.params, def);
+                MAYBE(param_decl, access_field<"param_decl">(ctx.repository(), def));
+                param_decl.related_function = to_weak(func_ref);
+            }
+            return {};
+        }
+
+        // The accessors of a property take the states that decide whether the field is there: those
+        // that its conditions read, and those of the getters that its conditions call.
+        expected<void> add_state_params_of_accessors(TransformContext& tctx) {
+            auto& ctx = tctx.context();
+            struct Accessors {
+                ebm::StatementRef getter, setter;
+                CodeRefs getter_refs, setter_refs;
+                StateSet getter_states;
+            };
+            std::map<std::uint64_t, Accessors> props;
+            std::vector<ebm::StatementRef> functions;  // of the user; they have no state
+            for (auto& stmt : tctx.statement_repository().get_all()) {
+                if (auto prop = stmt.body.property_decl()) {
+                    auto& a = props[get_id(stmt.id)];
+                    a.getter = prop->getter_function.id;
+                    a.setter = prop->setter_function.id;
+                    MAYBE(getter, access_field<"func_decl">(ctx.repository(), a.getter));
+                    MAYBE(setter, access_field<"func_decl">(ctx.repository(), a.setter));
+                    MAYBE(getter_refs, collect_refs(ctx, getter.body));
+                    MAYBE(setter_refs, collect_refs(ctx, setter.body));
+                    a.getter_refs = std::move(getter_refs);
+                    a.setter_refs = std::move(setter_refs);
+                    MAYBE_VOID(direct, add_states(ctx, getter.parent_format, a.getter_refs.declarations, a.getter_states));
+                }
+                else if (auto func = stmt.body.func_decl();
+                         func && (func->kind == ebm::FunctionKind::METHOD || func->kind == ebm::FunctionKind::NORMAL)) {
+                    functions.push_back(stmt.id);
+                }
+            }
+            auto add_from_getters = [&](const CodeRefs& refs, StateSet& states) {
+                const auto before = states.size();
+                for (auto& [prop, _] : refs.properties) {
+                    if (auto found = props.find(get_id(prop)); found != props.end()) {
+                        const auto from = found->second.getter_states;  // copy: it can be `states` itself
+                        states.insert(from.begin(), from.end());
+                    }
+                }
+                return states.size() != before;
+            };
+            for (bool changed = true; changed;) {
+                changed = false;
+                for (auto& [_, a] : props) {
+                    changed = add_from_getters(a.getter_refs, a.getter_states) || changed;
+                }
+            }
+            for (auto& [_, a] : props) {
+                MAYBE_VOID(getter_params, append_state_params(ctx, a.getter, a.getter_states, true));
+                MAYBE(setter, access_field<"func_decl">(ctx.repository(), a.setter));
+                StateSet setter_states;
+                MAYBE_VOID(direct, add_states(ctx, setter.parent_format, a.setter_refs.declarations, setter_states));
+                add_from_getters(a.setter_refs, setter_states);
+                MAYBE_VOID(setter_params, append_state_params(ctx, a.setter, setter_states, false));
+            }
+            for (auto& func_ref : functions) {
+                MAYBE(func, access_field<"func_decl">(ctx.repository(), func_ref));
+                MAYBE(refs, collect_refs(ctx, func.body));
+                for (auto& [prop, access] : refs.properties) {
+                    auto found = props.find(get_id(prop));
+                    if (found == props.end() || found->second.getter_states.empty()) {
+                        continue;
+                    }
+                    std::string at;
+                    for (auto& loc : tctx.debug_locations()) {
+                        if (get_id(loc.ident) == get_id(access)) {
+                            at = std::format("{}:{}: ", ctx.state().get_source_file(loc.file_id.value()), loc.line.value());
+                            break;
+                        }
+                    }
+                    MAYBE(decl, access_field<"property_decl">(ctx.repository(), prop));
+                    std::string name = "a field";
+                    if (auto ident = tctx.identifier_repository().get(decl.name)) {
+                        name = ident->body.data;
+                    }
+                    std::string_view state;
+                    MAYBE(encdec, ctx.state().get_format_encode_decode(from_weak(decl.parent_format)));
+                    for (auto& v : encdec.state_variables) {
+                        if (found->second.getter_states.contains(v.ast_field.get())) {
+                            state = v.ast_field->ident->ident;
+                            break;
+                        }
+                    }
+                    return unexpect_error("{}{}", at, state_decides_field_message(name, state));
+                }
+            }
+            return {};
+        }
     }  // namespace
+
+    expected<void> add_state_params_of_setter(TransformContext& tctx, ebm::StatementRef setter) {
+        auto& ctx = tctx.context();
+        MAYBE(func, access_field<"func_decl">(ctx.repository(), setter));
+        MAYBE(refs, collect_refs(ctx, func.body));
+        StateSet states;
+        MAYBE_VOID(direct, add_states(ctx, func.parent_format, refs.declarations, states));
+        for (auto& [prop, _] : refs.properties) {
+            MAYBE(decl, access_field<"property_decl">(ctx.repository(), prop));
+            MAYBE(getter, access_field<"func_decl">(ctx.repository(), decl.getter_function.id));
+            std::unordered_set<std::uint64_t> params;
+            for (auto& p : getter.params.container) {
+                params.insert(get_id(p));
+            }
+            MAYBE_VOID(from_getter, add_states(ctx, getter.parent_format, params, states));
+        }
+        return append_state_params(ctx, setter, states, false);
+    }
 
     expected<void> derive_property_setter_getter(TransformContext& tctx) {
         auto& ctx = tctx.context();
@@ -159,8 +371,6 @@ namespace ebmgen {
                 setter.name = prop->name;
                 getter.parent_format = prop->parent_format;
                 setter.parent_format = prop->parent_format;
-                MAYBE(encdec_ref, ctx.state().get_format_encode_decode(from_weak(getter.parent_format)));
-                auto copy_state_vars = encdec_ref.state_variables;
                 // getter return value
                 {
                     ebm::TypeBody ptr_type;
@@ -173,14 +383,6 @@ namespace ebmgen {
                     }
                     EBMA_ADD_TYPE(ret_type, std::move(ptr_type));
                     getter.return_type = ret_type;
-
-                    for (auto& v : copy_state_vars) {
-                        append(getter.params, v.prop_get_var_def);
-                        // at here, fill prop_get_var_def's related_function field with getter_id
-                        MAYBE(var_stmt, ctx.repository().get_statement(v.prop_get_var_def));
-                        MAYBE(param_decl, var_stmt.body.param_decl());
-                        param_decl.related_function = to_weak(getter_id);
-                    }
                 }
                 // setter return value and arguments
                 EBM_DEFINE_PARAMETER(arg, {}, prop->property_type, false, setter_id);
@@ -200,14 +402,6 @@ namespace ebmgen {
                         MAYBE(arg_stmt, ctx.repository().get_statement(arg_def));
                         MAYBE(arg_param_decl, arg_stmt.body.param_decl());
                         arg_param_decl.is_mutated(true);
-                    }
-
-                    for (auto& v : copy_state_vars) {
-                        append(setter.params, v.prop_set_var_def);
-                        // at here, fill prop_set_var_def's related_function field with setter_id
-                        MAYBE(var_stmt, ctx.repository().get_statement(v.prop_set_var_def));
-                        MAYBE(param_decl, var_stmt.body.param_decl());
-                        param_decl.related_function = to_weak(setter_id);
                     }
                 }
                 std::string prop_name = "(unnamed)";
@@ -368,6 +562,7 @@ namespace ebmgen {
                 prop->setter_function = ebm::LoweredStatementRef{setter_ref};
             }
         }
+        MAYBE_VOID(params, add_state_params_of_accessors(tctx));
         return {};
     }
 }  // namespace ebmgen
