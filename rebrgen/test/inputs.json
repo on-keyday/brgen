@@ -17546,5 +17546,21 @@
         "source": "$WORK_DIR/src/test/float_beside_odd_width.bgn",
         "failure_case": false,
         "hex": true
+    },
+    {
+        "name": "bit_field_store",
+        "binary": "$WORK_DIR/test/binary_data/bit_field_store/plain.dat",
+        "format_name": "BitFieldStore",
+        "source": "$WORK_DIR/src/test/bit_field_store.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "bit_field_store_truncated",
+        "binary": "$WORK_DIR/test/binary_data/bit_field_store/truncated.dat",
+        "format_name": "BitFieldStore",
+        "source": "$WORK_DIR/src/test/bit_field_store.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]
