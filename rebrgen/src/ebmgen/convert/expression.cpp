@@ -1166,8 +1166,15 @@ namespace ebmgen {
                     else if (ctx.state().get_current_generate_type() == GenerateType::PropertySetter) {
                         id = param.prop_set_var_def;
                     }
+                    else if (auto& read = ctx.state().get_union_read()) {
+                        auto member = ast::as<ast::MemberAccess>(read);
+                        auto ident = member ? member->member.get() : ast::as<ast::Ident>(read);
+                        return unexpect_error("{}:{}: {}", ctx.state().get_source_file(read->loc.file), read->loc.line,
+                                              state_decides_field_message(ident ? std::string_view(ident->ident) : "a field", node->ident));
+                    }
                     else {
-                        return unexpect_error("Invalid generate type for state variable {}", node->ident);
+                        return unexpect_error("{}:{}: the state variable {} cannot be used in a fn: a fn is not given the state",
+                                              ctx.state().get_source_file(node->loc.file), node->loc.line, node->ident);
                     }
                     body.id(to_weak(id));
                     return {};
@@ -2305,6 +2312,7 @@ namespace ebmgen {
         EBMU_BOOL_TYPE(bool_type);
         EBM_BOOL_LITERAL(true_, true);
         EBM_BOOL_LITERAL(false_, false);
+        const auto _union_read = ctx.state().set_union_read(node->target);
         if (auto typ = ast::as<ast::UnionType>(node->target->expr_type)) {
             // A branch whose field is the field of another match (or if) in it has the
             // field only if that one has it.

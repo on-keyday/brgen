@@ -17394,5 +17394,69 @@
         "source": "$WORK_DIR/src/test/union_member_length.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "state_getter_narrow",
+        "binary": "$WORK_DIR/test/binary_data/state_getter/narrow.dat",
+        "format_name": "StateGetter",
+        "source": "$WORK_DIR/src/test/state_getter.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "state_getter_wide",
+        "binary": "$WORK_DIR/test/binary_data/state_getter/wide.dat",
+        "format_name": "StateGetter",
+        "source": "$WORK_DIR/src/test/state_getter.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "state_getter_after",
+        "binary": "$WORK_DIR/test/binary_data/state_getter/after.dat",
+        "format_name": "StateGetter",
+        "source": "$WORK_DIR/src/test/state_getter.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "state_getter_inner",
+        "binary": "$WORK_DIR/test/binary_data/state_getter/inner.dat",
+        "format_name": "StateGetter",
+        "source": "$WORK_DIR/src/test/state_getter.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "state_getter_inner_word",
+        "binary": "$WORK_DIR/test/binary_data/state_getter/inner_word.dat",
+        "format_name": "StateGetter",
+        "source": "$WORK_DIR/src/test/state_getter.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "state_getter_other",
+        "binary": "$WORK_DIR/test/binary_data/state_getter/other.dat",
+        "format_name": "StateGetter",
+        "source": "$WORK_DIR/src/test/state_getter.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "state_getter_other_word",
+        "binary": "$WORK_DIR/test/binary_data/state_getter/other_word.dat",
+        "format_name": "StateGetter",
+        "source": "$WORK_DIR/src/test/state_getter.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "state_getter_wrong",
+        "binary": "$WORK_DIR/test/binary_data/state_getter/wrong.dat",
+        "format_name": "StateGetter",
+        "source": "$WORK_DIR/src/test/state_getter.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]

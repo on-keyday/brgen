@@ -14,6 +14,8 @@ namespace ebmgen {
     expected<void> lowered_dynamic_bit_io(CFGContext& tctx, const CFGList& cfg, bool write);
     expected<void> merge_bit_field(TransformContext& tctx);
     expected<void> derive_property_setter_getter(TransformContext& tctx);
+    // Gives a setter the parameters of the states that its body reads.
+    expected<void> add_state_params_of_setter(TransformContext& tctx, ebm::StatementRef setter);
     expected<void> flatten_io_expression(TransformContext& tctx);
     expected<void> check_format_casts(TransformContext& tctx);
     expected<void> add_cast_func(TransformContext& tctx);

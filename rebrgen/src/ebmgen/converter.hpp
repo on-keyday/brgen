@@ -256,6 +256,10 @@ namespace ebmgen {
 
     using StateVariables = std::vector<StateVariable>;
 
+    inline std::string state_decides_field_message(std::string_view field, std::string_view state) {
+        return std::format("{} cannot be read in a fn: the state variable {} decides whether the data has it, and a fn is not given the state", field, state);
+    }
+
     struct FormatEncodeDecode {
         ebm::ExpressionRef encode;
         ebm::TypeRef encode_type;
@@ -351,6 +355,7 @@ namespace ebmgen {
         std::unordered_map<const ast::Function*, std::string> failing_functions;
         bool current_function_can_fail = false;
         const ast::Call* statement_call = nullptr;
+        std::shared_ptr<ast::Expr> union_read;
         const ast::Expr* assign_target = nullptr;
         // a member of a union in the target of a store -> the field of the arm that is written
         std::unordered_map<const ast::Expr*, ebm::ExpressionRef> union_store_fields;
@@ -905,6 +910,21 @@ namespace ebmgen {
                 }
             }
             guard_scope->guards.push_back(std::move(guard));
+        }
+
+        // The place in the source that reads a member of a union, while its conditions are converted.
+        [[nodiscard]] auto set_union_read(const std::shared_ptr<ast::Expr>& node) {
+            auto old = union_read;
+            if (!union_read) {
+                union_read = node;
+            }
+            return futils::helper::defer([this, old]() {
+                union_read = old;
+            });
+        }
+
+        const std::shared_ptr<ast::Expr>& get_union_read() const {
+            return union_read;
         }
 
         [[nodiscard]] auto suppress_guards() {

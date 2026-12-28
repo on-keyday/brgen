@@ -1,0 +1,17 @@
+state RefusedState:
+    wide :u8
+
+refused_state :RefusedState
+
+format Item:
+    if refused_state.wide == 1:
+        value :u16
+    else:
+        value :u8
+    fn get() -> u16:
+        return value
+
+format Holder:
+    wide :u8
+    refused_state.wide = wide
+    item :Item

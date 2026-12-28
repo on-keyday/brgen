@@ -3,6 +3,7 @@
 #include "../access.hpp"
 #include "../converter.hpp"
 #include "../visitor/visitor.hpp"
+#include "transform.hpp"
 #include "ebmgen/converter.hpp"
 #include "ebmgen/mapping.hpp"
 #include "to_mapping_table.hpp"
@@ -307,10 +308,6 @@ namespace ebmgen {
                 MAYBE(param_decl, param_stmt.body.param_decl());
                 param_decl.is_mutated(true);
             }
-            MAYBE(state_params, ctx.state().get_format_encode_decode(from_weak(func_decl.parent_format)));
-            for (auto& param : state_params.state_variables) {
-                append(func_decl.params, param.prop_set_var_def);
-            }
             // assign parameter to value_ref
             // INVALIDATES above references ^^^^
             // constructs:
@@ -332,6 +329,7 @@ namespace ebmgen {
             new_body.kind = ebm::StatementKind::FUNCTION_DECL;
             new_body.func_decl(std::move(func_decl));
             EBMA_ADD_STATEMENT(new_stmt, new_fn_id, std::move(new_body));
+            MAYBE_VOID(state_params, add_state_params_of_setter(tctx, new_stmt));
             // INVALIDATES above references ^^^^
             // insert properties to the struct
             MAYBE(struct_decl, access_field<"struct_decl">(tctx.context().repository(), func_decl.parent_format));
