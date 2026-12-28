@@ -281,6 +281,46 @@ namespace ebm2wuffs {
         return get_id(id->id);
     }
 
+    // The values of an index, as the Wuffs prover bounds them by itself:
+    // integer_range_of, but `x % k` with a constant k > 0 is below k, as the
+    // prover takes it (`i % 4` is 0 to 3, not 0 to 4).
+    inline std::optional<ebmcodegen::util::IntegerRange> index_range_of(auto& c, ebm::ExpressionRef ref) {
+        auto expr = c.get(ref);
+        if (expr && expr->body.kind == ebm::ExpressionKind::BINARY_OP && *expr->body.bop() == ebm::BinaryOp::mod) {
+            auto left = index_range_of(c, *expr->body.left());
+            auto right = ebmcodegen::util::integer_range_of(c, *expr->body.right());
+            if (left && right && left->min >= 0 && right->min > 0 && right->min == right->max) {
+                return ebmcodegen::util::IntegerRange{.min = 0, .max = std::min(left->max, right->max - 1)};
+            }
+        }
+        if (expr && expr->body.kind == ebm::ExpressionKind::TYPE_CAST) {
+            auto source = index_range_of(c, expr->body.type_cast_desc()->source_expr);
+            auto of_type = ebmcodegen::util::integer_range_of(c, ref);
+            if (source && of_type && of_type->contains(*source)) {
+                return source;
+            }
+            return of_type;
+        }
+        return ebmcodegen::util::integer_range_of(c, ref);
+    }
+
+    // Whether every value of `index` is inside `base`, an array of a fixed
+    // length that is not a kept vector (its length is the elements kept, not
+    // N). The prover then needs no fact from before (ADR 0063).
+    inline bool index_inside_fixed_array(auto& c, ebm::ExpressionRef base, ebm::ExpressionRef index) {
+        if (kept_vector_of(c, base) || counted_vector_of(c, base)) {
+            return false;
+        }
+        auto base_type = c.template get_field<"body.type">(base);
+        auto array_type = base_type ? c.get(*base_type) : nullptr;
+        if (!array_type || array_type->body.kind != ebm::TypeKind::ARRAY) {
+            return false;
+        }
+        auto length = array_type->body.length();
+        auto range = index_range_of(c, index);
+        return length && range && range->min >= 0 && range->max < __int128(length->value());
+    }
+
     // The field that holds the length of a kept vector: `this.x.data` ->
     // `this.x.ebm2wuffs_len_data`. A kept vector is written as its array.
     inline std::string kept_length_name(std::string_view array) {
@@ -1488,7 +1528,10 @@ DEFINE_VISITOR(entry_before) {
             // into it that is computed (`data[i + 1]`) is not proved by the
             // prover after a check of the source (`i + 2 < data.length`:
             // `~mod+` wraps), so it is refused where it is (ADR 0063). A name
-            // or a literal is left to the checks of the source.
+            // or a literal is left to the checks of the source, and so is an
+            // index whose values all fall inside an array of a fixed length
+            // (`key[i % 4]` into `[4]u8`): the prover bounds `%` and `&` by
+            // their constant by itself.
             if (auto& fn = ictx.config().pure_function) {
                 auto index_ref = ictx.index;
                 while (ictx.get_kind(index_ref) == ebm::ExpressionKind::TYPE_CAST) {
@@ -1499,7 +1542,8 @@ DEFINE_VISITOR(entry_before) {
                     index_ref = *inner;
                 }
                 auto index_kind = ictx.get_kind(index_ref);
-                if (index_kind && *index_kind != ebm::ExpressionKind::IDENTIFIER && !is_int_literal(index_kind)) {
+                if (index_kind && *index_kind != ebm::ExpressionKind::IDENTIFIER && !is_int_literal(index_kind) &&
+                    !ebm2wuffs::index_inside_fixed_array(ictx, ictx.base, ictx.index)) {
                     std::string where;
                     if (auto loc = get_visitor(ictx).module_.get_debug_loc(to_any_ref(ictx.item_id))) {
                         where = std::format(" (line {}, column {})", loc->line.value(), loc->column.value());
