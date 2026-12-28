@@ -22,7 +22,7 @@ import pathlib as pl
 import sys
 
 # The number of jobs that share the inputs of a runner (unictest.py --part).
-PARTS = {"ebm2kotlin": 3, "ebm2scala": 3, "ebm2wuffs": 2, "ebm2java": 2, "ebm2hike": 2}
+PARTS = {"ebm2kotlin": 3, "ebm2scala": 3, "ebm2wuffs": 4, "ebm2java": 2, "ebm2hike": 3}
 
 DEFAULT_CONFIGS = [pl.Path("test/unictest.json"), pl.Path("test/unictest_nast.json")]
 
