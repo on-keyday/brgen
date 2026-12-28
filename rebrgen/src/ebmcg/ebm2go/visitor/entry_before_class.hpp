@@ -1186,6 +1186,9 @@ DEFINE_VISITOR(entry_before) {
     };
     ctx.config().variant_type_custom = [&](Context_Type_VARIANT& vctx) -> expected<Result> {
         if (is_nil(vctx.variant_desc.common_type)) {
+            if (auto one = uniform_variant_type(vctx, vctx.item_id); !one.empty()) {
+                return CODE(one);
+            }
             ctx.config().any_variant.insert(get_id(vctx.item_id));
             return CODE("any");
         }
@@ -1207,6 +1210,10 @@ DEFINE_VISITOR(entry_before) {
         if (type.body.kind == ebm::TypeKind::VARIANT) {
             if (auto memb = type.body.variant_desc(); memb && !is_nil(memb->common_type)) {
                 return as_DEFAULT_VALUE(dctx, memb->common_type);
+            }
+            // all its types are one Go type (uniform_variant_type): the zero value of that type
+            if (auto memb = type.body.variant_desc(); memb && !uniform_variant_type(dctx, dctx.type).empty()) {
+                return as_DEFAULT_VALUE(dctx, memb->members.container[0]);
             }
             return CODE("nil");
         }

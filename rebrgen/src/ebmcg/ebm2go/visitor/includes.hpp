@@ -415,10 +415,43 @@ namespace ebm2go {
         return true;
     }
 
+    // The Go type that every member of the VARIANT `type_ref` with no common type is written as
+    // (e.g. []uint8 in each case of the union), empty when they differ or when it has a common
+    // type. Such a VARIANT is written as that type instead of `any`.
+    inline std::string uniform_variant_type(auto&& ctx, ebm::TypeRef type_ref) {
+        auto& cache = ctx.config().uniform_variants;
+        if (auto found = cache.find(get_id(type_ref)); found != cache.end()) {
+            return found->second;
+        }
+        std::string result;
+        auto type = ctx.get(type_ref);
+        if (type && type->body.kind == ebm::TypeKind::VARIANT) {
+            auto desc = type->body.variant_desc();
+            if (desc && is_nil(desc->common_type) && !desc->members.container.empty()) {
+                for (auto& member : desc->members.container) {
+                    auto text = ctx.visit(member);
+                    if (!text) {
+                        result.clear();
+                        break;
+                    }
+                    auto str = text->to_string();
+                    if (str.empty() || str == "any" || (!result.empty() && result != str)) {
+                        result.clear();
+                        break;
+                    }
+                    result = std::move(str);
+                }
+            }
+        }
+        cache[get_id(type_ref)] = result;
+        return result;
+    }
+
     // Whether the getter `getter` returns a pointer to the value, nil when it is absent, where
     // EBM says it returns an optional value: the property can be absent (property_may_be_absent).
     // A property that is always there returns its value. A property of types with no common
-    // type returns `any`, nil when absent, and is left so.
+    // type returns `any`, nil when absent, and is left so, unless all its types are one Go type
+    // (uniform_variant_type), which is then treated like a common type.
     inline bool getter_returns_pointer(auto&& ctx, ebm::StatementRef getter) {
         auto& cache = ctx.config().pointer_getters;
         if (auto found = cache.find(get_id(getter)); found != cache.end()) {
@@ -429,7 +462,9 @@ namespace ebm2go {
         if (decl && decl->kind == ebm::FunctionKind::PROPERTY_GETTER && decl->property()) {
             auto ret = ctx.get(decl->return_type);
             auto prop = ctx.template get_field<"property_decl">(decl->property()->id);
-            if (ret && ret->body.kind == ebm::TypeKind::OPTIONAL && prop && prop->merge_mode == ebm::MergeMode::COMMON_TYPE) {
+            const bool one_type = prop && (prop->merge_mode == ebm::MergeMode::COMMON_TYPE ||
+                                           (prop->merge_mode == ebm::MergeMode::UNCOMMON_TYPE && !uniform_variant_type(ctx, prop->property_type).empty()));
+            if (ret && ret->body.kind == ebm::TypeKind::OPTIONAL && one_type) {
                 result = property_may_be_absent(ctx, from_weak(*decl->property()));
             }
         }
