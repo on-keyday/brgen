@@ -17530,5 +17530,21 @@
         "source": "$WORK_DIR/src/test/match_arm_checks.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "float_after_odd_width",
+        "binary": "$WORK_DIR/test/binary_data/float_beside_odd_width/after.dat",
+        "format_name": "FloatAfterOddWidth",
+        "source": "$WORK_DIR/src/test/float_beside_odd_width.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "float_before_odd_width",
+        "binary": "$WORK_DIR/test/binary_data/float_beside_odd_width/before.dat",
+        "format_name": "FloatBeforeOddWidth",
+        "source": "$WORK_DIR/src/test/float_beside_odd_width.bgn",
+        "failure_case": false,
+        "hex": true
     }
 ]

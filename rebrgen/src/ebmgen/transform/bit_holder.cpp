@@ -15,6 +15,7 @@ namespace ebmgen {
         std::uint64_t size = 0;
         bool fixed = false;
         bool primitive = false;
+        bool floating = false;
     };
 
     // Whether a union arm is at most one integer. Only then can the arm be read and
@@ -50,7 +51,7 @@ namespace ebmgen {
     expected<std::optional<SizeofResult>> sizeof_type(TransformContext& tctx, ebm::TypeRef type) {
         MAYBE(field_type, tctx.type_repository().get(type));
         if (auto size = field_type.body.size()) {
-            return SizeofResult{size->value(), true, true};
+            return SizeofResult{size->value(), true, true, field_type.body.kind == ebm::TypeKind::FLOAT};
         }
         else if (auto base_type = field_type.body.base_type(); base_type && !is_nil(*base_type)) {
             return sizeof_type(tctx, *base_type);
@@ -289,6 +290,11 @@ namespace ebmgen {
                     if (*last_size % 8 != 0) {
                         last_indexes.push_back({index, *size});
                         *last_size += size->size;
+                        continue;
+                    }
+                    // A group is one integer. A floating point number that starts at a byte is read as it is.
+                    if (size->floating || last_indexes.back().second.floating) {
+                        merged.push_back({size->size, {{index, *size}}});
                         continue;
                     }
                     auto is_common = [](size_t size) {
