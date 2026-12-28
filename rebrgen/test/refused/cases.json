@@ -501,5 +501,12 @@
         "tool": "ebmgen",
         "message": "the state variable refused_state cannot be used in a fn",
         "line": 9
+    },
+    {
+        "name": "input_from_bytes",
+        "source": "cases/input_from_bytes.bgn",
+        "tool": "ebmgen",
+        "message": "`input = data` is not supported",
+        "line": 6
     }
 ]

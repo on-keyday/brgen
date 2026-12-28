@@ -60,7 +60,8 @@ go の `io.Reader` から読む形だけは、これまでの検査 (`io.Limited
 - `if` / `match` の中の field。
 - `[..]T`。要素を終わりまで読むので、余りは要素の途中で切れる時だけで、それは要素の読みの失敗になる。
 - `[k]T`。k 個読んだ後に残れば失敗。
-- `input = <byte 列>`。byte 列を読み切る。
+
+`input = <byte 列>` (subrange 以外) は、今は ebmgen が生成時の error にする。
 
 ## これは X を意味しない
 

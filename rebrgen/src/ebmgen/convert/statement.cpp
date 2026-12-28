@@ -15,6 +15,7 @@
 #include "../access.hpp"
 #include <core/ast/traverse.h>
 #include <core/ast/tool/ident.h>
+#include <core/ast/tool/source_text.h>
 #include <algorithm>
 #include <functional>
 #include <format>
@@ -2465,9 +2466,10 @@ namespace ebmgen {
                 }
             }
             else {
-                sr.range_type = ebm::SubByteRangeType::expression;
-                EBMA_CONVERT_EXPRESSION(data, node->arguments->sub_byte_expr);
-                sr.expression(data);
+                // The generators either drop the read or take the bytes from the current input
+                const auto& data = node->arguments->sub_byte_expr;
+                return unexpect_error("{}:{}: field {}: `input = {}` is not supported: a field is read from the current input or from input.subrange(...)",
+                                      ctx.state().get_source_file(data->loc.file), data->loc.line, name_with_format(*node), ast::tool::source_text(data));
             }
             if (is_enc && sr.range_type == ebm::SubByteRangeType::seek_bytes) {
                 MAYBE(refusal, refuse_encode_at_offset(ctx, *node));
