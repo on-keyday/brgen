@@ -17482,5 +17482,53 @@
         "source": "$WORK_DIR/src/test/record_stream.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "match_arm_checks_div_ok",
+        "binary": "$WORK_DIR/test/binary_data/match_arm_checks/div_ok.dat",
+        "format_name": "MatchArmChecks",
+        "source": "$WORK_DIR/src/test/match_arm_checks.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "match_arm_checks_div_zero",
+        "binary": "$WORK_DIR/test/binary_data/match_arm_checks/div_zero.dat",
+        "format_name": "MatchArmChecks",
+        "source": "$WORK_DIR/src/test/match_arm_checks.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "match_arm_checks_mod_ok",
+        "binary": "$WORK_DIR/test/binary_data/match_arm_checks/mod_ok.dat",
+        "format_name": "MatchArmChecks",
+        "source": "$WORK_DIR/src/test/match_arm_checks.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "match_arm_checks_mod_zero",
+        "binary": "$WORK_DIR/test/binary_data/match_arm_checks/mod_zero.dat",
+        "format_name": "MatchArmChecks",
+        "source": "$WORK_DIR/src/test/match_arm_checks.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "match_arm_checks_index_ok",
+        "binary": "$WORK_DIR/test/binary_data/match_arm_checks/index_ok.dat",
+        "format_name": "MatchArmChecks",
+        "source": "$WORK_DIR/src/test/match_arm_checks.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "match_arm_checks_index_bad",
+        "binary": "$WORK_DIR/test/binary_data/match_arm_checks/index_bad.dat",
+        "format_name": "MatchArmChecks",
+        "source": "$WORK_DIR/src/test/match_arm_checks.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]

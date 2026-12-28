@@ -2038,9 +2038,9 @@ namespace ebmgen {
             }
             auto set_self = ctx.state().set_self_ref(variant_alt->self_ref);
             MAYBE_VOID(assigned, append_field_argument_assigns(ctx, block_body, node->statement));
+            // the checks of the statement's own expressions belong into this arm, after the checks above
             auto convert = [&]() -> expected<ebm::StatementRef> {
-                EBMA_CONVERT_STATEMENT(stmt_ref, node->statement);
-                return stmt_ref;
+                return convert_guarded_statement(ctx, node->statement);
             };
             std::optional<ebm::StatementRef> converted;
             if (variant_alt->deferred) {
