@@ -14,3 +14,36 @@
 ### 5.3 EBMインタラクティブクエリエンジン
 `ebmgen`実行可能ファイルには、EBMファイルを検査するための強力なクエリエンジンが含まれており、インタラクティブデバッガ (`./tool/ebmgen -i <path/to/input.ebm> --interactive`) または直接コマンドライン実行 (`./tool/ebmgen -i <path/to/input.ebm> -q "Query"`) を介して使用できます。
 クエリ構文は`<ObjectType> { <conditions> }`であり、`Identifier`、`String`、`Type`、`Statement`、`Expression`、`Any`オブジェクトタイプをサポートし、比較、論理演算、包含チェックに`==`、`!=`、`>`、`>=`、`<`、`<=`、`and`、`or`、`not`、`contains`を使用します。フィールドアクセスは、`Ref`タイプのポインタのような間接参照に`->`を使用し、修飾名の一致に`.`または`[]`を使用します。リテラルには数値 (10進数/16進数) と二重引用符で囲まれた文字列が含まれます。
+
+### 5.4 テストケースの追加
+
+テストケースは「フォーマットを書く」「ワイヤデータを書く」「`test/inputs.json` に登録する」の 3 つで追加します。
+
+1. フォーマットを `src/test/*.bgn` に書く (または `example/` に置く)。ファイルの先頭に、そのレイアウトを決めるコメントを添えると、あとからデータを読む人がバイト列を追いやすくなります。
+2. ワイヤデータを `test/binary_data/<フォーマット名や機能名>/<ケース名>.dat` に置く。`hex` が `true` のデータは、2 桁の 16 進数の組を空白 (や改行) で区切ったテキストファイルで、 `#` から行末までがコメントになります。改行は LF/CRLF のどちらでも読めます。`hex` が `false` のファイルはテキストではなく生のバイト列です。
+3. `test/inputs.json` の配列に、次のような 1 要素を追加する。
+
+```json
+{
+    "name": "record_stream_two",
+    "binary": "$WORK_DIR/test/binary_data/record_stream/record_stream_two.dat",
+    "format_name": "RecordStream",
+    "source": "$WORK_DIR/src/test/record_stream.bgn",
+    "failure_case": false,
+    "hex": true
+}
+```
+
+* `$WORK_DIR` は `rebrgen` ディレクトリです。
+* `format_name` は `.bgn` に書いた `format` の名前で、`source` はその `.bgn` の場所です。
+* `failure_case` が `true` のデータは、**デコードがエラーになること** を期待する入力です (同じフォーマットの正常系と対にして用意するのが普通です)。
+* 1 つのフォーマットにつき、正常系・`0` 件の境界・失敗系をそれぞれ用意するのがわかりやすい書き方です。
+
+追加したら、そのテストだけを実行して確認できます。
+
+```
+cd rebrgen
+python script/unictest.py --target-input record_stream_two --print-stdout
+```
+
+`--target-input` は複数指定でき、`--target-runner` で特定のコードジェネレーターだけに絞り込めます。`unictest.py` は `tool/unictest` と `tool/ebmgen`、そして各言語の `ebm2<lang>` を使うので、事前にビルドを済ませておく必要があります (詳しい手順は `development_setup.md` を参照してください)。
