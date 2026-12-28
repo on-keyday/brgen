@@ -1,0 +1,48 @@
+# Lists whose elements are arrays: of integers, of arrays, of enums and of formats, in the
+# format itself, in an arm and in a format inside of another one.
+input.endian = config.endian.big
+
+enum Color:
+    :u8
+    red = 1
+    green = 2
+
+format Point:
+    x :u8
+    y :u16
+
+format ListOfArrays:
+    n :u8
+    bytes :[n][4]u8
+    shorts :[n][2]u16
+    tables :[n][2][3]u8
+    colors :[n][2]Color
+    points :[n][2]Point
+
+# the last element is not overwritten by the one before it, and the other way round
+format ListOfArraysCompared:
+    n :u8
+    rows :[n][2]u8
+    rows[0][0] == 1
+    rows[n - 1][1] == 9
+
+format ListOfArraysInArm:
+    kind :u8
+    match kind:
+        0 => rows :[2][3]u8
+        1 => rows :[..][3]u8
+        2 => other :[..][2]Color
+
+format ListOfArraysInside:
+    a :[2]ListOfArraysCompared
+    n :u8
+    b :[n]ListOfArraysCompared
+
+# a type of the .bgn with the name that a generator can make for the element
+format Array2Uint8:
+    v :u8
+
+format ListOfArraysName:
+    one :Array2Uint8
+    n :u8
+    rows :[n][2]u8

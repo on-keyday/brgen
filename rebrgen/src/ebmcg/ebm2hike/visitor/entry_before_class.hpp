@@ -15,11 +15,85 @@
 */
 /*DO NOT EDIT ABOVE SECTION MANUALLY*/
 
+#include <cctype>
 #include <string>
 #include "../codegen.hpp"
 #include "ebm/extended_binary_module.hpp"
 #include "ebmcodegen/stub/util.hpp"
 #include "escape/escape.h"
+
+namespace ebm2hike {
+    // `[2][3]uint8` -> `Array2Array3Uint8`: the name comes from the type only, not from an id
+    inline std::string slice_array_type_name(std::string_view type) {
+        std::string name;
+        while (!type.empty()) {
+            if (type.starts_with("[]")) {
+                name += "List";
+                type.remove_prefix(2);
+            }
+            else if (type.starts_with("[")) {
+                auto end = type.find(']');
+                name += "Array";
+                name += type.substr(1, end - 1);
+                type.remove_prefix(end + 1);
+            }
+            else if (type.starts_with("*")) {
+                name += "Ptr";
+                type.remove_prefix(1);
+            }
+            else {
+                name += static_cast<char>(std::toupper(static_cast<unsigned char>(type[0])));
+                name += type.substr(1);
+                break;
+            }
+        }
+        return name;
+    }
+
+    // The struct type that the elements of the slice are wrapped in, declared the first time it is
+    // named; nullopt if they are not wrapped (see wrap_array_in_slice).
+    ebmgen::expected<std::optional<std::string>> slice_array_type(auto&& ctx, ebm::TypeRef slice_type) {
+        if (!wrap_array_in_slice || ctx.get_kind(slice_type) != ebm::TypeKind::VECTOR) {
+            return std::nullopt;
+        }
+        MAYBE(element_type, ctx.template get_field<"element_type">(slice_type));
+        if (ctx.get_kind(element_type) != ebm::TypeKind::ARRAY) {
+            return std::nullopt;
+        }
+        MAYBE(element, ctx.visit(element_type));
+        auto array = element.to_string();
+        auto& config = ctx.config();
+        if (auto found = config.slice_array_types.find(array); found != config.slice_array_types.end()) {
+            return found->second;
+        }
+        if (config.toplevel_names.empty()) {
+            for (auto& stmt : ctx.module().module().statements) {
+                switch (stmt.body.kind) {
+                    case ebm::StatementKind::STRUCT_DECL:
+                    case ebm::StatementKind::ENUM_DECL:
+                    case ebm::StatementKind::FUNCTION_DECL:
+                    case ebm::StatementKind::VARIABLE_DECL:
+                        config.toplevel_names.insert(ctx.identifier(stmt.id));
+                        break;
+                    default:
+                        break;
+                }
+            }
+        }
+        auto name = slice_array_type_name(array);
+        while (!config.toplevel_names.insert(name).second) {
+            name += "_";
+        }
+        config.slice_array_types.emplace(array, name);
+        CODEGEN_NAMESPACE::CodeWriter w;
+        w.writeln("// ", name, " holds an element of a slice of ", array, ": hikec (f66c294ff2bb) takes a wrong address for an element that is an array");
+        w.writeln("type ", name, " struct {");
+        w.indent_writeln("V ", array);
+        w.writeln("}");
+        config.decl_toplevel.push_back(std::move(w));
+        return name;
+    }
+}  // namespace ebm2hike
 
 DEFINE_VISITOR(entry_before) {
     using namespace CODEGEN_NAMESPACE;
@@ -28,11 +102,21 @@ DEFINE_VISITOR(entry_before) {
     // type of the index for the type of the offset.
     ctx.config().index_access_custom = [](Context_Expression_INDEX_ACCESS& ictx) -> expected<Result> {
         MAYBE(base, ictx.visit(ictx.base));
+        std::string index;
         if (auto literal = ictx.get_field<"int_value">(ictx.index)) {
-            return CODE(base.to_writer(), "[", std::to_string(literal->value()), "]");
+            index = std::to_string(literal->value());
         }
-        MAYBE(index, ictx.visit(ictx.index));
-        return CODE(base.to_writer(), "[int(", ebmcodegen::util::tidy_condition_brace(index.to_string()), ")]");
+        else {
+            MAYBE(index_value, ictx.visit(ictx.index));
+            index = std::format("int({})", ebmcodegen::util::tidy_condition_brace(index_value.to_string()));
+        }
+        MAYBE(base_type, ictx.get_field<"type">(ictx.base));
+        MAYBE(wrapped, ebm2hike::slice_array_type(ictx, base_type));
+        if (wrapped) {
+            // through the address: hikec stores to `rows[i].V` into a copy of the element
+            return CODE("(&", base.to_writer(), "[", index, "]).V");
+        }
+        return CODE(base.to_writer(), "[", index, "]");
     };
     // ENCODE_INT_RANGE: how hike holds the value checked (the smallest of uint8 .. uint64 / int8 .. int64)
     ctx.config().int_range_storage = [](Context_Statement_LENGTH_CHECK& lctx) -> expected<ebmcodegen::util::IntRangeStorage> {
@@ -162,6 +246,10 @@ DEFINE_VISITOR(entry_before) {
     };
 
     config.vector_type_wrapper = [](Context_Type_VECTOR& vctx) -> expected<Result> {
+        MAYBE(wrapped, ebm2hike::slice_array_type(vctx, vctx.item_id));
+        if (wrapped) {
+            return CODE("[]", *wrapped);
+        }
         MAYBE(elem_type, vctx.visit(vctx.element_type));
         return CODE("[]", elem_type.to_writer());
     };
@@ -351,6 +439,11 @@ DEFINE_VISITOR(entry_before) {
     config.append_visitor = [&](Context_Statement_APPEND& actx) -> expected<Result> {
         MAYBE(target, actx.visit(actx.target));
         MAYBE(value, actx.visit(actx.value));
+        MAYBE(target_type, actx.get_field<"type">(actx.target));
+        MAYBE(wrapped, ebm2hike::slice_array_type(actx, target_type));
+        if (wrapped) {
+            return CODELINE(target.to_writer(), " = append(", target.to_writer(), ", ", *wrapped, "{V: ", value.to_writer(), "})");
+        }
         return CODELINE(target.to_writer(), " = append(", target.to_writer(), ", ", value.to_writer(), ")");
     };
 

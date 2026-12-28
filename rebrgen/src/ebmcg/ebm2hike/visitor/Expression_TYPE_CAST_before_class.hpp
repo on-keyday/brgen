@@ -105,6 +105,10 @@ DEFINE_VISITOR(Expression_TYPE_CAST_before) {
     // than cast_kind, which is OTHER for some of these.
     if (ctx.get_kind(ctx.type) == ebm::TypeKind::VECTOR &&
         ctx.get_kind(source_type) == ebm::TypeKind::ARRAY) {
+        MAYBE(wrapped, ebm2hike::slice_array_type(ctx, ctx.type));
+        if (wrapped) {
+            return unexpect_error("a fixed array of arrays as a slice of arrays is not supported: its elements are not of the type {}", *wrapped);
+        }
         MAYBE(source, ctx.visit(ctx.type_cast_desc.source_expr));
         return CODE(source.to_writer(), "[:]");
     }

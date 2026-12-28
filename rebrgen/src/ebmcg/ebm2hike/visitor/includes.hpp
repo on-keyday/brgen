@@ -195,6 +195,12 @@ func ebmFloat64FromBits(v uint64) float64 {
 }
 )";
 
+    // hikec f66c294ff2bb takes a wrong address for the elements of a slice if they are arrays:
+    // `rows[1] = ...` of a [][2]uint8 writes into rows[0]. So the element is a struct that holds the
+    // array: `[]Array2Uint8` with `type Array2Uint8 struct { V [2]uint8 }`. With false here, the
+    // slices are `[][2]uint8` again; nothing else has to change when hikec is correct.
+    constexpr bool wrap_array_in_slice = true;
+
     // Names for the temporaries a bytes read needs. EBM statement ids keep them
     // apart when several reads land in one scope.
     inline std::string tmp_name(auto&& ctx) {

@@ -14,3 +14,7 @@ bool use_bytes_equal_helper = false;
 bool use_length_helper = false;
 bool use_remainder_helper = false;
 bool is_enum_value = false;  // while the value of an enum member is written
+// the struct types that hold an array in a slice (wrap_array_in_slice): the array type, and the name
+std::map<std::string, std::string> slice_array_types;
+// the names that such a type cannot have: those of the types, functions and constants of the program
+std::set<std::string> toplevel_names;

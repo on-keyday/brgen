@@ -17562,5 +17562,101 @@
         "source": "$WORK_DIR/src/test/bit_field_store.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "list_of_arrays_ok",
+        "binary": "$WORK_DIR/test/binary_data/list_of_arrays/ok.dat",
+        "format_name": "ListOfArrays",
+        "source": "$WORK_DIR/src/test/list_of_arrays.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "list_of_arrays_zero",
+        "binary": "$WORK_DIR/test/binary_data/list_of_arrays/zero.dat",
+        "format_name": "ListOfArrays",
+        "source": "$WORK_DIR/src/test/list_of_arrays.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "list_of_arrays_short",
+        "binary": "$WORK_DIR/test/binary_data/list_of_arrays/short.dat",
+        "format_name": "ListOfArrays",
+        "source": "$WORK_DIR/src/test/list_of_arrays.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "list_of_arrays_compared",
+        "binary": "$WORK_DIR/test/binary_data/list_of_arrays/compared.dat",
+        "format_name": "ListOfArraysCompared",
+        "source": "$WORK_DIR/src/test/list_of_arrays.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "list_of_arrays_compared_first",
+        "binary": "$WORK_DIR/test/binary_data/list_of_arrays/compared_first.dat",
+        "format_name": "ListOfArraysCompared",
+        "source": "$WORK_DIR/src/test/list_of_arrays.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "list_of_arrays_compared_last",
+        "binary": "$WORK_DIR/test/binary_data/list_of_arrays/compared_last.dat",
+        "format_name": "ListOfArraysCompared",
+        "source": "$WORK_DIR/src/test/list_of_arrays.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "list_of_arrays_arm_fixed",
+        "binary": "$WORK_DIR/test/binary_data/list_of_arrays/arm_fixed.dat",
+        "format_name": "ListOfArraysInArm",
+        "source": "$WORK_DIR/src/test/list_of_arrays.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "list_of_arrays_arm_rest",
+        "binary": "$WORK_DIR/test/binary_data/list_of_arrays/arm_rest.dat",
+        "format_name": "ListOfArraysInArm",
+        "source": "$WORK_DIR/src/test/list_of_arrays.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "list_of_arrays_arm_enum",
+        "binary": "$WORK_DIR/test/binary_data/list_of_arrays/arm_enum.dat",
+        "format_name": "ListOfArraysInArm",
+        "source": "$WORK_DIR/src/test/list_of_arrays.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "list_of_arrays_arm_rest_short",
+        "binary": "$WORK_DIR/test/binary_data/list_of_arrays/arm_rest_short.dat",
+        "format_name": "ListOfArraysInArm",
+        "source": "$WORK_DIR/src/test/list_of_arrays.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "list_of_arrays_inside",
+        "binary": "$WORK_DIR/test/binary_data/list_of_arrays/inside.dat",
+        "format_name": "ListOfArraysInside",
+        "source": "$WORK_DIR/src/test/list_of_arrays.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "list_of_arrays_name",
+        "binary": "$WORK_DIR/test/binary_data/list_of_arrays/name.dat",
+        "format_name": "ListOfArraysName",
+        "source": "$WORK_DIR/src/test/list_of_arrays.bgn",
+        "failure_case": false,
+        "hex": true
     }
 ]
