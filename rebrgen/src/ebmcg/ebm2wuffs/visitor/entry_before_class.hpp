@@ -971,6 +971,7 @@ DEFINE_VISITOR(entry_before) {
                                     *element_kind == ebm::TypeKind::ENUM);
         };
         std::unordered_set<std::uint64_t> read_elements, read_lengths;
+        std::vector<std::pair<std::uint64_t, std::uint64_t>> stored_locals;  // (VARIABLE_DECL, FIELD_DECL)
         auto finder =
             make_visitor<void>(ctx.visitor)
                 .name("WuffsKeptVectors")
@@ -1020,6 +1021,22 @@ DEFINE_VISITOR(entry_before) {
                 .on([&](auto&& self, Context_Statement_ASSIGNMENT& actx) -> expected<void> {
                     if (actx.get_kind(actx.value) != ebm::ExpressionKind::DEFAULT_VALUE) {
                         MAYBE_VOID(target_found, actx.template visit<void>(self, actx.target));
+                        // a local vector stored whole into a vector field (`Payload = tmp`)
+                        auto target = actx.target;
+                        if (actx.get_kind(target) == ebm::ExpressionKind::MEMBER_ACCESS) {
+                            if (auto member = actx.template get_field<"body.member">(target)) {
+                                target = *member;
+                            }
+                        }
+                        auto field_id = actx.get_kind(target) == ebm::ExpressionKind::IDENTIFIER ? actx.template get_field<"body.id">(target) : nullptr;
+                        auto var_id = actx.get_kind(actx.value) == ebm::ExpressionKind::IDENTIFIER ? actx.template get_field<"body.id">(actx.value) : nullptr;
+                        if (field_id && var_id && is_vector_field(from_weak(*field_id))) {
+                            auto var_type = actx.template get_field<"var_decl.var_type">(from_weak(*var_id));
+                            auto var_kind = var_type ? actx.get_kind(*var_type) : std::nullopt;
+                            if (var_kind && *var_kind == ebm::TypeKind::VECTOR) {
+                                stored_locals.emplace_back(get_id(var_id->id), get_id(field_id->id));
+                            }
+                        }
                     }
                     return actx.template visit<void>(self, actx.value);
                 })
@@ -1064,6 +1081,17 @@ DEFINE_VISITOR(entry_before) {
         for (auto id : read_lengths) {
             if (!config.counted_vectors.contains(id)) {
                 config.kept_vectors.insert(id);
+            }
+        }
+        // A local vector stored whole into a kept vector field is kept as the
+        // field is: the field is then copied from it (assignment_custom).
+        for (auto [var, field] : stored_locals) {
+            auto element = ctx.get_field<"var_decl.var_type.body.element_type">(ebm::StatementRef{var});
+            auto element_kind = element ? ctx.get_kind(*element) : std::nullopt;
+            if (config.kept_vectors.contains(field) && element_kind &&
+                (*element_kind == ebm::TypeKind::UINT || *element_kind == ebm::TypeKind::INT || *element_kind == ebm::TypeKind::ENUM)) {
+                config.kept_vectors.insert(var);
+                config.kept_local_vectors[var] = field;
             }
         }
     }
@@ -1131,6 +1159,17 @@ DEFINE_VISITOR(entry_before) {
                             auto ek = vctx.get_kind(*elem);
                             struct_typed = ek && is_wuffs_struct_kind(*ek);
                         }
+                    }
+                    // A kept local vector (kept_local_vectors) is an array of
+                    // kept_vector_limit elements and its length, as a kept field.
+                    if (tk && *tk == ebm::TypeKind::VECTOR && vctx.config().kept_vectors.contains(get_id(vctx.item_id))) {
+                        MAYBE(element, vctx.template get_field<"body.element_type">(vctx.var_decl.var_type));
+                        MAYBE(element_type, vctx.visit(element));
+                        auto name = std::string(vctx.identifier());
+                        auto limit = std::to_string(vctx.config().kept_vector_limit);
+                        result.vars.push_back(HoistedVar{.id = vctx.item_id, .name = name, .type = "array[" + limit + "] " + element_type.to_string()});
+                        result.vars.push_back(HoistedVar{.id = vctx.item_id, .name = ebm2wuffs::kept_length_name(name), .type = "base.u64[..= " + limit + "]"});
+                        return {};
                     }
                     // A local vector of elements that are not bytes: Wuffs has
                     // no such slice in C, and it is always empty (no vector is
@@ -3148,6 +3187,19 @@ DEFINE_VISITOR(entry_before) {
                 MAYBE(target, actx.visit(actx.target));
                 return CODELINE(target.to_writer(), " = ", value.to_writer());
             }
+            // A kept local vector stored whole into its kept field
+            // (kept_local_vectors): Wuffs assigns no array to another, so
+            // the elements it holds are copied, and then its length.
+            if (auto local = ebm2wuffs::kept_vector_of(actx, actx.value); local && actx.config().kept_local_vectors.contains(*local) &&
+                                                                         ebm2wuffs::kept_vector_of(actx, actx.target)) {
+                MAYBE(value, actx.visit(actx.value));
+                MAYBE(target, actx.visit(actx.target));
+                auto value_length = ebm2wuffs::kept_length_name(value.to_string());
+                CodeWriter w;
+                w.writeln(target.to_writer(), "[..].copy_from_slice!(s: ", value.to_writer(), "[.. ", value_length, "])");
+                w.writeln(ebm2wuffs::kept_length_name(target.to_string()), " = ", value_length);
+                return w;
+            }
             return pass;
         }
         auto target_type = actx.get_field<"body.type">(actx.target);
@@ -3195,8 +3247,9 @@ DEFINE_VISITOR(entry_before) {
         // A local vector of elements that are not bytes (the row of `[n][n]u16`
         // being read): Wuffs has no such slice in C, and nothing is appended to
         // it (no vector is kept), so it is not declared (collect_hoisted) and
-        // not assigned.
-        if (actx.get_kind(actx.target) == ebm::ExpressionKind::IDENTIFIER && actx.get_field<"var_decl">(from_weak(*field))) {
+        // not assigned. A kept one is emptied by its length below.
+        if (actx.get_kind(actx.target) == ebm::ExpressionKind::IDENTIFIER && actx.get_field<"var_decl">(from_weak(*field)) &&
+            !ebm2wuffs::kept_vector_of(actx, actx.target)) {
             auto element = actx.get_field<"body.element_type">(*target_type);
             auto element_kind = element ? actx.get_kind(*element) : std::nullopt;
             auto element_size = element ? actx.get_field<"body.size">(*element) : nullptr;
@@ -3453,7 +3506,9 @@ DEFINE_VISITOR(entry_before) {
             auto limit = actx.config().kept_vector_limit;
             CodeWriter w;
             w.writeln("if ", length, " >= ", std::to_string(limit), " {");
-            w.writeln("    return \"", ebm2wuffs::kept_vector_status(actx.identifier(ebm::StatementRef{*kept}), limit), "\"");
+            // a kept local vector fails as the field it is stored into
+            auto field = actx.config().kept_local_vectors.contains(*kept) ? actx.config().kept_local_vectors.at(*kept) : *kept;
+            w.writeln("    return \"", ebm2wuffs::kept_vector_status(actx.identifier(ebm::StatementRef{field}), limit), "\"");
             w.writeln("}");
             w.writeln(array, "[", length, "] = ", value.to_writer());
             w.writeln(length, " += 1");
@@ -4163,6 +4218,9 @@ DEFINE_VISITOR(entry_before) {
         // A kept vector longer than its array (ADR 0062), one per name.
         std::set<std::string> kept_statuses;
         for (auto id : pctx.config().kept_vectors) {
+            if (pctx.config().kept_local_vectors.contains(id)) {
+                continue;  // fails with the status of its field
+            }
             kept_statuses.insert(ebm2wuffs::kept_vector_status(pctx.identifier(ebm::StatementRef{id}), pctx.config().kept_vector_limit));
         }
         for (auto& status : kept_statuses) {

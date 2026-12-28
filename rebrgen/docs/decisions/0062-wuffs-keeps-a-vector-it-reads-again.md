@@ -79,6 +79,25 @@ save/gR の 268 EBM の生成物を数えた (e24719038 と 55155d983 の後)。
 - variant の選択肢の間で保存の場所を共有する (選択肢の最大だけを持つ): ssh Message は 164,160 → 41,040 byte。最大は capnproto CapnpStreamMessage 114,744 byte になり、16 KiB を超える struct は 30 → 26 個。
 - 実際の入力で 4096 を超える物: 0 件。保存の対象を持つ形式の入力 127 件は、どれも file 全体で 4096 byte 以下である。
 
+### 局所の vector (2026-12-28 追記)
+
+`input = input.map(f, g)` (ADR 0068) を、ebmgen は次の 3 段に直す。
+
+1. field をまとめて読む。
+2. `tmp.append(f(field[i], i))` の loop を回す。
+3. `field = tmp` と代入する。
+
+このため field は後で読まれる vector になり、保存される。局所の `tmp` は slice のままでは append が落ちるので、field と同じ形で持つ。
+
+- 保存する vector field に丸ごと代入される局所の vector は、要素が整数か enum なら、局所の `array[N]` と長さ `ebm2wuffs_len_<名前> : base.u64[..= N]` で持つ。
+- 代入は `field[..].copy_from_slice!(s: tmp[.. 長さ])` と長さの代入にする。
+- N 個を超える append は、代入先の field の status (`"#<field> is longer than the N elements kept"`) で decode を失敗させる。黙って切らない。
+- 保存しない field に代入される局所の vector は今のまま (append は警告と comment)。
+- 失う物: 局所の分だけ、coroutine の private data がもう N × 要素の大きさ増える。websocket の Frame は 8,584 byte (N = 4096) になる。
+- 測った物 (N = 4096): websocket 19 入力は 36 PASS / 2 FAIL、input_map 16 入力は 30 PASS / 2 FAIL。FAIL は 65536 byte の payload の入力 (各 1 件 × default / chunked) で、上の status で落ちる。
+- `--kept-vector-limit 65536` なら、websocket 38 / 0、input_map 32 / 0 で全部通る。その時、websocket の Frame は 131,464 byte、input_map の WsFragments (frame 2 つ) は 262,840 byte になる。
+- 65536 の入力の扱いは user に聞く。
+
 ## 候補の比較
 
 | | (a) 呼ぶ側の work buffer | (b) 上限のある固定長の配列 | (c) 読みながら検査 | (d) 今のまま |

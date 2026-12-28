@@ -74,6 +74,12 @@ std::unordered_set<std::uint64_t> kept_vectors;
 // struct keeps the count of their elements in
 // `ebm2wuffs_len_<name> : base.u64`, not the elements (ADR 0062).
 std::unordered_set<std::uint64_t> counted_vectors;
+// The local vectors (VARIABLE_DECL ids) that are stored whole into a kept
+// vector field (`Payload = tmp` after the loop of `input.map`, ADR 0068), to
+// that field (FIELD_DECL id). They are in kept_vectors too: a local array of
+// kept_vector_limit elements and its length `ebm2wuffs_len_<name>`, and one
+// element more fails the decode with the status of the field (ADR 0062).
+std::unordered_map<std::uint64_t, std::uint64_t> kept_local_vectors;
 // The elements a kept vector holds at most (--kept-vector-limit, ADR 0062).
 // A longer one fails the decode.
 std::uint64_t kept_vector_limit = 4096;
