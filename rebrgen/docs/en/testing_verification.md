@@ -37,13 +37,13 @@ A test case is three things: a format, its wire data, and an entry in `test/inpu
 * `$WORK_DIR` is the `rebrgen` directory.
 * `format_name` is the name of the `format` in the `.bgn`, and `source` is where that `.bgn` lives.
 * A data file with `failure_case: true` is an input where **the decode must fail** (usually paired with a good case for the same format).
-* For one format, a good case, a zero-count boundary case and a failure case are a readable set.
+* For one format, a good case, a zero-count boundary case and a failure case are a readable set. Which other inputs find mistakes is in `../web/doc/content/docs/rebrgen/testing.md`.
 
 To run only the inputs you added:
 
 ```
 cd rebrgen
-python script/unictest.py --target-input record_stream_two --print-stdout
+python script/unictest.py --target-runner ebm2go --target-input record_stream_two --print-stdout
 ```
 
-`--target-input` can be given more than once, and `--target-runner` narrows the run to one code generator. `unictest.py` needs `tool/unictest`, `tool/ebmgen` and the per-language `ebm2<lang>` built first (see `development_setup.md`).
+`--target-input` and `--target-runner` can be given more than once. Always name a runner: without `--target-runner` the test runs for every language, which is very heavy. `unictest.py` needs `tool/unictest`, `tool/ebmgen` and the per-language `ebm2<lang>` built first (see `development_setup.md`).

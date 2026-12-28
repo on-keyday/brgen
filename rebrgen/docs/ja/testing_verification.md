@@ -37,13 +37,13 @@
 * `$WORK_DIR` は `rebrgen` ディレクトリです。
 * `format_name` は `.bgn` に書いた `format` の名前で、`source` はその `.bgn` の場所です。
 * `failure_case` が `true` のデータは、**デコードがエラーになること** を期待する入力です (同じフォーマットの正常系と対にして用意するのが普通です)。
-* 1 つのフォーマットにつき、正常系・`0` 件の境界・失敗系をそれぞれ用意するのがわかりやすい書き方です。
+* 1 つのフォーマットにつき、正常系・`0` 件の境界・失敗系をそれぞれ用意するのがわかりやすい書き方です。そのほかに誤りを見つけやすい入力は `../web/doc/content/docs/rebrgen/testing.md` にあります。
 
 追加したら、そのテストだけを実行して確認できます。
 
 ```
 cd rebrgen
-python script/unictest.py --target-input record_stream_two --print-stdout
+python script/unictest.py --target-runner ebm2go --target-input record_stream_two --print-stdout
 ```
 
-`--target-input` は複数指定でき、`--target-runner` で特定のコードジェネレーターだけに絞り込めます。`unictest.py` は `tool/unictest` と `tool/ebmgen`、そして各言語の `ebm2<lang>` を使うので、事前にビルドを済ませておく必要があります (詳しい手順は `development_setup.md` を参照してください)。
+`--target-input` と `--target-runner` は複数指定できます。`--target-runner` を省くと全言語が動き、とても重くなるので、必ず言語を指定してください。`unictest.py` は `tool/unictest` と `tool/ebmgen`、そして各言語の `ebm2<lang>` を使うので、事前にビルドを済ませておく必要があります (詳しい手順は `development_setup.md` を参照してください)。
