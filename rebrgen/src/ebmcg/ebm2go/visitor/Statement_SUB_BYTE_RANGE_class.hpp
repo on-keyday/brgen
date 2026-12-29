@@ -32,7 +32,7 @@ DEFINE_VISITOR(Statement_SUB_BYTE_RANGE) {
     auto io_ = ctx.identifier(ctx.sub_byte_range.io_ref);
     auto parent_io_ = ctx.identifier(ctx.sub_byte_range.parent_io_ref);
     // the field read in the range, if the range is that of one read (ADR 0074)
-    const auto range_path = go_read_path(ctx, ctx.sub_byte_range.io_statement);
+    const auto range_path = go_io_path(ctx, ctx.sub_byte_range.io_statement);
 
     CodeWriter w;
 

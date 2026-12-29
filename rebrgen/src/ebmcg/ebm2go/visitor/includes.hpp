@@ -128,6 +128,13 @@ namespace ebm2go {
         return path ? *path : std::string();
     }
 
+    // The path of the field a read or a write is for (ADR 0074), empty if it cannot be found.
+    // `ref` is the READ_DATA / WRITE_DATA or its field; a member of a bit group names the group.
+    std::string go_io_path(auto&& ctx, ebm::StatementRef ref) {
+        auto path = io_error_path(ctx, ref);
+        return path ? *path : std::string();
+    }
+
     // The declaration of the error type of this file, written once at the end of the file.
     std::string go_error_type_decl(auto&& ctx) {
         auto type = go_error_type(ctx);
@@ -1542,19 +1549,6 @@ func {2}(err error) error {{
         }
     };
 
-    // The path of the field a read (or a call) at ref is for (ADR 0074), or "".
-    std::string go_read_path(auto&& ctx, ebm::StatementRef ref) {
-        auto& module_ = get_visitor(ctx).module_;
-        auto stmt = module_.get_statement(ref);
-        if (!stmt) {
-            return "";
-        }
-        if (auto read = stmt->body.read_data()) {
-            return go_error_path(ctx, from_weak(read->field));
-        }
-        return "";
-    }
-
     inline std::string started_var(const std::string& x) {
         return x + "Started";
     }
@@ -1568,7 +1562,7 @@ func {2}(err error) error {{
         auto& positions = ctx.config().read_positions;
         // ADR 0074: an input that ends in the middle is the short input of the error type
         const auto type = go_error_type(ctx);
-        const auto path = go_read_path(ctx, ref);
+        const auto path = go_io_path(ctx, ref);
         const auto returned = type.empty() ? err : std::format("short{}({}, {}, {})", type.substr(std::string_view("error").size()), err, go_quote(path), keep ? "true" : "false");
         if (!positions || !ctx.config().io_strategy.is_reader_writer()) {
             w.writeln("return ", returned);

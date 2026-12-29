@@ -48,7 +48,7 @@ DEFINE_VISITOR(Statement_READ_DATA) {
     // ADR 0074: an input that ends before the field: what is a Go expression of type string
     auto input_ends = [&](std::string what) {
         ctx.config().imports.insert("fmt");
-        return go_new_error(rctx, GoErrorArgs{.kind = short_input_kind(), .path = go_error_path(rctx, from_weak(rctx.read_data.field)), .what = std::move(what)});
+        return go_new_error(rctx, GoErrorArgs{.kind = short_input_kind(), .path = go_io_path(rctx, from_weak(rctx.read_data.field)), .what = std::move(what)});
     };
     if (auto low = rctx.read_data.lowered_statement()) {
         // STRING_FOR_EACH: a string-literal field is read and then compared with
@@ -105,7 +105,7 @@ DEFINE_VISITOR(Statement_READ_DATA) {
                     seeker = "seeker";
                     w.writeln("seeker, ok := ", io_, ".(io.Seeker)");
                     w.writeln("if !ok {");
-                    w.indent_writeln("return ", go_new_error(rctx, GoErrorArgs{.kind = ebm::ErrorKind::UNSUPPORTED, .path = go_error_path(rctx, from_weak(rctx.read_data.field)), .what = go_quote("the reader cannot seek back")}));
+                    w.indent_writeln("return ", go_new_error(rctx, GoErrorArgs{.kind = ebm::ErrorKind::UNSUPPORTED, .path = go_io_path(rctx, from_weak(rctx.read_data.field)), .what = go_quote("the reader cannot seek back")}));
                     w.writeln("}");
                 }
                 w.writeln("if _, err := ", seeker, ".Seek(-int64(ahead.Len()), io.SeekCurrent); err != nil {");

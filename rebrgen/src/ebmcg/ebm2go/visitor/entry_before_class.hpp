@@ -1005,7 +1005,7 @@ DEFINE_VISITOR(entry_before) {
         w.writeln("if len(", io_ref, ") - ", offset_ref(io_ref), " < int(", size_str, ") {");
         {
             auto scope = w.indent_scope();
-            w.indent_writeln("return ", go_new_error(rctx, GoErrorArgs{.kind = ebm::ErrorKind::SHORT_OUTPUT, .path = go_error_path(rctx, from_weak(write_data.field)), .what = go_quote("output full")}));
+            w.indent_writeln("return ", go_new_error(rctx, GoErrorArgs{.kind = ebm::ErrorKind::SHORT_OUTPUT, .path = go_io_path(rctx, from_weak(write_data.field)), .what = go_quote("output full")}));
         }
         w.writeln("}");
         w.writeln(target.to_writer(), " = ", io_ref, "[", offset_ref(io_ref), ":", offset_ref(io_ref), "+ int(", size_str, ")]");
