@@ -1154,6 +1154,35 @@ DEFINE_VISITOR(entry_before) {
         w.writeln("}");
         return w;
     };
+    // `x :T(input = data)` (ADR 0070). data is an ArrayListUnmanaged(u8) or a [N]u8; the bytes
+    // written are put in an ArrayListUnmanaged(u8) that grows.
+    config.sub_byte_range_bytes_wrapper = [&](Context_Statement_SUB_BYTE_RANGE& sctx, std::string io_, Result bytes, Result do_io) -> expected<Result> {
+        CodeWriter w;
+        w.writeln("{");
+        {
+            auto scope = w.indent_scope();
+            if (sctx.sub_byte_range.stream_type == ebm::StreamType::INPUT) {
+                MAYBE(bytes_ref, sctx.sub_byte_range.expression());
+                MAYBE(bytes_expr, sctx.get(bytes_ref));
+                const bool fixed = sctx.is(ebm::TypeKind::ARRAY, bytes_expr.body.type);
+                w.writeln("const ", io_, "_src: []const u8 = ", bytes.to_writer(), fixed ? "[0..]" : ".items", ";");
+                w.writeln("var ", io_, "_stream = std.io.fixedBufferStream(", io_, "_src);");
+                w.writeln("var ", io_, " = ", io_, "_stream.reader();");
+                w.writeln("_ = &", io_, ";");
+                w.write(do_io.to_writer());
+            }
+            else {
+                w.writeln("var ", io_, "_list: std.ArrayListUnmanaged(u8) = .{};");
+                w.writeln("errdefer ", io_, "_list.deinit(std.heap.page_allocator);");
+                w.writeln("var ", io_, " = ", io_, "_list.writer(std.heap.page_allocator);");
+                w.writeln("_ = &", io_, ";");
+                w.write(do_io.to_writer());
+                w.writeln(bytes.to_writer(), " = ", io_, "_list;");
+            }
+        }
+        w.writeln("}");
+        return w;
+    };
     config.sub_byte_range_wrapper = [&](Context_Statement_SUB_BYTE_RANGE& sctx, std::string io_, std::string parent_io_, Result length_str, Result do_io, bool track_offset) -> expected<Result> {
         CodeWriter w;
         // Use page_allocator as fallback when allocator param is not available (encode functions)
