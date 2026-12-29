@@ -152,7 +152,7 @@ func brgenWholeBytes(data []byte) func(offset uint64, length int64) ([]byte, err
 	return func(offset uint64, length int64) ([]byte, error) {
 		size := uint64(len(data))
 		if offset > size || length > 0 && uint64(length) > size-offset {
-			// the bytes of the range are missing: a short input, also inside another range (ADR 0074)
+			// the bytes of the range are missing: a short input, also inside another range
 			return nil, fmt.Errorf("input ends: the range needs %d bytes at offset %d, but the input has %d: %w", length, offset, size, io.ErrUnexpectedEOF)
 		}
 		if length < 0 {

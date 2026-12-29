@@ -160,7 +160,7 @@ namespace ebm2go {
         auto ctor = "newE" + type.substr(1);
         auto invalid_if_short = "invalidIfShort" + type.substr(std::string_view("error").size());
         return std::format(R"(
-// {0} is the error of the encode and decode of this file (ADR 0074). It is not exported: look at
+// {0} is the error of the encode and decode of this file. It is not exported: look at
 // it through an interface of its methods, which holds for the errors of every generated file:
 //
 //	var e interface{{ BgnKind() string; BgnPath() string }}
