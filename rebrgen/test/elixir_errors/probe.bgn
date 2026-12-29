@@ -73,3 +73,9 @@ format TailCount:
 format TailRange:
     n :u8
     tail :Tail(input = input.subrange(n))
+
+# a run at the end: one more byte can make it a part of the fields before it
+format TailRun:
+    body :[..]u8
+    last :u16
+    zeros :[..]u8(0)

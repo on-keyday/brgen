@@ -54,6 +54,8 @@ CASES = [
     ("Probe.TailCount.decode(<<3::64, 1, 2, 3, 4>>)", "short_input", "TailCount.body: Input is too short for the fields after the array", 8, 2),
     ("Probe.TailCount.decode(<<-1::64, 1>>)", "short_input", "TailCount.body: Input is too short for the fields after the array", 8, 2**64 - 1),
     ("Probe.TailCount.decode(<<3::64, 1, 2, 3, 4, 5, 6, 7>>)", "ok", ""),
+    ("Probe.TailRun.decode(<<7, 0>>)", "short_input", "TailRun.body: Input is too short for the fields after the array", 0, 1),
+    ("Probe.TailRun.decode(<<7, 0, 7>>)", "ok", ""),
     ("Probe.TailRange.decode(<<1, 7, 7>>)", "invalid", "Tail.body: Input is too short for the fields after the array", 1, None),
     ("Probe.U1f385u30b5u30f3u30bf.decode(<<1, 2, 3, 4>>)", "ok", ""),
     ("Probe.U1f385u30b5u30f3u30bf.decode(<<1, 2, 5, 4>>)", "invalid", "🎅サンタ.decode: check failed: 合計() != 9"),
