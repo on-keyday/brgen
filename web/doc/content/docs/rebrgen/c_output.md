@@ -32,7 +32,7 @@ ebm2c -i frame.ebm --output-mode=source --include-header=frame.h -o frame.c
 | `data`, `data_end`, `offset` | いつも | 入力の byte 列。decode は `offset` から読み、読んだ分だけ進める |
 | `append` | 長さが前に分からない vector、`input.map` の field | 要素を 1 つ足す。0 以外を返すと decode は失敗する |
 | `reserve` | (なくてもよい) | 長さが分かる vector の領域を先に作る(`size` 個以上、前の要素は残す)。NULL なら `append` が伸ばす。`input.map` の field は、これがあると 1 回で作り、無いと 1 byte ずつ `append` する(約 6 倍遅い)。入力から読んだ個数は、残りの byte 数を超えた分は頼まない。失敗した時に途中まで伸ばしていてもよい(その vector は `free_input` か `<format>_free()` で解放される) |
-| `can_read` | (なくてもよい) | `num_bytes` が読めるなら 0 以外。NULL なら `data_end` までを見る。届いた分だけで decode を試す時に、足りなかった大きさを知るのに使える |
+| `can_read` | (なくてもよい) | `num_bytes` が読めるなら 0 以外。NULL なら `data_end` までを見る。届いた分だけで decode する時は、これより下の「届いた分だけで decode する」の方が簡単 |
 | `allocate` | 自分を含む format | 1 つの struct の領域 |
 | `free_input` | 失敗した decode の後始末 | 下の「解放」。NULL なら decode は何も解放しない |
 | `set_last_error` | (なくてもよい) | 失敗の理由の文 |
@@ -164,32 +164,70 @@ free(buf);
 | `grow` | `EBM_C_ENCODER_GROW` を定義した file でだけ使われる。空きが足りない時に buffer を大きくする(すべての byte を残す) |
 | `reserve`, `free_input` | 他の field の byte 列から読む field (`input = data`) を持つ format の encode で要る |
 
+## 設定の header
+
+生成された file の動きを変える macro(`EBM_EMIT_ERROR_INFO`、`EBM_C_ENCODER_GROW`、`EBM_NO_ERROR_TEXT` など)は、
+1 つの header に書いて、compile の時に名前を渡す:
+
+```sh
+cc -DEBM_C_CONFIG_HEADER='"my_config.h"' -c frame.c
+```
+
+生成された header は、すべての既定の前にそれを include する(1 つの `.c` の中で 1 回だけ)。
+`header-only` でも、`header` と `source` に分けた時(`source` は生成された file なので、他に置き場所が無い)でも、
+生成した file を 2 つ以上 include する時でも同じに効く。macro は `.c` ごとに効くので、生成された関数を持つ `.c`
+(`source` の file や `header-only` を include する file)には必ず付ける。
+
 ## 失敗の知らせ
 
 decode と encode は、失敗した所で 1 つの `struct EbmError` を作る(ADR 0074)。
 
 ```c
 struct EbmError {
-    int kind;         /* EBM_ERROR_* (下の表) */
-    const char* text; /* "Format.field: 何が起きたか"。名前は .bgn の物 */
-    size_t offset;    /* 失敗した読み書きの始まり。(size_t)-1 は分からない */
-    uint64_t value;   /* 下の 3 つの時だけ。他は 0 */
+    int kind;          /* EBM_ERROR_* (下の表) */
+    int is_encode;     /* 1: input は encode の EncoderInput*。0: decode の DecoderInput* */
+    const char* text;  /* "Format.field: 何が起きたか"。名前は .bgn の物 */
+    size_t offset;     /* 失敗した読み書きの始まり。(size_t)-1 は分からない */
+    uint64_t value;    /* 下の 3 つの時だけ。他は 0 */
+    const void* input; /* encode / decode に渡した EncoderInput か DecoderInput */
 };
 ```
 
 - 既定では `text` だけが `set_last_error` に渡る(`set_last_error` が NULL なら何もしない)。
-- 生成された header を最初に include する前に `EBM_EMIT_ERROR_INFO(info)` を定義すると、それが `const struct EbmError*` を受け取る。`input`(`DecoderInput*` か `EncoderInput*`)もその場で見える。
-  `struct EbmError` はその header の中で定義されるので、先に `struct EbmError;` と前方宣言した関数を呼ぶ形にする:
+- `EBM_EMIT_ERROR_INFO(info)` を設定の header で定義すると、それが `const struct EbmError*` を受け取る。
+  `input` から、どの接続(どの呼び出し)の失敗かが分かる。`EncoderInput` / `DecoderInput` を自分の struct の
+  先頭の member にしておけば、その struct に戻せる:
 
   ```c
+  /* my_config.h */
   struct EbmError;
-  static void on_error(const struct EbmError* e);
+  void on_error(const struct EbmError* e);
   #define EBM_EMIT_ERROR_INFO(info) on_error(info)
-  #include "frame.h"
-  static void on_error(const struct EbmError* e) { /* e->kind, e->text, ... */ }
   ```
-- `EBM_NO_ERROR_TEXT` を定義すると、文は program に入らず `text` は `""` になる(`kind`、`offset`、`value` はそのまま)。小さな機器で文の分の容量を省く時に使う。
-- この 2 つは `.c` の file ごとに効く。`--output-mode=source` の file で失敗が起きるので、定義はその file(か、それが include する header の前)に置く。
+
+  ```c
+  /* conn.c: the generated header comes before this */
+  typedef struct { DecoderInput in; /* first */ int kind; const char* text; size_t need; } MyDecoder;
+  typedef struct { EncoderInput out; /* first */ const char* text; } MyEncoder;
+
+  void on_error(const struct EbmError* e) {
+      if (e->is_encode) {
+          MyEncoder* w = (MyEncoder*)e->input;
+          w->text = e->text;
+      }
+      else {
+          MyDecoder* r = (MyDecoder*)e->input;
+          r->kind = e->kind;
+          r->text = e->text;
+          if (e->kind == EBM_ERROR_SHORT_INPUT && e->offset != (size_t)-1) {
+              r->need = e->offset + (size_t)e->value; /* see "届いた分だけで decode する" */
+          }
+      }
+  }
+  ```
+- `EBM_NO_ERROR_TEXT` を定義すると、文は program に入らず `text` は `""` になる(他の member はそのまま)。
+  小さな機器で文の分の容量を省く時に使う。
+- `<format>_free()` は失敗しないので、`EBM_EMIT_ERROR_INFO` を呼ばない。
 
 | `kind` | 値 | 意味 |
 |---|---|---|
@@ -208,4 +246,97 @@ struct EbmError {
 | `Format.field: output full` | `SHORT_OUTPUT` | 書こうとした byte 数 |
 | encode で vector の長さが合わない(`the number of elements does not match its length` など) | `VALUE` | vector が持っている要素の数 |
 
-試験 `rebrgen/test/c_error_info/run.py` が、この 3 つの使い方(`EBM_EMIT_ERROR_INFO` あり、それに `EBM_NO_ERROR_TEXT`、どちらも無し)で、種類と文を見ている。
+試験 `rebrgen/test/c_error_info/run.py` が、`EBM_EMIT_ERROR_INFO` あり、それに `EBM_NO_ERROR_TEXT`、どちらも無し、
+設定の header(生成した file 2 つ、`header` と `source`)で、種類、文、`input` と `is_encode` を見ている。
+
+## 届いた分だけで decode する
+
+byte が少しずつ届く時(socket など)は、届いた分で decode を試し、`SHORT_INPUT` なら待つ。
+`offset + value` が、decode の始まりから要る byte 数なので、それだけ届くまで次の decode を試さなくてよい
+(上の `on_error` の `need`)。`can_read` は要らない。
+
+- 失敗した decode の前に読めた field は struct に残る。例えば長さの field を読んだ所で、上限を超えていれば、
+  中身が届く前に断れる(中身の分の memory は要らない)。
+- 失敗の後も `<format>_free()` を呼ぶ(下の「decode した vector の持ち主」)。次に試す時は、同じ byte 列の始めから
+  もう一度 decode する。decode は入力を変えない。
+- `value` は少なくともこれだけ要るという数で、届いても、その先でまた `SHORT_INPUT` になる事がある
+  (例えば長さを読んでから、中身の分)。
+- 大きさの決まった範囲(`sub_byte_length`)の中で入力が終わった時の扱いは、ADR 0074 の範囲の決まりによる。
+
+## decode した vector の持ち主
+
+decode が成功した後、struct の vector は次のどちらか:
+
+| 中身 | どこを指すか | 誰の物 |
+|---|---|---|
+| byte の vector を写さずに読んだ物(`[n]u8`、`[..]u8` など) | 入力の buffer の中 | 入力の持ち主。入力の buffer より長くは使えない |
+| `append` / `reserve` / `allocate` が作った物(要素が format の vector、`input.map` の結果など) | handler が確保した memory | 自分(handler) |
+
+見分け方は今のところ、`解放の約束` の例と同じく、pointer が入力の buffer の範囲にあるか(`capacity == 0` も
+自分の物ではない)だけ。C の決まりでは、別の配列を指す pointer どうしを `<` で比べる事は定められていない
+(多くの環境では動く)。`uintptr_t` にして比べるのが、今できる一番安全な形。
+
+vector を struct から取り出して自分で持つ時は、取り出した後で struct の側を空にしてから `<format>_free()` を呼ぶ。
+`<format>_free()` は空の vector も free handler に渡すので、handler は `data == NULL` を飛ばす(上の例の `my_free` はそうしている)。
+`in_input` は、`my_free` と同じ範囲の比べ方:
+
+```c
+VECTOR_OF(uint8_t) payload = frame.Payload;
+memset(&frame.Payload, 0, sizeof frame.Payload); /* Frame_free does not see it now */
+Frame_free(&frame, &d.free.base);
+if (payload.capacity != 0 && !in_input(&d, payload.data)) {
+    /* ours: free(payload.data) later */
+}
+else {
+    /* a view of the input: copy it if it must live longer than the input */
+}
+```
+
+案(未実装): 入力を指す vector の `capacity` を 0 にする。そうすると「`capacity != 0` なら自分の物」の 1 つの
+決まりで見分けられ、pointer の比べ方の問題も無くなる。
+
+## struct の member と setter
+
+生成された struct の member には、直接読み書きしてよい物と、getter / setter を通す物がある。
+
+| member | 直接 | 例(`example/websocket.bgn` の `Frame`) |
+|---|---|---|
+| bit を詰めていない整数、enum、vector、配列、入れ子の format の field | 読み書きしてよい | `PayloadLength`、`Mask`、`Payload` |
+| bit を詰めた field(1 byte に複数の field)。名前は `tmpNNN` | getter / setter だけ | `FIN`、`RSV1`、`Opcode`(`Frame_get_FIN` / `Frame_set_FIN` など) |
+| 条件で有る無しが決まる field(union の中)。union の名前は `tmpNNN`、型は `UnionNN` | getter / setter を使う | `ExtendedPayloadLength`、`MaskingKey` |
+| `case_of_<field>` | 読んでよい。直接 union に書く時だけ、一緒に書く | `case_of_ExtendedPayloadLength` |
+
+- `tmpNNN` と `UnionNN` の数は `.bgn` が変わると変わる。program では名前を書かず、getter / setter を使う。
+- union の setter は、その field を持つ条件を struct の今の値で決める。条件に使う field(例えば `PayloadLength`、`Mask`)を先に書く。
+  条件に合わなければ setter は `false` を返し、何も変えない。
+- setter の型は field の型の中で一番大きい物(`ExtendedPayloadLength` は `uint64_t`)。選ばれた arm の型が小さいと、
+  今は上の bit が黙って落ちる(その値は encode の長さの検査で見つかる)。
+
+## encode の例
+
+`example/websocket.bgn` の `Frame` で、長さ 300 の mask した binary の frame を書く。長さは 3 つの形のどれかを自分で選ぶ。
+`PayloadLength` が 126 なら 16 bit の、127 なら 64 bit の `ExtendedPayloadLength` が続く:
+
+```c
+Frame f;
+memset(&f, 0, sizeof f);
+Frame_set_FIN(&f, 1);
+Frame_set_Opcode(&f, OpCode_BinaryFrame);
+f.PayloadLength = len < 126 ? (uint8_t)len : len <= 0xFFFF ? 126 : 127; /* first: the setter looks at it */
+if (len >= 126) Frame_set_ExtendedPayloadLength(&f, len);
+f.Mask = 1;                         /* first: the setter of MaskingKey looks at it */
+ARRAY_OF(uint8_t, 4) key = {1, 2, 3, 4};
+Frame_set_MaskingKey(&f, key);
+f.Payload.data = payload;           /* the bytes as they are: the encode masks them, and does not change them */
+f.Payload.size = len;
+int res = Frame_encode(&f, &out);   /* 0: 308 bytes are written at out.offset */
+```
+
+順番や長さを間違えた時の文(`kind` はどれも `EBM_ERROR_VALUE`):
+
+| 間違い | setter | `Frame_encode` の文 |
+|---|---|---|
+| `PayloadLength` の前に `Frame_set_ExtendedPayloadLength` | `false` | `Frame.ExtendedPayloadLength: the condition chooses the case Frame_CASE_ExtendedPayloadLength_1, but case_of_ExtendedPayloadLength names another case` |
+| `Mask = 1` の前に `Frame_set_MaskingKey` | `false` | `Frame.MaskingKey: the condition chooses the case Frame_CASE_MaskingKey, but case_of_MaskingKey names another case` |
+| `PayloadLength` と `Payload.size` が違う | - | `Frame.Payload: the number of elements does not match its length`(`value` は `Payload.size`) |
+| 70000 に 126 を選んだ | `true`(上の bit が落ちる) | 同じく `Frame.Payload: the number of elements does not match its length`(`value` は 70000) |
