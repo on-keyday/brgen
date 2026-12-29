@@ -95,6 +95,9 @@ namespace CODEGEN_NAMESPACE {
                 results.push_back(params.back());
                 known.insert(root);
             }
+            else if (flow.is_copied(param)) {
+                known.insert(root);  // it can change inside of the function
+            }
         }
         for (auto& declared : flow.declarations_in(decl.body)) {
             if (auto root = flow.root_of_declaration(declared)) {

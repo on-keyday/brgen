@@ -40,12 +40,12 @@ INPUTS = {
 FAILING = {"Failing": [2, 1, 2, 1, 2, 1, 1, 1]}
 FAILING_LANGUAGES = ("go", "python")
 
-# what a copy looks like in the code
+# what a copy looks like in the code; elixir has none, because no value of it ever changes
 COPY = {
     "ts": r"brgen_copy|= new Uint8Array\((this|r|p|q)\b|\[\.\.\.", "java": r"bgnCopy|\.clone\(\)", "scala": r"bgnCopy|\.clone\(\)",
     "csharp": r"BgnCopy", "dart": r"_bgnCopy|= Uint8List\.fromList\((this|r|p|q)\b", "kotlin": r"bgnCopy|= \w+(\.\w+)*\.copyOf\(\)",
     "lua": r"(?<!function )_bgn\.(copy|clone)\(", "python": r"_bgn_copy|(=|return) bytearray\((self|r|p|q)\b", "ruby": r"_bgn_copy|\.dup\b",
-    "php": r"unserialize", "swift": r"bgnCopy", "go": r"brgenCopy|\[:0:0\]", "hike": r"ebmCopy",
+    "php": r"unserialize", "swift": r"bgnCopy", "go": r"brgenCopy|\[:0:0\]", "hike": r"ebmCopy", "elixir": None,
 }
 
 
@@ -59,15 +59,15 @@ def run_language(name, work, tool_dir, harness):
     ebm = "failing.ebm" if name in FAILING_LANGUAGES else "p.ebm"
     dir = work / name
     dir.mkdir()
-    flags = ["--package=main"] if name == "go" else []
+    flags = {"go": ["--package=main"], "elixir": ["--module-name", "Probe"]}.get(name, [])
     generated = sp.run([tool_dir / f"ebm2{name}", *flags, "-i", work / ebm], capture_output=True)
     if generated.returncode != 0:
         return "no code: " + generated.stderr.decode()[-2000:]
     (dir / source).write_bytes(generated.stdout)
     read_only = sp.run([tool_dir / f"ebm2{name}", *flags, "-i", work / "read_only.ebm"], check=True, capture_output=True).stdout.decode()
-    if not re.search(COPY[name], generated.stdout.decode()):
+    if COPY[name] and not re.search(COPY[name], generated.stdout.decode()):
         return "the pattern of a copy is not in the code"
-    if found := [line.strip() for line in read_only.splitlines() if re.search(COPY[name], line)]:
+    if found := [line.strip() for line in read_only.splitlines() if COPY[name] and re.search(COPY[name], line)]:
         return "copies what nothing changes: " + "; ".join(found)
     for file, text in files.items():
         (dir / file).write_text(text)
