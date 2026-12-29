@@ -166,6 +166,7 @@ namespace CODEGEN_NAMESPACE {
         const auto name = struct_type_name(ctx, ref);
         const auto package = claim_global(ctx, plain + "_Vectors");
         config.made_types["vectors of " + name] = package;
+        config.recursive_packages.insert(package);
         auto& s = config.types;
         s.writeln("type ", plain, ";");
         s.writeln();
@@ -174,6 +175,7 @@ namespace CODEGEN_NAMESPACE {
         {
             auto scope = s.indent_scope();
             s.write_unformatted(std::format(R"(type Vector is private;
+function "=" (Left, Right : Vector) return Boolean;
 function Length (V : Vector) return Bgn.U64;
 function Element (V : Vector; Index : Bgn.U64) return {0};
 function Ref (V : Vector; Index : Bgn.U64) return not null access {0};
@@ -202,8 +204,6 @@ overriding
 procedure Adjust (V : in out Vector);
 overriding
 procedure Finalize (V : in out Vector);
-overriding
-function "=" (Left, Right : Vector) return Boolean;
 function Empty return Vector
 is (Ada.Finalization.Controlled with Items => null);
 )");
@@ -428,6 +428,7 @@ is (Length (Left) = Length (Right)
                 add("Input", "in out ", "Bgn.Cursor");
                 set_ada_name(ctx, ref, "Input");
                 config.fn.data[canonical_id(ctx, ref)] = "Data";
+                config.fn.cursors.emplace_back("Data", "Input");
                 continue;
             }
             if (type.body.kind == ebm::TypeKind::ENCODER_INPUT) {
@@ -459,6 +460,99 @@ is (Length (Left) = Length (Right)
             }
         }
         return r;
+    }
+
+    // The body of a getter as the condition of its Has_: nothing if it has other statements than
+    // those of a choice between branches
+    ebmgen::expected<std::optional<std::string>> has_expression(auto&& ctx, std::vector<ebm::StatementRef> statements) {
+        using Text = std::optional<std::string>;
+        if (statements.empty()) {
+            return Text("False");
+        }
+        const auto first = statements.front();
+        statements.erase(statements.begin());
+        MAYBE(stmt, ctx.get(first));
+        // a condition that needs statements of its own does not fit
+        auto condition_of = [&](auto&& visit) -> ebmgen::expected<Text> {
+            auto add = ctx.add_writer();
+            ctx.config().fn.scopes.emplace_back();
+            auto visited = visit();
+            const bool declares = !ctx.config().fn.scopes.back().empty();
+            ctx.config().fn.scopes.pop_back();
+            MAYBE(text, std::move(visited));
+            MAYBE(before, ctx.get_writer());
+            if (declares || !before.get().empty()) {
+                return Text{};
+            }
+            return Text(std::move(text));
+        };
+        switch (stmt.body.kind) {
+            case ebm::StatementKind::BLOCK: {
+                MAYBE(block, stmt.body.block());
+                std::vector<ebm::StatementRef> all(block.container.begin(), block.container.end());
+                all.insert(all.end(), statements.begin(), statements.end());
+                return has_expression(ctx, std::move(all));
+            }
+            case ebm::StatementKind::RETURN: {
+                MAYBE(value, stmt.body.value());
+                return Text(is_nil(value) || ctx.is(ebm::ExpressionKind::DEFAULT_VALUE, value) ? "False" : "True");
+            }
+            case ebm::StatementKind::IF_STATEMENT: {
+                MAYBE(branch, stmt.body.if_statement());
+                MAYBE(condition, condition_of([&]() -> ebmgen::expected<std::string> {
+                          MAYBE(cond, ctx.visit(branch.condition.cond));
+                          return cond.to_string();
+                      }));
+                auto with_rest = [&](ebm::StatementRef ref) {
+                    auto all = statements;
+                    if (!is_nil(ref)) {
+                        all.insert(all.begin(), ref);
+                    }
+                    return has_expression(ctx, std::move(all));
+                };
+                MAYBE(then, with_rest(branch.then_block));
+                MAYBE(els, with_rest(branch.else_block));
+                if (!condition || !then || !els) {
+                    return Text{};
+                }
+                if (*els == "False") {
+                    return *then == "False" ? Text("False") : *then == "True" ? condition : Text(std::format("({} and then {})", *condition, *then));
+                }
+                if (*then == "False") {
+                    return Text(*els == "True" ? std::format("(not {})", *condition) : std::format("(not {} and then {})", *condition, *els));
+                }
+                return Text(std::format("(if {} then {} else {})", no_paren(*condition), no_paren(*then), no_paren(*els)));
+            }
+            case ebm::StatementKind::MATCH_STATEMENT: {
+                MAYBE(match, stmt.body.match_statement());
+                if (is_nil(match.lowered_if_statement.id)) {
+                    return Text{};
+                }
+                statements.insert(statements.begin(), match.lowered_if_statement.id);
+                return has_expression(ctx, std::move(statements));
+            }
+            case ebm::StatementKind::INIT_CHECK: {
+                MAYBE(check, stmt.body.init_check());
+                if (check.init_check_type != ebm::InitCheckType::union_get) {
+                    return Text{};
+                }
+                MAYBE(there, condition_of([&]() -> ebmgen::expected<std::string> {
+                          MAYBE(place, ctx.visit(check.target_field));
+                          MAYBE(union_type_ref, ctx.template get_field<"type">(check.target_field));
+                          MAYBE(expect_type_ref, ctx.template get_field<"type">(check.expect_value));
+                          MAYBE(expect_id, ctx.template get_field<"body.id">(expect_type_ref));
+                          MAYBE(arm, arm_of(ctx, union_type_ref, expect_id));
+                          return std::format("({}.Kind = {})", place.to_string(), arm);
+                      }));
+                MAYBE(rest, has_expression(ctx, std::move(statements)));
+                if (!there || !rest) {
+                    return Text{};
+                }
+                return *rest == "True" ? there : *rest == "False" ? Text("False") : Text(std::format("({} and then {})", *there, *rest));
+            }
+            default:
+                return Text{};
+        }
     }
 
     // Writes the declaration into the specs and the body into the bodies
@@ -509,6 +603,9 @@ is (Length (Left) = Length (Right)
                 returns = return_type;
                 break;
         }
+        if (!returns.empty() && params.find(" : in out ") != std::string::npos && config.not_spark.empty()) {
+            config.not_spark = "the function " + name + " gives a value and changes a parameter";
+        }
         const auto head = std::format("{} {}{}{}", returns.empty() ? "procedure" : "function", name, params.empty() ? "" : " (" + params + ")", returns.empty() ? "" : " return " + returns);
 
         // the accessors of what is in a branch in a branch are for the code of this package only
@@ -523,8 +620,26 @@ is (Length (Left) = Length (Right)
             spec.writeln(head);
             spec.writeln("with Pre => ", config.has_names[canonical_id(ctx, ctx.item_id)], profile.has_args.empty() ? "" : " (" + profile.has_args + ")", ";");
         }
+        else if (!config.fn.cursors.empty()) {
+            spec.writeln(head);
+            spec.writeln("with");
+            spec.indent_writeln("Pre  => Bgn.Valid (Data, Input),");
+            spec.indent_writeln("Post => Bgn.Valid (Data, Input) and then Bgn.Goes_On (Input'Old, Input);");
+        }
         else {
             spec.writeln(head, ";");
+        }
+
+        if (mode == FnMode::has) {
+            // as an expression, a proof can look into it
+            MAYBE(expression, has_expression(ctx, std::vector<ebm::StatementRef>{fn.body}));
+            if (expression) {
+                config.bodies.writeln(head);
+                config.bodies.writeln("is (", no_paren(*expression), ");");
+                config.bodies.writeln();
+                (hidden ? config.private_specs : config.specs).write(spec);
+                return {};
+            }
         }
 
         config.fn.scopes.emplace_back();
@@ -532,7 +647,15 @@ is (Length (Left) = Length (Right)
         auto decls = std::move(config.fn.scopes.back());
         config.fn.scopes.pop_back();
         auto& b = config.bodies;
-        b.writeln(head, " is");
+        // an access to an element is not for SPARK
+        if (Result(CodeWriter(body.to_writer())).to_string().find(".Ref (") != std::string::npos) {
+            b.writeln(head);
+            b.writeln("  with SPARK_Mode => Off");
+            b.writeln("is");
+        }
+        else {
+            b.writeln(head, " is");
+        }
         for (auto& d : copies) {
             b.indent_writeln(d);
         }

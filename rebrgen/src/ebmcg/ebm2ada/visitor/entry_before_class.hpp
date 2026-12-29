@@ -60,6 +60,7 @@ DEFINE_VISITOR(entry_before) {
             if (config.recursive_structs.contains(get_id(ref))) {
                 write_recursive_vectors(ctx, ref);
                 recursive = true;
+                config.not_spark = "a type that has values of itself";
             }
         }
         for (auto& ref : config.structs) {
@@ -109,7 +110,12 @@ DEFINE_VISITOR(entry_before) {
             w.writeln("private with Ada.Finalization;");
         }
         w.writeln();
-        w.writeln("package ", package, " is");
+        if (!config.not_spark.empty()) {
+            w.writeln("--  Not in SPARK: ", config.not_spark);
+        }
+        w.writeln("package ", package);
+        w.writeln("  with SPARK_Mode", config.not_spark.empty() ? "" : " => Off");
+        w.writeln("is");
         w.writeln();
         {
             auto scope = w.indent_scope();
@@ -130,7 +136,9 @@ DEFINE_VISITOR(entry_before) {
             w.writeln("with Ada.Unchecked_Deallocation;");
             w.writeln();
         }
-        w.writeln("package body ", package, " is");
+        w.writeln("package body ", package);
+        w.writeln("  with SPARK_Mode", config.not_spark.empty() ? "" : " => Off");
+        w.writeln("is");
         w.writeln();
         {
             auto scope = w.indent_scope();
@@ -738,7 +746,14 @@ DEFINE_VISITOR(entry_before) {
         MAYBE(value, visit_as(ctx, ctx.value, *element));
         MAYBE(target, ctx.visit(ctx.target));
         MAYBE(element_name, ada_type(ctx, *element));
-        return CODELINE(package, ".Append (", target.to_writer(), ", ", typed(value, element_name), ");");
+        CodeWriter w;
+        const auto mode = ctx.config().fn.mode;
+        const bool with_status = !ctx.config().recursive_packages.contains(package) && (mode == FnMode::codec || mode == FnMode::fallible);
+        w.writeln(package, ".Append (", target.to_writer(), ", ", typed(value, element_name), with_status ? ", St" : "", ");");
+        if (with_status) {
+            MAYBE_VOID(status, check_status(ctx, w));
+        }
+        return w;
     };
 
     config.whole_input_init_wrapper = [](Context_Statement_ASSIGNMENT& ctx, Result runtime_state, std::string io) -> expected<Result> {
@@ -878,6 +893,9 @@ DEFINE_VISITOR(entry_before) {
         w.writeln(plain && !condition.empty() ? "while " + condition + " loop" : "loop");
         {
             auto scope = w.indent_scope();
+            for (auto& [data, cursor] : ctx.config().fn.cursors) {
+                w.writeln(std::format("pragma Loop_Invariant (Bgn.Valid ({}, {}) and then Bgn.Goes_On ({}'Loop_Entry, {}));", data, cursor, cursor, cursor));
+            }
             if (!plain) {
                 w.write(before_condition);
                 w.writeln("exit when not (", condition, ");");
@@ -1146,7 +1164,14 @@ DEFINE_VISITOR(entry_before) {
                       start = new_local(ctx, "Sub_Start");
                       MAYBE_VOID(declared3, declare_local(ctx, std::format("{} : constant Bgn.U64 := Runtime_State.Offset;", start)));
                   }
-                  MAYBE(inside, ctx.visit(range.io_statement));
+                  auto& cursors = ctx.config().fn.cursors;
+                  const auto around = cursors;
+                  if (input) {
+                      cursors.emplace_back(data_name(ctx, range.io_ref), sub);
+                  }
+                  auto visited = ctx.visit(range.io_statement);
+                  cursors = around;
+                  MAYBE(inside, std::move(visited));
                   w.write(inside.to_writer());
                   if (track_offset) {
                       w.writeln("Runtime_State.Offset := ", start, " + ", size, ";");
@@ -1184,7 +1209,12 @@ DEFINE_VISITOR(entry_before) {
                   w.writeln("Bgn.Sub_Range_At (Runtime_State.Whole_Input, ", at, length.empty() ? "" : ", " + length, ", ", sub, ", St);");
                   MAYBE_VOID(status, check_status(ctx, w));
                   w.writeln("Runtime_State.Offset := ", at, ";");
-                  MAYBE(inside, ctx.visit(range.io_statement));
+                  auto& cursors = ctx.config().fn.cursors;
+                  const auto around = cursors;
+                  cursors.emplace_back(data_name(ctx, range.io_ref), sub);
+                  auto visited = ctx.visit(range.io_statement);
+                  cursors = around;
+                  MAYBE(inside, std::move(visited));
                   w.write(inside.to_writer());
                   w.writeln("Runtime_State.Offset := ", start, ";");
                   return w;
@@ -1209,7 +1239,12 @@ DEFINE_VISITOR(entry_before) {
                       MAYBE_VOID(declared2, declare_local(ctx, std::format("{} : Bgn.Cursor := Bgn.Start ({});", sub, data)));
                       set_ada_name(ctx, range.io_ref, sub);
                       ctx.config().fn.data[canonical_id(ctx, range.io_ref)] = data;
-                      MAYBE(inside, ctx.visit(range.io_statement));
+                      auto& cursors = ctx.config().fn.cursors;
+                      const auto around = cursors;
+                      cursors.emplace_back(data, sub);
+                      auto visited = ctx.visit(range.io_statement);
+                      cursors = around;
+                      MAYBE(inside, std::move(visited));
                       w.write(inside.to_writer());
                       return w;
                   }

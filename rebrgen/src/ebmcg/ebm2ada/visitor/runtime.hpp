@@ -69,6 +69,10 @@ is
        and then (Input.Pos = Input.Limit
                  or else (Input.Pos >= Data'First and then Input.Limit <= Data'Last + 1)));
 
+   --  A decode does not go back, and does not change where the input ends
+   function Goes_On (Before, After : Cursor) return Boolean
+   is (After.Limit = Before.Limit and then After.Pos >= Before.Pos);
+
    --  The whole of the input
    function Start (Data : Bytes) return Cursor
    is (if Data'Length = 0 then (Pos => 0, Limit => 0) else (Pos => Data'First, Limit => Data'Last + 1))
@@ -92,6 +96,9 @@ is
       type Vector is private
       with Default_Initial_Condition => Length (Vector) = 0;
 
+      function "=" (Left, Right : Vector) return Boolean
+      with Global => null, Post => (if "="'Result then Length (Left) = Length (Right));
+
       function Length (V : Vector) return U64
       with Global => null, Post => Length'Result <= Max_Length;
 
@@ -111,6 +118,16 @@ is
         Always_Terminates,
         Pre    => Length (V) < Max_Length,
         Post   => Length (V) = Length (V)'Old + 1 and then Element (V, Length (V) - 1) = Value;
+
+      --  The same for a vector of any length: one that is as long as it can be stays, with a failure
+      procedure Append (V : in out Vector; Value : U8; St : out Status)
+      with
+        Global => null,
+        Always_Terminates,
+        Post   =>
+          (St.Ok = (Length (V)'Old < Max_Length)
+           and Length (V) = Length (V)'Old + (if St.Ok then 1 else 0))
+          and then (if St.Ok then Element (V, Length (V) - 1) = Value);
 
       procedure Clear (V : in out Vector)
       with Global => null, Always_Terminates, Post => Length (V) = 0;
@@ -151,8 +168,6 @@ is
       procedure Adjust (V : in out Vector);
       overriding
       procedure Finalize (V : in out Vector);
-      overriding
-      function "=" (Left, Right : Vector) return Boolean;
 
       function Length (V : Vector) return U64
       is (U64 (V.Count));
@@ -170,6 +185,9 @@ is
       --  Value = Value: not for a NaN, which is not equal to itself
       type Vector is private
       with Default_Initial_Condition => Length (Vector) = 0;
+
+      function "=" (Left, Right : Vector) return Boolean
+      with Global => null, Post => (if "="'Result then Length (Left) = Length (Right));
 
       function Length (V : Vector) return U64
       with Global => null, Post => Length'Result <= Max_Length;
@@ -190,6 +208,16 @@ is
         Always_Terminates,
         Pre    => Length (V) < Max_Length,
         Post   => Length (V) = Length (V)'Old + 1 and then (if Value = Value then Element (V, Length (V) - 1) = Value);
+
+      --  The same for a vector of any length: one that is as long as it can be stays, with a failure
+      procedure Append (V : in out Vector; Value : Element_Type; St : out Status)
+      with
+        Global => null,
+        Always_Terminates,
+        Post   =>
+          (St.Ok = (Length (V)'Old < Max_Length)
+           and Length (V) = Length (V)'Old + (if St.Ok then 1 else 0))
+          and then (if St.Ok and then Value = Value then Element (V, Length (V) - 1) = Value);
 
       procedure Clear (V : in out Vector)
       with Global => null, Always_Terminates, Post => Length (V) = 0;
@@ -218,8 +246,6 @@ is
       procedure Adjust (V : in out Vector);
       overriding
       procedure Finalize (V : in out Vector);
-      overriding
-      function "=" (Left, Right : Vector) return Boolean;
 
       function Length (V : Vector) return U64
       is (U64 (V.Count));
@@ -234,6 +260,9 @@ is
    package Object_Vectors is
       type Vector is private
       with Default_Initial_Condition => Length (Vector) = 0;
+
+      function "=" (Left, Right : Vector) return Boolean
+      with Global => null, Post => (if "="'Result then Length (Left) = Length (Right));
 
       function Length (V : Vector) return U64
       with Global => null, Post => Length'Result <= Max_Length;
@@ -254,6 +283,16 @@ is
         Always_Terminates,
         Pre    => Length (V) < Max_Length,
         Post   => Length (V) = Length (V)'Old + 1 and then (if Value = Value then Element (V, Length (V) - 1) = Value);
+
+      --  The same for a vector of any length: one that is as long as it can be stays, with a failure
+      procedure Append (V : in out Vector; Value : Element_Type; St : out Status)
+      with
+        Global => null,
+        Always_Terminates,
+        Post   =>
+          (St.Ok = (Length (V)'Old < Max_Length)
+           and Length (V) = Length (V)'Old + (if St.Ok then 1 else 0))
+          and then (if St.Ok and then Value = Value then Element (V, Length (V) - 1) = Value);
 
       procedure Clear (V : in out Vector)
       with Global => null, Always_Terminates, Post => Length (V) = 0;
@@ -288,8 +327,6 @@ is
       procedure Adjust (V : in out Vector);
       overriding
       procedure Finalize (V : in out Vector);
-      overriding
-      function "=" (Left, Right : Vector) return Boolean;
 
       function Length (V : Vector) return U64
       is (U64 (V.Count));
@@ -584,6 +621,7 @@ package body Bgn
 is
    End_Of_Input : aliased constant String := "unexpected end of the input";
    Too_Few_Bytes : aliased constant String := "the vector has fewer bytes than the length says";
+   Too_Many : aliased constant String := "a vector is as long as it can be";
    Too_Long : aliased constant String := "the output is too long";
 
    package body Vectors
@@ -623,6 +661,16 @@ is
          end if;
          V.Items (V.Count) := Value;
          V.Count := V.Count + 1;
+      end Append;
+
+      procedure Append (V : in out Vector; Value : Element_Type; St : out Status) is
+      begin
+         if Length (V) < Max_Length then
+            Append (V, Value);
+            St := Success;
+         else
+            St := (Ok => False, Message => Too_Many'Access);
+         end if;
       end Append;
 
       procedure Clear (V : in out Vector) is
@@ -716,6 +764,16 @@ is
             raise;
       end Append;
 
+      procedure Append (V : in out Vector; Value : Element_Type; St : out Status) is
+      begin
+         if Length (V) < Max_Length then
+            Append (V, Value);
+            St := Success;
+         else
+            St := (Ok => False, Message => Too_Many'Access);
+         end if;
+      end Append;
+
       procedure Clear (V : in out Vector) is
       begin
          Finalize (V);
@@ -782,6 +840,16 @@ is
             V.Count := V.Count + 1;
          else
             Append (V, [0 => Value]);
+         end if;
+      end Append;
+
+      procedure Append (V : in out Vector; Value : U8; St : out Status) is
+      begin
+         if Length (V) < Max_Length then
+            Append (V, Value);
+            St := Success;
+         else
+            St := (Ok => False, Message => Too_Many'Access);
          end if;
       end Append;
 

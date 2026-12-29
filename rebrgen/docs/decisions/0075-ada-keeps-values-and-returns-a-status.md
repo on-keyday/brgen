@@ -64,6 +64,22 @@ GNATprove 16.2 (`--level=1`) で、小さい試作を実際に通して決めた
   Ada は `Adjust` が例外を出した object を `Finalize` しないので、`Vectors` の `Adjust` が自分で片付け、要素は空で作ってから代入する
   (allocator の初期値にすると、途中で失敗した時に誰も解放しない)。試験は 47 か所の失敗で漏れ 0 を確かめる。
 
+### 生成する契約 (第 2 段階)
+
+- package は `with SPARK_Mode`。decode には `Pre => Bgn.Valid (Data, Input)` と
+  `Post => Bgn.Valid (Data, Input) and then Bgn.Goes_On (Input'Old, Input)` を付ける: 位置は入力の中にあり、前に戻らず、終わりは動かない。
+  loop には同じ事を `Loop_Invariant` で書く (subrange の `Cursor` も)。
+- `Has_X` の本体は、書けるなら式の関数にする。証明は手続きの本体を見ないので、`Get_X` の前提が `Has_X` から分からなくなる。
+- 配列に足す時は `Append (V, X, St)` を使う。数が上限に着いたら `St` で失敗するので、前提が要らない。
+- 内容の正しさ (encode した物を decode すると戻る) は契約に無い。証明するのは、実行時の誤りが無い事と、上の位置の事だけ。
+- package 全体が `SPARK_Mode => Off` になるのは、次の 2 つ。生成 code の `--  Not in SPARK: <理由>` に理由を書く。
+  - 自分を含む型がある (箱の型が access を使う)。
+  - `Self` か状態変数を変えながら値を返す関数がある (SPARK の関数は引数を変えられない)。
+- `Ref` を使う本体は、その本体だけ `SPARK_Mode => Off` にする。
+
+`test/ada_proof/run.py` が全部の source を測る。source ごとに PROVED / UNPROVED / OFF / REFUSED / ERROR / TIME のどれかで、
+未証明は種類ごとに数える。`--level` は 1、1 つの source に 300 秒が既定。
+
 ### 複製の費用
 
 decode は要素を変数に読んでから `Append` で複製する。要素は 1 つずつ別の memory にあるので、伸ばす時に前の要素は複製しない
@@ -89,7 +105,7 @@ end if;
 
 ## これは X を意味しない
 
-- **出力が証明済み、という意味ではない。** 契約と loop の不変条件を出すのは第 2 段階。
+- **出力が全部証明済み、という意味ではない。** 契約と loop の不変条件は出すが、証明が付くかは形式による。数は `test/ada_proof/run.py` で測る。
 - **例外が起きない、という意味ではない。** 値だけを返す `fn` の中の無い要素、0 割り、無い field は、Ada の検査で例外になる
   (未定義の動作にはならない)。ebm2rattle の [[0071-rattle-shares-rust-and-does-not-panic]] と同じ残り方で、一覧は第 2 段階で作る。
 - **memory が足りない時に status が返る、という意味ではない。** 例外になる。

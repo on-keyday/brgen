@@ -37,6 +37,7 @@ namespace CODEGEN_NAMESPACE {
         std::unordered_set<std::string> names;                 // of the parameters and the variables, in lower case
         std::unordered_map<std::string, std::string> state;    // name in the .bgn of a state variable -> name here
         std::unordered_map<std::uint64_t, std::string> data;   // a reader -> the array of bytes it reads
+        std::vector<std::pair<std::string, std::string>> cursors;  // the arrays of bytes and the readers that can be used here
         std::vector<std::vector<std::string>> scopes;          // the declarations of the blocks around
     };
 
