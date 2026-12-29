@@ -11,18 +11,30 @@ namespace CODEGEN_NAMESPACE {
     constexpr std::string_view elixir_runtime[] = {
         R"ELIXIR(defmodule @M@.Error do
   @moduledoc """
-  What `decode` and `encode` give as `{:error, kind, message}`, and what a getter, a setter or a
-  function of the format raises.
+  What `decode` and `encode` give as `{:error, error}`, and what a getter, a setter or a function of
+  the format raises. A program tells failures apart by `kind`; the text can change.
 
     * `:short_input` - the input ends too early
     * `:invalid` - the input is wrong, or ends too early inside a range of a known length
     * `:value` - a value cannot be written
     * `:short_output` - there is no room to write to (not in Elixir: the output grows)
     * `:unsupported` - the generated code cannot do it
+
+  The other fields are nil if they are not known:
+
+    * `path` - the field, as `"Message.body"`, or the format or the function; `message` starts with it
+    * `offset` - where the read that failed starts, from the first byte of the input
+    * `needed` - of a `:short_input`: with fewer bytes more than this decode cannot get past the field
   """
   @type kind :: :short_input | :invalid | :value | :short_output | :unsupported
-  @type t :: %__MODULE__{kind: kind, message: String.t()}
-  defexception kind: :invalid, message: ""
+  @type t :: %__MODULE__{
+          kind: kind,
+          path: String.t() | nil,
+          message: String.t(),
+          offset: non_neg_integer | nil,
+          needed: pos_integer | nil
+        }
+  defexception [:path, :offset, :needed, kind: :invalid, message: ""]
 end
 
 defmodule @M@.Runtime do
@@ -34,44 +46,56 @@ defmodule @M@.Runtime do
   @spec fail(Error.kind(), String.t()) :: no_return
   def fail(kind, message), do: raise(Error, kind: kind, message: message)
 
-  # The public decode and encode: a failure is a value
-  def decode(f) do
+  # more: the fields of the error that are known besides
+  @spec fail(Error.kind(), String.t(), String.t(), keyword) :: no_return
+  def fail(kind, path, message, more \\ [])
+  def fail(kind, "", message, more), do: raise(Error, [kind: kind, message: message] ++ more)
+  def fail(kind, path, message, more), do: raise(Error, [kind: kind, path: path, message: path <> ": " <> message] ++ more)
+
+  # The public decode and encode: a failure is a value. The code that reads has only the bytes that are
+  # left, so a failure says `{:left, n}` for its offset, and here it becomes one.
+  def decode(data, f) do
     {value, rest} = f.()
     {:ok, value, rest}
   rescue
-    e in Error -> {:error, e.kind, e.message}
+    e in Error -> {:error, %{e | offset: offset(e.offset, {:at, byte_size(data)})}}
   end
 
+  # An encode has no input that could go on
   def encode(f) do
     {:ok, f.()}
   rescue
-    e in Error -> {:error, encode_kind(e.kind), e.message}
+    e in Error -> {:error, %{e | kind: encode_kind(e.kind), offset: nil, needed: nil}}
   end
 
   defp encode_kind(kind) when kind in [:invalid, :short_input], do: :value
   defp encode_kind(kind), do: kind
 
-  # The bytes of a range of a known length are there: an end inside it is wrong data
-  def within(f) do
+  # The bytes of a range of a known length are there: an end inside it is wrong data. ends: the number
+  # of bytes that come after the range, {:at, the offset of its end}, or nil if it is not a part of the input
+  def within(ends, f) do
     f.()
   rescue
     e in Error ->
-      case e.kind do
-        :short_input -> fail(:invalid, e.message)
-        _ -> reraise(e, __STACKTRACE__)
-      end
+      e = %{e | offset: offset(e.offset, ends)}
+      reraise(if(e.kind == :short_input, do: %{e | kind: :invalid, needed: nil}, else: e), __STACKTRACE__)
   end
 
-  # `path` is what the .bgn calls the place of the error: `Format.field`, or "" where nothing has a name
-  @spec fail(Error.kind(), String.t(), String.t()) :: no_return
-  def fail(kind, "", message), do: fail(kind, message)
-  def fail(kind, path, message), do: fail(kind, path <> ": " <> message)
+  defp offset(_, nil), do: nil
+  defp offset({:left, n}, {:at, ends}), do: ends - n
+  defp offset({:left, n}, after_range), do: {:left, n + after_range}
+  defp offset(known, _), do: known
 
   # The input is the binary of the bytes that are left, the output an iodata. The bytes that take
   # gives refer to the input, which stays in memory as long as they do: :binary.copy(v) makes them
   # independent, and --copy-bytes does it here for every field.
   @spec input_ends(binary, integer, String.t()) :: no_return
-  def input_ends(r, n, path), do: fail(:short_input, path, "input ends: #{byte_count(n)} needed, #{byte_size(r)} left")
+  def input_ends(r, n, path), do: short(r, n, path, "#{byte_count(n)} needed")
+
+  defp short(r, n, path, what) do
+    left = byte_size(r)
+    fail(:short_input, path, "input ends: #{what}, #{left} left", offset: {:left, left}, needed: n - left)
+  end
 
   defp byte_count(1), do: "1 byte"
   defp byte_count(n), do: "#{n} bytes"
@@ -81,7 +105,7 @@ defmodule @M@.Runtime do
   def input_ends(r, [{_, n} | reads]) when byte_size(r) >= n and reads != [], do: input_ends(binary_part(r, n, byte_size(r) - n), reads)
   def input_ends(r, [{path, n} | _]), do: input_ends(r, n, path)
 
-  def take(_r, n, path) when n < 0, do: fail(:invalid, path, "a length is negative: #{n}")
+  def take(r, n, path) when n < 0, do: fail(:invalid, path, "a length is negative: #{n}", offset: {:left, byte_size(r)})
 
   def take(r, n, path) do
     case r do
@@ -93,12 +117,12 @@ defmodule @M@.Runtime do
   def peek(r, n, path), do: elem(take(r, n, path), 0)
 
   # The bytes of a subrange
-  def take_range(_r, n, path) when n < 0, do: fail(:invalid, path, "subrange length out of range: #{n}")
+  def take_range(r, n, path) when n < 0, do: fail(:invalid, path, "subrange length out of range: #{n}", offset: {:left, byte_size(r)})
 
   def take_range(r, n, path) do
     case r do
       <<v::binary-size(^n), r::binary>> -> {v, r}
-      _ -> fail(:short_input, path, "input ends: the range needs #{n} bytes, #{byte_size(r)} left")
+      _ -> short(r, n, path, "the range needs #{byte_count(n)}")
     end
   end
 
@@ -108,8 +132,12 @@ defmodule @M@.Runtime do
     n = if n == nil, do: size - offset, else: n
 
     if offset < 0 or n < 0 or offset + n > size do
-      kind = if offset < 0 or n < 0, do: :invalid, else: :short_input
-      fail(kind, path, "subrange out of the input: #{n} bytes at offset #{offset}, but the input has #{size}")
+      text = "subrange out of the input: #{n} bytes at offset #{offset}, but the input has #{size}"
+
+      # without a length (`subrange(.., offset)`) n is below 0 if the input ends before the offset
+      if offset < 0 or n < 0,
+        do: fail(:invalid, path, text),
+        else: fail(:short_input, path, text, offset: offset, needed: offset + n - size)
     end
 
     binary_part(whole, offset, n)

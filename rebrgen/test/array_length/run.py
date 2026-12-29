@@ -213,7 +213,7 @@ def main_elixir():
     one = {"u8": "1", "u16": "1", "f32": "1.0", "enum": ":one", "item": "Probe.Item.new()"}
     lines = ["t = fn name, module, change ->", "  case module.encode(change.(module.new())) do",
              "    {:ok, _} -> IO.puts(\"CASE #{name} ok\")",
-             "    {:error, kind, message} -> IO.puts(\"CASE #{name} fail ? #{kind}: #{message}\")", "  end", "end"]
+             "    {:error, e} -> IO.puts(\"CASE #{name} fail ? #{e.kind}: #{e.message}\")", "  end", "end"]
     for name, fmt, element, lengths, _ in cases():
         a = array(lengths, element, one, lambda e: "<<" if e == "u8" else "[", ">>" if element in ("u8", "row") else "]", "[", "]")
         if fmt == "Counted":

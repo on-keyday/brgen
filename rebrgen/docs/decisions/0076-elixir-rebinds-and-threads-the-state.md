@@ -14,14 +14,17 @@ Elixir の値は書き換えられない。EBM の代入、loop の中の更新�
    process dictionary や `:atomics` は使わない。
 2. **途中の return, break, continue は throw しない**。文の並び `S; R` で、S から抜ける道があれば R を
    S の抜けない側の枝に入れる。抜けない枝が 2 つ以上なら `{:next, 状態}` と `{:done, 値}` に分けて `case` で受ける。
-3. **失敗は中では `raise`、外では値**。中は `Error` (`kind` と `message`) を投げ、公開の関数だけが rescue する。
-   - `decode(binary)` → `{:ok, value, rest}` | `{:error, kind, message}`
-   - `encode(value)` → `{:ok, binary}` | `{:error, kind, message}`、`encode_to_iodata(value)` は iodata のまま。
+3. **失敗は中では `raise`、外では値**。中は `Error` (`kind`、`path`、`message`、`offset`、`needed`) を投げ、公開の関数だけが rescue する。
+   - `decode(binary)` → `{:ok, value, rest}` | `{:error, error}`
+   - `encode(value)` → `{:ok, binary}` | `{:error, error}`、`encode_to_iodata(value)` は iodata のまま。
    - kind は ADR 0074 の 5 つと同じ名前: `:short_input` `:invalid` `:value` `:short_output` `:unsupported`。
      文も ADR 0074 (`<format>.<field>: <何が起きたか>`)。まとめた 1 つの pattern が合わない時は、runtime が
      field ごとの byte 数から、入力が終わった field を見つける。
      長さの決まった subrange の中の不足は、subrange を読む所で `:invalid` に変える。
      runtime が見つける失敗 (添字、0 割り) は、decode からなら `:invalid`、encode からなら `:value`。
+     失敗の形は最初 `{:error, kind, message}` だったが、項目を足せる struct に変えた。`offset` は、読む側が
+     残りの binary しか持たないので、失敗した時に残りの byte 数から求める (range を出るたびに、その後ろの
+     byte 数を足し、公開の decode で入力の大きさから引く)。成功する道には何も足さない。
      `:short_output` は、書く先が伸びるので出ない (他の言語と同じ 5 種類にするために型にだけ置く)。
 4. **読むのは binary の pattern、書くのは iodata**。reader は残りの binary そのもの、writer は iodata。
    幅の決まった整数と float が続く所は 1 つの pattern にまとめる。

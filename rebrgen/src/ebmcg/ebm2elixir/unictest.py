@@ -20,12 +20,12 @@ def harness(module: str) -> str:
     value =
       case {module}.decode(File.read!(input)) do
         {{:ok, value, _rest}} -> value
-        {{:error, kind, message}} -> stop(10, "Decode error: #{{kind}}: #{{message}}")
+        {{:error, e}} -> stop(10, "Decode error: #{{e.kind}}: #{{e.message}}")
       end
 
     case {module}.encode(value) do
       {{:ok, data}} -> File.write!(output, data)
-      {{:error, kind, message}} -> stop(20, "Encode error: #{{kind}}: #{{message}}")
+      {{:error, e}} -> stop(20, "Encode error: #{{e.kind}}: #{{e.message}}")
     end
   end
 

@@ -302,9 +302,9 @@ namespace CODEGEN_NAMESPACE {
             std::vector<std::string> results = {"this", "rest"};
             results.resize(shape.size(), "_");
             const auto params = extra(*entries.decode);
-            text += "@doc \"Gives {:ok, value, the bytes after it} or {:error, kind, message}\"\n";
+            text += "@doc \"Gives {:ok, value, the bytes after it} or {:error, error}\"\n";
             const auto call = std::format("{}(new(), data{})", ctx.identifier(entries.decode->fn), params);
-            text += std::format("def decode(data{}) when is_binary(data) do\n  Runtime.decode(fn ->\n{}\n  end)\nend\n\n", params, results.size() == 2 ? "    " + call : std::format("    {} = {}\n    {{this, rest}}", code::tuple(results), call));
+            text += std::format("def decode(data{}) when is_binary(data) do\n  Runtime.decode(data, fn ->\n{}\n  end)\nend\n\n", params, results.size() == 2 ? "    " + call : std::format("    {} = {}\n    {{this, rest}}", code::tuple(results), call));
         }
         if (entries.encode) {
             MAYBE(shape, shape_of(ctx, entries.encode->fn));
@@ -315,7 +315,7 @@ namespace CODEGEN_NAMESPACE {
             results.push_back("data");
             results.resize(shape.size(), "_");
             const auto params = extra(*entries.encode);
-            text += "@doc \"Gives {:ok, binary} or {:error, kind, message}\"\n";
+            text += "@doc \"Gives {:ok, binary} or {:error, error}\"\n";
             text += std::format("def encode(this{0}) do\n  with {{:ok, data}} <- encode_to_iodata(this{0}), do: {{:ok, IO.iodata_to_binary(data)}}\nend\n\n", params);
             text += "@doc \"As encode, but the bytes are an iodata\"\n";
             const auto call = std::format("{}(this, []{})", ctx.identifier(entries.encode->fn), params);

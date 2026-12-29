@@ -20,9 +20,9 @@ import tempfile
 WORK_DIR = pl.Path(__file__).resolve().parent.parent.parent
 SOURCES = {"Dns": "../example/dns.bgn", "WebSocket": "../example/websocket.bgn", "Probe": "test/elixir_errors/probe.bgn"}
 
-# (an expression, the kind, the message)
+# (an expression, the kind, the message[, the offset and the bytes needed; nil if not given])
 CASES = [
-    ("Dns.PureLabel.decode(<<5, ?a>>)", "short_input", "PureLabel.data: input ends: 5 bytes needed, 1 left"),
+    ("Dns.PureLabel.decode(<<5, ?a>>)", "short_input", "PureLabel.data: input ends: 5 bytes needed, 1 left", 1, 4),
     ("Dns.PureLabel.decode(<<70, 0::560>>)", "invalid", "PureLabel.length: check failed: length <= 63"),
     ("Dns.PureLabel.encode(%{Dns.PureLabel.new() | length: 70, data: <<0::560>>})", "value", "PureLabel.length: check failed: length <= 63"),
     ("Dns.DNSLabel.decode(<<0x40>>)", "invalid", "DNSLabel.decode: unexpected label"),
@@ -30,17 +30,23 @@ CASES = [
     ("Dns.DNSLabel.encode(%{Dns.DNSLabel.new() | prefix: 3})", "value", "DNSLabel: the union holds another case than its condition chooses"),
     ("WebSocket.Frame.decode(<<9, 0>>)", "invalid", "Frame.FIN: check failed: FIN == 1"),
     # one pattern reads a, b, c and the bit group x..y
-    ("Probe.Fields.decode(<<>>)", "short_input", "Fields.a: input ends: 1 byte needed, 0 left"),
-    ("Probe.Fields.decode(<<1, 2>>)", "short_input", "Fields.b: input ends: 2 bytes needed, 1 left"),
-    ("Probe.Fields.decode(<<1, 2, 3, 4, 5, 6>>)", "short_input", "Fields.c: input ends: 4 bytes needed, 3 left"),
-    ("Probe.Fields.decode(<<1, 2, 3, 4, 5, 6, 7>>)", "short_input", "Fields.x..y: input ends: 1 byte needed, 0 left"),
+    ("Probe.Fields.decode(<<>>)", "short_input", "Fields.a: input ends: 1 byte needed, 0 left", 0, 1),
+    ("Probe.Fields.decode(<<1, 2>>)", "short_input", "Fields.b: input ends: 2 bytes needed, 1 left", 1, 1),
+    ("Probe.Fields.decode(<<1, 2, 3, 4, 5, 6>>)", "short_input", "Fields.c: input ends: 4 bytes needed, 3 left", 3, 1),
+    ("Probe.Fields.decode(<<1, 2, 3, 4, 5, 6, 7>>)", "short_input", "Fields.x..y: input ends: 1 byte needed, 0 left", 7, 1),
     # the range is not there yet; it is there and too short for Pair
-    ("Probe.Range.decode(<<4, 0, 1, 0>>)", "short_input", "Range.p: input ends: the range needs 4 bytes, 3 left"),
-    ("Probe.Range.decode(<<3, 0, 1, 0>>)", "invalid", "Pair.r: input ends: 2 bytes needed, 1 left"),
+    ("Probe.Range.decode(<<4, 0, 1, 0>>)", "short_input", "Range.p: input ends: the range needs 4 bytes, 3 left", 1, 1),
+    ("Probe.Range.decode(<<3, 0, 1, 0>>)", "invalid", "Pair.r: input ends: 2 bytes needed, 1 left", 3, None),
     # the path of a field without a name is its format
-    ("Probe.Magic.decode(<<?a>>)", "short_input", "Magic: input ends: 2 bytes needed, 1 left"),
+    ("Probe.Magic.decode(<<?a>>)", "short_input", "Magic: input ends: 2 bytes needed, 1 left", 0, 1),
     ("Probe.Magic.decode(<<\"ac\", 1>>)", "invalid", "Magic: Assertion failed"),
     ("Probe.Magic.decode(<<\"ab\", 5>>)", "invalid", "Magic.n: check failed: n <= LIMIT"),
+    # the offset is from the start of the input: after a range, in a range in a range, at an offset
+    ("Probe.Ranges.decode(<<5, 2, 9, 9, 1, 2, 0, 0>>)", "short_input", "Ranges.end: input ends: 4 bytes needed, 2 left", 6, 2),
+    ("Probe.Ranges.decode(<<5, 1, 9, 9, 1, 2, 0, 0, 0, 0, 3, 0>>)", "invalid", "Inner.x: input ends: 2 bytes needed, 1 left", 2, None),
+    ("Probe.Ranges.decode(<<5, 2, 9, 9, 1, 2, 0, 0, 0, 9, 7, 7>>)", "short_input", "Ranges.far: subrange out of the input: 2 bytes at offset 11, but the input has 12", 11, 1),
+    ("Probe.Ranges.decode(<<5, 2, 9, 9, 1, 2, 0, 0, 0, 3, 7, 7>>)", "ok", ""),
+    ("Probe.Ranges.encode(%{Probe.Ranges.new() | n: 300})", "value", "Ranges.n: does not fit in 8 bits"),
     ("Probe.U1f385u30b5u30f3u30bf.decode(<<1, 2, 3, 4>>)", "ok", ""),
     ("Probe.U1f385u30b5u30f3u30bf.decode(<<1, 2, 5, 4>>)", "invalid", "🎅サンタ.decode: check failed: 合計() != 9"),
 ]
@@ -57,16 +63,18 @@ def main() -> int:
         for name, source in SOURCES.items():
             sp.run([WORK_DIR / "tool" / "ebmgen", "-i", WORK_DIR / source, "-o", work / "a.ebm"], check=True, capture_output=True)
             (work / f"{name}.ex").write_bytes(sp.run([WORK_DIR / "tool" / "ebm2elixir", "-i", work / "a.ebm", "--module-name", name], check=True, capture_output=True).stdout)
-        lines = ["show = fn", "  {:error, kind, message} -> IO.puts(\"CASE #{kind} #{message}\")", "  _ -> IO.puts(\"CASE ok\")", "end"]
-        (work / "main.exs").write_text("\n".join(lines + [f"show.({e})" for e, _, _ in CASES]) + "\n")
+        lines = ["show = fn", "  {:error, e} -> IO.puts(\"CASE #{e.kind} #{inspect(e.offset)} #{inspect(e.needed)} #{e.message}\")", "  _ -> IO.puts(\"CASE ok\")", "end"]
+        (work / "main.exs").write_text("\n".join(lines + [f"show.({e})" for e, *_ in CASES]) + "\n")
         sp.run(["elixirc", "--warnings-as-errors", *[f"{name}.ex" for name in SOURCES]], check=True, cwd=work)
         r = sp.run(["elixir", "main.exs"], cwd=work, capture_output=True, text=True)
         got = [line[5:] for line in r.stdout.splitlines() if line.startswith("CASE ")]
-        for i, (expression, kind, message) in enumerate(CASES):
+        for i, (expression, kind, message, *place) in enumerate(CASES):
+            offset, needed = ["nil" if v is None else v for v in place or (None, None)]
+            want = "ok" if kind == "ok" else f"{kind} {offset} {needed} {message}"
             line = got[i] if i < len(got) else "(nothing)"
-            ok = line == f"{kind} {message}".strip()
+            ok = line == want
             fails += not ok
-            print(("PASS " if ok else "FAIL ") + f"{expression}: {line}" + ("" if ok else f"   want: {kind} {message}"))
+            print(("PASS " if ok else "FAIL ") + f"{expression}: {line}" + ("" if ok else f"   want: {want}"))
         if fails:
             print(r.stderr[-2000:])
     finally:

@@ -148,8 +148,9 @@ namespace CODEGEN_NAMESPACE {
         return result;
     }
 
+    // A failure of the function that is generated
     std::string fail(auto&& ctx, std::string_view message) {
-        return std::format("Runtime.fail({}, {})", ctx.config().fail_kind, elixir_string(message));
+        return std::format("Runtime.fail({}, {}, {})", ctx.config().fail_kind, elixir_string(ctx.config().function_path), elixir_string(message));
     }
 
     // The kinds of ADR 0074; `otherwise` for a report that does not say its kind
@@ -173,7 +174,13 @@ namespace CODEGEN_NAMESPACE {
     // The failure that the .bgn or ebmgen describes
     expected<std::string> fail(auto&& ctx, const ebm::ErrorReport& report) {
         MAYBE(text, error_text(ctx, report));
-        return std::format("Runtime.fail({}, {})", kind_atom(report.kind, ctx.config().fail_kind), elixir_string(text));
+        const auto kind = kind_atom(report.kind, ctx.config().fail_kind);
+        MAYBE(path, error_path(ctx, from_weak(report.related_field)));
+        if (path.empty()) {
+            return std::format("Runtime.fail({}, {})", kind, elixir_string(text));
+        }
+        // the runtime puts them together again
+        return std::format("Runtime.fail({}, {}, {})", kind, elixir_string(path), elixir_string(text.substr(path.size() + 2)));
     }
 
     // The path of the error of a read or a write, as a string of Elixir
@@ -1095,7 +1102,7 @@ namespace CODEGEN_NAMESPACE {
             if (*value.body.setter_status() == ebm::SetterStatus::SUCCESS) {
                 return tail.returns(std::nullopt);
             }
-            return Expr(fail(ctx, config.function_path + ": the value cannot be set"));
+            return Expr(fail(ctx, "the value cannot be set"));
         }
         const auto kind = ctx.get_kind(value.body.type);
         if (kind == ebm::TypeKind::ENCODER_RETURN || kind == ebm::TypeKind::DECODER_RETURN || kind == ebm::TypeKind::PROPERTY_SETTER_RETURN) {

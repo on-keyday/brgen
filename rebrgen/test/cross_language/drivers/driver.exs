@@ -10,11 +10,11 @@ defmodule CrossDriver do
 
         case module.encode(value) do
           {:ok, out} -> Map.merge(result, %{"s" => "ok", "o" => Base.encode16(out, case: :lower)})
-          {:error, kind, message} -> Map.merge(result, %{"s" => "encode", "e" => "#{kind}: #{message}", "c" => false})
+          {:error, e} -> Map.merge(result, %{"s" => "encode", "e" => "#{e.kind}: #{e.message}", "c" => false})
         end
 
-      {:error, kind, message} ->
-        %{"s" => "decode", "e" => "#{kind}: #{message}", "c" => false}
+      {:error, e} ->
+        %{"s" => "decode", "e" => "#{e.kind}: #{e.message}", "c" => false}
     end
   rescue
     e -> %{"s" => "crash", "e" => Exception.format(:error, e, __STACKTRACE__), "c" => true}

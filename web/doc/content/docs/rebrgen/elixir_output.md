@@ -49,8 +49,8 @@ format Message:
 | 関数 | 返す物 |
 |---|---|
 | `Message.new()` | 既定の値の struct |
-| `Message.decode(binary)` | `{:ok, struct, 残りの byte}` か `{:error, kind, message}` |
-| `Message.encode(struct)` | `{:ok, binary}` か `{:error, kind, message}` |
+| `Message.decode(binary)` | `{:ok, struct, 残りの byte}` か `{:error, error}` |
+| `Message.encode(struct)` | `{:ok, binary}` か `{:error, error}` |
 | `Message.encode_to_iodata(struct)` | `encode` と同じで、結果が iodata |
 
 - decode は入力の先頭から 1 つ読む。余りは誤りにせず、3 つ目に返す。余りを許さない時は `{:ok, value, ""}` で受ける。
@@ -71,7 +71,17 @@ format Message:
 
 ## エラー
 
-`kind` は次のどれか (ADR 0074)。`message` は `"Message.body: input ends: 5 bytes needed, 1 left"` のように、.bgn の名前で場所を言う。人が読む文で、版で変わりうる。program で分けるのは `kind` でする。
+`error` は `<module>.Error` の struct (上の例では `MyApp.Frame.Error`)。例外でもあるので、`raise error` や `Exception.message(error)` もできる。
+
+| field | 意味 |
+|---|---|
+| `kind` | 失敗の種類 (下の表) |
+| `message` | `"Message.body: input ends: 5 bytes needed, 1 left"` のような文。人が読む物で、版で変わりうる |
+| `path` | 失敗した所の .bgn の名前。`"Message.body"`。format や fn の名前だけの事もある |
+| `offset` | 失敗した読みが始まる位置 (入力の先頭からの byte 数)。値の検査 (`length == 4` など) の失敗と encode では `nil` |
+| `needed` | `:short_input` の時、あと何 byte 要るか。これより少なく足しても、その field は越えられない。足りても、次の field でまた足りなくなる事はある |
+
+分からない時、`path`、`offset`、`needed` は `nil`。`:short_input` でも、入力の終わりまでの配列 (`[..]u8`) の後に field がある format では `offset` と `needed` が `nil` になる事がある (そういう format は入力の終わりで区切るので、続きの届く stream には向かない)。program で分けるのは `kind` でする (ADR 0074):
 
 | `kind` | 意味 |
 |---|---|
@@ -81,7 +91,7 @@ format Message:
 | `:short_output` | 書く先が足りない。Elixir では出ない (他の言語と揃えるための名前) |
 | `:unsupported` | 生成した code ができない事 |
 
-`decode` と `encode` は値で返す。getter、`set_`、.bgn の `fn` を直接呼んだ時の失敗は、`<module>.Error` の例外になる (`e.kind`、`e.message`)。
+`decode` と `encode` は値で返す。getter、`set_`、.bgn の `fn` を直接呼んだ時の失敗は、同じ struct の例外になる。
 
 ## 続きを待つ (TCP の stream)
 
@@ -95,24 +105,36 @@ defmodule MyApp.Reader do
 
   @max 1024 * 1024
 
-  # Gives the messages that are complete, and the bytes to keep for the next call
-  def feed(kept, data), do: messages(kept <> data, [])
+  # The bytes that are kept, and how many of them the next decode needs
+  def new, do: {"", 1}
+
+  # Gives the messages that are complete, and what to keep for the next call
+  def feed({kept, size}, data) do
+    bytes = kept <> data
+    if byte_size(bytes) < size, do: {:ok, [], {bytes, size}}, else: messages(bytes, [])
+  end
 
   defp messages(bytes, done) do
     case Message.decode(bytes) do
-      {:ok, message, rest} -> messages(rest, [message | done])
-      {:error, :short_input, _} when byte_size(bytes) <= @max -> {:ok, Enum.reverse(done), bytes}
-      {:error, :short_input, _} -> {:error, "a message is too long"}
-      {:error, _, message} -> {:error, message}
+      {:ok, message, rest} ->
+        messages(rest, [message | done])
+
+      {:error, %{kind: :short_input} = error} ->
+        size = byte_size(bytes) + (error.needed || 1)
+        if size <= @max, do: {:ok, Enum.reverse(done), {bytes, size}}, else: {:error, "a message is too long"}
+
+      {:error, error} ->
+        {:error, error.message}
     end
   end
 end
 ```
 <!-- elixir_example end -->
 
-GenServer では `{:tcp, socket, data}` ごとに `feed/2` を呼び、`bytes` を state に持つ。
+GenServer では、`Reader.new()` を state に持ち、`{:tcp, socket, data}` ごとに `feed/2` を呼ぶ。
 
-- 上限を自分で決める。長さの field が大きい値の時も `:short_input` なので、上限が無いと、来ない byte を待って memory が増える。
+- 上限を自分で決める。長さの field が大きい値の時も `:short_input` なので、上限が無いと、来ない byte を待って memory が増える。`needed` を足して比べるので、長すぎる message は届く前に断れる。
+- 揃うまで decode を呼ばない (`size`)。decode に渡した binary に byte を足すと、VM は全体を写し直す。届くたびに decode を呼ぶと、大きい field 1 つでも時間が大きさの 2 乗になる (4 MB を 1 KiB ずつで 800 ms。上の形なら 2 ms 以下)。
 - decode は毎回先頭から読み直す。長さが先に分かる format では、足りない事がすぐに分かるので安い。**要素の多い配列は、届くたびに全部を読み直すので、時間が大きさの 2 乗になる**。その時は、個数の所までと要素とを別の format として decode し、読めた要素を自分で持つ。例: `rebrgen/sample_app/respd/lib/respd/stream.ex`。
 
 ## 入力の memory

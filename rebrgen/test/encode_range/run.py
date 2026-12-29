@@ -478,7 +478,7 @@ def run_elixir(dir: pl.Path, ebm: pl.Path) -> list:
     lines = ["t = fn name, module, change ->",
              "  case module.encode(change.(module.new())) do",
              "    {:ok, _} -> IO.puts(\"CASE #{name} ok\")",
-             "    {:error, kind, message} -> IO.puts(\"CASE #{name} fail #{kind}: #{message}\")",
+             "    {:error, e} -> IO.puts(\"CASE #{name} fail #{e.kind}: #{e.message}\")",
              "  end", "end"]
     for name, fmt, field, index, value, _ in cases("elixir"):
         if isinstance(value, float) and "." not in repr(value):

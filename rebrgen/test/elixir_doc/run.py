@@ -34,21 +34,22 @@ b = %{Message.new() | kind: :number, length: 4, body: <<1, 2, 3, 4>>}
 {:ok, y} = Message.encode_to_iodata(b)
 stream = IO.iodata_to_binary([x, y, x])
 assert {:ok, ^a, "rest"} = Message.decode(x <> "rest")
-assert {:error, :short_input, "Message.body: input ends: 5 bytes needed, 1 left"} = Message.decode(<<1, 5::16, "h">>)
-assert {:error, :invalid, _} = Message.decode(<<2, 5::16, "hello">>)
-assert {:error, :value, _} = Message.encode(%{a | length: 4})
-assert {:error, :value, _} = Message.encode(%{a | length: 0x10000})
+assert {:error, %MyApp.Frame.Error{kind: :short_input, path: "Message.body", offset: 3, needed: 4, message: "Message.body: input ends: 5 bytes needed, 1 left"} = short} = Message.decode(<<1, 5::16, "h">>)
+assert Exception.message(short) == short.message
+assert {:error, %{kind: :invalid, path: "Message.length", offset: nil, needed: nil}} = Message.decode(<<2, 5::16, "hello">>)
+assert {:error, %{kind: :value, offset: nil}} = Message.encode(%{a | length: 4})
+assert {:error, %{kind: :value, path: "Message.length"}} = Message.encode(%{a | length: 0x10000})
 assert {:ok, %{kind: 9}, ""} = Message.decode(<<9, 0::16>>)
 
 for size <- 1..byte_size(stream) do
   parts = Enum.chunk_every(:binary.bin_to_list(stream), size) |> Enum.map(&:binary.list_to_bin/1)
-  {messages, rest} = Enum.reduce(parts, {[], ""}, fn part, {messages, rest} ->
+  {messages, rest} = Enum.reduce(parts, {[], Reader.new()}, fn part, {messages, rest} ->
     {:ok, new, rest} = Reader.feed(rest, part)
     {messages ++ new, rest}
   end)
-  assert {messages, rest} == {[a, b, a], ""}
+  assert {messages, rest} == {[a, b, a], {"", 1}}
 end
-assert {:error, "Message" <> _} = Reader.feed("", <<2, 5::16, "hello">>)
+assert {:error, "Message" <> _} = Reader.feed(Reader.new(), <<2, 5::16, "hello">>)
 
 # how much memory a body keeps: that of the input, or its own
 packet = fn size -> <<1, size::16, :binary.copy("x", size)::binary, :binary.copy("y", 65_536)::binary>> end

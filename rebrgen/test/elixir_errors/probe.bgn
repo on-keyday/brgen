@@ -44,3 +44,17 @@ format 🎅サンタ:
             Σ += é[i]
         return Σ + 🎁
     合計() != 9
+
+format Inner:
+    x :u16
+
+format Outer:
+    m :u8
+    inner :Inner(input = input.subrange(m))
+    rest :[..]u8
+
+format Ranges:
+    n :u8
+    outer :Outer(input = input.subrange(n))
+    end :u32
+    far :[2]u8(input = input.subrange(2, end + 2))

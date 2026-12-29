@@ -704,7 +704,7 @@ enc = fn m, o, show ->
     {:ok, b} ->
       {:ok, after_, ""} = m.decode(b)
       Base.encode16(b, case: :lower) <> " " <> show.(after_)
-    {:error, :value, _} -> "error " <> show.(o)
+    {:error, %{kind: :value}} -> "error " <> show.(o)
   end
 end
 hex = &Base.encode16(&1, case: :lower)

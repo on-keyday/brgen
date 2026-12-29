@@ -57,6 +57,9 @@ DEFINE_VISITOR(Statement_SUB_BYTE_RANGE) {
     const bool tracked = range.range_type != ebm::SubByteRangeType::expression && has_absolute_offset(ctx, range.io_ref);
     std::string length;
     std::string start;
+    // where the range ends, for the offset of an error in it
+    std::string ends = "nil";
+    std::vector<std::string> needs;
     if (auto bytes = range.expression()) {
         MAYBE(text, visit_text(ctx, *bytes));
         emit(ctx, {io}, Expr(std::move(text)));
@@ -75,6 +78,8 @@ DEFINE_VISITOR(Statement_SUB_BYTE_RANGE) {
         emit(ctx, {start}, Expr("runtime_state.offset"));
         note_change(ctx, runtime_state);
         emit(ctx, {"runtime_state"}, Expr(std::format("%{{runtime_state | offset: {}}}", offset)));
+        ends = std::format("{{:at, runtime_state.offset + byte_size({})}}", io);
+        needs = {"runtime_state", io};
     }
     else {
         MAYBE(length_ref, range.length());
@@ -88,6 +93,8 @@ DEFINE_VISITOR(Statement_SUB_BYTE_RANGE) {
             emit(ctx, {start}, Expr(std::format("runtime_state.offset + {}", code::operand(length))));
         }
         emit(ctx, {io, parent}, Expr(std::format("Runtime.take_range({}, {}, {})", parent, length, path)));
+        ends = std::format("byte_size({})", parent);
+        needs = {parent};
     }
 
     // an end of the input inside of the range is wrong data
@@ -103,7 +110,7 @@ DEFINE_VISITOR(Statement_SUB_BYTE_RANGE) {
                    body = std::move(inner);
                    return {};
                }));
-    emit(ctx, names, code::around("Runtime.within(fn ->\n", code::render(std::move(body)), "\nend)", {}, {}));
+    emit(ctx, names, code::around(std::format("Runtime.within({}, fn ->\n", ends), code::render(std::move(body)), "\nend)", {}, needs));
     if (!start.empty()) {
         note_change(ctx, runtime_state);
         emit(ctx, {"runtime_state"}, Expr(std::format("%{{runtime_state | offset: {}}}", start)));
