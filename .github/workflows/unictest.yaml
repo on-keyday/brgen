@@ -141,8 +141,9 @@ jobs:
           path: rebrgen/test_results.json
 
   # The checks of rebrgen/test/ that unictest does not do: what the generators refuse,
-  # comments, two formats in one program, values out of range, subranges, and the
-  # results of different languages for the same bytes. Each test exits with 1 only
+  # comments, two formats in one program, values out of range, subranges, what an encode
+  # of `input = data` does to data, and the results of different languages for the same
+  # bytes. Each test exits with 1 only
   # for a result that is not known (its known.json, or every case passed). Times on
   # 6 cores, without the setup: generate about 5 minutes, cross_language about 7,
   # and subrange_offset, split by runner, 2 to 5 for each part.
@@ -164,6 +165,7 @@ jobs:
               subrange_length/run.py
               encode_range/run.py
               union_tag/run.py
+              input_from_bytes/run.py
           - name: cross_language
             deps: ebm2go ebm2python ebm2ts ebm2cpp
             tests: |
