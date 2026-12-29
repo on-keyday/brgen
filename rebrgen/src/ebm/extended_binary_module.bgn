@@ -629,7 +629,7 @@ enum ErrorKind:
 
 format ErrorReport:
     message :StringRef # Reference to error message string
-    arguments : Expressions # Optional arguments for the error message
+    arguments : Expressions # Optional arguments for the error message. Of a SHORT_INPUT: empty, or [the number of bytes that are missing at least, the number of bytes that are left], both u64
     kind :ErrorKind # ADR 0074
     check_text :StringRef # the text of the condition as written in the .bgn (null: none, or not known)
     related_field :WeakStatementRef # what the path of the error names: a FIELD_DECL, COMPOSITE_FIELD_DECL, PROPERTY_DECL, FUNCTION_DECL or STRUCT_DECL (null: not known)

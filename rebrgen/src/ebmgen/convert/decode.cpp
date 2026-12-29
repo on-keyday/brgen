@@ -524,6 +524,19 @@ namespace ebmgen {
         return tail;
     }
 
+    // The arguments of a SHORT_INPUT report: how many bytes are missing at least, and how many are left, as u64
+    static expected<ebm::Expressions> missing_and_left(ConverterContext& ctx, ebm::ExpressionRef missing, ebm::ExpressionRef left) {
+        EBMU_UINT_TYPE(wide_type, 64);
+        ebm::Expressions arguments;
+        for (auto& value : {missing, left}) {
+            MAYBE(expr, ctx.repository().get_expression(value));
+            const auto type = expr.body.type;
+            EBM_CAST(wide, wide_type, type, value);
+            append(arguments, wide);
+        }
+        return arguments;
+    }
+
     // The number of bytes after content, checked not to be more than the input has.
     //    left = remaining
     //    if left < fixed: error
@@ -537,12 +550,15 @@ namespace ebmgen {
         EBMU_U8(u8_t);
         EBM_CAST(fixed, counter_type, u8_t, fixed_literal);
         EBMA_ADD_STRING(error_msg, "Input is too short for the fields after the array");
-        EBM_ERROR_REPORT(error_report, error_msg, {}, ebm::ErrorKind::SHORT_INPUT, from_weak(io_desc.field));
         EBM_GET_REMAINING_BYTES(remaining_now, ebm::StreamType::INPUT, io_desc.io_ref);
         EBM_DEFINE_ANONYMOUS_VARIABLE(left, counter_type, remaining_now);
         pre_statements.push_back(left_def);
         EBM_BINARY_OP(too_short, ebm::BinaryOp::less, bool_type, left, fixed);
-        EBM_IF_STATEMENT(check_fixed, too_short, error_report, {});
+        // only where too_short holds, so fixed - left is not negative
+        EBM_BINARY_OP(missing_fixed, ebm::BinaryOp::sub, counter_type, fixed, left);
+        MAYBE(fixed_arguments, missing_and_left(ctx, missing_fixed, left));
+        EBM_ERROR_REPORT(fixed_report, error_msg, std::move(fixed_arguments), ebm::ErrorKind::SHORT_INPUT, from_weak(io_desc.field));
+        EBM_IF_STATEMENT(check_fixed, too_short, fixed_report, {});
         pre_statements.push_back(check_fixed);
         EBM_DEFINE_ANONYMOUS_VARIABLE(tail, counter_type, fixed);
         pre_statements.push_back(tail_def);
@@ -572,7 +588,13 @@ namespace ebmgen {
             EBM_CAST(wide_count, wide_type, count_type, count);
             EBM_CAST(wide_most, wide_type, counter_type, most);
             EBM_BINARY_OP(too_many, ebm::BinaryOp::greater, bool_type, wide_count, wide_most);
-            EBM_IF_STATEMENT(check_count, too_many, error_report, {});
+            // Only where too_many holds, so wide_count - wide_most is not negative. It is the number of
+            // elements and not of bytes that are missing: a count of the input times the size can
+            // be more than a u64 has.
+            EBM_BINARY_OP(missing_elements, ebm::BinaryOp::sub, wide_type, wide_count, wide_most);
+            MAYBE(count_arguments, missing_and_left(ctx, missing_elements, left));
+            EBM_ERROR_REPORT(count_report, error_msg, std::move(count_arguments), ebm::ErrorKind::SHORT_INPUT, from_weak(io_desc.field));
+            EBM_IF_STATEMENT(check_count, too_many, count_report, {});
             pre_statements.push_back(check_count);
             EBM_BINARY_OP(sum, ebm::BinaryOp::add, counter_type, tail, bytes);
             EBM_ASSIGNMENT(grow, tail, sum);
@@ -988,7 +1010,11 @@ namespace ebmgen {
                         EBMU_BOOL_TYPE(bool_type);
                         EBM_BINARY_OP(too_short, ebm::BinaryOp::less, bool_type, remain_bytes, last);
                         EBMA_ADD_STRING(error_msg, "Input is too short for the fields after the array");
-                        EBM_ERROR_REPORT(error_report, error_msg, {}, ebm::ErrorKind::SHORT_INPUT, from_weak(io_desc.field));
+                        // only where too_short holds, so last - remain_bytes is not negative
+                        EBMU_COUNTER_TYPE(missing_type);
+                        EBM_BINARY_OP(missing, ebm::BinaryOp::sub, missing_type, last, remain_bytes);
+                        MAYBE(arguments, missing_and_left(ctx, missing, remain_bytes));
+                        EBM_ERROR_REPORT(error_report, error_msg, std::move(arguments), ebm::ErrorKind::SHORT_INPUT, from_weak(io_desc.field));
                         EBM_IF_STATEMENT(if_stmt, too_short, error_report, {});
                         pre_statements.push_back(if_stmt);
                     }
