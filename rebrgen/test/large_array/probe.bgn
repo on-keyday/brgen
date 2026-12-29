@@ -1,0 +1,59 @@
+# Arrays that decode fills one element at a time
+
+format Mapped:
+    n :u32
+    fn f(b :u8, i :u64) -> u8:
+        return b ^ 0x5a
+    a :[n]u8(input = input.map(f, f))
+
+format Text:
+    a :[..]u8
+    :"\0"
+
+format Marked:
+    a :[..]u8
+    :"\0\0"
+
+format Numbers:
+    n :u32
+    a :[n]u16
+
+format Rest:
+    a :[..]u16
+
+format Item:
+    x :u16
+
+format Items:
+    n :u32
+    a :[n]Item
+
+format Kept:
+    n :u8
+    d :[n]u8
+    fn after() -> u8:
+        r := d
+        for i := u64(0); i < d.length; i += 1:
+            if d[i] != 0:
+                r[r.length] = d[i]
+        return u8(r.length)
+    fn sizes() -> u8:
+        r := d
+        s := u64(0)
+        for i := u64(0); i < d.length; i += 1:
+            r[r.length] = d[i]
+            s += r.length
+        return u8(s)
+    fn early() -> u8:
+        r := d
+        for i := u64(0); i < d.length; i += 1:
+            r[r.length] = d[i]
+            if d[i] == 2:
+                return u8(r.length)
+        return 0
+    a :u8
+    b :u8
+    c :u8
+    a == after()
+    b == sizes()
+    c == early()

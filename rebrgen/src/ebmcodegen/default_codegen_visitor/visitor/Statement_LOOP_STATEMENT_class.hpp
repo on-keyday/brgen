@@ -28,7 +28,53 @@
 /*DO NOT EDIT ABOVE SECTION MANUALLY*/
 /*license*/
 #include "../codegen.hpp"
+#include "ebmcodegen/stub/append_loop.hpp"
+namespace CODEGEN_NAMESPACE {
+    // The loop with a buffer for the array that it appends to, or nothing if it needs none
+    inline expected<std::optional<Result>> loop_with_append_buffer(Context_Statement_LOOP_STATEMENT& ctx) {
+        auto& config = ctx.config();
+        if (!config.append_buffer_spelling || !is_nil(ctx.loop.lowered_statement.id)) {
+            return std::nullopt;
+        }
+        auto target = ebmcodegen::util::array_filled_by(ctx, ctx.loop);
+        if (!target) {
+            return std::nullopt;
+        }
+        for (auto& open : config.append_buffers) {
+            if (get_id(open.target) == get_id(*target)) {
+                return std::nullopt;  // this loop, which is generated below
+            }
+        }
+        MAYBE(target_expr, ctx.get(*target));
+        if (!config.append_buffer_spelling->is_needed(ctx, target_expr.body.type)) {
+            return std::nullopt;
+        }
+        typename std::decay_t<decltype(config)>::AppendBuffer buffer{.name = std::string(ctx.identifier(ctx.item_id)), .target = *target};
+        if (auto size = ebmcodegen::util::array_size_limit(ctx, ctx.loop)) {
+            MAYBE(size_str, ctx.visit(*size));
+            buffer.size = std::move(size_str);
+        }
+        CodeWriter w;
+        MAYBE(open, config.append_buffer_spelling->open(ctx, buffer));
+        w.write(open.to_writer());
+        config.append_buffers.push_back(buffer);
+        auto loop = ctx.visit(ctx.item_id);
+        config.append_buffers.pop_back();
+        if (!loop) {
+            return unexpect_error(std::move(loop.error()));
+        }
+        w.write(loop->to_writer());
+        MAYBE(close, config.append_buffer_spelling->close(ctx, buffer));
+        w.write(close.to_writer());
+        return Result(std::move(w));
+    }
+}  // namespace CODEGEN_NAMESPACE
+
 DEFINE_VISITOR(Statement_LOOP_STATEMENT) {
+    MAYBE(buffered, CODEGEN_NAMESPACE::loop_with_append_buffer(ctx));
+    if (buffered) {
+        return std::move(*buffered);
+    }
     if (ctx.config().loop_statement_custom) {
         CALL_OR_PASS(result, ctx.config().loop_statement_custom(ctx));
     }

@@ -226,14 +226,17 @@ public static final class BgnOutput {
     }
     public byte[] toBytes() { return java.util.Arrays.copyOf(buf, offset); }
 }
-static byte[] append(byte[] a, long v) { byte[] r = java.util.Arrays.copyOf(a, a.length + 1); r[a.length] = (byte) v; return r; }
-static int[] append(int[] a, long v) { int[] r = java.util.Arrays.copyOf(a, a.length + 1); r[a.length] = (int) v; return r; }
-static long[] append(long[] a, long v) { long[] r = java.util.Arrays.copyOf(a, a.length + 1); r[a.length] = v; return r; }
-static float[] append(float[] a, double v) { float[] r = java.util.Arrays.copyOf(a, a.length + 1); r[a.length] = (float) v; return r; }
-static double[] append(double[] a, double v) { double[] r = java.util.Arrays.copyOf(a, a.length + 1); r[a.length] = v; return r; }
-static boolean[] append(boolean[] a, boolean v) { boolean[] r = java.util.Arrays.copyOf(a, a.length + 1); r[a.length] = v; return r; }
+// the length for an array that is full with n elements
+static int room(int n) { return (int) java.lang.Math.min(java.lang.Integer.MAX_VALUE - 8, java.lang.Math.max(16, 2L * n)); }
+// a[n] = v, in a larger array if a is full
+static byte[] append(byte[] a, int n, long v) { if (n == a.length) { a = java.util.Arrays.copyOf(a, room(n)); } a[n] = (byte) v; return a; }
+static int[] append(int[] a, int n, long v) { if (n == a.length) { a = java.util.Arrays.copyOf(a, room(n)); } a[n] = (int) v; return a; }
+static long[] append(long[] a, int n, long v) { if (n == a.length) { a = java.util.Arrays.copyOf(a, room(n)); } a[n] = v; return a; }
+static float[] append(float[] a, int n, double v) { if (n == a.length) { a = java.util.Arrays.copyOf(a, room(n)); } a[n] = (float) v; return a; }
+static double[] append(double[] a, int n, double v) { if (n == a.length) { a = java.util.Arrays.copyOf(a, room(n)); } a[n] = v; return a; }
+static boolean[] append(boolean[] a, int n, boolean v) { if (n == a.length) { a = java.util.Arrays.copyOf(a, room(n)); } a[n] = v; return a; }
 static <T> T[] fillArray(T[] a, java.util.function.Supplier<T> f) { for (int i = 0; i < a.length; i++) { a[i] = f.get(); } return a; }
-static <T> T[] append(T[] a, T v) { T[] r = java.util.Arrays.copyOf(a, a.length + 1); r[a.length] = v; return r; }
+static <T> T[] append(T[] a, int n, T v) { if (n == a.length) { a = java.util.Arrays.copyOf(a, room(n)); } a[n] = v; return a; }
 )";
     }
 
@@ -696,7 +699,34 @@ DEFINE_VISITOR(entry_before) {
         using namespace CODEGEN_NAMESPACE;
         MAYBE(target, actx.visit(actx.target));
         MAYBE(value, actx.visit(actx.value));
-        return CODELINE(target.to_writer(), " = append(", target.to_writer(), ", ", value.to_writer(), ");");
+        return CODELINE(target.to_writer(), " = java.util.Arrays.copyOf(append(", target.to_writer(), ", ", target.to_writer(), ".length, ", value.to_writer(), "), ", target.to_writer(), ".length + 1);");
+    };
+    // An array has a fixed length: the elements go into an array with room for more
+    using AppendBuffer = std::remove_cvref_t<decltype(config)>::AppendBuffer;
+    config.append_buffer_spelling = std::remove_cvref_t<decltype(config)>::AppendBufferSpelling{
+        .is_needed = [](Context_Statement_LOOP_STATEMENT&, ebm::TypeRef) { return true; },
+        .open = [](Context_Statement_LOOP_STATEMENT& ctx, const AppendBuffer& buffer) -> expected<Result> {
+            MAYBE(target, ctx.visit(buffer.target));
+            MAYBE(target_expr, ctx.get(buffer.target));
+            MAYBE(type, ctx.visit(target_expr.body.type));
+            CodeWriter w;
+            if (buffer.size) {
+                w.writeln(type.to_writer(), " ", buffer.name, " = java.util.Arrays.copyOf(", target.to_writer(), ", ", target.to_writer(), ".length + (int) (", buffer.size->to_writer(), "));");
+            }
+            else {
+                w.writeln(type.to_writer(), " ", buffer.name, " = ", target.to_writer(), ";");
+            }
+            w.writeln("int ", buffer.name, "_n = ", target.to_writer(), ".length;");
+            return w;
+        },
+        .append = [](Context_Statement_APPEND& ctx, const AppendBuffer& buffer) -> expected<Result> {
+            MAYBE(value, ctx.visit(ctx.value));
+            return CODELINE(buffer.name, " = append(", buffer.name, ", ", buffer.name, "_n++, ", value.to_writer(), ");");
+        },
+        .close = [](Context_Statement_LOOP_STATEMENT& ctx, const AppendBuffer& buffer) -> expected<Result> {
+            MAYBE(target, ctx.visit(buffer.target));
+            return CODELINE(target.to_writer(), " = ", buffer.name, "_n == ", buffer.name, ".length ? ", buffer.name, " : java.util.Arrays.copyOf(", buffer.name, ", ", buffer.name, "_n);");
+        },
     };
     // Array index must be int; u8 elements (byte) are masked on read.
     config.index_access_custom = [](Context_Expression_INDEX_ACCESS& ictx) -> expected<Result> {

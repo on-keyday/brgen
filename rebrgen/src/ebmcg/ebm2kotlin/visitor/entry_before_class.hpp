@@ -466,6 +466,37 @@ DEFINE_VISITOR(entry_before) {
         }
         return CODELINE(place, ".add(", v, ")");
     };
+    using AppendBuffer = std::remove_cvref_t<decltype(config)>::AppendBuffer;
+    config.append_buffer_spelling = std::remove_cvref_t<decltype(config)>::AppendBufferSpelling{
+        .is_needed = [](Context_Statement_LOOP_STATEMENT& ctx, ebm::TypeRef array) { return kotlin_is_bytes(ctx, array); },
+        .open = [](Context_Statement_LOOP_STATEMENT& ctx, const AppendBuffer& buffer) -> expected<Result> {
+            MAYBE(place, kotlin_place(ctx, buffer.target));
+            CodeWriter w;
+            if (buffer.size) {
+                w.writeln("val ", buffer.name, " = ", place, ".copyOf(", place, ".size + (", buffer.size->to_writer(), ").toInt())");
+                w.writeln("var ", buffer.name, "_n = ", place, ".size");
+            }
+            else {
+                w.writeln("val ", buffer.name, " = java.io.ByteArrayOutputStream()");
+                w.writeln(buffer.name, ".write(", place, ", 0, ", place, ".size)");
+            }
+            return w;
+        },
+        .append = [](Context_Statement_APPEND& ctx, const AppendBuffer& buffer) -> expected<Result> {
+            MAYBE(value, ctx.visit(ctx.value));
+            if (buffer.size) {
+                return CODELINE(buffer.name, "[", buffer.name, "_n++] = (", value.to_writer(), ").toByte()");
+            }
+            return CODELINE(buffer.name, ".write((", value.to_writer(), ").toInt())");
+        },
+        .close = [](Context_Statement_LOOP_STATEMENT& ctx, const AppendBuffer& buffer) -> expected<Result> {
+            MAYBE(place, kotlin_place(ctx, buffer.target));
+            if (buffer.size) {
+                return CODELINE(place, " = if (", buffer.name, "_n == ", buffer.name, ".size) ", buffer.name, " else ", buffer.name, ".copyOf(", buffer.name, "_n)");
+            }
+            return CODELINE(place, " = ", buffer.name, ".toByteArray()");
+        },
+    };
 
     config.conditional_visitor = [](Context_Expression_CONDITIONAL& ctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;

@@ -8,6 +8,7 @@
 /*DO NOT EDIT ABOVE SECTION MANUALLY*/
 
 bool use_safe_integer_helpers = false;
+bool use_append_helper = false;  // brgen_append is used
 bool use_bytes_equal_helper = false;
 bool use_present_helper = false;
 // expressions being rendered where an absent (null) property value is allowed

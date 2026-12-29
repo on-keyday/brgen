@@ -273,13 +273,16 @@ final class BgnOutput {
   }
   def toBytes(): Array[Byte] = java.util.Arrays.copyOf(buf, offset)
 }
-def append(a: Array[Byte], v: Long): Array[Byte] = { val r = java.util.Arrays.copyOf(a, a.length + 1); r(a.length) = v.toByte; r }
-def append(a: Array[Int], v: Long): Array[Int] = { val r = java.util.Arrays.copyOf(a, a.length + 1); r(a.length) = v.toInt; r }
-def append(a: Array[Long], v: Long): Array[Long] = { val r = java.util.Arrays.copyOf(a, a.length + 1); r(a.length) = v; r }
-def append(a: Array[Float], v: Double): Array[Float] = { val r = java.util.Arrays.copyOf(a, a.length + 1); r(a.length) = v.toFloat; r }
-def append(a: Array[Double], v: Double): Array[Double] = { val r = java.util.Arrays.copyOf(a, a.length + 1); r(a.length) = v; r }
-def append(a: Array[Boolean], v: Boolean): Array[Boolean] = { val r = java.util.Arrays.copyOf(a, a.length + 1); r(a.length) = v; r }
-def append[T <: scala.AnyRef](a: Array[T], v: T): Array[T] = { val r = java.util.Arrays.copyOf(a, a.length + 1); r(a.length) = v; r }
+// the length for an array that is full with n elements
+def room(n: Int): Int = scala.math.min(java.lang.Integer.MAX_VALUE - 8L, scala.math.max(16L, 2L * n)).toInt
+// a(n) = v, in a larger array if a is full
+def append(a: Array[Byte], n: Int, v: Long): Array[Byte] = { val r = if (n == a.length) java.util.Arrays.copyOf(a, room(n)) else a; r(n) = v.toByte; r }
+def append(a: Array[Int], n: Int, v: Long): Array[Int] = { val r = if (n == a.length) java.util.Arrays.copyOf(a, room(n)) else a; r(n) = v.toInt; r }
+def append(a: Array[Long], n: Int, v: Long): Array[Long] = { val r = if (n == a.length) java.util.Arrays.copyOf(a, room(n)) else a; r(n) = v; r }
+def append(a: Array[Float], n: Int, v: Double): Array[Float] = { val r = if (n == a.length) java.util.Arrays.copyOf(a, room(n)) else a; r(n) = v.toFloat; r }
+def append(a: Array[Double], n: Int, v: Double): Array[Double] = { val r = if (n == a.length) java.util.Arrays.copyOf(a, room(n)) else a; r(n) = v; r }
+def append(a: Array[Boolean], n: Int, v: Boolean): Array[Boolean] = { val r = if (n == a.length) java.util.Arrays.copyOf(a, room(n)) else a; r(n) = v; r }
+def append[T <: scala.AnyRef](a: Array[T], n: Int, v: T): Array[T] = { val r = if (n == a.length) java.util.Arrays.copyOf(a, room(n)) else a; r(n) = v; r }
 )";
     }
 
@@ -710,7 +713,35 @@ DEFINE_VISITOR(entry_before) {
         using namespace CODEGEN_NAMESPACE;
         MAYBE(target, actx.visit(actx.target));
         MAYBE(value, actx.visit(actx.value));
-        return CODELINE(target.to_writer(), " = append(", target.to_writer(), ", ", value.to_writer(), ");");
+        return CODELINE(target.to_writer(), " = java.util.Arrays.copyOf(append(", target.to_writer(), ", ", target.to_writer(), ".length, ", value.to_writer(), "), ", target.to_writer(), ".length + 1);");
+    };
+    // An array has a fixed length: the elements go into an array with room for more
+    using AppendBuffer = std::remove_cvref_t<decltype(config)>::AppendBuffer;
+    config.append_buffer_spelling = std::remove_cvref_t<decltype(config)>::AppendBufferSpelling{
+        .is_needed = [](Context_Statement_LOOP_STATEMENT&, ebm::TypeRef) { return true; },
+        .open = [](Context_Statement_LOOP_STATEMENT& ctx, const AppendBuffer& buffer) -> expected<Result> {
+            MAYBE(target, ctx.visit(buffer.target));
+            CodeWriter w;
+            if (buffer.size) {
+                w.writeln("var ", buffer.name, " = java.util.Arrays.copyOf(", target.to_writer(), ", ", target.to_writer(), ".length + (", buffer.size->to_writer(), ").toInt)");
+            }
+            else {
+                w.writeln("var ", buffer.name, " = ", target.to_writer());
+            }
+            w.writeln("var ", buffer.name, "_n = ", target.to_writer(), ".length");
+            return w;
+        },
+        .append = [](Context_Statement_APPEND& ctx, const AppendBuffer& buffer) -> expected<Result> {
+            MAYBE(value, ctx.visit(ctx.value));
+            CodeWriter w;
+            w.writeln(buffer.name, " = append(", buffer.name, ", ", buffer.name, "_n, ", value.to_writer(), ")");
+            w.writeln(buffer.name, "_n += 1");
+            return w;
+        },
+        .close = [](Context_Statement_LOOP_STATEMENT& ctx, const AppendBuffer& buffer) -> expected<Result> {
+            MAYBE(target, ctx.visit(buffer.target));
+            return CODELINE(target.to_writer(), " = if (", buffer.name, "_n == ", buffer.name, ".length) ", buffer.name, " else java.util.Arrays.copyOf(", buffer.name, ", ", buffer.name, "_n)");
+        },
     };
     // Scala indexes with (); the index must be Int. u8 elements (Byte) are
     // masked on read.

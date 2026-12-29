@@ -166,7 +166,9 @@ public sealed class BgnOutput {
     public byte[] ToBytes() { byte[] r = new byte[offset]; System.Array.Copy(buf, 0, r, 0, offset); return r; }
 }
 static T[] FillArray<T>(T[] a, System.Func<T> f) { for (int i = 0; i < a.Length; i++) { a[i] = f(); } return a; }
-static T[] Append<T>(T[] a, T v) { T[] r = new T[a.Length + 1]; System.Array.Copy(a, 0, r, 0, a.Length); r[a.Length] = v; return r; }
+// a[n] = v, in a larger array if a is full
+static T[] Append<T>(T[] a, int n, T v) { if (n == a.Length) { System.Array.Resize(ref a, (int) System.Math.Min(System.Array.MaxLength, System.Math.Max(16L, 2L * n))); } a[n] = v; return a; }
+static T[] Resized<T>(T[] a, int n) { System.Array.Resize(ref a, n); return a; }
 )";
     }
 
@@ -770,9 +772,7 @@ DEFINE_VISITOR(entry_before) {
     // Append<T> infers T from both arguments; the value expression's rendered
     // type may be wider than the element (literals are int, u8 scalars render
     // as uint), so pin T with an explicit element-type cast.
-    config.append_visitor = [](Context_Statement_APPEND& actx) -> expected<Result> {
-        using namespace CODEGEN_NAMESPACE;
-        MAYBE(target, actx.visit(actx.target));
+    static constexpr auto element_value = [](Context_Statement_APPEND& actx) -> expected<Result> {
         MAYBE(value, actx.visit(actx.value));
         MAYBE(target_expr, actx.get(actx.target));
         MAYBE(target_type, actx.get(target_expr.body.type));
@@ -785,7 +785,38 @@ DEFINE_VISITOR(entry_before) {
             MAYBE(elem_res, actx.visit(elem_type));
             elem_txt = elem_res.to_string();
         }
-        return CODELINE(target.to_writer(), " = Append(", target.to_writer(), ", (", elem_txt, ") (", value.to_writer(), "));");
+        return CODE("(", elem_txt, ") (", value.to_writer(), ")");
+    };
+    config.append_visitor = [](Context_Statement_APPEND& actx) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        MAYBE(target, actx.visit(actx.target));
+        MAYBE(value, element_value(actx));
+        return CODELINE(target.to_writer(), " = Resized(Append(", target.to_writer(), ", ", target.to_writer(), ".Length, ", value.to_writer(), "), ", target.to_writer(), ".Length + 1);");
+    };
+    // An array has a fixed length: the elements go into an array with room for more
+    using AppendBuffer = std::remove_cvref_t<decltype(config)>::AppendBuffer;
+    config.append_buffer_spelling = std::remove_cvref_t<decltype(config)>::AppendBufferSpelling{
+        .is_needed = [](Context_Statement_LOOP_STATEMENT&, ebm::TypeRef) { return true; },
+        .open = [](Context_Statement_LOOP_STATEMENT& ctx, const AppendBuffer& buffer) -> expected<Result> {
+            MAYBE(target, ctx.visit(buffer.target));
+            CodeWriter w;
+            if (buffer.size) {
+                w.writeln("var ", buffer.name, " = Resized(", target.to_writer(), ", ", target.to_writer(), ".Length + (int) (", buffer.size->to_writer(), "));");
+            }
+            else {
+                w.writeln("var ", buffer.name, " = ", target.to_writer(), ";");
+            }
+            w.writeln("int ", buffer.name, "_n = ", target.to_writer(), ".Length;");
+            return w;
+        },
+        .append = [](Context_Statement_APPEND& ctx, const AppendBuffer& buffer) -> expected<Result> {
+            MAYBE(value, element_value(ctx));
+            return CODELINE(buffer.name, " = Append(", buffer.name, ", ", buffer.name, "_n++, ", value.to_writer(), ");");
+        },
+        .close = [](Context_Statement_LOOP_STATEMENT& ctx, const AppendBuffer& buffer) -> expected<Result> {
+            MAYBE(target, ctx.visit(buffer.target));
+            return CODELINE(target.to_writer(), " = Resized(", buffer.name, ", ", buffer.name, "_n);");  // the same array if it is full
+        },
     };
     // (a) Property stores route through the setter method (member_access_custom
     // would otherwise render the LHS as a getter call -- not an lvalue).
