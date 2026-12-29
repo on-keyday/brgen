@@ -141,7 +141,7 @@ static int accessor_main(const std::vector<std::uint8_t>& input, int argc, char*
                 fields += ",\\"error\\":" + accessor_check::json_str(returned);
             }}
             else if (!after_error.empty()) {{
-                fields += ",\\"error\\":" + accessor_check::json_str(after_error);
+                fields += ",\\"returned\\":" + accessor_check::json_str(returned) + ",\\"encode_error\\":" + accessor_check::json_str(after_error);
             }}
             else {{
                 fields += ",\\"returned\\":" + accessor_check::json_str(returned) + ",\\"encoded\\":" + accessor_check::json_str(after);

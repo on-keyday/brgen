@@ -48,7 +48,11 @@ ACCESSOR_BRANCH = """
                 let after = hex(a.encode_to_vec());
                 let mut fields = vec![format!("\\"before\\":{}", accessor_check::json_str(&before.unwrap_or_default()))];
                 match (&returned, &after) {
-                    (Err(e), _) | (_, Err(e)) => fields.push(format!("\\"error\\":{}", accessor_check::json_str(e))),
+                    (Err(e), _) => fields.push(format!("\\"error\\":{}", accessor_check::json_str(e))),
+                    (Ok(v), Err(e)) => {
+                        fields.push(format!("\\"returned\\":{}", accessor_check::json_str(v)));
+                        fields.push(format!("\\"encode_error\\":{}", accessor_check::json_str(e)));
+                    }
                     (Ok(v), Ok(h)) => {
                         fields.push(format!("\\"returned\\":{}", accessor_check::json_str(v)));
                         fields.push(format!("\\"encoded\\":{}", accessor_check::json_str(h)));

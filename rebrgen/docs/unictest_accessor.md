@@ -62,9 +62,10 @@ accessor の確認は、同じ入力でゲッターとセッターを呼ぶ。�
 - `returns`: 返り値。Rust の `Ok(x)` は `x` として比べる。
 - `expect_hex`: 呼んだ後の encode の bytes。
 - `"expect": "unchanged"`: 呼ぶ前と同じ bytes である事。範囲の外で false を返す時に、何も変わらない事を見る。
+- `"expect": "not encodable"`: 呼んだ後の encode が失敗する事。tag だけを変えて、選ばれた member が無い object を作る時に使う。変わらなかった事は、後の呼び出しで tag を戻して `expect_hex` で見る (例: `src/test/union_member_unset.bgn`)。
 - `{"set_array": "data", "bytes": "010203", "returns": true, "expect_hex": "..."}`: byte の配列を、長さも一緒に書くセッターで入れる。
   - セッターが長さを違う所 (写しなど) に書けば、後の encode の失敗か bytes の違いで見つかる。写しの確認では見つからない事がある: 長さを持つ値ごと写すので、セッターが何もしなくても長さが合う。
-  - 失敗を返すセッター (Rust の `Err`) は `"returns": false`。例: `src/test/union_member_length_forms.bgn`。
+  - 失敗を返すセッター (Rust の `Err`、Python の property の `ValueError`) は `"returns": false`。例: `src/test/union_member_length_forms.bgn`。
 - 引数は整数か bool の関数だけを呼べる。関数の一覧と引数の型は test info の `methods` にある。
 - 上限ちょうど、1 つ上、隣の bit を壊さない事は、それぞれ別の呼び出しとして書く (例: `src/test/accessor_calls.bgn` と `src/test/accessor_calls_bits.bgn`)。
 - `calls` の無い入力は、今までどおり。

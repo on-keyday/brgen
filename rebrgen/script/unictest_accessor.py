@@ -130,6 +130,7 @@ def find_calls(work_dir, input_name):
     An input may list calls of the functions of the .bgn on the decoded object, each run in
     order on it:  {"call": "set_ordinal", "args": [291], "returns": true, "expect_hex": "..."}
     "expect": "unchanged" instead of expect_hex: the encode is the same as before the call.
+    "expect": "not encodable": the encode fails after the call (a tag that selects a member nobody set).
 
     {"set_array": "data", "bytes": "0a0b", "returns": true, ...} calls the setter that writes the
     byte array `data` and its length. It becomes the call SET_ARRAY + "data" with one argument per byte.
@@ -199,6 +200,13 @@ def judge_calls(calls, results):
             continue
         if "returns" in call and normalize_return(res.get("returned")) != normalize_return(call["returns"]):
             failures.append(f"call {name}: returned {normalize_return(res.get('returned'))}, expected {normalize_return(call['returns'])}")
+            continue
+        if call.get("expect") == "not encodable":
+            if "encode_error" not in res:
+                failures.append(f"call {name}: encodes {res.get('encoded')}, expected an error")
+            continue
+        if res.get("encode_error"):
+            failures.append(f"call {name}: {res['encode_error']}")
             continue
         if "expect_hex" in call and res.get("encoded") != call["expect_hex"].replace(" ", "").lower():
             failures.append(f"call {name}: encodes {res.get('encoded')}, expected {call['expect_hex']}")
@@ -307,16 +315,26 @@ def python_run_calls(a, calls, encode):
         res = {}
         try:
             res["before"] = encode(a).hex()
+        except Exception:
+            res["before"] = ""  # a call before this one left an object that cannot be encoded
+        try:
             if call["call"].startswith(SET_ARRAY):
                 setter = next((n for n in dir(a) if n.startswith("set_") and array_key(n[len("set_"):]) == call["call"]), None)
                 if setter:
                     res["returned"] = getattr(a, setter)(bytearray(call["args"]))
                 else:  # an array in an arm of a union is a property
-                    setattr(a, next(n for n in dir(a) if array_key(n) == call["call"]), bytearray(call["args"]))
-                    res["returned"] = True
+                    name = next(n for n in dir(a) if array_key(n) == call["call"])
+                    try:
+                        setattr(a, name, bytearray(call["args"]))
+                        res["returned"] = True
+                    except ValueError:  # how a property refuses a value: it cannot return one
+                        res["returned"] = False
             else:
                 res["returned"] = getattr(a, call["call"])(*call.get("args", []))
-            res["encoded"] = encode(a).hex()
+            try:
+                res["encoded"] = encode(a).hex()
+            except Exception as e:
+                res["encode_error"] = f"{type(e).__name__}: {e}"
         except Exception as e:
             res["error"] = f"{type(e).__name__}: {e}"
         print(CALL_PREFIX + json.dumps({k: (v if not isinstance(v, bool) else str(v).lower()) for k, v in res.items()}, default=str))
@@ -1220,7 +1238,9 @@ static int accessor_main(const uint8_t* input, size_t input_len, DecoderInput* d
             else if (!after) {
                 char e[64];
                 snprintf(e, sizeof(e), "encode failed with code %d", after_code);
-                printf(",\"error\":");
+                printf(",\"returned\":");
+                accessor_json_str(returned);
+                printf(",\"encode_error\":");
                 accessor_json_str(e);
             }
             else {

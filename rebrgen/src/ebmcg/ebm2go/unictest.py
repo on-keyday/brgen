@@ -165,12 +165,13 @@ func accessorMain(inputData []byte, args []string) {
 			res["before"] = before
 			returned, err := accCall(&a, words[0], callArgs)
 			if err == nil {
-				var after string
-				after, err = encode()
 				res["returned"] = returned
-				res["encoded"] = after
-			}
-			if err != nil {
+				if after, encodeErr := encode(); encodeErr != nil {
+					res["encode_error"] = encodeErr.Error()
+				} else {
+					res["encoded"] = after
+				}
+			} else {
 				res = map[string]string{"before": before, "error": err.Error()}
 			}
 			out, _ := json.Marshal(res)
