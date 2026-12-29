@@ -81,7 +81,7 @@ def main():
 #endif
 
 #ifdef HAVE_ACCESSOR_CHECK
-static std::string encode_hex(const {TEST_TARGET_FORMAT}& obj, size_t size, std::string& error) {{
+static std::string encode_hex({TEST_TARGET_FORMAT}& obj, size_t size, std::string& error) {{
     std::vector<std::uint8_t> buffer(size);
     ::futils::binary::writer w{{::futils::view::wvec(buffer.data(), buffer.size())}};
     if (auto err = obj.encode(w)) {{

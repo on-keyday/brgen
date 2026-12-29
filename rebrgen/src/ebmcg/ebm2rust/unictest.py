@@ -162,14 +162,14 @@ edition = "2021"
             std::process::exit(0);
         }}
         let mut r = accessor_check::R::default();
-        let b = accessor_check::copy_{accessor_entry["id"]}(&a, &mut r);
+        let mut b = accessor_check::copy_{accessor_entry["id"]}(&a, &mut r);
         let mut got = Vec::new();
         let encode_error = b.encode(&mut Cursor::new(&mut got)).err().map(|e| format!("{{:?}}", e));
         accessor_check::print(&r, &accessor_check::hex(&expected), &accessor_check::hex(&got), encode_error);
         // the calls of the input (unictest_accessor.write_calls_file): `name arg...` per line
         if let Some(pos) = args.iter().position(|a| a == "--calls") {{
             let text = fs::read_to_string(&args[pos + 1]).unwrap_or_default();
-            let encode = |a: &test_runner::{type_name}| {{
+            let encode = |a: &mut test_runner::{type_name}| {{
                 let mut out = Vec::new();
                 a.encode(&mut Cursor::new(&mut out)).map(|_| accessor_check::hex(&out)).map_err(|e| format!("{{:?}}", e))
             }};
@@ -177,9 +177,9 @@ edition = "2021"
                 let mut words = line.split_whitespace();
                 let name = words.next().unwrap_or("");
                 let call_args: Vec<i128> = words.map(|w| w.parse().unwrap_or(0)).collect();
-                let before = encode(&a);
+                let before = encode(&mut a);
                 let returned = accessor_check::call(&mut a, name, &call_args);
-                let after = encode(&a);
+                let after = encode(&mut a);
                 let mut fields = vec![format!("\\"before\\":{{}}", accessor_check::json_str(&before.clone().unwrap_or_default()))];
                 match (&returned, &after) {{
                     (Err(e), _) => fields.push(format!("\\"error\\":{{}}", accessor_check::json_str(e))),
