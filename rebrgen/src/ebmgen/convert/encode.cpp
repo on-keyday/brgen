@@ -7,6 +7,7 @@
 #include "core/ast/node/statement.h"
 #include "core/ast/node/type.h"
 #include "core/ast/traverse.h"
+#include <core/ast/tool/source_text.h>
 #include <functional>
 #include "ebm/extended_binary_module.hpp"
 #include "ebmgen/common.hpp"
@@ -217,8 +218,8 @@ namespace ebmgen {
         return false;
     }
 
-    expected<ebm::StatementRef> assert_statement(ConverterContext& ctx, ebm::ExpressionRef condition, ebm::StatementRef related) {
-        MAYBE(assert_stmt, assert_statement_body(ctx, condition, related));
+    expected<ebm::StatementRef> assert_statement(ConverterContext& ctx, ebm::ExpressionRef condition, ebm::StatementRef related, ebm::StringRef check_text) {
+        MAYBE(assert_stmt, assert_statement_body(ctx, condition, related, check_text));
         EBMA_ADD_STATEMENT(stmt_ref, std::move(assert_stmt));
         return stmt_ref;
     }
@@ -336,7 +337,8 @@ namespace ebmgen {
                 }
                 EBMU_BOOL_TYPE(bool_type);
                 EBM_BINARY_OP(eq, ebm::BinaryOp::equal, bool_type, array_size, len_init);
-                MAYBE(assert_stmt, assert_statement(ctx, eq, from_weak(io_desc.field)));
+                EBMA_ADD_STRING(length_text, cut_check_text(std::format("{}.length == {}", field && field->ident ? field->ident->ident : "data", ast::tool::source_text(aty->length))));
+                MAYBE(assert_stmt, assert_statement(ctx, eq, from_weak(io_desc.field), length_text));
                 EBM_LENGTH_CHECK(check, ebm::LengthCheckType::ENCODE_VECTOR_LENGTH, array_size, len_init, from_weak(io_desc.field), ctx.state().get_current_function_id(), assert_stmt);
                 assert_ = check;
                 MAYBE_VOID(ok, set_dynamic_size(len_init));
@@ -502,7 +504,7 @@ namespace ebmgen {
     // write the first alone (the second is always false there). For a signed value it is one if.
     expected<ebm::StatementRef> make_int_range_check(ConverterContext& ctx, ebm::ExpressionRef value, ebm::TypeRef value_type, size_t bits, bool is_signed, ebm::StatementRef field_ref, std::string_view field_name, ebm::StatementRef related_function) {
         EBMU_BOOL_TYPE(bool_type);
-        EBMA_ADD_STRING(error_msg, std::format("{} does not fit in {} bits", field_name, bits));
+        EBMA_ADD_STRING(error_msg, std::format("does not fit in {} bit{}", bits, bits == 1 ? "" : "s"));  // the path names the field (ADR 0074)
         EBM_ERROR_REPORT(error_report, error_msg, {}, ebm::ErrorKind::VALUE, field_ref);
         ebm::StatementRef lowered;
         if (is_signed) {
@@ -546,7 +548,8 @@ namespace ebmgen {
             EBM_CAST(len_init, counter_type, len_body.body.type, len_init_raw);
             EBMU_BOOL_TYPE(bool_type);
             EBM_BINARY_OP(eq, ebm::BinaryOp::equal, bool_type, array_size, len_init);
-            MAYBE(assert_stmt, assert_statement(ctx, eq, field_ref));
+            EBMA_ADD_STRING(length_text, cut_check_text(std::format("{}.length == {}", field && field->ident ? field->ident->ident : "data", ast::tool::source_text(aty->length))));
+            MAYBE(assert_stmt, assert_statement(ctx, eq, field_ref, length_text));
             EBM_LENGTH_CHECK(check, ebm::LengthCheckType::ENCODE_VECTOR_LENGTH, array_size, len_init, field_ref, ctx.state().get_current_function_id(), assert_stmt);
             append(block, check);
         }

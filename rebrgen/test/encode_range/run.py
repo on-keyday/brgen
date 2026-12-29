@@ -183,8 +183,8 @@ def case_name(fmt, field, index, value) -> str:
 NO_CHECK = False
 BIT_FIELDS = {"g": (False, 3), "h": (True, 5), "inner.p": (False, 3), "inner.k": (False, 2), "inner.q": (True, 3)}
 REFERENCE = "~cut"
-# the message of the check that the generators write ("g does not fit in 3 bits")
-GENERATED_CHECK = re.compile(r"does not fit in (\d+ bits|f\d+)")
+# the message of the check that the generators write ("Probe.g: does not fit in 3 bits", ADR 0074)
+GENERATED_CHECK = re.compile(r"does not fit in (\d+ bits?|f\d+)")
 # Lua and PHP: the write of the runtime refuses a value out of the width of what it writes
 # ("8 does not fit in u3"), also of a field of a bit group, as Python's ValueError for a byte.
 # The value is not written, so no neighbour is reached.

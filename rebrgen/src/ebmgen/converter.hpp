@@ -1362,7 +1362,10 @@ namespace ebmgen {
     // related: what names the error (ADR 0074; nil: the current function). check_text: the text
     // of the condition in the .bgn (nil: not known)
     expected<ebm::StatementBody> assert_statement_body(ConverterContext& ctx, ebm::ExpressionRef condition, ebm::StatementRef related = {}, ebm::StringRef check_text = {});
-    expected<ebm::StatementRef> assert_statement(ConverterContext& ctx, ebm::ExpressionRef condition, ebm::StatementRef related = {});
+    expected<ebm::StatementRef> assert_statement(ConverterContext& ctx, ebm::ExpressionRef condition, ebm::StatementRef related = {}, ebm::StringRef check_text = {});
+    // The text of a condition for check_text (ADR 0074): cut to 80 bytes, 77 and "..." (at a
+    // boundary of UTF-8 characters)
+    std::string cut_check_text(std::string text);
     // For a `[..]T(v)` that ends the input after another `[..]` (docs/decisions/0055): on
     // encode, the check that the bytes in front of it are not one more v.
     expected<std::optional<ebm::StatementRef>> check_trailing_repeat_border(ConverterContext& ctx, const std::shared_ptr<ast::Field>& field, bool is_enc);

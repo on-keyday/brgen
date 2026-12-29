@@ -227,8 +227,8 @@ DEFINE_VISITOR(entry_before) {
     };
 
     config.error_report_visitor = [&](Context_Statement_ERROR_REPORT& rptctx) -> expected<Result> {
-        MAYBE(msg, rptctx.get(rptctx.error_report.message));
-        auto escaped = futils::escape::escape_str<std::string>(msg.body.data);
+        MAYBE(msg_text, error_text(rptctx, rptctx.error_report));  // ADR 0074: <path>: <what>
+        auto escaped = futils::escape::escape_str<std::string>(msg_text);
         return CODELINE("return -1 // ", escaped);
     };
 

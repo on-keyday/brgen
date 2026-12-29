@@ -705,14 +705,8 @@ namespace ebmgen {
             EBMA_CONVERT_EXPRESSION(c, available);
             cond = c;
         }
-        std::string name = "a member of a union";
-        if (auto i = ast::as<ast::Ident>(node)) {
-            name = i->ident;
-        }
-        else if (auto m = ast::as<ast::MemberAccess>(node); m && m->member) {
-            name = m->member->ident;
-        }
-        ctx.state().add_guard(Guard{.cond = cond, .message = name + std::string(guard_message::not_present_suffix), .available_target = node});
+        // the member is named by the path of the error (ADR 0074)
+        ctx.state().add_guard(Guard{.cond = cond, .message = std::string(guard_message::not_present), .available_target = node});
         return {};
     }
 

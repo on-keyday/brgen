@@ -529,8 +529,8 @@ DEFINE_VISITOR(entry_before) {
     };
     config.error_report_visitor = [](Context_Statement_ERROR_REPORT& rctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
-        MAYBE(lit, rctx.get(rctx.error_report.message));
-        auto text = futils::escape::escape_str<std::string>(lit.body.data);
+        MAYBE(lit_text, error_text(rctx, rctx.error_report));  // ADR 0074: <path>: <what>
+        auto text = futils::escape::escape_str<std::string>(lit_text);
         CodeWriter w;
         w.writeln("throw new BgnError(\"", text, "\");");
         return w;

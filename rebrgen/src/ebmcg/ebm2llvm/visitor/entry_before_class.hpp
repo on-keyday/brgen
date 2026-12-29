@@ -2081,8 +2081,8 @@ DEFINE_VISITOR(entry_before) {
 
     config.error_report_visitor = [](Context_Statement_ERROR_REPORT& ctx) -> expected<Result> {
         CodeWriter w;
-        MAYBE(err_msg, ctx.get(ctx.error_report.message));
-        auto msg = err_msg.body.data;
+        MAYBE(err_msg_text, error_text(ctx, ctx.error_report));  // ADR 0074: <path>: <what>
+        auto msg = err_msg_text;
         for (auto& c : msg) {
             if (c == '\n' || c == '\r') {
                 c = ' ';

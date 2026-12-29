@@ -1026,8 +1026,8 @@ DEFINE_VISITOR(entry_before) {
         return w;
     };
     ctx.config().error_report_visitor = [&](Context_Statement_ERROR_REPORT& rptctx) -> expected<Result> {
-        MAYBE(err_expr, ctx.get(rptctx.error_report.message));
-        auto escaped_msg = futils::escape::escape_str<std::string>(err_expr.body.data);
+        MAYBE(err_expr_text, error_text(rptctx, rptctx.error_report));  // ADR 0074: <path>: <what>
+        auto escaped_msg = futils::escape::escape_str<std::string>(err_expr_text);
         CodeWriter w;
         rptctx.config().imports.insert("errors");
         w.writeln("return ", ctx.config().error_return_prefix(), "errors.New(\"", escaped_msg, "\")");
