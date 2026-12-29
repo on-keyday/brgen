@@ -345,6 +345,8 @@ namespace {
         std::map<std::string, std::size_t> state_names;
         std::map<std::uint32_t, std::pair<std::vector<Arm>, bool>> arms_made;
         StateUses& uses;
+        std::vector<Val>* collected = nullptr;  // 検査を置かずに集める先
+        Node<Field> hidden;                     // 式に使えない field
 
         Emitter(Arena& a, SideTables& t, std::string_view input, StateUses& uses)
             : a(a), tables(t), lc{a, t}, input(input), uses(uses) {}
@@ -695,6 +697,9 @@ namespace {
 
         // field を指す式。text は受け手 (`header.`) を含まない。
         expected<Val> field_value(Node<Field> f, NodeAny at) {
+            if (hidden == f && receivers.back() == receivers.front()) {
+                return unexpect_loc_error(at, "{} in a condition that ends it", name_of(a, f));
+            }
             std::vector<FieldInfo*> group;
             MAYBE(found, group_of(f, at));
             group = std::move(found);
@@ -1875,8 +1880,11 @@ namespace {
         // 腕の後の state。腕ごとの値を、腕の条件で選ぶ。
         expected<void> merge_states(Node<ConditionalExpr> c, const std::vector<Arm>& list, bool all, const States& before, const std::vector<States>& ends) {
             std::set<StateKey> changed;
-            for (auto& end : ends) {
-                for (auto& [key, v] : end) {
+            for (std::size_t i = 0; i < ends.size(); i++) {
+                if (always_fails(list[i].body)) {
+                    continue;
+                }
+                for (auto& [key, v] : ends[i]) {
                     auto was = before.find(key);
                     if (was == before.end() || was->second.id != v.id || was->second.lost != v.lost) {
                         changed.insert(key);
@@ -1915,6 +1923,9 @@ namespace {
                     MAYBE_VOID(ok, add_end(before, truth("true", prec_atom)));
                 }
                 for (std::size_t i = list.size(); i-- > 0 && !lost;) {
+                    if (always_fails(list[i].body)) {
+                        continue;
+                    }
                     auto cond = truth("true", prec_atom);
                     if (list[i].condition) {
                         MAYBE(v, condition(list[i].condition));
@@ -1966,6 +1977,13 @@ namespace {
         expected<void> check(const Val& cond, NodeAny at) {
             const bool position = std::exchange(reads_position, false);
             if (cond.text == "true") {
+                return {};
+            }
+            if (collected) {
+                if (position) {
+                    return unexpect_loc_error(at, "input.offset in a condition that ends an array");
+                }
+                collected->push_back(cond);
                 return {};
             }
             if (position && !aligned()) {
@@ -3232,6 +3250,12 @@ namespace {
             }
         }
 
+        // `error("..")` で必ず終わる腕。後ろを読まないので、位置も state も他の腕と合わせなくてよい。
+        bool always_fails(Node<Body> b) {
+            auto& list = b.ref(a)->statements;
+            return !list.empty() && list.back().as_any<ExplicitError>();
+        }
+
         expected<void> branch(Node<ConditionalExpr> c) {
             Node<ConditionalExpr> chain = c;
             if (auto m = c.as_any<Match>(); m && !lowering::is_trial_match(a, c)) {
@@ -3288,8 +3312,13 @@ namespace {
                 if (!r) {
                     return r;
                 }
-                after.insert(bit_at.begin(), bit_at.end());
-                MAYBE_VOID(same, merge_run());
+                if (!always_fails(arm.body)) {
+                    after.insert(bit_at.begin(), bit_at.end());
+                    MAYBE_VOID(same, merge_run());
+                }
+                else if (cuts.empty()) {
+                    cuts.push_back(type->seq.size());  // この後は読まないので、byte の頭かを問わない
+                }
                 parts.push_back({from, type->seq.size(), std::exchange(cuts, {})});
                 std::ranges::move(waiting, std::back_inserter(held));
                 waiting.clear();
@@ -3304,7 +3333,7 @@ namespace {
             }
             waiting = std::move(held);
             cuts = std::move(outer_cuts);
-            bit_at = after;
+            bit_at = after.empty() ? before : after;
             bit_run = merged_run.value_or(run);
             MAYBE_VOID(chosen, merge_states(c, list, all, states_before, states_end));
             return order_arms(c, parts);
@@ -3453,6 +3482,132 @@ namespace {
             return true;
         }
 
+        // ---- 決まった形の fn decode ----
+
+        // 要素を 1 つずつ読み、配列の後ろに足し、条件で止まる fn decode。`repeat: until` と同じ。
+        //   items :[]T
+        //   fn decode():
+        //       for:
+        //           b := input.get(T)
+        //           items[items.length] = b
+        //           if <b の条件>:
+        //               break
+        struct ReadUntil {
+            Node<Field> field;
+            Node<VariableDefinition> element;
+            std::vector<Node<ConditionalExpr>> stops;
+        };
+
+        // 文が 1 つでもこの形と違えば無い。似た形を推測で直さない。
+        std::optional<ReadUntil> read_until(Node<Format> f, Node<Function> decode) {
+            ReadUntil out;
+            for (auto& s : f.ref(a)->body.ref(a)->statements) {
+                if (auto field = s.as_any<Field>(); field && !out.field) {
+                    out.field = field;
+                }
+                else if (!s.as_any<Function>() && !s.as_any<Metadata>()) {
+                    return std::nullopt;
+                }
+            }
+            auto arr = out.field ? bare(out.field.ref(a)->type).as_any<ArrayType>() : Node<ArrayType>{};
+            auto args = out.field ? field_args(a, out.field) : FieldArgs{};
+            if (!arr || args.named || args.positional) {
+                return std::nullopt;
+            }
+            auto len = arr.ref(a)->length;
+            auto range = len ? strip_paren(a, len).as_any<Range>() : Node<Range>{};
+            if (len && (!range || range.ref(a)->start || range.ref(a)->end)) {
+                return std::nullopt;
+            }
+            auto& outer = decode.ref(a)->body.ref(a)->statements;
+            auto loop = outer.size() == 1 ? outer[0].as_any<Loop>() : Node<Loop>{};
+            if (!loop || loop.ref(a)->init || loop.ref(a)->condition || loop.ref(a)->step || loop.ref(a)->body.ref(a)->statements.empty()) {
+                return std::nullopt;
+            }
+            auto& inner = loop.ref(a)->body.ref(a)->statements;
+            out.element = inner[0].as_any<VariableDefinition>();
+            auto get = out.element ? strip_paren(a, out.element.ref(a)->value).as_any<Call>() : Node<Call>{};
+            if (!get || is_reassigned(out.element) || !is_stream_call(a, get, SpecialLiteralKind::input_, "get")) {
+                return std::nullopt;
+            }
+            auto get_args = get.ref(a)->arguments;
+            auto read = bare(get.ref(a)->type);
+            auto elem = bare(arr.ref(a)->element_type);
+            const bool same = format_of(a, elem) ? format_of(a, elem) == format_of(a, read) : is_byte(elem) && is_byte(read);
+            if (!same || (get_args && get_args.ref(a)->arguments.size() > 1)) {
+                return std::nullopt;
+            }
+            auto appends = [&](Node<Statement> s) {
+                auto as = s.as_any<Assign>();
+                auto ix = as && as.ref(a)->op == BinaryOp::assign ? strip_paren(a, as.ref(a)->assignee).as_any<Index>() : Node<Index>{};
+                auto at = ix ? strip_paren(a, ix.ref(a)->index).as_any<MemberAccess>() : Node<MemberAccess>{};
+                auto refers = [&](Node<Expr> e, Node<Statement> to) {
+                    e = strip_paren(a, e);
+                    if (auto m = e.as_any<MemberAccess>(); m && strip_paren(a, m.ref(a)->base).as_any<Self>()) {
+                        return target_of(m.ref(a)->member) == to;  // fn の中の field は `self.items`
+                    }
+                    auto ref = e.as_any<Reference>();
+                    return ref && target_of(ref.ref(a)->name) == to;
+                };
+                return at && ident_text(a, at.ref(a)->member) == "length" && refers(ix.ref(a)->base, out.field) && refers(at.ref(a)->base, out.field) &&
+                       refers(as.ref(a)->value, out.element);
+            };
+            bool added = false;
+            for (std::size_t i = 1; i < inner.size(); i++) {
+                if (!added && appends(inner[i])) {
+                    added = true;
+                    continue;
+                }
+                auto stop = inner[i].as_any<If>();
+                if (!stop || stop.ref(a)->blocks.size() != 1) {
+                    return std::nullopt;
+                }
+                auto& then = stop.ref(a)->blocks[0].ref(a)->body.ref(a)->statements;
+                const std::size_t adds = added ? 0 : 1;
+                if (then.size() != adds + 1 || (adds && !appends(then[0])) || !then.back().as_any<Break>()) {
+                    return std::nullopt;
+                }
+                out.stops.push_back(stop);
+            }
+            return added && !out.stops.empty() ? std::optional(out) : std::nullopt;
+        }
+
+        expected<void> repeat_until(const ReadUntil& loop) {
+            auto f = loop.field;
+            auto elem = bare(f.ref(a)->type).as_any<ArrayType>().ref(a)->element_type;
+            auto* fi = field_infos.at(f.id());
+            MAYBE(at, add(f, fi->id));
+            const auto slot = type->seq.size() - 1;
+            MAYBE_VOID(set, element(at, f, elem, f));
+            MAYBE(one, read_kind(elem, "_", f));
+            replaced[loop.element.id()] = one;
+            std::vector<Val> checks;
+            collected = &checks;
+            hidden = f;
+            auto until = truth("false", prec_atom);
+            auto r = [&]() -> expected<void> {
+                for (auto& stop : loop.stops) {
+                    checks.clear();
+                    MAYBE_VOID(ok, reads().check_conditions(stop));
+                    MAYBE(cond, condition(stop.ref(a)->blocks[0].as_any<ConditionalStatement>().ref(a)->condition));
+                    for (auto& c : checks) {
+                        // 前の条件で止まった要素では、この条件は見ない
+                        type->seq[slot].valid.push_back(either(until, c).text);
+                    }
+                    until = either(until, cond);
+                }
+                return {};
+            }();
+            collected = nullptr;
+            hidden = nullref;
+            MAYBE_VOID(ok, std::move(r));
+            if (std::exchange(reads_position, false)) {
+                return unexpect_loc_error(f, "input.offset in a condition that ends an array");
+            }
+            type->seq[slot].set("repeat", "until").set("repeat-until", kaitai::yaml_text(until.text));
+            return states_after(f, *fi);
+        }
+
         expected<void> all(Node<Format> root) {
             MAYBE(root_id, type_id(root));
             for (std::size_t i = 0; i < queue.size(); i++) {
@@ -3483,6 +3638,10 @@ namespace {
                 return unexpect(LocError(*in.bad));
             }
             if (auto* st = tables.table<FormatState>().get(f); st && st->decode_custom) {
+                if (auto loop = read_until(f, st->decode_custom)) {
+                    MAYBE_VOID(ok, repeat_until(*loop));
+                    return end_of_format(f);
+                }
                 return unexpect_loc_error(st->decode_custom, "format {} has its own fn decode, and a .ksy cannot run statements", name_of(a, f));
             }
             MAYBE(as_word, word(f));
@@ -3499,6 +3658,10 @@ namespace {
                 return unexpect_loc_error(f, "format {} can end in the middle of a byte: whether the next value starts there depends on the target language of Kaitai", name_of(a, f));
             }
             MAYBE_VOID(ok2, merge(in));
+            return end_of_format(f);
+        }
+
+        expected<void> end_of_format(Node<Format> f) {
             auto& after = uses.of[f.id()].after;
             if (after != states) {
                 after = states;

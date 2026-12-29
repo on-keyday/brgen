@@ -7,7 +7,6 @@
 ## 状態
 
 採用 (最初の版)。表の「確かめた」は ksc 0.11 で compile し、Python と Ruby の runtime で動かした事。
-自前の `decode` のうち決まった形は、次に足す。
 
 ## 判断
 
@@ -59,7 +58,9 @@
 | 再帰 | そのまま | ○ |
 | enum | `enums` と `enum:`。知らない値は整数のまま。`is_defined` は `valid: {in-enum: true}` | ○ |
 | 1 つの式で終わる fn、`if` / `match` で値を返す fn | 呼ぶ所に式として展開 | ○ |
-| fn の中の loop と代入、自前の `decode` | error | |
+| 要素を条件まで読む自前の `decode` | `repeat: until` (下の「自前の decode」) | ○ |
+| 他の自前の `decode`、fn の中の loop と代入 | error | |
+| 必ず `error(..)` で終わる腕 | 後ろを読まないので、bit の位置も state も他の腕と合わせない | ○ |
 | 条件だけの行 (assert) | 直前の field の `valid`。使えない時は `{size: 0, valid: {expr: ..}}`。bit の途中では前者だけ | ○ |
 | `error("..")` | その経路の `if` と `valid: {expr: 'false'}` | ○ |
 | state variable | 書くたびに別の名前の値にし、読む format に `params` で渡す (下の「state」) | ○ |
@@ -113,18 +114,39 @@ format が書く前に読む field は、その型の `params` になり、読�
 unictest で state を使う 29 の入口 (172 入力) のうち、外から読むだけは 27 入力、まっすぐ書いて後ろで読む物が 131 入力、
 要素ごとに変わる物が 14 入力だった。読むだけの物に限らず、両方を書けるようにした。
 
+## 自前の decode
+
+次の形に完全に合う `fn decode` だけを `repeat: until` にする。文が 1 つでも多いか違えば、自前の `decode` として断る。
+似た形を推測で直さない。
+
+```
+items :[]T            # [..]T でもよい。format の field はこれだけ
+fn decode():
+    for:
+        b := input.get(T)
+        items[items.length] = b
+        if <b だけを見る条件>:
+            break
+```
+
+条件は 2 つ以上あってもよく、足す文は条件の後でもよい。ただし、どの道でも要素を 1 度ずつ足す事。
+条件の式が失敗しうる時 (別の腕の field を読むなど) は、その検査を要素ごとの `valid` にする。
+
+結果は .bgn の field と同じく要素の配列で持つので、ebm2python と同じ形になる。
+LEB128 のように読んだ byte から 1 つの値を作る `decode` は、配列でなく値の field に代入するので、この形に入らない。
+
 ## 測った数
 
-unictest の 2288 入力のうち (最初の版 → state と `return` → 範囲から読む scalar):
+unictest の 2288 入力のうち (最初の版 → state と `return` → 範囲から読む scalar → 要素を条件まで読む `decode`):
 
 | | 入力 |
 | --- | --- |
-| Python で期待どおり (全 field の値が ebm2python と同じか、両方が失敗) | 1579 → 1707 → 1717 |
-| 値か成否が違う | 0 → 0 → 0 |
-| nast2kaitai が断る | 706 → 578 → 568 |
-| ebm2python が無く、比べられない | 3 → 3 → 3 |
+| Python で期待どおり (全 field の値が ebm2python と同じか、両方が失敗) | 1579 → 1707 → 1717 → 1747 |
+| 値か成否が違う | 0 → 0 → 0 → 0 |
+| nast2kaitai が断る | 706 → 578 → 568 → 538 |
+| ebm2python が無く、比べられない | 3 → 3 → 3 → 3 |
 
-1717 のうち Ruby でも同じなのは 1714。残りの 3 は ksc の Ruby の誤りで、`b1` の配列に真偽値でなく整数が入る。
+1747 のうち Ruby でも同じなのは 1744。残りの 3 は ksc の Ruby の誤りで、`b1` の配列に真偽値でなく整数が入る。
 json2kaitai は、同じ比べ方で 152 (入力が 2286 の時)。断る理由は format ごとに `test/kaitai_decode/known.json` にある。
 
 ## 検査
@@ -138,8 +160,8 @@ json2kaitai は、同じ比べ方で 152 (入力が 2286 の時)。断る理由�
 ## これは X を意味しない
 
 - encode は対象外。Kaitai の書き込みは一部の言語だけ。
-- 他の言語でも動くとは限らない。ksc が受けた数は、書けた .ksy 571 個のうち java、go、csharp、javascript、lua、php、perl、
-  rust、cpp_stl、ruby、python が 571、nim が 215 (`valid: expr` が無い)。生成された code を動かしたのは Python と Ruby だけ。
+- 他の言語でも動くとは限らない。ksc が受けた数は、書けた .ksy 583 個のうち java、go、csharp、javascript、lua、php、perl、
+  rust、cpp_stl、ruby、python が 583、nim が 218 (`valid: expr` が無い)。生成された code を動かしたのは Python と Ruby だけ。
 - 検査の `instance` を足しても、Kaitai の error の文は .bgn の error の文 (ADR 0074) と同じにはならない。
 
 ## 代替案

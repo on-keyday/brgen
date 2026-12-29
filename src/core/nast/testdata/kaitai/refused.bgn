@@ -30,6 +30,122 @@ format OwnDecode:
     fn encode():
         output.put(u8(v & 0x7f))
 
+# A fn decode that reads elements until a condition on the last one is `repeat: until`.
+format Item:
+    kind :u8
+    v :u8
+
+format ReadsUntil: # = repeat-until: _.kind == 0
+    items :[]Item
+    fn decode():
+        for:
+            b := input.get(Item)
+            items[items.length] = b
+            if b.kind == 0:
+                break
+
+# The same, with the element added in every way out.
+format ReadsUntilEither: # = repeat-until: _.kind == 0 or _.v == 1
+    items :[..]Item
+    fn decode():
+        for:
+            b := input.get(Item)
+            if b.kind == 0:
+                items[items.length] = b
+                break
+            items[items.length] = b
+            if b.v == 1:
+                break
+
+# One more or one different statement, and it is not that shape.
+format ReadsAndChecks:
+    items :[]Item
+    fn decode(): # ! format ReadsAndChecks has its own fn decode, and a .ksy cannot run statements
+        for:
+            b := input.get(Item)
+            items.length < 4
+            items[items.length] = b
+            if b.kind == 0:
+                break
+
+format DropsTheLast:
+    items :[]Item
+    fn decode(): # ! format DropsTheLast has its own fn decode, and a .ksy cannot run statements
+        for:
+            b := input.get(Item)
+            if b.kind == 0:
+                break
+            items[items.length] = b
+
+format SetsAnother:
+    items :[]Item
+    n :u8
+    fn decode(): # ! format SetsAnother has its own fn decode, and a .ksy cannot run statements
+        for:
+            b := input.get(Item)
+            items[items.length] = b
+            n = b.v
+            if b.kind == 0:
+                break
+
+format Overwrites:
+    items :[]Item
+    fn decode(): # ! format Overwrites has its own fn decode, and a .ksy cannot run statements
+        for:
+            b := input.get(Item)
+            items[0] = b
+            if b.kind == 0:
+                break
+
+format StopsInElse:
+    items :[]Item
+    fn decode(): # ! format StopsInElse has its own fn decode, and a .ksy cannot run statements
+        for:
+            b := input.get(Item)
+            items[items.length] = b
+            if b.kind == 0:
+                break
+            else:
+                b.v != 0
+
+format ReadsTwice:
+    items :[]Item
+    fn decode(): # ! format ReadsTwice has its own fn decode, and a .ksy cannot run statements
+        for:
+            b := input.get(Item)
+            items[items.length] = b
+            if b.kind == 0:
+                break
+        tail := input.get(u8)
+        tail == 0
+
+format CountsItself:
+    items :[]Item
+    fn decode():
+        for:
+            b := input.get(Item)
+            items[items.length] = b
+            if items.length == 4: # ! items in a condition that ends it
+                break
+
+format NeverStops:
+    items :[]Item
+    fn decode(): # ! format NeverStops has its own fn decode, and a .ksy cannot run statements
+        for:
+            b := input.get(Item)
+            items[items.length] = b
+
+# An arm that always fails does not have to end where the others do.
+format FailsInByte: # = type: b12
+    sel :u4
+    match sel:
+        0 => a :u12
+        1:
+            b :u4
+            c :u8
+        .. => error("no such sel")
+    d :u8
+
 # The state that a format reads before it sets it is a parameter.
 format UsesState: # = id: shared_wide
     if shared.wide == 1:
