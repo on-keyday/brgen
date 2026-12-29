@@ -175,6 +175,7 @@ jobs:
               generate_time/run.py
               go_errors/run.py
               elixir_errors/run.py
+              go_safe_len/run.py
               c_error_info/run.py
               ada_errors/run.py
           # decode and encode of 1 MiB, compared with 16 KiB

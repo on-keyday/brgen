@@ -307,7 +307,8 @@ DEFINE_VISITOR(Statement_READ_DATA) {
                 if (ctx.flags().safe_len_limit != 0) {
                     ctx.config().imports.insert("fmt");
                     w.writeln("if ", size_str, " > ", std::to_string(ctx.flags().safe_len_limit), " {");
-                    w.indent_writeln("return fmt.New(\"input requested length exceeded safe length ", std::to_string(ctx.flags().safe_len_limit), ": %d\")");
+                    // invalid data at the field (ADR 0074): the length and the limit
+                    w.indent_writeln("return ", go_new_error(rctx, GoErrorArgs{.kind = ebm::ErrorKind::INVALID, .path = go_io_path(rctx, from_weak(rctx.read_data.field)), .what = go_text(CODE("fmt.Sprintf(\"the length %d is over the safe length ", std::to_string(ctx.flags().safe_len_limit), "\", ", size_str, ")"))}));
                     w.writeln("}");
                 }
 
