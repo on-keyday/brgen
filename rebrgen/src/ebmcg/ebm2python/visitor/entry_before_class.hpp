@@ -529,6 +529,22 @@ def _bgn_read_at(whole, offset, size=None):
         return w;
     };
 
+    // `x :T(input = data)` (ADR 0070)
+    config.sub_byte_range_bytes_wrapper = [](Context_Statement_SUB_BYTE_RANGE& ctx, std::string io_, Result bytes, Result do_io) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        CodeWriter w;
+        if (ctx.sub_byte_range.stream_type == ebm::StreamType::INPUT) {
+            w.writeln(io_, " = io.BytesIO(builtins.bytes(", bytes.to_writer(), "))");
+            w.write(do_io.to_writer());
+        }
+        else {
+            w.writeln(io_, " = io.BytesIO()");
+            w.write(do_io.to_writer());
+            w.writeln(bytes.to_writer(), " = bytearray(", io_, ".getvalue())");
+        }
+        return w;
+    };
+
     config.narrowest_float_bits = 64;
     config.type_cast_custom = [](Context_Expression_TYPE_CAST& ctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
