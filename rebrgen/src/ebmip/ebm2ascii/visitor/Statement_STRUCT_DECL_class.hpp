@@ -60,6 +60,32 @@ DEFINE_VISITOR(Statement_STRUCT_DECL) {
 
     // Extract pass: walk fields into flat list
     FieldExtractor extractor{ctx.visitor};
+    // `x :T(input = data)` (ADR 0070): find x by the read in the range of the bytes
+    if (auto* decode_ref = ctx.struct_decl.decode_fn()) {
+        ExprStringer stringer{ctx.visitor};
+        auto collector = ebmcodegen::util::make_visitor<void>(ctx.visitor)
+                             .name("FromBytesCollector")
+                             .not_before_or_after()
+                             .not_context("Expression")
+                             .not_context("Type")
+                             .on([&](auto&&, Context_Statement_SUB_BYTE_RANGE& sc) -> expected<void> {
+                                 if (sc.sub_byte_range.range_type != ebm::SubByteRangeType::expression) {
+                                     return {};
+                                 }
+                                 MAYBE(bytes, sc.sub_byte_range.expression());
+                                 MAYBE(source, sc.visit<std::string>(stringer, bytes));
+                                 for (auto& stmt : sc.module().module().statements) {
+                                     auto read = stmt.body.read_data();
+                                     if (read && get_id(read->io_ref) == get_id(sc.sub_byte_range.io_ref)) {
+                                         extractor.from_bytes_source[get_id(from_weak(read->field))] = source;
+                                     }
+                                 }
+                                 return {};
+                             })
+                             .on_default_traverse_children()
+                             .build();
+        MAYBE_VOID(_, ctx.visit<void>(collector, *decode_ref));
+    }
     for (auto& field_ref : ctx.struct_decl.fields.container) {
         MAYBE_VOID(_, ctx.visit<void>(extractor, field_ref));
     }
@@ -69,6 +95,7 @@ DEFINE_VISITOR(Statement_STRUCT_DECL) {
         .fields = std::move(extractor.fields),
         .total_bits = extractor.bit_offset,
         .has_variable = extractor.has_variable,
+        .from_bytes = std::move(extractor.from_bytes),
     };
 
     // Collect ASSERT statements from decode_fn, recursing through nested

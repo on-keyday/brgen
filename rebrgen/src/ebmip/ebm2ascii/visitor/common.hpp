@@ -28,6 +28,8 @@ namespace ebm2ascii {
         std::uint64_t total_bits = 0;
         bool has_variable = false;
         std::vector<std::string> constraints;
+        // `x :T(input = data)` (ADR 0070): x takes no bytes of the format itself
+        std::vector<std::string> from_bytes;
     };
 
     // Minimal Expression → string renderer for simple literal / identifier /
@@ -224,11 +226,18 @@ namespace ebm2ascii {
         std::vector<Field> fields;
         std::uint64_t bit_offset = 0;
         bool has_variable = false;
+        // the fields read from the bytes of another field: field id -> that field
+        std::map<std::uint64_t, std::string> from_bytes_source;
+        std::vector<std::string> from_bytes;
 
         expected<void> visit(Context_Statement_FIELD_DECL& ctx) {
             TypeAnalyzer analyzer{ctx.visitor};
             MAYBE(info, ctx.visit<TypeInfo>(analyzer, ctx.field_decl.field_type));
             auto name = ctx.identifier();
+            if (auto found = from_bytes_source.find(get_id(ctx.item_id)); found != from_bytes_source.end()) {
+                from_bytes.push_back(std::format("{} ({}) is read from the bytes of {}", name, info.repr, found->second));
+                return {};
+            }
             Field f{
                 .name = name,
                 .bit_offset = bit_offset,
@@ -427,6 +436,12 @@ namespace ebm2ascii {
                 out += std::format("  - {}\n", c);
             }
         }
+        if (!d.from_bytes.empty()) {
+            out += "\nRead from the bytes of another field:\n";
+            for (const auto& c : d.from_bytes) {
+                out += std::format("  - {}\n", c);
+            }
+        }
 
         return out;
     }
@@ -457,6 +472,12 @@ namespace ebm2ascii {
             out += "\n**Constraints:**\n";
             for (const auto& c : d.constraints) {
                 out += std::format("- `{}`\n", c);
+            }
+        }
+        if (!d.from_bytes.empty()) {
+            out += "\n**Read from the bytes of another field:**\n";
+            for (const auto& c : d.from_bytes) {
+                out += std::format("- {}\n", c);
             }
         }
         return out;
