@@ -441,6 +441,29 @@ DEFINE_VISITOR(entry_before) {
         return std::format("{0} != nullptr && *{0} != nullptr", getter);
     };
 
+    // `x :T(input = data)` (ADR 0070)
+    config.sub_byte_range_bytes_wrapper = [](Context_Statement_SUB_BYTE_RANGE& ctx, std::string io_, Result bytes, Result do_io) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        CodeWriter w;
+        w.writeln("{");
+        {
+            auto scope = w.indent_scope();
+            if (ctx.sub_byte_range.stream_type == ebm::StreamType::INPUT) {
+                w.writeln("const auto& _sub_src = ", bytes.to_writer(), ";");
+                w.writeln("::futils::binary::reader ", io_, "{::futils::view::rvec(_sub_src.data(), _sub_src.size())};");
+                w.write(do_io.to_writer());
+            }
+            else {
+                w.writeln("std::string _sub_buf;");
+                w.writeln("::futils::binary::writer ", io_, "{::futils::binary::resizable_buffer_writer<std::string>(), &_sub_buf, _sub_buf};");
+                w.write(do_io.to_writer());
+                w.writeln(bytes.to_writer(), ".assign(_sub_buf.begin(), _sub_buf.end());");
+            }
+        }
+        w.writeln("}");
+        return w;
+    };
+
     // INIT_CHECK: C++ unions don't have tags, so union_init checks are no-ops.
     // For recursive struct init, check for nullptr and allocate.
     config.init_check_visitor = [](Context_Statement_INIT_CHECK& ctx) -> expected<Result> {
