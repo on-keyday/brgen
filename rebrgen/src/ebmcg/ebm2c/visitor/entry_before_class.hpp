@@ -19,6 +19,7 @@
 #include "ebm/extended_binary_module.hpp"
 DEFINE_VISITOR(entry_before) {
     using namespace CODEGEN_NAMESPACE;
+    ctx.config().array_type_has_length = true;
     // IS_PRESENT: a getter gives a null value when the property is not there
     ctx.config().getter_presence_test = " != NULL";
     ctx.config().recursive_getter_presence_test = [](const std::string& getter) {

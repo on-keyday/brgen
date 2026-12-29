@@ -104,6 +104,7 @@ namespace ebm2rust {
 DEFINE_VISITOR(entry_before) {
     MAYBE_VOID(names, ebmcodegen::util::check_member_names(ctx, ebmcodegen::util::MemberFieldNames::separate));
     auto& config = ctx.config();
+    config.array_type_has_length = true;
     // IS_PRESENT: a getter gives None when the property is not there
     ctx.config().getter_presence_test = ".is_some()";
     ctx.config().recursive_getter_presence_test = [](const std::string& getter) {

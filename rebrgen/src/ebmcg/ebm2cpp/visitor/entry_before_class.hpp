@@ -47,6 +47,7 @@ DEFINE_VISITOR(entry_before) {
     MAYBE_VOID(names, check_member_names(ctx, MemberFieldNames::shared_with_accessors));
     using OutputPhase = std::remove_reference_t<decltype(ctx.config())>::OutputPhase;
     auto& config = ctx.config();
+    config.array_type_has_length = true;
 
     // C++ type naming: std::uint8_t, std::int32_t, etc.
     config.int_prefix = "std::int";

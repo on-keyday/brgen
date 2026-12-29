@@ -19,6 +19,7 @@
 #include "ebm/extended_binary_module.hpp"
 DEFINE_VISITOR(entry_before) {
     using namespace CODEGEN_NAMESPACE;
+    ctx.config().array_type_has_length = true;
     /*here to write the hook*/
     ctx.config().uint_prefix = "bit<";
     ctx.config().uint_suffix = ">";

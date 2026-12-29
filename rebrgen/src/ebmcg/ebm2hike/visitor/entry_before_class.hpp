@@ -98,6 +98,7 @@ namespace ebm2hike {
 DEFINE_VISITOR(entry_before) {
     using namespace CODEGEN_NAMESPACE;
     auto& config = ctx.config();
+    config.array_type_has_length = true;
     // An index of a type narrower than int gives LLVM IR with a type error: hikec takes the
     // type of the index for the type of the offset.
     ctx.config().index_access_custom = [](Context_Expression_INDEX_ACCESS& ictx) -> expected<Result> {
