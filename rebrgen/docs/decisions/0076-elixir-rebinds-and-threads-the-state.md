@@ -89,6 +89,10 @@ Elixir の値は書き換えられない。EBM の代入、loop の中の更新�
   まとめてから出すので、最初はそのまま mask と shift で読む。pattern にするのは後で、速さを測ってから。
 - `%Format{}` をそのまま作ってよい、という意味ではない。入れ子の format の初期値が要る物は `new/0` が作る
   (struct の既定値は compile の時に決まり、互いを含む format では作れないため)。
+  そう作った値の中の struct は `nil` で、`encode` は `:value`、`set_` と `fn` は同じ内容の例外、getter は `nil` になる。
+  使う struct は関数の引数の pattern (`%{head: %{}} = this`) で先に調べる。配列の要素と枝の中の struct は、
+  使う所で調べる (`Runtime.there`)。`BadMapError` を rescue する形は、生成器の誤りまで値の誤りに見せるので採らない。
+  調べる費用は測れなかった (2 万個の struct の配列、struct 2 つの struct、DNS の問い合わせの encode。9 回の中央値の差が 3% 以内)。
 - `Error` を呼ぶ側が rescue しなくてよいのは `decode` `encode` `encode_to_iodata` だけ。getter と、.bgn に
   書かれた関数は `Error` を投げる事がある。
 - encode が渡された値を変える、という意味ではない。encode の中の代入 (`input = data` の data と長さ) は書く byte 列

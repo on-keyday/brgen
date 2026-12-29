@@ -464,6 +464,124 @@ namespace CODEGEN_NAMESPACE {
         return base;
     }
 
+    // A struct that is a field of another one, and not in an array, an arm of a union or an optional value:
+    // `this.head`, with the keys {"head"}
+    struct NestedStruct {
+        std::vector<std::string> keys;
+        std::string path;
+        bool operator<(const NestedStruct& o) const {
+            return keys < o.keys;
+        }
+    };
+
+    // The first key of the chain `.a.b` at the front of text, if it is a struct in decl
+    expected<std::optional<std::pair<NestedStruct, ebm::StatementRef>>> nested_struct(auto&& ctx, ebm::StatementRef format, std::string_view& text) {
+        std::optional<std::pair<NestedStruct, ebm::StatementRef>> found;
+        if (!text.starts_with(".")) {
+            return found;
+        }
+        size_t end = 1;
+        while (end < text.size() && code::is_name_char(text[end])) {
+            end++;
+        }
+        const auto name = text.substr(1, end - 1);
+        text.remove_prefix(end);
+        MAYBE(decl, ctx.template get_field<"struct_decl">(format));
+        MAYBE_VOID(ok, handle_fields(ctx, decl.fields, true, [&](ebm::StatementRef ref, const ebm::Statement& stmt) -> expected<void> {
+                       auto field = stmt.body.field_decl();
+                       if (!field || field->is_state_variable() || std::string_view(ctx.identifier(ref)) != name || !ctx.is(ebm::TypeKind::STRUCT, field->field_type)) {
+                           return {};
+                       }
+                       MAYBE(type, ctx.get(field->field_type));
+                       MAYBE(path, error_path(ctx, ref));
+                       found.emplace(NestedStruct{.keys = {std::string(name)}, .path = std::move(path)}, from_weak(*type.body.id()));
+                       return {};
+                   }));
+        return found;
+    }
+
+    // The structs in a parameter that the code of a function uses. They are checked before it runs, by the
+    // pattern of the parameter, so that the code can use them as they are.
+    expected<std::set<NestedStruct>> nested_structs_in(auto&& ctx, const std::string& param, ebm::StatementRef format, std::string_view text) {
+        std::set<NestedStruct> all;
+        for (size_t at = text.find(param + "."); at != text.npos; at = text.find(param + ".", at + 1)) {
+            if (at > 0 && (code::is_name_char(text[at - 1]) || text[at - 1] == '.')) {
+                continue;
+            }
+            auto rest = text.substr(at + param.size());
+            auto holder = format;
+            std::vector<std::string> keys;
+            while (true) {
+                MAYBE(next, nested_struct(ctx, holder, rest));
+                if (!next) {
+                    break;
+                }
+                keys.push_back(next->first.keys[0]);
+                all.insert({keys, next->first.path});
+                holder = next->second;
+            }
+        }
+        return all;
+    }
+
+    // `%{head: %{}, deep: %{inner: %{}}}` of the keys, which are in order
+    inline std::string nested_pattern(const std::set<NestedStruct>& structs, const std::vector<std::string>& under = {}) {
+        std::vector<std::string> keys;
+        for (auto& s : structs) {
+            if (s.keys.size() == under.size() + 1 && std::ranges::equal(under, std::span(s.keys).first(under.size()))) {
+                keys.push_back(std::format("{}: {}", s.keys.back(), nested_pattern(structs, s.keys)));
+            }
+        }
+        return "%{" + code::join(keys, ", ") + "}";
+    }
+
+    // A struct that the pattern of the function does not check: an element of an array or a struct in an arm
+    expected<std::string> struct_there(auto&& ctx, ebm::ExpressionRef place, std::string text) {
+        auto& config = ctx.config();
+        if (!config.checks_structs || std::ranges::all_of(text, code::is_name_char)) {
+            return text;
+        }
+        for (auto& [param, format] : config.struct_params) {
+            if (!text.starts_with(param + ".")) {
+                continue;
+            }
+            auto rest = std::string_view(text).substr(param.size());
+            auto holder = format;
+            while (!rest.empty()) {
+                MAYBE(next, nested_struct(ctx, holder, rest));
+                if (!next) {
+                    break;
+                }
+                if (rest.empty()) {
+                    return text;
+                }
+                holder = next->second;
+            }
+        }
+        std::string path = config.function_path;
+        for (auto expr = ctx.get(place); expr;) {
+            if (auto arg = expr->body.as_arg()) {
+                expr = ctx.get(arg->target_expr);
+            }
+            else if (expr->body.kind == ebm::ExpressionKind::INDEX_ACCESS) {
+                expr = ctx.get(*expr->body.base());
+            }
+            else if (expr->body.kind == ebm::ExpressionKind::TYPE_CAST) {
+                expr = ctx.get(expr->body.type_cast_desc()->source_expr);
+            }
+            else {
+                auto named = expr->body.kind == ebm::ExpressionKind::MEMBER_ACCESS ? ctx.get(*expr->body.member()) : expr;
+                auto id = named ? named->body.id() : nullptr;
+                if (id && ctx.template get_field<"field_decl">(from_weak(*id))) {
+                    MAYBE(field_path, error_path(ctx, from_weak(*id)));
+                    path = std::move(field_path);
+                }
+                break;
+            }
+        }
+        return std::format("Runtime.there({}, {})", text, elixir_string(path));
+    }
+
     // `place = value`
     expected<void> store(auto&& ctx, ebm::ExpressionRef place, Expr value) {
         auto& flow = *ctx.config().flow;
@@ -691,6 +809,10 @@ namespace CODEGEN_NAMESPACE {
             }
             else {
                 MAYBE(base, visit_text(ctx, receiver));
+                if (decl.kind == ebm::FunctionKind::ENCODE) {
+                    MAYBE(there, struct_there(ctx, receiver, std::move(base)));
+                    base = std::move(there);
+                }
                 args.push_back(std::move(base));
             }
         }
