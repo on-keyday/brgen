@@ -99,6 +99,12 @@ namespace CODEGEN_NAMESPACE {
         }
     }
 
+    // The name of a variable. Two declarations that look the same are one statement: only the alias
+    // tells which of the two an expression means.
+    void set_local_name(auto&& ctx, ebm::StatementRef ref, const std::string& name) {
+        ctx.module().directly_map_statement_identifier(ref, std::string(name));
+    }
+
     std::uint64_t canonical_id(auto&& ctx, ebm::StatementRef ref) {
         auto stmt = ctx.get(ref);
         return get_id(stmt ? stmt->id : ref);
@@ -372,6 +378,17 @@ namespace CODEGEN_NAMESPACE {
         return package;
     }
 
+    // An array of values of a format in that format: its type is not complete there, so the elements
+    // are in a vector, which the decoder gives its length
+    ebmgen::expected<bool> is_recursive_array(auto&& ctx, const ValueType& array) {
+        if (array.type_kind != ebm::TypeKind::ARRAY) {
+            return false;
+        }
+        MAYBE(type, ctx.get(array.type));
+        MAYBE(element, ctx.get(*type.body.element_type()));
+        return element.body.kind == ebm::TypeKind::RECURSIVE_STRUCT;
+    }
+
     // A record with a discriminant that says which of the types it holds
     ebmgen::expected<std::string> union_type(auto&& ctx, ebm::TypeRef ref, const ebm::VariantDesc& desc, ebm::WeakStatementRef related_field = {}) {
         auto& config = ctx.config();
@@ -476,6 +493,11 @@ namespace CODEGEN_NAMESPACE {
                 MAYBE(element, type.body.element_type());
                 MAYBE(length, type.body.length());
                 MAYBE(element_name, ada_type(ctx, element));
+                MAYBE(recursive, is_recursive_array(ctx, value));
+                if (recursive) {
+                    MAYBE(package, vector_package(ctx, element));
+                    return package + ".Vector";
+                }
                 const auto key = std::format("array of {} {}", length.value(), element_name);
                 if (auto it = config.made_types.find(key); it != config.made_types.end()) {
                     return it->second;
@@ -698,6 +720,10 @@ namespace CODEGEN_NAMESPACE {
         MAYBE(type, value_type(ctx, ref));
         MAYBE(scalar, component_default(ctx, type));
         MAYBE(name, ada_type(ctx, ref));
+        MAYBE(recursive, is_recursive_array(ctx, type));
+        if (recursive) {
+            return name.substr(0, name.rfind('.')) + ".Empty";
+        }
         if (type.type_kind == ebm::TypeKind::ARRAY) {
             return std::format("{}'{}", name, scalar.empty() ? "(others => <>)" : scalar.substr(4));
         }
@@ -732,7 +758,8 @@ namespace CODEGEN_NAMESPACE {
         MAYBE(base_type_ref, effective_type(ctx, base));
         MAYBE(value, value_type(ctx, base_type_ref));
         MAYBE(type, ctx.get(value.type));
-        if (type.body.kind != ebm::TypeKind::VECTOR) {
+        MAYBE(recursive, is_recursive_array(ctx, value));
+        if (type.body.kind != ebm::TypeKind::VECTOR && !recursive) {
             return std::nullopt;
         }
         MAYBE(element, type.body.element_type());
@@ -784,9 +811,105 @@ namespace CODEGEN_NAMESPACE {
         return package && value.kind != ValueKind::other;
     }
 
+    // The field in a branch that the target is or is a part of: the outermost one
+    ebmgen::expected<std::optional<ebm::ExpressionRef>> property_of_place(auto&& ctx, ebm::ExpressionRef ref_) {
+        MAYBE(ref, referred(ctx, ref_));
+        MAYBE(expr, ctx.get(ref));
+        if (expr.body.kind == ebm::ExpressionKind::MEMBER_ACCESS) {
+            if (ctx.template get_field<"member.body.id.property_decl">(ref) && !ctx.config().taken_out.contains(get_id(ref))) {
+                return std::optional(ref);
+            }
+            return property_of_place(ctx, *expr.body.base());
+        }
+        if (expr.body.kind == ebm::ExpressionKind::INDEX_ACCESS) {
+            return property_of_place(ctx, *expr.body.base());
+        }
+        return std::nullopt;
+    }
+
+    ebmgen::expected<CodeWriter> assign(auto&& ctx, ebm::ExpressionRef target_, const std::string& value);
+
+    // A getter gives a copy: it is changed in a variable, which goes back through the setter
+    ebmgen::expected<CodeWriter> assign_in_property(auto&& ctx, ebm::ExpressionRef target, ebm::ExpressionRef access, const std::string& value) {
+        auto& config = ctx.config();
+        MAYBE(property, ctx.template get_field<"member.body.id.property_decl">(access));
+        if (is_nil(property.setter_function.id)) {
+            return ebmgen::unexpect_error("an assignment to a field in a branch without a setter");
+        }
+        return in_block(ctx, [&]() -> ebmgen::expected<CodeWriter> {
+            CodeWriter w;
+            MAYBE(expr, ctx.get(access));
+            MAYBE(base, expr.body.base());
+            std::string changed = value;
+            if (get_id(target) != get_id(access)) {
+                MAYBE(type, ada_type(ctx, expr.body.type));
+                MAYBE(getter, ctx.visit(access));
+                changed = new_local(ctx, "Changed");
+                MAYBE_VOID(declared, declare_local(ctx, std::format("{} : {} := {};", changed, type, getter.to_string())));
+                config.taken_out[get_id(access)] = changed;
+                auto store = assign(ctx, target, value);
+                config.taken_out.erase(get_id(access));
+                MAYBE(stored, std::move(store));
+                w.write(stored);
+            }
+            // the setter of a field in a branch of a field in a branch
+            MAYBE(outer, property_of_place(ctx, base));
+            std::string self = "Self";
+            std::string whole;
+            if (!is_inner_anon_property(property)) {
+                MAYBE(place, ctx.visit(base));
+                self = place.to_string();
+                if (outer) {
+                    MAYBE(base_type_ref, ctx.template get_field<"type">(base));
+                    MAYBE(base_type, ada_type(ctx, base_type_ref));
+                    whole = new_local(ctx, "Whole");
+                    MAYBE_VOID(declared, declare_local(ctx, std::format("{} : {} := {};", whole, base_type, self)));
+                    self = whole;
+                }
+            }
+            MAYBE(setter, ctx.template get_field<"func_decl">(property.setter_function.id));
+            std::string args = self;
+            for (auto& ref : setter.params.container) {
+                MAYBE(param, ctx.template get_field<"param_decl">(ref));
+                if (!param.is_state_variable()) {
+                    args += ", " + no_paren(changed);
+                    continue;
+                }
+                const auto raw = raw_name(ctx, ref);
+                auto it = config.fn.state.find(raw);
+                if (it == config.fn.state.end()) {
+                    return ebmgen::unexpect_error("the state variable {} is not given to this function", raw);
+                }
+                args += ", " + it->second;
+            }
+            const auto done = new_local(ctx, "Done_1");
+            MAYBE_VOID(declared, declare_local(ctx, done + " : Boolean;"));
+            w.writeln(ctx.identifier(property.setter_function.id), " (", args, ", ", done, ");");
+            if (config.fn.mode == FnMode::setter) {
+                w.writeln("if not ", done, " then");
+                w.indent_writeln("Done := False;");
+                w.indent_writeln("return;");
+                w.writeln("end if;");
+            }
+            else {
+                MAYBE(fail, fail_if(ctx, "not " + done, "a field in a branch that is not selected is assigned"));
+                w.write(fail);
+            }
+            if (!whole.empty()) {
+                MAYBE(store, assign(ctx, base, whole));
+                w.write(store);
+            }
+            return w;
+        });
+    }
+
     // target := value, which is of the type of the target
     ebmgen::expected<CodeWriter> assign(auto&& ctx, ebm::ExpressionRef target_, const std::string& value) {
         MAYBE(target, referred(ctx, target_));
+        MAYBE(property, property_of_place(ctx, target));
+        if (property) {
+            return assign_in_property(ctx, target, *property, value);
+        }
         CodeWriter w;
         MAYBE(expr, ctx.get(target));
         if (expr.body.kind == ebm::ExpressionKind::INDEX_ACCESS) {
@@ -847,6 +970,13 @@ namespace CODEGEN_NAMESPACE {
     }
 
     std::string continue_label(auto&& ctx, ebm::StatementRef loop) {
+        while (true) {
+            auto lowered = ctx.template get_field<"loop.lowered_statement">(loop);
+            if (!lowered || is_nil(lowered->id)) {
+                break;
+            }
+            loop = lowered->id;
+        }
         return std::format("Continue_{}", canonical_id(ctx, loop));
     }
 

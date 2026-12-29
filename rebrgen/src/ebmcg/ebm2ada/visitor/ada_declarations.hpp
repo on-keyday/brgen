@@ -132,6 +132,7 @@ namespace CODEGEN_NAMESPACE {
         for (auto& ref : config.structs) {
             MAYBE(decl, ctx.template get_field<"struct_decl">(ref));
             std::unordered_set<std::string> used;
+            std::unordered_set<std::uint64_t> named_fields;
             MAYBE_VOID(named, handle_fields(ctx, decl.fields, true, [&](ebm::StatementRef field_ref, auto& stmt) -> ebmgen::expected<void> {
                        auto field_ = stmt.body.field_decl();
                        if (!field_) {
@@ -144,7 +145,13 @@ namespace CODEGEN_NAMESPACE {
                            }
                            name = ada_unique(ada_case(name), [&](const std::string& n) { return used.contains(n); });
                            used.insert(ada_lower(name));
-                           set_ada_name(ctx, field_ref, name);
+                           if (named_fields.insert(canonical_id(ctx, field_ref)).second) {
+                               set_ada_name(ctx, field_ref, name);
+                           }
+                           else {
+                               // one statement stands for two fields that are the same: by the alias
+                               ctx.module().directly_map_statement_identifier(field_ref, std::string(name));
+                           }
                            return {};
                        }));
         }
@@ -176,6 +183,8 @@ procedure Append (V : in out Vector; Value : {0});
 procedure Clear (V : in out Vector);
 --  V holds Value and nothing else
 procedure Set (V : in out Vector; Value : {0});
+--  V holds this many elements, new ones
+procedure Reset (V : in out Vector; Length : Bgn.U64);
 --  V holds one element: that of before, or a new one
 procedure Fill (V : in out Vector);
 )",
@@ -249,6 +258,14 @@ begin
     Append (V, Value);
     Free (Old);
 end Set;
+
+procedure Reset (V : in out Vector; Length : Bgn.U64) is
+begin
+    Finalize (V);
+    for I in 1 .. Length loop
+        Append (V, {0}'(others => <>));
+    end loop;
+end Reset;
 
 procedure Fill (V : in out Vector) is
 begin
@@ -349,7 +366,15 @@ is (Length (Left) = Length (Right)
         w.writeln("type ", name, " is new ", base, ";");
         for (auto& member : decl.members.container) {
             MAYBE(value, enum_member_value(ctx, member));
-            w.writeln(ctx.identifier(member), " : constant ", name, " := ", value, ";");
+            if (!is_literal_text(value)) {
+                MAYBE(member_decl, ctx.template get_field<"enum_member_decl">(member));
+                MAYBE(from, effective_type(ctx, member_decl.value));
+                if (!is_nil(decl.base_type) && !ctx.is(ebm::TypeKind::ENUM, from)) {
+                    MAYBE(converted, convert(ctx, value, from, decl.base_type));
+                    value = converted;
+                }
+            }
+            w.writeln(ctx.identifier(member), " : constant ", name, " := ", is_literal_text(value) ? std::string(value) : std::format("{} ({})", name, no_paren(value)), ";");
         }
         w.writeln();
         return {};
@@ -364,7 +389,8 @@ is (Length (Left) = Length (Right)
 
     // Names the parameters, and says how they are passed. copies: declarations of the variables for the
     // parameters that the body changes.
-    ebmgen::expected<Profile> profile_of(auto&& ctx, const ebm::FunctionDecl& fn, std::vector<std::string>& copies) {
+    // function: it gives a value, so it leaves the state variables as they are
+    ebmgen::expected<Profile> profile_of(auto&& ctx, const ebm::FunctionDecl& fn, bool function, std::vector<std::string>& copies) {
         auto& config = ctx.config();
         Profile r;
         auto add = [&](const std::string& name, std::string_view mode, const std::string& type) {
@@ -407,7 +433,7 @@ is (Length (Left) = Length (Right)
             if (state) {
                 config.fn.state[raw] = name;
             }
-            add(name, state && (param.is_mutated() || param.is_runtime_state()) ? "in out " : "", type_name);
+            add(name, state && (param.is_mutated() || param.is_runtime_state() || !function) ? "in out " : "", type_name);
             if (!state && param.is_mutated() && !is_setter_func(fn.kind)) {
                 const auto copy = new_local(ctx, name + "_Copy");
                 copies.push_back(std::format("{} : {} := {};", copy, type_name, name));
@@ -430,12 +456,13 @@ is (Length (Left) = Length (Right)
         config.fn.return_type = fn.return_type;
         config.fn.what = raw_name(ctx, ctx.item_id);
         std::vector<std::string> copies;
-        MAYBE(profile, profile_of(ctx, fn, copies));
+        MAYBE(return_type, ada_type(ctx, fn.return_type));
+        const bool function = mode == FnMode::has || mode == FnMode::get || (mode == FnMode::plain && !return_type.empty());
+        MAYBE(profile, profile_of(ctx, fn, function, copies));
         std::string name = ctx.identifier();
         if (mode == FnMode::has) {
             name = config.has_names[canonical_id(ctx, ctx.item_id)];
         }
-        MAYBE(return_type, ada_type(ctx, fn.return_type));
         const auto all = [&](std::string_view more) {
             return profile.params.empty() || more.empty() ? profile.params + std::string(more) : profile.params + "; " + std::string(more);
         };

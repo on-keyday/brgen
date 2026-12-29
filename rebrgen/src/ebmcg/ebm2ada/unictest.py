@@ -147,7 +147,11 @@ def main():
 
     cmd = [exe.as_posix(), format_name, input_file, output_file]
     print(f"\nRunning: {' '.join(cmd)}", flush=True)
-    proc = sp.run(cmd, capture_output=True, text=True, errors="replace")
+    try:
+        proc = sp.run(cmd, capture_output=True, text=True, errors="replace", timeout=60)
+    except sp.TimeoutExpired:
+        unictest_report.fail("run", "the program does not end", code=1)
+        sys.exit(1)
     if proc.stdout:
         print("--- stdout ---")
         print(proc.stdout)

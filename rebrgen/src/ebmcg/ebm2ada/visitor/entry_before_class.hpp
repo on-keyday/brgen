@@ -486,6 +486,9 @@ DEFINE_VISITOR(entry_before) {
             MAYBE(member, ctx.identifier(ctx.member));
             return Result(std::string(member));
         }
+        if (auto it = ctx.config().taken_out.find(get_id(ctx.item_id)); it != ctx.config().taken_out.end()) {
+            return Result(it->second);
+        }
         MAYBE(id, ctx.get_field<"member.body.id">(ctx.item_id));
         MAYBE(member, ctx.get(id));
         if (auto property = member.body.property_decl()) {
@@ -697,7 +700,7 @@ DEFINE_VISITOR(entry_before) {
         const auto name = new_local(ctx, ada_case(raw_name(ctx, ctx.item_id), "Tmp"));
         MAYBE_VOID(declared, declare_local(ctx, std::format("{} : {}{};", name, type, init)));
         ctx.config().fn.state.try_emplace(raw_name(ctx, ctx.item_id), name);
-        set_ada_name(ctx, ctx.item_id, name);
+        set_local_name(ctx, ctx.item_id, name);
         if (!value.empty() && value != init.substr(init.empty() ? 0 : 4)) {
             w.writeln(name, " := ", no_paren(std::move(value)), ";");
         }
@@ -940,6 +943,18 @@ DEFINE_VISITOR(entry_before) {
         if (io_data.attribute.is_peek() && (io_data.lowered_statement() || !is_bytes_type(ctx, io_data.data_type))) {
             return unexpect_error("peek is supported only for a byte array of fixed size");
         }
+        MAYBE(recursive, is_recursive_array(ctx, {.type = io_data.data_type, .type_kind = *ctx.get_kind(io_data.data_type)}));
+        if (recursive) {
+            MAYBE(array, ctx.get(io_data.data_type));
+            MAYBE(length, array.body.length());
+            MAYBE(package, vector_package(ctx, *array.body.element_type()));
+            MAYBE(target, ctx.visit(io_data.target));
+            MAYBE(elements, ctx.visit(io_data.lowered_statement()->io_statement.id));
+            CodeWriter w;
+            w.writeln(package, ".Reset (", target.to_writer(), ", ", std::to_string(length.value()), ");");
+            w.write(elements.to_writer());
+            return w;
+        }
         if (is_bytes_type(ctx, io_data.data_type) || !whole_bytes_lowering(io_data.lowered_statement())) {
             return pass;
         }
@@ -1025,6 +1040,19 @@ DEFINE_VISITOR(entry_before) {
     config.write_data_custom = [](Context_Statement_WRITE_DATA& ctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         auto& io_data = ctx.write_data;
+        MAYBE(recursive, is_recursive_array(ctx, {.type = io_data.data_type, .type_kind = *ctx.get_kind(io_data.data_type)}));
+        if (recursive) {
+            MAYBE(array, ctx.get(io_data.data_type));
+            MAYBE(length, array.body.length());
+            MAYBE(package, vector_package(ctx, *array.body.element_type()));
+            MAYBE(target, ctx.visit(io_data.target));
+            MAYBE(elements, ctx.visit(io_data.lowered_statement()->io_statement.id));
+            CodeWriter w;
+            MAYBE(check, fail_if(ctx, std::format("{}.Length ({}) /= {}", package, target.to_string(), length.value()), "array length mismatch"));
+            w.write(check);
+            w.write(elements.to_writer());
+            return w;
+        }
         if (is_bytes_type(ctx, io_data.data_type) || !whole_bytes_lowering(io_data.lowered_statement())) {
             return pass;
         }

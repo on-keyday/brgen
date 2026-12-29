@@ -721,6 +721,11 @@ is
                V.Count := I + 1;
             end loop;
          end if;
+      exception
+         when others =>
+            --  nothing finalizes an object whose Adjust fails
+            Finalize (V);
+            raise;
       end Adjust;
 
       procedure Finalize (V : in out Vector) is
