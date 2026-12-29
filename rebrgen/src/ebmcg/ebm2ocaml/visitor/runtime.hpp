@@ -183,6 +183,34 @@ namespace CODEGEN_NAMESPACE {
       Stdlib.Error { e with kind; needed = 0 }
 
   (* The bytes of a range of a known length are there: an end inside it is wrong data *)
+  (* an array that a loop appends to grows twice at a time, and is cut to its length after the loop *)
+  type 'a grow = { mutable items : 'a array; mutable n : int }
+  let grow_of (a : 'a array) : 'a grow = { items = a; n = Stdlib.Array.length a }
+  let grow_add (g : 'a grow) (v : 'a) : unit =
+    if g.n = Stdlib.Array.length g.items then begin
+      let items = Stdlib.Array.make (Stdlib.max 8 (2 * g.n)) v in
+      Stdlib.Array.blit g.items 0 items 0 g.n;
+      g.items <- items
+    end;
+    Stdlib.Array.unsafe_set g.items g.n v;
+    g.n <- g.n + 1
+  let grow_close (g : 'a grow) : 'a array =
+    if g.n = Stdlib.Array.length g.items then g.items else Stdlib.Array.sub g.items 0 g.n
+  let bytes_of_buffer (b : Stdlib.Buffer.t) : bytes = Stdlib.Buffer.to_bytes b
+  let add_byte (b : Stdlib.Buffer.t) (v : int) : unit = Stdlib.Buffer.add_uint8 b (v land 0xff)
+  let append_byte (a : bytes) (v : int) : bytes = Stdlib.Bytes.cat a (Stdlib.Bytes.make 1 (Stdlib.Char.unsafe_chr (v land 0xff)))
+  let append (a : 'a array) (v : 'a) : 'a array = Stdlib.Array.append a [| v |]
+
+  let u64_to_float (v : int64) : float =
+    if Stdlib.Int64.compare v 0L >= 0 then Stdlib.Int64.to_float v
+    else
+      (* halved with the low bit kept, so that it rounds once *)
+      let h = Stdlib.Int64.logor (Stdlib.Int64.shift_right_logical v 1) (Stdlib.Int64.logand v 1L) in
+      Stdlib.Int64.to_float h *. 2.0
+
+  let unwrap (path : string) (v : 'a option) : 'a =
+    match v with Some v -> v | None -> fail `Invalid path "the value is not there"
+
   let within (f : unit -> 'a) : 'a =
     match f () with
     | v -> v

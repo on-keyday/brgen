@@ -10,6 +10,10 @@ namespace CODEGEN_NAMESPACE {
     // all formats
     template <typename Ctx>
     std::string function_value_name(Ctx& ctx, ebm::StatementRef fn_ref) {
+        auto& c = ctx.config();
+        if (auto found = c.ocaml_function_names.find(get_id(fn_ref)); found != c.ocaml_function_names.end()) {
+            return found->second;
+        }
         auto decl = ctx.template get_field<"func_decl">(fn_ref);
         std::string name(ctx.identifier(fn_ref));
         if (decl) {
@@ -17,10 +21,15 @@ namespace CODEGEN_NAMESPACE {
                 name = "set_" + name;
             }
             if (!is_nil(decl->parent_format)) {
-                return format_value_name(ctx, from_weak(decl->parent_format)) + "__" + name;
+                name = format_value_name(ctx, from_weak(decl->parent_format)) + "__" + name;
             }
         }
-        return name;
+        auto unique = name;
+        for (int i = 2; !c.used_ocaml_function_names.insert(unique).second; i++) {
+            unique = std::format("{}_{}", name, i);
+        }
+        c.ocaml_function_names[get_id(fn_ref)] = unique;
+        return unique;
     }
 
     // The field `name` of a value of the format that declares it
@@ -29,6 +38,21 @@ namespace CODEGEN_NAMESPACE {
         auto decl = ctx.template get_field<"field_decl">(field_ref);
         std::string mod = decl ? type_module(ctx, from_weak(decl->parent_struct)) : std::string("?");
         return std::format("{}.{}.{}", base, mod, ctx.identifier(field_ref));
+    }
+
+    // The value of a member of a union field, as the format of the member: the field holds it
+    template <typename Ctx>
+    expected<std::string> arm_or_value(Ctx& ctx, ebm::ExpressionRef base, ebm::StatementRef member_struct) {
+        MAYBE(base_expr, ctx.get(base));
+        MAYBE(base_code, ctx.visit(base));
+        if (!ctx.is(ebm::TypeKind::STRUCT_UNION, base_expr.body.type)) {
+            return base_code.to_string();
+        }
+        MAYBE(type, ctx.get(base_expr.body.type));
+        MAYBE(desc, type.body.struct_union_desc());
+        MAYBE(name, union_type_name(ctx, base_expr.body.type));
+        MAYBE(path, error_path(ctx, from_weak(desc.related_field)));
+        return std::format("(match {} with Bgn_t.{}.{} v -> v | _ -> Bgn.fail `Invalid {} \"the union holds another case\")", base_code.to_string(), name, ctx.identifier(member_struct), ocaml_string_literal(path));
     }
 
     // The loop that is written for a loop: the last of its lowered statements
@@ -86,8 +110,8 @@ namespace CODEGEN_NAMESPACE {
                 if (!field) {
                     return unexpect_error("ebm2ocaml: an assignment to a member that is not a field");
                 }
-                MAYBE(base_code, ctx.visit(base));
-                w.writeln(field_of(ctx, base_code.to_string(), from_weak(member_id)), " <- ", value, ";");
+                MAYBE(base_code, arm_or_value(ctx, base, from_weak(field->parent_struct)));
+                w.writeln(field_of(ctx, base_code, from_weak(member_id)), " <- ", value, ";");
                 return w;
             }
             case ebm::ExpressionKind::INDEX_ACCESS: {
@@ -119,6 +143,18 @@ namespace CODEGEN_NAMESPACE {
         }
         if (from == Num::int64 && to == Num::int_) {
             return std::format("(Stdlib.Int64.to_int {})", v);
+        }
+        return v;
+    }
+
+    // The value of an expression as a value of the type it is put in (an integer that the two
+    // types hold in different ways)
+    template <typename Ctx>
+    expected<std::string> held_as(Ctx& ctx, ebm::ExpressionRef value, ebm::TypeRef to, std::string v) {
+        MAYBE(from_num, num_of_expr(ctx, value));
+        MAYBE(to_num, num_of(ctx, to));
+        if ((from_num == Num::int_ || from_num == Num::int64) && (to_num == Num::int_ || to_num == Num::int64)) {
+            return convert_num(from_num, to_num, std::move(v));
         }
         return v;
     }

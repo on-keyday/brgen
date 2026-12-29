@@ -1,21 +1,16 @@
 #!/usr/bin/env python3
 # Install toolchain/system dependencies for ebm2ocaml unictest.
 # Invoked by CI before running unictest for this runner.
-#
-# Pick one (or combine) as needed:
-#   - mise:   write mise.toml next to this file, then
-#             subprocess.check_call(["mise", "install"], cwd=HERE)
-#   - apt:    subprocess.check_call(["sudo", "apt-get", "install", "-y", "<pkg>"])
-#   - curl:   download a release tarball and extract
-#
-# Replace the placeholder body when real dependencies appear.
-import pathlib
-
-HERE = pathlib.Path(__file__).parent
+# unictest.py compiles with `ocamlfind ocamlopt` and the standard library only (ADR 0077).
+import shutil
+import subprocess
 
 
 def main() -> None:
-    print("dependency setup not implemented for ebm2ocaml")
+    if not shutil.which("ocamlfind") or not shutil.which("ocamlopt"):
+        subprocess.check_call(["sudo", "apt-get", "update"])
+        subprocess.check_call(["sudo", "apt-get", "install", "-y", "ocaml-nox", "ocaml-findlib"])
+    subprocess.check_call(["ocamlfind", "ocamlopt", "-version"])
 
 
 if __name__ == "__main__":

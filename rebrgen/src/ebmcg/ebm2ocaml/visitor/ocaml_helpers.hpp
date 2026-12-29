@@ -85,6 +85,28 @@ namespace CODEGEN_NAMESPACE {
         other,
     };
 
+    // The type that holds a union of values: its common type, or the type that all its members
+    // are written as (arrays of one element type with different lengths)
+    template <typename Ctx>
+    expected<std::optional<ebm::TypeRef>> variant_held_type(Ctx& ctx, const ebm::VariantDesc& desc) {
+        if (!is_nil(desc.common_type)) {
+            return desc.common_type;
+        }
+        if (desc.members.container.empty()) {
+            return std::nullopt;
+        }
+        std::optional<std::string> written;
+        for (auto& m : desc.members.container) {
+            MAYBE(t, ctx.visit(m));
+            auto text = t.to_string();
+            if (written && *written != text) {
+                return std::nullopt;
+            }
+            written = std::move(text);
+        }
+        return desc.members.container[0];
+    }
+
     template <typename Ctx>
     expected<Num> num_of(Ctx& ctx, ebm::TypeRef type_ref) {
         if (is_nil(type_ref)) {
@@ -111,8 +133,11 @@ namespace CODEGEN_NAMESPACE {
             case ebm::TypeKind::BOOL:
                 return Num::bool_;
             case ebm::TypeKind::VARIANT: {
-                if (auto desc = type.body.variant_desc(); desc && !is_nil(desc->common_type)) {
-                    return num_of(ctx, desc->common_type);
+                if (auto desc = type.body.variant_desc()) {
+                    MAYBE(held, variant_held_type(ctx, *desc));
+                    if (held) {
+                        return num_of(ctx, *held);
+                    }
                 }
                 return Num::other;
             }
@@ -151,7 +176,7 @@ namespace CODEGEN_NAMESPACE {
             }
             return int_bits(ctx, base);
         }
-        if (type.body.kind == ebm::TypeKind::INT || type.body.kind == ebm::TypeKind::UINT) {
+        if (type.body.kind == ebm::TypeKind::INT || type.body.kind == ebm::TypeKind::UINT || type.body.kind == ebm::TypeKind::FLOAT) {
             MAYBE(size, type.body.size());
             return size.value();
         }

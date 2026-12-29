@@ -33,3 +33,7 @@ std::string return_type = "unit";
 // the loops that have a break or a continue, by the id of the loop that is written
 std::unordered_set<std::uint64_t> loops_with_break;
 std::unordered_set<std::uint64_t> loops_with_continue;
+// the names of the functions, by the id of the function; two functions never have one name
+std::unordered_map<std::uint64_t, std::string> ocaml_function_names;
+std::unordered_set<std::string> used_ocaml_function_names;
+std::unordered_set<std::uint64_t> written_functions;

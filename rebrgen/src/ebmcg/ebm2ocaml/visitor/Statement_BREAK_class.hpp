@@ -26,6 +26,6 @@ DEFINE_VISITOR(Statement_BREAK) {
     // OCaml has no break: the loop is in a `try` that catches Break_<id>
     MAYBE(loop, written_loop(ctx, from_weak(ctx.break_.related_statement)));
     ctx.config().loops_with_break.insert(get_id(loop));
-    return CODELINE("raise_notrace Break_", std::to_string(get_id(loop)), ";");
+    return CODELINE("(raise_notrace Break_", std::to_string(get_id(loop)), " : unit);");
 }
 

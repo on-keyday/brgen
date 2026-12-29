@@ -92,6 +92,14 @@ namespace CODEGEN_NAMESPACE {
         }
     }
 
+    // The path of an error of a union field (ADR 0074)
+    template <typename Ctx>
+    expected<std::string> union_path(Ctx& ctx, ebm::TypeRef union_ref) {
+        MAYBE(type, ctx.get(union_ref));
+        MAYBE(desc, type.body.struct_union_desc());
+        return error_path(ctx, from_weak(desc.related_field));
+    }
+
     template <class Config>
     void set_statements(Config& config) {
         config.param_visitor = [](Context_Statement_PARAMETER_DECL& ctx, Result type) -> expected<Result> {
@@ -102,6 +110,9 @@ namespace CODEGEN_NAMESPACE {
         config.function_decl_custom = [](Context_Statement_FUNCTION_DECL& ctx) -> expected<Result> {
             using namespace CODEGEN_NAMESPACE;
             auto& c = ctx.config();
+            if (!c.written_functions.insert(get_id(ctx.item_id)).second) {
+                return Result{};
+            }
             const auto name = function_value_name(ctx, ctx.item_id);
             std::string params;
             if (!is_nil(ctx.func_decl.parent_format)) {
@@ -123,23 +134,33 @@ namespace CODEGEN_NAMESPACE {
                 }
             }
             // the return at the end of the body is its value
+            // (a statement is shared by every place that has the same one, so the tail return is
+            // known by the visit of it, not by its id)
             c.tail_return = 0;
-            if (auto block = ctx.template get_field<"block">(ctx.func_decl.body); block && !block->container.empty()) {
-                auto last = block->container.back();
-                if (ctx.get_kind(last) == ebm::StatementKind::RETURN) {
-                    c.tail_return = get_id(last);
-                }
-            }
             c.return_raised = false;
             c.return_type = ret;
-            MAYBE(body, ctx.visit(ctx.func_decl.body));
             CodeWriter inner;
-            inner.write(body.to_writer());
+            bool has_tail = false;
+            if (auto block = ctx.template get_field<"block">(ctx.func_decl.body); block && !block->container.empty()) {
+                auto& items = block->container;
+                for (size_t i = 0; i < items.size(); i++) {
+                    const bool last = i + 1 == items.size() && ctx.get_kind(items[i]) == ebm::StatementKind::RETURN;
+                    c.tail_return = last ? 1 : 0;
+                    MAYBE(item, ctx.visit(items[i]));
+                    c.tail_return = 0;
+                    inner.write(item.to_writer());
+                    has_tail = last;
+                }
+            }
+            else if (!is_nil(ctx.func_decl.body)) {
+                MAYBE(body, ctx.visit(ctx.func_decl.body));
+                inner.write(body.to_writer());
+            }
             const bool unit = ret == "unit";
             if (unit) {
                 inner.writeln("()");
             }
-            else if (c.tail_return == 0) {
+            else if (!has_tail) {
                 MAYBE(path, error_path(ctx, ctx.item_id));
                 inner.writeln("Bgn.fail `Unsupported ", ocaml_string_literal(path), " \"the function ends without a value\"");
             }
@@ -161,13 +182,18 @@ namespace CODEGEN_NAMESPACE {
                 }
             }
             c.function_decls.push_back(trim_newline(w.to_string()));
+            // the function that gives the state variables their first values and calls this one
+            if (auto wrapper = ctx.func_decl.wrapper_function(); wrapper && !is_nil(*wrapper)) {
+                MAYBE(_, ctx.visit(*wrapper));
+            }
             return Result{};
         };
 
         config.return_visitor = [](Context_Statement_RETURN& ctx) -> expected<Result> {
             using namespace CODEGEN_NAMESPACE;
             auto& c = ctx.config();
-            const bool tail = get_id(ctx.item_id) == c.tail_return;
+            const bool tail = c.tail_return == 1;
+            c.tail_return = 0;
             const bool unit = c.return_type == "unit";
             CodeWriter w;
             std::optional<std::string> value;
@@ -188,7 +214,7 @@ namespace CODEGEN_NAMESPACE {
                 }
                 if (!tail) {
                     c.return_raised = true;
-                    w.writeln("raise_notrace Return;");
+                    w.writeln("(raise_notrace Return : unit);");
                 }
                 return w;
             }
@@ -200,7 +226,7 @@ namespace CODEGEN_NAMESPACE {
                 return w;
             }
             c.return_raised = true;
-            w.writeln("raise_notrace (Return ", *value, ");");
+            w.writeln("(raise_notrace (Return ", atom(*value), ") : unit);");
             return w;
         };
 
@@ -219,7 +245,8 @@ namespace CODEGEN_NAMESPACE {
                 MAYBE(v, ctx.visit(ctx.var_decl.initial_value));
                 MAYBE(got, ctx.get_writer());
                 w.merge(std::move(got.get()));
-                init = tidy_condition_brace(v.to_string());
+                MAYBE(held, held_as(ctx, ctx.var_decl.initial_value, ctx.var_decl.var_type, tidy_condition_brace(v.to_string())));
+                init = std::move(held);
             }
             else {
                 MAYBE(d, as_DEFAULT_VALUE(ctx, ctx.var_decl.var_type));
@@ -259,7 +286,9 @@ namespace CODEGEN_NAMESPACE {
             MAYBE(value, ctx.visit(ctx.value));
             MAYBE(got, ctx.get_writer());
             w.write(std::move(got.get()));
-            MAYBE(assign, ocaml_assign(ctx, ctx.target, tidy_condition_brace(value.to_string())));
+            MAYBE(target_expr, ctx.get(ctx.target));
+            MAYBE(held, held_as(ctx, ctx.value, target_expr.body.type, tidy_condition_brace(value.to_string())));
+            MAYBE(assign, ocaml_assign(ctx, ctx.target, std::move(held)));
             w.write(assign);
             return w;
         };
@@ -294,6 +323,44 @@ namespace CODEGEN_NAMESPACE {
             out.write_unformatted(code);
             out.writeln(";");
             return out;
+        };
+
+        // a loop that appends to an array grows a buffer, and the array is made of it after the loop
+        using AppendBuffer = typename std::remove_cvref_t<decltype(config)>::AppendBuffer;
+        config.append_buffer_spelling = typename std::remove_cvref_t<decltype(config)>::AppendBufferSpelling{
+            .is_needed = [](Context_Statement_LOOP_STATEMENT&, ebm::TypeRef) { return true; },
+            .open = [](Context_Statement_LOOP_STATEMENT& ctx, const AppendBuffer& buffer) -> expected<Result> {
+                MAYBE(target_expr, ctx.get(buffer.target));
+                MAYBE(target, ctx.visit(buffer.target));
+                if (is_bytes_type(ctx, target_expr.body.type)) {
+                    return CODELINE("let ", buffer.name, " : Stdlib.Buffer.t = Stdlib.Buffer.create 16 in Stdlib.Buffer.add_bytes ", buffer.name, " ", atom(target.to_string()), ";");
+                }
+                return CODELINE("let ", buffer.name, " = Bgn.grow_of ", atom(target.to_string()), " in");
+            },
+            .append = [](Context_Statement_APPEND& ctx, const AppendBuffer& buffer) -> expected<Result> {
+                MAYBE(target_expr, ctx.get(buffer.target));
+                MAYBE(value, ctx.visit(ctx.value));
+                if (is_bytes_type(ctx, target_expr.body.type)) {
+                    return CODELINE("Bgn.add_byte ", buffer.name, " ", atom(value.to_string()), ";");
+                }
+                return CODELINE("Bgn.grow_add ", buffer.name, " ", atom(value.to_string()), ";");
+            },
+            .close = [](Context_Statement_LOOP_STATEMENT& ctx, const AppendBuffer& buffer) -> expected<Result> {
+                MAYBE(target_expr, ctx.get(buffer.target));
+                const bool bytes = is_bytes_type(ctx, target_expr.body.type).has_value();
+                MAYBE(assign, ocaml_assign(ctx, buffer.target, std::string(bytes ? "(Bgn.bytes_of_buffer " : "(Bgn.grow_close ") + buffer.name + ")"));
+                return Result(std::move(assign));
+            },
+        };
+        // an append that is not in such a loop makes a new array
+        config.append_visitor = [](Context_Statement_APPEND& ctx) -> expected<Result> {
+            using namespace CODEGEN_NAMESPACE;
+            MAYBE(target_expr, ctx.get(ctx.target));
+            MAYBE(target, ctx.visit(ctx.target));
+            MAYBE(value, ctx.visit(ctx.value));
+            const char* fn = is_bytes_type(ctx, target_expr.body.type) ? "Bgn.append_byte " : "Bgn.append ";
+            MAYBE(assign, ocaml_assign(ctx, ctx.target, std::string("(") + fn + atom(target.to_string()) + " " + atom(value.to_string()) + ")"));
+            return Result(std::move(assign));
         };
 
         config.loop_statement_custom = [](Context_Statement_LOOP_STATEMENT& ctx) -> expected<Result> {
@@ -377,7 +444,40 @@ namespace CODEGEN_NAMESPACE {
                 ctx.init_check.init_check_type == ebm::InitCheckType::field_init_decode) {
                 return Result{};
             }
-            return unexpect_error("ebm2ocaml: INIT_CHECK {} is not supported yet", to_string(ctx.init_check.init_check_type));
+            // the member of a union field: the field holds the constructor of the member, or it is
+            // given one (decode, a setter), or it fails (encode), or the getter gives None
+            MAYBE(target_expr, ctx.get(ctx.init_check.target_field));
+            MAYBE(expect_expr, ctx.get(ctx.init_check.expect_value));
+            if (!ctx.is(ebm::TypeKind::STRUCT_UNION, target_expr.body.type)) {
+                return unexpect_error("ebm2ocaml: INIT_CHECK of a field that is not a union of formats");
+            }
+            MAYBE(constructor, union_constructor(ctx, target_expr.body.type, expect_expr.body.type));
+            MAYBE(field, ctx.visit(ctx.init_check.target_field));
+            std::string otherwise;
+            switch (ctx.init_check.init_check_type) {
+                case ebm::InitCheckType::union_get:
+                    if (ctx.config().return_type == "unit") {
+                        return unexpect_error("ebm2ocaml: a getter that gives nothing");
+                    }
+                    ctx.config().return_raised = true;
+                    otherwise = "raise_notrace (Return None)";
+                    break;
+                case ebm::InitCheckType::union_init_encode: {
+                    MAYBE(path, union_path(ctx, target_expr.body.type));
+                    otherwise = std::format("Bgn.throw `Value {} \"the union holds another case than its condition chooses\"", ocaml_string_literal(path));
+                    break;
+                }
+                default: {
+                    MAYBE(value, ctx.visit(ctx.init_check.expect_value));
+                    MAYBE(assign, ocaml_assign(ctx, ctx.init_check.target_field, std::format("({} {})", constructor, atom(value.to_string()))));
+                    otherwise = trim_newline(assign.to_string());
+                    if (otherwise.ends_with(";")) {
+                        otherwise.pop_back();
+                    }
+                    break;
+                }
+            }
+            return CODELINE("(match ", field.to_writer(), " with ", constructor, " _ -> () | _ -> ", otherwise, ");");
         };
 
         // ENCODE_INT_RANGE (ADR 0051): an int of fewer than 63 bits holds values out of the range;

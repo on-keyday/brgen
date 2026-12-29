@@ -99,6 +99,10 @@ namespace CODEGEN_NAMESPACE {
             if (!is_nil(ctx.variant_desc.common_type)) {
                 return pass;
             }
+            MAYBE(held, variant_held_type(ctx, ctx.variant_desc));
+            if (held) {
+                return ctx.visit(*held);
+            }
             return unexpect_error("ebm2ocaml: a union of values that are not formats and have no common type is not supported");
         };
 
@@ -129,8 +133,11 @@ namespace CODEGEN_NAMESPACE {
                     return Result("Bgn_t." + name + ".Unset");
                 }
                 case ebm::TypeKind::VARIANT:
-                    if (auto desc = type.body.variant_desc(); desc && !is_nil(desc->common_type)) {
-                        return as_DEFAULT_VALUE(ctx, desc->common_type);
+                    if (auto desc = type.body.variant_desc()) {
+                        MAYBE(held, variant_held_type(ctx, *desc));
+                        if (held) {
+                            return as_DEFAULT_VALUE(ctx, *held);
+                        }
                     }
                     return unexpect_error("ebm2ocaml: the default value of a union without a common type");
                 case ebm::TypeKind::ARRAY: {

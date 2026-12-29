@@ -26,6 +26,6 @@ DEFINE_VISITOR(Statement_CONTINUE) {
     // OCaml has no continue: the body of the loop is in a `try` that catches Continue_<id>
     MAYBE(loop, written_loop(ctx, from_weak(ctx.continue_.related_statement)));
     ctx.config().loops_with_continue.insert(get_id(loop));
-    return CODELINE("raise_notrace Continue_", std::to_string(get_id(loop)), ";");
+    return CODELINE("(raise_notrace Continue_", std::to_string(get_id(loop)), " : unit);");
 }
 
