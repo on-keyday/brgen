@@ -364,8 +364,9 @@ DEFINE_VISITOR(entry_before) {
         using namespace CODEGEN_NAMESPACE;
         MAYBE(value, bctx.visit(unwrap.value));
         MAYBE(index, variant_member_index(bctx, unwrap.variant, unwrap.member));
+        MAYBE(enum_name, ebm2rust::variant_enum_name(bctx, unwrap.variant));
         CodeWriter w;
-        w.writeln("if !matches!(", value.to_writer(), std::format(", Variant{}::V{}(_)) {{", get_id(unwrap.variant), index));
+        w.writeln("if !matches!(", value.to_writer(), std::format(", {}::V{}(_)) {{", enum_name, index));
         w.indent_writeln("return ", bctx.config().setter_status_failure, ";");
         w.writeln("}");
         return w;
@@ -716,9 +717,9 @@ DEFINE_VISITOR(entry_before) {
         return cctx.visit(cctx.composite_field_decl.fields);
     };
     // For pure VARIANT types (= union with no common_type), declare a Rust enum
-    // so the name referenced in function signatures (e.g. Option<Variant43>)
+    // so the name referenced in function signatures (e.g. Option<EthernetFrameData>)
     // actually resolves. Without this hook the default visitor returns just
-    // "Variant{id}" and the type is never defined → "cannot find type" errors.
+    // the name and the type is never defined → "cannot find type" errors.
     config.variant_type_custom = [](Context_Type_VARIANT& vctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         // A VARIANT carrying a common_type is the union's *value view* (the arm
@@ -732,7 +733,7 @@ DEFINE_VISITOR(entry_before) {
         if (!is_nil(vctx.variant_desc.common_type)) {
             return pass;
         }
-        auto enum_name = vctx.config().variant_prefix + std::format("{}", get_id(vctx.item_id));
+        MAYBE(enum_name, ebm2rust::variant_enum_name(vctx, vctx.item_id));
         const bool zero_copy = vctx.flags().zero_copy;
         const std::string lifetime = zero_copy ? "<'a>" : "";
         if (vctx.config().declared_variants.contains(vctx.item_id)) {
@@ -774,6 +775,11 @@ DEFINE_VISITOR(entry_before) {
         impl_w.writeln("}");
         vctx.config().decl_toplevel.push_back(std::move(w));
         vctx.config().decl_toplevel.push_back(std::move(impl_w));
+        if (auto names = vctx.config().variant_names.find(get_id(vctx.item_id)); names != vctx.config().variant_names.end()) {
+            for (auto& alias : names->second.aliases) {
+                vctx.config().decl_toplevel.push_back(CODELINE("pub type ", alias, lifetime, " = ", enum_name, lifetime, ";"));
+            }
+        }
         return Result(enum_name + lifetime);
     };
     // `conf ::= llama2_state.conf` moved a struct out of the state (E0507)

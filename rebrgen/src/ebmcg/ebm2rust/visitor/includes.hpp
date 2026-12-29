@@ -564,4 +564,113 @@ impl<T: std::io::BufRead + std::io::Seek + ?Sized> BrgenBufReadSeek for T {}
 )");
         }
     }
+
+    // `ether_type2` -> `EtherType2`, `fragOffset` -> `FragOffset`
+    inline std::string pascal_case(std::string_view name) {
+        std::string out;
+        bool upper = true;
+        for (const char c : name) {
+            if (c == '_') {
+                upper = true;
+                continue;
+            }
+            out += upper && 'a' <= c && c <= 'z' ? static_cast<char>(c - 'a' + 'A') : c;
+            upper = false;
+        }
+        return out;
+    }
+
+    // Names the enums that the getters and setters of the fields with a type per branch show:
+    // the format and the field, `EthernetFrameData` (ADR 0044). The number of a type changes with
+    // any edit of the .bgn, so it is no name to write in a program.
+    inline auto name_variant_enums(auto&& ctx) -> ebmgen::expected<void> {
+        auto& config = ctx.config();
+        if (config.variant_names_filled) {
+            return {};
+        }
+        config.variant_names_filled = true;
+        std::map<std::string, std::string> taken{{"Error", "the type of the errors"}};
+        for (auto& stmt : ctx.module().module().statements) {
+            const auto* name = stmt.body.struct_decl() ? &stmt.body.struct_decl()->name : stmt.body.enum_decl() ? &stmt.body.enum_decl()->name
+                                                                                                                  : nullptr;
+            if (name && !is_nil(*name)) {
+                auto ident = ctx.identifier(stmt.id);
+                taken.try_emplace(ident, std::format("the type {}", ident));
+            }
+        }
+        // The formats and their fields in the order of the .bgn: the first field gives the name
+        std::vector<ebm::StatementRef> formats;
+        auto collect = [&](auto&& self, const ebm::Block& block) -> void {
+            for (auto& ref : block.container) {
+                if (const auto* decl = ctx.template get_field<"struct_decl">(ref)) {
+                    formats.push_back(ref);
+                    if (const auto* nested = decl->nested_types()) {
+                        self(self, *nested);
+                    }
+                }
+            }
+        };
+        for (auto& stmt : ctx.module().module().statements) {
+            if (const auto* program = stmt.body.kind == ebm::StatementKind::PROGRAM_DECL ? stmt.body.block() : nullptr) {
+                collect(collect, *program);
+            }
+        }
+        std::vector<ebm::StatementRef> properties;
+        for (auto& format : formats) {
+            if (const auto* block = ctx.template get_field<"struct_decl.properties">(format)) {
+                properties.insert(properties.end(), block->container.begin(), block->container.end());
+            }
+        }
+        for (auto& ref : properties) {
+            const auto* prop = ctx.template get_field<"property_decl">(ref);
+            if (!prop || is_nil(prop->name) || is_nil(prop->parent_format)) {
+                continue;
+            }
+            // A struct without a name in a branch has getters of its own, `Struct666_data`: what only
+            // they show has no place that a name could be made of.
+            if (get_id(prop->parent_struct) != get_id(prop->parent_format)) {
+                continue;
+            }
+            const auto* variant = ctx.template get_field<"variant_desc">(prop->property_type);
+            if (ctx.get_kind(prop->property_type) != ebm::TypeKind::VARIANT || !variant || !is_nil(variant->common_type)) {
+                continue;
+            }
+            const auto* format_name = ctx.template get_field<"struct_decl.name">(from_weak(prop->parent_format));
+            if (!format_name || is_nil(*format_name)) {
+                continue;  // no name of the .bgn to build on
+            }
+            MAYBE(field, ctx.get(prop->name));
+            std::string_view field_name = field.body.data;
+            if (field_name.starts_with("r#")) {  // a field with the name of a keyword
+                field_name.remove_prefix(2);
+            }
+            auto name = ctx.identifier(from_weak(prop->parent_format)) + pascal_case(field_name);
+            const auto place = std::format("the field {}.{}", ctx.identifier(from_weak(prop->parent_format)), field_name);
+            if (taken.contains(name)) {
+                const auto first = name;
+                name += "Value";
+                if (taken.contains(name)) {
+                    return ebmgen::unexpect_error("no name for the enum of {}: {} is {}, and {} is {}; rename one of them in the .bgn", place, first, taken[first], name, taken[name]);
+                }
+            }
+            taken.emplace(name, "the enum of " + place);
+            auto& names = config.variant_names[get_id(prop->property_type)];
+            if (names.name.empty()) {
+                names.name = std::move(name);
+            }
+            else {
+                names.aliases.push_back(std::move(name));
+            }
+        }
+        return {};
+    }
+
+    // The enum of a VARIANT without a common type, without the lifetime
+    inline auto variant_enum_name(auto&& ctx, ebm::TypeRef variant) -> ebmgen::expected<std::string> {
+        MAYBE_VOID(named, name_variant_enums(ctx));
+        if (auto it = ctx.config().variant_names.find(get_id(variant)); it != ctx.config().variant_names.end()) {
+            return it->second.name;
+        }
+        return std::format("{}{}", ctx.config().variant_prefix, get_id(variant));
+    }
 }  // namespace ebm2rust

@@ -1,0 +1,50 @@
+# The enums behind fields with a type per branch, in Rust: named after the format and the field.
+config.export("One", "Two", "Taken", "TakenBody", "Nested")
+
+format Left:
+    a :u8
+
+format Right:
+    a :u16
+    b :u16
+
+# two fields and two formats share one type: the first field gives the name
+format One:
+    kind :u8
+    match kind:
+        1 => first_part :Left
+        2 => first_part :Right
+    match kind:
+        1 => secondPart :Left
+        2 => secondPart :Right
+
+format Two:
+    kind :u8
+    match kind:
+        1 => type :Left
+        2 => type :Right
+
+# TakenBody is a format
+format TakenBody:
+    a :u8
+
+format Taken:
+    kind :u8
+    match kind:
+        1 => body :TakenBody
+        2 => body :Right
+
+# the branches of a branch
+format Nested:
+    kind :u8
+    match kind:
+        1 => data :Left
+        2 => data :u16
+        3..9 :
+            match kind:
+                3 => data :Left
+                4 => data :Right
+        .. :
+            match kind:
+                10 => data :Right
+                11 => data :TakenBody

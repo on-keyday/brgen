@@ -49,3 +49,23 @@ encode/decode」だけにする。
 - そのため ebm2csharp では、この型の class だけを public にする。variant の arm は internal のまま。
 - 名前 (tmpN) は番号なので安定しない。生成 code のその class に、そのことを 1 行の comment で書く。番号の安定化は別の議題で扱う。
 - 同じ制約を持つ言語は今は無いので、C# 限定とする。
+
+## 枝ごとに型の違う field の型の名前 (Rust、2026-12-26 承認、2026-12-29 実装)
+
+利用者が書く必要のある型には、番号でなく、形式と場所から名前を付ける。
+
+枝ごとに型の違う field (`match kind: 1 => data :A, 2 => data :B`) は、Rust では getter と setter に
+enum が出る。その名前は `Variant73` のような番号で、.bgn の離れた所を直すだけで変わった。
+
+- 名前は `<format の名前><field の名前>`。field の名前は `_` を除いて PascalCase にする
+  (`EthernetFrame` の `data` → `EthernetFrameData`)。
+- 枝の型の並びが同じ field は 1 つの enum を共有する。.bgn で最初の field が enum の名前になり、
+  他の field の名前は `pub type` の別名になる。型を分けると、field の間で値を渡せなくなる。
+- 名前がもう使われていれば `Value` を付ける (`LCPDataValue`)。それも使われていれば、生成器は field と
+  2 つの名前を挙げて止まる。番号を足して避ける事はしない。番号は離れた変更で動くため。
+- 枝 `V0`、`V1` は変えない。その field の枝の順だけで決まる。
+- 対象は、format 自身の getter と setter に出る enum だけ。union の入れ物 (`tmp264: Variant148`) と、
+  枝の中の名前の無い struct の getter (`Struct666_data`) にだけ出る enum は、番号のまま。
+
+ebm2rattle は同じ hook を使うので同じ名前になる。試験は `test/branch_type_names` と、`test/refused` の
+`branch_type_name_taken`。
