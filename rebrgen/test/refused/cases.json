@@ -541,7 +541,6 @@
         "name": "input_from_bytes_generator",
         "source": "cases/input_from_bytes_generator.bgn",
         "tool": [
-            "ebm2llvm",
             "ebm2p4",
             "ebm2wuffs",
             "ebm2z3"
