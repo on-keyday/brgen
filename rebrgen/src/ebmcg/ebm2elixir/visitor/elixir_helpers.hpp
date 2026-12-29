@@ -176,11 +176,23 @@ namespace CODEGEN_NAMESPACE {
         MAYBE(text, error_text(ctx, report));
         const auto kind = kind_atom(report.kind, ctx.config().fail_kind);
         MAYBE(path, error_path(ctx, from_weak(report.related_field)));
+        // a SHORT_INPUT can say how many bytes are missing and how many are left
+        std::string place;
+        const auto& arguments = report.arguments.container;
+        if (report.kind == ebm::ErrorKind::SHORT_INPUT && !arguments.empty()) {
+            if (arguments.size() != 2) {
+                return unexpect_error("ebm2elixir: a report of SHORT_INPUT has {} arguments, not the missing and the left bytes", arguments.size());
+            }
+            MAYBE(missing, ctx.visit(arguments[0]));
+            MAYBE(left, ctx.visit(arguments[1]));
+            place = std::format(", offset: {{:left, {}}}, needed: {}", left.to_string(), missing.to_string());
+        }
         if (path.empty()) {
-            return std::format("Runtime.fail({}, {})", kind, elixir_string(text));
+            return place.empty() ? std::format("Runtime.fail({}, {})", kind, elixir_string(text))
+                                 : std::format("Runtime.fail({}, \"\", {}{})", kind, elixir_string(text), place);
         }
         // the runtime puts them together again
-        return std::format("Runtime.fail({}, {}, {})", kind, elixir_string(path), elixir_string(text.substr(path.size() + 2)));
+        return std::format("Runtime.fail({}, {}, {}{})", kind, elixir_string(path), elixir_string(text.substr(path.size() + 2)), place);
     }
 
     // The path of the error of a read or a write, as a string of Elixir
