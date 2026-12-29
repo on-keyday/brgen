@@ -57,7 +57,9 @@ fn try_input(trace: bool, name: String, data: &[u8], offset: usize) {
 
 fn wrong_inputs(data: &[u8], trace: bool) {
     let mut count = 0;
-    let step = data.len() / 256 + 1;
+    // at most 256 positions, and fewer in a big file: each one decodes it again, 9 times in all
+    let positions = (8_000_000 / (data.len() + 1)).clamp(4, 256);
+    let step = data.len() / positions + 1;
     for len in (0..data.len()).step_by(step) {
         try_input(trace, format!("the first {} bytes", len), &data[..len], 0);
         count += 1;

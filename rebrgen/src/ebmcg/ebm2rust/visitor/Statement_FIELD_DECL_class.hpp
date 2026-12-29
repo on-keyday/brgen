@@ -82,22 +82,7 @@ DEFINE_VISITOR(Statement_FIELD_DECL) {
             int j = 0;
             for (auto& member_type_ref : members.variant_desc.members.container) {
                 MAYBE(type, ctx.visit(member_type_ref));
-                auto arm = std::string("V") + std::to_string(j);
-                auto arm_lower = std::string("v") + std::to_string(j);
-                impl_w.writeln("#[inline(always)]");
-                impl_w.writeln("fn get_", arm_lower, "(&self) -> &", type.to_writer(), " {");
-                {
-                    auto s = impl_w.indent_scope();
-                    impl_w.writeln("if let Self::", arm, "(x) = self { x } else { unreachable!() }");
-                }
-                impl_w.writeln("}");
-                impl_w.writeln("#[inline(always)]");
-                impl_w.writeln("fn get_mut_", arm_lower, "(&mut self) -> &mut ", type.to_writer(), " {");
-                {
-                    auto s = impl_w.indent_scope();
-                    impl_w.writeln("if let Self::", arm, "(x) = self { x } else { unreachable!() }");
-                }
-                impl_w.writeln("}");
+                ebm2rust::write_arm_getters(ctx, impl_w, type.to_writer(), j);
                 j++;
             }
         }

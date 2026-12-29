@@ -489,7 +489,7 @@ DEFINE_VISITOR(entry_before) {
                         if (auto arm_type = get_struct_union_member_from_field(actx, from_weak(mid))) {
                             MAYBE(base_expr, actx.get(*base_ref));
                             MAYBE(variant_index, get_struct_union_index(actx, base_expr.body.type, *arm_type));
-                            base_str += ".get_mut_v" + std::to_string(variant_index) + "()";
+                            base_str = ebm2rust::arm_getter(actx, base_str, true, variant_index);
                         }
                         MAYBE(member_ident, actx.identifier(*member_p));
                         // Mirror the `r#` strip the wrapper applies before the
@@ -665,22 +665,7 @@ DEFINE_VISITOR(entry_before) {
             int j = 0;
             for (auto& member_type_ref : vctx.variant_desc.members.container) {
                 MAYBE(type, vctx.visit(member_type_ref));
-                auto arm = std::string("V") + std::to_string(j);
-                auto arm_lower = std::string("v") + std::to_string(j);
-                impl_w.writeln("#[inline(always)]");
-                impl_w.writeln("fn get_", arm_lower, "(&self) -> &", type.to_writer(), " {");
-                {
-                    auto s = impl_w.indent_scope();
-                    impl_w.writeln("if let Self::", arm, "(x) = self { x } else { unreachable!() }");
-                }
-                impl_w.writeln("}");
-                impl_w.writeln("#[inline(always)]");
-                impl_w.writeln("fn get_mut_", arm_lower, "(&mut self) -> &mut ", type.to_writer(), " {");
-                {
-                    auto s = impl_w.indent_scope();
-                    impl_w.writeln("if let Self::", arm, "(x) = self { x } else { unreachable!() }");
-                }
-                impl_w.writeln("}");
+                ebm2rust::write_arm_getters(vctx, impl_w, type.to_writer(), j);
                 j++;
             }
         }
