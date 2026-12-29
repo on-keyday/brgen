@@ -1,0 +1,28 @@
+# Objects made by hand and encoded: what an encode of `x :T(input = data)` does to data and n
+input.endian = config.endian.big
+
+format Rest:
+    r :[..]u8
+
+# n and data are made again from x
+format P:
+    n :u8
+    data :[n]u8
+    x :Rest(input = data)
+    tail :u8
+
+# a length of a fixed size: x must write 2 bytes
+format F:
+    data :[2]u8
+    x :u16(input = data)
+
+# x writes 2 bytes, which never fit
+format G:
+    data :[3]u8
+    x :u16(input = data)
+
+# a length the encode does not set
+format E:
+    n :u8
+    data :[n * 2]u8
+    x :u16(input = data)
