@@ -124,7 +124,7 @@ offset (`at offset 13`) と値 (`(prefix = 1)`、`4 does not fit`) は、まだ�
 
 - 「足りない」の定めは下の「範囲の中の不足は…」の節。Go の読む所は常に「足りない」を作り (`short_input_kind`、ebm2go の includes.hpp)、範囲の境目でその中から返った error を変える:
   - 型の method `BgnInvalidIfShort() bool`: 「足りない」を「誤り」にし、包んだ `io.ErrUnexpectedEOF` を外す (文、道、offset は残る。変えた後は `errors.Is(err, io.ErrUnexpectedEOF)` が偽)。公開の method なので、import した別の package の format の error も `errors.As` で取り出して変えられる。
-  - 範囲の byte そのものが無い error (`subrange(n)` の n byte が無い) は印 (`keep`) を持ち、変わらない。`subrange(n, off)` の外れは、file ごとでない helper (`brgenWholeBytes`) が返すので、型でなく `fmt.Errorf("...: %w", io.ErrUnexpectedEOF)` で、境目の変換は効かない (「足りない」のまま)。
+  - 変えるのは、終わりの決まった範囲を出る所だけ (`Statement_SUB_BYTE_RANGE`)。範囲の中の読みを関数 1 つで囲み、そこから返った error に使う。`io.LimitedReader` の範囲は、残り `N` が 0 より大きければ入力の方が先に終わったので、変えない。範囲の byte そのものが無い error は囲みの外にあるので、その範囲では変わらない。それを囲む外側の範囲の終わりも決まっていれば、そこで「誤り」になる。`subrange(n, off)` の外れは、file ごとでない helper (`brgenWholeBytes`) が型の無い `fmt.Errorf("...: %w", io.ErrUnexpectedEOF)` で返すので、どの範囲でも変わらない。入力全体の終わりまでの範囲 (`subrange(.., off)`) の中の「足りない」は、出る所で `wholeInputErrorOfX` に包む。その `BgnInvalidIfShort` は何もしないので、外側の範囲でも変わらない。
   - file ごとの関数: `newErrorOfX` (作る)、`shortOfX` (reader の `io.ErrUnexpectedEOF` を道つきの「足りない」にする。何も読む前の `io.EOF` はそのまま)、`invalidIfShortOfX` (境目で使う `errors.As` + `BgnInvalidIfShort`)。
 - 試験: `test/go_errors/run.py` (CI の checks の generate)。dns、websocket、elf、pcap を 1 つの package に置き、利用者の interface 1 つで種類、道、条件、文、`errors.Is` を見る。
 - 決まった名前の helper (`brgenF16ToFloat32` など) が 2 つの file で重なる今の穴は、この ADR の外だが、同じ工夫 (file ごとの名前) で直せる。
@@ -250,6 +250,7 @@ EBM に足す物:
 |---|---|---|
 | python、ruby、zig | 範囲の reader を別の型にし、不足の error を reader の型で決める | `Exception`、`RuntimeError`、`error.ValidationFailed` |
 | rust、rattle | 範囲の中を closure (async は async block) で受け、境目で種類を変える。async の reader と slice の decode には、error を変えられる reader の型が無い | `DecodeError(場所, InvalidData)`、`ArrayLengthMismatch` |
+| go | 範囲の中を関数で囲み、境目で `BgnInvalidIfShort` を呼ぶ (上の「Go の形」) | `BgnKind()` が `invalid` |
 | wuffs | 読む前に範囲の残りを見る。範囲の外の byte を待って中断しない | `#validation failed` |
 | java | 範囲の中を `try` で受け、境目で種類を変える。通常の道では何もしない | `BgnError.Kind.INVALID` |
 

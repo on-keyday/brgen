@@ -3,13 +3,14 @@
 
 The error of a reader is not one of the data: it comes out of the decode as it is, also when the
 read is one inside of a range. What is read there is only what is at an offset of the whole input
-(at_offset.bgn): the bytes of any other range are read before the decode goes into it.
+(at_offset.bgn): the bytes of any other range are read before the decode goes into it. Go reads
+a range as it comes, so there the reader fails inside of Sub too.
 
 Three readers give some bytes and then fail: with a lost connection, with the error that also means
 a short input, or with neither (the input just ends). In AtIn the failing read is inside of a range,
 in Sub (range.bgn) it is the read of the range itself.
 
-    python test/range_short/failing_reader.py [-l python,ruby,rust,zig]
+    python test/range_short/failing_reader.py [-l python,ruby,rust,zig,go]
 """
 
 import argparse
@@ -179,6 +180,57 @@ pub fn main() void {
 }
 """
 
+GO = """
+package main
+
+import (
+	"errors"
+	"failing/at_offset"
+	"failing/ranges"
+	"fmt"
+	"io"
+	"syscall"
+)
+
+// one byte at a time, then the error
+type failing struct {
+	data []byte
+	err  error
+}
+
+func (f *failing) Read(p []byte) (int, error) {
+	if len(f.data) == 0 {
+		return 0, f.err
+	}
+	n := copy(p[:min(1, len(p))], f.data)
+	f.data = f.data[n:]
+	return n, nil
+}
+
+func say(format, kind string, err error) {
+	text := "wrong"
+	switch {
+	case err == nil:
+		text = "decoded"
+	case errors.Is(err, syscall.ECONNRESET):
+		text = "lost"
+	case errors.Is(err, io.ErrUnexpectedEOF):
+		text = "short"
+	}
+	fmt.Println(format, kind, text)
+}
+
+func main() {
+	for _, c := range []struct {
+		kind string
+		err  error
+	}{{"lost", syscall.ECONNRESET}, {"eof", io.ErrUnexpectedEOF}, {"end", io.EOF}} {
+		say("Sub", c.kind, (&ranges.Sub{}).Read(&failing{[]byte{%SUB%}, c.err}))
+		say("AtIn", c.kind, (&at_offset.AtIn{}).Read(&failing{[]byte{%AT_IN%}, c.err}))
+	}
+}
+"""
+
 WANT = sorted(f"{format} {line}" for format in ("Sub", "AtIn") for line in ("lost lost", "eof short", "end short"))
 
 
@@ -195,12 +247,12 @@ def run(cmd: list, env: dict) -> str:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("-l", "--languages", default="python,ruby,rust,zig")
+    parser.add_argument("-l", "--languages", default="python,ruby,rust,zig,go")
     parser.add_argument("--keep", action="store_true", help="keep the generated code and the programs")
     args = parser.parse_args()
     env = {**os.environ, "LD_LIBRARY_PATH": str(TOOLS) + os.pathsep + os.environ.get("LD_LIBRARY_PATH", "")}
     work = pl.Path(tempfile.mkdtemp(prefix="failing_reader_"))
-    files = {"python": "{}.py", "ruby": "{}_rb.rb", "rust": "{}.rs", "zig": "{}.zig"}
+    files = {"python": "{}.py", "ruby": "{}_rb.rb", "rust": "{}.rs", "zig": "{}.zig", "go": "{}/code.go"}
     listed = lambda h: "[" + ", ".join(str(b) for b in bytes.fromhex(h)) + "]"
     failed = 0
     for source in ("range", "at_offset"):
@@ -208,8 +260,13 @@ def main() -> int:
     for language in args.languages.split(","):
         try:
             for source in ("range", "at_offset"):
-                code = sp.run([str(TOOLS / f"ebm2{language}{EXE}"), "-i", str(work / f"{source}.ebm")], capture_output=True, env=env, check=True).stdout
-                (work / files[language].format(source)).write_bytes(code)
+                target, options = source, []
+                if language == "go":  # a package for each, as both have a Pair; `range` is a keyword
+                    target = {"range": "ranges"}.get(source, source)
+                    options = [f"--package={target}"]
+                    (work / target).mkdir()
+                code = sp.run([str(TOOLS / f"ebm2{language}{EXE}"), "-i", str(work / f"{source}.ebm"), *options], capture_output=True, env=env, check=True).stdout
+                (work / files[language].format(target)).write_bytes(code)
             if language == "python":
                 (work / "main.py").write_text(fill(PYTHON, str))
                 output = run([sys.executable, work / "main.py", work], env)
@@ -220,6 +277,10 @@ def main() -> int:
                 (work / "main.rs").write_text(fill(RUST, listed))
                 run(["rustc", "--edition=2021", work / "main.rs", "-o", work / f"rust{EXE}"], {**env, "GENERATED": work.as_posix()})
                 output = run([work / f"rust{EXE}"], env)
+            elif language == "go":
+                (work / "main.go").write_text(fill(GO, lambda h: listed(h)[1:-1]))
+                (work / "go.mod").write_text("module failing\n\ngo 1.24\n")
+                output = run(["go", "run", "-C", work, "."], env)
             else:
                 (work / "main.zig").write_text(fill(ZIG, lambda h: "[_]u8{" + listed(h)[1:-1] + "}"))
                 run(["zig", "build-exe", work / "main.zig", f"-femit-bin={work / f'zig{EXE}'}", "--cache-dir", work / "cache"], env)

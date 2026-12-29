@@ -324,6 +324,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"io"
 	"math"
 	"os"
 	"path/filepath"
@@ -418,7 +419,7 @@ func main() {
 		inOff = 0
 		rs := RuntimeState{}
 		if err := target.DecodeBitStream(inputData, &inOff, &rs); err != nil {
-			fmt.Fprintf(os.Stderr, "Decode error (bit-stream only): %v\\n", err)
+			fmt.Fprintf(os.Stderr, "Decode error (bit-stream only): %v (more input can help: %v)\\n", err, errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF))
 			os.Exit(10)
 		}
 	} else if err != nil {
@@ -430,7 +431,7 @@ func main() {
 			fmt.Fprintf(os.Stderr, "vslow divergence: byte-IO decode failed (%v) but bit-stream decode succeeded\\n", err)
 			os.Exit(30)
 		}
-		fmt.Fprintf(os.Stderr, "Decode error: %v\\n", err)
+		fmt.Fprintf(os.Stderr, "Decode error: %v (more input can help: %v)\\n", err, errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF))
 		os.Exit(10)
 	}
 
@@ -520,7 +521,9 @@ def default_harness_code(TEST_TARGET_FORMAT, OPTION_SET_NAME, io_pattern, access
 
 import (
 	{"\"bytes\"" if OPTION_SET_NAME == "std-io" else ""}
+	"errors"
 	"fmt"
+	"io"
 	"os"
 )
 
@@ -544,7 +547,7 @@ func main() {{
 	var target {TEST_TARGET_FORMAT}
 	{io_pattern[OPTION_SET_NAME]["decode"]}
 	if err != nil {{
-		fmt.Fprintf(os.Stderr, "Decode error: %v\\n", err)
+		fmt.Fprintf(os.Stderr, "Decode error: %v (more input can help: %v)\\n", err, errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF))
 		os.Exit(10)
 	}}
 

@@ -101,12 +101,14 @@ KINDS = {
     "ebm2rust": RUST,
     "ebm2rattle": (r"EndOfInput\(", r"ArrayLengthMismatch\(|AssertError\("),
     "ebm2zig": (r"error\.EndOfStream", r"error\.ValidationFailed"),
+    "ebm2go": (r"more input can help: true", r"more input can help: false"),
     "ebm2wuffs": (r"unexpected short read", r": validation failed"),
 }
 NOT_SUPPORTED = {"ebm2wuffs": ("from_bytes.bgn", "at_offset.bgn")}
 RUNNERS = [
     "ebm2python", "ebm2ruby", "ebm2zig", "ebm2wuffs:default", "ebm2wuffs:chunked",
     "ebm2rust:std-io", "ebm2rust:zero-copy", "ebm2rust:async", "ebm2rust:async-zero-copy",
+    "ebm2go:std-io", "ebm2go:slice-io", "ebm2go:append-io", "ebm2go:bit-stream",
 ]
 
 

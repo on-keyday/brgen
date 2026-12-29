@@ -36,6 +36,60 @@ DEFINE_VISITOR(Statement_SUB_BYTE_RANGE) {
 
     CodeWriter w;
 
+    // The reads of the range. Where the end of the range is known, too few bytes in it are wrong data
+    // and not a short input (ADR 0074): the error is changed here, where the range is left, as the
+    // decode functions in it are also called for the input as a whole.
+    // `limited`: the range is an io.LimitedReader over the input, which can end first; then bytes of
+    // the range are missing, and the input is short.
+    auto write_reads = [&](CodeWriter& out, bool limited) -> expected<void> {
+        const auto type = go_error_type(ctx);
+        using ebmcodegen::util::RangeEnd;
+        const auto end = ctx.sub_byte_range.stream_type == ebm::StreamType::INPUT ? ebmcodegen::util::range_end(ctx, ctx.sub_byte_range) : RangeEnd::end_of_parent;
+        if (type.empty() || end == RangeEnd::end_of_parent) {
+            MAYBE(do_io, ctx.visit(ctx.sub_byte_range.io_statement));
+            out.write(do_io.to_writer());
+            return {};
+        }
+        const auto outer = std::exchange(ctx.config().eof_leaves_ranges, 0);
+        auto do_io = ctx.visit(ctx.sub_byte_range.io_statement);
+        const auto leaves = std::exchange(ctx.config().eof_leaves_ranges, outer);
+        if (!do_io) {
+            return unexpect_error(std::move(do_io.error()));
+        }
+        const std::string err = std::string(io_) + "Err";
+        out.writeln("if ", err, " := func() error {");
+        {
+            auto scope = out.indent_scope();
+            out.write(do_io->to_writer());
+            out.writeln("return nil");
+        }
+        out.writeln("}(); ", err, " != nil {");
+        {
+            auto scope = out.indent_scope();
+            if (leaves > 0) {
+                ctx.config().imports.insert("io");
+                // the end of the input in front of the element ends the loop around the range
+                out.writeln("if ", err, " == io.EOF {");
+                out.indent_writeln(leaves > 1 ? "return io.EOF" : "break");
+                out.writeln("}");
+                ctx.config().eof_leaves_ranges = std::max(outer, leaves - 1);
+            }
+            if (limited) {
+                out.writeln("if ", io_, ".(*io.LimitedReader).N > 0 {");
+                out.indent_writeln("return ", err);
+                out.writeln("}");
+            }
+            if (end == RangeEnd::end_of_input) {
+                out.writeln("return shortOfWholeInputE", type.substr(1), "(", err, ")");  // no range around it changes this
+            }
+            else {
+                out.writeln("return invalidIfShort", type.substr(std::string_view("error").size()), "(", err, ")");
+            }
+        }
+        out.writeln("}");
+        return {};
+    };
+
     // `x :T(input = data)` (ADR 0070)
     if (ctx.sub_byte_range.range_type == ebm::SubByteRangeType::expression) {
         MAYBE(bytes_ref, ctx.sub_byte_range.expression());
@@ -180,8 +234,7 @@ DEFINE_VISITOR(Statement_SUB_BYTE_RANGE) {
             if (!is_nil(whole_check)) {
                 ctx.config().tail_checks_in_read.insert(get_id(whole_check));
             }
-            MAYBE(do_io, ctx.visit(ctx.sub_byte_range.io_statement));
-            w.write(do_io.to_writer());
+            MAYBE_VOID(reads, write_reads(w, false));
             const auto left = std::string(io_) + (ctx.config().io_strategy.is_std_io() ? ".(*bytes.Reader).Len()" : ".Len()");
             w.writeln("if ", left, " != 0 {");
             w.indent_writeln("return ", go_new_error(ctx, GoErrorArgs{.kind = ebm::ErrorKind::INVALID, .path = range_path, .what = go_text(CODE("fmt.Sprintf(\"input = bytes: %d bytes are left after the field\", ", left, ")"))}));
@@ -198,8 +251,7 @@ DEFINE_VISITOR(Statement_SUB_BYTE_RANGE) {
                 w.writeln(saved, " := *runtimeState");
                 w.writeln("runtimeState.CurrentBit, runtimeState.CurrentByte = 0, 0");
             }
-            MAYBE(do_io, ctx.visit(ctx.sub_byte_range.io_statement));
-            w.write(do_io.to_writer());
+            MAYBE_VOID(reads, write_reads(w, false));
             if (bit_stream) {
                 w.writeln("runtimeState.CurrentBit, runtimeState.CurrentByte = ", saved, ".CurrentBit, ", saved, ".CurrentByte");
             }
@@ -256,8 +308,7 @@ DEFINE_VISITOR(Statement_SUB_BYTE_RANGE) {
         }
         w.writeln(start, " := runtimeState.Offset");
         w.writeln("runtimeState.Offset = int(", offset_str.to_writer(), ")");
-        MAYBE(do_io, ctx.visit(ctx.sub_byte_range.io_statement));
-        w.write(do_io.to_writer());
+        MAYBE_VOID(reads, write_reads(w, false));
         w.writeln("runtimeState.Offset = ", start);
         if (ctx.config().io_strategy.is_reader_writer() && !is_subrange_to_end(ctx, ctx.sub_byte_range)) {
             ctx.config().imports.insert("fmt");
@@ -321,8 +372,7 @@ DEFINE_VISITOR(Statement_SUB_BYTE_RANGE) {
                 w.writeln("if _, err := io.CopyN(", data, ", ", parent_io_, ", int64(", length_str.to_writer(), ")); err != nil {");
                 {
                     auto scope = w.indent_scope();
-                    // the bytes of the range itself: keep (ADR 0074)
-                    MAYBE_VOID(returned, write_read_error_return(ctx, w, ctx.item_id, "err", data + ".Len() > 0", true));
+                    MAYBE_VOID(returned, write_read_error_return(ctx, w, ctx.item_id, "err", data + ".Len() > 0"));
                 }
                 w.writeln("}");
                 write_read_started(ctx, w, ctx.item_id, data + ".Len()");
@@ -364,8 +414,7 @@ DEFINE_VISITOR(Statement_SUB_BYTE_RANGE) {
                 ctx.config().tail_checks_in_read.insert(get_id(whole_check));
             }
             begin_offset_window();
-            MAYBE(do_io, ctx.visit(ctx.sub_byte_range.io_statement));
-            w.write(do_io.to_writer());
+            MAYBE_VOID(reads, write_reads(w, !buffered));
             end_offset_window();
 
             if (buffered) {
@@ -398,8 +447,7 @@ DEFINE_VISITOR(Statement_SUB_BYTE_RANGE) {
             // Decode: slice length bytes from parent, create *[]byte for child IO
             ctx.config().imports.insert("errors");
             w.writeln("if len(", parent_io_, ") - ", offset_ref(parent_io_), " < int(", length_str.to_writer(), ") {");
-            // the bytes of the range itself are missing: a short input that the end of an outer range does not change (ADR 0074)
-            w.indent_writeln("return ", go_new_error(ctx, GoErrorArgs{.kind = short_input_kind(), .path = range_path, .what = go_text(CODE("fmt.Sprintf(\"input ends: the range needs %d bytes, %d left\", int(", length_str.to_writer(), "), len(", parent_io_, ") - ", offset_ref(parent_io_), ")")), .keep = true}));
+            w.indent_writeln("return ", go_new_error(ctx, GoErrorArgs{.kind = short_input_kind(), .path = range_path, .what = go_text(CODE("fmt.Sprintf(\"input ends: the range needs %d bytes, %d left\", int(", length_str.to_writer(), "), len(", parent_io_, ") - ", offset_ref(parent_io_), ")"))}));
             w.writeln("}");
             w.writeln(io_, " := ", parent_io_, "[", offset_ref(parent_io_), ":", offset_ref(parent_io_), " + int(", length_str.to_writer(), ")]");
             w.writeln(offset_var(io_), "Base := 0");
@@ -426,8 +474,7 @@ DEFINE_VISITOR(Statement_SUB_BYTE_RANGE) {
         }
 
         begin_offset_window();
-        MAYBE(do_io, ctx.visit(ctx.sub_byte_range.io_statement));
-        w.write(do_io.to_writer());
+        MAYBE_VOID(reads, write_reads(w, false));
         end_offset_window();
 
         if (ctx.sub_byte_range.stream_type == ebm::StreamType::OUTPUT) {
