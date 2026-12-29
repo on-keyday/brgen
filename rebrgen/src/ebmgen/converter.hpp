@@ -1331,7 +1331,10 @@ namespace ebmgen {
 
     // `if length < 0 { error }` for a length (or an offset) of a signed type. An unsigned one
     // cannot be negative and gets no statement.
-    expected<std::optional<ebm::StatementRef>> reject_negative_length(ConverterContext& ctx, ebm::ExpressionRef length);
+    // related: the field whose length it is, for the path of the error (ADR 0074)
+    expected<std::optional<ebm::StatementRef>> reject_negative_length(ConverterContext& ctx, ebm::ExpressionRef length, ebm::StatementRef related);
+    // The FieldDecl of a field, for the path of an error (ADR 0074). Nil if it is not converted yet.
+    ebm::StatementRef field_decl_of(ConverterContext& ctx, const ast::Field& field);
 
     struct DecoderConverter {
         ConverterContext& ctx;

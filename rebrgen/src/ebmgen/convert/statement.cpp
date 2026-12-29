@@ -2276,8 +2276,7 @@ namespace ebmgen {
         return name;
     }
 
-    // The FieldDecl of a field, for the path of an error (ADR 0074). Nil if it is not converted yet.
-    static ebm::StatementRef field_decl_of(ConverterContext& ctx, const ast::Field& field) {
+    ebm::StatementRef field_decl_of(ConverterContext& ctx, const ast::Field& field) {
         // keyed by the pointer: a shared_ptr that does not own it is enough
         auto ref = ctx.state().is_visited(std::shared_ptr<ast::Node>(std::shared_ptr<ast::Node>(), const_cast<ast::Field*>(&field)), GenerateType::Normal);
         return ref ? *ref : ebm::StatementRef{};
@@ -2832,12 +2831,12 @@ namespace ebmgen {
                 }
                 sr.length(len);
                 if (!is_enc) {
-                    MAYBE(length_check, reject_negative_length(ctx, written_len));
+                    MAYBE(length_check, reject_negative_length(ctx, written_len, field_decl_of(ctx, *node)));
                     if (length_check) {
                         sub_range_checks.push_back(*length_check);
                     }
                     if (sr.offset()) {
-                        MAYBE(offset_check, reject_negative_length(ctx, written_offset));
+                        MAYBE(offset_check, reject_negative_length(ctx, written_offset, field_decl_of(ctx, *node)));
                         if (offset_check) {
                             sub_range_checks.push_back(*offset_check);
                         }

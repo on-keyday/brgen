@@ -201,14 +201,14 @@ namespace ebmgen {
         return found;
     }
 
-    expected<std::optional<ebm::StatementRef>> reject_negative_length(ConverterContext& ctx, ebm::ExpressionRef length) {
+    expected<std::optional<ebm::StatementRef>> reject_negative_length(ConverterContext& ctx, ebm::ExpressionRef length, ebm::StatementRef related) {
         MAYBE(length_expr, ctx.repository().get_expression(length));
         const auto length_type = length_expr.body.type;
         MAYBE(type, ctx.repository().get_type(length_type));
         if (auto base = type.body.base_type(); base && type.body.kind == ebm::TypeKind::ENUM && !is_nil(*base)) {
             const auto base_type = *base;
             EBM_CAST(as_int, base_type, length_type, length);
-            return reject_negative_length(ctx, as_int);
+            return reject_negative_length(ctx, as_int, related);
         }
         if (type.body.kind == ebm::TypeKind::STRUCT || type.body.kind == ebm::TypeKind::RECURSIVE_STRUCT) {
             const auto format = type.body;
@@ -221,7 +221,7 @@ namespace ebmgen {
                 return std::nullopt;
             }
             EBM_CAST(as_int, result_type, length_type, length);
-            return reject_negative_length(ctx, as_int);
+            return reject_negative_length(ctx, as_int, related);
         }
         if (type.body.kind != ebm::TypeKind::INT) {
             return std::nullopt;
@@ -231,7 +231,7 @@ namespace ebmgen {
         EBM_AST_EXPRESSION(zero, get_int_literal_body, length_type, 0);
         EBM_BINARY_OP(is_negative, ebm::BinaryOp::less, bool_type, length, zero);
         EBMA_ADD_STRING(error_msg, "Length is negative");
-        EBM_ERROR_REPORT(error_report, error_msg, {}, ebm::ErrorKind::INVALID);
+        EBM_ERROR_REPORT(error_report, error_msg, {}, ebm::ErrorKind::INVALID, related);
         EBM_IF_STATEMENT(if_stmt, is_negative, error_report, {});
         return if_stmt;
     }
@@ -324,6 +324,7 @@ namespace ebmgen {
         struct Counted {
             std::shared_ptr<ast::Expr> count;
             size_t element_bytes = 0;
+            const ast::Field* field = nullptr;  // the array, for the path of an error
         };
         size_t fixed_bytes = 0;
         std::vector<Counted> counted;
@@ -514,7 +515,7 @@ namespace ebmgen {
             if (!element_bits || *element_bits == 0 || *element_bits % 8 != 0 || !is_settled_before(array->length, *content, uses_state)) {
                 return std::nullopt;
             }
-            tail.counted.push_back({array->length, *element_bits / 8});
+            tail.counted.push_back({array->length, *element_bits / 8, field});
         }
         if (!after || fixed_bits % 8 != 0 || (uses_state && nested)) {
             return std::nullopt;  // a nested format can change the state
@@ -536,7 +537,7 @@ namespace ebmgen {
         EBMU_U8(u8_t);
         EBM_CAST(fixed, counter_type, u8_t, fixed_literal);
         EBMA_ADD_STRING(error_msg, "Input is too short for the fields after the array");
-        EBM_ERROR_REPORT(error_report, error_msg, {}, ebm::ErrorKind::SHORT_INPUT);
+        EBM_ERROR_REPORT(error_report, error_msg, {}, ebm::ErrorKind::SHORT_INPUT, from_weak(io_desc.field));
         EBM_GET_REMAINING_BYTES(remaining_now, ebm::StreamType::INPUT, io_desc.io_ref);
         EBM_DEFINE_ANONYMOUS_VARIABLE(left, counter_type, remaining_now);
         pre_statements.push_back(left_def);
@@ -547,7 +548,9 @@ namespace ebmgen {
         pre_statements.push_back(tail_def);
         for (auto& counted : known.counted) {
             EBMA_CONVERT_EXPRESSION(count, counted.count);
-            MAYBE(negative_check, reject_negative_length(ctx, count));
+            // the array is after content; if its FieldDecl is not made yet, the path is the function's
+            auto array_ref = counted.field ? field_decl_of(ctx, *counted.field) : ebm::StatementRef{};
+            MAYBE(negative_check, reject_negative_length(ctx, count, is_nil(array_ref) ? ctx.state().get_current_function_id() : array_ref));
             if (negative_check) {
                 pre_statements.push_back(*negative_check);
             }
@@ -892,7 +895,7 @@ namespace ebmgen {
             MAYBE(after, stream_position());
             EBM_BINARY_OP(no_progress, ebm::BinaryOp::equal, bool_type, after, element_start);
             EBMA_ADD_STRING(error_msg, "An element of an array without a length took no byte, so reading would not end");
-            EBM_ERROR_REPORT(error_report, error_msg, {}, ebm::ErrorKind::INVALID);
+            EBM_ERROR_REPORT(error_report, error_msg, {}, ebm::ErrorKind::INVALID, from_weak(io_desc.field));
             EBM_IF_STATEMENT(check, no_progress, error_report, {});
             ebm::Block block;
             append(block, element_start_def);
@@ -985,7 +988,7 @@ namespace ebmgen {
                         EBMU_BOOL_TYPE(bool_type);
                         EBM_BINARY_OP(too_short, ebm::BinaryOp::less, bool_type, remain_bytes, last);
                         EBMA_ADD_STRING(error_msg, "Input is too short for the fields after the array");
-                        EBM_ERROR_REPORT(error_report, error_msg, {}, ebm::ErrorKind::SHORT_INPUT);
+                        EBM_ERROR_REPORT(error_report, error_msg, {}, ebm::ErrorKind::SHORT_INPUT, from_weak(io_desc.field));
                         EBM_IF_STATEMENT(if_stmt, too_short, error_report, {});
                         pre_statements.push_back(if_stmt);
                     }
@@ -1135,7 +1138,7 @@ namespace ebmgen {
             if (!body) {
                 return unexpect_error("Array length expression is not found");
             }
-            MAYBE(negative_check, reject_negative_length(ctx, length_v));
+            MAYBE(negative_check, reject_negative_length(ctx, length_v, from_weak(io_desc.field)));
             if (negative_check) {
                 pre_statements.push_back(*negative_check);
             }
