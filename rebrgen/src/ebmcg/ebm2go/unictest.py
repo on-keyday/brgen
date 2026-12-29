@@ -226,20 +226,21 @@ VSLOW_HARNESS_TEMPLATE = """package main
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"math"
 	"os"
 	"path/filepath"
 	"reflect"
-	"strings"
 )
 
 var _ = filepath.Join // keep import used even without the shifted section
 
 // noByteIO reports whether err says that the format has no byte IO form. ebmgen puts
-// this error in the place of the byte IO code (transform/unsupported_byte_io.cpp).
-func noByteIO(err error, side string) bool {
-	return err != nil && strings.HasPrefix(err.Error(), "byte aligned "+side+" is not supported (")
+// this error in the place of the byte IO code (transform/unsupported_byte_io.cpp); it is
+// unsupported (ADR 0074), so it wraps errors.ErrUnsupported. Its text starts with the path.
+func noByteIO(err error) bool {
+	return errors.Is(err, errors.ErrUnsupported)
 }
 
 // sameValue is reflect.DeepEqual with floats compared by their bits: a NaN is equal to
@@ -313,7 +314,7 @@ func main() {
 	var target __FORMAT__
 	inOff := 0
 	err = target.DecodeSlice(inputData, &inOff)
-	bitOnly := noByteIO(err, "decode")
+	bitOnly := noByteIO(err)
 	if bitOnly {
 		// nothing to compare with: the bit-stream variant gives the reference value,
 		// and its bytes must be those of the input
@@ -342,7 +343,7 @@ func main() {
 	outOff := 0
 	err = target.EncodeSlice(outBuf, &outOff)
 	if bitOnly {
-		if !noByteIO(err, "encode") {
+		if !noByteIO(err) {
 			fmt.Fprintf(os.Stderr, "vslow divergence: byte-IO decode is not supported but encode gives: %v\\n", err)
 			os.Exit(30)
 		}

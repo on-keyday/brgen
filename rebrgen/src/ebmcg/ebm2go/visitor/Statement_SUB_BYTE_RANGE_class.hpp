@@ -60,8 +60,10 @@ DEFINE_VISITOR(Statement_SUB_BYTE_RANGE) {
             };
             if (config.encode_fn_name == "EncodeBitStream") {
                 // a bit-stream encode writes only into a slice of a size known before: it is
-                // tried again with twice the room while that runs out
-                ctx.config().imports.insert("strings");
+                // tried again with twice the room while that runs out (a short output wraps
+                // io.ErrShortBuffer, ADR 0074; its text is not looked at)
+                ctx.config().imports.insert("errors");
+                ctx.config().imports.insert("io");
                 MAYBE(do_io, ctx.visit(ctx.sub_byte_range.io_statement));
                 const std::string size = std::string(io_) + "Size";
                 const std::string saved = std::string(io_) + "Cursor";
@@ -86,7 +88,7 @@ DEFINE_VISITOR(Statement_SUB_BYTE_RANGE) {
                     w.indent_writeln(bytes.to_writer(), " = ", io_, "[:", offset_ref(io_), "]");
                     w.indent_writeln("break");
                     w.writeln("}");
-                    w.writeln("if !strings.HasPrefix(", err, ".Error(), \"not enough space\") || ", size, " >= 1<<30 {");
+                    w.writeln("if !errors.Is(", err, ", io.ErrShortBuffer) || ", size, " >= 1<<30 {");
                     w.indent_writeln("break");
                     w.writeln("}");
                 }

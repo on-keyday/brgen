@@ -18178,6 +18178,22 @@
         "hex": true
     },
     {
+        "name": "input_from_bytes_long_17",
+        "binary": "$WORK_DIR/test/binary_data/input_from_bytes/long_17.dat",
+        "format_name": "FromLong",
+        "source": "$WORK_DIR/src/test/input_from_bytes.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "input_from_bytes_long_1000",
+        "binary": "$WORK_DIR/test/binary_data/input_from_bytes/long_1000.dat",
+        "format_name": "FromLong",
+        "source": "$WORK_DIR/src/test/input_from_bytes.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
         "name": "input_from_bytes_nested",
         "binary": "$WORK_DIR/test/binary_data/input_from_bytes/nested.dat",
         "format_name": "FromNested",
