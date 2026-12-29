@@ -119,11 +119,11 @@ namespace ebmgen {
             if (timer) {
                 timer("initial cfg");
             }
-            MAYBE_VOID(bit_io_read, lowered_dynamic_bit_io(cfg_ctx, cfg, false));
+            MAYBE_VOID(bit_io_read, lowered_dynamic_bit_io(cfg_ctx, cfg, false, very_slow_bit_ops));
             if (timer) {
                 timer("bit io read");
             }
-            MAYBE_VOID(bit_io_write, lowered_dynamic_bit_io(cfg_ctx, cfg, true));
+            MAYBE_VOID(bit_io_write, lowered_dynamic_bit_io(cfg_ctx, cfg, true, very_slow_bit_ops));
             if (timer) {
                 timer("bit io write");
             }

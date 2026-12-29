@@ -1,0 +1,5 @@
+format A:
+    n :u8
+    lead :u1
+    a :[n]u8
+    tail :u7

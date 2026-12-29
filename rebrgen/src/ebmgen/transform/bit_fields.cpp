@@ -36,12 +36,68 @@ namespace ebmgen {
                         stmt->body.kind == ebm::StatementKind::ERROR_REPORT);
     }
 
+    // Nothing if the size is not fixed.
+    std::optional<size_t> fixed_type_bits(TransformContext& tctx, ebm::TypeRef ref) {
+        auto type = tctx.type_repository().get(ref);
+        if (!type) {
+            return std::nullopt;
+        }
+        switch (type->body.kind) {
+            case ebm::TypeKind::UINT:
+            case ebm::TypeKind::INT:
+            case ebm::TypeKind::FLOAT:
+                return type->body.size()->value();
+            case ebm::TypeKind::ENUM:
+                return fixed_type_bits(tctx, *type->body.base_type());
+            case ebm::TypeKind::ARRAY: {
+                auto element = fixed_type_bits(tctx, *type->body.element_type());
+                if (!element) {
+                    return std::nullopt;
+                }
+                return *element * type->body.length()->value();
+            }
+            case ebm::TypeKind::STRUCT: {
+                auto stmt = tctx.statement_repository().get(from_weak(*type->body.id()));
+                auto decl = stmt ? stmt->body.struct_decl() : nullptr;
+                auto size = decl ? decl->size() : nullptr;
+                if (!size || !size->size()) {
+                    return std::nullopt;
+                }
+                if (size->unit == ebm::SizeUnit::BIT_FIXED) {
+                    return size->size()->value();
+                }
+                if (size->unit == ebm::SizeUnit::BYTE_FIXED) {
+                    return size->size()->value() * 8;
+                }
+                return std::nullopt;
+            }
+            default:
+                return std::nullopt;
+        }
+    }
+
+    // The bits of an IO inside a group. Nothing if the size is not fixed.
+    std::optional<size_t> fixed_io_bits(TransformContext& tctx, const ebm::IOData& io_) {
+        switch (io_.size.unit) {
+            case ebm::SizeUnit::BIT_FIXED:
+                return io_.size.size()->value();
+            case ebm::SizeUnit::BYTE_FIXED:
+                return io_.size.size()->value() * 8;
+            case ebm::SizeUnit::ELEMENT_FIXED:
+                return fixed_type_bits(tctx, io_.data_type);
+            default:
+                return std::nullopt;
+        }
+    }
+
     // The routes from `root` to the statements where the bits read or written add up to
     // whole bytes. Empty, that is no group, unless every route gets there or ends in an
     // error: a group is formed for all routes or for none, because the IO before a
     // branch is the same statement for all of its arms. If the group left a route out,
     // the bits on that route would be lost without an error.
-    std::vector<Route> search_byte_aligned_route(CFGContext& tctx, const std::shared_ptr<CFG>& root, size_t root_size, bool write) {
+    // `unknown_size` is set to an IO that a route reaches in the middle of a byte and whose
+    // size is not fixed.
+    std::vector<Route> search_byte_aligned_route(CFGContext& tctx, const std::shared_ptr<CFG>& root, size_t root_size, bool write, ebm::StatementRef& unknown_size) {
         std::vector<Route> finalized_routes;
         std::queue<Route> candidates;
         candidates.push({
@@ -76,18 +132,15 @@ namespace ebmgen {
                     return {};
                 }
                 if (auto io_ = get_io(*stmt, write)) {
-                    if (io_->size.unit == ebm::SizeUnit::BIT_FIXED || io_->size.unit == ebm::SizeUnit::BYTE_FIXED) {
-                        auto add_bit = io_->size.size()->value();
-                        if (io_->size.unit == ebm::SizeUnit::BYTE_FIXED) {
-                            add_bit *= 8;
-                        }
-                        copy.bit_size += add_bit;
+                    if (auto add_bit = fixed_io_bits(tctx.tctx, *io_)) {
+                        copy.bit_size += *add_bit;
                         if (copy.bit_size % 8 == 0) {
                             finalized_routes.push_back(std::move(copy));
                             continue;
                         }
                     }
                     else {
+                        unknown_size = n->original_node;
                         return {};  // the size is not known here
                     }
                 }
@@ -167,6 +220,16 @@ namespace ebmgen {
         // the field; the group repeats it on `target` before it writes anything
         std::optional<ebm::StatementRef> range_check;
     };
+
+    // "file:line: " of a field, or nothing
+    std::string location_of(TransformContext& tctx, ebm::StatementRef field) {
+        for (auto& loc : tctx.debug_locations()) {
+            if (get_id(loc.ident) == get_id(field)) {
+                return std::format("{}:{}: ", tctx.context().state().get_source_file(loc.file_id.value()), loc.line.value());
+            }
+        }
+        return "";
+    }
 
     std::string packed_field_name(TransformContext& tctx, ebm::StatementRef field) {
         auto stmt = tctx.statement_repository().get(field);
@@ -440,6 +503,94 @@ namespace ebmgen {
         return packed_bits;
     }
 
+    // One IO of a group, divided into the parts that are each read or written as one integer:
+    // the elements of an array, or the IO as it is.
+    struct GroupParts {
+        std::vector<ebm::StatementRef> length_checks;  // of the arrays, before any part is written
+        struct Part {
+            ebm::IOData io;
+            size_t bit_size = 0;
+            std::optional<ebm::StatementRef> range_check;
+        };
+        std::vector<Part> parts;
+    };
+
+    constexpr size_t max_array_elements_in_group = 256;
+
+    expected<void> divide_into_parts(CFGContext& tctx, const ebm::IOData& io_, bool write, GroupParts& result, bool is_element) {
+        auto& ctx = tctx.tctx.context();
+        const auto name = packed_field_name(tctx.tctx, from_weak(io_.field));
+        MAYBE(type_, tctx.tctx.type_repository().get(io_.data_type));
+        auto type = type_;  // copy to avoid memory relocation
+        if (type.body.kind != ebm::TypeKind::ARRAY) {
+            auto bits = is_element ? fixed_type_bits(tctx.tctx, io_.data_type) : fixed_io_bits(tctx.tctx, io_);
+            if (!bits) {
+                return unexpect_error("field '{}' starts in the middle of a byte, and its size is not fixed", name);
+            }
+            GroupParts::Part part{.io = io_, .bit_size = *bits};
+            // An array of bytes has no check of its elements. That of a format is in packed_fields.
+            const auto kind = type.body.kind;
+            if (is_element && write && *bits <= 64) {
+                auto function = function_of_stream(tctx.tctx, io_.io_ref);
+                if ((kind == ebm::TypeKind::UINT && *bits != 8) || kind == ebm::TypeKind::INT) {
+                    MAYBE(check, make_int_range_check(ctx, io_.target, io_.data_type, *bits, kind == ebm::TypeKind::INT, from_weak(io_.field), name, function));
+                    part.range_check = check;
+                }
+                else if (kind == ebm::TypeKind::FLOAT && *bits != 64) {
+                    MAYBE(check, make_float_range_check(ctx, io_.target, io_.data_type, *bits, from_weak(io_.field), name, function));
+                    part.range_check = check;
+                }
+                else if (kind == ebm::TypeKind::ENUM) {
+                    MAYBE(base, tctx.tctx.type_repository().get(*type.body.base_type()));
+                    ebm::TypeBody wide_body;
+                    wide_body.kind = base.body.kind;
+                    MAYBE(wide_size, varint(64));
+                    wide_body.size(wide_size);
+                    EBMA_ADD_TYPE(wide_type, std::move(wide_body));
+                    EBM_CAST(widened, wide_type, io_.data_type, io_.target);
+                    MAYBE(check, make_int_range_check(ctx, widened, wide_type, *bits, wide_body.kind == ebm::TypeKind::INT, from_weak(io_.field), name, function));
+                    part.range_check = check;
+                }
+            }
+            result.parts.push_back(std::move(part));
+            return {};
+        }
+        const auto length = type.body.length()->value();
+        const auto element_type = *type.body.element_type();
+        if (length > max_array_elements_in_group || result.parts.size() + length > max_array_elements_in_group) {
+            return unexpect_error("{}field '{}' is an array that starts in the middle of a byte; up to {} elements are supported there",
+                                  location_of(tctx.tctx, from_weak(io_.field)), name, max_array_elements_in_group);
+        }
+        // The check of the array itself is before its IO if the elements are bytes, and otherwise in
+        // the loop over the elements, which the group does not use.
+        const bool is_bytes = !is_element && io_.size.unit == ebm::SizeUnit::BYTE_FIXED;
+        if (write && !is_bytes) {
+            EBM_ARRAY_SIZE(array_size, io_.target);
+            EBMU_INT_LITERAL(expected_length, length);
+            EBMU_BOOL_TYPE(bool_type);
+            EBM_BINARY_OP(mismatch, ebm::BinaryOp::not_equal, bool_type, array_size, expected_length);
+            EBMA_ADD_STRING(error_msg, std::format("{} must have {} elements", name, length));
+            EBM_ERROR_REPORT(error_report, error_msg, {});
+            EBM_IF_STATEMENT(if_mismatch, mismatch, error_report, {});
+            EBM_LENGTH_CHECK(check, ebm::LengthCheckType::ENCODE_VECTOR_LENGTH, array_size, expected_length, from_weak(io_.field), function_of_stream(tctx.tctx, io_.io_ref), if_mismatch);
+            result.length_checks.push_back(check);
+        }
+        for (size_t i = 0; i < length; i++) {
+            EBMU_INT_LITERAL(index, i);
+            EBM_INDEX(element, element_type, io_.target, index);
+            auto element_io = make_io_data(io_.io_ref, from_weak(io_.field), element, element_type, io_.attribute, io_.size);
+            element_io.attribute.has_lowered_statement(false);
+            MAYBE_VOID(ok, divide_into_parts(tctx, element_io, write, result, true));
+        }
+        return {};
+    }
+
+    expected<GroupParts> group_parts(CFGContext& tctx, const ebm::IOData& io_, bool write) {
+        GroupParts result;
+        MAYBE_VOID(ok, divide_into_parts(tctx, io_, write, result, false));
+        return result;
+    }
+
     // multiple routes merged finally
     // like this:
     //     - b -
@@ -537,65 +688,72 @@ namespace ebmgen {
                 auto io_ = get_io(stmt, write);
                 if (io_) {
                     auto io_copy = *io_;  // to avoid memory location movement
-                    auto add_bit = io_copy.size.size()->value();
-                    if (io_copy.size.unit == ebm::SizeUnit::BYTE_FIXED) {
-                        add_bit *= 8;
-                    }
-                    EBMU_INT_LITERAL(bit_size, add_bit);
-                    EBM_BINARY_OP(new_size_bit, ebm::BinaryOp::add, count_t, current_bit_offset, bit_size);
-                    EBM_ASSIGNMENT(update_current_bit_offset, current_bit_offset, new_size_bit);
-
-                    EBMU_UINT_TYPE(unsigned_t, add_bit);
+                    MAYBE(divided, group_parts(tctx, io_copy, write));
                     ebm::Block block;
-                    if (i == 0) {
-                        append(block, tmp_buffer_def);
-                        append(block, current_bit_offset_def);
+                    for (auto& check : divided.length_checks) {
+                        append(block, check);
+                    }
+                    for (size_t p = 0; p < divided.parts.size(); p++) {
+                        auto& part_io = divided.parts[p].io;
+                        if (divided.parts[p].range_check) {
+                            append(block, *divided.parts[p].range_check);
+                        }
+                        const auto add_bit = divided.parts[p].bit_size;
+                        EBMU_INT_LITERAL(bit_size, add_bit);
+                        EBM_BINARY_OP(new_size_bit, ebm::BinaryOp::add, count_t, current_bit_offset, bit_size);
+                        EBM_ASSIGNMENT(update_current_bit_offset, current_bit_offset, new_size_bit);
+
+                        EBMU_UINT_TYPE(unsigned_t, add_bit);
+                        if (i == 0 && p == 0) {
+                            append(block, tmp_buffer_def);
+                            append(block, current_bit_offset_def);
+                            if (!write) {
+                                append(block, read_offset_def);
+                            }
+                        }
                         if (!write) {
-                            append(block, read_offset_def);
+                            MAYBE(io_cond, do_incremental(from_weak(io_copy.field), new_size_bit));
+                            EBM_DEFAULT_VALUE(zero, unsigned_t);
+                            EBM_DEFINE_ANONYMOUS_VARIABLE(tmp_holder, unsigned_t, zero);
+                            auto assign = add_endian_specific(
+                                ctx, io_copy.attribute,
+                                [&] -> expected<ebm::StatementRef> {
+                                    return extractor.read_bits_dynamic(current_bit_offset, bit_size, ebm::Endian::little, unsigned_t, tmp_holder);
+                                },
+                                [&] -> expected<ebm::StatementRef> {
+                                    return extractor.read_bits_dynamic(current_bit_offset, bit_size, ebm::Endian::big, unsigned_t, tmp_holder);
+                                });
+                            if (!assign) {
+                                return unexpect_error(std::move(assign.error()));
+                            }
+                            MAYBE(fin, store_group_bits(tctx, part_io, tmp_holder, unsigned_t, add_bit));
+                            append(block, tmp_holder_def);
+                            append(block, io_cond);
+                            append(block, *assign);
+                            append(block, fin);
                         }
-                    }
-                    if (!write) {
-                        MAYBE(io_cond, do_incremental(from_weak(io_copy.field), new_size_bit));
-                        EBM_DEFAULT_VALUE(zero, unsigned_t);
-                        EBM_DEFINE_ANONYMOUS_VARIABLE(tmp_holder, unsigned_t, zero);
-                        auto assign = add_endian_specific(
-                            ctx, io_copy.attribute,
-                            [&] -> expected<ebm::StatementRef> {
-                                return extractor.read_bits_dynamic(current_bit_offset, bit_size, ebm::Endian::little, unsigned_t, tmp_holder);
-                            },
-                            [&] -> expected<ebm::StatementRef> {
-                                return extractor.read_bits_dynamic(current_bit_offset, bit_size, ebm::Endian::big, unsigned_t, tmp_holder);
-                            });
-                        if (!assign) {
-                            return unexpect_error(std::move(assign.error()));
+                        else {
+                            MAYBE(incremental_reserve, do_incremental(from_weak(io_copy.field), new_size_bit));
+                            MAYBE(casted, load_group_bits(tctx, block, part_io, unsigned_t, add_bit));
+                            auto assign = add_endian_specific(
+                                ctx, io_copy.attribute,
+                                [&] -> expected<ebm::StatementRef> {
+                                    return extractor.write_bits_dynamic(current_bit_offset, bit_size, ebm::Endian::little, unsigned_t, casted);
+                                },
+                                [&] -> expected<ebm::StatementRef> {
+                                    return extractor.write_bits_dynamic(current_bit_offset, bit_size, ebm::Endian::big, unsigned_t, casted);
+                                });
+                            if (!assign) {
+                                return unexpect_error(std::move(assign.error()));
+                            }
+                            append(block, incremental_reserve);
+                            append(block, *assign);
                         }
-                        MAYBE(fin, store_group_bits(tctx, io_copy, tmp_holder, unsigned_t, add_bit));
-                        append(block, tmp_holder_def);
-                        append(block, io_cond);
-                        append(block, *assign);
-                        append(block, fin);
-                    }
-                    else {
-                        MAYBE(incremental_reserve, do_incremental(from_weak(io_copy.field), new_size_bit));
-                        MAYBE(casted, load_group_bits(tctx, block, io_copy, unsigned_t, add_bit));
-                        auto assign = add_endian_specific(
-                            ctx, io_copy.attribute,
-                            [&] -> expected<ebm::StatementRef> {
-                                return extractor.write_bits_dynamic(current_bit_offset, bit_size, ebm::Endian::little, unsigned_t, casted);
-                            },
-                            [&] -> expected<ebm::StatementRef> {
-                                return extractor.write_bits_dynamic(current_bit_offset, bit_size, ebm::Endian::big, unsigned_t, casted);
-                            });
-                        if (!assign) {
-                            return unexpect_error(std::move(assign.error()));
+                        append(block, update_current_bit_offset);
+                        if (write && i == r.route.size() - 1 && p == divided.parts.size() - 1) {
+                            MAYBE(flush, flush_buffer(from_weak(io_copy.field)));
+                            append(block, flush);
                         }
-                        append(block, incremental_reserve);
-                        append(block, *assign);
-                    }
-                    append(block, update_current_bit_offset);
-                    if (write && i == r.route.size() - 1) {
-                        MAYBE(flush, flush_buffer(from_weak(io_copy.field)));
-                        append(block, flush);
                     }
                     EBM_BLOCK(lowered_bit_operation, std::move(block));
                     MAYBE_VOID(add, add_lowered_statements(tctx, io_copy, c->original_node, lowered_bit_operation, write));
@@ -746,87 +904,94 @@ namespace ebmgen {
                 auto io_ = get_io(stmt, write);
                 if (io_) {
                     auto io_copy = *io_;  // to avoid memory location movement
-                    auto add_bit = io_copy.size.size()->value();
-                    if (io_copy.size.unit == ebm::SizeUnit::BYTE_FIXED) {
-                        add_bit *= 8;
-                    }
-                    // EBMU_INT_LITERAL(bit_size, add_bit);
-                    auto bit_size = add_bit;
                     if (reached_route.contains(c)) {
-                        current_bit_offset += bit_size;
+                        current_bit_offset += *fixed_io_bits(tctx.tctx, io_copy);
                         read_offset = (current_bit_offset + 7) / 8;
                         continue;
                     }
                     reached_route.insert(c);
-                    // EBM_BINARY_OP(new_size_bit, ebm::BinaryOp::add, count_t, current_bit_offset, bit_size);
-                    // EBM_ASSIGNMENT(update_current_bit_offset, current_bit_offset, new_size_bit);
-                    auto new_size_bit = current_bit_offset + bit_size;
-                    EBMU_UINT_TYPE(unsigned_t, add_bit);
+                    MAYBE(divided, group_parts(tctx, io_copy, write));
                     ebm::Block block;
-                    if (i == 0) {
-                        append(block, tmp_buffer_def);
-                        if (!is_nil(initial_reserve_stmt)) {
-                            append(block, initial_reserve_stmt);
-                        }
-                        // append(block, current_bit_offset_def);
-                        // if (!write) {
-                        //    append(block, read_offset_def);
-                        //}
+                    for (auto& check : divided.length_checks) {
+                        append(block, check);
                     }
-                    if (!write) {
-                        MAYBE(io_cond, do_incremental(from_weak(io_copy.field), read_offset, new_size_bit));
-                        EBM_DEFAULT_VALUE(zero, unsigned_t);
-                        EBM_DEFINE_ANONYMOUS_VARIABLE(tmp_holder, unsigned_t, zero);
-                        auto assign = add_endian_specific(
-                            ctx, io_copy.attribute,
-                            [&] -> expected<ebm::StatementRef> {
-                                return extractor.read_bits(current_bit_offset, bit_size, ebm::Endian::little, unsigned_t, tmp_holder);
-                            },
-                            [&] -> expected<ebm::StatementRef> {
-                                return extractor.read_bits(current_bit_offset, bit_size, ebm::Endian::big, unsigned_t, tmp_holder);
-                            });
-                        if (!assign) {
-                            return unexpect_error(std::move(assign.error()));
+                    for (size_t p = 0; p < divided.parts.size(); p++) {
+                        auto& part_io = divided.parts[p].io;
+                        if (divided.parts[p].range_check) {
+                            append(block, *divided.parts[p].range_check);
                         }
-                        MAYBE(fin, store_group_bits(tctx, io_copy, tmp_holder, unsigned_t, add_bit));
-                        append(block, tmp_holder_def);
-                        if (!is_nil(io_cond)) {
-                            append(block, io_cond);
+                        const auto add_bit = divided.parts[p].bit_size;
+                        // EBMU_INT_LITERAL(bit_size, add_bit);
+                        const auto bit_size = add_bit;
+                        // EBM_BINARY_OP(new_size_bit, ebm::BinaryOp::add, count_t, current_bit_offset, bit_size);
+                        // EBM_ASSIGNMENT(update_current_bit_offset, current_bit_offset, new_size_bit);
+                        auto new_size_bit = current_bit_offset + bit_size;
+                        EBMU_UINT_TYPE(unsigned_t, add_bit);
+                        if (i == 0 && p == 0) {
+                            append(block, tmp_buffer_def);
+                            if (!is_nil(initial_reserve_stmt)) {
+                                append(block, initial_reserve_stmt);
+                            }
+                            // append(block, current_bit_offset_def);
+                            // if (!write) {
+                            //    append(block, read_offset_def);
+                            //}
                         }
-                        append(block, *assign);
-                        append(block, fin);
-                    }
-                    else {
-                        MAYBE(incremental_reserve, do_incremental(from_weak(io_copy.field), read_offset, new_size_bit));
-                        MAYBE(casted, load_group_bits(tctx, block, io_copy, unsigned_t, add_bit));
-                        auto assign = add_endian_specific(
-                            ctx, io_copy.attribute,
-                            [&] -> expected<ebm::StatementRef> {
-                                return extractor.write_bits(current_bit_offset, bit_size, ebm::Endian::little, unsigned_t, casted);
-                            },
-                            [&] -> expected<ebm::StatementRef> {
-                                return extractor.write_bits(current_bit_offset, bit_size, ebm::Endian::big, unsigned_t, casted);
-                            });
-                        if (!assign) {
-                            return unexpect_error(std::move(assign.error()));
+                        if (!write) {
+                            MAYBE(io_cond, do_incremental(from_weak(io_copy.field), read_offset, new_size_bit));
+                            EBM_DEFAULT_VALUE(zero, unsigned_t);
+                            EBM_DEFINE_ANONYMOUS_VARIABLE(tmp_holder, unsigned_t, zero);
+                            auto assign = add_endian_specific(
+                                ctx, io_copy.attribute,
+                                [&] -> expected<ebm::StatementRef> {
+                                    return extractor.read_bits(current_bit_offset, bit_size, ebm::Endian::little, unsigned_t, tmp_holder);
+                                },
+                                [&] -> expected<ebm::StatementRef> {
+                                    return extractor.read_bits(current_bit_offset, bit_size, ebm::Endian::big, unsigned_t, tmp_holder);
+                                });
+                            if (!assign) {
+                                return unexpect_error(std::move(assign.error()));
+                            }
+                            MAYBE(fin, store_group_bits(tctx, part_io, tmp_holder, unsigned_t, add_bit));
+                            append(block, tmp_holder_def);
+                            if (!is_nil(io_cond)) {
+                                append(block, io_cond);
+                            }
+                            append(block, *assign);
+                            append(block, fin);
                         }
-                        if (!is_nil(incremental_reserve)) {
-                            append(block, incremental_reserve);
-                        }
-                        append(block, *assign);
-                        if (i == r.route.size() - 1) {
-                            MAYBE(flush, flush_buffer(from_weak(io_copy.field), new_size_bit));
-                            append(block, flush);
-                            // if other routes exist and this one is not last one,
-                            // need new flush buffer statement id
-                            if (finalized_routes.size() > 1 && &r != &finalized_routes.back()) {
-                                MAYBE(new_id, ctx.repository().new_statement_id());
-                                flush_buffer_statement = new_id;
+                        else {
+                            MAYBE(incremental_reserve, do_incremental(from_weak(io_copy.field), read_offset, new_size_bit));
+                            MAYBE(casted, load_group_bits(tctx, block, part_io, unsigned_t, add_bit));
+                            auto assign = add_endian_specific(
+                                ctx, io_copy.attribute,
+                                [&] -> expected<ebm::StatementRef> {
+                                    return extractor.write_bits(current_bit_offset, bit_size, ebm::Endian::little, unsigned_t, casted);
+                                },
+                                [&] -> expected<ebm::StatementRef> {
+                                    return extractor.write_bits(current_bit_offset, bit_size, ebm::Endian::big, unsigned_t, casted);
+                                });
+                            if (!assign) {
+                                return unexpect_error(std::move(assign.error()));
+                            }
+                            if (!is_nil(incremental_reserve)) {
+                                append(block, incremental_reserve);
+                            }
+                            append(block, *assign);
+                            if (i == r.route.size() - 1 && p == divided.parts.size() - 1) {
+                                MAYBE(flush, flush_buffer(from_weak(io_copy.field), new_size_bit));
+                                append(block, flush);
+                                // if other routes exist and this one is not last one,
+                                // need new flush buffer statement id
+                                if (finalized_routes.size() > 1 && &r != &finalized_routes.back()) {
+                                    MAYBE(new_id, ctx.repository().new_statement_id());
+                                    flush_buffer_statement = new_id;
+                                }
                             }
                         }
+                        // append(block, update_current_bit_offset);
+                        current_bit_offset = new_size_bit;
                     }
-                    // append(block, update_current_bit_offset);
-                    current_bit_offset = new_size_bit;
                     EBM_BLOCK(lowered_bit_operation, std::move(block));
                     MAYBE_VOID(add, add_lowered_statements(tctx, io_copy, c->original_node, lowered_bit_operation, write));
                 }
@@ -935,7 +1100,7 @@ namespace ebmgen {
         return order;
     }
 
-    expected<void> lowered_dynamic_bit_io(CFGContext& tctx, const CFGList& cfg, bool write) {
+    expected<void> lowered_dynamic_bit_io(CFGContext& tctx, const CFGList& cfg, bool write, bool very_slow_bit_ops) {
         // A bit field belongs to the group that the fields before it have opened, so a
         // group must be found from its first field, and its fields must not open another
         // one. The first field may be in a nested block (a field with a constant is
@@ -968,7 +1133,19 @@ namespace ebmgen {
             if (!r || r->size.unit != ebm::SizeUnit::BIT_FIXED) {
                 continue;
             }
-            auto finalized_routes = search_byte_aligned_route(tctx, node, r->size.size()->value(), write);
+            ebm::StatementRef unknown_size;
+            auto finalized_routes = search_byte_aligned_route(tctx, node, r->size.size()->value(), write, unknown_size);
+            // The bit stream variant (--very-slow-bit-ops) can read and write it.
+            if (!is_nil(unknown_size) && !very_slow_bit_ops) {
+                MAYBE(unknown_stmt, tctx.tctx.statement_repository().get(unknown_size));
+                auto unknown_io = get_io(unknown_stmt, write);
+                MAYBE(type, tctx.tctx.type_repository().get(unknown_io->data_type));
+                if (type.body.kind == ebm::TypeKind::ARRAY || type.body.kind == ebm::TypeKind::VECTOR) {
+                    auto field = from_weak(unknown_io->field);
+                    return unexpect_error("{}field '{}' is an array that starts in the middle of a byte, and the size of it is not fixed; fill the byte before it, or give it a fixed number of elements of a fixed size (`ebmgen --very-slow-bit-ops` allows it for the generators that support bit-stream variants)",
+                                          location_of(tctx.tctx, field), packed_field_name(tctx.tctx, field));
+                }
+            }
             if (finalized_routes.empty() || !entered_only_at_root(tctx, dom_tree, node, finalized_routes, write)) {
                 continue;
             }

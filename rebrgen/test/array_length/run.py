@@ -26,7 +26,8 @@ WORK_DIR = HERE.parent.parent
 
 # (format, the element of a, its length)
 FORMATS = [("Bytes", "u8", 4), ("Numbers", "u16", 3), ("Floats", "f32", 2), ("Enums", "enum", 2),
-           ("Items", "item", 2), ("Rows", "row", 2), ("Arm", "u8", 4), ("Counted", "u8", 2)]
+           ("Items", "item", 2), ("Rows", "row", 2), ("Arm", "u8", 4), ("Counted", "u8", 2),
+           ("OffBytes", "u8", 2), ("OffNumbers", "u16", 2), ("OffRows", "row", 2)]
 
 
 def cases():
@@ -36,7 +37,8 @@ def cases():
         for label, length in (("exact", n), ("short", n - 1), ("long", n + 1), ("empty", 0)):
             result.append((f"{fmt}.{label}", fmt, element, [3] * length if element == "row" else [length], length == n))
     for label, length in (("short", 2), ("long", 4), ("empty", 0)):
-        result.append((f"Rows.second_row_{label}", "Rows", "row", [3, length], False))
+        for fmt in ("Rows", "OffRows"):
+            result.append((f"{fmt}.second_row_{label}", fmt, "row", [3, length], False))
     return result
 
 
