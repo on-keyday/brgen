@@ -76,8 +76,11 @@ def plan(struct):
     vector_setters = {it["vector_field"]: it for it in struct["items"]
                       if it["kind"] == "vector_setter" and it["vector_field"] and it["set_style"] != "none" and not it["skip"]}
     derived = {it["length_field"] for it in vector_setters.values() if it["length_field"]}
+    # the length of these arrays is not a field of the struct but in a value that it holds, which
+    # has to be there first
+    length_elsewhere = {it["vector_field"] for it in vector_setters.values() if not it["length_field"]}
     steps = []
-    for it in struct["items"]:
+    for it in sorted(struct["items"], key=lambda it: it["kind"] == "field" and it["name"] in length_elsewhere):
         if it["kind"] == "vector_setter":
             continue
         if it["skip"]:
@@ -127,6 +130,9 @@ def find_calls(work_dir, input_name):
     An input may list calls of the functions of the .bgn on the decoded object, each run in
     order on it:  {"call": "set_ordinal", "args": [291], "returns": true, "expect_hex": "..."}
     "expect": "unchanged" instead of expect_hex: the encode is the same as before the call.
+
+    {"set_array": "data", "bytes": "0a0b", "returns": true, ...} calls the setter that writes the
+    byte array `data` and its length. It becomes the call SET_ARRAY + "data" with one argument per byte.
     """
     config_path = pl.Path(work_dir) / "test" / "unictest.json"
     if not config_path.exists():
@@ -140,8 +146,36 @@ def find_calls(work_dir, input_name):
         with open(path, encoding="utf-8") as f:
             for entry in json.load(f):
                 if entry.get("name") == input_name:
-                    return entry.get("calls")
+                    calls = entry.get("calls")
+                    return calls and [set_array_call(c) if "set_array" in c else c for c in calls]
     return None
+
+
+SET_ARRAY = "set_array:"
+
+
+def array_key(name):
+    """The name of an array in the .bgn and in a language (RawData for raw_data) as one key."""
+    return SET_ARRAY + name.replace("_", "").lower()
+
+
+def set_array_call(call):
+    rest = {k: v for k, v in call.items() if k not in ("set_array", "bytes")}
+    return {"call": array_key(call["set_array"]), "args": list(bytes.fromhex(call["bytes"])), **rest}
+
+
+def byte_array_setters(struct):
+    """(key, item) of the items whose setter stores a byte array and writes its length: the setter
+    of a field, or that of a property (an array in an arm of a union)."""
+    properties = [it for it in struct["items"] if it["kind"] == "property"]
+    names = {it["name"] for it in properties}
+    setters = [(it["vector_field"], it) for it in struct["items"] if it["kind"] == "vector_setter" and it["vector_field"] not in names]
+    setters += [(it["name"], it) for it in properties]
+    found = {}
+    for name, it in setters:
+        if it["type"] == "vector:u8" and it["set_style"] in ("method", "function") and not it["skip"]:
+            found.setdefault(array_key(name), it)  # a property of an inner arm may have the same name: the outer one is first
+    return list(found.items())
 
 
 def normalize_return(value):
@@ -231,7 +265,15 @@ def python_run_calls(a, calls, encode):
         res = {}
         try:
             res["before"] = encode(a).hex()
-            res["returned"] = getattr(a, call["call"])(*call.get("args", []))
+            if call["call"].startswith(SET_ARRAY):
+                setter = next((n for n in dir(a) if n.startswith("set_") and array_key(n[len("set_"):]) == call["call"]), None)
+                if setter:
+                    res["returned"] = getattr(a, setter)(bytearray(call["args"]))
+                else:  # an array in an arm of a union is a property
+                    setattr(a, next(n for n in dir(a) if array_key(n) == call["call"]), bytearray(call["args"]))
+                    res["returned"] = True
+            else:
+                res["returned"] = getattr(a, call["call"])(*call.get("args", []))
             res["encoded"] = encode(a).hex()
         except Exception as e:
             res["error"] = f"{type(e).__name__}: {e}"
@@ -268,6 +310,8 @@ def rust_calls_code(struct, crate):
         lines.append(f"                if args.len() != {len(m['params'])} {{ return Err(\"{len(m['params'])} arguments\".to_string()); }}")
         lines.append(f"                Ok(format!(\"{{:?}}\", a.{m['name']}({', '.join(args)})))")
         lines.append("            }")
+    for key, it in byte_array_setters(struct):
+        lines.append(f"            {json.dumps(key)} => Ok(a.{it['set_name']}(args.iter().map(|b| *b as u8).collect()).is_ok().to_string()),")
     lines += ["            _ => Err(format!(\"no function {} (or its parameters are not integers)\", name)),", "        }", "    }"]
     return "\n".join(lines) + "\n"
 
@@ -652,6 +696,11 @@ def go_calls_code(struct):
             lines.append("\t\treturn \"()\", nil")
         else:
             lines.append(f"\t\treturn fmt.Sprint({call}), nil")
+    for key, it in byte_array_setters(struct):
+        lines.append(f"\tcase {json.dumps(key)}:")
+        lines.append("\t\tdata := make([]uint8, len(args))")
+        lines.append("\t\tfor i, b := range args { data[i] = uint8(b) }")
+        lines.append(f"\t\treturn fmt.Sprint(a.{it['set_name']}(data)), nil")
     lines += ["\t}", "\treturn \"\", fmt.Errorf(\"no function %s (or its parameters are not integers)\", name)", "}"]
     return "\n".join(lines) + "\n"
 
@@ -809,6 +858,11 @@ def cpp_calls_code(struct):
             lines.append("        out = \"()\";")
         else:
             lines.append(f"        out = text_of({call});")
+        lines.append("        return true;")
+        lines.append("    }")
+    for key, it in byte_array_setters(struct):
+        lines.append(f"    if (name == {json.dumps(key)}) {{")
+        lines.append(f"        out = text_of(a.{it['set_name']}(std::vector<std::uint8_t>(args.begin(), args.end())));")
         lines.append("        return true;")
         lines.append("    }")
     lines += ["    out = \"no function \" + name + \" (or its parameters are not integers)\";", "    return false;", "}"]
@@ -1034,6 +1088,22 @@ def c_calls_code(struct):
             lines.append(f"        snprintf(out, out_size, \"%llu\", (unsigned long long)({call}));")
         else:
             lines.append(f"        snprintf(out, out_size, \"%lld\", (long long)({call}));")
+        lines.append("        return true;")
+        lines.append("    }")
+    for key, it in byte_array_setters(struct):
+        lines.append(f"    if (strcmp(name, {json.dumps(key)}) == 0) {{")
+        lines.append("        VECTOR_OF(uint8_t) data;")
+        lines.append("        memset(&data, 0, sizeof(data));")
+        lines.append("        data.data = (uint8_t*)malloc(nargs + 1);")
+        lines.append("        for (size_t i = 0; i < nargs; i++) data.data[i] = (uint8_t)args[i];")
+        lines.append("        data.size = nargs;")
+        # the struct owns the array that it takes, and its free function releases it; one that the
+        # next call replaces is released here
+        lines.append("        static uint8_t* taken = NULL;")
+        lines.append(f"        bool ok = {it['set_name']}(a, data);")
+        lines.append("        free(ok ? taken : data.data);")
+        lines.append("        if (ok) taken = data.data;")
+        lines.append("        snprintf(out, out_size, \"%s\", ok ? \"true\" : \"false\");")
         lines.append("        return true;")
         lines.append("    }")
     lines += ["    snprintf(out, out_size, \"no function %s (or its parameters are not integers)\", name);", "    return false;", "}"]

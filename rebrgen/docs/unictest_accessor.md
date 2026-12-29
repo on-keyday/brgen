@@ -23,7 +23,9 @@ accessor の確認は、同じ入力でゲッターとセッターを呼ぶ。�
 
 - 順は宣言の順 (wire の順) で、普通の field と、詰めた bit field を先に写す。その後に property (union の member) を写す。
   - tag は field なので、property を書く時には `b` の tag がもう入っている。
+  - property どうしも、field が .bgn に書かれた順に写す (property が内側の union の tag である事があるため)。
   - 入れ子の union の arm の property は、外の struct の property の後に写す。
+  - 長さが別の値の中にある配列 (`data :[inner.n]u8`) は最後に写す。セッターが長さを書く先が、先に要るため。
 - union の property:
   - ゲッターが「無い」(Python の `None`、Rust の `None`) を返したら、今の arm ではないとして飛ばし、`absent` に数える。
   - 1 つの struct の property がどれも「無い」だった時は、理由 `union with no property present` で数える。
@@ -60,6 +62,9 @@ accessor の確認は、同じ入力でゲッターとセッターを呼ぶ。�
 - `returns`: 返り値。Rust の `Ok(x)` は `x` として比べる。
 - `expect_hex`: 呼んだ後の encode の bytes。
 - `"expect": "unchanged"`: 呼ぶ前と同じ bytes である事。範囲の外で false を返す時に、何も変わらない事を見る。
+- `{"set_array": "data", "bytes": "010203", "returns": true, "expect_hex": "..."}`: byte の配列を、長さも一緒に書くセッターで入れる。
+  - セッターが長さを違う所 (写しなど) に書けば、後の encode の失敗か bytes の違いで見つかる。写しの確認では見つからない事がある: 長さを持つ値ごと写すので、セッターが何もしなくても長さが合う。
+  - 失敗を返すセッター (Rust の `Err`) は `"returns": false`。例: `src/test/union_member_length_forms.bgn`。
 - 引数は整数か bool の関数だけを呼べる。関数の一覧と引数の型は test info の `methods` にある。
 - 上限ちょうど、1 つ上、隣の bit を壊さない事は、それぞれ別の呼び出しとして書く (例: `src/test/accessor_calls.bgn` と `src/test/accessor_calls_bits.bgn`)。
 - `calls` の無い入力は、今までどおり。
