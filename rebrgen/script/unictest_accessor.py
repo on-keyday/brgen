@@ -358,10 +358,10 @@ def write_calls_file(calls, path):
             f.write(" ".join([call["call"], *(str(int(a)) for a in call.get("args", []))]) + "\n")
 
 
-def rust_calls_code(struct, crate):
+def rust_calls_code(struct, crate, name="call"):
     """A dispatcher of the methods of the struct whose parameters are integers or bools."""
     ty = f"{crate}::{struct['name']}"
-    lines = [f"    pub fn call(a: &mut {ty}, name: &str, args: &[i128]) -> Result<String, String> {{",
+    lines = [f"    pub fn {name}(a: &mut {ty}, name: &str, args: &[i128]) -> Result<String, String> {{",
              "        match name {"]
     for m in struct.get("methods", []):
         args = []
@@ -539,9 +539,16 @@ def rust_convert(structs, expr, type_, depth=0):
 
 
 def rust_code(structs, crate, entry=None):
-    """The module of the copy functions of all the structs (and the dispatcher of the calls on entry)."""
+    """The module of the copy functions of all the structs (and the dispatcher of the calls on entry).
+
+    entry may be a list of structs: a program that tests several formats has a dispatcher for
+    each of them, call_<id of the struct>.
+    """
     lines = [RUST_PRELUDE]
-    if entry is not None:
+    if isinstance(entry, list):
+        for e in entry:
+            lines.append(rust_calls_code(e, crate, f"call_{e['id']}"))
+    elif entry is not None:
         lines.append(rust_calls_code(entry, crate))
     for sid, struct in structs.items():
         ty = f"{crate}::{struct['name']}"
@@ -744,10 +751,10 @@ def go_convert(structs, var, type_, depth=0):
     return var
 
 
-def go_calls_code(struct):
+def go_calls_code(struct, name="accCall"):
     """A dispatcher of the methods of the struct whose parameters are integers or bools."""
     ty = struct["name"]
-    lines = [f"func accCall(a *{ty}, name string, args []int64) (string, error) {{", "\tswitch name {"]
+    lines = [f"func {name}(a *{ty}, name string, args []int64) (string, error) {{", "\tswitch name {"]
     for m in struct.get("methods", []):
         args = []
         for i, p in enumerate(m["params"]):
@@ -784,8 +791,15 @@ def go_calls_code(struct):
 
 
 def go_code(structs, entry):
-    """The copy functions of all the structs, and the dispatcher of the calls on entry."""
-    lines = [GO_PRELUDE, go_calls_code(entry)]
+    """The copy functions of all the structs, and the dispatcher of the calls on entry.
+
+    entry may be a list of structs: a program that tests several formats has a dispatcher for
+    each of them, accCall<id of the struct>.
+    """
+    if isinstance(entry, list):
+        lines = [GO_PRELUDE] + [go_calls_code(e, f"accCall{e['id']}") for e in entry]
+    else:
+        lines = [GO_PRELUDE, go_calls_code(entry)]
     for sid, struct in structs.items():
         ty = struct["name"]
         lines.append(f"func accCopy{sid}(a *{ty}, r *accR) {ty} {{")
@@ -948,11 +962,16 @@ def cpp_calls_code(struct):
 
 
 def cpp_code(structs, entry):
-    """The copy functions of all the structs, and the dispatcher of the calls on entry."""
+    """The copy functions of all the structs, and the dispatcher of the calls on entry.
+
+    entry may be a list of structs: a program that tests several formats has a dispatcher
+    (an overload of call) for each of them.
+    """
     lines = [CPP_PRELUDE]
     for sid, struct in structs.items():
         lines.append(f"{struct['name']} copy_{sid}(const {struct['name']}& a, R& r);")
-    lines.append(cpp_calls_code(entry))
+    for e in entry if isinstance(entry, list) else [entry]:
+        lines.append(cpp_calls_code(e))
     for sid, struct in structs.items():
         ty = struct["name"]
         lines.append(f"{ty} copy_{sid}(const {ty}& a, R& r) {{")

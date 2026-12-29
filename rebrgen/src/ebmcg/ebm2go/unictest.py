@@ -7,7 +7,34 @@ import pathlib
 import json
 
 import unictest_accessor
+import unictest_compile
 import unictest_report
+
+
+# Create main.go test harness
+#
+# The generated Go code uses io.Reader/io.Writer for decoder and encoder IO:
+#   func (s *Struct) Decode(r io.Reader) error
+#   func (s *Struct) Encode(w io.Writer) error
+#
+# Decode: wraps input data in bytes.NewReader.
+# Encode: writes to bytes.Buffer, then extracts bytes.
+IO_PATTERN = {
+    "std-io": {
+        "decode": "reader := bytes.NewReader(inputData)\nerr = target.Read(reader)",
+        "encode": "var buf bytes.Buffer\nerr = target.Write(&buf)\noutputData := buf.Bytes()",
+    },
+    "slice-io": {
+        "decode": "_, err = target.Decode(inputData)",
+        "encode": "outputData,err := target.Encode(make([]byte, len(inputData)))",
+    },
+    "append-io": {
+        "decode": "_, err = target.Decode(inputData)",
+        "encode": "outputData, err := target.Append(make([]byte, 0, len(inputData)))",
+    },
+}
+
+EXECUTABLE_NAME = "test_runner.exe" if os.name == "nt" else "test_runner"
 
 
 def main():
@@ -29,49 +56,18 @@ def main():
 
     print(f"Testing {TEST_TARGET_FILE} with {INPUT_FILE} and {OUTPUT_FILE}")
 
-    proj_dir = pathlib.Path("go_proj")
-    os.makedirs(proj_dir, exist_ok=True)
-
-    # Copy generated Go code into the project directory
-    with open(TEST_TARGET_FILE, "r") as f_src:
-        with open(proj_dir / "generated.go", "w") as f_dst:
-            f_dst.write(f_src.read())
-
-    # Create go.mod
-    with open(proj_dir / "go.mod", "w") as f:
-        f.write("module test_runner\n\n")
-        f.write("go 1.21\n")
-
-    # Create main.go test harness
-    #
-    # The generated Go code uses io.Reader/io.Writer for decoder and encoder IO:
-    #   func (s *Struct) Decode(r io.Reader) error
-    #   func (s *Struct) Encode(w io.Writer) error
-    #
-    # Decode: wraps input data in bytes.NewReader.
-    # Encode: writes to bytes.Buffer, then extracts bytes.
-    io_pattern = {
-        "std-io": {
-            "decode": "reader := bytes.NewReader(inputData)\nerr = target.Read(reader)",
-            "encode": "var buf bytes.Buffer\nerr = target.Write(&buf)\noutputData := buf.Bytes()",
-        },
-        "slice-io": {
-            "decode": "_, err = target.Decode(inputData)",
-            "encode": "outputData,err := target.Encode(make([]byte, len(inputData)))",
-        },
-        "append-io": {
-            "decode": "_, err = target.Decode(inputData)",
-            "encode": "outputData, err := target.Append(make([]byte, 0, len(inputData)))",
-        },
-    }
-
     # The accessor check (script/unictest_accessor.py), std-io only as in Rust: the same
     # program run again with --accessor copies the decoded object through its getters and
     # setters into a new one, and prints the result.
+    accessor_off = os.environ.get("UNICTEST_ACCESSOR", "1") == "0"
     accessor_structs = unictest_accessor.load(pathlib.Path(TEST_TARGET_FILE).parent / "test_info.json")
-    accessor_entry = unictest_accessor.find_struct(accessor_structs, TEST_TARGET_FORMAT) if accessor_structs else None
+
+    def accessor_entry_of(name):
+        return unictest_accessor.find_struct(accessor_structs, name) if accessor_structs else None
+
+    accessor_entry = accessor_entry_of(TEST_TARGET_FORMAT)
     accessor_skip = None
-    if os.environ.get("UNICTEST_ACCESSOR", "1") == "0":
+    if accessor_off:
         accessor_skip = "turned off (UNICTEST_ACCESSOR=0)"
     elif OPTION_SET_NAME != "std-io":
         accessor_skip = f"option set {OPTION_SET_NAME} (std-io only)"
@@ -81,6 +77,38 @@ def main():
         accessor_skip = "no accessor list in the test info"
     elif accessor_entry is None:
         accessor_skip = f"no accessor list of {TEST_TARGET_FORMAT}"
+
+    # The program of all the formats of the source, built once for all its inputs
+    # (unictest_compile): the first test builds it, and the others wait for it. When it does not
+    # compile (the code of one format, or the accessor check of one), the format is built alone
+    # for each input, as below, so that a format fails only its own inputs.
+    target_file = pathlib.Path(TEST_TARGET_FILE).resolve()
+    formats = unictest_compile.candidate_formats(target_file.parent, TEST_TARGET_FORMAT)
+    if formats is not None and len(formats) > 1:
+        offset0 = "_offset0" if vslow_offset0_only else ""
+        all_dir = target_file.parent / f"{target_file.stem}_all_formats{offset0}_go_proj"
+        with_accessor = not accessor_off and OPTION_SET_NAME == "std-io" and accessor_structs is not None
+        entries = [(f, accessor_entry_of(f) if with_accessor else None) for f in formats]
+
+        def compile_all(proj_dir: pathlib.Path) -> subprocess.CompletedProcess:
+            write_project(proj_dir, target_file)
+            (proj_dir / "main.go").write_text(main_all_code(entries, OPTION_SET_NAME, vslow_offset0_only), encoding="utf-8")
+            accessor = accessor_all_code(accessor_structs, entries)
+            if accessor is not None:
+                (proj_dir / "accessor.go").write_text(accessor, encoding="utf-8")
+            print("\nBuilding Go project of all the formats of the source...")
+            return go_build(proj_dir)
+
+        result = unictest_compile.compile_once(all_dir, compile_all)
+        if result.returncode == 0:
+            run(all_dir, [TEST_TARGET_FORMAT], TEST_TARGET_FORMAT, INPUT_FILE, OUTPUT_FILE,
+                all_dir / "accessor_compile_error.txt", accessor_skip)  # never written: the accessor code compiled
+        print(f"UNICTEST_COMPILE_ONCE: the program of the {len(formats)} formats of the source does not compile; building {TEST_TARGET_FORMAT} alone", flush=True)
+
+    proj_dir = pathlib.Path("go_proj")
+    os.makedirs(proj_dir, exist_ok=True)
+    write_project(proj_dir, target_file)
+
     accessor_code = None
     if accessor_skip is None:
         accessor_code = ACCESSOR_MAIN.replace("__FORMAT__", TEST_TARGET_FORMAT).replace("__ENTRY__", str(accessor_entry["id"]))
@@ -91,9 +119,76 @@ def main():
             proj_dir, TEST_TARGET_FORMAT, vslow_offset0_only
         )
     else:
-        write_default_harness(proj_dir, TEST_TARGET_FORMAT, OPTION_SET_NAME, io_pattern, accessor_code is not None)
+        write_default_harness(proj_dir, TEST_TARGET_FORMAT, OPTION_SET_NAME, IO_PATTERN, accessor_code is not None)
 
     build_and_run(proj_dir, TEST_TARGET_FORMAT, INPUT_FILE, OUTPUT_FILE, accessor_code, accessor_skip)
+
+
+# The generated code and go.mod of a project
+def write_project(proj_dir, target_file):
+    # Copy generated Go code into the project directory
+    with open(target_file, "r") as f_src:
+        with open(proj_dir / "generated.go", "w") as f_dst:
+            f_dst.write(f_src.read())
+
+    # Create go.mod
+    with open(proj_dir / "go.mod", "w") as f:
+        f.write("module test_runner\n\n")
+        f.write("go 1.21\n")
+
+
+# The test of a format as a function of the program of all the formats: the main of the program
+# of the format alone, with the arguments of that program in args. Gives (the package clause, the
+# imports and the helpers before main; the function).
+def as_function(code: str, index: int) -> tuple[str, str]:
+    prelude, body = code.split("func main() {", 1)
+    return prelude, f"func runTest{index}(args []string) {{" + body.replace("os.Args", "args")
+
+
+# The program of all the formats of the source: its first argument names the format, and the
+# others are those of the program of that format alone. entries: (format, its accessor or None)
+def main_all_code(entries, option_set, offset0_only) -> str:
+    prelude = None
+    functions = []
+    for i, (format_name, entry) in enumerate(entries):
+        if option_set == "bit-stream":
+            code = bit_stream_harness_code(format_name, offset0_only)
+        else:
+            code = default_harness_code(format_name, option_set, IO_PATTERN, f"accessorMain{i}" if entry else None)
+        prelude, function = as_function(code, i)
+        functions.append(function)
+    code = prelude + "\n".join(functions)
+    code += """
+func main() {
+	if len(os.Args) < 2 {
+		fmt.Fprintf(os.Stderr, "Usage: %s <format> <input_file> <output_file>\\n", os.Args[0])
+		os.Exit(1)
+	}
+	args := append([]string{os.Args[0]}, os.Args[2:]...)
+	switch os.Args[1] {
+"""
+    for i, (format_name, _) in enumerate(entries):
+        code += f"\tcase {json.dumps(format_name)}:\n\t\trunTest{i}(args)\n"
+    code += """	default:
+		fmt.Fprintf(os.Stderr, "no test of the format %s\\n", os.Args[1])
+		os.Exit(2)
+	}
+}
+"""
+    return code
+
+
+# accessor.go of the program of all the formats: accessorMain<i> of each format that has an
+# accessor list, and the copy functions. None if no format has one.
+def accessor_all_code(structs, entries):
+    with_entry = [(i, e) for i, (_, e) in enumerate(entries) if e]
+    if not with_entry:
+        return None
+    head, body = ACCESSOR_MAIN.split("func accessorMain(", 1)
+    code = head
+    for i, e in with_entry:
+        code += (f"func accessorMain{i}(" + body).replace("__FORMAT__", e["name"]).replace("accCopy__ENTRY__", f"accCopy{e['id']}").replace("accCall(", f"accCall{e['id']}(")
+    return code + unictest_accessor.go_code(structs, [e for _, e in with_entry])
 
 
 # The --accessor run of main.go (script/unictest_accessor.py), in accessor.go
@@ -400,26 +495,27 @@ __SHIFTED__
 """
 
 
-def write_bit_stream_harness(proj_dir, format_name, offset0_only):
+def bit_stream_harness_code(format_name, offset0_only):
     shifted = "" if offset0_only else VSLOW_SHIFTED_SECTION
-    code = VSLOW_HARNESS_TEMPLATE.replace("__FORMAT__", format_name).replace(
+    return VSLOW_HARNESS_TEMPLATE.replace("__FORMAT__", format_name).replace(
         "__SHIFTED__", shifted.replace("__FORMAT__", format_name)
     )
+
+
+def write_bit_stream_harness(proj_dir, format_name, offset0_only):
     with open(proj_dir / "main.go", "w") as f:
-        f.write(code)
+        f.write(bit_stream_harness_code(format_name, offset0_only))
 
 
-def write_default_harness(proj_dir, TEST_TARGET_FORMAT, OPTION_SET_NAME, io_pattern, accessor=False):
-    # accessorMain is in accessor.go, which is left out (with this call) when it does not compile
-    accessor_branch = """
-	if len(os.Args) > 3 && os.Args[3] == "--accessor" {
-		accessorMain(inputData, os.Args[4:])
+# accessor_main: the function of the --accessor run (in accessor.go), or None for no such run
+def default_harness_code(TEST_TARGET_FORMAT, OPTION_SET_NAME, io_pattern, accessor_main=None):
+    accessor_branch = f"""
+	if len(os.Args) > 3 && os.Args[3] == "--accessor" {{
+		{accessor_main}(inputData, os.Args[4:])
 		os.Exit(0)
-	}
-""" if accessor else ""
-    with open(proj_dir / "main.go", "w") as f:
-        f.write(
-            f"""package main
+	}}
+""" if accessor_main else ""
+    return f"""package main
 
 import (
 	{"\"bytes\"" if OPTION_SET_NAME == "std-io" else ""}
@@ -474,7 +570,27 @@ func main() {{
 	os.Exit(0)
 }}
 """
-        )
+
+
+def write_default_harness(proj_dir, TEST_TARGET_FORMAT, OPTION_SET_NAME, io_pattern, accessor=False):
+    # accessorMain is in accessor.go, which is left out (with this call) when it does not compile
+    with open(proj_dir / "main.go", "w") as f:
+        f.write(default_harness_code(TEST_TARGET_FORMAT, OPTION_SET_NAME, io_pattern, "accessorMain" if accessor else None))
+
+
+def go_build(proj_dir):
+    return subprocess.run(
+        [
+            "go",
+            "build",
+            "-o",
+            EXECUTABLE_NAME,
+            ".",
+        ],
+        cwd=proj_dir,
+        capture_output=True,
+        text=True,
+    )
 
 
 def build_and_run(proj_dir, TEST_TARGET_FORMAT, INPUT_FILE, OUTPUT_FILE, accessor_code=None, accessor_skip=None):
@@ -482,18 +598,7 @@ def build_and_run(proj_dir, TEST_TARGET_FORMAT, INPUT_FILE, OUTPUT_FILE, accesso
     print("\nBuilding Go project...")
 
     def build():
-        return subprocess.run(
-            [
-                "go",
-                "build",
-                "-o",
-                "test_runner.exe" if os.name == "nt" else "test_runner",
-                ".",
-            ],
-            cwd=proj_dir,
-            capture_output=True,
-            text=True,
-        )
+        return go_build(proj_dir)
 
     compile_error = proj_dir / "accessor_compile_error.txt"
     if accessor_code is not None:
@@ -519,11 +624,15 @@ def build_and_run(proj_dir, TEST_TARGET_FORMAT, INPUT_FILE, OUTPUT_FILE, accesso
         print(result.stderr)
         unictest_report.fail("compile", (result.stdout or "") + (result.stderr or ""))
 
+    run(proj_dir, [], TEST_TARGET_FORMAT, INPUT_FILE, OUTPUT_FILE, compile_error, accessor_skip)
+
+
+# Run the compiled test program of proj_dir; prefix: the arguments before the input and the output
+def run(proj_dir, prefix, TEST_TARGET_FORMAT, INPUT_FILE, OUTPUT_FILE, compile_error, accessor_skip):
     print("Compilation successful.")
 
     # Run the compiled test executable
-    executable_name = "test_runner.exe" if os.name == "nt" else "test_runner"
-    executable_path = (proj_dir / executable_name).resolve()
+    executable_path = (proj_dir / EXECUTABLE_NAME).resolve()
 
     print("for VSCode debugging")
     print(
@@ -534,7 +643,7 @@ def build_and_run(proj_dir, TEST_TARGET_FORMAT, INPUT_FILE, OUTPUT_FILE, accesso
                 "cwd": os.getcwd(),
                 "name": f"Debug ebm2go unictest ({TEST_TARGET_FORMAT})",
                 "program": proj_dir.absolute().as_posix(),
-                "args": [
+                "args": prefix + [
                     INPUT_FILE,
                     OUTPUT_FILE,
                 ],
@@ -544,16 +653,9 @@ def build_and_run(proj_dir, TEST_TARGET_FORMAT, INPUT_FILE, OUTPUT_FILE, accesso
         )
     )
 
+    command = [executable_path.as_posix()] + prefix + [INPUT_FILE, OUTPUT_FILE]
     print(f"\nRunning compiled test: {executable_path.as_posix()}")
-    proc = subprocess.run(
-        [
-            executable_path.as_posix(),
-            INPUT_FILE,
-            OUTPUT_FILE,
-        ],
-        capture_output=True,
-        text=True,
-    )
+    proc = subprocess.run(command, capture_output=True, text=True)
 
     if proc.stdout:
         print("--- stdout ---")
@@ -562,8 +664,7 @@ def build_and_run(proj_dir, TEST_TARGET_FORMAT, INPUT_FILE, OUTPUT_FILE, accesso
         print("--- stderr ---")
         print(proc.stderr)
 
-    unictest_accessor.run_check(proc.returncode, accessor_skip, compile_error,
-                                [executable_path.as_posix(), INPUT_FILE, OUTPUT_FILE], OUTPUT_FILE, r"\S+\.go:\d+:\d+: ")
+    unictest_accessor.run_check(proc.returncode, accessor_skip, compile_error, command, OUTPUT_FILE, r"\S+\.go:\d+:\d+: ")
 
     if proc.returncode != 0:
         print(f"Test executable failed with exit code {proc.returncode}")
