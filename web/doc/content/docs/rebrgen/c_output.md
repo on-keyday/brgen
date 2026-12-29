@@ -253,11 +253,12 @@ void on_error(const struct EbmError* e) {
 | `EBM_ERROR_SHORT_OUTPUT` | 4 | encode: 出力の buffer が足りない(`grow` は `EBM_C_ENCODER_GROW` の時だけ使う) |
 | `EBM_ERROR_UNSUPPORTED` | 5 | 生成された code がまだできない事(例えば byte の境界に無い読み書き) |
 
-`value` が入るのは次の 3 つ:
+`value` が入るのは次の 4 つ:
 
 | 文 | `kind` | `value` |
 |---|---|---|
 | `Format.field: input ends` | `SHORT_INPUT` | 読もうとした byte 数(`offset` からこれだけ要る) |
+| `Format.field: Input is too short for the fields after the array`(`[..]` の配列の後の field の分が無い) | `SHORT_INPUT` | 配列の前の `offset` から要る byte 数: 残りと足りない分の和。後の field に要素数の決まった配列があると、足りない分は要素の数なので、少なくともこれだけ |
 | `Format.field: output full` | `SHORT_OUTPUT` | 書こうとした byte 数 |
 | encode で vector の長さが合わない(`the number of elements does not match its length` など) | `VALUE` | vector が持っている要素の数 |
 
