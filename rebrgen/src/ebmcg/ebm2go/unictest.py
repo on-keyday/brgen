@@ -79,12 +79,13 @@ def main():
         accessor_skip = f"no accessor list of {TEST_TARGET_FORMAT}"
 
     # The program of all the formats of the source, built once for all its inputs
-    # (unictest_compile): the first test builds it, and the others wait for it. When it does not
-    # compile (the code of one format, or the accessor check of one), the format is built alone
-    # for each input, as below, so that a format fails only its own inputs.
+    # (unictest_compile): the first test builds it, and the others wait for it. Also for one
+    # format: the project below is built for each input. When it does not compile (the code of
+    # one format, or the accessor check of one), the format is built alone for each input, as
+    # below, so that a format fails only its own inputs.
     target_file = pathlib.Path(TEST_TARGET_FILE).resolve()
     formats = unictest_compile.candidate_formats(target_file.parent, TEST_TARGET_FORMAT)
-    if formats is not None and len(formats) > 1:
+    if formats is not None:
         offset0 = "_offset0" if vslow_offset0_only else ""
         all_dir = target_file.parent / f"{target_file.stem}_all_formats{offset0}_go_proj"
         with_accessor = not accessor_off and OPTION_SET_NAME == "std-io" and accessor_structs is not None
@@ -103,7 +104,7 @@ def main():
         if result.returncode == 0:
             run(all_dir, [TEST_TARGET_FORMAT], TEST_TARGET_FORMAT, INPUT_FILE, OUTPUT_FILE,
                 all_dir / "accessor_compile_error.txt", accessor_skip)  # never written: the accessor code compiled
-        print(f"UNICTEST_COMPILE_ONCE: the program of the {len(formats)} formats of the source does not compile; building {TEST_TARGET_FORMAT} alone", flush=True)
+        print(f"UNICTEST_COMPILE_ONCE: the program of the {len(formats)} format(s) of the source does not compile; building {TEST_TARGET_FORMAT} alone", flush=True)
 
     proj_dir = pathlib.Path("go_proj")
     os.makedirs(proj_dir, exist_ok=True)
