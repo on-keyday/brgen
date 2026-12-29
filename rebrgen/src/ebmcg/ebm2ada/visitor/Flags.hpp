@@ -28,4 +28,5 @@
 FILE_EXTENSIONS(".ada");
 DEFINE_BOOL_FLAG(no_runtime, false, "no-runtime", "Do not write the package Bgn: for a second file of the same program");
 DEFINE_STRING_FLAG(package_name, "", "package-name", "Name of the Ada package (default: Bgn_Format, or config.ada.package of the .bgn)", "NAME");
+DEFINE_BOOL_FLAG(number_unnamed_fields, false, "number-unnamed-fields", "Name a field without a name Field_<id>, with the id of the other generators, in place of Unnamed: for a comparison with them");
 CONFIG_MAP("config.ada.package", package_name);

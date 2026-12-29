@@ -569,8 +569,8 @@ class Dart(Language):
 class Ada(Language):
     """Ada has no reflection: the package Formats, with a dump procedure for each type, is written
     from the declarations of the generated package. A name that Ada refused has `_2` after it.
-    A field without a name is `Unnamed` here, without the id that the others show, and a getter
-    that needs a state argument is not called: the struct of either is marked UNREAD."""
+    A field without a name is `Unnamed`; the option gives it the id that the others show. A getter
+    that needs a state argument is not called: the members of a union are read from it, too."""
 
     name = "ada"
     RESERVED = {"abort", "abs", "abstract", "accept", "access", "aliased", "all", "and", "array", "at", "begin", "body", "case",
@@ -616,9 +616,7 @@ class Ada(Language):
         lines = []
         for name, t in self.spec.records[record]:
             t = self.spec.bare(t)
-            if name.startswith("Unnamed"):
-                lines.append(f'Cross.Key ("{UNREAD}"); Cross.Text ("1");')
-            elif t in self.spec.unions:
+            if t in self.spec.unions:
                 arms = []
                 for n, (arm, at) in enumerate(self.spec.unions[t], 1):
                     inner = self.members(self.spec.bare(at), f"{place}.{name}.{arm}", owner, depth + 1)
@@ -634,7 +632,7 @@ class Ada(Language):
         return " ".join(lines)
 
     def build(self, ebm, dir, formats):
-        self.generate(ebm, dir / "generated.ada", ["--package-name=Format"])
+        self.generate(ebm, dir / "generated.ada", ["--package-name=Format", "--number-unnamed-fields"])
         self.spec = ada_spec.Spec((dir / "generated.ada").read_text())
         names = {f: self.find(f) for f in formats}
         specs = [f"   procedure Dump_{r} (V : {self.spec.qualified(r)});" for r in self.spec.records]
@@ -644,8 +642,6 @@ class Ada(Language):
             for g, t, optional in self.spec.getters[r]:
                 dump = f'Cross.Key ("?{self.plain(g)}"); {self.value(t, f"Format.Get_{g} (V)")}'
                 lines.append(f"if Format.Has_{g} (V) then {dump} end if;" if optional else dump)
-            if r in self.spec.unread:
-                lines.append(f'Cross.Key ("{UNREAD}"); Cross.Text ("1");')
             bodies += [f"   procedure Dump_{r} (V : {self.spec.qualified(r)}) is", "   begin", "      Cross.Open ('{');", *(f"      {x}" for x in lines if x),
                        "      Cross.Close ('}');", f"   end Dump_{r};"]
         run = []
@@ -796,7 +792,7 @@ def canonical(v, padded=frozenset(), unnamed_soft=False):
         for k, x in v.items():
             soft = k.startswith("?")
             k = k.lstrip("?")
-            k = re.sub(r"^_?(?:tmp|field)(\d+)$", r"#\1", k)  # ebm2lua: _tmpN
+            k = re.sub(r"^_?(?:tmp|field|Field_)(\d+)$", r"#\1", k)  # ebm2lua: _tmpN; ebm2ada: Field_N
             k = re.sub(r"_ebm$", "", k)  # added to a name that is a keyword of the language
             k = k.replace("_", "").lower()
             if soft and k in out and not isinstance(out[k], Soft):

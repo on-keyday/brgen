@@ -146,7 +146,9 @@ namespace CODEGEN_NAMESPACE {
                        auto& field = *field_;
                            auto name = raw_name(ctx, field_ref);
                            if (name.empty()) {
-                               name = ctx.is(ebm::TypeKind::STRUCT_UNION, field.field_type) ? "Union" : "Unnamed";
+                               name = ctx.is(ebm::TypeKind::STRUCT_UNION, field.field_type) ? "Union"
+                                      : ctx.flags().number_unnamed_fields                  ? std::format("Field_{}", get_id(field_ref))
+                                                                                          : "Unnamed";
                            }
                            name = ada_unique(ada_case(name), [&](const std::string& n) { return used.contains(n); });
                            used.insert(ada_lower(name));
