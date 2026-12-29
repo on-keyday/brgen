@@ -1,0 +1,193 @@
+/*license*/
+#pragma once
+#include <string_view>
+
+namespace CODEGEN_NAMESPACE {
+
+    // What every generated file has before its formats (ADR 0077). It is a module of the file:
+    // two files in one program do not share it. The modules of the standard library are named
+    // from Stdlib, as a format of the file can have the name of one.
+    constexpr std::string_view ocaml_runtime = R"OCAML(module Bgn = struct
+  (* The kinds of a failure (ADR 0074). A program tells failures apart by the kind; the text can change.
+     `Short_input: the input ends too early; `Invalid: the input is wrong, or ends inside a range of
+     a known length; `Value: a value cannot be written; `Short_output: there is no room to write to
+     (not here: the output grows); `Unsupported: the generated code cannot do it *)
+  type kind = [ `Short_input | `Invalid | `Value | `Short_output | `Unsupported ]
+
+  (* path: the field as "Message.body", or the format or the function ("" if none). message starts
+     with it. offset: where the read or the write that failed starts (-1 if it is not known).
+     needed: of a `Short_input, decode needs at least this many bytes more (0 if it is not known) *)
+  type error = { kind : kind; path : string; message : string; offset : int; needed : int }
+
+  exception Failed of error
+
+  let kind_name : kind -> string = function
+    | `Short_input -> "short-input"
+    | `Invalid -> "invalid"
+    | `Value -> "value"
+    | `Short_output -> "short-output"
+    | `Unsupported -> "unsupported"
+
+  let to_string (e : error) : string =
+    if e.offset >= 0 then Stdlib.Printf.sprintf "%s (%s, at offset %d)" e.message (kind_name e.kind) e.offset
+    else Stdlib.Printf.sprintf "%s (%s)" e.message (kind_name e.kind)
+
+  let fail ?(offset = -1) ?(needed = 0) (kind : kind) (path : string) (what : string) : 'a =
+    let message = if path = "" then what else path ^ ": " ^ what in
+    raise_notrace (Failed { kind; path; message; offset; needed })
+
+  (* fail as a statement *)
+  let throw ?(offset = -1) ?(needed = 0) (kind : kind) (path : string) (what : string) : unit =
+    fail ~offset ~needed kind path what
+
+  (* The input: the bytes from pos up to limit are the ones that are left *)
+  type input = { buf : string; mutable pos : int; limit : int }
+
+  let count_bytes (n : int) : string = if n = 1 then "1 byte" else Stdlib.Printf.sprintf "%d bytes" n
+
+  let input_ends (i : input) (n : int) (path : string) : 'a =
+    let left = i.limit - i.pos in
+    fail ~offset:i.pos ~needed:(n - left) `Short_input path
+      (Stdlib.Printf.sprintf "input ends: %s needed, %d left" (count_bytes n) left)
+
+  let need (i : input) (n : int) (path : string) : unit =
+    if n < 0 then fail ~offset:i.pos `Invalid path (Stdlib.Printf.sprintf "a length is negative: %d" n)
+    else if n > i.limit - i.pos then input_ends i n path
+
+  let remaining (i : input) : int = i.limit - i.pos
+
+  let read_bytes (i : input) (n : int) (path : string) : bytes =
+    need i n path;
+    let b = Stdlib.Bytes.create n in
+    Stdlib.Bytes.blit_string i.buf i.pos b 0 n;
+    i.pos <- i.pos + n;
+    b
+
+  let peek_bytes (i : input) (n : int) (path : string) : bytes =
+    need i n path;
+    let b = Stdlib.Bytes.create n in
+    Stdlib.Bytes.blit_string i.buf i.pos b 0 n;
+    b
+
+  (* an unsigned integer of n bytes, n <= 7 *)
+  let read_uint (i : input) (n : int) (big : bool) (path : string) : int =
+    need i n path;
+    let p = i.pos in
+    let v = ref 0 in
+    if big then for k = 0 to n - 1 do v := (!v lsl 8) lor Stdlib.String.get_uint8 i.buf (p + k) done
+    else for k = n - 1 downto 0 do v := (!v lsl 8) lor Stdlib.String.get_uint8 i.buf (p + k) done;
+    i.pos <- p + n;
+    !v
+
+  let read_u8 (i : input) (path : string) : int =
+    need i 1 path;
+    let v = Stdlib.String.get_uint8 i.buf i.pos in
+    i.pos <- i.pos + 1;
+    v
+
+  let read_u16 (i : input) (big : bool) (path : string) : int =
+    need i 2 path;
+    let v = if big then Stdlib.String.get_uint16_be i.buf i.pos else Stdlib.String.get_uint16_le i.buf i.pos in
+    i.pos <- i.pos + 2;
+    v
+
+  let read_u32 (i : input) (big : bool) (path : string) : int =
+    need i 4 path;
+    let v = if big then Stdlib.String.get_int32_be i.buf i.pos else Stdlib.String.get_int32_le i.buf i.pos in
+    i.pos <- i.pos + 4;
+    Stdlib.Int32.to_int v land 0xFFFF_FFFF
+
+  let read_u64 (i : input) (big : bool) (path : string) : int64 =
+    need i 8 path;
+    let v = if big then Stdlib.String.get_int64_be i.buf i.pos else Stdlib.String.get_int64_le i.buf i.pos in
+    i.pos <- i.pos + 8;
+    v
+
+  (* the value of the low n bits as a signed integer *)
+  let sign_extend (v : int) (n : int) : int = (v lsl (Stdlib.Sys.int_size - n)) asr (Stdlib.Sys.int_size - n)
+
+  let read_int (i : input) (n : int) (big : bool) (path : string) : int = sign_extend (read_uint i n big path) (8 * n)
+
+  (* The output grows: there is no `Short_output *)
+  type output = Stdlib.Buffer.t
+
+  let write_uint (o : output) (n : int) (big : bool) (v : int) : unit =
+    if big then for k = n - 1 downto 0 do Stdlib.Buffer.add_uint8 o ((v lsr (8 * k)) land 0xff) done
+    else for k = 0 to n - 1 do Stdlib.Buffer.add_uint8 o ((v lsr (8 * k)) land 0xff) done
+
+  let write_u64 (o : output) (big : bool) (v : int64) : unit =
+    if big then Stdlib.Buffer.add_int64_be o v else Stdlib.Buffer.add_int64_le o v
+
+  (* the first n bytes of b *)
+  let write_bytes (o : output) (b : bytes) (n : int) (path : string) : unit =
+    if n < 0 || n > Stdlib.Bytes.length b then
+      fail ~offset:(Stdlib.Buffer.length o) `Value path
+        (Stdlib.Printf.sprintf "%d bytes are written, but there are %d" n (Stdlib.Bytes.length b));
+    Stdlib.Buffer.add_subbytes o b 0 n
+
+  let index_error (i : int) (n : int) : 'a =
+    fail `Invalid "" (Stdlib.Printf.sprintf "index %d is out of range: the length is %d" i n)
+
+  let byte_at (b : bytes) (i : int) : int =
+    if i < 0 || i >= Stdlib.Bytes.length b then index_error i (Stdlib.Bytes.length b);
+    Stdlib.Bytes.unsafe_get b i |> Stdlib.Char.code
+
+  let set_byte (b : bytes) (i : int) (v : int) : unit =
+    if i < 0 || i >= Stdlib.Bytes.length b then index_error i (Stdlib.Bytes.length b);
+    Stdlib.Bytes.unsafe_set b i (Stdlib.Char.unsafe_chr (v land 0xff))
+
+  let at (a : 'a array) (i : int) : 'a =
+    if i < 0 || i >= Stdlib.Array.length a then index_error i (Stdlib.Array.length a);
+    Stdlib.Array.unsafe_get a i
+
+  let set (a : 'a array) (i : int) (v : 'a) : unit =
+    if i < 0 || i >= Stdlib.Array.length a then index_error i (Stdlib.Array.length a);
+    Stdlib.Array.unsafe_set a i v
+
+  (* an array of n elements that has room for the bytes that are left: the length comes from the input *)
+  let make_array (n : int) (make : unit -> 'a) : 'a array =
+    if n < 0 then fail `Invalid "" (Stdlib.Printf.sprintf "a length is negative: %d" n);
+    Stdlib.Array.init n (fun _ -> make ())
+
+  let div (a : int) (b : int) : int = if b = 0 then fail `Invalid "" "division by zero" else a / b
+  let rem (a : int) (b : int) : int = if b = 0 then fail `Invalid "" "division by zero" else a mod b
+  let udiv64 (a : int64) (b : int64) : int64 = if b = 0L then fail `Invalid "" "division by zero" else Stdlib.Int64.unsigned_div a b
+  let urem64 (a : int64) (b : int64) : int64 = if b = 0L then fail `Invalid "" "division by zero" else Stdlib.Int64.unsigned_rem a b
+  let div64 (a : int64) (b : int64) : int64 = if b = 0L then fail `Invalid "" "division by zero" else Stdlib.Int64.div a b
+  let rem64 (a : int64) (b : int64) : int64 = if b = 0L then fail `Invalid "" "division by zero" else Stdlib.Int64.rem a b
+
+  (* shifts of an amount of the width or more give 0 (or the sign) *)
+  let shl (v : int) (n : int) : int = if n < 0 || n >= Stdlib.Sys.int_size then 0 else v lsl n
+  let shr (v : int) (n : int) : int = if n < 0 || n >= Stdlib.Sys.int_size then (if v < 0 then -1 else 0) else v asr n
+  let shl64 (v : int64) (n : int) : int64 = if n < 0 || n >= 64 then 0L else Stdlib.Int64.shift_left v n
+  let shr64 (v : int64) (n : int) : int64 = if n < 0 || n >= 64 then 0L else Stdlib.Int64.shift_right_logical v n
+  let sar64 (v : int64) (n : int) : int64 = if n < 0 || n >= 64 then (if v < 0L then (-1L) else 0L) else Stdlib.Int64.shift_right v n
+
+  (* the public decode: a failure is a value *)
+  let decode (f : input -> 'a) (pos : int) (data : string) : ('a * int, error) result =
+    if pos < 0 || pos > Stdlib.String.length data then
+      Stdlib.Error { kind = `Invalid; path = ""; offset = pos; needed = 0;
+                     message = Stdlib.Printf.sprintf "the position %d is not in the input" pos }
+    else
+      let i = { buf = data; pos; limit = Stdlib.String.length data } in
+      match f i with
+      | v -> Stdlib.Ok (v, i.pos)
+      | exception Failed e -> Stdlib.Error e
+
+  (* the public encode: an encode has no input that could go on, so a failure is of a value *)
+  let encode (f : output -> unit) (o : output) : (unit, error) result =
+    match f o with
+    | () -> Stdlib.Ok ()
+    | exception Failed e ->
+      let kind = match e.kind with `Invalid | `Short_input -> `Value | k -> k in
+      Stdlib.Error { e with kind; needed = 0 }
+
+  (* The bytes of a range of a known length are there: an end inside it is wrong data *)
+  let within (f : unit -> 'a) : 'a =
+    match f () with
+    | v -> v
+    | exception Failed ({ kind = `Short_input; _ } as e) -> raise_notrace (Failed { e with kind = `Invalid; needed = 0 })
+end
+)OCAML";
+
+}  // namespace CODEGEN_NAMESPACE
