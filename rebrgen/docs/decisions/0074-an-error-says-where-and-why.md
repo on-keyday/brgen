@@ -14,7 +14,7 @@
 
 1. **文**: `<format>.<field の道>: <何が起きたか>`。名前は .bgn に書いた名前で、`tmp383` のような内部の名前は出さない。検査の失敗は、元の条件の文 (`length <= 63`) と、分かる時は値と offset を言う。
 2. **種類**: 「入力が足りない」「入力が誤り (検査・`error()`)」「encode できない値」「書く先が足りない」「未対応」の 5 つ。全ての言語で同じ分け方にする。
-3. **言語の形**: 種類を、その言語で区別できる形にする (Go は sentinel と `errors.Is` / `errors.As`、Rust は enum、例外の言語は 1 つの例外 class の種類の field)。
+3. **言語の形**: 種類を、その言語で区別できる形にする。1 つの package に生成 file を何個でも置ける今の使い方を壊さない。Go は公開の型を出さず、標準の sentinel (`io.ErrUnexpectedEOF` など) を包み、細かい情報は method で取る (3 の案 d)。Rust は enum、例外の言語は今の 1 つの例外 class に種類の field を足す。C は今の `set_last_error` の型を残す。
 
 文と種類は全ての言語で同じにし、ebmgen と共通の層で決める。言語ごとに決めるのは、型・例外と、値を文字列にする書き方だけにする。そのために、EBM の `ErrorReport` に種類と元の条件の文を足す。
 
@@ -75,50 +75,57 @@
 
 例: 3 つの .bgn の Go で、`not enough data` が 107 か所、`Assertion failed` が 90 か所、`invalid union type for encoding` が 88 か所ある。全部 `errors.New` / `fmt.Errorf` で、公開された sentinel も型も無い。
 
-### 3. Go の形
+### 3. Go の形: 型の名前を出さない (案 d)
 
-各生成 file (package) に次を出す。
+前提: 1 つの package (directory) に、別々の .bgn から作った生成 file を何個でも置ける。int-1229c で dns、websocket、elf、pcap の 4 つを `--package=two` で同じ directory に置いて `go build` が通る。重なるのは、同じ format を import で両方が含む時 (dns.bgn と dnssec.bgn) と、決まった名前の helper (`brgenF16ToFloat32`、`brgenWholeBytes`) を 2 つの file が両方使う時だけ。だから、各 file が `Error` / `ErrorKind` / `Err*` のような決まった名前を出すと、今できている事が壊れる。
 
-```go
-// ErrorKind is what went wrong.
-type ErrorKind uint8
+候補の損得:
 
-const (
-    KindShortInput  ErrorKind = iota + 1 // the input ended: more bytes may make it decode
-    KindInvalid                          // a check of the .bgn, or error(), failed
-    KindValue                            // encode: a value does not fit, a count does not match, a case is not there
-    KindShortOutput                      // encode: the buffer is full
-    KindUnsupported                      // the generated code cannot do it yet
-)
+| 案 | 形 | 良い所 | 悪い所 |
+| --- | --- | --- | --- |
+| (a) 共通の型を別の file に 1 度だけ出す | `--error-types=inline\|separate\|omit`。separate は `bgn_errors.go` を 1 つ書き、他の file は omit で作る | 型が 1 つで、`errors.As(err, &e)` が package の中の全 file で効く | 既定が決められない。inline を既定にすると 2 つ目の file で重なる。omit を既定にすると 1 つだけの人が型の file を作る手順を知る必要がある。build の script が file ごとに option を変える |
+| (b) 公開の小さい Go module に置いて import | `import "github.com/on-keyday/brgen/runtime/go/bgnerr"` | 型が 1 つで、package を越えても同じ型。重なりが無い | 生成 code が標準 library だけで済まなくなる (今の売り)。module の版と生成器の版がずれる。web の playground で使う時に module の取得が要る |
+| (c) 生成 file ごとに名前を変える | `DNSMessageError`、`WebSocketFrameError` (最初の format の名前から) | 重ならない。型で `errors.As` できる | 公開名が file の数だけ増え、利用者はどの型かを知る必要がある。2 つの file の error を同じ code で扱えない。format の名前が変わると型の名前も変わる |
+| (d) 公開の型を出さない | 種類は標準の sentinel を `%w` で包む。細かい情報は interface の method で取る | 公開名が増えない。重ならない (下の工夫)。標準 library だけ。file が何個でも同じ code で扱える | 「誤り」と「encode できない値」には標準の sentinel が無いので、method で見る。型の field を直接見られない |
 
-var (
-    ErrShortInput  = errors.New("input too short")
-    ErrInvalid     = errors.New("invalid input")
-    ErrValue       = errors.New("value cannot be encoded")
-    ErrShortOutput = errors.New("output buffer too short")
-    ErrUnsupported = errors.New("not supported")
-)
+**勧める: (d)**。
 
-// Error is every error of the generated code.
-type Error struct {
-    Kind   ErrorKind
-    Path   string // DNSLabel.label (names of the .bgn)
-    Check  string // length <= 63, or the text of error(); empty if none
-    Values string // (length = 70); empty if none
-    Offset int64  // -1: unknown
-    Need, Left int64 // KindShortInput / KindShortOutput
-    Err    error  // the error it wraps (io errors, the error of an inner format)
-}
+(d) の形:
 
-func (e *Error) Error() string        // the text of section 1
-func (e *Error) Unwrap() error        { return e.Err }
-func (e *Error) Is(target error) bool // ErrShortInput for KindShortInput, and so on
-```
+- 「足りない」: `io.ErrUnexpectedEOF` を包む (`fmt.Errorf("DNSLabel.label: input ends: ...: %w", io.ErrUnexpectedEOF)`)。今の reader の API と同じ sentinel で、slice の API もこれにそろえる。`errors.Is(err, io.ErrUnexpectedEOF)` で見る。何も読む前に終わった reader の API は、今までどおり包まない `io.EOF` を返す (stream の終わりの判定に `err == io.EOF` が使われる)。
+- 「書く先が足りない」: `io.ErrShortBuffer` (標準) を包む。
+- 「未対応」: `errors.ErrUnsupported` (Go 1.21 からの標準) を包む。
+- 「誤り」と「encode できない値」: 標準の sentinel が無い。生成 code は、非公開の型を file ごとに 1 つ出す。名前は file の中で最初の format の名前から作り (`errorOfDNSMessage`)、同じ package の中で重ならない (format の名前は package の中で重なるともう compile できないので、同じ前提に乗る)。この型は次の method を持つ:
 
-- 使い方: `errors.Is(err, dnsmsg.ErrShortInput)` で「足りない」、`errors.As(err, &e)` で道や offset。
-- reader の API は今の約束を変えない。何も読む前に終わった時は、今までどおり包まない `io.EOF` を返す (stream の終わりの判定に `err == io.EOF` が使われる)。途中で終わった時は `Kind = KindShortInput`、`Err = io.ErrUnexpectedEOF` の `*Error` を返す。`errors.Is(err, io.ErrUnexpectedEOF)` は今までどおり true になる。
-- 「足りない」をどう定めるか (subrange の中で足りない時は「足りない」か「誤り」か) は、6f79b469 が Rust を起点に調べている。その定めを待たずに型は作れるように、`Is` の判断を `Kind` からする 1 か所にまとめる。定めが決まったら、subrange の中の不足に付ける Kind を変えるだけにする。
-- 名前: `Error`、`ErrorKind`、`Err*` は生成した package の公開名になる。.bgn の format に同じ名前があれば衝突する。ADR 0044 の名前の決まり (内部の名前を公開しない) に従い、衝突の時は `BgnError` にする。2 つの生成 file を 1 つの package に置く事は今もできない (同じ型を 2 回書く) ので、共通の package に出す事は別の判断にする。
+  ```go
+  func (e *errorOfDNSMessage) Error() string        // the text of section 1
+  func (e *errorOfDNSMessage) Unwrap() error        // io.ErrUnexpectedEOF, io.ErrShortBuffer, ... or the error of an inner format
+  func (e *errorOfDNSMessage) BgnKind() string      // "short-input", "invalid", "value", "short-output", "unsupported"
+  func (e *errorOfDNSMessage) BgnPath() string      // DNSLabel.label (names of the .bgn)
+  func (e *errorOfDNSMessage) BgnCheck() string     // length <= 63, the text of error(), or ""
+  func (e *errorOfDNSMessage) BgnOffset() int64     // -1: unknown
+  ```
+
+  利用者は自分で interface を書いて `errors.As` する。Go は構造で型を合わせるので、生成 file が何個あっても 1 つの interface で済む:
+
+  ```go
+  var be interface{ BgnKind() string; BgnPath() string }
+  if errors.As(err, &be) && be.BgnKind() == "invalid" { ... }
+  if errors.Is(err, io.ErrUnexpectedEOF) { /* read more */ }
+  ```
+
+- 「足りない」の定め (subrange の中の不足を「足りない」と見るか) は 6f79b469 が Rust を起点に調べている。その定めが決まったら、`BgnKind()` の値と `Unwrap()` が返す物を変えるだけで入る (判断は生成器の 1 か所)。
+- 決まった名前の helper (`brgenF16ToFloat32` など) が 2 つの file で重なる今の穴は、この ADR の外だが、同じ工夫 (file ごとの名前) で直せる。
+
+他の言語 (1 行ずつ、今の状態は読んだ限り):
+
+- C: 全部の生成 file が `#ifndef EBM_C_HELPERS` の中に helper を置き、2 回目は飛ばす。error の struct と種類の定数も同じ guard の中に置けば (a) の形が既定で効く。
+- C++ (header): C と同じく `#ifndef` の guard で 1 度だけ定義する。namespace を file ごとに分ける今の作業 (725964c2d) と合わせるなら、共通の型は固定の namespace (`brgen::rt`) に置く。
+- Swift: 今も各 file が `public struct BgnError` を出す (runtime.hpp)。同じ module に 2 つ置くと重なるはず (未確認)。protocol `BgnErrorInfo` を利用者が書けない (protocol を満たす宣言が型の側に要る) ので、(d) は使えない。(a) (runtime の file を 1 つ) を勧める。
+- Kotlin: 各 file が `BgnException` を出す。同じ package に 2 つ置くと重なる。Swift と同じく (a)。
+- Rust: 生成 file は mod ごとに名前が分かれるので重ならない。ただし mod ごとに別の型になる。trait `BgnError` を共通の crate に置くか (b)、mod ごとの enum のままにする。
+- Dart: file が library なので、名前は import した側で `as` を付ければ分けられる。重なりは小さい。
+- Java、C#、Scala: 生成 code を `BgnGenerated` という決まった名前の class にまとめている (driver が `BgnGenerated.BgnError` を見る)。2 つの file を同じ package に置くと、error の型より前に class の名前で重なるはず (未確認)。種類は今の `BgnError` に field で足す。
 
 ### 4. 全部の言語で同じにする所と、言語ごとの所
 
@@ -155,18 +162,45 @@ EBM に足す物:
 (「文を消した時」は、今もある `EBM_EMIT_ERROR` を空に定義した時。)
 
 - C では、今でも文が `.rodata` のほぼ全部で、object の約 3 割 (dns で 13.8 KB 中 5.2 KB)。今の文は helper が `field_str ": Not enough space ..."` と field ごとに繋ぐので、所 1 つあたり約 90 byte になる。
-- 案: C は文を「種類の文 (共有、5 つ)」と「道と条件の文 (所ごと)」に分け、所ごとの方は表 1 つに置く。値は文字列にせず、error の struct (種類、所の番号、offset、値) で返し、文にするのは利用者の側の関数にする (C で snprintf を生成 code に入れない)。
-  - 既定: 文を持つ (今と同じ)。`EBM_NO_ERROR_TEXT` を定義すると、所ごとの表を消し、所の番号だけにする。
+- 案: C は文を「種類の文 (共有、5 つ)」と「道と条件の文 (所ごと)」に分け、所ごとの方は表 1 つに置く (C の生成 code の中では、値を文字列にする snprintf を使わない)。
+  - 既定: 文を持つ (今と同じ)。`EBM_NO_ERROR_TEXT` を定義すると、所ごとの表を消す。
   - 案の大きさの見積もり: 所ごとの文を道と条件で平均 40 byte とすると、dns で 56 × 40 ≈ 2.2 KB。今の 5.2 KB より小さくなる (field ごとの繋ぎを止めるため)。測るのは実装の後。
+- C の handler は今の型を残し、足すだけにする。
+
+  before (今):
+
+  ```c
+  #define EBM_EMIT_ERROR(msg) do { if (input->set_last_error) input->set_last_error(msg); } while(0)
+  #define LAST_ERROR_HANDLER void(*set_last_error)(const char* msg)   /* a member of the input structs */
+  ```
+
+  after (案):
+
+  ```c
+  struct EbmError {            /* in the EBM_C_HELPERS guard: defined once for all the generated files */
+      int kind;                /* EBM_ERROR_SHORT_INPUT, EBM_ERROR_INVALID, ... */
+      const char* text;        /* "DNSLabel.label: input ends" ("" with EBM_NO_ERROR_TEXT) */
+      size_t offset;           /* (size_t)-1: unknown */
+      uint64_t value;          /* the value of the check, if any */
+  };
+  /* called at each failure; by default it gives the text to set_last_error as before */
+  #ifndef EBM_EMIT_ERROR_INFO
+  #define EBM_EMIT_ERROR_INFO(info) EBM_EMIT_ERROR((info)->text)
+  #endif
+  ```
+
+  - `set_last_error` の型 (`void(*)(const char*)`) も、input の struct の member も変えない。今の利用者の code はそのまま compile でき、文が良くなるだけ。
+  - 種類や offset が欲しい利用者は、生成 file を include する前に `EBM_EMIT_ERROR_INFO(info)` を定義し、struct を受け取る。今の `EBM_EMIT_ERROR` を上書きしている利用者も、そのまま動く。
+  - input の struct に handler の member を足す形 (`void(*set_last_error_info)(const struct EbmError*)`) は採らない。member を足すと、struct の大きさが変わり、`{0}` 以外の位置での初期化をしている利用者の code が変わる。macro なら struct は変わらない。
 - LLVM: 今は `ret i32 -1` だけで、文は IR の comment にしか無い。C と同じ struct と表を、global の定数で持つ。既定は表を持たない (LLVM の利用者は大きさを気にする)。flag で持たせる。
 - C++: `futils::error::Error` は文を持つ。既定は文を持つ。
 
 ## これは X を意味しない
 
-- 文を固定の API にする事ではない。文は人が読む物で、版で変わりうる。プログラムが分けるのは種類 (と Go の `Path` などの field) でする。試験で文を比べない (今も比べていない)。
+- 文を固定の API にする事ではない。文は人が読む物で、版で変わりうる。プログラムが分けるのは種類 (と Go の `BgnPath()` などの method) でする。試験で文を比べない (今も比べていない)。
 - 「足りない」の定め (subrange の中をどう見るか) は、ここで決めない。6f79b469 の調べを待つ。この ADR は、定めを後から入れられる形だけ決める。
 - 配列の要素の番号を全部の言語で出す事は、最初の段では決めない。
-- 生成 code を 2 つ 1 つの package に置けるようにする事ではない (別の問題)。
+- 決まった名前の helper が 2 つの file で重なる穴 (`brgenF16ToFloat32` など) を、ここで直す事ではない。同じ工夫で直せる事を書いただけ。
 
 ## 試験への影響
 
@@ -180,4 +214,5 @@ EBM に足す物:
 - **言語ごとに文を良くする**: 今のやり方の延長。言語の数だけ同じ判断を書き、文がずれる。却下。
 - **generator が EBM の式を .bgn の形で書き直して条件の文にする**: EBM の式は cast などが足された後なので、元の文と違う物になる。source の文を ebmgen で切り出す方が正しい。
 - **例外の class を種類ごとに増やす**: Java などでは自然だが、cross_language の「落ちたか」の判断と、Python / Ruby の既存の class の使い方を壊す。field にする。
-- **C で値も文字列にする**: snprintf と buffer が生成 code に入り、大きさと「どこに書くか」の問題が出る。struct で返す。
+- **C で値も文字列にする**: snprintf と buffer が生成 code に入り、大きさと「どこに書くか」の問題が出る。値は struct で渡す (handler の型は変えず、macro で足す)。
+- **Go で決まった名前の型を各 file に出す** (前の案): 1 つの package に生成 file を何個でも置ける今の使い方を壊す。3 の表の (a)〜(c) も並べたが、(d) を勧める。
