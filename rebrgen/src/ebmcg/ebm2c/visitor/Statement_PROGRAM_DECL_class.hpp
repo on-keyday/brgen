@@ -826,6 +826,13 @@ static inline int ebm_scratch_grow(EncoderInput* self, size_t size) {
                 w.writeln("// to zero first, and does not free what an earlier decode allocated.");
                 w.writeln("// Release the input buffer after that: a vector of bytes points into it, and <format>_free()");
                 w.writeln("// may read the bytes.");
+                w.writeln("// FreeFunctionInput.free gets every vector of the struct, also a vector of bytes that points into");
+                w.writeln("// the input (bytes are read without a copy), after a decode that succeeded or failed: release only");
+                w.writeln("// what your DecoderInput.append / reserve (or you) allocated, e.g. skip a pointer into the input buffer.");
+                w.writeln("// A vector of no bytes may point just after the input (its capacity is 0).");
+                w.writeln("// What a decode allocated and did not put into the struct yet (an element before it is appended, the");
+                w.writeln("// bytes of input.map) is freed by the decode itself when it fails, with DecoderInput.free_input:");
+                w.writeln("// without free_input it leaks. An example: web/doc/content/docs/rebrgen/c_output.md");
             }
             if (!ctx.config().union_tags.by_field.empty()) {
                 w.writeln("// A union holds the case that its case_of_* field names. When you write a member of a union directly, set that field to the constant of the case too (0: no case).");
