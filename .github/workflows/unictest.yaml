@@ -156,9 +156,10 @@ jobs:
       matrix:
         check:
           - name: generate
-            deps: ebm2go ebm2cpp ebm2c ebm2swift ebm2kotlin ebm2java ebm2csharp ebm2rust ebm2zig ebm2llvm ebm2python ebm2ruby ebm2ts ebm2scala ebm2lua ebm2php ebm2dart
+            deps: ebm2go ebm2cpp ebm2c ebm2swift ebm2kotlin ebm2java ebm2csharp ebm2rust ebm2zig ebm2llvm ebm2python ebm2ruby ebm2ts ebm2scala ebm2lua ebm2php ebm2dart ebm2ada
             tests: |
               refused/run.py
+              ada_runtime/run.py
               generated_comments/run.py
               two_formats/run.py
               setter_bounds/run.py
@@ -166,6 +167,11 @@ jobs:
               encode_range/run.py
               union_tag/run.py
               input_from_bytes/run.py
+              c_split/run.py
+              c_free_contract/run.py
+              branch_type_names/run.py
+              c_fail_sweep/run.py
+              array_length/run.py
           - name: cross_language
             deps: ebm2go ebm2python ebm2ts ebm2cpp
             tests: |
@@ -175,9 +181,9 @@ jobs:
             tests: |
               subrange_offset/run.py -l ebm2python,ebm2go:std-io,ebm2go:slice-io,ebm2go:append-io,ebm2go:bit-stream,ebm2ts:typescript,ebm2ts:javascript,ebm2ts:typescript-bigint,ebm2rust:std-io,ebm2rust:zero-copy,ebm2zig,ebm2llvm,ebm2dart,ebm2php,ebm2lua,ebm2ruby
           - name: subrange_offset-2
-            deps: ebm2cpp ebm2java ebm2c ebm2swift ebm2rust
+            deps: ebm2cpp ebm2java ebm2c ebm2swift ebm2rust ebm2ada
             tests: |
-              subrange_offset/run.py -l ebm2cpp,ebm2java,ebm2c,ebm2swift,ebm2rust:async
+              subrange_offset/run.py -l ebm2cpp,ebm2java,ebm2c,ebm2swift,ebm2rust:async,ebm2ada
           - name: subrange_offset-3
             # ebm2hike builds its compiler with go
             deps: ebm2go ebm2hike ebm2csharp ebm2scala ebm2kotlin ebm2rust

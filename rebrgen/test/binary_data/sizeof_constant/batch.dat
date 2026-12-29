@@ -1,0 +1,2 @@
+01 00 00 00 02  # held: a = 1, b = 2
+0a 0b 0c 0d 0e  # raw: HeldSize = 5 bytes

@@ -338,6 +338,9 @@ std::function<expected<Result>(Context_Statement_VARIABLE_DECL& ctx, Result init
 
 std::function<expected<Result>(Context_Expression_MAX_VALUE& ctx)> max_value_custom;
 std::function<expected<Result>(Context_Statement_LENGTH_CHECK& ctx)> length_check_custom;
+// The type of [4]T has the length in it (std::array<T, 4>, [4]T of Go), so that a value cannot have
+// another one: the ENCODE_VECTOR_LENGTH check of an array of a fixed length is left out.
+bool array_type_has_length = false;
 // ENCODE_VECTOR_LENGTH mismatch emitter. When set, the default
 // Statement_LENGTH_CHECK visitor takes over the shared judgment (skip
 // SETTER_VECTOR_LENGTH for fixed sizes >= 64 to avoid large allocations,

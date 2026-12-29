@@ -401,6 +401,7 @@ static ebmgen::expected<CODEGEN_NAMESPACE::Result> compute_with_offset(CODEGEN_N
 
 DEFINE_VISITOR(entry_before) {
     using namespace CODEGEN_NAMESPACE;
+    ctx.config().array_type_has_length = true;
     // ENCODE_INT_RANGE: how Go holds the value checked (the smallest of uint8 .. uint64 / int8 .. int64; a field of a bit group through its checked setter)
     ctx.config().int_range_storage = [](Context_Statement_LENGTH_CHECK& lctx) -> expected<ebmcodegen::util::IntRangeStorage> {
         using namespace CODEGEN_NAMESPACE;

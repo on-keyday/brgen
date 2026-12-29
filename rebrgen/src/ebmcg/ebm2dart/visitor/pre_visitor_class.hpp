@@ -41,6 +41,14 @@ DEFINE_VISITOR(pre_visitor) {
             name += "_";
             return true;
         }
+        // the members of Object: a field, an accessor or an enum member (an extension member on
+        // the value) of these names does not compile (a different type, or a getter for a method)
+        const bool is_member = kind == ebm::StatementKind::FIELD_DECL || kind == ebm::StatementKind::FUNCTION_DECL ||
+                               kind == ebm::StatementKind::PROPERTY_DECL || kind == ebm::StatementKind::ENUM_MEMBER_DECL;
+        if (is_member && (name == "hashCode" || name == "runtimeType" || name == "toString" || name == "noSuchMethod")) {
+            name += "_";
+            return true;
+        }
         return false;
     };
     options.top_level_reserved = {

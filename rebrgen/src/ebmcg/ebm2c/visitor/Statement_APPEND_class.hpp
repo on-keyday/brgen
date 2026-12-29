@@ -26,18 +26,80 @@ DEFINE_VISITOR(Statement_APPEND) {
     MAYBE(val, ctx.visit(ctx.value));
     MAYBE(typ, ctx.get_field<"type">(ctx.value));
     MAYBE(typ_str, ctx.visit(typ));
+    // What the decode would lose if the append fails: the temporary that was to be appended (a
+    // struct that owns memory, decode_failure_cleanup), or the vector of a variable that is not in
+    // the struct yet (ebm2c::local_vector_of_append). VECTOR_APPEND_TRY lets it be freed first.
+    std::vector<std::string> cleanup = ctx.config().decode_failure_cleanup;
+    if (cleanup.empty()) {
+        // the value, or the variable it was copied or read from (`lab := DNSLabel decoded into
+        // tmp1; append(labels, lab)`: the initial value of lab is a READ_DATA with target tmp1)
+        auto value = ctx.get(ctx.value);
+        for (size_t depth = 0; value && depth < 4; depth++) {
+            std::uint64_t variable = 0;
+            if (value->body.kind == ebm::ExpressionKind::IDENTIFIER && value->body.id()) {
+                variable = get_id(*value->body.id());
+            }
+            else if (value->body.kind == ebm::ExpressionKind::READ_DATA && value->body.target_stmt()) {
+                variable = get_id(*value->body.target_stmt());
+            }
+            else {
+                break;
+            }
+            if (auto found = ctx.config().decoded_temporaries.find(variable); found != ctx.config().decoded_temporaries.end()) {
+                cleanup = found->second;
+                break;
+            }
+            auto var = ctx.template get_field<"var_decl">(ebm::StatementRef{variable});
+            value = var ? ctx.get(var->initial_value) : nullptr;
+        }
+    }
+    if (cleanup.empty() && ctx.config().has_decode_free_input && !ctx.config().on_destructor_generation()) {
+        MAYBE(append, ctx.get(ctx.item_id));
+        if (ebm2c::local_vector_of_append(ctx, append)) {
+            cleanup.push_back("if (input->free_input && input->free_input->free) {");
+            cleanup.push_back(std::format("    input->free_input->free(input->free_input, (VECTOR_OF(void)*)(void*)&{0}, sizeof({0}.data[0]));", base.to_string()));
+            cleanup.push_back("}");
+        }
+    }
+    if (auto target = ctx.get(ctx.target); target && target->body.kind == ebm::ExpressionKind::IDENTIFIER && target->body.id()) {
+        if (auto found = ctx.config().direct_store_vectors.find(get_id(*target->body.id())); found != ctx.config().direct_store_vectors.end()) {
+            CodeWriter w;
+            w.writeln(found->second, " = ", val.to_writer(), ";");
+            return after_statements_of_value(ctx, Result(std::move(w)));
+        }
+    }
+    auto write_append = [&](CodeWriter& w, std::string_view elem) {
+        if (cleanup.empty()) {
+            w.writeln("VECTOR_APPEND(", base.to_writer(), ", ", elem, ",\"", typ_str.to_writer(), "\");");
+            return;
+        }
+        w.writeln("{");
+        {
+            auto scope = w.indent_scope();
+            w.writeln("int ebm_append_result = 0;");
+            w.writeln("VECTOR_APPEND_TRY(ebm_append_result, ", base.to_writer(), ", ", elem, ",\"", typ_str.to_writer(), "\");");
+            w.writeln("if (ebm_append_result != 0) {");
+            for (auto& line : cleanup) {
+                w.indent_writeln(line);
+            }
+            w.indent_writeln("return ebm_append_result;");
+            w.writeln("}");
+        }
+        w.writeln("}");
+    };
+    CodeWriter w;
     if (ctx.is(ebm::ExpressionKind::IDENTIFIER, ctx.value) || ctx.is(ebm::ExpressionKind::MEMBER_ACCESS, ctx.value) ||
         ctx.is(ebm::ExpressionKind::INDEX_ACCESS, ctx.value)) {
-        return after_statements_of_value(ctx, Result(CODELINE("VECTOR_APPEND(", base.to_writer(), ", ", val.to_writer(), ",\"", typ_str.to_writer(), "\");")));
+        write_append(w, val.to_string());
+        return after_statements_of_value(ctx, Result(std::move(w)));
     }
     // VECTOR_APPEND takes the address and the size of the element: a value that is not a
     // variable (a literal, a cast, a result) is put in a variable of the type of the element
-    CodeWriter w;
     w.writeln("{");
     {
         auto scope = w.indent_scope();
         w.writeln(typ_str.to_writer(), " ebm_append_value = ", val.to_writer(), ";");
-        w.writeln("VECTOR_APPEND(", base.to_writer(), ", ebm_append_value,\"", typ_str.to_writer(), "\");");
+        write_append(w, "ebm_append_value");
     }
     w.writeln("}");
     return after_statements_of_value(ctx, Result(std::move(w)));

@@ -202,3 +202,106 @@ verilator --binary -j 2 a.sv >/dev/null
 ./obj_dir/Va | grep -qx 258
 iverilog -g2012 -o a.vvp a.sv
 vvp a.vvp | grep -qx 258
+
+# Kaitai Struct。同じ .ksy を 4 言語に出し、runtime 付きで動かす。
+mkdir -p "$work"/kaitai/{java,go/pair} "$work"/wirespec/rust/src
+cd "$work/kaitai"
+cat > pair.ksy <<'SRC'
+meta:
+  id: pair
+  endian: be
+seq:
+  - id: value
+    type: u2
+SRC
+printf '\001\002' > in.bin
+kaitai-struct-compiler -t python pair.ksy
+kaitai-struct-compiler -t ruby pair.ksy
+test "$(python -c 'from pair import Pair; print(Pair.from_file("in.bin").value)')" = 258
+test "$(ruby -I. -e 'require "pair"; puts Pair.from_file("in.bin").value')" = 258
+ksc -t java --outdir java pair.ksy
+echo 'class Main { public static void main(String[] a) throws Exception { System.out.println(Pair.fromFile("in.bin").value()); } }' > java/Main.java
+javac -cp /opt/kaitai/kaitai-struct-runtime.jar -d java/out $(find java -name '*.java')
+test "$(java -cp java/out:/opt/kaitai/kaitai-struct-runtime.jar Main)" = 258
+ksc -t go --go-package pair --outdir go pair.ksy
+find go -name pair.go -not -path 'go/pair/*' -exec mv {} go/pair/ \;
+cp /opt/kaitai/go/go.mod /opt/kaitai/go/go.sum go/
+cat > go/main.go <<'SRC'
+package main
+
+import (
+	"fmt"
+	"os"
+
+	"example/pair"
+
+	"github.com/kaitai-io/kaitai_struct_go_runtime/kaitai"
+)
+
+func main() {
+	f, err := os.Open("../in.bin")
+	if err != nil {
+		panic(err)
+	}
+	p := pair.NewPair()
+	if err := p.Read(kaitai.NewStream(f), p, p); err != nil {
+		panic(err)
+	}
+	fmt.Println(p.Value)
+}
+SRC
+test "$(cd go && go run .)" = 258
+
+# WireSpec。C と Rust に出し、runtime 付きで動かす。
+cd "$work/wirespec"
+printf '%s\n' '@endian big' 'module pair' 'packet Pair { value: u16 }' > pair.wspec
+wirespec check pair.wspec
+if printf 'module bad\npacket Bad { value: nosuch }\n' > bad.wspec && wirespec check bad.wspec; then exit 1; fi
+wirespec compile pair.wspec -t c -o c
+wirespec compile pair.wspec -t rust -o rust/src
+cat > c/main.c <<'SRC'
+#include <stdio.h>
+#include "pair.h"
+int main(void) {
+    const uint8_t in[] = {1, 2};
+    uint8_t out[2];
+    pair_pair_t p;
+    size_t n = 0;
+    if (pair_pair_parse(in, sizeof in, &p, &n) != WIRESPEC_OK || n != 2) return 1;
+    if (pair_pair_serialize(&p, out, sizeof out, &n) != WIRESPEC_OK || out[1] != 2) return 1;
+    printf("%d\n", p.value);
+    return 0;
+}
+SRC
+clang -std=c11 -Wall -I /opt/wirespec/runtime c/main.c c/pair.c -o c/a
+test "$(./c/a)" = 258
+cat > rust/Cargo.toml <<'SRC'
+[package]
+name = "smoke"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+wirespec-rt = { path = "/opt/wirespec/crates/wirespec-rt" }
+SRC
+cat > rust/src/main.rs <<'SRC'
+mod pair;
+fn main() {
+    let p = pair::Pair::parse(&mut wirespec_rt::Cursor::new(&[1, 2])).unwrap();
+    println!("{}", p.value);
+}
+SRC
+test "$(cd rust && cargo run -q)" = 258
+# 状態機械の検証は内蔵の model checker で動く (TLC の jar は要らない)
+cat > sm.wspec <<'SRC'
+module sm
+@verify(bound = 2)
+state machine Conn {
+    state Open { n: u8 }
+    state Closed [terminal]
+    initial Open
+    transition Open -> Closed { on close }
+    verify NoDeadlock
+    verify AllReachClosed
+}
+SRC
+wirespec verify sm.wspec -o tla

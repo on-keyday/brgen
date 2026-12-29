@@ -50,6 +50,7 @@
         "name": "match_member_name",
         "source": "cases/match_member_name.bgn",
         "tool": [
+            "ebm2ada",
             "ebm2c",
             "ebm2cpp",
             "ebm2csharp",
@@ -554,5 +555,35 @@
             "ebm2c"
         ],
         "message": "field U::n: an encode makes it again from the bytes of a field read from them (`input = <bytes>`), and a condition reads it"
+    },
+    {
+        "name": "branch_type_name_taken",
+        "source": "cases/branch_type_name_taken.bgn",
+        "tool": [
+            "ebm2rust",
+            "ebm2rattle"
+        ],
+        "message": "no name for the enum of the field Msg.body: MsgBody is the type MsgBody, and MsgBodyValue is the type MsgBodyValue; rename one of them in the .bgn"
+    },
+    {
+        "name": "unaligned_array_counted",
+        "source": "cases/unaligned_array_counted.bgn",
+        "tool": "ebmgen",
+        "message": "field 'a' is an array that starts in the middle of a byte, and the size of it is not fixed",
+        "line": 4
+    },
+    {
+        "name": "unaligned_array_too_long",
+        "source": "cases/unaligned_array_too_long.bgn",
+        "tool": "ebmgen",
+        "message": "up to 256 elements are supported there",
+        "line": 3
+    },
+    {
+        "name": "p4_field_under_if",
+        "source": "cases/p4_field_under_if.bgn",
+        "tool": "ebm2p4",
+        "message": "a field under if or match is not supported: field a of format M",
+        "line": 5
     }
 ]

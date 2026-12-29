@@ -772,6 +772,7 @@ namespace ebm2llvm {
 
 DEFINE_VISITOR(entry_before) {
     using namespace CODEGEN_NAMESPACE;
+    ctx.config().array_type_has_length = true;
     // ENCODE_INT_RANGE: how LLVM holds the value checked (the smallest of i8 .. i64; a field of a bit group in one word through its checked setter)
     ctx.config().int_range_storage = [](Context_Statement_LENGTH_CHECK& lctx) -> expected<ebmcodegen::util::IntRangeStorage> {
         using namespace CODEGEN_NAMESPACE;

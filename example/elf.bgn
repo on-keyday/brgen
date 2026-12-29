@@ -18,10 +18,10 @@ format ELFFileHeader:
     input.endian = endian == Endian.LittleEndian ? config.endian.little : config.endian.big
     version :u8 
     version == 1
+    # the extensions of an OS or ABI that the file uses: 0 is none, 3 is GNU (Linux), 9 is FreeBSD
     osabi :u8
-    osabi == 0
+    # its meaning depends on osabi
     abiversion :u8
-    abiversion == 0
     padding :[7]u8
     objtype :u16
     machine :u16
@@ -134,6 +134,7 @@ format String:
     null :"\0"
 
 format SymbolTable:
+    input.endian = estate.endian == Endian.LittleEndian ? config.endian.little : config.endian.big
     name :u32
     if estate.cpu == CPUClass._32:
         value :u32
@@ -149,6 +150,7 @@ format SymbolTable:
         size :u64
 
 format Relocation:
+    input.endian = estate.endian == Endian.LittleEndian ? config.endian.little : config.endian.big
     if estate.cpu == CPUClass._32:
         offset :u32
         info :u32
@@ -157,6 +159,7 @@ format Relocation:
         info :u64
 
 format RelocationAddend:
+    input.endian = estate.endian == Endian.LittleEndian ? config.endian.little : config.endian.big
     # §Relocation.rela entry (Elf32_Rela / Elf64_Rela) with explicit addend
     if estate.cpu == CPUClass._32:
         offset :u32
@@ -203,6 +206,7 @@ enum DynamicTag:
     Flags = 30
 
 format DynamicTags:
+    input.endian = estate.endian == Endian.LittleEndian ? config.endian.little : config.endian.big
     if estate.cpu == CPUClass._32:
         tag :u32
         value :u32

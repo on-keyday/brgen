@@ -565,6 +565,7 @@ namespace ebm2wuffs {
 DEFINE_VISITOR(entry_before) {
     using namespace CODEGEN_NAMESPACE;
     auto& config = ctx.config();
+    config.array_type_has_length = true;
 
     // Shared predicate: does this IOData map to a native Wuffs read_uN/write_uN
     // primitive? Stateless (captured by value) so it is safe to store in the

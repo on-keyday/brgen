@@ -87,7 +87,7 @@ DEFINE_VISITOR(Expression_TYPE_CAST) {
         return CODE("(", source_expr_str.to_writer(), ").to_bits()");
     }
     // Casts that touch a pure VARIANT type (common_type=nil → emitted as
-    // Rust enum Variant{id}) cannot use `as`; emit the enum constructor
+    // Rust enum, see variant_enum_name) cannot use `as`; emit the enum constructor
     // or pattern match instead. Check this BEFORE FUNCTION_CAST so that
     // VARIANT destinations don't get wrapped in a fallback `as`.
     {
@@ -96,7 +96,7 @@ DEFINE_VISITOR(Expression_TYPE_CAST) {
             if (auto vd = target_type_full.body.variant_desc(); vd && is_nil(vd->common_type)) {
                 for (size_t i = 0; i < vd->members.container.size(); i++) {
                     if (get_id(vd->members.container[i]) == get_id(from_type)) {
-                        auto enum_name = std::format("Variant{}", get_id(ctx.type));
+                        MAYBE(enum_name, ebm2rust::variant_enum_name(ctx, ctx.type));
                         // The getter has &self only: a value that is not Copy cannot be moved out
                         const auto kind = ctx.get_kind(from_type);
                         const bool by_clone = kind == ebm::TypeKind::VECTOR || kind == ebm::TypeKind::ARRAY ||
@@ -113,7 +113,7 @@ DEFINE_VISITOR(Expression_TYPE_CAST) {
                     }
                     for (auto& m : inner->members.container) {
                         if (get_id(m) == get_id(from_type)) {
-                            auto enum_name = std::format("Variant{}", get_id(ctx.type));
+                            MAYBE(enum_name, ebm2rust::variant_enum_name(ctx, ctx.type));
                             MAYBE(common_str, ctx.visit(inner->common_type));
                             return CODE(enum_name, "::V", std::format("{}", i), "((", source_expr_str.to_writer(), " as ", common_str.to_writer(), "))");
                         }
@@ -126,7 +126,7 @@ DEFINE_VISITOR(Expression_TYPE_CAST) {
             if (auto vd = from_type_full.body.variant_desc(); vd && is_nil(vd->common_type)) {
                 for (size_t i = 0; i < vd->members.container.size(); i++) {
                     if (get_id(vd->members.container[i]) == get_id(ctx.type)) {
-                        auto enum_name = std::format("Variant{}", get_id(from_type));
+                        MAYBE(enum_name, ebm2rust::variant_enum_name(ctx, from_type));
                         return CODE("(match ", source_expr_str.to_writer(), " { ", enum_name, "::V", std::format("{}", i), "(x) => x, _ => ", ebm2rust::absent_arm(ctx), " })");
                     }
                 }
@@ -138,7 +138,7 @@ DEFINE_VISITOR(Expression_TYPE_CAST) {
                     }
                     for (auto& m : inner->members.container) {
                         if (get_id(m) == get_id(ctx.type)) {
-                            auto enum_name = std::format("Variant{}", get_id(from_type));
+                            MAYBE(enum_name, ebm2rust::variant_enum_name(ctx, from_type));
                             return CODE("((match ", source_expr_str.to_writer(), " { ", enum_name, "::V", std::format("{}", i), "(x) => x, _ => ", ebm2rust::absent_arm(ctx), " }) as ", target_type_str.to_writer(), ")");
                         }
                     }

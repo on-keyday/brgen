@@ -1,0 +1,92 @@
+# Arrays that start in the middle of a byte: each element is a part of the group of bits
+# around it. The conditions see the values, which a round trip alone does not.
+
+format Bytes:
+    lead :u4
+    a :[2]u8
+    tail :u4
+    lead == 1
+    a[0] == 0x23
+    a[1] == 0x45
+    tail == 6
+
+# more than 64 bits
+format Long:
+    lead :u1
+    a :[9]u8
+    tail :u7
+    a[0] == 0x81
+    a[8] == 0x7f
+    tail == 0x25
+
+# the elements end at a byte boundary and in the middle of a byte in turn
+format Nibbles:
+    lead :u4
+    a :[5]u4
+    a[0] == 2
+    a[1] == 3
+    a[4] == 6
+
+format Words:
+    lead :u4
+    a :[2]u16
+    s :[2]i6
+    a[0] == 0x2345
+    a[1] == 0x6789
+    s[0] == -2
+    s[1] == 5
+
+format WordsLittle:
+    input.endian = config.endian.little
+    lead :u4
+    a :[2]u16
+    tail :u4
+    lead == 1
+    a[0] == 0x2345
+    a[1] == 0x6789
+    tail == 10
+
+format In:
+    x :u3
+    y :u5
+
+enum Kind:
+    :u8
+    two = 2
+    three = 3
+
+format Mixed:
+    lead :u4
+    in :[2]In
+    kind :[2]Kind
+    rows :[2][2]u4
+    tail :u4
+    in[0].x == 1
+    in[0].y == 3
+    in[1].x == 2
+    in[1].y == 5
+    kind[0] == Kind.two
+    kind[1] == Kind.three
+    rows[0][0] == 7
+    rows[1][1] == 10
+    tail == 11
+
+# the size of the group depends on the branch
+format Branch:
+    kind :u4
+    match kind:
+        1 => a :[2]u8
+        2 => b :[2]u4
+        .. => c :u8
+    tail :u4
+    tail == 6
+
+format Arm:
+    kind :u8
+    if kind == 1:
+        lead :u4
+        a :[2]u8
+        tail :u4
+        a[0] == 0x23
+        a[1] == 0x45
+        tail == 6

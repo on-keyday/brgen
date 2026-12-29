@@ -15,7 +15,7 @@ fields behind setters too.
 
 Usage (from rebrgen/, after the tools are built into tool/):
 
-    python test/encode_range/run.py [-l python,ruby,ts,ts-bigint,java,scala,csharp,cpp,c,lua,php,swift,kotlin,dart] [--keep] [--ebmgen PATH]
+    python test/encode_range/run.py [-l python,ruby,ts,ts-bigint,java,scala,csharp,cpp,c,lua,php,swift,kotlin,dart,ada] [--keep] [--ebmgen PATH]
 
 ts-bigint is ebm2ts with --use-bigint, where an integer of more than 32 bits is a bigint.
 """
@@ -27,12 +27,13 @@ import re
 import pathlib as pl
 import shutil
 import subprocess as sp
+import struct
 import sys
 import tempfile
 
 HERE = pl.Path(__file__).resolve().parent
 WORK_DIR = HERE.parent.parent
-LANGUAGES = ["python", "ruby", "ts", "ts-bigint", "java", "scala", "csharp", "cpp", "c", "lua", "php", "swift", "kotlin", "dart"]
+LANGUAGES = ["python", "ruby", "ts", "ts-bigint", "java", "scala", "csharp", "cpp", "c", "lua", "php", "swift", "kotlin", "dart", "ada"]
 
 # (format, field, index in an array field, value, the encode succeeds)
 CASES = [
@@ -136,6 +137,7 @@ STORAGE["swift"].update({"fx": F32})
 STORAGE["kotlin"] = STORAGE["swift"]
 # an int of 64 bits, as PHP
 STORAGE["dart"] = STORAGE["php"]
+STORAGE["ada"] = {**STORAGE["swift"], "fh": F32, "fa": F32}
 
 
 def holds(lang: str, field: str, value: int) -> bool:
@@ -470,9 +472,29 @@ def run_dart(dir: pl.Path, ebm: pl.Path) -> list:
     return [[dart, "--suppress-analytics", "compile", "exe", "-o", dir / "main.exe", dir / "main.dart"], [dir / "main.exe"]]
 
 
+def run_ada(dir: pl.Path, ebm: pl.Path) -> list:
+    (dir / "probe.ada").write_bytes(generate("ada", ebm, ["--package-name=Probe"]))
+    lines = ["with Ada.Text_IO;", "with Bgn;", "with Probe;", "use type Bgn.F32, Bgn.I8, Bgn.I16, Bgn.I32, Bgn.I64;", "procedure Main is", "   Output : Bgn.Byte_Vector;", "   St : Bgn.Status;",
+             "   procedure T (Name : String) is", "   begin",
+             '      Ada.Text_IO.Put_Line ("CASE " & Name & (if St.Ok then " ok" else " fail " & Bgn.Image (St)));', "   end T;", "begin"]
+    for name, fmt, field, index, value, _ in cases("ada"):
+        place = f"O.{field}" + ("" if index is None else f" ({index})")
+        if isinstance(value, float):
+            # a literal that rounds down to the largest f32 is out of range for Ada
+            value = struct.unpack("<f", struct.pack("<f", value))[0]
+            literal = f"{int(value)}.0" if value.is_integer() else f"{value:.60f}"
+        else:
+            literal = f"{value}"
+        lines.append(f'   declare O : Probe.{fmt}; begin {place} := {literal}; Probe.Encode (O, Output, St); T ("{name}"); end;')
+    lines.append("end Main;")
+    (dir / "main.adb").write_text("\n".join(lines) + "\n")
+    sp.run(["gnatchop", "-gnat2022", "-q", "-w", "probe.ada"], check=True, cwd=dir)
+    return [["gnatmake", "-q", "-gnat2022", "-gnatws", "-D", dir, "-o", dir / "main", dir / "main.adb"], [dir / "main"]]
+
+
 RUNNERS = {"python": run_python, "ruby": run_ruby, "ts": run_ts, "ts-bigint": lambda dir, ebm: run_ts(dir, ebm, bigint=True), "java": run_java, "scala": run_scala,
            "csharp": run_csharp, "cpp": run_cpp, "c": run_c, "lua": run_lua, "php": run_php,
-           "swift": run_swift, "kotlin": run_kotlin, "dart": run_dart}
+           "swift": run_swift, "kotlin": run_kotlin, "dart": run_dart, "ada": run_ada}
 
 
 GENERATOR_FLAGS = []

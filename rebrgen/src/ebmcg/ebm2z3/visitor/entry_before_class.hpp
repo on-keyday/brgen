@@ -42,6 +42,7 @@ namespace ebm2z3 {
 
 DEFINE_VISITOR(entry_before) {
     using namespace CODEGEN_NAMESPACE;
+    ctx.config().array_type_has_length = true;
     /*here to write the hook*/
     ctx.config().solver_name = "solver";
     ctx.config().begin_block = ":";

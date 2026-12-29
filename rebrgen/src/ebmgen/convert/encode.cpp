@@ -257,6 +257,18 @@ namespace ebmgen {
         return make_assert_statement(condition, if_stmt);
     }
 
+    // The array that the user gives may have another length than its type ([4]u8) where the type of the
+    // language does not have it. Languages whose type has it leave the check out (array_type_has_length).
+    expected<ebm::StatementRef> make_fixed_length_check(ConverterContext& ctx, ebm::ExpressionRef array, std::uint64_t length, ebm::StatementRef field_ref) {
+        EBM_ARRAY_SIZE(array_size, array);
+        EBMU_INT_LITERAL(expected_length, length);
+        EBMU_BOOL_TYPE(bool_type);
+        EBM_BINARY_OP(eq, ebm::BinaryOp::equal, bool_type, array_size, expected_length);
+        MAYBE(assert_stmt, assert_statement(ctx, eq));
+        EBM_LENGTH_CHECK(check, ebm::LengthCheckType::ENCODE_VECTOR_LENGTH, array_size, expected_length, field_ref, ctx.state().get_current_function_id(), assert_stmt);
+        return check;
+    }
+
     expected<void> EncoderConverter::encode_array_type(ebm::IOData& io_desc, const std::shared_ptr<ast::ArrayType>& aty, ebm::ExpressionRef base_ref, const std::shared_ptr<ast::Field>& field, std::vector<ebm::StatementRef>& pre_statements, const std::shared_ptr<ast::Field>& range_field) {
         EBMA_CONVERT_TYPE(element_type, aty->element_type);
         const auto elem_body = ctx.repository().get_type(element_type);
@@ -283,6 +295,8 @@ namespace ebmgen {
             EBMU_INT_LITERAL(imm_len, *aty->length_value);
             MAYBE_VOID(ok, set_fixed_size(*aty->length_value));
             length = imm_len;
+            MAYBE(check, make_fixed_length_check(ctx, base_ref, *aty->length_value, from_weak(io_desc.field)));
+            assert_ = check;
         }
         else {
             if (!aty->length) {
@@ -533,6 +547,10 @@ namespace ebmgen {
             EBM_BINARY_OP(eq, ebm::BinaryOp::equal, bool_type, array_size, len_init);
             MAYBE(assert_stmt, assert_statement(ctx, eq));
             EBM_LENGTH_CHECK(check, ebm::LengthCheckType::ENCODE_VECTOR_LENGTH, array_size, len_init, field_ref, ctx.state().get_current_function_id(), assert_stmt);
+            append(block, check);
+        }
+        if (aty->length_value) {
+            MAYBE(check, make_fixed_length_check(ctx, base_ref, *aty->length_value, field_ref));
             append(block, check);
         }
         EBMA_CONVERT_TYPE(element_type, aty->element_type);

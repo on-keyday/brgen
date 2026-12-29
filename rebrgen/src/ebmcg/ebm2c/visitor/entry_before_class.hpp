@@ -19,6 +19,7 @@
 #include "ebm/extended_binary_module.hpp"
 DEFINE_VISITOR(entry_before) {
     using namespace CODEGEN_NAMESPACE;
+    ctx.config().array_type_has_length = true;
     // IS_PRESENT: a getter gives a null value when the property is not there
     ctx.config().getter_presence_test = " != NULL";
     ctx.config().recursive_getter_presence_test = [](const std::string& getter) {
@@ -225,6 +226,9 @@ DEFINE_VISITOR(entry_before) {
                     cleanup.push_back("    " + free_call);
                 }
                 cleanup.push_back("}");
+                if (auto target_id = ctx.template get_field<"body.id">(ctx.read_data.target); target_id && ctx.is(ebm::ExpressionKind::IDENTIFIER, ctx.read_data.target)) {
+                    ctx.config().decoded_temporaries[get_id(*target_id)] = cleanup;
+                }
                 auto prev = std::exchange(ctx.config().decode_failure_cleanup, std::move(cleanup));
                 auto lowered = ctx.visit(lw->io_statement.id);
                 ctx.config().decode_failure_cleanup = std::move(prev);
@@ -259,6 +263,9 @@ DEFINE_VISITOR(entry_before) {
     };
     ctx.config().read_data_bytes_io_wrapper = [](Context_Statement_READ_DATA& ctx, BytesType cand, Result target, std::string io_) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
+        if (auto low = ctx.read_data.lowered_statement(); low && low->lowering_type == ebm::LoweringIOType::BIT_FIELD_TO_BIT_SHIFT) {
+            return pass;  // an array in a group of bits is not at a byte boundary
+        }
         MAYBE(size_str, get_size_str(ctx, ctx.read_data.size));
         auto offset_val = CODE("0");
         if (auto offset = ctx.read_data.offset()) {
@@ -362,6 +369,9 @@ DEFINE_VISITOR(entry_before) {
                 ctx.config().deferred_frees.writeln("EBM_FREE_VECTOR(", target.to_writer(), ",1);");
             }
             return {};  // no need to free for array in free function
+        }
+        if (auto low = ctx.write_data.lowered_statement(); low && low->lowering_type == ebm::LoweringIOType::BIT_FIELD_TO_BIT_SHIFT) {
+            return pass;  // an array in a group of bits is not at a byte boundary
         }
         MAYBE(size_str, get_size_str(ctx, ctx.write_data.size));
         auto offset_val = CODE("0");

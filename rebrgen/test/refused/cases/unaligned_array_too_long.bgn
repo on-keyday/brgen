@@ -1,0 +1,4 @@
+format A:
+    lead :u4
+    a :[300]u8
+    tail :u4

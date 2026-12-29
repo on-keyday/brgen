@@ -18,3 +18,5 @@ bool in_enum_value = false;
 bool use_bigint_to_f32 = false;
 // which of brgen_f32_to_bits, brgen_bits_to_f32, brgen_f64_to_bits and brgen_bits_to_f64 are used
 std::set<std::string> float_bits_helpers;
+// the default value of an array of structs makes the elements (see ts_is_array_in_bit_group)
+bool fill_struct_arrays = false;

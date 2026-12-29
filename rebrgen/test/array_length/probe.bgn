@@ -1,0 +1,65 @@
+# An array of a fixed length ([4]u8) that the user gives with another length: encode must fail
+# before it writes any byte of the array. run.py sets one array at a time to each length.
+
+# bytes, which are written at once
+format Bytes:
+    a :[4]u8
+    b :u8
+
+# numbers, one after another
+format Numbers:
+    a :[3]u16
+    b :u8
+
+format Floats:
+    a :[2]f32
+    b :u8
+
+enum Kind:
+    :u8
+    zero
+    one
+
+format Enums:
+    a :[2]Kind
+    b :u8
+
+format Item:
+    x :u8
+    y :u16
+
+format Items:
+    a :[2]Item
+    b :u8
+
+# the inner arrays have a length of their own
+format Rows:
+    a :[2][3]u8
+    b :u8
+
+# a member that is there only for some values
+format Arm:
+    kind :u8
+    if kind == 0:
+        a :[4]u8
+
+# the length of another field, for comparison
+format Counted:
+    n :u8
+    a :[n]u8
+
+# arrays that start in the middle of a byte
+format OffBytes:
+    lead :u4
+    a :[2]u8
+    tail :u4
+
+format OffNumbers:
+    lead :u4
+    a :[2]u16
+    tail :u4
+
+format OffRows:
+    lead :u4
+    a :[2][3]u8
+    tail :u4

@@ -62,6 +62,13 @@ namespace ebm2llvm {
         else if (body.kind == ebm::ExpressionKind::TYPE_CAST) {
             value = integer_constant(ctx, body.type_cast_desc()->source_expr);
         }
+        else if (body.kind == ebm::ExpressionKind::SIZEOF) {
+            // sizeof(Format) of a fixed-size format is a byte count known here
+            const auto& size = body.sizeof_desc()->size;
+            if (size.unit == ebm::SizeUnit::BYTE_FIXED && size.size()) {
+                value = size.size()->value();
+            }
+        }
         else if (body.kind == ebm::ExpressionKind::IDENTIFIER) {
             auto definition = ctx.get(from_weak(*body.id()));
             auto var = definition ? definition->body.var_decl() : nullptr;

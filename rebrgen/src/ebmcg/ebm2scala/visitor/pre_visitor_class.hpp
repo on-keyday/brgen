@@ -35,6 +35,14 @@ namespace CODEGEN_NAMESPACE {
         return reserved.contains(name);
     }
 
+    // The methods of Object (java.lang.Object, Any) that a member of a class or of an object
+    // cannot override: a field (var/val), an accessor or an enum member (a val of an object)
+    // of these names does not compile. getClass and equals of a member do compile.
+    inline bool is_scala_object_method(const std::string& name) {
+        static const std::set<std::string> methods = {"notify", "notifyAll", "wait", "hashCode", "toString", "clone", "finalize"};
+        return methods.contains(name);
+    }
+
     // The runtime in every output (BgnInput, BgnOutput, append) names these without a package: a
     // format of the same name would hide them, and no output with it would compile. The other types
     // of Scala that the code names are written with their package when a format has their name.
@@ -50,7 +58,9 @@ DEFINE_VISITOR(pre_visitor) {
         InitialContext ictx{.visitor = visitor};
         const auto kind = ictx.get_kind(ref);
         const bool is_class = kind == ebm::StatementKind::STRUCT_DECL || kind == ebm::StatementKind::ENUM_DECL;
-        if (is_scala_reserved(name) || (is_class && is_type_of_every_output(name))) {
+        const bool is_member = kind == ebm::StatementKind::FIELD_DECL || kind == ebm::StatementKind::FUNCTION_DECL ||
+                               kind == ebm::StatementKind::PROPERTY_DECL || kind == ebm::StatementKind::ENUM_MEMBER_DECL;
+        if (is_scala_reserved(name) || (is_class && is_type_of_every_output(name)) || (is_member && is_scala_object_method(name))) {
             name += "_";
         }
     });

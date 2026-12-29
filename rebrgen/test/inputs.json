@@ -18264,5 +18264,157 @@
         "source": "$WORK_DIR/src/test/input_from_bytes.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "elf_entries_little64_gnu",
+        "binary": "$WORK_DIR/test/binary_data/elf_entries/little64_gnu.dat",
+        "format_name": "ElfEntries",
+        "source": "$WORK_DIR/src/test/elf_entries.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "elf_entries_big64",
+        "binary": "$WORK_DIR/test/binary_data/elf_entries/big64.dat",
+        "format_name": "ElfEntries",
+        "source": "$WORK_DIR/src/test/elf_entries.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "elf_entries_little32_freebsd",
+        "binary": "$WORK_DIR/test/binary_data/elf_entries/little32_freebsd.dat",
+        "format_name": "ElfEntries",
+        "source": "$WORK_DIR/src/test/elf_entries.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "elf_entries_big32_abi_version",
+        "binary": "$WORK_DIR/test/binary_data/elf_entries/big32_abi_version.dat",
+        "format_name": "ElfEntries",
+        "source": "$WORK_DIR/src/test/elf_entries.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "unaligned_array_bytes",
+        "binary": "$WORK_DIR/test/binary_data/unaligned_array/bytes.dat",
+        "format_name": "Bytes",
+        "source": "$WORK_DIR/src/test/unaligned_array.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "unaligned_array_long",
+        "binary": "$WORK_DIR/test/binary_data/unaligned_array/long.dat",
+        "format_name": "Long",
+        "source": "$WORK_DIR/src/test/unaligned_array.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "unaligned_array_nibbles",
+        "binary": "$WORK_DIR/test/binary_data/unaligned_array/nibbles.dat",
+        "format_name": "Nibbles",
+        "source": "$WORK_DIR/src/test/unaligned_array.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "unaligned_array_words",
+        "binary": "$WORK_DIR/test/binary_data/unaligned_array/words.dat",
+        "format_name": "Words",
+        "source": "$WORK_DIR/src/test/unaligned_array.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "unaligned_array_words_little",
+        "binary": "$WORK_DIR/test/binary_data/unaligned_array/words_little.dat",
+        "format_name": "WordsLittle",
+        "source": "$WORK_DIR/src/test/unaligned_array.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "unaligned_array_mixed",
+        "binary": "$WORK_DIR/test/binary_data/unaligned_array/mixed.dat",
+        "format_name": "Mixed",
+        "source": "$WORK_DIR/src/test/unaligned_array.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "unaligned_array_branch_bytes",
+        "binary": "$WORK_DIR/test/binary_data/unaligned_array/branch_bytes.dat",
+        "format_name": "Branch",
+        "source": "$WORK_DIR/src/test/unaligned_array.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "unaligned_array_branch_nibbles",
+        "binary": "$WORK_DIR/test/binary_data/unaligned_array/branch_nibbles.dat",
+        "format_name": "Branch",
+        "source": "$WORK_DIR/src/test/unaligned_array.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "unaligned_array_branch_other",
+        "binary": "$WORK_DIR/test/binary_data/unaligned_array/branch_other.dat",
+        "format_name": "Branch",
+        "source": "$WORK_DIR/src/test/unaligned_array.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "unaligned_array_arm",
+        "binary": "$WORK_DIR/test/binary_data/unaligned_array/arm.dat",
+        "format_name": "Arm",
+        "source": "$WORK_DIR/src/test/unaligned_array.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "sizeof_constant_batch",
+        "binary": "$WORK_DIR/test/binary_data/sizeof_constant/batch.dat",
+        "format_name": "HeldBatch",
+        "source": "$WORK_DIR/src/test/sizeof_constant.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "sizeof_constant_batch_short",
+        "binary": "$WORK_DIR/test/binary_data/sizeof_constant/batch_short.dat",
+        "format_name": "HeldBatch",
+        "source": "$WORK_DIR/src/test/sizeof_constant.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "object_method_names_notify",
+        "binary": "$WORK_DIR/test/binary_data/object_method_names/notify.dat",
+        "format_name": "ObjectMethodNames",
+        "source": "$WORK_DIR/src/test/object_method_names.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "object_method_names_to_string",
+        "binary": "$WORK_DIR/test/binary_data/object_method_names/to_string.dat",
+        "format_name": "ObjectMethodNames",
+        "source": "$WORK_DIR/src/test/object_method_names.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "object_method_names_no_arm",
+        "binary": "$WORK_DIR/test/binary_data/object_method_names/no_arm.dat",
+        "format_name": "ObjectMethodNames",
+        "source": "$WORK_DIR/src/test/object_method_names.bgn",
+        "failure_case": false,
+        "hex": true
     }
 ]

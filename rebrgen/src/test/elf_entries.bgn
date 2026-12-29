@@ -1,0 +1,21 @@
+# The entries of the tables of an ELF file after its header: they are in the byte order and
+# the class of the header. The numbers differ when they are read in the other byte order.
+elf ::= config.import("../../../example/elf.bgn")
+
+format ElfEntries:
+    header :elf.ELFFileHeader
+    symbol :elf.SymbolTable
+    symbol.name == 718
+    u64(symbol.value) == 0x18240
+    u64(symbol.size) == 201
+    u16(symbol.shndx) == 14
+    relocation :elf.Relocation
+    u64(relocation.offset) == 0x1240
+    u64(relocation.info) == 0x208
+    relocation_addend :elf.RelocationAddend
+    u64(relocation_addend.offset) == 0x1248
+    u64(relocation_addend.info) == 0x307
+    i64(relocation_addend.addend) == -8
+    dynamic :elf.DynamicTags
+    u64(dynamic.tag) == 5
+    u64(dynamic.value) == 0x1a0

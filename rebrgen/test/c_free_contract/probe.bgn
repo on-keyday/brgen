@@ -1,0 +1,40 @@
+# The formats of the C free contract test (run.py)
+input.endian = config.endian.big
+
+format Label:
+    len :u8
+    data :[len]u8
+
+# a vector of formats that own memory: an element is decoded into a temporary first
+format Name:
+    count :u8
+    labels :[count]Label
+
+# input.map: the bytes are made again, and appended one by one; tail is read without a copy
+format Masked:
+    key :u8
+    fn f(b :u8, i :u64) -> u8:
+        return b ^ key
+    n :u8
+    d :[n]u8(input = input.map(f, f))
+    tail :[..]u8
+
+# a format that holds itself
+format Tree:
+    count :u8
+    children :[count]Tree
+    name :Label
+
+# elements of no bytes: reserve is asked for no more than the bytes left (0 here), so the
+# appends after it must still grow the vector
+format NoField:
+    data :[0]u8
+
+format Absent:
+    if 1 == 0:
+        x :u8
+
+format Empties:
+    n :u8
+    a :[n]NoField
+    b :[n]Absent

@@ -51,12 +51,21 @@ def main():
     #include <string.h>
     #include <stdbool.h>
 
+    /* EBM_C_FAIL_SWEEP=1: before the test, decode and encode again and again, each time with the
+       n-th allocation (append, allocate, reserve, grow) failing, n = 1, 2, ...: LeakSanitizer then finds
+       what a failed decode or encode does not free */
+    static long ebm_fail_at = 0;
+    static long ebm_alloc_calls = 0;
+    static int ebm_alloc_fails(void) {{
+        return ebm_fail_at && ++ebm_alloc_calls == ebm_fail_at;
+    }}
+
     #define EBM_FUNCTION_PROLOGUE() do {{\\
-      printf("Function prologue %s %llx\\n",__func__,input->offset);\\
+      if (!ebm_fail_at) printf("Function prologue %s %llx\\n",__func__,input->offset);\\
     }} while(0)
 
     #define EBM_FUNCTION_EPILOGUE() do {{\\
-        printf("Function epilogue %s %llx\\n",__func__,input->offset);\\
+        if (!ebm_fail_at) printf("Function epilogue %s %llx\\n",__func__,input->offset);\\
     }} while(0)
 
     #include "{generated_h_name}"
@@ -82,6 +91,7 @@ def main():
     #ifdef LAST_ERROR_HANDLER
     void* default_allocate(struct DecoderInput* self, size_t size) {{
         (void)self;
+        if (ebm_alloc_fails()) return NULL;
         return malloc(size);
     }}
 
@@ -105,6 +115,7 @@ def main():
         (void)self;
         GenericVector* vector = (GenericVector*)vector_void;
         if (vector->size >= vector->capacity) {{
+            if (ebm_alloc_fails()) return -1;
             size_t new_capacity = vector->capacity == 0 ? 4 : vector->capacity * 2;
             void* new_data = realloc(vector->data, new_capacity * elem_size);
             if (!new_data) return -1;
@@ -114,6 +125,26 @@ def main():
         memcpy((char*)vector->data + (vector->size * elem_size), elem_data, elem_size);
         vector->size++;
         return 0;
+    }}
+
+    /* EBM_C_DECODER_RESERVE=1: DecoderInput.reserve is given (without it, append grows each vector).
+       A reserve that fails grows the vector half of the way first, as a handler that grows in steps may */
+    int default_decoder_reserve(struct DecoderInput* self, VECTOR_OF(void)* vector_void, size_t size, size_t elem_size) {{
+        (void)self;
+        GenericVector* vector = (GenericVector*)vector_void;
+        if (vector->capacity >= size) return 0;
+        size_t target = size;
+        int fails = ebm_alloc_fails();
+        if (fails) {{
+            target = vector->capacity + (size - vector->capacity) / 2;
+            if (target <= vector->capacity) return -1;
+        }}
+        if (elem_size && target > (size_t)-1 / elem_size) return -1;
+        void* data = realloc(vector->data, target * elem_size);
+        if (!data) return -1;
+        vector->data = data;
+        vector->capacity = target;
+        return fails ? -1 : 0;
     }}
 
     static const uint8_t* input_begin = NULL;
@@ -139,6 +170,7 @@ def main():
        the room it asks for, always at another address, so that a pointer into the buffer from before
        a grow is found by ASan */
     static int encoder_grow(EncoderInput* self, size_t size) {{
+        if (ebm_alloc_fails()) return -1;
         size_t capacity = self->offset + size;
         uint8_t* data = (uint8_t*)malloc(capacity ? capacity : 1);
         if (!data) return -1;
@@ -153,6 +185,7 @@ def main():
         (void)self;
         GenericVector* vector = (GenericVector*)vector_void;
         if (vector->capacity >= size) return 0;
+        if (ebm_alloc_fails()) return -1;
         void* data = malloc(size * elem_size);
         if (!data) return -1;
         if (vector->size) memcpy(data, vector->data, vector->size * elem_size);
@@ -256,6 +289,11 @@ def main():
         #endif
         #ifdef VECTOR_OF
         decoder_input.append = default_append;
+        #ifdef RESERVE_HANDLER
+        if (getenv("EBM_C_DECODER_RESERVE")) {{
+            decoder_input.reserve = default_decoder_reserve;
+        }}
+        #endif
         #endif
         /* decoder_input.can_read = NULL; */ /* Use default logic */
 
@@ -299,6 +337,41 @@ def main():
         /* frees a struct decoded into a temporary when its decode fails */
         decoder_input.free_input = &free_input;
         #endif
+
+        if (getenv("EBM_C_FAIL_SWEEP")) {{
+            /* n = 1..200, then larger steps: the number of the allocation that fails */
+            for (long n = 1; n < 1000000; n = n < 200 ? n + 1 : n + n / 8) {{
+                ebm_fail_at = n;
+                ebm_alloc_calls = 0;
+                DecoderInput in = decoder_input;
+                {TEST_TARGET_FORMAT} obj;
+                memset(&obj, 0, sizeof(obj));
+                if ({TEST_TARGET_FORMAT}_decode(&obj, &in) == 0) {{
+                    size_t capacity = input_len * 2 < 1024 ? 1024 : input_len * 2;
+                    EncoderInput out;
+                    memset(&out, 0, sizeof(out));
+                    if (getenv("EBM_C_GROW")) {{
+                        out.grow = encoder_grow;
+                    }}
+                    else {{
+                        out.data = (uint8_t*)malloc(capacity);
+                        out.data_end = out.data + capacity;
+                    }}
+                    #ifdef EBM_SCRATCH_ENCODER
+                    out.reserve = encoder_reserve;
+                    out.free_input = &free_input;
+                    #endif
+                    {TEST_TARGET_FORMAT}_encode(&obj, &out);
+                    free(out.data);
+                }}
+                #if defined(VECTOR_OF) || defined(EBM_DEALLOCATE)
+                {TEST_TARGET_FORMAT}_free(&obj, &free_input);
+                #endif
+                if (ebm_alloc_calls < n) break; /* no allocation failed: every one was tried */
+            }}
+            ebm_fail_at = 0;
+            ebm_alloc_calls = 0;
+        }}
 
         int decode_res = {TEST_TARGET_FORMAT}_decode(&target_obj, &decoder_input);
 

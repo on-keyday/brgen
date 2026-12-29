@@ -70,6 +70,17 @@ DEFINE_VISITOR_CLASS(Statement_PROGRAM_DECL) {
     } while(0)
     #define APPEND_HANDLER int (*append)(struct DecoderInput* self, VECTOR_OF(void)* vector, const void* data,size_t size,const char* type_str)
     #endif
+    /* as VECTOR_APPEND, but it puts the result in `result` and does not return: the caller frees what it holds first */
+    #ifndef VECTOR_APPEND_TRY
+    #define VECTOR_APPEND_TRY(result, vector, elem, typ_str) do { \
+        if (!input->append) {\
+            EBM_EMIT_ERROR("DecoderInput append function is not set"); \
+            (result) = -1; \
+        } else { \
+            (result) = input->append(input, (VECTOR_OF(void)*)(void*)&(vector), &(elem), sizeof(elem), typ_str); \
+        } \
+    } while(0)
+    #endif
 )a");
     }
 
@@ -84,9 +95,12 @@ DEFINE_VISITOR_CLASS(Statement_PROGRAM_DECL) {
     #endif
 
     #ifndef EBM_RESERVE_VECTOR
+    /* size is a count read from the input: no more are reserved than the bytes left. This is only a
+       hint: each element is still added with append, which grows the vector when it is full (an
+       element may take no bytes). The vector is in the struct: <format>_free frees it */
     #define EBM_RESERVE_VECTOR(vector, size) do { \
         if (input->reserve) {\
-            int res = input->reserve(input, (VECTOR_OF(void)*)(void*)&(vector), (size), sizeof((vector).data[0])); \
+            int res = input->reserve(input, (VECTOR_OF(void)*)(void*)&(vector), EBM_LENGTH_FITS(size, EBM_BYTES_LEFT(input)) ? (size_t)(size) : EBM_BYTES_LEFT(input), sizeof((vector).data[0])); \
             if (res != 0) { \
                 return res; \
             } \
@@ -468,7 +482,7 @@ static inline int ebm_scratch_grow(EncoderInput* self, size_t size) {
         rename_main_function(ctx);
         C_Context c_ctx;
         MAYBE_VOID(ok, collect_structs(ctx, c_ctx));
-        ctx.config().has_decode_free_input = !ctx.flags().omit_destructor && ebm2c::has_decode_temporary_to_free(ctx);
+        ctx.config().has_decode_free_input = !ctx.flags().omit_destructor && (ebm2c::has_decode_temporary_to_free(ctx) || ebm2c::has_local_vector_append(ctx));
 
         auto get_field_type = [&](ebm::StatementRef field_ref) -> expected<std::pair<Result, ebm::TypeRef>> {
             if (auto field = ctx.get_field<"field_decl.field_type">(field_ref)) {
@@ -815,6 +829,13 @@ static inline int ebm_scratch_grow(EncoderInput* self, size_t size) {
                 w.writeln("// to zero first, and does not free what an earlier decode allocated.");
                 w.writeln("// Release the input buffer after that: a vector of bytes points into it, and <format>_free()");
                 w.writeln("// may read the bytes.");
+                w.writeln("// FreeFunctionInput.free gets every vector of the struct, also a vector of bytes that points into");
+                w.writeln("// the input (bytes are read without a copy), after a decode that succeeded or failed: release only");
+                w.writeln("// what your DecoderInput.append / reserve (or you) allocated, e.g. skip a pointer into the input buffer.");
+                w.writeln("// A vector of no bytes may point just after the input (its capacity is 0).");
+                w.writeln("// What a decode allocated and did not put into the struct yet (an element before it is appended, the");
+                w.writeln("// bytes of input.map) is freed by the decode itself when it fails, with DecoderInput.free_input:");
+                w.writeln("// without free_input it leaks. An example: web/doc/content/docs/rebrgen/c_output.md");
             }
             if (!ctx.config().union_tags.by_field.empty()) {
                 w.writeln("// A union holds the case that its case_of_* field names. When you write a member of a union directly, set that field to the constant of the case too (0: no case).");
@@ -1324,6 +1345,23 @@ static inline int ebm_is_zero(const void* p, size_t size) {
             MAYBE_VOID(ok, header_prologue());
             ctx.config().forward_decl = true;
             MAYBE_VOID(fwd, foreach_function());
+        }
+        if (ctx.flags().output_mode == OutputMode::Source) {
+            // The definitions need what the header finds while it writes the types and the
+            // prototypes (the getters and setters of the bit fields, the accessors of wide bit
+            // groups, the getters that return a pointer as an optional): make it, and drop it.
+            CodeWriter header;
+            std::swap(w, header);
+            MAYBE_VOID(ok, header_prologue());
+            ctx.config().forward_decl = true;
+            MAYBE_VOID(fwd, foreach_function());
+            std::swap(w, header);
+            if (!ctx.flags().include_header.empty()) {
+                w.writeln("#include \"", ctx.flags().include_header, "\"");
+            }
+            else {
+                w.writeln("/* the definitions of --output-mode=header: include that header before this file, or generate this one with --include-header=<the header> */");
+            }
         }
         if (ctx.flags().output_mode != OutputMode::Header) {
             if (ctx.flags().output_mode == OutputMode::Source) {

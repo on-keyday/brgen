@@ -42,3 +42,11 @@ bool byte_slice_io = false;
 std::set<std::string> panic_warnings;
 // ebm2rattle: the target of the assignment that is written now, and the places it is a part of
 std::set<std::uint64_t> written_places;
+// The enum behind a field that has a type per branch: the name of the first field that has it, and
+// the names of the other ones (type aliases). Key: TypeRef ID. Filled by name_variant_enums.
+struct VariantNames {
+    std::string name;
+    std::vector<std::string> aliases;
+};
+std::map<std::uint64_t, VariantNames> variant_names;
+bool variant_names_filled = false;
