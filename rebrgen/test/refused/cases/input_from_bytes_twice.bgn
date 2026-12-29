@@ -1,0 +1,7 @@
+# Two fields cannot be read from the same bytes: an encode could not tell which of them makes them.
+input.endian = config.endian.big
+format A:
+    n :u8
+    data :[n]u8
+    x :u16(input = data)
+    y :u16(input = data)

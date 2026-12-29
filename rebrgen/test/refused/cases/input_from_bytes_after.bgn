@@ -1,0 +1,6 @@
+# The bytes are a field before the field read from them.
+input.endian = config.endian.big
+format A:
+    n :u8
+    x :u16(input = data)
+    data :[n]u8

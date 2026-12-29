@@ -1,0 +1,6 @@
+# The bytes of `input = X` are the name of an earlier [n]u8 or [..]u8 field: an expression is not.
+input.endian = config.endian.big
+format A:
+    n :u8
+    data :[n]u8
+    x :u16(input = data[0])

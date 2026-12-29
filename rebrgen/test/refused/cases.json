@@ -503,10 +503,50 @@
         "line": 9
     },
     {
-        "name": "input_from_bytes",
-        "source": "cases/input_from_bytes.bgn",
+        "name": "input_from_bytes_not_a_field",
+        "source": "cases/input_from_bytes_not_a_field.bgn",
         "tool": "ebmgen",
-        "message": "`input = data` is not supported",
+        "message": "`input = data[0]` is not supported: it takes the name of an earlier [n]u8 or [..]u8 field",
         "line": 6
+    },
+    {
+        "name": "input_from_bytes_after",
+        "source": "cases/input_from_bytes_after.bgn",
+        "tool": "ebmgen",
+        "message": "`input = data` is not supported: it takes the name of an earlier [n]u8 or [..]u8 field",
+        "line": 5
+    },
+    {
+        "name": "input_from_bytes_twice",
+        "source": "cases/input_from_bytes_twice.bgn",
+        "tool": "ebmgen",
+        "message": "data is already the input of x",
+        "line": 7
+    },
+    {
+        "name": "input_from_bytes_other_branch",
+        "source": "cases/input_from_bytes_other_branch.bgn",
+        "tool": "ebmgen",
+        "message": "the field and data are not in the same branch",
+        "line": 8
+    },
+    {
+        "name": "input_from_bytes_endian_between",
+        "source": "cases/input_from_bytes_endian_between.bgn",
+        "tool": "ebmgen",
+        "message": "the byte order is changed between data and the field",
+        "line": 7
+    },
+    {
+        "name": "input_from_bytes_generator",
+        "source": "cases/input_from_bytes_generator.bgn",
+        "tool": [
+            "ebm2c",
+            "ebm2llvm",
+            "ebm2p4",
+            "ebm2wuffs",
+            "ebm2z3"
+        ],
+        "message": "field A::x: `input = <bytes>` (a field read from the bytes of another field) is not supported yet"
     }
 ]
