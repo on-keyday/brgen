@@ -87,6 +87,9 @@ namespace brgen::nast::lowering {
     std::size_t subrange_arg_count(Context& c, Node<Field> f);
     // `input = input.subrange(n, offset)` の offset。無ければ null (lowering/offset_range)。
     Node<Expr> subrange_offset(Context& c, Node<Field> f);
+    // `input = data` (ADR 0070): 読む先が入力ではなく、他の field のバイト列。
+    // その右辺を返す。input の式 (input.subrange(..) や input.map(..)) なら null。
+    Node<Expr> bytes_input(Context& c, Node<Field> f);
 
     // `input = input.map(f, g)` (ADR 0068, A)。読んだバイト列の i 番目を f(b, i) に
     // 替えたものが値で、書くときは g(b, i) を書く。g が無ければ書くと失敗する。

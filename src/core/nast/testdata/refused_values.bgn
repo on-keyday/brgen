@@ -254,3 +254,8 @@ format TailKnown:
     n :u8
     body :[..]u8
     mac :[n]u8
+
+format FromBytes:
+    n :u8
+    data :[n]u8
+    x :u16(input = data) # ! input = <bytes> (a field read from the bytes of another field) is not supported by nast yet

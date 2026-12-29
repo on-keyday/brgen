@@ -873,6 +873,10 @@ namespace brgen::nast::backend::codec {
                 // 読む側は field の後、書く側は前で比べるので、同じ位置にならない
                 return unexpect_loc_error(f, "input.offset in the value of a field; compare the field with it in a statement of its own");
             }
+            if (auto bytes = lowering::bytes_input(lc, f)) {
+                // 読む先が他の field のバイト列 (ADR 0070)。黙って入力から読むと違う値になる
+                return unexpect_loc_error(bytes, "input = <bytes> (a field read from the bytes of another field) is not supported by nast yet");
+            }
             if (auto m = lowering::byte_map(lc, f)) {
                 // 配列の口が受け持つのは [n]u8 の形だけ (長さの無い [..]u8 は読む所が別)。
                 if (m->after_subrange) {
