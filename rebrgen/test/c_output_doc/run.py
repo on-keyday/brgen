@@ -113,6 +113,15 @@ int main(void) {
     f.Payload.data = payload;
     f.Payload.size = 10;
     encode_error("size differs", &f);
+    memset(&f, 0, sizeof f);
+    Frame_set_FIN(&f, 1);
+    Frame_set_Opcode(&f, OpCode_BinaryFrame);
+    f.PayloadLength = 126; /* 16 bits: 70000 does not fit */
+    ok = Frame_set_ExtendedPayloadLength(&f, 70000);
+    f.Payload.data = payload;
+    f.Payload.size = 300;
+    printf("set 70000 with 126: %d\n", ok);
+    encode_error("70000 with 126", &f);
     return 0;
 }
 """
@@ -129,6 +138,8 @@ EXPECTED = [
     "set MaskingKey first: 0",
     "MaskingKey first: -1 [Frame.MaskingKey: the condition chooses the case Frame_CASE_MaskingKey, but case_of_MaskingKey names another case]",
     "size differs: -1 [Frame.Payload: the number of elements does not match its length]",
+    "set 70000 with 126: 0",
+    "70000 with 126: -1 [Frame.ExtendedPayloadLength: the condition chooses the case Frame_CASE_ExtendedPayloadLength_1, but case_of_ExtendedPayloadLength names another case]",
 ]
 
 

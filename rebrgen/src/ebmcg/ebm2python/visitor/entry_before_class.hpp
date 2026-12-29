@@ -159,6 +159,37 @@ DEFINE_VISITOR(entry_before) {
         return pass;
     };
 
+    // In such a setter, `if <value out of range>: return FAILED` is the check of an arm narrower than
+    // the property (derive_property.cpp): the raised ValueError says that the value does not fit.
+    // The other failures of a setter are the branch that is not selected, or a length check.
+    config.if_statement_custom = [](Context_Statement_IF_STATEMENT& ictx) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        // a reason that is already set: a length check (length_check_custom below), or this check
+        // visited again below, which then takes the default
+        if (ictx.config().property_setter_field.empty() || !ictx.config().setter_failure_reason.empty() || !is_nil(ictx.if_statement.else_block)) {
+            return pass;
+        }
+        auto then_ = ictx.if_statement.then_block;
+        if (auto block = ictx.get_field<"block">(then_); block && block->container.size() == 1) {
+            then_ = block->container[0];
+        }
+        MAYBE(then_stmt, ictx.get_field<"instance">(then_));
+        auto value = then_stmt.body.value();
+        if (then_stmt.body.kind != ebm::StatementKind::RETURN || !value || is_nil(*value)) {
+            return pass;
+        }
+        auto status = ictx.get_field<"setter_status">(*value);
+        auto bop = ictx.get_field<"bop">(ictx.if_statement.condition.cond);
+        if (!status || *status != ebm::SetterStatus::FAILED || !bop) {
+            return pass;
+        }
+        auto reason = std::exchange(ictx.config().setter_failure_reason, "the value does not fit in the field that the current values select");
+        auto restore = futils::helper::defer([&] {
+            ictx.config().setter_failure_reason = std::move(reason);
+        });
+        return ictx.visit(ictx.item_id);
+    };
+
     // In a setter written as `@<name>.setter`, the length check of a vector tells the raised
     // ValueError why (see Statement_RETURN_before); the check itself is the default one.
     config.length_check_custom = [](Context_Statement_LENGTH_CHECK& lctx) -> expected<Result> {
