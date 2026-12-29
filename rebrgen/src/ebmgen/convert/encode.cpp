@@ -27,10 +27,17 @@ namespace ebmgen {
             if (!n || ast::as<ast::Type>(n)) {
                 return;
             }
-            if (auto e = ast::as<ast::Expr>(n); e && (ast::as<ast::Ident>(n) || ast::as<ast::MemberAccess>(n)) && ast::as<ast::UnionType>(e->expr_type)) {
+            // `a.b`: whether there is an `a` comes first, and `b` is a name in it, not in this format
+            auto access = ast::as<ast::MemberAccess>(n);
+            if (access) {
+                walk(access->target);
+            }
+            if (auto e = ast::as<ast::Expr>(n); e && (ast::as<ast::Ident>(n) || access) && ast::as<ast::UnionType>(e->expr_type)) {
                 members.push_back(ast::cast_to<ast::Expr>(n));
             }
-            ast::traverse(n, [&](auto&& child) { walk(child); });
+            if (!access) {
+                ast::traverse(n, [&](auto&& child) { walk(child); });
+            }
         };
         walk(length);
         if (members.empty()) {
