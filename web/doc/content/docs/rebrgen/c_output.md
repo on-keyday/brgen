@@ -44,14 +44,17 @@ ebm2c -i frame.ebm --output-mode=source --include-header=frame.h -o frame.c
 - `<format>_free()` は、成功した decode の後にも、失敗した decode の後にも呼んでよい。失敗の後は、それまでに作った物を解放する。
 - `FreeFunctionInput.free` には struct のすべての vector が来る。**入力を指す byte の vector も来る**
   (`[n]u8` や `[..]u8` は写さずに読むので、入力の buffer の中を指す)。これは decode が成功しても失敗しても同じ。
-  handler は、自分の `append` / `reserve`(または自分)が確保した物だけを解放する。例えば入力の buffer の範囲にある pointer は飛ばす。
-  長さ 0 の vector は、入力の終わりのすぐ後ろ (`data_end`) を指す事がある(その時 `capacity` は 0)。
-- `<format>_free()` は入力の buffer を解放する前に呼ぶ(handler が pointer を入力の範囲と比べるため。先に解放すると、比べた結果が当てにならない)。
+  **`capacity` が 0 の vector は誰も確保していない**(入力を指す view、配列を借りた view、空の vector)。handler はそれを飛ばし、
+  `capacity` が 0 でない物(自分の `append` / `reserve`、または自分が確保した物)だけを解放する。
+  view の `data` は入力の中や、入力の終わりのすぐ後ろ (`data_end`) を指す。
+- `append` / `reserve` の handler が `capacity` 0 で `data` のある vector を受け取る事は無い(生成された code は view を伸ばさない。
+  `rebrgen` の C の試験は、受け取ったら止まる handler で全件を流している)。自分で作った vector を渡す時も、伸ばすなら `capacity` を正しく入れる。
+- `<format>_free()` は入力の buffer を解放する前に呼ぶ(`<format>_free()` が入力の byte を読む事がある)。
 - 確保したが、まだ struct に入れていない物(vector に入れる前の要素、`input.map` の下書き)は、decode が失敗した時に decode 自身が `DecoderInput.free_input` で解放する。`free_input` を設定しないと、それは漏れる。
 - 確保が失敗した時に漏れや二重の解放が無い事は `rebrgen/test/c_fail_sweep/run.py` で見ている(n 番目の確保を失敗させて decode と encode を繰り返す。`--all` ですべての入力)。
 - `<format>_decode()` は始めに struct を 0 にする。前の decode が確保した物は解放しないので、同じ struct に 2 回 decode する時は、間に `<format>_free()` を呼ぶ。
 
-handler は自分の `FreeFunctionInput` を受け取るので、`FreeFunctionInput` を先頭の member に持つ struct を作れば、入力の範囲のような自分の情報を持たせられる(`DecoderInput` の handler も同じ)。
+handler は自分の `FreeFunctionInput` を受け取るので、`FreeFunctionInput` を先頭の member に持つ struct を作れば、自分の情報を持たせられる(`DecoderInput` の handler も同じ)。
 
 そのまま使える例(この節の code は試験 `rebrgen/test/c_free_contract/run.py` で build して動かしている):
 
@@ -63,11 +66,10 @@ handler は自分の `FreeFunctionInput` を受け取るので、`FreeFunctionIn
 /* the generated header comes before this */
 
 /* The handlers get the FreeFunctionInput and the DecoderInput that we pass: each is the first
-   member of a struct of ours, which also knows the input buffer. */
+   member of a struct of ours, which can hold our own information. */
 typedef struct {
     FreeFunctionInput base; /* first */
-    const uint8_t* input_begin;
-    const uint8_t* input_end;
+    size_t freed;           /* our own information: the number of vectors freed */
 } MyFree;
 
 typedef struct {
@@ -75,16 +77,15 @@ typedef struct {
     MyFree free;
 } MyDecoder;
 
-/* frees only what my_append and my_reserve made: a vector of bytes may point into the input,
-   and one of no bytes may point just after its end (capacity 0: my_reserve made none of those) */
+/* frees only what my_append and my_reserve made: those have capacity */
 static void my_free(FreeFunctionInput* self, VECTOR_OF(void)* vector, size_t elem_size) {
     MyFree* f = (MyFree*)self;
-    const uint8_t* p = (const uint8_t*)vector->data;
     (void)elem_size;
-    if (!p || vector->capacity == 0 || (p >= f->input_begin && p < f->input_end)) {
-        return;
+    if (!vector->data || vector->capacity == 0) {
+        return; /* allocated by no one: a view of the input, or empty */
     }
     free(vector->data);
+    f->freed++;
 }
 
 static void my_deallocate(FreeFunctionInput* self, void* p) {
@@ -124,13 +125,11 @@ static void* my_allocate(DecoderInput* self, size_t size) {
     return calloc(1, size);
 }
 
-/* a decoder over buf[0..len); my_free knows the same range */
+/* a decoder over buf[0..len) */
 static void my_decoder(MyDecoder* d, const uint8_t* buf, size_t len) {
     memset(d, 0, sizeof *d);
     d->free.base.free = my_free;
     d->free.base.deallocate = my_deallocate;
-    d->free.input_begin = buf;
-    d->free.input_end = buf + len;
     d->base.data = buf;
     d->base.data_end = buf + len;
     d->base.append = my_append;
@@ -143,14 +142,18 @@ static void my_decoder(MyDecoder* d, const uint8_t* buf, size_t len) {
 
 使い方(`Frame` は format の名前):
 
+<!-- c_example decode_once -->
 ```c
-MyDecoder d;
-my_decoder(&d, buf, len);
-Frame frame;
-int res = Frame_decode(&frame, &d.base);
-/* ... use frame if res == 0 ... */
-Frame_free(&frame, &d.free.base); /* also when res != 0; before buf is freed */
-free(buf);
+/* decodes one Frame from buf[0..len): 0 if it is a whole frame */
+static int decode_once(const uint8_t* buf, size_t len) {
+    MyDecoder d;
+    my_decoder(&d, buf, len);
+    Frame frame;
+    int res = Frame_decode(&frame, &d.base);
+    /* ... use frame if res == 0 ... */
+    Frame_free(&frame, &d.free.base); /* also when res != 0; before buf is freed */
+    return res;
+}
 ```
 
 ## encode
@@ -194,40 +197,52 @@ struct EbmError {
 ```
 
 - 既定では `text` だけが `set_last_error` に渡る(`set_last_error` が NULL なら何もしない)。
-- `EBM_EMIT_ERROR_INFO(info)` を設定の header で定義すると、それが `const struct EbmError*` を受け取る。
-  `input` から、どの接続(どの呼び出し)の失敗かが分かる。`EncoderInput` / `DecoderInput` を自分の struct の
-  先頭の member にしておけば、その struct に戻せる:
-
-  ```c
-  /* my_config.h */
-  struct EbmError;
-  void on_error(const struct EbmError* e);
-  #define EBM_EMIT_ERROR_INFO(info) on_error(info)
-  ```
-
-  ```c
-  /* conn.c: the generated header comes before this */
-  typedef struct { DecoderInput in; /* first */ int kind; const char* text; size_t need; } MyDecoder;
-  typedef struct { EncoderInput out; /* first */ const char* text; } MyEncoder;
-
-  void on_error(const struct EbmError* e) {
-      if (e->is_encode) {
-          MyEncoder* w = (MyEncoder*)e->input;
-          w->text = e->text;
-      }
-      else {
-          MyDecoder* r = (MyDecoder*)e->input;
-          r->kind = e->kind;
-          r->text = e->text;
-          if (e->kind == EBM_ERROR_SHORT_INPUT && e->offset != (size_t)-1) {
-              r->need = e->offset + (size_t)e->value; /* see "届いた分だけで decode する" */
-          }
-      }
-  }
-  ```
+- `EBM_EMIT_ERROR_INFO(info)` を設定の header で定義すると、それが `const struct EbmError*` を受け取る(下の例)。
+  `input` から、どの接続(どの呼び出し)の失敗かが分かる。
 - `EBM_NO_ERROR_TEXT` を定義すると、文は program に入らず `text` は `""` になる(他の member はそのまま)。
   小さな機器で文の分の容量を省く時に使う。
 - `<format>_free()` は失敗しないので、`EBM_EMIT_ERROR_INFO` を呼ばない。
+
+`EncoderInput` / `DecoderInput` を自分の struct の先頭の member にしておけば、`input` をその struct に戻せる
+(`MyDecoder` は「解放の約束」の例。その `DecoderInput` も先頭にある):
+
+<!-- c_example my_config -->
+```c
+/* my_config.h: given with -DEBM_C_CONFIG_HEADER='"my_config.h"' */
+struct EbmError;
+void on_error(const struct EbmError* e);
+#define EBM_EMIT_ERROR_INFO(info) on_error(info)
+```
+
+<!-- c_example on_error -->
+```c
+/* the generated header and the example of the free contract come before this */
+typedef struct {
+    MyDecoder d; /* first */
+    int kind;    /* EBM_ERROR_*, -1: none */
+    const char* text;
+    size_t need; /* SHORT_INPUT: the bytes from the start that the decode needs */
+} ConnReader;
+
+typedef struct {
+    EncoderInput out; /* first */
+    const char* text;
+} ConnWriter;
+
+void on_error(const struct EbmError* e) {
+    if (e->is_encode) {
+        ConnWriter* w = (ConnWriter*)e->input;
+        w->text = e->text;
+        return;
+    }
+    ConnReader* r = (ConnReader*)e->input;
+    r->kind = e->kind;
+    r->text = e->text;
+    if (e->kind == EBM_ERROR_SHORT_INPUT && e->offset != (size_t)-1) {
+        r->need = e->offset + (size_t)e->value;
+    }
+}
+```
 
 | `kind` | 値 | 意味 |
 |---|---|---|
@@ -255,6 +270,22 @@ byte が少しずつ届く時(socket など)は、届いた分で decode を試�
 `offset + value` が、decode の始まりから要る byte 数なので、それだけ届くまで次の decode を試さなくてよい
 (上の `on_error` の `need`)。`can_read` は要らない。
 
+<!-- c_example try_frame -->
+```c
+/* 1: a frame is decoded; 0: wait until r->need bytes have come; -1: broken (r->text) */
+static int try_frame(ConnReader* r, const uint8_t* buf, size_t len, Frame* frame) {
+    my_decoder(&r->d, buf, len);
+    r->kind = -1;
+    r->text = NULL;
+    r->need = 0;
+    if (Frame_decode(frame, &r->d.base) == 0) {
+        return 1;
+    }
+    Frame_free(frame, &r->d.free.base); /* also after a failure */
+    return r->kind == EBM_ERROR_SHORT_INPUT && r->need > len ? 0 : -1;
+}
+```
+
 - 失敗した decode の前に読めた field は struct に残る。例えば長さの field を読んだ所で、上限を超えていれば、
   中身が届く前に断れる(中身の分の memory は要らない)。
 - 失敗の後も `<format>_free()` を呼ぶ(下の「decode した vector の持ち主」)。次に試す時は、同じ byte 列の始めから
@@ -272,28 +303,27 @@ decode が成功した後、struct の vector は次のどちらか:
 | byte の vector を写さずに読んだ物(`[n]u8`、`[..]u8` など) | 入力の buffer の中 | 入力の持ち主。入力の buffer より長くは使えない |
 | `append` / `reserve` / `allocate` が作った物(要素が format の vector、`input.map` の結果など) | handler が確保した memory | 自分(handler) |
 
-見分け方は今のところ、`解放の約束` の例と同じく、pointer が入力の buffer の範囲にあるか(`capacity == 0` も
-自分の物ではない)だけ。C の決まりでは、別の配列を指す pointer どうしを `<` で比べる事は定められていない
-(多くの環境では動く)。`uintptr_t` にして比べるのが、今できる一番安全な形。
+見分け方は `capacity`: **0 なら誰も確保していない**(入力や配列を指す view、または空)。0 でなければ handler が確保した物。
 
-vector を struct から取り出して自分で持つ時は、取り出した後で struct の側を空にしてから `<format>_free()` を呼ぶ。
-`<format>_free()` は空の vector も free handler に渡すので、handler は `data == NULL` を飛ばす(上の例の `my_free` はそうしている)。
-`in_input` は、`my_free` と同じ範囲の比べ方:
+encode に渡す vector も同じ決まりで読まれる。自分の memory を指させて、encode に解放させたくない時は `capacity` を 0 にする
+(`x :T(input = data)` の `data` は encode が作り直し、前の vector を free handler に渡す)。
 
+vector を struct から取り出して自分で持つ時は、取り出した後で struct の側を空にしてから `<format>_free()` を呼ぶ
+(`<format>_free()` は空の vector も free handler に渡すので、handler は `data == NULL` を飛ばす。上の `my_free` はそうしている):
+
+<!-- c_example take_payload -->
 ```c
-VECTOR_OF(uint8_t) payload = frame.Payload;
-memset(&frame.Payload, 0, sizeof frame.Payload); /* Frame_free does not see it now */
-Frame_free(&frame, &d.free.base);
-if (payload.capacity != 0 && !in_input(&d, payload.data)) {
-    /* ours: free(payload.data) later */
-}
-else {
-    /* a view of the input: copy it if it must live longer than the input */
+/* takes Payload out of a decoded frame and frees the rest. The result is ours (free it) if
+   *owned is 1; else it is a view of the input: copy it if it must live longer than the input */
+static uint8_t* take_payload(Frame* frame, FreeFunctionInput* free_input, size_t* size, int* owned) {
+    VECTOR_OF(uint8_t) payload = frame->Payload;
+    memset(&frame->Payload, 0, sizeof frame->Payload); /* Frame_free does not see it now */
+    Frame_free(frame, free_input);
+    *size = payload.size;
+    *owned = payload.capacity != 0;
+    return payload.data;
 }
 ```
-
-案(未実装): 入力を指す vector の `capacity` を 0 にする。そうすると「`capacity != 0` なら自分の物」の 1 つの
-決まりで見分けられ、pointer の比べ方の問題も無くなる。
 
 ## struct の member と setter
 
@@ -317,19 +347,31 @@ else {
 `example/websocket.bgn` の `Frame` で、長さ 300 の mask した binary の frame を書く。長さは 3 つの形のどれかを自分で選ぶ。
 `PayloadLength` が 126 なら 16 bit の、127 なら 64 bit の `ExtendedPayloadLength` が続く:
 
+<!-- c_example write_frame -->
 ```c
-Frame f;
-memset(&f, 0, sizeof f);
-Frame_set_FIN(&f, 1);
-Frame_set_Opcode(&f, OpCode_BinaryFrame);
-f.PayloadLength = len < 126 ? (uint8_t)len : len <= 0xFFFF ? 126 : 127; /* first: the setter looks at it */
-if (len >= 126) Frame_set_ExtendedPayloadLength(&f, len);
-f.Mask = 1;                         /* first: the setter of MaskingKey looks at it */
-ARRAY_OF(uint8_t, 4) key = {1, 2, 3, 4};
-Frame_set_MaskingKey(&f, key);
-f.Payload.data = payload;           /* the bytes as they are: the encode masks them, and does not change them */
-f.Payload.size = len;
-int res = Frame_encode(&f, &out);   /* 0: 308 bytes are written at out.offset */
+/* writes a masked binary frame of len bytes into out[0..cap): its size, or 0 (w->text says why) */
+static size_t write_frame(ConnWriter* w, const uint8_t* payload, size_t len, uint8_t* out, size_t cap) {
+    Frame f;
+    memset(&f, 0, sizeof f);
+    Frame_set_FIN(&f, 1);
+    Frame_set_Opcode(&f, OpCode_BinaryFrame);
+    f.PayloadLength = len < 126 ? (uint8_t)len : len <= 0xFFFF ? 126 : 127; /* first: the setter looks at it */
+    if (len >= 126) {
+        Frame_set_ExtendedPayloadLength(&f, len);
+    }
+    f.Mask = 1; /* first: the setter of MaskingKey looks at it */
+    ARRAY_OF(uint8_t, 4) key = {1, 2, 3, 4};
+    Frame_set_MaskingKey(&f, key);
+    f.Payload.data = (uint8_t*)payload; /* as it is: the encode masks it, and does not change it */
+    f.Payload.size = len;
+    memset(w, 0, sizeof *w);
+    w->out.data = out;
+    w->out.data_end = out + cap;
+    if (Frame_encode(&f, &w->out) != 0) {
+        return 0;
+    }
+    return w->out.offset; /* 308 for 300 bytes */
+}
 ```
 
 順番や長さを間違えた時の文(`kind` はどれも `EBM_ERROR_VALUE`):
