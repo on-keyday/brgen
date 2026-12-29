@@ -54,7 +54,7 @@ format FromBranch:
 # the length of the bytes is an expression: an encode does not set n, and the bytes must fit it
 format FromExprLen:
     n :u8
-    data :[n * 2]u8
+    data :[u16(n) * 2]u8
     x :u16(input = data)
 
 # a format whose encode changes itself, held as a field, as elements and in a branch
