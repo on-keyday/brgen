@@ -50,7 +50,7 @@ fn try_input(trace: bool, name: String, data: &[u8], offset: usize) {
     let mut offset = offset;
     let _ = target.decode(data, &mut offset);
     let _ = target.encode_to_vec();
-    if let Ok(value) = Target::decode_exact(data) {
+    if let Ok(mut value) = Target::decode_exact(data) {
         let _ = value.encode_to_vec();
     }
 }

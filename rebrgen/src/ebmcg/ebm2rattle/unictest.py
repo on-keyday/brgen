@@ -26,14 +26,14 @@ MAIN_RS = (pathlib.Path(__file__).parent / "test_main.rs").read_text(encoding="u
 ACCESSOR_BRANCH = """
     if args.iter().any(|a| a == "--accessor") {
         let hex = |e: Result<Vec<u8>, test_runner::Error>| e.map(|v| accessor_check::hex(&v)).map_err(|e| format!("{:?}", e));
-        let decoded = decode(&data);
-        let expected = decoded.as_ref().ok().and_then(|a| a.encode_to_vec().ok());
+        let mut decoded = decode(&data);
+        let expected = decoded.as_mut().ok().and_then(|a| a.encode_to_vec().ok());
         let (Ok(mut a), Some(expected)) = (decoded, expected) else {
             accessor_check::print_status("skipped", "decode -> encode failed");
             return;
         };
         let mut r = accessor_check::R::default();
-        let b = accessor_check::copy_ENTRY_ID(&a, &mut r);
+        let mut b = accessor_check::copy_ENTRY_ID(&a, &mut r);
         let got = hex(b.encode_to_vec());
         accessor_check::print(&r, &accessor_check::hex(&expected), &got.clone().unwrap_or_default(), got.err());
         // the calls of the input (unictest_accessor.write_calls_file): `name arg...` per line

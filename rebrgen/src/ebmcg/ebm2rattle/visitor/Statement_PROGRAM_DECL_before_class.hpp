@@ -70,6 +70,37 @@ DEFINE_VISITOR(Statement_PROGRAM_DECL_before) {
         return result;
     };
 
+    // A method that changes its object writes the place that it is called on: items[i].encode() of a
+    // format whose encode makes a field again from another (ADR 0070)
+    config.call_custom = [shared = std::move(config.call_custom)](Context_Expression_CALL& cctx) -> expected<Result> {
+        if (shared) {
+            auto result = shared(cctx);
+            if (needs_return(result)) {
+                return result;
+            }
+        }
+        auto fn = cctx.get_field<"member.body.id.func_decl">(cctx.call_desc.callee);
+        const auto* base = cctx.get_field<"base">(cctx.call_desc.callee);
+        if (!fn || !fn->attribute.is_mutable() || !base) {
+            return pass;
+        }
+        auto outer = cctx.config().written_places;
+        for (auto place = *base;;) {
+            cctx.config().written_places.insert(get_id(place));
+            MAYBE(expr, cctx.get(place));
+            const auto* next = expr.body.base();
+            if (!next) {
+                break;
+            }
+            place = *next;
+        }
+        auto callee = cctx.visit(cctx.call_desc.callee);
+        cctx.config().written_places = std::move(outer);
+        MAYBE(callee_w, std::move(callee));
+        MAYBE(args, TRY_SEPARATED(", ", cctx.call_desc.arguments.container, [&](auto& arg) { return cctx.visit(arg); }));
+        return CODE(callee_w.to_writer(), "(", args, ")");
+    };
+
     config.program_decl_start_wrapper = [](Context_Statement_PROGRAM_DECL&) -> expected<Result> {
         CodeWriter w;
         w.write_unformatted(R"(#[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -240,7 +271,9 @@ fn brgen_index(index: usize, length: usize) -> Result<usize, Error> {
         w.write(std::move(encode.to_writer()));
         MAYBE(params, wrapper_params(sctx, encode_fn));
         auto& [sig, args] = params;
-        w.writeln("pub fn encode_to_vec(&self", sig, ") -> Result<Vec<u8>, Error> {");
+        // an encode that makes a field again from another changes its object (ADR 0070)
+        MAYBE(encode_decl, sctx.get_field<"func_decl">(encode_fn));
+        w.writeln("pub fn encode_to_vec(", encode_decl.attribute.is_mutable() ? "&mut self" : "&self", sig, ") -> Result<Vec<u8>, Error> {");
         {
             auto scope = w.indent_scope();
             w.writeln("let mut output: Vec<u8> = Vec::new();");
