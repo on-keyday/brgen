@@ -33,6 +33,9 @@ namespace ebmcodegen::util {
         // the functions that it calls (for a language in which a copy needs what the caller has, C)
         std::unordered_map<Id, Id> statement_functions;
         std::unordered_map<Id, std::set<Id>> calls;
+        // ValueSharing::assign_frees: the ASSIGNMENTs that free the value that the target had. Each gives the target
+        // a value of its own: a copy (the values that are not in `values` are copied as well)
+        std::set<Id> frees;
 
         bool copies(Id statement, Id value) const {
             auto found = values.find(statement);
@@ -51,6 +54,10 @@ namespace ebmcodegen::util {
         bool union_field = false;
         // a parameter cannot be stored into: one that is becomes a variable at the start of the function
         bool constant_parameters = false;
+        // a language with no garbage collector (C): an assignment frees the value that the target had, if the value
+        // that it gets is its own (a copy, or the value of a variable that frees what it holds). That changes the
+        // old value for those that share it, which are copied then; the assignment copies as well (ValueCopies::frees)
+        bool assign_frees = false;
     };
 
     // How the elements of an array are copied
@@ -198,6 +205,8 @@ namespace ebmcodegen::util {
 
         Ctx& ctx;
         const ValueSharing& sharing;
+        // the ASSIGNMENTs that free the old value of the target (ValueSharing::assign_frees), from the pass before
+        const std::set<Id>& freeing;
         ValueCopies result;
         std::vector<Flow> flows;
         std::vector<std::unique_ptr<Node>> roots;  // of all functions
@@ -453,7 +462,8 @@ namespace ebmcodegen::util {
             add_body(node, stmt->body, seen);
             switch (stmt->body.kind) {
                 case ebm::StatementKind::ASSIGNMENT:
-                    stored(node, *stmt->body.target(), Store::assign);
+                    // an assignment that frees the old value changes it, for the values that share it
+                    stored(node, *stmt->body.target(), freeing.contains(get_id(stmt->id)) ? Store::fill : Store::assign);
                     break;
                 case ebm::StatementKind::APPEND:
                     stored(node, *stmt->body.target(), Store::append);
@@ -1048,7 +1058,101 @@ namespace ebmcodegen::util {
                     }
                 }
             }
+            if (sharing.assign_frees) {
+                result.frees = freeing_assignments();
+            }
             return std::move(result);
+        }
+
+        // ValueSharing::assign_frees: the assignments that free what the target had. The variables that free what
+        // they hold (the owners) are those that get a copy, in themselves or in a part of them, a copied parameter,
+        // a variable with an append in a function of the .bgn, and one that gets the result of a function each of
+        // whose returns copies.
+        // An assignment frees if it copies, or if its value is in an owner: it is copied then, so that the owner
+        // and the target do not both free it.
+        std::set<Id> freeing_assignments() {
+            std::map<Id, bool> returns_copies;
+            for (auto& [stmt, function] : result.statement_functions) {
+                auto s = ctx.get(statement_ref(stmt));
+                if (s && s->body.kind == ebm::StatementKind::RETURN && !is_nil(*s->body.value()) && is_shared(*s->body.value())) {
+                    auto [it, _] = returns_copies.emplace(function, true);
+                    it->second = it->second && result.values.contains(stmt);
+                }
+            }
+            auto is_local = [&](Id id) {
+                auto decl = ctx.get(statement_ref(id));
+                return decl && decl->body.var_decl();
+            };
+            std::set<Id> owners;
+            for (auto& [stmt, function] : result.statement_functions) {
+                auto s = ctx.get(statement_ref(stmt));
+                if (!s) {
+                    continue;
+                }
+                if (auto var = s->body.var_decl()) {
+                    // a vector with an append owns its memory in a function of the .bgn; in an encode and a decode
+                    // (the map of an input) it gives it to the field, which the free function of the format frees
+                    auto func_stmt = ctx.get(statement_ref(function));
+                    auto func = func_stmt ? func_stmt->body.func_decl() : nullptr;
+                    const bool own_appends = func && (func->kind == ebm::FunctionKind::NORMAL || func->kind == ebm::FunctionKind::METHOD);
+                    if (result.values.contains(stmt) || (own_appends && result.appended.contains(stmt))) {
+                        owners.insert(stmt);
+                    }
+                    else if (auto init = is_nil(var->initial_value) ? nullptr : ctx.get(var->initial_value); init && init->body.call_desc()) {
+                        std::optional<Place> receiver;
+                        Id id = 0;
+                        if (function_of(init->body.call_desc()->callee, receiver, id) && returns_copies.contains(id) && returns_copies[id]) {
+                            owners.insert(stmt);
+                        }
+                    }
+                }
+                else if (s->body.kind == ebm::StatementKind::ASSIGNMENT && result.values.contains(stmt)) {
+                    if (auto place = place_of(*s->body.target()); place && !place->of_self && !place->path.empty() && is_local(place->path[0])) {
+                        owners.insert(place->path[0]);
+                    }
+                }
+            }
+            for (auto& [_, params] : result.parameters) {
+                for (auto& ref : params) {
+                    owners.insert(id_of(ref));
+                }
+            }
+            // An owner frees what it has on every path: it gets a value of its own also where it is declared, and
+            // where it is assigned without a copy (the value that it shared would be freed)
+            for (auto& [stmt, function] : result.statement_functions) {
+                auto s = ctx.get(statement_ref(stmt));
+                auto var = s ? s->body.var_decl() : nullptr;
+                if (!var || !owners.contains(stmt) || result.values.contains(stmt) || is_nil(var->initial_value) || !is_shared(var->initial_value)) {
+                    continue;
+                }
+                auto init = ctx.get(var->initial_value);
+                if (!init || init->body.kind == ebm::ExpressionKind::DEFAULT_VALUE) {
+                    continue;
+                }
+                if (auto call = init->body.call_desc()) {
+                    std::optional<Place> receiver;
+                    Id id = 0;
+                    if (function_of(call->callee, receiver, id) && returns_copies.contains(id) && returns_copies[id]) {
+                        continue;  // the value is its own already
+                    }
+                }
+                result.values[stmt] = get_id(init->id);
+                result.nested = result.nested || value_form(ctx, init->body.type) == ValueForm::nested;
+            }
+            std::set<Id> frees;
+            for (auto& [stmt, function] : result.statement_functions) {
+                auto s = ctx.get(statement_ref(stmt));
+                if (!s || s->body.kind != ebm::StatementKind::ASSIGNMENT || !is_shared(*s->body.value())) {
+                    continue;
+                }
+                auto place = result.values.contains(stmt) ? std::nullopt : place_of(*s->body.value());
+                auto target = result.values.contains(stmt) ? std::nullopt : place_of(*s->body.target());
+                if (result.values.contains(stmt) || (place && !place->of_self && !place->path.empty() && owners.contains(place->path[0])) ||
+                    (target && !target->of_self && target->path.size() == 1 && !target->ends_in_element() && owners.contains(target->path[0]))) {
+                    frees.insert(stmt);
+                }
+            }
+            return frees;
         }
     };
 
@@ -1114,6 +1218,14 @@ namespace ebmcodegen::util {
     }
 
     ValueCopies find_value_copies(auto&& ctx, const ValueSharing& sharing) {
-        return ValueCopyAnalysis<std::remove_reference_t<decltype(ctx)>>{.ctx = ctx, .sharing = sharing}.run();
+        // an assignment that frees is a change, which can make more copies, and more assignments that free
+        std::set<ValueCopies::Id> freeing;
+        for (;;) {
+            auto result = ValueCopyAnalysis<std::remove_reference_t<decltype(ctx)>>{.ctx = ctx, .sharing = sharing, .freeing = freeing}.run();
+            if (std::includes(freeing.begin(), freeing.end(), result.frees.begin(), result.frees.end())) {
+                return result;
+            }
+            freeing.insert(result.frees.begin(), result.frees.end());
+        }
     }
 }  // namespace ebmcodegen::util
