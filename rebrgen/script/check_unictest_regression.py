@@ -5,12 +5,18 @@ The baseline is the snapshot on the ``unictest-history`` branch of the nearest
 ancestor of HEAD, so a branch is compared with the main it was made from, not
 with a main that has moved on. See ADR 0053.
 
-A case counts as a regression when it passed in the baseline and either
+A case counts as a regression when it passed in the baseline and one of these holds
 
-- it ran and failed, or
+- it ran and failed
 - it did not run although the input is still registered: its code was not
   generated or did not build. Such a case is only in ``setup_failures``, so
   comparing ``results`` alone misses it.
+- it passes, but its accessor check (docs/unictest_accessor.md) was ``ok`` and is
+  ``fail`` now. That check does not change pass / fail of the case. A baseline
+  without the status of the check is not compared.
+
+A check that was ``ok`` and is now neither ``ok`` nor ``fail`` (``unsupported``,
+``skipped``, or no line at all) is listed, not counted.
 
 Inputs and runners that were removed or renamed are listed, not counted.
 """
@@ -24,7 +30,7 @@ import subprocess
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from record_unictest_history import _case_key, _first_error_line  # noqa: E402
+from record_unictest_history import _case_key, _first_error_line, accessor_result  # noqa: E402
 
 HISTORY_REF = "origin/unictest-history"
 
@@ -71,6 +77,22 @@ def compare(baseline, current, inputs):
     return sorted(failed), sorted(not_run), sorted(removed)
 
 
+def compare_accessor(baseline, current):
+    """(failed, not_checked): case keys whose accessor check was ok, among the cases that pass now."""
+    now = {_case_key(r): accessor_result(r) for r in current["results"] if r.get("success")}
+    failed, not_checked = {}, {}
+    for case in baseline["results"]:
+        key = _case_key(case)
+        if case.get("accessor") != "ok" or key not in now:
+            continue
+        status, reason = now[key] or ("no result", "")
+        if status == "fail":
+            failed[key] = reason
+        elif status != "ok":
+            not_checked[key] = "{}: {}".format(status, reason) if reason else status
+    return failed, not_checked
+
+
 def _table(title, keys, errors):
     lines = ["### {} ({})".format(title, len(keys)), "", "| case | error |", "|---|---|"]
     for key in keys[:100]:
@@ -96,13 +118,18 @@ def main():
     with open(args.results, encoding="utf-8") as f:
         current = json.load(f)
     failed, not_run, removed = compare(baseline, current, registered_inputs(args.test_dir))
+    accessor_failed, accessor_not_checked = compare_accessor(baseline, current)
     errors = {_case_key(r): _first_error_line(r) for r in current["results"] if not r.get("success")}
 
-    lines = ["## Cases that passed at `{}` and do not now: {}".format(sha[:12], len(failed) + len(not_run)), ""]
+    lines = ["## Cases that passed at `{}` and do not now: {}".format(sha[:12], len(failed) + len(not_run) + len(accessor_failed)), ""]
     if failed:
         lines += _table("Failed", failed, errors)
     if not_run:
         lines += _table("Did not run (code generation or build failed)", not_run, {})
+    if accessor_failed:
+        lines += _table("The accessor check was ok and fails (docs/unictest_accessor.md)", sorted(accessor_failed), accessor_failed)
+    if accessor_not_checked:
+        lines += _table("Not counted: the accessor check was ok and is not done", sorted(accessor_not_checked), accessor_not_checked)
     if removed:
         by_input = collections.Counter(key.split("/")[1] for key in removed)
         lines += ["Removed or renamed, not counted: " + ", ".join("`{}` x{}".format(n, c) for n, c in sorted(by_input.items())), ""]
@@ -111,7 +138,7 @@ def main():
     if args.out:
         with open(args.out, "a", encoding="utf-8") as f:
             f.write(report + "\n")
-    if failed or not_run:
+    if failed or not_run or accessor_failed:
         sys.exit(1)
 
 

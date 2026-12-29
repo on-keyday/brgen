@@ -27,6 +27,7 @@ from record_unictest_history import (  # noqa: E402
     _case_key,
     _setup_key,
     _trim_setup,
+    accessor_result,
 )
 import json  # noqa: E402
 
@@ -64,17 +65,6 @@ def _error_summary(entry):
     )
     m = _UNICTEST_ERROR.search(blob)
     return m.group(1).strip()[:300] if m else None
-
-
-# The accessor check (script/unictest_accessor.py) prints one line of its own. A copy that
-# fails does not fail the case, so it has columns of its own; `calls` that fail do.
-_UNICTEST_ACCESSOR = re.compile(r"^UNICTEST_ACCESSOR: (\w+): ([^|]*)", re.M)
-
-
-def _accessor(entry):
-    """(status, reason) of the accessor line of a case, or None."""
-    m = _UNICTEST_ACCESSOR.search(entry.get("output_stdout") or "")
-    return (m.group(1), m.group(2).strip()) if m else None
 
 
 def _load(path):
@@ -140,10 +130,12 @@ def build_report(results, setups):
     totals = _runner_totals(results, attributed_setups)
     lines.append("### Totals per runner")
     lines.append("")
+    # The accessor check: a copy that fails does not fail the case, so it has columns of its
+    # own; `calls` that fail do.
     accessor = {}  # runner -> {status: count}
     accessor_fails = []
     for r in results:
-        found = _accessor(r)
+        found = accessor_result(r)
         if found is None:
             continue
         counts = accessor.setdefault(r.get("runner", "?"), {})

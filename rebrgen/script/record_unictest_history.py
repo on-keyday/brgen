@@ -14,7 +14,8 @@ which keeps it conflict-free under rebase-retry as well.
 To bound growth without losing triage ability, snapshots keep the full
 ``output_stdout`` / ``output_stderr`` (each capped) *only for failing cases* -
 those are what you investigate later. Passing cases keep just the boolean and
-identifying fields ("compilation successful" logs have no triage value).
+identifying fields ("compilation successful" logs have no triage value), and the
+status of the accessor check (``accessor``), which does not change the boolean.
 
 Setup failures (``setup_failures`` in the merged results) are recorded too:
 they never appear in ``results``, so without them a runner whose codegen
@@ -68,6 +69,16 @@ def _first_error_line(entry):
         if m:
             return m.group(1).strip()[:300]
     return None
+
+
+# The accessor check (script/unictest_accessor.py) prints one line of its own.
+_UNICTEST_ACCESSOR = re.compile(r"^UNICTEST_ACCESSOR: (\w+): ([^|]*)", re.M)
+
+
+def accessor_result(entry):
+    """(status, reason) of the accessor line of a case of a run, or None."""
+    m = _UNICTEST_ACCESSOR.search(entry.get("output_stdout") or "")
+    return (m.group(1), m.group(2).strip()) if m else None
 
 
 def _case_key(entry):
@@ -128,6 +139,9 @@ def _trim_setup(raw):
 
 def _trim(entry):
     out = {k: entry[k] for k in _KEEP_FIELDS if k in entry}
+    accessor = accessor_result(entry)
+    if accessor is not None:
+        out["accessor"] = accessor[0]  # compared by check_unictest_regression.py
     if entry.get("success"):
         return out
     # Failure: keep full (capped) logs for later triage.
