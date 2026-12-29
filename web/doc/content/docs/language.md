@@ -274,7 +274,7 @@ encode は `data` と n を x から作り直す:
 - `data` がフィールドの名前でない形(`input = data[0]` など)、x より後ろにある `data`、u8 の配列でない `data`。
 - x と `data` が同じ文の並び(フォーマットの本体、または同じ if の同じ枝)に無い。n が別の枝のフィールド。
 - 同じ `data` を 2 つのフィールドで読む。`data` と x の間で `input.endian` を変える。
-- 生成器 LLVM、P4、Wuffs、Z3、rmw と nast の生成器(nast2go、nast2ts)はまだ扱わない。
+- 生成器 P4、Wuffs、Z3 と nast の生成器(nast2go、nast2ts)はまだ扱わない。
 - C では、encode に `EncoderInput.reserve` と `EncoderInput.free_input` が要る(x の byte 列の領域を作り、`data` の元の byte 列を解放する)。x は出力の空きに下書きするので、空きが足りなければ `EncoderInput.grow` が要る(`EBM_C_ENCODER_GROW` を define した時だけ使われる)。ascii の図は x を描かず、図の下に `data` から読む事を書く。
 
 ## 型

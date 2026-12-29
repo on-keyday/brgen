@@ -58,13 +58,17 @@ EBM に新しい形は足さない。`SUB_BYTE_RANGE` の `SubByteRangeType.expr
 
 生成器ごとの今 (2026-12-29):
 
-- 書く: go、cpp、python、rust、ts、java、csharp、scala、zig、ruby、hike、dart、kotlin、lua、php、swift、c
+- 書く: go、cpp、python、rust、ts、java、csharp、scala、zig、ruby、hike、dart、kotlin、lua、php、swift、c、llvm、rmw
   (swift は手元に toolchain が無く、生成した物を見ただけ)。
+- llvm: decode は data の byte 列の上の Stream で読む。encode は出力の offset より後ろの空きに x を書き、realloc で
+  写した物を変数の vector にする。llvm の他の vector と同じく、解放はしない (元の data も)。
+- rmw: EBM の OpCode は足さない。interpreter の scratch の flag (from_bytes_flag) で、PUSH_SUB_INPUT は data の
+  byte 列を入力にし、POP_SUB_OUTPUT は書いた byte 列を出力から変数へ移す。
 - go の bit stream の encode (EncodeBitStream) は、書き口の大きさが固定なので、"not enough space" の間
   大きさを倍にして書き直す。ts も同じく、RangeError の間 ArrayBuffer を倍にする。
 - rust の zero-copy では、`data` は `Cow`。decode は `Cow::Borrowed` の時だけ読める (他は decode の失敗)。
   変える encode を配列の要素に呼ぶ所は `to_mut()` で、借りていた配列はその時に写される。
-- 断る (生成時の error): llvm、p4、wuffs、z3、rmw、nast の生成器。ascii は図に x を描かず、図の下に `data` から読む事を書く。
+- 断る (生成時の error): p4、wuffs、z3、nast の生成器。ascii は図に x を描かず、図の下に `data` から読む事を書く。
 
 ### C (ebm2c)
 
