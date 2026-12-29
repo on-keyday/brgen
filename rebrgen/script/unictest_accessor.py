@@ -241,22 +241,64 @@ CALL_PREFIX = "CALL_RESULT "
 
 
 def report_from_output(stdout, calls=None):
-    """The UNICTEST_ACCESSOR line for the output of a run with --accessor."""
+    """(line, call_failure) for the output of a run with --accessor: the UNICTEST_ACCESSOR line, or
+    None when the run gave no result, and the first of the calls that failed, or None."""
     call_results = [json.loads(line[len(CALL_PREFIX):]) for line in stdout.splitlines() if line.startswith(CALL_PREFIX)]
     for line in stdout.splitlines():
         if line.startswith(RESULT_PREFIX):
             data = json.loads(line[len(RESULT_PREFIX):])
             if "status" in data:
-                return summary_line(data["status"], data["reason"], data)
+                return summary_line(data["status"], data["reason"], data), calls_not_run(calls, data["reason"])
             status, reason = judge(data, data["expected"], data["got"], data.get("encode_error"))
             calls_text = ""
+            call_failure = None
             if calls:
                 passed, failures = judge_calls(calls, call_results)
                 calls_text = f" calls={passed}/{len(calls)}"
-                if failures and status != "fail":
-                    status, reason = "fail", failures[0]
-            return summary_line(status, reason, data, calls_text)
-    return None
+                if failures:
+                    call_failure = failures[0]
+                    if status != "fail":
+                        status, reason = "fail", failures[0]
+            return summary_line(status, reason, data, calls_text), call_failure
+    return None, calls_not_run(calls, "the accessor run stopped")
+
+
+def calls_not_run(calls, reason):
+    """The failure of calls that could not be run: what the input is for was not checked."""
+    return f"the calls were not run: {reason}" if calls else None
+
+
+# the exit code of a harness whose decode -> encode passed and whose calls did not (10 and 20 are
+# the decode and the encode, see src/tool/unictest)
+CALLS_EXIT_CODE = 50
+
+
+def finish_run(proc, calls, seconds):
+    """Prints the UNICTEST_ACCESSOR line of a finished run with --accessor. Does not return when a
+    call of the input failed: the input fails."""
+    import unictest_report
+
+    line, call_failure = report_from_output(proc.stdout or "", calls)
+    if line is None:
+        reason = unictest_report.pick_line(proc.stderr or proc.stdout) or "no result"
+        line = f"UNICTEST_ACCESSOR: fail: the accessor run stopped (exit {proc.returncode}): {reason} | copied=0 absent=0 skipped=-"
+        if call_failure:
+            call_failure = f"{call_failure} (exit {proc.returncode}): {reason}"
+    print(f"{line} | seconds={seconds:.2f}", flush=True)
+    fail_calls(call_failure)
+
+
+def fail_calls(call_failure):
+    import unictest_report
+
+    if call_failure:
+        unictest_report.fail("accessor-calls", call_failure, code=CALLS_EXIT_CODE)
+
+
+def calls_of_input():
+    import os
+
+    return find_calls(os.environ["UNICTEST_ORIGINAL_WORK_DIR"], os.environ["UNICTEST_INPUT_NAME"])
 
 
 def python_run_calls(a, calls, encode):
@@ -531,7 +573,8 @@ def run_check(first_returncode, skip, compile_error, command, output_file, error
     command: the program and its arguments before `--accessor`. compile_error: the file in which
     the harness saved the errors of the program with the accessor code, when it did not compile
     (it was built again without that code). error_line: a regular expression of the first line
-    of an error of the compiler. The result does not change the exit code.
+    of an error of the compiler. The result of the copy does not change the exit code; a call of
+    the input (`calls`) that fails or cannot be run makes the input fail.
     """
     import os
     import subprocess
@@ -545,6 +588,8 @@ def run_check(first_returncode, skip, compile_error, command, output_file, error
         return
     if skip is not None:
         print(f"UNICTEST_ACCESSOR: skipped: {skip} | copied=0 absent=0 skipped=-", flush=True)
+        if skip.startswith("no accessor list"):  # the other reasons are choices: the option set, the compiler
+            fail_calls(calls_not_run(calls_of_input(), skip))
         return
     compile_error = pl.Path(compile_error)
     if compile_error.exists():
@@ -552,20 +597,17 @@ def run_check(first_returncode, skip, compile_error, command, output_file, error
         errors = [ln.strip() for ln in text.splitlines() if re.match(error_line, ln)]
         reason = errors[0] if errors else unictest_report.pick_line(text)
         print(f"UNICTEST_ACCESSOR: fail: compile: {reason} | copied=0 absent=0 skipped=-", flush=True)
+        fail_calls(calls_not_run(calls_of_input(), f"compile: {reason}"))
         return
     start = time.monotonic()
     command = list(command) + ["--accessor"]
-    calls = find_calls(os.environ["UNICTEST_ORIGINAL_WORK_DIR"], os.environ["UNICTEST_INPUT_NAME"])
+    calls = calls_of_input()
     if calls:
         calls_file = output_file + ".calls"
         write_calls_file(calls, calls_file)
         command += ["--calls", calls_file]
     proc = subprocess.run(command, capture_output=True, text=True)
-    line = report_from_output(proc.stdout or "", calls)
-    if line is None:
-        reason = unictest_report.pick_line(proc.stderr or proc.stdout) or "no result"
-        line = f"UNICTEST_ACCESSOR: fail: the accessor run stopped (exit {proc.returncode}): {reason} | copied=0 absent=0 skipped=-"
-    print(f"{line} | seconds={time.monotonic() - start:.2f}", flush=True)
+    finish_run(proc, calls, time.monotonic() - start)
 
 
 # ---------------------------------------------------------------- go

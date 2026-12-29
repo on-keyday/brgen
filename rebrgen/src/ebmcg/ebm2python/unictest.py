@@ -156,7 +156,7 @@ def main():
 
 
 def run_accessor_check(first_returncode, input_file, output_file):
-    """The accessor check, in a second process; its result does not change the exit code."""
+    """The accessor check, in a second process. Only a call of the input (`calls`) that fails makes the input fail."""
     import time
     import unictest_accessor
 
@@ -172,12 +172,7 @@ def run_accessor_check(first_returncode, input_file, output_file):
         capture_output=True,
         text=True,
     )
-    calls = unictest_accessor.find_calls(os.environ["UNICTEST_ORIGINAL_WORK_DIR"], os.environ["UNICTEST_INPUT_NAME"])
-    line = unictest_accessor.report_from_output(proc.stdout or "", calls)
-    if line is None:
-        reason = unictest_report.pick_line(proc.stderr or proc.stdout) or "no result"
-        line = f"UNICTEST_ACCESSOR: fail: the accessor run stopped (exit {proc.returncode}): {reason} | copied=0 absent=0 skipped=-"
-    print(f"{line} | seconds={time.monotonic() - start:.2f}", flush=True)
+    unictest_accessor.finish_run(proc, unictest_accessor.calls_of_input(), time.monotonic() - start)
 
 
 if __name__ == "__main__":

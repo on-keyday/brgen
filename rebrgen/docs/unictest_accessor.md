@@ -1,7 +1,7 @@
 # unictest の accessor の確認
 
 unictest の decode → encode の確認では、生成したゲッターとセッターは呼ばれない。そのため、壊れていて使えないゲッターやセッターがあっても気づけない。
-accessor の確認は、同じ入力でゲッターとセッターを呼ぶ。結果は decode → encode の合否とは別の欄に記録する。
+accessor の確認は、同じ入力でゲッターとセッターを呼ぶ。結果は decode → encode の合否とは別の欄に記録する。ただし、手書きの呼び出し (`calls`) が通らなければ、その入力は失敗になる。
 
 ## 何をするか
 
@@ -69,6 +69,9 @@ accessor の確認は、同じ入力でゲッターとセッターを呼ぶ。�
 - 上限ちょうど、1 つ上、隣の bit を壊さない事は、それぞれ別の呼び出しとして書く (例: `src/test/accessor_calls.bgn` と `src/test/accessor_calls_bits.bgn`)。
 - `calls` の無い入力は、今までどおり。
 - 結果は同じ行の `calls=<通った数>/<数>` に出し、通らなかった物があれば `fail` にする。
+- 通らなかった物があれば、**その入力は失敗になる** (harness の終了 code は 50、`UNICTEST_ERROR: accessor-calls: <理由>`)。写しの確認と違い、`calls` は期待値を手で書いた試験だから。
+  - 呼べなかった時も失敗にする: accessor の code が compile できない、process が途中で止まった、accessor の一覧が無い。
+  - 選んで飛ばす時は失敗にしない: `UNICTEST_ACCESSOR=0`、std-io でない option set、compiler が Rattle の時。
 
 ## 結果の記録
 
@@ -78,7 +81,7 @@ harness は次の 1 行を stdout に出す。
 UNICTEST_ACCESSOR: ok|fail|unsupported|skipped: <理由> | copied=N absent=M skipped=<理由>:<数>,... | seconds=S
 ```
 
-- この行は decode → encode の合否と終了 code を変えない。unictest の結果の JSON では `output_stdout` に残る。
+- 写しの確認の結果は、合否と終了 code を変えない (`calls` は変える。上)。unictest の結果の JSON では `output_stdout` に残る。
 - decode → encode の確認が落ちた入力 (`failure_case` の入力を含む) は、`skipped: the decode -> encode check failed` になる。
 - 状態変数を取るゲッターやセッターを飛ばした写しが `fail` の条件に当たった時は、`fail` ではなく `unsupported` にする (状態変数の値を harness は知らない)。
 - `fail` になるのは次の時。理由はそれぞれの最初の 1 つを出す。

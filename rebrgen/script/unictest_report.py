@@ -12,7 +12,7 @@ an authoritative per-case reason without guessing over the mixed stdout blob
 The reason is taken at the *scoped* failure site - the specific subprocess's
 captured output, or a value the caller computed - so it never contains that
 harness noise. ``phase`` is one of: ``codegen``, ``compile``, ``decode``,
-``encode``, ``run``, ``compare``. The caller knows the phase; that classification
+``encode``, ``run``, ``compare``, ``accessor-calls``. The caller knows the phase; that classification
 can't be recovered downstream from free text.
 
 Import works because ``unictest_setup.py`` puts ``script/`` on the child's

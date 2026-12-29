@@ -66,8 +66,8 @@ def _error_summary(entry):
     return m.group(1).strip()[:300] if m else None
 
 
-# The accessor check (script/unictest_accessor.py) prints one line of its own; it does not
-# change the pass/fail of the case, so it has columns of its own.
+# The accessor check (script/unictest_accessor.py) prints one line of its own. A copy that
+# fails does not fail the case, so it has columns of its own; `calls` that fail do.
 _UNICTEST_ACCESSOR = re.compile(r"^UNICTEST_ACCESSOR: (\w+): ([^|]*)", re.M)
 
 
@@ -167,7 +167,7 @@ def build_report(results, setups):
         header += ["accessor ok", "accessor fail", "accessor unsupported"]
     _emit_table(lines, header, rows)
 
-    # Failing accessor checks - they do not fail the case, so they are listed apart.
+    # Failing accessor checks - a copy that fails does not fail the case, so they are listed apart.
     if accessor_fails:
         lines.append("<details>")
         lines.append("<summary>🟡 {} failing accessor check(s) (docs/unictest_accessor.md)</summary>".format(len(accessor_fails)))

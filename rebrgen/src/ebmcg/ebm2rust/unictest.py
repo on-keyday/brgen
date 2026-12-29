@@ -382,7 +382,9 @@ ACCESSOR_BRANCH
         print("--- stderr ---")
         print(proc.stderr)
 
-    run_accessor_check(proc.returncode, accessor_skip, proj_dir, executable_path, INPUT_FILE, OUTPUT_FILE)
+    # the first error of rustc (pick_line takes `Error::X` in a quoted line for one)
+    unictest_accessor.run_check(proc.returncode, accessor_skip, proj_dir / "accessor_compile_error.txt",
+                                [str(executable_path), INPUT_FILE, OUTPUT_FILE + ".accessor"], OUTPUT_FILE, r"\s*error(\[E\d+\])?:")
 
     if proc.returncode != 0:
         print(f"Test executable failed with exit code {proc.returncode}")
@@ -392,41 +394,6 @@ ACCESSOR_BRANCH
         unictest_report.fail(phase, proc.stderr, code=proc.returncode)
 
     sys.exit(proc.returncode)
-
-
-def run_accessor_check(first_returncode, skip, proj_dir, executable_path, input_file, output_file):
-    """The accessor check, in a second process; its result does not change the exit code."""
-    import time
-
-    if os.environ.get("UNICTEST_ACCESSOR", "1") == "0":
-        return
-    if first_returncode != 0:
-        print("UNICTEST_ACCESSOR: skipped: the decode -> encode check failed | copied=0 absent=0 skipped=-", flush=True)
-        return
-    if skip is not None:
-        print(f"UNICTEST_ACCESSOR: skipped: {skip} | copied=0 absent=0 skipped=-", flush=True)
-        return
-    compile_error = proj_dir / "accessor_compile_error.txt"
-    if compile_error.exists():
-        text = compile_error.read_text(encoding="utf-8")
-        # the first error of rustc (pick_line takes `Error::X` in a quoted line for one)
-        errors = [ln.strip() for ln in text.splitlines() if re.match(r"\s*error(\[E\d+\])?:", ln)]
-        reason = errors[0] if errors else unictest_report.pick_line(text)
-        print(f"UNICTEST_ACCESSOR: fail: compile: {reason} | copied=0 absent=0 skipped=-", flush=True)
-        return
-    start = time.monotonic()
-    command = [str(executable_path), input_file, output_file + ".accessor", "--accessor"]
-    calls = unictest_accessor.find_calls(os.environ["UNICTEST_ORIGINAL_WORK_DIR"], os.environ["UNICTEST_INPUT_NAME"])
-    if calls:
-        calls_file = output_file + ".calls"
-        unictest_accessor.write_calls_file(calls, calls_file)
-        command += ["--calls", calls_file]
-    proc = subprocess.run(command, capture_output=True, text=True)
-    line = unictest_accessor.report_from_output(proc.stdout or "", calls)
-    if line is None:
-        reason = unictest_report.pick_line(proc.stderr or proc.stdout) or "no result"
-        line = f"UNICTEST_ACCESSOR: fail: the accessor run stopped (exit {proc.returncode}): {reason} | copied=0 absent=0 skipped=-"
-    print(f"{line} | seconds={time.monotonic() - start:.2f}", flush=True)
 
 
 if __name__ == "__main__":

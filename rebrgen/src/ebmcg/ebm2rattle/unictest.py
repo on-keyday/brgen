@@ -167,35 +167,10 @@ def main():
         unictest_report.fail("run", f"panic (exit {wrong.returncode}) on the wrong input `{names[-1]}`: {reason}", code=1)
 
     if proc.returncode == 0:
-        run_accessor_check(skip, project, executable, input_file, output_file)
+        unictest_accessor.run_check(proc.returncode, skip, project / "accessor_compile_error.txt",
+                                    [executable, input_file, output_file + ".accessor"], output_file, r"\s*error(\[E\d+\])?:")
         return
     unictest_report.fail("decode", proc.stderr, code=proc.returncode)
-
-
-def run_accessor_check(skip, project, executable, input_file, output_file):
-    """The accessor check, in a process of its own; its result does not change the exit code."""
-    if os.environ.get("UNICTEST_ACCESSOR", "1") == "0":
-        return
-    if skip is not None:
-        print(f"UNICTEST_ACCESSOR: skipped: {skip} | copied=0 absent=0 skipped=-", flush=True)
-        return
-    compile_error = project / "accessor_compile_error.txt"
-    if compile_error.exists():
-        errors = [ln.strip() for ln in compile_error.read_text(encoding="utf-8").splitlines() if re.match(r"\s*error(\[E\d+\])?:", ln)]
-        print(f"UNICTEST_ACCESSOR: fail: compile: {errors[0] if errors else 'unknown'} | copied=0 absent=0 skipped=-", flush=True)
-        return
-    command = [executable, input_file, output_file + ".accessor", "--accessor"]
-    calls = unictest_accessor.find_calls(os.environ["UNICTEST_ORIGINAL_WORK_DIR"], os.environ["UNICTEST_INPUT_NAME"])
-    if calls:
-        calls_file = output_file + ".calls"
-        unictest_accessor.write_calls_file(calls, calls_file)
-        command += ["--calls", calls_file]
-    proc = subprocess.run(command, capture_output=True, text=True)
-    line = unictest_accessor.report_from_output(proc.stdout or "", calls)
-    if line is None:
-        reason = unictest_report.pick_line(proc.stderr or proc.stdout) or "no result"
-        line = f"UNICTEST_ACCESSOR: fail: the accessor run stopped (exit {proc.returncode}): {reason} | copied=0 absent=0 skipped=-"
-    print(line, flush=True)
 
 
 if __name__ == "__main__":
