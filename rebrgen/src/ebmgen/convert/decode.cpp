@@ -1190,20 +1190,24 @@ namespace ebmgen {
         return {};
     }
 
-    expected<void> compare_string_array(ConverterContext& ctx, ebm::Block& block, ebm::ExpressionRef n_array, const std::string& candidate) {
+    // related and check_text name the error of each byte (ADR 0074): all the bytes have the same
+    // text, `magic == "\177ELF"`, so that a language keeps one copy of it
+    expected<void> compare_string_array(ConverterContext& ctx, ebm::Block& block, ebm::ExpressionRef n_array, const std::string& candidate,
+                                        ebm::StatementRef related, ebm::StringRef check_text) {
         EBMU_U8(u8_t);
         for (size_t i = 0; i < candidate.size(); i++) {
             EBMU_INT_LITERAL(i_ref, i);
             EBMU_INT_LITERAL(literal, static_cast<unsigned char>(candidate[i]));
             EBM_INDEX(array_index, u8_t, n_array, i_ref);
             EBM_BINARY_OP(check, ebm::BinaryOp::equal, u8_t, array_index, literal);
-            MAYBE(assert_stmt, assert_statement(ctx, check));
+            MAYBE(body, assert_statement_body(ctx, check, related, check_text));
+            EBMA_ADD_STATEMENT(assert_stmt, std::move(body));
             append(block, assert_stmt);
         }
         return {};
     }
 
-    expected<void> DecoderConverter::decode_str_literal_type(ebm::IOData& io_desc, const std::shared_ptr<ast::StrLiteralType>& typ, ebm::ExpressionRef base_ref) {
+    expected<void> DecoderConverter::decode_str_literal_type(ebm::IOData& io_desc, const std::shared_ptr<ast::StrLiteralType>& typ, ebm::ExpressionRef base_ref, const std::shared_ptr<ast::Field>& field) {
         MAYBE(candidate, decode_base64(typ->strong_ref));
 
         MAYBE(io_size, make_fixed_size(candidate.size(), ebm::SizeUnit::BYTE_FIXED));
@@ -1215,7 +1219,13 @@ namespace ebmgen {
 
         ebm::Block block;
         append(block, read_ref);
-        MAYBE_VOID(ok, compare_string_array(ctx, block, base_ref, candidate));
+        // the literal as it is written in the .bgn (an escape stays an escape)
+        ebm::StringRef check_text;
+        if (field && field->ident && typ->strong_ref) {
+            EBMA_ADD_STRING(text, cut_check_text(field->ident->ident + " == " + typ->strong_ref->value));
+            check_text = text;
+        }
+        MAYBE_VOID(ok, compare_string_array(ctx, block, base_ref, candidate, from_weak(io_desc.field), check_text));
         EBM_BLOCK(block_ref, std::move(block));
         io_desc.attribute.has_lowered_statement(true);
         io_desc.lowered_statement(make_lowered_statement(ebm::LoweringIOType::STRING_FOR_EACH, block_ref));
@@ -1310,7 +1320,7 @@ namespace ebmgen {
             MAYBE_VOID(ok, decode_float_type(io_desc, ast::cast_to<ast::FloatType>(typ), base_ref));
         }
         else if (auto str_lit = ast::as<ast::StrLiteralType>(typ)) {
-            MAYBE_VOID(ok, decode_str_literal_type(io_desc, ast::cast_to<ast::StrLiteralType>(typ), base_ref));
+            MAYBE_VOID(ok, decode_str_literal_type(io_desc, ast::cast_to<ast::StrLiteralType>(typ), base_ref, field));
         }
         else if (auto ety = ast::as<ast::EnumType>(typ)) {
             MAYBE_VOID(ok, decode_enum_type(io_desc, ast::cast_to<ast::EnumType>(typ), base_ref, field));
