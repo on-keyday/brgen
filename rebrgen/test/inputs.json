@@ -18264,5 +18264,37 @@
         "source": "$WORK_DIR/src/test/input_from_bytes.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "elf_entries_little64_gnu",
+        "binary": "$WORK_DIR/test/binary_data/elf_entries/little64_gnu.dat",
+        "format_name": "ElfEntries",
+        "source": "$WORK_DIR/src/test/elf_entries.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "elf_entries_big64",
+        "binary": "$WORK_DIR/test/binary_data/elf_entries/big64.dat",
+        "format_name": "ElfEntries",
+        "source": "$WORK_DIR/src/test/elf_entries.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "elf_entries_little32_freebsd",
+        "binary": "$WORK_DIR/test/binary_data/elf_entries/little32_freebsd.dat",
+        "format_name": "ElfEntries",
+        "source": "$WORK_DIR/src/test/elf_entries.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "elf_entries_big32_abi_version",
+        "binary": "$WORK_DIR/test/binary_data/elf_entries/big32_abi_version.dat",
+        "format_name": "ElfEntries",
+        "source": "$WORK_DIR/src/test/elf_entries.bgn",
+        "failure_case": false,
+        "hex": true
     }
 ]
