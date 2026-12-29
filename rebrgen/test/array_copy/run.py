@@ -35,9 +35,13 @@ INPUTS = {
     "VectorInFormat": [2, 1, 2, 1], "Branch": [1, 1, 2, 1], "Recursive": [1, 5, 0, 6, 5], "State": [2, 1, 2, 1],
     "RecursiveInner": [5, 1, 6, 0, 6], "VectorInVector": [1, 2, 3, 4, 3], "ArrayInArray": [2, 1, 2, 3, 4, 1], "ParameterNumber": [1, 3], "IntoItself": [5, 1, 6, 0, 16], "Conditional": [1, 1, 2, 3, 4, 1],
     "KeptAndChanged": [2, 1, 2, 1, 2, 1, 1, 1], "Input": [2, 1, 2, 1],
+    # C frees the old value of a target that gets a value of its own (ValueSharing::assign_frees)
+    "HeldByLocal": [2, 1, 2, 3, 4, 1], "Swap": [2, 1, 2, 3, 4, 1], "AssignInLoop": [2, 1, 2, 1, 2, 1],
+    "AssignInArm": [2, 1, 2, 3, 4, 1], "FreedWhileHeld": [2, 1, 2, 1, 2, 1, 1], "OwnedToField": [2, 1, 2, 1, 2, 1],
+    "ShortCircuit": [0, 1, 1, 1, 1], "FormatLocal": [2, 1, 2, 5],
 }
-# failing.bgn: only these languages have functions that can fail (ADR 0057)
-FAILING = {"Failing": [2, 1, 2, 1, 2, 1, 1, 1]}
+# failing.bgn: only these languages have functions that can fail (ADR 0057); it also has `a = a`, which swift refuses
+FAILING = {"Failing": [2, 1, 2, 1, 2, 1, 1, 1], "SelfAssign": [2, 1, 2, 1]}
 FAILING_LANGUAGES = ("go", "python", "c")
 
 # what a copy looks like in the code; elixir has none, because no value of it ever changes
@@ -200,15 +204,26 @@ C_ERRORS = [
     ("TwoAppends", {"EBM_C_FAIL_AT": "1"}, "error: TwoAppends.f: allocation failed"),
     # a node that a copy makes in an encode is freed by deallocate
     ("IntoItself", {"EBM_C_NO_DEALLOCATE": "1"}, "error: EncoderInput.free_input has no deallocate to free a node that a copy makes"),
+    # f is called only on the side of `||`, `&&`, `? :` and `elif` that is needed: with n == 0, nothing allocates
+    ("ShortCircuit", {"EBM_C_FAIL_AT": "1"}, None, None),
+    ("ShortCircuit", {"EBM_C_FAIL_AT": "1"}, "error: ShortCircuit.f: allocation failed", [1, 5, 1, 1, 1, 1]),
+    ("ShortCircuit", {}, None, [1, 5, 1, 1, 1, 1]),
+    # the input ends after the copy into x: the decode frees it (LeakSanitizer)
+    ("FormatLocal", {}, "error: FormatLocal.b: input ends", [2, 1, 2]),
 ]
 
 
 def c_errors(dir, work):
     """what is wrong with the errors of the copies of C, or "" """
     wrong = []
-    for fmt, env, text in C_ERRORS:
-        r = sp.run(["./main", fmt, work / fmt], cwd=dir, capture_output=True, text=True, timeout=60, env={**os.environ, **env})
-        if r.stdout.split()[-1:] != ["failed"] or text not in r.stderr.splitlines():
+    for fmt, env, text, *data in C_ERRORS:
+        input = work / fmt
+        if data and data[0] is not None:
+            input = pl.Path(dir) / f"{fmt}.other"
+            input.write_bytes(bytes(data[0]))
+        r = sp.run(["./main", fmt, input], cwd=dir, capture_output=True, text=True, timeout=60, env={**os.environ, **env})
+        # text None: it passes, else it fails with the text
+        if (r.stdout.split()[-1:] != ["ok"] or r.stderr.strip()) if text is None else (r.stdout.split()[-1:] != ["failed"] or text not in r.stderr.splitlines() or "Sanitizer" in r.stderr):
             wrong.append(f"{fmt} {env}: {r.stdout.strip()} {r.stderr.strip()[-300:]}")
     return "; ".join(wrong)
 

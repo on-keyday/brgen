@@ -27,7 +27,44 @@
 DEFINE_VISITOR(Statement_IF_STATEMENT_before) {
     using namespace CODEGEN_NAMESPACE;
     if (!ctx.config().on_destructor_generation()) {
-        return pass;
+        // an `elif` whose condition calls a function that allocates: the call is made in statements before the
+        // condition (Expression_CALL_before), so the `elif` is an `if` in the `else`, and the call is made only
+        // when the conditions before it did not hold (ADR 0057)
+        bool nested = false;
+        for (auto els = ctx.if_statement.else_block; !nested && !is_nil(els) && ctx.get_kind(els) == ebm::StatementKind::IF_STATEMENT;) {
+            MAYBE(next, ctx.get_field<"if_statement">(els));
+            nested = ebm2c::calls_allocating(ctx, next.condition.cond);
+            els = next.else_block;
+        }
+        if (!nested) {
+            return pass;
+        }
+        CodeWriter w;
+        std::string condition;
+        {
+            auto added = ctx.add_writer();
+            MAYBE(cond, ctx.visit(ctx.if_statement.condition.cond));
+            MAYBE(before, ctx.get_writer());
+            w.write(std::move(before.get()));
+            condition = tidy_condition_brace(cond.to_string());
+        }
+        MAYBE(then_block, ctx.visit(ctx.if_statement.then_block));
+        w.writeln("if (", condition, ") {");
+        {
+            auto scope = w.indent_scope();
+            w.write(then_block.to_writer());
+        }
+        w.writeln("}");
+        if (!is_nil(ctx.if_statement.else_block)) {
+            MAYBE(else_block, ctx.visit(ctx.if_statement.else_block));
+            w.writeln("else {");
+            {
+                auto scope = w.indent_scope();
+                w.write(else_block.to_writer());
+            }
+            w.writeln("}");
+        }
+        return w;
     }
     auto visit_scope = [&](ebm::StatementRef ref) -> expected<Result> {
         if (is_nil(ref)) {

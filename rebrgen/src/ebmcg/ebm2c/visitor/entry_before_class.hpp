@@ -420,7 +420,7 @@ DEFINE_VISITOR(entry_before) {
     // `a = b` of C copies a struct and a fixed array, but not the memory of a vector or of a pointer
     // (ebmcodegen/stub/value_copy.hpp). The statements write the copies (ebm2c::write_copy): a copy can
     // fail, and it needs the DecoderInput or the EncoderInput to allocate.
-    ctx.config().value_sharing = ebmcodegen::util::ValueSharing{.bytes = true, .vector = true, .recursive_format = true};
+    ctx.config().value_sharing = ebmcodegen::util::ValueSharing{.bytes = true, .vector = true, .recursive_format = true, .assign_frees = true};
     ctx.config().value_copy_wrapper = [](ebmcodegen::util::ValueForm, ebm::TypeRef, std::string value) -> expected<Result> {
         return CODE(value);
     };
@@ -436,7 +436,7 @@ DEFINE_VISITOR(entry_before) {
         };
         std::unordered_set<std::uint64_t> allocating;
         for (auto& [statement, function] : copies.statement_functions) {
-            if (copies.values.contains(statement) || copies.parameters.contains(statement) ||
+            if (copies.values.contains(statement) || copies.parameters.contains(statement) || copies.frees.contains(statement) ||
                 ctx.get_kind(ebm::StatementRef{statement}) == ebm::StatementKind::APPEND) {
                 if (is_user_function(function)) {
                     allocating.insert(function);
@@ -466,7 +466,7 @@ DEFINE_VISITOR(entry_before) {
                     it->second = it->second && copies.values.contains(statement);
                 }
             }
-            if (kind == ebm::StatementKind::ASSIGNMENT && copies.values.contains(statement)) {
+            if (kind == ebm::StatementKind::ASSIGNMENT && (copies.values.contains(statement) || copies.frees.contains(statement))) {
                 if (auto member = ctx.template get_field<"target.body.member.body.id">(ebm::StatementRef{statement})) {
                     ctx.config().fields_getting_copies.insert(get_id(from_weak(*member)));
                 }

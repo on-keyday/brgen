@@ -50,7 +50,11 @@ DEFINE_VISITOR(Statement_ASSIGNMENT_before) {
     }
     // a copy (ebmcodegen/stub/value_copy.hpp): what the target had is freed (an owned variable, a field), and it takes the copy
     MAYBE(copied, ebm2c::copies_value(ctx, ctx.item_id, ctx.value));
-    if (copied) {
+    // the value is in a variable that frees it (ValueCopies::frees): the target gets a copy of its own, or
+    // both would free it. What shares the old value of the target was copied, as the free changes it
+    const bool frees = !ctx.config().on_destructor_generation() && ctx.config().value_copies &&
+                       ctx.config().value_copies->frees.contains(ebm2c::statement_key(ctx, ctx.item_id));
+    if (copied || frees) {
         auto reads = ctx.add_writer();
         MAYBE(target_str, ctx.visit(ctx.target));
         MAYBE(value_str, ctx.visit(ctx.value));
@@ -73,13 +77,15 @@ DEFINE_VISITOR(Statement_ASSIGNMENT_before) {
                                                                 ctx.is(ebm::StatementKind::VARIABLE_DECL, from_weak(*id))) {
                 variable = get_id(from_weak(*id));
             }
+            // a variable of an encode or a decode in the struct of its wrapper owns what it has (HoistedVariable)
+            const bool hoisted = variable && ctx.config().hoisted_in_function.contains(ebm2c::statement_key(ctx, ebm::StatementRef{*variable}));
             // a variable that does not own its value shares it with another one: that is not freed
-            if (!variable || ebm2c::is_owned(ctx, *variable)) {
+            if (!variable || hoisted || ebm2c::is_owned(ctx, *variable)) {
                 MAYBE(free, ebm2c::owned_free_line(ctx, target_, type_ref));
                 w.writeln(free);
             }
             w.writeln(target_, " = ", copy, ";");
-            if (variable && !ebm2c::is_owned(ctx, *variable)) {
+            if (variable && !hoisted && !ebm2c::is_owned(ctx, *variable)) {
                 MAYBE(free, ebm2c::owned_free_line(ctx, target_, type_ref));
                 ebm2c::add_owned(ctx, *variable, std::move(free));
             }

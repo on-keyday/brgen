@@ -280,6 +280,8 @@ DEFINE_VISITOR(Statement_FUNCTION_DECL) {
         // the owned variables of the function: the parameters that it copies first, then those of its blocks
         ctx.config().owned_scopes.clear();
         ctx.config().owned_scopes_of_function = 0;
+        ctx.config().hoisted_variables.clear();
+        ctx.config().hoisted_in_function.clear();
         ctx.config().owned_scopes.push_back({.block = get_id(ctx.func_decl.body)});
         MAYBE_VOID(copied, ebm2c::copy_parameters(ctx, w));
         // they are copied here, not by the default hook (Statement_dispatch_after) at the start of the body
@@ -306,5 +308,49 @@ DEFINE_VISITOR(Statement_FUNCTION_DECL) {
         ctx.config().owned_scopes.clear();
     }
     w.writeln(ctx.config().end_block);
+    // An encode or a decode with variables that own their values (Visitor_before.hpp: HoistedVariable): the body
+    // is `<name>_owning`, which has them in `struct <name>_owned`, and the function of the name calls it and
+    // frees them, whether it failed or not
+    if (auto hoisted = std::exchange(ctx.config().hoisted_variables, {}); !hoisted.empty()) {
+        const auto function = func_prefix + std::string(name);
+        const auto owned_type = std::format("struct {}_owned", function);
+        const auto params_ = params.to_string();
+        const auto signature = std::format("{} {}({})", ret_type.to_string(), function, params_);
+        auto text = w.to_string();
+        const auto at = text.find(signature);
+        if (at == std::string::npos) {
+            return unexpect_error("{}: the signature of {} is not found to rename it", ctx.visitor.program_name, function);
+        }
+        text.replace(at, signature.size(), std::format("static {} {}_owning({}{}{}* ebm_owned)", ret_type.to_string(), function, params_, params_.empty() ? "" : ", ", owned_type));
+        std::string arguments;
+        for (auto param : std::views::split(params_, std::string_view(", "))) {
+            std::string_view p(param.begin(), param.end());
+            auto name_at = p.find_last_of(" *");
+            arguments += std::string(arguments.empty() ? "" : ", ") + std::string(name_at == std::string_view::npos ? p : p.substr(name_at + 1));
+        }
+        CodeWriter out;
+        out.writeln(owned_type, " {");
+        {
+            auto scope = out.indent_scope();
+            for (auto& variable : hoisted) {
+                out.writeln(variable.declaration, ";");
+            }
+        }
+        out.writeln("};");
+        out.write(text);
+        out.writeln(inline_prefix, signature, " {");
+        {
+            auto scope = out.indent_scope();
+            out.writeln(owned_type, " ebm_owned;");
+            out.writeln("MEMSET(&ebm_owned, 0, sizeof(ebm_owned));");
+            out.writeln(ret_type.to_string(), " ebm_returned = ", function, "_owning(", arguments, arguments.empty() ? "" : ", ", "&ebm_owned);");
+            for (auto& variable : hoisted) {
+                out.writeln(variable.free);
+            }
+            out.writeln("return ebm_returned;");
+        }
+        out.writeln("}");
+        return out;
+    }
     return w;
 }

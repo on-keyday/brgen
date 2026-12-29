@@ -82,6 +82,17 @@ struct OwnedScope {
 };
 std::vector<OwnedScope> owned_scopes;
 size_t owned_scopes_of_function = 0;  // the first scope of the function being written
+// An encode or a decode returns from the macros that read and write, where nothing frees: a variable of it that
+// owns its value is a member of `struct <function>_owned`, which a wrapper of the same name holds, and frees
+// after the function returns (Statement_FUNCTION_DECL). The function frees what the variable had before it
+// gets another value.
+struct HoistedVariable {
+    std::string declaration;  // in the struct
+    std::string free;         // the line that frees it, of `ebm_owned.<name>`
+};
+std::vector<HoistedVariable> hoisted_variables;                 // of the function being written
+std::unordered_set<std::uint64_t> hoisted_in_function;           // its variables (ebm2c::statement_key)
+std::unordered_set<std::uint64_t> hoisted_ids;                   // those of all functions: their names are mapped
 // the call that a FALLIBLE_CALL makes: its result goes to its target, not to a temporary
 std::uint64_t fallible_call_expression = 0;
 size_t copy_counter = 0;

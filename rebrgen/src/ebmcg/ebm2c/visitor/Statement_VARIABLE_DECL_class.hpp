@@ -35,6 +35,11 @@ DEFINE_VISITOR(Statement_VARIABLE_DECL) {
         return {};
     }
     CodeWriter w;
+    // the name that another function mapped to the struct of its wrapper (HoistedVariable) is the name again
+    if (ctx.config().hoisted_ids.contains(ebm2c::statement_key(ctx, ctx.item_id))) {
+        ctx.module().remove_directly_mapped_statement_identifier(ctx.item_id);
+        ctx.module().remove_directly_mapped_statement_identifier(ebm::StatementRef{ebm2c::statement_key(ctx, ctx.item_id)});
+    }
     auto name = ctx.identifier();
     MAYBE(type_str_val, ctx.visit(ctx.var_decl.var_type));
     std::optional<Result> initial_value;
@@ -60,6 +65,56 @@ DEFINE_VISITOR(Statement_VARIABLE_DECL) {
     auto mapped_decl = map_decl(type_str_val.to_string(), std::string(name));
     // a copy (ebmcodegen/stub/value_copy.hpp): the variable owns it, and frees it at the end of its block
     MAYBE(copied, ebm2c::copies_value(ctx, ctx.item_id, ctx.var_decl.initial_value));
+    // the variables of an encode or a decode that own their values are in the struct of the wrapper
+    // (Visitor_before.hpp: HoistedVariable)
+    const bool struct_with_copies = !ctx.config().allocator_args.empty() && ctx.is(ebm::TypeKind::STRUCT, ctx.var_decl.var_type) &&
+                                    ebm2c::has_fields_getting_copies(ctx, ctx.var_decl.var_type);
+    if (ctx.config().is_on_encode_decode && ((copied && initial_value) || struct_with_copies)) {
+        auto member = std::format("ebm_owned->{}", name);
+        // a struct frees the fields that get copies
+        auto free_of = [&](const std::string& variable) -> expected<std::string> {
+            if (!struct_with_copies) {
+                return ebm2c::owned_free_line(ctx, variable, ctx.var_decl.var_type);
+            }
+            std::string lines;
+            MAYBE(struct_id, ctx.get_field<"body.id">(ctx.var_decl.var_type));
+            MAYBE(decl, ctx.get_field<"struct_decl">(from_weak(struct_id)));
+            for (auto& field_ref : decl.fields.container) {
+                auto field = ctx.get_field<"field_decl">(field_ref);
+                if (field && ctx.config().fields_getting_copies.contains(get_id(field_ref))) {
+                    MAYBE(free, ebm2c::owned_free_line(ctx, std::format("{}.{}", variable, ctx.identifier(field_ref)), field->field_type));
+                    lines += (lines.empty() ? "" : "\n") + free;
+                }
+            }
+            return lines;
+        };
+        MAYBE(free_old, free_of(member));
+        MAYBE(free_at_end, free_of(std::format("ebm_owned.{}", name)));
+        const auto key = ebm2c::statement_key(ctx, ctx.item_id);
+        ctx.config().hoisted_ids.insert(key);
+        if (ctx.config().hoisted_in_function.insert(key).second) {
+            ctx.config().hoisted_variables.push_back({.declaration = mapped_decl, .free = std::move(free_at_end)});
+        }
+        ctx.module().directly_map_statement_identifier(ctx.item_id, std::string(member));
+        if (key != get_id(ctx.item_id)) {
+            ctx.module().directly_map_statement_identifier(ebm::StatementRef{key}, std::string(member));
+        }
+        auto source = std::format("ebm_source{}", get_id(ctx.item_id));
+        if (initial_value) {
+            w.writeln(map_decl(type_str_val.to_string(), std::string(source)), " = ", initial_value->to_string(), ";");
+        }
+        w.writeln(free_old);  // what it had in the turn of a loop before
+        if (copied) {
+            MAYBE_VOID(copy, ebm2c::write_copy(ctx, w, member, source, ctx.var_decl.var_type));
+        }
+        else if (initial_value) {
+            w.writeln(member, " = ", source, ";");
+        }
+        else {
+            w.writeln("MEMSET(&", member, ", 0, sizeof(", member, "));");
+        }
+        return w;
+    }
     if (copied && initial_value) {
         auto source = std::format("ebm_source{}", get_id(ctx.item_id));
         w.writeln(map_decl(type_str_val.to_string(), std::string(source)), " = ", initial_value->to_string(), ";");
@@ -75,7 +130,7 @@ DEFINE_VISITOR(Statement_VARIABLE_DECL) {
         ebm2c::add_owned(ctx, get_id(ctx.item_id), std::move(free));
     }
     // a struct (a state) whose fields get copies owns them
-    if (!ctx.config().allocator_args.empty() && ctx.is(ebm::TypeKind::STRUCT, ctx.var_decl.var_type)) {
+    if (struct_with_copies) {
         MAYBE(struct_id, ctx.get_field<"body.id">(ctx.var_decl.var_type));
         if (auto decl = ctx.get_field<"struct_decl">(from_weak(struct_id))) {
             for (auto& field_ref : decl->fields.container) {

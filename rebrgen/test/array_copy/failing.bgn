@@ -19,3 +19,15 @@ format Failing:
     e[0] == 9
     c :u8
     c == keep()
+
+# a = a (here, because swift refuses to assign a property or a variable to itself)
+format SelfAssign:
+    n :u8
+    d :[n]u8
+    fn f() -> u8:
+        d = d
+        t := d
+        t = t
+        return t[0]
+    a :u8
+    a == f()

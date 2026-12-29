@@ -400,3 +400,134 @@ format Input:
         return 1
     a :u8
     a == f()
+
+# a field that another local still holds is assigned
+format HeldByLocal:
+    n :u8
+    d :[n]u8
+    e :[n]u8
+    fn f() -> u8:
+        t := d
+        d = e
+        v := t[0]
+        d = t
+        return v
+    a :u8
+    a == f()
+
+# two fields swapped through a local, twice
+format Swap:
+    n :u8
+    d :[n]u8
+    e :[n]u8
+    fn f() -> u8:
+        t := d
+        d = e
+        e = t
+        t = d
+        d = e
+        e = t
+        return d[0]
+    a :u8
+    a == f()
+
+# in a loop
+format AssignInLoop:
+    n :u8
+    d :[n]u8
+    e :[n]u8
+    fn f() -> u8:
+        for i in 3:
+            t := d
+            d = e
+            e = t
+        return d[0]
+    a :u8
+    a == f()
+
+# in one arm of an if
+format AssignInArm:
+    n :u8
+    d :[n]u8
+    e :[n]u8
+    fn f() -> u8:
+        t := d
+        if n == 2:
+            d = e
+        v := t[0]
+        d = t
+        return v
+    a :u8
+    a == f()
+
+# the old value of a field that a local still holds is freed by a copy into the field (f runs twice)
+format FreedWhileHeld:
+    n :u8
+    d :[n]u8
+    e :[n]u8
+    fn f() -> u8:
+        t := d
+        d = e
+        e[0] = e[0] + 1
+        e[0] = e[0] - 1
+        return t[0]
+    a :u8
+    a == f()
+    b :u8
+    b == f()
+
+# a variable that frees its value is given to a field
+format OwnedToField:
+    n :u8
+    d :[n]u8
+    e :[n]u8
+    fn f() -> u8:
+        r := d
+        d[0] = d[0] + 1
+        d[0] = d[0] - 1
+        e = r
+        return e[0]
+    a :u8
+    a == f()
+
+# a function that allocates, on the side of `||`, `? :` and `elif` that is not needed when n == 0
+format ShortCircuit:
+    n :u8
+    d :[n]u8
+    fn f() -> u8:
+        r := d
+        r[r.length] = 1
+        return u8(r.length)
+    fn g() -> u8:
+        if n == 0 || f() == n + 1:
+            return 1
+        return 0
+    fn h() -> u8:
+        return n == 0 ? 1 : f() - n
+    fn k() -> u8:
+        if n == 0:
+            return 1
+        elif f() == n + 1:
+            return 1
+        return 0
+    fn m() -> u8:
+        if n != 0 && f() == n + 1:
+            return 1
+        return u8(n == 0)
+    a :u8
+    a == g()
+    b :u8
+    b == h()
+    c :u8
+    c == k()
+    e :u8
+    e == m()
+
+# a variable of the format (of its encode and its decode) that gets a copy: a read after it can fail
+format FormatLocal:
+    n :u8
+    d :[n]u8
+    x := d
+    x[0] = 9
+    b :u8
+    x[0] == 9

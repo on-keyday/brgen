@@ -1336,6 +1336,12 @@ namespace ebm2c {
         for (auto& [statement, value] : copies->values) {
             values.push_back(value);
         }
+        for (auto statement : copies->frees) {  // an assignment that frees copies its value as well
+            if (!copies->values.contains(statement)) {
+                MAYBE(value, ctx.template get_field<"value">(ebm::StatementRef{statement}));
+                values.push_back(get_id(value));
+            }
+        }
         std::ranges::sort(values);
         for (auto value : values) {
             MAYBE(expr, ctx.get(ebm::ExpressionRef{value}));
@@ -1493,12 +1499,32 @@ namespace ebm2c {
     }
 
     // the value that the statement copies (ValueCopies::values), if it is the whole value of the statement
+    // a struct (a state) with a field that gets a copy (Visitor_before.hpp: fields_getting_copies)
+    inline bool has_fields_getting_copies(auto&& ctx, ebm::TypeRef type) {
+        auto struct_id = ctx.template get_field<"body.id">(type);
+        if (!struct_id) {
+            return false;
+        }
+        auto decl = ctx.template get_field<"struct_decl">(from_weak(*struct_id));
+        if (!decl) {
+            return false;
+        }
+        return std::ranges::any_of(decl->fields.container, [&](auto& field_ref) { return ctx.config().fields_getting_copies.contains(get_id(field_ref)); });
+    }
+
+    // the id of a statement in ValueCopies: a statement can have another reference (the decode and the encode
+    // of a format each have one to a variable of the format), which the analysis resolves
+    inline std::uint64_t statement_key(auto&& ctx, ebm::StatementRef statement) {
+        auto resolved = ctx.get(statement);
+        return resolved ? get_id(resolved->id) : get_id(statement);
+    }
+
     inline ebmgen::expected<bool> copies_value(auto&& ctx, ebm::StatementRef statement, ebm::ExpressionRef value) {
         auto& copies = ctx.config().value_copies;
         if (!copies || ctx.config().on_destructor_generation()) {
             return false;
         }
-        auto found = copies->values.find(get_id(statement));
+        auto found = copies->values.find(statement_key(ctx, statement));
         if (found == copies->values.end()) {
             return false;
         }
@@ -1553,7 +1579,7 @@ namespace ebm2c {
     inline bool needs_copy_helpers(auto&& ctx) {
         auto& copies = ctx.config().value_copies;
         auto& allocating = ctx.config().allocating_functions;
-        return (copies && (!copies->values.empty() || !copies->parameters.empty())) || (allocating && !allocating->empty());
+        return (copies && (!copies->values.empty() || !copies->parameters.empty() || !copies->frees.empty())) || (allocating && !allocating->empty());
     }
 
 
@@ -1580,6 +1606,101 @@ namespace ebm2c {
             }
         }
         return found == results.end() ? 0 : found->second;
+    }
+
+    // the function of allocating_functions that a call calls, or 0
+    inline std::uint64_t allocating_callee(auto&& ctx, const ebm::CallDesc& call) {
+        auto& allocating = ctx.config().allocating_functions;
+        auto callee = allocating ? ctx.get(call.callee) : nullptr;
+        auto member = callee ? callee->body.member() : nullptr;
+        if (!member) {
+            return 0;
+        }
+        auto id = ctx.template get_field<"body.id">(*member);
+        if (!id || !allocating->contains(get_id(from_weak(*id)))) {
+            return 0;
+        }
+        return get_id(from_weak(*id));
+    }
+
+    // the expression calls a function that allocates: the call is made in a statement before the one of the expression
+    // (Expression_CALL_before), so a side of `&&`, `||` and `? :` that has one needs statements of its own.
+    // A statement in the expression has its own place for them, and is not looked into.
+    inline bool calls_allocating(auto&& ctx, ebm::ExpressionRef ref) {
+        bool found = false;
+        auto walk = [&](auto&& self, const char* name, const auto& value) -> void {
+            using T = std::decay_t<decltype(value)>;
+            if (found) {
+                return;
+            }
+            if constexpr (std::is_same_v<T, ebm::ExpressionRef>) {
+                auto expr = is_nil(value) ? nullptr : ctx.get(value);
+                if (!expr) {
+                    return;
+                }
+                if (auto call = expr->body.call_desc(); call && allocating_callee(ctx, *call)) {
+                    found = true;
+                    return;
+                }
+                expr->body.visit(self);
+            }
+            else if constexpr (std::is_pointer_v<T>) {
+                if (value) {
+                    self(self, name, *value);
+                }
+            }
+            else if constexpr (requires { value.begin(); value.end(); typename T::value_type; }) {
+                if constexpr (std::is_class_v<typename T::value_type>) {
+                    for (auto& elem : value) {
+                        self(self, name, elem);
+                    }
+                }
+            }
+            else if constexpr (requires { value.visit(self); }) {
+                value.visit(self);
+            }
+        };
+        walk(walk, "expr", ref);
+        return found;
+    }
+
+    // A side of `&&`, `||` or `? :` that calls a function that allocates: the statements that it needs, and its value.
+    // The results of calls that are copies (Expression_CALL_before) are in `results`: they are not freed at the end
+    // of the block, where the variable that holds one is not declared, and the caller frees or refuses them.
+    struct SideOfCondition {
+        ebmcodegen::util::CodeWriter statements;
+        std::string value;
+        std::vector<std::string> results;  // the lines that free them
+    };
+
+    inline ebmgen::expected<SideOfCondition> side_of_condition(auto&& ctx, ebm::ExpressionRef side) {
+        std::set<std::uint64_t> known;
+        for (auto& [_, key] : ctx.config().owned_call_results) {
+            known.insert(key);
+        }
+        SideOfCondition result;
+        {
+            auto added = ctx.add_writer();
+            MAYBE(value, ctx.visit(side));
+            MAYBE(got, ctx.get_writer());
+            result.statements = std::move(got.get());
+            result.value = value.to_string();
+        }
+        for (auto& [_, key] : ctx.config().owned_call_results) {
+            if (known.contains(key)) {
+                continue;
+            }
+            for (auto& scope : ctx.config().owned_scopes) {
+                for (auto it = scope.frees.begin(); it != scope.frees.end(); ++it) {
+                    if (it->first == key) {
+                        result.results.push_back(std::move(it->second));
+                        scope.frees.erase(it);
+                        break;
+                    }
+                }
+            }
+        }
+        return result;
     }
 
 }  // namespace ebm2c
