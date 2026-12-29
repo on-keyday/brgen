@@ -48,6 +48,7 @@ ebm2c -i frame.ebm --output-mode=source --include-header=frame.h -o frame.c
   長さ 0 の vector は、入力の終わりのすぐ後ろ (`data_end`) を指す事がある(その時 `capacity` は 0)。
 - `<format>_free()` は入力の buffer を解放する前に呼ぶ(handler が pointer を入力の範囲と比べるため。先に解放すると、比べた結果が当てにならない)。
 - 確保したが、まだ struct に入れていない物(vector に入れる前の要素、`input.map` の下書き)は、decode が失敗した時に decode 自身が `DecoderInput.free_input` で解放する。`free_input` を設定しないと、それは漏れる。
+- 確保が失敗した時に漏れや二重の解放が無い事は `rebrgen/test/c_fail_sweep/run.py` で見ている(n 番目の確保を失敗させて decode と encode を繰り返す。`--all` ですべての入力)。
 - `<format>_decode()` は始めに struct を 0 にする。前の decode が確保した物は解放しないので、同じ struct に 2 回 decode する時は、間に `<format>_free()` を呼ぶ。
 
 handler は自分の `FreeFunctionInput` を受け取るので、`FreeFunctionInput` を先頭の member に持つ struct を作れば、入力の範囲のような自分の情報を持たせられる(`DecoderInput` の handler も同じ)。

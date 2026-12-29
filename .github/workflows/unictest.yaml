@@ -170,6 +170,7 @@ jobs:
               c_split/run.py
               c_free_contract/run.py
               branch_type_names/run.py
+              c_fail_sweep/run.py
           - name: cross_language
             deps: ebm2go ebm2python ebm2ts ebm2cpp
             tests: |
