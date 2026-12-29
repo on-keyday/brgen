@@ -1,0 +1,5 @@
+# ebm2p4: a P4 header has no field that is there only sometimes, so a field under if or match is refused
+format M:
+    has :u8
+    if has == 1:
+        a :u8

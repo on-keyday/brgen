@@ -578,5 +578,12 @@
         "tool": "ebmgen",
         "message": "up to 256 elements are supported there",
         "line": 3
+    },
+    {
+        "name": "p4_field_under_if",
+        "source": "cases/p4_field_under_if.bgn",
+        "tool": "ebm2p4",
+        "message": "a field under if or match is not supported: field a of format M",
+        "line": 5
     }
 ]

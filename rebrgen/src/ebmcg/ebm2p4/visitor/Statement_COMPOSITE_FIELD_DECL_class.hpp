@@ -23,6 +23,7 @@
 /*DO NOT EDIT ABOVE SECTION MANUALLY*/
 
 #include "../codegen.hpp"
+#include "refuse_conditional_field.hpp"
 DEFINE_VISITOR(Statement_COMPOSITE_FIELD_DECL) {
     using namespace CODEGEN_NAMESPACE;
     /*here to write the hook*/
@@ -46,6 +47,12 @@ DEFINE_VISITOR(Statement_COMPOSITE_FIELD_DECL) {
     }
     if (ctx.composite_field_decl.kind == ebm::CompositeFieldKind::PREFIXED_UNION_PRIMITIVE) {
         auto& union_field = ctx.composite_field_decl.fields.container.back();
+        MAYBE(union_decl, ctx.get_field<"field_decl">(union_field));
+        MAYBE(union_type, ctx.get(union_decl.field_type));
+        if (union_type.body.kind == ebm::TypeKind::STRUCT_UNION) {
+            // a bit group that starts before an if or a match and ends in its arms
+            return refuse_conditional_field(ctx, union_decl.field_type, union_decl.parent_struct);
+        }
         CodeWriter common;
         for (auto& field : ctx.composite_field_decl.fields.container) {
             if (&field != &union_field) {
