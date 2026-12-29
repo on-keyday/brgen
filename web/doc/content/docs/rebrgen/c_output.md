@@ -31,7 +31,7 @@ ebm2c -i frame.ebm --output-mode=source --include-header=frame.h -o frame.c
 |---|---|---|
 | `data`, `data_end`, `offset` | いつも | 入力の byte 列。decode は `offset` から読み、読んだ分だけ進める |
 | `append` | 長さが前に分からない vector、`input.map` の field | 要素を 1 つ足す。0 以外を返すと decode は失敗する |
-| `reserve` | (なくてもよい) | 長さが分かる vector の領域を先に作る。NULL なら `append` が伸ばす |
+| `reserve` | (なくてもよい) | 長さが分かる vector の領域を先に作る(`size` 個以上、前の要素は残す)。NULL なら `append` が伸ばす。`input.map` の field は、これがあると 1 回で作り、無いと 1 byte ずつ `append` する(約 6 倍遅い)。入力から読んだ個数は、残りの byte 数を超えた分は頼まない。失敗した時に途中まで伸ばしていてもよい(その vector は `free_input` か `<format>_free()` で解放される) |
 | `can_read` | (なくてもよい) | `num_bytes` が読めるなら 0 以外。NULL なら `data_end` までを見る。届いた分だけで decode を試す時に、足りなかった大きさを知るのに使える |
 | `allocate` | 自分を含む format | 1 つの struct の領域 |
 | `free_input` | 失敗した decode の後始末 | 下の「解放」。NULL なら decode は何も解放しない |

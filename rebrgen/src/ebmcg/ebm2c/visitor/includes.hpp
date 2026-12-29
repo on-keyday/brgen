@@ -678,6 +678,132 @@ namespace ebm2c {
         return false;
     }
 
+    // A loop of n rounds (n = the size of an array in memory) that puts one value per round: the
+    // map of input.map ({ v = {}; for i < n: append(v, f(field[i], i)) } in a decode, and
+    // for i < n: write u8 f(field[i], i) in an encode). Growing and testing for each byte cost
+    // 5 times the work of the map, so the memory for all n is made once.
+    // - decode: DecoderInput.reserve, when there is one, makes room for n values. When there is
+    //   room, the loop stores without testing and adds n to the size after it; else (no
+    //   reserve) it appends as before. n is the
+    //   size of a vector already read, so the reserve is never larger than the input that was read.
+    //   If reserve fails (it may have grown the vector before it did), v is freed (free_input).
+    // - encode: EBM_RESERVE_DATA for n bytes, then the loop stores into them.
+    inline ebmgen::expected<std::optional<ebmcodegen::util::CodeWriter>> counted_loop_of_bytes(auto&& ctx, const ebm::LoopStatement& loop) {
+        using ebmcodegen::util::CodeWriter;
+        auto collection = loop.collection();
+        auto item_var = loop.item_var();
+        if (loop.loop_type != ebm::LoopType::COUNTED || is_nil(loop.lowered_statement.id) || !collection || !item_var || is_nil(*item_var)) {
+            return std::nullopt;
+        }
+        auto size = ctx.get(*collection);
+        auto array = size && size->body.kind == ebm::ExpressionKind::ARRAY_SIZE ? size->body.array_expr() : nullptr;
+        auto body = ctx.template get_field<"block">(loop.body);
+        if (!array || !body || body->container.empty()) {
+            return std::nullopt;
+        }
+        auto last = ctx.get(body->container.back());
+        if (!last) {
+            return std::nullopt;
+        }
+        if (body->container.size() == 1 && last->body.kind == ebm::StatementKind::APPEND) {
+            auto vector = local_vector_of_append(ctx, *last);
+            auto a = ctx.get(*array);
+            if (!vector || !a || (a->body.kind == ebm::ExpressionKind::IDENTIFIER && a->body.id() && get_id(*a->body.id()) == *vector)) {
+                return std::nullopt;
+            }
+            MAYBE(n, ctx.visit(*collection));
+            MAYBE(v, ctx.visit(*last->body.target()));
+            const auto n_ = n.to_string();
+            const auto v_ = v.to_string();
+            CodeWriter w;
+            w.writeln("if (input->reserve) {");
+            {
+                auto scope = w.indent_scope();
+                w.writeln("int ebm_reserve_result = input->reserve(input, (VECTOR_OF(void)*)(void*)&", v_, ", ", v_, ".size + ", n_, ", sizeof(", v_, ".data[0]));");
+                w.writeln("if (ebm_reserve_result != 0) {");
+                if (ctx.config().has_decode_free_input) {
+                    w.indent_writeln("if (input->free_input && input->free_input->free) {");
+                    w.indent_writeln(std::format("    input->free_input->free(input->free_input, (VECTOR_OF(void)*)(void*)&{0}, sizeof({0}.data[0]));", v_));
+                    w.indent_writeln("}");
+                }
+                w.indent_writeln("return ebm_reserve_result;");
+                w.writeln("}");
+            }
+            w.writeln("}");
+            // the stores go through a local pointer: a store of a byte may change any memory as far
+            // as the compiler knows, so v.size++ would be loaded and stored again for each byte
+            MAYBE(var, ctx.template get_field<"var_decl">(ebm::StatementRef{*vector}));
+            MAYBE(vector_type, ctx.get(var.var_type));
+            MAYBE(element_type, ctx.visit(*vector_type.body.element_type()));
+            w.writeln("if (", n_, " <= ", v_, ".capacity - ", v_, ".size) {");
+            {
+                auto scope = w.indent_scope();
+                w.writeln(element_type.to_writer(), "* ebm_stored = ", v_, ".data + ", v_, ".size;");
+                ctx.config().direct_store_vectors[*vector] = std::format("ebm_stored[{}]", ctx.identifier(*item_var));
+                auto direct = ctx.visit(loop.lowered_statement.id);
+                ctx.config().direct_store_vectors.erase(*vector);
+                MAYBE(direct_, std::move(direct));
+                w.write(direct_.to_writer());
+                w.writeln(v_, ".size += ", n_, ";");
+            }
+            w.writeln("}");
+            w.writeln("else {");
+            {
+                auto scope = w.indent_scope();
+                MAYBE(appends, ctx.visit(loop.lowered_statement.id));
+                w.write(appends.to_writer());
+            }
+            w.writeln("}");
+            return w;
+        }
+        // encode: checks of the value (none for u8), then the write of one byte
+        auto write = last->body.write_data();
+        if (!write) {
+            return std::nullopt;
+        }
+        auto type = ctx.get(write->data_type);
+        auto bits = type && type->body.kind == ebm::TypeKind::UINT ? type->body.size() : nullptr;
+        if (!bits || bits->value() != 8 || write->size.unit != ebm::SizeUnit::BYTE_FIXED || write->attribute.has_offset() || write->attribute.is_peek()) {
+            return std::nullopt;
+        }
+        for (size_t i = 0; i + 1 < body->container.size(); i++) {
+            if (!ctx.is(ebm::StatementKind::LENGTH_CHECK, body->container[i])) {
+                return std::nullopt;
+            }
+        }
+        MAYBE(n, ctx.visit(*collection));
+        MAYBE(field_name, get_identifier_layer_str(ctx, from_weak(write->field)));
+        const auto io = ctx.identifier(write->io_ref);
+        const auto counter = ctx.identifier(*item_var);
+        const auto n_ = n.to_string();
+        CodeWriter w;
+        w.writeln("{");
+        {
+            auto scope = w.indent_scope();
+            MAYBE(decl, ctx.visit(*item_var));
+            w.write(decl.to_writer());
+            w.writeln("EBM_U8_TYPE* ebm_window = NULL;");
+            w.writeln("EBM_RESERVE_DATA(", io, ", ebm_window, ", n_, ", \"", field_name, "\");");
+            w.writeln("for (; ", counter, " < ", n_, "; ", counter, "++) {");
+            {
+                auto loop_scope = w.indent_scope();
+                for (size_t i = 0; i + 1 < body->container.size(); i++) {
+                    MAYBE(check, ctx.visit(body->container[i]));
+                    w.write(check.to_writer());
+                }
+                auto reads = ctx.add_writer();
+                MAYBE(value, ctx.visit(write->target));
+                MAYBE(got, ctx.get_writer());
+                w.write(std::move(got.get()));
+                w.writeln("ebm_window[", counter, "] = ", value.to_writer(), ";");
+            }
+            w.writeln("}");
+            w.writeln("EBM_WRITE_ARRAY_BYTES_TEMPORARY(", io, ", ebm_window, ", n_, ", 0, \"", field_name, "\");");
+        }
+        w.writeln("}");
+        return w;
+    }
+
     inline std::optional<std::uint64_t> from_bytes_variable(auto&& ctx, const ebm::SubByteRange& range) {
         auto expr = range.expression();
         if (!expr) {

@@ -35,6 +35,13 @@ DEFINE_VISITOR(Statement_LOOP_STATEMENT_before) {
     if (ctx.config().on_destructor_generation() && is_nil(ctx.loop.lowered_statement.id)) {
         MAYBE_VOID(marked, mark_free_scope(ctx, ctx.loop.body));
     }
+    if (ctx.config().on_destructor_generation()) {
+        return pass;
+    }
+    MAYBE(fast, ebm2c::counted_loop_of_bytes(ctx, ctx.loop));
+    if (fast) {
+        return std::move(*fast);
+    }
     return pass;
 }
 

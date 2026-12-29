@@ -35,8 +35,12 @@ static int failing_append(DecoderInput* self, VECTOR_OF(void)* v, const void* e,
     if (++calls == fail_at) return -1;
     return my_append(self, v, e, n, t);
 }
+/* a reserve that fails may have grown the vector part of the way first */
 static int failing_reserve(DecoderInput* self, VECTOR_OF(void)* v, size_t size, size_t n) {
-    if (++calls == fail_at) return -1;
+    if (++calls == fail_at) {
+        if (size > v->capacity + 1) (void)my_reserve(self, v, v->capacity + (size - v->capacity) / 2, n);
+        return -1;
+    }
     return my_reserve(self, v, size, n);
 }
 static void* failing_allocate(DecoderInput* self, size_t size) {

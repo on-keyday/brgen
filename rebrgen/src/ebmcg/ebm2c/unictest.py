@@ -127,6 +127,26 @@ def main():
         return 0;
     }}
 
+    /* EBM_C_DECODER_RESERVE=1: DecoderInput.reserve is given (without it, append grows each vector).
+       A reserve that fails grows the vector half of the way first, as a handler that grows in steps may */
+    int default_decoder_reserve(struct DecoderInput* self, VECTOR_OF(void)* vector_void, size_t size, size_t elem_size) {{
+        (void)self;
+        GenericVector* vector = (GenericVector*)vector_void;
+        if (vector->capacity >= size) return 0;
+        size_t target = size;
+        int fails = ebm_alloc_fails();
+        if (fails) {{
+            target = vector->capacity + (size - vector->capacity) / 2;
+            if (target <= vector->capacity) return -1;
+        }}
+        if (elem_size && target > (size_t)-1 / elem_size) return -1;
+        void* data = realloc(vector->data, target * elem_size);
+        if (!data) return -1;
+        vector->data = data;
+        vector->capacity = target;
+        return fails ? -1 : 0;
+    }}
+
     static const uint8_t* input_begin = NULL;
     static const uint8_t* input_end = NULL;
 
@@ -269,6 +289,11 @@ def main():
         #endif
         #ifdef VECTOR_OF
         decoder_input.append = default_append;
+        #ifdef RESERVE_HANDLER
+        if (getenv("EBM_C_DECODER_RESERVE")) {{
+            decoder_input.reserve = default_decoder_reserve;
+        }}
+        #endif
         #endif
         /* decoder_input.can_read = NULL; */ /* Use default logic */
 

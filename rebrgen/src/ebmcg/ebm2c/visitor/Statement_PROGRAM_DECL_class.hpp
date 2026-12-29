@@ -95,9 +95,11 @@ DEFINE_VISITOR_CLASS(Statement_PROGRAM_DECL) {
     #endif
 
     #ifndef EBM_RESERVE_VECTOR
+    /* size is a count read from the input: an element takes a byte or more, so no more are
+       reserved than the bytes left (the vector is in the struct: <format>_free frees it) */
     #define EBM_RESERVE_VECTOR(vector, size) do { \
         if (input->reserve) {\
-            int res = input->reserve(input, (VECTOR_OF(void)*)(void*)&(vector), (size), sizeof((vector).data[0])); \
+            int res = input->reserve(input, (VECTOR_OF(void)*)(void*)&(vector), EBM_LENGTH_FITS(size, EBM_BYTES_LEFT(input)) ? (size_t)(size) : EBM_BYTES_LEFT(input), sizeof((vector).data[0])); \
             if (res != 0) { \
                 return res; \
             } \

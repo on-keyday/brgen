@@ -61,6 +61,13 @@ DEFINE_VISITOR(Statement_APPEND) {
             cleanup.push_back("}");
         }
     }
+    if (auto target = ctx.get(ctx.target); target && target->body.kind == ebm::ExpressionKind::IDENTIFIER && target->body.id()) {
+        if (auto found = ctx.config().direct_store_vectors.find(get_id(*target->body.id())); found != ctx.config().direct_store_vectors.end()) {
+            CodeWriter w;
+            w.writeln(found->second, " = ", val.to_writer(), ";");
+            return after_statements_of_value(ctx, Result(std::move(w)));
+        }
+    }
     auto write_append = [&](CodeWriter& w, std::string_view elem) {
         if (cleanup.empty()) {
             w.writeln("VECTOR_APPEND(", base.to_writer(), ", ", elem, ",\"", typ_str.to_writer(), "\");");
