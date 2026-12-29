@@ -93,6 +93,17 @@ python script/unictest.py --target-runner ebm2go --target-input bytes_compare_fi
 
 各言語ジェネレーターのディレクトリ (`src/ebmcg/ebm2<lang>/`) に `unictest_runner.json` が配置されており、そのジェネレーター固有のテスト設定を記述します。
 
+## nast2kaitai の検査
+
+Kaitai Struct は decode だけなので、unictest とは別に検査します。`test/kaitai_decode/run.py` は unictest と同じ入力を、`ksc` が作った Python と Ruby で decode し、全部の値を `ebm2python` と比べます。`ksc` 0.11、ruby、Python と Ruby の Kaitai の runtime が要ります。
+
+```bash
+python test/kaitai_decode/run.py             # 全部 (3 並列で約 1 分半)
+python test/kaitai_decode/run.py websocket   # 名前に websocket を含む .bgn だけ
+```
+
+`nast2kaitai` が断る format とその理由は `test/kaitai_decode/known.json` にあります。入力を足すか `nast2kaitai` を変えて、断る format が変わった時は、結果を見てから `--update-known` で書き直してください。
+
 ## ebmtest.py による EBM スキーマ検証
 
 `script/ebmtest.py` は `ebmgen` が出力する EBM JSON が:
