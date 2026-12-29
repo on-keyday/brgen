@@ -32,6 +32,10 @@ bool needs_peek_buf_reader = false;
 bool needs_peek_seek = false;
 // brgen_remaining_bytes is used (GET_REMAINING_BYTES on a reader)
 bool needs_remaining_bytes = false;
+// An expression that is written as the variable that holds a copy of its value (see assignment_custom)
+std::unordered_map<std::uint64_t, std::string> value_copies;
+// The access of a property that is written as the Option that its getter gives
+std::optional<std::uint64_t> getter_as_option;
 // Set by ebm2rattle, which shares these hooks: every decoder takes a `&[u8]` and an offset (the way of
 // in_direct_decode, but under the plain names and with owned values), every encoder a `&mut Vec<u8>`,
 // so no function is generic in its reader or writer.

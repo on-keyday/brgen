@@ -17377,7 +17377,21 @@
         "format_name": "UnionMemberLength",
         "source": "$WORK_DIR/src/test/union_member_length.bgn",
         "failure_case": false,
-        "hex": true
+        "hex": true,
+        "calls": [
+            {
+                "set_array": "data",
+                "bytes": "010203",
+                "returns": true,
+                "expect_hex": "010a03010203"
+            },
+            {
+                "set_array": "data",
+                "bytes": "",
+                "returns": true,
+                "expect_hex": "010a00"
+            }
+        ]
     },
     {
         "name": "union_member_length_second",
@@ -17385,7 +17399,15 @@
         "format_name": "UnionMemberLength",
         "source": "$WORK_DIR/src/test/union_member_length.bgn",
         "failure_case": false,
-        "hex": true
+        "hex": true,
+        "calls": [
+            {
+                "set_array": "data",
+                "bytes": "010203",
+                "returns": true,
+                "expect_hex": "020a03ff010203"
+            }
+        ]
     },
     {
         "name": "union_member_length_absent",
@@ -17394,6 +17416,140 @@
         "source": "$WORK_DIR/src/test/union_member_length.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "union_member_length_bits",
+        "binary": "$WORK_DIR/test/binary_data/union_member_length/bits.dat",
+        "format_name": "LengthInBits",
+        "source": "$WORK_DIR/src/test/union_member_length_forms.bgn",
+        "failure_case": false,
+        "hex": true,
+        "calls": [
+            {
+                "set_array": "data",
+                "bytes": "010203",
+                "returns": true,
+                "expect_hex": "0153010203"
+            },
+            {
+                "set_array": "data",
+                "bytes": "00000000000000000000000000000000",
+                "returns": false,
+                "expect": "unchanged"
+            }
+        ]
+    },
+    {
+        "name": "union_member_length_bits_second",
+        "binary": "$WORK_DIR/test/binary_data/union_member_length/bits_second.dat",
+        "format_name": "LengthInBits",
+        "source": "$WORK_DIR/src/test/union_member_length_forms.bgn",
+        "failure_case": false,
+        "hex": true,
+        "calls": [
+            {
+                "set_array": "data",
+                "bytes": "010203",
+                "returns": true,
+                "expect_hex": "025307010203"
+            }
+        ]
+    },
+    {
+        "name": "union_member_length_deep",
+        "binary": "$WORK_DIR/test/binary_data/union_member_length/deep.dat",
+        "format_name": "LengthInDeep",
+        "source": "$WORK_DIR/src/test/union_member_length_forms.bgn",
+        "failure_case": false,
+        "hex": true,
+        "calls": [
+            {
+                "set_array": "data",
+                "bytes": "010203",
+                "returns": true,
+                "expect_hex": "01010503010203"
+            }
+        ]
+    },
+    {
+        "name": "union_member_length_deep_second",
+        "binary": "$WORK_DIR/test/binary_data/union_member_length/deep_second.dat",
+        "format_name": "LengthInDeep",
+        "source": "$WORK_DIR/src/test/union_member_length_forms.bgn",
+        "failure_case": false,
+        "hex": true,
+        "calls": [
+            {
+                "set_array": "data",
+                "bytes": "010203",
+                "returns": true,
+                "expect_hex": "020702080503010203"
+            }
+        ]
+    },
+    {
+        "name": "union_member_length_arm",
+        "binary": "$WORK_DIR/test/binary_data/union_member_length/arm.dat",
+        "format_name": "LengthInArm",
+        "source": "$WORK_DIR/src/test/union_member_length_forms.bgn",
+        "failure_case": false,
+        "hex": true,
+        "calls": [
+            {
+                "set_array": "data",
+                "bytes": "010203",
+                "returns": true,
+                "expect_hex": "010503010203"
+            }
+        ]
+    },
+    {
+        "name": "union_member_length_struct",
+        "binary": "$WORK_DIR/test/binary_data/union_member_length/struct.dat",
+        "format_name": "LengthInStruct",
+        "source": "$WORK_DIR/src/test/union_member_length_forms.bgn",
+        "failure_case": false,
+        "hex": true,
+        "calls": [
+            {
+                "set_array": "data",
+                "bytes": "010203",
+                "returns": true,
+                "expect_hex": "02080503010203"
+            }
+        ]
+    },
+    {
+        "name": "union_member_length_chain",
+        "binary": "$WORK_DIR/test/binary_data/union_member_length/chain.dat",
+        "format_name": "LengthInChain",
+        "source": "$WORK_DIR/src/test/union_member_length_forms.bgn",
+        "failure_case": false,
+        "hex": true,
+        "calls": [
+            {
+                "set_array": "data",
+                "bytes": "010203",
+                "returns": true,
+                "expect_hex": "05010300010203"
+            }
+        ]
+    },
+    {
+        "name": "union_member_length_chain_second",
+        "binary": "$WORK_DIR/test/binary_data/union_member_length/chain_second.dat",
+        "format_name": "LengthInChain",
+        "source": "$WORK_DIR/src/test/union_member_length_forms.bgn",
+        "failure_case": false,
+        "hex": true,
+        "calls": [
+            {
+                "set_array": "data",
+                "bytes": "010203",
+                "returns": true,
+                "expect_hex": "0502090300010203"
+            }
+        ]
     },
     {
         "name": "state_getter_narrow",

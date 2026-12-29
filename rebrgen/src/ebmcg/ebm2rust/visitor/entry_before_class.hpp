@@ -354,7 +354,7 @@ DEFINE_VISITOR(entry_before) {
     //   (b) value is a non-Copy struct read through `&self` or a non-last-use
     //       identifier: `target = self.field` triggers E0507 (move out of
     //       shared/mutable reference). Append `.clone()` to the value.
-    config.assignment_custom = [](Context_Statement_ASSIGNMENT& actx) -> expected<Result> {
+    auto assign = [](Context_Statement_ASSIGNMENT& actx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         auto needs_value_clone = [&]() -> expected<bool> {
             return ebm2rust::needs_clone(actx, actx.value);
@@ -557,7 +557,8 @@ DEFINE_VISITOR(entry_before) {
         if (target_expr.body.kind == ebm::ExpressionKind::MEMBER_ACCESS) {
             if (auto base_p = target_expr.body.base()) {
                 MAYBE(base_expr, actx.get(*base_p));
-                if (base_expr.body.kind != ebm::ExpressionKind::SELF && actx.get_kind(base_expr.body.type) == ebm::TypeKind::RECURSIVE_STRUCT) {
+                if (base_expr.body.kind != ebm::ExpressionKind::SELF && actx.get_kind(base_expr.body.type) == ebm::TypeKind::RECURSIVE_STRUCT &&
+                    !actx.config().value_copies.contains(get_id(*base_p))) {
                     recursive_base = get_id(*base_p);
                 }
             }
@@ -593,6 +594,82 @@ DEFINE_VISITOR(entry_before) {
         MAYBE(got, actx.get_writer());
         w.write(std::move(got.get()));
         w.writeln(result_target->to_writer(), " = ", tidy_condition_brace(result_value.to_string()), clone_value ? ".clone()" : "", actx.config().endof_statement);
+        return w;
+    };
+    // The getter of a property gives a reference to the value in the current arm of the union, and which
+    // arm that is, only the getter and the setter know. A member of it (`inner.len = x`) is written in a
+    // copy, which the setter puts back; the object stays as it was if the write fails.
+    config.assignment_custom = [assign](Context_Statement_ASSIGNMENT& actx) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        struct Holder {
+            ebm::ExpressionRef access;
+            PropertyAccessInfo property;
+            std::string copy;
+            bool recursive = false;
+        };
+        std::vector<Holder> holders;  // the outermost one last
+        for (ebm::ExpressionRef place = actx.target;;) {
+            MAYBE(expr, actx.get(place));
+            const auto* base = expr.body.base();
+            if (!base) {
+                break;
+            }
+            place = *base;
+            MAYBE(base_expr, actx.get(place));
+            if (const auto* member = base_expr.body.member()) {
+                MAYBE(property, analyze_property_member_access(actx, *member, false));
+                if (property) {
+                    const bool recursive = actx.get_kind(base_expr.body.type) == ebm::TypeKind::RECURSIVE_STRUCT;
+                    holders.push_back({place, std::move(*property), "", recursive});
+                }
+            }
+        }
+        if (holders.empty()) {
+            return assign(actx);
+        }
+        if (ebm2rust::failure_of_function(actx) != ebm2rust::FunctionFailure::result) {
+            return unexpect_error("a member of a field in an `if` or `match` is written in a function that cannot tell a failure");
+        }
+        auto& config = actx.config();
+        CodeWriter w;
+        w.writeln("{");
+        {
+            auto scope = w.indent_scope();
+            for (size_t i = holders.size(); i-- > 0;) {
+                auto& holder = holders[i];
+                holder.copy = std::format("copy{}", holders.size() - 1 - i);
+                config.getter_as_option = get_id(holder.access);
+                auto value = actx.visit(holder.access);
+                config.getter_as_option = std::nullopt;
+                MAYBE(getter, std::move(value));
+                w.writeln("let Some(mut ", holder.copy, ") = ", getter.to_writer(), ".cloned()", holder.recursive ? ".flatten()" : "", " else {");
+                w.indent_writeln("return Err(Error::AssertError(\"unexpected value\"));");
+                w.writeln("};");
+                config.value_copies[get_id(holder.access)] = holder.copy;
+            }
+            auto store = assign(actx);
+            if (!needs_return(store)) {
+                MAYBE(target, actx.visit(actx.target));
+                MAYBE(value, actx.visit(actx.value));
+                store = CODELINE(target.to_writer(), " = ", tidy_condition_brace(value.to_string()), config.endof_statement);
+            }
+            MAYBE(stored, std::move(store));
+            w.write(stored.to_writer());
+            for (auto& holder : holders) {
+                MAYBE(access, actx.get(holder.access));
+                std::string setter;
+                if (holder.property.inner_anon) {
+                    setter = std::format("self.{}_set_{}", holder.property.parent_struct_ident, holder.property.member_ident);
+                }
+                else {
+                    MAYBE(base, actx.visit(*access.body.base()));
+                    setter = std::format("{}.set_{}", base.to_string(), holder.property.member_ident);
+                }
+                w.writeln(setter, "(", holder.recursive ? "Some(" + holder.copy + ")" : holder.copy, ")?;");
+                config.value_copies.erase(get_id(holder.access));
+            }
+        }
+        w.writeln("}");
         return w;
     };
     // Composite bit-field storage: emit a single packed primitive storage field

@@ -23,6 +23,9 @@
 /*here to write the hook*/
 #include "../codegen.hpp"
 DEFINE_VISITOR(Expression_MEMBER_ACCESS_before) {
+    if (auto copy = ctx.config().value_copies.find(get_id(ctx.item_id)); copy != ctx.config().value_copies.end()) {
+        return CODE(copy->second);
+    }
     MAYBE(member, ctx.get(ctx.member));
     MAYBE(id, member.body.id());
     if (auto type_ref = get_struct_union_member_from_field(ctx, from_weak(id))) {
@@ -56,7 +59,7 @@ DEFINE_VISITOR(Expression_MEMBER_ACCESS_before) {
     MAYBE(base_type, ctx.get_field<"body.type.instance">(ctx.base));
     MAYBE(base_kind, ctx.get_field<"body.kind">(ctx.base));
     std::string_view as_ref;
-    if (base_type.body.kind == ebm::TypeKind::RECURSIVE_STRUCT && base_kind != ebm::ExpressionKind::SELF) {
+    if (base_type.body.kind == ebm::TypeKind::RECURSIVE_STRUCT && base_kind != ebm::ExpressionKind::SELF && !ctx.config().value_copies.contains(get_id(ctx.base))) {
         bool is_mutable = false;
         if (auto it = ctx.config().recursive_mutable_contexts.find(get_id(ctx.base)); it != ctx.config().recursive_mutable_contexts.end()) {
             is_mutable = it->second;
@@ -70,6 +73,9 @@ DEFINE_VISITOR(Expression_MEMBER_ACCESS_before) {
     // The getter of a property gives an Option. That of a STRICT_TYPE has a reference: clone() makes
     // an owned value, so that callers (e.g. Variant constructor args) can move it (E0507).
     auto property_value = [&](std::string getter, const auto& prop) -> std::string {
+        if (ctx.config().getter_as_option == get_id(ctx.item_id)) {
+            return CODE(getter, "(", prop.getter_params.args, ")").to_string();
+        }
         auto value = ebm2rust::present_value(ctx, CODE(getter, "(", prop.getter_params.args, ")").to_string());
         return prop.merge_mode == ebm::MergeMode::STRICT_TYPE ? value + ".clone()" : value;
     };

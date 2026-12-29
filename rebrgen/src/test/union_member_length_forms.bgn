@@ -1,0 +1,59 @@
+# The setter of an array writes the length where it is: in a group of bits, in a union of a format that
+# is itself in a union, in the arm of the array, and in a value of the same format.
+
+format LengthPair:
+    a :u8
+    b :u8
+
+format LengthBits:
+    hi :u4
+    b :u4
+
+format LengthInBits:
+    kind :u8
+    if kind == 1:
+        inner :LengthBits
+    elif kind == 2:
+        inner :LengthBits
+        extra :u8
+    data :[inner.b]u8
+
+format LengthDeep:
+    k :u8
+    if k == 1:
+        inner :LengthPair
+    elif k == 2:
+        x :u8
+        inner :LengthPair
+
+format LengthInDeep:
+    kind :u8
+    if kind == 1:
+        deep :LengthDeep
+    elif kind == 2:
+        extra :u8
+        deep :LengthDeep
+    data :[deep.inner.b]u8
+
+format LengthInArm:
+    kind :u8
+    if kind == 1:
+        inner :LengthPair
+        data :[inner.b]u8
+    elif kind == 2:
+        extra :u8
+
+format LengthInStruct:
+    deep :LengthDeep
+    data :[deep.inner.b]u8
+
+format LengthInChain:
+    n :u8
+    more :u8
+    if more == 1:
+        next :LengthInChain
+    elif more == 2:
+        x :u8
+        next :LengthInChain
+    if more != 0:
+        data :[next.n]u8

@@ -283,7 +283,9 @@ namespace ebm2rust {
 
     // The value in an Option that is None only if a field is read that the others do not select
     inline std::string present_value(auto&& ctx, std::string option) {
-        if (ctx.config().byte_slice_io) {
+        // The setter of an array writes its length in a value that the object may not have
+        const auto* kind = ctx.template get_field<"func_decl.kind">(ctx.config().current_function);
+        if (ctx.config().byte_slice_io || (kind && *kind == ebm::FunctionKind::VECTOR_SETTER)) {
             switch (failure_of_function(ctx)) {
                 case FunctionFailure::result:
                     return option + ".ok_or(Error::AssertError(\"unexpected value\"))?";
