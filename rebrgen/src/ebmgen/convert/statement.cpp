@@ -2625,6 +2625,17 @@ namespace ebmgen {
             EBM_BINARY_OP(differs, ebm::BinaryOp::not_equal, bool_type, size, fixed_count);
             MAYBE_VOID(checked, refuse_if(differs, std::format("{}: the bytes it is written to do not fit the length of {}", name, data_name)));
         }
+        else if (auto array = ast::as<ast::ArrayType>(plan.source.data->field_type);
+                 !plan.source.length && array->length && !ast::is_any_range(array->length)) {
+            // a length this encode does not set ([n * 2]u8, a field of a union type): it is
+            // checked here, before the object is changed, not at the write of data
+            EBMA_CONVERT_EXPRESSION(length_now, array->length);
+            MAYBE(length_expr, ctx.repository().get_expression(length_now));
+            EBM_CAST(length_count, counter_type, length_expr.body.type, length_now);
+            EBM_BINARY_OP(differs, ebm::BinaryOp::not_equal, bool_type, size, length_count);
+            MAYBE_VOID(checked, refuse_if(differs, std::format("{}: the bytes it is written to do not fit the length of {} ({}), which the encode does not set",
+                                                               name, data_name, ast::tool::source_text(array->length))));
+        }
         std::optional<ebm::StatementRef> set_length;
         if (plan.source.length) {
             MAYBE(length_ref, ctx.state().is_visited(plan.source.length, GenerateType::Normal));

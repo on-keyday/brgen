@@ -18168,5 +18168,21 @@
         "source": "$WORK_DIR/src/test/input_from_bytes.bgn",
         "failure_case": false,
         "hex": true
+    },
+    {
+        "name": "input_from_bytes_expr_len",
+        "binary": "$WORK_DIR/test/binary_data/input_from_bytes/expr_len.dat",
+        "format_name": "FromExprLen",
+        "source": "$WORK_DIR/src/test/input_from_bytes.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "input_from_bytes_expr_len_short",
+        "binary": "$WORK_DIR/test/binary_data/input_from_bytes/expr_len_short.dat",
+        "format_name": "FromExprLen",
+        "source": "$WORK_DIR/src/test/input_from_bytes.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]
