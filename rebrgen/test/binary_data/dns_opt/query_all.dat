@@ -1,0 +1,5 @@
+# a query of dig 9 with +nsid +cookie +padding=64 +dnssec: its OPT record holds NSID (3), COOKIE (10) and Padding (12) (RFC 6891, 5001, 7873, 7830)
+2b 6c 01 20 00 01 00 00 00 00 00 01 07 65 78 61
+6d 70 6c 65 03 63 6f 6d 00 00 01 00 01 00 00 29
+04 d0 00 00 80 00 00 18 00 03 00 00 00 0a 00 08
+d7 d8 a3 9c 1b 7e 9d 80 00 0c 00 04 00 00 00 00

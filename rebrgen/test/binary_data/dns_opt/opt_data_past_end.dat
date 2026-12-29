@@ -1,0 +1,2 @@
+# invalid: the COOKIE option of opt_data_all.dat says 8 octets, but its data ends after 5
+00 03 00 00 00 0a 00 08 d7 d8 a3 9c 1b

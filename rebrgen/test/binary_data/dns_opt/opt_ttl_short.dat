@@ -1,0 +1,2 @@
+# invalid: 3 of the 4 octets of the ttl of an OPT record
+00 00 80
