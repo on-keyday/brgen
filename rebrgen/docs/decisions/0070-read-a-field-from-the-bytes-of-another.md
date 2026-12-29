@@ -192,7 +192,9 @@ src/test に 1 つの .bgn と入力:
 置いた所: `src/test/input_from_bytes.bgn` と `test/binary_data/input_from_bytes/` (unictest)、
 `test/input_from_bytes/run.py` (手で作った object の encode。python、go の 3 つの書き方、cpp、rust と zero-copy、ts、
 c を固定の buffer、`EBM_C_ENCODER_GROW` で空から 1 回ずつ別の場所へ伸ばす buffer、emit で。c は ASan と LeakSanitizer で、
-入れ子 (N) と subrange の窓の中 (W) も)、
+入れ子 (N) と subrange の窓の中 (W) も。llvm は IR を C の driver と ASan で (vector を解放しないので漏れは見ない)。
+rmw は ebm2rmw の `--modify-fields` で object を作り、`--encode-count 2` で 2 回 encode し、`--print-fields` で
+失敗した後も含めて n と data を読む。llvm と rmw も N と W まで)、
 `test/refused/cases/input_from_bytes_*.bgn`、nast の `testdata/refused_values.bgn`。
 
 ## これは X を意味しない

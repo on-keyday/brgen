@@ -12,9 +12,12 @@ unictest encodes only what it decoded, where data, n and x agree. This makes obj
   expr_ok     a length the encode does not set ([n * 2]u8), which x fits
   expr_fail   a length the encode does not set, which x does not fit: fails, data is as it was
 
+c, llvm and rmw also run nested (N: x of P read from bytes inside x) and window (W: P in a subrange).
+rmw makes the objects with --modify-fields, encodes them with --encode-count and reads them with --print-fields.
+
 Usage (from rebrgen/, after the tools are built into tool/):
 
-    python test/input_from_bytes/run.py [-l python,go-std-io,go-slice-io,go-append-io,cpp,rust,rust-zero-copy,ts] [--keep]
+    python test/input_from_bytes/run.py [-l python,go-std-io,go-slice-io,go-append-io,cpp,rust,rust-zero-copy,ts,c,c-grow,c-emit,llvm,rmw] [--keep]
 """
 
 import argparse
@@ -523,6 +526,175 @@ def run_c(mode: int):
     return run
 
 
+LLVM_MAIN = r"""#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+
+/* the types of probe.ll: %Vec, %Stream and the formats */
+typedef struct { uint8_t* data; uint64_t size; uint64_t capacity; } Vec;
+typedef struct { uint8_t* data; uint64_t limit; uint64_t offset; } Stream;
+typedef struct { Vec r; } Rest;
+typedef struct { uint8_t n; Vec data; Rest x; uint8_t tail; } P;
+typedef struct { uint8_t data[2]; uint16_t x; } F;
+typedef struct { uint8_t data[3]; uint16_t x; } G;
+typedef struct { uint8_t n; Vec data; uint16_t x; } E;
+typedef struct { uint8_t m; Vec outer; P x; } N;
+typedef struct { uint8_t len; P w; } W;
+int P_encode(P*, Stream*);
+int F_encode(F*, Stream*);
+int G_encode(G*, Stream*);
+int E_encode(E*, Stream*);
+int N_encode(N*, Stream*);
+int W_encode(W*, Stream*);
+
+static uint8_t buffer[1024];
+static char out[4096];
+static const char* hex(const uint8_t* p, size_t n) {
+    static char s[4][2100];
+    static int k = 0;
+    char* r = s[k++ % 4];
+    r[0] = 0;
+    for (size_t i = 0; i < n; i++) sprintf(r + 2 * i, "%02x", p[i]);
+    return r;
+}
+#define ENC(F, o) enc((int (*)(void*, Stream*))F##_encode, (o))
+static const char* enc(int (*encode)(void*, Stream*), void* o) {
+    Stream s = {buffer, sizeof buffer, 0};
+    int r = encode(o, &s);
+    snprintf(out, sizeof out, "%s", r ? "error" : hex(s.data, s.offset));
+    return out;
+}
+/* llvm frees no vector: the bytes set here stay on the stack */
+#define VEC(v, a) ((v).data = (a), (v).size = (v).capacity = sizeof(a))
+int main(void) {
+    {
+        P o;
+        uint8_t data[] = {9, 9, 9, 9, 9}, r[] = {1, 2, 3};
+        memset(&o, 0, sizeof o);
+        o.n = 5, VEC(o.data, data), VEC(o.x.r, r), o.tail = 7;
+        const char* s = ENC(P, &o);
+        printf("CASE overwrite %s %d %s\n", s, o.n, hex(o.data.data, o.data.size));
+        s = ENC(P, &o);
+        printf("CASE twice %s %d %s\n", s, o.n, hex(o.data.data, o.data.size));
+    }
+    {
+        P o;
+        uint8_t data[] = {0xaa, 0xbb}, r[300];
+        memset(&o, 0, sizeof o);
+        memset(r, 1, sizeof r);
+        o.n = 2, VEC(o.data, data), VEC(o.x.r, r);
+        const char* s = ENC(P, &o);
+        printf("CASE fail %s %d %s\n", s, o.n, hex(o.data.data, o.data.size));
+    }
+    {
+        F o;
+        memset(&o, 0, sizeof o);
+        o.x = 0x1234;
+        const char* s = ENC(F, &o);
+        printf("CASE fixed %s %s\n", s, hex(o.data, sizeof o.data));
+    }
+    {
+        G o;
+        memset(&o, 0, sizeof o);
+        o.data[0] = 1, o.data[1] = 2, o.data[2] = 3, o.x = 5;
+        const char* s = ENC(G, &o);
+        printf("CASE fixed_fail %s %s\n", s, hex(o.data, sizeof o.data));
+    }
+    {
+        E o;
+        uint8_t data[] = {9, 9};
+        memset(&o, 0, sizeof o);
+        o.n = 1, VEC(o.data, data), o.x = 0x1234;
+        const char* s = ENC(E, &o);
+        printf("CASE expr_ok %s %d %s\n", s, o.n, hex(o.data.data, o.data.size));
+    }
+    {
+        E o;
+        uint8_t data[] = {1, 2, 3, 4};
+        memset(&o, 0, sizeof o);
+        o.n = 2, VEC(o.data, data), o.x = 5;
+        const char* s = ENC(E, &o);
+        printf("CASE expr_fail %s %d %s\n", s, o.n, hex(o.data.data, o.data.size));
+    }
+    {
+        N o;
+        uint8_t outer[] = {8}, data[] = {9}, r[] = {1, 2, 3};
+        memset(&o, 0, sizeof o);
+        o.m = 1, VEC(o.outer, outer), o.x.n = 1, VEC(o.x.data, data), VEC(o.x.x.r, r), o.x.tail = 7;
+        const char* s = ENC(N, &o);
+        printf("CASE nested %s %d %s %d %s\n", s, o.m, hex(o.outer.data, o.outer.size), o.x.n, hex(o.x.data.data, o.x.data.size));
+    }
+    {
+        W o;
+        uint8_t data[] = {9}, r[] = {1, 2, 3};
+        memset(&o, 0, sizeof o);
+        o.len = 5, o.w.n = 1, VEC(o.w.data, data), VEC(o.w.x.r, r), o.w.tail = 7;
+        const char* s = ENC(W, &o);
+        printf("CASE window %s %d %s\n", s, o.w.n, hex(o.w.data.data, o.w.data.size));
+    }
+    return 0;
+}
+"""
+
+
+def run_llvm(dir: pl.Path, ebm: pl.Path) -> list:
+    (dir / "probe.ll").write_bytes(generate("llvm", ebm))
+    (dir / "main.c").write_text(LLVM_MAIN)
+    # no leak check: llvm frees no vector (ADR 0070)
+    os.environ["ASAN_OPTIONS"] = "detect_leaks=0"
+    return [["clang", "-g", "-fsanitize=address", "-Wall", "-Wextra", "-Wno-override-module", dir / "main.c", dir / "probe.ll", "-o", dir / "main"], [dir / "main"]]
+
+
+RMW_MAIN = r"""import subprocess as sp
+import sys
+
+ebm2rmw, ebm = sys.argv[1], sys.argv[2]
+
+
+def vec(name, values):
+    return ";".join(f"{name}[+]={v}" for v in values)
+
+
+# an object made by --modify-fields, encoded `count` times; --print-fields shows the fields after each
+def enc(format, fields, show, count=1):
+    r = sp.run([ebm2rmw, "-i", ebm, "--entry-point", format, "--modify-fields", ";".join(fields), "--encode-count", str(count),
+                "--dump-output", "--print-fields", ";".join(show)], capture_output=True, text=True)
+    runs, run = [], None
+    for line in r.stdout.splitlines():
+        if line.startswith("Encoded output (hex): "):
+            run = [line.split(": ", 1)[1]]
+            runs.append(run)
+        elif line.startswith("Field "):
+            if run is None:  # the encode failed: only the fields are printed
+                run = ["error"]
+                runs.append(run)
+            run.append(line.split(": ", 1)[1] or "")
+            if len(run) == len(show) + 1:
+                run = None
+    if r.returncode != 0 and r.returncode != 20:
+        print(r.stdout, r.stderr, file=sys.stderr)
+    return [" ".join(x) for x in runs] + ["(none)"] * count
+
+
+runs = enc("P", ["n=5", vec("data", [9] * 5), vec("x.r", [1, 2, 3]), "tail=7"], ["n", "data"], 2)
+print("CASE overwrite", runs[0])
+print("CASE twice", runs[1])
+print("CASE fail", enc("P", ["n=2", vec("data", [0xaa, 0xbb]), vec("x.r", [1] * 300)], ["n", "data"])[0])
+print("CASE fixed", enc("F", ["x=4660"], ["data"])[0])
+print("CASE fixed_fail", enc("G", ["data[0]=1", "data[1]=2", "data[2]=3", "x=5"], ["data"])[0])
+print("CASE expr_ok", enc("E", ["n=1", vec("data", [9, 9]), "x=4660"], ["n", "data"])[0])
+print("CASE expr_fail", enc("E", ["n=2", vec("data", [1, 2, 3, 4]), "x=5"], ["n", "data"])[0])
+print("CASE nested", enc("N", ["m=1", vec("outer", [8]), "x.n=1", vec("x.data", [9]), vec("x.x.r", [1, 2, 3]), "x.tail=7"], ["m", "outer", "x.n", "x.data"])[0])
+print("CASE window", enc("W", ["len=5", "w.n=1", vec("w.data", [9]), vec("w.x.r", [1, 2, 3]), "w.tail=7"], ["w.n", "w.data"])[0])
+"""
+
+
+def run_rmw(dir: pl.Path, ebm: pl.Path) -> list:
+    # objects are made with --modify-fields, encoded with --encode-count and read back with --print-fields
+    (dir / "main.py").write_text(RMW_MAIN)
+    return [[sys.executable, dir / "main.py", WORK_DIR / "tool" / "ebm2rmw", ebm]]
+
+
 RUNNERS = {
     "python": run_python,
     **{f"go-{io}": run_go(io) for io in GO_ENCODE},
@@ -533,6 +705,8 @@ RUNNERS = {
     "c": run_c(0),
     "c-grow": run_c(1),
     "c-emit": run_c(2),
+    "llvm": run_llvm,
+    "rmw": run_rmw,
 }
 
 
@@ -562,7 +736,7 @@ def main() -> int:
                 failed.append(lang)
                 continue
             got = [line for line in output.splitlines() if line.startswith("CASE ")]
-            for i, want in enumerate(EXPECTED + (C_MORE if lang.startswith("c-") or lang == "c" else [])):
+            for i, want in enumerate(EXPECTED + (C_MORE if lang.startswith("c-") or lang in ("c", "llvm", "rmw") else [])):
                 line = got[i] if i < len(got) else "(missing)"
                 result = "PASS" if line == want else "FAIL"
                 print(f"{lang:15} {result} {line}" + ("" if result == "PASS" else f"   want: {want}"))

@@ -289,17 +289,11 @@ namespace ebm2rmw {
     // -------------------------------------------------------------------------
     // modify_fields: apply --modify-fields / --modify-json modifications
     // -------------------------------------------------------------------------
-    expected<void> modify_fields(Context_Statement_PROGRAM_DECL& ctx, RuntimeEnv& runtime) {
-        const bool has_modifications =
-            !ctx.flags().modify_fields.empty() || !ctx.flags().modify_json.empty();
-        if (!has_modifications) return {};
-
-        InitialContext ictx{.visitor = ctx.visitor};
-        LayoutAccess access(ictx);
-
-        // Navigate a dot-separated path.
-        // Syntax: field.nested  /  array_field[N]  /  vector_field[N]  /  vector_field[+]
-        auto navigate_field = [&](std::string_view path) -> expected<ObjectRef> {
+    // Navigate a dot-separated path from the object.
+    // Syntax: field.nested  /  array_field[N]  /  vector_field[N]  /  vector_field[+]
+    expected<ObjectRef> navigate_field(Context_Statement_PROGRAM_DECL& ctx, RuntimeEnv& runtime,
+                                       InitialContext& ictx, LayoutAccess& access, std::string_view path) {
+        {
             ObjectRef current(runtime.decoded_self_type, futils::view::wvec(runtime.decoded_self_bytes));
             auto seq = futils::make_ref_seq(path);
             ObjectRef parent_current;
@@ -481,10 +475,19 @@ namespace ebm2rmw {
                 }
             }
             return current;
-        };
+        }
+    }
+
+    expected<void> modify_fields(Context_Statement_PROGRAM_DECL& ctx, RuntimeEnv& runtime) {
+        const bool has_modifications =
+            !ctx.flags().modify_fields.empty() || !ctx.flags().modify_json.empty();
+        if (!has_modifications) return {};
+
+        InitialContext ictx{.visitor = ctx.visitor};
+        LayoutAccess access(ictx);
 
         auto apply_one = [&](std::string_view path, std::uint64_t new_value) -> expected<void> {
-            MAYBE(field_obj, navigate_field(path));
+            MAYBE(field_obj, navigate_field(ctx, runtime, ictx, access, path));
             MAYBE_VOID(_, encode_uint64(field_obj, new_value));
             futils::wrap::cerr_wrap() << "Modified '" << path << "' = " << new_value << "\n";
             return {};
@@ -524,6 +527,33 @@ namespace ebm2rmw {
             }
         }
 
+        return {};
+    }
+
+    // -------------------------------------------------------------------------
+    // print_fields: print --print-fields after an encode, also after a failed one
+    // (an integer in decimal, an array or a vector in hex)
+    // -------------------------------------------------------------------------
+    expected<void> print_fields(Context_Statement_PROGRAM_DECL& ctx, RuntimeEnv& runtime) {
+        if (ctx.flags().print_fields.empty()) return {};
+        InitialContext ictx{.visitor = ctx.visitor};
+        LayoutAccess access(ictx);
+        for (auto& path : futils::strutil::split(ctx.flags().print_fields, ";")) {
+            if (path.empty()) continue;
+            MAYBE(field_obj, navigate_field(ctx, runtime, ictx, access, path));
+            std::string text;
+            const auto kind = ictx.get_kind(field_obj.type);
+            if (kind == ebm::TypeKind::ARRAY || kind == ebm::TypeKind::VECTOR) {
+                Value value{field_obj};
+                MAYBE(bytes, runtime.elements_of(ictx, value));
+                futils::number::hex::to_hex(text, futils::view::rvec(bytes));
+            }
+            else {
+                MAYBE(number, decode_uint64(field_obj));
+                text = std::to_string(number);
+            }
+            futils::wrap::cout_wrap() << "Field " << path << ": " << text << "\n";
+        }
         return {};
     }
 
@@ -874,7 +904,11 @@ DEFINE_VISITOR(Statement_PROGRAM_DECL) {
     MAYBE_VOID(_, modify_fields(ctx, runtime));
 
     if (!ctx.flags().skip_encode && entry_encode_fn_ptr) {
-        MAYBE_VOID(_, encode_output(ctx, runtime, *entry_encode_fn_ptr));
+        for (size_t i = 0; i < std::max<size_t>(ctx.flags().encode_count, 1); i++) {
+            auto encoded = encode_output(ctx, runtime, *entry_encode_fn_ptr);
+            MAYBE_VOID(_, print_fields(ctx, runtime));
+            if (!encoded) return unexpect_error(std::move(encoded.error()));
+        }
     }
 
     return res;
