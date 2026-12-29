@@ -5,7 +5,8 @@ range without an end.
 Usage: statement_end_test.py <src2json or nast_dump>
 
 Each statement is parsed with every ending (the end of the line, a comment, spaces, blank lines, the
-end of the file), and the tree has to be the same as with the plain end of the line.
+end of the file), and the tree has to be the same as with the plain end of the line. What neither parser
+takes has to be an error.
 """
 import os
 import re
@@ -30,6 +31,13 @@ STATEMENTS = {
     "error": (HEAD + '    if a == 0:\n        error("x")', "    b :u8\n"),
     "a field": (HEAD + "    c :u8", "    b :u8\n"),
 }
+# a range without a start is not the operand of another operator
+REFUSED = {
+    "x := ..": HEAD + "    x := ..\n",
+    "x := ..5": HEAD + "    x := ..5\n",
+    "a == ..": HEAD + "    a == ..\n",
+    "1 + ..": HEAD + "    x := 1 + ..\n",
+}
 ENDINGS = {
     "a line": "\n", "a comment": " # c\n", "a comment without a space": "# c\n", "a comment on the next line": "\n        # c\n",
     "a comment at the first column": "\n# c\n", "blank lines": "\n\n\n", "spaces": "   \n", "a CRLF line": "\r\n", "a comment and CRLF": " # c\r\n",
@@ -49,7 +57,8 @@ def main():
                 f.write(source)
             r = subprocess.run([tool, path], capture_output=True, timeout=60)
             out = r.stdout.decode("utf-8", errors="replace")
-            if r.returncode != 0 or re.search(r'"(?:success|ok)": ?false', out):
+            # nast_dump gives a tree with the errors in "diagnostics"
+            if r.returncode != 0 or re.search(r'"(?:success|ok|warn)": ?false', out):
                 return None
             return re.findall(r'"(?:node_type|type|kind|ident|identifier)": ?"([^"]*)"', out)
 
@@ -63,9 +72,12 @@ def main():
                     got = tree(before + text + rest)
                     if got != want:
                         failures.append(f"{name}, {ending}: {'error' if got is None else 'another tree'}")
+        for name, source in REFUSED.items():
+            if tree(source) is not None:
+                failures.append(f"{name}: not refused")
     for f in failures:
         print("FAIL:", f)
-    print(f"{len(STATEMENTS)} statements, {len(ENDINGS) + len(AT_END)} endings: {len(failures)} failures")
+    print(f"{len(STATEMENTS)} statements, {len(ENDINGS) + len(AT_END)} endings, {len(REFUSED)} refused: {len(failures)} failures")
     return 1 if failures else 0
 
 
