@@ -53,11 +53,11 @@ impl std::fmt::Display for Error {
 impl std::error::Error for Error {}
 
 // Every read of the input goes through this function: the next `size` bytes, or an error if
-// there are fewer. A wrong offset has no bytes left.
+// there are fewer. An offset after the end of the input is an error too.
 #[allow(dead_code)]
 fn brgen_take<'i>(input: &'i [u8], offset: &mut usize, size: usize, field: &'static str) -> Result<&'i [u8], Error> {
     let left = input.len().saturating_sub(*offset);
-    if size > left {
+    if *offset > input.len() || size > left {
         return Err(Error::EndOfInput(field, size, left));
     }
     let start = *offset;
