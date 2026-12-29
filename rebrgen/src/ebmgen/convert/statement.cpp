@@ -1278,6 +1278,23 @@ namespace ebmgen {
         return block_ref;
     }
 
+    // `x :T(input = data)` (ADR 0070): data is an earlier [n]u8 or [..]u8 field in the same list of
+    // statements, and length is n when n is an integer field there too
+    struct BytesSource {
+        std::shared_ptr<ast::Field> data;
+        std::shared_ptr<ast::Field> length;
+    };
+
+    // encode: x is written into new bytes before `at`, the first of data and its length
+    struct FromBytesPlan {
+        size_t at = 0;
+        std::shared_ptr<ast::Field> field;
+        BytesSource source;
+    };
+
+    expected<std::vector<FromBytesPlan>> plan_from_bytes(ConverterContext& ctx, const ast::IndentBlock& block);
+    expected<void> encode_from_bytes(ConverterContext& ctx, ebm::Block& out, const FromBytesPlan& plan);
+
     expected<void> StatementConverter::convert_statement_impl(const std::shared_ptr<ast::IndentBlock>& node, ebm::StatementRef id, ebm::StatementBody& body) {
         body.kind = ebm::StatementKind::BLOCK;
         ebm::Block block_body;
@@ -1295,8 +1312,17 @@ namespace ebmgen {
         std::optional<MappedFormat> mapped;
         bool mapping_decided = false;
         size_t mapped_index = 0;
+        MAYBE(from_bytes, plan_from_bytes(ctx, *node));
         auto for_each_node = [&]() -> expected<void> {
-            for (auto& element : node->elements) {
+            for (size_t index = 0; index < node->elements.size(); index++) {
+                auto& element = node->elements[index];
+                if (generate_type == GenerateType::Encode) {
+                    for (auto& plan : from_bytes) {
+                        if (plan.at == index) {
+                            MAYBE_VOID(written, encode_from_bytes(ctx, block_body, plan));
+                        }
+                    }
+                }
                 // decided after the input.endian and input.bit_order at the head of the format, and
                 // before anything is read: a format read field by field may change the byte order
                 if (may_map && !mapping_decided && !ast::as<ast::SpecifyOrder>(element) && !ast::as<ast::Metadata>(element) &&
@@ -2376,6 +2402,268 @@ namespace ebmgen {
         return body;
     }
 
+    static std::shared_ptr<ast::Field> field_named_by(const std::shared_ptr<ast::Expr>& expr) {
+        auto ident = ast::as<ast::Ident>(expr) ? ast::cast_to<ast::Ident>(expr) : nullptr;
+        if (!ident) {
+            return nullptr;
+        }
+        auto base = ast::tool::lookup_base(ident);
+        if (!base || base->second) {
+            return nullptr;
+        }
+        auto field = ast::as<ast::Field>(base->first->base.lock()) ? ast::cast_to<ast::Field>(base->first->base.lock()) : nullptr;
+        if (!field || field->is_state_variable) {
+            return nullptr;
+        }
+        return field;
+    }
+
+    static expected<std::optional<BytesSource>> bytes_source_of(ConverterContext& ctx, const ast::Field& field) {
+        if (!field.arguments || !field.arguments->sub_byte_expr) {
+            return std::nullopt;
+        }
+        const auto& expr = field.arguments->sub_byte_expr;
+        const auto at = std::format("{}:{}", ctx.state().get_source_file(expr->loc.file), expr->loc.line);
+        const auto name = name_with_format(field);
+        auto data = field_named_by(expr);
+        auto array = data ? ast::as<ast::ArrayType>(data->field_type) : nullptr;
+        if (!data || data->belong.lock() != field.belong.lock() || !array || !is_unsigned_int(array->element_type, 8)) {
+            return unexpect_error("{}: field {}: `input = {}` is not supported: it takes the name of an earlier [n]u8 or [..]u8 field of the same format",
+                                  at, name, ast::tool::source_text(expr));
+        }
+        if (data->belong_struct.lock() != field.belong_struct.lock()) {
+            return unexpect_error("{}: field {}: `input = {}` is not supported yet: the field and {} are not in the same branch",
+                                  at, name, ast::tool::source_text(expr), data->ident ? data->ident->ident : "(no name)");
+        }
+        BytesSource source{.data = data};
+        if (auto length = field_named_by(array->length); length && ast::as<ast::IntType>(length->field_type)) {
+            if (length->belong_struct.lock() != field.belong_struct.lock()) {
+                return unexpect_error("{}: field {}: `input = {}` is not supported yet: the length of {} is a field in another branch",
+                                      at, name, ast::tool::source_text(expr), data->ident ? data->ident->ident : "(no name)");
+            }
+            source.length = length;
+        }
+        return source;
+    }
+
+    // Whether the encode of a format changes its object: it has a field read from bytes, or a field
+    // of a format that has one (ADR 0070)
+    static bool encode_changes_format(const std::shared_ptr<ast::Format>& format, std::set<const ast::Format*>& visiting);
+
+    static bool encode_changes_field(const ast::Field& field, std::set<const ast::Format*>& visiting) {
+        if (field.arguments && field.arguments->sub_byte_expr) {
+            return true;
+        }
+        auto type = field.field_type;
+        while (auto array = ast::as<ast::ArrayType>(type)) {
+            type = array->element_type;
+        }
+        if (auto ident = ast::as<ast::IdentType>(type)) {
+            type = ident->base.lock();
+        }
+        if (auto st = ast::as<ast::StructType>(type)) {
+            if (auto format = ast::as<ast::Format>(st->base.lock())) {
+                return encode_changes_format(ast::cast_to<ast::Format>(st->base.lock()), visiting);
+            }
+        }
+        return false;
+    }
+
+    static bool encode_changes_format(const std::shared_ptr<ast::Format>& format, std::set<const ast::Format*>& visiting) {
+        if (!format || !visiting.insert(format.get()).second) {
+            return false;
+        }
+        bool found = false;
+        std::function<void(const std::shared_ptr<ast::Node>&)> walk = [&](const std::shared_ptr<ast::Node>& node) {
+            if (!node || found || ast::as<ast::Function>(node) || ast::as<ast::Format>(node) || ast::as<ast::Type>(node)) {
+                return;
+            }
+            if (auto field = ast::as<ast::Field>(node)) {
+                found = !field->is_state_variable && encode_changes_field(*field, visiting);
+                return;
+            }
+            ast::traverse(node, walk);
+        };
+        ast::traverse(format->body, walk);
+        return found;
+    }
+
+    expected<std::vector<FromBytesPlan>> plan_from_bytes(ConverterContext& ctx, const ast::IndentBlock& block) {
+        std::vector<FromBytesPlan> plans;
+        std::map<const ast::Field*, const ast::Field*> taken;  // data -> the field read from it
+        auto index_of = [&](const ast::Node* target) -> std::optional<size_t> {
+            for (size_t i = 0; i < block.elements.size(); i++) {
+                if (block.elements[i].get() == target) {
+                    return i;
+                }
+            }
+            return std::nullopt;
+        };
+        for (size_t i = 0; i < block.elements.size(); i++) {
+            auto field = ast::as<ast::Field>(block.elements[i]) ? ast::cast_to<ast::Field>(block.elements[i]) : nullptr;
+            if (!field || field->is_state_variable) {
+                continue;
+            }
+            MAYBE(source, bytes_source_of(ctx, *field));
+            if (!source) {
+                continue;
+            }
+            const auto& expr = field->arguments->sub_byte_expr;
+            const auto at_text = std::format("{}:{}", ctx.state().get_source_file(expr->loc.file), expr->loc.line);
+            const auto name = name_with_format(*field);
+            const auto data_name = source->data->ident ? source->data->ident->ident : std::string("(no name)");
+            auto data_at = index_of(source->data.get());
+            if (!data_at || *data_at > i) {
+                return unexpect_error("{}: field {}: `input = {}` is not supported: {} is not before the field in the same statements",
+                                      at_text, name, ast::tool::source_text(expr), data_name);
+            }
+            size_t at = *data_at;
+            if (source->length) {
+                auto length_at = index_of(source->length.get());
+                if (!length_at) {
+                    return unexpect_error("{}: field {}: `input = {}` is not supported yet: the length of {} is not in the same statements",
+                                          at_text, name, ast::tool::source_text(expr), data_name);
+                }
+                at = std::min(at, *length_at);
+            }
+            if (auto [it, inserted] = taken.emplace(source->data.get(), field.get()); !inserted) {
+                return unexpect_error("{}: field {}: `input = {}` is not supported: {} is already the input of {}, and an encode could not tell which of them makes it",
+                                      at_text, name, ast::tool::source_text(expr), data_name, it->second->ident ? it->second->ident->ident : "(no name)");
+            }
+            for (size_t j = at; j < i; j++) {
+                if (ast::as<ast::SpecifyOrder>(block.elements[j])) {
+                    return unexpect_error("{}: field {}: `input = {}` is not supported yet: the byte order is changed between {} and the field",
+                                          at_text, name, ast::tool::source_text(expr), data_name);
+                }
+            }
+            plans.push_back(FromBytesPlan{.at = at, .field = field, .source = *source});
+        }
+        return plans;
+    }
+
+    // ADR 0070: x is written into new bytes, and only when that and the checks of the length have
+    // passed are the length and data set; a failed encode leaves the object as it was.
+    expected<void> encode_from_bytes(ConverterContext& ctx, ebm::Block& out, const FromBytesPlan& plan) {
+        const auto& node = plan.field;
+        const auto name = name_with_format(*node);
+        MAYBE(def_ref, ctx.state().is_visited(node, GenerateType::Normal));
+        MAYBE(def_id, ctx.state().get_self_ref_for_id(def_ref));
+        MAYBE(data_ref, ctx.state().is_visited(plan.source.data, GenerateType::Normal));
+        MAYBE(data_id, ctx.state().get_self_ref_for_id(data_ref));
+        EBMU_U8(u8_type);
+        EBMU_COUNTER_TYPE(counter_type);
+        EBMU_BOOL_TYPE(bool_type);
+        ebm::TypeBody vec_body;
+        vec_body.kind = ebm::TypeKind::VECTOR;
+        vec_body.element_type(u8_type);
+        EBMA_ADD_TYPE(vec_type, std::move(vec_body));
+        EBM_DEFAULT_VALUE(empty, vec_type);
+        EBM_DEFINE_ANONYMOUS_VARIABLE(bytes, vec_type, empty);
+        append(out, bytes_def);
+        {
+            const bool decidable = node->bit_alignment != ast::BitAlignment::not_target &&
+                                   node->bit_alignment != ast::BitAlignment::not_decidable;
+            const auto field_bits = ctx.state().enter_field_bits(decidable ? size_t(node->bit_alignment) : 0);
+            auto sr = ebm::SubByteRange{.range_type = ebm::SubByteRangeType::expression};
+            sr.stream_type = ebm::StreamType::OUTPUT;
+            sr.expression(bytes);
+            MAYBE(sub_range_id, ctx.repository().new_statement_id());
+            MAYBE(input_typ, get_coder_input(ctx, true));
+            EBM_SUB_RANGE_INIT(init, input_typ, sub_range_id);
+            EBM_DEFINE_ANONYMOUS_VARIABLE(sub_byte_io, input_typ, init);
+            sr.io_ref = sub_byte_io_def;
+            {
+                MAYBE(io_, ctx.state().get_format_encode_decode(ctx.state().get_current_node()));
+                ctx.state().add_propagated_io_input_desc_hierarchy(io_.encoder_input_type, input_typ);
+            }
+            const auto io_desc = ctx.state().enter_io_input_desc();
+            MAYBE(write, with_io_changed(ctx, &sr.parent_io_ref, sub_byte_io, sub_byte_io_def, input_typ, true, [&]() -> expected<ebm::StatementBody> {
+                ebm::Block w;
+                if (node->arguments->arguments.size()) {
+                    MAYBE(asserted, assert_field_arguments(ctx, *node, def_id));
+                    append(w, asserted);
+                }
+                MAYBE(body, ctx.get_encoder_converter().encode_field_type(node->field_type, def_id, node, def_ref));
+                EBMA_ADD_STATEMENT(body_ref, std::move(body));
+                append(w, body_ref);
+                ebm::StatementBody block;
+                block.kind = ebm::StatementKind::BLOCK;
+                block.block(std::move(w));
+                return block;
+            }));
+            EBMA_ADD_STATEMENT(write_ref, std::move(write));
+            sr.io_statement = write_ref;
+            ebm::StatementBody range_body;
+            range_body.kind = ebm::StatementKind::SUB_BYTE_RANGE;
+            range_body.sub_byte_range(std::move(sr));
+            EBMA_ADD_STATEMENT(range_ref, sub_range_id, std::move(range_body));
+            MAYBE_VOID(rewritten, rewrite_input_type_with_io_desc(ctx, input_typ, true, ctx.state().get_current_io_input_desc()));
+            append(out, range_ref);
+        }
+        auto refuse_if = [&](ebm::ExpressionRef cond, std::string message) -> expected<void> {
+            EBMA_ADD_STRING(text, std::move(message));
+            EBM_ERROR_REPORT(report, text, {});
+            ebm::Block report_block;
+            append(report_block, report);
+            EBM_BLOCK(report_ref, std::move(report_block));
+            EBM_IF_STATEMENT(check, cond, report_ref, {});
+            append(out, check);
+            return {};
+        };
+        const auto data_name = plan.source.data->ident ? plan.source.data->ident->ident : std::string("(no name)");
+        EBM_ARRAY_SIZE(size, bytes);
+        MAYBE(data_stmt, ctx.repository().get_statement(data_ref));
+        MAYBE(data_decl, data_stmt.body.field_decl());
+        const auto data_type = data_decl.field_type;
+        MAYBE(data_type_body, ctx.repository().get_type(data_type));
+        const bool fixed = data_type_body.body.kind == ebm::TypeKind::ARRAY;
+        if (fixed) {
+            auto array = ast::as<ast::ArrayType>(plan.source.data->field_type);
+            EBMA_CONVERT_EXPRESSION(fixed_len, array->length);
+            MAYBE(fixed_expr, ctx.repository().get_expression(fixed_len));
+            EBM_CAST(fixed_count, counter_type, fixed_expr.body.type, fixed_len);
+            EBM_BINARY_OP(differs, ebm::BinaryOp::not_equal, bool_type, size, fixed_count);
+            MAYBE_VOID(checked, refuse_if(differs, std::format("{}: the bytes it is written to do not fit the length of {}", name, data_name)));
+        }
+        std::optional<ebm::StatementRef> set_length;
+        if (plan.source.length) {
+            MAYBE(length_ref, ctx.state().is_visited(plan.source.length, GenerateType::Normal));
+            MAYBE(length_id, ctx.state().get_self_ref_for_id(length_ref));
+            MAYBE(length_stmt, ctx.repository().get_statement(length_ref));
+            MAYBE(length_decl, length_stmt.body.field_decl());
+            const auto length_type = length_decl.field_type;
+            MAYBE(max_value, get_max_value_expr(ctx, length_type));
+            EBM_CAST(limit, counter_type, length_type, max_value);
+            EBM_BINARY_OP(too_long, ebm::BinaryOp::greater, bool_type, size, limit);
+            MAYBE_VOID(checked, refuse_if(too_long, std::format("{}: the bytes it is written to are longer than {} can hold",
+                                                                name, plan.source.length->ident ? plan.source.length->ident->ident : "the length")));
+            EBM_CAST(casted, length_type, counter_type, size);
+            EBM_ASSIGNMENT(assigned, length_id, casted);
+            set_length = assigned;
+        }
+        // the length first: the bytes are moved into data in some languages
+        if (set_length) {
+            append(out, *set_length);
+        }
+        if (fixed) {
+            EBM_COUNTER_LOOP_START(i);
+            EBM_INDEX(from, u8_type, bytes, i);
+            EBM_INDEX(to, u8_type, data_id, i);
+            EBM_ASSIGNMENT(copied, to, from);
+            ebm::Block loop_body;
+            append(loop_body, copied);
+            EBM_BLOCK(loop_body_ref, std::move(loop_body));
+            EBM_COUNTER_LOOP_END(loop, i, size, loop_body_ref);
+            append(out, loop);
+        }
+        else {
+            EBM_ASSIGNMENT(stored, data_id, bytes);
+            append(out, stored);
+        }
+        ctx.state().mark_function_has_modified_self();
+        return {};
+    }
+
     expected<ebm::StatementBody> convert_field_serialize(ConverterContext& ctx, const std::shared_ptr<ast::Field>& node, ebm::StatementRef id) {
         // Reading such a field as an ordinary one would move the position without telling.
         // A constant 0 (or false) means no peek.
@@ -2386,6 +2674,13 @@ namespace ebmgen {
         const bool is_enc = ctx.state().get_current_generate_type() == GenerateType::Encode;
         if (!is_enc) {
             ctx.state().mark_function_has_modified_self();
+        }
+        else {
+            // data and its length are made again from a field read from bytes (ADR 0070)
+            std::set<const ast::Format*> visiting;
+            if (encode_changes_field(*node, visiting)) {
+                ctx.state().mark_function_has_modified_self();
+            }
         }
         // bit_alignment is where the field ends. The end of whole bytes is also their start.
         const bool decidable = node->bit_alignment != ast::BitAlignment::not_target &&
@@ -2466,10 +2761,18 @@ namespace ebmgen {
                 }
             }
             else {
-                // The generators either drop the read or take the bytes from the current input
-                const auto& data = node->arguments->sub_byte_expr;
-                return unexpect_error("{}:{}: field {}: `input = {}` is not supported: a field is read from the current input or from input.subrange(...)",
-                                      ctx.state().get_source_file(data->loc.file), data->loc.line, name_with_format(*node), ast::tool::source_text(data));
+                // `input = data` (ADR 0070)
+                MAYBE(source, bytes_source_of(ctx, *node));
+                if (is_enc) {
+                    // written before data, at the head of the statements (encode_from_bytes)
+                    ebm::StatementBody empty;
+                    empty.kind = ebm::StatementKind::BLOCK;
+                    empty.block(ebm::Block{});
+                    return empty;
+                }
+                sr.range_type = ebm::SubByteRangeType::expression;
+                EBMA_CONVERT_EXPRESSION(data, node->arguments->sub_byte_expr);
+                sr.expression(data);
             }
             if (is_enc && sr.range_type == ebm::SubByteRangeType::seek_bytes) {
                 MAYBE(refusal, refuse_encode_at_offset(ctx, *node));
