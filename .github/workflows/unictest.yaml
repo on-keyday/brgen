@@ -173,6 +173,7 @@ jobs:
               c_fail_sweep/run.py
               array_length/run.py
               go_errors/run.py
+              c_error_info/run.py
           - name: cross_language
             deps: ebm2go ebm2python ebm2ts ebm2cpp
             tests: |

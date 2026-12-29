@@ -27,23 +27,16 @@
 #include "ebmcodegen/stub/util.hpp"
 DEFINE_VISITOR(Statement_INIT_CHECK) {
     using namespace CODEGEN_NAMESPACE;
-    auto get_field_name = [&]() -> expected<std::string> {
+    auto get_field = [&]() -> expected<ebm::StatementRef> {
         MAYBE(unwrapped, unwrap_index(ctx, ctx.init_check.target_field));
         auto field_ = ctx.get_field<"member.body.id">(unwrapped.index_layers.back());
         if (!field_) {
             field_ = ctx.get_field<"body.id">(unwrapped.index_layers.back());
-            if (!field_) {
-                return ebmgen::unexpect_error("failed to get target field");
-            }
         }
-        MAYBE(field, field_);
-        MAYBE(field_name, get_identifier_layer_str(ctx, from_weak(field)));
-        for (size_t i = 0; i < unwrapped.index.size(); ++i) {
-            auto expr = unwrapped.index[unwrapped.index.size() - 1 - i];
-            MAYBE(expr_txt, ctx.visit(expr));
-            field_name += "[" + expr_txt.to_string() + "]";
+        if (!field_) {
+            return ebmgen::unexpect_error("failed to get target field");
         }
-        return field_name;
+        return from_weak(*field_);
     };
     if (ctx.init_check.init_check_type == ebm::InitCheckType::field_init_encode) {
         MAYBE(type, ctx.get_field<"body.type.instance">(ctx.init_check.target_field));
@@ -58,8 +51,9 @@ DEFINE_VISITOR(Statement_INIT_CHECK) {
             w.writeln("if (!", target_txt.to_writer(), ") {");
             {
                 auto scope = w.indent_scope();
-                MAYBE(field_name, get_field_name());
-                w.writeln("EBM_EMIT_ERROR(\"Field ", field_name, " not initialized\");");
+                MAYBE(field, get_field());
+                MAYBE(text, ebm2c::error_literal(ctx, field, "not set"));
+                w.writeln("EBM_ERROR(EBM_ERROR_VALUE, ", text, ", (size_t)-1, 0);");
                 w.writeln("return -1;  /* field not initialized */");
             }
             w.writeln("}");
@@ -81,8 +75,9 @@ DEFINE_VISITOR(Statement_INIT_CHECK) {
                 w.writeln("if (!tmp) {");
                 {
                     auto scope2 = w.indent_scope();
-                    MAYBE(field_name, get_field_name());
-                    w.writeln("EBM_EMIT_ERROR(\"Field ", field_name, " not initialized; allocation failed\");");
+                    MAYBE(field, get_field());
+                    MAYBE(text, ebm2c::error_literal(ctx, field, "allocation failed"));
+                    w.writeln("EBM_ERROR(EBM_ERROR_UNSPECIFIED, ", text, ", input->offset, 0);");
                     w.writeln("return -1;  /* allocation failed */");
                 }
                 w.writeln("}");
@@ -141,7 +136,7 @@ DEFINE_VISITOR(Statement_INIT_CHECK) {
             w.writeln("if (", c.tag_member, " != ", constant, ") {");
             {
                 auto scope = w.indent_scope();
-                w.writeln("EBM_EMIT_ERROR(\"", c.field_name, ": the condition chooses the case ", constant, ", but ", c.tag->field, " names another case\");");
+                w.writeln("EBM_ERROR(EBM_ERROR_VALUE, \"", c.field_name, ": the condition chooses the case ", constant, ", but ", c.tag->field, " names another case\", (size_t)-1, 0);");
                 w.writeln("return -1;");
             }
             w.writeln("}");

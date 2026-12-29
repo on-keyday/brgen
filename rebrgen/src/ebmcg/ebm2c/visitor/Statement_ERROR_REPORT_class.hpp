@@ -37,9 +37,10 @@ DEFINE_VISITOR(Statement_ERROR_REPORT) {
         // no input here to report the message to: the caller reports the reason of the function
         return CODELINE("return -1;");
     }
-    MAYBE(msg, ctx.get(ctx.error_report.message));
+    // ADR 0074: the text and the kind are the same in every language (ebmcodegen::util::error_text)
+    MAYBE(text, ebmcodegen::util::error_text(ctx, ctx.error_report));
     CodeWriter w;
-    w.writeln("EBM_EMIT_ERROR(\"", futils::escape::escape_str<std::string>(msg.body.data), "\");");
+    w.writeln("EBM_ERROR(EBM_ERROR_", to_string(ctx.error_report.kind), ", \"", futils::escape::escape_str<std::string>(text), "\", (size_t)-1, 0);");
     // the bytes of a field read from another field, made but not stored yet (ADR 0070)
     for (auto& owned : ctx.config().from_bytes_owned) {
         w.writeln(std::format("{}->free_input->free({}->free_input, (VECTOR_OF(void)*)(void*)&{}, 1);", owned.encoder, owned.encoder, owned.bytes));

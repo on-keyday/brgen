@@ -1,0 +1,21 @@
+# The formats of the C error test (run.py, ADR 0074)
+input.endian = config.endian.big
+
+format Item:
+    flags :u3
+    kind :u5
+    length :u8
+    length <= 63
+    data :[length]u8
+
+format Label:
+    prefix :u2
+    match prefix:
+        0b00:
+            len :u6
+            label :[len]u8
+        .. => error("unexpected label")
+
+format Msg:
+    count :u8
+    items :[count]Item

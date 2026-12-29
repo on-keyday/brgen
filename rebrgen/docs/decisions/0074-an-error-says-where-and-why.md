@@ -199,6 +199,13 @@ EBM に足す物:
   - `set_last_error` の型 (`void(*)(const char*)`) も、input の struct の member も変えない。今の利用者の code はそのまま compile でき、文が良くなるだけ。
   - 種類や offset が欲しい利用者は、生成 file を include する前に `EBM_EMIT_ERROR_INFO(info)` を定義し、struct を受け取る。今の `EBM_EMIT_ERROR` を上書きしている利用者も、そのまま動く。
   - input の struct に handler の member を足す形 (`void(*set_last_error_info)(const struct EbmError*)`) は採らない。member を足すと、struct の大きさが変わり、`{0}` 以外の位置での初期化をしている利用者の code が変わる。macro なら struct は変わらない。
+- C の実装 (gen/errors-0074-c):
+  - 種類は `EBM_ERROR_UNSPECIFIED` (0) と上の 5 つ (`EBM_ERROR_SHORT_INPUT` = 1 〜 `EBM_ERROR_UNSUPPORTED` = 5)。`DecoderInput.append` が無い、再帰の format の領域が取れない、のような利用者の準備の誤りは UNSPECIFIED。
+  - 所ごとの文は表でなく、所ごとの文字列 literal にした。`EBM_NO_ERROR_TEXT` は `EBM_ERROR_TEXT(text)` を `""` にするので、literal は全部消える。表は所ごとに pointer 1 つ (8 byte) と relocation が増え、同じ文の literal は compiler がまとめるので、literal の方が小さい。
+  - 下の format の decode / encode が失敗した後、上の format は文を出さない (今までの `Error on handling field X` を止めた)。C は文を繋げないので、外の文を出すと、内の良い文 (どの field の、何が) を上書きする。道に要素の番号や外の field を足すのは 2 段目。
+  - `value` が入るのは 3 つの場合だけ: 入力が足りない (要る byte 数)、書く先が足りない (要る byte 数)、要素の数が長さの field と合わない encode (持っている要素の数)。検査の値は、`ErrorReport.arguments` が空なので 0。`offset` は読み書きの所 (読み始め / 書き始めの位置) だけで、他は `(size_t)-1`。
+  - 書く先が足りない文に毎回付けていた ` (grow needs EBM_C_ENCODER_GROW)` は止めた (所ごとに 34 byte)。`EBM_ERROR_SHORT_OUTPUT` の comment に書いた。
+  - 測った (clang -Os、上の表と同じ 3 つ): `.rodata` dns 5174 → 2518 (見積もり 2237)、websocket 1556 → 1234、elf 15620 → 6778。`EBM_NO_ERROR_TEXT` で 40 / 9 / 37。`.text` は dns 8648 → 7931、文を消した時 6562 → 6729 (種類・offset・値を渡す分)。
 - LLVM: 今は `ret i32 -1` だけで、文は IR の comment にしか無い。C と同じ struct と表を、global の定数で持つ。既定は表を持たない (LLVM の利用者は大きさを気にする)。flag で持たせる。
 - C++: `futils::error::Error` は文を持つ。既定は文を持つ。
 

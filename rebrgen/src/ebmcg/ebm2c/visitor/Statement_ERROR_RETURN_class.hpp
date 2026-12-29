@@ -28,9 +28,9 @@ DEFINE_VISITOR(Statement_ERROR_RETURN) {
     using namespace CODEGEN_NAMESPACE;
     /*here to write the hook*/
     MAYBE(val, ctx.visit(ctx.value));
-    MAYBE(field_name, get_identifier_layer_str(ctx, from_weak(ctx.related_field)));
+    // the decode or encode of the field reported what failed in it (ADR 0074): reporting
+    // "this field failed" here would replace that
     CodeWriter w;
-    w.writeln("EBM_EMIT_ERROR(\"Error on handling field ", field_name, "\");");
     for (auto& line : ctx.config().decode_failure_cleanup) {
         w.writeln(line);
     }

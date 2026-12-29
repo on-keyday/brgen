@@ -272,8 +272,7 @@ DEFINE_VISITOR(entry_before) {
             MAYBE(offset_str, get_size_str(ctx, *offset));
             offset_val = offset_str;
         }
-        MAYBE(layer_str, get_identifier_layer_str(ctx, from_weak(ctx.read_data.field)));
-        layer_str = "\"" + layer_str + "\"";
+        MAYBE(layer_str, ebm2c::io_error_prefix(ctx, from_weak(ctx.read_data.field)));
         CodeWriter w;
         if (cand == BytesType::vector) {
             w.writeln("EBM_READ_BYTES(", io_, ", ", target.to_writer(), ", ", size_str, ", ", offset_val, ", ", layer_str, ");");
@@ -379,8 +378,7 @@ DEFINE_VISITOR(entry_before) {
             MAYBE(offset_str, get_size_str(ctx, *offset));
             offset_val = offset_str;
         }
-        MAYBE(layer_str, get_identifier_layer_str(ctx, from_weak(ctx.write_data.field)));
-        layer_str = "\"" + layer_str + "\"";
+        MAYBE(layer_str, ebm2c::io_error_prefix(ctx, from_weak(ctx.write_data.field)));
         CodeWriter w;
         if (cand == BytesType::vector) {
             w.writeln("EBM_WRITE_BYTES(", io_, ", ", target.to_writer(), ", ", size_str, ", ", offset_val, ", ", layer_str, ");");
@@ -400,10 +398,10 @@ DEFINE_VISITOR(entry_before) {
         if (lctx.config().on_destructor_generation()) {
             return "";  // whatever is there has to be freed
         }
-        layer_str = "\"" + layer_str + "\"";
+        MAYBE(text, ebm2c::error_literal(lctx, from_weak(lctx.length_check.related_field), "the number of elements does not match its length"));
         CodeWriter w;
         w.writeln("if (", target.to_writer(), " != (size_t)", expected_len.to_writer(), ") {");
-        w.indent_writeln("EBM_EMIT_ERROR(", layer_str, " \": size mismatch when encoding\");");
+        w.indent_writeln("EBM_ERROR(EBM_ERROR_VALUE, ", text, ", (size_t)-1, ", target.to_writer(), ");");
         w.indent_writeln("return -1;");
         w.writeln("}");
         return w;

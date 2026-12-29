@@ -59,15 +59,21 @@ DEFINE_VISITOR(Statement_FALLIBLE_CALL) {
     {
         auto scope = w.indent_scope();
         if (!ctx.config().in_failing_function) {
-            std::string message = "a function failed";
+            // ADR 0074: `<format>.<fn>: failed: <reason>`, a value in an encode, the input elsewhere
+            std::string message = "failed";
+            ebm::StatementRef fn_ref;
             MAYBE(desc, call_expr.body.call_desc());
             MAYBE(callee, ctx.get(desc.callee));
             auto name = callee.body.member() ? *callee.body.member() : desc.callee;
+            if (auto id = ctx.get_field<"body.id">(name)) {
+                fn_ref = from_weak(*id);
+            }
             if (auto fn = ctx.get_field<"body.id.func_decl">(name); fn && fn->fail_reason()) {
                 MAYBE(reason, ctx.get(*fn->fail_reason()));
-                message = std::format("a function failed: {}", reason.body.data);
+                message = std::format("failed: {}", reason.body.data);
             }
-            w.writeln("EBM_EMIT_ERROR(\"", futils::escape::escape_str<std::string>(message), "\");");
+            MAYBE(text, ebm2c::error_literal(ctx, fn_ref, message));
+            w.writeln("EBM_ERROR(", ctx.config().in_encode ? "EBM_ERROR_VALUE" : "EBM_ERROR_INVALID", ", ", text, ", (size_t)-1, 0);");
         }
         for (auto& line : ctx.config().decode_failure_cleanup) {
             w.writeln(line);

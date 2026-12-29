@@ -18,7 +18,44 @@
 #include "ebmgen/access.hpp"
 #include "ebmgen/guard_message.hpp"
 #include "ebmgen/mapping.hpp"
+#include "ebmcodegen/stub/util.hpp"
+#include "escape/escape.h"
 namespace ebm2c {
+    // What an error says goes after "<path>: " (ADR 0074): the path with the names of the .bgn,
+    // as a C string literal, or "" when nothing is known. The IO macros put what failed after it
+    // ("input ends"), so that the literal is one per place.
+    inline std::string error_prefix_literal(const std::string& path) {
+        return path.empty() ? std::string("\"\"") : "\"" + futils::escape::escape_str<std::string>(path + ": ") + "\"";
+    }
+
+    inline ebmgen::expected<std::string> error_prefix(auto&& ctx, ebm::StatementRef related) {
+        MAYBE(path, ebmcodegen::util::error_path(ctx, related));
+        return error_prefix_literal(path);
+    }
+
+    // a read or a write: what it reads is not always the field it names (a bit group)
+    inline ebmgen::expected<std::string> io_error_prefix(auto&& ctx, ebm::StatementRef field) {
+        MAYBE(path, ebmcodegen::util::io_error_path(ctx, field));
+        return error_prefix_literal(path);
+    }
+
+    // the literal of a whole text: "<path>: <what>"
+    inline ebmgen::expected<std::string> error_literal(auto&& ctx, ebm::StatementRef related, std::string_view what) {
+        MAYBE(path, ebmcodegen::util::error_path(ctx, related));
+        return "\"" + futils::escape::escape_str<std::string>(path.empty() ? std::string(what) : path + ": " + std::string(what)) + "\"";
+    }
+
+    // the field a subrange is read into or written from
+    inline ebm::StatementRef subrange_field(auto&& ctx, const ebm::SubByteRange& range) {
+        for (auto& stmt : ctx.module().module().statements) {
+            const ebm::IOData* io = stmt.body.read_data() ? stmt.body.read_data() : stmt.body.write_data();
+            if (io && get_id(io->io_ref) == get_id(range.io_ref)) {
+                return from_weak(io->field);
+            }
+        }
+        return {};
+    }
+
     struct Field {
         ebm::StatementRef id;
     };
@@ -594,7 +631,7 @@ namespace ebm2c {
         size_t index = 0;   // of the case in tag->cases
         std::string tag_member;  // `(*self).case_of_a`
         std::string target;      // the union, `(*self).tmp61`
-        std::string field_name;  // for a message: `W::a`
+        std::string field_name;  // for a message: `W.a` (ADR 0074)
     };
 
     inline ebmgen::expected<std::optional<UnionCase>> union_case_of(auto&& ctx, const ebm::InitCheck& check) {
@@ -635,7 +672,7 @@ namespace ebm2c {
         }
         c.tag_member = c.target.substr(0, c.target.size() - member.size()) + "." + c.tag->field;
         auto first = c.tag->first[c.index];
-        c.field_name = c.tag->format_name + "::" + (first.empty() ? c.tag->field : first);
+        c.field_name = c.tag->format_name + "." + (first.empty() ? c.tag->field : first);
         return c;
     }
 
