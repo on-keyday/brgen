@@ -22,9 +22,6 @@ import tempfile
 HERE = pl.Path(__file__).resolve().parent
 WORK_DIR = HERE.parent.parent
 FORMATS = ["Mapped", "Text", "Marked", "Numbers", "Rest", "Items", "Kept"]
-# Kept has only a few bytes. In these languages `r := d` shares the array of d, and an
-# append to r changes d (python, ruby) or the bytes after d in the input (go, hike).
-NOT_COPIED = ["python", "ruby", "go", "hike"]
 
 
 def data(fmt, size):
@@ -329,8 +326,6 @@ def main():
                     break
             else:
                 for f in FORMATS:
-                    if f == "Kept" and name in NOT_COPIED:
-                        continue
                     times = []
                     for size in sizes:
                         try:

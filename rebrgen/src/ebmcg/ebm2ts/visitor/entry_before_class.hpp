@@ -1459,6 +1459,18 @@ DEFINE_VISITOR(entry_before) {
         return w;
     };
 
+    // `a = b` of the language gives the same array and the same object another name
+    config.value_sharing = ebmcodegen::util::ValueSharing{.bytes = true, .vector = true, .array = true, .format = true};
+    config.value_copy_wrapper = [](ebmcodegen::util::ValueForm form, ebm::TypeRef /*type*/, std::string value) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        if (form == ebmcodegen::util::ValueForm::bytes) {
+            return CODE("new Uint8Array(", value, ")");
+        }
+        if (form == ebmcodegen::util::ValueForm::plain) {
+            return CODE("[...", value, "]");
+        }
+        return CODE("brgen_copy(", value, ")");
+    };
     // Assignment with mixed bigint / number target/value: coerce the RHS so
     // it matches the LHS representation. The EBM may emit `obj.u64_field = 0`
     // where the literal 0 is typed as a narrow int (number); without a wrap
@@ -2240,6 +2252,20 @@ DEFINE_VISITOR(entry_before) {
         for (auto& stmt_ref : pctx.block.container) {
             MAYBE(d, pctx.visit(stmt_ref));
             decls.writeln(d.to_writer());
+        }
+        if (pctx.config().copies_nested_value) {
+            w.writeln("// a copy of v, and of all that it holds");
+            w.writeln("function brgen_copy", is_js ? "(v)" : "<T>(v: T): T", " {");
+            {
+                auto scope = w.indent_scope();
+                w.writeln("const copy = (v", is_js ? "" : ": any", ")", is_js ? "" : ": any", " =>");
+                w.indent_writeln("v instanceof Uint8Array ? new Uint8Array(v)");
+                w.indent_writeln(": Array.isArray(v) ? v.map(copy)");
+                w.indent_writeln(": typeof v === \"object\" && v !== null ? Object.fromEntries(Object.entries(v).map(([k, e]) => [k, copy(e)]))");
+                w.indent_writeln(": v;");
+                w.writeln("return copy(v);");
+            }
+            w.writeln("}");
         }
         if (pctx.config().use_append_helper) {
             w.writeln("// a[n] = v, in a larger array if a is full");

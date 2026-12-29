@@ -754,6 +754,17 @@ DEFINE_VISITOR(entry_before) {
         }
         return CODE("(", base_str.to_writer(), ")((", index_str.to_writer(), ").toInt)");
     };
+    // `a = b` of the language gives the same array and the same object another name
+    config.value_sharing = ebmcodegen::util::ValueSharing{.bytes = true, .vector = true, .array = true, .format = true, .constant_parameters = true};
+    config.value_copy_wrapper = [](ebmcodegen::util::ValueForm form, ebm::TypeRef /*type*/, std::string value) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        if (form != ebmcodegen::util::ValueForm::nested) {
+            return CODE(ebmcodegen::util::receiver_of(value), ".clone()");
+        }
+        return CODE("bgnCopy(", value, ")");
+    };
+    config.copied_parameter_prefix = "bgnGiven_";
+    config.parameter_copy_prefix = "var ";
     // (a) Property stores route through the setter method (member_access_custom
     // would otherwise render the LHS as a getter call -- not an lvalue).
     // (b) The masked Array[Byte] read form is not an lvalue: emit the store
@@ -1414,6 +1425,32 @@ DEFINE_VISITOR(entry_before) {
                 }
                 pctx.config().decl_toplevel.clear();
                 w.writeln(d.to_writer());
+            }
+            if (pctx.config().copies_nested_value) {
+                w.write_unformatted(R"(// a copy of v, and of all that it holds
+def bgnCopy[T](v: T): T = {
+    if (v == null) { return v }
+    val c = v.getClass
+    if (c.isArray) {
+        val n = java.lang.reflect.Array.getLength(v)
+        val r = java.lang.reflect.Array.newInstance(c.getComponentType, n)
+        java.lang.System.arraycopy(v, 0, r, 0, n)
+        if (!c.getComponentType.isPrimitive) {
+            for (i <- 0 until n) { java.lang.reflect.Array.set(r, i, bgnCopy(java.lang.reflect.Array.get(r, i))) }
+        }
+        return r.asInstanceOf[T]
+    }
+    if (c.isEnum || c.getName.startsWith("java.") || c.getName.startsWith("scala.")) { return v }
+    val make = c.getDeclaredConstructor()
+    make.setAccessible(true)
+    val r = make.newInstance()
+    for (f <- c.getDeclaredFields if !java.lang.reflect.Modifier.isStatic(f.getModifiers)) {
+        f.setAccessible(true)
+        f.set(r, bgnCopy(f.get(v)))
+    }
+    r.asInstanceOf[T]
+}
+)");
             }
             if (has_float_cast(pctx, ebm::CastType::FLOAT_TO_INT, 0, 64)) {
                 w.write_unformatted(R"(// a u64 is the bits of a Long

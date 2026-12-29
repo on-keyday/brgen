@@ -1,0 +1,44 @@
+# Nothing here is changed after it is assigned: the code may not copy any of it.
+
+format Item:
+    v :u8
+    n :u8
+    w :[n]u8
+
+state Held:
+    v :[]u8
+    item :Item
+
+held :Held
+
+format Reader:
+    n :u8
+    d :[n]u8
+    x :Item
+    xs :[n]Item
+    held.v = d
+    held.item = x
+    fn bytes() -> []u8:
+        return d
+    fn first(p :[]u8) -> u8:
+        q := p
+        return q[0]
+    fn sum() -> u8:
+        r := d
+        s := r
+        t := bytes()
+        y := x
+        z := xs[0]
+        return r[0] + s[0] + t[0] + first(d) + first(r) + y.w[0] + z.w[0]
+    a :u8
+    a == sum()
+
+# the elements are appended one at a time, and the last one is read after that
+format List:
+    items :[..]Item
+    fn decode():
+        for:
+            i := input.get(Item)
+            items[items.length] = i
+            if i.v == 0:
+                break

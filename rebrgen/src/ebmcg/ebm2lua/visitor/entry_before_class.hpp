@@ -261,8 +261,8 @@ DEFINE_VISITOR(entry_before) {
         }
         MAYBE(vector_cast, vector_cast_of(ctx));
         if (vector_cast != VectorCast::none) {
-            MAYBE(source, ctx.visit(ctx.type_cast_desc.source_expr));
-            return CODE("_bgn.copy(", source.to_writer(), ")");
+            // both are a table (what gets the value copies it if it has to: value_copy_wrapper)
+            return ctx.visit(ctx.type_cast_desc.source_expr);
         }
         if (variant_cast_of(ctx) != VariantCast::none) {
             return ctx.visit(ctx.type_cast_desc.source_expr);
@@ -277,6 +277,15 @@ DEFINE_VISITOR(entry_before) {
         return CODE("_bgn.at(", base.to_writer(), ", ", index.to_writer(), ")");
     };
 
+    // `a = b` of the language gives the same table another name; a byte array is a string
+    config.value_sharing = ebmcodegen::util::ValueSharing{.vector = true, .array = true, .format = true};
+    config.value_copy_wrapper = [](ebmcodegen::util::ValueForm form, ebm::TypeRef /*type*/, std::string value) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        if (form != ebmcodegen::util::ValueForm::nested) {
+            return CODE("_bgn.copy(", value, ")");
+        }
+        return CODE("_bgn.clone(", value, ")");
+    };
     config.assignment_custom = [](Context_Statement_ASSIGNMENT& ctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         CodeWriter w;
@@ -540,6 +549,21 @@ DEFINE_VISITOR(entry_before) {
         w.writeln();
         w.write_unformatted(std::string(lua_runtime));
         w.writeln();
+        if (ctx.config().copies_nested_value) {
+            w.write_unformatted(R"(-- a copy of v, and of all that it holds
+function _bgn.clone(v)
+    if type(v) ~= "table" then
+        return v
+    end
+    local r = setmetatable({}, getmetatable(v))
+    for k, e in next, v do
+        r[k] = _bgn.clone(e)
+    end
+    return r
+end
+
+)");
+        }
         if (ctx.config().converts_f32_bits) {
             w.writeln("-- A NaN in an f32 field loses its sign and payload when the field is written.");
             w.writeln();

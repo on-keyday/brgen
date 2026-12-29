@@ -36,7 +36,10 @@ DEFINE_VISITOR(Statement_PARAMETER_DECL) {
     if (ctx.config().param_visitor) {
         return ctx.config().param_visitor(ctx, std::move(type));
     }
-    auto name = ctx.identifier();
+    std::string name(ctx.identifier());
+    if (!ctx.config().copied_parameter_prefix.empty() && ebmcodegen::util::is_copied_parameter(ctx, ctx.item_id)) {
+        name = ctx.config().copied_parameter_prefix + name;
+    }
     if (ctx.config().parameter_name_prior_to_type) {
         return CODE(name, ctx.config().param_type_separator, type.to_writer());
     }

@@ -107,6 +107,19 @@ struct AppendBufferSpelling {
 };
 std::optional<AppendBufferSpelling> append_buffer_spelling;
 std::vector<AppendBuffer> append_buffers;  // of the loops that are being generated
+// `a = b` copies an array and a format. For a language where it gives the same object another name:
+// which types are shared so, and how a value of one is copied. Copies are written only where something
+// could see the difference (ebmcodegen/stub/value_copy.hpp). Empty: `a = b` of the language copies.
+std::optional<ebmcodegen::util::ValueSharing> value_sharing;
+std::function<expected<Result>(ebmcodegen::util::ValueForm form, ebm::TypeRef type, std::string value)> value_copy_wrapper;
+// a parameter that the function changes is copied at its start: `<parameter_copy_prefix>p = <copy of p>`
+std::string parameter_copy_prefix = "";
+// a parameter that is copied has this before its name, where a parameter cannot be stored into
+std::string copied_parameter_prefix = "";
+std::set<std::uint64_t> variable_parameters;  // those that the language has declared again as a variable
+std::optional<ebmcodegen::util::ValueCopies> value_copies;
+std::vector<ebmcodegen::util::StatementInProgress> statements_in_progress;
+bool copies_nested_value = false;  // a copy of ValueForm::nested is in the code
 std::string infinity_loop_keyword = "";
 std::string conditional_loop_keyword = "while";
 // if set, opens the body of a loop instead of begin_block (e.g. Lua: `if c then`, `while c do`)

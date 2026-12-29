@@ -328,6 +328,13 @@ DEFINE_VISITOR(entry_before) {
         return CODE("Bgn::at(", base.to_writer(), ", ", index.to_writer(), ")");
     };
 
+    // `a = b` of the language gives the same object another name; an array is copied
+    config.value_sharing = ebmcodegen::util::ValueSharing{.format = true};
+    config.value_copy_wrapper = [](ebmcodegen::util::ValueForm /*form*/, ebm::TypeRef /*type*/, std::string value) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        // clone copies the object, but not the objects that it holds
+        return CODE("\\unserialize(\\serialize(", value, "))");
+    };
     config.assignment_custom = [](Context_Statement_ASSIGNMENT& ctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         CodeWriter w;

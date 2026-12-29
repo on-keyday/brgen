@@ -1,0 +1,21 @@
+# the result of a function that can fail
+format Failing:
+    n :u8
+    d :[n]u8
+    e :[n]u8
+    fn get(k :u8) -> []u8:
+        k == 1
+        return d
+    fn keep() -> u8:
+        e = get(n - 1)
+        return 1
+    fn change() -> u8:
+        e[0] = 9
+        return d[0]
+    a :u8
+    a == keep()
+    b :u8
+    b == change()
+    e[0] == 9
+    c :u8
+    c == keep()

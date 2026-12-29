@@ -585,7 +585,7 @@ DEFINE_VISITOR(entry_before) {
             if (auto base_p = target_expr.body.base()) {
                 MAYBE(base_expr, actx.get(*base_p));
                 if (base_expr.body.kind != ebm::ExpressionKind::SELF && actx.get_kind(base_expr.body.type) == ebm::TypeKind::RECURSIVE_STRUCT &&
-                    !actx.config().value_copies.contains(get_id(*base_p))) {
+                    !actx.config().holder_copies.contains(get_id(*base_p))) {
                     recursive_base = get_id(*base_p);
                 }
             }
@@ -672,7 +672,7 @@ DEFINE_VISITOR(entry_before) {
                 w.writeln("let Some(mut ", holder.copy, ") = ", getter.to_writer(), ".cloned()", holder.recursive ? ".flatten()" : "", " else {");
                 w.indent_writeln("return Err(Error::AssertError(\"unexpected value\"));");
                 w.writeln("};");
-                config.value_copies[get_id(holder.access)] = holder.copy;
+                config.holder_copies[get_id(holder.access)] = holder.copy;
             }
             auto store = assign(actx);
             if (!needs_return(store)) {
@@ -693,7 +693,7 @@ DEFINE_VISITOR(entry_before) {
                     setter = std::format("{}.set_{}", base.to_string(), holder.property.member_ident);
                 }
                 w.writeln(setter, "(", holder.recursive ? "Some(" + holder.copy + ")" : holder.copy, ")?;");
-                config.value_copies.erase(get_id(holder.access));
+                config.holder_copies.erase(get_id(holder.access));
             }
         }
         w.writeln("}");

@@ -185,6 +185,9 @@ jobs:
             deps: ebm2go ebm2swift ebm2kotlin ebm2java ebm2csharp ebm2python ebm2ruby ebm2ts ebm2scala ebm2lua ebm2php ebm2dart ebm2elixir
             tests: |
               large_array/run.py -l ts,java,scala,csharp,dart,kotlin,lua,python,ruby,php,swift,go,elixir
+
+              large_array/run.py -l ts,java,scala,csharp,dart,kotlin,lua,python,ruby,php,swift,go
+              array_copy/run.py -l ts,java,scala,csharp,dart,kotlin,lua,python,ruby,php,swift,go
           - name: cross_language
             deps: ebm2go ebm2python ebm2ts ebm2cpp
             tests: |

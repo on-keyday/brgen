@@ -1,0 +1,402 @@
+# `a = b` copies an array and a format: each format here changes one of the two after it, and
+# checks the other. The fields have the values of the input again at the end, so that encode
+# gives the input.
+
+format Item:
+    v :u8
+    w :[2]u8
+
+format Numbered:
+    n :u8
+    v :[n]u8
+
+format Choice:
+    k :u8
+    if k == 1:
+        w :[2]u8
+
+format Chain:
+    more :u8
+    v :u8
+    if more == 1:
+        next :Chain
+
+format Tree:
+    v :u8
+    n :u8
+    children :[n]Tree
+
+state Held:
+    v :[]u8
+
+held :Held
+
+# an element of the new array
+format LocalStore:
+    d :[2]u8
+    fn f() -> u8:
+        r := d
+        r[0] = 9
+        return d[0]
+    a :u8
+    a == f()
+
+# an append to the new array: neither d nor the input after d may change
+format LocalAppend:
+    n :u8
+    d :[n]u8
+    fn f() -> u8:
+        r := d
+        r[r.length] = 9
+        return u8(d.length)
+    a :u8
+    a == f()
+    b :u8
+
+# an element of the array that was copied
+format SourceStore:
+    d :[2]u8
+    fn f() -> u8:
+        r := d
+        d[0] = 9
+        v := r[0]
+        d[0] = 1
+        return v
+    a :u8
+    a == f()
+
+# the same, in a function that is called
+format SourceInCall:
+    d :[2]u8
+    fn set(v :u8) -> u8:
+        d[0] = v
+        return v
+    fn f() -> u8:
+        r := d
+        s := set(9)
+        v := r[0]
+        s = set(1)
+        return v
+    a :u8
+    a == f()
+
+# two variables of the same array, each with its own append
+format TwoAppends:
+    n :u8
+    d :[n]u8
+    fn f() -> u8:
+        r := d
+        r[r.length] = 3
+        s := r
+        r[r.length] = 4
+        s[s.length] = 5
+        return r[r.length - 1]
+    a :u8
+    a == f()
+
+# the copy is made in each turn of a loop, and the change comes before it in the text
+format InLoop:
+    d :[2]u8
+    fn f() -> u8:
+        t := d
+        for i in 2:
+            t[0] = t[0] + 1
+            r := t
+            t[1] = r[0]
+        return d[0] + d[1]
+    a :u8
+    a == f()
+
+# elements that are not bytes
+format Numbers:
+    d :[2]u16
+    fn f() -> u16:
+        r := d
+        r[0] = 9
+        return d[0]
+    a :u16
+    a == f()
+
+# a variable that exists
+format Assigned:
+    d :[2]u8
+    e :[2]u8
+    fn f() -> u8:
+        r := e
+        r = d
+        r[0] = 9
+        return d[0]
+    a :u8
+    a == f()
+
+# a field from another field
+format FieldToField:
+    d :[2]u8
+    e :[2]u8
+    fn f() -> u8:
+        e = d
+        e[0] = 9
+        v := d[0]
+        e[0] = 5
+        e[1] = 6
+        return v
+    a :u8
+    a == f()
+
+# a field from a variable
+format LocalToField:
+    d :[2]u8
+    e :[2]u8
+    fn f() -> u8:
+        r := d
+        e = r
+        r[0] = 9
+        v := e[0]
+        e[0] = 5
+        e[1] = 6
+        return v
+    a :u8
+    a == f()
+
+# a format
+format Whole:
+    x :Item
+    fn f() -> u8:
+        r := x
+        r.v = 9
+        return x.v
+    a :u8
+    a == f()
+
+# an array in a format
+format StructArray:
+    x :Item
+    fn f() -> u8:
+        r := x
+        r.w[0] = 9
+        return x.w[0]
+    a :u8
+    a == f()
+
+# an array of a format
+format ArrayOfStruct:
+    xs :[2]Item
+    fn f() -> u8:
+        r := xs
+        r[0].v = 9
+        return xs[0].v
+    a :u8
+    a == f()
+
+# an element of an array
+format Element:
+    xs :[2]Item
+    fn f() -> u8:
+        r := xs[0]
+        r.v = 9
+        return xs[0].v
+    a :u8
+    a == f()
+
+# a format that is appended to an array
+format Appended:
+    n :u8
+    xs :[n]Item
+    x :Item
+    fn f() -> u8:
+        r := xs
+        r[r.length] = x
+        r[r.length - 1].v = 9
+        return x.v
+    a :u8
+    a == f()
+
+# what a function returns
+format Returned:
+    n :u8
+    d :[n]u8
+    fn get() -> []u8:
+        return d
+    fn f() -> u8:
+        r := get()
+        r[0] = 9
+        return d[0]
+    a :u8
+    a == f()
+
+# a parameter
+format Parameter:
+    n :u8
+    d :[n]u8
+    fn g(p :[]u8) -> u8:
+        q := p
+        q[0] = 9
+        return p[0]
+    fn f() -> u8:
+        return g(d) + d[0]
+    a :u8
+    a == f()
+
+# a parameter that the function changes
+format ParameterStore:
+    n :u8
+    d :[n]u8
+    fn g(p :[]u8) -> u8:
+        p[0] = 9
+        p[p.length] = 8
+        return p[0]
+    fn f() -> u8:
+        v := g(d)
+        return d[0] + u8(d.length) - 2 + v - 9
+    a :u8
+    a == f()
+
+# one of two arrays
+format Conditional:
+    n :u8
+    d :[2]u8
+    e :[2]u8
+    fn f() -> u8:
+        r := n == 1 ? d : e
+        r[0] = 9
+        return d[0]
+    a :u8
+    a == f()
+
+# an array that is kept in two fields, and another function changes one
+format KeptAndChanged:
+    n :u8
+    d :[n]u8
+    e :[n]u8
+    fn keep() -> u8:
+        e = d
+        return 1
+    fn change() -> u8:
+        e[0] = 9
+        return d[0]
+    a :u8
+    a == keep()
+    b :u8
+    b == change()
+    e[0] == 9
+    c :u8
+    c == keep()
+
+# a value that gets into itself
+format IntoItself:
+    x :Tree
+    fn f() -> u8:
+        r := x
+        r.children[0] = r
+        r.children[0].v = 9
+        return r.v + r.children[0].children[0].v + x.v
+    a :u8
+    a == f()
+
+# a parameter that is not an array
+format ParameterNumber:
+    d :u8
+    fn g(p :u8) -> u8:
+        p = p + 1
+        return p
+    fn f() -> u8:
+        return g(d) + d
+    a :u8
+    a == f()
+
+# a parameter, and the function changes the field that it was
+format ParameterOfField:
+    n :u8
+    d :[n]u8
+    fn g(p :[]u8) -> u8:
+        d[0] = 9
+        return p[0]
+    fn f() -> u8:
+        v := g(d)
+        d[0] = v
+        return v
+    a :u8
+    a == f()
+
+# a format with an array of a length that is not fixed
+format VectorInFormat:
+    x :Numbered
+    fn f() -> u8:
+        r := x
+        r.v[0] = 9
+        return x.v[0]
+    a :u8
+    a == f()
+
+# a format with a field in an `if`
+format Branch:
+    x :Choice
+    fn f() -> u8:
+        r := x
+        s := r
+        r.k = 0
+        return s.k
+    a :u8
+    a == f()
+    x.w[0] == 1
+
+# a format that holds itself
+format Recursive:
+    x :Chain
+    fn f() -> u8:
+        r := x
+        r.v = 9
+        return x.v
+    a :u8
+    a == f()
+
+# what a format that holds itself holds
+format RecursiveInner:
+    x :Tree
+    fn f() -> u8:
+        r := x
+        r.children[0].v = 9
+        return x.children[0].v
+    a :u8
+    a == f()
+
+# the array in a format in an array
+format VectorInVector:
+    n :u8
+    xs :[n]Numbered
+    fn f() -> u8:
+        r := xs
+        r[0].v[0] = 9
+        return xs[0].v[0]
+    a :u8
+    a == f()
+
+# an array of arrays
+format ArrayInArray:
+    n :u8
+    xs :[n][2]u8
+    fn f() -> u8:
+        r := xs
+        r[0][0] = 9
+        return xs[0][0]
+    a :u8
+    a == f()
+
+# a field of a state
+format State:
+    n :u8
+    d :[n]u8
+    held.v = d
+    held.v[0] = 9
+    a :u8
+    a == d[0]
+
+# a store to a field may not change the input. This one is not undone: encode gives 9.
+format Input:
+    n :u8
+    d :[n]u8
+    fn f() -> u8:
+        d[0] = 9
+        return 1
+    a :u8
+    a == f()

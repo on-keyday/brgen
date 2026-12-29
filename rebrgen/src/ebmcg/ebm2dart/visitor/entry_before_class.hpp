@@ -423,6 +423,18 @@ DEFINE_VISITOR(entry_before) {
         return Result(v);
     };
 
+    // `a = b` of the language gives the same list and the same object another name
+    config.value_sharing = ebmcodegen::util::ValueSharing{.bytes = true, .vector = true, .array = true, .format = true};
+    config.value_copy_wrapper = [](ebmcodegen::util::ValueForm form, ebm::TypeRef /*type*/, std::string value) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        if (form == ebmcodegen::util::ValueForm::bytes) {
+            return CODE("Uint8List.fromList(", value, ")");
+        }
+        if (form == ebmcodegen::util::ValueForm::plain) {
+            return CODE(ebmcodegen::util::receiver_of(value), ".toList()");
+        }
+        return CODE("_bgnCopy(", value, ")");
+    };
     config.assignment_custom = [](Context_Statement_ASSIGNMENT& ctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         CodeWriter w;
@@ -541,7 +553,7 @@ DEFINE_VISITOR(entry_before) {
     config.struct_definition_start_wrapper = [](Context_Statement_STRUCT_DECL& ctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         CodeWriter w;
-        w.writeln("class ", ctx.identifier(), " {");
+        w.writeln("class ", ctx.identifier(), ctx.config().value_copies->nested ? " implements _BgnCopyable {" : " {");
         return w;
     };
 
@@ -549,6 +561,20 @@ DEFINE_VISITOR(entry_before) {
         using namespace CODEGEN_NAMESPACE;
         auto name = ctx.identifier();
         CodeWriter w;
+        if (ctx.config().value_copies->nested) {
+            auto scope = w.indent_scope();
+            w.writeln("@override");
+            w.writeln(ctx.identifier(), " _copied() {");
+            {
+                auto scope = w.indent_scope();
+                w.writeln("final r = ", ctx.identifier(), "();");
+                for (auto& field : ebmcodegen::util::stored_fields(ctx, ctx.struct_decl)) {
+                    w.writeln("r.", ctx.identifier(field), " = _bgnCopy(this.", ctx.identifier(field), ");");
+                }
+                w.writeln("return r;");
+            }
+            w.writeln("}");
+        }
         {
             auto scope = w.indent_scope();
             if (!ctx.struct_decl.has_related_variant()) {
@@ -816,6 +842,25 @@ DEFINE_VISITOR(entry_before) {
         if (!ctx.flags().no_runtime) {
             w.write_unformatted(std::string(dart_runtime));
             w.writeln();
+        }
+        if (ctx.config().value_copies->nested) {
+            w.write_unformatted(R"(abstract interface class _BgnCopyable {
+    Object _copied();
+}
+
+/// a copy of v, and of all that it holds
+T _bgnCopy<T>(T v) {
+    if (v is _BgnCopyable) { return v._copied() as T; }
+    if (v is Uint8List) { return Uint8List.fromList(v) as T; }
+    if (v is List) {
+        final r = v.toList();
+        for (var i = 0; i < r.length; i++) { r[i] = _bgnCopy(r[i]); }
+        return r as T;
+    }
+    return v;
+}
+
+)");
         }
         w.write(body);
         return w;

@@ -429,6 +429,16 @@ DEFINE_VISITOR(entry_before) {
         return Result(v);
     };
 
+    // `a = b` of the language gives the same array and the same object another name
+    config.value_sharing = ebmcodegen::util::ValueSharing{.bytes = true, .vector = true, .array = true, .format = true, .constant_parameters = true};
+    config.value_copy_wrapper = [](ebmcodegen::util::ValueForm form, ebm::TypeRef /*type*/, std::string value) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        if (form != ebmcodegen::util::ValueForm::nested) {
+            return CODE(ebmcodegen::util::receiver_of(value), form == ebmcodegen::util::ValueForm::bytes ? ".copyOf()" : ".toMutableList()");
+        }
+        return CODE("bgnCopy(", value, ")");
+    };
+    config.parameter_copy_prefix = "var ";
     config.assignment_custom = [](Context_Statement_ASSIGNMENT& ctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         CodeWriter w;
@@ -645,7 +655,11 @@ DEFINE_VISITOR(entry_before) {
                 }
                 auto pname = ctx.identifier(param_ref);
                 MAYBE(v, kotlin_to_value(ctx, param.param_type, std::string(pname)));
-                inner.writeln("val ", pname, " = ", v);
+                const bool is_stored = ebmcodegen::util::is_copied_parameter(ctx, param_ref);
+                if (is_stored) {
+                    ctx.config().variable_parameters.insert(get_id(param_ref));
+                }
+                inner.writeln(is_stored ? "var " : "val ", pname, " = ", v);
             }
             MAYBE(body, ctx.visit(ctx.func_decl.body));
             inner.write(body.to_writer());
@@ -835,6 +849,28 @@ DEFINE_VISITOR(entry_before) {
         if (!ctx.flags().no_runtime) {
             w.write_unformatted(std::string(kotlin_runtime));
             w.writeln();
+        }
+        if (ctx.config().copies_nested_value) {
+            w.write_unformatted(R"(// a copy of v, and of all that it holds
+@Suppress("UNCHECKED_CAST")
+private fun <T> bgnCopy(v: T): T {
+    if (v == null || v is Enum<*>) { return v }
+    if (v is ByteArray) { return v.copyOf() as T }
+    if (v is List<*>) { return v.mapTo(mutableListOf<Any?>()) { bgnCopy(it) } as T }
+    val c = (v as Any).javaClass
+    if (c.name.startsWith("java.") || c.name.startsWith("kotlin.")) { return v }
+    val make = c.getDeclaredConstructor()
+    make.isAccessible = true
+    val r = make.newInstance()
+    for (f in c.declaredFields) {
+        if (java.lang.reflect.Modifier.isStatic(f.modifiers)) { continue }
+        f.isAccessible = true
+        f.set(r, bgnCopy(f.get(v)))
+    }
+    return r as T
+}
+
+)");
         }
         w.write(body);
         return w;

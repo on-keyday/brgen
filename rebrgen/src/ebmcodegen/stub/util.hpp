@@ -3396,3 +3396,5 @@ namespace ebmcodegen::util {
     }
 
 }  // namespace ebmcodegen::util
+
+#include "value_copy.hpp"
