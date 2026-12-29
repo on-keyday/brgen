@@ -399,6 +399,9 @@ namespace ebmcodegen::util {
                     auto roots = visible(std::move(changes));
                     FunctionEffects effects{.self = roots.contains(state_root_self)};
                     for (size_t i = 0; i < decl->params.container.size(); i++) {
+                        if (is_copied(decl->params.container[i])) {
+                            continue;
+                        }
                         if (auto root = root_of_declaration(decl->params.container[i]); root && roots.contains(*root)) {
                             effects.params.insert(i);
                         }
@@ -410,6 +413,17 @@ namespace ebmcodegen::util {
                     }
                 }
             }
+        }
+
+        // a parameter of a fn in the source is a copy of the argument: what the function does to it is not seen outside
+        bool is_copied(ebm::StatementRef ref) const {
+            auto stmt = statement(ref);
+            auto param = stmt ? stmt->body.param_decl() : nullptr;
+            if (!param || param->is_runtime_state() || param->is_state_variable()) {
+                return false;
+            }
+            auto type = mapping.get_type(param->param_type);
+            return type && type->body.kind != ebm::TypeKind::DECODER_INPUT && type->body.kind != ebm::TypeKind::ENCODER_INPUT && type->body.kind != ebm::TypeKind::PTR;
         }
 
         // `if IS_ERROR(x)`, where a failure is an exception

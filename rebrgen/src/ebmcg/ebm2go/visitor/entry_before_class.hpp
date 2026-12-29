@@ -1382,6 +1382,15 @@ DEFINE_VISITOR(entry_before) {
         return w;
     };
     ctx.config().runtime_offset_add_suffix = ")";
+    // `a = b` of Go copies an array and a struct, but not the elements of a slice
+    ctx.config().value_sharing = ebmcodegen::util::ValueSharing{.bytes = true, .vector = true, .recursive_format = true, .union_field = true};
+    ctx.config().value_copy_wrapper = [](ebmcodegen::util::ValueForm form, ebm::TypeRef /*type*/, std::string value) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        if (form != ebmcodegen::util::ValueForm::nested) {
+            return CODE("append(", ebmcodegen::util::receiver_of(value), "[:0:0], ", value, "...)");
+        }
+        return CODE("brgenCopy(", value, ")");
+    };
     ctx.config().expression_memoization_config.enable = true;
     ctx.config().expression_memoization_config.target_kinds = {
         ebm::ExpressionKind::BINARY_OP,

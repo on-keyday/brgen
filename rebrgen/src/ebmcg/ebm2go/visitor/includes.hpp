@@ -1221,8 +1221,20 @@ func {2}(err error) error {{
         std::optional<ReadProgress> before_call;
         ReadProgress at_return = ReadProgress::unreachable;
         std::vector<ebm::StatementRef> limits;
+        // Equal expressions are one in the EBM, so the number of ways to one grows exponentially in
+        // nested conditions. One in which nothing reads, calls a decode, returns or leaves a loop is
+        // walked once. The value: whether the walk resets before_call.
+        std::unordered_map<std::uint64_t, bool> expressions_without_effect;
+        size_t effects = 0;
+        size_t resets = 0;
+
+        void reset_before_call() {
+            before_call.reset();
+            resets++;
+        }
 
         void add_site(ebm::StatementRef ref, ReadProgress progress) {
+            effects++;
             auto id = get_id(ref);
             auto& site = result.sites[id];
             site.progress = join(site.progress, progress);
@@ -1266,6 +1278,22 @@ func {2}(err error) error {{
             if (is_nil(ref)) {
                 return in;
             }
+            if (auto found = expressions_without_effect.find(get_id(ref)); found != expressions_without_effect.end()) {
+                if (found->second) {
+                    reset_before_call();
+                }
+                return in;
+            }
+            const auto effects_before = effects;
+            const auto resets_before = resets;
+            MAYBE(out, walk_expression(ref, in));
+            if (effects == effects_before && out == in) {
+                expressions_without_effect.emplace(get_id(ref), resets != resets_before);
+            }
+            return out;
+        }
+
+        ebmgen::expected<ReadProgress> walk_expression(ebm::ExpressionRef ref, ReadProgress in) {
             ebmgen::MappingTable& mapping = get_visitor(ctx).module_;
             auto expr = mapping.get_expression(ref);
             if (!expr) {
@@ -1287,6 +1315,7 @@ func {2}(err error) error {{
                 return out;
             }
             before_call = out;
+            effects++;
             MAYBE(reads, function_always_reads(from_weak(*callee), *func));
             if (!reads && out != ReadProgress::started) {
                 result.measures_position = true;
@@ -1327,6 +1356,7 @@ func {2}(err error) error {{
         }
 
         ebmgen::expected<ReadProgress> visit_loop(ebm::StatementRef ref, const ebm::LoopStatement& original, ReadProgress in) {
+            effects++;
             ebmgen::MappingTable& mapping = get_visitor(ctx).module_;
             // the count is lost in the lowered form
             const bool at_least_once = original.loop_type == ebm::LoopType::COUNTED && original.collection() && is_positive_literal(*original.collection());
@@ -1398,6 +1428,7 @@ func {2}(err error) error {{
         }
 
         ebmgen::expected<ReadProgress> visit_read(ebm::StatementRef ref, const ebm::IOData& io, ReadProgress in) {
+            effects++;
             auto low = io.lowered_statement();
             if (low && (low->lowering_type == ebm::LoweringIOType::VECTORIZED_IO ||
                         low->lowering_type == ebm::LoweringIOType::STRING_FOR_EACH ||
@@ -1502,7 +1533,8 @@ func {2}(err error) error {{
                     return visit(lows.back().io_statement.id, in);
                 }
                 case ebm::StatementKind::RETURN: {
-                    before_call.reset();
+                    effects++;
+                    reset_before_call();
                     MAYBE(out, visit_expression(*body.value(), in));
                     if (before_call && in != ReadProgress::not_started) {
                         return ebmgen::unexpect_error("a decode function returns the error of another one after reading");
@@ -1515,6 +1547,7 @@ func {2}(err error) error {{
                     add_site(ref, before_call.value_or(in));
                     return ReadProgress::unreachable;
                 case ebm::StatementKind::ERROR_REPORT:
+                    effects++;
                     return ReadProgress::unreachable;
                 case ebm::StatementKind::IF_STATEMENT: {
                     MAYBE(cond_out, visit_expression(body.if_statement()->condition.cond, in));
@@ -1523,7 +1556,7 @@ func {2}(err error) error {{
                     MAYBE(then_out, visit(body.if_statement()->then_block, in));
                     before_call = call;
                     MAYBE(else_out, visit(body.if_statement()->else_block, in));
-                    before_call.reset();
+                    reset_before_call();
                     return join(then_out, else_out);
                 }
                 case ebm::StatementKind::MATCH_STATEMENT:
@@ -1535,6 +1568,7 @@ func {2}(err error) error {{
                     if (loops.empty()) {
                         return ebmgen::unexpect_error("{} outside of a loop", to_string(body.kind));
                     }
+                    effects++;
                     auto& target = body.kind == ebm::StatementKind::BREAK ? loops.back().at_break : loops.back().at_continue;
                     target = join(target, in);
                     return ReadProgress::unreachable;

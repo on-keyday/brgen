@@ -225,9 +225,8 @@ DEFINE_VISITOR(entry_before) {
         }
         MAYBE(vector_cast, vector_cast_of(ctx));
         if (vector_cast != VectorCast::none) {
-            // An array and a vector are both an Array. The cast makes a new value
-            MAYBE(source, ctx.visit(ctx.type_cast_desc.source_expr));
-            return CODE(source.to_writer(), ".dup");
+            // An array and a vector are both an Array (what gets the value copies it if it has to: value_copy_wrapper)
+            return ctx.visit(ctx.type_cast_desc.source_expr);
         }
         MAYBE(target_type, ctx.get(ctx.type));
         // The members of a union field are not converted: the value is the object itself
@@ -235,6 +234,16 @@ DEFINE_VISITOR(entry_before) {
             return ctx.visit(ctx.type_cast_desc.source_expr);
         }
         return pass;
+    };
+
+    // `a = b` of the language gives the same array and the same object another name
+    config.value_sharing = ebmcodegen::util::ValueSharing{.bytes = true, .vector = true, .array = true, .format = true};
+    config.value_copy_wrapper = [](ebmcodegen::util::ValueForm form, ebm::TypeRef /*type*/, std::string value) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        if (form != ebmcodegen::util::ValueForm::nested) {
+            return CODE(ebmcodegen::util::receiver_of(value), ".dup");
+        }
+        return CODE("_bgn_copy(", value, ")");
     };
 
     // Default values
@@ -483,6 +492,17 @@ end
     # a Float drops up to 11 bits of the integer: they are kept as one bit first
     value = (value & ~0x7ff) | 0x800 if value.abs > 1 << 53 && value & 0x7ff != 0
     return _bgn_to_f32(value)
+end
+
+)");
+        }
+        if (ctx.config().copies_nested_value) {
+            w.write_unformatted(R"(# a copy of v, and of all that it holds
+def _bgn_copy(v)
+    return v.map { |e| _bgn_copy(e) } if v.is_a?(Array)
+    r = v.dup
+    v.instance_variables.each { |name| r.instance_variable_set(name, _bgn_copy(v.instance_variable_get(name))) }
+    return r
 end
 
 )");

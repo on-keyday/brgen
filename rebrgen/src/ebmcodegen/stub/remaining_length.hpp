@@ -6,6 +6,7 @@
 #include <ebmgen/mapping.hpp>
 #include <cstdint>
 #include <optional>
+#include <tuple>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
@@ -65,6 +66,16 @@ namespace ebmcodegen::util {
         // loop gives the element a reader of its own)
         bool in_loop = false;
         std::unordered_set<std::uint64_t> active;
+        // Equal expressions and statements are one in the EBM, so the number of ways to one grows
+        // exponentially in nested conditions. Those that have nothing to add are walked once.
+        std::unordered_set<std::uint64_t> expressions_without_use;
+        std::unordered_set<std::uint64_t> statements_without_use;
+        size_t cuts = 0;  // how often the walk stopped at a statement that it is in
+
+        // how much was found so far; nothing was found in between if it is the same
+        auto progress() const {
+            return std::tuple(result.uses.size(), result.all_ranges.size(), cuts);
+        }
 
         ebmgen::expected<void> add_use(std::optional<ebm::StatementRef> io, ebm::StatementRef callee) {
             RemainingLengthUses::Use use{.anchor = anchor, .callee = callee};
@@ -118,10 +129,14 @@ namespace ebmcodegen::util {
             if (is_nil(ref)) {
                 return {};
             }
+            if (expressions_without_use.contains(get_id(ref))) {
+                return {};
+            }
             auto expr = mapping.get_expression(ref);
             if (!expr) {
                 return ebmgen::unexpect_error("expression {} not found", get_id(ref));
             }
+            const auto before = progress();
             if (expr->body.kind == ebm::ExpressionKind::GET_REMAINING_BYTES) {
                 return add_use(*expr->body.io_ref(), {});
             }
@@ -132,7 +147,11 @@ namespace ebmcodegen::util {
                     MAYBE_VOID(added, add_use(std::nullopt, from_weak(*callee)));
                 }
             }
-            return visit_refs(expr->body);
+            MAYBE_VOID(ok, visit_refs(expr->body));
+            if (progress() == before) {
+                expressions_without_use.insert(get_id(ref));
+            }
+            return {};
         }
 
         ebmgen::expected<void> visit_body(ebm::StatementRef ref, const ebm::StatementBody& body) {
@@ -206,15 +225,23 @@ namespace ebmcodegen::util {
             if (is_nil(ref)) {
                 return {};
             }
+            if (statements_without_use.contains(get_id(ref))) {
+                return {};
+            }
             auto stmt = mapping.get_statement(ref);
             if (!stmt) {
                 return ebmgen::unexpect_error("statement {} not found", get_id(ref));
             }
             if (!active.insert(get_id(ref)).second) {
+                cuts++;
                 return {};
             }
+            const auto before = progress();
             MAYBE_VOID(ok, visit_body(ref, stmt->body));
             active.erase(get_id(ref));
+            if (progress() == before) {
+                statements_without_use.insert(get_id(ref));
+            }
             return {};
         }
 

@@ -818,6 +818,12 @@ DEFINE_VISITOR(entry_before) {
             return CODELINE(target.to_writer(), " = Resized(", buffer.name, ", ", buffer.name, "_n);");  // the same array if it is full
         },
     };
+    // `a = b` of the language gives the same array and the same object another name
+    config.value_sharing = ebmcodegen::util::ValueSharing{.bytes = true, .vector = true, .array = true, .format = true};
+    config.value_copy_wrapper = [](ebmcodegen::util::ValueForm /*form*/, ebm::TypeRef /*type*/, std::string value) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        return CODE("BgnCopy(", value, ")");
+    };
     // (a) Property stores route through the setter method (member_access_custom
     // would otherwise render the LHS as a getter call -- not an lvalue).
     // (b) byte[] stores need the value narrowed: scalars render as uint/ulong
@@ -899,6 +905,17 @@ DEFINE_VISITOR(entry_before) {
                 MAYBE(left, render(comparison->left));
                 MAYBE(right, render(comparison->right));
                 return CODE(comparison->equal ? "" : "!", "System.Linq.Enumerable.SequenceEqual(", left.to_writer(), ", ", right.to_writer(), ")");
+            }
+            // An element of a byte[] is a byte, and `byte + byte` is an int, which a uint does not take
+            auto is_byte_element = [&](ebm::ExpressionRef ref) {
+                auto expr = bctx.get(ref);
+                auto type = expr && expr->body.kind == ebm::ExpressionKind::INDEX_ACCESS ? bctx.get(expr->body.type) : nullptr;
+                return type && type->body.kind == ebm::TypeKind::UINT && type->body.size()->value() == 8;
+            };
+            if (bctx.is(ebm::TypeKind::UINT, bctx.type) && is_byte_element(bctx.left) && is_byte_element(bctx.right)) {
+                MAYBE(left, bctx.visit(bctx.left));
+                MAYBE(right, bctx.visit(bctx.right));
+                return CODE("((uint) ", left.to_writer(), " ", to_string(bctx.bop), " ", right.to_writer(), ")");
             }
             return pass;
         }
@@ -1334,6 +1351,25 @@ DEFINE_VISITOR(entry_before) {
                     w.write("static readonly ");
                 }
                 w.writeln(d.to_writer());
+            }
+            if (!pctx.config().value_copies->values.empty() || !pctx.config().value_copies->parameters.empty()) {
+                w.write_unformatted(R"(// a copy of v, and of all that it holds
+static T BgnCopy<T>(T v) {
+    if (v == null || v is string || v.GetType().IsValueType) { return v; }
+    if (v is System.Array a) {
+        var r = (System.Array) a.Clone();
+        if (!a.GetType().GetElementType().IsValueType) {
+            for (int i = 0; i < r.Length; i++) { r.SetValue(BgnCopy(r.GetValue(i)), i); }
+        }
+        return (T) (object) r;
+    }
+    object o = System.Activator.CreateInstance(v.GetType(), true);
+    foreach (var f in v.GetType().GetFields(System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic)) {
+        f.SetValue(o, BgnCopy(f.GetValue(v)));
+    }
+    return (T) o;
+}
+)");
             }
             if (has_float_cast(pctx, ebm::CastType::INT_TO_FLOAT, 32, 64)) {
                 w.write_unformatted(R"(// (float) of a ulong goes through a double, which rounds twice; of a long it does not

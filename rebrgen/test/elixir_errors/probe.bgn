@@ -58,3 +58,24 @@ format Ranges:
     outer :Outer(input = input.subrange(n))
     end :u32
     far :[2]u8(input = input.subrange(2, end + 2))
+
+# an array up to the end of the input, in front of fields: the check of their bytes is made by ebmgen
+format Tail:
+    body :[..]u8
+    last :u16
+
+format TailCount:
+    count :u64
+    body :[..]u8
+    numbers :[count]u16
+    last :u8
+
+format TailRange:
+    n :u8
+    tail :Tail(input = input.subrange(n))
+
+# a run at the end: one more byte can make it a part of the fields before it
+format TailRun:
+    body :[..]u8
+    last :u16
+    zeros :[..]u8(0)

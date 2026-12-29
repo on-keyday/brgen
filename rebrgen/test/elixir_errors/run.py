@@ -47,6 +47,16 @@ CASES = [
     ("Probe.Ranges.decode(<<5, 2, 9, 9, 1, 2, 0, 0, 0, 9, 7, 7>>)", "short_input", "Ranges.far: subrange out of the input: 2 bytes at offset 11, but the input has 12", 11, 1),
     ("Probe.Ranges.decode(<<5, 2, 9, 9, 1, 2, 0, 0, 0, 3, 7, 7>>)", "ok", ""),
     ("Probe.Ranges.encode(%{Probe.Ranges.new() | n: 300})", "value", "Ranges.n: does not fit in 8 bits"),
+    # the fields after an array up to the end; of a count, the elements are the least that is missing
+    ("Probe.Tail.decode(<<1>>)", "short_input", "Tail.body: Input is too short for the fields after the array", 0, 1),
+    ("Probe.Tail.decode(<<1, 2>>)", "ok", ""),
+    ("Probe.TailCount.decode(<<3::64>>)", "short_input", "TailCount.body: Input is too short for the fields after the array", 8, 1),
+    ("Probe.TailCount.decode(<<3::64, 1, 2, 3, 4>>)", "short_input", "TailCount.body: Input is too short for the fields after the array", 8, 2),
+    ("Probe.TailCount.decode(<<-1::64, 1>>)", "short_input", "TailCount.body: Input is too short for the fields after the array", 8, 2**64 - 1),
+    ("Probe.TailCount.decode(<<3::64, 1, 2, 3, 4, 5, 6, 7>>)", "ok", ""),
+    ("Probe.TailRun.decode(<<7, 0>>)", "short_input", "TailRun.body: Input is too short for the fields after the array", 0, 1),
+    ("Probe.TailRun.decode(<<7, 0, 7>>)", "ok", ""),
+    ("Probe.TailRange.decode(<<1, 7, 7>>)", "invalid", "Tail.body: Input is too short for the fields after the array", 1, None),
     ("Probe.U1f385u30b5u30f3u30bf.decode(<<1, 2, 3, 4>>)", "ok", ""),
     ("Probe.U1f385u30b5u30f3u30bf.decode(<<1, 2, 5, 4>>)", "invalid", "🎅サンタ.decode: check failed: 合計() != 9"),
 ]

@@ -395,6 +395,13 @@ DEFINE_VISITOR(entry_before) {
         return Result(v);
     };
 
+    // `a = b` of the language gives the same object another name; an array is copied
+    config.value_sharing = ebmcodegen::util::ValueSharing{.format = true, .constant_parameters = true};
+    config.value_copy_wrapper = [](ebmcodegen::util::ValueForm /*form*/, ebm::TypeRef /*type*/, std::string value) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        return CODE("bgnCopy(", value, ")");
+    };
+    config.parameter_copy_prefix = "var ";
     config.assignment_custom = [](Context_Statement_ASSIGNMENT& ctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         CodeWriter w;
@@ -473,7 +480,7 @@ DEFINE_VISITOR(entry_before) {
     config.struct_definition_start_wrapper = [](Context_Statement_STRUCT_DECL& ctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         CodeWriter w;
-        w.writeln("public final class ", ctx.identifier(), " {");
+        w.writeln("public final class ", ctx.identifier(), ctx.config().value_copies->nested ? ": BgnCopyable {" : " {");
         return w;
     };
 
@@ -481,6 +488,19 @@ DEFINE_VISITOR(entry_before) {
         using namespace CODEGEN_NAMESPACE;
         auto name = ctx.identifier();
         CodeWriter w;
+        if (ctx.config().value_copies->nested) {
+            auto scope = w.indent_scope();
+            w.writeln("fileprivate func bgnCopied() -> Any {");
+            {
+                auto scope = w.indent_scope();
+                w.writeln("let r = ", ctx.identifier(), "()");
+                for (auto& field : ebmcodegen::util::stored_fields(ctx, ctx.struct_decl)) {
+                    w.writeln("r.", ctx.identifier(field), " = bgnCopy(self.", ctx.identifier(field), ")");
+                }
+                w.writeln("return r");
+            }
+            w.writeln("}");
+        }
         {
             auto scope = w.indent_scope();
             w.writeln("public init() {}");
@@ -575,7 +595,11 @@ DEFINE_VISITOR(entry_before) {
                 }
                 auto pname = ctx.identifier(param_ref);
                 MAYBE(v, swift_to_value(ctx, param.param_type, std::string(pname)));
-                inner.writeln("let ", pname, " = ", v);
+                const bool is_stored = ebmcodegen::util::is_copied_parameter(ctx, param_ref);
+                if (is_stored) {
+                    ctx.config().variable_parameters.insert(get_id(param_ref));
+                }
+                inner.writeln(is_stored ? "var " : "let ", pname, " = ", v);
             }
             MAYBE(body, ctx.visit(ctx.func_decl.body));
             inner.write(body.to_writer());
@@ -755,6 +779,21 @@ DEFINE_VISITOR(entry_before) {
         if (!ctx.flags().no_runtime) {
             w.write_unformatted(std::string(swift_runtime));
             w.writeln();
+        }
+        if (ctx.config().value_copies->nested) {
+            w.write_unformatted(R"(fileprivate protocol BgnCopyable: AnyObject {
+    func bgnCopied() -> Any
+}
+
+/// a copy of v, and of all that it holds
+fileprivate func bgnCopy<T>(_ v: T) -> T {
+    if let c = v as? BgnCopyable { return c.bgnCopied() as! T }
+    if let a = v as? [BgnCopyable] { return a.map { $0.bgnCopied() } as! T }
+    if let a = v as? [[Any]] { return a.map { bgnCopy($0) } as! T }
+    return v
+}
+
+)");
         }
         w.write(body);
         return w;

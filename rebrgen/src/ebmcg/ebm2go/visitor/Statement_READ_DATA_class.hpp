@@ -45,6 +45,12 @@
 DEFINE_VISITOR(Statement_READ_DATA) {
     using namespace CODEGEN_NAMESPACE;
     auto& rctx = ctx;
+    // The array is a part of the input of the caller: one that the .bgn changes gets its own memory
+    auto write_own_array = [&](CodeWriter& w, const std::string& target) {
+        if (ebmcodegen::util::is_changed_after_read(rctx, *rctx.config().value_copies, rctx.read_data.target, true)) {
+            w.writeln(target, " = append(", target, "[:0:0], ", target, "...)");
+        }
+    };
     // ADR 0074: an input that ends before the field: what is a Go expression of type string
     auto input_ends = [&](std::string what) {
         ctx.config().imports.insert("fmt");
@@ -381,6 +387,7 @@ DEFINE_VISITOR(Statement_READ_DATA) {
         if (auto dyn_size = rctx.read_data.size.ref(); dyn_size && ctx.is(ebm::ExpressionKind::GET_REMAINING_BYTES, *dyn_size)) {
             // until eof
             w.writeln(target.to_writer(), " = ", io_, "[", offset_ref(io_), ":]");
+            write_own_array(w, target.to_string());
             w.writeln(offset_ref(io_), " += len(", target.to_writer(), ")");
             ebmcodegen::util::append_runtime_offset(rctx, rctx.read_data.io_ref, w, CODE("len(", target.to_writer(), ")"));
         }
@@ -394,6 +401,7 @@ DEFINE_VISITOR(Statement_READ_DATA) {
             };
             if (cand == BytesType::vector) {
                 w.writeln(target.to_writer(), " = ", size_range(size_str));
+                write_own_array(w, target.to_string());
             }
             else if (cand == BytesType::array) {
                 auto array_anno = ctx.get_field<"array_annotation">(rctx.read_data.data_type);

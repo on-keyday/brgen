@@ -21,5 +21,14 @@
 DEFINE_VISITOR(Expression_dispatch_before) {
     using namespace CODEGEN_NAMESPACE;
     /*here to write the hook*/
-    return ctx.config().expression_memoization_config.try_get_memoized(get_id(ctx.in.id));
+    if (!is_copied_here(ctx)) {  // the copy is put around the code of the value after it
+        auto memoized = ctx.config().expression_memoization_config.try_get_memoized(get_id(ctx.in.id));
+        if (ebmcodegen::util::needs_return(memoized)) {
+            return memoized;
+        }
+    }
+    if (!ctx.config().statements_in_progress.empty()) {
+        ctx.config().statements_in_progress.back().depth++;
+    }
+    return pass;
 }

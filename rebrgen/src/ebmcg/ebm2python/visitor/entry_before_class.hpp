@@ -338,6 +338,22 @@ def _bgn_f16_bits(value):
 
 )");
         }
+        if (ctx.config().copies_nested_value) {
+            w.write_unformatted(R"(def _bgn_copy(v):
+    # a copy of v, and of all that it holds
+    if builtins.isinstance(v, bytes):
+        return bytearray(v)
+    if builtins.isinstance(v, (list, tuple)):
+        return [_bgn_copy(e) for e in v]
+    if not builtins.hasattr(v, "__dict__") or builtins.isinstance(v, enum.Enum):
+        return v[:] if builtins.isinstance(v, bytearray) else v
+    r = v.__class__.__new__(v.__class__)
+    for name, e in v.__dict__.items():
+        builtins.setattr(r, name, _bgn_copy(e))
+    return r
+
+)");
+        }
         if (ctx.config().needs_division_helper) {
             w.write_unformatted(R"(def _bgn_div(a, b):
     # toward zero; // rounds down
@@ -459,6 +475,15 @@ def _bgn_read_at(whole, offset, size=None):
         return w;
     };
 
+    // `a = b` of the language gives the same array and the same object another name
+    config.value_sharing = ebmcodegen::util::ValueSharing{.bytes = true, .vector = true, .array = true, .format = true};
+    config.value_copy_wrapper = [](ebmcodegen::util::ValueForm form, ebm::TypeRef /*type*/, std::string value) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        if (form != ebmcodegen::util::ValueForm::nested) {
+            return CODE(form == ebmcodegen::util::ValueForm::bytes ? "bytearray(" : "list(", value, ")");
+        }
+        return CODE("_bgn_copy(", value, ")");
+    };
     config.variable_decl_custom = [](Context_Statement_VARIABLE_DECL& ctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         MAYBE(type, ctx.get(ctx.var_decl.var_type));
@@ -588,6 +613,11 @@ def _bgn_read_at(whole, offset, size=None):
             return CODE(std::format("struct.unpack(\"{}\", struct.pack(\"{}\", {}))[0]", float_bits->to_float ? floating : integer,
                                     float_bits->to_float ? integer : floating, tidy_condition_brace(source.to_string())));
         }
+        MAYBE(vector_cast, vector_cast_of(ctx));
+        if (vector_cast != VectorCast::none) {
+            // An array and a vector have the same type (what gets the value copies it if it has to: value_copy_wrapper)
+            return ctx.visit(ctx.type_cast_desc.source_expr);
+        }
         return pass;
     };
 
@@ -616,8 +646,11 @@ def _bgn_read_at(whole, offset, size=None):
         if (ctx.read_data.lowered_statement()) return pass;
         const bool track_offset = !ctx.read_data.attribute.is_peek();
         CodeWriter w;
+        // read gives bytes, which cannot be changed
+        const bool is_changed = ebmcodegen::util::is_changed_after_read(ctx, *ctx.config().value_copies, ctx.read_data.target, true);
+        const std::string_view open = is_changed ? "bytearray(" : "", close = is_changed ? ")" : "";
         if (auto dyn = ctx.read_data.size.ref(); dyn && ctx.is(ebm::ExpressionKind::GET_REMAINING_BYTES, *dyn)) {
-            w.writeln(target.to_writer(), " = ", io_, ".read()");
+            w.writeln(target.to_writer(), " = ", open, io_, ".read()", close);
             if (track_offset) {
                 ebmcodegen::util::append_runtime_offset(ctx, ctx.read_data.io_ref, w, CODE("builtins.len(", target.to_writer(), ")"));
             }
@@ -625,10 +658,10 @@ def _bgn_read_at(whole, offset, size=None):
         }
         MAYBE(size_str, get_size_str(ctx, ctx.read_data.size));
         if (ctx.read_data.attribute.is_peek()) {
-            w.writeln(target.to_writer(), " = ", io_, ".read(", size_str, ")");
+            w.writeln(target.to_writer(), " = ", open, io_, ".read(", size_str, ")", close);
         }
         else {
-            w.writeln(target.to_writer(), " = _bgn_read_exact(", io_, ", ", size_str, ")");
+            w.writeln(target.to_writer(), " = ", open, "_bgn_read_exact(", io_, ", ", size_str, ")", close);
         }
         if (track_offset) {
             ebmcodegen::util::append_runtime_offset(ctx, ctx.read_data.io_ref, w, size_str);

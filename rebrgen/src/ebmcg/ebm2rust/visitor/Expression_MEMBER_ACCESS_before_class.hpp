@@ -23,7 +23,7 @@
 /*here to write the hook*/
 #include "../codegen.hpp"
 DEFINE_VISITOR(Expression_MEMBER_ACCESS_before) {
-    if (auto copy = ctx.config().value_copies.find(get_id(ctx.item_id)); copy != ctx.config().value_copies.end()) {
+    if (auto copy = ctx.config().holder_copies.find(get_id(ctx.item_id)); copy != ctx.config().holder_copies.end()) {
         return CODE(copy->second);
     }
     MAYBE(member, ctx.get(ctx.member));
@@ -59,7 +59,7 @@ DEFINE_VISITOR(Expression_MEMBER_ACCESS_before) {
     MAYBE(base_type, ctx.get_field<"body.type.instance">(ctx.base));
     MAYBE(base_kind, ctx.get_field<"body.kind">(ctx.base));
     std::string_view as_ref;
-    if (base_type.body.kind == ebm::TypeKind::RECURSIVE_STRUCT && base_kind != ebm::ExpressionKind::SELF && !ctx.config().value_copies.contains(get_id(ctx.base))) {
+    if (base_type.body.kind == ebm::TypeKind::RECURSIVE_STRUCT && base_kind != ebm::ExpressionKind::SELF && !ctx.config().holder_copies.contains(get_id(ctx.base))) {
         bool is_mutable = false;
         if (auto it = ctx.config().recursive_mutable_contexts.find(get_id(ctx.base)); it != ctx.config().recursive_mutable_contexts.end()) {
             is_mutable = it->second;

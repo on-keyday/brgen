@@ -42,20 +42,54 @@ DEFINE_VISITOR(Statement_VARIABLE_DECL_before) {
         return w;
     }
     // Go rejects a local variable that is never used; a .bgn may declare one (a value
-    // computed but not read). Mark such a variable used.
+    // computed but not read, or only stored into). Mark such a variable used.
     if (ctx.var_decl.decl_kind() != ebm::VariableDeclKind::CONSTANT) {
         auto& refs = ctx.config().referenced_statements;
         if (!refs) {
             refs.emplace();
+            std::set<std::uint64_t> used;  // all expressions but `x` of `x = 1`, which does not use x
+            auto add_used = [&](const auto& body, bool is_assignment) {
+                auto walk = [&](auto&& self, const char* name, const auto& value) -> void {
+                    using T = std::decay_t<decltype(value)>;
+                    if constexpr (std::is_same_v<T, ebm::ExpressionRef>) {
+                        auto expr = !is_assignment || std::string_view(name) != "target" ? ctx.get(value) : nullptr;
+                        if (expr) {
+                            used.insert(get_id(expr->id));  // two references can be to one expression
+                        }
+                    }
+                    else if constexpr (std::is_pointer_v<T>) {
+                        if (value) {
+                            self(self, name, *value);
+                        }
+                    }
+                    else if constexpr (requires { value.begin(); value.end(); typename T::value_type; }) {
+                        if constexpr (std::is_class_v<typename T::value_type>) {
+                            for (auto& elem : value) {
+                                self(self, name, elem);
+                            }
+                        }
+                    }
+                    else if constexpr (requires { value.visit(self); }) {
+                        value.visit(self);
+                    }
+                };
+                body.visit(walk);
+            };
+            for (auto& stmt : ctx.module().module().statements) {
+                add_used(stmt.body, stmt.body.kind == ebm::StatementKind::ASSIGNMENT);
+            }
             for (auto& expr : ctx.module().module().expressions) {
-                if (expr.body.kind == ebm::ExpressionKind::IDENTIFIER) {
+                add_used(expr.body, false);
+            }
+            for (auto& expr : ctx.module().module().expressions) {
+                if (expr.body.kind == ebm::ExpressionKind::IDENTIFIER && used.contains(get_id(expr.id))) {
                     if (auto id = expr.body.id()) {
                         refs->insert(get_id(id->id));
                     }
                 }
             }
         }
-        if (!refs->contains(get_id(ctx.item_id))) {
+        if (!ctx.var_decl.is_reference() && !refs->contains(get_id(ctx.item_id))) {
             MAYBE(main, ctx.main_logic());
             CodeWriter w;
             w.write(main.to_writer());

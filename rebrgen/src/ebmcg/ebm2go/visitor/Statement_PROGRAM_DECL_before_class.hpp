@@ -70,6 +70,10 @@ DEFINE_VISITOR(Statement_PROGRAM_DECL_before) {
         ctx.config().imports.insert("errors");
         ctx.config().imports.insert("io");
     }
+    if (ctx.config().copies_nested_value) {
+        ctx.config().imports.insert("reflect");
+        ctx.config().imports.insert("unsafe");
+    }
     w.writeln("package ", final_package_name);
     w.writeln();
     if (ctx.config().imports.size()) {
@@ -85,6 +89,56 @@ DEFINE_VISITOR(Statement_PROGRAM_DECL_before) {
     }
     w.write(main.to_writer());
     w.write_unformatted(error_type_decl);
+    if (ctx.config().copies_nested_value) {
+        w.write_unformatted(R"(
+// brgenCopy returns a copy of value, and of all that it holds.
+func brgenCopy[T any](value T) T {
+	brgenOwn(reflect.ValueOf(&value).Elem())
+	return value
+}
+
+// brgenOwn puts a copy in the place of each slice and pointer in v.
+func brgenOwn(v reflect.Value) {
+	switch v.Kind() {
+	case reflect.Slice:
+		if v.IsNil() {
+			return
+		}
+		elements := reflect.MakeSlice(v.Type(), v.Len(), v.Len())
+		reflect.Copy(elements, v)
+		v.Set(elements)
+		if v.Type().Elem().Kind() > reflect.Complex128 {
+			for i := 0; i < v.Len(); i++ {
+				brgenOwn(v.Index(i))
+			}
+		}
+	case reflect.Array:
+		for i := 0; i < v.Len(); i++ {
+			brgenOwn(v.Index(i))
+		}
+	case reflect.Struct:
+		for i := 0; i < v.NumField(); i++ {
+			field := v.Field(i)
+			brgenOwn(reflect.NewAt(field.Type(), unsafe.Pointer(field.UnsafeAddr())).Elem())
+		}
+	case reflect.Pointer:
+		if !v.IsNil() {
+			target := reflect.New(v.Type().Elem())
+			target.Elem().Set(v.Elem())
+			brgenOwn(target.Elem())
+			v.Set(target)
+		}
+	case reflect.Interface:
+		if !v.IsNil() {
+			held := reflect.New(v.Elem().Type()).Elem()
+			held.Set(v.Elem())
+			brgenOwn(held)
+			v.Set(held)
+		}
+	}
+}
+)");
+    }
     if (needs_f16) {
         w.write_unformatted(R"(
 func brgenF16ToFloat32(half uint16) float32 {

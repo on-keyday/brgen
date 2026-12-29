@@ -93,6 +93,111 @@ namespace ebm2hike {
         config.decl_toplevel.push_back(std::move(w));
         return name;
     }
+
+    // The code of a copy of the value: a call of a function that is declared the first time. `deepcopy` of
+    // hikec takes the start of the buffer for that of the slice (which is not so for a part of the input),
+    // and `copy` is wrong for a part of a slice whose elements are not bytes.
+    ebmgen::expected<std::string> copy_of(auto&& ctx, ebm::TypeRef ref, std::string value) {
+        using namespace CODEGEN_NAMESPACE;
+        auto is_shared = [&](ebm::TypeRef type) {
+            return ebmcodegen::util::is_shared_type(ctx, *ctx.config().value_sharing, type);
+        };
+        if (!is_shared(ref)) {
+            return value;
+        }
+        MAYBE(type, ctx.get(ref));
+        const auto kind = type.body.kind;
+        const bool is_bytes = kind == ebm::TypeKind::VECTOR && ebmcodegen::util::value_form(ctx, ref) == ebmcodegen::util::ValueForm::bytes;
+        if (is_bytes) {
+            ctx.config().use_copy_bytes_helper = true;
+            return "ebmCopyBytes(" + value + ")";
+        }
+        const auto name = std::format("ebmCopy{}", get_id(type.id));
+        if (!ctx.config().copied_types.insert(get_id(type.id)).second) {
+            return name + "(" + value + ")";
+        }
+        MAYBE(type_name, ctx.visit(ref));
+        CodeWriter w;
+        w.writeln("func ", name, "(v ", type_name.to_writer(), ") ", type_name.to_writer(), " {");
+        {
+            auto scope = w.indent_scope();
+            auto copy_fields = [&](ebm::StatementRef decl_ref) -> ebmgen::expected<void> {
+                MAYBE(decl, ctx.template get_field<"struct_decl">(decl_ref));
+                for (auto& field : ebmcodegen::util::stored_fields(ctx, decl)) {
+                    MAYBE(field_type, ctx.template get_field<"field_decl.field_type">(field));
+                    if (is_shared(field_type)) {
+                        auto place = std::format("r.{}", ctx.identifier(field));
+                        MAYBE(copy, copy_of(ctx, field_type, place));
+                        w.writeln(place, " = ", copy);
+                    }
+                }
+                return {};
+            };
+            switch (kind) {
+                case ebm::TypeKind::VECTOR:
+                case ebm::TypeKind::ARRAY: {
+                    const auto element = *type.body.element_type();
+                    if (kind == ebm::TypeKind::VECTOR) {
+                        w.writeln("var r ", type_name.to_writer(), " = make(", type_name.to_writer(), ", len(v))");
+                    }
+                    else {
+                        w.writeln("var r ", type_name.to_writer(), " = v");
+                    }
+                    MAYBE(wrapped, slice_array_type(ctx, ref));
+                    w.writeln("for i := 0; i < len(v); i++ {");
+                    MAYBE(copy, copy_of(ctx, element, wrapped ? "v[i].V" : "v[i]"));
+                    w.indent_writeln(wrapped ? "r[i].V" : "r[i]", " = ", copy);
+                    w.writeln("}");
+                    break;
+                }
+                case ebm::TypeKind::RECURSIVE_STRUCT: {
+                    w.writeln("if v == nil {");
+                    w.indent_writeln("return nil");
+                    w.writeln("}");
+                    const auto decl = from_weak(*type.body.id());
+                    w.writeln("var r ", type_name.to_writer(), " = &", ctx.identifier(decl), "{}");
+                    w.writeln("*r = *v");
+                    MAYBE_VOID(fields, copy_fields(decl));
+                    break;
+                }
+                case ebm::TypeKind::STRUCT: {
+                    w.writeln("var r ", type_name.to_writer(), " = v");
+                    MAYBE_VOID(fields, copy_fields(from_weak(*type.body.id())));
+                    break;
+                }
+                case ebm::TypeKind::STRUCT_UNION: {
+                    w.writeln("var r ", type_name.to_writer(), " = v");
+                    for (auto& member : type.body.struct_union_desc()->variant_desc.members.container) {
+                        MAYBE(member_type, ctx.get(member));
+                        auto place = std::format("r.tmp{}", get_id(from_weak(*member_type.body.id())));
+                        MAYBE(copy, copy_of(ctx, member, place));
+                        if (copy != place) {
+                            w.writeln(place, " = ", copy);
+                        }
+                    }
+                    break;
+                }
+                case ebm::TypeKind::VARIANT: {
+                    w.writeln("var r ", type_name.to_writer(), " = v");
+                    int i = 0;
+                    for (auto& member : type.body.variant_desc()->members.container) {
+                        auto place = std::format("r.V{}", i++);
+                        MAYBE(copy, copy_of(ctx, member, place));
+                        if (copy != place) {
+                            w.writeln(place, " = ", copy);
+                        }
+                    }
+                    break;
+                }
+                default:
+                    return ebmgen::unexpect_error("no copy of a value of type {}", ebm::to_string(kind));
+            }
+            w.writeln("return r");
+        }
+        w.writeln("}");
+        ctx.config().decl_toplevel.push_back(std::move(w));
+        return name + "(" + value + ")";
+    }
 }  // namespace ebm2hike
 
 DEFINE_VISITOR(entry_before) {
@@ -437,6 +542,13 @@ DEFINE_VISITOR(entry_before) {
 
     // === Expressions ===
     // Hike has no ternary; the default visitor's statement form covers the rest.
+    // `a = b` of Hike copies an array and a struct, but not the elements of a slice
+    config.value_sharing = ebmcodegen::util::ValueSharing{.bytes = true, .vector = true, .recursive_format = true};
+    config.value_copy_wrapper = [&](ebmcodegen::util::ValueForm /*form*/, ebm::TypeRef type, std::string value) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        MAYBE(copy, ebm2hike::copy_of(ctx, type, std::move(value)));
+        return CODE(copy);
+    };
     config.append_visitor = [&](Context_Statement_APPEND& actx) -> expected<Result> {
         MAYBE(target, actx.visit(actx.target));
         MAYBE(value, actx.visit(actx.value));
@@ -732,7 +844,10 @@ DEFINE_VISITOR(entry_before) {
             w.writeln("if ", err, " != 0 {");
             w.indent_writeln("return ", err);
             w.writeln("}");
-            w.writeln(target.to_writer(), " = ", tmp);
+            // the array is a part of the input of the caller: one that the .bgn changes gets its own memory
+            const bool is_changed = ebmcodegen::util::is_changed_after_read(rctx, *rctx.config().value_copies, rctx.read_data.target, true);
+            rctx.config().use_copy_bytes_helper = rctx.config().use_copy_bytes_helper || is_changed;
+            w.writeln(target.to_writer(), " = ", is_changed ? "ebmCopyBytes(" : "", tmp, is_changed ? ")" : "");
         }
         else {
             if (stationary) {

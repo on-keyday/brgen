@@ -56,6 +56,16 @@ DEFINE_VISITOR(Statement_PROGRAM_DECL_before) {
         w.write(ebm2hike::float_bits_helpers);
         w.writeln();
     }
+    if (ctx.config().use_copy_bytes_helper) {
+        w.write_unformatted(R"(
+// the bytes of v in memory of its own
+func ebmCopyBytes(v []uint8) []uint8 {
+    var r []uint8 = make([]uint8, len(v))
+    copy(r, v)
+    return r
+}
+)");
+    }
     if (ctx.config().use_length_helper) {
         w.write(ebm2hike::length_helper);
         w.writeln();

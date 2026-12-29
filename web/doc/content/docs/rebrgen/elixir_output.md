@@ -81,7 +81,7 @@ format Message:
 | `offset` | 失敗した読みが始まる位置 (入力の先頭からの byte 数)。値の検査 (`length == 4` など) の失敗と encode では `nil` |
 | `needed` | `:short_input` の時、あと何 byte 要るか。これより少なく足しても、その field は越えられない。足りても、次の field でまた足りなくなる事はある |
 
-分からない時、`path`、`offset`、`needed` は `nil`。`:short_input` でも、入力の終わりまでの配列 (`[..]u8`) の後に field がある format では `offset` と `needed` が `nil` になる事がある (そういう format は入力の終わりで区切るので、続きの届く stream には向かない)。program で分けるのは `kind` でする (ADR 0074):
+分からない時、`path`、`offset`、`needed` は `nil`。入力の終わりまでの配列 (`[..]u8`) の後に field がある format は、入力の終わりで区切るので、続きの届く stream には向かない (足りない時の `offset` は配列の始まり)。program で分けるのは `kind` でする (ADR 0074):
 
 | `kind` | 意味 |
 |---|---|

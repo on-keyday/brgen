@@ -21,9 +21,18 @@
 #include "../codegen.hpp"
 DEFINE_VISITOR(Expression_dispatch_after) {
     using namespace CODEGEN_NAMESPACE;
+    if (!ctx.config().statements_in_progress.empty()) {
+        ctx.config().statements_in_progress.back().depth--;
+    }
     if (!ctx.result.has_value()) {
         return pass;
     }
     ctx.config().expression_memoization_config.try_memoize(get_id(ctx.in.id), ctx.in.body.kind, ctx.result->to_writer());
+    if (is_copied_here(ctx)) {
+        auto& config = ctx.config();
+        const auto form = ebmcodegen::util::value_form(ctx, ctx.in.body.type);
+        config.copies_nested_value = config.copies_nested_value || form == ebmcodegen::util::ValueForm::nested;
+        return config.value_copy_wrapper(form, ctx.in.body.type, ctx.result->to_string());
+    }
     return pass;
 }
