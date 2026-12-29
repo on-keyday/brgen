@@ -40,11 +40,43 @@ namespace CODEGEN_NAMESPACE {
         return std::format("{}.{}.{}", base, mod, ctx.identifier(field_ref));
     }
 
+    // A type that is written as an option
+    template <typename Ctx>
+    bool is_option_type(Ctx& ctx, ebm::TypeRef t) {
+        return ctx.is(ebm::TypeKind::OPTIONAL, t) || ctx.is(ebm::TypeKind::PTR, t);
+    }
+
+    // The type of the value that an option or a pointer holds, or the type itself
+    template <typename Ctx>
+    ebm::TypeRef value_type(Ctx& ctx, ebm::TypeRef t) {
+        if (auto inner = ctx.template get_field<"inner_type">(t); inner && ctx.is(ebm::TypeKind::OPTIONAL, t)) {
+            return *inner;
+        }
+        if (auto inner = ctx.template get_field<"pointee_type">(t); inner && ctx.is(ebm::TypeKind::PTR, t)) {
+            return *inner;
+        }
+        return t;
+    }
+
+    // The value that an option (a pointer, a recursive format, a getter that can give nothing)
+    // holds, where the value is used; a value that is not there is invalid
+    template <typename Ctx>
+    expected<std::string> visit_value(Ctx& ctx, ebm::ExpressionRef ref) {
+        MAYBE(expr, ctx.get(ref));
+        MAYBE(code, ctx.visit(ref));
+        auto t = expr.body.type;
+        if (expr.body.kind != ebm::ExpressionKind::SELF && (ctx.is(ebm::TypeKind::OPTIONAL, t) || ctx.is(ebm::TypeKind::PTR, t) || ctx.is(ebm::TypeKind::RECURSIVE_STRUCT, t))) {
+            return std::format("(Bgn.unwrap \"\" {})", atom(code.to_string()));
+        }
+        return code.to_string();
+    }
+
     // The value of a member of a union field, as the format of the member: the field holds it
     template <typename Ctx>
     expected<std::string> arm_or_value(Ctx& ctx, ebm::ExpressionRef base, ebm::StatementRef member_struct) {
         MAYBE(base_expr, ctx.get(base));
-        MAYBE(base_code, ctx.visit(base));
+        MAYBE(base_code_str, visit_value(ctx, base));
+        Result base_code(std::move(base_code_str));
         if (!ctx.is(ebm::TypeKind::STRUCT_UNION, base_expr.body.type)) {
             return base_code.to_string();
         }

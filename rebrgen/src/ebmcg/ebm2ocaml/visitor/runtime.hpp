@@ -56,6 +56,16 @@ namespace CODEGEN_NAMESPACE {
 
   let remaining (i : input) : int = i.limit - i.pos
 
+  (* the next n bytes of the input, as an input of their own; the input goes past them *)
+  let sub_input (i : input) (n : int) (path : string) : input =
+    need i n path;
+    let sub = { buf = i.buf; pos = i.pos; limit = i.pos + n } in
+    i.pos <- i.pos + n;
+    sub
+
+  let input_of_bytes (b : bytes) : input =
+    { buf = Stdlib.Bytes.to_string b; pos = 0; limit = Stdlib.Bytes.length b }
+
   let read_bytes (i : input) (n : int) (path : string) : bytes =
     need i n path;
     let b = Stdlib.Bytes.create n in
@@ -210,6 +220,43 @@ namespace CODEGEN_NAMESPACE {
 
   let unwrap (path : string) (v : 'a option) : 'a =
     match v with Some v -> v | None -> fail `Invalid path "the value is not there"
+
+  let size_of_u64 (v : int64) : int =
+    if Stdlib.Int64.compare v 0L < 0 || Stdlib.Int64.compare v (Stdlib.Int64.of_int Stdlib.max_int) > 0 then Stdlib.max_int
+    else Stdlib.Int64.to_int v
+  let size_of_i64 (v : int64) : int =
+    if Stdlib.Int64.compare v (Stdlib.Int64.of_int Stdlib.max_int) > 0 then Stdlib.max_int
+    else if Stdlib.Int64.compare v (Stdlib.Int64.of_int Stdlib.min_int) < 0 then Stdlib.min_int
+    else Stdlib.Int64.to_int v
+
+  (* the nearest f32 (ADR 0058); a finite value that becomes infinite fails *)
+  let to_f32 (x : float) : float =
+    let r = Stdlib.Int32.float_of_bits (Stdlib.Int32.bits_of_float x) in
+    if Stdlib.Float.is_finite x && not (Stdlib.Float.is_finite r) then
+      fail `Invalid "" (Stdlib.Printf.sprintf "%h is out of the range of f32" x)
+    else r
+
+  let float_out (x : float) (what : string) : 'a =
+    fail `Invalid "" (Stdlib.Printf.sprintf "%h is not a value of %s" x what)
+
+  (* a float as an integer of n bits (n <= 63), toward 0 *)
+  let float_to_int (unsigned : bool) (n : int) (x : float) : int =
+    let t = Stdlib.Float.trunc x in
+    let lo = if unsigned then 0.0 else -. (Stdlib.Float.ldexp 1.0 (n - 1)) in
+    let hi = if unsigned then Stdlib.Float.ldexp 1.0 n else Stdlib.Float.ldexp 1.0 (n - 1) in
+    if Stdlib.Float.is_nan t || t < lo || t >= hi then float_out x (Stdlib.Printf.sprintf "%c%d" (if unsigned then 'u' else 'i') n)
+    else Stdlib.int_of_float t
+
+  let float_to_i64 (x : float) : int64 =
+    let t = Stdlib.Float.trunc x in
+    if Stdlib.Float.is_nan t || t < -9223372036854775808.0 || t >= 9223372036854775808.0 then float_out x "i64"
+    else Stdlib.Int64.of_float t
+
+  let float_to_u64 (x : float) : int64 =
+    let t = Stdlib.Float.trunc x in
+    if Stdlib.Float.is_nan t || t < 0.0 || t >= 18446744073709551616.0 then float_out x "u64"
+    else if t >= 9223372036854775808.0 then Stdlib.Int64.add (Stdlib.Int64.of_float (t -. 9223372036854775808.0)) Stdlib.Int64.min_int
+    else Stdlib.Int64.of_float t
 
   let within (f : unit -> 'a) : 'a =
     match f () with

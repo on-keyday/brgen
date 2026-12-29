@@ -73,7 +73,7 @@ namespace CODEGEN_NAMESPACE {
                     call += " " + std::string(ctx.identifier(param));
                 }
                 call = "(" + call + ")";
-                if (ctx.is(ebm::TypeKind::OPTIONAL, getter->return_type) && !ctx.is(ebm::TypeKind::OPTIONAL, ctx.type)) {
+                if (is_option_type(ctx, getter->return_type) && !is_option_type(ctx, ctx.type)) {
                     MAYBE(path, error_path(ctx, getter_ref));
                     call = std::format("(Bgn.unwrap {} {})", ocaml_string_literal(path), call);
                 }
@@ -81,7 +81,14 @@ namespace CODEGEN_NAMESPACE {
             }
             if (auto field = ctx.template get_field<"field_decl">(ref); field && !is_nil(field->parent_struct)) {
                 MAYBE(base, arm_or_value(ctx, ctx.base, from_weak(field->parent_struct)));
-                return Result(field_of(ctx, base, ref));
+                // (the field as its expression is typed)
+                MAYBE(from_num, num_of(ctx, field->field_type));
+                MAYBE(to_num, num_of(ctx, ctx.type));
+                auto v = field_of(ctx, base, ref);
+                if ((from_num == Num::int_ || from_num == Num::int64) && (to_num == Num::int_ || to_num == Num::int64)) {
+                    v = convert_num(from_num, to_num, v);
+                }
+                return Result(std::move(v));
             }
             return pass;
         };
@@ -95,6 +102,8 @@ namespace CODEGEN_NAMESPACE {
             MAYBE(callee, ctx.get(ctx.call_desc.callee));
             std::string fn;
             std::string args;
+            ebm::TypeRef return_type{};
+            ebm::StatementRef fn_ref{};
             if (callee.body.kind == ebm::ExpressionKind::MEMBER_ACCESS) {
                 MAYBE(member, callee.body.member());
                 auto func = ctx.template get_field<"body.id.instance">(member);
@@ -102,14 +111,18 @@ namespace CODEGEN_NAMESPACE {
                     return unexpect_error("ebm2ocaml: a call of a member that is not a function");
                 }
                 fn = function_value_name(ctx, func->id);
+                fn_ref = func->id;
                 auto fd = func->body.func_decl();
+                if (fd) {
+                    return_type = fd->return_type;
+                }
                 if (fd && !is_nil(fd->parent_format)) {
                     MAYBE(base_ref, callee.body.base());
                     MAYBE(base_expr, ctx.get(base_ref));
                     MAYBE(base, ctx.visit(base_ref));
                     auto b = base.to_string();
                     // a format that a pointer or an option holds
-                    if (ctx.is(ebm::TypeKind::PTR, base_expr.body.type) || ctx.is(ebm::TypeKind::OPTIONAL, base_expr.body.type)) {
+                    if (base_expr.body.kind != ebm::ExpressionKind::SELF && (ctx.is(ebm::TypeKind::PTR, base_expr.body.type) || ctx.is(ebm::TypeKind::OPTIONAL, base_expr.body.type) || ctx.is(ebm::TypeKind::RECURSIVE_STRUCT, base_expr.body.type))) {
                         MAYBE(path, error_path(ctx, func->id));
                         b = std::format("Bgn.unwrap {} {}", ocaml_string_literal(path), atom(b));
                     }
@@ -123,6 +136,8 @@ namespace CODEGEN_NAMESPACE {
                     return unexpect_error("ebm2ocaml: a call of a name that is not a function");
                 }
                 fn = function_value_name(ctx, from_weak(id));
+                fn_ref = from_weak(id);
+                return_type = func->return_type;
                 if (!is_nil(func->parent_format)) {
                     args += " this";
                 }
@@ -137,7 +152,21 @@ namespace CODEGEN_NAMESPACE {
             if (args.empty()) {
                 args = " ()";
             }
-            return Result("(" + fn + args + ")");
+            auto call = "(" + fn + args + ")";
+            // a getter that can give nothing, where a value is needed
+            if (!is_nil(return_type) && is_option_type(ctx, return_type) && !is_option_type(ctx, ctx.type)) {
+                MAYBE(path, error_path(ctx, fn_ref));
+                call = std::format("(Bgn.unwrap {} {})", ocaml_string_literal(path), call);
+            }
+            // the integer that the function gives, as the call is typed
+            else if (!is_nil(return_type)) {
+                MAYBE(from_num, num_of(ctx, return_type));
+                MAYBE(to_num, num_of(ctx, ctx.type));
+                if ((from_num == Num::int_ || from_num == Num::int64) && (to_num == Num::int_ || to_num == Num::int64)) {
+                    call = convert_num(from_num, to_num, call);
+                }
+            }
+            return Result(std::move(call));
         };
 
         config.binary_op_custom = [](Context_Expression_BINARY_OP& ctx) -> expected<Result> {
@@ -150,6 +179,19 @@ namespace CODEGEN_NAMESPACE {
             MAYBE(right, ctx.visit(ctx.right));
             auto l = left.to_string();
             auto r = right.to_string();
+            // a getter that can give nothing, compared with a value: the value that is there
+            {
+                const bool lo = is_option_type(ctx, left_expr.body.type);
+                const bool ro = is_option_type(ctx, right_expr.body.type);
+                if (lo != ro) {
+                    auto& side = lo ? l : r;
+                    auto opt_type = lo ? left_expr.body.type : right_expr.body.type;
+                    side = std::format("(Bgn.unwrap \"\" {})", atom(side));
+                    auto inner = value_type(ctx, opt_type);
+                    MAYBE(inner_num, num_of(ctx, inner));
+                    (lo ? num : right_num) = inner_num;
+                }
+            }
             // the two sides of an operator other than a shift are held the same way
             const bool shift = ctx.bop == ebm::BinaryOp::left_shift || ctx.bop == ebm::BinaryOp::right_shift;
             const auto is_int = [](Num n) { return n == Num::int_ || n == Num::int64; };
@@ -305,16 +347,34 @@ namespace CODEGEN_NAMESPACE {
             return unexpect_error("ebm2ocaml: the operator {} of these types is not supported", to_string(ctx.bop));
         };
 
+        // a size known when it is generated is a literal of the type of the expression
+        config.sizeof_custom = [](Context_Expression_SIZEOF& ctx) -> expected<Result> {
+            using namespace CODEGEN_NAMESPACE;
+            MAYBE(size, get_size_str(ctx, ctx.sizeof_desc.size));
+            MAYBE(num, num_of(ctx, ctx.type));
+            auto text = size.to_string();
+            if (!text.empty() && std::all_of(text.begin(), text.end(), [](unsigned char c) { return std::isdigit(c); })) {
+                return Result(int_literal(num, text, false));
+            }
+            return Result(convert_num(Num::int_, num, atom(text)));
+        };
+
         config.unary_op_custom = [](Context_Expression_UNARY_OP& ctx) -> expected<Result> {
             using namespace CODEGEN_NAMESPACE;
             MAYBE(operand, ctx.visit(ctx.operand));
-            MAYBE(num, num_of_expr(ctx, ctx.operand));
+            MAYBE(operand_num, num_of_expr(ctx, ctx.operand));
+            MAYBE(result_num, num_of(ctx, ctx.type));
+            auto num = operand_num;
             auto v = operand.to_string();
+            if ((operand_num == Num::int_ || operand_num == Num::int64) && (result_num == Num::int_ || result_num == Num::int64)) {
+                v = convert_num(operand_num, result_num, v);
+                num = result_num;
+            }
             switch (ctx.uop) {
                 case ebm::UnaryOp::minus_sign:
                     if (num == Num::float_) return Result(std::format("(-. {})", v));
                     if (num == Num::int64) return Result(std::format("(Stdlib.Int64.neg {})", v));
-                    return Result(std::format("(~- {})", v));
+                    return Result(std::format("(- {})", v));
                 case ebm::UnaryOp::logical_not:
                     return Result(std::format("(not {})", v));
                 case ebm::UnaryOp::bit_not:
@@ -342,11 +402,13 @@ namespace CODEGEN_NAMESPACE {
             };
             MAYBE(to_ref, held(ctx.type));
             MAYBE(from_ref, held(ctx.type_cast_desc.from_type));
-            if (get_id(to_ref) == get_id(from_ref)) {
-                return ctx.visit(ctx.type_cast_desc.source_expr);
-            }
+            // (the type of the source is the one of its value, where it is not from_type)
             MAYBE(to_num, num_of(ctx, to_ref));
-            MAYBE(from_num, num_of(ctx, from_ref));
+            MAYBE(from_num, num_of_expr(ctx, ctx.type_cast_desc.source_expr));
+            if (get_id(to_ref) == get_id(from_ref)) {
+                MAYBE(same, ctx.visit(ctx.type_cast_desc.source_expr));
+                return Result(convert_num(from_num, to_num, same.to_string()));
+            }
             MAYBE(extension, sign_extension_of_cast(ctx));
             if (extension) {
                 MAYBE(source, ctx.visit(extension->source));
@@ -374,6 +436,12 @@ namespace CODEGEN_NAMESPACE {
             auto src = source.to_string();
             if (is_integer(to_kind) && is_integer(from_kind)) {
                 auto v = convert_num(from_num, to_num, src);
+                // a size (a length, a count, an index) of an Int64 that int does not hold is the
+                // largest int, or the smallest: then the input is too short for it, or it is negative
+                if (to_kind == ebm::TypeKind::USIZE && from_num == Num::int64 && to_num == Num::int_) {
+                    MAYBE(source_unsigned, is_unsigned_type(ctx, from_ref));
+                    v = std::format("({} {})", source_unsigned ? "Bgn.size_of_u64" : "Bgn.size_of_i64", atom(src));
+                }
                 // uN of a wider integer or of a negative one is its low N bits
                 MAYBE(to_bits, int_bits(ctx, to_ref));
                 MAYBE(from_bits, int_bits(ctx, from_ref));
@@ -391,13 +459,47 @@ namespace CODEGEN_NAMESPACE {
             if (to_kind == ebm::TypeKind::BOOL && is_integer(from_kind)) {
                 return Result(std::format("({} <> {})", src, int_literal(from_num, "0", false)));
             }
+            // the bits of a float, and a float of bits (ADR 0058)
+            if (ctx.type_cast_desc.cast_kind == ebm::CastType::INT_TO_FLOAT_BIT || ctx.type_cast_desc.cast_kind == ebm::CastType::FLOAT_TO_INT_BIT) {
+                const bool to_float = ctx.type_cast_desc.cast_kind == ebm::CastType::INT_TO_FLOAT_BIT;
+                MAYBE(bits, int_bits(ctx, to_float ? to_ref : from_ref));
+                if (bits == 32) {
+                    if (to_float) {
+                        return Result(std::format("(Stdlib.Int32.float_of_bits (Stdlib.Int32.of_int {}))", atom(convert_num(from_num, Num::int_, src))));
+                    }
+                    return Result(convert_num(Num::int_, to_num, std::format("((Stdlib.Int32.to_int (Stdlib.Int32.bits_of_float {})) land 0xffffffff)", atom(src))));
+                }
+                if (bits == 64) {
+                    if (to_float) {
+                        return Result(std::format("(Stdlib.Int64.float_of_bits {})", atom(convert_num(from_num, Num::int64, src))));
+                    }
+                    return Result(convert_num(Num::int64, to_num, std::format("(Stdlib.Int64.bits_of_float {})", atom(src))));
+                }
+                return unexpect_error("ebm2ocaml: the bits of a float of {} bits are not supported", bits);
+            }
             if (to_kind == ebm::TypeKind::FLOAT && from_kind == ebm::TypeKind::FLOAT) {
                 MAYBE(to_bits, int_bits(ctx, to_ref));
                 if (to_bits == 32) {
-                    // rounded to the nearest f32
-                    return Result(std::format("(Stdlib.Int32.float_of_bits (Stdlib.Int32.bits_of_float {}))", atom(src)));
+                    // rounded to the nearest f32; a finite value that becomes infinite fails
+                    return Result(std::format("(Bgn.to_f32 {})", atom(src)));
+                }
+                if (to_bits != 64) {
+                    return unexpect_error("ebm2ocaml: a float of {} bits is not supported", to_bits);
                 }
                 return Result(src);
+            }
+            if (is_integer(to_kind) && from_kind == ebm::TypeKind::FLOAT) {
+                // toward 0; NaN and a value out of the range fail (ADR 0058)
+                MAYBE(to_bits, int_bits(ctx, to_ref));
+                MAYBE(to_unsigned, is_unsigned_type(ctx, to_ref));
+                if (to_bits == 0) {
+                    to_bits = 63;  // usize
+                    to_unsigned = true;
+                }
+                if (to_num == Num::int64) {
+                    return Result(std::format("(Bgn.{} {})", to_unsigned ? "float_to_u64" : "float_to_i64", atom(src)));
+                }
+                return Result(std::format("(Bgn.float_to_int {} {} {})", to_unsigned ? "true" : "false", to_bits, atom(src)));
             }
             if (to_kind == ebm::TypeKind::FLOAT && is_integer(from_kind)) {
                 MAYBE(to_bits, int_bits(ctx, to_ref));
@@ -410,7 +512,7 @@ namespace CODEGEN_NAMESPACE {
                     v = std::format("(Stdlib.float_of_int {})", atom(src));
                 }
                 if (to_bits == 32) {
-                    return Result(std::format("(Stdlib.Int32.float_of_bits (Stdlib.Int32.bits_of_float {}))", v));
+                    return Result(std::format("(Bgn.to_f32 {})", v));
                 }
                 return Result(v);
             }
@@ -428,11 +530,12 @@ namespace CODEGEN_NAMESPACE {
         config.index_access_custom = [](Context_Expression_INDEX_ACCESS& ctx) -> expected<Result> {
             using namespace CODEGEN_NAMESPACE;
             MAYBE(base_expr, ctx.get(ctx.base));
-            MAYBE(base, ctx.visit(ctx.base));
+            MAYBE(base_str, visit_value(ctx, ctx.base));
+            Result base(std::move(base_str));
             MAYBE(index, ctx.visit(ctx.index));
             MAYBE(index_num, num_of_expr(ctx, ctx.index));
             auto i = convert_num(index_num, Num::int_, atom(index.to_string()));
-            if (is_bytes_type(ctx, base_expr.body.type)) {
+            if (is_bytes_type(ctx, value_type(ctx, base_expr.body.type))) {
                 return Result(std::format("(Bgn.byte_at {} {})", base.to_string(), i));
             }
             return Result(std::format("(Bgn.at {} {})", base.to_string(), i));
@@ -441,11 +544,13 @@ namespace CODEGEN_NAMESPACE {
         config.array_size_visitor = [](Context_Expression_ARRAY_SIZE& ctx) -> expected<Result> {
             using namespace CODEGEN_NAMESPACE;
             MAYBE(array_expr, ctx.get(ctx.array_expr));
-            MAYBE(array, ctx.visit(ctx.array_expr));
-            if (is_bytes_type(ctx, array_expr.body.type)) {
-                return Result(std::format("(Stdlib.Bytes.length {})", array.to_string()));
+            MAYBE(array_str, visit_value(ctx, ctx.array_expr));
+            Result array(std::move(array_str));
+            MAYBE(num, num_of(ctx, ctx.type));
+            if (is_bytes_type(ctx, value_type(ctx, array_expr.body.type))) {
+                return Result(convert_num(Num::int_, num, std::format("(Stdlib.Bytes.length {})", array.to_string())));
             }
-            return Result(std::format("(Stdlib.Array.length {})", array.to_string()));
+            return Result(convert_num(Num::int_, num, std::format("(Stdlib.Array.length {})", array.to_string())));
         };
 
         config.conditional_visitor = [](Context_Expression_CONDITIONAL& ctx) -> expected<Result> {

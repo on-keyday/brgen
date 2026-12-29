@@ -92,6 +92,14 @@ namespace CODEGEN_NAMESPACE {
         }
     }
 
+    // ADR 0039: the bytes that are read or written move the offset of the RuntimeState, where it counts them
+    template <typename Ctx>
+    void count_offset(Ctx& ctx, ebm::StatementRef io, CodeWriter& w, std::string_view count) {
+        if (has_absolute_offset(ctx, io)) {
+            w.writeln("runtime_state.Bgn_t.RuntimeState.offset <- runtime_state.Bgn_t.RuntimeState.offset + ", atom(std::string(count)), ";");
+        }
+    }
+
     // The path of an error of a union field (ADR 0074)
     template <typename Ctx>
     expected<std::string> union_path(Ctx& ctx, ebm::TypeRef union_ref) {
@@ -363,6 +371,76 @@ namespace CODEGEN_NAMESPACE {
             return Result(std::move(assign));
         };
 
+        // a range of the input or the output that a field has: the input is a view of the bytes of
+        // the parent, and an input that ends inside of it is invalid; the output is a buffer that
+        // is added to the parent when it has the length
+        config.sub_byte_range_wrapper = [](Context_Statement_SUB_BYTE_RANGE& ctx, std::string io_, std::string parent_io_, Result length_str, Result do_io, bool track_offset) -> expected<Result> {
+            using namespace CODEGEN_NAMESPACE;
+            MAYBE(length_ref, ctx.sub_byte_range.length());
+            MAYBE(length_num, num_of_expr(ctx, length_ref));
+            auto length = convert_num(length_num, Num::int_, atom(length_str.to_string()));
+            auto path = ocaml_string_literal(subrange_field_name(ctx, ctx.sub_byte_range));
+            const auto offset = "runtime_state.Bgn_t.RuntimeState.offset";
+            CodeWriter w;
+            const auto len_name = io_ + "_len";
+            w.writeln("let ", len_name, " : int = ", length, " in");
+            if (ctx.sub_byte_range.stream_type == ebm::StreamType::INPUT) {
+                w.writeln("let ", io_, " : Bgn.input = Bgn.sub_input ", parent_io_, " ", len_name, " ", path, " in");
+                if (track_offset) {
+                    w.writeln("let ", io_, "_start : int = ", offset, " in");
+                }
+                w.writeln("Bgn.within (fun () ->");
+                {
+                    auto scope = w.indent_scope();
+                    w.write(do_io.to_writer());
+                    w.writeln("());");
+                }
+                if (track_offset) {
+                    w.writeln(offset, " <- ", io_, "_start + ", len_name, ";");
+                }
+                return w;
+            }
+            w.writeln("let ", io_, " : Bgn.output = Stdlib.Buffer.create 16 in");
+            w.writeln("begin");
+            {
+                auto scope = w.indent_scope();
+                w.write(do_io.to_writer());
+                w.writeln("()");
+            }
+            w.writeln("end;");
+            w.writeln("if Stdlib.Buffer.length ", io_, " <> ", len_name, " then Bgn.throw `Value ", path,
+                      " (Stdlib.Printf.sprintf \"the length is %d, but %d bytes are written\" ", len_name, " (Stdlib.Buffer.length ", io_, "));");
+            w.writeln("Stdlib.Buffer.add_buffer ", parent_io_, " ", io_, ";");
+            return w;
+        };
+        // `x :T(input = data)` (ADR 0070): a field read from the bytes of another one, or written into them
+        config.sub_byte_range_bytes_wrapper = [](Context_Statement_SUB_BYTE_RANGE& ctx, std::string io_, Result bytes, Result do_io) -> expected<Result> {
+            using namespace CODEGEN_NAMESPACE;
+            CodeWriter w;
+            if (ctx.sub_byte_range.stream_type == ebm::StreamType::INPUT) {
+                w.writeln("let ", io_, " : Bgn.input = Bgn.input_of_bytes ", atom(bytes.to_string()), " in");
+                w.writeln("Bgn.within (fun () ->");
+                {
+                    auto scope = w.indent_scope();
+                    w.write(do_io.to_writer());
+                    w.writeln("());");
+                }
+                return w;
+            }
+            MAYBE(bytes_ref, ctx.sub_byte_range.expression());
+            w.writeln("let ", io_, " : Bgn.output = Stdlib.Buffer.create 16 in");
+            w.writeln("begin");
+            {
+                auto scope = w.indent_scope();
+                w.write(do_io.to_writer());
+                w.writeln("()");
+            }
+            w.writeln("end;");
+            MAYBE(assign, ocaml_assign(ctx, bytes_ref, "(Stdlib.Buffer.to_bytes " + io_ + ")"));
+            w.write(assign);
+            return w;
+        };
+
         config.loop_statement_custom = [](Context_Statement_LOOP_STATEMENT& ctx) -> expected<Result> {
             using namespace CODEGEN_NAMESPACE;
             auto& loop = ctx.loop;
@@ -505,6 +583,8 @@ namespace CODEGEN_NAMESPACE {
             MAYBE(path, io_path(ctx, ctx.read_data.field));
             auto value = scalar_read(*io, num, ctx.identifier(ctx.read_data.io_ref), path);
             MAYBE(assign, ocaml_assign(ctx, ctx.read_data.target, value));
+            MAYBE(count, get_size_str(ctx, ctx.read_data.size));
+            count_offset(ctx, ctx.read_data.io_ref, assign, count.to_string());
             return Result(std::move(assign));
         };
 
@@ -521,8 +601,20 @@ namespace CODEGEN_NAMESPACE {
                 size = "(" + size_str.to_string() + ")";
             }
             const char* fn = ctx.read_data.attribute.is_peek() ? "Bgn.peek_bytes" : "Bgn.read_bytes";
+            CodeWriter w;
+            const bool counted = has_absolute_offset(ctx, ctx.read_data.io_ref) && !ctx.read_data.attribute.is_peek();
+            if (counted) {
+                // (the size can depend on the offset)
+                const auto name = io_ + "_count";
+                w.writeln("let ", name, " : int = ", size, " in");
+                size = name;
+            }
             MAYBE(assign, ocaml_assign(ctx, ctx.read_data.target, std::format("({} {} {} {})", fn, io_, size, path)));
-            return Result(std::move(assign));
+            w.write(assign);
+            if (counted) {
+                count_offset(ctx, ctx.read_data.io_ref, w, size);
+            }
+            return Result(std::move(w));
         };
 
         config.write_data_custom = [](Context_Statement_WRITE_DATA& ctx) -> expected<Result> {
@@ -534,7 +626,11 @@ namespace CODEGEN_NAMESPACE {
             MAYBE(target_expr, ctx.get(ctx.write_data.target));
             MAYBE(num, num_of(ctx, target_expr.body.type));
             MAYBE(target, ctx.visit(ctx.write_data.target));
-            return CODELINE(scalar_write(*io, num, ctx.identifier(ctx.write_data.io_ref), "(" + target.to_string() + ")"));
+            CodeWriter w;
+            w.writeln(scalar_write(*io, num, ctx.identifier(ctx.write_data.io_ref), "(" + target.to_string() + ")"));
+            MAYBE(count, get_size_str(ctx, ctx.write_data.size));
+            count_offset(ctx, ctx.write_data.io_ref, w, count.to_string());
+            return Result(std::move(w));
         };
 
         config.write_data_bytes_io_wrapper = [](Context_Statement_WRITE_DATA& ctx, BytesType, Result target, std::string io_) -> expected<Result> {
@@ -542,7 +638,12 @@ namespace CODEGEN_NAMESPACE {
             if (ctx.write_data.lowered_statement()) return pass;
             MAYBE(path, io_path(ctx, ctx.write_data.field));
             MAYBE(size_str, get_size_str(ctx, ctx.write_data.size));
-            return CODELINE("Bgn.write_bytes ", io_, " ", atom(target.to_string()), " (", size_str, ") ", path, ";");
+            CodeWriter w;
+            const auto name = io_ + "_count";
+            w.writeln("let ", name, " : int = ", size_str, " in");
+            w.writeln("Bgn.write_bytes ", io_, " ", atom(target.to_string()), " ", name, " ", path, ";");
+            count_offset(ctx, ctx.write_data.io_ref, w, name);
+            return Result(std::move(w));
         };
     }
 
