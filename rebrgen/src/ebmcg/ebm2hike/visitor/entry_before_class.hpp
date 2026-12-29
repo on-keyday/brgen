@@ -628,6 +628,31 @@ DEFINE_VISITOR(entry_before) {
         w.writeln("}");
         return w;
     };
+    // `x :T(input = data)` (ADR 0070). A fixed-size array is reached as arr[:].
+    config.sub_byte_range_bytes_wrapper = [&](Context_Statement_SUB_BYTE_RANGE& sctx, std::string io_, Result bytes, Result do_io) -> expected<Result> {
+        auto store = io_ + "Storage";
+        CodeWriter w;
+        w.writeln("{");
+        {
+            auto scope = w.indent_scope();
+            if (sctx.sub_byte_range.stream_type == ebm::StreamType::INPUT) {
+                MAYBE(bytes_ref, sctx.sub_byte_range.expression());
+                MAYBE(bytes_expr, sctx.get(bytes_ref));
+                const bool fixed = sctx.is(ebm::TypeKind::ARRAY, bytes_expr.body.type);
+                w.writeln("var ", store, " ebmDecoder = ebmNewDecoder(", bytes.to_writer(), fixed ? "[:]" : "", ")");
+                w.writeln("var ", io_, " *ebmDecoder = &", store);
+                w.write(do_io.to_writer());
+            }
+            else {
+                w.writeln("var ", store, " ebmEncoder = ebmNewEncoder()");
+                w.writeln("var ", io_, " *ebmEncoder = &", store);
+                w.write(do_io.to_writer());
+                w.writeln(bytes.to_writer(), " = ebmEncoderBytes(", io_, ")");
+            }
+        }
+        w.writeln("}");
+        return w;
+    };
     config.sub_byte_range_wrapper = [&](Context_Statement_SUB_BYTE_RANGE& sctx, std::string io_, std::string parent_io_, Result length_str, Result do_io, bool track_offset) -> expected<Result> {
         auto store = io_ + "Storage";
         auto len_var = io_ + "Len";
