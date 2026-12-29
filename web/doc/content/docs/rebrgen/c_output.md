@@ -367,6 +367,13 @@ static uint8_t* take_payload(Frame* frame, FreeFunctionInput* free_input, size_t
   両方渡すと `dinput` を使う。使う方の handler(`reserve`、decode の append は `append`)が NULL なら、何も確保せずに失敗する
   (両方 NULL なら知らせる先も無い)。写しも append もしない `fn` の形は変わらない。
 - `<format>_free()` は写しをする `fn` を呼ばない(`a == f()` の検査は飛ばす)。
+- 写しを持つ変数と field は、別の値を代入される時に前の値を解放する。そこで C では、解放される値を共有する物も写しになり、
+  写しを持つ変数への代入は(宣言も、どの分岐の代入も)写しになる。2 つが 1 つの memory を解放する事は無い。
+- 写しや append をする `fn` の呼び出しは、その式の文の前で行う。`&&`、`||`、`? :` の評価されない側と、前の条件が成り立った
+  `elif` の条件では呼ばない(`if` の中で呼ぶ)。loop の条件で呼ぶと生成時の error になる(loop の中で変数に取って `break` する)。
+- format の変数(`x := d` の後で `x` を変える)が写しを持つ encode と decode は、その変数を `struct <関数名>_owned` に持つ。
+  `<関数名>` はそれを作って本体 `static int <関数名>_owning(...)` を呼び、失敗しても(入力が途中で終わっても)写しを解放する。
+  呼ぶ側から見た形は変わらない。
 
 ## encode の例
 
