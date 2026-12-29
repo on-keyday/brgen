@@ -9,6 +9,7 @@
 #include <optional>
 #include <set>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 // `a = b` copies an array and a format. In many languages it only makes a second name of the
@@ -356,8 +357,15 @@ namespace ebmcodegen::util {
             }
         }
 
-        void add_expression(Node& node, ebm::ExpressionRef ref, std::set<Id>& seen) {
-            if (is_nil(ref) || !seen.insert(get_id(ref)).second) {
+        // the expressions of a statement that were walked
+        struct Seen {
+            std::set<Id> with_statements;
+            std::set<Id> without_statements;
+            bool statements = true;  // whether the statements in an expression get nodes
+        };
+
+        void add_expression(Node& node, ebm::ExpressionRef ref, Seen& seen) {
+            if (is_nil(ref) || !(seen.statements ? seen.with_statements : seen.without_statements).insert(get_id(ref)).second) {
                 return;
             }
             auto expr = ctx.get(ref);
@@ -375,17 +383,28 @@ namespace ebmcodegen::util {
                     called(node, id, *receiver);
                 }
             }
+            if (auto lowered = expr->body.lowered_expr(); lowered && !is_nil(lowered->id) && expr->body.kind == ebm::ExpressionKind::CONDITIONAL) {
+                // The `if` that it is lowered to has the same values in it. With nodes for the statements
+                // of both, each `x ? a : b` in another one would double their number.
+                const bool outer = std::exchange(seen.statements, false);
+                add_expression(node, *expr->body.condition(), seen);
+                add_expression(node, *expr->body.then(), seen);
+                add_expression(node, *expr->body.else_(), seen);
+                seen.statements = outer;
+                add_expression(node, lowered->id, seen);
+                return;
+            }
             add_body(node, expr->body, seen);
         }
 
-        void add_body(Node& node, const auto& body, std::set<Id>& seen) {
+        void add_body(Node& node, const auto& body, Seen& seen) {
             auto walk = [&](auto&& self, const char* name, const auto& value) -> void {
                 using T = std::decay_t<decltype(value)>;
                 if constexpr (std::is_same_v<T, ebm::ExpressionRef>) {
                     add_expression(node, value, seen);
                 }
                 else if constexpr (std::is_same_v<T, ebm::StatementRef>) {
-                    if (std::string_view(name) != "io_ref" && !is_nil(value)) {
+                    if (seen.statements && std::string_view(name) != "io_ref" && !is_nil(value)) {
                         add_statement(node, value);
                     }
                 }
@@ -425,7 +444,7 @@ namespace ebmcodegen::util {
             node.ref = stmt->id;
             node.stmt = stmt;
             node.parent = &parent;
-            std::set<Id> seen;
+            Seen seen;
             add_body(node, stmt->body, seen);
             switch (stmt->body.kind) {
                 case ebm::StatementKind::ASSIGNMENT:
@@ -451,7 +470,7 @@ namespace ebmcodegen::util {
             root->stmt = ctx.get(func.body);
             if (root->stmt) {
                 root->ref = root->stmt->id;
-                std::set<Id> seen;
+                Seen seen;
                 add_body(*root, root->stmt->body, seen);
             }
             return root;
