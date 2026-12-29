@@ -75,6 +75,8 @@ def main():
         accessor_skip = "turned off (UNICTEST_ACCESSOR=0)"
     elif OPTION_SET_NAME != "std-io":
         accessor_skip = f"option set {OPTION_SET_NAME} (std-io only)"
+    elif accessor_structs is None and os.environ.get("UNICTEST_RUNNER_NAME", "").startswith("nast2"):
+        accessor_skip = "a nast generator writes no accessor list"  # not a failure of the `calls`
     elif accessor_structs is None:
         accessor_skip = "no accessor list in the test info"
     elif accessor_entry is None:

@@ -72,6 +72,7 @@ accessor の確認は、同じ入力でゲッターとセッターを呼ぶ。�
 - `calls` の無い入力は、今までどおり。
 - 結果は同じ行の `calls=<通った数>/<数>` に出し、通らなかった物があれば `fail` にする。
 - 通らなかった物があれば、**その入力は失敗になる** (harness の終了 code は 50、`UNICTEST_ERROR: accessor-calls: <理由>`)。写しの確認と違い、`calls` は期待値を手で書いた試験だから。
+  - nast のバックエンド (`nast2go`。harness は `ebm2go` の物) は accessor の一覧を出さないので、`calls` は呼ばず、`skipped` になる。`ebm2go` で一覧が無い時は失敗のまま。
   - 呼べなかった時も失敗にする: accessor の code が compile できない、process が途中で止まった、accessor の一覧が無い。
   - 選んで飛ばす時は失敗にしない: `UNICTEST_ACCESSOR=0`、std-io でない option set、compiler が Rattle の時。
 
