@@ -23,4 +23,22 @@ namespace ebm2zig {
         }
         return false;
     }
+
+    // The reader of a subrange, over the FixedBufferStream([]const u8) with the name `stream`
+    std::string range_reader(auto&& ctx, const std::string& stream) {
+        switch (ebmcodegen::util::range_end(ctx, ctx.sub_byte_range)) {
+            case ebmcodegen::util::RangeEnd::fixed:
+                ctx.config().use_range_reader = true;
+                return std::format("BrgenRangeReader{{ .context = &{} }}", stream);
+            case ebmcodegen::util::RangeEnd::end_of_parent:
+                if (ebmcodegen::util::reads_fixed_range(ctx)) {
+                    ctx.config().use_range_reader = true;
+                    return std::format("brgen_reader_as({}, &{})", ctx.identifier(ctx.sub_byte_range.parent_io_ref), stream);
+                }
+                break;
+            case ebmcodegen::util::RangeEnd::end_of_input:
+                break;
+        }
+        return stream + ".reader()";
+    }
 }  // namespace ebm2zig

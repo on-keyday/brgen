@@ -1144,8 +1144,8 @@ DEFINE_VISITOR(entry_before) {
             }
             w.writeln("const sub_buf = try runtime_state.whole_input.copyAt(allocator, sub_offset, ", length ? "sub_len" : "null", ");");
             w.writeln("defer allocator.free(sub_buf);");
-            w.writeln("var sub_stream = std.io.fixedBufferStream(sub_buf);");
-            w.writeln("var ", io_, " = sub_stream.reader();");
+            w.writeln("var sub_stream = std.io.fixedBufferStream(@as([]const u8, sub_buf));");
+            w.writeln("var ", io_, " = ", range_reader(ctx, "sub_stream"), ";");
             w.writeln("_ = &", io_, ";");
             w.writeln("const _rs_start = runtime_state.offset;");
             w.writeln("runtime_state.offset = sub_offset;");
@@ -1168,7 +1168,7 @@ DEFINE_VISITOR(entry_before) {
                 const bool fixed = sctx.is(ebm::TypeKind::ARRAY, bytes_expr.body.type);
                 w.writeln("const ", io_, "_src: []const u8 = ", bytes.to_writer(), fixed ? "[0..]" : ".items", ";");
                 w.writeln("var ", io_, "_stream = std.io.fixedBufferStream(", io_, "_src);");
-                w.writeln("var ", io_, " = ", io_, "_stream.reader();");
+                w.writeln("var ", io_, " = ", range_reader(sctx, io_ + "_stream"), ";");
                 w.writeln("_ = &", io_, ";");
                 w.write(do_io.to_writer());
             }
@@ -1197,8 +1197,8 @@ DEFINE_VISITOR(entry_before) {
                 w.writeln("var sub_buf: std.ArrayListUnmanaged(u8) = .{};");
                 w.writeln("defer sub_buf.deinit(", alloc_name, ");");
                 w.writeln("try brgen_read_list(", parent_io_, ", &sub_buf, ", alloc_name, ", sub_len);");
-                w.writeln("var sub_stream = std.io.fixedBufferStream(sub_buf.items);");
-                w.writeln("var ", io_, " = sub_stream.reader();");
+                w.writeln("var sub_stream = std.io.fixedBufferStream(@as([]const u8, sub_buf.items));");
+                w.writeln("var ", io_, " = ", range_reader(sctx, "sub_stream"), ";");
                 w.writeln("_ = &", io_, ";");
                 if (track_offset) {
                     w.writeln("const _rs_start = runtime_state.offset;");

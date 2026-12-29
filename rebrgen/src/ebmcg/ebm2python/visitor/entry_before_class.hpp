@@ -313,7 +313,8 @@ DEFINE_VISITOR(entry_before) {
         }
         w.writeln();
         // read() of a stream returns what is left if that is less
-        w.write_unformatted(R"(def _bgn_read_exact(stream, size):
+        // one text: write_unformatted takes the indentation that all lines share away
+        std::string helpers = R"(def _bgn_read_exact(stream, size):
     # A size from the input can be larger than the memory, or than what read takes
     limit = 1 << 24
     data = stream.read(min(size, limit)) if size >= 0 else b""
@@ -325,9 +326,28 @@ DEFINE_VISITOR(entry_before) {
             rest -= builtins.len(parts[-1])
         data = b"".join(parts)
     if builtins.len(data) != size:
-        raise EOFError(f"unexpected EOF: need {size} bytes but got {builtins.len(data)}")
+)";
+        ctx.config().has_fixed_range = reads_fixed_range(ctx);
+        if (ctx.config().has_fixed_range) {
+            helpers += R"(        raise _bgn_shortage(stream, f"need {size} bytes but got {builtins.len(data)}")
     return data
-)");
+
+class _BgnRange(io.BytesIO):
+    """The bytes of a range whose end is known."""
+
+def _bgn_shortage(stream, message):
+    # EOFError: more input can help. In a range with too few bytes it does not.
+    if isinstance(stream, _BgnRange):
+        return Exception(f"the range ends early: {message}")
+    return EOFError(f"unexpected EOF: {message}")
+)";
+        }
+        else {
+            helpers += R"(        raise EOFError(f"unexpected EOF: need {size} bytes but got {builtins.len(data)}")
+    return data
+)";
+        }
+        w.write_unformatted(helpers);
         w.writeln();
         CodeWriter body;
         for (auto& stmt_ref : ctx.block.container) {
@@ -551,7 +571,7 @@ def _bgn_read_at(whole, offset, size=None):
         using namespace CODEGEN_NAMESPACE;
         CodeWriter w;
         const std::string start = io_ + "_start";
-        w.write(io_, " = io.BytesIO(_bgn_read_at(runtime_state.whole_input, int(", offset.to_writer(), ")");
+        w.write(io_, " = ", range_reader(ctx), "(_bgn_read_at(runtime_state.whole_input, int(", offset.to_writer(), ")");
         if (length) {
             w.write(", int(", length->to_writer(), ")");
         }
@@ -566,7 +586,7 @@ def _bgn_read_at(whole, offset, size=None):
         using namespace CODEGEN_NAMESPACE;
         CodeWriter w;
         if (ctx.sub_byte_range.stream_type == ebm::StreamType::INPUT) {
-            w.writeln(io_, " = io.BytesIO(_bgn_read_exact(", parent_io_, ", ", length_str.to_writer(), "))");
+            w.writeln(io_, " = ", range_reader(ctx), "(_bgn_read_exact(", parent_io_, ", ", length_str.to_writer(), "))");
         }
         else {
             w.writeln(io_, " = io.BytesIO()");
@@ -590,7 +610,7 @@ def _bgn_read_at(whole, offset, size=None):
         using namespace CODEGEN_NAMESPACE;
         CodeWriter w;
         if (ctx.sub_byte_range.stream_type == ebm::StreamType::INPUT) {
-            w.writeln(io_, " = io.BytesIO(builtins.bytes(", bytes.to_writer(), "))");
+            w.writeln(io_, " = ", range_reader(ctx), "(builtins.bytes(", bytes.to_writer(), "))");
             w.write(do_io.to_writer());
         }
         else {
@@ -702,7 +722,12 @@ def _bgn_read_at(whole, offset, size=None):
             // returns, so a wrapper around the stream does not outlive it.
             ctx.config().needs_peek_reader = true;
             w.writeln("if builtins.len(", target.to_writer(), ") < ", size_str, ":");
-            w.indent_writeln("raise EOFError(\"the input ends in front of a terminator\")");
+            if (ctx.config().has_fixed_range) {
+                w.indent_writeln("raise _bgn_shortage(", io_, ", \"no terminator\")");
+            }
+            else {
+                w.indent_writeln("raise EOFError(\"the input ends in front of a terminator\")");
+            }
             w.writeln("if ", io_, ".seekable():");
             w.indent_writeln(io_, ".seek(-builtins.len(", target.to_writer(), "), 1)");
             w.writeln("else:");

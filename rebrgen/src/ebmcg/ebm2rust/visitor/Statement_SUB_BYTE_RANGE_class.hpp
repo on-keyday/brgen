@@ -56,7 +56,7 @@ DEFINE_VISITOR(Statement_SUB_BYTE_RANGE) {
             }
             w.writeln("let mut ", off, "_base: usize = 0;");
             w.writeln("let ", off, ": &mut usize = &mut ", off, "_base;");
-            w.write(do_io.to_writer());
+            ebm2rust::write_range_io(ctx, w, ctx.sub_byte_range, do_io.to_writer(), false);
             return w;
         }
         if (!ctx.flags().use_async) {
@@ -64,7 +64,7 @@ DEFINE_VISITOR(Statement_SUB_BYTE_RANGE) {
         }
         if (input) {
             w.writeln("let mut ", io, " = std::io::Cursor::new((", bytes.to_writer(), ").to_vec());");
-            w.write(do_io.to_writer());
+            ebm2rust::write_range_io(ctx, w, ctx.sub_byte_range, do_io.to_writer(), ctx.flags().use_async);
         }
         else {
             w.writeln("let mut ", io, " = std::io::Cursor::new(Vec::new());");
@@ -106,7 +106,7 @@ DEFINE_VISITOR(Statement_SUB_BYTE_RANGE) {
         }
         w.writeln("let ", io, "_rs_start = runtime_state.offset;");
         w.writeln("runtime_state.offset = ", io, "_at as usize;");
-        w.write(do_io.to_writer());
+        ebm2rust::write_range_io(ctx, w, ctx.sub_byte_range, do_io.to_writer(), !direct && ctx.flags().use_async);
         w.writeln("runtime_state.offset = ", io, "_rs_start;");
         auto& flags = ctx.config().function_markers[get_id(ctx.config().current_function)];
         if (!direct && has_flag(flags, ebm2rust::FunctionFlags::HasFillBuf)) {
@@ -163,7 +163,7 @@ DEFINE_VISITOR(Statement_SUB_BYTE_RANGE) {
 
         begin_offset_window();
         MAYBE(do_io, ctx.visit(ctx.sub_byte_range.io_statement));
-        w.write(do_io.to_writer());
+        ebm2rust::write_range_io(ctx, w, ctx.sub_byte_range, do_io.to_writer(), false);
         end_offset_window();
         return w;
     }
@@ -190,7 +190,7 @@ DEFINE_VISITOR(Statement_SUB_BYTE_RANGE) {
         w.writeln("let mut ", io_, " = std::io::Cursor::new(Vec::new());");
     }
     begin_offset_window();
-    w.write(do_io.to_writer());
+    ebm2rust::write_range_io(ctx, w, ctx.sub_byte_range, do_io.to_writer(), ctx.flags().use_async);
     end_offset_window();
     if (ctx.sub_byte_range.stream_type == ebm::StreamType::OUTPUT) {
         w.writeln("if (", length_str.to_writer(), " as usize) != ", io_, ".get_ref().len() {");

@@ -9,3 +9,21 @@
 
 #include <escape/escape.h>
 #include "ebmcodegen/stub/remaining_length.hpp"
+
+namespace ebm2ruby {
+    // The class of the stream of a subrange that is read
+    std::string range_reader(auto&& ctx) {
+        switch (ebmcodegen::util::range_end(ctx, ctx.sub_byte_range)) {
+            case ebmcodegen::util::RangeEnd::fixed:
+                return "BgnRange";
+            case ebmcodegen::util::RangeEnd::end_of_parent:
+                if (ctx.config().has_fixed_range) {
+                    return std::format("({}.is_a?(BgnRange) ? BgnRange : StringIO)", ctx.identifier(ctx.sub_byte_range.parent_io_ref));
+                }
+                break;
+            case ebmcodegen::util::RangeEnd::end_of_input:
+                break;
+        }
+        return "StringIO";
+    }
+}  // namespace ebm2ruby

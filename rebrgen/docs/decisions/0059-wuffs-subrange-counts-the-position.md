@@ -86,3 +86,12 @@ if args.src.position() <> win_start ~sat+ win_n { return "#error" }
 - **io_limit + `=?` (std/png の形)**: limit を確実に守れる。しかし子の呼び出しを全部「limit の中で `=?`、外で yield、残りを数え直す」形に作り直す必要がある。しかも同じ関数の中で byte を読む loop (`prefix :[..]u8(...)` のような物) は、中で yield するので、この形にできない。
 - **subrange を使う decode を生成時の error にする**: results に出ない input が 40 件以上増える (bgp 10、tls_record 18、length_subrange 9、bson 2、subrange_align 1 と、tcp_segment などの一部)。
 - **`mark()` / `count_since()` で数える**: buffer の先頭からの差なので、compact をまたぐと壊れる (上記)。
+
+## 改訂: 読む前に window の残りを見る (2026-12-29)
+
+上では「越えて読むのを、読む前には止められない」とした。成功か失敗かは正しいが、window の外の byte が
+届くまで `$short read` で中断し、届いてから失敗していた。stream の利用者は、来ない byte を待ち続ける。
+
+window の中では、読む前に「window の残り >= 読む byte 数」を見て、足りなければ `#validation failed` を返す
+(`ebm2wuffs::write_window_room`)。範囲を読む形式の decode だけに生成する。window の終わりの検査は残す。
+`#validation failed` は、byte の不足 (`$short read`) と区別できる。詳しい決まりは ADR 0074。

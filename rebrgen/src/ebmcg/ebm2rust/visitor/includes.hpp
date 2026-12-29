@@ -673,4 +673,24 @@ impl<T: std::io::BufRead + std::io::Seek + ?Sized> BrgenBufReadSeek for T {}
         }
         return std::format("{}{}", ctx.config().variant_prefix, get_id(variant));
     }
+
+    // What is read inside of a subrange. A read past the end of a range that is known is wrong data
+    // and not a short input: brgen_range_error changes the errors that come out of it (ADR 0074).
+    // Rust has no reader that could do so: async and the slices of decode_direct have none.
+    void write_range_io(auto&& ctx, ebmcodegen::util::CodeWriter& w, const ebm::SubByteRange& range, const ebmcodegen::util::CodeWriter& do_io, bool is_async) {
+        const auto end = range.stream_type == ebm::StreamType::INPUT ? ebmcodegen::util::range_end(ctx, range) : ebmcodegen::util::RangeEnd::end_of_parent;
+        const bool mark = end == ebmcodegen::util::RangeEnd::end_of_input && ebmcodegen::util::reads_fixed_range(ctx);
+        if (end != ebmcodegen::util::RangeEnd::fixed && !mark) {
+            w.write(do_io);
+            return;
+        }
+        w.writeln("let _range: Result<(), Error> = ", is_async ? "async {" : "(|| {");
+        {
+            auto scope = w.indent_scope();
+            w.write(do_io);
+            w.writeln("Ok(())");
+        }
+        w.writeln(is_async ? "}.await;" : "})();");
+        w.writeln("_range.map_err(", mark ? "brgen_whole_input_error" : "brgen_range_error", ")?;");
+    }
 }  // namespace ebm2rust

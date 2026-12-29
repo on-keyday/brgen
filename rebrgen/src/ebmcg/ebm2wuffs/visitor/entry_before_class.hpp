@@ -425,6 +425,30 @@ namespace ebm2wuffs {
         return {};
     }
 
+    // In front of a read of `size` bytes. In a window, bytes past its end are not waited for: the
+    // window is known, so more input does not make the data right (ADR 0074). Without this the read
+    // took bytes of what follows, or suspended with `$short read` until they came, and failed after.
+    inline void write_window_room(auto&& ctx, auto& w, const IoWindow& io, const std::string& size) {
+        if (io.kind == IoWindow::Kind::none || !ebmcodegen::util::reads_fixed_range(ctx)) {
+            return;
+        }
+        auto check = [&](std::string_view end) {
+            w.writeln("if (", end, " ~sat- ", io.reader, ".position()) < ", size, " {");
+            w.writeln("    return \"#validation failed\"");
+            w.writeln("}");
+        };
+        if (io.kind == IoWindow::Kind::local) {
+            check(io.end);
+            return;
+        }
+        w.writeln("if this.ebm2wuffs_win_end1 > 0 {");
+        {
+            auto scope = w.indent_scope();
+            check("(this.ebm2wuffs_win_end1 ~sat- 1)");
+        }
+        w.writeln("}");
+    }
+
     // `ebm_nleft = <the length of a vector>`. Wuffs has no conditional expression,
     // and the length is visited where no statement writer is available, so a
     // conditional length (`[c ? a : b]u8`, possibly nested or under casts) is
@@ -3598,6 +3622,7 @@ DEFINE_VISITOR(entry_before) {
         auto lbl = "ebmstok" + std::to_string(get_id(rctx.item_id));
         CodeWriter w;
         w.write(std::move(pre));
+        ebm2wuffs::write_window_room(rctx, w, io, nbytes);
         w.writeln(target.to_writer(), " = ", io_, ".read_u",
                   std::to_string(ns->first), ns->second, "?()");
         w.writeln("while.", lbl, " true {");
@@ -3657,6 +3682,7 @@ DEFINE_VISITOR(entry_before) {
                 return w;
             }
             auto n_str = std::to_string(n);
+            ebm2wuffs::write_window_room(rctx, w, io, n_str);
             w.writeln("while ", reader, ".length() < ", n_str, ", post ", reader, ".length() >= ", n_str, ", {");
             w.writeln("    yield? base.\"$short read\"");
             w.writeln("}");
@@ -3688,6 +3714,7 @@ DEFINE_VISITOR(entry_before) {
                 // decode error. Each branch states the facts the prover needs for its
                 // token length.
                 MAYBE_VOID(len_ok, ebm2wuffs::assign_vector_length(rctx, w, *len_ref));
+                ebm2wuffs::write_window_room(rctx, w, io, "ebm_nleft");
             }
             else {
                 // No length (`[..]u8`): the rest of the input, or of its window.
@@ -3735,6 +3762,7 @@ DEFINE_VISITOR(entry_before) {
             w.writeln("ebm_asize = ((", sz, ") as base.u32)");
             sz = "ebm_asize";
         }
+        ebm2wuffs::write_window_room(rctx, w, io, std::format("(({}) as base.u64)", sz));
         w.writeln("while ", reader, ".length() < ((", sz, ") as base.u64), post ", reader,
                   ".length() >= ((", sz, ") as base.u64), {");
         w.writeln("    yield? base.\"$short read\"");
@@ -4413,7 +4441,7 @@ DEFINE_VISITOR(entry_before) {
         auto check_fits = [&](const IoWindow& outer) {
             write_remaining(w, outer, "ebm_rem");
             w.writeln("if ", io.end, " > ebm_rem {");
-            w.writeln("    return \"#error\"");
+            w.writeln("    return \"#validation failed\"");
             w.writeln("}");
         };
         if (parent.kind == IoWindow::Kind::local) {

@@ -101,7 +101,7 @@ DEFINE_VISITOR(Statement_PROGRAM_DECL_before) {
         return CODE(callee_w.to_writer(), "(", args, ")");
     };
 
-    config.program_decl_start_wrapper = [](Context_Statement_PROGRAM_DECL&) -> expected<Result> {
+    config.program_decl_start_wrapper = [](Context_Statement_PROGRAM_DECL& pctx) -> expected<Result> {
         CodeWriter w;
         w.write_unformatted(R"(#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Error {
@@ -162,6 +162,30 @@ fn brgen_index(index: usize, length: usize) -> Result<usize, Error> {
 }
 
 )");
+        if (reads_fixed_range(pctx)) {
+            w.write_unformatted(R"(// An error from inside of a range whose end is known. Too few bytes there is wrong data: more
+// input does not help, as it can after EndOfInput. "subrange" is the end of the whole input,
+// for the data that is found by its offset.
+fn brgen_range_error(e: Error) -> Error {
+    match e {
+        Error::EndOfInput(field, needed, left) if field != "subrange" => Error::ArrayLengthMismatch(field, needed, left),
+        e => e,
+    }
+}
+
+)");
+            if (reads_at_offset(pctx)) {
+                w.write_unformatted(R"(#[allow(dead_code)]
+fn brgen_whole_input_error(e: Error) -> Error {
+    match e {
+        Error::EndOfInput(_, needed, left) => Error::EndOfInput("subrange", needed, left),
+        e => e,
+    }
+}
+
+)");
+            }
+        }
         return w;
     };
 
