@@ -27,6 +27,8 @@ std::vector<std::pair<std::string, std::string>> tables;
 std::unordered_map<std::uint64_t, std::set<std::string>> names_of_function;
 std::set<std::string> local_names;
 std::unordered_set<std::uint64_t> global_variables;
+// other declarations of a constant in global_variables, which are not written
+std::unordered_set<std::uint64_t> copies_of_constants;
 // the functions of Kernel that a function of the same name in the module would hide
 std::unordered_set<std::string> kernel_functions;
 std::string root_module;

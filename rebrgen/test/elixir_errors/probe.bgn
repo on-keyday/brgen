@@ -15,3 +15,14 @@ format Pair:
 format Range:
     n :u8
     p :Pair(input = input.subrange(n))
+
+# a field without a name, and a constant whose value is an if
+LIMIT ::= if config.endian.big == config.endian.big:
+    4
+else:
+    8
+
+format Magic:
+    :"ab"
+    n :u8
+    n <= LIMIT

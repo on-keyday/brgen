@@ -395,19 +395,22 @@ DEFINE_VISITOR(entry_before) {
         config.current_module = config.root_module;
         for (auto& stmt : ctx.module().module().statements) {
             auto var = stmt.body.var_decl();
-            if (!var || !config.global_variables.contains(get_id(stmt.id))) {
+            if (!var || !config.global_variables.contains(get_id(stmt.id)) || config.copies_of_constants.contains(get_id(stmt.id))) {
                 continue;
             }
-            Body body;
-            MAYBE(code, in_new_body(ctx, [&](Body& out) -> expected<void> {
-                      if (is_nil(var->initial_value)) {
-                          MAYBE(value, default_value(ctx, var->var_type));
+            // the initial value can have statements of its own: `V ::= if n < 10: ...`
+            const auto what = std::format("the value of {}", ctx.identifier(stmt.id));
+            MAYBE(code, check_changes(ctx, {}, what, [&] {
+                      return in_new_body(ctx, [&](Body& out) -> expected<void> {
+                          if (is_nil(var->initial_value)) {
+                              MAYBE(value, default_value(ctx, var->var_type));
+                              out.value = Expr(std::move(value));
+                              return {};
+                          }
+                          MAYBE(value, visit_as(ctx, var->initial_value, var->var_type));
                           out.value = Expr(std::move(value));
                           return {};
-                      }
-                      MAYBE(value, visit_as(ctx, var->initial_value, var->var_type));
-                      out.value = Expr(std::move(value));
-                      return {};
+                      });
                   }));
             root += std::format("def {}() do\n{}\nend\n\n", ctx.identifier(stmt.id), code::indent(code::render(std::move(code)).text));
         }

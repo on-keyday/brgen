@@ -37,6 +37,10 @@ CASES = [
     # the range is not there yet; it is there and too short for Pair
     ("Probe.Range.decode(<<4, 0, 1, 0>>)", "short_input", "Range.p: input ends: the range needs 4 bytes, 3 left"),
     ("Probe.Range.decode(<<3, 0, 1, 0>>)", "invalid", "Pair.r: input ends: 2 bytes needed, 1 left"),
+    # the path of a field without a name is its format
+    ("Probe.Magic.decode(<<?a>>)", "short_input", "Magic: input ends: 2 bytes needed, 1 left"),
+    ("Probe.Magic.decode(<<\"ac\", 1>>)", "invalid", "Magic: Assertion failed"),
+    ("Probe.Magic.decode(<<\"ab\", 5>>)", "invalid", "Magic.n: check failed: n <= LIMIT"),
 ]
 
 

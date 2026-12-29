@@ -268,6 +268,37 @@ namespace CODEGEN_NAMESPACE {
                 module.directly_map_statement_identifier(stmt.id, unique_name(used_in({}), given ? elixir_variable(given->body.data) : "value"));
             }
         }
+        // A constant whose value has statements (`V ::= if ...`) can have declarations of its own for
+        // encode and decode that are in no function and not in the program: they are the constant.
+        std::unordered_set<std::uint64_t> in_function;
+        std::unordered_map<std::uint64_t, std::vector<ebm::StatementRef>> constants;
+        for (auto& stmt : module.module().statements) {
+            if (auto decl = stmt.body.func_decl(); decl && !is_nil(decl->body)) {
+                for (auto& declared : config.flow->declarations_in(decl->body)) {
+                    MAYBE(declaration, ctx.get(declared));
+                    in_function.insert(get_id(declaration.id));
+                }
+            }
+            if (auto var = stmt.body.var_decl(); var && !is_nil(var->name) && config.global_variables.contains(get_id(stmt.id))) {
+                constants[get_id(var->name)].push_back(stmt.id);
+            }
+        }
+        for (auto& stmt : module.module().statements) {
+            auto var = stmt.body.var_decl();
+            if (!var || is_nil(var->name) || in_function.contains(get_id(stmt.id)) || config.global_variables.contains(get_id(stmt.id))) {
+                continue;
+            }
+            auto constant = constants.find(get_id(var->name));
+            if (constant == constants.end()) {
+                continue;
+            }
+            if (constant->second.size() != 1) {
+                return unexpect_error("ebm2elixir: {} can be one of several constants of this name", ctx.identifier(stmt.id));
+            }
+            module.directly_map_statement_identifier(stmt.id, std::string(ctx.identifier(constant->second.front())));
+            config.global_variables.insert(get_id(stmt.id));
+            config.copies_of_constants.insert(get_id(stmt.id));
+        }
 
         for (auto& stmt : module.module().statements) {
             if (auto decl = stmt.body.func_decl(); decl && !is_nil(decl->body)) {
