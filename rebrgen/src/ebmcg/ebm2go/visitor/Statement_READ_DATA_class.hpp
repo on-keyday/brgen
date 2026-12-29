@@ -50,6 +50,15 @@ DEFINE_VISITOR(Statement_READ_DATA) {
         ctx.config().imports.insert("fmt");
         return go_new_error(rctx, GoErrorArgs{.kind = short_input_kind(), .path = go_io_path(rctx, from_weak(rctx.read_data.field)), .what = std::move(what)});
     };
+    // "input ends: N byte(s) needed, M left": cast (int, int64 or "") is put around a size that is
+    // not a number; left is a Go expression
+    auto read_short = [&](std::string_view cast, const std::string& size, const std::string& left) {
+        auto count = go_byte_count(size);
+        if (!count.args.empty() && !cast.empty()) {
+            count = go_byte_count(std::format("{}({})", cast, size));
+        }
+        return std::format("fmt.Sprintf(\"input ends: {} needed, %d left\", {}{})", count.format, count.args, left);
+    };
     if (auto low = rctx.read_data.lowered_statement()) {
         // STRING_FOR_EACH: a string-literal field is read and then compared with
         // its constant by the lowered block; the bytes path below would only copy it.
@@ -85,7 +94,7 @@ DEFINE_VISITOR(Statement_READ_DATA) {
                 MAYBE(layer_str, get_identifier_layer_str(rctx, from_weak(rctx.read_data.field)));
                 ctx.config().imports.insert("errors");
                 w.writeln("if len(", io_, ") - ", offset_ref(io_), " < ", size_str, " {");
-                w.indent_writeln("return ", input_ends(std::format("fmt.Sprintf(\"input ends: %d bytes needed, %d left\", int({}), len({}) - {})", go_text(size_str), io_, offset_ref(io_))));
+                w.indent_writeln("return ", input_ends(read_short("int", go_text(size_str), std::format("len({}) - {}", io_, offset_ref(io_)))));
                 w.writeln("}");
                 w.writeln(target.to_writer(), " = ", io_, "[", offset_ref(io_), ":", offset_ref(io_), "+", size_str, "]");
                 return w;
@@ -142,7 +151,7 @@ DEFINE_VISITOR(Statement_READ_DATA) {
         MAYBE(layer_str, get_identifier_layer_str(rctx, from_weak(rctx.read_data.field)));
         ctx.config().imports.insert("errors");
         w.writeln("if len(", io_, ") - ", offset_ref(io_), " < ", std::to_string(size), " {");
-        w.indent_writeln("return ", input_ends(std::format("fmt.Sprintf(\"input ends: %d bytes needed, %d left\", {}, len({}) - {})", size, io_, offset_ref(io_))));
+        w.indent_writeln("return ", input_ends(read_short("", std::to_string(size), std::format("len({}) - {}", io_, offset_ref(io_)))));
         w.writeln("}");
         w.writeln(target.to_writer(), " = ", io_, "[", offset_ref(io_), ":", offset_ref(io_), "+", std::to_string(size), "]");
         return w;
@@ -311,7 +320,7 @@ DEFINE_VISITOR(Statement_READ_DATA) {
                     if (ctx.config().io_strategy.is_bytes_io()) {
                         w.writeln("if ", io_, ".Len() < ", size_str, " {");
                         ctx.config().imports.insert("fmt");
-                        w.indent_writeln("return ", input_ends(std::format("fmt.Sprintf(\"input ends: %d bytes needed, %d left\", int64({}), {}.Len())", go_text(size_str), io_)));
+                        w.indent_writeln("return ", input_ends(read_short("int64", go_text(size_str), std::format("{}.Len()", io_))));
                         w.writeln("}");
                         MAYBE(read, read_full(true));
                         w.write(read);
@@ -333,7 +342,7 @@ DEFINE_VISITOR(Statement_READ_DATA) {
                             w.write(err_return);
                             w.writeln("if (endOffset - current) < int64(", size_str, ") {");
                             ctx.config().imports.insert("fmt");
-                            w.indent_writeln("return ", input_ends(std::format("fmt.Sprintf(\"input ends: %d bytes needed, %d left\", int64({}), endOffset - current)", go_text(size_str))));
+                            w.indent_writeln("return ", input_ends(read_short("int64", go_text(size_str), "endOffset - current")));
                             w.writeln("}");
                             MAYBE(read, read_full(true));
                             w.write(read);
@@ -377,7 +386,7 @@ DEFINE_VISITOR(Statement_READ_DATA) {
         else {
             ctx.config().imports.insert("errors");
             w.writeln("if len(", io_, ") - ", offset_ref(io_), " < ", size_str, " {");
-            w.indent_writeln("return ", input_ends(std::format("fmt.Sprintf(\"input ends: %d bytes needed, %d left\", int({}), len({}) - {})", go_text(size_str), io_, offset_ref(io_))));
+            w.indent_writeln("return ", input_ends(read_short("int", go_text(size_str), std::format("len({}) - {}", io_, offset_ref(io_)))));
             w.writeln("}");
             auto size_range = [&](auto&&... size) {
                 return CODE(io_, "[", offset_ref(io_), ":", offset_ref(io_), "+", size..., "]");

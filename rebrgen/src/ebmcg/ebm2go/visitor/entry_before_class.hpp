@@ -1168,7 +1168,12 @@ DEFINE_VISITOR(entry_before) {
                 std::string nil = ictx.config().io_strategy.error_return_prefix();
                 if (ictx.init_check.init_check_type == ebm::InitCheckType::union_init_encode && !empty_variant) {
                     ictx.config().imports.insert("errors");
-                    w.writeln("return ", nil, go_new_error(ictx, GoErrorArgs{.kind = ebm::ErrorKind::VALUE, .what = go_quote("the union holds another case than its condition chooses")}));
+                    // the path is the format: the holder of a union has no name of the .bgn
+                    std::string union_path;
+                    if (auto holder = ictx.template get_field<"member.body.id.field_decl">(ictx.init_check.target_field)) {
+                        union_path = go_error_path(ictx, from_weak(holder->parent_struct));
+                    }
+                    w.writeln("return ", nil, go_new_error(ictx, GoErrorArgs{.kind = ebm::ErrorKind::VALUE, .path = union_path, .what = go_quote("the union holds another case than its condition chooses")}));
                 }
                 else if (ictx.init_check.init_check_type == ebm::InitCheckType::union_get) {
                     if (getter_returns_pointer(ctx, from_weak(ictx.init_check.related_function))) {

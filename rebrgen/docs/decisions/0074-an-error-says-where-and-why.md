@@ -31,17 +31,20 @@
 
 ### 1. 文の形
 
-| 起きた事 | 今 (Go) | 案 |
+| 起きた事 | 前 (Go、int-1229c) | 今 (Go、example/dns.bgn) |
 | --- | --- | --- |
-| label の途中で入力が終わる | `not enough data to read for field "DNSLabel::tmp383::Label"` | `DNSLabel.label: input ends: 3 bytes needed at offset 13, 1 left` |
-| header が 3 byte しかない | `not enough data to read for field "tmp248"` | `DNSHeader.response..return_code: input ends: 2 bytes needed at offset 2, 1 left` |
-| format の検査 | `Assertion failed` | `PureLabel.length: check failed: length <= 63 (length = 70)` |
-| fn の中の検査 | `Assertion failed` | `DomainName.encode: check failed: total <= 255 (total = 256)` |
-| `error("unexpected label")` | `unexpected label` | `DNSLabel: unexpected label (prefix = 1)` |
-| union に member が無い | `len is not present` | `DNSLabel.len: not present (prefix = 3)` |
-| 値が bit に入らない | `prefix does not fit in 2 bits` | `DNSLabel.prefix: 4 does not fit in 2 bits` |
-| 数の field と配列が合わない | `size mismatch when writing field "DNSMessage::Questions": expected 0, got 1` | `DNSMessage.questions: 1 elements but query_count = 0` |
-| 書く先が足りない | `not enough space to reserve data for field "DNSHeader::QueryCount"` | `DNSHeader.query_count: output full: 2 bytes needed at offset 4, 1 left` |
+| label の途中で入力が終わる | `not enough data to read for field "DNSLabel::tmp383::Label"` | `DNSLabel.label: input ends: 3 bytes needed, 1 left` |
+| header が 3 byte しかない | `not enough data to read for field "tmp248"` | `DNSHeader.recursion_available..return_code: input ends: 1 byte needed, 0 left` (読み終わらない 2 つ目の bit の群) |
+| format の検査 | `Assertion failed` | `PureLabel.length: check failed: length <= 63` |
+| fn の中の検査 | `Assertion failed` | `DomainName.encode: check failed: total <= 255` |
+| `error("unexpected label")` | `unexpected label` | `DNSLabel.decode: unexpected label` (encode では `DNSLabel.encode: ...`) |
+| union に member が無い | `len is not present` | `DNSLabel.len: not present` (DomainName の中の検査。dns では DNSLabel 自身の decode / encode が先に失敗するので、入力からは出ない) |
+| union が条件と別の case を持つ (encode) | `invalid union type for encoding` | `DNSLabel: the union holds another case than its condition chooses` |
+| 値が bit に入らない | `prefix does not fit in 2 bits` | `DNSLabel.prefix: does not fit in 2 bits` |
+| 数の field と配列が合わない | `size mismatch when writing field "DNSMessage::Questions": expected 0, got 1` | `DNSMessage.questions: 1 elements, but the length is 0` |
+| 書く先が足りない | `not enough space to reserve data for field "DNSHeader::QueryCount"` | `DNSHeader.query_count: output full` |
+
+offset (`at offset 13`) と値 (`(prefix = 1)`、`4 does not fit`) は、まだ文に出ない。Go の `BgnOffset()` も今は常に -1 を返す (値を入れる所がまだ無い)。下の規則の「値」と「offset」は、これから足す形。
 
 規則:
 

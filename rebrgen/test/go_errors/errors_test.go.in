@@ -47,6 +47,11 @@ func expect(t *testing.T, err error, kind, path, check, text string) bgnError {
 func TestShortInputSlice(t *testing.T) {
 	_, err := (&PureLabel{}).Decode([]byte{5, 'a'})
 	expect(t, err, "short-input", "PureLabel.data", "", "PureLabel.data: input ends: 5 bytes needed, 1 left")
+	// one byte is "1 byte" (a size known when the code is made, and one counted at run time)
+	_, err = (&DNSHeader{}).Decode([]byte{0, 0, 0})
+	expect(t, err, "short-input", "DNSHeader.recursion_available..return_code", "", "DNSHeader.recursion_available..return_code: input ends: 1 byte needed, 0 left")
+	_, err = (&PureLabel{}).Decode([]byte{1})
+	expect(t, err, "short-input", "PureLabel.data", "", "PureLabel.data: input ends: 1 byte needed, 0 left")
 	if !errors.Is(err, io.ErrUnexpectedEOF) {
 		t.Error("a short input wraps io.ErrUnexpectedEOF")
 	}
@@ -101,10 +106,7 @@ func TestUserError(t *testing.T) {
 func TestUnion(t *testing.T) {
 	// prefix 3 is a pointer, but the union holds no case
 	_, err := (&DNSLabel{Prefix: 3}).Append(nil)
-	e := info(t, err)
-	if e.BgnKind() != "value" {
-		t.Errorf("kind %q (%v)", e.BgnKind(), err)
-	}
+	expect(t, err, "value", "DNSLabel", "", "DNSLabel: the union holds another case than its condition chooses")
 }
 
 func TestBitWidth(t *testing.T) {

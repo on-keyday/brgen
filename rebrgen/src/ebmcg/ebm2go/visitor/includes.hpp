@@ -81,6 +81,20 @@ namespace ebm2go {
         return "\"" + futils::escape::escape_str<std::string>(std::string(text)) + "\"";
     }
 
+    // "N byte(s)" in the format of a fmt.Sprintf (ADR 0074: "1 byte", "4 bytes"). `n` is a Go
+    // expression; a number is written as it is, another one is counted when the error happens.
+    // `args` ends with ", " and comes before the arguments that follow in the format.
+    struct GoByteCount {
+        std::string format;
+        std::string args;
+    };
+    inline GoByteCount go_byte_count(const std::string& n) {
+        if (!n.empty() && std::all_of(n.begin(), n.end(), [](char c) { return '0' <= c && c <= '9'; })) {
+            return {n + (n == "1" ? " byte" : " bytes"), ""};
+        }
+        return {"%d byte%s", n + ", map[bool]string{true: \"s\"}[" + n + " != 1], "};
+    }
+
     struct GoErrorArgs {
         ebm::ErrorKind kind = ebm::ErrorKind::UNSPECIFIED;
         std::string path;           // the path, as text (not a Go expression)
