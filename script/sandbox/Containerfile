@@ -3,6 +3,73 @@
 # build context はリポジトリルート:
 #   podman build -f script/sandbox/Containerfile -t <tag> .
 # 言語の版は rebrgen/src/ebmcg/*/mise.toml に合わせる。
+# --- ソースからビルドするもの ---
+# 公式の Linux 向けバイナリが無いか、Debian 12 のものが古すぎるもの。ビルド用の package を
+# 最終のイメージに残さないよう、別の stage で /opt/<name> に入れ、下で写す。
+FROM localhost/harness-agent-sandbox:latest AS build
+RUN set -eux; \
+    apt-get update; \
+    apt-get install -y --no-install-recommends \
+        ca-certificates curl g++ make m4 perl autoconf automake bison flex libfl-dev gperf help2man \
+        zlib1g-dev libncurses-dev libssl-dev python3; \
+    rm -rf /var/lib/apt/lists/*
+
+# Erlang/OTP。GUI (wx) と Java / ODBC 連携は入れない。
+RUN set -eux; \
+    mkdir /tmp/otp; cd /tmp/otp; \
+    curl -fsSL -o ../otp.tgz https://github.com/erlang/otp/releases/download/OTP-28.5.0.11/otp_src_28.5.0.11.tar.gz; \
+    echo "8a16d1cc815be6c3ae327cfafb56bc84b309334867df2cf477e6778dd215d717  ../otp.tgz" | sha256sum -c -; \
+    tar -xzf ../otp.tgz --strip-components=1; \
+    ./configure --prefix=/opt/erlang --without-wx --without-observer --without-debugger --without-et \
+        --without-javac --without-jinterface --without-odbc --without-megaco --without-diameter >/dev/null; \
+    make -j4 >/dev/null; \
+    make install >/dev/null; \
+    find /opt/erlang -type d \( -name src -o -name examples -o -name doc \) -prune -exec rm -rf {} +; \
+    rm -rf /tmp/otp /tmp/otp.tgz
+
+# OCaml と ocamlfind
+RUN set -eux; \
+    mkdir /tmp/ocaml; cd /tmp/ocaml; \
+    curl -fsSL -o ../ocaml.tgz https://github.com/ocaml/ocaml/releases/download/5.5.2/ocaml-5.5.2.tar.gz; \
+    echo "bb3ffef5e4fce4f04915b9f254f570663311e1f227fd669aa87a5ef7de9a1523  ../ocaml.tgz" | sha256sum -c -; \
+    tar -xzf ../ocaml.tgz --strip-components=1; \
+    ./configure --prefix=/opt/ocaml --disable-ocamldoc --disable-debug-runtime --disable-instrumented-runtime >/dev/null; \
+    make -j4 >/dev/null; \
+    make install >/dev/null; \
+    export PATH=/opt/ocaml/bin:$PATH; \
+    mkdir /tmp/findlib; cd /tmp/findlib; \
+    curl -fsSL -o ../findlib.tgz https://github.com/ocaml/ocamlfind/archive/refs/tags/findlib-1.9.8.tar.gz; \
+    echo "d6899935ccabf67f067a9af3f3f88d94e310075d13c648fa03ff498769ce039d  ../findlib.tgz" | sha256sum -c -; \
+    tar -xzf ../findlib.tgz --strip-components=1; \
+    ./configure -bindir /opt/ocaml/bin -mandir /opt/ocaml/man -sitelib /opt/ocaml/lib/ocaml/site-lib \
+        -config /opt/ocaml/etc/findlib.conf; \
+    make all opt >/dev/null; \
+    make install >/dev/null; \
+    find /opt/ocaml \( -name '*.cmt' -o -name '*.cmti' -o -name '*.byte' \) -delete; \
+    rm -rf /tmp/ocaml /tmp/ocaml.tgz /tmp/findlib /tmp/findlib.tgz
+
+# Verilator / Icarus Verilog
+RUN set -eux; \
+    mkdir /tmp/verilator; cd /tmp/verilator; \
+    curl -fsSL -o ../verilator.tgz https://github.com/verilator/verilator/archive/refs/tags/v5.054.tar.gz; \
+    echo "18658731b46922ef660bcb650be0aa503d751e5c17eb9d4644fdfabb11835198  ../verilator.tgz" | sha256sum -c -; \
+    tar -xzf ../verilator.tgz --strip-components=1; \
+    autoconf; \
+    ./configure --prefix=/opt/verilator >/dev/null; \
+    make -j4 >/dev/null; \
+    make install >/dev/null; \
+    rm -f /opt/verilator/bin/*_dbg; \
+    strip /opt/verilator/bin/verilator_bin; \
+    mkdir /tmp/iverilog; cd /tmp/iverilog; \
+    curl -fsSL -o ../iverilog.tgz https://github.com/steveicarus/iverilog/archive/refs/tags/v13_0.tar.gz; \
+    echo "c897bbfa9848688982c6d5c30529fc29d68df0b9ff22ffa73bad89db73a7ce49  ../iverilog.tgz" | sha256sum -c -; \
+    tar -xzf ../iverilog.tgz --strip-components=1; \
+    sh autoconf.sh; \
+    ./configure --prefix=/opt/iverilog >/dev/null; \
+    make -j4 >/dev/null; \
+    make install >/dev/null; \
+    rm -rf /tmp/verilator /tmp/verilator.tgz /tmp/iverilog /tmp/iverilog.tgz
+
 FROM localhost/harness-agent-sandbox:latest
 
 # 処理系は /opt に置く。PATH が差し替えられても見つかるよう /usr/local/bin にもリンクする。
@@ -257,6 +324,102 @@ RUN set -eux; \
     chmod -R a+rX /opt/kotlinc /opt/dart-sdk; \
     chmod a+x /opt/kotlinc/bin/kotlinc /opt/kotlinc/bin/kotlin; \
     ln -s /opt/kotlinc/bin/kotlinc /opt/kotlinc/bin/kotlin /opt/dart-sdk/bin/dart /usr/local/bin/
+
+# --- Ada / SPARK (GNAT FSF / GPRbuild / GNATprove) ---
+# Alire が配布しているビルド。証明器 (cvc5 / z3 / alt-ergo) は gnatprove に同梱。
+# ただし同梱の z3 は GLIBC 2.38 以降を要求し、Debian 12 では起動しない。gnatprove はそれを
+# 報告せず「証明できなかった」とだけ言うので、同じ版の公式 wheel (z3-solver) の z3 に替える。
+# GNAT は自前の gcc / g++ / ld を持つので、/opt/gnat/bin は PATH に入れない (C / C++ の
+# ビルドがそちらを使ってしまう)。Ada のコマンドだけを、起動時に PATH を足す wrapper で出す。
+# gdb、profiler、証明器の静的ライブラリと Java / .NET 用のもの、LTO / C++ のコンパイラは
+# 使わないので展開の時点で除く。最後に、残した実行ファイルがここで起動できることを見る。
+RUN set -eux; \
+    cd /tmp; \
+    base=https://github.com/alire-project/GNAT-FSF-builds/releases/download; \
+    curl -fsSL -o gnat.tgz "$base/gnat-16.1.0-1/gnat-x86_64-linux-16.1.0-1.tar.gz"; \
+    echo "9f74f58a827a2ad40dd84c72a413e75ea52888e0d8f7e252fba4d26762402703  gnat.tgz" | sha256sum -c -; \
+    curl -fsSL -o gprbuild.tgz "$base/gprbuild-26.0.0-1/gprbuild-x86_64-linux-26.0.0-1.tar.gz"; \
+    echo "e3f27f2515ec04d963f6badade6595993b1c091ba15d1919a7c75aad1b7ed49b  gprbuild.tgz" | sha256sum -c -; \
+    curl -fsSL -o gnatprove.tgz "$base/gnatprove-16.2.0-1/gnatprove-x86_64-linux-16.2.0-1.tar.gz"; \
+    echo "dd9f64eb8c42cbac6344564e9197c2d4b4a7180db5aecbe7313c8a68f2099597  gnatprove.tgz" | sha256sum -c -; \
+    curl -fsSL -o z3.whl https://files.pythonhosted.org/packages/04/bd/0f7c575074092d7606751245a1e3577cf5ab922c2a59389f39c4f037c749/z3_solver-5.4.1.0-py3-none-manylinux_2_27_x86_64.whl; \
+    echo "e680ce083683abca5d07c3e55c2f620ff9a29cb91c548eeeea27ae29e8060522  z3.whl" | sha256sum -c -; \
+    for t in gnat gprbuild gnatprove; do \
+        mkdir -p "/opt/$t"; \
+        tar -xzf "$t.tgz" -C "/opt/$t" --strip-components=1 --no-same-owner \
+            --exclude='*/bin/gdb' --exclude='*/bin/gdbserver' --exclude='*/bin/lto-dump' \
+            --exclude='*gprofng*' --exclude='*/bin/gp-*' --exclude='*/libcc1.so*' \
+            --exclude='*/libgmpxx.so*' --exclude='*/lto1' \
+            --exclude='gnatprove*/cc1plus' --exclude='*/libz3*' --exclude='*/Microsoft.Z3.*' \
+            --exclude='*/libcvc5*.a' --exclude='*/libcvc5jni.so' \
+            --exclude='*/gprdoc' --exclude='*/gprinspect'; \
+        rm "$t.tgz"; \
+    done; \
+    unzip -p z3.whl 'z3_solver-*.data/data/bin/z3' > /opt/gnatprove/libexec/spark/bin/z3; \
+    chmod 0755 /opt/gnatprove/libexec/spark/bin/z3; \
+    rm z3.whl; \
+    chmod -R a+rX /opt/gnat /opt/gprbuild /opt/gnatprove; \
+    find /opt/gnat /opt/gprbuild /opt/gnatprove -type f -perm -u+x -size +8k > elf.txt; \
+    while read -r f; do if ldd "$f" 2>&1 | grep -F 'not found'; then echo "cannot run: $f"; exit 1; fi; done < elf.txt; \
+    rm elf.txt; \
+    for t in gnat/gnat gnat/gnatmake gnat/gnatbind gnat/gnatlink gnat/gnatls gnat/gnatchop gnat/gnatclean \
+             gprbuild/gprbuild gprbuild/gprclean gprbuild/gprinstall gprbuild/gprls gprbuild/gprconfig \
+             gnatprove/gnatprove; do \
+        test -x "/opt/${t%/*}/bin/${t#*/}"; \
+        printf '#!/bin/sh\nPATH=/opt/gnat/bin:/opt/gprbuild/bin:/opt/gnatprove/bin:$PATH exec /opt/%s "$@"\n' "${t%/*}/bin/${t#*/}" > "/usr/local/bin/${t#*/}"; \
+        chmod 0755 "/usr/local/bin/${t#*/}"; \
+    done
+
+# --- Erlang/OTP / Elixir ---
+COPY --from=build /opt/erlang /opt/erlang
+RUN set -eux; \
+    cd /tmp; \
+    curl -fsSL -o elixir.zip https://github.com/elixir-lang/elixir/releases/download/v1.20.5/elixir-otp-28.zip; \
+    echo "47720f3b11a66bbebeeabb4af045c35084b3f9544bb82d9e67d78d3f77e45c09  elixir.zip" | sha256sum -c -; \
+    unzip -q elixir.zip -d /opt/elixir; \
+    rm elixir.zip; \
+    chmod -R a+rX /opt/elixir; \
+    ln -s /opt/erlang/bin/erl /opt/erlang/bin/erlc /opt/erlang/bin/escript \
+        /opt/elixir/bin/elixir /opt/elixir/bin/elixirc /opt/elixir/bin/mix /opt/elixir/bin/iex /usr/local/bin/
+# locale が未設定でも、ファイル名と入出力を UTF-8 として扱わせる。
+ENV ELIXIR_ERL_OPTIONS=+fnu
+
+# --- OCaml ---
+COPY --from=build /opt/ocaml /opt/ocaml
+RUN ln -s /opt/ocaml/bin/ocaml* /usr/local/bin/
+
+# --- Nim / D (LDC) / Odin ---
+RUN set -eux; \
+    cd /tmp; \
+    curl -fsSL -o nim.txz https://nim-lang.org/download/nim-2.4.4-linux_x64.tar.xz; \
+    echo "8b6b8f7c633d2dd90051dbf22ab3b7cbac24a59d33dcf9a6426dceac2ac4ecd2  nim.txz" | sha256sum -c -; \
+    curl -fsSL -o ldc.txz https://github.com/ldc-developers/ldc/releases/download/v1.43.0/ldc2-1.43.0-linux-x86_64.tar.xz; \
+    echo "35805db60f47fd1a162b2035da84d96beec37e6d1e7b1edf60498a90acfaedce  ldc.txz" | sha256sum -c -; \
+    curl -fsSL -o odin.tgz https://github.com/odin-lang/Odin/releases/download/dev-2026-12/odin-linux-amd64-dev-2026-12.tar.gz; \
+    echo "ba6a84b22abf05827792352b859a573ddca5c25c7fd1743ca9194609b11fec01  odin.tgz" | sha256sum -c -; \
+    mkdir -p /opt/nim /opt/ldc /opt/odin; \
+    tar -xJf nim.txz -C /opt/nim --strip-components=1 --no-same-owner --exclude='*/doc' --exclude='*/c_code'; \
+    tar -xJf ldc.txz -C /opt/ldc --strip-components=1 --no-same-owner; \
+    tar -xzf odin.tgz -C /opt/odin --strip-components=1 --no-same-owner --exclude='*/examples'; \
+    rm nim.txz ldc.txz odin.tgz; \
+    chmod -R a+rX /opt/nim /opt/ldc /opt/odin; \
+    ln -s /opt/nim/bin/nim /opt/ldc/bin/ldc2 /opt/ldc/bin/ldmd2 /opt/ldc/bin/dub /opt/ldc/bin/rdmd /opt/odin/odin /usr/local/bin/
+
+# --- Julia ---
+RUN set -eux; \
+    cd /tmp; \
+    curl -fsSL -o julia.tgz https://julialang-s3.julialang.org/bin/linux/x64/1.13/julia-1.13.6-linux-x86_64.tar.gz; \
+    echo "5c923112d17f34613af246c216112d613d57d089a0bf7d36675b2b0af18b794d  julia.tgz" | sha256sum -c -; \
+    mkdir -p /opt/julia; \
+    tar -xzf julia.tgz -C /opt/julia --strip-components=1 --no-same-owner --exclude='*/share/doc' --exclude='*/share/julia/test'; \
+    rm julia.tgz; \
+    chmod -R a+rX /opt/julia; \
+    ln -s /opt/julia/bin/julia /usr/local/bin/julia
+
+# --- SystemVerilog (Verilator / Icarus Verilog) ---
+COPY --from=build /opt/verilator /opt/verilator
+COPY --from=build /opt/iverilog /opt/iverilog
+RUN ln -s /opt/verilator/bin/verilator /opt/iverilog/bin/iverilog /opt/iverilog/bin/vvp /usr/local/bin/
 
 # ここから先は実行時と同じオフライン設定。
 ENV CMAKE_TOOLCHAIN_FILE=/opt/googletest/offline.cmake \
