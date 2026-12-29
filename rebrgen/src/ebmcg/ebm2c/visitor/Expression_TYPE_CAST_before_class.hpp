@@ -37,11 +37,12 @@ DEFINE_VISITOR(Expression_TYPE_CAST_before) {
         if (vector_cast == VectorCast::from_vector) {
             return source;
         }
-        // The vector borrows the array. The outer parentheses keep the commas together in the argument of a macro.
+        // The vector borrows the array: capacity 0, as a view of the input (no one allocated it). The
+        // outer parentheses keep the commas together in the argument of a macro.
         MAYBE(vector_type, ctx.visit(ctx.type));
         MAYBE(length, ctx.get_field<"length">(ctx.type_cast_desc.from_type));
         const auto size = std::to_string(length.value());
-        return CODE("((", vector_type.to_writer(), "){ .data = ", source.to_writer(), ", .size = ", size, ", .capacity = ", size, " })");
+        return CODE("((", vector_type.to_writer(), "){ .data = ", source.to_writer(), ", .size = ", size, ", .capacity = 0 })");
     }
 
     MAYBE(float_constant, float_literal(ctx, "f"));

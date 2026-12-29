@@ -178,6 +178,7 @@ jobs:
               go_safe_len/run.py
               elixir_doc/run.py
               c_error_info/run.py
+              c_output_doc/run.py
               ada_errors/run.py
           # decode and encode of 1 MiB, compared with 16 KiB
           - name: large_array

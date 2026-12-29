@@ -135,12 +135,14 @@ DEFINE_VISITOR_CLASS(Statement_PROGRAM_DECL) {
         } \
     } while(0)
 
+    /* the vector is a view of the input: capacity 0 says that no one allocated it, so a free handler
+       skips it and an append must not grow it in place */
     #define EBM_READ_BYTES(io, target, size_value, offset_value,field_str) do { \
         if (DECODER_CAN_READ((io), (size_value))) { \
             if ((offset_value) == 0) { \
                 (target).data = (EBM_U8_TYPE*)((io)->data + (io)->offset); \
                 (target).size = (size_value); \
-                (target).capacity = (target).size; \
+                (target).capacity = 0; \
             }  \
             (io)->offset += (size_value); \
         } else { \
@@ -840,9 +842,9 @@ static inline int ebm_scratch_grow(EncoderInput* self, size_t size) {
                 w.writeln("// Release the input buffer after that: a vector of bytes points into it, and <format>_free()");
                 w.writeln("// may read the bytes.");
                 w.writeln("// FreeFunctionInput.free gets every vector of the struct, also a vector of bytes that points into");
-                w.writeln("// the input (bytes are read without a copy), after a decode that succeeded or failed: release only");
-                w.writeln("// what your DecoderInput.append / reserve (or you) allocated, e.g. skip a pointer into the input buffer.");
-                w.writeln("// A vector of no bytes may point just after the input (its capacity is 0).");
+                w.writeln("// the input (bytes are read without a copy), after a decode that succeeded or failed. A vector with");
+                w.writeln("// capacity 0 was allocated by no one (a view of the input, or empty): skip it. A vector with capacity");
+                w.writeln("// is what your DecoderInput.append / reserve (or you) allocated.");
                 w.writeln("// What a decode allocated and did not put into the struct yet (an element before it is appended, the");
                 w.writeln("// bytes of input.map) is freed by the decode itself when it fails, with DecoderInput.free_input:");
                 w.writeln("// without free_input it leaks. An example: web/doc/content/docs/rebrgen/c_output.md");

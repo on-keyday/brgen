@@ -111,9 +111,19 @@ def main():
         size_t capacity;
     }} GenericVector;
 
+    /* a vector with capacity 0 and data is a view (of the input, or of an array): the generated code
+       must not grow it, as realloc would get a pointer that no one allocated */
+    static void ebm_not_a_view(const GenericVector* vector, const char* what) {{
+        if (vector->capacity == 0 && vector->data) {{
+            fprintf(stderr, "%s got a view (capacity 0, data %p)\\n", what, vector->data);
+            abort();
+        }}
+    }}
+
     int default_append(struct DecoderInput* self, VECTOR_OF(void)* vector_void, const void* elem_data, size_t elem_size,const char* type_str) {{
         (void)self;
         GenericVector* vector = (GenericVector*)vector_void;
+        ebm_not_a_view(vector, "append");
         if (vector->size >= vector->capacity) {{
             if (ebm_alloc_fails()) return -1;
             size_t new_capacity = vector->capacity == 0 ? 4 : vector->capacity * 2;
@@ -132,6 +142,7 @@ def main():
     int default_decoder_reserve(struct DecoderInput* self, VECTOR_OF(void)* vector_void, size_t size, size_t elem_size) {{
         (void)self;
         GenericVector* vector = (GenericVector*)vector_void;
+        ebm_not_a_view(vector, "DecoderInput.reserve");
         if (vector->capacity >= size) return 0;
         size_t target = size;
         int fails = ebm_alloc_fails();
@@ -153,8 +164,10 @@ def main():
     void default_free(FreeFunctionInput* self, VECTOR_OF(void)* vector_void, size_t elem_size) {{
         (void)self;
         GenericVector* vector = (GenericVector*)vector_void;
-        /* bytes of a known length point into the input, bytes read one by one are appended */
-        if (elem_size == 1 && vector->data && (uint8_t*)vector->data >= input_begin && (uint8_t*)vector->data <= input_end) {{
+        (void)elem_size;
+        /* capacity 0: allocated by no one (a view of the input, or empty). Only this rule: a view
+           with capacity is freed here and found by ASan, an allocation without it is found by LSan */
+        if (vector->capacity == 0) {{
             return;
         }}
         /* the vector is left as it is: a free callback of a user need not clear it, so a

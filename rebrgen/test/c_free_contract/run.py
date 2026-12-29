@@ -4,7 +4,9 @@
 The C code between `<!-- c_free_example begin -->` and `<!-- c_free_example end -->` is taken as it is,
 and used to decode the formats of probe.bgn (bytes read without a copy, input.map, a vector of
 formats, a format that holds itself): a decode that succeeds, one cut at every length, and one
-whose n-th allocation fails, each followed by <format>_free. Under ASan and LeakSanitizer.
+whose n-th allocation fails, each followed by <format>_free. Under ASan and LeakSanitizer. The free
+handler of the example skips only the vectors of capacity 0, so a view of the input with a capacity
+is a bad free here, and an append or reserve that gets a view (capacity 0, data) stops the test.
 
 Usage (from rebrgen/, after the tools are built into tool/):
 
@@ -31,12 +33,21 @@ MAIN = r"""
 #include "example.inc"
 
 static long fail_at, calls;
+/* capacity 0 with data is a view (c_output.md): the generated code must not grow it */
+static void not_a_view(const VECTOR_OF(void)* v, const char* what) {
+    if (v->capacity == 0 && v->data) {
+        printf("FAIL %s got a view\n", what);
+        abort();
+    }
+}
 static int failing_append(DecoderInput* self, VECTOR_OF(void)* v, const void* e, size_t n, const char* t) {
+    not_a_view(v, "append");
     if (++calls == fail_at) return -1;
     return my_append(self, v, e, n, t);
 }
 /* a reserve that fails may have grown the vector part of the way first */
 static int failing_reserve(DecoderInput* self, VECTOR_OF(void)* v, size_t size, size_t n) {
+    not_a_view(v, "reserve");
     if (++calls == fail_at) {
         if (size > v->capacity + 1) (void)my_reserve(self, v, v->capacity + (size - v->capacity) / 2, n);
         return -1;
@@ -80,12 +91,13 @@ static void* failing_allocate(DecoderInput* self, size_t size) {
 
 int main(void) {
     int failed = 0;
-    CHECK(Label, printf("Label %.*s\n", (int)obj.data.size, (char*)obj.data.data), 3, 'a', 'b', 'c');
+    /* the capacity: 0 for a view of the input, more for what reserve or append made */
+    CHECK(Label, printf("Label %.*s capacity %zu\n", (int)obj.data.size, (char*)obj.data.data, obj.data.capacity), 3, 'a', 'b', 'c');
     CHECK(Name,
           printf("Name %zu %.*s %.*s\n", obj.labels.size, (int)obj.labels.data[0].data.size, (char*)obj.labels.data[0].data.data,
                  (int)obj.labels.data[1].data.size, (char*)obj.labels.data[1].data.data),
           2, 2, 'h', 'i', 3, 'c', 'o', 'm');
-    CHECK(Masked, printf("Masked %.*s %.*s\n", (int)obj.d.size, (char*)obj.d.data, (int)obj.tail.size, (char*)obj.tail.data),
+    CHECK(Masked, printf("Masked %.*s %.*s capacity %d %zu\n", (int)obj.d.size, (char*)obj.d.data, (int)obj.tail.size, (char*)obj.tail.data, obj.d.capacity != 0, obj.tail.capacity),
           0x20, 3, 'A', 'B', 'C', '!', '?');
     CHECK(Tree,
           printf("Tree %zu %c %c %c\n", obj.children.size, obj.children.data[0]->name.data.data[0], obj.children.data[1]->children.data[0]->name.data.data[0], obj.name.data.data[0]),
@@ -95,7 +107,7 @@ int main(void) {
 }
 """
 
-EXPECTED = ["Label abc", "Name 2 hi com", "Masked abc !?", "Tree 2 x y r", "Empties 5 5"]
+EXPECTED = ["Label abc capacity 0", "Name 2 hi com", "Masked abc !? capacity 1 0", "Tree 2 x y r", "Empties 5 5"]
 
 
 def main() -> int:
