@@ -46,6 +46,7 @@ using namespace brgen::nast::backend;
 struct KaitaiConfig {
     static constexpr auto lang_name = "kaitai";
     static constexpr auto file_extension = ".ksy";
+    static constexpr auto lsp_name = "yaml";
     std::string_view root;
 
     void bind(futils::cmdline::option::Context& ctx) {

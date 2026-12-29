@@ -95,6 +95,35 @@ describe("POST /api/generate", () => {
         expect((await generate({ lang: "cpp" })).status).toBe(400);
         expect((await generate({ source: BGN_SOURCE })).status).toBe(400);
     });
+
+    // nast2kaitai: the option `root` chooses the format of the .ksy, and a
+    // source that a .ksy cannot express is refused with the reason
+    it("nast-kaitai is listed with the option root", async () => {
+        const langs = await (await app.request("/api/languages")).json() as any[];
+        const kaitai = langs.find((l: any) => l.id === "nast-kaitai");
+        expect(kaitai).toBeDefined();
+        expect(kaitai.options.map((o: any) => o.key)).toContain("root");
+    });
+
+    it("nast-kaitai reads the format chosen by root", async () => {
+        const source = "format First:\n  a :u8\nformat Last:\n  b :u16\n";
+        const byDefault = await (await generate({ source, lang: "nast-kaitai" })).json() as any;
+        expect(byDefault.isError).toBe(false);
+        expect(byDefault.code).toContain("id: last\n");
+        const chosen = await (await generate({ source, lang: "nast-kaitai", options: { root: "First" } })).json() as any;
+        expect(chosen.isError).toBe(false);
+        expect(chosen.code).toContain("id: first\n");
+        const unknown = await (await generate({ source, lang: "nast-kaitai", options: { root: "Nope" } })).json() as any;
+        expect(unknown.isError).toBe(true);
+        expect(unknown.code).toContain("there is no format Nope");
+    });
+
+    it("nast-kaitai reports a refusal as an error", async () => {
+        const source = "format A:\n  n :u8\n  fn decode():\n    n = 0\n    for i := 0; i < 3; i += 1:\n      n += input.get(u8)\n";
+        const result = await (await generate({ source, lang: "nast-kaitai" })).json() as any;
+        expect(result.isError).toBe(true);
+        expect(result.code).toContain("has its own fn decode");
+    });
 });
 
 // ---------------------------------------------------------------------------

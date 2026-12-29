@@ -163,12 +163,12 @@ export class GeneratorService {
                     lang: lang,
                 };
             },
-            setGenerated: (s: string, monacoLang: string) => {
-                const isError = monacoLang === "plaintext" && (
+            setGenerated: (s: string, monacoLang: string, failed?: boolean) => {
+                const isError = failed ?? (monacoLang === "plaintext" && (
                     s.startsWith("(no output") ||
                     s.startsWith("// failed") ||
                     s.includes("error")
-                );
+                ));
                 result = {
                     code: s,
                     monacoLang: monacoLang,

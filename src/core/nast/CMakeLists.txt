@@ -239,12 +239,15 @@ if(EMSCRIPTEN)
     target_link_libraries(nast2go PRIVATE nast_core)
     add_executable(nast2ts "backends/ts/main.cpp")
     target_link_libraries(nast2ts PRIVATE nast_core)
+    add_executable(nast2kaitai "backends/kaitai/main.cpp")
+    target_link_libraries(nast2kaitai PRIVATE nast_core)
     add_executable(nast2ir ${NAST_IR_SOURCES})
     target_link_libraries(nast2ir PRIVATE nast_core)
     # install 先 (既定 build/web/bin) を web/dev/src/lib/nast に写すのは
     # CI の役目。js と wasm は対で要る。
     install(FILES "$<TARGET_FILE:nast2go>" "$<TARGET_FILE_DIR:nast2go>/nast2go.wasm"
                   "$<TARGET_FILE:nast2ts>" "$<TARGET_FILE_DIR:nast2ts>/nast2ts.wasm"
+                  "$<TARGET_FILE:nast2kaitai>" "$<TARGET_FILE_DIR:nast2kaitai>/nast2kaitai.wasm"
                   "$<TARGET_FILE:nast2ir>" "$<TARGET_FILE_DIR:nast2ir>/nast2ir.wasm" DESTINATION .)
     return()
 endif()

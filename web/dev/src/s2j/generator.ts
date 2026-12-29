@@ -20,7 +20,9 @@ export interface UIModel {
     getValue():string;
     setDefault():void;
     debugLog(...args :any[]):void;
-    setGenerated(s :string,lang :string):void;
+    // isError: pass it when the generator said whether it failed; without it the
+    // receiver has to guess from the text
+    setGenerated(s :string,lang :string,isError? :boolean):void;
     getLanguageConfig(lang :Language, key :ConfigKey):any;
     mappingCode(mappingInfo :MappingInfo[],s :JobResult,lang :Language,offset :number):void;
     getExtraSources?():ExtraSourceFile[] | undefined;
@@ -320,14 +322,14 @@ export const handleNAST = async (ui :UIModel, id :TraceID, value :string, lang :
     }
     ui.debugLog(res);
     if(res.code === 0 && res.stdout !== undefined && res.stdout !== "") {
-        ui.setGenerated(res.stdout,(NAST_LSP_LANGUAGES as Record<string,string>)[lang] ?? "plaintext");
+        ui.setGenerated(res.stdout,(NAST_LSP_LANGUAGES as Record<string,string>)[lang] ?? "plaintext",false);
         return;
     }
     if(res.stderr !== undefined && res.stderr !== "") {
-        ui.setGenerated(res.stderr,"plaintext");
+        ui.setGenerated(res.stderr,"plaintext",true);
         return;
     }
-    ui.setGenerated(res.stdout || "(no output. maybe generator is crashed)","plaintext");
+    ui.setGenerated(res.stdout || "(no output. maybe generator is crashed)","plaintext",true);
 }
 
 export const handleBM = async (ui :UIModel, s :JobResult,lang :string) => {
