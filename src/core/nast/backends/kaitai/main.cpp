@@ -26,6 +26,7 @@
 #include "../../node/access.h"
 #include "../../parse/unparse.h"
 #include "ksy.hpp"
+#include "straight.hpp"
 
 #include <fnet/util/base64.h>
 
@@ -345,11 +346,12 @@ namespace {
         std::map<std::string, std::size_t> state_names;
         std::map<std::uint32_t, std::pair<std::vector<Arm>, bool>> arms_made;
         StateUses& uses;
+        const kaitai::StraightDecodes& straight;
         std::vector<Val>* collected = nullptr;  // 検査を置かずに集める先
         Node<Field> hidden;                     // 式に使えない field
 
-        Emitter(Arena& a, SideTables& t, std::string_view input, StateUses& uses)
-            : a(a), tables(t), lc{a, t}, input(input), uses(uses) {}
+        Emitter(Arena& a, SideTables& t, std::string_view input, StateUses& uses, const kaitai::StraightDecodes& straight)
+            : a(a), tables(t), lc{a, t}, input(input), uses(uses), straight(straight) {}
 
         Builder builder(NodeAny n) {
             return Builder{a, n.ref(a).loc()};
@@ -723,6 +725,10 @@ namespace {
             while (!stack.empty()) {
                 auto cur = stack.back();
                 stack.pop_back();
+                if (auto it = straight.placed.find(cur.id()); it != straight.placed.end()) {
+                    stack.insert(stack.end(), it->second.rbegin(), it->second.rend());
+                    continue;
+                }
                 if (auto u = cur.ref(a)->type.as_any<UnionType>()) {
                     for (auto& cand : u.ref(a)->candidates) {
                         if (auto cf = cand.ref(a)->field) {
@@ -1151,6 +1157,9 @@ namespace {
             if (auto c = e.as_any<Cast>()) {
                 return cast(e, c.ref(a)->arguments, c.ref(a)->type);
             }
+            if (auto it = straight.gets.find(e.id()); it != straight.gets.end()) {
+                return read_value(it->second, e);
+            }
             if (auto c = e.as_any<Call>()) {
                 auto ref = strip_paren(a, c.ref(a)->callee).as_any<Reference>();
                 if (ref && target_of(ref.ref(a)->name).as_any<Enum>() && e.ref(a)->type) {
@@ -1183,7 +1192,18 @@ namespace {
 
         std::set<std::uint32_t> open_variables;
 
+        // fn decode が読んだ、.bgn では field でない値
+        expected<Val> read_value(Node<Field> f, NodeAny at) {
+            receivers.push_back(receivers.front());
+            auto v = field_value(f, at);
+            receivers.pop_back();
+            return v;
+        }
+
         expected<Val> variable(Node<VariableDefinition> def, NodeAny at) {
+            if (auto it = straight.variables.find(def.id()); it != straight.variables.end()) {
+                return read_value(it->second, at);
+            }
             if (format) {
                 auto& vars = info(format).variables;
                 if (auto it = vars.find(def.id()); it != vars.end()) {
@@ -1787,9 +1807,9 @@ namespace {
             return read_kind(key.field.ref(a)->type, receivers.front() + now.id, at);
         }
 
-        // 書いた値に名前を付ける。
-        expected<std::string> state_instance(const StateKey& key, Val v, NodeAny at, bool guarded = true) {
-            MAYBE(kind, read_kind(key.field.ref(a)->type, "", at));
+        // 型 t の name に入れる値。
+        expected<Val> assigned(Node<Type> t, std::string_view name, Val v, NodeAny at) {
+            MAYBE(kind, read_kind(t, "", at));
             if (kind.k == Val::K::bit) {
                 kind.k = Val::K::bool_;
                 v = v.k == Val::K::int_ ? truth(place(v, prec_arith) + " != 0", prec_compare) : v;
@@ -1799,13 +1819,19 @@ namespace {
                 v = as_int(v);
             }
             if (kind.k != v.k || kind.enum_id != v.enum_id) {
-                return unexpect_loc_error(at, "a value of another type is assigned to {}", state_name(key));
-            }
-            if (v.k == Val::K::array) {
-                return unexpect_loc_error(at, "{} is an array, which cannot be a parameter of a .ksy", state_name(key));
+                return unexpect_loc_error(at, "a value of another type is assigned to {}", name);
             }
             if (kind.k == Val::K::int_ && (v.lo < kind.lo || v.hi > kind.hi)) {
-                return unexpect_loc_error(at, "the value assigned to {} may not fit in {}", state_name(key), unparse_node(a, bare(key.field.ref(a)->type)));
+                return unexpect_loc_error(at, "the value assigned to {} may not fit in {}", name, unparse_node(a, bare(t)));
+            }
+            return v;
+        }
+
+        // 書いた値に名前を付ける。
+        expected<std::string> state_instance(const StateKey& key, Val value, NodeAny at, bool guarded = true) {
+            MAYBE(v, assigned(key.field.ref(a)->type, state_name(key), value, at));
+            if (v.k == Val::K::array) {
+                return unexpect_loc_error(at, "{} is an array, which cannot be a parameter of a .ksy", state_name(key));
             }
             MAYBE(id, helper_id(at, std::format("{}_{}", state_id(key), ++state_names[state_id(key)])));
             MAYBE_VOID(made, add_instance(at, id, "", v.text, guarded));
@@ -2038,11 +2064,16 @@ namespace {
 
         // ---- field ----
 
+        // .bgn での名前。.ksy のためだけの field には無い。
+        std::string original_name(Node<Field> f) {
+            return straight.helpers.contains(f.id()) ? std::string() : std::string(name_of(a, f));
+        }
+
         expected<Attr*> add(Node<Field> f, std::string id, bool original = true) {
             Attr at;
             at.id = std::move(id);
             if (original && !at.id.empty()) {
-                at.orig = std::string(name_of(a, f));
+                at.orig = original_name(f);
             }
             MAYBE(guard, guard_text());
             at.condition = guard;
@@ -2247,6 +2278,9 @@ namespace {
             if (!is_layout_field(a, f) || f.ref(a)->type.as_any<StructUnionType>()) {
                 return {};
             }
+            if (auto it = straight.value.find(f.id()); it != straight.value.end()) {
+                return computed(f, it->second);
+            }
             auto set = lowering::state_assignments(lc, f);
             for (auto& s : set) {
                 hoisted.clear();
@@ -2255,6 +2289,17 @@ namespace {
             hoisted.clear();
             MAYBE_VOID(ok, read_field(f, body, index, set.size()));
             return states_after(f, *field_infos.at(f.id()));
+        }
+
+        // fn decode が計算して入れる field。
+        expected<void> computed(Node<Field> f, Node<Expr> value) {
+            MAYBE_VOID(ok, reads().check_reads(value));
+            MAYBE(given, expr(value));
+            if (std::exchange(reads_position, false)) {
+                return unexpect_loc_error(value, "input.offset in the value of {}", name_of(a, f));
+            }
+            MAYBE(v, assigned(f.ref(a)->type, name_of(a, f), given, value));
+            return add_instance(f, field_infos.at(f.id())->id, original_name(f), v.text);
         }
 
         // state_args は、名前つきの引数のうち state への代入の数。
@@ -2321,7 +2366,7 @@ namespace {
             const bool apart = s.sign_apart || s.enum_apart();
             if (apart && !id.empty()) {
                 MAYBE(raw, helper_id(f, id + "_raw"));
-                MAYBE_VOID(ok, add_instance(f, id, std::string(name_of(a, f)), s.sign_apart ? sign_text(raw, s.bits) : raw));
+                MAYBE_VOID(ok, add_instance(f, id, original_name(f), s.sign_apart ? sign_text(raw, s.bits) : raw));
                 if (s.enum_apart()) {
                     type->instances.back().set("enum", s.enum_id);
                 }
@@ -2762,7 +2807,7 @@ namespace {
             Attr at;
             at.id = id;
             if (!holder && !fi.id.empty()) {
-                at.orig = std::string(name_of(a, f));
+                at.orig = original_name(f);
             }
             if (!at_range.io.empty()) {
                 at.set("io", at_range.io);
@@ -3403,7 +3448,7 @@ namespace {
                 }
                 Attr at;
                 at.id = base;
-                at.orig = std::string(name_of(a, group[0]->field));
+                at.orig = original_name(group[0]->field);
                 at.set("value", kaitai::yaml_text(value->text));
                 if (!(everywhere && group[0]->labels.size() == 1)) {
                     at.condition = any.text == "true" ? "" : any.text;
@@ -3495,7 +3540,7 @@ namespace {
         struct ReadUntil {
             Node<Field> field;
             Node<VariableDefinition> element;
-            std::vector<Node<ConditionalExpr>> stops;
+            std::vector<Node<Statement>> steps;  // 止まる `if` と、要素から計算する変数。書いてある順
         };
 
         // 文が 1 つでもこの形と違えば無い。似た形を推測で直さない。
@@ -3552,10 +3597,22 @@ namespace {
                 return at && ident_text(a, at.ref(a)->member) == "length" && refers(ix.ref(a)->base, out.field) && refers(at.ref(a)->base, out.field) &&
                        refers(as.ref(a)->value, out.element);
             };
-            bool added = false;
+            bool added = false, stops = false;
             for (std::size_t i = 1; i < inner.size(); i++) {
                 if (!added && appends(inner[i])) {
                     added = true;
+                    continue;
+                }
+                if (auto def = inner[i].as_any<VariableDefinition>()) {
+                    bool reads_input = false;
+                    visit_all(a, def.ref(a)->value, [&](NodeAny n) {
+                        reads_input = reads_input || n.as_any<SpecialLiteral>();
+                        return !reads_input;
+                    });
+                    if (reads_input || is_reassigned(def)) {
+                        return std::nullopt;
+                    }
+                    out.steps.push_back(def);
                     continue;
                 }
                 auto stop = inner[i].as_any<If>();
@@ -3567,9 +3624,10 @@ namespace {
                 if (then.size() != adds + 1 || (adds && !appends(then[0])) || !then.back().as_any<Break>()) {
                     return std::nullopt;
                 }
-                out.stops.push_back(stop);
+                out.steps.push_back(stop);
+                stops = true;
             }
-            return added && !out.stops.empty() ? std::optional(out) : std::nullopt;
+            return added && stops ? std::optional(out) : std::nullopt;
         }
 
         expected<void> repeat_until(const ReadUntil& loop) {
@@ -3586,10 +3644,18 @@ namespace {
             hidden = f;
             auto until = truth("false", prec_atom);
             auto r = [&]() -> expected<void> {
-                for (auto& stop : loop.stops) {
+                for (auto& step : loop.steps) {
                     checks.clear();
-                    MAYBE_VOID(ok, reads().check_conditions(stop));
-                    MAYBE(cond, condition(stop.ref(a)->blocks[0].as_any<ConditionalStatement>().ref(a)->condition));
+                    auto cond = truth("false", prec_atom);
+                    if (auto def = step.as_any<VariableDefinition>()) {
+                        MAYBE_VOID(ok, reads().check_reads(def.ref(a)->value));  // 値は使う所にそのまま書く
+                    }
+                    else {
+                        auto stop = step.as_any<ConditionalExpr>();
+                        MAYBE_VOID(ok, reads().check_conditions(stop));
+                        MAYBE(v, condition(stop.ref(a)->blocks[0].as_any<ConditionalStatement>().ref(a)->condition));
+                        cond = v;
+                    }
                     for (auto& c : checks) {
                         // 前の条件で止まった要素では、この条件は見ない
                         type->seq[slot].valid.push_back(either(until, c).text);
@@ -3637,7 +3703,7 @@ namespace {
             if (in.bad) {
                 return unexpect(LocError(*in.bad));
             }
-            if (auto* st = tables.table<FormatState>().get(f); st && st->decode_custom) {
+            if (auto* st = tables.table<FormatState>().get(f); st && st->decode_custom && !straight.formats.contains(f.id())) {
                 if (auto loop = read_until(f, st->decode_custom)) {
                     MAYBE_VOID(ok, repeat_until(*loop));
                     return end_of_format(f);
@@ -3811,11 +3877,18 @@ NAST_BACKEND_ENTRY(KaitaiConfig) {
             move_after_return(a, f.ref(a)->body);
         }
         MAYBE(root, choose_root(a, tables, n, c.lang_config().root));
+        kaitai::StraightDecodes straight;
+        for (auto f : formats) {
+            if (auto* st = tables.table<FormatState>().get(f); st && st->decode_custom) {
+                move_after_return(a, st->decode_custom.ref(a)->body);
+                kaitai::StraightDecode{a, tables, straight}.rewrite(f, st->decode_custom);
+            }
+        }
         StateUses uses;
         std::optional<Emitter> made;
         do {
             uses.changed = false;
-            made.emplace(a, tables, flags.input, uses);
+            made.emplace(a, tables, flags.input, uses, straight);
             MAYBE_VOID(ok, made->all(root.format));
         } while (uses.changed);
         auto& e = *made;
