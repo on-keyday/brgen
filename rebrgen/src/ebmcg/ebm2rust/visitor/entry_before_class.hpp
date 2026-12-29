@@ -230,7 +230,7 @@ DEFINE_VISITOR(entry_before) {
             return base_type && base_kind && base_type->body.kind == ebm::TypeKind::RECURSIVE_STRUCT && *base_kind != ebm::ExpressionKind::SELF;
         };
         // in_direct_decode: rewrite decode() -> decode_direct(..., off). Sync.
-        if (ctx.config().in_direct_decode) {
+        if (ctx.config().in_direct_decode && !ctx.config().byte_slice_io) {
             if (!fn || fn->kind != ebm::FunctionKind::DECODE) {
                 return pass;
             }
@@ -808,7 +808,7 @@ DEFINE_VISITOR(entry_before) {
         if (auto inner = hoisted_accessor_inner_ident(fctx)) {
             name = *inner + "_" + name;
         }
-        if (fctx.config().in_direct_decode) {
+        if (fctx.config().in_direct_decode && !fctx.config().byte_slice_io) {
             name += "_direct";
         }
         else if (fctx.func_decl.kind == ebm::FunctionKind::PROPERTY_GETTER || fctx.func_decl.kind == ebm::FunctionKind::PROPERTY_SETTER ||
@@ -829,7 +829,7 @@ DEFINE_VISITOR(entry_before) {
         const bool is_async = fctx.flags().use_async;
         std::string generic_clause;
         bool has_reader = false, has_writer = false;
-        if (!fctx.config().in_direct_decode) {
+        if (!fctx.config().in_direct_decode && !fctx.config().byte_slice_io) {
             for (auto& p : fctx.func_decl.params.container) {
                 auto pt = fctx.get_field<"param_decl.param_type">(p);
                 if (!pt) {
@@ -1158,7 +1158,7 @@ DEFINE_VISITOR(entry_before) {
             auto struct_decl = struct_ref ? ctx.get_field<"struct_decl">(from_weak(*struct_ref)) : nullptr;
             if (ctx.param_decl.is_runtime_state() && struct_decl && ebm2rust::has_whole_input(ctx, *struct_decl)) {
                 // --zero-copy gives <'a> to every struct; a reader does not live that long
-                w = CODE(name, ": &mut RuntimeState<", ctx.config().in_direct_decode ? "'a" : "'_", ">");
+                w = CODE(name, ": &mut RuntimeState<", ctx.config().in_direct_decode && !ctx.config().byte_slice_io ? "'a" : "'_", ">");
             }
         }
         else {
