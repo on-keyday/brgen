@@ -211,8 +211,8 @@ RUN set -eux; \
     cd /tmp; \
     curl -fsSL -o zig.txz https://ziglang.org/download/0.15.2/zig-x86_64-linux-0.15.2.tar.xz; \
     echo "02aa270f183da276e5b5920b1dac44a63f1a49e55050ebde3aecc9eb82f93239  zig.txz" | sha256sum -c -; \
-    curl -fsSL -o ruby.tgz https://github.com/jdx/ruby/releases/download/4.0.9/ruby-4.0.9.x86_64_linux.tar.gz; \
-    echo "d3efe508b2d221a7c0ebb8a35546f0a7456d64c3f763ea7ff239849035c30c6d  ruby.tgz" | sha256sum -c -; \
+    curl -fsSL -o ruby.tgz https://github.com/jdx/ruby/releases/download/4.0.9-3/ruby-4.0.9.x86_64_linux.tar.gz; \
+    echo "597f6a62079e4467d99d67394e8adb01f7db5ecf301703c2036eff91768e8036  ruby.tgz" | sha256sum -c -; \
     mkdir -p /opt/zig /opt/ruby; \
     tar -xJf zig.txz -C /opt/zig --strip-components=1 --no-same-owner; \
     tar -xzf ruby.tgz -C /opt/ruby --strip-components=1 --no-same-owner; \
@@ -420,6 +420,57 @@ RUN set -eux; \
 COPY --from=build /opt/verilator /opt/verilator
 COPY --from=build /opt/iverilog /opt/iverilog
 RUN ln -s /opt/verilator/bin/verilator /opt/iverilog/bin/iverilog /opt/iverilog/bin/vvp /usr/local/bin/
+
+# --- Kaitai Struct (JDK は上のもの) と runtime (Python / Ruby / Java / Go) ---
+# 生成物が使う runtime は compiler と版を揃える。Java は jar を classpath に、Go は
+# /opt/kaitai/go の go.mod / go.sum を写して使う (実行時は sum.golang.org に届かない)。
+# 下の chmod は権限が足りないものだけに掛ける。-R は変わらないファイルまでこの層に
+# 複製し、image が約 860MB 増える。
+RUN set -eux; \
+    cd /tmp; \
+    curl -fsSL -o ksc.zip https://github.com/kaitai-io/kaitai_struct_compiler/releases/download/0.11/kaitai-struct-compiler-0.11.zip; \
+    echo "ff89389d9dc9e770d78a24af328763cb1f8e7b31ce7766c9edf10669a060f2a2  ksc.zip" | sha256sum -c -; \
+    curl -fsSL -o kaitaistruct-0.11-py2.py3-none-any.whl https://files.pythonhosted.org/packages/4a/4a/cf14bf3b1f5ffb13c69cf5f0ea78031247790558ee88984a8bdd22fae60d/kaitaistruct-0.11-py2.py3-none-any.whl; \
+    echo "5c6ce79177b4e193a577ecd359e26516d1d6d000a0bffd6e1010f2a46a62a561  kaitaistruct-0.11-py2.py3-none-any.whl" | sha256sum -c -; \
+    curl -fsSL -o kaitai-struct-0.11.gem https://rubygems.org/gems/kaitai-struct-0.11.gem; \
+    echo "edadb501c03ad69e6fe5e8e9eb354cc4e80735a94c9bf8f9636b8ddbba9d50c7  kaitai-struct-0.11.gem" | sha256sum -c -; \
+    curl -fsSL -o ks.jar https://repo1.maven.org/maven2/io/kaitai/kaitai-struct-runtime/0.11/kaitai-struct-runtime-0.11.jar; \
+    echo "d5644ffff9395584af18872fa8b094adad7312fcc8ecff05478b7da5c6794a55  ks.jar" | sha256sum -c -; \
+    unzip -q ksc.zip; \
+    mv kaitai-struct-compiler-0.11 /opt/kaitai; \
+    mv ks.jar /opt/kaitai/kaitai-struct-runtime.jar; \
+    /opt/python/bin/python3 -m pip install -q --no-index --no-deps --no-cache-dir --root-user-action=ignore ./kaitaistruct-0.11-py2.py3-none-any.whl; \
+    /opt/ruby/bin/ruby /opt/ruby/bin/gem install --local --no-document kaitai-struct-0.11.gem; \
+    rm ksc.zip kaitaistruct-0.11-py2.py3-none-any.whl kaitai-struct-0.11.gem; \
+    mkdir /opt/kaitai/go; \
+    cd /opt/kaitai/go; \
+    printf '%s\n' 'module example' '' 'go 1.27' '' 'require github.com/kaitai-io/kaitai_struct_go_runtime v0.11.0' > go.mod; \
+    printf '%s\n' 'package main' 'import _ "github.com/kaitai-io/kaitai_struct_go_runtime/kaitai"' 'func main() {}' > main.go; \
+    go mod tidy; \
+    echo "1ab92d034276b87bea1c4f5fb06a9c1a251c3443b3640120a0356709ea3b2c1c  go.sum" | sha256sum -c -; \
+    go build -o /dev/null .; \
+    rm main.go; \
+    chmod -R a+rX /opt/kaitai; \
+    find /opt/python /opt/ruby ! -type l ! -perm -a+r -exec chmod a+rX {} +; \
+    find "$GOPATH" "$GOCACHE" ! -type l ! -perm -a+rw -exec chmod a+rwX {} +; \
+    chmod a+x /opt/kaitai/bin/kaitai-struct-compiler; \
+    printf '#!/bin/sh\nexec /opt/kaitai/bin/kaitai-struct-compiler "$@"\n' > /usr/local/bin/kaitai-struct-compiler; \
+    chmod 0755 /usr/local/bin/kaitai-struct-compiler; \
+    ln -s kaitai-struct-compiler /usr/local/bin/ksc
+
+# --- WireSpec ---
+# 配布されている binary は無いので、公式の source (tag v0.4.2) を Cargo.lock のとおりに
+# build する。生成物が使う runtime は source に含まれる: C は runtime/wirespec_runtime.h、
+# Rust は crates/wirespec-rt (依存なし。path で参照する)。
+RUN set -eux; \
+    git init -q /opt/wirespec; \
+    cd /opt/wirespec; \
+    git fetch -q --depth 1 https://github.com/wirespec-lang/wirespec 279ba456dc5e8e1595dcddf5c49acd8044b86ab5; \
+    git checkout -q FETCH_HEAD; \
+    CARGO_HOME=/tmp/cargo CARGO_TARGET_DIR=/tmp/target cargo build --release --locked --config profile.release.strip=true --bin wirespec; \
+    install -m 0755 /tmp/target/release/wirespec /usr/local/bin/wirespec; \
+    rm -rf .git /tmp/cargo /tmp/target; \
+    chmod -R a+rX /opt/wirespec
 
 # ここから先は実行時と同じオフライン設定。
 ENV CMAKE_TOOLCHAIN_FILE=/opt/googletest/offline.cmake \
