@@ -1014,6 +1014,24 @@ namespace CODEGEN_NAMESPACE {
         });
     }
 
+    // A call that puts value into the vector at place. In a type that has values of itself the value can
+    // hold the vector, or be a part of it: then the call gets a copy
+    ebmgen::expected<CodeWriter> store_in_vector(auto&& ctx, const std::string& package, const std::string& place, const std::string& value, auto&& call) {
+        auto& config = ctx.config();
+        auto it = config.recursive_packages.find(package);
+        const bool plain = std::ranges::all_of(value, [](unsigned char c) { return std::isalnum(c) || c == '_'; });
+        // what a decode has just read is in a variable of its own
+        const bool apart = config.fn.mode == FnMode::codec && plain && place.find(value) == std::string::npos;
+        if (it == config.recursive_packages.end() || apart) {
+            return CodeWriter(call(value));
+        }
+        return in_block(ctx, [&]() -> ebmgen::expected<CodeWriter> {
+            const auto copy = new_local(ctx, "Copy");
+            MAYBE_VOID(declared, declare_local(ctx, std::format("{} : constant {} := {};", copy, it->second, no_paren(value))));
+            return CodeWriter(call(copy));
+        });
+    }
+
     // target := value, which is of the type of the target
     ebmgen::expected<CodeWriter> assign(auto&& ctx, ebm::ExpressionRef target_, const std::string& value) {
         MAYBE(target, referred(ctx, target_));
@@ -1029,16 +1047,36 @@ namespace CODEGEN_NAMESPACE {
             if (package) {
                 MAYBE(place, ctx.visit(base));
                 MAYBE(index, visit_as_u64(ctx, *expr.body.index()));
-                w.writeln(*package, ".Replace (", place.to_writer(), ", ", index, ", ", value, ");");
-                return w;
+                return store_in_vector(ctx, *package, place.to_string(), value, [&](const std::string& stored) {
+                    return CODELINE(*package, ".Replace (", place.to_writer(), ", ", index, ", ", stored, ");");
+                });
             }
         }
         MAYBE(box, box_of(ctx, target));
         if (box) {
-            w.writeln(box->first, ".Set (", box->second, ", ", value, ");");
-            return w;
+            return store_in_vector(ctx, box->first, box->second, value, [&](const std::string& stored) {
+                return CODELINE(box->first, ".Set (", box->second, ", ", stored, ");");
+            });
         }
         MAYBE(place, ctx.visit(target));
+        // In a type that has values of itself, one of the two can be a part of the other. An assignment
+        // of Ada ends the old value of the target first: the value is copied before
+        const auto through_itself = [&](const std::string& text) {
+            return std::ranges::any_of(ctx.config().recursive_packages, [&](const auto& package) { return text.find(package.first + ".Ref (") != std::string::npos; });
+        };
+        MAYBE(type, ctx.get(expr.body.type));
+        const auto kind = type.body.kind;
+        const bool has_parts = kind == ebm::TypeKind::STRUCT || kind == ebm::TypeKind::RECURSIVE_STRUCT || kind == ebm::TypeKind::VECTOR || kind == ebm::TypeKind::ARRAY || kind == ebm::TypeKind::VARIANT;
+        if (has_parts && (through_itself(place.to_string()) || through_itself(value))) {
+            MAYBE(name, ada_type(ctx, expr.body.type));
+            return in_block(ctx, [&]() -> ebmgen::expected<CodeWriter> {
+                const auto copy = new_local(ctx, "Copy");
+                MAYBE_VOID(declared, declare_local(ctx, std::format("{} : constant {} := {};", copy, name, no_paren(value))));
+                CodeWriter store;
+                store.writeln(place.to_writer(), " := ", copy, ";");
+                return store;
+            });
+        }
         w.writeln(place.to_writer(), " := ", no_paren(value), ";");
         return w;
     }

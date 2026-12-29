@@ -129,6 +129,7 @@ procedure Vectors_Test is
          Bgn.Byte_Vectors.Append (Rows.Ref (Copy.Items, 0).Data, [1 .. 50 => 7]);
          Numbers.Append (Copy.Sizes, 1);
          Tables.Append (More, Copy);
+         Tables.Replace (More, 0, Copy);
       exception
          when Storage_Error | Program_Error =>
             Raised := Raised + 1;

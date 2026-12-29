@@ -760,7 +760,10 @@ DEFINE_VISITOR(entry_before) {
         CodeWriter w;
         const auto mode = ctx.config().fn.mode;
         const bool with_status = !ctx.config().recursive_packages.contains(package) && (mode == FnMode::codec || mode == FnMode::fallible);
-        w.writeln(package, ".Append (", target.to_writer(), ", ", typed(value, element_name), with_status ? ", St" : "", ");");
+        MAYBE(append, store_in_vector(ctx, package, target.to_string(), typed(value, element_name), [&](const std::string& stored) {
+                  return CODELINE(package, ".Append (", target.to_writer(), ", ", stored, with_status ? ", St" : "", ");");
+              }));
+        w.write(append);
         if (with_status) {
             MAYBE_VOID(status, check_status(ctx, w));
         }

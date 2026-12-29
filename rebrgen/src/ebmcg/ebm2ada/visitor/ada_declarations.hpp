@@ -173,7 +173,7 @@ namespace CODEGEN_NAMESPACE {
         const auto name = struct_type_name(ctx, ref);
         const auto package = claim_global(ctx, plain + "_Vectors");
         config.made_types["vectors of " + name] = package;
-        config.recursive_packages.insert(package);
+        config.recursive_packages[package] = name;
         auto& s = config.types;
         s.writeln("type ", plain, ";");
         s.writeln();
@@ -259,17 +259,20 @@ begin
     Finalize (V);
 end Clear;
 
---  Value can be a part of V
+--  Value can be a part of V, or hold it
 procedure Set (V : in out Vector; Value : {0}) is
-    Old : Rep_Access := V.Items;
+    Fresh : Rep_Access := new Rep;
+    Old   : Rep_Access;
 begin
-    V.Items := null;
-    Append (V, Value);
+    Impl.Append (Fresh.V, Value);
+    Old := V.Items;
+    V.Items := Fresh;
     Free (Old);
 exception
     when others =>
-        Free (V.Items);
-        V.Items := Old;
+        if Fresh /= V.Items then
+            Free (Fresh);
+        end if;
         raise;
 end Set;
 

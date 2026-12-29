@@ -1,0 +1,53 @@
+# A value, and a part of it: each function assigns one of them to the other (run.py)
+format Tree:
+    v :u8
+    n :u8
+    children :[n]Tree
+
+format ChildrenIntoAChild:
+    x :Tree
+    fn f() -> u8:
+        r := x
+        r.children[0].children = r.children
+        r.children[0].children[0].v = 9
+        return r.children[0].v + r.children[0].children[0].v
+    a :u8
+    a == f()
+
+format ChildIntoWhole:
+    x :Tree
+    fn f() -> u8:
+        r := x
+        r = r.children[0]
+        return r.v
+    a :u8
+    a == f()
+
+format GrandchildrenIntoChildren:
+    x :Tree
+    fn f() -> u8:
+        r := x
+        r.children = r.children[0].children
+        return r.children[0].v
+    a :u8
+    a == f()
+
+format WholeIntoAChild:
+    x :Tree
+    fn f() -> u8:
+        r := x
+        r.children[0] = r
+        r.children[0].v = 9
+        return r.v + r.children[0].children[0].v
+    a :u8
+    a == f()
+
+format WholeAsNewChild:
+    x :Tree
+    fn f() -> u8:
+        r := x
+        r.children[r.children.length] = r
+        r.children[1].v = 9
+        return r.v + r.children[1].children[0].v + r.children[1].children.length
+    a :u8
+    a == f()

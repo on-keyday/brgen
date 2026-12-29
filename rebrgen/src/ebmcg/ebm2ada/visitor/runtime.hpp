@@ -762,9 +762,27 @@ is
       function Ref (V : Vector; Index : U64) return not null access Element_Type
       is (V.Items (Checked (V, Index)).Value'Access);
 
-      procedure Replace (V : in out Vector; Index : U64; Value : Element_Type) is
+      --  A cell with a copy of Value. Not as the value of the allocator: if there is no memory for a
+      --  part of it, nothing frees the rest
+      function Cell_Of (Value : Element_Type) return Element_Access is
+         Item : Element_Access := new Cell;
       begin
-         V.Items (Checked (V, Index)).Value := Value;
+         Item.Value := Value;
+         return Item;
+      exception
+         when others =>
+            Free (Item);
+            raise;
+      end Cell_Of;
+
+      --  Value can hold V, or be a part of it: the copy is complete before V changes
+      procedure Replace (V : in out Vector; Index : U64; Value : Element_Type) is
+         Place : constant Natural := Checked (V, Index);
+         Item  : constant Element_Access := Cell_Of (Value);
+         Old   : Element_Access := V.Items (Place);
+      begin
+         V.Items (Place) := Item;
+         Free (Old);
       end Replace;
 
       procedure Append (V : in out Vector; Value : Element_Type) is
@@ -782,18 +800,9 @@ is
             Free (V.Items);
             V.Items := Items;
          end if;
-         Item := new Cell;
+         Item := Cell_Of (Value);
          V.Items (V.Count) := Item;
          V.Count := V.Count + 1;
-         --  not as the value of the allocator: if there is no memory for a part of it, nothing frees the rest
-         Item.Value := Value;
-      exception
-         when others =>
-            if Item /= null then
-               V.Count := V.Count - 1;
-               Free (V.Items (V.Count));
-            end if;
-            raise;
       end Append;
 
       procedure Append (V : in out Vector; Value : Element_Type; St : out Status) is
