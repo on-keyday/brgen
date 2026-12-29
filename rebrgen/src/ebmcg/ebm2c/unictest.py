@@ -135,8 +135,9 @@ def main():
     #endif
     #endif
 
-    /* EBM_C_GROW=1: the output starts empty, and grow gives it only the room it asks for, always at
-       another address, so that a pointer into the buffer from before a grow is found by ASan */
+    /* EBM_C_GROW=1 (built with EBM_C_ENCODER_GROW): the output starts empty, and grow gives it only
+       the room it asks for, always at another address, so that a pointer into the buffer from before
+       a grow is found by ASan */
     static int encoder_grow(EncoderInput* self, size_t size) {{
         size_t capacity = self->offset + size;
         uint8_t* data = (uint8_t*)malloc(capacity ? capacity : 1);
@@ -438,6 +439,8 @@ def main():
     if os.name != "nt":
         build_command += ["-fsanitize=address"]
     build_command += ["-g"]
+    if os.environ.get("EBM_C_GROW"):
+        build_command += ["-DEBM_C_ENCODER_GROW"]
     if os.name != "nt":
         build_command += ["-Wall", "-Wextra", "-Wno-unused-variable", "-Wno-unused-function"]
     build_command += [(proj_dir / "main.c").as_posix(), "-o", executable_path.as_posix()]

@@ -58,14 +58,56 @@ EBM に新しい形は足さない。`SUB_BYTE_RANGE` の `SubByteRangeType.expr
 
 生成器ごとの今 (2026-12-29):
 
-- 書く: go、cpp、python、rust、ts、java、csharp、scala、zig、ruby、hike、dart、kotlin、lua、php、swift
+- 書く: go、cpp、python、rust、ts、java、csharp、scala、zig、ruby、hike、dart、kotlin、lua、php、swift、c
   (swift は手元に toolchain が無く、生成した物を見ただけ)。
 - go の bit stream の encode (EncodeBitStream) は、書き口の大きさが固定なので、"not enough space" の間
   大きさを倍にして書き直す。ts も同じく、RangeError の間 ArrayBuffer を倍にする。
 - rust の zero-copy では、`data` は `Cow`。decode は `Cow::Borrowed` の時だけ読める (他は decode の失敗)。
   変える encode を配列の要素に呼ぶ所は `to_mut()` で、借りていた配列はその時に写される。
-- 断る (生成時の error): c (encode に伸びる buffer が要り、その memory は呼んだ側の FreeFunctionInput から来ない)、
-  llvm、p4、wuffs、z3、rmw、nast の生成器。ascii は図に x を描かず、図の下に `data` から読む事を書く。
+- 断る (生成時の error): llvm、p4、wuffs、z3、rmw、nast の生成器。ascii は図に x を描かず、図の下に `data` から読む事を書く。
+
+### C (ebm2c)
+
+C の encode は、呼んだ側の固定の buffer (か emit) に書くだけで、memory を確保する手段も解放する手段も無かった。
+`EncoderInput` の末尾に 3 つを足す (公開の型が変わる。末尾なので、位置で初期化している利用者も compile は通る。
+-Wextra では missing-field-initializers の警告が出る):
+
+- `grow(self, size)`: `size` byte がもう入らない時に、buffer を伸ばす (data と data_end は動いてよい。offset より前の
+  byte は残す)。
+- `reserve(self, vector, size, elem_size)`: `DecoderInput.reserve` と同じ形。x から作った byte 列の領域を作る。
+- `free_input`: `data` の元の byte 列を `free_input->free` で解放する。
+
+helper の型は全 format で共通 (`EBM_C_HELPERS` の hash) なので、3 member は機能を使わない format にも常にある。
+
+encode の中身:
+
+1. reserve か free_input が NULL なら、何も変えずに失敗する。固定長の `data` は確保しないので要らない。
+2. x を、出力の offset より後ろの空き (`EbmScratchEncoder`、emit は NULL) に下書きする。ここでは何も確保しないので、
+   途中の return (macro、入れ子の encode) がどこで起きても漏れない。下書きの grow は親を伸ばしてから指し直す。
+   入れ子の下書きは、下書きの後ろにさらに置かれる。
+3. 書き終えたら reserve で領域を作って写す。この後の長さの検査で失敗した時は、その領域を解放してから return する
+   (ebm2c の ERROR_REPORT)。
+4. `data = tmp` の所で、元の `data` を free_input->free で解放してから差し替える。
+- 失敗した時、object は元のまま、確保した物は残らない。下書きは親の写しの上なので、親の offset も動かない
+  (offset より後ろの中身は変わりうる)。
+- free は reserve の作った物を解放し、作っていない物 (decode の入力を指す byte 列、利用者の置いた領域) は放っておく事。
+  decode の byte 列で既にある約束と同じ。grow と reserve は、encode の作った EncoderInput でも呼ばれるので、
+  self の member だけを使う事。
+- 値で写した object は byte 列を共有する。片方の encode は、もう片方の指す `data` を解放する
+  (unictest の accessor の検査は、encode では解放せず、最後にまとめて解放する)。
+- subrange の窓 (固定長の写し) は grow しない。窓を作る前に親を伸ばす。
+- `--omit-union-tag` では、free と getter が union の case を条件で選ぶ。encode が作り直す n を、union の case を選ぶ
+  条件が読んでいれば、ebm2c が生成時に断る (option を知っているのは ebm2c)。
+
+grow を見る枝は、空きが足りない時の枝の中だけにある。それでも、既定で入れると、grow が NULL の encode も
+遅くなる。dns_packet の encode で約 8% 遅く、.text は約 6% 大きくなった (-O2)。枝が return で終わらず書く所へ合流するので、
+call が変えたかもしれない値をその後で読み直すためと見ている。そこで grow は、`EBM_C_ENCODER_GROW` を最初の生成物より前に
+define した時だけ使う。既定では macro が 0 になり、.text と速さは int-1229b と同じ (example の 274 file で .text の
+合計 2492327 → 2494231 byte。差は出力の subrange の窓を持つ 31 file の数 byte。dns_packet の encode は同じ速さ)。
+既定のまま grow を設定して空きが足りない時は、失敗の文の末尾に " (grow needs EBM_C_ENCODER_GROW)" が付く。
+この文字列で .rodata は約 13% 増える (1395637 → 1577521)。別の 1 つの文字列を 2 度目の error として出す形なら .rodata は
+増えないが、.text が 3.8% 増える。有効な file と無効な file を 1 つの program に混ぜてもよい (helper の型は同じ、
+grow の関数は static)。
 
 ## 問いと答え
 
@@ -144,7 +186,9 @@ src/test に 1 つの .bgn と入力:
 - refused の input_from_bytes は、残る書けない形 (`input = f(data)`、if の枝の違い、同じ `data` を 2 つ) に差し替える。
 
 置いた所: `src/test/input_from_bytes.bgn` と `test/binary_data/input_from_bytes/` (unictest)、
-`test/input_from_bytes/run.py` (手で作った object の encode。python、go の 3 つの書き方、cpp、rust と zero-copy、ts)、
+`test/input_from_bytes/run.py` (手で作った object の encode。python、go の 3 つの書き方、cpp、rust と zero-copy、ts、
+c を固定の buffer、`EBM_C_ENCODER_GROW` で空から 1 回ずつ別の場所へ伸ばす buffer、emit で。c は ASan と LeakSanitizer で、
+入れ子 (N) と subrange の窓の中 (W) も)、
 `test/refused/cases/input_from_bytes_*.bgn`、nast の `testdata/refused_values.bgn`。
 
 ## これは X を意味しない

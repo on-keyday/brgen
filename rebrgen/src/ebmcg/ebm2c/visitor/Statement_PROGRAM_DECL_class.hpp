@@ -256,7 +256,7 @@ static inline uint64_t ebm_bits_of_f64(double value) {
         }
         w.write_unformatted(&R"a(
 // The value that the object had there is overwritten. The encode writes the field first into the free
-// space of the output after its offset (made larger with EncoderInput.grow if it is set), and then
+// space of the output after its offset (made larger with EncoderInput.grow, see EBM_C_ENCODER_GROW), and then
 // copies those bytes into memory from EncoderInput.reserve; it frees the bytes that the object had with
 // EncoderInput.free_input->free, and stores the new ones. So for such a vector of bytes:
 //   - reserve and free_input must be set (else the encode fails before it changes anything). free must
@@ -266,7 +266,8 @@ static inline uint64_t ebm_bits_of_f64(double value) {
 //     output is where the failing part stopped, as for any failed encode, and the bytes after the offset
 //     may have changed.
 //   - grow and reserve are also called with an EncoderInput that the encode made: use only its members.
-//   - without grow, the field must fit in the free space of the output, also when emit writes the bytes.
+//   - without grow (or without EBM_C_ENCODER_GROW), the field must fit in the free space of the output,
+//     also when emit writes the bytes.
 // A vector of bytes in such a field, after a decode, points into the bytes it was read from.
 )a"[1]);
         w.write_unformatted(&R"a(
@@ -324,10 +325,20 @@ static inline int ebm_scratch_grow(EncoderInput* self, size_t size) {
     #ifndef EBM_LENGTH_FITS
     #define EBM_LENGTH_FITS(length, limit) ((unsigned long long)(length) <= (unsigned long long)(limit))
     #endif
-    /* only when size_value more bytes do not fit: io->grow makes the buffer larger (ebm_encoder_grow).
-       Define it as 0 before this file to leave grow out of the places that write */
+    /* EncoderInput.grow makes the output larger only when EBM_C_ENCODER_GROW is defined before the
+       first generated file: the places that write test it only when size_value more bytes do not
+       fit, but an encode without it is about 8% faster and 6% smaller (the branch joins the one that
+       writes, which then loads again what the call may have changed). */
     #ifndef EBM_ENCODER_GROW
+    #ifdef EBM_C_ENCODER_GROW
     #define EBM_ENCODER_GROW(io, size_value) ebm_encoder_grow((io), (unsigned long long)(size_value))
+    #define EBM_ENCODER_WINDOW(window) ((window).grow = NULL)
+    #define EBM_NO_GROW_NOTE ""
+    #else
+    #define EBM_ENCODER_GROW(io, size_value) 0
+    #define EBM_ENCODER_WINDOW(window) ((void)0)
+    #define EBM_NO_GROW_NOTE " (grow needs EBM_C_ENCODER_GROW)"
+    #endif
     #endif
 )a");
     }
@@ -336,7 +347,7 @@ static inline int ebm_scratch_grow(EncoderInput* self, size_t size) {
         w.write_unformatted(R"a(
     #define EBM_RESERVE_DATA(io,target, size_value, field_str) do { \
         if (!EBM_LENGTH_FITS(size_value, EBM_BYTES_LEFT(io)) && !EBM_ENCODER_GROW(io, size_value)) { \
-            EBM_EMIT_ERROR(field_str ": Not enough space to reserve data"); \
+            EBM_EMIT_ERROR(field_str ": Not enough space to reserve data" EBM_NO_GROW_NOTE); \
             return -1; \
         } \
         target = (EBM_U8_TYPE*)((io)->data + (io)->offset); \
@@ -378,7 +389,7 @@ static inline int ebm_scratch_grow(EncoderInput* self, size_t size) {
             MEMCPY((io)->data + (io)->offset, (source).data, (size_value)); \
             (io)->offset += (size_value); \
         } else { \
-            EBM_EMIT_ERROR(field_str ": Not enough space to write bytes"); \
+            EBM_EMIT_ERROR(field_str ": Not enough space to write bytes" EBM_NO_GROW_NOTE); \
             return -1; \
         } \
     } while(0)
@@ -388,7 +399,7 @@ static inline int ebm_scratch_grow(EncoderInput* self, size_t size) {
             MEMCPY((io)->data + (io)->offset, (source), (size_value)); \
             (io)->offset += (size_value); \
         } else { \
-            EBM_EMIT_ERROR(field_str ": Not enough space to write array bytes"); \
+            EBM_EMIT_ERROR(field_str ": Not enough space to write array bytes" EBM_NO_GROW_NOTE); \
             return -1; \
         } \
     } while(0)
@@ -850,7 +861,7 @@ static inline int ebm_scratch_grow(EncoderInput* self, size_t size) {
                 h.writeln("/* If set, called to write `size` bytes of `data`. It must add the number of bytes it wrote to self->offset, and return 0, or another value to fail. */");
                 h.writeln("int (*emit)(struct EncoderInput* self, const VECTOR_OF(", u8_type, ")* data, size_t size);");
                 h.writeln("LAST_ERROR_HANDLER;");
-                h.writeln("/* If set, called when `size` more bytes do not fit after offset: make the buffer larger (data and data_end may move), keep the bytes before offset, and return 0, or another value to fail. */");
+                h.writeln("/* If set, and EBM_C_ENCODER_GROW is defined before the first generated file, called when `size` more bytes do not fit after offset: make the buffer larger (data and data_end may move), keep the bytes before offset, and return 0, or another value to fail. */");
                 h.writeln("int (*grow)(struct EncoderInput* self, size_t size);");
                 h.writeln("/* An encode that makes a field again from another field (`input = <bytes>`) needs reserve and free_input: reserve makes the room of the new value");
                 h.writeln("   (as DecoderInput.reserve: at least `size` elements of `elem_size` bytes, the elements before kept), and free_input->free releases the old one. */");

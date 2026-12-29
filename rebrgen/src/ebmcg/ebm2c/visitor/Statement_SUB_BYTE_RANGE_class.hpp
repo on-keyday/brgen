@@ -156,14 +156,14 @@ DEFINE_VISITOR(Statement_SUB_BYTE_RANGE) {
         // of its parent: it does not grow, and the parent is made larger for it first.
         w.writeln("if (!EBM_LENGTH_FITS(", len.to_writer(), ", EBM_BYTES_LEFT(", parent_io_name, "))",
                   output ? std::format(" && !EBM_ENCODER_GROW({}, {})", parent_io_name, len.to_string()) : "", ") {");
-        w.indent_writeln("EBM_EMIT_ERROR(\"Sub-byte range exceeds parent IO data end\");");
+        w.indent_writeln("EBM_EMIT_ERROR(\"Sub-byte range exceeds parent IO data end\"", output ? " EBM_NO_GROW_NOTE" : "", ");");
         w.indent_writeln("return -1;");
         w.writeln("}");
         w.writeln(io_name_base, ".data = ", parent_io_name, "->data + ", parent_io_name, "->offset;");
         w.writeln(io_name_base, ".data_end = ", io_name_base, ".data + ", len.to_writer(), ";");
         w.writeln(io_name_base, ".offset = 0;");
         if (output) {
-            w.writeln(io_name_base, ".grow = NULL;");
+            w.writeln("EBM_ENCODER_WINDOW(", io_name_base, ");");
         }
         // Advance parent
         w.write(parent_io_name, "->offset += ", len.to_writer(), ";");

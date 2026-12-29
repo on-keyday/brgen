@@ -351,8 +351,8 @@ console.log(`CASE expr_fail ${s} ${o.n} ${hx(o.data)}`);
 
 
 # C: the output is a buffer of 1024 bytes (c), an empty one that grow makes larger by only what it
-# is asked for, always at another address (c-grow), or a buffer that emit copies the bytes into
-# (c-emit). ASan and LeakSanitizer: what reserve made is freed, and only that.
+# is asked for, always at another address (c-grow, with EBM_C_ENCODER_GROW), or a buffer that emit
+# copies the bytes into (c-emit). ASan and LeakSanitizer: what reserve made is freed, and only that.
 C_MAIN = r"""#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -518,7 +518,7 @@ def run_c(mode: int):
         (dir / "probe.h").write_bytes(generate("c", ebm))
         (dir / "main.c").write_text(C_MAIN)
         return [["clang", "-g", "-fsanitize=address", "-Wall", "-Wextra", "-Wno-unused-function", "-Wno-unused-variable", "-Wno-unused-parameter",
-                 f"-DMODE={mode}", dir / "main.c", "-o", dir / "main"], [dir / "main"]]
+                 f"-DMODE={mode}", *(["-DEBM_C_ENCODER_GROW"] if mode == 1 else []), dir / "main.c", "-o", dir / "main"], [dir / "main"]]
 
     return run
 
