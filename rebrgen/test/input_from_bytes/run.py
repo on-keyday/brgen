@@ -14,10 +14,11 @@ unictest encodes only what it decoded, where data, n and x agree. This makes obj
 
 c, llvm and rmw also run nested (N: x of P read from bytes inside x) and window (W: P in a subrange).
 rmw makes the objects with --modify-fields, encodes them with --encode-count and reads them with --print-fields.
+elixir values do not change: n and data after an encode are those read from the bytes again.
 
 Usage (from rebrgen/, after the tools are built into tool/):
 
-    python test/input_from_bytes/run.py [-l python,go-std-io,go-slice-io,go-append-io,cpp,rust,rust-zero-copy,ts,c,c-grow,c-emit,llvm,rmw] [--keep]
+    python test/input_from_bytes/run.py [-l python,go-std-io,go-slice-io,go-append-io,cpp,rust,rust-zero-copy,ts,c,c-grow,c-emit,llvm,rmw,elixir] [--keep]
 """
 
 import argparse
@@ -695,6 +696,38 @@ def run_rmw(dir: pl.Path, ebm: pl.Path) -> list:
     return [[sys.executable, dir / "main.py", WORK_DIR / "tool" / "ebm2rmw", ebm]]
 
 
+ELIXIR_MAIN = """
+# An encode cannot change the value that it is given: after one that succeeds, n and data are those
+# that a decode reads from the bytes.
+enc = fn m, o, show ->
+  case m.encode(o) do
+    {:ok, b} ->
+      {:ok, after_, ""} = m.decode(b)
+      Base.encode16(b, case: :lower) <> " " <> show.(after_)
+    {:error, :value, _} -> "error " <> show.(o)
+  end
+end
+hex = &Base.encode16(&1, case: :lower)
+both = &"#{&1.n} #{hex.(&1.data)}"
+data = &hex.(&1.data)
+p = fn n, d, r, tail -> %{Probe.P.new() | n: n, data: d, x: %{Probe.Rest.new() | r: r}, tail: tail} end
+o = p.(5, <<9, 9, 9, 9, 9>>, <<1, 2, 3>>, 7)
+IO.puts("CASE overwrite " <> enc.(Probe.P, o, both))
+IO.puts("CASE twice " <> enc.(Probe.P, o, both))
+IO.puts("CASE fail " <> enc.(Probe.P, p.(2, <<0xAA, 0xBB>>, :binary.copy(<<1>>, 300), 0), both))
+IO.puts("CASE fixed " <> enc.(Probe.F, %{Probe.F.new() | data: <<0, 0>>, x: 0x1234}, data))
+IO.puts("CASE fixed_fail " <> enc.(Probe.G, %{Probe.G.new() | data: <<1, 2, 3>>, x: 5}, data))
+IO.puts("CASE expr_ok " <> enc.(Probe.E, %{Probe.E.new() | n: 1, data: <<9, 9>>, x: 0x1234}, both))
+IO.puts("CASE expr_fail " <> enc.(Probe.E, %{Probe.E.new() | n: 2, data: <<1, 2, 3, 4>>, x: 5}, both))
+"""
+
+
+def run_elixir(dir: pl.Path, ebm: pl.Path) -> list:
+    (dir / "probe.ex").write_bytes(generate("elixir", ebm, ["--module-name", "Probe"]))
+    (dir / "main.exs").write_text(ELIXIR_MAIN)
+    return [["elixirc", "--warnings-as-errors", "-o", dir, dir / "probe.ex"], ["elixir", "-pa", dir, dir / "main.exs"]]
+
+
 RUNNERS = {
     "python": run_python,
     **{f"go-{io}": run_go(io) for io in GO_ENCODE},
@@ -707,6 +740,7 @@ RUNNERS = {
     "c-emit": run_c(2),
     "llvm": run_llvm,
     "rmw": run_rmw,
+    "elixir": run_elixir,
 }
 
 

@@ -55,6 +55,7 @@
             "ebm2cpp",
             "ebm2csharp",
             "ebm2dart",
+            "ebm2elixir",
             "ebm2go",
             "ebm2java",
             "ebm2kotlin",

@@ -566,6 +566,19 @@ class Dart(Language):
         return {"dart": [exe]}
 
 
+class Elixir(Language):
+    """The compiled modules have their types, from which the driver takes the enum of a field."""
+
+    name = "elixir"
+
+    def build(self, ebm, dir, formats):
+        self.generate(ebm, dir / "generated.ex", [*self.flags, "--number-unnamed-fields", "--test-info", dir / "elixir_info.json"])
+        beams = dir / "elixir_beams"
+        beams.mkdir(exist_ok=True)
+        call(["elixirc", "--warnings-as-errors", "-o", beams, dir / "generated.ex"])
+        return {"elixir": ["elixir", "--erl", "+S 2:2", "-pa", beams, DRIVERS / "driver.exs", dir / "elixir_info.json"]}
+
+
 class Ada(Language):
     """Ada has no reflection: the package Formats, with a dump procedure for each type, is written
     from the declarations of the generated package. A name that Ada refused has `_2` after it.
@@ -704,7 +717,7 @@ class Ada(Language):
         return min(same, key=len, default=None)
 
 
-LANGUAGES = {c.name: c for c in (Go, Python, TypeScript, Cpp, Java, Ruby, Lua, Php, CSharp, C, Swift, Kotlin, Dart, Ada, NastGo, NastTs)}
+LANGUAGES = {c.name: c for c in (Go, Python, TypeScript, Cpp, Java, Ruby, Lua, Php, CSharp, C, Swift, Kotlin, Dart, Elixir, Ada, NastGo, NastTs)}
 # run when -l is not given; the others are chosen with -l
 DEFAULT_LANGUAGES = ["go", "python", "ts", "cpp"]
 

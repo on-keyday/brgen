@@ -15,7 +15,7 @@ fields behind setters too.
 
 Usage (from rebrgen/, after the tools are built into tool/):
 
-    python test/encode_range/run.py [-l python,ruby,ts,ts-bigint,java,scala,csharp,cpp,c,lua,php,swift,kotlin,dart,ada] [--keep] [--ebmgen PATH]
+    python test/encode_range/run.py [-l python,ruby,ts,ts-bigint,java,scala,csharp,cpp,c,lua,php,swift,kotlin,dart,elixir,ada] [--keep] [--ebmgen PATH]
 
 ts-bigint is ebm2ts with --use-bigint, where an integer of more than 32 bits is a bigint.
 """
@@ -33,7 +33,7 @@ import tempfile
 
 HERE = pl.Path(__file__).resolve().parent
 WORK_DIR = HERE.parent.parent
-LANGUAGES = ["python", "ruby", "ts", "ts-bigint", "java", "scala", "csharp", "cpp", "c", "lua", "php", "swift", "kotlin", "dart", "ada"]
+LANGUAGES = ["python", "ruby", "ts", "ts-bigint", "java", "scala", "csharp", "cpp", "c", "lua", "php", "swift", "kotlin", "dart", "elixir", "ada"]
 
 # (format, field, index in an array field, value, the encode succeeds)
 CASES = [
@@ -111,6 +111,7 @@ INNER = ["inner.p", "inner.k", "inner.q"]
 STORAGE = {
     "python": {},
     "ruby": {},
+    "elixir": {},
     "lua": {"s": S64, "w": S64, "t": U64_BITS, "v": U64_BITS, "y": U64_BITS},  # an integer of 64 bits
     "php": {"s": S64, "w": S64, "t": U64_BITS, "v": U64_BITS, "y": U64_BITS},  # an int of 64 bits
     # a number: only the integers below 2^53 are exact
@@ -472,6 +473,22 @@ def run_dart(dir: pl.Path, ebm: pl.Path) -> list:
     return [[dart, "--suppress-analytics", "compile", "exe", "-o", dir / "main.exe", dir / "main.dart"], [dir / "main.exe"]]
 
 
+def run_elixir(dir: pl.Path, ebm: pl.Path) -> list:
+    (dir / "probe.ex").write_bytes(generate("elixir", ebm, ["--module-name", "Probe"]))
+    lines = ["t = fn name, module, change ->",
+             "  case module.encode(change.(module.new())) do",
+             "    {:ok, _} -> IO.puts(\"CASE #{name} ok\")",
+             "    {:error, kind, message} -> IO.puts(\"CASE #{name} fail #{kind}: #{message}\")",
+             "  end", "end"]
+    for name, fmt, field, index, value, _ in cases("elixir"):
+        if isinstance(value, float) and "." not in repr(value):
+            value = repr(value).replace("e", ".0e")
+        change = f"put_in(o.{field}, {value})" if index is None else f"update_in(o.{field}, &List.replace_at(&1, {index}, {value}))"
+        lines.append(f't.("{name}", Probe.{fmt}, fn o -> {change} end)')
+    (dir / "main.exs").write_text("\n".join(lines) + "\n")
+    return [["elixirc", "-o", dir, dir / "probe.ex"], ["elixir", "-pa", dir, dir / "main.exs"]]
+
+
 def run_ada(dir: pl.Path, ebm: pl.Path) -> list:
     (dir / "probe.ada").write_bytes(generate("ada", ebm, ["--package-name=Probe"]))
     lines = ["with Ada.Text_IO;", "with Bgn;", "with Probe;", "use type Bgn.F32, Bgn.I8, Bgn.I16, Bgn.I32, Bgn.I64;", "procedure Main is", "   Output : Bgn.Byte_Vector;", "   St : Bgn.Status;",
@@ -494,7 +511,7 @@ def run_ada(dir: pl.Path, ebm: pl.Path) -> list:
 
 RUNNERS = {"python": run_python, "ruby": run_ruby, "ts": run_ts, "ts-bigint": lambda dir, ebm: run_ts(dir, ebm, bigint=True), "java": run_java, "scala": run_scala,
            "csharp": run_csharp, "cpp": run_cpp, "c": run_c, "lua": run_lua, "php": run_php,
-           "swift": run_swift, "kotlin": run_kotlin, "dart": run_dart, "ada": run_ada}
+           "swift": run_swift, "kotlin": run_kotlin, "dart": run_dart, "elixir": run_elixir, "ada": run_ada}
 
 
 GENERATOR_FLAGS = []

@@ -55,7 +55,7 @@ format UDPDatagram:
 brgen には2世代のコードジェネレーターがあります:
 
 - **第1世代 — AST-to-Code** (`src/tool/json2*`): AST を直接変換するジェネレーター群。C++ (`json2cpp2`)、C、Go、TypeScript、Rust、Kaitai Struct、Mermaid、Graphviz などに対応。AST ライブラリ生成を支えており、Web Playground では今も第2世代と並んで選べます。各ジェネレーターはターゲットのエコシステム言語(C++/Go/Rust)で書かれており、AST が様々な言語から扱えることの実証でもあります。
-- **第2世代 — AST-to-IR-to-Code** ([`rebrgen/`](rebrgen/)): 現在の開発主軸。AST を Extended Binary Module (EBM) 中間表現に変換し、共有 visitor フレームワーク上で `ebm2<lang>` ジェネレーターを構築します。対応ターゲット: C、C++、C#、Dart、Go、Hike、Java、Kotlin、LLVM IR、Lua、P4、PHP、Python、Ruby、Rust、Scala、Swift、TypeScript、Wuffs、Z3、Zig — 加えて非ソースコード系バックエンド(JSON ダンプ、ASCII 可視化、structured fuzzing に使うインタープリター)。上記 unictest で検証されているのはこの世代です。
+- **第2世代 — AST-to-IR-to-Code** ([`rebrgen/`](rebrgen/)): 現在の開発主軸。AST を Extended Binary Module (EBM) 中間表現に変換し、共有 visitor フレームワーク上で `ebm2<lang>` ジェネレーターを構築します。対応ターゲット: C、C++、C#、Dart、Elixir、Go、Hike、Java、Kotlin、LLVM IR、Lua、P4、PHP、Python、Ruby、Rust、Scala、Swift、TypeScript、Wuffs、Z3、Zig — 加えて非ソースコード系バックエンド(JSON ダンプ、ASCII 可視化、structured fuzzing に使うインタープリター)。上記 unictest で検証されているのはこの世代です。
 
 第2世代の詳細なアーキテクチャは [`rebrgen/README.md`](rebrgen/README.md) を参照してください。
 

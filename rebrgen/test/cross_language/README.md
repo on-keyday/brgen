@@ -9,14 +9,14 @@ ninja -C built/native/Debug install             # the generators in tool/ are us
 python test/cross_language/run.py               # all formats of test/inputs.json, 1 to 2 minutes
 python test/cross_language/run.py -f websocket  # regular expression for <file.bgn>:<format>
 python test/cross_language/run.py -l go,cpp -j 2
-python test/cross_language/run.py -l go,java,ruby,lua,php,csharp,c,swift,kotlin,dart,ada  # languages that are not run by default
+python test/cross_language/run.py -l go,java,ruby,lua,php,csharp,c,swift,kotlin,dart,elixir,ada  # languages that are not run by default
 python test/cross_language/run.py -l go,python,ts,nast-go,nast-ts --nast-dir <directory>  # with nast2go and nast2ts, 3 to 4 minutes
 python test/cross_language/run.py --source a.bgn:Format --input 01ff --input 80
 ```
 
 Without `-l`, runs go, python, ts and cpp. Needs clang++, go and node (22.18 or later, which
 runs `.ts` files); `-l java` also needs javac and java, `-l ruby` ruby, `-l lua` Lua 5.3 or later (`lua5.4` or `lua` on PATH, or the path in `LUA`), `-l php` PHP 8.1 or later (`php` on PATH, or the path in `PHP`), `-l csharp` the .NET 8
-SDK, `-l c` clang, `-l swift` swiftc (on PATH, or the path in `SWIFTC`), `-l kotlin` kotlinc (on PATH, or the path in `KOTLINC`) and java, `-l dart` the Dart SDK (`dart` on PATH, or the path in `DART`), `-l ada` gnatmake and gnatchop (GNAT with Ada 2022). The exit code is 1 when there is a new difference or a problem (no code, or code that does
+SDK, `-l c` clang, `-l swift` swiftc (on PATH, or the path in `SWIFTC`), `-l kotlin` kotlinc (on PATH, or the path in `KOTLINC`) and java, `-l dart` the Dart SDK (`dart` on PATH, or the path in `DART`), `-l elixir` Elixir 1.20 (`elixir` and `elixirc` on PATH), `-l ada` gnatmake and gnatchop (GNAT with Ada 2022). The exit code is 1 when there is a new difference or a problem (no code, or code that does
 not compile or load).
 
 `nast-go` and `nast-ts` are nast2go and nast2ts of `src/core/nast`, which read the `.bgn` and not

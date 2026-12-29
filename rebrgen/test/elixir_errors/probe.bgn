@@ -1,0 +1,17 @@
+input.endian = config.endian.big
+
+# whole bytes that one pattern reads
+format Fields:
+    a :u8
+    b :u16
+    c :u32
+    x :u4
+    y :u4
+
+format Pair:
+    l :u16
+    r :u16
+
+format Range:
+    n :u8
+    p :Pair(input = input.subrange(n))

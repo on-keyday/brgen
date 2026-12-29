@@ -231,6 +231,20 @@ func main() {{
 """}, [["go", "build", "-o", "main", "."]], ["./main"]
 
 
+def elixir():
+    return "probe.ex", {"main.exs": """[format, path] = System.argv()
+b = File.read!(path)
+m = Module.concat(Probe, format)
+clock = fn -> elem(:erlang.statistics(:runtime), 0) end
+t = clock.()
+{:ok, o, _} = m.decode(b)
+u = clock.()
+{:ok, w} = m.encode(o)
+v = clock.()
+IO.puts("#{u - t} #{v - u} #{if IO.iodata_to_binary(w) == b, do: "ok", else: "DIFFERENT"}")
+"""}, [["elixirc", "probe.ex"]], ["elixir", "main.exs"]
+
+
 def hike():
     # Hike has no argv: the name of the format and the input are files
     cases = "".join(f'\tif name == "{f}" {{\n\t\tvar o {f}\n\t\tif o.Decode(&dec) != 0 {{\n\t\t\treturn 1\n\t\t}}\n\t\tu = clock()\n\t\tif o.Encode(&enc) != 0 {{\n\t\t\treturn 2\n\t\t}}\n\t}}\n' for f in FORMATS)
@@ -278,7 +292,7 @@ func main() int {{
 """}, [[tool("hikec"), "build", "-o", "main", "p.hike", "main.hike"]], ["sh", "-c", 'printf %s "$1" > format.txt; cp "$2" input.bin; exec ./main', "sh"]
 
 
-LANGUAGES = {f.__name__: f for f in (ts, java, scala, csharp, dart, kotlin, lua, python, ruby, php, swift, go, hike)}
+LANGUAGES = {f.__name__: f for f in (ts, java, scala, csharp, dart, kotlin, lua, python, ruby, php, swift, go, hike, elixir)}
 
 
 def main():
@@ -303,7 +317,7 @@ def main():
             source, files, build, command = LANGUAGES[name]()
             dir = work / name
             dir.mkdir()
-            flags = ["--package=main"] if name == "go" else []
+            flags = {"go": ["--package=main"], "elixir": ["--module-name", "Probe"]}.get(name, [])
             (dir / source).write_bytes(sp.run([args.tool_dir / f"ebm2{name}", *flags, "-i", work / "p.ebm"], check=True, capture_output=True).stdout)
             for file, text in files.items():
                 (dir / file).write_text(text)

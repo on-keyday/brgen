@@ -1,0 +1,76 @@
+#!/usr/bin/env python3
+"""Checks the kind and the text of the errors of ebm2elixir (ADR 0074): {:error, kind, message}.
+
+The cases are those of go_errors that Elixir has (its output grows, so there is no short output),
+and an input that ends in each of the fields that one pattern reads.
+
+Usage (from rebrgen/, after the tools are built into tool/):
+
+    python test/elixir_errors/run.py [--keep]
+"""
+
+import argparse
+import os
+import pathlib as pl
+import shutil
+import subprocess as sp
+import sys
+import tempfile
+
+WORK_DIR = pl.Path(__file__).resolve().parent.parent.parent
+SOURCES = {"Dns": "../example/dns.bgn", "WebSocket": "../example/websocket.bgn", "Probe": "test/elixir_errors/probe.bgn"}
+
+# (an expression, the kind, the message)
+CASES = [
+    ("Dns.PureLabel.decode(<<5, ?a>>)", "short_input", "PureLabel.data: input ends: 5 bytes needed, 1 left"),
+    ("Dns.PureLabel.decode(<<70, 0::560>>)", "invalid", "PureLabel.length: check failed: length <= 63"),
+    ("Dns.PureLabel.encode(%{Dns.PureLabel.new() | length: 70, data: <<0::560>>})", "value", "PureLabel.length: check failed: length <= 63"),
+    ("Dns.DNSLabel.decode(<<0x40>>)", "invalid", "DNSLabel.decode: unexpected label"),
+    ("Dns.DNSLabel.encode(%{Dns.DNSLabel.new() | prefix: 5})", "value", "DNSLabel.prefix: does not fit in 2 bits"),
+    ("Dns.DNSLabel.encode(%{Dns.DNSLabel.new() | prefix: 3})", "value", "DNSLabel: the union holds another case than its condition chooses"),
+    ("WebSocket.Frame.decode(<<9, 0>>)", "invalid", "Frame.FIN: check failed: FIN == 1"),
+    # one pattern reads a, b, c and the bit group x..y
+    ("Probe.Fields.decode(<<>>)", "short_input", "Fields.a: input ends: 1 byte needed, 0 left"),
+    ("Probe.Fields.decode(<<1, 2>>)", "short_input", "Fields.b: input ends: 2 bytes needed, 1 left"),
+    ("Probe.Fields.decode(<<1, 2, 3, 4, 5, 6>>)", "short_input", "Fields.c: input ends: 4 bytes needed, 3 left"),
+    ("Probe.Fields.decode(<<1, 2, 3, 4, 5, 6, 7>>)", "short_input", "Fields.x..y: input ends: 1 byte needed, 0 left"),
+    # the range is not there yet; it is there and too short for Pair
+    ("Probe.Range.decode(<<4, 0, 1, 0>>)", "short_input", "Range.p: input ends: the range needs 4 bytes, 3 left"),
+    ("Probe.Range.decode(<<3, 0, 1, 0>>)", "invalid", "Pair.r: input ends: 2 bytes needed, 1 left"),
+]
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--keep", action="store_true", help="keep the work directory")
+    args = parser.parse_args()
+    os.environ["LD_LIBRARY_PATH"] = os.pathsep.join(filter(None, [str(WORK_DIR / "tool"), str(WORK_DIR.parent / "tool"), os.environ.get("LD_LIBRARY_PATH")]))
+    work = pl.Path(tempfile.mkdtemp(prefix="elixir_errors_"))
+    fails = 0
+    try:
+        for name, source in SOURCES.items():
+            sp.run([WORK_DIR / "tool" / "ebmgen", "-i", WORK_DIR / source, "-o", work / "a.ebm"], check=True, capture_output=True)
+            (work / f"{name}.ex").write_bytes(sp.run([WORK_DIR / "tool" / "ebm2elixir", "-i", work / "a.ebm", "--module-name", name], check=True, capture_output=True).stdout)
+        lines = ["show = fn", "  {:error, kind, message} -> IO.puts(\"CASE #{kind} #{message}\")", "  _ -> IO.puts(\"CASE ok\")", "end"]
+        (work / "main.exs").write_text("\n".join(lines + [f"show.({e})" for e, _, _ in CASES]) + "\n")
+        sp.run(["elixirc", "--warnings-as-errors", *[f"{name}.ex" for name in SOURCES]], check=True, cwd=work)
+        r = sp.run(["elixir", "main.exs"], cwd=work, capture_output=True, text=True)
+        got = [line[5:] for line in r.stdout.splitlines() if line.startswith("CASE ")]
+        for i, (expression, kind, message) in enumerate(CASES):
+            line = got[i] if i < len(got) else "(nothing)"
+            ok = line == f"{kind} {message}"
+            fails += not ok
+            print(("PASS " if ok else "FAIL ") + f"{expression}: {line}" + ("" if ok else f"   want: {kind} {message}"))
+        if fails:
+            print(r.stderr[-2000:])
+    finally:
+        if args.keep:
+            print(f"work directory: {work}")
+        else:
+            shutil.rmtree(work)
+    print(f"failed: {fails}" if fails else "all passed")
+    return 1 if fails else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
