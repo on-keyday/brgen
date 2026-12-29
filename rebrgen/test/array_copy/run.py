@@ -46,6 +46,7 @@ COPY = {
     "csharp": r"BgnCopy", "dart": r"_bgnCopy|= Uint8List\.fromList\((this|r|p|q)\b", "kotlin": r"bgnCopy|= \w+(\.\w+)*\.copyOf\(\)",
     "lua": r"(?<!function )_bgn\.(copy|clone)\(", "python": r"_bgn_copy|(=|return) bytearray\((self|r|p|q)\b", "ruby": r"_bgn_copy|\.dup\b",
     "php": r"unserialize", "swift": r"bgnCopy", "go": r"brgenCopy|\[:0:0\]", "hike": r"ebmCopy", "elixir": None,
+    "ocaml": r"Bgn\.copy",
 }
 
 

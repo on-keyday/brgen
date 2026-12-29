@@ -60,6 +60,20 @@ DEFINE_VISITOR(entry_before) {
     config.expression_statement_suffix = ");";
     config.expression_statement_multiline_as_is = true;
 
+    // `a = b` gives the same bytes, array or record another name: a copy is made where one of the two
+    // can change after it (ADR 0077)
+    config.value_sharing = ebmcodegen::util::ValueSharing{.bytes = true, .vector = true, .array = true, .format = true, .recursive_format = true, .union_field = true, .constant_parameters = true};
+    config.value_copy_wrapper = [](ebmcodegen::util::ValueForm form, ebm::TypeRef, std::string value) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        switch (form) {
+            case ebmcodegen::util::ValueForm::bytes:
+                return Result("(Bgn.copy_bytes " + atom(value) + ")");
+            case ebmcodegen::util::ValueForm::plain:
+                return Result("(Bgn.copy_array " + atom(value) + ")");
+            default:
+                return Result("(Bgn.copy_deep " + atom(value) + ")");
+        }
+    };
     set_types(config);
     set_statements(config);
     set_expressions(config);

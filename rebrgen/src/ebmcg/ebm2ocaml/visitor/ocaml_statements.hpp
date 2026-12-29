@@ -49,6 +49,9 @@ namespace CODEGEN_NAMESPACE {
                 if (io.bytes == 4) {
                     return std::format("(Stdlib.Int32.float_of_bits (Stdlib.Int32.of_int (Bgn.read_u32 {} {} {})))", io_name, big, path);
                 }
+                if (io.bytes == 2) {
+                    return std::format("(Bgn.f16_of_bits (Bgn.read_u16 {} {} {}))", io_name, big, path);
+                }
                 return std::format("(Stdlib.Int64.float_of_bits (Bgn.read_u64 {} {} {}))", io_name, big, path);
             case ScalarIO::Kind::int_:
                 if (io.bytes == 8) {
@@ -78,7 +81,10 @@ namespace CODEGEN_NAMESPACE {
         switch (io.kind) {
             case ScalarIO::Kind::float_:
                 if (io.bytes == 4) {
-                    return std::format("Bgn.write_uint {} 4 {} (Stdlib.Int32.to_int (Stdlib.Int32.bits_of_float {}));", io_name, big, value);
+                    return std::format("Bgn.write_uint {} 4 {} (Bgn.f32_bits {});", io_name, big, value);
+                }
+                if (io.bytes == 2) {
+                    return std::format("Bgn.write_uint {} 2 {} (Bgn.f16_bits {});", io_name, big, value);
                 }
                 return std::format("Bgn.write_u64 {} {} (Stdlib.Int64.bits_of_float {});", io_name, big, value);
             default:
@@ -148,6 +154,25 @@ namespace CODEGEN_NAMESPACE {
             c.return_raised = false;
             c.return_type = ret;
             CodeWriter inner;
+            // a parameter that the function changes is a copy of the one given (ebmcodegen/stub/value_copy.hpp);
+            // it is a ref, as a parameter cannot be stored into
+            if (c.value_copies) {
+                if (auto found = c.value_copies->parameters.find(get_id(ctx.func_decl.body)); found != c.value_copies->parameters.end()) {
+                    for (auto& ref : found->second) {
+                        MAYBE(param, ctx.template get_field<"param_decl">(ref));
+                        std::string pname(ctx.identifier(ref));
+                        std::string given = pname;
+                        if (ebmcodegen::util::is_shared_type(ctx, *c.value_sharing, param.param_type)) {
+                            const auto form = ebmcodegen::util::value_form(ctx, param.param_type);
+                            MAYBE(copy, c.value_copy_wrapper(form, param.param_type, pname));
+                            given = copy.to_string();
+                        }
+                        MAYBE(type_code, ctx.visit(param.param_type));
+                        inner.writeln("let ", pname, " : (", type_code.to_writer(), ") ref = ref ", atom(given), " in");
+                        c.ref_variables.insert(get_id(ref));
+                    }
+                }
+            }
             bool has_tail = false;
             if (auto block = ctx.template get_field<"block">(ctx.func_decl.body); block && !block->container.empty()) {
                 auto& items = block->container;
@@ -513,7 +538,18 @@ namespace CODEGEN_NAMESPACE {
             MAYBE(text, error_text(ctx, ctx.error_report));  // ADR 0074: <path>: <what>
             MAYBE(path, error_path(ctx, from_weak(ctx.error_report.related_field)));
             std::string what = path.empty() ? text : text.substr(path.size() + 2);
-            return CODELINE("Bgn.throw ", kind_of_error(ctx.error_report.kind), " ", ocaml_string_literal(path), " ", ocaml_string_literal(what), ";");
+            // a SHORT_INPUT can say how many bytes are missing (and how many are left)
+            std::string needed;
+            const auto& arguments = ctx.error_report.arguments.container;
+            if (ctx.error_report.kind == ebm::ErrorKind::SHORT_INPUT && !arguments.empty()) {
+                if (arguments.size() != 2) {
+                    return unexpect_error("ebm2ocaml: a report of SHORT_INPUT has {} arguments, not the missing and the left bytes", arguments.size());
+                }
+                MAYBE(missing, ctx.visit(arguments[0]));
+                MAYBE(missing_num, num_of_expr(ctx, arguments[0]));
+                needed = "~needed:" + atom(convert_num(missing_num, Num::int_, atom(missing.to_string()))) + " ";
+            }
+            return CODELINE("Bgn.throw ", needed, kind_of_error(ctx.error_report.kind), " ", ocaml_string_literal(path), " ", ocaml_string_literal(what), ";");
         };
 
         config.init_check_visitor = [](Context_Statement_INIT_CHECK& ctx) -> expected<Result> {

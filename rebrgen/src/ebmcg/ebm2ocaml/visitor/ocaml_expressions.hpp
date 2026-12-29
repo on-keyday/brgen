@@ -123,8 +123,16 @@ namespace CODEGEN_NAMESPACE {
                     auto b = base.to_string();
                     // a format that a pointer or an option holds
                     if (base_expr.body.kind != ebm::ExpressionKind::SELF && (ctx.is(ebm::TypeKind::PTR, base_expr.body.type) || ctx.is(ebm::TypeKind::OPTIONAL, base_expr.body.type) || ctx.is(ebm::TypeKind::RECURSIVE_STRUCT, base_expr.body.type))) {
-                        MAYBE(path, error_path(ctx, func->id));
-                        b = std::format("Bgn.unwrap {} {}", ocaml_string_literal(path), atom(b));
+                        if (fd->kind == ebm::FunctionKind::DECODE) {
+                            // the format that is decoded is made first: the field holds nothing before
+                            MAYBE(store, ocaml_assign(ctx, base_ref, "(Some decoded)"));
+                            auto stored = trim_newline(store.to_string());
+                            b = std::format("let decoded = {}__new () in {} decoded", format_value_name(ctx, from_weak(fd->parent_format)), stored);
+                        }
+                        else {
+                            MAYBE(path, error_path(ctx, func->id));
+                            b = std::format("Bgn.unwrap {} {}", ocaml_string_literal(path), atom(b));
+                        }
                     }
                     args += " (" + b + ")";
                 }
@@ -359,6 +367,21 @@ namespace CODEGEN_NAMESPACE {
             return Result(convert_num(Num::int_, num, atom(text)));
         };
 
+        // the offset of RuntimeState (ADR 0039), as the expression is typed
+        config.get_stream_offset_custom = [](Context_Expression_GET_STREAM_OFFSET& ctx) -> expected<Result> {
+            using namespace CODEGEN_NAMESPACE;
+            if (is_nil(ctx.lowered_expr.id)) {
+                return unexpect_error("ebm2ocaml: the offset of a stream without a RuntimeState is not supported");
+            }
+            MAYBE(v, ctx.visit(ctx.lowered_expr.id));
+            MAYBE(from, num_of_expr(ctx, ctx.lowered_expr.id));
+            MAYBE(to, num_of(ctx, ctx.type));
+            if ((from == Num::int_ || from == Num::int64) && (to == Num::int_ || to == Num::int64)) {
+                return Result(convert_num(from, to, v.to_string()));
+            }
+            return v;
+        };
+
         config.unary_op_custom = [](Context_Expression_UNARY_OP& ctx) -> expected<Result> {
             using namespace CODEGEN_NAMESPACE;
             MAYBE(operand, ctx.visit(ctx.operand));
@@ -501,6 +524,12 @@ namespace CODEGEN_NAMESPACE {
                     }
                     return Result(convert_num(Num::int_, to_num, std::format("((Stdlib.Int32.to_int (Stdlib.Int32.bits_of_float {})) land 0xffffffff)", atom(src))));
                 }
+                if (bits == 16) {
+                    if (to_float) {
+                        return Result(std::format("(Bgn.f16_of_bits {})", atom(convert_num(from_num, Num::int_, src))));
+                    }
+                    return Result(convert_num(Num::int_, to_num, std::format("(Bgn.bits_of_f16 {})", atom(src))));
+                }
                 if (bits == 64) {
                     if (to_float) {
                         return Result(std::format("(Stdlib.Int64.float_of_bits {})", atom(convert_num(from_num, Num::int64, src))));
@@ -514,6 +543,9 @@ namespace CODEGEN_NAMESPACE {
                 if (to_bits == 32) {
                     // rounded to the nearest f32; a finite value that becomes infinite fails
                     return Result(std::format("(Bgn.to_f32 {})", atom(src)));
+                }
+                if (to_bits == 16) {
+                    return Result(std::format("(Bgn.to_f16 {})", atom(src)));
                 }
                 if (to_bits != 64) {
                     return unexpect_error("ebm2ocaml: a float of {} bits is not supported", to_bits);
@@ -545,6 +577,9 @@ namespace CODEGEN_NAMESPACE {
                 }
                 if (to_bits == 32) {
                     return Result(std::format("(Bgn.to_f32 {})", v));
+                }
+                if (to_bits == 16) {
+                    return Result(std::format("(Bgn.to_f16 {})", v));
                 }
                 return Result(v);
             }

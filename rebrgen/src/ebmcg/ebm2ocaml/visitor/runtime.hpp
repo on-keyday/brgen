@@ -236,6 +236,49 @@ namespace CODEGEN_NAMESPACE {
       fail `Invalid "" (Stdlib.Printf.sprintf "%h is out of the range of f32" x)
     else r
 
+  (* the bits of an f32 that is written: a finite value that becomes infinite fails (ADR 0058) *)
+  let f32_bits (x : float) : int = Stdlib.Int32.to_int (Stdlib.Int32.bits_of_float (to_f32 x)) land 0xffffffff
+
+  (* f16, which OCaml does not have: the value of the bits, and the bits of the nearest value
+     (to the even one when it is in the middle) *)
+  let f16_of_bits (h : int) : float =
+    let e = (h lsr 10) land 0x1f and m = h land 0x3ff in
+    let v =
+      if e = 0 then Stdlib.Float.ldexp (Stdlib.float_of_int m) (-24)
+      else if e = 31 then (if m = 0 then Stdlib.Float.infinity else Stdlib.Float.nan)
+      else Stdlib.Float.ldexp (Stdlib.float_of_int (m + 1024)) (e - 25)
+    in
+    if h land 0x8000 <> 0 then -. v else v
+
+  let round_even (f : float) : float =
+    let fl = Stdlib.Float.of_int (Stdlib.int_of_float f) in
+    let d = f -. fl in
+    if d > 0.5 then fl +. 1.0 else if d < 0.5 then fl
+    else if Stdlib.Float.rem fl 2.0 = 0.0 then fl else fl +. 1.0
+
+  let bits_of_f16 (x : float) : int =
+    let sign = if Stdlib.Float.sign_bit x then 0x8000 else 0 in
+    let a = Stdlib.Float.abs x in
+    if Stdlib.Float.is_nan x then sign lor 0x7e00
+    else if a >= 65520.0 then sign lor 0x7c00
+    else if a < Stdlib.Float.ldexp 1.0 (-14) then sign lor Stdlib.int_of_float (round_even (Stdlib.Float.ldexp a 24))
+    else begin
+      let _, ex = Stdlib.Float.frexp a in
+      let e = ex - 1 in
+      let m = Stdlib.int_of_float (round_even (Stdlib.Float.ldexp a (10 - e))) in
+      let m, e = if m = 2048 then 1024, e + 1 else m, e in
+      if e + 15 >= 31 then sign lor 0x7c00 else sign lor ((e + 15) lsl 10) lor (m - 1024)
+    end
+
+  (* the nearest f16; a finite value that becomes infinite fails *)
+  let to_f16 (x : float) : float =
+    let r = f16_of_bits (bits_of_f16 x) in
+    if Stdlib.Float.is_finite x && not (Stdlib.Float.is_finite r) then
+      fail `Invalid "" (Stdlib.Printf.sprintf "%h is out of the range of f16" x)
+    else r
+
+  let f16_bits (x : float) : int = bits_of_f16 (to_f16 x)
+
   let float_out (x : float) (what : string) : 'a =
     fail `Invalid "" (Stdlib.Printf.sprintf "%h is not a value of %s" x what)
 
@@ -257,6 +300,11 @@ namespace CODEGEN_NAMESPACE {
     if Stdlib.Float.is_nan t || t < 0.0 || t >= 18446744073709551616.0 then float_out x "u64"
     else if t >= 9223372036854775808.0 then Stdlib.Int64.add (Stdlib.Int64.of_float (t -. 9223372036854775808.0)) Stdlib.Int64.min_int
     else Stdlib.Int64.of_float t
+
+  (* a copy of a value that `a = b` would share: the bytes, the elements, or all that it holds *)
+  let copy_bytes (b : bytes) : bytes = Stdlib.Bytes.copy b
+  let copy_array (a : 'a array) : 'a array = Stdlib.Array.copy a
+  let copy_deep (v : 'a) : 'a = Stdlib.Marshal.from_bytes (Stdlib.Marshal.to_bytes v []) 0
 
   let within (f : unit -> 'a) : 'a =
     match f () with
