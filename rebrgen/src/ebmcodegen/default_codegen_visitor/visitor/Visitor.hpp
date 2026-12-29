@@ -250,6 +250,11 @@ std::function<expected<Result>(Context_Statement_SUB_BYTE_RANGE& ctx, std::strin
 // The same scaffold written by the default visitor, if sub_byte_range_wrapper is empty (see
 // ebmcodegen::util::SubByteRangeSpelling).
 std::optional<ebmcodegen::util::SubByteRangeSpelling> sub_byte_range_spelling;
+// `x :T(input = data)` (ADR 0070, SubByteRangeType.expression), checked before the hooks above.
+// INPUT: do_io reads from a new reader over `bytes`, from their first byte; the input outside does
+// not move. OUTPUT: do_io writes into a new writer, and what it holds is stored into `bytes` (a
+// local [..]u8). A generator without it refuses such a field when it generates.
+std::function<expected<Result>(Context_Statement_SUB_BYTE_RANGE& ctx, std::string io, Result bytes, Result do_io)> sub_byte_range_bytes_wrapper;
 std::string meta_type_name = "";                                      // type name for TypeKind::META (e.g. "Any" for Python, "interface{}" for Go)
 std::function<expected<Result>(Result name)> enum_type_name_wrapper;  // wraps the resolved enum name (e.g. "Union[name,int]" for Python)
 

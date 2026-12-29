@@ -29,6 +29,16 @@
 #include "../codegen.hpp"
 DEFINE_VISITOR(Statement_SUB_BYTE_RANGE) {
     using namespace CODEGEN_NAMESPACE;
+    if (ctx.sub_byte_range.range_type == ebm::SubByteRangeType::expression) {
+        if (!ctx.config().sub_byte_range_bytes_wrapper) {
+            return unexpect_error("{}: field {}: `input = <bytes>` (a field read from the bytes of another field) is not supported yet",
+                                  ctx.visitor.program_name, subrange_field_name(ctx, ctx.sub_byte_range));
+        }
+        MAYBE(bytes, ctx.sub_byte_range.expression());
+        MAYBE(bytes_str, ctx.visit(bytes));
+        MAYBE(do_io, ctx.visit(ctx.sub_byte_range.io_statement));
+        return ctx.config().sub_byte_range_bytes_wrapper(ctx, std::string(ctx.identifier(ctx.sub_byte_range.io_ref)), std::move(bytes_str), std::move(do_io));
+    }
     if (ctx.config().sub_byte_range_at_offset_wrapper && ctx.sub_byte_range.range_type == ebm::SubByteRangeType::seek_bytes &&
         ctx.sub_byte_range.stream_type == ebm::StreamType::INPUT) {
         MAYBE(offset, ctx.sub_byte_range.offset());
