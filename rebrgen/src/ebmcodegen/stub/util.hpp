@@ -583,7 +583,8 @@ namespace ebmcodegen::util {
     // language. A field is `Format.field`, a field in a union case is named as a field of the
     // format that holds the union (the holder has no name in the .bgn), a bit group is
     // `first..last`, a member of a union in more than one case (a property) is `Format.member`, a
-    // function in a format is `Format.fn`, and a format is its name.
+    // function in a format is `Format.fn`, and a format is its name. A field without a name (`:u8`,
+    // `:"magic"`, the holder of a union) is its format.
     // Empty when nothing is known.
     // TODO(on-keyday): `Format[cond].field` when two cases have a field of the same name
     ebmgen::expected<std::string> error_path(auto&& ctx, ebm::StatementRef stmt) {
@@ -619,7 +620,11 @@ namespace ebmcodegen::util {
             MAYBE(format, format_of(parent));
             MAYBE(format_stmt, module_.get_statement(format));
             MAYBE(decl, format_stmt.body.struct_decl());
-            return bgn_name(decl.name) + "." + name;
+            auto format_name = bgn_name(decl.name);
+            if (name.empty() || format_name.empty()) {
+                return format_name + name;
+            }
+            return format_name + "." + name;
         };
         if (auto field = statement.body.field_decl()) {
             return in_format(from_weak(field->parent_struct), bgn_name(field->name));
@@ -641,10 +646,7 @@ namespace ebmcodegen::util {
                 return std::string();
             }
             if (named.empty()) {
-                MAYBE(format, format_of(parent));
-                MAYBE(format_stmt, module_.get_statement(format));
-                MAYBE(format_decl, format_stmt.body.struct_decl());
-                return bgn_name(format_decl.name);
+                return in_format(parent, "");
             }
             return in_format(parent, named.size() == 1 ? named.front() : named.front() + ".." + named.back());
         }
