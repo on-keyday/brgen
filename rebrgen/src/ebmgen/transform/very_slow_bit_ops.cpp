@@ -505,9 +505,12 @@ namespace ebmgen {
                 if (!low) {
                     return true;
                 }
+                // BIT_FIELD_TO_BIT_SHIFT: a byte array inside a group of bits; the first field of
+                // the group has read its bytes
                 if (low->lowering_type == ebm::LoweringIOType::VECTORIZED_IO ||
                     low->lowering_type == ebm::LoweringIOType::SCAN_UNTIL ||
-                    low->lowering_type == ebm::LoweringIOType::STRING_FOR_EACH) {
+                    low->lowering_type == ebm::LoweringIOType::STRING_FOR_EACH ||
+                    low->lowering_type == ebm::LoweringIOType::BIT_FIELD_TO_BIT_SHIFT) {
                     return false;  // delegated to the lowered chain; replace inside it
                 }
                 return is_u8_bytes_type(io.data_type);

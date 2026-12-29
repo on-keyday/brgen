@@ -219,6 +219,30 @@ namespace CODEGEN_NAMESPACE {
         });
     }
 
+    // Whether decode reads the array `field` as a part of a group of bits. It then sets the fields of
+    // each element that is a struct one by one, so the elements have to exist.
+    inline bool ts_is_array_in_bit_group(auto& ctx, ebm::StatementRef field, ebm::TypeRef type) {
+        auto element = type;
+        while (ctx.is(ebm::TypeKind::ARRAY, element)) {
+            element = *ctx.template get_field<"element_type">(element);
+        }
+        if (get_id(element) == get_id(type) || !ctx.is(ebm::TypeKind::STRUCT, element)) {
+            return false;
+        }
+        for (auto& stmt : ctx.module().module().statements) {
+            auto read = stmt.body.read_data();
+            if (!read || get_id(read->field) != get_id(field) || get_id(read->data_type) != get_id(type)) {
+                continue;
+            }
+            auto low = read->lowered_statement();
+            auto lows = low ? ctx.template get_field<"lowered_io_statements">(low->io_statement.id) : nullptr;
+            if (lows && lows->container.back().lowering_type == ebm::LoweringIOType::BIT_FIELD_TO_BIT_SHIFT) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     // `{a: 0, b: [], ...}`: an object literal with every stored field of the
     // struct at its default value.
     // deep: a field that is a struct gets its fields too, and not `{}`. A decode function written in
@@ -247,8 +271,13 @@ namespace CODEGEN_NAMESPACE {
                         default_ = CODE("(", literal, ts_is_javascript(ctx) ? std::string() : std::format(" as {}", ctx.identifier(*nested)), ")");
                     }
                     else {
-                        MAYBE(default_value, as_DEFAULT_VALUE(ctx, fd.field_type));
-                        default_ = default_value.to_writer();
+                        ctx.config().fill_struct_arrays = ts_is_array_in_bit_group(ctx, field_stmt, fd.field_type);
+                        auto default_value = as_DEFAULT_VALUE(ctx, fd.field_type);
+                        ctx.config().fill_struct_arrays = false;
+                        if (!default_value) {
+                            return unexpect_error(std::move(default_value.error()));
+                        }
+                        default_ = default_value->to_writer();
                     }
                     if (!first) {
                         init.write(", ");
@@ -1973,6 +2002,10 @@ DEFINE_VISITOR(entry_before) {
                             inner.body.type = *elem;
                             MAYBE(inner_value, dctx.visit(inner));
                             return CODE("Array.from({length: ", std::to_string(len->value()), "}, () => ", inner_value.to_writer(), ")");
+                        }
+                        if (auto elem = t.body.element_type(); elem && dctx.config().fill_struct_arrays && dctx.is(ebm::TypeKind::STRUCT, *elem)) {
+                            MAYBE(value, as_DEFAULT_VALUE(dctx, *elem));
+                            return CODE("Array.from({length: ", std::to_string(len->value()), "}, () => (", value.to_writer(), "))");
                         }
                         return Result(std::format("new Array({})", len->value()));
                     }
