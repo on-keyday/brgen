@@ -29,6 +29,10 @@ namespace ebmcodegen::util {
         std::set<Id> appended;
         // a value is copied that holds other values that have to be copied: a format, an array of arrays
         bool nested = false;
+        // the functions that were looked at: each statement in one -> the function, and a function ->
+        // the functions that it calls (for a language in which a copy needs what the caller has, C)
+        std::unordered_map<Id, Id> statement_functions;
+        std::unordered_map<Id, std::set<Id>> calls;
 
         bool copies(Id statement, Id value) const {
             auto found = values.find(statement);
@@ -198,6 +202,7 @@ namespace ebmcodegen::util {
         std::vector<Flow> flows;
         std::vector<std::unique_ptr<Node>> roots;  // of all functions
         std::vector<Edge> kept;                    // the edges whose target outlives the function
+        Id current_function = 0;                   // the function that add_function looks at
         // what is changed in a value that is there already: not by the decode that makes the value
         std::set<Id> changed_fields;
         std::set<Id> stored_formats;  // those with a function that stores into a field of its own
@@ -700,6 +705,9 @@ namespace ebmcodegen::util {
                         std::optional<Place> receiver;
                         Id id = 0;
                         if (auto func = function_of(call->callee, receiver, id)) {
+                            if (current_function) {
+                                result.calls[current_function].insert(id);
+                            }
                             auto& params = func->params.container;
                             for (size_t i = 0; i < params.size() && i < call->arguments.container.size(); i++) {
                                 add_flow(call->arguments.container[i], id_of(params[i]));
@@ -737,6 +745,10 @@ namespace ebmcodegen::util {
 
         void add_function(Id id, const ebm::FunctionDecl& func) {
             auto& root = roots.emplace_back(tree_of(func));
+            current_function = id;
+            each(*root, [&](Node& node) {
+                result.statement_functions[get_id(node.ref)] = id;
+            });
             std::vector<Edge> edges;
             std::set<Id> from_call;  // the variables that get the result of a function
             each(*root, [&](Node& node) {
@@ -1026,6 +1038,7 @@ namespace ebmcodegen::util {
                         break;
                 }
             }
+            current_function = 0;
             add_kept();
             for (auto names : {&result.changed, &result.appended}) {
                 for (bool more = true; more;) {
