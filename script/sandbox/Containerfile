@@ -131,7 +131,7 @@ RUN set -eux; \
 RUN set -eux; \
     git init -q /opt/futils; \
     cd /opt/futils; \
-    git fetch -q --depth 1 https://github.com/on-keyday/utils d20c33690f90fab44a5e345d92fa2b4602fa1df1; \
+    git fetch -q --depth 1 https://github.com/on-keyday/utils bd74cf44ccc70ea37011ee2073ad2738389ef110; \
     git checkout -q FETCH_HEAD; \
     bash -c 'set -e; . ./build shared Debug futils; . ./build shared Release futils'; \
     test -f built/shared/Debug/lib/libfutils.so; \
