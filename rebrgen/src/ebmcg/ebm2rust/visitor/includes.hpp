@@ -213,6 +213,110 @@ namespace ebm2rust {
     // the composite getter/setter when flattening common_type union arm access.
     constexpr auto physical_field = "body.id.struct_decl.related_variant.struct_union_desc.related_field.field_decl";
 
+    // How the function that is written now tells its caller that it failed
+    enum class FunctionFailure {
+        none,
+        option,
+        result,
+    };
+
+    inline FunctionFailure failure_of_function(auto&& ctx) {
+        const ebm::FunctionDecl* fn = ctx.template get_field<"func_decl">(ctx.config().current_function);
+        if (!fn) {
+            return FunctionFailure::none;
+        }
+        switch (fn->kind) {
+            case ebm::FunctionKind::PROPERTY_GETTER:
+                return FunctionFailure::option;
+            case ebm::FunctionKind::ENCODE:
+            case ebm::FunctionKind::DECODE:
+            case ebm::FunctionKind::PROPERTY_SETTER:
+            case ebm::FunctionKind::VECTOR_SETTER:
+            case ebm::FunctionKind::COMPOSITE_SETTER:
+                return FunctionFailure::result;
+            default:
+                return fn->attribute.can_fail() ? FunctionFailure::result : FunctionFailure::none;
+        }
+    }
+
+    // A panic that stays in the output of ebm2rattle: in a function that returns only a value, which
+    // has no way to tell its caller. It aborts the program, so the one who generates has to know.
+    inline void warn_panic(auto&& ctx, std::string_view expression, std::string_view when) {
+        auto& visitor = get_visitor(ctx);
+        std::string where;
+        if (auto loc = visitor.module_.get_debug_loc(to_any_ref(ctx.item_id))) {
+            std::string file = "line ";
+            const auto* origin = visitor.module_.module().origin;
+            if (const auto id = loc->file_id.value(); origin && id != 0 && id <= origin->debug_info.files.size()) {
+                if (const auto* name = visitor.module_.get_string_literal(origin->debug_info.files[id - 1])) {
+                    file = name->body.data + ":";
+                }
+            }
+            where = std::format("{}{}: ", file, loc->line.value());
+        }
+        std::string function(ctx.identifier(ctx.config().current_function));
+        if (const auto* decl = ctx.template get_field<"func_decl">(ctx.config().current_function); decl && !is_nil(decl->parent_format)) {
+            function = std::format("{}.{}", std::string(ctx.identifier(decl->parent_format)), function);
+        }
+        auto text = std::format("{}: warning: {}function {} returns only a value, so `{}` panics if {}", visitor.program_name, where, function, expression, when);
+        if (ctx.config().panic_warnings.insert(text).second) {
+            futils::wrap::cerr_wrap() << text << "\n";
+        }
+    }
+
+    // The end of a `match` arm that no value reaches unless it was built by hand. ebm2rattle leaves the
+    // function with its failure, where it has one: a panic would abort the program.
+    inline std::string absent_arm(auto&& ctx) {
+        if (ctx.config().byte_slice_io) {
+            switch (failure_of_function(ctx)) {
+                case FunctionFailure::result:
+                    return "return Err(Error::AssertError(\"unexpected value\"))";
+                case FunctionFailure::option:
+                    return "return None";
+                case FunctionFailure::none:
+                    warn_panic(ctx, "match", "the value is of another member");
+                    break;
+            }
+        }
+        return "unreachable!()";
+    }
+
+    // The value in an Option that is None only if a field is read that the others do not select
+    inline std::string present_value(auto&& ctx, std::string option) {
+        // The setter of an array writes its length in a value that the object may not have
+        const auto* kind = ctx.template get_field<"func_decl.kind">(ctx.config().current_function);
+        if (ctx.config().byte_slice_io || (kind && *kind == ebm::FunctionKind::VECTOR_SETTER)) {
+            switch (failure_of_function(ctx)) {
+                case FunctionFailure::result:
+                    return option + ".ok_or(Error::AssertError(\"unexpected value\"))?";
+                case FunctionFailure::option:
+                    return option + "?";
+                case FunctionFailure::none:
+                    warn_panic(ctx, option, "the field is absent");
+                    break;
+            }
+        }
+        return option + ".unwrap()";
+    }
+
+    // `get_v0()` of the enum of a union gives the arm, or panics (ebm2rattle: gives an Option)
+    inline std::string arm_getter(auto&& ctx, std::string_view union_value, bool is_mutable, std::uint64_t index) {
+        auto call = std::format("{}.{}{}()", union_value, is_mutable ? "get_mut_v" : "get_v", index);
+        return ctx.config().byte_slice_io ? present_value(ctx, std::move(call)) : call;
+    }
+
+    // The methods get_v0 and get_mut_v0 of the enum of a union
+    inline void write_arm_getters(auto&& ctx, ebmcodegen::util::CodeWriter& w, const ebmcodegen::util::CodeWriter& type, std::size_t index) {
+        const bool optional = ctx.config().byte_slice_io;
+        for (const bool is_mutable : {false, true}) {
+            const std::string_view ref = is_mutable ? "&mut " : "&";
+            w.writeln("#[inline(always)]");
+            w.writeln("fn get_", is_mutable ? "mut_" : "", "v", std::format("{}", index), "(", ref, "self) -> ", optional ? "Option<" : "", ref, type, optional ? ">" : "", " {");
+            w.indent_writeln("if let Self::V", std::format("{}", index), "(x) = self { ", optional ? "Some(x)" : "x", " } else { ", optional ? "None" : "unreachable!()", " }");
+            w.writeln("}");
+        }
+    }
+
     // An arm of a union as a value: `base.get_v0()`, or `base.get_mut_v0()` after an INIT_CHECK that
     // makes the arm. union_expr is the access of the union.
     inline auto arm_access(auto&& ctx, ebm::ExpressionRef union_expr, ebm::TypeRef arm_type) -> ebmgen::expected<std::string> {
@@ -222,7 +326,7 @@ namespace ebm2rust {
         const auto text = base.to_string();
         auto mut_it = ctx.config().variant_mutable_contexts.find(get_id(arm_type));
         if (mut_it != ctx.config().variant_mutable_contexts.end()) {
-            return std::format("{}.{}{}()", text, mut_it->second ? "get_mut_v" : "get_v", variant_index);
+            return arm_getter(ctx, text, mut_it->second, variant_index);
         }
         // No INIT_CHECK of this function has made sure of the arm (a condition reads a field of
         // another union): a value built by hand may hold another one, and get_vN panics on it.
@@ -235,7 +339,7 @@ namespace ebm2rust {
             failed = "return Err(Error::AssertError(\"unexpected value\"))";
         }
         if (failed.empty()) {
-            return std::format("{}.get_v{}()", text, variant_index);
+            return arm_getter(ctx, text, false, variant_index);
         }
         return std::format("(match &{} {{ {}{}::V{}(x) => x, _ => {} }})", text, ctx.config().variant_prefix, get_id(base_expr.body.type), variant_index, failed);
     }
@@ -257,7 +361,7 @@ namespace ebm2rust {
         }
         MAYBE(base_expr, ctx.get(base));
         MAYBE(variant_index, get_struct_union_index(ctx, base_expr.body.type, *outer));
-        return std::format("{}.get_mut_v{}()", holder.to_string(), variant_index);
+        return arm_getter(ctx, holder.to_string(), true, variant_index);
     }
 
     // True when a union's backing field (the STRUCT_UNION's related_field) is

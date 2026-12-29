@@ -23,6 +23,9 @@
 /*here to write the hook*/
 #include "../codegen.hpp"
 DEFINE_VISITOR(Expression_MEMBER_ACCESS_before) {
+    if (auto copy = ctx.config().value_copies.find(get_id(ctx.item_id)); copy != ctx.config().value_copies.end()) {
+        return CODE(copy->second);
+    }
     MAYBE(member, ctx.get(ctx.member));
     MAYBE(id, member.body.id());
     if (auto type_ref = get_struct_union_member_from_field(ctx, from_weak(id))) {
@@ -55,34 +58,46 @@ DEFINE_VISITOR(Expression_MEMBER_ACCESS_before) {
     // Self has the same type inside the struct's own methods but is not wrapped.
     MAYBE(base_type, ctx.get_field<"body.type.instance">(ctx.base));
     MAYBE(base_kind, ctx.get_field<"body.kind">(ctx.base));
-    const char* unwrap = "";
-    if (base_type.body.kind == ebm::TypeKind::RECURSIVE_STRUCT && base_kind != ebm::ExpressionKind::SELF) {
+    std::string_view as_ref;
+    if (base_type.body.kind == ebm::TypeKind::RECURSIVE_STRUCT && base_kind != ebm::ExpressionKind::SELF && !ctx.config().value_copies.contains(get_id(ctx.base))) {
         bool is_mutable = false;
         if (auto it = ctx.config().recursive_mutable_contexts.find(get_id(ctx.base)); it != ctx.config().recursive_mutable_contexts.end()) {
             is_mutable = it->second;
         }
-        unwrap = is_mutable ? ".as_mut().unwrap()" : ".as_ref().unwrap()";
+        as_ref = is_mutable ? ".as_mut()" : ".as_ref()";
     }
+    auto base_value = [&]() -> expected<std::string> {
+        MAYBE(base, ctx.visit(ctx.base));
+        return as_ref.empty() ? base.to_string() : ebm2rust::present_value(ctx, base.to_string() + std::string(as_ref));
+    };
+    // The getter of a property gives an Option. That of a STRICT_TYPE has a reference: clone() makes
+    // an owned value, so that callers (e.g. Variant constructor args) can move it (E0507).
+    auto property_value = [&](std::string getter, const auto& prop) -> std::string {
+        if (ctx.config().getter_as_option == get_id(ctx.item_id)) {
+            return CODE(getter, "(", prop.getter_params.args, ")").to_string();
+        }
+        auto value = ebm2rust::present_value(ctx, CODE(getter, "(", prop.getter_params.args, ")").to_string());
+        return prop.merge_mode == ebm::MergeMode::STRICT_TYPE ? value + ".clone()" : value;
+    };
     // Composite bit-field read → getter call `base.field()` (u1 uses the
     // internal `_raw` u8 accessor; the bool form is the public API).
     if (auto comp = ebm2rust::get_composite_field(ctx, ctx.member)) {
-        MAYBE(base, ctx.visit(ctx.base));
+        MAYBE(base, base_value());
         MAYBE(member_ident, ctx.identifier(ctx.member));
         std::string g = std::string(member_ident) + (ebm2rust::composite_is_single_bit(ctx, comp) ? "_raw" : "");
-        return CODE(base.to_writer(), unwrap, ".", g, "()");
+        return CODE(base, ".", g, "()");
     }
     MAYBE(prop_info, analyze_property_member_access(ctx, ctx.member));
-    if (*unwrap) {
-        MAYBE(base, ctx.visit(ctx.base));
+    if (!as_ref.empty()) {
+        MAYBE(base, base_value());
         MAYBE(member_code, ctx.visit(ctx.member));
-        auto access = CODE(base.to_writer(), unwrap, ".", member_code.to_writer());
+        auto access = CODE(base, ".", member_code.to_writer());
         if (!prop_info) {
             return access;
         }
-        return CODE(access, "(", prop_info->getter_params.args, prop_info->merge_mode == ebm::MergeMode::STRICT_TYPE ? ").unwrap().clone()" : ").unwrap()");
+        return CODE(property_value(access.to_string(), *prop_info));
     }
     if (prop_info) {
-        auto& args = prop_info->getter_params.args;
         // For properties whose parent_struct (where the property semantically
         // lives, e.g. inner anon Uint64-branch struct) differs from the
         // parent_format (the outer struct, e.g. Limits), the accessor is
@@ -92,20 +107,10 @@ DEFINE_VISITOR(Expression_MEMBER_ACCESS_before) {
         // through `self.tmp458.<name>(...)` which would hit a variant enum
         // that has no such method.
         if (prop_info->inner_anon) {
-            auto method_name = prop_info->hoisted_method_name();
-            if (prop_info->merge_mode == ebm::MergeMode::STRICT_TYPE) {
-                // STRICT_TYPE getter returns Option<&T>; clone() to produce
-                // an owned value so callers (e.g. Variant constructor args)
-                // can move it without hitting E0507 on non-Copy types.
-                return CODE("self.", method_name, "(", args, ").unwrap().clone()");
-            }
-            return CODE("self.", method_name, "(", args, ").unwrap()");
+            return CODE(property_value("self." + std::string(prop_info->hoisted_method_name()), *prop_info));
         }
         MAYBE(main, ctx.main_logic());
-        if (prop_info->merge_mode == ebm::MergeMode::STRICT_TYPE) {
-            return CODE(main.to_writer(), "(", args, ").unwrap().clone()");
-        }
-        return CODE(main.to_writer(), "(", args, ").unwrap()");
+        return CODE(property_value(main.to_string(), *prop_info));
     }
     // Imported-module member access is handled language-independently in the default
     // visitor (Expression_MEMBER_ACCESS): drop the module prefix and emit just the member.

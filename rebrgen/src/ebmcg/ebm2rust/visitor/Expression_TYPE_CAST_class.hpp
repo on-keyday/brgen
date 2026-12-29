@@ -127,7 +127,7 @@ DEFINE_VISITOR(Expression_TYPE_CAST) {
                 for (size_t i = 0; i < vd->members.container.size(); i++) {
                     if (get_id(vd->members.container[i]) == get_id(ctx.type)) {
                         auto enum_name = std::format("Variant{}", get_id(from_type));
-                        return CODE("(match ", source_expr_str.to_writer(), " { ", enum_name, "::V", std::format("{}", i), "(x) => x, _ => unreachable!() })");
+                        return CODE("(match ", source_expr_str.to_writer(), " { ", enum_name, "::V", std::format("{}", i), "(x) => x, _ => ", ebm2rust::absent_arm(ctx), " })");
                     }
                 }
                 // the reverse of the folded integers above
@@ -139,7 +139,7 @@ DEFINE_VISITOR(Expression_TYPE_CAST) {
                     for (auto& m : inner->members.container) {
                         if (get_id(m) == get_id(ctx.type)) {
                             auto enum_name = std::format("Variant{}", get_id(from_type));
-                            return CODE("((match ", source_expr_str.to_writer(), " { ", enum_name, "::V", std::format("{}", i), "(x) => x, _ => unreachable!() }) as ", target_type_str.to_writer(), ")");
+                            return CODE("((match ", source_expr_str.to_writer(), " { ", enum_name, "::V", std::format("{}", i), "(x) => x, _ => ", ebm2rust::absent_arm(ctx), " }) as ", target_type_str.to_writer(), ")");
                         }
                     }
                 }

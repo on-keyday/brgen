@@ -1,6 +1,8 @@
 /*license*/
 #pragma once
+#include <algorithm>
 #include <format>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -73,8 +75,29 @@ namespace ebmcodegen {
             return std::nullopt;
         }
 
+        // Where the first field that a property stands for is written in the .bgn
+        inline std::optional<std::uint64_t> accessor_source_position(auto&& ctx, ebm::StatementRef ref) {
+            std::optional<std::uint64_t> first;
+            if (auto loc = ctx.module().get_debug_loc(to_any_ref(ref))) {
+                first = loc->start.value();
+            }
+            if (auto property = ctx.template get_field<"property_decl">(ref)) {
+                for (auto& member_ref : property->members.container) {
+                    auto member = ctx.template get_field<"property_member_decl">(member_ref);
+                    if (!member || is_nil(member->field)) {
+                        continue;
+                    }
+                    if (auto position = accessor_source_position(ctx, member->field); position && (!first || *position < *first)) {
+                        first = position;
+                    }
+                }
+            }
+            return first;
+        }
+
         // The items of the struct of ctx (a Context of STRUCT_DECL), in the order of the fields
-        // (a tag before the arms it selects) and then the properties. Call it after the functions
+        // (a tag before the arms it selects) and then the properties, in the order of their fields
+        // (a property can be the tag of an inner union). Call it after the functions
         // of the struct are written: the names and styles of getters and setters are those that
         // the language recorded in Output::accessor_functions when it wrote them.
         ebmgen::expected<AccessorStruct> collect_accessors(auto&& ctx) {
@@ -129,7 +152,12 @@ namespace ebmcodegen {
                 if (!props) {
                     return {};
                 }
+                std::vector<std::pair<std::uint64_t, ebm::StatementRef>> ordered;
                 for (auto& prop_ref : props->container) {
+                    ordered.emplace_back(accessor_source_position(ctx, prop_ref).value_or(UINT64_MAX), prop_ref);
+                }
+                std::stable_sort(ordered.begin(), ordered.end(), [](auto& a, auto& b) { return a.first < b.first; });
+                for (auto& [_, prop_ref] : ordered) {
                     MAYBE(stmt, ctx.get(prop_ref));
                     if (auto prop = stmt.body.property_decl()) {
                         AccessorItem item;

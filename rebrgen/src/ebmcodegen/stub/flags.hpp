@@ -4,7 +4,7 @@
 #include "cmdline/option/optcontext.h"
 #include "json/stringer.h"
 namespace ebmcodegen {
-    auto flag_description_json(futils::cmdline::option::Context& ctx, const char* lang_name, const char* ui_lang_name, const char* lsp_name, const char* webworker_name, std::vector<std::string_view> file_exts, auto&& web_filtered, auto&& web_type_map) {
+    auto flag_description_json(futils::cmdline::option::Context& ctx, const char* lang_name, const char* ui_lang_name, const char* lsp_name, const char* webworker_name, std::vector<std::string_view> file_exts, auto&& web_filtered, auto&& web_type_map, bool web_hidden = false) {
         futils::json::Stringer<> str;
         str.set_indent("  ");
         auto root_obj = str.object();
@@ -12,6 +12,7 @@ namespace ebmcodegen {
         root_obj("ui_lang_name", ui_lang_name);
         root_obj("lsp_name", lsp_name);
         root_obj("webworker_name", webworker_name);
+        root_obj("web_hidden", web_hidden);
         root_obj("file_extensions", file_exts);
         root_obj("flags", [&](auto& s) {
             auto fields = s.array();
