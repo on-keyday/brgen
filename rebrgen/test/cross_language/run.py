@@ -792,7 +792,7 @@ def canonical(v, padded=frozenset(), unnamed_soft=False):
         for k, x in v.items():
             soft = k.startswith("?")
             k = k.lstrip("?")
-            k = re.sub(r"^_?(?:tmp|field|Field_)(\d+)$", r"#\1", k)  # ebm2lua: _tmpN; ebm2ada: Field_N
+            k = re.sub(r"^_?(?:tmp|field|Unnamed_Field_)(\d+)$", r"#\1", k)  # ebm2lua: _tmpN; ebm2ada: Unnamed_Field_N
             k = re.sub(r"_ebm$", "", k)  # added to a name that is a keyword of the language
             k = k.replace("_", "").lower()
             if soft and k in out and not isinstance(out[k], Soft):

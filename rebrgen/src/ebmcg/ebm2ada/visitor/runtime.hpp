@@ -41,25 +41,42 @@ is
 
    type Text is access constant String;
 
-   --  What a decode or an encode gives: Message says why it failed
+   type Error_Kind is
+     (None,          --  no error
+      Unspecified,
+      Short_Input,   --  the input ended: more bytes may make it decode
+      Invalid,       --  the input is wrong: more bytes do not help
+      Bad_Value,     --  the value cannot be encoded
+      Short_Output,  --  the output is as long as it can be
+      Unsupported);  --  the generated code cannot do it yet
+
+   --  What a decode or an encode gives, and why it failed. It has no discriminant: a procedure could
+   --  then set it only for a caller that proves that its variable is not constrained.
    type Status is record
       Ok      : Boolean := True;
-      Message : Text := null;
+      Kind    : Error_Kind := None;
+      Path    : Text := null;  --  where: the format and the field, with the names of the .bgn
+      Message : Text := null;  --  what
+      Needed  : U64 := 0;      --  if the input or the output ended: the bytes that it had to have,
+      Left    : U64 := 0;      --  those that it had,
+      Offset  : U64 := 0;      --  and the index of the first of them. Needed is 0 for other errors
    end record;
 
-   Success : constant Status := (Ok => True, Message => null);
+   Success : constant Status := (Ok => True, others => <>);
 
-   function Image (St : Status) return String
-   is (if St.Ok then "ok" elsif St.Message = null then "failed" else St.Message.all);
+   --  "Packet.data: input ends: 3 bytes needed at offset 13, 1 left"
+   function Image (St : Status) return String;
 
    -----------
    -- Input --
    -----------
 
    --  Where a decode is in its input: Pos is the index of the next byte, Limit the one after the last
+   --  Fixed: the input is a range whose length is known, so that more bytes do not come
    type Cursor is record
       Pos   : Natural := 0;
       Limit : Natural := 0;
+      Fixed : Boolean := False;
    end record;
 
    --  The last index of the input must be below Natural'Last
@@ -74,9 +91,9 @@ is
    is (After.Limit = Before.Limit and then After.Pos >= Before.Pos);
 
    --  The whole of the input
-   function Start (Data : Bytes) return Cursor
-   is (if Data'Length = 0 then (Pos => 0, Limit => 0) else (Pos => Data'First, Limit => Data'Last + 1))
-   with Pre => Data'Last < Natural'Last, Post => Valid (Data, Start'Result);
+   function Start (Data : Bytes; Fixed : Boolean := False) return Cursor
+   is (if Data'Length = 0 then (Pos => 0, Limit => 0, Fixed => Fixed) else (Pos => Data'First, Limit => Data'Last + 1, Fixed => Fixed))
+   with Pre => Data'Last < Natural'Last, Post => Valid (Data, Start'Result) and then Start'Result.Fixed = Fixed;
 
    function Remaining (Input : Cursor) return U64
    is (U64 (Input.Limit - Input.Pos))
@@ -622,10 +639,10 @@ with System;
 package body Bgn
   with SPARK_Mode
 is
-   End_Of_Input : aliased constant String := "unexpected end of the input";
-   Too_Few_Bytes : aliased constant String := "the vector has fewer bytes than the length says";
+   End_Of_Input : aliased constant String := "input ends";
+   Too_Few_Bytes : aliased constant String := "the number of bytes does not match the length";
    Too_Many : aliased constant String := "a vector is as long as it can be";
-   Too_Long : aliased constant String := "the output is too long";
+   Too_Long : aliased constant String := "output full";
 
    package body Vectors
      with SPARK_Mode => Off
@@ -672,7 +689,7 @@ is
             Append (V, Value);
             St := Success;
          else
-            St := (Ok => False, Message => Too_Many'Access);
+            St := (Ok => False, Kind => Unsupported, Message => Too_Many'Access, others => <>);
          end if;
       end Append;
 
@@ -773,7 +790,7 @@ is
             Append (V, Value);
             St := Success;
          else
-            St := (Ok => False, Message => Too_Many'Access);
+            St := (Ok => False, Kind => Unsupported, Message => Too_Many'Access, others => <>);
          end if;
       end Append;
 
@@ -852,7 +869,7 @@ is
             Append (V, Value);
             St := Success;
          else
-            St := (Ok => False, Message => Too_Many'Access);
+            St := (Ok => False, Kind => Unsupported, Message => Too_Many'Access, others => <>);
          end if;
       end Append;
 
@@ -1022,6 +1039,48 @@ is
       return U16'Mod ((Interfaces.Shift_Right (Bits, 16) and 16#8000#) or 16#7C00# or (if Rest = 0 then 16#200# else Rest));
    end F16_To_Bits;
 
+   --  Input has fewer bytes left than Needed
+   function Input_Ends (Input : Cursor; Needed : U64) return Status
+   is ((Ok      => False,
+        Kind    => (if Input.Fixed then Invalid else Short_Input),
+        Path    => null,
+        Message => End_Of_Input'Access,
+        Needed  => Needed,
+        Left    => Remaining (Input),
+        Offset  => U64 (Input.Pos)))
+   with Pre => Input.Pos <= Input.Limit;
+
+   --  Output cannot have as many bytes more as Needed
+   function Output_Full (Output : Byte_Vector; Needed : U64) return Status
+   is ((Ok      => False,
+        Kind    => Short_Output,
+        Path    => null,
+        Message => Too_Long'Access,
+        Needed  => Needed,
+        Left    => Max_Length - Byte_Vectors.Length (Output),
+        Offset  => Byte_Vectors.Length (Output)));
+
+   function Image (St : Status) return String
+   with SPARK_Mode => Off
+   is
+      function Number (N : U64) return String is
+         S : constant String := N'Image;
+      begin
+         return S (S'First + 1 .. S'Last);
+      end Number;
+
+      Where : constant String := (if St.Path = null then "" else St.Path.all & ": ");
+      What  : constant String := (if St.Message = null then "failed" else St.Message.all);
+   begin
+      if St.Ok then
+         return "ok";
+      elsif St.Needed = 0 then
+         return Where & What;
+      end if;
+      return Where & What & ": " & Number (St.Needed) & (if St.Needed = 1 then " byte" else " bytes")
+        & " needed at offset " & Number (St.Offset) & ", " & Number (St.Left) & " left";
+   end Image;
+
    function Fits (Data : Bytes; Input : Cursor; Size : U64) return Boolean
    is (Input.Pos < Input.Limit
        and then Input.Pos >= Data'First
@@ -1040,7 +1099,7 @@ is
    begin
       V := 0;
       if not Fits (Data, Input, U64 (Size)) then
-         St := (Ok => False, Message => End_Of_Input'Access);
+         St := Input_Ends (Input, U64 (Size));
          return;
       end if;
       for I in 0 .. Size - 1 loop
@@ -1056,7 +1115,7 @@ is
       Data : Bytes (0 .. Size - 1) := [others => 0];
    begin
       if Byte_Vectors.Length (Output) > Max_Length - U64 (Size) then
-         St := (Ok => False, Message => Too_Long'Access);
+         St := Output_Full (Output, U64 (Size));
          return;
       end if;
       for I in 0 .. Size - 1 loop
@@ -1223,7 +1282,7 @@ is
          St := Success;
       elsif not Fits (Data, Input, Length) then
          V := Byte_Vectors.To_Vector ([1 .. 0 => 0]);
-         St := (Ok => False, Message => End_Of_Input'Access);
+         St := Input_Ends (Input, Length);
       else
          V := Byte_Vectors.To_Vector (Data (Input.Pos .. Input.Pos + (Natural (Length) - 1)));
          Input.Pos := Input.Pos + Natural (Length);
@@ -1238,7 +1297,7 @@ is
          St := Success;
       elsif not Fits (Data, Input, U64 (V'Length)) then
          V := [others => 0];
-         St := (Ok => False, Message => End_Of_Input'Access);
+         St := Input_Ends (Input, U64 (V'Length));
       else
          V := Data (Input.Pos .. Input.Pos + (V'Length - 1));
          Input.Pos := Input.Pos + V'Length;
@@ -1249,7 +1308,7 @@ is
    procedure Write_Bytes (Output : in out Byte_Vector; V : Bytes; St : out Status) is
    begin
       if U64 (V'Length) > Max_Length - Byte_Vectors.Length (Output) then
-         St := (Ok => False, Message => Too_Long'Access);
+         St := Output_Full (Output, U64 (V'Length));
          return;
       end if;
       Byte_Vectors.Append (Output, V);
@@ -1259,9 +1318,9 @@ is
    procedure Write_Bytes (Output : in out Byte_Vector; V : Byte_Vector; Length : U64; St : out Status) is
    begin
       if Byte_Vectors.Length (V) < Length then
-         St := (Ok => False, Message => Too_Few_Bytes'Access);
+         St := (Ok => False, Kind => Bad_Value, Message => Too_Few_Bytes'Access, others => <>);
       elsif Length > Max_Length - Byte_Vectors.Length (Output) then
-         St := (Ok => False, Message => Too_Long'Access);
+         St := Output_Full (Output, Length);
       else
          if Length > 0 then
             declare
@@ -1277,10 +1336,10 @@ is
    procedure Sub_Range (Input : in out Cursor; Length : U64; Sub : out Cursor; St : out Status) is
    begin
       if Length > U64 (Input.Limit - Input.Pos) then
-         Sub := (Pos => Input.Pos, Limit => Input.Pos);
-         St := (Ok => False, Message => End_Of_Input'Access);
+         Sub := (Pos => Input.Pos, Limit => Input.Pos, Fixed => True);
+         St := Input_Ends (Input, Length);
       else
-         Sub := (Pos => Input.Pos, Limit => Input.Pos + Natural (Length));
+         Sub := (Pos => Input.Pos, Limit => Input.Pos + Natural (Length), Fixed => True);
          Input.Pos := Sub.Limit;
          St := Success;
       end if;
@@ -1289,10 +1348,10 @@ is
    procedure Sub_Range_At (Whole : Cursor; Offset : U64; Sub : out Cursor; St : out Status) is
    begin
       if Offset > U64 (Whole.Limit - Whole.Pos) then
-         Sub := (Pos => Whole.Limit, Limit => Whole.Limit);
-         St := (Ok => False, Message => End_Of_Input'Access);
+         Sub := (Pos => Whole.Limit, Limit => Whole.Limit, Fixed => Whole.Fixed);
+         St := Input_Ends (Whole, Offset);
       else
-         Sub := (Pos => Whole.Pos + Natural (Offset), Limit => Whole.Limit);
+         Sub := (Pos => Whole.Pos + Natural (Offset), Limit => Whole.Limit, Fixed => Whole.Fixed);
          St := Success;
       end if;
    end Sub_Range_At;
@@ -1301,10 +1360,10 @@ is
       Rest : Cursor;
    begin
       Sub_Range_At (Whole, Offset, Rest, St);
-      Sub := (Pos => Rest.Pos, Limit => Rest.Pos);
+      Sub := (Pos => Rest.Pos, Limit => Rest.Pos, Fixed => True);
       if St.Ok then
          if Length > U64 (Rest.Limit - Rest.Pos) then
-            St := (Ok => False, Message => End_Of_Input'Access);
+            St := Input_Ends (Rest, Length);
          else
             Sub.Limit := Rest.Pos + Natural (Length);
          end if;

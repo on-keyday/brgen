@@ -200,25 +200,49 @@ namespace CODEGEN_NAMESPACE {
         return r + "\"";
     }
 
-    // The statements that end this function with an error
-    ebmgen::expected<CodeWriter> fail_with(auto&& ctx, std::string_view message) {
+    // The name of the constant of a text of an error
+    std::string error_constant(auto&& ctx, std::string_view text) {
+        auto& texts = ctx.config().messages;
+        auto it = std::ranges::find(texts, text);
+        const auto index = it - texts.begin();
+        if (it == texts.end()) {
+            texts.push_back(std::string(text));
+        }
+        return std::format("Bgn_Message_{}'Access", index + 1);
+    }
+
+    std::string_view error_kind_name(ebm::ErrorKind kind) {
+        switch (kind) {
+            case ebm::ErrorKind::SHORT_INPUT:
+                return "Short_Input";
+            case ebm::ErrorKind::INVALID:
+                return "Invalid";
+            case ebm::ErrorKind::VALUE:
+                return "Bad_Value";
+            case ebm::ErrorKind::SHORT_OUTPUT:
+                return "Short_Output";
+            case ebm::ErrorKind::UNSUPPORTED:
+                return "Unsupported";
+            default:
+                return "Unspecified";
+        }
+    }
+
+    // The statements that end this function with an error (ADR 0074)
+    ebmgen::expected<CodeWriter> fail_with(auto&& ctx, ebm::ErrorKind kind, std::string_view path, std::string_view message) {
         auto& config = ctx.config();
         if (config.fn.mode != FnMode::codec && config.fn.mode != FnMode::fallible) {
             return ebmgen::unexpect_error("an error in a function that has no way to give it: {}", message);
         }
-        auto it = std::ranges::find(config.messages, message);
-        const auto index = it - config.messages.begin();
-        if (it == config.messages.end()) {
-            config.messages.push_back(std::string(message));
-        }
         CodeWriter w;
-        w.writeln("St := (Ok => False, Message => Bgn_Message_", std::to_string(index + 1), "'Access);");
+        w.writeln("St := (Ok => False, Kind => Bgn.", error_kind_name(kind), ", Path => ", path.empty() ? "null" : error_constant(ctx, path),
+                  ", Message => ", error_constant(ctx, message), ", others => <>);");
         w.writeln("return;");
         return w;
     }
 
-    ebmgen::expected<CodeWriter> fail_if(auto&& ctx, std::string_view condition, std::string_view message) {
-        MAYBE(fail, fail_with(ctx, message));
+    ebmgen::expected<CodeWriter> fail_if(auto&& ctx, std::string_view condition, ebm::ErrorKind kind, std::string_view path, std::string_view message) {
+        MAYBE(fail, fail_with(ctx, kind, path, message));
         CodeWriter w;
         w.writeln("if ", condition, " then");
         {
@@ -229,15 +253,70 @@ namespace CODEGEN_NAMESPACE {
         return w;
     }
 
-    // After a call that sets St
-    ebmgen::expected<void> check_status(auto&& ctx, auto& w) {
+    // After a call that sets St. path: of what the runtime read or wrote; a decode or an encode of
+    // another format has said its own
+    ebmgen::expected<void> check_status(auto&& ctx, auto& w, std::string_view path = "") {
         if (ctx.config().fn.mode != FnMode::codec && ctx.config().fn.mode != FnMode::fallible) {
             return ebmgen::unexpect_error("a call that can fail, in a function that has no way to give the failure");
         }
         w.writeln("if not St.Ok then");
+        if (!path.empty()) {
+            w.indent_writeln("St.Path := ", error_constant(ctx, path), ";");
+        }
         w.indent_writeln("return;");
         w.writeln("end if;");
         return {};
+    }
+
+    // The path of the field that a subrange is read into or written from
+    ebmgen::expected<std::string> range_error_path(auto&& ctx, const ebm::SubByteRange& range) {
+        for (auto& stmt : ctx.module().module().statements) {
+            const ebm::IOData* io = stmt.body.read_data() ? stmt.body.read_data() : stmt.body.write_data();
+            if (io && get_id(io->io_ref) == get_id(range.io_ref)) {
+                return ebmcodegen::util::io_error_path(ctx, from_weak(io->field));
+            }
+        }
+        return std::string();
+    }
+
+    // Is a length made of the number of the bytes that are left in the input?
+    bool is_of_remaining_bytes(auto&& ctx, ebm::ExpressionRef ref, size_t depth = 0) {
+        auto expr = ctx.get(ref);
+        if (!expr || depth > 16) {
+            return false;
+        }
+        if (expr->body.kind == ebm::ExpressionKind::GET_REMAINING_BYTES) {
+            return true;
+        }
+        if (auto id = expr->body.id(); id && expr->body.kind == ebm::ExpressionKind::IDENTIFIER) {
+            auto variable = ctx.template get_field<"var_decl">(from_weak(*id));
+            return variable && !is_nil(variable->initial_value) && is_of_remaining_bytes(ctx, variable->initial_value, depth + 1);
+        }
+        if (auto cast = expr->body.type_cast_desc()) {
+            return is_of_remaining_bytes(ctx, cast->source_expr, depth + 1);
+        }
+        auto left = expr->body.left();
+        auto right = expr->body.right();
+        return (left && is_of_remaining_bytes(ctx, *left, depth + 1)) || (right && is_of_remaining_bytes(ctx, *right, depth + 1));
+    }
+
+    // The bytes of a field that is read up to the end of the input (`[..]`): more bytes can come
+    // if they can come in that input (ADR 0074)
+    bool is_read_to_end(auto&& ctx, ebm::ExpressionRef bytes) {
+        auto field = ctx.template get_field<"member.body.id">(bytes);
+        if (!field) {
+            return false;
+        }
+        for (auto& stmt : ctx.module().module().statements) {
+            auto read = stmt.body.read_data();
+            if (!read || canonical_id(ctx, from_weak(read->field)) != canonical_id(ctx, from_weak(*field))) {
+                continue;
+            }
+            if (auto size = read->size.ref(); size && is_of_remaining_bytes(ctx, *size)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     // ---- types ----
@@ -892,7 +971,8 @@ namespace CODEGEN_NAMESPACE {
                 w.writeln("end if;");
             }
             else {
-                MAYBE(fail, fail_if(ctx, "not " + done, "a field in a branch that is not selected is assigned"));
+                MAYBE(path, ebmcodegen::util::error_path(ctx, from_weak(*setter.property())));
+                MAYBE(fail, fail_if(ctx, "not " + done, ctx.config().fn.cursors.empty() ? ebm::ErrorKind::VALUE : ebm::ErrorKind::INVALID, path, "not present"));
                 w.write(fail);
             }
             if (!whole.empty()) {

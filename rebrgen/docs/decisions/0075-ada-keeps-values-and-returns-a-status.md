@@ -14,9 +14,12 @@ ebm2ada は Ada 2022 を出す。動く Ada が第 1 段階、SPARK の証明が
    - 固定長の配列: Ada の配列。
    - union: 既定値つきの判別子を持つ record。判別子が「どの arm が入っているか」を表す (C の [[0069-the-tag-of-a-union-in-c]] と同じ考え)。
    - Option は作らない。`if` の中の field は、`Has_X (Self)` と、`Pre => Has_X (Self)` の `Get_X (Self)` の 2 つの関数にする。
-   - 自分を含む形式: その形式ごとの、中身を複製する箱の型 (これも中だけ `SPARK_Mode (Off)`)。
+   - 自分を含む形式: その形式ごとの、中身を複製する箱の型 (これも中だけ `SPARK_Mode (Off)`)。配列でない 1 つの値の field は `X_Vectors.Box`
+     という名前にして、配列の `Vector` と型の名前で区別できるようにする。
    - enum: `type Kind is new Unsigned_8` と定数。member に無い値も持てる。
 2. **失敗の伝え方**: decode と encode は `St : out Status` を返す手続き。例外は使わない。
+   `Status` は `Ok`、種類 (`Kind`、[[0074-an-error-says-where-and-why]] の種類。成功は `None`)、道 (`Path`)、文 (`Message`)、
+   不足の時の `Needed` / `Left` / `Offset` を持つ普通の record。`Bgn.Image (St)` が 1 行の文にする。
 3. **整数**: 幅以上で最小の `Interfaces.Unsigned_8 .. 64` と `Integer_8 .. 64`。範囲は encode で検査する。符号付きの `+` `-` `*` は
    折り返す関数を通す (Ada の演算は溢れると例外になる)。bit field は shift と mask で、record representation clause は使わない。
 4. **入力と出力**: 入力は `Data : Bytes` と、位置と終わりを持つ `Cursor`。subrange は同じ `Data` に別の `Cursor` を作るだけで、複製しない。
@@ -37,6 +40,8 @@ GNATprove 16.2 (`--level=1`) で、小さい試作を実際に通して決めた
 | SPARKlib の formal vector | 試せていない。使う側が SPARKlib を library として作る必要があり、そのままでは project が開けなかった |
 | 自前の `Vectors` + 判別子つき union + status を返す decode | 32 件の検査が全部証明できた。gnatmake でも動いた |
 | 例外 + `Exceptional_Cases` の手続き | 証明できる。所有権のある引数には `aliased` が要る |
+| 判別子 `Ok` を持ち、失敗の時だけ種類と文を持つ `Status` | 3 件が未証明。`St` を返す全部の手続きに `Pre => not St'Constrained` が要る |
+| 判別子の無い `Status` に種類を足す (採った形) | 全部証明できた |
 | 例外を出す関数に `Exceptional_Cases` | 書けない (関数には付けられない) |
 
 例外にしない理由: 証明は手続きに限ればできるので「例外では証明できない」からではない。
@@ -79,6 +84,17 @@ GNATprove 16.2 (`--level=1`) で、小さい試作を実際に通して決めた
 
 `test/ada_proof/run.py` が全部の source を測る。source ごとに PROVED / UNPROVED / OFF / REFUSED / ERROR / TIME のどれかで、
 未証明は種類ごとに数える。`--level` は 1、1 つの source に 300 秒が既定。
+
+### 範囲の中の不足
+
+[[0074-an-error-says-where-and-why]] の「範囲の中の不足は誤り」は、`Cursor` の `Fixed` で決める。長さの決まった範囲の `Cursor` は `Fixed` が真で、
+不足した時の種類は、真なら `Invalid`、偽なら `Short_Input`。同じ decode が範囲の中からも外からも呼ばれるので、生成する時には決められず、値で運ぶ。
+
+- `subrange(n)` と `subrange(n, off)`: 真。範囲の byte そのものが足りない時は、範囲を取る元の `Cursor` に従う。
+- `subrange(.., off)`: 入力全体の `Cursor` に従う。
+- `input = data`: data が長さつきなら真、`[..]` なら data を読んだ `Cursor` に従う。
+
+試験は `test/ada_errors/run.py` (種類と文)。範囲の中の範囲と、範囲の中の offset も見る。
 
 ### 複製の費用
 

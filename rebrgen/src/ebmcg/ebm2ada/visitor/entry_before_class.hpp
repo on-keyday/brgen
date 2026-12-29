@@ -818,8 +818,11 @@ DEFINE_VISITOR(entry_before) {
 
     config.error_report_visitor = [](Context_Statement_ERROR_REPORT& ctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
-        MAYBE(literal, ctx.get(ctx.error_report.message));
-        MAYBE(fail, fail_with(ctx, literal.body.data));
+        // ADR 0074: the text and the kind are the same in every language; Path has the first part of it
+        auto& report = ctx.error_report;
+        MAYBE(path, ebmcodegen::util::error_path(ctx, from_weak(report.related_field)));
+        MAYBE(text, ebmcodegen::util::error_text(ctx, report));
+        MAYBE(fail, fail_with(ctx, report.kind, path, path.empty() ? text : text.substr(path.size() + 2)));
         return Result(std::move(fail));
     };
 
@@ -940,7 +943,12 @@ DEFINE_VISITOR(entry_before) {
                 w.writeln(box->first, ".Fill (", box->second, ");");
                 return w;
             }
-            MAYBE(fail, fail_if(ctx, std::format("{}.Length ({}) = 0", box->first, box->second), "a field that holds its own format is not set"));
+            auto field = ctx.get_field<"member.body.id">(ctx.init_check.target_field);
+            if (!field) {
+                field = ctx.get_field<"body.id">(ctx.init_check.target_field);
+            }
+            MAYBE(path, ebmcodegen::util::error_path(ctx, field ? from_weak(*field) : ebm::StatementRef{}));
+            MAYBE(fail, fail_if(ctx, std::format("{}.Length ({}) = 0", box->first, box->second), ebm::ErrorKind::VALUE, path, "not set"));
             return Result(std::move(fail));
         }
         MAYBE(place, ctx.visit(ctx.init_check.target_field));
@@ -950,7 +958,10 @@ DEFINE_VISITOR(entry_before) {
         MAYBE(arm, arm_of(ctx, union_type_ref, expect_id));
         const auto other = std::format("{}.Kind /= {}", place.to_string(), arm);
         if (kind == ebm::InitCheckType::union_init_encode) {
-            MAYBE(fail, fail_if(ctx, other, "the union field does not hold the member that is written"));
+            // the union has no name in the .bgn: the path is the format
+            const auto format = ctx.get_field<"func_decl.parent_format">(from_weak(ctx.init_check.related_function));
+            MAYBE(path, ebmcodegen::util::error_path(ctx, format ? from_weak(*format) : ebm::StatementRef{}));
+            MAYBE(fail, fail_if(ctx, other, ebm::ErrorKind::VALUE, path, "the union holds another case than its condition chooses"));
             return Result(std::move(fail));
         }
         w.writeln("if ", other, " then");
@@ -1008,7 +1019,8 @@ DEFINE_VISITOR(entry_before) {
         CodeWriter w;
         auto read = [&](const std::string& target) -> expected<void> {
             w.writeln(std::format("Bgn.Read ({}, {}, {}, {}, {}, St);", data_name(ctx, io_data.io_ref), input, io->bytes, io->order("True", "False", "Bgn.Little_Endian"), target));
-            return check_status(ctx, w);
+            MAYBE(path, ebmcodegen::util::io_error_path(ctx, from_weak(io_data.field)));
+            return check_status(ctx, w, path);
         };
         if (flat || (target_type != runtime_type && !ctx.is(ebm::TypeKind::ENUM, target_ref))) {
             // the element of a vector is not a variable
@@ -1064,7 +1076,8 @@ DEFINE_VISITOR(entry_before) {
             }
             w.writeln(std::format("Bgn.Read_Bytes ({}, {}, {}, St);", data, input, slice));
         }
-        MAYBE_VOID(status, check_status(ctx, w));
+        MAYBE(path, ebmcodegen::util::io_error_path(ctx, from_weak(io_data.field)));
+        MAYBE_VOID(status, check_status(ctx, w, path));
         if (peek) {
             w.writeln(std::format("{0}.Pos := {0}.Pos - {1};", input, natural(size)));
         }
@@ -1085,7 +1098,8 @@ DEFINE_VISITOR(entry_before) {
             MAYBE(target, ctx.visit(io_data.target));
             MAYBE(elements, ctx.visit(io_data.lowered_statement()->io_statement.id));
             CodeWriter w;
-            MAYBE(check, fail_if(ctx, std::format("{}.Length ({}) /= {}", package, target.to_string(), length.value()), "array length mismatch"));
+            MAYBE(path, ebmcodegen::util::io_error_path(ctx, from_weak(io_data.field)));
+            MAYBE(check, fail_if(ctx, std::format("{}.Length ({}) /= {}", package, target.to_string(), length.value()), ebm::ErrorKind::VALUE, path, "the number of elements does not match its length"));
             w.write(check);
             w.write(elements.to_writer());
             return w;
@@ -1109,7 +1123,8 @@ DEFINE_VISITOR(entry_before) {
         }
         CodeWriter w;
         w.writeln(std::format("Bgn.Write ({}, {}, {}, {}, St);", ctx.identifier(io_data.io_ref), typed(value, runtime_type), io->bytes, io->order("True", "False", "Bgn.Little_Endian")));
-        MAYBE_VOID(status, check_status(ctx, w));
+        MAYBE(path, ebmcodegen::util::io_error_path(ctx, from_weak(io_data.field)));
+        MAYBE_VOID(status, check_status(ctx, w, path));
         ebmcodegen::util::append_runtime_offset(ctx, io_data.io_ref, w, std::to_string(io->bytes));
         return w;
     };
@@ -1140,7 +1155,8 @@ DEFINE_VISITOR(entry_before) {
             }
             w.writeln(std::format("Bgn.Write_Bytes ({}, {}, St);", output, value));
         }
-        MAYBE_VOID(status, check_status(ctx, w));
+        MAYBE(path, ebmcodegen::util::io_error_path(ctx, from_weak(io_data.field)));
+        MAYBE_VOID(status, check_status(ctx, w, path));
         ebmcodegen::util::append_runtime_offset(ctx, io_data.io_ref, w, size);
         return w;
     };
@@ -1161,10 +1177,11 @@ DEFINE_VISITOR(entry_before) {
                   // the statements inside can change what the length is made of
                   const auto size = new_local(ctx, "Sub_Length");
                   MAYBE_VOID(declared2, declare_local(ctx, std::format("{} : constant Bgn.U64 := {};", size, length)));
+                  MAYBE(path, range_error_path(ctx, range));
                   if (input) {
                       ctx.config().fn.data[canonical_id(ctx, range.io_ref)] = data_name(ctx, from_weak(range.parent_io_ref));
                       w.writeln("Bgn.Sub_Range (", parent, ", ", size, ", ", sub, ", St);");
-                      MAYBE_VOID(status, check_status(ctx, w));
+                      MAYBE_VOID(status, check_status(ctx, w, path));
                   }
                   std::string start;
                   if (track_offset) {
@@ -1184,10 +1201,10 @@ DEFINE_VISITOR(entry_before) {
                       w.writeln("Runtime_State.Offset := ", start, " + ", size, ";");
                   }
                   if (!input) {
-                      MAYBE(check, fail_if(ctx, std::format("Bgn.Byte_Vectors.Length ({}) /= {}", sub, size), "length mismatch"));
+                      MAYBE(check, fail_if(ctx, std::format("Bgn.Byte_Vectors.Length ({}) /= {}", sub, size), ebm::ErrorKind::VALUE, path, "the number of bytes does not match the length"));
                       w.write(check);
                       w.writeln("Bgn.Write_Bytes (", parent, ", ", sub, ", ", size, ", St);");
-                      MAYBE_VOID(status, check_status(ctx, w));
+                      MAYBE_VOID(status, check_status(ctx, w, path));
                   }
                   return w;
               }));
@@ -1214,7 +1231,8 @@ DEFINE_VISITOR(entry_before) {
                   set_ada_name(ctx, range.io_ref, sub);
                   ctx.config().fn.data[canonical_id(ctx, range.io_ref)] = data_name(ctx, from_weak(range.parent_io_ref));
                   w.writeln("Bgn.Sub_Range_At (Runtime_State.Whole_Input, ", at, length.empty() ? "" : ", " + length, ", ", sub, ", St);");
-                  MAYBE_VOID(status, check_status(ctx, w));
+                  MAYBE(path, range_error_path(ctx, range));
+                  MAYBE_VOID(status, check_status(ctx, w, path));
                   w.writeln("Runtime_State.Offset := ", at, ";");
                   auto& cursors = ctx.config().fn.cursors;
                   const auto around = cursors;
@@ -1243,7 +1261,7 @@ DEFINE_VISITOR(entry_before) {
                       const auto sub = new_local(ctx, "Sub_Input");
                       const auto text = bytes.to_string();
                       MAYBE_VOID(declared, declare_local(ctx, std::format("{} : constant Bgn.Bytes := {};", data, vector ? "Bgn.Byte_Vectors.To_Bytes (" + text + ")" : text)));
-                      MAYBE_VOID(declared2, declare_local(ctx, std::format("{} : Bgn.Cursor := Bgn.Start ({});", sub, data)));
+                      MAYBE_VOID(declared2, declare_local(ctx, std::format("{} : Bgn.Cursor := Bgn.Start ({}, Fixed => {});", sub, data, is_read_to_end(ctx, bytes_ref) ? ctx.identifier(range.parent_io_ref) + ".Fixed" : std::string("True"))));
                       set_ada_name(ctx, range.io_ref, sub);
                       ctx.config().fn.data[canonical_id(ctx, range.io_ref)] = data;
                       auto& cursors = ctx.config().fn.cursors;
