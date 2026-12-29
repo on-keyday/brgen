@@ -1,4 +1,29 @@
 {
+ "java": {
+  "example/java_class.bgn StackMapTableAttributeBody java_class_stack_map": "NullPointerException",
+  "example/msgpack.bgn MsgPack msgpack_array_ends": "NullPointerException",
+  "example/msgpack.bgn MsgPack msgpack_ext": "NullPointerException",
+  "example/msgpack.bgn MsgPack msgpack_fixint": "NullPointerException",
+  "example/msgpack.bgn MsgPack msgpack_fixmap": "NullPointerException",
+  "example/msgpack.bgn MsgPack msgpack_float": "NullPointerException",
+  "example/msgpack.bgn MsgPack msgpack_int": "NullPointerException",
+  "example/msgpack.bgn MsgPack msgpack_map_ends": "NullPointerException",
+  "example/msgpack.bgn MsgPack msgpack_str_bin": "NullPointerException",
+  "example/msgpack.bgn MsgPack msgpack_str_ends": "NullPointerException",
+  "example/msgpack.bgn MsgPack msgpack_timestamp": "NullPointerException",
+  "example/msgpack.bgn MsgPack msgpack_values": "NullPointerException",
+  "rebrgen/src/test/compare_by_value.bgn CompareI64WithU64 compare_i64_u64_less": "ValidationExprError /seq/6: at pos 18: validation failed: not matching the expression, got 3",
+  "rebrgen/src/test/compare_by_value.bgn CompareI64WithU64 compare_i64_u64_minimum": "ValidationExprError /seq/2: at pos 17: validation failed: not matching the expression, got 2",
+  "rebrgen/src/test/compare_by_value.bgn CompareI64WithU64 compare_i64_u64_minus_one": "ValidationExprError /seq/2: at pos 17: validation failed: not matching the expression, got 2",
+  "rebrgen/src/test/compare_by_value.bgn CompareWithConstant compare_constant_large": "ValidationExprError /seq/10: at pos 21: validation failed: not matching the expression, got 7",
+  "rebrgen/src/test/compare_by_value.bgn CompareWithConstant compare_constant_minimum": "ValidationExprError /seq/14: at pos 21: validation failed: not matching the expression, got 7",
+  "rebrgen/src/test/compare_by_value.bgn CompareWithConstant compare_constant_negative": "ValidationExprError /seq/8: at pos 21: validation failed: not matching the expression, got 7",
+  "rebrgen/src/test/compare_by_value.bgn CompareWithConstant compare_constant_small": "ValidationExprError /seq/10: at pos 21: validation failed: not matching the expression, got 7",
+  "rebrgen/src/test/division.bgn DivisionTable division_table_wide": "ArithmeticException mod divisor <= 0",
+  "rebrgen/src/test/match_range_union.bgn MatchRangeUnions match_range_union": "NullPointerException",
+  "rebrgen/src/test/unsigned_length_compare.bgn U64LessThanLength u64_less_than_length_2p63": "BufferUnderflowException null",
+  "rebrgen/src/test/unsigned_length_compare.bgn UnsignedLengthCompare unsigned_length_compare_2p63_cut": "other values than in Python"
+ },
  "not_compared": {
   "example/archive/deflate_block.bgn DeflateStoredBlockBody": "ebm2python: error: unsupported write of 1 bit(s) that is not part of a byte aligned group: DeflateBlockHeader::bfinal (`ebmgen --very-slow-bit-ops` allows it for the generators that support bit-stream variants)",
   "rebrgen/src/test/routed_bits_start_in_arms.bgn RoutedBitsStartInArms": "ebm2python: error: unsupported write of 4 bit(s) that is not part of a byte aligned group: RoutedBitsStartInArms::field::a (`ebmgen --very-slow-bit-ops` allows it for the generators that support bit-stream variants)"

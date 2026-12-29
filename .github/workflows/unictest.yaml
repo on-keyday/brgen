@@ -310,23 +310,26 @@ jobs:
       - name: Install python and ruby
         working-directory: rebrgen
         run: python script/setup_check_deps.py ebm2python ebm2ruby
-      # the same files as script/sandbox/Containerfile; ksc runs on the Java of the image
+      # the same files as script/sandbox/Containerfile; ksc, javac and the decoders run on the Java of the image
       - name: Install Kaitai Struct
         run: |
           mkdir kaitai && cd kaitai
           curl -fsSL -o ksc.zip https://github.com/kaitai-io/kaitai_struct_compiler/releases/download/0.11/kaitai-struct-compiler-0.11.zip
           curl -fsSL -o kaitaistruct-0.11-py2.py3-none-any.whl https://files.pythonhosted.org/packages/4a/4a/cf14bf3b1f5ffb13c69cf5f0ea78031247790558ee88984a8bdd22fae60d/kaitaistruct-0.11-py2.py3-none-any.whl
           curl -fsSL -o kaitai-struct-0.11.gem https://rubygems.org/gems/kaitai-struct-0.11.gem
+          curl -fsSL -o kaitai-struct-runtime.jar https://repo1.maven.org/maven2/io/kaitai/kaitai-struct-runtime/0.11/kaitai-struct-runtime-0.11.jar
           sha256sum -c - <<'EOF'
           ff89389d9dc9e770d78a24af328763cb1f8e7b31ce7766c9edf10669a060f2a2  ksc.zip
           5c6ce79177b4e193a577ecd359e26516d1d6d000a0bffd6e1010f2a46a62a561  kaitaistruct-0.11-py2.py3-none-any.whl
           edadb501c03ad69e6fe5e8e9eb354cc4e80735a94c9bf8f9636b8ddbba9d50c7  kaitai-struct-0.11.gem
+          d5644ffff9395584af18872fa8b094adad7312fcc8ecff05478b7da5c6794a55  kaitai-struct-runtime.jar
           EOF
           unzip -q ksc.zip
           echo "$PWD/kaitai-struct-compiler-0.11/bin" >> "$GITHUB_PATH"
           mkdir runtime
           unzip -q kaitaistruct-0.11-py2.py3-none-any.whl -d runtime
           echo "PYTHONPATH=$PWD/runtime" >> "$GITHUB_ENV"
+          echo "KAITAI_JAVA_RUNTIME=$PWD/kaitai-struct-runtime.jar" >> "$GITHUB_ENV"
           mise exec -- gem install --local --no-document kaitai-struct-0.11.gem
       - name: Test
         run: |

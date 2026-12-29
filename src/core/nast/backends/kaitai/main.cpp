@@ -114,6 +114,19 @@ namespace {
         return words.contains(id) ? id + "_" : id;
     }
 
+    // 値の名前。Java の method になり、ksc は後ろの `_` を落とすので、`class_` では予約語のまま。
+    // java.lang.Object の method と同じ名前も compile できない。
+    std::string value_id(std::string_view name) {
+        static const std::set<std::string_view> words{
+            "abstract", "assert", "boolean", "break", "byte", "case", "catch", "char", "class", "clone", "const", "continue", "default",
+            "do", "double", "else", "enum", "extends", "false", "final", "finalize", "finally", "float", "for", "get_class", "goto",
+            "hash_code", "if", "implements", "import", "instanceof", "int", "interface", "long", "native", "new", "notify", "notify_all",
+            "null", "package", "private", "protected", "public", "return", "short", "static", "strictfp", "super", "switch",
+            "synchronized", "this", "throw", "throws", "to_string", "transient", "true", "try", "void", "volatile", "wait", "while"};
+        auto id = snake(name);
+        return words.contains(id) ? id + "_field" : safe_id(name);
+    }
+
     // 型の名前。ksc は root の型を一番外の class にするので、言語が始めから持つ class と同じ名前だと
     // 動かない (Ruby の `class Float < Struct`)。`_` を付けても class の名前では消える。
     std::string type_name(std::string_view name) {
@@ -157,6 +170,17 @@ namespace {
         Wide lo = 0;
         Wide hi = 0;
         Node<Type> element;  // array
+
+        // 生成された言語での幅。ksc は、型の違う整数の演算を 32 bit の int と見て、instance の値を
+        // そこで切る (Java、C#、C++)。途中の計算も、その言語の演算の幅でしか行わない。
+        enum class Width {
+            any,  // 読んだ型のまま。32 bit に収まる事だけを当てにする
+            s8,
+            u8,
+        };
+        Width width = Width::any;
+        bool computed = false;  // ksc が int と見る式
+        bool boxed = true;      // Java で object かもしれない。`==` は同じ物かを比べてしまう
     };
 
     std::string place(const Val& v, int at_least) {
@@ -194,8 +218,46 @@ namespace {
         return truth(place(l, prec_or) + " or " + place(r, prec_or), prec_or);
     }
 
+    Val::Width width_of(Wide lo, Wide hi) {
+        if (hi > Wide(std::numeric_limits<std::int64_t>::max())) {
+            return Val::Width::u8;
+        }
+        const bool narrow = lo >= std::numeric_limits<std::int32_t>::min() && hi <= std::numeric_limits<std::int32_t>::max();
+        return narrow ? Val::Width::any : Val::Width::s8;
+    }
+
+    bool is_literal(const Val& v) {
+        return v.k == Val::K::int_ && v.lo == v.hi && !v.text.empty() && v.text.find_first_not_of("0123456789abcdefx", v.text[0] == '-') == std::string::npos &&
+               std::isdigit(static_cast<unsigned char>(v.text[v.text[0] == '-']));
+    }
+
+    // 幅を明示する。
+    Val as_width(Val v, Val::Width w) {
+        if (w == Val::Width::any) {
+            return v;
+        }
+        v.text = place(v, prec_atom) + (w == Val::Width::u8 ? ".as<u8>" : ".as<s8>");
+        v.prec = prec_atom;
+        v.width = w;
+        v.computed = false;
+        v.boxed = false;
+        return v;
+    }
+
+    // 演算の相手。数はどの幅にもなる。
+    Val operand(Val v, Val::Width w) {
+        return w == Val::Width::any || v.width == w || is_literal(v) ? v : as_width(v, w);
+    }
+
+    // instance の値。ここの型は式の一番外だけで決まる。
+    Val stored(const Val& v) {
+        return v.k == Val::K::int_ && v.computed ? as_width(v, width_of(v.lo, v.hi)) : v;
+    }
+
     Val as_int(Val v) {
         if (v.k == Val::K::bit || v.k == Val::K::bool_ || v.k == Val::K::enum_) {
+            v.computed = true;
+            v.boxed = false;
             v.text = place(v, prec_atom) + ".to_i";
             v.prec = prec_atom;
             v.k = Val::K::int_;
@@ -239,6 +301,9 @@ namespace {
         }
         const auto mask = std::format("0x{:x}", bits == 64 ? ~std::uint64_t(0) : (std::uint64_t(1) << bits) - 1);
         v.k = Val::K::int_;
+        if (bits == 64) {
+            v = operand(v, Val::Width::u8);
+        }
         if (is_signed) {
             const auto half = std::format("0x{:x}", std::uint64_t(1) << (bits - 1));
             v.text = std::format("(({} + {}) & {}) - {}", place(v, prec_atom), half, mask, half);
@@ -249,7 +314,10 @@ namespace {
         v.prec = prec_arith;
         v.lo = lo;
         v.hi = hi;
-        return v;
+        v.computed = true;
+        v.boxed = false;
+        // 負の値を符号の無い型のまま残さない
+        return is_signed && v.width == Val::Width::u8 ? as_width(v, Val::Width::s8) : v;
     }
 
     struct FieldInfo {
@@ -596,7 +664,7 @@ namespace {
                         continue;
                     }
                     auto name = name_of(a, f);
-                    auto id = name.empty() ? std::string() : safe_id(name);
+                    auto id = name.empty() ? std::string() : value_id(name);
                     out.fields.push_back(FieldInfo{f, id, id, guard, labels, branch, branch_arms, exhaustive});
                 }
                 else if (auto c = s.as_any<ConditionalExpr>()) {
@@ -894,6 +962,35 @@ namespace {
         expected<Val> arithmetic(BinaryOp op, Val l, Val r, NodeAny at) {
             l = as_int(l);
             r = as_int(r);
+            MAYBE(v, arithmetic_text(op, l, r, at));
+            const bool shift = op == BinaryOp::left_logical_shift || op == BinaryOp::left_arithmetic_shift || op == BinaryOp::right_logical_shift || op == BinaryOp::right_arithmetic_shift;
+            const bool keeps_sign = op == BinaryOp::div || op == BinaryOp::mod || op == BinaryOp::right_logical_shift || op == BinaryOp::right_arithmetic_shift;
+            auto w = std::max(width_of(v.lo, v.hi), width_of(l.lo, l.hi));
+            if (!shift) {
+                w = std::max(w, width_of(r.lo, r.hi));
+            }
+            if (width_of(v.lo, v.hi) == Val::Width::any && (shift || w != Val::Width::u8 || is_literal(l) || is_literal(r))) {
+                w = std::max(l.width, shift ? Val::Width::any : r.width);  // 結果が収まるなら、読んだ型のままで足りる
+            }
+            if (w == Val::Width::u8 && keeps_sign && (l.lo < 0 || (!shift && r.lo < 0))) {
+                w = Val::Width::s8;
+            }
+            if (w != Val::Width::any) {
+                l = operand(l, w);
+                r = shift ? r : operand(r, w);
+                if (is_literal(l) && (shift || is_literal(r))) {
+                    l = as_width(l, w);
+                }
+                MAYBE(wide, arithmetic_text(op, l, r, at));
+                v = wide;
+            }
+            v.width = w;
+            v.computed = true;
+            v.boxed = false;
+            return v;
+        }
+
+        expected<Val> arithmetic_text(BinaryOp op, const Val& l, const Val& r, NodeAny at) {
             const auto L = place(l, prec_atom);
             const auto R = place(r, prec_atom);
             auto corners = [&](auto&& f, std::string text) {
@@ -1001,6 +1098,11 @@ namespace {
             if (l.k != Val::K::int_ || r.k != Val::K::int_) {
                 return unexpect_loc_error(at, "`{}` between values that a .ksy cannot compare", sign);
             }
+            if (equality && l.boxed && r.boxed && !is_literal(l) && !is_literal(r)) {
+                const auto w = std::max({width_of(l.lo, l.hi), width_of(r.lo, r.hi), Val::Width::s8});
+                l = as_width(l, w);
+                r = w == Val::Width::u8 ? as_width(r, w) : r;
+            }
             return out(l, r);
         }
 
@@ -1023,11 +1125,20 @@ namespace {
             if (x.k != y.k || x.k == Val::K::array) {
                 return unexpect_loc_error(at, "the two sides of a choice have different types, or are arrays");
             }
+            const auto lo = std::min(x.lo, y.lo);
+            const auto hi = std::max(x.hi, y.hi);
+            if (x.k == Val::K::int_ && (!x.boxed || !y.boxed || lo < 0)) {
+                const auto w = width_of(lo, hi);
+                x = operand(x, w);
+                y = operand(y, w);
+            }
             Val v = x;
             v.text = std::format("({} ? {} : {})", cond.text, x.text, y.text);
             v.prec = prec_atom;
-            v.lo = std::min(x.lo, y.lo);
-            v.hi = std::max(x.hi, y.hi);
+            v.lo = lo;
+            v.hi = hi;
+            v.computed = true;
+            v.boxed = x.boxed && y.boxed;
             return v;
         }
 
@@ -1109,7 +1220,11 @@ namespace {
                         return unexpect_loc_error(e, "`~` of this value");
                     }
                     bits = bits ? bits : 64;
+                    v = operand(v, bits == 64 ? Val::Width::u8 : width_of(0, power(bits) - 1));
                     auto out = Val{std::format("{} ^ 0x{:x}", place(v, prec_atom), bits == 64 ? ~std::uint64_t(0) : (std::uint64_t(1) << bits) - 1), Val::K::int_, prec_arith};
+                    out.width = v.width;
+                    out.computed = true;
+                    out.boxed = false;
                     return int_range(out, bits, false);
                 }
                 if (v.k == Val::K::float_) {
@@ -1122,7 +1237,12 @@ namespace {
                     return unexpect_loc_error(e, "`-` of a value that is not a number");
                 }
                 auto [bits, is_signed] = int_width(e.ref(a)->type);
-                return wrapped(ranged("-" + place(v, prec_atom), -v.hi, -v.lo, false), bits, is_signed);
+                v = operand(v, width_of(-v.hi, std::max(v.hi, -v.lo)));
+                auto out = ranged("-" + place(v, prec_atom), -v.hi, -v.lo, false);
+                out.width = v.width;
+                out.computed = true;
+                out.boxed = false;
+                return wrapped(out, bits, is_signed);
             }
             if (auto av = e.as_any<Available>()) {
                 return is_available(av.ref(a)->target, av);
@@ -1834,7 +1954,7 @@ namespace {
                 return unexpect_loc_error(at, "{} is an array, which cannot be a parameter of a .ksy", state_name(key));
             }
             MAYBE(id, helper_id(at, std::format("{}_{}", state_id(key), ++state_names[state_id(key)])));
-            MAYBE_VOID(made, add_instance(at, id, "", v.text, guarded));
+            MAYBE_VOID(made, add_instance(at, id, "", stored(v).text, guarded));
             return id;
         }
 
@@ -2299,7 +2419,7 @@ namespace {
                 return unexpect_loc_error(value, "input.offset in the value of {}", name_of(a, f));
             }
             MAYBE(v, assigned(f.ref(a)->type, name_of(a, f), given, value));
-            return add_instance(f, field_infos.at(f.id())->id, original_name(f), v.text);
+            return add_instance(f, field_infos.at(f.id())->id, original_name(f), stored(v).text);
         }
 
         // state_args は、名前つきの引数のうち state への代入の数。
@@ -2400,7 +2520,9 @@ namespace {
                 return std::format("-({}.to_i)", raw);
             }
             const auto half = std::uint64_t(1) << (bits - 1);
-            return std::format("({} ^ {}) - {}", raw, half, half);
+            // 32 bit までは int に収まる
+            auto value = std::format("({}{} ^ {}) - {}", raw, bits >= 32 ? ".as<s8>" : "", half, half);
+            return bits > 32 ? "(" + value + ").as<s8>" : value;
         }
 
         expected<void> field_reads(Node<Field> f, Node<Type> t, const FieldArgs& args) {
@@ -2429,13 +2551,20 @@ namespace {
 
         expected<Val> non_negative(Val v, NodeAny at, bool bytes) {
             const bool position = std::exchange(reads_position, false);
-            if (v.lo < 0 && !bytes) {
+            // 符号の無い型の無い言語では 2^63 からが負で、0 個と読まれてしまう
+            if ((v.lo < 0 || width_of(v.lo, v.hi) == Val::Width::u8) && !bytes) {
                 if (position) {
                     return unexpect_loc_error(at, "a number of elements from input.offset");
                 }
                 MAYBE_VOID(ok, check(truth(place(v, prec_arith) + " >= 0", prec_compare), at));
             }
             return v;
+        }
+
+        // `repeat-expr`。ksc は Java、C#、C++ の `i < 個数` に括弧を付けないので、`<` より弱い演算は 1 つの値にする。
+        static std::string times(const Val& n) {
+            const bool weak = n.prec < prec_atom && n.text.find_first_of("&|^") != std::string::npos;
+            return weak ? as_width(n, std::max(width_of(n.lo, n.hi), Val::Width::s8)).text : n.text;
         }
 
         // 1 要素の型を at に置く。
@@ -2561,7 +2690,7 @@ namespace {
                     return element_expected(f, arr, args, slot, true);
                 }
                 MAYBE_VOID(ok, element(at, f, elem, f));
-                type->seq[slot].set("repeat", "expr").set("repeat-expr", kaitai::yaml_text(n.text));
+                type->seq[slot].set("repeat", "expr").set("repeat-expr", kaitai::yaml_text(times(n)));
                 if (auto bits = fixed_bits(elem); bits && *bits % 8 != 0) {
                     if (n.lo == n.hi) {
                         advance(std::size_t(n.lo) * *bits);
@@ -2586,7 +2715,7 @@ namespace {
                 if (len && !strip_paren(a, len).as_any<Range>()) {
                     MAYBE(n, count(len, f, false));
                     MAYBE(at, add(f, id));
-                    at->set("type", "u1").set("repeat", "expr").set("repeat-expr", kaitai::yaml_text(n.text));
+                    at->set("type", "u1").set("repeat", "expr").set("repeat-expr", kaitai::yaml_text(times(n)));
                     return element_expected(f, arr, plain, type->seq.size() - 1, false);
                 }
                 return array_to_end(f, fi, arr, plain, body, index, false);
@@ -2663,6 +2792,11 @@ namespace {
             for (auto& extra : follow.tail_lengths) {
                 MAYBE_VOID(read, reads().check_reads(extra.count));
                 MAYBE(n, count(extra.count, f, false));
+                if (n.hi > Wide(std::numeric_limits<std::int64_t>::max()) / Wide(extra.element_bytes)) {
+                    // 掛け算が 64 bit を超えない所まで。それより多ければ、どのみち入力が足りない
+                    MAYBE_VOID(fits, check(truth(place(n, prec_arith) + " <= _io.size", prec_compare), f));
+                    n.hi = power(40);
+                }
                 if (extra.element_bytes != 1) {
                     MAYBE(size, arithmetic(BinaryOp::mul, n, constant({extra.element_bytes, false}), f));
                     n = size;
@@ -2873,7 +3007,7 @@ namespace {
             if (r && counted) {
                 auto n = int_value(arr.ref(a)->length);
                 if (n) {
-                    type->seq.back().set("repeat", "expr").set("repeat-expr", kaitai::yaml_text(n->text));
+                    type->seq.back().set("repeat", "expr").set("repeat-expr", kaitai::yaml_text(times(*n)));
                 }
                 else {
                     r = unexpect(std::move(n.error()));
@@ -2907,6 +3041,35 @@ namespace {
                 return unexpect_loc_error(at, "the .ksy needs the name {} for itself, and format {} has it already", extra, name_of(a, s));
             }
             return types.at(s.id()).get();
+        }
+
+        // `repeat: until` の要素の検査。ksc は `valid` も書けるが、Java では compile できない
+        // (`_it` を 2 度宣言する)。検査に落ちた要素で止め、最後の要素を後で調べる。
+        expected<void> repeat_until_valid(Node<Field> f, std::size_t slot, const Val& until, const std::vector<std::string>& each, const std::string& unless = "") {
+            auto& items = type->seq[slot];
+            auto ok = truth("true", prec_atom);
+            for (auto& one : each) {
+                ok = both(ok, truth(one, prec_or));
+            }
+            items.set("repeat", "until").set("repeat-until", kaitai::yaml_text(either(until, not_(ok)).text));
+            if (each.empty()) {
+                return {};
+            }
+            if (items.id.empty()) {
+                return unexpect_loc_error(f, "an array without a name whose elements are checked until one ends it");
+            }
+            auto last = [&](std::string_view text) {
+                auto word = [](char c) { return c == '_' || std::isalnum(static_cast<unsigned char>(c)); };
+                std::string out;
+                for (std::size_t i = 0; i < text.size(); i++) {
+                    const bool item = text[i] == '_' && (i == 0 || (!word(text[i - 1]) && text[i - 1] != '.')) && (i + 1 == text.size() || !word(text[i + 1]));
+                    out += item ? items.id + ".last" : std::string(1, text[i]);
+                }
+                return out;
+            };
+            auto at_last = truth(last(ok.text), ok.prec);
+            at_last = unless.empty() ? at_last : either(truth(unless, prec_or), at_last);
+            return check(at_last, f);
         }
 
         // 要素の型に、始まりの位置を残す。
@@ -2949,13 +3112,11 @@ namespace {
             const auto slot = type->seq.size() - 1;
             MAYBE_VOID(set, element(at, f, elem, f));
             auto& done = type->seq[slot];
-            done.set("repeat", "until").set("repeat-until", kaitai::yaml_text(std::format("_.{} == {}", ahead, byte_list(end))));
             auto more = truth(std::format("{} != {}", first, byte_list(end)), prec_compare);
             done.condition = done.condition.empty() ? more.text : both(truth(done.condition, prec_or), more).text;
-            if (may_stop) {
-                done.valid.push_back(element_moves);
-            }
-            return {};
+            auto until = truth(std::format("_.{} == {}", ahead, byte_list(end)), prec_compare);
+            auto none = truth(std::format("{} == {}", first, byte_list(end)), prec_compare);
+            return repeat_until_valid(f, slot, until, may_stop ? std::vector<std::string>{element_moves} : std::vector<std::string>{}, none.text);
         }
 
         // `items :[..]Item` の後ろが、長さの分かる物: 残りからその長さを除いた所まで。
@@ -2967,8 +3128,11 @@ namespace {
                 const auto slot = type->seq.size() - 1;
                 MAYBE_VOID(set, element(at, f, elem, f));
                 const auto n = *bits / 8;
-                // 割り切れない時は 1 つ多く読もうとして、この配列か後ろの field が失敗する
-                type->seq[slot].set("repeat", "expr").set("repeat-expr", kaitai::yaml_text(n == 1 ? left : std::format("({} + {}) / {}", left, n - 1, n)));
+                // 割り切れない時は 1 つ多く読もうとして、この配列か後ろの field が失敗する。
+                // ksc の Java は 1 つ読むごとに個数の式を計算し直すので、位置を見る式は instance に置く
+                MAYBE(id, helper_id(f, (fi.id.empty() ? std::format("items_{}", slot) : fi.id) + "_count"));
+                MAYBE_VOID(made, add_instance(f, id, "", n == 1 ? left : std::format("({} + {}) / {}", left, n - 1, n)));
+                type->seq[slot].set("repeat", "expr").set("repeat-expr", id);
                 return element_expected(f, arr, args, slot, false);
             }
             if (args.expected) {
@@ -3391,7 +3555,7 @@ namespace {
             MAYBE_VOID(ok, reads().check_reads(def.ref(a)->value));
             MAYBE(v, expr(def.ref(a)->value));
             auto& in = info(format);
-            const auto id = safe_id(name_of(a, def));
+            const auto id = value_id(name_of(a, def));
             const bool position = std::exchange(reads_position, false);
             const bool taken = !helper_id(def, id);
             states_at[def.id()] = states;
@@ -3401,7 +3565,7 @@ namespace {
                 }
                 return {};  // 使う所にそのまま書く
             }
-            MAYBE_VOID(made, add_instance(def, id, "", v.text));
+            MAYBE_VOID(made, add_instance(def, id, "", stored(v).text));
             in.variables[def.id()] = {id, v};
             if (position) {
                 // instance の値は最初に使った時に決まり、そのまま残る。ここで使っておく
@@ -3449,7 +3613,7 @@ namespace {
                 Attr at;
                 at.id = base;
                 at.orig = original_name(group[0]->field);
-                at.set("value", kaitai::yaml_text(value->text));
+                at.set("value", kaitai::yaml_text(stored(*value).text));
                 if (!(everywhere && group[0]->labels.size() == 1)) {
                     at.condition = any.text == "true" ? "" : any.text;
                 }
@@ -3492,8 +3656,12 @@ namespace {
                     return unexpect_loc_error(m.field, "config.type with this field");
                 }
                 std::string part = m.shift ? std::format("({} >> {}) & 0x{:x}", raw, m.shift, m.mask) : std::format("{} & 0x{:x}", raw, m.mask);
+                if (m.bits >= 32) {
+                    part = std::format("({}).as<{}8>", part, m.bits == 64 && !m.is_signed ? 'u' : 's');
+                }
                 if (m.is_signed) {
                     part = std::format("(({}) ^ {}) - {}", part, lowering::sign_bit(m.bits), lowering::sign_bit(m.bits));
+                    part = m.bits > 32 ? "(" + part + ").as<s8>" : part;
                 }
                 else if (m.bits == 1 && !m.is_enum) {
                     part = std::format("({}) != 0", part);
@@ -3643,6 +3811,7 @@ namespace {
             collected = &checks;
             hidden = f;
             auto until = truth("false", prec_atom);
+            std::vector<std::string> each;
             auto r = [&]() -> expected<void> {
                 for (auto& step : loop.steps) {
                     checks.clear();
@@ -3658,7 +3827,7 @@ namespace {
                     }
                     for (auto& c : checks) {
                         // 前の条件で止まった要素では、この条件は見ない
-                        type->seq[slot].valid.push_back(either(until, c).text);
+                        each.push_back(either(until, c).text);
                     }
                     until = either(until, cond);
                 }
@@ -3670,7 +3839,7 @@ namespace {
             if (std::exchange(reads_position, false)) {
                 return unexpect_loc_error(f, "input.offset in a condition that ends an array");
             }
-            type->seq[slot].set("repeat", "until").set("repeat-until", kaitai::yaml_text(until.text));
+            MAYBE_VOID(checked, repeat_until_valid(f, slot, until, each));
             return states_after(f, *fi);
         }
 

@@ -443,3 +443,41 @@ format DoesNotFit:
     fn decode():
         x := input.get(u16)
         value = x # ! the value assigned to value may not fit in u8
+
+# the width of a value: ksc takes the result of an operation for an int of 32 bits in Java, C# and C++
+format WidthOfValue:
+    a :u8
+    e :u32
+    x := u32(a) << 24 # = value: (a.as<s8> << 24).as<s8>
+    y := u64(e) + 1 # = value: (e.as<s8> + 1).as<s8>
+    z := u16(a) << 8 # = value: a << 8
+    f :u64
+    w := f ^ 1 # = value: (f.as<u8> ^ 1).as<u8>
+    v := e & 0xff # = value: e & 0xff
+
+# the same object or the same value: an integer of a field under `if` is an object in Java
+format EqualFields:
+    a :u16
+    b :u16
+    a == b # = expr: a.as<s8> == b
+
+# the names that Java has for itself, where ksc drops a `_` at the end
+format NamesOfJava:
+    class :u8 # = id: class_field
+    notify :u8 # = id: notify_field
+    type :u8 # = id: type_
+
+# ksc writes `i < n & 15` in Java, C# and C++
+format CountWithMask:
+    n :u8
+    items :[n & 15]u16 # = repeat-expr: (n & 15).as<s8>
+
+# Java computes `repeat-expr` again before each element, when the position has changed
+format CountFromPosition:
+    items :[..]u16 # = repeat-expr: items_count
+    tail :u8
+
+# a number from 2^63 on is negative in Java, and a negative number of elements is 0 in Kaitai
+format LargeCount:
+    n :u64 # = expr: n >= 0
+    items :[n]u16
