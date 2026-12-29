@@ -76,6 +76,12 @@ DEFINE_VISITOR(Statement_INIT_CHECK) {
 
     bool is_mutable = (ctx.init_check.init_check_type == ebm::InitCheckType::union_init_decode ||
                        ctx.init_check.init_check_type == ebm::InitCheckType::union_set);
+    // an encode that makes a field again from another changes the arm too (ADR 0070)
+    if (!is_mutable && ctx.init_check.init_check_type == ebm::InitCheckType::union_init_encode) {
+        if (auto fn = ctx.template get_field<"func_decl">(ctx.config().current_function); fn && fn->attribute.is_mutable()) {
+            is_mutable = true;
+        }
+    }
     ctx.config().variant_mutable_contexts[get_id(expect_expr.body.type)] = is_mutable;
 
     CodeWriter w;

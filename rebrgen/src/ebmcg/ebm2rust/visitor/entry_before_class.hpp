@@ -252,6 +252,25 @@ DEFINE_VISITOR(entry_before) {
             w.write(base.to_writer(), unwrap, ".", method_name, "_direct(", args, ")");
             return Result(std::move(w));
         }
+        // An encode that changes its object (ADR 0070) of an element of a Cow<'a,[T]>
+        // (--zero-copy): the element is reached through to_mut()
+        if (ctx.flags().zero_copy && fn && fn->kind == ebm::FunctionKind::ENCODE && fn->attribute.is_mutable()) {
+            auto base_ref = ctx.get_field<"base">(ctx.call_desc.callee);
+            auto base_kind = base_ref ? ctx.get_field<"body.kind">(*base_ref) : nullptr;
+            if (base_kind && *base_kind == ebm::ExpressionKind::INDEX_ACCESS) {
+                MAYBE(index_expr, ctx.get(*base_ref));
+                MAYBE(array_ref, index_expr.body.base());
+                MAYBE(index_ref, index_expr.body.index());
+                MAYBE(member_ref, ctx.get_field<"member">(ctx.call_desc.callee));
+                MAYBE(array, ctx.visit(array_ref));
+                MAYBE(index, ctx.visit(index_ref));
+                MAYBE(method_name, ctx.identifier(member_ref));
+                MAYBE(args, TRY_SEPARATED(", ", ctx.call_desc.arguments.container, [&](auto& arg) { return ctx.visit(arg); }));
+                CodeWriter w;
+                w.write(array.to_writer(), ".to_mut()[", index.to_writer(), " as usize].", method_name, "(", args, ")", ctx.flags().use_async ? ".await" : "");
+                return Result(std::move(w));
+            }
+        }
         // async: calls to encode/decode fns return a future -> append .await
         // (io ops get .await via map_io_err; inter-fn codec calls need it here).
         if (ctx.flags().use_async && fn &&
@@ -1090,7 +1109,9 @@ DEFINE_VISITOR(entry_before) {
         const bool is_async = sctx.flags().use_async;
         const char* fn_kw = is_async ? "pub async fn " : "pub fn ";
         const char* aw = is_async ? ".await" : "";
-        w.writeln(fn_kw, "encode_to_vec(&self", sig, ") -> Result<Vec<u8>, Error> {");
+        // the encode makes a field again from another (ADR 0070)
+        const char* self_ref = fn_decl_p->attribute.is_mutable() ? "&mut self" : "&self";
+        w.writeln(fn_kw, "encode_to_vec(", self_ref, sig, ") -> Result<Vec<u8>, Error> {");
         {
             auto s = w.indent_scope();
             w.writeln("let mut w = std::io::Cursor::new(Vec::new());");
@@ -1098,7 +1119,7 @@ DEFINE_VISITOR(entry_before) {
             w.writeln("Ok(w.into_inner())");
         }
         w.writeln("}");
-        w.writeln(fn_kw, "encode_to_fixed<'buf>(&self, data: &'buf mut [u8]", sig, ") -> Result<&'buf [u8], Error> {");
+        w.writeln(fn_kw, "encode_to_fixed<'buf>(", self_ref, ", data: &'buf mut [u8]", sig, ") -> Result<&'buf [u8], Error> {");
         {
             auto s = w.indent_scope();
             w.writeln("let mut w = std::io::Cursor::new(&mut *data);");
