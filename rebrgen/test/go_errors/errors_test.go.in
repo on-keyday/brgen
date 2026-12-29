@@ -1,0 +1,160 @@
+package two
+
+// ADR 0074: the errors of generated Go code (run by run.py). dns, websocket, elf and pcap are in this one package;
+// each file has its own unexported error type, and one interface of the user sees all of them.
+
+import (
+	"bytes"
+	"errors"
+	"io"
+	"strings"
+	"testing"
+)
+
+// what a user writes: the methods of the error of every generated file
+type bgnError interface {
+	error
+	BgnKind() string
+	BgnPath() string
+	BgnCheck() string
+	BgnOffset() int64
+}
+
+func info(t *testing.T, err error) bgnError {
+	t.Helper()
+	if err == nil {
+		t.Fatal("no error")
+	}
+	var e bgnError
+	if !errors.As(err, &e) {
+		t.Fatalf("not an error of a generated file: %T %v", err, err)
+	}
+	return e
+}
+
+func expect(t *testing.T, err error, kind, path, check, text string) bgnError {
+	t.Helper()
+	e := info(t, err)
+	if e.BgnKind() != kind || e.BgnPath() != path || e.BgnCheck() != check {
+		t.Errorf("kind %q path %q check %q, want %q %q %q (%v)", e.BgnKind(), e.BgnPath(), e.BgnCheck(), kind, path, check, err)
+	}
+	if !strings.HasPrefix(err.Error(), text) {
+		t.Errorf("text %q, want it to start with %q", err.Error(), text)
+	}
+	return e
+}
+
+func TestShortInputSlice(t *testing.T) {
+	_, err := (&PureLabel{}).Decode([]byte{5, 'a'})
+	expect(t, err, "short-input", "PureLabel.data", "", "PureLabel.data: input ends: 5 bytes needed, 1 left")
+	if !errors.Is(err, io.ErrUnexpectedEOF) {
+		t.Error("a short input wraps io.ErrUnexpectedEOF")
+	}
+}
+
+func TestShortInputReader(t *testing.T) {
+	err := (&PureLabel{}).Read(bytes.NewReader([]byte{5, 'a'}))
+	expect(t, err, "short-input", "PureLabel.data", "", "PureLabel.data: input ends")
+	if !errors.Is(err, io.ErrUnexpectedEOF) {
+		t.Error("a short input wraps io.ErrUnexpectedEOF")
+	}
+	// nothing read: io.EOF as it is, for the end of a stream
+	if err := (&PureLabel{}).Read(bytes.NewReader(nil)); err != io.EOF {
+		t.Errorf("an empty input is io.EOF, got %v", err)
+	}
+}
+
+func TestCheckDecode(t *testing.T) {
+	data := append([]byte{70}, make([]byte, 70)...)
+	_, err := (&PureLabel{}).Decode(data)
+	expect(t, err, "invalid", "PureLabel.length", "length <= 63", "PureLabel.length: check failed: length <= 63")
+	if errors.Is(err, io.ErrUnexpectedEOF) {
+		t.Error("invalid data is not a short input")
+	}
+}
+
+func TestCheckEncode(t *testing.T) {
+	_, err := (&PureLabel{Length: 70, Data: make([]byte, 70)}).Append(nil)
+	expect(t, err, "value", "PureLabel.length", "length <= 63", "PureLabel.length: check failed: length <= 63")
+}
+
+func TestCheckInFunction(t *testing.T) {
+	name := DomainName{}
+	for i := 0; i < 5; i++ {
+		label := DNSLabel{Prefix: 0}
+		label.SetLabel(make([]byte, 63))
+		name.Labels = append(name.Labels, label)
+	}
+	end := DNSLabel{Prefix: 0}
+	end.SetLabel(nil)
+	name.Labels = append(name.Labels, end)
+	_, err := name.Append(nil)
+	expect(t, err, "value", "DomainName.encode", "total <= 255", "DomainName.encode: check failed: total <= 255")
+}
+
+func TestUserError(t *testing.T) {
+	// prefix 01: `error("unexpected label")` in DNSLabel
+	_, err := (&DNSLabel{}).Decode([]byte{0x40})
+	expect(t, err, "invalid", "DNSLabel.decode", "", "DNSLabel.decode: unexpected label")
+}
+
+func TestUnion(t *testing.T) {
+	// prefix 3 is a pointer, but the union holds no case
+	_, err := (&DNSLabel{Prefix: 3}).Append(nil)
+	e := info(t, err)
+	if e.BgnKind() != "value" {
+		t.Errorf("kind %q (%v)", e.BgnKind(), err)
+	}
+}
+
+func TestBitWidth(t *testing.T) {
+	_, err := (&DNSLabel{Prefix: 5}).Append(nil)
+	expect(t, err, "value", "DNSLabel.prefix", "", "DNSLabel.prefix: does not fit in 2 bits")
+}
+
+func TestOutputBuffer(t *testing.T) {
+	buf := make([]byte, 1)
+	off := 0
+	err := (&PureLabel{Length: 1, Data: []byte{'a'}}).EncodeSlice(buf, &off)
+	expect(t, err, "short-output", "PureLabel.data", "", "PureLabel.data: output full")
+	if !errors.Is(err, io.ErrShortBuffer) {
+		t.Error("a short output wraps io.ErrShortBuffer")
+	}
+}
+
+func TestOtherFile(t *testing.T) {
+	// websocket.bgn: a control frame (Ping) must have FIN 1. The same interface sees the
+	// error of another file.
+	_, err := (&Frame{}).Decode([]byte{0x09, 0x00})
+	expect(t, err, "invalid", "Frame.FIN", "FIN == 1", "Frame.FIN: check failed: FIN == 1")
+}
+
+func TestInvalidIfShort(t *testing.T) {
+	_, err := (&PureLabel{}).Decode([]byte{5, 'a'})
+	text := err.Error()
+	// where a range of a known length ends (6f79b469): also through a wrapping error
+	wrapped := invalidIfShortOfPureLabel(errors.Join(errors.New("outer"), err))
+	e := info(t, wrapped)
+	if e.BgnKind() != "invalid" || errors.Is(wrapped, io.ErrUnexpectedEOF) || err.Error() != text {
+		t.Errorf("kind %q, is EOF %v, text %q", e.BgnKind(), errors.Is(wrapped, io.ErrUnexpectedEOF), err.Error())
+	}
+	// the bytes of the range itself are missing: it stays a short input
+	keep := newErrorOfPureLabel("short-input", "X.y", "input ends", "", io.ErrUnexpectedEOF, true)
+	invalidIfShortOfFrame(keep) // the helper of another file works on it too
+	if info(t, keep).BgnKind() != "short-input" || !errors.Is(keep, io.ErrUnexpectedEOF) {
+		t.Error("a short input marked keep stays one")
+	}
+	// the other kinds do not change
+	check := newErrorOfFrame("value", "X.y", "", "a == 1", nil, false)
+	invalidIfShortOfPureLabel(check)
+	if info(t, check).BgnKind() != "value" {
+		t.Error("a value error stays one")
+	}
+}
+
+func TestOffsetUnknown(t *testing.T) {
+	_, err := (&PureLabel{}).Decode([]byte{5, 'a'})
+	if info(t, err).BgnOffset() != -1 {
+		t.Error("the offset is not known yet: -1")
+	}
+}

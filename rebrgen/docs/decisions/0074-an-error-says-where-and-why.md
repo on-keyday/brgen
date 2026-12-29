@@ -117,7 +117,11 @@
   if errors.Is(err, io.ErrUnexpectedEOF) { /* read more */ }
   ```
 
-- 「足りない」の定め (subrange の中の不足を「足りない」と見るか) は 6f79b469 が Rust を起点に調べている。その定めが決まったら、`BgnKind()` の値と `Unwrap()` が返す物を変えるだけで入る (判断は生成器の 1 か所)。
+- 「足りない」の定めは下の「範囲の中の不足は…」の節。Go の読む所は常に「足りない」を作り (`short_input_kind`、ebm2go の includes.hpp)、範囲の境目でその中から返った error を変える:
+  - 型の method `BgnInvalidIfShort() bool`: 「足りない」を「誤り」にし、包んだ `io.ErrUnexpectedEOF` を外す (文、道、offset は残る。変えた後は `errors.Is(err, io.ErrUnexpectedEOF)` が偽)。公開の method なので、import した別の package の format の error も `errors.As` で取り出して変えられる。
+  - 範囲の byte そのものが無い error (`subrange(n)` の n byte が無い) は印 (`keep`) を持ち、変わらない。`subrange(n, off)` の外れは、file ごとでない helper (`brgenWholeBytes`) が返すので、型でなく `fmt.Errorf("...: %w", io.ErrUnexpectedEOF)` で、境目の変換は効かない (「足りない」のまま)。
+  - file ごとの関数: `newErrorOfX` (作る)、`shortOfX` (reader の `io.ErrUnexpectedEOF` を道つきの「足りない」にする。何も読む前の `io.EOF` はそのまま)、`invalidIfShortOfX` (境目で使う `errors.As` + `BgnInvalidIfShort`)。
+- 試験: `test/go_errors/run.py` (CI の checks の generate)。dns、websocket、elf、pcap を 1 つの package に置き、利用者の interface 1 つで種類、道、条件、文、`errors.Is` を見る。
 - 決まった名前の helper (`brgenF16ToFloat32` など) が 2 つの file で重なる今の穴は、この ADR の外だが、同じ工夫 (file ごとの名前) で直せる。
 
 他の言語 (1 行ずつ、今の状態は読んだ限り):
@@ -197,6 +201,43 @@ EBM に足す物:
   - input の struct に handler の member を足す形 (`void(*set_last_error_info)(const struct EbmError*)`) は採らない。member を足すと、struct の大きさが変わり、`{0}` 以外の位置での初期化をしている利用者の code が変わる。macro なら struct は変わらない。
 - LLVM: 今は `ret i32 -1` だけで、文は IR の comment にしか無い。C と同じ struct と表を、global の定数で持つ。既定は表を持たない (LLVM の利用者は大きさを気にする)。flag で持たせる。
 - C++: `futils::error::Error` は文を持つ。既定は文を持つ。
+
+## 範囲の中の不足は「足りない」ではなく「誤り」(2026-12-29 承認)
+
+「足りない」は、入力が増えれば直るかもしれない失敗だけに付ける。終わりの決まった範囲の中で byte が
+足りない時は、入力が増えても直らないので「誤り」にする。「足りない」を見て続きを待つ利用者が、
+来ない byte を待ち続けるのを防ぐ。
+
+例: `n :u8`、`p :Pair(input = input.subrange(n))` (Pair は 4 byte)
+
+- `04 000100`: 範囲の 4 byte が揃っていない。「足りない」。
+- `03 000100`: 範囲の 3 byte は揃っていて、Pair が入らない。「誤り」。
+
+| 形 | 範囲の終わり | 不足したら |
+|---|---|---|
+| `subrange(n)` の n byte がまだ無い | - | 足りない |
+| `subrange(n)` の中 (入れ子、終端記号、要素の途中も) | n で決まる | 誤り |
+| `subrange(n, off)` の n byte が入力の外 | - | 足りない |
+| `subrange(n, off)` の中 | n で決まる | 誤り |
+| `input = data`、data は長さつき | data で決まる | 誤り |
+| `input = data`、data が `[..]` | data を読んだ入力と同じ | その入力に従う |
+| `subrange(.., off)`、範囲なしの `[..]` | 入力全体の終わり | 足りない |
+
+- 決まった範囲の中で読む `subrange(n, off)` も入力全体から読む。そこでの不足は、範囲の中でも「足りない」。
+- 読み手 (利用者の reader) が返した失敗は、種類を変えない。接続の切断は、範囲の中でも接続の切断のまま。
+- 範囲の byte が揃っておらず、中身も入らない入力は、どちらになってもよい。範囲を先に取る言語は
+  「足りない」、順に読む言語 (wuffs) は「誤り」になる。
+
+同じ format の decode は範囲の外からも中からも呼ばれるので、読む所の種類を生成する時には決められない。
+範囲に入る所で決める。どの範囲かの判断は `ebmcodegen/stub/util.hpp` の `range_end` 1 つにある。
+
+| 言語 | 形 | 「誤り」 |
+|---|---|---|
+| python、ruby、zig | 範囲の reader を別の型にし、不足の error を reader の型で決める | `Exception`、`RuntimeError`、`error.ValidationFailed` |
+| rust、rattle | 範囲の中を closure (async は async block) で受け、境目で種類を変える。async の reader と slice の decode には、error を変えられる reader の型が無い | `DecodeError(場所, InvalidData)`、`ArrayLengthMismatch` |
+| wuffs | 読む前に範囲の残りを見る。範囲の外の byte を待って中断しない | `#validation failed` |
+
+試験は `test/range_short` (どちらの種類になるか) と `failing_reader.py` (読み手の失敗)。
 
 ## これは X を意味しない
 

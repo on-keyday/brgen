@@ -45,6 +45,11 @@
 DEFINE_VISITOR(Statement_READ_DATA) {
     using namespace CODEGEN_NAMESPACE;
     auto& rctx = ctx;
+    // ADR 0074: an input that ends before the field: what is a Go expression of type string
+    auto input_ends = [&](std::string what) {
+        ctx.config().imports.insert("fmt");
+        return go_new_error(rctx, GoErrorArgs{.kind = short_input_kind(), .path = go_error_path(rctx, from_weak(rctx.read_data.field)), .what = std::move(what)});
+    };
     if (auto low = rctx.read_data.lowered_statement()) {
         // STRING_FOR_EACH: a string-literal field is read and then compared with
         // its constant by the lowered block; the bytes path below would only copy it.
@@ -80,7 +85,7 @@ DEFINE_VISITOR(Statement_READ_DATA) {
                 MAYBE(layer_str, get_identifier_layer_str(rctx, from_weak(rctx.read_data.field)));
                 ctx.config().imports.insert("errors");
                 w.writeln("if len(", io_, ") - ", offset_ref(io_), " < ", size_str, " {");
-                w.indent_writeln("return errors.New(\"not enough data to read for field \\\"", layer_str, "\\\"\")");
+                w.indent_writeln("return ", input_ends(std::format("fmt.Sprintf(\"input ends: %d bytes needed, %d left\", int({}), len({}) - {})", go_text(size_str), io_, offset_ref(io_))));
                 w.writeln("}");
                 w.writeln(target.to_writer(), " = ", io_, "[", offset_ref(io_), ":", offset_ref(io_), "+", size_str, "]");
                 return w;
@@ -100,7 +105,7 @@ DEFINE_VISITOR(Statement_READ_DATA) {
                     seeker = "seeker";
                     w.writeln("seeker, ok := ", io_, ".(io.Seeker)");
                     w.writeln("if !ok {");
-                    w.indent_writeln("return errors.New(\"the reader cannot seek back\")");
+                    w.indent_writeln("return ", go_new_error(rctx, GoErrorArgs{.kind = ebm::ErrorKind::UNSUPPORTED, .path = go_error_path(rctx, from_weak(rctx.read_data.field)), .what = go_quote("the reader cannot seek back")}));
                     w.writeln("}");
                 }
                 w.writeln("if _, err := ", seeker, ".Seek(-int64(ahead.Len()), io.SeekCurrent); err != nil {");
@@ -137,7 +142,7 @@ DEFINE_VISITOR(Statement_READ_DATA) {
         MAYBE(layer_str, get_identifier_layer_str(rctx, from_weak(rctx.read_data.field)));
         ctx.config().imports.insert("errors");
         w.writeln("if len(", io_, ") - ", offset_ref(io_), " < ", std::to_string(size), " {");
-        w.indent_writeln("return errors.New(\"not enough data to read for field \\\"", layer_str, "\\\"\")");
+        w.indent_writeln("return ", input_ends(std::format("fmt.Sprintf(\"input ends: %d bytes needed, %d left\", {}, len({}) - {})", size, io_, offset_ref(io_))));
         w.writeln("}");
         w.writeln(target.to_writer(), " = ", io_, "[", offset_ref(io_), ":", offset_ref(io_), "+", std::to_string(size), "]");
         return w;
@@ -182,7 +187,7 @@ DEFINE_VISITOR(Statement_READ_DATA) {
             w.writeln("}");
             w.writeln("if ", n_var, " != 1 {");
             ctx.config().imports.insert("fmt");
-            w.indent_writeln("return fmt.Errorf(\"failed to read byte for field ", layer_str, ": expected to read 1 byte, but read %d bytes\", ", n_var, ")");
+            w.indent_writeln("return ", input_ends(go_quote("input ends: 1 byte needed, 0 left")));
             w.writeln("}");
             w.writeln(target.to_writer(), " = buf[0]");
         }
@@ -306,7 +311,7 @@ DEFINE_VISITOR(Statement_READ_DATA) {
                     if (ctx.config().io_strategy.is_bytes_io()) {
                         w.writeln("if ", io_, ".Len() < ", size_str, " {");
                         ctx.config().imports.insert("fmt");
-                        w.indent_writeln("return fmt.Errorf(\"Too large length requested: %d < %d\",", io_, ".Len(), int64(", size_str, "))");
+                        w.indent_writeln("return ", input_ends(std::format("fmt.Sprintf(\"input ends: %d bytes needed, %d left\", int64({}), {}.Len())", go_text(size_str), io_)));
                         w.writeln("}");
                         MAYBE(read, read_full(true));
                         w.write(read);
@@ -328,7 +333,7 @@ DEFINE_VISITOR(Statement_READ_DATA) {
                             w.write(err_return);
                             w.writeln("if (endOffset - current) < int64(", size_str, ") {");
                             ctx.config().imports.insert("fmt");
-                            w.indent_writeln("return fmt.Errorf(\"Too large length requested: %d < %d\",endOffset - current, int64(", size_str, "))");
+                            w.indent_writeln("return ", input_ends(std::format("fmt.Sprintf(\"input ends: %d bytes needed, %d left\", int64({}), endOffset - current)", go_text(size_str))));
                             w.writeln("}");
                             MAYBE(read, read_full(true));
                             w.write(read);
@@ -372,7 +377,7 @@ DEFINE_VISITOR(Statement_READ_DATA) {
         else {
             ctx.config().imports.insert("errors");
             w.writeln("if len(", io_, ") - ", offset_ref(io_), " < ", size_str, " {");
-            w.indent_writeln("return errors.New(\"not enough data to read for field ", layer_str, "\")");
+            w.indent_writeln("return ", input_ends(std::format("fmt.Sprintf(\"input ends: %d bytes needed, %d left\", int({}), len({}) - {})", go_text(size_str), io_, offset_ref(io_))));
             w.writeln("}");
             auto size_range = [&](auto&&... size) {
                 return CODE(io_, "[", offset_ref(io_), ":", offset_ref(io_), "+", size..., "]");

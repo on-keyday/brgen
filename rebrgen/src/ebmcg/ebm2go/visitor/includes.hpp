@@ -11,7 +11,217 @@
 #include "ebm/extended_binary_module.hpp"
 #include "ebmcodegen/stub/remaining_length.hpp"
 #include <format>
+#include "escape/escape.h"
 namespace ebm2go {
+    // ---- the error of a file (ADR 0074) ----
+    // Each generated file has one unexported error type, named after its first format
+    // (errorOfDNSMessage), so that files of the same package do not collide. A user looks at it
+    // through an interface of its methods (BgnKind, BgnPath, BgnCheck, BgnOffset), and at the
+    // standard error it wraps with errors.Is (io.ErrUnexpectedEOF, io.ErrShortBuffer,
+    // errors.ErrUnsupported).
+
+    // The name of the error type of this file; empty if the file has no format.
+    std::string go_error_type(auto&& ctx) {
+        auto& module_ = get_visitor(ctx).module_;
+        auto entry = module_.get_entry_point();
+        if (!entry || !entry->body.block()) {
+            return "";
+        }
+        for (auto& ref : entry->body.block()->container) {
+            auto stmt = module_.get_statement(ref);
+            if (!stmt) {
+                continue;
+            }
+            if (auto decl = stmt->body.struct_decl(); decl && !decl->related_variant()) {
+                auto name = module_.get_associated_identifier(ref);
+                if (!name.empty()) {
+                    return "errorOf" + name;
+                }
+            }
+        }
+        return "";
+    }
+
+    inline const char* go_error_kind(ebm::ErrorKind kind) {
+        switch (kind) {
+            case ebm::ErrorKind::SHORT_INPUT:
+                return "short-input";
+            case ebm::ErrorKind::INVALID:
+                return "invalid";
+            case ebm::ErrorKind::VALUE:
+                return "value";
+            case ebm::ErrorKind::SHORT_OUTPUT:
+                return "short-output";
+            case ebm::ErrorKind::UNSUPPORTED:
+                return "unsupported";
+            default:
+                return "unspecified";
+        }
+    }
+
+    // The kind of an input that ends too soon at a read. It is SHORT_INPUT here; where a range
+    // of a known length ends, the generated code turns the error of its inside into INVALID with
+    // BgnInvalidIfShort (6f79b469), unless the bytes of the range itself are missing (keep).
+    inline ebm::ErrorKind short_input_kind() {
+        return ebm::ErrorKind::SHORT_INPUT;
+    }
+
+    // the text of a code writer or of a string
+    template <class T>
+    std::string go_text(const T& x) {
+        if constexpr (requires { x.to_string(); }) {
+            return x.to_string();
+        }
+        else {
+            return std::string(x);
+        }
+    }
+
+    inline std::string go_quote(std::string_view text) {
+        return "\"" + futils::escape::escape_str<std::string>(std::string(text)) + "\"";
+    }
+
+    struct GoErrorArgs {
+        ebm::ErrorKind kind = ebm::ErrorKind::UNSPECIFIED;
+        std::string path;           // the path, as text (not a Go expression)
+        std::string what;           // a Go expression of type string
+        std::string check;          // the condition, as text
+        std::string wrapped = "";   // a Go expression of type error; empty: the one of the kind
+        bool keep = false;          // a short input that a range does not turn into INVALID
+    };
+
+    // A Go expression of type error. Falls back to errors.New when the file has no error type.
+    std::string go_new_error(auto&& ctx, GoErrorArgs args) {
+        auto type = go_error_type(ctx);
+        if (type.empty()) {
+            ctx.config().imports.insert("errors");
+            return "errors.New(" + args.what + ")";
+        }
+        auto wrapped = args.wrapped;
+        if (wrapped.empty()) {
+            switch (args.kind) {
+                case ebm::ErrorKind::SHORT_INPUT:
+                    ctx.config().imports.insert("io");
+                    wrapped = "io.ErrUnexpectedEOF";
+                    break;
+                case ebm::ErrorKind::SHORT_OUTPUT:
+                    ctx.config().imports.insert("io");
+                    wrapped = "io.ErrShortBuffer";
+                    break;
+                case ebm::ErrorKind::UNSUPPORTED:
+                    ctx.config().imports.insert("errors");
+                    wrapped = "errors.ErrUnsupported";
+                    break;
+                default:
+                    wrapped = "nil";
+                    break;
+            }
+        }
+        // errorOfX -> newErrorOfX
+        return std::format("newE{}({}, {}, {}, {}, {}, {})", type.substr(1), go_quote(go_error_kind(args.kind)),
+                           go_quote(args.path), args.what, go_quote(args.check), wrapped, args.keep ? "true" : "false");
+    }
+
+    // The path of an error (ADR 0074) for a statement, empty if it cannot be found.
+    std::string go_error_path(auto&& ctx, ebm::StatementRef related) {
+        auto path = error_path(ctx, related);
+        return path ? *path : std::string();
+    }
+
+    // The declaration of the error type of this file, written once at the end of the file.
+    std::string go_error_type_decl(auto&& ctx) {
+        auto type = go_error_type(ctx);
+        if (type.empty()) {
+            return "";
+        }
+        ctx.config().imports.insert("errors");
+        ctx.config().imports.insert("io");
+        auto ctor = "newE" + type.substr(1);
+        auto invalid_if_short = "invalidIfShort" + type.substr(std::string_view("error").size());
+        return std::format(R"(
+// {0} is the error of the encode and decode of this file (ADR 0074). It is not exported: look at
+// it through an interface of its methods, which holds for the errors of every generated file:
+//
+//	var e interface{{ BgnKind() string; BgnPath() string }}
+//	if errors.As(err, &e) && e.BgnKind() == "invalid" {{ ... }}
+//
+// A short input wraps io.ErrUnexpectedEOF, a short output io.ErrShortBuffer, and what the code
+// cannot do yet errors.ErrUnsupported.
+type {0} struct {{
+	kind    string
+	path    string
+	what    string
+	check   string
+	offset  int64
+	wrapped error
+	keep    bool
+}}
+
+func {1}(kind, path, what, check string, wrapped error, keep bool) error {{
+	return &{0}{{kind: kind, path: path, what: what, check: check, offset: -1, wrapped: wrapped, keep: keep}}
+}}
+
+// Error is `<path>: <what>`, with the names of the .bgn.
+func (e *{0}) Error() string {{
+	text := e.what
+	if e.check != "" {{
+		text = "check failed: " + e.check
+	}}
+	if e.path != "" {{
+		text = e.path + ": " + text
+	}}
+	return text
+}}
+
+func (e *{0}) Unwrap() error {{ return e.wrapped }}
+
+// BgnKind is "short-input", "invalid", "value", "short-output", "unsupported" or "unspecified".
+func (e *{0}) BgnKind() string {{ return e.kind }}
+
+// BgnPath is where: the format and the field of the .bgn (DNSLabel.label), or "".
+func (e *{0}) BgnPath() string {{ return e.path }}
+
+// BgnCheck is the condition of the .bgn that failed, or "".
+func (e *{0}) BgnCheck() string {{ return e.check }}
+
+// BgnOffset is the offset in the input or the output, or -1 if it is not known.
+func (e *{0}) BgnOffset() int64 {{ return e.offset }}
+
+// BgnInvalidIfShort turns a short input into invalid data: it is called where a range of a
+// known length ends, as the input was not short but the data in the range was wrong. The text
+// and the path stay; errors.Is(err, io.ErrUnexpectedEOF) is false after it. An error of a range
+// whose own bytes are missing stays a short input. It reports whether it changed the error.
+func (e *{0}) BgnInvalidIfShort() bool {{
+	if e.kind != "short-input" || e.keep {{
+		return false
+	}}
+	e.kind = "invalid"
+	e.wrapped = nil
+	return true
+}}
+
+// {3} makes io.ErrUnexpectedEOF of a read the short input of the field at path (keep: of the
+// bytes of a range itself). Other errors, io.EOF before anything is read among them, are
+// returned as they are.
+func {3}(err error, path string, keep bool) error {{
+	if err == io.ErrUnexpectedEOF {{
+		return {1}("short-input", path, "input ends", "", err, keep)
+	}}
+	return err
+}}
+
+// {2} calls BgnInvalidIfShort on the first error in err that has it, also of another file.
+func {2}(err error) error {{
+	var e interface{{ BgnInvalidIfShort() bool }}
+	if errors.As(err, &e) {{
+		e.BgnInvalidIfShort()
+	}}
+	return err
+}}
+)",
+                           type, ctor, invalid_if_short, "short" + type.substr(std::string_view("error").size()));
+    }
+
     const ebm::FieldDecl* get_composite_field(auto&& ctx, auto target) {
         ebmgen::MappingTable& mapping = get_visitor(ctx).module_;
         const ebm::FieldDecl* comp = ebmgen::access_field<"body.id.field_decl">(mapping, target);
@@ -849,7 +1059,8 @@ namespace ebm2go {
         ctx.config().imports.insert("fmt");
         ctx.config().imports.insert("math");
         w.writeln("if uint64(", length_str.to_writer(), ") > math.MaxInt {");
-        w.indent_writeln("return fmt.Errorf(\"length out of range for ", what, ": %d\", uint64(", length_str.to_writer(), "))");
+        // a length that the data says: too large for int on this machine (ADR 0074)
+        w.indent_writeln("return ", go_new_error(ctx, GoErrorArgs{.kind = ebm::ErrorKind::INVALID, .what = "fmt.Sprintf(\"the length of " + what + " is too large: %d\", uint64(" + go_text(length_str.to_writer()) + "))"}));
         w.writeln("}");
         return {};
     }
@@ -1331,6 +1542,19 @@ namespace ebm2go {
         }
     };
 
+    // The path of the field a read (or a call) at ref is for (ADR 0074), or "".
+    std::string go_read_path(auto&& ctx, ebm::StatementRef ref) {
+        auto& module_ = get_visitor(ctx).module_;
+        auto stmt = module_.get_statement(ref);
+        if (!stmt) {
+            return "";
+        }
+        if (auto read = stmt->body.read_data()) {
+            return go_error_path(ctx, from_weak(read->field));
+        }
+        return "";
+    }
+
     inline std::string started_var(const std::string& x) {
         return x + "Started";
     }
@@ -1338,10 +1562,16 @@ namespace ebm2go {
     // The error path of the read (or call) at `ref`, up to and including the return.
     // `read_some` is a condition telling that the read itself took a part of its bytes,
     // for a function that returns io.EOF even then (io.CopyN).
-    ebmgen::expected<void> write_read_error_return(auto&& ctx, auto& w, ebm::StatementRef ref, const std::string& err, const std::string& read_some = "") {
+    // `keep`: the read is of the bytes of a range itself; its short input stays one where an
+    // outer range ends (ADR 0074).
+    ebmgen::expected<void> write_read_error_return(auto&& ctx, auto& w, ebm::StatementRef ref, const std::string& err, const std::string& read_some = "", bool keep = false) {
         auto& positions = ctx.config().read_positions;
+        // ADR 0074: an input that ends in the middle is the short input of the error type
+        const auto type = go_error_type(ctx);
+        const auto path = go_read_path(ctx, ref);
+        const auto returned = type.empty() ? err : std::format("short{}({}, {}, {})", type.substr(std::string_view("error").size()), err, go_quote(path), keep ? "true" : "false");
         if (!positions || !ctx.config().io_strategy.is_reader_writer()) {
-            w.writeln("return ", err);
+            w.writeln("return ", returned);
             return {};
         }
         auto found = positions->sites.find(get_id(ref));
@@ -1365,16 +1595,17 @@ namespace ebm2go {
             w.indent_writeln(then);
             w.writeln("}");
         };
+        const auto cut = "return " + (type.empty() ? std::string("io.ErrUnexpectedEOF") : go_new_error(ctx, GoErrorArgs{.kind = short_input_kind(), .path = path, .what = go_quote("input ends"), .keep = keep}));
         if (site.action == EOFAction::unexpected) {
-            on_eof("", "return io.ErrUnexpectedEOF");
+            on_eof("", cut.c_str());
         }
         else if (!cut_short.empty()) {
-            on_eof(" && (" + cut_short + ")", "return io.ErrUnexpectedEOF");
+            on_eof(" && (" + cut_short + ")", cut.c_str());
         }
         if (site.action == EOFAction::end_loop) {
             on_eof("", "break");
         }
-        w.writeln("return ", err);
+        w.writeln("return ", returned);
         return {};
     }
 

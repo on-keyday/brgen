@@ -31,6 +31,8 @@ DEFINE_VISITOR(Statement_SUB_BYTE_RANGE) {
     using namespace CODEGEN_NAMESPACE;
     auto io_ = ctx.identifier(ctx.sub_byte_range.io_ref);
     auto parent_io_ = ctx.identifier(ctx.sub_byte_range.parent_io_ref);
+    // the field read in the range, if the range is that of one read (ADR 0074)
+    const auto range_path = go_read_path(ctx, ctx.sub_byte_range.io_statement);
 
     CodeWriter w;
 
@@ -180,7 +182,7 @@ DEFINE_VISITOR(Statement_SUB_BYTE_RANGE) {
             w.write(do_io.to_writer());
             const auto left = std::string(io_) + (ctx.config().io_strategy.is_std_io() ? ".(*bytes.Reader).Len()" : ".Len()");
             w.writeln("if ", left, " != 0 {");
-            w.indent_writeln("return fmt.Errorf(\"input = bytes: %d bytes are left after the field\", ", left, ")");
+            w.indent_writeln("return ", go_new_error(ctx, GoErrorArgs{.kind = ebm::ErrorKind::INVALID, .path = range_path, .what = go_text(CODE("fmt.Sprintf(\"input = bytes: %d bytes are left after the field\", ", left, ")"))}));
             w.writeln("}");
         }
         else {
@@ -259,7 +261,7 @@ DEFINE_VISITOR(Statement_SUB_BYTE_RANGE) {
             ctx.config().imports.insert("fmt");
             const auto left = std::string(io_) + (ctx.config().io_strategy.is_std_io() ? ".(*bytes.Reader).Len()" : ".Len()");
             w.writeln("if ", left, " != 0 {");
-            w.indent_writeln("return fmt.Errorf(\"subrange length mismatch: expected %d, but remains %d\", ", length_str, ", ", left, ")");
+            w.indent_writeln("return ", go_new_error(ctx, GoErrorArgs{.kind = ebm::ErrorKind::INVALID, .path = range_path, .what = go_text(CODE("fmt.Sprintf(\"subrange length mismatch: expected %d, but remains %d\", ", length_str, ", ", left, ")"))}));
             w.writeln("}");
         }
         CodeWriter scoped;
@@ -311,13 +313,14 @@ DEFINE_VISITOR(Statement_SUB_BYTE_RANGE) {
                 ctx.config().imports.insert("fmt");
                 const std::string data = std::string(io_) + "Data";
                 w.writeln("if int64(", length_str.to_writer(), ") < 0 {");
-                w.indent_writeln("return fmt.Errorf(\"subrange length out of range: %d\", int64(", length_str.to_writer(), "))");
+                w.indent_writeln("return ", go_new_error(ctx, GoErrorArgs{.kind = ebm::ErrorKind::INVALID, .path = range_path, .what = go_text(CODE("fmt.Sprintf(\"subrange length out of range: %d\", int64(", length_str.to_writer(), "))"))}));
                 w.writeln("}");
                 w.writeln(data, " := &bytes.Buffer{}");
                 w.writeln("if _, err := io.CopyN(", data, ", ", parent_io_, ", int64(", length_str.to_writer(), ")); err != nil {");
                 {
                     auto scope = w.indent_scope();
-                    MAYBE_VOID(returned, write_read_error_return(ctx, w, ctx.item_id, "err", data + ".Len() > 0"));
+                    // the bytes of the range itself: keep (ADR 0074)
+                    MAYBE_VOID(returned, write_read_error_return(ctx, w, ctx.item_id, "err", data + ".Len() > 0", true));
                 }
                 w.writeln("}");
                 write_read_started(ctx, w, ctx.item_id, data + ".Len()");
@@ -366,21 +369,21 @@ DEFINE_VISITOR(Statement_SUB_BYTE_RANGE) {
             if (buffered) {
                 const auto left = std::string(io_) + (ctx.config().io_strategy.is_std_io() ? ".(*bytes.Reader).Len()" : ".Len()");
                 w.writeln("if ", left, " != 0 {");
-                w.indent_writeln("return fmt.Errorf(\"subrange length mismatch: expected %d, but remains %d\", int(", length_str.to_writer(), "), ", left, ")");
+                w.indent_writeln("return ", go_new_error(ctx, GoErrorArgs{.kind = ebm::ErrorKind::INVALID, .path = range_path, .what = go_text(CODE("fmt.Sprintf(\"subrange length mismatch: expected %d, but remains %d\", int(", length_str.to_writer(), "), ", left, ")"))}));
                 w.writeln("}");
             }
             else if (ctx.sub_byte_range.stream_type == ebm::StreamType::INPUT) {
                 // After encoding: verify length and write to parent
                 ctx.config().imports.insert("fmt");
                 w.writeln("if ", io_, ".(*io.LimitedReader).N != 0 {");
-                w.indent_writeln("return fmt.Errorf(\"subrange length mismatch: expected %d, but remains %d\", int(", length_str.to_writer(), "), ", io_, ".(*io.LimitedReader).N)");
+                w.indent_writeln("return ", go_new_error(ctx, GoErrorArgs{.kind = ebm::ErrorKind::INVALID, .path = range_path, .what = go_text(CODE("fmt.Sprintf(\"subrange length mismatch: expected %d, but remains %d\", int(", length_str.to_writer(), "), ", io_, ".(*io.LimitedReader).N)"))}));
                 w.writeln("}");
             }
             else {
                 // After encoding: verify length and write to parent
                 ctx.config().imports.insert("fmt");
                 w.writeln("if ", io_, ".Len() != int(", length_str.to_writer(), ") {");
-                w.indent_writeln("return fmt.Errorf(\"subrange length mismatch: expected %d, got %d\", int(", length_str.to_writer(), "), ", io_, ".Len())");
+                w.indent_writeln("return ", go_new_error(ctx, GoErrorArgs{.kind = ebm::ErrorKind::INVALID, .path = range_path, .what = go_text(CODE("fmt.Sprintf(\"subrange length mismatch: expected %d, got %d\", int(", length_str.to_writer(), "), ", io_, ".Len())"))}));
                 w.writeln("}");
                 w.writeln("if _, err := ", parent_io_, ".Write(", io_, ".Bytes()); err != nil {");
                 w.indent_writeln("return err");
@@ -393,7 +396,8 @@ DEFINE_VISITOR(Statement_SUB_BYTE_RANGE) {
             // Decode: slice length bytes from parent, create *[]byte for child IO
             ctx.config().imports.insert("errors");
             w.writeln("if len(", parent_io_, ") - ", offset_ref(parent_io_), " < int(", length_str.to_writer(), ") {");
-            w.indent_writeln("return errors.New(\"not enough data for subrange\")");
+            // the bytes of the range itself are missing: a short input that the end of an outer range does not change (ADR 0074)
+            w.indent_writeln("return ", go_new_error(ctx, GoErrorArgs{.kind = short_input_kind(), .path = range_path, .what = go_text(CODE("fmt.Sprintf(\"input ends: the range needs %d bytes, %d left\", int(", length_str.to_writer(), "), len(", parent_io_, ") - ", offset_ref(parent_io_), ")")), .keep = true}));
             w.writeln("}");
             w.writeln(io_, " := ", parent_io_, "[", offset_ref(parent_io_), ":", offset_ref(parent_io_), " + int(", length_str.to_writer(), ")]");
             w.writeln(offset_var(io_), "Base := 0");
@@ -411,7 +415,7 @@ DEFINE_VISITOR(Statement_SUB_BYTE_RANGE) {
             w.writeln("if len(", parent_io_, ") - ", offset_ref(parent_io_), " < int(", length_str.to_writer(), ") {");
             {
                 auto scope = w.indent_scope();
-                w.indent_writeln("return errors.New(\"not enough space for subrange\")");
+                w.indent_writeln("return ", go_new_error(ctx, GoErrorArgs{.kind = ebm::ErrorKind::SHORT_OUTPUT, .path = range_path, .what = go_quote("output full: no space for the range")}));
             }
             w.writeln("}");
             w.writeln(io_, " := ", parent_io_, "[", offset_ref(parent_io_), ":", offset_ref(parent_io_), "+ int(", length_str.to_writer(), ")]");
@@ -428,14 +432,14 @@ DEFINE_VISITOR(Statement_SUB_BYTE_RANGE) {
             if (ctx.config().io_strategy.is_count()) {
                 w.writeln("if ", io_, " - ", parent_io_, " != int(", length_str.to_writer(), ") {");
                 ctx.config().imports.insert("fmt");
-                w.indent_writeln("return 0, fmt.Errorf(\"subrange length mismatch: expected %d, got %d\", int(", length_str.to_writer(), "), ", io_, " - ", parent_io_, ")");
+                w.indent_writeln("return 0, ", go_new_error(ctx, GoErrorArgs{.kind = ebm::ErrorKind::INVALID, .path = range_path, .what = go_text(CODE("fmt.Sprintf(\"subrange length mismatch: expected %d, got %d\", int(", length_str.to_writer(), "), ", io_, " - ", parent_io_, ")"))}));
                 w.writeln("}");
                 w.writeln(parent_io_, " = ", io_);
             }
             else if (ctx.config().io_strategy.is_append()) {
                 w.writeln("if len(", io_, ") - len(", parent_io_, ") != int(", length_str.to_writer(), ") {");
                 ctx.config().imports.insert("fmt");
-                w.indent_writeln("return nil, fmt.Errorf(\"subrange length mismatch: expected %d, got %d\", int(", length_str.to_writer(), ") , len(", io_, ") - len(", parent_io_, "))");
+                w.indent_writeln("return nil, ", go_new_error(ctx, GoErrorArgs{.kind = ebm::ErrorKind::INVALID, .path = range_path, .what = go_text(CODE("fmt.Sprintf(\"subrange length mismatch: expected %d, got %d\", int(", length_str.to_writer(), ") , len(", io_, ") - len(", parent_io_, "))"))}));
                 w.writeln("}");
                 w.writeln(parent_io_, " = ", io_);
             }
@@ -443,7 +447,7 @@ DEFINE_VISITOR(Statement_SUB_BYTE_RANGE) {
                 // After encoding: verify length and copy to parent
                 ctx.config().imports.insert("fmt");
                 w.writeln("if ", offset_ref(io_), " != int(", length_str.to_writer(), ") {");
-                w.indent_writeln("return fmt.Errorf(\"subrange length mismatch: expected %d, got %d\", int(", length_str.to_writer(), "), ", offset_ref(io_), ")");
+                w.indent_writeln("return ", go_new_error(ctx, GoErrorArgs{.kind = ebm::ErrorKind::INVALID, .path = range_path, .what = go_text(CODE("fmt.Sprintf(\"subrange length mismatch: expected %d, got %d\", int(", length_str.to_writer(), "), ", offset_ref(io_), ")"))}));
                 w.writeln("}");
                 w.writeln(offset_ref(parent_io_), "+= int(", length_str.to_writer(), ")");
             }

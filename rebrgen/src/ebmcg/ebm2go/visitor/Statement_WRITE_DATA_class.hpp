@@ -148,7 +148,7 @@ DEFINE_VISITOR(Statement_WRITE_DATA) {
                 w.writeln("if len(", io_, ") - ", offset_ref(io_), " < int(", offset_val, " + ", size_str, ") {");
                 {
                     auto scope = w.indent_scope();
-                    w.indent_writeln("return errors.New(\"not enough space to write for field ", layer_str, "\")");
+                    w.indent_writeln("return ", go_new_error(ctx, GoErrorArgs{.kind = ebm::ErrorKind::SHORT_OUTPUT, .path = go_error_path(ctx, from_weak(ctx.write_data.field)), .what = go_quote("output full")}));
                 }
                 w.writeln("}");
             }
@@ -181,7 +181,7 @@ DEFINE_VISITOR(Statement_WRITE_DATA) {
                     w.writeln("if len(", io_, ") - ", offset_ref(io_), " < int(", size_str, ") {");
                     {
                         auto scope = w.indent_scope();
-                        w.indent_writeln("return errors.New(\"not enough space to write for field ", layer_str, "\")");
+                        w.indent_writeln("return ", go_new_error(ctx, GoErrorArgs{.kind = ebm::ErrorKind::SHORT_OUTPUT, .path = go_error_path(ctx, from_weak(ctx.write_data.field)), .what = go_quote("output full")}));
                     }
                     w.writeln("}");
                     w.writeln("copy(", range(offset_ref(io_), size_str), ",", target.to_writer(), "[:])");
