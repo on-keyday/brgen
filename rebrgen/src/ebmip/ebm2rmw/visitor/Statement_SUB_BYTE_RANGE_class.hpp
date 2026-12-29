@@ -31,6 +31,11 @@
 DEFINE_VISITOR(Statement_SUB_BYTE_RANGE) {
     using namespace CODEGEN_NAMESPACE;
 
+    // `x :T(input = data)` (ADR 0070): there is no instruction that reads from bytes in memory
+    if (ctx.sub_byte_range.range_type == ebm::SubByteRangeType::expression) {
+        return unexpect_error("{}: field {}: `input = <bytes>` (a field read from the bytes of another field) is not supported yet",
+                              ctx.visitor.program_name, ebmcodegen::util::subrange_field_name(ctx, ctx.sub_byte_range));
+    }
     const bool is_input = ctx.sub_byte_range.stream_type == ebm::StreamType::INPUT;
     const bool is_bytes = ctx.sub_byte_range.range_type == ebm::SubByteRangeType::bytes;
 

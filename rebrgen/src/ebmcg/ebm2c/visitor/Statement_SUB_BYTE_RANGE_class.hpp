@@ -28,6 +28,12 @@
 #include "../codegen.hpp"
 DEFINE_VISITOR(Statement_SUB_BYTE_RANGE) {
     using namespace CODEGEN_NAMESPACE;
+    // `x :T(input = data)` (ADR 0070): the encode needs a buffer that grows, and the object would
+    // hold memory that the FreeFunctionInput of the user did not give
+    if (ctx.sub_byte_range.range_type == ebm::SubByteRangeType::expression) {
+        return unexpect_error("{}: field {}: `input = <bytes>` (a field read from the bytes of another field) is not supported yet",
+                              ctx.visitor.program_name, subrange_field_name(ctx, ctx.sub_byte_range));
+    }
     auto io_name = ctx.identifier(ctx.sub_byte_range.io_ref);
     auto io_name_base = io_name + "_base";
 
