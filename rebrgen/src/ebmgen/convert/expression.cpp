@@ -1192,7 +1192,13 @@ namespace ebmgen {
             return {};
         }
         if (ast::as<ast::Binary>(base_locked)) {
-            // preserve generate type
+            // a variable of a format: preserve generate type (encode and decode have their own).
+            // A variable of the file (`LIMIT ::= if WIDE: 8 else: 4`) is one declaration in the
+            // file, also where encode or decode uses it.
+            std::optional<decltype(ctx.state().set_current_generate_type(GenerateType::Normal))> file_scope;
+            if (!is_format_local(ast::cast_to<ast::Binary>(base_locked))) {
+                file_scope.emplace(ctx.state().set_current_generate_type(GenerateType::Normal));
+            }
             EBMA_CONVERT_STATEMENT(id_ref, base_locked);
             body.id(to_weak(id_ref));
             id = id_ref;
