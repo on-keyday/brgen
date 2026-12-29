@@ -887,7 +887,7 @@ static inline int ebm_scratch_grow(EncoderInput* self, size_t size) {
             int is_encode;     /* 1: input is the EncoderInput* of an encode; 0: the DecoderInput* of a decode */
             const char* text;  /* "Format.field: what", with the names of the .bgn ("" with EBM_NO_ERROR_TEXT) */
             size_t offset;     /* where the read or write that failed starts; (size_t)-1: unknown */
-            uint64_t value;    /* input ends, output full: the bytes needed; a length that does not match: the length it has; else 0 */
+            uint64_t value;    /* input ends (also: too short for the fields after the array), output full: the bytes needed from offset (at least); a length that does not match: the length it has; else 0 */
             const void* input; /* the EncoderInput or DecoderInput that was given to the encode or decode */
         };
         /* called at each failure; by default it gives the text to set_last_error */

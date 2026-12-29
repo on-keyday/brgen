@@ -133,6 +133,8 @@ int main(void) {
     ENCODE(Item, item, 3);             /* no room for data */
     DECODE_WITH(Masked, reserve, 7, 2, 1, 2); /* input.map: reserve fails (after d is read: offset 4) */
     DECODE(Masked, 7, 2, 1, 2);        /* input.map: append fails */
+    DECODE(Tail, 0, 9);                /* the 3 bytes after b: 1 is left, 2 are missing: 3 needed at offset 1 */
+    DECODE(TailCount, 3, 1, 2, 3);     /* 3 u16 and 1 byte after b, 3 bytes left: 2 elements missing, 5 at least */
 #ifdef SECOND
     DECODE(Second, 1);
 #endif
@@ -152,6 +154,8 @@ EXPECTED_INFO = [
     "encode Item: fails short-output offset=2 value=2 [Item.data: output full]",
     "decode Masked: fails unspecified offset=4 value=0 [allocation failed]",
     "decode Masked: fails unspecified offset=4 value=0 [allocation failed]",
+    "decode Tail: fails short-input offset=1 value=3 [Tail.b: Input is too short for the fields after the array]",
+    "decode TailCount: fails short-input offset=1 value=5 [TailCount.b: Input is too short for the fields after the array]",
 ]
 
 

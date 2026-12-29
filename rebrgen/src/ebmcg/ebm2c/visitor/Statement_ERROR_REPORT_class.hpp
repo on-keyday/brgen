@@ -40,7 +40,28 @@ DEFINE_VISITOR(Statement_ERROR_REPORT) {
     // ADR 0074: the text and the kind are the same in every language (ebmcodegen::util::error_text)
     MAYBE(text, ebmcodegen::util::error_text(ctx, ctx.error_report));
     CodeWriter w;
-    w.writeln(ebm2c::error_macro(ctx), "EBM_ERROR_", to_string(ctx.error_report.kind), ", \"", futils::escape::escape_str<std::string>(text), "\", (size_t)-1, 0);");
+    const auto escaped = futils::escape::escape_str<std::string>(text);
+    if (ctx.error_report.kind == ebm::ErrorKind::SHORT_INPUT && ctx.error_report.arguments.container.size() == 2 && !ctx.config().in_encode) {
+        // arguments: [the bytes that are missing at least, the bytes that are left], both u64. As a read
+        // that fails, the EbmError has the offset of the input and the bytes needed from it: left + missing
+        // (at least that many; UINT64_MAX if the sum does not fit). They are evaluated here, after the failure.
+        auto reads = ctx.add_writer();
+        MAYBE(missing, ctx.visit(ctx.error_report.arguments.container[0]));
+        MAYBE(left, ctx.visit(ctx.error_report.arguments.container[1]));
+        MAYBE(before, ctx.get_writer());
+        w.write(std::move(before.get()));
+        w.writeln("{");
+        {
+            auto scope = w.indent_scope();
+            w.writeln("const uint64_t ebm_missing_ = ", missing.to_writer(), ";");
+            w.writeln("const uint64_t ebm_left_ = ", left.to_writer(), ";");
+            w.writeln("EBM_DECODE_ERROR(EBM_ERROR_SHORT_INPUT, \"", escaped, "\", input->offset, ebm_missing_ > UINT64_MAX - ebm_left_ ? UINT64_MAX : ebm_left_ + ebm_missing_);");
+        }
+        w.writeln("}");
+    }
+    else {
+        w.writeln(ebm2c::error_macro(ctx), "EBM_ERROR_", to_string(ctx.error_report.kind), ", \"", escaped, "\", (size_t)-1, 0);");
+    }
     // the bytes of a field read from another field, made but not stored yet (ADR 0070)
     for (auto& owned : ctx.config().from_bytes_owned) {
         w.writeln(std::format("{}->free_input->free({}->free_input, (VECTOR_OF(void)*)(void*)&{}, 1);", owned.encoder, owned.encoder, owned.bytes));
