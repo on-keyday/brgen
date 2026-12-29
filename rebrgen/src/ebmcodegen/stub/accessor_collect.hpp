@@ -329,6 +329,7 @@ namespace ebmcodegen {
                     }
                     MAYBE(returns, accessor_type_descriptor(ctx, func->return_type));
                     method.returns = std::move(returns);
+                    method.can_fail = func->attribute.can_fail();
                     result.methods.push_back(std::move(method));
                 }
             }

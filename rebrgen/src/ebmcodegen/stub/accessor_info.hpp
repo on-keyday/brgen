@@ -64,6 +64,7 @@ namespace ebmcodegen {
         std::string bgn_name;             // the name in the .bgn, which the "calls" of an input use
         std::vector<std::string> params;  // the type descriptors of the parameters
         std::string returns;              // the type descriptor of the result ("other:VOID" for none)
+        bool can_fail = false;            // a call of it can fail (ADR 0057)
     };
 
     inline void as_json(const AccessorMethod& m, auto&& obj) {
@@ -72,6 +73,7 @@ namespace ebmcodegen {
         field("bgn_name", m.bgn_name);
         field("params", m.params);
         field("returns", m.returns);
+        field("can_fail", m.can_fail);
     }
 
     struct AccessorStruct {

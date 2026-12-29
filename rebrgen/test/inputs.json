@@ -17081,7 +17081,15 @@
         "format_name": "FailLoop",
         "source": "$WORK_DIR/src/test/failing_function.bgn",
         "failure_case": false,
-        "hex": true
+        "hex": true,
+        "calls": [
+            {
+                "call": "check",
+                "args": [],
+                "returns": 22,
+                "expect": "unchanged"
+            }
+        ]
     },
     {
         "name": "failing_function_loop_other",
@@ -17129,7 +17137,27 @@
         "format_name": "FailMethod",
         "source": "$WORK_DIR/src/test/failing_function.bgn",
         "failure_case": false,
-        "hex": true
+        "hex": true,
+        "calls": [
+            {
+                "call": "get",
+                "args": [],
+                "returns": 18
+            },
+            {
+                "call": "put_a",
+                "args": [
+                    10
+                ],
+                "expect": "not encodable"
+            },
+            {
+                "call": "get",
+                "args": [],
+                "returns": "error",
+                "expect": "not encodable"
+            }
+        ]
     },
     {
         "name": "failing_function_method_fails",

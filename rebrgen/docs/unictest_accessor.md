@@ -60,7 +60,7 @@ accessor の確認は、同じ入力でゲッターとセッターを呼ぶ。�
 ]
 ```
 
-- `returns`: 返り値。Rust の `Ok(x)` は `x` として比べる。
+- `returns`: 返り値。Rust の `Ok(x)` は `x` として比べる。失敗する関数 (ADR 0057) が失敗した時は `"error"` (例: `failing_function_method_ok`)。
 - `expect_hex`: 呼んだ後の encode の bytes。
 - `"expect": "unchanged"`: 呼ぶ前と同じ bytes である事。範囲の外で false を返す時に、何も変わらない事を見る。
 - `"expect": "not encodable"`: 呼んだ後の encode が失敗する事。tag だけを変えて、選ばれた member が無い object を作る時に使う。変わらなかった事は、後の呼び出しで tag を戻して `expect_hex` で見る (例: `src/test/union_member_unset.bgn`)。

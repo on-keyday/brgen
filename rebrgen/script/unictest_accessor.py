@@ -179,9 +179,15 @@ def byte_array_setters(struct):
     return list(found.items())
 
 
+# what a call of a function of the .bgn that failed (ADR 0057) returns
+FAILED = "error"
+
+
 def normalize_return(value):
-    """A return value as text: true / false / an integer / none (Rust's Ok(x) is x)."""
+    """A return value as text: true / false / an integer / none / error (Rust's Ok(x) is x)."""
     text = str(value).strip()
+    if re.fullmatch(r"Err\(.*\)", text, re.S):
+        return FAILED
     m = re.fullmatch(r"Ok\((.*)\)", text)
     if m:
         text = m.group(1)
@@ -330,7 +336,12 @@ def python_run_calls(a, calls, encode):
                     except ValueError:  # how a property refuses a value: it cannot return one
                         res["returned"] = False
             else:
-                res["returned"] = getattr(a, call["call"])(*call.get("args", []))
+                try:
+                    res["returned"] = getattr(a, call["call"])(*call.get("args", []))
+                except Exception as e:
+                    if type(e) is not Exception:  # the generated code raises Exception itself
+                        raise
+                    res["returned"] = FAILED
             try:
                 res["encoded"] = encode(a).hex()
             except Exception as e:
@@ -433,6 +444,8 @@ def python_arm_holds_value(arm):
     for name, value in vars(arm).items():
         if value is None:
             continue  # an inner union that is not set
+        if re.fullmatch(r"field\d+", name) and isinstance(value, (bytes, bytearray)):
+            continue  # no name in the .bgn: a constant that the format writes, not a value of the user
         if type(value).__qualname__.startswith(prefix) and not python_arm_holds_value(value):
             continue  # an inner arm without a value
         return True
@@ -444,8 +457,6 @@ def python_convert(structs, value, type_, result):
     if value is None:
         return None
     if sid is not None:
-        if re.fullmatch(r"field\d+", name) and isinstance(value, (bytes, bytearray)):
-            continue  # no name in the .bgn: a constant that the format writes, not a value of the user
         return python_copy(structs, value, sid, result)
     inner = element_type(type_)
     if inner is not None and value is not None:
@@ -753,7 +764,12 @@ def go_calls_code(struct):
         lines.append(f"\tcase {', '.join(json.dumps(n) for n in names)}:")
         lines.append(f"\t\tif len(args) != {len(m['params'])} {{ return \"\", fmt.Errorf(\"{len(m['params'])} arguments\") }}")
         call = f"a.{m['name']}({', '.join(args)})"
-        if m["returns"] == "other:VOID":
+        if m.get("can_fail"):
+            void = m["returns"] == "other:VOID"
+            lines.append(f"\t\t{'err' if void else 'result, err'} := {call}")
+            lines.append(f"\t\tif err != nil {{ return \"{FAILED}\", nil }}")
+            lines.append("\t\treturn \"()\", nil" if void else "\t\treturn fmt.Sprint(result), nil")
+        elif m["returns"] == "other:VOID":
             lines.append(f"\t\t{call}")
             lines.append("\t\treturn \"()\", nil")
         else:
@@ -1141,7 +1157,16 @@ def c_calls_code(struct):
         lines.append(f"    if (strcmp(name, {json.dumps(m['bgn_name'] or m['name'])}) == 0 || strcmp(name, {json.dumps(m['name'])}) == 0) {{")
         lines.append(f"        if (nargs != {len(m['params'])}) {{ snprintf(out, out_size, \"{len(m['params'])} arguments\"); return false; }}")
         call = f"{ty}_{m['name']}({', '.join(['a'] + args)})"
-        if ret == "other:VOID":
+        if m.get("can_fail"):  # returns 0 or -1, and gives its value through the last parameter
+            result = [] if ret == "other:VOID" else ["&result"]
+            if result:
+                bits = 8 if ret == "bool" else next(b for b in (8, 16, 32, 64) if b >= int(ret[1:]))
+                lines.append(f"        {'bool' if ret == 'bool' else ('u' if ret[0] == 'u' else '') + f'int{bits}_t'} result = 0;")
+            lines.append(f"        if ({ty}_{m['name']}({', '.join(['a'] + args + result)}) != 0) {{ snprintf(out, out_size, \"{FAILED}\"); return true; }}")
+            call = "result"
+        if ret == "other:VOID" and m.get("can_fail"):
+            lines.append("        snprintf(out, out_size, \"()\");")
+        elif ret == "other:VOID":
             lines.append(f"        {call};")
             lines.append("        snprintf(out, out_size, \"()\");")
         elif ret == "bool":
