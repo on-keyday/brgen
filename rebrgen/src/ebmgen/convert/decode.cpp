@@ -1010,9 +1010,19 @@ namespace ebmgen {
                         EBMU_BOOL_TYPE(bool_type);
                         EBM_BINARY_OP(too_short, ebm::BinaryOp::less, bool_type, remain_bytes, last);
                         EBMA_ADD_STRING(error_msg, "Input is too short for the fields after the array");
-                        // only where too_short holds, so last - remain_bytes is not negative
                         EBMU_COUNTER_TYPE(missing_type);
-                        EBM_BINARY_OP(missing, ebm::BinaryOp::sub, missing_type, last, remain_bytes);
+                        ebm::ExpressionRef missing;
+                        if (repeat) {
+                            // The run at the end is that of the bytes so far: after one more byte, the
+                            // bytes of the run can be those of the fields. More than 1 is not certain.
+                            EBMU_INT_LITERAL(one, 1);
+                            missing = one;
+                        }
+                        else {
+                            // only where too_short holds, so last - remain_bytes is not negative
+                            EBM_BINARY_OP(difference, ebm::BinaryOp::sub, missing_type, last, remain_bytes);
+                            missing = difference;
+                        }
                         MAYBE(arguments, missing_and_left(ctx, missing, remain_bytes));
                         EBM_ERROR_REPORT(error_report, error_msg, std::move(arguments), ebm::ErrorKind::SHORT_INPUT, from_weak(io_desc.field));
                         EBM_IF_STATEMENT(if_stmt, too_short, error_report, {});
