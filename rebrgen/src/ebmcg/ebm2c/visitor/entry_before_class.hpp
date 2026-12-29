@@ -417,5 +417,66 @@ DEFINE_VISITOR(entry_before) {
         w.writeln("}");
         return w;
     };
+    // `a = b` of C copies a struct and a fixed array, but not the memory of a vector or of a pointer
+    // (ebmcodegen/stub/value_copy.hpp). The statements write the copies (ebm2c::write_copy): a copy can
+    // fail, and it needs the DecoderInput or the EncoderInput to allocate.
+    ctx.config().value_sharing = ebmcodegen::util::ValueSharing{.bytes = true, .vector = true, .recursive_format = true};
+    ctx.config().value_copy_wrapper = [](ebmcodegen::util::ValueForm, ebm::TypeRef, std::string value) -> expected<Result> {
+        return CODE(value);
+    };
+    ctx.config().copied_parameter_prefix = "ebm_given_";
+    ctx.config().value_copies = ebmcodegen::util::find_value_copies(ctx, *ctx.config().value_sharing);
+    {
+        // the functions that allocate: a copy, an append, a parameter that is copied, or a call of such a function
+        // (only those that the .bgn defines: a decode and an encode have their input)
+        auto& copies = *ctx.config().value_copies;
+        auto is_user_function = [&](std::uint64_t id) {
+            auto func = ctx.template get_field<"func_decl">(ebm::StatementRef{id});
+            return func && (func->kind == ebm::FunctionKind::NORMAL || func->kind == ebm::FunctionKind::METHOD);
+        };
+        std::unordered_set<std::uint64_t> allocating;
+        for (auto& [statement, function] : copies.statement_functions) {
+            if (copies.values.contains(statement) || copies.parameters.contains(statement) ||
+                ctx.get_kind(ebm::StatementRef{statement}) == ebm::StatementKind::APPEND) {
+                if (is_user_function(function)) {
+                    allocating.insert(function);
+                }
+            }
+        }
+        for (bool more = true; more;) {
+            more = false;
+            for (auto& [function, called] : copies.calls) {
+                if (!allocating.contains(function) && is_user_function(function) &&
+                    std::ranges::any_of(called, [&](auto id) { return allocating.contains(id); })) {
+                    allocating.insert(function);
+                    more = true;
+                }
+            }
+        }
+        ctx.config().allocating_functions = std::move(allocating);
+        // the functions each of whose returns (of a value that owns memory) copies, and the fields that get copies
+        std::unordered_map<std::uint64_t, bool> returns;
+        for (auto& [statement, function] : copies.statement_functions) {
+            auto ret = ctx.template get_field<"value">(ebm::StatementRef{statement});
+            auto kind = ctx.get_kind(ebm::StatementRef{statement});
+            if (kind == ebm::StatementKind::RETURN && ret && !is_nil(*ret)) {
+                auto type = ctx.template get_field<"body.type">(*ret);
+                if (type && ebm2c::is_shared(ctx, *type)) {
+                    auto [it, _] = returns.emplace(function, true);
+                    it->second = it->second && copies.values.contains(statement);
+                }
+            }
+            if (kind == ebm::StatementKind::ASSIGNMENT && copies.values.contains(statement)) {
+                if (auto member = ctx.template get_field<"target.body.member.body.id">(ebm::StatementRef{statement})) {
+                    ctx.config().fields_getting_copies.insert(get_id(from_weak(*member)));
+                }
+            }
+        }
+        for (auto& [function, all] : returns) {
+            if (all) {
+                ctx.config().functions_returning_copies.insert(function);
+            }
+        }
+    }
     return pass;
 }

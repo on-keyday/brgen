@@ -53,6 +53,16 @@ DEFINE_VISITOR(Expression_CALL_before) {
         CodeWriter w;
         std::string address = is_recursive_pointer(ctx, base) ? "" : "&";
         w.write(func_name, "(", address, base_str.to_writer());
+        // a function that allocates (ebm2c::allocating_functions) gets the input, and can fail
+        const bool allocates = func_decl_res && ctx.config().allocating_functions &&
+                               ctx.config().allocating_functions->contains(get_id(from_weak(*ctx.get_field<"body.id">(*member))));
+        if (allocates) {
+            if (ctx.config().on_destructor_generation()) {
+                return unexpect_error("{}: a free function calls {}, which allocates", ctx.visitor.program_name, func_name);
+            }
+            MAYBE_VOID(allocator, ebm2c::check_allocator(ctx, "a call of a function that allocates"));
+            w.write(", ", ctx.config().allocator_args);
+        }
         for (const auto& arg_ref : ctx.call_desc.arguments.container) {
             MAYBE(arg, ctx.visit(arg_ref));
             w.write(", ", arg.to_writer());
@@ -61,7 +71,32 @@ DEFINE_VISITOR(Expression_CALL_before) {
             }
         }
         w.write(")");
-        return w;
+        if (!allocates || ctx.config().fallible_call_expression == get_id(ctx.item_id)) {
+            return w;  // a FALLIBLE_CALL tests the result itself
+        }
+        // the call is made before the statement, and its result is in a variable
+        MAYBE(before, ctx.get_writer());
+        auto& pre = before.get();
+        auto call = w.to_string();
+        MAYBE(type_ref, ctx.get_field<"body.type">(ctx.item_id));
+        std::string result;
+        if (!ctx.is(ebm::TypeKind::VOID, type_ref)) {
+            result = std::format("ebm_call{}", ++ctx.config().copy_counter);
+            MAYBE(type_str, ctx.visit(type_ref));
+            pre.writeln(map_decl(type_str.to_string(), std::string(result)), ";");
+            call.pop_back();
+            call += ", &" + result + ")";
+        }
+        // the function reports what failed in it (-2): it fails only when it allocates
+        MAYBE_VOID(called, ebm2c::write_allocation(ctx, pre, call));
+        // a copy that it returns is freed here, unless it moves to a variable, a field or the result
+        if (!result.empty() && ctx.config().functions_returning_copies.contains(get_id(from_weak(*ctx.get_field<"body.id">(*member))))) {
+            MAYBE(free, ebm2c::owned_free_line(ctx, result, type_ref));
+            const auto key = get_id(ctx.item_id) | (std::uint64_t(1) << 62);
+            ebm2c::add_owned(ctx, key, std::move(free));
+            ctx.config().owned_call_results[get_id(ctx.item_id)] = key;
+        }
+        return CODE(result.empty() ? "(void)0" : result);
     }
     return pass;
 }

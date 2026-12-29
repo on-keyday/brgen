@@ -23,8 +23,34 @@
 #include "../codegen.hpp"
 DEFINE_VISITOR(Statement_RETURN_before) {
     using namespace CODEGEN_NAMESPACE;
+    // the owned variables are freed (ebm2c::add_owned), but the one that is returned
+    std::uint64_t returned = 0;
+    if (auto id = ctx.get_field<"body.id">(ctx.value); id && ctx.is(ebm::ExpressionKind::IDENTIFIER, ctx.value)) {
+        returned = get_id(from_weak(*id));
+    }
+    if (auto key = ebm2c::owned_call_result(ctx, ctx.value)) {
+        returned = key;  // the copy that a call returned is the result
+    }
+    auto frees = ebm2c::owned_frees(ctx, ctx.config().owned_scopes_of_function, returned);
     if (ctx.config().is_on_encode_decode) {
         CodeWriter w;
+        if (!frees.empty() && !is_nil(ctx.value)) {
+            // the result (a call of the function that the wrapper wraps) is made before the frees
+            auto add = ctx.add_writer();
+            MAYBE(value, ctx.visit(ctx.value));
+            MAYBE(got, ctx.get_writer());
+            w.write(std::move(got.get()));
+            w.writeln("int ebm_returned = ", value.to_writer(), ";");
+            for (auto& line : frees) {
+                w.writeln(line);
+            }
+            w.writeln("EBM_FUNCTION_EPILOGUE();");
+            w.writeln("return ebm_returned;");
+            return w;
+        }
+        for (auto& line : frees) {
+            w.writeln(line);
+        }
         w.writeln("EBM_FUNCTION_EPILOGUE();");
         MAYBE(main, ctx.main_logic());
         w.write(std::move(main.to_writer()));
@@ -37,7 +63,20 @@ DEFINE_VISITOR(Statement_RETURN_before) {
             MAYBE(value, ctx.visit(ctx.value));
             MAYBE(got, ctx.get_writer());
             w.write(std::move(got.get()));
-            w.writeln("*ebm_result = ", value.to_writer(), ";");
+            MAYBE(copied, ebm2c::copies_value(ctx, ctx.item_id, ctx.value));
+            if (copied) {
+                MAYBE(type_ref, ctx.get_field<"type">(ctx.value));
+                MAYBE(type_str, ctx.visit(type_ref));
+                auto source = std::format("ebm_source{}", get_id(ctx.item_id));
+                w.writeln(map_decl(type_str.to_string(), std::string(source)), " = ", value.to_writer(), ";");
+                MAYBE_VOID(copy, ebm2c::write_copy(ctx, w, "(*ebm_result)", source, type_ref));
+            }
+            else {
+                w.writeln("*ebm_result = ", value.to_writer(), ";");
+            }
+        }
+        for (auto& line : frees) {
+            w.writeln(line);
         }
         w.writeln("return 0;");
         return w;

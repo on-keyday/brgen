@@ -54,7 +54,52 @@ DEFINE_VISITOR(Statement_VARIABLE_DECL) {
         w.merge(std::move(got.get()));
         initial_value = initial_value_;
     }
-    auto mapped_decl = map_decl(type_str_val.to_string(), std::move(name));
+    if (!ctx.config().owned_scopes.empty()) {
+        ctx.config().variable_blocks[get_id(ctx.item_id)] = ctx.config().owned_scopes.back().block;
+    }
+    auto mapped_decl = map_decl(type_str_val.to_string(), std::string(name));
+    // a copy (ebmcodegen/stub/value_copy.hpp): the variable owns it, and frees it at the end of its block
+    MAYBE(copied, ebm2c::copies_value(ctx, ctx.item_id, ctx.var_decl.initial_value));
+    if (copied && initial_value) {
+        auto source = std::format("ebm_source{}", get_id(ctx.item_id));
+        w.writeln(map_decl(type_str_val.to_string(), std::string(source)), " = ", initial_value->to_string(), ";");
+        w.writeln(mapped_decl, ";");
+        MAYBE_VOID(copy, ebm2c::write_copy(ctx, w, name, source, ctx.var_decl.var_type));
+        MAYBE(free, ebm2c::owned_free_line(ctx, name, ctx.var_decl.var_type));
+        ebm2c::add_owned(ctx, get_id(ctx.item_id), std::move(free));
+        return w;
+    }
+    // the copy that a function returned: the variable owns it
+    if (auto key = ebm2c::owned_call_result(ctx, ctx.var_decl.initial_value); key && ebm2c::take_owned(ctx, key)) {
+        MAYBE(free, ebm2c::owned_free_line(ctx, name, ctx.var_decl.var_type));
+        ebm2c::add_owned(ctx, get_id(ctx.item_id), std::move(free));
+    }
+    // a struct (a state) whose fields get copies owns them
+    if (!ctx.config().allocator_args.empty() && ctx.is(ebm::TypeKind::STRUCT, ctx.var_decl.var_type)) {
+        MAYBE(struct_id, ctx.get_field<"body.id">(ctx.var_decl.var_type));
+        if (auto decl = ctx.get_field<"struct_decl">(from_weak(struct_id))) {
+            for (auto& field_ref : decl->fields.container) {
+                auto field = ctx.get_field<"field_decl">(field_ref);
+                if (field && ctx.config().fields_getting_copies.contains(get_id(field_ref))) {
+                    MAYBE(free, ebm2c::owned_free_line(ctx, std::format("{}.{}", name, ctx.identifier(field_ref)), field->field_type));
+                    ebm2c::add_owned(ctx, get_id(field_ref) | (std::uint64_t(1) << 61), std::move(free));
+                }
+            }
+        }
+    }
+    // a vector that a function appends to is its own
+    if (ctx.config().in_allocating_function && ctx.is(ebm::TypeKind::VECTOR, ctx.var_decl.var_type) &&
+        (!initial_value || ctx.is(ebm::ExpressionKind::DEFAULT_VALUE, ctx.var_decl.initial_value))) {
+        MAYBE(free, ebm2c::owned_free_line(ctx, name, ctx.var_decl.var_type));
+        ebm2c::add_owned(ctx, get_id(ctx.item_id), std::move(free));
+    }
+    // a C array is not assigned: it is declared, and the value is copied into it
+    if (initial_value && ctx.is(ebm::TypeKind::ARRAY, ctx.var_decl.var_type) &&
+        !ctx.is(ebm::ExpressionKind::DEFAULT_VALUE, ctx.var_decl.initial_value)) {
+        w.writeln(mapped_decl, ctx.config().endof_statement);
+        w.writeln("MEMCPY(", ctx.identifier(), ", ", initial_value->to_string(), ", sizeof(", ctx.identifier(), "));");
+        return w;
+    }
     w.write(mapped_decl);
     if (initial_value) {
         w.write(" = ", tidy_condition_brace(initial_value->to_string()));

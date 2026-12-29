@@ -65,3 +65,32 @@ struct FromBytesOwned {
     std::string bytes;
 };
 std::vector<FromBytesOwned> from_bytes_owned;
+// `a = b` copies (ebmcodegen/stub/value_copy.hpp): the functions that allocate (a copy, an
+// append, or a call of such a function). They take `DecoderInput* dinput, EncoderInput* einput` and can fail.
+std::optional<std::unordered_set<std::uint64_t>> allocating_functions;
+// where a copy or an append gets its memory: "input, NULL" in a decode, "NULL, input" in an encode,
+// "dinput, einput" in a function that allocates; empty where nothing may allocate
+std::string allocator_args;
+// the function being written allocates: a failure of the allocation is reported there, and it returns -2
+bool in_allocating_function = false;
+// the variables that own what they hold (a copy, or a vector that was appended to): the lines that
+// free them, for each block around the current statement. They are freed at the end of the block,
+// at a return, and at a failure.
+struct OwnedScope {
+    std::uint64_t block = 0;
+    std::vector<std::pair<std::uint64_t, std::string>> frees;  // the variable, the line
+};
+std::vector<OwnedScope> owned_scopes;
+size_t owned_scopes_of_function = 0;  // the first scope of the function being written
+// the call that a FALLIBLE_CALL makes: its result goes to its target, not to a temporary
+std::uint64_t fallible_call_expression = 0;
+size_t copy_counter = 0;
+ebm::StatementRef current_function;  // for the text of an error
+std::unordered_map<std::uint64_t, std::uint64_t> variable_blocks;  // a variable -> the block it is declared in (owned_scopes)
+// the functions whose result is a copy that the caller owns (each return of it copies)
+std::unordered_set<std::uint64_t> functions_returning_copies;
+// a call of such a function -> the key of its result in owned_scopes (the result moves to a variable or a field)
+std::unordered_map<std::uint64_t, std::uint64_t> owned_call_results;
+// the fields that get copies (the fields of a state, which the wrapper of a decode or an encode frees)
+std::unordered_set<std::uint64_t> fields_getting_copies;
+std::vector<size_t> loop_owned_scopes;  // owned_scopes.size() at each loop around: break and continue free the scopes in it

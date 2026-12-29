@@ -38,7 +38,7 @@ INPUTS = {
 }
 # failing.bgn: only these languages have functions that can fail (ADR 0057)
 FAILING = {"Failing": [2, 1, 2, 1, 2, 1, 1, 1]}
-FAILING_LANGUAGES = ("go", "python")
+FAILING_LANGUAGES = ("go", "python", "c")
 
 # what a copy looks like in the code; elixir has none, because no value of it ever changes
 COPY = {
@@ -46,15 +46,180 @@ COPY = {
     "csharp": r"BgnCopy", "dart": r"_bgnCopy|= Uint8List\.fromList\((this|r|p|q)\b", "kotlin": r"bgnCopy|= \w+(\.\w+)*\.copyOf\(\)",
     "lua": r"(?<!function )_bgn\.(copy|clone)\(", "python": r"_bgn_copy|(=|return) bytearray\((self|r|p|q)\b", "ruby": r"_bgn_copy|\.dup\b",
     "php": r"unserialize", "swift": r"bgnCopy", "go": r"brgenCopy|\[:0:0\]", "hike": r"ebmCopy", "elixir": None,
-    "ocaml": r"Bgn\.copy",
+    "ocaml": r"Bgn\.copy", "c": r"\bebm_(vector_copy|copy_\w+)\(",
 }
 
+
+
+# C: one program with ASan and LSan. It first decodes and encodes again and again, with the n-th allocation
+# (append, reserve, allocate, the encoder's reserve) failing (n = 1, 2, ...): what a failed decode or encode
+# does not free is then a leak. Each block has a mark of what made it: A allocate, R a reserve of a copy or
+# of the encoder, V an append. deallocate gets only A in a decode, and only R in an encode (a node that a copy
+# made there). EBM_C_FAIL_AT=n: only the n-th allocation fails, and the error is printed.
+# EBM_C_NO_DEALLOCATE=1: the FreeFunctionInput of the encode has no deallocate.
+C_MAIN = r"""#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <stdbool.h>
+#include "p.h"
+
+static long fail_at, calls;
+static int quiet;
+static char phase = 'D';  /* D decode, E encode, F free */
+static int fails(void) { return fail_at && ++calls == fail_at; }
+typedef struct { void* data; size_t size; size_t capacity; } Vec;
+
+#define MARK 16
+static void* marked(void* p, char mark) { if (!p) return NULL; *(char*)p = mark; return (char*)p + MARK; }
+static char mark_of(void* p) { return *((char*)p - MARK); }
+static void unmarked_free(void* p) { if (p) free((char*)p - MARK); }
+
+static int grow_to(Vec* v, size_t size, size_t elem, char mark) {
+    if (v->capacity == 0 && v->data) { fprintf(stderr, "a view is grown\n"); abort(); }
+    if (v->capacity >= size) return 0;
+    if (fails()) return -1;
+    void* d = realloc(v->data ? (char*)v->data - MARK : NULL, size * elem + MARK);
+    if (!d) return -1;
+    v->data = marked(d, mark); v->capacity = size;
+    return 0;
+}
+static int d_append(DecoderInput* self, VECTOR_OF(void)* vv, const void* e, size_t elem, const char* t) {
+    (void)self; (void)t;
+    Vec* v = (Vec*)vv;
+    if (v->size >= v->capacity && grow_to(v, v->capacity ? v->capacity * 2 : 4, elem, 'V')) return -1;
+    memcpy((char*)v->data + v->size * elem, e, elem);
+    v->size++;
+    return 0;
+}
+static int d_reserve(DecoderInput* self, VECTOR_OF(void)* v, size_t size, size_t elem) { (void)self; return grow_to((Vec*)v, size, elem, 'R'); }
+static int e_reserve(EncoderInput* self, VECTOR_OF(void)* vv, size_t size, size_t elem) {
+    (void)self;
+    Vec* v = (Vec*)vv;
+    if (v->capacity >= size) return 0;
+    if (fails()) return -1;
+    void* d = marked(malloc(size * elem + MARK), 'R');  /* a new block: the old one may be a view */
+    if (!d) return -1;
+    if (v->size) memcpy(d, v->data, v->size * elem);
+    v->data = d; v->capacity = size;
+    return 0;
+}
+static void* d_allocate(DecoderInput* self, size_t size) { (void)self; return fails() ? NULL : marked(malloc(size + MARK), 'A'); }
+static void f_free(FreeFunctionInput* self, VECTOR_OF(void)* vv, size_t elem) {
+    (void)self; (void)elem;
+    Vec* v = (Vec*)vv;
+    if (v->capacity != 0) unmarked_free(v->data);  /* capacity 0: a view, or empty */
+}
+#ifdef EBM_DEALLOCATE
+static void f_deallocate(FreeFunctionInput* self, void* p) {
+    (void)self;
+    char mark = mark_of(p);
+    if ((phase == 'D' && mark != 'A') || (phase == 'E' && mark != 'R') || (mark != 'A' && mark != 'R')) {
+        fprintf(stderr, "deallocate got a block of %%c in %%c\n", mark, phase);
+        abort();
+    }
+    unmarked_free(p);
+}
+#endif
+static void last_error(const char* m) { if (!quiet) fprintf(stderr, "error: %%s\n", m); }
+
+/* 1: encoded, 0: failed; *same: the output is the input */
+#define RUN(F) \
+    static int run_##F(const uint8_t* b, size_t len, int* same) { \
+        FreeFunctionInput fi; memset(&fi, 0, sizeof(fi)); fi.free = f_free; \
+        EBM_SET_DEALLOCATE(fi); \
+        FreeFunctionInput efi = fi; \
+        if (getenv("EBM_C_NO_DEALLOCATE")) EBM_NO_DEALLOCATE(efi); \
+        DecoderInput in; memset(&in, 0, sizeof(in)); \
+        in.data = b; in.data_end = b + len; in.append = d_append; in.reserve = d_reserve; \
+        in.allocate = d_allocate; in.free_input = &fi; in.set_last_error = last_error; \
+        F o; memset(&o, 0, sizeof(o)); \
+        int ok = 0; \
+        phase = 'D'; \
+        if (F##_decode(&o, &in) == 0) { \
+            size_t cap = len * 2 + 64; \
+            EncoderInput out; memset(&out, 0, sizeof(out)); \
+            out.data = (uint8_t*)malloc(cap); out.data_end = out.data + cap; \
+            out.reserve = e_reserve; out.free_input = &efi; out.set_last_error = last_error; \
+            phase = 'E'; \
+            if (F##_encode(&o, &out) == 0) { ok = 1; *same = out.offset == len && memcmp(out.data, b, len) == 0; } \
+            free(out.data); \
+        } \
+        phase = 'F'; \
+        F##_free(&o, &fi); \
+        return ok; \
+    }
+#ifdef EBM_DEALLOCATE
+#define EBM_SET_DEALLOCATE(fi) (fi).deallocate = f_deallocate
+#define EBM_NO_DEALLOCATE(fi) (fi).deallocate = NULL
+#else
+#define EBM_SET_DEALLOCATE(fi) (void)0
+#define EBM_NO_DEALLOCATE(fi) (void)0
+#endif
+%(runs)s
+int main(int argc, char** argv) {
+    FILE* f = fopen(argv[2], "rb");
+    static uint8_t b[4096];
+    size_t len = fread(b, 1, sizeof(b), f);
+    fclose(f);
+    int (*run)(const uint8_t*, size_t, int*) = NULL;
+%(cases)s
+    if (!run) { fprintf(stderr, "no format %%s\n", argv[1]); return 2; }
+    int same = 0;
+    if (getenv("EBM_C_FAIL_AT")) {
+        fail_at = atol(getenv("EBM_C_FAIL_AT"));
+    }
+    else {
+        quiet = 1;
+        for (fail_at = 1; fail_at < 100000; fail_at++) {
+            calls = 0;
+            run(b, len, &same);
+            if (calls < fail_at) break;  /* no allocation failed: every one was tried */
+        }
+        fail_at = 0;
+        quiet = 0;
+    }
+    calls = 0;
+    if (!run(b, len, &same)) { printf("failed\n"); return 1; }
+    printf("%%s\n", same ? "ok" : "DIFFERENT");
+    return 0;
+}
+"""
+
+
+def c():
+    runs = "".join(f"RUN({f})\n" for f in large_array.FORMATS)
+    cases = "".join(f'    if (strcmp(argv[1], "{f}") == 0) run = run_{f};\n' for f in large_array.FORMATS)
+    return "p.h", {"main.c": C_MAIN % {"runs": runs, "cases": cases}}, [
+        [large_array.tool("clang", "cc"), "-g", "-O1", "-fsanitize=address,undefined", "-fno-sanitize-recover=all", "-o", "main", "main.c"]], ["./main"]
+
+
+# C: the errors of the copies. format, environment, the text that the error has
+C_ERRORS = [
+    # g, which f calls, copies its parameter: the first allocation (the input is not copied when it is read)
+    ("ParameterStore", {"EBM_C_FAIL_AT": "1"}, "error: ParameterStore.g: allocation failed"),
+    ("TwoAppends", {"EBM_C_FAIL_AT": "1"}, "error: TwoAppends.f: allocation failed"),
+    # a node that a copy makes in an encode is freed by deallocate
+    ("IntoItself", {"EBM_C_NO_DEALLOCATE": "1"}, "error: EncoderInput.free_input has no deallocate to free a node that a copy makes"),
+]
+
+
+def c_errors(dir, work):
+    """what is wrong with the errors of the copies of C, or "" """
+    wrong = []
+    for fmt, env, text in C_ERRORS:
+        r = sp.run(["./main", fmt, work / fmt], cwd=dir, capture_output=True, text=True, timeout=60, env={**os.environ, **env})
+        if r.stdout.split()[-1:] != ["failed"] or text not in r.stderr.splitlines():
+            wrong.append(f"{fmt} {env}: {r.stdout.strip()} {r.stderr.strip()[-300:]}")
+    return "; ".join(wrong)
+
+
+HARNESSES = {**large_array.LANGUAGES, "c": c}
 
 def inputs_of(name):
     return {**INPUTS, **FAILING} if name in FAILING_LANGUAGES else INPUTS
 
 
-def run_language(name, work, tool_dir, harness):
+def run_language(name, work, tool_dir, harness, check_copies=True):
     """{format: "" or what is wrong}, or one text if the code does not compile"""
     source, files, build, command = harness
     ebm = "failing.ebm" if name in FAILING_LANGUAGES else "p.ebm"
@@ -66,9 +231,9 @@ def run_language(name, work, tool_dir, harness):
         return "no code: " + generated.stderr.decode()[-2000:]
     (dir / source).write_bytes(generated.stdout)
     read_only = sp.run([tool_dir / f"ebm2{name}", *flags, "-i", work / "read_only.ebm"], check=True, capture_output=True).stdout.decode()
-    if COPY[name] and not re.search(COPY[name], generated.stdout.decode()):
+    if check_copies and COPY[name] and not re.search(COPY[name], generated.stdout.decode()):
         return "the pattern of a copy is not in the code"
-    if found := [line.strip() for line in read_only.splitlines() if COPY[name] and re.search(COPY[name], line)]:
+    if check_copies and (found := [line.strip() for line in read_only.splitlines() if COPY[name] and re.search(COPY[name], line)]):
         return "copies what nothing changes: " + "; ".join(found)
     for file, text in files.items():
         (dir / file).write_text(text)
@@ -90,15 +255,18 @@ def run_language(name, work, tool_dir, harness):
             results[fmt] = "the input was changed" if fmt == "Input" and answer == "ok" else (answer + " " + r.stderr[-300:].strip().replace("\n", " ")).strip()
         else:
             results[fmt] = ""
+    if name == "c":
+        results["errors of copies"] = c_errors(dir, work)
     return results
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("-l", "--languages", default=",".join(large_array.LANGUAGES))
+    parser.add_argument("-l", "--languages", default=",".join(HARNESSES))
     parser.add_argument("-j", "--jobs", type=int, default=3)
     parser.add_argument("--tool-dir", type=lambda p: pl.Path(p).resolve(), default=WORK_DIR / "tool")
     parser.add_argument("--keep", action="store_true", help="keep the work directory")
+    parser.add_argument("--no-copy-check", action="store_true", help="run the formats without looking for the pattern of a copy")
     args = parser.parse_args()
     os.environ["LD_LIBRARY_PATH"] = os.pathsep.join(filter(None, [str(args.tool_dir), str(WORK_DIR.parent / "tool"), os.environ.get("LD_LIBRARY_PATH")]))
     work = pl.Path(tempfile.mkdtemp(prefix="array_copy_"))
@@ -113,9 +281,9 @@ def main():
         harnesses = {}
         for name in names:
             large_array.FORMATS = list(inputs_of(name))
-            harnesses[name] = large_array.LANGUAGES[name]()
+            harnesses[name] = HARNESSES[name]()
         with concurrent.futures.ThreadPoolExecutor(args.jobs) as pool:
-            for name, results in zip(names, pool.map(lambda n: run_language(n, work, args.tool_dir, harnesses[n]), names)):
+            for name, results in zip(names, pool.map(lambda n: run_language(n, work, args.tool_dir, harnesses[n], not args.no_copy_check), names)):
                 if isinstance(results, str):
                     print(f"{name}: {results}")
                     failed.append(name)

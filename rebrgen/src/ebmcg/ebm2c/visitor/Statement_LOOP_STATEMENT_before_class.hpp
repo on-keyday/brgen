@@ -42,6 +42,13 @@ DEFINE_VISITOR(Statement_LOOP_STATEMENT_before) {
     if (fast) {
         return std::move(*fast);
     }
-    return pass;
+    // a break or a continue frees the owned variables of the blocks in the loop (ebm2c::add_owned)
+    ctx.config().loop_owned_scopes.push_back(ctx.config().owned_scopes.size());
+    auto main = ctx.main_logic();
+    ctx.config().loop_owned_scopes.pop_back();
+    if (!main) {
+        return unexpect_error(std::move(main.error()));
+    }
+    return std::move(*main);
 }
 
