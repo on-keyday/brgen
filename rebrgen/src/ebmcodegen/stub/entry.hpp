@@ -246,9 +246,11 @@ namespace ebmcodegen {
         FlagType flags;                                                                                                                                                                                                       \
         OutputType output;                                                                                                                                                                                                    \
         flags.program_name = argv[0];                                                                                                                                                                                         \
-        return futils::cmdline::templ::parse_or_err<std::string>(                                                                                                                                                             \
+        auto ret = futils::cmdline::templ::parse_or_err<std::string>(                                                                                                                                                             \
             argc, argv, flags, [&](auto&& str, bool err) {  if(err){ futils::wrap::cerr_wrap()<< flags.program_name << ": " <<str; } else { futils::wrap::cout_wrap() << str;} },                                                                                                                                                                 \
             [&](FlagType& flags, futils::cmdline::option::Context& ctx) { return ebmcodegen::internal::load_file(flags, output, ctx, [&](auto& w, auto& ebm, auto& output) { return Main(flags, ctx, w, ebm, output); }); }); \
+        /* --help shows the usage: a success, not the 1 that parse_or_err gives */                                                                                                                                            \
+        return ret == 1 && flags.help ? 0 : ret;                                                                                                                                                                              \
     }                                                                                                                                                                                                                         \
     int Main(FlagType& flags, futils::cmdline::option::Context& ctx, futils::binary::writer& w, ebm::ExtendedBinaryModule& ebm, OutputType& output)
 
