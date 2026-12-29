@@ -131,10 +131,18 @@ namespace {
     // 動かない (Ruby の `class Float < Struct`)。`_` を付けても class の名前では消える。
     std::string type_name(std::string_view name) {
         static const std::set<std::string_view> classes{
-            "array", "boolean", "byte", "character", "class", "comparable", "complex", "date", "dir", "double", "encoding", "enumerable",
-            "error", "exception", "file", "float", "function", "hash", "integer", "io", "kaitai", "kernel", "long", "map", "marshal", "math",
-            "method", "module", "mutex", "number", "numeric", "object", "process", "promise", "proc", "queue", "random", "range",
-            "rational", "regexp", "set", "short", "signal", "string", "struct", "symbol", "thread", "time"};
+            "argument_error", "array", "basic_object", "binding", "boolean", "byte", "character", "class", "closed_queue_error",
+            "comparable", "complex", "condition_variable", "data", "date", "dir", "double", "encoding", "encoding_error", "enumerable",
+            "enumerator", "errno", "error", "exception", "false_class", "fiber", "fiber_error", "file", "file_test", "float",
+            "float_domain_error", "frozen_error", "function", "gem", "hash", "index_error", "integer", "interrupt", "io", "kaitai",
+            "kernel", "key_error", "load_error", "local_jump_error", "long", "map", "marshal", "match_data", "math", "method", "module",
+            "monitor", "mutex", "name_error", "nil_class", "no_matching_pattern_error", "no_memory_error", "no_method_error",
+            "not_implemented_error", "number", "numeric", "object", "object_space", "pathname", "proc", "process", "promise", "queue",
+            "ractor", "random", "range", "range_error", "rational", "refinement", "regexp", "regexp_error", "ruby", "runtime_error",
+            "script_error", "security_error", "set", "short", "signal", "signal_exception", "sized_queue", "standard_error",
+            "stop_iteration", "string", "string_io", "struct", "symbol", "syntax_error", "system_call_error", "system_exit",
+            "system_stack_error", "thread", "thread_error", "thread_group", "time", "trace_point", "true_class", "type_error",
+            "unbound_method", "uncaught_throw_error", "warning", "zero_division_error"};
         auto id = snake(name);
         // `u1` `b4` `str` は .ksy の組み込みの型になる
         const bool builtin = id == "str" || id == "strz" || (id.size() > 1 && std::string_view("bfsu").contains(id[0]) && std::isdigit(static_cast<unsigned char>(id[1])));
@@ -180,6 +188,8 @@ namespace {
         };
         Width width = Width::any;
         bool computed = false;  // ksc が int と見る式
+        std::string raw;              // enum の field の、番号のままの項目
+        std::uint32_t raw_field = 0;  // その field
         bool boxed = true;      // Java で object かもしれない。`==` は同じ物かを比べてしまう
     };
 
@@ -262,6 +272,7 @@ namespace {
             v.prec = prec_atom;
             v.k = Val::K::int_;
             v.enum_id = 0;
+            v.raw.clear();
         }
         return v;
     }
@@ -374,6 +385,9 @@ namespace {
     };
     struct StateUses {
         std::map<std::uint32_t, StateUse> of;
+        // 番号を式で使う enum の field と、そのうち番号のままの項目も置いた物
+        std::set<std::uint32_t> numbers;
+        std::map<std::uint32_t, std::string> raw;
         bool changed = false;
     };
 
@@ -777,6 +791,12 @@ namespace {
             if (group.size() == 1) {
                 MAYBE(one, read_kind(group[0]->field.ref(a)->type, group[0]->id, at));
                 v = one;
+                if (v.k == Val::K::enum_) {
+                    v.raw_field = group[0]->field.id();
+                    if (auto it = uses.raw.find(v.raw_field); it != uses.raw.end()) {
+                        v.raw = receivers.back() + it->second;
+                    }
+                }
             }
             else {
                 MAYBE(all, merged_kind(group, at));
@@ -857,6 +877,22 @@ namespace {
 
         // ---- 式 ----
 
+        // ksc の Java は、名前の無い番号の enum を null にし、`.to_i` で例外になる。番号は、enum にする前の項目から取る。
+        Val as_int(Val v) {
+            if (v.k != Val::K::enum_ || !v.raw_field) {
+                return ::as_int(v);
+            }
+            uses.changed |= uses.numbers.insert(v.raw_field).second;
+            if (!uses.raw.contains(v.raw_field)) {
+                return ::as_int(v);
+            }
+            v.text = std::exchange(v.raw, {});
+            v.raw_field = 0;
+            v.k = Val::K::int_;
+            v.enum_id = 0;
+            return v;
+        }
+
         Node<Statement> target_of(Node<Ident> name) {
             auto* r = tables.table<Resolution>().get(name);
             return r ? r->target : Node<Statement>{};
@@ -878,6 +914,9 @@ namespace {
         expected<Val> condition_now(Node<Expr> e) {
             MAYBE(v, expr(e));
             if (v.k == Val::K::int_) {
+                if (folding && v.lo == v.hi) {
+                    return truth(v.lo != 0 ? "true" : "false", prec_atom);
+                }
                 return truth(place(v, prec_arith) + " != 0", prec_compare);
             }
             if (v.k != Val::K::bool_ && v.k != Val::K::bit) {
@@ -959,9 +998,56 @@ namespace {
             return v;
         }
 
+        static Val number(Wide v) {
+            return Val{.text = decimal(v), .prec = v < 0 ? prec_arith : prec_atom, .lo = v, .hi = v, .boxed = false};
+        }
+
+        // 数どうしの計算。「整数を 7 bit ずつ」で、回ごとの式に残る物を減らす
+        static std::optional<Val> fold(BinaryOp op, const Val& l, const Val& r) {
+            const bool shift = op == BinaryOp::left_logical_shift || op == BinaryOp::left_arithmetic_shift || op == BinaryOp::right_logical_shift || op == BinaryOp::right_arithmetic_shift;
+            if (r.lo != r.hi) {
+                return std::nullopt;
+            }
+            if (shift && r.lo == 0) {
+                return l;
+            }
+            if (l.lo != l.hi || (shift && (r.lo < 0 || r.lo > 63))) {
+                return std::nullopt;
+            }
+            const auto x = l.lo, y = r.lo;
+            Wide z = 0;
+            switch (op) {
+                case BinaryOp::add:
+                    return number(x + y);
+                case BinaryOp::sub:
+                    return number(x - y);
+                case BinaryOp::mul:
+                    return __builtin_mul_overflow(x, y, &z) ? std::nullopt : std::optional(number(z));
+                case BinaryOp::left_logical_shift:
+                case BinaryOp::left_arithmetic_shift:
+                    return __builtin_mul_overflow(x, power(std::size_t(y)), &z) ? std::nullopt : std::optional(number(z));
+                case BinaryOp::right_logical_shift:
+                case BinaryOp::right_arithmetic_shift:
+                    return number(x >> int(y));
+                case BinaryOp::bit_and:
+                    return number(x & y);
+                case BinaryOp::bit_or:
+                    return number(x | y);
+                case BinaryOp::bit_xor:
+                    return number(x ^ y);
+                default:
+                    return std::nullopt;
+            }
+        }
+
+        bool folding = false;  // 数どうしの計算と比較を、式に残さない
+
         expected<Val> arithmetic(BinaryOp op, Val l, Val r, NodeAny at) {
             l = as_int(l);
             r = as_int(r);
+            if (auto v = folding ? fold(op, l, r) : std::nullopt) {
+                return *v;
+            }
             MAYBE(v, arithmetic_text(op, l, r, at));
             const bool shift = op == BinaryOp::left_logical_shift || op == BinaryOp::left_arithmetic_shift || op == BinaryOp::right_logical_shift || op == BinaryOp::right_arithmetic_shift;
             const bool keeps_sign = op == BinaryOp::div || op == BinaryOp::mod || op == BinaryOp::right_logical_shift || op == BinaryOp::right_arithmetic_shift;
@@ -971,6 +1057,9 @@ namespace {
             }
             if (width_of(v.lo, v.hi) == Val::Width::any && (shift || w != Val::Width::u8 || is_literal(l) || is_literal(r))) {
                 w = std::max(l.width, shift ? Val::Width::any : r.width);  // 結果が収まるなら、読んだ型のままで足りる
+            }
+            if (op == BinaryOp::sub && v.lo < 0 && ((l.computed && l.width == Val::Width::any) || (r.computed && r.width == Val::Width::any))) {
+                w = std::max(w, Val::Width::s8);  // C++ では、符号の無い型のまま引くと負にならない
             }
             if (w == Val::Width::u8 && keeps_sign && (l.lo < 0 || (!shift && r.lo < 0))) {
                 w = Val::Width::s8;
@@ -984,7 +1073,8 @@ namespace {
                 MAYBE(wide, arithmetic_text(op, l, r, at));
                 v = wide;
             }
-            v.width = w;
+            v.width = w == Val::Width::any ? std::max(width_of(l.lo, l.hi), shift ? Val::Width::any : width_of(r.lo, r.hi)) : w;
+            v.width = v.width == Val::Width::u8 ? v.width : w;  // u8 の field から取った物は、小さくても u8 の型
             v.computed = true;
             v.boxed = false;
             return v;
@@ -1022,6 +1112,11 @@ namespace {
                     if (r.lo < 0) {
                         return unexpect_loc_error(at, "shift by a value that may be negative");
                     }
+                    if (r.lo == r.hi && r.lo > 0 && r.lo < 64 && l.lo >= 0 && width_of(l.lo, l.hi) == Val::Width::u8) {
+                        // 符号の無い型の無い言語では、上の bit が 1 の時に 1 が入ってくる
+                        const auto rest = l.hi >> int(r.lo);
+                        return ranged(std::format("({} >> {}) & 0x{:x}", L, R, std::uint64_t(rest)), 0, rest, false);
+                    }
                     return ranged(L + " >> " + R, std::min<Wide>(l.lo, 0), std::max<Wide>(l.hi, 0), false);
                 case BinaryOp::bit_and:
                     if (l.lo >= 0 || r.lo >= 0) {
@@ -1033,7 +1128,12 @@ namespace {
                 case BinaryOp::bit_xor: {
                     const auto text = L + (op == BinaryOp::bit_or ? " | " : " ^ ") + R;
                     if (l.lo < 0 || r.lo < 0) {
-                        return ranged(text, -power(64), power(64), false);
+                        // 両方が n bit の符号つきに入るなら、結果も入る
+                        std::size_t n = 0;
+                        while (n < 64 && (std::min(l.lo, r.lo) < -power(n) || std::max(l.hi, r.hi) >= power(n))) {
+                            n++;
+                        }
+                        return ranged(text, -power(n), power(n) - 1, false);
                     }
                     Wide hi = 1;
                     while (hi <= std::max(l.hi, r.hi)) {
@@ -1098,6 +1198,11 @@ namespace {
             if (l.k != Val::K::int_ || r.k != Val::K::int_) {
                 return unexpect_loc_error(at, "`{}` between values that a .ksy cannot compare", sign);
             }
+            if (folding && l.lo == l.hi && r.lo == r.hi) {
+                const auto x = l.lo, y = r.lo;
+                const bool ok = op == BinaryOp::equal ? x == y : op == BinaryOp::not_equal ? x != y : op == BinaryOp::less ? x < y : op == BinaryOp::less_or_eq ? x <= y : op == BinaryOp::grater ? x > y : x >= y;
+                return truth(ok ? "true" : "false", prec_atom);
+            }
             if (equality && l.boxed && r.boxed && !is_literal(l) && !is_literal(r)) {
                 const auto w = std::max({width_of(l.lo, l.hi), width_of(r.lo, r.hi), Val::Width::s8});
                 l = as_width(l, w);
@@ -1128,7 +1233,7 @@ namespace {
             const auto lo = std::min(x.lo, y.lo);
             const auto hi = std::max(x.hi, y.hi);
             if (x.k == Val::K::int_ && (!x.boxed || !y.boxed || lo < 0)) {
-                const auto w = width_of(lo, hi);
+                const auto w = std::max({width_of(lo, hi), x.width, y.width});
                 x = operand(x, w);
                 y = operand(y, w);
             }
@@ -1139,6 +1244,7 @@ namespace {
             v.hi = hi;
             v.computed = true;
             v.boxed = x.boxed && y.boxed;
+            v.width = std::max(x.width, y.width);
             return v;
         }
 
@@ -1237,7 +1343,8 @@ namespace {
                     return unexpect_loc_error(e, "`-` of a value that is not a number");
                 }
                 auto [bits, is_signed] = int_width(e.ref(a)->type);
-                v = operand(v, width_of(-v.hi, std::max(v.hi, -v.lo)));
+                // 符号の無い型のまま負にしない
+                v = operand(v, std::max(width_of(-v.hi, std::max(v.hi, -v.lo)), Val::Width::s8));
                 auto out = ranged("-" + place(v, prec_atom), -v.hi, -v.lo, false);
                 out.width = v.width;
                 out.computed = true;
@@ -1276,6 +1383,9 @@ namespace {
             }
             if (auto c = e.as_any<Cast>()) {
                 return cast(e, c.ref(a)->arguments, c.ref(a)->type);
+            }
+            if (auto it = replaced.find(e.id()); it != replaced.end()) {
+                return it->second;
             }
             if (auto it = straight.gets.find(e.id()); it != straight.gets.end()) {
                 return read_value(it->second, e);
@@ -1381,7 +1491,7 @@ namespace {
                 return enum_member(en.ref(a)->belong, name, m);
             }
             if (base.as_any<Self>()) {
-                if (auto f = target.as_any<Field>()) {
+                if (auto f = target.as_any<Field>(); f && !replaced.contains(f.id())) {
                     return field_value(f, m);
                 }
                 return reference(m, mr->member);
@@ -2483,18 +2593,23 @@ namespace {
             }
             MAYBE(s, scalar(f, t));
             auto id = fi->id;
-            const bool apart = s.sign_apart || s.enum_apart();
+            const auto raw_id = id + (id.ends_with('_') ? "raw" : "_raw");
+            const bool number = !id.empty() && !s.enum_id.empty() && !s.sign_apart && uses.numbers.contains(f.id()) && (s.enum_apart() || helper_id(f, raw_id));
+            const bool apart = s.sign_apart || s.enum_apart() || number;
             if (apart && !id.empty()) {
-                MAYBE(raw, helper_id(f, id + "_raw"));
+                MAYBE(raw, helper_id(f, raw_id));
                 MAYBE_VOID(ok, add_instance(f, id, original_name(f), s.sign_apart ? sign_text(raw, s.bits) : raw));
-                if (s.enum_apart()) {
+                if (s.enum_apart() || number) {
                     type->instances.back().set("enum", s.enum_id);
+                }
+                if (number) {
+                    uses.changed |= uses.raw.emplace(f.id(), raw).second;
                 }
                 id = raw;
             }
             MAYBE(at, add(f, id, !apart));
             at->set("type", s.type);
-            if (!s.enum_id.empty() && !s.enum_apart()) {
+            if (!s.enum_id.empty() && !s.enum_apart() && !number) {
                 at->set("enum", s.enum_id);
             }
             at->can_check = true;
@@ -2503,6 +2618,10 @@ namespace {
                 MAYBE(self, read_kind(t, fi->id.empty() || s.sign_apart ? "_" : fi->id, f));
                 if (fi->id.empty() && s.enum_apart()) {
                     self.k = Val::K::int_;
+                }
+                if (self.k == Val::K::enum_ && !fi->id.empty() && !s.sign_apart) {
+                    self.raw_field = f.id();
+                    self.raw = number ? id : "";
                 }
                 if (s.sign_apart) {
                     self.text = fi->id.empty() ? sign_text("_", s.bits) : fi->id;
@@ -3843,6 +3962,510 @@ namespace {
             return states_after(f, *fi);
         }
 
+        // 整数を 7 bit ずつ読む fn decode。続く byte は 0x80 の bit が立ち、回数に上限がある物だけ。
+        //   fn decode():
+        //       value = 0
+        //       shift := 0
+        //       for:
+        //           b := input.get()
+        //           shift < 28 || b <= 0x0f
+        //           value = value | u32(b & 0x7f) << shift     # または value = (value << 7) | u32(b & 0x7f)
+        //           if b < 0x80:
+        //               break
+        //           shift = shift + 7
+        //
+        // 文の形は下の物だけを受ける。回数、止まる条件、読んでよい byte は、形から推測せず、byte の 256 個の値で
+        // 1 回ずつ実行して決める。
+        struct Septets {
+            std::string bytes;       // byte の列の名前
+            Node<Statement> sum;     // 値をためる変数か field
+            Val value;
+            std::string value_id;    // sum が変数の時の名前
+            std::size_t count = 0;   // 最大の回数
+            int last = 0;            // 最後の byte の最大
+            std::vector<std::pair<Node<Field>, Val>> fields;  // 値を計算する他の field
+        };
+
+        struct Carried {
+            Node<Type> type;
+            Val now;
+            std::vector<Wide> at_stop;  // 回ごとの、止まった時の値
+        };
+
+        // 代入先。field か変数だけ。
+        Node<Statement> assigned_to(Node<Assign> as) {
+            auto to = as ? strip_paren(a, as.ref(a)->assignee) : Node<Expr>{};
+            if (auto r = to.as_any<Reference>()) {
+                return target_of(r.ref(a)->name);
+            }
+            if (auto m = to.as_any<MemberAccess>(); m && strip_paren(a, m.ref(a)->base).as_any<Self>()) {
+                return target_of(m.ref(a)->member);
+            }
+            return nullref;
+        }
+
+        bool mentions(NodeAny n, Node<Statement> what) {
+            bool found = false;
+            visit_all(a, n, [&](NodeAny x) {
+                auto name = x.as_any<Ident>();
+                found = found || (name && target_of(name) == what);
+                return !found;
+            });
+            return found;
+        }
+
+        // 合わない時は理由を言わずに空。自前の decode として断る。
+        std::optional<Septets> septets(Node<Format> f, Node<Function> decode) {
+            auto saved = replaced;
+            folding = true;
+            auto out = septets_of(f, decode);
+            folding = false;
+            replaced = std::move(saved);
+            reads_position = false;
+            return out;
+        }
+
+        std::optional<Septets> septets_of(Node<Format> f, Node<Function> decode) {
+            constexpr std::size_t most = 10;  // 64 bit
+            std::map<std::uint32_t, Carried> carried;
+            std::vector<Node<Field>> own;
+            for (auto& s : f.ref(a)->body.ref(a)->statements) {
+                if (auto field = s.as_any<Field>()) {
+                    auto args = field_args(a, field);
+                    auto t = bare(field.ref(a)->type).as_any<IntType>();
+                    if (!t || t.ref(a)->bit_size < 8 || t.ref(a)->bit_size > 64 || args.named || args.positional || args.expected || name_of(a, field).empty()) {
+                        return std::nullopt;
+                    }
+                    own.push_back(field);
+                    carried[field.id()] = {.type = t, .now = number(0)};  // 読む前の field は 0
+                }
+                else if (!s.as_any<Function>() && !s.as_any<Metadata>()) {
+                    return std::nullopt;
+                }
+            }
+            if (own.empty() || lowering::word_format(lc, f)) {
+                return std::nullopt;
+            }
+            auto fits = [&](const Val& v, Node<Type> t) {
+                auto [bits, is_signed] = int_width(t);
+                bits = bits ? bits : 64;
+                return v.k == Val::K::int_ && v.lo >= (is_signed ? -power(bits - 1) : 0) && v.hi < power(is_signed ? bits - 1 : bits);
+            };
+            // 数になる代入だけを進める
+            auto step = [&](Node<Assign> as) {
+                auto it = carried.find(assigned_to(as).id());
+                if (it == carried.end()) {
+                    return false;
+                }
+                auto v = expr(as.ref(a)->value);
+                if (v && as.ref(a)->op != BinaryOp::assign) {
+                    auto op = compound_op(as.ref(a)->op);
+                    v = op ? arithmetic(*op, it->second.now, *v, as) : expected<Val>(Val{.k = Val::K::none});
+                }
+                if (!v || v->lo != v->hi || !fits(*v, it->second.type)) {
+                    return false;
+                }
+                it->second.now = number(v->lo);
+                replaced[it->first] = it->second.now;
+                return true;
+            };
+            for (auto& [id, c] : carried) {
+                replaced[id] = c.now;
+            }
+
+            auto& list = decode.ref(a)->body.ref(a)->statements;
+            std::size_t at = 0;
+            for (; at < list.size() && !list[at].as_any<Loop>(); at++) {
+                if (auto def = list[at].as_any<VariableDefinition>()) {
+                    auto v = expr(def.ref(a)->value);
+                    if (!v || v->k != Val::K::int_ || v->lo != v->hi) {
+                        return std::nullopt;
+                    }
+                    carried[def.id()] = {.type = def.ref(a)->value.ref(a)->type, .now = number(v->lo)};
+                    replaced[def.id()] = number(v->lo);
+                }
+                else if (auto as = list[at].as_any<Assign>(); !as || !step(as)) {
+                    return std::nullopt;
+                }
+            }
+            auto loop = at < list.size() ? list[at].as_any<Loop>() : Node<Loop>{};
+            if (!loop || loop.ref(a)->init || loop.ref(a)->condition || loop.ref(a)->step || !loop.ref(a)->body) {
+                return std::nullopt;
+            }
+            const std::vector<Node<Statement>> after(list.begin() + std::ptrdiff_t(at) + 1, list.end());
+
+            // loop の文の形
+            Node<VariableDefinition> byte;
+            Node<Call> get;
+            Node<Assign> adds;
+            Node<Expr> part;  // 1 回に足す物
+            bool high_first = false;
+            Node<Statement> stop;
+            std::vector<Node<Statement>> steps = loop.ref(a)->body.ref(a)->statements;
+            for (auto& s : steps) {
+                if (auto def = s.as_any<VariableDefinition>()) {
+                    visit_all(a, def.ref(a)->value, [&](NodeAny n) {
+                        if (auto call = n.as_any<Call>(); call && is_stream_call(a, call, SpecialLiteralKind::input_, "get")) {
+                            get = call;
+                        }
+                        return true;
+                    });
+                    auto args = get ? get.ref(a)->arguments : Node<Arguments>{};
+                    if (byte || stop || !get || is_reassigned(def) || !is_byte(get.ref(a)->type) || (args && args.ref(a)->arguments.size() > 1)) {
+                        return std::nullopt;
+                    }
+                    byte = def;
+                }
+                else if (auto as = s.as_any<Assign>()) {
+                    auto to = assigned_to(as);
+                    if (!to || !carried.contains(to.id())) {
+                        return std::nullopt;
+                    }
+                    auto sum = as.ref(a)->op == BinaryOp::assign ? strip_paren(a, as.ref(a)->value).as_any<Binary>() : Node<Binary>{};
+                    Node<Expr> more;
+                    bool high = false;
+                    if (as.ref(a)->op == BinaryOp::bit_or_assign) {
+                        more = as.ref(a)->value;
+                    }
+                    else if (sum && sum.ref(a)->op == BinaryOp::bit_or) {
+                        auto left = strip_paren(a, sum.ref(a)->left);
+                        if (auto shifted = left.as_any<Binary>(); shifted && shifted.ref(a)->op == BinaryOp::left_logical_shift) {
+                            auto n = const_int(a, tables, shifted.ref(a)->right);
+                            high = n && !n->negative && n->magnitude == 7;
+                            left = high ? strip_paren(a, shifted.ref(a)->left) : Node<Expr>{};
+                        }
+                        auto ref = left.as_any<Reference>();
+                        auto m = left.as_any<MemberAccess>();
+                        if ((ref && target_of(ref.ref(a)->name) == to) || (m && strip_paren(a, m.ref(a)->base).as_any<Self>() && target_of(m.ref(a)->member) == to)) {
+                            more = sum.ref(a)->right;
+                        }
+                    }
+                    if (more) {
+                        if (adds || !byte || stop || mentions(more, to)) {
+                            return std::nullopt;
+                        }
+                        adds = as;
+                        part = more;
+                        high_first = high;
+                    }
+                }
+                else if (auto c = s.as_any<If>()) {
+                    if (c.ref(a)->blocks.size() != 1) {
+                        return std::nullopt;
+                    }
+                    auto& then = c.ref(a)->blocks[0].ref(a)->body.ref(a)->statements;
+                    auto ret = then.size() == 1 ? then[0].as_any<Return>() : Node<Return>{};
+                    if (then.size() == 1 && (then[0].as_any<Break>() || ret)) {
+                        if (stop || !byte || !adds || (ret && (ret.ref(a)->expr || !after.empty()))) {
+                            return std::nullopt;
+                        }
+                        stop = s;
+                    }
+                    else if (!std::ranges::all_of(then, [](auto& x) { return bool(x.template as_any<Assert>()); })) {
+                        return std::nullopt;
+                    }
+                }
+                else if (!s.as_any<Assert>()) {
+                    return std::nullopt;
+                }
+            }
+            if (!byte || !adds || !stop) {
+                return std::nullopt;
+            }
+            const auto sum = assigned_to(adds);
+            const auto total = carried[sum.id()];
+            if (total.now.lo != 0) {
+                return std::nullopt;
+            }
+            Septets out;
+            out.sum = sum;
+            const auto base = value_id(sum.as_any<Field>() ? name_of(a, sum.as_any<Field>()) : name_of(a, sum.as_any<VariableDefinition>()));
+            auto bytes = helper_id(f, base + "_bytes");
+            if (!bytes) {
+                return std::nullopt;
+            }
+            out.bytes = *bytes;
+
+            // 1 回分を、1 つの byte で実行する
+            enum class End {
+                refused,
+                stopped,
+                goes_on,
+                unknown,
+            };
+            auto holds = [&](Node<Expr> e) -> std::optional<bool> {
+                auto v = condition(e);
+                return v && (v->text == "true" || v->text == "false") ? std::optional(v->text == "true") : std::nullopt;
+            };
+            auto run = [&](const Val& read, std::optional<Val>* term) {
+                replaced.erase(byte.id());
+                replaced.erase(get.id());
+                for (auto& s : steps) {
+                    if (s == Node<Statement>(byte)) {
+                        replaced[get.id()] = read;
+                        auto v = expr(byte.ref(a)->value);
+                        if (!v) {
+                            return End::unknown;
+                        }
+                        replaced[byte.id()] = *v;
+                    }
+                    else if (auto as = s.as_any<Assign>()) {
+                        if (as == adds) {
+                            auto v = term ? expr(part) : expected<Val>(read);
+                            if (!v) {
+                                return End::unknown;
+                            }
+                            if (term) {
+                                *term = as_int(*v);
+                            }
+                        }
+                        else if (!step(as)) {
+                            return End::unknown;
+                        }
+                    }
+                    else if (term) {
+                        // 条件は 256 個の値で調べてある。止まるかは、読む側が見る
+                    }
+                    else if (auto c = s.as_any<Assert>()) {
+                        auto ok = holds(c.ref(a)->expr);
+                        if (!ok || !*ok) {
+                            return ok ? End::refused : End::unknown;
+                        }
+                    }
+                    else {
+                        auto blk = s.as_any<If>().ref(a)->blocks[0].as_any<ConditionalStatement>();
+                        auto yes = holds(blk.ref(a)->condition);
+                        if (!yes) {
+                            return End::unknown;
+                        }
+                        if (*yes && s == stop) {
+                            return End::stopped;
+                        }
+                        if (*yes) {
+                            for (auto& x : blk.ref(a)->body.ref(a)->statements) {
+                                auto ok = holds(x.as_any<Assert>().ref(a)->expr);
+                                if (!ok || !*ok) {
+                                    return ok ? End::refused : End::unknown;
+                                }
+                            }
+                        }
+                    }
+                }
+                return End::goes_on;
+            };
+            auto state = [&] {
+                std::vector<Wide> v;
+                for (auto& [id, c] : carried) {
+                    if (id != sum.id()) {
+                        v.push_back(c.now.lo);
+                    }
+                }
+                return v;
+            };
+            auto restore = [&](const std::map<std::uint32_t, Carried>& to) {
+                for (auto& [id, c] : to) {
+                    carried[id].now = c.now;
+                    replaced[id] = c.now;
+                }
+                replaced[sum.id()] = int_range(Val{"?"}, 64, false);  // 途中の値は、数としては使えない
+            };
+            std::vector<Val> terms;
+            bool ends = false;
+            for (std::size_t i = 0; !ends; i++) {
+                const auto before = carried;
+                std::optional<std::vector<Wide>> stop_state, next_state;
+                std::map<std::uint32_t, Carried> next;
+                std::set<int> stops;
+                std::size_t refused = 0;
+                for (int k = 0; k < 256; k++) {
+                    restore(before);
+                    auto end = run(number(k), nullptr);
+                    if (end == End::unknown || (end == End::stopped && k >= 0x80) || (end == End::goes_on && k < 0x80)) {
+                        return std::nullopt;
+                    }
+                    if (end == End::refused) {
+                        refused++;
+                        continue;
+                    }
+                    auto& want = end == End::stopped ? stop_state : next_state;
+                    if (want && *want != state()) {
+                        return std::nullopt;  // byte の値で変わる
+                    }
+                    want = state();
+                    if (end == End::stopped) {
+                        stops.insert(k);
+                        for (auto& [id, c] : carried) {
+                            c.at_stop.resize(i + 1);
+                            c.at_stop[i] = c.now.lo;
+                        }
+                    }
+                    else {
+                        next = carried;
+                    }
+                }
+                if (refused == 256) {
+                    if (i == 0) {
+                        return std::nullopt;
+                    }
+                    break;  // 前の byte が続くと言えば、ここで必ず失敗する
+                }
+                if (i == most || stops.empty() || int(stops.size()) != *stops.rbegin() + 1 || (next_state && refused)) {
+                    return std::nullopt;  // 上限が無いか、途中の byte に別の条件がある
+                }
+                out.count = i + 1;
+                out.last = *stops.rbegin();
+                restore(before);
+                std::optional<Val> term;
+                if (run(int_range(Val{std::format("{}[{}].b", out.bytes, i)}, 8, false), &term) == End::unknown || !term || term->k != Val::K::int_ || term->lo != 0 || !fits(*term, total.type)) {
+                    return std::nullopt;
+                }
+                terms.push_back(*term);
+                ends = !next_state;
+                if (!ends) {
+                    for (auto& [id, c] : next) {
+                        c.at_stop = carried[id].at_stop;
+                    }
+                    carried = next;
+                }
+            }
+            if (out.count < 2) {
+                return std::nullopt;
+            }
+
+            const auto size = int_range(Val{out.bytes + ".size"}, 31, false);
+            Wide hi = 0;
+            for (std::size_t i = 0; i < terms.size(); i++) {
+                auto& t = terms[i];
+                if (high_first) {
+                    // 後から来る byte の数だけ上にある
+                    if (t.hi > 0x7f || !fits(number(power(7 * out.count) - 1), total.type)) {
+                        return std::nullopt;
+                    }
+                    const auto top = out.count - 1 - i;
+                    auto shift = arithmetic(BinaryOp::mul, ranged(std::format("{} - {}", size.text, i + 1), 0, Wide(top), false), number(7), f);
+                    auto moved = shift ? arithmetic(BinaryOp::left_logical_shift, t, *shift, f) : shift;
+                    if (!moved) {
+                        return std::nullopt;
+                    }
+                    t = *moved;
+                }
+                hi = std::max(hi, t.hi);
+            }
+            Wide full = 1;
+            while (full <= hi) {
+                full <<= 1;
+            }
+            const auto w = width_of(0, full - 1);
+            for (std::size_t i = 0; i < terms.size(); i++) {
+                auto one = operand(terms[i], w);
+                if (i > 0) {
+                    auto there = choose(truth(std::format("{} > {}", size.text, i), prec_compare), one, number(0), f);
+                    if (!there) {
+                        return std::nullopt;
+                    }
+                    one = *there;
+                }
+                out.value.text += (i ? " | " : "") + place(one, prec_atom);
+            }
+            out.value.prec = prec_arith;
+            out.value.hi = full - 1;
+            out.value.width = w;
+            out.value.computed = true;
+            out.value.boxed = false;
+
+            // 止まった後の値
+            for (auto& [id, c] : carried) {
+                if (id == sum.id()) {
+                    continue;
+                }
+                const auto first = c.at_stop[0], by = c.at_stop[1] - c.at_stop[0];
+                for (std::size_t i = 0; i < out.count; i++) {
+                    if (c.at_stop[i] != first + by * Wide(i)) {
+                        return std::nullopt;
+                    }
+                }
+                auto n = size;
+                n.lo = 1;
+                n.hi = Wide(out.count);
+                auto times = by == 1 ? expected<Val>(n) : arithmetic(BinaryOp::mul, n, number(by), f);
+                auto v = times && first != by ? arithmetic(first > by ? BinaryOp::add : BinaryOp::sub, *times, number(first > by ? first - by : by - first), f) : times;
+                if (!v) {
+                    return std::nullopt;
+                }
+                c.now = by == 0 ? number(first) : *v;
+                replaced[id] = c.now;
+            }
+            auto sum_field = sum.as_any<Field>();
+            if (!sum_field) {
+                auto id = helper_id(f, base);
+                if (!id) {
+                    return std::nullopt;
+                }
+                out.value_id = *id;
+            }
+            replaced[sum.id()] = Val{.text = sum_field ? field_infos.at(sum_field.id())->id : out.value_id, .lo = 0, .hi = full - 1};
+            std::set<std::uint32_t> done;
+            for (auto& s : after) {
+                auto as = s.as_any<Assign>();
+                auto to = assigned_to(as).as_any<Field>();
+                if (!as || as.ref(a)->op != BinaryOp::assign || !to || to == sum_field || !done.insert(to.id()).second) {
+                    return std::nullopt;
+                }
+                auto v = expr(as.ref(a)->value);
+                auto kept = v ? assigned(to.ref(a)->type, name_of(a, to), *v, as) : v;
+                if (!kept) {
+                    return std::nullopt;
+                }
+                out.fields.emplace_back(to, *kept);
+                replaced[to.id()] = int_range(Val{field_infos.at(to.id())->id}, bare(to.ref(a)->type).as_any<IntType>().ref(a)->bit_size, bare(to.ref(a)->type).as_any<IntType>().ref(a)->is_signed);
+            }
+            for (auto& field : own) {
+                if (field == sum_field || done.contains(field.id())) {
+                    continue;
+                }
+                const bool written = std::ranges::any_of(steps, [&](auto& s) { return assigned_to(s.template as_any<Assign>()) == Node<Statement>(field); });
+                if (!written) {
+                    return std::nullopt;  // 読む前の値のまま
+                }
+                out.fields.emplace_back(field, carried[field.id()].now);
+            }
+            return out;
+        }
+
+        expected<void> septets(Node<Format> f, const Septets& s) {
+            const auto id = type->id + (type->id.ends_with('_') ? "octet" : "_octet");
+            if (names.contains(id)) {
+                return unexpect_loc_error(f, "the .ksy needs a type named {} for itself", id);
+            }
+            names.emplace(id, f);
+            helpers.push_back(std::make_unique<TypeDef>(TypeDef{.id = id}));
+            auto* octet = helpers.back().get();
+            type_order.push_back(octet);
+            Attr index;
+            index.id = "index";
+            index.set("type", "s4");
+            octet->params.push_back(std::move(index));
+            Attr b;
+            b.id = "b";
+            b.set("type", "u1");
+            b.valid.push_back(std::format("index < {} or b <= {}", s.count - 1, s.last));
+            octet->seq.push_back(std::move(b));
+            Attr bytes;
+            bytes.id = s.bytes;
+            bytes.set("type", id + "(_index)").set("repeat", "until").set("repeat-until", "_.b < 0x80");
+            type->seq.push_back(std::move(bytes));
+            if (auto field = s.sum.as_any<Field>()) {
+                MAYBE_VOID(made, add_instance(f, field_infos.at(field.id())->id, original_name(field), stored(s.value).text));
+            }
+            else {
+                MAYBE_VOID(made, add_instance(f, s.value_id, "", stored(s.value).text));
+            }
+            for (auto& [field, v] : s.fields) {
+                MAYBE_VOID(made, add_instance(field, field_infos.at(field.id())->id, original_name(field), stored(v).text));
+            }
+            return {};
+        }
+
         expected<void> all(Node<Format> root) {
             MAYBE(root_id, type_id(root));
             for (std::size_t i = 0; i < queue.size(); i++) {
@@ -3875,6 +4498,10 @@ namespace {
             if (auto* st = tables.table<FormatState>().get(f); st && st->decode_custom && !straight.formats.contains(f.id())) {
                 if (auto loop = read_until(f, st->decode_custom)) {
                     MAYBE_VOID(ok, repeat_until(*loop));
+                    return end_of_format(f);
+                }
+                if (auto number = septets(f, st->decode_custom)) {
+                    MAYBE_VOID(ok, septets(f, *number));
                     return end_of_format(f);
                 }
                 return unexpect_loc_error(st->decode_custom, "format {} has its own fn decode, and a .ksy cannot run statements", name_of(a, f));

@@ -60,6 +60,7 @@
 | 1 つの式で終わる fn、`if` / `match` で値を返す fn | 呼ぶ所に式として展開 | ○ |
 | 要素を条件まで読む自前の `decode` | `repeat: until` (下の「自前の decode」) | ○ |
 | まっすぐ進む自前の `decode` (loop が無く、field をちょうど 1 度入れる) | 読む順の項目と、計算する field の instance (同上) | ○ |
+| 整数を 7 bit ずつ、上限つきで読む自前の `decode` (LEB128 など) | byte の列と、値を組む instance (同上) | ○ |
 | 他の自前の `decode`、fn の中の loop と代入 | error | |
 | 必ず `error(..)` で終わる腕 | 後ろを読まないので、bit の位置も state も他の腕と合わせない | ○ |
 | 条件だけの行 (assert) | 直前の field の `valid`。使えない時は `{size: 0, valid: {expr: ..}}`。bit の途中では前者だけ | ○ |
@@ -130,15 +131,21 @@ Python と Ruby の整数に幅は無いので、この 2 つだけの検査で�
   最後の要素 (`items.last`) を次の項目で調べる。
 - Java の予約語と `java.lang.Object` の method の名前は、後ろの `_` が落ちるので、`class_field` のように `_field` を付ける。
 
+- 名前の無い番号の enum は Java で null になり、`kind.to_i` は例外になる。番号を式で使う enum の field だけは、
+  番号のまま `kind_raw` に読み、`kind` を enum の instance にする。式は `kind_raw` を使う。腕ごとに同じ名前の field と
+  配列の要素の enum は `.to_i` のまま。
+- 符号なしの右 shift は、Java では上の bit が 1 の時に 1 が入るので、2^63 以上になりうる値では mask を足す。
+
 残る違いは known.json の `java` に入力の名前で書く。
 
 - 符号なしの整数が無い言語 (Java) では、u64 の 2^63 以上は負の値になり、大小の比較と割り算の結果も変わる。
   配列の個数だけは、0 個と読んで通ってしまうので、検査を足して失敗にする。
-- 名前の無い番号の enum は Java で null になり、番号を使う式 (`kind.to_i`) は例外になる。黙って違う値にはならない。
+  失敗にならず、黙って違う結果になる入力は 1 つ: `unsigned_length_compare.bgn` の `unsigned_length_compare_2p63_cut`
+  (`i >= data.length` の i が 2^63。後ろの field の byte が足りず失敗すべき所を、Java では条件が偽になって通る)。
 
 ## 自前の decode
 
-次の 2 つの形に完全に合う `fn decode` だけを書く。文が 1 つでも多いか違えば、自前の `decode` として断る。
+次の 3 つの形に完全に合う `fn decode` だけを書く。文が 1 つでも多いか違えば、自前の `decode` として断る。
 似た形を推測で直さない。
 
 ### 要素を条件まで読む: `repeat: until`
@@ -185,26 +192,48 @@ fn decode():                             - {id: data, type: u1}
 - 式の中で読むのは、cast の中の 1 回だけ。条件や計算の中の `input.get` は、読む順が式の評価の順になるので断る。
 - format の field は数、enum、format だけ。配列や、分岐の中の field があれば断る。
 
-LEB128 のように読んだ byte から 1 つの値を作る `decode` は、配列でなく値の field に代入するので、この形に入らない。
+### 整数を 7 bit ずつ読む: byte の列と、値を組む instance
+
+```
+value :u32                                 seq:
+fn decode():                                 - {id: value_bytes, type: varint_octet(_index),
+    shift := 0                                  repeat: until, repeat-until: _.b < 0x80}
+    for:                                   instances:
+        b := input.get()               →     value: (value_bytes[0].b & 0x7f) | (value_bytes.size > 1 ? .. << 7 : 0) | ..
+        shift < 28 || b <= 0x0f            types:
+        value = value | u32(b & 0x7f) << shift   varint_octet: {params: [index], seq: [{id: b, type: u1,
+        if b < 0x80:                                valid: {expr: index < 4 or b <= 15}}]}
+            break
+        shift = shift + 7
+```
+
+- 受けるのは、下の桁から (`value | x << shift`) と上の桁から (`(value << 7) | x`) の 2 つ。値は変数に組んでもよく、
+  loop の後に 1 つの式で field に入れてよい (avro の zigzag)。回数の field (`len`) は `value_bytes.size` から計算する。
+- 回数の上限、止まる条件、最後の byte に許す値は、文の形から推測しない。生成の時に、loop を 1 回ずつ byte の 256 個の値で
+  実行して決める。止まるのがちょうど 0x80 の bit の無い byte で、途中の byte に別の条件が無く、10 回以内に必ず終わる時だけ書く。
+- 上限が無い物 (`leb128_test.bgn` の `Varint`) は断る。値が 64 bit からあふれ、何 byte でも読むので、同じ意味の .ksy が無い。
+- 読む byte を最大の回数だけ項目として並べる形 (`b0` `b1` ..) は使わない。無い byte の項目が `if` で並び、読みにくい。
+- instance の項は最大の回数だけ並ぶ。Kaitai の式は繰り返せない。
 
 ## 測った数
 
-unictest の 2288 入力のうち (最初の版 → state と `return` → 範囲から読む scalar → 要素を条件まで読む `decode` → まっすぐ進む `decode`):
+unictest の 2288 入力のうち (最初の版 → state と `return` → 範囲から読む scalar → 要素を条件まで読む `decode` → まっすぐ進む `decode`)。
+最後の数は入力が 2304 の時で、整数を 7 bit ずつ読む `decode` を足した物:
 
 | | 入力 |
 | --- | --- |
-| Python で期待どおり (全 field の値が ebm2python と同じか、両方が失敗) | 1579 → 1707 → 1717 → 1747 → 1785 |
-| 値か成否が違う | 0 → 0 → 0 → 0 → 0 |
-| nast2kaitai が断る | 706 → 578 → 568 → 538 → 500 |
-| ebm2python が無く、比べられない | 3 → 3 → 3 → 3 → 3 |
+| Python で期待どおり (全 field の値が ebm2python と同じか、両方が失敗) | 1579 → 1707 → 1717 → 1747 → 1785 → 1850 |
+| 値か成否が違う | 0 → 0 → 0 → 0 → 0 → 0 |
+| nast2kaitai が断る | 706 → 578 → 568 → 538 → 500 → 451 |
+| ebm2python が無く、比べられない | 3 → 3 → 3 → 3 → 3 → 3 |
 
-1785 のうち Ruby でも同じなのは 1782。残りの 3 は ksc の Ruby の誤りで、`b1` の配列に真偽値でなく整数が入る。
+1850 のうち Ruby でも同じなのは 1847、Java でも同じなのは 1840。Ruby の残りの 3 は ksc の誤りで、`b1` の配列に真偽値でなく整数が入る。
 json2kaitai は、同じ比べ方で 152 (入力が 2286 の時)。断る理由は format ごとに `test/kaitai_decode/known.json` にある。
 
 ## 検査
 
-- `rebrgen/test/kaitai_decode/run.py`: unictest の入力を、ksc の Python と Ruby で decode する。Python は `-orig-id` のある
-  field を ebm2python の値と 1 つずつ比べ、Ruby は Python と比べる。数は「期待どおりの入力 / 全入力」で、断った format の
+- `rebrgen/test/kaitai_decode/run.py`: unictest の入力を、ksc の Python、Ruby、Java で decode する。Python は `-orig-id` のある
+  field を ebm2python の値と 1 つずつ比べ、Ruby と Java は Python と比べる。数は「期待どおりの入力 / 全入力」で、断った format の
   入力も分母に入れる。断る format が増えても減っても、`known.json` と違えば失敗する。
 - encode し直さないので、unictest とは別の CI の job (`kaitai`) にする。
 - `src/core/nast/test/kaitai_refused_test.py`: 断る文と場所、入口の選び方、腕の名前と順。
@@ -212,8 +241,8 @@ json2kaitai は、同じ比べ方で 152 (入力が 2286 の時)。断る理由�
 ## これは X を意味しない
 
 - encode は対象外。Kaitai の書き込みは一部の言語だけ。
-- 他の言語でも動くとは限らない。ksc が受けた数は、書けた .ksy 590 個のうち java、go、csharp、javascript、lua、php、perl、
-  rust、cpp_stl、ruby、python が 590、nim が 221 (`valid: expr` が無い)。生成された code を動かしたのは Python と Ruby だけ。
+- 他の言語でも動くとは限らない。ksc が受けた数は、書けた .ksy 615 個のうち java、go、csharp、javascript、lua、php、perl、
+  rust、cpp_stl、ruby、python が 615、nim が 219 (`valid: expr` が無い)。生成された code を動かしたのは Python、Ruby、Java だけ。
 - 検査の `instance` を足しても、Kaitai の error の文は .bgn の error の文 (ADR 0074) と同じにはならない。
 
 ## 代替案

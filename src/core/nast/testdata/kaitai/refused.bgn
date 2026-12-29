@@ -481,3 +481,168 @@ format CountFromPosition:
 format LargeCount:
     n :u64 # = expr: n >= 0
     items :[n]u16
+
+# an integer in groups of 7 bits
+format Septets:
+    value :u16
+    fn decode():
+        shift := 0
+        for:
+            b := input.get()
+            shift < 14 || b <= 3 # = expr: index < 2 or b <= 3
+            value = value | u16(b & 0x7f) << shift
+            if b & 0x80 == 0: # = repeat-until: _.b < 0x80
+                break
+            shift = shift + 7
+
+format SeptetsCounted:
+    value :u32
+    len :u8 # = value: value_bytes.size
+    fn decode():
+        value = 0
+        len = 0
+        for:
+            len < 3 # = expr: index < 2 or b <= 127
+            b := input.get()
+            value |= u32(b & 0x7f) << (7 * len)
+            len += 1
+            if b < 0x80:
+                return
+
+format SeptetsHighFirst:
+    value :u16
+    fn decode():
+        n := 0
+        for:
+            b := input.get()
+            n = n + 1
+            value = (value << 7) | u16(b & 0x7f) # = value: '((value_bytes[0].b & 0x7f) << ((value_bytes.size - 1) * 7)) | (value_bytes.size > 1 ? value_bytes[1].b & 0x7f : 0)'
+            if b < 0x80:
+                break
+            n < 2
+
+format SeptetsThenSign:
+    value :i16
+    fn decode():
+        v := u16(0)
+        shift := 0
+        for:
+            shift < 14
+            b := input.get()
+            v = v | u16(b & 0x7f) << shift # = value: '(v_bytes[0].b & 0x7f) | (v_bytes.size > 1 ? (v_bytes[1].b & 0x7f) << 7 : 0)'
+            if b < 0x80:
+                break
+            shift = shift + 7
+        value = i16(v >> 1) ^ -i16(v & 1)
+
+format SeptetsNoLimit:
+    value :u64
+    fn decode(): # ! format SeptetsNoLimit has its own fn decode, and a .ksy cannot run statements
+        shift := 0
+        for:
+            b := input.get()
+            value = value | u64(b & 0x7f) << shift
+            if b < 0x80:
+                break
+            shift = shift + 7
+
+format SeptetsStopAtBit:
+    value :u16
+    fn decode(): # ! format SeptetsStopAtBit has its own fn decode, and a .ksy cannot run statements
+        shift := 0
+        for:
+            shift < 14
+            b := input.get()
+            value = value | u16(b & 0x3f) << shift
+            if b < 0x40:
+                break
+            shift = shift + 7
+
+format SeptetsLeavesOneOut:
+    value :u16
+    fn decode(): # ! format SeptetsLeavesOneOut has its own fn decode, and a .ksy cannot run statements
+        shift := 0
+        for:
+            shift < 14
+            b := input.get()
+            shift > 0 || b != 5
+            value = value | u16(b & 0x7f) << shift
+            if b < 0x80:
+                break
+            shift = shift + 7
+
+format SeptetsStepOfByte:
+    value :u16
+    fn decode(): # ! format SeptetsStepOfByte has its own fn decode, and a .ksy cannot run statements
+        shift := 0
+        for:
+            shift < 14
+            b := input.get()
+            value = value | u16(b & 0x7f) << shift
+            if b < 0x80:
+                break
+            shift = shift + (b & 7)
+
+format SeptetsMinusOne:
+    value :u16
+    fn decode(): # ! format SeptetsMinusOne has its own fn decode, and a .ksy cannot run statements
+        shift := 0
+        for:
+            shift < 14
+            b := input.get()
+            value = (value + 1) | u16(b & 0x7f) << shift
+            if b < 0x80:
+                break
+            shift = shift + 7
+
+format SeptetsStopBeforeAdd:
+    value :u16
+    fn decode(): # ! format SeptetsStopBeforeAdd has its own fn decode, and a .ksy cannot run statements
+        shift := 0
+        for:
+            shift < 14
+            b := input.get()
+            if b < 0x80:
+                break
+            value = value | u16(b & 0x7f) << shift
+            shift = shift + 7
+
+format SeptetsReadTwo:
+    value :u16
+    fn decode(): # ! format SeptetsReadTwo has its own fn decode, and a .ksy cannot run statements
+        shift := 0
+        for:
+            shift < 14
+            b := input.get()
+            c := input.get()
+            value = value | u16(b & 0x7f) << shift
+            if b < 0x80:
+                break
+            shift = shift + 7
+
+format SeptetsOtherField:
+    value :u16
+    other :u8
+    fn decode(): # ! format SeptetsOtherField has its own fn decode, and a .ksy cannot run statements
+        shift := 0
+        for:
+            shift < 14
+            b := input.get()
+            value = value | u16(b & 0x7f) << shift
+            if b < 0x80:
+                break
+            shift = shift + 7
+
+# the number of an enum: in Java a number without a name is null, so it is read before it is an enum
+enum Tag:
+    :u8
+    first = 1
+    second = 2
+
+format NumberOfEnum:
+    tag :Tag # = id: tag_raw
+    plain :Tag # = id: plain
+    if u8(tag) >= 0x80: # = if: tag_raw >= 0x80
+        x :u8
+    if plain == Tag.first: # = if: 'plain == tag::first'
+        y :u8
