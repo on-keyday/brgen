@@ -430,7 +430,7 @@ def python_copy(structs, a, sid, result):
 def python_arm_holds_value(arm):
     """Whether an arm of a union holds a value: a field, or an inner arm that holds one."""
     prefix = type(arm).__qualname__ + "."
-    for value in vars(arm).values():
+    for name, value in vars(arm).items():
         if value is None:
             continue  # an inner union that is not set
         if type(value).__qualname__.startswith(prefix) and not python_arm_holds_value(value):
@@ -444,6 +444,8 @@ def python_convert(structs, value, type_, result):
     if value is None:
         return None
     if sid is not None:
+        if re.fullmatch(r"field\d+", name) and isinstance(value, (bytes, bytearray)):
+            continue  # no name in the .bgn: a constant that the format writes, not a value of the user
         return python_copy(structs, value, sid, result)
     inner = element_type(type_)
     if inner is not None and value is not None:

@@ -90,7 +90,7 @@ UNICTEST_ACCESSOR: ok|fail|unsupported|skipped: <理由> | copied=N absent=M ski
   - セッターが失敗した。
   - `b` の encode が失敗した。
   - bytes が違った。この時は、写さなかった項目の理由も一緒に出す。
-  - Python では、`a` にある arm を `b` で選ぶセッターが無かった時も fail (`the copy has no arm ...`)。値を持たない arm (field が無いか、内側の arm も値を持たない) は、選ばなくてよい (上)。
+  - Python では、`a` にある arm を `b` で選ぶセッターが無かった時も fail (`the copy has no arm ...`)。値を持たない arm (field が無い、名前の無い定数だけがある、内側の arm も値を持たない) は、選ばなくてよい (上)。名前の無い bit に定数でない値が入っていれば、bytes の違いで見つかる。
 - Rust と Go で accessor の code が compile できない時は、accessor の code を抜いて建て直す。元の確認はそのまま行い、`fail: compile: <最初の error の行>` を出す。
 - CI の summary (`script/render_unictest_summary.py`) は、runner ごとの表に accessor の ok / fail / unsupported の列を足し、fail の一覧を別に畳んで出す。
 - `unictest-history` の記録には、case ごとに `accessor` (ok / fail / unsupported / skipped) が残る。CI の `unictest-regression` (`script/check_unictest_regression.py`) は、基準で `ok` だった case が `fail` になったら後退に数える (ADR 0053)。初めから `fail` の物は数えない。`ok` から unsupported、skipped、行が無い、に変わった物は一覧に出すだけにする。
