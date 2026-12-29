@@ -1311,6 +1311,9 @@ DEFINE_VISITOR(entry_before) {
         return pass;
     };
 
+    // IS_PRESENT: a getter gives a null value when the property is not there
+    config.getter_presence_test = " != null";
+
     // Union init checks: isInstanceOf against the expected arm class.
     config.init_check_visitor = [](Context_Statement_INIT_CHECK& ictx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;

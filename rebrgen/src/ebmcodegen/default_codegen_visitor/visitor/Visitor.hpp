@@ -264,6 +264,20 @@ std::function<expected<Result>(Context_Expression_CONDITIONAL& ctx)> conditional
 std::function<expected<Result>(Context_Expression_MEMBER_ACCESS& ctx)> member_access_custom;
 std::function<expected<Result>(Context_Expression_ENUM_MEMBER& ctx)> enum_member_custom;
 
+// IS_PRESENT (ADR 0072): what follows the call of the getter to ask whether it gives a value
+// (e.g. Go: " != nil"). Empty: the condition on the fields that select the property is used. Only a
+// language that holds every arm by value (so that the value is always there) can leave it empty;
+// in another one the setter of an array would follow a null.
+std::string getter_presence_test = "";
+// The same for a recursive struct, where the getter gives a pointer to the pointer in the arm, and the
+// arm can be there without it. Gets the call of the getter, gives the whole test. Empty: as above.
+std::function<std::string(const std::string& getter)> recursive_getter_presence_test;
+// Override IS_PRESENT; return `pass` for the above.
+std::function<expected<Result>(Context_Expression_IS_PRESENT& ctx)> is_present_visitor;
+// The access of a property that is written as what its getter gives, not as the value in it.
+// A member access hook that takes the value out (`*p`, `.unwrap()`, `.?`) has to leave this one.
+std::optional<std::uint64_t> getter_as_option;
+
 // Hoist property accessors of anon inner variant-arm structs onto their
 // parent_format struct (default Statement_STRUCT_DECL): the inner struct
 // (detected by has_related_variant) skips its own properties block and the

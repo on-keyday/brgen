@@ -17814,5 +17814,211 @@
         "source": "$WORK_DIR/src/test/list_of_arrays.bgn",
         "failure_case": false,
         "hex": true
+    },
+    {
+        "name": "union_member_unset_member",
+        "binary": "$WORK_DIR/test/binary_data/union_member_unset/member.dat",
+        "format_name": "UnsetMember",
+        "source": "$WORK_DIR/src/test/union_member_unset.bgn",
+        "failure_case": false,
+        "hex": true,
+        "calls": [
+            {
+                "call": "put_kind",
+                "args": [
+                    2
+                ],
+                "expect": "not encodable"
+            },
+            {
+                "set_array": "data",
+                "bytes": "010203",
+                "returns": false,
+                "expect": "not encodable"
+            },
+            {
+                "call": "put_kind",
+                "args": [
+                    3
+                ],
+                "expect": "not encodable"
+            },
+            {
+                "set_array": "data",
+                "bytes": "010203",
+                "returns": false,
+                "expect": "not encodable"
+            },
+            {
+                "call": "put_kind",
+                "args": [
+                    1
+                ],
+                "expect_hex": "010a01ff"
+            },
+            {
+                "set_array": "data",
+                "bytes": "010203",
+                "returns": true,
+                "expect_hex": "010a03010203"
+            }
+        ]
+    },
+    {
+        "name": "union_member_unset_member_second",
+        "binary": "$WORK_DIR/test/binary_data/union_member_unset/member_second.dat",
+        "format_name": "UnsetMember",
+        "source": "$WORK_DIR/src/test/union_member_unset.bgn",
+        "failure_case": false,
+        "hex": true,
+        "calls": [
+            {
+                "call": "put_kind",
+                "args": [
+                    1
+                ],
+                "expect": "not encodable"
+            },
+            {
+                "set_array": "data",
+                "bytes": "010203",
+                "returns": false,
+                "expect": "not encodable"
+            },
+            {
+                "call": "put_kind",
+                "args": [
+                    2
+                ],
+                "expect_hex": "02bb0a01ff"
+            },
+            {
+                "set_array": "data",
+                "bytes": "010203",
+                "returns": true,
+                "expect_hex": "02bb0a03010203"
+            }
+        ]
+    },
+    {
+        "name": "union_member_unset_deep",
+        "binary": "$WORK_DIR/test/binary_data/union_member_unset/deep.dat",
+        "format_name": "UnsetInDeep",
+        "source": "$WORK_DIR/src/test/union_member_unset.bgn",
+        "failure_case": false,
+        "hex": true,
+        "calls": [
+            {
+                "call": "put_kind",
+                "args": [
+                    2
+                ],
+                "expect": "not encodable"
+            },
+            {
+                "set_array": "data",
+                "bytes": "010203",
+                "returns": false,
+                "expect": "not encodable"
+            },
+            {
+                "call": "put_kind",
+                "args": [
+                    3
+                ],
+                "expect": "not encodable"
+            },
+            {
+                "set_array": "data",
+                "bytes": "010203",
+                "returns": false,
+                "expect": "not encodable"
+            },
+            {
+                "call": "put_kind",
+                "args": [
+                    1
+                ],
+                "expect_hex": "0102bb0a01ff"
+            },
+            {
+                "set_array": "data",
+                "bytes": "010203",
+                "returns": true,
+                "expect_hex": "0102bb0a03010203"
+            }
+        ]
+    },
+    {
+        "name": "union_member_unset_struct",
+        "binary": "$WORK_DIR/test/binary_data/union_member_unset/struct.dat",
+        "format_name": "UnsetInStruct",
+        "source": "$WORK_DIR/src/test/union_member_unset.bgn",
+        "failure_case": false,
+        "hex": true,
+        "calls": [
+            {
+                "call": "put_k",
+                "args": [
+                    2
+                ],
+                "expect": "not encodable"
+            },
+            {
+                "set_array": "data",
+                "bytes": "010203",
+                "returns": false,
+                "expect": "not encodable"
+            },
+            {
+                "call": "put_k",
+                "args": [
+                    1
+                ],
+                "expect_hex": "010a01ff"
+            },
+            {
+                "set_array": "data",
+                "bytes": "010203",
+                "returns": true,
+                "expect_hex": "010a03010203"
+            }
+        ]
+    },
+    {
+        "name": "union_member_unset_chain",
+        "binary": "$WORK_DIR/test/binary_data/union_member_unset/chain.dat",
+        "format_name": "UnsetInChain",
+        "source": "$WORK_DIR/src/test/union_member_unset.bgn",
+        "failure_case": false,
+        "hex": true,
+        "calls": [
+            {
+                "call": "put_more",
+                "args": [
+                    2
+                ],
+                "expect": "not encodable"
+            },
+            {
+                "set_array": "data",
+                "bytes": "010203",
+                "returns": false,
+                "expect": "not encodable"
+            },
+            {
+                "call": "put_more",
+                "args": [
+                    1
+                ],
+                "expect_hex": "05010100ff"
+            },
+            {
+                "set_array": "data",
+                "bytes": "010203",
+                "returns": true,
+                "expect_hex": "05010300010203"
+            }
+        ]
     }
 ]

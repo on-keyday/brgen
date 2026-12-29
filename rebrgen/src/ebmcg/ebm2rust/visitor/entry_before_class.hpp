@@ -104,6 +104,12 @@ namespace ebm2rust {
 DEFINE_VISITOR(entry_before) {
     MAYBE_VOID(names, ebmcodegen::util::check_member_names(ctx, ebmcodegen::util::MemberFieldNames::separate));
     auto& config = ctx.config();
+    // IS_PRESENT: a getter gives None when the property is not there
+    ctx.config().getter_presence_test = ".is_some()";
+    ctx.config().recursive_getter_presence_test = [](const std::string& getter) {
+        return getter + ".is_some_and(|v| v.is_some())";
+    };
+
     // ENCODE_INT_RANGE: how Rust holds the value checked (the smallest of u8 .. u64 / i8 .. i64; a field of a packed bit group through its checked setter)
     ctx.config().int_range_storage = [](Context_Statement_LENGTH_CHECK& lctx) -> expected<ebmcodegen::util::IntRangeStorage> {
         using namespace CODEGEN_NAMESPACE;

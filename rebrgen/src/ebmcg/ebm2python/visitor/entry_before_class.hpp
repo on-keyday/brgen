@@ -231,6 +231,8 @@ DEFINE_VISITOR(entry_before) {
     // Errors are exceptions: never materialize `if (IS_ERROR(x))` guards.
     config.skip_is_error_if_statement = true;
 
+    // IS_PRESENT: a getter gives a null value when the property is not there
+    config.getter_presence_test = " is not None";
     config.init_check_visitor = [](Context_Statement_INIT_CHECK& ctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         if (ctx.init_check.init_check_type == ebm::InitCheckType::field_init_encode ||

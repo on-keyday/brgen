@@ -544,6 +544,8 @@ DEFINE_VISITOR(entry_before) {
         return CODELINE("throw new \\RuntimeException(\"", escape_bytes_as_hex(literal.body.data, "$"), "\");");
     };
 
+    // IS_PRESENT: a getter gives a null value when the property is not there
+    config.getter_presence_test = " !== null";
     config.init_check_visitor = [](Context_Statement_INIT_CHECK& ctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         if (ctx.init_check.init_check_type == ebm::InitCheckType::field_init_encode ||

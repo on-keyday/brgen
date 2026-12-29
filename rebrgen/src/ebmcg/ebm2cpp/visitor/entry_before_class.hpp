@@ -435,6 +435,12 @@ DEFINE_VISITOR(entry_before) {
         return w;
     };
 
+    // IS_PRESENT: a getter gives a null value when the property is not there
+    config.getter_presence_test = " != nullptr";
+    config.recursive_getter_presence_test = [](const std::string& getter) {
+        return std::format("{0} != nullptr && *{0} != nullptr", getter);
+    };
+
     // INIT_CHECK: C++ unions don't have tags, so union_init checks are no-ops.
     // For recursive struct init, check for nullptr and allocate.
     config.init_check_visitor = [](Context_Statement_INIT_CHECK& ctx) -> expected<Result> {

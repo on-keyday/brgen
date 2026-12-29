@@ -491,6 +491,12 @@ DEFINE_VISITOR(entry_before) {
                     " } else { return ", tidy_condition_brace(else_str.to_string()), " } }()");
     };
 
+    // IS_PRESENT: the arms are held by value, so what the fields select is there, except a
+    // recursive struct, which is a pointer
+    config.recursive_getter_presence_test = [](const std::string& getter) {
+        return std::format("{0} != nil && *{0} != nil", getter);
+    };
+
     // === Initialization checks ===
     // A struct field holds its arms by value, so a union needs no activation
     // and a plain nested struct is already zero-initialized. Only a recursive

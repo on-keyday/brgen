@@ -37,6 +37,11 @@ DEFINE_VISITOR(Expression_MEMBER_ACCESS_before) {
         return CODE("std::get<", member_type.to_writer(), ">(", base_code.to_writer(), ").", member_code.to_writer());
     }
 
+    // the pointer of the getter, or the value it points to
+    const bool as_pointer = ctx.config().getter_as_option == get_id(ctx.item_id);
+    const std::string_view open = as_pointer ? "" : "(*";
+    const std::string_view close = as_pointer ? ")" : "))";
+
     // A recursive struct is held through std::shared_ptr (recursive_struct_type_wrapper),
     // so its members are reached with ->. Properties are still called with ().
     // Self has the same type inside the struct's own methods but is (*this).
@@ -47,7 +52,7 @@ DEFINE_VISITOR(Expression_MEMBER_ACCESS_before) {
         MAYBE(member_name, ctx.identifier(ctx.member));
         MAYBE(recursive_prop, analyze_property_member_access(ctx, ctx.member));
         if (recursive_prop) {
-            return CODE("(*", base_code.to_writer(), "->", member_name, "(", recursive_prop->getter_params.args, "))");
+            return CODE(open, base_code.to_writer(), "->", member_name, "(", recursive_prop->getter_params.args, close);
         }
         return CODE(base_code.to_writer(), "->", member_name);
     }
@@ -64,10 +69,10 @@ DEFINE_VISITOR(Expression_MEMBER_ACCESS_before) {
         // which would hit a std::variant that has no max() method.
         if (prop_info->inner_anon) {
             auto method_name = prop_info->hoisted_method_name();
-            return CODE("(*(*this).", method_name, "(", args, "))");
+            return CODE(open, "(*this).", method_name, "(", args, close);
         }
         MAYBE(main, ctx.main_logic());
-        return CODE("(*", main.to_writer(), "(", args, "))");
+        return CODE(open, main.to_writer(), "(", args, close);
     }
 
     return pass;

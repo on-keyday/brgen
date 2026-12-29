@@ -46,6 +46,7 @@ DEFINE_VISITOR(Expression_MEMBER_ACCESS_before) {
     }
     if (prop_info) {
         auto& args = prop_info->getter_params.args;
+        const bool as_option = ctx.config().getter_as_option == get_id(ctx.item_id);
         // Inner-anon property dispatcher: the accessor is hoisted to the
         // parent_format struct (see Statement_STRUCT_DECL_class) with a
         // `<Inner>_<name>` prefix, so call `self.<Inner>_<name>(args)`
@@ -54,6 +55,9 @@ DEFINE_VISITOR(Expression_MEMBER_ACCESS_before) {
         // Mirrors the ebm2rust hook of the same name.
         if (prop_info->inner_anon) {
             auto method_name = prop_info->hoisted_method_name();
+            if (as_option) {
+                return CODE("self.", method_name, "(", args, ")");
+            }
             if (prop_info->merge_mode != ebm::MergeMode::STRICT_TYPE) {
                 return CODE("self.", method_name, "(", args, ").?");
             }
@@ -62,6 +66,9 @@ DEFINE_VISITOR(Expression_MEMBER_ACCESS_before) {
         MAYBE(base_value, ctx.visit(ctx.base));
         CodeWriter base;
         base.write(base_value.to_writer(), recursive_base ? ".?" : "");
+        if (as_option) {
+            return CODE(base, ".", prop_info->member_ident, "(", args, ")");
+        }
         if (prop_info->merge_mode != ebm::MergeMode::STRICT_TYPE) {
             // Returns ?T, unwrap with .?
             return CODE(base, ".", prop_info->member_ident, "(", args, ").?");

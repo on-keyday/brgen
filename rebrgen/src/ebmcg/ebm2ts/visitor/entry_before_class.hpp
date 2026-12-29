@@ -1072,6 +1072,9 @@ DEFINE_VISITOR(entry_before) {
         return w;
     };
 
+    // IS_PRESENT: a getter gives a null value when the property is not there
+    config.getter_presence_test = " != null";
+
     // Union-init discriminator handling: in TS POJO style, union variants are
     // discriminated by presence-of-field. Emit a runtime check + reset on
     // mismatch (for encode/decode init), or `return null` (for getters).

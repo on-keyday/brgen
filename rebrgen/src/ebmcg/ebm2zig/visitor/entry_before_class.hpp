@@ -1007,6 +1007,9 @@ DEFINE_VISITOR(entry_before) {
         return w;
     };
 
+    // IS_PRESENT: a getter gives a null value when the property is not there
+    config.getter_presence_test = " != null";
+
     // === Init check ===
     // Variants are tagged unions (`none` until an alternative is set):
     // - union_init_decode: activate the alternative with its defaults (always,

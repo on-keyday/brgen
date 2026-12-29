@@ -188,9 +188,28 @@ namespace ebmgen {
             EBM_IF_STATEMENT(length_check_statement, check_len, return_stmt, {});
             EBM_LENGTH_CHECK(length_check_, ebm::LengthCheckType::SETTER_VECTOR_LENGTH, to_set_len, limit, array_info.array_field_ref, func_ref, length_check_statement);
             auto length_check = length_check_;
-            // the length is written through a member of a union: the data must have it
-            if (auto avail = ctx.state().get_length_availability(array_info.array_field_ref)) {
-                EBM_UNARY_OP(absent, ebm::UnaryOp::logical_not, bool_type, *avail);
+            // the length is written through members of unions: the data must have them, the outer one
+            // first. The tag may already select a member that nobody has set: ask the getter (ADR 0072)
+            ebm::ExpressionRef present;
+            for (auto& available_ref : ctx.state().get_length_availability(array_info.array_field_ref)) {
+                MAYBE(available, ctx.repository().get_expression(available_ref));
+                MAYBE(target, available.body.target_expr());
+                MAYBE(selected, available.body.lowered_expr());
+                ebm::ExpressionBody is_present;
+                is_present.type = bool_type;
+                is_present.kind = ebm::ExpressionKind::IS_PRESENT;
+                is_present.target_expr(target);
+                is_present.lowered_expr(selected);
+                EBMA_ADD_EXPR(is_present_ref, std::move(is_present));
+                if (is_nil(present)) {
+                    present = is_present_ref;
+                    continue;
+                }
+                EBM_BINARY_OP(both, ebm::BinaryOp::logical_and, bool_type, present, is_present_ref);
+                present = both;
+            }
+            if (!is_nil(present)) {
+                EBM_UNARY_OP(absent, ebm::UnaryOp::logical_not, bool_type, present);
                 EBM_SETTER_STATUS(absent_status, setter_return_type, ebm::SetterStatus::FAILED);
                 EBM_RETURN(absent_return, absent_status, func_ref);
                 EBM_IF_STATEMENT(absent_check, absent, absent_return, {});

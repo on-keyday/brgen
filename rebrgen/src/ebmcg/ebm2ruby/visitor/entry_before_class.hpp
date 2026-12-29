@@ -351,6 +351,9 @@ DEFINE_VISITOR(entry_before) {
         return Result(name);
     };
 
+    // IS_PRESENT: a getter gives a null value when the property is not there
+    config.getter_presence_test = " != nil";
+
     // Init check: Ruby `is_a?` for union/variant type guards.
     config.init_check_visitor = [](Context_Statement_INIT_CHECK& ctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
