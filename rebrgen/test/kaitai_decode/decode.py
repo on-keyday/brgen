@@ -33,11 +33,17 @@ def ebm_names(obj):
 
 def ebm_get(obj, name):
     for n in (name, name + "_ebm"):
-        try:
+        if n in vars(obj):
             return getattr(obj, n)
-        except AttributeError:
-            pass
-    return ABSENT
+    # A name of an arm is a property, or a method that takes the state. Only the arm that was read is set.
+    found = ABSENT
+    for field, value in vars(obj).items():
+        if re.fullmatch(r"field\d+", field) and hasattr(value, "__dict__"):
+            inner = ebm_get(value, name)
+            found = inner if inner is not ABSENT else found
+    if found is ABSENT and any(hasattr(obj, n) for n in (name, name + "_ebm")):
+        return None
+    return found
 
 
 class Compare:
@@ -57,8 +63,9 @@ class Compare:
         for a in attrs:
             if "-orig-id" in a:
                 groups.setdefault(a["-orig-id"], []).append(getattr(got, a["id"], None))
-        # an empty array in front of a string that ends it has no item in the .ksy
-        until = {a.get("-orig-id") for a in seq if a.get("repeat") == "until"}
+        # Not in the .ksy, and empty in ebm2python: an empty array in front of a string that ends
+        # it, and an array that is not read because of a `return` before it.
+        optional = {a.get("-orig-id") for a in seq if a.get("repeat") == "until" or "if" in a}
         for name, values in groups.items():
             expected = ebm_get(want, name)
             values = [v for v in values if v is not None]
@@ -66,7 +73,7 @@ class Compare:
                 if values:
                     self.differ(f"{at}.{name}", values[0], "nothing")
             elif not values:
-                if expected is not None and not (name in until and len(expected) == 0):
+                if expected is not None and not (name in optional and isinstance(expected, (list, bytes, bytearray)) and len(expected) == 0):
                     self.differ(f"{at}.{name}", "nothing", expected)
             for v in values if expected is not ABSENT else []:
                 self.value(v, expected, f"{at}.{name}")
@@ -120,6 +127,7 @@ def main():
     sys.setrecursionlimit(5000)
     ebm = importlib.import_module(job["ebm_module"])
     reader = getattr(importlib.import_module(job["id"]), job["class"])
+    params = [b"" if p == "" else p for p in job["params"]]
     for item in job["inputs"]:
         with open(item["file"], "rb") as f:
             data = f.read()
@@ -130,7 +138,7 @@ def main():
         except Exception as e:
             want_error = f"{type(e).__name__} {e}"[:120]
         try:
-            got = reader(KaitaiStream(io.BytesIO(data)))
+            got = reader(*params, KaitaiStream(io.BytesIO(data)))
             dump = plain(got, compare.types)
             if want_error is None:
                 compare.struct(got, want, job["format"])

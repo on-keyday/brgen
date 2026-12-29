@@ -1,6 +1,6 @@
 # What nast2kaitai refuses (ADR 0078), read by test/kaitai_refused_test.py, which takes each format
 # as the root.
-#   `# ! text`  the format is refused at this line with this text
+#   `# ! text`  the format is refused at this line with this text (`# !v text`: at the next line)
 #   `# = text`  the format is written, and the .ksy has this line
 # A format with neither has to be written too.
 input.endian = config.endian.big
@@ -21,11 +21,81 @@ format OwnDecode:
     fn encode():
         output.put(u8(v & 0x7f))
 
-format UsesState: # ! format UsesState uses state variable shared, which is not supported by nast2kaitai yet
+# The state that a format reads before it sets it is a parameter.
+format UsesState: # = id: shared_wide
     if shared.wide == 1:
         v :u16
     else:
         w :u8
+
+format SetsState: # = type: uses_state(shared_wide_1)
+    n :u8
+    shared.wide = n
+    item :UsesState
+    items :[2]UsesState
+
+# What the arms set is chosen after them.
+format SetsInArm: # = value: '(n == 0 ? shared_wide_1 : shared_wide)'
+    n :u8
+    if n == 0:
+        m :u8
+        shared.wide = m
+    item :UsesState
+
+format Counts:
+    a :[shared.wide]u8
+    shared.wide = shared.wide / 2
+
+format CountsInArray:
+    items :[2]Counts # ! shared.wide changes from element to element of this array, and a value of a .ksy cannot change
+
+format SetsWide:
+    a :u8
+    shared.wide = a
+
+# the last element sets it, and a .ksy has no name for that
+format ReadsAfterArray:
+    items :[2]SetsWide
+    item :UsesState # ! shared.wide was set by the elements of an array, and a .ksy has no value that changes from element to element
+
+format SetsTooWide:
+    n :u16
+    shared.wide = n # ! the value assigned to shared.wide may not fit in u8
+
+# `return` leaves the rest of the format unread.
+format Returns: # = if: not (a == 0)
+    a :u8
+    if a == 0:
+        return
+    b :u8
+
+format ReturnsBetween:
+    a :u8
+    if a == 0:
+        b :u8
+    elif a == 1:
+        # !v return in a format cannot be written in a .ksy
+        return
+    else:
+        c :u8
+    d :u8
+
+format ReturnsInOne: # = if: not (a == 0) and a == 1
+    a :u8
+    if a == 0:
+        return
+    if a == 1:
+        b :u8
+
+format ReturnsInTwo:
+    a :u8
+    match a:
+        0 => b :u8
+        1:
+            # !v return in a format cannot be written in a .ksy
+            return
+        .. => c :u8
+    d :u8
 
 format FnAssigns:
     a :u8
@@ -107,7 +177,7 @@ format SameNameOnly: # = id: only
     else:
         value :u16
 
-format SameNameInstance: # = '-orig-id: value'
+format SameNameInstance: # = -orig-id: value
     kind :u8
     if kind == 1:
         value :u8

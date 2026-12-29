@@ -31,7 +31,7 @@ ARGV.each do |path|
   job['inputs'].each do |item|
     data = File.binread(item['file'])
     begin
-      puts JSON.dump([job['id'], item['name'], nil, plain(reader.new(Kaitai::Struct::Stream.new(data)), types, enums)])
+      puts JSON.dump([job['id'], item['name'], nil, plain(reader.new(Kaitai::Struct::Stream.new(data), nil, nil, *job['params']), types, enums)])
     rescue StandardError, SystemStackError => e
       puts JSON.dump([job['id'], item['name'], "#{e.class} #{e.message}"[0, 160], nil])
     end

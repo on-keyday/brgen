@@ -9,6 +9,7 @@
 // instance) には検査を足す。
 #include "../../backend/entry.hpp"
 #include "../../backend/codec.hpp"
+#include "../../backend/function.hpp"
 #include "../../lowering/available.hpp"
 #include "../../lowering/bit_group.hpp"
 #include "../../lowering/endian_variable.hpp"
@@ -121,7 +122,9 @@ namespace {
             "method", "module", "mutex", "number", "numeric", "object", "process", "promise", "proc", "queue", "random", "range",
             "rational", "regexp", "set", "short", "signal", "string", "struct", "symbol", "thread", "time"};
         auto id = snake(name);
-        return classes.contains(id) ? id + "_type" : safe_id(name);
+        // `u1` `b4` `str` は .ksy の組み込みの型になる
+        const bool builtin = id == "str" || id == "strz" || (id.size() > 1 && std::string_view("bfsu").contains(id[0]) && std::isdigit(static_cast<unsigned char>(id[1])));
+        return builtin || classes.contains(id) ? id + "_type" : safe_id(name);
     }
 
     // Kaitai の式。強さは「そのまま演算子の隣に置けるか」だけを持つ。
@@ -259,12 +262,50 @@ namespace {
         bool branch_exhaustive = false;
     };
 
+    // 腕の条件。前の腕に入らなかった事も足す。同じ値を違う定数と比べる match では要らない。
+    struct Arm {
+        Node<Body> body;
+        Node<Expr> condition;
+        std::string label;
+    };
+
     struct FormatInfo {
         Node<Format> fmt;
         std::deque<FieldInfo> fields;
         std::map<std::string, std::vector<FieldInfo*>> by_base;
         std::map<std::uint32_t, std::pair<std::string, Val>> variables;  // instance にした変数
         std::optional<LocError> bad;
+    };
+
+    // state 変数の field 1 つ。.ksy の値は変わらないので、書くたびに別の名前の instance にする。
+    struct StateKey {
+        Node<StateVariable> variable;
+        Node<Field> field;
+        auto operator<=>(const StateKey& o) const {
+            return std::pair{variable.id(), field.id()} <=> std::pair{o.variable.id(), o.field.id()};
+        }
+        bool operator==(const StateKey& o) const {
+            return variable == o.variable && field == o.field;
+        }
+    };
+
+    // 今の値。名前は今の format の型の中の物。
+    struct StateValue {
+        std::string id;
+        bool operator==(const StateValue&) const = default;
+        bool lost = false;  // 配列の要素が書いた。最後の要素の値は .ksy の式に書けない
+    };
+    using States = std::map<StateKey, StateValue>;
+
+    // format を読む前に要る state (`params` になる) と、読んだ後に変わる state。
+    // 中の format を見ないと決まらないので、変わらなくなるまで全体を書き直す。
+    struct StateUse {
+        std::vector<StateKey> params;
+        std::map<StateKey, StateValue> after;
+    };
+    struct StateUses {
+        std::map<std::uint32_t, StateUse> of;
+        bool changed = false;
     };
 
     struct Emitter {
@@ -298,9 +339,15 @@ namespace {
         std::vector<std::string> receivers{""};
         std::map<std::uint32_t, Val> replaced;  // fn の引数と、中の変数
         bool reads_position = false;
+        States states;
+        // 条件や変数を後でまた式にする時に使う、書いてある所での state の値
+        std::map<std::uint32_t, States> states_at;
+        std::map<std::string, std::size_t> state_names;
+        std::map<std::uint32_t, std::pair<std::vector<Arm>, bool>> arms_made;
+        StateUses& uses;
 
-        Emitter(Arena& a, SideTables& t, std::string_view input)
-            : a(a), tables(t), lc{a, t}, input(input) {}
+        Emitter(Arena& a, SideTables& t, std::string_view input, StateUses& uses)
+            : a(a), tables(t), lc{a, t}, input(input), uses(uses) {}
 
         Builder builder(NodeAny n) {
             return Builder{a, n.ref(a).loc()};
@@ -463,14 +510,21 @@ namespace {
             return !l ? r : !r ? l : builder(r).bin(BinaryOp::logical_and, l, r, builder(r).bool_type());
         }
 
-        // 腕の条件。前の腕に入らなかった事も足す。同じ値を違う定数と比べる match では要らない。
-        struct Arm {
-            Node<Body> body;
-            Node<Expr> condition;
-            std::string label;
-        };
-
         expected<std::vector<Arm>> arms_of(Node<ConditionalExpr> c, bool* exhaustive = nullptr) {
+            // 条件の節は 1 度だけ作る。states_at が節ごとに値を持つ
+            auto it = arms_made.find(c.id());
+            if (it == arms_made.end()) {
+                bool all = false;
+                MAYBE(made, make_arms(c, &all));
+                it = arms_made.emplace(c.id(), std::pair{std::move(made), all}).first;
+            }
+            if (exhaustive) {
+                *exhaustive = it->second.second;
+            }
+            return it->second.first;
+        }
+
+        expected<std::vector<Arm>> make_arms(Node<ConditionalExpr> c, bool* exhaustive) {
             if (lowering::is_trial_match(a, c)) {
                 return unexpect_loc_error(c, "match without a value whose arms are tried in order: a .ksy cannot go back when an arm fails");
             }
@@ -739,6 +793,10 @@ namespace {
         }
 
         expected<Val> condition(Node<Expr> e) {
+            return with_states_of(e, [&] { return condition_now(e); });
+        }
+
+        expected<Val> condition_now(Node<Expr> e) {
             MAYBE(v, expr(e));
             if (v.k == Val::K::int_) {
                 return truth(place(v, prec_arith) + " != 0", prec_compare);
@@ -974,6 +1032,9 @@ namespace {
                 implicit_open.erase(e.id());
                 return r;
             }
+            if (states_at.contains(e.id()) && !in_states_of.contains(e.id())) {
+                return with_states_of(e, [&] { return expr(e); });
+            }
             if (auto p = e.as_any<Paren>()) {
                 return expr(p.ref(a)->expr);
             }
@@ -1110,7 +1171,7 @@ namespace {
                 return variable(def, e);
             }
             if (target.as_any<StateVariable>()) {
-                return unexpect_loc_error(e, "state variable {} is not supported by nast2kaitai yet", ident_text(a, name));
+                return unexpect_loc_error(e, "state variable {} as a whole: only its fields can be used in a .ksy", ident_text(a, name));
             }
             return unexpect_loc_error(e, "name referring to {}", kind_text(target.type()));
         }
@@ -1129,6 +1190,9 @@ namespace {
             }
             if (is_reassigned(def)) {
                 return unexpect_loc_error(at, "variable {} is assigned to again, and a value of a .ksy cannot change", name_of(a, def));
+            }
+            if (states_at.contains(def.id()) && !in_states_of.contains(def.id())) {
+                return with_states_of(def, [&] { return variable(def, at); });
             }
             if (!open_variables.insert(def.id()).second) {
                 return unexpect_loc_error(at, "constant {} refers to itself", name_of(a, def));
@@ -1176,6 +1240,9 @@ namespace {
                     return field_value(f, m);
                 }
                 return reference(m, mr->member);
+            }
+            if (auto key = state_key(m)) {
+                return state_value(*key, m);
             }
             MAYBE(b, expr(mr->base));
             if (name == "length" && (b.k == Val::K::bytes || b.k == Val::K::array)) {
@@ -1615,6 +1682,256 @@ namespace {
             return {a, tables, *this, true, false, hoisted};
         }
 
+        // ---- state 変数 ----
+
+        // n を書いてある所での state の値で、f を評価する。
+        std::set<std::uint32_t> in_states_of;
+        auto with_states_of(NodeAny n, auto&& f) -> decltype(f()) {
+            auto it = n ? states_at.find(n.id()) : states_at.end();
+            if (it == states_at.end() || !in_states_of.insert(n.id()).second) {
+                return f();
+            }
+            auto now = std::exchange(states, it->second);
+            auto r = f();
+            states = std::move(now);
+            in_states_of.erase(n.id());
+            return r;
+        }
+
+        // `s.len` の s が state 変数なら、その field。
+        std::optional<StateKey> state_key(Node<Expr> e) {
+            auto m = strip_paren(a, e).as_any<MemberAccess>();
+            auto base = m ? strip_paren(a, m.ref(a)->base).as_any<Reference>() : Node<Reference>{};
+            auto var = base ? target_of(base.ref(a)->name).as_any<StateVariable>() : Node<StateVariable>{};
+            auto f = var ? target_of(m.ref(a)->member).as_any<Field>() : Node<Field>{};
+            if (!f) {
+                return std::nullopt;
+            }
+            return StateKey{var, f};
+        }
+
+        std::string state_name(const StateKey& key) {
+            return std::format("{}.{}", name_of(a, key.variable), name_of(a, key.field));
+        }
+        std::string state_id(const StateKey& key) {
+            return snake(name_of(a, key.variable)) + "_" + snake(name_of(a, key.field));
+        }
+
+        // 今の format の始めの値。呼ぶ側が渡す。
+        expected<StateValue> state_param(const StateKey& key, NodeAny at) {
+            auto* own = types.at(format.id()).get();
+            auto& params = uses.of[format.id()].params;
+            if (std::ranges::find(params, key) == params.end()) {
+                params.push_back(key);
+                uses.changed = true;
+            }
+            if (std::ranges::any_of(own->params, [&](auto& p) { return p.id == state_id(key); })) {
+                return StateValue{state_id(key)};
+            }
+            MAYBE(id, helper_id(at, state_id(key)));
+            Attr p;
+            p.id = id;
+            auto t = bare(key.field.ref(a)->type);
+            auto io = t;
+            if (auto en = t.as_any<EnumType>()) {
+                MAYBE(def, enum_def(en.ref(a)->base));
+                io = bare(en.ref(a)->base.ref(a)->base_type);
+                p.set("enum", def->id);
+            }
+            if (auto it = io.as_any<IntType>()) {
+                const auto bits = it.ref(a)->bit_size;
+                if (bits > 64) {
+                    return unexpect_loc_error(at, "an integer of more than 64 bits");
+                }
+                const int bytes = bits <= 8 ? 1 : bits <= 16 ? 2 : bits <= 32 ? 4 : 8;
+                const bool flag = bits == 1 && !it.ref(a)->is_signed && io == t;
+                p.set("type", flag ? "bool" : std::format("{}{}{}", it.ref(a)->is_signed ? "s" : "u", bytes, bytes == 1 ? "" : std::string(kaitai::any_mark)));
+            }
+            else if (t.as_any<BoolType>()) {
+                p.set("type", "bool");
+            }
+            else if (auto fl = t.as_any<FloatType>()) {
+                p.set("type", "f8" + std::string(kaitai::any_mark));
+            }
+            else if (auto s = format_of(a, t)) {
+                MAYBE(made, type_id(s));
+                p.set("type", made);
+            }
+            else if (auto arr = t.as_any<ArrayType>(); arr && is_byte(arr.ref(a)->element_type)) {
+                p.set("type", "bytes");
+            }
+            else {
+                return unexpect_loc_error(at, "{} is of type {}, which cannot be a parameter of a .ksy", state_name(key), unparse_node(a, t));
+            }
+            own->params.push_back(std::move(p));
+            return StateValue{id};
+        }
+
+        expected<StateValue> state_now(const StateKey& key, NodeAny at) {
+            if (auto it = states.find(key); it != states.end()) {
+                if (it->second.lost) {
+                    return unexpect_loc_error(at, "{} was set by the elements of an array, and a .ksy has no value that changes from element to element", state_name(key));
+                }
+                return it->second;
+            }
+            return state_param(key, at);
+        }
+
+        expected<Val> state_value(const StateKey& key, NodeAny at) {
+            MAYBE(now, state_now(key, at));
+            return read_kind(key.field.ref(a)->type, receivers.front() + now.id, at);
+        }
+
+        // 書いた値に名前を付ける。
+        expected<std::string> state_instance(const StateKey& key, Val v, NodeAny at, bool guarded = true) {
+            MAYBE(kind, read_kind(key.field.ref(a)->type, "", at));
+            if (kind.k == Val::K::bit) {
+                kind.k = Val::K::bool_;
+                v = v.k == Val::K::int_ ? truth(place(v, prec_arith) + " != 0", prec_compare) : v;
+                v.k = v.k == Val::K::bit ? Val::K::bool_ : v.k;
+            }
+            else if (kind.k == Val::K::int_) {
+                v = as_int(v);
+            }
+            if (kind.k != v.k || kind.enum_id != v.enum_id) {
+                return unexpect_loc_error(at, "a value of another type is assigned to {}", state_name(key));
+            }
+            if (v.k == Val::K::array) {
+                return unexpect_loc_error(at, "{} is an array, which cannot be a parameter of a .ksy", state_name(key));
+            }
+            if (kind.k == Val::K::int_ && (v.lo < kind.lo || v.hi > kind.hi)) {
+                return unexpect_loc_error(at, "the value assigned to {} may not fit in {}", state_name(key), unparse_node(a, bare(key.field.ref(a)->type)));
+            }
+            MAYBE(id, helper_id(at, std::format("{}_{}", state_id(key), ++state_names[state_id(key)])));
+            MAYBE_VOID(made, add_instance(at, id, "", v.text, guarded));
+            return id;
+        }
+
+        expected<void> assign(Node<Assign> as) {
+            auto r = as.ref(a);
+            auto key = state_key(r->assignee);
+            if (!key) {
+                return unexpect_loc_error(as, "an assignment in a format: a value of a .ksy cannot change");
+            }
+            MAYBE_VOID(ok, reads().check_reads(as));
+            Node<Expr> value = r->value;
+            if (r->op != BinaryOp::assign) {
+                auto op = backend::compound_op(r->op);
+                if (!op) {
+                    return unexpect_loc_error(as, "this assignment operator is not supported by nast2kaitai");
+                }
+                value = builder(as).bin(*op, r->assignee, r->value, r->assignee.ref(a)->type);
+            }
+            MAYBE(v, expr(value));
+            if (std::exchange(reads_position, false)) {
+                return unexpect_loc_error(as, "input.offset in the value of {}", state_name(*key));
+            }
+            MAYBE(id, state_instance(*key, v, as));
+            states[*key] = {id};
+            return {};
+        }
+
+        // format s を読む項目の `type`。
+        expected<std::string> type_ref(Node<Format> s, NodeAny at) {
+            MAYBE(id, type_id(s));
+            std::string args;
+            for (auto key : std::vector(uses.of[s.id()].params)) {
+                MAYBE(v, state_value(key, at));
+                args += (args.empty() ? "" : ", ") + v.text;
+            }
+            return args.empty() ? id : kaitai::yaml_text(id + "(" + args + ")");
+        }
+
+        // f を読んだ後の state。
+        expected<void> states_after(Node<Field> f, const FieldInfo& fi) {
+            auto t = bare(f.ref(a)->type);
+            const bool array = bool(t.as_any<ArrayType>());
+            while (auto arr = t.as_any<ArrayType>()) {
+                t = bare(arr.ref(a)->element_type);
+            }
+            auto s = format_of(a, t);
+            if (!s) {
+                return {};
+            }
+            auto& use = uses.of[s.id()];
+            for (auto& [key, value] : std::map(use.after)) {
+                if (array && std::ranges::find(use.params, key) != use.params.end()) {
+                    return unexpect_loc_error(f, "{} changes from element to element of this array, and a value of a .ksy cannot change", state_name(key));
+                }
+                if (array || value.lost) {
+                    states[key] = {"", true};
+                    continue;
+                }
+                if (fi.id.empty()) {
+                    return unexpect_loc_error(f, "a field without a name that sets {}", state_name(key));
+                }
+                MAYBE(v, read_kind(key.field.ref(a)->type, fi.id + "." + value.id, f));
+                MAYBE(id, state_instance(key, v, f));
+                states[key] = {id};
+            }
+            return {};
+        }
+
+        // 腕の後の state。腕ごとの値を、腕の条件で選ぶ。
+        expected<void> merge_states(Node<ConditionalExpr> c, const std::vector<Arm>& list, bool all, const States& before, const std::vector<States>& ends) {
+            std::set<StateKey> changed;
+            for (auto& end : ends) {
+                for (auto& [key, v] : end) {
+                    auto was = before.find(key);
+                    if (was == before.end() || was->second.id != v.id || was->second.lost != v.lost) {
+                        changed.insert(key);
+                    }
+                }
+            }
+            states = before;
+            for (auto& key : changed) {
+                std::optional<Val> out;
+                bool lost = false;
+                auto add_end = [&](const States& end, const Val& cond) -> expected<void> {
+                    auto it = end.find(key);
+                    lost = lost || (it != end.end() && it->second.lost);
+                    if (lost) {
+                        return {};
+                    }
+                    StateValue v;
+                    if (it != end.end()) {
+                        v = it->second;
+                    }
+                    else {
+                        MAYBE(first, state_param(key, c));
+                        v = first;
+                    }
+                    MAYBE(one, read_kind(key.field.ref(a)->type, v.id, c));
+                    if (out) {
+                        MAYBE(both_ways, choose(cond, one, *out, c));
+                        out = both_ways;
+                    }
+                    else {
+                        out = one;
+                    }
+                    return {};
+                };
+                if (!all) {
+                    MAYBE_VOID(ok, add_end(before, truth("true", prec_atom)));
+                }
+                for (std::size_t i = list.size(); i-- > 0 && !lost;) {
+                    auto cond = truth("true", prec_atom);
+                    if (list[i].condition) {
+                        MAYBE(v, condition(list[i].condition));
+                        cond = v;
+                    }
+                    MAYBE_VOID(ok, add_end(ends[i], cond));
+                }
+                if (lost) {
+                    states[key] = {"", true};
+                    continue;
+                }
+                MAYBE(id, state_instance(key, *out, c));
+                states[key] = {id};
+            }
+            return {};
+        }
+
         // ---- 検査を置く ----
 
         bool aligned() const {
@@ -1746,6 +2063,10 @@ namespace {
             std::string enum_id;
             std::size_t bits = 0;
             bool sign_apart = false;  // 符号は instance で付ける
+            // ksc は `switch-on` の型に `enum` を受けないので、enum も instance で付ける
+            bool enum_apart() const {
+                return !enum_id.empty() && type.starts_with("{");
+            }
         };
 
         expected<bool> little_static(Endian e, NodeAny at) {
@@ -1842,6 +2163,10 @@ namespace {
 
         // `input.endian = x` の x を「little か」の式にする。値は変わらないので、使う所にそのまま書ける。
         expected<Val> dynamic_order(Node<SpecifyOrder> order, NodeAny at) {
+            return with_states_of(order, [&] { return dynamic_order_now(order, at); });
+        }
+
+        expected<Val> dynamic_order_now(Node<SpecifyOrder> order, NodeAny at) {
             auto little = lowering::is_little_value(lc, order.ref(a)->order);
             if (!little) {
                 return unexpect_loc_error(order, "input.endian set to {} (only config.endian.big / little, a bool, and conditionals of them are supported)", unparse_node(a, order.ref(a)->order));
@@ -1904,12 +2229,21 @@ namespace {
             if (!is_layout_field(a, f) || f.ref(a)->type.as_any<StructUnionType>()) {
                 return {};
             }
-            auto* fi = field_infos.at(f.id());
-            hoisted.clear();
-            if (!lowering::state_assignments(lc, f).empty()) {
-                return unexpect_loc_error(f, "state variables are not supported by nast2kaitai yet");
+            auto set = lowering::state_assignments(lc, f);
+            for (auto& s : set) {
+                hoisted.clear();
+                MAYBE_VOID(ok, assign(s.as_any<Assign>()));
             }
+            hoisted.clear();
+            MAYBE_VOID(ok, read_field(f, body, index, set.size()));
+            return states_after(f, *field_infos.at(f.id()));
+        }
+
+        // state_args は、名前つきの引数のうち state への代入の数。
+        expected<void> read_field(Node<Field> f, Node<Body> body, std::size_t index, std::size_t state_args) {
+            auto* fi = field_infos.at(f.id());
             auto args = field_args(a, f);
+            args.named -= state_args;
             auto t = bare(f.ref(a)->type);
             if (is_unnamed_choice(a, f, args)) {
                 return unexpect_loc_error(f, "{}", unnamed_choice_message);
@@ -1958,7 +2292,7 @@ namespace {
                     return unexpect_loc_error(f, "nested format with arguments");
                 }
                 MAYBE_VOID(ok, need_byte(f, std::format("format {}", name_of(a, s))));
-                MAYBE(id, type_id(s));
+                MAYBE(id, type_ref(s, f));
                 MAYBE(at, add(f, fi->id));
                 at->set("type", id);
                 at->can_check = true;
@@ -1966,25 +2300,27 @@ namespace {
             }
             MAYBE(s, scalar(f, t));
             auto id = fi->id;
-            if (s.sign_apart) {
-                if (id.empty()) {
-                    id = "";
+            const bool apart = s.sign_apart || s.enum_apart();
+            if (apart && !id.empty()) {
+                MAYBE(raw, helper_id(f, id + "_raw"));
+                MAYBE_VOID(ok, add_instance(f, id, std::string(name_of(a, f)), s.sign_apart ? sign_text(raw, s.bits) : raw));
+                if (s.enum_apart()) {
+                    type->instances.back().set("enum", s.enum_id);
                 }
-                else {
-                    MAYBE(raw, helper_id(f, id + "_raw"));
-                    MAYBE_VOID(ok, add_instance(f, id, std::string(name_of(a, f)), sign_text(raw, s.bits)));
-                    id = raw;
-                }
+                id = raw;
             }
-            MAYBE(at, add(f, id, !s.sign_apart));
+            MAYBE(at, add(f, id, !apart));
             at->set("type", s.type);
-            if (!s.enum_id.empty()) {
+            if (!s.enum_id.empty() && !s.enum_apart()) {
                 at->set("enum", s.enum_id);
             }
             at->can_check = true;
             advance(s.bits);
             if (args.expected) {
                 MAYBE(self, read_kind(t, fi->id.empty() || s.sign_apart ? "_" : fi->id, f));
+                if (fi->id.empty() && s.enum_apart()) {
+                    self.k = Val::K::int_;
+                }
                 if (s.sign_apart) {
                     self.text = fi->id.empty() ? sign_text("_", s.bits) : fi->id;
                     self.prec = fi->id.empty() ? prec_or : prec_atom;
@@ -2045,7 +2381,7 @@ namespace {
             const auto slot = std::size_t(at - type->seq.data());
             if (auto s = format_of(a, t)) {
                 MAYBE_VOID(ok, need_byte(where, std::format("format {}", name_of(a, s))));
-                MAYBE(id, type_id(s));
+                MAYBE(id, type_ref(s, where));
                 type->seq[slot].set("type", id);
                 return {};
             }
@@ -2077,7 +2413,9 @@ namespace {
                 Attr items;
                 items.id = "items";
                 type->seq.push_back(items);
+                auto outer_receivers = std::exchange(receivers, {"_parent." + receivers.front()});
                 auto r = element(&type->seq.back(), f, arr.ref(a)->element_type, where);
+                receivers = std::move(outer_receivers);
                 if (r) {
                     type->seq.back().set("repeat", "expr").set("repeat-expr", std::to_string(*n));
                 }
@@ -2087,6 +2425,9 @@ namespace {
             MAYBE(s, scalar(f, t));
             if (s.sign_apart) {
                 return unexpect_loc_error(where, "an array of i{}", s.bits);
+            }
+            if (s.enum_apart()) {
+                return unexpect_loc_error(where, "an array of an enum whose byte order is decided at run time");
             }
             type->seq[slot].set("type", s.type);
             if (!s.enum_id.empty()) {
@@ -2340,7 +2681,7 @@ namespace {
             bool holder = false;
             std::string exact;  // 個数の書いてある byte 列の長さ
             if (inner) {
-                MAYBE(id, type_id(inner));
+                MAYBE(id, type_ref(inner, f));
                 type_name = id;
             }
             else if (arr) {
@@ -2839,10 +3180,13 @@ namespace {
                 return check(truth("false", prec_atom), s);
             }
             if (auto as = s.as_any<Assign>()) {
-                return unexpect_loc_error(s, "an assignment in a format: a value of a .ksy cannot change");
+                return assign(as);
             }
             if (s.as_any<Loop>() || s.as_any<RangeLoop>()) {
                 return unexpect_loc_error(s, "a loop in a format: a .ksy can only repeat a field");
+            }
+            if (auto order = s.as_any<SpecifyOrder>()) {
+                states_at[order.id()] = states;
             }
             switch (codec_role(s.type())) {
                 case CodecRole::directive:
@@ -2866,6 +3210,13 @@ namespace {
             }
             bool all = false;
             MAYBE(list, arms_of(c, &all));
+            const auto states_before = states;
+            std::vector<States> states_end;
+            for (auto& arm : list) {
+                if (arm.condition) {
+                    states_at[arm.condition.id()] = states;
+                }
+            }
             if (chain) {
                 MAYBE_VOID(ok, reads().check_conditions(chain));
             }
@@ -2899,9 +3250,11 @@ namespace {
                         return unexpect_loc_error(c, "input.offset in the condition of a branch");
                     }
                 }
+                states = states_before;
                 arms.push_back({arm.body.id(), arm.condition});
                 auto r = body(arm.body);
                 arms.pop_back();
+                states_end.push_back(states);
                 if (!r) {
                     return r;
                 }
@@ -2923,6 +3276,7 @@ namespace {
             cuts = std::move(outer_cuts);
             bit_at = after;
             bit_run = merged_run.value_or(run);
+            MAYBE_VOID(chosen, merge_states(c, list, all, states_before, states_end));
             return order_arms(c, parts);
         }
 
@@ -2936,6 +3290,7 @@ namespace {
             const auto id = safe_id(name_of(a, def));
             const bool position = std::exchange(reads_position, false);
             const bool taken = !helper_id(def, id);
+            states_at[def.id()] = states;
             if (taken || const_int(a, tables, def.ref(a)->value)) {
                 if (position) {
                     return unexpect_loc_error(def, "the .ksy needs the name {} for the position, and the format has it already", id);
@@ -3068,6 +3423,18 @@ namespace {
             return true;
         }
 
+        expected<void> all(Node<Format> root) {
+            MAYBE(root_id, type_id(root));
+            for (std::size_t i = 0; i < queue.size(); i++) {
+                auto f = queue[i];
+                if (i > 0) {
+                    type_order.push_back(types.at(f.id()).get());
+                }
+                MAYBE_VOID(ok, emit(f));
+            }
+            return {};
+        }
+
         expected<void> emit(Node<Format> f) {
             format = f;
             type = types.at(f.id()).get();
@@ -3078,16 +3445,15 @@ namespace {
             waiting.clear();
             receivers = {""};
             replaced.clear();
+            states.clear();
+            states_at.clear();
+            state_names.clear();
             auto& in = info(f);
             if (in.bad) {
                 return unexpect(LocError(*in.bad));
             }
             if (auto* st = tables.table<FormatState>().get(f); st && st->decode_custom) {
                 return unexpect_loc_error(st->decode_custom, "format {} has its own fn decode, and a .ksy cannot run statements", name_of(a, f));
-            }
-            if (auto* req = tables.table<Requirements>().get(f); req && (!req->decode_state_read.empty() || !req->decode_state_write.empty())) {
-                auto& sv = req->decode_state_read.empty() ? req->decode_state_write[0] : req->decode_state_read[0];
-                return unexpect_loc_error(f, "format {} uses state variable {}, which is not supported by nast2kaitai yet", name_of(a, f), name_of(a, sv));
             }
             MAYBE(as_word, word(f));
             if (as_word) {
@@ -3102,9 +3468,80 @@ namespace {
             if (!aligned()) {
                 return unexpect_loc_error(f, "format {} can end in the middle of a byte: whether the next value starts there depends on the target language of Kaitai", name_of(a, f));
             }
-            return merge(in);
+            MAYBE_VOID(ok2, merge(in));
+            auto& after = uses.of[f.id()].after;
+            if (after != states) {
+                after = states;
+                uses.changed = true;
+            }
+            return {};
         }
     };
+
+    // format の中の `return` は、後ろの全部を読まない事なので、後ろを return しない側の腕に移す。
+    //   if c:                if c:
+    //       x                    x
+    //       return     →     else:
+    //   y                        y
+    // return しない腕が 2 つ以上あると、後ろを 2 度書く事になるので移さない (statement が断る)。
+    void move_after_return(Arena& a, Node<Body> b) {
+        if (!b) {
+            return;
+        }
+        for (std::size_t i = 0; i < b.ref(a)->statements.size(); i++) {
+            auto is_return = [&](Node<Statement> s) {
+                auto ret = s.as_any<Return>();
+                return ret && !ret.ref(a)->expr;
+            };
+            auto s = b.ref(a)->statements[i];
+            if (is_return(s)) {
+                b.ref(a)->statements.resize(i);
+                return;
+            }
+            auto c = s.as_any<ConditionalExpr>();
+            if (!c || lowering::is_trial_match(a, c)) {
+                continue;
+            }
+            bool has_default = false, returns = false;
+            std::vector<Node<Body>> open;
+            for (auto& blk : c.ref(a)->blocks) {
+                auto cs = blk.as_any<ConditionalStatement>();
+                has_default = has_default || !cs || is_default_cond(a, cs.ref(a)->condition);
+                auto& inner = blk.ref(a)->body.ref(a)->statements;
+                if (!inner.empty() && is_return(inner.back())) {
+                    returns = true;
+                }
+                else {
+                    open.push_back(blk.ref(a)->body);
+                }
+            }
+            if (!returns || open.size() + !has_default > 1 || (!has_default && !c.as_any<If>())) {
+                continue;
+            }
+            auto& all = b.ref(a)->statements;
+            std::vector<Node<Statement>> rest(all.begin() + std::ptrdiff_t(i) + 1, all.end());
+            all.resize(i + 1);
+            if (!has_default) {
+                auto arm = a.make<BodyStatement>(c.ref(a).loc());
+                arm->belong = c;
+                arm->body = a.make<Body>(c.ref(a).loc());
+                c.ref(a)->blocks.push_back(arm);
+                open.push_back(arm->body);
+            }
+            if (!open.empty()) {
+                auto& to = open[0].ref(a)->statements;
+                to.insert(to.end(), rest.begin(), rest.end());
+            }
+            break;
+        }
+        // 腕の中の return も、腕の後ろに何も残っていない時だけ動かせる
+        auto last = b.ref(a)->statements.empty() ? Node<ConditionalExpr>{} : b.ref(a)->statements.back().as_any<ConditionalExpr>();
+        if (last) {
+            for (auto& blk : std::vector(last.ref(a)->blocks)) {
+                move_after_return(a, blk.ref(a)->body);
+            }
+        }
+    }
 
     // 入口にする format。
     struct Root {
@@ -3175,16 +3612,20 @@ NAST_BACKEND_ENTRY(KaitaiConfig) {
             top->statements = m.ref(a)->statements;
             name_inline_formats(a, top, "");
         }
-        MAYBE(root, choose_root(a, tables, n, c.lang_config().root));
-        Emitter e(a, tables, flags.input);
-        MAYBE(root_id, e.type_id(root.format));
-        for (std::size_t i = 0; i < e.queue.size(); i++) {
-            auto f = e.queue[i];
-            if (i > 0) {
-                e.type_order.push_back(e.types.at(f.id()).get());
-            }
-            MAYBE_VOID(ok, e.emit(f));
+        std::vector<Node<Format>> formats;
+        each_node<Format>(a, [&](Node<Format> f) { formats.push_back(f); });
+        for (auto f : formats) {
+            move_after_return(a, f.ref(a)->body);
         }
+        MAYBE(root, choose_root(a, tables, n, c.lang_config().root));
+        StateUses uses;
+        std::optional<Emitter> made;
+        do {
+            uses.changed = false;
+            made.emplace(a, tables, flags.input, uses);
+            MAYBE_VOID(ok, made->all(root.format));
+        } while (uses.changed);
+        auto& e = *made;
         std::string left;
         for (auto& s : n.ref(a)->statements) {
             if (auto f = s.as_any<Format>(); f && !e.types.contains(f.id())) {
@@ -3197,6 +3638,13 @@ NAST_BACKEND_ENTRY(KaitaiConfig) {
         schema.doc = std::format("Generated from {} by nast2kaitai.\nIt reads format {} ({}).", file, name_of(a, root.format), root.how);
         if (!left.empty()) {
             schema.doc += "\nFormats that it does not use, and that are not here: " + left;
+        }
+        if (auto& params = e.types.at(root.format.id())->params; !params.empty()) {
+            std::string names;
+            for (auto& key : uses.of[root.format.id()].params) {
+                names += (names.empty() ? "" : ", ") + e.state_name(key);
+            }
+            schema.doc += "\nParameters, the state that it reads before it sets it: " + names;
         }
         schema.root = e.types.at(root.format.id()).get();
         schema.types = e.type_order;

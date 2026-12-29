@@ -199,6 +199,8 @@ def run(args, ksc, tmp):
         job.write_text(json.dumps({
             "ksy_dir": str(tmp / f"k{k}"), "ebm_dir": str(ebm_dir), "ebm_module": module[key[0]], "format": key[1], "id": name,
             "class": "".join(w.capitalize() for w in name.split("_")), "types": dict(yaml[path].get("types") or {}, **{name: yaml[path]}), "inputs": inputs,
+            # the state that the format reads before it sets it: ebm2python starts with zeros too
+            "params": [{"bool": False, "bytes": ""}.get(p["type"], 0) for p in yaml[path].get("params") or []],
         }))
         jobs[key] = job
 

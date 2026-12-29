@@ -63,6 +63,7 @@ namespace brgen::nast::kaitai {
     struct TypeDef {
         std::string id;
         std::string orig;
+        std::vector<Attr> params;
         std::vector<Attr> seq;
         std::vector<Attr> instances;
     };
@@ -84,6 +85,8 @@ namespace brgen::nast::kaitai {
     // 1 度だけ書く。
     inline constexpr std::string_view big_mark = "\x01";
     inline constexpr std::string_view little_mark = "\x02";
+    // params の型。読む順は無いが、ksc は順の書いてない `u2` を断る
+    inline constexpr std::string_view any_mark = "\x04";
 
     struct Writer {
         std::string out;
@@ -125,6 +128,12 @@ namespace brgen::nast::kaitai {
         }
 
         void type_body(const TypeDef& t, int depth) {
+            if (!t.params.empty()) {
+                line(depth, "params:");
+                for (auto& at : t.params) {
+                    body(at, depth + 2, true);
+                }
+            }
             line(depth, t.seq.empty() ? "seq: []" : "seq:");
             for (auto& at : t.seq) {
                 body(at, depth + 2, true);
@@ -184,6 +193,9 @@ namespace brgen::nast::kaitai {
                 const char c = out[i];
                 if (c == big_mark[0] || c == little_mark[0]) {
                     text += one ? "" : c == big_mark[0] ? "be" : "le";
+                }
+                else if (c == any_mark[0]) {
+                    text += one ? "" : "be";
                 }
                 else if (c == 3) {
                     if (one) {

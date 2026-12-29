@@ -7,7 +7,7 @@
 ## 状態
 
 採用 (最初の版)。表の「確かめた」は ksc 0.11 で compile し、Python と Ruby の runtime で動かした事。
-state variable、自前の `decode` のうち決まった形、範囲から読む scalar は、次の版で足す。
+自前の `decode` のうち決まった形と、範囲から読む scalar は、次に足す。
 
 ## 判断
 
@@ -61,7 +61,10 @@ state variable、自前の `decode` のうち決まった形、範囲から読�
 | fn の中の loop と代入、自前の `decode` | error | |
 | 条件だけの行 (assert) | 直前の field の `valid`。使えない時は `{size: 0, valid: {expr: ..}}`。bit の途中では前者だけ | ○ |
 | `error("..")` | その経路の `if` と `valid: {expr: 'false'}` | ○ |
-| state variable | error。読むだけの物は `params` で渡せる見込み | params だけ |
+| state variable | 書くたびに別の名前の値にし、読む format に `params` で渡す (下の「state」) | ○ |
+| state variable が配列の要素ごとに変わる | error | |
+| format の中の `return` | 後ろの項目を、return しない側の腕に移す。そういう腕が 2 つ以上なら error | ○ |
+| 動的な endian の enum | 整数で読み、instance で enum にする (ksc は `switch-on` に `enum` を受けない) | ○ |
 | `.length` `.offset` `.align` | `.size`、`_io.pos`、`size: (-_io.pos) % n` | ○ |
 | `/` `%` (符号つき) | runtime は小さい方に丸めるので、0 の方向になる式にする (ADR 0056) | 丸めの違いだけ |
 | 型の幅を超える計算 | 式は桁あふれしないので、値の範囲を調べ、超えうる時だけ mask を足す | ○ |
@@ -94,18 +97,33 @@ ksc は、bit の並びの後に byte を読む項目がある時、byte に揃�
 通る腕は 1 つなので、違う腕の項目の順は入れ替えてよい。全部の腕の始めの bit、byte の頭から頭まで、終わりの bit の順に並べる。
 どこでも揃わない腕と byte を読む腕が並ぶ時は、正しい順が無いので error にする。
 
+## state
+
+.ksy の値は変わらないので、state の field は、書く所ごとに `state_field_1` `state_field_2` という instance になる。
+field の値をそのまま書く時も instance を作る。腕の中で書いたら、腕の後に、通った腕の値を選ぶ instance を作る。
+format が書く前に読む field は、その型の `params` になり、読む項目が `type: item(state_field_1)` で渡す。
+中の format が書いた値は、`item.state_field_1` を読む instance で受け取る。
+何が `params` に要るかは中の format を見ないと決まらないので、変わらなくなるまで全体を書き直す。
+
+- 入口の format が書く前に読む state も `params` になる。使う人が値を渡す。`doc:` に名前を書く。
+- 配列の要素が読んで書く state (前の要素の値を使う) は error。要素が書いただけの state は、後で読む時に error。
+- 型に入らないかもしれない値の代入は error。条件の中の state は、その条件を書いた所での値を使う。
+
+unictest で state を使う 29 の入口 (172 入力) のうち、外から読むだけは 27 入力、まっすぐ書いて後ろで読む物が 131 入力、
+要素ごとに変わる物が 14 入力だった。読むだけの物に限らず、両方を書けるようにした。
+
 ## 測った数
 
-unictest の 317 source (nast2kaitai が最後まで書けた format だけの source は 236)、2288 入力のうち:
+unictest の 2288 入力のうち (最初の版 → state と `return` を足した版):
 
 | | 入力 |
 | --- | --- |
-| Python で期待どおり (全 field の値が ebm2python と同じか、両方が失敗) | 1579 |
-| 値か成否が違う | 0 |
-| nast2kaitai が断る | 706 |
-| ebm2python が無く、比べられない | 3 |
+| Python で期待どおり (全 field の値が ebm2python と同じか、両方が失敗) | 1579 → 1707 |
+| 値か成否が違う | 0 → 0 |
+| nast2kaitai が断る | 706 → 578 |
+| ebm2python が無く、比べられない | 3 → 3 |
 
-1579 のうち Ruby でも同じなのは 1576。残りの 3 は ksc の Ruby の誤りで、`b1` の配列に真偽値でなく整数が入る。
+1707 のうち Ruby でも同じなのは 1704。残りの 3 は ksc の Ruby の誤りで、`b1` の配列に真偽値でなく整数が入る。
 json2kaitai は、同じ比べ方で 152 (入力が 2286 の時)。断る理由は format ごとに `test/kaitai_decode/known.json` にある。
 
 ## 検査
@@ -119,8 +137,8 @@ json2kaitai は、同じ比べ方で 152 (入力が 2286 の時)。断る理由�
 ## これは X を意味しない
 
 - encode は対象外。Kaitai の書き込みは一部の言語だけ。
-- 他の言語でも動くとは限らない。ksc が受けた数は、書けた .ksy 550 個のうち java、go、csharp、javascript、lua、php、perl、
-  rust、cpp_stl、ruby、python が 550、nim が 211 (`valid: expr` が無い)。生成された code を動かしたのは Python と Ruby だけ。
+- 他の言語でも動くとは限らない。ksc が受けた数は、書けた .ksy 571 個のうち java、go、csharp、javascript、lua、php、perl、
+  rust、cpp_stl、ruby、python が 571、nim が 215 (`valid: expr` が無い)。生成された code を動かしたのは Python と Ruby だけ。
 - 検査の `instance` を足しても、Kaitai の error の文は .bgn の error の文 (ADR 0074) と同じにはならない。
 
 ## 代替案

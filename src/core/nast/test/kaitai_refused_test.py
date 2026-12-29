@@ -3,7 +3,7 @@
 
 使い方: kaitai_refused_test.py <nast2kaitai> <testdata/kaitai/refused.bgn>
 
-refused.bgn の format を 1 つずつ入口にする。`# ! 文言` はその行で断る文、`# = 文言` は .ksy に出る行。
+refused.bgn の format を 1 つずつ入口にする。`# ! 文言` はその行 (`# !v` は次の行) で断る文、`# = 文言` は .ksy に出る行。
 """
 import re
 import subprocess
@@ -39,8 +39,8 @@ def main():
             if m := re.match(r"format (\w+):", line):
                 formats[m[1]] = []
                 name = m[1]
-            if formats and (m := re.search(r" # ([!=]) (.*)", line)):
-                formats[name].append((m[1], number, m[2].strip("'")))
+            if formats and (m := re.search(r" # (!v|!|=) (.*)", line)):
+                formats[name].append((m[1][0], number + (m[1] == "!v"), m[2]))
     for name, marks in formats.items():
         rc, out, err = run(tool, source, ["--root", name])
         refused = [(n, t) for kind, n, t in marks if kind == "!"]
