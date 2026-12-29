@@ -569,8 +569,8 @@ namespace ebmgen {
             EBMU_INT_LITERAL(expected_length, length);
             EBMU_BOOL_TYPE(bool_type);
             EBM_BINARY_OP(mismatch, ebm::BinaryOp::not_equal, bool_type, array_size, expected_length);
-            EBMA_ADD_STRING(error_msg, std::format("{} must have {} elements", name, length));
-            EBM_ERROR_REPORT(error_report, error_msg, {});
+            EBMA_ADD_STRING(error_msg, std::format("must have {} elements", length));
+            EBM_ERROR_REPORT(error_report, error_msg, {}, ebm::ErrorKind::VALUE, from_weak(io_.field));
             EBM_IF_STATEMENT(if_mismatch, mismatch, error_report, {});
             EBM_LENGTH_CHECK(check, ebm::LengthCheckType::ENCODE_VECTOR_LENGTH, array_size, expected_length, from_weak(io_.field), function_of_stream(tctx.tctx, io_.io_ref), if_mismatch);
             result.length_checks.push_back(check);
