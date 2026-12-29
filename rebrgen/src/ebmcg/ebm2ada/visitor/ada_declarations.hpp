@@ -257,6 +257,11 @@ begin
     V.Items := null;
     Append (V, Value);
     Free (Old);
+exception
+    when others =>
+        Free (V.Items);
+        V.Items := Old;
+        raise;
 end Set;
 
 procedure Reset (V : in out Vector; Length : Bgn.U64) is
@@ -279,8 +284,13 @@ procedure Adjust (V : in out Vector) is
 begin
     V.Items := null;
     if From /= null then
-        V.Items := new Rep'(From.all);
+        V.Items := new Rep;
+        V.Items.all := From.all;
     end if;
+exception
+    when others =>
+        Free (V.Items);
+        raise;
 end Adjust;
 
 procedure Finalize (V : in out Vector) is

@@ -60,8 +60,9 @@ GNATprove 16.2 (`--level=1`) で、小さい試作を実際に通して決めた
     だから `test/ada_runtime/run.py` が本体を動かす: 空、複製、最大の長さ、範囲外、全ての確保を 1 回ずつ失敗、二重解放、解放の漏れ。
   - `Ref` (要素そのものへの access)。`SPARK_Mode => Off` で、これを使う本体は証明の対象にできない。
   - 整数と float の間の bit の変換 (`Unchecked_Conversion`)。どの bit も正しい値になる事を F32 / F64 では証明できず、2 件が残る。
-- **確保に失敗した時**: 例外 (`Storage_Error`、複製の途中なら `Program_Error`) になり、元の値は壊れない。作りかけの要素の memory は
-  全部は戻らない (試験では 47 回の失敗で 91 block)。
+- **確保に失敗した時**: 例外 (`Storage_Error`、複製の途中なら `Program_Error`) になり、元の値は壊れず、作りかけの memory も戻る。
+  Ada は `Adjust` が例外を出した object を `Finalize` しないので、`Vectors` の `Adjust` が自分で片付け、要素は空で作ってから代入する
+  (allocator の初期値にすると、途中で失敗した時に誰も解放しない)。試験は 47 か所の失敗で漏れ 0 を確かめる。
 
 ### 複製の費用
 

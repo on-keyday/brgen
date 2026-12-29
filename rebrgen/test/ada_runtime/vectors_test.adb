@@ -170,6 +170,7 @@ begin
       Lost := Lost + (Memory.Live - Before);
    end loop;
    Check ("no memory: an exception each time", Allocations > 20 and then Raised = Allocations);
+   Check ("no memory: nothing is lost", Lost = 0);
    Check ("wrong free:" & Memory.Wrong'Image, Memory.Wrong = 0);
    Ada.Text_IO.Put_Line
      ("allocations refused:" & Allocations'Image & ", blocks lost in them:" & Lost'Image);

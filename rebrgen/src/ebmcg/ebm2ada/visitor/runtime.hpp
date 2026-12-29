@@ -268,7 +268,12 @@ is
    private
       pragma SPARK_Mode (Off);
 
-      type Element_Access is access Element_Type;
+      --  A record around it: an object of an allocator keeps its discriminant for ever, a component does not
+      type Cell is record
+         Value : aliased Element_Type;
+      end record;
+
+      type Element_Access is access Cell;
       type Element_Array is array (Natural range <>) of Element_Access;
 
       type Array_Access is access Element_Array;
@@ -656,7 +661,7 @@ is
      with SPARK_Mode => Off
    is
       procedure Free is new Ada.Unchecked_Deallocation (Element_Array, Array_Access);
-      procedure Free is new Ada.Unchecked_Deallocation (Element_Type, Element_Access);
+      procedure Free is new Ada.Unchecked_Deallocation (Cell, Element_Access);
 
       procedure Free_All (Items : in out Array_Access; Count : Natural) is
       begin
@@ -672,14 +677,14 @@ is
           else raise Constraint_Error with "the index is out of the vector");
 
       function Element (V : Vector; Index : U64) return Element_Type
-      is (V.Items (Checked (V, Index)).all);
+      is (V.Items (Checked (V, Index)).Value);
 
       function Ref (V : Vector; Index : U64) return not null access Element_Type
-      is (V.Items (Checked (V, Index)));
+      is (V.Items (Checked (V, Index)).Value'Access);
 
       procedure Replace (V : in out Vector; Index : U64; Value : Element_Type) is
       begin
-         V.Items (Checked (V, Index)).all := Value;
+         V.Items (Checked (V, Index)).Value := Value;
       end Replace;
 
       procedure Append (V : in out Vector; Value : Element_Type) is
@@ -697,9 +702,18 @@ is
             Free (V.Items);
             V.Items := Items;
          end if;
-         Item := new Element_Type'(Value);
+         Item := new Cell;
          V.Items (V.Count) := Item;
          V.Count := V.Count + 1;
+         --  not as the value of the allocator: if there is no memory for a part of it, nothing frees the rest
+         Item.Value := Value;
+      exception
+         when others =>
+            if Item /= null then
+               V.Count := V.Count - 1;
+               Free (V.Items (V.Count));
+            end if;
+            raise;
       end Append;
 
       procedure Clear (V : in out Vector) is
@@ -718,8 +732,9 @@ is
          if Count > 0 then
             V.Items := new Element_Array (0 .. Count - 1);
             for I in 0 .. Count - 1 loop
-               V.Items (I) := new Element_Type'(From (I).all);
+               V.Items (I) := new Cell;
                V.Count := I + 1;
+               V.Items (I).Value := From (I).Value;
             end loop;
          end if;
       exception
@@ -739,7 +754,7 @@ is
 
       function "=" (Left, Right : Vector) return Boolean
       is (Left.Count = Right.Count
-          and then (for all I in 0 .. Left.Count - 1 => Left.Items (I).all = Right.Items (I).all));
+          and then (for all I in 0 .. Left.Count - 1 => Left.Items (I).Value = Right.Items (I).Value));
    end Object_Vectors;
 
    package body Byte_Vectors

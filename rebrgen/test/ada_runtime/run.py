@@ -7,6 +7,7 @@ ones, copies, the longest length, an index outside, every allocation refused onc
 everything is freed once. There is one program for all of it; malloc and free are counted.
 """
 
+import os
 import pathlib as pl
 import shutil
 import subprocess as sp
@@ -15,14 +16,15 @@ import tempfile
 
 HERE = pl.Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
+TOOLS = pl.Path(os.environ.get("EBM_TOOL_DIR", ROOT / "tool"))
 
 
 def main() -> int:
     with tempfile.TemporaryDirectory(prefix="ada_runtime_") as tmp:
         work = pl.Path(tmp)
         ebm = work / "simple_vector.ebm"
-        sp.run([ROOT / "tool/ebmgen", "-i", ROOT / "src/test/simple_vector.bgn", "-o", ebm], check=True, capture_output=True, cwd=ROOT)
-        source = sp.run([ROOT / "tool/ebm2ada", "-i", ebm], check=True, capture_output=True, cwd=ROOT).stdout
+        sp.run([TOOLS / "ebmgen", "-i", ROOT / "src/test/simple_vector.bgn", "-o", ebm], check=True, capture_output=True, cwd=ROOT)
+        source = sp.run([TOOLS / "ebm2ada", "-i", ebm], check=True, capture_output=True, cwd=ROOT).stdout
         (work / "generated.ada").write_bytes(source)
         sp.run(["gnatchop", "-gnat2022", "-q", "-w", "generated.ada"], check=True, cwd=work)
         for name in ("memory.ads", "memory.adb", "vectors_test.adb"):
