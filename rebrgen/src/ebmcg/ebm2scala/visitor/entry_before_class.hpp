@@ -1158,6 +1158,27 @@ DEFINE_VISITOR(entry_before) {
         w.writeln("}");
         return w;
     };
+    // `x :T(input = data)` (ADR 0070)
+    config.sub_byte_range_bytes_wrapper = [](Context_Statement_SUB_BYTE_RANGE& sctx, std::string io_, Result bytes, Result inner) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        CodeWriter w;
+        w.writeln("{");
+        {
+            auto s = w.indent_scope();
+            if (sctx.sub_byte_range.stream_type == ebm::StreamType::INPUT) {
+                w.writeln("val ", io_, " : BgnInput = new BgnInput(", bytes.to_writer(), ");");
+                w.write(inner.to_writer());
+            }
+            else {
+                w.writeln("val ", io_, " : BgnOutput = new BgnOutput();");
+                w.write(inner.to_writer());
+                w.writeln(bytes.to_writer(), " = ", io_, ".buf.slice(0, ", io_, ".offset);");
+            }
+        }
+        w.writeln("}");
+        return w;
+    };
+
     config.sub_byte_range_wrapper = [](Context_Statement_SUB_BYTE_RANGE& sctx, std::string io_, std::string parent_io_, Result length_str, Result inner, bool track_offset) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         CodeWriter w;
