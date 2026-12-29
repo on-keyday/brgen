@@ -47,13 +47,25 @@ EBM に新しい形は足さない。`SUB_BYTE_RANGE` の `SubByteRangeType.expr
      `[4]u8` のように長さが定数の `data` は、`tmp` の長さが違えば encode の失敗。
   4. ここまでが全部済んでから object を変える: `self.n = len(tmp)`、`self.data = tmp` (普通の代入。union の中の
      field への代入は ADR 0065 の形のまま)。定数長の `data` は要素ごとに写す。途中で失敗した encode は object を
-     元のまま残す。n が式 (`[n * 2]u8` など) なら n は変えない。`data` を書く時の今の長さの検査が、
-     合わなければ encode の失敗にする。
+     元のまま残す。n が式 (`[n * 2]u8` など) や union の型の field なら n は変えず、`tmp` の長さを
+     その式と比べ、合わなければ object を変える前に encode の失敗にする。
 - 2 度 encode しても同じ byte 列になる (1 度目で `data` と n は x から作った物になり、2 度目も同じ物を作る)。
 - この機能を使わない format の encode は、signature も中身も変わらない。
 - 生成器が書くのは 2 か所だけ: 「byte 列の上の読み口」と「書き口の中身を局所変数へ」。
-  既定の visitor に hook を 1 つ足し、hook の無い生成器は生成時の error
-  (`input = data is not supported by <lang> yet`) にする。黙って今の入力から読む事は無い。
+  既定の visitor に hook (`sub_byte_range_bytes_wrapper`) を 1 つ足し、hook の無い生成器は生成時の error
+  (`field <name>: \`input = <bytes>\` ... is not supported yet`) にする。黙って今の入力から読む事は無い。
+  `sub_byte_range_spelling` を持つ生成器 (dart、kotlin、lua、php、swift) は、その綴りから既定の visitor が書く。
+
+生成器ごとの今 (2026-12-29):
+
+- 書く: go、cpp、python、rust、ts、java、csharp、scala、zig、ruby、hike、dart、kotlin、lua、php、swift
+  (swift は手元に toolchain が無く、生成した物を見ただけ)。
+- go の bit stream の encode (EncodeBitStream) は、書き口の大きさが固定なので、"not enough space" の間
+  大きさを倍にして書き直す。ts も同じく、RangeError の間 ArrayBuffer を倍にする。
+- rust の zero-copy では、`data` は `Cow`。decode は `Cow::Borrowed` の時だけ読める (他は decode の失敗)。
+  変える encode を配列の要素に呼ぶ所は `to_mut()` で、借りていた配列はその時に写される。
+- 断る (生成時の error): c (encode に伸びる buffer が要り、その memory は呼んだ側の FreeFunctionInput から来ない)、
+  llvm、p4、wuffs、z3、rmw、nast の生成器。ascii は図に x を描かず、図の下に `data` から読む事を書く。
 
 ## 問いと答え
 
@@ -101,7 +113,8 @@ encode は、2 つから作った byte 列が違う時にどちらを `data` に
 
 x は、x の位置で有効な endian と bit の順で読む (`data` の位置ではない)。新しい入力は byte の境目から始まり、
 x を読み終えた所が byte の境目でなければ、subrange と同じ扱い (余りの検査は byte の単位)。
-`input.endian` を変える文が `data` と x の間にあれば、x はその後の endian で読む。
+`input.endian` を変える文が `data` と x の間にあれば、今は生成時の error にする (encode で x を書くのは
+並びの始めなので、そこでは変えた後の endian がまだ効いていない)。
 
 ### 7. 逆の変換の分からない byte 列 (繋いだ物、fn の戻り値)
 
@@ -113,8 +126,8 @@ x を読み終えた所が byte の境目でなければ、subrange と同じ扱
 
 ### 8. nast
 
-nast は今、`input = data` を名前つきの引数として数え、生成時の error にしている (推測、確かめる)。
-最初の段では、場所付きの「nast ではまだ」の error にする。nast の go と ts に入れるのは次の段。
+nast は `input = data` を見落とし、x を今の入力から読んでいた (確かめた)。最初の段として、場所付きの
+「nast ではまだ」の error にした (`lowering::bytes_input`)。nast の go と ts に入れるのは次の段。
 
 ## 試験
 
@@ -129,6 +142,10 @@ src/test に 1 つの .bgn と入力:
 - encode で `data` に違う値を入れても、x から作った byte 列が書かれる (unictest は decode の後の値を書くので、
   手で書いた driver で 1 言語ずつ確かめる)。
 - refused の input_from_bytes は、残る書けない形 (`input = f(data)`、if の枝の違い、同じ `data` を 2 つ) に差し替える。
+
+置いた所: `src/test/input_from_bytes.bgn` と `test/binary_data/input_from_bytes/` (unictest)、
+`test/input_from_bytes/run.py` (手で作った object の encode。python、go の 3 つの書き方、cpp、rust と zero-copy、ts)、
+`test/refused/cases/input_from_bytes_*.bgn`、nast の `testdata/refused_values.bgn`。
 
 ## これは X を意味しない
 
