@@ -36,9 +36,24 @@ inline bool is_java_reserved(const std::string& name) {
     return reserved.contains(name);
 }
 
+// The methods of java.lang.Object that a method without parameters of a format
+// cannot have: final ones (notify, notifyAll, wait, getClass) and the ones whose
+// return type differs from that of the accessor (hashCode, toString, finalize).
+// A field of the same name is allowed; only an accessor method collides.
+inline bool is_java_object_method(const std::string& name) {
+    static const std::set<std::string> methods = {"notify", "notifyAll", "wait", "getClass", "hashCode", "toString", "finalize"};
+    return methods.contains(name);
+}
+
 DEFINE_VISITOR(pre_visitor) {
     using namespace CODEGEN_NAMESPACE;
-    suffix_reserved_identifiers(ctx, is_java_reserved);
+    ctx.module().set_identifier_modifier([&visitor = ctx.visitor](ebm::StatementRef ref, std::string& name) {
+        InitialContext ictx{.visitor = visitor};
+        const auto kind = ictx.get_kind(ref);
+        if (is_java_reserved(name) || (kind == ebm::StatementKind::FUNCTION_DECL && is_java_object_method(name))) {
+            name += "_";
+        }
+    });
     return pass;
 }
 

@@ -18392,5 +18392,29 @@
         "source": "$WORK_DIR/src/test/sizeof_constant.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "object_method_names_notify",
+        "binary": "$WORK_DIR/test/binary_data/object_method_names/notify.dat",
+        "format_name": "ObjectMethodNames",
+        "source": "$WORK_DIR/src/test/object_method_names.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "object_method_names_to_string",
+        "binary": "$WORK_DIR/test/binary_data/object_method_names/to_string.dat",
+        "format_name": "ObjectMethodNames",
+        "source": "$WORK_DIR/src/test/object_method_names.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "object_method_names_no_arm",
+        "binary": "$WORK_DIR/test/binary_data/object_method_names/no_arm.dat",
+        "format_name": "ObjectMethodNames",
+        "source": "$WORK_DIR/src/test/object_method_names.bgn",
+        "failure_case": false,
+        "hex": true
     }
 ]

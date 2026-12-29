@@ -1,0 +1,28 @@
+# names of the methods of java.lang.Object: notify, wait, hashCode, ... as union members,
+# fields and enum members (an accessor or a member of these names does not compile in Java/Scala)
+enum Kind:
+    :u8
+    notify
+    notifyAll
+    wait
+    getClass
+    hashCode
+    toString
+    clone
+    finalize
+
+format Item:
+    x :u8
+
+format ObjectMethodNames:
+    kind :Kind
+    match kind:
+        Kind.notify => notify :Item
+        Kind.notifyAll => notifyAll :Item
+        Kind.wait => wait :Item
+        Kind.getClass => getClass :Item
+        Kind.hashCode => hashCode :Item
+        Kind.toString => toString :Item
+        Kind.clone => clone :Item
+        Kind.finalize => finalize :Item
+    equals :u8
