@@ -24,3 +24,17 @@ format Tree:
     count :u8
     children :[count]Tree
     name :Label
+
+# elements of no bytes: reserve is asked for no more than the bytes left (0 here), so the
+# appends after it must still grow the vector
+format NoField:
+    data :[0]u8
+
+format Absent:
+    if 1 == 0:
+        x :u8
+
+format Empties:
+    n :u8
+    a :[n]NoField
+    b :[n]Absent

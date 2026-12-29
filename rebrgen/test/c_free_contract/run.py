@@ -90,11 +90,12 @@ int main(void) {
     CHECK(Tree,
           printf("Tree %zu %c %c %c\n", obj.children.size, obj.children.data[0]->name.data.data[0], obj.children.data[1]->children.data[0]->name.data.data[0], obj.name.data.data[0]),
           2, 0, 1, 'x', 1, 0, 1, 'y', 1, 'z', 1, 'r');
+    CHECK(Empties, printf("Empties %zu %zu\n", obj.a.size, obj.b.size), 5);
     return failed;
 }
 """
 
-EXPECTED = ["Label abc", "Name 2 hi com", "Masked abc !?", "Tree 2 x y r"]
+EXPECTED = ["Label abc", "Name 2 hi com", "Masked abc !?", "Tree 2 x y r", "Empties 5 5"]
 
 
 def main() -> int:
