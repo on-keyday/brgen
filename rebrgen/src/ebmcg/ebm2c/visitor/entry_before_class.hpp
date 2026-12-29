@@ -401,7 +401,7 @@ DEFINE_VISITOR(entry_before) {
         MAYBE(text, ebm2c::error_literal(lctx, from_weak(lctx.length_check.related_field), "the number of elements does not match its length"));
         CodeWriter w;
         w.writeln("if (", target.to_writer(), " != (size_t)", expected_len.to_writer(), ") {");
-        w.indent_writeln("EBM_ERROR(EBM_ERROR_VALUE, ", text, ", (size_t)-1, ", target.to_writer(), ");");
+        w.indent_writeln(ebm2c::error_macro(lctx), "EBM_ERROR_VALUE, ", text, ", (size_t)-1, ", target.to_writer(), ");");
         w.indent_writeln("return -1;");
         w.writeln("}");
         return w;

@@ -53,7 +53,7 @@ DEFINE_VISITOR(Statement_INIT_CHECK) {
                 auto scope = w.indent_scope();
                 MAYBE(field, get_field());
                 MAYBE(text, ebm2c::error_literal(ctx, field, "not set"));
-                w.writeln("EBM_ERROR(EBM_ERROR_VALUE, ", text, ", (size_t)-1, 0);");
+                w.writeln(ebm2c::error_macro(ctx), "EBM_ERROR_VALUE, ", text, ", (size_t)-1, 0);");
                 w.writeln("return -1;  /* field not initialized */");
             }
             w.writeln("}");
@@ -77,7 +77,7 @@ DEFINE_VISITOR(Statement_INIT_CHECK) {
                     auto scope2 = w.indent_scope();
                     MAYBE(field, get_field());
                     MAYBE(text, ebm2c::error_literal(ctx, field, "allocation failed"));
-                    w.writeln("EBM_ERROR(EBM_ERROR_UNSPECIFIED, ", text, ", input->offset, 0);");
+                    w.writeln(ebm2c::error_macro(ctx), "EBM_ERROR_UNSPECIFIED, ", text, ", input->offset, 0);");
                     w.writeln("return -1;  /* allocation failed */");
                 }
                 w.writeln("}");
@@ -136,7 +136,7 @@ DEFINE_VISITOR(Statement_INIT_CHECK) {
             w.writeln("if (", c.tag_member, " != ", constant, ") {");
             {
                 auto scope = w.indent_scope();
-                w.writeln("EBM_ERROR(EBM_ERROR_VALUE, \"", c.field_name, ": the condition chooses the case ", constant, ", but ", c.tag->field, " names another case\", (size_t)-1, 0);");
+                w.writeln(ebm2c::error_macro(ctx), "EBM_ERROR_VALUE, \"", c.field_name, ": the condition chooses the case ", constant, ", but ", c.tag->field, " names another case\", (size_t)-1, 0);");
                 w.writeln("return -1;");
             }
             w.writeln("}");

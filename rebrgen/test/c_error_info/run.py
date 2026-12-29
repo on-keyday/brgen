@@ -2,9 +2,12 @@
 """What the C code of ebm2c reports when a decode or an encode fails (ADR 0074).
 
 probe.bgn is built 3 times, each under ASan and UBSan:
-- with EBM_EMIT_ERROR_INFO: each failure gives a struct EbmError (kind, text, offset, value);
+- with EBM_EMIT_ERROR_INFO: each failure gives a struct EbmError (kind, text, offset, value, and the input of
+  the call with is_encode: checked against the one that was passed);
 - with EBM_EMIT_ERROR_INFO and EBM_NO_ERROR_TEXT: the same, with the text "";
-- with neither: set_last_error gets the text, as before.
+- with neither: set_last_error gets the text, as before;
+- with EBM_EMIT_ERROR_INFO in a config header (-DEBM_C_CONFIG_HEADER): with two header-only files in
+  one .c, and with the header and the source (--output-mode=header / source) in two .c files.
 The results are compared with EXPECTED.
 
 Usage (from rebrgen/, after the tools are built into tool/):
@@ -30,21 +33,31 @@ MAIN = r"""
 #include <stdio.h>
 #include <string.h>
 
-#ifdef WITH_INFO
+#if defined(WITH_INFO) && !defined(EBM_C_CONFIG_HEADER)
 struct EbmError;
-static void got_error(const struct EbmError* e);
+void got_error(const struct EbmError* e);
 #define EBM_EMIT_ERROR_INFO(info) got_error(info)
 #endif
+#ifdef SPLIT
+#include "probe_split.h" /* --output-mode=header; the functions are in probe_split.c */
+#else
 #include "probe.h"
+#endif
+#ifdef SECOND
+#include "second.h" /* a second header-only file in the same .c */
+#endif
 
 static const char* kinds[] = {"unspecified", "short-input", "invalid", "value", "short-output", "unsupported"};
 static char last[256];
+static const void* current_input; /* the DecoderInput or EncoderInput of the call */
+static int current_is_encode;
 
 #ifdef WITH_INFO
-static void got_error(const struct EbmError* e) {
+void got_error(const struct EbmError* e) {
     char offset[32] = "-";
     if (e->offset != (size_t)-1) snprintf(offset, sizeof offset, "%zu", e->offset);
-    snprintf(last, sizeof last, "%s offset=%s value=%llu [%s]", kinds[e->kind], offset, (unsigned long long)e->value, e->text);
+    snprintf(last, sizeof last, "%s offset=%s value=%llu [%s]%s", kinds[e->kind], offset, (unsigned long long)e->value, e->text,
+             e->input == current_input && e->is_encode == current_is_encode ? "" : " (another input)");
 }
 #else
 static void set_last_error(const char* msg) {
@@ -71,6 +84,8 @@ static int reserve(DecoderInput* self, VECTOR_OF(void)* v, size_t size, size_t e
     in.data_end = buf + sizeof buf; \
     in.append = append; \
     in.reserve = reserve_; \
+    current_input = &in; \
+    current_is_encode = 0; \
     in.set_last_error = set_error_handler; \
     T obj; \
     last[0] = 0; \
@@ -85,6 +100,8 @@ static int reserve(DecoderInput* self, VECTOR_OF(void)* v, size_t size, size_t e
     o.data = out; \
     o.data_end = out + (size); \
     o.set_last_error = set_error_handler; \
+    current_input = &o; \
+    current_is_encode = 1; \
     last[0] = 0; \
     int res = T##_encode(&(obj), &o); \
     printf("encode %s: %s %s\n", #T, res ? "fails" : "ok", last); \
@@ -116,6 +133,9 @@ int main(void) {
     ENCODE(Item, item, 3);             /* no room for data */
     DECODE_WITH(Masked, reserve, 7, 2, 1, 2); /* input.map: reserve fails (after d is read: offset 4) */
     DECODE(Masked, 7, 2, 1, 2);        /* input.map: append fails */
+#ifdef SECOND
+    DECODE(Second, 1);
+#endif
     return 0;
 }
 """
@@ -135,11 +155,21 @@ EXPECTED_INFO = [
 ]
 
 
-def run(work: pl.Path, name: str, defines: list[str]) -> list[str] | None:
+CONFIG = r"""
+/* the macros of the user, for every generated file (-DEBM_C_CONFIG_HEADER) */
+struct EbmError;
+void got_error(const struct EbmError* e);
+#define EBM_EMIT_ERROR_INFO(info) got_error(info)
+"""
+
+SECOND = "format Second:\n    x :u16\n"
+
+
+def run(work: pl.Path, name: str, defines: list[str], sources: list[str] = []) -> list[str] | None:
     cc = shutil.which("clang") or "clang"
     exe = work / name
     r = sp.run([cc, "-g", "-std=c11", "-fsanitize=address,undefined", "-Wall", "-Wextra", "-Wno-unused-function", "-Wno-unused-variable", "-Wno-unused-parameter",
-                *defines, "main.c", "-o", exe], cwd=work, capture_output=True, text=True)
+                *defines, "main.c", *sources, "-o", exe], cwd=work, capture_output=True, text=True)
     if r.returncode != 0:
         print(f"{name}: compile error\n{r.stdout}{r.stderr}")
         return None
@@ -161,15 +191,24 @@ def main() -> int:
         (work / "main.c").write_text(MAIN)
         sp.run([TOOLS / "ebmgen", "-i", HERE / "probe.bgn", "-o", work / "probe.ebm"], check=True, capture_output=True)
         sp.run([TOOLS / "ebm2c", "-i", work / "probe.ebm", "-o", work / "probe.h"], check=True, capture_output=True)
+        sp.run([TOOLS / "ebm2c", "-i", work / "probe.ebm", "--output-mode=header", "-o", work / "probe_split.h"], check=True, capture_output=True)
+        sp.run([TOOLS / "ebm2c", "-i", work / "probe.ebm", "--output-mode=source", "--include-header=probe_split.h", "-o", work / "probe_split.c"], check=True, capture_output=True)
+        (work / "second.bgn").write_text(SECOND)
+        sp.run([TOOLS / "ebmgen", "-i", work / "second.bgn", "-o", work / "second.ebm"], check=True, capture_output=True)
+        sp.run([TOOLS / "ebm2c", "-i", work / "second.ebm", "-o", work / "second.h"], check=True, capture_output=True)
+        (work / "config.h").write_text(CONFIG)
+        config = ["-DWITH_INFO", '-DEBM_C_CONFIG_HEADER="config.h"']
         no_text = [line.split(" [")[0] + " []" for line in EXPECTED_INFO]
         # the text alone: what set_last_error gets
         text_only = [line.split(": fails ")[0] + ": fails [" + line.split(" [", 1)[1] for line in EXPECTED_INFO]
-        for name, defines, expected in [
-            ("info", ["-DWITH_INFO"], EXPECTED_INFO),
-            ("no_text", ["-DWITH_INFO", "-DEBM_NO_ERROR_TEXT"], no_text),
-            ("set_last_error", [], text_only),
+        for name, defines, sources, expected in [
+            ("info", ["-DWITH_INFO"], [], EXPECTED_INFO),
+            ("no_text", ["-DWITH_INFO", "-DEBM_NO_ERROR_TEXT"], [], no_text),
+            ("set_last_error", [], [], text_only),
+            ("config_two_files", config + ["-DSECOND"], [], EXPECTED_INFO + ["decode Second: fails short-input offset=0 value=2 [Second.x: input ends]"]),
+            ("config_split", config + ["-DSPLIT"], ["probe_split.c"], EXPECTED_INFO),
         ]:
-            got = run(work, name, defines)
+            got = run(work, name, defines, sources)
             if got is None:
                 ok = False
                 continue

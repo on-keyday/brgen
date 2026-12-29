@@ -73,7 +73,7 @@ DEFINE_VISITOR(Statement_FALLIBLE_CALL) {
                 message = std::format("failed: {}", reason.body.data);
             }
             MAYBE(text, ebm2c::error_literal(ctx, fn_ref, message));
-            w.writeln("EBM_ERROR(", ctx.config().in_encode ? "EBM_ERROR_VALUE" : "EBM_ERROR_INVALID", ", ", text, ", (size_t)-1, 0);");
+            w.writeln(ebm2c::error_macro(ctx), "", ctx.config().in_encode ? "EBM_ERROR_VALUE" : "EBM_ERROR_INVALID", ", ", text, ", (size_t)-1, 0);");
         }
         for (auto& line : ctx.config().decode_failure_cleanup) {
             w.writeln(line);

@@ -24,6 +24,11 @@ namespace ebm2c {
     // What an error says goes after "<path>: " (ADR 0074): the path with the names of the .bgn,
     // as a C string literal, or "" when nothing is known. The IO macros put what failed after it
     // ("input ends"), so that the literal is one per place.
+    // EBM_ENCODE_ERROR or EBM_DECODE_ERROR: the failure is in an encode or a decode (EbmError.is_encode)
+    inline const char* error_macro(auto&& ctx) {
+        return ctx.config().in_encode ? "EBM_ENCODE_ERROR(" : "EBM_DECODE_ERROR(";
+    }
+
     inline std::string error_prefix_literal(const std::string& path) {
         return path.empty() ? std::string("\"\"") : "\"" + futils::escape::escape_str<std::string>(path + ": ") + "\"";
     }
@@ -758,7 +763,7 @@ namespace ebm2c {
                 auto scope = w.indent_scope();
                 w.writeln("int ebm_reserve_result = input->reserve(input, (VECTOR_OF(void)*)(void*)&", v_, ", ", v_, ".size + ", n_, ", sizeof(", v_, ".data[0]));");
                 w.writeln("if (ebm_reserve_result != 0) {");
-                w.indent_writeln("EBM_ERROR(EBM_ERROR_UNSPECIFIED, \"allocation failed\", input->offset, 0);");
+                w.indent_writeln("EBM_DECODE_ERROR(EBM_ERROR_UNSPECIFIED, \"allocation failed\", input->offset, 0);");
                 if (ctx.config().has_decode_free_input) {
                     w.indent_writeln("if (input->free_input && input->free_input->free) {");
                     w.indent_writeln(std::format("    input->free_input->free(input->free_input, (VECTOR_OF(void)*)(void*)&{0}, sizeof({0}.data[0]));", v_));

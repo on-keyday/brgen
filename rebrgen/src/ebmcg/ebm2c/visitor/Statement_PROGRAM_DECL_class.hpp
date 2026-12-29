@@ -60,12 +60,12 @@ DEFINE_VISITOR_CLASS(Statement_PROGRAM_DECL) {
     #ifndef VECTOR_APPEND
     #define VECTOR_APPEND(vector, elem,typ_str) do { \
         if (!input->append) {\
-            EBM_ERROR(EBM_ERROR_UNSPECIFIED, "DecoderInput append function is not set", (size_t)-1, 0); \
+            EBM_DECODE_ERROR(EBM_ERROR_UNSPECIFIED, "DecoderInput append function is not set", (size_t)-1, 0); \
             return -1; \
         } \
         int res = input->append(input, (VECTOR_OF(void)*)(void*)&(vector),&(elem), sizeof(elem), typ_str); \
         if (res != 0) { \
-            EBM_ERROR(EBM_ERROR_UNSPECIFIED, "allocation failed", input->offset, 0); \
+            EBM_DECODE_ERROR(EBM_ERROR_UNSPECIFIED, "allocation failed", input->offset, 0); \
             return res; \
         } \
     } while(0)
@@ -75,12 +75,12 @@ DEFINE_VISITOR_CLASS(Statement_PROGRAM_DECL) {
     #ifndef VECTOR_APPEND_TRY
     #define VECTOR_APPEND_TRY(result, vector, elem, typ_str) do { \
         if (!input->append) {\
-            EBM_ERROR(EBM_ERROR_UNSPECIFIED, "DecoderInput append function is not set", (size_t)-1, 0); \
+            EBM_DECODE_ERROR(EBM_ERROR_UNSPECIFIED, "DecoderInput append function is not set", (size_t)-1, 0); \
             (result) = -1; \
         } else { \
             (result) = input->append(input, (VECTOR_OF(void)*)(void*)&(vector), &(elem), sizeof(elem), typ_str); \
             if ((result) != 0) { \
-                EBM_ERROR(EBM_ERROR_UNSPECIFIED, "allocation failed", input->offset, 0); \
+                EBM_DECODE_ERROR(EBM_ERROR_UNSPECIFIED, "allocation failed", input->offset, 0); \
             } \
         } \
     } while(0)
@@ -106,7 +106,7 @@ DEFINE_VISITOR_CLASS(Statement_PROGRAM_DECL) {
         if (input->reserve) {\
             int res = input->reserve(input, (VECTOR_OF(void)*)(void*)&(vector), EBM_LENGTH_FITS(size, EBM_BYTES_LEFT(input)) ? (size_t)(size) : EBM_BYTES_LEFT(input), sizeof((vector).data[0])); \
             if (res != 0) { \
-                EBM_ERROR(EBM_ERROR_UNSPECIFIED, "allocation failed", input->offset, 0); \
+                EBM_DECODE_ERROR(EBM_ERROR_UNSPECIFIED, "allocation failed", input->offset, 0); \
                 return res; \
             } \
         } \
@@ -130,7 +130,7 @@ DEFINE_VISITOR_CLASS(Statement_PROGRAM_DECL) {
             }  \
             (io)->offset += (size); \
         } else { \
-            EBM_ERROR(EBM_ERROR_SHORT_INPUT, field_str "input ends", (io)->offset, (size)); \
+            EBM_DECODE_ERROR(EBM_ERROR_SHORT_INPUT, field_str "input ends", (io)->offset, (size)); \
             return -1; \
         } \
     } while(0)
@@ -144,7 +144,7 @@ DEFINE_VISITOR_CLASS(Statement_PROGRAM_DECL) {
             }  \
             (io)->offset += (size_value); \
         } else { \
-            EBM_ERROR(EBM_ERROR_SHORT_INPUT, field_str "input ends", (io)->offset, (size_value)); \
+            EBM_DECODE_ERROR(EBM_ERROR_SHORT_INPUT, field_str "input ends", (io)->offset, (size_value)); \
             return -1; \
         } \
     } while(0)
@@ -156,7 +156,7 @@ DEFINE_VISITOR_CLASS(Statement_PROGRAM_DECL) {
             }  \
             (io)->offset += (size_value); \
         } else { \
-            EBM_ERROR(EBM_ERROR_SHORT_INPUT, field_str "input ends", (io)->offset, (size_value)); \
+            EBM_DECODE_ERROR(EBM_ERROR_SHORT_INPUT, field_str "input ends", (io)->offset, (size_value)); \
             return -1; \
         } \
     } while(0)
@@ -364,7 +364,7 @@ static inline int ebm_scratch_grow(EncoderInput* self, size_t size) {
         w.write_unformatted(R"a(
     #define EBM_RESERVE_DATA(io,target, size_value, field_str) do { \
         if (!EBM_LENGTH_FITS(size_value, EBM_BYTES_LEFT(io)) && !EBM_ENCODER_GROW(io, size_value)) { \
-            EBM_ERROR(EBM_ERROR_SHORT_OUTPUT, field_str "output full", (io)->offset, (size_value)); \
+            EBM_ENCODE_ERROR(EBM_ERROR_SHORT_OUTPUT, field_str "output full", (io)->offset, (size_value)); \
             return -1; \
         } \
         target = (EBM_U8_TYPE*)((io)->data + (io)->offset); \
@@ -374,7 +374,7 @@ static inline int ebm_scratch_grow(EncoderInput* self, size_t size) {
         if (EBM_LENGTH_FITS(size_value, EBM_BYTES_LEFT(io))) { \
             (io)->offset += (size_value); \
         } else { \
-            EBM_ERROR(EBM_ERROR_SHORT_OUTPUT, field_str "output full", (io)->offset, (size_value)); \
+            EBM_ENCODE_ERROR(EBM_ERROR_SHORT_OUTPUT, field_str "output full", (io)->offset, (size_value)); \
             return -1; \
         } \
     } while(0)
@@ -400,13 +400,13 @@ static inline int ebm_scratch_grow(EncoderInput* self, size_t size) {
         } \
         else if (EBM_LENGTH_FITS(size_value, EBM_BYTES_LEFT(io)) || EBM_ENCODER_GROW(io, size_value)) { \
             if((source).size != (size_value)) { \
-                EBM_ERROR(EBM_ERROR_VALUE, field_str "the number of bytes does not match the length", (io)->offset, (source).size); \
+                EBM_ENCODE_ERROR(EBM_ERROR_VALUE, field_str "the number of bytes does not match the length", (io)->offset, (source).size); \
                 return -1; \
             } \
             MEMCPY((io)->data + (io)->offset, (source).data, (size_value)); \
             (io)->offset += (size_value); \
         } else { \
-            EBM_ERROR(EBM_ERROR_SHORT_OUTPUT, field_str "output full", (io)->offset, (size_value)); \
+            EBM_ENCODE_ERROR(EBM_ERROR_SHORT_OUTPUT, field_str "output full", (io)->offset, (size_value)); \
             return -1; \
         } \
     } while(0)
@@ -416,7 +416,7 @@ static inline int ebm_scratch_grow(EncoderInput* self, size_t size) {
             MEMCPY((io)->data + (io)->offset, (source), (size_value)); \
             (io)->offset += (size_value); \
         } else { \
-            EBM_ERROR(EBM_ERROR_SHORT_OUTPUT, field_str "output full", (io)->offset, (size_value)); \
+            EBM_ENCODE_ERROR(EBM_ERROR_SHORT_OUTPUT, field_str "output full", (io)->offset, (size_value)); \
             return -1; \
         } \
     } while(0)
@@ -720,6 +720,13 @@ static inline int ebm_scratch_grow(EncoderInput* self, size_t size) {
                 w.writeln("#include <stddef.h>");
                 w.writeln("#include <stdbool.h>");
             }
+            // the macros of the user (EBM_EMIT_ERROR_INFO, EBM_C_ENCODER_GROW, ...), before every
+            // default; once for all the generated files of a program
+            w.writeln("/* -DEBM_C_CONFIG_HEADER='\"my_config.h\"': your macros (EBM_EMIT_ERROR_INFO, EBM_C_ENCODER_GROW, ...), included before every default */");
+            w.writeln("#if defined(EBM_C_CONFIG_HEADER) && !defined(EBM_C_CONFIG_INCLUDED)");
+            w.writeln("#define EBM_C_CONFIG_INCLUDED");
+            w.writeln("#include EBM_C_CONFIG_HEADER");
+            w.writeln("#endif");
             w.writeln("");
             insert_user_include();
             w.writeln("// Forward declarations");
@@ -874,12 +881,14 @@ static inline int ebm_scratch_grow(EncoderInput* self, size_t size) {
         #define EBM_ERROR_SHORT_OUTPUT 4 /* encode: the output is full (EncoderInput.grow is used only with EBM_C_ENCODER_GROW) */
         #define EBM_ERROR_UNSUPPORTED 5  /* the generated code cannot do it yet */
         struct EbmError {
-            int kind;         /* EBM_ERROR_* */
-            const char* text; /* "Format.field: what", with the names of the .bgn ("" with EBM_NO_ERROR_TEXT) */
-            size_t offset;    /* where the read or write that failed starts; (size_t)-1: unknown */
-            uint64_t value;   /* input ends, output full: the bytes needed; a length that does not match: the length it has; else 0 */
+            int kind;          /* EBM_ERROR_* */
+            int is_encode;     /* 1: input is the EncoderInput* of an encode; 0: the DecoderInput* of a decode */
+            const char* text;  /* "Format.field: what", with the names of the .bgn ("" with EBM_NO_ERROR_TEXT) */
+            size_t offset;     /* where the read or write that failed starts; (size_t)-1: unknown */
+            uint64_t value;    /* input ends, output full: the bytes needed; a length that does not match: the length it has; else 0 */
+            const void* input; /* the EncoderInput or DecoderInput that was given to the encode or decode */
         };
-        /* called at each failure, where `input` is the DecoderInput or EncoderInput; by default it gives the text to set_last_error */
+        /* called at each failure; by default it gives the text to set_last_error */
         #ifndef EBM_EMIT_ERROR_INFO
         #define EBM_EMIT_ERROR_INFO(info) EBM_EMIT_ERROR((info)->text)
         #endif
@@ -888,10 +897,12 @@ static inline int ebm_scratch_grow(EncoderInput* self, size_t size) {
         #else
         #define EBM_ERROR_TEXT(text) text
         #endif
-        #define EBM_ERROR(kind_, text_, offset_, value_) do { \
-            const struct EbmError ebm_error_ = {(kind_), EBM_ERROR_TEXT(text_), (offset_), (uint64_t)(value_)}; \
+        #define EBM_ERROR_AT(is_encode_, kind_, text_, offset_, value_) do { \
+            const struct EbmError ebm_error_ = {(kind_), (is_encode_), EBM_ERROR_TEXT(text_), (offset_), (uint64_t)(value_), (const void*)input}; \
             EBM_EMIT_ERROR_INFO(&ebm_error_); \
         } while (0)
+        #define EBM_DECODE_ERROR(kind_, text_, offset_, value_) EBM_ERROR_AT(0, kind_, text_, offset_, value_)
+        #define EBM_ENCODE_ERROR(kind_, text_, offset_, value_) EBM_ERROR_AT(1, kind_, text_, offset_, value_)
         )"[1]);
             h.write_unformatted(&R"(
         #ifndef EBM_FUNCTION_PROLOGUE
