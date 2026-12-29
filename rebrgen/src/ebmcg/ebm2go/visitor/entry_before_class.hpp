@@ -1128,6 +1128,8 @@ DEFINE_VISITOR(entry_before) {
         }
         return pass;
     };
+    // IS_PRESENT: a getter gives a null value when the property is not there
+    ctx.config().getter_presence_test = " != nil";
     ctx.config().init_check_visitor = [&](Context_Statement_INIT_CHECK& ictx) -> expected<Result> {
         if (ictx.init_check.init_check_type == ebm::InitCheckType::union_init_encode ||
             ictx.init_check.init_check_type == ebm::InitCheckType::union_init_decode ||

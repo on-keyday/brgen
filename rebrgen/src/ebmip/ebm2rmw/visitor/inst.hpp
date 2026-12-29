@@ -51,6 +51,12 @@ namespace ebm2rmw {
     // In the scratch of PUSH_SEEK_SUB_INPUT: up to the end of the whole input. No length is on the stack.
     constexpr std::uint64_t seek_to_end = 1;
 
+    // In the scratch of PUSH_SUB_INPUT and POP_SUB_OUTPUT: `x :T(input = data)` (ADR 0070). The lower 32
+    // bits are the TypeKind of data (VECTOR or ARRAY). PUSH_SUB_INPUT pops data and reads from its bytes,
+    // POP_SUB_INPUT goes back to the input where it was. PUSH_SUB_OUTPUT pops nothing and writes after
+    // the output; POP_SUB_OUTPUT pops a variable, takes what was written into it and out of the output.
+    constexpr std::uint64_t from_bytes_flag = std::uint64_t(1) << 41;
+
     // In the scratch of a NOP and of VECTOR_PUSH: the place on the top of the stack, or the new
     // element, is the one of a format that contains itself. The lower 32 bits are the size of its object.
     constexpr std::uint64_t recursive_object_flag = std::uint64_t(1) << 40;

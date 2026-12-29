@@ -1,6 +1,6 @@
-# A field cannot be read from the bytes of another field.
+# The bytes are a field before the field read from them.
 input.endian = config.endian.big
 format A:
     n :u8
-    data :[n]u8
     x :u16(input = data)
+    data :[n]u8

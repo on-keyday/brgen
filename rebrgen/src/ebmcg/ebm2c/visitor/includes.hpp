@@ -639,4 +639,176 @@ namespace ebm2c {
         return c;
     }
 
+    // `x :T(input = data)` (ADR 0070): the variable that an encode writes the bytes of x to
+    inline std::optional<std::uint64_t> from_bytes_variable(auto&& ctx, const ebm::SubByteRange& range) {
+        auto expr = range.expression();
+        if (!expr) {
+            return std::nullopt;
+        }
+        auto e = ctx.get(*expr);
+        auto id = e ? e->body.id() : nullptr;
+        if (!id) {
+            return std::nullopt;
+        }
+        return get_id(*id);
+    }
+
+    // The bytes of x are stored in a vector (data :[n]u8): they get memory of their own, from
+    // EncoderInput.reserve. Those of an array (data :[4]u8) are copied into it.
+    inline bool from_bytes_stored_in_vector(auto&& ctx, std::uint64_t variable) {
+        for (auto& stmt : ctx.module().module().statements) {
+            auto target = stmt.body.target();
+            auto value = stmt.body.value();
+            if (stmt.body.kind != ebm::StatementKind::ASSIGNMENT || !target || !value) {
+                continue;
+            }
+            auto v = ctx.get(*value);
+            auto id = v ? v->body.id() : nullptr;
+            if (!id || get_id(*id) != variable) {
+                continue;
+            }
+            auto t = ctx.get(*target);
+            auto type = t ? ctx.get(t->body.type) : nullptr;
+            if (type && type->body.kind == ebm::TypeKind::VECTOR) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // an encode in the module writes a field to the bytes of another (needs the scratch encoder)
+    inline bool has_encode_from_bytes(auto&& ctx) {
+        for (auto& stmt : ctx.module().module().statements) {
+            auto range = stmt.body.sub_byte_range();
+            if (range && range->range_type == ebm::SubByteRangeType::expression && range->stream_type == ebm::StreamType::OUTPUT) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // value is the bytes of a field read from another field, or their length (ebmgen encode_from_bytes)
+    inline bool is_from_bytes_value(auto&& ctx, ebm::ExpressionRef value) {
+        auto e = ctx.get(value);
+        for (int depth = 0; e && depth < 3; depth++) {
+            if (auto id = e->body.id(); id && e->body.kind == ebm::ExpressionKind::IDENTIFIER) {
+                for (auto& stmt : ctx.module().module().statements) {
+                    auto range = stmt.body.sub_byte_range();
+                    if (range && range->range_type == ebm::SubByteRangeType::expression && range->stream_type == ebm::StreamType::OUTPUT &&
+                        from_bytes_variable(ctx, *range) == get_id(*id)) {
+                        return true;
+                    }
+                }
+                return false;
+            }
+            if (auto cast = e->body.type_cast_desc(); cast && e->body.kind == ebm::ExpressionKind::TYPE_CAST) {
+                e = ctx.get(cast->source_expr);
+            }
+            else if (auto array = e->body.array_expr(); array && e->body.kind == ebm::ExpressionKind::ARRAY_SIZE) {
+                e = ctx.get(*array);
+            }
+            else {
+                return false;
+            }
+        }
+        return false;
+    }
+
+    // the expression reads the statement `id` (a field or a variable)
+    inline bool expression_mentions(auto&& ctx, ebm::ExpressionRef ref, std::uint64_t id, int depth = 0) {
+        auto e = ctx.get(ref);
+        if (!e || depth > 64) {
+            return false;
+        }
+        const auto& b = e->body;
+        if (auto i = b.id(); i && b.kind == ebm::ExpressionKind::IDENTIFIER) {
+            return get_id(*i) == id;
+        }
+        std::vector<ebm::ExpressionRef> children;
+        auto add = [&](auto p) {
+            if (p) {
+                children.push_back(*p);
+            }
+        };
+        add(b.left());
+        add(b.right());
+        add(b.operand());
+        add(b.base());
+        add(b.member());
+        add(b.index());
+        add(b.array_expr());
+        add(b.condition());
+        add(b.then());
+        add(b.else_());
+        if (auto cast = b.type_cast_desc()) {
+            children.push_back(cast->source_expr);
+        }
+        for (auto c : children) {
+            if (expression_mentions(ctx, c, id, depth + 1)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // the block enters a case of a union (an INIT_CHECK of a union, ebmgen), also in a block in it
+    inline bool enters_union_case(auto&& ctx, ebm::StatementRef ref, int depth = 0) {
+        auto stmt = ctx.get(ref);
+        if (!stmt || depth > 8) {
+            return false;
+        }
+        if (auto check = stmt->body.init_check()) {
+            return check->init_check_type == ebm::InitCheckType::union_init_encode || check->init_check_type == ebm::InitCheckType::union_init_decode;
+        }
+        if (auto block = stmt->body.block()) {
+            for (auto& item : block->container) {
+                if (enters_union_case(ctx, item, depth + 1)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    // Without the tags of the unions (--omit-union-tag), free, the getters and encode choose the case
+    // of a union by its condition. An encode that makes the length of the bytes of a field read from
+    // another field (`input = <bytes>`, ADR 0070) again would change the case of a condition that
+    // reads it: refused, with the field.
+    inline ebmgen::expected<void> check_from_bytes_without_union_tag(auto&& ctx) {
+        auto& statements = ctx.module().module().statements;
+        for (auto& stmt : statements) {
+            auto target = stmt.body.target();
+            auto value = stmt.body.value();
+            if (stmt.body.kind != ebm::StatementKind::ASSIGNMENT || !target || !value || !is_from_bytes_value(ctx, *value)) {
+                continue;
+            }
+            auto v = ctx.get(*value);
+            if (v && v->body.kind == ebm::ExpressionKind::IDENTIFIER) {
+                continue;  // data itself
+            }
+            auto t = ctx.get(*target);
+            if (t && t->body.kind == ebm::ExpressionKind::MEMBER_ACCESS && t->body.member()) {
+                t = ctx.get(*t->body.member());
+            }
+            auto id = t ? t->body.id() : nullptr;
+            if (!id) {
+                continue;
+            }
+            for (auto& other : statements) {
+                std::optional<ebm::ExpressionRef> cond;
+                // the `if` that chooses a case of a union (a match is lowered to such ifs)
+                if (auto s = other.body.if_statement(); s && (enters_union_case(ctx, s->then_block) || enters_union_case(ctx, s->else_block))) {
+                    cond = s->condition.cond;
+                }
+                if (cond && expression_mentions(ctx, *cond, get_id(*id))) {
+                    auto name = get_identifier_layer_str(ctx, from_weak(*id));
+                    return ebmgen::unexpect_error("{}: field {}: an encode makes it again from the bytes of a field read from them (`input = <bytes>`), and a condition reads it: "
+                                                  "without the tags of the unions (--omit-union-tag, config.c.omit_union_tag) a free function would choose the case of a union by the new value",
+                                                  ctx.visitor.program_name, name ? std::string(*name) : std::string("(no name)"));
+                }
+            }
+        }
+        return {};
+    }
+
 }  // namespace ebm2c

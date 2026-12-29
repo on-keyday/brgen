@@ -215,6 +215,29 @@ namespace brgen::nast::lowering {
         return nullref;
     }
 
+    Node<Expr> bytes_input(Context& c, Node<Field> f) {
+        auto& a = c.a;
+        auto args = f.ref(a)->arguments.ref(a);
+        if (!args) {
+            return nullref;
+        }
+        for (auto& arg : args->arguments) {
+            auto na = arg.as_any<NamedArgument>();
+            if (!na) {
+                continue;
+            }
+            auto name = strip_paren(a, na.ref(a)->name).as_any<SpecialLiteral>();
+            if (!name || name.ref(a)->kind != SpecialLiteralKind::input_) {
+                continue;
+            }
+            auto value = na.ref(a)->value;
+            if (value && !value.ref(a)->type.as_any<StreamType>()) {
+                return value;
+            }
+        }
+        return nullref;
+    }
+
     Node<Expr> subrange_length(Context& c, Node<Field> f) {
         auto value = subrange_value(c, f);
         return value ? value.ref(c.a)->type.as_any<StreamType>().ref(c.a)->length : Node<Expr>{};

@@ -37,6 +37,8 @@ DEFINE_STRING_FLAG(output_file, "", "output-file", "output binary file (encode r
 DEFINE_BOOL_FLAG(skip_encode, false, "skip-encode", "skip encode step after decode");
 DEFINE_BOOL_FLAG(dump_output, false, "dump-output", "dump encoded output as hex");
 DEFINE_STRING_FLAG(modify_fields, "", "modify-fields", "semicolon-separated field modifications applied after decode (e.g., header.version=2;ttl=64)", "FIELDS");
+DEFINE_INT_FLAG(encode_count, size_t, 1, "encode-count", "encode the same object N times (each output is written and dumped)", "N");
+DEFINE_STRING_FLAG(print_fields, "", "print-fields", "semicolon-separated fields printed after each encode, also a failed one (an integer in decimal, an array or a vector in hex)", "FIELDS");
 DEFINE_STRING_FLAG(modify_json, "", "modify-json", "JSON file with field modifications ({\"field.path\": integer_value, ...})", "FILE");
 DEFINE_BOOL_FLAG(skip_write_size_check, false, "skip-write-size-check", "skip dynamic-size validation in WRITE_BYTES (suppress size mismatch errors)");
 DEFINE_BOOL_FLAG(skip_variant_check, false, "skip-variant-check", "skip active-variant validation when navigating STRUCT_UNION fields by index");

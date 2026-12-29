@@ -38,6 +38,34 @@ DEFINE_VISITOR(Statement_SUB_BYTE_RANGE) {
         w.writeln("let mut ", off, "_base: usize = 0;");
         w.writeln("let ", off, ": &mut usize = &mut ", off, "_base;");
     };
+    // `x :T(input = data)` (ADR 0070). decode reads x from the bytes of data, from a new position 0; encode
+    // writes x to bytes of its own, and they become data. That x takes all of data is checked by the
+    // statements that ebmgen puts in io_statement.
+    if (range.range_type == ebm::SubByteRangeType::expression) {
+        MAYBE(bytes_ref, range.expression());
+        MAYBE(bytes, ctx.visit(bytes_ref));
+        MAYBE(do_io, ctx.visit(range.io_statement));
+        if (range.stream_type == ebm::StreamType::INPUT) {
+            const std::string place = bytes.to_string();
+            if (place.contains('(')) {
+                // data is reached through a call (the arm of a union): a borrow of it would hold the
+                // whole union, and x can be in the same arm
+                w.writeln("let ", io, "_copy: Vec<u8> = ", place, ".to_vec();");
+                w.writeln("let ", io, ": &[u8] = &", io, "_copy;");
+            }
+            else {
+                w.writeln("let ", io, ": &[u8] = &", place, "[..];");
+            }
+            begin_window();
+            w.write(do_io.to_writer());
+        }
+        else {
+            w.writeln("let mut ", io, ": Vec<u8> = Vec::new();");
+            w.write(do_io.to_writer());
+            w.writeln(bytes.to_writer(), " = ", io, ";");
+        }
+        return w;
+    }
     if (range.range_type == ebm::SubByteRangeType::seek_bytes && range.stream_type == ebm::StreamType::INPUT) {
         MAYBE(offset, range.offset());
         MAYBE(offset_str, ctx.visit(offset));

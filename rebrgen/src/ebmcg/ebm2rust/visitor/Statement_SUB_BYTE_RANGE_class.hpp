@@ -30,6 +30,54 @@
 #include "../codegen.hpp"
 #include "whole_input.hpp"
 DEFINE_VISITOR(Statement_SUB_BYTE_RANGE) {
+    // `x :T(input = data)` (ADR 0070)
+    if (ctx.sub_byte_range.range_type == ebm::SubByteRangeType::expression) {
+        const auto io = std::string(ctx.identifier(ctx.sub_byte_range.io_ref));
+        MAYBE(bytes_ref, ctx.sub_byte_range.expression());
+        MAYBE(bytes, ctx.visit(bytes_ref));
+        MAYBE(do_io, ctx.visit(ctx.sub_byte_range.io_statement));
+        CodeWriter w;
+        const bool input = ctx.sub_byte_range.stream_type == ebm::StreamType::INPUT;
+        if (input && ctx.config().in_direct_decode) {
+            // the fields of x may borrow from the input for its whole life: the bytes of data
+            // were borrowed from it in the same way
+            const std::string off = ebm2rust::offset_var(io);
+            if (auto kind = ctx.get_field<"body.type.body.kind">(bytes_ref); kind && *kind == ebm::TypeKind::ARRAY) {
+                // an array of a fixed size is a copy of its own: what x reads from it lives as
+                // long as this function
+                w.writeln("let ", io, "_copy = ", bytes.to_writer(), ";");
+                w.writeln("let ", io, ": &[u8] = &", io, "_copy[..];");
+            }
+            else {
+                w.writeln("let ", io, ": &'a [u8] = match &", bytes.to_writer(), " {");
+                w.indent_writeln("std::borrow::Cow::Borrowed(b) => *b,");
+                w.indent_writeln("std::borrow::Cow::Owned(_) => return Err(Error::DecodeError(\"", io, "\", std::io::Error::new(std::io::ErrorKind::InvalidData, \"input = bytes: the bytes are not borrowed from the input\"))),");
+                w.writeln("};");
+            }
+            w.writeln("let mut ", off, "_base: usize = 0;");
+            w.writeln("let ", off, ": &mut usize = &mut ", off, "_base;");
+            w.write(do_io.to_writer());
+            return w;
+        }
+        if (!ctx.flags().use_async) {
+            ctx.config().imports.insert(input ? "use std::io::Read as _;" : "use std::io::Write as _;");
+        }
+        if (input) {
+            w.writeln("let mut ", io, " = std::io::Cursor::new((", bytes.to_writer(), ").to_vec());");
+            w.write(do_io.to_writer());
+        }
+        else {
+            w.writeln("let mut ", io, " = std::io::Cursor::new(Vec::new());");
+            w.write(do_io.to_writer());
+            // a Vec, or a Cow with --zero-copy
+            w.writeln(bytes.to_writer(), " = ", io, ".into_inner().into();");
+        }
+        auto& flags = ctx.config().function_markers[get_id(ctx.config().current_function)];
+        if (input && has_flag(flags, ebm2rust::FunctionFlags::HasFillBuf)) {
+            ctx.config().imports.insert(ctx.flags().use_async ? "use tokio::io::AsyncBufReadExt;" : "use std::io::BufRead;");
+        }
+        return w;
+    }
     if (ctx.sub_byte_range.range_type == ebm::SubByteRangeType::seek_bytes && ctx.sub_byte_range.stream_type == ebm::StreamType::INPUT) {
         const auto io = std::string(ctx.identifier(ctx.sub_byte_range.io_ref));
         const bool direct = ctx.config().in_direct_decode;

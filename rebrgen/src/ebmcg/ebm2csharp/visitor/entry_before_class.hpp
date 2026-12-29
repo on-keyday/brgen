@@ -1056,6 +1056,29 @@ DEFINE_VISITOR(entry_before) {
         w.writeln("}");
         return w;
     };
+    // `x :T(input = data)` (ADR 0070)
+    config.sub_byte_range_bytes_wrapper = [](Context_Statement_SUB_BYTE_RANGE& sctx, std::string io_, Result bytes, Result inner) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        CodeWriter w;
+        w.writeln("{");
+        {
+            auto s = w.indent_scope();
+            if (sctx.sub_byte_range.stream_type == ebm::StreamType::INPUT) {
+                w.writeln("BgnInput ", io_, " = new BgnInput(", bytes.to_writer(), ");");
+                w.write(inner.to_writer());
+            }
+            else {
+                w.writeln("BgnOutput ", io_, " = new BgnOutput();");
+                w.write(inner.to_writer());
+                w.writeln("byte[] _sub_out = new byte[", io_, ".offset];");
+                w.writeln("System.Array.Copy(", io_, ".buf, _sub_out, ", io_, ".offset);");
+                w.writeln(bytes.to_writer(), " = _sub_out;");
+            }
+        }
+        w.writeln("}");
+        return w;
+    };
+
     config.sub_byte_range_wrapper = [](Context_Statement_SUB_BYTE_RANGE& sctx, std::string io_, std::string parent_io_, Result length_str, Result inner, bool track_offset) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         CodeWriter w;
@@ -1223,6 +1246,9 @@ DEFINE_VISITOR(entry_before) {
         }
         return pass;
     };
+
+    // IS_PRESENT: a getter gives a null value when the property is not there
+    config.getter_presence_test = " != null";
 
     // Union init checks: `is` test against the expected arm class.
     config.init_check_visitor = [](Context_Statement_INIT_CHECK& ictx) -> expected<Result> {

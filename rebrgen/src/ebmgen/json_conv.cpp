@@ -4034,6 +4034,10 @@ namespace ebm {
                 obj = ExpressionKind::RANGE_EQUAL;
                 return true;
             }
+            if (s == "IS_PRESENT") {
+                obj = ExpressionKind::IS_PRESENT;
+                return true;
+            }
             return false;
         }
         return false;

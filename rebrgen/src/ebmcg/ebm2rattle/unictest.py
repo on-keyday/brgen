@@ -26,14 +26,14 @@ MAIN_RS = (pathlib.Path(__file__).parent / "test_main.rs").read_text(encoding="u
 ACCESSOR_BRANCH = """
     if args.iter().any(|a| a == "--accessor") {
         let hex = |e: Result<Vec<u8>, test_runner::Error>| e.map(|v| accessor_check::hex(&v)).map_err(|e| format!("{:?}", e));
-        let decoded = decode(&data);
-        let expected = decoded.as_ref().ok().and_then(|a| a.encode_to_vec().ok());
+        let mut decoded = decode(&data);
+        let expected = decoded.as_mut().ok().and_then(|a| a.encode_to_vec().ok());
         let (Ok(mut a), Some(expected)) = (decoded, expected) else {
             accessor_check::print_status("skipped", "decode -> encode failed");
             return;
         };
         let mut r = accessor_check::R::default();
-        let b = accessor_check::copy_ENTRY_ID(&a, &mut r);
+        let mut b = accessor_check::copy_ENTRY_ID(&a, &mut r);
         let got = hex(b.encode_to_vec());
         accessor_check::print(&r, &accessor_check::hex(&expected), &got.clone().unwrap_or_default(), got.err());
         // the calls of the input (unictest_accessor.write_calls_file): `name arg...` per line
@@ -48,7 +48,11 @@ ACCESSOR_BRANCH = """
                 let after = hex(a.encode_to_vec());
                 let mut fields = vec![format!("\\"before\\":{}", accessor_check::json_str(&before.unwrap_or_default()))];
                 match (&returned, &after) {
-                    (Err(e), _) | (_, Err(e)) => fields.push(format!("\\"error\\":{}", accessor_check::json_str(e))),
+                    (Err(e), _) => fields.push(format!("\\"error\\":{}", accessor_check::json_str(e))),
+                    (Ok(v), Err(e)) => {
+                        fields.push(format!("\\"returned\\":{}", accessor_check::json_str(v)));
+                        fields.push(format!("\\"encode_error\\":{}", accessor_check::json_str(e)));
+                    }
                     (Ok(v), Ok(h)) => {
                         fields.push(format!("\\"returned\\":{}", accessor_check::json_str(v)));
                         fields.push(format!("\\"encoded\\":{}", accessor_check::json_str(h)));
@@ -167,35 +171,10 @@ def main():
         unictest_report.fail("run", f"panic (exit {wrong.returncode}) on the wrong input `{names[-1]}`: {reason}", code=1)
 
     if proc.returncode == 0:
-        run_accessor_check(skip, project, executable, input_file, output_file)
+        unictest_accessor.run_check(proc.returncode, skip, project / "accessor_compile_error.txt",
+                                    [executable, input_file, output_file + ".accessor"], output_file, r"\s*error(\[E\d+\])?:")
         return
     unictest_report.fail("decode", proc.stderr, code=proc.returncode)
-
-
-def run_accessor_check(skip, project, executable, input_file, output_file):
-    """The accessor check, in a process of its own; its result does not change the exit code."""
-    if os.environ.get("UNICTEST_ACCESSOR", "1") == "0":
-        return
-    if skip is not None:
-        print(f"UNICTEST_ACCESSOR: skipped: {skip} | copied=0 absent=0 skipped=-", flush=True)
-        return
-    compile_error = project / "accessor_compile_error.txt"
-    if compile_error.exists():
-        errors = [ln.strip() for ln in compile_error.read_text(encoding="utf-8").splitlines() if re.match(r"\s*error(\[E\d+\])?:", ln)]
-        print(f"UNICTEST_ACCESSOR: fail: compile: {errors[0] if errors else 'unknown'} | copied=0 absent=0 skipped=-", flush=True)
-        return
-    command = [executable, input_file, output_file + ".accessor", "--accessor"]
-    calls = unictest_accessor.find_calls(os.environ["UNICTEST_ORIGINAL_WORK_DIR"], os.environ["UNICTEST_INPUT_NAME"])
-    if calls:
-        calls_file = output_file + ".calls"
-        unictest_accessor.write_calls_file(calls, calls_file)
-        command += ["--calls", calls_file]
-    proc = subprocess.run(command, capture_output=True, text=True)
-    line = unictest_accessor.report_from_output(proc.stdout or "", calls)
-    if line is None:
-        reason = unictest_report.pick_line(proc.stderr or proc.stdout) or "no result"
-        line = f"UNICTEST_ACCESSOR: fail: the accessor run stopped (exit {proc.returncode}): {reason} | copied=0 absent=0 skipped=-"
-    print(line, flush=True)
 
 
 if __name__ == "__main__":

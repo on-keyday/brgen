@@ -351,6 +351,9 @@ DEFINE_VISITOR(entry_before) {
         return Result(name);
     };
 
+    // IS_PRESENT: a getter gives a null value when the property is not there
+    config.getter_presence_test = " != nil";
+
     // Init check: Ruby `is_a?` for union/variant type guards.
     config.init_check_visitor = [](Context_Statement_INIT_CHECK& ctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
@@ -711,6 +714,21 @@ end
         w.writeln("runtime_state.offset = ", io_, "_offset");
         w.write(do_io.to_writer());
         w.writeln("runtime_state.offset = ", io_, "_start");
+        return w;
+    };
+    // `x :T(input = data)` (ADR 0070). data is an Array of Integer.
+    config.sub_byte_range_bytes_wrapper = [](Context_Statement_SUB_BYTE_RANGE& ctx, std::string io_, Result bytes, Result do_io) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        CodeWriter w;
+        if (ctx.sub_byte_range.stream_type == ebm::StreamType::INPUT) {
+            w.writeln(io_, " = StringIO.new(", bytes.to_writer(), ".pack(\"C*\"))");
+            w.write(do_io.to_writer());
+        }
+        else {
+            w.writeln(io_, " = StringIO.new");
+            w.write(do_io.to_writer());
+            w.writeln(bytes.to_writer(), " = ", io_, ".string.bytes");
+        }
         return w;
     };
     config.sub_byte_range_wrapper = [](Context_Statement_SUB_BYTE_RANGE& ctx, std::string io_, std::string parent_io_, Result length_str, Result do_io, bool track_offset) -> expected<Result> {

@@ -721,6 +721,8 @@ DEFINE_VISITOR(entry_before) {
         return CODELINE("throw BgnException(", kotlin_string_literal(literal.body.data), ")");
     };
 
+    // IS_PRESENT: a getter gives a null value when the property is not there
+    config.getter_presence_test = " != null";
     config.init_check_visitor = [](Context_Statement_INIT_CHECK& ctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         if (ctx.init_check.init_check_type == ebm::InitCheckType::field_init_encode ||
@@ -955,6 +957,9 @@ DEFINE_VISITOR(entry_before) {
             }
             std::string call = params.params.empty() ? std::format("{}.{}", base, accessor_name(mctx, from_weak(getter.parent_format), std::string(name))) : std::format("{}.{}({})", base, name, params.state_args);
             MAYBE(v, kotlin_to_value(mctx, getter.return_type, call));
+            if (mctx.config().getter_as_option == get_id(mctx.item_id)) {
+                return Result(v);
+            }
             MAYBE(v2, kotlin_to_value_of(mctx, getter.return_type, mctx.type, v));
             return Result(v2);
         };

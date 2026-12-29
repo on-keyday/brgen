@@ -1072,6 +1072,9 @@ DEFINE_VISITOR(entry_before) {
         return w;
     };
 
+    // IS_PRESENT: a getter gives a null value when the property is not there
+    config.getter_presence_test = " != null";
+
     // Union-init discriminator handling: in TS POJO style, union variants are
     // discriminated by presence-of-field. Emit a runtime check + reset on
     // mismatch (for encode/decode init), or `return null` (for getters).
@@ -1528,6 +1531,44 @@ DEFINE_VISITOR(entry_before) {
                 w.writeln("}");
                 w.writeln("new Uint8Array(", parent_io_, ".view.buffer, ", parent_io_, ".view.byteOffset + ", parent_io_, ".offset, _sub_len).set(new Uint8Array(_sub_buf));");
                 w.writeln(parent_io_, ".offset += _sub_len;");
+            }
+        }
+        w.writeln("}");
+        return w;
+    };
+
+    // `x :T(input = data)` (ADR 0070)
+    config.sub_byte_range_bytes_wrapper = [](Context_Statement_SUB_BYTE_RANGE& sctx, std::string io_, Result bytes, Result inner) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        CodeWriter w;
+        w.writeln("{");
+        {
+            auto s = w.indent_scope();
+            if (sctx.sub_byte_range.stream_type == ebm::StreamType::INPUT) {
+                w.writeln("const _sub_src = ", bytes.to_writer(), ";");
+                w.writeln("const ", io_, " = { view: new DataView(_sub_src.buffer, _sub_src.byteOffset, _sub_src.byteLength), offset: 0 };");
+                w.write(inner.to_writer());
+            }
+            else {
+                // the length of x is known only after it is written: a DataView out of its end
+                // throws RangeError, and the write is tried again with twice the room
+                w.writeln("for (let _sub_size = 16; ; _sub_size *= 2) {");
+                {
+                    auto s2 = w.indent_scope();
+                    w.writeln("const ", io_, " = { view: new DataView(new ArrayBuffer(_sub_size)), offset: 0 };");
+                    w.writeln("try {");
+                    {
+                        auto s3 = w.indent_scope();
+                        w.write(inner.to_writer());
+                    }
+                    w.writeln("} catch (e) {");
+                    w.indent_writeln("if (e instanceof RangeError && _sub_size < (1 << 30)) continue;");
+                    w.indent_writeln("throw e;");
+                    w.writeln("}");
+                    w.writeln(bytes.to_writer(), " = new Uint8Array(", io_, ".view.buffer.slice(0, ", io_, ".offset));");
+                    w.writeln("break;");
+                }
+                w.writeln("}");
             }
         }
         w.writeln("}");

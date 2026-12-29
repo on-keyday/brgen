@@ -17081,7 +17081,15 @@
         "format_name": "FailLoop",
         "source": "$WORK_DIR/src/test/failing_function.bgn",
         "failure_case": false,
-        "hex": true
+        "hex": true,
+        "calls": [
+            {
+                "call": "check",
+                "args": [],
+                "returns": 22,
+                "expect": "unchanged"
+            }
+        ]
     },
     {
         "name": "failing_function_loop_other",
@@ -17129,7 +17137,27 @@
         "format_name": "FailMethod",
         "source": "$WORK_DIR/src/test/failing_function.bgn",
         "failure_case": false,
-        "hex": true
+        "hex": true,
+        "calls": [
+            {
+                "call": "get",
+                "args": [],
+                "returns": 18
+            },
+            {
+                "call": "put_a",
+                "args": [
+                    10
+                ],
+                "expect": "not encodable"
+            },
+            {
+                "call": "get",
+                "args": [],
+                "returns": "error",
+                "expect": "not encodable"
+            }
+        ]
     },
     {
         "name": "failing_function_method_fails",
@@ -17813,6 +17841,348 @@
         "format_name": "ListOfArraysName",
         "source": "$WORK_DIR/src/test/list_of_arrays.bgn",
         "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "union_member_unset_member",
+        "binary": "$WORK_DIR/test/binary_data/union_member_unset/member.dat",
+        "format_name": "UnsetMember",
+        "source": "$WORK_DIR/src/test/union_member_unset.bgn",
+        "failure_case": false,
+        "hex": true,
+        "calls": [
+            {
+                "call": "put_kind",
+                "args": [
+                    2
+                ],
+                "expect": "not encodable"
+            },
+            {
+                "set_array": "data",
+                "bytes": "010203",
+                "returns": false,
+                "expect": "not encodable"
+            },
+            {
+                "call": "put_kind",
+                "args": [
+                    3
+                ],
+                "expect": "not encodable"
+            },
+            {
+                "set_array": "data",
+                "bytes": "010203",
+                "returns": false,
+                "expect": "not encodable"
+            },
+            {
+                "call": "put_kind",
+                "args": [
+                    1
+                ],
+                "expect_hex": "010a01ff"
+            },
+            {
+                "set_array": "data",
+                "bytes": "010203",
+                "returns": true,
+                "expect_hex": "010a03010203"
+            }
+        ]
+    },
+    {
+        "name": "union_member_unset_member_second",
+        "binary": "$WORK_DIR/test/binary_data/union_member_unset/member_second.dat",
+        "format_name": "UnsetMember",
+        "source": "$WORK_DIR/src/test/union_member_unset.bgn",
+        "failure_case": false,
+        "hex": true,
+        "calls": [
+            {
+                "call": "put_kind",
+                "args": [
+                    1
+                ],
+                "expect": "not encodable"
+            },
+            {
+                "set_array": "data",
+                "bytes": "010203",
+                "returns": false,
+                "expect": "not encodable"
+            },
+            {
+                "call": "put_kind",
+                "args": [
+                    2
+                ],
+                "expect_hex": "02bb0a01ff"
+            },
+            {
+                "set_array": "data",
+                "bytes": "010203",
+                "returns": true,
+                "expect_hex": "02bb0a03010203"
+            }
+        ]
+    },
+    {
+        "name": "union_member_unset_deep",
+        "binary": "$WORK_DIR/test/binary_data/union_member_unset/deep.dat",
+        "format_name": "UnsetInDeep",
+        "source": "$WORK_DIR/src/test/union_member_unset.bgn",
+        "failure_case": false,
+        "hex": true,
+        "calls": [
+            {
+                "call": "put_kind",
+                "args": [
+                    2
+                ],
+                "expect": "not encodable"
+            },
+            {
+                "set_array": "data",
+                "bytes": "010203",
+                "returns": false,
+                "expect": "not encodable"
+            },
+            {
+                "call": "put_kind",
+                "args": [
+                    3
+                ],
+                "expect": "not encodable"
+            },
+            {
+                "set_array": "data",
+                "bytes": "010203",
+                "returns": false,
+                "expect": "not encodable"
+            },
+            {
+                "call": "put_kind",
+                "args": [
+                    1
+                ],
+                "expect_hex": "0102bb0a01ff"
+            },
+            {
+                "set_array": "data",
+                "bytes": "010203",
+                "returns": true,
+                "expect_hex": "0102bb0a03010203"
+            }
+        ]
+    },
+    {
+        "name": "union_member_unset_struct",
+        "binary": "$WORK_DIR/test/binary_data/union_member_unset/struct.dat",
+        "format_name": "UnsetInStruct",
+        "source": "$WORK_DIR/src/test/union_member_unset.bgn",
+        "failure_case": false,
+        "hex": true,
+        "calls": [
+            {
+                "call": "put_k",
+                "args": [
+                    2
+                ],
+                "expect": "not encodable"
+            },
+            {
+                "set_array": "data",
+                "bytes": "010203",
+                "returns": false,
+                "expect": "not encodable"
+            },
+            {
+                "call": "put_k",
+                "args": [
+                    1
+                ],
+                "expect_hex": "010a01ff"
+            },
+            {
+                "set_array": "data",
+                "bytes": "010203",
+                "returns": true,
+                "expect_hex": "010a03010203"
+            }
+        ]
+    },
+    {
+        "name": "union_member_unset_chain",
+        "binary": "$WORK_DIR/test/binary_data/union_member_unset/chain.dat",
+        "format_name": "UnsetInChain",
+        "source": "$WORK_DIR/src/test/union_member_unset.bgn",
+        "failure_case": false,
+        "hex": true,
+        "calls": [
+            {
+                "call": "put_more",
+                "args": [
+                    2
+                ],
+                "expect": "not encodable"
+            },
+            {
+                "set_array": "data",
+                "bytes": "010203",
+                "returns": false,
+                "expect": "not encodable"
+            },
+            {
+                "call": "put_more",
+                "args": [
+                    1
+                ],
+                "expect_hex": "05010100ff"
+            },
+            {
+                "set_array": "data",
+                "bytes": "010203",
+                "returns": true,
+                "expect_hex": "05010300010203"
+            }
+        ]
+    },
+    {
+        "name": "input_from_bytes_exact",
+        "binary": "$WORK_DIR/test/binary_data/input_from_bytes/exact.dat",
+        "format_name": "FromBytes",
+        "source": "$WORK_DIR/src/test/input_from_bytes.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "input_from_bytes_extra",
+        "binary": "$WORK_DIR/test/binary_data/input_from_bytes/extra.dat",
+        "format_name": "FromBytes",
+        "source": "$WORK_DIR/src/test/input_from_bytes.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "input_from_bytes_short",
+        "binary": "$WORK_DIR/test/binary_data/input_from_bytes/short.dat",
+        "format_name": "FromBytes",
+        "source": "$WORK_DIR/src/test/input_from_bytes.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "input_from_bytes_zero",
+        "binary": "$WORK_DIR/test/binary_data/input_from_bytes/zero.dat",
+        "format_name": "FromBytes",
+        "source": "$WORK_DIR/src/test/input_from_bytes.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "input_from_bytes_no_bytes_empty",
+        "binary": "$WORK_DIR/test/binary_data/input_from_bytes/no_bytes_empty.dat",
+        "format_name": "FromNoBytes",
+        "source": "$WORK_DIR/src/test/input_from_bytes.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "input_from_bytes_no_bytes_some",
+        "binary": "$WORK_DIR/test/binary_data/input_from_bytes/no_bytes_some.dat",
+        "format_name": "FromNoBytes",
+        "source": "$WORK_DIR/src/test/input_from_bytes.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "input_from_bytes_nested",
+        "binary": "$WORK_DIR/test/binary_data/input_from_bytes/nested.dat",
+        "format_name": "FromNested",
+        "source": "$WORK_DIR/src/test/input_from_bytes.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "input_from_bytes_nested_extra",
+        "binary": "$WORK_DIR/test/binary_data/input_from_bytes/nested_extra.dat",
+        "format_name": "FromNested",
+        "source": "$WORK_DIR/src/test/input_from_bytes.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "input_from_bytes_nested_empty_inner",
+        "binary": "$WORK_DIR/test/binary_data/input_from_bytes/nested_empty_inner.dat",
+        "format_name": "FromNested",
+        "source": "$WORK_DIR/src/test/input_from_bytes.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "input_from_bytes_rest",
+        "binary": "$WORK_DIR/test/binary_data/input_from_bytes/rest.dat",
+        "format_name": "FromRest",
+        "source": "$WORK_DIR/src/test/input_from_bytes.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "input_from_bytes_rest_short",
+        "binary": "$WORK_DIR/test/binary_data/input_from_bytes/rest_short.dat",
+        "format_name": "FromRest",
+        "source": "$WORK_DIR/src/test/input_from_bytes.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "input_from_bytes_fixed",
+        "binary": "$WORK_DIR/test/binary_data/input_from_bytes/fixed.dat",
+        "format_name": "FromFixed",
+        "source": "$WORK_DIR/src/test/input_from_bytes.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "input_from_bytes_branch",
+        "binary": "$WORK_DIR/test/binary_data/input_from_bytes/branch.dat",
+        "format_name": "FromBranch",
+        "source": "$WORK_DIR/src/test/input_from_bytes.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "input_from_bytes_branch_other",
+        "binary": "$WORK_DIR/test/binary_data/input_from_bytes/branch_other.dat",
+        "format_name": "FromBranch",
+        "source": "$WORK_DIR/src/test/input_from_bytes.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "input_from_bytes_holder",
+        "binary": "$WORK_DIR/test/binary_data/input_from_bytes/holder.dat",
+        "format_name": "Holder",
+        "source": "$WORK_DIR/src/test/input_from_bytes.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "input_from_bytes_expr_len",
+        "binary": "$WORK_DIR/test/binary_data/input_from_bytes/expr_len.dat",
+        "format_name": "FromExprLen",
+        "source": "$WORK_DIR/src/test/input_from_bytes.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "input_from_bytes_expr_len_short",
+        "binary": "$WORK_DIR/test/binary_data/input_from_bytes/expr_len_short.dat",
+        "format_name": "FromExprLen",
+        "source": "$WORK_DIR/src/test/input_from_bytes.bgn",
+        "failure_case": true,
         "hex": true
     }
 ]

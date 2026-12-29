@@ -81,7 +81,7 @@ def main():
 #endif
 
 #ifdef HAVE_ACCESSOR_CHECK
-static std::string encode_hex(const {TEST_TARGET_FORMAT}& obj, size_t size, std::string& error) {{
+static std::string encode_hex({TEST_TARGET_FORMAT}& obj, size_t size, std::string& error) {{
     std::vector<std::uint8_t> buffer(size);
     ::futils::binary::writer w{{::futils::view::wvec(buffer.data(), buffer.size())}};
     if (auto err = obj.encode(w)) {{
@@ -141,7 +141,7 @@ static int accessor_main(const std::vector<std::uint8_t>& input, int argc, char*
                 fields += ",\\"error\\":" + accessor_check::json_str(returned);
             }}
             else if (!after_error.empty()) {{
-                fields += ",\\"error\\":" + accessor_check::json_str(after_error);
+                fields += ",\\"returned\\":" + accessor_check::json_str(returned) + ",\\"encode_error\\":" + accessor_check::json_str(after_error);
             }}
             else {{
                 fields += ",\\"returned\\":" + accessor_check::json_str(returned) + ",\\"encoded\\":" + accessor_check::json_str(after);

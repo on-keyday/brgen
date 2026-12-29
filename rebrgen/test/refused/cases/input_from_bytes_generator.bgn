@@ -1,0 +1,7 @@
+# These generators do not write a field read from the bytes of another field (ADR 0070) yet,
+# and stop rather than leave it out.
+input.endian = config.endian.big
+format A:
+    n :u8
+    data :[n]u8
+    x :u16(input = data)

@@ -29,6 +29,45 @@
 #include "../codegen.hpp"
 DEFINE_VISITOR(Statement_SUB_BYTE_RANGE) {
     using namespace CODEGEN_NAMESPACE;
+    if (ctx.sub_byte_range.range_type == ebm::SubByteRangeType::expression) {
+        if (!ctx.config().sub_byte_range_bytes_wrapper && ctx.config().sub_byte_range_spelling) {
+            // the reader is made from the bytes; the bytes are what the writer holds
+            const auto& sp = *ctx.config().sub_byte_range_spelling;
+            auto io_ = std::string(ctx.identifier(ctx.sub_byte_range.io_ref));
+            MAYBE(bytes, ctx.sub_byte_range.expression());
+            MAYBE(bytes_str, ctx.visit(bytes));
+            MAYBE(do_io, ctx.visit(ctx.sub_byte_range.io_statement));
+            const bool has_block = !sp.block_begin.empty();
+            CodeWriter w;
+            if (has_block) {
+                w.writeln(sp.block_begin);
+            }
+            {
+                auto scope = has_block ? std::optional(w.indent_scope()) : std::nullopt;
+                if (ctx.sub_byte_range.stream_type == ebm::StreamType::INPUT) {
+                    w.writeln(sp.local_decl, io_, " = ", sp.reader_begin, bytes_str.to_writer(), ")", sp.statement_end);
+                    w.write(do_io.to_writer());
+                }
+                else {
+                    w.writeln(sp.local_decl, io_, " = ", sp.writer_new, sp.statement_end);
+                    w.write(do_io.to_writer());
+                    w.writeln(bytes_str.to_writer(), " = ", io_, sp.bytes, sp.statement_end);
+                }
+            }
+            if (has_block) {
+                w.writeln(sp.block_end);
+            }
+            return w;
+        }
+        if (!ctx.config().sub_byte_range_bytes_wrapper) {
+            return unexpect_error("{}: field {}: `input = <bytes>` (a field read from the bytes of another field) is not supported yet",
+                                  ctx.visitor.program_name, subrange_field_name(ctx, ctx.sub_byte_range));
+        }
+        MAYBE(bytes, ctx.sub_byte_range.expression());
+        MAYBE(bytes_str, ctx.visit(bytes));
+        MAYBE(do_io, ctx.visit(ctx.sub_byte_range.io_statement));
+        return ctx.config().sub_byte_range_bytes_wrapper(ctx, std::string(ctx.identifier(ctx.sub_byte_range.io_ref)), std::move(bytes_str), std::move(do_io));
+    }
     if (ctx.config().sub_byte_range_at_offset_wrapper && ctx.sub_byte_range.range_type == ebm::SubByteRangeType::seek_bytes &&
         ctx.sub_byte_range.stream_type == ebm::StreamType::INPUT) {
         MAYBE(offset, ctx.sub_byte_range.offset());

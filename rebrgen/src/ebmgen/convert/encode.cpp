@@ -44,23 +44,16 @@ namespace ebmgen {
             return {};
         }
         const auto _suppress = ctx.state().suppress_guards();
-        EBMU_BOOL_TYPE(bool_type);
-        ebm::ExpressionRef all;
+        std::vector<ebm::ExpressionRef> conditions;
         for (auto& m : members) {
             auto available = std::make_shared<ast::Available>();
             available->loc = m->loc;
             available->target = m;
             available->expr_type = std::make_shared<ast::BoolType>(m->loc);
             EBMA_CONVERT_EXPRESSION(cond, available);
-            if (is_nil(all)) {
-                all = cond;
-            }
-            else {
-                EBM_BINARY_OP(both, ebm::BinaryOp::logical_and, bool_type, all, cond);
-                all = both;
-            }
+            conditions.push_back(cond);
         }
-        ctx.state().set_length_availability(field, all);
+        ctx.state().set_length_availability(field, std::move(conditions));
         return {};
     }
 

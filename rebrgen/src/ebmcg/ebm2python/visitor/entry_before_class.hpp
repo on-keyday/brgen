@@ -231,6 +231,8 @@ DEFINE_VISITOR(entry_before) {
     // Errors are exceptions: never materialize `if (IS_ERROR(x))` guards.
     config.skip_is_error_if_statement = true;
 
+    // IS_PRESENT: a getter gives a null value when the property is not there
+    config.getter_presence_test = " is not None";
     config.init_check_visitor = [](Context_Statement_INIT_CHECK& ctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         if (ctx.init_check.init_check_type == ebm::InitCheckType::field_init_encode ||
@@ -523,6 +525,22 @@ def _bgn_read_at(whole, offset, size=None):
         if (ctx.sub_byte_range.stream_type == ebm::StreamType::OUTPUT) {
             w.writeln("assert ", length_str.to_writer(), " == builtins.len(", io_, ".getvalue())");
             w.writeln(parent_io_, ".write(", io_, ".getvalue())");
+        }
+        return w;
+    };
+
+    // `x :T(input = data)` (ADR 0070)
+    config.sub_byte_range_bytes_wrapper = [](Context_Statement_SUB_BYTE_RANGE& ctx, std::string io_, Result bytes, Result do_io) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        CodeWriter w;
+        if (ctx.sub_byte_range.stream_type == ebm::StreamType::INPUT) {
+            w.writeln(io_, " = io.BytesIO(builtins.bytes(", bytes.to_writer(), "))");
+            w.write(do_io.to_writer());
+        }
+        else {
+            w.writeln(io_, " = io.BytesIO()");
+            w.write(do_io.to_writer());
+            w.writeln(bytes.to_writer(), " = bytearray(", io_, ".getvalue())");
         }
         return w;
     };

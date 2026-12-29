@@ -95,9 +95,98 @@ namespace ebmcodegen {
             return first;
         }
 
+        // What a condition names: the statements of the identifiers in it, also in the first value of a
+        // local variable it reads
+        inline void accessor_names_in(auto&& ctx, ebm::ExpressionRef ref, std::unordered_set<std::uint64_t>& names, std::unordered_set<std::uint64_t>& seen) {
+            if (is_nil(ref) || !seen.insert(get_id(ref)).second) {
+                return;
+            }
+            auto expr = ctx.get(ref);
+            if (!expr) {
+                return;
+            }
+            if (auto id = expr->body.id(); id && expr->body.kind == ebm::ExpressionKind::IDENTIFIER) {
+                names.insert(get_id(*id));
+                if (auto variable = ctx.template get_field<"var_decl">(from_weak(*id))) {
+                    accessor_names_in(ctx, variable->initial_value, names, seen);
+                }
+                return;
+            }
+            using ebmgen::is_container;  // for the macro below
+            expr->body.visit([&](auto&& visitor, const char* name, auto&& value) -> void {
+                using T = std::decay_t<decltype(value)>;
+                if constexpr (std::is_same_v<T, ebm::ExpressionRef>) {
+                    accessor_names_in(ctx, value, names, seen);
+                }
+                else if constexpr (std::is_same_v<T, ebm::LoweredExpressionRef>) {
+                    accessor_names_in(ctx, value.id, names, seen);
+                }
+                else
+                    VISITOR_RECURSE_CONTAINER(visitor, name, value)
+                else VISITOR_RECURSE(visitor, name, value)
+            });
+        }
+
+        // The fields and properties a property stands for, and what the conditions of its setter name
+        inline void accessor_parts_of(auto&& ctx, ebm::StatementRef ref, std::unordered_set<std::uint64_t>& parts, std::unordered_set<std::uint64_t>& names, std::unordered_set<std::uint64_t>& seen) {
+            if (is_nil(ref) || !parts.insert(get_id(ref)).second) {
+                return;
+            }
+            auto property = ctx.template get_field<"property_decl">(ref);
+            if (!property) {
+                return;
+            }
+            accessor_names_in(ctx, property->setter_condition, names, seen);
+            for (auto& member_ref : property->members.container) {
+                if (auto member = ctx.template get_field<"property_member_decl">(member_ref)) {
+                    accessor_names_in(ctx, member->setter_condition, names, seen);
+                    accessor_parts_of(ctx, member->field, parts, names, seen);
+                }
+            }
+        }
+
+        // The properties in an order in which each can be set: in the order of their fields, but one
+        // that a condition of another names goes before that one. A property that is in several arms
+        // has the place of the first of them, and the condition of a later arm can name a field that
+        // is written after that place.
+        std::vector<ebm::StatementRef> accessor_property_order(auto&& ctx, const ebm::Block& properties) {
+            struct Entry {
+                ebm::StatementRef ref;
+                std::uint64_t position = 0;
+                std::unordered_set<std::uint64_t> parts;
+                std::unordered_set<std::uint64_t> names;
+            };
+            std::vector<Entry> entries;
+            for (auto& ref : properties.container) {
+                Entry entry{.ref = ref, .position = accessor_source_position(ctx, ref).value_or(UINT64_MAX)};
+                std::unordered_set<std::uint64_t> seen;
+                accessor_parts_of(ctx, ref, entry.parts, entry.names, seen);
+                entries.push_back(std::move(entry));
+            }
+            std::stable_sort(entries.begin(), entries.end(), [](auto& a, auto& b) { return a.position < b.position; });
+            std::vector<ebm::StatementRef> ordered;
+            std::vector<bool> visited(entries.size());
+            auto add = [&](auto&& add, size_t i) -> void {
+                if (visited[i]) {
+                    return;  // done, or a cycle: the order of the fields stays
+                }
+                visited[i] = true;
+                for (size_t k = 0; k < entries.size(); k++) {
+                    if (std::any_of(entries[i].names.begin(), entries[i].names.end(), [&](auto id) { return entries[k].parts.contains(id); })) {
+                        add(add, k);
+                    }
+                }
+                ordered.push_back(entries[i].ref);
+            };
+            for (size_t i = 0; i < entries.size(); i++) {
+                add(add, i);
+            }
+            return ordered;
+        }
+
         // The items of the struct of ctx (a Context of STRUCT_DECL), in the order of the fields
-        // (a tag before the arms it selects) and then the properties, in the order of their fields
-        // (a property can be the tag of an inner union). Call it after the functions
+        // (a tag before the arms it selects) and then the properties, in an order in which
+        // each can be set (accessor_property_order). Call it after the functions
         // of the struct are written: the names and styles of getters and setters are those that
         // the language recorded in Output::accessor_functions when it wrote them.
         ebmgen::expected<AccessorStruct> collect_accessors(auto&& ctx) {
@@ -152,12 +241,7 @@ namespace ebmcodegen {
                 if (!props) {
                     return {};
                 }
-                std::vector<std::pair<std::uint64_t, ebm::StatementRef>> ordered;
-                for (auto& prop_ref : props->container) {
-                    ordered.emplace_back(accessor_source_position(ctx, prop_ref).value_or(UINT64_MAX), prop_ref);
-                }
-                std::stable_sort(ordered.begin(), ordered.end(), [](auto& a, auto& b) { return a.first < b.first; });
-                for (auto& [_, prop_ref] : ordered) {
+                for (auto& prop_ref : accessor_property_order(ctx, *props)) {
                     MAYBE(stmt, ctx.get(prop_ref));
                     if (auto prop = stmt.body.property_decl()) {
                         AccessorItem item;
@@ -245,6 +329,7 @@ namespace ebmcodegen {
                     }
                     MAYBE(returns, accessor_type_descriptor(ctx, func->return_type));
                     method.returns = std::move(returns);
+                    method.can_fail = func->attribute.can_fail();
                     result.methods.push_back(std::move(method));
                 }
             }

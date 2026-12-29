@@ -822,7 +822,7 @@ namespace {
         if (auto m = e.as_any<MemberAccess>()) {
             auto base = m.ref(a)->base;
             MAYBE(b, sub(base, precedence::postfix_base<GoPrec>()));
-            return text(member_place(m), b, ident_text(a, m.ref(a)->member), receivers.empty() && strip_paren(a, base).as_any<Self>());
+            return text(member_place(m), addressable(b, type_of(base)), ident_text(a, m.ref(a)->member), receivers.empty() && strip_paren(a, base).as_any<Self>());
         }
         auto name = e.as_any<Reference>().ref(a)->name;
         auto* res = tables.table<Resolution>().get(name);

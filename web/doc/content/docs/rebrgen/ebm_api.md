@@ -65,6 +65,7 @@ weight: 6
 | `"identifier.var_decl.name"` | `IdentifierRef` | 宣言変数の名前 |
 | `"call_desc.callee"` | `ExpressionRef` | 関数呼び出しの callee |
 | `"call_desc.arguments.0"` | `ExpressionRef` | 最初の引数 |
+| `"target_expr"` | `ExpressionRef` | `IS_PRESENT` では、値があるかを確かめる property への `MEMBER_ACCESS` (値としては評価しない。tag の条件は `"lowered_expr"`。ADR 0072) |
 | `"type.instance"` | `Type*` | `TypeRef` 逆参照後のオブジェクト |
 
 ### Root Type: `Type`

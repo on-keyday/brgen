@@ -108,6 +108,9 @@ format FailMethod:
         return a * 2
     b :u8
     b == get()
+    # for the "calls" of the input: get() fails after it
+    fn put_a(v :u8):
+        a = v
 
 # The result of the call is the divisor and the index: their checks come after the call
 format FailDivide:

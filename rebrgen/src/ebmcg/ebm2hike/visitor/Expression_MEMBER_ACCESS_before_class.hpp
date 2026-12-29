@@ -35,10 +35,17 @@ DEFINE_VISITOR(Expression_MEMBER_ACCESS_before) {
         // One deref in both merge modes: an optional is already spelled *T
         // here, so the STRICT_TYPE "pointer to the field" form and the
         // by-value form have the same shape (unlike ebm2zig's ?T / ?*T split).
+        const bool as_pointer = ctx.config().getter_as_option == get_id(ctx.item_id);
         if (prop_info->inner_anon) {
+            if (as_pointer) {
+                return CODE("self.", prop_info->hoisted_method_name(""), "(", args, ")");
+            }
             return CODE("(*self.", prop_info->hoisted_method_name(""), "(", args, "))");
         }
         MAYBE(base, ctx.visit(ctx.base));
+        if (as_pointer) {
+            return CODE(base.to_writer(), ".", prop_info->member_ident, "(", args, ")");
+        }
         return CODE("(*", base.to_writer(), ".", prop_info->member_ident, "(", args, "))");
     }
 

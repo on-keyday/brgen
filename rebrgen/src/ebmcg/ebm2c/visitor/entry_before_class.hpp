@@ -19,6 +19,12 @@
 #include "ebm/extended_binary_module.hpp"
 DEFINE_VISITOR(entry_before) {
     using namespace CODEGEN_NAMESPACE;
+    // IS_PRESENT: a getter gives a null value when the property is not there
+    ctx.config().getter_presence_test = " != NULL";
+    ctx.config().recursive_getter_presence_test = [](const std::string& getter) {
+        return std::format("{0} != NULL && *{0} != NULL", getter);
+    };
+
     // ENCODE_INT_RANGE: how C holds the value checked (the smallest of uint8_t .. uint64_t / int8_t .. int64_t; a field of a bit group through its checked setter)
     ctx.config().int_range_storage = [](Context_Statement_LENGTH_CHECK& lctx) -> expected<ebmcodegen::util::IntRangeStorage> {
         using namespace CODEGEN_NAMESPACE;

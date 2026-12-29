@@ -32,6 +32,41 @@ DEFINE_VISITOR(Statement_SUB_BYTE_RANGE) {
     using namespace CODEGEN_NAMESPACE;
 
     const bool is_input = ctx.sub_byte_range.stream_type == ebm::StreamType::INPUT;
+    // `x :T(input = data)` (ADR 0070): the sub-input is the bytes of data; what is written into the
+    // sub-output becomes the variable (inst.hpp from_bytes_flag)
+    if (ctx.sub_byte_range.range_type == ebm::SubByteRangeType::expression) {
+        MAYBE(bytes, ctx.sub_byte_range.expression());
+        MAYBE(bytes_type, ctx.get_field<"type">(bytes));
+        const auto kind = ctx.get_kind(bytes_type).value_or(ebm::TypeKind::VOID);
+        if (kind != ebm::TypeKind::VECTOR && kind != ebm::TypeKind::ARRAY) {
+            return unexpect_error("{}: field {}: the bytes of `input = <bytes>` are not an array or a vector", ctx.visitor.program_name,
+                                  ebmcodegen::util::subrange_field_name(ctx, ctx.sub_byte_range));
+        }
+        const auto scratch = from_bytes_flag | std::uint64_t(kind);
+        if (is_input) {
+            MAYBE(bytes_res, ctx.visit(bytes));
+            ebm::Instruction push_instr;
+            push_instr.op = ebm::OpCode::PUSH_SUB_INPUT;
+            ctx.config().env.add_instruction(push_instr, std::format("push_sub_input_from({}) {{", bytes_res.str_repr), scratch);
+            MAYBE(io_res, ctx.visit(ctx.sub_byte_range.io_statement));
+            ebm::Instruction pop_instr;
+            pop_instr.op = ebm::OpCode::POP_SUB_INPUT;
+            ctx.config().env.add_instruction(pop_instr, "} // pop_sub_input_from", scratch);
+            return Result{.str_repr = io_res.str_repr};
+        }
+        ebm::Instruction push_instr;
+        push_instr.op = ebm::OpCode::PUSH_SUB_OUTPUT;
+        ctx.config().env.add_instruction(push_instr, "push_sub_output_to {", scratch);
+        MAYBE(io_res, ctx.visit(ctx.sub_byte_range.io_statement));
+        auto current_lvalue = ctx.config().is_lvalue;
+        ctx.config().is_lvalue = true;
+        MAYBE(target, ctx.visit(bytes));
+        ctx.config().is_lvalue = current_lvalue;
+        ebm::Instruction pop_instr;
+        pop_instr.op = ebm::OpCode::POP_SUB_OUTPUT;
+        ctx.config().env.add_instruction(pop_instr, std::format("}} // pop_sub_output_to({})", target.str_repr), scratch);
+        return Result{.str_repr = io_res.str_repr};
+    }
     const bool is_bytes = ctx.sub_byte_range.range_type == ebm::SubByteRangeType::bytes;
 
     if (is_bytes) {

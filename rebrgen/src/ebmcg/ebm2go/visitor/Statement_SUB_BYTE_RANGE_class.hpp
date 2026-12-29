@@ -34,6 +34,182 @@ DEFINE_VISITOR(Statement_SUB_BYTE_RANGE) {
 
     CodeWriter w;
 
+    // `x :T(input = data)` (ADR 0070)
+    if (ctx.sub_byte_range.range_type == ebm::SubByteRangeType::expression) {
+        MAYBE(bytes_ref, ctx.sub_byte_range.expression());
+        MAYBE(bytes, ctx.visit(bytes_ref));
+        if (auto kind = ctx.get_field<"body.type.body.kind">(bytes_ref); kind && *kind == ebm::TypeKind::ARRAY) {
+            bytes = CODE(bytes.to_writer(), "[:]");  // a fixed-size data is read as a slice
+        }
+        if (ctx.sub_byte_range.stream_type == ebm::StreamType::OUTPUT) {
+            // The bytes are needed in every way of writing, also by the count of encodedSize and by
+            // EncodeSlice, which has no room of a known size for them: x is written as Append (or,
+            // without it, as Write) does, into a buffer of its own.
+            auto& config = ctx.config();
+            const std::string err = std::string(io_) + "Err";
+            auto write_buffer = [&](CodeWriter& out, bool std_io) {
+                ctx.config().imports.insert("bytes");
+                out.writeln(io_, " := &bytes.Buffer{}");
+                if (ctx.config().has_byte_io && std_io) {
+                    ctx.config().imports.insert("io");
+                    out.writeln("var ", byte_io_ref(io_), " io.ByteWriter = ", io_);
+                    out.writeln("_ = ", byte_io_ref(io_));
+                }
+            };
+            if (config.encode_fn_name == "EncodeBitStream") {
+                // a bit-stream encode writes only into a slice of a size known before: it is
+                // tried again with twice the room while that runs out
+                ctx.config().imports.insert("strings");
+                MAYBE(do_io, ctx.visit(ctx.sub_byte_range.io_statement));
+                const std::string size = std::string(io_) + "Size";
+                const std::string saved = std::string(io_) + "Cursor";
+                // x starts at the first bit of its own bytes; the cursor of the output is kept
+                w.writeln(saved, " := *runtimeState");
+                w.writeln("var ", err, " error");
+                w.writeln("for ", size, " := 16; ; ", size, " *= 2 {");
+                {
+                    auto scope = w.indent_scope();
+                    w.writeln("runtimeState.CurrentBit, runtimeState.CurrentByte = 0, 0");
+                    w.writeln(io_, " := make([]byte, ", size, ")");
+                    w.writeln(offset_var(io_), "Base := 0");
+                    w.writeln(offset_var(io_), " := &", offset_var(io_), "Base");
+                    w.writeln(err, " = func() error {");
+                    {
+                        auto scope2 = w.indent_scope();
+                        w.write(do_io.to_writer());
+                        w.writeln("return nil");
+                    }
+                    w.writeln("}()");
+                    w.writeln("if ", err, " == nil {");
+                    w.indent_writeln(bytes.to_writer(), " = ", io_, "[:", offset_ref(io_), "]");
+                    w.indent_writeln("break");
+                    w.writeln("}");
+                    w.writeln("if !strings.HasPrefix(", err, ".Error(), \"not enough space\") || ", size, " >= 1<<30 {");
+                    w.indent_writeln("break");
+                    w.writeln("}");
+                }
+                w.writeln("}");
+                w.writeln("runtimeState.CurrentBit, runtimeState.CurrentByte = ", saved, ".CurrentBit, ", saved, ".CurrentByte");
+                w.writeln("if ", err, " != nil {");
+                w.indent_writeln("return ", config.error_return_prefix(), err);
+                w.writeln("}");
+                return w;
+            }
+            if (config.io_strategy.is_reader_writer()) {
+                write_buffer(w, config.io_strategy.is_std_io());
+                MAYBE(do_io, ctx.visit(ctx.sub_byte_range.io_statement));
+                w.write(do_io.to_writer());
+                w.writeln(bytes.to_writer(), " = ", io_, ".Bytes()");
+                return w;
+            }
+            const auto saved_strategy = config.io_strategy;
+            const auto saved_name = config.encode_fn_name;
+            const auto saved_input = config.encoder_input_type;
+            const auto saved_return = config.encoder_return_type;
+            const bool by_append = config.io_mode.slice_io;
+            if (by_append) {
+                config.io_strategy = IOStrategy{IOKind::Append};
+                config.encode_fn_name = "Append";
+                config.encoder_input_type = "[]byte";
+                config.encoder_return_type = "([]byte,error)";
+            }
+            else {
+                ctx.config().imports.insert("io");
+                config.io_strategy = IOStrategy{config.io_mode.std_io ? IOKind::StdIO : IOKind::BytesIO};
+                config.encode_fn_name = config.io_mode.std_io ? "Write" : "WriteBuffer";
+                config.encoder_input_type = config.io_mode.std_io ? "io.Writer" : "*bytes.Buffer";
+                config.encoder_return_type = "error";
+            }
+            // memoized expression text may embed strategy-specific IO access
+            config.expression_memoization_config.memoized_items.clear();
+            auto do_io = ctx.visit(ctx.sub_byte_range.io_statement);
+            config.io_strategy = saved_strategy;
+            config.encode_fn_name = saved_name;
+            config.encoder_input_type = saved_input;
+            config.encoder_return_type = saved_return;
+            config.expression_memoization_config.memoized_items.clear();
+            if (!do_io) {
+                return unexpect_error(std::move(do_io.error()));
+            }
+            w.writeln("var ", err, " error");
+            if (by_append) {
+                w.writeln(bytes.to_writer(), ", ", err, " = func() ([]byte, error) {");
+                {
+                    auto scope = w.indent_scope();
+                    w.writeln(io_, " := []byte{}");
+                    w.write(do_io->to_writer());
+                    w.writeln("return ", io_, ", nil");
+                }
+                w.writeln("}()");
+            }
+            else {
+                write_buffer(w, config.io_mode.std_io);
+                w.writeln(err, " = func() error {");
+                {
+                    auto scope = w.indent_scope();
+                    w.write(do_io->to_writer());
+                    w.writeln("return nil");
+                }
+                w.writeln("}()");
+                w.writeln(bytes.to_writer(), " = ", io_, ".Bytes()");
+            }
+            w.writeln("if ", err, " != nil {");
+            w.indent_writeln("return ", config.error_return_prefix(), err);
+            w.writeln("}");
+            return w;
+        }
+        if (ctx.config().io_strategy.is_reader_writer()) {
+            ctx.config().imports.insert("bytes");
+            ctx.config().imports.insert("fmt");
+            if (ctx.config().io_strategy.is_std_io()) {
+                ctx.config().imports.insert("io");
+                w.writeln("var ", io_, " io.Reader = bytes.NewReader(", bytes.to_writer(), ")");
+                if (ctx.config().has_byte_io) {
+                    w.writeln(byte_io_ref(io_), ", _ := ", io_, ".(io.ByteReader)");
+                    w.writeln("_ = ", byte_io_ref(io_));
+                }
+            }
+            else {
+                w.writeln(io_, " := bytes.NewReader(", bytes.to_writer(), ")");
+            }
+            auto whole_check = ebmcodegen::util::find_whole_subrange_check(get_visitor(ctx).module_, ctx.sub_byte_range);
+            if (!is_nil(whole_check)) {
+                ctx.config().tail_checks_in_read.insert(get_id(whole_check));
+            }
+            MAYBE(do_io, ctx.visit(ctx.sub_byte_range.io_statement));
+            w.write(do_io.to_writer());
+            const auto left = std::string(io_) + (ctx.config().io_strategy.is_std_io() ? ".(*bytes.Reader).Len()" : ".Len()");
+            w.writeln("if ", left, " != 0 {");
+            w.indent_writeln("return fmt.Errorf(\"input = bytes: %d bytes are left after the field\", ", left, ")");
+            w.writeln("}");
+        }
+        else {
+            w.writeln(io_, " := ", bytes.to_writer());
+            w.writeln(offset_var(io_), "Base := 0");
+            w.writeln(offset_var(io_), " := &", offset_var(io_), "Base");
+            const bool bit_stream = ctx.config().in_bit_stream_decode;
+            const std::string saved = std::string(io_) + "Cursor";
+            if (bit_stream) {
+                // x starts at the first bit of its own bytes; the cursor of the input is kept
+                w.writeln(saved, " := *runtimeState");
+                w.writeln("runtimeState.CurrentBit, runtimeState.CurrentByte = 0, 0");
+            }
+            MAYBE(do_io, ctx.visit(ctx.sub_byte_range.io_statement));
+            w.write(do_io.to_writer());
+            if (bit_stream) {
+                w.writeln("runtimeState.CurrentBit, runtimeState.CurrentByte = ", saved, ".CurrentBit, ", saved, ".CurrentByte");
+            }
+        }
+        CodeWriter scoped;
+        scoped.writeln("{");
+        {
+            auto scope = scoped.indent_scope();
+            scoped.write(std::move(w));
+        }
+        scoped.writeln("}");
+        return scoped;
+    }
+
     const bool at_offset = ctx.sub_byte_range.range_type == ebm::SubByteRangeType::seek_bytes;
     if (at_offset && ctx.sub_byte_range.stream_type == ebm::StreamType::INPUT) {
         MAYBE(offset, ctx.sub_byte_range.offset());

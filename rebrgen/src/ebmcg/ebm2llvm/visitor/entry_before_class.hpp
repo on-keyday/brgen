@@ -2047,6 +2047,20 @@ DEFINE_VISITOR(entry_before) {
         return ctx.visit(ctx.as_arg.target_expr);
     };
 
+    // The arms are held by value, so what the fields select is there, except a recursive struct,
+    // which is a pointer
+    config.is_present_visitor = [](Context_Expression_IS_PRESENT& ctx) -> expected<Result> {
+        MAYBE(target_kind, ctx.get_field<"body.type.body.kind">(ctx.target_expr));
+        if (target_kind != ebm::TypeKind::RECURSIVE_STRUCT) {
+            return pass;
+        }
+        MAYBE(ptr, ebm2llvm::eval_lvalue(ctx, ctx.target_expr));
+        MAYBE(w, ctx.get_writer());
+        auto tmp = ebm2llvm::next_tmp(ctx);
+        w.get().writeln(tmp, " = icmp ne ptr ", ptr, ", null");
+        return Result(tmp);
+    };
+
     config.is_error_visitor = [](Context_Expression_IS_ERROR& ctx) -> expected<Result> {
         MAYBE(val, ctx.visit(ctx.target_expr));
         MAYBE(w, ctx.get_writer());

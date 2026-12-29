@@ -130,6 +130,7 @@ def find_calls(work_dir, input_name):
     An input may list calls of the functions of the .bgn on the decoded object, each run in
     order on it:  {"call": "set_ordinal", "args": [291], "returns": true, "expect_hex": "..."}
     "expect": "unchanged" instead of expect_hex: the encode is the same as before the call.
+    "expect": "not encodable": the encode fails after the call (a tag that selects a member nobody set).
 
     {"set_array": "data", "bytes": "0a0b", "returns": true, ...} calls the setter that writes the
     byte array `data` and its length. It becomes the call SET_ARRAY + "data" with one argument per byte.
@@ -178,9 +179,15 @@ def byte_array_setters(struct):
     return list(found.items())
 
 
+# what a call of a function of the .bgn that failed (ADR 0057) returns
+FAILED = "error"
+
+
 def normalize_return(value):
-    """A return value as text: true / false / an integer / none (Rust's Ok(x) is x)."""
+    """A return value as text: true / false / an integer / none / error (Rust's Ok(x) is x)."""
     text = str(value).strip()
+    if re.fullmatch(r"Err\(.*\)", text, re.S):
+        return FAILED
     m = re.fullmatch(r"Ok\((.*)\)", text)
     if m:
         text = m.group(1)
@@ -199,6 +206,13 @@ def judge_calls(calls, results):
             continue
         if "returns" in call and normalize_return(res.get("returned")) != normalize_return(call["returns"]):
             failures.append(f"call {name}: returned {normalize_return(res.get('returned'))}, expected {normalize_return(call['returns'])}")
+            continue
+        if call.get("expect") == "not encodable":
+            if "encode_error" not in res:
+                failures.append(f"call {name}: encodes {res.get('encoded')}, expected an error")
+            continue
+        if res.get("encode_error"):
+            failures.append(f"call {name}: {res['encode_error']}")
             continue
         if "expect_hex" in call and res.get("encoded") != call["expect_hex"].replace(" ", "").lower():
             failures.append(f"call {name}: encodes {res.get('encoded')}, expected {call['expect_hex']}")
@@ -241,22 +255,64 @@ CALL_PREFIX = "CALL_RESULT "
 
 
 def report_from_output(stdout, calls=None):
-    """The UNICTEST_ACCESSOR line for the output of a run with --accessor."""
+    """(line, call_failure) for the output of a run with --accessor: the UNICTEST_ACCESSOR line, or
+    None when the run gave no result, and the first of the calls that failed, or None."""
     call_results = [json.loads(line[len(CALL_PREFIX):]) for line in stdout.splitlines() if line.startswith(CALL_PREFIX)]
     for line in stdout.splitlines():
         if line.startswith(RESULT_PREFIX):
             data = json.loads(line[len(RESULT_PREFIX):])
             if "status" in data:
-                return summary_line(data["status"], data["reason"], data)
+                return summary_line(data["status"], data["reason"], data), calls_not_run(calls, data["reason"])
             status, reason = judge(data, data["expected"], data["got"], data.get("encode_error"))
             calls_text = ""
+            call_failure = None
             if calls:
                 passed, failures = judge_calls(calls, call_results)
                 calls_text = f" calls={passed}/{len(calls)}"
-                if failures and status != "fail":
-                    status, reason = "fail", failures[0]
-            return summary_line(status, reason, data, calls_text)
-    return None
+                if failures:
+                    call_failure = failures[0]
+                    if status != "fail":
+                        status, reason = "fail", failures[0]
+            return summary_line(status, reason, data, calls_text), call_failure
+    return None, calls_not_run(calls, "the accessor run stopped")
+
+
+def calls_not_run(calls, reason):
+    """The failure of calls that could not be run: what the input is for was not checked."""
+    return f"the calls were not run: {reason}" if calls else None
+
+
+# the exit code of a harness whose decode -> encode passed and whose calls did not (10 and 20 are
+# the decode and the encode, see src/tool/unictest)
+CALLS_EXIT_CODE = 50
+
+
+def finish_run(proc, calls, seconds):
+    """Prints the UNICTEST_ACCESSOR line of a finished run with --accessor. Does not return when a
+    call of the input failed: the input fails."""
+    import unictest_report
+
+    line, call_failure = report_from_output(proc.stdout or "", calls)
+    if line is None:
+        reason = unictest_report.pick_line(proc.stderr or proc.stdout) or "no result"
+        line = f"UNICTEST_ACCESSOR: fail: the accessor run stopped (exit {proc.returncode}): {reason} | copied=0 absent=0 skipped=-"
+        if call_failure:
+            call_failure = f"{call_failure} (exit {proc.returncode}): {reason}"
+    print(f"{line} | seconds={seconds:.2f}", flush=True)
+    fail_calls(call_failure)
+
+
+def fail_calls(call_failure):
+    import unictest_report
+
+    if call_failure:
+        unictest_report.fail("accessor-calls", call_failure, code=CALLS_EXIT_CODE)
+
+
+def calls_of_input():
+    import os
+
+    return find_calls(os.environ["UNICTEST_ORIGINAL_WORK_DIR"], os.environ["UNICTEST_INPUT_NAME"])
 
 
 def python_run_calls(a, calls, encode):
@@ -265,16 +321,31 @@ def python_run_calls(a, calls, encode):
         res = {}
         try:
             res["before"] = encode(a).hex()
+        except Exception:
+            res["before"] = ""  # a call before this one left an object that cannot be encoded
+        try:
             if call["call"].startswith(SET_ARRAY):
                 setter = next((n for n in dir(a) if n.startswith("set_") and array_key(n[len("set_"):]) == call["call"]), None)
                 if setter:
                     res["returned"] = getattr(a, setter)(bytearray(call["args"]))
                 else:  # an array in an arm of a union is a property
-                    setattr(a, next(n for n in dir(a) if array_key(n) == call["call"]), bytearray(call["args"]))
-                    res["returned"] = True
+                    name = next(n for n in dir(a) if array_key(n) == call["call"])
+                    try:
+                        setattr(a, name, bytearray(call["args"]))
+                        res["returned"] = True
+                    except ValueError:  # how a property refuses a value: it cannot return one
+                        res["returned"] = False
             else:
-                res["returned"] = getattr(a, call["call"])(*call.get("args", []))
-            res["encoded"] = encode(a).hex()
+                try:
+                    res["returned"] = getattr(a, call["call"])(*call.get("args", []))
+                except Exception as e:
+                    if type(e) is not Exception:  # the generated code raises Exception itself
+                        raise
+                    res["returned"] = FAILED
+            try:
+                res["encoded"] = encode(a).hex()
+            except Exception as e:
+                res["encode_error"] = f"{type(e).__name__}: {e}"
         except Exception as e:
             res["error"] = f"{type(e).__name__}: {e}"
         print(CALL_PREFIX + json.dumps({k: (v if not isinstance(v, bool) else str(v).lower()) for k, v in res.items()}, default=str))
@@ -370,9 +441,11 @@ def python_copy(structs, a, sid, result):
 def python_arm_holds_value(arm):
     """Whether an arm of a union holds a value: a field, or an inner arm that holds one."""
     prefix = type(arm).__qualname__ + "."
-    for value in vars(arm).values():
+    for name, value in vars(arm).items():
         if value is None:
             continue  # an inner union that is not set
+        if re.fullmatch(r"field\d+", name) and isinstance(value, (bytes, bytearray)):
+            continue  # no name in the .bgn: a constant that the format writes, not a value of the user
         if type(value).__qualname__.startswith(prefix) and not python_arm_holds_value(value):
             continue  # an inner arm without a value
         return True
@@ -531,7 +604,8 @@ def run_check(first_returncode, skip, compile_error, command, output_file, error
     command: the program and its arguments before `--accessor`. compile_error: the file in which
     the harness saved the errors of the program with the accessor code, when it did not compile
     (it was built again without that code). error_line: a regular expression of the first line
-    of an error of the compiler. The result does not change the exit code.
+    of an error of the compiler. The result of the copy does not change the exit code; a call of
+    the input (`calls`) that fails or cannot be run makes the input fail.
     """
     import os
     import subprocess
@@ -545,6 +619,8 @@ def run_check(first_returncode, skip, compile_error, command, output_file, error
         return
     if skip is not None:
         print(f"UNICTEST_ACCESSOR: skipped: {skip} | copied=0 absent=0 skipped=-", flush=True)
+        if skip.startswith("no accessor list"):  # the other reasons are choices: the option set, the compiler
+            fail_calls(calls_not_run(calls_of_input(), skip))
         return
     compile_error = pl.Path(compile_error)
     if compile_error.exists():
@@ -552,20 +628,17 @@ def run_check(first_returncode, skip, compile_error, command, output_file, error
         errors = [ln.strip() for ln in text.splitlines() if re.match(error_line, ln)]
         reason = errors[0] if errors else unictest_report.pick_line(text)
         print(f"UNICTEST_ACCESSOR: fail: compile: {reason} | copied=0 absent=0 skipped=-", flush=True)
+        fail_calls(calls_not_run(calls_of_input(), f"compile: {reason}"))
         return
     start = time.monotonic()
     command = list(command) + ["--accessor"]
-    calls = find_calls(os.environ["UNICTEST_ORIGINAL_WORK_DIR"], os.environ["UNICTEST_INPUT_NAME"])
+    calls = calls_of_input()
     if calls:
         calls_file = output_file + ".calls"
         write_calls_file(calls, calls_file)
         command += ["--calls", calls_file]
     proc = subprocess.run(command, capture_output=True, text=True)
-    line = report_from_output(proc.stdout or "", calls)
-    if line is None:
-        reason = unictest_report.pick_line(proc.stderr or proc.stdout) or "no result"
-        line = f"UNICTEST_ACCESSOR: fail: the accessor run stopped (exit {proc.returncode}): {reason} | copied=0 absent=0 skipped=-"
-    print(f"{line} | seconds={time.monotonic() - start:.2f}", flush=True)
+    finish_run(proc, calls, time.monotonic() - start)
 
 
 # ---------------------------------------------------------------- go
@@ -691,7 +764,12 @@ def go_calls_code(struct):
         lines.append(f"\tcase {', '.join(json.dumps(n) for n in names)}:")
         lines.append(f"\t\tif len(args) != {len(m['params'])} {{ return \"\", fmt.Errorf(\"{len(m['params'])} arguments\") }}")
         call = f"a.{m['name']}({', '.join(args)})"
-        if m["returns"] == "other:VOID":
+        if m.get("can_fail"):
+            void = m["returns"] == "other:VOID"
+            lines.append(f"\t\t{'err' if void else 'result, err'} := {call}")
+            lines.append(f"\t\tif err != nil {{ return \"{FAILED}\", nil }}")
+            lines.append("\t\treturn \"()\", nil" if void else "\t\treturn fmt.Sprint(result), nil")
+        elif m["returns"] == "other:VOID":
             lines.append(f"\t\t{call}")
             lines.append("\t\treturn \"()\", nil")
         else:
@@ -1004,6 +1082,47 @@ static void accessor_print_status(const char* status, const char* reason) {
     accessor_json_str(reason);
     printf("}\n");
 }
+#ifdef EBM_SCRATCH_ENCODER
+/* An encode that makes a field again (`input = <bytes>`) frees the bytes the field had. The copy
+   made through the accessors shares them, so the encodes here free nothing: the bytes they make
+   are kept in a list and freed at the end, and the free of the decoded object leaves them alone. */
+static void** accessor_encoded = NULL;
+static size_t accessor_encoded_count = 0;
+static int accessor_is_encoded(const void* p) {
+    for (size_t i = 0; p && i < accessor_encoded_count; i++) {
+        if (accessor_encoded[i] == p) return 1;
+    }
+    return 0;
+}
+static int accessor_encode_reserve(EncoderInput* self, VECTOR_OF(void)* vector_void, size_t size, size_t elem_size) {
+    (void)self;
+    GenericVector* vector = (GenericVector*)vector_void;
+    if (vector->capacity >= size) return 0;
+    void* data = malloc(size * elem_size);
+    if (!data) return -1;
+    if (vector->size) memcpy(data, vector->data, vector->size * elem_size);
+    accessor_encoded = (void**)realloc(accessor_encoded, sizeof(void*) * (accessor_encoded_count + 1));
+    accessor_encoded[accessor_encoded_count++] = data;
+    vector->data = data;
+    vector->capacity = size;
+    return 0;
+}
+static void accessor_encode_keep(FreeFunctionInput* self, VECTOR_OF(void)* vector, size_t elem_size) {
+    (void)self; (void)vector; (void)elem_size;
+}
+static void accessor_free_vector(FreeFunctionInput* self, VECTOR_OF(void)* vector, size_t elem_size) {
+    if (accessor_is_encoded(((GenericVector*)vector)->data)) return;
+    default_free(self, vector, elem_size);
+}
+static void accessor_free_encoded(void) {
+    for (size_t i = 0; i < accessor_encoded_count; i++) free(accessor_encoded[i]);
+    free(accessor_encoded);
+    accessor_encoded = NULL;
+    accessor_encoded_count = 0;
+}
+#else
+#define accessor_free_encoded() ((void)0)
+#endif
 /* the hex of what encode writes (a string from malloc), or NULL with the code in *code */
 #define ACCESSOR_ENCODE_HEX(T, obj, cap, code) accessor_encode_hex_impl((void*)(obj), (cap), (code), (int (*)(void*, EncoderInput*))T##_encode)
 static char* accessor_encode_hex_impl(void* obj, size_t cap, int* code, int (*encode)(void*, EncoderInput*)) {
@@ -1015,6 +1134,12 @@ static char* accessor_encode_hex_impl(void* obj, size_t cap, int* code, int (*en
     e.offset = 0;
 #ifdef LAST_ERROR_HANDLER
     e.set_last_error = default_set_last_error;
+#endif
+#ifdef EBM_SCRATCH_ENCODER
+    static FreeFunctionInput encode_free_input;
+    encode_free_input.free = accessor_encode_keep;
+    e.reserve = accessor_encode_reserve;
+    e.free_input = &encode_free_input;
 #endif
     *code = encode(obj, &e);
     if (*code != 0) { free(buf); return NULL; }
@@ -1079,7 +1204,16 @@ def c_calls_code(struct):
         lines.append(f"    if (strcmp(name, {json.dumps(m['bgn_name'] or m['name'])}) == 0 || strcmp(name, {json.dumps(m['name'])}) == 0) {{")
         lines.append(f"        if (nargs != {len(m['params'])}) {{ snprintf(out, out_size, \"{len(m['params'])} arguments\"); return false; }}")
         call = f"{ty}_{m['name']}({', '.join(['a'] + args)})"
-        if ret == "other:VOID":
+        if m.get("can_fail"):  # returns 0 or -1, and gives its value through the last parameter
+            result = [] if ret == "other:VOID" else ["&result"]
+            if result:
+                bits = 8 if ret == "bool" else next(b for b in (8, 16, 32, 64) if b >= int(ret[1:]))
+                lines.append(f"        {'bool' if ret == 'bool' else ('u' if ret[0] == 'u' else '') + f'int{bits}_t'} result = 0;")
+            lines.append(f"        if ({ty}_{m['name']}({', '.join(['a'] + args + result)}) != 0) {{ snprintf(out, out_size, \"{FAILED}\"); return true; }}")
+            call = "result"
+        if ret == "other:VOID" and m.get("can_fail"):
+            lines.append("        snprintf(out, out_size, \"()\");")
+        elif ret == "other:VOID":
             lines.append(f"        {call};")
             lines.append("        snprintf(out, out_size, \"()\");")
         elif ret == "bool":
@@ -1127,12 +1261,15 @@ static int accessor_main(const uint8_t* input, size_t input_len, DecoderInput* d
 #ifdef VECTOR_OF
     free_input.free = default_free;
 #endif
+#ifdef EBM_SCRATCH_ENCODER
+    free_input.free = accessor_free_vector;
+#endif
 #ifdef EBM_DEALLOCATE
     free_input.deallocate = default_deallocate;
 #endif
-#define ACCESSOR_FREE() ENTRY_free(&a, &free_input)
+#define ACCESSOR_FREE() (ENTRY_free(&a, &free_input), accessor_free_encoded())
 #else
-#define ACCESSOR_FREE() ((void)0)
+#define ACCESSOR_FREE() accessor_free_encoded()
 #endif
     if (ENTRY_decode(&a, decoder_input) != 0) {
         accessor_print_status("skipped", "decode -> encode failed");
@@ -1178,7 +1315,9 @@ static int accessor_main(const uint8_t* input, size_t input_len, DecoderInput* d
             else if (!after) {
                 char e[64];
                 snprintf(e, sizeof(e), "encode failed with code %d", after_code);
-                printf(",\"error\":");
+                printf(",\"returned\":");
+                accessor_json_str(returned);
+                printf(",\"encode_error\":");
                 accessor_json_str(e);
             }
             else {

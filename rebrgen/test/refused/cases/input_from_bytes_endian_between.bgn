@@ -1,0 +1,7 @@
+# The byte order is not changed between the bytes and the field read from them.
+input.endian = config.endian.big
+format A:
+    n :u8
+    data :[n]u8
+    input.endian = config.endian.little
+    x :u16(input = data)

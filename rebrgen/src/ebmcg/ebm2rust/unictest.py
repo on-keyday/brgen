@@ -162,14 +162,14 @@ edition = "2021"
             std::process::exit(0);
         }}
         let mut r = accessor_check::R::default();
-        let b = accessor_check::copy_{accessor_entry["id"]}(&a, &mut r);
+        let mut b = accessor_check::copy_{accessor_entry["id"]}(&a, &mut r);
         let mut got = Vec::new();
         let encode_error = b.encode(&mut Cursor::new(&mut got)).err().map(|e| format!("{{:?}}", e));
         accessor_check::print(&r, &accessor_check::hex(&expected), &accessor_check::hex(&got), encode_error);
         // the calls of the input (unictest_accessor.write_calls_file): `name arg...` per line
         if let Some(pos) = args.iter().position(|a| a == "--calls") {{
             let text = fs::read_to_string(&args[pos + 1]).unwrap_or_default();
-            let encode = |a: &test_runner::{type_name}| {{
+            let encode = |a: &mut test_runner::{type_name}| {{
                 let mut out = Vec::new();
                 a.encode(&mut Cursor::new(&mut out)).map(|_| accessor_check::hex(&out)).map_err(|e| format!("{{:?}}", e))
             }};
@@ -177,12 +177,16 @@ edition = "2021"
                 let mut words = line.split_whitespace();
                 let name = words.next().unwrap_or("");
                 let call_args: Vec<i128> = words.map(|w| w.parse().unwrap_or(0)).collect();
-                let before = encode(&a);
+                let before = encode(&mut a);
                 let returned = accessor_check::call(&mut a, name, &call_args);
-                let after = encode(&a);
+                let after = encode(&mut a);
                 let mut fields = vec![format!("\\"before\\":{{}}", accessor_check::json_str(&before.clone().unwrap_or_default()))];
                 match (&returned, &after) {{
-                    (Err(e), _) | (_, Err(e)) => fields.push(format!("\\"error\\":{{}}", accessor_check::json_str(e))),
+                    (Err(e), _) => fields.push(format!("\\"error\\":{{}}", accessor_check::json_str(e))),
+                    (Ok(v), Err(e)) => {{
+                        fields.push(format!("\\"returned\\":{{}}", accessor_check::json_str(v)));
+                        fields.push(format!("\\"encode_error\\":{{}}", accessor_check::json_str(e)));
+                    }}
                     (Ok(v), Ok(h)) => {{
                         fields.push(format!("\\"returned\\":{{}}", accessor_check::json_str(v)));
                         fields.push(format!("\\"encoded\\":{{}}", accessor_check::json_str(h)));
@@ -382,7 +386,9 @@ ACCESSOR_BRANCH
         print("--- stderr ---")
         print(proc.stderr)
 
-    run_accessor_check(proc.returncode, accessor_skip, proj_dir, executable_path, INPUT_FILE, OUTPUT_FILE)
+    # the first error of rustc (pick_line takes `Error::X` in a quoted line for one)
+    unictest_accessor.run_check(proc.returncode, accessor_skip, proj_dir / "accessor_compile_error.txt",
+                                [str(executable_path), INPUT_FILE, OUTPUT_FILE + ".accessor"], OUTPUT_FILE, r"\s*error(\[E\d+\])?:")
 
     if proc.returncode != 0:
         print(f"Test executable failed with exit code {proc.returncode}")
@@ -392,41 +398,6 @@ ACCESSOR_BRANCH
         unictest_report.fail(phase, proc.stderr, code=proc.returncode)
 
     sys.exit(proc.returncode)
-
-
-def run_accessor_check(first_returncode, skip, proj_dir, executable_path, input_file, output_file):
-    """The accessor check, in a second process; its result does not change the exit code."""
-    import time
-
-    if os.environ.get("UNICTEST_ACCESSOR", "1") == "0":
-        return
-    if first_returncode != 0:
-        print("UNICTEST_ACCESSOR: skipped: the decode -> encode check failed | copied=0 absent=0 skipped=-", flush=True)
-        return
-    if skip is not None:
-        print(f"UNICTEST_ACCESSOR: skipped: {skip} | copied=0 absent=0 skipped=-", flush=True)
-        return
-    compile_error = proj_dir / "accessor_compile_error.txt"
-    if compile_error.exists():
-        text = compile_error.read_text(encoding="utf-8")
-        # the first error of rustc (pick_line takes `Error::X` in a quoted line for one)
-        errors = [ln.strip() for ln in text.splitlines() if re.match(r"\s*error(\[E\d+\])?:", ln)]
-        reason = errors[0] if errors else unictest_report.pick_line(text)
-        print(f"UNICTEST_ACCESSOR: fail: compile: {reason} | copied=0 absent=0 skipped=-", flush=True)
-        return
-    start = time.monotonic()
-    command = [str(executable_path), input_file, output_file + ".accessor", "--accessor"]
-    calls = unictest_accessor.find_calls(os.environ["UNICTEST_ORIGINAL_WORK_DIR"], os.environ["UNICTEST_INPUT_NAME"])
-    if calls:
-        calls_file = output_file + ".calls"
-        unictest_accessor.write_calls_file(calls, calls_file)
-        command += ["--calls", calls_file]
-    proc = subprocess.run(command, capture_output=True, text=True)
-    line = unictest_accessor.report_from_output(proc.stdout or "", calls)
-    if line is None:
-        reason = unictest_report.pick_line(proc.stderr or proc.stdout) or "no result"
-        line = f"UNICTEST_ACCESSOR: fail: the accessor run stopped (exit {proc.returncode}): {reason} | copied=0 absent=0 skipped=-"
-    print(f"{line} | seconds={time.monotonic() - start:.2f}", flush=True)
 
 
 if __name__ == "__main__":

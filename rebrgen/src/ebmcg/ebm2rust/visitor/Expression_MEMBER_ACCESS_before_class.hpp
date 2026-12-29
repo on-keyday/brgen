@@ -77,7 +77,9 @@ DEFINE_VISITOR(Expression_MEMBER_ACCESS_before) {
             return CODE(getter, "(", prop.getter_params.args, ")").to_string();
         }
         auto value = ebm2rust::present_value(ctx, CODE(getter, "(", prop.getter_params.args, ")").to_string());
-        return prop.merge_mode == ebm::MergeMode::STRICT_TYPE ? value + ".clone()" : value;
+        // on the way to the getter of another property only the reference is needed
+        const bool owned = !ctx.config().getter_as_option;
+        return prop.merge_mode == ebm::MergeMode::STRICT_TYPE && owned ? value + ".clone()" : value;
     };
     // Composite bit-field read → getter call `base.field()` (u1 uses the
     // internal `_raw` u8 accessor; the bool form is the public API).

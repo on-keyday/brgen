@@ -802,6 +802,26 @@ namespace ebmcodegen::util {
 
     // `input = input.subrange(n, off)` is read at `off` of the input. A generator that does not
     // look at the offset would read the bytes of the current position instead.
+    // The name of the field that a subrange reads or writes, for a message
+    std::string subrange_field_name(auto&& ctx, const ebm::SubByteRange& range) {
+        for (auto& stmt : ctx.module().module().statements) {
+            const ebm::IOData* io = nullptr;
+            if (auto read = stmt.body.read_data()) {
+                io = read;
+            }
+            else if (auto write = stmt.body.write_data()) {
+                io = write;
+            }
+            if (!io || get_id(io->io_ref) != get_id(range.io_ref)) {
+                continue;
+            }
+            if (auto field_name = get_identifier_layer_str(ctx, from_weak(io->field))) {
+                return std::string(*field_name);
+            }
+        }
+        return "(unnamed)";
+    }
+
     ebmgen::expected<void> check_no_subrange_at_offset(auto&& ctx) {
         for (auto& stmt : ctx.module().module().statements) {
             auto range = stmt.body.sub_byte_range();

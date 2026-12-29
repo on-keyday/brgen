@@ -26,6 +26,90 @@
 /*DO NOT EDIT ABOVE SECTION MANUALLY*/
 
 #include "../codegen.hpp"
+#include "escape/escape.h"
+namespace ebm2c {
+    inline std::string free_bytes(std::string_view encoder, std::string_view bytes) {
+        return std::format("{}->free_input->free({}->free_input, (VECTOR_OF(void)*)(void*)&{}, 1);", encoder, encoder, bytes);
+    }
+
+    // `x :T(input = data)` (ADR 0070). Decode reads x from a DecoderInput over the bytes of data.
+    // Encode writes x into the free space of its output (EbmScratchEncoder), where nothing is
+    // allocated until x is written, so that a failure on the way leaves nothing to free and the
+    // offset of the output where it was. The bytes are then copied into memory from reserve, which
+    // the assignment to data takes (Statement_ASSIGNMENT_before), or into the array of data.
+    inline ebmgen::expected<CodeWriter> from_bytes(auto&& ctx, const std::string& type_name, const std::string& io, const std::string& io_base, const std::string& parent) {
+        using namespace CODEGEN_NAMESPACE;
+        MAYBE(bytes, ctx.sub_byte_range.expression());
+        MAYBE(bytes_str, ctx.visit(bytes));
+        const auto bytes_ = bytes_str.to_string();
+        const auto field = futils::escape::escape_str<std::string>(subrange_field_name(ctx, ctx.sub_byte_range));
+        CodeWriter w;
+        if (ctx.sub_byte_range.stream_type == ebm::StreamType::INPUT) {
+            MAYBE(bytes_type, ctx.template get_field<"type">(bytes));
+            const bool array = ctx.is(ebm::TypeKind::ARRAY, bytes_type);
+            w.writeln(type_name, " ", io_base, " = *", parent, ";");
+            w.writeln(type_name, "* ", io, " = &", io_base, ";");
+            if (array) {
+                w.writeln(io_base, ".data = ", bytes_, ";");
+                w.writeln(io_base, ".data_end = ", bytes_, " + sizeof(", bytes_, ");");
+            }
+            else {
+                w.writeln(io_base, ".data = ", bytes_, ".data;");
+                w.writeln(io_base, ".data_end = ", bytes_, ".data + ", bytes_, ".size;");
+            }
+            w.writeln(io_base, ".offset = 0;");
+            MAYBE(do_io, ctx.visit(ctx.sub_byte_range.io_statement));
+            w.write(do_io.to_writer());
+            return w;
+        }
+        auto variable = from_bytes_variable(ctx, ctx.sub_byte_range);
+        if (!variable) {
+            return unexpect_error("{}: field {}: the bytes of `input = <bytes>` are not a variable", ctx.visitor.program_name, field);
+        }
+        const bool stored_in_vector = from_bytes_stored_in_vector(ctx, *variable);
+        if (stored_in_vector) {
+            // before anything is changed
+            w.writeln("if (!", parent, "->reserve || !", parent, "->free_input || !", parent, "->free_input->free) {");
+            w.indent_writeln("EBM_EMIT_ERROR(\"", field, ": the encode makes the bytes it is read from again, and needs EncoderInput.reserve and EncoderInput.free_input\");");
+            w.indent_writeln("return -1;");
+            w.writeln("}");
+        }
+        const auto scratch = io + "_scratch";
+        w.writeln("EbmScratchEncoder ", scratch, ";");
+        w.writeln(scratch, ".io = *", parent, ";");
+        w.writeln(scratch, ".parent = ", parent, ";");
+        w.writeln(scratch, ".io.data = ", parent, "->data ? ", parent, "->data + ", parent, "->offset : NULL;");
+        w.writeln(scratch, ".io.offset = 0;");
+        w.writeln(scratch, ".io.emit = NULL;");
+        w.writeln(scratch, ".io.grow = ", parent, "->grow ? ebm_scratch_grow : NULL;");
+        w.writeln(type_name, "* ", io, " = &", scratch, ".io;");
+        MAYBE(do_io, ctx.visit(ctx.sub_byte_range.io_statement));
+        w.write(do_io.to_writer());
+        if (!stored_in_vector) {
+            // copied into the array of data before anything else is written
+            w.writeln(bytes_, ".data = ", io, "->data;");
+            w.writeln(bytes_, ".size = ", io, "->offset;");
+            w.writeln(bytes_, ".capacity = ", io, "->offset;");
+            return w;
+        }
+        w.writeln("if (", io, "->offset != 0) {");
+        {
+            auto scope = w.indent_scope();
+            w.writeln("int ", io, "_res = ", parent, "->reserve(", parent, ", (VECTOR_OF(void)*)(void*)&", bytes_, ", ", io, "->offset, 1);");
+            w.writeln("if (", io, "_res != 0 || ", bytes_, ".capacity < ", io, "->offset || !", bytes_, ".data) {");
+            w.indent_writeln("EBM_EMIT_ERROR(\"", field, ": EncoderInput.reserve did not make room for the bytes it is read from\");");
+            w.indent_writeln(free_bytes(parent, bytes_));
+            w.indent_writeln("return ", io, "_res != 0 ? ", io, "_res : -1;");
+            w.writeln("}");
+            w.writeln("MEMCPY(", bytes_, ".data, ", io, "->data, ", io, "->offset);");
+            w.writeln(bytes_, ".size = ", io, "->offset;");
+        }
+        w.writeln("}");
+        ctx.config().from_bytes_owned.push_back({*variable, parent, bytes_});
+        return w;
+    }
+}  // namespace ebm2c
+
 DEFINE_VISITOR(Statement_SUB_BYTE_RANGE) {
     using namespace CODEGEN_NAMESPACE;
     auto io_name = ctx.identifier(ctx.sub_byte_range.io_ref);
@@ -41,6 +125,10 @@ DEFINE_VISITOR(Statement_SUB_BYTE_RANGE) {
     // an encode has failed before it gets here (ebmgen)
     const bool at_offset = ctx.sub_byte_range.range_type == ebm::SubByteRangeType::seek_bytes &&
                            ctx.sub_byte_range.stream_type == ebm::StreamType::INPUT;
+
+    if (ctx.sub_byte_range.range_type == ebm::SubByteRangeType::expression && !ctx.config().on_destructor_generation()) {
+        return from_bytes(ctx, type_name, io_name, io_name_base, parent_io_name);
+    }
 
     CodeWriter w;
     if (ctx.config().on_destructor_generation()) {
@@ -63,14 +151,20 @@ DEFINE_VISITOR(Statement_SUB_BYTE_RANGE) {
 
     if (ctx.sub_byte_range.range_type == ebm::SubByteRangeType::bytes) {
         MAYBE(len, ctx.visit(*ctx.sub_byte_range.length()));
-        // before the length is added to a pointer
-        w.writeln("if (!EBM_LENGTH_FITS(", len.to_writer(), ", EBM_BYTES_LEFT(", parent_io_name, "))) {");
-        w.indent_writeln("EBM_EMIT_ERROR(\"Sub-byte range exceeds parent IO data end\");");
+        const bool output = ctx.sub_byte_range.stream_type == ebm::StreamType::OUTPUT;
+        // before the length is added to a pointer. The window of an output is a part of the buffer
+        // of its parent: it does not grow, and the parent is made larger for it first.
+        w.writeln("if (!EBM_LENGTH_FITS(", len.to_writer(), ", EBM_BYTES_LEFT(", parent_io_name, "))",
+                  output ? std::format(" && !EBM_ENCODER_GROW({}, {})", parent_io_name, len.to_string()) : "", ") {");
+        w.indent_writeln("EBM_EMIT_ERROR(\"Sub-byte range exceeds parent IO data end\"", output ? " EBM_NO_GROW_NOTE" : "", ");");
         w.indent_writeln("return -1;");
         w.writeln("}");
         w.writeln(io_name_base, ".data = ", parent_io_name, "->data + ", parent_io_name, "->offset;");
         w.writeln(io_name_base, ".data_end = ", io_name_base, ".data + ", len.to_writer(), ";");
         w.writeln(io_name_base, ".offset = 0;");
+        if (output) {
+            w.writeln("EBM_ENCODER_WINDOW(", io_name_base, ");");
+        }
         // Advance parent
         w.write(parent_io_name, "->offset += ", len.to_writer(), ";");
         w.writeln("");

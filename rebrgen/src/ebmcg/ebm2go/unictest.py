@@ -75,6 +75,8 @@ def main():
         accessor_skip = "turned off (UNICTEST_ACCESSOR=0)"
     elif OPTION_SET_NAME != "std-io":
         accessor_skip = f"option set {OPTION_SET_NAME} (std-io only)"
+    elif accessor_structs is None and os.environ.get("UNICTEST_RUNNER_NAME", "").startswith("nast2"):
+        accessor_skip = "a nast generator writes no accessor list"  # not a failure of the `calls`
     elif accessor_structs is None:
         accessor_skip = "no accessor list in the test info"
     elif accessor_entry is None:
@@ -165,12 +167,13 @@ func accessorMain(inputData []byte, args []string) {
 			res["before"] = before
 			returned, err := accCall(&a, words[0], callArgs)
 			if err == nil {
-				var after string
-				after, err = encode()
 				res["returned"] = returned
-				res["encoded"] = after
-			}
-			if err != nil {
+				if after, encodeErr := encode(); encodeErr != nil {
+					res["encode_error"] = encodeErr.Error()
+				} else {
+					res["encoded"] = after
+				}
+			} else {
 				res = map[string]string{"before": before, "error": err.Error()}
 			}
 			out, _ := json.Marshal(res)

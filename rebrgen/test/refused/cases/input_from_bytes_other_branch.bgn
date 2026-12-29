@@ -1,0 +1,8 @@
+# The field and its bytes are in the same branch.
+input.endian = config.endian.big
+format A:
+    kind :u8
+    n :u8
+    data :[n]u8
+    if kind == 1:
+        x :u16(input = data)

@@ -1058,6 +1058,27 @@ DEFINE_VISITOR(entry_before) {
         return w;
     };
 
+    // `x :T(input = data)` (ADR 0070)
+    config.sub_byte_range_bytes_wrapper = [](Context_Statement_SUB_BYTE_RANGE& sctx, std::string io_, Result bytes, Result inner) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        CodeWriter w;
+        w.writeln("{");
+        {
+            auto s = w.indent_scope();
+            if (sctx.sub_byte_range.stream_type == ebm::StreamType::INPUT) {
+                w.writeln("BgnInput ", io_, " = new BgnInput(", bytes.to_writer(), ");");
+                w.write(inner.to_writer());
+            }
+            else {
+                w.writeln("BgnOutput ", io_, " = new BgnOutput();");
+                w.write(inner.to_writer());
+                w.writeln(bytes.to_writer(), " = java.util.Arrays.copyOf(", io_, ".buf, (int) ", io_, ".offset);");
+            }
+        }
+        w.writeln("}");
+        return w;
+    };
+
     // Byte-level READ_DATA / WRITE_DATA. Scalar reads/writes never reach the
     // backend un-lowered (ebmgen decomposes them into readBytes + shift
     // composition), so only the bytes IO wrappers are hooked.
@@ -1174,6 +1195,9 @@ DEFINE_VISITOR(entry_before) {
         }
         return pass;
     };
+
+    // IS_PRESENT: a getter gives a null value when the property is not there
+    config.getter_presence_test = " != null";
 
     // Union init checks: instanceof against the expected arm class.
     config.init_check_visitor = [](Context_Statement_INIT_CHECK& ictx) -> expected<Result> {

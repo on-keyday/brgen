@@ -1,0 +1,63 @@
+# The tag of a union may select a member that nobody has set. The setter of an array that writes its
+# length in that member refuses the value and changes nothing (ADR 0072). The functions change the
+# tag for the "calls" of the inputs (docs/unictest_accessor.md).
+
+format UnsetPair:
+    a :u8
+    b :u8
+
+format UnsetMember:
+    kind :u8
+    if kind == 1:
+        inner :UnsetPair
+    elif kind == 2:
+        extra :u8
+        inner :UnsetPair
+    data :[inner.b]u8
+
+    fn put_kind(k :u8):
+        kind = k
+
+format UnsetDeep:
+    k :u8
+    if k == 1:
+        inner :UnsetPair
+    elif k == 2:
+        extra :u8
+        inner :UnsetPair
+
+    fn put_k(v :u8):
+        k = v
+
+format UnsetInDeep:
+    kind :u8
+    if kind == 1:
+        deep :UnsetDeep
+    elif kind == 2:
+        extra :u8
+        deep :UnsetDeep
+    data :[deep.inner.b]u8
+
+    fn put_kind(k :u8):
+        kind = k
+
+format UnsetInStruct:
+    deep :UnsetDeep
+    data :[deep.inner.b]u8
+
+    fn put_k(v :u8):
+        deep.k = v
+
+format UnsetInChain:
+    n :u8
+    more :u8
+    if more == 1:
+        next :UnsetInChain
+    elif more == 2:
+        x :u8
+        next :UnsetInChain
+    if more != 0:
+        data :[next.n]u8
+
+    fn put_more(m :u8):
+        more = m
