@@ -1,0 +1,115 @@
+# What nast2kaitai refuses (ADR 0078), read by test/kaitai_refused_test.py, which takes each format
+# as the root.
+#   `# ! text`  the format is refused at this line with this text
+#   `# = text`  the format is written, and the .ksy has this line
+# A format with neither has to be written too.
+input.endian = config.endian.big
+
+state Shared:
+    wide :u8
+shared :Shared
+
+format OwnDecode:
+    v :u32
+    fn decode(): # ! format OwnDecode has its own fn decode, and a .ksy cannot run statements
+        v = 0
+        for:
+            b := input.get(u8)
+            v = (v << 7) | u32(b & 0x7f)
+            if b & 0x80 == 0:
+                break
+    fn encode():
+        output.put(u8(v & 0x7f))
+
+format UsesState: # ! format UsesState uses state variable shared, which is not supported by nast2kaitai yet
+    if shared.wide == 1:
+        v :u16
+    else:
+        w :u8
+
+format FnAssigns:
+    a :u8
+    fn twice() -> u16:
+        x := u16(a) # ! fn twice assigns to a variable, and a value of a .ksy cannot change
+        x = x * 2
+        return x
+    twice() > 4
+
+format FnLoops:
+    a :[4]u8
+    fn any() -> bool:
+        for i in 4: # ! fn any has a loop, and an expression of a .ksy cannot repeat
+            if a[i] != 0:
+                return true
+        return false
+    any() == true
+
+# the bits of `rest` start in the middle of a byte of another format
+format Half: # ! format Half can end in the middle of a byte: whether the next value starts there depends on the target language of Kaitai
+    low :u4
+
+format StartsInByte:
+    high :u4
+    rest :Half # ! format Half starts in the middle of a byte
+
+format EndsInByte: # ! format EndsInByte can end in the middle of a byte: whether the next value starts there depends on the target language of Kaitai
+    a :u8
+    b :u4
+
+format SmallFloat:
+    f :f16 # ! f16: a .ksy has only f32 and f64
+
+format TwoBytesEnd:
+    text :[..]u8 # ! an array that ends at a string of 2 bytes: the terminator of a .ksy is one byte
+    end :"\r\n"
+    after :u8
+
+format OneByteEnd: # = terminator: 0x00
+    text :[..]u8
+    end :"\0"
+    after :u8
+
+# An arm that reads whole bytes while another one is in the middle of a byte: most targets of
+# Kaitai align to a byte for both.
+format BytesBesideBits:
+    sel :u4
+    if sel == 0: # ! one arm of this branch reads whole bytes while another is in the middle of a byte, and most targets of Kaitai align to a byte for both
+        a :u4
+        b :u8
+        c :u4
+    d :u4
+
+# The same with every arm on a byte boundary somewhere: the bits before it come first.
+format BitsThenBytes:
+    sel :u4
+    if sel == 0:
+        a :u4
+        b :u8
+    else:
+        c :u4
+        d :u16
+
+# A field of the same name in two arms gets the name of its arm, and the name itself is an
+# instance that selects. A name that only one arm has stays as it is.
+format SameName: # = id: value_kind_1
+    kind :u8
+    if kind == 1:
+        value :u8
+        only :u8
+    else:
+        value :u16
+
+format SameNameOnly: # = id: only
+    kind :u8
+    if kind == 1:
+        value :u8
+        only :u8
+    else:
+        value :u16
+
+format SameNameInstance: # = '-orig-id: value'
+    kind :u8
+    if kind == 1:
+        value :u8
+    else:
+        value :u16

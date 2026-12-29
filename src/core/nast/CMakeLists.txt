@@ -270,6 +270,8 @@ target_link_libraries(nast_probe PRIVATE nast_core)
 
 # ---- バックエンド ----
 # newbackend.py が足す。ここに並んだものが nast2<lang> として建つ。
+add_executable(nast2kaitai "backends/kaitai/main.cpp")
+target_link_libraries(nast2kaitai PRIVATE nast_core)
 add_executable(nast2wirespec "backends/wirespec/main.cpp")
 target_link_libraries(nast2wirespec PRIVATE nast_core)
 add_executable(nast2go "backends/go/main.cpp")
@@ -334,6 +336,13 @@ if(TARGET nast2ts)
              COMMAND ${CMAKE_COMMAND} -DNAST2TS=$<TARGET_FILE:nast2ts>
                      -DINPUT=${NAST_DIR}/testdata/format_value.bgn
                      -P ${NAST_DIR}/backends/ts/refuse_test.cmake)
+endif()
+
+# nast2kaitai が .ksy に書けない形を場所つきで断ることと、入口の format の選び方 (ADR 0078)。
+if(TARGET nast2kaitai)
+    add_test(NAME nast2kaitai_refused
+             COMMAND Python3::Interpreter ${NAST_DIR}/test/kaitai_refused_test.py $<TARGET_FILE:nast2kaitai>
+                     ${NAST_DIR}/testdata/kaitai/refused.bgn)
 endif()
 
 # size_t が 32 bit の生成器でも、大きい固定長を切らないこと。
@@ -484,7 +493,7 @@ if(WIN32)
         COMMENT "copying libfutils.dll next to the tools"
         VERBATIM)
     # どのツールも起動に要るので、実行ファイル全部から依存させる。
-    foreach(t nast2wirespec nast2go nast2ts nast2ir nast_test nast_corpus nast_dump nast_unparse_test nast_wire_test nast_backend
+    foreach(t nast2wirespec nast2kaitai nast2go nast2ts nast2ir nast_test nast_corpus nast_dump nast_unparse_test nast_wire_test nast_backend
               nast_coverage nast_fn_fallible nast_lex_split nast_parse_split nast_token_cost)
         if(TARGET ${t})
             add_dependencies(${t} nast_runtime_dll)

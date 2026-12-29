@@ -87,6 +87,20 @@ $B/nast_unparse_test $(find example -name "*.bgn")  # .bgn の往復
 $B/nast_coverage $(find example -name "*.bgn")      # 型の付き具合
 ```
 
+## nast2kaitai
+
+`.bgn` から Kaitai Struct の `.ksy` を書く (decode だけ)。`.ksy` で同じ意味にできない形は、行つきの error で断る。
+形ごとの対応と理由は `rebrgen/docs/decisions/0078-nast2kaitai-writes-ksy-from-the-tree.md`。
+
+```sh
+B=src/core/nast/build/fast/bin
+$B/nast2kaitai -i example/websocket.bgn                  # 最後の format を入口にする
+$B/nast2kaitai -i example/websocket.bgn --root Frame     # 入口を選ぶ (.bgn に config.kaitai.root("Frame") でもよい)
+```
+
+同じ名前の field が 2 つ以上の腕にある時だけ、`.ksy` の名前は `value_kind_1` や `value_else` のように `名前_腕` になり、
+`value` は通った腕の値を選ぶ instance になる。腕の名前は、比べる値か条件を snake_case にした物。元の名前は `-orig-id` に残る。
+
 ## Web Playground
 
 バックエンド (`nast2<lang>`) は wasm にして Playground に載る。組み込みは
