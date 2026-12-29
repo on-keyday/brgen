@@ -9,7 +9,7 @@ import subprocess
 def main() -> None:
     if not shutil.which("ocamlfind") or not shutil.which("ocamlopt"):
         subprocess.check_call(["sudo", "apt-get", "update"])
-        subprocess.check_call(["sudo", "apt-get", "install", "-y", "ocaml-nox", "ocaml-findlib"])
+        subprocess.check_call(["sudo", "apt-get", "install", "-y", "ocaml", "ocaml-findlib"])
     subprocess.check_call(["ocamlfind", "ocamlopt", "-version"])
 
 

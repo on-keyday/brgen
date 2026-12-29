@@ -210,7 +210,7 @@ namespace CODEGEN_NAMESPACE {
                 MAYBE(v, ctx.visit(ctx.value));
                 MAYBE(got, ctx.get_writer());
                 w.merge(std::move(got.get()));
-                value = tidy_condition_brace(v.to_string());
+                value = v.to_string();
             }
             else if (!is_nil(ctx.value) && !unit) {
                 MAYBE(v, ctx.visit(ctx.value));
@@ -253,7 +253,7 @@ namespace CODEGEN_NAMESPACE {
                 MAYBE(v, ctx.visit(ctx.var_decl.initial_value));
                 MAYBE(got, ctx.get_writer());
                 w.merge(std::move(got.get()));
-                MAYBE(held, held_as(ctx, ctx.var_decl.initial_value, ctx.var_decl.var_type, tidy_condition_brace(v.to_string())));
+                MAYBE(held, held_as(ctx, ctx.var_decl.initial_value, ctx.var_decl.var_type, v.to_string()));
                 init = std::move(held);
             }
             else {
@@ -295,7 +295,7 @@ namespace CODEGEN_NAMESPACE {
             MAYBE(got, ctx.get_writer());
             w.write(std::move(got.get()));
             MAYBE(target_expr, ctx.get(ctx.target));
-            MAYBE(held, held_as(ctx, ctx.value, target_expr.body.type, tidy_condition_brace(value.to_string())));
+            MAYBE(held, held_as(ctx, ctx.value, target_expr.body.type, value.to_string()));
             MAYBE(assign, ocaml_assign(ctx, ctx.target, std::move(held)));
             w.write(assign);
             return w;
@@ -313,7 +313,7 @@ namespace CODEGEN_NAMESPACE {
                 MAYBE(cond_res, ctx.visit(cond_ref));
                 MAYBE(got, ctx.get_writer());
                 w.write(std::move(got.get()));
-                return tidy_condition_brace(cond_res.to_string());
+                return cond_res.to_string();
             };
             MAYBE(cond, eval_condition(ctx.if_statement.condition.cond));
             MAYBE(then_block, block_of(ctx, ctx.if_statement.then_block));
@@ -458,7 +458,7 @@ namespace CODEGEN_NAMESPACE {
             if (auto c = loop.condition()) {
                 auto added = ctx.add_writer();
                 MAYBE(expr, ctx.visit(c->cond));
-                cond = tidy_condition_brace(expr.to_string());
+                cond = expr.to_string();
                 MAYBE(got, ctx.get_writer());
                 condition_related = std::move(got.get());
             }

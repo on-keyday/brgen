@@ -388,7 +388,14 @@ namespace CODEGEN_NAMESPACE {
         config.type_cast_custom = [](Context_Expression_TYPE_CAST& ctx) -> expected<Result> {
             using namespace CODEGEN_NAMESPACE;
             if (auto call = ctx.type_cast_desc.cast_call()) {
-                return ctx.visit(call->id);
+                // (the function that the cast calls gives a value of the type it is held as)
+                MAYBE(v, ctx.visit(call->id));
+                MAYBE(from, num_of_expr(ctx, call->id));
+                MAYBE(to, num_of(ctx, ctx.type));
+                if ((from == Num::int_ || from == Num::int64) && (to == Num::int_ || to == Num::int64)) {
+                    return Result(convert_num(from, to, v.to_string()));
+                }
+                return v;
             }
             // a variant of values that have a common type is held as that type
             auto held = [&](ebm::TypeRef t) -> expected<ebm::TypeRef> {
@@ -458,6 +465,31 @@ namespace CODEGEN_NAMESPACE {
             }
             if (to_kind == ebm::TypeKind::BOOL && is_integer(from_kind)) {
                 return Result(std::format("({} <> {})", src, int_literal(from_num, "0", false)));
+            }
+            // a value as a member of a union without a common type, and the member that it holds
+            if (to_kind == ebm::TypeKind::VARIANT || from_kind == ebm::TypeKind::VARIANT) {
+                if (to_kind == ebm::TypeKind::VARIANT && from_kind == ebm::TypeKind::VARIANT) {
+                    MAYBE(to_v, ocaml_variant(ctx, to_ref));
+                    MAYBE(from_v, ocaml_variant(ctx, from_ref));
+                    if (to_v->name == from_v->name) {
+                        return Result(src);
+                    }
+                    return unexpect_error("ebm2ocaml: a cast from the union {} to the union {} is not supported", from_v->name, to_v->name);
+                }
+                // (an integer is converted to the way the member holds it)
+                auto member_num = [&](ebm::TypeRef variant, const std::string& constructor) -> expected<Num> {
+                    MAYBE(v, ocaml_variant(ctx, variant));
+                    auto index = std::stoul(constructor.substr(constructor.rfind(".V") + 2));
+                    return num_of(ctx, v->member_types[index]);
+                };
+                if (to_kind == ebm::TypeKind::VARIANT) {
+                    MAYBE(constructor, variant_constructor(ctx, to_ref, from_ref));
+                    MAYBE(held, member_num(to_ref, constructor));
+                    return Result(std::format("({} {})", constructor, atom(convert_num(from_num, held, src))));
+                }
+                MAYBE(constructor, variant_constructor(ctx, from_ref, to_ref));
+                MAYBE(held, member_num(from_ref, constructor));
+                return Result(convert_num(held, to_num, std::format("(match {} with {} v -> v | _ -> Bgn.fail `Invalid \"\" \"the union holds a value of another type\")", src, constructor)));
             }
             // the bits of a float, and a float of bits (ADR 0058)
             if (ctx.type_cast_desc.cast_kind == ebm::CastType::INT_TO_FLOAT_BIT || ctx.type_cast_desc.cast_kind == ebm::CastType::FLOAT_TO_INT_BIT) {

@@ -49,6 +49,94 @@ namespace CODEGEN_NAMESPACE {
         return std::format("Bgn_t.{}.{}", name, ctx.identifier(from_weak(id)));
     }
 
+    // The variant of values of a VARIANT type that has no common type: a constructor V<i> for each
+    // type that its members are written as. Its name is that of the format and the property that
+    // has it (<Format><Field>, as ebm2rust), or Variant<id>.
+    template <typename Ctx>
+    expected<const typename std::remove_cvref_t<decltype(std::declval<Ctx&>().config())>::OcamlVariant*> ocaml_variant(Ctx& ctx, ebm::TypeRef variant_ref) {
+        auto& c = ctx.config();
+        if (auto found = c.ocaml_variants.find(get_id(variant_ref)); found != c.ocaml_variants.end()) {
+            return &found->second;
+        }
+        MAYBE(type, ctx.get(variant_ref));
+        MAYBE(desc, type.body.variant_desc());
+        std::string name;
+        for (auto& stmt : ctx.module().module().statements) {
+            auto prop = stmt.body.property_decl();
+            if (!prop || is_nil(prop->parent_format) || get_id(prop->property_type) != get_id(variant_ref) ||
+                get_id(prop->parent_struct) != get_id(prop->parent_format)) {
+                continue;
+            }
+            std::string field(ctx.identifier(stmt.id));
+            std::string pascal;
+            bool upper = true;
+            for (char ch : field) {
+                if (ch == '_') {
+                    upper = true;
+                    continue;
+                }
+                pascal += upper ? static_cast<char>(std::toupper(static_cast<unsigned char>(ch))) : ch;
+                upper = false;
+            }
+            name = std::string(ctx.identifier(from_weak(prop->parent_format))) + pascal;
+            break;
+        }
+        if (name.empty()) {
+            name = std::format("Variant{}", get_id(variant_ref));
+        }
+        ocaml_name(name, true);
+        while (c.module_names.contains(name) || c.type_names.contains(name)) {
+            name += "_";
+        }
+        c.type_names.insert(name);
+        typename std::remove_cvref_t<decltype(c)>::OcamlVariant v;
+        v.name = name;
+        for (auto& m : desc.members.container) {
+            MAYBE(t, ctx.visit(m));
+            auto text = t.to_string();
+            if (std::find(v.members.begin(), v.members.end(), text) == v.members.end()) {
+                v.members.push_back(text);
+                v.member_types.push_back(m);
+            }
+        }
+        std::string decl = std::format("{} : sig\n  type t =\n", name);
+        for (size_t i = 0; i < v.members.size(); i++) {
+            auto text = v.members[i];
+            if (text.starts_with("Bgn_t.")) {
+                text = text.substr(6);
+            }
+            decl += std::format("    | V{} of {}\n", i, text);
+        }
+        decl += std::format("end = {}", name);
+        c.type_decls.push_back(std::move(decl));
+        auto [it, _] = c.ocaml_variants.emplace(get_id(variant_ref), std::move(v));
+        return &it->second;
+    }
+
+    // The constructor of a variant for a value of a type, by the type it is written as
+    template <typename Ctx>
+    expected<std::string> variant_constructor(Ctx& ctx, ebm::TypeRef variant_ref, ebm::TypeRef value_type) {
+        MAYBE(v, ocaml_variant(ctx, variant_ref));
+        MAYBE(t, ctx.visit(value_type));
+        auto text = t.to_string();
+        for (size_t i = 0; i < v->members.size(); i++) {
+            if (v->members[i] == text) {
+                return std::format("Bgn_t.{}.V{}", v->name, i);
+            }
+        }
+        // an integer of a member that is held another way (int and Int64)
+        MAYBE(num, num_of(ctx, value_type));
+        if (num == Num::int_ || num == Num::int64) {
+            for (size_t i = 0; i < v->members.size(); i++) {
+                MAYBE(member_num, num_of(ctx, v->member_types[i]));
+                if (member_num == Num::int_ || member_num == Num::int64) {
+                    return std::format("Bgn_t.{}.V{}", v->name, i);
+                }
+            }
+        }
+        return unexpect_error("ebm2ocaml: the union {} has no member of the type {}", v->name, text);
+    }
+
     template <class Config>
     void set_types(Config& config) {
         config.make_int_type = [](size_t bits) -> expected<Result> { return Result(bits <= 62 ? "int" : "int64"); };
@@ -103,7 +191,8 @@ namespace CODEGEN_NAMESPACE {
             if (held) {
                 return ctx.visit(*held);
             }
-            return unexpect_error("ebm2ocaml: a union of values that are not formats and have no common type is not supported");
+            MAYBE(v, ocaml_variant(ctx, ctx.item_id));
+            return Result("Bgn_t." + v->name + ".t");
         };
 
         config.default_value_custom = [](Context_Expression_DEFAULT_VALUE& ctx) -> expected<Result> {
@@ -139,7 +228,14 @@ namespace CODEGEN_NAMESPACE {
                             return as_DEFAULT_VALUE(ctx, *held);
                         }
                     }
-                    return unexpect_error("ebm2ocaml: the default value of a union without a common type");
+                    {
+                        MAYBE(v, ocaml_variant(ctx, ctx.type));
+                        if (v->members.empty()) {
+                            return unexpect_error("ebm2ocaml: the default value of a union without members");
+                        }
+                        MAYBE(first, as_DEFAULT_VALUE(ctx, v->member_types[0]));
+                        return Result(std::format("(Bgn_t.{}.V0 {})", v->name, atom(first.to_string())));
+                    }
                 case ebm::TypeKind::ARRAY: {
                     MAYBE(length, type.body.length());
                     MAYBE(elem, type.body.element_type());
