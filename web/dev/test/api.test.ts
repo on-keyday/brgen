@@ -115,7 +115,7 @@ describe("POST /api/generate", () => {
         expect(chosen.code).toContain("id: first\n");
         const unknown = await (await generate({ source, lang: "nast-kaitai", options: { root: "Nope" } })).json() as any;
         expect(unknown.isError).toBe(true);
-        expect(unknown.code).toContain("there is no format Nope");
+        expect(unknown.code).toContain("there is no format Nope (leave root empty");
     });
 
     it("nast-kaitai reports a refusal as an error", async () => {

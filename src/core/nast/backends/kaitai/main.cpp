@@ -4633,7 +4633,8 @@ namespace {
                 }
             });
             if (!found) {
-                return unexpect_loc_error(module, "{}: there is no format {}", how, wanted);
+                // the Web Playground keeps the option root when the source changes
+                return unexpect_loc_error(module, "{}: there is no format {}{}", how, wanted, how == "--root" ? " (leave root empty to read the default format)" : "");
             }
             return Root{found, std::format("chosen by {}", how)};
         }

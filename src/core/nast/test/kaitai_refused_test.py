@@ -19,7 +19,7 @@ ROOTS = [
     ("config.kaitai.root", 'config.kaitai.root("Part")\n' + PART, [], True, "It reads format Part (chosen by config.kaitai.root)."),
     ("--root goes first", 'config.kaitai.root("Part")\n' + PART, ["--root", "Whole"], True, "It reads format Whole (chosen by --root)."),
     ("formats left out", PART, ["--root", "Part"], True, "Formats that it does not use, and that are not here: Whole"),
-    ("no such format", PART, ["--root", "Nothing"], False, "--root: there is no format Nothing"),
+    ("no such format", PART, ["--root", "Nothing"], False, "--root: there is no format Nothing (leave root empty to read the default format)"),
     ("the last one is a part", ENDIAN + "format Whole:\n    p :Part\nformat Part:\n    a :u8\n", [], False,
      "Part, the last format of the file, is a part of Whole; choose the format to read with --root or config.kaitai.root"),
 ]
