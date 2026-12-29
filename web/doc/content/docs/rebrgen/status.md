@@ -53,7 +53,7 @@ https://on-keyday.github.io/brgen/unictest-results/
 | `ebm2kotlin`   | Kotlin 1.5 以降 (JVM)。field は幅どおりの型 (UByte など、u24 は UInt)、式の中の整数は Long。u8 の配列は ByteArray、ほかの配列は MutableList で要素は box される |
 | `ebm2dart`     | Dart 3.3 以降。整数はすべて int (64 bit、u64 は bit のまま持ち 2^63 以上は負)。dart2js では decode / encode が UnsupportedError (dart2wasm と native は可)。u8 の配列は Uint8List |
 | `ebm2elixir`   | Elixir 1.20。値は struct で、decode / encode は `{:ok, …}` か `{:error, error}` を返す。bytes は binary、ほかの配列は list、union は `arm` を持つ map。decode した bytes は入力の一部を指す (`--copy-bytes` で複製する) |
-| `ebm2ada`      | Ada 2022 (GNAT 16.1 で確認)。値はすべて複製される値で、失敗は `St : out Status`。型は SPARK で書ける形だが、証明用の契約はまだ出さない |
+| `ebm2ada`      | Ada 2022 (GNAT 16.1 で確認)。値はすべて複製される値で、失敗は `St : out Status`。SPARK の契約を出す ([使い方]({{< relref "ada_output" >}})) |
 | `ebm2ocaml`    | OCaml 4.14 以降 (5.5.2 で確認。4.14 は使う標準 library の @since から)。標準 library だけ。値は mutable な record で、decode / encode は `result` を返す (中は例外 `Bgn.Failed`)。62 bit 以下の整数は int、それより広いものは int64。u8 の配列は bytes、ほかの配列は array、union は variant |
 | `ebm2wuffs`    | Wuffs                                                                       |
 | `ebm2hike`     | Hike                                                                        |
