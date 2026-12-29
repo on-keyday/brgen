@@ -1,0 +1,61 @@
+# A field read from the bytes of an earlier field (ADR 0070).
+# decode: x is read from data, from its first byte, and must take all of it.
+# encode: data and its length are made again from x before they are written.
+input.endian = config.endian.big
+
+format Inner:
+    len :u8
+    body :[len]u8
+
+format Rest:
+    r :[..]u8
+
+# exactly 2 bytes, one more, one less
+format FromBytes:
+    n :u8
+    data :[n]u8
+    x :u16(input = data)
+    tail :u8
+
+# a format that reads 0 bytes
+format FromNoBytes:
+    n :u8
+    data :[n]u8
+    x :Rest(input = data)
+
+# the bytes hold a length and that many bytes
+format FromNested:
+    n :u8
+    data :[n]u8
+    inner :Inner(input = data)
+    tail :u8
+
+# the bytes are the rest of the input
+format FromRest:
+    tag :u8
+    data :[..]u8
+    inner :Inner(input = data)
+
+# the bytes have a fixed length
+format FromFixed:
+    data :[4]u8
+    x :ul32(input = data)
+
+# the field, its bytes and their length in the same branch of an `if`
+format FromBranch:
+    kind :u8
+    if kind == 1:
+        n :u8
+        data :[n]u8
+        x :u16(input = data)
+    else:
+        other :u8
+
+# a format whose encode changes itself, held as a field, as elements and in a branch
+format Holder:
+    a :FromBytes
+    count :u8
+    items :[count]FromBytes
+    kind :u8
+    if kind == 1:
+        b :FromNested

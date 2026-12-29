@@ -18048,5 +18048,125 @@
                 "expect_hex": "05010300010203"
             }
         ]
+    },
+    {
+        "name": "input_from_bytes_exact",
+        "binary": "$WORK_DIR/test/binary_data/input_from_bytes/exact.dat",
+        "format_name": "FromBytes",
+        "source": "$WORK_DIR/src/test/input_from_bytes.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "input_from_bytes_extra",
+        "binary": "$WORK_DIR/test/binary_data/input_from_bytes/extra.dat",
+        "format_name": "FromBytes",
+        "source": "$WORK_DIR/src/test/input_from_bytes.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "input_from_bytes_short",
+        "binary": "$WORK_DIR/test/binary_data/input_from_bytes/short.dat",
+        "format_name": "FromBytes",
+        "source": "$WORK_DIR/src/test/input_from_bytes.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "input_from_bytes_zero",
+        "binary": "$WORK_DIR/test/binary_data/input_from_bytes/zero.dat",
+        "format_name": "FromBytes",
+        "source": "$WORK_DIR/src/test/input_from_bytes.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "input_from_bytes_no_bytes_empty",
+        "binary": "$WORK_DIR/test/binary_data/input_from_bytes/no_bytes_empty.dat",
+        "format_name": "FromNoBytes",
+        "source": "$WORK_DIR/src/test/input_from_bytes.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "input_from_bytes_no_bytes_some",
+        "binary": "$WORK_DIR/test/binary_data/input_from_bytes/no_bytes_some.dat",
+        "format_name": "FromNoBytes",
+        "source": "$WORK_DIR/src/test/input_from_bytes.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "input_from_bytes_nested",
+        "binary": "$WORK_DIR/test/binary_data/input_from_bytes/nested.dat",
+        "format_name": "FromNested",
+        "source": "$WORK_DIR/src/test/input_from_bytes.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "input_from_bytes_nested_extra",
+        "binary": "$WORK_DIR/test/binary_data/input_from_bytes/nested_extra.dat",
+        "format_name": "FromNested",
+        "source": "$WORK_DIR/src/test/input_from_bytes.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "input_from_bytes_nested_empty_inner",
+        "binary": "$WORK_DIR/test/binary_data/input_from_bytes/nested_empty_inner.dat",
+        "format_name": "FromNested",
+        "source": "$WORK_DIR/src/test/input_from_bytes.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "input_from_bytes_rest",
+        "binary": "$WORK_DIR/test/binary_data/input_from_bytes/rest.dat",
+        "format_name": "FromRest",
+        "source": "$WORK_DIR/src/test/input_from_bytes.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "input_from_bytes_rest_short",
+        "binary": "$WORK_DIR/test/binary_data/input_from_bytes/rest_short.dat",
+        "format_name": "FromRest",
+        "source": "$WORK_DIR/src/test/input_from_bytes.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "input_from_bytes_fixed",
+        "binary": "$WORK_DIR/test/binary_data/input_from_bytes/fixed.dat",
+        "format_name": "FromFixed",
+        "source": "$WORK_DIR/src/test/input_from_bytes.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "input_from_bytes_branch",
+        "binary": "$WORK_DIR/test/binary_data/input_from_bytes/branch.dat",
+        "format_name": "FromBranch",
+        "source": "$WORK_DIR/src/test/input_from_bytes.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "input_from_bytes_branch_other",
+        "binary": "$WORK_DIR/test/binary_data/input_from_bytes/branch_other.dat",
+        "format_name": "FromBranch",
+        "source": "$WORK_DIR/src/test/input_from_bytes.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "input_from_bytes_holder",
+        "binary": "$WORK_DIR/test/binary_data/input_from_bytes/holder.dat",
+        "format_name": "Holder",
+        "source": "$WORK_DIR/src/test/input_from_bytes.bgn",
+        "failure_case": false,
+        "hex": true
     }
 ]
