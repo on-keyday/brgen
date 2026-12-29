@@ -133,3 +133,9 @@ set_target_properties(ctype_test PROPERTIES LINK_FLAGS "-fprofile-instr-generate
 set_target_properties(deep_copy_test PROPERTIES LINK_FLAGS "-fprofile-instr-generate=deep_copy_test.profraw")
 endif()
 
+# What may come after a statement that ends with its keyword (`return  # comment`).
+find_package(Python3 COMPONENTS Interpreter)
+if(Python3_Interpreter_FOUND AND TARGET src2json)
+    add_test(NAME "statement_end_test"
+             COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/core/statement_end_test.py" $<TARGET_FILE:src2json>)
+endif()

@@ -2217,7 +2217,8 @@ namespace brgen::nast {
             if (auto ret = s.consume_token("return")) {
                 auto ret_ = a.make<Return>(ret->loc);
                 s.skip_space();
-                if (!s.eos() && !s.consume_token(lexer::Tag::line)) {
+                // a comment ends the statement as the end of the line does; skip_last reads both
+                if (!s.eos() && !s.expect_token(lexer::Tag::line) && !s.expect_token(lexer::Tag::comment)) {
                     ret_->expr = parse_expr(prev_skip_line);
                 }
                 skip_last();
