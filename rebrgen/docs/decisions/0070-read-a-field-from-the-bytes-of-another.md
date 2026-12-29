@@ -1,0 +1,125 @@
+# field を、前の field の byte 列から読む (`input = data`)
+
+## 日付
+
+2026-12-29
+
+## 状態
+
+案。意味 (decode と encode で何が起きるか) は決まっている。この文書は、その意味をどう作るかと、まだ書けない形の扱い。
+文中の「確かめた」は実際に動かした事、「推測」は動かしていない事。
+
+## 判断
+
+```
+format A:
+    n :u8
+    data :[n]u8
+    x :T(input = data)
+```
+
+- decode: `data` を読んだ後、x を `data` の byte 列を新しい入力として読む。先頭から読む。今の入力の位置は動かない。
+  読み終えて byte が余れば失敗 (ADR 0060 の subrange と同じ)。足りなければ decode の失敗。
+- encode: x から byte 列を作り直して `data` に入れ、`data` の長さを持つ field (n) もその長さにしてから、n、`data` の順に書く。
+  x の位置では何も書かない。利用者が `data` と n に入れた値は使われない。
+- 書けるのは、同じ format の前にある `[n]u8` または `[..]u8` の field の名前をそのまま書く形だけ。
+  それ以外は、ebmgen が場所付きの生成時の error にする (今と同じ)。黙って落とす事は無い。
+
+## 動機
+
+- **enough to represent formats**。中身の長さや形が外側の field で決まる形式 (TLV の値を後で型として読む、
+  圧縮の前の生の byte 列を持っておく) は、今は書けないか、`[n]u8` のまま利用者が自分で読むしかない。
+- **write once generate any language code**。今は ebm2go が読み書きを黙って落とし、ebm2c が今の入力から読み、
+  他は nullptr で止まっていた (3812d4e14 で生成時の error にした)。全言語で同じ意味にする。
+
+## 作り方
+
+EBM に新しい形は足さない。`SUB_BYTE_RANGE` の `SubByteRangeType.expression` (今は使われていない) を使う。
+
+- decode: `SUB_BYTE_RANGE { range_type = expression, stream_type = INPUT, expression = self.data }`。
+  生成器は `expression` の byte 列の上に読み口を作り、その中で x を読む。読み終えて余れば失敗にする検査は、
+  subrange と同じ物 (require_whole_subrange_read) を ebmgen が付ける。
+- encode: x の位置ではなく、format の encode の始め (下の「encode の順序」) に次を置く。
+  1. `tmp :[..]u8` を局所変数として宣言する。
+  2. `SUB_BYTE_RANGE { range_type = expression, stream_type = OUTPUT, expression = tmp }`。
+     生成器は空の書き口を作り、その中で x を書き、書けた byte 列を `tmp` に入れる。
+  3. `self.data = tmp` (普通の代入。union の中の field への代入は ADR 0065 の形のまま)。
+  4. n が同じ format の整数の field そのものなら、`tmp` の長さが n の型に入るかを検べ (入らなければ encode の失敗)、
+     `self.n = len(tmp)`。n が式 (`[n * 2]u8` など) なら何もしない。`data` を書く時の今の長さの検査が、
+     合わなければ encode の失敗にする。
+  5. `[4]u8` のように長さが定数の `data` は、長さが違えば encode の失敗、同じなら要素ごとに写す。
+- 生成器が書くのは 2 か所だけ: 「byte 列の上の読み口」と「書き口の中身を局所変数へ」。
+  既定の visitor に hook を 1 つ足し、hook の無い生成器は生成時の error
+  (`input = data is not supported by <lang> yet`) にする。黙って今の入力から読む事は無い。
+
+## 問いと答え
+
+### 1. 元の値を上書きする事と、const / `&self` の encode
+
+encode が object を書き換えるので、encode は「self を変える関数」になる。
+
+- **案 M1 (推奨、決まった意味のまま)**: その format の encode に `is_mutable` を付ける。C++ は const の付かない
+  encode、Rust は `&mut self` になる。その format を field に持つ format の encode も同じにする (上へ伝える)。
+  失う物: その format と、それを含む format は、const の object (C++)、`&` の参照 (Rust) から encode できない。
+  公開の API の形が、`input = data` を足すだけで変わる。要素の配列 (`[k]A`) の encode は、Rust で要素を
+  `&mut` で回す必要があり、生成器の直しが要る (推測)。最初は確かめた言語だけ通し、駄目なら生成時の error。
+- 案 M2: object を変えない。encode の始めに作った `tmp` を、`data` を書く所では `self.data` の代わりに書き、
+  n を書く所では `len(tmp)` を書く。const はそのまま。失う物: encode の後の object は、書いた byte 列と違う
+  `data` と n を持ったまま。n を書く所と `data` の長さの検査の両方で置き換えが要り、n が他の field の長さや
+  条件にも使われていると、そこも置き換えないと書いた物と検査が食い違う。直す所が M1 より広い。
+- 案 M3: 利用者が encode の前に呼ぶ関数 (`sync_data()` など) を生成する。const の encode のまま。
+  失う物: 呼び忘れると古い `data` が書かれる。決まった意味 (「利用者が入れた値は使われない」) と合わない。
+
+### 2. encode の順序
+
+n と `data` は x より前に書かれるので、x から作る byte 列は、n を書くより前にできていなければならない。
+x、`data`、n が同じ文の並び (format の本体、または同じ if の枝) に直接ある時、その並びの始めに上の 1〜4 を置く。
+x の値を読むのに使う他の field は、encode では object に入っている値なので、並びの始めでも同じ値になる。
+
+### 3. if の中
+
+- x、`data`、n が同じ if の同じ枝に直接ある: その枝の始めに置く。動く。
+- 枝が違う、入れ子の深さが違う (例: n は外、`data` と x は if の中): 枝の始めでは n がもう書かれている。
+  format の始めに置くには、x がある事を表す条件を前に出して評価する必要があり、その条件が n や `data` を
+  読んでいると、書き換えの前後で違う値になる。**最初は生成時の error** にし、要る形式が出たら広げる。
+
+### 4. 2 つの field が同じ `data` を指す時
+
+decode は、どちらも `data` の先頭から読む (読み口は field ごとに作る)。
+encode は、2 つから作った byte 列が違う時にどちらを `data` にするかが決まらない。**2 つ目を生成時の error**
+にする (場所は 2 つ目の field)。比べて違えば失敗、という案は、同じ物を 2 度書く利用者が少ないので後回し。
+
+### 5. endian と bit
+
+x は、x の位置で有効な endian と bit の順で読む (`data` の位置ではない)。新しい入力は byte の境目から始まり、
+x を読み終えた所が byte の境目でなければ、subrange と同じ扱い (余りの検査は byte の単位)。
+`input.endian` を変える文が `data` と x の間にあれば、x はその後の endian で読む。
+
+### 6. 逆の変換の分からない byte 列 (繋いだ物、fn の戻り値)
+
+- **案 G1 (推奨、今)**: 生成時の error のまま。失う物は無い (今と同じ)。要る形式が出た時に決める。
+- 案 G2: decode だけ許し、encode を実行時の error にする。読むだけの用途 (分割した payload の再組み立て、展開)
+  が書ける。失う物: 読めるのに書けない format ができ、round trip の試験が通らない。生成器は decode の側だけで済む。
+- 案 G3: `input = input.from(bytes_of(..), encode_fn)` のように、逆を 2 つ目の引数で書く (input.map と同じ考え)。
+  公開の構文が増えるので、この文書では決めない。
+
+### 7. nast
+
+nast は今、`input = data` を名前つきの引数として数え、生成時の error にしている (推測、確かめる)。
+最初の段では、場所付きの「nast ではまだ」の error にする。nast の go と ts に入れるのは次の段。
+
+## 試験
+
+src/test に 1 つの .bgn と入力:
+
+- ちょうど読み切る、1 byte 余る (失敗)、1 byte 足りない (失敗)、0 byte (x が 0 byte で読める型と、読めない型)。
+- `data` の中に可変長 (x が `len :u8; body :[len]u8` の format)。
+- encode で `data` に違う値を入れても、x から作った byte 列が書かれる (unictest は decode の後の値を書くので、
+  手で書いた driver で 1 言語ずつ確かめる)。
+- refused の input_from_bytes は、残る書けない形 (`input = f(data)`、if の枝の違い、同じ `data` を 2 つ) に差し替える。
+
+## これは X を意味しない
+
+- `data` の位置で x を読み直すのではない。x は `data` の byte 列という別の入力から読む。今の入力は動かない。
+- `input.map` (ADR 0068) の B と C を作ったのではない。B と C は「変換の後の byte 列」を新しい入力にする事で、
+  ここで足す「byte 列の上の読み口」はその部品になるが、変換そのものは扱わない。
