@@ -25,13 +25,39 @@ namespace ebm2elixir::code {
         return words.contains(name);
     }
 
+    // The name without the letters that Elixir does not take, written as `u1f385`: the name of a module
+    // is ASCII. A variable, a field and an atom keep kana and kanji; of the other letters (an emoji is
+    // none, and some scripts cannot be mixed) nothing is assumed.
+    inline std::string elixir_letters(std::string_view name, bool ascii_only) {
+        std::string result;
+        for (size_t i = 0; i < name.size();) {
+            const auto first = static_cast<unsigned char>(name[i]);
+            const size_t size = first < 0x80 ? 1 : first < 0xe0 ? 2 : first < 0xf0 ? 3 : 4;
+            std::uint32_t code = size == 1 ? first : first & (0xffu >> (size + 1));
+            for (size_t k = 1; k < size && i + k < name.size(); k++) {
+                code = code << 6 | (static_cast<unsigned char>(name[i + k]) & 0x3fu);
+            }
+            const auto in = [&](std::uint32_t from, std::uint32_t to) { return from <= code && code <= to; };
+            const bool japanese = in(0x3041, 0x3096) || in(0x30a1, 0x30fa) || code == 0x30fc || in(0x4e00, 0x9fff);
+            if (code < 0x80 || (japanese && !ascii_only)) {
+                result += name.substr(i, size);
+            }
+            else {
+                result += std::format("u{:x}", code);
+            }
+            i += size;
+        }
+        return result;
+    }
+
     // A variable and a function start with a small letter: PayloadLength is payload_length, FIN is
     // fin and nextHeader stays as it is
-    inline std::string elixir_variable(std::string_view name) {
+    inline std::string elixir_variable(std::string_view written) {
+        const auto name = elixir_letters(written, false);
         std::string result;
         const auto upper = [](char c) { return c >= 'A' && c <= 'Z'; };
         const auto start = name.find_first_not_of('_');
-        if (start == std::string_view::npos || !upper(name[start])) {
+        if (start == std::string::npos || !upper(name[start])) {
             result = name;
         }
         else {
@@ -56,7 +82,9 @@ namespace ebm2elixir::code {
     }
 
     // The name of a module starts with a capital letter
-    inline std::string elixir_module(std::string_view name) {
+    inline std::string elixir_module(std::string_view written) {
+        const auto letters = elixir_letters(written, true);
+        const std::string_view name = letters;
         const auto start = name.find_first_not_of('_');
         std::string result(start == std::string_view::npos ? "" : name.substr(start));
         if (result.empty() || (result[0] >= '0' && result[0] <= '9')) {

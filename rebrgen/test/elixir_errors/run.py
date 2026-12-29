@@ -41,6 +41,8 @@ CASES = [
     ("Probe.Magic.decode(<<?a>>)", "short_input", "Magic: input ends: 2 bytes needed, 1 left"),
     ("Probe.Magic.decode(<<\"ac\", 1>>)", "invalid", "Magic: Assertion failed"),
     ("Probe.Magic.decode(<<\"ab\", 5>>)", "invalid", "Magic.n: check failed: n <= LIMIT"),
+    ("Probe.U1f385u30b5u30f3u30bf.decode(<<1, 2, 3, 4>>)", "ok", ""),
+    ("Probe.U1f385u30b5u30f3u30bf.decode(<<1, 2, 5, 4>>)", "invalid", "🎅サンタ.decode: check failed: 合計() != 9"),
 ]
 
 
@@ -62,7 +64,7 @@ def main() -> int:
         got = [line[5:] for line in r.stdout.splitlines() if line.startswith("CASE ")]
         for i, (expression, kind, message) in enumerate(CASES):
             line = got[i] if i < len(got) else "(nothing)"
-            ok = line == f"{kind} {message}"
+            ok = line == f"{kind} {message}".strip()
             fails += not ok
             print(("PASS " if ok else "FAIL ") + f"{expression}: {line}" + ("" if ok else f"   want: {kind} {message}"))
         if fails:

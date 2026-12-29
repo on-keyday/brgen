@@ -44,7 +44,7 @@ namespace CODEGEN_NAMESPACE {
     inline bool is_module_name(std::string_view name) {
         bool start = true;
         for (char c : name) {
-            if (start ? !(c >= 'A' && c <= 'Z') : !(code::is_name_char(c) || c == '.')) {
+            if (start ? !(c >= 'A' && c <= 'Z') : !((code::is_name_char(c) && static_cast<unsigned char>(c) < 0x80) || c == '.')) {
                 return false;
             }
             start = c == '.';
@@ -209,6 +209,9 @@ namespace CODEGEN_NAMESPACE {
                 const std::string member(ctx.identifier(ref));
                 if (member == "nil" || member == "true" || member == "false") {
                     module.directly_map_statement_identifier(ref, unique_name(atoms, member + "_"));
+                }
+                else if (auto letters = code::elixir_letters(member, false); letters != member) {
+                    module.directly_map_statement_identifier(ref, unique_name(atoms, std::move(letters)));
                 }
             }
         }

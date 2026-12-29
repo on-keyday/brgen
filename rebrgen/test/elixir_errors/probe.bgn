@@ -26,3 +26,21 @@ format Magic:
     :"ab"
     n :u8
     n <= LIMIT
+
+# names that are not ASCII: of a format, a field, a variable and a member of an enum
+enum 種類:
+    :u8
+    短い = 1
+    🎅 = 2
+
+format 🎅サンタ:
+    長さ :u8
+    種 :種類
+    é :[長さ]u8
+    🎁 :u8
+    fn 合計() -> u8:
+        Σ := u8(0)
+        for i in é.length:
+            Σ += é[i]
+        return Σ + 🎁
+    合計() != 9
