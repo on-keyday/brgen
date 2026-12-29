@@ -2646,15 +2646,22 @@ namespace ebmgen {
             append(out, *set_length);
         }
         if (fixed) {
+            // into an array of its own, then the whole: the array of data can be one that a
+            // language does not change in place (the bytes of Python)
+            EBM_DEFAULT_VALUE(array_init, data_type);
+            EBM_DEFINE_ANONYMOUS_VARIABLE(copy, data_type, array_init);
+            append(out, copy_def);
             EBM_COUNTER_LOOP_START(i);
             EBM_INDEX(from, u8_type, bytes, i);
-            EBM_INDEX(to, u8_type, data_id, i);
+            EBM_INDEX(to, u8_type, copy, i);
             EBM_ASSIGNMENT(copied, to, from);
             ebm::Block loop_body;
             append(loop_body, copied);
             EBM_BLOCK(loop_body_ref, std::move(loop_body));
             EBM_COUNTER_LOOP_END(loop, i, size, loop_body_ref);
             append(out, loop);
+            EBM_ASSIGNMENT(stored, data_id, copy);
+            append(out, stored);
         }
         else {
             EBM_ASSIGNMENT(stored, data_id, bytes);
