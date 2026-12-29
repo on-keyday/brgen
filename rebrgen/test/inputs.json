@@ -6316,6 +6316,86 @@
         "hex": true
     },
     {
+        "name": "dns_opt_query_all",
+        "binary": "$WORK_DIR/test/binary_data/dns_opt/query_all.dat",
+        "format_name": "DNSMessage",
+        "source": "$WORK_DIR/../example/dns.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "dns_opt_query_padding",
+        "binary": "$WORK_DIR/test/binary_data/dns_opt/query_padding.dat",
+        "format_name": "DNSMessage",
+        "source": "$WORK_DIR/../example/dns.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "dns_opt_data_all",
+        "binary": "$WORK_DIR/test/binary_data/dns_opt/opt_data_all.dat",
+        "format_name": "OPTData",
+        "source": "$WORK_DIR/../example/dns.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "dns_opt_data_nsid",
+        "binary": "$WORK_DIR/test/binary_data/dns_opt/opt_data_nsid.dat",
+        "format_name": "OPTData",
+        "source": "$WORK_DIR/../example/dns.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "dns_opt_data_cookie",
+        "binary": "$WORK_DIR/test/binary_data/dns_opt/opt_data_cookie.dat",
+        "format_name": "OPTData",
+        "source": "$WORK_DIR/../example/dns.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "dns_opt_data_empty",
+        "binary": "$WORK_DIR/test/binary_data/dns_opt/opt_data_empty.dat",
+        "format_name": "OPTData",
+        "source": "$WORK_DIR/../example/dns.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "dns_opt_data_past_end",
+        "binary": "$WORK_DIR/test/binary_data/dns_opt/opt_data_past_end.dat",
+        "format_name": "OPTData",
+        "source": "$WORK_DIR/../example/dns.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "dns_opt_data_half_header",
+        "binary": "$WORK_DIR/test/binary_data/dns_opt/opt_data_half_header.dat",
+        "format_name": "OPTData",
+        "source": "$WORK_DIR/../example/dns.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "dns_opt_ttl_do",
+        "binary": "$WORK_DIR/test/binary_data/dns_opt/opt_ttl_do.dat",
+        "format_name": "OPTTTL",
+        "source": "$WORK_DIR/../example/dns.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "dns_opt_ttl_short",
+        "binary": "$WORK_DIR/test/binary_data/dns_opt/opt_ttl_short.dat",
+        "format_name": "OPTTTL",
+        "source": "$WORK_DIR/../example/dns.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
         "name": "ipv6_routing_type0",
         "binary": "$WORK_DIR/test/binary_data/ipv6_routing/type0.dat",
         "format_name": "Routing",

@@ -43,6 +43,10 @@ format DomainName:
     # names are 255 octets or less: the label octets and the label length octets (RFC 1035 2.3.4).
     # The octets up to a pointer are counted; those that the pointer refers to are not.
     fn encode():
+        # a name ends with a pointer or the zero length label of the root (RFC 1035 4.1.4, 3.1):
+        # one with no labels, or whose last label is neither, is not a name
+        labels.length >= 1
+        available(labels[labels.length - 1].pointer) || u8(labels[labels.length - 1].len) == 0
         total := u16(0)
         for i in labels.length:
             output.put(labels[i])
@@ -81,6 +85,27 @@ format DNSResourceRecord:
     data :[data_length]u8
 
 
+# EDNS (RFC 6891 6.1.2): the OPT record is a DNSResourceRecord of type 41 whose name is
+# the root. Its class is the UDP payload size of the sender, and its ttl and data are
+# read with the two formats below; DNSResourceRecord itself is not changed.
+
+# the data of an OPT record: options up to its end. An option that goes past the end of
+# the data, or an end in the middle of an option, is an error.
+format OPTData:
+    options :[..]EDNSOption
+
+format EDNSOption:
+    code :u16 # 3: NSID (RFC 5001), 10: COOKIE (RFC 7873), 12: Padding (RFC 7830), ...
+    length :u16
+    data :[length]u8
+
+# the 4 octets of the ttl of an OPT record (RFC 6891 6.1.3), as they are on the wire
+format OPTTTL:
+    extended_rcode :u8 # the upper 8 bits of the 12 bit RCODE
+    version :u8
+    dnssec_ok :u1 # DO (RFC 3225)
+    z :u15
+
 format DNSHeader:
     id :u16
     response :u1
@@ -89,7 +114,11 @@ format DNSHeader:
     truncated :u1
     recursion_desired :u1
     recursion_available :u1
-    z :u3
+    # the 3 bits after RA: Z, then AD and CD of DNSSEC (RFC 4035 3.2.3 and 3.2.2,
+    # RFC 6895 2: "|QR| Opcode |AA|TC|RD|RA| Z|AD|CD| RCODE |")
+    z :u1
+    authentic_data :u1
+    checking_disabled :u1
     return_code :DNSReturnCode
     query_count :u16
     answer_count :u16

@@ -571,7 +571,7 @@ int Main(Flags& flags, futils::cmdline::option::Context& ctx) {
 
 int ebmgen_main(int argc, char** argv) {
     Flags flags;
-    return futils::cmdline::templ::parse_or_err<std::string>(
+    auto ret = futils::cmdline::templ::parse_or_err<std::string>(
         argc, argv, flags,
         [](auto&& str, bool err) {
             if (err)
@@ -582,6 +582,8 @@ int ebmgen_main(int argc, char** argv) {
         [](Flags& flags, futils::cmdline::option::Context& ctx) {
             return Main(flags, ctx);
         });
+    // --help shows the usage: a success, not the 1 that parse_or_err gives
+    return ret == 1 && flags.help ? 0 : ret;
 }
 
 #ifdef __EMSCRIPTEN__

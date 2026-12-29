@@ -103,3 +103,102 @@ import 'dart:typed_data';
 void main() => print(ByteData.sublistView(Uint8List.fromList([1, 2])).getUint16(0));
 SRC
 test "$(dart --disable-analytics run a.dart 2>/dev/null | tail -n 1)" = 258
+
+# Ada / SPARK。証明器は 3 つとも単独で通し、証明できないものが失敗になることも見る。
+mkdir -p "$work/ada"
+cd "$work/ada"
+cat > codec.ads <<'SRC'
+with Interfaces; use Interfaces;
+package Codec with SPARK_Mode is
+   function Join (Hi, Lo : Unsigned_8) return Unsigned_16 is
+     (Shift_Left (Unsigned_16 (Hi), 8) or Unsigned_16 (Lo))
+   with Post => Join'Result = Unsigned_16 (Hi) * 256 + Unsigned_16 (Lo);
+   function Next (X : Natural) return Natural is (X + 1) with Pre => X < 1000;
+end Codec;
+SRC
+cat > main.adb <<'SRC'
+with Ada.Text_IO; with Codec;
+procedure Main is
+begin
+   Ada.Text_IO.Put_Line (Codec.Join (1, 2)'Image);
+end Main;
+SRC
+gnatmake -q main.adb -o a
+test "$(./a)" = " 258"
+echo 'project Smoke is for Main use ("main.adb"); for Object_Dir use "obj"; end Smoke;' > smoke.gpr
+gprbuild -q -p -P smoke.gpr
+test "$(./obj/main)" = " 258"
+gnatprove -P smoke.gpr -u codec.ads --prover=cvc5 -f --level=2 --checks-as-errors=on
+# 証明器が起動できなくても gnatprove は「証明できなかった」としか言わないので、1 つずつ
+# 別の題材 (どの証明器にも易しいもの) で通す。
+cat > easy.ads <<'SRC'
+package Easy with SPARK_Mode is
+   function Next (X : Integer) return Integer is (X + 1)
+   with Pre => X > 0 and X < 1000, Post => Next'Result > X;
+end Easy;
+SRC
+for p in cvc5 z3 altergo; do
+    gnatprove -P smoke.gpr -u easy.ads --prover="$p" -f --level=1 --checks-as-errors=on
+done
+sed -i 's/ with Pre => X < 1000//' codec.ads
+if gnatprove -P smoke.gpr -u codec.ads -f --level=1 --checks-as-errors=on; then exit 1; fi
+# C / C++ は GNAT の gcc に変わっていない
+test "$(command -v gcc)" = /usr/bin/gcc
+
+# Erlang / Elixir
+mkdir -p "$work"/{beam,ocaml,nim,d,odin,julia,sv}
+cd "$work/beam"
+printf '%s\n' '-module(a).' '-export([main/0]).' 'main() -> <<X:16/big>> = <<1,2>>, io:format("~p", [X]).' > a.erl
+erlc a.erl
+test "$(erl -noshell -s a main -s init stop)" = 258
+echo '<<x::16>> = <<1, 2>>; IO.puts(x)' > a.exs
+test "$(elixir a.exs 2>&1)" = 258
+mix new demo >/dev/null
+(cd demo && mix test 2>&1 | tail -n 3)
+
+# OCaml
+cd "$work/ocaml"
+echo 'let () = Printf.printf "%d" (Bytes.get_uint16_be (Bytes.of_string "\001\002") 0)' > a.ml
+ocamlfind ocamlopt -package unix -linkpkg a.ml -o a
+test "$(./a)" = 258
+ocamlfind ocamlc -package str -linkpkg a.ml -o b
+test "$(./b)" = 258
+
+# Nim / D / Odin
+cd "$work/nim"
+echo 'echo (1u16 shl 8) or 2u16' > a.nim
+nim c --hints:off -o:a a.nim
+test "$(./a)" = 258
+cd "$work/d"
+echo 'import std.stdio, std.bitmanip; void main() { ubyte[] b = [1, 2]; writeln(b.read!ushort); }' > a.d
+ldc2 -of=a a.d
+test "$(./a)" = 258
+cd "$work/odin"
+printf '%s\n' 'package main' 'import "core:fmt"' 'import "core:encoding/endian"' \
+    'main :: proc() { v, _ := endian.get_u16([]byte{1, 2}, .Big); fmt.println(v) }' > a.odin
+odin build a.odin -file -out:a
+test "$(./a)" = 258
+
+# Julia
+cd "$work/julia"
+echo 'using Test; @test ntoh(reinterpret(UInt16, UInt8[1, 2])[1]) == 258; print("ok")' > a.jl
+test "$(julia --startup-file=no a.jl)" = ok
+
+# SystemVerilog。Icarus は '{hi: ..} のような名前付きの代入パターンを受け付けない。
+cd "$work/sv"
+cat > a.sv <<'SRC'
+module a;
+  typedef struct packed { logic [7:0] hi, lo; } pair_t;
+  pair_t p;
+  initial begin
+    p.hi = 8'd1;
+    p.lo = 8'd2;
+    #1 $display("%0d", {p.hi, p.lo});
+    $finish;
+  end
+endmodule
+SRC
+verilator --binary -j 2 a.sv >/dev/null
+./obj_dir/Va | grep -qx 258
+iverilog -g2012 -o a.vvp a.sv
+vvp a.vvp | grep -qx 258
