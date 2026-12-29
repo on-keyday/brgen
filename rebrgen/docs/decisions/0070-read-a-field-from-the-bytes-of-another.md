@@ -72,8 +72,8 @@ C の encode は、呼んだ側の固定の buffer (か emit) に書くだけで
 `EncoderInput` の末尾に 3 つを足す (公開の型が変わる。末尾なので、位置で初期化している利用者も compile は通る。
 -Wextra では missing-field-initializers の警告が出る):
 
-- `grow(self, size)`: `size` byte がもう入らない時に、buffer を伸ばす (data と data_end は動いてよい。offset より前の
-  byte は残す)。
+- `grow(self, size)`: `size` byte がもう入らない時に、buffer を伸ばす (data と data_end は動いてよい。realloc と同じく
+  中身は全部残す。bit の field は offset を進める前に、offset より後ろの byte に書きかけを置くため)。
 - `reserve(self, vector, size, elem_size)`: `DecoderInput.reserve` と同じ形。x から作った byte 列の領域を作る。
 - `free_input`: `data` の元の byte 列を `free_input->free` で解放する。
 

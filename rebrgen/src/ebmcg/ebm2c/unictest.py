@@ -142,7 +142,7 @@ def main():
         size_t capacity = self->offset + size;
         uint8_t* data = (uint8_t*)malloc(capacity ? capacity : 1);
         if (!data) return -1;
-        if (self->offset) memcpy(data, self->data, self->offset);
+        if (self->data_end != self->data) memcpy(data, self->data, (size_t)(self->data_end - self->data)); /* all of it: bits may be written after offset */
         free(self->data);
         self->data = data;
         self->data_end = data + capacity;

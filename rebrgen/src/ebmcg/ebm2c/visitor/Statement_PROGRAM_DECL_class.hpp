@@ -286,7 +286,7 @@ static inline int ebm_scratch_grow(EncoderInput* self, size_t size) {
     if (!EBM_LENGTH_FITS(self->offset, (size_t)-1 - start)) {
         return -1;
     }
-    /* the grow of the parent keeps the bytes before its offset: those of this encoder too */
+    /* the parent must have room for what this encoder wrote and for size more */
     parent->offset = start + self->offset;
     grown = EBM_ENCODER_GROW(parent, size);
     parent->offset = start;
@@ -861,7 +861,7 @@ static inline int ebm_scratch_grow(EncoderInput* self, size_t size) {
                 h.writeln("/* If set, called to write `size` bytes of `data`. It must add the number of bytes it wrote to self->offset, and return 0, or another value to fail. */");
                 h.writeln("int (*emit)(struct EncoderInput* self, const VECTOR_OF(", u8_type, ")* data, size_t size);");
                 h.writeln("LAST_ERROR_HANDLER;");
-                h.writeln("/* If set, and EBM_C_ENCODER_GROW is defined before the first generated file, called when `size` more bytes do not fit after offset: make the buffer larger (data and data_end may move), keep the bytes before offset, and return 0, or another value to fail. */");
+                h.writeln("/* If set, and EBM_C_ENCODER_GROW is defined before the first generated file, called when `size` more bytes do not fit after offset: make the buffer larger (data and data_end may move), keep all the bytes it had (as realloc does: the bits of a field may be written after offset before it moves), and return 0, or another value to fail. */");
                 h.writeln("int (*grow)(struct EncoderInput* self, size_t size);");
                 h.writeln("/* An encode that makes a field again from another field (`input = <bytes>`) needs reserve and free_input: reserve makes the room of the new value");
                 h.writeln("   (as DecoderInput.reserve: at least `size` elements of `elem_size` bytes, the elements before kept), and free_input->free releases the old one. */");
