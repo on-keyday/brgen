@@ -2424,10 +2424,10 @@ namespace {
             }
             MAYBE(s, scalar(f, t));
             if (s.sign_apart) {
-                return unexpect_loc_error(where, "an array of i{}", s.bits);
+                return unexpect_loc_error(where, "i{} as an element of an array or alone in a range", s.bits);
             }
             if (s.enum_apart()) {
-                return unexpect_loc_error(where, "an array of an enum whose byte order is decided at run time");
+                return unexpect_loc_error(where, "an enum whose byte order is decided at run time, as an element of an array or alone in a range");
             }
             type->seq[slot].set("type", s.type);
             if (!s.enum_id.empty()) {
@@ -2699,12 +2699,18 @@ namespace {
                 }
             }
             else {
-                return unexpect_loc_error(f, "a field that is neither a format nor an array, read from a range");
+                auto bits = fixed_bits(t);
+                if (!bits || *bits % 8 != 0 || t.as_any<StrLiteralType>()) {
+                    return unexpect_loc_error(f, "a field of type {}, read from a range", unparse_node(a, t));
+                }
+                MAYBE(id, value_type(f, fi, t));
+                type_name = id;
+                holder = true;
             }
             auto id = fi.id;
             if (holder) {
                 MAYBE(raw, helper_id(f, id + "_range"));
-                MAYBE_VOID(made, add_instance(f, id, std::string(name_of(a, f)), raw + ".items"));
+                MAYBE_VOID(made, add_instance(f, id, std::string(name_of(a, f)), raw + (arr ? ".items" : ".value")));
                 id = raw;
             }
             const bool rest = !plain && !at_range.size.empty();  // 読み残しは失敗 (rebrgen の ADR 0060)
@@ -2750,6 +2756,30 @@ namespace {
             type->instances.push_back(std::move(at));
             // instance は使うまで読まれない。読める事を、この場で確かめる
             return check(truth(!plain ? id + "._io.eof" : exact.empty() ? id + ".size >= 0" : id + ".size == " + exact, prec_compare), f);
+        }
+
+        // 整数、浮動小数、enum の値 1 つだけを持つ型。
+        expected<std::string> value_type(Node<Field> f, FieldInfo& fi, Node<Type> t) {
+            auto id = type->id + "_" + fi.id + "_range";
+            if (fi.id.empty() || names.contains(id)) {
+                return unexpect_loc_error(f, "the .ksy needs a type named {} for itself", id);
+            }
+            names.emplace(id, f);
+            helpers.push_back(std::make_unique<TypeDef>(TypeDef{.id = id}));
+            auto* range = helpers.back().get();
+            type_order.push_back(range);
+            auto* outer = std::exchange(type, range);
+            auto outer_receivers = std::exchange(receivers, {"_parent."});
+            Attr value;
+            value.id = "value";
+            type->seq.push_back(value);
+            auto r = element(&type->seq.back(), f, t, f);
+            type = outer;
+            receivers = std::move(outer_receivers);
+            if (!r) {
+                return unexpect(std::move(r.error()));
+            }
+            return id;
         }
 
         // 要素の並びだけを持つ型。範囲の中で、終わりまでか、書いてある数だけ読む。

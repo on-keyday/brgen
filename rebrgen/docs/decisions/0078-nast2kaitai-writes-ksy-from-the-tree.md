@@ -7,7 +7,7 @@
 ## 状態
 
 採用 (最初の版)。表の「確かめた」は ksc 0.11 で compile し、Python と Ruby の runtime で動かした事。
-自前の `decode` のうち決まった形と、範囲から読む scalar は、次に足す。
+自前の `decode` のうち決まった形は、次に足す。
 
 ## 判断
 
@@ -52,6 +52,7 @@
 | 末尾の `[..]T(v)` (ADR 0055) | error。再帰の instance は ksc が型を決められない | ○ |
 | 配列の配列 | 行の型を 1 つ作る | ○ |
 | `input.subrange(n)` | `size: n` と `type`。読み残しは通るので `_io.eof` の検査を足す (ADR 0060) | ○ |
+| 整数や enum 1 つだけを範囲から読む | 値だけを持つ型を挟み、`raw.value` を読む instance にする。読み残しは失敗 | ○ |
 | `input.subrange(n, off)` | `io: _root._io` と `pos` の instance。読まれるまで失敗しないので、使う検査を足す (ADR 0061) | ○ |
 | `input = data` | data の始めの位置を instance に残し、`pos` と `size` でもう一度読む。同じく検査を足す | ○ |
 | `input.map(f)` | `f` が鍵との xor の時だけ `process: xor(鍵)`。他は error | ○ |
@@ -114,16 +115,16 @@ unictest で state を使う 29 の入口 (172 入力) のうち、外から読�
 
 ## 測った数
 
-unictest の 2288 入力のうち (最初の版 → state と `return` を足した版):
+unictest の 2288 入力のうち (最初の版 → state と `return` → 範囲から読む scalar):
 
 | | 入力 |
 | --- | --- |
-| Python で期待どおり (全 field の値が ebm2python と同じか、両方が失敗) | 1579 → 1707 |
-| 値か成否が違う | 0 → 0 |
-| nast2kaitai が断る | 706 → 578 |
-| ebm2python が無く、比べられない | 3 → 3 |
+| Python で期待どおり (全 field の値が ebm2python と同じか、両方が失敗) | 1579 → 1707 → 1717 |
+| 値か成否が違う | 0 → 0 → 0 |
+| nast2kaitai が断る | 706 → 578 → 568 |
+| ebm2python が無く、比べられない | 3 → 3 → 3 |
 
-1707 のうち Ruby でも同じなのは 1704。残りの 3 は ksc の Ruby の誤りで、`b1` の配列に真偽値でなく整数が入る。
+1717 のうち Ruby でも同じなのは 1714。残りの 3 は ksc の Ruby の誤りで、`b1` の配列に真偽値でなく整数が入る。
 json2kaitai は、同じ比べ方で 152 (入力が 2286 の時)。断る理由は format ごとに `test/kaitai_decode/known.json` にある。
 
 ## 検査

@@ -9,6 +9,15 @@ state Shared:
     wide :u8
 shared :Shared
 
+# A value alone in a range is read by a type that only holds it.
+format ValueInRange: # = type: value_in_range_v_range
+    n :u8
+    v :u16(input = input.subrange(n))
+
+format BitsInRange:
+    n :u8
+    v :u4(input = input.subrange(n)) # ! a field of type u4, read from a range
+
 format OwnDecode:
     v :u32
     fn decode(): # ! format OwnDecode has its own fn decode, and a .ksy cannot run statements
