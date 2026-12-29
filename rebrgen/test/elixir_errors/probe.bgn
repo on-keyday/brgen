@@ -1,0 +1,60 @@
+input.endian = config.endian.big
+
+# whole bytes that one pattern reads
+format Fields:
+    a :u8
+    b :u16
+    c :u32
+    x :u4
+    y :u4
+
+format Pair:
+    l :u16
+    r :u16
+
+format Range:
+    n :u8
+    p :Pair(input = input.subrange(n))
+
+# a field without a name, and a constant whose value is an if
+LIMIT ::= if config.endian.big == config.endian.big:
+    4
+else:
+    8
+
+format Magic:
+    :"ab"
+    n :u8
+    n <= LIMIT
+
+# names that are not ASCII: of a format, a field, a variable and a member of an enum
+enum 種類:
+    :u8
+    短い = 1
+    🎅 = 2
+
+format 🎅サンタ:
+    長さ :u8
+    種 :種類
+    é :[長さ]u8
+    🎁 :u8
+    fn 合計() -> u8:
+        Σ := u8(0)
+        for i in é.length:
+            Σ += é[i]
+        return Σ + 🎁
+    合計() != 9
+
+format Inner:
+    x :u16
+
+format Outer:
+    m :u8
+    inner :Inner(input = input.subrange(m))
+    rest :[..]u8
+
+format Ranges:
+    n :u8
+    outer :Outer(input = input.subrange(n))
+    end :u32
+    far :[2]u8(input = input.subrange(2, end + 2))

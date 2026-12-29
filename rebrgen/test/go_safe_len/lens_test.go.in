@@ -1,0 +1,105 @@
+package lens
+
+// --safe-len-limit=4 (run by run.py): a []byte whose length comes from the input is refused by
+// the reader API when the length is over the limit, before anything is allocated. The refusal is
+// invalid data at the path of the field.
+
+import (
+	"bytes"
+	"errors"
+	"io"
+	"testing"
+	"testing/iotest"
+)
+
+const limit = 4
+
+func bytesOf(n int) []byte {
+	b := []byte{byte(n)}
+	for i := 0; i < n; i++ {
+		b = append(b, byte('a'+i))
+	}
+	return b
+}
+
+// both readers: bytes.Reader can seek, OneByteReader cannot
+func readers(b []byte) map[string]func() io.Reader {
+	return map[string]func() io.Reader{
+		"seeker":     func() io.Reader { return bytes.NewReader(b) },
+		"not seeker": func() io.Reader { return iotest.OneByteReader(bytes.NewReader(b)) },
+	}
+}
+
+func refused(t *testing.T, err error, n int) {
+	t.Helper()
+	if err == nil {
+		t.Fatalf("length %d: no error", n)
+	}
+	want := "Bytes.data: the length " + string(rune('0'+n)) + " is over the safe length 4"
+	if err.Error() != want {
+		t.Errorf("length %d: %q, want %q", n, err.Error(), want)
+	}
+	// the error of the generated file (ADR 0074): invalid data, not a short input
+	var e interface{ BgnKind() string }
+	if !errors.As(err, &e) || e.BgnKind() != "invalid" {
+		t.Errorf("length %d: not an invalid error of the generated file: %T %v", n, err, err)
+	}
+	if errors.Is(err, io.ErrUnexpectedEOF) {
+		t.Errorf("length %d: a refused length is not a short input: %v", n, err)
+	}
+}
+
+func TestBoundary(t *testing.T) {
+	for _, n := range []int{limit - 1, limit, limit + 1} {
+		for name, r := range readers(bytesOf(n)) {
+			var v Bytes
+			err := v.Read(r())
+			if n <= limit {
+				if err != nil || len(v.Data) != n {
+					t.Errorf("%s, length %d: %v, %d bytes", name, n, err, len(v.Data))
+				}
+				continue
+			}
+			refused(t, err, n)
+		}
+	}
+}
+
+func TestNested(t *testing.T) {
+	ok := bytesOf(limit)
+	over := bytesOf(limit + 1)
+	cases := map[string][]byte{
+		"inner":    append(append(append([]byte{}, over...), ok...), ok...),
+		"items[1]": append(append(append([]byte{}, ok...), ok...), over...),
+	}
+	for where, b := range cases {
+		var v Nested
+		refused(t, v.Read(bytes.NewReader(b)), limit+1)
+		_ = where
+	}
+	var v Nested
+	b := append(append(append([]byte{}, ok...), ok...), ok...)
+	if err := v.Read(bytes.NewReader(b)); err != nil {
+		t.Errorf("all at the limit: %v", err)
+	}
+}
+
+// The limit is for []byte only: other elements and a string up to a terminator are appended as
+// they are read, so a long input does not allocate before it is there.
+func TestNotLimited(t *testing.T) {
+	wide := []byte{limit + 1}
+	wide = append(wide, make([]byte, 2*(limit+1))...)
+	var w Wide
+	if err := w.Read(bytes.NewReader(wide)); err != nil || len(w.Data) != limit+1 {
+		t.Errorf("u16 elements: %v, %d", err, len(w.Data))
+	}
+	var s Text
+	if err := s.Read(bytes.NewReader([]byte("abcdefgh\x00"))); err != nil || len(s.Value) != 8 {
+		t.Errorf("a string: %v, %q", err, s.Value)
+	}
+	// the slice API has the input in memory already
+	var v Bytes
+	if _, err := v.Decode(bytesOf(limit + 1)); err != nil {
+		t.Errorf("slice: %v", err)
+	}
+}

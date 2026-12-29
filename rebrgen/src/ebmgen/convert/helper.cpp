@@ -167,12 +167,14 @@ namespace ebmgen {
         return lowered;
     }
 
-    ebm::StatementBody make_error_report(ebm::StringRef message, ebm::Expressions&& arguments) {
+    ebm::StatementBody make_error_report(ebm::StringRef message, ebm::Expressions&& arguments, ebm::ErrorKind kind, ebm::StatementRef related) {
         ebm::StatementBody body;
         body.kind = ebm::StatementKind::ERROR_REPORT;
         ebm::ErrorReport error_report;
         error_report.message = message;
         error_report.arguments = std::move(arguments);
+        error_report.kind = kind;
+        error_report.related_field = to_weak(related);
         body.error_report(std::move(error_report));
         return body;
     }

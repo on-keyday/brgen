@@ -218,6 +218,7 @@ DEFINE_VISITOR(Statement_FUNCTION_DECL) {
         ctx.config().is_on_encode_decode = !ctx.config().on_destructor_generation() &&
                                            (ctx.func_decl.kind == ebm::FunctionKind::ENCODE || ctx.func_decl.kind == ebm::FunctionKind::DECODE);
         ctx.config().in_failing_function = ctx.func_decl.attribute.can_fail();
+        ctx.config().in_encode = ctx.func_decl.kind == ebm::FunctionKind::ENCODE;
         if (ctx.config().is_on_encode_decode) {
             w.writeln("EBM_FUNCTION_PROLOGUE();");
         }

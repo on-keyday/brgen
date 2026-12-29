@@ -460,6 +460,36 @@ DEFINE_VISITOR(entry_before) {
         }
         return CODELINE(place, ".add(", v, ");");
     };
+    using AppendBuffer = std::remove_cvref_t<decltype(config)>::AppendBuffer;
+    config.append_buffer_spelling = std::remove_cvref_t<decltype(config)>::AppendBufferSpelling{
+        .is_needed = [](Context_Statement_LOOP_STATEMENT& ctx, ebm::TypeRef array) { return dart_is_bytes(ctx, array); },
+        .open = [](Context_Statement_LOOP_STATEMENT& ctx, const AppendBuffer& buffer) -> expected<Result> {
+            MAYBE(place, dart_place(ctx, buffer.target));
+            CodeWriter w;
+            if (buffer.size) {
+                w.writeln("var ", buffer.name, "_n = ", place, ".length;");
+                w.writeln("final ", buffer.name, " = Uint8List(", buffer.name, "_n + ", buffer.size->to_writer(), ")..setAll(0, ", place, ");");
+            }
+            else {
+                w.writeln("final ", buffer.name, " = BytesBuilder()..add(", place, ");");
+            }
+            return w;
+        },
+        .append = [](Context_Statement_APPEND& ctx, const AppendBuffer& buffer) -> expected<Result> {
+            MAYBE(value, ctx.visit(ctx.value));
+            if (buffer.size) {
+                return CODELINE(buffer.name, "[", buffer.name, "_n++] = ", value.to_writer(), ";");
+            }
+            return CODELINE(buffer.name, ".addByte(", value.to_writer(), ");");
+        },
+        .close = [](Context_Statement_LOOP_STATEMENT& ctx, const AppendBuffer& buffer) -> expected<Result> {
+            MAYBE(place, dart_place(ctx, buffer.target));
+            if (buffer.size) {
+                return CODELINE(place, " = ", buffer.name, "_n == ", buffer.name, ".length ? ", buffer.name, " : ", buffer.name, ".sublist(0, ", buffer.name, "_n);");
+            }
+            return CODELINE(place, " = ", buffer.name, ".toBytes();");
+        },
+    };
 
     config.conditional_visitor = [](Context_Expression_CONDITIONAL& ctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
@@ -703,8 +733,8 @@ DEFINE_VISITOR(entry_before) {
 
     config.error_report_visitor = [](Context_Statement_ERROR_REPORT& ctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
-        MAYBE(literal, ctx.get(ctx.error_report.message));
-        return CODELINE("throw BgnException(", dart_string_literal(literal.body.data), ");");
+        MAYBE(literal_text, error_text(ctx, ctx.error_report));  // ADR 0074: <path>: <what>
+        return CODELINE("throw BgnException(", dart_string_literal(literal_text), ");");
     };
 
     // IS_PRESENT: a getter gives a null value when the property is not there

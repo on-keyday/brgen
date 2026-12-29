@@ -579,6 +579,133 @@ namespace ebmcodegen::util {
         return join(joint, layer_strs);
     }
 
+    // The path that names an error (ADR 0074): the names as written in the .bgn, not those of the
+    // language. A field is `Format.field`, a field in a union case is named as a field of the
+    // format that holds the union (the holder has no name in the .bgn), a bit group is
+    // `first..last`, a member of a union in more than one case (a property) is `Format.member`, a
+    // function in a format is `Format.fn`, and a format is its name. A field without a name (`:u8`,
+    // `:"magic"`, the holder of a union) is its format.
+    // Empty when nothing is known.
+    // TODO(on-keyday): `Format[cond].field` when two cases have a field of the same name
+    ebmgen::expected<std::string> error_path(auto&& ctx, ebm::StatementRef stmt) {
+        auto& module_ = get_visitor(ctx).module_;
+        if (is_nil(stmt)) {
+            return std::string();
+        }
+        MAYBE(statement, module_.get_statement(stmt));
+        auto bgn_name = [&](const ebm::IdentifierRef& ref) -> std::string {
+            auto ident = module_.get_identifier(ref);
+            return ident ? ident->body.data : std::string();
+        };
+        // the format that holds a struct: up from a union case to the format of its holder
+        auto format_of = [&](ebm::StatementRef s) -> ebmgen::expected<ebm::StatementRef> {
+            while (true) {
+                MAYBE(st, module_.get_statement(s));
+                MAYBE(decl, st.body.struct_decl());
+                auto variant = decl.related_variant();
+                if (!variant) {
+                    return s;
+                }
+                MAYBE(type, module_.get_type(*variant));
+                MAYBE(desc, type.body.struct_union_desc());
+                MAYBE(holder, module_.get_statement(from_weak(desc.related_field)));
+                MAYBE(holder_field, holder.body.field_decl());
+                s = from_weak(holder_field.parent_struct);
+            }
+        };
+        auto in_format = [&](ebm::StatementRef parent, std::string name) -> ebmgen::expected<std::string> {
+            if (is_nil(parent)) {
+                return name;
+            }
+            MAYBE(format, format_of(parent));
+            MAYBE(format_stmt, module_.get_statement(format));
+            MAYBE(decl, format_stmt.body.struct_decl());
+            auto format_name = bgn_name(decl.name);
+            if (name.empty() || format_name.empty()) {
+                return format_name + name;
+            }
+            return format_name + "." + name;
+        };
+        if (auto field = statement.body.field_decl()) {
+            return in_format(from_weak(field->parent_struct), bgn_name(field->name));
+        }
+        if (auto composite = statement.body.composite_field_decl()) {
+            // the first and the last member that have a name (the holder of a union in the
+            // group has none); a group with no named member is its format
+            std::vector<std::string> named;
+            ebm::StatementRef parent;
+            for (auto& member : composite->fields.container) {
+                MAYBE(member_stmt, module_.get_statement(member));
+                MAYBE(member_field, member_stmt.body.field_decl());
+                parent = from_weak(member_field.parent_struct);
+                if (auto name = bgn_name(member_field.name); !name.empty()) {
+                    named.push_back(std::move(name));
+                }
+            }
+            if (is_nil(parent)) {
+                return std::string();
+            }
+            if (named.empty()) {
+                return in_format(parent, "");
+            }
+            return in_format(parent, named.size() == 1 ? named.front() : named.front() + ".." + named.back());
+        }
+        if (auto prop = statement.body.property_decl()) {
+            // a member of a union in more than one case: a property of the format
+            return in_format(from_weak(prop->parent_format), bgn_name(prop->name));
+        }
+        if (auto func = statement.body.func_decl()) {
+            return in_format(from_weak(func->parent_format), bgn_name(func->name));
+        }
+        if (auto decl = statement.body.struct_decl()) {
+            MAYBE(format, format_of(stmt));
+            MAYBE(format_stmt, module_.get_statement(format));
+            MAYBE(format_decl, format_stmt.body.struct_decl());
+            return bgn_name(format_decl.name);
+        }
+        return std::string();
+    }
+
+    // The path of a read or a write (ADR 0074): what it reads is not always the field it names.
+    // The bytes of a bit group are read once for all its members, so a member names its group
+    // (`response..return_code`), and the read of those bytes may name the read of the first member
+    // (a READ_DATA or WRITE_DATA), which is followed.
+    ebmgen::expected<std::string> io_error_path(auto&& ctx, ebm::StatementRef field) {
+        auto& module_ = get_visitor(ctx).module_;
+        for (size_t depth = 0; depth < 4 && !is_nil(field); depth++) {
+            MAYBE(stmt, module_.get_statement(field));
+            const ebm::IOData* io = stmt.body.read_data() ? stmt.body.read_data() : stmt.body.write_data();
+            if (io) {
+                field = from_weak(io->field);
+                continue;
+            }
+            if (auto decl = stmt.body.field_decl(); decl && decl->inner_composite()) {
+                if (auto composite = decl->composite_field()) {
+                    field = from_weak(*composite);
+                }
+            }
+            break;
+        }
+        return error_path(ctx, field);
+    }
+
+    // The text of an error (ADR 0074): `<path>: <what>`, the same in every language. A check says
+    // `check failed: <condition>`; the others say their message. The values and the offset are
+    // added by each language, which knows how to print them.
+    ebmgen::expected<std::string> error_text(auto&& ctx, const ebm::ErrorReport& report) {
+        auto& module_ = get_visitor(ctx).module_;
+        MAYBE(path, error_path(ctx, from_weak(report.related_field)));
+        std::string what;
+        if (auto text = module_.get_string_literal(report.check_text)) {
+            what = "check failed: " + text->body.data;
+        }
+        else {
+            MAYBE(message, module_.get_string_literal(report.message));
+            what = message.body.data;
+        }
+        return path.empty() ? what : path + ": " + what;
+    }
+
     auto get_struct_union_members(auto&& visitor, ebm::TypeRef variant) -> ebmgen::expected<std::vector<ebm::StatementRef>> {
         const ebmgen::MappingTable& module_ = get_visitor(visitor).module_;
         MAYBE(type, module_.get_type(variant));

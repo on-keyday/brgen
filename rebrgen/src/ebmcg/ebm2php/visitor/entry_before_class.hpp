@@ -540,8 +540,8 @@ DEFINE_VISITOR(entry_before) {
 
     config.error_report_visitor = [](Context_Statement_ERROR_REPORT& ctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
-        MAYBE(literal, ctx.get(ctx.error_report.message));
-        return CODELINE("throw new \\RuntimeException(\"", escape_bytes_as_hex(literal.body.data, "$"), "\");");
+        MAYBE(literal_text, error_text(ctx, ctx.error_report));  // ADR 0074: <path>: <what>
+        return CODELINE("throw new \\RuntimeException(\"", escape_bytes_as_hex(literal_text, "$"), "\");");
     };
 
     // IS_PRESENT: a getter gives a null value when the property is not there

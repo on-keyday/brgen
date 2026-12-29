@@ -302,6 +302,29 @@ DEFINE_VISITOR(entry_before) {
         MAYBE(assign, lua_assign(ctx, ctx.target, std::format("_bgn.push({}, {})", target.to_string(), value.to_string())));
         return Result(std::move(assign));
     };
+    // A string of bytes does not grow: its bytes go into a table
+    using AppendBuffer = std::remove_cvref_t<decltype(config)>::AppendBuffer;
+    config.append_buffer_spelling = std::remove_cvref_t<decltype(config)>::AppendBufferSpelling{
+        .is_needed = [](Context_Statement_LOOP_STATEMENT& ctx, ebm::TypeRef array) { return is_bytes_type(ctx, array).has_value(); },
+        .open = [](Context_Statement_LOOP_STATEMENT& ctx, const AppendBuffer& buffer) -> expected<Result> {
+            MAYBE(target, ctx.visit(buffer.target));
+            CodeWriter w;
+            w.writeln("do");  // a function has at most 200 local variables
+            w.writeln("local ", buffer.name, " = { ", target.to_writer(), " }");
+            return w;
+        },
+        .append = [](Context_Statement_APPEND& ctx, const AppendBuffer& buffer) -> expected<Result> {
+            MAYBE(value, ctx.visit(ctx.value));
+            return CODELINE(buffer.name, "[#", buffer.name, " + 1] = string.char(", value.to_writer(), ")");
+        },
+        .close = [](Context_Statement_LOOP_STATEMENT& ctx, const AppendBuffer& buffer) -> expected<Result> {
+            MAYBE(assign, lua_assign(ctx, buffer.target, std::format("table.concat({})", buffer.name)));
+            CodeWriter w;
+            w.write(assign);
+            w.writeln("end");
+            return w;
+        },
+    };
 
     // `c and a or b` is b when a is false or nil
     config.conditional_visitor = [](Context_Expression_CONDITIONAL& ctx) -> expected<Result> {
@@ -461,8 +484,8 @@ DEFINE_VISITOR(entry_before) {
 
     config.error_report_visitor = [](Context_Statement_ERROR_REPORT& ctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
-        MAYBE(literal, ctx.get(ctx.error_report.message));
-        return CODELINE("error(\"", escape_bytes_as_hex(literal.body.data), "\")");
+        MAYBE(literal_text, error_text(ctx, ctx.error_report));  // ADR 0074: <path>: <what>
+        return CODELINE("error(\"", escape_bytes_as_hex(literal_text), "\")");
     };
 
     // IS_PRESENT: a getter gives a null value when the property is not there

@@ -24762,6 +24762,16 @@ namespace ebm {
         if (auto err = (*this).arguments.encode(w)) {
             return err;
         }
+        auto tmp_286_ = static_cast<std::uint8_t>((*this).kind);
+        if (!::futils::binary::write_num(w,static_cast<std::uint8_t>(tmp_286_) ,true)) {
+            return ::futils::error::Error<>("encode: ErrorReport::kind: write std::uint8_t failed",::futils::error::Category::lib);
+        }
+        if (auto err = (*this).check_text.encode(w)) {
+            return err;
+        }
+        if (auto err = (*this).related_field.encode(w)) {
+            return err;
+        }
         return ::futils::error::Error<>();
     }
     ::futils::error::Error<> ErrorReport::decode(::futils::binary::reader& r) {
@@ -24771,15 +24781,26 @@ namespace ebm {
         if (auto err = (*this).arguments.decode(r)) {
             return err;
         }
+        std::uint8_t tmp_287_ = 0;
+        if (!::futils::binary::read_num(r,tmp_287_ ,true)) {
+            return ::futils::error::Error<>("decode: ErrorReport::kind: read int failed",::futils::error::Category::lib);
+        }
+        (*this).kind = static_cast<ErrorKind>(tmp_287_);
+        if (auto err = (*this).check_text.decode(r)) {
+            return err;
+        }
+        if (auto err = (*this).related_field.decode(r)) {
+            return err;
+        }
         return ::futils::error::Error<>();
     }
     ::futils::error::Error<> SubByteRange::encode(::futils::binary::writer& w) const {
-        auto tmp_286_ = static_cast<std::uint8_t>((*this).stream_type);
-        if (!::futils::binary::write_num(w,static_cast<std::uint8_t>(tmp_286_) ,true)) {
+        auto tmp_288_ = static_cast<std::uint8_t>((*this).stream_type);
+        if (!::futils::binary::write_num(w,static_cast<std::uint8_t>(tmp_288_) ,true)) {
             return ::futils::error::Error<>("encode: SubByteRange::stream_type: write std::uint8_t failed",::futils::error::Category::lib);
         }
-        auto tmp_287_ = static_cast<std::uint8_t>((*this).range_type);
-        if (!::futils::binary::write_num(w,static_cast<std::uint8_t>(tmp_287_) ,true)) {
+        auto tmp_289_ = static_cast<std::uint8_t>((*this).range_type);
+        if (!::futils::binary::write_num(w,static_cast<std::uint8_t>(tmp_289_) ,true)) {
             return ::futils::error::Error<>("encode: SubByteRange::range_type: write std::uint8_t failed",::futils::error::Category::lib);
         }
         if (SubByteRangeType::bytes==(*this).range_type) {
@@ -24821,16 +24842,16 @@ namespace ebm {
         return ::futils::error::Error<>();
     }
     ::futils::error::Error<> SubByteRange::decode(::futils::binary::reader& r) {
-        std::uint8_t tmp_288_ = 0;
-        if (!::futils::binary::read_num(r,tmp_288_ ,true)) {
+        std::uint8_t tmp_290_ = 0;
+        if (!::futils::binary::read_num(r,tmp_290_ ,true)) {
             return ::futils::error::Error<>("decode: SubByteRange::stream_type: read int failed",::futils::error::Category::lib);
         }
-        (*this).stream_type = static_cast<StreamType>(tmp_288_);
-        std::uint8_t tmp_289_ = 0;
-        if (!::futils::binary::read_num(r,tmp_289_ ,true)) {
+        (*this).stream_type = static_cast<StreamType>(tmp_290_);
+        std::uint8_t tmp_291_ = 0;
+        if (!::futils::binary::read_num(r,tmp_291_ ,true)) {
             return ::futils::error::Error<>("decode: SubByteRange::range_type: read int failed",::futils::error::Category::lib);
         }
-        (*this).range_type = static_cast<SubByteRangeType>(tmp_289_);
+        (*this).range_type = static_cast<SubByteRangeType>(tmp_291_);
         if (SubByteRangeType::bytes==(*this).range_type) {
             if(!std::holds_alternative<union_struct_137>(union_variant_136)) {
                 union_variant_136 = union_struct_137();
@@ -24870,8 +24891,8 @@ namespace ebm {
         return ::futils::error::Error<>();
     }
     ::futils::error::Error<> InitCheck::encode(::futils::binary::writer& w) const {
-        auto tmp_290_ = static_cast<std::uint8_t>((*this).init_check_type);
-        if (!::futils::binary::write_num(w,static_cast<std::uint8_t>(tmp_290_) ,true)) {
+        auto tmp_292_ = static_cast<std::uint8_t>((*this).init_check_type);
+        if (!::futils::binary::write_num(w,static_cast<std::uint8_t>(tmp_292_) ,true)) {
             return ::futils::error::Error<>("encode: InitCheck::init_check_type: write std::uint8_t failed",::futils::error::Category::lib);
         }
         if (auto err = (*this).target_field.encode(w)) {
@@ -24886,11 +24907,11 @@ namespace ebm {
         return ::futils::error::Error<>();
     }
     ::futils::error::Error<> InitCheck::decode(::futils::binary::reader& r) {
-        std::uint8_t tmp_291_ = 0;
-        if (!::futils::binary::read_num(r,tmp_291_ ,true)) {
+        std::uint8_t tmp_293_ = 0;
+        if (!::futils::binary::read_num(r,tmp_293_ ,true)) {
             return ::futils::error::Error<>("decode: InitCheck::init_check_type: read int failed",::futils::error::Category::lib);
         }
-        (*this).init_check_type = static_cast<InitCheckType>(tmp_291_);
+        (*this).init_check_type = static_cast<InitCheckType>(tmp_293_);
         if (auto err = (*this).target_field.decode(r)) {
             return err;
         }
@@ -24918,8 +24939,8 @@ namespace ebm {
         if (auto err = (*this).lowered_statement.encode(w)) {
             return err;
         }
-        auto tmp_292_ = static_cast<std::uint8_t>((*this).length_check_type);
-        if (!::futils::binary::write_num(w,static_cast<std::uint8_t>(tmp_292_) ,true)) {
+        auto tmp_294_ = static_cast<std::uint8_t>((*this).length_check_type);
+        if (!::futils::binary::write_num(w,static_cast<std::uint8_t>(tmp_294_) ,true)) {
             return ::futils::error::Error<>("encode: LengthCheck::length_check_type: write std::uint8_t failed",::futils::error::Category::lib);
         }
         return ::futils::error::Error<>();
@@ -24940,11 +24961,11 @@ namespace ebm {
         if (auto err = (*this).lowered_statement.decode(r)) {
             return err;
         }
-        std::uint8_t tmp_293_ = 0;
-        if (!::futils::binary::read_num(r,tmp_293_ ,true)) {
+        std::uint8_t tmp_295_ = 0;
+        if (!::futils::binary::read_num(r,tmp_295_ ,true)) {
             return ::futils::error::Error<>("decode: LengthCheck::length_check_type: read int failed",::futils::error::Category::lib);
         }
-        (*this).length_check_type = static_cast<LengthCheckType>(tmp_293_);
+        (*this).length_check_type = static_cast<LengthCheckType>(tmp_295_);
         return ::futils::error::Error<>();
     }
     ::futils::error::Error<> FieldStoreDesc::encode(::futils::binary::writer& w) const {
@@ -24978,8 +24999,8 @@ namespace ebm {
         return ::futils::error::Error<>();
     }
     ::futils::error::Error<> StatementBody::encode(::futils::binary::writer& w) const {
-        auto tmp_294_ = static_cast<std::uint8_t>((*this).kind);
-        if (!::futils::binary::write_num(w,static_cast<std::uint8_t>(tmp_294_) ,true)) {
+        auto tmp_296_ = static_cast<std::uint8_t>((*this).kind);
+        if (!::futils::binary::write_num(w,static_cast<std::uint8_t>(tmp_296_) ,true)) {
             return ::futils::error::Error<>("encode: StatementBody::kind: write std::uint8_t failed",::futils::error::Category::lib);
         }
         if (StatementKind::BLOCK==(*this).kind) {
@@ -25326,11 +25347,11 @@ namespace ebm {
         return ::futils::error::Error<>();
     }
     ::futils::error::Error<> StatementBody::decode(::futils::binary::reader& r) {
-        std::uint8_t tmp_295_ = 0;
-        if (!::futils::binary::read_num(r,tmp_295_ ,true)) {
+        std::uint8_t tmp_297_ = 0;
+        if (!::futils::binary::read_num(r,tmp_297_ ,true)) {
             return ::futils::error::Error<>("decode: StatementBody::kind: read int failed",::futils::error::Category::lib);
         }
-        (*this).kind = static_cast<StatementKind>(tmp_295_);
+        (*this).kind = static_cast<StatementKind>(tmp_297_);
         if (StatementKind::BLOCK==(*this).kind) {
             if(!std::holds_alternative<union_struct_142>(union_variant_141)) {
                 union_variant_141 = union_struct_142();
@@ -25696,12 +25717,12 @@ namespace ebm {
         if (auto err = (*this).len.encode(w)) {
             return err;
         }
-        auto tmp_296_ = (*this).len.value();
-        if (tmp_296_!=(*this).container.size()) {
-            return ::futils::error::Error<>("encode: Types::container: dynamic length is not compatible with its length; tmp_296_!=(*this).container.size()",::futils::error::Category::lib);
+        auto tmp_298_ = (*this).len.value();
+        if (tmp_298_!=(*this).container.size()) {
+            return ::futils::error::Error<>("encode: Types::container: dynamic length is not compatible with its length; tmp_298_!=(*this).container.size()",::futils::error::Category::lib);
         }
-        for (auto& tmp_297_ : (*this).container) {
-            if (auto err = tmp_297_.encode(w)) {
+        for (auto& tmp_299_ : (*this).container) {
+            if (auto err = tmp_299_.encode(w)) {
                 return err;
             }
         }
@@ -25711,14 +25732,14 @@ namespace ebm {
         if (auto err = (*this).len.decode(r)) {
             return err;
         }
-        auto tmp_298_ = (*this).len.value();
+        auto tmp_300_ = (*this).len.value();
         (*this).container.clear();
-        for (size_t  tmp_300_= 0; tmp_300_<tmp_298_; ++tmp_300_ ) {
-            TypeRef tmp_299_;
-            if (auto err = tmp_299_.decode(r)) {
+        for (size_t  tmp_302_= 0; tmp_302_<tmp_300_; ++tmp_302_ ) {
+            TypeRef tmp_301_;
+            if (auto err = tmp_301_.decode(r)) {
                 return err;
             }
-            (*this).container.push_back(std::move(tmp_299_));
+            (*this).container.push_back(std::move(tmp_301_));
         }
         return ::futils::error::Error<>();
     }
@@ -25789,8 +25810,8 @@ namespace ebm {
         return ::futils::error::Error<>();
     }
     ::futils::error::Error<> TypeBody::encode(::futils::binary::writer& w) const {
-        auto tmp_301_ = static_cast<std::uint8_t>((*this).kind);
-        if (!::futils::binary::write_num(w,static_cast<std::uint8_t>(tmp_301_) ,true)) {
+        auto tmp_303_ = static_cast<std::uint8_t>((*this).kind);
+        if (!::futils::binary::write_num(w,static_cast<std::uint8_t>(tmp_303_) ,true)) {
             return ::futils::error::Error<>("encode: TypeBody::kind: write std::uint8_t failed",::futils::error::Category::lib);
         }
         if (TypeKind::INT==(*this).kind) {
@@ -25829,8 +25850,8 @@ namespace ebm {
             if (auto err = std::get<5>((*this).union_variant_184).length.encode(w)) {
                 return err;
             }
-            auto tmp_302_ = static_cast<std::uint8_t>(std::get<5>((*this).union_variant_184).array_annotation);
-            if (!::futils::binary::write_num(w,static_cast<std::uint8_t>(tmp_302_) ,true)) {
+            auto tmp_304_ = static_cast<std::uint8_t>(std::get<5>((*this).union_variant_184).array_annotation);
+            if (!::futils::binary::write_num(w,static_cast<std::uint8_t>(tmp_304_) ,true)) {
                 return ::futils::error::Error<>("encode: TypeBody::array_annotation: write std::uint8_t failed",::futils::error::Category::lib);
             }
         }
@@ -25939,11 +25960,11 @@ namespace ebm {
         return ::futils::error::Error<>();
     }
     ::futils::error::Error<> TypeBody::decode(::futils::binary::reader& r) {
-        std::uint8_t tmp_303_ = 0;
-        if (!::futils::binary::read_num(r,tmp_303_ ,true)) {
+        std::uint8_t tmp_305_ = 0;
+        if (!::futils::binary::read_num(r,tmp_305_ ,true)) {
             return ::futils::error::Error<>("decode: TypeBody::kind: read int failed",::futils::error::Category::lib);
         }
-        (*this).kind = static_cast<TypeKind>(tmp_303_);
+        (*this).kind = static_cast<TypeKind>(tmp_305_);
         if (TypeKind::INT==(*this).kind) {
             if(!std::holds_alternative<union_struct_185>(union_variant_184)) {
                 union_variant_184 = union_struct_185();
@@ -25983,11 +26004,11 @@ namespace ebm {
             if (auto err = std::get<5>((*this).union_variant_184).length.decode(r)) {
                 return err;
             }
-            std::uint8_t tmp_304_ = 0;
-            if (!::futils::binary::read_num(r,tmp_304_ ,true)) {
+            std::uint8_t tmp_306_ = 0;
+            if (!::futils::binary::read_num(r,tmp_306_ ,true)) {
                 return ::futils::error::Error<>("decode: TypeBody::array_annotation: read int failed",::futils::error::Category::lib);
             }
-            std::get<5>((*this).union_variant_184).array_annotation = static_cast<ArrayAnnotation>(tmp_304_);
+            std::get<5>((*this).union_variant_184).array_annotation = static_cast<ArrayAnnotation>(tmp_306_);
         }
         else if (TypeKind::VECTOR==(*this).kind) {
             if(!std::holds_alternative<union_struct_190>(union_variant_184)) {
@@ -26193,24 +26214,24 @@ namespace ebm {
         if (auto err = (*this).len_files.encode(w)) {
             return err;
         }
-        auto tmp_305_ = (*this).len_files.value();
-        if (tmp_305_!=(*this).files.size()) {
-            return ::futils::error::Error<>("encode: DebugInfo::files: dynamic length is not compatible with its length; tmp_305_!=(*this).files.size()",::futils::error::Category::lib);
+        auto tmp_307_ = (*this).len_files.value();
+        if (tmp_307_!=(*this).files.size()) {
+            return ::futils::error::Error<>("encode: DebugInfo::files: dynamic length is not compatible with its length; tmp_307_!=(*this).files.size()",::futils::error::Category::lib);
         }
-        for (auto& tmp_306_ : (*this).files) {
-            if (auto err = tmp_306_.encode(w)) {
+        for (auto& tmp_308_ : (*this).files) {
+            if (auto err = tmp_308_.encode(w)) {
                 return err;
             }
         }
         if (auto err = (*this).len_locs.encode(w)) {
             return err;
         }
-        auto tmp_307_ = (*this).len_locs.value();
-        if (tmp_307_!=(*this).locs.size()) {
-            return ::futils::error::Error<>("encode: DebugInfo::locs: dynamic length is not compatible with its length; tmp_307_!=(*this).locs.size()",::futils::error::Category::lib);
+        auto tmp_309_ = (*this).len_locs.value();
+        if (tmp_309_!=(*this).locs.size()) {
+            return ::futils::error::Error<>("encode: DebugInfo::locs: dynamic length is not compatible with its length; tmp_309_!=(*this).locs.size()",::futils::error::Category::lib);
         }
-        for (auto& tmp_308_ : (*this).locs) {
-            if (auto err = tmp_308_.encode(w)) {
+        for (auto& tmp_310_ : (*this).locs) {
+            if (auto err = tmp_310_.encode(w)) {
                 return err;
             }
         }
@@ -26220,32 +26241,32 @@ namespace ebm {
         if (auto err = (*this).len_files.decode(r)) {
             return err;
         }
-        auto tmp_309_ = (*this).len_files.value();
+        auto tmp_311_ = (*this).len_files.value();
         (*this).files.clear();
-        for (size_t  tmp_311_= 0; tmp_311_<tmp_309_; ++tmp_311_ ) {
-            StringRef tmp_310_;
-            if (auto err = tmp_310_.decode(r)) {
+        for (size_t  tmp_313_= 0; tmp_313_<tmp_311_; ++tmp_313_ ) {
+            StringRef tmp_312_;
+            if (auto err = tmp_312_.decode(r)) {
                 return err;
             }
-            (*this).files.push_back(std::move(tmp_310_));
+            (*this).files.push_back(std::move(tmp_312_));
         }
         if (auto err = (*this).len_locs.decode(r)) {
             return err;
         }
-        auto tmp_312_ = (*this).len_locs.value();
+        auto tmp_314_ = (*this).len_locs.value();
         (*this).locs.clear();
-        for (size_t  tmp_314_= 0; tmp_314_<tmp_312_; ++tmp_314_ ) {
-            Loc tmp_313_;
-            if (auto err = tmp_313_.decode(r)) {
+        for (size_t  tmp_316_= 0; tmp_316_<tmp_314_; ++tmp_316_ ) {
+            Loc tmp_315_;
+            if (auto err = tmp_315_.decode(r)) {
                 return err;
             }
-            (*this).locs.push_back(std::move(tmp_313_));
+            (*this).locs.push_back(std::move(tmp_315_));
         }
         return ::futils::error::Error<>();
     }
     ::futils::error::Error<> Instruction::encode(::futils::binary::writer& w) const {
-        auto tmp_315_ = static_cast<std::uint8_t>((*this).op);
-        if (!::futils::binary::write_num(w,static_cast<std::uint8_t>(tmp_315_) ,true)) {
+        auto tmp_317_ = static_cast<std::uint8_t>((*this).op);
+        if (!::futils::binary::write_num(w,static_cast<std::uint8_t>(tmp_317_) ,true)) {
             return ::futils::error::Error<>("encode: Instruction::op: write std::uint8_t failed",::futils::error::Category::lib);
         }
         if (OpCode::JUMP==(*this).op) {
@@ -26394,8 +26415,8 @@ namespace ebm {
             if(!std::holds_alternative<union_struct_221>(union_variant_203)) {
                 return ::futils::error::Error<>("encode: Instruction: union_variant_203 variant alternative union_struct_221 is not set",::futils::error::Category::lib);
             }
-            auto tmp_316_ = static_cast<std::uint8_t>(std::get<18>((*this).union_variant_203).cast_type);
-            if (!::futils::binary::write_num(w,static_cast<std::uint8_t>(tmp_316_) ,true)) {
+            auto tmp_318_ = static_cast<std::uint8_t>(std::get<18>((*this).union_variant_203).cast_type);
+            if (!::futils::binary::write_num(w,static_cast<std::uint8_t>(tmp_318_) ,true)) {
                 return ::futils::error::Error<>("encode: Instruction::cast_type: write std::uint8_t failed",::futils::error::Category::lib);
             }
         }
@@ -26477,11 +26498,11 @@ namespace ebm {
         return ::futils::error::Error<>();
     }
     ::futils::error::Error<> Instruction::decode(::futils::binary::reader& r) {
-        std::uint8_t tmp_317_ = 0;
-        if (!::futils::binary::read_num(r,tmp_317_ ,true)) {
+        std::uint8_t tmp_319_ = 0;
+        if (!::futils::binary::read_num(r,tmp_319_ ,true)) {
             return ::futils::error::Error<>("decode: Instruction::op: read int failed",::futils::error::Category::lib);
         }
-        (*this).op = static_cast<OpCode>(tmp_317_);
+        (*this).op = static_cast<OpCode>(tmp_319_);
         if (OpCode::JUMP==(*this).op) {
             if(!std::holds_alternative<union_struct_204>(union_variant_203)) {
                 union_variant_203 = union_struct_204();
@@ -26628,11 +26649,11 @@ namespace ebm {
             if(!std::holds_alternative<union_struct_221>(union_variant_203)) {
                 union_variant_203 = union_struct_221();
             }
-            std::uint8_t tmp_318_ = 0;
-            if (!::futils::binary::read_num(r,tmp_318_ ,true)) {
+            std::uint8_t tmp_320_ = 0;
+            if (!::futils::binary::read_num(r,tmp_320_ ,true)) {
                 return ::futils::error::Error<>("decode: Instruction::cast_type: read int failed",::futils::error::Category::lib);
             }
-            std::get<18>((*this).union_variant_203).cast_type = static_cast<CastType>(tmp_318_);
+            std::get<18>((*this).union_variant_203).cast_type = static_cast<CastType>(tmp_320_);
         }
         else if (OpCode::NEW_STRUCT==(*this).op) {
             if(!std::holds_alternative<union_struct_222>(union_variant_203)) {
@@ -26724,72 +26745,72 @@ namespace ebm {
         if (auto err = (*this).identifiers_len.encode(w)) {
             return err;
         }
-        auto tmp_319_ = (*this).identifiers_len.value();
-        if (tmp_319_!=(*this).identifiers.size()) {
-            return ::futils::error::Error<>("encode: ExtendedBinaryModule::identifiers: dynamic length is not compatible with its length; tmp_319_!=(*this).identifiers.size()",::futils::error::Category::lib);
+        auto tmp_321_ = (*this).identifiers_len.value();
+        if (tmp_321_!=(*this).identifiers.size()) {
+            return ::futils::error::Error<>("encode: ExtendedBinaryModule::identifiers: dynamic length is not compatible with its length; tmp_321_!=(*this).identifiers.size()",::futils::error::Category::lib);
         }
-        for (auto& tmp_320_ : (*this).identifiers) {
-            if (auto err = tmp_320_.encode(w)) {
+        for (auto& tmp_322_ : (*this).identifiers) {
+            if (auto err = tmp_322_.encode(w)) {
                 return err;
             }
         }
         if (auto err = (*this).strings_len.encode(w)) {
             return err;
         }
-        auto tmp_321_ = (*this).strings_len.value();
-        if (tmp_321_!=(*this).strings.size()) {
-            return ::futils::error::Error<>("encode: ExtendedBinaryModule::strings: dynamic length is not compatible with its length; tmp_321_!=(*this).strings.size()",::futils::error::Category::lib);
+        auto tmp_323_ = (*this).strings_len.value();
+        if (tmp_323_!=(*this).strings.size()) {
+            return ::futils::error::Error<>("encode: ExtendedBinaryModule::strings: dynamic length is not compatible with its length; tmp_323_!=(*this).strings.size()",::futils::error::Category::lib);
         }
-        for (auto& tmp_322_ : (*this).strings) {
-            if (auto err = tmp_322_.encode(w)) {
+        for (auto& tmp_324_ : (*this).strings) {
+            if (auto err = tmp_324_.encode(w)) {
                 return err;
             }
         }
         if (auto err = (*this).types_len.encode(w)) {
             return err;
         }
-        auto tmp_323_ = (*this).types_len.value();
-        if (tmp_323_!=(*this).types.size()) {
-            return ::futils::error::Error<>("encode: ExtendedBinaryModule::types: dynamic length is not compatible with its length; tmp_323_!=(*this).types.size()",::futils::error::Category::lib);
+        auto tmp_325_ = (*this).types_len.value();
+        if (tmp_325_!=(*this).types.size()) {
+            return ::futils::error::Error<>("encode: ExtendedBinaryModule::types: dynamic length is not compatible with its length; tmp_325_!=(*this).types.size()",::futils::error::Category::lib);
         }
-        for (auto& tmp_324_ : (*this).types) {
-            if (auto err = tmp_324_.encode(w)) {
+        for (auto& tmp_326_ : (*this).types) {
+            if (auto err = tmp_326_.encode(w)) {
                 return err;
             }
         }
         if (auto err = (*this).statements_len.encode(w)) {
             return err;
         }
-        auto tmp_325_ = (*this).statements_len.value();
-        if (tmp_325_!=(*this).statements.size()) {
-            return ::futils::error::Error<>("encode: ExtendedBinaryModule::statements: dynamic length is not compatible with its length; tmp_325_!=(*this).statements.size()",::futils::error::Category::lib);
+        auto tmp_327_ = (*this).statements_len.value();
+        if (tmp_327_!=(*this).statements.size()) {
+            return ::futils::error::Error<>("encode: ExtendedBinaryModule::statements: dynamic length is not compatible with its length; tmp_327_!=(*this).statements.size()",::futils::error::Category::lib);
         }
-        for (auto& tmp_326_ : (*this).statements) {
-            if (auto err = tmp_326_.encode(w)) {
+        for (auto& tmp_328_ : (*this).statements) {
+            if (auto err = tmp_328_.encode(w)) {
                 return err;
             }
         }
         if (auto err = (*this).expressions_len.encode(w)) {
             return err;
         }
-        auto tmp_327_ = (*this).expressions_len.value();
-        if (tmp_327_!=(*this).expressions.size()) {
-            return ::futils::error::Error<>("encode: ExtendedBinaryModule::expressions: dynamic length is not compatible with its length; tmp_327_!=(*this).expressions.size()",::futils::error::Category::lib);
+        auto tmp_329_ = (*this).expressions_len.value();
+        if (tmp_329_!=(*this).expressions.size()) {
+            return ::futils::error::Error<>("encode: ExtendedBinaryModule::expressions: dynamic length is not compatible with its length; tmp_329_!=(*this).expressions.size()",::futils::error::Category::lib);
         }
-        for (auto& tmp_328_ : (*this).expressions) {
-            if (auto err = tmp_328_.encode(w)) {
+        for (auto& tmp_330_ : (*this).expressions) {
+            if (auto err = tmp_330_.encode(w)) {
                 return err;
             }
         }
         if (auto err = (*this).aliases_len.encode(w)) {
             return err;
         }
-        auto tmp_329_ = (*this).aliases_len.value();
-        if (tmp_329_!=(*this).aliases.size()) {
-            return ::futils::error::Error<>("encode: ExtendedBinaryModule::aliases: dynamic length is not compatible with its length; tmp_329_!=(*this).aliases.size()",::futils::error::Category::lib);
+        auto tmp_331_ = (*this).aliases_len.value();
+        if (tmp_331_!=(*this).aliases.size()) {
+            return ::futils::error::Error<>("encode: ExtendedBinaryModule::aliases: dynamic length is not compatible with its length; tmp_331_!=(*this).aliases.size()",::futils::error::Category::lib);
         }
-        for (auto& tmp_330_ : (*this).aliases) {
-            if (auto err = tmp_330_.encode(w)) {
+        for (auto& tmp_332_ : (*this).aliases) {
+            if (auto err = tmp_332_.encode(w)) {
                 return err;
             }
         }
@@ -26799,11 +26820,11 @@ namespace ebm {
         return ::futils::error::Error<>();
     }
     ::futils::error::Error<> ExtendedBinaryModule::decode(::futils::binary::reader& r) {
-        ::futils::view::rvec tmp_331_ = {};
-        if (!r.read_direct(tmp_331_, 4)) {
+        ::futils::view::rvec tmp_333_ = {};
+        if (!r.read_direct(tmp_333_, 4)) {
             return ::futils::error::Error<>("decode: ExtendedBinaryModule::magic: read string failed",::futils::error::Category::lib);
         }
-        if (tmp_331_ != ::futils::view::rvec("EBMG",4)) {
+        if (tmp_333_ != ::futils::view::rvec("EBMG",4)) {
             return ::futils::error::Error<>("decode: ExtendedBinaryModule::magic: read string failed; not match to \"EBMG\"",::futils::error::Category::lib);
         }
         if (!::futils::binary::read_num(r,(*this).version ,true)) {
@@ -26815,74 +26836,74 @@ namespace ebm {
         if (auto err = (*this).identifiers_len.decode(r)) {
             return err;
         }
-        auto tmp_332_ = (*this).identifiers_len.value();
+        auto tmp_334_ = (*this).identifiers_len.value();
         (*this).identifiers.clear();
-        for (size_t  tmp_334_= 0; tmp_334_<tmp_332_; ++tmp_334_ ) {
-            Identifier tmp_333_;
-            if (auto err = tmp_333_.decode(r)) {
+        for (size_t  tmp_336_= 0; tmp_336_<tmp_334_; ++tmp_336_ ) {
+            Identifier tmp_335_;
+            if (auto err = tmp_335_.decode(r)) {
                 return err;
             }
-            (*this).identifiers.push_back(std::move(tmp_333_));
+            (*this).identifiers.push_back(std::move(tmp_335_));
         }
         if (auto err = (*this).strings_len.decode(r)) {
             return err;
         }
-        auto tmp_335_ = (*this).strings_len.value();
+        auto tmp_337_ = (*this).strings_len.value();
         (*this).strings.clear();
-        for (size_t  tmp_337_= 0; tmp_337_<tmp_335_; ++tmp_337_ ) {
-            StringLiteral tmp_336_;
-            if (auto err = tmp_336_.decode(r)) {
+        for (size_t  tmp_339_= 0; tmp_339_<tmp_337_; ++tmp_339_ ) {
+            StringLiteral tmp_338_;
+            if (auto err = tmp_338_.decode(r)) {
                 return err;
             }
-            (*this).strings.push_back(std::move(tmp_336_));
+            (*this).strings.push_back(std::move(tmp_338_));
         }
         if (auto err = (*this).types_len.decode(r)) {
             return err;
         }
-        auto tmp_338_ = (*this).types_len.value();
+        auto tmp_340_ = (*this).types_len.value();
         (*this).types.clear();
-        for (size_t  tmp_340_= 0; tmp_340_<tmp_338_; ++tmp_340_ ) {
-            Type tmp_339_;
-            if (auto err = tmp_339_.decode(r)) {
+        for (size_t  tmp_342_= 0; tmp_342_<tmp_340_; ++tmp_342_ ) {
+            Type tmp_341_;
+            if (auto err = tmp_341_.decode(r)) {
                 return err;
             }
-            (*this).types.push_back(std::move(tmp_339_));
+            (*this).types.push_back(std::move(tmp_341_));
         }
         if (auto err = (*this).statements_len.decode(r)) {
             return err;
         }
-        auto tmp_341_ = (*this).statements_len.value();
+        auto tmp_343_ = (*this).statements_len.value();
         (*this).statements.clear();
-        for (size_t  tmp_343_= 0; tmp_343_<tmp_341_; ++tmp_343_ ) {
-            Statement tmp_342_;
-            if (auto err = tmp_342_.decode(r)) {
+        for (size_t  tmp_345_= 0; tmp_345_<tmp_343_; ++tmp_345_ ) {
+            Statement tmp_344_;
+            if (auto err = tmp_344_.decode(r)) {
                 return err;
             }
-            (*this).statements.push_back(std::move(tmp_342_));
+            (*this).statements.push_back(std::move(tmp_344_));
         }
         if (auto err = (*this).expressions_len.decode(r)) {
             return err;
         }
-        auto tmp_344_ = (*this).expressions_len.value();
+        auto tmp_346_ = (*this).expressions_len.value();
         (*this).expressions.clear();
-        for (size_t  tmp_346_= 0; tmp_346_<tmp_344_; ++tmp_346_ ) {
-            Expression tmp_345_;
-            if (auto err = tmp_345_.decode(r)) {
+        for (size_t  tmp_348_= 0; tmp_348_<tmp_346_; ++tmp_348_ ) {
+            Expression tmp_347_;
+            if (auto err = tmp_347_.decode(r)) {
                 return err;
             }
-            (*this).expressions.push_back(std::move(tmp_345_));
+            (*this).expressions.push_back(std::move(tmp_347_));
         }
         if (auto err = (*this).aliases_len.decode(r)) {
             return err;
         }
-        auto tmp_347_ = (*this).aliases_len.value();
+        auto tmp_349_ = (*this).aliases_len.value();
         (*this).aliases.clear();
-        for (size_t  tmp_349_= 0; tmp_349_<tmp_347_; ++tmp_349_ ) {
-            RefAlias tmp_348_;
-            if (auto err = tmp_348_.decode(r)) {
+        for (size_t  tmp_351_= 0; tmp_351_<tmp_349_; ++tmp_351_ ) {
+            RefAlias tmp_350_;
+            if (auto err = tmp_350_.decode(r)) {
                 return err;
             }
-            (*this).aliases.push_back(std::move(tmp_348_));
+            (*this).aliases.push_back(std::move(tmp_350_));
         }
         if (auto err = (*this).debug_info.decode(r)) {
             return err;

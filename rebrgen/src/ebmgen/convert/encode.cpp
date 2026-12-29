@@ -7,6 +7,7 @@
 #include "core/ast/node/statement.h"
 #include "core/ast/node/type.h"
 #include "core/ast/traverse.h"
+#include <core/ast/tool/source_text.h>
 #include <functional>
 #include "ebm/extended_binary_module.hpp"
 #include "ebmgen/common.hpp"
@@ -217,13 +218,13 @@ namespace ebmgen {
         return false;
     }
 
-    expected<ebm::StatementRef> assert_statement(ConverterContext& ctx, ebm::ExpressionRef condition) {
-        MAYBE(assert_stmt, assert_statement_body(ctx, condition));
+    expected<ebm::StatementRef> assert_statement(ConverterContext& ctx, ebm::ExpressionRef condition, ebm::StatementRef related, ebm::StringRef check_text) {
+        MAYBE(assert_stmt, assert_statement_body(ctx, condition, related, check_text));
         EBMA_ADD_STATEMENT(stmt_ref, std::move(assert_stmt));
         return stmt_ref;
     }
 
-    expected<ebm::StatementBody> assert_statement_body(ConverterContext& ctx, ebm::ExpressionRef condition) {
+    expected<ebm::StatementBody> assert_statement_body(ConverterContext& ctx, ebm::ExpressionRef condition, ebm::StatementRef related, ebm::StringRef check_text) {
         EBMU_BOOL_TYPE(bool_type);
         EBM_UNARY_OP(not_condition, ebm::UnaryOp::logical_not, bool_type, condition);
 
@@ -247,9 +248,10 @@ namespace ebmgen {
         else {
             // Encoder/decoder context, or a function that can fail (ADR 0057): report an error
             // on assertion failure.
-            // TODO: add more specific error message
             EBMA_ADD_STRING(error_msg, "Assertion failed");
-            EBM_ERROR_REPORT(error_report, error_msg, {});
+            auto body = make_error_report(error_msg, {}, ctx.state().failed_check_kind(), is_nil(related) ? ctx.state().get_current_function_id() : related);
+            body.error_report()->check_text = check_text;
+            EBMA_ADD_STATEMENT(error_report, std::move(body));
             then_stmt = error_report;
         }
 
@@ -259,12 +261,13 @@ namespace ebmgen {
 
     // The array that the user gives may have another length than its type ([4]u8) where the type of the
     // language does not have it. Languages whose type has it leave the check out (array_type_has_length).
-    expected<ebm::StatementRef> make_fixed_length_check(ConverterContext& ctx, ebm::ExpressionRef array, std::uint64_t length, ebm::StatementRef field_ref) {
+    expected<ebm::StatementRef> make_fixed_length_check(ConverterContext& ctx, ebm::ExpressionRef array, std::uint64_t length, ebm::StatementRef field_ref, const std::shared_ptr<ast::Field>& field) {
         EBM_ARRAY_SIZE(array_size, array);
         EBMU_INT_LITERAL(expected_length, length);
         EBMU_BOOL_TYPE(bool_type);
         EBM_BINARY_OP(eq, ebm::BinaryOp::equal, bool_type, array_size, expected_length);
-        MAYBE(assert_stmt, assert_statement(ctx, eq));
+        EBMA_ADD_STRING(length_text, cut_check_text(std::format("{}.length == {}", field && field->ident ? field->ident->ident : "data", length)));
+        MAYBE(assert_stmt, assert_statement(ctx, eq, field_ref, length_text));
         EBM_LENGTH_CHECK(check, ebm::LengthCheckType::ENCODE_VECTOR_LENGTH, array_size, expected_length, field_ref, ctx.state().get_current_function_id(), assert_stmt);
         return check;
     }
@@ -295,7 +298,7 @@ namespace ebmgen {
             EBMU_INT_LITERAL(imm_len, *aty->length_value);
             MAYBE_VOID(ok, set_fixed_size(*aty->length_value));
             length = imm_len;
-            MAYBE(check, make_fixed_length_check(ctx, base_ref, *aty->length_value, from_weak(io_desc.field)));
+            MAYBE(check, make_fixed_length_check(ctx, base_ref, *aty->length_value, from_weak(io_desc.field), field));
             assert_ = check;
         }
         else {
@@ -335,7 +338,8 @@ namespace ebmgen {
                 }
                 EBMU_BOOL_TYPE(bool_type);
                 EBM_BINARY_OP(eq, ebm::BinaryOp::equal, bool_type, array_size, len_init);
-                MAYBE(assert_stmt, assert_statement(ctx, eq));
+                EBMA_ADD_STRING(length_text, cut_check_text(std::format("{}.length == {}", field && field->ident ? field->ident->ident : "data", ast::tool::source_text(aty->length))));
+                MAYBE(assert_stmt, assert_statement(ctx, eq, from_weak(io_desc.field), length_text));
                 EBM_LENGTH_CHECK(check, ebm::LengthCheckType::ENCODE_VECTOR_LENGTH, array_size, len_init, from_weak(io_desc.field), ctx.state().get_current_function_id(), assert_stmt);
                 assert_ = check;
                 MAYBE_VOID(ok, set_dynamic_size(len_init));
@@ -501,8 +505,8 @@ namespace ebmgen {
     // write the first alone (the second is always false there). For a signed value it is one if.
     expected<ebm::StatementRef> make_int_range_check(ConverterContext& ctx, ebm::ExpressionRef value, ebm::TypeRef value_type, size_t bits, bool is_signed, ebm::StatementRef field_ref, std::string_view field_name, ebm::StatementRef related_function) {
         EBMU_BOOL_TYPE(bool_type);
-        EBMA_ADD_STRING(error_msg, std::format("{} does not fit in {} bits", field_name, bits));
-        EBM_ERROR_REPORT(error_report, error_msg, {});
+        EBMA_ADD_STRING(error_msg, std::format("does not fit in {} bit{}", bits, bits == 1 ? "" : "s"));  // the path names the field (ADR 0074)
+        EBM_ERROR_REPORT(error_report, error_msg, {}, ebm::ErrorKind::VALUE, field_ref);
         ebm::StatementRef lowered;
         if (is_signed) {
             auto half = std::uint64_t(1) << (bits - 1);
@@ -545,12 +549,13 @@ namespace ebmgen {
             EBM_CAST(len_init, counter_type, len_body.body.type, len_init_raw);
             EBMU_BOOL_TYPE(bool_type);
             EBM_BINARY_OP(eq, ebm::BinaryOp::equal, bool_type, array_size, len_init);
-            MAYBE(assert_stmt, assert_statement(ctx, eq));
+            EBMA_ADD_STRING(length_text, cut_check_text(std::format("{}.length == {}", field && field->ident ? field->ident->ident : "data", ast::tool::source_text(aty->length))));
+            MAYBE(assert_stmt, assert_statement(ctx, eq, field_ref, length_text));
             EBM_LENGTH_CHECK(check, ebm::LengthCheckType::ENCODE_VECTOR_LENGTH, array_size, len_init, field_ref, ctx.state().get_current_function_id(), assert_stmt);
             append(block, check);
         }
         if (aty->length_value) {
-            MAYBE(check, make_fixed_length_check(ctx, base_ref, *aty->length_value, field_ref));
+            MAYBE(check, make_fixed_length_check(ctx, base_ref, *aty->length_value, field_ref, field));
             append(block, check);
         }
         EBMA_CONVERT_TYPE(element_type, aty->element_type);

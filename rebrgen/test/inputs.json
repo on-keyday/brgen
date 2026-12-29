@@ -18178,6 +18178,22 @@
         "hex": true
     },
     {
+        "name": "input_from_bytes_long_17",
+        "binary": "$WORK_DIR/test/binary_data/input_from_bytes/long_17.dat",
+        "format_name": "FromLong",
+        "source": "$WORK_DIR/src/test/input_from_bytes.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "input_from_bytes_long_1000",
+        "binary": "$WORK_DIR/test/binary_data/input_from_bytes/long_1000.dat",
+        "format_name": "FromLong",
+        "source": "$WORK_DIR/src/test/input_from_bytes.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
         "name": "input_from_bytes_nested",
         "binary": "$WORK_DIR/test/binary_data/input_from_bytes/nested.dat",
         "format_name": "FromNested",
@@ -18414,6 +18430,46 @@
         "binary": "$WORK_DIR/test/binary_data/object_method_names/no_arm.dat",
         "format_name": "ObjectMethodNames",
         "source": "$WORK_DIR/src/test/object_method_names.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "unaligned_array_nibbles_first",
+        "binary": "$WORK_DIR/test/binary_data/unaligned_array/nibbles_first.dat",
+        "format_name": "NibblesFirst",
+        "source": "$WORK_DIR/src/test/unaligned_array.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "unaligned_array_nibbles_only",
+        "binary": "$WORK_DIR/test/binary_data/unaligned_array/nibbles_only.dat",
+        "format_name": "NibblesOnly",
+        "source": "$WORK_DIR/src/test/unaligned_array.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "unaligned_array_bits",
+        "binary": "$WORK_DIR/test/binary_data/unaligned_array/bits.dat",
+        "format_name": "Bits",
+        "source": "$WORK_DIR/src/test/unaligned_array.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "unaligned_array_little",
+        "binary": "$WORK_DIR/test/binary_data/unaligned_array/little.dat",
+        "format_name": "Little",
+        "source": "$WORK_DIR/src/test/unaligned_array.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "unaligned_array_little_other",
+        "binary": "$WORK_DIR/test/binary_data/unaligned_array/little_other.dat",
+        "format_name": "Little",
+        "source": "$WORK_DIR/src/test/unaligned_array.bgn",
         "failure_case": false,
         "hex": true
     }

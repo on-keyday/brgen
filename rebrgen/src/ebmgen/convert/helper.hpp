@@ -259,10 +259,12 @@ namespace ebmgen {
 
     ebm::LoweredIOStatement make_lowered_statement(ebm::LoweringIOType lowering_type, ebm::StatementRef body);
 
-    ebm::StatementBody make_error_report(ebm::StringRef message, ebm::Expressions&& arguments);
+    // kind: what went wrong (ADR 0074). related: the FieldDecl, COMPOSITE_FIELD_DECL, FUNCTION_DECL
+    // or STRUCT_DECL whose path names the error (nil: none known).
+    ebm::StatementBody make_error_report(ebm::StringRef message, ebm::Expressions&& arguments, ebm::ErrorKind kind, ebm::StatementRef related = {});
 
-#define EBM_ERROR_REPORT(ref_name, message_ebm, arguments_ebm) \
-    EBM_AST_STATEMENT(ref_name, make_error_report, message_ebm, arguments_ebm)
+#define EBM_ERROR_REPORT(ref_name, message_ebm, arguments_ebm, ...) \
+    EBM_AST_STATEMENT(ref_name, make_error_report, message_ebm, arguments_ebm, __VA_ARGS__)
 
     ebm::StatementBody make_if_statement(ebm::ExpressionRef condition, ebm::StatementRef then_block, ebm::StatementRef else_block);
 #define EBM_IF_STATEMENT(ref_name, condition_ebm, then_block_ebm, else_block_ebm) \

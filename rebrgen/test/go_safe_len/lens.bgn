@@ -1,0 +1,16 @@
+# --safe-len-limit: the length read from the input is checked before the data is read.
+format Bytes:
+    len :u8
+    data :[len]u8
+
+format Wide:
+    len :u8
+    data :[len]u16
+
+format Text:
+    value :[..]u8
+    terminator :"\0"
+
+format Nested:
+    inner :Bytes
+    items :[2]Bytes

@@ -1,0 +1,29 @@
+# The formats of the C error test (run.py, ADR 0074)
+input.endian = config.endian.big
+
+format Item:
+    flags :u3
+    kind :u5
+    length :u8
+    length <= 63
+    data :[length]u8
+
+format Label:
+    prefix :u2
+    match prefix:
+        0b00:
+            len :u6
+            label :[len]u8
+        .. => error("unexpected label")
+
+format Msg:
+    count :u8
+    items :[count]Item
+
+# input.map: the bytes are made again into a vector, by reserve (one call) or by append
+format Masked:
+    key :u8
+    fn f(b :u8, i :u64) -> u8:
+        return b ^ key
+    n :u8
+    d :[n]u8(input = input.map(f, f))

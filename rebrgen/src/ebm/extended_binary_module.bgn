@@ -617,9 +617,22 @@ format Statement:
 format LoopFlowControl:
     related_statement :WeakStatementRef # Reference to the loop statement
 
+# what went wrong, the same in all languages (ADR 0074)
+enum ErrorKind:
+    :u8
+    UNSPECIFIED # an EBM made before the kind was there
+    SHORT_INPUT # the input ended: more bytes may make it decode
+    INVALID # a check of the .bgn, error(), or a guard failed on the input
+    VALUE # encode: a value does not fit, a check of the .bgn fails, a member of a union is not there
+    SHORT_OUTPUT # encode: the buffer is full
+    UNSUPPORTED # the generated code cannot do it yet
+
 format ErrorReport:
     message :StringRef # Reference to error message string
     arguments : Expressions # Optional arguments for the error message
+    kind :ErrorKind # ADR 0074
+    check_text :StringRef # the text of the condition as written in the .bgn (null: none, or not known)
+    related_field :WeakStatementRef # what the path of the error names: a FIELD_DECL, COMPOSITE_FIELD_DECL, PROPERTY_DECL, FUNCTION_DECL or STRUCT_DECL (null: not known)
 
 format FallibleCall:
     target :ExpressionRef # variable that receives the result (null: the function returns nothing, or the result is not used)

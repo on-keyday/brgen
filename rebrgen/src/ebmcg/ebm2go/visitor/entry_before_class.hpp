@@ -151,7 +151,7 @@ namespace CODEGEN_NAMESPACE {
                     w.writeln("}");
                     w.writeln("if len(remain) != 0 {");
                     sctx.config().imports.insert("fmt");
-                    w.indent_writeln("return fmt.Errorf(\"expect no remaining bytes but got %d bytes\",len(remain))");
+                    w.indent_writeln("return ", go_new_error(sctx, GoErrorArgs{.kind = ebm::ErrorKind::INVALID, .what = "fmt.Sprintf(\"%d bytes are left after the data\", len(remain))"}));
                     w.writeln("}");
                     w.writeln("return nil");
                 }
@@ -167,7 +167,7 @@ namespace CODEGEN_NAMESPACE {
                 w.writeln("}");
                 w.writeln("if len(remain) != 0 {");
                 sctx.config().imports.insert("fmt");
-                w.indent_writeln("return fmt.Errorf(\"expect no remaining bytes but got %d bytes\",len(remain))");
+                w.indent_writeln("return ", go_new_error(sctx, GoErrorArgs{.kind = ebm::ErrorKind::INVALID, .what = "fmt.Sprintf(\"%d bytes are left after the data\", len(remain))"}));
                 w.writeln("}");
                 w.writeln("return nil");
             }
@@ -1005,7 +1005,7 @@ DEFINE_VISITOR(entry_before) {
         w.writeln("if len(", io_ref, ") - ", offset_ref(io_ref), " < int(", size_str, ") {");
         {
             auto scope = w.indent_scope();
-            w.indent_writeln("return errors.New(\"not enough space to reserve data for field ", field_name, "\")");
+            w.indent_writeln("return ", go_new_error(rctx, GoErrorArgs{.kind = ebm::ErrorKind::SHORT_OUTPUT, .path = go_io_path(rctx, from_weak(write_data.field)), .what = go_quote("output full")}));
         }
         w.writeln("}");
         w.writeln(target.to_writer(), " = ", io_ref, "[", offset_ref(io_ref), ":", offset_ref(io_ref), "+ int(", size_str, ")]");
@@ -1026,11 +1026,18 @@ DEFINE_VISITOR(entry_before) {
         return w;
     };
     ctx.config().error_report_visitor = [&](Context_Statement_ERROR_REPORT& rptctx) -> expected<Result> {
-        MAYBE(err_expr, ctx.get(rptctx.error_report.message));
-        auto escaped_msg = futils::escape::escape_str<std::string>(err_expr.body.data);
+        // ADR 0074: the error type of the file, with the kind, the path, the message and the check
+        auto& report = rptctx.error_report;
+        MAYBE(message, rptctx.get(report.message));
+        auto check = rptctx.module().get_string_literal(report.check_text);
+        GoErrorArgs args{
+            .kind = report.kind,
+            .path = go_error_path(rptctx, from_weak(report.related_field)),
+            .what = go_quote(message.body.data),
+            .check = check ? check->body.data : std::string(),
+        };
         CodeWriter w;
-        rptctx.config().imports.insert("errors");
-        w.writeln("return ", ctx.config().error_return_prefix(), "errors.New(\"", escaped_msg, "\")");
+        w.writeln("return ", ctx.config().error_return_prefix(), go_new_error(rptctx, std::move(args)));
         return w;
     };
     ctx.config().fallible_call_visitor = [&](Context_Statement_FALLIBLE_CALL& fctx) -> expected<Result> {
@@ -1161,7 +1168,12 @@ DEFINE_VISITOR(entry_before) {
                 std::string nil = ictx.config().io_strategy.error_return_prefix();
                 if (ictx.init_check.init_check_type == ebm::InitCheckType::union_init_encode && !empty_variant) {
                     ictx.config().imports.insert("errors");
-                    w.writeln("return ", nil, "errors.New(\"invalid union type for encoding\")");
+                    // the path is the format: the holder of a union has no name of the .bgn
+                    std::string union_path;
+                    if (auto holder = ictx.template get_field<"member.body.id.field_decl">(ictx.init_check.target_field)) {
+                        union_path = go_error_path(ictx, from_weak(holder->parent_struct));
+                    }
+                    w.writeln("return ", nil, go_new_error(ictx, GoErrorArgs{.kind = ebm::ErrorKind::VALUE, .path = union_path, .what = go_quote("the union holds another case than its condition chooses")}));
                 }
                 else if (ictx.init_check.init_check_type == ebm::InitCheckType::union_get) {
                     if (getter_returns_pointer(ctx, from_weak(ictx.init_check.related_function))) {
@@ -1534,7 +1546,7 @@ DEFINE_VISITOR(entry_before) {
         std::string nil_prefix = lctx.config().io_strategy.error_return_prefix();
         CodeWriter w;
         w.writeln("if ", target.to_writer(), " != int(", expected_len.to_writer(), ") {");
-        w.indent_writeln("return ", nil_prefix, "fmt.Errorf(\"size mismatch when writing field ", layer_str, ": expected %d, got %d\", int(", expected_len.to_writer(), "), ", target.to_writer(), ")");
+        w.indent_writeln("return ", nil_prefix, go_new_error(lctx, GoErrorArgs{.kind = ebm::ErrorKind::VALUE, .path = go_error_path(lctx, from_weak(lctx.length_check.related_field)), .what = go_text(CODE("fmt.Sprintf(\"%d elements, but the length is %d\", ", target.to_writer(), ", int(", expected_len.to_writer(), "))"))}));
         w.writeln("}");
         return w;
     };

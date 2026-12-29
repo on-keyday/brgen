@@ -198,6 +198,15 @@ def build_csharp(a, b, dir):
           "--disable-build-servers"], cwd=dir, env=env)
 
 
+def build_elixir(a, b, dir):
+    # the modules of each file are in one with the name of the .bgn; a module that is defined twice
+    # is a warning
+    generate("elixir", a, dir / "a.ex")
+    generate("elixir", b, dir / "b.ex")
+    (dir / "out").mkdir()
+    call(["elixirc", "--warnings-as-errors", "-o", dir / "out", dir / "a.ex", dir / "b.ex"])
+
+
 LANGUAGES = {
     "ada": build_ada,
     "go": build_go,
@@ -209,6 +218,7 @@ LANGUAGES = {
     "kotlin": build_kotlin,
     "java": build_java,
     "csharp": build_csharp,
+    "elixir": build_elixir,
 }
 
 

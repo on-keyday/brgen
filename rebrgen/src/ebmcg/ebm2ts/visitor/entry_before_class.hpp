@@ -781,6 +781,38 @@ DEFINE_VISITOR(entry_before) {
         }
         return CODELINE(target.to_writer(), ".push(", value.to_writer(), ");");
     };
+    using AppendBuffer = std::remove_cvref_t<decltype(config)>::AppendBuffer;
+    config.append_buffer_spelling = std::remove_cvref_t<decltype(config)>::AppendBufferSpelling{
+        .is_needed = [](Context_Statement_LOOP_STATEMENT& ctx, ebm::TypeRef array) {
+            auto type = ctx.get(array);
+            return type && type->body.element_type() && is_u8(ctx, *type->body.element_type());
+        },
+        .open = [is_js](Context_Statement_LOOP_STATEMENT& ctx, const AppendBuffer& buffer) -> expected<Result> {
+            MAYBE(target, ctx.visit(buffer.target));
+            CodeWriter w;
+            if (buffer.size) {
+                w.writeln("let ", buffer.name, is_js ? "" : ": Uint8Array", " = new Uint8Array(", target.to_writer(), ".length + Number(", buffer.size->to_writer(), "));");
+                w.writeln(buffer.name, ".set(", target.to_writer(), ");");
+            }
+            else {
+                w.writeln("let ", buffer.name, is_js ? "" : ": Uint8Array", " = ", target.to_writer(), ";");
+            }
+            w.writeln("let ", buffer.name, "_n = ", target.to_writer(), ".length;");
+            return w;
+        },
+        .append = [](Context_Statement_APPEND& ctx, const AppendBuffer& buffer) -> expected<Result> {
+            MAYBE(value, ctx.visit(ctx.value));
+            if (buffer.size) {
+                return CODELINE(buffer.name, "[", buffer.name, "_n++] = ", value.to_writer(), ";");
+            }
+            ctx.config().use_append_helper = true;
+            return CODELINE(buffer.name, " = brgen_append(", buffer.name, ", ", buffer.name, "_n++, ", value.to_writer(), ");");
+        },
+        .close = [](Context_Statement_LOOP_STATEMENT& ctx, const AppendBuffer& buffer) -> expected<Result> {
+            MAYBE(target, ctx.visit(buffer.target));
+            return CODELINE(target.to_writer(), " = ", buffer.name, "_n === ", buffer.name, ".length ? ", buffer.name, " : ", buffer.name, ".slice(0, ", buffer.name, "_n);");
+        },
+    };
     config.array_size_visitor = [](Context_Expression_ARRAY_SIZE& actx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         MAYBE(arr, actx.visit(actx.array_expr));
@@ -1212,8 +1244,8 @@ DEFINE_VISITOR(entry_before) {
     };
     config.error_report_visitor = [](Context_Statement_ERROR_REPORT& rctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
-        MAYBE(lit, rctx.get(rctx.error_report.message));
-        auto text = futils::escape::escape_str<std::string>(lit.body.data);
+        MAYBE(lit_text, error_text(rctx, rctx.error_report));  // ADR 0074: <path>: <what>
+        auto text = futils::escape::escape_str<std::string>(lit_text);
         CodeWriter w;
         w.writeln("throw new Error(\"", text, "\");");
         return w;
@@ -2208,6 +2240,21 @@ DEFINE_VISITOR(entry_before) {
         for (auto& stmt_ref : pctx.block.container) {
             MAYBE(d, pctx.visit(stmt_ref));
             decls.writeln(d.to_writer());
+        }
+        if (pctx.config().use_append_helper) {
+            w.writeln("// a[n] = v, in a larger array if a is full");
+            w.writeln("function brgen_append(a", is_js ? "" : ": Uint8Array", ", n", is_js ? "" : ": number", ", v", is_js ? "" : ": number", ")", is_js ? "" : ": Uint8Array", " {");
+            {
+                auto scope = w.indent_scope();
+                w.writeln("if (n === a.length) {");
+                w.indent_writeln("const larger = new Uint8Array(Math.max(16, 2 * n));");
+                w.indent_writeln("larger.set(a);");
+                w.indent_writeln("a = larger;");
+                w.writeln("}");
+                w.writeln("a[n] = v;");
+                w.writeln("return a;");
+            }
+            w.writeln("}");
         }
         if (pctx.config().use_safe_integer_helpers) {
             // A number holds integers exactly only up to 2^53 - 1

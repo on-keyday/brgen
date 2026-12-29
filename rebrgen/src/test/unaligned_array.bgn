@@ -90,3 +90,48 @@ format Arm:
         a[0] == 0x23
         a[1] == 0x45
         tail == 6
+
+# the array begins at a byte boundary, and its elements do not end at one
+format NibblesFirst:
+    a :[3]u4
+    tail :u4
+    a[0] == 1
+    a[1] == 2
+    a[2] == 3
+    tail == 4
+
+# the array is the whole group
+format NibblesOnly:
+    a :[4]u4
+    b :u8
+    a[0] == 1
+    a[3] == 4
+    b == 5
+
+format Bits:
+    a :[12]u1
+    b :[2]i6
+    a[0] == 1
+    a[1] == 0
+    a[11] == 1
+    b[0] == -2
+    b[1] == 5
+
+enum Dir:
+    :u3
+    down = 2
+    left = 5
+
+format Little:
+    input.endian = config.endian.little
+    rows :[2][2]u6
+    kind :u8
+    dirs :[2]Dir
+    if kind == 1:
+        pair :[2]u1
+    else:
+        two :u2
+    rows[0][0] == 1
+    rows[1][1] == 4
+    dirs[0] == Dir.left
+    dirs[1] == Dir.down

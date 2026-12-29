@@ -994,8 +994,8 @@ DEFINE_VISITOR(entry_before) {
 
     // Error report: emit `return error.ValidationFailed;` with the message as a comment.
     config.error_report_visitor = [&](Context_Statement_ERROR_REPORT& rctx) -> expected<Result> {
-        MAYBE(err_msg, ctx.get(rctx.error_report.message));
-        auto escaped = futils::escape::escape_str<std::string>(err_msg.body.data);
+        MAYBE(err_msg_text, error_text(rctx, rctx.error_report));  // ADR 0074: <path>: <what>
+        auto escaped = futils::escape::escape_str<std::string>(err_msg_text);
         return CODELINE("return error.ValidationFailed; // ", escaped);
     };
 

@@ -56,12 +56,15 @@ DEFINE_VISITOR(Statement_PROGRAM_DECL_before) {
     }
     CodeWriter w;
     write_generated_banner(ctx, w);
+    // before the imports: it adds "errors"
+    const auto error_type_decl = go_error_type_decl(ctx);
     const bool needs_f16 = has_f16(ctx);
     if (needs_f16) {
         ctx.config().imports.insert("math");
     }
     if (ctx.config().use_whole_input) {
         ctx.config().imports.insert("fmt");
+        ctx.config().imports.insert("io");
     }
     if (ctx.config().use_whole_reader) {
         ctx.config().imports.insert("errors");
@@ -81,6 +84,7 @@ DEFINE_VISITOR(Statement_PROGRAM_DECL_before) {
         w.writeln();
     }
     w.write(main.to_writer());
+    w.write_unformatted(error_type_decl);
     if (needs_f16) {
         w.write_unformatted(R"(
 func brgenF16ToFloat32(half uint16) float32 {
@@ -148,7 +152,8 @@ func brgenWholeBytes(data []byte) func(offset uint64, length int64) ([]byte, err
 	return func(offset uint64, length int64) ([]byte, error) {
 		size := uint64(len(data))
 		if offset > size || length > 0 && uint64(length) > size-offset {
-			return nil, fmt.Errorf("subrange out of the input: %d bytes at offset %d, but the input has %d", length, offset, size)
+			// the bytes of the range are missing: a short input, also inside another range
+			return nil, fmt.Errorf("input ends: the range needs %d bytes at offset %d, but the input has %d: %w", length, offset, size, io.ErrUnexpectedEOF)
 		}
 		if length < 0 {
 			return data[offset:], nil

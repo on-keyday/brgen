@@ -1,0 +1,48 @@
+# An input that ends in a range (ADR 0074): short input only if more bytes can make it decode
+input.endian = config.endian.big
+
+format Pair:
+    a :u16
+    b :u16
+
+format InRange:
+    n :u8
+    p :Pair(input = input.subrange(n))
+
+format Inner:
+    n :u8
+    p :Pair(input = input.subrange(n))
+
+format InRangeOfRange:
+    n :u8
+    i :Inner(input = input.subrange(n))
+
+format OfBytes:
+    n :u8
+    data :[n]u8
+    p :Pair(input = data)
+
+format OfRest:
+    data :[..]u8
+    p :Pair(input = data)
+
+format OfRestInRange:
+    n :u8
+    r :OfRest(input = input.subrange(n))
+
+format AtOffset:
+    n :u8
+    off :u8
+    p :Pair(input = input.subrange(n, off))
+
+format AtOffsetToEnd:
+    off :u8
+    p :Pair(input = input.subrange(.., off))
+
+format AtOffsetInRange:
+    n :u8
+    r :AtOffset(input = input.subrange(n))
+
+format AtOffsetToEndInRange:
+    n :u8
+    r :AtOffsetToEnd(input = input.subrange(n))

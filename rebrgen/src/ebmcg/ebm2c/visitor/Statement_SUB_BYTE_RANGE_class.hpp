@@ -70,7 +70,8 @@ namespace ebm2c {
         if (stored_in_vector) {
             // before anything is changed
             w.writeln("if (!", parent, "->reserve || !", parent, "->free_input || !", parent, "->free_input->free) {");
-            w.indent_writeln("EBM_EMIT_ERROR(\"", field, ": the encode makes the bytes it is read from again, and needs EncoderInput.reserve and EncoderInput.free_input\");");
+            MAYBE(text, error_literal(ctx, subrange_field(ctx, ctx.sub_byte_range), "the encode makes the bytes it is read from again, and needs EncoderInput.reserve and EncoderInput.free_input"));
+            w.indent_writeln(ebm2c::error_macro(ctx), "EBM_ERROR_UNSUPPORTED, ", text, ", (size_t)-1, 0);");
             w.indent_writeln("return -1;");
             w.writeln("}");
         }
@@ -97,7 +98,8 @@ namespace ebm2c {
             auto scope = w.indent_scope();
             w.writeln("int ", io, "_res = ", parent, "->reserve(", parent, ", (VECTOR_OF(void)*)(void*)&", bytes_, ", ", io, "->offset, 1);");
             w.writeln("if (", io, "_res != 0 || ", bytes_, ".capacity < ", io, "->offset || !", bytes_, ".data) {");
-            w.indent_writeln("EBM_EMIT_ERROR(\"", field, ": EncoderInput.reserve did not make room for the bytes it is read from\");");
+            MAYBE(text, error_literal(ctx, subrange_field(ctx, ctx.sub_byte_range), "EncoderInput.reserve did not make room for the bytes it is read from"));
+            w.indent_writeln(ebm2c::error_macro(ctx), "EBM_ERROR_UNSPECIFIED, ", text, ", (size_t)-1, ", io, "->offset);");
             w.indent_writeln(free_bytes(parent, bytes_));
             w.indent_writeln("return ", io, "_res != 0 ? ", io, "_res : -1;");
             w.writeln("}");
@@ -156,7 +158,13 @@ DEFINE_VISITOR(Statement_SUB_BYTE_RANGE) {
         // of its parent: it does not grow, and the parent is made larger for it first.
         w.writeln("if (!EBM_LENGTH_FITS(", len.to_writer(), ", EBM_BYTES_LEFT(", parent_io_name, "))",
                   output ? std::format(" && !EBM_ENCODER_GROW({}, {})", parent_io_name, len.to_string()) : "", ") {");
-        w.indent_writeln("EBM_EMIT_ERROR(\"Sub-byte range exceeds parent IO data end\"", output ? " EBM_NO_GROW_NOTE" : "", ");");
+        MAYBE(prefix, ebm2c::error_prefix(ctx, ebm2c::subrange_field(ctx, ctx.sub_byte_range)));
+        if (output) {
+            w.indent_writeln(ebm2c::error_macro(ctx), "EBM_ERROR_SHORT_OUTPUT, ", prefix, " \"output full\", ", parent_io_name, "->offset, ", len.to_writer(), ");");
+        }
+        else {
+            w.indent_writeln(ebm2c::error_macro(ctx), "EBM_ERROR_SHORT_INPUT, ", prefix, " \"input ends\", ", parent_io_name, "->offset, ", len.to_writer(), ");");
+        }
         w.indent_writeln("return -1;");
         w.writeln("}");
         w.writeln(io_name_base, ".data = ", parent_io_name, "->data + ", parent_io_name, "->offset;");
@@ -179,11 +187,12 @@ DEFINE_VISITOR(Statement_SUB_BYTE_RANGE) {
         MAYBE(off, ctx.visit(*ctx.sub_byte_range.offset()));
         const auto whole = std::string("runtime_state->whole_input");
         const auto off_name = io_name + "_offset";
+        MAYBE(out_of_input, ebm2c::error_literal(ctx, ebm2c::subrange_field(ctx, ctx.sub_byte_range), "the offset or the length is out of the input"));
         const auto len_name = io_name + "_length";
         w.writeln("const uint64_t ", off_name, " = (uint64_t)(", off.to_writer(), ");");
         // before the offset and the length are added to a pointer
         w.writeln("if (!EBM_LENGTH_FITS(", off_name, ", EBM_BYTES_LEFT(&", whole, "))) {");
-        w.indent_writeln("EBM_EMIT_ERROR(\"Sub-byte range is out of the input\");");
+        w.indent_writeln(ebm2c::error_macro(ctx), "EBM_ERROR_INVALID, ", out_of_input, ", (size_t)-1, 0);");
         w.indent_writeln("return -1;");
         w.writeln("}");
         if (is_subrange_to_end(ctx, ctx.sub_byte_range)) {
@@ -193,7 +202,7 @@ DEFINE_VISITOR(Statement_SUB_BYTE_RANGE) {
             MAYBE(len, ctx.visit(*ctx.sub_byte_range.length()));
             w.writeln("const uint64_t ", len_name, " = (uint64_t)(", len.to_writer(), ");");
             w.writeln("if (!EBM_LENGTH_FITS(", len_name, ", EBM_BYTES_LEFT(&", whole, ") - ", off_name, ")) {");
-            w.indent_writeln("EBM_EMIT_ERROR(\"Sub-byte range is out of the input\");");
+            w.indent_writeln(ebm2c::error_macro(ctx), "EBM_ERROR_INVALID, ", out_of_input, ", (size_t)-1, 0);");
             w.indent_writeln("return -1;");
             w.writeln("}");
         }
@@ -209,7 +218,8 @@ DEFINE_VISITOR(Statement_SUB_BYTE_RANGE) {
     if (ctx.sub_byte_range.stream_type == ebm::StreamType::OUTPUT) {
         // the bytes that were not written would be whatever the buffer of the caller had
         w.writeln("if (", io_name, "->offset != (size_t)(", io_name, "->data_end - ", io_name, "->data)) {");
-        w.indent_writeln("EBM_EMIT_ERROR(\"Sub-byte range length mismatch\");");
+        MAYBE(short_text, ebm2c::error_literal(ctx, ebm2c::subrange_field(ctx, ctx.sub_byte_range), "fewer bytes were written than its length"));
+        w.indent_writeln(ebm2c::error_macro(ctx), "EBM_ERROR_VALUE, ", short_text, ", (size_t)-1, ", io_name, "->offset);");
         w.indent_writeln("return -1;");
         w.writeln("}");
     }

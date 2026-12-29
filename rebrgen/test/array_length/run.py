@@ -9,7 +9,7 @@ there is nothing to check.
 
 Usage (from rebrgen/, after the tools are built into tool/):
 
-    python test/array_length/run.py [-l python,ruby,ts,lua,php,dart,kotlin,java,scala,csharp,swift] [-j N] [--keep] [--ebmgen PATH]
+    python test/array_length/run.py [-l python,ruby,ts,lua,php,dart,kotlin,java,scala,csharp,swift,elixir] [-j N] [--keep] [--ebmgen PATH]
 """
 
 import argparse
@@ -27,7 +27,8 @@ WORK_DIR = HERE.parent.parent
 # (format, the element of a, its length)
 FORMATS = [("Bytes", "u8", 4), ("Numbers", "u16", 3), ("Floats", "f32", 2), ("Enums", "enum", 2),
            ("Items", "item", 2), ("Rows", "row", 2), ("Arm", "u8", 4), ("Counted", "u8", 2),
-           ("OffBytes", "u8", 2), ("OffNumbers", "u16", 2), ("OffRows", "row", 2)]
+           ("OffBytes", "u8", 2), ("OffNumbers", "u16", 2), ("OffRows", "row", 2),
+           ("Bits", "u16", 3)]
 
 
 def cases():
@@ -208,15 +209,30 @@ def main_swift():
     return "probe.swift", {"main.swift": lines}, [["swiftc", "-module-cache-path", "module_cache", "-o", "main", "main.swift", "probe.swift"], ["./main"]]
 
 
+def main_elixir():
+    one = {"u8": "1", "u16": "1", "f32": "1.0", "enum": ":one", "item": "Probe.Item.new()"}
+    lines = ["t = fn name, module, change ->", "  case module.encode(change.(module.new())) do",
+             "    {:ok, _} -> IO.puts(\"CASE #{name} ok\")",
+             "    {:error, e} -> IO.puts(\"CASE #{name} fail ? #{e.kind}: #{e.message}\")", "  end", "end"]
+    for name, fmt, element, lengths, _ in cases():
+        a = array(lengths, element, one, lambda e: "<<" if e == "u8" else "[", ">>" if element in ("u8", "row") else "]", "[", "]")
+        if fmt == "Counted":
+            a += ", n: 2"
+        change = f"Probe.{fmt}.set_a(o, {a})" if fmt == "Arm" else f"%{{o | a: {a}}}"
+        lines.append(f't.("{name}", Probe.{fmt}, fn o -> {change} end)')
+    return "probe.ex", {"main.exs": lines}, [["elixirc", "probe.ex"], ["elixir", "main.exs"]]
+
+
+GENERATOR_OPTIONS = {"elixir": ["--module-name", "Probe"]}
 MAINS = {"python": main_python, "ruby": main_ruby, "ts": main_ts, "lua": main_lua, "php": main_php, "dart": main_dart,
-         "kotlin": main_kotlin, "java": main_java, "scala": main_scala, "csharp": main_csharp, "swift": main_swift}
+         "kotlin": main_kotlin, "java": main_java, "scala": main_scala, "csharp": main_csharp, "swift": main_swift, "elixir": main_elixir}
 
 
 def run(lang: str, work: pl.Path, ebm: pl.Path):
     dir = work / lang
     dir.mkdir()
     source, files, commands = MAINS[lang]()
-    generated = sp.run([WORK_DIR / "tool" / f"ebm2{lang}", "-i", ebm], check=True, capture_output=True).stdout
+    generated = sp.run([WORK_DIR / "tool" / f"ebm2{lang}", "-i", ebm, *GENERATOR_OPTIONS.get(lang, [])], check=True, capture_output=True).stdout
     (dir / source).write_bytes(generated)
     for name, lines in files.items():
         (dir / name).write_text("\n".join(lines) + "\n")

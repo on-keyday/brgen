@@ -92,6 +92,21 @@ bool surrounded_array_size = false; /*true: len(x) false: x.len()*/
 std::function<expected<Result>(Context_Expression_ARRAY_SIZE& ctx)> array_size_visitor;
 std::string append_function = "append";
 std::function<expected<Result>(Context_Statement_APPEND& ctx)> append_visitor;
+// For a language with arrays that do not grow: a loop that appends to an array puts the elements into a
+// buffer, and the array is made of it once after the loop. Without this every element makes a new array.
+struct AppendBuffer {
+    std::string name;            // a variable that nothing else has
+    ebm::ExpressionRef target;   // the array; it can have elements before the loop
+    std::optional<Result> size;  // at most this many are appended, if the loop goes over an array that is there
+};
+struct AppendBufferSpelling {
+    std::function<bool(Context_Statement_LOOP_STATEMENT& ctx, ebm::TypeRef array)> is_needed;
+    std::function<expected<Result>(Context_Statement_LOOP_STATEMENT& ctx, const AppendBuffer& buffer)> open;   // before the loop
+    std::function<expected<Result>(Context_Statement_APPEND& ctx, const AppendBuffer& buffer)> append;         // in the place of APPEND
+    std::function<expected<Result>(Context_Statement_LOOP_STATEMENT& ctx, const AppendBuffer& buffer)> close;  // after the loop
+};
+std::optional<AppendBufferSpelling> append_buffer_spelling;
+std::vector<AppendBuffer> append_buffers;  // of the loops that are being generated
 std::string infinity_loop_keyword = "";
 std::string conditional_loop_keyword = "while";
 // if set, opens the body of a loop instead of begin_block (e.g. Lua: `if c then`, `while c do`)

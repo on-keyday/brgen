@@ -23,6 +23,12 @@ DEFINE_VISITOR(Statement_APPEND) {
     using namespace CODEGEN_NAMESPACE;
     // The statements of a value that reads the input (`x[i] = input.get()`) come before the store
     auto reads = ctx.add_writer();
+    for (auto& buffer : ctx.config().append_buffers) {
+        if (get_id(buffer.target) == get_id(ctx.target)) {
+            MAYBE(res, ctx.config().append_buffer_spelling->append(ctx, buffer));
+            return after_statements_of_value(ctx, std::move(res));
+        }
+    }
     if (ctx.config().append_visitor) {
         MAYBE(res, ctx.config().append_visitor(ctx));
         return after_statements_of_value(ctx, std::move(res));

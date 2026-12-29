@@ -211,8 +211,8 @@ DEFINE_VISITOR(entry_before) {
     config.failure_is_exception = true;
     config.error_report_visitor = [](Context_Statement_ERROR_REPORT& ctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
-        MAYBE(literal, ctx.get(ctx.error_report.message));
-        auto text = futils::escape::escape_str<std::string>(literal.body.data);
+        MAYBE(literal_text, error_text(ctx, ctx.error_report));  // ADR 0074: <path>: <what>
+        auto text = futils::escape::escape_str<std::string>(literal_text);
         return CODELINE("raise Exception(\"", text, "\")");
     };
 

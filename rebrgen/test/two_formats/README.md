@@ -19,6 +19,7 @@ python test/two_formats/run.py -l go,cpp -p same_ids
 | c-versions | as c, with the second header standing for one of another version of ebm2c (another hash in `EBM_C_HELPERS`): it must stop with the `#error` of the helper types, which `known.json` says |
 | swift | two files of one module (the second with `--no-runtime`) |
 | kotlin | two files of one package (the second with `--no-runtime`) |
+| elixir | two files, each with its own root module (`Bgn.<name of the .bgn>`) |
 | java, csharp | one outer class for each file (`--class-name`): the names inside them do not meet |
 
 Dart, Zig, Rust, TypeScript and Python are not in the list: a file is a module of its own.
