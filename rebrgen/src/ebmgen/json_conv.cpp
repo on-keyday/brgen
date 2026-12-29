@@ -361,6 +361,30 @@ namespace ebm {
         else {
             return false;
         }
+        if (auto got = j.at("kind")) {
+            if(!futils::json::convert_from_json(*got, obj.kind)) {
+                return false;
+            }
+        }
+        else {
+            return false;
+        }
+        if (auto got = j.at("check_text")) {
+            if(!futils::json::convert_from_json(*got, obj.check_text)) {
+                return false;
+            }
+        }
+        else {
+            return false;
+        }
+        if (auto got = j.at("related_field")) {
+            if(!futils::json::convert_from_json(*got, obj.related_field)) {
+                return false;
+            }
+        }
+        else {
+            return false;
+        }
         return true;
     }
     
@@ -3872,6 +3896,38 @@ namespace ebm {
             }
             if (s == "native") {
                 obj = Endian::native;
+                return true;
+            }
+            return false;
+        }
+        return false;
+    }
+    
+    bool from_json(ErrorKind& obj, const futils::json::JSON& j) {
+        if (auto got = j.get_holder().as_str()) {
+            auto& s = *got;
+            if (s == "UNSPECIFIED") {
+                obj = ErrorKind::UNSPECIFIED;
+                return true;
+            }
+            if (s == "SHORT_INPUT") {
+                obj = ErrorKind::SHORT_INPUT;
+                return true;
+            }
+            if (s == "INVALID") {
+                obj = ErrorKind::INVALID;
+                return true;
+            }
+            if (s == "VALUE") {
+                obj = ErrorKind::VALUE;
+                return true;
+            }
+            if (s == "SHORT_OUTPUT") {
+                obj = ErrorKind::SHORT_OUTPUT;
+                return true;
+            }
+            if (s == "UNSUPPORTED") {
+                obj = ErrorKind::UNSUPPORTED;
                 return true;
             }
             return false;

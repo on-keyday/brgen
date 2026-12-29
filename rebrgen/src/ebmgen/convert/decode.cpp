@@ -231,7 +231,7 @@ namespace ebmgen {
         EBM_AST_EXPRESSION(zero, get_int_literal_body, length_type, 0);
         EBM_BINARY_OP(is_negative, ebm::BinaryOp::less, bool_type, length, zero);
         EBMA_ADD_STRING(error_msg, "Length is negative");
-        EBM_ERROR_REPORT(error_report, error_msg, {});
+        EBM_ERROR_REPORT(error_report, error_msg, {}, ebm::ErrorKind::INVALID);
         EBM_IF_STATEMENT(if_stmt, is_negative, error_report, {});
         return if_stmt;
     }
@@ -536,7 +536,7 @@ namespace ebmgen {
         EBMU_U8(u8_t);
         EBM_CAST(fixed, counter_type, u8_t, fixed_literal);
         EBMA_ADD_STRING(error_msg, "Input is too short for the fields after the array");
-        EBM_ERROR_REPORT(error_report, error_msg, {});
+        EBM_ERROR_REPORT(error_report, error_msg, {}, ebm::ErrorKind::SHORT_INPUT);
         EBM_GET_REMAINING_BYTES(remaining_now, ebm::StreamType::INPUT, io_desc.io_ref);
         EBM_DEFINE_ANONYMOUS_VARIABLE(left, counter_type, remaining_now);
         pre_statements.push_back(left_def);
@@ -816,7 +816,8 @@ namespace ebmgen {
             EBM_CAST(element, element_type, integer_type, *last);
             MAYBE(matches, is_one_of_arguments(ctx, *field, element));
             EBM_UNARY_OP(differs, ebm::UnaryOp::logical_not, bool_type, matches);
-            return assert_statement(ctx, differs);
+            MAYBE(field_stmt, ctx.state().is_visited(field, GenerateType::Normal));
+            return assert_statement(ctx, differs, field_stmt);
         };
         if (!is_unbounded_array(*previous)) {
             MAYBE(check, assert_differs(previous->field_type, value));
@@ -891,7 +892,7 @@ namespace ebmgen {
             MAYBE(after, stream_position());
             EBM_BINARY_OP(no_progress, ebm::BinaryOp::equal, bool_type, after, element_start);
             EBMA_ADD_STRING(error_msg, "An element of an array without a length took no byte, so reading would not end");
-            EBM_ERROR_REPORT(error_report, error_msg, {});
+            EBM_ERROR_REPORT(error_report, error_msg, {}, ebm::ErrorKind::INVALID);
             EBM_IF_STATEMENT(check, no_progress, error_report, {});
             ebm::Block block;
             append(block, element_start_def);
@@ -984,7 +985,7 @@ namespace ebmgen {
                         EBMU_BOOL_TYPE(bool_type);
                         EBM_BINARY_OP(too_short, ebm::BinaryOp::less, bool_type, remain_bytes, last);
                         EBMA_ADD_STRING(error_msg, "Input is too short for the fields after the array");
-                        EBM_ERROR_REPORT(error_report, error_msg, {});
+                        EBM_ERROR_REPORT(error_report, error_msg, {}, ebm::ErrorKind::SHORT_INPUT);
                         EBM_IF_STATEMENT(if_stmt, too_short, error_report, {});
                         pre_statements.push_back(if_stmt);
                     }

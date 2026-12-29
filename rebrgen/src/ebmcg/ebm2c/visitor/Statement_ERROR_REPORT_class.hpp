@@ -18,6 +18,9 @@
         arguments: Expressions
           len: Varint
           container: std::vector<ExpressionRef>
+        kind: ErrorKind
+        check_text: StringRef
+        related_field: WeakStatementRef
 */
 /*DO NOT EDIT ABOVE SECTION MANUALLY*/
 

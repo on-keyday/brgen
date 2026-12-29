@@ -6,7 +6,7 @@
 
 ## 状態
 
-案 (実装の前)。公開の error の文と型が変わるので、user の判断を待つ。
+決定 (2026-12-29、user が承認)。
 
 ## 判断
 
@@ -52,7 +52,10 @@
   - format の中の無名の検査: 検査が最後に名前を使う field の後ろに付ける (`PureLabel.length`)。名前を使わない検査は format の名前だけ。
   - fn の中: `<format>.<fn>` (`DomainName.encode`)。format の外の fn は fn の名前。
   - 配列の要素: 呼び出し元が要素の番号を足す (`DNSMessage.answers[2].name`)。下の format の error を上の format が包む時に足す (Go なら `fmt.Errorf` の `%w`)。これは 2 段目で、最初は無くてよい。
-- **元の条件の文**: ebmgen が .bgn の source から切り出す。今の EBM の `debug_info` は file の名前と位置 (start / end) しか持たず、source の文が無い。生成器が file を読み直すのは web では使えないので、ebmgen が `ErrorReport` に文を入れる。
+- **元の条件の文**: ebmgen が brgen の AST から書き戻す (`brgen::ast::tool::source_text`)。今の EBM の `debug_info` は file の名前と位置しか持たず、generator は source を持たないので、ebmgen が `ErrorReport.check_text` に文を入れる。file から切り出さないのは、web では ebmgen の入力が JSON AST で、.bgn の file が無いため。AST から書くので、web でも同じ文になる。
+  - 長い・複数行・comment の入った条件: AST から書くので comment と改行は入らず、二項演算子の前後は空白 1 つになる。括弧は書いた通りに残る。80 byte を超えたら、77 byte (UTF-8 の文字の境で切る) と `...` にする。
+  - AST の道具が書き戻せない部分 (文字列、`?:`、match など) は `...` になる。全体が `...` の時は `check_text` を空 (null) にし、文は道と種類だけにする。
+  - 文を加えると、EBM の id と、それから作る名前 (`tmpNNN`) の番号が変わる (`related_field` で参照の数が変わるのも同じ)。番号以外が変わらない事を、番号を出た順に振り直した比べで確かめる。
 - **値**: 条件が名前を使う field と変数の値を `(名前 = 値)` で足す。整数と bool だけ。配列や struct は出さない。今の `ErrorReport.arguments` (式の並び) をこれに使う。
 - **offset**: decode では、失敗した field を読み始めた位置。encode では、書こうとした位置。分からない言語・API では書かない。
 
@@ -140,7 +143,7 @@ EBM に足す物:
 
 - `ErrorReport` に `kind` (上の 5 つ)、`check_text` (元の条件の文か `error()` の文)、`related_field` (道を作る field か composite か format) を足す。`arguments` は値に使う。
 - `READ_DATA` と `LENGTH_CHECK` と `INIT_CHECK` は、もう field を持つ。言語が自分で書いている「足りない」「size mismatch」「union に無い」の文は、共通の層の 1 つの関数 (`error_text(ctx, site)`) から作る。言語は値の書き方だけを knob で渡す。
-- 共有の `Visitor` の knob だけでは足りない。元の条件の文は ebmgen にしか無く (generator は source を持たない)、種類は ebmgen が `ERROR_REPORT` を作る時にしか分からない (`assert_statement_body` が `IF(!cond){ERROR_REPORT}` に下げた後では、検査と guard と長さの検査の区別が消える)。
+- 共有の `Visitor` の knob だけでは足りない。元の条件の文は ebmgen にしか無く (generator は brgen の AST を持たない)、種類は ebmgen が `ERROR_REPORT` を作る時にしか分からない (`assert_statement_body` が `IF(!cond){ERROR_REPORT}` に下げた後では、検査と guard と長さの検査の区別が消える)。
 
 言語の形 (今、調べた事):
 
@@ -212,7 +215,7 @@ EBM に足す物:
 ## 代替案
 
 - **言語ごとに文を良くする**: 今のやり方の延長。言語の数だけ同じ判断を書き、文がずれる。却下。
-- **generator が EBM の式を .bgn の形で書き直して条件の文にする**: EBM の式は cast などが足された後なので、元の文と違う物になる。source の文を ebmgen で切り出す方が正しい。
+- **generator が EBM の式を .bgn の形で書き直して条件の文にする**: EBM の式は cast などが足された後なので、元の文と違う物になる。ebmgen が brgen の AST から書く方が正しい。
 - **例外の class を種類ごとに増やす**: Java などでは自然だが、cross_language の「落ちたか」の判断と、Python / Ruby の既存の class の使い方を壊す。field にする。
 - **C で値も文字列にする**: snprintf と buffer が生成 code に入り、大きさと「どこに書くか」の問題が出る。値は struct で渡す (handler の型は変えず、macro で足す)。
 - **Go で決まった名前の型を各 file に出す** (前の案): 1 つの package に生成 file を何個でも置ける今の使い方を壊す。3 の表の (a)〜(c) も並べたが、(d) を勧める。

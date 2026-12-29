@@ -163,6 +163,8 @@ namespace ebm {
     
     bool from_json(Endian& obj, const futils::json::JSON& j);
     
+    bool from_json(ErrorKind& obj, const futils::json::JSON& j);
+    
     bool from_json(ExpressionKind& obj, const futils::json::JSON& j);
     
     bool from_json(FuncTypeAnnotation& obj, const futils::json::JSON& j);

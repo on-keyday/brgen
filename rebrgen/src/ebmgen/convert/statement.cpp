@@ -97,6 +97,8 @@ namespace ebmgen {
     // `if !(cond) { error }` for each guard, in the order of evaluation. Only decode and encode
     // can report an error; elsewhere (the body of a function) the guards are dropped.
     // What was moved out of the expression is always kept.
+    static ebm::StatementRef field_named_by_check(ConverterContext& ctx, const std::shared_ptr<ast::Expr>& cond);
+
     expected<void> append_guard_checks(ConverterContext& ctx, GuardScope& scope, ebm::Block& block) {
         EBMU_BOOL_TYPE(bool_type);
         for (auto& g : scope.guards) {
@@ -118,7 +120,10 @@ namespace ebmgen {
                 fails = *cond.body.operand();
             }
             EBMA_ADD_STRING(message, g.message);
-            EBM_ERROR_REPORT(report, message, {});
+            // the field the guard is about names the error (ADR 0074)
+            auto about = g.available_target ? g.available_target : g.index_base ? g.index_base
+                                                                                : g.divisor;
+            EBM_ERROR_REPORT(report, message, {}, ctx.state().failed_check_kind(), field_named_by_check(ctx, about));
             // in a block: ebm2c takes the body of an `if` as a scope of its own
             ebm::Block report_block;
             append(report_block, report);
@@ -479,9 +484,60 @@ namespace ebmgen {
         return ref;
     }
 
+    // The text of a check's condition for its error message (ADR 0074), made from the AST and not
+    // read from the file, so that it is the same when the input is a JSON AST (the web): one space
+    // around each binary operator, no comment or line break. A part the AST tool cannot write back
+    // is "...". A text longer than 80 bytes is cut to 77 with "..." after it.
+    static std::string check_text_of(const std::shared_ptr<ast::Expr>& cond) {
+        auto out = ast::tool::source_text(cond);
+        constexpr size_t limit = 80;
+        if (out.size() > limit) {
+            size_t cut = limit - 3;
+            while (cut > 0 && (static_cast<unsigned char>(out[cut]) & 0xC0) == 0x80) {
+                cut--;  // not in the middle of a UTF-8 character
+            }
+            out.resize(cut);
+            out += "...";
+        }
+        return out;
+    }
+
+    // The field that names a check (ADR 0074): of the fields the condition uses, the one written
+    // last in it (`bitmap[length - 1] != 0` is about `length`). Nil when it uses none.
+    static ebm::StatementRef field_named_by_check(ConverterContext& ctx, const std::shared_ptr<ast::Expr>& cond) {
+        std::shared_ptr<ast::Field> last;
+        size_t last_pos = 0;
+        // only the expression: traverse also follows expr_type into the types and their fields
+        std::function<void(const std::shared_ptr<ast::Node>&)> walk = [&](const std::shared_ptr<ast::Node>& n) {
+            if (!n || !ast::as<ast::Expr>(n)) {
+                return;
+            }
+            if (auto ident = ast::as<ast::Ident>(n)) {
+                if (auto base = ast::tool::lookup_base(ast::cast_to<ast::Ident>(n))) {
+                    if (auto field = ast::as<ast::Field>(base->first->base.lock()); field && (!last || ident->loc.pos.begin >= last_pos)) {
+                        last = ast::cast_to<ast::Field>(base->first->base.lock());
+                        last_pos = ident->loc.pos.begin;
+                    }
+                }
+            }
+            ast::traverse(n, walk);
+        };
+        walk(cond);
+        if (!last) {
+            return {};
+        }
+        auto ref = ctx.state().is_visited(last, GenerateType::Normal);
+        return ref ? *ref : ebm::StatementRef{};
+    }
+
     expected<void> StatementConverter::convert_statement_impl(const std::shared_ptr<ast::Assert>& node, ebm::StatementRef id, ebm::StatementBody& body) {
         EBMA_CONVERT_EXPRESSION(cond, node->cond);
-        MAYBE(body_, assert_statement_body(ctx, cond));
+        ebm::StringRef check_text;
+        if (auto text = check_text_of(node->cond); !text.empty() && text != "...") {
+            EBMA_ADD_STRING(text_ref, text);
+            check_text = text_ref;
+        }
+        MAYBE(body_, assert_statement_body(ctx, cond, field_named_by_check(ctx, node->cond), check_text));
         body = std::move(body_);
         return {};
     }
@@ -2177,7 +2233,8 @@ namespace ebmgen {
     expected<ebm::StatementRef> assert_field_arguments(ConverterContext& ctx, ast::Field& node, ebm::ExpressionRef field_ref) {
         auto one_of = [&](ebm::ExpressionRef target) -> expected<ebm::StatementRef> {
             MAYBE(eq, is_one_of_arguments(ctx, node, target));
-            return assert_statement(ctx, eq);
+            auto field_stmt = ctx.state().is_visited(std::shared_ptr<ast::Node>(std::shared_ptr<ast::Node>(), &node), GenerateType::Normal);  // keyed by the pointer
+            return assert_statement(ctx, eq, field_stmt ? *field_stmt : ebm::StatementRef{});
         };
         auto array = ast::as<ast::ArrayType>(node.field_type);
         if (!array) {
@@ -2226,7 +2283,7 @@ namespace ebmgen {
         EBM_BINARY_OP(has_rest, ebm::BinaryOp::not_equal, bool_type, remaining, zero);
         const auto name = name_with_format(field);
         EBMA_ADD_STRING(message, std::format("{}: the subrange has more data than was read", name));
-        EBM_ERROR_REPORT(report, message, {});
+        EBM_ERROR_REPORT(report, message, {}, ebm::ErrorKind::INVALID);
         // in a block: ebm2c takes the body of an `if` as a scope of its own
         ebm::Block report_block;
         append(report_block, report);
@@ -2246,7 +2303,7 @@ namespace ebmgen {
         futils::wrap::cerr_wrap() << std::format("{}:{}: warning: encode of \"{}\" always fails: a subrange with an offset cannot be written yet\n",
                                                  ctx.state().get_source_file(field.loc.file), field.loc.line, name);
         EBMA_ADD_STRING(message, std::format("{}: a subrange with an offset cannot be written yet", name));
-        EBM_ERROR_REPORT(report, message, {});
+        EBM_ERROR_REPORT(report, message, {}, ebm::ErrorKind::UNSUPPORTED);
         ebm::Block report_block;
         append(report_block, report);
         EBM_BLOCK(report_ref, std::move(report_block));
@@ -2341,7 +2398,7 @@ namespace ebmgen {
         if (is_enc) {
             if (map.values.size() < 2) {
                 EBMA_ADD_STRING(message, std::format("{}: input.map has no function of encode", name));
-                EBM_ERROR_REPORT(report, message, {});
+                EBM_ERROR_REPORT(report, message, {}, ebm::ErrorKind::UNSUPPORTED);
                 ebm::Block report_block;
                 append(report_block, report);
                 EBM_BLOCK(report_ref, std::move(report_block));
@@ -2602,7 +2659,7 @@ namespace ebmgen {
         }
         auto refuse_if = [&](ebm::ExpressionRef cond, std::string message) -> expected<void> {
             EBMA_ADD_STRING(text, std::move(message));
-            EBM_ERROR_REPORT(report, text, {});
+            EBM_ERROR_REPORT(report, text, {}, ctx.state().failed_check_kind());
             ebm::Block report_block;
             append(report_block, report);
             EBM_BLOCK(report_ref, std::move(report_block));
@@ -3002,6 +3059,8 @@ namespace ebmgen {
             EBMA_CONVERT_EXPRESSION(arg_expr_ref, arg);
             append(error_report.arguments, arg_expr_ref);
         }
+        error_report.kind = ctx.state().failed_check_kind();
+        error_report.related_field = to_weak(ctx.state().get_current_function_id());
         body.error_report(std::move(error_report));
         return {};
     }
@@ -3228,7 +3287,7 @@ namespace ebmgen {
         }
         auto not_present = [&]() -> expected<ebm::StatementRef> {
             EBMA_ADD_STRING(message, ident->ident + std::string(guard_message::not_present_suffix));
-            EBM_ERROR_REPORT(report, message, {});
+            EBM_ERROR_REPORT(report, message, {}, ebm::ErrorKind::VALUE, field_named_by_check(ctx, node->left));
             ebm::Block report_block;
             append(report_block, report);
             EBM_BLOCK(report_ref, std::move(report_block));

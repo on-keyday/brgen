@@ -250,7 +250,7 @@ namespace ebmgen {
 
     expected<ebm::StatementRef> make_float_range_check(ConverterContext& ctx, ebm::ExpressionRef value, ebm::TypeRef value_type, size_t width, ebm::StatementRef field_ref, std::string_view field_name, ebm::StatementRef related_function) {
         EBMA_ADD_STRING(error_msg, std::format("{} does not fit in f{}", field_name, width));
-        EBM_ERROR_REPORT(error_report, error_msg, {});
+        EBM_ERROR_REPORT(error_report, error_msg, {}, ebm::ErrorKind::VALUE);
         MAYBE(fails, becomes_infinite(ctx, value, value_type, width));
         EBM_IF_STATEMENT(lowered, fails, error_report, {});
         EBM_LENGTH_CHECK(check, ebm::LengthCheckType::ENCODE_FLOAT_RANGE, value, {}, field_ref, related_function, lowered);

@@ -1050,6 +1050,53 @@ namespace ebm {
     constexpr const char* visit_enum(StatementKind) {
         return "StatementKind";
     }
+    enum class ErrorKind : std::uint8_t {
+        UNSPECIFIED = 0,
+        SHORT_INPUT = 1,
+        INVALID = 2,
+        VALUE = 3,
+        SHORT_OUTPUT = 4,
+        UNSUPPORTED = 5,
+    };
+    constexpr const char* to_string(ErrorKind e, bool origin_form = false) {
+        switch(e) {
+            case ErrorKind::UNSPECIFIED: return origin_form ? "UNSPECIFIED":"UNSPECIFIED" ;
+            case ErrorKind::SHORT_INPUT: return origin_form ? "SHORT_INPUT":"SHORT_INPUT" ;
+            case ErrorKind::INVALID: return origin_form ? "INVALID":"INVALID" ;
+            case ErrorKind::VALUE: return origin_form ? "VALUE":"VALUE" ;
+            case ErrorKind::SHORT_OUTPUT: return origin_form ? "SHORT_OUTPUT":"SHORT_OUTPUT" ;
+            case ErrorKind::UNSUPPORTED: return origin_form ? "UNSUPPORTED":"UNSUPPORTED" ;
+        }
+        return "";
+    }
+    
+    constexpr std::optional<ErrorKind> ErrorKind_from_string(std::string_view str) {
+        if (str.empty()) {
+            return std::nullopt;
+        }
+        if (str == "UNSPECIFIED") {
+            return ErrorKind::UNSPECIFIED;
+        }
+        if (str == "SHORT_INPUT") {
+            return ErrorKind::SHORT_INPUT;
+        }
+        if (str == "INVALID") {
+            return ErrorKind::INVALID;
+        }
+        if (str == "VALUE") {
+            return ErrorKind::VALUE;
+        }
+        if (str == "SHORT_OUTPUT") {
+            return ErrorKind::SHORT_OUTPUT;
+        }
+        if (str == "UNSUPPORTED") {
+            return ErrorKind::UNSUPPORTED;
+        }
+        return std::nullopt;
+    }
+    constexpr const char* visit_enum(ErrorKind) {
+        return "ErrorKind";
+    }
     enum class StreamType : std::uint8_t {
         INPUT = 0,
         OUTPUT = 1,
@@ -4660,6 +4707,9 @@ namespace ebm {
     struct EBM_API ErrorReport{
         StringRef message;
         Expressions arguments;
+        ErrorKind kind{};
+        StringRef check_text;
+        WeakStatementRef related_field;
         ::futils::error::Error<> encode(::futils::binary::writer& w) const ;
         ::futils::error::Error<> decode(::futils::binary::reader& r);
         constexpr static const char* visitor_name = "ErrorReport";
@@ -4667,11 +4717,17 @@ namespace ebm {
         constexpr void visit(Visitor&& v) {
             v(v, "message",(*this).message);
             v(v, "arguments",(*this).arguments);
+            v(v, "kind",(*this).kind);
+            v(v, "check_text",(*this).check_text);
+            v(v, "related_field",(*this).related_field);
         }
         template<typename Visitor>
         constexpr void visit(Visitor&& v) const {
             v(v, "message",(*this).message);
             v(v, "arguments",(*this).arguments);
+            v(v, "kind",(*this).kind);
+            v(v, "check_text",(*this).check_text);
+            v(v, "related_field",(*this).related_field);
         }
         template<typename T,bool rvalue = false>
         struct visitor_tag {
@@ -4682,6 +4738,9 @@ namespace ebm {
         static constexpr void visit_static(Visitor&& v) {
             v(v, "message",visitor_tag<decltype(std::declval<ErrorReport>().message),false>{});
             v(v, "arguments",visitor_tag<decltype(std::declval<ErrorReport>().arguments),false>{});
+            v(v, "kind",visitor_tag<decltype(std::declval<ErrorReport>().kind),false>{});
+            v(v, "check_text",visitor_tag<decltype(std::declval<ErrorReport>().check_text),false>{});
+            v(v, "related_field",visitor_tag<decltype(std::declval<ErrorReport>().related_field),false>{});
         }
     };
     struct EBM_API SubByteRange{

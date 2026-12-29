@@ -435,6 +435,14 @@ namespace ebmgen {
             return current_generate_type;
         }
 
+        // the kind of a check that fails here (ADR 0074): on the value being written in encode
+        // and a setter, else on the input
+        ebm::ErrorKind failed_check_kind() const {
+            return current_generate_type == GenerateType::Encode || current_generate_type == GenerateType::PropertySetter
+                       ? ebm::ErrorKind::VALUE
+                       : ebm::ErrorKind::INVALID;
+        }
+
         [[nodiscard]] auto set_current_generate_type(GenerateType type) {
             auto old = current_generate_type;
             current_generate_type = type;
@@ -1351,8 +1359,10 @@ namespace ebmgen {
     expected<ebm::StatementRef> add_endian_specific(ConverterContext& ctx, ebm::IOAttribute endian, std::function<expected<ebm::StatementRef>()> on_little_endian, std::function<expected<ebm::StatementRef>()> on_big_endian);
     expected<void> construct_string_array(ConverterContext& ctx, ebm::Block& block, ebm::ExpressionRef n_array, const std::string& candidate);
 
-    expected<ebm::StatementBody> assert_statement_body(ConverterContext& ctx, ebm::ExpressionRef condition);
-    expected<ebm::StatementRef> assert_statement(ConverterContext& ctx, ebm::ExpressionRef condition);
+    // related: what names the error (ADR 0074; nil: the current function). check_text: the text
+    // of the condition in the .bgn (nil: not known)
+    expected<ebm::StatementBody> assert_statement_body(ConverterContext& ctx, ebm::ExpressionRef condition, ebm::StatementRef related = {}, ebm::StringRef check_text = {});
+    expected<ebm::StatementRef> assert_statement(ConverterContext& ctx, ebm::ExpressionRef condition, ebm::StatementRef related = {});
     // For a `[..]T(v)` that ends the input after another `[..]` (docs/decisions/0055): on
     // encode, the check that the bytes in front of it are not one more v.
     expected<std::optional<ebm::StatementRef>> check_trailing_repeat_border(ConverterContext& ctx, const std::shared_ptr<ast::Field>& field, bool is_enc);

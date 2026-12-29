@@ -137,7 +137,7 @@ namespace ebmgen {
             auto& reason = it->second;
             EBMA_ADD_STRING(message, std::format("byte aligned {} is not supported ({} {} {} bit(s) off a byte boundary); use the *_bit_stream variant",
                                                  target.is_encode ? "encode" : "decode", reason.side, reason.verb, reason.bits));
-            EBM_ERROR_REPORT(report, message, {});
+            EBM_ERROR_REPORT(report, message, {}, ebm::ErrorKind::UNSUPPORTED);
             ebm::Block block;
             append(block, report);
             EBM_BLOCK(new_body, std::move(block));
