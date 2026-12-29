@@ -54,16 +54,23 @@ static void set_last_error(const char* msg) {
 
 static int append(DecoderInput* self, VECTOR_OF(void)* v, const void* e, size_t n, const char* t) {
     (void)self, (void)v, (void)e, (void)n, (void)t;
-    return -1; /* not reached by these inputs */
+    return -1; /* an allocation that fails */
 }
 
-#define DECODE(T, ...) do { \
+static int reserve(DecoderInput* self, VECTOR_OF(void)* v, size_t size, size_t elem_size) {
+    (void)self, (void)v, (void)size, (void)elem_size;
+    return -1; /* an allocation that fails */
+}
+
+#define DECODE(T, ...) DECODE_WITH(T, NULL, __VA_ARGS__)
+#define DECODE_WITH(T, reserve_, ...) do { \
     static const uint8_t buf[] = {__VA_ARGS__}; \
     DecoderInput in; \
     memset(&in, 0, sizeof in); \
     in.data = buf; \
     in.data_end = buf + sizeof buf; \
     in.append = append; \
+    in.reserve = reserve_; \
     in.set_last_error = set_error_handler; \
     T obj; \
     last[0] = 0; \
@@ -107,6 +114,8 @@ int main(void) {
     item.data.size = 2;
     ENCODE(Item, item, 0);             /* no room */
     ENCODE(Item, item, 3);             /* no room for data */
+    DECODE_WITH(Masked, reserve, 7, 2, 1, 2); /* input.map: reserve fails (after d is read: offset 4) */
+    DECODE(Masked, 7, 2, 1, 2);        /* input.map: append fails */
     return 0;
 }
 """
@@ -121,6 +130,8 @@ EXPECTED_INFO = [
     "encode Item: fails value offset=- value=3 [Item.data: the number of elements does not match its length]",
     "encode Item: fails short-output offset=0 value=1 [Item.flags..kind: output full]",
     "encode Item: fails short-output offset=2 value=2 [Item.data: output full]",
+    "decode Masked: fails unspecified offset=4 value=0 [allocation failed]",
+    "decode Masked: fails unspecified offset=4 value=0 [allocation failed]",
 ]
 
 

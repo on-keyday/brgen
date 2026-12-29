@@ -163,3 +163,49 @@ free(buf);
 | `emit` | byte の vector をまとめて書く所だけで呼ばれる。整数、bit、`input.map` の field は `data` に書くので、`emit` だけでは書けない format がある |
 | `grow` | `EBM_C_ENCODER_GROW` を定義した file でだけ使われる。空きが足りない時に buffer を大きくする(すべての byte を残す) |
 | `reserve`, `free_input` | 他の field の byte 列から読む field (`input = data`) を持つ format の encode で要る |
+
+## 失敗の知らせ
+
+decode と encode は、失敗した所で 1 つの `struct EbmError` を作る(ADR 0074)。
+
+```c
+struct EbmError {
+    int kind;         /* EBM_ERROR_* (下の表) */
+    const char* text; /* "Format.field: 何が起きたか"。名前は .bgn の物 */
+    size_t offset;    /* 失敗した読み書きの始まり。(size_t)-1 は分からない */
+    uint64_t value;   /* 下の 3 つの時だけ。他は 0 */
+};
+```
+
+- 既定では `text` だけが `set_last_error` に渡る(`set_last_error` が NULL なら何もしない)。
+- 生成された header を最初に include する前に `EBM_EMIT_ERROR_INFO(info)` を定義すると、それが `const struct EbmError*` を受け取る。`input`(`DecoderInput*` か `EncoderInput*`)もその場で見える。
+  `struct EbmError` はその header の中で定義されるので、先に `struct EbmError;` と前方宣言した関数を呼ぶ形にする:
+
+  ```c
+  struct EbmError;
+  static void on_error(const struct EbmError* e);
+  #define EBM_EMIT_ERROR_INFO(info) on_error(info)
+  #include "frame.h"
+  static void on_error(const struct EbmError* e) { /* e->kind, e->text, ... */ }
+  ```
+- `EBM_NO_ERROR_TEXT` を定義すると、文は program に入らず `text` は `""` になる(`kind`、`offset`、`value` はそのまま)。小さな機器で文の分の容量を省く時に使う。
+- この 2 つは `.c` の file ごとに効く。`--output-mode=source` の file で失敗が起きるので、定義はその file(か、それが include する header の前)に置く。
+
+| `kind` | 値 | 意味 |
+|---|---|---|
+| `EBM_ERROR_UNSPECIFIED` | 0 | 確保の失敗(`allocate`、`append`、`reserve` が失敗した)、または要る handler が設定されていない |
+| `EBM_ERROR_SHORT_INPUT` | 1 | 入力が終わった。byte が届けば decode できるかもしれない |
+| `EBM_ERROR_INVALID` | 2 | 入力の値が .bgn の check、`error()`、条件に合わない。byte を足しても直らない |
+| `EBM_ERROR_VALUE` | 3 | encode: 値が bit 数に収まらない、.bgn の check に合わない、union の case が無い、vector の要素数が長さと違う |
+| `EBM_ERROR_SHORT_OUTPUT` | 4 | encode: 出力の buffer が足りない(`grow` は `EBM_C_ENCODER_GROW` の時だけ使う) |
+| `EBM_ERROR_UNSUPPORTED` | 5 | 生成された code がまだできない事(例えば byte の境界に無い読み書き) |
+
+`value` が入るのは次の 3 つ:
+
+| 文 | `kind` | `value` |
+|---|---|---|
+| `Format.field: input ends` | `SHORT_INPUT` | 読もうとした byte 数(`offset` からこれだけ要る) |
+| `Format.field: output full` | `SHORT_OUTPUT` | 書こうとした byte 数 |
+| encode で vector の長さが合わない(`the number of elements does not match its length` など) | `VALUE` | vector が持っている要素の数 |
+
+試験 `rebrgen/test/c_error_info/run.py` が、この 3 つの使い方(`EBM_EMIT_ERROR_INFO` あり、それに `EBM_NO_ERROR_TEXT`、どちらも無し)で、種類と文を見ている。

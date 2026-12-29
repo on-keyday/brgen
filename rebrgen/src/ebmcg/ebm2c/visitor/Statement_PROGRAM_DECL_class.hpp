@@ -65,6 +65,7 @@ DEFINE_VISITOR_CLASS(Statement_PROGRAM_DECL) {
         } \
         int res = input->append(input, (VECTOR_OF(void)*)(void*)&(vector),&(elem), sizeof(elem), typ_str); \
         if (res != 0) { \
+            EBM_ERROR(EBM_ERROR_UNSPECIFIED, "allocation failed", input->offset, 0); \
             return res; \
         } \
     } while(0)
@@ -74,10 +75,13 @@ DEFINE_VISITOR_CLASS(Statement_PROGRAM_DECL) {
     #ifndef VECTOR_APPEND_TRY
     #define VECTOR_APPEND_TRY(result, vector, elem, typ_str) do { \
         if (!input->append) {\
-            EBM_EMIT_ERROR("DecoderInput append function is not set"); \
+            EBM_ERROR(EBM_ERROR_UNSPECIFIED, "DecoderInput append function is not set", (size_t)-1, 0); \
             (result) = -1; \
         } else { \
             (result) = input->append(input, (VECTOR_OF(void)*)(void*)&(vector), &(elem), sizeof(elem), typ_str); \
+            if ((result) != 0) { \
+                EBM_ERROR(EBM_ERROR_UNSPECIFIED, "allocation failed", input->offset, 0); \
+            } \
         } \
     } while(0)
     #endif
@@ -102,6 +106,7 @@ DEFINE_VISITOR_CLASS(Statement_PROGRAM_DECL) {
         if (input->reserve) {\
             int res = input->reserve(input, (VECTOR_OF(void)*)(void*)&(vector), EBM_LENGTH_FITS(size, EBM_BYTES_LEFT(input)) ? (size_t)(size) : EBM_BYTES_LEFT(input), sizeof((vector).data[0])); \
             if (res != 0) { \
+                EBM_ERROR(EBM_ERROR_UNSPECIFIED, "allocation failed", input->offset, 0); \
                 return res; \
             } \
         } \
@@ -862,7 +867,7 @@ static inline int ebm_scratch_grow(EncoderInput* self, size_t size) {
             // file gets all of it. EBM_NO_ERROR_TEXT leaves the texts out (text is "").
             h.write_unformatted(&R"(
         /* what went wrong */
-        #define EBM_ERROR_UNSPECIFIED 0
+        #define EBM_ERROR_UNSPECIFIED 0  /* allocation failed (allocate, append, reserve), or a handler is not set */
         #define EBM_ERROR_SHORT_INPUT 1  /* the input ended: more bytes may make it decode */
         #define EBM_ERROR_INVALID 2      /* a check of the .bgn, error(), or a guard failed on the input */
         #define EBM_ERROR_VALUE 3        /* encode: a value does not fit, a check of the .bgn fails, a member of a union is not there */

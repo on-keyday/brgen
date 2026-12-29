@@ -758,6 +758,7 @@ namespace ebm2c {
                 auto scope = w.indent_scope();
                 w.writeln("int ebm_reserve_result = input->reserve(input, (VECTOR_OF(void)*)(void*)&", v_, ", ", v_, ".size + ", n_, ", sizeof(", v_, ".data[0]));");
                 w.writeln("if (ebm_reserve_result != 0) {");
+                w.indent_writeln("EBM_ERROR(EBM_ERROR_UNSPECIFIED, \"allocation failed\", input->offset, 0);");
                 if (ctx.config().has_decode_free_input) {
                     w.indent_writeln("if (input->free_input && input->free_input->free) {");
                     w.indent_writeln(std::format("    input->free_input->free(input->free_input, (VECTOR_OF(void)*)(void*)&{0}, sizeof({0}.data[0]));", v_));
