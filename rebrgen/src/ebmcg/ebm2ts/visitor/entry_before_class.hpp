@@ -1537,6 +1537,44 @@ DEFINE_VISITOR(entry_before) {
         return w;
     };
 
+    // `x :T(input = data)` (ADR 0070)
+    config.sub_byte_range_bytes_wrapper = [](Context_Statement_SUB_BYTE_RANGE& sctx, std::string io_, Result bytes, Result inner) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        CodeWriter w;
+        w.writeln("{");
+        {
+            auto s = w.indent_scope();
+            if (sctx.sub_byte_range.stream_type == ebm::StreamType::INPUT) {
+                w.writeln("const _sub_src = ", bytes.to_writer(), ";");
+                w.writeln("const ", io_, " = { view: new DataView(_sub_src.buffer, _sub_src.byteOffset, _sub_src.byteLength), offset: 0 };");
+                w.write(inner.to_writer());
+            }
+            else {
+                // the length of x is known only after it is written: a DataView out of its end
+                // throws RangeError, and the write is tried again with twice the room
+                w.writeln("for (let _sub_size = 16; ; _sub_size *= 2) {");
+                {
+                    auto s2 = w.indent_scope();
+                    w.writeln("const ", io_, " = { view: new DataView(new ArrayBuffer(_sub_size)), offset: 0 };");
+                    w.writeln("try {");
+                    {
+                        auto s3 = w.indent_scope();
+                        w.write(inner.to_writer());
+                    }
+                    w.writeln("} catch (e) {");
+                    w.indent_writeln("if (e instanceof RangeError && _sub_size < (1 << 30)) continue;");
+                    w.indent_writeln("throw e;");
+                    w.writeln("}");
+                    w.writeln(bytes.to_writer(), " = new Uint8Array(", io_, ".view.buffer.slice(0, ", io_, ".offset));");
+                    w.writeln("break;");
+                }
+                w.writeln("}");
+            }
+        }
+        w.writeln("}");
+        return w;
+    };
+
     // SIZEOF evaluates to a fixed-byte-count at codegen time and the default
     // visitor renders it as a bare number literal. When --use-bigint is set
     // and the SIZEOF expression's home type renders as bigint, the
