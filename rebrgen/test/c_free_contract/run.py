@@ -32,15 +32,15 @@ MAIN = r"""
 
 static long fail_at, calls;
 static int failing_append(DecoderInput* self, VECTOR_OF(void)* v, const void* e, size_t n, const char* t) {
-    if (fail_at && ++calls == fail_at) return -1;
+    if (++calls == fail_at) return -1;
     return my_append(self, v, e, n, t);
 }
 static int failing_reserve(DecoderInput* self, VECTOR_OF(void)* v, size_t size, size_t n) {
-    if (fail_at && ++calls == fail_at) return -1;
+    if (++calls == fail_at) return -1;
     return my_reserve(self, v, size, n);
 }
 static void* failing_allocate(DecoderInput* self, size_t size) {
-    if (fail_at && ++calls == fail_at) return NULL;
+    if (++calls == fail_at) return NULL;
     return my_allocate(self, size);
 }
 
