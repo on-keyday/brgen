@@ -419,6 +419,26 @@ namespace ebm2rmw {
             return {};
         }
 
+        // the bytes of data (`input = data`, ADR 0070): an array, or a vector in the arena
+        ebmgen::expected<futils::view::rvec> bytes_of(Value& value, ebm::TypeKind kind) {
+            value.unref();
+            auto obj = std::get_if<ObjectRef>(&value.value);
+            if (!obj) {
+                return ebmgen::unexpect_error("the bytes of `input = <bytes>` are not an object");
+            }
+            if (kind == ebm::TypeKind::ARRAY) {
+                return futils::view::rvec(obj->raw_object);
+            }
+            MAYBE(index, decode_uint64(*obj));
+            if (index == 0) {  // no element was added
+                return futils::view::rvec{};
+            }
+            if (index > bytes_arena.size()) {
+                return ebmgen::unexpect_error("the bytes of `input = <bytes>`: invalid vector index: {} (out of {})", index - 1, bytes_arena.size());
+            }
+            return futils::view::rvec(bytes_arena[index - 1]);
+        }
+
         // the bytes of the elements of an array, a vector or a string literal
         ebmgen::expected<futils::view::wvec> elements_of(InitialContext& ctx, Value& value) {
             value.unref();
@@ -961,6 +981,16 @@ namespace ebm2rmw {
                         if (stack.empty()) {
                             return ebmgen::unexpect_error("stack underflow on PUSH_SUB_INPUT");
                         }
+                        if (instr.scratch & from_bytes_flag) {
+                            // the bytes of data: those of a vector stay where they are while x is read
+                            auto bytes_val = stack_pop();
+                            MAYBE(bytes, bytes_of(bytes_val, ebm::TypeKind(instr.scratch & 0xffffffff)));
+                            sub_input_stack.push_back({input, input_pos, input_base, 0});
+                            input_base = 0;
+                            input = bytes;
+                            input_pos = 0;
+                            break;
+                        }
                         auto len_val = stack_pop();
                         len_val.as_int();  // length may be a member ref holding raw bytes
                         if (!std::holds_alternative<std::uint64_t>(len_val.value)) {
@@ -1035,6 +1065,10 @@ namespace ebm2rmw {
                         break;
                     }
                     case ebm::OpCode::PUSH_SUB_OUTPUT: {
+                        if (instr.scratch & from_bytes_flag) {
+                            sub_output_stack.push_back({output_buf.size(), 0, instr.str_repr});
+                            break;
+                        }
                         if (stack.empty()) {
                             return ebmgen::unexpect_error("stack underflow on PUSH_SUB_OUTPUT");
                         }
@@ -1053,6 +1087,26 @@ namespace ebm2rmw {
                         }
                         auto saved = sub_output_stack.back();
                         sub_output_stack.pop_back();
+                        if (instr.scratch & from_bytes_flag) {
+                            // what was written goes into the variable, and out of the output
+                            if (stack.empty()) [[unlikely]] {
+                                return ebmgen::unexpect_error("stack underflow on POP_SUB_OUTPUT");
+                            }
+                            auto target = stack_pop();
+                            target.unref();
+                            if (!std::holds_alternative<ObjectRef>(target.value)) [[unlikely]] {
+                                return ebmgen::unexpect_error("POP_SUB_OUTPUT target is not an object");
+                            }
+                            auto& arr = std::get<ObjectRef>(target.value);
+                            const size_t size = output_buf.size() - saved.saved_output_len;
+                            MAYBE(byte_array, get_bytes(arr, size, ebm::TypeKind(instr.scratch & 0xffffffff)));
+                            if (byte_array.size() < size) [[unlikely]] {
+                                return ebmgen::unexpect_error("POP_SUB_OUTPUT: {} bytes do not fit in {}", size, byte_array.size());
+                            }
+                            std::copy(output_buf.begin() + saved.saved_output_len, output_buf.end(), byte_array.begin());
+                            output_buf.resize(saved.saved_output_len);
+                            break;
+                        }
                         size_t written = output_buf.size() - saved.saved_output_len;
                         if (!ctx.flags().skip_write_size_check && written != saved.expected_length) {
                             return ebmgen::unexpect_error("SUB_OUTPUT size mismatch: expected {} bytes but wrote {}: expected for {}", saved.expected_length, written, saved.str_repr);
