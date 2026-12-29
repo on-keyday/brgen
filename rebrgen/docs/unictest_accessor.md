@@ -24,6 +24,7 @@ accessor の確認は、同じ入力でゲッターとセッターを呼ぶ。�
 - 順は宣言の順 (wire の順) で、普通の field と、詰めた bit field を先に写す。その後に property (union の member) を写す。
   - tag は field なので、property を書く時には `b` の tag がもう入っている。
   - property どうしも、field が .bgn に書かれた順に写す (property が内側の union の tag である事があるため)。
+    ただし、ある property のセッターの条件が別の property を読むなら、読まれる方を先に写す。複数の arm にある property は最初の arm の位置に並ぶので、後の arm の条件に要る値がまだ無い事がある (`example/mptcp.bgn` の `data_level_length`)。
   - 入れ子の union の arm の property は、外の struct の property の後に写す。
   - 長さが別の値の中にある配列 (`data :[inner.n]u8`) は最後に写す。セッターが長さを書く先が、先に要るため。
 - union の property:
