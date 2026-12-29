@@ -18376,5 +18376,21 @@
         "source": "$WORK_DIR/src/test/unaligned_array.bgn",
         "failure_case": false,
         "hex": true
+    },
+    {
+        "name": "sizeof_constant_batch",
+        "binary": "$WORK_DIR/test/binary_data/sizeof_constant/batch.dat",
+        "format_name": "HeldBatch",
+        "source": "$WORK_DIR/src/test/sizeof_constant.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "sizeof_constant_batch_short",
+        "binary": "$WORK_DIR/test/binary_data/sizeof_constant/batch_short.dat",
+        "format_name": "HeldBatch",
+        "source": "$WORK_DIR/src/test/sizeof_constant.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]
