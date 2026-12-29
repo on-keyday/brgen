@@ -401,6 +401,10 @@ DEFINE_VISITOR(entry_before) {
                 MAYBE(value, convert(ctx, source.to_string(), member, held));
                 return Result(std::format("{}'(Kind => {}, Arm_{} => {})", name, index + 1, index + 1, value));
             }
+            if (ctx.config().fn.mode == FnMode::setter) {
+                // the caller chose the arm: a value of another one is not set, and not an exception
+                MAYBE_VOID(check, before_statement(ctx, "if ", source.to_string(), ".Kind /= ", std::to_string(index + 1), " then Done := False; return; end if;"));
+            }
             MAYBE(value, convert(ctx, std::format("{}.Arm_{}", source.to_string(), index + 1), held, member));
             return Result(value);
         }
@@ -906,20 +910,32 @@ DEFINE_VISITOR(entry_before) {
             for (auto& [data, cursor] : ctx.config().fn.cursors) {
                 w.writeln(std::format("pragma Loop_Invariant (Bgn.Valid ({}, {}) and then Bgn.Goes_On ({}'Loop_Entry, {}));", data, cursor, cursor, cursor));
             }
+            MAYBE(body, visit_in_block(ctx, loop.body));
+            CodeWriter step_code;
+            const auto step = loop.increment();
+            const bool has_step = step && !is_nil(*step);
+            if (has_step) {
+                MAYBE(statements, ctx.visit(*step));
+                step_code = statements.to_writer();
+            }
+            // a function has to end: SPARK wants a reason for each loop in it
+            if (plain && ctx.config().fn.mode != FnMode::codec && ctx.config().fn.mode != FnMode::fallible) {
+                if (const auto counter = counter_of_loop(condition, Result(CodeWriter(step_code)).to_string(), Result(CodeWriter(body)).to_string()); !counter.empty()) {
+                    w.writeln("pragma Loop_Variant (Increases => ", counter, ");");
+                }
+            }
             if (!plain) {
                 w.write(before_condition);
                 w.writeln("exit when not (", condition, ");");
             }
-            MAYBE(body, visit_in_block(ctx, loop.body));
             const auto label = continue_label(ctx, ctx.item_id);
             const bool continues = Result(CodeWriter(body)).to_string().find("goto " + label + ";") != std::string::npos;
             w.write(body);
             if (continues) {
                 w.writeln("<<", label, ">>");
             }
-            if (auto step = loop.increment(); step && !is_nil(*step)) {
-                MAYBE(statements, ctx.visit(*step));
-                w.write(statements.to_writer());
+            if (has_step) {
+                w.write(step_code);
             }
             else if (continues) {
                 w.writeln("null;");

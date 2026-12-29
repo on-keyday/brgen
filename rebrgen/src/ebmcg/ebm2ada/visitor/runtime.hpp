@@ -524,52 +524,62 @@ is
      (Data : Bytes; Input : in out Cursor; Size : Positive; Little : Boolean; V : out U8; St : out Status)
    with
      Pre  => Valid (Data, Input) and then Size <= 1,
-     Post => Valid (Data, Input) and then Input.Limit = Input.Limit'Old and then Input.Pos >= Input.Pos'Old;
+     Post => Valid (Data, Input) and then Input.Limit = Input.Limit'Old and then Input.Pos >= Input.Pos'Old
+       and then (if St.Ok then Input.Pos - Input.Pos'Old = Size);
    procedure Read
      (Data : Bytes; Input : in out Cursor; Size : Positive; Little : Boolean; V : out U16; St : out Status)
    with
      Pre  => Valid (Data, Input) and then Size <= 2,
-     Post => Valid (Data, Input) and then Input.Limit = Input.Limit'Old and then Input.Pos >= Input.Pos'Old;
+     Post => Valid (Data, Input) and then Input.Limit = Input.Limit'Old and then Input.Pos >= Input.Pos'Old
+       and then (if St.Ok then Input.Pos - Input.Pos'Old = Size);
    procedure Read
      (Data : Bytes; Input : in out Cursor; Size : Positive; Little : Boolean; V : out U32; St : out Status)
    with
      Pre  => Valid (Data, Input) and then Size <= 4,
-     Post => Valid (Data, Input) and then Input.Limit = Input.Limit'Old and then Input.Pos >= Input.Pos'Old;
+     Post => Valid (Data, Input) and then Input.Limit = Input.Limit'Old and then Input.Pos >= Input.Pos'Old
+       and then (if St.Ok then Input.Pos - Input.Pos'Old = Size);
    procedure Read
      (Data : Bytes; Input : in out Cursor; Size : Positive; Little : Boolean; V : out U64; St : out Status)
    with
      Pre  => Valid (Data, Input) and then Size <= 8,
-     Post => Valid (Data, Input) and then Input.Limit = Input.Limit'Old and then Input.Pos >= Input.Pos'Old;
+     Post => Valid (Data, Input) and then Input.Limit = Input.Limit'Old and then Input.Pos >= Input.Pos'Old
+       and then (if St.Ok then Input.Pos - Input.Pos'Old = Size);
    procedure Read
      (Data : Bytes; Input : in out Cursor; Size : Positive; Little : Boolean; V : out I8; St : out Status)
    with
      Pre  => Valid (Data, Input) and then Size <= 1,
-     Post => Valid (Data, Input) and then Input.Limit = Input.Limit'Old and then Input.Pos >= Input.Pos'Old;
+     Post => Valid (Data, Input) and then Input.Limit = Input.Limit'Old and then Input.Pos >= Input.Pos'Old
+       and then (if St.Ok then Input.Pos - Input.Pos'Old = Size);
    procedure Read
      (Data : Bytes; Input : in out Cursor; Size : Positive; Little : Boolean; V : out I16; St : out Status)
    with
      Pre  => Valid (Data, Input) and then Size <= 2,
-     Post => Valid (Data, Input) and then Input.Limit = Input.Limit'Old and then Input.Pos >= Input.Pos'Old;
+     Post => Valid (Data, Input) and then Input.Limit = Input.Limit'Old and then Input.Pos >= Input.Pos'Old
+       and then (if St.Ok then Input.Pos - Input.Pos'Old = Size);
    procedure Read
      (Data : Bytes; Input : in out Cursor; Size : Positive; Little : Boolean; V : out I32; St : out Status)
    with
      Pre  => Valid (Data, Input) and then Size <= 4,
-     Post => Valid (Data, Input) and then Input.Limit = Input.Limit'Old and then Input.Pos >= Input.Pos'Old;
+     Post => Valid (Data, Input) and then Input.Limit = Input.Limit'Old and then Input.Pos >= Input.Pos'Old
+       and then (if St.Ok then Input.Pos - Input.Pos'Old = Size);
    procedure Read
      (Data : Bytes; Input : in out Cursor; Size : Positive; Little : Boolean; V : out I64; St : out Status)
    with
      Pre  => Valid (Data, Input) and then Size <= 8,
-     Post => Valid (Data, Input) and then Input.Limit = Input.Limit'Old and then Input.Pos >= Input.Pos'Old;
+     Post => Valid (Data, Input) and then Input.Limit = Input.Limit'Old and then Input.Pos >= Input.Pos'Old
+       and then (if St.Ok then Input.Pos - Input.Pos'Old = Size);
    procedure Read
      (Data : Bytes; Input : in out Cursor; Size : Positive; Little : Boolean; V : out F32; St : out Status)
    with
      Pre  => Valid (Data, Input) and then Size <= 4,
-     Post => Valid (Data, Input) and then Input.Limit = Input.Limit'Old and then Input.Pos >= Input.Pos'Old;
+     Post => Valid (Data, Input) and then Input.Limit = Input.Limit'Old and then Input.Pos >= Input.Pos'Old
+       and then (if St.Ok then Input.Pos - Input.Pos'Old = Size);
    procedure Read
      (Data : Bytes; Input : in out Cursor; Size : Positive; Little : Boolean; V : out F64; St : out Status)
    with
      Pre  => Valid (Data, Input) and then Size <= 8,
-     Post => Valid (Data, Input) and then Input.Limit = Input.Limit'Old and then Input.Pos >= Input.Pos'Old;
+     Post => Valid (Data, Input) and then Input.Limit = Input.Limit'Old and then Input.Pos >= Input.Pos'Old
+       and then (if St.Ok then Input.Pos - Input.Pos'Old = Size);
    procedure Write (Output : in out Byte_Vector; V : U8; Size : Positive; Little : Boolean; St : out Status)
    with Pre => Size <= 1;
    procedure Write (Output : in out Byte_Vector; V : U16; Size : Positive; Little : Boolean; St : out Status)
@@ -595,13 +605,15 @@ is
    procedure Read_Bytes (Data : Bytes; Input : in out Cursor; Length : U64; V : out Byte_Vector; St : out Status)
    with
      Pre  => Valid (Data, Input),
-     Post => Valid (Data, Input) and then Input.Limit = Input.Limit'Old and then Input.Pos >= Input.Pos'Old;
+     Post => Valid (Data, Input) and then Input.Limit = Input.Limit'Old and then Input.Pos >= Input.Pos'Old
+       and then (if St.Ok then U64 (Input.Pos - Input.Pos'Old) = Length);
 
    --  All of V
    procedure Read_Bytes (Data : Bytes; Input : in out Cursor; V : out Bytes; St : out Status)
    with
      Pre  => Valid (Data, Input),
-     Post => Valid (Data, Input) and then Input.Limit = Input.Limit'Old and then Input.Pos >= Input.Pos'Old;
+     Post => Valid (Data, Input) and then Input.Limit = Input.Limit'Old and then Input.Pos >= Input.Pos'Old
+       and then (if St.Ok then Input.Pos - Input.Pos'Old = V'Length);
 
    procedure Write_Bytes (Output : in out Byte_Vector; V : Bytes; St : out Status);
 

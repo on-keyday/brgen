@@ -182,6 +182,37 @@ namespace CODEGEN_NAMESPACE {
         return {};
     }
 
+    // The variable that counts a loop: the loop runs while it is less than something, its last step
+    // adds 1 to it, and nothing else in the loop assigns it. Empty for any other loop.
+    inline std::string counter_of_loop(std::string_view condition, std::string_view step, std::string_view body) {
+        const auto less = condition.find(" < ");
+        if (less == std::string_view::npos || condition.find(" or else ") != std::string_view::npos) {
+            return "";
+        }
+        const std::string name(condition.substr(0, less));
+        const auto is_name = [](unsigned char c) { return std::isalnum(c) || c == '_'; };
+        if (name.empty() || !std::ranges::all_of(name, is_name)) {
+            return "";
+        }
+        while (!step.empty() && std::isspace(static_cast<unsigned char>(step.back()))) {
+            step.remove_suffix(1);
+        }
+        if (step != std::format("{} := {} + 1;", name, name)) {
+            return "";
+        }
+        // an assignment, or another variable with the name
+        for (auto at = body.find(name); at != std::string_view::npos; at = body.find(name, at + 1)) {
+            const auto end = at + name.size();
+            if ((at > 0 && is_name(body[at - 1])) || (end < body.size() && is_name(body[end]))) {
+                continue;
+            }
+            if (body.substr(end).starts_with(" :")) {
+                return "";
+            }
+        }
+        return name;
+    }
+
     // ---- failures ----
 
     inline std::string ada_string(std::string_view s) {
