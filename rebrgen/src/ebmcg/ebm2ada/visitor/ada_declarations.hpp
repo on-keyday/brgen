@@ -366,7 +366,12 @@ is (Length (Left) = Length (Right)
         w.writeln("type ", name, " is new ", base, ";");
         for (auto& member : decl.members.container) {
             MAYBE(value, enum_member_value(ctx, member));
-            if (!is_literal_text(value)) {
+            if (is_int_literal_text(value) && !is_nil(decl.base_type)) {
+                // -5 is written as the literal of its own type, which can be u8
+                MAYBE(type, value_type(ctx, decl.base_type));
+                value = int_to_int(value, type.kind, type.bits, type.kind, type.bits, base);
+            }
+            else if (!is_literal_text(value)) {
                 MAYBE(member_decl, ctx.template get_field<"enum_member_decl">(member));
                 MAYBE(from, effective_type(ctx, member_decl.value));
                 if (!is_nil(decl.base_type) && !ctx.is(ebm::TypeKind::ENUM, from)) {
@@ -466,7 +471,7 @@ is (Length (Left) = Length (Right)
         const auto all = [&](std::string_view more) {
             return profile.params.empty() || more.empty() ? profile.params + std::string(more) : profile.params + "; " + std::string(more);
         };
-        std::string params, returns, first;
+        std::string params, returns, first, no_result;
         switch (mode) {
             case FnMode::codec:
                 params = all("St : out Bgn.Status");
@@ -475,6 +480,11 @@ is (Length (Left) = Length (Right)
             case FnMode::fallible:
                 params = all((return_type.empty() ? "" : std::format("Result : out {}; ", return_type)) + "St : out Bgn.Status");
                 first = "St := Bgn.Success;";
+                if (!return_type.empty()) {
+                    // it has a value after a failure, too
+                    MAYBE(none, default_value(ctx, fn.return_type));
+                    no_result = "Result := " + none + ";";
+                }
                 break;
             case FnMode::setter:
                 params = all("Done : out Boolean");
@@ -524,6 +534,9 @@ is (Length (Left) = Length (Right)
             auto scope = b.indent_scope();
             if (!first.empty()) {
                 b.writeln(first);
+            }
+            if (!no_result.empty()) {
+                b.writeln(no_result);
             }
             if (first.empty() && body.to_writer().empty()) {
                 b.writeln("null;");

@@ -25,6 +25,8 @@ DEFINE_VISITOR(entry_before) {
     auto& config = ctx.config();
     config.metadata_comment_prefix = "--";
     config.metadata_comment_suffix = "";
+    // Has_X and Get_X are not the name of a component X
+    MAYBE_VOID(members, ebmcodegen::util::check_member_names(ctx, ebmcodegen::util::MemberFieldNames::separate));
     MAYBE_VOID(names, assign_names(ctx));
 
     config.self_value = "Self";
@@ -132,6 +134,9 @@ DEFINE_VISITOR(entry_before) {
         w.writeln();
         {
             auto scope = w.indent_scope();
+            // a branch that always returns has the return of the function after it
+            w.writeln("pragma Warnings (Off, \"unreachable code\");");
+            w.writeln();
             size_t i = 0;
             for (auto& message : config.messages) {
                 w.writeln("Bgn_Message_", std::to_string(++i), " : aliased constant String := ", ada_string(message), ";");
@@ -300,6 +305,13 @@ DEFINE_VISITOR(entry_before) {
         }
         MAYBE(type, value_type(ctx, ctx.type));
         MAYBE(name, ada_type(ctx, ctx.type));
+        if (ctx.uop == ebm::UnaryOp::minus_sign && type.is_int()) {
+            // -128 as an i8: 128 itself is not one
+            MAYBE(plain, ctx.visit(ctx.operand));
+            if (const auto text = plain.to_string(); is_int_literal_text(text)) {
+                return Result(int_to_int(int128_text(-int128_of(text)), type.kind, type.bits, type.kind, type.bits, name));
+            }
+        }
         MAYBE(operand, visit_as(ctx, ctx.operand, ctx.type));
         const bool is_signed = type.kind == ValueKind::signed_int;
         switch (ctx.uop) {

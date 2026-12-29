@@ -165,6 +165,15 @@ def build_kotlin(a, b, dir):
     call([kotlinc, "-nowarn", "-d", dir / "out", dir / "a.kt", dir / "b.kt"])
 
 
+def build_ada(a, b, dir):
+    # each file is one package (--package-name) and they share the runtime, the package Bgn
+    generate("ada", a, dir / "a.ada", ["--package-name=Format_A"])
+    generate("ada", b, dir / "b.ada", ["--package-name=Format_B", "--no-runtime"])
+    call(["gnatchop", "-gnat2022", "-q", "-w", "a.ada", "b.ada"], cwd=dir)
+    (dir / "two.adb").write_text("with Format_A;\nwith Format_B;\nprocedure Two is\nbegin\n   null;\nend Two;\n")
+    call(["gnatmake", "-q", "-gnat2022", "-gnatws", "two.adb"], cwd=dir)
+
+
 def build_java(a, b, dir):
     # each file is one outer class (--class-name): the names inside it do not meet
     generate("java", a, dir / "A.java", ["--class-name=A"])
@@ -190,6 +199,7 @@ def build_csharp(a, b, dir):
 
 
 LANGUAGES = {
+    "ada": build_ada,
     "go": build_go,
     "cpp": build_cpp,
     "cpp-link": build_cpp_link,

@@ -59,7 +59,7 @@ procedure Vectors_Test is
       Bgn.Byte_Vectors.Append (A, [1 .. 0 => 0]);
       Check ("empty: equal", A = B and then R = Rows.Empty and then N = Numbers.Empty);
       Check ("empty: length", Bgn.Byte_Vectors.Length (A) = 0 and then Rows.Length (R) = 0);
-      Check ("empty: To_Bytes", Bgn.Byte_Vectors.To_Bytes (A)'Length = 0);
+      Check ("empty: To_Bytes", Bgn.Byte_Vectors.To_Bytes (A)'Length = 0 and then Bgn.Byte_Vectors.To_Bytes (A)'First = 0);
       Check ("empty: no memory", Memory.Total = Before);
    end Empty_Ones;
 

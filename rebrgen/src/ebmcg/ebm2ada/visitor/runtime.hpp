@@ -167,6 +167,7 @@ is
    generic
       type Element_Type is private;
    package Vectors is
+      --  Value = Value: not for a NaN, which is not equal to itself
       type Vector is private
       with Default_Initial_Condition => Length (Vector) = 0;
 
@@ -181,14 +182,14 @@ is
         Global => null,
         Always_Terminates,
         Pre    => Index < Length (V),
-        Post   => Length (V) = Length (V)'Old and then Element (V, Index) = Value;
+        Post   => Length (V) = Length (V)'Old and then (if Value = Value then Element (V, Index) = Value);
 
       procedure Append (V : in out Vector; Value : Element_Type)
       with
         Global => null,
         Always_Terminates,
         Pre    => Length (V) < Max_Length,
-        Post   => Length (V) = Length (V)'Old + 1 and then Element (V, Length (V) - 1) = Value;
+        Post   => Length (V) = Length (V)'Old + 1 and then (if Value = Value then Element (V, Length (V) - 1) = Value);
 
       procedure Clear (V : in out Vector)
       with Global => null, Always_Terminates, Post => Length (V) = 0;
@@ -245,14 +246,14 @@ is
         Global => null,
         Always_Terminates,
         Pre    => Index < Length (V),
-        Post   => Length (V) = Length (V)'Old and then Element (V, Index) = Value;
+        Post   => Length (V) = Length (V)'Old and then (if Value = Value then Element (V, Index) = Value);
 
       procedure Append (V : in out Vector; Value : Element_Type)
       with
         Global => null,
         Always_Terminates,
         Pre    => Length (V) < Max_Length,
-        Post   => Length (V) = Length (V)'Old + 1 and then Element (V, Length (V) - 1) = Value;
+        Post   => Length (V) = Length (V)'Old + 1 and then (if Value = Value then Element (V, Length (V) - 1) = Value);
 
       procedure Clear (V : in out Vector)
       with Global => null, Always_Terminates, Post => Length (V) = 0;
@@ -808,7 +809,7 @@ is
       end Append;
 
       function To_Bytes (V : Vector) return Bytes
-      is (if V.Count = 0 then [1 .. 0 => 0] else V.Items (0 .. V.Count - 1));
+      is (if V.Count = 0 then [0 .. -1 => 0] else V.Items (0 .. V.Count - 1));
 
       procedure Adjust (V : in out Vector) is
          From  : constant Array_Access := V.Items;

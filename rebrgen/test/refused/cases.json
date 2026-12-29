@@ -50,6 +50,7 @@
         "name": "match_member_name",
         "source": "cases/match_member_name.bgn",
         "tool": [
+            "ebm2ada",
             "ebm2c",
             "ebm2cpp",
             "ebm2csharp",

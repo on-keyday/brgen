@@ -9,7 +9,7 @@
 ebm2ada は Ada 2022 を出す。動く Ada が第 1 段階、SPARK の証明が第 2 段階だが、型と手続きの形は最初から SPARK で書ける物にする。
 
 1. **値の持ち方**
-   - 可変長の配列: 自前の runtime の generic package `Vectors`。仕様は SPARK で契約を持ち、中身 (private 部と body) は
+   - 可変長の配列: 自前の runtime `Bgn` の generic package (`Vectors`、record 用の `Object_Vectors`、u8 用の `Byte_Vectors`)。仕様は SPARK で契約を持ち、中身 (private 部と body) は
      `SPARK_Mode (Off)` の controlled 型。代入すれば中身も複製され、解放は自動。
    - 固定長の配列: Ada の配列。
    - union: 既定値つきの判別子を持つ record。判別子が「どの arm が入っているか」を表す (C の [[0069-the-tag-of-a-union-in-c]] と同じ考え)。
@@ -50,18 +50,37 @@ GNATprove 16.2 (`--level=1`) で、小さい試作を実際に通して決めた
 - modular 型を幅ごと (`mod 2 ** 3`) に作れば範囲の検査が要らないが、使う側の変換が増えるので採らなかった。
 - representation clause なら bit field を書かずに済むが、byte 順と bit 順が処理系に依存し、.bgn の順を全部は表せない。
 
+### 何を証明した事になり、何を信じているか
+
+- **証明した事になる物** (第 2 段階で契約を出した後): 生成した手続きの本体が、呼ぶ runtime の契約の前提を必ず満たす事と、範囲外の添字、
+  0 割り、溢れ、初期化前の読み出しが無い事。`Bgn` の読み書きと数の関数の本体も GNATprove の対象に入れてある。
+- **信じている物**:
+  - `Vectors` / `Object_Vectors` / `Byte_Vectors` の中身。GNATprove は契約だけを見て、本体 (access 型、`Adjust`、`Finalize`) は見ない。
+    契約と本体が食い違えば、証明は誤った前提の上に立つ。実際に 2 つ食い違っていた (空の `To_Bytes` の最初の添字と、NaN を入れた後の「入れた値と同じ」)。どちらも `-gnata` の実行で見つかった。
+    だから `test/ada_runtime/run.py` が本体を動かす: 空、複製、最大の長さ、範囲外、全ての確保を 1 回ずつ失敗、二重解放、解放の漏れ。
+  - `Ref` (要素そのものへの access)。`SPARK_Mode => Off` で、これを使う本体は証明の対象にできない。
+  - 整数と float の間の bit の変換 (`Unchecked_Conversion`)。どの bit も正しい値になる事を F32 / F64 では証明できず、2 件が残る。
+- **確保に失敗した時**: 例外 (`Storage_Error`、複製の途中なら `Program_Error`) になり、元の値は壊れない。作りかけの要素の memory は
+  全部は戻らない (試験では 47 回の失敗で 91 block)。
+
+### 複製の費用
+
+decode は要素を変数に読んでから `Append` で複製する。要素は 1 つずつ別の memory にあるので、伸ばす時に前の要素は複製しない
+(500 個で 1008 回、5000 個で 10012 回の確保)。ただし入れ子の 1 段ごとに中身が 1 回複製される。
+`Sheet` > `Row` > `Cell` > bytes の 2 段の入れ子で、cell 1 つにつき約 6 回の確保 (内容の 3 重の複製)。件数に比例し、深さにも比例する。
+変数から移す手続きにすれば減らせるが、まだ作っていない。
+
 ## 具体例
 
 ```ada
 type Packet is record
-   Len  : Unsigned_16 := 0;
-   Data : Bgn_Runtime.Byte_Vectors.Vector;
+   Len  : Bgn.U16 := 0;
+   Data : Bgn.Byte_Vector;
 end record;
 
-procedure Decode (Self : in out Packet; Data : Bytes; Input : in out Cursor; St : out Status)
-  with Pre => Valid (Data, Input), Post => Valid (Data, Input);
+procedure Decode (Self : in out Packet; Data : Bgn.Bytes; Input : in out Bgn.Cursor; St : out Bgn.Status);
 
-Read_U16 (Data, Input, Self.Len, St);
+Bgn.Read (Data, Input, 2, False, Self.Len, St);
 if not St.Ok then
    return;
 end if;
@@ -72,7 +91,7 @@ end if;
 - **出力が証明済み、という意味ではない。** 契約と loop の不変条件を出すのは第 2 段階。
 - **例外が起きない、という意味ではない。** 値だけを返す `fn` の中の無い要素、0 割り、無い field は、Ada の検査で例外になる
   (未定義の動作にはならない)。ebm2rattle の [[0071-rattle-shares-rust-and-does-not-panic]] と同じ残り方で、一覧は第 2 段階で作る。
-- **memory が足りない時に status が返る、という意味ではない。** `Storage_Error` になる。
+- **memory が足りない時に status が返る、という意味ではない。** 例外になる。
 - **NaN を扱う形式が証明できる、という意味ではない。** SPARK は float の NaN と無限大を認めない。
 
 ## 代替案

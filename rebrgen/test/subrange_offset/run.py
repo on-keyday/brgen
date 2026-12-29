@@ -84,7 +84,7 @@ RUNNERS = [
     "ebm2python", "ebm2go:std-io", "ebm2go:slice-io", "ebm2go:append-io", "ebm2go:bit-stream",
     "ebm2ts:typescript", "ebm2ts:javascript", "ebm2ts:typescript-bigint",
     "ebm2rust:std-io", "ebm2rust:zero-copy", "ebm2rust:async", "ebm2rust:async-zero-copy",
-    "ebm2cpp", "ebm2java", "ebm2c", "ebm2zig", "ebm2llvm", "ebm2hike",
+    "ebm2ada", "ebm2cpp", "ebm2java", "ebm2c", "ebm2zig", "ebm2llvm", "ebm2hike",
     "ebm2csharp", "ebm2scala", "ebm2kotlin", "ebm2dart", "ebm2swift", "ebm2php", "ebm2lua", "ebm2ruby",
     "ebm2rmw",
 ]
