@@ -60,6 +60,23 @@ if len(v) > 255 { return false }
 - ゲッターを使うのは、結果が pointer か参照の時 (merge_mode が STRICT_TYPE) だけ。値の型の optional を返すゲッターでは tag の条件にする。
 - Rust は property を読む時に `clone()` を付ける。IS_PRESENT の途中の property (`deep.inner` の `deep`) では付けず、参照のまま次のゲッターを呼ぶ。
 
+### arm が property より狭い時 (2026-12-29 に追加)
+
+union の property の型は arm の型の中で一番大きい物 (COMMON_TYPE)。前は、選ばれた arm が狭いと、セッターは値を arm の型に cast して書き、上の bit が黙って落ちた (Zig は Debug で `@intCast` が trap した)。
+
+- 今は、その arm の分岐の始めに `if <値が arm の型に入らない> { return FAILED }` を置く。bit field のセッター (`transform/bit_holder.cpp`) と同じ形の、ふつうの `if`。ENCODE_INT_RANGE は使わない。
+- 作る所: `src/ebmgen/transform/derive_property.cpp` の `setter_arm_range_check`。
+- 確かめるのは、外れうる側だけ。符号なしは上だけで、符号ありは下と上を見る。符号ありの値を符号なしの arm に入れる時は 0 未満を見る。
+- float (f64 の property、f32 の arm) は encode と同じ。有限の値が f32 で無限大になる時だけ拒む。
+- 型が同じ arm には何も出さない。
+- 前の `INIT_CHECK` より前に置く。拒んだ値は何も書かず、arm も切り替えない (Go の interface、Rust の enum、Python の struct の object を作らない)。
+- 拒み方は各言語のセッターの失敗と同じ:
+  - `false`、`Err`、`FAILED`。
+  - Python は `ValueError` で、`<名前>: the value does not fit in the field that the current values select` と言う。
+- `--no-encode-range-check` には従わない。bit field のセッターと同じ。
+- ゲッターは変えない。arm の値を property の型に広げるだけで、example/ では符号の違う組 (USIZE の property に符号ありの arm など) は無い。
+- 試験: `test/setter_arm_range/run.py`。C、LLVM、Go、Rust、Python、Ruby、Lua、PHP、TypeScript、Zig (Debug と ReleaseFast) で、300 を u8 の arm に、-129 を i8 に、1e39 を f32 に入れる。
+
 ## これは X を意味しない
 
 - `available(inner)` の意味は変わらない。.bgn に書いた `available` は、今までどおり tag だけを見る。
