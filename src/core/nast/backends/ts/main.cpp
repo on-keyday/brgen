@@ -66,6 +66,7 @@ using namespace brgen::nast::backend;
 struct TsConfig {
     static constexpr auto lang_name = "ts";
     static constexpr auto file_extension = ".ts";
+    static constexpr auto lsp_name = "typescript";
 
     bool use_bigint = false;
     bool unictest_compat = false;
