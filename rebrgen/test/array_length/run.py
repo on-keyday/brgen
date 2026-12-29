@@ -27,7 +27,8 @@ WORK_DIR = HERE.parent.parent
 # (format, the element of a, its length)
 FORMATS = [("Bytes", "u8", 4), ("Numbers", "u16", 3), ("Floats", "f32", 2), ("Enums", "enum", 2),
            ("Items", "item", 2), ("Rows", "row", 2), ("Arm", "u8", 4), ("Counted", "u8", 2),
-           ("OffBytes", "u8", 2), ("OffNumbers", "u16", 2), ("OffRows", "row", 2)]
+           ("OffBytes", "u8", 2), ("OffNumbers", "u16", 2), ("OffRows", "row", 2),
+           ("Bits", "u16", 3)]
 
 
 def cases():

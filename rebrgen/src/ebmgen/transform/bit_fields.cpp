@@ -98,13 +98,17 @@ namespace ebmgen {
     // `unknown_size` is set to an IO that a route reaches in the middle of a byte and whose
     // size is not fixed.
     std::vector<Route> search_byte_aligned_route(CFGContext& tctx, const std::shared_ptr<CFG>& root, size_t root_size, bool write, ebm::StatementRef& unknown_size) {
-        std::vector<Route> finalized_routes;
-        std::queue<Route> candidates;
-        candidates.push({
+        Route first{
             .route = {root},
             .bit_size_at = {root_size},
             .bit_size = root_size,
-        });  // first route
+        };
+        if (root_size % 8 == 0) {
+            return {std::move(first)};  // `[4]u4`
+        }
+        std::vector<Route> finalized_routes;
+        std::queue<Route> candidates;
+        candidates.push(std::move(first));
         while (!candidates.empty()) {
             auto r = candidates.front();
             candidates.pop();
@@ -1100,6 +1104,43 @@ namespace ebmgen {
         return order;
     }
 
+    // `[3]u4` at the start of a byte: the bits of an array of a fixed number of elements that do not
+    // each end at the end of a byte. Nothing for every other type.
+    std::optional<size_t> bits_of_array_of_bits(TransformContext& tctx, const ebm::IOData& io_) {
+        if (io_.size.unit != ebm::SizeUnit::ELEMENT_FIXED) {
+            return std::nullopt;
+        }
+        auto element = tctx.type_repository().get(io_.data_type);
+        while (element && element->body.kind == ebm::TypeKind::ARRAY) {
+            element = tctx.type_repository().get(*element->body.element_type());
+        }
+        auto element_bits = element ? fixed_type_bits(tctx, element->id) : std::nullopt;
+        if (!element_bits || *element_bits % 8 == 0) {
+            return std::nullopt;
+        }
+        return fixed_io_bits(tctx, io_);
+    }
+
+    size_t elements_of_array(TransformContext& tctx, ebm::TypeRef ref) {
+        size_t count = 1;
+        auto type = tctx.type_repository().get(ref);
+        while (type && type->body.kind == ebm::TypeKind::ARRAY) {
+            count *= type->body.length()->value();
+            type = tctx.type_repository().get(*type->body.element_type());
+        }
+        return count;
+    }
+
+    bool has_too_long_array(CFGContext& tctx, const std::vector<Route>& routes, bool write) {
+        return std::ranges::any_of(routes, [&](const Route& r) {
+            return std::ranges::any_of(r.route, [&](auto& node) {
+                auto stmt = tctx.tctx.statement_repository().get(node->original_node);
+                auto io_ = stmt ? get_io(*stmt, write) : nullptr;
+                return io_ && elements_of_array(tctx.tctx, io_->data_type) > max_array_elements_in_group;
+            });
+        });
+    }
+
     expected<void> lowered_dynamic_bit_io(CFGContext& tctx, const CFGList& cfg, bool write, bool very_slow_bit_ops) {
         // A bit field belongs to the group that the fields before it have opened, so a
         // group must be found from its first field, and its fields must not open another
@@ -1130,13 +1171,22 @@ namespace ebmgen {
             }
             MAYBE(stmt, tctx.tctx.statement_repository().get(node->original_node));
             auto r = get_io(stmt, write);
-            if (!r || r->size.unit != ebm::SizeUnit::BIT_FIXED) {
+            if (!r) {
+                continue;
+            }
+            const auto array_bits = bits_of_array_of_bits(tctx.tctx, *r);
+            if (r->size.unit != ebm::SizeUnit::BIT_FIXED && !array_bits) {
                 continue;
             }
             ebm::StatementRef unknown_size;
-            auto finalized_routes = search_byte_aligned_route(tctx, node, r->size.size()->value(), write, unknown_size);
+            auto finalized_routes = search_byte_aligned_route(tctx, node, array_bits ? *array_bits : r->size.size()->value(), write, unknown_size);
+            // A group that begins with an array is made if it can be. The generators that need one
+            // refuse the elements of the array, and the others do not use it.
+            if (array_bits && has_too_long_array(tctx, finalized_routes, write)) {
+                continue;
+            }
             // The bit stream variant (--very-slow-bit-ops) can read and write it.
-            if (!is_nil(unknown_size) && !very_slow_bit_ops) {
+            if (!array_bits && !is_nil(unknown_size) && !very_slow_bit_ops) {
                 MAYBE(unknown_stmt, tctx.tctx.statement_repository().get(unknown_size));
                 auto unknown_io = get_io(unknown_stmt, write);
                 MAYBE(type, tctx.tctx.type_repository().get(unknown_io->data_type));

@@ -63,3 +63,8 @@ format OffRows:
     lead :u4
     a :[2][3]u8
     tail :u4
+
+# an array that starts at a byte boundary and has elements that do not end at one
+format Bits:
+    a :[3]u12
+    tail :u4
