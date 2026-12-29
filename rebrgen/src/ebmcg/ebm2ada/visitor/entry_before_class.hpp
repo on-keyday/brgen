@@ -17,12 +17,15 @@
 
 
 #include "../codegen.hpp"
+#include "ebmcodegen/stub/accessor_collect.hpp"
 #include "ada_declarations.hpp"
 #include "runtime.hpp"
 
 DEFINE_VISITOR(entry_before) {
     using namespace CODEGEN_NAMESPACE;
     auto& config = ctx.config();
+    // the array of a format that has values of itself is a Vector: its encode looks at the length itself
+    config.array_type_has_length = true;
     config.metadata_comment_prefix = "--";
     config.metadata_comment_suffix = "";
     // Has_X and Get_X are not the name of a component X
@@ -173,6 +176,9 @@ DEFINE_VISITOR(entry_before) {
         else {
             MAYBE_VOID(methods, emit_struct_methods(ctx, none));
             MAYBE_VOID(inner, emit_anon_inner_properties(ctx, none));
+            // the getters and setters for unictest, after they are written (accessor_collect.hpp)
+            MAYBE(accessors, ebmcodegen::util::collect_accessors(ctx));
+            ctx.output().accessors.push_back(std::move(accessors));
         }
         return Result{};
     };
@@ -363,7 +369,8 @@ DEFINE_VISITOR(entry_before) {
             MAYBE(source, ctx.visit(source_ref));
             auto text = source.to_string();
             if (!float_bits->to_float && float_bits->bits == 16) {
-                text = std::format("Bgn.F64 ({})", text);
+                // of an F32, not converted to F64: the bits of a NaN stay
+                text = std::format("Bgn.F32'({})", no_paren(text));
             }
             return Result(std::format("Bgn.F{}_{}_Bits ({})", float_bits->bits, float_bits->to_float ? "From" : "To", text));
         }

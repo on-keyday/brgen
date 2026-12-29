@@ -489,6 +489,9 @@ is
    --  The nearest f16, and the even one in the middle
    function F16_To_Bits (X : F64) return U16
    with Global => null;
+   --  The same for an f16 that is kept in an F32: a NaN has its bits, which a conversion to F64 can change
+   function F16_To_Bits (X : F32) return U16
+   with Global => null;
 
    -------------------------
    -- Reading and writing --
@@ -1009,6 +1012,16 @@ is
       return U16'Mod (Sign or Interfaces.Shift_Right (Rest + (Interfaces.Shift_Left (U64 (1), Shift - 1) - 1 + Odd), Shift));
    end F16_To_Bits;
 
+   function F16_To_Bits (X : F32) return U16 is
+      Bits : constant U32 := F32_To_Bits (X);
+      Rest : constant U32 := Interfaces.Shift_Right (Bits, 13) and 16#3FF#;
+   begin
+      if (Bits and 16#7FFF_FFFF#) <= 16#7F80_0000# then
+         return F16_To_Bits (F64 (X));
+      end if;
+      return U16'Mod ((Interfaces.Shift_Right (Bits, 16) and 16#8000#) or 16#7C00# or (if Rest = 0 then 16#200# else Rest));
+   end F16_To_Bits;
+
    function Fits (Data : Bytes; Input : Cursor; Size : U64) return Boolean
    is (Input.Pos < Input.Limit
        and then Input.Pos >= Data'First
@@ -1194,7 +1207,7 @@ is
    procedure Write (Output : in out Byte_Vector; V : F32; Size : Positive; Little : Boolean; St : out Status)
    is
    begin
-      Write_Bits (Output, (if Size = 2 then U64 (F16_To_Bits (F64 (V))) else U64 (F32_To_Bits (V))), Size, Little, St);
+      Write_Bits (Output, (if Size = 2 then U64 (F16_To_Bits (V)) else U64 (F32_To_Bits (V))), Size, Little, St);
    end Write;
 
    procedure Write (Output : in out Byte_Vector; V : F64; Size : Positive; Little : Boolean; St : out Status)

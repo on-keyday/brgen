@@ -119,8 +119,13 @@ namespace CODEGEN_NAMESPACE {
                 continue;
             }
             if (is_getter_func(fn->kind)) {
-                config.has_names[get_id(stmt.id)] = claim("Has_" + name);
-                name = "Get_" + name;
+                // the two of a getter have the same number after them, if they need one
+                const auto of_both = ada_unique("Get_" + name, [&](const std::string& n) {
+                    const auto has = "has_" + n.substr(4);
+                    return used.contains(n) || config.global_names.contains(n) || used.contains(has) || config.global_names.contains(has);
+                });
+                config.has_names[get_id(stmt.id)] = claim("Has_" + of_both.substr(4));
+                name = of_both;
             }
             else if (is_setter_func(fn->kind)) {
                 name = "Set_" + name;
@@ -175,6 +180,8 @@ namespace CODEGEN_NAMESPACE {
         {
             auto scope = s.indent_scope();
             s.write_unformatted(std::format(R"(type Vector is private;
+--  a field of one value: with 0 elements, or 1
+subtype Box is Vector;
 function "=" (Left, Right : Vector) return Boolean;
 function Length (V : Vector) return Bgn.U64;
 function Element (V : Vector; Index : Bgn.U64) return {0};
@@ -330,7 +337,7 @@ is (Length (Left) = Length (Right)
                        MAYBE(boxed, is_boxed(ctx, field.field_type));
                        if (boxed) {
                            MAYBE(package, vector_package(ctx, field.field_type));
-                           c.type = package + ".Vector";
+                           c.type = package + ".Box";
                        }
                        else {
                            MAYBE(type, ada_type(ctx, field.field_type));
@@ -613,6 +620,14 @@ is (Length (Left) = Length (Right)
         if (auto property = fn.property()) {
             auto decl = ctx.template get_field<"property_decl">(from_weak(*property));
             hidden = decl && is_inner_anon_property(*decl);
+        }
+        // for the accessor list of unictest (accessor_collect.hpp): the Has_ of a getter has its name, too
+        if (!hidden && mode != FnMode::has && (is_getter_func(fn.kind) || is_setter_func(fn.kind))) {
+            ctx.output().accessor_functions[get_id(ctx.item_id)] = ebmcodegen::AccessorName{
+                .name = name,
+                .style = "function",
+                .returns = is_setter_func(fn.kind) ? "bool" : mode == FnMode::get ? "optional" : "value",
+            };
         }
         CodeWriter spec;
         write_fail_reason(ctx, spec);

@@ -92,7 +92,7 @@ UNICTEST_ACCESSOR: ok|fail|unsupported|skipped: <理由> | copied=N absent=M ski
   - `b` の encode が失敗した。
   - bytes が違った。この時は、写さなかった項目の理由も一緒に出す。
   - Python では、`a` にある arm を `b` で選ぶセッターが無かった時も fail (`the copy has no arm ...`)。値を持たない arm (field が無い、名前の無い定数だけがある、内側の arm も値を持たない) は、選ばなくてよい (上)。名前の無い bit に定数でない値が入っていれば、bytes の違いで見つかる。
-- Rust と Go で accessor の code が compile できない時は、accessor の code を抜いて建て直す。元の確認はそのまま行い、`fail: compile: <最初の error の行>` を出す。
+- Rust、Go、Ada で accessor の code が compile できない時は、accessor の code を抜いて建て直す。元の確認はそのまま行い、`fail: compile: <最初の error の行>` を出す。
 - CI の summary (`script/render_unictest_summary.py`) は、runner ごとの表に accessor の ok / fail / unsupported の列を足し、fail の一覧を別に畳んで出す。
 - `unictest-history` の記録には、case ごとに `accessor` (ok / fail / unsupported / skipped) が残る。CI の `unictest-regression` (`script/check_unictest_regression.py`) は、基準で `ok` だった case が `fail` になったら後退に数える (ADR 0053)。初めから `fail` の物は数えない。`ok` から unsupported、skipped、行が無い、に変わった物は一覧に出すだけにする。
 - `UNICTEST_ACCESSOR=0` で accessor の確認を切る。Rust では accessor の code も入れない。時間の比較に使う。
@@ -114,6 +114,11 @@ UNICTEST_ACCESSOR: ok|fail|unsupported|skipped: <理由> | copied=N absent=M ski
   - union の property の getter は、pointer か `OPTIONAL_OF(T)` (`has_value` が false なら無い) を返す。
   - 写した物は、vector の中身と recursive な struct を `a` と共有する。struct を持つ vector と recursive な struct は、確認の側で確保して写し、終わりに確認の側で解放する。`a` は生成された free 関数で解放する。
   - 内側の arm の accessor で、C が内側の struct の名前で書く物 (`tmp724_get_settings(Http2Frame*)` など) も写す。これらは外の arm の条件も見る (ebmgen の derive_property が外の property の match から作る)。C の union には今の arm を示す物が無いので、条件で見るしかない。
+- Ada: getter は関数 `Get_X (A)`、setter は手続き `Set_X (B, V, Done)`。test info の style は `function`。
+  - 「無い」事がありうる property には `Has_X (A)` もある (`get_returns` が `optional`)。`Get_X` は `Has_X` が True の時だけ呼べる。2 つの名前の番号は同じ (`Get_X_2` と `Has_X_2`)。
+  - 変数や引数の型は test info からは書けないので、生成した package の宣言から読む (`script/ada_spec.py`)。
+  - 内側の arm の accessor は package の外から呼べないので、名前を記録しない (`no getter`)。外の accessor が同じ field に届く。
+  - 代入が中身を複製するので、写した物が `a` と中身を共有する事はない。
 
 ## 見ていない事
 

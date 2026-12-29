@@ -1394,3 +1394,330 @@ def c_code(structs, entry):
         lines.append("}")
     lines.append(C_MAIN.replace("ENTRY_ID", str(entry["id"])).replace("ENTRY", entry["name"]))
     return "\n".join(lines) + "\n"
+
+
+# ---------------------------------------------------------------- ada
+
+# The accessor check of Ada is the package Accessor_Check: a copy function for each struct, the
+# dispatcher of the calls, and Run. The types of the copies are read from the generated package.
+ADA_SPEC = """with Bgn;
+
+package Accessor_Check is
+   procedure Run (Format : String; Data : Bgn.Bytes; Calls_File : String);
+end Accessor_Check;
+"""
+
+ADA_PRELUDE = r"""with Ada.Strings.Fixed;
+with Ada.Strings.Unbounded;
+with Ada.Text_IO;
+with @PACKAGE@;
+
+--  the accessor check of unictest (script/unictest_accessor.py)
+package body Accessor_Check is
+   use Ada.Strings.Unbounded;
+   use type Bgn.U8, Bgn.U64;
+
+   Copied, Absent : Natural := 0;
+   Skipped, Failures : Unbounded_String;
+
+   type Skip_Count is record
+      Reason : Unbounded_String;
+      Count  : Natural := 0;
+   end record;
+   Skips      : array (1 .. 32) of Skip_Count;
+   Skip_Kinds : Natural := 0;
+
+   subtype Number is Long_Long_Long_Integer;
+   type Numbers is array (Positive range <>) of Number;
+
+   function Image (N : Natural) return String is (Ada.Strings.Fixed.Trim (N'Image, Ada.Strings.Both));
+
+   function Text_Of (N : Number) return String is (Ada.Strings.Fixed.Trim (N'Image, Ada.Strings.Both));
+
+   function Text_Of (B : Boolean) return String is (if B then "true" else "false");
+
+   function Hex_Of (Data : Bgn.Bytes) return String is
+      Digit : constant String := "0123456789abcdef";
+      R     : String (1 .. Data'Length * 2);
+      I     : Natural := 0;
+   begin
+      for B of Data loop
+         R (I + 1) := Digit (Natural (B / 16) + 1);
+         R (I + 2) := Digit (Natural (B mod 16) + 1);
+         I := I + 2;
+      end loop;
+      return R;
+   end Hex_Of;
+
+   function Quote (S : String) return String is
+      R : Unbounded_String;
+   begin
+      for C of S loop
+         if C in '"' | '\' then
+            Append (R, '\' & C);
+         elsif C in ' ' .. '~' then
+            Append (R, C);
+         else
+            Append (R, "\u00" & Hex_Of ([Bgn.U8 (Character'Pos (C))]));
+         end if;
+      end loop;
+      return '"' & To_String (R) & '"';
+   end Quote;
+
+   procedure Skip (Reason : String) is
+   begin
+      for S of Skips (1 .. Skip_Kinds) loop
+         if S.Reason = Reason then
+            S.Count := S.Count + 1;
+            return;
+         end if;
+      end loop;
+      Skip_Kinds := Skip_Kinds + 1;
+      Skips (Skip_Kinds) := (To_Unbounded_String (Reason), 1);
+   end Skip;
+
+   procedure Fail (Reason : String) is
+   begin
+      if Length (Failures) > 0 then
+         Append (Failures, ",");
+      end if;
+      Append (Failures, Quote (Reason));
+   end Fail;
+
+"""
+
+
+def ada_copy_statement(spec, structs_by_name, variable, type_, depth=0):
+    """The statement that replaces each struct in the variable by a copy of it, or None if there is none."""
+    if type_ in structs_by_name:
+        return f"{variable} := Copy_{structs_by_name[type_]} ({variable});"
+    element = f"E{depth}"
+    if type_ in spec.arrays:
+        inner = ada_copy_statement(spec, structs_by_name, element, spec.bare(spec.arrays[type_]), depth + 1)
+        return inner and f"for {element} of {variable} loop {inner} end loop;"
+    if type_ in spec.vectors:
+        of = spec.bare(spec.vectors[type_])
+        package = spec.vector_package(type_)
+        inner = ada_copy_statement(spec, structs_by_name, element, of, depth + 1)
+        return inner and (f"for I{depth} in 1 .. {package}.Length ({variable}) loop declare {element} : {spec.qualified(of)} := "
+                          f"{package}.Element ({variable}, I{depth} - 1); begin {inner} {package}.Replace ({variable}, I{depth} - 1, {element}); end; end loop;")
+    return None
+
+
+def ada_copy_code(structs, spec, sid, struct):
+    names = {s["name"]: i for i, s in structs.items()}
+    components = {n: spec.bare(t) for n, t in spec.records.get(struct["name"], [])}
+    ty = spec.qualified(struct["name"])
+    lines = [f"   function Copy_{sid} (A : {ty}) return {ty} is", f"      B : {ty};", "      Done : Boolean := True;",
+             "      Properties, Present : Natural := 0;", "   begin"]
+    for it, action, reason in plan(struct):
+        if action in ("skip", "derived"):
+            lines.append(f"      Skip ({ada_string(reason)});")
+            continue
+        optional = it["get_style"] == "function" and it["get_returns"] == "optional"
+        if it["get_style"] == "function":
+            type_ = spec.functions[struct["name"], it["get_name"]][1]
+            get = f"{spec.name}.{it['get_name']} (A)"
+        else:
+            type_ = components[it["get_name"]]
+            get = f"A.{it['get_name']}"
+        copy = [f"declare V : {spec.qualified(type_)} := {get}; begin"]
+        inner = ada_copy_statement(spec, names, "V", type_)
+        if inner:
+            copy.append("   " + inner)
+        if it["set_style"] == "function":
+            copy.append(f"   {spec.name}.{it['set_name']} (B, V, Done);")
+            copy.append(f"   if Done then Copied := Copied + 1; else Fail ({ada_string('setter ' + it['set_name'] + ' returned false')}); end if;")
+        else:
+            copy.append(f"   B.{it['set_name']} := V;")
+            copy.append("   Copied := Copied + 1;")
+        copy.append("end;")
+        if optional:
+            lines.append("      Properties := Properties + 1;")
+            lines.append(f"      if {spec.name}.Has_{it['get_name'].removeprefix('Get_')} (A) then")
+            lines.append("         Present := Present + 1;")
+            lines += ["         " + x for x in copy]
+            lines += ["      else", "         Absent := Absent + 1;", "      end if;"]
+        else:
+            lines += ["      " + x for x in copy]
+    lines += ["      if Properties > 0 and then Present = 0 then", '         Skip ("union with no property present");', "      end if;",
+              "      return B;", f"   end Copy_{sid};", ""]
+    return lines
+
+
+def ada_string(text):
+    return '"' + text.replace('"', '""') + '"'
+
+
+def ada_calls_code(spec, struct):
+    """A dispatcher of the methods of the struct whose parameters are integers or bools. Result is
+    the text of what it returns, or the reason why it was not called."""
+    ty = spec.qualified(struct["name"])
+    lines = [f"   procedure Call (A : in out {ty}; Name : String; Args : Numbers; Called : out Boolean; Result : out Unbounded_String) is", "   begin",
+             "      Called := True;", '      Result := To_Unbounded_String ("()");']
+
+    def text_of(expr, type_):
+        return f"Text_Of ({expr})" if type_ == "Boolean" else f"Text_Of (Number ({expr}))"
+
+    def is_simple(type_):
+        return type_ == "Boolean" or type_ in spec.enums or re.fullmatch(r"Bgn\.[UI]\d+", type_)
+
+    def branch(key, count, body):
+        lines.append(f"      if Name = {ada_string(key)} then")
+        if count is not None:
+            lines.append(f"         if Args'Length /= {count} then")
+            lines.append(f'            Called := False; Result := To_Unbounded_String ("{count} arguments"); return;')
+            lines.append("         end if;")
+        lines.extend("         " + x for x in body)
+        lines.append("         return;")
+        lines.append("      end if;")
+
+    for m in struct.get("methods", []):
+        params, result = spec.functions.get((struct["name"], m["name"]), (None, None))
+        if params is None:
+            continue
+        out = {n: t for n, mode, t in params if mode == "out"}
+        given = [(n, t) for n, mode, t in params if mode != "out"]
+        if any(mode == "in out" for _, mode, _ in params) or not all(is_simple(t) for _, t in given):
+            continue
+        if (result and not is_simple(result)) or ("Result" in out and not is_simple(out["Result"])):
+            continue
+        args = ["A"] + [f"{n} => " + (f"Args ({i}) /= 0" if t == "Boolean" else f"{spec.qualified(t)} (Args ({i}))") for i, (n, t) in enumerate(given, 1)]
+        name = f"{spec.name}.{m['name']}"
+        if out:
+            args += [f"{n} => Out_{n}" for n in out]
+            body = ["declare", *(f"   Out_{n} : {spec.qualified(t)};" for n, t in out.items()), "begin", f"   {name} ({', '.join(args)});"]
+            if "St" in out:
+                body.append(f"   if not Out_St.Ok then Result := To_Unbounded_String ({ada_string(FAILED)}); return; end if;")
+            if "Result" in out:
+                body.append(f"   Result := To_Unbounded_String ({text_of('Out_Result', out['Result'])});")
+            body.append("end;")
+        elif result:
+            body = [f"Result := To_Unbounded_String ({text_of(f'{name} (' + ', '.join(args) + ')', result)});"]
+        else:
+            body = [f"{name} ({', '.join(args)});"]
+        branch(m["bgn_name"], len(given), body)
+    for key, it in byte_array_setters(struct):
+        branch(key, None, ["declare", "   V : Bgn.Byte_Vector;", "   Done : Boolean;", "begin",
+                           "   for X of Args loop Bgn.Byte_Vectors.Append (V, Bgn.U8 (X)); end loop;",
+                           f"   {spec.name}.{it['set_name']} (A, V, Done);", "   Result := To_Unbounded_String (Text_Of (Done));", "end;"])
+    lines += ["      Called := False;", '      Result := To_Unbounded_String ("no function " & Name & " (or its parameters are not integers)");', "   end Call;", ""]
+    return lines
+
+
+ADA_RUN = r"""   procedure Run_@NAME@ (Data : Bgn.Bytes; Calls_File : String) is
+      A     : @TYPE@;
+      Input : Bgn.Cursor := Bgn.Start (Data);
+      St    : Bgn.Status;
+
+      function Encoded (Object : in out @TYPE@; St : out Bgn.Status) return String is
+         Output : Bgn.Byte_Vector;
+      begin
+         @PACKAGE@.Encode (Object, Output, St);
+         return (if St.Ok then Hex_Of (Bgn.Byte_Vectors.To_Bytes (Output)) else "");
+      end Encoded;
+
+      procedure Run_Call (Line : String) is
+         Words : array (1 .. 300) of Unbounded_String;
+         Count : Natural := 0;
+         First : Natural := Line'First;
+      begin
+         for I in Line'First .. Line'Last + 1 loop
+            if I > Line'Last or else Line (I) = ' ' then
+               if I > First then
+                  Count := Count + 1;
+                  Words (Count) := To_Unbounded_String (Line (First .. I - 1));
+               end if;
+               First := I + 1;
+            end if;
+         end loop;
+         if Count = 0 then
+            return;
+         end if;
+         declare
+            Args   : Numbers (1 .. Count - 1);
+            Called : Boolean;
+            Result : Unbounded_String;
+            Before : constant String := Encoded (A, St);
+         begin
+            for I in Args'Range loop
+               Args (I) := Number'Value (To_String (Words (I + 1)));
+            end loop;
+            Call (A, To_String (Words (1)), Args, Called, Result);
+            declare
+               After : constant String := Encoded (A, St);
+            begin
+               Ada.Text_IO.Put_Line
+                 ("CALL_RESULT {""before"":" & Quote (Before)
+                  & (if not Called then ",""error"":" & Quote (To_String (Result))
+                     else ",""returned"":" & Quote (To_String (Result))
+                          & (if St.Ok then ",""encoded"":" & Quote (After) else ",""encode_error"":" & Quote (Bgn.Image (St))))
+                  & "}");
+            end;
+         end;
+      end Run_Call;
+
+      Calls : Ada.Text_IO.File_Type;
+   begin
+      @PACKAGE@.Decode (A, Data, Input, St);
+      if St.Ok then
+         declare
+            Expected : constant String := Encoded (A, St);
+         begin
+            if St.Ok then
+               declare
+                  B   : @TYPE@ := Copy_@ID@ (A);
+                  Got : constant String := Encoded (B, St);
+               begin
+                  Print (Expected, Got, St);
+               end;
+               if Calls_File /= "" then
+                  Ada.Text_IO.Open (Calls, Ada.Text_IO.In_File, Calls_File);
+                  while not Ada.Text_IO.End_Of_File (Calls) loop
+                     Run_Call (Ada.Text_IO.Get_Line (Calls));
+                  end loop;
+                  Ada.Text_IO.Close (Calls);
+               end if;
+               return;
+            end if;
+         end;
+      end if;
+      Ada.Text_IO.Put_Line ("ACCESSOR_RESULT {""status"":""skipped"",""reason"":""decode -> encode failed""}");
+   end Run_@NAME@;
+
+"""
+
+ADA_PRINT = r"""   procedure Print (Expected, Got : String; St : Bgn.Status) is
+   begin
+      for S of Skips (1 .. Skip_Kinds) loop
+         Append (Skipped, (if Length (Skipped) > 0 then "," else "") & Quote (To_String (S.Reason)) & ":" & Image (S.Count));
+      end loop;
+      Ada.Text_IO.Put_Line
+        ("ACCESSOR_RESULT {""copied"":" & Image (Copied) & ",""absent"":" & Image (Absent) & ",""skipped"":{" & To_String (Skipped)
+         & "},""failures"":[" & To_String (Failures) & "],""expected"":" & Quote (Expected) & ",""got"":" & Quote (Got)
+         & ",""encode_error"":" & (if St.Ok then "null" else Quote (Bgn.Image (St))) & "}");
+   end Print;
+
+"""
+
+
+def ada_code(structs, entries, text, package):
+    """{file: content} of the check. entries: {name of the format in the .bgn: its struct}; text: the generated file."""
+    import ada_spec
+    spec = ada_spec.Spec(text, package)
+    lines = []
+    for sid, struct in structs.items():
+        ty = spec.qualified(struct["name"])
+        lines.append(f"   function Copy_{sid} (A : {ty}) return {ty};")
+    lines.append("")
+    for sid, struct in structs.items():
+        lines += ada_copy_code(structs, spec, sid, struct)
+    body = ADA_PRELUDE.replace("@PACKAGE@", package) + ADA_PRINT + "\n".join(lines) + "\n"
+    for entry in {s["id"]: s for s in entries.values()}.values():
+        body += "\n".join(ada_calls_code(spec, entry)) + "\n"
+        body += ADA_RUN.replace("@NAME@", entry["name"]).replace("@TYPE@", spec.qualified(entry["name"])).replace("@ID@", str(entry["id"])).replace("@PACKAGE@", package)
+    body += "   procedure Run (Format : String; Data : Bgn.Bytes; Calls_File : String) is\n   begin\n"
+    for name, entry in entries.items():
+        body += f"      if Format = \"{name}\" then\n         Run_{entry['name']} (Data, Calls_File);\n      end if;\n"
+    body += "   end Run;\nend Accessor_Check;\n"
+    return {"accessor_check.ads": ADA_SPEC, "accessor_check.adb": body}

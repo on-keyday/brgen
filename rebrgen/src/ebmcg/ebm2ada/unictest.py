@@ -8,17 +8,25 @@ import subprocess as sp
 import sys
 import tempfile
 
+import unictest_accessor
 import unictest_compile
 import unictest_names
 import unictest_report
 
 PACKAGE = "Bgn_Format"  # the default of ebm2ada
 # -gnata: the preconditions and the assertions are checked, too
+COMPILE_ERROR = "accessor_compile_error.txt"  # the errors with the code of the accessor check
 FLAGS = ["-gnat2022", "-gnata", "-gnatwn", "-O0"]
 
 
-def main_program(target_file: pl.Path, formats: list[str]) -> str:
-    """decode -> encode of the format that the first argument names."""
+def main_program(target_file: pl.Path, formats: list[str], accessor: bool) -> str:
+    """decode -> encode of the format that the first argument names. accessor: with a fourth argument
+    --accessor, it runs the accessor check (script/unictest_accessor.py) in place of that."""
+    accessor_branch = """   if Ada.Command_Line.Argument_Count > 3 and then Ada.Command_Line.Argument (4) = "--accessor" then
+      Accessor_Check.Run (Format, Data, (if Ada.Command_Line.Argument_Count > 5 then Ada.Command_Line.Argument (6) else ""));
+      return;
+   end if;
+""" if accessor else ""
     branches = "\n".join(
         f"""   if Format = "{name}" then
       declare
@@ -41,6 +49,7 @@ def main_program(target_file: pl.Path, formats: list[str]) -> str:
     return f"""with Ada.Command_Line;
 with Ada.Streams.Stream_IO;
 with Ada.Text_IO;
+{"with Accessor_Check;" if accessor else ""}
 with Bgn;
 with {PACKAGE};
 
@@ -78,7 +87,7 @@ procedure Test_Main is
       Ada.Command_Line.Set_Exit_Status (Code);
    end Leave;
 begin
-{branches}
+{accessor_branch}{branches}
    Write_File (Ada.Command_Line.Argument (3), Bgn.Byte_Vectors.To_Bytes (Output));
 end Test_Main;
 """
@@ -107,6 +116,18 @@ def compiled_runtime(build_dir: pl.Path) -> sp.CompletedProcess:
     return result
 
 
+def accessor_entries(target_file: pl.Path, formats: list[str]):
+    """(the accessor list, {format: its struct}, the reason why there is no check of the first format)"""
+    if os.environ.get("UNICTEST_ACCESSOR", "1") == "0":
+        return None, {}, "turned off (UNICTEST_ACCESSOR=0)"
+    structs = unictest_accessor.load(target_file.parent / "test_info.json")
+    if structs is None:
+        return None, {}, "no accessor list in the test info"
+    found = {f: unictest_accessor.find_struct(structs, unictest_names.generated_name(target_file, f)) for f in formats}
+    entries = {f: s for f, s in found.items() if s is not None}
+    return structs, entries, None if formats[0] in entries else f"no accessor list of {formats[0]}"
+
+
 def compile_formats(target_file: pl.Path, formats: list[str]):
     def compile_in(build_dir: pl.Path) -> sp.CompletedProcess:
         source = build_dir / "generated.ada"
@@ -114,11 +135,32 @@ def compile_formats(target_file: pl.Path, formats: list[str]):
         chop = run(["gnatchop", "-gnat2022", "-q", "-w", source.name], build_dir)
         if chop.returncode != 0:
             return chop
-        (build_dir / "test_main.adb").write_text(main_program(target_file, formats), encoding="utf-8")
         runtime = compiled_runtime(build_dir)
         if runtime.returncode != 0:
             return runtime
-        return run(["gnatmake", "-q", *FLAGS, "test_main.adb"], build_dir)
+
+        def compile_main(accessor: bool) -> sp.CompletedProcess:
+            # gnatmake looks at the time of the source, in seconds: a second test_main.adb can look unchanged
+            for name in ("test_main.ali", "test_main.o"):
+                (build_dir / name).unlink(missing_ok=True)
+            (build_dir / "test_main.adb").write_text(main_program(target_file, formats, accessor), encoding="utf-8")
+            return run(["gnatmake", "-q", *FLAGS, "test_main.adb"], build_dir)
+
+        structs, entries, _ = accessor_entries(target_file, formats)
+        if entries:
+            try:
+                files = unictest_accessor.ada_code(structs, entries, target_file.read_text(encoding="utf-8"), PACKAGE)
+                for name, content in files.items():
+                    (build_dir / name).write_text(content, encoding="utf-8")
+                result = compile_main(True)
+                errors = result.stdout + result.stderr
+            except (KeyError, ValueError) as e:
+                # the list says what the package does not have
+                errors = f"error: the accessor list and the package differ: {e!r}"
+            if not errors:
+                return result
+            (build_dir / COMPILE_ERROR).write_text(errors, encoding="utf-8")
+        return compile_main(False)
 
     return compile_in
 
@@ -158,12 +200,19 @@ def main():
     if proc.stderr:
         print("--- stderr ---")
         print(proc.stderr)
+
+    def check_accessors():
+        unictest_accessor.run_check(proc.returncode, accessor_entries(target_file, [format_name])[2], build_dir / COMPILE_ERROR,
+                                    cmd, output_file, error_line=r".*\.ad[bs]:\d+:\d+: (?!warning)|error:")
+
     if proc.returncode != 0:
+        check_accessors()  # says that there is none
         print(f"Test program failed with exit code {proc.returncode}")
         # The program prints "Decode error: X" / "Encode error: X" to stderr and exits 10 / 20.
         # An exception is a crash: not 10 nor 20
         phase = {10: "decode", 20: "encode"}.get(proc.returncode, "run")
         unictest_report.fail(phase, proc.stderr, code=proc.returncode)
+    check_accessors()
     sys.exit(proc.returncode)
 
 

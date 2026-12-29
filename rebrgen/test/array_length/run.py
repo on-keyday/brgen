@@ -4,7 +4,7 @@
 unictest only encodes what decode gave, where every array has the right length. This generates
 probe.bgn for each language, sets the array `a` of one format to a short, a long and an empty
 one, and encodes. The encode must fail, and must not have written any byte of the array.
-The arrays of C, C++, Rust, Go, Zig, Hike, LLVM and Wuffs have their length in the type, so
+The arrays of C, C++, Rust, Go, Zig, Hike, LLVM, Wuffs and Ada have their length in the type, so
 there is nothing to check.
 
 Usage (from rebrgen/, after the tools are built into tool/):

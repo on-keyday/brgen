@@ -18,6 +18,9 @@ import sys
 import tempfile
 import time
 
+sys.path.insert(0, str(pl.Path(__file__).resolve().parents[2] / "script"))
+import ada_spec  # noqa: E402
+
 HERE = pl.Path(__file__).resolve().parent
 WORK_DIR = HERE.parent.parent
 TOOLS = pl.Path(os.environ.get("EBM_TOOL_DIR", WORK_DIR / "tool"))  # ebmgen and ebm2*
@@ -563,7 +566,149 @@ class Dart(Language):
         return {"dart": [exe]}
 
 
-LANGUAGES = {c.name: c for c in (Go, Python, TypeScript, Cpp, Java, Ruby, Lua, Php, CSharp, C, Swift, Kotlin, Dart, NastGo, NastTs)}
+class Ada(Language):
+    """Ada has no reflection: the package Formats, with a dump procedure for each type, is written
+    from the declarations of the generated package. A name that Ada refused has `_2` after it.
+    A field without a name is `Unnamed` here, without the id that the others show, and a getter
+    that needs a state argument is not called: the struct of either is marked UNREAD."""
+
+    name = "ada"
+    RESERVED = {"abort", "abs", "abstract", "accept", "access", "aliased", "all", "and", "array", "at", "begin", "body", "case",
+                "constant", "declare", "delay", "delta", "digits", "do", "else", "elsif", "end", "entry", "exception", "exit", "for",
+                "function", "generic", "goto", "if", "in", "interface", "is", "limited", "loop", "mod", "new", "not", "null", "of",
+                "or", "others", "out", "overriding", "package", "parallel", "pragma", "private", "procedure", "protected", "raise",
+                "range", "record", "rem", "renames", "requeue", "return", "reverse", "select", "separate", "some", "subtype",
+                "synchronized", "tagged", "task", "terminate", "then", "type", "until", "use", "when", "while", "with", "xor",
+                "bgn", "ada", "standard", "boolean", "true", "false", "natural", "positive", "integer", "string",
+                "constraint_error", "program_error", "storage_error"}
+
+    def plain(self, name):
+        base = name.removesuffix("_2")
+        return base if base.lower() in self.RESERVED else name
+
+    def value(self, t, e, depth=0):
+        """The statements that dump the expression e of the type t"""
+        t = self.spec.bare(t)
+        i = f"I{depth}"
+        if t in self.spec.records:
+            return f"Dump_{t} ({e});"
+        if t in self.spec.enums or re.fullmatch(r"Bgn\.[UI]\d+", t):
+            return f"Cross.Text ({e}'Image);" if re.fullmatch(r"\w[\w.]*", e) else f"declare X : constant {self.spec.qualified(t)} := {e}; begin Cross.Text (X'Image); end;"
+        if t.startswith("Bgn.F"):
+            return f"Cross.Real (Bgn.F64 ({e}));"
+        if t == "Boolean":
+            return f"Cross.Flag ({e});"
+        if t in self.spec.arrays:
+            return f"Cross.Open ('['); for {i} of {self.spec.qualified(t)}'({e}) loop {self.value(self.spec.arrays[t], i, depth + 1)} end loop; Cross.Close (']');"
+        if t in self.spec.vectors:
+            p = self.spec.vector_package(t)
+            element = self.value(self.spec.vectors[t], f"X{depth}", depth + 1)
+            return (f"declare V{depth} : constant {self.spec.qualified(t)} := {e}; begin Cross.Open ('['); for {i} in 1 .. {p}.Length (V{depth}) loop "
+                    f"declare X{depth} : constant {self.spec.qualified(self.spec.vectors[t])} := {p}.Element (V{depth}, {i} - 1); begin {element} end; end loop; Cross.Close (']'); end;")
+        if t in self.spec.unions:
+            # a value of one of several types: the arm that is there
+            arms = " ".join(f"when {n} => {self.value(at, f'U{depth}.{a}', depth + 1)}" for n, (a, at) in enumerate(self.spec.unions[t], 1))
+            return f"declare U{depth} : constant {self.spec.qualified(t)} := {e}; begin case U{depth}.Kind is {arms} when others => Cross.Text (\"null\"); end case; end;"
+        return f'Cross.Quote ("unknown:{t}");'
+
+    def members(self, record, place, owner, depth=0):
+        """The components of a record; those of the arm of a union are of the format"""
+        lines = []
+        for name, t in self.spec.records[record]:
+            t = self.spec.bare(t)
+            if name.startswith("Unnamed"):
+                lines.append(f'Cross.Key ("{UNREAD}"); Cross.Text ("1");')
+            elif t in self.spec.unions:
+                arms = []
+                for n, (arm, at) in enumerate(self.spec.unions[t], 1):
+                    inner = self.members(self.spec.bare(at), f"{place}.{name}.{arm}", owner, depth + 1)
+                    arms.append(f"when {n} => {inner or 'null;'}")
+                lines.append(f"case {place}.{name}.Kind is {' '.join(arms)} when others => null; end case;")
+            elif t.endswith("_Vectors.Box"):
+                # one value of a format that has values of itself
+                p = self.spec.vector_package(t)
+                element = self.spec.vectors[t]
+                lines.append(f'if {p}.Length ({place}.{name}) = 1 then Cross.Key ("{self.plain(name)}"); {self.value(element, f"{p}.Element ({place}.{name}, 0)", depth)} end if;')
+            else:
+                lines.append(f'Cross.Key ("{self.plain(name)}"); {self.value(t, f"{place}.{name}", depth)}')
+        return " ".join(lines)
+
+    def build(self, ebm, dir, formats):
+        self.generate(ebm, dir / "generated.ada", ["--package-name=Format"])
+        self.spec = ada_spec.Spec((dir / "generated.ada").read_text())
+        names = {f: self.find(f) for f in formats}
+        specs = [f"   procedure Dump_{r} (V : {self.spec.qualified(r)});" for r in self.spec.records]
+        bodies = []
+        for r in self.spec.records:
+            lines = [self.members(r, "V", r)]
+            for g, t, optional in self.spec.getters[r]:
+                dump = f'Cross.Key ("?{self.plain(g)}"); {self.value(t, f"Format.Get_{g} (V)")}'
+                lines.append(f"if Format.Has_{g} (V) then {dump} end if;" if optional else dump)
+            if r in self.spec.unread:
+                lines.append(f'Cross.Key ("{UNREAD}"); Cross.Text ("1");')
+            bodies += [f"   procedure Dump_{r} (V : {self.spec.qualified(r)}) is", "   begin", "      Cross.Open ('{');", *(f"      {x}" for x in lines if x),
+                       "      Cross.Close ('}');", f"   end Dump_{r};"]
+        run = []
+        for f, name in names.items():
+            if name is None:
+                continue
+            run.append(f"""      if Name = "{f}" then
+         declare
+            Fresh  : Format.{name};
+            Output : Bgn.Byte_Vector;
+            procedure Run_It (Object : in out Format.{name}) is
+            begin
+               Format.Decode (Object, Data, Input, St);
+               if not St.Ok then
+                  Cross.Finish ("decode", Bgn.Image (St), False);
+                  return;
+               end if;
+               Cross.Decoded (Input.Pos);
+               Dump_{name} (Object);
+               Cross.End_Of_Value;
+               Phase := Ada.Strings.Unbounded.To_Unbounded_String ("encode");
+               Format.Encode (Object, Output, St);
+               if St.Ok then
+                  Cross.Encoded (Bgn.Byte_Vectors.To_Bytes (Output));
+               else
+                  Cross.Finish ("encode", Bgn.Image (St), False);
+               end if;
+            end Run_It;
+         begin
+            if Reuse then
+               Run_It (Kept_{name});
+            else
+               Run_It (Fresh);
+            end if;
+            return;
+         end;
+      end if;""")
+        kept = [f"   Kept_{n} : Format.{n};" for n in dict.fromkeys(n for n in names.values() if n)]
+        (dir / "formats.ads").write_text("\n".join([
+            "with Ada.Strings.Unbounded;", "with Bgn;", "package Formats is",
+            "   procedure Run (Name : String; Data : Bgn.Bytes; Reuse : Boolean; Phase : in out Ada.Strings.Unbounded.Unbounded_String);",
+            "end Formats;", ""]))
+        (dir / "formats.adb").write_text("\n".join([
+            "with Cross;", "with Format;", "package body Formats is",
+            "   use type Bgn.U8, Bgn.U16, Bgn.U32, Bgn.U64, Bgn.I8, Bgn.I16, Bgn.I32, Bgn.I64;", *kept, *specs, *bodies,
+            "   procedure Run (Name : String; Data : Bgn.Bytes; Reuse : Boolean; Phase : in out Ada.Strings.Unbounded.Unbounded_String) is",
+            "      Input : Bgn.Cursor := Bgn.Start (Data);", "      St : Bgn.Status;", "   begin", *run,
+            '      Cross.Finish ("refused", "no format " & Name, True);', "   end Run;", "end Formats;", ""]))
+        for name in ("cross.ads", "cross.adb"):
+            shutil.copy(DRIVERS / name, dir / name)
+        shutil.copy(DRIVERS / "driver.adb", dir / "main.adb")
+        call(["gnatchop", "-gnat2022", "-q", "-w", "generated.ada"], cwd=dir)
+        # -gnata: a precondition of the runtime that does not hold is a crash
+        call(["gnatmake", "-q", "-gnat2022", "-gnata", "-gnatws", "-fstack-check", "main.adb"], cwd=dir)
+        return {"ada": [dir / f"main{EXE}"]}
+
+    def find(self, format):
+        wanted = format.split(".")[-1].replace("_", "").lower()
+        same = [n for n in self.spec.codecs if n.replace("_", "").lower() in (wanted, wanted + "2")]
+        return min(same, key=len, default=None)
+
+
+LANGUAGES = {c.name: c for c in (Go, Python, TypeScript, Cpp, Java, Ruby, Lua, Php, CSharp, C, Swift, Kotlin, Dart, Ada, NastGo, NastTs)}
 # run when -l is not given; the others are chosen with -l
 DEFAULT_LANGUAGES = ["go", "python", "ts", "cpp"]
 
