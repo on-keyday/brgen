@@ -40,7 +40,12 @@ def get_tools():
         cmd = [tool["path"], "--show-flags"]
         output = execute(cmd, env=None)
         tool["flags"] = json.loads(output)
-    return TOOLS
+
+    # a generator can ask not to be offered (web_hidden in its Flags_bind.hpp)
+    hidden = [tool["name"] for tool in TOOLS if tool["flags"].get("web_hidden")]
+    if hidden:
+        print(f"Not in the Web Playground (web_hidden): {', '.join(sorted(hidden))}")
+    return [tool for tool in TOOLS if tool["name"] not in hidden]
 
 
 # 5. generate web glue code

@@ -49,6 +49,8 @@ namespace ebmcodegen {
         const char* ui_lang_name = "";
         const char* lsp_name = "";
         const char* webworker_name = "";
+        // Set in Flags_bind.hpp of a generator that is not to be offered in the Web Playground (script/ebmwebgen.py)
+        bool web_hidden = false;
         std::vector<std::string_view> file_extensions;
 
         bool debug_unimplemented = false;
@@ -117,7 +119,7 @@ namespace ebmcodegen {
     namespace internal {
         int load_file(auto& flags, auto& output, futils::cmdline::option::Context& ctx, auto&& then) {
             if (flags.show_flags) {
-                futils::wrap::cout_wrap() << flag_description_json(ctx, flags.lang_name, flags.ui_lang_name, flags.lsp_name, flags.webworker_name, flags.file_extensions, flags.web_filtered, flags.web_type_map) << '\n';
+                futils::wrap::cout_wrap() << flag_description_json(ctx, flags.lang_name, flags.ui_lang_name, flags.lsp_name, flags.webworker_name, flags.file_extensions, flags.web_filtered, flags.web_type_map, flags.web_hidden) << '\n';
                 return 0;
             }
             if (flags.input.empty()) {
