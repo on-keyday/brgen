@@ -1,0 +1,4 @@
+# made by build.sh from example/dns.bgn
+internal/dnsmsg/dns.gen.go
+internal/dnsmsg/dns.ebm
+bin/

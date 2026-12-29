@@ -1,0 +1,6 @@
+; the zone of the stand-in upstream server of e2e.sh (another dns-proxy with no upstream)
+$ORIGIN up.test.
+@      60  IN SOA ns admin 1 3600 600 86400 30
+www    100 IN A   192.0.2.1
+name   100 IN CNAME www
+blob   100 IN TYPE65400 \# 3 010203
