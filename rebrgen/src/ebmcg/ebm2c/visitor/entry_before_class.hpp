@@ -225,6 +225,9 @@ DEFINE_VISITOR(entry_before) {
                     cleanup.push_back("    " + free_call);
                 }
                 cleanup.push_back("}");
+                if (auto target_id = ctx.template get_field<"body.id">(ctx.read_data.target); target_id && ctx.is(ebm::ExpressionKind::IDENTIFIER, ctx.read_data.target)) {
+                    ctx.config().decoded_temporaries[get_id(*target_id)] = cleanup;
+                }
                 auto prev = std::exchange(ctx.config().decode_failure_cleanup, std::move(cleanup));
                 auto lowered = ctx.visit(lw->io_statement.id);
                 ctx.config().decode_failure_cleanup = std::move(prev);

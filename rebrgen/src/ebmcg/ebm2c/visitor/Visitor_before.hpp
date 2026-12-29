@@ -47,6 +47,9 @@ bool inner_element_type = false;
 bool has_decode_free_input = false;
 // written before the return of a decode that failed (frees the temporary it decoded into)
 std::vector<std::string> decode_failure_cleanup;
+// a variable that a struct owning memory was decoded into -> the lines that free it: the
+// append that puts it into its vector frees it when it fails (Statement_APPEND)
+std::unordered_map<std::uint64_t, std::vector<std::string>> decoded_temporaries;
 // In an encode: the bytes of a field read from another field (`input = <bytes>`, ADR 0070) that
 // reserve made and that are not stored yet: the variable, the encoder whose free_input frees them,
 // and the variable as code. An error before they are stored frees them (Statement_ERROR_REPORT);

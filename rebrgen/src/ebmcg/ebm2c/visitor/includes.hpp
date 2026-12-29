@@ -640,6 +640,44 @@ namespace ebm2c {
     }
 
     // `x :T(input = data)` (ADR 0070): the variable that an encode writes the bytes of x to
+    // The vector in a variable of a decode that starts empty and gets elements that own no memory
+    // (the bytes of input.map, ADR 0068): it is stored in the struct only at the end, so if an append
+    // to it fails, the decode itself frees it with DecoderInput.free_input.
+    inline std::optional<std::uint64_t> local_vector_of_append(auto&& ctx, const ebm::Statement& append) {
+        if (append.body.kind != ebm::StatementKind::APPEND || !append.body.target()) {
+            return std::nullopt;
+        }
+        auto target = ctx.get(*append.body.target());
+        auto id = target && target->body.kind == ebm::ExpressionKind::IDENTIFIER ? target->body.id() : nullptr;
+        if (!id) {
+            return std::nullopt;
+        }
+        auto var = ctx.template get_field<"var_decl">(from_weak(*id));
+        if (!var || var->is_reference() || !ctx.is(ebm::TypeKind::VECTOR, var->var_type)) {
+            return std::nullopt;
+        }
+        auto init = ctx.get(var->initial_value);
+        if (!init || init->body.kind != ebm::ExpressionKind::DEFAULT_VALUE) {
+            return std::nullopt;
+        }
+        auto vector_type = ctx.get(var->var_type);
+        auto element = vector_type ? vector_type->body.element_type() : nullptr;
+        std::unordered_set<std::uint64_t> seen;
+        if (!element || type_owns_memory(ctx, *element, seen)) {
+            return std::nullopt;
+        }
+        return get_id(*id);
+    }
+
+    inline bool has_local_vector_append(auto&& ctx) {
+        for (auto& stmt : ctx.module().module().statements) {
+            if (local_vector_of_append(ctx, stmt)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     inline std::optional<std::uint64_t> from_bytes_variable(auto&& ctx, const ebm::SubByteRange& range) {
         auto expr = range.expression();
         if (!expr) {

@@ -70,6 +70,17 @@ DEFINE_VISITOR_CLASS(Statement_PROGRAM_DECL) {
     } while(0)
     #define APPEND_HANDLER int (*append)(struct DecoderInput* self, VECTOR_OF(void)* vector, const void* data,size_t size,const char* type_str)
     #endif
+    /* as VECTOR_APPEND, but it puts the result in `result` and does not return: the caller frees what it holds first */
+    #ifndef VECTOR_APPEND_TRY
+    #define VECTOR_APPEND_TRY(result, vector, elem, typ_str) do { \
+        if (!input->append) {\
+            EBM_EMIT_ERROR("DecoderInput append function is not set"); \
+            (result) = -1; \
+        } else { \
+            (result) = input->append(input, (VECTOR_OF(void)*)(void*)&(vector), &(elem), sizeof(elem), typ_str); \
+        } \
+    } while(0)
+    #endif
 )a");
     }
 
@@ -468,7 +479,7 @@ static inline int ebm_scratch_grow(EncoderInput* self, size_t size) {
         rename_main_function(ctx);
         C_Context c_ctx;
         MAYBE_VOID(ok, collect_structs(ctx, c_ctx));
-        ctx.config().has_decode_free_input = !ctx.flags().omit_destructor && ebm2c::has_decode_temporary_to_free(ctx);
+        ctx.config().has_decode_free_input = !ctx.flags().omit_destructor && (ebm2c::has_decode_temporary_to_free(ctx) || ebm2c::has_local_vector_append(ctx));
 
         auto get_field_type = [&](ebm::StatementRef field_ref) -> expected<std::pair<Result, ebm::TypeRef>> {
             if (auto field = ctx.get_field<"field_decl.field_type">(field_ref)) {
