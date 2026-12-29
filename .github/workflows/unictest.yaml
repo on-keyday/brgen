@@ -166,6 +166,7 @@ jobs:
               encode_range/run.py
               union_tag/run.py
               input_from_bytes/run.py
+              c_split/run.py
           - name: cross_language
             deps: ebm2go ebm2python ebm2ts ebm2cpp
             tests: |

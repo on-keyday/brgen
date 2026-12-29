@@ -1325,6 +1325,23 @@ static inline int ebm_is_zero(const void* p, size_t size) {
             ctx.config().forward_decl = true;
             MAYBE_VOID(fwd, foreach_function());
         }
+        if (ctx.flags().output_mode == OutputMode::Source) {
+            // The definitions need what the header finds while it writes the types and the
+            // prototypes (the getters and setters of the bit fields, the accessors of wide bit
+            // groups, the getters that return a pointer as an optional): make it, and drop it.
+            CodeWriter header;
+            std::swap(w, header);
+            MAYBE_VOID(ok, header_prologue());
+            ctx.config().forward_decl = true;
+            MAYBE_VOID(fwd, foreach_function());
+            std::swap(w, header);
+            if (!ctx.flags().include_header.empty()) {
+                w.writeln("#include \"", ctx.flags().include_header, "\"");
+            }
+            else {
+                w.writeln("/* the definitions of --output-mode=header: include that header before this file, or generate this one with --include-header=<the header> */");
+            }
+        }
         if (ctx.flags().output_mode != OutputMode::Header) {
             if (ctx.flags().output_mode == OutputMode::Source) {
                 insert_user_include();

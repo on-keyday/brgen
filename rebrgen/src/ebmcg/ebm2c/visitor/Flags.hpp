@@ -32,6 +32,7 @@ MAP_FLAG_ITEM("header", OutputMode::Header)
 MAP_FLAG_ITEM("header-only", OutputMode::HeaderOnly)
 MAP_FLAG_ITEM("source", OutputMode::Source);
 END_MAP_FLAG();
+DEFINE_STRING_FLAG(include_header, "", "include-header", "With --output-mode=source: the header (--output-mode=header) that the source includes first, as #include \"FILE\"", "FILE");
 DEFINE_STRING_FLAG(specifier, "", "specifier", "Specifier to prefix function declarations", "e.g: static, inline");
 DEFINE_BOOL_FLAG(no_std_header, false, "no-std-header", "Do not include standard headers like <stdint.h>");
 DEFINE_BOOL_FLAG(omit_destructor, false, "omit-destructor", "Do not generate destructor functions for structs");
