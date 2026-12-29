@@ -239,6 +239,31 @@ namespace ebm2rust {
         }
     }
 
+    // A panic that stays in the output of ebm2rattle: in a function that returns only a value, which
+    // has no way to tell its caller. It aborts the program, so the one who generates has to know.
+    inline void warn_panic(auto&& ctx, std::string_view expression, std::string_view when) {
+        auto& visitor = get_visitor(ctx);
+        std::string where;
+        if (auto loc = visitor.module_.get_debug_loc(to_any_ref(ctx.item_id))) {
+            std::string file = "line ";
+            const auto* origin = visitor.module_.module().origin;
+            if (const auto id = loc->file_id.value(); origin && id != 0 && id <= origin->debug_info.files.size()) {
+                if (const auto* name = visitor.module_.get_string_literal(origin->debug_info.files[id - 1])) {
+                    file = name->body.data + ":";
+                }
+            }
+            where = std::format("{}{}: ", file, loc->line.value());
+        }
+        std::string function(ctx.identifier(ctx.config().current_function));
+        if (const auto* decl = ctx.template get_field<"func_decl">(ctx.config().current_function); decl && !is_nil(decl->parent_format)) {
+            function = std::format("{}.{}", std::string(ctx.identifier(decl->parent_format)), function);
+        }
+        auto text = std::format("{}: warning: {}function {} returns only a value, so `{}` panics if {}", visitor.program_name, where, function, expression, when);
+        if (ctx.config().panic_warnings.insert(text).second) {
+            futils::wrap::cerr_wrap() << text << "\n";
+        }
+    }
+
     // The end of a `match` arm that no value reaches unless it was built by hand. ebm2rattle leaves the
     // function with its failure, where it has one: a panic would abort the program.
     inline std::string absent_arm(auto&& ctx) {
@@ -249,6 +274,7 @@ namespace ebm2rust {
                 case FunctionFailure::option:
                     return "return None";
                 case FunctionFailure::none:
+                    warn_panic(ctx, "match", "the value is of another member");
                     break;
             }
         }
@@ -264,6 +290,7 @@ namespace ebm2rust {
                 case FunctionFailure::option:
                     return option + "?";
                 case FunctionFailure::none:
+                    warn_panic(ctx, option, "the field is absent");
                     break;
             }
         }

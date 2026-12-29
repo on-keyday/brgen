@@ -29,6 +29,47 @@ DEFINE_VISITOR(Statement_PROGRAM_DECL_before) {
     config.in_direct_decode = true;
     config.encoder_input_type = "&mut Vec<u8>";
 
+    // A panic aborts the program, and the values come from the input: no operation may panic.
+    config.binary_op_wrapper = [](Context_Expression_BINARY_OP& bctx, Result& left, Result& right) -> expected<Result> {
+        MAYBE(total, total_binary_op(bctx, left.to_string(), right.to_string()));
+        if (!total) {
+            return pass;
+        }
+        return CODE(*total);
+    };
+    config.unary_op_wrapper = [](Context_Expression_UNARY_OP& uctx, Result& operand) -> expected<Result> {
+        const auto kind = uctx.get_kind(uctx.type);
+        if (uctx.uop != ebm::UnaryOp::minus_sign || ebmcodegen::util::is_int_literal(uctx.get_kind(uctx.operand)) ||
+            (kind != ebm::TypeKind::INT && kind != ebm::TypeKind::UINT)) {
+            return pass;
+        }
+        return CODE("(", operand.to_writer(), ").wrapping_neg()");
+    };
+    config.index_access_custom = [](Context_Expression_INDEX_ACCESS& ictx) -> expected<Result> {
+        MAYBE(element, checked_index(ictx));
+        return CODE(element);
+    };
+    config.assignment_custom = [shared = std::move(config.assignment_custom)](Context_Statement_ASSIGNMENT& actx) -> expected<Result> {
+        auto outer = std::exchange(actx.config().written_places, {});
+        for (auto place = actx.target;;) {
+            actx.config().written_places.insert(get_id(place));
+            MAYBE(expr, actx.get(place));
+            const auto* base = expr.body.base();
+            if (!base) {
+                break;
+            }
+            place = *base;
+        }
+        auto result = shared(actx);
+        if (!needs_return(result)) {  // as the default visitor writes it, but while the places are known
+            MAYBE(target, actx.visit(actx.target));
+            MAYBE(value, actx.visit(actx.value));
+            result = CODELINE(target.to_writer(), " = ", ebmcodegen::util::tidy_condition_brace(value.to_string()), actx.config().endof_statement);
+        }
+        actx.config().written_places = std::move(outer);
+        return result;
+    };
+
     config.program_decl_start_wrapper = [](Context_Statement_PROGRAM_DECL&) -> expected<Result> {
         CodeWriter w;
         w.write_unformatted(R"(#[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -38,6 +79,9 @@ pub enum Error {
     /// The bytes or the elements of the field are not as many as its length says: the length, and how many there are.
     ArrayLengthMismatch(&'static str, usize, usize),
     AssertError(&'static str),
+    /// There is no element with the index.
+    IndexOutOfRange,
+    DivisionByZero,
     PropertySetterError(&'static str),
 }
 impl std::fmt::Display for Error {
@@ -46,6 +90,8 @@ impl std::fmt::Display for Error {
             Error::EndOfInput(field, needed, left) => write!(f, "EndOfInput: {} needs {} bytes, but {} are left", field, needed, left),
             Error::ArrayLengthMismatch(field, expected, actual) => write!(f, "ArrayLengthMismatch: {} expected:{} actual:{}", field, expected, actual),
             Error::AssertError(message) => write!(f, "AssertError: {}", message),
+            Error::IndexOutOfRange => write!(f, "IndexOutOfRange"),
+            Error::DivisionByZero => write!(f, "DivisionByZero"),
             Error::PropertySetterError(message) => write!(f, "PropertySetterError: {}", message),
         }
     }
@@ -73,6 +119,15 @@ fn brgen_part<'d>(data: &'d [u8], size: usize, field: &'static str) -> Result<&'
         return Err(Error::ArrayLengthMismatch(field, size, data.len()));
     }
     Ok(&data[..size])
+}
+
+#[allow(dead_code)]
+#[inline(always)]
+fn brgen_index(index: usize, length: usize) -> Result<usize, Error> {
+    if index >= length {
+        return Err(Error::IndexOutOfRange);
+    }
+    Ok(index)
 }
 
 )");

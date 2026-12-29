@@ -1,21 +1,11 @@
 #!/usr/bin/env python3
-# Install toolchain/system dependencies for ebm2rattle unictest.
-# Invoked by CI before running unictest for this runner.
-#
-# Pick one (or combine) as needed:
-#   - mise:   write mise.toml next to this file, then
-#             subprocess.check_call(["mise", "install"], cwd=HERE)
-#   - apt:    subprocess.check_call(["sudo", "apt-get", "install", "-y", "<pkg>"])
-#   - curl:   download a release tarball and extract
-#
-# Replace the placeholder body when real dependencies appear.
-import pathlib
-
-HERE = pathlib.Path(__file__).parent
+# The tests use rustc (1.87 or later, for unbounded_shl) without cargo and without crates. The
+# compiler of Rattle is not installed here: it has no binary release (see check_with_rattle.py).
+import subprocess
 
 
 def main() -> None:
-    print("dependency setup not implemented for ebm2rattle")
+    subprocess.check_call(["rustc", "--version"])
 
 
 if __name__ == "__main__":

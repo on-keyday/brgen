@@ -36,3 +36,7 @@ bool needs_remaining_bytes = false;
 // in_direct_decode, but under the plain names and with owned values), every encoder a `&mut Vec<u8>`,
 // so no function is generic in its reader or writer.
 bool byte_slice_io = false;
+// ebm2rattle: the warnings printed so far (an expression may be written more than once)
+std::set<std::string> panic_warnings;
+// ebm2rattle: the target of the assignment that is written now, and the places it is a part of
+std::set<std::uint64_t> written_places;

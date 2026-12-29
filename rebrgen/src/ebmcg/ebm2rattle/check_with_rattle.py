@@ -6,7 +6,7 @@ memory, see rattle/README.md of its repository). Run it in rebrgen/, after ebmge
 
     python src/ebmcg/ebm2rattle/check_with_rattle.py --rattle <repository of Rattle>/rattle
     python src/ebmcg/ebm2rattle/check_with_rattle.py --rattle <...>/rattle --part 1/8
-    python src/ebmcg/ebm2rattle/check_with_rattle.py --rattle <...>/rattle --target-input complex_case --print-stdout
+    python src/ebmcg/ebm2rattle/check_with_rattle.py --rattle <...>/rattle --target-input leb128_test --print-stdout
 
 The library is built once before that, in <repository of Rattle>/rattle:
 
