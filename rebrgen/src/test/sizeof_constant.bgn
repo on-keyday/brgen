@@ -1,0 +1,10 @@
+# sizeof of a fixed-size format as a top-level constant, used as a length
+format Held:
+    a :u8
+    b :u32
+
+HeldSize ::= sizeof(Held)
+
+format HeldBatch:
+    held :Held
+    raw :[HeldSize]u8

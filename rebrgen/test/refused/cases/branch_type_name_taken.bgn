@@ -1,0 +1,14 @@
+# the enum of Msg.body would be MsgBody or MsgBodyValue: both are formats
+config.export("Msg", "MsgBodyValue")
+
+format MsgBody:
+    a :u8
+
+format MsgBodyValue:
+    a :u16
+
+format Msg:
+    kind :u8
+    match kind:
+        1 => body :MsgBody
+        2 => body :MsgBodyValue
