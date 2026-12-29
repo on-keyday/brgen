@@ -135,6 +135,32 @@ def main():
     #endif
     #endif
 
+    /* EBM_C_GROW=1: the output starts empty, and grow gives it only the room it asks for, always at
+       another address, so that a pointer into the buffer from before a grow is found by ASan */
+    static int encoder_grow(EncoderInput* self, size_t size) {{
+        size_t capacity = self->offset + size;
+        uint8_t* data = (uint8_t*)malloc(capacity ? capacity : 1);
+        if (!data) return -1;
+        if (self->offset) memcpy(data, self->data, self->offset);
+        free(self->data);
+        self->data = data;
+        self->data_end = data + capacity;
+        return 0;
+    }}
+    #ifdef EBM_SCRATCH_ENCODER
+    static int encoder_reserve(EncoderInput* self, VECTOR_OF(void)* vector_void, size_t size, size_t elem_size) {{
+        (void)self;
+        GenericVector* vector = (GenericVector*)vector_void;
+        if (vector->capacity >= size) return 0;
+        void* data = malloc(size * elem_size);
+        if (!data) return -1;
+        if (vector->size) memcpy(data, vector->data, vector->size * elem_size);
+        vector->data = data;
+        vector->capacity = size;
+        return 0;
+    }}
+    #endif
+
     #if __has_include("accessor.inc")
     #include "accessor.inc"
     #endif
@@ -323,6 +349,17 @@ def main():
         encoder_input.data = output_buffer;
 
         encoder_input.data_end = output_buffer + output_capacity;
+        if (getenv("EBM_C_GROW")) {{
+            free(output_buffer);
+            output_buffer = NULL;
+            encoder_input.data = NULL;
+            encoder_input.data_end = NULL;
+            encoder_input.grow = encoder_grow;
+        }}
+        #ifdef EBM_SCRATCH_ENCODER
+        encoder_input.reserve = encoder_reserve;
+        encoder_input.free_input = &free_input;
+        #endif
 
         encoder_input.offset = 0;
 
@@ -351,7 +388,7 @@ def main():
 
             free(input_buffer);
 
-            free(output_buffer);
+            free(encoder_input.data);
 
             return 20;
 
@@ -369,13 +406,13 @@ def main():
 
             free(input_buffer);
 
-            free(output_buffer);
+            free(encoder_input.data);
 
             return 1;
 
         }}
 
-        fwrite(output_buffer, 1, encoder_input.offset, fp_out);
+        fwrite(encoder_input.data, 1, encoder_input.offset, fp_out);
 
         fclose(fp_out);
 
@@ -387,7 +424,7 @@ def main():
 
         free(input_buffer);
 
-        free(output_buffer);
+        free(encoder_input.data);
 
         return 0;
     }}

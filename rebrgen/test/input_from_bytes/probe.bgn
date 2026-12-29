@@ -26,3 +26,14 @@ format E:
     n :u8
     data :[n * 2]u8
     x :u16(input = data)
+
+# x holds P, whose x is read from bytes too: P is written after the place of x, and its x after it
+format N:
+    m :u8
+    outer :[m]u8
+    x :P(input = outer)
+
+# P in a subrange of a fixed length: x is written after it in the same window
+format W:
+    len :u8
+    w :P(input = input.subrange(len))

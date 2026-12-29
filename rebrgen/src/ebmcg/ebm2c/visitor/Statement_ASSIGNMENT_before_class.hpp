@@ -24,6 +24,25 @@
 #include "includes.hpp"
 DEFINE_VISITOR(Statement_ASSIGNMENT_before) {
     using namespace CODEGEN_NAMESPACE;
+    // data = the bytes of a field read from it, made with reserve (ADR 0070): the bytes that data had
+    // are freed, and data takes the new ones
+    // a free function does not make them again
+    if (ctx.config().on_destructor_generation() && is_from_bytes_value(ctx, ctx.value)) {
+        return CodeWriter{};
+    }
+    if (auto value_id = ctx.get_field<"body.id">(ctx.value); value_id && !ctx.config().on_destructor_generation()) {
+        auto& owned = ctx.config().from_bytes_owned;
+        auto found = std::ranges::find_if(owned, [&](auto& o) { return o.variable == get_id(*value_id); });
+        if (found != owned.end()) {
+            MAYBE(target_str, ctx.visit(ctx.target));
+            auto target_ = target_str.to_string();
+            CodeWriter w;
+            w.writeln(found->encoder, "->free_input->free(", found->encoder, "->free_input, (VECTOR_OF(void)*)(void*)&", target_, ", 1);");
+            w.writeln(target_, " = ", found->bytes, ";");
+            owned.erase(found);
+            return w;
+        }
+    }
     auto member = ctx.get_field<"member">(ctx.target);
     if (auto comp = get_composite_field(ctx, member)) {
         auto setter = comp->composite_setter();

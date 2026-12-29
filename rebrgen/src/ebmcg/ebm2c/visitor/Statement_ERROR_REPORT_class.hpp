@@ -37,6 +37,10 @@ DEFINE_VISITOR(Statement_ERROR_REPORT) {
     MAYBE(msg, ctx.get(ctx.error_report.message));
     CodeWriter w;
     w.writeln("EBM_EMIT_ERROR(\"", futils::escape::escape_str<std::string>(msg.body.data), "\");");
+    // the bytes of a field read from another field, made but not stored yet (ADR 0070)
+    for (auto& owned : ctx.config().from_bytes_owned) {
+        w.writeln(std::format("{}->free_input->free({}->free_input, (VECTOR_OF(void)*)(void*)&{}, 1);", owned.encoder, owned.encoder, owned.bytes));
+    }
     w.writeln("return -1;");
     return w;
 }

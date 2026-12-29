@@ -541,12 +541,19 @@
         "name": "input_from_bytes_generator",
         "source": "cases/input_from_bytes_generator.bgn",
         "tool": [
-            "ebm2c",
             "ebm2llvm",
             "ebm2p4",
             "ebm2wuffs",
             "ebm2z3"
         ],
         "message": "field A::x: `input = <bytes>` (a field read from the bytes of another field) is not supported yet"
+    },
+    {
+        "name": "input_from_bytes_c_omit_union_tag",
+        "source": "cases/input_from_bytes_c_omit_union_tag.bgn",
+        "tool": [
+            "ebm2c"
+        ],
+        "message": "field U::n: an encode makes it again from the bytes of a field read from them (`input = <bytes>`), and a condition reads it"
     }
 ]

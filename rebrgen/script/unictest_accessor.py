@@ -1082,6 +1082,47 @@ static void accessor_print_status(const char* status, const char* reason) {
     accessor_json_str(reason);
     printf("}\n");
 }
+#ifdef EBM_SCRATCH_ENCODER
+/* An encode that makes a field again (`input = <bytes>`) frees the bytes the field had. The copy
+   made through the accessors shares them, so the encodes here free nothing: the bytes they make
+   are kept in a list and freed at the end, and the free of the decoded object leaves them alone. */
+static void** accessor_encoded = NULL;
+static size_t accessor_encoded_count = 0;
+static int accessor_is_encoded(const void* p) {
+    for (size_t i = 0; p && i < accessor_encoded_count; i++) {
+        if (accessor_encoded[i] == p) return 1;
+    }
+    return 0;
+}
+static int accessor_encode_reserve(EncoderInput* self, VECTOR_OF(void)* vector_void, size_t size, size_t elem_size) {
+    (void)self;
+    GenericVector* vector = (GenericVector*)vector_void;
+    if (vector->capacity >= size) return 0;
+    void* data = malloc(size * elem_size);
+    if (!data) return -1;
+    if (vector->size) memcpy(data, vector->data, vector->size * elem_size);
+    accessor_encoded = (void**)realloc(accessor_encoded, sizeof(void*) * (accessor_encoded_count + 1));
+    accessor_encoded[accessor_encoded_count++] = data;
+    vector->data = data;
+    vector->capacity = size;
+    return 0;
+}
+static void accessor_encode_keep(FreeFunctionInput* self, VECTOR_OF(void)* vector, size_t elem_size) {
+    (void)self; (void)vector; (void)elem_size;
+}
+static void accessor_free_vector(FreeFunctionInput* self, VECTOR_OF(void)* vector, size_t elem_size) {
+    if (accessor_is_encoded(((GenericVector*)vector)->data)) return;
+    default_free(self, vector, elem_size);
+}
+static void accessor_free_encoded(void) {
+    for (size_t i = 0; i < accessor_encoded_count; i++) free(accessor_encoded[i]);
+    free(accessor_encoded);
+    accessor_encoded = NULL;
+    accessor_encoded_count = 0;
+}
+#else
+#define accessor_free_encoded() ((void)0)
+#endif
 /* the hex of what encode writes (a string from malloc), or NULL with the code in *code */
 #define ACCESSOR_ENCODE_HEX(T, obj, cap, code) accessor_encode_hex_impl((void*)(obj), (cap), (code), (int (*)(void*, EncoderInput*))T##_encode)
 static char* accessor_encode_hex_impl(void* obj, size_t cap, int* code, int (*encode)(void*, EncoderInput*)) {
@@ -1093,6 +1134,12 @@ static char* accessor_encode_hex_impl(void* obj, size_t cap, int* code, int (*en
     e.offset = 0;
 #ifdef LAST_ERROR_HANDLER
     e.set_last_error = default_set_last_error;
+#endif
+#ifdef EBM_SCRATCH_ENCODER
+    static FreeFunctionInput encode_free_input;
+    encode_free_input.free = accessor_encode_keep;
+    e.reserve = accessor_encode_reserve;
+    e.free_input = &encode_free_input;
 #endif
     *code = encode(obj, &e);
     if (*code != 0) { free(buf); return NULL; }
@@ -1214,12 +1261,15 @@ static int accessor_main(const uint8_t* input, size_t input_len, DecoderInput* d
 #ifdef VECTOR_OF
     free_input.free = default_free;
 #endif
+#ifdef EBM_SCRATCH_ENCODER
+    free_input.free = accessor_free_vector;
+#endif
 #ifdef EBM_DEALLOCATE
     free_input.deallocate = default_deallocate;
 #endif
-#define ACCESSOR_FREE() ENTRY_free(&a, &free_input)
+#define ACCESSOR_FREE() (ENTRY_free(&a, &free_input), accessor_free_encoded())
 #else
-#define ACCESSOR_FREE() ((void)0)
+#define ACCESSOR_FREE() accessor_free_encoded()
 #endif
     if (ENTRY_decode(&a, decoder_input) != 0) {
         accessor_print_status("skipped", "decode -> encode failed");

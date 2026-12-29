@@ -47,3 +47,13 @@ bool inner_element_type = false;
 bool has_decode_free_input = false;
 // written before the return of a decode that failed (frees the temporary it decoded into)
 std::vector<std::string> decode_failure_cleanup;
+// In an encode: the bytes of a field read from another field (`input = <bytes>`, ADR 0070) that
+// reserve made and that are not stored yet: the variable, the encoder whose free_input frees them,
+// and the variable as code. An error before they are stored frees them (Statement_ERROR_REPORT);
+// the assignment to the field takes them (Statement_ASSIGNMENT_before).
+struct FromBytesOwned {
+    std::uint64_t variable = 0;
+    std::string encoder;
+    std::string bytes;
+};
+std::vector<FromBytesOwned> from_bytes_owned;

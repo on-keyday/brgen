@@ -350,6 +350,179 @@ console.log(`CASE expr_fail ${s} ${o.n} ${hx(o.data)}`);
     return [["node", dir / "main.ts"]]
 
 
+# C: the output is a buffer of 1024 bytes (c), an empty one that grow makes larger by only what it
+# is asked for, always at another address (c-grow), or a buffer that emit copies the bytes into
+# (c-emit). ASan and LeakSanitizer: what reserve made is freed, and only that.
+C_MAIN = r"""#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "probe.h"
+
+typedef struct { void* data; size_t size; size_t capacity; } Vec;
+static void* made[64];
+static int made_count = 0;
+static int reserve(EncoderInput* self, VECTOR_OF(void)* v, size_t size, size_t elem_size) {
+    Vec* vec = (Vec*)v;
+    (void)self;
+    if (vec->capacity >= size) return 0;
+    void* data = malloc(size * elem_size);
+    if (!data) return -1;
+    if (vec->size) memcpy(data, vec->data, vec->size * elem_size);
+    made[made_count++] = data;
+    vec->data = data;
+    vec->capacity = size;
+    return 0;
+}
+/* frees only what reserve made: the bytes set below are on the stack */
+static void release(FreeFunctionInput* self, VECTOR_OF(void)* v, size_t elem_size) {
+    Vec* vec = (Vec*)v;
+    (void)self, (void)elem_size;
+    for (int i = 0; i < made_count; i++) {
+        if (made[i] && made[i] == vec->data) {
+            free(made[i]);
+            made[i] = NULL;
+            return;
+        }
+    }
+}
+static int grow(EncoderInput* self, size_t size) {
+    size_t capacity = self->offset + size;
+    uint8_t* data = (uint8_t*)malloc(capacity ? capacity : 1);
+    if (!data) return -1;
+    if (self->offset) memcpy(data, self->data, self->offset);
+    free(self->data);
+    self->data = data;
+    self->data_end = data + capacity;
+    return 0;
+}
+static int emit(EncoderInput* self, const VECTOR_OF(uint8_t)* data, size_t size) {
+    if (size > (size_t)(self->data_end - self->data) - self->offset || data->size != size) return -1;
+    memcpy(self->data + self->offset, data->data, size);
+    self->offset += size;
+    return 0;
+}
+static FreeFunctionInput free_input;
+static uint8_t buffer[1024];
+static char out[4096];
+static const char* hex(const uint8_t* p, size_t n) {
+    static char s[4][2100];
+    static int k = 0;
+    char* r = s[k++ % 4];
+    r[0] = 0;
+    for (size_t i = 0; i < n; i++) sprintf(r + 2 * i, "%02x", p[i]);
+    return r;
+}
+#define ENC(F, o) enc((int (*)(void*, EncoderInput*))F##_encode, (o))
+static const char* enc(int (*encode)(void*, EncoderInput*), void* o) {
+    EncoderInput e;
+    memset(&e, 0, sizeof e);
+    e.reserve = reserve;
+    e.free_input = &free_input;
+    if (MODE == 1) {
+        e.grow = grow;
+    } else {
+        e.data = buffer;
+        e.data_end = buffer + sizeof buffer;
+        if (MODE == 2) e.emit = emit;
+    }
+    int r = encode(o, &e);
+    snprintf(out, sizeof out, "%s", r ? "error" : hex(e.data, e.offset));
+    if (MODE == 1) free(e.data);
+    return out;
+}
+#define VEC(v, a) ((v).data = (a), (v).size = (v).capacity = sizeof(a))
+int main(void) {
+    free_input.free = release;
+    {
+        P o;
+        uint8_t data[] = {9, 9, 9, 9, 9}, r[] = {1, 2, 3};
+        memset(&o, 0, sizeof o);
+        o.n = 5, VEC(o.data, data), VEC(o.x.r, r), o.tail = 7;
+        const char* s = ENC(P, &o);
+        printf("CASE overwrite %s %d %s\n", s, o.n, hex(o.data.data, o.data.size));
+        s = ENC(P, &o);
+        printf("CASE twice %s %d %s\n", s, o.n, hex(o.data.data, o.data.size));
+        release(&free_input, (VECTOR_OF(void)*)(void*)&o.data, 1);
+    }
+    {
+        P o;
+        uint8_t data[] = {0xaa, 0xbb}, r[300];
+        memset(&o, 0, sizeof o);
+        memset(r, 1, sizeof r);
+        o.n = 2, VEC(o.data, data), VEC(o.x.r, r);
+        const char* s = ENC(P, &o);
+        printf("CASE fail %s %d %s\n", s, o.n, hex(o.data.data, o.data.size));
+    }
+    {
+        F o;
+        memset(&o, 0, sizeof o);
+        o.x = 0x1234;
+        const char* s = ENC(F, &o);
+        printf("CASE fixed %s %s\n", s, hex(o.data, sizeof o.data));
+    }
+    {
+        G o;
+        memset(&o, 0, sizeof o);
+        o.data[0] = 1, o.data[1] = 2, o.data[2] = 3, o.x = 5;
+        const char* s = ENC(G, &o);
+        printf("CASE fixed_fail %s %s\n", s, hex(o.data, sizeof o.data));
+    }
+    {
+        E o;
+        uint8_t data[] = {9, 9};
+        memset(&o, 0, sizeof o);
+        o.n = 1, VEC(o.data, data), o.x = 0x1234;
+        const char* s = ENC(E, &o);
+        printf("CASE expr_ok %s %d %s\n", s, o.n, hex(o.data.data, o.data.size));
+        release(&free_input, (VECTOR_OF(void)*)(void*)&o.data, 1);
+    }
+    {
+        E o;
+        uint8_t data[] = {1, 2, 3, 4};
+        memset(&o, 0, sizeof o);
+        o.n = 2, VEC(o.data, data), o.x = 5;
+        const char* s = ENC(E, &o);
+        printf("CASE expr_fail %s %d %s\n", s, o.n, hex(o.data.data, o.data.size));
+    }
+    {
+        N o;
+        uint8_t outer[] = {8}, data[] = {9}, r[] = {1, 2, 3};
+        memset(&o, 0, sizeof o);
+        o.m = 1, VEC(o.outer, outer), o.x.n = 1, VEC(o.x.data, data), VEC(o.x.x.r, r), o.x.tail = 7;
+        const char* s = ENC(N, &o);
+        printf("CASE nested %s %d %s %d %s\n", s, o.m, hex(o.outer.data, o.outer.size), o.x.n, hex(o.x.data.data, o.x.data.size));
+        release(&free_input, (VECTOR_OF(void)*)(void*)&o.outer, 1);
+        release(&free_input, (VECTOR_OF(void)*)(void*)&o.x.data, 1);
+    }
+    {
+        W o;
+        uint8_t data[] = {9}, r[] = {1, 2, 3};
+        memset(&o, 0, sizeof o);
+        o.len = 5, o.w.n = 1, VEC(o.w.data, data), VEC(o.w.x.r, r), o.w.tail = 7;
+        const char* s = ENC(W, &o);
+        printf("CASE window %s %d %s\n", s, o.w.n, hex(o.w.data.data, o.w.data.size));
+        release(&free_input, (VECTOR_OF(void)*)(void*)&o.w.data, 1);
+    }
+    return 0;
+}
+"""
+
+C_MORE = [
+    "CASE nested 050301020307 5 0301020307 3 010203",
+    "CASE window 050301020307 3 010203",
+]
+
+
+def run_c(mode: int):
+    def run(dir: pl.Path, ebm: pl.Path) -> list:
+        (dir / "probe.h").write_bytes(generate("c", ebm))
+        (dir / "main.c").write_text(C_MAIN)
+        return [["clang", "-g", "-fsanitize=address", "-Wall", "-Wextra", "-Wno-unused-function", "-Wno-unused-variable", "-Wno-unused-parameter",
+                 f"-DMODE={mode}", dir / "main.c", "-o", dir / "main"], [dir / "main"]]
+
+    return run
+
+
 RUNNERS = {
     "python": run_python,
     **{f"go-{io}": run_go(io) for io in GO_ENCODE},
@@ -357,6 +530,9 @@ RUNNERS = {
     "rust": run_rust([]),
     "rust-zero-copy": run_rust(["--zero-copy"]),
     "ts": run_ts,
+    "c": run_c(0),
+    "c-grow": run_c(1),
+    "c-emit": run_c(2),
 }
 
 
@@ -386,7 +562,7 @@ def main() -> int:
                 failed.append(lang)
                 continue
             got = [line for line in output.splitlines() if line.startswith("CASE ")]
-            for i, want in enumerate(EXPECTED):
+            for i, want in enumerate(EXPECTED + (C_MORE if lang.startswith("c-") or lang == "c" else [])):
                 line = got[i] if i < len(got) else "(missing)"
                 result = "PASS" if line == want else "FAIL"
                 print(f"{lang:15} {result} {line}" + ("" if result == "PASS" else f"   want: {want}"))

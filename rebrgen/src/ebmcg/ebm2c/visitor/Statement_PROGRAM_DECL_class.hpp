@@ -22,6 +22,7 @@
 #include <cctype>
 #include <functional>
 #include <map>
+#include <set>
 #include <unordered_map>
 #include "../codegen.hpp"
 #include "ebm/extended_binary_module.hpp"
@@ -237,6 +238,68 @@ static inline uint64_t ebm_bits_of_f64(double value) {
 )a");
     }
 
+    // `x :T(input = data)` (ADR 0070): what the encode needs, and the encoder that it writes x with
+    void write_from_bytes_helpers(auto&& ctx, CodeWriter& w) {
+        std::set<std::string> fields;
+        for (auto& stmt : ctx.module().module().statements) {
+            auto range = stmt.body.sub_byte_range();
+            if (!range || range->range_type != ebm::SubByteRangeType::expression || range->stream_type != ebm::StreamType::OUTPUT) {
+                continue;
+            }
+            auto variable = ebm2c::from_bytes_variable(ctx, *range);
+            fields.insert(ebmcodegen::util::subrange_field_name(ctx, *range) + (variable && ebm2c::from_bytes_stored_in_vector(ctx, *variable) ? "" : " (an array: nothing is allocated)"));
+        }
+        w.writeln("// These fields are read from the bytes of another field (`input = <bytes>`), and the encode makes");
+        w.writeln("// those bytes and their length again from them:");
+        for (auto& f : fields) {
+            w.writeln("//   ", f);
+        }
+        w.write_unformatted(&R"a(
+// The value that the object had there is overwritten. The encode writes the field first into the free
+// space of the output after its offset (made larger with EncoderInput.grow if it is set), and then
+// copies those bytes into memory from EncoderInput.reserve; it frees the bytes that the object had with
+// EncoderInput.free_input->free, and stores the new ones. So for such a vector of bytes:
+//   - reserve and free_input must be set (else the encode fails before it changes anything). free must
+//     release what reserve made, and must leave alone the memory it did not make: bytes that point into
+//     the input of a decode, or into memory that you set yourself.
+//   - when the encode fails, the object is as it was, and nothing is left allocated. The offset of the
+//     output is where the failing part stopped, as for any failed encode, and the bytes after the offset
+//     may have changed.
+//   - grow and reserve are also called with an EncoderInput that the encode made: use only its members.
+//   - without grow, the field must fit in the free space of the output, also when emit writes the bytes.
+// A vector of bytes in such a field, after a decode, points into the bytes it was read from.
+)a"[1]);
+        w.write_unformatted(&R"a(
+#ifndef EBM_SCRATCH_ENCODER
+#define EBM_SCRATCH_ENCODER
+/* writes into the free space of another encoder after its offset, and grows with it */
+typedef struct EbmScratchEncoder {
+    EncoderInput io;
+    EncoderInput* parent;
+} EbmScratchEncoder;
+static inline int ebm_scratch_grow(EncoderInput* self, size_t size) {
+    EbmScratchEncoder* scratch = (EbmScratchEncoder*)(void*)self;
+    EncoderInput* parent = scratch->parent;
+    const size_t start = parent->offset;
+    int grown;
+    if (!EBM_LENGTH_FITS(self->offset, (size_t)-1 - start)) {
+        return -1;
+    }
+    /* the grow of the parent keeps the bytes before its offset: those of this encoder too */
+    parent->offset = start + self->offset;
+    grown = EBM_ENCODER_GROW(parent, size);
+    parent->offset = start;
+    if (!grown) {
+        return -1;
+    }
+    self->data = parent->data + start;
+    self->data_end = parent->data_end;
+    return 0;
+}
+#endif
+)a"[1]);
+    }
+
     void write_allocate_macros(CodeWriter & w) {
         w.write_unformatted(R"a(
     #ifndef EBM_ALLOCATE
@@ -261,13 +324,18 @@ static inline uint64_t ebm_bits_of_f64(double value) {
     #ifndef EBM_LENGTH_FITS
     #define EBM_LENGTH_FITS(length, limit) ((unsigned long long)(length) <= (unsigned long long)(limit))
     #endif
+    /* only when size_value more bytes do not fit: io->grow makes the buffer larger (ebm_encoder_grow).
+       Define it as 0 before this file to leave grow out of the places that write */
+    #ifndef EBM_ENCODER_GROW
+    #define EBM_ENCODER_GROW(io, size_value) ebm_encoder_grow((io), (unsigned long long)(size_value))
+    #endif
 )a");
     }
 
     void write_encoder_macros(CodeWriter & w) {
         w.write_unformatted(R"a(
     #define EBM_RESERVE_DATA(io,target, size_value, field_str) do { \
-        if (!EBM_LENGTH_FITS(size_value, EBM_BYTES_LEFT(io))) { \
+        if (!EBM_LENGTH_FITS(size_value, EBM_BYTES_LEFT(io)) && !EBM_ENCODER_GROW(io, size_value)) { \
             EBM_EMIT_ERROR(field_str ": Not enough space to reserve data"); \
             return -1; \
         } \
@@ -302,7 +370,7 @@ static inline uint64_t ebm_bits_of_f64(double value) {
                 return res; \
             } \
         } \
-        else if (EBM_LENGTH_FITS(size_value, EBM_BYTES_LEFT(io))) { \
+        else if (EBM_LENGTH_FITS(size_value, EBM_BYTES_LEFT(io)) || EBM_ENCODER_GROW(io, size_value)) { \
             if((source).size != (size_value)) { \
                 EBM_EMIT_ERROR(field_str ": Source size does not match size value in write bytes"); \
                 return -1; \
@@ -316,7 +384,7 @@ static inline uint64_t ebm_bits_of_f64(double value) {
     } while(0)
 
     #define EBM_WRITE_ARRAY_BYTES(io, source, size_value, offset_value,field_str) do { \
-        if (EBM_LENGTH_FITS(size_value, EBM_BYTES_LEFT(io))) { \
+        if (EBM_LENGTH_FITS(size_value, EBM_BYTES_LEFT(io)) || EBM_ENCODER_GROW(io, size_value)) { \
             MEMCPY((io)->data + (io)->offset, (source), (size_value)); \
             (io)->offset += (size_value); \
         } else { \
@@ -457,6 +525,9 @@ static inline uint64_t ebm_bits_of_f64(double value) {
         if (!ctx.config().omit_union_tag) {
             MAYBE(tags, collect_union_tags(ctx, u8_type, ctx.config().uint_prefix + "16" + ctx.config().uint_suffix));
             ctx.config().union_tags = std::move(tags);
+        }
+        else if (ebm2c::has_struct_union(ctx)) {
+            MAYBE_VOID(checked, ebm2c::check_from_bytes_without_union_tag(ctx));
         }
 
         auto insert_user_include = [&]() {
@@ -769,6 +840,7 @@ static inline uint64_t ebm_bits_of_f64(double value) {
             write_decoder_macros(h);
             write_vector_macros(h);
             write_allocate_macros(h);
+            h.writeln("struct FreeFunctionInput;");
             h.writeln("typedef struct EncoderInput {");
             {
                 auto scope = h.indent_scope();
@@ -778,10 +850,26 @@ static inline uint64_t ebm_bits_of_f64(double value) {
                 h.writeln("/* If set, called to write `size` bytes of `data`. It must add the number of bytes it wrote to self->offset, and return 0, or another value to fail. */");
                 h.writeln("int (*emit)(struct EncoderInput* self, const VECTOR_OF(", u8_type, ")* data, size_t size);");
                 h.writeln("LAST_ERROR_HANDLER;");
+                h.writeln("/* If set, called when `size` more bytes do not fit after offset: make the buffer larger (data and data_end may move), keep the bytes before offset, and return 0, or another value to fail. */");
+                h.writeln("int (*grow)(struct EncoderInput* self, size_t size);");
+                h.writeln("/* An encode that makes a field again from another field (`input = <bytes>`) needs reserve and free_input: reserve makes the room of the new value");
+                h.writeln("   (as DecoderInput.reserve: at least `size` elements of `elem_size` bytes, the elements before kept), and free_input->free releases the old one. */");
+                h.writeln("int (*reserve)(struct EncoderInput* self, VECTOR_OF(void)* vector, size_t size, size_t elem_size);");
+                h.writeln("struct FreeFunctionInput* free_input;");
             }
             h.writeln("} EncoderInput;");
+            // one function for all the places that write: they only test that it is set
+            h.write_unformatted(&R"a(
+#if defined(__GNUC__) || defined(__clang__)
+__attribute__((noinline, unused, cold))
+#endif
+/* A grow that returns 0 and leaves too little room, or a buffer shorter than offset, is an error too */
+static bool ebm_encoder_grow(EncoderInput* io, unsigned long long size) {
+    return io->grow && EBM_LENGTH_FITS(size, (size_t)-1) && io->grow(io, (size_t)size) == 0 && io->data <= io->data_end &&
+           io->offset <= (size_t)(io->data_end - io->data) && EBM_LENGTH_FITS(size, EBM_BYTES_LEFT(io));
+}
+)a"[1]);
             h.writeln("");
-            h.writeln("struct FreeFunctionInput;");
             h.writeln("typedef struct DecoderInput {");
             {
                 auto scope = h.indent_scope();
@@ -823,6 +911,9 @@ static inline uint64_t ebm_bits_of_f64(double value) {
                 w.writeln("#elif EBM_C_HELPERS != ", value);
                 w.writeln("#error \"another version of the helper types of ebm2c (EncoderInput, DecoderInput, FreeFunctionInput) is defined already: generate the files with the same ebm2c and the same options\"");
                 w.writeln("#endif");
+            }
+            if (ebm2c::has_encode_from_bytes(ctx)) {
+                write_from_bytes_helpers(ctx, w);
             }
             const auto has_bits_cast = [&](std::uint64_t bits) {
                 return ebmcodegen::util::has_float_cast(ctx, ebm::CastType::INT_TO_FLOAT_BIT, bits) || ebmcodegen::util::has_float_cast(ctx, ebm::CastType::FLOAT_TO_INT_BIT, bits);

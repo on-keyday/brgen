@@ -1,0 +1,12 @@
+# ebm2c without the tags of the unions: encode makes n again from x, and n chooses the case
+config.c.omit_union_tag = true
+input.endian = config.endian.big
+
+format U:
+    n :u8
+    data :[n]u8
+    x :u16(input = data)
+    if n == 2:
+        a :u8
+    else:
+        b :u16
