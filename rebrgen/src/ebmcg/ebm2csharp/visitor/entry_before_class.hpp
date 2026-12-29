@@ -900,6 +900,17 @@ DEFINE_VISITOR(entry_before) {
                 MAYBE(right, render(comparison->right));
                 return CODE(comparison->equal ? "" : "!", "System.Linq.Enumerable.SequenceEqual(", left.to_writer(), ", ", right.to_writer(), ")");
             }
+            // An element of a byte[] is a byte, and `byte + byte` is an int, which a uint does not take
+            auto is_byte_element = [&](ebm::ExpressionRef ref) {
+                auto expr = bctx.get(ref);
+                auto type = expr && expr->body.kind == ebm::ExpressionKind::INDEX_ACCESS ? bctx.get(expr->body.type) : nullptr;
+                return type && type->body.kind == ebm::TypeKind::UINT && type->body.size()->value() == 8;
+            };
+            if (bctx.is(ebm::TypeKind::UINT, bctx.type) && is_byte_element(bctx.left) && is_byte_element(bctx.right)) {
+                MAYBE(left, bctx.visit(bctx.left));
+                MAYBE(right, bctx.visit(bctx.right));
+                return CODE("((uint) ", left.to_writer(), " ", to_string(bctx.bop), " ", right.to_writer(), ")");
+            }
             return pass;
         }
         MAYBE(l, bctx.visit(bctx.left));
