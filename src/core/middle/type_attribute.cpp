@@ -149,6 +149,10 @@ namespace brgen::middle {
                 if (field->arguments->sub_byte_begin) {
                     return true;
                 }
+                // `input = data`: read from the bytes of another field, nothing from the input here
+                if (field->arguments->sub_byte_expr) {
+                    return true;
+                }
             }
             return false;
         }
