@@ -42,6 +42,12 @@ const written = new Uint8Array(out.view.buffer, 0, out.offset);
 
 program で分けるのは `kind` でする。
 
+他の言語と違う所:
+
+- 値の検査の失敗の `offset` は、その生成した file の中での最後の読みの始まり。別の `.bgn` から作った file の decode を呼んだ後の検査では、その file の読みは数えない。
+- 長さの決まった書く範囲 (`output.subrange(n)`) に n byte より多く書くと、`kind` は `value` で、文は入りきらなかった書き込みの物 (`"Pair.r: output ends: 2 bytes needed, 1 left"`)。`subrange length mismatch` は少なかった時だけ。
+- 配列の要素の数が長さの field と合わない encode の文は `"PureLabel.data: 2 elements, but the length is 3"` (Java と同じ)。
+
 | `kind` | 意味 |
 |---|---|
 | `BgnErrorKind.SHORT_INPUT` (`"short_input"`) | 入力が終わった。続きが届けば decode できるかもしれない |
