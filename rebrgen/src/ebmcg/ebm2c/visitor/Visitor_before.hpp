@@ -93,6 +93,7 @@ struct HoistedVariable {
 std::vector<HoistedVariable> hoisted_variables;                 // of the function being written
 std::unordered_set<std::uint64_t> hoisted_in_function;           // its variables (ebm2c::statement_key)
 std::unordered_set<std::uint64_t> hoisted_ids;                   // those of all functions: their names are mapped
+std::vector<std::string> declared_locals;  // the variables of the function declared with a value: (void) for those that are not read (-Wall)
 // the call that a FALLIBLE_CALL makes: its result goes to its target, not to a temporary
 std::uint64_t fallible_call_expression = 0;
 size_t copy_counter = 0;

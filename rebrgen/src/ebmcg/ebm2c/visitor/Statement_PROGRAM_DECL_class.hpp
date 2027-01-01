@@ -119,7 +119,8 @@ DEFINE_VISITOR_CLASS(Statement_PROGRAM_DECL) {
     #endif
     
     #ifndef EBM_LOOP_HARDLIMIT
-    #define EBM_LOOP_HARDLIMIT(limit)
+    /* the default counts nothing: (void) uses the counter, so -Wall gives no unused variable */
+    #define EBM_LOOP_HARDLIMIT(limit) ((void)(limit))
     #endif
 
     #define EBM_READ_ARRAY_BYTES_TEMPORARY(io, target, size, offset_value,field_str) do { \
@@ -173,7 +174,7 @@ DEFINE_VISITOR_CLASS(Statement_PROGRAM_DECL) {
         w.write_unformatted(R"a(#ifndef EBM_F16_HELPERS
 #define EBM_F16_HELPERS
 /* an f16 field is kept in a float */
-static inline float ebm_f16_to_f32(uint16_t half) {
+static inline EBM_MAYBE_UNUSED float ebm_f16_to_f32(uint16_t half) {
     uint32_t bits = half;
     uint32_t sign = (bits & 0x8000u) << 16;
     uint32_t exponent = (bits >> 10) & 0x1fu;
@@ -189,7 +190,7 @@ static inline float ebm_f16_to_f32(uint16_t half) {
     return value;
 }
 /* rounds to the nearest, and to even in the middle */
-static inline uint16_t ebm_f32_to_f16(float value) {
+static inline EBM_MAYBE_UNUSED uint16_t ebm_f32_to_f16(float value) {
     uint32_t bits;
     MEMCPY(&bits, &value, sizeof(bits));
     uint32_t sign = (bits >> 16) & 0x8000u;
@@ -215,7 +216,7 @@ static inline uint16_t ebm_f32_to_f16(float value) {
     return (uint16_t)(sign | ((rest + (1u << (shift - 1)) - 1u + ((rest >> shift) & 1u)) >> shift));
 }
 /* the f16 nearest to value: what the float in between drops is kept as its last bit */
-static inline float ebm_to_f16(double value) {
+static inline EBM_MAYBE_UNUSED float ebm_to_f16(double value) {
     float narrow = (float)value;
     if (value == value && narrow != value) {
         uint32_t bits;
@@ -235,22 +236,22 @@ static inline float ebm_to_f16(double value) {
     void write_float_bits_helpers(CodeWriter & w) {
         w.write_unformatted(R"a(#ifndef EBM_FLOAT_BITS_HELPERS
 #define EBM_FLOAT_BITS_HELPERS
-static inline float ebm_bits_to_f32(uint32_t bits) {
+static inline EBM_MAYBE_UNUSED float ebm_bits_to_f32(uint32_t bits) {
     float value;
     MEMCPY(&value, &bits, sizeof(value));
     return value;
 }
-static inline uint32_t ebm_bits_of_f32(float value) {
+static inline EBM_MAYBE_UNUSED uint32_t ebm_bits_of_f32(float value) {
     uint32_t bits;
     MEMCPY(&bits, &value, sizeof(bits));
     return bits;
 }
-static inline double ebm_bits_to_f64(uint64_t bits) {
+static inline EBM_MAYBE_UNUSED double ebm_bits_to_f64(uint64_t bits) {
     double value;
     MEMCPY(&value, &bits, sizeof(value));
     return value;
 }
-static inline uint64_t ebm_bits_of_f64(double value) {
+static inline EBM_MAYBE_UNUSED uint64_t ebm_bits_of_f64(double value) {
     uint64_t bits;
     MEMCPY(&bits, &value, sizeof(bits));
     return bits;
@@ -299,7 +300,7 @@ typedef struct EbmScratchEncoder {
     EncoderInput io;
     EncoderInput* parent;
 } EbmScratchEncoder;
-static inline int ebm_scratch_grow(EncoderInput* self, size_t size) {
+static inline EBM_MAYBE_UNUSED int ebm_scratch_grow(EncoderInput* self, size_t size) {
     EbmScratchEncoder* scratch = (EbmScratchEncoder*)(void*)self;
     EncoderInput* parent = scratch->parent;
     const size_t start = parent->offset;
@@ -355,7 +356,7 @@ static inline int ebm_scratch_grow(EncoderInput* self, size_t size) {
     #define EBM_ENCODER_GROW(io, size_value) ebm_encoder_grow((io), (unsigned long long)(size_value))
     #define EBM_ENCODER_WINDOW(window) ((window).grow = NULL)
     #else
-    #define EBM_ENCODER_GROW(io, size_value) 0
+    #define EBM_ENCODER_GROW(io, size_value) ((void)(io), (void)(size_value), 0)  /* (void): a size that only this uses is used */
     #define EBM_ENCODER_WINDOW(window) ((void)0)
     #endif
     #endif
@@ -593,6 +594,15 @@ static inline int ebm_scratch_grow(EncoderInput* self, size_t size) {
             w.writeln("#ifndef EBM_U8_TYPE");
             w.writeln("#define EBM_U8_TYPE ", u8_type);
             w.writeln("#endif");
+            // a helper, a copy function or a constant that no code of this file uses gives no -Wunused-function
+            // or -Wunused-const-variable (-Wall)
+            w.writeln("#ifndef EBM_MAYBE_UNUSED");
+            w.writeln("#if defined(__GNUC__) || defined(__clang__)");
+            w.writeln("#define EBM_MAYBE_UNUSED __attribute__((unused))");
+            w.writeln("#else");
+            w.writeln("#define EBM_MAYBE_UNUSED");
+            w.writeln("#endif");
+            w.writeln("#endif");
         };
 
         // A typedef of an array, a vector or an optional is written by every file that uses the
@@ -821,7 +831,25 @@ static inline int ebm_scratch_grow(EncoderInput* self, size_t size) {
                         if (!statements.get().empty()) {
                             return unexpect_error("top-level variable {} has an if/match value, which C cannot hold in a static const", ctx.identifier(stmt_ref));
                         }
-                        w.writeln("static const ", typ.to_writer(), " ", ctx.identifier(stmt_ref), " = ", init.to_writer(), ";");
+                        // the bytes of a string for an array (a magic number) fill it, without the NUL of a
+                        // C string: a list of bytes, as "sNaPpY" for 6 bytes is a string without its end
+                        // (-Wunterminated-string-initialization)
+                        std::string as_text;
+                        auto expr = ctx.module().get_expression(var->initial_value);
+                        if (expr && expr->body.kind == ebm::ExpressionKind::LITERAL_STRING && ctx.is(ebm::TypeKind::ARRAY, var->var_type)) {
+                            MAYBE(literal, ctx.get(*expr->body.string_value()));
+                            std::string bytes;
+                            for (unsigned char c : literal.body.data) {
+                                bytes += std::format("{}0x{:02x}", bytes.empty() ? "" : ", ", c);
+                            }
+                            auto text = init.to_string();
+                            for (auto at = text.find("*/"); at != std::string::npos; at = text.find("*/", at)) {
+                                text.replace(at, 2, "*\\/");
+                            }
+                            as_text = " /* " + text + " */";
+                            init = CODE("{", bytes, "}");
+                        }
+                        w.writeln("static const EBM_MAYBE_UNUSED ", typ.to_writer(), " ", ctx.identifier(stmt_ref), " = ", init.to_writer(), ";", as_text);
                         any_const = true;
                     }
                 }
@@ -1028,7 +1056,7 @@ static bool ebm_encoder_grow(EncoderInput* io, unsigned long long size) {
                 w.write_unformatted(&R"(
 #ifndef EBM_IS_ZERO_DEFINED
 #define EBM_IS_ZERO_DEFINED
-static inline int ebm_is_zero(const void* p, size_t size) {
+static inline EBM_MAYBE_UNUSED int ebm_is_zero(const void* p, size_t size) {
     const unsigned char* b = (const unsigned char*)p;
     for (size_t i = 0; i < size; i++) {
         if (b[i] != 0) {
@@ -1048,7 +1076,7 @@ static inline int ebm_is_zero(const void* p, size_t size) {
 /* Where a copy or an append outside a decode gets its memory: the DecoderInput if it is given (its
    append, or its reserve for a copy), else the EncoderInput (its reserve). free_input->free of the same
    input frees it. Without the handler nothing is allocated, and the function fails. */
-static inline void ebm_allocation_failed(DecoderInput* dinput, EncoderInput* einput, const char* text) {
+static inline EBM_MAYBE_UNUSED void ebm_allocation_failed(DecoderInput* dinput, EncoderInput* einput, const char* text) {
     if (dinput) {
         DecoderInput* input = dinput;
         EBM_DECODE_ERROR(EBM_ERROR_UNSPECIFIED, text, input->offset, 0);
@@ -1058,7 +1086,7 @@ static inline void ebm_allocation_failed(DecoderInput* dinput, EncoderInput* ein
         EBM_ENCODE_ERROR(EBM_ERROR_UNSPECIFIED, text, input->offset, 0);
     }
 }
-static inline void ebm_vector_free(DecoderInput* dinput, EncoderInput* einput, VECTOR_OF(void)* vector, size_t elem_size) {
+static inline EBM_MAYBE_UNUSED void ebm_vector_free(DecoderInput* dinput, EncoderInput* einput, VECTOR_OF(void)* vector, size_t elem_size) {
     FreeFunctionInput* free_input = dinput ? dinput->free_input : einput ? einput->free_input : NULL;
     if (free_input && free_input->free) {
         free_input->free(free_input, vector, elem_size);
@@ -1068,7 +1096,7 @@ static inline void ebm_vector_free(DecoderInput* dinput, EncoderInput* einput, V
     vector->capacity = 0;
 }
 /* the vector gets room for `size` elements in a new block: the elements are copied into it, and the old block is freed (a view, capacity 0, is not) */
-static inline int ebm_vector_grow(DecoderInput* dinput, EncoderInput* einput, VECTOR_OF(void)* vector, size_t size, size_t elem_size) {
+static inline EBM_MAYBE_UNUSED int ebm_vector_grow(DecoderInput* dinput, EncoderInput* einput, VECTOR_OF(void)* vector, size_t size, size_t elem_size) {
     VECTOR_OF(void) grown = {0};
     int result = -1;
     if (dinput) {
@@ -1090,7 +1118,7 @@ static inline int ebm_vector_grow(DecoderInput* dinput, EncoderInput* einput, VE
     return 0;
 }
 /* *dst gets a copy of the elements of *src (their bytes: an element that owns memory is copied by the caller) */
-static inline int ebm_vector_copy(DecoderInput* dinput, EncoderInput* einput, VECTOR_OF(void)* dst, const VECTOR_OF(void)* src, size_t elem_size) {
+static inline EBM_MAYBE_UNUSED int ebm_vector_copy(DecoderInput* dinput, EncoderInput* einput, VECTOR_OF(void)* dst, const VECTOR_OF(void)* src, size_t elem_size) {
     VECTOR_OF(void) copy = {0};
     if (src->size) {
         if (ebm_vector_grow(dinput, einput, &copy, src->size, elem_size) != 0) {
@@ -1104,7 +1132,7 @@ static inline int ebm_vector_copy(DecoderInput* dinput, EncoderInput* einput, VE
 }
 /* a node of a format that holds itself: DecoderInput.allocate, or in an encode one element of EncoderInput.reserve.
    free_input->deallocate frees both: without it an encode makes no node (-2, reported) */
-static inline int ebm_allocate_node(DecoderInput* dinput, EncoderInput* einput, void** node, size_t size) {
+static inline EBM_MAYBE_UNUSED int ebm_allocate_node(DecoderInput* dinput, EncoderInput* einput, void** node, size_t size) {
     *node = NULL;
     if (dinput) {
         *node = dinput->allocate ? dinput->allocate(dinput, size) : NULL;
@@ -1126,13 +1154,13 @@ static inline int ebm_allocate_node(DecoderInput* dinput, EncoderInput* einput, 
     *node = block.data;
     return 0;
 }
-static inline void ebm_deallocate_node(DecoderInput* dinput, EncoderInput* einput, void* node) {
+static inline EBM_MAYBE_UNUSED void ebm_deallocate_node(DecoderInput* dinput, EncoderInput* einput, void* node) {
     FreeFunctionInput* free_input = dinput ? dinput->free_input : einput ? einput->free_input : NULL;
     if (free_input && free_input->deallocate) {
         free_input->deallocate(free_input, node);
     }
 }
-static inline int ebm_vector_append(DecoderInput* dinput, EncoderInput* einput, VECTOR_OF(void)* vector, const void* elem, size_t elem_size, const char* type) {
+static inline EBM_MAYBE_UNUSED int ebm_vector_append(DecoderInput* dinput, EncoderInput* einput, VECTOR_OF(void)* vector, const void* elem, size_t elem_size, const char* type) {
     if (dinput) {
         /* a view (capacity 0) is not grown by append: it gets a block of its own first */
         if (vector->capacity == 0 && vector->data && ebm_vector_grow(dinput, einput, vector, vector->size, elem_size) != 0) {
@@ -1498,6 +1526,8 @@ static inline int ebm_vector_append(DecoderInput* dinput, EncoderInput* einput, 
                             }
                             {
                                 auto scope = w.indent_scope();
+                                // a format without memory frees nothing
+                                w.write_unformatted(ebm2c::void_unused_parameters({"self", "input"}, all_free_code.to_string(), "    "));
                                 w.write(all_free_code);
                                 w.writeln("return 0;");
                             }

@@ -94,6 +94,7 @@ DEFINE_VISITOR(Statement_FUNCTION_DECL) {
         name = ctx.func_decl.attribute.has_wrapper() ? "free_impl" : "free";
     }
     CodeWriter params;
+    std::vector<std::string> param_names;  // for (void)<name> when the body does not use one
     std::string func_prefix;
     std::string inline_prefix;
     CodeWriter w;
@@ -108,6 +109,7 @@ DEFINE_VISITOR(Statement_FUNCTION_DECL) {
         }
         func_prefix = func_name_ident + "_";
         params.write(ident, "* self");
+        param_names.push_back("self");
     }
     // a function that allocates (a copy, an append) gets its memory from the input of the decode or the encode
     const bool allocates = !ctx.config().on_destructor_generation() && ctx.config().allocating_functions &&
@@ -121,6 +123,7 @@ DEFINE_VISITOR(Statement_FUNCTION_DECL) {
             params.write(", ");
         }
         params.write(param.to_writer());
+        param_names.push_back(ctx.identifier(param_ref));
     }
 
     if (is_setter_func(ctx.func_decl.kind) ||
@@ -224,6 +227,8 @@ DEFINE_VISITOR(Statement_FUNCTION_DECL) {
         return w;
     }
     w.writeln(" ", ctx.config().begin_block);
+    const auto body_start = w.to_string().size();
+    std::vector<std::string> outer_locals;
     {
         auto scope = w.indent_scope();
         ctx.config().is_on_encode_decode = !ctx.config().on_destructor_generation() &&
@@ -282,6 +287,8 @@ DEFINE_VISITOR(Statement_FUNCTION_DECL) {
         ctx.config().owned_scopes_of_function = 0;
         ctx.config().hoisted_variables.clear();
         ctx.config().hoisted_in_function.clear();
+        // a function visited while this one is written (a getter) has its own
+        outer_locals = std::exchange(ctx.config().declared_locals, {});
         ctx.config().owned_scopes.push_back({.block = get_id(ctx.func_decl.body)});
         MAYBE_VOID(copied, ebm2c::copy_parameters(ctx, w));
         // they are copied here, not by the default hook (Statement_dispatch_after) at the start of the body
@@ -308,6 +315,15 @@ DEFINE_VISITOR(Statement_FUNCTION_DECL) {
         ctx.config().owned_scopes.clear();
     }
     w.writeln(ctx.config().end_block);
+    {
+        auto text = w.to_string();
+        if (auto unused = ebm2c::void_unused_parameters(param_names, std::string_view(text).substr(body_start), "    "); !unused.empty()) {
+            text.insert(body_start, unused);
+        }
+        ebm2c::void_unread_locals(text, body_start, std::exchange(ctx.config().declared_locals, std::move(outer_locals)));
+        w = CodeWriter{};
+        w.write_unformatted(text);
+    }
     // An encode or a decode with variables that own their values (Visitor_before.hpp: HoistedVariable): the body
     // is `<name>_owning`, which has them in `struct <name>_owned`, and the function of the name calls it and
     // frees them, whether it failed or not

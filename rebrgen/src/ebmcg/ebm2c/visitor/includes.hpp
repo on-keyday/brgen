@@ -9,6 +9,7 @@
 
 /*here to write the hook*/
 #pragma once
+#include <algorithm>
 #include <format>
 #include <optional>
 #include <ranges>
@@ -539,6 +540,78 @@ namespace ebm2c {
         }
         taken.insert(name);
         return name;
+    }
+
+    // whether `code` has `name` as a whole identifier
+    inline bool names_identifier(std::string_view code, std::string_view name) {
+        auto is_ident = [](char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; };
+        for (auto at = code.find(name); at != std::string_view::npos; at = code.find(name, at + 1)) {
+            const bool starts = at == 0 || !is_ident(code[at - 1]);
+            const bool ends = at + name.size() == code.size() || !is_ident(code[at + name.size()]);
+            if (starts && ends) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // `(void)<name>;` lines, indented by `indent`, for the parameters named `params` that `body` does not
+    // name: a function that does not use one (the free function of a format without memory, a function
+    // whose value is a constant) gives no -Wunused-parameter
+    inline std::string void_unused_parameters(const std::vector<std::string>& params, std::string_view body, std::string_view indent) {
+        std::string lines;
+        for (auto& name : params) {
+            if (!name.empty() && !names_identifier(body, name)) {
+                lines += std::format("{}(void){};\n", indent, name);
+            }
+        }
+        return lines;
+    }
+
+    // `(void)<name>;` after the declaration of each variable of `names` that the function (`text` from
+    // `body_start`) only stores to: a `len := ...` of the .bgn that the code does not read any more, a
+    // temporary of a state that the free function does not use (-Wunused-variable, -Wunused-but-set-variable)
+    inline void void_unread_locals(std::string& text, size_t body_start, std::vector<std::string> names) {
+        auto is_ident = [](char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; };
+        std::ranges::sort(names);
+        auto [first, last] = std::ranges::unique(names);
+        names.erase(first, last);
+        for (auto& name : names) {
+            bool read = false;
+            std::vector<size_t> declaration_ends;  // after the `;` of each declaration of the name
+            for (auto at = text.find(name, body_start); at != std::string::npos && !read; at = text.find(name, at + 1)) {
+                const auto end = at + name.size();
+                if ((at > 0 && is_ident(text[at - 1])) || (end < text.size() && is_ident(text[end]))) {
+                    continue;
+                }
+                if (text[at - 1] == '.' || (at >= 2 && text.compare(at - 2, 2, "->") == 0)) {
+                    continue;  // a member of the same name
+                }
+                if (text.compare(end, 3, " = ") != 0) {
+                    read = true;
+                    break;
+                }
+                const auto line_start = text.rfind('\n', at) + 1;
+                const auto first_char = text.find_first_not_of(' ', line_start);
+                if (first_char == at) {
+                    continue;  // `name = ...;`: a store
+                }
+                const auto line_end = text.find('\n', at);
+                if (line_end == std::string::npos || text[line_end - 1] != ';') {
+                    read = true;  // not a declaration of one line: not touched
+                    break;
+                }
+                declaration_ends.push_back(line_end + 1);
+            }
+            if (read) {
+                continue;
+            }
+            for (auto it = declaration_ends.rbegin(); it != declaration_ends.rend(); ++it) {
+                const auto line_start = text.rfind('\n', *it - 2) + 1;
+                const auto indent = text.find_first_not_of(' ', line_start) - line_start;
+                text.insert(*it, std::string(indent, ' ') + "(void)" + name + ";\n");
+            }
+        }
     }
 
     inline ebmgen::expected<UnionTags> collect_union_tags(auto&& ctx, std::string_view u8_type, std::string_view u16_type) {
@@ -1376,15 +1449,17 @@ namespace ebm2c {
         constexpr auto args = "dinput, einput";
         w.writeln("/* the copies of the values that own memory (`a = b` of the .bgn): a copy that fails frees what it made, and returns");
         w.writeln("   -1 (the caller reports it) or -2 (reported) */");
+        // EBM_MAYBE_UNUSED, as the other helpers: one that no code calls (the analysis asks for a copy that an append
+        // of a decode makes as a move) gives no -Wunused-function
         for (auto& copied : order) {
-            w.writeln("static int ebm_copy_", copied.name, copied.prototype_args, ";");
-            w.writeln("static void ebm_free_", copied.name, copied.free_args, ";");
+            w.writeln("static inline EBM_MAYBE_UNUSED int ebm_copy_", copied.name, copied.prototype_args, ";");
+            w.writeln("static inline EBM_MAYBE_UNUSED void ebm_free_", copied.name, copied.free_args, ";");
         }
         for (auto& copied : order) {
             MAYBE(type_, ctx.get(copied.type));
             ebmcodegen::util::CodeWriter copy, free;
-            copy.writeln("static int ebm_copy_", copied.name, copied.prototype_args, " {");
-            free.writeln("static void ebm_free_", copied.name, copied.free_args, " {");
+            copy.writeln("static inline EBM_MAYBE_UNUSED int ebm_copy_", copied.name, copied.prototype_args, " {");
+            free.writeln("static inline EBM_MAYBE_UNUSED void ebm_free_", copied.name, copied.free_args, " {");
             const bool pointed = type_.body.kind == ebm::TypeKind::RECURSIVE_STRUCT && !copied.name.ends_with("_ptr");
             if (type_.body.kind == ebm::TypeKind::VECTOR) {
                 MAYBE(element, type_.body.element_type());
@@ -1463,8 +1538,15 @@ namespace ebm2c {
             }
             copy.writeln("}");
             free.writeln("}");
-            w.write(free);
-            w.write(copy);
+            // a copy of a format without memory uses neither input
+            auto with_voids = [](const ebmcodegen::util::CodeWriter& function, const std::vector<std::string>& params) {
+                auto text = function.to_string();
+                const auto body = text.find('\n') + 1;
+                text.insert(body, void_unused_parameters(params, std::string_view(text).substr(body), "    "));
+                return text;
+            };
+            w.write_unformatted(with_voids(free, {"dinput", "einput", "value"}));
+            w.write_unformatted(with_voids(copy, {"dinput", "einput", "dst", "src"}));
         }
         return {};
     }

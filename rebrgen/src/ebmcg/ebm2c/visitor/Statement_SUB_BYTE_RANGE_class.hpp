@@ -136,6 +136,7 @@ DEFINE_VISITOR(Statement_SUB_BYTE_RANGE) {
     if (ctx.config().on_destructor_generation()) {
         // simply point to parent io
         w.writeln(type_name, "* ", io_name, " = ", parent_io_name, ";");
+        ctx.config().declared_locals.push_back(io_name);  // a field that frees nothing does not use it
         MAYBE(io_stmt, ctx.visit(ctx.sub_byte_range.io_statement));
         w.write(io_stmt.to_writer());
         return w;

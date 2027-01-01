@@ -1042,7 +1042,7 @@ typedef struct {
 } AccessorR;
 static void** accessor_allocs = NULL;
 static size_t accessor_alloc_count = 0;
-static void* accessor_alloc(size_t size) {
+__attribute__((unused)) static void* accessor_alloc(size_t size) {
     void* p = calloc(1, size ? size : 1);
     accessor_allocs = (void**)realloc(accessor_allocs, sizeof(void*) * (accessor_alloc_count + 1));
     accessor_allocs[accessor_alloc_count++] = p;
@@ -1054,13 +1054,13 @@ static void accessor_free_all(void) {
     accessor_allocs = NULL;
     accessor_alloc_count = 0;
 }
-static void accessor_skip(AccessorR* r, const char* reason) {
+__attribute__((unused)) static void accessor_skip(AccessorR* r, const char* reason) {
     for (size_t i = 0; i < r->skips; i++) {
         if (strcmp(r->skip_reasons[i], reason) == 0) { r->skip_counts[i]++; return; }
     }
     if (r->skips < ACCESSOR_MAX_SKIPS) { r->skip_reasons[r->skips] = reason; r->skip_counts[r->skips++] = 1; }
 }
-static void accessor_fail(AccessorR* r, const char* text) {
+__attribute__((unused)) static void accessor_fail(AccessorR* r, const char* text) {
     if (r->failure_count < ACCESSOR_MAX_FAILURES) r->failures[r->failure_count++] = text;
 }
 static void accessor_json_str(const char* s) {
@@ -1206,6 +1206,7 @@ def c_calls_code(struct):
     """A dispatcher of the functions of the .bgn on the struct whose parameters are integers or bools."""
     ty = struct["name"]
     lines = [f"static bool accessor_call({ty}* a, const char* name, const long long* args, size_t nargs, char* out, size_t out_size) {{"]
+    lines.append("    (void)a; (void)args; (void)nargs;  /* a format without such functions uses none (-Wextra) */")
     for m in struct.get("methods", []):
         args = []
         for i, p in enumerate(m["params"]):
@@ -1267,6 +1268,7 @@ C_MAIN = r"""
 /* decodes the input, copies it through the getters and setters, and encodes both; then runs
    the calls of the input (`name arg...` per line of the file after --calls) */
 static int accessor_main(const uint8_t* input, size_t input_len, DecoderInput* decoder_input, int argc, char* argv[]) {
+    (void)input;
     size_t cap = input_len * 2 > 1024 ? input_len * 2 : 1024;
     ENTRY a;
     memset(&a, 0, sizeof(a));
@@ -1363,11 +1365,13 @@ def c_code(structs, entry):
     """The copy functions of all the structs, the dispatcher of the calls on entry, and accessor_main."""
     lines = [C_PRELUDE]
     for sid, struct in structs.items():
-        lines.append(f"static {struct['name']} copy_{sid}({struct['name']}* a, AccessorR* r);")
+        # unused: a struct that no copy reaches (-Wall of the C unictest)
+        lines.append(f"__attribute__((unused)) static {struct['name']} copy_{sid}({struct['name']}* a, AccessorR* r);")
     lines.append(c_calls_code(entry))
     for sid, struct in structs.items():
         ty = struct["name"]
         lines.append(f"static {ty} copy_{sid}({ty}* a, AccessorR* r) {{")
+        lines.append("    (void)a; (void)r;")
         lines.append(f"    {ty} b;")
         lines.append("    memset(&b, 0, sizeof(b));")
         has_properties = any(it["kind"] == "property" for it, action, _ in plan(struct) if action != "skip")
