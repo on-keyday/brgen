@@ -4,7 +4,7 @@
 # The fields are read by fieldPairs: the union objects (`kind` and the members m0, m1 ...) give the
 # fields of the member that they hold, as members of the object that has them.
 import std/[os, strutils, options, typetraits]
-import generated
+import generated, renamed
 
 proc crossJson*(s: string): string =
   result = "\""
@@ -18,6 +18,15 @@ proc crossJson*(s: string): string =
       else:
         result.add(c)
   result.add("\"")
+
+# the name in the .bgn: ebm2nim adds X to a word of its own code (run.py lists them in renamed.nim)
+proc crossName(k: string): string =
+  let soft = k.startsWith("?")
+  result = if soft: k[1 .. ^1] else: k
+  if result in crossRenamed:
+    result.setLen(result.len - 1)
+  if soft:
+    result = "?" & result
 
 proc crossInt(v: int64): string =
   if v < 0: crossJson("i64:" & $v) else: $v
@@ -90,7 +99,7 @@ proc crossDump*[T](v: T): string =
     crossMembers(v, res)
     var parts: seq[string]
     for (k, x) in res:
-      parts.add(crossJson(k) & ":" & x)
+      parts.add(crossJson(crossName(k)) & ":" & x)
     result = "{" & parts.join(",") & "}"
   else:
     result = crossJson("unknown")

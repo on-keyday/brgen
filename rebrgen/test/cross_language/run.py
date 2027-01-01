@@ -493,11 +493,17 @@ class Nim(Language):
         self.generate(ebm, dir / "generated.nim")
         text = (dir / "generated.nim").read_text()
         decodable = set(self.DECODE.findall(text))
+        # ebm2nim adds X to a name that is a word of its own code (len is lenX), and x to one that ends
+        # in _ (class_ is class_x): the name of the .bgn is the one that is in the EBM
+        names = ebm.read_bytes()
+        renamed = sorted({w for w in re.findall(r"\b(\w+(?:X|_x))\b", text) if w[:-1].encode() in names and w.encode() not in names})
         getters: dict[str, list[str]] = {}
         for name, type_, ret in self.GETTER.findall(text):
             if name in ("encode", "decode") or name.endswith("Var") or ret.endswith("="):
                 continue
             getters.setdefault(type_, []).append(name)
+        quoted = ", ".join(f'"{n}"' for n in renamed)
+        (dir / "renamed.nim").write_text(f"const crossRenamed*: seq[string] = @[{quoted}]\n")
         lines = []
         for type_, names in getters.items():
             lines.append(f"proc crossGetters(v: {type_}, res: var seq[(string, string)]) =")
@@ -514,6 +520,7 @@ class Nim(Language):
         found = {}
         for f in formats:
             name = f.split(".")[-1]
+            name = f"{name}X" if f"{name}X" in renamed else name
             if name in decodable:
                 found[f] = name
         for f, name in found.items():
@@ -583,6 +590,33 @@ class Odin(Language):
         exe = dir / f"driver_odin{EXE}"
         call([self.odin, "build", dir, f"-out:{exe}"])
         return {"odin": [exe]}
+
+
+class D(Language):
+    """The driver finds the fields and the getters when it is compiled; formats.d has the formats."""
+
+    name = "d"
+
+    def prepare(self, work, args):
+        self.args = args
+        # ldc2 on PATH, else the path in LDC2 (as src/ebmcg/ebm2d/unictest.py)
+        self.ldc2 = shutil.which("ldc2") or os.environ.get("LDC2") or "ldc2"
+
+    def build(self, ebm, dir, formats):
+        self.generate(ebm, dir / "generated.d")
+        info = dir / "test_info.json"
+        call([TOOLS / f"ebm2d{EXE}", "-i", ebm, "--test-info", info])
+        # the formats with another name in D
+        type_names = json.loads(info.read_text()).get("type_names", {})
+        decodable = set(re.findall(r"^    static (\w+) decodeNext\(", (dir / "generated.d").read_text(), re.M))
+        names = [(f, type_names.get(f, f.split(".")[-1])) for f in formats]
+        table = ", ".join(f'["{f}", "{n}"]' for f, n in names if n in decodable)
+        (dir / "formats.d").write_text(f"module formats;\nenum string[2][] crossFormats = [{table}];\n")
+        shutil.copy(DRIVERS / "driver.d", dir / "driver.d")
+        exe = dir / f"driver_d{EXE}"
+        call([self.ldc2, f"-of={exe}", f"-od={dir / 'obj'}", dir / "driver.d", dir / "generated.d", dir / "formats.d"])
+        shutil.rmtree(dir / "obj", ignore_errors=True)
+        return {"d": [exe]}
 
 
 class Kotlin(Language):
@@ -828,7 +862,7 @@ class Ada(Language):
         return min(same, key=len, default=None)
 
 
-LANGUAGES = {c.name: c for c in (Go, Python, TypeScript, Cpp, Java, Ruby, Lua, Php, CSharp, C, Swift, Kotlin, Dart, Elixir, Ada, Nim, Odin, NastGo, NastTs)}
+LANGUAGES = {c.name: c for c in (Go, Python, TypeScript, Cpp, Java, Ruby, Lua, Php, CSharp, C, Swift, Kotlin, Dart, Elixir, Ada, Nim, Odin, D, NastGo, NastTs)}
 # run when -l is not given; the others are chosen with -l
 DEFAULT_LANGUAGES = ["go", "python", "ts", "cpp"]
 
