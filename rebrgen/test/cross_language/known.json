@@ -115,6 +115,11 @@
             "comment": "not decided yet: how a padding is shown (Go and C++ give the bytes of the array, Python and TypeScript none, as above); the encoded bytes are the same",
             "source": "netlink.bgn",
             "fields": ["align"]
+        },
+        {
+            "comment": "same as above",
+            "source": "generics_field_arguments.bgn",
+            "fields": ["pad"]
         }
     ]
 }
