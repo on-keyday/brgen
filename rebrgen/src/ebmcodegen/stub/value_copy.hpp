@@ -826,7 +826,9 @@ namespace ebmcodegen::util {
                     auto& names = body.kind == ebm::StatementKind::APPEND ? result.appended : result.changed;
                     names.insert(node.changed.begin(), node.changed.end());
                     auto place = place_of(*body.target());
-                    if (!place || !place->of_self || func.kind != ebm::FunctionKind::DECODE) {
+                    // (ValueSharing::assign_frees: a decode that changes a field after the read copies it there, and
+                    // the field owns the copy)
+                    if (!place || !place->of_self || func.kind != ebm::FunctionKind::DECODE || sharing.assign_frees) {
                         changed_fields.insert(node.changed.begin(), node.changed.end());
                         if (place && place->of_self && !is_nil(func.parent_format)) {
                             stored_formats.insert(id_of(from_weak(func.parent_format)));
@@ -1012,6 +1014,21 @@ namespace ebmcodegen::util {
             }
             for (auto& edge : kept) {
                 flow(edge.source.value(), edge.to);
+            }
+            // ValueSharing::assign_frees: a field that gets the memory of a vector with an append (the map of an input,
+            // in a decode) owns it. A value that holds the field is copied where it is kept twice, or both would free it
+            if (sharing.assign_frees) {
+                for (auto& [stmt, function] : result.statement_functions) {
+                    auto s = ctx.get(statement_ref(stmt));
+                    if (!s || s->body.kind != ebm::StatementKind::ASSIGNMENT) {
+                        continue;
+                    }
+                    auto value = place_of(*s->body.value());
+                    auto target = place_of(*s->body.target());
+                    if (value && target && !value->path.empty() && !target->path.empty() && result.appended.contains(value->path[0])) {
+                        changed_fields.insert(target->path.back());
+                    }
+                }
             }
             std::set<Id> changed;
             for (auto names : {&result.changed, &result.appended}) {

@@ -31,3 +31,21 @@ format SelfAssign:
         return t[0]
     a :u8
     a == f()
+
+# a format whose vector is the memory of the map of the input (C: the field owns it), assigned whole
+format MappedItem:
+    n :u8
+    fn inc(b :u8, i :u64) -> u8:
+        return b + 1
+    fn dec(b :u8, i :u64) -> u8:
+        return b - 1
+    v :[n]u8(input = input.map(inc, dec))
+
+format Mapped:
+    a :MappedItem
+    b :MappedItem
+    fn f() -> u8:
+        b = a
+        return b.v[0]
+    x :u8
+    x == f()

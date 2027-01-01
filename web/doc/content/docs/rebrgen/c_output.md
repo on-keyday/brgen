@@ -369,6 +369,9 @@ static uint8_t* take_payload(Frame* frame, FreeFunctionInput* free_input, size_t
 - `<format>_free()` は写しをする `fn` を呼ばない(`a == f()` の検査は飛ばす)。
 - 写しを持つ変数と field は、別の値を代入される時に前の値を解放する。そこで C では、解放される値を共有する物も写しになり、
   写しを持つ変数への代入は(宣言も、どの分岐の代入も)写しになる。2 つが 1 つの memory を解放する事は無い。
+- vector を持つ format を丸ごと代入すると、中の vector も写す(`ebm_copy_<Format>`)。vector が後で変わる時と、
+  memory を持つ時(写し、append、decode の中の `input.map()`、decode の中で読んだ後に変える field)がそうである。
+  写さない(C の struct の代入になる)のは、どちらも入力を指す view で何も変わらない時だけで、違いは見えない。
 - 写しや append をする `fn` の呼び出しは、その式の文の前で行う。`&&`、`||`、`? :` の評価されない側と、前の条件が成り立った
   `elif` の条件では呼ばない(`if` の中で呼ぶ)。loop の条件で呼ぶと生成時の error になる(loop の中で変数に取って `break` する)。
 - format の変数(`x := d` の後で `x` を変える)が写しを持つ encode と decode は、その変数を `struct <関数名>_owned` に持つ。
