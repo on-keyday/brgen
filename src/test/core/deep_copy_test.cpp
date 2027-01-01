@@ -75,3 +75,49 @@ TEST_P(DeepCopyTest, DeepCopy) {
         }
     })));
 }
+
+// FieldArgument::sub_byte_expr is not in the JSON AST, but it is in the copy, and it names the field
+// of the copy. A generic format is made by this copy.
+TEST(DeepCopy, InputSourceOfField) {
+    namespace ast = brgen::ast;
+    brgen::FileSet files;
+    std::string_view source =
+        "format A:\n"
+        "    n :u8\n"
+        "    data :[n]u8\n"
+        "    x :u16(input = data)\n";
+    ASSERT_TRUE(files.add_special("input_source.bgn", source));
+    auto prog = brgen::test::src2json(files);
+    auto fields_of = [](const std::shared_ptr<ast::Program>& p) {
+        std::vector<std::shared_ptr<ast::Field>> fields;
+        for (auto& element : ast::as<ast::Format>(p->elements.at(0))->body->elements) {
+            if (ast::as<ast::Field>(element)) {
+                fields.push_back(ast::cast_to<ast::Field>(element));
+            }
+        }
+        return fields;
+    };
+    using NodeMap = std::unordered_map<std::shared_ptr<ast::Node>, std::shared_ptr<ast::Node>>;
+    using ScopeMap = std::unordered_map<std::shared_ptr<ast::Scope>, std::shared_ptr<ast::Scope>>;
+    auto copy = ast::cast_to<ast::Program>(ast::deep_copy(std::shared_ptr<ast::Node>(prog), NodeMap{}, ScopeMap{}));
+    auto before = fields_of(prog), after = fields_of(copy);
+    ASSERT_EQ(before.size(), 3);
+    ASSERT_EQ(after.size(), 3);
+    auto& original = before[2]->arguments->sub_byte_expr;
+    auto& copied = after[2]->arguments->sub_byte_expr;
+    ASSERT_NE(original, nullptr);
+    ASSERT_NE(copied, nullptr);
+    ASSERT_NE(original, copied);
+    // the same node as the right side of `input = data` in the copy
+    ASSERT_EQ(copied, ast::as<ast::Binary>(after[2]->arguments->raw_arguments)->right);
+    auto reference = ast::as<ast::Ident>(ast::as<ast::Ident>(copied)->base.lock());
+    ASSERT_NE(reference, nullptr);
+    ASSERT_EQ(reference->base.lock(), after[1]);
+    ASSERT_NE(after[1], before[1]);
+
+    // deep_equal sees the difference too
+    auto ignore = [](auto&&...) {};
+    ASSERT_TRUE(ast::deep_equal(std::shared_ptr<ast::Node>(prog), std::shared_ptr<ast::Node>(copy), NodeMap{}, ScopeMap{}, ignore));
+    after[2]->arguments->sub_byte_expr = nullptr;
+    ASSERT_FALSE(ast::deep_equal(std::shared_ptr<ast::Node>(prog), std::shared_ptr<ast::Node>(copy), NodeMap{}, ScopeMap{}, ignore));
+}

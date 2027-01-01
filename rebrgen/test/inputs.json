@@ -496,6 +496,134 @@
         "hex": true
     },
     {
+        "name": "generics_field_arguments_from_data",
+        "binary": "$WORK_DIR/test/binary_data/generics_field_arguments/from_data.dat",
+        "format_name": "GenericFromData",
+        "source": "$WORK_DIR/src/test/generics_field_arguments.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "generics_field_arguments_from_data_by_hand",
+        "binary": "$WORK_DIR/test/binary_data/generics_field_arguments/from_data.dat",
+        "format_name": "HandFromData",
+        "source": "$WORK_DIR/src/test/generics_field_arguments.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "generics_field_arguments_from_data_extra",
+        "binary": "$WORK_DIR/test/binary_data/generics_field_arguments/from_data_extra.dat",
+        "format_name": "GenericFromData",
+        "source": "$WORK_DIR/src/test/generics_field_arguments.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "generics_field_arguments_from_data_extra_by_hand",
+        "binary": "$WORK_DIR/test/binary_data/generics_field_arguments/from_data_extra.dat",
+        "format_name": "HandFromData",
+        "source": "$WORK_DIR/src/test/generics_field_arguments.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "generics_field_arguments_from_data_short",
+        "binary": "$WORK_DIR/test/binary_data/generics_field_arguments/from_data_short.dat",
+        "format_name": "GenericFromData",
+        "source": "$WORK_DIR/src/test/generics_field_arguments.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "generics_field_arguments_from_data_short_by_hand",
+        "binary": "$WORK_DIR/test/binary_data/generics_field_arguments/from_data_short.dat",
+        "format_name": "HandFromData",
+        "source": "$WORK_DIR/src/test/generics_field_arguments.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "generics_field_arguments_from_two",
+        "binary": "$WORK_DIR/test/binary_data/generics_field_arguments/from_two.dat",
+        "format_name": "GenericFromTwo",
+        "source": "$WORK_DIR/src/test/generics_field_arguments.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "generics_field_arguments_from_two_by_hand",
+        "binary": "$WORK_DIR/test/binary_data/generics_field_arguments/from_two.dat",
+        "format_name": "HandFromTwo",
+        "source": "$WORK_DIR/src/test/generics_field_arguments.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "generics_field_arguments_nested",
+        "binary": "$WORK_DIR/test/binary_data/generics_field_arguments/nested.dat",
+        "format_name": "GenericNested",
+        "source": "$WORK_DIR/src/test/generics_field_arguments.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "generics_field_arguments_nested_by_hand",
+        "binary": "$WORK_DIR/test/binary_data/generics_field_arguments/nested.dat",
+        "format_name": "HandNested",
+        "source": "$WORK_DIR/src/test/generics_field_arguments.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "generics_field_arguments_in_subrange",
+        "binary": "$WORK_DIR/test/binary_data/generics_field_arguments/in_subrange.dat",
+        "format_name": "GenericInSubrange",
+        "source": "$WORK_DIR/src/test/generics_field_arguments.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "generics_field_arguments_in_subrange_by_hand",
+        "binary": "$WORK_DIR/test/binary_data/generics_field_arguments/in_subrange.dat",
+        "format_name": "HandInSubrange",
+        "source": "$WORK_DIR/src/test/generics_field_arguments.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "generics_field_arguments_masked",
+        "binary": "$WORK_DIR/test/binary_data/generics_field_arguments/masked.dat",
+        "format_name": "GenericMasked",
+        "source": "$WORK_DIR/src/test/generics_field_arguments.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "generics_field_arguments_masked_by_hand",
+        "binary": "$WORK_DIR/test/binary_data/generics_field_arguments/masked.dat",
+        "format_name": "HandMasked",
+        "source": "$WORK_DIR/src/test/generics_field_arguments.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "generics_field_arguments_aligned",
+        "binary": "$WORK_DIR/test/binary_data/generics_field_arguments/aligned.dat",
+        "format_name": "GenericAligned",
+        "source": "$WORK_DIR/src/test/generics_field_arguments.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "generics_field_arguments_aligned_by_hand",
+        "binary": "$WORK_DIR/test/binary_data/generics_field_arguments/aligned.dat",
+        "format_name": "HandAligned",
+        "source": "$WORK_DIR/src/test/generics_field_arguments.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
         "name": "tar_single_file",
         "binary": "$WORK_DIR/test/binary_data/tar_single_file.dat",
         "format_name": "TarFile",

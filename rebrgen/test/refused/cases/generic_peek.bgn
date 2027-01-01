@@ -1,0 +1,11 @@
+# the argument of a field is in the copy that a generic format makes: input.peek is refused, not forgotten
+format Two:
+    a :u8
+    b :u8
+
+format Peeked[T]:
+    next :T(input.peek = true)
+    x :T
+
+format Uses:
+    p :Peeked[Two]

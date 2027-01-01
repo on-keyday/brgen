@@ -168,6 +168,12 @@
         "line": 4
     },
     {
+        "name": "generic_peek",
+        "source": "cases/generic_peek.bgn",
+        "tool": "ebmgen",
+        "message": "field next: (input.peek = ...) is not supported"
+    },
+    {
         "name": "value_config",
         "source": "cases/value_config.bgn",
         "tool": "src2json",
