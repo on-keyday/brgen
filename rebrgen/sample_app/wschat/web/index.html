@@ -1,0 +1,46 @@
+<!doctype html>
+<!-- wschat: the page that wschat-server gives at GET / (start it with -w web/index.html) -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>wschat</title>
+<style>
+  body { font-family: sans-serif; margin: 1em; max-width: 50em; }
+  #log { border: 1px solid #888; height: 60vh; overflow-y: auto; padding: 0.5em; white-space: pre-wrap; }
+  #log .sys { color: #666; }
+  form { display: flex; gap: 0.5em; margin-top: 0.5em; }
+  #text { flex: 1; }
+</style>
+</head>
+<body>
+<h1>wschat</h1>
+<div id="log"></div>
+<form id="form">
+  <input id="text" autocomplete="off" placeholder="message" autofocus>
+  <button>send</button>
+  <button type="button" id="close">close</button>
+</form>
+<script>
+const log = document.getElementById("log");
+function show(text, cls) {
+  const line = document.createElement("div");
+  line.textContent = text;
+  if (cls) line.className = cls;
+  log.appendChild(line);
+  log.scrollTop = log.scrollHeight;
+}
+const ws = new WebSocket(`ws://${location.host}/chat`);
+ws.onopen = () => show("connected", "sys");
+ws.onmessage = (e) => show(e.data);
+ws.onclose = (e) => show(`closed: ${e.code} ${e.reason}`, "sys");
+ws.onerror = () => show("error", "sys");
+document.getElementById("form").onsubmit = (e) => {
+  e.preventDefault();
+  const text = document.getElementById("text");
+  if (text.value && ws.readyState === WebSocket.OPEN) ws.send(text.value);
+  text.value = "";
+};
+document.getElementById("close").onclick = () => ws.close(1000, "bye");
+</script>
+</body>
+</html>
