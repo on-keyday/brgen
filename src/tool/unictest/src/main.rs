@@ -62,6 +62,12 @@ struct Args {
 
     #[arg(long, help("seed for fuzz input generation (0 or unset = auto from time)"), requires("fuzz"))]
     fuzz_seed: Option<u64>,
+
+    #[arg(
+        long,
+        help("remove the directory of a test when it passes, and the directory of a runner and a source (the generated code, the built programs) when all of its tests passed; a failure keeps its directories. The results are not changed")
+    )]
+    prune_passed: bool,
 }
 
 #[derive(Deserialize, Clone, Debug)]
@@ -365,6 +371,46 @@ struct ResultInfo {
     input_name: String,
     output: Option<std::process::Output>,
     failure_case: bool,
+    runner_dir: PathBuf,
+    task_dir: Option<PathBuf>,
+}
+
+/// --prune-passed: the directories of the tests that have not finished, by the directory of their
+/// runner and source, and those with a failure.
+#[derive(Default)]
+struct Pruner {
+    remaining: std::collections::HashMap<PathBuf, usize>,
+    failed: std::collections::HashSet<PathBuf>,
+}
+
+impl Pruner {
+    fn add(&mut self, runner_dir: &Path) {
+        *self.remaining.entry(runner_dir.to_path_buf()).or_insert(0) += 1;
+    }
+
+    /// A test finished: remove its directory if it passed, and the directory of its runner and
+    /// source if that was the last test there and none failed.
+    fn finished(&mut self, runner_dir: &Path, task_dir: Option<&Path>, passed: bool) {
+        if passed {
+            if let Some(task_dir) = task_dir {
+                remove_dir_or_warn(task_dir);
+            }
+        } else {
+            self.failed.insert(runner_dir.to_path_buf());
+        }
+        if let Some(n) = self.remaining.get_mut(runner_dir) {
+            *n -= 1;
+            if *n == 0 && !self.failed.contains(runner_dir) {
+                remove_dir_or_warn(runner_dir);
+            }
+        }
+    }
+}
+
+fn remove_dir_or_warn(dir: &Path) {
+    if let Err(e) = fs::remove_dir_all(dir) {
+        eprintln!("Warning: Failed to remove {}: {}", dir.display(), e);
+    }
 }
 
 #[derive(Serialize, Clone, Debug)]
@@ -729,6 +775,7 @@ async fn run_tests(
     let verbose = parsed.verbose;
 
     let (send2, mut recv2) = tokio::sync::mpsc::channel(100);
+    let mut pruner = Pruner::default();
     for p in setup_infos {
         println!(
             "Ready to run tests: runner name={}, source={}",
@@ -752,6 +799,7 @@ async fn run_tests(
             let runner_command = p.run_command.clone();
             let source = p.source.clone();
             let runner_dir = p.runner_dir.clone();
+            pruner.add(&runner_dir);
             let runner = p.runner.clone();
             let send2 = send2.clone();
             let option_set = p.option_set.clone();
@@ -773,6 +821,8 @@ async fn run_tests(
                     input_name: input.name.clone(),
                     output: None,
                     failure_case: input.failure_case,
+                    runner_dir: runner_dir.clone(),
+                    task_dir: None,
                 };
                 let mut result_info2 = result_info.clone();
 
@@ -799,6 +849,7 @@ async fn run_tests(
                         ))
                     };
                     fs::create_dir_all(&task_dir)?;
+                    result_info2.task_dir = Some(task_dir.clone());
                     let replaced_run_command: Vec<String> = runner_command
                         .iter()
                         .map(|s| s.replace("$WORK_DIR", &current_dir))
@@ -891,6 +942,9 @@ async fn run_tests(
                     e
                 );
                 println!("----------------------------------------");
+                if parsed.prune_passed {
+                    pruner.finished(&result.runner_dir, None, false);
+                }
                 test_results.push(TestCaseResult {
                     runner: result.runner,
                     option_set: result.option_set,
@@ -977,6 +1031,9 @@ async fn run_tests(
             status_interpretation: message.to_string(),
             error_message: None,
         });
+        if parsed.prune_passed {
+            pruner.finished(&result.runner_dir, result.task_dir.as_deref(), is_passed);
+        }
     }
 
     futures::future::try_join_all(test_handles).await?;
