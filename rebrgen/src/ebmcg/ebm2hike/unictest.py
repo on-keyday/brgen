@@ -3,8 +3,9 @@
 #
 # The generated Hike code carries its own ebmDecoder/ebmEncoder prelude and
 # imports nothing, so the harness below is a second file in the same package.
-# Hike has no argv of its own yet, so the input and output paths are baked into
-# the harness as string literals rather than read from the command line.
+# Hike has no argv of its own yet, so the harness reads and writes files of fixed
+# names in its working directory. That way the program does not depend on the
+# input, and one build serves all the inputs of a format.
 import json
 import os
 import pathlib as pl
@@ -12,7 +13,11 @@ import shutil
 import subprocess
 import sys
 
+import unictest_compile
 import unictest_report
+
+INPUT_NAME = "hike_input.bin"
+OUTPUT_NAME = "hike_output.bin"
 
 HARNESS_TEMPLATE = """package main
 
@@ -114,33 +119,34 @@ def main():
 
     hikec = find_hikec()
 
-    # hikec compiles every .hike in the directory as one package, so the
-    # project directory holds exactly the generated code plus the harness.
-    proj_dir = pl.Path("hike_proj")
-    if proj_dir.exists():
-        shutil.rmtree(proj_dir)
-    os.makedirs(proj_dir)
-    shutil.copy2(TEST_TARGET_FILE, proj_dir / "generated.hike")
-
-    harness = HARNESS_TEMPLATE.format(
-        input_path=pl.Path(INPUT_FILE).resolve().as_posix(),
-        output_path=pl.Path(OUTPUT_FILE).resolve().as_posix(),
-        # ebm2hike lengthens the names that hikec would take for a type parameter
-        format_name=TEST_TARGET_FORMAT + ("Type" if len(TEST_TARGET_FORMAT) <= 2 else ""),
-    )
-    (proj_dir / "main.hike").write_text(harness, encoding="utf-8")
-
     executable_name = "test_runner.exe" if os.name == "nt" else "test_runner"
-    print("\nBuilding Hike project...")
-    result = subprocess.run(
-        [hikec, "build", "-o", executable_name, "generated.hike", "main.hike"],
-        cwd=proj_dir,
-        capture_output=True,
-        text=True,
-    )
+
+    def compile_project(proj_dir: pl.Path) -> subprocess.CompletedProcess:
+        # hikec compiles every .hike in the directory as one package, so the
+        # project directory holds exactly the generated code plus the harness.
+        shutil.copy2(TEST_TARGET_FILE, proj_dir / "generated.hike")
+        harness = HARNESS_TEMPLATE.format(
+            input_path=INPUT_NAME,
+            output_path=OUTPUT_NAME,
+            # ebm2hike lengthens the names that hikec would take for a type parameter
+            format_name=TEST_TARGET_FORMAT + ("Type" if len(TEST_TARGET_FORMAT) <= 2 else ""),
+        )
+        (proj_dir / "main.hike").write_text(harness, encoding="utf-8")
+        print("\nBuilding Hike project...")
+        return subprocess.run(
+            [hikec, "build", "-o", executable_name, "generated.hike", "main.hike"],
+            cwd=proj_dir,
+            capture_output=True,
+            text=True,
+        )
+
+    # A build of a large format takes minutes, so the inputs of a format share it.
+    target = pl.Path(TEST_TARGET_FILE).resolve()
+    proj_dir = target.parent / f"{target.stem}_{TEST_TARGET_FORMAT}_hike"
+    result = unictest_compile.compile_once(proj_dir, compile_project)
     # hikec panics rather than exiting non-zero on some semantic errors, so the
     # produced binary is what decides whether the build worked.
-    executable_path = (proj_dir / executable_name).resolve()
+    executable_path = proj_dir / executable_name
     if result.returncode != 0 or not executable_path.exists():
         print("Hike compilation failed!")
         if result.stdout:
@@ -168,7 +174,14 @@ def main():
     )
 
     print(f"\nRunning compiled test: {executable_path.as_posix()}")
-    proc = subprocess.run([executable_path.as_posix()], capture_output=True, text=True)
+    work_dir = pl.Path("hike_run")
+    if work_dir.exists():
+        shutil.rmtree(work_dir)
+    os.makedirs(work_dir)
+    shutil.copy2(INPUT_FILE, work_dir / INPUT_NAME)
+    proc = subprocess.run([executable_path.as_posix()], cwd=work_dir, capture_output=True, text=True)
+    if (work_dir / OUTPUT_NAME).exists():
+        shutil.copy2(work_dir / OUTPUT_NAME, OUTPUT_FILE)
 
     if proc.stdout:
         print("--- stdout ---")
