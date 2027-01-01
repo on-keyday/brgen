@@ -358,6 +358,10 @@ namespace brgen::middle {
         void set_struct_bit_alignment(ast::StructType* t) {
             analyze_forward_bit_alignment_and_size(t);
             analyze_backward_size_and_follow(t);
+            // what its own decode and encode read and write is not the sum of the fields
+            if (auto fmt = ast::as<ast::Format>(t->base.lock()); fmt && (!fmt->decode_fn.expired() || !fmt->encode_fn.expired())) {
+                t->bit_size = std::nullopt;
+            }
         }
 
         void set_struct_union_bit_alignment(ast::StructUnionType* u) {

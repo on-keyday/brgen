@@ -751,5 +751,47 @@
         "tool": "ebmgen",
         "message": "type Nowhere is not defined",
         "line": 3
+    },
+    {
+        "name": "tail_own_codec_array",
+        "source": "cases/tail_own_codec_array.bgn",
+        "tool": "ebmgen",
+        "message": "where `[..]` ends is not known"
+    },
+    {
+        "name": "tail_own_codec_decode_only",
+        "source": "cases/tail_own_codec_decode_only.bgn",
+        "tool": "ebmgen",
+        "message": "where `[..]` ends is not known"
+    },
+    {
+        "name": "tail_own_codec_encode_only",
+        "source": "cases/tail_own_codec_encode_only.bgn",
+        "tool": "ebmgen",
+        "message": "where `[..]` ends is not known"
+    },
+    {
+        "name": "tail_own_codec_field",
+        "source": "cases/tail_own_codec_field.bgn",
+        "tool": "ebmgen",
+        "message": "where `[..]` ends is not known"
+    },
+    {
+        "name": "tail_own_codec_generic",
+        "source": "cases/tail_own_codec_generic.bgn",
+        "tool": "ebmgen",
+        "message": "where `[..]` ends is not known"
+    },
+    {
+        "name": "tail_own_codec_in_branch",
+        "source": "cases/tail_own_codec_in_branch.bgn",
+        "tool": "ebmgen",
+        "message": "where `[..]` ends is not known"
+    },
+    {
+        "name": "tail_own_codec_in_format",
+        "source": "cases/tail_own_codec_in_format.bgn",
+        "tool": "ebmgen",
+        "message": "where `[..]` ends is not known"
     }
 ]

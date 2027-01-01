@@ -1,0 +1,17 @@
+# The format V reads and writes with functions of its own: how long it is, is not known.
+format V:
+    n :u8
+    m :u8
+    fn decode():
+        n = input.get(u8)
+        if n == 1:
+            m = input.get(u8)
+    fn encode():
+        output.put(n)
+        if n == 1:
+            output.put(m)
+
+format A:
+    k :u8
+    data :[..]u8
+    v :[2]V

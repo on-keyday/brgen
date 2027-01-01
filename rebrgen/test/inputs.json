@@ -19096,5 +19096,101 @@
         "source": "$WORK_DIR/src/test/empty_branches.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "own_codec_tail_behindmethod_0",
+        "binary": "$WORK_DIR/test/binary_data/own_codec_tail/behindmethod_0.dat",
+        "format_name": "BehindMethod",
+        "source": "$WORK_DIR/src/test/own_codec_tail.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "own_codec_tail_behindmethod_1",
+        "binary": "$WORK_DIR/test/binary_data/own_codec_tail/behindmethod_1.dat",
+        "format_name": "BehindMethod",
+        "source": "$WORK_DIR/src/test/own_codec_tail.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "own_codec_tail_behindmethod_2",
+        "binary": "$WORK_DIR/test/binary_data/own_codec_tail/behindmethod_2.dat",
+        "format_name": "BehindMethod",
+        "source": "$WORK_DIR/src/test/own_codec_tail.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "own_codec_tail_behindmethod_3",
+        "binary": "$WORK_DIR/test/binary_data/own_codec_tail/behindmethod_3.dat",
+        "format_name": "BehindMethod",
+        "source": "$WORK_DIR/src/test/own_codec_tail.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "own_codec_tail_beforearray_0",
+        "binary": "$WORK_DIR/test/binary_data/own_codec_tail/beforearray_0.dat",
+        "format_name": "BeforeArray",
+        "source": "$WORK_DIR/src/test/own_codec_tail.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "own_codec_tail_beforearray_1",
+        "binary": "$WORK_DIR/test/binary_data/own_codec_tail/beforearray_1.dat",
+        "format_name": "BeforeArray",
+        "source": "$WORK_DIR/src/test/own_codec_tail.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "own_codec_tail_beforearray_2",
+        "binary": "$WORK_DIR/test/binary_data/own_codec_tail/beforearray_2.dat",
+        "format_name": "BeforeArray",
+        "source": "$WORK_DIR/src/test/own_codec_tail.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "own_codec_tail_beforearray_3",
+        "binary": "$WORK_DIR/test/binary_data/own_codec_tail/beforearray_3.dat",
+        "format_name": "BeforeArray",
+        "source": "$WORK_DIR/src/test/own_codec_tail.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "own_codec_tail_insideknownlength_0",
+        "binary": "$WORK_DIR/test/binary_data/own_codec_tail/insideknownlength_0.dat",
+        "format_name": "InsideKnownLength",
+        "source": "$WORK_DIR/src/test/own_codec_tail.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "own_codec_tail_insideknownlength_1",
+        "binary": "$WORK_DIR/test/binary_data/own_codec_tail/insideknownlength_1.dat",
+        "format_name": "InsideKnownLength",
+        "source": "$WORK_DIR/src/test/own_codec_tail.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "own_codec_tail_insideknownlength_2",
+        "binary": "$WORK_DIR/test/binary_data/own_codec_tail/insideknownlength_2.dat",
+        "format_name": "InsideKnownLength",
+        "source": "$WORK_DIR/src/test/own_codec_tail.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "own_codec_tail_insideknownlength_3",
+        "binary": "$WORK_DIR/test/binary_data/own_codec_tail/insideknownlength_3.dat",
+        "format_name": "InsideKnownLength",
+        "source": "$WORK_DIR/src/test/own_codec_tail.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]
