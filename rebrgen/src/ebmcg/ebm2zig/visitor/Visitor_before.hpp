@@ -26,6 +26,8 @@ bool function_can_fail = false;
 // the kind of the function being emitted (valid while in_function)
 ebm::FunctionKind current_function_kind = ebm::FunctionKind::NORMAL;
 bool use_read_list_helper = false;
+// an encode writes a range of a known length: the file needs BrgenRangeWriter
+bool use_range_writer = false;
 // some data is found by its offset: the file needs BrgenWholeInput
 bool use_range_reader = false;
 // the reader parameter of the decode being emitted ("" in another function): a check of ebmgen that finds

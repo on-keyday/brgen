@@ -1426,8 +1426,7 @@ DEFINE_VISITOR(entry_before) {
     };
     config.sub_byte_range_wrapper = [&](Context_Statement_SUB_BYTE_RANGE& sctx, std::string io_, std::string parent_io_, Result length_str, Result do_io, bool track_offset) -> expected<Result> {
         CodeWriter w;
-        // Use page_allocator as fallback when allocator param is not available (encode functions)
-        auto alloc_name = (sctx.sub_byte_range.stream_type == ebm::StreamType::INPUT) ? "allocator" : "std.heap.page_allocator";
+        auto alloc_name = "allocator";
         if (sctx.sub_byte_range.stream_type == ebm::StreamType::INPUT) {
             w.writeln("{");
             {
@@ -1454,16 +1453,15 @@ DEFINE_VISITOR(entry_before) {
             w.writeln("{");
             {
                 auto scope = w.indent_scope();
+                // written on to the parent as it comes: a buffer of the range would be an allocation
+                // (encode has no allocator) for each range of each encode
+                sctx.config().use_range_writer = true;
                 w.writeln("const sub_len = @as(usize, @intCast(", length_str.to_writer(), "));");
-                w.writeln("const sub_buf = try ", alloc_name, ".alloc(u8, sub_len);");
-                w.writeln("defer ", alloc_name, ".free(sub_buf);");
-                w.writeln("var sub_stream = std.io.fixedBufferStream(sub_buf);");
-                w.writeln("var ", io_, " = sub_stream.writer();");
+                w.writeln("var sub_range = BrgenRangeWriter{ .parent = ", parent_io_, ".any(), .left = sub_len };");
+                w.writeln("var ", io_, " = sub_range.writer();");
                 w.writeln("_ = &", io_, ";");
                 w.write(do_io.to_writer());
-                // the rest of sub_buf is undefined
-                w.writeln("if (sub_stream.pos != sub_len) return error.LengthMismatch;");
-                w.writeln("try ", parent_io_, ".writeAll(sub_buf);");
+                w.writeln("if (sub_range.left != 0) return error.LengthMismatch;");
             }
             w.writeln("}");
         }

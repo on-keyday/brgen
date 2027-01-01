@@ -243,6 +243,26 @@ fn brgen_reader_as(parent: anytype, stream: *std.io.FixedBufferStream([]const u8
 
 )");
     }
+    if (ctx.config().use_range_writer) {
+        w.write_unformatted(R"(// The writer of a range of a known length: the bytes go on to `parent`, more than the length
+// is error.NoSpaceLeft, and `left` is what is still to be written. Its type does not depend on the
+// parent, so a format that holds itself is not a new type at each level.
+const BrgenRangeWriter = struct {
+    parent: std.io.AnyWriter,
+    left: usize,
+    fn write(self: *BrgenRangeWriter, bytes: []const u8) anyerror!usize {
+        if (bytes.len > self.left) return error.NoSpaceLeft;
+        const n = try self.parent.write(bytes);
+        self.left -= n;
+        return n;
+    }
+    pub fn writer(self: *BrgenRangeWriter) std.io.GenericWriter(*BrgenRangeWriter, anyerror, write) {
+        return .{ .context = self };
+    }
+};
+
+)");
+    }
     if (ctx.config().use_read_list_helper) {
         // Grows with what was really read: a length far beyond the input ends in
         // error.EndOfStream, not in an allocation of that size.
