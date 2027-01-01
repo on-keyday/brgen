@@ -9,6 +9,92 @@
 #include "ebmcodegen/stub/value_lifetime.hpp"
 
 namespace ebm2cpp {
+    inline bool is_cpp_keyword(const std::string& name) {
+        static const std::unordered_set<std::string> keywords = {
+            "NULL",  // a macro
+            "alignas", "alignof", "and", "and_eq", "asm", "auto",
+            "bitand", "bitor", "bool", "break",
+            "case", "catch", "char", "char8_t", "char16_t", "char32_t", "class",
+            "co_await", "co_return", "co_yield", "compl", "concept", "const",
+            "consteval", "constexpr", "constinit", "const_cast", "continue",
+            "decltype", "default", "delete", "do", "double", "dynamic_cast",
+            "else", "enum", "explicit", "export", "extern",
+            "false", "float", "for", "friend",
+            "goto",
+            "if", "inline", "int",
+            "long",
+            "mutable",
+            "namespace", "new", "noexcept", "not", "not_eq", "nullptr",
+            "operator", "or", "or_eq",
+            "private", "protected", "public",
+            "register", "reinterpret_cast", "requires", "return",
+            "short", "signed", "sizeof", "static", "static_assert", "static_cast",
+            "struct", "switch",
+            "template", "this", "thread_local", "throw", "true", "try", "typedef",
+            "typeid", "typename",
+            "union", "unsigned", "using",
+            "virtual", "void", "volatile",
+            "wchar_t", "while",
+            "xor", "xor_eq",
+        };
+        return keywords.contains(name);
+    }
+
+    // The namespace of a file that names none.
+    constexpr std::string_view default_namespace = "";
+
+    // What keeps name from being written after `namespace`, or nothing.
+    inline std::optional<std::string> namespace_problem(std::string_view name) {
+        for (std::size_t at = 0;;) {
+            const auto end = name.find("::", at);
+            const auto part = std::string(name.substr(at, end == name.npos ? name.npos : end - at));
+            auto letter = [](char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_'; };
+            auto digit = [](char c) { return c >= '0' && c <= '9'; };
+            if (part.empty() || !letter(part[0]) || !std::ranges::all_of(part, [&](char c) { return letter(c) || digit(c); })) {
+                return std::format("`{}` is not an identifier", part);
+            }
+            if (is_cpp_keyword(part)) {
+                return std::format("`{}` is a keyword", part);
+            }
+            if (part == "std") {
+                return "the generated code would not find the standard library";
+            }
+            if (end == name.npos) {
+                return std::nullopt;
+            }
+            at = end + 2;
+        }
+    }
+
+    // The namespace of the types and functions of the file, or "" for the global one:
+    // --namespace (--no-namespace), config.cpp.namespace of the .bgn, or the default.
+    ebmgen::expected<std::string> output_namespace(auto&& ctx) {
+        constexpr auto key = "config.cpp.namespace";
+        const std::string_view flag = ctx.flags().namespace_name;
+        if (ctx.flags().no_namespace) {
+            if (!flag.empty()) {
+                return ebmgen::unexpect_error("--namespace {} and --no-namespace cannot be used together", flag);
+            }
+            return "";
+        }
+        std::string name(flag);
+        std::string_view from = "--namespace";
+        if (name.empty()) {
+            MAYBE(metadata, ebmcodegen::util::get_global_metadata(ctx));
+            auto found = metadata.get_first(key);
+            if (!found) {
+                return std::string(default_namespace);
+            }
+            MAYBE(value, found->get_string(ctx, 0));
+            name = value;
+            from = key;
+        }
+        if (auto problem = namespace_problem(name)) {
+            return ebmgen::unexpect_error("{} \"{}\": {}", from, name, *problem);
+        }
+        return name;
+    }
+
     const ebmcodegen::util::ValueLifetimes& value_lifetimes(auto&& ctx) {
         auto& lifetimes = ctx.config().value_lifetimes;
         if (!lifetimes) {
@@ -23,9 +109,8 @@ namespace ebm2cpp {
         return stmt && stmt->body.kind == ebm::StatementKind::RETURN;
     }
 
-    // bgn_copy for each struct that has, at any depth, a field in a std::shared_ptr
-    ebmgen::expected<void> write_copy_functions(auto&& ctx, auto& w) {
-        w.write_unformatted(R"(#ifndef BRGEN_COPY_HELPERS
+    // the part of bgn_copy that is the same for all files: in the global namespace, once in a program
+    constexpr auto copy_helpers = R"(#ifndef BRGEN_COPY_HELPERS
 #define BRGEN_COPY_HELPERS
 // a copy of v, and of what a std::shared_ptr in it holds
 template <class T>
@@ -70,7 +155,10 @@ std::variant<T...> bgn_copy(const std::variant<T...>& v) {
     return std::visit([](const auto& e) { return std::variant<T...>(bgn_copy(e)); }, v);
 }
 #endif
-)");
+)";
+
+    // bgn_copy for each struct that has, at any depth, a field in a std::shared_ptr
+    ebmgen::expected<void> write_copy_functions(auto&& ctx, auto& w) {
         ebmcodegen::util::CodeWriter declarations;
         ebmcodegen::util::CodeWriter definitions;
         std::unordered_set<std::uint64_t> seen;

@@ -793,5 +793,17 @@
         "source": "cases/tail_own_codec_in_format.bgn",
         "tool": "ebmgen",
         "message": "where `[..]` ends is not known"
+    },
+    {
+        "name": "cpp_namespace_keyword",
+        "source": "cases/cpp_namespace_keyword.bgn",
+        "tool": "ebm2cpp",
+        "message": "config.cpp.namespace \"a::union\": `union` is a keyword"
+    },
+    {
+        "name": "cpp_namespace_name",
+        "source": "cases/cpp_namespace_name.bgn",
+        "tool": "ebm2cpp",
+        "message": "config.cpp.namespace \"a:b\": `a:b` is not an identifier"
     }
 ]

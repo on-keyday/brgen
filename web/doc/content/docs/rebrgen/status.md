@@ -43,7 +43,7 @@ https://on-keyday.github.io/brgen/unictest-results/
 | `ebm2z3`       | Z3 SMT ソルバー                                                             |
 | `ebm2lua`      | Lua 5.3 以降 (LuaJIT と Lua 5.1 は対象外)。`[n]u8` は Lua の文字列         |
 | `ebm2php`      | PHP 8.1 以降。`[n]u8` は PHP の文字列。enum は backed enum                  |
-| `ebm2cpp`      | C++                                                                         |
+| `ebm2cpp`      | C++20 の header ([使い方]({{< relref "cpp_output" >}})) |
 | `ebm2csharp`   | C#                                                                          |
 | `ebm2java`     | Java                                                                        |
 | `ebm2scala`    | Scala                                                                       |

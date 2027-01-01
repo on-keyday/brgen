@@ -213,7 +213,8 @@ class Cpp(Language):
 
     def build(self, ebm, dir, formats):
         header = dir / "generated.hpp"
-        self.generate(ebm, header)
+        # a .bgn may have a config.cpp.namespace of its own
+        self.generate(ebm, header, [*self.flags, "--namespace=generated"])
         text = header.read_text()
         dumps = []
         for m in re.finditer(r"^struct (\w+) \{\n(.*?)^\};", text, re.M | re.S):
@@ -222,11 +223,12 @@ class Cpp(Language):
                 f'    cross::member("{n}", {str(bool(re.fullmatch(r"tmp[0-9]+", n))).lower()}, v.{n}, out);\n' for n in members
             )
             dumps.append((m[1], body))
-        main = ['#include "generated.hpp"\n']
+        # dump_members is in the namespace of the types: the driver finds it by its argument
+        main = ['#include "generated.hpp"\nnamespace generated {\n']
         main += [f"void dump_members(const {n}& v, std::string& out);\n" for n, _ in dumps]
         main += [f"void dump_members(const {n}& v, std::string& out) {{\n{b}}}\n" for n, b in dumps]
-        main.append("static cross::Run find(const std::string& name) {\n")
-        main += [f'    if (name == "{f}") {{\n        return cross::run<{f}>;\n    }}\n' for f in formats]
+        main.append("}  // namespace generated\nstatic cross::Run find(const std::string& name) {\n")
+        main += [f'    if (name == "{f}") {{\n        return cross::run<generated::{f}>;\n    }}\n' for f in formats]
         main.append("    std::abort();\n}\nint main(int argc, char** argv) {\n    return cross::main(argc, argv, find);\n}\n")
         (dir / "main.cpp").write_text("".join(main))
         exe = dir / f"driver_cpp{EXE}"

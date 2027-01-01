@@ -986,6 +986,7 @@ DEFINE_VISITOR(entry_before) {
     config.program_decl_custom = [](Context_Statement_PROGRAM_DECL& ctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         rename_main_function(ctx);
+        MAYBE(name_space, ebm2cpp::output_namespace(ctx));
         CodeWriter w;
 
         // Phase 0: Header prologue
@@ -1071,6 +1072,21 @@ inline float brgen_to_f16(double value) {
             w.writeln("");
         }
 
+        const auto& copies = ctx.config().value_copies;
+        const bool has_copies = copies && (!copies->values.empty() || !copies->parameters.empty());
+        if (!name_space.empty()) {
+            // what all the generated files of a program share is before it
+            if (has_copies) {
+                w.write_unformatted(ebm2cpp::copy_helpers);
+            }
+            w.writeln("namespace ", name_space, " {");
+            if (has_copies) {
+                // the bgn_copy of a struct of this file would hide them
+                w.writeln("using ::bgn_copy;");
+            }
+            w.writeln("");
+        }
+
         // Phase 1: Enum definitions + top-level constants + struct forward declarations
         for (const auto& stmt : ctx.module().module().statements) {
             auto enum_decl = stmt.body.enum_decl();
@@ -1126,7 +1142,10 @@ inline float brgen_to_f16(double value) {
         }
         w.writeln("");
 
-        if (auto& copies = ctx.config().value_copies; copies && (!copies->values.empty() || !copies->parameters.empty())) {
+        if (has_copies) {
+            if (name_space.empty()) {
+                w.write_unformatted(ebm2cpp::copy_helpers);
+            }
             MAYBE_VOID(copy_functions, ebm2cpp::write_copy_functions(ctx, w));
         }
 
@@ -1146,6 +1165,9 @@ inline float brgen_to_f16(double value) {
         }
 
         ctx.config().output_phase = OutputPhase::Normal;
+        if (!name_space.empty()) {
+            w.writeln("}  // namespace ", name_space);
+        }
         return w;
     };
 

@@ -22,6 +22,8 @@ MAIN_HEAD = f"""
 #include <cstdint>
 
 #include "{GENERATED_H_NAME}"
+// --namespace of unictest_runner.json: a .bgn may have a config.cpp.namespace of its own
+using namespace unictest::generated;
 #if __has_include("accessor.inc")
 #include "accessor.inc"
 #endif

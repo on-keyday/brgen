@@ -36,6 +36,7 @@ EBM (Extended Binary Module) はグラフベースの中間表現 (IR) で、ス
 | [EBM API Reference]({{< relref "ebm_api" >}}) | EBM Magic Access Path リファレンス |
 | [ebmcodegen 内部アーキテクチャ]({{< relref "ebmcodegen_internals" >}}) | ebmcodegen のソースコード構造と生成メカニズム |
 | [C の出力を使う]({{< relref "c_output" >}}) | ebm2c が書く code の使い方 |
+| [C++ の出力を使う]({{< relref "cpp_output" >}}) | namespace、失敗の種類、`BRGEN_ERROR_DETAIL` |
 | [Elixir の出力を使う]({{< relref "elixir_output" >}}) | ebm2elixir が書く code の使い方 |
 | [OCaml の出力を使う]({{< relref "ocaml_output" >}}) | ebm2ocaml が書く code の使い方 |
 | [Nim の出力を使う]({{< relref "nim_output" >}}) | ebm2nim が書く code の使い方 |

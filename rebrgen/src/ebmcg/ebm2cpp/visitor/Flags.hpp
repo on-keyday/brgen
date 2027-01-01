@@ -27,3 +27,5 @@
 
 FILE_EXTENSIONS(".cpp");
 WEB_UI_NAME("cpp4");
+DEFINE_STRING_FLAG(namespace_name, "", "namespace", "Namespace of the generated code, such as a::b (default: none, or config.cpp.namespace of the .bgn)", "NAME");
+DEFINE_BOOL_FLAG(no_namespace, false, "no-namespace", "Write the code in the global namespace, also when the .bgn has config.cpp.namespace");

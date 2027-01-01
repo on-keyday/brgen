@@ -1,0 +1,4 @@
+config.cpp.namespace = "a:b"
+
+format A:
+    a :u8
