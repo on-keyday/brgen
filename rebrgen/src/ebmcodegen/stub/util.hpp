@@ -582,6 +582,24 @@ namespace ebmcodegen::util {
         return join(joint, layer_strs);
     }
 
+    // The same for the text of an error: a name that the language does not take is the one of the .bgn
+    ebmgen::expected<std::string> get_source_layer_str(auto&& ctx, ebm::StatementRef stmt) {
+        auto& module_ = get_visitor(ctx).module_;
+        MAYBE(layers, get_identifier_layer(ctx, stmt));
+        std::vector<std::string> names;
+        for (auto& [kind, name] : layers) {
+            names.push_back(name);
+            for (const auto& [id, source] : ctx.config().names_of_source) {
+                auto ident = module_.get_identifier(ebm::IdentifierRef{id});
+                if (ident && ident->body.data == name) {
+                    names.back() = source;
+                    break;
+                }
+            }
+        }
+        return join("::", names);
+    }
+
     // The path that names an error (ADR 0074): the names as written in the .bgn, not those of the
     // language. A field is `Format.field`, a field in a union case is named as a field of the
     // format that holds the union (the holder has no name in the .bgn), a bit group is

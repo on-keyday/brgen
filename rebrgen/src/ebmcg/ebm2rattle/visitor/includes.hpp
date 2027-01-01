@@ -15,7 +15,7 @@ namespace ebm2rattle {
     // The name of a field in an error: its path from the format, or the name of the stream.
     std::string field_path(auto&& ctx, ebm::WeakStatementRef field, const std::string& io_name) {
         if (!is_nil(field)) {
-            if (auto path = get_identifier_layer_str(ctx, from_weak(field)); path && !path->empty()) {
+            if (auto path = get_source_layer_str(ctx, from_weak(field)); path && !path->empty()) {
                 return std::move(*path);
             }
         }

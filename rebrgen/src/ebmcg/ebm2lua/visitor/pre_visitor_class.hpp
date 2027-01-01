@@ -45,7 +45,7 @@ DEFINE_VISITOR(pre_visitor) {
         }
     });
     modify_keyword_identifier(
-        ctx.ebm, std::unordered_set<std::string_view>{
+        ctx, std::unordered_set<std::string_view>{
                      "and", "break", "do", "else", "elseif", "end", "false", "for", "function", "goto", "if",
                      "in", "local", "nil", "not", "or", "repeat", "return", "then", "true", "until", "while",
                  },

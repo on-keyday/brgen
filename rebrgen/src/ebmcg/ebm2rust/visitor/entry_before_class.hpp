@@ -1420,7 +1420,7 @@ DEFINE_VISITOR(entry_before) {
         // io error location (bm2rust get_belong_type analogue): the field being read.
         std::string err_loc;
         if (!is_nil(ctx.read_data.field)) {
-            if (auto ls = get_identifier_layer_str(ctx, from_weak(ctx.read_data.field))) {
+            if (auto ls = get_source_layer_str(ctx, from_weak(ctx.read_data.field))) {
                 err_loc = std::move(*ls);
             }
         }
@@ -1762,12 +1762,13 @@ fn brgen_to_f16(value: f64) -> f32 {
         w.write(std::move(result));
         return Result(std::move(w));
     };
-    config.length_mismatch_wrapper = [](Context_Statement_LENGTH_CHECK& lctx, Result target, Result expected_len, std::string layer_str) -> expected<Result> {
+    config.length_mismatch_wrapper = [](Context_Statement_LENGTH_CHECK& lctx, Result target, Result expected_len, std::string) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         CodeWriter w;
         // The write of the array (or its loop) after this uses the same length.
         MAYBE_VOID(sub_checks, ebm2rust::write_unsigned_sub_checks(lctx, w, lctx.length_check.expected_length));
         w.writeln("if ", target.to_writer(), " != ", expected_len.to_writer(), " as usize {");
+        MAYBE(layer_str, get_source_layer_str(lctx, from_weak(lctx.length_check.related_field)));
         w.indent_writeln("return Err(Error::ArrayLengthMismatch(\"", layer_str, "\", ", expected_len.to_writer(), " as usize, ", target.to_writer(), "));");
         w.writeln("}");
         return w;
@@ -1781,7 +1782,7 @@ fn brgen_to_f16(value: f64) -> f32 {
         // io error location (bm2rust get_belong_type analogue): the field being written.
         std::string err_loc;
         if (!is_nil(ctx.write_data.field)) {
-            if (auto ls = get_identifier_layer_str(ctx, from_weak(ctx.write_data.field))) {
+            if (auto ls = get_source_layer_str(ctx, from_weak(ctx.write_data.field))) {
                 err_loc = std::move(*ls);
             }
         }
