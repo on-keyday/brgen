@@ -74,6 +74,8 @@ namespace brgen::nast::bind {
             // field の引数で input = input.subrange(len) と長さを確立している。
             // 呼び先の remain (dec 側) はその場で満たされて伝播しない。
             bool discharge_remain = false;
+            // `input = data`。呼び先は自分だけの入力を持つので、入力への要求は伝播しない。
+            bool own_input = false;
         };
 
         struct Local {
@@ -149,9 +151,15 @@ namespace brgen::nast::bind {
             // input = input.subrange(len) の形で長さを確立したストリームを渡して
             // いるか。渡していれば呼び先の remain はここで満たされる。
             bool rebinds_input_with_length(Node<Arguments> args) {
+                auto stream = rebound_input(args).as_any<StreamType>();
+                return stream && stream.ref(a)->length;
+            }
+
+            // `input = e` の e の型。無ければ空。
+            Node<Type> rebound_input(Node<Arguments> args) {
                 auto d = args.ref(a);
                 if (!d) {
-                    return false;
+                    return nullref;
                 }
                 for (auto& arg : d->arguments) {
                     auto na = arg.as_any<NamedArgument>();
@@ -163,13 +171,9 @@ namespace brgen::nast::bind {
                     if (!sp || sp.ref(a)->kind != SpecialLiteralKind::input_) {
                         continue;
                     }
-                    if (auto stream = typer.type_of_expr(nd->value).as_any<StreamType>()) {
-                        if (stream.ref(a)->length) {
-                            return true;
-                        }
-                    }
+                    return typer.type_of_expr(nd->value);
                 }
-                return false;
+                return nullref;
             }
 
             void member_access(Node<MemberAccess> ma) {
@@ -310,7 +314,8 @@ namespace brgen::nast::bind {
                             out.enc.offset = true;  // 書く側も位置から padding を決める
                         }
                         if (auto fmt = format_of_type(d->type)) {
-                            out.edges.push_back({fmt.id(), EdgeKind::field, rebinds_input_with_length(d->arguments)});
+                            auto input = rebound_input(d->arguments);
+                            out.edges.push_back({fmt.id(), EdgeKind::field, rebinds_input_with_length(d->arguments), input && !input.as_any<StreamType>()});
                         }
                     }
                     return true;
@@ -370,9 +375,11 @@ namespace brgen::nast::bind {
                         case EdgeKind::field:
                             // 子 format の decode の都合は親の decode に、
                             // 子の encode の都合 (custom encode fn 由来) は親の encode に。
-                            changed = merge_caps(local.dec, dep.dec, e.discharge_remain) || changed;
+                            if (!e.own_input) {
+                                changed = merge_caps(local.dec, dep.dec, e.discharge_remain) || changed;
+                                changed = merge_caps(local.enc, dep.enc, false) || changed;
+                            }
                             changed = merge_state(local.dec, dep.dec) || changed;
-                            changed = merge_caps(local.enc, dep.enc, false) || changed;
                             changed = merge_state(local.enc, dep.enc) || changed;
                             break;
                         case EdgeKind::inline_read:

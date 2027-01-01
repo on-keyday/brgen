@@ -14,9 +14,11 @@
 //           x の位置では何も書かない。大きさを数えるだけの時は object を変えず、n と data.length を
 //           x の大きさに読み替える。
 //
+// x の中の input.offset と input.align は、data の先頭を 0 として数える。
+//
 // 意味は ebmgen (convert/statement.cpp の plan_from_bytes) と同じ。書けない形は error で、次は ebmgen が
 // 通しても断る (encode で x を前に出して書くと、意味が変わるか、決まっていない):
-//   x が state 変数か input.offset を使う、x が間で定義した変数を使う、間で return する、
+//   x が state 変数を使う、x の型や引数に input.offset を直に書く (どちらの入力の位置かが未決)、x の中で offset の付いた部分範囲を読む (どの入力の先頭から数えるかが未決)、x が間で定義した変数を使う、間で return する、
 //   format の fn が n か data を使う (大きさを数える時は値が無い)。
 
 namespace brgen::nast::lowering {

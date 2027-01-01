@@ -10,5 +10,10 @@
     ["Aligned", "0200000009", {"a": 2, "e": 9}],
     ["Aligned", "0103000009", {"a": 1, "b": 3, "e": 9}],
     ["InBits", null, "statement that reads or writes before the group closes"],
-    ["InValue", null, "input.offset in the value of a field"]
+    ["InValue", null, "input.offset in the value of a field"],
+    ["OfBytes", "090601000200a1a209", {"head": 9, "n": 6, "data": "01000200a1a2", "x": [{"a": 1, "pad": "00", "copy": ""}, {"a": 2, "pad": "00", "copy": "a1a2"}], "pad": "", "tail": {"end": 9}}],
+    ["OfBytes", "090601000200a1a208", null],
+    ["OfBytes", "090501000200a10008", null],
+    ["Deep", "06070a0b0c0d0508", {"len": 6, "w": {"data": "070a0b0c0d05", "x": {"a": 7, "data": "0a0b0c0d05", "x": {"a": "0a0b0c0d", "b": 5}}}, "end": 8}],
+    ["Deep", "06070a0b0c0d0608", null]
 ]

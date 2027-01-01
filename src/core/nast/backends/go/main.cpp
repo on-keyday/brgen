@@ -2159,11 +2159,11 @@ namespace {
         std::string position() const {
             switch (mode) {
                 case Mode::slice:
-                    return base.empty() ? "" : base + " + *off";
+                    return base.empty() ? "" : base == "0" ? "*off" : base + " + *off";
                 case Mode::reader:
                     return pos.empty() ? "" : "*" + pos;
                 case Mode::append:
-                    return base.empty() ? "" : base + " + len(out)";
+                    return base.empty() ? "" : base == "0" ? "len(out)" : base + " + len(out)";
                 case Mode::count:
                     return "out";
             }
@@ -2614,9 +2614,11 @@ namespace {
             w.writeln("off := &", sub_off);
             w.writeln("_, _ = buf, off");
             auto saved = mode;
+            auto saved_base = std::exchange(base, "0");  // 中の位置は data の先頭から数える
             mode = Mode::slice;
             auto r = inner();
             mode = saved;
+            base = std::move(saved_base);
             if (!r) {
                 return r;
             }
@@ -2637,7 +2639,12 @@ namespace {
             {
                 auto s = w.indent_scope();
                 w.writeln("out := ", count ? "0" : "[]byte{}");
-                MAYBE_VOID(r, inner());
+                auto saved_base = std::exchange(base, "0");
+                auto r = inner();
+                base = std::move(saved_base);
+                if (!r) {
+                    return r;
+                }
                 w.writeln(made, " = out");
             }
             w.writeln("}");
