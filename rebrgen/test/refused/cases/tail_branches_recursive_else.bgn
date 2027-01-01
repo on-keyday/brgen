@@ -1,0 +1,11 @@
+# The branches after `[..]` read no byte or one: where it ends is not known.
+format B:
+    k :u8
+    if k == 1:
+        b :B
+    else:
+        k != 99
+
+format A:
+    data :[..]u8
+    b :B

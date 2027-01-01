@@ -18704,5 +18704,397 @@
         "source": "$WORK_DIR/src/test/unaligned_array.bgn",
         "failure_case": false,
         "hex": true
+    },
+    {
+        "name": "empty_branches_checkonly_0",
+        "binary": "$WORK_DIR/test/binary_data/empty_branches/checkonly_0.dat",
+        "format_name": "CheckOnly",
+        "source": "$WORK_DIR/src/test/empty_branches.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "empty_branches_checkonly_1",
+        "binary": "$WORK_DIR/test/binary_data/empty_branches/checkonly_1.dat",
+        "format_name": "CheckOnly",
+        "source": "$WORK_DIR/src/test/empty_branches.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "empty_branches_checkonly_2",
+        "binary": "$WORK_DIR/test/binary_data/empty_branches/checkonly_2.dat",
+        "format_name": "CheckOnly",
+        "source": "$WORK_DIR/src/test/empty_branches.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "empty_branches_checkonly_3",
+        "binary": "$WORK_DIR/test/binary_data/empty_branches/checkonly_3.dat",
+        "format_name": "CheckOnly",
+        "source": "$WORK_DIR/src/test/empty_branches.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "empty_branches_checkonly_4",
+        "binary": "$WORK_DIR/test/binary_data/empty_branches/checkonly_4.dat",
+        "format_name": "CheckOnly",
+        "source": "$WORK_DIR/src/test/empty_branches.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "empty_branches_checkelse_0",
+        "binary": "$WORK_DIR/test/binary_data/empty_branches/checkelse_0.dat",
+        "format_name": "CheckElse",
+        "source": "$WORK_DIR/src/test/empty_branches.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "empty_branches_checkelse_1",
+        "binary": "$WORK_DIR/test/binary_data/empty_branches/checkelse_1.dat",
+        "format_name": "CheckElse",
+        "source": "$WORK_DIR/src/test/empty_branches.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "empty_branches_checkelse_2",
+        "binary": "$WORK_DIR/test/binary_data/empty_branches/checkelse_2.dat",
+        "format_name": "CheckElse",
+        "source": "$WORK_DIR/src/test/empty_branches.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "empty_branches_checkelse_3",
+        "binary": "$WORK_DIR/test/binary_data/empty_branches/checkelse_3.dat",
+        "format_name": "CheckElse",
+        "source": "$WORK_DIR/src/test/empty_branches.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "empty_branches_checkelif_0",
+        "binary": "$WORK_DIR/test/binary_data/empty_branches/checkelif_0.dat",
+        "format_name": "CheckElif",
+        "source": "$WORK_DIR/src/test/empty_branches.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "empty_branches_checkelif_1",
+        "binary": "$WORK_DIR/test/binary_data/empty_branches/checkelif_1.dat",
+        "format_name": "CheckElif",
+        "source": "$WORK_DIR/src/test/empty_branches.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "empty_branches_checkelif_2",
+        "binary": "$WORK_DIR/test/binary_data/empty_branches/checkelif_2.dat",
+        "format_name": "CheckElif",
+        "source": "$WORK_DIR/src/test/empty_branches.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "empty_branches_checkelif_3",
+        "binary": "$WORK_DIR/test/binary_data/empty_branches/checkelif_3.dat",
+        "format_name": "CheckElif",
+        "source": "$WORK_DIR/src/test/empty_branches.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "empty_branches_checkmatch_0",
+        "binary": "$WORK_DIR/test/binary_data/empty_branches/checkmatch_0.dat",
+        "format_name": "CheckMatch",
+        "source": "$WORK_DIR/src/test/empty_branches.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "empty_branches_checkmatch_1",
+        "binary": "$WORK_DIR/test/binary_data/empty_branches/checkmatch_1.dat",
+        "format_name": "CheckMatch",
+        "source": "$WORK_DIR/src/test/empty_branches.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "empty_branches_checkmatch_2",
+        "binary": "$WORK_DIR/test/binary_data/empty_branches/checkmatch_2.dat",
+        "format_name": "CheckMatch",
+        "source": "$WORK_DIR/src/test/empty_branches.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "empty_branches_checkmatch_3",
+        "binary": "$WORK_DIR/test/binary_data/empty_branches/checkmatch_3.dat",
+        "format_name": "CheckMatch",
+        "source": "$WORK_DIR/src/test/empty_branches.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "empty_branches_checkmatchall_0",
+        "binary": "$WORK_DIR/test/binary_data/empty_branches/checkmatchall_0.dat",
+        "format_name": "CheckMatchAll",
+        "source": "$WORK_DIR/src/test/empty_branches.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "empty_branches_checkmatchall_1",
+        "binary": "$WORK_DIR/test/binary_data/empty_branches/checkmatchall_1.dat",
+        "format_name": "CheckMatchAll",
+        "source": "$WORK_DIR/src/test/empty_branches.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "empty_branches_checkmatchall_2",
+        "binary": "$WORK_DIR/test/binary_data/empty_branches/checkmatchall_2.dat",
+        "format_name": "CheckMatchAll",
+        "source": "$WORK_DIR/src/test/empty_branches.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "empty_branches_checknested_0",
+        "binary": "$WORK_DIR/test/binary_data/empty_branches/checknested_0.dat",
+        "format_name": "CheckNested",
+        "source": "$WORK_DIR/src/test/empty_branches.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "empty_branches_checknested_1",
+        "binary": "$WORK_DIR/test/binary_data/empty_branches/checknested_1.dat",
+        "format_name": "CheckNested",
+        "source": "$WORK_DIR/src/test/empty_branches.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "empty_branches_checknested_2",
+        "binary": "$WORK_DIR/test/binary_data/empty_branches/checknested_2.dat",
+        "format_name": "CheckNested",
+        "source": "$WORK_DIR/src/test/empty_branches.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "empty_branches_checknested_3",
+        "binary": "$WORK_DIR/test/binary_data/empty_branches/checknested_3.dat",
+        "format_name": "CheckNested",
+        "source": "$WORK_DIR/src/test/empty_branches.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "empty_branches_checknested_4",
+        "binary": "$WORK_DIR/test/binary_data/empty_branches/checknested_4.dat",
+        "format_name": "CheckNested",
+        "source": "$WORK_DIR/src/test/empty_branches.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "empty_branches_samesize_0",
+        "binary": "$WORK_DIR/test/binary_data/empty_branches/samesize_0.dat",
+        "format_name": "SameSize",
+        "source": "$WORK_DIR/src/test/empty_branches.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "empty_branches_samesize_1",
+        "binary": "$WORK_DIR/test/binary_data/empty_branches/samesize_1.dat",
+        "format_name": "SameSize",
+        "source": "$WORK_DIR/src/test/empty_branches.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "empty_branches_samesize_2",
+        "binary": "$WORK_DIR/test/binary_data/empty_branches/samesize_2.dat",
+        "format_name": "SameSize",
+        "source": "$WORK_DIR/src/test/empty_branches.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "empty_branches_samesize_3",
+        "binary": "$WORK_DIR/test/binary_data/empty_branches/samesize_3.dat",
+        "format_name": "SameSize",
+        "source": "$WORK_DIR/src/test/empty_branches.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "empty_branches_samesizenested_0",
+        "binary": "$WORK_DIR/test/binary_data/empty_branches/samesizenested_0.dat",
+        "format_name": "SameSizeNested",
+        "source": "$WORK_DIR/src/test/empty_branches.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "empty_branches_samesizenested_1",
+        "binary": "$WORK_DIR/test/binary_data/empty_branches/samesizenested_1.dat",
+        "format_name": "SameSizeNested",
+        "source": "$WORK_DIR/src/test/empty_branches.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "empty_branches_samesizenested_2",
+        "binary": "$WORK_DIR/test/binary_data/empty_branches/samesizenested_2.dat",
+        "format_name": "SameSizeNested",
+        "source": "$WORK_DIR/src/test/empty_branches.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "empty_branches_samesizenested_3",
+        "binary": "$WORK_DIR/test/binary_data/empty_branches/samesizenested_3.dat",
+        "format_name": "SameSizeNested",
+        "source": "$WORK_DIR/src/test/empty_branches.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "empty_branches_mixed010_0",
+        "binary": "$WORK_DIR/test/binary_data/empty_branches/mixed010_0.dat",
+        "format_name": "Mixed010",
+        "source": "$WORK_DIR/src/test/empty_branches.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "empty_branches_mixed010_1",
+        "binary": "$WORK_DIR/test/binary_data/empty_branches/mixed010_1.dat",
+        "format_name": "Mixed010",
+        "source": "$WORK_DIR/src/test/empty_branches.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "empty_branches_mixed010_2",
+        "binary": "$WORK_DIR/test/binary_data/empty_branches/mixed010_2.dat",
+        "format_name": "Mixed010",
+        "source": "$WORK_DIR/src/test/empty_branches.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "empty_branches_mixed010_3",
+        "binary": "$WORK_DIR/test/binary_data/empty_branches/mixed010_3.dat",
+        "format_name": "Mixed010",
+        "source": "$WORK_DIR/src/test/empty_branches.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "empty_branches_mixed100_0",
+        "binary": "$WORK_DIR/test/binary_data/empty_branches/mixed100_0.dat",
+        "format_name": "Mixed100",
+        "source": "$WORK_DIR/src/test/empty_branches.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "empty_branches_mixed100_1",
+        "binary": "$WORK_DIR/test/binary_data/empty_branches/mixed100_1.dat",
+        "format_name": "Mixed100",
+        "source": "$WORK_DIR/src/test/empty_branches.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "empty_branches_mixed100_2",
+        "binary": "$WORK_DIR/test/binary_data/empty_branches/mixed100_2.dat",
+        "format_name": "Mixed100",
+        "source": "$WORK_DIR/src/test/empty_branches.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "empty_branches_mixed100_3",
+        "binary": "$WORK_DIR/test/binary_data/empty_branches/mixed100_3.dat",
+        "format_name": "Mixed100",
+        "source": "$WORK_DIR/src/test/empty_branches.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "empty_branches_mixed001_0",
+        "binary": "$WORK_DIR/test/binary_data/empty_branches/mixed001_0.dat",
+        "format_name": "Mixed001",
+        "source": "$WORK_DIR/src/test/empty_branches.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "empty_branches_mixed001_1",
+        "binary": "$WORK_DIR/test/binary_data/empty_branches/mixed001_1.dat",
+        "format_name": "Mixed001",
+        "source": "$WORK_DIR/src/test/empty_branches.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "empty_branches_mixed001_2",
+        "binary": "$WORK_DIR/test/binary_data/empty_branches/mixed001_2.dat",
+        "format_name": "Mixed001",
+        "source": "$WORK_DIR/src/test/empty_branches.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "empty_branches_mixed001_3",
+        "binary": "$WORK_DIR/test/binary_data/empty_branches/mixed001_3.dat",
+        "format_name": "Mixed001",
+        "source": "$WORK_DIR/src/test/empty_branches.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "empty_branches_mixed011_0",
+        "binary": "$WORK_DIR/test/binary_data/empty_branches/mixed011_0.dat",
+        "format_name": "Mixed011",
+        "source": "$WORK_DIR/src/test/empty_branches.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "empty_branches_mixed011_1",
+        "binary": "$WORK_DIR/test/binary_data/empty_branches/mixed011_1.dat",
+        "format_name": "Mixed011",
+        "source": "$WORK_DIR/src/test/empty_branches.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "empty_branches_mixed011_2",
+        "binary": "$WORK_DIR/test/binary_data/empty_branches/mixed011_2.dat",
+        "format_name": "Mixed011",
+        "source": "$WORK_DIR/src/test/empty_branches.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "empty_branches_mixed011_3",
+        "binary": "$WORK_DIR/test/binary_data/empty_branches/mixed011_3.dat",
+        "format_name": "Mixed011",
+        "source": "$WORK_DIR/src/test/empty_branches.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]

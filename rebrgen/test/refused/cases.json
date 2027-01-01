@@ -592,5 +592,143 @@
         "tool": "ebm2p4",
         "message": "a field under if or match is not supported: field a of format M",
         "line": 5
+    },
+    {
+        "name": "tail_branches_if_001",
+        "source": "cases/tail_branches_if_001.bgn",
+        "tool": "ebmgen",
+        "message": "where `[..]` ends is not known"
+    },
+    {
+        "name": "tail_branches_match_001",
+        "source": "cases/tail_branches_match_001.bgn",
+        "tool": "ebmgen",
+        "message": "where `[..]` ends is not known"
+    },
+    {
+        "name": "tail_branches_if_010",
+        "source": "cases/tail_branches_if_010.bgn",
+        "tool": "ebmgen",
+        "message": "where `[..]` ends is not known"
+    },
+    {
+        "name": "tail_branches_match_010",
+        "source": "cases/tail_branches_match_010.bgn",
+        "tool": "ebmgen",
+        "message": "where `[..]` ends is not known"
+    },
+    {
+        "name": "tail_branches_if_011",
+        "source": "cases/tail_branches_if_011.bgn",
+        "tool": "ebmgen",
+        "message": "where `[..]` ends is not known"
+    },
+    {
+        "name": "tail_branches_match_011",
+        "source": "cases/tail_branches_match_011.bgn",
+        "tool": "ebmgen",
+        "message": "where `[..]` ends is not known"
+    },
+    {
+        "name": "tail_branches_if_100",
+        "source": "cases/tail_branches_if_100.bgn",
+        "tool": "ebmgen",
+        "message": "where `[..]` ends is not known"
+    },
+    {
+        "name": "tail_branches_match_100",
+        "source": "cases/tail_branches_match_100.bgn",
+        "tool": "ebmgen",
+        "message": "where `[..]` ends is not known"
+    },
+    {
+        "name": "tail_branches_if_101",
+        "source": "cases/tail_branches_if_101.bgn",
+        "tool": "ebmgen",
+        "message": "where `[..]` ends is not known"
+    },
+    {
+        "name": "tail_branches_match_101",
+        "source": "cases/tail_branches_match_101.bgn",
+        "tool": "ebmgen",
+        "message": "where `[..]` ends is not known"
+    },
+    {
+        "name": "tail_branches_if_110",
+        "source": "cases/tail_branches_if_110.bgn",
+        "tool": "ebmgen",
+        "message": "where `[..]` ends is not known"
+    },
+    {
+        "name": "tail_branches_match_110",
+        "source": "cases/tail_branches_match_110.bgn",
+        "tool": "ebmgen",
+        "message": "where `[..]` ends is not known"
+    },
+    {
+        "name": "tail_branches_if_01",
+        "source": "cases/tail_branches_if_01.bgn",
+        "tool": "ebmgen",
+        "message": "where `[..]` ends is not known"
+    },
+    {
+        "name": "tail_branches_if_10",
+        "source": "cases/tail_branches_if_10.bgn",
+        "tool": "ebmgen",
+        "message": "where `[..]` ends is not known"
+    },
+    {
+        "name": "tail_branches_if_no_else",
+        "source": "cases/tail_branches_if_no_else.bgn",
+        "tool": "ebmgen",
+        "message": "where `[..]` ends is not known"
+    },
+    {
+        "name": "tail_branches_match_no_other",
+        "source": "cases/tail_branches_match_no_other.bgn",
+        "tool": "ebmgen",
+        "message": "where `[..]` ends is not known"
+    },
+    {
+        "name": "tail_branches_nested_01",
+        "source": "cases/tail_branches_nested_01.bgn",
+        "tool": "ebmgen",
+        "message": "where `[..]` ends is not known"
+    },
+    {
+        "name": "tail_branches_nested_first",
+        "source": "cases/tail_branches_nested_first.bgn",
+        "tool": "ebmgen",
+        "message": "where `[..]` ends is not known"
+    },
+    {
+        "name": "tail_branches_in_format",
+        "source": "cases/tail_branches_in_format.bgn",
+        "tool": "ebmgen",
+        "message": "where `[..]` ends is not known"
+    },
+    {
+        "name": "tail_branches_recursive",
+        "source": "cases/tail_branches_recursive.bgn",
+        "tool": "ebmgen",
+        "message": "where `[..]` ends is not known"
+    },
+    {
+        "name": "tail_branches_recursive_else",
+        "source": "cases/tail_branches_recursive_else.bgn",
+        "tool": "ebmgen",
+        "message": "where `[..]` ends is not known"
+    },
+    {
+        "name": "tail_branches_recursive_else_first",
+        "source": "cases/tail_branches_recursive_else_first.bgn",
+        "tool": "ebmgen",
+        "message": "where `[..]` ends is not known"
+    },
+    {
+        "name": "tail_branches_recursive_array",
+        "source": "cases/tail_branches_recursive_array.bgn",
+        "tool": "ebmgen",
+        "message": "where `[..]` ends is not known"
     }
 ]
