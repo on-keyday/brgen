@@ -849,6 +849,13 @@ DEFINE_VISITOR(entry_before) {
             }
             return before;
         }
+        if (global && ctx.var_decl.decl_kind() == ebm::VariableDeclKind::CONSTANT && before.to_string().find_first_not_of(" \r\n") == std::string::npos) {
+            // a constant (`::=`) has its value when compiled: a manifest constant, which is the same
+            // in every thread (a module variable is one of a thread, and one that D did not make
+            // sees it 0), cannot be changed, and needs no module constructor
+            ctx.config().global_section.writeln("enum ", type, " ", ctx.identifier(), " = ", value, ";");
+            return Result{};
+        }
         if (global) {
             // a variable of the file: the module constructor sets it
             MAYBE(init, d_field_init(ctx, ctx.var_decl.var_type));
