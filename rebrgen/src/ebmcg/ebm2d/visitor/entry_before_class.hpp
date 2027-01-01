@@ -39,6 +39,9 @@ DEFINE_VISITOR(entry_before) {
     ctx.module().register_default_prefix(ebm::StatementKind::VARIABLE_DECL, "tmp");
     ctx.module().register_default_prefix(ebm::StatementKind::PARAMETER_DECL, "tmp");
     ctx.module().register_default_prefix(ebm::StatementKind::ENDIAN_VARIABLE, "tmp");
+    // the parts that the .bgn does not name get names from the format and the place (ADR 0083),
+    // before the names of the unions are made from them
+    ctx.module().enable_location_names();
 
     MAYBE_VOID(unions, d_collect_unions(ctx));
     config.flow = std::make_shared<ebmcodegen::util::StateFlow>(ctx.module(), true);
