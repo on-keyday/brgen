@@ -199,7 +199,7 @@ print("ok" if out.read_bytes() == given else "DIFFERENT")
 
 
 # the languages that large_array does not have: a value is copied by the language itself, or moved
-FLAGS = {"go": ["--package=main"], "elixir": ["--module-name", "Probe"], "rust-zero-copy": ["--zero-copy"]}
+FLAGS = {"julia": ["--module-name", "P"], "go": ["--package=main"], "elixir": ["--module-name", "Probe"], "rust-zero-copy": ["--zero-copy"]}
 
 # what a copy looks like in the code; elixir has none, because no value of it ever changes
 COPY = {
@@ -219,6 +219,9 @@ COPY = {
     # in these, a value that is stored into a field or given back is one of its own: only the variables count
     "cpp": r"bgn_copy|^\s+[\w:<>, ]+ \w+ = \(?\(\*this\)(\.\w+|\[\d+\])+;", "rust": r"let [^=]*= .*\.(clone|to_vec)\(\)", "rust-zero-copy": r"let [^=]*= .*\.(clone|to_vec)\(\)",
     "zig": r"brgen_copy", "llvm": r"@__brgen_own_",
+    # `=` of Julia shares a mutable struct and a vector; the definitions of bgncopy in the runtime
+    # are not of the code
+    "julia": r"(?<!\[)bgncopy\((?!v::|x\))",
 }
 
 

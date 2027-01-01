@@ -86,7 +86,7 @@ RUNNERS = [
     "ebm2rust:std-io", "ebm2rust:zero-copy", "ebm2rust:async", "ebm2rust:async-zero-copy",
     "ebm2ada", "ebm2cpp", "ebm2java", "ebm2c", "ebm2zig", "ebm2llvm", "ebm2hike",
     "ebm2csharp", "ebm2scala", "ebm2kotlin", "ebm2dart", "ebm2elixir", "ebm2swift", "ebm2php", "ebm2lua", "ebm2ruby",
-    "ebm2ocaml", "ebm2nim", "ebm2rmw", "ebm2d", "ebm2odin",
+    "ebm2ocaml", "ebm2nim", "ebm2rmw", "ebm2d", "ebm2odin", "ebm2julia",
 ]
 
 

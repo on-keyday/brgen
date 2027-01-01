@@ -301,6 +301,17 @@ main :: proc() {{
 """}, [[tool("odin"), "build", ".", "-o:speed", "-no-bounds-check", "-out:main"]], ["./main"]
 
 
+def julia():
+    # the first decode and encode compile the code: the second ones are measured
+    return "p.jl", {"main.jl": """include("p.jl")
+b = read(ARGS[2])
+f = getfield(P, Symbol(ARGS[1]))
+P.encode(P.decode(f, b)[1])
+t = time_ns(); o = P.decode(f, b)[1]; u = time_ns(); w = P.encode(o); v = time_ns()
+println((u - t) ÷ 1000000, " ", (v - u) ÷ 1000000, " ", w == b ? "ok" : "DIFFERENT")
+"""}, [], [tool("julia"), "--startup-file=no", "main.jl"]
+
+
 def ocaml():
     cases = "".join(f'  | "{f}" -> run (fun s -> P.{f}.decode_exn s) P.{f}.encode_exn\n' for f in FORMATS)
     return "p.ml", {"main.ml": f"""let () =
@@ -365,7 +376,7 @@ func main() int {{
 """}, [[tool("hikec"), "build", "-o", "main", "p.hike", "main.hike"]], ["sh", "-c", 'printf %s "$1" > format.txt; cp "$2" input.bin; exec ./main', "sh"]
 
 
-LANGUAGES = {f.__name__: f for f in (ts, java, scala, csharp, dart, kotlin, lua, python, ruby, php, swift, go, hike, elixir, ocaml, nim, d, odin)}
+LANGUAGES = {f.__name__: f for f in (ts, java, scala, csharp, dart, kotlin, lua, python, ruby, php, swift, go, hike, elixir, ocaml, nim, d, odin, julia)}
 
 
 def main():
@@ -390,7 +401,7 @@ def main():
             source, files, build, command = LANGUAGES[name]()
             dir = work / name
             dir.mkdir()
-            flags = {"go": ["--package=main"], "elixir": ["--module-name", "Probe"]}.get(name, [])
+            flags = {"go": ["--package=main"], "elixir": ["--module-name", "Probe"], "julia": ["--module-name", "P"]}.get(name, [])
             (dir / source).parent.mkdir(exist_ok=True)
             (dir / source).write_bytes(sp.run([args.tool_dir / f"ebm2{name}", *flags, "-i", work / "p.ebm"], check=True, capture_output=True).stdout)
             for file, text in files.items():
