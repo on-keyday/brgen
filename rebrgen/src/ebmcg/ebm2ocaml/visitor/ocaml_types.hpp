@@ -82,7 +82,8 @@ namespace CODEGEN_NAMESPACE {
             break;
         }
         if (name.empty()) {
-            name = std::format("Variant{}", get_id(variant_ref));
+            // named after its place (ADR 0083) when the module has one
+            name = ctx.module().variant_name(variant_ref, "Variant");
         }
         ocaml_name(name, true);
         while (c.module_names.contains(name) || c.type_names.contains(name)) {

@@ -70,7 +70,7 @@ DEFINE_VISITOR(Statement_INIT_CHECK) {
     // Build variant name directly (not via type visit) so we don't inherit
     // lifetime annotations like `Variant30<'a>` that are invalid in
     // pattern/expression positions. The bare identifier works in all positions.
-    auto enum_name = ctx.config().variant_prefix + std::format("{}", get_id(target_expr.body.type));
+    auto enum_name = ctx.module().variant_name(target_expr.body.type, ctx.config().variant_prefix);
     auto alt = CODE(enum_name, "::V", std::to_string(variant_index));
     auto default_ = CODE(alt, "(Default::default())");
 

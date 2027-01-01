@@ -48,7 +48,7 @@ DEFINE_VISITOR(Statement_FIELD_DECL) {
         for (auto& member : struct_members) {
             ctx.config().decl_toplevel.push_back(member.second.to_writer());
         }
-        auto enum_name = "Variant" + std::format("{}", get_id(ctx.field_decl.field_type));
+        auto enum_name = ctx.module().variant_name(ctx.field_decl.field_type);
         const bool zero_copy = ctx.flags().zero_copy;
         const std::string lifetime = zero_copy ? "<'a>" : "";
 

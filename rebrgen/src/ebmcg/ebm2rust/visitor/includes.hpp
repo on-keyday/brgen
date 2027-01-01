@@ -341,7 +341,7 @@ namespace ebm2rust {
         if (failed.empty()) {
             return arm_getter(ctx, text, false, variant_index);
         }
-        return std::format("(match &{} {{ {}{}::V{}(x) => x, _ => {} }})", text, ctx.config().variant_prefix, get_id(base_expr.body.type), variant_index, failed);
+        return std::format("(match &{} {{ {}::V{}(x) => x, _ => {} }})", text, get_visitor(ctx).module_.variant_name(base_expr.body.type, ctx.config().variant_prefix), variant_index, failed);
     }
 
     // The value whose methods read and write the shared storage word of a union: `union_field` is
@@ -671,7 +671,8 @@ impl<T: std::io::BufRead + std::io::Seek + ?Sized> BrgenBufReadSeek for T {}
         if (auto it = ctx.config().variant_names.find(get_id(variant)); it != ctx.config().variant_names.end()) {
             return it->second.name;
         }
-        return std::format("{}{}", ctx.config().variant_prefix, get_id(variant));
+        // not a field of a format: the name of its place in the .bgn (question 8)
+        return ctx.module().variant_name(variant, ctx.config().variant_prefix);
     }
 
     // What is read inside of a subrange. A read past the end of a range that is known is wrong data

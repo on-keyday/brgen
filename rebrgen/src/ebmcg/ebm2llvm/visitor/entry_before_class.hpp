@@ -552,7 +552,7 @@ namespace ebm2llvm {
     // unions (VARIANT / STRUCT_UNION) are opaque overlay storage: every arm
     // starts at offset 0, so arm-struct GEPs work directly on the union ptr
     ebmgen::expected<Result> emit_union_type(auto&& ctx, ebm::TypeRef type_ref) {
-        auto llvm_name = "%union." + ctx.config().variant_prefix + std::format("{}", get_id(type_ref));
+        auto llvm_name = "%union." + ctx.module().variant_name(type_ref, ctx.config().variant_prefix);
         if (ctx.config().declared_variants.insert(type_ref).second) {
             MAYBE(l, layout_of(ctx, type_ref));
             ctx.config().type_defs.writeln(llvm_name, " = type { [", std::to_string(l.size / 8), " x i64] }");
@@ -617,7 +617,7 @@ namespace ebm2llvm {
             return {};
         }
         auto p = next_tmp(ctx);
-        w.writeln(p, " = getelementptr inbounds %struct.RuntimeState, ptr %runtime_state, i32 0, i32 0");
+        w.writeln(p, " = getelementptr inbounds %struct.", ebmcodegen::util::runtime_state_name(ctx), ", ptr %runtime_state, i32 0, i32 0");
         auto v = next_tmp(ctx);
         w.writeln(v, " = load i64, ptr ", p);
         auto nv = next_tmp(ctx);
@@ -2228,7 +2228,7 @@ DEFINE_VISITOR(entry_before) {
         w.writeln(size, " = sub i64 ", f.limit, ", ", f.offset);
         ebm2llvm::store_stream(ctx, w, "%whole_input", data, size);
         auto slot = ebm2llvm::next_tmp(ctx);
-        w.writeln(slot, " = getelementptr inbounds %struct.RuntimeState, ptr ", state, ", i32 0, i32 1");
+        w.writeln(slot, " = getelementptr inbounds %struct.", ebmcodegen::util::runtime_state_name(ctx), ", ptr ", state, ", i32 0, i32 1");
         w.writeln("store ptr %whole_input, ptr ", slot);
         return w;
     };
@@ -2238,7 +2238,7 @@ DEFINE_VISITOR(entry_before) {
         MAYBE(io, ebm2llvm::var_addr(ctx, ctx.sub_byte_range.io_ref));
         MAYBE(off_ref, ctx.sub_byte_range.offset());
         auto whole_slot = ebm2llvm::next_tmp(ctx);
-        w.writeln(whole_slot, " = getelementptr inbounds %struct.RuntimeState, ptr %runtime_state, i32 0, i32 1");
+        w.writeln(whole_slot, " = getelementptr inbounds %struct.", ebmcodegen::util::runtime_state_name(ctx), ", ptr %runtime_state, i32 0, i32 1");
         auto whole = ebm2llvm::next_tmp(ctx);
         w.writeln(whole, " = load ptr, ptr ", whole_slot);
         auto added = ctx.add_writer();
@@ -2262,7 +2262,7 @@ DEFINE_VISITOR(entry_before) {
         w.writeln(data, " = getelementptr inbounds i8, ptr ", f.data, ", i64 ", off);
         ebm2llvm::store_stream(ctx, w, io, data, len);
         auto rs_slot = ebm2llvm::next_tmp(ctx);
-        w.writeln(rs_slot, " = getelementptr inbounds %struct.RuntimeState, ptr %runtime_state, i32 0, i32 0");
+        w.writeln(rs_slot, " = getelementptr inbounds %struct.", ebmcodegen::util::runtime_state_name(ctx), ", ptr %runtime_state, i32 0, i32 0");
         auto rs_start = ebm2llvm::next_tmp(ctx);
         w.writeln(rs_start, " = load i64, ptr ", rs_slot);
         w.writeln("store i64 ", off, ", ptr ", rs_slot);
@@ -2315,7 +2315,7 @@ DEFINE_VISITOR(entry_before) {
         std::string rs_start;
         if (track_offset) {
             rs_slot = ebm2llvm::next_tmp(ctx);
-            w.writeln(rs_slot, " = getelementptr inbounds %struct.RuntimeState, ptr %runtime_state, i32 0, i32 0");
+            w.writeln(rs_slot, " = getelementptr inbounds %struct.", ebmcodegen::util::runtime_state_name(ctx), ", ptr %runtime_state, i32 0, i32 0");
             rs_start = ebm2llvm::next_tmp(ctx);
             w.writeln(rs_start, " = load i64, ptr ", rs_slot);
         }

@@ -316,7 +316,7 @@ DEFINE_VISITOR(entry_before) {
             return t;
         }
         if (!ctx.flags().zero_copy) return pass;
-        auto enum_name = ctx.config().variant_prefix + std::format("{}", get_id(ctx.item_id));
+        auto enum_name = ctx.module().variant_name(ctx.item_id, ctx.config().variant_prefix);
         return Result(enum_name + "<'a>");
     };
     // `const NAME: [u8; N] = "string-literal"` is a Rust type error: string
@@ -1254,7 +1254,7 @@ DEFINE_VISITOR(entry_before) {
             auto struct_decl = struct_ref ? ctx.get_field<"struct_decl">(from_weak(*struct_ref)) : nullptr;
             if (ctx.param_decl.is_runtime_state() && struct_decl && ebm2rust::has_whole_input(ctx, *struct_decl)) {
                 // --zero-copy gives <'a> to every struct; a reader does not live that long
-                w = CODE(name, ": &mut RuntimeState<", ctx.config().in_direct_decode && !ctx.config().byte_slice_io ? "'a" : "'_", ">");
+                w = CODE(name, ": &mut ", ebmcodegen::util::runtime_state_name(ctx), "<", ctx.config().in_direct_decode && !ctx.config().byte_slice_io ? "'a" : "'_", ">");
             }
         }
         else {
