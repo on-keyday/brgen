@@ -13,7 +13,9 @@ them twice: as it is, and with BRGEN_ERROR_DETAIL. It checks that:
 - brgen::rt::invalid_if_short and keep_short, and that they leave the other kinds as they are;
 - errors that the generated code did not make (futils, another category, lib 0x101) have no kind;
 - with BRGEN_ERROR_DETAIL: brgen::rt::ErrorDetail with the path, the bytes that are missing, and
-  the offset (-1 where it is not known, and " (at offset N)" in the text where it is).
+  the offset (-1 where it is not known, and " (at offset N)" in the text where it is), also inside of
+  `x :T(input = data)` (src/test/input_from_bytes_offset.bgn), where it counts from the input, not
+  from data.
 
 The exit code is 1 when a test fails.
 
@@ -37,6 +39,8 @@ TOOLS = pl.Path(os.environ.get("EBM_TOOL_DIR", WORK_DIR / "tool"))
 EXE = ".exe" if os.name == "nt" else ""
 
 FORMATS = ["dns", "websocket", "bgp"]
+# `x :T(input = data)` where the position of the input is counted
+SOURCES = [WORK_DIR / ".." / "example" / f"{name}.bgn" for name in FORMATS] + [WORK_DIR / "src" / "test" / "input_from_bytes_offset.bgn"]
 MODES = [[], ["-DBRGEN_ERROR_DETAIL"]]
 
 
@@ -57,10 +61,10 @@ def main() -> int:
     work = pl.Path(tempfile.mkdtemp(prefix="cpp_errors_"))
     failed = False
     try:
-        for name in FORMATS:
+        for source in SOURCES:
+            name = source.stem
             ebm = work / f"{name}.ebm"
-            sp.run([str(TOOLS / f"ebmgen{EXE}"), "-i", str(WORK_DIR / ".." / "example" / f"{name}.bgn"), "-o", str(ebm)],
-                   check=True, env=env, stdout=sp.DEVNULL)
+            sp.run([str(TOOLS / f"ebmgen{EXE}"), "-i", str(source), "-o", str(ebm)], check=True, env=env, stdout=sp.DEVNULL)
             with open(work / f"{name}.hpp", "w") as out:
                 sp.run([str(TOOLS / f"ebm2cpp{EXE}"), "-i", str(ebm)], check=True, env=env, stdout=out, stderr=sp.DEVNULL)
         for mode in MODES:

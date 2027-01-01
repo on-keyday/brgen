@@ -4,6 +4,7 @@
 #include "dns.hpp"
 #include "websocket.hpp"
 #include "bgp.hpp"
+#include "input_from_bytes_offset.hpp"
 #include <cstdio>
 #include <string>
 #include <vector>
@@ -171,6 +172,21 @@ static void range_of_known_length() {
     CHECK(!decode(e, {65, 4, 0, 0, 0xfd, 0xe8}) && e.four_octet_as() && *e.four_octet_as() == 65000, "a capability decodes");
 }
 
+static void input_from_data() {
+    // input_from_bytes_offset.bgn: x :LongInner(input = data) after n :u8 and data :[n]u8. LongInner is
+    // head :[20]u8 and tail :u8, so with n = 20 its tail is not in data: invalid, at offset 1 + 20 of
+    // the input (20 in data)
+    std::vector<std::uint8_t> in(1 + 20 + 1, 0);
+    in[0] = 20;
+    OffsetLongBytes v;
+    expect("in data", decode(v, in), Kind::invalid, "LongInner.tail", "LongInner.tail: input ends", 0, 21);
+    // n = 30 and 10 bytes: data itself is short, at offset 1
+    std::vector<std::uint8_t> cut(1 + 10, 0);
+    cut[0] = 30;
+    OffsetLongBytes w;
+    expect("data short", decode(w, cut), Kind::short_input, "OffsetLongBytes.data", "OffsetLongBytes.data: input ends", 20, 1);
+}
+
 static void no_false_kind() {
     // errors that are not made by the generated code have no kind
     CHECK(brgen::rt::error_kind(futils::error::Error<>("x", futils::error::Category::lib)) == Kind::unspecified, "lib 0");
@@ -202,6 +218,7 @@ int main() {
     other_file();
     invalid_if_short();
     range_of_known_length();
+    input_from_data();
     no_false_kind();
     success();
 #ifdef BRGEN_ERROR_DETAIL

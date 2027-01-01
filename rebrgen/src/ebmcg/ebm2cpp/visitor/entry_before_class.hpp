@@ -56,10 +56,13 @@ namespace CODEGEN_NAMESPACE {
     // input; inside of a range that ends with the whole input they stay a short input, also in a
     // range of a known length around it. The range is read in a lambda, whose error is changed
     // where it leaves the range.
-    inline void read_range_body(auto&& ctx, CodeWriter& w, Result& do_io) {
+    // `base`: of `input = data`, where the bytes of data start in the input of this decode ("-1": not
+    // known). An offset in the error of the range counts from the start of data; it is moved to count
+    // from the start of the input, or is made -1 (brgen::rt::rebase).
+    inline void read_range_body(auto&& ctx, CodeWriter& w, Result& do_io, std::optional<std::string> base = std::nullopt) {
         using ebmcodegen::util::RangeEnd;
         const auto end = ebmcodegen::util::range_end(ctx, ctx.sub_byte_range);
-        if (end == RangeEnd::end_of_parent) {
+        if (end == RangeEnd::end_of_parent && !base) {
             w.write(do_io.to_writer());
             return;
         }
@@ -70,7 +73,14 @@ namespace CODEGEN_NAMESPACE {
             w.writeln("return ::futils::error::Error<>();");
         }
         w.writeln("}()) {");
-        w.indent_writeln("return ::brgen::rt::", end == RangeEnd::fixed ? "invalid_if_short" : "keep_short", "(std::move(_range_err));");
+        std::string err = "std::move(_range_err)";
+        if (end != RangeEnd::end_of_parent) {
+            err = std::format("::brgen::rt::{}({})", end == RangeEnd::fixed ? "invalid_if_short" : "keep_short", err);
+        }
+        if (base) {
+            err = std::format("::brgen::rt::rebase({}, {})", err, *base);
+        }
+        w.indent_writeln("return ", err, ";");
         w.writeln("}");
     }
 
@@ -221,6 +231,18 @@ namespace brgen::rt {
             return ::futils::error::Error<>(out.text, ::futils::error::Category::lib, sub_category);
         }
     }  // namespace internal
+    // where `input = data` is left: an offset of the error counts from the start of data; base is where
+    // data starts in the input around it (-1: not known, and the offset is not known either)
+    inline ::futils::error::Error<> rebase(::futils::error::Error<>&& err, [[maybe_unused]] std::int64_t base) {
+#ifdef BRGEN_ERROR_DETAIL
+        if (auto d = err.as<ErrorDetail>(); d && d->offset >= 0) {
+            ErrorDetail changed = *d;
+            changed.offset = base >= 0 ? base + d->offset : -1;
+            return make_error(changed);
+        }
+#endif
+        return std::move(err);
+    }
     // where a range of a known length is left: a short input in it is invalid data
     inline ::futils::error::Error<> invalid_if_short(::futils::error::Error<>&& err) {
         if (err.category() != ::futils::error::Category::lib || err.sub_category() != 1u) {
@@ -680,7 +702,8 @@ DEFINE_VISITOR(entry_before) {
             if (ctx.sub_byte_range.stream_type == ebm::StreamType::INPUT) {
                 w.writeln("const auto& _sub_src = ", bytes.to_writer(), ";");
                 w.writeln("::futils::binary::reader ", io_, "{::futils::view::rvec(_sub_src.data(), _sub_src.size())};");
-                read_range_body(ctx, w, do_io);
+                // the place of the bytes is known if this function has read them from its input
+                read_range_body(ctx, w, do_io, ebmcodegen::util::range_source_place(ctx, ctx.sub_byte_range).value_or("-1"));
             }
             else {
                 w.writeln("std::string _sub_buf;");
@@ -1190,6 +1213,13 @@ inline float brgen_to_f16(double value) {
         MAYBE(size_str, get_size_str(ctx, ctx.read_data.size));
         const bool track_offset = !ctx.read_data.attribute.is_peek();
         CodeWriter w;
+        // a field that a later `input = data` reads: where its bytes start, for the offsets of the errors
+        // in it (only where the offset of the input is counted)
+        if (track_offset && ebmcodegen::util::has_absolute_offset(ctx, ctx.read_data.io_ref)) {
+            if (auto place = ebmcodegen::util::keep_range_source_place(ctx, from_weak(ctx.read_data.field))) {
+                w.writeln(*place, " = static_cast<std::int64_t>(runtime_state.offset);");
+            }
+        }
         if (cand == BytesType::array) {
             // Read only size_str bytes; the backing std::array may be larger (e.g. alignment padding).
             w.writeln("if (!", io_name, ".read(::futils::view::wvec(", target.to_writer(), ".data(), ", size_str, "))) {");
@@ -1379,6 +1409,23 @@ inline float brgen_to_f16(double value) {
     // When the method is const (not mutable) AND returns a pointer type,
     // wrap the pointee with const (T* -> const T*) so that &member from within
     // the const method type-checks.
+    // the places of the fields that `input = data` reads (keep_range_source_place), for each function
+    config.function_body_prologue = [](Context_Statement_FUNCTION_DECL& fctx) -> expected<Result> {
+        fctx.config().range_source_places.variables.clear();
+        return Result{};
+    };
+    config.function_body_wrapper = [](Context_Statement_FUNCTION_DECL& fctx, Result body) -> expected<Result> {
+        auto places = std::exchange(fctx.config().range_source_places.variables, {});
+        if (places.empty()) {
+            return body;
+        }
+        CodeWriter w;
+        for (auto& place : places) {
+            w.writeln("[[maybe_unused]] std::int64_t ", place, " = -1;");
+        }
+        w.write(body.to_writer());
+        return w;
+    };
     auto format_return_type = [](Context_Statement_FUNCTION_DECL& ctx, Result ret_type) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         MAYBE(ret_type_info, ctx.get(ctx.func_decl.return_type));
@@ -1436,7 +1483,10 @@ inline float brgen_to_f16(double value) {
             w.writeln("inline ", ret_type.to_writer(), " ", name, "(", params, ") {");
             {
                 auto scope = w.indent_scope();
-                MAYBE(body, ctx.visit(ctx.func_decl.body));
+                MAYBE(prologue_, ctx.config().function_body_prologue(ctx));  // as the default flow does
+                (void)prologue_;
+                MAYBE(body_, ctx.visit(ctx.func_decl.body));
+                MAYBE(body, ctx.config().function_body_wrapper(ctx, std::move(body_)));
                 w.write(body.to_writer());
             }
             w.writeln("}");
@@ -1474,7 +1524,10 @@ inline float brgen_to_f16(double value) {
         w.writeln("inline ", ret_type.to_writer(), " ", struct_name, "::", prefix, name, "(", params, ")", const_suffix, " {");
         {
             auto scope = w.indent_scope();
-            MAYBE(body, ctx.visit(ctx.func_decl.body));
+            MAYBE(prologue_, ctx.config().function_body_prologue(ctx));  // as the default flow does
+            (void)prologue_;
+            MAYBE(body_, ctx.visit(ctx.func_decl.body));
+            MAYBE(body, ctx.config().function_body_wrapper(ctx, std::move(body_)));
             w.write(body.to_writer());
         }
         w.writeln("}");
