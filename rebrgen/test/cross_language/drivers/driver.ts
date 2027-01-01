@@ -4,13 +4,9 @@ import { pathToFileURL } from "node:url";
 
 const ANONYMOUS = /^field\d+$/;
 
-// Generated code throws a plain Error from an explicit check; the DataView reads throw
-// a RangeError at the end of the input, which is how this target reports a short input.
+// Generated code throws a BgnError (ADR 0074), of the generated file: anything else is a crash.
 function isCrash(e: any): boolean {
-    if (e instanceof RangeError && /outside the bounds of the DataView/.test(e.message)) {
-        return false;
-    }
-    return !(e instanceof Error) || e.constructor !== Error;
+    return !(e instanceof Error && e.name === "BgnError");
 }
 
 function floatText(v: number): string {

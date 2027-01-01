@@ -192,6 +192,7 @@ jobs:
               dart_errors/run.py
               d_doc/run.py
               php_errors/run.py
+              ts_errors/run.py
           # decode and encode of 1 MiB, compared with 16 KiB
           - name: large_array
             deps: ebm2go ebm2swift ebm2kotlin ebm2java ebm2csharp ebm2python ebm2ruby ebm2ts ebm2scala ebm2lua ebm2php ebm2dart ebm2elixir ebm2ocaml ebm2nim ebm2d
@@ -238,6 +239,10 @@ jobs:
             deps: ebm2d ebm2dart
             tests: |
               range_short/run.py -j 4 -l ebm2d:default,ebm2d:release,ebm2dart
+          - name: range_short-7
+            deps: ebm2ts
+            tests: |
+              range_short/run.py -j 4 -l ebm2ts:typescript,ebm2ts:javascript,ebm2ts:typescript-bigint
           - name: range_short-4
             # ebm2wuffs builds its compiler with go
             deps: ebm2wuffs ebm2go
