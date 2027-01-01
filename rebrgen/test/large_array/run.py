@@ -242,6 +242,23 @@ IO.puts("#{u - t} #{v - u} #{if IO.iodata_to_binary(w) == b, do: "ok", else: "DI
 """}, [["elixirc", "probe.ex"]], ["elixir", "main.exs"]
 
 
+def ocaml():
+    cases = "".join(f'  | "{f}" -> run (fun s -> P.{f}.decode_exn s) P.{f}.encode_exn\n' for f in FORMATS)
+    return "p.ml", {"main.ml": f"""let () =
+  let b = In_channel.with_open_bin Sys.argv.(2) In_channel.input_all in
+  let run (type a) (decode : string -> a * int) (encode : a -> string) =
+    let t = Sys.time () in
+    let o, _ = decode b in
+    let u = Sys.time () in
+    let w = encode o in
+    let v = Sys.time () in
+    Printf.printf "%d %d %s\\n" (int_of_float ((u -. t) *. 1000.)) (int_of_float ((v -. u) *. 1000.)) (if w = b then "ok" else "DIFFERENT")
+  in
+  match Sys.argv.(1) with
+{cases}  | _ -> exit 2
+"""}, [["ocamlfind", "ocamlopt", "p.ml", "main.ml", "-o", "main"]], ["./main"]
+
+
 def hike():
     # Hike has no argv: the name of the format and the input are files
     cases = "".join(f'\tif name == "{f}" {{\n\t\tvar o {f}\n\t\tif o.Decode(&dec) != 0 {{\n\t\t\treturn 1\n\t\t}}\n\t\tu = clock()\n\t\tif o.Encode(&enc) != 0 {{\n\t\t\treturn 2\n\t\t}}\n\t}}\n' for f in FORMATS)
@@ -289,7 +306,7 @@ func main() int {{
 """}, [[tool("hikec"), "build", "-o", "main", "p.hike", "main.hike"]], ["sh", "-c", 'printf %s "$1" > format.txt; cp "$2" input.bin; exec ./main', "sh"]
 
 
-LANGUAGES = {f.__name__: f for f in (ts, java, scala, csharp, dart, kotlin, lua, python, ruby, php, swift, go, hike, elixir)}
+LANGUAGES = {f.__name__: f for f in (ts, java, scala, csharp, dart, kotlin, lua, python, ruby, php, swift, go, hike, elixir, ocaml)}
 
 
 def main():

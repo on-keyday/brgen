@@ -3,6 +3,7 @@
 #include "ebm/extended_binary_module.hpp"
 #include "../access.hpp"
 #include "../convert/helper.hpp"
+#include "../convert/float.hpp"
 #include <map>
 #include <unordered_set>
 
@@ -36,6 +37,102 @@ namespace ebmgen {
         MAYBE(init_check_opt, handle_variant_alternative(ctx, struct_type_ref, typ, func));
         MAYBE(init_check_pair, init_check_opt);
         return init_check_pair.first;
+    }
+
+    // The check of a union property setter whose argument (the property type) is wider than the
+    // field of the arm it stores to: `if (arg out of range) return FAILED;`, like the setter of a bit
+    // field (bit_holder.cpp). It comes before the INIT_CHECKs of the arm, so a refused value stores
+    // nothing and does not switch the arm. Only the side that can fail is compared. Nothing when every
+    // value of the argument fits. It does not follow --no-encode-range-check, like the bit field setters.
+    expected<std::optional<ebm::StatementRef>> setter_arm_range_check(ConverterContext& ctx, ebm::ExpressionRef arg, ebm::TypeRef arg_type, ebm::TypeRef field_type, ebm::TypeRef setter_return_type, ebm::StatementRef setter_id) {
+        if (get_id(arg_type) == get_id(field_type)) {
+            return std::nullopt;
+        }
+        MAYBE(from_decl, ctx.repository().get_type(arg_type));
+        auto from = from_decl;  // copy: adding objects may relocate the repository
+        // a property shared by arms of different types (COMMON_TYPE) takes the common type of the variant
+        if (from.body.kind == ebm::TypeKind::VARIANT) {
+            auto desc = from.body.variant_desc();
+            if (!desc || is_nil(desc->common_type)) {
+                return std::nullopt;
+            }
+            const auto variant_type = arg_type;
+            arg_type = desc->common_type;
+            if (get_id(arg_type) == get_id(field_type)) {
+                return std::nullopt;
+            }
+            MAYBE(common, ctx.repository().get_type(arg_type));
+            from = common;
+            // compared as a value of the common type, as the assignment casts it
+            EBM_CAST(common_arg, arg_type, variant_type, arg);
+            arg = common_arg;
+        }
+        MAYBE(to_decl, ctx.repository().get_type(field_type));
+        auto to = to_decl;
+        const auto from_kind = from.body.kind;
+        const auto to_kind = to.body.kind;
+        const size_t from_size = from.body.size() ? from.body.size()->value() : 64;  // USIZE: 64 bits
+        const size_t to_size = to.body.size() ? to.body.size()->value() : 64;
+        auto is_int = [](ebm::TypeKind k) { return k == ebm::TypeKind::INT || k == ebm::TypeKind::UINT || k == ebm::TypeKind::USIZE; };
+        EBMU_BOOL_TYPE(bool_type);
+        std::optional<ebm::ExpressionRef> out_of_range;
+        if (from_kind == ebm::TypeKind::FLOAT && to_kind == ebm::TypeKind::FLOAT) {
+            if (to_size >= from_size) {
+                return std::nullopt;
+            }
+            // as the encode of a float field: a finite value must not become infinite
+            MAYBE(fails, becomes_infinite(ctx, arg, arg_type, to_size));
+            out_of_range = fails;
+        }
+        else if (is_int(from_kind) && is_int(to_kind)) {
+            const bool from_signed = from_kind == ebm::TypeKind::INT;
+            const bool to_signed = to_kind == ebm::TypeKind::INT;
+            if (to_size > 64 || from_size > 64) {
+                return std::nullopt;
+            }
+            // the range of the field, and whether the argument can go past each end of it
+            const std::uint64_t to_max = to_signed ? (std::uint64_t(1) << (to_size - 1)) - 1 : (to_size == 64 ? ~std::uint64_t(0) : (std::uint64_t(1) << to_size) - 1);
+            const std::uint64_t from_max = from_signed ? (std::uint64_t(1) << (from_size - 1)) - 1 : (from_size == 64 ? ~std::uint64_t(0) : (std::uint64_t(1) << from_size) - 1);
+            const bool below = from_signed && (!to_signed || to_size < from_size);
+            const bool above = from_max > to_max;
+            std::optional<ebm::ExpressionRef> below_expr, above_expr;
+            if (below) {
+                ebm::ExpressionRef min_value;
+                if (to_signed) {
+                    EBMA_ADD_EXPR(min_abs, get_int_literal_body(arg_type, std::uint64_t(1) << (to_size - 1)));
+                    EBM_UNARY_OP(neg, ebm::UnaryOp::minus_sign, arg_type, min_abs);
+                    min_value = neg;
+                }
+                else {
+                    EBMA_ADD_EXPR(zero, get_int_literal_body(arg_type, 0));
+                    min_value = zero;
+                }
+                EBM_BINARY_OP(cmp, ebm::BinaryOp::less, bool_type, arg, min_value);
+                below_expr = cmp;
+            }
+            if (above) {
+                EBMA_ADD_EXPR(max_value, get_int_literal_body(arg_type, to_max));
+                EBM_BINARY_OP(cmp, ebm::BinaryOp::greater, bool_type, arg, max_value);
+                above_expr = cmp;
+            }
+            if (below_expr && above_expr) {
+                EBM_BINARY_OP(either, ebm::BinaryOp::logical_or, bool_type, *below_expr, *above_expr);
+                out_of_range = either;
+            }
+            else if (below_expr) {
+                out_of_range = *below_expr;
+            }
+            else if (above_expr) {
+                out_of_range = *above_expr;
+            }
+        }
+        if (!out_of_range) {
+            return std::nullopt;
+        }
+        EBM_SETTER_STATUS(status_failed, setter_return_type, ebm::SetterStatus::FAILED);
+        EBM_RETURN(failed_return, status_failed, setter_id);
+        EBM_IF_STATEMENT(range_check, *out_of_range, failed_return, {});
+        return range_check;
     }
 
     namespace {
@@ -480,6 +577,16 @@ namespace ebmgen {
                             }
                             else {
                                 ebm::Block block;
+                                if (!is_getter) {
+                                    // the type of the field, read without adding objects, so that only a setter with a check changes
+                                    MAYBE(arm_field_stmt, ctx.repository().get_statement(member.field));
+                                    MAYBE(arm_field_decl, arm_field_stmt.body.field_decl());
+                                    const auto arm_field_type = arm_field_decl.field_type;
+                                    MAYBE(range_check, setter_arm_range_check(ctx, arg, prop->property_type, arm_field_type, setter.return_type, setter_id));
+                                    if (range_check) {
+                                        append(block, *range_check);
+                                    }
+                                }
                                 if (parent_struct) {
                                     // Walk the variant containment chain from the leaf
                                     // field's parent_struct outward to the property's

@@ -253,11 +253,12 @@ void on_error(const struct EbmError* e) {
 | `EBM_ERROR_SHORT_OUTPUT` | 4 | encode: 出力の buffer が足りない(`grow` は `EBM_C_ENCODER_GROW` の時だけ使う) |
 | `EBM_ERROR_UNSUPPORTED` | 5 | 生成された code がまだできない事(例えば byte の境界に無い読み書き) |
 
-`value` が入るのは次の 3 つ:
+`value` が入るのは次の 4 つ:
 
 | 文 | `kind` | `value` |
 |---|---|---|
 | `Format.field: input ends` | `SHORT_INPUT` | 読もうとした byte 数(`offset` からこれだけ要る) |
+| `Format.field: Input is too short for the fields after the array`(`[..]` の配列の後の field の分が無い) | `SHORT_INPUT` | 配列の前の `offset` から要る byte 数: 残りと足りない分の和。後の field に要素数の決まった配列があると、足りない分は要素の数なので、少なくともこれだけ |
 | `Format.field: output full` | `SHORT_OUTPUT` | 書こうとした byte 数 |
 | encode で vector の長さが合わない(`the number of elements does not match its length` など) | `VALUE` | vector が持っている要素の数 |
 
@@ -339,8 +340,8 @@ static uint8_t* take_payload(Frame* frame, FreeFunctionInput* free_input, size_t
 - `tmpNNN` と `UnionNN` の数は `.bgn` が変わると変わる。program では名前を書かず、getter / setter を使う。
 - union の setter は、その field を持つ条件を struct の今の値で決める。条件に使う field(例えば `PayloadLength`、`Mask`)を先に書く。
   条件に合わなければ setter は `false` を返し、何も変えない。
-- setter の型は field の型の中で一番大きい物(`ExtendedPayloadLength` は `uint64_t`)。選ばれた arm の型が小さいと、
-  今は上の bit が黙って落ちる(その値は encode の長さの検査で見つかる)。
+- setter の型は field の型の中で一番大きい物(`ExtendedPayloadLength` は `uint64_t`)。選ばれた arm の型に入らない値
+  (`PayloadLength` が 126 の時の 70000)では setter は `false` を返し、何も変えない(arm も選ばない)。
 
 ## encode の例
 
@@ -381,4 +382,4 @@ static size_t write_frame(ConnWriter* w, const uint8_t* payload, size_t len, uin
 | `PayloadLength` の前に `Frame_set_ExtendedPayloadLength` | `false` | `Frame.ExtendedPayloadLength: the condition chooses the case Frame_CASE_ExtendedPayloadLength_1, but case_of_ExtendedPayloadLength names another case` |
 | `Mask = 1` の前に `Frame_set_MaskingKey` | `false` | `Frame.MaskingKey: the condition chooses the case Frame_CASE_MaskingKey, but case_of_MaskingKey names another case` |
 | `PayloadLength` と `Payload.size` が違う | - | `Frame.Payload: the number of elements does not match its length`(`value` は `Payload.size`) |
-| 70000 に 126 を選んだ | `true`(上の bit が落ちる) | 同じく `Frame.Payload: the number of elements does not match its length`(`value` は 70000) |
+| 70000 に 126 を選んだ | `false`(16 bit に入らない) | 1 行目と同じ(setter が何も書かないので) |

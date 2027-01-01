@@ -1,0 +1,310 @@
+# What nast2kaitai refuses (ADR 0078), read by test/kaitai_refused_test.py, which takes each format
+# as the root.
+#   `# ! text`  the format is refused at this line with this text (`# !v text`: at the next line)
+#   `# = text`  the format is written, and the .ksy has this line
+# A format with neither has to be written too.
+input.endian = config.endian.big
+
+state Shared:
+    wide :u8
+shared :Shared
+
+# A value alone in a range is read by a type that only holds it.
+format ValueInRange: # = type: value_in_range_v_range
+    n :u8
+    v :u16(input = input.subrange(n))
+
+format BitsInRange:
+    n :u8
+    v :u4(input = input.subrange(n)) # ! a field of type u4, read from a range
+
+format OwnDecode:
+    v :u32
+    fn decode(): # ! format OwnDecode has its own fn decode, and a .ksy cannot run statements
+        v = 0
+        for:
+            b := input.get(u8)
+            v = (v << 7) | u32(b & 0x7f)
+            if b & 0x80 == 0:
+                break
+    fn encode():
+        output.put(u8(v & 0x7f))
+
+# A fn decode that reads elements until a condition on the last one is `repeat: until`.
+format Item:
+    kind :u8
+    v :u8
+
+format ReadsUntil: # = repeat-until: _.kind == 0
+    items :[]Item
+    fn decode():
+        for:
+            b := input.get(Item)
+            items[items.length] = b
+            if b.kind == 0:
+                break
+
+# The same, with the element added in every way out.
+format ReadsUntilEither: # = repeat-until: _.kind == 0 or _.v == 1
+    items :[..]Item
+    fn decode():
+        for:
+            b := input.get(Item)
+            if b.kind == 0:
+                items[items.length] = b
+                break
+            items[items.length] = b
+            if b.v == 1:
+                break
+
+# One more or one different statement, and it is not that shape.
+format ReadsAndChecks:
+    items :[]Item
+    fn decode(): # ! format ReadsAndChecks has its own fn decode, and a .ksy cannot run statements
+        for:
+            b := input.get(Item)
+            items.length < 4
+            items[items.length] = b
+            if b.kind == 0:
+                break
+
+format DropsTheLast:
+    items :[]Item
+    fn decode(): # ! format DropsTheLast has its own fn decode, and a .ksy cannot run statements
+        for:
+            b := input.get(Item)
+            if b.kind == 0:
+                break
+            items[items.length] = b
+
+format SetsAnother:
+    items :[]Item
+    n :u8
+    fn decode(): # ! format SetsAnother has its own fn decode, and a .ksy cannot run statements
+        for:
+            b := input.get(Item)
+            items[items.length] = b
+            n = b.v
+            if b.kind == 0:
+                break
+
+format Overwrites:
+    items :[]Item
+    fn decode(): # ! format Overwrites has its own fn decode, and a .ksy cannot run statements
+        for:
+            b := input.get(Item)
+            items[0] = b
+            if b.kind == 0:
+                break
+
+format StopsInElse:
+    items :[]Item
+    fn decode(): # ! format StopsInElse has its own fn decode, and a .ksy cannot run statements
+        for:
+            b := input.get(Item)
+            items[items.length] = b
+            if b.kind == 0:
+                break
+            else:
+                b.v != 0
+
+format ReadsTwice:
+    items :[]Item
+    fn decode(): # ! format ReadsTwice has its own fn decode, and a .ksy cannot run statements
+        for:
+            b := input.get(Item)
+            items[items.length] = b
+            if b.kind == 0:
+                break
+        tail := input.get(u8)
+        tail == 0
+
+format CountsItself:
+    items :[]Item
+    fn decode():
+        for:
+            b := input.get(Item)
+            items[items.length] = b
+            if items.length == 4: # ! items in a condition that ends it
+                break
+
+format NeverStops:
+    items :[]Item
+    fn decode(): # ! format NeverStops has its own fn decode, and a .ksy cannot run statements
+        for:
+            b := input.get(Item)
+            items[items.length] = b
+
+# An arm that always fails does not have to end where the others do.
+format FailsInByte: # = type: b12
+    sel :u4
+    match sel:
+        0 => a :u12
+        1:
+            b :u4
+            c :u8
+        .. => error("no such sel")
+    d :u8
+
+# The state that a format reads before it sets it is a parameter.
+format UsesState: # = id: shared_wide
+    if shared.wide == 1:
+        v :u16
+    else:
+        w :u8
+
+format SetsState: # = type: uses_state(shared_wide_1)
+    n :u8
+    shared.wide = n
+    item :UsesState
+    items :[2]UsesState
+
+# What the arms set is chosen after them.
+format SetsInArm: # = value: '(n == 0 ? shared_wide_1 : shared_wide)'
+    n :u8
+    if n == 0:
+        m :u8
+        shared.wide = m
+    item :UsesState
+
+format Counts:
+    a :[shared.wide]u8
+    shared.wide = shared.wide / 2
+
+format CountsInArray:
+    items :[2]Counts # ! shared.wide changes from element to element of this array, and a value of a .ksy cannot change
+
+format SetsWide:
+    a :u8
+    shared.wide = a
+
+# the last element sets it, and a .ksy has no name for that
+format ReadsAfterArray:
+    items :[2]SetsWide
+    item :UsesState # ! shared.wide was set by the elements of an array, and a .ksy has no value that changes from element to element
+
+format SetsTooWide:
+    n :u16
+    shared.wide = n # ! the value assigned to shared.wide may not fit in u8
+
+# `return` leaves the rest of the format unread.
+format Returns: # = if: not (a == 0)
+    a :u8
+    if a == 0:
+        return
+    b :u8
+
+format ReturnsBetween:
+    a :u8
+    if a == 0:
+        b :u8
+    elif a == 1:
+        # !v return in a format cannot be written in a .ksy
+        return
+    else:
+        c :u8
+    d :u8
+
+format ReturnsInOne: # = if: not (a == 0) and a == 1
+    a :u8
+    if a == 0:
+        return
+    if a == 1:
+        b :u8
+
+format ReturnsInTwo:
+    a :u8
+    match a:
+        0 => b :u8
+        1:
+            # !v return in a format cannot be written in a .ksy
+            return
+        .. => c :u8
+    d :u8
+
+format FnAssigns:
+    a :u8
+    fn twice() -> u16:
+        x := u16(a) # ! fn twice assigns to a variable, and a value of a .ksy cannot change
+        x = x * 2
+        return x
+    twice() > 4
+
+format FnLoops:
+    a :[4]u8
+    fn any() -> bool:
+        for i in 4: # ! fn any has a loop, and an expression of a .ksy cannot repeat
+            if a[i] != 0:
+                return true
+        return false
+    any() == true
+
+# the bits of `rest` start in the middle of a byte of another format
+format Half: # ! format Half can end in the middle of a byte: whether the next value starts there depends on the target language of Kaitai
+    low :u4
+
+format StartsInByte:
+    high :u4
+    rest :Half # ! format Half starts in the middle of a byte
+
+format EndsInByte: # ! format EndsInByte can end in the middle of a byte: whether the next value starts there depends on the target language of Kaitai
+    a :u8
+    b :u4
+
+format SmallFloat:
+    f :f16 # ! f16: a .ksy has only f32 and f64
+
+format TwoBytesEnd:
+    text :[..]u8 # ! an array that ends at a string of 2 bytes: the terminator of a .ksy is one byte
+    end :"\r\n"
+    after :u8
+
+format OneByteEnd: # = terminator: 0x00
+    text :[..]u8
+    end :"\0"
+    after :u8
+
+# An arm that reads whole bytes while another one is in the middle of a byte: most targets of
+# Kaitai align to a byte for both.
+format BytesBesideBits:
+    sel :u4
+    if sel == 0: # ! one arm of this branch reads whole bytes while another is in the middle of a byte, and most targets of Kaitai align to a byte for both
+        a :u4
+        b :u8
+        c :u4
+    d :u4
+
+# The same with every arm on a byte boundary somewhere: the bits before it come first.
+format BitsThenBytes:
+    sel :u4
+    if sel == 0:
+        a :u4
+        b :u8
+    else:
+        c :u4
+        d :u16
+
+# A field of the same name in two arms gets the name of its arm, and the name itself is an
+# instance that selects. A name that only one arm has stays as it is.
+format SameName: # = id: value_kind_1
+    kind :u8
+    if kind == 1:
+        value :u8
+        only :u8
+    else:
+        value :u16
+
+format SameNameOnly: # = id: only
+    kind :u8
+    if kind == 1:
+        value :u8
+        only :u8
+    else:
+        value :u16
+
+format SameNameInstance: # = -orig-id: value
+    kind :u8
+    if kind == 1:
+        value :u8
+    else:
+        value :u16

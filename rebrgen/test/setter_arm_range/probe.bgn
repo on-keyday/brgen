@@ -1,0 +1,14 @@
+# The setters of a union property whose arms have different widths (ADR 0072).
+# run.py sets each property through the arm that t selects; a value that does not
+# fit in that arm fails, stores nothing and does not switch the arm.
+format P:
+    t :u8
+    match t:
+        1 => x :u8
+        2 => x :u16
+    match t:
+        1 => s :i8
+        2 => s :i16
+    match t:
+        1 => f :f32
+        2 => f :f64

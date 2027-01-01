@@ -240,6 +240,22 @@
         "hex": true
     },
     {
+        "name": "if_constant_valid",
+        "binary": "$WORK_DIR/test/binary_data/if_constant_valid.dat",
+        "format_name": "IfConstant",
+        "source": "$WORK_DIR/src/test/if_constant.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "if_constant_over",
+        "binary": "$WORK_DIR/test/binary_data/if_constant_over.dat",
+        "format_name": "IfConstant",
+        "source": "$WORK_DIR/src/test/if_constant.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
         "name": "wasm_src2json",
         "binary": "$WORK_DIR/test/binary_data/wasm_src2json.dat",
         "format_name": "WasmModule",

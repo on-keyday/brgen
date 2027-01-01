@@ -1,0 +1,12 @@
+# A constant of the file whose value is an if: it is computed by statements, not written as a
+# literal. The check uses it on decode and on encode (LIMIT is 8).
+WIDE ::= true
+LIMIT ::= if WIDE:
+    8
+else:
+    4
+
+format IfConstant:
+    len :u8
+    len <= LIMIT
+    data :[len]u8

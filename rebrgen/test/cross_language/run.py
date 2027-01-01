@@ -1133,6 +1133,13 @@ def main():
             if m := re.search(r"error: (?:.*; )?(unsupported .*|.*not supported for this language yet)", text):
                 unsupported[name, PATTERN.sub("N", m[1].partition(" (")[0].partition(":")[0])].append(lang)
                 continue
+            # code that does not compile, and is known not to
+            k = next((k for k in args.known["problems"]
+                      if k["source"] == name and k["language"] == lang and k["message"] in text), None)
+            if k:
+                k["used"] = True
+                print(f"known problem: {name} [{lang}]: {k['reason']}")
+                continue
             problems += 1
             print(f"PROBLEM {name} [{lang}] {text}\n")
         for (fmt, kind, groups, _, _, reason), g in sorted(r["groups"].items(), key=lambda x: (x[0][0], x[0][1], x[0][2])):
@@ -1155,6 +1162,11 @@ def main():
             if not k.get("used"):
                 unused += 1
                 print(f"UNUSED known.json: {k.get('source', 'all')}: {k['reason']}\n  no input shows this difference now; remove it")
+    if not args.filter and not args.source:
+        for k in args.known["problems"]:
+            if not k.get("used") and k["language"] in {x.name for x in languages}:
+                unused += 1
+                print(f"UNUSED known.json: {k['source']} [{k['language']}]: {k['reason']}\n  it compiles now, or fails in another way; remove it")
     if args.json:
         args.json.write_text(json.dumps(all_groups, indent=1))
     for (name, text), langs in sorted(unsupported.items()):

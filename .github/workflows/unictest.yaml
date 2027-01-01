@@ -156,13 +156,14 @@ jobs:
       matrix:
         check:
           - name: generate
-            deps: ebm2go ebm2cpp ebm2c ebm2swift ebm2kotlin ebm2java ebm2csharp ebm2rust ebm2zig ebm2llvm ebm2python ebm2ruby ebm2ts ebm2scala ebm2lua ebm2php ebm2dart ebm2elixir ebm2ada
+            deps: ebm2go ebm2cpp ebm2c ebm2swift ebm2kotlin ebm2java ebm2csharp ebm2rust ebm2zig ebm2llvm ebm2python ebm2ruby ebm2ts ebm2scala ebm2lua ebm2php ebm2dart ebm2elixir ebm2ada ebm2ocaml
             tests: |
               refused/run.py
               ada_runtime/run.py
               generated_comments/run.py
               two_formats/run.py
               setter_bounds/run.py
+              setter_arm_range/run.py
               subrange_length/run.py
               encode_range/run.py
               union_tag/run.py
@@ -180,12 +181,14 @@ jobs:
               c_error_info/run.py
               c_output_doc/run.py
               ada_errors/run.py
+              ocaml_errors/run.py
+              ocaml_doc/run.py
           # decode and encode of 1 MiB, compared with 16 KiB
           - name: large_array
-            deps: ebm2go ebm2swift ebm2kotlin ebm2java ebm2csharp ebm2python ebm2ruby ebm2ts ebm2scala ebm2lua ebm2php ebm2dart ebm2elixir
+            deps: ebm2go ebm2swift ebm2kotlin ebm2java ebm2csharp ebm2python ebm2ruby ebm2ts ebm2scala ebm2lua ebm2php ebm2dart ebm2elixir ebm2ocaml
             tests: |
-              large_array/run.py -l ts,java,scala,csharp,dart,kotlin,lua,python,ruby,php,swift,go,elixir
-              array_copy/run.py -l ts,java,scala,csharp,dart,kotlin,lua,python,ruby,php,swift,go,elixir
+              large_array/run.py -l ts,java,scala,csharp,dart,kotlin,lua,python,ruby,php,swift,go,elixir,ocaml
+              array_copy/run.py -l ts,java,scala,csharp,dart,kotlin,lua,python,ruby,php,swift,go,elixir,ocaml
           - name: cross_language
             deps: ebm2go ebm2python ebm2ts ebm2cpp
             tests: |
@@ -195,9 +198,9 @@ jobs:
             tests: |
               subrange_offset/run.py -l ebm2python,ebm2go:std-io,ebm2go:slice-io,ebm2go:append-io,ebm2go:bit-stream,ebm2ts:typescript,ebm2ts:javascript,ebm2ts:typescript-bigint,ebm2rust:std-io,ebm2rust:zero-copy,ebm2zig,ebm2llvm,ebm2dart,ebm2elixir,ebm2php,ebm2lua,ebm2ruby
           - name: subrange_offset-2
-            deps: ebm2cpp ebm2java ebm2c ebm2swift ebm2rust ebm2ada
+            deps: ebm2cpp ebm2java ebm2c ebm2swift ebm2rust ebm2ada ebm2ocaml
             tests: |
-              subrange_offset/run.py -l ebm2cpp,ebm2java,ebm2c,ebm2swift,ebm2rust:async,ebm2ada
+              subrange_offset/run.py -l ebm2cpp,ebm2java,ebm2c,ebm2swift,ebm2rust:async,ebm2ada,ebm2ocaml
           - name: subrange_offset-3
             # ebm2hike builds its compiler with go
             deps: ebm2go ebm2hike ebm2csharp ebm2scala ebm2kotlin ebm2rust
@@ -272,6 +275,66 @@ jobs:
             echo "::endgroup::"
           done <<< "$TESTS"
           exit $failed
+
+  # The .ksy of nast2kaitai: Kaitai only decodes, so this is not a runner of unictest, and its
+  # numbers are not in the results of unictest. See rebrgen/docs/decisions/0078. About 2 minutes
+  # on 3 cores, without the setup.
+  kaitai:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - name: Install mise
+        uses: jdx/mise-action@f5be966e4a917d54244728e6a5fdcd1d93a35e6c # v5.2.6
+        with:
+          install: false
+      - name: Download rebrgen tool
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: rebrgen-native-tool
+          path: rebrgen/tool
+      - name: Download brgen tool
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: brgen-linux-llvm
+          path: .
+      - name: Download nast tool
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: nast-native-tool
+          path: nast-tool
+      - name: Install libc++-dev and libc++abi-dev
+        run: sudo apt-get update && sudo apt-get install libc++-dev libc++abi-dev -y
+      - name: Install python and ruby
+        working-directory: rebrgen
+        run: python script/setup_check_deps.py ebm2python ebm2ruby
+      # the same files as script/sandbox/Containerfile; ksc runs on the Java of the image
+      - name: Install Kaitai Struct
+        run: |
+          mkdir kaitai && cd kaitai
+          curl -fsSL -o ksc.zip https://github.com/kaitai-io/kaitai_struct_compiler/releases/download/0.11/kaitai-struct-compiler-0.11.zip
+          curl -fsSL -o kaitaistruct-0.11-py2.py3-none-any.whl https://files.pythonhosted.org/packages/4a/4a/cf14bf3b1f5ffb13c69cf5f0ea78031247790558ee88984a8bdd22fae60d/kaitaistruct-0.11-py2.py3-none-any.whl
+          curl -fsSL -o kaitai-struct-0.11.gem https://rubygems.org/gems/kaitai-struct-0.11.gem
+          sha256sum -c - <<'EOF'
+          ff89389d9dc9e770d78a24af328763cb1f8e7b31ce7766c9edf10669a060f2a2  ksc.zip
+          5c6ce79177b4e193a577ecd359e26516d1d6d000a0bffd6e1010f2a46a62a561  kaitaistruct-0.11-py2.py3-none-any.whl
+          edadb501c03ad69e6fe5e8e9eb354cc4e80735a94c9bf8f9636b8ddbba9d50c7  kaitai-struct-0.11.gem
+          EOF
+          unzip -q ksc.zip
+          echo "$PWD/kaitai-struct-compiler-0.11/bin" >> "$GITHUB_PATH"
+          mkdir runtime
+          unzip -q kaitaistruct-0.11-py2.py3-none-any.whl -d runtime
+          echo "PYTHONPATH=$PWD/runtime" >> "$GITHUB_ENV"
+          mise exec -- gem install --local --no-document kaitai-struct-0.11.gem
+      - name: Test
+        run: |
+          chmod -R +x tool/ rebrgen/tool/ nast-tool/
+          export NAST_BIN_DIR=$(pwd)/nast-tool
+          export LD_LIBRARY_PATH=$NAST_BIN_DIR:$(pwd)/tool:$(pwd)/rebrgen/tool:$LD_LIBRARY_PATH
+          cp ./tool/libs2j.so ./rebrgen/tool/libs2j.so
+          cd rebrgen
+          python test/kaitai_decode/run.py
 
   unictest-merge:
     needs: unictest-shard

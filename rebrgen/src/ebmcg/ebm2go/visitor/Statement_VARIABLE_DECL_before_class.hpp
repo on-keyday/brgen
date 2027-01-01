@@ -41,6 +41,35 @@ DEFINE_VISITOR(Statement_VARIABLE_DECL_before) {
         w.writeln(io, ",", main.to_writer());
         return w;
     }
+    // A value of the file that is not a constant (`LIMIT ::= if WIDE: 8 else: 4`): its value is
+    // computed by statements, which Go does not allow outside a function. The statements go in
+    // a function literal that is called once, when the package is initialized.
+    if (ctx.var_decl.decl_kind() != ebm::VariableDeclKind::CONSTANT) {
+        auto entry = ctx.get_entry_point();
+        bool in_file = false;
+        if (entry && entry->body.block()) {
+            for (auto& ref : entry->body.block()->container) {
+                if (get_id(ref) == get_id(ctx.item_id)) {
+                    in_file = true;
+                    break;
+                }
+            }
+        }
+        if (in_file) {
+            MAYBE(main, ctx.main_logic());
+            MAYBE(type_txt, ctx.visit(ctx.var_decl.var_type));
+            auto ident = ctx.identifier();
+            CodeWriter w;
+            w.writeln("var ", ident, " = func() ", type_txt.to_writer(), " {");
+            {
+                auto scope = w.indent_scope();
+                w.write(main.to_writer());
+                w.writeln("return ", ident);
+            }
+            w.writeln("}()");
+            return w;
+        }
+    }
     // Go rejects a local variable that is never used; a .bgn may declare one (a value
     // computed but not read, or only stored into). Mark such a variable used.
     if (ctx.var_decl.decl_kind() != ebm::VariableDeclKind::CONSTANT) {
