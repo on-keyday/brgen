@@ -304,6 +304,8 @@ jobs:
         with:
           name: nast-native-tool
           path: nast-tool
+      - name: Install libc++-dev and libc++abi-dev
+        run: sudo apt-get update && sudo apt-get install libc++-dev libc++abi-dev -y
       - name: Install python and ruby
         working-directory: rebrgen
         run: python script/setup_check_deps.py ebm2python ebm2ruby
