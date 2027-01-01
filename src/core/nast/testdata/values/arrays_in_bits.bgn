@@ -1,0 +1,58 @@
+# Arrays in a group of bits: each innermost element is a part of the group.
+input.endian = config.endian.big
+
+format Half:
+    hi :u1
+    lo :i3
+
+format Inner:
+    x :u3
+    ys :[2]u4
+    z :[2][2]u2
+    :u1
+
+enum Color:
+    :u12
+    red = 0x123
+    blue = 0xabc
+
+# at a byte boundary, with elements that do not end at one
+format Aligned:
+    wide :[2]u12
+    halves :[4]Half
+    colors :[2]Color
+    signed :[2][2]i10
+
+format Deep:
+    lead :u4
+    grid :[2][2]Inner
+    words :[2]u32
+    tail :i4
+
+format HalfLittle:
+    input.endian = config.endian.little
+    hi :u1
+    lo :i3
+
+format Little:
+    input.endian = config.endian.little
+    lead :u3
+    a :[2][2]u13
+    halves :[2]HalfLittle
+    b :[1]u33
+
+# across a branch
+format Arms:
+    sel :u4
+    if sel == 1:
+        a :[2]Half
+    else:
+        b :[2]u12
+    c :[2]Half
+    d :[2]u10
+
+format Given:
+    lead :u4
+    same :[3]u8(0x5a)
+    :[2]u4(3)
+    tail :u4

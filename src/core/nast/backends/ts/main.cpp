@@ -3492,7 +3492,12 @@ namespace {
                 }
                 type = strip_wrappers(a, type.as_any<ArrayType>().ref(a)->element_type);
             }
-            bool big = (depth ? p.repr_of_type(type) : p.repr_of_field(f)).k == Repr::K::big;
+            bool element = depth > 0;
+            while (auto arr = type.as_any<ArrayType>()) {  // target が要素 1 つ (群の中の format の配列)
+                type = strip_wrappers(a, arr.ref(a)->element_type);
+                element = true;
+            }
+            bool big = (element ? p.repr_of_type(type) : p.repr_of_field(f)).k == Repr::K::big;
             MAYBE(v, p.expr(target));
             auto text = v.text;
             for (std::size_t i = 0; i < depth; i++) {
@@ -3629,20 +3634,26 @@ namespace {
 
         // 配列は長さを型に持たない。decode は入れ物を作り、encode は長さを確かめる
         // (短い配列の足りない要素は undefined で、黙って 0 を書いてしまう)。
-        expected<void> prepare_bit_array(Node<Field> f, const lowering::BitArray& array, Node<Expr> target) {
+        expected<void> prepare_bit_array(Node<Field> f, const lowering::FixedArray& array, Node<Expr> target) {
             if (name_of(a, f).empty()) {
                 return {};  // temp_target が空の配列で作っている
             }
             auto count = builder(f).lit(array.count);
             if (decode) {
+                auto elem = strip_wrappers(a, array.type.ref(a)->element_type);
+                if (elem.as_any<ArrayType>() || elem.as_any<StructType>()) {  // 要素はこの後 prepare_bits_of が作る
+                    MAYBE(t, p.expr(target));
+                    w.writeln(t.text, " = new Array(", std::to_string(array.count), ");");
+                    return {};
+                }
                 return allocate(target, array.type, count);
             }
             return check_count(target, count);
         }
 
-        expected<void> prepare_nested_bits(Node<Field> f, Node<Expr> target) {
+        expected<void> prepare_nested_bits(Node<Type> of, Node<Expr> target) {
             MAYBE(t, p.expr(target));
-            MAYBE(type, p.type_name(f.ref(a)->type));
+            MAYBE(type, p.type_name(of));
             w.writeln(t.text, " = {} as ", type, ";");
             return {};
         }

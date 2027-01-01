@@ -33,9 +33,9 @@
 // (この文の形のまま素直に綴ると panic する)。
 
 //
-// 定数個の bit の配列 `[N]uK` (K < 8、要素は整数か enum) は、N 個の field が並んで
-// いるのと同じに扱う。BitGroup の fields と targets では 1 つのままで、読み書きの材料
-// (BitGroupMember / RoutedBitField) が要素ごとに 1 つになり、書き先が `arr[i]` になる。
+// 定数個の配列 `[N]T` は、N 個の field が並んでいるのと同じに扱う。T は整数か enum (何 bit でも)、
+// 定数個の配列、中が field だけの format。BitGroup の fields と targets では 1 つのままで、読み書きの材料
+// (BitGroupMember / RoutedBitField) が一番内側の要素ごとに 1 つになり、書き先が `arr[i]` や `arr[i].x[j]` になる。
 //
 // 群の中の format (`flags :Flags`、Flags は u1 が並ぶ) も同じで、中の field ごとに 1 つに
 // なり、書き先が `flags.a` になる。中が field だけの format に限る: 検査や分岐は、群を
@@ -47,17 +47,23 @@
 
 namespace brgen::nast::lowering {
 
-    // field が定数個の bit の配列なら、その形。
+    // 群に置ける配列の、一番内側の要素 (format なら中の field) の数の上限。
     // 要素を 1 つずつ展開するので、要素が多いと出力が要素の数に比例して膨らむ
     // (`[1024]u1` は nast2go で 6000 行を超えた)。これを超える数は理由つきで断る。
     inline constexpr std::size_t max_bit_array_elements = 64;
 
-    struct BitArray {
+    // 1 以上の定数個の配列。
+    struct FixedArray {
         Node<ArrayType> type;
         std::uint64_t count = 0;  // .bgn に書いた数。32 bit の target でも切らない
-        std::size_t element_bits = 0;
     };
-    std::optional<BitArray> bit_array(Context& c, Node<Field> f);
+    std::optional<FixedArray> fixed_array(Context& c, Node<Type> type);
+
+    // 群の field の値から、中の整数までの 1 段。field の後に、配列なら何番目か (外側から) が続く。
+    struct BitStep {
+        Node<Field> field;
+        std::vector<std::size_t> at;
+    };
 
     struct BitGroup {
         enum class Close {
@@ -218,9 +224,10 @@ namespace brgen::nast::lowering {
     // byte_order で)、各 field を (値 >> shift) & mask で切り出す。
     struct BitGroupMember {
         Node<Field> field;                   // 中の format の field ならその field
-        std::optional<std::size_t> element;  // bit の配列の要素の番号
-        // 群の中の format の field なら、群の field からその field まで。ほかは空
-        std::vector<Node<Field>> path;
+        std::optional<std::size_t> element;  // 整数か enum の 1 重の配列の、要素の番号
+        // 群の中の format の field か、2 重以上の配列の要素なら、群の field からそこまで。ほかは空
+        std::vector<BitStep> path;
+        std::size_t ordinal = 0;  // 群の field 1 つから組んだ材料の中の番号
         Node<Type> type;  // field (配列なら要素) の型 (enum ならその enum)
         bool is_enum = false;
         bool is_signed = false;  // 切り出した後に sign_bit で符号拡張する (冒頭の注記)
@@ -244,8 +251,7 @@ namespace brgen::nast::lowering {
         std::vector<BitGroupMember> members;
     };
 
-    // 群の中の format の field (path のある物) を並びの順で。f が format の field で
-    // ないか、群の中に置けない format なら空。
+    // path のある物を並びの順で。f が整数か enum か、その 1 重の配列か、群の中に置けない物なら空。
     std::vector<BitGroupMember> nested_bit_members(Context& c, Node<Field> f);
 
     // 群の中には置けるが、全体が byte に揃わない format の bit 数。byte 単位の IO では単独で
@@ -254,8 +260,8 @@ namespace brgen::nast::lowering {
     std::optional<std::size_t> bits_without_codec(Context& c, Node<Format> fmt);
     std::string no_codec_message(std::string_view name, std::size_t bits);
 
-    // base (path の先頭の field の値) の中の、path の最後の field を指す式。
-    Node<Expr> nested_bit_ref(Context& c, std::span<const Node<Field>> path, Node<Expr> base);
+    // base (path の先頭の field の値) の中の、path の最後の所を指す式。
+    Node<Expr> nested_bit_ref(Context& c, std::span<const BitStep> path, Node<Expr> base);
 
     // 組めなければ空で、理由は why。
     std::optional<BitGroupShape> bit_group_shape(Context& c, const BitGroup& g, const char** why);

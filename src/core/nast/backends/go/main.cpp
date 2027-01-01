@@ -3963,7 +3963,7 @@ namespace {
                 if (m.is_signed && name_of(a, m.field).empty()) {
                     // 負の定数は符号なしへ直に変換できないので、field の型の変数を挟む。
                     MAYBE(tn, p.type_name(m.type));
-                    auto name = p.names.of(derived_name("value", m.field, m.field, m.element));
+                    auto name = p.names.of(m.path.empty() ? derived_name("value", m.field, m.field, m.element) : derived_name("value", m.field, m.path.front().field, m.ordinal));
                     w.writeln("var ", name, " ", tn, " = ", convert(text, p.type_of(value), tn));
                     text = name;
                 }

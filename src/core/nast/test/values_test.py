@@ -227,6 +227,8 @@ def normal(v):
 def same(got, want):
     if isinstance(want, dict) and isinstance(got, dict):
         return got.keys() == want.keys() and all(same(got[k], want[k]) for k in want)
+    if isinstance(want, list) and isinstance(got, str) and all(isinstance(x, int) for x in want):
+        return got == bytes(x & 0xff for x in want).hex()  # Go の []uint8 は、8 bit に満たない要素でも byte 列で来る
     if isinstance(want, list) and isinstance(got, list):
         return len(got) == len(want) and all(map(same, got, want))
     if isinstance(want, float) and isinstance(got, (int, float)):
