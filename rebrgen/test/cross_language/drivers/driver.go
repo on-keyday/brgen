@@ -79,6 +79,11 @@ func dump(v reflect.Value) any {
 	return "unknown:" + v.Type().String()
 }
 
+// plain is a name without case and _, as run.py compares it. A name with ? in front keeps it.
+func plain(name string) string {
+	return strings.ToLower(strings.ReplaceAll(name, "_", ""))
+}
+
 // members puts the fields of v into out. A key that starts with "?" comes from a getter:
 // a getter exists for a packed bit field, which has no field of its own, but also for a
 // member of a union, where it gives nil when the member is absent.
@@ -119,9 +124,18 @@ func members(v reflect.Value, out map[string]any) {
 			out[name] = d
 		}
 	}
+	stored := map[string]bool{}
+	for name := range out {
+		stored[plain(name)] = true
+	}
 	p := v.Addr()
 	for i := 0; i < p.NumMethod(); i++ {
 		m := p.Type().Method(i)
+		// The storage gave it already, and run.py takes that one. To write both would double the
+		// output for each level of a format that holds itself.
+		if stored[plain(m.Name)] {
+			continue
+		}
 		if noheap && isStateGetter(m) {
 			if args, ok := stateArgs(m.Type, 1); !ok {
 				out["#unread"] = 1

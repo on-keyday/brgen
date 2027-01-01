@@ -64,6 +64,9 @@ def members(v, out)
     next if SKIPPED.include?(m) || s.end_with?("=", "?", "!") || s.end_with?("_impl")
     next if cls.public_method_defined?("#{s}=")  # a reader of attr_accessor
     next if cls.instance_method(m).arity != 0
+    # The storage gave it already, and run.py takes that one. To write both would double the output for
+    # each level of a format that holds itself.
+    next if out.key?(s)
     begin
       x = v.public_send(m)
     rescue StandardError
