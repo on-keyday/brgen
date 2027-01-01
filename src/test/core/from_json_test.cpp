@@ -75,6 +75,29 @@ TEST(FromJson, InputSourceNotUnderstood) {
     ASSERT_TRUE(refused([](ast::FieldArgument& a) { ast::as<ast::Binary>(a.raw_arguments)->right = nullptr; }));
 }
 
+// EnumMember had a member `comment` of its own, which hid the one that is written
+TEST(FromJson, CommentOfEnumMember) {
+    auto prog = parse_source(
+        "enum E:\n"
+        "    :u8\n"
+        "    # of A\n"
+        "    A = 1\n"
+        "    # of B\n"
+        "    B = 2\n");
+    auto json = futils::json::parse<ast::JSON>(to_json(prog));
+    ast::JSONConverter c;
+    auto loaded = c.decode(json);
+    ASSERT_TRUE(loaded);
+    auto& members = ast::as<ast::Enum>(ast::as<ast::Program>(*loaded)->elements.at(0))->members;
+    ASSERT_EQ(members.size(), 2);
+    auto text = [](const std::shared_ptr<ast::EnumMember>& m) {
+        auto comment = ast::as<ast::Comment>(m->comment);
+        return comment ? comment->comment : std::string("(none)");
+    };
+    ASSERT_EQ(text(members[0]), "# of A");
+    ASSERT_EQ(text(members[1]), "# of B");
+}
+
 int main(int argc, char** argv) {
     set_test_handler([](auto a, auto in, auto fs) {
         LocationError warns;

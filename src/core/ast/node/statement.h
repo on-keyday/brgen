@@ -86,7 +86,6 @@ namespace brgen::ast {
 
     struct EnumMember : Member {
         define_node_type(NodeType::enum_member);
-        std::shared_ptr<Node> comment;
         std::shared_ptr<Expr> raw_expr;
         std::shared_ptr<Expr> value;
         std::shared_ptr<StrLiteral> str_literal;
