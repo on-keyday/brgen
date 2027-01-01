@@ -74,6 +74,7 @@ DEFINE_VISITOR(entry_before) {
                 return Result("(Bgn.copy_deep " + atom(value) + ")");
         }
     };
+    config.flow = std::make_shared<ebmcodegen::util::StateFlow>(ctx.module(), true);
     set_types(config);
     set_statements(config);
     set_expressions(config);

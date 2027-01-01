@@ -65,8 +65,8 @@ namespace CODEGEN_NAMESPACE {
             if (getter) {
                 std::string base = "this";
                 if (!on_self) {
-                    MAYBE(b, ctx.visit(ctx.base));
-                    base = b.to_string();
+                    MAYBE(b, visit_value(ctx, ctx.base));
+                    base = std::move(b);
                 }
                 std::string call = function_value_name(ctx, getter_ref) + " " + atom(base);
                 for (auto& param : getter->params.container) {
@@ -569,7 +569,11 @@ namespace CODEGEN_NAMESPACE {
                 MAYBE(to_bits, int_bits(ctx, to_ref));
                 MAYBE(from_unsigned, is_unsigned_type(ctx, from_ref));
                 std::string v;
-                if (from_num == Num::int64) {
+                if (to_bits == 32 || to_bits == 16) {
+                    auto i64 = from_num == Num::int64 ? atom(src) : std::format("(Stdlib.Int64.of_int {})", atom(src));
+                    v = std::format("(Bgn.narrow_of_i64 {} {})", from_unsigned ? "true" : "false", i64);
+                }
+                else if (from_num == Num::int64) {
                     v = std::format("({} {})", from_unsigned ? "Bgn.u64_to_float" : "Stdlib.Int64.to_float", atom(src));
                 }
                 else {

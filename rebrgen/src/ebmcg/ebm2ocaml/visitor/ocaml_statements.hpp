@@ -8,6 +8,37 @@
 
 namespace CODEGEN_NAMESPACE {
 
+    // The statements of a block, one after another. A variable that no statement after its
+    // declaration changes is a `let` (state_flow.hpp); the others are refs. `last` is called with
+    // whether a statement is the last one, before it is visited.
+    template <typename Ctx, typename Last>
+    expected<void> visit_statements(Ctx& ctx, const std::vector<ebm::StatementRef>& items, CodeWriter& w, Last&& last) {
+        auto& c = ctx.config();
+        // what the statements from i on change
+        std::vector<ebmcodegen::util::StateRoots> after(items.size() + 1);
+        for (size_t i = items.size(); i-- > 0;) {
+            after[i] = after[i + 1];
+            auto changed = c.flow->changed_by({items[i]});
+            after[i].insert(changed.begin(), changed.end());
+        }
+        for (size_t i = 0; i < items.size(); i++) {
+            c.next_variable_is_let = false;
+            if (auto var = ctx.template get_field<"var_decl">(items[i]); var && !var->is_reference()) {
+                auto root = c.flow->root_of_declaration(items[i]);
+                // (a statement that two variables share stays a ref once one of them is)
+                c.next_variable_is_let = root && *root == get_id(items[i]) && !after[i + 1].contains(*root) && !c.ref_variables.contains(get_id(items[i]));
+            }
+            last(i + 1 == items.size());
+            auto item = ctx.visit(items[i]);
+            c.next_variable_is_let = false;
+            if (!item) {
+                return unexpect_error(std::move(item.error()));
+            }
+            w.write(item->to_writer());
+        }
+        return {};
+    }
+
     // `begin ... () end` of a block statement
     template <typename Ctx>
     expected<CodeWriter> block_of(Ctx& ctx, ebm::StatementRef ref) {
@@ -106,6 +137,19 @@ namespace CODEGEN_NAMESPACE {
         }
     }
 
+    // A length or an offset as an int: an Int64 that int does not hold is the largest int (unsigned),
+    // so that the input is too short for it
+    template <typename Ctx>
+    expected<std::string> size_of_expr(Ctx& ctx, ebm::ExpressionRef ref, std::string v) {
+        MAYBE(num, num_of_expr(ctx, ref));
+        if (num == Num::int64) {
+            MAYBE(expr, ctx.get(ref));
+            MAYBE(unsigned_, is_unsigned_type(ctx, expr.body.type));
+            return std::format("({} {})", unsigned_ ? "Bgn.size_of_u64" : "Bgn.size_of_i64", atom(v));
+        }
+        return convert_num(num, Num::int_, atom(v));
+    }
+
     // The path of an error of a union field (ADR 0074)
     template <typename Ctx>
     expected<std::string> union_path(Ctx& ctx, ebm::TypeRef union_ref) {
@@ -176,14 +220,12 @@ namespace CODEGEN_NAMESPACE {
             bool has_tail = false;
             if (auto block = ctx.template get_field<"block">(ctx.func_decl.body); block && !block->container.empty()) {
                 auto& items = block->container;
-                for (size_t i = 0; i < items.size(); i++) {
-                    const bool last = i + 1 == items.size() && ctx.get_kind(items[i]) == ebm::StatementKind::RETURN;
+                MAYBE_VOID(visited, visit_statements(ctx, items, inner, [&](bool is_last) {
+                    const bool last = is_last && ctx.get_kind(items.back()) == ebm::StatementKind::RETURN;
                     c.tail_return = last ? 1 : 0;
-                    MAYBE(item, ctx.visit(items[i]));
-                    c.tail_return = 0;
-                    inner.write(item.to_writer());
                     has_tail = last;
-                }
+                }));
+                c.tail_return = 0;
             }
             else if (!is_nil(ctx.func_decl.body)) {
                 MAYBE(body, ctx.visit(ctx.func_decl.body));
@@ -269,6 +311,9 @@ namespace CODEGEN_NAMESPACE {
                 return pass;
             }
             auto& c = ctx.config();
+            // (taken first: the initial value can declare variables of its own)
+            const bool let_ = c.next_variable_is_let;
+            c.next_variable_is_let = false;
             auto name = ctx.identifier();
             MAYBE(type, ctx.get(ctx.var_decl.var_type));
             CodeWriter w;
@@ -302,13 +347,32 @@ namespace CODEGEN_NAMESPACE {
                 }
                 return Result{};
             }
-            if (mutable_) {
+            if (mutable_ && !let_) {
                 c.ref_variables.insert(get_id(ctx.item_id));
                 w.writeln("let ", name, " : (", type_code.to_writer(), ") ref = ref (", init, ") in");
             }
             else {
                 w.writeln("let ", name, " : ", type_code.to_writer(), " = ", init, " in");
             }
+            return w;
+        };
+
+        // a call of a function that can fail: the exception goes through; the value is stored
+        config.fallible_call_visitor = [](Context_Statement_FALLIBLE_CALL& ctx) -> expected<Result> {
+            using namespace CODEGEN_NAMESPACE;
+            CodeWriter w;
+            auto add = ctx.add_writer();
+            MAYBE(call, ctx.visit(ctx.fallible_call.call));
+            MAYBE(got, ctx.get_writer());
+            w.write(std::move(got.get()));
+            if (is_nil(ctx.fallible_call.target)) {
+                w.writeln("ignore ", atom(call.to_string()), ";");
+                return w;
+            }
+            MAYBE(target_expr, ctx.get(ctx.fallible_call.target));
+            MAYBE(held, held_as(ctx, ctx.fallible_call.call, target_expr.body.type, call.to_string()));
+            MAYBE(assign, ocaml_assign(ctx, ctx.fallible_call.target, std::move(held)));
+            w.write(assign);
             return w;
         };
 
@@ -402,8 +466,7 @@ namespace CODEGEN_NAMESPACE {
         config.sub_byte_range_wrapper = [](Context_Statement_SUB_BYTE_RANGE& ctx, std::string io_, std::string parent_io_, Result length_str, Result do_io, bool track_offset) -> expected<Result> {
             using namespace CODEGEN_NAMESPACE;
             MAYBE(length_ref, ctx.sub_byte_range.length());
-            MAYBE(length_num, num_of_expr(ctx, length_ref));
-            auto length = convert_num(length_num, Num::int_, atom(length_str.to_string()));
+            MAYBE(length, size_of_expr(ctx, length_ref, length_str.to_string()));
             auto path = ocaml_string_literal(subrange_field_name(ctx, ctx.sub_byte_range));
             const auto offset = "runtime_state.Bgn_t.RuntimeState.offset";
             CodeWriter w;
@@ -436,6 +499,40 @@ namespace CODEGEN_NAMESPACE {
             w.writeln("if Stdlib.Buffer.length ", io_, " <> ", len_name, " then Bgn.throw `Value ", path,
                       " (Stdlib.Printf.sprintf \"the length is %d, but %d bytes are written\" ", len_name, " (Stdlib.Buffer.length ", io_, "));");
             w.writeln("Stdlib.Buffer.add_buffer ", parent_io_, " ", io_, ";");
+            return w;
+        };
+        // a subrange at an offset of the whole input (ADR 0061): a view of it; the offset of
+        // RuntimeState counts from there inside, and is what it was after it
+        config.subrange_offset_is_followed = true;
+        config.whole_input_init_wrapper = [](Context_Statement_ASSIGNMENT& ctx, Result runtime_state, std::string io_) -> expected<Result> {
+            using namespace CODEGEN_NAMESPACE;
+            return CODELINE(atom(runtime_state.to_string()), ".Bgn_t.RuntimeState.whole_input <- Bgn.whole_of ", io_, ";");
+        };
+        config.sub_byte_range_at_offset_wrapper = [](Context_Statement_SUB_BYTE_RANGE& ctx, std::string io_, Result offset, std::optional<Result> length, Result do_io) -> expected<Result> {
+            using namespace CODEGEN_NAMESPACE;
+            MAYBE(offset_ref, ctx.sub_byte_range.offset());
+            MAYBE(off, size_of_expr(ctx, offset_ref, offset.to_string()));
+            std::string len = "None";
+            if (length) {
+                MAYBE(length_ref, ctx.sub_byte_range.length());
+                MAYBE(l, size_of_expr(ctx, length_ref, length->to_string()));
+                len = "(Some " + l + ")";
+            }
+            auto path = ocaml_string_literal(subrange_field_name(ctx, ctx.sub_byte_range));
+            const auto rs = "runtime_state.Bgn_t.RuntimeState";
+            CodeWriter w;
+            w.writeln("let ", io_, "_off : int = ", off, " in");
+            w.writeln("let ", io_, " : Bgn.input = Bgn.input_at ", rs, ".whole_input ", io_, "_off ", len, " ", path, " in");
+            w.writeln("let ", io_, "_start : int = ", rs, ".offset in");
+            w.writeln(rs, ".offset <- ", io_, "_off;");
+            w.writeln(length ? "Bgn.within (fun () ->" : "(fun () ->");
+            {
+                auto scope = w.indent_scope();
+                w.write(do_io.to_writer());
+                w.writeln("()");
+            }
+            w.writeln(length ? ");" : ") ();");
+            w.writeln(rs, ".offset <- ", io_, "_start;");
             return w;
         };
         // `x :T(input = data)` (ADR 0070): a field read from the bytes of another one, or written into them

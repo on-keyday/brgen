@@ -45,3 +45,7 @@ struct OcamlVariant {
     std::vector<ebm::TypeRef> member_types;
 };
 std::unordered_map<std::uint64_t, OcamlVariant> ocaml_variants;
+// which variables change after they are declared (ebmcodegen/stub/state_flow.hpp): one that does
+// not is a `let`, and not a ref
+std::shared_ptr<ebmcodegen::util::StateFlow> flow;
+bool next_variable_is_let = false;

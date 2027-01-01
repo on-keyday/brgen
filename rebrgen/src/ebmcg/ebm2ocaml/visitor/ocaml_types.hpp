@@ -209,6 +209,8 @@ namespace CODEGEN_NAMESPACE {
                 }
                 case ebm::TypeKind::BOOL:
                     return Result("false");
+                case ebm::TypeKind::DECODER_INPUT:
+                    return Result("Bgn.no_input");
                 case ebm::TypeKind::STRUCT: {
                     MAYBE(id, type.body.id());
                     return Result(format_value_name(ctx, from_weak(id)) + "__new ()");

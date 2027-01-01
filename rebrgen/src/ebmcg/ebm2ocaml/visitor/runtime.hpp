@@ -63,6 +63,25 @@ namespace CODEGEN_NAMESPACE {
     i.pos <- i.pos + n;
     sub
 
+  let no_input : input = { buf = ""; pos = 0; limit = 0 }
+
+  (* the whole input, from where the public decode started (ADR 0061) *)
+  let whole_of (i : input) : input = { buf = i.buf; pos = i.pos; limit = i.limit }
+
+  (* the bytes of the whole input from off, n of them or up to its end *)
+  let input_at (whole : input) (off : int) (n : int option) (path : string) : input =
+    if off < 0 then fail `Invalid path (Stdlib.Printf.sprintf "an offset is negative: %d" off);
+    let left = whole.limit - whole.pos in
+    if off > left then
+      fail ~offset:whole.limit ~needed:(off - left) `Short_input path
+        (Stdlib.Printf.sprintf "the offset %d is after the end of the input (%s)" off (count_bytes left));
+    match n with
+    | None -> { buf = whole.buf; pos = whole.pos + off; limit = whole.limit }
+    | Some n ->
+      let at = { buf = whole.buf; pos = whole.pos + off; limit = whole.limit } in
+      need at n path;
+      { buf = whole.buf; pos = at.pos; limit = at.pos + n }
+
   let input_of_bytes (b : bytes) : input =
     { buf = Stdlib.Bytes.to_string b; pos = 0; limit = Stdlib.Bytes.length b }
 
@@ -218,6 +237,19 @@ namespace CODEGEN_NAMESPACE {
       let h = Stdlib.Int64.logor (Stdlib.Int64.shift_right_logical v 1) (Stdlib.Int64.logand v 1L) in
       Stdlib.Int64.to_float h *. 2.0
 
+  (* an integer as a float that is narrowed after it: the bits below 53 are kept as one sticky bit,
+     so that the value rounds once to f32 or f16 *)
+  let narrow_of_i64 (unsigned : bool) (v : int64) : float =
+    let neg = (not unsigned) && Stdlib.Int64.compare v 0L < 0 in
+    let m = ref (if neg then Stdlib.Int64.neg v else v) in
+    let k = ref 0 in
+    while Stdlib.Int64.compare (Stdlib.Int64.shift_right_logical !m 53) 0L <> 0 do
+      m := Stdlib.Int64.logor (Stdlib.Int64.shift_right_logical !m 1) (Stdlib.Int64.logand !m 1L);
+      incr k
+    done;
+    let f = Stdlib.Float.ldexp (Stdlib.Int64.to_float !m) !k in
+    if neg then -. f else f
+
   let unwrap (path : string) (v : 'a option) : 'a =
     match v with Some v -> v | None -> fail `Invalid path "the value is not there"
 
@@ -245,7 +277,10 @@ namespace CODEGEN_NAMESPACE {
     let e = (h lsr 10) land 0x1f and m = h land 0x3ff in
     let v =
       if e = 0 then Stdlib.Float.ldexp (Stdlib.float_of_int m) (-24)
-      else if e = 31 then (if m = 0 then Stdlib.Float.infinity else Stdlib.Float.nan)
+      else if e = 31 then
+        (* a NaN keeps its payload in the high bits of the mantissa of the float *)
+        (if m = 0 then Stdlib.Float.infinity
+         else Stdlib.Int64.float_of_bits (Stdlib.Int64.logor 0x7ff0000000000000L (Stdlib.Int64.shift_left (Stdlib.Int64.of_int m) 42)))
       else Stdlib.Float.ldexp (Stdlib.float_of_int (m + 1024)) (e - 25)
     in
     if h land 0x8000 <> 0 then -. v else v
@@ -259,7 +294,10 @@ namespace CODEGEN_NAMESPACE {
   let bits_of_f16 (x : float) : int =
     let sign = if Stdlib.Float.sign_bit x then 0x8000 else 0 in
     let a = Stdlib.Float.abs x in
-    if Stdlib.Float.is_nan x then sign lor 0x7e00
+    if Stdlib.Float.is_nan x then begin
+      let m = Stdlib.Int64.to_int (Stdlib.Int64.shift_right_logical (Stdlib.Int64.bits_of_float x) 42) land 0x3ff in
+      sign lor 0x7c00 lor (if m = 0 then 0x200 else m)
+    end
     else if a >= 65520.0 then sign lor 0x7c00
     else if a < Stdlib.Float.ldexp 1.0 (-14) then sign lor Stdlib.int_of_float (round_even (Stdlib.Float.ldexp a 24))
     else begin

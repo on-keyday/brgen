@@ -8,4 +8,5 @@
 /*DO NOT EDIT ABOVE SECTION MANUALLY*/
 
 /*here to write the hook*/
+#include <ebmcodegen/stub/state_flow.hpp>
 
