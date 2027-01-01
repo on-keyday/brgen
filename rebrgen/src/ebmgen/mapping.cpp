@@ -374,8 +374,9 @@ namespace ebmgen {
         constexpr size_t max_value_length = 24;
     }  // namespace
 
-    void MappingTable::enable_location_names(std::function<std::string(std::string_view, std::string_view)> style) {
+    void MappingTable::enable_location_names(std::function<std::string(std::string_view, std::string_view)> style, bool style_unions) {
         location_name_style_ = std::move(style);
+        style_union_names_ = style_unions && location_name_style_;
         location_names_enabled_ = true;
         build_location_names();
     }
@@ -390,7 +391,7 @@ namespace ebmgen {
 
     std::string MappingTable::variant_name(ebm::TypeRef type, std::string_view prefix) const {
         if (auto name = location_name(get_id(type))) {
-            return *name;
+            return style_union_names_ ? location_name_style_(prefix, *name) : *name;
         }
         return std::format("{}{}", prefix, get_id(type));
     }

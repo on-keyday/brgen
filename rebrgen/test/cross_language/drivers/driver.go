@@ -27,7 +27,11 @@ type format interface {
 	EncodedSize() (int, error)
 }
 
-var anonymous = regexp.MustCompile(`^tmp\d+$`)
+// A field that the .bgn does not name (the holder of a union, the storage of a group of bit fields,
+// a field without a name) is not exported: ebm2go exports every name of the .bgn and none of its own
+// (ADR 0044). unnamedFields (formats.go, from the test_info.json of ebm2go) has the names of the place
+// of them too. A union of the noheap mode is a struct that holds every variant: its type is in
+// unionTypes (the union_types of the test_info.json).
 var noheapUnion = regexp.MustCompile(`^Variant\d+$`)
 
 type result struct {
@@ -105,10 +109,10 @@ func members(v reflect.Value, out map[string]any) {
 			}
 			inner = inner.Elem()
 		}
-		if anonymous.MatchString(name) {
+		if unnamedFields[name] || !t.Field(i).IsExported() {
 			switch inner.Kind() {
 			case reflect.Struct:
-				if f.Kind() == reflect.Struct && noheapUnion.MatchString(f.Type().Name()) {
+				if f.Kind() == reflect.Struct && (unionTypes[f.Type().Name()] || noheapUnion.MatchString(f.Type().Name())) {
 					// it holds every variant; the getters give the members of the active one
 					noheap = true
 					continue

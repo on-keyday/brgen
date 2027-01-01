@@ -45,6 +45,24 @@ DEFINE_VISITOR(entry) {
             ctx.output().type_names.emplace_back(raw->body.data, ctx.identifier(stmt.id));
         }
     }
+    // the names of the fields that the .bgn does not name (the tests leave them out by these names,
+    // not by their form)
+    {
+        auto& unnamed = ctx.output().unnamed_fields;
+        for (auto& stmt : ctx.module().module().statements) {
+            auto field = stmt.body.field_decl();
+            if ((field && is_nil(field->name) && !is_nil(field->parent_struct)) || stmt.body.composite_field_decl()) {
+                unnamed.push_back(std::string(ctx.identifier(stmt.id)));
+            }
+        }
+        std::ranges::sort(unnamed);
+        unnamed.erase(std::unique(unnamed.begin(), unnamed.end()), unnamed.end());
+        for (auto& type : ctx.module().module().types) {
+            if (type.body.kind == ebm::TypeKind::STRUCT_UNION || type.body.kind == ebm::TypeKind::VARIANT) {
+                ctx.output().union_types.push_back(ctx.module().variant_name(type.id));
+            }
+        }
+    }
     if (ctx.config().auto_output_root) {
         // the code goes to root at once: root writes the output for each piece of the code, a
         // system call each

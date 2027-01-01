@@ -12,6 +12,12 @@ namespace ebmcodegen {
         // the name of each format in the .bgn -> its name in the generated code, which may differ
         // (a name of the language, such as Int or String, gets a mark); for unictest
         std::vector<std::pair<std::string, std::string>> type_names;
+        // the names in the generated code of the fields that the .bgn does not name: the holder of a
+        // union, a group of bit fields, a field without a name (ADR 0044, 0083); for unictest and the
+        // tests that compare the values of the generators, which leave them out
+        std::vector<std::string> unnamed_fields;
+        // the names of the types of unions (MappingTable::variant_name), for the same tests
+        std::vector<std::string> union_types;
         std::vector<brgen::ast::LineMap> line_maps;
         // the getters and setters of the structs, for unictest (see accessor_info.hpp); empty if the language does not tell them
         std::vector<AccessorStruct> accessors;

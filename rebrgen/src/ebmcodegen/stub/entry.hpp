@@ -207,6 +207,12 @@ namespace ebmcodegen {
                     if (!output.accessors.empty()) {
                         obj("accessors", output.accessors);
                     }
+                    if (!output.unnamed_fields.empty()) {
+                        obj("unnamed_fields", output.unnamed_fields);
+                    }
+                    if (!output.union_types.empty()) {
+                        obj("union_types", output.union_types);
+                    }
                     obj.close();
                     if (flags.dump_test_file == "-") {
                         cout << flags.dump_test_separator;

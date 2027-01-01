@@ -173,7 +173,9 @@ namespace ebmgen {
         // the formats of two files have other names, so their names differ too.
         // After this call, get_associated_identifier gives such a struct its name through `style`
         // (default: the name with the `_` of a prefix that starts with one, as _Struct gives).
-        void enable_location_names(std::function<std::string(std::string_view prefix, std::string_view name)> style = {});
+        // style_unions: variant_name gives the name of a union through `style` too (a language whose
+        // names of the place cannot be written as they are: Hike, Dart)
+        void enable_location_names(std::function<std::string(std::string_view prefix, std::string_view name)> style = {}, bool style_unions = false);
         bool location_names_enabled() const {
             return location_names_enabled_;
         }
@@ -207,6 +209,7 @@ namespace ebmgen {
         std::unordered_map<std::uint64_t, std::string> location_names_;
         std::unordered_map<std::uint64_t, size_t> location_order_;
         std::function<std::string(std::string_view, std::string_view)> location_name_style_;
+        bool style_union_names_ = false;
         void build_location_names();
     };
 }  // namespace ebmgen

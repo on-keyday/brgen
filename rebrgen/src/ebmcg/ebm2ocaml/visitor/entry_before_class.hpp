@@ -39,6 +39,14 @@ DEFINE_VISITOR(entry_before) {
     ctx.module().register_default_prefix(ebm::StatementKind::VARIABLE_DECL, "tmp");
     ctx.module().register_default_prefix(ebm::StatementKind::PARAMETER_DECL, "tmp");
     ctx.module().register_default_prefix(ebm::StatementKind::ENDIAN_VARIABLE, "tmp");
+    // The names of the place (ADR 0083) do not go through the identifier modifier, and start with the
+    // name of a format, which may start with a small letter (`same_type_names_lib_Part_kind_small`):
+    // a module must start with a capital one, and a value or a field with a small one
+    ctx.module().enable_location_names([](std::string_view prefix, std::string_view name) {
+        std::string result(name);
+        ocaml_name(result, prefix == "Struct" || prefix == "Enum");
+        return prefix.starts_with("_") ? "_" + result : result;
+    });
 
     config.endof_statement = ";";
     config.self_value = "this";

@@ -428,7 +428,7 @@ static size_t write_frame(ConnWriter* w, const uint8_t* payload, size_t len, uin
 
 | 間違い | setter | `Frame_encode` の文 |
 |---|---|---|
-| `PayloadLength` の前に `Frame_set_ExtendedPayloadLength` | `false` | `Frame.ExtendedPayloadLength: the condition chooses the case Frame_CASE_ExtendedPayloadLength_1, but case_of_ExtendedPayloadLength names another case` |
-| `Mask = 1` の前に `Frame_set_MaskingKey` | `false` | `Frame.MaskingKey: the condition chooses the case Frame_CASE_MaskingKey, but case_of_MaskingKey names another case` |
+| `PayloadLength` の前に `Frame_set_ExtendedPayloadLength` | `false` | `Frame.ExtendedPayloadLength: the condition chooses the case Frame_CASE_PayloadLength_126, but case_of_ExtendedPayloadLength names another case` |
+| `Mask = 1` の前に `Frame_set_MaskingKey` | `false` | `Frame.MaskingKey: the condition chooses the case Frame_CASE_Mask_1, but case_of_MaskingKey names another case` |
 | `PayloadLength` と `Payload.size` が違う | - | `Frame.Payload: the number of elements does not match its length`(`value` は `Payload.size`) |
 | 70000 に 126 を選んだ | `false`(16 bit に入らない) | 1 行目と同じ(setter が何も書かないので) |

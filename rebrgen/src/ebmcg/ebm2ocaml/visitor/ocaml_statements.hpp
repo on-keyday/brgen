@@ -133,7 +133,9 @@ namespace CODEGEN_NAMESPACE {
     template <typename Ctx>
     void count_offset(Ctx& ctx, ebm::StatementRef io, CodeWriter& w, std::string_view count) {
         if (has_absolute_offset(ctx, io)) {
-            w.writeln("runtime_state.Bgn_t.RuntimeState.offset <- runtime_state.Bgn_t.RuntimeState.offset + ", atom(std::string(count)), ";");
+            // the RuntimeState is named after the first format of the file (ADR 0083)
+            const auto rs = "runtime_state.Bgn_t." + ebmcodegen::util::runtime_state_name(ctx);
+            w.writeln(rs, ".offset <- ", rs, ".offset + ", atom(std::string(count)), ";");
         }
     }
 
@@ -507,7 +509,7 @@ namespace CODEGEN_NAMESPACE {
             MAYBE(length, size_of_expr(ctx, length_ref, length_str.to_string()));
             MAYBE(range_path_, range_path(ctx, ctx.sub_byte_range));
             auto path = ocaml_string_literal(range_path_);
-            const auto offset = "runtime_state.Bgn_t.RuntimeState.offset";
+            const auto offset = "runtime_state.Bgn_t." + ebmcodegen::util::runtime_state_name(ctx) + ".offset";
             CodeWriter w;
             const auto len_name = io_ + "_len";
             w.writeln("let ", len_name, " : int = ", length, " in");
@@ -545,7 +547,7 @@ namespace CODEGEN_NAMESPACE {
         config.subrange_offset_is_followed = true;
         config.whole_input_init_wrapper = [](Context_Statement_ASSIGNMENT& ctx, Result runtime_state, std::string io_) -> expected<Result> {
             using namespace CODEGEN_NAMESPACE;
-            return CODELINE(atom(runtime_state.to_string()), ".Bgn_t.RuntimeState.whole_input <- Bgn.whole_of ", io_, ";");
+            return CODELINE(atom(runtime_state.to_string()), ".Bgn_t.", ebmcodegen::util::runtime_state_name(ctx), ".whole_input <- Bgn.whole_of ", io_, ";");
         };
         config.sub_byte_range_at_offset_wrapper = [](Context_Statement_SUB_BYTE_RANGE& ctx, std::string io_, Result offset, std::optional<Result> length, Result do_io) -> expected<Result> {
             using namespace CODEGEN_NAMESPACE;
@@ -559,7 +561,7 @@ namespace CODEGEN_NAMESPACE {
             }
             MAYBE(range_path_, range_path(ctx, ctx.sub_byte_range));
             auto path = ocaml_string_literal(range_path_);
-            const auto rs = "runtime_state.Bgn_t.RuntimeState";
+            const auto rs = "runtime_state.Bgn_t." + ebmcodegen::util::runtime_state_name(ctx);
             CodeWriter w;
             w.writeln("let ", io_, "_off : int = ", off, " in");
             w.writeln("let ", io_, " : Bgn.input = Bgn.input_at ", rs, ".whole_input ", io_, "_off ", len, " ", path, " in");

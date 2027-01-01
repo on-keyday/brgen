@@ -233,6 +233,51 @@ DEFINE_VISITOR(entry_before) {
     };
 
     ctx.module().register_default_prefix(ebm::StatementKind::STRUCT_DECL, "Struct");
+    // The names of the place (ADR 0083) in UpperCamel without `_`: hikec looks a name up by the end of
+    // another (sema_context.go: strings.HasSuffix(k, "_"+name)), so a struct NotZero_len is taken for
+    // the builtin len, and `len(b) - 1` does not compile (save/hike/min). NotZero_len is NotZeroLen; a
+    // name that another one has already gets a number, and a short one `Type` as the names of
+    // the .bgn do.
+    ctx.module().enable_location_names([&config = ctx.config(), &mapping = ctx.module()](std::string_view, std::string_view place) {
+        const auto camel = [](std::string_view name) {
+            std::string out;
+            bool upper = true;
+            for (char c : name) {
+                if (c == '_') {
+                    upper = true;
+                    continue;
+                }
+                out += upper ? static_cast<char>(std::toupper(static_cast<unsigned char>(c))) : c;
+                upper = false;
+            }
+            return out;
+        };
+        if (config.place_names_taken.empty()) {
+            for (auto& stmt : mapping.module().statements) {
+                if (auto id = mapping.get_identifier(stmt.id)) {
+                    config.place_names_taken.insert(camel(id->body.data));
+                }
+            }
+        }
+        const std::string key(place);
+        if (auto found = config.place_names.find(key); found != config.place_names.end()) {
+            return found->second;
+        }
+        // a type name of two letters or fewer is a type parameter for hikec (pre_visitor_class.hpp):
+        // the place `M_k` of recursive_array.bgn is MKType, not MK
+        auto base = camel(place);
+        if (base.size() <= 2) {
+            base += "Type";
+        }
+        auto name = base;
+        for (size_t k = 2; config.place_names_taken.contains(name); k++) {
+            name = std::format("{}{}", base, k);
+        }
+        config.place_names_taken.insert(name);
+        config.place_names[key] = name;
+        return name;
+    },
+                                       true);
 
     // === Primitive types ===
     // uint8/16/32/64, int8/16/32/64, float32/float64, bool. `int` is i64 and is

@@ -147,15 +147,21 @@ class Go(Language):
         self.env = dict(os.environ, GOCACHE=str(work / "gocache"), GOPROXY="off", GOFLAGS="-mod=mod", GOMAXPROCS="2")
 
     def build(self, ebm, dir, formats):
-        self.generate(ebm, dir / "generated.go")
-        return self.compile(dir, formats, "driver.go", "go")
+        # test_info.json has the names of the fields that the .bgn does not name (the driver leaves them out)
+        self.generate(ebm, dir / "generated.go", [*self.flags, "--test-info", dir / "test_info.json"])
+        info = json.loads((dir / "test_info.json").read_text())
+        return self.compile(dir, formats, "driver.go", "go", info.get("unnamed_fields", []), info.get("union_types", []))
 
-    def compile(self, dir, formats, driver, name):
+    def compile(self, dir, formats, driver, name, unnamed=(), unions=()):
         (dir / "go.mod").write_text("module cross\n\ngo 1.21\n")
         shutil.copy(DRIVERS / driver, dir / "driver.go")
         cases = "".join(f'\tcase "{f}":\n\t\treturn &{f}{{}}\n' for f in formats)
+        names = "".join(f"\t{json.dumps(n)}: true,\n" for n in unnamed)
+        union_names = "".join(f"\t{json.dumps(n)}: true,\n" for n in unions)
         (dir / "formats.go").write_text(
-            f"package main\n\nfunc newFormat(name string) format {{\n\tswitch name {{\n{cases}\t}}\n\treturn nil\n}}\n"
+            f"package main\n\nfunc newFormat(name string) format {{\n\tswitch name {{\n{cases}\t}}\n\treturn nil\n}}\n\n"
+            f"var unnamedFields = map[string]bool{{\n{names}}}\n\n"
+            f"var unionTypes = map[string]bool{{\n{union_names}}}\n"
         )
         exe = dir / f"driver_go{EXE}"
         call(["go", "build", "-ldflags=-s -w", "-o", exe, "."], cwd=dir, env=self.env)

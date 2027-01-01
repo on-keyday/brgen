@@ -154,7 +154,8 @@ def run(args, ksc, jar, tmp):
         r = call([WORK_DIR / "tool" / ("ebmgen" + EXE), "-i", source, "-o", f"{base}.ebm"])
         if r.returncode:
             raise SystemExit(f"ebmgen cannot read {source}: {r.stderr[-500:]}")
-        r = call([WORK_DIR / "tool" / ("ebm2python" + EXE), "-i", f"{base}.ebm"])
+        # the info has the names of the fields that the .bgn does not name (decode.py goes into them)
+        r = call([WORK_DIR / "tool" / ("ebm2python" + EXE), "-i", f"{base}.ebm", "--test-info", f"{base}.info.json"])
         if r.returncode:
             return reason(r.stderr)
         base.with_suffix(".py").write_text(r.stdout)
@@ -223,6 +224,7 @@ def run(args, ksc, jar, tmp):
         job = tmp / f"k{k}" / f"{name}.job"
         job.write_text(json.dumps({
             "ksy_dir": str(tmp / f"k{k}"), "ebm_dir": str(ebm_dir), "ebm_module": module[key[0]], "format": key[1], "id": name,
+            "unnamed": json.loads((ebm_dir / f"{module[key[0]]}.info.json").read_text()).get("unnamed_fields", []),
             "class": "".join(w.capitalize() for w in name.split("_")), "types": dict(yaml[path].get("types") or {}, **{name: yaml[path]}), "inputs": inputs,
             # the state that the format reads before it sets it: ebm2python starts with zeros too
             "params": [{"bool": False, "bytes": ""}.get(p["type"], 0) for p in yaml[path].get("params") or []],
