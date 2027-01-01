@@ -37,3 +37,5 @@ bool getter_as_var = false;
 // the getter gives a value that is not a field of its type (a member of another width): no nameVar
 bool getter_var_failed = false;
 std::string getter_var_type;
+// the recursive formats whose value is being made: one inside of itself is made empty
+std::set<std::uint64_t> making_default;

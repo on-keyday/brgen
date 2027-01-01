@@ -264,6 +264,33 @@ namespace CODEGEN_NAMESPACE {
         return {};
     }
 
+    // The value of a new format: `T()`, with the fields whose value is not zero (a recursive format,
+    // an array of them, or a format that has one) written out. They cannot be field defaults: a
+    // field default is checked where the type is declared, before the format that it makes is
+    template <typename Ctx>
+    expected<std::string> nim_struct_default(Ctx& ctx, const ebm::StatementRef& format, std::string_view name) {
+        MAYBE(decl, ctx.template get_field<"struct_decl">(format));
+        std::string fields;
+        for (auto& f : decl.fields.container) {
+            auto field = ctx.template get_field<"field_decl">(f);
+            if (!field || field->is_state_variable()) {
+                continue;
+            }
+            MAYBE(ftype, ctx.get(field->field_type));
+            if (ftype.body.kind != ebm::TypeKind::ARRAY && ftype.body.kind != ebm::TypeKind::STRUCT && ftype.body.kind != ebm::TypeKind::RECURSIVE_STRUCT) {
+                continue;
+            }
+            MAYBE(d, ebmcodegen::util::as_DEFAULT_VALUE(ctx, field->field_type));
+            auto v = d.to_string();
+            // a recursive format is a ref that is made (`(ref T)()`), as the other languages have one
+            if (v.starts_with("default(") || (v.ends_with("()") && ftype.body.kind != ebm::TypeKind::RECURSIVE_STRUCT)) {
+                continue;
+            }
+            fields += std::format("{}{}: {}", fields.empty() ? "" : ", ", ctx.identifier(f), v);
+        }
+        return std::format("{}({})", name, fields);
+    }
+
     // The name of a getter: a field of the format of the same name in Nim makes it `nameX`
     template <typename Ctx>
     std::string nim_accessor_name(Ctx& ctx, const ebm::StatementRef& format, std::string name) {
@@ -423,8 +450,19 @@ namespace CODEGEN_NAMESPACE {
             else {
                 MAYBE(base_str, mctx.visit(mctx.base));
                 base = base_str.to_string();
+                // a proc of a format is not called on a ref of it
+                if (auto be = mctx.get(mctx.base); be && be->body.kind != ebm::ExpressionKind::SELF && !is_nil(be->body.type) && mctx.is(ebm::TypeKind::RECURSIVE_STRUCT, be->body.type)) {
+                    base = std::format("bgnDeref({})", base);
+                }
             }
             std::string call = params.params.empty() ? std::format("{}.{}", base, nim_accessor_name(mctx, from_weak(getter.parent_format), std::string(name))) : std::format("{}.{}({})", base, name, params.state_args);
+            if (as_place && params.params.empty() && !is_nil(getter.return_type)) {
+                // a ref is changed through itself
+                MAYBE(ret_type, mctx.visit(getter.return_type));
+                if (ret_type.to_string().starts_with("ref ")) {
+                    return Result(call);
+                }
+            }
             if (as_place && params.params.empty()) {
                 // the field itself, to change it
                 return Result(std::format("{}.{}", base, nim_name(nim_accessor_name(mctx, from_weak(getter.parent_format), std::string(name)), "Var")));
@@ -520,7 +558,21 @@ namespace CODEGEN_NAMESPACE {
             }
             else {
                 MAYBE(base_ref, callee.body.base());
-                MAYBE(base, nim_receiver(ctx, base_ref));
+                // the receiver is a place only for a function that takes `var self`: in a function
+                // whose self is not var, a field through a var getter cannot be one
+                const bool var_self = fd->kind == ebm::FunctionKind::DECODE || is_setter_func(fd->kind) || ctx.config().flow->changes_self(func->id);
+                std::string base;
+                if (var_self) {
+                    MAYBE(b, nim_receiver(ctx, base_ref));
+                    base = std::move(b);
+                }
+                else {
+                    MAYBE(b, ctx.visit(base_ref));
+                    base = b.to_string();
+                    if (auto be = ctx.get(base_ref); be && be->body.kind != ebm::ExpressionKind::SELF && !is_nil(be->body.type) && ctx.is(ebm::TypeKind::RECURSIVE_STRUCT, be->body.type)) {
+                        base = std::format("bgnDeref({})", base);
+                    }
+                }
                 target = std::format("{}.{}", base, ctx.identifier(func->id));
             }
         }

@@ -44,6 +44,11 @@ proc bgnRemaining*(r: BgnReader): int64 = r.len - r.pos
 proc bgnReader*(r: BgnReader): BgnReader = r
 
 ## the object of a ref, which must be there
+## a new ref that holds v
+proc bgnNewOf*[T](v: T): ref T =
+  result = new(T)
+  result[] = v
+
 proc bgnDeref*[T](x: ref T): var T =
   if x == nil:
     raise newBgnError(bekInvalid, "the value is not set")
@@ -149,6 +154,13 @@ proc bgnToArr*[N: static int, T](a: openArray[T]): array[N, T] =
   if a.len != N: raise newBgnError(bekInvalid, "the array does not have " & $N & " elements")
   for i in 0 ..< N:
     result[i] = a[i]
+
+## the bytes that are read into a fixed length array: an alignment reads fewer than N of them
+## (the rest are zero), more than N is an error
+proc bgnSetHead*[N: static int, T](a: var array[N, T], b: openArray[T]) =
+  if b.len > N: raise newBgnError(bekInvalid, "the array does not have " & $b.len & " elements")
+  for i in 0 ..< N:
+    a[i] = (if i < b.len: b[i] else: default(T))
 
 proc bgnArrFill*[N: static int, T](make: proc (): T {.nimcall.}): array[N, T] =
   for x in result.mitems: x = make()

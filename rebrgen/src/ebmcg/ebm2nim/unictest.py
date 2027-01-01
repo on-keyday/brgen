@@ -37,7 +37,10 @@ try:
 except BgnError as e:
     stderr.writeLine("Encode error: " & e.msg)
     quit(20)
-writeFile(args[1], encoded)
+# writeFile of an empty seq[byte] fails in Nim 2.4.4 (it takes the address of the first byte)
+var output = newString(encoded.len)
+for i, b in encoded: output[i] = char(b)
+writeFile(args[1], output)
 """
 
 

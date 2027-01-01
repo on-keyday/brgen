@@ -8,5 +8,6 @@
 /*DO NOT EDIT ABOVE SECTION MANUALLY*/
 
 #include <map>
+#include <set>
 #include <memory>
 #include <ebmcodegen/stub/state_flow.hpp>

@@ -267,11 +267,29 @@ DEFINE_VISITOR(entry_before) {
             }
             case ebm::TypeKind::STRUCT: {
                 MAYBE(name, ctx.visit(ctx.type));
-                return CODE(name.to_writer(), "()");
+                MAYBE(id, type.body.id());
+                MAYBE(v, nim_struct_default(ctx, from_weak(id), name.to_string()));
+                return Result(v);
             }
             case ebm::TypeKind::RECURSIVE_STRUCT: {
+                // made with the value of a new format (the recursive formats in it too), except
+                // inside of itself
                 MAYBE(id, type.body.id());
-                return CODE("(ref ", ctx.identifier(id), ")()");
+                auto name = ctx.identifier(id);
+                auto key = get_id(id);
+                if (ctx.config().making_default.contains(key)) {
+                    return CODE("(ref ", name, ")()");
+                }
+                ctx.config().making_default.insert(key);
+                auto v = nim_struct_default(ctx, from_weak(id), name);
+                ctx.config().making_default.erase(key);
+                if (!v) {
+                    return unexpect_error(std::move(v.error()));
+                }
+                if (*v == name + "()") {
+                    return CODE("(ref ", name, ")()");
+                }
+                return CODE("bgnNewOf(", *v, ")");
             }
             case ebm::TypeKind::OPTIONAL:
             case ebm::TypeKind::PTR: {
@@ -552,14 +570,8 @@ DEFINE_VISITOR(entry_before) {
             return Result{};
         }
         MAYBE(type, ctx.visit(ctx.field_decl.field_type));
-        // the elements of a fixed length array that are not zero (a recursive format) are made by
-        // the field default: `T()` gives it (but `var x: T` alone does not, so a variable always has one)
-        if (ctx.is(ebm::TypeKind::ARRAY, ctx.field_decl.field_type)) {
-            MAYBE(default_, as_DEFAULT_VALUE(ctx, ctx.field_decl.field_type));
-            if (!default_.to_string().starts_with("default(")) {
-                return CODELINE(nim_export(ctx.identifier()), ": ", type.to_writer(), " = ", default_.to_writer());
-            }
-        }
+        // the elements of a fixed length array that are not zero (a recursive format) are made where
+        // the format is made (nim_struct_default), not by a field default
         return CODELINE(nim_export(ctx.identifier()), ": ", type.to_writer());
     };
 
@@ -601,7 +613,8 @@ DEFINE_VISITOR(entry_before) {
                 {
                     auto scope = w.indent_scope();
                     w.writeln("var r = bgnReader(data, int64(pos))");
-                    w.writeln("var obj = ", name, "()");
+                    MAYBE(obj_default, nim_struct_default(ctx, ctx.item_id, name));
+                    w.writeln("var obj = ", obj_default);
                     w.writeln("obj.", ctx.identifier(decode->fn), "(r", extra.second, ")");
                     w.writeln("(obj, int(r.pos))");
                 }
@@ -776,7 +789,16 @@ DEFINE_VISITOR(entry_before) {
                 w.writeln("return default(", ret.to_writer(), ")");
             }
             else {
-                w.writeln(field, " = ", union_type.to_writer(), "(kind: ", std::to_string(arm + 1), ")");
+                // the member is made with its value (nim_struct_default), where it is not zero
+                auto& members = ctx.config().unions[get_id(target_expr.body.type)].members;
+                std::string member_value;
+                if (arm < members.size()) {
+                    MAYBE(d, as_DEFAULT_VALUE(ctx, members[arm]));
+                    if (d.to_string().ends_with(")") && !d.to_string().ends_with("()")) {
+                        member_value = std::format(", m{}: {}", arm, d.to_string());
+                    }
+                }
+                w.writeln(field, " = ", union_type.to_writer(), "(kind: ", std::to_string(arm + 1), member_value, ")");
             }
         }
         return w;
@@ -896,6 +918,18 @@ DEFINE_VISITOR(entry_before) {
         return CODE(ctx.identifier(ctx.io_ref), ".bgnRemaining()");
     };
 
+    // bytes that are read: into a fixed length array, the head of it (an alignment has fewer)
+    static constexpr auto nim_read_store = [](Context_Statement_READ_DATA& ctx, std::string value) -> expected<CodeWriter> {
+        using namespace CODEGEN_NAMESPACE;
+        MAYBE(target_expr, ctx.get(ctx.read_data.target));
+        if (!is_nil(target_expr.body.type) && ctx.is(ebm::TypeKind::ARRAY, target_expr.body.type)) {
+            MAYBE(place, nim_place(ctx, ctx.read_data.target));
+            CodeWriter w;
+            w.writeln("bgnSetHead(", place, ", ", value, ")");
+            return w;
+        }
+        return nim_store(ctx, ctx.read_data.target, ctx.read_data.data_type, std::move(value));
+    };
     config.read_data_bytes_io_wrapper = [](Context_Statement_READ_DATA& ctx, BytesType /*cand*/, Result /*target*/, std::string io_) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         if (ctx.read_data.lowered_statement()) return pass;
@@ -909,11 +943,11 @@ DEFINE_VISITOR(entry_before) {
         }
         MAYBE(size_str, get_size_str(ctx, ctx.read_data.size));
         if (ctx.read_data.attribute.is_peek()) {
-            MAYBE(assign, nim_store(ctx, ctx.read_data.target, ctx.read_data.data_type, std::format("{}.bgnPeek({})", io_, size_str.to_string())));
+            MAYBE(assign, nim_read_store(ctx, std::format("{}.bgnPeek({})", io_, size_str.to_string())));
             w.write(assign);
             return w;
         }
-        MAYBE(assign, nim_store(ctx, ctx.read_data.target, ctx.read_data.data_type, std::format("{}.bgnRead({})", io_, size_str.to_string())));
+        MAYBE(assign, nim_read_store(ctx, std::format("{}.bgnRead({})", io_, size_str.to_string())));
         w.write(assign);
         ebmcodegen::util::append_runtime_offset(ctx, ctx.read_data.io_ref, w, size_str);
         return w;
