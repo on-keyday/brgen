@@ -523,7 +523,10 @@ namespace ebmcodegen::util {
         as_expr,
     };
 
-    ebmgen::expected<std::vector<std::pair<ebm::StatementKind, std::string>>> get_identifier_layer(auto&& ctx, ebm::StatementRef stmt, LayerState state = LayerState::root) {
+    // place_name_is_whole: a union case named after its place (ADR 0083) already starts with its
+    // format, so, for a language that joins the layers into one name, it is not under the layers of
+    // its holder (`PubSubRequest_kind_JOIN`, not `PubSubRequest_PubSubRequest_kind_JOIN`).
+    ebmgen::expected<std::vector<std::pair<ebm::StatementKind, std::string>>> get_identifier_layer(auto&& ctx, ebm::StatementRef stmt, LayerState state = LayerState::root, bool place_name_is_whole = false) {
         auto& visitor = get_visitor(ctx);
         MAYBE(statement, visitor.module_.get_statement(stmt));
         if (state == LayerState::root) {
@@ -538,10 +541,10 @@ namespace ebmcodegen::util {
         auto ident = visitor.module_.get_associated_identifier(stmt);
         std::vector<std::pair<ebm::StatementKind, std::string>> layers;
         if (const ebm::StructDecl* decl = statement.body.struct_decl()) {
-            if (auto related_varint = decl->related_variant()) {
+            if (auto related_varint = decl->related_variant(); related_varint && !(place_name_is_whole && state == LayerState::as_type && visitor.module_.location_name(get_id(stmt)))) {
                 MAYBE(type, visitor.module_.get_type(*related_varint));
                 MAYBE(desc, type.body.struct_union_desc());
-                MAYBE(upper_layers, get_identifier_layer(visitor, from_weak(desc.related_field), state));
+                MAYBE(upper_layers, get_identifier_layer(visitor, from_weak(desc.related_field), state, place_name_is_whole));
                 layers.insert(layers.end(), upper_layers.begin(), upper_layers.end());
                 if (state == LayerState::as_expr) {
                     return layers;
@@ -550,7 +553,7 @@ namespace ebmcodegen::util {
         }
         if (const ebm::FieldDecl* field = statement.body.field_decl()) {
             if (!is_nil(field->parent_struct)) {
-                MAYBE(upper_layers, get_identifier_layer(visitor, from_weak(field->parent_struct), state));
+                MAYBE(upper_layers, get_identifier_layer(visitor, from_weak(field->parent_struct), state, place_name_is_whole));
                 layers.insert(layers.end(), upper_layers.begin(), upper_layers.end());
             }
             if (state == LayerState::as_type) {
@@ -559,7 +562,7 @@ namespace ebmcodegen::util {
         }
         if (const ebm::PropertyDecl* prop = statement.body.property_decl()) {
             if (!is_nil(prop->parent_format)) {
-                MAYBE(upper_layers, get_identifier_layer(visitor, from_weak(prop->parent_format), state));
+                MAYBE(upper_layers, get_identifier_layer(visitor, from_weak(prop->parent_format), state, place_name_is_whole));
                 layers.insert(layers.end(), upper_layers.begin(), upper_layers.end());
             }
             if (state == LayerState::as_type) {
@@ -570,8 +573,8 @@ namespace ebmcodegen::util {
         return layers;
     }
 
-    ebmgen::expected<std::string> get_identifier_layer_str(auto&& ctx, ebm::StatementRef stmt, std::string_view joint = "::", LayerState state = LayerState::root) {
-        MAYBE(layers, get_identifier_layer(ctx, stmt, state));
+    ebmgen::expected<std::string> get_identifier_layer_str(auto&& ctx, ebm::StatementRef stmt, std::string_view joint = "::", LayerState state = LayerState::root, bool place_name_is_whole = false) {
+        MAYBE(layers, get_identifier_layer(ctx, stmt, state, place_name_is_whole));
         std::vector<std::string> layer_strs;
         for (auto& [kind, name] : layers) {
             layer_strs.push_back(name);
@@ -894,6 +897,12 @@ namespace ebmcodegen::util {
         auto parent = decl ? ctx.template get_field<"struct_decl">(from_weak(decl->parent_struct)) : nullptr;
         auto parent_name = parent ? ctx.get(parent->name) : nullptr;
         return parent_name && parent_name->body.data == "RuntimeState" && !is_whole_input_field(ctx, field);
+    }
+
+    // the name of the RuntimeState struct in the generated code (<first format>RuntimeState, ADR 0083)
+    inline std::string runtime_state_name(auto&& ctx) {
+        ebmgen::MappingTable& module_ = get_visitor(ctx).module_;
+        return module_.get_associated_identifier(module_.runtime_state_struct());
     }
 
     struct WholeInputInit {

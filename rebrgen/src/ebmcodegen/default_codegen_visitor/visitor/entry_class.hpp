@@ -24,6 +24,11 @@ DEFINE_VISITOR(entry) {
     if (!ctx.config().failure_is_exception && !ctx.config().has_fallible_call_hook && !ctx.config().fallible_call_visitor) {
         MAYBE_VOID(no_failing, check_no_failing_function(ctx));
     }
+    // the parts that the .bgn does not name get names from the format and the place (ADR 0083);
+    // a language that wants another form of them enables them first, with its style
+    if (!ctx.module().location_names_enabled()) {
+        ctx.module().enable_location_names();
+    }
     MAYBE(entry_point, ctx.get_entry_point());
     MAYBE(result, ctx.visit(entry_point));
     ctx.flags().debug_timing("code generated");

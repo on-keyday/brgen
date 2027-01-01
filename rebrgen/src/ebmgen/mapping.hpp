@@ -2,6 +2,9 @@
 #pragma once
 #include <ebm/extended_binary_module.hpp>
 #include <unordered_map>
+#include <functional>
+#include <optional>
+#include <string>
 #include <cstdint>
 #include <variant>
 #include <vector>
@@ -163,6 +166,30 @@ namespace ebmgen {
             identifier_modifier = std::move(modifier);
         }
 
+        // Names of the parts that the .bgn does not name, made from the format and the place
+        // (ADR 0083): the struct of a case of a union (<Format>_<place>, e.g. UnionFieldLength_kind_1),
+        // the union itself (<Format>_<place of its condition>, e.g. UnionFieldLength_kind), and the
+        // RuntimeState struct (<first format of the file>RuntimeState). They are unique in one file;
+        // the formats of two files have other names, so their names differ too.
+        // After this call, get_associated_identifier gives such a struct its name through `style`
+        // (default: the name with the `_` of a prefix that starts with one, as _Struct gives).
+        void enable_location_names(std::function<std::string(std::string_view prefix, std::string_view name)> style = {});
+        bool location_names_enabled() const {
+            return location_names_enabled_;
+        }
+        // the name made for a statement (struct of a case) or a type (union), or nullptr
+        const std::string* location_name(std::uint64_t id) const;
+        // the place of a named part in the order of the .bgn (formats in the order they are written,
+        // then the unions and cases inside each); for an order that does not depend on ids
+        std::optional<size_t> location_order(std::uint64_t id) const {
+            auto found = location_order_.find(id);
+            return found == location_order_.end() ? std::nullopt : std::optional<size_t>(found->second);
+        }
+        // the name of a union type: its location name, or `prefix` with its id as before
+        std::string variant_name(ebm::TypeRef type, std::string_view prefix = "Variant") const;
+        // the RuntimeState struct (nil when the module has none)
+        ebm::StatementRef runtime_state_struct() const;
+
        private:
         EBMProxy module_;
         // Caches for faster lookups
@@ -176,5 +203,10 @@ namespace ebmgen {
         std::unordered_map<std::uint64_t, std::string> statement_identifier_direct_map_;
         std::unordered_map<std::uint64_t, const ebm::Loc*> debug_loc_map_;
         std::function<void(ebm::StatementRef, std::string&)> identifier_modifier;
+        bool location_names_enabled_ = false;
+        std::unordered_map<std::uint64_t, std::string> location_names_;
+        std::unordered_map<std::uint64_t, size_t> location_order_;
+        std::function<std::string(std::string_view, std::string_view)> location_name_style_;
+        void build_location_names();
     };
 }  // namespace ebmgen
