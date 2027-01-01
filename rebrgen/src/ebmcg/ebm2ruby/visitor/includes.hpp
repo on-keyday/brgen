@@ -13,6 +13,18 @@
 #include "ebmcodegen/stub/remaining_length.hpp"
 
 namespace ebm2ruby {
+    // The form of a name that Ruby takes as a constant (classes, modules, enum members)
+    inline void ruby_constant_name(std::string& name) {
+        if (!name.empty() && std::islower(static_cast<unsigned char>(name[0]))) {
+            name[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(name[0])));
+        }
+        // `_32 = 1` is a local variable, and `E::_32` a method. Of the letters outside of ASCII only
+        // some are uppercase (`Σ`, but not `種`): all of them get the V
+        if (name.starts_with('_') || (!name.empty() && static_cast<unsigned char>(name[0]) >= 0x80)) {
+            name.insert(0, "V");
+        }
+    }
+
     // A string literal: "#{" and "#$" in it are no interpolation
     std::string ruby_text(std::string_view text) {
         std::string literal = "\"";

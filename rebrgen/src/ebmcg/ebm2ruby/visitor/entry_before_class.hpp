@@ -46,6 +46,20 @@ DEFINE_VISITOR(entry_before) {
     // Override default `tmp` prefix so anonymous types/enums get a valid identifier.
     ctx.module().register_default_prefix(ebm::StatementKind::STRUCT_DECL, "Struct");
     ctx.module().register_default_prefix(ebm::StatementKind::ENUM_DECL, "Enum");
+    // The names of the place (ADR 0083) start with the name of a format, and do not go through the
+    // identifier modifier: those of classes must be constants too
+    ctx.module().enable_location_names([](std::string_view prefix, std::string_view name) {
+        std::string result(name);
+        if (prefix == "Struct" || prefix == "Enum") {
+            ruby_constant_name(result);
+        }
+        return prefix.starts_with("_") ? "_" + result : result;
+    });
+    if (auto runtime = ctx.module().runtime_state_struct(); !is_nil(runtime)) {
+        auto name = ctx.identifier(runtime);
+        ruby_constant_name(name);
+        ctx.module().directly_map_statement_identifier(runtime, std::move(name));
+    }
 
     // Block delimiters: Ruby uses `end` instead of braces.
     config.begin_block = "";

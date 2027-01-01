@@ -67,14 +67,7 @@ DEFINE_VISITOR(pre_visitor) {
             if (!is_variable && !is_class && kind != ebm::StatementKind::ENUM_MEMBER_DECL) {
                 return;
             }
-            if (!name.empty() && std::islower(static_cast<unsigned char>(name[0]))) {
-                name[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(name[0])));
-            }
-            // `_32 = 1` is a local variable, and `E::_32` a method. Of the letters outside of ASCII only
-            // some are uppercase (`Σ`, but not `種`): all of them get the V
-            if (name.starts_with('_') || (!name.empty() && static_cast<unsigned char>(name[0]) >= 0x80)) {
-                name.insert(0, "V");
-            }
+            ruby_constant_name(name);
             if ((is_class || is_variable) && is_ruby_builtin_constant(name)) {
                 name += "_ebm";
             }
