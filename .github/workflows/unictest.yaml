@@ -176,6 +176,7 @@ jobs:
               array_length/run.py
               generate_time/run.py
               go_errors/run.py
+              cpp_errors/run.py
               elixir_errors/run.py
               exception_errors/run.py
               error_names/run.py

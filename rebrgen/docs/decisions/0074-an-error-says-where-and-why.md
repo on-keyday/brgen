@@ -223,6 +223,31 @@ EBM に足す物:
   - 測った (clang -Os、上の表と同じ 3 つ): `.rodata` dns 5174 → 2518 (見積もり 2237)、websocket 1556 → 1234、elf 15620 → 6778。`EBM_NO_ERROR_TEXT` で 40 / 9 / 37。`.text` は dns 8648 → 7931、文を消した時 6562 → 6729 (種類・offset・値を渡す分)。
 - LLVM: 今は `ret i32 -1` だけで、文は IR の comment にしか無い。C と同じ struct と表を、global の定数で持つ。既定は表を持たない (LLVM の利用者は大きさを気にする)。flag で持たせる。
 - C++: `futils::error::Error` は文を持つ。既定は文を持つ。
+- C++ の実装 (gen/cpp-errors-0074):
+  - 戻り値の型は今の `::futils::error::Error<>` のまま。category は今と同じ `lib` で、今まで 0 だった sub_category に種類 (1〜5) を入れる。取り出すのは `brgen::rt::error_kind(err)` (enum `brgen::rt::ErrorKind`、名前は `brgen::rt::to_string`)。category が `lib` で sub_category が 1〜5 の時だけ種類を返し、他 (futils 自身の error、`lib` の 0x101 など、.bgn の fn が返す別の error) は `unspecified`。
+  - `brgen::rt` は全ての生成 header が `#ifndef BRGEN_RT_ERROR_DEFINED` の中に出すので、1 つの program に何個 include しても 1 度だけ定義される。
+  - 既定では、失敗の所は文字列 literal 1 つと sub_category の即値だけで、確保も例外も無い。成功の道は今と同じ。
+  - include の前に `BRGEN_ERROR_DETAIL` を定義すると、失敗の所で `brgen::rt::ErrorDetail` (種類、道、offset、足りない byte 数) を 1 回確保し、`err.as<brgen::rt::ErrorDetail>()` で取れる。文の最後に ` (at offset N)` が付く。確保に失敗した時は、詳細の無い literal の error を返す (成功にはならない)。生成関数は inline なので、`BRGEN_ERROR_DETAIL` は program 全体で同じにすること (ODR)。`ErrorDetail` は inline namespace `error_detail_v1` の中にあり、定義の違う翻訳単位が混ざった時に link で気付ける形にはしていない (測っていない)。
+  - offset は、decode が `RuntimeState::offset` を数える format (入力全体を持つ形) の読み取りの所だけ。検査の失敗、encode、`RuntimeState` の無い format は -1 (分からない)。`input = data` の中の offset は、まだ外の入力からの位置にしていない (ebmcodegen::util の `range_source_places` を使うのは後)。
+  - 既定の build の `err.error()` の文は、futils が付ける ` category=lib sub_category=N` で終わる (今までも ` category=lib` が付いていた)。
+  - 範囲の中の不足: 範囲の中を lambda で受け、境目で `brgen::rt::invalid_if_short` (終わりの決まった範囲) か `keep_short` (入力全体で終わる範囲) を呼ぶ。入力全体で終わる範囲の「足りない」は sub_category が `0x80000001` になる (外の範囲が「誤り」に変えないための印)。decode の出口で印を消すと全ての return に分岐が増えるので消さない。種類は必ず `error_kind` で見る。
+  - 試験: `test/cpp_errors/run.py` (CI の checks の generate)。dns、websocket、bgp の header を 1 つの program に入れ、既定と `BRGEN_ERROR_DETAIL` の 2 回 build して、種類、文、道、offset、足りない byte 数、範囲の境目、偽の種類が出ない事を見る。
+  - 文の前と後 (example/dns.bgn):
+
+    | 起きた事 | 前 (int-0102g) | 後 |
+    | --- | --- | --- |
+    | label の途中で入力が終わる | `decode: DNSLabel::tmp470::label: read bytes failed` | `DNSLabel.label: input ends` |
+    | union が条件と別の case を持つ (encode) | `unexpected variant type` | `DNSLabel: the union holds another case than its condition chooses` |
+    | 書く先が足りない | `encode: DNSLabel::tmp470::len: write failed` | `DNSLabel.len: output full` |
+
+  - 測った (clang++ -O2、lab-s2、before/after を交互に 5 回ずつ。成功の道の decode + encode):
+    - dns の 10 入力: 1 周の中央値 7456 ns → 6240 ns。揺れ (5500〜8800 ns) の中。
+    - runner_protocol_message.bgn の 413 入力: 18.20 ms → 18.04 ms。
+    - 遅くはなっていない。
+    - 大きさ: `.text` / `.rodata`
+      - dns: 31604 / 5303 → 31636 / 4807。
+      - message: `.text` 818488 → 821896、`.rodata` は 32.5 KB 減 (入力の data を含む)。
+      - `BRGEN_ERROR_DETAIL` では `.text` が dns 43088、message 1221000 (+49%)。
 
 ## 範囲の中の不足は「足りない」ではなく「誤り」(2026-12-29 承認)
 
@@ -261,6 +286,7 @@ EBM に足す物:
 | elixir | 範囲の中を fn で囲み (`Runtime.within`)、境目で種類を変える。入力全体の終わりでの不足は内部の種類 `:end_of_input` にし、外の範囲は変えず、公開の `decode` が `:short_input` にする。`off` が入力の終わりより先の `subrange(.., off)` も「足りない」 | `kind` が `:invalid` |
 | wuffs | 読む前に範囲の残りを見る。範囲の外の byte を待って中断しない | `#validation failed` |
 | java、kotlin、scala、csharp | 範囲の中を `try` で受け、境目で種類を変える。通常の道では何もしない | `BgnError.Kind.INVALID` (kotlin は `BgnException.Kind.INVALID`、scala と csharp は `BgnErrorKind.INVALID`) |
+| cpp | 範囲の中を lambda で受け、境目で `brgen::rt::invalid_if_short` / `keep_short` を呼ぶ。成功の道では空の error を比べるだけ | `brgen::rt::error_kind(err)` が `ErrorKind::invalid` |
 
 試験は `test/range_short` (どちらの種類になるか) と `failing_reader.py` (読み手の失敗)。
 

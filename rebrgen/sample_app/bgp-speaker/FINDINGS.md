@@ -26,8 +26,10 @@ clang 22、libstdc++、futils (`/opt/futils`)。誤った値は見つかって�
   - 検査の式は文になっているが、どの検査かを表す値は無い。
 - 避け方 (今も要る):
   - UPDATE は生成した `Update` を使わず、`WithdrawnRoutes`、`AttributeType`、`PathAttribute` (1 つずつ)、`NetWorkReachabilityInfo` (1 つずつ) に分けて decode した。どの attribute が失敗したかは、自分が渡した範囲で分かる。attribute の長さ (1 か 2 octet) は自分で読み、失敗した attribute を飛ばす (`src/wire.cpp` の `UpdateDecoder`、約 250 行)。
-  - 取り下げた経路の長さが合わない時と、prefix が壊れている時を分けるのに、失敗した後の `WithdrawnRoutes::len` を読んでいる (失敗の前に読まれた field は残る、という今の作りに頼っている)。
-  - OPEN の失敗は、hold time の 2 octet を自分で読み直して 2/6 か 2/0 かを決める (`decode_open`)。BGPHeader の失敗は、19 octet あれば marker しか無い、と決め打ちで 1/1。
+  - (ADR 0074 の C++ の後は不要) 取り下げた経路の長さが合わない時と、prefix が壊れている時を分けるのに、失敗した後の `WithdrawnRoutes::len` を読んでいた。今は `brgen::rt::error_kind(e)` で分ける: 長さの範囲が message の外なら「足りない」(3/1)、prefix が範囲に入らない・/33 以上なら「誤り」(3/10)。
+  - (ADR 0074 の C++ の後は不要) OPEN の失敗は、hold time の 2 octet を自分で読み直して 2/6 か 2/0 かを決めていた。今は wire.cpp で `BRGEN_ERROR_DETAIL` を定義し、`brgen::rt::ErrorDetail` の道が `Open.hold` で種類が「誤り」なら 2/6。種類だけでは、hold の検査と subrange の余り (どちらも「誤り」) を分けられないので、道が要る。
+  - BGPHeader の失敗は、19 octet あれば marker しか無い、と決め打ちで 1/1 (今も)。
+  - UPDATE を attribute ごとに分けて decode する形は今も要る: 種類と道で「どの attribute か」は分かるが、RFC 7606 の扱いは失敗した attribute を飛ばして続けるので、生成した `Update` を 1 度に decode すると、残りの attribute が取れない。
 - 直すなら: 生成器。respd (Elixir) には `%Error{kind, path, message, offset, needed}` が入った。C++ にも同じ物が要る。具体的には、
   1. kind: 入力が足りない (`needed` 付き) / 検査の式が偽 / subrange が余る・はみ出す / enum の値が無い、の区別。
   2. path: .bgn の名前での field の道 (`PathAttribute.as_path.segments[0].data`)。分岐の `tmpNNNN` でなく。
