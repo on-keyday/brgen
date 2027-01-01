@@ -19192,5 +19192,85 @@
         "source": "$WORK_DIR/src/test/own_codec_tail.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "enum_open_u64_openu64_member",
+        "binary": "$WORK_DIR/test/binary_data/enum_open_u64/openu64_member.dat",
+        "format_name": "OpenU64",
+        "source": "$WORK_DIR/src/test/enum_open_u64.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "enum_open_u64_openu64_zero",
+        "binary": "$WORK_DIR/test/binary_data/enum_open_u64/openu64_zero.dat",
+        "format_name": "OpenU64",
+        "source": "$WORK_DIR/src/test/enum_open_u64.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "enum_open_u64_openu64_or",
+        "binary": "$WORK_DIR/test/binary_data/enum_open_u64/openu64_or.dat",
+        "format_name": "OpenU64",
+        "source": "$WORK_DIR/src/test/enum_open_u64.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "enum_open_u64_openu64_large",
+        "binary": "$WORK_DIR/test/binary_data/enum_open_u64/openu64_large.dat",
+        "format_name": "OpenU64",
+        "source": "$WORK_DIR/src/test/enum_open_u64.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "enum_open_u64_fullu1_off",
+        "binary": "$WORK_DIR/test/binary_data/enum_open_u64/fullu1_off.dat",
+        "format_name": "FullU1",
+        "source": "$WORK_DIR/src/test/enum_open_u64.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "enum_open_u64_fullu1_on",
+        "binary": "$WORK_DIR/test/binary_data/enum_open_u64/fullu1_on.dat",
+        "format_name": "FullU1",
+        "source": "$WORK_DIR/src/test/enum_open_u64.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "enum_open_u64_fullu1_all",
+        "binary": "$WORK_DIR/test/binary_data/enum_open_u64/fullu1_all.dat",
+        "format_name": "FullU1",
+        "source": "$WORK_DIR/src/test/enum_open_u64.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "enum_open_u64_fullu8_first",
+        "binary": "$WORK_DIR/test/binary_data/enum_open_u64/fullu8_first.dat",
+        "format_name": "FullU8",
+        "source": "$WORK_DIR/src/test/enum_open_u64.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "enum_open_u64_fullu8_mid",
+        "binary": "$WORK_DIR/test/binary_data/enum_open_u64/fullu8_mid.dat",
+        "format_name": "FullU8",
+        "source": "$WORK_DIR/src/test/enum_open_u64.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "enum_open_u64_fullu8_last",
+        "binary": "$WORK_DIR/test/binary_data/enum_open_u64/fullu8_last.dat",
+        "format_name": "FullU8",
+        "source": "$WORK_DIR/src/test/enum_open_u64.bgn",
+        "failure_case": false,
+        "hex": true
     }
 ]
