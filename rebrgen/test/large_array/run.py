@@ -278,6 +278,29 @@ void main(string[] args) {{
 """}, [[tool("ldc2"), "-O", "-release", "-of=main", "main.d", "p.d"]], ["./main"]
 
 
+def odin():
+    cases = "".join(f'\tcase "{f}":\n\t\tt = time.tick_now(); o, _, e := p.decode_{f}(b); u = time.tick_now(); if e != nil {{ os.exit(3) }}\n\t\tw, e = p.encode_{f}(&o); v = time.tick_now(); if e != nil {{ os.exit(4) }}; p.destroy_{f}(&o)\n' for f in FORMATS)
+    return "p/p.odin", {"main.odin": f"""package main
+
+import "core:bytes"
+import "core:fmt"
+import "core:os"
+import "core:time"
+import "./p"
+
+main :: proc() {{
+\tb, _ := os.read_entire_file(os.args[2], context.allocator)
+\tw: []u8
+\tt, u, v: time.Tick
+\tswitch os.args[1] {{
+{cases}\tcase:
+\t\tos.exit(2)
+\t}}
+\tfmt.printfln("%d %d %s", i64(time.tick_diff(t, u) / time.Millisecond), i64(time.tick_diff(u, v) / time.Millisecond), bytes.equal(w, b) ? "ok" : "DIFFERENT")
+}}
+"""}, [[tool("odin"), "build", ".", "-o:speed", "-no-bounds-check", "-out:main"]], ["./main"]
+
+
 def ocaml():
     cases = "".join(f'  | "{f}" -> run (fun s -> P.{f}.decode_exn s) P.{f}.encode_exn\n' for f in FORMATS)
     return "p.ml", {"main.ml": f"""let () =
@@ -342,7 +365,7 @@ func main() int {{
 """}, [[tool("hikec"), "build", "-o", "main", "p.hike", "main.hike"]], ["sh", "-c", 'printf %s "$1" > format.txt; cp "$2" input.bin; exec ./main', "sh"]
 
 
-LANGUAGES = {f.__name__: f for f in (ts, java, scala, csharp, dart, kotlin, lua, python, ruby, php, swift, go, hike, elixir, ocaml, nim, d)}
+LANGUAGES = {f.__name__: f for f in (ts, java, scala, csharp, dart, kotlin, lua, python, ruby, php, swift, go, hike, elixir, ocaml, nim, d, odin)}
 
 
 def main():
@@ -368,6 +391,7 @@ def main():
             dir = work / name
             dir.mkdir()
             flags = {"go": ["--package=main"], "elixir": ["--module-name", "Probe"]}.get(name, [])
+            (dir / source).parent.mkdir(exist_ok=True)
             (dir / source).write_bytes(sp.run([args.tool_dir / f"ebm2{name}", *flags, "-i", work / "p.ebm"], check=True, capture_output=True).stdout)
             for file, text in files.items():
                 (dir / file).write_text(text)

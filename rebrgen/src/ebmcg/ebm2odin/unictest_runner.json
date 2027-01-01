@@ -1,0 +1,27 @@
+{
+    "name": "ebm2odin",
+    "source_setup_command": [
+        "python",
+        "$WORK_DIR/script/unictest_setup.py",
+        "setup",
+        "ebm2odin"
+    ],
+    "run_command": [
+        "python",
+        "$WORK_DIR/script/unictest_setup.py",
+        "test",
+        "ebm2odin"
+    ],
+    "option_sets": [
+        {
+            "name": "default",
+            "setup_options": [],
+            "run_options": []
+        },
+        {
+            "name": "speed",
+            "setup_options": [],
+            "run_options": []
+        }
+    ]
+}

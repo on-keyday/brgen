@@ -53,6 +53,9 @@ COPY = {
     "ocaml": r"Bgn\.copy", "c": r"\bebm_(vector_copy|copy_\w+)\(",
     # `=` of Nim copies an object and a seq; bgnCopy is only for a format that holds itself (a ref)
     "nim": None,
+    # a field and the value of a function of Odin have memory of their own, as nothing else frees it: a
+    # store into a field and a return of a field copy. A variable that is only read is a view
+    "odin": r"(?m)^\s*\w+: .* = .*\bclone\(",
     # `=` of D copies a struct and a fixed length array, and shares a slice and a pointer; the
     # calls in the runtime (bgnCopy itself) are not of the code
     "d": r"(?<!T )bgnCopy\((?!\*v\)|v[\[.])",
@@ -249,6 +252,7 @@ def run_language(name, work, tool_dir, harness, check_copies=True):
     generated = sp.run([tool_dir / f"ebm2{name}", *flags, "-i", work / ebm], capture_output=True)
     if generated.returncode != 0:
         return "no code: " + generated.stderr.decode()[-2000:]
+    (dir / source).parent.mkdir(exist_ok=True)
     (dir / source).write_bytes(generated.stdout)
     read_only = sp.run([tool_dir / f"ebm2{name}", *flags, "-i", work / "read_only.ebm"], check=True, capture_output=True).stdout.decode()
     if check_copies and COPY[name] and not re.search(COPY[name], generated.stdout.decode()):

@@ -112,6 +112,7 @@ KINDS = {
     "ebm2csharp": (r"^(Decode error: )?SHORT_INPUT: ", r"^(Decode error: )?INVALID: "),
     "ebm2wuffs": (r"unexpected short read", r": validation failed"),
     "ebm2nim": (r"^(Decode error: )?bekShortInput: ", r"^(Decode error: )?bekInvalid: "),
+    "ebm2odin": (r"^(Decode error: )?Short_Input: ", r"^(Decode error: )?Invalid: "),
     "ebm2d": (r"^(Decode error: )?shortInput: ", r"^(Decode error: )?invalid: "),
     "ebm2php": (r"^(Decode error: )?short_input: ", r"^(Decode error: )?invalid: "),
     "ebm2dart": (r"^(Decode error: )?shortInput: ", r"^(Decode error: )?invalid: "),
@@ -125,6 +126,7 @@ RUNNERS = [
     "ebm2rattle", "ebm2go:std-io", "ebm2go:slice-io", "ebm2go:append-io", "ebm2go:bit-stream",
     "ebm2nim:default", "ebm2nim:danger", "ebm2d:default", "ebm2d:release", "ebm2php", "ebm2dart",
     "ebm2ts:typescript", "ebm2ts:javascript", "ebm2ts:typescript-bigint",
+    "ebm2odin:default", "ebm2odin:speed",
 ]
 
 
