@@ -1,0 +1,211 @@
+# The operands of an expression are evaluated from left to right, and the right side of && and ||
+# and a side of ?: only if it is needed. bump() changes the field c, which the expression reads, too.
+# Each f sets c to the value of the input at its start and at its end, so that encode gives the input.
+
+# a field before and after the call
+format Operands:
+    c :u8
+    fn bump() -> u8:
+        c = c + 1
+        return c
+    fn f() -> u8:
+        c = 1
+        r := c + bump() * 10 + c
+        c = 1
+        return r
+    a :u8
+    a == f()
+
+format TwoCalls:
+    c :u8
+    fn bump() -> u8:
+        c = c + 1
+        return c
+    fn f() -> u8:
+        c = 1
+        r := bump() * 10 + bump()
+        c = 1
+        return r
+    a :u8
+    a == f()
+
+format ShortCircuit:
+    c :u8
+    z :u8
+    fn bump() -> u8:
+        c = c + 1
+        return c
+    fn f() -> u8:
+        c = 1
+        n := u8(0)
+        if z == 1 && bump() == 2:
+            n = n + 100
+        if z == 0 || bump() == 9:
+            n = n + 1
+        if z == 0 && bump() == 2:
+            n = n + 10
+        if z == 1 || (bump() == 3 && bump() == 4):
+            n = n + 20
+        r := n + c
+        c = 1
+        return r
+    a :u8
+    a == f()
+
+format OneOfTwo:
+    c :u8
+    z :u8
+    fn bump() -> u8:
+        c = c + 1
+        return c
+    fn f() -> u8:
+        c = 1
+        r := z == 0 ? c : bump()
+        s := z == 1 ? c : bump()
+        t := r + s * 10 + c * 100
+        c = 1
+        return t
+    a :u8
+    a == f()
+
+format Index:
+    c :u8
+    d :[4]u8
+    fn bump() -> u8:
+        c = c + 1
+        return c
+    fn f() -> u8:
+        c = 1
+        r := d[c] * 10 + d[bump()] + c
+        c = 1
+        return r
+    a :u8
+    a == f()
+
+# the element of an element
+format IndexInIndex:
+    c :u8
+    d :[3][3]u8
+    fn bump() -> u8:
+        c = c + 1
+        return c
+    fn f() -> u8:
+        c = 1
+        r := d[c][bump()]
+        c = 1
+        return r
+    a :u8
+    a == f()
+
+format Arguments:
+    c :u8
+    fn bump() -> u8:
+        c = c + 1
+        return c
+    fn two(p :u8, q :u8) -> u8:
+        return p * 10 + q
+    fn f() -> u8:
+        c = 1
+        r := two(c, bump())
+        s := two(bump(), c)
+        c = 1
+        return r + s
+    a :u8
+    a == f()
+
+format Compared:
+    c :u8
+    fn bump() -> u8:
+        c = c + 1
+        return c
+    fn f() -> u8:
+        c = 1
+        n := u8(0)
+        if c < bump():
+            n = n + 1
+        if bump() == c:
+            n = n + 2
+        c = 1
+        return n
+    a :u8
+    a == f()
+
+# the condition of a loop is evaluated before each turn
+format Repeated:
+    c :u8
+    fn bump() -> u8:
+        c = c + 1
+        return c
+    fn f() -> u8:
+        c = 1
+        n := u8(0)
+        for bump() < 5:
+            n = n + 1
+        r := n * 10 + c
+        c = 1
+        return r
+    a :u8
+    a == f()
+
+# the second condition is evaluated only if the first one does not hold
+format Elif:
+    c :u8
+    z :u8
+    fn bump() -> u8:
+        c = c + 1
+        return c
+    fn f() -> u8:
+        c = 1
+        n := u8(0)
+        if z == 0:
+            n = 3
+        elif bump() == 2:
+            n = 100
+        if z == 1:
+            n = 50
+        elif bump() == 2:
+            n = n + 4
+        else:
+            n = 60
+        r := n + c
+        c = 1
+        return r
+    a :u8
+    a == f()
+
+format Counter:
+    c :u8
+    fn bump() -> u8:
+        c = c + 1
+        return c
+    fn reset(v :u8) -> u8:
+        c = v
+        return v
+    fn with(p :u8) -> u8:
+        return c * 10 + p
+
+# a function of another format changes that one
+format OtherFormat:
+    x :Counter
+    fn f() -> u8:
+        s := x.reset(1)
+        r := x.c + x.bump() * 10 + x.c * s
+        s = x.reset(1)
+        return r
+    a :u8
+    a == f()
+
+# the object of a call is chosen before the argument is evaluated
+format ObjectOfCall:
+    c :u8
+    xs :[3]Counter
+    fn bump() -> u8:
+        c = c + 1
+        return c
+    fn f() -> u8:
+        c = 1
+        r := xs[c].with(bump())
+        c = 1
+        return r
+    a :u8
+    a == f()

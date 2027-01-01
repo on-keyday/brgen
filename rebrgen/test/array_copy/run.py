@@ -199,7 +199,7 @@ print("ok" if out.read_bytes() == given else "DIFFERENT")
 
 
 # the languages that large_array does not have: a value is copied by the language itself, or moved
-FLAGS = {"julia": ["--module-name", "P"], "go": ["--package=main"], "elixir": ["--module-name", "Probe"], "rust-zero-copy": ["--zero-copy"]}
+FLAGS = {"ada": ["--package-name=Probe"], "julia": ["--module-name", "P"], "go": ["--package=main"], "elixir": ["--module-name", "Probe"], "rust-zero-copy": ["--zero-copy"]}
 
 # what a copy looks like in the code; elixir has none, because no value of it ever changes
 COPY = {
@@ -210,6 +210,8 @@ COPY = {
     "ocaml": r"Bgn\.copy", "c": r"\bebm_(vector_copy|copy_\w+)\(",
     # `=` of Nim copies an object and a seq; bgnCopy is only for a format that holds itself (a ref)
     "nim": None,
+    # `:=` of Ada copies every value
+    "ada": None,
     # a field and the value of a function of Odin have memory of their own, as nothing else frees it: a
     # store into a field and a return of a field copy. A variable that is only read is a view
     "odin": r"(?m)^\s*\w+: .* = .*\bclone\(",
@@ -399,7 +401,57 @@ def c_errors(dir, work):
     return "; ".join(wrong)
 
 
-HARNESSES = {**large_array.LANGUAGES, "c": c, "cpp": cpp, "rust": rust, "rust-zero-copy": lambda: rust("decode_exact_direct"), "zig": zig, "llvm": llvm, "rmw": rmw}
+def ada():
+    cases = "\n".join(f"""      elsif Ada.Command_Line.Argument (1) = "{f}" then
+         declare
+            Value : Probe.{f};
+         begin
+            Probe.Decode (Value, Data, Input, St);
+            if St.Ok then
+               Probe.Encode (Value, Output, St);
+            end if;
+         end;""" for f in INPUTS)
+    return "probe.ada", {"main.adb": """with Ada.Command_Line;
+with Ada.Streams.Stream_IO;
+with Ada.Text_IO;
+with Bgn;
+with Probe;
+procedure Main is
+   use type Ada.Streams.Stream_Element_Offset;
+   use type Bgn.Bytes;
+   File   : Ada.Streams.Stream_IO.File_Type;
+   Raw    : Ada.Streams.Stream_Element_Array (1 .. 1000);
+   Last   : Ada.Streams.Stream_Element_Offset;
+   Output : Bgn.Byte_Vector;
+   St     : Bgn.Status;
+begin
+   Ada.Streams.Stream_IO.Open (File, Ada.Streams.Stream_IO.In_File, Ada.Command_Line.Argument (2));
+   Ada.Streams.Stream_IO.Read (File, Raw, Last);
+   declare
+      Data  : Bgn.Bytes (0 .. Natural (Last) - 1);
+      Input : Bgn.Cursor;
+   begin
+      for I in Data'Range loop
+         Data (I) := Bgn.U8 (Raw (Ada.Streams.Stream_Element_Offset (I) + 1));
+      end loop;
+      Input := Bgn.Start (Data);
+      if False then
+         null;
+""" + cases + """
+      end if;
+      if not St.Ok then
+         Ada.Text_IO.Put_Line ("failed " & Bgn.Image (St));
+      elsif Bgn.Byte_Vectors.To_Bytes (Output) = Data then
+         Ada.Text_IO.Put_Line ("ok");
+      else
+         Ada.Text_IO.Put_Line ("DIFFERENT");
+      end if;
+   end;
+end Main;
+"""}, [["gnatchop", "-gnat2022", "-q", "-w", "probe.ada"], ["gnatmake", "-q", "-gnat2022", "-gnatws", "-gnata", "main.adb"]], ["./main"]
+
+
+HARNESSES = {**large_array.LANGUAGES, "ada": ada, "c": c, "cpp": cpp, "rust": rust, "rust-zero-copy": lambda: rust("decode_exact_direct"), "zig": zig, "llvm": llvm, "rmw": rmw}
 
 
 def inputs_of(name):

@@ -796,6 +796,167 @@ namespace CODEGEN_NAMESPACE {
         return convert(ctx, value.to_string(), from, to);
     }
 
+    // ---- the order of evaluation ----
+    //
+    // Ada leaves the order of the operands open, and the .bgn goes from left to right. A call that changes
+    // something is a statement before the one it is in, in the order of the .bgn. What is left in the
+    // expression is read after all of these calls: an operand before such a call is kept in a variable.
+
+    // Calls f with each expression in the body, until it gives true
+    bool any_expression_in(auto&& body, auto&& f) {
+        bool found = false;
+        body.visit([&](auto&& self, std::string_view name, auto&& value) -> void {
+            using T = std::decay_t<decltype(value)>;
+            if (found) {
+                return;
+            }
+            if constexpr (std::is_same_v<T, ebm::ExpressionRef>) {
+                found = f(value);
+            }
+            else if constexpr (std::is_same_v<T, ebm::StatementRef> || std::is_same_v<T, ebm::WeakStatementRef> || std::is_same_v<T, ebm::TypeRef>) {
+                // not evaluated here
+            }
+            else if constexpr (std::is_pointer_v<T>) {
+                if (value) {
+                    self(self, name, *value);
+                }
+            }
+            else if constexpr (requires { value.begin(); value.end(); typename T::value_type; }) {
+                if constexpr (std::is_class_v<typename T::value_type>) {
+                    for (auto& elem : value) {
+                        self(self, name, elem);
+                    }
+                }
+            }
+            else if constexpr (requires { value.visit(self); }) {
+                value.visit(self);
+            }
+        });
+        return found;
+    }
+
+    // Does a call of the function change something that its caller can see?
+    bool changes_something(auto&& ctx, const ebm::FunctionDecl& fn) {
+        if (is_getter_func(fn.kind)) {
+            return false;
+        }
+        if (fn.attribute.is_mutable() || fn.kind == ebm::FunctionKind::ENCODE || fn.kind == ebm::FunctionKind::DECODE || is_setter_func(fn.kind)) {
+            return true;
+        }
+        return std::ranges::any_of(fn.params.container, [&](auto& ref) {
+            auto param = ctx.template get_field<"param_decl">(ref);
+            return param && ((param->is_state_variable() && param->is_mutated()) || param->is_runtime_state());
+        });
+    }
+
+    std::optional<ebm::FunctionDecl> called_function(auto&& ctx, const ebm::ExpressionBody& call) {
+        const auto callee = call.call_desc()->callee;
+        auto function = ctx.template get_field<"member.body.id.func_decl">(callee);
+        if (!function) {
+            function = ctx.template get_field<"body.id.func_decl">(callee);
+        }
+        return function ? std::optional<ebm::FunctionDecl>(*function) : std::nullopt;
+    }
+
+    // Is there a call in the expression that changes something?
+    bool has_effect(auto&& ctx, ebm::ExpressionRef ref) {
+        auto expr = is_nil(ref) ? nullptr : ctx.get(ref);
+        if (!expr) {
+            return false;
+        }
+        if (expr->body.kind == ebm::ExpressionKind::CALL) {
+            if (auto function = called_function(ctx, expr->body); !function || changes_something(ctx, *function)) {
+                return true;
+            }
+        }
+        if (expr->body.kind == ebm::ExpressionKind::IDENTIFIER) {
+            auto var = ctx.template get_field<"var_decl">(from_weak(*expr->body.id()));
+            return var && var->is_reference() && has_effect(ctx, var->initial_value);
+        }
+        return any_expression_in(expr->body, [&](ebm::ExpressionRef inner) { return has_effect(ctx, inner); });
+    }
+
+    // Can a call give another value to what is left of the expression?
+    bool can_be_changed(auto&& ctx, ebm::ExpressionRef ref) {
+        auto expr = is_nil(ref) ? nullptr : ctx.get(ref);
+        if (!expr) {
+            return false;
+        }
+        switch (expr->body.kind) {
+            case ebm::ExpressionKind::SELF:
+            case ebm::ExpressionKind::GET_STREAM_OFFSET:
+                return true;
+            case ebm::ExpressionKind::CALL:
+                if (auto function = called_function(ctx, expr->body); function && changes_something(ctx, *function)) {
+                    return false;  // its result is in a variable already
+                }
+                break;
+            case ebm::ExpressionKind::IDENTIFIER: {
+                auto decl = ctx.get(from_weak(*expr->body.id()));
+                if (!decl) {
+                    return true;
+                }
+                auto is_whole = [&](ebm::TypeRef type) {
+                    auto value = value_type(ctx, type);
+                    return !value || value->kind == ValueKind::other;
+                };
+                if (auto param = decl->body.param_decl()) {
+                    return param->is_state_variable() || param->is_runtime_state() || is_whole(param->param_type);
+                }
+                if (auto var = decl->body.var_decl()) {
+                    if (var->is_reference()) {
+                        return can_be_changed(ctx, var->initial_value);
+                    }
+                    return var->decl_kind() != ebm::VariableDeclKind::CONSTANT && is_whole(var->var_type);
+                }
+                return decl->body.field_decl() || decl->body.property_decl();
+            }
+            default:
+                break;
+        }
+        return any_expression_in(expr->body, [&](ebm::ExpressionRef inner) { return can_be_changed(ctx, inner); });
+    }
+
+    // A new variable with the value, which is of the type
+    ebmgen::expected<std::string> keep(auto&& ctx, const std::string& name, const std::string& type, std::string value) {
+        const auto kept = new_local(ctx, name);
+        MAYBE_VOID(declared, declare_local(ctx, std::format("{} : {};", kept, type)));
+        MAYBE_VOID(written, before_statement(ctx, kept, " := ", no_paren(std::move(value)), ";"));
+        return kept;
+    }
+
+    // The text of an operand that is evaluated before the one after it
+    ebmgen::expected<std::string> keep_before(auto&& ctx, ebm::ExpressionRef ref, ebm::ExpressionRef after, const std::string& type, std::string text) {
+        if (is_literal_text(text) || !has_effect(ctx, after) || !can_be_changed(ctx, ref)) {
+            return text;
+        }
+        return keep(ctx, "Before", type, std::move(text));
+    }
+
+    // An object that an index, or an argument, comes after: the object is used later, but it is the one
+    // that its own indices say now
+    ebmgen::expected<std::string> visit_object(auto&& ctx, ebm::ExpressionRef ref, bool effect_after) {
+        auto& keep_index = ctx.config().fn.keep_index;
+        const bool outer = std::exchange(keep_index, keep_index || effect_after);
+        auto visited = ctx.visit(ref);
+        ctx.config().fn.keep_index = outer;
+        MAYBE(object, std::move(visited));
+        return object.to_string();
+    }
+
+    // What an expression is, and the statements that it needs before
+    struct Apart {
+        std::string text;
+        CodeWriter before;
+    };
+
+    ebmgen::expected<Apart> visit_apart(auto&& ctx, auto&& visit) {
+        auto add = ctx.add_writer();
+        MAYBE(text, visit());
+        MAYBE(before, ctx.get_writer());
+        return Apart{text, std::move(before.get())};
+    }
+
     // As a number of bytes, an index or an amount: a negative one is a very large one
     ebmgen::expected<std::string> visit_as_u64(auto&& ctx, ebm::ExpressionRef ref) {
         MAYBE(value, ctx.visit(ref));
@@ -1045,10 +1206,10 @@ namespace CODEGEN_NAMESPACE {
             MAYBE(base, expr.body.base());
             MAYBE(package, package_of_base(ctx, base));
             if (package) {
-                MAYBE(place, ctx.visit(base));
+                MAYBE(place, visit_object(ctx, base, has_effect(ctx, *expr.body.index())));
                 MAYBE(index, visit_as_u64(ctx, *expr.body.index()));
-                return store_in_vector(ctx, *package, place.to_string(), value, [&](const std::string& stored) {
-                    return CODELINE(*package, ".Replace (", place.to_writer(), ", ", index, ", ", stored, ");");
+                return store_in_vector(ctx, *package, place, value, [&](const std::string& stored) {
+                    return CODELINE(*package, ".Replace (", place, ", ", index, ", ", stored, ");");
                 });
             }
         }

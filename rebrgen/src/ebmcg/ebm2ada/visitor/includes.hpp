@@ -39,6 +39,7 @@ namespace CODEGEN_NAMESPACE {
         std::unordered_map<std::uint64_t, std::string> data;   // a reader -> the array of bytes it reads
         std::vector<std::pair<std::string, std::string>> cursors;  // the arrays of bytes and the readers that can be used here
         std::vector<std::vector<std::string>> scopes;          // the declarations of the blocks around
+        bool keep_index = false;                               // index_access: a part of the expression that comes later can change the index
         bool state_at_start = false;                           // entry_value: a state variable has its value at the start
         bool self_at_start = true;                             // entry_value: Self has, too
         bool self_plain = false;                               // entry_value: of Self only what can be read without a condition
