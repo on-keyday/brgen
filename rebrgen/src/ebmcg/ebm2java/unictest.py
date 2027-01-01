@@ -29,6 +29,10 @@ def main():
         dst.write(src.read())
 
     driver_src = f"""public class Main {{
+    // the kind is not in the text of a BgnError
+    static String kind(Throwable e) {{
+        return e instanceof BgnGenerated.BgnError b ? b.kind() + ": " : "";
+    }}
     public static void main(String[] args) throws Exception {{
         byte[] input = java.nio.file.Files.readAllBytes(java.nio.file.Paths.get(args[0]));
         BgnGenerated.{TEST_TARGET_FORMAT} obj = new BgnGenerated.{TEST_TARGET_FORMAT}();
@@ -37,7 +41,7 @@ def main():
         try {{
             obj.decode(new java.io.ByteArrayInputStream(input));
         }} catch (Throwable e) {{
-            System.err.println("Decode error: " + e);
+            System.err.println("Decode error: " + kind(e) + e);
             e.printStackTrace();
             System.exit(10);
         }}
@@ -45,7 +49,7 @@ def main():
         try {{
             obj.encode(out);
         }} catch (Throwable e) {{
-            System.err.println("Encode error: " + e);
+            System.err.println("Encode error: " + kind(e) + e);
             e.printStackTrace();
             System.exit(20);
         }}

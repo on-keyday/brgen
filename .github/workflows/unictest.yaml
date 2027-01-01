@@ -208,6 +208,27 @@ jobs:
             deps: ebm2go ebm2hike ebm2csharp ebm2scala ebm2kotlin ebm2rust
             tests: |
               subrange_offset/run.py -l ebm2hike,ebm2csharp,ebm2scala,ebm2kotlin,ebm2rust:async-zero-copy
+          # about 1 minute for each part
+          - name: range_short-1
+            deps: ebm2zig ebm2python ebm2ruby
+            tests: |
+              range_short/run.py -j 4 -l ebm2zig,ebm2python,ebm2ruby
+              range_short/failing_reader.py -l zig,python,ruby
+          - name: range_short-2
+            deps: ebm2elixir ebm2rust ebm2rattle
+            tests: |
+              range_short/run.py -j 4 -l ebm2elixir,ebm2rattle,ebm2rust:std-io,ebm2rust:zero-copy,ebm2rust:async,ebm2rust:async-zero-copy
+              range_short/failing_reader.py -l rust
+          - name: range_short-3
+            deps: ebm2java
+            tests: |
+              range_short/run.py -j 4 -l ebm2java
+          - name: range_short-4
+            # ebm2wuffs builds its compiler with go
+            deps: ebm2wuffs ebm2go
+            tests: |
+              range_short/run.py -j 4 -l ebm2wuffs:default,ebm2wuffs:chunked,ebm2go:std-io,ebm2go:slice-io,ebm2go:append-io,ebm2go:bit-stream
+              range_short/failing_reader.py -l go
     steps:
       - name: Checkout repository
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
