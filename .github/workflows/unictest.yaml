@@ -181,6 +181,7 @@ jobs:
               go_safe_len/run.py
               elixir_doc/run.py
               c_error_info/run.py
+              c_wide_enum/run.py
               c_output_doc/run.py
               ada_errors/run.py
               ada_preconditions/run.py
