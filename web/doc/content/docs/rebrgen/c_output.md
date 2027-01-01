@@ -348,6 +348,9 @@ static uint8_t* take_payload(Frame* frame, FreeFunctionInput* free_input, size_t
   条件に合わなければ setter は `false` を返し、何も変えない。
 - setter の型は field の型の中で一番大きい物(`ExtendedPayloadLength` は `uint64_t`)。選ばれた arm の型に入らない値
   (`PayloadLength` が 126 の時の 70000)では setter は `false` を返し、何も変えない(arm も選ばない)。
+- setter の `false` には失敗の種類 (`EbmError`) が無い。bit を詰めた field には setter しか書けないので、
+  入らない値は setter で断られ、encode まで来ない。encode の `EBM_ERROR_VALUE` の「bit 数に収まらない」は、
+  直接書ける member (`uint32_t` に持つ `u24` など) の値だけに出る。
 - enum の field は member でない値も持つ(decode した値をそのまま encode する)。基底型が 32 bit より広い enum
   (`enum Flags: :u64`)は C の enum ではなく `typedef uint64_t Flags;`(`i64` なら `int64_t`)で、member は
   `#define Flags_read ((Flags)(0x1))` の macro(`case` に書ける)。`enum Flags` とは書けない。
