@@ -1323,19 +1323,43 @@ namespace CODEGEN_NAMESPACE {
     }
 
     // An expression with statements of its own that are done only if it is asked for
-    expected<std::string> lazy_operand(auto&& ctx, ebm::ExpressionRef ref, Body& body) {
+    struct LazyOperand {
         std::string text;
-        const auto changed = ctx.config().flow->changed_by({}, {ref});
-        MAYBE(inner, in_new_body(ctx, [&](Body&) -> expected<void> {
-                  MAYBE(value, visit_text(ctx, ref));
-                  text = std::move(value);
-                  return {};
+        Body body;
+        StateRoots changed;  // the variables that the statements change
+    };
+
+    expected<LazyOperand> lazy_operand(auto&& ctx, ebm::ExpressionRef ref) {
+        LazyOperand r{.changed = ctx.config().flow->changed_by({}, {ref})};
+        MAYBE(inner, check_changes(ctx, r.changed, "an operand", [&]() -> expected<Body> {
+                  return in_new_body(ctx, [&](Body&) -> expected<void> {
+                      MAYBE(value, visit_text(ctx, ref));
+                      r.text = std::move(value);
+                      return {};
+                  });
               }));
-        body = std::move(inner);
-        if (!changed.empty()) {
-            return unexpect_error("ebm2elixir: a change of a variable in an operand that is not always computed is not supported");
-        }
-        return text;
+        r.body = std::move(inner);
+        return r;
+    }
+
+    // The variable with the operand that the condition chooses. The variables that an operand changes
+    // come out of the `if` with it.
+    std::string choose_operand(auto&& ctx, const std::string& name, std::string condition, LazyOperand then, LazyOperand els) {
+        auto changed = then.changed;
+        changed.insert(els.changed.begin(), els.changed.end());
+        const auto names = root_names(ctx, changed);
+        auto finish = [&](LazyOperand& operand) {
+            std::vector<std::string> values{std::move(operand.text)};
+            values.insert(values.end(), names.begin(), names.end());
+            operand.body.value = Expr(code::tuple(values));
+        };
+        finish(then);
+        finish(els);
+        auto chosen = fresh_name(ctx, name);
+        std::vector<std::string> defs{chosen};
+        defs.insert(defs.end(), names.begin(), names.end());
+        emit(ctx, std::move(defs), code::make_if(std::move(condition), std::move(then.body), std::move(els.body)));
+        return chosen;
     }
 
 }  // namespace CODEGEN_NAMESPACE
