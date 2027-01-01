@@ -350,6 +350,8 @@ impl Error {
 ```
 
 `Display` は他の言語と同じ `"<path>: <what> (at offset N)"`。
+今の読み込みの失敗の文には生成器の名前が出る (pcapstat で見つかった: `IPv4Header` の空の入力で
+`tmp466 unexpected EOF: need 1 bytes from tmp17`)。案では path が .bgn の名前 (`IPv4Header.version`) になり、tmp の名前は出ない。
 
 | 失敗 | 今 | 案 |
 |---|---|---|
