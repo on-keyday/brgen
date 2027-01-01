@@ -474,6 +474,61 @@ class Swift(Language):
         return {"swift": [exe]}
 
 
+class Nim(Language):
+    """Nim finds no type by its name: the table of the formats and the getters of each object
+    (formats.nim) are written from the declarations of the generated file."""
+
+    name = "nim"
+    DECODE = re.compile(r"^proc decode\*\(T: typedesc\[(\w+)\], data: openArray\[byte\], pos: int = 0\): \(", re.M)
+    GETTER = re.compile(r"^proc (`?\w+`?)\*\(self: (\w+)\): (.+)$", re.M)
+
+    def prepare(self, work, args):
+        self.args = args
+        # nim on PATH, else the path in NIM (as src/ebmcg/ebm2nim/unictest.py)
+        self.nim = shutil.which("nim") or os.environ.get("NIM") or "nim"
+
+    def build(self, ebm, dir, formats):
+        self.generate(ebm, dir / "generated.nim")
+        text = (dir / "generated.nim").read_text()
+        decodable = set(self.DECODE.findall(text))
+        getters: dict[str, list[str]] = {}
+        for name, type_, ret in self.GETTER.findall(text):
+            if name in ("encode", "decode") or name.endswith("Var") or ret.endswith("="):
+                continue
+            getters.setdefault(type_, []).append(name)
+        lines = []
+        for type_, names in getters.items():
+            lines.append(f"proc crossGetters(v: {type_}, res: var seq[(string, string)]) =")
+            for g in names:
+                lines.append("  try:")
+                lines.append(f"    let g = v.{g}")
+                lines.append("    when typeof(g) is Option:")
+                lines.append(f'      if g.isSome: res.add(("?{g.strip("`")}", crossDump(g.get)))')
+                lines.append("    elif typeof(g) is ref:")
+                lines.append(f'      if g != nil: res.add(("?{g.strip("`")}", crossDump(g)))')
+                lines.append("    else:")
+                lines.append(f'      res.add(("?{g.strip("`")}", crossDump(g)))')
+                lines.append("  except CatchableError: discard")
+        found = {}
+        for f in formats:
+            name = f.split(".")[-1]
+            if name in decodable:
+                found[f] = name
+        for f, name in found.items():
+            lines.append(f"var crossReuse_{name}: {name}")
+        lines.append("proc crossFind(name: string, data: seq[byte], reuse: bool): seq[(string, string)] =")
+        lines.append("  case name")
+        for f, name in found.items():
+            lines.append(f'  of "{f}": crossRun[{name}](data, crossReuse_{name}, reuse)')
+        lines.append('  else: @[("s", crossJson("decode")), ("e", crossJson("no format " & name)), ("c", "true")]')
+        (dir / "formats.nim").write_text("\n".join(lines) + "\n")
+        shutil.copy(DRIVERS / "driver.nim", dir / "driver.nim")
+        exe = dir / f"driver_nim{EXE}"
+        call([self.nim, "c", "--hints:off", "--warnings:off", f"--nimcache:{dir / 'nimcache'}", f"-o:{exe}", dir / "driver.nim"])
+        shutil.rmtree(dir / "nimcache", ignore_errors=True)
+        return {"nim": [exe]}
+
+
 class Kotlin(Language):
     """The JVM keeps a UByte as a byte, and Java reflection does not see the type of Kotlin: the
     table of the formats, the members of each class and the enums (formats.kt) are written from
@@ -717,7 +772,7 @@ class Ada(Language):
         return min(same, key=len, default=None)
 
 
-LANGUAGES = {c.name: c for c in (Go, Python, TypeScript, Cpp, Java, Ruby, Lua, Php, CSharp, C, Swift, Kotlin, Dart, Elixir, Ada, NastGo, NastTs)}
+LANGUAGES = {c.name: c for c in (Go, Python, TypeScript, Cpp, Java, Ruby, Lua, Php, CSharp, C, Swift, Kotlin, Dart, Elixir, Ada, Nim, NastGo, NastTs)}
 # run when -l is not given; the others are chosen with -l
 DEFAULT_LANGUAGES = ["go", "python", "ts", "cpp"]
 

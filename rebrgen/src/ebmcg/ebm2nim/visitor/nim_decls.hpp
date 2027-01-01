@@ -192,7 +192,24 @@ namespace CODEGEN_NAMESPACE {
                 return i;
             }
         }
-        return unexpect_error("type {} is not a member of the union {}", get_id(member), it->second.name);
+        // an integer that the union keeps in a wider one
+        if (m.body.kind == ebm::TypeKind::UINT || m.body.kind == ebm::TypeKind::INT) {
+            for (int pass_ = 0; pass_ < 2; pass_++) {
+                for (size_t i = 0; i < ms.size(); i++) {
+                    MAYBE(t, ctx.get(ms[i]));
+                    if ((t.body.kind == m.body.kind || (pass_ == 1 && (t.body.kind == ebm::TypeKind::UINT || t.body.kind == ebm::TypeKind::INT))) &&
+                        t.body.size() && m.body.size() && t.body.size()->value() >= m.body.size()->value()) {
+                        return i;
+                    }
+                }
+            }
+        }
+        std::string names;
+        for (auto& m : ms) {
+            MAYBE(t, ctx.visit(m));
+            names += " " + t.to_string();
+        }
+        return unexpect_error("type {} ({}) is not a member of the union {} ({})", get_id(member), wanted.to_string(), it->second.name, names);
     }
 
     // The index of the member whose format is `format`
@@ -335,9 +352,9 @@ namespace CODEGEN_NAMESPACE {
         }
         w.writeln();
         // a getter of a member of a union gives a copy; the setters change the member by this one
-        if (method && getter && ctx.func_decl.params.container.empty() && !ret.starts_with("ref ") && ctx.is(ebm::TypeKind::PTR, ctx.func_decl.return_type)) {
+        if (method && getter && ctx.func_decl.params.container.empty() && !ret.starts_with("ref ") && (ctx.is(ebm::TypeKind::PTR, ctx.func_decl.return_type) || ctx.is(ebm::TypeKind::OPTIONAL, ctx.func_decl.return_type))) {
             MAYBE(ret_kind_type, ctx.get(ctx.func_decl.return_type));
-            MAYBE(pointee, ret_kind_type.body.pointee_type());
+            auto pointee = ret_kind_type.body.kind == ebm::TypeKind::PTR ? *ret_kind_type.body.pointee_type() : *ret_kind_type.body.inner_type();
             MAYBE(pointee_type, ctx.visit(pointee));
             auto var_head = std::format("proc {}(self: var {}): var {}", nim_export(nim_name(name, "Var")), ctx.identifier(ctx.func_decl.parent_format), pointee_type.to_string());
             ctx.config().forward_decls.writeln(var_head);
@@ -374,7 +391,7 @@ namespace CODEGEN_NAMESPACE {
             return unexpect_error(std::move(base.error()));
         }
         MAYBE(base_expr, ctx.get(base_ref));
-        if (!is_nil(base_expr.body.type) && ctx.is(ebm::TypeKind::RECURSIVE_STRUCT, base_expr.body.type)) {
+        if (base_expr.body.kind != ebm::ExpressionKind::SELF && !is_nil(base_expr.body.type) && ctx.is(ebm::TypeKind::RECURSIVE_STRUCT, base_expr.body.type)) {
             return std::format("bgnDeref({})", *base);
         }
         return *base;

@@ -539,6 +539,12 @@ DEFINE_VISITOR(entry_before) {
             return Result{};
         }
         MAYBE(type, ctx.visit(ctx.field_decl.field_type));
+        // the elements of a fixed length array exist from the start: `T()` and newSeq give the
+        // default values of the fields (but `var x: T` alone does not, so a variable always has one)
+        if (ctx.is(ebm::TypeKind::ARRAY, ctx.field_decl.field_type)) {
+            MAYBE(default_, as_DEFAULT_VALUE(ctx, ctx.field_decl.field_type));
+            return CODELINE(nim_export(ctx.identifier()), ": ", type.to_writer(), " = ", default_.to_writer());
+        }
         return CODELINE(nim_export(ctx.identifier()), ": ", type.to_writer());
     };
 
@@ -595,8 +601,14 @@ DEFINE_VISITOR(entry_before) {
                 {
                     auto scope = w.indent_scope();
                     w.writeln("var w = BgnWriter(data: move(buf))");
+                    // an encode that changes the object (a field written from the bytes of
+                    // another) changes a copy
+                    const bool changes = ctx.config().flow->changes_self(encode->fn);
+                    if (changes) {
+                        w.writeln("var obj = self");
+                    }
                     w.writeln("try:");
-                    w.indent_writeln("self.", ctx.identifier(encode->fn), "(w", extra.second, ")");
+                    w.indent_writeln(changes ? "obj." : "self.", ctx.identifier(encode->fn), "(w", extra.second, ")");
                     w.writeln("finally:");
                     w.indent_writeln("buf = move(w.data)");
                 }

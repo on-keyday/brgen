@@ -16,25 +16,27 @@ ARC / ORC (Nim 2 の既定) と `--mm:refc` のどちらでも、値の意味は
 
 | 点 | 決め事 | 確かめた / 見込み |
 | --- | --- | --- |
-| format | `object` (値)。field はそのまま。公開の型と field に `*` | 確かめた |
+| format | `object` (値)。field はそのまま。公開の型と field に `*`。固定長の配列の field は既定値を持つ (`a*: seq[uint8] = newSeq[uint8](2)`、Nim 2 の object の既定値。`T()` と `newSeq` は使うが `var x: T` だけでは使わないので、変数は必ず値を書く) | 確かめた |
+| 順番 | Nim は使う前に宣言が要る。型は 1 つの `type` の節、その後に enum の定数と共用体の腕、大域変数、全部の proc の前方宣言、proc の本体 | 確かめた |
 | 整数の field | `uN` は `uint8/16/32/64` の入る物、`iN` は `int8/16/32/64`。u3 や u24 は入る型に置き、encode で幅を調べる。64 bit を超える物は断る | 確かめた |
-| 整数の計算 | 型の幅で回る (.bgn と同じ)。符号なしは Nim の演算がそのまま回る。符号付きは `+%` `-%` `*%` (回る演算)。`/` `%` は 0 の方向 (Nim の `div` `mod` と同じ、ADR 0056) だが、0 割りと `low / -1` は runtime の関数が先に調べる。shift は幅以上の量を runtime の関数が 0 (か符号) にする | 確かめた |
-| 型の変換 | 狭める変換は mask して `cast`。範囲を調べる所 (encode) は生成した code が比べ、`Value` の失敗にする | 確かめた (`uint8(300)` は検査なしで 44) |
+| 整数の計算 | 式の中の整数は `int64` (ebm2swift と同じ規則)。field、引数、配列の要素は幅の型に置き、入れる時に下の bit を取る (`bgnKeep(T, v)`、幅で切るのはこの 1 つだけ。幅の規則を全部の言語でそろえる時はここを変える)。`+` `-` `*` は `+%` `-%` `*%` (64 bit で回る。64 bit どうしが回る時も Swift の `&+` と同じ値)。`/` `%` は 0 の方向で、0 割りは `BgnError`、`low(int64) / -1` は `low(int64)` (runtime の `bgnDiv` `bgnMod`)。shift は `bgnShl` `bgnShr` `bgnSar` (64 以上は 0 か符号) | 確かめた (unictest) |
+| u64 | `int64` にその bit を持つ。比較 (`bgnUlt`)、割り算と余り (`bgnUdiv` `bgnUmod`)、右 shift (`bgnShr`)、float への変換 (`bgnU2f`) は符号なしで行う。unsigned_length_compare、signed_unsigned_compare、unary_u64、division の入力で見る | 確かめた (unictest) |
+| 型の変換 | 狭める変換は `bgnKeep` (mask して `cast`)。範囲を調べる所 (encode) は生成した code が比べ、`Value` の失敗にする | 確かめた (`uint8(300)` は検査なしで 44) |
 | 失敗 | `BgnError = object of CatchableError` に `kind` (`ShortInput` `Invalid` `Value` `ShortOutput` `Unsupported`、ADR 0074)、`path`、`offset` (無い時 -1)、`needed` (無い時 0)。`msg` は ADR 0074 の文。生成 code の中で `raise` し、公開の `decode` / `encode` もそのまま投げる (Nim の標準の流儀) | 確かめた |
 | Defect | 正しさを頼らない。添字、長さ、0 割り、variant の腕、shift の量、変換の範囲は、生成した code が先に調べて `BgnError` を投げる。試験は `-d:danger` でも通す (Defect が消えても同じ結果になる事を見る) | 下の表 |
-| 共用体 (format の union) | variant object `case kind: <Format><Field>Kind`。腕ごとに別の object 型 (Nim は腕の間で field 名を共有できないため)。どの腕も無い時は `Unset`。腕を変える時は値ごと作り直す (`u = U(kind: kA)`)。getter は `kind` を比べてから読む (`FieldDefect` に頼らない) | 確かめた |
-| 共用体 (共通の型の無い値) | 同じく variant object `<Format><Field>`、腕は `V0`、`V1` … (ebm2ocaml と同じ名前の付け方) | 見込み |
+| 共用体 (format の union) | `<Format><Field>Union = object` に `kind: int` (0 は無い、i + 1 は腕 i) と全部の腕 `m0` `m1` … を持つ。腕は `u.arm0` (kind を調べて `BgnError`、var の版もある)。腕を変える時は値ごと作り直す (`u = U(kind: 2)`)。Nim の variant object は、腕を変えるのに値ごと作り直す事と、違う腕の読みが `FieldDefect` (`-d:danger` で消える) である事から使わない。腕の全部を持つので大きさは腕の和 | 確かめた |
+| 共用体 (共通の型の無い値) | 同じ形の object (field か property の名前から `<Format><Name>Union`、無ければ `BgnUnion<id>`) | 確かめた |
 | 写し | `object`、`seq`、`string` の代入は写し (ARC は動かせる所だけ動かす)。代入 = 写しを言語がそのまま満たす | 確かめた |
 | 写し (例外) | 自分を含む format は `ref object` なので共有になる。`value_copy` の `value_sharing` を RECURSIVE_STRUCT と PTR だけにし、写す所で生成した `bgnCopy` を呼ぶ | 見込み |
 | 引数の共有 | Nim は大きい値の引数を参照で渡す。`proc f(h: var Holder, b: Big)` に `h.big` を渡すと、`h` を書き換えた後の `b` が変わる。関数が他の値を書き換える時は、共有になる型の引数を入口で写す (`let b = b`) | 確かめた (共有が起きる事) |
-| mutable | 書き換わる局所変数だけ `var`、他は `let` (`ebmcodegen/stub/state_flow.hpp`)。decode / encode / setter は `this: var T` | 見込み |
-| 名前 | Nim の名前は頭の 1 文字の後の大文字小文字と `_` を区別しない (`fooBar` = `foo_bar` = `foobar`)。重なりは、頭の文字 + 残りを小文字にして `_` を除いた形で比べる。.bgn の名前 (型、field、fn、enum の member、変数) が重なれば、2 つの名前と行を挙げて error にする (`ebmcodegen::util::check_member_names` と同じ文。番号は付けない、ADR 0044)。生成器が付けた名前 (`tmp12` など) は利用者の名前と重ならない形にする。予約語は backtick で囲む。頭や末尾の `_` と `__` は書けないので変える。ASCII でない文字 (絵文字も) はそのまま使える | 確かめた |
-| enum | `distinct` の整数型 (`type Kind* = distinct uint8`) と、member の定数。知らない値もそのまま持つ (Nim の `enum` は知らない値を持てず、変換は `-d:danger` で検査されない) | 確かめた |
-| 読む入口 | `Message.decode(data: openArray[byte], pos = 0): (Message, int)` (値と次の位置)。`string` の版も出す (`toOpenArrayByte`)。中の関数は `openArray[byte]` と `var int` の位置を渡す | 確かめた (openArray と部分の view) |
-| subrange | `data.toOpenArray(a, b)` の view で、写さない | 確かめた |
-| 書く口 | `encode(v): seq[byte]`、`encodeTo(v, buf: var seq[byte])` (後ろに足す)。書く先は伸びるので `ShortOutput` は出ない | 見込み |
+| mutable | 局所変数は `var`。decode、setter、self を変える関数 (`ebmcodegen/stub/state_flow.hpp` の changes_self) は `self: var T`。状態変数と RuntimeState の引数は `var` (呼んだ側と共有)。共用体の腕の field を変える setter のために、getter と同じ本体から `nameVar(self: var T): var T` を出す (無い時は `BgnError`) | 確かめた |
+| 名前 | Nim の名前は頭の 1 文字の後の大文字小文字と `_` を区別しない (`fooBar` = `foo_bar` = `foobar`)。重なりは、頭の文字 + 残りを小文字にして `_` を除いた形で比べる。format の member (`check_member_names` に比べ方を渡す)、型と関数 (file の scope)、enum の member が重なれば、2 つの名前と行を挙げて error にする。番号は付けない (ADR 0044)。生成器が付けた名前は `tmp<id>` `BgnStruct<id>` `bgnField<id>` など。予約語は backtick で囲む。頭や末尾の `_` と `__` は書けないので `x_a`、`a_x`、`a_b` にする。`result` `self` `Option` など生成した code が使う名前 (と `bgn` で始まる名前) は後ろに `X` を付ける。ASCII でない文字 (絵文字も) はそのまま使える | 確かめた |
+| enum | `distinct` の整数型 (`type Kind* = distinct uint8`) と、member の定数 `Kind_member`。知らない値もそのまま持つ (Nim の `enum` は知らない値を持てず、変換は `-d:danger` で検査されない)。template (`Kind.member`) にしないのは、Nim では型と定数と template が同じ scope にあり、member `INTEGER` と format `Integer` が重なるため | 確かめた |
+| 読む入口 | `Message.decode(data: openArray[byte], pos = 0): (Message, int)` (値と次の位置)。`string` の版も出す (`toOpenArrayByte`)。中の proc は `decode(self: var T, r: var BgnReader)` (同じ名前の overload)。`BgnReader` は入力の先頭への pointer と長さと位置で、入力を写さない (decode の間だけ使う) | 確かめた |
+| subrange | `r.bgnTake(n)` で同じ入力の一部を指す reader を作り、写さない | 確かめた |
+| 書く口 | `encode(v): seq[byte]`、`encodeTo(v, buf: var seq[byte])` (後ろに足す)。encode が object を変える時 (別の field の bytes から書く field) は写しを変える。書く先は伸びるので `ShortOutput` は出ない | 確かめた |
 | append が伸びる形 | `seq.add` (倍々に伸びる)。byte 列も `seq[byte]` | 見込み |
-| 再帰 | `ref object`。無い事は `nil`。値の要る所では `nil` を `Invalid` にする | 確かめた (ref で再帰が書ける事、共有になる事) |
+| 再帰 | 自分を含む format の参照は `ref T` (`(ref T)()` で作る)。無い事は `nil`。proc を呼ぶ時は `bgnDeref` (`nil` は `Invalid`) | 確かめた |
 | 浮動小数点 | f32 は `float32`、f64 は `float64`。f32 を `float32` のまま持てば signaling NaN の bit は残る。`float64` を通すと quiet NaN になる (`0x7f800001` → `0x7fc00001`) ので、f32 の値を `float64` に通さない。f16 は runtime が bit から作り、`float32` で持つ | 確かめた (NaN) |
 | 版 | Nim 2.4.4 で確認 (文書にはこれだけを書く)。CI は image と同じ公式の 2.4.4 の tar.xz を sha256 つきで入れる (Ubuntu 26.04 の apt は 2.2.4) | 確かめた (2.4.4) |
 
