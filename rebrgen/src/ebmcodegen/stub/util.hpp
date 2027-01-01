@@ -927,6 +927,96 @@ namespace ebmcodegen::util {
         return expr && expr->body.kind == ebm::ExpressionKind::RANGE;
     }
 
+    // Whether an expression counts the bytes that are left of the input
+    bool mentions_remaining_bytes(auto&& ctx, ebm::ExpressionRef ref) {
+        const auto* expr = is_nil(ref) ? nullptr : get_visitor(ctx).module_.get_expression(ref);
+        if (!expr) {
+            return false;
+        }
+        if (expr->body.kind == ebm::ExpressionKind::GET_REMAINING_BYTES) {
+            return true;
+        }
+        if (auto left = expr->body.left(), right = expr->body.right(); left && right) {
+            return mentions_remaining_bytes(ctx, *left) || mentions_remaining_bytes(ctx, *right);
+        }
+        if (auto cast = expr->body.type_cast_desc()) {
+            return mentions_remaining_bytes(ctx, cast->source_expr);
+        }
+        return false;
+    }
+
+    // Where the range that a subrange reads ends, for a read past its end (ADR 0074):
+    enum class RangeEnd {
+        // The length is known and its bytes are there: more input does not help, the data is wrong.
+        fixed,
+        // `x :T(input = data)` of a `data :[..]u8`: at the end of the input that data was read from,
+        // which can be another range.
+        end_of_parent,
+        // `input.subrange(.., offset)`: at the end of the whole input, also inside of another range.
+        end_of_input,
+    };
+
+    // Only for a range that is read. That the n bytes of `subrange(n)` are not there yet is a
+    // shortage of the parent, and of the whole input for `subrange(n, offset)`: not of this range.
+    RangeEnd range_end(auto&& ctx, const ebm::SubByteRange& range) {
+        if (is_subrange_to_end(ctx, range)) {
+            return RangeEnd::end_of_input;
+        }
+        if (range.range_type != ebm::SubByteRangeType::expression) {
+            return RangeEnd::fixed;
+        }
+        const auto* data = ctx.template get_field<"member.body.id">(*range.expression());
+        if (!data) {
+            data = ctx.template get_field<"body.id">(*range.expression());
+        }
+        if (!data) {
+            return RangeEnd::fixed;
+        }
+        for (auto& stmt : ctx.module().module().statements) {
+            const auto* read = stmt.body.read_data();
+            if (!read || get_id(read->field) != get_id(*data)) {
+                continue;
+            }
+            if (auto size = read->size.ref(); size && mentions_remaining_bytes(ctx, *size)) {
+                return RangeEnd::end_of_parent;
+            }
+        }
+        return RangeEnd::fixed;
+    }
+
+    // Whether the generated code reads a range with a fixed end somewhere
+    bool reads_fixed_range(auto&& ctx) {
+        for (auto& stmt : ctx.module().module().statements) {
+            const auto* range = stmt.body.sub_byte_range();
+            if (range && range->stream_type == ebm::StreamType::INPUT && range_end(ctx, *range) == RangeEnd::fixed) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // Whether the generated code reads a range that ends with the whole input somewhere
+    bool reads_to_end_of_input(auto&& ctx) {
+        for (auto& stmt : ctx.module().module().statements) {
+            const auto* range = stmt.body.sub_byte_range();
+            if (range && range->stream_type == ebm::StreamType::INPUT && range_end(ctx, *range) == RangeEnd::end_of_input) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // Whether the generated code reads a range at an offset of the whole input somewhere (ADR 0061)
+    bool reads_at_offset(auto&& ctx) {
+        for (auto& stmt : ctx.module().module().statements) {
+            const auto* range = stmt.body.sub_byte_range();
+            if (range && range->stream_type == ebm::StreamType::INPUT && range->range_type == ebm::SubByteRangeType::seek_bytes) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     // `input = input.subrange(n, off)` is read at `off` of the input. A generator that does not
     // look at the offset would read the bytes of the current position instead.
     // The name of the field that a subrange reads or writes, for a message

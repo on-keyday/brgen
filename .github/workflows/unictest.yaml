@@ -177,6 +177,7 @@ jobs:
               generate_time/run.py
               go_errors/run.py
               elixir_errors/run.py
+              java_errors/run.py
               go_safe_len/run.py
               elixir_doc/run.py
               c_error_info/run.py

@@ -158,6 +158,9 @@ EBM に足す物:
 
 - 型・enum で分けられる: Go (上の形)、Rust (`Error` enum に `ShortInput` などを足す。今は `DecodeError(_, io::Error)` の UnexpectedEof が「足りない」)、Zig (error set の名前を 5 つに)、C++ (`futils::error::Error` の category でなく、種類を持つ error を足す)。
 - 例外の言語 (Java、C#、Kotlin、Swift、Dart、Scala、TS、PHP): 今の 1 つの class (`BgnError` など) に `kind` の field を足す。class を増やさない (cross_language の driver が class で「生成 code の検査か、落ちたか」を分けている)。
+  - Java: `BgnError` に `kind()`、`path()`、`offset()`、`needed()`。offset は一番外の入力の先頭から数える。`input = data` の中も、
+    data を読んだ位置から数える。検査の失敗では、その前の最後の読み取りの始まり。encode では -1 (分からない)。文の最後に
+    `(at offset N)` を付ける。種類と位置は、範囲の境目と decode / encode の出口の `catch` で決める。
 - Python と Ruby: 今「足りない」は `EOFError`、他は `Exception` / `RuntimeError`。この分け方は残し、文を変える。
 - C と LLVM: 下で分ける。
 
@@ -248,6 +251,7 @@ EBM に足す物:
 | python、ruby、zig | 範囲の reader を別の型にし、不足の error を reader の型で決める | `Exception`、`RuntimeError`、`error.ValidationFailed` |
 | rust、rattle | 範囲の中を closure (async は async block) で受け、境目で種類を変える。async の reader と slice の decode には、error を変えられる reader の型が無い | `DecodeError(場所, InvalidData)`、`ArrayLengthMismatch` |
 | wuffs | 読む前に範囲の残りを見る。範囲の外の byte を待って中断しない | `#validation failed` |
+| java | 範囲の中を `try` で受け、境目で種類を変える。通常の道では何もしない | `BgnError.Kind.INVALID` |
 
 試験は `test/range_short` (どちらの種類になるか) と `failing_reader.py` (読み手の失敗)。
 

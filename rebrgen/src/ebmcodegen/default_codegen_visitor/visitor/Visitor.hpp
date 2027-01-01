@@ -146,6 +146,8 @@ std::function<expected<Result>(Context_Statement_FUNCTION_DECL& ctx)> function_d
 // backend that requires declarations-first (e.g. Wuffs' "var at top of function")
 // hoist variable declarations ahead of the body.
 std::function<expected<Result>(Context_Statement_FUNCTION_DECL& ctx)> function_body_prologue;
+// Gets the statements of a function (without the prologue) and gives what is written in their place.
+std::function<expected<Result>(Context_Statement_FUNCTION_DECL& ctx, Result body)> function_body_wrapper;
 std::string encoder_return_type = "EncoderReturn";
 std::string decoder_return_type = "DecoderReturn";
 std::string encoder_input_type = "EncoderInput";

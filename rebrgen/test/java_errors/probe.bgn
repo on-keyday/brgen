@@ -1,0 +1,121 @@
+input.endian = config.endian.big
+
+# whole bytes that one pattern reads
+format Fields:
+    a :u8
+    b :u16
+    c :u32
+    x :u4
+    y :u4
+
+format Pair:
+    l :u16
+    r :u16
+
+format Range:
+    n :u8
+    p :Pair(input = input.subrange(n))
+
+# a field without a name
+LIMIT ::= 4
+
+format Magic:
+    :"ab"
+    n :u8
+    n <= LIMIT
+
+# names that are not ASCII (Java has no emoji in a name): of a format, a field, a variable and a member of an enum
+enum 種類:
+    :u8
+    短い = 1
+    長い = 2
+
+format サンタ:
+    長さ :u8
+    種 :種類
+    é :[長さ]u8
+    贈り物 :u8
+    fn 合計() -> u8:
+        Σ := u8(0)
+        for i in é.length:
+            Σ += é[i]
+        return Σ + 贈り物
+    合計() != 9
+
+format Inner:
+    x :u16
+
+format Outer:
+    m :u8
+    inner :Inner(input = input.subrange(m))
+    rest :[..]u8
+
+format Ranges:
+    n :u8
+    outer :Outer(input = input.subrange(n))
+    end :u32
+    far :[2]u8(input = input.subrange(2, end + 2))
+
+# an array up to the end of the input, in front of fields: the check of their bytes is made by ebmgen
+format Tail:
+    body :[..]u8
+    last :u16
+
+format TailCount:
+    count :u64
+    body :[..]u8
+    numbers :[count]u16
+    last :u8
+
+format TailRange:
+    n :u8
+    tail :Tail(input = input.subrange(n))
+
+# a run at the end: one more byte can make it a part of the fields before it
+format TailRun:
+    body :[..]u8
+    last :u16
+    zeros :[..]u8(0)
+
+# a length above the range of long
+format Huge:
+    n :u64
+    data :[n]u8
+
+format Leaf:
+    a :u16
+    b :u16
+    b != 0x900
+
+# a field read from the bytes of another one, twice
+format Middle:
+    n :u8
+    body :[n]u8
+    leaf :Leaf(input = body)
+
+format Body:
+    head :u8
+    n :u8
+    body :[n]u8
+    middle :Middle(input = body)
+
+format List:
+    n :u8
+    items :[n]Body
+
+format Rest:
+    head :u8
+    body :[..]u8
+    leaf :Leaf(input = body)
+
+format RestIn:
+    n :u8
+    rest :Rest(input = input.subrange(n))
+
+format AtRest:
+    at :u8
+    leaf :Leaf(input = input.subrange(.., at))
+
+format AtRestIn:
+    n :u8
+    at :AtRest(input = input.subrange(n))

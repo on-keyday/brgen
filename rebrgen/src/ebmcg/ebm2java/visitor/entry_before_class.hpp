@@ -186,27 +186,143 @@ namespace CODEGEN_NAMESPACE {
     // (readBytes + shift composition), so the runtime only provides the
     // byte-level primitives the lowered/bytes paths actually call.
     inline const char* java_runtime_source() {
-        return R"(public static class BgnError extends java.lang.RuntimeException {
-    public BgnError(java.lang.String msg) { super(msg); }
+        return R"JAVA(/**
+ * A failure of a decode or an encode. A program tells failures apart by {@link #kind()}; the text can change.
+ */
+public static class BgnError extends java.lang.RuntimeException {
+    public enum Kind {
+        /** not known */
+        UNSPECIFIED,
+        /** the input ends too early: with more bytes the decode can succeed */
+        SHORT_INPUT,
+        /** the input is wrong, or ends too early inside a range of a known length */
+        INVALID,
+        /** a value cannot be written */
+        VALUE,
+        /** there is no room to write to (not in Java: the output grows) */
+        SHORT_OUTPUT,
+        /** the generated code cannot do it */
+        UNSUPPORTED
+    }
+    private static final long serialVersionUID = 1;
+    private Kind kind;
+    private final java.lang.String path;
+    private int offset = -1;
+    private long needed = 0;
+    private int left = -1;
+    private boolean placed = false;
+    private boolean ofWholeInput = false;
+    public BgnError(java.lang.String msg) { this(Kind.UNSPECIFIED, "", msg); }
+    BgnError(Kind kind, java.lang.String path, java.lang.String what) {
+        super(path.isEmpty() ? what : path + ": " + what);
+        this.kind = kind;
+        this.path = path;
+    }
+    public Kind kind() { return kind; }
+    /** The field, as "Message.body", or the format or the function. "" if it is not known. */
+    public java.lang.String path() { return path; }
+    /**
+     * Of a decode: where the read that failed starts, from the first byte of the input. For a check, where the
+     * last read before it starts. -1 if it is not known, and always -1 for an encode. An int, as an input is an array.
+     */
+    public int offset() { return offset; }
+    /** Of a SHORT_INPUT: with fewer bytes more than this the decode cannot get past the field. 0 if it is not known. */
+    public long needed() { return needed; }
+    @Override public java.lang.String getMessage() {
+        return offset < 0 ? super.getMessage() : super.getMessage() + " (at offset " + offset + ")";
+    }
+    // the input ends: missing more bytes are needed where left bytes are left
+    BgnError missing(long missing, long left) {
+        this.needed = missing;
+        this.left = (int) left;
+        return this;
+    }
+    // in is the innermost input that the error passes: only it knows the place
+    BgnError in(BgnInput in) {
+        if (!placed) {
+            placed = true;
+            if (in.base >= 0) { offset = in.base + (left < 0 ? in.last : in.buf.length - left); }
+        }
+        return this;
+    }
+    // the bytes of a range of a known length are there: an end inside it is wrong data
+    BgnError inRange(BgnInput in) {
+        in(in);
+        if (kind == Kind.SHORT_INPUT && !ofWholeInput) {
+            kind = Kind.INVALID;
+            needed = 0;
+        }
+        return this;
+    }
+    // a range that is read at an offset of the whole input ends with it, also inside of another range
+    BgnError inWholeInput(BgnInput in) {
+        in(in);
+        ofWholeInput = true;
+        return this;
+    }
+    // an encode has no input that could be wrong or go on
+    BgnError inEncode() {
+        placed = true;
+        if (kind == Kind.INVALID || kind == Kind.SHORT_INPUT) {
+            kind = Kind.VALUE;
+            needed = 0;
+        }
+        return this;
+    }
 }
 public static final class BgnInput {
     public byte[] buf;
     public int offset;
-    public BgnInput(byte[] buf) { this.buf = buf; }
+    // where buf[0] is in the input of the outermost decode, or -1, and where the last read starts in buf
+    private final int base;
+    private int last;
+    public BgnInput(byte[] buf) { this(buf, 0); }
+    BgnInput(byte[] buf, int base) { this.buf = buf; this.base = base; }
     public int remaining() { return buf.length - offset; }
-    private void require(long n) {
-        if (n < 0 || n > buf.length - offset) {
-            throw new BgnError("unexpected EOF: need " + n + " bytes at offset " + offset);
+    public byte[] readBytes(long n) { return readBytes(n, ""); }
+    byte[] readBytes(long n, java.lang.String path) { return take(n, path, ""); }
+    private byte[] take(long n, java.lang.String path, java.lang.String who) {
+        last = offset;
+        int left = buf.length - offset;
+        if (n < 0) {
+            throw new BgnError(BgnError.Kind.INVALID, path, "length out of range: " + java.lang.Long.toUnsignedString(n)).in(this);
         }
-    }
-    public byte[] readBytes(long n) {
-        require(n);
-        int len = (int) n;
-        byte[] r = java.util.Arrays.copyOfRange(buf, offset, offset + len);
-        offset += len;
-        return r;
+        if (n > left) {
+            java.lang.String bytes = n + (n == 1 ? " byte" : " bytes");
+            throw new BgnError(BgnError.Kind.SHORT_INPUT, path, "input ends: " + (who.isEmpty() ? bytes + " needed, " : who + bytes + ", ") + left + " left").missing(n - left, left).in(this);
+        }
+        offset += (int) n;
+        return java.util.Arrays.copyOfRange(buf, last, offset);
     }
     public byte[] readRemaining() { return readBytes(remaining()); }
+    // the input that is the next n bytes of this one
+    BgnInput range(long n, java.lang.String path) { return new BgnInput(take(n, path, "the range needs "), at()); }
+    // where the last read starts in the input of the outermost decode, or -1
+    int at() { return base < 0 ? -1 : base + last; }
+    // the input from here on, for ranges at an offset of it
+    BgnInput whole() {
+        BgnInput r = new BgnInput(buf, base);
+        r.offset = offset;
+        return r;
+    }
+    // the input that is n bytes at the offset start of this one, which is the whole input; toEnd: all from there
+    BgnInput rangeAt(long start, long n, boolean toEnd, java.lang.String path) {
+        int size = remaining();
+        // a u64 above the range of long is negative here
+        if (start >= 0 && start <= size) {
+            last = offset + (int) start;
+            if (toEnd) { n = size - start; }
+            if (n >= 0 && n <= size - start) {
+                return new BgnInput(java.util.Arrays.copyOfRange(buf, last, last + (int) n), at());
+            }
+        }
+        else {
+            last = offset;
+        }
+        java.lang.String what = "subrange out of the input: " + (toEnd ? "all" : java.lang.Long.toUnsignedString(n)) + " bytes at offset " + java.lang.Long.toUnsignedString(start) + ", but the input has " + size;
+        if (start < 0 || (!toEnd && n < 0) || start + (toEnd ? 0 : n) < 0) { throw new BgnError(BgnError.Kind.INVALID, path, what).in(this); }
+        throw new BgnError(BgnError.Kind.SHORT_INPUT, path, what).missing(start + (toEnd ? 0 : n) - size, size - (last - offset)).inWholeInput(this);
+    }
 }
 public static final class BgnOutput {
     public byte[] buf = new byte[64];
@@ -237,7 +353,94 @@ static double[] append(double[] a, int n, double v) { if (n == a.length) { a = j
 static boolean[] append(boolean[] a, int n, boolean v) { if (n == a.length) { a = java.util.Arrays.copyOf(a, room(n)); } a[n] = v; return a; }
 static <T> T[] fillArray(T[] a, java.util.function.Supplier<T> f) { for (int i = 0; i < a.length; i++) { a[i] = f.get(); } return a; }
 static <T> T[] append(T[] a, int n, T v) { if (n == a.length) { a = java.util.Arrays.copyOf(a, room(n)); } a[n] = v; return a; }
-)";
+)JAVA";
+    }
+
+    inline std::string java_string(std::string_view text) {
+        return "\"" + futils::escape::escape_str<std::string>(std::string(text)) + "\"";
+    }
+
+    inline std::string_view java_error_kind(ebm::ErrorKind kind) {
+        switch (kind) {
+            case ebm::ErrorKind::SHORT_INPUT:
+                return "BgnError.Kind.SHORT_INPUT";
+            case ebm::ErrorKind::INVALID:
+                return "BgnError.Kind.INVALID";
+            case ebm::ErrorKind::VALUE:
+                return "BgnError.Kind.VALUE";
+            case ebm::ErrorKind::SHORT_OUTPUT:
+                return "BgnError.Kind.SHORT_OUTPUT";
+            case ebm::ErrorKind::UNSUPPORTED:
+                return "BgnError.Kind.UNSUPPORTED";
+            default:
+                return "BgnError.Kind.UNSPECIFIED";
+        }
+    }
+
+    // A failure (ADR 0074). what: an expression of Java. The place comes from BgnError.in, where the
+    // error leaves the decode.
+    inline std::string java_new_error(ebm::ErrorKind kind, std::string_view path, std::string_view what) {
+        return std::format("new BgnError({}, {}, {})", java_error_kind(kind), java_string(path), what);
+    }
+
+    // The path of the error of a range: that of the first read or write in it
+    expected<std::string> java_range_path(auto&& ctx, const ebm::SubByteRange& range) {
+        std::vector<ebm::StatementRef> pending{range.io_statement};
+        while (!pending.empty()) {
+            const auto ref = pending.back();
+            pending.pop_back();
+            MAYBE(stmt, ctx.get(ref));
+            if (stmt.body.read_data() || stmt.body.write_data()) {
+                return io_error_path(ctx, ref);
+            }
+            if (auto block = stmt.body.block()) {
+                pending.insert(pending.end(), block->container.rbegin(), block->container.rend());
+            }
+        }
+        return std::string();
+    }
+
+    // The field whose bytes `input = data` reads, nil if they are not those of a field
+    ebm::StatementRef java_range_source(auto&& ctx, const ebm::SubByteRange& range) {
+        auto bytes = range.expression();
+        if (!bytes || range.stream_type != ebm::StreamType::INPUT) {
+            return {};
+        }
+        auto id = ctx.template get_field<"member.body.id">(*bytes);
+        return id ? from_weak(*id) : ebm::StatementRef{};
+    }
+
+    // The variable with the place of the bytes of a field in the input
+    inline std::string java_place_name(ebm::StatementRef field) {
+        return std::format("_at{}", get_id(field));
+    }
+
+    // Whether another field is read from the bytes of this one
+    bool java_is_range_source(auto&& ctx, ebm::StatementRef field) {
+        auto& sources = ctx.config().range_sources;
+        if (!sources) {
+            sources.emplace();
+            for (auto& stmt : ctx.module().module().statements) {
+                if (auto range = stmt.body.sub_byte_range()) {
+                    if (auto source = java_range_source(ctx, *range); !is_nil(source)) {
+                        sources->insert(get_id(source));
+                    }
+                }
+            }
+        }
+        return !is_nil(field) && sources->contains(get_id(field));
+    }
+
+    // The place of the error and what it means for the one outside
+    inline void java_write_guarded(CodeWriter& w, const CodeWriter& inner, std::string_view io, std::string_view method) {
+        w.writeln("try {");
+        {
+            auto scope = w.indent_scope();
+            w.write(inner);
+        }
+        w.writeln("} catch (BgnError _e) {");
+        w.indent_writeln("throw _e.", method, "(", io, ");");
+        w.writeln("}");
     }
 
     // java.io.InputStream/OutputStream convenience overloads. The core codec
@@ -522,10 +725,40 @@ DEFINE_VISITOR(entry_before) {
     };
     config.error_report_visitor = [](Context_Statement_ERROR_REPORT& rctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
-        MAYBE(lit_text, error_text(rctx, rctx.error_report));  // ADR 0074: <path>: <what>
-        auto text = futils::escape::escape_str<std::string>(lit_text);
+        // ADR 0074: <path>: <what>, which the constructor puts together
+        MAYBE(text, error_text(rctx, rctx.error_report));
+        MAYBE(path, error_path(rctx, from_weak(rctx.error_report.related_field)));
+        if (!path.empty()) {
+            text = text.substr(path.size() + 2);
+        }
+        auto error = java_new_error(rctx.error_report.kind, path, java_string(text));
+        // a SHORT_INPUT can say how many bytes are missing and how many are left
+        if (const auto& arguments = rctx.error_report.arguments.container; rctx.error_report.kind == ebm::ErrorKind::SHORT_INPUT && !arguments.empty()) {
+            if (arguments.size() != 2) {
+                return unexpect_error("ebm2java: a report of SHORT_INPUT has {} arguments, not the missing and the left bytes", arguments.size());
+            }
+            MAYBE(missing, rctx.visit(arguments[0]));
+            MAYBE(left, rctx.visit(arguments[1]));
+            error += std::format(".missing({}, {})", missing.to_string(), left.to_string());
+        }
+        return CODELINE("throw ", error, ";");
+    };
+    config.function_body_prologue = [](Context_Statement_FUNCTION_DECL& fctx) -> expected<Result> {
+        fctx.config().known_places.clear();
+        return Result{};
+    };
+    config.function_body_wrapper = [](Context_Statement_FUNCTION_DECL& fctx, Result body) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        const bool decode = fctx.func_decl.kind == ebm::FunctionKind::DECODE;
+        if ((!decode && fctx.func_decl.kind != ebm::FunctionKind::ENCODE) || fctx.func_decl.params.container.empty()) {
+            return body;
+        }
         CodeWriter w;
-        w.writeln("throw new BgnError(\"", text, "\");");
+        for (auto& place : fctx.config().known_places) {
+            w.writeln("int ", place, " = -1;");
+        }
+        fctx.config().known_places.clear();
+        java_write_guarded(w, body.to_writer(), decode ? std::string(fctx.identifier(fctx.func_decl.params.container[0])) : "", decode ? "in" : "inEncode");
         return w;
     };
 
@@ -1020,10 +1253,10 @@ DEFINE_VISITOR(entry_before) {
 
     config.length_mismatch_wrapper = [](Context_Statement_LENGTH_CHECK& lctx, Result target, Result expected_len, std::string layer_str) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
-        auto escaped = futils::escape::escape_str<std::string>(layer_str);
+        MAYBE(path, error_path(lctx, from_weak(lctx.length_check.related_field)));
         CodeWriter w;
         w.writeln("if ((long) (", target.to_writer(), ") != (long) (", expected_len.to_writer(), ")) {");
-        w.indent_writeln("throw new BgnError(\"size mismatch when writing field ", escaped, ": expected \" + (", expected_len.to_writer(), ") + \" got \" + (", target.to_writer(), "));");
+        w.indent_writeln("throw ", java_new_error(ebm::ErrorKind::VALUE, path, CODE("(", target.to_writer(), ") + \" elements, but the length is \" + (", expected_len.to_writer(), ")").to_string()), ";");
         w.writeln("}");
         return w;
     };
@@ -1034,8 +1267,7 @@ DEFINE_VISITOR(entry_before) {
     config.whole_input_init_wrapper = [](Context_Statement_ASSIGNMENT& actx, Result runtime_state, std::string io_) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         CodeWriter w;
-        w.writeln(runtime_state.to_writer(), ".whole_input = new BgnInput(", io_, ".buf);");
-        w.writeln(runtime_state.to_writer(), ".whole_input.offset = ", io_, ".offset;");
+        w.writeln(runtime_state.to_writer(), ".whole_input = ", io_, ".whole();");
         return w;
     };
     config.sub_byte_range_at_offset_wrapper = [](Context_Statement_SUB_BYTE_RANGE& sctx, std::string io_, Result offset, std::optional<Result> length, Result inner) -> expected<Result> {
@@ -1044,18 +1276,12 @@ DEFINE_VISITOR(entry_before) {
         w.writeln("{");
         {
             auto s = w.indent_scope();
-            w.writeln("BgnInput _whole = runtime_state.whole_input;");
-            // a u64 above the range of long is negative here
+            MAYBE(path, java_range_path(sctx, sctx.sub_byte_range));
             w.writeln("long _sub_offset = (long) (", offset.to_writer(), ");");
-            w.writeln("long _sub_len = ", length ? CODE("(long) (", length->to_writer(), ")") : CODE("_whole.remaining() - _sub_offset"), ";");
-            w.writeln("if (_sub_offset < 0 || _sub_offset > _whole.remaining() || _sub_len < 0 || _sub_len > _whole.remaining() - _sub_offset) {");
-            w.indent_writeln("throw new BgnError(\"subrange out of the input: \" + _sub_len + \" bytes at offset \" + _sub_offset + \", but the input has \" + _whole.remaining());");
-            w.writeln("}");
-            w.writeln("int _sub_start = _whole.offset + (int) _sub_offset;");
-            w.writeln("BgnInput ", io_, " = new BgnInput(java.util.Arrays.copyOfRange(_whole.buf, _sub_start, _sub_start + (int) _sub_len));");
+            w.writeln("BgnInput ", io_, " = runtime_state.whole_input.rangeAt(_sub_offset, ", length ? CODE("(long) (", length->to_writer(), "), false") : CODE("0, true"), ", ", java_string(path), ");");
             w.writeln("long _rs_start = runtime_state.offset;");
             w.writeln("runtime_state.offset = _sub_offset;");
-            w.write(inner.to_writer());
+            java_write_guarded(w, inner.to_writer(), io_, range_end(sctx, sctx.sub_byte_range) == RangeEnd::fixed ? "inRange" : "inWholeInput");
             w.writeln("runtime_state.offset = _rs_start;");
         }
         w.writeln("}");
@@ -1067,13 +1293,14 @@ DEFINE_VISITOR(entry_before) {
         w.writeln("{");
         {
             auto s = w.indent_scope();
+            MAYBE(path, java_range_path(sctx, sctx.sub_byte_range));
             w.writeln("long _sub_len = (long) (", length_str.to_writer(), ");");
             if (sctx.sub_byte_range.stream_type == ebm::StreamType::INPUT) {
-                w.writeln("BgnInput ", io_, " = new BgnInput(", parent_io_, ".readBytes(_sub_len));");
+                w.writeln("BgnInput ", io_, " = ", parent_io_, ".range(_sub_len, ", java_string(path), ");");
                 if (track_offset) {
                     w.writeln("long _rs_start = runtime_state.offset;");
                 }
-                w.write(inner.to_writer());
+                java_write_guarded(w, inner.to_writer(), io_, "inRange");
                 if (track_offset) {
                     w.writeln("runtime_state.offset = _rs_start + _sub_len;");
                 }
@@ -1085,7 +1312,7 @@ DEFINE_VISITOR(entry_before) {
                 }
                 w.write(inner.to_writer());
                 w.writeln("if (", io_, ".offset != _sub_len) {");
-                w.indent_writeln("throw new BgnError(\"sub-range size mismatch: expected \" + _sub_len + \" got \" + ", io_, ".offset);");
+                w.indent_writeln("throw ", java_new_error(ebm::ErrorKind::VALUE, path, "\"subrange length mismatch: expected \" + _sub_len + \", got \" + " + io_ + ".offset"), ";");
                 w.writeln("}");
                 w.writeln(parent_io_, ".writeBytes(", io_, ".buf, ", io_, ".offset);");
                 if (track_offset) {
@@ -1105,8 +1332,12 @@ DEFINE_VISITOR(entry_before) {
         {
             auto s = w.indent_scope();
             if (sctx.sub_byte_range.stream_type == ebm::StreamType::INPUT) {
-                w.writeln("BgnInput ", io_, " = new BgnInput(", bytes.to_writer(), ");");
-                w.write(inner.to_writer());
+                // the place of the bytes is known if this function has read them from its input
+                const auto source = java_range_source(sctx, sctx.sub_byte_range);
+                const auto place = java_place_name(source);
+                const bool known = !is_nil(source) && std::ranges::count(sctx.config().known_places, place) != 0;
+                w.writeln("BgnInput ", io_, " = new BgnInput(", bytes.to_writer(), ", ", known ? place : "-1", ");");
+                java_write_guarded(w, inner.to_writer(), io_, range_end(sctx, sctx.sub_byte_range) == RangeEnd::fixed ? "inRange" : "in");
             }
             else {
                 w.writeln("BgnOutput ", io_, " = new BgnOutput();");
@@ -1136,16 +1367,29 @@ DEFINE_VISITOR(entry_before) {
             return pass;
         }
         const bool track_offset = !rctx.read_data.attribute.is_peek();
+        MAYBE(path, io_error_path(rctx, from_weak(rctx.read_data.field)));
         CodeWriter w;
+        auto keep_place = [&] {
+            const auto field = from_weak(rctx.read_data.field);
+            if (java_is_range_source(rctx, field)) {
+                auto place = java_place_name(field);
+                w.writeln(place, " = ", io_, ".at();");
+                if (auto& places = rctx.config().known_places; std::ranges::count(places, place) == 0) {
+                    places.push_back(std::move(place));
+                }
+            }
+        };
         if (auto dyn = rctx.read_data.size.ref(); dyn && rctx.is(ebm::ExpressionKind::GET_REMAINING_BYTES, *dyn)) {
             w.writeln(target.to_writer(), " = ", io_, ".readRemaining();");
+            keep_place();
             if (track_offset) {
                 ebmcodegen::util::append_runtime_offset(rctx, rctx.read_data.io_ref, w, CODE(target.to_writer(), ".length"));
             }
             return w;
         }
         MAYBE(size_str, get_size_str(rctx, rctx.read_data.size));
-        w.writeln(target.to_writer(), " = ", io_, ".readBytes((long) (", size_str, "));");
+        w.writeln(target.to_writer(), " = ", io_, ".readBytes((long) (", size_str, "), ", java_string(path), ");");
+        keep_place();
         if (track_offset) {
             ebmcodegen::util::append_runtime_offset(rctx, rctx.read_data.io_ref, w, CODE("(long) (", size_str, ")"));
         }
@@ -1253,7 +1497,13 @@ DEFINE_VISITOR(entry_before) {
         {
             auto scope = w.indent_scope();
             if (ictx.init_check.init_check_type == ebm::InitCheckType::union_init_encode) {
-                w.writeln("throw new BgnError(\"union not initialized for encoding\");");
+                // the path is the format: the holder of a union has no name of the .bgn
+                std::string path;
+                if (auto holder = ictx.template get_field<"member.body.id.field_decl">(ictx.init_check.target_field)) {
+                    MAYBE(format_path, error_path(ictx, from_weak(holder->parent_struct)));
+                    path = std::move(format_path);
+                }
+                w.writeln("throw ", java_new_error(ebm::ErrorKind::VALUE, path, java_string("the union holds another case than its condition chooses")), ";");
             }
             else if (ictx.init_check.init_check_type == ebm::InitCheckType::union_get) {
                 MAYBE(func_decl, ictx.get_field<"id.func_decl">(ictx.init_check.related_function));
