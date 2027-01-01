@@ -51,13 +51,7 @@ namespace CODEGEN_NAMESPACE {
     // A failure (ADR 0074). what: an expression of Kotlin. The place comes from BgnException.inInput, where
     // the error leaves the decode.
     inline std::string kotlin_new_error(ebm::ErrorKind kind, std::string_view path, std::string_view what) {
-        const char* name = kind == ebm::ErrorKind::SHORT_INPUT    ? "SHORT_INPUT"
-                           : kind == ebm::ErrorKind::INVALID      ? "INVALID"
-                           : kind == ebm::ErrorKind::VALUE        ? "VALUE"
-                           : kind == ebm::ErrorKind::SHORT_OUTPUT ? "SHORT_OUTPUT"
-                           : kind == ebm::ErrorKind::UNSUPPORTED  ? "UNSUPPORTED"
-                                                                  : "UNSPECIFIED";
-        return std::format("BgnException(BgnException.Kind.{}, {}, {})", name, kotlin_text_literal(path), what);
+        return std::format("BgnException(BgnException.Kind.{}, {}, {})", error_kind_name(kind), kotlin_text_literal(path), what);
     }
 
     // inner, and what an error in it means for the one outside: `how` is a call of BgnException

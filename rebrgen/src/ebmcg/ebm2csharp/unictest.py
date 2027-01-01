@@ -40,6 +40,8 @@ def main():
         dst.write(src.read())
 
     driver_src = f"""public class Program {{
+    // the kind is not in the text of a BgnError
+    static string Kind(System.Exception e) {{ return e is BgnGenerated.BgnError b ? b.Kind + ": " : ""; }}
     public static int Main(string[] args) {{
         byte[] input = System.IO.File.ReadAllBytes(args[0]);
         BgnGenerated.{TEST_TARGET_FORMAT} obj = new BgnGenerated.{TEST_TARGET_FORMAT}();
@@ -49,14 +51,14 @@ def main():
         try {{
             obj.decode(new System.IO.MemoryStream(input));
         }} catch (System.Exception e) {{
-            System.Console.Error.WriteLine("Decode error: " + e);
+            System.Console.Error.WriteLine("Decode error: " + Kind(e) + e);
             return 10;
         }}
         System.IO.MemoryStream outMs = new System.IO.MemoryStream();
         try {{
             obj.encode(outMs);
         }} catch (System.Exception e) {{
-            System.Console.Error.WriteLine("Encode error: " + e);
+            System.Console.Error.WriteLine("Encode error: " + Kind(e) + e);
             return 20;
         }}
         System.IO.File.WriteAllBytes(args[1], outMs.ToArray());

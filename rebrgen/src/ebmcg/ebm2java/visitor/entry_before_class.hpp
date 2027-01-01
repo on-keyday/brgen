@@ -360,27 +360,10 @@ static <T> T[] append(T[] a, int n, T v) { if (n == a.length) { a = java.util.Ar
         return "\"" + futils::escape::escape_str<std::string>(std::string(text)) + "\"";
     }
 
-    inline std::string_view java_error_kind(ebm::ErrorKind kind) {
-        switch (kind) {
-            case ebm::ErrorKind::SHORT_INPUT:
-                return "BgnError.Kind.SHORT_INPUT";
-            case ebm::ErrorKind::INVALID:
-                return "BgnError.Kind.INVALID";
-            case ebm::ErrorKind::VALUE:
-                return "BgnError.Kind.VALUE";
-            case ebm::ErrorKind::SHORT_OUTPUT:
-                return "BgnError.Kind.SHORT_OUTPUT";
-            case ebm::ErrorKind::UNSUPPORTED:
-                return "BgnError.Kind.UNSUPPORTED";
-            default:
-                return "BgnError.Kind.UNSPECIFIED";
-        }
-    }
-
     // A failure (ADR 0074). what: an expression of Java. The place comes from BgnError.in, where the
     // error leaves the decode.
     inline std::string java_new_error(ebm::ErrorKind kind, std::string_view path, std::string_view what) {
-        return std::format("new BgnError({}, {}, {})", java_error_kind(kind), java_string(path), what);
+        return std::format("new BgnError(BgnError.Kind.{}, {}, {})", error_kind_name(kind), java_string(path), what);
     }
 
     // The place of the error and what it means for the one outside

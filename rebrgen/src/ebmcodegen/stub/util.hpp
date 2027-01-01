@@ -984,6 +984,24 @@ namespace ebmcodegen::util {
         return RangeEnd::fixed;
     }
 
+    // The name of a kind, for the languages that write it as the EBM does
+    constexpr std::string_view error_kind_name(ebm::ErrorKind kind) {
+        switch (kind) {
+            case ebm::ErrorKind::SHORT_INPUT:
+                return "SHORT_INPUT";
+            case ebm::ErrorKind::INVALID:
+                return "INVALID";
+            case ebm::ErrorKind::VALUE:
+                return "VALUE";
+            case ebm::ErrorKind::SHORT_OUTPUT:
+                return "SHORT_OUTPUT";
+            case ebm::ErrorKind::UNSUPPORTED:
+                return "UNSUPPORTED";
+            default:
+                return "UNSPECIFIED";
+        }
+    }
+
     // The path of an error of a range: that of the first read or write in it
     ebmgen::expected<std::string> range_error_path(auto&& ctx, const ebm::SubByteRange& range) {
         std::vector<ebm::StatementRef> pending{range.io_statement};

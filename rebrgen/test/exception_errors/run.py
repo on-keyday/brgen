@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """Checks the kind, the offset, the missing bytes and the text of the errors of the languages that throw
-one exception for all of them (ADR 0074): Java and Kotlin. They say the same for the same input.
+one exception for all of them (ADR 0074): Java, Kotlin, Scala and C#. They say the same for the same input.
 
 The formats are those of elixir_errors, and some with fields that are read from the bytes of another
 field.
 
 Usage (from rebrgen/, after the tools are built into tool/; the compilers are in PATH):
 
-    python test/exception_errors/run.py [-l java,kotlin] [--keep]
+    python test/exception_errors/run.py [-l java,kotlin,scala,csharp] [--keep]
 """
 
 import argparse
@@ -127,7 +127,70 @@ fun main() {{
     return ["java", "-Dstdout.encoding=UTF-8", "-cp", "main.jar", "MainKt"]
 
 
-LANGUAGES = {"java": java, "kotlin": kotlin}
+def scala(work: pl.Path, generate) -> list:
+    for name in SOURCES:
+        generate("ebm2scala", name, work / f"{name}.scala", "--object-name", name)
+    calls = [f'show {{ new {format}().decode(new {format.split(".")[0]}.BgnInput(hex("{data}"))) }}' for format, data in DECODE_INPUTS]
+    for format, values, *_ in ENCODE:
+        sets = " ".join(f"x.{field} = {value};" if isinstance(value, int) else f"x.{field} = new Array[Byte]({value[0]});" for field, value in values.items())
+        calls.append(f"show {{ val x = new {format}(); {sets} x.encode(new {format.split('.')[0]}.BgnOutput()) }}")
+    catches = "".join(f"\n      case e: {name}.BgnError => same(e.getMessage, e.path); s\"${{e.kind}} ${{e.offset}} ${{e.needed}} ${{e.getMessage}}\"" for name in SOURCES)
+    (work / "Main.scala").write_text(f"""object Main {{
+  def hex(s: String): Array[Byte] = java.util.HexFormat.of().parseHex(s)
+  def same(message: String, path: String): Unit = if (!message.startsWith(path + ": ")) throw new AssertionError(path + " is not the start of " + message)
+  def show(f: => Unit): Unit = {{
+    val r = try {{ f; "OK -1 0 " }} catch {{{catches}
+    }}
+    println("CASE " + r)
+  }}
+  def main(args: Array[String]): Unit = {{
+    {(chr(10) + "    ").join(calls)}
+  }}
+}}
+""", encoding="utf-8")
+    command = [os.environ.get("SCALA_CLI", "scala-cli"), "--power", "run", "--server=false", ".", "--main-class", "Main", "--command", "--"]
+    made = sp.run(command, check=True, cwd=work, stdout=sp.PIPE, text=True, encoding="utf-8", env={**os.environ, "LC_ALL": "C.UTF-8"})
+    java, *rest = made.stdout.splitlines()
+    return [java, "-Dstdout.encoding=UTF-8", *rest]
+
+
+def csharp(work: pl.Path, generate) -> list:
+    for name in SOURCES:
+        generate("ebm2csharp", name, work / f"{name}.cs", "--class-name", name)
+    calls = [f'Show(() => new {format}().decode(new {format.split(".")[0]}.BgnInput(System.Convert.FromHexString("{data}"))));' for format, data in DECODE_INPUTS]
+    for format, values, *_ in ENCODE:
+        sets = " ".join(f"x.{field} = {value};" if isinstance(value, int) else f"x.{field} = new byte[{value[0]}];" for field, value in values.items())
+        calls.append(f'Show(() => {{ var x = new {format}(); {sets} x.encode(new {format.split(".")[0]}.BgnOutput()); }});')
+    catches = "".join(f" catch ({name}.BgnError e) {{ r = e.Kind + \" \" + e.Offset + \" \" + e.Needed + \" \" + e.Message; Same(e.Message, e.Path); }}" for name in SOURCES)
+    (work / "Program.cs").write_text(f"""public static class Program {{
+    static void Same(string message, string path) {{ if (!message.StartsWith(path + ": ", System.StringComparison.Ordinal)) {{ throw new System.Exception(path + " is not the start of " + message); }} }}
+    static void Show(System.Action f) {{
+        string r = "OK -1 0 ";
+        try {{ f(); }}{catches}
+        System.Console.WriteLine("CASE " + r);
+    }}
+    public static void Main() {{
+        System.Console.OutputEncoding = new System.Text.UTF8Encoding(false);
+        {(chr(10) + "        ").join(calls)}
+    }}
+}}
+""", encoding="utf-8")
+    (work / "errors.csproj").write_text("""<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <RollForward>LatestMajor</RollForward>
+    <Nullable>disable</Nullable>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+</Project>
+""")
+    env = {**os.environ, "DOTNET_CLI_TELEMETRY_OPTOUT": "1", "DOTNET_NOLOGO": "1", "DOTNET_CLI_UI_LANGUAGE": "en"}
+    sp.run(["dotnet", "build", "-nologo", "-v", "quiet", "-clp:ErrorsOnly;NoSummary"], check=True, cwd=work, env=env)
+    return ["dotnet", "bin/Debug/net8.0/errors.dll"]
+
+
+LANGUAGES = {"java": java, "kotlin": kotlin, "scala": scala, "csharp": csharp}
 DECODE_INPUTS = [(format, data.replace(" ", "")) for format, data, *_ in DECODE]
 # what a language says besides the cases above
 MORE = {"kotlin": [("Dns.PureLabel at 2", "SHORT_INPUT 3 4 PureLabel.data: input ends: 5 bytes needed, 1 left (at offset 3)")]}

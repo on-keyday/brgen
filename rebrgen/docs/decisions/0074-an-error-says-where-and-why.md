@@ -161,6 +161,8 @@ EBM に足す物:
   - Java: `BgnError` に `kind()`、`path()`、`offset()`、`needed()`。offset は一番外の入力の先頭から数える。`input = data` の中も、
     data を読んだ位置から数える。検査の失敗では、その前の最後の読み取りの始まり。encode では -1 (分からない)。文の最後に
     `(at offset N)` を付ける。種類と位置は、範囲の境目と decode / encode の出口の `catch` で決める。
+  - Kotlin (`BgnException` の `kind`、`path`、`offset`、`needed`)、Scala (`BgnError` の同じ名前、種類は `BgnErrorKind`)、C# (`Kind`、`Path`、
+    `Offset`、`Needed`、種類は `BgnErrorKind`): Java と同じ。同じ入力に同じ種類・位置・文を返す (`test/exception_errors`)。
 - Python と Ruby: 今「足りない」は `EOFError`、他は `Exception` / `RuntimeError`。この分け方は残し、文を変える。
 - C と LLVM: 下で分ける。
 
@@ -253,7 +255,7 @@ EBM に足す物:
 | go | 範囲の中を関数で囲み、境目で `BgnInvalidIfShort` を呼ぶ (上の「Go の形」) | `BgnKind()` が `invalid` |
 | elixir | 範囲の中を fn で囲み (`Runtime.within`)、境目で種類を変える。入力全体の終わりでの不足は内部の種類 `:end_of_input` にし、外の範囲は変えず、公開の `decode` が `:short_input` にする。`off` が入力の終わりより先の `subrange(.., off)` も「足りない」 | `kind` が `:invalid` |
 | wuffs | 読む前に範囲の残りを見る。範囲の外の byte を待って中断しない | `#validation failed` |
-| java | 範囲の中を `try` で受け、境目で種類を変える。通常の道では何もしない | `BgnError.Kind.INVALID` |
+| java、kotlin、scala、csharp | 範囲の中を `try` で受け、境目で種類を変える。通常の道では何もしない | `BgnError.Kind.INVALID` (kotlin は `BgnException.Kind.INVALID`、scala と csharp は `BgnErrorKind.INVALID`) |
 
 試験は `test/range_short` (どちらの種類になるか) と `failing_reader.py` (読み手の失敗)。
 

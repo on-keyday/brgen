@@ -25,6 +25,14 @@ def find_scala_cli() -> str:
 
 
 
+# The kind of an error is not in its text: it is printed in front
+KIND = """  def kind(e: Throwable): String = e match {
+    case b: BgnGenerated.BgnError => s"${b.kind}: "
+    case _ => ""
+  }
+"""
+
+
 # The main of the test program of a format, as the body of a method
 def driver_body(format_class: str) -> str:
     return f"""    val input = java.nio.file.Files.readAllBytes(java.nio.file.Paths.get(args(0)));
@@ -33,7 +41,7 @@ def driver_body(format_class: str) -> str:
       obj.decode(new BgnGenerated.BgnInput(input));
     }} catch {{
       case e: Throwable => {{
-        System.err.println("Decode error: " + e);
+        System.err.println("Decode error: " + kind(e) + e);
         e.printStackTrace();
         sys.exit(10);
       }}
@@ -43,7 +51,7 @@ def driver_body(format_class: str) -> str:
       obj.encode(out);
     }} catch {{
       case e: Throwable => {{
-        System.err.println("Encode error: " + e);
+        System.err.println("Encode error: " + kind(e) + e);
         e.printStackTrace();
         sys.exit(20);
       }}
@@ -54,12 +62,12 @@ def driver_body(format_class: str) -> str:
 
 
 def driver(format_class: str) -> str:
-    return "object Main {\n  def main(args: Array[String]): Unit = {\n" + driver_body(format_class) + "  }\n}\n"
+    return "object Main {\n" + KIND + "  def main(args: Array[String]): Unit = {\n" + driver_body(format_class) + "  }\n}\n"
 
 
 # One test program for all the formats of the source: the third argument names the format
 def driver_all(names: list[tuple[str, str]]) -> str:
-    code = "object Main {\n"
+    code = "object Main {\n" + KIND
     for i, (_, format_class) in enumerate(names):
         code += f"  def bgnTest{i}(args: Array[String]): Unit = {{\n" + driver_body(format_class) + "  }\n"
     code += "  def main(args: Array[String]): Unit = {\n    args(2) match {\n"
