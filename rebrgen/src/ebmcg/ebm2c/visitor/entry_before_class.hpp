@@ -37,8 +37,9 @@ DEFINE_VISITOR(entry_before) {
         if (auto comp = ebmcodegen::util::int_range_composite(lctx, target); comp && !ebm2c::is_wide_composite(lctx, *comp)) {
             return IntRangeStorage::exact;
         }
-        if (target.is_enum && target.bits != 64) {
-            // a C enum is an int whatever its base type; the check reads it widened to 64 bits
+        if (target.is_enum && target.bits != 64 && target.bits != 32) {
+            // a C enum is an int whatever its base type; the check reads it widened to 64 bits. One of
+            // 32 bits holds no more than its base type: the check would always pass (-Wtype-limits of GCC)
             return target.is_signed ? IntRangeStorage::other : IntRangeStorage::wider_unsigned;
         }
         return ebmcodegen::util::int_range_storage_in_power_of_two(target);
