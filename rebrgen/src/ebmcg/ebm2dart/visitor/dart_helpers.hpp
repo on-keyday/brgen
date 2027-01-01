@@ -302,4 +302,48 @@ namespace CODEGEN_NAMESPACE {
         return std::optional<DartScalarIO>(DartScalarIO{std::string(io->method()), io->bytes, io->order("true", "false", "Bgn.le()")});
     }
 
+    // The kind of an error, a value of BgnErrorKind
+    inline std::string_view dart_error_kind(ebm::ErrorKind kind) {
+        switch (kind) {
+            case ebm::ErrorKind::SHORT_INPUT:
+                return "BgnErrorKind.shortInput";
+            case ebm::ErrorKind::INVALID:
+                return "BgnErrorKind.invalid";
+            case ebm::ErrorKind::VALUE:
+                return "BgnErrorKind.value";
+            case ebm::ErrorKind::SHORT_OUTPUT:
+                return "BgnErrorKind.shortOutput";
+            case ebm::ErrorKind::UNSUPPORTED:
+                return "BgnErrorKind.unsupported";
+            default:
+                return "BgnErrorKind.unspecified";
+        }
+    }
+
+    // A failure (ADR 0074). what: an expression of Dart. The place comes from placedIn(), where the
+    // error leaves the decode.
+    inline std::string dart_new_error(ebm::ErrorKind kind, std::string_view path, std::string_view what) {
+        return std::format("BgnException.of({}, {}, {})", dart_error_kind(kind), dart_string_literal(path), what);
+    }
+
+    // The variable of Dart with the place of the bytes of a field in the input (util::RangeSourcePlaces)
+    inline std::string dart_place_variable(std::string_view variable) {
+        return std::format("bgn{}", variable);
+    }
+
+    // The place of an error (BgnException only: another error, of a fn of the user, passes as it
+    // is) and what it means for the one outside. call: placedIn, inRange, inWholeInput or inEncode,
+    // with its arguments
+    inline void dart_write_guarded(CodeWriter& w, const CodeWriter& inner, std::string_view call) {
+        w.writeln("try {");
+        {
+            auto scope = w.indent_scope();
+            w.write(inner);
+        }
+        w.writeln("} on BgnException catch (bgn_e) {");
+        w.indent_writeln("bgn_e.", call, ";");
+        w.indent_writeln("rethrow;");
+        w.writeln("}");
+    }
+
 }  // namespace CODEGEN_NAMESPACE

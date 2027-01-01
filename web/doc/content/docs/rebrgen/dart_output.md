@@ -1,0 +1,69 @@
+---
+title: "Dart の出力を使う"
+weight: 15
+---
+
+# Dart の出力 (ebm2dart) を使う
+
+`ebm2dart` が書く Dart の code の、失敗の扱いをまとめる (ADR 0074)。Dart 3.14 で確かめている。
+Dart 3.3 以降で動き、64 bit の int が要る (Dart VM、native、dart2wasm。dart2js では `UnsupportedError`)。
+
+## 生成
+
+```sh
+ebmgen -i frame.bgn -o frame.ebm
+ebm2dart -i frame.ebm -o frame.dart
+# 1 つ目を import する 2 つ目からは runtime (BgnException, BgnReader, BgnWriter, Bgn) を書かない
+ebm2dart -i other.ebm --no-runtime -o other.dart
+```
+
+format は class になり、`decode()` と `encode()` を持つ。
+
+```dart
+final (m, next) = Message.decode(bytes);       // next: 読み終えた位置
+final (second, _) = Message.decode(bytes, next); // 続きから
+final out = m.encode();
+```
+
+## エラー
+
+生成した code が投げる失敗は `BgnException` (`Exception` を implements する) で、次の物を持つ。
+利用者の `.bgn` の fn の中で投げられた、`BgnException` でない error は、型を変えずにそのまま出る。
+
+| member | 意味 |
+|---|---|
+| `kind` | 失敗の種類 (`BgnErrorKind`、下の表) |
+| `message` | `"Message.body: input ends: 5 bytes needed, 1 left (at offset 3)"` のような文。人が読む物で、版で変わりうる。`toString()` は `'BgnException: ' + message` |
+| `path` | 失敗した所の .bgn の名前。`"Message.body"`。format や fn の名前だけの事も、空の事もある |
+| `offset` | 失敗した読みが始まる位置 (入力の先頭からの byte 数。`decode()` に offset を渡しても先頭から。範囲の中でも、`input = data` の中でも)。値の検査の失敗では、その前の最後の読みの始まり。分からない時と encode では `-1` |
+| `needed` | `shortInput` の時、少なくともあと何 byte 要るか。分からない時は `0` |
+
+program で分けるのは `kind` でする。
+
+| `kind` | 意味 |
+|---|---|
+| `BgnErrorKind.shortInput` | 入力が終わった。続きが届けば decode できるかもしれない |
+| `BgnErrorKind.invalid` | 入力が誤り。続きを足しても直らない。長さの決まった範囲 (`input.subrange(n)`) の中で足りない時もこれ |
+| `BgnErrorKind.value` | encode できない値 (検査に合わない、bit に入らない、union が条件と別の case を持つ) |
+| `BgnErrorKind.shortOutput` | 書く先が足りない。Dart では出ない (`BgnWriter` は伸びる。他の言語と揃えるための名前) |
+| `BgnErrorKind.unsupported` | 生成した code ができない事 |
+| `BgnErrorKind.unspecified` | 分からない (`BgnException('...')` で作った物、添字の外れなど runtime の helper の失敗) |
+
+```dart
+try {
+  final (m, _) = Message.decode(buffer);
+  handle(m);
+} on BgnException catch (e) {
+  if (e.kind == BgnErrorKind.shortInput) {
+    // 続きを待つ。e.needed byte より少なく足しても、その field は越えられない
+  } else {
+    print('bad message: ${e.kind.name} at ${e.offset}: ${e.message}');
+  }
+}
+```
+
+今までの `on BgnException catch (e)` と `e.message`、`BgnException('...')` はそのまま使える。
+`missing()`、`placedIn()`、`inRange()`、`inWholeInput()`、`inEncode()`、`BgnException.of()`、
+`BgnReader.sub()` などは生成した code のための物で、2 つ目の file から呼べるように public にしてある。
+
+Dart の名前は ASCII だけなので、ASCII でない名前を持つ `.bgn` (`format サンタ:` など) は、今はまだ Dart にできない。

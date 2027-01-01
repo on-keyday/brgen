@@ -114,6 +114,7 @@ KINDS = {
     "ebm2nim": (r"^(Decode error: )?bekShortInput: ", r"^(Decode error: )?bekInvalid: "),
     "ebm2d": (r"^(Decode error: )?shortInput: ", r"^(Decode error: )?invalid: "),
     "ebm2php": (r"^(Decode error: )?short_input: ", r"^(Decode error: )?invalid: "),
+    "ebm2dart": (r"^(Decode error: )?shortInput: ", r"^(Decode error: )?invalid: "),
 }
 NOT_SUPPORTED = {"ebm2wuffs": ("from_bytes.bgn", "at_offset.bgn")}
 RUNNERS = [
@@ -121,7 +122,7 @@ RUNNERS = [
     "ebm2wuffs:default", "ebm2wuffs:chunked",
     "ebm2rust:std-io", "ebm2rust:zero-copy", "ebm2rust:async", "ebm2rust:async-zero-copy",
     "ebm2rattle", "ebm2go:std-io", "ebm2go:slice-io", "ebm2go:append-io", "ebm2go:bit-stream",
-    "ebm2nim:default", "ebm2nim:danger", "ebm2d:default", "ebm2d:release", "ebm2php",
+    "ebm2nim:default", "ebm2nim:danger", "ebm2d:default", "ebm2d:release", "ebm2php", "ebm2dart",
 ]
 
 

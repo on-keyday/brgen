@@ -189,6 +189,7 @@ jobs:
               ocaml_doc/run.py
               nim_doc/run.py
               swift_errors/run.py
+              dart_errors/run.py
               d_doc/run.py
               php_errors/run.py
           # decode and encode of 1 MiB, compared with 16 KiB
@@ -234,9 +235,9 @@ jobs:
             tests: |
               range_short/run.py -j 4 -l ebm2kotlin,ebm2scala,ebm2csharp,ebm2php
           - name: range_short-6
-            deps: ebm2d
+            deps: ebm2d ebm2dart
             tests: |
-              range_short/run.py -j 4 -l ebm2d:default,ebm2d:release
+              range_short/run.py -j 4 -l ebm2d:default,ebm2d:release,ebm2dart
           - name: range_short-4
             # ebm2wuffs builds its compiler with go
             deps: ebm2wuffs ebm2go

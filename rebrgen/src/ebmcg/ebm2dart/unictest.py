@@ -29,14 +29,14 @@ void main(List<String> args) {{
     try {{
         obj = {format_name}.decode(input).$1;
     }} catch (e) {{
-        stderr.writeln("Decode error: $e");
+        stderr.writeln("Decode error: ${{e is BgnException ? '${{e.kind.name}}: ' : ''}}$e");
         exit(10);
     }}
     final List<int> encoded;
     try {{
         encoded = obj.encode();
     }} catch (e) {{
-        stderr.writeln("Encode error: $e");
+        stderr.writeln("Encode error: ${{e is BgnException ? '${{e.kind.name}}: ' : ''}}$e");
         exit(20);
     }}
     File(args[1]).writeAsBytesSync(encoded);
