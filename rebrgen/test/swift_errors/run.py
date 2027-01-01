@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Checks the kind, the offset, the missing bytes and the text of the errors of ebm2swift (ADR 0074).
 
-The formats and the inputs are those of java_errors (test/java_errors/probe.bgn), in one module: the
+The formats and the inputs are those of exception_errors (test/exception_errors/probe.bgn), in one module: the
 first file has the runtime, the others are made with --no-runtime.
 
 Usage (from rebrgen/, after the tools are built into tool/; swiftc is in PATH or in SWIFTC):
@@ -18,7 +18,7 @@ import sys
 import tempfile
 
 WORK_DIR = pl.Path(__file__).resolve().parent.parent.parent
-SOURCES = {"dns": "../example/dns.bgn", "websocket": "../example/websocket.bgn", "probe": "test/java_errors/probe.bgn"}
+SOURCES = {"dns": "../example/dns.bgn", "websocket": "../example/websocket.bgn", "probe": "test/exception_errors/probe.bgn"}
 
 # (format, input in hex, the kind, the offset, the bytes needed, the message without the offset)
 DECODE = [
