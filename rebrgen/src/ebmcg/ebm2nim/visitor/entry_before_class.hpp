@@ -764,7 +764,8 @@ DEFINE_VISITOR(entry_before) {
     config.error_report_visitor = [](Context_Statement_ERROR_REPORT& ctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         MAYBE(literal_text, error_text(ctx, ctx.error_report));  // ADR 0074: <path>: <what>
-        return CODELINE("raise newBgnError(", nim_error_kind(ctx.error_report.kind), ", ", nim_string_literal(literal_text), ")");
+        MAYBE(path, error_path(ctx, from_weak(ctx.error_report.related_field)));
+        return CODELINE("raise newBgnError(", nim_error_kind(ctx.error_report.kind), ", ", nim_string_literal(literal_text), ", path = ", nim_string_literal(path), ")");
     };
 
     // IS_PRESENT: a getter gives none when the property is not there
@@ -906,12 +907,13 @@ DEFINE_VISITOR(entry_before) {
         if (!io) return pass;
         MAYBE(size_str, get_size_str(ctx, ctx.read_data.size));
         auto io_ = ctx.identifier(ctx.read_data.io_ref);
+        MAYBE(path, nim_io_path(ctx, ctx.read_data.field));
         std::string read;
         if (io->method == "float") {
-            read = std::format("bgnF{}({}.bgnReadUint({}, {}))", io->bytes * 8, io_, io->bytes, io->little);
+            read = std::format("bgnF{}({}.bgnReadUint({}, {}{}))", io->bytes * 8, io_, io->bytes, io->little, path);
         }
         else {
-            read = std::format("{}.bgnRead{}({}, {})", io_, io->method == "int" ? "Int" : "Uint", io->bytes, io->little);
+            read = std::format("{}.bgnRead{}({}, {}{})", io_, io->method == "int" ? "Int" : "Uint", io->bytes, io->little, path);
         }
         MAYBE(value, nim_int_to_enum(ctx, ctx.read_data.data_type, read));
         MAYBE(assign, nim_store(ctx, ctx.read_data.target, ctx.read_data.data_type, value));
@@ -941,9 +943,10 @@ DEFINE_VISITOR(entry_before) {
     config.read_data_bytes_io_wrapper = [](Context_Statement_READ_DATA& ctx, BytesType /*cand*/, Result /*target*/, std::string io_) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         if (ctx.read_data.lowered_statement()) return pass;
+        MAYBE(path, nim_io_path(ctx, ctx.read_data.field));
         CodeWriter w;
         if (auto dyn = ctx.read_data.size.ref(); dyn && ctx.is(ebm::ExpressionKind::GET_REMAINING_BYTES, *dyn)) {
-            MAYBE(assign, nim_store(ctx, ctx.read_data.target, ctx.read_data.data_type, std::format("{0}.bgnRead({0}.bgnRemaining())", io_)));
+            MAYBE(assign, nim_store(ctx, ctx.read_data.target, ctx.read_data.data_type, std::format("{0}.bgnRead({0}.bgnRemaining(){1})", io_, path)));
             w.write(assign);
             MAYBE(target, ctx.visit(ctx.read_data.target));
             ebmcodegen::util::append_runtime_offset(ctx, ctx.read_data.io_ref, w, CODE("bgnLen(", target.to_writer(), ")"));
@@ -951,11 +954,11 @@ DEFINE_VISITOR(entry_before) {
         }
         MAYBE(size_str, get_size_str(ctx, ctx.read_data.size));
         if (ctx.read_data.attribute.is_peek()) {
-            MAYBE(assign, nim_read_store(ctx, std::format("{}.bgnPeek({})", io_, size_str.to_string())));
+            MAYBE(assign, nim_read_store(ctx, std::format("{}.bgnPeek({}{})", io_, size_str.to_string(), path)));
             w.write(assign);
             return w;
         }
-        MAYBE(assign, nim_read_store(ctx, std::format("{}.bgnRead({})", io_, size_str.to_string())));
+        MAYBE(assign, nim_read_store(ctx, std::format("{}.bgnRead({}{})", io_, size_str.to_string(), path)));
         w.write(assign);
         ebmcodegen::util::append_runtime_offset(ctx, ctx.read_data.io_ref, w, size_str);
         return w;

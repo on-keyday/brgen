@@ -15,7 +15,8 @@ namespace CODEGEN_NAMESPACE {
   BgnError* = object of CatchableError
     kind*: BgnErrorKind
     offset*: int64 ## where the input ends or the value is, -1 when not known
-    needed*: int64 ## the bytes that the input needs from offset, 0 when not known
+    needed*: int64 ## how many bytes more the input needs, 0 when not known
+    path*: string ## the names in the .bgn of where it failed (`Message.body`), or empty
 
   BgnReader* = object
     data: ptr UncheckedArray[byte]
@@ -25,11 +26,18 @@ namespace CODEGEN_NAMESPACE {
   BgnWriter* = object
     data*: seq[byte]
 
-proc newBgnError*(kind: BgnErrorKind, msg: string, offset: int64 = -1, needed: int64 = 0): ref BgnError =
+## msg is the whole text: `<path>: <what>` (ADR 0074)
+proc newBgnError*(kind: BgnErrorKind, msg: string, offset: int64 = -1, needed: int64 = 0, path: string = ""): ref BgnError =
   result = newException(BgnError, msg)
   result.kind = kind
   result.offset = offset
   result.needed = needed
+  result.path = path
+
+proc bgnFail(kind: BgnErrorKind, path, what: string, offset: int64 = -1, needed: int64 = 0): ref BgnError =
+  newBgnError(kind, (if path.len > 0: path & ": " & what else: what), offset, needed, path)
+
+proc bgnBytes(n: int64): string = (if n == 1: "1 byte" else: $n & " bytes")
 
 proc bgnReader*(data: openArray[byte], pos: int64 = 0): BgnReader =
   if pos < 0 or pos > int64(data.len):
@@ -55,46 +63,52 @@ proc bgnDeref*[T](x: ref T): var T =
   x[]
 
 ## the reader of n bytes from the position, which the reader r keeps alive
-proc bgnSub*(r: BgnReader, offset, n: int64): BgnReader =
-  if offset < 0 or n < 0 or offset > r.len - r.pos or n > r.len - r.pos - offset:
-    raise newBgnError(bekShortInput, "input ends: need " & $n & " bytes at " & $offset & " but got " & $(r.len - r.pos), r.pos + offset, n)
+proc bgnSub*(r: BgnReader, offset, n: int64, path: string = ""): BgnReader =
+  if offset < 0 or n < 0:
+    raise bgnFail(bekInvalid, path, "a length is negative: " & $n, r.pos)
+  if offset > r.len - r.pos or n > r.len - r.pos - offset:
+    let left = max(0'i64, r.len - r.pos - offset)
+    raise bgnFail(bekShortInput, path, "input ends: the range needs " & bgnBytes(n) & ", " & $left & " left", r.pos + offset, n - left)
   if n > 0:
     result.data = cast[ptr UncheckedArray[byte]](addr r.data[r.pos + offset])
   result.len = n
 
 ## the reader of the next n bytes; r goes after them
-proc bgnTake*(r: var BgnReader, n: int64): BgnReader =
-  result = r.bgnSub(0, n)
+proc bgnTake*(r: var BgnReader, n: int64, path: string = ""): BgnReader =
+  result = r.bgnSub(0, n, path)
   r.pos += n
 
-proc bgnNeed(r: BgnReader, n: int64) =
-  if n < 0 or n > r.len - r.pos:
-    raise newBgnError(bekShortInput, "input ends: need " & $n & " bytes but got " & $(r.len - r.pos), r.pos, n)
+proc bgnNeed(r: BgnReader, n: int64, path: string) =
+  if n < 0:
+    raise bgnFail(bekInvalid, path, "a length is negative: " & $n, r.pos)
+  if n > r.len - r.pos:
+    let left = r.len - r.pos
+    raise bgnFail(bekShortInput, path, "input ends: " & bgnBytes(n) & " needed, " & $left & " left", r.pos, n - left)
 
-proc bgnRead*(r: var BgnReader, n: int64): seq[byte] =
-  r.bgnNeed(n)
+proc bgnRead*(r: var BgnReader, n: int64, path: string = ""): seq[byte] =
+  r.bgnNeed(n, path)
   result = newSeq[byte](int(n))
   for i in 0 ..< int(n):
     result[i] = r.data[r.pos + int64(i)]
   r.pos += n
 
-proc bgnPeek*(r: BgnReader, n: int64): seq[byte] =
-  r.bgnNeed(n)
+proc bgnPeek*(r: BgnReader, n: int64, path: string = ""): seq[byte] =
+  r.bgnNeed(n, path)
   result = newSeq[byte](int(n))
   for i in 0 ..< int(n):
     result[i] = r.data[r.pos + int64(i)]
 
 ## an unsigned integer of n bytes (1 to 8): one of 8 bytes is its bits
-proc bgnReadUint*(r: var BgnReader, n: int64, le: bool): int64 =
-  r.bgnNeed(n)
+proc bgnReadUint*(r: var BgnReader, n: int64, le: bool, path: string = ""): int64 =
+  r.bgnNeed(n, path)
   var v: uint64 = 0
   for i in 0 ..< n:
     v = (v shl 8) or uint64(r.data[r.pos + (if le: n - 1 - i else: i)])
   r.pos += n
   cast[int64](v)
 
-proc bgnReadInt*(r: var BgnReader, n: int64, le: bool): int64 =
-  let v = r.bgnReadUint(n, le)
+proc bgnReadInt*(r: var BgnReader, n: int64, le: bool, path: string = ""): int64 =
+  let v = r.bgnReadUint(n, le, path)
   let unused = 64 - n * 8
   ashr(v shl unused, unused)
 

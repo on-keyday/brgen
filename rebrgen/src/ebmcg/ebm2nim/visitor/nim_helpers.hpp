@@ -340,6 +340,19 @@ namespace CODEGEN_NAMESPACE {
     template <typename Ctx>
     expected<std::string> nim_place(Ctx& ctx, const ebm::ExpressionRef& target);
 
+    // `, "<path>"`: the last argument of a read, for its error (ADR 0074), or nothing
+    template <typename Ctx>
+    expected<std::string> nim_io_path(Ctx& ctx, const ebm::WeakStatementRef& field) {
+        if (is_nil(field)) {
+            return std::string();
+        }
+        MAYBE(path, ebmcodegen::util::io_error_path(ctx, from_weak(field)));
+        if (path.empty()) {
+            return std::string();
+        }
+        return ", " + nim_string_literal(path);
+    }
+
     // The bytes that a value of the type takes in Nim, about (0 where it is not known: a seq, a ref,
     // a format of a dynamic size)
     template <typename Ctx>
