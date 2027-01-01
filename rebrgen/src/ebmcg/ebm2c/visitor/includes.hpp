@@ -129,6 +129,25 @@ namespace ebm2c {
         return size && size->value() > 64;
     }
 
+    // the bits of the base type of an enum, 0 if it has none
+    std::uint64_t enum_base_bits(auto&& ctx, ebm::StatementRef enum_ref) {
+        ebmgen::MappingTable& mapping = get_visitor(ctx).module_;
+        auto decl = ebmgen::access_field<"enum_decl">(mapping, enum_ref);
+        if (!decl || is_nil(decl->base_type)) {
+            return 0;
+        }
+        auto type = mapping.get_type(decl->base_type);
+        auto size = type ? type->body.size() : nullptr;
+        return size ? size->value() : 0;
+    }
+
+    // A C enum is an int or an unsigned int when its members fit in them, and would drop the upper
+    // bits of a value that is no member: an enum wider than 32 bits is a typedef of its base type
+    // and its members are macros.
+    bool is_wide_enum(auto&& ctx, ebm::StatementRef enum_ref) {
+        return enum_base_bits(ctx, enum_ref) > 32;
+    }
+
     // the bit group stored in one integer that the field is in, if any
     const ebm::CompositeFieldDecl* get_stored_composite(auto&& ctx, const ebm::FieldDecl& field) {
         ebmgen::MappingTable& mapping = get_visitor(ctx).module_;

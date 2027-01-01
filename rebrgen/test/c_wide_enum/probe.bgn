@@ -1,0 +1,45 @@
+# Enums whose base type is wider than 32 bits keep every value of the base, not only the members.
+input.endian = config.endian.big
+
+enum U64:
+    :u64
+    read = 0x1
+    high = 0x100000000
+    sign = 0x8000000000000000
+    top = 0xffffffffffffffff
+
+enum I64:
+    :i64
+    minus = -1
+    low = -4294967296
+    one = 1
+
+enum U48:
+    :u48
+    a = 1
+    b = 0x800000000000
+
+enum U32:
+    :u32
+    x = 1
+    y = 2
+
+enum I32:
+    :i32
+    m = -2
+    p = 2
+
+format WideU64:
+    v :U64
+
+format WideI64:
+    v :I64
+
+format WideU48:
+    v :U48
+
+format NarrowU32:
+    v :U32
+
+format NarrowI32:
+    v :I32

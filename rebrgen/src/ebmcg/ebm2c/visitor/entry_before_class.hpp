@@ -174,6 +174,30 @@ DEFINE_VISITOR(entry_before) {
     ctx.config().default_value_option.decoder_return_init = "0";
     ctx.config().default_value_option.encoder_return_init = "0";
     ctx.config().enum_member_separator = ",";
+    ctx.config().enum_decl_visitor = [](Context_Statement_ENUM_DECL& ectx) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        auto name = ectx.identifier();
+        CodeWriter w;
+        MAYBE(members, ectx.visit(ectx.enum_decl.members));
+        if (ebm2c::is_wide_enum(ectx, ectx.item_id)) {
+            // the members are macros (Statement_ENUM_MEMBER_DECL), usable in a case like those of an enum
+            MAYBE(base, ectx.visit(ectx.enum_decl.base_type));
+            w.writeln("typedef ", base.to_writer(), " ", name, ";");
+            w.write(members.to_writer());
+            return w;
+        }
+        w.writeln("enum ", name, " {");
+        {
+            auto scope = w.indent_scope();
+            w.write(members.to_writer());
+        }
+        w.writeln("};");
+        if (auto bits = ebm2c::enum_base_bits(ectx, ectx.item_id); bits > 8) {
+            // the compiler chooses the type of the enum; a value that is no member must still fit (-fshort-enums)
+            w.writeln("_Static_assert(sizeof(enum ", name, ") * 8 >= ", std::to_string(bits), ", \"enum ", name, " holds every value of its base type\");");
+        }
+        return w;
+    };
     ctx.config().endof_enum_definition = ";";
     ctx.config().pointer_type_wrapper = [&](Result elem_type) -> expected<Result> {
         if (ctx.config().ptr_to_owned) {

@@ -762,6 +762,9 @@ static inline EBM_MAYBE_UNUSED int ebm_scratch_grow(EncoderInput* self, size_t s
                 w.writeln(enum_.to_writer());
             }
             for (auto& e : c_ctx.enums) {
+                if (ebm2c::is_wide_enum(ctx, e.id)) {
+                    continue;  // a typedef of its base type already
+                }
                 auto ident = ctx.identifier(e.id);
                 w.writeln("typedef enum ", ident, " ", ident, ";");
             }
