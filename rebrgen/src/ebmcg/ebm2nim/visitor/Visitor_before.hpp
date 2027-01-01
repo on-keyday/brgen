@@ -34,3 +34,6 @@ std::shared_ptr<ebmcodegen::util::StateFlow> flow;
 // setter that changes a member of a union through it: `return` gives the place, and where the
 // getter gives none this one raises
 bool getter_as_var = false;
+// the getter gives a value that is not a field of its type (a member of another width): no nameVar
+bool getter_var_failed = false;
+std::string getter_var_type;

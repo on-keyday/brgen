@@ -144,6 +144,15 @@ proc bgnFill*[T](n: int, make: proc (): T): seq[T] =
   for i in 0 ..< n:
     result[i] = make()
 
+## a fixed length array: the elements from a, that has to have N of them
+proc bgnToArr*[N: static int, T](a: openArray[T]): array[N, T] =
+  if a.len != N: raise newBgnError(bekInvalid, "the array does not have " & $N & " elements")
+  for i in 0 ..< N:
+    result[i] = a[i]
+
+proc bgnArrFill*[N: static int, T](make: proc (): T {.nimcall.}): array[N, T] =
+  for x in result.mitems: x = make()
+
 proc bgnMapSeq*[T, U](a: openArray[T], f: proc (x: T): U {.nimcall.}): seq[U] =
   result = newSeq[U](a.len)
   for i in 0 ..< a.len:
@@ -155,6 +164,9 @@ proc bgnCopy*[T](v: T): T =
     if v == nil: return nil
     result = new(typeof(v[]))
     result[] = bgnCopy(v[])
+  elif T is array:
+    for i in 0 ..< v.len:
+      result[i] = bgnCopy(v[i])
   elif T is seq:
     result = newSeq[typeof(v[0])](v.len)
     for i in 0 ..< v.len:

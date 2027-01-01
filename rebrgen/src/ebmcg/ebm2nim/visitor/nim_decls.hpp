@@ -355,23 +355,33 @@ namespace CODEGEN_NAMESPACE {
         if (method && getter && ctx.func_decl.params.container.empty() && !ret.starts_with("ref ") && (ctx.is(ebm::TypeKind::PTR, ctx.func_decl.return_type) || ctx.is(ebm::TypeKind::OPTIONAL, ctx.func_decl.return_type))) {
             MAYBE(ret_kind_type, ctx.get(ctx.func_decl.return_type));
             auto pointee = ret_kind_type.body.kind == ebm::TypeKind::PTR ? *ret_kind_type.body.pointee_type() : *ret_kind_type.body.inner_type();
+            MAYBE(pointee_kind, ctx.get(pointee));
+            if (nim_is_union(pointee_kind)) {
+                // a union made from the member of a branch: not a field that can be changed
+                goto no_var_getter;
+            }
             MAYBE(pointee_type, ctx.visit(pointee));
             auto var_head = std::format("proc {}(self: var {}): var {}", nim_export(nim_name(name, "Var")), ctx.identifier(ctx.func_decl.parent_format), pointee_type.to_string());
-            ctx.config().forward_decls.writeln(var_head);
-            w.writeln(var_head, " =");
             ctx.config().getter_as_var = true;
+            ctx.config().getter_var_failed = false;
+            ctx.config().getter_var_type = pointee_type.to_string();
             auto body = ctx.visit(ctx.func_decl.body);
             ctx.config().getter_as_var = false;
             if (!body) {
                 return unexpect_error(std::move(body.error()));
             }
-            {
-                auto scope = w.indent_scope();
-                w.write(body->to_writer());
-                w.writeln("raise newBgnError(bekInvalid, \"the field is not present\")");
+            if (!ctx.config().getter_var_failed) {
+                ctx.config().forward_decls.writeln(var_head);
+                w.writeln(var_head, " =");
+                {
+                    auto scope = w.indent_scope();
+                    w.write(body->to_writer());
+                    w.writeln("raise newBgnError(bekInvalid, \"the field is not present\")");
+                }
+                w.writeln();
             }
-            w.writeln();
         }
+    no_var_getter:
         if (auto wrapper_ref = ctx.func_decl.wrapper_function()) {
             MAYBE(wrapper, ctx.visit(*wrapper_ref));
             w.write(wrapper.to_writer());

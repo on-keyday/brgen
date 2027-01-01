@@ -100,8 +100,10 @@ DEFINE_VISITOR(entry_before) {
 
     config.array_type_wrapper = [](Context_Type_ARRAY& ctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
+        // not a seq: a field default of a seq is broken in Nim 2.4.4 (a seq of such objects
+        // crashes when it is copied), and the length is a part of the type
         MAYBE(elem, ctx.visit(ctx.element_type));
-        return CODE("seq[", elem.to_writer(), "]");
+        return CODE("array[", std::to_string(ctx.length.value()), ", ", elem.to_writer(), "]");
     };
     config.vector_type_wrapper = [](Context_Type_VECTOR& ctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
@@ -298,11 +300,13 @@ DEFINE_VISITOR(entry_before) {
                 MAYBE(elem, type.body.element_type());
                 MAYBE(elem_type, ctx.visit(elem));
                 MAYBE(elem_kind, ctx.get(elem));
-                if (elem_kind.body.kind == ebm::TypeKind::RECURSIVE_STRUCT || elem_kind.body.kind == ebm::TypeKind::ARRAY || elem_kind.body.kind == ebm::TypeKind::ENUM) {
+                if (elem_kind.body.kind == ebm::TypeKind::RECURSIVE_STRUCT || elem_kind.body.kind == ebm::TypeKind::ARRAY) {
                     MAYBE(elem_default, as_DEFAULT_VALUE(ctx, elem));
-                    return CODE("bgnFill(", std::to_string(length.value()), ", proc (): ", elem_type.to_writer(), " = ", elem_default.to_writer(), ")");
+                    if (!elem_default.to_string().starts_with("default(")) {
+                        return CODE("bgnArrFill[", std::to_string(length.value()), ", ", elem_type.to_writer(), "](proc (): ", elem_type.to_writer(), " = ", elem_default.to_writer(), ")");
+                    }
                 }
-                return CODE("newSeq[", elem_type.to_writer(), "](", std::to_string(length.value()), ")");
+                return CODE("default(array[", std::to_string(length.value()), ", ", elem_type.to_writer(), "])");
             }
             case ebm::TypeKind::VECTOR: {
                 MAYBE(t, ctx.visit(ctx.type));
@@ -442,12 +446,21 @@ DEFINE_VISITOR(entry_before) {
         }
         // An array of one integer type as one of another
         if ((to_kind == ebm::TypeKind::ARRAY || to_kind == ebm::TypeKind::VECTOR) && (from_kind == ebm::TypeKind::ARRAY || from_kind == ebm::TypeKind::VECTOR)) {
-            MAYBE(to_str, ctx.visit(to_ref));
-            MAYBE(from_str, ctx.visit(from_ref));
-            if (to_str.to_string() != from_str.to_string()) {
-                MAYBE(elem, cast_type.body.element_type());
-                MAYBE(elem_str, ctx.visit(elem));
-                return Result(std::format("bgnMapSeq({}, proc (x: auto): {} = bgnKeep({}, bgnVal(x)))", src, elem_str.to_string(), elem_str.to_string()));
+            MAYBE(elem, cast_type.body.element_type());
+            MAYBE(from_elem, from_type.body.element_type());
+            MAYBE(elem_str, ctx.visit(elem));
+            MAYBE(from_elem_str, ctx.visit(from_elem));
+            if (elem_str.to_string() != from_elem_str.to_string()) {
+                src = std::format("bgnMapSeq({}, proc (x: auto): {} = bgnKeep({}, bgnVal(x)))", src, elem_str.to_string(), elem_str.to_string());
+            }
+            // a vector as a fixed length array: `array[N, T]`
+            if (to_kind == ebm::TypeKind::ARRAY && (from_kind != ebm::TypeKind::ARRAY || elem_str.to_string() != from_elem_str.to_string())) {
+                MAYBE(arr, nim_as_array(ctx, to_ref, src));
+                src = std::move(arr);
+            }
+            // a fixed length array as a vector: a seq
+            if (to_kind == ebm::TypeKind::VECTOR && from_kind == ebm::TypeKind::ARRAY && elem_str.to_string() == from_elem_str.to_string()) {
+                src = std::format("@({})", src);
             }
         }
         return Result(src);
@@ -539,11 +552,13 @@ DEFINE_VISITOR(entry_before) {
             return Result{};
         }
         MAYBE(type, ctx.visit(ctx.field_decl.field_type));
-        // the elements of a fixed length array exist from the start: `T()` and newSeq give the
-        // default values of the fields (but `var x: T` alone does not, so a variable always has one)
+        // the elements of a fixed length array that are not zero (a recursive format) are made by
+        // the field default: `T()` gives it (but `var x: T` alone does not, so a variable always has one)
         if (ctx.is(ebm::TypeKind::ARRAY, ctx.field_decl.field_type)) {
             MAYBE(default_, as_DEFAULT_VALUE(ctx, ctx.field_decl.field_type));
-            return CODELINE(nim_export(ctx.identifier()), ": ", type.to_writer(), " = ", default_.to_writer());
+            if (!default_.to_string().starts_with("default(")) {
+                return CODELINE(nim_export(ctx.identifier()), ": ", type.to_writer(), " = ", default_.to_writer());
+            }
         }
         return CODELINE(nim_export(ctx.identifier()), ": ", type.to_writer());
     };
@@ -655,6 +670,17 @@ DEFINE_VISITOR(entry_before) {
             }
             else if (value_expr.body.kind == ebm::ExpressionKind::DEFAULT_VALUE) {
                 return CODELINE("raise newBgnError(bekInvalid, \"the field is not present\")");
+            }
+            MAYBE(target_expr, ctx.get(target));
+            const auto tk = target_expr.body.kind;
+            if (tk != ebm::ExpressionKind::MEMBER_ACCESS && tk != ebm::ExpressionKind::IDENTIFIER && tk != ebm::ExpressionKind::INDEX_ACCESS) {
+                ctx.config().getter_var_failed = true;
+                return CODELINE("discard");
+            }
+            MAYBE(target_type, ctx.visit(target_expr.body.type));
+            if (target_type.to_string() != ctx.config().getter_var_type) {
+                ctx.config().getter_var_failed = true;
+                return CODELINE("discard");
             }
             MAYBE(place, nim_place(ctx, target));
             return CODELINE("return ", place);
@@ -778,7 +804,8 @@ DEFINE_VISITOR(entry_before) {
             before.merge(std::move(got.get()));
             MAYBE(init_expr, ctx.get(ctx.var_decl.initial_value));
             MAYBE(conv, nim_to_value_of(ctx, init_expr.body.type, ctx.var_decl.var_type, tidy_condition_brace(v.to_string())));
-            value = std::move(conv);
+            MAYBE(arr, nim_as_array(ctx, ctx.var_decl.var_type, std::move(conv)));
+            value = std::move(arr);
         }
         if (type.empty()) {
             // the value of an encode or a decode: nothing, or an error that is raised

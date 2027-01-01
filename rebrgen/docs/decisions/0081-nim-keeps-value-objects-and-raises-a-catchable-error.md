@@ -16,7 +16,7 @@ ARC / ORC (Nim 2 の既定) と `--mm:refc` のどちらでも、値の意味は
 
 | 点 | 決め事 | 確かめた / 見込み |
 | --- | --- | --- |
-| format | `object` (値)。field はそのまま。公開の型と field に `*`。固定長の配列の field は既定値を持つ (`a*: seq[uint8] = newSeq[uint8](2)`、Nim 2 の object の既定値。`T()` と `newSeq` は使うが `var x: T` だけでは使わないので、変数は必ず値を書く) | 確かめた |
+| format | `object` (値)。field はそのまま。公開の型と field に `*`。固定長の配列は `array[N, T]` (長さが型に入る。seq にして field 既定値 `= newSeq[T](N)` で長さを持たせる形は、Nim 2.4.4 でその object の seq を写すと SIGSEGV になるのでやめた)。seq から入れる所は `bgnToArr[N, T](v)` で要素数を見て写す。要素が 0 でない物 (再帰の format の `ref`) だけ field 既定値 `bgnArrFill` を持つ (`T()` は使うが `var x: T` だけでは使わないので、変数は必ず値を書く)。大きな固定長の配列も object の中に直に入る (変数なら stack) | 確かめた |
 | 順番 | Nim は使う前に宣言が要る。型は 1 つの `type` の節、その後に enum の定数と共用体の腕、大域変数、全部の proc の前方宣言、proc の本体 | 確かめた |
 | 整数の field | `uN` は `uint8/16/32/64` の入る物、`iN` は `int8/16/32/64`。u3 や u24 は入る型に置き、encode で幅を調べる。64 bit を超える物は断る | 確かめた |
 | 整数の計算 | 式の中の整数は `int64` (ebm2swift と同じ規則)。field、引数、配列の要素は幅の型に置き、入れる時に下の bit を取る (`bgnKeep(T, v)`、幅で切るのはこの 1 つだけ。幅の規則を全部の言語でそろえる時はここを変える)。`+` `-` `*` は `+%` `-%` `*%` (64 bit で回る。64 bit どうしが回る時も Swift の `&+` と同じ値)。`/` `%` は 0 の方向で、0 割りは `BgnError`、`low(int64) / -1` は `low(int64)` (runtime の `bgnDiv` `bgnMod`)。shift は `bgnShl` `bgnShr` `bgnSar` (64 以上は 0 か符号) | 確かめた (unictest) |

@@ -340,6 +340,20 @@ namespace CODEGEN_NAMESPACE {
     template <typename Ctx>
     expected<std::string> nim_place(Ctx& ctx, const ebm::ExpressionRef& target);
 
+    // A fixed length array is an `array[N, T]`: a value that may be a seq (what is read, a vector,
+    // a mapped array) is made one with the number of elements checked
+    template <typename Ctx>
+    expected<std::string> nim_as_array(Ctx& ctx, const ebm::TypeRef& type_ref, std::string value) {
+        MAYBE(type, ctx.get(type_ref));
+        if (type.body.kind != ebm::TypeKind::ARRAY || value.starts_with("default(") || value.starts_with("bgnArrFill[")) {
+            return value;
+        }
+        MAYBE(length, type.body.length());
+        MAYBE(elem, type.body.element_type());
+        MAYBE(elem_type, ctx.visit(elem));
+        return std::format("bgnToArr[{}, {}]({})", length.value(), elem_type.to_string(), value);
+    }
+
     // `place = value`: the value is converted to the type of the place
     template <typename Ctx>
     expected<CodeWriter> nim_store(Ctx& ctx, const ebm::ExpressionRef& target, const ebm::TypeRef& value_type, std::string value) {
@@ -361,8 +375,9 @@ namespace CODEGEN_NAMESPACE {
             MAYBE(k, nim_to_value_of(ctx, value_type, expr.body.type, std::move(value)));
             converted = std::move(k);
         }
+        MAYBE(arr, nim_as_array(ctx, expr.body.type, std::move(converted)));
         CodeWriter w;
-        w.writeln(place, " = ", converted);
+        w.writeln(place, " = ", arr);
         return w;
     }
 
