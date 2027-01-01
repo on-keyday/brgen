@@ -156,7 +156,7 @@ jobs:
       matrix:
         check:
           - name: generate
-            deps: ebm2go ebm2cpp ebm2c ebm2swift ebm2kotlin ebm2java ebm2csharp ebm2rust ebm2zig ebm2llvm ebm2python ebm2ruby ebm2ts ebm2scala ebm2lua ebm2php ebm2dart ebm2elixir ebm2ada ebm2ocaml ebm2nim
+            deps: ebm2go ebm2cpp ebm2c ebm2swift ebm2kotlin ebm2java ebm2csharp ebm2rust ebm2zig ebm2llvm ebm2python ebm2ruby ebm2ts ebm2scala ebm2lua ebm2php ebm2dart ebm2elixir ebm2ada ebm2ocaml ebm2nim ebm2d
             tests: |
               refused/run.py
               json_ast/run.py
@@ -189,12 +189,13 @@ jobs:
               ocaml_doc/run.py
               nim_doc/run.py
               swift_errors/run.py
+              d_doc/run.py
           # decode and encode of 1 MiB, compared with 16 KiB
           - name: large_array
-            deps: ebm2go ebm2swift ebm2kotlin ebm2java ebm2csharp ebm2python ebm2ruby ebm2ts ebm2scala ebm2lua ebm2php ebm2dart ebm2elixir ebm2ocaml ebm2nim
+            deps: ebm2go ebm2swift ebm2kotlin ebm2java ebm2csharp ebm2python ebm2ruby ebm2ts ebm2scala ebm2lua ebm2php ebm2dart ebm2elixir ebm2ocaml ebm2nim ebm2d
             tests: |
-              large_array/run.py -l ts,java,scala,csharp,dart,kotlin,lua,python,ruby,php,swift,go,elixir,ocaml,nim
-              array_copy/run.py -l ts,java,scala,csharp,dart,kotlin,lua,python,ruby,php,swift,go,elixir,ocaml,nim
+              large_array/run.py -l ts,java,scala,csharp,dart,kotlin,lua,python,ruby,php,swift,go,elixir,ocaml,nim,d
+              array_copy/run.py -l ts,java,scala,csharp,dart,kotlin,lua,python,ruby,php,swift,go,elixir,ocaml,nim,d
           - name: cross_language
             deps: ebm2go ebm2python ebm2ts ebm2cpp
             tests: |
@@ -204,9 +205,9 @@ jobs:
             tests: |
               subrange_offset/run.py -l ebm2python,ebm2go:std-io,ebm2go:slice-io,ebm2go:append-io,ebm2go:bit-stream,ebm2ts:typescript,ebm2ts:javascript,ebm2ts:typescript-bigint,ebm2rust:std-io,ebm2rust:zero-copy,ebm2zig,ebm2llvm,ebm2dart,ebm2elixir,ebm2php,ebm2lua,ebm2ruby
           - name: subrange_offset-2
-            deps: ebm2cpp ebm2java ebm2c ebm2swift ebm2rust ebm2ada ebm2ocaml ebm2nim
+            deps: ebm2cpp ebm2java ebm2c ebm2swift ebm2rust ebm2ada ebm2ocaml ebm2nim ebm2d
             tests: |
-              subrange_offset/run.py -l ebm2cpp,ebm2java,ebm2c,ebm2swift,ebm2rust:async,ebm2ada,ebm2ocaml,ebm2nim
+              subrange_offset/run.py -l ebm2cpp,ebm2java,ebm2c,ebm2swift,ebm2rust:async,ebm2ada,ebm2ocaml,ebm2nim,ebm2d
           - name: subrange_offset-3
             # ebm2hike builds its compiler with go
             deps: ebm2go ebm2hike ebm2csharp ebm2scala ebm2kotlin ebm2rust
@@ -231,6 +232,10 @@ jobs:
             deps: ebm2kotlin ebm2scala ebm2csharp
             tests: |
               range_short/run.py -j 4 -l ebm2kotlin,ebm2scala,ebm2csharp
+          - name: range_short-6
+            deps: ebm2d
+            tests: |
+              range_short/run.py -j 4 -l ebm2d:default,ebm2d:release
           - name: range_short-4
             # ebm2wuffs builds its compiler with go
             deps: ebm2wuffs ebm2go
