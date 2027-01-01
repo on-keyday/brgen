@@ -53,6 +53,9 @@ COPY = {
     "ocaml": r"Bgn\.copy", "c": r"\bebm_(vector_copy|copy_\w+)\(",
     # `=` of Nim copies an object and a seq; bgnCopy is only for a format that holds itself (a ref)
     "nim": None,
+    # `=` of D copies a struct and a fixed length array, and shares a slice and a pointer; the
+    # calls in the runtime (bgnCopy itself) are not of the code
+    "d": r"(?<!T )bgnCopy\((?!\*v\)|v[\[.])",
 }
 
 

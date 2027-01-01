@@ -39,5 +39,6 @@ EBM (Extended Binary Module) はグラフベースの中間表現 (IR) で、ス
 | [Elixir の出力を使う]({{< relref "elixir_output" >}}) | ebm2elixir が書く code の使い方 |
 | [OCaml の出力を使う]({{< relref "ocaml_output" >}}) | ebm2ocaml が書く code の使い方 |
 | [Nim の出力を使う]({{< relref "nim_output" >}}) | ebm2nim が書く code の使い方 |
+| [D の出力を使う]({{< relref "d_output" >}}) | ebm2d が書く code の使い方 |
 | [Ada の出力を使う]({{< relref "ada_output" >}}) | `ebm2ada` の使い方、`Status`、証明の範囲、できない事 |
 | [Current Status]({{< relref "status" >}}) | 開発状況・各言語ジェネレーターの成熟度 |

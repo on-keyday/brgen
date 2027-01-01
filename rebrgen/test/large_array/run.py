@@ -257,6 +257,27 @@ echo (u - t).inMilliseconds, " ", (v - u).inMilliseconds, " ", (if s == b: "ok" 
 """}, [[tool("nim"), "c", "-d:release", "--hints:off", "--warnings:off", "--nimcache:nimcache", "-o:main", "main.nim"]], ["./main"]
 
 
+def d():
+    cases = "".join(f'case "{f}":\n        t = MonoTime.currTime; auto o{i} = {f}.decode(b); u = MonoTime.currTime; w = o{i}.encode(); v = MonoTime.currTime;\n        break;\n' for i, f in enumerate(FORMATS))
+    return "p.d", {"main.d": f"""import std.file : read;
+import std.stdio : writeln;
+import core.stdc.stdlib : exit;
+import core.time : MonoTime;
+import p;
+
+void main(string[] args) {{
+    auto b = cast(const(ubyte)[]) read(args[2]);
+    ubyte[] w;
+    MonoTime t, u, v;
+    switch (args[1]) {{
+    {cases}    default:
+        exit(2);
+    }}
+    writeln((u - t).total!"msecs", " ", (v - u).total!"msecs", " ", w == b ? "ok" : "DIFFERENT");
+}}
+"""}, [[tool("ldc2"), "-O", "-release", "-of=main", "main.d", "p.d"]], ["./main"]
+
+
 def ocaml():
     cases = "".join(f'  | "{f}" -> run (fun s -> P.{f}.decode_exn s) P.{f}.encode_exn\n' for f in FORMATS)
     return "p.ml", {"main.ml": f"""let () =
@@ -321,7 +342,7 @@ func main() int {{
 """}, [[tool("hikec"), "build", "-o", "main", "p.hike", "main.hike"]], ["sh", "-c", 'printf %s "$1" > format.txt; cp "$2" input.bin; exec ./main', "sh"]
 
 
-LANGUAGES = {f.__name__: f for f in (ts, java, scala, csharp, dart, kotlin, lua, python, ruby, php, swift, go, hike, elixir, ocaml, nim)}
+LANGUAGES = {f.__name__: f for f in (ts, java, scala, csharp, dart, kotlin, lua, python, ruby, php, swift, go, hike, elixir, ocaml, nim, d)}
 
 
 def main():
