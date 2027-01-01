@@ -956,6 +956,26 @@ DEFINE_VISITOR(entry_before) {
     // A list that is made empty keeps its memory: with `list = .{}` nobody could free it
     config.assignment_custom = [](Context_Statement_ASSIGNMENT& actx) -> expected<Result> {
         MAYBE(type, actx.get_field<"type">(actx.target));
+        // The bytes that an encode made for `x :T(input = data)` are in page_allocator's memory (encode
+        // has no allocator). The field holds them up to the end of the encode, and then the list of the
+        // caller again: the object never holds memory that its allocator does not know.
+        if (actx.config().current_function_kind == ebm::FunctionKind::ENCODE && actx.is(ebm::TypeKind::VECTOR, type) &&
+            actx.is(ebm::ExpressionKind::IDENTIFIER, actx.value)) {
+            MAYBE(var, actx.get_field<"body.id">(actx.value));
+            if (actx.config().encode_byte_buffers.contains(get_id(from_weak(var)))) {
+                MAYBE(target, actx.visit(actx.target));
+                MAYBE(value, actx.visit(actx.value));
+                auto saved = value.to_string() + "_caller";
+                CodeWriter w;
+                w.writeln("const ", saved, " = ", target.to_writer(), ";");
+                w.writeln(target.to_writer(), " = ", value.to_writer(), ";");
+                w.writeln("defer {");
+                w.indent_writeln(target.to_writer(), ".deinit(std.heap.page_allocator);");
+                w.indent_writeln(target.to_writer(), " = ", saved, ";");
+                w.writeln("}");
+                return w;
+            }
+        }
         if (!actx.is(ebm::TypeKind::VECTOR, type) || !actx.is(ebm::ExpressionKind::DEFAULT_VALUE, actx.value)) {
             return pass;
         }
@@ -1413,6 +1433,10 @@ DEFINE_VISITOR(entry_before) {
                 w.write(do_io.to_writer());
             }
             else {
+                MAYBE(bytes_ref, sctx.sub_byte_range.expression());
+                if (auto var = sctx.get_field<"body.id">(bytes_ref); var && sctx.is(ebm::ExpressionKind::IDENTIFIER, bytes_ref)) {
+                    sctx.config().encode_byte_buffers.insert(get_id(from_weak(*var)));
+                }
                 w.writeln("var ", io_, "_list: std.ArrayListUnmanaged(u8) = .{};");
                 w.writeln("errdefer ", io_, "_list.deinit(std.heap.page_allocator);");
                 w.writeln("var ", io_, " = ", io_, "_list.writer(std.heap.page_allocator);");

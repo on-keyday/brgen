@@ -26,6 +26,8 @@ bool function_can_fail = false;
 // the kind of the function being emitted (valid while in_function)
 ebm::FunctionKind current_function_kind = ebm::FunctionKind::NORMAL;
 bool use_read_list_helper = false;
+// the variables that an encode fills with the bytes of `x :T(input = data)`, in page_allocator's memory
+std::unordered_set<std::uint64_t> encode_byte_buffers;
 // some bytes are read up to the end of the input: the file needs brgen_read_rest
 bool use_read_rest_helper = false;
 // an encode writes a range of a known length: the file needs BrgenRangeWriter
