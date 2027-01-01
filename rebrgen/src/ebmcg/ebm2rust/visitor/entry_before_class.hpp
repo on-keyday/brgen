@@ -384,7 +384,7 @@ DEFINE_VISITOR(entry_before) {
     auto assign = [](Context_Statement_ASSIGNMENT& actx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         auto needs_value_clone = [&]() -> expected<bool> {
-            return ebm2rust::needs_clone(actx, actx.value);
+            return ebm2rust::needs_clone(actx, actx.item_id, actx.value);
         };
         // The width of an unsigned integer type, or nullopt
         auto uint_bits = [&](ebm::TypeRef type) -> std::optional<std::uint64_t> {
@@ -557,7 +557,8 @@ DEFINE_VISITOR(entry_before) {
                             MAYBE(clone_value, needs_value_clone());
                             std::string value_text = value_w.to_string();
                             if (clone_value) {
-                                value_text = tidy_condition_brace(value_text) + ".clone()";
+                                MAYBE(owned, ebm2rust::owned_value(actx, actx.item_id, actx.value, tidy_condition_brace(value_text)));
+                                value_text = std::move(owned);
                             }
                             std::string method_name;
                             std::string base_text;
@@ -578,49 +579,20 @@ DEFINE_VISITOR(entry_before) {
             }
         }
 
-        // (c) a field of a recursive struct held in a variable: the variable is
-        // Option<Box<T>>, and the field is written through as_mut
-        std::optional<std::uint64_t> recursive_base;
-        if (target_expr.body.kind == ebm::ExpressionKind::MEMBER_ACCESS) {
-            if (auto base_p = target_expr.body.base()) {
-                MAYBE(base_expr, actx.get(*base_p));
-                if (base_expr.body.kind != ebm::ExpressionKind::SELF && actx.get_kind(base_expr.body.type) == ebm::TypeKind::RECURSIVE_STRUCT &&
-                    !actx.config().holder_copies.contains(get_id(*base_p))) {
-                    recursive_base = get_id(*base_p);
-                }
-            }
-        }
-
-        // (b) default target form, but value needs .clone()
+        // (b) the value needs .clone(), or (c) the way to the target has a Cow or an Option<Box<T>> in it
         MAYBE(clone_value, needs_value_clone());
-        if (!clone_value && !recursive_base) return pass;
+        if (!clone_value && !ebm2rust::has_other_way_to_change(actx, actx.target)) {
+            return pass;
+        }
 
         CodeWriter w;
-        auto& mutable_contexts = actx.config().recursive_mutable_contexts;
-        std::optional<bool> saved;
-        if (recursive_base) {
-            if (auto it = mutable_contexts.find(*recursive_base); it != mutable_contexts.end()) {
-                saved = it->second;
-            }
-            mutable_contexts[*recursive_base] = true;
-        }
-        auto result_target = actx.visit(actx.target);
-        if (recursive_base) {
-            if (saved) {
-                mutable_contexts[*recursive_base] = *saved;
-            }
-            else {
-                mutable_contexts.erase(*recursive_base);
-            }
-        }
-        if (!result_target) {
-            return unexpect_error(std::move(result_target.error()));
-        }
         auto add = actx.add_writer();
+        MAYBE(result_target, ebm2rust::visit_changed_place(actx, actx.target));
         MAYBE(result_value, actx.visit(actx.value));
         MAYBE(got, actx.get_writer());
         w.write(std::move(got.get()));
-        w.writeln(result_target->to_writer(), " = ", tidy_condition_brace(result_value.to_string()), clone_value ? ".clone()" : "", actx.config().endof_statement);
+        MAYBE(owned, ebm2rust::owned_value(actx, actx.item_id, actx.value, tidy_condition_brace(result_value.to_string())));
+        w.writeln(result_target.to_writer(), " = ", owned, actx.config().endof_statement);
         return w;
     };
     // The getter of a property gives a reference to the value in the current arm of the union, and which
@@ -786,15 +758,28 @@ DEFINE_VISITOR(entry_before) {
     // `conf ::= llama2_state.conf` moved a struct out of the state (E0507)
     config.variable_initial_value_wrapper = [](Context_Statement_VARIABLE_DECL& vctx, Result initial_value) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
-        MAYBE(value, vctx.get(vctx.var_decl.initial_value));
-        if (value.body.kind != ebm::ExpressionKind::MEMBER_ACCESS) {
-            return initial_value;
+        MAYBE(owned, ebm2rust::owned_value(vctx, vctx.item_id, vctx.var_decl.initial_value, initial_value.to_string()));
+        return Result(std::move(owned));
+    };
+    // A variable that is only read, of a value that stays as it is, refers to it: nothing is copied
+    config.variable_decl_custom = [](Context_Statement_VARIABLE_DECL& vctx) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        const auto value = vctx.var_decl.initial_value;
+        MAYBE(stmt, vctx.get(vctx.item_id));
+        if (vctx.var_decl.is_reference() || is_nil(value) || !ebm2rust::is_moved_type(vctx, vctx.var_decl.var_type) ||
+            !ebm2rust::value_lifetimes(vctx).references.contains(get_id(stmt.id)) || !ebmcodegen::util::is_plain_place(vctx, value)) {
+            return pass;
         }
-        MAYBE(clone_value, ebm2rust::needs_clone(vctx, vctx.var_decl.initial_value));
-        if (!clone_value) {
-            return initial_value;
+        vctx.config().reference_variables.insert(get_id(stmt.id));
+        MAYBE(type, vctx.visit(vctx.var_decl.var_type));
+        MAYBE(text, vctx.visit(value));
+        if (ebm2rust::is_slice_parameter(vctx, value)) {
+            vctx.config().slice_variables.insert(get_id(stmt.id));
+            MAYBE(element, vctx.get_field<"element_type">(vctx.var_decl.var_type));
+            MAYBE(element_type, vctx.visit(element));
+            return CODELINE("let ", vctx.identifier(), ": &[", element_type.to_writer(), "] = ", text.to_writer(), ";");
         }
-        return Result(CODE(initial_value.to_writer(), ".clone()"));
+        return CODELINE("let ", vctx.identifier(), ": &", type.to_writer(), " = ", ebm2rust::is_reference_variable(vctx, value) ? "" : "&", text.to_writer(), ";");
     };
     // append_visitor は _visitor 系で MAYBE 経由で dispatch されるため
     // `pass` を返すと default にフォールバックせずエラー扱いになる。
@@ -802,17 +787,24 @@ DEFINE_VISITOR(entry_before) {
     // zero_copy のときだけ Cow<'a,[T]>.to_mut() を挟む。
     config.append_visitor = [](Context_Statement_APPEND& ctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
-        MAYBE(target_str, ctx.visit(ctx.target));
-        MAYBE(value_str, ctx.visit(ctx.value));
+        MAYBE(target_str, ebm2rust::visit_changed_place(ctx, ctx.target));
+        MAYBE(value_code, ctx.visit(ctx.value));
         // `v.push(b); if b.more == 0` uses b after the push
-        MAYBE(clone_value, ebm2rust::needs_clone(ctx, ctx.value));
-        if (clone_value) {
-            value_str = CODE(value_str.to_writer(), ".clone()");
+        MAYBE(value_text, ebm2rust::owned_value(ctx, ctx.item_id, ctx.value, value_code.to_string()));
+        const std::string target = target_str.to_string() + (ctx.flags().zero_copy ? ".to_mut()" : "");
+        // `r.to_mut().push(r[0].clone())` reads r while r is borrowed for the push
+        if (ebm2rust::borrows_what_it_reads(target, value_text)) {
+            CodeWriter w;
+            w.writeln("{");
+            {
+                auto scope = w.indent_scope();
+                w.writeln("let element = ", value_text, ";");
+                w.writeln(target, ".", ctx.config().append_function, "(element);");
+            }
+            w.writeln("}");
+            return w;
         }
-        if (ctx.flags().zero_copy) {
-            return CODELINE(target_str.to_writer(), ".to_mut().", ctx.config().append_function, "(", value_str.to_writer(), ")", ctx.config().endof_statement);
-        }
-        return CODELINE(target_str.to_writer(), ".", ctx.config().append_function, "(", value_str.to_writer(), ")", ctx.config().endof_statement);
+        return CODELINE(target, ".", ctx.config().append_function, "(", value_text, ")", ctx.config().endof_statement);
     };
     // The getter and setter of a field of a bit group wider than 64 bits keep the
     // signature they have in a narrower group, and read and write the member the
@@ -1258,7 +1250,8 @@ DEFINE_VISITOR(entry_before) {
             }
         }
         else {
-            w.write(name, ": ", type.to_writer());
+            MAYBE(stmt, ctx.get(ctx.item_id));
+            w.write(ebm2rust::value_lifetimes(ctx).stored.contains(get_id(stmt.id)) ? "mut " : "", name, ebm2rust::is_reference_parameter(ctx, ctx.item_id) ? ": &" : ": ", type.to_writer());
         }
         if (ctx.config().in_direct_decode &&
             ctx.get_kind(ctx.param_decl.param_type) == ebm::TypeKind::DECODER_INPUT) {
@@ -1315,15 +1308,17 @@ DEFINE_VISITOR(entry_before) {
     config.conditional_visitor = [](Context_Expression_CONDITIONAL& ctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         MAYBE(cond_str, ctx.visit(ctx.condition));
-        MAYBE(then_str, ctx.visit(ctx.then));
-        MAYBE(else_str, ctx.visit(ctx.else_));
+        MAYBE(then_code, ctx.visit(ctx.then));
+        MAYBE(else_code, ctx.visit(ctx.else_));
+        MAYBE(then_str, ebm2rust::owned_value(ctx, std::nullopt, ctx.then, then_code.to_string()));
+        MAYBE(else_str, ebm2rust::owned_value(ctx, std::nullopt, ctx.else_, else_code.to_string()));
         // `{if a {b} else {c} as u32}`: a block that begins with `if` ends the expression after the
         // last brace, so what is around another conditional keeps its parentheses.
         auto arm = [&](ebm::ExpressionRef expr, const std::string& text) {
             auto tidy = tidy_condition_brace(text);
             return tidy.starts_with("if ") && !ctx.is(ebm::ExpressionKind::CONDITIONAL, expr) ? text : tidy;
         };
-        return CODE("if ", tidy_condition_brace(cond_str.to_string()), " {", arm(ctx.then, then_str.to_string()), "} else {", arm(ctx.else_, else_str.to_string()), "}");
+        return CODE("if ", tidy_condition_brace(cond_str.to_string()), " {", arm(ctx.then, then_str), "} else {", arm(ctx.else_, else_str), "}");
     };
     config.error_return_visitor = [](Context_Statement_ERROR_RETURN& ctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
@@ -1561,13 +1556,28 @@ DEFINE_VISITOR(entry_before) {
         }
         return w;
     };
+    config.array_size_visitor = [](Context_Expression_ARRAY_SIZE& ctx) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        MAYBE(array, ebm2rust::visit_array_to_read(ctx, ctx.array_expr));
+        return CODE(array, ".len()");
+    };
     config.index_access_custom = [](Context_Expression_INDEX_ACCESS& ctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
-        MAYBE(base_str, ctx.visit(ctx.base));
+        MAYBE(base_str, ebm2rust::visit_array_to_read(ctx, ctx.base));
         MAYBE(index_str, ctx.visit(ctx.index));
-        CodeWriter w;
-        w.write(base_str.to_writer(), "[", index_str.to_writer(), " as usize]");
-        return w;
+        const bool changed = ebm2rust::is_changed_place(ctx, ctx.item_id);
+        MAYBE(base_type, ctx.get_field<"type">(ctx.base));
+        const bool is_vector = ctx.is(ebm::TypeKind::VECTOR, base_type);
+        const char* to_mut = changed && is_vector && ctx.flags().zero_copy ? ".to_mut()" : "";
+        MAYBE(index_expr, ctx.get(ctx.index));
+        if (changed && is_vector && index_expr.body.kind != ebm::ExpressionKind::LITERAL_INT && index_expr.body.kind != ebm::ExpressionKind::IDENTIFIER) {
+            // the array is borrowed as mutable before its index is computed (E0502)
+            auto name = std::format("index{}", get_id(index_expr.id));
+            MAYBE(before, ctx.get_writer());
+            before.get().writeln("let ", name, " = ", index_str.to_writer(), " as usize;");
+            return CODE(base_str, to_mut, "[", name, "]");
+        }
+        return CODE(base_str, to_mut, "[", index_str.to_writer(), " as usize]");
     };
     // Structured error type ported from bm2rust: the public `Error` that appears
     // in every Result<(), Error>. Emitted once at file top (before struct/enum

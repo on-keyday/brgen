@@ -44,14 +44,12 @@
 
 DEFINE_VISITOR(Statement_FUNCTION_DECL_before) {
     using namespace CODEGEN_NAMESPACE;
-    // DefUseCollector は can_move_exprs の last-use 計算用。
     // reader の BufRead / Seek 境界は ebm2rust::collect_reader_markers (entry_before) が
     // program の先頭で全関数分を決める。
-    std::unordered_map<size_t, std::vector<size_t>> def_to_uses;  // def_stmt_id → [use_expr_ids] in traversal order
     bool addresses_composite = false;  // body takes &(composite bit-field); see config.ptr_to_owned
     auto collector =
         make_visitor<void>(ctx.visitor)
-            .name("DefUseCollector")
+            .name("CompositeAddressFinder")
             .not_before_or_after()
             .not_context("Type")
             // Mirror ebm2c's BitFieldPointerGetterMarker: a property getter body that
@@ -73,13 +71,8 @@ DEFINE_VISITOR(Statement_FUNCTION_DECL_before) {
                 }
                 return traverse_children<void>(self, ctx);
             })
-            .on([&](auto&& self, Context_Expression_IDENTIFIER& ctx) -> expected<void> {
-                auto def_id = get_id(ctx.id.id);
-                def_to_uses[def_id].push_back(get_id(ctx.item_id));
-                return {};
-            })
             // READ_DATA 文の lowered_statement は default traverse_children が辿らないため
-            // 明示的に降りる必要がある (lowered 側の IDENTIFIER も last-use に数える)。
+            // 明示的に降りる必要がある。
             .on([&](auto&& self, Context_Statement_READ_DATA& ctx) -> expected<void> {
                 MAYBE_VOID(normal, traverse_children<void>(self, ctx));
                 if (auto low = ctx.read_data.lowered_statement()) {
@@ -90,30 +83,24 @@ DEFINE_VISITOR(Statement_FUNCTION_DECL_before) {
             .on_default_traverse_children()
             .build();
     MAYBE_VOID(ok, ctx.visit(collector, ctx.func_decl.body));
-    std::unordered_set<size_t> last_uses;
-    for (auto& [def_id, uses] : def_to_uses) {
-        if (!uses.empty()) {
-            last_uses.insert(uses.back());
-        }
-    }
-    auto prev_can_move = std::move(ctx.config().can_move_exprs);
     auto prev_parent_fmt = ctx.config().parent_format_stmt_id;
     auto prev_current = ctx.config().current_function;
     auto prev_ptr_to_owned = ctx.config().ptr_to_owned;
-    ctx.config().can_move_exprs = std::move(last_uses);
     ctx.config().parent_format_stmt_id = get_id(ctx.func_decl.parent_format.id);
     ctx.config().current_function = ctx.item_id;
     // the arms that the INIT_CHECKs of this function make sure of, not those of the one before
     auto prev_variants = std::move(ctx.config().variant_mutable_contexts);
     ctx.config().variant_mutable_contexts.clear();
+    auto prev_recursive = std::move(ctx.config().recursive_mutable_contexts);
+    ctx.config().recursive_mutable_contexts.clear();
     // A STRICT_TYPE property getter that addresses a composite bit-field must
     // return owned (Option<T>) instead of Option<&T>; see config.ptr_to_owned.
     ctx.config().ptr_to_owned = ctx.func_decl.kind == ebm::FunctionKind::PROPERTY_GETTER && addresses_composite;
     const auto restore = futils::helper::defer([&]() {
-        ctx.config().can_move_exprs = std::move(prev_can_move);
         ctx.config().parent_format_stmt_id = prev_parent_fmt;
         ctx.config().current_function = prev_current;
         ctx.config().variant_mutable_contexts = std::move(prev_variants);
+        ctx.config().recursive_mutable_contexts = std::move(prev_recursive);
         ctx.config().ptr_to_owned = prev_ptr_to_owned;
     });
     return ctx.main_logic();

@@ -64,6 +64,7 @@ DEFINE_VISITOR(Expression_MEMBER_ACCESS_before) {
         if (auto it = ctx.config().recursive_mutable_contexts.find(get_id(ctx.base)); it != ctx.config().recursive_mutable_contexts.end()) {
             is_mutable = it->second;
         }
+        is_mutable = is_mutable || ebm2rust::is_changed_place(ctx, ctx.base);
         as_ref = is_mutable ? ".as_mut()" : ".as_ref()";
     }
     auto base_value = [&]() -> expected<std::string> {

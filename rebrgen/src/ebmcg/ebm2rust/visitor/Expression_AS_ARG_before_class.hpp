@@ -50,13 +50,28 @@ DEFINE_VISITOR(Expression_AS_ARG_before) {
     // parameter chosen by param_visitor; nil/unresolved param falls through to default.
     if (auto pd = ctx.get_field<"param_decl">(ctx.as_arg.param)) {
         if (!pd->is_mutated() && ctx.get_kind(pd->param_type) == ebm::TypeKind::VECTOR) {
-            MAYBE(var, ctx.main_logic());
+            const auto array = ebm2rust::without_vector_cast(ctx, ctx.as_arg.target_expr);
+            MAYBE(var, ctx.visit(array));
+            // the function changes its object, so nothing can refer to a part of it (E0502)
+            auto function = ctx.get_field<"func_decl">(from_weak(pd->related_function));
+            if (function && function->attribute.is_mutable() && ebm2rust::is_part_of_self(ctx, array)) {
+                return CODE("&", var.to_writer(), ".clone()");
+            }
             return CODE("&", var.to_writer());
+        }
+        if (ebm2rust::is_reference_parameter(ctx, from_weak(ctx.as_arg.param))) {
+            MAYBE(var, ctx.main_logic());
+            return CODE(ebm2rust::is_reference_variable(ctx, ctx.as_arg.target_expr) ? "" : "&", var.to_writer());
+        }
+        if (!pd->is_state_variable() && !pd->is_runtime_state() && ctx.get_kind(pd->param_type) == ebm::TypeKind::VECTOR) {
+            MAYBE(var, ctx.main_logic());
+            MAYBE(owned, ebm2rust::owned_value(ctx, std::nullopt, ctx.as_arg.target_expr, var.to_string()));
+            return CODE(owned);
         }
     }
     // `isMinValue(self.hdr.type, ...)` moved a struct out of self (E0507). Only a field:
     // a variable can be a state, which is passed on as the `&mut` it is.
-    MAYBE(clone_arg, ebm2rust::needs_clone(ctx, ctx.as_arg.target_expr));
+    MAYBE(clone_arg, ebm2rust::needs_clone(ctx, std::nullopt, ctx.as_arg.target_expr));
     if (clone_arg && expr.body.kind == ebm::ExpressionKind::MEMBER_ACCESS) {
         MAYBE(var, ctx.main_logic());
         return CODE(var.to_writer(), ".clone()");

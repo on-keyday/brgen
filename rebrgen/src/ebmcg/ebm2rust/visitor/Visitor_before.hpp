@@ -11,7 +11,11 @@
 std::map<std::uint64_t, FunctionFlags> function_markers;
 ebm::StatementRef current_function;
 // use statements are collected in the shared config.imports (Visitor.hpp).
-std::unordered_set<size_t> can_move_exprs;
+// which values can be moved, and which variables can be a reference (needs_clone, variable_decl_custom)
+std::optional<ebmcodegen::util::ValueLifetimes> value_lifetimes;
+// the variables that are a reference to a place
+std::unordered_set<std::uint64_t> reference_variables;
+std::unordered_set<std::uint64_t> slice_variables;  // those of them that are a &[T]
 size_t parent_format_stmt_id = 0;
 std::map<std::uint64_t, bool> variant_mutable_contexts;  // variant arm TypeRef ID → is_mutable
 std::map<std::uint64_t, bool> recursive_mutable_contexts;  // recursive struct field ExpressionRef ID → is_mutable (decode)
@@ -43,7 +47,8 @@ std::unordered_map<std::uint64_t, std::string> holder_copies;
 bool byte_slice_io = false;
 // ebm2rattle: the warnings printed so far (an expression may be written more than once)
 std::set<std::string> panic_warnings;
-// ebm2rattle: the target of the assignment that is written now, and the places it is a part of
+// The target of the assignment, of the append or of the call of a function that changes its object, which
+// is written now, and the places it is a part of
 std::set<std::uint64_t> written_places;
 // The enum behind a field that has a type per branch: the name of the first field that has it, and
 // the names of the other ones (type aliases). Key: TypeRef ID. Filled by name_variant_enums.
