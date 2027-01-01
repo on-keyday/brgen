@@ -23,13 +23,16 @@ format Reader:
     fn first(p :[]u8) -> u8:
         q := p
         return q[0]
+    fn of(p :Item) -> u8:
+        q := p
+        return q.w[0] + p.v
     fn sum() -> u8:
         r := d
         s := r
         t := bytes()
         y := x
         z := xs[0]
-        return r[0] + s[0] + t[0] + first(d) + first(r) + y.w[0] + z.w[0]
+        return r[0] + s[0] + t[0] + first(d) + first(r) + y.w[0] + z.w[0] + of(x)
     a :u8
     a == sum()
 

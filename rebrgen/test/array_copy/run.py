@@ -33,16 +33,173 @@ INPUTS = {
     "ArrayOfStruct": [1, 2, 3, 4, 5, 6, 1], "Element": [1, 2, 3, 4, 5, 6, 1], "Appended": [1, 4, 5, 6, 1, 2, 3, 1],
     "Returned": [2, 1, 2, 1], "Parameter": [2, 1, 2, 2], "ParameterStore": [2, 1, 2, 1], "ParameterOfField": [2, 1, 2, 1],
     "VectorInFormat": [2, 1, 2, 1], "Branch": [1, 1, 2, 1], "Recursive": [1, 5, 0, 6, 5], "State": [2, 1, 2, 1],
-    "RecursiveInner": [5, 1, 6, 0, 6], "VectorInVector": [1, 2, 3, 4, 3], "ArrayInArray": [2, 1, 2, 3, 4, 1], "ParameterNumber": [1, 3], "IntoItself": [5, 1, 6, 0, 16], "Conditional": [1, 1, 2, 3, 4, 1],
+    "RecursiveInner": [5, 1, 6, 0, 6], "VectorInVector": [1, 2, 3, 4, 3], "ArrayInArray": [2, 1, 2, 3, 4, 1], "ParameterNumber": [1, 3], "ParameterFormat": [1, 2, 3, 5, 1, 6, 0, 42], "IntoItself": [5, 1, 6, 0, 16], "Conditional": [1, 1, 2, 3, 4, 1],
     "KeptAndChanged": [2, 1, 2, 1, 2, 1, 1, 1], "Input": [2, 1, 2, 1],
     # C frees the old value of a target that gets a value of its own (ValueSharing::assign_frees)
     "HeldByLocal": [2, 1, 2, 3, 4, 1], "Swap": [2, 1, 2, 3, 4, 1], "AssignInLoop": [2, 1, 2, 1, 2, 1],
     "AssignInArm": [2, 1, 2, 3, 4, 1], "FreedWhileHeld": [2, 1, 2, 1, 2, 1, 1], "OwnedToField": [2, 1, 2, 1, 2, 1],
     "ShortCircuit": [0, 1, 1, 1, 1], "FormatLocal": [2, 1, 2, 5],
+    "AppendOwn": [1] * 22 + [40], "SwapFixed": [1, 2, 3, 4, 1], "SwapFormat": [1, 2, 3, 4, 5, 6, 3], "ArgumentSource": [2, 1, 2, 3, 4, 1],
 }
 # failing.bgn: only these languages have functions that can fail (ADR 0057); it also has `a = a`, which swift refuses, and a format with the map of an input, assigned whole
 FAILING = {"Failing": [2, 1, 2, 1, 2, 1, 1, 1], "SelfAssign": [2, 1, 2, 1], "Mapped": [2, 1, 2, 2, 1, 2, 2]}
 FAILING_LANGUAGES = ("go", "python", "c")
+
+
+def futils_include():
+    futils = pl.Path(os.environ.get("FUTILS_DIR", "/opt/futils"))
+    return next((d for d in (futils / "src" / "include", futils / "include") if d.is_dir()), futils)
+
+
+def cpp():
+    cases = "\n".join(f'    if (format == "{f}") return run<{f}>(argv[2]);' for f in large_array.FORMATS)
+    return "probe.hpp", {"main.cpp": """#include <cstdio>
+#include <fstream>
+#include <iterator>
+#include <string>
+#include <vector>
+#include "probe.hpp"
+
+template <class T>
+int run(const char* path) {
+    std::ifstream file(path, std::ios::binary);
+    std::vector<std::uint8_t> b{std::istreambuf_iterator<char>(file), {}};
+    T o{};
+    ::futils::binary::reader r{::futils::view::rvec(b.data(), b.size())};
+    if (auto err = o.decode(r)) {
+        std::puts(err.template error<std::string>().c_str());
+        return 1;
+    }
+    std::vector<std::uint8_t> out(b.size() + 64);
+    ::futils::binary::writer w{::futils::view::wvec(out.data(), out.size())};
+    if (auto err = o.encode(w)) {
+        std::puts(err.template error<std::string>().c_str());
+        return 1;
+    }
+    out.resize(w.offset());
+    std::puts(out == b ? "ok" : "DIFFERENT");
+    return 0;
+}
+
+int main(int argc, char** argv) {
+    std::string format = argv[1];
+""" + cases + """
+    return 1;
+}
+"""}, [["clang++", "-std=c++20", "-w", "-I", str(futils_include()), "main.cpp", "-o", "main"]], ["./main"]
+
+
+def rust(decode="decode_exact"):
+    cases = "\n".join(f'        "{f}" => run!(probe::{f}),' for f in large_array.FORMATS)
+    return "probe.rs", {"main.rs": """mod probe;
+macro_rules! run {
+    ($t:ty) => {{
+        let b = std::fs::read(std::env::args().nth(2).unwrap()).unwrap();
+        let mut o = <$t>::DECODE(&b).unwrap();
+        println!("{}", if o.encode_to_vec().unwrap() == b { "ok" } else { "DIFFERENT" });
+    }};
+}
+fn main() {
+    match std::env::args().nth(1).unwrap().as_str() {
+""".replace("DECODE", decode) + cases + """
+        _ => std::process::exit(1),
+    }
+}
+"""}, [["rustc", "--edition", "2021", "-A", "warnings", "main.rs", "-o", "main"]], ["./main"]
+
+
+def zig():
+    cases = "\n".join(f'    if (std.mem.eql(u8, args[1], "{f}")) return run(probe.{f}, allocator, args[2]);' for f in large_array.FORMATS)
+    return "probe.zig", {"main.zig": """const std = @import("std");
+const probe = @import("probe.zig");
+
+fn run(comptime T: type, allocator: std.mem.Allocator, path: []const u8) !void {
+    const b = try std.fs.cwd().readFileAlloc(allocator, path, 1 << 20);
+    const given = try allocator.dupe(u8, b);
+    var o: T = .{};
+    var stream = std.io.fixedBufferStream(given);
+    try o.decode(stream.reader(), allocator);
+    var out: std.ArrayListUnmanaged(u8) = .{};
+    // encode takes an allocator only if it copies a value
+    if (comptime @typeInfo(@TypeOf(T.encode)).@"fn".params.len == 3) {
+        try o.encode(out.writer(allocator), allocator);
+    } else {
+        try o.encode(out.writer(allocator));
+    }
+    if (!std.mem.eql(u8, given, b)) {
+        return error.BytesGivenToDecodeWereChanged;
+    }
+    const same = std.mem.eql(u8, out.items, b);
+    try std.fs.File.stdout().writeAll(if (same) "ok" else "DIFFERENT");
+}
+
+pub fn main() !void {
+    var arena = std.heap.ArenaAllocator.init(std.heap.page_allocator);
+    const allocator = arena.allocator();
+    const args = try std.process.argsAlloc(allocator);
+""" + cases + """
+    return error.NoSuchFormat;
+}
+"""}, [["zig", "build-exe", "main.zig", "-femit-bin=main"]], ["./main"]
+
+
+def llvm():
+    declarations = "\n".join(f"int {f}_decode(void*, Stream*);\nint {f}_encode(void*, Stream*);" for f in large_array.FORMATS)
+    cases = "\n".join(f'    if (strcmp(argv[1], "{f}") == 0) return run({f}_decode, {f}_encode, argv[2]);' for f in large_array.FORMATS)
+    return "probe.ll", {"main.c": """#include <stdio.h>
+#include <string.h>
+
+typedef struct {
+    unsigned char* data;
+    size_t limit;
+    size_t offset;
+} Stream;
+""" + declarations + """
+
+static _Alignas(16) unsigned char object[1 << 16];
+
+static int run(int (*decode)(void*, Stream*), int (*encode)(void*, Stream*), const char* path) {
+    unsigned char b[256], given[256], out[512];
+    FILE* file = fopen(path, "rb");
+    size_t size = fread(b, 1, sizeof(b), file);
+    memcpy(given, b, size);
+    Stream in = {given, size, 0}, written = {out, sizeof(out), 0};
+    if (decode(object, &in) || encode(object, &written)) {
+        return 1;
+    }
+    if (memcmp(given, b, size) != 0) {
+        fputs("the bytes given to decode were changed", stderr);
+        return 1;
+    }
+    puts(written.offset == size && memcmp(out, b, size) == 0 ? "ok" : "DIFFERENT");
+    return 0;
+}
+
+int main(int argc, char** argv) {
+""" + cases + """
+    return 1;
+}
+"""}, [["clang", "-Wno-override-module", "main.c", "probe.ll", "-o", "main"]], ["./main"]
+
+
+def rmw():
+    # it runs the .ebm itself: there is no generated code
+    return None, {"main.py": """import pathlib, subprocess, sys
+
+tool, fmt, path = sys.argv[1:]
+given = pathlib.Path(path).read_bytes()
+out = pathlib.Path(fmt + ".out")
+r = subprocess.run([tool, "-i", "../p.ebm", "--entry-point", fmt, "--binary-file", path, "--output-file", out], capture_output=True, text=True)
+if r.returncode != 0:
+    sys.exit(r.stderr[-300:] or "exit code " + str(r.returncode))
+if pathlib.Path(path).read_bytes() != given:
+    sys.exit("the bytes given to decode were changed")
+print("ok" if out.read_bytes() == given else "DIFFERENT")
+"""}, [], [sys.executable, "main.py", "TOOL"]
+
+
+# the languages that large_array does not have: a value is copied by the language itself, or moved
+FLAGS = {"go": ["--package=main"], "elixir": ["--module-name", "Probe"], "rust-zero-copy": ["--zero-copy"]}
 
 # what a copy looks like in the code; elixir has none, because no value of it ever changes
 COPY = {
@@ -59,6 +216,9 @@ COPY = {
     # `=` of D copies a struct and a fixed length array, and shares a slice and a pointer; the
     # calls in the runtime (bgnCopy itself) are not of the code
     "d": r"(?<!T )bgnCopy\((?!\*v\)|v[\[.])",
+    # in these, a value that is stored into a field or given back is one of its own: only the variables count
+    "cpp": r"bgn_copy|^\s+[\w:<>, ]+ \w+ = \(?\(\*this\)(\.\w+|\[\d+\])+;", "rust": r"let [^=]*= .*\.(clone|to_vec)\(\)", "rust-zero-copy": r"let [^=]*= .*\.(clone|to_vec)\(\)",
+    "zig": r"brgen_copy", "llvm": r"@__brgen_own_",
 }
 
 
@@ -236,10 +396,29 @@ def c_errors(dir, work):
     return "; ".join(wrong)
 
 
-HARNESSES = {**large_array.LANGUAGES, "c": c}
+HARNESSES = {**large_array.LANGUAGES, "c": c, "cpp": cpp, "rust": rust, "rust-zero-copy": lambda: rust("decode_exact_direct"), "zig": zig, "llvm": llvm, "rmw": rmw}
+
 
 def inputs_of(name):
     return {**INPUTS, **FAILING} if name in FAILING_LANGUAGES else INPUTS
+
+
+def generate(name, generator, work, ebm, target, check_copies):
+    """what is wrong with the generated code, or an empty text"""
+    flags = FLAGS.get(name, [])
+    generated = sp.run([generator, *flags, "-i", work / ebm], capture_output=True)
+    if generated.returncode != 0:
+        return "no code: " + generated.stderr.decode()[-2000:]
+    target.parent.mkdir(exist_ok=True)
+    target.write_bytes(generated.stdout)
+    if not check_copies:
+        return ""
+    read_only = sp.run([generator, *flags, "-i", work / "read_only.ebm"], check=True, capture_output=True).stdout.decode()
+    if COPY[name] and not re.search(COPY[name], generated.stdout.decode(), re.MULTILINE):
+        return "the pattern of a copy is not in the code"
+    if found := [line.strip() for line in read_only.splitlines() if COPY[name] and re.search(COPY[name], line)]:
+        return "copies what nothing changes: " + "; ".join(found)
+    return ""
 
 
 def run_language(name, work, tool_dir, harness, check_copies=True):
@@ -248,17 +427,10 @@ def run_language(name, work, tool_dir, harness, check_copies=True):
     ebm = "failing.ebm" if name in FAILING_LANGUAGES else "p.ebm"
     dir = work / name
     dir.mkdir()
-    flags = {"go": ["--package=main"], "elixir": ["--module-name", "Probe"]}.get(name, [])
-    generated = sp.run([tool_dir / f"ebm2{name}", *flags, "-i", work / ebm], capture_output=True)
-    if generated.returncode != 0:
-        return "no code: " + generated.stderr.decode()[-2000:]
-    (dir / source).parent.mkdir(exist_ok=True)
-    (dir / source).write_bytes(generated.stdout)
-    read_only = sp.run([tool_dir / f"ebm2{name}", *flags, "-i", work / "read_only.ebm"], check=True, capture_output=True).stdout.decode()
-    if check_copies and COPY[name] and not re.search(COPY[name], generated.stdout.decode()):
-        return "the pattern of a copy is not in the code"
-    if check_copies and (found := [line.strip() for line in read_only.splitlines() if COPY[name] and re.search(COPY[name], line)]):
-        return "copies what nothing changes: " + "; ".join(found)
+    generator = tool_dir / f"ebm2{name.split('-')[0]}"
+    command = [generator if word == "TOOL" else word for word in command]
+    if source and (error := generate(name, generator, work, ebm, dir / source, check_copies)):
+        return error
     for file, text in files.items():
         (dir / file).write_text(text)
     for step in build:

@@ -19360,5 +19360,21 @@
         "source": "$WORK_DIR/src/test/enum_open_u64.bgn",
         "failure_case": false,
         "hex": true
+    },
+    {
+        "name": "parameter_store",
+        "binary": "$WORK_DIR/test/binary_data/parameter_store/ok.dat",
+        "format_name": "ParameterStore",
+        "source": "$WORK_DIR/src/test/parameter_store.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "parameter_store_changed",
+        "binary": "$WORK_DIR/test/binary_data/parameter_store/changed.dat",
+        "format_name": "ParameterStore",
+        "source": "$WORK_DIR/src/test/parameter_store.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]

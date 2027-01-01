@@ -202,6 +202,10 @@ jobs:
             tests: |
               large_array/run.py -l ts,java,scala,csharp,dart,kotlin,lua,python,ruby,php,swift,go,elixir,ocaml,nim,d,odin
               array_copy/run.py -l ts,java,scala,csharp,dart,kotlin,lua,python,ruby,php,swift,go,elixir,ocaml,nim,d,odin
+          - name: array_copy
+            deps: ebm2cpp ebm2rust ebm2zig ebm2llvm
+            tests: |
+              array_copy/run.py -l cpp,rust,rust-zero-copy,zig,llvm,rmw
           - name: cross_language
             deps: ebm2go ebm2python ebm2ts ebm2cpp
             tests: |

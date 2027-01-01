@@ -1,0 +1,10 @@
+# a function that stores into its parameter does not change what it was called with
+format ParameterStore:
+    d :u8
+    fn next(p :u8) -> u8:
+        p = p + 1
+        return p
+    a :u8
+    a == next(d)
+    b :u8
+    b == d
