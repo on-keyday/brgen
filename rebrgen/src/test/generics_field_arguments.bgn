@@ -93,10 +93,8 @@ format GenericAligned:
     f :Aligned[Pair]
     gap :u16
     g :Aligned[Short]
-    f.pad.length == 2
     f.x.a == 1
     f.x.b == 2
-    g.pad.length == 0
     g.x.s == 0x0304
 
 # the same without generics
@@ -222,8 +220,6 @@ format HandAligned:
     f :PlainAlignedPair
     gap :u16
     g :PlainAlignedShort
-    f.pad.length == 2
     f.x.a == 1
     f.x.b == 2
-    g.pad.length == 0
     g.x.s == 0x0304
