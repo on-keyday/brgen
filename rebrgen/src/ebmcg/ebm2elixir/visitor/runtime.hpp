@@ -43,11 +43,14 @@ defmodule @M@.Runtime do
 
   @type special_float :: :infinity | :neg_infinity | {:nan, non_neg_integer}
 
-  @spec fail(Error.kind(), String.t()) :: no_return
+  # `:end_of_input` is a `:short_input` that stays one in a range (see within); decode gives it its name
+  @type kind :: Error.kind() | :end_of_input
+
+  @spec fail(kind, String.t()) :: no_return
   def fail(kind, message), do: raise(Error, kind: kind, message: message)
 
   # more: the fields of the error that are known besides
-  @spec fail(Error.kind(), String.t(), String.t(), keyword) :: no_return
+  @spec fail(kind, String.t(), String.t(), keyword) :: no_return
   def fail(kind, path, message, more \\ [])
   def fail(kind, "", message, more), do: raise(Error, [kind: kind, message: message] ++ more)
   def fail(kind, path, message, more), do: raise(Error, [kind: kind, path: path, message: path <> ": " <> message] ++ more)
@@ -58,7 +61,9 @@ defmodule @M@.Runtime do
     {value, rest} = f.()
     {:ok, value, rest}
   rescue
-    e in Error -> {:error, %{e | offset: offset(e.offset, {:at, byte_size(data)})}}
+    e in Error ->
+      kind = if e.kind == :end_of_input, do: :short_input, else: e.kind
+      {:error, %{e | kind: kind, offset: offset(e.offset, {:at, byte_size(data)})}}
   end
 
   # An encode has no input that could go on
@@ -68,17 +73,20 @@ defmodule @M@.Runtime do
     e in Error -> {:error, %{e | kind: encode_kind(e.kind), offset: nil, needed: nil}}
   end
 
-  defp encode_kind(kind) when kind in [:invalid, :short_input], do: :value
+  defp encode_kind(kind) when kind in [:invalid, :short_input, :end_of_input], do: :value
   defp encode_kind(kind), do: kind
 
   # The bytes of a range of a known length are there: an end inside it is wrong data. ends: the number
-  # of bytes that come after the range, {:at, the offset of its end}, or nil if it is not a part of the input
-  def within(ends, f) do
+  # of bytes that come after the range, {:at, the offset of its end}, or nil if it is not a part of the input.
+  # short: what an end inside it is if more input helps. `:short_input` for bytes that go on with the input
+  # around them, `:end_of_input` for a range up to the end of the whole input: no range around it changes that.
+  def within(ends, short \\ :invalid, f) do
     f.()
   rescue
     e in Error ->
       e = %{e | offset: offset(e.offset, ends)}
-      reraise(if(e.kind == :short_input, do: %{e | kind: :invalid, needed: nil}, else: e), __STACKTRACE__)
+      kind = if e.kind == :short_input, do: short, else: e.kind
+      reraise(%{e | kind: kind, needed: if(kind != :invalid, do: e.needed)}, __STACKTRACE__)
   end
 
   defp offset(_, nil), do: nil
@@ -129,15 +137,14 @@ defmodule @M@.Runtime do
   # The range of n bytes at the offset of the whole input; no length: up to its end
   def range_at(whole, path, offset, n \\ nil) do
     size = byte_size(whole)
-    n = if n == nil, do: size - offset, else: n
+    n = if n == nil, do: max(size - offset, 0), else: n
 
     if offset < 0 or n < 0 or offset + n > size do
       text = "subrange out of the input: #{n} bytes at offset #{offset}, but the input has #{size}"
 
-      # without a length (`subrange(.., offset)`) n is below 0 if the input ends before the offset
       if offset < 0 or n < 0,
         do: fail(:invalid, path, text),
-        else: fail(:short_input, path, text, offset: offset, needed: offset + n - size)
+        else: fail(:end_of_input, path, text, offset: offset, needed: offset + n - size)
     end
 
     binary_part(whole, offset, n)

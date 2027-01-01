@@ -95,3 +95,20 @@ format Nested:
         part :Deep
     fn total() -> u16:
         return head.x + deep.inner.x
+
+# ranges that end with the whole input, and bytes up to the end that are read again
+format FarIn:
+    off :u8
+    x :Inner(input = input.subrange(.., off))
+
+format Far:
+    n :u8
+    in :FarIn(input = input.subrange(n))
+
+format Rest:
+    data :[..]u8
+    x :Inner(input = data)
+
+format RestIn:
+    n :u8
+    rest :Rest(input = input.subrange(n))

@@ -251,6 +251,7 @@ EBM に足す物:
 | python、ruby、zig | 範囲の reader を別の型にし、不足の error を reader の型で決める | `Exception`、`RuntimeError`、`error.ValidationFailed` |
 | rust、rattle | 範囲の中を closure (async は async block) で受け、境目で種類を変える。async の reader と slice の decode には、error を変えられる reader の型が無い | `DecodeError(場所, InvalidData)`、`ArrayLengthMismatch` |
 | go | 範囲の中を関数で囲み、境目で `BgnInvalidIfShort` を呼ぶ (上の「Go の形」) | `BgnKind()` が `invalid` |
+| elixir | 範囲の中を fn で囲み (`Runtime.within`)、境目で種類を変える。入力全体の終わりでの不足は内部の種類 `:end_of_input` にし、外の範囲は変えず、公開の `decode` が `:short_input` にする。`off` が入力の終わりより先の `subrange(.., off)` も「足りない」 | `kind` が `:invalid` |
 | wuffs | 読む前に範囲の残りを見る。範囲の外の byte を待って中断しない | `#validation failed` |
 | java | 範囲の中を `try` で受け、境目で種類を変える。通常の道では何もしない | `BgnError.Kind.INVALID` |
 

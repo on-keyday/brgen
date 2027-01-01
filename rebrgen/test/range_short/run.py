@@ -87,9 +87,11 @@ AT_OFFSET = [
     ("at_in_cut", "AtIn", "02 04 03 000100", SHORT),
     ("at_in_small", "AtIn", "02 03 03 000100", WRONG),
     ("at_in_head_small", "AtIn", "01 04 03 00010002", WRONG),
+    ("at_rest_far", "AtRest", "03 00", SHORT),
     ("at_rest_in_ok", "AtRestIn", "01 02 00010002", OK),
     ("at_rest_in_cut", "AtRestIn", "01 02 000100", SHORT),
     ("at_rest_in_empty", "AtRestIn", "01 02", SHORT),
+    ("at_rest_in_far", "AtRestIn", "01 03", SHORT),
 ]
 SOURCES = {"range.bgn": RANGE, "from_bytes.bgn": FROM_BYTES, "at_offset.bgn": AT_OFFSET}
 
@@ -102,11 +104,12 @@ KINDS = {
     "ebm2rattle": (r"EndOfInput\(", r"ArrayLengthMismatch\(|AssertError\("),
     "ebm2zig": (r"error\.EndOfStream", r"error\.ValidationFailed"),
     "ebm2go": (r"more input can help: true", r"more input can help: false"),
+    "ebm2elixir": (r"^(Decode error: )?short_input: ", r"^(Decode error: )?invalid: "),
     "ebm2wuffs": (r"unexpected short read", r": validation failed"),
 }
 NOT_SUPPORTED = {"ebm2wuffs": ("from_bytes.bgn", "at_offset.bgn")}
 RUNNERS = [
-    "ebm2python", "ebm2ruby", "ebm2zig", "ebm2wuffs:default", "ebm2wuffs:chunked",
+    "ebm2python", "ebm2ruby", "ebm2zig", "ebm2elixir", "ebm2wuffs:default", "ebm2wuffs:chunked",
     "ebm2rust:std-io", "ebm2rust:zero-copy", "ebm2rust:async", "ebm2rust:async-zero-copy",
     "ebm2go:std-io", "ebm2go:slice-io", "ebm2go:append-io", "ebm2go:bit-stream",
 ]

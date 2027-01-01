@@ -20,7 +20,7 @@ Elixir の値は書き換えられない。EBM の代入、loop の中の更新�
    - kind は ADR 0074 の 5 つと同じ名前: `:short_input` `:invalid` `:value` `:short_output` `:unsupported`。
      文も ADR 0074 (`<format>.<field>: <何が起きたか>`)。まとめた 1 つの pattern が合わない時は、runtime が
      field ごとの byte 数から、入力が終わった field を見つける。
-     長さの決まった subrange の中の不足は、subrange を読む所で `:invalid` に変える。
+     長さの決まった subrange の中の不足は、subrange を読む所で `:invalid` に変える (入力全体の終わりでの不足は変えない。ADR 0074 の表)。
      runtime が見つける失敗 (添字、0 割り) は、decode からなら `:invalid`、encode からなら `:value`。
      失敗の形は最初 `{:error, kind, message}` だったが、項目を足せる struct に変えた。`offset` は、読む側が
      残りの binary しか持たないので、失敗した時に残りの byte 数から求める (range を出るたびに、その後ろの
