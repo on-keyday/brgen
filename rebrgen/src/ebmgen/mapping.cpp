@@ -413,6 +413,7 @@ namespace ebmgen {
     void MappingTable::build_location_names() {
         location_names_.clear();
         location_order_.clear();
+        unnamed_fields_.clear();
         // the names of the module, compared without case (a language like PHP does not tell the case
         // of a class name): a made name that is one of them gets _2, _3, ...
         std::unordered_set<std::string> used;
@@ -875,12 +876,16 @@ namespace ebmgen {
                     }
                     if (auto composite = field->body.composite_field_decl()) {
                         fields.push_back(f);
+                        unnamed_fields_.push_back(f);
                         flatten(composite->fields);
                         continue;
                     }
                     fields.push_back(f);
                     if (auto id = get_identifier(f)) {
                         names.insert(lower(id->body.data));
+                    }
+                    else if (field->body.field_decl()) {
+                        unnamed_fields_.push_back(f);
                     }
                 }
             };

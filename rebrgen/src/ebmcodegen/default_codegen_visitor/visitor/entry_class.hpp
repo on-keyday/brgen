@@ -49,11 +49,10 @@ DEFINE_VISITOR(entry) {
     // not by their form)
     {
         auto& unnamed = ctx.output().unnamed_fields;
-        for (auto& stmt : ctx.module().module().statements) {
-            auto field = stmt.body.field_decl();
-            if ((field && is_nil(field->name) && !is_nil(field->parent_struct)) || stmt.body.composite_field_decl()) {
-                unnamed.push_back(std::string(ctx.identifier(stmt.id)));
-            }
+        // as the fields of the formats refer to them: two fields that are the same (`:"\0"` twice) are
+        // one statement and an alias of it, each with a name (tftp.bgn: unnamed1, unnamed2)
+        for (auto& ref : ctx.module().unnamed_fields()) {
+            unnamed.push_back(std::string(ctx.identifier(ref)));
         }
         std::ranges::sort(unnamed);
         unnamed.erase(std::unique(unnamed.begin(), unnamed.end()), unnamed.end());

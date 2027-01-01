@@ -191,6 +191,13 @@ namespace ebmgen {
         std::string variant_name(ebm::TypeRef type, std::string_view prefix = "Variant") const;
         // the RuntimeState struct (nil when the module has none)
         ebm::StatementRef runtime_state_struct() const;
+        // the fields of a format that the .bgn does not name (`:"\0"`, the holder of a union, the storage
+        // of a bit group), as the fields of the format refer to them: a field that is the same as another
+        // one of the format is an alias of it, with a name of its own (unnamed2). Filled by
+        // enable_location_names.
+        const std::vector<ebm::StatementRef>& unnamed_fields() const {
+            return unnamed_fields_;
+        }
 
        private:
         EBMProxy module_;
@@ -207,6 +214,7 @@ namespace ebmgen {
         std::function<void(ebm::StatementRef, std::string&)> identifier_modifier;
         bool location_names_enabled_ = false;
         std::unordered_map<std::uint64_t, std::string> location_names_;
+        std::vector<ebm::StatementRef> unnamed_fields_;
         std::unordered_map<std::uint64_t, size_t> location_order_;
         std::function<std::string(std::string_view, std::string_view)> location_name_style_;
         bool style_union_names_ = false;
