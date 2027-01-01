@@ -47,7 +47,8 @@ namespace CODEGEN_NAMESPACE {
             "result", "self", "system", "int", "int8", "int16", "int32", "int64", "uint", "uint8", "uint16",
             "uint32", "uint64", "float", "float32", "float64", "bool", "byte", "char", "string", "seq",
             "array", "openArray", "true", "false", "len", "high", "low", "add", "echo", "typedesc",
-            "typeof", "sizeof", "ord", "chr", "new", "default", "copy", "items", "pairs", "repr"};
+            "typeof", "sizeof", "ord", "chr", "new", "default", "copy", "items", "pairs", "repr",
+            "Option", "some", "none", "isSome", "isNone", "get", "move", "quit", "Natural", "Positive"};
         auto n = nim_normalize(name);
         for (auto& r : reserved) {
             if (nim_normalize(r) == n) {
@@ -101,6 +102,15 @@ namespace CODEGEN_NAMESPACE {
             }
         }
         r += b;
+        return r;
+    }
+
+    // a name made of two: `set_` + `addr` is set_addr, not set_`addr`; a word of Nim gets backticks
+    inline std::string nim_name(std::string_view a, std::string_view b) {
+        auto r = nim_join(a, "") + nim_join(b, "");
+        if (nim_keywords().contains(r)) {
+            r = "`" + r + "`";
+        }
         return r;
     }
 
@@ -164,6 +174,9 @@ namespace CODEGEN_NAMESPACE {
             info.optional = true;
         }
         MAYBE(inner_type, ctx.get(inner_ref));
+        if (inner_type.body.kind == ebm::TypeKind::RECURSIVE_STRUCT) {
+            info.optional = false;  // a ref: nil is none
+        }
         switch (inner_type.body.kind) {
             case ebm::TypeKind::INT:
             case ebm::TypeKind::UINT:

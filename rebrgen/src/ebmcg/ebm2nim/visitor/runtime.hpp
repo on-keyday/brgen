@@ -39,12 +39,18 @@ proc bgnReader*(data: openArray[byte], pos: int64 = 0): BgnReader =
   result.len = int64(data.len)
   result.pos = pos
 
-proc remaining*(r: BgnReader): int64 = r.len - r.pos
+proc bgnRemaining*(r: BgnReader): int64 = r.len - r.pos
 
-template bgnId*(x: untyped): untyped = x
+proc bgnReader*(r: BgnReader): BgnReader = r
+
+## the object of a ref, which must be there
+proc bgnDeref*[T](x: ref T): var T =
+  if x == nil:
+    raise newBgnError(bekInvalid, "the value is not set")
+  x[]
 
 ## the reader of n bytes from the position, which the reader r keeps alive
-proc sub*(r: BgnReader, offset, n: int64): BgnReader =
+proc bgnSub*(r: BgnReader, offset, n: int64): BgnReader =
   if offset < 0 or n < 0 or offset > r.len - r.pos or n > r.len - r.pos - offset:
     raise newBgnError(bekShortInput, "input ends: need " & $n & " bytes at " & $offset & " but got " & $(r.len - r.pos), r.pos + offset, n)
   if n > 0:
@@ -52,38 +58,38 @@ proc sub*(r: BgnReader, offset, n: int64): BgnReader =
   result.len = n
 
 ## the reader of the next n bytes; r goes after them
-proc take*(r: var BgnReader, n: int64): BgnReader =
-  result = r.sub(0, n)
+proc bgnTake*(r: var BgnReader, n: int64): BgnReader =
+  result = r.bgnSub(0, n)
   r.pos += n
 
-proc need(r: BgnReader, n: int64) =
+proc bgnNeed(r: BgnReader, n: int64) =
   if n < 0 or n > r.len - r.pos:
     raise newBgnError(bekShortInput, "input ends: need " & $n & " bytes but got " & $(r.len - r.pos), r.pos, n)
 
-proc read*(r: var BgnReader, n: int64): seq[byte] =
-  r.need(n)
+proc bgnRead*(r: var BgnReader, n: int64): seq[byte] =
+  r.bgnNeed(n)
   result = newSeq[byte](int(n))
   for i in 0 ..< int(n):
     result[i] = r.data[r.pos + int64(i)]
   r.pos += n
 
-proc peek*(r: BgnReader, n: int64): seq[byte] =
-  r.need(n)
+proc bgnPeek*(r: BgnReader, n: int64): seq[byte] =
+  r.bgnNeed(n)
   result = newSeq[byte](int(n))
   for i in 0 ..< int(n):
     result[i] = r.data[r.pos + int64(i)]
 
 ## an unsigned integer of n bytes (1 to 8): one of 8 bytes is its bits
-proc readUint*(r: var BgnReader, n: int64, le: bool): int64 =
-  r.need(n)
+proc bgnReadUint*(r: var BgnReader, n: int64, le: bool): int64 =
+  r.bgnNeed(n)
   var v: uint64 = 0
   for i in 0 ..< n:
     v = (v shl 8) or uint64(r.data[r.pos + (if le: n - 1 - i else: i)])
   r.pos += n
   cast[int64](v)
 
-proc readInt*(r: var BgnReader, n: int64, le: bool): int64 =
-  let v = r.readUint(n, le)
+proc bgnReadInt*(r: var BgnReader, n: int64, le: bool): int64 =
+  let v = r.bgnReadUint(n, le)
   let unused = 64 - n * 8
   ashr(v shl unused, unused)
 
@@ -95,12 +101,12 @@ proc bgnToBits(v: int64, n: int64, le: bool, data: var seq[byte]) =
     data[start + (if le: i else: int(n) - 1 - i)] = uint8(x and 0xff)
     x = x shr 8
 
-proc size*(w: BgnWriter): int64 = int64(w.data.len)
+proc bgnSize*(w: BgnWriter): int64 = int64(w.data.len)
 
-proc write*(w: var BgnWriter, b: openArray[byte]) = w.data.add(b)
+proc bgnWrite*(w: var BgnWriter, b: openArray[byte]) = w.data.add(b)
 
 ## the low n bytes of v: encode has checked that the value of the field fits in them
-proc writeUint*(w: var BgnWriter, v: int64, n: int64, le: bool) = bgnToBits(v, n, le, w.data)
+proc bgnWriteUint*(w: var BgnWriter, v: int64, n: int64, le: bool) = bgnToBits(v, n, le, w.data)
 
 proc bgnLe*(): bool = cpuEndian == littleEndian
 

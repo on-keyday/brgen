@@ -27,5 +27,10 @@ struct NimUnion {
     std::vector<ebm::TypeRef> members;
 };
 std::map<std::uint64_t, NimUnion> unions;
-// the procs of a format that change it: `self: var T`
-bool self_is_var = false;
+// which procs change self (`self: var T`)
+std::shared_ptr<ebmcodegen::util::StateFlow> flow;
+
+// the body of a getter is written again as a proc that gives the field itself (`nameVar`), for a
+// setter that changes a member of a union through it: `return` gives the place, and where the
+// getter gives none this one raises
+bool getter_as_var = false;

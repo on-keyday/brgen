@@ -8,6 +8,12 @@ namespace CODEGEN_NAMESPACE {
         return std::string(name) + "*";
     }
 
+    // A member of an enum is a constant `<Enum>_<member>`: Nim has one scope for the types and the
+    // constants of a module, so that `Tag.integer` and a format `Integer` could not be both
+    inline std::string nim_enum_member(std::string_view enum_name, std::string_view member) {
+        return nim_name(enum_name, "_" + nim_join(member, ""));
+    }
+
     inline std::string nim_error_kind(ebm::ErrorKind kind) {
         switch (kind) {
             case ebm::ErrorKind::SHORT_INPUT:
@@ -54,6 +60,21 @@ namespace CODEGEN_NAMESPACE {
                 default:
                     break;
             }
+            if (auto ed = stmt.body.enum_decl()) {
+                // the members of an enum are constants of one scope
+                std::unordered_map<std::string, std::pair<std::string, ebm::StatementRef>> members;
+                for (auto& m : ed->members.container) {
+                    auto mid = ctx.module().get_identifier(m);
+                    if (!mid) {
+                        continue;
+                    }
+                    auto [mit, ins] = members.try_emplace(nim_normalize(nim_fix_name(mid->body.data)), mid->body.data, m);
+                    if (!ins && get_id(mit->second.second) != get_id(m)) {
+                        return unexpect_error("name collision: {} and {} are members of {} that are one name in Nim, which does not tell case and `_` after the first letter; rename one of them",
+                                              describe(mit->second.second, mit->second.first), describe(m, mid->body.data), std::string(ctx.identifier(stmt.id)));
+                    }
+                }
+            }
             if (!top) {
                 continue;
             }
@@ -90,30 +111,52 @@ namespace CODEGEN_NAMESPACE {
         return members;
     }
 
-    // Each union that a field has gets the name of the format and of the field
+    inline bool nim_is_union(const ebm::Type& type) {
+        return type.body.kind == ebm::TypeKind::STRUCT_UNION ||
+               (type.body.kind == ebm::TypeKind::VARIANT && type.body.variant_desc() && is_nil(type.body.variant_desc()->common_type));
+    }
+
+    // Each union gets the name of the format and of the field or the property that has it
+    // (`<Format><Field>Union`), or BgnUnion<id>
     template <typename Ctx>
     expected<void> nim_collect_unions(Ctx& ctx) {
-        for (auto& stmt : ctx.module().module().statements) {
-            auto fd = stmt.body.field_decl();
-            if (!fd || is_nil(fd->field_type)) {
-                continue;
+        auto add = [&](ebm::TypeRef type_ref, ebm::StatementRef owner_ref, ebm::StatementRef named) -> expected<void> {
+            if (is_nil(type_ref) || ctx.config().unions.contains(get_id(type_ref))) {
+                return {};
             }
-            MAYBE(type, ctx.get(fd->field_type));
-            const bool su = type.body.kind == ebm::TypeKind::STRUCT_UNION;
-            const bool vu = type.body.kind == ebm::TypeKind::VARIANT && type.body.variant_desc() && is_nil(type.body.variant_desc()->common_type);
-            if (!su && !vu) {
-                continue;
+            MAYBE(type, ctx.get(type_ref));
+            if (!nim_is_union(type)) {
+                return {};
             }
-            if (ctx.config().unions.contains(get_id(fd->field_type))) {
-                continue;
-            }
-            std::string field_name(ctx.identifier(stmt.id));
+            std::string field_name(ctx.identifier(named));
             if (!field_name.empty()) {
                 field_name[0] = std::toupper((unsigned char)field_name[0]);
             }
-            std::string owner = is_nil(fd->parent_struct) ? "Bgn" : std::string(ctx.identifier(fd->parent_struct));
+            std::string owner = is_nil(owner_ref) ? "Bgn" : std::string(ctx.identifier(owner_ref));
             MAYBE(members, nim_union_members(ctx, type));
-            ctx.config().unions[get_id(fd->field_type)] = {nim_join(nim_join(owner, ""), nim_join(field_name, "Union")), std::move(members)};
+            auto name = nim_join(owner, nim_join(field_name, "Union"));
+            for (auto& [id, u] : ctx.config().unions) {
+                if (nim_normalize(u.name) == nim_normalize(name)) {
+                    name = std::format("{}{}", name, get_id(type_ref));
+                    break;
+                }
+            }
+            ctx.config().unions[get_id(type_ref)] = {name, std::move(members)};
+            return {};
+        };
+        for (auto& stmt : ctx.module().module().statements) {
+            if (auto fd = stmt.body.field_decl()) {
+                MAYBE_VOID(a, add(fd->field_type, from_weak(fd->parent_struct), stmt.id));
+            }
+            else if (auto pd = stmt.body.property_decl()) {
+                MAYBE_VOID(a, add(pd->property_type, from_weak(pd->parent_format), stmt.id));
+            }
+        }
+        for (auto& type : ctx.module().module().types) {
+            if (nim_is_union(type) && !ctx.config().unions.contains(get_id(type.id))) {
+                MAYBE(members, nim_union_members(ctx, type));
+                ctx.config().unions[get_id(type.id)] = {std::format("BgnUnion{}", get_id(type.id)), std::move(members)};
+            }
         }
         return {};
     }
@@ -141,6 +184,14 @@ namespace CODEGEN_NAMESPACE {
                 }
             }
         }
+        // the same type of Nim (ul16 and u16 are both uint16)
+        MAYBE(wanted, ctx.visit(member));
+        for (size_t i = 0; i < ms.size(); i++) {
+            MAYBE(t, ctx.visit(ms[i]));
+            if (t.to_string() == wanted.to_string()) {
+                return i;
+            }
+        }
         return unexpect_error("type {} is not a member of the union {}", get_id(member), it->second.name);
     }
 
@@ -166,7 +217,7 @@ namespace CODEGEN_NAMESPACE {
     template <typename Ctx>
     expected<void> nim_write_unions(Ctx& ctx) {
         auto& t = ctx.config().type_section;
-        auto& p = ctx.config().proc_section;
+        auto& p = ctx.config().const_section;
         for (auto& [id, u] : ctx.config().unions) {
             auto scope = t.indent_scope();
             t.writeln(nim_export(u.name), " = object");
@@ -182,7 +233,8 @@ namespace CODEGEN_NAMESPACE {
                 MAYBE(mt, ctx.visit(u.members[i]));
                 auto n = std::to_string(i);
                 auto check = std::format("  if u.kind != {}: raise newBgnError(bekInvalid, \"the union field does not hold the member that is read\")", i + 1);
-                p.writeln("proc arm", n, "*(u: ", u.name, "): lent ", mt.to_writer(), " =");
+                const bool is_ref = mt.to_string().starts_with("ref ");
+                p.writeln("proc arm", n, "*(u: ", u.name, "): ", is_ref ? "" : "lent ", mt.to_writer(), " =");
                 p.writeln(check);
                 p.writeln("  u.m", n);
                 p.writeln();
@@ -204,7 +256,7 @@ namespace CODEGEN_NAMESPACE {
         }
         for (auto& f : decl->fields.container) {
             if (ctx.get_kind(f) == ebm::StatementKind::FIELD_DECL && nim_normalize(ctx.identifier(f)) == nim_normalize(name)) {
-                return nim_join(name, "X");
+                return nim_name(name, "X");
             }
         }
         return name;
@@ -217,7 +269,7 @@ namespace CODEGEN_NAMESPACE {
     expected<Result> nim_function_decl(Ctx& ctx) {
         std::string name(ctx.identifier());
         if (auto inner = hoisted_accessor_inner_ident(ctx)) {
-            name = nim_join(*inner, "_" + name);
+            name = nim_name(*inner, "_" + name);
         }
         std::string ret;
         if (!is_nil(ctx.func_decl.return_type)) {
@@ -226,7 +278,7 @@ namespace CODEGEN_NAMESPACE {
         }
         const bool method = !is_nil(ctx.func_decl.parent_format);
         const bool getter = ctx.func_decl.kind == ebm::FunctionKind::PROPERTY_GETTER || ctx.func_decl.kind == ebm::FunctionKind::COMPOSITE_GETTER;
-        const bool changes_self = ctx.func_decl.kind == ebm::FunctionKind::DECODE || is_setter_func(ctx.func_decl.kind);
+        const bool changes_self = ctx.func_decl.kind == ebm::FunctionKind::DECODE || is_setter_func(ctx.func_decl.kind) || ctx.config().flow->changes_self(ctx.item_id);
         std::string params;
         if (method) {
             params = std::format("self: {}{}", changes_self ? "var " : "", ctx.identifier(ctx.func_decl.parent_format));
@@ -242,7 +294,7 @@ namespace CODEGEN_NAMESPACE {
             name = nim_accessor_name(ctx, from_weak(ctx.func_decl.parent_format), name);
         }
         else if (is_setter_func(ctx.func_decl.kind)) {
-            name = nim_join("set_", name);
+            name = nim_name("set_", name);
         }
         auto head = std::format("proc {}({}){}", nim_export(name), params, ret.empty() ? "" : ": " + ret);
         ctx.config().forward_decls.writeln(head);
@@ -282,11 +334,50 @@ namespace CODEGEN_NAMESPACE {
             }
         }
         w.writeln();
+        // a getter of a member of a union gives a copy; the setters change the member by this one
+        if (method && getter && ctx.func_decl.params.container.empty() && !ret.starts_with("ref ") && ctx.is(ebm::TypeKind::PTR, ctx.func_decl.return_type)) {
+            MAYBE(ret_kind_type, ctx.get(ctx.func_decl.return_type));
+            MAYBE(pointee, ret_kind_type.body.pointee_type());
+            MAYBE(pointee_type, ctx.visit(pointee));
+            auto var_head = std::format("proc {}(self: var {}): var {}", nim_export(nim_name(name, "Var")), ctx.identifier(ctx.func_decl.parent_format), pointee_type.to_string());
+            ctx.config().forward_decls.writeln(var_head);
+            w.writeln(var_head, " =");
+            ctx.config().getter_as_var = true;
+            auto body = ctx.visit(ctx.func_decl.body);
+            ctx.config().getter_as_var = false;
+            if (!body) {
+                return unexpect_error(std::move(body.error()));
+            }
+            {
+                auto scope = w.indent_scope();
+                w.write(body->to_writer());
+                w.writeln("raise newBgnError(bekInvalid, \"the field is not present\")");
+            }
+            w.writeln();
+        }
         if (auto wrapper_ref = ctx.func_decl.wrapper_function()) {
             MAYBE(wrapper, ctx.visit(*wrapper_ref));
             w.write(wrapper.to_writer());
         }
         return w;
+    }
+
+    // The object that a proc is called on: a place (a proc that changes it changes the object
+    // itself, not a copy), and the object of a ref
+    template <typename Ctx>
+    expected<std::string> nim_receiver(Ctx& ctx, const ebm::ExpressionRef& base_ref) {
+        auto saved = ctx.config().as_place;
+        ctx.config().as_place = true;
+        auto base = nim_place(ctx, base_ref);
+        ctx.config().as_place = saved;
+        if (!base) {
+            return unexpect_error(std::move(base.error()));
+        }
+        MAYBE(base_expr, ctx.get(base_ref));
+        if (!is_nil(base_expr.body.type) && ctx.is(ebm::TypeKind::RECURSIVE_STRUCT, base_expr.body.type)) {
+            return std::format("bgnDeref({})", *base);
+        }
+        return *base;
     }
 
     template <typename Ctx>
@@ -298,11 +389,19 @@ namespace CODEGEN_NAMESPACE {
             if (on_outer) {
                 base = "self";
             }
+            else if (as_place) {
+                MAYBE(b, nim_receiver(mctx, mctx.base));
+                base = b;
+            }
             else {
                 MAYBE(base_str, mctx.visit(mctx.base));
                 base = base_str.to_string();
             }
             std::string call = params.params.empty() ? std::format("{}.{}", base, nim_accessor_name(mctx, from_weak(getter.parent_format), std::string(name))) : std::format("{}.{}({})", base, name, params.state_args);
+            if (as_place && params.params.empty()) {
+                // the field itself, to change it
+                return Result(std::format("{}.{}", base, nim_name(nim_accessor_name(mctx, from_weak(getter.parent_format), std::string(name)), "Var")));
+            }
             MAYBE(v, nim_to_value(mctx, getter.return_type, call));
             if (mctx.config().getter_as_option == get_id(mctx.item_id)) {
                 return Result(v);
@@ -318,7 +417,7 @@ namespace CODEGEN_NAMESPACE {
         MAYBE(prop_info, analyze_property_member_access(mctx, mctx.member, false));
         if (prop_info && prop_info->getter && !is_nil(prop_info->getter->parent_format)) {
             auto name = prop_info->inner_anon
-                            ? nim_join(prop_info->hoisted_method_name("_"), "")
+                            ? nim_name(prop_info->hoisted_method_name("_"), "")
                             : std::string(mctx.identifier(prop_info->getter_ref));
             return emit_getter_call(name, prop_info->getter_params, *prop_info->getter, prop_info->inner_anon);
         }
@@ -331,6 +430,12 @@ namespace CODEGEN_NAMESPACE {
                 MAYBE(getter_params, collect_func_param_names(mctx, *fd));
                 return emit_getter_call(mctx.identifier(member_stmt->id), getter_params, *fd, false);
             }
+        }
+        if (member_stmt && member_stmt->body.kind == ebm::StatementKind::FUNCTION_DECL) {
+            // a proc of the object: `base.f` of a call
+            MAYBE(base, nim_receiver(mctx, mctx.base));
+            MAYBE(fname, mctx.identifier(mctx.member));
+            return Result(std::format("{}.{}", base, fname));
         }
         if (member_stmt && member_stmt->body.kind == ebm::StatementKind::FIELD_DECL) {
             if (auto fd = member_stmt->body.field_decl(); fd && fd->is_state_variable()) {
@@ -388,14 +493,8 @@ namespace CODEGEN_NAMESPACE {
             }
             else {
                 MAYBE(base_ref, callee.body.base());
-                auto saved = ctx.config().as_place;
-                ctx.config().as_place = true;
-                auto base = ctx.visit(base_ref);
-                ctx.config().as_place = saved;
-                if (!base) {
-                    return unexpect_error(std::move(base.error()));
-                }
-                target = std::format("{}.{}", base->to_string(), ctx.identifier(func->id));
+                MAYBE(base, nim_receiver(ctx, base_ref));
+                target = std::format("{}.{}", base, ctx.identifier(func->id));
             }
         }
         else if (callee.body.kind == ebm::ExpressionKind::IDENTIFIER) {

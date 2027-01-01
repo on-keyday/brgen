@@ -41,6 +41,7 @@ DEFINE_VISITOR(entry_before) {
     ctx.module().register_default_prefix(ebm::StatementKind::ENDIAN_VARIABLE, "tmp");
 
     MAYBE_VOID(unions, nim_collect_unions(ctx));
+    config.flow = std::make_shared<ebmcodegen::util::StateFlow>(ctx.module(), true);
 
     config.begin_block = ":";
     config.end_block = "";
@@ -268,12 +269,16 @@ DEFINE_VISITOR(entry_before) {
             }
             case ebm::TypeKind::RECURSIVE_STRUCT: {
                 MAYBE(id, type.body.id());
-                return CODE(ctx.identifier(id), "()");
+                return CODE("(ref ", ctx.identifier(id), ")()");
             }
             case ebm::TypeKind::OPTIONAL:
             case ebm::TypeKind::PTR: {
                 MAYBE(t, ctx.visit(ctx.type));
-                return CODE("default(", t.to_writer(), ")");
+                if (t.to_string().starts_with("ref ")) {
+                    return Result("nil");
+                }
+                // nim_to_kept and nim_to_value_of make it none of the type where it is used
+                return Result("bgnNone");
             }
             case ebm::TypeKind::STRUCT_UNION: {
                 MAYBE(t, ctx.visit(ctx.type));
@@ -386,7 +391,15 @@ DEFINE_VISITOR(entry_before) {
             MAYBE(v, nim_to_value(ctx, to_ref, std::format("{}.arm{}", src, arm)));
             return Result(v);
         }
-        if (to_kind == ebm::TypeKind::STRUCT_UNION || to_kind == ebm::TypeKind::VARIANT || to_kind == ebm::TypeKind::META) {
+        if (to_kind == ebm::TypeKind::STRUCT_UNION || to_kind == ebm::TypeKind::VARIANT) {
+            // a union that holds the value
+            MAYBE(arm, nim_union_arm(ctx, to_ref, from_ref));
+            MAYBE(union_name, ctx.visit(to_ref));
+            auto& members = ctx.config().unions[get_id(to_ref)].members;
+            MAYBE(kept, nim_to_kept(ctx, from_ref, members[arm], src));
+            return Result(std::format("{}(kind: {}, m{}: {})", union_name.to_string(), arm + 1, arm, kept));
+        }
+        if (to_kind == ebm::TypeKind::META) {
             return Result(src);
         }
         if (from_kind == ebm::TypeKind::ENUM) {
@@ -503,7 +516,8 @@ DEFINE_VISITOR(entry_before) {
         MAYBE(els_expr, ctx.get(ctx.else_));
         MAYBE(t, nim_to_value_of(ctx, then_expr.body.type, ctx.type, then.to_string()));
         MAYBE(e, nim_to_value_of(ctx, els_expr.body.type, ctx.type, els.to_string()));
-        return CODE("(if ", cond.to_writer(), ": ", t, " else: ", e, ")");
+        // two pairs: a condition loses the outer one (tidy_condition_brace)
+        return CODE("((if ", cond.to_writer(), ": ", t, " else: ", e, "))");
     };
 
     // A field is a field of the object of the type of its width
@@ -593,12 +607,16 @@ DEFINE_VISITOR(entry_before) {
             }
         }
         ctx.config().proc_section.write(w);
+        // the formats written inside this one write themselves into the sections
+        MAYBE_VOID(nested, visit_nested_types(ctx, ctx.struct_decl, [&](auto&) -> expected<void> { return {}; }));
         return Result{};
     };
 
+    // A state variable is shared with the caller: a var parameter
     config.param_visitor = [](Context_Statement_PARAMETER_DECL& ctx, Result type) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
-        return CODE(ctx.identifier(), ": ", type.to_writer());
+        const bool shared = ctx.param_decl.is_state_variable() || ctx.param_decl.is_runtime_state();
+        return CODE(ctx.identifier(), ": ", shared ? "var " : "", type.to_writer());
     };
 
     config.function_decl_custom = [](Context_Statement_FUNCTION_DECL& ctx) -> expected<Result> {
@@ -615,6 +633,19 @@ DEFINE_VISITOR(entry_before) {
         }
         if (is_nil(ctx.value)) {
             return CODELINE("return");
+        }
+        if (ctx.config().getter_as_var) {
+            // the field itself, or nothing (the proc raises after the body)
+            MAYBE(value_expr, ctx.get(ctx.value));
+            ebm::ExpressionRef target = ctx.value;
+            if (auto t = value_expr.body.target_expr()) {
+                target = *t;
+            }
+            else if (value_expr.body.kind == ebm::ExpressionKind::DEFAULT_VALUE) {
+                return CODELINE("raise newBgnError(bekInvalid, \"the field is not present\")");
+            }
+            MAYBE(place, nim_place(ctx, target));
+            return CODELINE("return ", place);
         }
         CodeWriter w;
         auto add = ctx.add_writer();
@@ -636,7 +667,7 @@ DEFINE_VISITOR(entry_before) {
     };
 
     // An enum is a distinct integer: a value that is not of a member is kept as it is. A member is
-    // a template of the type (`Kind.a`), so that two enums can have members of one name.
+    // a constant `Kind_a`.
     config.enum_decl_visitor = [](Context_Statement_ENUM_DECL& ctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         auto name = ctx.identifier();
@@ -647,7 +678,7 @@ DEFINE_VISITOR(entry_before) {
         c.writeln("proc `$`*(a: ", name, "): string {.borrow.}");
         for (auto& m : ctx.enum_decl.members.container) {
             MAYBE(v, enum_member_value(ctx, m));
-            c.writeln("template ", nim_export(ctx.identifier(m)), "(T: typedesc[", name, "]): ", name, " = ", name, "(bgnKeep(", raw, ", ", v, "))");
+            c.writeln("const ", nim_export(nim_enum_member(name, ctx.identifier(m))), " = ", name, "(bgnKeep(", raw, ", ", v, "))");
         }
         c.writeln();
         return Result{};
@@ -657,10 +688,7 @@ DEFINE_VISITOR(entry_before) {
     config.identifier_custom = [](Context_Expression_IDENTIFIER& ctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         if (auto member = ctx.template get_field<"enum_member_decl">(from_weak(ctx.id))) {
-            if (ctx.config().in_enum_member_value) {
-                return pass;
-            }
-            return CODE(ctx.identifier(from_weak(member->enum_decl)), ".", ctx.identifier(from_weak(ctx.id)));
+            return CODE(nim_enum_member(ctx.identifier(from_weak(member->enum_decl)), ctx.identifier(from_weak(ctx.id))));
         }
         // a field of the format, in a proc: it keeps the type of its width
         if (auto field = ctx.template get_field<"field_decl">(from_weak(ctx.id)); field && !is_nil(field->parent_struct) && !ctx.config().as_place) {
@@ -682,6 +710,7 @@ DEFINE_VISITOR(entry_before) {
 
     // IS_PRESENT: a getter gives none when the property is not there
     config.getter_presence_test = ".isSome";
+    config.recursive_getter_presence_test = [](const std::string& getter) { return "(" + getter + " != nil)"; };
     config.init_check_visitor = [](Context_Statement_INIT_CHECK& ctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         if (ctx.init_check.init_check_type == ebm::InitCheckType::field_init_encode ||
@@ -699,6 +728,9 @@ DEFINE_VISITOR(entry_before) {
             auto indent = w.indent_scope();
             if (ctx.init_check.init_check_type == ebm::InitCheckType::union_init_encode) {
                 w.writeln("raise newBgnError(bekInvalid, \"the union field does not hold the member that is written\")");
+            }
+            else if (ctx.init_check.init_check_type == ebm::InitCheckType::union_get && ctx.config().getter_as_var) {
+                w.writeln("raise newBgnError(bekInvalid, \"the field is not present\")");
             }
             else if (ctx.init_check.init_check_type == ebm::InitCheckType::union_get) {
                 MAYBE(fd, ctx.template get_field<"func_decl">(from_weak(ctx.init_check.related_function)));
@@ -807,10 +839,10 @@ DEFINE_VISITOR(entry_before) {
         auto io_ = ctx.identifier(ctx.read_data.io_ref);
         std::string read;
         if (io->method == "float") {
-            read = std::format("bgnF{}({}.readUint({}, {}))", io->bytes * 8, io_, io->bytes, io->little);
+            read = std::format("bgnF{}({}.bgnReadUint({}, {}))", io->bytes * 8, io_, io->bytes, io->little);
         }
         else {
-            read = std::format("{}.read{}({}, {})", io_, io->method == "int" ? "Int" : "Uint", io->bytes, io->little);
+            read = std::format("{}.bgnRead{}({}, {})", io_, io->method == "int" ? "Int" : "Uint", io->bytes, io->little);
         }
         MAYBE(value, nim_int_to_enum(ctx, ctx.read_data.data_type, read));
         MAYBE(assign, nim_store(ctx, ctx.read_data.target, ctx.read_data.data_type, value));
@@ -822,7 +854,7 @@ DEFINE_VISITOR(entry_before) {
 
     config.get_remaining_bytes_custom = [](Context_Expression_GET_REMAINING_BYTES& ctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
-        return CODE(ctx.identifier(ctx.io_ref), ".remaining()");
+        return CODE(ctx.identifier(ctx.io_ref), ".bgnRemaining()");
     };
 
     config.read_data_bytes_io_wrapper = [](Context_Statement_READ_DATA& ctx, BytesType /*cand*/, Result /*target*/, std::string io_) -> expected<Result> {
@@ -830,7 +862,7 @@ DEFINE_VISITOR(entry_before) {
         if (ctx.read_data.lowered_statement()) return pass;
         CodeWriter w;
         if (auto dyn = ctx.read_data.size.ref(); dyn && ctx.is(ebm::ExpressionKind::GET_REMAINING_BYTES, *dyn)) {
-            MAYBE(assign, nim_store(ctx, ctx.read_data.target, ctx.read_data.data_type, std::format("{0}.read({0}.remaining())", io_)));
+            MAYBE(assign, nim_store(ctx, ctx.read_data.target, ctx.read_data.data_type, std::format("{0}.bgnRead({0}.bgnRemaining())", io_)));
             w.write(assign);
             MAYBE(target, ctx.visit(ctx.read_data.target));
             ebmcodegen::util::append_runtime_offset(ctx, ctx.read_data.io_ref, w, CODE("bgnLen(", target.to_writer(), ")"));
@@ -838,11 +870,11 @@ DEFINE_VISITOR(entry_before) {
         }
         MAYBE(size_str, get_size_str(ctx, ctx.read_data.size));
         if (ctx.read_data.attribute.is_peek()) {
-            MAYBE(assign, nim_store(ctx, ctx.read_data.target, ctx.read_data.data_type, std::format("{}.peek({})", io_, size_str.to_string())));
+            MAYBE(assign, nim_store(ctx, ctx.read_data.target, ctx.read_data.data_type, std::format("{}.bgnPeek({})", io_, size_str.to_string())));
             w.write(assign);
             return w;
         }
-        MAYBE(assign, nim_store(ctx, ctx.read_data.target, ctx.read_data.data_type, std::format("{}.read({})", io_, size_str.to_string())));
+        MAYBE(assign, nim_store(ctx, ctx.read_data.target, ctx.read_data.data_type, std::format("{}.bgnRead({})", io_, size_str.to_string())));
         w.write(assign);
         ebmcodegen::util::append_runtime_offset(ctx, ctx.read_data.io_ref, w, size_str);
         return w;
@@ -874,7 +906,7 @@ DEFINE_VISITOR(entry_before) {
         MAYBE(size_str, get_size_str(ctx, ctx.write_data.size));
         auto io_ = ctx.identifier(ctx.write_data.io_ref);
         CodeWriter w;
-        w.writeln(io_, ".writeUint(", value, ", ", std::to_string(io->bytes), ", ", io->little, ")");
+        w.writeln(io_, ".bgnWriteUint(", value, ", ", std::to_string(io->bytes), ", ", io->little, ")");
         ebmcodegen::util::append_runtime_offset(ctx, ctx.write_data.io_ref, w, size_str);
         return w;
     };
@@ -884,7 +916,7 @@ DEFINE_VISITOR(entry_before) {
         if (ctx.write_data.lowered_statement()) return pass;
         MAYBE(size_str, get_size_str(ctx, ctx.write_data.size));
         CodeWriter w;
-        w.writeln(io_, ".write(bgnHead(", target.to_writer(), ", ", size_str, "))");
+        w.writeln(io_, ".bgnWrite(bgnHead(", target.to_writer(), ", ", size_str, "))");
         ebmcodegen::util::append_runtime_offset(ctx, ctx.write_data.io_ref, w, size_str);
         return w;
     };
@@ -894,7 +926,7 @@ DEFINE_VISITOR(entry_before) {
         using namespace CODEGEN_NAMESPACE;
         CodeWriter w;
         const auto rs = runtime_state.to_string();
-        w.writeln(rs, ".whole_input = ", io_, ".sub(0, ", io_, ".remaining())");
+        w.writeln(rs, ".whole_input = ", io_, ".bgnSub(0, ", io_, ".bgnRemaining())");
         return w;
     };
     config.sub_byte_range_at_offset_wrapper = [](Context_Statement_SUB_BYTE_RANGE& ctx, std::string io_, Result offset, std::optional<Result> length, Result do_io) -> expected<Result> {
@@ -905,11 +937,11 @@ DEFINE_VISITOR(entry_before) {
             auto scope = w.indent_scope();
             w.writeln("let bgn_whole = runtime_state.whole_input");
             w.writeln("let bgn_sub_offset: int64 = ", offset.to_writer());
-            w.writeln("let bgn_sub_rest: int64 = bgn_whole.remaining() -% bgn_sub_offset");
+            w.writeln("let bgn_sub_rest: int64 = bgn_whole.bgnRemaining() -% bgn_sub_offset");
             w.writeln("let bgn_sub_len: int64 = ", length ? CODE(length->to_writer()) : CODE("bgn_sub_rest"));
             w.writeln("if bgn_sub_offset < 0 or bgn_sub_rest < 0 or bgn_sub_len < 0 or bgn_sub_len > bgn_sub_rest:");
-            w.writeln("    raise newBgnError(bekShortInput, \"subrange out of the input: \" & $bgn_sub_len & \" bytes at offset \" & $bgn_sub_offset & \", but the input has \" & $bgn_whole.remaining(), bgn_sub_offset, bgn_sub_len)");
-            w.writeln("var ", io_, " = bgn_whole.sub(bgn_sub_offset, bgn_sub_len)");
+            w.writeln("    raise newBgnError(bekShortInput, \"subrange out of the input: \" & $bgn_sub_len & \" bytes at offset \" & $bgn_sub_offset & \", but the input has \" & $bgn_whole.bgnRemaining(), bgn_sub_offset, bgn_sub_len)");
+            w.writeln("var ", io_, " = bgn_whole.bgnSub(bgn_sub_offset, bgn_sub_len)");
             w.writeln("let rs_start = runtime_state.offset");
             w.writeln("runtime_state.offset = bgn_sub_offset");
             w.write(do_io.to_writer());
@@ -924,21 +956,46 @@ DEFINE_VISITOR(entry_before) {
         sp.length_decl = "let sub_len: int64 = ";
         sp.local_decl = "var ";
         sp.statement_end = "";
-        sp.reader_begin = "bgnId(";
-        sp.read_method = ".take";
+        sp.reader_begin = "bgnReader(";
+        sp.read_method = ".bgnTake";
         sp.writer_new = "BgnWriter()";
         sp.rs_start = "rs_start";
         sp.offset = "runtime_state.offset";
         sp.add = " +% ";
         sp.check_begin = "if ";
-        sp.size = ".size()";
+        sp.size = ".bgnSize()";
         sp.check_end = ":";
         sp.mismatch = "raise newBgnError(bekValue, \"length mismatch\")";
         sp.check_close = "";
-        sp.write_method = ".write(";
+        sp.write_method = ".bgnWrite(";
         sp.bytes = ".data";
         config.sub_byte_range_spelling = std::move(sp);
     }
+
+    config.enum_member_custom = [](Context_Expression_ENUM_MEMBER& ctx) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        MAYBE(member_name, ctx.identifier(ctx.member));
+        return CODE(nim_enum_member(ctx.identifier(ctx.enum_decl), member_name));
+    };
+
+    // a call of a function that can fail: its exception goes through
+    config.fallible_call_visitor = [](Context_Statement_FALLIBLE_CALL& ctx) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        CodeWriter w;
+        auto add = ctx.add_writer();
+        MAYBE(call, ctx.visit(ctx.fallible_call.call));
+        MAYBE(got, ctx.get_writer());
+        w.write(std::move(got.get()));
+        MAYBE(call_expr, ctx.get(ctx.fallible_call.call));
+        if (is_nil(ctx.fallible_call.target)) {
+            const bool has_value = !is_nil(call_expr.body.type) && !ctx.is(ebm::TypeKind::VOID, call_expr.body.type);
+            w.writeln(has_value ? "discard " : "", call.to_writer());
+            return w;
+        }
+        MAYBE(assign, nim_store(ctx, ctx.fallible_call.target, call_expr.body.type, call.to_string()));
+        w.write(assign);
+        return w;
+    };
 
     config.member_access_custom = [](Context_Expression_MEMBER_ACCESS& mctx) -> expected<Result> {
         return nim_member_access(mctx);
@@ -951,7 +1008,7 @@ DEFINE_VISITOR(entry_before) {
     config.can_read_stream_visitor = [](Context_Expression_CAN_READ_STREAM& ctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         MAYBE(size_str, get_size_str(ctx, ctx.num_bytes));
-        return CODE("(", ctx.identifier(ctx.io_ref), ".remaining() >= ", size_str, ")");
+        return CODE("(", ctx.identifier(ctx.io_ref), ".bgnRemaining() >= ", size_str, ")");
     };
 
     // ENCODE_INT_RANGE: a field is kept in the smallest of uint8 .. uint64 / int8 .. int64
