@@ -20,6 +20,9 @@
 5. 値が 24 文字を超える時は、値の代わりに `case<k>` (何番目の腕か) を使う。
 6. 層を `_` でつないで 1 つの名前にする言語 (TypeScript、Scala) は、場所の名前の上に holder の format 名を足さない
    (場所の名前が既に format 名で始まるため)。
+7. Nim は型の場所の名前の前に `Bgn` を付ける (`BgnECHClientHello_type`)。Nim は最初の文字の後の大文字小文字と `_` を
+   区別しないので、`ECHClientHello_type` は .bgn の enum `ECHClientHelloType` と同じ名前になる。Nim で同じ名前になる
+   2 つの場所は、後の方に `_2` `_3` … を付ける (`BgnMap_header_size_value_case1_2`)。
 
 ## 動機
 

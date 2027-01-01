@@ -79,19 +79,39 @@ namespace CODEGEN_NAMESPACE {
                 continue;
             }
             auto id = ctx.module().get_identifier(stmt.id);
-            if (!id) {
+            // a struct without a name in the .bgn has the name of its place (ADR 0083)
+            if (!id && !ctx.module().location_name(get_id(stmt.id))) {
                 continue;
             }
-            auto name = nim_fix_name(id->body.data);
+            std::string given = id ? id->body.data : std::string(ctx.identifier(stmt.id));
+            auto name = nim_fix_name(given);
             auto key = nim_normalize(name);
-            auto [it, inserted] = seen.try_emplace(key, Seen{id->body.data, stmt.id});
+            auto [it, inserted] = seen.try_emplace(key, Seen{given, stmt.id});
             if (inserted || get_id(it->second.ref) == get_id(stmt.id)) {
                 continue;
             }
             return unexpect_error("name collision: {} and {} are one name in Nim, which does not tell case and `_` after the first letter; rename one of them",
-                                  describe(it->second.ref, it->second.name), describe(stmt.id, id->body.data));
+                                  describe(it->second.ref, it->second.name), describe(stmt.id, given));
         }
         return {};
+    }
+
+    // The Nim name of a type that is named after its place (ADR 0083): Bgn in front, as the other
+    // names that the .bgn does not give. The names of the place differ without case only, and Nim
+    // does not tell `_` after the first letter either (MapHeader_size_value_case1 and
+    // Map_header_size_value_case1 of thrift_compact_protocol.bgn): the second gets a number
+    template <typename Config>
+    std::string nim_place_name(Config& config, const std::string& place) {
+        if (auto found = config.place_names.find(place); found != config.place_names.end()) {
+            return found->second;
+        }
+        auto name = "Bgn" + nim_fix_name(place);
+        for (size_t k = 2; config.place_names_used.contains(nim_normalize(name)); k++) {
+            name = std::format("Bgn{}_{}", nim_fix_name(place), k);
+        }
+        config.place_names_used.insert(nim_normalize(name));
+        config.place_names[place] = name;
+        return name;
     }
 
     // the members of a union: formats (STRUCT_UNION) or values of types without a common one
@@ -117,7 +137,7 @@ namespace CODEGEN_NAMESPACE {
     }
 
     // Each union gets the name of the format and of the field or the property that has it
-    // (`<Format><Field>Union`), or BgnUnion<id>
+    // (`<Format><Field>Union`), or the name of its place (ADR 0083)
     template <typename Ctx>
     expected<void> nim_collect_unions(Ctx& ctx) {
         auto add = [&](ebm::TypeRef type_ref, ebm::StatementRef owner_ref, ebm::StatementRef named) -> expected<void> {
@@ -128,16 +148,25 @@ namespace CODEGEN_NAMESPACE {
             if (!nim_is_union(type)) {
                 return {};
             }
-            std::string field_name(ctx.identifier(named));
-            if (!field_name.empty()) {
-                field_name[0] = std::toupper((unsigned char)field_name[0]);
-            }
-            std::string owner = is_nil(owner_ref) ? "Bgn" : std::string(ctx.identifier(owner_ref));
             MAYBE(members, nim_union_members(ctx, type));
-            auto name = nim_join(owner, nim_join(field_name, "Union"));
+            // the name of the place of the union (ADR 0083) when the field has no name in the .bgn
+            // or the name of the format and the field is taken
+            const auto place = ctx.module().location_name(get_id(type_ref));
+            std::string name;
+            if (ctx.module().get_identifier(named) || !place) {
+                std::string field_name(ctx.identifier(named));
+                if (!field_name.empty()) {
+                    field_name[0] = std::toupper((unsigned char)field_name[0]);
+                }
+                std::string owner = is_nil(owner_ref) ? "Bgn" : std::string(ctx.identifier(owner_ref));
+                name = nim_join(owner, nim_join(field_name, "Union"));
+            }
+            else {
+                name = nim_place_name(ctx.config(), *place);
+            }
             for (auto& [id, u] : ctx.config().unions) {
                 if (nim_normalize(u.name) == nim_normalize(name)) {
-                    name = std::format("{}{}", name, get_id(type_ref));
+                    name = place ? nim_place_name(ctx.config(), *place + "_union") : std::format("{}{}", name, get_id(type_ref));
                     break;
                 }
             }
@@ -155,7 +184,8 @@ namespace CODEGEN_NAMESPACE {
         for (auto& type : ctx.module().module().types) {
             if (nim_is_union(type) && !ctx.config().unions.contains(get_id(type.id))) {
                 MAYBE(members, nim_union_members(ctx, type));
-                ctx.config().unions[get_id(type.id)] = {std::format("BgnUnion{}", get_id(type.id)), std::move(members)};
+                auto place = ctx.module().location_name(get_id(type.id));
+                ctx.config().unions[get_id(type.id)] = {place ? nim_place_name(ctx.config(), *place) : std::format("BgnUnion{}", get_id(type.id)), std::move(members)};
             }
         }
         return {};

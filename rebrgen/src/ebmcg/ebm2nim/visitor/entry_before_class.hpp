@@ -24,7 +24,6 @@ DEFINE_VISITOR(entry_before) {
     using namespace CODEGEN_NAMESPACE;
     // two names that are one in Nim (fooBar and foo_bar) are an error, as two of the same name (ADR 0081)
     MAYBE_VOID(names, ebmcodegen::util::check_member_names(ctx, ebmcodegen::util::MemberFieldNames::shared_with_accessors, [](std::string_view n) { return nim_normalize(nim_fix_name(std::string(n))); }));
-    MAYBE_VOID(top_names, nim_check_top_level_names(ctx));
     MAYBE(globals, global_variables_of(ctx));
     ctx.config().global_variables = std::move(globals);
     auto& config = ctx.config();
@@ -39,7 +38,15 @@ DEFINE_VISITOR(entry_before) {
     ctx.module().register_default_prefix(ebm::StatementKind::VARIABLE_DECL, "tmp");
     ctx.module().register_default_prefix(ebm::StatementKind::PARAMETER_DECL, "tmp");
     ctx.module().register_default_prefix(ebm::StatementKind::ENDIAN_VARIABLE, "tmp");
+    // the parts that the .bgn does not name get names from the format and the place (ADR 0083),
+    // before the names of the unions are made from them. A type keeps Bgn in front: Nim does not
+    // tell `_` after the first letter, and ECHClientHello_type (the union of the field `type`) is the
+    // enum ECHClientHelloType of the .bgn in Nim
+    ctx.module().enable_location_names([&config = ctx.config()](std::string_view prefix, std::string_view name) {
+        return prefix.starts_with("Bgn") ? nim_place_name(config, std::string(name)) : std::string(name);
+    });
 
+    MAYBE_VOID(top_names, nim_check_top_level_names(ctx));
     MAYBE_VOID(unions, nim_collect_unions(ctx));
     config.flow = std::make_shared<ebmcodegen::util::StateFlow>(ctx.module(), true);
 
